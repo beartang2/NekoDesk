@@ -54,7 +54,8 @@ export function stripLlmHints(summary: string): string {
 
 /**
  * 네코 안에서만 쓰는 도구(제 상태 보기). 루프는 실행만 하고 이벤트를 안 낸다 — 채팅 도구 표시·네코 도구 동작이 없다.
- * 결과는 이번 요청 안에서만 모델이 보고, steps(끝 이벤트·저장·대화 기록)에서 빠진다
+ * 끝 스텝(저장·대화 기록)엔 남긴다 — 빼니 다음 요청에선 그 결과로 쓴 답이 도구 없이 지어낸 말로 보여 매번 해명·정정했다
+ * (0.1.36). 화면 도구 목록(AgentStepAccordion)에서만 거른다
  */
 export const INTERNAL_TOOLS: ReadonlySet<string> = new Set(["neko.self", "neko.act", "neko.look"]);
 
@@ -136,9 +137,9 @@ export class AgentContext {
     (last.followUps ??= []).push(content);
   }
 
-  /** UI 표시·최종 이벤트용 평평한 스텝 목록. 실행 순서를 보존한다. 안에서만 쓰는 도구는 뺀다(INTERNAL_TOOLS). */
+  /** 최종 이벤트(저장·대화 기록)용 평평한 스텝 목록. 실행 순서를 보존한다. 안에서만 쓰는 도구(INTERNAL_TOOLS)도 담는다 — 화면이 거른다 */
   get steps(): AgentStep[] {
-    return this.turns.flatMap((t) => t.calls.map((c) => c.step)).filter((s) => !INTERNAL_TOOLS.has(s.tool));
+    return this.turns.flatMap((t) => t.calls.map((c) => c.step));
   }
 
   /**

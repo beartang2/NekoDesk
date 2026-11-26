@@ -1,7 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { AgentTurn, LlmMessage, LoopEvent } from "./types";
 
-/** 안에서만 쓰는 도구(neko.self): 결과는 모델만 보고, 이벤트·끝 스텝(저장·대화 기록)엔 안 나온다(0.1.28) */
+/**
+ * 안에서만 쓰는 도구(neko.self): 이벤트(채팅 도구 표시·네코 동작)엔 안 나온다(0.1.28). 끝 스텝(저장·대화 기록)엔 남는다 —
+ * 빼니 다음 요청에서 그 결과로 쓴 답을 도구 없이 지어낸 말로 보고 매번 정정했다(0.1.36). 화면 목록은 AgentStepAccordion 이 거른다
+ */
 
 vi.mock("../api/tauri", () => ({
   todosApi: { list: vi.fn(async () => []), listDone: vi.fn(), add: vi.fn(), complete: vi.fn() },
@@ -40,7 +43,7 @@ beforeEach(() => {
 });
 
 describe("neko.self", () => {
-  it("이벤트 없이 돌고 결과는 다음 모델 호출에만 — 끝 스텝에도 없다. 같이 부른 다른 도구는 그대로 보인다", async () => {
+  it("이벤트 없이 돌고 결과는 다음 모델 호출에 — 끝 스텝엔 남는다. 같이 부른 다른 도구는 그대로 보인다", async () => {
     turns = [
       { text: "", toolCalls: [{ id: "s1", name: "neko.self", params: {} }, { id: "t1", name: "todo.list", params: {} }] },
       { text: "캣휠 타고 있었어", toolCalls: [] },
@@ -53,7 +56,8 @@ describe("neko.self", () => {
     expect(tools).not.toContain("neko.self");
     expect(tools).toContain("todo.list");
     const done = events.find((e) => e.type === "done");
-    expect(done?.type === "done" && done.steps.map((s) => s.tool)).toEqual(["todo.list"]);
+    expect(done?.type === "done" && done.steps.map((s) => s.tool)).toEqual(["neko.self", "todo.list"]);
+    expect(done?.type === "done" && done.steps[0].summary).toContain("캣휠 달리는 중");
     expect(JSON.stringify(sent[1])).toContain("캣휠 달리는 중");
   });
 });

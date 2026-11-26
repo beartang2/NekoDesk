@@ -645,7 +645,7 @@ export async function* runAgentLoop(
     for (const locked of lockedSteps) if (!INTERNAL_TOOLS.has(locked.call.name)) yield { type: "step_error", step: locked.step };
     for (const r of repeated) if (!INTERNAL_TOOLS.has(r.call.name)) yield { type: "step_done", step: r.step };
 
-    // 네코 안에서만 쓰는 도구(제 상태 보기)는 먼저 조용히 — 이벤트를 안 내 채팅 도구 표시·네코 도구 동작·대화 기록에 안 나온다
+    // 네코 안에서만 쓰는 도구(제 상태 보기)는 먼저 조용히 — 이벤트를 안 내 채팅 도구 표시·네코 도구 동작이 없다(끝 스텝엔 남아 대화 기록에 실린다)
     const innerIdx = calls.map((_, idx) => idx).filter((idx) => INTERNAL_TOOLS.has(calls[idx].name));
     for (const idx of innerIdx) executed.push({ call: calls[idx], step: await runCall(calls[idx], steps[idx]) });
 

@@ -31,6 +31,7 @@ import {
   X,
   type LucideIcon, Music, SlidersHorizontal } from "lucide-react";
 import type { AgentStep, ToolName } from "../agent/types";
+import { INTERNAL_TOOLS } from "../agent/agent-context";
 import "./AgentStepAccordion.css";
 
 // ── Tool presentation ─────────────────────────────────────────────────────────
@@ -303,8 +304,10 @@ interface AgentStepAccordionProps {
   isRunning: boolean;
 }
 
-export function AgentStepAccordion({ steps, isRunning }: AgentStepAccordionProps) {
+export function AgentStepAccordion({ steps: all, isRunning }: AgentStepAccordionProps) {
   const [openIds, setOpenIds] = useState<Set<number>>(new Set());
+  // 네코 안에서만 쓰는 도구는 저장·대화 기록엔 있어도 화면엔 안 보인다(agent-context INTERNAL_TOOLS)
+  const steps = all.filter((s) => !INTERNAL_TOOLS.has(s.tool));
 
   if (steps.length === 0) return null;
 

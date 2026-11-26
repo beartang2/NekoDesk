@@ -432,8 +432,16 @@ function pastCalls(id: string, steps: AgentStep[]): NonNullable<LlmMessage["ran"
   const base = id.replace(/[^a-zA-Z0-9_-]/g, "");
   return steps.map((s, i) => ({
     call: { id: `past_${base}_${i}`, name: s.tool, params: s.params ?? {} },
-    step: { ...s, summary: String(clipForStore(stripLlmHints(s.summary || s.errorMessage || ""), storeMax(s.tool)) ?? "") },
+    step: { ...s, summary: pastClip(String(clipForStore(stripLlmHints(s.summary || s.errorMessage || ""), storeMax(s.tool)) ?? "")) },
   }));
+}
+
+/**
+ * 저장 때 잘린 표시(clipForStore 끝의 "… (N자 생략)")를 다시 실을 때 바꾼다 — 안 보이는 뒤쪽을 "결과에 없다" 로 읽고 제 답을
+ * 정정했다(0.1.36). 옛 대화에 저장된 표시도 여기서 바뀐다
+ */
+function pastClip(summary: string): string {
+  return summary.replace(/… \((\d+)자 생략\)$/, (_, n: string) => `…\n[뒤쪽 ${n}자는 저장되지 않아 안 보인다 — 그때 결과에는 있었다]`);
 }
 
 /**
