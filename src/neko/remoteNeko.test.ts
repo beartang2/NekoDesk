@@ -36,6 +36,19 @@ describe("remoteNeko(대리 컨트롤러)", () => {
     expect((neko as unknown as { then?: unknown }).then).toBeUndefined();
   });
 
+  it("값 읽기는 값으로 답한다(명령 함수가 아니다) — 마당엔 가구가 없다(사용자: 마당에선 혼자 물건 툭툭 치기를 전혀 안 한다)", () => {
+    const sent: NekoCmd[] = [];
+    const neko = createRemoteNeko((c) => sent.push(c));
+    // 감독의 혼자 놀기 고르기가 이렇게 읽는다: 함수가 오면 furn.find 에서 멈춰 혼자 놀기가 통째로 안 돌았다
+    const furn = (neko as { furniture?: { kind: string }[] }).furniture ?? [];
+    expect(Array.isArray(furn)).toBe(true);
+    expect(furn.find((f) => f.kind === "lamp")).toBeUndefined();
+    for (const k of ["head", "mouth", "perch", "held", "away", "region", "cat", "W", "S", "frames"]) expect((neko as unknown as Record<string, unknown>)[k]).toBeUndefined();
+    expect(sent).toEqual([]); // 읽기만으로 화면 창에 아무것도 안 간다
+    neko.chaseDecor("g", 120); // 메서드는 그대로 넘긴다
+    expect(sent).toEqual([{ m: "chaseDecor", args: ["g", 120] }]);
+  });
+
   it("화면 창 이벤트를 구독자에게 넘기고, 만지면 '앱을 쓰는 중'으로 친다", () => {
     const neko = createRemoteNeko(() => {});
     const got: unknown[] = [];

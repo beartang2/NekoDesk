@@ -2049,7 +2049,8 @@ try {
   }
 
   // 9-u2p) 마당에서 던진 장난감 쫓기(0.1.32, 사용자: 마당에 물건 설치하면 물리는 적용 안 되네): 선물 창이 던진 것이 서면 메인 창이
-  //        chaseDecor — 고양이가 가까우면(560·S 안) play(chase) 를 알리고 쫓아 친다, 멀면 안 쫓는다. 액자·벽 선물은 안 쫓는다
+  //        chaseDecor — 고양이가 가까우면(560·S 안) play(chase) 를 알리고 쫓아 친다, 멀면 안 쫓는다. 액자·벽 선물은 안 쫓는다.
+  //        가까움은 던진 자리(from)로도 잰다(0.1.36, 사용자: 네코 근처로 던져도 안 쫓는다 — 세게 던지면 멀리 굴러가 섰다)
   {
     const p = await open(`?world=1&fixed=0.8`, { width: 1400, height: 800 });
     const r = await p.evaluate(async () => {
@@ -2065,6 +2066,9 @@ try {
       ]);
       n.step(5);
       out.far = n.chaseDecor("far");
+      out.farFromNear = n.chaseDecor("far", c.x + 80 * n.S); // 고양이 곁에서 던졌는데 멀리 굴러가 섰다
+      out.farFromFar = n.chaseDecor("far", n.W * 0.9);
+      plays.length = 0;
       out.pic = n.chaseDecor("pic");
       out.near = n.chaseDecor("near");
       out.plays = plays.slice();
@@ -2075,7 +2079,7 @@ try {
       return out;
     });
     check("마당 던진 장난감 쫓기: 가까우면 쫓아가 치고(play chase), 멀거나 액자면 안 쫓는다", JSON.stringify(r),
-      r.near === true && r.far === false && r.pic === false && r.plays.join() === "near" && r.kicks >= 1);
+      r.near === true && r.far === false && r.farFromNear === true && r.farFromFar === false && r.pic === false && r.plays.join() === "near" && r.kicks >= 1);
     await p.close();
   }
 

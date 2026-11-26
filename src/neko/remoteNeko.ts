@@ -52,6 +52,9 @@ export function dispatchEvt({ ev, payload }: NekoEvt): void {
   listeners.get(ev)?.forEach((fn) => fn(payload));
 }
 
+/** 엔진의 값 읽기(neko-engine.d.ts readonly). 대리는 모르므로 undefined — 명령 보내는 함수로 답하면 값처럼 쓰다 깨진다 */
+const READ_ONLY: ReadonlySet<string> = new Set(["away", "region", "held", "perch", "dreaming", "mouth", "head", "cat", "S", "W", "H", "floorY", "basket", "wandToy", "frames", "activities", "leftovers"]);
+
 /**
  * 대리 컨트롤러. 따로 다루는 것 말고는 무엇을 부르든 그대로 화면 창에 넘긴다(엔진에 메서드가 늘어도
  * 여기를 안 고쳐도 되게). 값을 돌려줘야 하는 것만 여기서 답한다.
@@ -90,7 +93,9 @@ export function createRemoteNeko(send: Send = sendToScreen): NekoController {
       if (key === "carrying") return false;
       if (key === "decorCount") return engineDecor;
       if (key === "towerOk") return towerOk;
-      if (typeof key !== "string" || key === "then") return undefined; // await·Promise 판별에 걸리지 않게
+      // 마당엔 가구가 없다. 함수로 답하면 감독의 혼자 놀기 고르기가 furniture.find 에서 멈춰, 마당에선 혼자 놀기(선물 툭툭 포함)가 아예 안 돌았다
+      if (key === "furniture") return [];
+      if (typeof key !== "string" || key === "then" || READ_ONLY.has(key)) return undefined; // 값은 화면 창 엔진에만 있다 — 명령으로 보내지 않는다
       return own[key] ?? ((...args: unknown[]) => send({ m: key, args }));
     },
   });
@@ -211,9 +216,10 @@ export function link(): void {
   addListener("decorPlayed", (p) => { const { id, at } = p as { id: string; at: number }; useNekoGifts.getState().played(id, at); });
   // 마당에서 사용자가 던졌다(엔진이 잡은 것 — 엔진이 가까울 때만 알린다): 감독 놀아주기로(방·거실은 nekoHost 가 같은 일)
   addListener("play", (p) => useNekoApp.getState().play((p as { kind: "chase" | "wand" }).kind));
-  // 선물 창에서 던진 것이 굴러가다 섰다(그 모니터 바닥 자리는 neko-decor-move 로 먼저 왔다): 고양이가 그 모니터에 있고 가까우면 쫓는다
-  void listen<{ id: string; screen: string }>("neko-decor-thrown", (e) => {
-    if (remote && !awayNow && screens?.cat === e.payload.screen) remote.chaseDecor(e.payload.id);
+  // 선물 창에서 던진 것이 굴러가다 섰다(그 모니터 바닥 자리는 neko-decor-move 로 먼저 왔다): 고양이가 그 모니터에 있고, 던진 자리나
+  // 선 자리가 가까우면 쫓는다(from = 손을 놓은 x — 마당은 넓어 세게 던지면 고양이 곁에서 던져도 멀리 굴러가 섰다)
+  void listen<{ id: string; screen: string; from?: number }>("neko-decor-thrown", (e) => {
+    if (remote && !awayNow && screens?.cat === e.payload.screen) remote.chaseDecor(e.payload.id, e.payload.from);
   }).catch(() => {});
   void listen<string>("neko-screen-put", (e) => useNekoGifts.getState().place(e.payload, null)).catch(() => {});
   void listen<boolean>("neko-screen-tower", (e) => { towerOk = e.payload === true; }).catch(() => {});

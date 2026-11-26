@@ -63,7 +63,9 @@ describe("마당 선물 창의 물리(0.1.32)", () => {
     expect(m.u as number).toBeGreaterThanOrEqual(0);
     expect(m.u as number).toBeLessThanOrEqual(1); // 모니터 안
     expect(Math.abs(m.rot as number)).toBeGreaterThan(0.1);
-    expect(sent("neko-decor-thrown")).toEqual([{ id: "a", screen: "M" }]);
+    const [thrown] = sent("neko-decor-thrown");
+    expect(thrown).toMatchObject({ id: "a", screen: "M" });
+    expect(Math.abs((thrown.from as number) - (m.u as number) * 1000)).toBeGreaterThan(30); // 던진(손을 놓은) 자리 — 멈춘 자리가 아니다
   });
 
   it("천천히 공중에 놓으면 바닥으로 떨어져 그 가로 자리에 선다(던지기 아님 — 쫓지 않는다)", () => {

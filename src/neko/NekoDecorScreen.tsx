@@ -104,7 +104,7 @@ export function NekoDecorScreen() {
           const r = Math.round(at.rot * 100) / 100;
           const spot: NekoDecorSpot = { surface: "floor", u: spotOf(at.x, f.floorY, h, g).u, ...(r ? { rot: r } : {}) };
           void emitTo("main", "neko-decor-move", { id: item.id, screen: f.screen, ...spot }).catch(() => {});
-          if (roll) void emitTo("main", "neko-decor-thrown", { id: item.id, screen: f.screen }).catch(() => {});
+          if (roll) void emitTo("main", "neko-decor-thrown", { id: item.id, screen: f.screen, from: x }).catch(() => {}); // from: 손을 놓은 x
           edit(item.id, spot);
         }
         draw();

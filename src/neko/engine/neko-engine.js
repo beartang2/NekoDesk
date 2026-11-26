@@ -6005,11 +6005,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     get head() { return { x: cat.head.x, y: cat.head.y, r: 38 * S }; },
     /**
      * 마당 선물 창에서 던진 것이 굴러가다 섰다(remoteNeko): 고양이가 가까우면 쫓아가 친다(chase — play 사건으로 감독이 시킨다).
+     * 가까움은 던진 자리(from = 손을 놓은 x)나 선 자리로 잰다 — 마당은 넓어 고양이 곁에서 던져도 한참 굴러가 섰다(사용자: 근처로 던져도 안 쫓아간다).
      * 바닥 선물이고 가까울 때만 true
      */
-    chaseDecor(id) {
+    chaseDecor(id, from) {
       const d = decor.find((o) => o.id === String(id) && !o.hidden && o.surface === "floor");
-      if (!d || !chaseNear(decorLayout(d).x)) return false;
+      if (!d || !(chaseNear(decorLayout(d).x) || (Number.isFinite(from) && chaseNear(from)))) return false;
       thrownId = d.id;
       if (cat.act && cat.act.key === "chase") { if (cat.mode === "act") setMode("idle"); chaseTarget(cat.act); }
       emit("play", { kind: "chase", id: d.id });
