@@ -91,6 +91,8 @@ export interface ChatMessage {
   model?: string;
   /** 산책 선물로 네코가 꺼낸 끝말잇기 첫 낱말(lib/wordchainOffer). 사용자가 이어 답하면 그 낱말로 게임이 이어진다 */
   offer?: WordchainOffer;
+  /** 모델이 아니라 앱이 쓴 칸(산책 일지·아침 브리핑·끝말잇기)의 이름. 모델에게만 출처를 붙인다(buildHistory appRecordOf) */
+  byApp?: string;
 }
 
 /** 대화 루프 대신 지시 하나로만 시키는 짧은 글 일(runTextTask). 빠른 질문의 버튼. */
@@ -193,6 +195,7 @@ export interface MessageMeta {
   compacted?: boolean;
   model?: string;
   offer?: WordchainOffer;
+  byApp?: string;
   /** 이 답을 받을 때 대화가 쓴 컨텍스트 토큰 수. 대화와 함께 동기화돼 다른 기기의 밥 게이지(남은 컨텍스트)도 같은 값이 된다 */
   contextTokens?: number;
 }
@@ -230,6 +233,7 @@ export function serializeMeta(meta: MessageMeta): string | undefined {
     ...(meta.compacted ? { compacted: true } : {}),
     ...(meta.model ? { model: meta.model } : {}),
     ...(meta.offer ? { offer: meta.offer } : {}),
+    ...(meta.byApp ? { byApp: meta.byApp } : {}),
     ...(meta.contextTokens ? { contextTokens: meta.contextTokens } : {}),
   };
   return Object.keys(stored).length ? JSON.stringify(stored) : undefined;
@@ -436,13 +440,16 @@ export function buildHistory(messages: ChatMessage[]): LlmMessage[] {
     .filter((m) => !m.isStreaming)
     .map((m): LlmMessage => {
       const text = m.prompt ?? m.content;
+      const app = appRecordOf(m);
       return {
         role: m.role === "user" ? "user" : "assistant",
         content: m.attachments?.length
           ? buildLlmContent(text, m.attachments)
           : m.label
             ? `[${m.label}]\n${text}`
-            : withToolsNote(text, m),
+            : app
+              ? `[앱 기록: ${app}]\n${text}`
+              : withToolsNote(text, m),
         ...(m.role === "assistant" && m.steps?.length ? { ran: { text, calls: pastCalls(m.id, m.steps) } } : {}),
       };
     })];
@@ -463,6 +470,19 @@ function pastCalls(id: string, steps: AgentStep[]): NonNullable<LlmMessage["ran"
     step: { ...s, summary: pastClip(String(clipForStore(stripLlmHints(s.summary || s.errorMessage || ""), storeMax(s.tool)) ?? "")), ...withDigest(s) },
   }));
 }
+
+/**
+ * 앱이 쓴 assistant 칸이면 그 이름. 산책 일지·브리핑이 출처 없이 네코 말로 가니, 모델이 "툴로 확인하거나 실제로 한 게 아니다" 며
+ * 진짜 다녀온 산책·물어 온 선물을 거뒀다(0.1.36 — Claude 변환에선 바로 앞 답과 한 메시지로 합쳐져 "앞 답 끝에 붙은 말" 이 됐다).
+ * 화면 글은 그대로, 모델에게 가는 글 앞에만 붙인다. 대화 줄 meta 는 고칠 수 없어 옛 산책 일지(byApp 없음)는 모양으로 알아본다:
+ * assistant 칸에 prompt 를 다는 건 산책 일지뿐이다(App — 알게 된 것을 이 대화의 단기기억으로). 브리핑·끝말잇기는 저장하지 않는다
+ */
+function appRecordOf(m: ChatMessage): string | undefined {
+  if (m.byApp) return m.byApp;
+  return m.role === "assistant" && m.prompt && !m.steps?.length ? WALK_LOG : undefined;
+}
+/** 산책 일지 칸의 이름(App 이 단다) */
+export const WALK_LOG = "산책 일지";
 
 /** 답 뒤에 줄여 둔 글(result-digest 표)이 있으면 스텝에 붙인다 — 줄여 실을 때 쓴다(agent-context shortResult) */
 function withDigest(s: AgentStep): { digest?: string } {

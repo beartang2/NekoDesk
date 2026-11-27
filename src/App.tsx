@@ -43,7 +43,7 @@ import { CommandPalette, type Command } from "./components/CommandPalette";
 import { useDrawingGame } from "./hooks/useDrawingGame";
 import { useWordChainGame, type WordChainResult } from "./hooks/useWordChainGame";
 import { parseOffer, pendingOffer, repliesTo, type WordchainOffer } from "./lib/wordchainOffer";
-import { useAgentPool, makeInitialMessages, modelSwitches, contextTokensOf, parseMeta, serializeMeta, splitAttachmentSection, type QueuedMessage } from "./hooks/useAgentLoop";
+import { useAgentPool, makeInitialMessages, modelSwitches, contextTokensOf, parseMeta, serializeMeta, splitAttachmentSection, WALK_LOG, type QueuedMessage } from "./hooks/useAgentLoop";
 import { useMessageStore } from "./stores/messageStore";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { UpdatePrompt } from "./components/Update";
@@ -1380,6 +1380,7 @@ export default function App() {
           compacted: meta.compacted,
           model: meta.model,
           offer: parseOffer(meta.offer),
+          byApp: meta.byApp,
           isStreaming: false,
         };
       });
@@ -1498,6 +1499,7 @@ export default function App() {
           time: clock(),
           steps: [],
           isStreaming: false,
+          byApp: "아침 브리핑", // 모델에게만 출처를 붙인다(useAgentLoop buildHistory)
         };
 
         setAllMessages((prev) => {
@@ -1634,6 +1636,8 @@ export default function App() {
       time: clock(),
       steps: [] as [],
       isStreaming: false,
+      // 끝말잇기 판정·낱말은 앱이 쓴 말이다 — 모델에게만 출처를 붙인다(useAgentLoop buildHistory)
+      ...(role === "assistant" ? { byApp: "끝말잇기" } : {}),
     };
     setAllMessages(prev => ({ ...prev, [activeId]: [...(prev[activeId] ?? []), msg] }));
   }, [activeId, setAllMessages]);
@@ -2151,9 +2155,9 @@ export default function App() {
       const offer = report.offer ? { ...report.offer, at: Date.now() } : undefined;
       useMessageStore.getState().patch(sid, (prev) => [
         ...prev,
-        { id: crypto.randomUUID(), role: "assistant", content: report.content, prompt, time: clock(), steps: [], isStreaming: false, ...(offer ? { offer } : {}) },
+        { id: crypto.randomUUID(), role: "assistant", content: report.content, prompt, time: clock(), steps: [], isStreaming: false, byApp: WALK_LOG, ...(offer ? { offer } : {}) },
       ]);
-      conversationApi.save(sid, "assistant", report.content, undefined, serializeMeta({ prompt, offer })).then(relistSessions).catch(() => {});
+      conversationApi.save(sid, "assistant", report.content, undefined, serializeMeta({ prompt, offer, byApp: WALK_LOG })).then(relistSessions).catch(() => {});
       saveWalk({ ...w, done: true, pin: report.gift?.place });
       void syncApi.walkEnd(walkStart(w), walkEnd(w)).catch(() => {});
       playAction();
