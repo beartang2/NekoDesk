@@ -20,6 +20,7 @@ import { clock } from "../lib/time";
 import { estimateMessagesTokens, estimateTokens } from "../agent/token-estimate";
 import { historyBudget, stripLlmHints } from "../agent/agent-context";
 import { getModelContextLength, summarizeConversation } from "../agent/llm-client";
+import { digestAndKeep, digestFor, loadDigests, resultKey } from "../agent/result-digest";
 import { isClaudeActive, nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { josa } from "../lib/hangul";
 import { activeModelName } from "../stores/modelProfiles";
@@ -173,8 +174,12 @@ function clipForStore(value: unknown, max = MAX_STORED_FIELD): unknown {
   if (value === null || value === undefined) return value;
   const text = typeof value === "string" ? value : JSON.stringify(value);
   if (text.length <= max) return value;
+  // 이미 잘라 저장한 글(다시 연 대화)은 그대로 — 또 자르면 생략한 글자 수가 표시 길이로 바뀐다
+  if (text.length - max <= CLIP_TAIL && /… \(\d+자 생략\)$/.test(text)) return value;
   return `${text.slice(0, max)}… (${text.length - max}자 생략)`;
 }
+/** 잘린 표시("… (N자 생략)")가 차지하는 최대 길이 */
+const CLIP_TAIL = 20;
 
 /** 답변과 함께 저장하는 것들. 없으면 그 칸을 비운다. */
 export interface MessageMeta {
@@ -374,6 +379,29 @@ async function autoCompact(sessionId: string): Promise<void> {
   }
 }
 
+/** 지금 도는 결과 요약(digestAfter). 작은 모델은 새 요청이 오면 멈춘다 — 같은 서버를 쓰면 답이 늦는다 */
+const digestRuns = new Set<AbortController>();
+
+/** 결과 요약 표의 열쇠: 저장되는 모양(clipForStore)으로 — 방금 끝난 답(원문)과 다시 연 대화(저장된 글)가 같은 열쇠가 된다 */
+const digestKey = (s: AgentStep) => resultKey(s.tool, String(clipForStore(s.summary ?? "", storeMax(s.tool)) ?? ""));
+
+/**
+ * 답이 끝난 뒤 그 답의 긴 도구 결과를 한 번 줄여(result-digest) 이 기기 표에 적는다. 다음 요청부터 오래된·예산에 안 들어가는
+ * 결과를 실을 때 첫·끝 줄 대신 이 글을 쓴다(pastCalls → agent-context shortResult, 0.1.36). 실패·멈춤이면 그 결과는 예전처럼
+ * 첫·끝 줄에 줄였다는 표시를 붙여 싣는다. 답 도중이 아니라 뒤에 하는 까닭은 result-digest 머리말. 원문(저장 때 잘리기 전)으로 줄인다.
+ */
+async function digestAfter(steps: AgentStep[]): Promise<void> {
+  const ctrl = new AbortController();
+  digestRuns.add(ctrl);
+  try {
+    await digestAndKeep(steps, isClaudeActive(), digestKey, ctrl.signal);
+  } catch {
+    // 요약은 덤이다
+  } finally {
+    digestRuns.delete(ctrl);
+  }
+}
+
 /**
  * 대화 중 모델이 바뀐 곳. 바뀐 뒤 첫 답을 부른 질문(바로 앞에 이어진 사용자 말 중 첫 칸)의 id →
  * 새 모델 이름. 모델 이름이 없는 예전 답은 건너뛴다 — 무엇과 비교할지 모른다.
@@ -432,8 +460,14 @@ function pastCalls(id: string, steps: AgentStep[]): NonNullable<LlmMessage["ran"
   const base = id.replace(/[^a-zA-Z0-9_-]/g, "");
   return steps.map((s, i) => ({
     call: { id: `past_${base}_${i}`, name: s.tool, params: s.params ?? {} },
-    step: { ...s, summary: pastClip(String(clipForStore(stripLlmHints(s.summary || s.errorMessage || ""), storeMax(s.tool)) ?? "")) },
+    step: { ...s, summary: pastClip(String(clipForStore(stripLlmHints(s.summary || s.errorMessage || ""), storeMax(s.tool)) ?? "")), ...withDigest(s) },
   }));
+}
+
+/** 답 뒤에 줄여 둔 글(result-digest 표)이 있으면 스텝에 붙인다 — 줄여 실을 때 쓴다(agent-context shortResult) */
+function withDigest(s: AgentStep): { digest?: string } {
+  const d = s.status === "done" ? digestFor(digestKey(s)) : undefined;
+  return d ? { digest: d } : {};
 }
 
 /**
@@ -555,6 +589,7 @@ export function useAgentPool() {
       abortRefs.current[sessionId]?.abort();
       const controller = new AbortController();
       abortRefs.current[sessionId] = controller;
+      if (!isClaudeActive()) for (const d of digestRuns) d.abort();
       setRunning(sessionId, true);
       signal(sessionId, { type: "run_start" });
       setErrors((prev) => ({ ...prev, [sessionId]: null }));
@@ -595,6 +630,8 @@ export function useAgentPool() {
         .then(relistSessions) // 질문을 보낸 세션이 목록 맨 위로
         .catch(() => {});
 
+      // 지난 결과 요약 표(result-digest)를 한 번 읽어 둔다 — 대화 기록이 바로 찾게
+      await loadDigests();
       // 방금 넣은 질문은 빼고 담는다. 루프가 현재 요청으로 따로 싣는다 — 같이 담으면 두 번 간다.
       const rawHistory = buildHistory(useMessageStore.getState().get(sessionId).filter((m) => m.id !== userMsg.id));
       const history: LlmMessage[] = summaryContext ? [...summaryMessages(summaryContext), ...rawHistory] : rawHistory;
@@ -835,6 +872,7 @@ export function useAgentPool() {
               .catch(() => {})
               // 적은 뒤에 — 읽은 때가 답보다 앞서면 다시 켰을 때 본 답에 점이 붙는다
               .finally(() => useSessionStore.getState().replied(sessionId));
+            void digestAfter(finalSteps);
             appEvents.emit("agentDone");
             void notifyIfAway(nekoNameOf(useSettingsStore.getState()), toNotificationBody(clean));
             void autoCompact(sessionId);

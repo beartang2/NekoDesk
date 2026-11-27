@@ -34,7 +34,21 @@ const VERBATIM_TURNS = 3;
 const KEEP_WHOLE = new Set(["skill.read"]);
 
 function resultText(call: ToolCall, step: AgentStep, verbatim: boolean): string {
-  return `[${call.name} 결과]\n${verbatim || KEEP_WHOLE.has(call.name) ? step.summary : condense(step.summary)}`;
+  return `[${call.name} 결과]\n${verbatim || KEEP_WHOLE.has(call.name) ? step.summary : shortResult(step)}`;
+}
+
+/**
+ * 줄여 싣는 지난 결과의 표시. 첫·끝 줄만 남기고 표시가 없으니 모델이 안 보이는 가운데를 "결과에 없었다" 로 읽고 제 답을
+ * 거두거나 해명했다(0.1.36 — 저장 때 잘린 표시 pastClip 과 같은 취지). 글이 고정이라 요청마다 같다(프롬프트 캐시)
+ */
+const DIGEST_MARK = "[결과를 줄인 글 — 여기 없는 세부도 그때 결과에는 있었다]";
+const CUT_MARK = "[결과 일부만 보인다 — 안 보이는 부분도 그때 결과에는 있었다]";
+
+/** 오래된·예산에 안 들어가는 결과: 답이 끝난 뒤 한 번 만들어 둔 요약(step.digest, result-digest)이 있으면 그것, 없으면 첫·끝 줄 */
+export function shortResult(step: AgentStep): string {
+  if (step.digest) return `${DIGEST_MARK}\n${step.digest}`;
+  const short = condense(step.summary);
+  return short === step.summary ? short : `${short}\n${CUT_MARK}`;
 }
 
 /** LLM 전용 힌트 문단을 제거하고 '오류 요약:' 줄만 남긴다. 대화 기록에 지난 도구 결과를 실을 때 쓴다(useAgentLoop pastCalls). 힌트는 agent-loop 가 붙인다 — 지난 일의 "검색해 재시도" 는 지금 할 일이 아니다. */
@@ -254,7 +268,7 @@ export class AgentContext {
   private pastMessages(m: LlmMessage, answerAfter: boolean, whole: boolean): LlmMessage[] {
     const { ran, ...msg } = m;
     if (!ran || (!ran.text && !answerAfter)) return [msg];
-    const calls = whole ? ran.calls : ran.calls.map((c) => ({ ...c, step: { ...c.step, summary: condense(c.step.summary) } }));
+    const calls = whole ? ran.calls : ran.calls.map((c) => ({ ...c, step: { ...c.step, summary: shortResult(c.step) } }));
     return [
       ...this.turnMessages({ text: "", calls }, true),
       ...(ran.text ? [{ role: "assistant" as const, content: ran.text }] : []),

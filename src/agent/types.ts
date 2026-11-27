@@ -341,6 +341,8 @@ export interface AgentStep {
   imageDataUrl?: string;
   /** web.scrape 가 받아 온 페이지 이미지 — 다음 호출에 모델에게만 보인다(화면·저장 X). */
   pageImages?: string[];
+  /** 긴 결과를 답이 끝난 뒤 한 번 줄인 글(agent/result-digest — 이 기기 표). 대화 기록을 짤 때 붙고(pastCalls), 오래된·예산에 안 들어가는 결과를 실을 때 원문 대신 쓴다 */
+  digest?: string;
 }
 
 /** Emitted during the loop so React can show live progress */

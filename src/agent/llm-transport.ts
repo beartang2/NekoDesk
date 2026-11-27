@@ -274,6 +274,20 @@ export async function claudeCompact(model: string, messages: LlmMessage[]): Prom
   return text || null;
 }
 
+/**
+ * 대화와 따로 가는 짧은 하위 요청 하나(웹 검색 정리와 같은 작은 모델): 글 하나를 시킨 대로 줄인다(지난 도구 결과 요약 —
+ * result-digest). 비밀·홈 경로는 다른 요청처럼 가리고 보낸다. 쓴 만큼 장부에 적는다.
+ */
+export async function claudeBrief(system: string, text: string, maxTokens: number, signal?: AbortSignal): Promise<string> {
+  const blocked = budgetBlockReason();
+  if (blocked) throw new Error(blocked);
+  const model = WEB_SEARCH_MODEL;
+  const content = redactMessage({ role: "user", content: text }).content as string;
+  const res = await claudeClient().messages.create({ model, max_tokens: maxTokens, system, messages: [{ role: "user", content }] }, { signal });
+  useClaudeBudget.getState().record(model, res.usage.input_tokens, res.usage.output_tokens, 0);
+  return res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("").trim();
+}
+
 /** 요청 하나에서 검색할 수 있는 횟수. 결과가 전부 입력 토큰이 되니 넉넉히 주지 않는다. */
 const MAX_SEARCHES = 3;
 /** 긴 검색은 pause_turn 으로 멈췄다 이어진다. 이만큼만 이어 보낸다. */
