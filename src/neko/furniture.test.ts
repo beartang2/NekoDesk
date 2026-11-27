@@ -154,6 +154,15 @@ describe("자유 가구(0.1.28, docs/neko-furniture-free.md §10)", () => {
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ id: "walk:a", title: "나무 걸상", place: { at: "dock", slot: 2 }, uses: [{ u: "perch", y: -11, x0: -11.5, x1: 11.5, soft: true }] });
   });
+  it("올라앉을 자리가 하나도 없는 자유 가구는 읽을 때 자리가 붙는다(저장 값은 그대로) — 앞에서 본 의자의 좌판", () => {
+    // 0 좌판(윗면 −7), 1 등받이(좌판에 닿아 −16 까지), 2·3 다리. 0.1.36 전엔 좌판 자리가 버려져 쓰임새가 비어 저장됐다
+    const chair = { v: 1, parts: [rr(0, -6.5, 12, 1), rr(0, -11.5, 10, 9), rr(-5, -3, 1.5, 6), rr(5, -3, 1.5, 6)] };
+    const raw = JSON.stringify({ v: 2, items: [{ id: "walk:c", kind: "free", title: "나무 의자", shape: chair, uses: [], place: { at: "sidebar", slot: 0 }, at: 5 }], gone: {} });
+    const [c] = parseFurniture(raw).filter((f) => f.kind === "free");
+    expect(c.uses?.filter((u) => u.u === "perch").map((u) => u.u === "perch" && u.y)).toEqual([-7, -16]); // 좌판, 등받이 끝
+    expect(parseFurniture(raw).find((f) => f.id === "walk:c")?.uses).toEqual(c.uses); // 읽을 때마다 같다
+    expect(JSON.parse(raw).items[0].uses).toEqual([]); // 읽기만으론 저장 값이 안 바뀐다
+  });
   it("물어온 자유 가구를 더하면 모양·쓰임새가 저장되고, 다시 읽어도 같다", async () => {
     await s().load();
     await s().add({ kind: "free", title: "걸상", shape: TABLE as never, uses: [{ u: "perch", y: -11, x0: -11.5, x1: 11.5 }], found: "2026-11-23" });

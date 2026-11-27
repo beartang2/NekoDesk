@@ -28,7 +28,7 @@ const USES = {
       u: {
         type: "string",
         enum: ["perch", "inside", "scratch", "bat"],
-        description: "perch 위쪽 평평한 면에 올라앉기·식빵·자기, inside 안에 들어가 숨기, scratch 옆면에 발톱 긁기, bat 매달린 것을 앞발로 치기",
+        description: "perch 평평한 면(도형 윗변 — 위에 다른 도형이 있어도 된다)에 올라앉기·식빵·자기, inside 안에 들어가 숨기, scratch 옆면에 발톱 긁기, bat 매달린 것을 앞발로 치기",
       },
       y: { type: "number", description: "perch: 면 높이(음수). bat: 매달린 것의 높이(음수)" },
       x0: { type: "number", description: "perch: 면 왼쪽 끝. inside: 입구 왼쪽 끝" },

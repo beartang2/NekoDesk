@@ -126,19 +126,71 @@ function roofed(g: Grid, r: { x0: number; x1: number; y: number }): boolean {
 const PERCH_MAX = 1.6 * CAT_U;
 const perchOk = (g: Grid, r: { x0: number; x1: number; y: number }) => -r.y <= PERCH_MAX && !roofed(g, r);
 
-function perch(g: Grid, raw: Record<string, unknown>): FurnUse | null {
-  const y = num(raw.y), a = num(raw.x0), b = num(raw.x1);
-  if (y === null || a === null || b === null) return null;
-  const x0 = Math.min(a, b), x1 = Math.max(a, b);
-  let best: { x0: number; x1: number; y: number } | null = null, bestOv = 0;
-  for (const r of flatRuns(g)) {
+/*
+ * 안쪽 자리(사용자: 앞에서 그린 의자의 좌판처럼 등받이가 위를 덮는 자리). 윤곽 맨 윗선(flatRuns)이 아니라 도형 하나의 윗변이다.
+ * 위에 다른 도형이 있어도 된다(뒤에 있는 것 — 등받이·뒤판, 고양이·물건은 가구 앞에 그린다). 대신
+ * - 묻힌 선은 아니다: 다른 한 도형이 그 윗변 바로 위와 0.15 고양이 아래를 함께 덮으면(서랍 앞판처럼 몸통 안의 선) 자리가 아니다.
+ * - 지붕(머리 위 공간)은 바깥 면(roofed)과 같은 키로 본다: 그 윗변에 닿지 않고 떠 있는 도형의 아랫변이 앉은 고양이 키(0.75) 안에 있고
+ *   가운데의 절반 넘게 덮으면 지붕 아래 칸이다. 윗변까지 내려와 닿는 도형(등받이·뒤판)은 지붕이 아니라 뒤다.
+ * - 높이는 바깥 면과 같다(바닥에 붙지 않고 1.6 고양이까지 — flatRuns·PERCH_MAX). 방 높이(perchFits)는 그릴 때 본다.
+ */
+type Run = { x0: number; x1: number; y: number };
+type PartGrids = { gs: Grid[]; bottoms: (number | null)[] };
+function partGrids(parts: GiftPart[]): PartGrids {
+  const gs = parts.map((p) => grid([p]));
+  return { gs, bottoms: gs.map((g) => { const ys = g.ys.filter((y) => g.xs.some((x) => g.on(x, y))); return ys.length ? ys[ys.length - 1] : null; }) };
+}
+/** 도형마다 윗변(그 도형 윗선에서 평평한 구간, 폭 SEAT 이상, 바닥에 붙지 않음). part = 도형 번호 */
+const partTops = (pg: PartGrids): (Run & { part: number })[] => pg.gs.flatMap((g, part) => flatRuns(g).map((r) => ({ ...r, part })));
+/** 면 가운데 60% 의 열들(roofed 와 같은 폭) */
+const midCols = (r: Run) => { const m = (r.x1 - r.x0) * 0.2; return COLS.filter((x) => x >= r.x0 + m && x <= r.x1 - m); };
+function innerOk(pg: PartGrids, r: Run & { part: number }): boolean {
+  if (-r.y > PERCH_MAX) return false;
+  const xs = midCols(r), up = r.y - STEP, down = r.y + 0.15 * CAT_U;
+  const buried = xs.filter((x) => pg.gs.some((g, j) => j !== r.part && g.on(x, up) && g.on(x, down))).length;
+  if (buried > xs.length / 2) return false;
+  const lid = (j: number) => { const b = pg.bottoms[j]; return j !== r.part && b !== null && b < r.y - 0.15 * CAT_U && b >= r.y - 0.75 * CAT_U; };
+  const lidded = xs.filter((x) => pg.gs.some((g, j) => lid(j) && g.on(x, pg.bottoms[j]!))).length;
+  return lidded <= xs.length / 2;
+}
+/** 짚은 면(y, x0–x1)과 가장 많이 겹치는 면: 높이 0.2 고양이 안, 겹침이 둘 중 짧은 쪽의 절반 이상 */
+function closest<R extends Run>(runs: R[], y: number, x0: number, x1: number): R | null {
+  let best: R | null = null, bestOv = 0;
+  for (const r of runs) {
     const ov = Math.min(x1, r.x1) - Math.max(x0, r.x0);
     if (ov <= 0 || Math.abs(r.y - y) > 0.2 * CAT_U) continue;
     if (ov < 0.5 * Math.min(x1 - x0 || ov, r.x1 - r.x0)) continue;
     if (ov > bestOv) { best = r; bestOv = ov; }
   }
-  if (!best || !perchOk(g, best)) return null;
-  return { u: "perch", y: best.y, x0: best.x0 + 0.5, x1: best.x1 - 0.5, ...(raw.soft === true ? { soft: true as const } : {}) };
+  return best;
+}
+const perchUse = (r: Run, soft?: boolean): FurnUse => ({ u: "perch", y: r.y, x0: r.x0 + 0.5, x1: r.x1 - 0.5, ...(soft ? { soft: true as const } : {}) });
+
+function perch(g: Grid, pg: () => PartGrids, raw: Record<string, unknown>): FurnUse | null {
+  const y = num(raw.y), a = num(raw.x0), b = num(raw.x1);
+  if (y === null || a === null || b === null) return null;
+  const x0 = Math.min(a, b), x1 = Math.max(a, b), soft = raw.soft === true;
+  // 윤곽 맨 윗선의 면(지금처럼)부터, 아니면 안쪽 자리(도형 윗변)
+  const outer = closest(flatRuns(g), y, x0, x1);
+  if (outer && perchOk(g, outer)) return perchUse(outer, soft);
+  const p = pg(), inner = closest(partTops(p).filter((r) => innerOk(p, r)), y, x0, x1);
+  return inner ? perchUse(inner, soft) : null;
+}
+
+/**
+ * 올라앉을 자리가 하나도 없는 자유 가구(0.1.36 전에 그려 안쪽 자리가 버려진 것 등)에 코드가 자리를 붙인다 — 읽을 때마다 같은 모양이면
+ * 같은 값(맥·폰 같게). 안쪽 자리 기준에 맞는 도형 윗변 중 가장 낮은 것과 가장 높은 것(높이가 0.25 고양이 넘게 다르면 둘 — 캣타워처럼
+ * 아래를 밟고 위로, 같은 높이면 넓은 것). 저장 값은 따로 고쳐 쓰지 않는다(furniture.ts 가 읽을 때 붙인다)
+ */
+export function seatIfNone<T extends { shape: GiftShape; uses: FurnUse[] }>(c: T | null): T | null {
+  if (!c || c.uses.some((u) => u.u === "perch") || c.uses.length >= MAX_USES) return c;
+  const pg = partGrids(c.shape.parts);
+  const runs = partTops(pg).filter((r) => innerOk(pg, r))
+    .sort((a, b) => b.y - a.y || b.x1 - b.x0 - (a.x1 - a.x0) || a.x0 - b.x0); // 낮은 것부터, 같은 높이면 넓은 것
+  if (!runs.length) return c;
+  const low = runs[0], high = runs.filter((r) => r.y === runs[runs.length - 1].y).sort((a, b) => b.x1 - b.x0 - (a.x1 - a.x0) || a.x0 - b.x0)[0];
+  const seats = [low, ...(low.y - high.y >= 0.25 * CAT_U ? [high] : [])].slice(0, MAX_USES - c.uses.length);
+  return { ...c, uses: [...c.uses, ...seats.map((r) => perchUse(r))] };
 }
 
 function inside(parts: GiftPart[], raw: Record<string, unknown>): FurnUse | null {
@@ -219,11 +271,13 @@ export function checkFurniture(rawShape: unknown, rawUses: unknown): { shape: Gi
   const g = k === 1 && !dy ? g0 : grid(shape.parts);
   const T = (n: unknown) => (num(n) === null ? n : r2((n as number) * k + dy)), X = (n: unknown) => (num(n) === null ? n : r2((n as number) * k));
   const uses: FurnUse[] = [];
+  let pg: PartGrids | null = null;
+  const parts = () => (pg ??= partGrids(shape.parts)); // 도형마다 격자는 안쪽 자리를 볼 때만
   for (const raw of Array.isArray(rawUses) ? rawUses : []) {
     if (uses.length >= MAX_USES || !raw || typeof raw !== "object") continue;
     const r = raw as Record<string, unknown>, moved = { ...r, x0: X(r.x0), x1: X(r.x1), x: X(r.x), y: T(r.y), rim: T(r.rim) };
     let u: FurnUse | null = null;
-    if (r.u === "perch") u = perch(g, moved);
+    if (r.u === "perch") u = perch(g, parts, moved);
     else if (r.u === "inside" && !uses.some((o) => o.u === "inside")) u = inside(shape.parts, moved);
     else if (r.u === "scratch" && !uses.some((o) => o.u === "scratch" && o.side === r.side)) u = scratch(g, moved);
     else if (r.u === "bat" && !uses.some((o) => o.u === "bat")) u = bat(g, moved);

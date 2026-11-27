@@ -5,7 +5,7 @@ import { validateShape, type GiftShape } from "./engine/gift-shape";
 import { FURNITURE_SLOTS, furnitureSlots, type DecorTop } from "./engine/decor-draw";
 import { freeSurfaces, furnitureSurfaces } from "./engine/furniture-art";
 import { cleanShownText } from "../lib/replyTags";
-import { checkFurniture, oldFurnitureAsFree, type FurnUse } from "./furnitureUses";
+import { checkFurniture, oldFurnitureAsFree, seatIfNone, type FurnUse } from "./furnitureUses";
 
 /**
  * 네코의 가구(docs/neko-furniture.md §4): 기본 다섯 개(코드 상수)와 산책에서 물어온 가구. 가구는 칸에 고정된다 —
@@ -64,7 +64,8 @@ function memo(k: string, f: () => ReturnType<typeof checkFurniture>): ReturnType
   }
   return checkMemo.get(k)!;
 }
-const checked = (shape: unknown, uses: unknown) => memo(JSON.stringify(["free", shape, uses]), () => checkFurniture(shape, uses));
+// 올라앉을 자리가 하나도 없으면 코드가 붙인다(seatIfNone — 안쪽 자리가 버려졌던 옛 가구). 같은 모양이면 맥·폰 같은 값이라 저장은 따로 안 고친다
+const checked = (shape: unknown, uses: unknown) => memo(JSON.stringify(["free", shape, uses]), () => seatIfNone(checkFurniture(shape, uses)));
 const oldAsFree = (shape: GiftShape, kind: FurnitureKind) => memo(JSON.stringify([kind, shape]), () => oldFurnitureAsFree(shape, kind));
 
 /** 저장된 값 → 목록과 버린 때. 모르는 칸·망가진 줄은 버리고, 기본 다섯은 늘 있다 */

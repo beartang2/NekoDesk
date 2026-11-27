@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CAT_U, checkFurniture, oldFurnitureAsFree } from "./furnitureUses";
+import { CAT_U, checkFurniture, oldFurnitureAsFree, seatIfNone } from "./furnitureUses";
 
 /** 자유 가구 쓰임새 검사·보정(docs/neko-furniture-free.md §6). 고양이 키 = 12칸 */
 const c = "brown";
@@ -13,8 +13,9 @@ describe("올라앉기(perch)", () => {
     expect(r.uses).toEqual([{ u: "perch", y: -11, x0: -11.5, x1: 11.5, soft: true }]);
   });
   it("지붕 아래(칸막이 안 바닥)·뛰어오를 수 없는 높이·평평한 데가 없는 자리는 버린다", () => {
-    const cubby = { parts: [rr(0, -1, 24, 2), rr(0, -13, 24, 2), rr(-11, -7, 2, 14), rr(11, -7, 2, 14)] }; // 위가 막힌 칸
-    expect(checkFurniture(cubby, [{ u: "perch", y: -2, x0: -8, x1: 8 }])!.uses).toEqual([]);
+    // 위가 낮게 막힌 칸: 밑판 윗면 −4, 지붕 아랫변 −9(틈 0.42 고양이 — 앉은 고양이 키 0.75 안)
+    const cubby = { parts: [rr(0, -3, 24, 2), rr(0, -10, 24, 2), rr(-11, -5.5, 2, 11), rr(11, -5.5, 2, 11)] };
+    expect(checkFurniture(cubby, [{ u: "perch", y: -4, x0: -8, x1: 8 }])!.uses).toEqual([]);
     const tall = { parts: [rr(0, -21, 20, 2), rr(0, -10, 2, 20)] }; // 윗면 22칸 = 고양이 1.8배
     expect(checkFurniture(tall, [{ u: "perch", y: -22, x0: -9, x1: 9 }])!.uses).toEqual([]);
     expect(checkFurniture(TABLE, [{ u: "perch", y: -5, x0: -6, x1: 6 }])!.uses).toEqual([]); // 상판 아래 허공
@@ -23,6 +24,40 @@ describe("올라앉기(perch)", () => {
     const steps = { parts: [rr(-6, -4, 12, 8), rr(6, -8, 12, 16)] };
     const r = checkFurniture(steps, [{ u: "perch", y: -8, x0: -11, x1: -1 }, { u: "perch", y: -16, x0: 1, x1: 11 }, { u: "perch", y: -16, x0: 2, x1: 10 }])!;
     expect(r.uses.map((u) => u.u === "perch" && u.y)).toEqual([-8, -16]);
+  });
+});
+
+describe("안쪽 자리(0.1.36, 사용자: 물어온 나무 의자에 못 올라앉는다)", () => {
+  // 앞에서 본 의자: 0 좌판(윗면 −7, 가로 ±6), 1 등받이(좌판에 닿아 −16 까지, 가로 ±5), 2·3 다리
+  const CHAIR = { parts: [rr(0, -6.5, 12, 1), rr(0, -11.5, 10, 9), rr(-5, -3, 1.5, 6), rr(5, -3, 1.5, 6)] };
+  it("앞에서 본 의자: 등받이가 좌판 위를 덮어도 좌판 높이로 짚은 자리를 받는다(위의 등받이는 뒤)", () => {
+    expect(checkFurniture(CHAIR, [{ u: "perch", y: -7, x0: -5, x1: 5 }])!.uses).toEqual([{ u: "perch", y: -7, x0: -5.5, x1: 5.5 }]);
+    // 맨 윗선(등받이 끝)을 짚으면 지금처럼 거기
+    expect(checkFurniture(CHAIR, [{ u: "perch", y: -16, x0: -4, x1: 4 }])!.uses).toEqual([{ u: "perch", y: -16, x0: -4.5, x1: 4.5 }]);
+    // 좌판과 등받이 끝 둘 다(높이가 달라 캣타워처럼 아래를 밟고 위로)
+    expect(checkFurniture(CHAIR, [{ u: "perch", y: -7, x0: -5, x1: 5 }, { u: "perch", y: -16, x0: -4, x1: 4 }])!.uses.map((u) => u.u === "perch" && u.y)).toEqual([-7, -16]);
+  });
+  it("엉뚱한 안쪽 자리는 버린다: 몸통 속 선(서랍 앞판), 지붕이 낮게 덮은 칸, 바닥에 붙은 면", () => {
+    const chest = { parts: [rr(0, -7, 20, 14), rr(0, -5, 16, 4)] }; // 1 = 몸통 안의 서랍 앞판(윗변 −7)
+    expect(checkFurniture(chest, [{ u: "perch", y: -7, x0: -6, x1: 6 }])!.uses).toEqual([]);
+    const shelf = { parts: [rr(0, -5.5, 20, 1), rr(0, -10.5, 20, 1), rr(-9.5, -5.5, 1, 11), rr(9.5, -5.5, 1, 11)] }; // 선반 윗면 −6, 지붕 아랫변 −10
+    expect(checkFurniture(shelf, [{ u: "perch", y: -6, x0: -6, x1: 6 }])!.uses).toEqual([]);
+    const low = { parts: [rr(0, -0.5, 20, 1), rr(0, -8, 4, 16)] }; // 바닥 판자(윗면 −1)
+    expect(checkFurniture(low, [{ u: "perch", y: -1, x0: -8, x1: 8 }])!.uses).toEqual([]);
+  });
+  it("자리 없는 가구엔 읽을 때 코드가 자리를 붙인다 — 안쪽 기준에 맞는 윗변 중 가장 낮은 것과 가장 높은 것, 같은 모양이면 늘 같은 값", () => {
+    const bare = checkFurniture(CHAIR, [])!;
+    expect(bare.uses).toEqual([]);
+    const seated = seatIfNone(bare)!;
+    expect(seated.uses).toEqual([{ u: "perch", y: -7, x0: -5.5, x1: 5.5 }, { u: "perch", y: -16, x0: -4.5, x1: 4.5 }]);
+    expect(seatIfNone(checkFurniture(CHAIR, []))).toEqual(seated); // 맥·폰 같은 값
+    // 붙인 값을 다시 검사해도 그대로(읽을 때마다 같은 길)
+    expect(checkFurniture(seated.shape, seated.uses)!.uses).toEqual(seated.uses);
+    // 이미 자리가 있으면 건드리지 않는다, 붙일 데가 없으면 그대로
+    const one = checkFurniture(CHAIR, [{ u: "perch", y: -16, x0: -4, x1: 4 }])!;
+    expect(seatIfNone(one)).toBe(one);
+    const pole = checkFurniture({ parts: [rr(0, -8, 2, 16)] }, [])!;
+    expect(seatIfNone(pole)!.uses).toEqual([]);
   });
 });
 
