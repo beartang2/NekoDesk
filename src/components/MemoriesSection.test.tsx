@@ -76,3 +76,20 @@ it("속마음: 줄을 누르면 펼친다(사용자: 좋아함 목록을 눌러�
   expect(secret.open).toBe(false);
   expect(within(secret).getByText("몰래 숨겨 둔 비밀")).toBeTruthy(); // 접힌 칸 안(펼쳐야 보인다)
 });
+
+it("속마음도 5개씩 넘겨 본다(사용자: 속마음 목록 페이징이 빠졌다). 펼친 줄은 쪽을 넘기면 접힌다", async () => {
+  const many = { v: 2, traits: Array.from({ length: 7 }, (_, i) => ({ id: `h${i + 1}`, kind: "interest", text: `속마음 ${i + 1}`, since: "2026-11-20", at: "2026-11-22", n: 7 - i })) };
+  invoke.mockImplementation(async (cmd: string, args?: { key?: string }) =>
+    cmd === "settings_get" ? (args?.key === "neko_heart2" ? JSON.stringify(many) : args?.key === "neko_mind" ? JSON.stringify({ v: 1, notes: [], topics: [] }) : null) : null);
+  render(<MindNotesSection />);
+  const first = await screen.findByRole("button", { name: /속마음 1$/ });
+  expect(screen.getByText("1–5 / 7")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /속마음 6$/ })).toBeNull();
+  fireEvent.click(first);
+  expect(expanded(/속마음 1$/)).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "다음 5개" }));
+  expect(screen.getByRole("button", { name: /속마음 7$/ })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /속마음 1$/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "이전 5개" }));
+  expect(expanded(/속마음 1$/)).toBe("false");
+});
