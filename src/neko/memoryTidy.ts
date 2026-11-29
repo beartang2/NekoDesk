@@ -19,6 +19,8 @@ import { useNekoApp } from "./director/stores";
 
 /** 졸기 시작하고 이만큼 더 지나서. 잠깐 자리를 비운 것엔 돌지 않게 */
 const AFTER_DOZE_MS = 60_000;
+/** 첫 묶기: 켜고 이만큼 뒤(다른 기기가 묶은 값을 먼저 받게) */
+const FIRST_BRAIN_MS = 90_000;
 /** 마지막으로 정리한 날(로컬 날짜) */
 const DAY_KEY = "neko_memory_tidy_day";
 /** App.tsx 의 WALK_KEY 와 같다 */
@@ -70,6 +72,20 @@ export async function tidyNow(): Promise<void> {
   }
 }
 
+/**
+ * 아직 한 번도 안 묶었으면(업데이트 뒤) 쉴 때를 기다리지 않고 묶는다 — 폰은 켜 둔 채 졸 일이 드물고, 갈래 그림은 잘게 쪼개진다.
+ * 막는 조건(Claude 프로필·예산·밥·산책)은 쉴 때와 같고, 기기마다 하루 한 번만 해 본다(groupBrain). 한 번 묶이면 다시 안 한다
+ */
+export async function firstBrain(): Promise<void> {
+  if (running) return;
+  running = true;
+  try {
+    if (!(await restBlock().catch(() => "확인 실패")) && (await groupBrain(undefined, { first: true }).catch(() => null))) appEvents.emit("syncChanged", { colls: ["setting"] });
+  } finally {
+    running = false;
+  }
+}
+
 let started = false;
 /** 메인 창에서 한 번. 앱을 쓸 때마다(lastActiveAt) 졸 시각을 다시 잡는다 */
 export function startMemoryTidy(): void {
@@ -81,5 +97,6 @@ export function startMemoryTidy(): void {
     t = setTimeout(() => void tidyNow(), at + SLEEPY_MS + AFTER_DOZE_MS - performance.now());
   };
   arm(useNekoApp.getState().lastActiveAt);
+  setTimeout(() => void firstBrain(), FIRST_BRAIN_MS);
   useNekoApp.subscribe((s, p) => { if (s.lastActiveAt !== p.lastActiveAt) arm(s.lastActiveAt); });
 }

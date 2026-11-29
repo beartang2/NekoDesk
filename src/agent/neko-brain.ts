@@ -18,8 +18,9 @@ import type { Memory, OpenAiToolSchema } from "./types";
  *   굳히기는 로컬 프로필에서도, 새 노트가 있을 때만 돌고, 하나가 실패해도 나머지는 돌아야 한다. 재료와 할 것만 준다(예시 없음).
  * - 묶은 것은 맞추는 설정 키 neko_brain(마이그레이션 18)에 둔다. neko_mind·neko_heart2 에 칸을 더하지 않은 까닭: 0.1.35 는 그 값을
  *   아는 칸만으로 다시 써(산책·굳히기 때마다) 모르는 칸이 사라진다. 옛 버전은 모르는 키를 받으면 버린다.
- * - 비중은 코드가 센다(weightOf). 묶은 뒤 새로 생긴 주제는 같은 갈래(field) 영역에, 없으면 "새로 떠오른 것". 한 번도 묶지 않았으면
+ * - 비중은 코드가 센다(buildBrain). 묶은 뒤 새로 생긴 주제는 같은 갈래(field) 영역에, 없으면 "새로 떠오른 것". 한 번도 묶지 않았으면
  *   (로컬 프로필만 쓴 경우 포함) 갈래끼리 묶는다. 다른 기기가 묶은 값이 있으면 로컬 프로필 기기도 그것을 보인다 — 맥·폰이 같은 그림
+ * - 첫 묶기는 쉴 때를 기다리지 않는다(neko/memoryTidy.ts firstBrain): 갈래는 주제마다 따로 붙어 갈래 그림이 잘게 쪼개진다
  */
 
 export const BRAIN_KEY = "neko_brain";
@@ -133,9 +134,10 @@ export function buildBrain(mind: NekoMind, stored: StoredBrain | null, now = new
   const raw = (d: Draft) => d.topics.reduce((s, t) => s + topicW(t.at), 0) + d.notes.reduce((s, n) => s + noteW(n), 0);
   let live = drafts.filter((d) => d.topics.length || d.notes.length).map((d) => ({ d, w: raw(d) }));
   const total = live.reduce((s, x) => s + x.w, 0) || 1;
-  // 작은 영역과, 갈래로 묶을 때 여섯을 넘는 영역은 그 밖으로
+  // 여섯을 넘는 영역은 가벼운 것부터 그 밖으로. 모델이 묶었을 땐 작은 영역도 — 갈래는 주제마다 따로 붙어 거의 다 작다(폰에서
+  // 같은 갈래가 여러 번 나온 하나만 남고 나머지가 그 밖으로 접혔다, 0.1.36). 갈래로 묶을 땐 무거운 여섯은 남긴다
   const named = live.filter((x) => x.d.kind === "grouped" || x.d.kind === "field").sort((a, b) => b.w - a.w);
-  const fold = new Set(named.filter((x, i) => x.w / total < SMALL || i >= REGIONS_MAX).map((x) => x.d));
+  const fold = new Set(named.filter((x, i) => i >= REGIONS_MAX || (groups.length > 0 && x.w / total < SMALL)).map((x) => x.d));
   for (const x of live.filter((y) => y.d.kind === "new" && y.w / total < SMALL)) fold.add(x.d);
   if (fold.size) {
     const other = live.find((x) => x.d.kind === "other")?.d ?? draft(OTHER_NAME, "other");
@@ -223,11 +225,15 @@ export function checkGroups(raw: unknown, mind: NekoMind, memories: Memory[]): B
 const md = (d: string) => { const [, m, day] = d.split("-"); return `${Number(m)}/${Number(day)}`; };
 const KIND_NAME: Record<MindNote["kind"], string> = { wonder: "궁금", want: "하고 싶음", dream: "꿈" };
 
-/** 묶기 한 번. 새로 묶었으면 저장한 값, 아니면 null(막혔거나 오늘 했거나 실패 — 전 묶음은 그대로) */
-export async function groupBrain(signal?: AbortSignal): Promise<StoredBrain | null> {
+/**
+ * 묶기 한 번. 새로 묶었으면 저장한 값, 아니면 null(막혔거나 오늘 했거나 실패 — 전 묶음은 그대로). first = 아직 한 번도 안 묶었을 때만.
+ * 한 번도 안 묶었으면 다른 기기가 앞이어도 묶는다(그 기기가 옛 버전이면 아무도 안 묶는다). 기기마다 하루 한 번만 해 본다
+ */
+export async function groupBrain(signal?: AbortSignal, o: { first?: boolean } = {}): Promise<StoredBrain | null> {
   const day = ymd(new Date());
-  if (!isClaudeActive() || budgetBlockReason() || followState() !== null) return null;
+  if (!isClaudeActive() || budgetBlockReason()) return null;
   const prev = await loadStored();
+  if (prev && (o.first || followState() !== null)) return null;
   if (prev?.day === day || (await settingsApi.get(DAY_KEY).catch(() => null)) === day) return null;
   const mind = await loadMind();
   if (!mind.topics.length) return null;

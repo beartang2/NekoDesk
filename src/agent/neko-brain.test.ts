@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   reply: null as unknown,
   sent: "" as string,
   calls: 0,
+  follow: null as string | null,
 }));
 vi.mock("../api/tauri", () => ({
   settingsApi: { get: async (k: string) => h.set.get(k) ?? null, set: async (k: string, v: string) => void h.set.set(k, v) },
@@ -20,6 +21,7 @@ vi.mock("./llm-client", () => ({
   fetchCompletionMessage: async (m: unknown) => { h.calls++; h.sent = JSON.stringify(m); return h.reply; },
 }));
 vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null }));
+vi.mock("../neko/presence", () => ({ followState: () => h.follow, bigState: () => "idle" }));
 
 import { buildBrain, checkGroups, groupBrain, loadBrain, loadThinkLog, NEW_NAME, OTHER_NAME, parseBrain, type StoredBrain } from "./neko-brain";
 import { parseMind, type MindNote, type MindTopic } from "./neko-mind";
@@ -35,7 +37,7 @@ const mind = (topics: MindTopic[], notes: MindNote[] = []) => ({ v: 1 as const, 
 const sum = (ws: number[]) => ws.reduce((s, w) => s + w, 0);
 
 beforeEach(() => {
-  h.set.clear(); h.mems = FACTS; h.reply = null; h.sent = ""; h.calls = 0;
+  h.set.clear(); h.mems = FACTS; h.reply = null; h.sent = ""; h.calls = 0; h.follow = null;
   localStorage.clear();
   useSettingsStore.setState({ llmUrl: "claude://claude-sonnet-5-5" });
 });
@@ -112,6 +114,15 @@ describe("비중과 새로 생긴 것(buildBrain)", () => {
     expect(buildBrain(mind([], [note("2026-11-29T01:00:00Z", "노트만")]), null, NOW)).toEqual({ regions: [] });
   });
 
+  it("갈래가 주제마다 다 달라도(작은 조각들) 무거운 여섯은 영역으로 남고 나머지만 그 밖 — 하나만 남고 다 접히지 않는다", () => {
+    const topics = Array.from({ length: 14 }, (_, i) => topic(`주제 ${i}`, [`2026-11-${String(29 - i).padStart(2, "0")}`], `갈래 ${i}`));
+    const b = buildBrain(mind([...topics, topic("식물", ["2026-11-29", "2026-11-28", "2026-11-27"], "식물-계절"), topic("옛 주제", ["2026-11-20"])]), null, NOW);
+    expect(b.regions.map((r) => r.kind)).toEqual(["field", "field", "field", "field", "field", "field", "other"]);
+    expect(b.regions.map((r) => r.name).slice(0, 3)).toEqual(["식물-계절", "갈래 0", "갈래 1"]);
+    expect(b.regions[6].topics).toHaveLength(16 - 6);
+    expect(sum(b.regions.map((r) => r.weight))).toBeCloseTo(1);
+  });
+
   it("저장된 값이 망가졌거나 모르면 한 번도 안 묶은 것으로 읽는다", () => {
     expect(parseBrain("{망가짐")).toBeNull();
     expect(parseBrain(JSON.stringify({ groups: [] }))).toBeNull();
@@ -146,6 +157,21 @@ describe("묶기(groupBrain)", () => {
 
     expect(await groupBrain()).toBeNull(); // 같은 날 두 번째는 안 부른다
     expect(h.calls).toBe(1);
+  });
+
+  it("한 번도 안 묶었으면 다른 기기가 앞이어도 묶는다(그 기기가 옛 버전일 수 있다). 묶은 뒤엔 앞 기기에 맡기고, 첫 묶기만(first)은 다시 안 한다", async () => {
+    seed();
+    h.follow = "awake";
+    h.reply = { text: "", toolCalls: [{ name: "brain_group", params: { regions: [{ name: "하늘", topics: ["별자리"] }] } }] };
+    expect(await groupBrain(undefined, { first: true })).toMatchObject({ groups: [{ name: "하늘" }] });
+    h.set.delete("neko_brain_day"); // 다음 날인 셈(묶은 날은 맞춘 값에도 있으니 그것도 옛날로)
+    h.set.set("neko_brain", h.set.get("neko_brain")!.replace(/"day":"[^"]+"/, '"day":"2026-01-01"'));
+    expect(await groupBrain()).toBeNull();
+    expect(await groupBrain(undefined, { first: true })).toBeNull();
+    expect(h.calls).toBe(1);
+    h.follow = null;
+    expect(await groupBrain()).not.toBeNull();
+    expect(h.calls).toBe(2);
   });
 
   it("모델이 못 묶으면 전 묶음은 그대로, 오늘은 다시 안 한다", async () => {

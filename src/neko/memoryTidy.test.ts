@@ -10,10 +10,10 @@ vi.mock("../api/tauri", () => ({
 }));
 vi.mock("../agent/memory-tidy", () => ({ tidyMemories: () => step("tidy")() }));
 vi.mock("../agent/heart-fold", () => ({ foldHeart: () => step("fold")() }));
-vi.mock("../agent/neko-brain", () => ({ groupBrain: () => step("brain")() }));
+vi.mock("../agent/neko-brain", () => ({ groupBrain: (_s?: unknown, o?: { first?: boolean }) => step(o?.first ? "first" : "brain")() }));
 vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null }));
 
-import { tidyBlock, tidyNow } from "./memoryTidy";
+import { firstBrain, tidyBlock, tidyNow } from "./memoryTidy";
 import { useNekoApp } from "./director/stores";
 import { useSettingsStore } from "../stores/settingsStore";
 
@@ -58,6 +58,18 @@ describe("쉴 때 기억 정리의 때", () => {
     settings.set("neko_walk", JSON.stringify({ path: [[0, 0, Date.now() - 1000], [0, 0, Date.now() + 60_000]] }));
     await tidyNow();
     expect(order.ran).toEqual(["fold"]);
+  });
+
+  it("첫 묶기는 쉴 때를 기다리지 않는다 — 막는 조건(Claude·산책 등)은 같다", async () => {
+    await firstBrain();
+    expect(order.ran).toEqual(["first"]);
+    order.ran = [];
+    settings.set("neko_walk", JSON.stringify({ path: [[0, 0, Date.now() - 1000], [0, 0, Date.now() + 60_000]] }));
+    await firstBrain();
+    useSettingsStore.setState({ llmUrl: "http://localhost:8080" });
+    settings.delete("neko_walk");
+    await firstBrain();
+    expect(order.ran).toEqual([]);
   });
 
   it("정리하며 먹는 밥은 네코를 깨우지 않는다", () => {
