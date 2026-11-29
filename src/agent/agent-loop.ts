@@ -320,7 +320,7 @@ async function buildGate(call: ToolCall, extra?: Record<string, unknown>): Promi
   }
 
   // 기사 올리기: 검증을 넘은 글(extra — 루프가 먼저 vetNews)만 여기 온다. 늘 묻는다(위험 표시 — 저장 규칙·오토모드로 안 건너뛴다).
-  // 사이트의 AI 안내가 "사용자가 확인한 뒤 올렸다"고 말한다 — 이 창이 그 말을 참으로 만든다
+  // 시험 모드가 없어 이 창이 공개 전 마지막 안전장치다
   if (call.name === "news.publish") {
     return {
       language: "기사 올리기",

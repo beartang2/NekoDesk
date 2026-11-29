@@ -14,6 +14,8 @@ const h = vi.hoisted(() => ({
   publishReply: (async () => POSTED) as (args: Record<string, unknown>) => Promise<unknown>,
   list: [] as unknown,
   review: vi.fn(),
+  /** web.scrape 가 돌려줄 원문(주소별). 없으면 짧은 기본 글 */
+  pages: {} as Record<string, string>,
 }));
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -21,7 +23,7 @@ vi.mock("@tauri-apps/api/core", () => ({
     h.invoked.push({ cmd, args });
     if (cmd === "web_scrape") {
       const url = String(args.url);
-      return { url, title: `제목 ${url}`, content: `원문 ${url} 에 적힌 사실` };
+      return { url, title: `제목 ${url}`, content: h.pages[url] ?? `원문 ${url} 에 적힌 사실` };
     }
     if (cmd === "news_publish") return h.publishReply(args);
     if (cmd === "news_list") return h.list;
@@ -58,6 +60,7 @@ import { useSettingsStore } from "../stores/settingsStore";
 import { clearSessionRules, forgetAlwaysRule, remember, setAutoApprove } from "./permissions";
 import { getAllTools, getTool } from "./tool-registry";
 import { buildSkillIndex } from "./knowledge";
+import { COPY_LONG, COPY_MIN, articleOf, checkSources, copiedPlaces, signature, urlKey } from "./news";
 
 const A = "https://a.example.com/news/1";
 const B = "https://b.example.org/report";
@@ -99,7 +102,8 @@ beforeEach(() => {
   h.review.mockResolvedValue(pass);
   h.publishReply = async () => POSTED;
   h.list = [];
-  useSettingsStore.setState({ llmUrl: "claude://claude-sonnet-5-5", newsSite: "https://example.com", newsToken: true });
+  h.pages = {};
+  useSettingsStore.setState({ llmUrl: "claude://claude-sonnet-5-5", newsSite: "https://example.com", newsToken: true, nekoName: "보리" });
   setAutoApprove(false);
   clearSessionRules();
   void forgetAlwaysRule("news.publish");
@@ -139,7 +143,7 @@ describe("news.publish 검증(§8)", () => {
 
   it("본문 첫 줄의 # 제목은 떼고 보낸다(사이트가 title 로 그린다)", async () => {
     await run([turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B], { body: `# 기사 제목\n\n${BODY}` })])]);
-    expect((sent("news_publish")[0].args.article as { body: string }).body).toBe(BODY);
+    expect((sent("news_publish")[0].args.article as { body: string }).body).toBe(`${BODY}\n\n${signature()}`);
   });
 
   it("본문 끝에 링크 목록(출처를 또 적은 것)을 붙이면 검토 전에 돌려보낸다. 문장 속 링크는 괜찮다", async () => {
@@ -160,6 +164,7 @@ describe("news.publish 검증(§8)", () => {
     expect(system).toContain("출처 목록");
     expect(system).toContain("AI 가 썼다는 안내");
     expect(system).toContain("제목이 내용과 맞고");
+    expect(system).toContain("누구 의견인지 밝히지 않고");
   });
 
   it("검토 호출엔 초안과 출처 원문만 실리고 대화 내용은 없다(§10-11). 모델은 대화와 같은 것", async () => {
@@ -235,7 +240,7 @@ describe("news.publish 검증(§8)", () => {
 });
 
 /**
- * 올리기 확인 창은 늘 뜬다 — 사이트의 AI 안내가 "사용자가 확인한 뒤 올렸다"고 말한다. 시험 모드를 없앤 뒤엔 이 창이 마지막 안전장치라
+ * 올리기 확인 창은 늘 뜬다. 시험 모드를 없앤 뒤엔 이 창이 공개 전 마지막 안전장치라
  * 건너뛰는 길(오토모드·저장 규칙·모델이 채운 승인 칸·루프 밖 직접 호출)이 없는지 여기서 묶는다.
  */
 describe("올리기 확인 창(늘)", () => {
@@ -326,5 +331,110 @@ describe("news.list", () => {
     expect(lines[20]).toContain("외 5개");
     expect(getTool("news.list").summarize([])).toBe("올린 글 없음");
     expect(getTool("news.list").summarize({ items })).toContain("약속한 배열이 아니다");
+  });
+});
+
+describe("서명 — 본문 맨 끝, 앱이 붙인다(사용자 결정 2026-11-30)", () => {
+  const sentBody = () => (sent("news_publish")[0].args.article as { body: string }).body;
+
+  it("검증을 넘은 본문 끝에 한 줄을 붙여 확인 창·서버에 그대로 간다. 검토는 붙이기 전 본문을 본다. 이름 받침에 맞게 이/가", async () => {
+    expect(signature()).toBe("이 글은 AI 네코 보리가 작성했습니다.");
+    let asked = "";
+    turns = [turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B])])];
+    const { runAgentLoop } = await import("./agent-loop");
+    for await (const ev of runAgentLoop("기사 써줘", [])) if (ev.type === "confirm_needed") { asked = ev.code; ev.resolve("allow_once"); }
+    expect(asked).toContain(`${BODY}\n\n이 글은 AI 네코 보리가 작성했습니다.`);
+    expect(sentBody()).toBe(`${BODY}\n\n이 글은 AI 네코 보리가 작성했습니다.`);
+    expect((h.review.mock.calls[0] as [string, string, string])[2]).not.toContain("작성했습니다");
+    useSettingsStore.setState({ nekoName: "까망" });
+    expect(signature()).toBe("이 글은 AI 네코 까망이 작성했습니다.");
+  });
+
+  it("모델이 끝에 써 넣은 작성 안내(와 앞 구분선)는 떼고 한 번만 붙인다. 안내가 아닌 끝 문장은 그대로", async () => {
+    for (const note of [`---\n\n*${signature()}*`, "본 기사는 인공지능이 썼습니다."]) {
+      h.invoked.length = 0;
+      await run([turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B], { body: `${BODY}\n\n${note}` })])]);
+      expect(sentBody()).toBe(`${BODY}\n\n${signature()}`);
+    }
+    h.invoked.length = 0;
+    const ending = "AI 가 쓴 코드가 늘었다는 분석도 나온다.";
+    await run([turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B], { body: `${BODY}\n\n${ending}` })])]);
+    expect(sentBody()).toBe(`${BODY}\n\n${ending}\n\n${signature()}`);
+  });
+
+  it("서명을 붙이면 20000자를 넘는 본문은 검토 전에 돌려보낸다", async () => {
+    const body = `${BODY}\n\n${"가".repeat(20_000 - BODY.length - 5)}`;
+    const events = await run([turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B], { body })])]);
+    expect(summaries(events, "news.publish")[0]).toContain("서명을 붙여도 20000자를 넘지 않게");
+    expect(h.review).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * 출처 글자 그대로 옮기기(§8-1 코드 검사). 기준: 띄어쓰기·문장부호를 빼고 글자·숫자 COPY_MIN(40)자 넘게 연달아 같으면 겹친 곳 하나.
+ * 두 군데까지는 넘어가고(긴 고유명사·공식 명칭), 세 군데부터 또는 한 곳이 COPY_LONG(80)자 넘으면 돌려보낸다. 따옴표 안은 세지 않는다
+ */
+describe("글자 겹침 검사", () => {
+  // 한 문장이 글자·숫자로 41~45자(띄어 쓰면 50자 남짓)
+  const S = [
+    "연구진은 새로 설계한 저전력 반도체 칩이 기존 제품보다 전력을 절반 가까이 덜 쓴다고 실험 결과를 공개했다.",
+    "이번 칩은 대학 연구소와 중견 제조사가 삼 년 동안 함께 개발했으며 내년 상반기에 시제품이 나올 예정이다.",
+    "업계에서는 데이터센터 운영비를 크게 줄일 수 있는 기술이라며 대형 클라우드 기업들의 관심이 높다고 전했다.",
+    "다만 양산 단계에서 수율을 얼마나 끌어올릴 수 있을지는 아직 검증되지 않아 신중한 시각도 적지 않다.",
+  ];
+  // 공식 명칭 둘(각 40자 남짓)
+  const N = [
+    "국제반도체소자및회로설계학술대회 저전력연산구조특별분과위원회 제12차 연례보고서 부록",
+    "한국차세대지능형반도체공동연구개발사업단 저전력연산소자실증센터 제3기 운영위원회 본부",
+  ];
+  const SRC = `${S.join(" ")} 발표 자리에는 ${N[0]} 관계자와 ${N[1]} 관계자가 함께했다.`;
+  const problems = (body: string, src = SRC) =>
+    checkSources(articleOf(article([A, B], { body })), new Map([A, B].map((u) => [urlKey(u), { url: u, title: "", content: u === A ? src : "다른 출처" }])));
+  const copyProblem = (body: string) => problems(body).find((p) => p.includes("글자 그대로"));
+  const mine = (n: number) => `네코가 직접 정리한 ${n}번째 문장이다.`;
+
+  it("세 군데를 그대로 옮기면(띄어쓰기·문장부호만 바꿔도) 돌려보내고, 어느 문장이 어느 출처와 겹쳤는지 준다", () => {
+    const body = `${S[0]} ${mine(1)} ${S[1].replace(/ /g, "")} ${mine(2)} ${S[2].replace(/\./, "!")}`;
+    expect(copiedPlaces(body, [SRC]).map((c) => c.letters >= COPY_MIN)).toEqual([true, true, true]);
+    const p = copyProblem(body) ?? "";
+    expect(p).toContain("3군데");
+    expect(p).toContain(`출처 1(${A})`);
+    expect(p).toContain(S[0].slice(0, 20));
+  });
+
+  it("두 군데까지(긴 고유명사·공식 명칭)는 넘어간다", () => {
+    expect(copiedPlaces(`${N[0]} ${mine(1)} ${N[1]}`, [SRC])).toHaveLength(2);
+    expect(copyProblem(`${N[0]} ${mine(1)} ${N[1]}`)).toBeUndefined();
+  });
+
+  it("한 곳이라도 길게(두 문장을 이어) 옮기면 돌려보낸다", () => {
+    const [place] = copiedPlaces(`${mine(1)} ${S[0]} ${S[1]} ${mine(2)}`, [SRC]);
+    expect(place.letters).toBeGreaterThanOrEqual(COPY_LONG);
+    expect(copyProblem(`${mine(1)} ${S[0]} ${S[1]} ${mine(2)}`)).toContain("1군데");
+  });
+
+  it("따옴표로 묶은 인용은 세지 않는다", () => {
+    const body = `“${S[0]}” ${mine(1)} "${S[1]}" ${mine(2)} 「${S[2]}」 ${mine(3)} '${S[3]}'`;
+    expect(copiedPlaces(body, [SRC])).toEqual([]);
+    expect(copyProblem(body)).toBeUndefined();
+  });
+
+  it("긴 본문도 직접 쓴 문장은 출처와 낱말이 겹쳐도 걸리지 않는다", () => {
+    const topics = ["저전력 반도체", "데이터센터 운영비", "대형 클라우드 기업", "양산 수율", "시제품 일정"];
+    const ways = ["짧게", "천천히", "다시", "조심스럽게"];
+    const body = Array.from({ length: 400 }, (_, i) => `${i + 1}번째 대목에서 네코는 ${topics[i % 5]} 이야기를 ${ways[i % 4]} 짚어 본다.`).join(" ");
+    const src = `${SRC} ${Array.from({ length: 300 }, (_, i) => `자료 ${i * 7}쪽은 ${topics[(i + 2) % 5]} 이야기를 다룬다.`).join(" ")}`;
+    expect(body.length).toBeGreaterThan(12_000);
+    expect(copiedPlaces(body, [src])).toEqual([]);
+    expect(copyProblem(body)).toBeUndefined();
+  });
+
+  it("루프에서도 검토 전에 돌려보낸다", async () => {
+    h.pages[A] = SRC;
+    const body = `${S[0]} ${mine(1)} ${S[1]} ${mine(2)} ${S[2]} [원문](${A})`;
+    const events = await run([turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B], { body })])]);
+    expect(summaries(events, "news.publish")[0]).toContain("글자 그대로 옮긴 곳이 3군데");
+    expect(h.review).not.toHaveBeenCalled();
+    expect(sent("news_publish")).toHaveLength(0);
   });
 });

@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { claudeModelOf } from "../lib/claude-models";
-import { useSettingsStore } from "../stores/settingsStore";
+import { josa } from "../lib/hangul";
+import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { claudeJson } from "./llm-transport";
 import type { AgentStep, ScrapResult } from "./types";
 
@@ -22,6 +23,14 @@ export interface NewsReviews {
 export const MAX_FAILED_REVIEWS = 5;
 /** 출처마다 검토에 싣는 원문 글자 수 상한 */
 const SOURCE_CHARS = 12_000;
+/** 서버가 받는 본문 길이 상한. 앱이 붙이는 서명까지 넣고 잰다 */
+const BODY_MAX = 20_000;
+/** 글자 겹침(§8-1): 출처 원문과 글자·숫자만 놓고 이만큼 연달아 같으면 겹친 곳 하나 */
+export const COPY_MIN = 40;
+/** 겹친 곳이 이만큼까지면 넘어간다(긴 고유명사·공식 명칭) */
+export const COPY_ALLOWED = 2;
+/** 한 곳이라도 이만큼 길게 겹치면 문장을 옮긴 것이다 */
+export const COPY_LONG = 80;
 
 interface Source {
   title: string;
@@ -44,12 +53,27 @@ export function articleOf(p: Record<string, unknown>): Article {
     const o = (s ?? {}) as Record<string, unknown>;
     return { title: str(o["title"]), url: str(o["url"]) };
   });
-  // 본문 첫 줄의 `# 제목` 은 뗀다 — 제목은 사이트가 title 로 따로 그린다
-  const body = str(p["body"]).replace(/^\s*#[ \t][^\n]*\n*/, "");
+  // 본문 첫 줄의 `# 제목` 은 뗀다 — 제목은 사이트가 title 로 따로 그린다. 끝의 작성 안내도 뗀다 — 서명은 앱이 붙인다
+  const body = stripAuthorNote(str(p["body"]).replace(/^\s*#[ \t][^\n]*\n*/, ""));
   const article: Article = { title: str(p["title"]), summary: str(p["summary"]), body, sources };
   if (Array.isArray(p["tags"])) article.tags = p["tags"].map(String);
   if (typeof p["slug"] === "string" && p["slug"]) article.slug = p["slug"];
   return article;
+}
+
+/** 본문 맨 끝 서명(사용자 결정 2026-11-30 — 사이트의 자동 AI 안내 대신). 모델이 아니라 앱이 검증을 넘은 본문에 붙인다 */
+export function signature(): string {
+  return `이 글은 AI 네코 ${josa(nekoNameOf(useSettingsStore.getState()), "이/가")} 작성했습니다.`;
+}
+
+/** 본문 마지막 줄이 이 글을 AI 가 썼다는 짧은 안내면 그 줄(과 앞 구분선)을 뗀다 — 서명이 두 번 나오지 않게 */
+function stripAuthorNote(body: string): string {
+  const lines = body.trimEnd().split("\n");
+  const last = lines[lines.length - 1] ?? "";
+  if (last.length > 120 || !/(이|본) ?(글|기사)/.test(last) || !/AI|인공지능/i.test(last) || !/작성|썼|쓴|생성/.test(last)) return body;
+  lines.pop();
+  while (lines.length && /^\s*(([-*_]\s*){3,})?$/.test(lines[lines.length - 1])) lines.pop();
+  return lines.join("\n");
 }
 
 /** 같은 주소로 맞춰 보는 꼴: 앞 www·끝 /·# 뒤·http(s) 차이는 무시한다 */
@@ -99,7 +123,58 @@ export function checkSources(article: Article, pages: ReadPages): string[] {
   const stray = [...new Set(linksIn(article.body).filter((l) => !allowed.has(urlKey(l))))];
   if (stray.length) problems.push(`본문 속 링크는 sources 에 있는 주소만 쓴다: ${stray.join(" , ")}`);
   if (endsWithLinkList(article.body)) problems.push("본문 끝의 링크 목록을 뺀다. 출처는 sources 로만 보낸다(사이트가 본문 아래에 따로 그린다). 문장 속 링크는 괜찮다");
+  const room = BODY_MAX - signature().length - 2;
+  if (article.body.length > room) problems.push(`본문이 ${article.body.length}자다. 앱이 끝에 서명을 붙여도 ${BODY_MAX}자를 넘지 않게 ${room}자 안으로 줄인다`);
+  const copied = copiedPlaces(article.body, article.sources.map((s) => pages.get(urlKey(s.url))?.content ?? ""));
+  if (copied.length > COPY_ALLOWED || copied.some((c) => c.letters >= COPY_LONG)) {
+    const where = copied.map((c) => `  - "${c.text.length > 80 ? `${c.text.slice(0, 80)}…` : c.text}" ← 출처 ${c.source}(${article.sources[c.source - 1].url})`);
+    problems.push(`출처 원문을 글자 그대로 옮긴 곳이 ${copied.length}군데다. 네 말로 다시 쓰고, 꼭 옮길 한두 문장은 따옴표로 묶어 인용한다:\n${where.join("\n")}`);
+  }
   return problems;
+}
+
+/** 따옴표 안(인용, 한 줄·300자까지)과 주소는 겹침을 세지 않는다. 같은 길이의 끊김 글자로 바꿔 자리를 지킨다 */
+const NOT_COUNTED = /“[^”\n]{0,300}”|"[^"\n]{0,300}"|‘[^’\n]{0,300}’|'[^'\n]{0,300}'|「[^」\n]{0,300}」|『[^』\n]{0,300}』|https?:\/\/[^\s)\]>"'<]+/g;
+const BREAK = "\u0001";
+
+/** 글자·숫자(와 끊김)만 소문자로 남긴 꼴, 그리고 그 글자가 원문 몇 번째였는지 — 띄어쓰기·문장부호를 바꿔도 같은 글로 본다 */
+function lettersOf(text: string): { s: string; at: number[] } {
+  let s = "";
+  const at: number[] = [];
+  for (const m of text.matchAll(/[\p{L}\p{N}\u0001]/gu)) {
+    s += m[0].toLowerCase();
+    at.push(m.index);
+  }
+  return { s, at };
+}
+
+/** 본문에서 출처 원문(n 번째, 1부터)과 글자·숫자가 COPY_MIN 자 넘게 연달아 같은 곳들. 맞닿은 겹침은 한 곳으로 센다 */
+export function copiedPlaces(body: string, sources: string[]): { text: string; letters: number; source: number }[] {
+  const b = lettersOf(body.replace(NOT_COUNTED, (m) => BREAK.repeat(m.length)));
+  const starts = new Map<string, number[]>();
+  for (let i = 0; i + COPY_MIN <= b.s.length; i++) {
+    const g = b.s.slice(i, i + COPY_MIN);
+    if (g.includes(BREAK)) continue;
+    const list = starts.get(g);
+    if (list) list.push(i);
+    else starts.set(g, [i]);
+  }
+  const from = new Array<number>(b.s.length).fill(0);
+  sources.forEach((text, n) => {
+    const s = lettersOf(text).s;
+    for (let j = 0; j + COPY_MIN <= s.length; j++) {
+      for (const i of starts.get(s.slice(j, j + COPY_MIN)) ?? []) for (let k = i; k < i + COPY_MIN; k++) from[k] ||= n + 1;
+    }
+  });
+  const places: { text: string; letters: number; source: number }[] = [];
+  for (let i = 0; i < from.length; ) {
+    if (!from[i]) { i++; continue; }
+    let j = i;
+    while (j < from.length && from[j]) j++;
+    places.push({ text: body.slice(b.at[i], b.at[j - 1] + 1), letters: j - i, source: from[i] });
+    i = j;
+  }
+  return places;
 }
 
 /** 본문 끝 덩이(마지막 빈 줄 뒤, 소제목 줄 빼고)가 줄마다 링크가 든 목록 항목뿐인가 — 출처 목록을 본문에 또 붙인 꼴 */
@@ -129,6 +204,7 @@ const REVIEW_SYSTEM = [
   "7. 출처 원문에 없는 개인 정보가 들어갔는가",
   "8. 본문에 사이트가 따로 그리는 것(제목·글쓴이·날짜·요약 되풀이·출처 목록·태그·AI 가 썼다는 안내)을 넣었는가. 문장 속 링크는 괜찮다",
   "9. 제목이 내용과 맞고, 사람들이 찾을 주제·핵심 낱말이 앞쪽에 있는가. 과장·낚시 제목인가",
+  "10. 출처 글의 의견·주장을 누구 의견인지 밝히지 않고 글쓴이 자신의 시선처럼 썼는가",
   "고칠 곳이 없으면 pass 를 true 로, fixes 는 빈 목록으로. 있으면 pass 를 false 로, fixes 에 문제 문장(sentence)과 까닭(reason)을 하나씩 적는다.",
 ].join("\n");
 
@@ -173,7 +249,7 @@ export async function reviewDraft(article: Article, pages: ReadPages): Promise<V
 /**
  * news.publish 검증: 코드 검사 → 검토. 통과한 글을 돌려주고, 못 하면 던져서 고칠 곳을 도구 오류로 돌려준다
  * (모델이 고쳐 다시 부르면 처음부터 다시 검사한다). 한 요청에서 검토를 다섯 번 통과하지 못하면 더 받지 않는다(MAX_FAILED_REVIEWS).
- * 루프가 확인 창보다 먼저 부른다 — 사용자는 검증을 넘은 글만 본다.
+ * 루프가 확인 창보다 먼저 부른다 — 사용자는 검증을 넘은(서명까지 붙은) 글만 본다.
  */
 export async function vetNews(p: Record<string, unknown>, pages: ReadPages, reviews: NewsReviews): Promise<Article> {
   if (reviews.failed >= MAX_FAILED_REVIEWS) {
@@ -192,7 +268,8 @@ export async function vetNews(p: Record<string, unknown>, pages: ReadPages, revi
       : "이번 요청에서는 더 올리지 않는다. 어디서 막혔는지 사용자에게 말해.";
     throw new Error(`올리지 않았다(검토 ${reviews.failed}/${MAX_FAILED_REVIEWS} 통과 못 함). 고칠 곳:\n${fixes}\n${next}`);
   }
-  return article;
+  // 서명은 검증을 넘은 본문 끝에(검토는 붙이기 전 본문을 봤다). 확인 창과 서버는 붙은 모양 그대로 받는다
+  return { ...article, body: `${article.body.trimEnd()}\n\n${signature()}` };
 }
 
 /** 확인 창에 보일 글: 공개될 칸 전부 */
@@ -203,7 +280,7 @@ export function articlePreview(a: Article): string {
 
 /**
  * news.publish 실행: 루프가 검증을 넘긴 글(__article)을 사용자 확인(__approved)까지 거쳐야 보낸다. 두 칸 다 루프가 붙인다 —
- * 모델이 채운 __ 칸은 루프가 버린다. 사이트의 AI 안내가 "사용자가 확인한 뒤 올렸다"고 말하는 근거라 건너뛰는 길을 두지 않는다.
+ * 모델이 채운 __ 칸은 루프가 버린다. 시험 모드가 없어 이 확인이 공개 전 마지막 안전장치라 건너뛰는 길을 두지 않는다.
  */
 export async function sendNews(p: Record<string, unknown>): Promise<Record<string, unknown>> {
   const article = p["__article"] as Article | undefined;
