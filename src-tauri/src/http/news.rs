@@ -15,6 +15,8 @@ const TOKEN: &str = "news_token";
 const MAX_BODY: usize = 1024 * 1024;
 /// 서버 문제(5xx·연결 실패)면 이만큼 기다렸다 한 번만 다시 보낸다
 const RETRY_AFTER: Duration = Duration::from_secs(30);
+/// 멱등 키 헤더(IETF draft-ietf-httpapi-idempotency-key-header). 값은 Structured Field 문자열(RFC 8941)이라 따옴표로 감싼다
+const IDEMPOTENCY_KEY: &str = "Idempotency-Key";
 
 /// 서버가 준 상태와 본문(JSON 이 아니거나 너무 크면 Null)
 #[derive(Debug)]
@@ -34,14 +36,52 @@ pub async fn list() -> Result<Value, AppError> {
 }
 
 /// 글 한 편을 올린다. 시험 모드면 서버가 검사만 하고 올리지 않는다(`?dry=1`).
+///
+/// 올리기 한 번에 멱등 키 하나. 아래 재시도도 같은 키로 간다 — 서버가 첫 요청을 이미 처리했는데 응답만 늦거나
+/// 끊겼으면, 서버는 그 키의 첫 응답을 다시 돌려주고 글을 또 만들지 않는다(docs/neko-news.md §2).
 pub async fn publish(dry: bool, article: Value) -> Result<Value, AppError> {
     let url = publish_url(&site()?, dry);
     let token = token()?;
-    let reply = with_retry(|| fetch(client().post(&url).bearer_auth(&token).json(&article)), RETRY_AFTER).await?;
+    let key = idempotency_key()?;
+    let reply = with_retry(|| fetch(publish_request(&url, &token, &key, &article)), RETRY_AFTER)
+        .await
+        .map_err(|e| unsure(&e.to_string()))?;
     match reply.status {
         200 | 201 => Ok(scrub(reply.body, &token)),
+        s if s >= 500 => Err(unsure(&status_error(s, &reply.body, &token).to_string())),
         s => Err(status_error(s, &reply.body, &token)),
     }
+}
+
+fn publish_request(url: &str, token: &str, key: &str, article: &Value) -> reqwest::RequestBuilder {
+    client().post(url).bearer_auth(token).header(IDEMPOTENCY_KEY, format!("\"{key}\"")).json(article)
+}
+
+/// 두 번 보내고도 답을 못 받았다 — 첫 요청이 올라갔을 수 있다. 모델이 새로 부르면 새 키라 서버가 같은 요청으로 못 알아본다
+fn unsure(msg: &str) -> AppError {
+    AppError::msg(format!("{msg} 올라갔는지 알 수 없다 — 다시 올리기 전에 news.list 로 먼저 확인해."))
+}
+
+/// 무작위 16바이트 → UUID v4 글자(버전·변형 비트를 맞춘다)
+fn uuid_v4(mut b: [u8; 16]) -> String {
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    format!("{}-{}-{}-{}-{}", &h[0..8], &h[8..12], &h[12..16], &h[16..20], &h[20..32])
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+fn idempotency_key() -> Result<String, AppError> {
+    let mut b = [0u8; 16];
+    security_framework::random::SecRandom::default()
+        .copy_bytes(&mut b)
+        .map_err(|e| AppError::msg(format!("멱등 키를 못 만들었다: {e}")))?;
+    Ok(uuid_v4(b))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+fn idempotency_key() -> Result<String, AppError> {
+    Err(AppError::msg("멱등 키는 macOS·iOS 에서만 만든다."))
 }
 
 /// 올린 글 한 편을 내린다. id 는 경로에 들어가므로 영문 소문자·숫자·하이픈만 받는다.
@@ -129,7 +169,8 @@ fn status_error(status: u16, body: &Value, token: &str) -> AppError {
             let errors = body.get("errors").unwrap_or(body);
             format!("서버 검사에서 걸렸다(422). 고쳐서 다시 올려: {errors}")
         }
-        409 => "같은 주소의 글이 이미 있다(409). 다른 slug 로 다시 올려.".to_owned(),
+        // 409 는 둘 중 하나: 같은 slug 의 글이 이미 있거나, 같은 멱등 키의 앞 요청을 서버가 아직 처리 중이다(§2)
+        409 => "같은 주소의 글이 이미 있거나, 앞서 보낸 같은 요청을 서버가 아직 처리 중이다(409). news.list 로 이미 올라갔는지 먼저 확인하고, 없을 때만 다른 slug 로 다시 올려.".to_owned(),
         413 => "글이 너무 크다(413). 본문을 줄여 다시 올려.".to_owned(),
         429 => "오늘 올릴 수 있는 만큼 다 올렸다(429). 다시 시도하지 마.".to_owned(),
         401 => "서버가 뉴스 토큰을 받지 않았다(401). 다시 시도하지 말고, 사용자에게 설정의 뉴스 토큰을 확인해 달라고 해.".to_owned(),
@@ -195,6 +236,25 @@ mod tests {
         assert!(base_url("https://127.0.0.1").is_err());
         assert!(base_url("https://localhost").is_err());
         assert!(base_url("ftp://example.com").is_err());
+    }
+
+    /// 멱등 키: 초안대로 따옴표 친 UUID v4 를 헤더에 싣는다. 키는 부를 때마다 새로
+    #[test]
+    fn publish_sends_quoted_uuid_idempotency_key() {
+        assert_eq!(uuid_v4([0xff; 16]), "ffffffff-ffff-4fff-bfff-ffffffffffff");
+        assert_eq!(uuid_v4([0; 16]), "00000000-0000-4000-8000-000000000000");
+        let req = publish_request("https://example.com/api/news", SECRET, "k-1", &json!({ "title": "t" })).build().unwrap();
+        assert_eq!(req.headers()["Idempotency-Key"], "\"k-1\"");
+        assert_eq!(req.headers()["authorization"], format!("Bearer {SECRET}").as_str());
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        {
+            let (a, b) = (idempotency_key().unwrap(), idempotency_key().unwrap());
+            assert_ne!(a, b);
+            assert_eq!((a.len(), &a[14..15], a.matches('-').count()), (36, "4", 4));
+        }
+        // 서버 오류로 끝나면 올라갔는지 모른다고, 다시 올리기 전에 목록부터 보라고 한다
+        assert!(unsure("x").to_string().contains("news.list"));
+        assert!(status_error(409, &Value::Null, SECRET).to_string().contains("news.list"));
     }
 
     #[test]
