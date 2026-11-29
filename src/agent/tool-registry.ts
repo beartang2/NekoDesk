@@ -577,7 +577,7 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
 
   "news.delete": {
     name: "news.delete",
-    description: `사용자 사이트에 올린 글 한 편을 내린다. 내리기 전에 사용자 확인을 받는다. id 는 news.list 결과의 것`,
+    description: `사용자 사이트에서 네가 쓴 글(글쓴이가 네 이름) 한 편을 내린다. 내리기 전에 사용자 확인을 받는다. id 는 news.list 결과의 것`,
     params: {
       type: "object",
       properties: { id: { type: "string", description: "news.list 로 확인한 글 id" } },

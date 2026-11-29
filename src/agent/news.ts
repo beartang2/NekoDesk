@@ -205,7 +205,9 @@ export function summarizePublish(r: unknown): string {
   const o = (r ?? {}) as Record<string, unknown>;
   if (o["dry"] === true) return "시험 모드라 실제로는 올라가지 않았다(서버 검사는 통과). 사이트에 글이 생기지 않는다.";
   const id = typeof o["id"] === "string" ? ` | id=${o["id"]}` : "";
-  return `올라갔다: ${o["url"] ?? "(주소 없음)"}${id}\n실제 공개까지 1~2분 걸린다.`;
+  // 같은 요청을 다시 보내 서버가 첫 응답을 되돌려 줬다(Idempotent-Replayed, http/news.rs) — 글은 한 편이다
+  const replayed = o["replayed"] === true ? "\n이미 올라가 있던 글이다(같은 요청의 첫 결과를 되돌려 받았다). 새로 또 올리지 않았다 — 다시 올리지 마." : "";
+  return `올라갔다: ${o["url"] ?? "(주소 없음)"}${id}${replayed}\n실제 공개까지 1~2분 걸린다.`;
 }
 
 /**

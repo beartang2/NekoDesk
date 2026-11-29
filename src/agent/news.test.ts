@@ -193,6 +193,15 @@ describe("news.publish 검증(§8)", () => {
     expect(s).toContain("id=2026-11-29-x");
     expect(s).toContain("1~2분");
     expect(s).not.toContain("소제목");
+    expect(s).not.toContain("이미 올라가 있던");
+  });
+
+  it("같은 키의 첫 결과를 되돌려 받았으면(replayed) 이미 올라간 글이라고 적는다 — 새로 올렸다고 여기지 않게", async () => {
+    h.publishReply = async () => ({ id: "2026-11-29-x", url: "https://example.com/news/2026-11-29-x", replayed: true });
+    const events = await run([turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B])])]);
+    const s = summaries(events, "news.publish")[0];
+    expect(s).toContain("id=2026-11-29-x");
+    expect(s).toContain("이미 올라가 있던 글이다");
   });
 });
 
