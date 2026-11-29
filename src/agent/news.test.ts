@@ -429,6 +429,12 @@ describe("글자 겹침 검사", () => {
     expect(copyProblem(body)).toBeUndefined();
   });
 
+  it("같은 글자가 되풀이되는 본문·원문도 금방 끝난다(읽은 페이지는 남이 쓴 글이다)", () => {
+    const places = copiedPlaces("가".repeat(19_000), ["가".repeat(200_000)]);
+    expect(places).toHaveLength(1);
+    expect(places[0].letters).toBe(19_000);
+  });
+
   it("루프에서도 검토 전에 돌려보낸다", async () => {
     h.pages[A] = SRC;
     const body = `${S[0]} ${mine(1)} ${S[1]} ${mine(2)} ${S[2]} [원문](${A})`;

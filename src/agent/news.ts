@@ -124,7 +124,10 @@ export function checkSources(article: Article, pages: ReadPages): string[] {
   if (stray.length) problems.push(`본문 속 링크는 sources 에 있는 주소만 쓴다: ${stray.join(" , ")}`);
   if (endsWithLinkList(article.body)) problems.push("본문 끝의 링크 목록을 뺀다. 출처는 sources 로만 보낸다(사이트가 본문 아래에 따로 그린다). 문장 속 링크는 괜찮다");
   const room = BODY_MAX - signature().length - 2;
-  if (article.body.length > room) problems.push(`본문이 ${article.body.length}자다. 앱이 끝에 서명을 붙여도 ${BODY_MAX}자를 넘지 않게 ${room}자 안으로 줄인다`);
+  if (article.body.length > room) {
+    problems.push(`본문이 ${article.body.length}자다. 앱이 끝에 서명을 붙여도 ${BODY_MAX}자를 넘지 않게 ${room}자 안으로 줄인다`);
+    return problems; // 너무 긴 본문은 겹침까지 보지 않는다(줄인 뒤 다시 본다)
+  }
   const copied = copiedPlaces(article.body, article.sources.map((s) => pages.get(urlKey(s.url))?.content ?? ""));
   if (copied.length > COPY_ALLOWED || copied.some((c) => c.letters >= COPY_LONG)) {
     const where = copied.map((c) => `  - "${c.text.length > 80 ? `${c.text.slice(0, 80)}…` : c.text}" ← 출처 ${c.source}(${article.sources[c.source - 1].url})`);
@@ -163,7 +166,12 @@ export function copiedPlaces(body: string, sources: string[]): { text: string; l
   sources.forEach((text, n) => {
     const s = lettersOf(text).s;
     for (let j = 0; j + COPY_MIN <= s.length; j++) {
-      for (const i of starts.get(s.slice(j, j + COPY_MIN)) ?? []) for (let k = i; k < i + COPY_MIN; k++) from[k] ||= n + 1;
+      const g = s.slice(j, j + COPY_MIN);
+      const hit = starts.get(g);
+      if (!hit) continue;
+      // 같은 창은 한 번만 표시한다 — 같은 글자가 되풀이되는 본문·원문(읽은 페이지는 남이 쓴 글)이어도 일이 길이에 비례한다
+      starts.delete(g);
+      for (const i of hit) for (let k = i; k < i + COPY_MIN; k++) from[k] ||= n + 1;
     }
   });
   const places: { text: string; letters: number; source: number }[] = [];
