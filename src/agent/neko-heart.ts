@@ -44,10 +44,31 @@ export interface NekoHeart {
 
 export const TRAITS_MAX = 40;
 export const SECRETS_MAX = 5;
-export const LINE_MAX = 60;
+/** 모델에게 알려 주는 한 줄 길이(도구 설명 — 속마음 줄·노트·까닭) */
+export const LINE_ASK = 80;
+/** 저장 상한. 알려 준 길이보다 넉넉히 둬 조금 넘친 글은 그대로 두고, 더 넘치면 clipLine 이 문장 끝·띄어쓰기에서 끊는다 */
+export const LINE_MAX = 120;
+
+/**
+ * 한 줄로 다듬어 max 자(코드 포인트 — UTF-16 으로 자르면 이모지가 반쪽만 남는다) 안으로. 넘치면 그 안의 마지막 문장 끝에서, 없으면
+ * 마지막 띄어쓰기에서 끊고 … 를 붙인다 — 60자에서 문장 가운데가 잘려 설정에서 펼쳐도 잘린 글이 보였다(0.1.36). 둘 다 앞 절반 안에
+ * 없으면(띄어쓰기 없는 긴 낱말) 그냥 자르고 … 를 붙인다
+ */
+export function clipLine(v: unknown, max = LINE_MAX): string {
+  if (typeof v !== "string") return "";
+  const cs = [...v.replace(/\s+/g, " ").trim()];
+  if (cs.length <= max) return cs.join("");
+  const head = cs.slice(0, max).join("");
+  const ends = [...`${head}${cs[max] ?? ""}`.matchAll(/[.!?。…~](?=\s)/g)].map((m) => m.index! + 1).filter((i) => i <= head.length);
+  const end = ends[ends.length - 1] ?? -1;
+  if (end >= head.length / 2) return head.slice(0, end);
+  const space = head.lastIndexOf(" ");
+  if (space >= head.length / 2) return `${head.slice(0, space)}…`;
+  return `${cs.slice(0, max - 1).join("")}…`;
+}
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const line = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, LINE_MAX) : "");
+const line = (v: unknown) => clipLine(v);
 const isKind = (v: unknown): v is TraitKind => typeof v === "string" && (TRAIT_KINDS as readonly string[]).includes(v);
 
 /**

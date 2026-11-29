@@ -9,7 +9,7 @@ import { useNekoNeeds } from "../neko/director/needsStore";
 import { SOLO_KEYS } from "../neko/director/needs";
 import { recentDoings } from "../neko/selfState";
 import { ACT_LABEL } from "../neko/actLabels";
-import { heartLines, heartNow, loadHeart, markTold, unfolded, untoldSecrets } from "./neko-heart";
+import { clipLine, heartLines, heartNow, LINE_ASK, LINE_MAX, loadHeart, markTold, unfolded, untoldSecrets } from "./neko-heart";
 import type { NekoActivity } from "../neko/engine/neko-engine";
 import type { Memory, OpenAiToolSchema } from "./types";
 
@@ -43,7 +43,6 @@ export interface NekoMind { v: 1; notes: MindNote[]; topics: MindTopic[]; lean?:
 
 const NOTES_MAX = 40;
 const TOPICS_MAX = 30;
-const LINE_MAX = 60;
 /** 첫마디(말풍선) 길이 상한 */
 const GREET_MAX = 140;
 export const TOPIC_MAX = 40;
@@ -53,8 +52,8 @@ const SOLO = new Set<string>(SOLO_KEYS);
 /** 보기(혼자 놀기) 안의 것만, 겹치지 않게, but 에 든 건 빼고, max 개까지 */
 const acts = (v: unknown, max: number, but: NekoActivity[] = []): NekoActivity[] =>
   [...new Set((Array.isArray(v) ? v : []).filter((k): k is NekoActivity => typeof k === "string" && SOLO.has(k) && !but.includes(k as NekoActivity)))].slice(0, max);
-// 글자(코드 포인트) 단위로 자른다 — UTF-16 으로 자르면 이모지가 반쪽만 남아 폰에서 깨진 글자로 보였다(사용자)
-const line = (v: unknown, max = LINE_MAX) => (typeof v === "string" ? [...v.replace(/\s+/g, " ").trim()].slice(0, max).join("") : "");
+// 노트·까닭은 속마음 줄과 같은 길이(neko-heart LINE_MAX) — 넘치면 문장 끝·띄어쓰기에서 끊는다(clipLine, 코드 포인트 단위)
+const line = (v: unknown, max = LINE_MAX) => clipLine(v, max);
 
 /** 저장된 값을 읽는다. 모르는 칸·망가진 줄은 버린다 */
 export function parseMind(raw: string | null): NekoMind {
@@ -262,10 +261,10 @@ const THINK_TOOL = {
       type: "object",
       properties: {
         pick: { type: "string", description: "고른 것" },
-        why: { type: "string", description: "고른 까닭 한 줄" },
+        why: { type: "string", description: `고른 까닭 한 줄(${LINE_ASK}자 안)` },
         note: {
           type: "object",
-          description: "요즘 궁금한 것(wonder)이나 하고 싶은 것(want) 한 줄. 없으면 빼",
+          description: `요즘 궁금한 것(wonder)이나 하고 싶은 것(want) 한 줄(${LINE_ASK}자 안). 없으면 빼`,
           properties: { kind: { type: "string", enum: ["wonder", "want"] }, text: { type: "string" } },
           required: ["kind", "text"],
         },
@@ -462,7 +461,7 @@ export async function restThink(o: { greet: boolean }, signal?: AbortSignal): Pr
     ...(secrets.length ? { tell: { type: "string", enum: secrets.map((x) => x.id), description: "첫마디에서 털어놓을 비밀 번호. 털어놓을 때만(아니면 빼)" } } : {}),
   });
   if (!t) return;
-  // 첫마디는 노트 한 줄(60자)보다 길게 둔다 — 60자에서 문장 가운데가 잘려 말풍선 글이 깨져 보였다(사용자). 길면 말풍선이 줄바꿈·스크롤
+  // 첫마디는 노트 한 줄보다 길게 둔다 — 60자에서 문장 가운데가 잘려 말풍선 글이 깨져 보였다(사용자). 길면 말풍선이 줄바꿈·스크롤
   const greet = line(t.extra?.pick, GREET_MAX) || t.pick;
   if (o.greet) await settingsApi.set(GREET_KEY, JSON.stringify({ text: greet, at: Date.now(), askedAt: Date.now() })).catch(() => {});
   const tell = typeof t.extra?.tell === "string" ? secrets.find((x) => x.id === t.extra!.tell) : undefined;
@@ -517,7 +516,7 @@ export async function dreamThink(pictures: string[], signal?: AbortSignal): Prom
   if (signal?.aborted) return null;
   const pics = pictures.map((p, i) => `${i + 1}. ${line(p, 80)}`).join("\n");
   const t = await think(
-    "pick 엔 방금 자면서 꾼 꿈 한 줄. see 엔 꿈에 나온 것이 '그림으로 있는 것'에 있으면 그 번호(없으면 0), 없으면 draw 에 꿈에 나온 것 하나를 짧게. " +
+    `pick 엔 방금 자면서 꾼 꿈 한 줄(${LINE_ASK}자 안). see 엔 꿈에 나온 것이 '그림으로 있는 것'에 있으면 그 번호(없으면 0), 없으면 draw 에 꿈에 나온 것 하나를 짧게. ` +
       "greet 는 깨어나 사용자에게 꿈 얘기를 하고 싶을 때만 한 줄",
     [...mindMaterial(mind, memories, { facts: false }), section("그림으로 있는 것", pics)].filter(Boolean), signal, THINK_MS,
     {
@@ -527,7 +526,7 @@ export async function dreamThink(pictures: string[], signal?: AbortSignal): Prom
     });
   if (!t || signal?.aborted || leaksFact(t.pick, memories)) return null;
   const n = Number(t.extra?.see), see = Number.isInteger(n) && n >= 1 && n <= pictures.length ? n : 0;
-  const draw = line(t.extra?.draw, 30), greet = line(t.extra?.greet);
+  const draw = line(t.extra?.draw, 30), greet = line(t.extra?.greet, GREET_MAX);
   return { text: t.pick, see, draw: draw && !leaksFact(draw, memories) ? draw : "", greet: greet && !leaksFact(greet, memories) ? greet : "" };
 }
 

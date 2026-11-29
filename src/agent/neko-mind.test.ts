@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Memory } from "./types";
 
 /** 네코의 마음 1단계(docs/neko-mind.md): 노트 저장, 사용자 사실이 새는지, 생각하기 실패 처리, 산책 주제 */
-const h = vi.hoisted(() => ({ kv: new Map<string, string>(), reply: null as unknown, fail: false, slow: false, mems: [] as unknown[], judge: "", judged: 0, sent: "", touched: [] as number[][] }));
+const h = vi.hoisted(() => ({ kv: new Map<string, string>(), reply: null as unknown, fail: false, slow: false, mems: [] as unknown[], judge: "", judged: 0, sent: "", tools: "", touched: [] as number[][] }));
 vi.hoisted(() => {
   const kv = new Map<string, string>();
   globalThis.localStorage = { getItem: (k: string) => kv.get(k) ?? null, setItem: (k: string, v: string) => void kv.set(k, v), removeItem: (k: string) => void kv.delete(k) } as Storage;
@@ -16,6 +16,7 @@ vi.mock("./llm-client", () => ({
   fetchCompletion: async () => { h.judged++; return h.judge; },
   fetchCompletionMessage: async (_m: unknown, _p: unknown, _u: unknown, signal?: AbortSignal) => {
     h.sent = JSON.stringify(_m);
+    h.tools = JSON.stringify(_p);
     if (h.fail) throw new Error("꺼짐");
     if (h.slow) await new Promise((_, no) => signal?.addEventListener("abort", () => no(new Error("abort"))));
     return { text: "", toolCalls: h.reply ? [{ name: "neko_think", params: h.reply }] : [] };
@@ -299,5 +300,23 @@ describe("꿈(0.1.25)", () => {
     expect(mayDream(mk(at(20, 9)), new Date(2026, 10, 20, 12, 1))).toBe(true);
     expect(mayDream(mk(at(20, 3), at(20, 9)), new Date(2026, 10, 20, 15))).toBe(false); // 오늘 두 번
     expect(mayDream(mk(at(20, 3), at(20, 9)), new Date(2026, 10, 21, 9))).toBe(true); // 다음 날
+  });
+});
+
+/** 노트·까닭 길이(0.1.36 — 60자에서 문장 가운데가 잘려 설정에서 펼쳐도 잘린 글이 보였다) */
+describe("노트 길이", () => {
+  it("모델에게 길이를 알리고, 예전 60자보다 긴 노트·까닭을 끊지 않고 저장·읽는다", async () => {
+    const note = `${"가".repeat(70)} 궁금하다`, why = `${"나".repeat(65)} 그래서`;
+    h.reply = { pick: "고양이 수염", why, note: { kind: "wonder", text: note } };
+    const t = await think("고를 것", ["## 재료\n없음"]);
+    expect(h.tools).toContain("한 줄(80자 안)");
+    expect(t).toMatchObject({ why, note: { kind: "wonder", text: note } });
+    const m = parseMind(JSON.stringify({ notes: [{ at: "2026-11-29T00:00:00Z", kind: "wonder", text: note }] }));
+    expect(m.notes[0].text).toBe(note);
+  });
+
+  it("넘치면 문장 끝에서 끊는다", async () => {
+    h.reply = { pick: "고양이 수염", why: `${"가".repeat(80)}다. ${"나".repeat(60)} 끝` };
+    expect((await think("고를 것", ["## 재료\n없음"]))?.why).toBe(`${"가".repeat(80)}다.`);
   });
 });

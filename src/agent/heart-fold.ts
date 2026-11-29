@@ -6,7 +6,7 @@ import { followState } from "../neko/presence";
 import { budgetBlockReason } from "../stores/claudeBudget";
 import { isClaudeActive, nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { DEFAULT_CHAT_SYSTEM_PROMPT, fetchCompletionMessage } from "./llm-client";
-import { heartLines, LINE_MAX, loadHeart, SECRETS_MAX, TRAIT_KINDS, TRAIT_NAME, TRAITS_MAX, updateHeart, unfolded, untoldSecrets, type NekoHeart, type Trait, type TraitKind } from "./neko-heart";
+import { clipLine, heartLines, LINE_ASK, loadHeart, SECRETS_MAX, TRAIT_KINDS, TRAIT_NAME, TRAITS_MAX, updateHeart, unfolded, untoldSecrets, type NekoHeart, type Trait, type TraitKind } from "./neko-heart";
 import { activityText, leaksFact, loadMind, mindMaterial } from "./neko-mind";
 import type { Memory, OpenAiToolSchema } from "./types";
 
@@ -45,7 +45,7 @@ const FOLD_TOOL = {
           description: "새로 굳은 속마음",
           items: {
             type: "object",
-            properties: { kind: { type: "string", enum: TRAIT_KINDS, description: KIND_DESC }, text: { type: "string", description: "한 줄" } },
+            properties: { kind: { type: "string", enum: TRAIT_KINDS, description: KIND_DESC }, text: { type: "string", description: `한 줄(${LINE_ASK}자 안)` } },
             required: ["kind", "text"],
           },
         },
@@ -55,12 +55,12 @@ const FOLD_TOOL = {
           description: "바뀐 것(새것이 이긴다)",
           items: {
             type: "object",
-            properties: { id: { type: "string" }, kind: { type: "string", enum: TRAIT_KINDS }, text: { type: "string", description: "한 줄" } },
+            properties: { id: { type: "string" }, kind: { type: "string", enum: TRAIT_KINDS }, text: { type: "string", description: `한 줄(${LINE_ASK}자 안)` } },
             required: ["id", "text"],
           },
         },
         drop: { type: "array", items: { type: "string" }, description: "더는 아닌 번호" },
-        remember: { type: "array", items: { type: "string" }, description: "사건 중 속마음이 아니라 기억해 둘 사실·알게 된 것(한 줄씩)" },
+        remember: { type: "array", items: { type: "string" }, description: `사건 중 속마음이 아니라 기억해 둘 사실·알게 된 것(한 줄씩, ${LINE_ASK}자 안)` },
         move: { type: "array", items: { type: "string" }, description: "지금 속마음 중 실은 사실·알게 된 것인 번호(기억으로 옮긴다)" },
       },
     },
@@ -78,7 +78,7 @@ export interface FoldRecord {
 }
 
 const ymd = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: timeZone() });
-const line = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, LINE_MAX) : "");
+const line = (v: unknown) => clipLine(v);
 const isKind = (v: unknown): v is TraitKind => typeof v === "string" && (TRAIT_KINDS as readonly string[]).includes(v);
 const newId = () => `t${Math.random().toString(36).slice(2, 8)}`;
 

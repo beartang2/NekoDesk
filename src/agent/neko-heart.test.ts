@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({ kv: new Map<string, string>() }));
 vi.mock("../api/tauri", () => ({ settingsApi: { get: async (k: string) => h.kv.get(k) ?? null, set: async (k: string, v: string) => void h.kv.set(k, v) } }));
 
-import { heartLines, loadHeart, markTold, parseHeart, removeTrait, SECRETS_MAX, TRAITS_MAX, unfolded, untoldSecrets, type Trait } from "./neko-heart";
+import { clipLine, heartLines, LINE_ASK, LINE_MAX, loadHeart, markTold, parseHeart, removeTrait, SECRETS_MAX, TRAITS_MAX, unfolded, untoldSecrets, type Trait } from "./neko-heart";
 
 const t = (id: string, kind: string, text: string, n = 1, extra: Partial<Trait> = {}) => ({ id, kind, text, since: "2026-11-20", at: "2026-11-22", n, ...extra });
 beforeEach(() => h.kv.clear());
@@ -69,5 +69,42 @@ describe("바꾸기", () => {
     got = await removeTrait("a");
     expect(got.traits.map((x) => x.id)).toEqual(["s"]);
     expect(JSON.parse(h.kv.get("neko_heart2")!).traits).toHaveLength(1);
+  });
+});
+
+/** 한 줄 길이(0.1.36 — 60자에서 문장 가운데가 잘려 설정에서 펼쳐도 잘린 글이 보였다) */
+describe("한 줄 다듬기(clipLine)", () => {
+  const len = (s: string) => [...s].length;
+  it("상한 안이면 그대로(공백만 한 칸으로), 상한은 알려 주는 길이보다 넉넉하다", () => {
+    expect(clipLine("  창가   햇볕이 좋다 ")).toBe("창가 햇볕이 좋다");
+    expect(clipLine(42)).toBe("");
+    expect(LINE_MAX).toBeGreaterThan(LINE_ASK);
+    const fits = `${"가".repeat(LINE_ASK)} 조금 넘친 끝`;
+    expect(clipLine(fits)).toBe(fits);
+  });
+
+  it("넘치면 상한 안의 마지막 문장 끝에서 끊는다(… 없이)", () => {
+    const a = `${"가".repeat(50)}. ${"나".repeat(40)}다! ${"다".repeat(60)} 라`;
+    expect(clipLine(a)).toBe(`${"가".repeat(50)}. ${"나".repeat(40)}다!`);
+  });
+
+  it("문장 끝이 없으면 마지막 띄어쓰기에서 끊고 … — 낱말 가운데서 안 끊는다", () => {
+    const words = Array.from({ length: 40 }, (_, i) => `낱말${i}`).join(" ");
+    const out = clipLine(words);
+    expect(out.endsWith("…")).toBe(true);
+    expect(len(out)).toBeLessThanOrEqual(LINE_MAX);
+    expect(words.startsWith(`${out.slice(0, -1)} `)).toBe(true);
+  });
+
+  it("띄어쓰기 없는 긴 글은 그냥 자르되 이모지를 반으로 가르지 않는다", () => {
+    const out = clipLine("😺".repeat(LINE_MAX + 5));
+    expect(len(out)).toBe(LINE_MAX);
+    expect(out).toBe(`${"😺".repeat(LINE_MAX - 1)}…`);
+  });
+
+  it("속마음 줄은 예전 60자보다 긴 글을 그대로 읽는다", () => {
+    const text = `${"가".repeat(70)} 끝`;
+    const h = parseHeart(JSON.stringify({ traits: [{ id: "a", kind: "interest", text, since: "2026-11-20" }] }));
+    expect(h.traits[0].text).toBe(text);
   });
 });

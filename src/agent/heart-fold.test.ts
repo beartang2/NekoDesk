@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => {
   const kv = new Map<string, string>();
   globalThis.localStorage = { getItem: (k: string) => kv.get(k) ?? null, setItem: (k: string, v: string) => void kv.set(k, v), removeItem: (k: string) => void kv.delete(k) } as Storage;
-  return { set: new Map<string, string>(), sent: "" as string, reply: null as unknown, mems: [] as unknown[], saved: [] as [string, string][] };
+  return { set: new Map<string, string>(), sent: "" as string, tools: "" as string, reply: null as unknown, mems: [] as unknown[], saved: [] as [string, string][] };
 });
 vi.mock("../api/tauri", () => ({
   settingsApi: { get: async (k: string) => h.set.get(k) ?? null, set: async (k: string, v: string) => void h.set.set(k, v) },
@@ -14,7 +14,7 @@ vi.mock("../api/tauri", () => ({
 vi.mock("./llm-client", () => ({
   DEFAULT_CHAT_SYSTEM_PROMPT: "기본",
   fetchCompletion: async () => "",
-  fetchCompletionMessage: async (m: unknown) => { h.sent = JSON.stringify(m); return h.reply; },
+  fetchCompletionMessage: async (m: unknown, p: unknown) => { h.sent = JSON.stringify(m); h.tools = JSON.stringify(p); return h.reply; },
 }));
 
 import { applyFold, foldHeart } from "./heart-fold";
@@ -98,6 +98,7 @@ describe("foldHeart", () => {
     expect(h.sent).not.toContain("고른 주제"); // 예전 고름 노트는 읽을 때 버린다(사용자)
     expect(h.sent).not.toContain("김하린");
     expect(h.sent).toContain("a [관심사] 창가 햇볕");
+    expect(h.tools).toContain("한 줄(80자 안)"); // 모델이 길이를 알고 쓴다(0.1.36)
     expect(h.sent).not.toContain("옛 갈래에서 옮겨 온");
     const saved = JSON.parse(h.set.get("neko_heart2")!);
     expect(saved.folded).toBe("2026-11-23T09:00:00Z");
@@ -133,5 +134,13 @@ describe("foldHeart", () => {
     h.reply = null;
     expect(await foldHeart()).toBeNull();
     expect(JSON.parse(h.set.get("neko_heart2")!)).toMatchObject({ review: true, traits: [{ id: "a", kind: "interest" }] });
+  });
+});
+
+describe("속마음 줄 길이(0.1.36)", () => {
+  it("넘치는 줄은 문장 끝에서 끊는다 — 60자에서 문장 가운데가 잘리지 않는다", () => {
+    const long = `${"가".repeat(70)}다. ${"나".repeat(60)} 끝`;
+    const { heart } = applyFold(HEART, { add: [{ kind: "interest", text: long }] }, [], "2026-11-29");
+    expect(heart.traits[heart.traits.length - 1].text).toBe(`${"가".repeat(70)}다.`);
   });
 });
