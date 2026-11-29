@@ -67,18 +67,24 @@ export function findDangerReason(code: string): string | undefined {
 
 // 부작용이 없다고 확신할 수 있는 좁은 화이트리스트. 애매하면 false 를 돌려
 // 확인을 요구한다(fail-safe). 여기 있는 것만 확인 없이 실행된다.
+// 앞머리만 맞춰 보면 그 뒤에 다른 명령·식을 이어 붙여도 통과한다 — 줄 전체가 아래 모양과 같아야 한다.
 
+// AppleScript 글자 하나: 따옴표 안에서만 쓰고, 줄을 넘거나 둥근따옴표로 닫히는 일은 없게
+const AS_TEXT = String.raw`"(?:[^"“”\\\r\n]|\\.)*"`;
 const SAFE_APPLESCRIPT = [
-  /^\s*display notification\b/,     // 알림
-  /^\s*get volume settings\b/,      // 볼륨 조회
-  /^\s*set volume\b/,               // 볼륨 조절 (되돌리기 쉬움)
+  new RegExp(String.raw`^display notification ${AS_TEXT}(?:[ \t]+(?:with title|subtitle|sound name)[ \t]+${AS_TEXT})*$`, "i"), // 알림
+  /^get volume settings$/i, // 볼륨 조회
+  /^set volume(?:[ \t]+(?:\d{1,3}(?:\.\d+)?|output|input|alert|volume|muted|with|without|true|false))+$/i, // 볼륨 조절 (되돌리기 쉬움)
 ];
+// 줄 모양과 별개로, 글 어디에든 있으면 무확인 실행하지 않는다 — 셸·다른 스크립트·다른 앱을 부르는 길이다
+const APPLESCRIPT_ESCAPE = /do shell script|run script|do JavaScript|System Events/i;
+// AppleScript 가 줄 끝으로 보는 글자들. \n 만 나누면 주석 줄 안에 \r 로 다음 문장을 숨길 수 있다
+const AS_LINE_BREAK = /[\n\r\v\f\u0085\u2028\u2029]/;
 
-// 읽기/조회만 하는 셸 명령. 쓰기·삭제·네트워크·리다이렉트가 없어야 한다.
-const SAFE_SHELL_ONELINE =
-  /^\s*(date|cal|whoami|pwd|hostname|uptime|sw_vers|uname|echo)\b[^\n]*$/;
-
-const HAS_REDIRECT_OR_PIPE = /[|>]/;
+// 읽기/조회만 하는 셸 명령 + 셸이 아무것도 펼치거나 잇지 않는 글자로 된 인자.
+// 목록 밖 글자(; & | $ ` ( ) < > \ 줄바꿈 * ? [ ] { } ~ ! # 등)가 하나라도 있으면 확인.
+const SAFE_SHELL =
+  /^(?:date|cal|whoami|pwd|hostname|uptime|sw_vers|uname|echo)(?:[ \t]+[\p{L}\p{N}\-_./:=+,%@'"]+)*$/u;
 
 /**
  * 확인 없이 실행해도 안전한, 부작용 없는 코드인가.
@@ -91,18 +97,16 @@ export function isSafeReadOnly(code: string, language: string): boolean {
   if (!src) return false;
 
   if (lang === "applescript" || lang === "osascript") {
-    return src.split("\n").every((line) => {
+    if (APPLESCRIPT_ESCAPE.test(src)) return false;
+    return src.split(AS_LINE_BREAK).every((line) => {
       const l = line.trim();
       if (!l || l.startsWith("--")) return true;
       return SAFE_APPLESCRIPT.some((re) => re.test(l));
     });
   }
 
-  if (lang === "shell" || lang === "sh" || lang === "bash") {
-    // 한 줄짜리 순수 조회만 허용. 여러 줄·파이프·리다이렉트는 확인.
-    if (src.includes("\n") || HAS_REDIRECT_OR_PIPE.test(src)) return false;
-    return SAFE_SHELL_ONELINE.test(src);
-  }
+  // 한 줄짜리 순수 조회만(sh -c 로 돈다). 여러 줄·잇기·펼치기·리다이렉트는 확인.
+  if (lang === "shell" || lang === "sh" || lang === "bash") return SAFE_SHELL.test(src);
 
   // Python 등은 임의 부작용을 판별하기 어렵다. 항상 확인.
   return false;
