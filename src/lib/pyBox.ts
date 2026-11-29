@@ -7,14 +7,17 @@ import nekoDraw from "../../src-tauri/src/exec/neko_draw.py?raw";
  * 격리(모델이 쓴 코드가 앱에 닿지 않게):
  * - 숨은 iframe(srcdoc) 안의 Web Worker 에서 돈다. 워커엔 window·DOM·Tauri invoke 가 없다. 밖과는 postMessage 뿐이고,
  *   받는 쪽(여기)은 글·숫자만 꺼내 쓴다.
- * - iframe 의 CSP 가 워커에 그대로 걸린다: 네트워크 없음(connect-src 'none'), 밖의 스크립트 없음, 글을 코드로 돌리기(eval) 없음.
- *   Pyodide 파일은 앱 자산을 여기서 읽어 메시지로 건넨다 — 워커는 아무것도 내려받지 않는다.
+ * - 틀은 앱의 CSP(tauri.conf.json)를 물려받고 제 CSP 를 더 얹는다 — 둘 다 지켜야 한다. 그 CSP 가 워커(blob: 로 띄운다)에
+ *   그대로 걸린다: 네트워크 없음(connect-src 'none'), 스크립트는 앱 자체 주소('self')뿐, 글을 코드로 돌리기(eval) 없음.
+ *   Pyodide 의 스크립트 둘은 워커가 앱 자체 주소에서 불러오고(blob: 스크립트는 앱 CSP 가 막는다), 나머지 파일(WASM·표준
+ *   라이브러리)은 여기서 읽어 메시지로 건넨다 — 워커는 아무것도 내려받지 않는다.
  * - 파이썬에서 JS 로 가는 모듈(js·pyodide_js)을 지우고, 워커의 네트워크·저장소 전역(fetch·WebSocket·indexedDB …)도 지운다.
  * - 30초를 넘으면 iframe 째 없앤다(무한 루프). 2분 안 쓰면 내려놓는다(메모리).
  */
 export interface PyResult { stdout: string; stderr: string; exit_code: number; truncated: boolean; image_data_url?: string }
 
-const FILES = ["pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "python_stdlib.zip", "pyodide-lock.json"] as const;
+/** 여기서 읽어 워커에 건네는 파일. 스크립트 둘(pyodide.mjs·pyodide.asm.mjs)은 워커가 앱 주소에서 직접 불러온다 */
+const FILES = ["pyodide.asm.wasm", "python_stdlib.zip", "pyodide-lock.json"] as const;
 const RUN_MS = 30_000, START_MS = 90_000, IDLE_MS = 120_000;
 /** 맥과 같은 출력 상한(src-tauri/src/exec/mod.rs MAX_OUTPUT) */
 const MAX_OUTPUT = 4000;
@@ -43,11 +46,10 @@ export const PY_BOOT = [
   "__neko_code",
 ].join("\n");
 
-/** 워커 안에서 도는 코드. 번들러를 거치지 않는 글이다(CSP 가 blob: 만 허락한다) */
+/** 워커 안에서 도는 코드. 번들러를 거치지 않는 글이다(틀이 blob: 워커로 띄운다) */
 export const WORKER_SOURCE = String.raw`
 const files = {};
 let py = null, out = [], err = [], size = 0;
-const blobUrl = (name) => URL.createObjectURL(new Blob([files[name]], { type: "text/javascript" }));
 const push = (to) => (s) => { if (size < 200000) { to.push(s); size += s.length + 1; } };
 const b64 = (bytes) => { let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(bin); };
 const IMG = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", svg: "image/svg+xml" };
@@ -62,8 +64,8 @@ async function init(m) {
     if (!(name in files)) throw new TypeError("blocked");
     return new Response(files[name], { headers: { "content-type": name.endsWith(".wasm") ? "application/wasm" : "application/octet-stream" } });
   };
-  const { loadPyodide } = await import(blobUrl("pyodide.mjs"));
-  const createPyodideModule = (await import(blobUrl("pyodide.asm.mjs"))).default;
+  const { loadPyodide } = await import(m.base + "pyodide.mjs");
+  const createPyodideModule = (await import(m.base + "pyodide.asm.mjs")).default;
   py = await loadPyodide({
     indexURL: "https://pyodide.invalid/",
     createPyodideModule,
@@ -125,25 +127,13 @@ self.onmessage = (e) => {
 };
 `;
 
-/** 워커를 품는 숨은 틀. 이 CSP 가 워커(blob: 로 띄운다)에 그대로 걸린다 */
-export const FRAME_HTML = `<!doctype html><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; connect-src 'none'">
-<script>
-let worker = null;
-addEventListener("message", (e) => {
-  if (e.source !== parent) return;
-  const m = e.data;
-  if (m.type === "init") {
-    try {
-      worker = new Worker(URL.createObjectURL(new Blob([m.worker], { type: "text/javascript" })), { type: "module" });
-      worker.onmessage = (w) => parent.postMessage(w.data, "*");
-      worker.onerror = (w) => parent.postMessage({ type: "error", error: "worker: " + (w.message || "") }, "*");
-      worker.postMessage({ type: "init", files: m.files, nekoDraw: m.nekoDraw, keep: m.keep }, Object.values(m.files));
-    } catch (x) { parent.postMessage({ type: "error", error: "frame: " + x }, "*"); }
-  } else if (worker) worker.postMessage(m);
-});
-parent.postMessage({ type: "frame-ready" }, "*");
-</script>`;
+/**
+ * 워커를 품는 숨은 틀. 이 CSP 가 앱 CSP 에 더해져 워커(blob: 로 띄운다)에 그대로 걸린다. 스크립트는 파일(public/pyframe.js)이다 —
+ * 앱 CSP 가 인라인 스크립트를 막는다. origin = 앱 주소(srcdoc 틀의 'self' 도 이 주소다)
+ */
+export const FRAME_CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src blob:; connect-src 'none'";
+export const frameHtml = (origin: string): string =>
+  `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_CSP}"><script src="${origin}/pyframe.js"></script>`;
 
 type Msg = { type?: unknown; id?: unknown; error?: unknown; exit_code?: unknown; stdout?: unknown; stderr?: unknown; image?: unknown; keep?: unknown };
 interface Box { frame: HTMLIFrameElement; send(m: unknown, transfer?: Transferable[]): void; on: ((m: Msg) => void) | null; stop(): void }
@@ -166,7 +156,7 @@ function start(): Promise<Box> {
     const frame = document.createElement("iframe");
     frame.setAttribute("aria-hidden", "true");
     frame.style.display = "none";
-    frame.srcdoc = FRAME_HTML;
+    frame.srcdoc = frameHtml(location.origin);
     const b: Box = {
       frame,
       on: null,
@@ -186,7 +176,8 @@ function start(): Promise<Box> {
           return [n, await res.arrayBuffer()] as const;
         })).then((got) => {
           const files = Object.fromEntries(got);
-          b.send({ type: "init", worker: WORKER_SOURCE, files, nekoDraw, keep: kept }, Object.values(files));
+          const base = new URL(`${import.meta.env.BASE_URL}pyodide/`, location.href).href;
+          b.send({ type: "init", worker: WORKER_SOURCE, files, base, nekoDraw, keep: kept }, Object.values(files));
         }, (x) => fail(`파이썬 파일을 읽지 못했습니다(${x instanceof Error ? x.message : x}).`));
       } else if (m.type === "ready") { clearTimeout(timer); resolve(b); }
       else if (m.type === "error" && !b.on) fail(`파이썬을 준비하지 못했습니다(${text(m.error, 300)}).`);

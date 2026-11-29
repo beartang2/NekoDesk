@@ -7,7 +7,7 @@ import { IS_PHONE } from "./lib/platform";
 import { useStandby } from "./lib/standby";
 import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
-import { MD_PLUGINS } from "./lib/markdown";
+import { MD_PLUGINS, MD_SAFE } from "./lib/markdown";
 import { tableWheel } from "./lib/tableWheel";
 import { ScrollBottomButton } from "./components/ScrollBottomButton";
 import { Sun, Moon, Monitor, Settings, Paperclip, ArrowUp, Zap, Copy, Check, X, Gift, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
@@ -458,19 +458,8 @@ const MD_COMPONENTS: React.ComponentProps<typeof ReactMarkdown>["components"] = 
   // 칸 안을 한 겹 감싼다: 폰은 이 겹에 칸의 최소·최대 폭을 준다(표 칸 자체의 max-width 는 브라우저마다 안 먹는다, App.css)
   th: ({ node: _n, children, ...rest }) => <th {...rest}><div className="md-cell">{children}</div></th>,
   td: ({ node: _n, children, ...rest }) => <td {...rest}><div className="md-cell">{children}</div></td>,
-  a: ({ href, children }) => (
-    // Tauri webview 는 <a> 클릭을 자기 창에서 처리해 브라우저를 안 띄운다.
-    // 가로채서 기본 브라우저로 연다(http/https 만, Rust 에서 재검증).
-    <a
-      href={href}
-      onClick={(e) => {
-        e.preventDefault();
-        if (href) invoke("open_external_url", { url: href }).catch(() => {});
-      }}
-    >
-      {children}
-    </a>
-  ),
+  // 링크는 기본 브라우저로, 밖의 그림은 불러오지 않는다(lib/markdown MD_SAFE — 요약·업데이트 노트와 같은 것)
+  ...MD_SAFE,
 };
 
 /** 마크다운 한 덩이. 글이 같으면 다시 해석하지 않는다 */
@@ -525,7 +514,7 @@ const MessageItem = React.memo(function MessageItem({
       <details className="message-compacted">
         <summary>여기까지 요약했어 — {josa(nekoName, "은/는")} 이 위 대화를 요약으로 기억해</summary>
         <div className="message-compacted__body">
-          <ReactMarkdown remarkPlugins={MD_PLUGINS}>{maskHome(m.content)}</ReactMarkdown>
+          <ReactMarkdown remarkPlugins={MD_PLUGINS} components={MD_SAFE}>{maskHome(m.content)}</ReactMarkdown>
         </div>
       </details>
     );
@@ -1272,7 +1261,7 @@ function CompactSummaryBar({
       {expanded && (
         <div className="compact-tab__panel">
           <div className="compact-tab__panel-inner">
-            <ReactMarkdown remarkPlugins={MD_PLUGINS}>
+            <ReactMarkdown remarkPlugins={MD_PLUGINS} components={MD_SAFE}>
               {stripThink(summary)}
             </ReactMarkdown>
           </div>

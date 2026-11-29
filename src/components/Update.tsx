@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { IS_PHONE } from "../lib/platform";
 import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
+import { MD_SAFE } from "../lib/markdown";
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { useBackdropClose } from "../lib/backdrop";
@@ -144,7 +145,7 @@ function UpdateDialog({ update, onClose }: { update: Update; onClose: () => void
         <h2 id="update-title" className="update-dialog__title">새 버전 v{info.version}</h2>
         {current && <p className="update-dialog__sub">현재 버전 v{current}</p>}
         <div className="update-dialog__notes">
-          <ReactMarkdown>{info.notes ?? ""}</ReactMarkdown>
+          <ReactMarkdown components={MD_SAFE}>{info.notes ?? ""}</ReactMarkdown>
         </div>
         {phase === "failed" && <p className="update-dialog__error">업데이트하지 못했습니다: {error}</p>}
         <div className="update-dialog__actions">

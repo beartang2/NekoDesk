@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import nekoDraw from "../../src-tauri/src/exec/neko_draw.py?raw";
 import { loadPyodide, type PyodideInterface } from "pyodide";
-import { FRAME_HTML, PY_BOOT, WORKER_SOURCE } from "./pyBox";
+import { FRAME_CSP, frameHtml, PY_BOOT, WORKER_SOURCE } from "./pyBox";
 
 /**
  * 폰의 파이썬 실행(lib/pyBox): 앱에 묶는 것과 같은 Pyodide 로 맥의 그림 도구(neko_draw.py)를 그대로 돌린다.
@@ -59,13 +59,17 @@ describe("폰의 파이썬 실행", () => {
     expect(run("from pyodide.code import run_js\nrun_js('1')")).toBe(1);
   });
 
-  it("틀의 CSP: 네트워크·밖의 스크립트·eval 없음. 워커는 네트워크 전역을 지운다", () => {
-    const csp = /Content-Security-Policy" content="([^"]+)"/.exec(FRAME_HTML)![1];
-    expect(csp).toContain("default-src 'none'");
-    expect(csp).toContain("connect-src 'none'");
-    expect(csp).not.toContain("'unsafe-eval'");
-    expect(csp).not.toMatch(/https?:|\*/);
+  it("틀의 CSP: 네트워크·밖의 스크립트·blob: 스크립트·eval 없음. 워커는 네트워크 전역을 지운다", () => {
+    expect(frameHtml("tauri://localhost")).toContain(`content="${FRAME_CSP}"`);
+    expect(frameHtml("tauri://localhost")).toContain('<script src="tauri://localhost/pyframe.js"></script>');
+    expect(frameHtml("tauri://localhost")).not.toMatch(/<script>/); // 인라인 스크립트는 앱 CSP 가 막는다
+    expect(FRAME_CSP).toContain("default-src 'none'");
+    expect(FRAME_CSP).toContain("connect-src 'none'");
+    const script = /script-src ([^;]+)/.exec(FRAME_CSP)![1];
+    expect(script).toBe("'self' 'wasm-unsafe-eval'"); // blob:·data:·unsafe-inline·unsafe-eval 없음
+    expect(FRAME_CSP).not.toMatch(/https?:|\*/);
     for (const k of ["fetch", "XMLHttpRequest", "WebSocket", "importScripts", "indexedDB"]) expect(WORKER_SOURCE).toContain(`"${k}"`);
     expect(WORKER_SOURCE).toContain('unregisterJsModule("js")');
+    expect(WORKER_SOURCE).not.toContain("createObjectURL"); // 워커는 blob: 스크립트를 만들지 않는다
   });
 });
