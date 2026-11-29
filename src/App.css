@@ -156,6 +156,9 @@ textarea {
   --shadow-card: 0 1px 2px oklch(0.25 0.01 85 / 0.05), 0 0 0 0.5px oklch(0.25 0.01 85 / 0.05);
 }
 
+/* iOS 는 가로 화면에서 글씨를 제멋대로 키우고 세로로 돌아와도 줄이지 않는다. 글자 크기는 앱이 정한 대로(핀치 확대는 그대로) */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
 html, body, #root {
   height: 100%;
   width: 100%;
@@ -1408,7 +1411,6 @@ html:not(.phone) .sidebar > .panel-card--draw:not(:has(.acc-wrap--open)) {
 
 .composer__input {
   flex: 1;
-  min-width: 0; /* 버튼이 늘어도(뉴스 쓰기) 입력창이 줄어든다 — 좁은 폰에서 줄이 넘치지 않게 */
   background: none;
   border: none;
   padding: 5px 4px;
