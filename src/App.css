@@ -1411,7 +1411,6 @@ html:not(.phone) .sidebar > .panel-card--draw:not(:has(.acc-wrap--open)) {
 
 .composer__input {
   flex: 1;
-  min-width: 0; /* 버튼이 늘어도(뉴스 쓰기) 입력창이 줄어든다 — 좁은 폰에서 줄이 넘치지 않게 */
   background: none;
   border: none;
   padding: 5px 4px;

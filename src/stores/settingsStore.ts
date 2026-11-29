@@ -391,7 +391,7 @@ export function isNewsReady(): boolean {
   return newsReadyOf(useSettingsStore.getState());
 }
 
-/** isNewsReady 의 판정. 컴포넌트는 useSettingsStore(newsReadyOf) — 입력창의 뉴스 쓰기 버튼 */
+/** isNewsReady 의 판정. 컴포넌트는 useSettingsStore(newsReadyOf) — 빈 대화 화면의 뉴스 버블 */
 export const newsReadyOf = (s: Pick<SettingsStore, "llmUrl" | "newsToken" | "newsSite">): boolean =>
   isClaudeUrl(s.llmUrl) && s.newsToken && s.newsSite.trim() !== "";
 

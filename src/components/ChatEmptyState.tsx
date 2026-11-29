@@ -1,6 +1,7 @@
 import React from "react";
 import { ArrowRight } from "lucide-react";
 import { NekoPortrait } from "../neko/NekoPortrait";
+import { newsReadyOf, useSettingsStore } from "../stores/settingsStore";
 import "./ChatEmptyState.css";
 
 /**
@@ -19,10 +20,14 @@ const SUGGESTIONS = [
   { icon: "🎮", label: "끝말잇기 하자" },
 ];
 
-/** 버블마다 조금씩 다른 기울기. 네 개가 손으로 흩어 놓은 것처럼 보인다. */
-const TILT = [-4, 3, -3, 4];
+/** 뉴스 도구가 보일 때만(newsReadyOf) 다섯 번째로 붙는다. 주제는 네코가 고른다(docs/neko-news.md §7) */
+const NEWS = { icon: "📰", label: "뉴스 기사 하나 써 줘" };
+
+/** 버블마다 조금씩 다른 기울기. 손으로 흩어 놓은 것처럼 보인다. */
+const TILT = [-4, 3, -3, 4, -2];
 
 export function ChatEmptyState({ onPick }: { onPick: (text: string) => void }) {
+  const chips = useSettingsStore(newsReadyOf) ? [...SUGGESTIONS, NEWS] : SUGGESTIONS;
   return (
     <div className="empty-state">
       <h2 className="empty-state__title">뭐 도와줄까?</h2>
@@ -31,7 +36,7 @@ export function ChatEmptyState({ onPick }: { onPick: (text: string) => void }) {
       </p>
 
       <div className="empty-state__chips">
-        {SUGGESTIONS.map((s, i) => (
+        {chips.map((s, i) => (
           <button
             key={s.label}
             className="empty-state__chip"
