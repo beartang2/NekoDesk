@@ -61,9 +61,16 @@
   transition: transform 260ms var(--ease-playful);
 }
 
+/* SVG 는 inset 으로 늘어나지 않고 제 기본 크기를 쓴다(WebKit 에서 달라 체크가 밀렸다) — 상자 14px 안쪽 2px 에 10px 로 못 박는다.
+   경로(6–18, 7.5–17)의 가운데가 viewBox 가운데(12, 12)와 0.25 만 다르다 */
 .plan-check__tick {
   position: absolute;
-  inset: 2px;
+  top: 2px;
+  left: 2px;
+  display: block;
+  width: 10px;
+  height: 10px;
+  overflow: visible;
   fill: none;
   stroke: var(--bg-base);
   stroke-width: 3.2;
@@ -84,33 +91,35 @@
 }
 
 /* 취소선은 text-decoration 대신 직접 그어서 왼쪽에서 자라게 한다. 체크보다 한 박자
-   늦게 출발해 "체크 → 줄" 순서로 읽힌다. */
+   늦게 출발해 "체크 → 줄" 순서로 읽힌다.
+   글 덩어리(flex 칸이라 블록이다) 위에 막대 하나를 얹었더니 여러 줄이면 덩어리 가운데에 한 줄만 생겼다. 안쪽 인라인 글자에
+   배경으로 긋고 box-decoration-break: clone 으로 줄 조각마다 따로 깐다 — 줄마다 같은 높이에, 동시에 왼쪽에서 자란다. */
 .plan-checklist__text {
-  position: relative;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.plan-checklist__rule {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 52%;
-  height: 1.5px;
-  border-radius: 1px;
-  background: currentColor;
-  opacity: 0.5;
-  transform: scaleX(0);
-  transform-origin: left center;
-  transition: transform 280ms var(--ease-standard) 160ms;
+.plan-checklist__line {
+  background-image: linear-gradient(
+    color-mix(in oklab, currentColor 50%, transparent),
+    color-mix(in oklab, currentColor 50%, transparent)
+  );
+  background-repeat: no-repeat;
+  background-position: 0 55%;
+  background-size: 0% 1.5px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  transition: background-size 280ms var(--ease-standard) 160ms;
 }
 
-.plan-checklist__item--done .plan-checklist__rule {
-  transform: scaleX(1);
+.plan-checklist__item--done .plan-checklist__line {
+  background-size: 100% 1.5px;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .plan-check__fill,
   .plan-check__tick,
-  .plan-checklist__rule {
+  .plan-checklist__line {
     transition: none;
   }
 }

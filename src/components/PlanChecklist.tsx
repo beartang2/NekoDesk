@@ -45,9 +45,9 @@ export function PlanChecklist({ steps, open }: { steps: PlanStep[]; open: boolea
                       <path d="M6 12.5 10.5 17 18 7.5" pathLength={1} />
                     </svg>
                   </span>
+                  {/* 줄은 안쪽 인라인 글자에 배경으로 긋는다 — 여러 줄이면 줄마다 그어진다(CSS) */}
                   <span className="plan-checklist__text">
-                    {step.text}
-                    <span className="plan-checklist__rule" />
+                    <span className="plan-checklist__line">{step.text}</span>
                   </span>
                 </li>
               ))}
