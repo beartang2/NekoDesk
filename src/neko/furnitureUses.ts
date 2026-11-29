@@ -132,6 +132,8 @@ const perchOk = (g: Grid, r: { x0: number; x1: number; y: number }) => -r.y <= P
  * - 묻힌 선은 아니다: 다른 한 도형이 그 윗변 바로 위와 0.15 고양이 아래를 함께 덮으면(서랍 앞판처럼 몸통 안의 선) 자리가 아니다.
  * - 지붕(머리 위 공간)은 바깥 면(roofed)과 같은 키로 본다: 그 윗변에 닿지 않고 떠 있는 도형의 아랫변이 앉은 고양이 키(0.75) 안에 있고
  *   가운데의 절반 넘게 덮으면 지붕 아래 칸이다. 윗변까지 내려와 닿는 도형(등받이·뒤판)은 지붕이 아니라 뒤다.
+ *   다만 면이 그 키 안의 위쪽 것들 전부보다 양옆으로 OVERHANG 이상 나와 있으면 앞으로 나온 자리다 — 떠 있는 것도 뒤(등받이 가로대)로
+ *   본다(사용자의 나무 의자: 좌판이 등받이보다 넓다). 옆판 안에 든 선반은 안 나와 있어 그대로 지붕 아래 칸이다.
  * - 높이는 바깥 면과 같다(바닥에 붙지 않고 1.6 고양이까지 — flatRuns·PERCH_MAX). 방 높이(perchFits)는 그릴 때 본다.
  */
 type Run = { x0: number; x1: number; y: number };
@@ -144,6 +146,17 @@ function partGrids(parts: GiftPart[]): PartGrids {
 const partTops = (pg: PartGrids): (Run & { part: number })[] => pg.gs.flatMap((g, part) => flatRuns(g).map((r) => ({ ...r, part })));
 /** 면 가운데 60% 의 열들(roofed 와 같은 폭) */
 const midCols = (r: Run) => { const m = (r.x1 - r.x0) * 0.2; return COLS.filter((x) => x >= r.x0 + m && x <= r.x1 - m); };
+/**
+ * 양옆으로 나와야 하는 만큼: 1칸(격자 두 칸, 고양이 키 1/12). 격자가 0.5칸이라 한 칸 차이는 반올림으로도 생긴다 — 두 칸부터가 그린 사람이
+ * 일부러 낸 턱이다. 이보다 크게 잡으면 등받이가 좌판보다 조금만 좁은 의자를 놓친다
+ */
+const OVERHANG = 1;
+/** 앞으로 나온 자리인가: 면 위 앉은 고양이 키(0.75) 안에 칠해진 다른 도형들의 좌우 끝보다 면이 양쪽 다 OVERHANG 이상 넓다 */
+function juts(pg: PartGrids, r: Run & { part: number }): boolean {
+  const rows = ROWS.filter((y) => y <= r.y - STEP && y >= r.y - 0.75 * CAT_U);
+  const over = COLS.filter((x) => pg.gs.some((g, j) => j !== r.part && rows.some((y) => g.on(x, y))));
+  return over.length > 0 && over[0] - r.x0 >= OVERHANG && r.x1 - over[over.length - 1] >= OVERHANG;
+}
 function innerOk(pg: PartGrids, r: Run & { part: number }): boolean {
   if (-r.y > PERCH_MAX) return false;
   const xs = midCols(r), up = r.y - STEP, down = r.y + 0.15 * CAT_U;
@@ -151,7 +164,7 @@ function innerOk(pg: PartGrids, r: Run & { part: number }): boolean {
   if (buried > xs.length / 2) return false;
   const lid = (j: number) => { const b = pg.bottoms[j]; return j !== r.part && b !== null && b < r.y - 0.15 * CAT_U && b >= r.y - 0.75 * CAT_U; };
   const lidded = xs.filter((x) => pg.gs.some((g, j) => lid(j) && g.on(x, pg.bottoms[j]!))).length;
-  return lidded <= xs.length / 2;
+  return lidded <= xs.length / 2 || juts(pg, r);
 }
 /** 짚은 면(y, x0–x1)과 가장 많이 겹치는 면: 높이 0.2 고양이 안, 겹침이 둘 중 짧은 쪽의 절반 이상 */
 function closest<R extends Run>(runs: R[], y: number, x0: number, x1: number): R | null {

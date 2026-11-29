@@ -45,6 +45,27 @@ describe("안쪽 자리(0.1.36, 사용자: 물어온 나무 의자에 못 올라
     const low = { parts: [rr(0, -0.5, 20, 1), rr(0, -8, 4, 16)] }; // 바닥 판자(윗면 −1)
     expect(checkFurniture(low, [{ u: "perch", y: -1, x0: -8, x1: 8 }])!.uses).toEqual([]);
   });
+  // 사용자의 나무 의자(저장된 값의 치수): 좌판이 등받이(기둥 ±7.36·가로대 ±5.6)보다 양옆으로 넓고, 가로대 둘이 좌판 위에 떠 있다
+  const WOOD = { parts: [
+    rr(0, -9.9, 18.4, 2.4), rr(0, -8.14, 16, 1.44), // 좌판(윗변 −11.1, ±9.2)·밑판
+    rr(-6.4, -17.1, 1.92, 12.8), rr(6.4, -17.1, 1.92, 12.8), // 등받이 기둥(아랫변 −10.7)
+    rr(0, -17.9, 11.2, 1.6), rr(0, -14.3, 11.2, 1.6), rr(0, -22.3, 16, 2.56), // 가로대 둘, 꼭대기 판(윗변 −23.58)
+    rr(-6.8, -3.9, 2.08, 8.8), rr(6.8, -3.9, 2.08, 8.8), rr(0, -2.7, 12, 1), // 다리 둘, 다리 사이 가로대
+  ] };
+  it("좌판이 위의 등받이보다 양옆으로 나와 있으면 떠 있는 가로대는 지붕이 아니라 뒤다 — 좌판을 자리로 받고, 자리 없이 저장된 것엔 붙인다", () => {
+    const seat = [{ u: "perch", y: -11, x0: -8.5, x1: 8.5 }];
+    expect(checkFurniture(WOOD, [{ u: "perch", y: -11, x0: -7, x1: 7 }])!.uses).toEqual(seat);
+    expect(seatIfNone(checkFurniture(WOOD, []))!.uses).toEqual(seat); // 좌판 하나만: 밑판·가로대·다리 가로대는 아니고, 꼭대기 판은 1.6 고양이보다 높다
+    expect(checkFurniture(WOOD, [{ u: "perch", y: -15, x0: -5, x1: 5 }])!.uses).toEqual([]); // 가로대는 자리가 아니다
+  });
+  it("안 나와 있으면 그대로 지붕 아래 칸: 옆판 안의 선반, 위 판과 폭이 같은 선반(기둥이 안쪽이어도), 한쪽만 나온 면", () => {
+    const shelf = { parts: [rr(0, -5.5, 20, 1), rr(0, -10.5, 20, 1), rr(-9.5, -5.5, 1, 11), rr(9.5, -5.5, 1, 11)] };
+    expect(seatIfNone(checkFurniture(shelf, []))!.uses.map((u) => u.u === "perch" && u.y)).toEqual([-11]); // 맨 윗판만
+    const rack = { parts: [rr(0, -5.5, 20, 1), rr(0, -10.5, 20, 1), rr(-7, -5.5, 1, 11), rr(7, -5.5, 1, 11)] }; // 판이 기둥보다 넓지만 위 판도 같은 폭
+    expect(checkFurniture(rack, [{ u: "perch", y: -6, x0: -6, x1: 6 }])!.uses).toEqual([]);
+    const lopsided = { parts: [rr(2, -5.5, 16, 1), rr(-5, -12.5, 2, 13), rr(0, -10.5, 12, 1)] }; // 왼쪽은 기둥과 끝이 같다
+    expect(checkFurniture(lopsided, [{ u: "perch", y: -6, x0: -4, x1: 8 }])!.uses).toEqual([]);
+  });
   it("자리 없는 가구엔 읽을 때 코드가 자리를 붙인다 — 안쪽 기준에 맞는 윗변 중 가장 낮은 것과 가장 높은 것, 같은 모양이면 늘 같은 값", () => {
     const bare = checkFurniture(CHAIR, [])!;
     expect(bare.uses).toEqual([]);
