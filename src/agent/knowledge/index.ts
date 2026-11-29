@@ -55,7 +55,7 @@ const KNOWLEDGE_MAP: KnowledgeEntry[] = [
   },
   {
     name: NEWS_SKILL,
-    description: "사이트 뉴스 탭에 올릴 기사 조사·쓰기",
+    description: "사이트 글 섹션에 올릴 기사 조사·쓰기",
     content: newsKnowledge,
   },
   {

@@ -544,7 +544,7 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
   // ── 뉴스(docs/neko-news.md) ── 요청은 Rust 가 보낸다(토큰은 거기서만). Claude 프로필 + 토큰·사이트 주소가 있을 때만 보인다(getAllTools)
   "news.list": {
     name: "news.list",
-    description: `사용자 사이트 뉴스 탭에 이미 올린 글(최근 20개)의 날짜·제목·태그·요약·주소를 본다. ${ID_NOTE}`,
+    description: `사용자 사이트 글 섹션의 최근 글 20개(사용자가 쓴 글 포함)의 날짜·제목·글쓴이·태그·요약·주소를 본다. ${ID_NOTE}`,
     params: NO_PARAMS,
     readOnly: true,
     execute: async () => invoke("news_list"),
@@ -554,7 +554,7 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
   "news.publish": {
     name: "news.publish",
     description:
-      "사용자 사이트 뉴스 탭에 기사 한 편을 올린다. 사용자가 쓰라고 한 글만 올린다. 쓰기 전에 skill.read 로 '뉴스쓰기' 를 읽는다. " +
+      "사용자 사이트 글 섹션에 기사 한 편을 올린다. 사용자가 쓰라고 한 글만 올린다. 쓰기 전에 skill.read 로 '뉴스쓰기' 를 읽는다. " +
       "출처는 이번 요청에서 web.scrape 로 읽은 주소만, 서로 다른 사이트 둘 이상. 올리기 전에 앱이 검사·검토하고 통과하지 못하면 고칠 곳을 돌려준다",
     params: {
       type: "object",

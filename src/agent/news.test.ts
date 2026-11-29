@@ -232,7 +232,7 @@ describe("실제로 올리기(시험 모드 꺼짐)", () => {
 
 describe("news.delete(§10-7)", () => {
   beforeEach(() => {
-    h.list = [{ id: "2026-11-29-x", title: "올린 글", url: "https://example.com/news/2026-11-29-x", date: "2026-11-29" }];
+    h.list = [{ id: "2026-11-29-x", title: "올린 글", author: "다희", url: "https://example.com/news/2026-11-29-x", date: "2026-11-29" }];
   });
 
   it("늘 확인 창(위험 표시 — 저장 규칙·오토모드로 안 건너뛴다)에 제목·주소를 보이고, 거부하면 보내지 않는다", async () => {
@@ -242,6 +242,7 @@ describe("news.delete(§10-7)", () => {
     for await (const ev of runAgentLoop("내려줘", [])) if (ev.type === "confirm_needed") { asked = ev; ev.resolve("deny"); }
     expect(asked).toMatchObject({ isDangerous: true, language: "글 내리기" });
     expect(asked?.code).toContain("올린 글");
+    expect(asked?.code).toContain("글쓴이: 다희");
     expect(asked?.code).toContain("https://example.com/news/2026-11-29-x");
     expect(sent("news_delete")).toHaveLength(0);
   });
@@ -256,15 +257,17 @@ describe("news.delete(§10-7)", () => {
 });
 
 describe("news.list", () => {
-  it("최신순 20개까지, 날짜·제목·태그·요약·주소와 id 칸", () => {
+  it("서버가 준 최신순 배열에서 20개까지, 날짜·제목·글쓴이·태그·요약·주소와 id 칸. 배열이 아니면 못 읽었다고 한다", () => {
     const items = Array.from({ length: 25 }, (_, i) => ({
-      id: `d${i}`, title: `글${i}`, date: `2026-11-${String(i + 1).padStart(2, "0")}`, summary: "요약", tags: ["t"], url: `https://example.com/${i}`,
+      id: `d${i}`, title: `글${i}`, date: `2026-11-${String(25 - i).padStart(2, "0")}T09:00:00+09:00`, summary: "요약", tags: ["t"],
+      sources: [{ title: "출처", url: "https://example.org/s" }], author: i === 0 ? "다희" : "네코", url: `https://example.com/${i}`,
     }));
-    const s = getTool("news.list").summarize({ items });
-    const lines = s.split("\n");
-    expect(lines[0]).toBe("- 2026-11-25 글24 [t] — 요약 (https://example.com/24) | id=d24");
+    const lines = getTool("news.list").summarize(items).split("\n");
+    expect(lines[0]).toBe("- 2026-11-25 글0 (글쓴이: 다희) [t] — 요약 (https://example.com/0) | id=d0");
+    expect(lines[1]).toContain("(글쓴이: 네코)");
     expect(lines).toHaveLength(21);
     expect(lines[20]).toContain("외 5개");
     expect(getTool("news.list").summarize([])).toBe("올린 글 없음");
+    expect(getTool("news.list").summarize({ items })).toContain("약속한 배열이 아니다");
   });
 });
