@@ -169,7 +169,10 @@ interface SettingsStore {
   autoCompact: boolean;
   /** 마지막으로 쓴 지 이만큼(일) 지난 대화를 켤 때 지운다(sessionStore.pruneOldSessions). 0 이면 끔 */
   sessionRetention: SessionRetention;
-  /** 네코가 졸 때 하루 한 번 겹치는 기억을 합친다(neko/memoryTidy.ts). Claude 프로필일 때만 돈다 */
+  /**
+   * 예전 "쉴 때 정리하기" 스위치 값. 쉴 때 정리(neko/memoryTidy.ts)는 더 보지 않는다 — 늘 켠다(docs/neko-about-page.md §4).
+   * 설정 화면의 스위치 줄이 빠지면 이 칸·setMemoryTidy·SYNCED.memoryTidy 를 지운다(memory_tidy 키는 옛 버전이 계속 맞춘다)
+   */
   memoryTidy: boolean;
   /** 보이는 기억 상한(기억 잊기, 0.1.29). 넘으면 쉴 때 오래 안 쓴 것부터 하루 5개씩 잊는다(neko/memoryTidy.ts → db::memories::forget) */
   memoryCap: number;

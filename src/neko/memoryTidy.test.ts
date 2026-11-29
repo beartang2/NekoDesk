@@ -2,28 +2,35 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const settings = vi.hoisted(() => new Map<string, string>());
+const order = vi.hoisted(() => ({ ran: [] as string[], fail: new Set<string>() }));
+const step = (name: string) => async () => { order.ran.push(name); if (order.fail.has(name)) throw new Error(name); return null; };
 vi.mock("../api/tauri", () => ({
   settingsApi: { get: async (k: string) => settings.get(k) ?? null, set: async (k: string, v: string) => void settings.set(k, v) },
+  memoryApi: { forget: async () => ({ forgot: 0, purged: 0 }) },
 }));
-vi.mock("../agent/memory-tidy", () => ({ tidyMemories: async () => null }));
+vi.mock("../agent/memory-tidy", () => ({ tidyMemories: () => step("tidy")() }));
+vi.mock("../agent/heart-fold", () => ({ foldHeart: () => step("fold")() }));
+vi.mock("../agent/neko-brain", () => ({ groupBrain: () => step("brain")() }));
 vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null }));
 
-import { tidyBlock } from "./memoryTidy";
+import { tidyBlock, tidyNow } from "./memoryTidy";
 import { useNekoApp } from "./director/stores";
 import { useSettingsStore } from "../stores/settingsStore";
 
 beforeEach(() => {
   settings.clear();
-  useSettingsStore.setState({ memoryTidy: true, llmUrl: "claude://claude-sonnet-5-5" });
+  useSettingsStore.setState({ llmUrl: "claude://claude-sonnet-5-5" });
   useNekoApp.setState({ feeding: null });
+  order.ran = []; order.fail.clear();
 });
 
 describe("쉴 때 기억 정리의 때", () => {
-  it("Claude·켬·밥 안 먹음·오늘 처음·산책 아님일 때만", async () => {
-    expect(await tidyBlock()).toBeNull();
+  it("Claude·밥 안 먹음·오늘 처음·산책 아님일 때만. 켜고 끄는 설정은 없다 — 예전 꺼 둠 값은 안 본다", async () => {
+    settings.set("memory_tidy", "off");
+    localStorage.setItem("nekodesk_memory_tidy", "off");
     useSettingsStore.setState({ memoryTidy: false });
-    expect(await tidyBlock()).toBe("꺼 둠");
-    useSettingsStore.setState({ memoryTidy: true, llmUrl: "http://localhost:8080" });
+    expect(await tidyBlock()).toBeNull();
+    useSettingsStore.setState({ llmUrl: "http://localhost:8080" });
     expect(await tidyBlock()).toBe("Claude 프로필이 아님");
     useSettingsStore.setState({ llmUrl: "claude://claude-sonnet-5-5" });
 
@@ -36,6 +43,22 @@ describe("쉴 때 기억 정리의 때", () => {
 
     settings.set("neko_memory_tidy_day", new Date().toDateString());
     expect(await tidyBlock()).toBe("오늘 이미 함");
+  });
+
+  it("기억 정리 → 속마음 굳히기 → 머릿속 묶기 차례로, 하나가 실패해도 나머지는 돈다. 기억 정리는 하루 한 번", async () => {
+    order.fail = new Set(["tidy", "fold"]);
+    await tidyNow();
+    expect(order.ran).toEqual(["tidy", "fold", "brain"]);
+    expect(useNekoApp.getState().feeding).toBeNull(); // 정리 동안만 밥
+    order.ran = [];
+    await tidyNow();
+    expect(order.ran).toEqual(["fold", "brain"]);
+  });
+
+  it("산책 중이면 모델을 부르는 기억 정리·묶기는 쉬고, 굳히기는 제 조건을 본다", async () => {
+    settings.set("neko_walk", JSON.stringify({ path: [[0, 0, Date.now() - 1000], [0, 0, Date.now() + 60_000]] }));
+    await tidyNow();
+    expect(order.ran).toEqual(["fold"]);
   });
 
   it("정리하며 먹는 밥은 네코를 깨우지 않는다", () => {

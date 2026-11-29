@@ -1,6 +1,7 @@
 import { memoryApi, settingsApi } from "../api/tauri";
 import { tidyMemories } from "../agent/memory-tidy";
 import { foldHeart } from "../agent/heart-fold";
+import { groupBrain } from "../agent/neko-brain";
 import { appEvents } from "../lib/events";
 import { walkEnd, type Walk } from "../lib/walk";
 import { budgetBlockReason } from "../stores/claudeBudget";
@@ -9,10 +10,11 @@ import { SLEEPY_MS } from "./director/derive";
 import { useNekoApp } from "./director/stores";
 
 /**
- * 쉴 때 기억 정리의 때(정리 자체는 agent/memory-tidy.ts). 네코가 졸기 시작하고(SLEEPY_MS) 조금 더 지나면
- * 하루 한 번 돈다. 도는 동안 네코는 밥을 먹는다 — 깨우지 않고(앱을 쓰는 중으로 치지 않는다).
- * Claude 프로필일 때만, 설정이 켜져 있고 예산이 남았고 산책 중(보고를 기다리는 중 포함)이 아닐 때만.
- * App.tsx 밖에 둔다 — 산책 출발 조건과 따로 고칠 수 있게.
+ * 쉴 때 생각 정리의 때(docs/neko-about-page.md §4). 네코가 졸기 시작하고(SLEEPY_MS) 조금 더 지나면 차례로 돈다:
+ * 기억 정리(agent/memory-tidy.ts) → 속마음 굳히기(agent/heart-fold.ts) → 머릿속 묶기(agent/neko-brain.ts). 하나가 실패해도
+ * 나머지는 돌고, 저마다 하루 한 번이다. 기억 정리·묶기는 Claude 프로필이고 예산이 남았고 밥 먹는 중·산책 중(보고를 기다리는 중
+ * 포함)이 아닐 때만(굳히기는 제 조건 — foldBlock). 켜고 끄는 설정은 없다(사용자 결정, 0.1.36). 기억 정리 동안 네코는 밥을 먹는다 —
+ * 깨우지 않고(앱을 쓰는 중으로 치지 않는다). App.tsx 밖에 둔다 — 산책 출발 조건과 따로 고칠 수 있게.
  */
 
 /** 졸기 시작하고 이만큼 더 지나서. 잠깐 자리를 비운 것엔 돌지 않게 */
@@ -24,40 +26,47 @@ const WALK_KEY = "neko_walk";
 
 const today = () => new Date().toDateString();
 
-/** 지금 정리해도 되는가. 안 되면 그 이유 */
-export async function tidyBlock(): Promise<string | null> {
-  if (!useSettingsStore.getState().memoryTidy) return "꺼 둠";
+/** 모델을 부르는 쉴 때 일(기억 정리·묶기)을 해도 되는가. 안 되면 그 이유 */
+export async function restBlock(): Promise<string | null> {
   if (!isClaudeActive()) return "Claude 프로필이 아님";
   if (budgetBlockReason()) return "예산을 다 씀";
   if (useNekoApp.getState().feeding) return "밥 먹는 중";
-  if ((await settingsApi.get(DAY_KEY).catch(() => null)) === today()) return "오늘 이미 함";
   const raw = await settingsApi.get(WALK_KEY).catch(() => null);
   const w = raw ? (JSON.parse(raw) as Walk) : null;
   if (w?.path?.length && !w.done) return Date.now() < walkEnd(w) ? "산책 중" : "산책 보고를 기다리는 중";
   return null;
 }
 
+/** 지금 기억 정리를 해도 되는가. 안 되면 그 이유. 예전 "쉴 때 정리하기" 꺼 둠 값(memory_tidy)은 보지 않는다 */
+export async function tidyBlock(): Promise<string | null> {
+  if ((await settingsApi.get(DAY_KEY).catch(() => null)) === today()) return "오늘 이미 함";
+  return restBlock();
+}
+
 let running = false;
-async function run(): Promise<void> {
+/** 생각 정리 한 번(졸 때 startMemoryTidy 가 부른다) */
+export async function tidyNow(): Promise<void> {
   // 기억 잊기(0.1.29): 졸 때마다 — 모델을 안 부르니 프로필·예산과 상관없다. 잊은 지 30일 지난 것을 지우고, 보이는 기억이 상한을
   // 넘으면 오래 안 쓴 것부터 하루 5개까지 잊는다(db::memories::forget). 기억 화면은 sync-changed 처럼 다시 읽는다
   void memoryApi.forget(useSettingsStore.getState().memoryCap).then((o) => {
     if (o.forgot || o.purged) appEvents.emit("syncChanged", { colls: ["memory"] });
   }).catch(() => {});
-  // 성격 굳히기(docs/neko-heart.md §3): 하루 한 번(맥·폰 같이 센다), 다른 기기가 앞이면 그쪽이. 막는 까닭은 foldHeart 안에서 본다
-  void foldHeart().then((r) => { if (r) appEvents.emit("syncChanged", { colls: ["setting"] }); }).catch(() => {});
-  if (running || (await tidyBlock().catch(() => "확인 실패"))) return;
+  if (running) return;
   running = true;
-  // 실패해도 오늘은 다시 안 한다(같은 실패로 매번 비용을 쓰지 않게)
-  await settingsApi.set(DAY_KEY, today()).catch(() => {});
-  useNekoApp.getState().setFeeding(true, false);
   try {
-    await tidyMemories();
-  } catch {
-    // 정리는 다음 날 다시. 기억은 그대로다
+    if (!(await tidyBlock().catch(() => "확인 실패"))) {
+      // 실패해도 오늘은 다시 안 한다(같은 실패로 매번 비용을 쓰지 않게)
+      await settingsApi.set(DAY_KEY, today()).catch(() => {});
+      useNekoApp.getState().setFeeding(true, false);
+      // 정리는 실패하면 다음 날 다시. 기억은 그대로다
+      await tidyMemories().catch(() => null).finally(() => useNekoApp.getState().setFeeding(false));
+    }
+    // 속마음 굳히기(docs/neko-heart.md §3): 하루 한 번(맥·폰 같이 센다), 다른 기기가 앞이면 그쪽이. 막는 까닭은 foldHeart 안에서 본다
+    if (await foldHeart().catch(() => null)) appEvents.emit("syncChanged", { colls: ["setting"] });
+    // 머릿속 묶기: 하루 한 번(맥·폰 같이 센다), 다른 기기가 앞이면 그쪽이
+    if (!(await restBlock().catch(() => "확인 실패")) && (await groupBrain().catch(() => null))) appEvents.emit("syncChanged", { colls: ["setting"] });
   } finally {
     running = false;
-    useNekoApp.getState().setFeeding(false);
   }
 }
 
@@ -69,7 +78,7 @@ export function startMemoryTidy(): void {
   let t: ReturnType<typeof setTimeout> | undefined;
   const arm = (at: number) => {
     clearTimeout(t);
-    t = setTimeout(() => void run(), at + SLEEPY_MS + AFTER_DOZE_MS - performance.now());
+    t = setTimeout(() => void tidyNow(), at + SLEEPY_MS + AFTER_DOZE_MS - performance.now());
   };
   arm(useNekoApp.getState().lastActiveAt);
   useNekoApp.subscribe((s, p) => { if (s.lastActiveAt !== p.lastActiveAt) arm(s.lastActiveAt); });
