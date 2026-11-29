@@ -62,7 +62,6 @@ const K = {
   claudeContext: "nekodesk_claude_context",
   autoCompact: "nekodesk_auto_compact",
   sessionRetention: "nekodesk_session_retention",
-  memoryTidy: "nekodesk_memory_tidy",
   memoryCap: "nekodesk_memory_cap",
   nekoWallpaper: "nekodesk_neko_wallpaper",
 } as const;
@@ -77,10 +76,10 @@ const SYNCED = {
   systemPrompt: "neko_persona",
   userProfile: "user_profile",
   sessionRetention: "session_retention",
-  // 0.1.30(사용자: 벽지가 맥이랑 다르다) — 벽지·기억 상한·쉴 때 기억 정리 켜기도 맥·폰 같이(마이그레이션 15)
+  // 0.1.30(사용자: 벽지가 맥이랑 다르다) — 벽지·기억 상한도 맥·폰 같이(마이그레이션 15). 같이 맞추던 "쉴 때 정리하기"(memory_tidy)는
+  // 스위치를 없애 더 읽지도 쓰지도 않는다(늘 켬, docs/neko-about-page.md §4) — DB 키는 옛 버전끼리 계속 맞춘다(Rust SYNCED_SETTINGS 그대로)
   nekoWallpaper: "neko_wallpaper",
   memoryCap: "memory_cap",
-  memoryTidy: "memory_tidy",
   // 0.1.33(사용자: 같은 세션인데 폰 64k·맥 128k 라 밥 게이지가 다르다) — Claude 모델별 컨텍스트 크기(마이그레이션 17). 로컬 모델의
   // 컨텍스트(서버가 알려 주는 값)는 기기 환경이라 안 맞춘다
   claudeContext: "claude_context",
@@ -169,11 +168,6 @@ interface SettingsStore {
   autoCompact: boolean;
   /** 마지막으로 쓴 지 이만큼(일) 지난 대화를 켤 때 지운다(sessionStore.pruneOldSessions). 0 이면 끔 */
   sessionRetention: SessionRetention;
-  /**
-   * 예전 "쉴 때 정리하기" 스위치 값. 쉴 때 정리(neko/memoryTidy.ts)는 더 보지 않는다 — 늘 켠다(docs/neko-about-page.md §4).
-   * 설정 화면의 스위치 줄이 빠지면 이 칸·setMemoryTidy·SYNCED.memoryTidy 를 지운다(memory_tidy 키는 옛 버전이 계속 맞춘다)
-   */
-  memoryTidy: boolean;
   /** 보이는 기억 상한(기억 잊기, 0.1.29). 넘으면 쉴 때 오래 안 쓴 것부터 하루 5개씩 잊는다(neko/memoryTidy.ts → db::memories::forget) */
   memoryCap: number;
   nekoWallpaper: NekoWallpaper;
@@ -195,7 +189,6 @@ interface SettingsStore {
   setClaudeContext: (model: string, tokens: number) => void;
   setAutoCompact: (on: boolean) => void;
   setSessionRetention: (days: SessionRetention) => void;
-  setMemoryTidy: (on: boolean) => void;
   setMemoryCap: (n: number) => void;
   setNekoWallpaper: (v: NekoWallpaper) => void;
   setNativeToolsDegraded: (v: boolean) => void;
@@ -223,7 +216,6 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
   claudeContext: loadClaudeContext(),
   autoCompact: localStorage.getItem(K.autoCompact) !== "off",
   sessionRetention: loadSessionRetention(),
-  memoryTidy: localStorage.getItem(K.memoryTidy) !== "off",
   memoryCap: memoryCapOf(localStorage.getItem(K.memoryCap)),
   newsSite: "",
   newsToken: false,
@@ -290,11 +282,6 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     set({ sessionRetention: days });
     mirror("sessionRetention", String(days));
   },
-  setMemoryTidy: (on) => {
-    localStorage.setItem(K.memoryTidy, on ? "on" : "off");
-    set({ memoryTidy: on });
-    mirror("memoryTidy", on ? "on" : "off");
-  },
   setMemoryCap: (n) => {
     const v = memoryCapOf(String(n));
     localStorage.setItem(K.memoryCap, String(v));
@@ -311,21 +298,19 @@ export const refreshNews = (): Promise<void> =>
     () => {},
   );
 
-/** 벽지·기억 상한·기억 정리: 받은 글 → 이 기기 localStorage 글(알 수 없는 값은 기본으로) */
+/** 벽지·기억 상한: 받은 글 → 이 기기 localStorage 글(알 수 없는 값은 기본으로) */
 const SYNCED_LOCAL = {
   nekoWallpaper: (v: string) => wallpaperOf(v),
   memoryCap: (v: string) => String(memoryCapOf(v)),
-  memoryTidy: (v: string) => (v === "off" ? "off" : "on"),
 } as const;
 /** localStorage 글 → 스토어 값 */
 function fromLocal(field: keyof typeof SYNCED_LOCAL, raw: string | null): Partial<SettingsStore> {
   if (field === "nekoWallpaper") return { nekoWallpaper: wallpaperOf(raw) };
-  if (field === "memoryCap") return { memoryCap: memoryCapOf(raw) };
-  return { memoryTidy: raw !== "off" };
+  return { memoryCap: memoryCapOf(raw) };
 }
 
 /**
- * 다른 창(맥 선물함 등)은 스토어를 따로 가진다. 메인 창이 벽지·기억 상한·정리를 바꾸거나 다른 기기 값을 받으면 localStorage 가
+ * 다른 창(맥 선물함 등)은 스토어를 따로 가진다. 메인 창이 벽지·기억 상한을 바꾸거나 다른 기기 값을 받으면 localStorage 가
  * 바뀌니(같은 앱이라 창끼리 같이 쓴다) 그 알림(storage)으로 다시 읽는다. 알림이 안 오는 웹뷰면 그 창을 다시 열 때 맞는다
  */
 if (typeof window !== "undefined") {
@@ -353,7 +338,7 @@ export async function hydrateSyncedSettings(): Promise<void> {
     if (field === "sessionRetention") {
       localStorage.setItem(K[field], String(toRetention(v)));
       useSettingsStore.setState({ sessionRetention: toRetention(v) });
-    } else if (field === "nekoWallpaper" || field === "memoryCap" || field === "memoryTidy") {
+    } else if (field === "nekoWallpaper" || field === "memoryCap") {
       // 받은 값은 이 앱이 아는 값으로 맞춰 둔다(다른 기기의 새 벽지·범위 밖 상한 — 그래도 DB 에 다시 적지는 않는다)
       const local = SYNCED_LOCAL[field](v);
       localStorage.setItem(K[field], local);

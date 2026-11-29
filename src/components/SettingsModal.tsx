@@ -1,19 +1,21 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
 import { QrScan } from "./QrScan";
 import { IS_PHONE } from "../lib/platform";
 import { invoke } from "@tauri-apps/api/core";
 import { memoryApi, newsApi, secretsApi, settingsApi, syncApi, type SyncDevice, type SyncStatus } from "../api/tauri";
 import { appEvents } from "../lib/events";
 import {
-  X, Zap, Pencil, Trash2, Settings, Plus, RefreshCw, MapPin, Loader2, ChevronRight, ChevronUp, ChevronDown, ArrowUpRight, Info, Copy,
+  X, Zap, Pencil, Trash2, Settings, Plus, RefreshCw, MapPin, Loader2, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, ArrowUpRight, Info, Copy,
 } from "lucide-react";
 import { Accordion, AlertDialog, Popover } from "radix-ui";
 import { AnimatePresence, Reorder, motion, useDragControls } from "motion/react";
 import type { Memory } from "../agent/types";
-import { loadTidyLog, type TidyRecord } from "../agent/memory-tidy";
 import { forgetNote, loadMind, type MindNote, type NoteKind } from "../agent/neko-mind";
 import { heartNow, removeTrait, TRAIT_KINDS, TRAIT_NAME, type NekoHeart, type Trait } from "../agent/neko-heart";
-import { foldLog, type FoldRecord } from "../agent/heart-fold";
+import { loadBrain, loadThinkLog, type Brain, type ThinkDay } from "../agent/neko-brain";
+import { NekoBrain, regionColor } from "../neko/NekoBrain";
+import { useNekoStore } from "../neko/nekoStore";
+import { openPhonePanel } from "../neko/panel";
 import { Collapse, EASE, IconButton, SavedLabel, Segmented, Select, SwitchRow, Switch, listItem } from "./ui";
 import {
   getMcpTools,
@@ -1128,18 +1130,12 @@ export function MemoriesSection() {
   // 다른 기기에서 기억이 왔다
   useEffect(() => appEvents.on("syncChanged", ({ colls }) => { if (colls.includes("memory")) void refresh(); }), [refresh]);
 
-  // 쉴 때 정리(agent/memory-tidy): 켜고 끄기와 최근에 무엇을 합쳤는지
-  const tidy = useSettingsStore((s) => s.memoryTidy);
-  const setTidy = useSettingsStore((s) => s.setMemoryTidy);
   // 기억 상한(기억 잊기, 0.1.29): 넘으면 졸 때 오래 안 쓴 것부터 하루 5개씩 잊는다. 다 적고 나서(blur) 정한다 — 적는 중에 범위로 바꾸지 않게
   const cap = useSettingsStore((s) => s.memoryCap);
   const setCap = useSettingsStore((s) => s.setMemoryCap);
   const name = useSettingsStore(nekoNameOf);
-  const [tidyLog, setTidyLog] = useState<TidyRecord[]>([]);
-  useEffect(() => { void loadTidyLog().then(setTidyLog); }, []);
   // 목록은 최근 저장한 것이 위(memory_list 가 created_at DESC 로 준다)
   const memPage = usePage(memories);
-  const logPage = usePage(tidyLog);
   // 한 줄로 잘린 기억은 눌러서 펼쳐 읽는다(쪽을 넘기면 접힌다)
   const { open, toggle } = memPage;
 
@@ -1150,7 +1146,7 @@ export function MemoriesSection() {
 
   return (
     <section className="settings-section">
-      <h3 className="settings-section__title">{josa(name, "이/가")} 기억하는 것</h3>
+      <h3 className="settings-section__title">{name}의 기억</h3>
       <p className="settings-section__desc">
         대화하면서 알게 된 것입니다. 다음 대화에서 관련된 것만 자동으로 떠올립니다.
       </p>
@@ -1185,69 +1181,30 @@ export function MemoriesSection() {
       </div>
       <p className="settings-section__desc">
         기억이 이 수를 넘으면 {josa(name, "이/가")} 졸 때 오래 꺼내 쓰지 않은 기억부터 하루 5개씩 잊습니다. 잊은 기억은 목록에서
-        숨겨지고 30일 뒤에 지워집니다. 그 사이 대화에서 다시 찾아 쓰면 되살아납니다. 상한과 아래 정리 켜기는 맥과 폰이 같이 씁니다.
+        숨겨지고 30일 뒤에 지워집니다. 그 사이 대화에서 다시 찾아 쓰면 되살아납니다. 상한은 맥과 폰이 같이 씁니다.
       </p>
-      <SwitchRow label="쉴 때 정리하기" checked={tidy} onChange={setTidy} />
-      <p className="settings-section__desc">
-        {josa(name, "이/가")} 졸 때 하루 한 번 겹치는 기억을 합치고, 일정·할 일처럼 바로 찾아볼 수 있는 기억은 지웁니다.
-        모델이 Claude 이고 산책 중이 아닐 때만 동작합니다.
-      </p>
-      {tidyLog.length > 0 && (
-        <details className="memory-tidy-log">
-          <summary>최근 정리 {tidyLog.length}번</summary>
-          {logPage.shown.map((r) => (
-            <div key={r.at} className="memory-tidy-log__day">
-              <div className="memory-tidy-log__at">{TIDY_AT.format(new Date(r.at))}</div>
-              {r.merges.map((m, i) => (
-                <div key={i} className="memory-tidy-log__merge">
-                  <span className="memory-tidy-log__from">{m.from.join(" · ")}</span>
-                  <span className="memory-tidy-log__to">→ {m.to}</span>
-                </div>
-              ))}
-              {r.drops?.map((d, i) => (
-                <div key={`d${i}`} className="memory-tidy-log__merge">
-                  <span className="memory-tidy-log__from">{d}</span>
-                  <span className="memory-tidy-log__to">→ 지움(찾아볼 수 있어서)</span>
-                </div>
-              ))}
-            </div>
-          ))}
-          <Pager {...logPage} />
-        </details>
-      )}
     </section>
   );
 }
-
-const TIDY_AT = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 const MIND_KIND: Record<NoteKind, string> = { wonder: "궁금", want: "하고 싶음", dream: "꿈" };
 const MIND_AT = new Intl.DateTimeFormat("ko-KR", { month: "numeric", day: "numeric" });
 
 /**
- * 네코의 속마음(agent/neko-mind·neko-heart, docs/neko-mind.md·neko-heart.md §9). 위는 관심사·교양·철학·성격·가치관·정체성 —
- * 쉴 때 하루 한 번 노트(사건)가 굳은 것, 하나씩 지울 수 있다(사용자 결정: 고치지는 않고 지우기만). 비밀은 접힌 칸, 눌러야 보인다
- * (사용자 결정). 노트는 속마음이 아니라 정리의 재료라 접힌 칸에 둔다 — 정리된 것은 흐리게. 맥·폰이 같이 본다(neko_heart2·neko_mind)
+ * 네코의 생각(옛 이름 속마음 — agent/neko-heart, docs/neko-heart.md §9, 이름은 docs/neko-about-page.md §1): 관심사·교양·철학·성격·
+ * 가치관·정체성 — 쉴 때 하루 한 번 노트(사건)가 굳은 것, 하나씩 지울 수 있다(사용자 결정: 고치지는 않고 지우기만). 비밀은 접힌 칸,
+ * 눌러야 보인다(사용자 결정). 노트는 머릿속 칸(BrainSection), 정리 기록은 생각 정리 칸(ThinkLogSection). 맥·폰이 같이 본다(neko_heart2)
  */
 export function MindNotesSection() {
   const name = useSettingsStore(nekoNameOf);
-  const [notes, setNotes] = useState<MindNote[]>([]);
   const [heart, setHeart] = useState<NekoHeart>(heartNow());
-  const [log, setLog] = useState<FoldRecord[]>([]);
   // loadMind 가 성격도 같이 읽는다(heartNow)
-  const refresh = useCallback(() => { void loadMind().then((m) => { setNotes([...m.notes].reverse()); setHeart(heartNow()); setLog(foldLog()); }); }, []);
+  const refresh = useCallback(() => { void loadMind().then(() => setHeart(heartNow())); }, []);
   useEffect(() => { refresh(); }, [refresh]);
   useEffect(() => appEvents.on("syncChanged", ({ colls }) => { if (colls.includes("setting")) refresh(); }), [refresh]);
-  const page = usePage(notes);
-  const logPage = usePage(log);
-  async function remove(n: MindNote) {
-    const m = await forgetNote(n);
-    setNotes([...m.notes].reverse());
-  }
   async function drop(t: Trait) {
     setHeart(await removeTrait(t.id));
   }
-  const folded = heart.folded ? Date.parse(heart.folded) : -Infinity;
   const byKind = TRAIT_KINDS.filter((k) => k !== "secret").map((k) => [k, heart.traits.filter((t) => t.kind === k)] as const).filter(([, ts]) => ts.length);
   const secrets = heart.traits.filter((t) => t.kind === "secret");
   const untold = secrets.filter((t) => !t.told).length;
@@ -1266,13 +1223,13 @@ export function MindNotesSection() {
   );
   return (
     <section className="settings-section">
-      <h3 className="settings-section__title">{name}의 속마음</h3>
+      <h3 className="settings-section__title">{name}의 생각</h3>
       <p className="settings-section__desc">
         {josa(name, "이/가")} 어떤 생각을 하는 고양이인지입니다. 졸 때 하루 한 번 최근 노트를 보고 관심사·교양·철학·성격·가치관·정체성을
-        정리하고, 알게 된 사실은 '기억하는 것'으로 옮깁니다. 맥과 폰이 같이 씁니다.
+        정리하고, 알게 된 사실은 기억으로 옮깁니다. 맥과 폰이 같이 씁니다.
       </p>
       {byKind.length === 0 && secrets.length === 0 ? (
-        <div className="settings-empty">아직 굳은 속마음이 없습니다.</div>
+        <div className="settings-empty">아직 정리된 생각이 없습니다.</div>
       ) : (
         <>
           <div className="rule-list">
@@ -1290,9 +1247,68 @@ export function MindNotesSection() {
           <Pager {...secretPage} />
         </details>
       )}
-      {notes.length > 0 && (
-        <details className="memory-tidy-log">
-          <summary>최근 노트 {notes.length}개</summary>
+    </section>
+  );
+}
+
+/**
+ * 네코의 머릿속(docs/neko-about-page.md §2·§3): 고양이 옆모습 안의 뇌 그림(영역 = 요즘 생각하는 큰 주제, 크기 = 비중)과 최근 노트.
+ * 영역을 누르면(그림이나 아래 칩) 그 영역 칸(이름·한 줄·탐구 주제)이 열리고 노트 목록이 그 영역의 노트로 바뀐다 — 다시 누르면 전체로.
+ * 노트는 5개씩 넘겨 보고 눌러서 펼친다. 정리된 노트는 흐리게. 주제가 없으면 빈 뇌만(글 없이)
+ */
+function BrainSection() {
+  const name = useSettingsStore(nekoNameOf);
+  const appearance = useNekoStore((s) => s.appearance);
+  const [brain, setBrain] = useState<Brain>({ regions: [] });
+  const [notes, setNotes] = useState<MindNote[]>([]);
+  const [folded, setFolded] = useState(-Infinity);
+  const [pick, setPick] = useState<string | null>(null);
+  const refresh = useCallback(() => {
+    void loadBrain().then(setBrain).catch(() => {});
+    void loadMind().then((m) => { setNotes([...m.notes].reverse()); const f = heartNow().folded; setFolded(f ? Date.parse(f) : -Infinity); }).catch(() => {});
+  }, []);
+  useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => appEvents.on("syncChanged", ({ colls }) => { if (colls.includes("setting")) refresh(); }), [refresh]);
+  const region = brain.regions.find((r) => r.id === pick) ?? null;
+  const page = usePage(region ? region.notes : notes);
+  const choose = (id: string | null) => { setPick(id); page.setPage(0); };
+  async function remove(n: MindNote) {
+    await forgetNote(n);
+    refresh();
+  }
+  return (
+    <section className="settings-section">
+      <h3 className="settings-section__title">{name}의 머릿속</h3>
+      <NekoBrain regions={brain.regions} picked={region ? region.id : null} onPick={choose} appearance={appearance} />
+      {brain.regions.length > 0 && (
+        <div className="brain-chips">
+          {brain.regions.map((r) => (
+            <button key={r.id} type="button" className="brain-chip" aria-pressed={region?.id === r.id} onClick={() => choose(region?.id === r.id ? null : r.id)}>
+              <span className="brain-chip__dot" style={{ background: regionColor(r) }} />
+              <span className="brain-chip__name">{r.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {region && (
+        <div className="brain-region">
+          <div className="brain-region__name"><span className="brain-chip__dot" style={{ background: regionColor(region) }} />{region.name}</div>
+          {region.line && <p className="brain-region__line">{region.line}</p>}
+          {region.topics.length > 0 && (
+            <ul className="brain-region__topics">
+              {region.topics.map((t) => (
+                <li key={t.topic}>
+                  <span className="brain-region__topic">{t.topic}</span>
+                  <span className="mind-row__at">{t.times}번 · {dayShort(t.last)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      {page.total > 0 && (
+        <>
+          <div className="brain-notes__label">{region ? `${region.name} 노트` : "최근 노트"}</div>
           <div className="rule-list">
             {page.shown.map((n) => {
               // 기억 목록처럼 눌러서 펼친다(쪽을 넘기면 접힌다). 정리된 노트는 흐리게만
@@ -1310,30 +1326,77 @@ export function MindNotesSection() {
             })}
           </div>
           <Pager {...page} />
-        </details>
-      )}
-      {log.length > 0 && (
-        <details className="memory-tidy-log">
-          <summary>최근 속마음 정리 {log.length}번</summary>
-          {logPage.shown.map((r) => (
-            <div key={r.at} className="memory-tidy-log__day">
-              <div className="memory-tidy-log__at">{TIDY_AT.format(new Date(r.at))}</div>
-              {r.add.map((x, i) => <div key={`a${i}`} className="memory-tidy-log__merge"><span className="memory-tidy-log__to">+ {x}</span></div>)}
-              {r.revise.map((x, i) => (
-                <div key={`r${i}`} className="memory-tidy-log__merge">
-                  <span className="memory-tidy-log__from">{x.from}</span>
-                  <span className="memory-tidy-log__to">→ {x.to}</span>
-                </div>
-              ))}
-              {r.drop.map((x, i) => <div key={`d${i}`} className="memory-tidy-log__merge"><span className="memory-tidy-log__from">− {x}</span></div>)}
-              {(r.remember ?? []).map((x, i) => <div key={`m${i}`} className="memory-tidy-log__merge"><span className="memory-tidy-log__from">기억으로: {x}</span></div>)}
-              {r.keep > 0 && <div className="memory-tidy-log__merge"><span className="memory-tidy-log__from">다시 확인 {r.keep}개</span></div>}
-            </div>
-          ))}
-          <Pager {...logPage} />
-        </details>
+        </>
       )}
     </section>
+  );
+}
+
+/** "2026-11-29" → "11. 29."(노트 날짜와 같은 꼴 — 날짜만 있는 글이라 시간대로 하루 밀리지 않게 글자로 읽는다) */
+const dayShort = (day: string) => { const [, m, d] = day.slice(0, 10).split("-"); return `${Number(m)}. ${Number(d)}.`; };
+/** "2026-11-29" → "11월 29일" */
+const dayLabel = (day: string) => { const [, m, d] = day.split("-"); return `${Number(m)}월 ${Number(d)}일`; };
+
+/**
+ * 생각 정리(docs/neko-about-page.md §4): 쉴 때 한 기억 정리·생각 굳히기·머릿속 묶기 기록을 하루 한 칸으로(agent/neko-brain loadThinkLog).
+ * 접힌 칸, 5일씩 넘겨 본다. 기록이 없으면 칸도 없다
+ */
+function ThinkLogSection() {
+  const [days, setDays] = useState<ThinkDay[]>([]);
+  useEffect(() => { void loadThinkLog().then(setDays).catch(() => {}); }, []);
+  const page = usePage(days);
+  if (!days.length) return null;
+  // from = 없어진 글(줄 그음), to = 새 글, note = 그 밖의 알림(줄 없이 흐리게)
+  const row = (key: string, from: string | null, to: string | null, note?: string) => (
+    <div key={key} className="memory-tidy-log__merge">
+      {from !== null && <span className="memory-tidy-log__from">{from}</span>}
+      {note && <span className="think-log__note">{note}</span>}
+      {to !== null && <span className="memory-tidy-log__to">{to}</span>}
+    </div>
+  );
+  return (
+    <section className="settings-section">
+      <details className="memory-tidy-log think-log">
+        <summary>생각 정리 {days.length}번</summary>
+        {page.shown.map((d) => {
+          const memory = d.merges.length + d.drops.length > 0;
+          const thought = d.add.length + d.revise.length + d.drop.length + d.remember.length > 0 || d.keep > 0;
+          return (
+            <div key={d.day} className="memory-tidy-log__day">
+              <div className="memory-tidy-log__at">{dayLabel(d.day)}</div>
+              {memory && <div className="think-log__part">기억</div>}
+              {d.merges.map((m, i) => row(`m${i}`, m.from.join(" · "), `→ ${m.to}`))}
+              {d.drops.map((x, i) => row(`md${i}`, x, "→ 지움(찾아볼 수 있어서)"))}
+              {thought && <div className="think-log__part">생각</div>}
+              {d.add.map((x, i) => row(`a${i}`, null, `+ ${x}`))}
+              {d.revise.map((x, i) => row(`r${i}`, x.from, `→ ${x.to}`))}
+              {d.drop.map((x, i) => row(`d${i}`, `− ${x}`, null))}
+              {d.remember.map((x, i) => row(`k${i}`, null, null, `기억으로: ${x}`))}
+              {d.keep > 0 && row("keep", null, null, `다시 확인 ${d.keep}개`)}
+              {d.brain && d.brain.regions.length > 0 && <div className="think-log__part">머릿속</div>}
+              {d.brain && d.brain.regions.length > 0 && row("b", null, d.brain.added.length ? `+ ${d.brain.added.join(" · ")}` : null, d.brain.regions.join(" · "))}
+              {d.brain && d.brain.removed.length > 0 && row("br", `− ${d.brain.removed.join(" · ")}`, null)}
+            </div>
+          );
+        })}
+        <Pager {...page} />
+      </details>
+    </section>
+  );
+}
+
+/**
+ * "{이름}에 대해" 페이지(docs/neko-about-page.md): 머릿속 → 기억 → 생각 → 생각 정리. 맥은 설정 창 안의 하위 페이지(SettingsModal),
+ * 폰은 전체 화면 한 장(neko/PhonePanel)
+ */
+export function NekoAboutPage() {
+  return (
+    <>
+      <BrainSection />
+      <MemoriesSection />
+      <MindNotesSection />
+      <ThinkLogSection />
+    </>
   );
 }
 
@@ -2103,9 +2166,38 @@ export function SettingsModal({ onClose, isDark, asTab, tab = "neko" }: Settings
   // 바탕을 눌러 닫기(누른 곳·뗀 곳 둘 다 바탕일 때만).
   const backdrop = useBackdropClose(onClose);
 
+  // "{이름}에 대해": 맥은 이 창 안의 하위 페이지(뒤로 가기), 폰은 전체 화면 한 장(PhonePanel). 열면 맨 위부터, 돌아오면 보던 자리로
+  const [about, setAbout] = useState(false);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const backTo = useRef(0);
+  const scroller = () => {
+    for (let el: HTMLElement | null = bodyRef.current; el; el = el.parentElement) if (el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el;
+    return null;
+  };
+  const openAbout = () => {
+    if (IS_PHONE) { openPhonePanel("neko-about"); return; }
+    backTo.current = scroller()?.scrollTop ?? 0;
+    setAbout(true);
+  };
+  useLayoutEffect(() => {
+    const el = scroller() ?? bodyRef.current?.parentElement;
+    if (el) el.scrollTop = about ? 0 : backTo.current;
+  }, [about]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const body = (
-        <div className="settings-modal__body">
-          {tab === "neko" && (
+        <div className="settings-modal__body" ref={bodyRef}>
+          {tab === "neko" && about && (
+            <>
+              <div className="settings-subpage">
+                <button type="button" className="settings-btn settings-btn--ghost settings-subpage__back" onClick={() => setAbout(false)} aria-label="뒤로">
+                  <ChevronLeft size={13} />
+                </button>
+                <h2 className="settings-subpage__title">{nekoName}에 대해</h2>
+              </div>
+              <NekoAboutPage />
+            </>
+          )}
+          {tab === "neko" && !about && (
             <>
               {/* ── 테마 ─────────────────────────────────────────────── */}
               <section className="settings-section">
@@ -2179,9 +2271,13 @@ export function SettingsModal({ onClose, isDark, asTab, tab = "neko" }: Settings
                 </div>
               </section>
 
-              {/* ── 기억 ──────────────────────────────────────────────── */}
-              <MemoriesSection />
-              <MindNotesSection />
+              {/* ── 머릿속·기억·생각은 한 페이지로(docs/neko-about-page.md) ── */}
+              <section className="settings-section">
+                <div className="settings-section__header">
+                  <h3 className="settings-section__title">{nekoName}에 대해</h3>
+                  <button type="button" className="settings-btn settings-btn--ghost" onClick={openAbout}>열기</button>
+                </div>
+              </section>
 
               {/* ── 개발자(개발 빌드에서만 — 배포 빌드엔 칸이 없다) ──────── */}
               {import.meta.env.DEV && <NekoDevSection />}

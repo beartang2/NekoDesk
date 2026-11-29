@@ -6,7 +6,11 @@ import { render, screen, fireEvent, within, cleanup } from "@testing-library/rea
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
-import { MemoriesSection, MindNotesSection } from "./SettingsModal";
+// 머릿속 영역·생각 정리 기록은 집사 쪽 계산(agent/neko-brain) — 화면 시험은 정해 둔 값으로
+const brainMock = vi.hoisted(() => ({ brain: { regions: [] } as { at?: string; regions: unknown[] }, days: [] as unknown[] }));
+vi.mock("../agent/neko-brain", () => ({ loadBrain: async () => brainMock.brain, loadThinkLog: async () => brainMock.days }));
+
+import { MemoriesSection, MindNotesSection, NekoAboutPage } from "./SettingsModal";
 import { useSettingsStore } from "../stores/settingsStore";
 
 const memories = Array.from({ length: 7 }, (_, i) => ({ id: i + 1, kind: "fact", content: `기억 ${i + 1} — 아주 긴 내용`, created_at: "2026-11-20", use_count: 0 }));
@@ -25,13 +29,18 @@ beforeEach(() => {
     return null;
   });
   useSettingsStore.setState({ nekoName: "나비" });
+  brainMock.brain = { regions: [] };
+  brainMock.days = [];
 });
+/** 그 제목의 칸(section) */
+const sectionOf = (title: string) => screen.getByRole("heading", { name: title }).closest("section") as HTMLElement;
 
 const expanded = (name: RegExp) => screen.getByRole("button", { name }).getAttribute("aria-expanded");
 
 it("기억: 제목에 고양이 이름(조사는 받침대로), 펼친 줄은 쪽을 넘기면 다 접힌다(돌아와도)", async () => {
   render(<MemoriesSection />);
-  expect(screen.getByRole("heading", { name: "나비가 기억하는 것" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "나비의 기억" })).toBeTruthy();
+  expect(screen.queryByText("쉴 때 정리하기")).toBeNull(); // 스위치는 없앴다(늘 켬, docs/neko-about-page.md §4)
   await screen.findByText("기억 1 — 아주 긴 내용");
   fireEvent.click(screen.getByRole("button", { name: /기억 1 —/ }));
   fireEvent.click(screen.getByRole("button", { name: /기억 2 —/ }));
@@ -46,24 +55,108 @@ it("기억: 제목에 고양이 이름(조사는 받침대로), 펼친 줄은 �
   expect(expanded(/기억 6 —/)).toBe("false");
 });
 
-it("속마음 노트: 접힌 칸 안에 있고(속마음이 아니라 정리의 재료), 줄을 누르면 펼치고, 쪽을 넘기면 접힌다", async () => {
-  render(<MindNotesSection />);
+it("머릿속의 최근 노트: 그림 바로 밑에 5개씩, 줄을 누르면 펼치고, 쪽을 넘기면 접힌다", async () => {
+  render(<NekoAboutPage />);
   // 최근 것이 위
   const row = await screen.findByRole("button", { name: /궁금 7/ });
-  expect((row.closest("details") as HTMLDetailsElement).open).toBe(false);
-  expect(screen.getByText("최근 노트 7개")).toBeTruthy();
+  const brain = sectionOf("나비의 머릿속");
+  expect(brain.contains(row)).toBe(true);
+  expect(row.closest("details")).toBeNull(); // 접힌 칸이 아니다
+  expect(within(brain).getByText("최근 노트")).toBeTruthy();
+  expect(within(brain).getByText("1–5 / 7")).toBeTruthy();
   expect(row.getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(row);
   expect(expanded(/궁금 7/)).toBe("true");
   expect(row.closest(".rule-row")?.classList.contains("memory-row--open")).toBe(true);
   expect(within(row.closest(".rule-row") as HTMLElement).getByText("궁금 7")).toBeTruthy(); // 옛 노트의 까닭 칸은 안 읽는다
-  fireEvent.click(screen.getByRole("button", { name: "다음 5개" }));
-  fireEvent.click(screen.getByRole("button", { name: "이전 5개" }));
+  fireEvent.click(within(brain).getByRole("button", { name: "다음 5개" }));
+  fireEvent.click(within(brain).getByRole("button", { name: "이전 5개" }));
   expect(expanded(/궁금 7/)).toBe("false");
 });
 
-it("속마음: 줄을 누르면 펼친다(사용자: 좋아함 목록을 눌러도 안 펼쳐진다). 옛 갈래는 새 갈래로 보이고, 비밀은 접힌 칸 안에 있다", async () => {
+it("머릿속 그림: 영역을 누르면 그 영역 칸(이름·한 줄·탐구 주제)이 열리고 노트가 그 영역 것으로 바뀐다. 다시 누르면 전체로", async () => {
+  const note = (i: number) => mind.notes[i];
+  brainMock.brain = { at: "2026-11-28T00:00:00Z", regions: [
+    { id: "space", name: "우주", weight: 0.6, kind: "grouped", line: "별은 왜 깜빡일까 계속 생각해", topics: [{ topic: "별의 색", times: 3, last: "2026-11-27" }], notes: [note(6), note(2)] },
+    { id: "sea", name: "바다", weight: 0.3, kind: "field", topics: [{ topic: "해파리", times: 1, last: "2026-11-20" }], notes: [] },
+    { id: "other", name: "그 밖", weight: 0.1, kind: "other", topics: [], notes: [] },
+  ] };
+  const { container } = render(<NekoAboutPage />);
+  const brain = () => sectionOf("나비의 머릿속");
+  // 그림 조각과 아래 칩 둘 다 버튼이다
+  const pieces = await screen.findAllByRole("button", { name: "우주" });
+  expect(pieces).toHaveLength(2);
+  expect(container.querySelectorAll("svg.neko-brain polygon")).toHaveLength(3);
+  expect(within(brain()).queryByText("별의 색")).toBeNull();
+  fireEvent.click(container.querySelector('svg.neko-brain polygon[aria-label="우주"]')!);
+  expect(within(brain()).getByText("별은 왜 깜빡일까 계속 생각해")).toBeTruthy();
+  expect(within(brain()).getByText("별의 색")).toBeTruthy();
+  expect(within(brain()).getByText("3번 · 11. 27.")).toBeTruthy();
+  expect(within(brain()).getByText("우주 노트")).toBeTruthy();
+  expect(within(brain()).queryByRole("button", { name: /궁금 6$/ })).toBeNull(); // 그 영역 노트 둘만
+  expect(within(brain()).getByRole("button", { name: /궁금 7$/ })).toBeTruthy();
+  expect(within(brain()).getByRole("button", { name: /궁금 3$/ })).toBeTruthy();
+  expect(pieces.every((b) => b.getAttribute("aria-pressed") === "true")).toBe(true);
+  // 칩으로 다른 영역, 같은 것을 다시 누르면 전체
+  fireEvent.click(within(brain()).getAllByRole("button", { name: "바다" }).find((b) => b.tagName === "BUTTON")!);
+  expect(within(brain()).getByText("해파리")).toBeTruthy();
+  expect(within(brain()).queryByText("바다 노트")).toBeNull(); // 노트가 없으면 목록도 없다
+  fireEvent.click(within(brain()).getAllByRole("button", { name: "바다" }).find((b) => b.tagName === "BUTTON")!);
+  expect(within(brain()).queryByText("해파리")).toBeNull();
+  expect(within(brain()).getByText("최근 노트")).toBeTruthy();
+});
+
+it("주제가 없으면 빈 뇌만 — 영역·칩·안내 글 없이", async () => {
+  invoke.mockImplementation(async (cmd: string, args?: { key?: string }) => (cmd === "settings_get" && args?.key === "neko_mind" ? JSON.stringify({ v: 1, notes: [], topics: [] }) : cmd === "memory_list" ? [] : null));
+  const { container } = render(<NekoAboutPage />);
+  await screen.findByRole("heading", { name: "나비의 머릿속" });
+  const brain = sectionOf("나비의 머릿속");
+  expect(container.querySelector("svg.neko-brain")).toBeTruthy();
+  expect(container.querySelectorAll("svg.neko-brain polygon")).toHaveLength(0);
+  expect(brain.querySelector(".brain-chips")).toBeNull();
+  expect(brain.textContent).toBe("나비의 머릿속");
+});
+
+it("페이지 순서: 머릿속 → 기억 → 생각 → 생각 정리(접힌 칸, 하루 한 칸에 기억·생각·머릿속)", async () => {
+  brainMock.days = [
+    { day: "2026-11-28", merges: [{ from: ["고등어를 좋아함", "생선 중 고등어"], to: "고등어를 가장 좋아함" }], drops: ["내일 회의 3시"], add: ["비 오는 날 창가가 좋다"], revise: [], drop: [], keep: 2, remember: [],
+      brain: { at: "2026-11-28T03:00:00Z", regions: ["우주", "바다"], added: ["바다"], removed: ["버섯"] } },
+    { day: "2026-11-27", merges: [], drops: [], add: [], revise: [{ from: "낮잠은 소파", to: "낮잠은 창가" }], drop: ["옛 생각"], keep: 0, remember: ["간식 서랍은 둘째 칸"] },
+  ];
+  const { container } = render(<NekoAboutPage />);
+  const log = await screen.findByText("생각 정리 2번");
+  expect([...container.querySelectorAll("section")].map((s) => s.querySelector("h3")?.textContent ?? s.querySelector("summary")?.textContent))
+    .toEqual(["나비의 머릿속", "나비의 기억", "나비의 생각", "생각 정리 2번"]);
+  const box = log.closest("details") as HTMLDetailsElement;
+  expect(box.open).toBe(false);
+  const [d1, d2] = [...box.querySelectorAll<HTMLElement>(".memory-tidy-log__day")];
+  expect(within(d1).getByText("11월 28일")).toBeTruthy();
+  expect([...d1.querySelectorAll(".think-log__part")].map((e) => e.textContent)).toEqual(["기억", "생각", "머릿속"]);
+  expect(within(d1).getByText("→ 고등어를 가장 좋아함")).toBeTruthy();
+  expect(within(d1).getByText("+ 비 오는 날 창가가 좋다")).toBeTruthy();
+  expect(within(d1).getByText("다시 확인 2개")).toBeTruthy();
+  expect(within(d1).getByText("우주 · 바다")).toBeTruthy();
+  expect(within(d1).getByText("− 버섯")).toBeTruthy();
+  expect([...d2.querySelectorAll(".think-log__part")].map((e) => e.textContent)).toEqual(["생각"]);
+  expect(within(d2).getByText("기억으로: 간식 서랍은 둘째 칸")).toBeTruthy();
+});
+
+it("비밀은 접힌 칸, 펼치면 5개씩 넘겨 본다", async () => {
+  const many = { v: 2, traits: Array.from({ length: 7 }, (_, i) => ({ id: `s${i + 1}`, kind: "secret", text: `비밀 ${i + 1}`, since: "2026-11-20", at: "2026-11-22", n: 1, told: "2026-11-23" })) }; // 털어놓은 비밀(안 털어놓은 것은 상한이 있다)
+  invoke.mockImplementation(async (cmd: string, args?: { key?: string }) =>
+    cmd === "settings_get" ? (args?.key === "neko_heart2" ? JSON.stringify(many) : args?.key === "neko_mind" ? JSON.stringify({ v: 1, notes: [], topics: [] }) : null) : null);
+  render(<MindNotesSection />);
+  const box = (await screen.findByText(/^비밀 7개/)).closest("details") as HTMLDetailsElement;
+  expect(box.open).toBe(false);
+  expect(within(box).getByText("1–5 / 7")).toBeTruthy();
+  expect(within(box).queryByText("비밀 6")).toBeNull();
+  fireEvent.click(within(box).getByRole("button", { name: "다음 5개" }));
+  expect(within(box).getByText("비밀 6")).toBeTruthy();
+});
+
+it("생각(옛 속마음): 줄을 누르면 펼친다(사용자: 좋아함 목록을 눌러도 안 펼쳐진다). 옛 갈래는 새 갈래로 보이고, 비밀은 접힌 칸 안에 있다", async () => {
   const { container } = render(<MindNotesSection />);
+  expect(screen.getByRole("heading", { name: "나비의 생각" })).toBeTruthy();
   const row = await screen.findByRole("button", { name: /창가에서 햇볕/ });
   expect(within(row.closest(".rule-row") as HTMLElement).getByText("관심사")).toBeTruthy(); // 옛 좋아함 → 관심사
   expect(row.getAttribute("aria-expanded")).toBe("false");

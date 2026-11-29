@@ -1272,3 +1272,12 @@ code.rule-row__key {
 .sync-devices { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .sync-devices li { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
 .sync-devices li > span { min-width: 0; }
+
+/* 설정 창 안의 하위 페이지("{이름}에 대해"): 뒤로 가기 + 제목 한 줄 */
+.settings-subpage { display: flex; align-items: center; gap: 6px; min-height: 28px; }
+.settings-subpage__back { display: grid; place-items: center; min-width: 28px; padding: 4px; }
+.settings-subpage__title { margin: 0; min-width: 0; font-size: 13.5px; font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
+/* 생각 정리 기록: 하루 칸 안의 갈래 이름(기억·생각·머릿속) */
+.think-log { margin-top: 0; }
+.think-log__part { margin-top: 4px; font-size: 11px; font-weight: 600; color: var(--text-muted); }
+.think-log__note { opacity: 0.8; }

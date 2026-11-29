@@ -28,7 +28,6 @@ describe("쉴 때 기억 정리의 때", () => {
   it("Claude·밥 안 먹음·오늘 처음·산책 아님일 때만. 켜고 끄는 설정은 없다 — 예전 꺼 둠 값은 안 본다", async () => {
     settings.set("memory_tidy", "off");
     localStorage.setItem("nekodesk_memory_tidy", "off");
-    useSettingsStore.setState({ memoryTidy: false });
     expect(await tidyBlock()).toBeNull();
     useSettingsStore.setState({ llmUrl: "http://localhost:8080" });
     expect(await tidyBlock()).toBe("Claude 프로필이 아님");

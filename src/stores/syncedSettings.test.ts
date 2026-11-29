@@ -23,12 +23,11 @@ beforeEach(() => { h.kv.clear(); h.db.clear(); h.sets = []; });
 describe("같이 쓰는 벽지·기억 설정", () => {
   it("DB 에 아직 없으면 이 기기에서 고른 값만 올리고, 기본값(고른 적 없음)은 안 올린다", async () => {
     h.kv.set("nekodesk_neko_wallpaper", "panel");
-    h.kv.set("nekodesk_memory_tidy", "off");
+    h.kv.set("nekodesk_memory_tidy", "off"); // 없앤 스위치의 옛 값: 더 올리지 않는다
     const { hydrateSyncedSettings } = await fresh();
     await hydrateSyncedSettings();
     await new Promise((ok) => setTimeout(ok, 0));
-    expect(h.sets).toEqual(expect.arrayContaining([["neko_wallpaper", "panel"], ["memory_tidy", "off"]]));
-    expect(h.sets.some(([k]) => k === "memory_cap")).toBe(false);
+    expect(h.sets).toEqual([["neko_wallpaper", "panel"]]);
   });
 
   it("다른 기기에서 온 값으로 화면을 바로 바꾸고, 모르는 값은 이 앱이 아는 값으로(DB 엔 다시 안 적는다)", async () => {
@@ -39,7 +38,8 @@ describe("같이 쓰는 벽지·기억 설정", () => {
     const { hydrateSyncedSettings, useSettingsStore, MEMORY_CAP } = await fresh();
     await hydrateSyncedSettings();
     const s = useSettingsStore.getState();
-    expect([s.nekoWallpaper, s.memoryCap, s.memoryTidy]).toEqual(["twotone", MEMORY_CAP.max, false]);
+    expect([s.nekoWallpaper, s.memoryCap]).toEqual(["twotone", MEMORY_CAP.max]);
+    expect("memoryTidy" in s).toBe(false); // 스위치 칸은 없다(다른 기기의 memory_tidy 값은 안 읽는다)
     expect(h.kv.get("nekodesk_neko_wallpaper")).toBe("twotone");
     expect(h.sets).toEqual([]);
     h.db.set("neko_wallpaper", "새 벽지(다음 버전)");
@@ -52,9 +52,8 @@ describe("같이 쓰는 벽지·기억 설정", () => {
     const s = useSettingsStore.getState();
     s.setNekoWallpaper("wainscot");
     s.setMemoryCap(450);
-    s.setMemoryTidy(false);
     await new Promise((ok) => setTimeout(ok, 0));
-    expect(h.sets).toEqual([["neko_wallpaper", "wainscot"], ["memory_cap", "450"], ["memory_tidy", "off"]]);
+    expect(h.sets).toEqual([["neko_wallpaper", "wainscot"], ["memory_cap", "450"]]);
     expect(h.kv.get("nekodesk_memory_cap")).toBe("450");
   });
 
