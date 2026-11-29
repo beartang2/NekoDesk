@@ -288,6 +288,28 @@ export async function claudeBrief(system: string, text: string, maxTokens: numbe
   return res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("").trim();
 }
 
+/**
+ * 대화와 따로 가는 하위 요청 하나를 정해진 JSON 모양(structured outputs)으로 받는다 — 뉴스를 올리기 전 검토(agent/news).
+ * 대화 기록은 싣지 않는다: 부르는 쪽이 준 글 하나만 간다. 비밀·홈 경로는 다른 요청처럼 가리고, 쓴 만큼 장부에 적는다.
+ */
+export async function claudeJson(model: string, system: string, text: string, schema: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+  const blocked = budgetBlockReason();
+  if (blocked) throw new Error(blocked);
+  const content = redactMessage({ role: "user", content: text }).content as string;
+  const res = await claudeClient().messages.create(
+    { model, max_tokens: 16000, system, messages: [{ role: "user", content }], output_config: { format: { type: "json_schema", schema } } },
+    { signal },
+  );
+  useClaudeBudget.getState().record(model, res.usage.input_tokens, res.usage.output_tokens, 0);
+  if (res.stop_reason === "refusal") throw new Error("검토 요청이 거절됐다.");
+  const out = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
+  try {
+    return JSON.parse(out);
+  } catch {
+    throw new Error(`검토 결과를 읽지 못했다(${res.stop_reason}).`);
+  }
+}
+
 /** 요청 하나에서 검색할 수 있는 횟수. 결과가 전부 입력 토큰이 되니 넉넉히 주지 않는다. */
 const MAX_SEARCHES = 3;
 /** 긴 검색은 pause_turn 으로 멈췄다 이어진다. 이만큼만 이어 보낸다. */

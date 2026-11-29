@@ -12,13 +12,14 @@ import {
   type ScheduleRange,
 } from "../api/tauri";
 import { appEvents, requestWordchainFirstWord } from "../lib/events";
-import { isClaudeActive, useSettingsStore } from "../stores/settingsStore";
+import { isClaudeActive, isNewsReady, useSettingsStore } from "../stores/settingsStore";
 import { getFile, getStoredFileNames } from "./file-store";
 import { drawTraceMap, traceLineArt } from "./line-trace";
 import { useMessageStore } from "../stores/messageStore";
 import { buildSkillIndex, readKnowledge } from "./knowledge";
 import { noteCreated, saveMemory, type SaveResult } from "./memory-merge";
 import { claudeWebSearch } from "./llm-transport";
+import { publishNews, summarizeList, summarizePublish, type NewsReviews, type ReadPages } from "./news";
 import { dayWithRel, nowInZone, timeZone } from "../lib/time";
 import { selfStateText } from "../neko/selfState";
 import { SOLO_KEYS } from "../neko/director/needs";
@@ -538,6 +539,59 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
         : res.images?.length ? `\n[대표 이미지 ${res.images.length}장 있음]` : "";
       return `[${res.title}]\n${res.content}${note}`;
     },
+  },
+
+  // ── 뉴스(docs/neko-news.md) ── 요청은 Rust 가 보낸다(토큰은 거기서만). Claude 프로필 + 토큰·사이트 주소가 있을 때만 보인다(getAllTools)
+  "news.list": {
+    name: "news.list",
+    description: `사용자 사이트 뉴스 탭에 이미 올린 글(최근 20개)의 날짜·제목·태그·요약·주소를 본다. ${ID_NOTE}`,
+    params: NO_PARAMS,
+    readOnly: true,
+    execute: async () => invoke("news_list", { site: useSettingsStore.getState().newsSite }),
+    summarize: summarizeList,
+  },
+
+  "news.publish": {
+    name: "news.publish",
+    description:
+      "사용자 사이트 뉴스 탭에 기사 한 편을 올린다. 사용자가 쓰라고 한 글만 올린다. 쓰기 전에 skill.read 로 '뉴스쓰기' 를 읽는다. " +
+      "출처는 이번 요청에서 web.scrape 로 읽은 주소만, 서로 다른 사이트 둘 이상. 올리기 전에 앱이 검사·검토하고 통과하지 못하면 고칠 곳을 돌려준다",
+    params: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "5~80자" },
+        summary: { type: "string", description: "20~200자" },
+        body: { type: "string", description: "마크다운 300~20000자. 소제목은 ##. HTML 태그·이미지 없이" },
+        sources: { type: "array", items: { type: "object" }, description: "1~8개. 각각 { title: 1~120자, url: https 주소 }" },
+        tags: { type: "array", items: { type: "string" }, description: "5개까지, 각 20자 이하. 없으면 생략" },
+        slug: { type: "string", description: "영문 소문자·숫자·하이픈 60자 이하. 없으면 생략" },
+      },
+      required: ["title", "summary", "body", "sources"],
+    },
+    readOnly: false,
+    changes: true,
+    // 읽은 페이지·검토 횟수는 루프가 붙인다(__pages·__reviews — agent-loop 의 runCall). 없으면 읽은 출처가 없는 것으로 친다
+    execute: async (p) =>
+      publishNews(p, (p["__pages"] as ReadPages | undefined) ?? new Map(), (p["__reviews"] as NewsReviews | undefined) ?? { failed: 0 }),
+    summarize: summarizePublish,
+  },
+
+  "news.delete": {
+    name: "news.delete",
+    description: `사용자 사이트에 올린 글 한 편을 내린다. 내리기 전에 사용자 확인을 받는다. id 는 news.list 결과의 것`,
+    params: {
+      type: "object",
+      properties: { id: { type: "string", description: "news.list 로 확인한 글 id" } },
+      required: ["id"],
+    },
+    readOnly: false,
+    changes: true,
+    // 승인은 루프가 붙인다(code.exec 와 같은 길). 승인 없이 불리면 보내지 않는다
+    execute: async (p) => {
+      if (p["__approved"] !== true) throw new Error("news.delete 는 사용자 확인을 거쳐야 해.");
+      return invoke("news_delete", { site: useSettingsStore.getState().newsSite, id: String(p["id"] ?? "") });
+    },
+    summarize: () => "내렸다. 사이트에서 사라지기까지 1~2분 걸린다.",
   },
 
   "music.control": {
@@ -1183,7 +1237,10 @@ export function onThisDevice(name: string, phone = IS_PHONE): boolean {
 export function getAllTools(): ToolEntry[] {
   // 꺼둔 기능·이 기기에 없는 기능은 스키마에서도 뺀다 — 못 쓰는 툴을 모델에게 보여주면 부르고 실패한다.
   const imageOff = useSettingsStore.getState().imageGen.provider === "off";
-  return Object.values(REGISTRY).filter((t) => onThisDevice(t.name) && !(imageOff && t.name === "image.generate"));
+  const news = isNewsReady();
+  return Object.values(REGISTRY).filter(
+    (t) => onThisDevice(t.name) && !(imageOff && t.name === "image.generate") && (news || !t.name.startsWith("news.")),
+  );
 }
 
 export function isStaticTool(name: string): name is ToolName {

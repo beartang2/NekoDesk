@@ -9,7 +9,8 @@ import mailCalendarKnowledge from "./applescript/mail-calendar.md?raw";
 import messagesKnowledge     from "./applescript/messages.md?raw";
 import drawingKnowledge      from "./drawing.md?raw";
 import drawingProKnowledge   from "./drawing-pro.md?raw";
-import { isClaudeActive } from "../../stores/settingsStore";
+import newsKnowledge         from "./news.md?raw";
+import { isClaudeActive, isNewsReady } from "../../stores/settingsStore";
 import { IS_PHONE } from "../../lib/platform";
 import { useNekoStore } from "../../neko/nekoStore";
 import { coatSwatch, summarizeAppearance } from "../../neko/summarize";
@@ -42,12 +43,20 @@ export function fillNekoLook(text: string): string {
   return text.split("{{NEKO_LOOK}}").join(`지금 모습은 ${summarizeAppearance(a)}, 털 색 ${coatSwatch(a)}. 외곽선은 #212121.`);
 }
 
+/** 뉴스 도구가 보일 때만 목록에 싣는다(isNewsReady) — 안 쓰는 사용자의 시스템 프롬프트가 늘지 않게 */
+const NEWS_SKILL = "뉴스쓰기";
+
 const KNOWLEDGE_MAP: KnowledgeEntry[] = [
   {
     name: "그림그리기",
     description: "SVG 로 그림·아이콘·캐릭터 그리기",
     content: drawingKnowledge,
     strongContent: drawingProKnowledge,
+  },
+  {
+    name: NEWS_SKILL,
+    description: "사이트 뉴스 탭에 올릴 기사 조사·쓰기",
+    content: newsKnowledge,
   },
   {
     name: "AppleScript/시스템",
@@ -159,7 +168,8 @@ export function buildKnowledgeSection(userInput: string): string {
  */
 export function buildSkillIndex(): string {
   // 폰엔 AppleScript 가 없다(code.exec 는 Python 만): 목록에서 뺀다
-  return [...userSkills, ...KNOWLEDGE_MAP.filter((e) => !(IS_PHONE && e.name.startsWith("AppleScript/")))]
+  const news = isNewsReady();
+  return [...userSkills, ...KNOWLEDGE_MAP.filter((e) => !(IS_PHONE && e.name.startsWith("AppleScript/")) && (news || e.name !== NEWS_SKILL))]
     .map(({ name, description }) => (description ? `- ${name}: ${description}` : `- ${name}`))
     .join("\n");
 }

@@ -909,6 +909,22 @@ mod commands {
         crate::http::weather::now(&location).await
     }
 
+    // 뉴스 쓰기(docs/neko-news.md): 맥·폰 둘 다. 토큰은 http::news 안에서만 꺼낸다. 사이트 주소·시험 모드는 설정값
+    #[tauri::command]
+    pub async fn news_list(site: String) -> Result<serde_json::Value, AppError> {
+        crate::http::news::list(&site).await
+    }
+
+    #[tauri::command]
+    pub async fn news_publish(site: String, dry: bool, article: serde_json::Value) -> Result<serde_json::Value, AppError> {
+        crate::http::news::publish(&site, dry, article).await
+    }
+
+    #[tauri::command]
+    pub async fn news_delete(site: String, id: String) -> Result<serde_json::Value, AppError> {
+        crate::http::news::delete(&site, &id).await
+    }
+
     /// 트랙패드에 촉각 피드백을 준다. 고양이를 쓰다듬을 때 실제로 트랙패드가 떨린다.
     ///
     /// pattern: 0=generic, 1=alignment(또렷한 탁), 2=levelChange.
@@ -2100,6 +2116,9 @@ pub fn run() {
             sync::run::gift_remove,
             commands::weather_get,
             commands::weather_now,
+            commands::news_list,
+            commands::news_publish,
+            commands::news_delete,
             #[cfg(desktop)]
             commands::window_boot_done,
             #[cfg(any(target_os = "macos", target_os = "ios"))]

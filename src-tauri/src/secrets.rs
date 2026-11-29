@@ -14,7 +14,7 @@ use rusqlite::Connection;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// 키체인에 두는 설정 이름. 이 밖의 이름은 비밀로 다루지 않는다.
-pub const KEYS: &[&str] = &["brave_search_key", "cf_api_token", "google_api_key", "anthropic_api_key"];
+pub const KEYS: &[&str] = &["brave_search_key", "cf_api_token", "google_api_key", "anthropic_api_key", "news_token"];
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 const SERVICE: &str = "com.nekodesk.desktop";
@@ -328,6 +328,7 @@ mod tests {
         assert!(is_secret("brave_search_key"));
         assert!(is_secret("google_api_key"));
         assert!(is_secret("anthropic_api_key"));
+        assert!(is_secret("news_token")); // 뉴스 쓰기 토큰도 같은 묶음 — 키체인 항목이 늘지 않는다
         assert!(!is_secret("cf_account_id"));
         assert!(!is_secret("memo"));
         assert!(get("memo").is_err());

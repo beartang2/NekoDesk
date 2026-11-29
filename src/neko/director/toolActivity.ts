@@ -57,6 +57,9 @@ const TABLE: Record<Exclude<ToolName, "user.ask" | "neko.self" | "neko.act" | "n
   "process.list": "reading",
   "agent.delegate": "window", // 조사를 맡겼다: 바깥을 살핀다
   "airdrop.send": "box",
+  "news.list": "reading",
+  "news.publish": "typing", // 기사 쓰기
+  "news.delete": "erase",
 };
 
 const MUSIC_APP = /\b(Music|Spotify|iTunes)\b/;

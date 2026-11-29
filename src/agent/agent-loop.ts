@@ -14,6 +14,7 @@ import {
 } from "./permissions";
 import { fsApi, memoryApi } from "../api/tauri";
 import { isMcpTool, executeMcpTool } from "./mcp-registry";
+import { deletePreview, pagesRead, type NewsReviews } from "./news";
 import { AgentContext, INTERNAL_TOOLS, prefixContent, type ExecutedCall } from "./agent-context";
 import { findDangerReason, findExternalSendReason, isSafeReadOnly } from "./danger-patterns";
 import { outboundConcern } from "./outbound-guard";
@@ -178,7 +179,13 @@ function newStep(id: number, call: ToolCall, thought: string): AgentStep {
  * error 상태로 표현해야 여러 호출을 병렬로 돌릴 때 하나의 실패가 나머지를
  * 날려버리지 않는다.
  */
-async function runCall(call: ToolCall, step: AgentStep, approved = false): Promise<AgentStep> {
+async function runCall(
+  call: ToolCall,
+  step: AgentStep,
+  approved = false,
+  /** 루프만 아는 것(news.publish 의 읽은 페이지·검토 횟수). 모델이 채우는 params 가 아니다 */
+  extra?: Record<string, unknown>,
+): Promise<AgentStep> {
   try {
     // 쓰기 계열은 registry 의 execute 가 아니라 여기서 실행한다. `approved` 는
     // 모델이 정하는 파라미터가 아니라 루프가 사용자 확인을 받고 붙이는 값이라,
@@ -223,7 +230,10 @@ async function runCall(call: ToolCall, step: AgentStep, approved = false): Promi
     const entry = getTool(call.name as ToolName);
     // 승인 여부는 모델이 채우는 params 가 아니라 루프가 붙인다. 백엔드는 이 표시가
     // 없으면 code.exec 를 거부한다 — 게이트를 빠뜨린 경로가 조용히 실행되지 않도록.
-    const params = call.name === "code.exec" ? { ...call.params, __approved: approved } : call.params;
+    // news.delete(올린 글 내리기)도 같은 표시를 받는다 — 승인 없이 불리면 보내지 않는다.
+    const params = call.name === "code.exec" || call.name === "news.delete"
+      ? { ...call.params, __approved: approved }
+      : extra ? { ...call.params, ...extra } : call.params;
     const result = await entry.execute(params);
     step.result = result;
     step.summary = entry.summarize(result);
@@ -292,6 +302,18 @@ async function buildGate(call: ToolCall): Promise<Gate | null> {
       isDangerous,
       dangerReason: dangerReason ?? "",
       ruleKey: execRuleKey(code, language),
+    };
+  }
+
+  // 올린 글 내리기는 늘 묻는다(docs/neko-news.md §8): 위험 표시라 저장된 규칙·오토모드로 건너뛰지 않고 "항상" 버튼도 없다
+  if (call.name === "news.delete") {
+    const id = String(call.params["id"] ?? "");
+    return {
+      language: "글 내리기",
+      preview: await deletePreview(id),
+      isDangerous: true,
+      dangerReason: "사이트에 올린 글을 내린다",
+      ruleKey: `news.delete:${id}`,
     };
   }
 
@@ -507,6 +529,8 @@ export async function* runAgentLoop(
   const deniedThisTurn = new Set<string>();
   const deniedSteps = new Set<AgentStep>();
   const seenCalls = new Set<string>();
+  // news.publish 가 이번 요청에서 검토를 통과하지 못한 횟수(세 번이면 더 받지 않는다 — agent/news)
+  const newsReviews: NewsReviews = { failed: 0 };
   let repeats = 0;
   let requiredCalled = false;
   let nudges = 0;
@@ -817,7 +841,11 @@ export async function* runAgentLoop(
       }
 
       yield { type: "tool_start", tool: call.name, params: call.params };
-      await runCall(call, step, approved);
+      // news.publish 는 이번 요청에서 실제로 읽은 페이지(앞 턴들 + 이번 턴에 먼저 끝난 것)와 검토 횟수를 받는다
+      const extra = call.name === "news.publish"
+        ? { __pages: pagesRead([...context.steps, ...executed.map((e) => e.step)]), __reviews: newsReviews }
+        : undefined;
+      await runCall(call, step, approved, extra);
       executed.push({ call, step });
       yield step.status === "error"
         ? { type: "step_error", step }

@@ -95,6 +95,10 @@ export type ToolName =
   | "neko.act"
   /** 지금 날짜·요일·시각과 시간대(0.1.32 — 요청마다 시각을 붙이지 않는다) */
   | "time.now"
+  /** 사용자 사이트 뉴스 탭(docs/neko-news.md). Claude 프로필 + 토큰·사이트 주소가 있을 때만 모델에게 보인다 */
+  | "news.list"
+  | "news.publish"
+  | "news.delete"
   /** 루프가 직접 처리하는 가상 툴 (execute 없음). */
   | "user.ask"
   | "plan.set"

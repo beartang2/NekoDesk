@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { settingsApi } from "../api/tauri";
+import { secretsApi, settingsApi } from "../api/tauri";
 import { claudeContextCap, isClaudeUrl, maxOutputTokensFor } from "../lib/claude-models";
 
 /**
@@ -65,6 +65,8 @@ const K = {
   memoryTidy: "nekodesk_memory_tidy",
   memoryCap: "nekodesk_memory_cap",
   nekoWallpaper: "nekodesk_neko_wallpaper",
+  newsSite: "nekodesk_news_site",
+  newsDry: "nekodesk_news_dry",
 } as const;
 
 /**
@@ -174,6 +176,12 @@ interface SettingsStore {
   /** 보이는 기억 상한(기억 잊기, 0.1.29). 넘으면 쉴 때 오래 안 쓴 것부터 하루 5개씩 잊는다(neko/memoryTidy.ts → db::memories::forget) */
   memoryCap: number;
   nekoWallpaper: NekoWallpaper;
+  /** 뉴스를 올릴 사용자 사이트 주소(docs/neko-news.md §5). 기기마다 따로 — 토큰도 기기마다 넣는다 */
+  newsSite: string;
+  /** 시험 모드: 서버가 검사만 하고 올리지 않는다. 기본 켜짐, 끄는 스위치는 개발 빌드에만 있다 */
+  newsDry: boolean;
+  /** 뉴스 토큰을 키체인에 넣어 뒀는가(값은 화면에 안 온다 — refreshNewsToken). 영속화하지 않는다 */
+  newsToken: boolean;
   /** auto 모드에서 서버가 `tools` 를 거부해 json 으로 내려앉았다. 영속화하지 않는다. */
   nativeToolsDegraded: boolean;
   setLlmUrl: (url: string) => void;
@@ -191,6 +199,8 @@ interface SettingsStore {
   setMemoryTidy: (on: boolean) => void;
   setMemoryCap: (n: number) => void;
   setNekoWallpaper: (v: NekoWallpaper) => void;
+  setNewsSite: (v: string) => void;
+  setNewsDry: (on: boolean) => void;
   setNativeToolsDegraded: (v: boolean) => void;
 }
 
@@ -218,6 +228,9 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
   sessionRetention: loadSessionRetention(),
   memoryTidy: localStorage.getItem(K.memoryTidy) !== "off",
   memoryCap: memoryCapOf(localStorage.getItem(K.memoryCap)),
+  newsSite: localStorage.getItem(K.newsSite) ?? "",
+  newsDry: localStorage.getItem(K.newsDry) !== "off",
+  newsToken: false,
   nativeToolsDegraded: false,
 
   setLlmUrl: (url) => {
@@ -292,8 +305,20 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     set({ memoryCap: v });
     mirror("memoryCap", String(v));
   },
+  setNewsSite: (v) => {
+    localStorage.setItem(K.newsSite, v);
+    set({ newsSite: v });
+  },
+  setNewsDry: (on) => {
+    localStorage.setItem(K.newsDry, on ? "on" : "off");
+    set({ newsDry: on });
+  },
   setNativeToolsDegraded: (v) => set({ nativeToolsDegraded: v }),
 }));
+
+/** 뉴스 토큰을 넣어 뒀는지 다시 본다(켤 때, 설정에서 넣거나 지울 때) */
+export const refreshNewsToken = (): Promise<void> =>
+  secretsApi.has("news_token").then((v) => useSettingsStore.setState({ newsToken: v }), () => {});
 
 /** 벽지·기억 상한·기억 정리: 받은 글 → 이 기기 localStorage 글(알 수 없는 값은 기본으로) */
 const SYNCED_LOCAL = {
@@ -380,6 +405,15 @@ export function claudeContextFor(model: string): number {
 /** 지금 Claude 프로필로 묻고 있는가. 큰 모델에게만 주는 것(원칙 규칙·그림 확인·스킬 본문)을 가를 때 본다. */
 export function isClaudeActive(): boolean {
   return isClaudeUrl(useSettingsStore.getState().llmUrl);
+}
+
+/**
+ * 뉴스 도구 셋을 모델에게 보일 것인가: Claude 프로필이고 토큰·사이트 주소가 둘 다 있을 때만(docs/neko-news.md §5).
+ * 안 쓰는 사용자의 도구 목록·참고 지식 목록이 늘지 않는다.
+ */
+export function isNewsReady(): boolean {
+  const { newsToken, newsSite } = useSettingsStore.getState();
+  return isClaudeActive() && newsToken && newsSite.trim() !== "";
 }
 
 export function shouldUseNativeTools(): boolean {

@@ -28,7 +28,7 @@ import { getStoredAccent, saveAccentHex, setAccentVars } from "../theme-colors";
 import { useThemePref } from "../lib/theme";
 import { NekoSettingsSection } from "../neko/NekoSettingsSection";
 import { NekoDevSection } from "../neko/NekoDevSection";
-import { DEFAULT_NEKO_NAME, MEMORY_CAP, nekoNameOf, useSettingsStore, type ImageProvider, type ToolMode } from "../stores/settingsStore";
+import { DEFAULT_NEKO_NAME, MEMORY_CAP, nekoNameOf, refreshNewsToken, useSettingsStore, type ImageProvider, type ToolMode } from "../stores/settingsStore";
 import { josa } from "../lib/hangul";
 import { getAllTools, getTool } from "../agent/tool-registry";
 import {
@@ -1240,9 +1240,6 @@ export function MindNotesSection() {
   useEffect(() => appEvents.on("syncChanged", ({ colls }) => { if (colls.includes("setting")) refresh(); }), [refresh]);
   const page = usePage(notes);
   const logPage = usePage(log);
-  // 성격 줄도 노트처럼 눌러서 펼친다(사용자: 좋아함 목록을 눌러도 내용이 안 펼쳐진다)
-  const [openTrait, setOpenTrait] = useState<ReadonlySet<string>>(new Set());
-  const toggleTrait = (id: string) => setOpenTrait((prev) => { const next = new Set(prev); if (!next.delete(id)) next.add(id); return next; });
   async function remove(n: MindNote) {
     const m = await forgetNote(n);
     setNotes([...m.notes].reverse());
@@ -1254,10 +1251,13 @@ export function MindNotesSection() {
   const byKind = TRAIT_KINDS.filter((k) => k !== "secret").map((k) => [k, heart.traits.filter((t) => t.kind === k)] as const).filter(([, ts]) => ts.length);
   const secrets = heart.traits.filter((t) => t.kind === "secret");
   const untold = secrets.filter((t) => !t.told).length;
-  const traitRow = (t: Trait, kind: string) => (
-    <div className={`rule-row${openTrait.has(t.id) ? " memory-row--open" : ""}`} key={t.id}>
+  // 속마음·비밀도 기억처럼 5개씩 넘겨 본다(사용자: 속마음 목록 페이징이 빠졌다 — 최대 40줄이 한 번에 늘어섰다). 줄은 눌러서 펼친다
+  const traitPage = usePage(byKind.flatMap(([k, ts]) => ts.map((t) => [t, TRAIT_NAME[k]] as const)));
+  const secretPage = usePage(secrets);
+  const traitRow = (t: Trait, kind: string, p: { open: ReadonlySet<string | number>; toggle: (id: string) => void }) => (
+    <div className={`rule-row${p.open.has(t.id) ? " memory-row--open" : ""}`} key={t.id}>
       <span className="memory-row__kind">{kind}</span>
-      <button type="button" className="memory-row__text" aria-expanded={openTrait.has(t.id)} onClick={() => toggleTrait(t.id)}>
+      <button type="button" className="memory-row__text" aria-expanded={p.open.has(t.id)} onClick={() => p.toggle(t.id)}>
         <span className="rule-row__key">{t.text}</span>
       </button>
       <span className="mind-row__at">{t.n}번 · {MIND_AT.format(new Date(t.since))}부터</span>
@@ -1274,16 +1274,20 @@ export function MindNotesSection() {
       {byKind.length === 0 && secrets.length === 0 ? (
         <div className="settings-empty">아직 굳은 속마음이 없습니다.</div>
       ) : (
-        <div className="rule-list">
-          {byKind.flatMap(([k, ts]) => ts.map((t) => traitRow(t, TRAIT_NAME[k])))}
-        </div>
+        <>
+          <div className="rule-list">
+            {traitPage.shown.map(([t, kind]) => traitRow(t, kind, traitPage))}
+          </div>
+          <Pager {...traitPage} />
+        </>
       )}
       {secrets.length > 0 && (
         <details className="memory-tidy-log">
           <summary>비밀 {secrets.length}개{untold ? ` — 아직 말 안 함 ${untold}개` : ""}, 눌러서 보기</summary>
           <div className="rule-list">
-            {secrets.map((t) => traitRow(t, t.told ? "털어놓음" : "비밀"))}
+            {secretPage.shown.map((t) => traitRow(t, t.told ? "털어놓음" : "비밀", secretPage))}
           </div>
+          <Pager {...secretPage} />
         </details>
       )}
       {notes.length > 0 && (
@@ -1352,7 +1356,13 @@ const flushSecretSaves = () => Promise.allSettled([...pendingSecretSaves]);
  * 키체인에 두는 API 키 입력 칸. 저장된 키는 다시 보여 주지 않는다 — "저장됨" 만 뜨고, 새로 적으면
  * 바꾸고, 지우기로 없앤다. 칸을 벗어나거나 엔터를 치면 저장한다.
  */
-function SecretInput({ secretKey, placeholder, onSaved }: { secretKey: string; placeholder?: string; onSaved?: () => void }) {
+function SecretInput({ secretKey, placeholder, onSaved, onChange }: {
+  secretKey: string;
+  placeholder?: string;
+  onSaved?: () => void;
+  /** 넣거나 지운 뒤(있는지가 바뀌었을 때) */
+  onChange?: () => void;
+}) {
   const [has, setHas] = useState(false);
   const [draft, setDraft] = useState("");
 
@@ -1367,13 +1377,14 @@ function SecretInput({ secretKey, placeholder, onSaved }: { secretKey: string; p
       setDraft("");
       setHas(true);
       onSaved?.();
+      onChange?.();
     });
     pendingSecretSaves.add(saving);
     saving.catch(console.warn).finally(() => pendingSecretSaves.delete(saving));
   }
 
   function clear() {
-    secretsApi.set(secretKey, "").then(() => setHas(false)).catch(console.warn);
+    secretsApi.set(secretKey, "").then(() => { setHas(false); onChange?.(); }).catch(console.warn);
   }
 
   return (
@@ -1386,6 +1397,28 @@ function SecretInput({ secretKey, placeholder, onSaved }: { secretKey: string; p
       {has && <DevCopy secretKey={secretKey} />}
       {has && <button className="settings-btn settings-btn--ghost" onClick={clear}>지우기</button>}
     </>
+  );
+}
+
+/** 네코가 기사를 올리는 사용자 사이트(docs/neko-news.md §5): 주소·토큰 칸 둘, 개발 빌드엔 시험 모드 스위치. 토큰은 키체인에 */
+function NewsSection() {
+  const site = useSettingsStore((s) => s.newsSite);
+  const setSite = useSettingsStore((s) => s.setNewsSite);
+  const dry = useSettingsStore((s) => s.newsDry);
+  const setDry = useSettingsStore((s) => s.setNewsDry);
+  return (
+    <section className="settings-section">
+      <h3 className="settings-section__title">뉴스</h3>
+      <div className="settings-field">
+        <span className="settings-field__label">사이트</span>
+        <input className="settings-input" value={site} placeholder="https://" onChange={(e) => setSite(e.target.value.trim())} />
+      </div>
+      <div className="settings-field">
+        <span className="settings-field__label">토큰</span>
+        <SecretInput secretKey="news_token" onChange={() => void refreshNewsToken()} />
+      </div>
+      {import.meta.env.DEV && <SwitchRow label="시험 모드" checked={dry} onChange={setDry} />}
+    </section>
   );
 }
 
@@ -1878,7 +1911,7 @@ function McpSection() {
 const TOOL_CATEGORY: Record<string, string> = {
   plan: "빌트인", user: "빌트인", agent: "빌트인", skill: "빌트인", memory: "빌트인",
   fs: "파일·코드", file: "파일·코드", code: "파일·코드", airdrop: "파일·코드",
-  web: "웹",
+  web: "웹", news: "웹",
 };
 
 interface ToolInfo {
@@ -2172,6 +2205,9 @@ export function SettingsModal({ onClose, isDark, asTab, tab = "neko" }: Settings
                   {braveSearchSaved && <SavedLabel saved />}
                 </div>
               </section>
+
+              {/* ── 뉴스 쓰기 ─────────────────────────────────────────── */}
+              <NewsSection />
 
               {/* ── MCP 서버 (폰은 stdio 서버를 못 띄운다) ──────────────── */}
               {!IS_PHONE && <McpSection />}

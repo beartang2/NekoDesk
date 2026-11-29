@@ -29,7 +29,7 @@ import {
   Users,
   Wrench,
   X,
-  type LucideIcon, Music, SlidersHorizontal } from "lucide-react";
+  type LucideIcon, Music, Newspaper, SlidersHorizontal } from "lucide-react";
 import type { AgentStep, ToolName } from "../agent/types";
 import { INTERNAL_TOOLS } from "../agent/agent-context";
 import "./AgentStepAccordion.css";
@@ -81,6 +81,9 @@ const TOOL_META: Record<Exclude<ToolName, "neko.self" | "neko.act" | "neko.look"
   "security.check": { label: "보안 점검", icon: ShieldCheck },
   "process.list": { label: "프로세스 보기", icon: Activity },
   "airdrop.send": { label: "AirDrop 보내기", icon: Send },
+  "news.list": { label: "올린 기사 보기", icon: Newspaper },
+  "news.publish": { label: "기사 올리기", icon: Newspaper },
+  "news.delete": { label: "기사 내리기", icon: Newspaper },
   "agent.delegate": { label: "조사 맡기기", icon: Users },
   "user.ask": { label: "물어보기", icon: MessageCircleQuestion },
   "plan.set": { label: "계획 세우기", icon: ClipboardList },
