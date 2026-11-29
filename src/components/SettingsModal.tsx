@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import { QrScan } from "./QrScan";
 import { IS_PHONE } from "../lib/platform";
 import { invoke } from "@tauri-apps/api/core";
-import { memoryApi, secretsApi, settingsApi, syncApi, type SyncDevice, type SyncStatus } from "../api/tauri";
+import { memoryApi, newsApi, secretsApi, settingsApi, syncApi, type SyncDevice, type SyncStatus } from "../api/tauri";
 import { appEvents } from "../lib/events";
 import {
   X, Zap, Pencil, Trash2, Settings, Plus, RefreshCw, MapPin, Loader2, ChevronRight, ChevronUp, ChevronDown, ArrowUpRight, Info, Copy,
@@ -28,7 +28,7 @@ import { getStoredAccent, saveAccentHex, setAccentVars } from "../theme-colors";
 import { useThemePref } from "../lib/theme";
 import { NekoSettingsSection } from "../neko/NekoSettingsSection";
 import { NekoDevSection } from "../neko/NekoDevSection";
-import { DEFAULT_NEKO_NAME, MEMORY_CAP, nekoNameOf, refreshNewsToken, useSettingsStore, type ImageProvider, type ToolMode } from "../stores/settingsStore";
+import { DEFAULT_NEKO_NAME, MEMORY_CAP, nekoNameOf, refreshNews, useSettingsStore, type ImageProvider, type ToolMode } from "../stores/settingsStore";
 import { josa } from "../lib/hangul";
 import { getAllTools, getTool } from "../agent/tool-registry";
 import {
@@ -1400,23 +1400,41 @@ function SecretInput({ secretKey, placeholder, onSaved, onChange }: {
   );
 }
 
-/** 네코가 기사를 올리는 사용자 사이트(docs/neko-news.md §5): 주소·토큰 칸 둘, 개발 빌드엔 시험 모드 스위치. 토큰은 키체인에 */
+/**
+ * 네코가 기사를 올리는 사용자 사이트(docs/neko-news.md §5): 주소·토큰 칸 둘, 개발 빌드엔 시험 모드 스위치. 둘 다 키체인 묶음에.
+ * 주소를 바꾸면 Rust 가 토큰을 지운다(토큰은 넣을 때의 사이트로만 간다) — 그래서 토큰 칸은 주소를 저장한 뒤에 보이고,
+ * 주소가 바뀌면 새로 그린다(key).
+ */
 function NewsSection() {
   const site = useSettingsStore((s) => s.newsSite);
-  const setSite = useSettingsStore((s) => s.setNewsSite);
   const dry = useSettingsStore((s) => s.newsDry);
   const setDry = useSettingsStore((s) => s.setNewsDry);
+  const [draft, setDraft] = useState(site);
+  const [err, setErr] = useState("");
+  useEffect(() => setDraft(site), [site]);
+
+  function saveSite() {
+    if (draft.trim() === site) return;
+    newsApi.setSite(draft).then(() => { setErr(""); return refreshNews(); }, (e) => setErr(String(e).replace(/^Error:\s*/, "")));
+  }
+
   return (
     <section className="settings-section">
       <h3 className="settings-section__title">뉴스</h3>
       <div className="settings-field">
         <span className="settings-field__label">사이트</span>
-        <input className="settings-input" value={site} placeholder="https://" onChange={(e) => setSite(e.target.value.trim())} />
+        <input className="settings-input" value={draft} placeholder="https://"
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={saveSite}
+          onKeyDown={(e) => { if (e.key === "Enter") saveSite(); }} />
       </div>
-      <div className="settings-field">
-        <span className="settings-field__label">토큰</span>
-        <SecretInput secretKey="news_token" onChange={() => void refreshNewsToken()} />
-      </div>
+      {err && <p className="settings-section__desc settings-section__desc--error">{err}</p>}
+      {site && (
+        <div className="settings-field">
+          <span className="settings-field__label">토큰</span>
+          <SecretInput key={site} secretKey="news_token" onChange={() => void refreshNews()} />
+        </div>
+      )}
       {import.meta.env.DEV && <SwitchRow label="시험 모드" checked={dry} onChange={setDry} />}
     </section>
   );

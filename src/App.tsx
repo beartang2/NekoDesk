@@ -55,7 +55,7 @@ import { useCatRpg } from "./hooks/useCatRpg";
 import { todosApi, scheduleApi, settingsApi, conversationApi, migrateLegacySecrets, securityApi, mapApi, SYNC_CHANGED, type SyncChanged, syncApi } from "./api/tauri";
 import { appEvents, resolveWordchainFirstWord } from "./lib/events";
 import { relistSessions, removeSession, useSessionStore, makeSession, type Session } from "./stores/sessionStore";
-import { isClaudeActive, nekoNameOf, refreshNewsToken, useSettingsStore } from "./stores/settingsStore";
+import { isClaudeActive, nekoNameOf, refreshNews, useSettingsStore } from "./stores/settingsStore";
 import { budgetBlockReason } from "./stores/claudeBudget";
 import { startWalkBrain, type WalkBefore, type WalkBrain } from "./agent/walk";
 import { useNekoController } from "./neko/nekoHost";
@@ -2208,8 +2208,8 @@ export default function App() {
   // 예전 버전이 화면 저장소에 남긴 API 키를 키체인으로 옮긴다(한 번이면 끝).
   useEffect(() => {
     migrateLegacySecrets().catch(console.warn);
-    // 뉴스 도구는 토큰이 있을 때만 보인다(isNewsReady). 값은 안 오고 넣어 뒀는지만
-    void refreshNewsToken();
+    // 뉴스 도구는 사이트 주소·토큰이 있을 때만 보인다(isNewsReady). 토큰 값은 안 오고 넣어 뒀는지만
+    void refreshNews();
   }, []);
 
   // 채팅 위 오로라 빛 다섯 덩이. 캡처 막 가장자리 빛과 같은 방식으로 정한다(lib/aurora.ts): 색은 포인트

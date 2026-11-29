@@ -14,11 +14,11 @@ import {
 } from "./permissions";
 import { fsApi, memoryApi } from "../api/tauri";
 import { isMcpTool, executeMcpTool } from "./mcp-registry";
-import { deletePreview, pagesRead, type NewsReviews } from "./news";
+import { articlePreview, deletePreview, pagesRead, vetNews, type Article, type NewsReviews } from "./news";
 import { AgentContext, INTERNAL_TOOLS, prefixContent, type ExecutedCall } from "./agent-context";
 import { findDangerReason, findExternalSendReason, isSafeReadOnly } from "./danger-patterns";
 import { outboundConcern } from "./outbound-guard";
-import { isClaudeActive, shouldUseNativeTools } from "../stores/settingsStore";
+import { isClaudeActive, shouldUseNativeTools, useSettingsStore } from "../stores/settingsStore";
 import { rasterizeForLlm } from "../lib/image";
 import type {
   AgentStep,
@@ -183,7 +183,7 @@ async function runCall(
   call: ToolCall,
   step: AgentStep,
   approved = false,
-  /** 루프만 아는 것(news.publish 의 읽은 페이지·검토 횟수). 모델이 채우는 params 가 아니다 */
+  /** 루프만 아는 것(news.publish 의 검증을 넘은 글·시험 모드). 모델이 채우는 params 가 아니다 */
   extra?: Record<string, unknown>,
 ): Promise<AgentStep> {
   try {
@@ -230,10 +230,12 @@ async function runCall(
     const entry = getTool(call.name as ToolName);
     // 승인 여부는 모델이 채우는 params 가 아니라 루프가 붙인다. 백엔드는 이 표시가
     // 없으면 code.exec 를 거부한다 — 게이트를 빠뜨린 경로가 조용히 실행되지 않도록.
-    // news.delete(올린 글 내리기)도 같은 표시를 받는다 — 승인 없이 불리면 보내지 않는다.
-    const params = call.name === "code.exec" || call.name === "news.delete"
-      ? { ...call.params, __approved: approved }
-      : extra ? { ...call.params, ...extra } : call.params;
+    // news.delete·news.publish 도 같은 표시를 받는다 — 승인 없이 불리면 보내지 않는다.
+    // 이 도구들은 루프가 붙이는 칸(__ 로 시작)을 모델이 채워 보내도 버린다.
+    const gated = call.name === "code.exec" || call.name === "news.delete" || call.name === "news.publish";
+    const params = gated
+      ? { ...Object.fromEntries(Object.entries(call.params).filter(([k]) => !k.startsWith("__"))), ...extra, __approved: approved }
+      : call.params;
     const result = await entry.execute(params);
     step.result = result;
     step.summary = entry.summarize(result);
@@ -289,7 +291,7 @@ interface Gate {
 }
 
 /** 하드 차단된 경로면 던진다 — 확인 창을 띄우는 것 자체가 잘못이다. */
-async function buildGate(call: ToolCall): Promise<Gate | null> {
+async function buildGate(call: ToolCall, extra?: Record<string, unknown>): Promise<Gate | null> {
   if (call.name === "code.exec") {
     const code = (call.params["code"] as string) ?? "";
     const language = (call.params["language"] as string) ?? "python";
@@ -314,6 +316,18 @@ async function buildGate(call: ToolCall): Promise<Gate | null> {
       isDangerous: true,
       dangerReason: "사이트에 올린 글을 내린다",
       ruleKey: `news.delete:${id}`,
+    };
+  }
+
+  // 기사 올리기: 검증을 넘은 글(extra — 루프가 먼저 vetNews)만 여기 온다. 시험 모드가 아니면 늘 묻는다(위험 표시)
+  if (call.name === "news.publish") {
+    if (extra?.["__dry"] !== false) return null;
+    return {
+      language: "기사 올리기",
+      preview: articlePreview(extra["__article"] as Article),
+      isDangerous: true,
+      dangerReason: "사이트에 공개한다",
+      ruleKey: "news.publish",
     };
   }
 
@@ -768,8 +782,15 @@ export async function* runAgentLoop(
       // 모델을 조종할 수 있다). 기본은 확인이고, 안전하다고 알려진 좁은 경우와
       // 사용자가 이미 승인해둔 규칙만 건너뛴다.
       let gate: Gate | null;
+      let extra: Record<string, unknown> | undefined;
       try {
-        gate = await buildGate(call);
+        // news.publish: 검사·검토를 먼저(못 넘으면 던져 오류 스텝 — 묻지도 보내지도 않는다). 읽은 페이지는 앞 턴들 + 이번 턴에
+        // 먼저 끝난 것. 넘은 글과 그때의 시험 모드를 게이트·실행에 넘긴다
+        if (call.name === "news.publish") {
+          const pages = pagesRead([...context.steps, ...executed.map((e) => e.step)]);
+          extra = { __article: await vetNews(call.params, pages, newsReviews), __dry: useSettingsStore.getState().newsDry };
+        }
+        gate = await buildGate(call, extra);
       } catch (err) {
         // 하드 차단된 경로 등 — 판정 단계에서 이미 거부됐다.
         step.status = "error";
@@ -841,10 +862,6 @@ export async function* runAgentLoop(
       }
 
       yield { type: "tool_start", tool: call.name, params: call.params };
-      // news.publish 는 이번 요청에서 실제로 읽은 페이지(앞 턴들 + 이번 턴에 먼저 끝난 것)와 검토 횟수를 받는다
-      const extra = call.name === "news.publish"
-        ? { __pages: pagesRead([...context.steps, ...executed.map((e) => e.step)]), __reviews: newsReviews }
-        : undefined;
       await runCall(call, step, approved, extra);
       executed.push({ call, step });
       yield step.status === "error"

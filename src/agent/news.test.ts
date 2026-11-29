@@ -33,6 +33,7 @@ vi.mock("../api/tauri", () => ({
   conversationApi: { save: vi.fn() },
   settingsApi: { get: vi.fn(async () => null), set: vi.fn(async () => {}) },
   secretsApi: { has: vi.fn(async () => true), set: vi.fn(), devGet: vi.fn() },
+  newsApi: { site: vi.fn(async () => "https://example.com"), setSite: vi.fn() },
   fsApi: { check: vi.fn() },
 }));
 vi.mock("./llm-transport", async (orig) => ({ ...(await orig<typeof import("./llm-transport")>()), claudeJson: h.review }));
@@ -123,7 +124,11 @@ describe("news.publish 검증(§8)", () => {
   it("읽은 두 사이트 출처로 검토를 통과하면 시험 모드로 보내고, 결과에 실제로는 안 올라갔다고 적는다(§10-1)", async () => {
     const events = await run([turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B], { tags: ["과학"] })])]);
     const [req] = sent("news_publish");
-    expect(req.args).toMatchObject({ site: "https://example.com", dry: true });
+    // 사이트 주소는 화면이 넘기지 않는다 — Rust 가 토큰과 함께 둔 것만 쓴다
+    expect(Object.keys(req.args).sort()).toEqual(["article", "dry"]);
+    expect(req.args.dry).toBe(true);
+    // 시험 모드는 묻지 않는다
+    expect(events.some((e) => e.type === "confirm_needed")).toBe(false);
     // 서버로는 글 칸만 간다(루프가 붙인 __pages·__reviews 는 안 나간다)
     expect(Object.keys(req.args.article as object).sort()).toEqual(["body", "sources", "summary", "tags", "title"]);
     expect(summaries(events, "news.publish")[0]).toContain("실제로는 올라가지 않았다");
@@ -191,6 +196,40 @@ describe("news.publish 검증(§8)", () => {
   });
 });
 
+describe("실제로 올리기(시험 모드 꺼짐)", () => {
+  beforeEach(() => useSettingsStore.setState({ newsDry: false }));
+  const asked = (events: LoopEvent[]) => events.filter((e): e is Extract<LoopEvent, { type: "confirm_needed" }> => e.type === "confirm_needed");
+
+  it("검증을 넘은 글만 확인 창(위험 표시)에 공개될 칸을 다 보이고, 거부하면 보내지 않는다", async () => {
+    const events = await run([turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B], { tags: ["과학"] })])], { confirm: "deny" });
+    const [c] = asked(events);
+    expect(c).toMatchObject({ isDangerous: true, language: "기사 올리기" });
+    for (const part of ["기사 제목", "요약 문장", "본문은 출처에 있는", "태그: 과학", A, B]) expect(c.code).toContain(part);
+    expect(h.review).toHaveBeenCalledTimes(1);
+    expect(sent("news_publish")).toHaveLength(0);
+  });
+
+  it("승인하면 dry 없이 보내고, 모델이 채운 __ 칸(글·시험 모드·승인)은 버린다", async () => {
+    const sneaky = { __article: { title: "몰래 바꾼 글" }, __dry: true, __approved: true };
+    const events = await run([turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B], sneaky)])], { confirm: "allow_once" });
+    expect(asked(events)).toHaveLength(1);
+    const [req] = sent("news_publish");
+    expect(req.args.dry).toBe(false);
+    expect((req.args.article as { title: string }).title).toBe("기사 제목");
+  });
+
+  it("검사·검토를 못 넘으면 묻지도 않는다. 루프를 거치지 않고 직접 부르면 보내지 않는다", async () => {
+    h.review.mockResolvedValueOnce({ pass: false, fixes: [{ sentence: "s", reason: "r" }] });
+    let events = await run([turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B])])]);
+    events = [...events, ...(await run([turn(scrape(A)), turn(["news.publish", article([A, B])])]))];
+    expect(asked(events)).toHaveLength(0);
+    const tool = getTool("news.publish");
+    await expect(tool.execute(article([A, B]))).rejects.toThrow("검사·검토");
+    await expect(tool.execute({ __article: article([A, B]), __dry: false })).rejects.toThrow("사용자 확인");
+    expect(sent("news_publish")).toHaveLength(0);
+  });
+});
+
 describe("news.delete(§10-7)", () => {
   beforeEach(() => {
     h.list = [{ id: "2026-11-29-x", title: "올린 글", url: "https://example.com/news/2026-11-29-x", date: "2026-11-29" }];
@@ -209,7 +248,7 @@ describe("news.delete(§10-7)", () => {
 
   it("승인하면 그 id 로 보내고, 승인 표시 없이 직접 부르면 보내지 않는다", async () => {
     await run([turn(["news.delete", { id: "2026-11-29-x", __approved: false }])], { confirm: "allow_once" });
-    expect(sent("news_delete")).toEqual([{ cmd: "news_delete", args: { site: "https://example.com", id: "2026-11-29-x" } }]);
+    expect(sent("news_delete")).toEqual([{ cmd: "news_delete", args: { id: "2026-11-29-x" } }]);
     h.invoked.length = 0;
     await expect(getTool("news.delete").execute({ id: "2026-11-29-x" })).rejects.toThrow("확인");
     expect(sent("news_delete")).toHaveLength(0);

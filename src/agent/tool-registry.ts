@@ -19,7 +19,7 @@ import { useMessageStore } from "../stores/messageStore";
 import { buildSkillIndex, readKnowledge } from "./knowledge";
 import { noteCreated, saveMemory, type SaveResult } from "./memory-merge";
 import { claudeWebSearch } from "./llm-transport";
-import { publishNews, summarizeList, summarizePublish, type NewsReviews, type ReadPages } from "./news";
+import { sendNews, summarizeList, summarizePublish } from "./news";
 import { dayWithRel, nowInZone, timeZone } from "../lib/time";
 import { selfStateText } from "../neko/selfState";
 import { SOLO_KEYS } from "../neko/director/needs";
@@ -547,7 +547,7 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     description: `사용자 사이트 뉴스 탭에 이미 올린 글(최근 20개)의 날짜·제목·태그·요약·주소를 본다. ${ID_NOTE}`,
     params: NO_PARAMS,
     readOnly: true,
-    execute: async () => invoke("news_list", { site: useSettingsStore.getState().newsSite }),
+    execute: async () => invoke("news_list"),
     summarize: summarizeList,
   },
 
@@ -570,9 +570,8 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     },
     readOnly: false,
     changes: true,
-    // 읽은 페이지·검토 횟수는 루프가 붙인다(__pages·__reviews — agent-loop 의 runCall). 없으면 읽은 출처가 없는 것으로 친다
-    execute: async (p) =>
-      publishNews(p, (p["__pages"] as ReadPages | undefined) ?? new Map(), (p["__reviews"] as NewsReviews | undefined) ?? { failed: 0 }),
+    // 검사·검토와 (시험 모드가 아니면) 사용자 확인은 루프가 먼저 한다(agent-loop 의 게이트). 거치지 않은 글은 보내지 않는다
+    execute: sendNews,
     summarize: summarizePublish,
   },
 
@@ -589,7 +588,7 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     // 승인은 루프가 붙인다(code.exec 와 같은 길). 승인 없이 불리면 보내지 않는다
     execute: async (p) => {
       if (p["__approved"] !== true) throw new Error("news.delete 는 사용자 확인을 거쳐야 해.");
-      return invoke("news_delete", { site: useSettingsStore.getState().newsSite, id: String(p["id"] ?? "") });
+      return invoke("news_delete", { id: String(p["id"] ?? "") });
     },
     summarize: () => "내렸다. 사이트에서 사라지기까지 1~2분 걸린다.",
   },

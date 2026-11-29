@@ -909,20 +909,34 @@ mod commands {
         crate::http::weather::now(&location).await
     }
 
-    // 뉴스 쓰기(docs/neko-news.md): 맥·폰 둘 다. 토큰은 http::news 안에서만 꺼낸다. 사이트 주소·시험 모드는 설정값
+    // 뉴스 쓰기(docs/neko-news.md): 맥·폰 둘 다. 토큰·사이트 주소는 http::news 안에서만 꺼낸다(화면이 주소를 넘기지 않는다)
     #[tauri::command]
-    pub async fn news_list(site: String) -> Result<serde_json::Value, AppError> {
-        crate::http::news::list(&site).await
+    pub async fn news_list() -> Result<serde_json::Value, AppError> {
+        crate::http::news::list().await
     }
 
     #[tauri::command]
-    pub async fn news_publish(site: String, dry: bool, article: serde_json::Value) -> Result<serde_json::Value, AppError> {
-        crate::http::news::publish(&site, dry, article).await
+    pub async fn news_publish(dry: bool, article: serde_json::Value) -> Result<serde_json::Value, AppError> {
+        crate::http::news::publish(dry, article).await
     }
 
     #[tauri::command]
-    pub async fn news_delete(site: String, id: String) -> Result<serde_json::Value, AppError> {
-        crate::http::news::delete(&site, &id).await
+    pub async fn news_delete(id: String) -> Result<serde_json::Value, AppError> {
+        crate::http::news::delete(&id).await
+    }
+
+    /// 뉴스 사이트 주소(비밀은 아니라 화면에 보인다).
+    #[tauri::command(async)]
+    pub fn news_site_get() -> Result<String, AppError> {
+        crate::secrets::news_site()
+    }
+
+    /// 뉴스 사이트 주소를 바꾼다. 바뀌면 토큰이 지워진다(secrets::set_news_site). 맞춘 주소를 돌려준다
+    #[tauri::command(async)]
+    pub fn news_site_set(site: String) -> Result<String, AppError> {
+        let site = if site.trim().is_empty() { String::new() } else { crate::http::news::base_url(&site)? };
+        crate::secrets::set_news_site(&site)?;
+        Ok(site)
     }
 
     /// 트랙패드에 촉각 피드백을 준다. 고양이를 쓰다듬을 때 실제로 트랙패드가 떨린다.
@@ -2119,6 +2133,8 @@ pub fn run() {
             commands::news_list,
             commands::news_publish,
             commands::news_delete,
+            commands::news_site_get,
+            commands::news_site_set,
             #[cfg(desktop)]
             commands::window_boot_done,
             #[cfg(any(target_os = "macos", target_os = "ios"))]

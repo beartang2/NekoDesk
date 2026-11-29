@@ -1,7 +1,8 @@
 //! 뉴스 쓰기(docs/neko-news.md §2·§4): 사용자 사이트 뉴스 탭의 글을 읽고, 올리고, 내린다.
 //!
 //! 토큰은 키체인 묶음(`news_token`, secrets)에서 여기서만 꺼내 헤더에 붙인다. 반환값·오류 글·로그에는 넣지 않는다 —
-//! 서버가 토큰을 되돌려 적어 보내도 지우고 넘긴다. 사이트 주소는 설정값으로 받는다(코드에 두지 않는다).
+//! 서버가 토큰을 되돌려 적어 보내도 지우고 넘긴다. 사이트 주소도 같은 묶음에서 꺼낸다(secrets::set_news_site — 주소가
+//! 바뀌면 토큰이 지워진다). 화면이 주소를 넘기지 않으니 화면 쪽 코드가 토큰을 다른 곳으로 실어 보낼 수 없다.
 
 use crate::error::AppError;
 use crate::http::{client, validate_public_url};
@@ -23,8 +24,8 @@ struct Reply {
 }
 
 /// 이미 올린 글 목록(인증 없음). 본문 JSON 을 그대로 돌려준다 — 줄이는 건 화면 쪽 도구 요약이 한다.
-pub async fn list(site: &str) -> Result<Value, AppError> {
-    let url = format!("{}/news/index.json", base_url(site)?);
+pub async fn list() -> Result<Value, AppError> {
+    let url = format!("{}/news/index.json", site()?);
     let reply = with_retry(|| fetch(client().get(&url)), RETRY_AFTER).await?;
     match reply.status {
         200 => Ok(reply.body),
@@ -33,8 +34,8 @@ pub async fn list(site: &str) -> Result<Value, AppError> {
 }
 
 /// 글 한 편을 올린다. 시험 모드면 서버가 검사만 하고 올리지 않는다(`?dry=1`).
-pub async fn publish(site: &str, dry: bool, article: Value) -> Result<Value, AppError> {
-    let url = publish_url(&base_url(site)?, dry);
+pub async fn publish(dry: bool, article: Value) -> Result<Value, AppError> {
+    let url = publish_url(&site()?, dry);
     let token = token()?;
     let reply = with_retry(|| fetch(client().post(&url).bearer_auth(&token).json(&article)), RETRY_AFTER).await?;
     match reply.status {
@@ -44,11 +45,11 @@ pub async fn publish(site: &str, dry: bool, article: Value) -> Result<Value, App
 }
 
 /// 올린 글 한 편을 내린다. id 는 경로에 들어가므로 영문 소문자·숫자·하이픈만 받는다.
-pub async fn delete(site: &str, id: &str) -> Result<Value, AppError> {
+pub async fn delete(id: &str) -> Result<Value, AppError> {
     if !valid_id(id) {
         return Err(AppError::msg("글 id 는 영문 소문자·숫자·하이픈만 된다. news.list 의 id 를 그대로 넣어."));
     }
-    let url = format!("{}/api/news/{id}", base_url(site)?);
+    let url = format!("{}/api/news/{id}", site()?);
     let token = token()?;
     let reply = with_retry(|| fetch(client().delete(&url).bearer_auth(&token)), RETRY_AFTER).await?;
     match reply.status {
@@ -63,8 +64,13 @@ fn token() -> Result<String, AppError> {
         .ok_or_else(|| AppError::msg("뉴스 토큰이 설정에 없다. 사용자에게 설정 › 연동에서 넣어 달라고 해."))
 }
 
-/// 설정의 사이트 주소 → 끝 `/` 를 뗀 https 주소. 토큰이 실려 나가므로 https·공개 주소만 받는다.
-fn base_url(site: &str) -> Result<String, AppError> {
+/// 토큰과 함께 둔 사이트 주소
+fn site() -> Result<String, AppError> {
+    base_url(&crate::secrets::news_site()?)
+}
+
+/// 사이트 주소 → 끝 `/` 를 뗀 https 주소. 토큰이 실려 나가므로 https·공개 주소만 받는다.
+pub(crate) fn base_url(site: &str) -> Result<String, AppError> {
     let site = site.trim().trim_end_matches('/');
     if site.is_empty() {
         return Err(AppError::msg("뉴스 사이트 주소가 설정에 없다."));
@@ -198,7 +204,7 @@ mod tests {
             assert!(!valid_id(bad), "{bad}");
         }
         // 허용 밖 글자면 요청을 보내기 전에 거절한다(토큰·주소를 보기도 전에)
-        let err = tauri::async_runtime::block_on(delete("https://example.com", "../admin")).unwrap_err();
+        let err = tauri::async_runtime::block_on(delete("../admin")).unwrap_err();
         assert!(err.to_string().contains("id"));
     }
 

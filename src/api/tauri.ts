@@ -209,6 +209,13 @@ export const secretsApi = {
   devGet: (key: string) => invoke<string | null>("secret_dev_get", { key }),
 };
 
+/** 뉴스 사이트 주소(docs/neko-news.md §5). 토큰과 같은 키체인 묶음에 있고, 주소를 바꾸면 토큰이 지워진다 */
+export const newsApi = {
+  site: () => invoke<string>("news_site_get"),
+  /** 맞춘 주소(끝 / 뗀 https)를 돌려준다. https·공개 주소가 아니면 거절된다 */
+  setSite: (site: string) => invoke<string>("news_site_set", { site }),
+};
+
 /** 예전 버전이 localStorage 에 적어 둔 Brave 키를 키체인으로 옮기고 지운다. */
 export async function migrateLegacySecrets() {
   const LEGACY = "nekodesk_brave_search_key";

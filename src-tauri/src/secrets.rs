@@ -278,6 +278,42 @@ pub fn sync_set(name: &str, value: &str) -> Result<(), AppError> {
     write_name(&sync_account(name, cfg!(debug_assertions)), value)
 }
 
+/// 뉴스 사이트 주소(crate::http::news). `KEYS` 밖이라 화면은 `secret_set` 으로 못 바꾼다 — 바꾸는 길은 `set_news_site`
+/// 하나고, 주소가 바뀌면 그때까지의 토큰을 지운다. 토큰은 넣을 때 적혀 있던 사이트로만 간다(화면 쪽 코드가 뚫려도
+/// 주소를 바꿔 토큰을 다른 곳으로 실어 보낼 수 없다).
+const NEWS_SITE: &str = "news_site";
+
+fn rebind_news_site(m: &mut Map, site: &str) {
+    if m.get(NEWS_SITE).map(String::as_str).unwrap_or("") != site {
+        m.insert(NEWS_SITE.to_owned(), site.to_owned());
+        m.insert("news_token".to_owned(), String::new());
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub fn news_site() -> Result<String, AppError> {
+    read_name(NEWS_SITE).map(Option::unwrap_or_default)
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub fn set_news_site(site: &str) -> Result<(), AppError> {
+    with_state(|st| {
+        let (map, ()) = update_bundle(SERVICE, |m| rebind_news_site(m, site.trim()))?;
+        st.map.extend(map);
+        Ok(())
+    })
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+pub fn news_site() -> Result<String, AppError> {
+    Err(AppError::msg("키체인은 macOS 에서만 쓸 수 있어."))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+pub fn set_news_site(_site: &str) -> Result<(), AppError> {
+    Err(AppError::msg("키체인은 macOS 에서만 쓸 수 있어."))
+}
+
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
 pub fn sync_get(name: &str) -> Result<Option<String>, AppError> {
     check_sync(name)?;
@@ -339,6 +375,19 @@ mod tests {
         assert_eq!(sync_account("sync_token", false), "sync_token");
         assert_eq!(sync_account("sync_token", true), "sync_token_dev");
         assert_ne!(sync_account("sync_key", true), sync_account("sync_key", false));
+    }
+
+    /// 토큰은 넣을 때 적혀 있던 사이트로만 간다: 주소가 바뀌면 토큰을 지운다. 주소는 화면의 secret_set 으로 못 바꾼다
+    #[test]
+    fn news_token_stays_with_its_site() {
+        let mut m = Map::new();
+        rebind_news_site(&mut m, "https://example.com");
+        m.insert("news_token".into(), "t".into());
+        rebind_news_site(&mut m, "https://example.com");
+        assert_eq!(m["news_token"], "t", "같은 주소면 토큰을 둔다");
+        rebind_news_site(&mut m, "https://example.org");
+        assert_eq!((m["news_site"].as_str(), m["news_token"].as_str()), ("https://example.org", ""));
+        assert!(!is_secret(NEWS_SITE));
     }
 
     #[test]
