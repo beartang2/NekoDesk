@@ -12,6 +12,7 @@ vi.mock("../agent/neko-brain", () => ({ loadBrain: async () => brainMock.brain, 
 
 import { MemoriesSection, MindNotesSection, NekoAboutPage } from "./SettingsModal";
 import { useSettingsStore } from "../stores/settingsStore";
+import { BRAIN_VIEW, brainLayout } from "../neko/NekoBrain";
 
 const memories = Array.from({ length: 7 }, (_, i) => ({ id: i + 1, kind: "fact", content: `기억 ${i + 1} — 아주 긴 내용`, created_at: "2026-11-20", use_count: 0 }));
 const heart = { v: 1, traits: [
@@ -83,12 +84,13 @@ it("머릿속 그림: 영역을 누르면 그 영역 칸(이름·한 줄·탐구
   ] };
   const { container } = render(<NekoAboutPage />);
   const brain = () => sectionOf("나비의 머릿속");
-  // 그림 조각과 아래 칩 둘 다 버튼이다
-  const pieces = await screen.findAllByRole("button", { name: "우주" });
-  expect(pieces).toHaveLength(2);
-  expect(container.querySelectorAll("svg.neko-brain polygon")).toHaveLength(3);
+  // 그림(캔버스)의 조각을 누르거나 아래 칩(버튼)을 누른다
+  const chip = await screen.findByRole("button", { name: "우주" });
+  const cv = container.querySelector("canvas.neko-brain") as HTMLCanvasElement;
+  cv.getBoundingClientRect = () => ({ left: 0, top: 0, width: BRAIN_VIEW.w, height: BRAIN_VIEW.h }) as DOMRect;
+  const [space] = brainLayout([0.6, 0.3, 0.1]);
   expect(within(brain()).queryByText("별의 색")).toBeNull();
-  fireEvent.click(container.querySelector('svg.neko-brain polygon[aria-label="우주"]')!);
+  fireEvent.click(cv, { clientX: space!.cx, clientY: space!.cy });
   expect(within(brain()).getByText("별은 왜 깜빡일까 계속 생각해")).toBeTruthy();
   expect(within(brain()).getByText("별의 색")).toBeTruthy();
   expect(within(brain()).getByText("3번 · 11. 27.")).toBeTruthy();
@@ -96,12 +98,12 @@ it("머릿속 그림: 영역을 누르면 그 영역 칸(이름·한 줄·탐구
   expect(within(brain()).queryByRole("button", { name: /궁금 6$/ })).toBeNull(); // 그 영역 노트 둘만
   expect(within(brain()).getByRole("button", { name: /궁금 7$/ })).toBeTruthy();
   expect(within(brain()).getByRole("button", { name: /궁금 3$/ })).toBeTruthy();
-  expect(pieces.every((b) => b.getAttribute("aria-pressed") === "true")).toBe(true);
+  expect(chip.getAttribute("aria-pressed")).toBe("true");
   // 칩으로 다른 영역, 같은 것을 다시 누르면 전체
-  fireEvent.click(within(brain()).getAllByRole("button", { name: "바다" }).find((b) => b.tagName === "BUTTON")!);
+  fireEvent.click(within(brain()).getByRole("button", { name: "바다" }));
   expect(within(brain()).getByText("해파리")).toBeTruthy();
   expect(within(brain()).queryByText("바다 노트")).toBeNull(); // 노트가 없으면 목록도 없다
-  fireEvent.click(within(brain()).getAllByRole("button", { name: "바다" }).find((b) => b.tagName === "BUTTON")!);
+  fireEvent.click(within(brain()).getByRole("button", { name: "바다" }));
   expect(within(brain()).queryByText("해파리")).toBeNull();
   expect(within(brain()).getByText("최근 노트")).toBeTruthy();
 });
@@ -111,13 +113,12 @@ it("주제가 없으면 빈 뇌만 — 영역·칩·안내 글 없이", async ()
   const { container } = render(<NekoAboutPage />);
   await screen.findByRole("heading", { name: "나비의 머릿속" });
   const brain = sectionOf("나비의 머릿속");
-  expect(container.querySelector("svg.neko-brain")).toBeTruthy();
-  expect(container.querySelectorAll("svg.neko-brain polygon")).toHaveLength(0);
+  expect(container.querySelector("canvas.neko-brain")).toBeTruthy();
   expect(brain.querySelector(".brain-chips")).toBeNull();
   expect(brain.textContent).toBe("나비의 머릿속");
 });
 
-it("페이지 순서: 머릿속 → 기억 → 생각 → 생각 정리(접힌 칸, 하루 한 칸에 기억·생각·머릿속)", async () => {
+it("페이지 순서: 머릿속 → 기억 → 생각 → 생각 정리(접힌 칸, 하루 한 칸에 기억·생각·머릿속) → 맨 아래 기억 상한(설명 한 줄)", async () => {
   brainMock.days = [
     { day: "2026-11-28", merges: [{ from: ["고등어를 좋아함", "생선 중 고등어"], to: "고등어를 가장 좋아함" }], drops: ["내일 회의 3시"], add: ["비 오는 날 창가가 좋다"], revise: [], drop: [], keep: 2, remember: [],
       brain: { at: "2026-11-28T03:00:00Z", regions: ["우주", "바다"], added: ["바다"], removed: ["버섯"] } },
@@ -126,7 +127,11 @@ it("페이지 순서: 머릿속 → 기억 → 생각 → 생각 정리(접힌 �
   const { container } = render(<NekoAboutPage />);
   const log = await screen.findByText("생각 정리 2번");
   expect([...container.querySelectorAll("section")].map((s) => s.querySelector("h3")?.textContent ?? s.querySelector("summary")?.textContent))
-    .toEqual(["나비의 머릿속", "나비의 기억", "나비의 생각", "생각 정리 2번"]);
+    .toEqual(["나비의 머릿속", "나비의 기억", "나비의 생각", "생각 정리 2번", undefined]);
+  const cap = [...container.querySelectorAll("section")].pop() as HTMLElement;
+  expect(within(cap).getByLabelText("기억 상한")).toBeTruthy();
+  expect(cap.querySelectorAll("p")).toHaveLength(1);
+  expect(sectionOf("나비의 기억").textContent).not.toContain("기억 상한"); // 기억 칸에서 옮겼다
   const box = log.closest("details") as HTMLDetailsElement;
   expect(box.open).toBe(false);
   const [d1, d2] = [...box.querySelectorAll<HTMLElement>(".memory-tidy-log__day")];

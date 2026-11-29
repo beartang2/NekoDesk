@@ -1,50 +1,12 @@
-/* 네코의 머릿속 그림(NekoBrain). 폭에 맞춰 줄어든다(viewBox) */
+/* 네코의 머릿속 그림(NekoBrain, 캔버스). 폭에 맞춰 줄어든다 — 선 색은 글자 색(color)을 읽어 그린다 */
 .neko-brain {
   display: block;
   width: 100%;
-  max-width: 340px;
-  height: auto;
+  max-width: 320px;
+  aspect-ratio: 300 / 250;
   margin: 0 auto;
-  overflow: visible;
+  color: var(--text-primary);
 }
-/* 어두운 털은 어두운 바탕에서, 밝은 털은 밝은 바탕에서 묻힌다 — 옅은 테 */
-.neko-brain__head,
-.neko-brain__far {
-  stroke: color-mix(in oklab, var(--text-primary) 28%, transparent);
-  stroke-width: 1.5;
-  stroke-linejoin: round;
-}
-.neko-brain__far { filter: brightness(0.82); }
-.neko-brain__halo ellipse { fill: #f6f1ea; stroke: #f6f1ea; stroke-width: 9; }
-.neko-brain__rim ellipse { fill: none; stroke: rgba(60, 44, 58, 0.55); stroke-width: 2.5; }
-.neko-brain__empty { fill: #ead9d6; }
-.neko-brain__piece {
-  stroke: #f6f1ea;
-  stroke-width: 2;
-  stroke-linejoin: round;
-  cursor: pointer;
-  outline: none;
-  transition: opacity var(--dur-control, 0.15s);
-}
-.neko-brain__piece--dim { opacity: 0.38; }
-.neko-brain__piece--on,
-.neko-brain__piece:focus-visible { stroke: #2b2230; stroke-width: 2.5; }
-.neko-brain__folds {
-  fill: none;
-  stroke: rgba(255, 255, 255, 0.4);
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  pointer-events: none;
-}
-.neko-brain__name {
-  font-size: 11px;
-  font-weight: 600;
-  fill: #2b2230;
-  pointer-events: none;
-  user-select: none;
-  -webkit-user-select: none;
-}
-.neko-brain__name--dim { opacity: 0.45; }
 
 /* 그림 아래 영역 칩: 색 점 + 이름. 좁으면 줄바꿈 */
 .brain-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, fireEvent, cleanup } from "@testing-library/react";
-import { NekoBrain, brainLayout, inBrain, regionColor } from "./NekoBrain";
+import { BRAIN_VIEW, NekoBrain, brainLayout, inBrain, pieceAt, regionColor } from "./NekoBrain";
 
 afterEach(cleanup);
 const cat = { coat: "black", color: "#000000", eye: "yellow", ear: "pointy" } as const;
@@ -22,32 +22,38 @@ describe("머릿속 그림(NekoBrain)", () => {
     expect(brainLayout([0, 1])[0]).toBeNull();
     expect(brainLayout([0, 1])[1]!.share).toBeCloseTo(1, 6);
   });
-  it("같은 id 는 늘 같은 색, 다른 id 는 (대개) 다른 색, '그 밖'은 회색", () => {
+  it("같은 id 는 늘 같은 색(#rrggbb — 캔버스에도 그대로 칠한다), 다른 id 는 (대개) 다른 색, '그 밖'은 회색", () => {
     expect(regionColor({ id: "space" })).toBe(regionColor({ id: "space", kind: "grouped" }));
+    expect(regionColor({ id: "space" })).toMatch(/^#[0-9a-f]{6}$/);
     expect(regionColor({ id: "space" })).not.toBe(regionColor({ id: "sea" }));
     expect(regionColor({ id: "x", kind: "other" })).toBe(regionColor({ id: "y", kind: "other" }));
   });
-  it("조각은 버튼이다: 누르면 그 id, 고른 것을 다시 누르면 null. 키보드(Enter)도. 고르면 나머지는 흐리게", () => {
+  it("누른 점의 조각: 조각 가운데는 그 조각, 뇌 밖(귀·코·바탕)은 없음. 뇌 안의 점은 모두 어느 한 조각", () => {
+    const ps = brainLayout([0.5, 0.3, 0.2]);
+    ps.forEach((p, i) => expect(pieceAt(ps, p!.cx, p!.cy)).toBe(i));
+    expect(pieceAt(ps, 112, 20)).toBe(-1); // 귀
+    expect(pieceAt(ps, 235, 150)).toBe(-1); // 코
+    for (let x = 50; x <= 185; x += 7) for (let y = 76; y <= 170; y += 7) expect(pieceAt(ps, x, y) >= 0).toBe(inBrain(x, y));
+  });
+  it("캔버스 그림: 조각을 누르면 그 id, 고른 것을 다시 누르면 null, 뇌 밖을 누르면 아무 일도 없다. 폭에 맞춰 줄어든다", () => {
     const onPick = vi.fn();
     const regions = [{ id: "a", name: "우주", weight: 0.6 }, { id: "b", name: "바다", weight: 0.4 }];
     const { container, rerender } = render(<NekoBrain regions={regions} picked={null} onPick={onPick} appearance={cat} />);
-    const piece = (name: string) => container.querySelector(`polygon[aria-label="${name}"]`)!;
-    fireEvent.click(piece("우주"));
+    const cv = container.querySelector("canvas.neko-brain") as HTMLCanvasElement;
+    expect(cv.getAttribute("aria-label")).toBe("머릿속");
+    // 화면에선 반 크기(150×125)로 그려졌다고 치고 누른다
+    cv.getBoundingClientRect = () => ({ left: 10, top: 20, width: BRAIN_VIEW.w / 2, height: BRAIN_VIEW.h / 2 }) as DOMRect;
+    const [pa, pb] = brainLayout([0.6, 0.4]);
+    const at = (p: { cx: number; cy: number }) => ({ clientX: 10 + p.cx / 2, clientY: 20 + p.cy / 2 });
+    fireEvent.click(cv, at(pa!));
     expect(onPick).toHaveBeenLastCalledWith("a");
     rerender(<NekoBrain regions={regions} picked="a" onPick={onPick} appearance={cat} />);
-    expect(piece("우주").getAttribute("aria-pressed")).toBe("true");
-    expect(piece("바다").classList.contains("neko-brain__piece--dim")).toBe(true);
-    fireEvent.click(piece("우주"));
+    fireEvent.click(cv, at(pa!));
     expect(onPick).toHaveBeenLastCalledWith(null);
-    fireEvent.keyDown(piece("바다"), { key: "Enter" });
+    fireEvent.click(cv, at(pb!));
     expect(onPick).toHaveBeenLastCalledWith("b");
-    // 큰 조각엔 이름을 그림 안에 쓴다
-    expect([...container.querySelectorAll("text")].map((t) => t.textContent)).toEqual(["우주", "바다"]);
-  });
-  it("털색·눈 색·귀 모양을 옆모습에 쓴다. 직접 고른 색도", () => {
-    const { container } = render(<NekoBrain regions={[]} picked={null} onPick={() => {}} appearance={{ coat: "custom", color: "#336699", eye: "blue", ear: "fold" }} />);
-    expect(container.querySelector(".neko-brain__head")!.getAttribute("fill")).toBe("#336699");
-    expect(container.querySelector(".neko-brain__head")!.getAttribute("d")).toContain("L 108 18");
-    expect(container.querySelector("svg")!.getAttribute("viewBox")).toBe("0 0 300 210"); // 폭에 맞춰 줄어든다(CSS width 100%)
+    onPick.mockClear();
+    fireEvent.click(cv, { clientX: 10 + 235 / 2, clientY: 20 + 150 / 2 }); // 코
+    expect(onPick).not.toHaveBeenCalled();
   });
 });

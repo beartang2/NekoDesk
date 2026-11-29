@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { NekoAppearance } from "./engine/neko-engine";
 import { coatSwatch } from "./summarize";
 import "./NekoBrain.css";
@@ -6,20 +6,26 @@ import "./NekoBrain.css";
 /**
  * 네코의 머릿속 그림(docs/neko-about-page.md §2·§3.4): 고양이 옆모습 안에 뇌가 보이고, 뇌 안을 영역 비중(weight)대로 나눠 칠한다.
  *
+ * - 캔버스에 아이콘처럼 테두리 선으로 그린다(사용자: SVG 옆모습이 쥐처럼 보였다 — 주둥이가 길고 귀가 작았다). 머리는 원 하나에서 시작해
+ *   귀는 크고 뾰족하게 머리 위 뒤쪽에, 주둥이는 원 밖으로 조금만(지름의 0.12), 눈은 앞쪽 가운데 높이, 턱은 짧게. 선 굵기는 그린 크기와
+ *   상관없이 화면 2px. 선 색은 글자 색(테마를 따른다), 털색은 머리 안에 옅게, 눈 색은 눈에.
  * - 영역 수는 날마다 바뀐다(0~8). 진짜 뇌 엽 모양에 맞추지 않고, 뇌 안의 점들을 무게 비율대로 둘씩 갈라 간다(brainLayout) —
  *   넓이가 비중을 따르고, 가르는 선이 번갈아 기울어 조각보처럼 보인다. 같은 비중 목록이면 늘 같은 그림이다.
  * - 같은 id 는 늘 같은 색(regionColor — id 글자로 색상을 정한다). "그 밖"은 회색.
- * - 영역은 누를 수 있다(버튼). 고른 영역만 진하게, 나머지는 흐리게. 이름은 조각에 들어갈 때만 그림 안에 쓰고, 그림 아래 칩에 전부 있다.
- * - 주제가 없으면 빈 뇌(글 없이). 옆모습은 네코 털색·눈 색·귀 모양을 따른다.
+ * - 조각을 누르면 그 영역을 고른다(다시 누르면 푼다). 고른 영역만 진하게, 나머지는 흐리게. 이름은 조각에 들어갈 때만 그림 안에 쓴다 —
+ *   키보드·작은 조각은 그림 아래 칩(버튼)으로 고른다(SettingsModal BrainSection).
+ * - 주제가 없으면 빈 뇌(글 없이).
  */
 export interface BrainRegionView { id: string; name: string; weight: number; kind?: string }
 
-export const BRAIN_VIEW = { w: 300, h: 210 };
-/** 뇌 = 타원 셋의 합집합: [가운데 x, y, 반지름 x, y, 기울기] — 대뇌, 아래쪽 불룩, 소뇌 */
+export const BRAIN_VIEW = { w: 300, h: 250 };
+/** 머리 = 이 원에서 시작한다 */
+const SKULL = { x: 135, y: 140, r: 82 };
+/** 뇌 = 타원 셋의 합집합: [가운데 x, y, 반지름 x, y, 기울기] — 대뇌, 아래쪽 불룩, 소뇌. 머리 원 안 위·뒤쪽(눈 뒤) */
 const LOBES: [number, number, number, number, number][] = [
-  [126, 96, 66, 42, -0.1],
-  [150, 122, 38, 19, 0.08],
-  [72, 126, 22, 16, 0.3],
+  [118, 122, 56, 38, -0.1],
+  [138, 146, 32, 16, 0.08],
+  [82, 148, 18, 13, 0.3],
 ];
 const inLobe = ([cx, cy, rx, ry, rot]: (typeof LOBES)[number], x: number, y: number) => {
   const c = Math.cos(rot), s = Math.sin(rot), dx = x - cx, dy = y - cy;
@@ -32,7 +38,7 @@ const STEP = 2.5;
 /** 뇌 안의 격자 점(넓이를 세는 데 쓴다) */
 const POINTS: Pt[] = (() => {
   const out: Pt[] = [];
-  for (let x = 40; x <= 200; x += STEP) for (let y = 44; y <= 150; y += STEP) if (inBrain(x, y)) out.push([x, y]);
+  for (let x = 50; x <= 185; x += STEP) for (let y = 76; y <= 170; y += STEP) if (inBrain(x, y)) out.push([x, y]);
   return out;
 })();
 
@@ -84,35 +90,140 @@ export function brainLayout(weights: number[]): (BrainPiece | null)[] {
   return out;
 }
 
+/** oklch → #rrggbb(캔버스·옛 웹뷰도 같은 색으로 칠하게) */
+function oklch(L: number, C: number, hDeg: number): string {
+  const h = (hDeg * Math.PI) / 180, a = C * Math.cos(h), b = C * Math.sin(h);
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  const lin = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
+  return "#" + lin.map((v) => Math.round(255 * Math.min(1, Math.max(0, v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055))).toString(16).padStart(2, "0")).join("");
+}
 /** 영역 색: id 글자로 색상을 정한다(같은 id 는 늘 같은 색). "그 밖"은 회색 */
 export function regionColor(r: { id: string; kind?: string }): string {
-  if (r.kind === "other") return "oklch(0.8 0.012 285)";
+  if (r.kind === "other") return oklch(0.8, 0.012, 285);
   let h = 2166136261;
   for (let i = 0; i < r.id.length; i++) h = Math.imul(h ^ r.id.charCodeAt(i), 16777619);
   // 색상만으론 여섯 영역 중 둘이 비슷해지기 쉽다 — 밝기 셋·진하기 둘도 id 로 정해 겹쳐 보일 일을 줄인다
   const u = h >>> 0;
-  return `oklch(${[0.74, 0.8, 0.86][(u >>> 9) % 3]} ${[0.075, 0.115][(u >>> 12) % 2]} ${u % 360})`;
+  return oklch([0.74, 0.8, 0.86][(u >>> 9) % 3], [0.075, 0.115][(u >>> 12) % 2], u % 360);
+}
+
+/** 그 점(그림 좌표)의 조각 번호. 뇌 밖이거나 조각이 없으면 −1 */
+export function pieceAt(pieces: (BrainPiece | null)[], x: number, y: number): number {
+  if (!inBrain(x, y)) return -1;
+  return pieces.findIndex((p) => {
+    if (!p || p.share <= 0) return false;
+    let sign = 0;
+    for (let i = 0; i < p.poly.length; i++) {
+      const a = p.poly[i], b = p.poly[(i + 1) % p.poly.length], c = (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
+      if (Math.abs(c) < 1e-9) continue;
+      if (sign && Math.sign(c) !== sign) return false;
+      sign = Math.sign(c);
+    }
+    return true;
+  });
 }
 
 const EYE: Record<NekoAppearance["eye"], string> = { yellow: "#e9c13c", white: "#eef0f2", green: "#8fc45a", blue: "#6aa9e0" };
-/** 귀(가까운 쪽) 윤곽: 뒤 밑동 (92,40) → … → 앞 밑동 (138,34) */
-const EAR: Record<NekoAppearance["ear"], string> = {
-  pointy: "L 104 6 L 138 34",
-  round: "C 92 20 100 8 112 8 C 124 8 134 20 138 34",
-  fold: "L 108 18 C 118 16 128 22 138 34",
-};
-const FAR_EAR: Record<NekoAppearance["ear"], string> = {
-  pointy: "M 122 40 L 146 10 L 170 42 Z",
-  round: "M 122 40 C 124 22 134 12 146 12 C 158 12 166 26 170 42 Z",
-  fold: "M 124 40 L 146 22 C 156 22 164 30 170 42 Z",
-};
-const headPath = (ear: NekoAppearance["ear"]) =>
-  `M 70 210 C 40 182 34 122 52 84 C 62 62 78 46 92 40 ${EAR[ear]} C 170 34 200 52 214 78 C 226 92 246 104 258 116 ` +
-  "C 265 122 262 133 252 135 C 250 147 240 157 226 161 C 206 168 186 172 172 186 L 160 210 Z";
-/** 밝은 털이면 어두운 선, 어두운 털이면 밝은 선 */
-function inkOn(hex: string): string {
-  const n = parseInt(hex.replace("#", ""), 16), l = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
-  return l > 0.55 ? "rgba(40, 30, 44, 0.55)" : "rgba(255, 255, 255, 0.5)";
+const rad = (deg: number) => (deg * Math.PI) / 180;
+const onSkull = (deg: number): Pt => [SKULL.x + SKULL.r * Math.cos(rad(deg)), SKULL.y + SKULL.r * Math.sin(rad(deg))];
+/** 귀 밑동(머리 원 위): 뒤 232°, 앞 282°(캔버스 각 — 0 = 오른쪽, 시계 방향) */
+const EAR_BACK = 232, EAR_FRONT = 282;
+
+/** 머리 윤곽(오른쪽을 본다): 목 뒤 → 뒤통수 → 귀 → 이마 → 코 → 턱 → 목 앞. 닫지 않는다(아래는 열린 선) */
+function headPath(g: CanvasRenderingContext2D, ear: NekoAppearance["ear"]) {
+  const [fx, fy] = onSkull(EAR_FRONT);
+  g.beginPath();
+  g.moveTo(60, BRAIN_VIEW.h);
+  g.bezierCurveTo(56, 224, 56, 202, 64, 181);            // 목덜미
+  g.arc(SKULL.x, SKULL.y, SKULL.r, rad(150), rad(EAR_BACK)); // 뒤통수
+  // 귀: 크고 뾰족하게, 머리 위 뒤쪽(둥근 귀는 끝만 둥글게, 접힌 귀는 끝이 앞으로 꺾인다)
+  if (ear === "round") { g.lineTo(105, 24); g.quadraticCurveTo(111, 3, 122, 19); g.lineTo(fx, fy); }
+  else if (ear === "fold") { g.lineTo(104, 30); g.quadraticCurveTo(118, 22, 132, 38); g.lineTo(fx, fy); }
+  else { g.lineTo(112, 6); g.lineTo(fx, fy); }
+  g.arc(SKULL.x, SKULL.y, SKULL.r, rad(EAR_FRONT), rad(342)); // 이마
+  g.quadraticCurveTo(222, 130, 235, 146);                 // 콧등(살짝 들어간다)
+  g.quadraticCurveTo(240, 152, 233, 157);                 // 코끝
+  g.quadraticCurveTo(231, 163, 226, 166);                 // 윗입술
+  g.quadraticCurveTo(230, 175, 220, 180);                 // 턱(짧게)
+  g.bezierCurveTo(204, 188, 190, 197, 178, 207);          // 턱선
+  g.quadraticCurveTo(167, 224, 168, BRAIN_VIEW.h);        // 목 앞
+}
+
+/** 그림 한 장. scale = 그림 좌표 1 이 캔버스 px 몇인지, px = 화면 1px 이 캔버스 px 몇인지(선 굵기를 화면 기준으로) */
+function paint(g: CanvasRenderingContext2D, o: {
+  scale: number; px: number; ink: string; fur: string; eye: string; ear: NekoAppearance["ear"];
+  shown: { r: BrainRegionView; p: BrainPiece }[]; picked: string | null;
+}) {
+  const { scale, px, ink } = o, lw = (n: number) => (n * px) / scale;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, g.canvas.width, g.canvas.height);
+  g.setTransform(scale, 0, 0, scale, 0, 0);
+  g.lineJoin = "round"; g.lineCap = "round";
+  // 털색: 머리 안에 옅게
+  headPath(g, o.ear); g.closePath();
+  g.globalAlpha = 0.16; g.fillStyle = o.fur; g.fill(); g.globalAlpha = 1;
+  // 먼 귀(가까운 귀 뒤로 조금 보인다) → 머리 윤곽
+  g.strokeStyle = ink; g.lineWidth = lw(2);
+  if (o.ear !== "fold") {
+    const [bx, by] = onSkull(300);
+    g.beginPath(); g.moveTo(131, 32); g.lineTo(157, 13); g.lineTo(bx, by); g.stroke();
+  }
+  headPath(g, o.ear); g.stroke();
+  // 눈(아몬드 + 세로 눈동자), 코, 입, 수염
+  g.beginPath(); g.moveTo(181, 126); g.quadraticCurveTo(193, 114, 205, 131); g.quadraticCurveTo(192, 137, 181, 126); g.closePath();
+  g.fillStyle = o.eye; g.fill(); g.lineWidth = lw(1.6); g.stroke();
+  g.beginPath(); g.ellipse(195, 127, 2.2, 6, 0.15, 0, Math.PI * 2); g.fillStyle = "#1b1820"; g.fill(); // 눈동자는 테마와 상관없이 어둡게
+  g.fillStyle = ink;
+  g.beginPath(); g.moveTo(229, 147); g.quadraticCurveTo(240, 151, 233, 157); g.closePath(); g.fill();
+  g.beginPath(); g.moveTo(226, 166); g.quadraticCurveTo(219, 172, 211, 168); g.stroke();
+  g.lineWidth = lw(1); g.globalAlpha = 0.7;
+  g.beginPath(); g.moveTo(222, 159); g.lineTo(262, 150); g.moveTo(222, 162); g.lineTo(266, 163); g.moveTo(221, 165); g.lineTo(260, 176); g.stroke();
+  g.globalAlpha = 1;
+
+  // 뇌: 영역 칠(뇌 모양으로 자른다) → 주름 → 이름 → 윤곽선
+  const lobes = () => { g.beginPath(); for (const [cx, cy, rx, ry, rot] of LOBES) { g.moveTo(cx + rx * Math.cos(rot), cy + rx * Math.sin(rot)); g.ellipse(cx, cy, rx, ry, rot, 0, Math.PI * 2); } };
+  g.save();
+  lobes(); g.clip();
+  for (const { r, p } of o.shown) {
+    g.beginPath(); p.poly.forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]))); g.closePath();
+    g.globalAlpha = o.picked && o.picked !== r.id ? 0.3 : 1;
+    g.fillStyle = regionColor(r); g.fill();
+  }
+  g.globalAlpha = 1;
+  // 조각 사이 선(고른 조각은 굵게)
+  for (const { r, p } of o.shown) {
+    g.beginPath(); p.poly.forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]))); g.closePath();
+    g.lineWidth = lw(o.picked === r.id ? 3 : 1.2); g.globalAlpha = o.picked === r.id ? 1 : 0.55; g.strokeStyle = ink; g.stroke();
+  }
+  g.globalAlpha = o.shown.length ? 0.16 : 0.3; g.lineWidth = lw(1.4); g.strokeStyle = o.shown.length ? "#2b2230" : ink;
+  g.beginPath();
+  for (const [x0, y0, n] of [[66, 118, 5], [72, 138, 5], [86, 98, 4], [108, 156, 3], [68, 150, 2]] as const) {
+    g.moveTo(x0, y0);
+    for (let i = 0; i < n; i++) { g.quadraticCurveTo(x0 + i * 22 + 5.5, y0 - 9, x0 + i * 22 + 11, y0); g.quadraticCurveTo(x0 + i * 22 + 16.5, y0 + 9, x0 + i * 22 + 22, y0); }
+  }
+  g.stroke();
+  g.globalAlpha = 1;
+  g.font = "600 11px system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+  for (const { r, p } of o.shown) {
+    if (p.w < g.measureText(r.name).width + 8 || p.h < 18) continue;
+    // 흐린 조각은 바탕이 비쳐(다크에선 어둡다) 글자 색으로, 칠한 조각은 어두운 글씨로
+    const dim = !!o.picked && o.picked !== r.id;
+    g.globalAlpha = dim ? 0.6 : 1; g.fillStyle = dim ? ink : "#2b2230"; g.fillText(r.name, p.cx, p.cy + 0.5);
+  }
+  g.restore();
+  g.globalAlpha = 1; g.strokeStyle = ink; g.lineWidth = lw(2);
+  // 합집합의 바깥 선만: 타원마다 다른 타원 안에 든 구간은 건너뛴다
+  for (const [li, lobe] of LOBES.entries()) {
+    const [cx, cy, rx, ry, rot] = lobe, N = 180, c = Math.cos(rot), s = Math.sin(rot);
+    g.beginPath();
+    let pen = false;
+    for (let i = 0; i <= N; i++) {
+      const t = (i / N) * Math.PI * 2, ex = rx * Math.cos(t), ey = ry * Math.sin(t), x = cx + ex * c - ey * s, y = cy + ex * s + ey * c;
+      const hidden = LOBES.some((other, oi) => oi !== li && inLobe(other, x, y));
+      if (hidden) pen = false; else if (pen) g.lineTo(x, y); else { g.moveTo(x, y); pen = true; }
+    }
+    g.stroke();
+  }
 }
 
 export function NekoBrain({ regions, picked, onPick, appearance }: {
@@ -122,51 +233,54 @@ export function NekoBrain({ regions, picked, onPick, appearance }: {
   onPick: (id: string | null) => void;
   appearance: Pick<NekoAppearance, "coat" | "color" | "eye" | "ear">;
 }) {
+  const ref = useRef<HTMLCanvasElement>(null);
   const key = regions.map((r) => r.weight).join(",");
   // eslint-disable-next-line react-hooks/exhaustive-deps -- 비중이 같으면 같은 그림
   const pieces = useMemo(() => brainLayout(regions.map((r) => r.weight)), [key]);
-  const fur = /^#[0-9a-f]{6}$/i.test(coatSwatch(appearance as NekoAppearance)) ? coatSwatch(appearance as NekoAppearance) : "#161418";
-  const ink = inkOn(fur);
-  const lobes = (extra: React.SVGProps<SVGEllipseElement>) => LOBES.map(([cx, cy, rx, ry, rot], i) => (
-    <ellipse key={i} cx={cx} cy={cy} rx={rx} ry={ry} transform={`rotate(${(rot * 180) / Math.PI} ${cx} ${cy})`} {...extra} />
-  ));
-  const shown = regions.map((r, i) => ({ r, p: pieces[i] })).filter((x): x is { r: BrainRegionView; p: BrainPiece } => !!x.p && x.p.share > 0);
+  const swatch = coatSwatch(appearance as NekoAppearance), fur = /^#[0-9a-f]{6}$/i.test(swatch) ? swatch : "#161418";
+  const names = regions.map((r) => `${r.id}\n${r.name}\n${r.kind ?? ""}`).join("\n");
+
+  useEffect(() => {
+    const cv = ref.current;
+    if (!cv) return;
+    const draw = () => {
+      const w = cv.clientWidth, dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const g = w > 0 ? cv.getContext("2d") : null;
+      if (!g) return; // 아직 자리가 없거나(숨김) 캔버스를 못 쓰는 곳
+      const bw = Math.round(w * dpr), bh = Math.round(((w * BRAIN_VIEW.h) / BRAIN_VIEW.w) * dpr);
+      if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
+      paint(g, {
+        scale: bw / BRAIN_VIEW.w, px: dpr, ink: getComputedStyle(cv).color || "#888", fur, eye: EYE[appearance.eye] ?? EYE.yellow,
+        ear: appearance.ear === "round" || appearance.ear === "fold" ? appearance.ear : "pointy",
+        shown: regions.map((r, i) => ({ r, p: pieces[i] })).filter((x): x is { r: BrainRegionView; p: BrainPiece } => !!x.p && x.p.share > 0),
+        picked,
+      });
+    };
+    draw();
+    // 폭이 바뀌거나 테마가 바뀌면(선 색 = 글자 색) 다시 그린다
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(draw);
+    ro?.observe(cv);
+    const mo = new MutationObserver(draw);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
+    return () => { ro?.disconnect(); mo.disconnect(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- names·key 가 regions 를 대신한다
+  }, [pieces, names, picked, fur, appearance.eye, appearance.ear]);
+
+  /** 누른 점의 영역 */
+  const regionAt = (e: { clientX: number; clientY: number }) => {
+    const b = ref.current?.getBoundingClientRect();
+    if (!b?.width) return null;
+    const i = pieceAt(pieces, ((e.clientX - b.left) / b.width) * BRAIN_VIEW.w, ((e.clientY - b.top) / b.height) * BRAIN_VIEW.h);
+    return i >= 0 ? regions[i] : null;
+  };
   return (
-    <svg className="neko-brain" viewBox={`0 0 ${BRAIN_VIEW.w} ${BRAIN_VIEW.h}`} role="group" aria-label="머릿속">
-      <defs><clipPath id="neko-brain-clip">{lobes({})}</clipPath></defs>
-      {/* 옆모습(오른쪽을 본다): 먼 귀 → 머리 → 눈·코·수염 */}
-      <path d={FAR_EAR[appearance.ear] ?? FAR_EAR.pointy} fill={fur} className="neko-brain__far" />
-      <path d={headPath(EAR[appearance.ear] ? appearance.ear : "pointy")} fill={fur} className="neko-brain__head" />
-      <ellipse cx="216" cy="100" rx="7" ry="8" fill={EYE[appearance.eye] ?? EYE.yellow} />
-      <ellipse cx="218" cy="100" rx="2.6" ry="6" fill="#1b1820" />
-      <path d="M 252 122 q 6 3 3 9 q -5 1 -7 -3 z" fill="#d98f96" />
-      <path d="M 250 135 q -8 8 -20 6" fill="none" stroke={ink} strokeWidth="1.4" strokeLinecap="round" />
-      <path d="M 240 128 l 34 -8 M 240 132 l 36 2 M 239 136 l 32 11" fill="none" stroke={ink} strokeWidth="1" strokeLinecap="round" />
-      {/* 뇌: 밝은 테(어떤 털색 위에서도 보이게) → 윤곽선 → 영역 */}
-      <g className="neko-brain__halo">{lobes({})}</g>
-      <g className="neko-brain__rim">{lobes({})}</g>
-      <g clipPath="url(#neko-brain-clip)">
-        <rect x="0" y="0" width={BRAIN_VIEW.w} height={BRAIN_VIEW.h} className="neko-brain__empty" />
-        {shown.map(({ r, p }) => (
-          <polygon
-            key={r.id}
-            points={p.poly.map((q) => q.join(",")).join(" ")}
-            fill={regionColor(r)}
-            className={`neko-brain__piece${picked && picked !== r.id ? " neko-brain__piece--dim" : ""}${picked === r.id ? " neko-brain__piece--on" : ""}`}
-            role="button" tabIndex={0} aria-label={r.name} aria-pressed={picked === r.id}
-            onClick={() => onPick(picked === r.id ? null : r.id)}
-            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(picked === r.id ? null : r.id); } }}
-          />
-        ))}
-        {/* 주름(무늬만 — 누르기는 아래 조각이 받는다) */}
-        <path
-          className="neko-brain__folds"
-          d="M 70 92 q 16 -14 30 0 t 30 0 t 30 0 t 28 0 M 78 112 q 14 -12 28 0 t 28 0 t 28 0 t 26 0 M 96 72 q 14 -12 28 0 t 28 0 t 26 0 M 118 130 q 12 -9 24 0 t 24 0 t 20 0 M 58 126 q 8 -8 16 0 t 14 0"
-        />
-        {shown.map(({ r, p }) => (p.w >= r.name.length * 11 + 6 && p.h >= 18 ? (
-          <text key={r.id} x={p.cx} y={p.cy + 4} textAnchor="middle" className={`neko-brain__name${picked && picked !== r.id ? " neko-brain__name--dim" : ""}`}>{r.name}</text>
-        ) : null))}
-      </g>
-    </svg>
+    <canvas
+      ref={ref}
+      className="neko-brain"
+      role="img"
+      aria-label="머릿속"
+      onClick={(e) => { const r = regionAt(e); if (r) onPick(picked === r.id ? null : r.id); }}
+      onPointerMove={(e) => { e.currentTarget.style.cursor = regionAt(e) ? "pointer" : ""; }}
+    />
   );
 }

@@ -1130,9 +1130,6 @@ export function MemoriesSection() {
   // 다른 기기에서 기억이 왔다
   useEffect(() => appEvents.on("syncChanged", ({ colls }) => { if (colls.includes("memory")) void refresh(); }), [refresh]);
 
-  // 기억 상한(기억 잊기, 0.1.29): 넘으면 졸 때 오래 안 쓴 것부터 하루 5개씩 잊는다. 다 적고 나서(blur) 정한다 — 적는 중에 범위로 바꾸지 않게
-  const cap = useSettingsStore((s) => s.memoryCap);
-  const setCap = useSettingsStore((s) => s.setMemoryCap);
   const name = useSettingsStore(nekoNameOf);
   // 목록은 최근 저장한 것이 위(memory_list 가 created_at DESC 로 준다)
   const memPage = usePage(memories);
@@ -1169,20 +1166,6 @@ export function MemoriesSection() {
         </div>
       )}
       <Pager {...memPage} />
-      <div className="gen-params-grid">
-        <label className="gen-param">
-          <span className="gen-param__label">기억 상한</span>
-          <input
-            key={cap} className="gen-param__input" type="number" step="50" min={MEMORY_CAP.min} max={MEMORY_CAP.max} defaultValue={cap}
-            onBlur={(e) => setCap(Number(e.target.value))}
-            onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
-          />
-        </label>
-      </div>
-      <p className="settings-section__desc">
-        기억이 이 수를 넘으면 {josa(name, "이/가")} 졸 때 오래 꺼내 쓰지 않은 기억부터 하루 5개씩 잊습니다. 잊은 기억은 목록에서
-        숨겨지고 30일 뒤에 지워집니다. 그 사이 대화에서 다시 찾아 쓰면 되살아납니다. 상한은 맥과 폰이 같이 씁니다.
-      </p>
     </section>
   );
 }
@@ -1386,8 +1369,32 @@ function ThinkLogSection() {
 }
 
 /**
- * "{이름}에 대해" 페이지(docs/neko-about-page.md): 머릿속 → 기억 → 생각 → 생각 정리. 맥은 설정 창 안의 하위 페이지(SettingsModal),
- * 폰은 전체 화면 한 장(neko/PhonePanel)
+ * 기억 상한(기억 잊기, 0.1.29): 넘으면 졸 때 오래 안 쓴 것부터 하루 5개씩 잊는다. 페이지 맨 아래에 한 줄 설명과 함께(사용자).
+ * 다 적고 나서(blur) 정한다 — 적는 중에 범위로 바꾸지 않게. 맥·폰이 같이 쓴다
+ */
+function MemoryCapSection() {
+  const cap = useSettingsStore((s) => s.memoryCap);
+  const setCap = useSettingsStore((s) => s.setMemoryCap);
+  return (
+    <section className="settings-section">
+      <div className="gen-params-grid">
+        <label className="gen-param">
+          <span className="gen-param__label">기억 상한</span>
+          <input
+            key={cap} className="gen-param__input" type="number" step="50" min={MEMORY_CAP.min} max={MEMORY_CAP.max} defaultValue={cap}
+            onBlur={(e) => setCap(Number(e.target.value))}
+            onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+          />
+        </label>
+      </div>
+      <p className="settings-section__desc">기억이 이 수를 넘으면 오래 안 쓴 것부터 잊습니다.</p>
+    </section>
+  );
+}
+
+/**
+ * "{이름}에 대해" 페이지(docs/neko-about-page.md): 머릿속 → 기억 → 생각 → 생각 정리 → 기억 상한. 맥은 설정 창 안의 하위 페이지
+ * (SettingsModal), 폰은 전체 화면 한 장(neko/PhonePanel)
  */
 export function NekoAboutPage() {
   return (
@@ -1396,6 +1403,7 @@ export function NekoAboutPage() {
       <MemoriesSection />
       <MindNotesSection />
       <ThinkLogSection />
+      <MemoryCapSection />
     </>
   );
 }

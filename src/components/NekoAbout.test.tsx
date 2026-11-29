@@ -41,7 +41,7 @@ it("폰: 열면 설정 위 전체 화면 한 장(제목 '{이름}에 대해', �
   expect(usePhonePanel.getState().kind).toBe("neko-about");
   const sheet = screen.getByRole("dialog", { name: "나비에 대해" });
   expect(sheet.classList.contains("phone-panel")).toBe(true);
-  expect(sheet.querySelector("svg.neko-brain")).toBeTruthy();
+  expect(sheet.querySelector("canvas.neko-brain")).toBeTruthy();
   expect(screen.getByRole("heading", { name: "네코 프로필" })).toBeTruthy(); // 탭은 밑에 그대로
   fireEvent.click(screen.getByRole("button", { name: "닫기" }));
   expect(screen.queryByRole("dialog", { name: "나비에 대해" })).toBeNull();
