@@ -543,7 +543,7 @@ export async function* runAgentLoop(
   const deniedThisTurn = new Set<string>();
   const deniedSteps = new Set<AgentStep>();
   const seenCalls = new Set<string>();
-  // news.publish 가 이번 요청에서 검토를 통과하지 못한 횟수(세 번이면 더 받지 않는다 — agent/news)
+  // news.publish 가 이번 요청에서 검토를 통과하지 못한 횟수(MAX_FAILED_REVIEWS 번이면 더 받지 않는다 — agent/news)
   const newsReviews: NewsReviews = { failed: 0 };
   let repeats = 0;
   let requiredCalled = false;

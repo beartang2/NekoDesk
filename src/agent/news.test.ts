@@ -190,21 +190,23 @@ describe("news.publish 검증(§8)", () => {
     const events = await run([turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B])]), turn(["news.publish", article([A, B], { summary: "고친 요약" })])]);
     const [first, second] = summaries(events, "news.publish");
     expect(first).toContain('"문제 문장": 출처에 없는 숫자');
-    expect(first).toContain("1/3");
+    expect(first).toContain("1/5");
     expect(second).toContain("올라갔다");
     expect(sent("news_publish")).toHaveLength(1);
     expect((sent("news_publish")[0].args.article as { summary: string }).summary).toBe("고친 요약");
   });
 
-  it("한 요청에서 검토를 세 번 통과하지 못하면 네 번째는 검토도 안 하고 받지 않는다(§10-10)", async () => {
+  it("한 요청에서 검토를 다섯 번 통과하지 못하면 여섯 번째는 검토도 안 하고 받지 않는다(§10-10)", async () => {
     h.review.mockResolvedValue({ pass: false, fixes: [{ sentence: "s", reason: "r" }] });
     const pub = turn(["news.publish", article([A, B])]).toolCalls[0];
-    const events = await run([turn(scrape(A), scrape(B)), ...[0, 1, 2, 3].map(() => ({ text: "", toolCalls: [{ ...pub, id: `p${n++}` }] }))]);
+    const events = await run([turn(scrape(A), scrape(B)), ...[0, 1, 2, 3, 4, 5].map(() => ({ text: "", toolCalls: [{ ...pub, id: `p${n++}` }] }))]);
     const out = summaries(events, "news.publish");
-    expect(out).toHaveLength(4);
-    expect(out[2]).toContain("더 올리지 않는다");
-    expect(out[3]).toContain("더 받지 않는다");
-    expect(h.review).toHaveBeenCalledTimes(3);
+    expect(out).toHaveLength(6);
+    expect(out[3]).toContain("4/5");
+    expect(out[3]).toContain("고쳐서 다시 불러");
+    expect(out[4]).toContain("더 올리지 않는다");
+    expect(out[5]).toContain("더 받지 않는다");
+    expect(h.review).toHaveBeenCalledTimes(5);
     expect(sent("news_publish")).toHaveLength(0);
   });
 

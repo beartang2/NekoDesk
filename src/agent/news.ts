@@ -19,7 +19,7 @@ export interface NewsReviews {
 }
 
 /** 한 요청에서 검토를 이만큼 통과하지 못하면 더 받지 않는다 */
-export const MAX_FAILED_REVIEWS = 3;
+export const MAX_FAILED_REVIEWS = 5;
 /** 출처마다 검토에 싣는 원문 글자 수 상한 */
 const SOURCE_CHARS = 12_000;
 
@@ -172,7 +172,7 @@ export async function reviewDraft(article: Article, pages: ReadPages): Promise<V
 
 /**
  * news.publish 검증: 코드 검사 → 검토. 통과한 글을 돌려주고, 못 하면 던져서 고칠 곳을 도구 오류로 돌려준다
- * (모델이 고쳐 다시 부르면 처음부터 다시 검사한다). 한 요청에서 검토를 세 번 통과하지 못하면 더 받지 않는다.
+ * (모델이 고쳐 다시 부르면 처음부터 다시 검사한다). 한 요청에서 검토를 다섯 번 통과하지 못하면 더 받지 않는다(MAX_FAILED_REVIEWS).
  * 루프가 확인 창보다 먼저 부른다 — 사용자는 검증을 넘은 글만 본다.
  */
 export async function vetNews(p: Record<string, unknown>, pages: ReadPages, reviews: NewsReviews): Promise<Article> {
