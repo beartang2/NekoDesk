@@ -18,7 +18,7 @@ import { articlePreview, deletePreview, pagesRead, vetNews, type Article, type N
 import { AgentContext, INTERNAL_TOOLS, prefixContent, type ExecutedCall } from "./agent-context";
 import { findDangerReason, findExternalSendReason, isSafeReadOnly } from "./danger-patterns";
 import { outboundConcern } from "./outbound-guard";
-import { isClaudeActive, shouldUseNativeTools, useSettingsStore } from "../stores/settingsStore";
+import { isClaudeActive, shouldUseNativeTools } from "../stores/settingsStore";
 import { rasterizeForLlm } from "../lib/image";
 import type {
   AgentStep,
@@ -183,7 +183,7 @@ async function runCall(
   call: ToolCall,
   step: AgentStep,
   approved = false,
-  /** 루프만 아는 것(news.publish 의 검증을 넘은 글·시험 모드). 모델이 채우는 params 가 아니다 */
+  /** 루프만 아는 것(news.publish 의 검증을 넘은 글). 모델이 채우는 params 가 아니다 */
   extra?: Record<string, unknown>,
 ): Promise<AgentStep> {
   try {
@@ -319,12 +319,12 @@ async function buildGate(call: ToolCall, extra?: Record<string, unknown>): Promi
     };
   }
 
-  // 기사 올리기: 검증을 넘은 글(extra — 루프가 먼저 vetNews)만 여기 온다. 시험 모드가 아니면 늘 묻는다(위험 표시)
+  // 기사 올리기: 검증을 넘은 글(extra — 루프가 먼저 vetNews)만 여기 온다. 늘 묻는다(위험 표시 — 저장 규칙·오토모드로 안 건너뛴다).
+  // 사이트의 AI 안내가 "사용자가 확인한 뒤 올렸다"고 말한다 — 이 창이 그 말을 참으로 만든다
   if (call.name === "news.publish") {
-    if (extra?.["__dry"] !== false) return null;
     return {
       language: "기사 올리기",
-      preview: articlePreview(extra["__article"] as Article),
+      preview: articlePreview(extra?.["__article"] as Article),
       isDangerous: true,
       dangerReason: "사이트에 공개한다",
       ruleKey: "news.publish",
@@ -785,10 +785,10 @@ export async function* runAgentLoop(
       let extra: Record<string, unknown> | undefined;
       try {
         // news.publish: 검사·검토를 먼저(못 넘으면 던져 오류 스텝 — 묻지도 보내지도 않는다). 읽은 페이지는 앞 턴들 + 이번 턴에
-        // 먼저 끝난 것. 넘은 글과 그때의 시험 모드를 게이트·실행에 넘긴다
+        // 먼저 끝난 것. 넘은 글을 게이트·실행에 넘긴다
         if (call.name === "news.publish") {
           const pages = pagesRead([...context.steps, ...executed.map((e) => e.step)]);
-          extra = { __article: await vetNews(call.params, pages, newsReviews), __dry: useSettingsStore.getState().newsDry };
+          extra = { __article: await vetNews(call.params, pages, newsReviews) };
         }
         gate = await buildGate(call, extra);
       } catch (err) {

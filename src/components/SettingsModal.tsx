@@ -1401,14 +1401,12 @@ function SecretInput({ secretKey, placeholder, onSaved, onChange }: {
 }
 
 /**
- * 네코가 기사를 올리는 사용자 사이트(docs/neko-news.md §5): 주소·토큰 칸 둘, 개발 빌드엔 시험 모드 스위치. 둘 다 키체인 묶음에.
+ * 네코가 기사를 올리는 사용자 사이트(docs/neko-news.md §5): 주소·토큰 칸 둘. 둘 다 키체인 묶음에.
  * 주소를 바꾸면 Rust 가 토큰을 지운다(토큰은 넣을 때의 사이트로만 간다) — 그래서 토큰 칸은 주소를 저장한 뒤에 보이고,
  * 주소가 바뀌면 새로 그린다(key).
  */
 function NewsSection() {
   const site = useSettingsStore((s) => s.newsSite);
-  const dry = useSettingsStore((s) => s.newsDry);
-  const setDry = useSettingsStore((s) => s.setNewsDry);
   const [draft, setDraft] = useState(site);
   const [err, setErr] = useState("");
   useEffect(() => setDraft(site), [site]);
@@ -1435,7 +1433,6 @@ function NewsSection() {
           <SecretInput key={site} secretKey="news_token" onChange={() => void refreshNews()} />
         </div>
       )}
-      {import.meta.env.DEV && <SwitchRow label="시험 모드" checked={dry} onChange={setDry} />}
     </section>
   );
 }

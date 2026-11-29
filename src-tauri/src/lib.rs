@@ -916,8 +916,8 @@ mod commands {
     }
 
     #[tauri::command]
-    pub async fn news_publish(dry: bool, article: serde_json::Value) -> Result<serde_json::Value, AppError> {
-        crate::http::news::publish(dry, article).await
+    pub async fn news_publish(article: serde_json::Value) -> Result<serde_json::Value, AppError> {
+        crate::http::news::publish(article).await
     }
 
     #[tauri::command]

@@ -39,12 +39,12 @@ pub async fn list() -> Result<Value, AppError> {
     }
 }
 
-/// 글 한 편을 올린다. 시험 모드면 서버가 검사만 하고 올리지 않는다(`?dry=1`).
+/// 글 한 편을 올린다. 늘 실제로 공개된다(시험 모드는 없앴다, 2026-11-29) — 화면 쪽 루프가 검증·사용자 확인을 먼저 거친다.
 ///
 /// 올리기 한 번에 멱등 키 하나. 다시 보낼 때도 같은 키로 간다 — 서버가 첫 요청을 이미 처리했는데 응답만 늦거나
 /// 끊겼으면, 서버는 그 키의 첫 응답을 다시 돌려주고(`Idempotent-Replayed: true`) 글을 또 만들지 않는다(docs/neko-news.md §2).
-pub async fn publish(dry: bool, article: Value) -> Result<Value, AppError> {
-    let url = publish_url(&site()?, dry);
+pub async fn publish(article: Value) -> Result<Value, AppError> {
+    let url = format!("{}/api/news", site()?);
     let token = token()?;
     let key = idempotency_key()?;
     let reply = send_publish(&key, |k| fetch(publish_request(&url, &token, k, &article)), RETRY_AFTER)
@@ -153,10 +153,6 @@ pub(crate) fn base_url(site: &str) -> Result<String, AppError> {
         return Err(AppError::msg("뉴스 사이트 주소는 https 여야 한다."));
     }
     Ok(site.to_owned())
-}
-
-fn publish_url(base: &str, dry: bool) -> String {
-    format!("{base}/api/news{}", if dry { "?dry=1" } else { "" })
 }
 
 fn valid_id(id: &str) -> bool {
@@ -317,12 +313,6 @@ mod tests {
         assert!(status_error(403, &Value::Null, SECRET).to_string().contains("다시 시도하지 마"));
         // code 가 없는 422 는 예전대로 검사 실패
         assert!(status_error(422, &json!({ "errors": ["x"] }), SECRET).to_string().contains("고쳐서 다시 올려"));
-    }
-
-    #[test]
-    fn dry_run_adds_query() {
-        assert_eq!(publish_url("https://example.com", true), "https://example.com/api/news?dry=1");
-        assert_eq!(publish_url("https://example.com", false), "https://example.com/api/news");
     }
 
     #[test]

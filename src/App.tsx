@@ -10,7 +10,7 @@ import ReactMarkdown from "react-markdown";
 import { MD_PLUGINS, MD_SAFE } from "./lib/markdown";
 import { tableWheel } from "./lib/tableWheel";
 import { ScrollBottomButton } from "./components/ScrollBottomButton";
-import { Sun, Moon, Monitor, Settings, Paperclip, ArrowUp, Zap, Copy, Check, X, Gift, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
+import { Sun, Moon, Monitor, Settings, Paperclip, ArrowUp, Zap, Copy, Check, X, Gift, Newspaper, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { historyStep, type HistoryPos } from "./lib/input-history";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
@@ -55,7 +55,7 @@ import { useCatRpg } from "./hooks/useCatRpg";
 import { todosApi, scheduleApi, settingsApi, conversationApi, migrateLegacySecrets, securityApi, mapApi, SYNC_CHANGED, type SyncChanged, syncApi } from "./api/tauri";
 import { appEvents, resolveWordchainFirstWord } from "./lib/events";
 import { relistSessions, removeSession, useSessionStore, makeSession, type Session } from "./stores/sessionStore";
-import { isClaudeActive, nekoNameOf, refreshNews, useSettingsStore } from "./stores/settingsStore";
+import { isClaudeActive, nekoNameOf, newsReadyOf, refreshNews, useSettingsStore } from "./stores/settingsStore";
 import { budgetBlockReason } from "./stores/claudeBudget";
 import { startWalkBrain, type WalkBefore, type WalkBrain } from "./agent/walk";
 import { useNekoController } from "./neko/nekoHost";
@@ -878,6 +878,7 @@ function Composer({
   const [value, setValue] = useState("");
   const [files, setFiles] = useState<AttachedFile[]>([]);
   const [autoMode, setAutoMode] = useState(isAutoApprove);
+  const newsReady = useSettingsStore(newsReadyOf);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   // ↑/↓ 로 보던 기록의 위치와, 그전에 쓰고 있던 초안.
@@ -1115,6 +1116,18 @@ function Composer({
         >
           <Zap size={14} strokeWidth={2.25} fill={autoMode ? "currentColor" : "none"} />
         </button>
+        {/* 뉴스 쓰기(docs/neko-news.md): 뉴스 도구가 보일 때만. 사용자가 보낸 말로 간다 — 주제는 네코가 고른다 */}
+        {newsReady && (
+          <button
+            className="composer__attach"
+            onClick={() => { onActivity(); onSend("뉴스 기사 하나 써 줘", []); }}
+            disabled={locked}
+            title="뉴스 쓰기"
+            aria-label="뉴스 쓰기"
+          >
+            <Newspaper size={14} />
+          </button>
+        )}
         <button
           className="composer__attach"
           onClick={() => fileInputRef.current?.click()}

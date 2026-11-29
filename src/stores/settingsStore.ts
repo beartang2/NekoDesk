@@ -65,7 +65,6 @@ const K = {
   memoryTidy: "nekodesk_memory_tidy",
   memoryCap: "nekodesk_memory_cap",
   nekoWallpaper: "nekodesk_neko_wallpaper",
-  newsDry: "nekodesk_news_dry",
 } as const;
 
 /**
@@ -177,8 +176,6 @@ interface SettingsStore {
   nekoWallpaper: NekoWallpaper;
   /** 뉴스를 올릴 사용자 사이트 주소(docs/neko-news.md §5). 토큰과 같은 키체인 묶음에서 읽는다(refreshNews). 영속화하지 않는다 */
   newsSite: string;
-  /** 시험 모드: 서버가 검사만 하고 올리지 않는다. 기본 켜짐, 끄는 스위치는 개발 빌드에만 있다 */
-  newsDry: boolean;
   /** 뉴스 토큰을 키체인에 넣어 뒀는가(값은 화면에 안 온다 — refreshNews). 영속화하지 않는다 */
   newsToken: boolean;
   /** auto 모드에서 서버가 `tools` 를 거부해 json 으로 내려앉았다. 영속화하지 않는다. */
@@ -198,7 +195,6 @@ interface SettingsStore {
   setMemoryTidy: (on: boolean) => void;
   setMemoryCap: (n: number) => void;
   setNekoWallpaper: (v: NekoWallpaper) => void;
-  setNewsDry: (on: boolean) => void;
   setNativeToolsDegraded: (v: boolean) => void;
 }
 
@@ -227,7 +223,6 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
   memoryTidy: localStorage.getItem(K.memoryTidy) !== "off",
   memoryCap: memoryCapOf(localStorage.getItem(K.memoryCap)),
   newsSite: "",
-  newsDry: localStorage.getItem(K.newsDry) !== "off",
   newsToken: false,
   nativeToolsDegraded: false,
 
@@ -302,10 +297,6 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     localStorage.setItem(K.memoryCap, String(v));
     set({ memoryCap: v });
     mirror("memoryCap", String(v));
-  },
-  setNewsDry: (on) => {
-    localStorage.setItem(K.newsDry, on ? "on" : "off");
-    set({ newsDry: on });
   },
   setNativeToolsDegraded: (v) => set({ nativeToolsDegraded: v }),
 }));
@@ -409,9 +400,12 @@ export function isClaudeActive(): boolean {
  * 안 쓰는 사용자의 도구 목록·참고 지식 목록이 늘지 않는다.
  */
 export function isNewsReady(): boolean {
-  const { newsToken, newsSite } = useSettingsStore.getState();
-  return isClaudeActive() && newsToken && newsSite.trim() !== "";
+  return newsReadyOf(useSettingsStore.getState());
 }
+
+/** isNewsReady 의 판정. 컴포넌트는 useSettingsStore(newsReadyOf) — 입력창의 뉴스 쓰기 버튼 */
+export const newsReadyOf = (s: Pick<SettingsStore, "llmUrl" | "newsToken" | "newsSite">): boolean =>
+  isClaudeUrl(s.llmUrl) && s.newsToken && s.newsSite.trim() !== "";
 
 export function shouldUseNativeTools(): boolean {
   const { toolMode, nativeToolsDegraded, llmUrl } = useSettingsStore.getState();

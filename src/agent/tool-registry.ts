@@ -570,7 +570,7 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     },
     readOnly: false,
     changes: true,
-    // 검사·검토와 (시험 모드가 아니면) 사용자 확인은 루프가 먼저 한다(agent-loop 의 게이트). 거치지 않은 글은 보내지 않는다
+    // 검사·검토와 사용자 확인은 루프가 먼저 한다(agent-loop 의 게이트). 거치지 않은 글은 보내지 않는다
     execute: sendNews,
     summarize: summarizePublish,
   },
