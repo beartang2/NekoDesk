@@ -91,7 +91,7 @@ it("머릿속 그림: 영역을 누르면 그 영역 칸(이름·한 줄·탐구
   const cv = container.querySelector("canvas.neko-brain") as HTMLCanvasElement;
   cv.getBoundingClientRect = () => ({ left: 0, top: 0, width: BRAIN_VIEW.w, height: BRAIN_VIEW.h }) as DOMRect;
   const [space] = brainCells([0.6, 0.3, 0.1], brainFrame(null).head);
-  const spot = { x: space!.reduce((a, p) => a + p[0], 0) / space!.length, y: space!.reduce((a, p) => a + p[1], 0) / space!.length };
+  const spot = { x: space!.base.reduce((a, p) => a + p[0], 0) / space!.base.length, y: space!.base.reduce((a, p) => a + p[1], 0) / space!.base.length };
   expect(within(brain()).queryByText("별의 색")).toBeNull();
   fireEvent.click(cv, { clientX: spot.x, clientY: spot.y });
   expect(within(brain()).getByText("별은 왜 깜빡일까 계속 생각해")).toBeTruthy();

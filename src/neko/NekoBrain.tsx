@@ -11,7 +11,8 @@ import "./NekoBrain.css";
  *   털색 계열 한 색으로 칠한다(silhouetteColor). 귀·꼬리·몸집이 그대로고 외형을 바꾸면 같이 바뀐다.
  * - 머리 원(nekoShape 가 잰 — 실루엣 밖으로 안 나가는 원) 안을 영역 수만큼 칸으로 나눈다(jellyLayout): 칸끼리 겹치지 않고
  *   맞대며, 넓이가 비중(weight)을 따른다. 같은 비중 목록이면 늘 같은 그림이다(사용자: 동그라미 말고 슬라임처럼, 영역끼리 안 겹치게).
- * - 칸은 조금 줄여 틈을 두고, 모서리를 크게 둥글리고 변을 살짝 부풀려 그린다(jellyPath). 위쪽에 옅은 빛. 변의 부풂이 천천히
+ * - 칸은 조금 줄여 틈을 두고, 모서리를 크게 둥글리고 변을 살짝 부풀려 그린다(jellyOutline). 바깥 변은 둥근 혹들로 부풀어 전체가 원이
+ *   아니라 구름 뇌 모양이다(혹 꼭대기가 머리 원 안). 위쪽에 옅은 빛. 맞댄 변의 부풂이 천천히
  *   출렁인다 — 움직임 줄이기(prefers-reduced-motion)면 멈추고, 화면이 안 보이면 rAF 가 쉰다.
  * - 같은 id 는 늘 같은 색(regionColor — id 글자로 색상을 정한다). "그 밖"은 회색.
  * - 칸을 누르면 그 영역을 고른다(다시 누르면 푼다). 고른 것은 조금 커지고 테가 생긴다.
@@ -23,6 +24,8 @@ export interface BrainRegionView { id: string; name: string; weight: number; kin
 export const BRAIN_VIEW = { w: 300, h: 250 };
 /** 그림 가장자리 여백, 머리 원 안에서 칸들이 쓰는 몫, 칸 사이 틈, 변이 부푸는 높이(그림 좌표) */
 const PAD = 8, FILL = 0.97, GAP = 1.5, BULGE = 1.5;
+/** 구름 윤곽: 바깥 혹의 높이(쓰는 원 반지름 대비 — 칸들은 그만큼 작은 원을 나눈다)와 혹 하나의 각 폭(라디안, 원 전체면 8개) */
+const HUMP = 0.13, LOBE = 0.8;
 
 export type Pt = [number, number];
 /** 볼록 다각형에서 n·p ≥ t 인 쪽만 남긴다 */
@@ -88,26 +91,47 @@ export function brainFrame(shape: Pick<NekoShape, "w" | "h" | "head"> | null): B
   const ox = (BRAIN_VIEW.w - shape.w * k) / 2, oy = (BRAIN_VIEW.h - shape.h * k) / 2;
   return { k, ox, oy, head: { x: ox + shape.head.x * k, y: oy + shape.head.y * k, r: shape.head.r * k } };
 }
-/** 영역마다 그림 좌표의 칸(머리 원 안) */
-export function brainCells(weights: number[], head: BrainFrame["head"]): (Pt[] | null)[] {
-  const R = head.r * FILL;
-  return jellyLayout(weights).map((c) => c && c.map(([x, y]): Pt => [head.x + x * R, head.y + y * R]));
+/** 칸 하나: base = 나눈 그대로의 볼록 칸(틈 없이 맞댄다), outline = 그리는 윤곽(틈·둥근 모서리·바깥 혹), wobble = 출렁이는 윤곽 */
+export interface BrainCell { base: Pt[]; outline: Pt[]; wobble: (swell: (e: number) => number) => Pt[] }
+/**
+ * 영역마다 그림 좌표의 칸(머리 원 안). 칸들은 머리 원보다 혹 높이만큼 작은 원을 나누고, 그 원에 닿은 변은 혹으로 밖으로 부푼다 —
+ * 혹 꼭대기가 머리 원(× FILL) 안이다
+ */
+export function brainCells(weights: number[], head: BrainFrame["head"]): (BrainCell | null)[] {
+  const R = head.r * FILL, rim = R * (1 - HUMP);
+  return jellyLayout(weights).map((c) => {
+    if (!c) return null;
+    const base = c.map(([x, y]): Pt => [head.x + x * rim, head.y + y * rim]);
+    const wobble = (swell: (e: number) => number) => jellyOutline(base, head, rim, R - rim, swell);
+    return { base, outline: wobble(() => 0.6), wobble };
+  });
 }
 const inside = (poly: Pt[], x: number, y: number) => {
-  const s = Math.sign(measure(poly).area);
-  return poly.every((a, i) => { const b = poly[(i + 1) % poly.length]; return s * ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])) >= 0; });
+  let hit = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], b = poly[j];
+    if (a[1] > y !== b[1] > y && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) hit = !hit;
+  }
+  return hit;
 };
-/** 그 점(그림 좌표)의 칸 번호. 없으면 −1 */
-export function cellAt(cells: (Pt[] | null)[], x: number, y: number): number {
-  return cells.findIndex((c) => !!c && inside(c, x, y));
+/** 그 점(그림 좌표)의 칸 번호: 그린 윤곽(혹까지) 안이면 그 칸, 칸 사이 틈이면 그 자리를 나눠 가진 칸. 없으면 −1 */
+export function cellAt(cells: (BrainCell | null)[], x: number, y: number): number {
+  const i = cells.findIndex((c) => !!c && inside(c.outline, x, y));
+  return i >= 0 ? i : cells.findIndex((c) => !!c && inside(c.base, x, y));
 }
 
+/** 2차 곡선 p0 → p2(조절점 p1)의 점들. 양 끝은 뺀다 */
+function quad(out: Pt[], p0: Pt, p1: Pt, p2: Pt, n: number) {
+  for (let i = 1; i < n; i++) { const t = i / n, u = 1 - t; out.push([u * u * p0[0] + 2 * u * t * p1[0] + t * t * p2[0], u * u * p0[1] + 2 * u * t * p1[1] + t * t * p2[1]]); }
+}
 /**
- * 칸 하나의 젤리 윤곽: 안으로 d 만큼 줄이고(틈), 모서리를 크게 둥글리고, 변 가운데를 밖으로 살짝 부풀린다.
- * swell(변 번호) = 그 변이 부푸는 몫 0..1(출렁임). 부풂은 줄인 만큼을 넘지 않아 이웃 칸과 겹치지 않는다
+ * 칸 하나의 젤리 윤곽(점 목록): 안으로 줄이고(틈), 모서리를 크게 둥글리고, 칸끼리 맞댄 변은 가운데를 밖으로 살짝 부풀린다.
+ * 바깥 원(가운데 c, 반지름 rim)에 닿은 변은 둥근 혹들로 밖으로 hump 까지 부푼다 — 전체가 원이 아니라 몽글몽글한 구름 모양이 되고,
+ * 혹은 양 끝에서 원에 붙어 시작해 칸과 칸이 만나는 곳이 뾰족하게 잘리지 않고 둥글게 파인다(사용자: 최종 모양이 원인 게 좀 그렇다).
+ * swell(변 번호) = 맞댄 변이 부푸는 몫 0..1(출렁임). 부풂은 줄인 만큼을 넘지 않고 혹은 제 각 안에서만 솟아 이웃 칸과 겹치지 않는다
  */
-function jellyPath(g: CanvasRenderingContext2D, cell: Pt[], d: number, swell: (e: number) => number) {
-  const s = Math.sign(measure(cell).area) || 1;
+function jellyOutline(cell: Pt[], c: { x: number; y: number }, rim: number, hump: number, swell: (e: number) => number): Pt[] {
+  const s = Math.sign(measure(cell).area) || 1, d = GAP / 2 + BULGE;
   // 변마다 안쪽 법선으로 d 만큼 민 선으로 자른다(작은 칸에서 변이 사라져도 된다). 다 사라지면 줄이지 않는다
   let poly = cell.reduce((p, a, i) => {
     const b = cell[(i + 1) % cell.length], len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = (-s * (b[1] - a[1])) / len, ny = (s * (b[0] - a[0])) / len;
@@ -115,20 +139,62 @@ function jellyPath(g: CanvasRenderingContext2D, cell: Pt[], d: number, swell: (e
   }, cell);
   if (poly.length < 3) poly = cell;
   const n = poly.length, corner = 0.4 * Math.sqrt(Math.abs(measure(poly).area));
-  const edge = (e: number) => {
-    const a = poly[e], b = poly[(e + 1) % n], len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1e-9, ux = (b[0] - a[0]) / len, uy = (b[1] - a[1]) / len, c = Math.min(corner, len / 2);
-    const rise = Math.min(BULGE, (len - 2 * c) * 0.12) * swell(e) * 2; // 조절점은 솟는 높이의 두 배
-    return { a: [a[0] + ux * c, a[1] + uy * c], b: [b[0] - ux * c, b[1] - uy * c], mid: [(a[0] + b[0]) / 2 + s * uy * rise, (a[1] + b[1]) / 2 - s * ux * rise], v: b };
+  const rad = (p: Pt) => Math.hypot(p[0] - c.x, p[1] - c.y), ang = (p: Pt) => Math.atan2(p[1] - c.y, p[0] - c.x);
+  // 바깥 원 위의 변(가운데가 원에 붙어 있다 — 원을 가로지르는 긴 변은 양 끝만 원 위다)
+  const onRim = (e: number) => { const a = poly[e], b = poly[(e + 1) % n]; return rad([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]) > 0.97 * (rim - d); };
+  /** 원 위를 a 에서 da 만큼 도는 혹들(r0 → r1 로 반지름을 잇는다). 혹마다 폭·높이가 조금씩 다르다(자리로 정한다 — 꽃처럼 고르지 않게) */
+  const humps = (out: Pt[], a: number, da: number, r0: number, r1: number) => {
+    const k = Math.max(1, Math.round(Math.abs(da) / LOBE)), wide = Array.from({ length: k }, (_, j) => 1 + 0.3 * Math.sin(1.9 * j + 3 * a)), sum = wide.reduce((p, q) => p + q, 0);
+    let f0 = 0;
+    wide.forEach((w, j) => {
+      const fw = w / sum, h = hump * Math.min(1, (Math.abs(da) * fw) / LOBE) * (0.8 + 0.2 * Math.sin(2.3 * j + a));
+      for (let i = j ? 1 : 0; i <= 12; i++) {
+        const f = f0 + (fw * i) / 12, r = r0 + (r1 - r0) * f + h * Math.sin((Math.PI * i) / 12) ** 1.5;
+        out.push([c.x + r * Math.cos(a + da * f), c.y + r * Math.sin(a + da * f)]);
+      }
+      f0 += fw;
+    });
   };
-  g.beginPath();
-  const first = edge(0);
-  g.moveTo(first.a[0], first.a[1]);
-  for (let e = 0; e < n; e++) {
-    const { b, mid, v } = edge(e), next = edge((e + 1) % n);
-    g.quadraticCurveTo(mid[0], mid[1], b[0], b[1]);
-    g.quadraticCurveTo(v[0], v[1], next.a[0], next.a[1]);
+  const start = Array.from({ length: n }, (_, e) => e).find((e) => onRim(e) !== onRim((e + n - 1) % n));
+  if (start === undefined) {
+    const out: Pt[] = [];
+    if (onRim(0)) { humps(out, -Math.PI / 2, 2 * Math.PI, rad(poly[0]), rad(poly[0])); out.pop(); return out; } // 칸 하나가 원 전체
+    return ring(poly.map((a, e) => ({ a, b: poly[(e + 1) % n], arc: false })));
   }
-  g.closePath();
+  // 변을 차례로: 맞댄 변은 하나씩, 원 위의 변은 이어진 것끼리 한 호로
+  const segs: { a: Pt; b: Pt; arc: boolean }[] = [];
+  for (let i = 0; i < n; i++) {
+    const e = (start + i) % n, a = poly[e], b = poly[(e + 1) % n], last = segs[segs.length - 1];
+    if (onRim(e) && last?.arc && i > 0) last.b = b; else segs.push({ a, b, arc: onRim(e) });
+  }
+  return ring(segs);
+
+  function ring(list: { a: Pt; b: Pt; arc: boolean }[]): Pt[] {
+    const dir = s; // 다각형이 도는 쪽 = 호가 도는 쪽
+    const turn = (g: { a: Pt; b: Pt }) => { const t = (dir * (ang(g.b) - ang(g.a))) % (2 * Math.PI); return dir * (t <= 0 ? t + 2 * Math.PI : t); };
+    const len = (g: { a: Pt; b: Pt; arc: boolean }) => (g.arc ? Math.abs(turn(g)) * rad(g.a) : Math.hypot(g.b[0] - g.a[0], g.b[1] - g.a[1])) || 1e-9;
+    const m = list.length, cut = list.map((g, k) => Math.min(corner, len(g) / 2, len(list[(k + 1) % m]) / 2)); // k 번째 변의 끝 모서리에서 깎는 길이
+    const out: Pt[] = [], marks: [number, number, number][] = [];
+    list.forEach((g, k) => {
+      const c0 = cut[(k + m - 1) % m], c1 = cut[k], L = len(g), from = out.length;
+      if (g.arc) {
+        const da = turn(g), r0 = rad(g.a), r1 = rad(g.b), f0 = c0 / L, f1 = 1 - c1 / L;
+        humps(out, ang(g.a) + da * f0, da * (f1 - f0), r0 + (r1 - r0) * f0, r0 + (r1 - r0) * f1);
+      } else {
+        const ux = (g.b[0] - g.a[0]) / L, uy = (g.b[1] - g.a[1]) / L, A: Pt = [g.a[0] + ux * c0, g.a[1] + uy * c0], B: Pt = [g.b[0] - ux * c1, g.b[1] - uy * c1];
+        const rise = Math.min(BULGE, (L - c0 - c1) * 0.12) * swell(k) * 2; // 조절점은 솟는 높이의 두 배
+        out.push(A); quad(out, A, [(g.a[0] + g.b[0]) / 2 + s * uy * rise, (g.a[1] + g.b[1]) / 2 - s * ux * rise], B, 8); out.push(B);
+      }
+      marks.push([from, out.length - 1, k]); // 이 변의 처음·끝 점 번호
+    });
+    // 모서리: 변의 끝에서 다음 변의 처음으로 둥글게(조절점 = 모서리). 뒤에서부터 끼운다 — 번호가 안 밀리게
+    for (let i = marks.length - 1; i >= 0; i--) {
+      const [, end, k] = marks[i], next = out[marks[(i + 1) % marks.length][0]], add: Pt[] = [];
+      quad(add, out[end], list[k].b, next, 6);
+      out.splice(end + 1, 0, ...add);
+    }
+    return out;
+  }
 }
 
 /** oklch → #rrggbb(캔버스·옛 웹뷰도 같은 색으로 칠하게) */
@@ -166,7 +232,7 @@ export function regionColor(r: { id: string; kind?: string }): string {
 /** 그림 한 장. scale = 그림 좌표 1 이 캔버스 px 몇인지, px = 화면 1px 이 캔버스 px 몇인지(선 굵기를 화면 기준으로), t = 출렁임 시각(초) */
 function paint(g: CanvasRenderingContext2D, o: {
   scale: number; px: number; sil: HTMLCanvasElement | null; t: number;
-  shown: { r: BrainRegionView; c: Pt[]; i: number }[]; picked: string | null;
+  shown: { r: BrainRegionView; c: BrainCell; i: number }[]; picked: string | null;
 }) {
   const { scale, px } = o, lw = (n: number) => (n * px) / scale;
   g.setTransform(1, 0, 0, 1, 0, 0);
@@ -176,10 +242,12 @@ function paint(g: CanvasRenderingContext2D, o: {
   g.lineJoin = "round";
   // 고른 칸은 맨 나중에(조금 커져 이웃 위로 올라온다)
   for (const { r, c, i } of [...o.shown].sort((p, q) => +(p.r.id === o.picked) - +(q.r.id === o.picked))) {
-    const on = o.picked === r.id, m = measure(c), ys = c.map((p) => p[1]), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const on = o.picked === r.id, m = measure(c.outline), ys = c.outline.map((p) => p[1]), y0 = Math.min(...ys), y1 = Math.max(...ys);
     g.save();
     if (on) { g.translate(m.cx, m.cy); g.scale(1.05, 1.05); g.translate(-m.cx, -m.cy); }
-    jellyPath(g, c, GAP / 2 + BULGE, (e) => 0.6 + 0.4 * Math.sin(o.t * 1.1 + i * 2.1 + e * 1.7));
+    g.beginPath();
+    c.wobble((e) => 0.6 + 0.4 * Math.sin(o.t * 1.1 + i * 2.1 + e * 1.7)).forEach((p, k) => (k ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])));
+    g.closePath();
     if (on) { g.strokeStyle = "#2b2230"; g.lineWidth = lw(5.5); g.stroke(); g.strokeStyle = "#fff"; g.lineWidth = lw(3); g.stroke(); }
     g.fillStyle = regionColor(r); g.fill();
     // 반질한 느낌: 위쪽에 옅은 빛, 아래쪽에 옅은 그늘
@@ -235,7 +303,7 @@ export function NekoBrain({ regions, picked, onPick, appearance }: {
   useEffect(() => {
     const cv = ref.current;
     if (!cv) return;
-    const shown = regions.map((r, i) => ({ r, c: cells[i], i })).filter((x): x is { r: BrainRegionView; c: Pt[]; i: number } => !!x.c);
+    const shown = regions.map((r, i) => ({ r, c: cells[i], i })).filter((x): x is { r: BrainRegionView; c: BrainCell; i: number } => !!x.c);
     // 실루엣은 크기·색이 바뀔 때만 다시 칠한다(출렁일 때마다 큰 그림을 줄이지 않게)
     let sil: HTMLCanvasElement | null = null, silKey = "";
     const draw = (t = 0) => {
