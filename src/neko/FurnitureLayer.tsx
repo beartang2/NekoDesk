@@ -68,7 +68,7 @@ export function FurnitureLayer({ place, still = false, onMenu }: {
     for (const p of placed) {
       if (held.has(p.f.id)) continue;
       drawFurniture(g, p.f.kind, p.x, floorY, S, {
-        slotW: p.slotW, on: !!p.f.lamp, accent, edge: 4 * dpr, shape: p.f.shape,
+        slotW: p.slotW, on: !!p.f.lamp, accent, shape: p.f.shape,
         layer: "all", shadow: dark ? "rgba(0, 0, 0, 0.32)" : "rgba(20, 14, 24, 0.18)",
       });
     }

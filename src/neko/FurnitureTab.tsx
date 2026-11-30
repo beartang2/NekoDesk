@@ -24,7 +24,7 @@ export function FurnitureThumb({ item, size = 64 }: { item: FurnitureItem; size?
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, size, size);
     const b = furnitureBox(item.kind, 1), S = (size * 0.82) / Math.max(b.w, b.h);
-    drawFurniture(g, item.kind, size / 2, size / 2 + (b.h * S) / 2, S, { accent, edge: 3 * dpr, shadow: null });
+    drawFurniture(g, item.kind, size / 2, size / 2 + (b.h * S) / 2, S, { accent, shadow: null });
   }, [item.kind, item.shape, size, dpr, accent]);
   if (item.shape) return <GiftThumb shape={item.shape} size={size} />;
   return <canvas ref={ref} width={size * dpr} height={size * dpr} style={{ width: size, height: size }} aria-hidden />;
@@ -97,7 +97,7 @@ function FurnitureSlots({ f, at, done }: { f: FurnitureItem; at: Room; done: () 
     g.clearRect(0, 0, W, H);
     slots.forEach((s, i) => {
       const o = owner(i);
-      if (o) drawFurniture(g, o.kind, s.x, floorY, S, { slotW: s.w, accent, on: !!o.lamp, edge: 3 * dpr, layer: "all", shape: o.shape }); // 자유 가구는 제 모양
+      if (o) drawFurniture(g, o.kind, s.x, floorY, S, { slotW: s.w, accent, on: !!o.lamp, layer: "all", shape: o.shape }); // 자유 가구는 제 모양
     });
   });
   const pick = (i: number) => { void useNekoFurniture.getState().place(f.id, at, i); done(); };

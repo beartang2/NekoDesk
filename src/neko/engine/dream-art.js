@@ -4,7 +4,7 @@
  * 글자는 넣지 않는다(예시 글귀 없음). 꿈 내용·언제 뜨는지는 엔진(집사)이 정하고, 이 모듈은 그리기만 한다.
  * 움직임은 아주 느린 둥실(t)과 나타나기(k)뿐 — 잘 때 프레임(15fps)에서도 비용이 거의 없다.
  */
-import { drawShape, shapeBounds } from "./gift-shape.js";
+import { drawShape, edgeBlur, shapeBounds } from "./gift-shape.js";
 import { drawFurniture, furnitureBox } from "./furniture-art.js";
 
 /** 구름 반지름(무대 배율 S 기준)과 아주 작은 무대에서의 하한(px) — 폰 세로 거실(S 0.35)에서도 그림이 보이게 */
@@ -34,7 +34,7 @@ function cloudPath(g, cx, cy, r) {
 /**
  * 꿈 말풍선을 그린다. hx·hy = 머리 가운데(무대 px), S = 무대 배율.
  * o: face(±1, 바라보는 쪽) · k(0~1 나타나기 — 점 하나, 점 둘, 구름 순, 사라질 땐 거꾸로) · t(초, 아주 느린 둥실; 동작 줄이기면 0) ·
- *    dark(다크 테마) · W·H(무대 크기, 구름을 안으로) · edge(가장자리 그림자 흐림 px, DPR 반영) ·
+ *    dark(다크 테마) · W·H(무대 크기, 구름을 안으로) ·
  *    content: { shape }(gift-shape 모양) 또는 { furniture: kind, accent }(가구 그림). 없으면 빈 구름
  */
 export function drawDream(g, hx, hy, S, o = {}) {
@@ -68,14 +68,14 @@ export function drawDream(g, hx, hy, S, o = {}) {
 function drawContent(g, cx, cy, r, o) {
   const c = o.content;
   if (!c) return;
-  const bw = r * 1.6, bh = r * 1.2, edge = o.edge ?? 3;
+  const bw = r * 1.6, bh = r * 1.2;
   if (c.shape && Array.isArray(c.shape.parts)) {
     const b = shapeBounds(c.shape), u = Math.min(bw / b.w, bh / b.h);
-    drawShape(g, c.shape, cx - ((b.x0 + b.x1) / 2) * u, cy + (b.h * u) / 2, u, edge);
+    drawShape(g, c.shape, cx - ((b.x0 + b.x1) / 2) * u, cy + (b.h * u) / 2, u, edgeBlur(g, Math.max(b.w, b.h) * u));
   } else if (c.furniture) {
     const one = furnitureBox(c.furniture, 1);
     if (!one.w) return;
     const s = Math.min(bw / one.w, bh / one.h);
-    drawFurniture(g, c.furniture, cx, cy + (one.h * s) / 2, s, { accent: c.accent, edge, shadow: null, layer: "all" });
+    drawFurniture(g, c.furniture, cx, cy + (one.h * s) / 2, s, { accent: c.accent, shadow: null, layer: "all" });
   }
 }

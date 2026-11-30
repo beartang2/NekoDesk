@@ -161,9 +161,11 @@ function partPath(ctx, p) {
     ctx.lineTo(q[q.length - 1][0], q[q.length - 1][1]);
   }
 }
-function paintPart(ctx, p, fill) {
+/** min = 캔버스 1px 이 몇 칸인지: 그보다 가는 선·작은 점은 1px 로 올린다(작게 그리면 1px 이 안 돼 흐릿하게 번졌다) */
+function paintPart(ctx, p, fill, min = 0) {
+  if (p.t === "dot" && p.r < min / 2) p = { ...p, r: min / 2 };
   partPath(ctx, p);
-  if (p.t === "line") { ctx.lineWidth = p.w; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = fill; ctx.stroke(); }
+  if (p.t === "line") { ctx.lineWidth = Math.max(p.w, min); ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = fill; ctx.stroke(); }
   else { ctx.fillStyle = fill; ctx.fill(); }
 }
 
@@ -188,12 +190,23 @@ export function onShapeImage(fn) { imgSubs.add(fn); return () => imgSubs.delete(
 export function primeShapeImage(src, source) { IMGS.set(src, { el: source, ok: true }); }
 
 /**
- * (x, bottom) 에 모양을 그린다. unit = 한 칸의 px, edge = 가장자리 그림자 흐림(0 이면 없음).
+ * 가장자리 그림자 흐림(캔버스 px): 그린 크기(긴 변 size — 지금 변환의 좌표)의 3%, 1~5 로 묶고 변환 배율(DPR·뿅·미리보기 축소)을 곱한다.
+ * 예전엔 그리는 곳마다 크기와 상관없는 고정 px(4·3·7 × DPR, 엔진이 그리는 가구는 DPR 도 빠졌다)이라 작게 그린 것(작은 선물·썸네일·
+ * 물고 있는 것)만 뿌옇고 큰 가구는 또렷했다(사용자: 가구랑 물건들마다 선명도가 다르다). k = 세기(든 것은 더 흐리게)
+ */
+export function edgeBlur(ctx, size, k = 1) {
+  const m = ctx.getTransform ? ctx.getTransform() : null;
+  return k * Math.min(5, Math.max(1, 0.03 * size)) * (m ? Math.hypot(m.a, m.b) : 1);
+}
+
+/**
+ * (x, bottom) 에 모양을 그린다. unit = 한 칸의 px, edge = 가장자리 그림자 흐림(캔버스 px — edgeBlur 로 정한다, 0 이면 없음).
  * 면은 위가 밝고 아래가 살짝 어두운 입체로 — 고양이 털처럼 선 없이 덩어리로 읽히게. 선·점은 고른 색 그대로.
  */
 export function drawShape(ctx, shape, x, bottom, unit, edge = 0) {
   ctx.save();
   ctx.translate(x, bottom); ctx.scale(unit, unit);
+  const m = ctx.getTransform ? ctx.getTransform() : null, min = m ? 1 / (Math.hypot(m.a, m.b) || 1) : 0;
   // 스스로 빛나는 물건(glow): 둘레에 은은한 빛무리. 멈춘 그림이라 프레임마다 다시 그려도 깜빡이지 않는다
   if (shape.glow) {
     const b = shapeBounds(shape), cx = (b.x0 + b.x1) / 2, cy = -b.h / 2, r = Math.max(b.w, b.h) * 0.85, rgb = mixRgb(rgbFor(shape.glow), WHITE, 0.25);
@@ -202,15 +215,15 @@ export function drawShape(ctx, shape, x, bottom, unit, edge = 0) {
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
   }
   // 고양이처럼 아주 옅은 그림자로 가장자리만 띄운다(선 없이도 흰 물건이 밝은 바닥에 묻히지 않게).
-  // 실루엣을 먼저 한 번 칠해 그림자를 바깥에만 두고, 도형은 그 위에 그림자 없이 칠한다. edge = 흐림(px, DPR 반영)
+  // 실루엣을 먼저 한 번 칠해 그림자를 바깥에만 두고, 도형은 그 위에 그림자 없이 칠한다
   if (edge > 0) {
     ctx.save(); ctx.shadowColor = "rgba(40, 28, 48, 0.32)"; ctx.shadowBlur = edge;
-    for (const p of shape.parts) paintPart(ctx, p, GIFT_PALETTE.gray);
+    for (const p of shape.parts) paintPart(ctx, p, GIFT_PALETTE.gray, min);
     ctx.restore();
   }
   for (const p of shape.parts) {
     const rgb = rgbFor(p.c);
-    if (p.t === "line" || p.t === "dot") { paintPart(ctx, p, css(rgb)); continue; }
+    if (p.t === "line" || p.t === "dot") { paintPart(ctx, p, css(rgb), min); continue; }
     const [, y0, , y1] = partBox(p), g = ctx.createLinearGradient(0, y0, 0, y1);
     g.addColorStop(0, css(mixRgb(rgb, WHITE, 0.3)));
     g.addColorStop(0.45, css(rgb));

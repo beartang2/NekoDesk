@@ -5,7 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { AlertDialog } from "radix-ui";
 import { Trash2 } from "lucide-react";
-import { drawShape, onShapeImage, shapeBounds, type GiftShape } from "./engine/gift-shape";
+import { drawShape, edgeBlur, onShapeImage, shapeBounds, type GiftShape } from "./engine/gift-shape";
 import { SCALE_MAX, SCALE_MIN } from "./engine/decor-draw";
 import { PLACE_NAME, scaleCapped, useNekoGifts, type NekoGift } from "./gifts";
 import type { NekoPlacement } from "./nekoStore";
@@ -19,9 +19,9 @@ import "../components/Update.css"; // 확인 창은 새 버전 창과 같은 모
 import "./NekoGiftBox.css";
 
 /** 선물 그림을 size 칸 가운데에(칸의 78%). 무대와 같은 그리기 함수(drawShape)라 그림체가 같다 */
-function drawThumb(ctx: CanvasRenderingContext2D, shape: GiftShape, size: number, edge: number) {
+function drawThumb(ctx: CanvasRenderingContext2D, shape: GiftShape, size: number) {
   const b = shapeBounds(shape), u = (size * 0.78) / Math.max(b.w, b.h);
-  drawShape(ctx, shape, size / 2 - ((b.x0 + b.x1) / 2) * u, size / 2 + (b.h * u) / 2, u, edge);
+  drawShape(ctx, shape, size / 2 - ((b.x0 + b.x1) / 2) * u, size / 2 + (b.h * u) / 2, u, edgeBlur(ctx, Math.max(b.w, b.h) * u));
 }
 
 /** 선물을 끌 때 커서에 붙는 그림(PNG data URL, 1배 — 끄는 잠깐이라 레티나 선명함은 뺐다) */
@@ -29,7 +29,7 @@ function giftPng(shape: GiftShape, size = 72): string {
   const c = document.createElement("canvas");
   c.width = c.height = size;
   const ctx = c.getContext("2d");
-  if (ctx) drawThumb(ctx, shape, size, 3);
+  if (ctx) drawThumb(ctx, shape, size);
   return c.toDataURL("image/png");
 }
 
@@ -45,7 +45,7 @@ export function GiftThumb({ shape, size = 56 }: { shape: GiftShape; size?: numbe
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, size, size);
-    drawThumb(ctx, shape, size, 3 * dpr);
+    drawThumb(ctx, shape, size);
   }, [shape, size, dpr, loaded]);
   return <canvas ref={ref} width={size * dpr} height={size * dpr} style={{ width: size, height: size }} aria-hidden />;
 }

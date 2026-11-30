@@ -97,7 +97,7 @@
   - 바닥엔 고양이와 같은 타원 그림자를 깐다.
 - **한 곳에 모은다**: `src/neko/engine/furniture-art.js` 에 둔다. 엔진·정지 그림 층·선물함 칸이 같이 쓴다.
   - `FURNITURE_ART[kind]`: 모양, 기준 키(고양이 키 단위), 올라앉는 면 목록(`surfaces`).
-  - `drawFurniture(g, kind, x, bottom, S, { on, accent, spin, edge })`
+  - `drawFurniture(g, kind, x, bottom, S, { on, accent, spin })` — 가장자리 그림자 흐림은 그린 크기를 따른다(gift-shape `edgeBlur`: 긴 변의 3%, 1~5px × 변환 배율). 선물·썸네일·물고 있는 것도 같은 규칙
   - `furnitureBox(kind, S)`: 그린 칸.
 - **다섯 가구**(기준 키는 §7)
 

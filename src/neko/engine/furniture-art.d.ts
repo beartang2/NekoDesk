@@ -29,5 +29,5 @@ export function drawFurniture(
   bottom: number,
   S: number,
   /** shape·front = 자유 가구만(모양, 앞 겹에 다시 그릴 도형 번호) */
-  o?: { on?: boolean; accent?: string; spin?: number; edge?: number; layer?: "back" | "front" | "all"; slotW?: number; shadow?: string | null; shape?: unknown; front?: number[] },
+  o?: { on?: boolean; accent?: string; spin?: number; layer?: "back" | "front" | "all"; slotW?: number; shadow?: string | null; shape?: unknown; front?: number[] },
 ): void;

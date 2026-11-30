@@ -3,7 +3,7 @@
  * 그림체는 선물과 같다(gift-shape drawShape: 선 없이 면, 위 밝게·아래 INK, 옅은 가장자리 그림자). 모양 좌표는 바닥 가운데가 (0,0),
  * 위가 음수인 칸 단위이고, 기준 키(고양이 키 100·S 단위)에 맞춰 키운다. 크기는 고양이를 따라 S 로 줄고 는다(폰 70% 도 그대로).
  */
-import { drawShape } from "./gift-shape.js";
+import { drawShape, edgeBlur } from "./gift-shape.js";
 
 /** 고양이 키(S 단위) — decor-draw CAT_H 와 같다 */
 const CAT = 100;
@@ -205,13 +205,13 @@ const toneOf = (accent, k, dflt) => accentTone(accent, TONE[k][0], TONE[k][1]) |
 
 /**
  * 가구 하나를 (x, bottom) 에 그린다. S = 무대 배율.
- * o: on(조명 켜짐) · accent(포인트 색 #rrggbb — 캣타워 방석·캣휠 발바닥·소파 천·상자 테이프가 그 계열) · spin(캣휠 각, 라디안) · edge(가장자리 그림자 흐림 px, DPR 반영) ·
+ * o: on(조명 켜짐) · accent(포인트 색 #rrggbb — 캣타워 방석·캣휠 발바닥·소파 천·상자 테이프가 그 계열) · spin(캣휠 각, 라디안) ·
  *    layer("back"·"front"·"all" — 상자·캣휠은 두 겹(고양이가 안에 들면 그 사이에), 나머지는 back 이 전부·front 는 없음) ·
  *    slotW(칸 폭, 칸 맞춤) · shadow(바닥 그림자 색)
  */
 export function drawFurniture(g, kind, x, bottom, S, o = {}) {
   if (!FURNITURE_ART[kind] && kind !== "free") return;
-  const { u, w } = furnitureBox(kind, S, o.slotW, o.shape), layer = o.layer || "all", edge = o.edge ?? 4;
+  const box = furnitureBox(kind, S, o.slotW, o.shape), { u, w } = box, layer = o.layer || "all", edge = edgeBlur(g, Math.max(box.w, box.h)); // 가장자리 그림자: 그린 크기를 따른다
   if (kind === "free" && !u) return;
   const back = layer !== "front", front = layer !== "back";
   if (back && o.shadow !== null) { // 고양이와 같은 바닥 그림자

@@ -5,7 +5,7 @@
  * geom = { W, floorY, S }: 무대 폭(px)·바닥 y(px)·배율. 자리는 비율이다 — 바닥: u = 양끝 여백을 뺀 폭 비율,
  * 벽: u 와 v = 바닥 위 쓸 수 있는 높이 비율(0~1).
  */
-import { validateShape, shapeBounds, shapeTop, drawShape } from "./gift-shape.js";
+import { validateShape, shapeBounds, shapeTop, drawShape, edgeBlur } from "./gift-shape.js";
 import { roomWindows, windowBox } from "./room-window.js";
 
 export const DECOR_SIZE = 96;  // 한 변(S 단위). 32 → 64 → 96: 사용자가 두 번 키웠다(아직 작다). 배율 0.5~3 은 이 기준
@@ -162,6 +162,7 @@ export function throwVel(vx, vy, bottom, h, g) {
 export const clampDrag = (h, g, x, bottom) => [clamp(x, decorM(g.S), g.W - decorM(g.S)), clamp(bottom, h + 10 * g.S, g.floorY)];
 /** 끌어 들어 올린 모양: 조금 크고 가장자리 그림자가 더 흐리다. 바닥 가까이면 바닥 그림자 */
 const LIFT = 1.08;
+export const LIFT_EDGE = 1.75;
 const liftedOnFloor = (bottom, g) => g.floorY - bottom < WALL_GAP * g.S;
 /** 무대의 한 점(물건 가운데 x, 바닥 y) → 자리(면·비율). 바닥 가까이면 바닥, 높이 띄우면 벽 */
 export function spotOf(x, bottom, h, g) {
@@ -175,7 +176,7 @@ export function spotOf(x, bottom, h, g) {
 
 /**
  * 물건 하나를 g 에 그린다. L = { bd, u, w, h, x, bottom, onFloor }(decorDims + 자리).
- * o: shadow 색, sc 뿅 배율 [x, y], rot 구르기, wob 흔들림, edge 가장자리 그림자(px), dark 아님
+ * o: shadow 색, sc 뿅 배율 [x, y], rot 구르기, wob 흔들림, edge 가장자리 그림자 세기(기본 1, 든 것은 LIFT_EDGE — 흐림은 그린 크기를 따른다: edgeBlur)
  */
 export function paintDecor(g, shape, L, geom, o = {}) {
   const { bd, u, h, x, bottom, onFloor } = L, S = geom.S, sc = o.sc || [1, 1];
@@ -191,7 +192,7 @@ export function paintDecor(g, shape, L, geom, o = {}) {
   g.translate(x, bottom - h / 2); g.rotate(o.rot || 0); g.translate(-x, -(bottom - h / 2));
   g.translate(x, bottom); g.rotate(o.wob || 0); g.translate(-x, -bottom);
   // 바닥에 누운 액자(lie): 칸(L.w·L.h)은 가로세로가 바뀐 것 — 그림은 칸 가운데에 두고 돌린다(o.rot ±90°)
-  drawShape(g, shape, x - ((bd.x0 + bd.x1) / 2) * u, L.lie ? bottom - h / 2 + L.h0 / 2 : bottom, u, o.edge ?? 4);
+  drawShape(g, shape, x - ((bd.x0 + bd.x1) / 2) * u, L.lie ? bottom - h / 2 + L.h0 / 2 : bottom, u, edgeBlur(g, Math.max(L.w, L.h), o.edge ?? 1));
   g.restore();
   // 벽에 건 것: 그린 모양의 맨 위 가장자리에 작은 압정. h(칸)는 회전한 네모·타원을 넉넉히 잡아 실제보다 높다.
   // pin false = 벽 높이로 들었지만 걸리지 않는 것(방·거실의 액자 아닌 물건 — 놓으면 떨어진다, 0.1.24)
@@ -243,7 +244,7 @@ export function drawDecor(canvas, items, { W, H, floorY, scale, tops, dpr = 1, d
   const shadow = dark ? "rgba(0, 0, 0, 0.32)" : "rgba(20, 14, 24, 0.18)";
   const all = layoutAll(items, geom, drag).filter((o) => !only || (!!o.wall && !o.lifted && !o.fly) === (only === "wall"));
   for (const it of [...all.filter((o) => !o.lifted && !o.fly), ...all.filter((o) => o.lifted || o.fly)]) {
-    paintDecor(g, it.shape, it.L, geom, it.lifted ? { shadow, sc: [LIFT, LIFT], edge: 7 * dpr } : { shadow, edge: 4 * dpr, rot: it.rot });
+    paintDecor(g, it.shape, it.L, geom, it.lifted ? { shadow, sc: [LIFT, LIFT], edge: LIFT_EDGE } : { shadow, rot: it.rot });
   }
 }
 

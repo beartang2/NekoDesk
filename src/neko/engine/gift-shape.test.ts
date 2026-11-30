@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { DEFAULT_SHAPE, drawShape, shapeBounds, shapeTop, validateShape } from "./gift-shape.js";
+import { DEFAULT_SHAPE, drawShape, edgeBlur, shapeBounds, shapeTop, validateShape } from "./gift-shape.js";
 
 describe("validateShape", () => {
   it("멀쩡한 모양은 그대로 둔다", () => {
@@ -98,5 +98,18 @@ describe("shapeTop(벽 압정 자리)", () => {
     // 90° 돌린 네모는 가로가 세로가 된다
     const turned = validateShape({ v: 1, parts: [{ t: "rrect", x: 0, y: -13, w: 26, h: 10, rad: 1, rot: Math.PI / 2, c: "brown" }] });
     expect(shapeTop(turned)).toBeCloseTo(-26, 4);
+  });
+});
+
+describe("edgeBlur(가장자리 그림자 흐림)", () => {
+  const ctx = (k: number) => ({ getTransform: () => ({ a: k, b: 0 }) }) as unknown as CanvasRenderingContext2D;
+  it("그린 크기에 비례한다(3%, 1~5 로 묶음) — 작은 것만 뿌옇지 않게. 변환 배율(DPR)과 세기를 곱한다", () => {
+    expect(edgeBlur(ctx(1), 100)).toBeCloseTo(3);
+    expect(edgeBlur(ctx(1), 50) / 50).toBeCloseTo(edgeBlur(ctx(1), 100) / 100); // 같은 그림을 줄이면 흐림도 같이 준다
+    expect(edgeBlur(ctx(1), 10)).toBe(1);
+    expect(edgeBlur(ctx(1), 1000)).toBe(5);
+    expect(edgeBlur(ctx(2), 100)).toBeCloseTo(6);
+    expect(edgeBlur(ctx(2), 100, 1.75)).toBeCloseTo(10.5);
+    expect(edgeBlur({} as CanvasRenderingContext2D, 100)).toBeCloseTo(3); // 변환을 못 읽는 곳
   });
 });

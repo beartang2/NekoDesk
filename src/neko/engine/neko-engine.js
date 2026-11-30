@@ -13,7 +13,7 @@
  *  - 숨김·일시정지 때 멈춤, 프레임 제한(setMaxFps), 엔진 예외는 멈추고 "error" 이벤트
  * 설계: docs/neko-v26-integration.md
  */
-import { validateShape, shapeBounds, drawShape } from "./gift-shape.js";
+import { validateShape, shapeBounds, drawShape, edgeBlur } from "./gift-shape.js";
 import { MIX, mixable, mergePose } from "./activity-mix.js";
 import * as DD from "./decor-draw.js";
 import * as FA from "./furniture-art.js";
@@ -2390,7 +2390,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       return [w, h, (x, b) => ctx.drawImage(it.image, x - w / 2, b - h, w, h)];
     }
     const bd = shapeBounds(it.shape), u = (box * (it.k || 1)) / Math.max(bd.w, bd.h);
-    return [bd.w * u, bd.h * u, (x, b) => drawShape(ctx, it.shape, x - ((bd.x0 + bd.x1) / 2) * u, b, u, 4 * DPR)];
+    return [bd.w * u, bd.h * u, (x, b) => drawShape(ctx, it.shape, x - ((bd.x0 + bd.x1) / 2) * u, b, u, edgeBlur(ctx, Math.max(bd.w, bd.h) * u))];
   }
   /** 바닥에 내려 두는가(누워 잠·입 쓰는 활동) */
   const carryOnFloor = () => cat.lie.x > 0.5 || (cat.act && MOUTH_ACTS.has(cat.act.key));
@@ -2522,7 +2522,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function drawDecorItem(g, d, L) {
     const sc = popIn(time - d.t0).map((k) => k * (L.drag ? 1.08 : 1)); // 들어 올린 느낌
     const rot = L.lie ? (Math.sign(d.rot) || 1) * (Math.PI / 2) : d.rot; // 누운 액자는 떨어지며 돈 쪽으로 90°
-    DD.paintDecor(g, d.shape, L, geomNow(), { shadow: theme.shadow, sc, rot, wob: d.wob.x, edge: (L.drag ? 7 : 4) * DPR });
+    DD.paintDecor(g, d.shape, L, geomNow(), { shadow: theme.shadow, sc, rot, wob: d.wob.x, edge: L.drag ? DD.LIFT_EDGE : 1 });
   }
   /** 고양이 뒤에 그릴 물건들(front: 뒤에 숨기 동안 앞에 그릴 것은 빼고). 누르기 판정용 칸도 여기서 정한다.
    *  wall: 벽에 건 것만(true)·그 밖(false) — 벽 선물은 가구 뒤라 따로(onWall).
@@ -5000,7 +5000,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     drawCarry();
     if (wf || bf) ctx.restore();
     drawActFront();
-    if (dreamC && dreamV > 0.01) DR.drawDream(ctx, c.head.x, c.head.y, S, { face: c.face, k: dreamV, t: reduced.matches ? 0 : time, dark: themeDark, W, H, edge: 3 * DPR, content: dreamC });
+    if (dreamC && dreamV > 0.01) DR.drawDream(ctx, c.head.x, c.head.y, S, { face: c.face, k: dreamV, t: reduced.matches ? 0 : time, dark: themeDark, W, H, content: dreamC });
     drawDecor(ctx, true); // 뒤에 숨기: 고양이 앞에 오는 물건
     drawEffects();
     // 낚싯대 바구니·막대·실·장난감은 맨 위(사용자: 캣휠 뒤로 막대가 박혀 보였다) — 가구(정지 층·엔진 가구 앞 겹)·선물·고양이보다 앞.
@@ -5054,7 +5054,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     ctx.beginPath(); ctx.ellipse(x, floorY + 1 * S, 9 * S, 2.4 * S, 0, 0, TAU); ctx.fill(); ctx.restore();
     if (pop[0] <= 0.002 || pop[1] <= 0.002) return;
     ctx.save(); ctx.translate(x, floorY); ctx.scale(pop[0], pop[1]); ctx.translate(-x, -floorY);
-    drawShape(ctx, SIGN, x - ((bd.x0 + bd.x1) / 2) * u, floorY, u, 4 * DPR);
+    drawShape(ctx, SIGN, x - ((bd.x0 + bd.x1) / 2) * u, floorY, u, edgeBlur(ctx, Math.max(bd.w, bd.h) * u));
     if (AWAY.music) { // 음악을 듣다 나갔다: 팻말 위에 음표 하나
       const s = S * 1.1, nx = x + 13 * S, ny = floorY - (SIGN_H - 12) * S; // 판자 오른쪽 위에 걸터앉게
       ctx.fillStyle = ctx.strokeStyle = theme.accent; ctx.lineWidth = 1.6 * s; ctx.lineCap = "round";
