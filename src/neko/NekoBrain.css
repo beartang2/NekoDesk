@@ -1,4 +1,4 @@
-/* 네코의 머릿속 그림(NekoBrain, 캔버스). 폭에 맞춰 줄어든다 — 선 색은 글자 색(color)을 읽어 그린다 */
+/* 네코의 머릿속 그림(NekoBrain, 캔버스). 폭에 맞춰 줄어든다 — 글자 색(color)으로 바탕이 밝은지 어두운지 읽어 실루엣 밝기를 정한다 */
 .neko-brain {
   display: block;
   width: 100%;

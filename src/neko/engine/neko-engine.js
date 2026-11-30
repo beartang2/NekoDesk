@@ -36,6 +36,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   // 앱 안의 네코(사이드바·채팅 바 아래)는 이 옵션 없이 예전 그대로다.
   const WORLD = !!options.world;
   const STILL = !!options.still; // 정지 그림을 찍는 엔진: 떠다니는 음표를 안 띄운다(잘라 낼 때 그림에 섞인다)
+  const WHISKERS = options.whiskers !== false; // 실루엣을 뜨는 엔진(머릿속 그림)은 수염을 뺀다 — 가는 선이 모양에 점점이 낀다
   const DESKTOP = WORLD || options.transparent !== false;
   // 크기: "height" 면 무대 높이로(앱 패널), "stage" 면 시안 공식(폭·높이 중 작은 쪽)
   const SCALE_MODE = options.scaleMode || "height";
@@ -4893,7 +4894,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function drawFace() {
     const c = cat, xp = expression();
     // 수염: 털 색과 상관없이 같은 회색
-    whiskers();
+    if (WHISKERS) whiskers();
 
     const bk = c.smile.x;
     if (bk > 0.02) { // 볼터치: 가장자리가 털에 번지는 블러셔(웃는 눈과 같이 서서히)

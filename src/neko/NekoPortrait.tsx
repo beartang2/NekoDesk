@@ -23,43 +23,53 @@ const SETTLE_MS = 300;
 
 const memo = new Map<string, Promise<string>>();
 
-function keyOf(a: NekoAppearance, music = false): string {
-  return (music ? MUSIC_PREFIX : CACHE_PREFIX) + JSON.stringify(a);
-}
-
-/** 엔진으로 서 있는 네코를 그려, 몸과 발밑 그림자만 남게 잘라 PNG data URL 로 돌려준다. */
-export function nekoSnapshot(a: NekoAppearance, o: { music?: boolean } = {}): Promise<string> {
-  const music = !!o.music, prefix = music ? MUSIC_PREFIX : CACHE_PREFIX, key = keyOf(a, music);
+/** 외형별로 한 번만 만든다: 메모리 → localStorage → make. 같은 머리말의 옛 것은 지운다(외형을 바꿀 때마다 쌓이지 않게) */
+function cached(prefix: string, a: NekoAppearance, make: () => Promise<string>): Promise<string> {
+  const key = prefix + JSON.stringify(a);
   const hit = memo.get(key);
   if (hit) return hit;
   let stored: string | null = null;
   try { stored = localStorage.getItem(key); } catch { /* 저장소를 못 쓰면 매번 그린다 */ }
-  const job = stored ? Promise.resolve(stored) : draw(a, music).then((url) => {
+  const job = stored ? Promise.resolve(stored) : make().then((v) => {
     try {
-      // 외형을 바꿀 때마다 쌓이지 않게 옛 그림은 지운다
       for (const k of Object.keys(localStorage)) if (k.startsWith(prefix) && k !== key) localStorage.removeItem(k);
-      localStorage.setItem(key, url);
+      localStorage.setItem(key, v);
     } catch { /* 가득 찼으면 메모리에만 */ }
-    return url;
+    return v;
   });
   memo.set(key, job);
   job.catch(() => memo.delete(key));
   return job;
 }
 
-async function draw(a: NekoAppearance, music = false): Promise<string> {
+/** 엔진으로 서 있는 네코를 그려, 몸과 발밑 그림자만 남게 잘라 PNG data URL 로 돌려준다. */
+export function nekoSnapshot(a: NekoAppearance, o: { music?: boolean } = {}): Promise<string> {
+  return cached(o.music ? MUSIC_PREFIX : CACHE_PREFIX, a, () => draw(a, STAGE, !!o.music, (cv) => crop(cv)));
+}
+
+/** 네코 실루엣: 모양(알파)만 남긴 PNG 와 그 안의 머리 원(그림 px). 머릿속 그림(NekoBrain)이 단색으로 칠해 쓴다 */
+export interface NekoShape { url: string; w: number; h: number; head: { x: number; y: number; r: number } }
+const SHAPE_PREFIX = "neko_shape:";
+/** 실루엣은 크게 보여 줘서(폭 320) 엔진이 그릴 수 있는 가장 큰 크기로(배율 상한 1.4 = 무대 높이 350쯤), 폰(DPR 3)도 그대로 */
+const SHAPE_STAGE = { w: 420, h: 350, dpr: 3, whiskers: false };
+/** 서 있는 옆모습의 실루엣(외형이 키 — 한 번 그리고 캐시). 엔진은 찍고 바로 없앤다 */
+export function nekoShape(a: NekoAppearance): Promise<NekoShape> {
+  return cached(SHAPE_PREFIX, a, () => draw(a, SHAPE_STAGE, false, (cv, head) => shape(cv, head, cv.width / SHAPE_STAGE.w))).then((v) => JSON.parse(v) as NekoShape);
+}
+
+async function draw(a: NekoAppearance, stage: { w: number; h: number; dpr?: number; whiskers?: boolean }, music: boolean, take: (cv: HTMLCanvasElement, head: NekoShape["head"]) => string): Promise<string> {
   // 엔진은 캔버스의 화면 크기로 무대를 잡는다 — 화면 밖에 붙여 크기를 준다.
   const cv = document.createElement("canvas");
-  Object.assign(cv.style, { position: "fixed", left: "-10000px", top: "0", width: `${STAGE.w}px`, height: `${STAGE.h}px`, pointerEvents: "none" });
+  Object.assign(cv.style, { position: "fixed", left: "-10000px", top: "0", width: `${stage.w}px`, height: `${stage.h}px`, pointerEvents: "none" });
   document.body.appendChild(cv);
-  const neko = createNeko(cv, { transparent: true, scaleMode: "height", wander: false, maxDpr: 2, appearance: a, still: true });
+  const neko = createNeko(cv, { transparent: true, scaleMode: "height", wander: false, maxDpr: stage.dpr ?? 2, appearance: a, still: true, whiskers: stage.whiskers });
   try {
     if (music) neko.mix("music"); // 헤드폰을 낀 채(뿅 하고 씌워지는 동안 더 기다린다)
     await new Promise((r) => setTimeout(r, music ? SETTLE_MS + 500 : SETTLE_MS));
     // 창이 가려져 있으면 엔진이 그리지 않는다(document.hidden) — 한 번이라도 그려질 때까지 조금 더 기다린다.
     for (let i = 0; i < 30; i++) {
       neko.pause();
-      try { return crop(cv); } catch { neko.resume(); }
+      try { return take(cv, neko.head); } catch { neko.resume(); }
       await new Promise((r) => setTimeout(r, 100));
     }
     throw new Error("네코를 그리지 못했다");
@@ -69,11 +79,8 @@ async function draw(a: NekoAppearance, music = false): Promise<string> {
   }
 }
 
-/** 투명한 여백을 잘라 낸다(몸과 발밑 그림자만 남는다). */
-function crop(cv: HTMLCanvasElement): string {
-  const g = cv.getContext("2d")!;
-  const { width: w, height: h } = cv;
-  const px = g.getImageData(0, 0, w, h).data;
+/** 진한 픽셀(알파 > 160 — 발밑 그림자·가장자리 옅은 그림자는 그보다 옅다)의 테두리 상자 */
+function solidBox(px: Uint8ClampedArray, w: number, h: number) {
   let x0 = w, y0 = h, x1 = -1, y1 = -1;
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++)
@@ -84,12 +91,51 @@ function crop(cv: HTMLCanvasElement): string {
         if (y > y1) y1 = y;
       }
   if (x1 < 0) throw new Error("빈 그림");
+  return { x0, y0, x1, y1 };
+}
+
+/** 투명한 여백을 잘라 낸다(몸과 발밑 그림자만 남는다). */
+function crop(cv: HTMLCanvasElement): string {
+  const g = cv.getContext("2d")!;
+  const { width: w, height: h } = cv;
+  const { x0, y0, x1, y1 } = solidBox(g.getImageData(0, 0, w, h).data, w, h);
   // 정사각형으로 — 작은 칸에 넣을 때 가로세로 비가 늘 같게
   const side = Math.max(x1 - x0, y1 - y0) + 4;
   const out = document.createElement("canvas");
   out.width = out.height = side;
   out.getContext("2d")!.drawImage(cv, x0 - (side - (x1 - x0)) / 2, y0 - (side - (y1 - y0)) / 2, side, side, 0, 0, side, side);
   return out.toDataURL("image/png");
+}
+
+/**
+ * 모양만 남긴다: 색은 버리고 알파만, 몸에 딱 맞게 자른다. 엔진이 몸 둘레에 까는 옅은 그림자와 발밑 그림자(겹쳐도 알파 100 안쪽)는
+ * 0 이 되고 그 위의 몫만 펴서 몸은 255, 가장자리는 부드럽다.
+ * 머리 원 = 엔진이 아는 머리 가운데(head, 무대 px × k)에서 실루엣 밖으로 나가지 않는 가장 큰 원 — 귀·털 길이·몸집이 달라도 머리 안이다
+ */
+function shape(cv: HTMLCanvasElement, head: NekoShape["head"], k: number): string {
+  const g = cv.getContext("2d")!;
+  const { width: w, height: h } = cv;
+  const src = g.getImageData(0, 0, w, h).data;
+  const { x0, y0, x1, y1 } = solidBox(src, w, h);
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+  const out = document.createElement("canvas");
+  out.width = bw; out.height = bh;
+  const og = out.getContext("2d")!, img = og.createImageData(bw, bh);
+  for (let y = 0; y < bh; y++)
+    for (let x = 0; x < bw; x++)
+      img.data[(y * bw + x) * 4 + 3] = Math.max(0, Math.min(255, (src[((y + y0) * w + x + x0) * 4 + 3] - 120) * 1.9));
+  og.putImageData(img, 0, 0);
+  const hx = head.x * k, hy = head.y * k;
+  const solid = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && src[(Math.round(y) * w + Math.round(x)) * 4 + 3] > 160;
+  let r = head.r * k;
+  for (let i = 0; i < 48; i++) {
+    const c = Math.cos((i / 48) * Math.PI * 2), s = Math.sin((i / 48) * Math.PI * 2);
+    let d = 0;
+    while (d < r && solid(hx + c * d, hy + s * d)) d++;
+    r = Math.min(r, d);
+  }
+  if (r < 4) throw new Error("머리를 못 찾았다");
+  return JSON.stringify({ url: out.toDataURL("image/png"), w: bw, h: bh, head: { x: hx - x0, y: hy - y0, r } });
 }
 
 /** 지금 외형의 네코 그림. 그리는 동안(외형별 처음 한 번, 1초 안)은 빈 자리. */

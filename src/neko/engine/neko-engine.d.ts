@@ -159,6 +159,8 @@ export interface NekoOptions {
   wander?: boolean;
   /** 정지 그림을 찍는 엔진(지도 위 네코·초상): 떠다니는 음표를 안 띄운다 */
   still?: boolean;
+  /** 기본 true. false 면 수염을 안 그린다(실루엣을 뜰 때 — NekoPortrait nekoShape) */
+  whiskers?: boolean;
   appearance?: Partial<NekoAppearance>;
 }
 

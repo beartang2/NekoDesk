@@ -7,6 +7,7 @@ const invoke = vi.hoisted(() => vi.fn(async (cmd: string) => (cmd === "memory_li
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}), emit: vi.fn(), emitTo: vi.fn(async () => {}) }));
 vi.mock("../agent/neko-brain", () => ({ loadBrain: async () => ({ regions: [] }), loadThinkLog: async () => [] }));
+vi.mock("../neko/NekoPortrait", async (orig) => ({ ...(await orig<object>()), nekoShape: async () => { throw new Error("캔버스 없음"); } }));
 vi.mock("../neko/NekoSettingsSection", () => ({ NekoSettingsSection: () => null }));
 vi.mock("../neko/NekoDevSection", () => ({ NekoDevSection: () => null }));
 const platform = vi.hoisted(() => ({ IS_PHONE: false }));
