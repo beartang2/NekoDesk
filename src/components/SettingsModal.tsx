@@ -1560,7 +1560,7 @@ function SyncSection() {
   const [err, setErr] = useState("");
   const [ask, setAsk] = useState<SyncAsk | null>(null);
   const [matched, setMatched] = useState("");
-  // 지금 동기화 = 서버와 견주고 바로 주고받기(sync_reconcile 이 주고받기까지 한다 — 예전 '지금 동기화'·'다시 맞추기' 두 버튼을 하나로)
+  // 동기화 = 서버와 견주고 바로 주고받기(sync_reconcile 이 주고받기까지 한다 — 예전 '지금 동기화'·'다시 맞추기' 두 버튼을 하나로)
   const syncNow = () => run(async () => {
     const r = await syncApi.reconcile();
     const n = r.fetched + r.pushed + r.deleted;
@@ -1613,7 +1613,7 @@ function SyncSection() {
             {st.last_error ? ` · 동기화 실패: ${syncError(st.last_error)}` : ""}
           </p>
           <div className="settings-row">
-            <button className="settings-btn settings-btn--ghost" disabled={busy || !st.enabled} onClick={() => void syncNow()}>지금 동기화</button>
+            <button className="settings-btn settings-btn--ghost" disabled={busy || !st.enabled} onClick={() => void syncNow()}>동기화</button>
             <button className="settings-btn settings-btn--ghost" disabled={busy} onClick={() => void run(async () => setPairing(await syncApi.pairMake(hasClaude && withClaude)))}>
               연결 코드 만들기
             </button>
