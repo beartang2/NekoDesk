@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { decorBoxes, dragDecor, drawDecor, fallStep, hitDecorAt, rollStep, spotOf, throwVel, THROW_MIN, THROW_STILL, type DecorItem } from "./engine/decor-draw";
-import { onShapeImage } from "./engine/gift-shape";
+import { decorBoxes, dragDecor, drawDecor, fallStep, hitDecorAt, motionLoop, movingBoxes, rollStep, spotOf, throwVel, THROW_MIN, THROW_STILL, type DecorItem } from "./engine/decor-draw";
+import { hasMotion, motionNow, onShapeImage } from "./engine/gift-shape";
 import type { NekoDecorSpot } from "./engine/neko-engine";
 import { useKeepInside } from "./keepInside";
 import "./NekoScreen.css";
@@ -12,7 +12,8 @@ import "./NekoScreen.css";
  * 마당 선물 창(`neko-decor-<모니터 UUID>`, docs/neko-screen-mode.md §8-1): 모니터 하나를 덮고 그 모니터에 놓인 선물을
  * 그린다. 고양이가 어디 있든 같다 — 고양이 창은 한 층 위에 고양이만, 갖고 노는 동안 잡은 선물만 그린다.
  *
- * - 그림은 메인 창이 바뀔 때만 보낸다(`neko-decor-items`). 받을 때·끄는 동안만 그린다 — 계속 도는 그리기는 없다.
+ * - 그림은 메인 창이 바뀔 때만 보낸다(`neko-decor-items`). 받을 때·끄는 동안만 그린다. 움직이는 물건(shape 의 mv)이 놓여 있을 때만
+ *   그 물건 칸만 1초 20장쯤 다시 그린다(motionLoop·movingBoxes) — 없으면 계속 도는 그리기는 없다.
  * - 클릭: 그린 선물 칸을 Rust 에 알려 두면(`neko_decor_boxes`) 커서가 그 안일 때만 이 창이 받는다. 나머지는 뒤로 흘린다.
  * - 끌어 옮기기 → 메인 창 `neko-decor-move`. 끄는 중 커서가 다른 모니터면(Rust `neko-screen-elsewhere`) 놓을 때
  *   `neko-screen-put-on` 으로 그 모니터로. 우클릭 '정리' → `neko-screen-put`(선물함으로).
@@ -60,6 +61,7 @@ export function NekoDecorScreen() {
     let elsewhere: Elsewhere | null = null;
     let sent = "";
     const geom = (fr: DecorFrame) => ({ W: fr.W, floorY: fr.floorY, scale: fr.scale });
+    let stopMotion: (() => void) | null = null;
     const sOf = (fr: DecorFrame) => Math.min(1.4, Math.max(0.35, fr.scale)); // decor-draw geomOf 와 같은 묶음
     // 끄는 사이 고양이가 그 선물을 잡아(decorHeld) 목록에서 빠져도 놓을 때까지 손에 둔다
     const shown = (fr: DecorFrame) => (drag && !fr.items.some((d) => d.id === drag?.item.id) ? [...fr.items, drag.item] : fr.items);
@@ -78,8 +80,15 @@ export function NekoDecorScreen() {
     const draw = () => {
       if (!f || !ref.current) return;
       const lift = drag ? { id: drag.item.id, x: drag.x, bottom: drag.bottom } : fly ? { id: fly.id, x: fly.x, bottom: fly.bottom, fly: true, rot: fly.rot } : undefined;
-      drawDecor(ref.current, shown(f), { ...f, dpr: window.devicePixelRatio || 1, drag: lift });
+      drawDecor(ref.current, shown(f), { ...f, dpr: window.devicePixelRatio || 1, drag: lift, t: motionNow() });
       send();
+      // 움직이는 물건이 놓여 있는 동안만 그 칸을 계속 다시 그린다(끄거나 날아가는 동안은 위 그리기가 매 프레임 돈다)
+      if (f.items.some((d) => hasMotion(d.shape)) !== !!stopMotion) {
+        if (stopMotion) { stopMotion(); stopMotion = null; }
+        else stopMotion = motionLoop((t) => {
+          if (f && ref.current && !drag && !fly) drawDecor(ref.current, f.items, { ...f, dpr: window.devicePixelRatio || 1, t, dirty: movingBoxes(f.items, geom(f)) });
+        });
+      }
     };
     /** 메인 창이 다시 보내기 전에 바로 그려 둔다(놓은 자리로·치운 건 빼고) */
     const edit = (id: string, spot: NekoDecorSpot | null) => {
@@ -237,6 +246,7 @@ export function NekoDecorScreen() {
     requestAnimationFrame(() => requestAnimationFrame(() => void invoke("neko_screen_reveal").catch(() => {})));
     return () => {
       settleFly();
+      stopMotion?.();
       window.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);

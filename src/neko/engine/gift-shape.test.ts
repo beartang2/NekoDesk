@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { DEFAULT_SHAPE, drawShape, edgeBlur, shapeBounds, shapeTop, validateShape } from "./gift-shape.js";
+import { DEFAULT_SHAPE, drawShape, edgeBlur, hasMotion, shapeBounds, shapeTop, validateShape } from "./gift-shape.js";
 
 describe("validateShape", () => {
   it("멀쩡한 모양은 그대로 둔다", () => {
@@ -111,5 +111,63 @@ describe("edgeBlur(가장자리 그림자 흐림)", () => {
     expect(edgeBlur(ctx(2), 100)).toBeCloseTo(6);
     expect(edgeBlur(ctx(2), 100, 1.75)).toBeCloseTo(10.5);
     expect(edgeBlur({} as CanvasRenderingContext2D, 100)).toBeCloseTo(3); // 변환을 못 읽는 곳
+  });
+});
+
+describe("움직이는 도형(mv)", () => {
+  const body = { t: "rrect", x: 0, y: -8, w: 10, h: 14, rad: 2, rot: 0, c: "red" };
+  it("돌기·흔들기·통통과 축을 받는다. 축을 안 적으면 돌기는 도형 가운데, 흔들기는 도형 맨 위 가운데. 통통은 축이 없다", () => {
+    const s = validateShape({ parts: [body,
+      { t: "ellipse", x: 2, y: -20, rx: 6, ry: 2, c: "blue", mv: "spin", ax: 1, ay: -19 },
+      { t: "circle", x: 3, y: -10, r: 2, c: "blue", mv: "spin" },
+      { t: "line", pts: [[4, -30], [4, -22]], c: "gray", mv: "swing" },
+      { t: "dot", x: 1, y: -3, c: "white", mv: "bob", ax: 3, ay: -3 },
+    ] });
+    expect(s.parts[0]).not.toHaveProperty("mv");
+    expect(s.parts[1]).toMatchObject({ mv: "spin", ax: 1, ay: -19 });
+    expect(s.parts[2]).toMatchObject({ mv: "spin", ax: 3, ay: -10 });
+    expect(s.parts[3]).toMatchObject({ mv: "swing", ax: 4 });
+    expect(s.parts[3].ay).toBeCloseTo(-30.4); // 선 굵기 반만큼 위
+    expect(s.parts[4]).toEqual({ t: "dot", x: 1, y: -3, r: 1.2, c: "white", mv: "bob" });
+    expect(hasMotion(s)).toBe(true);
+    expect(validateShape(s)).toEqual(s); // 저장한 것을 다시 읽어도 그대로
+  });
+  it("잘못된 움직임은 버리고 도형은 그대로 그린다. 축은 칸 안으로 자른다. 움직임이 없는 모양은 예전과 똑같다", () => {
+    for (const mv of ["fly", "constructor", 3, null, {}, ["spin"]]) {
+      const s = validateShape({ parts: [{ ...body, mv, ax: 1, ay: -2 }] });
+      expect(s.parts).toEqual([body]);
+      expect(hasMotion(s)).toBe(false);
+    }
+    expect(validateShape({ parts: [{ ...body, mv: "spin", ax: 99, ay: 5 }] }).parts[0]).toMatchObject({ ax: 16, ay: 0 });
+    expect(validateShape({ parts: [{ ...body, mv: "spin", ax: "x" }] }).parts[0]).toMatchObject({ ax: 0, ay: -8 });
+    expect(validateShape({ parts: [body] })).toEqual({ v: 1, parts: [body] });
+    expect(hasMotion(null)).toBe(false);
+  });
+  it("도는 도형의 칸은 축 둘레로 쓸고 지나가는 원(크기 맞추기·누르기·압정 자리)", () => {
+    const s = validateShape({ parts: [{ t: "rrect", x: 6, y: -10, w: 4, h: 2, rad: 0, rot: 0, c: "red", mv: "spin", ax: 0, ay: -10 }] });
+    const b = shapeBounds(s), r = Math.hypot(6 + Math.hypot(4, 2) / 2, Math.hypot(4, 2) / 2);
+    expect(b.x0).toBeCloseTo(-r); expect(b.x1).toBeCloseTo(r);
+    expect(shapeTop(s)).toBeCloseTo(-10 - r);
+  });
+  it("시각을 주면 움직이는 도형만 움직이고(그림자 실루엣도 같이), 없으면 멈춘 그림", () => {
+    const log: string[] = [];
+    const grad = { addColorStop: () => {} };
+    const ctx = new Proxy({} as Record<string, unknown>, {
+      get: (_, k: string) => (k === "rotate" ? (a: number) => { log.push(`rotate ${a.toFixed(3)}`); }
+        : k === "translate" ? (x: number, y: number) => { log.push(`translate ${x.toFixed(2)} ${y.toFixed(2)}`); }
+        : k === "createLinearGradient" || k === "createRadialGradient" ? () => grad : k === "getTransform" ? () => ({ a: 1, b: 0 }) : () => {}),
+      set: () => true,
+    }) as unknown as CanvasRenderingContext2D;
+    const s = validateShape({ parts: [{ t: "circle", x: 0, y: -4, r: 4, c: "red" }, { t: "circle", x: 0, y: -12, r: 3, c: "blue", mv: "spin", ax: 0, ay: -10 }, { t: "circle", x: 5, y: -4, r: 2, c: "blue", mv: "bob" }] });
+    drawShape(ctx, s, 0, 0, 1, 2);
+    expect(log.filter((l) => l.startsWith("rotate"))).toEqual([]);
+    expect(log).toEqual(["translate 0.00 0.00"]); // 자리 잡기뿐
+    log.length = 0;
+    drawShape(ctx, s, 0, 0, 1, 2, 1); // 1초: 돌기는 4초에 한 바퀴 → 90°, 통통은 2초 주기의 꼭대기(1.4칸 위)
+    expect(log.filter((l) => l.startsWith("rotate"))).toEqual(["rotate 1.571", "rotate 1.571"]); // 그림자 실루엣 + 도형
+    expect(log.filter((l) => l === "translate 0.00 -1.40")).toHaveLength(2);
+    log.length = 0;
+    drawShape(ctx, s, 0, 0, 1, 0, 12); // 12초에 처음 모습으로 돌아온다(이어진다)
+    expect(log.filter((l) => l.startsWith("rotate")).map((l) => Math.abs(Math.sin(+l.split(" ")[1])) < 1e-3)).toEqual([true]);
   });
 });

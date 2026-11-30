@@ -1,6 +1,6 @@
 import { fetchCompletionMessage } from "./llm-client";
 import type { OpenAiToolSchema } from "./types";
-import { GIFT_COLORS, drawShape, shapeBounds, validateShape, type GiftShape } from "../neko/engine/gift-shape";
+import { GIFT_COLORS, MOVES, drawShape, shapeBounds, validateShape, type GiftShape } from "../neko/engine/gift-shape";
 import { PLAYS } from "../neko/gifts";
 
 /**
@@ -14,8 +14,11 @@ import { PLAYS } from "../neko/gifts";
  * 산책(walk.ts)과 선물 시험(GiftLab)이 같은 길을 쓴다.
  */
 
-/** 선물 모양 스키마. 그림체는 앱이 입히고 모델은 모양만. 가구 그리기(furniture-draw.ts)도 칸 설명만 바꿔 쓴다 */
-export const GIFT_SHAPE_SCHEMA = {
+/**
+ * 선물 모양 스키마. 그림체는 앱이 입히고 모델은 모양만. 가구 그리기(furniture-draw.ts)도 칸 설명만 바꿔 쓴다.
+ * moving: 도형마다 움직임(mv·축)을 적을 수 있게 — 선물만(가구는 정지 그림 층이라 안 움직인다). 종류와 적는 법만 준다(예시 물건 없이)
+ */
+const shapeSchema = (moving: boolean) => ({
   type: "object",
   description:
     "물건 모양. 32칸(가운데 x=0, 바닥 y=0, 위는 음수, 좌우 ±16). 도형 8~20개, 뒤에 적은 게 위에 그려진다. " +
@@ -33,13 +36,19 @@ export const GIFT_SHAPE_SCHEMA = {
           pts: { type: "array", items: { type: "array", items: { type: "number" } }, description: "poly(3~24)·line(2~12) 점 [x,y]" },
           round: { type: "number", description: "poly 꼭짓점 둥글기. 0 이면 뾰족(기본 1.2)" },
           c: { type: "string", enum: GIFT_COLORS },
+          ...(moving ? {
+            mv: { type: "string", enum: MOVES, description: "움직이는 도형에만 적는다. spin 축 둘레로 계속 돈다·swing 축에 매달려 좌우로 흔들린다·bob 위아래로 살짝 움직인다. 같은 축의 도형은 같이 움직인다" },
+            ax: { type: "number", description: "spin·swing 의 축 x" }, ay: { type: "number", description: "축 y" },
+          } : {}),
         },
         required: ["t", "c"],
       },
     },
   },
   required: ["parts"],
-};
+});
+export const GIFT_SHAPE_SCHEMA = shapeSchema(false);
+const MOVING_SHAPE_SCHEMA = shapeSchema(true);
 
 const DRAW_TOOL = {
   type: "function",
@@ -49,7 +58,7 @@ const DRAW_TOOL = {
     parameters: {
       type: "object",
       properties: {
-        gift_shape: GIFT_SHAPE_SCHEMA,
+        gift_shape: MOVING_SHAPE_SCHEMA,
         gift_size: {
           type: "string",
           enum: ["small", "medium", "large"],
@@ -72,7 +81,7 @@ const FIX_TOOL = {
   function: {
     name: "gift_shape_fix",
     description: "고친 물건 모양을 낸다",
-    parameters: { type: "object", properties: { gift_shape: GIFT_SHAPE_SCHEMA }, required: ["gift_shape"] },
+    parameters: { type: "object", properties: { gift_shape: MOVING_SHAPE_SCHEMA }, required: ["gift_shape"] },
   },
 } as OpenAiToolSchema;
 

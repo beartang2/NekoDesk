@@ -497,6 +497,20 @@ fn a_gift_angle_alone_syncs_and_an_old_device_move_drops_it() {
 }
 
 #[test]
+fn a_gift_shape_motion_survives_sync_and_an_old_device_patch() {
+    let (a, b) = (db(), db());
+    // 움직이는 도형(mv·ax·ay)은 모양 안에 있다 — 통째로 건너가고, 이 칸을 모르는 옛 버전이 옮기고 놀아도(자리·놀이 칸만 바꾼다) 지워지지 않는다
+    settings::set(&a, GIFTS, r#"[{"id":"g1","title":"x","shape":{"v":1,"parts":[{"t":"circle","x":0,"y":-8,"r":4,"c":"red","mv":"spin","ax":0,"ay":-8}]}}]"#).unwrap();
+    apply_all(&b, "B", &push_all(&a, "A"));
+    gift_patch(&b, "g1", &serde_json::json!({ "lastPlayed": 7, "placed": { "at": "dock", "surface": "floor", "u": 0.5 } })).unwrap();
+    apply_all(&a, "A", &push_all(&b, "B"));
+    for c in [&a, &b] {
+        let p = &load_gifts(c).unwrap()[0]["shape"]["parts"][0];
+        assert_eq!((p["mv"].as_str(), p["ay"].as_f64()), (Some("spin"), Some(-8.0)));
+    }
+}
+
+#[test]
 fn big_messages_drop_image_bodies() {
     let c = db();
     let big = format!("data:image/png;base64,{}", "A".repeat(800_000));

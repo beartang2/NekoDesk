@@ -9,7 +9,7 @@ vi.mock("./llm-client", () => ({
   },
 }));
 
-import { drawGift } from "./gift-draw";
+import { GIFT_SHAPE_SCHEMA, drawGift } from "./gift-draw";
 
 describe("gift_draw 지시", () => {
   it("본보기·예시 물건 없이 그리는 규칙만", async () => {
@@ -19,5 +19,16 @@ describe("gift_draw 지시", () => {
     expect(first).toContain("그릴 물건: 은행잎");
     expect(first).toContain("도형 8~20개");
     for (const w of ["본보기", "도토리", "단풍잎", "열쇠", "병뚜껑", "솔방울", "반딧불", "등불"]) expect(first).not.toContain(w);
+  });
+  it("움직임(mv·축)은 선물 그리기·고치기 도구의 도형 칸에만 있다 — 종류와 적는 법만, 가구 스키마에는 없다", async () => {
+    h.sent.length = 0;
+    await drawGift("은행잎");
+    for (const sent of h.sent) {
+      const part = JSON.parse(sent)[1].tools[0].function.parameters.properties.gift_shape.properties.parts.items.properties;
+      expect(part.mv.enum).toEqual(["spin", "swing", "bob"]);
+      expect(Object.keys(part)).toEqual(expect.arrayContaining(["ax", "ay"]));
+    }
+    expect(h.sent.length).toBeGreaterThan(0);
+    expect(GIFT_SHAPE_SCHEMA.properties.parts.items.properties).not.toHaveProperty("mv");
   });
 });

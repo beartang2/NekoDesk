@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { onShapeImage } from "./engine/gift-shape";
-import { decorBoxes, decorDims, decorK, dragDecor, drawDecor, fallStep, hitDecorAt, rollStep, spotOf, throwVel, THROW_MIN, THROW_STILL } from "./engine/decor-draw";
+import { hasMotion, motionNow, onShapeImage } from "./engine/gift-shape";
+import { decorBoxes, decorDims, decorK, dragDecor, drawDecor, fallStep, hitDecorAt, motionLoop, rollStep, spotOf, throwVel, THROW_MIN, THROW_STILL } from "./engine/decor-draw";
 import { validateShape } from "./engine/gift-shape";
 import { stageS } from "./engine/stage-scale";
 import type { NekoDecorSpot } from "./engine/neko-engine";
@@ -109,8 +109,10 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
     const cv = ref.current, wall = wallRef.current;
     if (!cv || !wall || !w || !h) return;
     const o = { ...view, dpr: Math.min(window.devicePixelRatio || 1, 2), dark: isDark, drag };
-    drawDecor(wall, items, { ...o, only: "wall" });
-    drawDecor(cv, items, { ...o, only: "rest" });
+    const paint = (t: number | null) => { drawDecor(wall, items, { ...o, only: "wall", t }); drawDecor(cv, items, { ...o, only: "rest", t }); };
+    paint(motionNow());
+    // 움직이는 물건이 있으면 계속 그린다(없으면 바뀔 때만 — 프레임 비용 없음)
+    if (items.some((d) => hasMotion(d.shape))) return motionLoop(paint);
   }, [items, view, isDark, drag, loaded, shown, ref, w, h]);
 
   const pos = (e: React.MouseEvent) => { const r = e.currentTarget.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] as const; };

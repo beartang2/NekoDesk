@@ -13,6 +13,10 @@
  *
  * img(모양에 하나): 그림(작은 PNG data URL)을 칸 (x, y 가운데, w×h) 안에 비율 그대로, 도형 위에 — 채팅에서 그린 낙서를 액자에 넣은 선물.
  * 모델에게는 안 알린다(툴 스키마에 없다). 그림은 처음 그릴 때 읽기 시작해 다 읽으면 onShapeImage 구독자에게 알린다.
+ *
+ * 움직임(도형마다, 선택 — docs/neko-gifts.md §2-1): mv = "spin"(축 둘레로 계속 돈다)·"swing"(축에 매달려 좌우로)·"bob"(위아래로 살짝),
+ * ax·ay = 축(spin·swing). 같은 축을 적은 도형은 같이 움직인다. 적힌 대로가 멈춘 모습이고(썸네일·움직임 줄이기), 시각 t 를 주면 움직인다.
+ * 잘못된 mv 는 버리고 도형은 그대로 그린다. 도형 안에 두어 모양과 같이 저장·동기화된다 — 이 칸을 모르는 옛 버전은 멈춘 그림으로 그린다
  */
 
 /** 팔레트 이름 → 실제 색. 소품과 같은 채도·밝기로 맞춰 둔다. 이름 뒤에 .dark·.light 를 붙이면 같은 색의 그늘·밝은 쪽 */
@@ -24,6 +28,8 @@ export const GIFT_PALETTE = {
 /** 모델에게 보여 줄 색 이름 전부(툴 스키마의 enum) */
 export const GIFT_COLORS = Object.keys(GIFT_PALETTE).flatMap((c) => [c, `${c}.dark`, `${c}.light`]);
 const KINDS = new Set(["circle", "ellipse", "rrect", "poly", "line", "dot"]);
+/** 도형의 움직임 종류(툴 스키마의 enum) */
+export const MOVES = ["spin", "swing", "bob"];
 /** 그림 data URL: png·webp·jpeg base64 만, 길이 상한(긴 변 256px 낙서가 수십 KB) */
 const IMG_SRC = /^data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/]+=*$/;
 export const IMG_MAX = 120_000;
@@ -58,6 +64,7 @@ export const DEFAULT_SHAPE = Object.freeze({
 export function validateShape(raw) {
   const list = raw && Array.isArray(raw.parts) ? raw.parts : [];
   const parts = [];
+  let kept = 0;
   for (const p of list) {
     if (parts.length >= MAX_PARTS) break;
     if (!p || typeof p !== "object" || !KINDS.has(p.t)) continue;
@@ -66,7 +73,6 @@ export function validateShape(raw) {
     else if (p.t === "ellipse") parts.push({ t: "ellipse", x, y, rx: num(p.rx, 0.8, HALF, 4), ry: num(p.ry, 0.8, HALF, 4), rot: num(p.rot, -Math.PI, Math.PI, 0), c });
     else if (p.t === "rrect") parts.push({ t: "rrect", x, y, w: num(p.w, 1, 2 * HALF, 8), h: num(p.h, 1, 2 * HALF, 8), rad: num(p.rad, 0, HALF, 2), rot: num(p.rot, -Math.PI, Math.PI, 0), c });
     else if (p.t === "dot") parts.push({ t: "dot", x, y, r: num(p.r, 0.3, 2, 1.2), c }); // 반짝임은 크게, 결·알갱이는 작게
-
     else if (p.t === "poly") {
       const pts = points(p.pts, 24);
       if (pts.length >= 3) parts.push({ t: "poly", pts, round: num(p.round, 0, 6, 1.2), c });
@@ -74,6 +80,13 @@ export function validateShape(raw) {
       const pts = points(p.pts, 12);
       if (pts.length >= 2) parts.push({ t: "line", pts, w: num(p.w, 0.3, 4, 0.8), c });
     }
+    // 움직임: 방금 넣은 도형에만. 축을 안 적으면 돌기는 도형 가운데, 흔들기는 도형 맨 위 가운데(매달린 자리)
+    const q = parts[parts.length - 1];
+    if (q && !q.mv && MOVES.includes(p.mv) && parts.length > kept) {
+      q.mv = p.mv;
+      if (p.mv !== "bob") { const b = rawBox(q); q.ax = num(p.ax, -HALF, HALF, (b[0] + b[2]) / 2); q.ay = num(p.ay, -2 * HALF, 0, p.mv === "swing" ? b[1] : (b[1] + b[3]) / 2); }
+    }
+    kept = parts.length;
   }
   // 너무 작아 안 보이면(다 점·선뿐) 조약돌로
   const big = parts.some((p) => p.t !== "dot" && p.t !== "line");
@@ -86,8 +99,33 @@ export function validateShape(raw) {
   return out;
 }
 
-/** 한 도형의 칸 [x0, y0, x1, y1](바닥 기준 좌표) */
+/** 움직이는 도형이 하나라도 있나 */
+export const hasMotion = (shape) => !!shape && Array.isArray(shape.parts) && shape.parts.some((p) => p && p.mv);
+/**
+ * 움직임 시각(초, 0~12 를 되돈다 — 돌기 4초·흔들기 3초·통통 2초가 다 이어진다). 벽시계라 창이 달라도(엔진 무대·마당 선물 창) 같은 박자다.
+ * 움직임 줄이기(prefers-reduced-motion)면 null = 멈춘 그림
+ */
+let reducedMq;
+export function motionNow() {
+  if (reducedMq === undefined) reducedMq = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
+  return reducedMq && reducedMq.matches ? null : (Date.now() % 12000) / 1000;
+}
+const TAU = Math.PI * 2;
+/** 시각 t 의 움직임을 ctx 에 건다(save 는 부르는 쪽). t 가 없으면 멈춘 그림 */
+function applyMove(ctx, p, t) {
+  if (!p.mv || t == null) return;
+  if (p.mv === "bob") { ctx.translate(0, -0.7 * (1 - Math.cos((TAU * t) / 2))); return; }
+  ctx.translate(p.ax, p.ay); ctx.rotate(p.mv === "spin" ? (TAU * t) / 4 : 0.2 * Math.sin((TAU * t) / 3)); ctx.translate(-p.ax, -p.ay);
+}
+
+/** 한 도형의 칸 [x0, y0, x1, y1](바닥 기준 좌표). 도는 도형은 축 둘레로 쓸고 지나가는 원 */
 function partBox(p) {
+  const b = rawBox(p);
+  if (p.mv !== "spin") return b;
+  const r = Math.max(...[[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]].map(([x, y]) => Math.hypot(x - p.ax, y - p.ay)));
+  return [p.ax - r, p.ay - r, p.ax + r, p.ay + r];
+}
+function rawBox(p) {
   if (p.t === "circle") return [p.x - p.r, p.y - p.r, p.x + p.r, p.y + p.r];
   if (p.t === "ellipse") { const m = Math.max(p.rx, p.ry); return [p.x - m, p.y - m, p.x + m, p.y + m]; }
   if (p.t === "rrect") { const m = Math.hypot(p.w, p.h) / 2; return [p.x - m, p.y - m, p.x + m, p.y + m]; }
@@ -104,7 +142,8 @@ export function shapeTop(shape) {
   let y0 = 0;
   for (const p of shape.parts) {
     let t;
-    if (p.t === "ellipse") { const s = Math.sin(p.rot || 0), c = Math.cos(p.rot || 0); t = p.y - Math.sqrt((p.rx * s) ** 2 + (p.ry * c) ** 2); }
+    if (p.mv === "spin") t = partBox(p)[1];
+    else if (p.t === "ellipse") { const s = Math.sin(p.rot || 0), c = Math.cos(p.rot || 0); t = p.y - Math.sqrt((p.rx * s) ** 2 + (p.ry * c) ** 2); }
     else if (p.t === "rrect") { const s = Math.abs(Math.sin(p.rot || 0)), c = Math.abs(Math.cos(p.rot || 0)); t = p.y - ((p.w / 2) * s + (p.h / 2) * c); }
     else t = partBox(p)[1];
     y0 = Math.min(y0, t);
@@ -162,11 +201,14 @@ function partPath(ctx, p) {
   }
 }
 /** min = 캔버스 1px 이 몇 칸인지: 그보다 가는 선·작은 점은 1px 로 올린다(작게 그리면 1px 이 안 돼 흐릿하게 번졌다) */
-function paintPart(ctx, p, fill, min = 0) {
+function paintPart(ctx, p, fill, min = 0, t = null) {
   if (p.t === "dot" && p.r < min / 2) p = { ...p, r: min / 2 };
+  const moving = p.mv && t != null;
+  if (moving) { ctx.save(); applyMove(ctx, p, t); }
   partPath(ctx, p);
   if (p.t === "line") { ctx.lineWidth = Math.max(p.w, min); ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = fill; ctx.stroke(); }
   else { ctx.fillStyle = fill; ctx.fill(); }
+  if (moving) ctx.restore();
 }
 
 // 그림(img) 캐시: data URL → 읽은 그림. 다 읽으면 구독자(한 번만 그리는 곳: 선물함 칸·선물 창·방)가 다시 그린다
@@ -202,8 +244,9 @@ export function edgeBlur(ctx, size, k = 1) {
 /**
  * (x, bottom) 에 모양을 그린다. unit = 한 칸의 px, edge = 가장자리 그림자 흐림(캔버스 px — edgeBlur 로 정한다, 0 이면 없음).
  * 면은 위가 밝고 아래가 살짝 어두운 입체로 — 고양이 털처럼 선 없이 덩어리로 읽히게. 선·점은 고른 색 그대로.
+ * t = 움직임 시각(motionNow) — 주면 mv 가 적힌 도형이 움직이고, 없으면 멈춘 그림(썸네일·정지 그림 층)
  */
-export function drawShape(ctx, shape, x, bottom, unit, edge = 0) {
+export function drawShape(ctx, shape, x, bottom, unit, edge = 0, t = null) {
   ctx.save();
   ctx.translate(x, bottom); ctx.scale(unit, unit);
   const m = ctx.getTransform ? ctx.getTransform() : null, min = m ? 1 / (Math.hypot(m.a, m.b) || 1) : 0;
@@ -218,17 +261,17 @@ export function drawShape(ctx, shape, x, bottom, unit, edge = 0) {
   // 실루엣을 먼저 한 번 칠해 그림자를 바깥에만 두고, 도형은 그 위에 그림자 없이 칠한다
   if (edge > 0) {
     ctx.save(); ctx.shadowColor = "rgba(40, 28, 48, 0.32)"; ctx.shadowBlur = edge;
-    for (const p of shape.parts) paintPart(ctx, p, GIFT_PALETTE.gray, min);
+    for (const p of shape.parts) paintPart(ctx, p, GIFT_PALETTE.gray, min, t);
     ctx.restore();
   }
   for (const p of shape.parts) {
     const rgb = rgbFor(p.c);
-    if (p.t === "line" || p.t === "dot") { paintPart(ctx, p, css(rgb), min); continue; }
-    const [, y0, , y1] = partBox(p), g = ctx.createLinearGradient(0, y0, 0, y1);
+    if (p.t === "line" || p.t === "dot") { paintPart(ctx, p, css(rgb), min, t); continue; }
+    const [, y0, , y1] = rawBox(p), g = ctx.createLinearGradient(0, y0, 0, y1);
     g.addColorStop(0, css(mixRgb(rgb, WHITE, 0.3)));
     g.addColorStop(0.45, css(rgb));
     g.addColorStop(1, css(mixRgb(rgb, INK, 0.16)));
-    paintPart(ctx, p, g);
+    paintPart(ctx, p, g, 0, t);
   }
   const p = shape.img, im = p && imageOf(p.src), iw = im && (im.naturalWidth || im.width), ih = im && (im.naturalHeight || im.height);
   if (iw && ih) { // 칸 안에 비율 그대로, 가운데

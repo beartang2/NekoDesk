@@ -13,7 +13,7 @@
  *  - 숨김·일시정지 때 멈춤, 프레임 제한(setMaxFps), 엔진 예외는 멈추고 "error" 이벤트
  * 설계: docs/neko-v26-integration.md
  */
-import { validateShape, shapeBounds, drawShape, edgeBlur } from "./gift-shape.js";
+import { validateShape, shapeBounds, drawShape, edgeBlur, motionNow } from "./gift-shape.js";
 import { MIX, mixable, mergePose } from "./activity-mix.js";
 import * as DD from "./decor-draw.js";
 import * as FA from "./furniture-art.js";
@@ -2390,7 +2390,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       return [w, h, (x, b) => ctx.drawImage(it.image, x - w / 2, b - h, w, h)];
     }
     const bd = shapeBounds(it.shape), u = (box * (it.k || 1)) / Math.max(bd.w, bd.h);
-    return [bd.w * u, bd.h * u, (x, b) => drawShape(ctx, it.shape, x - ((bd.x0 + bd.x1) / 2) * u, b, u, edgeBlur(ctx, Math.max(bd.w, bd.h) * u))];
+    return [bd.w * u, bd.h * u, (x, b) => drawShape(ctx, it.shape, x - ((bd.x0 + bd.x1) / 2) * u, b, u, edgeBlur(ctx, Math.max(bd.w, bd.h) * u), motionNow())];
   }
   /** 바닥에 내려 두는가(누워 잠·입 쓰는 활동) */
   const carryOnFloor = () => cat.lie.x > 0.5 || (cat.act && MOUTH_ACTS.has(cat.act.key));
@@ -2522,7 +2522,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function drawDecorItem(g, d, L) {
     const sc = popIn(time - d.t0).map((k) => k * (L.drag ? 1.08 : 1)); // 들어 올린 느낌
     const rot = L.lie ? (Math.sign(d.rot) || 1) * (Math.PI / 2) : d.rot; // 누운 액자는 떨어지며 돈 쪽으로 90°
-    DD.paintDecor(g, d.shape, L, geomNow(), { shadow: theme.shadow, sc, rot, wob: d.wob.x, edge: L.drag ? DD.LIFT_EDGE : 1 });
+    DD.paintDecor(g, d.shape, L, geomNow(), { shadow: theme.shadow, sc, rot, wob: d.wob.x, edge: L.drag ? DD.LIFT_EDGE : 1, t: motionNow() });
   }
   /** 고양이 뒤에 그릴 물건들(front: 뒤에 숨기 동안 앞에 그릴 것은 빼고). 누르기 판정용 칸도 여기서 정한다.
    *  wall: 벽에 건 것만(true)·그 밖(false) — 벽 선물은 가구 뒤라 따로(onWall).
