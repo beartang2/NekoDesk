@@ -25,6 +25,8 @@ export interface GiftShape {
   img?: { x: number; y: number; w: number; h: number; src: string };
   /** 스스로 빛나는 물건의 빛 색(팔레트 이름). 둘레에 은은한 빛무리를 그린다. 없으면 빛 없음 */
   glow?: GiftColor;
+  /** 혼자 달리는 물건: 바닥에 놓여 있으면 가끔 짧게 달리다 선다(벽·가구 위에선 제자리 움직임만) */
+  run?: true;
 }
 
 export const GIFT_PALETTE: Record<GiftBase, string>;

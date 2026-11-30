@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { hasMotion, motionNow, onShapeImage } from "./engine/gift-shape";
-import { decorBoxes, decorDims, decorK, dragDecor, drawDecor, fallStep, hitDecorAt, motionLoop, rollStep, spotOf, throwVel, THROW_MIN, THROW_STILL } from "./engine/decor-draw";
+import { decorBoxes, decorDims, decorK, dragDecor, drawDecor, fallStep, hitDecorAt, isRunner, motionLoop, normRot, rollStep, runHop, runKick, runRest, spotOf, throwVel, THROW_MIN, THROW_STILL } from "./engine/decor-draw";
 import { validateShape } from "./engine/gift-shape";
 import { stageS } from "./engine/stage-scale";
 import type { NekoDecorSpot } from "./engine/neko-engine";
@@ -91,6 +91,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
   const [drag, setDrag] = useState<DecorDrag | null>(null);
   const press = useRef<{ id: string; pid: number; dx: number; dy: number; x0: number; y0: number; hold: number; spot: NekoDecorSpot | null; vx: number; vy: number; mt: number; x: number; bottom: number } | null>(null);
   const fallRaf = useRef(0);
+  const runAt = useRef(new Map<string, number>()); // 혼자 달리는 물건: 다음에 달릴 때(performance.now)
   // 날아가거나 굴러가는 중인 것(던지기·벽 쪽에 놓아 떨어짐): 지금 그린 자리(가운데 x, 바닥)·칸·각도. 다 서야 저장된다
   const fly = useRef<{ id: string; x: number; bottom: number; w: number; h: number; rot: number; geom: { W: number; floorY: number; S: number } } | null>(null);
   /**
@@ -111,8 +112,20 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
     const o = { ...view, dpr: Math.min(window.devicePixelRatio || 1, 2), dark: isDark, drag };
     const paint = (t: number | null) => { drawDecor(wall, items, { ...o, only: "wall", t }); drawDecor(cv, items, { ...o, only: "rest", t }); };
     paint(motionNow());
-    // 움직이는 물건이 있으면 계속 그린다(없으면 바뀔 때만 — 프레임 비용 없음)
-    if (items.some((d) => hasMotion(d.shape))) return motionLoop(paint);
+    // 움직이는 물건이 있으면 계속 그린다(없으면 바뀔 때만 — 프레임 비용 없음). 혼자 달리는 물건(shape.run)은 쉬다가 가끔 달리게 한다
+    const moving = items.some((d) => hasMotion(d.shape));
+    if (!moving && !items.some(isRunner)) return;
+    return motionLoop((t) => {
+      if (moving) paint(t);
+      if (press.current || fly.current) return;
+      const now = performance.now();
+      for (const d of items) {
+        if (!isRunner(d)) continue;
+        const at = runAt.current.get(d.id), b = at != null && now >= at ? decorBoxes([d], view)[0] : undefined;
+        if (at == null) runAt.current.set(d.id, now + runRest() * 400);
+        else if (b) { runAt.current.set(d.id, now + runRest() * 1000); const x = b.x + b.w / 2; dropToFloor({ id: d.id, x, bottom: view.floorY, vx: runKick(x, { W: view.W, S: view.scale }), vy: 0 }, true, true); return; }
+      }
+    });
   }, [items, view, isDark, drag, loaded, shown, ref, w, h]);
 
   const pos = (e: React.MouseEvent) => { const r = e.currentTarget.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] as const; };
@@ -149,9 +162,10 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
   };
   /**
    * 액자 아닌 물건을 벽 쪽에 놓았다: 엔진과 같은 중력·튕김으로 떨어뜨리고(fallStep) 내려앉은 바닥 자리를 적는다(사용자, 0.1.24).
-   * roll(던지기, 사용자): 놓는 순간의 빠르기로 날아가 떨어지고 바닥에선 굴러가다(rollStep) 선 자리를 적는다. 네코가 없으니 쫓지는 않는다
+   * roll(던지기, 사용자): 놓는 순간의 빠르기로 날아가 떨어지고 바닥에선 굴러가다(rollStep) 선 자리를 적는다. 네코가 없으니 쫓지는 않는다.
+   * run(혼자 달리기, shape.run): 구르지 않고(각도 그대로) 통통 뛰며 가다 선다
    */
-  const dropToFloor = (p: NonNullable<typeof press.current>, roll = false) => {
+  const dropToFloor = (p: { id: string; x: number; bottom: number; vx: number; vy: number }, roll = false, run = false) => {
     const it = items.find((d) => d.id === p.id);
     if (!it) return;
     const shape = validateShape(it.shape), geom = { W: view.W, floorY: view.floorY, S: view.scale };
@@ -159,19 +173,21 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
     const [vx, vy] = roll ? throwVel(p.vx, p.vy, p.bottom, h, geom) : [Math.max(-lim, Math.min(lim, p.vx)), Math.max(-lim, Math.min(lim, p.vy))];
     const f = { x: p.x, bottom: p.bottom, vx, vy };
     let rolling: { x: number; vx: number; rot: number } | null = null, last = performance.now();
-    const now0 = { id: p.id, x: f.x, bottom: f.bottom, w, h, rot: 0, geom };
+    const rot0 = run ? normRot((it as { rot?: number }).rot) : 0;
+    const now0 = { id: p.id, x: f.x, bottom: f.bottom, w, h, rot: rot0, geom };
     fly.current = now0;
     const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now; // 첫 장은 rAF 시각이 시작 시각보다 이를 수 있다
       if (rolling) {
         const stop = rollStep(rolling, dt, geom, h);
+        if (run) rolling.rot = rot0;
         Object.assign(now0, { x: rolling.x, bottom: geom.floorY, rot: rolling.rot });
         if (stop) { setDrag(null); settleFly(); return; } // 선 자리·각도를 저장
-        setDrag({ id: p.id, x: rolling.x, bottom: geom.floorY, fly: true, rot: rolling.rot });
+        setDrag({ id: p.id, x: rolling.x, bottom: geom.floorY - (run ? runHop(rolling.x, geom.S) : 0), fly: true, rot: rolling.rot });
       } else if (fallStep(f, dt, geom)) {
         Object.assign(now0, { x: f.x, bottom: f.bottom });
         if (!roll || Math.abs(f.vx) <= 8 * geom.S) { setDrag(null); settleFly(); return; }
-        rolling = { x: f.x, vx: f.vx, rot: 0 };
+        rolling = { x: f.x, vx: f.vx, rot: rot0 };
       } else { Object.assign(now0, { x: f.x, bottom: f.bottom }); setDrag({ id: p.id, x: f.x, bottom: f.bottom, fly: roll }); }
       fallRaf.current = requestAnimationFrame(tick);
     };

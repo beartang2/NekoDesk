@@ -218,8 +218,9 @@ export function link(): void {
   addListener("play", (p) => useNekoApp.getState().play((p as { kind: "chase" | "wand" }).kind));
   // 선물 창에서 던진 것이 굴러가다 섰다(그 모니터 바닥 자리는 neko-decor-move 로 먼저 왔다): 고양이가 그 모니터에 있고, 던진 자리나
   // 선 자리가 가까우면 쫓는다(from = 손을 놓은 x — 마당은 넓어 세게 던지면 고양이 곁에서 던져도 멀리 굴러가 섰다)
-  void listen<{ id: string; screen: string; from?: number }>("neko-decor-thrown", (e) => {
-    if (remote && !awayNow && screens?.cat === e.payload.screen) remote.chaseDecor(e.payload.id, e.payload.from);
+  // self: 혼자 달린 것(shape.run) — 고양이가 볼 때만 쫓는다(엔진이 가린다)
+  void listen<{ id: string; screen: string; from?: number; self?: boolean }>("neko-decor-thrown", (e) => {
+    if (remote && !awayNow && screens?.cat === e.payload.screen) remote.chaseDecor(e.payload.id, e.payload.from, e.payload.self === true);
   }).catch(() => {});
   void listen<string>("neko-screen-put", (e) => useNekoGifts.getState().place(e.payload, null)).catch(() => {});
   void listen<boolean>("neko-screen-tower", (e) => { towerOk = e.payload === true; }).catch(() => {});

@@ -142,6 +142,21 @@ export function rollStep(f, dt, g, h) {
   return false;
 }
 /**
+ * 혼자 달리는 물건(shape.run, docs/neko-gifts.md §2): 바닥에 놓인 것만 — 벽·가구 윗면 위·액자는 제자리 움직임만.
+ * 쉬다가(runRest) 가끔 한쪽으로 차이듯 달려(runKick) 굴리기와 같은 감쇠·끝 튕김(rollStep — 무대·모니터 끝을 넘지 않는다)으로 서고,
+ * 구르지 않고(각도 그대로) 통통 뛴다(runHop). 선 자리는 던진 것처럼 저장·동기화된다. 엔진 무대·빈 방 그림·마당 선물 창이 같이 쓴다
+ */
+export const isRunner = (d) => !!(d && d.shape && d.shape.run === true) && !d.frame && d.surface !== "wall" && d.surface !== "furniture";
+/** 다음 달리기까지 쉬는 시간(초): 1분 반~4분 — 너무 자주 달리지 않게(달릴 때마다 선 자리가 저장·동기화된다) */
+export const runRest = () => 90 + Math.random() * 150;
+/** 달리기 첫 빠르기(px/초, 부호 = 방향): 끝 쪽에 있으면 안쪽으로, 아니면 아무 쪽. 감쇠로 140~240·S px 쯤 가다 선다(짧게) */
+export function runKick(x, g) {
+  const dir = x < g.W * 0.25 ? 1 : x > g.W * 0.75 ? -1 : Math.random() < 0.5 ? -1 : 1;
+  return dir * (220 + Math.random() * 160) * g.S;
+}
+/** 달리는 동안 바닥에서 뜨는 높이(px): 간 거리로 정해 통통 뛴다 */
+export const runHop = (x, S) => Math.abs(Math.sin(x / (10 * S))) * 3 * S;
+/**
  * 놀다 멈춘 각도(라디안: 던지기·굴리기, 떨어져 누운 액자 ±π/2) — 놓인 자리(placed.rot)에 저장·동기화하는 값.
  * (−π, π] 로 접고 0.01 로 반올림한다. 이상한 값(손으로 고친 DB·다른 버전)은 0(똑바로)
  */

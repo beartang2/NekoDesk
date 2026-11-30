@@ -2459,6 +2459,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         id: String(d.id), surface, u, v, fid, fi, fu,
         shape, play: PLAYS.has(d.play) ? d.play : defaultPlay(shape), size: d.size, scale: d.scale, at: d.at, k: 1, frame: !!d.frame,
         fall, // 떨어지는 중(액자 아닌 걸 벽 쪽에 놓음·탁자를 치움)이면 이어서
+        run: !!(keep && o.run), runT: o ? o.runT : DD.runRest() * 0.4, // 혼자 달리는 물건: 달리는 중인가·다음 달리기까지 남은 시간(처음은 조금 빨리)
         // 새로 놓인 것만 '뿅'. 화면 모드는 안 한다 — 선물 창이 멈춘 그림으로 그린다(모니터를 건너가도 다 뿅 하지 않게)
         t0: o ? o.t0 : WORLD ? -1e9 : time, box: null, showTo: o ? o.showTo : 0,
         px: keep ? o.px : off ? [fall.x, fall.bottom] : null, vx: keep ? o.vx : 0, slide: keep ? o.slide : null, rot: live ? o.rot : surface === "wall" ? 0 : DD.normRot(d.rot), wob: o ? o.wob : new Spring(0), hidden: o ? o.hidden : false, front: o ? o.front : false,
@@ -2557,6 +2558,13 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (WORLD) syncHeld();
     for (const d of decor) {
       d.wob.step(0, 160, 7, dt);
+      // 혼자 달리는 물건(shape.run): 바닥에 가만히 놓여 있으면 쉬다가 가끔 짧게 달린다. 고양이가 보면(깨어 서 있고 한가하면) 던진 것처럼 쫓는다.
+      // 화면 모드(마당)는 선물 창이 달린다. 움직임 줄이기면 안 달린다
+      if (!WORLD && !reduced.matches && DD.isRunner(d) && !d.px && !d.fall && !d.slide && !d.hidden && !d.front && !(decorDrag && decorDrag.id === d.id) && (d.runT -= dt) <= 0) {
+        const x = decorLayout(d).x;
+        d.runT = DD.runRest(); d.px = [x, BASE_Y]; d.vx = DD.runKick(x, geomNow()); d.run = true;
+        if (catSees()) { thrownId = d.id; emit("play", { kind: "chase", id: d.id }); }
+      }
       if (d.fall) { // 떨어지는 중: 바닥에 내려앉으면 그 자리를 알린다. 던진 건(roll) 내려앉은 뒤 그 빠르기로 굴러간다
         if (d.frame) d.rot += ((d.fall.vx < 0 ? -1 : 1) * (Math.PI / 2) - d.rot) * (1 - Math.exp(-dt * 7)); // 액자는 떨어지며 옆으로 돈다
         if (DD.fallStep(d.fall, dt, geomNow())) {
@@ -2576,7 +2584,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       if (d.vx) { // 굴러가다 서면 그 자리를 알린다(던진 것·네코가 굴린 것)
         const r = { x: d.px[0], vx: d.vx, rot: d.rot };
         const stop = DD.rollStep(r, dt, geomNow(), decorDims(d.shape, d.k).h);
-        d.px[0] = r.x; d.vx = r.vx; d.rot = r.rot;
+        d.px[0] = r.x; d.vx = r.vx;
+        if (d.run) d.px[1] = BASE_Y - (stop ? 0 : DD.runHop(r.x, S)); else d.rot = r.rot; // 혼자 달리는 건 구르지 않고 통통 뛴다
         if (stop) settleDecor(d);
       }
     }
@@ -2584,6 +2593,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /** 놀다가 자리가 바뀐 물건을 면·비율로 바꿔 알린다(저장은 호스트). 그다음부턴 비율 자리를 따른다 */
   function settleDecor(d) {
     if (!d || !d.px) return;
+    if (d.run) { d.px[1] = BASE_Y; d.run = false; } // 달리다 선 것(뛰던 높이는 버린다)
     const spot = spotOf(d.px[0], d.px[1], decorDims(d.shape, d.k).h);
     takeSpot(d, spot); d.px = null; d.vx = 0;
     d.rot = spot.surface === "wall" ? 0 : DD.normRot(d.rot); // 멈춘 각도도 저장한다(동기화로 다른 기기도 같은 각도)
@@ -3619,6 +3629,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /** 마당(화면 모드)은 모니터가 넓다: 던진 것이 고양이에서 이만큼(S) 안일 때만 쫓는다. 방·거실은 늘 */
   const CHASE_NEAR = 560;
   const chaseNear = (x) => !WORLD || (!AWAY && Math.abs(cat.x - x) <= CHASE_NEAR * S);
+  /** 혼자 달리는 물건을 보나: 깨어 서 있고 한가할 때만(자거나 앉아 쉬거나 일하는 중엔 안 쫓는다 — 사용자가 던진 것과 달리 깨우지 않는다) */
+  const catSees = () => !cat.act && cat.mood !== "sleepy" && cat.pose === "stand" && (cat.mode === "idle" || cat.mode === "walk") && !AWAY;
   function chaseTarget(A) {
     const d = decor.find((o) => o.id === thrownId && !o.hidden && o.surface === "floor");
     thrownId = null;
@@ -6009,9 +6021,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
      * 가까움은 던진 자리(from = 손을 놓은 x)나 선 자리로 잰다 — 마당은 넓어 고양이 곁에서 던져도 한참 굴러가 섰다(사용자: 근처로 던져도 안 쫓아간다).
      * 바닥 선물이고 가까울 때만 true
      */
-    chaseDecor(id, from) {
+    chaseDecor(id, from, self) {
       const d = decor.find((o) => o.id === String(id) && !o.hidden && o.surface === "floor");
       if (!d || !(chaseNear(decorLayout(d).x) || (Number.isFinite(from) && chaseNear(from)))) return false;
+      if (self && !catSees()) return false; // 혼자 달린 것: 고양이가 볼 때만
       thrownId = d.id;
       if (cat.act && cat.act.key === "chase") { if (cat.mode === "act") setMode("idle"); chaseTarget(cat.act); }
       emit("play", { kind: "chase", id: d.id });

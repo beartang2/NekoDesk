@@ -17,6 +17,8 @@
  * 움직임(도형마다, 선택 — docs/neko-gifts.md §2-1): mv = "spin"(축 둘레로 계속 돈다)·"swing"(축에 매달려 좌우로)·"bob"(위아래로 살짝),
  * ax·ay = 축(spin·swing). 같은 축을 적은 도형은 같이 움직인다. 적힌 대로가 멈춘 모습이고(썸네일·움직임 줄이기), 시각 t 를 주면 움직인다.
  * 잘못된 mv 는 버리고 도형은 그대로 그린다. 도형 안에 두어 모양과 같이 저장·동기화된다 — 이 칸을 모르는 옛 버전은 멈춘 그림으로 그린다
+ *
+ * run(모양에 하나, true 만): 혼자 달리는 물건 — 바닥에 놓여 있으면 가끔 짧게 달리다 선다(decor-draw isRunner·runRest·runKick)
  */
 
 /** 팔레트 이름 → 실제 색. 소품과 같은 채도·밝기로 맞춰 둔다. 이름 뒤에 .dark·.light 를 붙이면 같은 색의 그늘·밝은 쪽 */
@@ -96,6 +98,7 @@ export function validateShape(raw) {
     out.img = { x: num(im.x, -HALF, HALF, 0), y: num(im.y, -2 * HALF, 0, -HALF), w: num(im.w, 1, 2 * HALF, 8), h: num(im.h, 1, 2 * HALF, 8), src: im.src };
   }
   if (glow) out.glow = glow;
+  if (raw && raw.run === true) out.run = true;
   return out;
 }
 

@@ -171,3 +171,14 @@ describe("움직이는 도형(mv)", () => {
     expect(log.filter((l) => l.startsWith("rotate")).map((l) => Math.abs(Math.sin(+l.split(" ")[1])) < 1e-3)).toEqual([true]);
   });
 });
+
+describe("혼자 달리기(run)", () => {
+  const body = { parts: [{ t: "circle", x: 0, y: -6, r: 6, c: "red" }] };
+  it("true 만 남긴다. 그 밖(글자·숫자·없음)은 칸을 두지 않는다 — 달리지 않는 물건은 예전과 똑같다", () => {
+    expect(validateShape({ ...body, run: true }).run).toBe(true);
+    for (const run of ["true", 1, "run", null, {}, false]) expect(validateShape({ ...body, run })).not.toHaveProperty("run");
+    expect(validateShape(body)).not.toHaveProperty("run");
+    expect(validateShape(validateShape({ ...body, run: true })).run).toBe(true); // 저장한 것을 다시 읽어도
+  });
+});
+
