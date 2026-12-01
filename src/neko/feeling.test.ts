@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { __resetFeeling, feelingTarget, HOLD_MS, nekoFeeling, nextFeeling, stepFeeling, type FeelingIn } from "./feeling";
+import { useDevTools } from "./devTools";
 
 /** 기분(neko/feeling): 있는 게이지로 계산, 우선순위·히스테리시스·천천히 바뀌기 */
 const MIN = 60_000;
 const base: FeelingIn = { hunger: 50, play: 50, energy: 60, affection: 50, confidence: 50, aloneMs: 0, sulk: false, playedAgoMs: Infinity };
 const x = (o: Partial<FeelingIn>): FeelingIn => ({ ...base, ...o });
 
-beforeEach(() => { __resetFeeling(); });
+beforeEach(() => { __resetFeeling(); useDevTools.setState({ forceFeeling: null }); });
 
 describe("층 우선순위(여럿이 맞으면 앞의 것)", () => {
   it("삐짐 > 들뜸 > 외로움 > 소심함 > 편안 > 평소", () => {
@@ -66,8 +67,12 @@ describe("천천히 바뀐다", () => {
   });
 });
 
-it("지금 기분: 계산 전엔 평소, 그 뒤엔 마지막으로 계산한 기분", () => {
+it("지금 기분: 계산 전엔 평소, 개발자 칸 강제가 켜지면 그 기분", () => {
   expect(nekoFeeling()).toBe("calm");
   expect(stepFeeling(x({ play: 10 }), 0)).toBe("lonely");
+  useDevTools.setState({ forceFeeling: "excited" });
+  expect(nekoFeeling()).toBe("excited");
+  expect(stepFeeling(x({ play: 10 }), 1)).toBe("excited");
+  useDevTools.setState({ forceFeeling: null });
   expect(nekoFeeling()).toBe("lonely");
 });

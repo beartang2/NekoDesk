@@ -1,4 +1,5 @@
 import type { NekoFeeling } from "./engine/neko-engine";
+import { useDevTools } from "./devTools";
 
 /**
  * 네코의 기분(사용자: 내부 게이지에 따라 감정이 생기고 표현이 풍부해지게, docs/neko-activity-mix.md §2.11).
@@ -8,7 +9,7 @@ import type { NekoFeeling } from "./engine/neko-engine";
  * - 고르는 층(생각 중·대기·결과·배고픔·졸림)은 그대로다. 기분은 같은 행동을 어떤 몸짓으로 하는지만 바꾼다(엔진 setFeeling).
  * - 천천히 바뀐다: 문턱은 들어갈 때와 머물 때가 달라(머물 때가 느슨) 언저리에서 오락가락하지 않고, 한 기분이 HOLD_MS 이어진
  *   뒤에만 다른 기분으로 간다. 삐짐(있는 삐짐 상태 그대로)과 방금 같이 논 들뜸은 사용자가 한 일이라 바로 바뀐다.
- * - 화면 어디에도 안 보인다. 네코 제 상태 보기(neko.self)에 재료 한 줄로만 간다.
+ * - 화면 어디에도 안 보인다. 네코 제 상태 보기(neko.self)에 재료 한 줄로만 간다. 개발자 칸의 '기분 강제'만 예외.
  */
 
 const MIN = 60_000;
@@ -76,14 +77,14 @@ export function nextFeeling(prev: Feeling | null, x: FeelingIn, now: number): Fe
 
 let cur: Feeling | null = null;
 
-/** 감독이 게이지가 바뀔 때마다 부른다 */
+/** 감독이 게이지가 바뀔 때마다 부른다. 개발자 강제가 켜져 있으면 그 기분 */
 export function stepFeeling(x: FeelingIn, now = Date.now()): NekoFeeling {
   cur = nextFeeling(cur, x, now);
-  return cur.f;
+  return nekoFeeling();
 }
 
-/** 지금 기분(neko.self 재료). 아직 계산 전이면 calm */
-export const nekoFeeling = (): NekoFeeling => cur?.f ?? "calm";
+/** 지금 기분(neko.self 재료·엔진). 아직 계산 전이면 calm */
+export const nekoFeeling = (): NekoFeeling => useDevTools.getState().forceFeeling ?? cur?.f ?? "calm";
 
 /** neko.self 에 싣는 말(뜻만) */
 export const FEELING_TEXT: Record<NekoFeeling, string> = {

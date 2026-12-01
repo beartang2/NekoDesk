@@ -319,6 +319,8 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
     checkSulk(); // 지난번에 삐질 만큼 혼자 놀다 껐으면 켜자마자
     syncFeeling();
     offs.push(useNekoNeeds.subscribe(syncChase), useNekoNeeds.subscribe(syncFeeling));
+    // 개발자 칸 '기분 강제'(기본 꺼짐)
+    offs.push(useDevTools.subscribe((s, p) => { if (s.forceFeeling !== p.forceFeeling) syncFeeling(); }));
 
     return () => {
       offs.forEach((f) => f());
