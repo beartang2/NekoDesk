@@ -22,6 +22,7 @@ import LatticeLoader from "./components/LatticeLoader";
 import { Attachments } from "./components/Attachments";
 import { PlanChecklist } from "./components/PlanChecklist";
 import { ChatEmptyState } from "./components/ChatEmptyState";
+import { SessionMark, TypingDots, runningElsewhere } from "./components/SessionMark";
 import { NekoBootCat } from "./neko/NekoPortrait";
 import { NekoSlot } from "./neko/NekoSlot";
 import { RoomBackdrop } from "./neko/NekoRoom";
@@ -240,9 +241,12 @@ function TitleBar({
   rightPanelVisible,
   onToggleRightPanel,
   onSessions,
+  busyElsewhere = false,
 }: {
   /** 폰: 제목을 누르면 대화 목록이 열린다(사이드바가 따로 없다). */
   onSessions?: () => void;
+  /** 폰: 열린 대화 말고 다른 대화가 답하는 중 — 서랍 버튼에 작은 점 셋 */
+  busyElsewhere?: boolean;
   sessionTitle: string;
   onSettings: () => void;
   themePref: ThemePref;
@@ -262,7 +266,9 @@ function TitleBar({
       <span className="titlebar__name">NekoDesk</span>
       <span className="titlebar__sep">/</span>
       {onSessions ? (
-        <button type="button" className="titlebar__session titlebar__session--btn" onClick={onSessions}>{sessionTitle || "대화 목록"} ▾</button>
+        <button type="button" className="titlebar__session titlebar__session--btn" onClick={onSessions}>
+          <span className="titlebar__session-text">{sessionTitle || "대화 목록"}</span> ▾{busyElsewhere && <TypingDots small />}
+        </button>
       ) : (
         <span className="titlebar__session">{sessionTitle}</span>
       )}
@@ -387,10 +393,8 @@ function Sidebar({
             onClick={() => onSelect(s.id)}
           >
             <span className="session-item__title">{s.title}</span>
-            {/* 열린 대화는 채팅 화면에 진행 표시가 있어 목록엔 안 띄운다 */}
-            {s.id !== activeId && isRunning(s.id) ? (
-              <span className="session-item__unread session-item__unread--running" role="img" aria-label="답하는 중" title="답하는 중" />
-            ) : s.unread && <span className="session-item__unread" role="img" aria-label="새 답" title="새 답" />}
+            {/* 답하는 중이면 열린 대화에도 띄운다 — 어디서 답하는지 목록에서 바로 보이게 */}
+            <SessionMark running={isRunning(s.id)} unread={!!s.unread} />
             <span className="session-item__date">{s.date}</span>
             <button
               className="session-item__delete"
@@ -2311,6 +2315,7 @@ export default function App() {
         rightPanelVisible={rightPanelVisible}
         onToggleRightPanel={() => setRightPanelVisible((v) => !v)}
         onSessions={IS_PHONE ? drawer.toggle : undefined}
+        busyElsewhere={IS_PHONE && runningElsewhere(sessions.map((s) => s.id), activeId, pool.isRunning)}
       />
       {menuMounted && (
         <MenuModal
