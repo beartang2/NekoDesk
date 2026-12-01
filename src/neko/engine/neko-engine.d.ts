@@ -74,7 +74,9 @@ export type NekoActivity =
   // 창 탐험(캣타워, 화면 모드)
   | "tower"
   // 쳐다보기: 애정이 낮을 때(docs/neko-activity-mix.md §2.3)
-  | "gaze";
+  | "gaze"
+  // 삐짐: 구석으로 가서 벽 보고 엎드리기(감독, docs/neko-activity-mix.md §2.9)
+  | "sulk";
 
 /** 선물 노는 방식. 없으면 엔진이 모양으로 짐작한다 */
 export type NekoGiftPlay = "roll" | "bat" | "sniff" | "sit_on" | "carry"
@@ -89,6 +91,8 @@ export interface NekoEvents {
   pet: void;
   /** 탭으로 쓰다듬었지만 너무 만져 짜증 남(놀이 게이지를 올리지 않는다) */
   annoyed: void;
+  /** 삐진 동안(setSulk) 쓰다듬었다 — 탭·문지르기 모두. 고개만 돌렸다(감독이 풀릴 때까지 센다) */
+  sulkPet: void;
   nyang: void;
   grab: void;
   drop: void;
@@ -190,6 +194,8 @@ export interface NekoController {
   react(kind: NekoReaction): boolean;
   /** energy: 숨은 게이지 기운(0–100). 30 아래면 선물 놀이가 움직이는 놀이 대신 곁에서 냄새 맡기·기대기 */
   setNeeds(n: { hunger?: number; play?: number; energy?: number }): void;
+  /** 삐짐: 그동안 쓰다듬기는 짜증 얼굴로 고개만 돌리고(react "pet" 은 false) sulkPet 을 알린다 */
+  setSulk(on: boolean): void;
   setWander(on: boolean): void;
   setRig(on: boolean): void;
 

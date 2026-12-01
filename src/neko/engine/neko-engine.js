@@ -4372,6 +4372,43 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     },
   });
 
+  /* 삐짐(감독이 시킨다 — 혼자 논 시간이 길고 놀이 게이지가 낮을 때, docs/neko-activity-mix.md §2.9). 구석으로 걸어가 벽 쪽을
+     보고(등은 사용자 쪽) 식빵 자세로 엎드린다. 귀는 젖히고 눈은 반쯤, 꼬리는 가끔만. 어느 끝·벽에서 얼마나 안쪽인지는 시작할
+     때마다 고른다(가까운 끝이 많고 가끔 먼 끝) — 매번 같은 자리가 아니다. 끝은 열린 가장자리(마당 여러 모니터)여도 이 무대 안.
+     삐진 동안의 쓰다듬기는 setSulk 가 받는다(고개만 돌린다) */
+  function sulkSpot(A) {
+    const lo = EDGE * S, hi = Math.max(lo, W - EDGE * S);
+    return clamp(A.side < 0 ? lo + A.off : hi - A.off, lo, hi);
+  }
+  function goSulk(A) {
+    const c = cat, want = sulkSpot(A);
+    if (c.mode === "walk") {
+      if (Math.abs(c.x - want) < 6 * S) { c.vx = 0; c.speed = 0; setMode("idle"); }
+      else if (Math.abs(want - c.target) > 10 * S) walkTo(want);
+      return;
+    }
+    if (Math.abs(c.x - want) > 12 * S && c.modeT > 0.25) { walkTo(want); return; }
+    if (A.side !== c.face && c.modeT > 0.3) { c.face = A.side; setMode("idle"); return; } // 벽 쪽을 본다
+    if (c.modeT > 0.3) setMode("act");
+  }
+  defineActivity("sulk", {
+    name: "삐짐", label: "삐진 중", roam: true,
+    start(A) {
+      const near = cat.x < W / 2 ? -1 : 1;
+      A.side = Math.random() < 0.75 ? near : -near;
+      A.off = rand(0, 36) * S;
+    },
+    wander: goSulk,
+    pose(A, ramp) {
+      const c = cat;
+      return {
+        loaf: true, ear: 0.42 * ramp, lid: 0.45, expr: "idle",
+        look: [c.head.x + c.face * 90 * S, c.head.y + 12 * S], // 벽 아래쪽을 본다
+        tail: sitTail({ sway: 0.6, period: 9, still: 0.6, flick: [6, 11, 12, 0.35] }),
+      };
+    },
+  });
+
   /** 밥그릇에 고개를 묻고 오물오물(간식·밥 먹기가 같이 쓴다). done: 다 먹은 뒤 지난 시간(없으면 -1) */
   function eatPose(A, ramp, done) {
     const c = cat, down = done < 0 ? ramp : 1 - smooth(done / 0.5);
@@ -5776,7 +5813,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const c = cat;
     c.annoy += 0.12;
     boing(0.45);
-    if (c.annoy >= PET_SULK_AT || c.petSulk > 0) {
+    // 삐진 동안(setSulk)은 처음부터 짜증 얼굴로 고개만 돌린다. 몇 번 받았는지는 감독이 센다(sulkPet)
+    if (c.annoy >= PET_SULK_AT || c.petSulk > 0 || c.sulky) {
+      if (c.sulky) emit("sulkPet");
       c.petT = 0;
       // 피할 쪽은 짜증이 시작될 때 한 번 정한다(손 반대쪽, 손을 모르면 지금 보는 반대쪽). 돌아선 뒤 손 쪽으로 되돌아오지 않게
       if (!(c.petSulk > 0)) c.sulkAway = (mouseActive() && Math.sign(c.x - mouse.x)) || -c.face;
@@ -5962,6 +6001,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       return true;
     },
     setNeeds(n) { cat.needs = { ...(cat.needs || {}), ...n }; },
+    /** 삐짐(감독): 그동안 쓰다듬기는 짜증 얼굴로 고개만 돌리고 sulkPet 을 알린다(놀이 게이지는 안 오른다) */
+    setSulk(on) { cat.sulky = !!on; },
     setWander(onOff) { wanderOn = !!onOff && !reduced.matches; if (wanderOn && cat.mode === "idle") cat.wanderT = cat.modeT + 0.6; },
     setRig(onOff) { showRig = !!onOff; },
     // 환경
