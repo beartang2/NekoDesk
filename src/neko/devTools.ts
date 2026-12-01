@@ -1,7 +1,6 @@
 import { create } from "zustand";
 import type { SchedulerLogEntry } from "./director/scheduler";
 import type { NekoLayer } from "./director/types";
-import type { NekoFeeling } from "./engine/neko-engine";
 
 /**
  * 개발 빌드 '개발자' 설정 칸(NekoDevSection)이 부르는 것들. 콘솔(DevTools)로 다루던 훅(nekoWalk·__nekoDirector·
@@ -15,8 +14,6 @@ interface DevTools {
   director: { layer: () => NekoLayer | null; log: () => SchedulerLogEntry[] } | null;
   /** 캣타워 표시(화면 모드). 기본 꺼짐 — 켜야 Rust 가 창마다 까닭을 계산해 보낸다 */
   perchDebug: boolean;
-  /** 기분 강제(neko/feeling). null 이면 게이지로 계산한 기분(기본) */
-  forceFeeling: NekoFeeling | null;
 }
 
-export const useDevTools = create<DevTools>(() => ({ walk: null, director: null, perchDebug: false, forceFeeling: null }));
+export const useDevTools = create<DevTools>(() => ({ walk: null, director: null, perchDebug: false }));

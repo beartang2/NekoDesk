@@ -69,7 +69,7 @@ describe("neko.self 결과", () => {
   it("지금 기분을 한 줄 재료로(뜻만, 게이지 수치 없이)", async () => {
     const { selfStateText } = await fresh();
     expect(await selfStateText(min(1))).toContain("기분: 평소");
-    (await import("./devTools")).useDevTools.setState({ forceFeeling: "sulky" });
+    (await import("./feeling")).stepFeeling({ hunger: 50, play: 50, energy: 50, affection: 50, confidence: 50, aloneMs: 0, sulk: true, playedAgoMs: Infinity });
     const text = await selfStateText(min(1));
     expect(text).toContain("기분: 삐짐");
     expect(text).not.toMatch(/sulky|자신감|\d+\/100 기분/);
