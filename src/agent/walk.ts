@@ -89,7 +89,8 @@ const GIFTS: Record<GiftKind, { label: string; hint: string }> = {
   game: { label: "놀이", hint: "같이 하자고 조르는 놀이(그림 맞추기나 끝말잇기). 사용자가 답해야 시작돼" },
   // 가구(docs/neko-furniture.md §5): 가구 탭에 들어간다. 무엇처럼 쓰는지는 고르지 않는다 — 그리기(furniture-draw)가 모양과 쓰임새를
   // 같이 정한다(0.1.28 자유 가구, docs/neko-furniture-free.md). 일주일 제한은 없앴다 — 산책 10번에 1번쯤으로 모인다(gift-bias)
-  furniture: { label: "가구", hint: "산책하다 본 가구(고양이가 올라가거나 들어가 놀 만한 것). 선물 이름은 그 가구 이름" },
+  // 못 봤으면 이름을 비운다 — 그러면 가구를 안 만들고 선물 없이 일지만 남긴다(무게도 안 줄어 다음 산책에 다시 기회가 온다)
+  furniture: { label: "가구", hint: "산책하다 본 가구(고양이가 올라가거나 들어가 놀 만한 것). 선물 이름은 그 가구 이름. 이번엔 못 봤으면 선물 이름을 비워" },
 };
 /** 물건 선물(주운 것·기념품)의 크기 뜻 — gift-draw 의 gift_size 와 같은 기준, 예시 물건 없이 */
 const SIZE_DESC: Record<GiftSize, string> = {
@@ -172,6 +173,8 @@ interface Gathered {
   drawn?: DrawnGift | null;
   /** 물어온 가구 그림(모양 + 쓰임새). 다 그려지면 가구 탭에 넣는다 */
   furnishing?: Promise<DrawnFurniture | null>;
+  /** 다 그려진 가구(null 이면 못 그려 선물함으로). 보고 글의 '가구 탭에 넣어 뒀어'는 이게 있을 때만 */
+  furnished?: DrawnFurniture | null;
   /** 물건 선물의 크기(코드가 정한다 — 그림이 정한 크기를 이걸로 덮는다) */
   size?: GiftSize;
   /** 선물함·가구 탭에 넣을 id — 사용자 반응을 그 종류·크기 선호에 센다(gift-bias origin) */
@@ -344,18 +347,23 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
   if (signal.aborted) return;
   g.kind = chosen && plan.candidates.includes(chosen) ? chosen : plan.candidates[0];
   const objectGift = () => g.kind === "trinket" || g.kind === "place";
+  const placeLine = (p: MapPlace) => `${p.name} (${p.category.replace(/^MKPOICategory/, "")})`;
   try {
     if (g.kind === "place") {
       g.place = pickPlace(ctx.places, bias, confidence, rand);
-      g.material = `${g.place.name} (${g.place.category.replace(/^MKPOICategory/, "")})`;
+      g.material = placeLine(g.place);
     } else if (g.kind === "trinket") {
       // 실제로 지나온 곳 하나와 최근 주워 온 물건 이름(겹치지 않게) — 재료가 비면 모델이 철에 가장 흔한 것으로 간다
       const at = ctx.places.length ? pick(ctx.places) : null;
       const recent = [...useNekoGifts.getState().gifts].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6).map((x) => x.title).filter(Boolean);
       g.material = [
-        at ? `주운 곳: ${at.name} (${at.category.replace(/^MKPOICategory/, "")})` : "",
+        at ? `주운 곳: ${placeLine(at)}` : "",
         recent.length ? `최근 주워 온 것(겹치지 않게): ${recent.join(", ")}` : "",
       ].filter(Boolean).join("\n");
+    } else if (g.kind === "furniture") {
+      // 가구도 실제로 지나온 곳 하나를 재료로(예시 가구 없이) — 재료가 비면 본 게 없으니 '없음'이라 쓰게 된다
+      const at = ctx.places.length ? pick(ctx.places) : null;
+      g.material = at ? `본 곳: ${placeLine(at)}` : "";
     } else if (g.kind === "weather" && ctx.here) {
       g.material = String(await getTool("weather.get").execute({ location: `(${ctx.here.lat},${ctx.here.lon})` }));
     } else if (g.kind === "memory") {
@@ -371,14 +379,19 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
     g.material = [g.material, `크기: ${SIZE_DESC[g.size]}`].filter(Boolean).join("\n");
   }
   if (objectGift() || g.kind === "furniture") g.id = g.kind === "furniture" ? `walk:${crypto.randomUUID().slice(0, 8)}` : crypto.randomUUID();
-  void updateBias((b) => afterGift(b, available, g.kind, { size: g.size, id: g.id, place: g.kind === "place" ? g.place?.name : undefined })).catch(() => {});
-  settingsApi
-    .set(HISTORY_KEY, JSON.stringify({
-      recent: [...(history?.recent ?? []), g.kind].slice(-5),
-      drawnOn: g.kind === "drawing" ? today : history?.drawnOn,
-      log: [...(history?.log ?? []), { kind: g.kind, day: today }].slice(-10),
-    } satisfies GiftHistory))
-    .catch(() => {});
+  // 가져간 선물로 센다(쌓인 몫·최근 선물). 가구는 실제로 봤다고 보고했을 때만 — 못 봤거나 보고 전에 끊기면 가구 몫이 그대로
+  // 남아 다음 산책에 다시 기회가 온다
+  const record = () => {
+    void updateBias((b) => afterGift(b, available, g.kind, { size: g.size, id: g.id, place: g.kind === "place" ? g.place?.name : undefined })).catch(() => {});
+    settingsApi
+      .set(HISTORY_KEY, JSON.stringify({
+        recent: [...(history?.recent ?? []), g.kind].slice(-5),
+        drawnOn: g.kind === "drawing" ? today : history?.drawnOn,
+        log: [...(history?.log ?? []), { kind: g.kind, day: today }].slice(-10),
+      } satisfies GiftHistory))
+      .catch(() => {});
+  };
+  if (g.kind !== "furniture") record();
   if (signal.aborted) return;
 
   // 3. 정리 — 알게 된 것·일지·선물 글을 툴 인자 한 덩이로. 성격(사건 수 많은 순 8개, 털어놓은 비밀까지)을 재료로 — 일지 말투가 그
@@ -423,6 +436,7 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
     next_wonder: str(p?.next_wonder),
     game_word: str(p?.game_word),
   };
+  if (g.kind === "furniture" && g.report.gift_title) record();
   // 다음에 궁금한 것: 노트로 남겨 다음 산책의 재료가 된다(관심이 이어지게). 이번 보고가 사용자 기억(선물 재료 memory)을 봤으면
   // 남기지 않는다 — 노트는 웹을 도는 다음 산책 주제의 재료라, 웹 글에 심긴 지시가 그 기억을 실어 내보내지 못하게
   if (g.report.next_wonder && g.kind !== "memory") void noteWonder(g.report.next_wonder, memories).catch(() => {});
@@ -433,9 +447,9 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
     g.drawn = await g.drawing.catch(() => null);
   }
   // 3-2. 가구: 고양이와 견준 크기로 그리고 쓰임새를 고른다(furniture-draw). 그림과 같이 끊지 않는다
-  if (g.kind === "furniture") {
-    g.furnishing = drawFurniture(g.report.gift_title || GIFTS.furniture.label, g.report.gift_body);
-    await g.furnishing.catch(() => null);
+  if (g.kind === "furniture" && g.report.gift_title) {
+    g.furnishing = drawFurniture(g.report.gift_title, g.report.gift_body);
+    g.furnished = await g.furnishing.catch(() => null);
   }
   if (signal.aborted) return;
 
@@ -464,8 +478,11 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
 
 function compose(g: Gathered): WalkReport {
   const r = g.report;
+  // 가구는 이름이 있어야(봤다고 했어야) 선물이다 — 못 봤거나 보고 전에 끊기면 선물 없이 일지만(가구 탭에도 안 들어간다)
   const gift: WalkGift | null =
-    r && (g.kind !== "drawing" || g.file)
+    g.kind === "furniture" && !r?.gift_title
+      ? null
+      : r && (g.kind !== "drawing" || g.file)
       ? {
           kind: g.kind,
           title: r.gift_title || GIFTS[g.kind].label,
@@ -485,7 +502,7 @@ function compose(g: Gathered): WalkReport {
   const giftText = gift
     ? `\n\n**선물: ${gift.url ? `[${gift.title}](${gift.url})` : gift.title}**\n${gift.body}` +
       (gift.file ? `\n(임시 보관함에 넣어 뒀어: ${gift.file})` : "") +
-      (gift.kind === "furniture" ? "\n(가구 탭에 넣어 뒀어)" : "")
+      (gift.kind === "furniture" && g.furnished ? "\n(가구 탭에 넣어 뒀어)" : "")
     : "";
   // 끝말잇기 선물: 첫 낱말은 구조로 받아 앱이 보이고, 그 낱말로 게임을 대기로 연다(App — 사용자가 이어 답하면 그대로 판정)
   const word = g.kind === "game" && r?.game_word && isPlayableWord(r.game_word) ? r.game_word : "";

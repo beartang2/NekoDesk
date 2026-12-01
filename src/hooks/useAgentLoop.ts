@@ -923,10 +923,15 @@ export function useAgentPool() {
         }
       }
 
-      // break 하면 generator 의 finally 가 돌아 스트림 리더까지 정리된다.
-      for await (const event of generator) {
-        if (controller.signal.aborted) break;
-        handleEvent(event);
+      // break 하면 generator 의 finally 가 돌아 스트림 리더까지 정리된다. 답 도중 예외로 빠져나가도 '답하는 중'을 끈다 —
+      // 이 실행이 아직 현재 것일 때만(그새 새 요청이 시작됐으면 그쪽 것이다)
+      try {
+        for await (const event of generator) {
+          if (controller.signal.aborted) break;
+          handleEvent(event);
+        }
+      } finally {
+        if (abortRefs.current[sessionId] === controller && runningSetRef.current.has(sessionId)) setRunning(sessionId, false);
       }
       // 중단·끝: 아직 안 그린 토큰을 그린다(아래 부분 저장도 화면 글을 읽는다)
       flush();
