@@ -5143,19 +5143,49 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       RX = 0; RY = 0; RW = W; RH = H;
       setBacking(W, H);
     }
-    if (W0 > 1 && (S !== S0 || W !== W0 || floorY !== F0)) { rescaleWorld(W0, S0, F0); if (!WORLD) restageSoon(S0, W0); }
+    const changed = W0 > 1 && (S !== S0 || W !== W0 || floorY !== F0);
+    if (changed) { rescaleWorld(W0, S0, F0); if (!WORLD) { restageSoon(S0, W0); holdForResize(); } } // 마당은 모니터를 건널 때라 멈추지 않는다
     refreshDecorK();
     layoutFurniture();
     if (AWAY) AWAY.drawn = false; // 캔버스 크기가 바뀌면 지워지니 팻말을 다시 그린다
-    // 화면 모드는 다른 모니터로 건너가는 중일 수 있어 창 폭으로 가두지 않는다(옮기기는 shiftWorld)
-    if (!WORLD || !cat.x) cat.x = clamp(cat.x || W * 0.45, 70 * S, W - 70 * S);
-    if (GROUND.has(cat.mode)) cat.y = floorY - standH() * S;
-    for (const j of cat.jig) j.init = false;
+    // 화면 모드는 다른 모니터로 건너가는 중일 수 있어 창 폭으로 가두지 않는다(옮기기는 shiftWorld). 끝에 가두거나 바닥에 세우느라
+    // 고양이가 더 움직이면 몸에 딸린 점들도 같이 옮긴다 — 고양이만 옮기면 그 프레임에 몸과 다리가 떨어져 그려진다
+    // 땅 위 높이는 자세(서기·식빵·앉기·눕기 섞임)로 매 스텝 정해진다 — 서 있는 높이로 세우면 식빵·누운 고양이가 그 프레임에 떠올랐다.
+    // 크기를 바꿨으면 rescaleWorld 가 바닥에서의 높이를 배율대로 옮겼으니 그대로 둔다(처음 한 번만 서 있는 높이로)
+    const x0 = cat.x || W * 0.45, x1 = !WORLD || !cat.x ? clamp(x0, 70 * S, W - 70 * S) : x0;
+    const y0 = cat.y, y1 = W0 > 1 || !GROUND.has(cat.mode) ? y0 : floorY - standH() * S;
+    if (W0 > 1 && cat.x && (x1 !== x0 || y1 !== y0)) transformWorld((x) => x + x1 - x0, (y) => y + y1 - y0, 1);
+    cat.x = x1; cat.y = y1;
+    if (!changed) for (const j of cat.jig) j.init = false;
     cat.tailRoot.init = false;
     // 바로 다시 그린다. 크기 알림(ResizeObserver)은 rAF 다음·화면에 내보내기 전에 오는데, 캔버스 크기를 바꾸면
     // 그림이 지워져 그 프레임엔 빈 캔버스가 나갔다 — 창을 끄는 동안 매 프레임 깜빡였다. (처음 한 번은 아직 자세가 없다)
     if (W0 > 1 && !paused) { try { draw(); } catch (err) { paused = true; console.error("[neko]", err); emit("error", err); } }
   }
+  /**
+   * 크기가 바뀌는 동안(창 모서리·무대 높이를 끄는 중, 폰 회전, 자리 옮김)은 물리를 멈추고 마지막 자세를 새 크기에 맞춰 그대로
+   * 그린다(사용자: 창 크기를 바꾸면 거실 네코가 찌그러짐 — 물리를 잠시 꺼 두자). 바뀜이 RESIZE_SETTLE_MS 멈추면 다시 켠다:
+   * 몸에 딸린 점은 이미 새 크기로 옮겨 두었으니 그대로 잇고, 멈춰 있던 시간은 따라잡지 않는다(다시 켤 때 튀지 않게).
+   * 하던 활동·문 물건·놓인 물건·가구는 그대로다
+   */
+  const RESIZE_SETTLE_MS = 200;
+  let resizeHoldT = 0, resizeHeld = false;
+  function holdForResize() {
+    resizeHeld = true;
+    clearTimeout(resizeHoldT);
+    resizeHoldT = setTimeout(settleAfterResize, RESIZE_SETTLE_MS);
+  }
+  function settleAfterResize() {
+    resizeHoldT = 0;
+    if (!resizeHeld) return;
+    resizeHeld = false;
+    // 몸에 딸린 점·출렁임은 크기를 바꿀 때마다 새 크기로 옮겨 두었다(transformWorld) — 0 으로 되돌리면 그 자리에서 툭 튄다.
+    // 꼬리 뿌리 속도만 새로 재고, 멈춰 있던 시간은 따라잡지 않는다
+    cat.tailRoot.init = false;
+    last = performance.now(); acc = 0;
+    kick();
+  }
+
   /** 캔버스 픽셀 크기. 같으면 건드리지 않는다 — 같은 값을 넣어도 그림이 지워진다 */
   function setBacking(w, h) {
     const bw = Math.round(w * DPR), bh = Math.round(h * DPR);
@@ -5185,11 +5215,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (!base || (Math.abs(S / base.S - 1) < 0.05 && Math.abs(W / base.W - 1) < 0.05)) return;
     const c = cat;
     effects.length = 0; leftovers.length = 0; // 옛 기준 음표·말풍선·사라지는 소품
-    if (c.mode === "walk" || c.mode === "idle" || c.mode === "act" || POSE_MODES.has(c.mode)) {
-      c.x = clearOfGifts(clamp(c.x, walkLo(), walkHi()));
-      c.target = c.x; c.vx = 0;
-    }
-    if (GROUND.has(c.mode)) c.y = floorY - standH() * S;
+    // 자리를 옮길 땐 몸에 딸린 점(머리·다리·꼬리·출렁임)도 같이 — 고양이 자리만 옮기면 머리 스프링이 늦게 따라와 다시 켤 때 툭 튀었다
+    const x0 = c.x;
+    const x1 = c.mode === "walk" || c.mode === "idle" || c.mode === "act" || POSE_MODES.has(c.mode) ? clearOfGifts(clamp(c.x, walkLo(), walkHi())) : x0;
+    if (x1 !== x0) { transformWorld((x) => x + x1 - x0, (y) => y, 1); c.x = x1; c.target = c.x; c.vx = 0; } // 높이는 이미 맞다(resize)
     for (const j of c.jig) j.init = false;
     c.tailRoot.init = false;
     restageAct();
@@ -5215,7 +5244,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     // 화면 모드는 세계 좌표가 곧 화면 좌표라 창 크기가 바뀌어도(다른 모니터로 옮겨 붙음) 자리를 그대로 둔다 — 옮기는 건 shiftWorld
     const c = cat, k = S / S0, ax0 = c.x, ax1 = WORLD ? c.x : (c.x / W0) * W;
     transformWorld((x) => ax1 + (x - ax0) * k, (y) => floorY + (y - F0) * k, k);
-    if (!GROUND.has(c.mode)) c.y = floorY + (c.y - F0) * k;
+    c.y = floorY + (c.y - F0) * k; // 땅 위 자세도 같은 식으로(몸에 딸린 점들과 같이). 바닥에 맞추기는 resize 가 점들과 함께 한다
     c.x = ax1;
   }
   /**
@@ -5242,6 +5271,14 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     // 고양이 몸에 딸린 점들: 안 옮기면 다리·꼬리·머리가 옛 자리에서 늘어났다가 따라온다(속도는 둔다 — 걸음·흔들림이 이어지게)
     c.head.x = mx(c.head.x); c.head.y = my(c.head.y); c.headAnc = [mx(c.headAnc[0]), my(c.headAnc[1])];
     for (const L of c.legs) { L.foot.x = mx(L.foot.x); L.foot.y = my(L.foot.y); }
+    // 그릴 때 쓰는, 지난 스텝에 굳힌 세계 좌표도 같이: 몸 외곽 점(출렁임 포함)·엉덩이·무릎·발. 안 옮기면 resize 가 물리 없이 바로
+    // 그리는 프레임에 몸·다리만 옛 자리(옛 배율)에 남고 머리만 옮겨져 늘어나거나 눌려 보였다(사용자: 창 크기를 바꾸면 거실 네코가 찌그러짐)
+    const mp = (p) => (p ? [mx(p[0]), my(p[1])] : p);
+    for (const j of c.jig) {
+      j.gx = mx(j.gx); j.gy = my(j.gy);
+      j.ox *= k; j.oy *= k; j.vx *= k; j.vy *= k; j.gvx *= k; j.gvy *= k;
+    }
+    for (const L of c.legs) { L.hipW = mp(L.hipW); L.knee = mp(L.knee); L.footW = mp(L.footW); L.pt = mp(L.pt); }
     for (const t of c.tail) { t.x = t.px = mx(t.x); t.y = t.py = my(t.y); }
     c.scruff.x = mx(c.scruff.x); c.scruff.y = my(c.scruff.y);
     if (c.target != null) c.target = mx(c.target);
@@ -5257,7 +5294,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const moved = Number.isFinite(dx) && Number.isFinite(dy) && (dx || dy);
     const floor = WORLD && Number.isFinite(ground) && ground !== BASE_Y;
     if (!moved && !floor) return;
-    const c = cat;
+    const c = cat, F0 = floorY;
     if (floor) { GROUND_Y = ground; BASE_Y = ground; }
     TOPS = []; WALLS = []; c.perch = null; c.hopDir = 0; floorY = BASE_Y; // 다른 모니터: 창 목록은 호스트가 새로 보낸다
     if (moved) {
@@ -5267,7 +5304,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       if (press) { press.x += dx; press.y += dy; }
       if (decorDrag) { decorDrag.x += dx; decorDrag.bottom += dy; }
     }
-    if (GROUND.has(c.mode)) c.y = floorY - standH() * S; // 바닥에 선 채로(dy 가 바닥 차이와 달라도)
+    // 바닥에 선 채로(dy 가 바닥 차이와 달라도, 올라 있던 창에서 내려도): 자세 높이는 그대로 두고 바닥 차이만큼 통째로 — 서 있는
+    // 높이로 세우면 식빵·누운 고양이가 떠올랐다
+    const fix = GROUND.has(c.mode) ? floorY - (F0 + (moved ? dy : 0)) : 0;
+    if (fix) { transformWorld((x) => x, (y) => y + fix, 1); c.y += fix; }
     for (const j of c.jig) j.init = false;
     c.tailRoot.init = false; // 순간이동한 뿌리를 빠른 움직임으로 읽지 않게
     // 제자리 활동은 다시 편다: transformWorld 는 x 를 가진 소품만 옮겨 이젤(cx)·붓 끝(tip)이 옛 모니터 자리에 남고, 바닥 차이가 dy 와
@@ -5426,8 +5466,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (!was) return;
     const t = TOPS.find((o) => o.id === was.id);
     if (!t) { dropOff(); return; } // 올라 있던 가구를 치웠다
+    // 올라 있던 면이 옮겨졌다(무대 크기): 자세 높이 그대로 그 차이만큼 통째로(몸에 딸린 점과 같이)
+    const fy = floorY;
     c.perch = t; floorY = t.y;
-    if (GROUND.has(c.mode)) c.y = floorY - standH() * S;
+    if (GROUND.has(c.mode) && fy !== floorY) { transformWorld((x) => x, (y) => y + floorY - fy, 1); c.y += floorY - fy; }
   }
   function setFurniture(items) {
     if (WORLD) return;
@@ -5917,6 +5959,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     lastDraw = performance.now(); frames++; // rAF 시각(now)은 화면 갱신 시각이라 실제보다 이를 수 있다
     if (lastDraw - lostAt > LOST_CHECK_MS) { lostAt = lastDraw; if (coatLost()) revive(); } // 띄워 둔 채로 그림을 잃었나(아래 revive)
     acc += Math.min(0.1, (now - last) / 1000); last = now;
+    if (resizeHeld) acc = 0; // 크기가 바뀌는 중: 물리는 멈추고 그리기만(holdForResize)
     try {
       while (acc >= DT) { step(DT); acc -= DT; }
       draw();
@@ -6015,7 +6058,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     pause() { paused = true; cancelAnimationFrame(raf); clearTimeout(timer); raf = 0; timer = 0; },
     resume() { if (paused) { paused = false; last = performance.now(); schedule(); } },
     destroy() {
-      cancelAnimationFrame(raf); clearTimeout(timer); clearTimeout(restageT); clearTimeout(reviveT); raf = 0; timer = 0; paused = true; listeners.clear(); ro.disconnect();
+      cancelAnimationFrame(raf); clearTimeout(timer); clearTimeout(restageT); clearTimeout(resizeHoldT); clearTimeout(reviveT); raf = 0; timer = 0; paused = true; listeners.clear(); ro.disconnect();
       window.removeEventListener("resize", resize); dprMq?.removeEventListener("change", onDpr); document.removeEventListener("visibilitychange", onVisible);
       canvas.removeEventListener("contextrestored", onRestored);
     },

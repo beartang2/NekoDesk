@@ -2286,6 +2286,48 @@ try {
     await p.close();
   }
 
+  // 14) 창 크기 바꾸기(사용자: 거실에서 창 크기를 바꾸면 네코가 찌그러짐): 크기가 바뀌자마자 그리는 프레임에도 몸 외곽·엉덩이·발·머리가
+  //     고양이 자리에서 같은 거리(S 단위)에 있고, 끄는 동안은 물리가 멈추며, 0.2초 멈췄다 다시 켤 때 튀지 않는다. 서기·앉기·식빵·눕기
+  {
+    const p = await open("?scale=height&w=1100&h=240&transparent=1");
+    const r = await p.evaluate(async () => {
+      const n = window.__neko, c = n.cat, stage = document.getElementById("stage");
+      const raf = () => new Promise((ok) => requestAnimationFrame(ok)), wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+      const rel = () => {
+        const s = n.S, b = n.debug.bodyWorld(), L = c.legs[0];
+        const bx = b.reduce((a, q) => a + q[0], 0) / b.length, by = b.reduce((a, q) => a + q[1], 0) / b.length;
+        return { t: c.modeT, pts: [[bx, by], L.hipW, L.footW, [c.head.x, c.head.y]].map(([x, y]) => [(x - c.x) / s, (y - c.y) / s]) };
+      };
+      const dist = (a, b) => Math.max(...a.pts.map((q, i) => Math.hypot(q[0] - b.pts[i][0], q[1] - b.pts[i][1])));
+      const out = { torn: 0, dev: 0, ran: 0, jump: 0, resumed: Infinity };
+      for (const pose of ["stand", "sit", "loaf", "lie"]) {
+        n.setPose(pose);
+        stage.style.width = "1100px"; stage.style.height = "240px";
+        await wait(1200);
+        const base = rel();
+        stage.style.width = "800px"; stage.style.height = "170px"; n.resize(); // 바로 그리는 프레임(물리 없이)
+        out.torn = Math.max(out.torn, dist(rel(), base));
+        let prev = rel();
+        for (let f = 0; f < 24; f++) { // 매 프레임 크기를 바꾼다(창 모서리 끌기)
+          stage.style.width = (1100 - f * 11) + "px"; stage.style.height = (240 - (f % 5) * 7) + "px";
+          await raf(); await raf();
+          const q = rel();
+          out.ran = Math.max(out.ran, Math.abs(q.t - prev.t)); out.dev = Math.max(out.dev, dist(q, base)); prev = q;
+        }
+        const held = rel();
+        await wait(300);
+        let p0 = rel();
+        for (let f = 0; f < 16; f++) { await raf(); const q = rel(); out.jump = Math.max(out.jump, dist(q, p0)); p0 = q; }
+        out.resumed = Math.min(out.resumed, p0.t - held.t);
+      }
+      return out;
+    });
+    check("창 크기 바꾸기: 바로 그리는 프레임에도 몸이 제자리", `${r.torn.toFixed(2)} S`, r.torn < 0.5);
+    check("창 크기 바꾸기: 끄는 동안 물리 멈춤·몸 그대로", `스텝 ${r.ran.toFixed(3)}초 · 몸 ${r.dev.toFixed(2)} S`, r.ran < 0.06 && r.dev < 1);
+    check("창 크기 바꾸기: 0.2초 뒤 다시 켜고 튀지 않음", `다시 돈 ${r.resumed.toFixed(2)}초 · 한 프레임 ${r.jump.toFixed(2)} S`, r.resumed > 0.1 && r.jump < 1);
+    await p.close();
+  }
+
   check("실행 오류", errors.length ? errors.slice(0, 3).join(" | ") : 0, errors.length === 0);
 } finally {
   await browser.close();
