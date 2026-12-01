@@ -2328,6 +2328,78 @@ try {
     await p.close();
   }
 
+  // 기분(setFeeling): 같은 행동을 다른 몸짓으로 — 꼬리 높이·흔들기, 귀, 눈꺼풀, 몸 높이, 걸음, 마우스 쪽으로 다가오는 거리.
+  //   천천히 옮겨 가고(툭 바뀌지 않는다), mood(행복·졸림)·꼬리 신호가 있으면 그쪽 모습 그대로다
+  {
+    const p = await open();
+    const r = await p.evaluate(() => {
+      const n = window.__neko, c = n.cat, S = n.S, stage = document.getElementById("stage");
+      n.pause(); n.setWander(false); n.setMood("idle"); n.setPose("stand"); n.act(null);
+      const FEELINGS = ["calm", "content", "excited", "lonely", "sulky", "timid"];
+      // 4초 두고(옮겨 가는 데 1초쯤) 마지막 1초를 잰다: 귀는 평균(움찔을 고르게), 눈꺼풀은 가장 뜬 값(깜빡임을 뺀다)
+      const settle = (sec = 4) => {
+        n.step(120 * (sec - 1));
+        let ear = 0, lid = 1;
+        for (let i = 0; i < 120; i++) { n.step(1); ear += (c.ears[0].x + c.ears[1].x) / 240; lid = Math.min(lid, c.lid.x); }
+        return { base: c.tailS.base, sway: c.tailS.sway, ear, lid, low: c.crouch.x };
+      };
+      const home = () => { n.step(120 * 7); n.walkTo(n.W / 2); n.step(120 * 4); }; // 마우스를 잊은 뒤(6초) 가운데로
+      const body = {};
+      for (const f of FEELINGS) { n.setFeeling(f); body[f] = settle(); }
+      // 툭 바뀌지 않는다: 평소 → 들뜸, 한 스텝에 꼬리가 도는 만큼과 0.25초 뒤 온 만큼
+      n.setFeeling("calm"); settle();
+      n.setFeeling("excited");
+      let jump = 0, prev = c.tailS.base;
+      for (let i = 0; i < 30; i++) { n.step(1); jump = Math.max(jump, Math.abs(c.tailS.base - prev)); prev = c.tailS.base; }
+      const early = (c.tailS.base - body.calm.base) / (body.excited.base - body.calm.base);
+      // mood·꼬리 신호가 먼저: 소심한 채로도 평소와 같은 모습
+      const over = {};
+      for (const f of ["calm", "timid"]) {
+        n.setFeeling(f); n.setMood("idle"); settle();
+        n.setMood("happy"); const happy = settle();
+        n.setMood("sleepy"); const sleepy = settle();
+        n.setMood("idle"); settle(); n.tail("angry", 3); const angry = settle(2);
+        n.step(120 * 3);
+        over[f] = { happy, sleepy, angry };
+      }
+      const gap = (k) => Math.max(...["base", "ear", "lid", "low"].map((q) => Math.abs(over.calm[k][q] - over.timid[k][q]) / (q === "base" ? 60 : 1)));
+      // 걸음 속도
+      const speed = {};
+      for (const f of ["calm", "excited", "timid"]) { n.setFeeling(f); home(); n.walkTo(c.x + 220 * S); n.step(120); speed[f] = c.speed / S; }
+      // 마우스 쪽으로 다가오는 거리: d(S 단위)만큼 떨어진 곳에 커서가 나타나면 걸어가는가
+      const comes = (f, d) => {
+        n.setFeeling(f); home(); settle(2);
+        const r = stage.getBoundingClientRect();
+        stage.dispatchEvent(new PointerEvent("pointermove", { clientX: r.left + (c.x + d * S) * (r.width / n.W), clientY: r.top + r.height / 2, bubbles: true }));
+        n.step(40);
+        return c.mode === "walk";
+      };
+      const chase = { calm150: comes("calm", 150), timid150: comes("timid", 150), sulky150: comes("sulky", 150), calm90: comes("calm", 90), lonely90: comes("lonely", 90) };
+      n.setFeeling("calm");
+      n.setFeeling("nope"); // 모르는 값은 무시
+      const kept = n.feeling;
+      const round = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === "number" ? +v.toFixed(2) : v]));
+      return { body: Object.fromEntries(FEELINGS.map((f) => [f, round(body[f])])), jump: +jump.toFixed(3), early: +early.toFixed(2), gap: { happy: +gap("happy").toFixed(3), sleepy: +gap("sleepy").toFixed(3), angry: +gap("angry").toFixed(3) }, speed: round(speed), chase, kept };
+    });
+    const b = r.body;
+    check("기분: 꼬리 높이 소심 < 외로움 < 삐짐 < 평소 < 편안 < 들뜸", ["timid", "lonely", "sulky", "calm", "content", "excited"].map((f) => Math.round(b[f].base)).join(" < "),
+      b.timid.base + 10 < b.lonely.base && b.lonely.base + 5 < b.sulky.base && b.sulky.base + 5 < b.calm.base && b.calm.base + 3 < b.content.base && b.content.base + 20 < b.excited.base);
+    check("기분: 꼬리 흔들기 — 들뜸·삐짐은 크게, 외로움·소심은 작게", `평소 ${b.calm.sway} · 들뜸 ${b.excited.sway} · 삐짐 ${b.sulky.sway} · 외로움 ${b.lonely.sway} · 소심 ${b.timid.sway}`,
+      b.excited.sway > b.calm.sway * 1.3 && b.sulky.sway > b.calm.sway * 1.3 && b.lonely.sway < b.calm.sway * 0.6 && b.timid.sway < b.calm.sway * 0.3);
+    check("기분: 귀 — 들뜸은 쫑긋, 삐짐·소심은 뒤로", `들뜸 ${b.excited.ear} · 평소 ${b.calm.ear} · 삐짐 ${b.sulky.ear} · 소심 ${b.timid.ear}`,
+      b.excited.ear < b.calm.ear - 0.08 && b.sulky.ear > b.calm.ear + 0.2 && b.timid.ear > b.calm.ear + 0.25);
+    check("기분: 눈 — 편안·외로움·삐짐은 내리깔고, 들뜸·소심은 뜬다", `편안 ${b.content.lid} · 외로움 ${b.lonely.lid} · 삐짐 ${b.sulky.lid} · 들뜸 ${b.excited.lid} · 소심 ${b.timid.lid}`,
+      b.content.lid > 0.18 && b.lonely.lid > 0.15 && b.sulky.lid > 0.28 && b.excited.lid < 0.08 && b.timid.lid < 0.08 && b.calm.lid < 0.08);
+    check("기분: 소심하면 몸을 낮춘다", `${b.timid.low} S`, b.timid.low > 3 && b.calm.low < 0.1);
+    check("기분: 툭 바뀌지 않는다", `한 스텝 ${r.jump}° · 0.25초 뒤 ${Math.round(r.early * 100)}%`, r.jump < 1 && r.early < 0.4);
+    check("기분: mood·꼬리 신호가 먼저(소심해도 평소와 같은 모습)", JSON.stringify(r.gap), r.gap.happy < 0.05 && r.gap.sleepy < 0.05 && r.gap.angry < 0.05);
+    check("기분: 걸음 — 들뜸은 빠르게, 소심은 느리게", JSON.stringify(r.speed), r.speed.excited > r.speed.calm * 1.15 && r.speed.timid < r.speed.calm * 0.85);
+    check("기분: 마우스 쪽으로 — 외로우면 가까워도 다가오고, 소심·삐짐은 멀찍이 선다", JSON.stringify(r.chase),
+      r.chase.calm150 && !r.chase.timid150 && !r.chase.sulky150 && !r.chase.calm90 && r.chase.lonely90);
+    check("기분: 모르는 값은 무시", r.kept, r.kept === "calm");
+    await p.close();
+  }
+
   check("실행 오류", errors.length ? errors.slice(0, 3).join(" | ") : 0, errors.length === 0);
 } finally {
   await browser.close();
