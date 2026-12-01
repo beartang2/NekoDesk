@@ -88,6 +88,7 @@ import type {
 import { fetchLoadedModel, summarizeConversation } from "./agent/llm-client";
 import { activateProfile, isClaudeProfile, loadProfiles, probe, profileUrl, saveProfiles } from "./stores/modelProfiles";
 import { listen } from "@tauri-apps/api/event";
+import { waitBootGrown } from "./lib/bootSplash";
 import { useNekoScreen } from "./neko/remoteNeko";
 import { useDevTools } from "./neko/devTools";
 import { buildQuickPrompt, QUICK_ASK_EVENT, type QuickAskPayload } from "./lib/quick-ask";
@@ -294,11 +295,13 @@ function TitleBar({
 
 /**
  * 켤 때 잠깐 보이는 부팅 화면. 창은 작게 뜨고(tauri.conf), 네코가 졸다가 기지개를 켠 뒤
- * window_boot_done 이 창을 본 크기로 부드럽게 키운다. 다 커지면 걷힌다.
+ * window_boot_done 이 창을 기본 크기로 부드럽게 키운다. 창이 다 커진 뒤에만 걷힌다(lib/bootSplash).
  */
 const BOOT_MS = 1400;
-/** 창 키우기(보통 0.6초)를 이만큼만 기다리고 걷는다. 못 키워도 최소 크기는 Rust 가 따로 건다 */
-const BOOT_GROW_WAIT_MS = 4000;
+/** 부팅 단계를 Rust 로그에 남긴다(맥·데스크톱). 화면에는 안 보인다 */
+const bootStep = (step: string) => {
+  if (!IS_PHONE) void invoke("boot_step", { step, at: Math.round(performance.now()) }).catch(() => {});
+};
 
 function BootSplash() {
   const nekoName = useSettingsStore(nekoNameOf);
@@ -307,10 +310,13 @@ function BootSplash() {
 
   useEffect(() => {
     if (!animDone) return;
-    const wait = new Promise((r) => setTimeout(r, BOOT_GROW_WAIT_MS));
-    Promise.race([document.fonts.ready.then(() => invoke("window_boot_done")), wait])
-      .catch(() => {}) // 브라우저(vite 만 띄운 경우)엔 창이 없다. 그냥 걷는다.
-      .finally(() => setPhase("leaving"));
+    bootStep("애니메이션 끝");
+    void waitBootGrown({
+      fontsReady: document.fonts.ready,
+      grow: () => invoke("window_boot_done"),
+      onGrown: (cb) => listen("boot-grown", cb),
+      step: bootStep,
+    }).then(() => setPhase("leaving"));
   }, [animDone]);
 
   if (phase === "gone") return null;

@@ -128,18 +128,80 @@ unsafe fn boot_frames(
 /// 메인 창 최소 크기. 부팅 창(tauri.conf 360×300)이 작아야 하는 동안만 걸지 않는다.
 #[cfg(desktop)]
 const MAIN_MIN: (f64, f64) = (720.0, 520.0);
-/// 부팅 화면이 이만큼 지나도 안 끝나면(창이 안 보여 프런트가 늦음·키우기가 멈춤) 최소 크기를 먼저 건다
+/// 부팅 화면이 이만큼 지나도 창을 안 키우면(화면의 호출이 안 옴·늦음) Rust 가 대신 기본 크기로 키운다(대비 규칙)
 #[cfg(desktop)]
 const BOOT_GRACE: std::time::Duration = std::time::Duration::from_secs(8);
+/// 부팅이 끝난 메인 창의 기본 크기(그 화면 작업 영역의 90% 까지). 처음엔 1366×768 이었는데 커지고 나면 크게 느껴져 한 단계 줄였다
+#[cfg(desktop)]
+const BOOT_SIZE: (f64, f64) = (1000.0, 650.0);
+/// 다른 쪽이 창을 키우는 동안 기다려 주는 시간(키우기 0.6초 + 메인 스레드가 밀릴 때의 여유)
+#[cfg(desktop)]
+const BOOT_JOIN: std::time::Duration = std::time::Duration::from_secs(5);
+/// 창 키우기를 누가 맡았다. 화면(window_boot_done)과 대비 규칙(BOOT_GRACE) 중 먼저 온 쪽만 키운다
+#[cfg(desktop)]
+static BOOT_CLAIMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// 창을 다 키우고 최소 크기를 걸었다(못 키웠어도 건다)
 #[cfg(desktop)]
 static BOOT_SETTLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// setup 을 시작한 때. 부팅 단계 로그의 기준 시각
+#[cfg(desktop)]
+static BOOT_AT: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+/// 처음 부른 쪽만 true
+#[cfg(desktop)]
+fn claim(flag: &std::sync::atomic::AtomicBool) -> bool {
+    !flag.swap(true, std::sync::atomic::Ordering::SeqCst)
+}
+
+/// 부팅 단계를 시각과 함께 로그에 남긴다(배포 빌드도 — 로그 플러그인의 level_for "boot"). 화면에는 안 보인다.
+/// 창이 기본 크기로 안 커졌을 때 어디서 멈췄는지 여기서 읽는다
+#[cfg(desktop)]
+fn boot_log(msg: &str) {
+    let ms = BOOT_AT.get().map_or(0, |t| t.elapsed().as_millis());
+    log::info!(target: "boot", "+{ms}ms {msg}");
+}
+
+/// 부팅 창을 기본 크기로 키우고 최소 크기를 건 뒤 화면에 알린다("boot-grown"). 다 끝나야 돌아온다.
+/// 화면과 대비 규칙이 겹쳐도 먼저 온 쪽만 키우고, 늦은 쪽은 그게 끝나기를 기다렸다 돌아온다 — 두 번 키우거나
+/// 사용자가 바꾼 크기를 되돌리지 않게. 메인 스레드 밖에서 부른다(메인 스레드의 답을 기다린다).
+#[cfg(desktop)]
+fn boot_finish(window: &tauri::WebviewWindow, who: &str) -> Result<(), AppError> {
+    use std::sync::atomic::Ordering::SeqCst;
+    use tauri::Emitter;
+    if !claim(&BOOT_CLAIMED) {
+        boot_log(&format!("{who}: 다른 쪽이 이미 맡았다 — 끝나기를 기다린다"));
+        let until = std::time::Instant::now() + BOOT_JOIN;
+        while !BOOT_SETTLED.load(SeqCst) && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        boot_log(&format!("{who}: 기다림 끝(다 커짐: {})", BOOT_SETTLED.load(SeqCst)));
+        return Ok(());
+    }
+    boot_log(&format!("{who}: 창 키우기 시작"));
+    #[cfg(target_os = "macos")]
+    let grown = grow_boot_window(window, BOOT_SIZE.0, BOOT_SIZE.1);
+    #[cfg(not(target_os = "macos"))]
+    let grown = window
+        .set_size(tauri::LogicalSize::new(BOOT_SIZE.0, BOOT_SIZE.1))
+        .and_then(|_| window.center())
+        .map_err(AppError::from);
+    if let Err(e) = &grown {
+        log::warn!("부팅 창 키우기 실패: {e}");
+    }
+    // 부팅 창은 작아야 해서 최소 크기는 다 커진 뒤에 건다. 키우다 실패해도 건다(그 화면 가운데로 다시 둔다)
+    settle_main_window(window, grown.is_err());
+    // 창 틀 바꾸기·최소 크기·이 알림은 메인 스레드에 순서대로 쌓인다 — 화면은 창이 커진 뒤에 알림을 받는다
+    let _ = window.emit("boot-grown", ());
+    boot_log(&format!("{who}: 창 키우기 끝"));
+    grown
+}
 
 /// 화면이 잰 메인 창 최소 높이(f64 비트): 위쪽 칸(대화 목록·방·채팅·오른쪽 패널)이 안 잘리는 높이 + 제목 막대 + 거실.
 /// 0 이면 아직 안 왔다 — MAIN_MIN 만 건다
 #[cfg(desktop)]
 static MAIN_MIN_H: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// 부팅이 끝났다(다 키웠든, 못 키웠든, 시간이 지났든): 메인 창에 최소 크기를 건다(apply_main_min). recenter 면 그 화면
+/// 부팅이 끝났다(다 키웠든, 못 키웠든): 메인 창에 최소 크기를 건다(apply_main_min). recenter 면 그 화면
 /// 가운데로 다시 둔다(작은 창이 오른쪽 위로만 커져 화면 밖으로 나가지 않게).
 /// 창 크기를 읽지 않는다 — 읽기는 메인 스레드를 기다려, 메인이 막혔을 때 여기서도 멈춘다.
 #[cfg(desktop)]
@@ -215,7 +277,8 @@ unsafe fn fit_main_window(window: *mut objc2::runtime::AnyObject, min_w: f64, wa
     }
 }
 
-/// 부팅 창을 같은 가운데에서 본 크기로 키운다. 끝날 때까지 돌아오지 않는다.
+/// 부팅 창을 같은 가운데에서 본 크기로 키운다. 끝날 때까지 돌아오지 않는다. 메인 스레드가 못 따라와 그만두면
+/// 본 크기로 한 번에 바꾸는 일을 메인 스레드에 맡겨 두고(기다리지 않는다) 실패를 돌려준다 — 부팅 크기로 남지 않게.
 ///
 /// NSWindow 의 animate:YES 는 시간을 못 고르고, 커지는 동안 웹뷰가 다시 그려지지 않아
 /// 가운데 있던 고양이가 한쪽에 붙어 보였다. 프레임마다 직접 옮기면 웹뷰도 매번 다시
@@ -235,42 +298,53 @@ fn grow_boot_window(window: &tauri::WebviewWindow, max_w: f64, max_h: f64) -> Re
     const STALL: Duration = Duration::from_secs(2);
 
     let ns = window.ns_window()? as usize;
-    let (tx, rx) = mpsc::channel();
-    window.run_on_main_thread(move || {
-        let _ = tx.send(unsafe { boot_frames(ns as *mut AnyObject, max_w, max_h) });
-    })?;
-    let frames = rx.recv_timeout(STALL).map_err(|_| AppError::msg("메인 스레드가 답하지 않아 부팅 창을 못 키웠어"))?;
-    // 창이 놓인 화면을 못 찾으면(켜자마자 최소화·다른 앱으로 넘어감) 애니메이션 없이 그냥 키운다.
-    // 예전엔 여기서 그대로 돌아가, 창이 부팅 크기(360×300)로 남아 최소 크기보다 작았다.
-    let Some((from, to)) = frames else {
-        log::warn!("부팅 창이 놓인 화면을 못 찾아 애니메이션 없이 키운다");
-        window.set_size(tauri::LogicalSize::new(max_w, max_h))?;
-        crate::place::center(window, crate::place::Screen::Of(window), false);
-        return Ok(());
-    };
-
-    let start = Instant::now();
-    loop {
-        let t = (start.elapsed().as_secs_f64() / DURATION.as_secs_f64()).min(1.0);
-        // ease-in-out cubic: 천천히 출발해 가운데서 빨라지고 천천히 멈춘다.
-        let e = if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 };
-        let lerp = |a: f64, b: f64| a + (b - a) * e;
-        let rect = NSRect::new(
-            NSPoint::new(lerp(from.origin.x, to.origin.x), lerp(from.origin.y, to.origin.y)),
-            NSSize::new(lerp(from.size.width, to.size.width), lerp(from.size.height, to.size.height)),
-        );
+    let animate = || -> Result<(), AppError> {
         let (tx, rx) = mpsc::channel();
         window.run_on_main_thread(move || {
-            let _: () = unsafe { msg_send![ns as *mut AnyObject, setFrame: rect, display: true] };
-            let _ = tx.send(());
+            let _ = tx.send(unsafe { boot_frames(ns as *mut AnyObject, max_w, max_h) });
         })?;
-        // 이 프레임이 실제로 그려진 뒤 다음으로 간다. 메인이 밀리면 쌓이지 않고 건너뛴다.
-        rx.recv_timeout(STALL).map_err(|_| AppError::msg("메인 스레드가 답하지 않아 부팅 창 키우기를 멈췄어"))?;
-        if t >= 1.0 {
+        let frames = rx.recv_timeout(STALL).map_err(|_| AppError::msg("메인 스레드가 답하지 않아 부팅 창을 못 키웠어"))?;
+        // 창이 놓인 화면을 못 찾으면(켜자마자 최소화·다른 앱으로 넘어감) 애니메이션 없이 그냥 키운다.
+        // 예전엔 여기서 그대로 돌아가, 창이 부팅 크기(360×300)로 남아 최소 크기보다 작았다.
+        let Some((from, to)) = frames else {
+            log::warn!("부팅 창이 놓인 화면을 못 찾아 애니메이션 없이 키운다");
+            window.set_size(tauri::LogicalSize::new(max_w, max_h))?;
+            crate::place::center(window, crate::place::Screen::Of(window), false);
             return Ok(());
+        };
+
+        let start = Instant::now();
+        loop {
+            let t = (start.elapsed().as_secs_f64() / DURATION.as_secs_f64()).min(1.0);
+            // ease-in-out cubic: 천천히 출발해 가운데서 빨라지고 천천히 멈춘다.
+            let e = if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 };
+            let lerp = |a: f64, b: f64| a + (b - a) * e;
+            let rect = NSRect::new(
+                NSPoint::new(lerp(from.origin.x, to.origin.x), lerp(from.origin.y, to.origin.y)),
+                NSSize::new(lerp(from.size.width, to.size.width), lerp(from.size.height, to.size.height)),
+            );
+            let (tx, rx) = mpsc::channel();
+            window.run_on_main_thread(move || {
+                let _: () = unsafe { msg_send![ns as *mut AnyObject, setFrame: rect, display: true] };
+                let _ = tx.send(());
+            })?;
+            // 이 프레임이 실제로 그려진 뒤 다음으로 간다. 메인이 밀리면 쌓이지 않고 건너뛴다.
+            rx.recv_timeout(STALL).map_err(|_| AppError::msg("메인 스레드가 답하지 않아 부팅 창 키우기를 멈췄어"))?;
+            if t >= 1.0 {
+                return Ok(());
+            }
+            std::thread::sleep(FRAME);
         }
-        std::thread::sleep(FRAME);
+    };
+    let done = animate();
+    if done.is_err() {
+        let _ = window.run_on_main_thread(move || unsafe {
+            if let Some((_, to)) = boot_frames(ns as *mut AnyObject, max_w, max_h) {
+                let _: () = msg_send![ns as *mut AnyObject, setFrame: to, display: true];
+            }
+        });
     }
+    done
 }
 
 /// NSHapticFeedbackManager.defaultPerformer 에 performFeedbackPattern:performanceTime: 를 보낸다.
@@ -811,31 +885,31 @@ mod commands {
         Ok(gone)
     }
 
-    /// 부팅 화면이 끝나면 프런트가 부른다. 작게 뜬 창이 같은 가운데에서 본 크기로
-    /// 부드럽게 커지고, 다 커진 뒤에 돌아온다 — 프런트는 그때 부팅 화면을 걷는다.
+    /// 부팅 화면이 끝나면 화면이 부른다. 작게 뜬 창이 같은 가운데에서 기본 크기로 부드럽게 커지고, 다 커진 뒤에
+    /// 돌아온다 — 화면은 그때 부팅 화면을 걷는다. 대비 규칙이 먼저 키웠으면 다시 키우지 않고 바로 돌아온다(boot_finish).
     #[cfg(desktop)]
     #[tauri::command]
     pub async fn window_boot_done(window: tauri::WebviewWindow) -> Result<(), AppError> {
-        // 처음엔 1366×768 이었는데 커지고 나면 크게 느껴졌다. 한 단계 줄였다.
-        const W: f64 = 1000.0;
-        const H: f64 = 650.0;
-        #[cfg(target_os = "macos")]
-        let grown = {
-            let win = window.clone();
-            tauri::async_runtime::spawn_blocking(move || grow_boot_window(&win, W, H))
-                .await
-                .map_err(|e| AppError::msg(e.to_string()))
-                .and_then(|r| r)
-        };
-        #[cfg(not(target_os = "macos"))]
-        let grown = window.set_size(tauri::LogicalSize::new(W, H)).and_then(|_| window.center()).map_err(AppError::from);
-        // 부팅 창은 작아야 해서 최소 크기는 다 커진 뒤에 건다. 키우다 실패해도 건다 — 작게 남았으면
-        // 최소 크기까지 커져 그 화면 가운데로. 프런트가 아예 못 부르면 setup 의 BOOT_GRACE 가 건다.
-        if let Err(e) = &grown {
-            log::warn!("부팅 창 키우기 실패: {e}");
+        crate::boot_log("window_boot_done 들어옴");
+        let done = tauri::async_runtime::spawn_blocking(move || crate::boot_finish(&window, "화면"))
+            .await
+            .map_err(|e| AppError::msg(e.to_string()))
+            .and_then(|r| r);
+        crate::boot_log(&format!("window_boot_done 끝({})", if done.is_ok() { "됨" } else { "오류" }));
+        done
+    }
+
+    /// 화면 쪽 부팅 단계를 로그에 남긴다. at: 화면이 잰 시각(ms) — 호출이 밀려 늦게 닿아도 화면에서 언제 일어났는지 안다.
+    /// 켤 때 몇 줄만 받는다(로그를 채우지 못하게).
+    #[cfg(desktop)]
+    #[tauri::command(async)]
+    pub fn boot_step(step: String, at: f64) {
+        static LEFT: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(40);
+        if LEFT.fetch_sub(1, std::sync::atomic::Ordering::SeqCst) <= 0 {
+            return;
         }
-        crate::settle_main_window(&window, grown.is_err());
-        grown
+        let step: String = step.chars().filter(|c| !c.is_control()).take(200).collect();
+        crate::boot_log(&format!("화면(+{}ms) {step}", at.clamp(0.0, 1e9) as u64));
     }
 
     #[cfg(desktop)]
@@ -1980,6 +2054,8 @@ pub fn run() {
             _ => {}
         }})
         .setup(|app| {
+            #[cfg(desktop)]
+            let _ = BOOT_AT.set(std::time::Instant::now());
             // 앱 데이터 디렉토리 기준으로 DB 경로 결정
             // dev: ~/Library/Application Support/nekodesk
             // 빌드: ~/Library/Application Support/com.nekodesk.desktop
@@ -1992,6 +2068,9 @@ pub fn run() {
                     std::process::exit(1);
                 }
             };
+            // 키체인 창이 뜨면 여기(메인 스레드)서 답을 기다린다. 그동안 창은 아직 화면을 못 그린다
+            #[cfg(desktop)]
+            let db_ms = BOOT_AT.get().map_or(0, |t| t.elapsed().as_millis());
             db::init_schema(&conn).expect("Failed to initialize schema");
             // 예전 버전이 표에 적어 둔 API 키를 키체인으로 옮긴다.
             secrets::migrate(&conn);
@@ -2042,13 +2121,13 @@ pub fn run() {
                 // 메인 창은 보이기 전에 마우스가 있는 모니터 가운데로(설정의 center 는 주 모니터)
                 if let Some(win) = app.get_webview_window("main") {
                     place::center(&win, place::Screen::Cursor, false);
-                    // 부팅 화면이 끝나야(window_boot_done) 최소 크기가 걸린다. 끝내 안 오면 여기서라도 건다 —
-                    // 안 걸리면 창이 부팅 크기로 남고 사용자가 줄여도 막지 못해 좁은 배치가 나온다.
+                    // 부팅 화면이 끝나면 화면이 창을 키운다(window_boot_done). 그 호출이 끝내 안 오면 여기서 대신
+                    // 기본 크기로 키운다 — 안 그러면 창이 부팅 크기로 남는다. 호출이 늦게 와도 다시 키우지 않는다(boot_finish)
                     std::thread::spawn(move || {
                         std::thread::sleep(BOOT_GRACE);
-                        if !BOOT_SETTLED.load(std::sync::atomic::Ordering::SeqCst) {
-                            log::warn!("부팅 화면이 {}초 안에 안 끝나 메인 창 최소 크기를 먼저 건다", BOOT_GRACE.as_secs());
-                            settle_main_window(&win, true);
+                        if !BOOT_CLAIMED.load(std::sync::atomic::Ordering::SeqCst) {
+                            log::warn!("부팅 화면이 {}초 안에 창을 안 키워 대신 키운다", BOOT_GRACE.as_secs());
+                            let _ = boot_finish(&win, "대비 규칙");
                         }
                     });
                 }
@@ -2065,8 +2144,12 @@ pub fn run() {
             app.handle().plugin(
                 tauri_plugin_log::Builder::default()
                     .level(if cfg!(debug_assertions) { log::LevelFilter::Info } else { log::LevelFilter::Warn })
+                    // 부팅 단계(boot_log)는 배포 빌드도 남긴다 — 켤 때 열 줄 남짓
+                    .level_for("boot", log::LevelFilter::Info)
                     .build(),
             )?;
+            #[cfg(desktop)]
+            boot_log(&format!("setup 끝(그중 DB·키체인 열기 {db_ms}ms)"));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -2137,6 +2220,8 @@ pub fn run() {
             commands::news_site_set,
             #[cfg(desktop)]
             commands::window_boot_done,
+            #[cfg(desktop)]
+            commands::boot_step,
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             commands::location_current,
             #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -2380,5 +2465,17 @@ mod window_min_tests {
         let (min, f) = fit_min_frame(win, win, visible, 720.0, 2000.0);
         assert_eq!(min[1], 870.0);
         assert_eq!((f[1], f[3]), (62.0, 870.0));
+    }
+
+    /// 화면(window_boot_done)과 대비 규칙이 겹쳐도 부팅 창은 한 번만 키운다
+    #[test]
+    fn only_the_first_caller_grows_the_boot_window() {
+        let flag = std::sync::atomic::AtomicBool::new(false);
+        let won: usize = std::thread::scope(|s| {
+            let racers: Vec<_> = (0..8).map(|_| s.spawn(|| super::claim(&flag))).collect();
+            racers.into_iter().map(|h| h.join().unwrap() as usize).sum()
+        });
+        assert_eq!(won, 1);
+        assert!(!super::claim(&flag));
     }
 }
