@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import type { NekoActivity } from "./engine/neko-engine";
+import type { NekoActivity, NekoFeeling } from "./engine/neko-engine";
 import { ONE_SHOT } from "./director/toolActivity";
 import { useDevTools } from "./devTools";
 import { maybeDraw } from "../agent/neko-drawing";
@@ -9,6 +9,7 @@ import { appEvents } from "../lib/events";
 import { DEEP_SLEEP_MS, deriveNeko, SLEEPY_MS } from "./director/derive";
 import { CHASE_BELOW, fillsOf, habitStep, pickByNeeds } from "./director/needs";
 import { nekoConfidence } from "./confidence";
+import { stepFeeling } from "./feeling";
 import { aloneStep, loadAlone, makeUp, saveAlone, shouldSulk, soloGain, soloWait, sulkWhere } from "./director/alone";
 import { useNekoNeeds } from "./director/needsStore";
 import { createScheduler, realClock, type Scheduler } from "./director/scheduler";
@@ -94,6 +95,9 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
     let sulk: { since: number; where: NekoActivity; tries: number } | null = null;
     let approach: ReturnType<typeof setTimeout> | null = null;
     let habit = loadHabit();
+    // 기분(neko/feeling) 재료: 마지막으로 같이 논 때. 엔진에 넘긴 기분은 바뀔 때만 다시 넘긴다
+    let playedAt = -Infinity;
+    let feeling: NekoFeeling | null = null;
 
     const input = (): DirectorInput => {
       const app = useNekoApp.getState();
@@ -179,6 +183,7 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
       sulk = { since: performance.now(), tries: 0, where: sulkWhere({ box: furn.some((f) => f.kind === "box"), inside: furn.some((f) => f.uses?.includes("inside")) }) };
       ctrl.setSulk(true);
       syncChase();
+      syncFeeling();
       if (boxTimer) { clearTimeout(boxTimer); boxTimer = null; }
       leaveBox();
       sch.update();
@@ -188,6 +193,7 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
      * (쓰다듬기는 엔진이 이미 짜증 얼굴), 합쳐 MAKE_UP_TRIES(3) 번이면 풀려 나와 다가온다
      */
     const together = (pet: boolean) => {
+      if (!pet) playedAt = performance.now();
       if (!sulk) { alone = 0; saveAlone(0); return; }
       const m = makeUp(sulk.tries);
       sulk.tries = m.tries;
@@ -218,6 +224,7 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
         }
         syncBox();
         sch.update();
+        syncFeeling();
       }),
       onNekoSignal((id, reactions, signal) => {
         if (signal.type === "run_start") useNekoNeeds.getState().messaged(); // 사용자가 보냈다 → 애정
@@ -234,7 +241,7 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
       // 탭으로 쓰다듬기·'냥' → 놀이 게이지(App 의 handlePet)
       ctrl.on("pet", () => onPetRef.current()),
       // 삐진 동안 쓰다듬었다(탭·문지르기 — 엔진이 고개만 돌렸다): 풀릴 때까지 센다
-      ctrl.on("sulkPet", () => together(true)),
+      ctrl.on("sulkPet", () => { together(true); syncFeeling(); }),
       ctrl.on("nyang", () => onPetRef.current()),
       // 낚싯대 장난감을 물었다 → 놀이 게이지(App 의 reward). 마당 엔진이어도 화면 창이 넘겨 준다(NekoScreen FORWARD)
       ctrl.on("wandBite", () => onWandBiteRef.current()),
@@ -286,6 +293,7 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
       lastTick = t;
       saveAlone(alone);
       checkSulk();
+      syncFeeling();
     }, NEEDS_TICK_MS);
     let lastTick = performance.now();
     // 커서 따라오기는 애정이 낮을 때만(사용자 확정). 삐진 동안은 안 따라온다
@@ -295,9 +303,24 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
       const on = !sulk && useNekoNeeds.getState().needs.affection < CHASE_BELOW;
       if (on !== chase) { chase = on; ctrl.setChase(on); }
     };
+    /**
+     * 기분(neko/feeling, docs/neko-activity-mix.md §2.11): 있는 게이지로 계산해 바뀔 때만 엔진에(대리 엔진이면 화면 창으로 그대로 간다).
+     * 고르는 층은 그대로 — 같은 행동의 몸짓만 바뀐다. 새 엔진(자리 바꿈·화면 창 다시 뜸)이면 처음부터 다시 넘긴다
+     */
+    function syncFeeling() {
+      const n = useNekoNeeds.getState().needs;
+      const f = stepFeeling({
+        hunger: needsRef.current.hunger, play: needsRef.current.play, energy: n.energy, affection: n.affection,
+        confidence: nekoConfidence(), aloneMs: alone, sulk: !!sulk, playedAgoMs: performance.now() - playedAt,
+      });
+      if (f !== feeling) { feeling = f; ctrl!.setFeeling(f); }
+    }
     syncChase();
     checkSulk(); // 지난번에 삐질 만큼 혼자 놀다 껐으면 켜자마자
-    offs.push(useNekoNeeds.subscribe(syncChase));
+    syncFeeling();
+    offs.push(useNekoNeeds.subscribe(syncChase), useNekoNeeds.subscribe(syncFeeling));
+    // 개발자 칸 '기분 강제'(기본 꺼짐)
+    offs.push(useDevTools.subscribe((s, p) => { if (s.forceFeeling !== p.forceFeeling) syncFeeling(); }));
 
     return () => {
       offs.forEach((f) => f());

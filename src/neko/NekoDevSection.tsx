@@ -1,8 +1,12 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { SwitchRow } from "../components/ui";
+import { Select, SwitchRow } from "../components/ui";
 import { NekoNeedsDev } from "./NekoNeedsDev";
 import { useDevTools } from "./devTools";
+import { FEELING_TEXT } from "./feeling";
+import type { NekoFeeling } from "./engine/neko-engine";
+
+const FEELING_OPTIONS = [{ value: "", label: "끔(게이지로 계산)" }, ...Object.entries(FEELING_TEXT).map(([value, t]) => ({ value, label: `${value} · ${t}` }))];
 
 /**
  * 설정 › 고양이 맨 아래 '개발자' 칸. 개발 빌드(import.meta.env.DEV)에서만 그린다 — 배포 빌드엔 칸 자체가 없다.
@@ -12,6 +16,7 @@ export function NekoDevSection() {
   const perchDebug = useDevTools((s) => s.perchDebug);
   const walk = useDevTools((s) => s.walk);
   const director = useDevTools((s) => s.director);
+  const forceFeeling = useDevTools((s) => s.forceFeeling);
   const [walkSays, setWalkSays] = useState<string | null>(null);
   const [log, setLog] = useState<string | null>(null);
 
@@ -50,6 +55,12 @@ export function NekoDevSection() {
         <button type="button" className="settings-btn" disabled={!director} onClick={showLog}>보기</button>
       </div>
       {log && <pre className="settings-section__desc" style={{ whiteSpace: "pre-wrap", margin: 0 }}>{log}</pre>}
+
+      <div className="ui-switch-row">
+        <span>기분 강제</span>
+        <Select value={forceFeeling ?? ""} onChange={(v) => useDevTools.setState({ forceFeeling: (v || null) as NekoFeeling | null })} options={FEELING_OPTIONS} />
+      </div>
+      <p className="settings-section__desc">기분 몸짓과 neko.self 의 기분 줄을 확인할 때만. 앱을 다시 켜면 꺼집니다.</p>
 
       <NekoNeedsDev />
     </section>

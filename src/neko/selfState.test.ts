@@ -66,6 +66,15 @@ describe("neko.self 결과", () => {
     expect(text).toContain("지금 할 수 있는 행동(neko.act): 없음(지금은 무대에 없어서 못 해)");
   });
 
+  it("지금 기분을 한 줄 재료로(뜻만, 게이지 수치 없이)", async () => {
+    const { selfStateText } = await fresh();
+    expect(await selfStateText(min(1))).toContain("기분: 평소");
+    (await import("./devTools")).useDevTools.setState({ forceFeeling: "sulky" });
+    const text = await selfStateText(min(1));
+    expect(text).toContain("기분: 삐짐");
+    expect(text).not.toMatch(/sulky|자신감|\d+\/100 기분/);
+  });
+
   it("성격은 털어놓은 것까지만 내용이 보이고, 아직 말 안 한 비밀은 수만(docs/neko-heart.md §4)", async () => {
     const { selfStateText } = await fresh();
     const tr = (id: string, kind: string, text: string, extra = {}) => ({ id, kind, text, since: "2026-11-20", at: "2026-11-22", n: 2, ...extra });
