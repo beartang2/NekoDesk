@@ -7,7 +7,8 @@ import { currentLean, loadMind, noteActivity } from "../agent/neko-mind";
 import { followState, leaderStateAt, leaderUsedAt, onPresence, perfOf } from "./presence";
 import { appEvents } from "../lib/events";
 import { DEEP_SLEEP_MS, deriveNeko, SLEEPY_MS } from "./director/derive";
-import { CHASE_BELOW, pickByNeeds } from "./director/needs";
+import { CHASE_BELOW, fillsOf, pickByNeeds } from "./director/needs";
+import { aloneStep, loadAlone, makeUp, saveAlone, shouldSulk, soloGain, soloWait, sulkWhere } from "./director/alone";
 import { useNekoNeeds } from "./director/needsStore";
 import { createScheduler, realClock, type Scheduler } from "./director/scheduler";
 import { onNekoSignal, useNekoApp, useNekoSessions } from "./director/stores";
@@ -28,11 +29,11 @@ import { skyAt } from "./weatherWindowDraw";
  */
 
 /**
- * 신남: 놀이 ≥ 40 이고 쉬는 중이면 45초~2분 뒤 혼자 논다. 한 번 고르면 2~4분(한 번짜리는 20초) 이어 하거나 3번
- * 쓰다듬으면 그만 — 금방금방 바꾸면 산만해 보인다. 무엇을 할지는 숨은 게이지 점수에 비례한 확률로(director/needs.ts,
- * docs/neko-activity-mix.md 2부). 방금 한 것은 안 고르고, 놓아 둔 선물이 있으면 선물 놀이도 고른다.
+ * 혼자 놀기: 쉬는 중이면 45초~2분 뒤(놀이 게이지가 낮을수록 짧게 — director/alone soloWait) 혼자 논다. 한 번 고르면 2~4분(한 번짜리는
+ * 20초) 이어 하거나 3번 쓰다듬으면 그만 — 금방금방 바꾸면 산만해 보인다. 무엇을 할지는 숨은 게이지 점수에 비례한 확률로
+ * (director/needs.ts, docs/neko-activity-mix.md 2부 — 놀이가 낮을수록 뛰노는 놀이). 뛰노는 놀이면 놀이 게이지가 조금 오른다(50 까지,
+ * 혼자 논 시간이 길수록 적게, §2.9). 삐진 동안은 혼자 놀지 않는다. 방금 한 것은 안 고르고, 놓아 둔 선물이 있으면 선물 놀이도 고른다.
  */
-const BOX_PLAY_MIN = 40;
 const BOX_AFTER_MS = [45_000, 120_000] as const;
 const BOX_STAY_MS = [120_000, 240_000] as const;
 const BOX_STAY_ONE_SHOT_MS = 20_000;
@@ -82,6 +83,10 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
     let boxTimer: ReturnType<typeof setTimeout> | null = null;
     let boxExitTimer: ReturnType<typeof setTimeout> | null = null;
     let followMeal: { epoch: number; since: number } | null = null; // 다른 기기를 따라 먹는 밥(neko/presence)
+    // 혼자 논 시간(이 기기만, director/alone)과 삐짐. 화면에는 안 보인다 — 행동으로만
+    let alone = loadAlone();
+    let sulk: { since: number; where: NekoActivity; tries: number } | null = null;
+    let approach: ReturnType<typeof setTimeout> | null = null;
 
     const input = (): DirectorInput => {
       const app = useNekoApp.getState();
@@ -97,6 +102,7 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
         session: useNekoSessions.getState().get(activeRef.current),
         feeding, fedAt: app.fedAt, playCue: app.playCue, game: app.game,
         needs: needsRef.current, lastActiveAt, outside: app.outside, box, hidden: app.screenHidden, writing: app.writing > 0, chosen: app.chosen,
+        sulk: sulk && { since: sulk.since, where: sulk.where },
       };
     };
     const sch = createScheduler(ctrl, realClock, (now) => deriveNeko(input(), now));
@@ -114,14 +120,15 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
       // 네코가 직접 고른 활동(neko.act)을 하는 동안은 혼자 놀기를 새로 안 고른다
       const resting = (s.phase === "idle" || s.phase === "result") && !app.feeding && !app.game && !app.writing && !(app.chosen && now < app.chosen.until)
         && !(app.playCue && now < app.playCue.at + 6000);
-      if (!resting || needsRef.current.play < BOX_PLAY_MIN) {
+      if (!resting || sulk) {
         if (boxTimer) { clearTimeout(boxTimer); boxTimer = null; }
         leaveBox();
         return;
       }
       if (box && app.pets - boxPetBase >= BOX_EXIT_PETS) { leaveBox(); return; }
       if (!box && !boxTimer) {
-        const wait = BOX_AFTER_MS[0] + Math.random() * (BOX_AFTER_MS[1] - BOX_AFTER_MS[0]);
+        const [lo, hi] = soloWait(needsRef.current.play, BOX_AFTER_MS);
+        const wait = lo + Math.random() * (hi - lo);
         boxTimer = setTimeout(() => {
           boxTimer = null;
           // 놓아 둔 선물이 있으면 그걸 갖고 노는 것도 고른다(docs/neko-gifts.md §5)
@@ -139,6 +146,9 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
           });
           olderSolo = lastSolo; lastSolo = kind;
           box = { since: performance.now(), kind };
+          // 뛰노는 놀이(기운을 쓰는 것)면 놀이 게이지가 조금 오른다 — 50 까지, 혼자 논 시간이 길수록 적게(useCatRpg 가 보상으로 넣는다)
+          const gain = (fillsOf(kind)?.energy ?? 0) < 0 ? soloGain(needsRef.current.play, alone) : 0;
+          if (gain > 0) appEvents.emit("nekoSoloPlay", gain);
           // 그리기면 정말 그린다(하루 두 장, Claude 일 때만). 다 그려 액자를 선물함에 넣으면 꼬리 세우기
           if (kind === "draw") void maybeDraw().then((title) => { if (title) sch.react([{ type: "react", kind: "proud" }]); });
           boxPetBase = useNekoApp.getState().pets;
@@ -150,6 +160,38 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
     };
     syncBoxRef.current = syncBox;
 
+    // ── 삐짐(director/alone, docs/neko-activity-mix.md §2.9) ──
+    const furnNow = () => (ctrl as { furniture?: { kind: string; uses?: string[] }[] }).furniture ?? [];
+    /** 혼자 논 시간이 길고 놀이가 낮으면 삐진다: 구석이나 들어갈 가구로(어디로 갈지는 그때그때). 커서도 안 따라오고 혼자 놀지 않는다 */
+    const checkSulk = () => {
+      if (sulk || !shouldSulk(alone, needsRef.current.play)) return;
+      const furn = furnNow();
+      sulk = { since: performance.now(), tries: 0, where: sulkWhere({ box: furn.some((f) => f.kind === "box"), inside: furn.some((f) => f.uses?.includes("inside")) }) };
+      ctrl.setSulk(true);
+      syncChase();
+      if (boxTimer) { clearTimeout(boxTimer); boxTimer = null; }
+      leaveBox();
+      sch.update();
+    };
+    /**
+     * 같이 놀았다(놀아주기 버튼·쓰다듬기·낚싯대·던진 장난감): 혼자 논 시간을 0 으로. 삐진 동안이면 처음 두 번은 고개만 돌리고
+     * (쓰다듬기는 엔진이 이미 짜증 얼굴), 합쳐 MAKE_UP_TRIES(3) 번이면 풀려 나와 다가온다
+     */
+    const together = (pet: boolean) => {
+      if (!sulk) { alone = 0; saveAlone(0); return; }
+      const m = makeUp(sulk.tries);
+      sulk.tries = m.tries;
+      if (!m.done) { if (!pet) ctrl.react("sulk"); return; }
+      sulk = null; alone = 0; saveAlone(0);
+      ctrl.setSulk(false);
+      sch.update();
+      sch.react([{ type: "react", kind: "greet" }]);
+      // 구석·가구에서 나와 커서 쪽으로 잠깐 다가온다(그 뒤엔 애정 규칙대로)
+      if (approach) clearTimeout(approach);
+      chase = null; ctrl.setChase(true);
+      approach = setTimeout(() => { approach = null; syncChase(); }, 8000);
+    };
+
     const offs = [
       useNekoSessions.subscribe((s, p) => {
         const id = activeRef.current;
@@ -158,7 +200,8 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
       useNekoApp.subscribe((s, p) => {
         if (p.feeding && !s.feeding) sch.react([{ type: "react", kind: "cheer", gate: "result" }]); // 다 먹었다
         if (s.fedAt !== null && s.fedAt !== p.fedAt) useNekoNeeds.getState().fed(); // 먹고 나면 조금 꼬질
-        if (s.pets > p.pets) useNekoNeeds.getState().petted(); // 탭·문지르기 모두 App handlePet → notePet
+        if (s.pets > p.pets) { useNekoNeeds.getState().petted(); together(true); } // 탭·문지르기 모두 App handlePet → notePet
+        if (s.playCue && s.playCue !== p.playCue) together(false); // 놀아주기 버튼·낚싯대·던진 장난감(nekoHost play)
         if (s.game && s.game !== p.game) { // 같은 감정이 다시 와도(연달아 맞힘, 산책에서 돌아옴) 반응한다
           const r = emotionPlan(s.game.emotion).react;
           if (r) sch.react([{ type: "react", kind: r }]);
@@ -180,6 +223,8 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
       }),
       // 탭으로 쓰다듬기·'냥' → 놀이 게이지(App 의 handlePet)
       ctrl.on("pet", () => onPetRef.current()),
+      // 삐진 동안 쓰다듬었다(탭·문지르기 — 엔진이 고개만 돌렸다): 풀릴 때까지 센다
+      ctrl.on("sulkPet", () => together(true)),
       ctrl.on("nyang", () => onPetRef.current()),
       // 낚싯대 장난감을 물었다 → 놀이 게이지(App 의 reward). 마당 엔진이어도 화면 창이 넘겨 준다(NekoScreen FORWARD)
       ctrl.on("wandBite", () => onWandBiteRef.current()),
@@ -225,14 +270,23 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
       const how = idleFor >= DEEP_SLEEP_MS ? "sleeping" : idleFor >= SLEEPY_MS ? "dozing" : "awake";
       const doing = [ctrl.activity, ctrl.side].filter((k) => k && !ONE_SHOT.has(k));
       useNekoNeeds.getState().tick(NEEDS_TICK_MS, how, doing);
+      // 혼자 논 시간: 깨어 있는 동안만, 틱 사이 틈(앱이 멈췄다·맥이 잤다)은 틱 하나로만
+      const t = performance.now();
+      alone = aloneStep(alone, t - lastTick, NEEDS_TICK_MS, how === "awake");
+      lastTick = t;
+      saveAlone(alone);
+      checkSulk();
     }, NEEDS_TICK_MS);
-    // 커서 따라오기는 애정이 낮을 때만(사용자 확정)
+    let lastTick = performance.now();
+    // 커서 따라오기는 애정이 낮을 때만(사용자 확정). 삐진 동안은 안 따라온다
     let chase: boolean | null = null;
     const syncChase = () => {
-      const on = useNekoNeeds.getState().needs.affection < CHASE_BELOW;
+      if (approach) return; // 풀려서 다가오는 중
+      const on = !sulk && useNekoNeeds.getState().needs.affection < CHASE_BELOW;
       if (on !== chase) { chase = on; ctrl.setChase(on); }
     };
     syncChase();
+    checkSulk(); // 지난번에 삐질 만큼 혼자 놀다 껐으면 켜자마자
     offs.push(useNekoNeeds.subscribe(syncChase));
 
     return () => {
@@ -241,6 +295,8 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
       winEvents.forEach((e) => window.removeEventListener(e, onActive, { capture: true }));
       if (boxTimer) clearTimeout(boxTimer);
       if (boxExitTimer) clearTimeout(boxExitTimer);
+      if (approach) clearTimeout(approach);
+      saveAlone(alone);
       syncBoxRef.current = () => {};
       sch.dispose();
       schRef.current = null;

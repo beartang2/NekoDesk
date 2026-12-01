@@ -118,8 +118,8 @@ export function deriveNeko(input: DirectorInput, now: number): DeriveOut {
     return out(plan("fed", { mood: "happy", activity: "groom", instance: `fed:${input.fedAt}` })); // 다 먹고 세수
   }
 
-  // 4) 놀아주기: 털실·나비(게임보다 위 — 게임이 바로 덮지 않게)
-  if (input.playCue && now < input.playCue.at + PLAY_MS) {
+  // 4) 놀아주기: 털실·나비(게임보다 위 — 게임이 바로 덮지 않게). 삐진 동안은 바로 응하지 않는다(풀릴 때까지 감독이 센다)
+  if (input.playCue && !input.sulk && now < input.playCue.at + PLAY_MS) {
     at(input.playCue.at + PLAY_MS);
     return out(plan("play", { activity: input.playCue.kind, instance: `play:${input.playCue.at}`, wander: true }));
   }
@@ -143,11 +143,17 @@ export function deriveNeko(input: DirectorInput, now: number): DeriveOut {
   }
   at(last + SLEEPY_MS);
 
-  // 7) 배고픔·심심(표 5.4): 배고픔 낮음은 힘없음(눈은 뜸), 놀이 낮음은 심심 — 졸림과 나눈다
-  const { hunger, play } = input.needs;
+  // 7) 배고픔(표 5.4): 배고픔 낮음은 힘없음(눈은 뜸) — 졸림과 나눈다
+  const { hunger } = input.needs;
   if (hunger < 10) return out(plan("weak", { pose: "loaf" }));
   if (hunger < 30) return out(plan("hungry", { pose: "sit", activity: "hungry" })); // 빈 그릇 앞에서 기다리기
-  if (play < 20) return out(plan("bored", { pose: "loaf" }));
+
+  // 7-1) 삐짐: 구석에서 벽 보고 엎드리거나 들어갈 가구 안에(director/alone). 놀이가 낮다고 바로 엎드리지 않는다 — 낮으면 자주 혼자
+  // 놀며 조금 채우고(감독 syncBox), 그래도 혼자 논 시간이 길어지면 삐진다
+  if (input.sulk) {
+    const k = input.sulk.where;
+    return out(plan("sulk", { activity: k, instance: `sulk:${input.sulk.since}`, wander: ROAMING.has(k) }));
+  }
 
   // 8) 신남: 혼자 논다(상자에 쏙·털실·나비 중 하나)
   if (input.box) {

@@ -205,6 +205,9 @@ export function useCatRpg() {
     setState({ ...s, play: clamp(s.play + amount) });
   }, [setState]);
 
+  // 네코가 혼자 뛰놀아 조금 채웠다(감독이 50 까지만 셈해 보낸다 — neko/director/alone)
+  useEffect(() => appEvents.on("nekoSoloPlay", (n) => reward(n)), [reward]);
+
   // LLM 요청 1회 → hunger -3 (고양이가 열심히 일한 대가)
   const consume = useCallback(() => {
     const s = stateRef.current;
