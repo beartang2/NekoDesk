@@ -11,7 +11,7 @@ import "./NekoRoom.css"; // 벽·바닥 색(방과 같다)
 import { PLACE_NAME } from "./gifts";
 import { IS_PHONE } from "../lib/platform";
 import type { PlaceAsk } from "./PlacePicker";
-import { GiftThumb } from "./NekoGiftBox";
+import { GiftInfo, GiftThumb } from "./NekoGiftBox";
 import { useAccent } from "./furnitureHost";
 
 /** 가구 그림(칸 크기에 맞춰). 기본 가구는 furniture-art, 물어온 가구는 모델이 그린 모양 */
@@ -144,6 +144,9 @@ export function FurnitureTab({ onDrop, onAsk }: { onDrop: (f: FurnitureItem) => 
   useEffect(() => { void useNekoFurniture.getState().load(); }, []);
   const base = items.filter((f) => f.id.startsWith("base:")), found = items.filter((f) => !f.id.startsWith("base:")).reverse();
   const unplace = (f: FurnitureItem) => void useNekoFurniture.getState().unplace(f.id);
+  /** 상세 카드를 띄운 가구(그림을 누르면). 맥·폰 같다 — 가구 칸은 끌지 않아 누르기가 비어 있다 */
+  const [info, setInfo] = useState<FurnitureItem | null>(null);
+  const meta = (f: FurnitureItem) => `${f.found ? `${f.found}에 물어 옴` : "기본 가구"}${f.place ? ` · ${PLACE_NAME[f.place.at]}에 놓여 있음` : ""}`;
 
   return (
     <>
@@ -156,15 +159,17 @@ export function FurnitureTab({ onDrop, onAsk }: { onDrop: (f: FurnitureItem) => 
           <li
             key={f.id}
             className={`neko-gifts__item${f.place ? " neko-gifts__item--placed" : ""}`}
-            title={`${f.body ? `${f.body}\n` : ""}${f.found ? `${f.found}에 물어 옴` : "기본 가구"}${f.place ? ` · ${PLACE_NAME[f.place.at]}에 놓여 있음` : ""}`}
+            title={`${f.body ? `${f.body}\n` : ""}${meta(f)}`}
           >
             {!f.id.startsWith("base:") && (
               <button type="button" className="neko-gifts__drop" aria-label={`${nameOf(f)} 버리기`} title="버리기" onClick={() => onDrop(f)}>
                 <Trash2 size={12} />
               </button>
             )}
-            <FurnitureThumb item={f} size={64} />
-            <span className="neko-gifts__title">{nameOf(f)}</span>
+            <button type="button" className="neko-gifts__peek" onClick={() => setInfo(f)} aria-label={`${nameOf(f)} 설명 보기`}>
+              <FurnitureThumb item={f} size={64} />
+              <span className="neko-gifts__title">{nameOf(f)}</span>
+            </button>
             {f.body && <span className="neko-gifts__body">{f.body}</span>}
             <div className="neko-gifts__btns">
               <button type="button" className="settings-btn neko-gifts__btn" onClick={() => onAsk(askFurniturePlace(f, items))}>
@@ -175,6 +180,16 @@ export function FurnitureTab({ onDrop, onAsk }: { onDrop: (f: FurnitureItem) => 
           </li>
         ))}
       </ul>
+      {info && (
+        <GiftInfo
+          title={nameOf(info)}
+          body={info.body}
+          meta={meta(info)}
+          art={<FurnitureThumb item={info} size={96} />}
+          onDrop={info.id.startsWith("base:") ? undefined : () => { onDrop(info); setInfo(null); }}
+          onClose={() => setInfo(null)}
+        />
+      )}
     </>
   );
 }

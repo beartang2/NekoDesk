@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { IS_PHONE } from "../lib/platform";
 import { openNekoPanel } from "./panel";
 import { invoke } from "@tauri-apps/api/core";
@@ -48,6 +48,32 @@ export function GiftThumb({ shape, size = 56 }: { shape: GiftShape; size?: numbe
     drawThumb(ctx, shape, size);
   }, [shape, size, dpr, loaded]);
   return <canvas ref={ref} width={size * dpr} height={size * dpr} style={{ width: size, height: size }} aria-hidden />;
+}
+
+/**
+ * 상세 카드(선물·가구가 같이 쓴다): 큰 그림, 이름, 설명 전체, 한 줄 정보, 버리기·닫기. 바깥을 누르거나 Esc 로도 닫힌다.
+ * onDrop 이 없으면(기본 가구) 버리기가 없다. 버릴지는 부른 쪽이 다시 묻는다
+ */
+export function GiftInfo({ title, body, meta, art, onDrop, onClose }: { title: string; body?: string; meta: string; art: ReactNode; onDrop?: () => void; onClose: () => void }) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [onClose]);
+  return (
+    <div className="gift-info" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="gift-info__card" role="dialog" aria-label={title}>
+        {art}
+        <h3 className="gift-info__title">{title}</h3>
+        {body && <p className="gift-info__body">{body}</p>}
+        <p className="gift-info__meta">{meta}</p>
+        <div className="gift-info__actions">
+          {onDrop && <button type="button" className="update-dialog__btn update-dialog__btn--danger" onClick={onDrop}>버리기</button>}
+          <button type="button" className="update-dialog__btn" onClick={onClose}>닫기</button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 const DAY = new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "long", day: "numeric" });
@@ -242,22 +268,16 @@ export function NekoGiftPanel() {
         </ul>
         </>)}
       </div>
-      {/* 폰: 선물 설명 카드. 선물함 장 안에 그려 왼쪽 끝 손짓으로 장을 닫을 때 같이 움직인다 */}
+      {/* 폰: 선물 설명 카드(가구 탭은 맥·폰 다 제 탭 안에서 띄운다). 선물함 장 안에 그려 왼쪽 끝 손짓으로 장을 닫을 때 같이 움직인다 */}
       {info && (
-        <div className="gift-info" onClick={(e) => { if (e.target === e.currentTarget) setInfo(null); }}>
-          <div className="gift-info__card" role="dialog" aria-label={info.title}>
-            <GiftThumb shape={info.shape} size={96} />
-            <h3 className="gift-info__title">{info.title}</h3>
-            {info.body && <p className="gift-info__body">{info.body}</p>}
-            <p className="gift-info__meta">
-              {DAY.format(new Date(info.at))}에 받음{info.placed ? ` · ${PLACE_NAME[info.placed.at]}에 놓여 있음` : ""}
-            </p>
-            <div className="gift-info__actions">
-              <button type="button" className="update-dialog__btn update-dialog__btn--danger" onClick={() => { askDrop(info); setInfo(null); }}>버리기</button>
-              <button type="button" className="update-dialog__btn" onClick={() => setInfo(null)}>닫기</button>
-            </div>
-          </div>
-        </div>
+        <GiftInfo
+          title={info.title}
+          body={info.body}
+          meta={`${DAY.format(new Date(info.at))}에 받음${info.placed ? ` · ${PLACE_NAME[info.placed.at]}에 놓여 있음` : ""}`}
+          art={<GiftThumb shape={info.shape} size={96} />}
+          onDrop={() => { askDrop(info); setInfo(null); }}
+          onClose={() => setInfo(null)}
+        />
       )}
       <PlacePicker ask={ask} onClose={() => setAsk(null)} />
       {/* 버리기 확인. 처음 포커스는 취소, Esc 도 취소(Radix 가 Esc 를 먹어 창은 안 닫힌다). 버리면 windowSync 로 방·거실·마당에서도 빠진다 */}
