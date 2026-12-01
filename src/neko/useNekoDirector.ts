@@ -7,7 +7,8 @@ import { currentLean, loadMind, noteActivity } from "../agent/neko-mind";
 import { followState, leaderStateAt, leaderUsedAt, onPresence, perfOf } from "./presence";
 import { appEvents } from "../lib/events";
 import { DEEP_SLEEP_MS, deriveNeko, SLEEPY_MS } from "./director/derive";
-import { CHASE_BELOW, fillsOf, pickByNeeds } from "./director/needs";
+import { CHASE_BELOW, fillsOf, habitStep, pickByNeeds } from "./director/needs";
+import { nekoConfidence } from "./confidence";
 import { aloneStep, loadAlone, makeUp, saveAlone, shouldSulk, soloGain, soloWait, sulkWhere } from "./director/alone";
 import { useNekoNeeds } from "./director/needsStore";
 import { createScheduler, realClock, type Scheduler } from "./director/scheduler";
@@ -35,6 +36,11 @@ import { skyAt } from "./weatherWindowDraw";
  * 혼자 논 시간이 길수록 적게, §2.9). 삐진 동안은 혼자 놀지 않는다. 방금 한 것은 안 고르고, 놓아 둔 선물이 있으면 선물 놀이도 고른다.
  */
 const BOX_AFTER_MS = [45_000, 120_000] as const;
+/** 이 기기에서 요즘 고른 혼자 놀기 셈(자신감 기울기 재료, needs habitStep). 화면엔 안 보인다 */
+const HABIT_KEY = "neko_solo_habit";
+const loadHabit = (): Record<string, number> => {
+  try { const v = JSON.parse(localStorage.getItem(HABIT_KEY) ?? "{}"); return v && typeof v === "object" ? v as Record<string, number> : {}; } catch { return {}; }
+};
 const BOX_STAY_MS = [120_000, 240_000] as const;
 const BOX_STAY_ONE_SHOT_MS = 20_000;
 const BOX_EXIT_PETS = 3;
@@ -87,6 +93,7 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
     let alone = loadAlone();
     let sulk: { since: number; where: NekoActivity; tries: number } | null = null;
     let approach: ReturnType<typeof setTimeout> | null = null;
+    let habit = loadHabit();
 
     const input = (): DirectorInput => {
       const app = useNekoApp.getState();
@@ -143,7 +150,10 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
             last: lastSolo, recent: olderSolo ? [olderSolo] : [], hasGifts: !!c.decorCount, towerOk: c.towerOk === true, play: needsRef.current.play,
             like: lean?.like, tired: lean?.tired, furniture: furn.map((f) => f.kind), lampWant: !!lamp && dark !== lamp.on,
             furnitureUses: furn.flatMap((f) => f.uses ?? []), // 자유 가구 쓰임새(엔진이 그 자리에서 켠 것)
+            confidence: nekoConfidence(), done: habit, // 자신감: 높으면 덜 해 본 놀이, 낮으면 늘 하던 놀이(§2.10)
           });
+          habit = habitStep(habit, kind);
+          try { localStorage.setItem(HABIT_KEY, JSON.stringify(habit)); } catch { /* 이번 실행 동안만 */ }
           olderSolo = lastSolo; lastSolo = kind;
           box = { since: performance.now(), kind };
           // 뛰노는 놀이(기운을 쓰는 것)면 놀이 게이지가 조금 오른다 — 50 까지, 혼자 논 시간이 길수록 적게(useCatRpg 가 보상으로 넣는다)

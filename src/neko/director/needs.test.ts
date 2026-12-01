@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import { ONE_SHOT } from "./toolActivity";
-import { applyFill, decay, fillsOf, pickByNeeds, score, SOLO_KEYS, soloOdds, START, type Needs } from "./needs";
+import { applyFill, confidenceTilt, decay, fillsOf, habitStep, pickByNeeds, score, SOLO_KEYS, soloOdds, START, type Needs } from "./needs";
 import type { NekoActivity } from "../engine/neko-engine";
 
 const H = 3_600_000;
@@ -119,5 +119,28 @@ describe("숨은 게이지(docs/neko-activity-mix.md 2부)", () => {
     expect(some).not.toContain("lamp");
     expect(some).not.toContain("cattower");
     expect(keys({ last: null, hasGifts: false, furniture: ["lamp"], lampWant: true })).toContain("lamp");
+  });
+});
+
+describe("자신감 기울기(docs/neko-activity-mix.md §2.10)", () => {
+  const where = { last: null, hasGifts: false };
+  const done = { yarn: 10, groom: 1 };
+  const odds = (confidence: number) => Object.fromEntries(soloOdds(START, { ...where, confidence, done }).map((o) => [o.key, o.p]));
+
+  it("높으면 덜 해 본 놀이, 낮으면 늘 하던 놀이 쪽으로, 50 이면 그대로", () => {
+    expect(confidenceTilt("yarn", { confidence: 100, done })).toBeLessThan(1);
+    expect(confidenceTilt("groom", { confidence: 100, done })).toBeGreaterThan(1);
+    expect(confidenceTilt("yarn", { confidence: 0, done })).toBeGreaterThan(1);
+    expect(confidenceTilt("yarn", { confidence: 50, done })).toBe(1);
+    expect(confidenceTilt("yarn", { confidence: 90 })).toBe(1); // 고른 셈이 없으면 그대로
+    expect(odds(90).yarn / odds(90).groom).toBeLessThan(odds(10).yarn / odds(10).groom);
+  });
+
+  it("고른 셈은 오래될수록 옅어진다", () => {
+    let d: Record<string, number> = {};
+    d = habitStep(d, "yarn");
+    for (let i = 0; i < 20; i++) d = habitStep(d, "groom");
+    expect(d.groom).toBeGreaterThan(d.yarn);
+    expect(d.yarn).toBeLessThan(1);
   });
 });

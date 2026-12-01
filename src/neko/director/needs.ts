@@ -101,6 +101,10 @@ export interface SoloWhere {
    * 쓰임새 놀이는 그 쓰임새가 있을 때만. 같은 쓰임새 가구가 여럿이어도 후보는 하나(어느 가구로 할지는 엔진이 고른다)
    */
   furnitureUses?: string[];
+  /** 자신감(0~100, neko/confidence — 내부 값). done 과 함께: 높으면 덜 해 본 놀이, 낮으면 늘 하던 놀이 쪽으로 기운다 */
+  confidence?: number;
+  /** 요즘 고른 셈(habitStep, 오래된 건 옅어진다) */
+  done?: Record<string, number>;
 }
 /** 자유 가구 쓰임새 놀이 → 있어야 하는 쓰임새 */
 const NEEDS_USE: Partial<Record<string, string>> = { fperch: "perch", fhide: "inside", fscratch: "scratch", fbat: "bat" };
@@ -121,6 +125,25 @@ export function soloBlock(k: string, o: Pick<SoloWhere, "hasGifts" | "towerOk" |
 }
 /** 기울기 손잡이(docs/neko-mind.md §6.3) */
 export const LIKE_K = 1.6, TIRED_K = 0.5;
+/** 자신감 기울기 손잡이: 자신감 100 이면 덜 해 본 놀이 e^0.6 ≈ 1.8배·늘 하던 놀이 0.55배, 0 이면 거꾸로, 50 이면 그대로 */
+export const CONF_K = 1.2;
+
+/** 자신감 기울기(docs/neko-activity-mix.md §2.10). 고른 셈이 없으면 1 */
+export function confidenceTilt(key: string, o: Pick<SoloWhere, "confidence" | "done">): number {
+  if (!Number.isFinite(o.confidence) || !o.done) return 1;
+  const max = Math.max(0, ...Object.values(o.done));
+  if (!max) return 1;
+  const f = (o.done[key] ?? 0) / max, c = (Math.min(100, Math.max(0, o.confidence!)) - 50) / 50;
+  return Math.exp(CONF_K * c * (0.5 - f));
+}
+
+/** 혼자 놀기 하나를 골랐다: 있던 셈은 조금씩 옅어지고(한 번에 3%) 고른 것에 1 — 요즘 늘 하는 놀이일수록 크다 */
+export function habitStep(done: Record<string, number>, key: string): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [k, n] of Object.entries(done)) if (n * 0.97 >= 0.05) out[k] = n * 0.97;
+  out[key] = (out[key] ?? 0) + 1;
+  return out;
+}
 
 /**
  * 후보마다 확률(합 1). 최근에 한 것(직전·그 앞)은 빼고, 선물 놀이는 놓인 선물이 있을 때만, 갈 창이 없으면 tower 는 뺀다
@@ -130,7 +153,7 @@ export function soloOdds(s: Needs, o: SoloWhere): { key: NekoActivity; p: number
   const recent = new Set([o.last, ...(o.recent ?? [])]);
   const w = SOLO_KEYS
     .filter((k) => !recent.has(k) && !soloBlock(k, o))
-    .map((key) => ({ key, w: score(s, fillsOf(key), o.play) * (o.like?.includes(key) ? LIKE_K : o.tired?.includes(key) ? TIRED_K : 1) }));
+    .map((key) => ({ key, w: score(s, fillsOf(key), o.play) * (o.like?.includes(key) ? LIKE_K : o.tired?.includes(key) ? TIRED_K : 1) * confidenceTilt(key, o) }));
   const sum = w.reduce((a, b) => a + b.w, 0) || 1;
   return w.map(({ key, w: x }) => ({ key, p: x / sum }));
 }
