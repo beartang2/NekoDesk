@@ -1189,6 +1189,22 @@ mod commands {
         Ok(())
     }
 
+    /// macOS 이모지 창(문자 뷰어)을 띄운다 — fn+E·⌃⌘스페이스와 같은 창이다(화면의 ⌘E, lib/emojiKey.ts).
+    /// 고른 글자는 웹뷰에서 커서가 있는 칸에 들어간다. AppKit 이라 main thread 에서 부른다.
+    #[cfg(target_os = "macos")]
+    #[tauri::command(async)]
+    pub fn emoji_picker(app: tauri::AppHandle) -> Result<(), AppError> {
+        app.run_on_main_thread(|| unsafe {
+            use objc2::msg_send;
+            use objc2::runtime::{AnyClass, AnyObject};
+            let Some(cls) = AnyClass::get(c"NSApplication") else { return };
+            let ns_app: *mut AnyObject = msg_send![cls, sharedApplication];
+            let _: () = msg_send![ns_app, orderFrontCharacterPalette: std::ptr::null_mut::<AnyObject>()];
+        })
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
     /// 캡처 막 창이 처음에 받아 간다 — 자기 모니터와, 강조할 수 있는 창들.
     #[cfg(target_os = "macos")]
     #[tauri::command]
@@ -2405,6 +2421,8 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             commands::file_icon,
             commands::haptic_feedback,
+            #[cfg(target_os = "macos")]
+            commands::emoji_picker,
             #[cfg(desktop)]
             commands::viewer_open,
             #[cfg(desktop)]

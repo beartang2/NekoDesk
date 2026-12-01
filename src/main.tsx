@@ -22,6 +22,8 @@ import { startSync } from "./lib/sync";
 import { IS_PHONE } from "./lib/platform";
 import { PHONE_K, setStageK } from "./neko/engine/stage-scale";
 import { startPhone } from "./lib/phone";
+import { invoke } from "@tauri-apps/api/core";
+import { emojiKey } from "./lib/emojiKey";
 
 
 // 같은 번들을 여러 창이 쓴다. ⌃⇧N 창("quick")은 입력만 받고, 캡처 막("capture-N")은
@@ -89,6 +91,10 @@ window.addEventListener(
   },
   true,
 );
+// ⌘E: macOS 이모지 창(lib/emojiKey). 폰은 키보드에 이모지가 있다
+if (!IS_PHONE) {
+  window.addEventListener("keydown", (e) => emojiKey(e, TEXT_FIELDS, () => void invoke("emoji_picker").catch(() => {})));
+}
 
 // 홈 경로를 화면·Claude 에서 ~ 로 가리려고 켤 때 한 번 가져온다(lib/home). 받은 뒤에 그린다 —
 // 말풍선은 메모라 한 번 그린 뒤 다시 안 그리므로, 먼저 그리면 가리기 전 경로가 그대로 남는다.
