@@ -28,6 +28,7 @@ import { CANCEL_MESSAGE } from "../neko/director/session";
 import { useNekoSessions } from "../neko/director/stores";
 import type { NekoSignal } from "../neko/director/types";
 import { PET_STATE_RE, stripPetState } from "../lib/replyTags";
+import { CONFIDENCE, nudgeConfidence } from "../neko/confidence";
 
 export interface PendingConfirm {
   sessionId: string;
@@ -966,6 +967,8 @@ export function useAgentPool() {
 
   const stop = useCallback(
     (sessionId: string) => {
+      // 답하는 중에 사용자가 멈추면 자신감이 조금 내린다(neko/confidence — 앱에서 일어난 일만 센다)
+      if (runningSetRef.current.has(sessionId)) void nudgeConfidence(CONFIDENCE.stop);
       // 진행 중인 fetch 를 실제로 끊는다. llama.cpp 가 생성을 중단한다.
       abortRefs.current[sessionId]?.abort();
       setRunning(sessionId, false);
@@ -1015,6 +1018,8 @@ export function useAgentPool() {
       const c = pendingConfirms[sessionId];
       if (!c) return;
       signal(sessionId, { type: "wait_end", approved: decision !== "deny" });
+      // 네코가 하려던 것을 허락하면 자신감이 오르고, 거절하면 내린다
+      void nudgeConfidence(decision === "deny" ? CONFIDENCE.reject : CONFIDENCE.approve);
       c.resolve(decision);
       setPendingConfirms((prev) => without(prev, sessionId));
     },

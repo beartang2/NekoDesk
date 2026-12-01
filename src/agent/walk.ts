@@ -13,8 +13,11 @@ import { drawGift, type DrawnGift } from "./gift-draw";
 import { isPlayableWord, roParticle } from "../lib/hangul";
 import { drawFurniture, type DrawnFurniture } from "./furniture-draw";
 import { heartLines, heartNow, loadHeart } from "./neko-heart";
-import { chooseAmong, chooseWalkTopic, noteWonder, touchMemories } from "./neko-mind";
-import { FURNITURE_KEY, parseFurniture, useNekoFurniture } from "../neko/furniture";
+import { ACT_LABEL, chooseAmong, chooseWalkTopic, currentLean, noteWonder, touchMemories } from "./neko-mind";
+import { useNekoFurniture } from "../neko/furniture";
+import { afterGift, loadBias, pickPlace, planGift, updateBias, type GiftSize } from "./gift-bias";
+import { nekoConfidence } from "../neko/confidence";
+import { useNekoNeeds } from "../neko/director/needsStore";
 
 /** 산책에서 가져올 수 있는 선물 종류. */
 export type GiftKind = "trinket" | "place" | "weather" | "link" | "memory" | "drawing" | "game" | "furniture";
@@ -75,21 +78,25 @@ export interface WalkBrain {
   abort(): void;
 }
 
-// ponytail: base 가 선물 빈도의 손잡이다. 써 보며 고친다.
-const GIFTS: Record<GiftKind, { base: number; label: string; hint: string }> = {
-  trinket: { base: 5, label: "주운 것", hint: "산책하다 주워 온 물건. 뭘 가져왔는지는 네가 정해. 그림은 선물 이름을 보고 따로 그리니 이름을 또렷하게" },
-  place: { base: 3, label: "가 본 곳", hint: "지나온 곳 하나를 소개하고, 거기서 주운 기념품을 선물 이름으로" },
-  weather: { base: 2, label: "날씨 쪽지", hint: "날씨를 보고 사용자에게 남기는 쪽지" },
-  link: { base: 2, label: "읽을거리", hint: "알아본 것 중 재밌어서 가져온 읽을거리 링크" },
-  memory: { base: 2, label: "떠오른 기억", hint: "사용자에 대해 기억해 둔 게 떠올라 꺼내는 얘기" },
-  drawing: { base: 0.5, label: "그림", hint: "네가 그려 온 그림" },
-  game: { base: 1, label: "놀이", hint: "같이 하자고 조르는 놀이(그림 맞추기나 끝말잇기). 사용자가 답해야 시작돼" },
-  // 가구(docs/neko-furniture.md §5): 일주일에 한 번쯤만(최근 7일 안에 물어왔으면 보기에서 뺀다 — 사용자). 가구 탭에 들어간다
-  // 무엇처럼 쓰는지는 고르지 않는다 — 그리기(furniture-draw)가 모양과 쓰임새를 같이 정한다(0.1.28 자유 가구, docs/neko-furniture-free.md)
-  furniture: { base: 1, label: "가구", hint: "산책하다 본 작은 가구(고양이가 올라가거나 들어가 놀 만한 것). 선물 이름은 그 가구 이름" },
+// 얼마나 자주는 agent/gift-bias(KIND_BASE·선호·쌓인 몫)가 정한다 — 여기는 이름과 뜻만(예시 물건 없이)
+const GIFTS: Record<GiftKind, { label: string; hint: string }> = {
+  trinket: { label: "주운 것", hint: "산책하다 주워 온 물건. 뭘 가져왔는지는 네가 정해. 최근 주워 온 것과 겹치지 않게. 그림은 선물 이름을 보고 따로 그리니 이름을 또렷하게" },
+  place: { label: "가 본 곳", hint: "지나온 곳 하나를 소개하고, 거기서 주운 기념품을 선물 이름으로" },
+  weather: { label: "날씨 쪽지", hint: "날씨를 보고 사용자에게 남기는 쪽지" },
+  link: { label: "읽을거리", hint: "알아본 것 중 재밌어서 가져온 읽을거리 링크" },
+  memory: { label: "떠오른 기억", hint: "사용자에 대해 기억해 둔 게 떠올라 꺼내는 얘기" },
+  drawing: { label: "그림", hint: "네가 그려 온 그림" },
+  game: { label: "놀이", hint: "같이 하자고 조르는 놀이(그림 맞추기나 끝말잇기). 사용자가 답해야 시작돼" },
+  // 가구(docs/neko-furniture.md §5): 가구 탭에 들어간다. 무엇처럼 쓰는지는 고르지 않는다 — 그리기(furniture-draw)가 모양과 쓰임새를
+  // 같이 정한다(0.1.28 자유 가구, docs/neko-furniture-free.md). 일주일 제한은 없앴다 — 산책 10번에 1번쯤으로 모인다(gift-bias)
+  furniture: { label: "가구", hint: "산책하다 본 가구(고양이가 올라가거나 들어가 놀 만한 것). 선물 이름은 그 가구 이름" },
 };
-/** 산책 가구는 이만큼(일) 안에 물어왔으면 다시 안 물어온다 */
-const FURNITURE_EVERY_DAYS = 7;
+/** 물건 선물(주운 것·기념품)의 크기 뜻 — gift-draw 의 gift_size 와 같은 기준, 예시 물건 없이 */
+const SIZE_DESC: Record<GiftSize, string> = {
+  small: "작은 것 — 손끝에 올라가는 크기",
+  medium: "중간 — 손바닥에 드는 크기",
+  large: "큰 것 — 손바닥보다 크지만 고양이보다 작은 크기",
+};
 
 /** 산책 조사는 바깥 세상만 본다 — 사용자 파일·프로세스를 읽을 일이 없다. */
 // 아무 주소나 여는 web.scrape 와 기억을 꺼내는 memory.search 는 뺀다 — 지켜보는 사람이 없는 동안 남의 페이지에
@@ -104,23 +111,6 @@ interface GiftHistory {
   drawnOn?: string;
   /** 최근 선물과 날짜(생각하기 재료, 0.1.20). 옛 기록엔 없다 */
   log?: { kind: GiftKind; day: string }[];
-}
-
-/** 종류별 무게. 못 주는 건 0, 최근 5번에 나온 횟수만큼 반씩 깎는다. */
-export function giftWeights(available: Record<GiftKind, boolean>, recent: GiftKind[]): Record<GiftKind, number> {
-  const last = recent.slice(-5);
-  const out = {} as Record<GiftKind, number>;
-  for (const k of Object.keys(GIFTS) as GiftKind[]) {
-    out[k] = available[k] ? GIFTS[k].base * 0.5 ** last.filter((r) => r === k).length : 0;
-  }
-  return out;
-}
-
-export function rollGift(weights: Record<GiftKind, number>, random: () => number = Math.random): GiftKind {
-  const entries = Object.entries(weights) as [GiftKind, number][];
-  let r = random() * entries.reduce((n, [, w]) => n + w, 0);
-  for (const [k, w] of entries) if (w > 0 && (r -= w) < 0) return k;
-  return "trinket";
 }
 
 /** 구조화 답을 툴 호출로 받는다 — Claude 가 낸 인자는 tool-calls 가 이미 JSON 으로 풀어 준다. */
@@ -182,6 +172,10 @@ interface Gathered {
   drawn?: DrawnGift | null;
   /** 물어온 가구 그림(모양 + 쓰임새). 다 그려지면 가구 탭에 넣는다 */
   furnishing?: Promise<DrawnFurniture | null>;
+  /** 물건 선물의 크기(코드가 정한다 — 그림이 정한 크기를 이걸로 덮는다) */
+  size?: GiftSize;
+  /** 선물함·가구 탭에 넣을 id — 사용자 반응을 그 종류·크기 선호에 센다(gift-bias origin) */
+  id?: string;
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -255,7 +249,7 @@ export function startWalkBrain(ctx: WalkCtx): WalkBrain {
       const gift = report.gift;
       if (gift && (g.kind === "trinket" || g.kind === "place") && g.report) {
         void (g.drawing ?? Promise.resolve(null)).catch(() => null).then((d) => {
-          try { useNekoGifts.getState().add({ title: gift.title, body: gift.body, shape: d?.shape, play: d?.play, size: d?.size }); } catch { /* 선물함이 안 돼도 보고는 한다 */ }
+          try { useNekoGifts.getState().add({ id: g.id, title: gift.title, body: gift.body, shape: d?.shape, play: d?.play, size: g.size ?? d?.size }); } catch { /* 선물함이 안 돼도 보고는 한다 */ }
         });
       }
       // 물어온 가구는 선물함이 아니라 가구 탭으로(설명과 함께) — 자유 가구: 모델이 그린 모양과 검사를 거친 쓰임새. 못 그렸거나 가구라
@@ -263,7 +257,7 @@ export function startWalkBrain(ctx: WalkCtx): WalkBrain {
       if (gift && g.kind === "furniture" && g.report) {
         const found = new Date().toLocaleDateString("en-CA", { timeZone: timeZone() });
         void (g.furnishing ?? Promise.resolve(null)).catch(() => null).then((d) => {
-          if (d) return useNekoFurniture.getState().add({ kind: "free", title: gift.title, body: gift.body, shape: d.shape, uses: d.uses, found }).catch(() => {});
+          if (d) return useNekoFurniture.getState().add({ id: g.id, kind: "free", title: gift.title, body: gift.body, shape: d.shape, uses: d.uses, found }).catch(() => {});
           try { useNekoGifts.getState().add({ title: gift.title, body: gift.body, shape: undefined }); } catch { /* 선물함이 안 돼도 보고는 한다 */ }
         });
       }
@@ -280,13 +274,6 @@ interface WalkCtx {
   before?: WalkBefore | null;
   /** 시험용 난수 */
   rand?: () => number;
-}
-
-/** 최근 FURNITURE_EVERY_DAYS 일 안에 물어온 가구가 없으면 가구를 물어올 수 있다(사용자: 일주일에 한 번쯤) */
-async function furnitureDue(today: string): Promise<boolean> {
-  const items = parseFurniture(await settingsApi.get(FURNITURE_KEY).catch(() => null));
-  const since = new Date(new Date(today).getTime() - FURNITURE_EVERY_DAYS * 86_400_000).toISOString().slice(0, 10);
-  return !items.some((f) => f.found && f.found > since);
 }
 
 async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<void> {
@@ -323,7 +310,8 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
   g.findings = await runSubagent(task, signal, WALK_TOOLS).catch(() => "");
   if (signal.aborted) return;
 
-  // 2. 선물 — 무엇을 가져갈지는 네코가 고른다(생각하기, docs/neko-mind.md §6.2). 안 되면 지금처럼 코드가 굴린다.
+  // 2. 선물 — 무게는 코드, 마지막 선택은 네코(docs/neko-gifts.md §0). 코드가 쌓인 몫·선호·게이지·자신감으로 후보 2~3개와 크기를
+  //    뽑고, 네코가 기억·생각·게이지를 보고 그중 하나를 고른다(생각하기, docs/neko-mind.md §6.2). 안 되면 먼저 뽑힌 후보.
   //    재료는 코드가 마련한다. 모델은 글만 쓴다.
   const today = new Date().toLocaleDateString("en-CA", { timeZone: timeZone() });
   const imageGen = useSettingsStore.getState().imageGen;
@@ -335,20 +323,39 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
     link: /https?:\/\//.test(g.findings),
     memory: userMems.length > 0,
     drawing: imageGen.provider !== "off" && history?.drawnOn !== today,
-    furniture: await furnitureDue(today),
+    furniture: true,
   };
-  const choices = (Object.keys(GIFTS) as GiftKind[]).filter((k) => available[k]).map((k) => ({ key: k, label: GIFTS[k].label, hint: GIFTS[k].hint }));
+  const bias = await loadBias();
+  const needs = useNekoNeeds.getState().needs;
+  const confidence = nekoConfidence();
+  const rand = ctx.rand ?? Math.random;
+  const plan = planGift(bias, available, { energy: needs.energy, curiosity: needs.curiosity, affection: needs.affection, confidence }, rand);
+  const choices = plan.candidates.map((k) => ({ key: k, label: GIFTS[k].label, hint: GIFTS[k].hint }));
   const log = (history?.log ?? []).map((l) => `- ${l.day} ${GIFTS[l.kind]?.label ?? l.kind}`).join("\n");
-  const chosen = (await chooseAmong("이번 산책에서 사용자에게 가져갈 선물 종류", choices, [
+  const lean = currentLean();
+  const chosen = choices.length < 2 ? null : (await chooseAmong("이번 산책에서 사용자에게 가져갈 선물 종류", choices, [
     section("최근 가져간 선물", log),
     section("이번에 알아본 것", g.findings.slice(0, 600)),
+    // 생각(쉴 때 정한 요즘 기울기)과 놀이 게이지 — 기억·노트·기운·호기심·애정은 생각하기 재료에 이미 있다
+    section("요즘 하고 싶은 혼자 놀기", (lean?.like ?? []).map((k) => ACT_LABEL[k] ?? k).join(", ")),
+    section("요즘 좀 질린 혼자 놀기", (lean?.tired ?? []).map((k) => ACT_LABEL[k] ?? k).join(", ")),
+    Number.isFinite(ctx.before?.play) ? `놀이 게이지: ${Math.round(ctx.before!.play!)} (0–100, 낮을수록 심심)` : "",
   ], memories, signal).catch(() => null)) as GiftKind | null;
   if (signal.aborted) return;
-  g.kind = chosen && available[chosen] ? chosen : rollGift(giftWeights(available, history?.recent ?? []));
+  g.kind = chosen && plan.candidates.includes(chosen) ? chosen : plan.candidates[0];
+  const objectGift = () => g.kind === "trinket" || g.kind === "place";
   try {
     if (g.kind === "place") {
-      g.place = pick(ctx.places);
+      g.place = pickPlace(ctx.places, bias, confidence, rand);
       g.material = `${g.place.name} (${g.place.category.replace(/^MKPOICategory/, "")})`;
+    } else if (g.kind === "trinket") {
+      // 실제로 지나온 곳 하나와 최근 주워 온 물건 이름(겹치지 않게) — 재료가 비면 모델이 철에 가장 흔한 것으로 간다
+      const at = ctx.places.length ? pick(ctx.places) : null;
+      const recent = [...useNekoGifts.getState().gifts].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6).map((x) => x.title).filter(Boolean);
+      g.material = [
+        at ? `주운 곳: ${at.name} (${at.category.replace(/^MKPOICategory/, "")})` : "",
+        recent.length ? `최근 주워 온 것(겹치지 않게): ${recent.join(", ")}` : "",
+      ].filter(Boolean).join("\n");
     } else if (g.kind === "weather" && ctx.here) {
       g.material = String(await getTool("weather.get").execute({ location: `(${ctx.here.lat},${ctx.here.lon})` }));
     } else if (g.kind === "memory") {
@@ -359,6 +366,12 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
   } catch {
     g.kind = "trinket";
   }
+  if (objectGift()) {
+    g.size = plan.size;
+    g.material = [g.material, `크기: ${SIZE_DESC[g.size]}`].filter(Boolean).join("\n");
+  }
+  if (objectGift() || g.kind === "furniture") g.id = g.kind === "furniture" ? `walk:${crypto.randomUUID().slice(0, 8)}` : crypto.randomUUID();
+  void updateBias((b) => afterGift(b, available, g.kind, { size: g.size, id: g.id, place: g.kind === "place" ? g.place?.name : undefined })).catch(() => {});
   settingsApi
     .set(HISTORY_KEY, JSON.stringify({
       recent: [...(history?.recent ?? []), g.kind].slice(-5),
@@ -461,7 +474,7 @@ function compose(g: Gathered): WalkReport {
           ...(g.file ? { file: g.file } : {}),
           ...(g.place ? { place: g.place } : {}),
           ...(g.kind === "trinket" || g.kind === "place"
-            ? { shape: validateShape(g.drawn?.shape), ...(g.drawn?.play ? { play: g.drawn.play } : {}), ...(g.drawn?.size ? { size: g.drawn.size } : {}) }
+            ? { shape: validateShape(g.drawn?.shape), ...(g.drawn?.play ? { play: g.drawn.play } : {}), ...((g.size ?? g.drawn?.size) ? { size: g.size ?? g.drawn?.size } : {}) }
             : {}),
         }
       : g.material
