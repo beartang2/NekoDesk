@@ -117,6 +117,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     bob: { name: "짧은 꼬리", r0: 7.6, r1: 7.6, show: 0.3, taper: 0 },
   };
   const MOODS = { idle: "기본", happy: "행복", sleepy: "졸림", curious: "궁금" };
+  /** 기분(setFeeling): 행동은 그대로 두고 몸짓만 바꾼다 */
+  const FEELINGS = { calm: "평소", content: "편안", excited: "들뜸", lonely: "외로움", sulky: "삐짐", timid: "소심" };
+  let feeling = "calm";
   const POSES = { stand: "서기", sit: "앉기", loaf: "식빵", lie: "누워 자기" };
   // 체형: 몸통 가로(bx)·세로(by) 배율, 다리 굵기(legR), 목 굵기(neck), 다리 뿌리 자리(hipDx 앞뒤 끝 쪽으로·hipDy 배 쪽으로).
   // 다리 뿌리는 몸통 가운데가 아니라 배 선 가까이, 앞다리는 가슴 밑·뒷다리는 엉덩이 쪽에. 몸이 클수록 더 그쪽으로
@@ -6012,6 +6015,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     reroll() { appearance.seed = (Math.random() * 4294967296) >>> 0; cat.seed = appearance.seed; generateCoat(); return appearance.seed; },
     // 상태
     setMood(m) { if (MOODS[m]) cat.mood = m; },
+    setFeeling(f) { if (FEELINGS[f]) feeling = f; },
     setPose(p) {
       if (!POSES[p] || cat.pose === p) return;
       cat.pose = p; // 지금 보고 있는 방향 그대로 앉거나 눕는다

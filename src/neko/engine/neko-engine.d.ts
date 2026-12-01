@@ -53,6 +53,11 @@ export interface NekoAppearance {
 }
 
 export type NekoMood = "idle" | "happy" | "sleepy" | "curious";
+/**
+ * 기분: 같은 행동을 어떤 모습으로 하는지만 바꾼다(꼬리·귀·눈·걸음·다가오는 정도). 행동을 바꾸지 않고, mood·react 와 겹치면 그쪽이 먼저다.
+ * calm 평소 · content 편안 · excited 들뜸 · lonely 외로움·심심함 · sulky 삐짐 · timid 소심함(자신감이 낮을 때)
+ */
+export type NekoFeeling = "calm" | "content" | "excited" | "lonely" | "sulky" | "timid";
 export type NekoPose = "stand" | "sit" | "loaf" | "lie";
 export type NekoActivity =
   | "draw" | "music" | "butterfly" | "snack" | "stretch" | "typing" | "reading"
@@ -175,6 +180,8 @@ export interface NekoController {
   reroll(): number;
 
   setMood(m: NekoMood): void;
+  /** 기분을 바꾼다(기본 "calm"). 몸짓은 부드럽게 옮겨 간다. 모르는 값은 무시 */
+  setFeeling(f: NekoFeeling): void;
   setPose(p: NekoPose): void;
   /** 활동 시작(같은 활동이면 이어 감). null 이면 끝냄 */
   act(key: NekoActivity | null): void;
