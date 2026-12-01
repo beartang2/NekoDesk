@@ -60,6 +60,8 @@ export function QuickAsk() {
   const [copied, setCopied] = useState(false);
   const nekoName = useSettingsStore(nekoNameOf);
   const inputRef = useRef<HTMLInputElement>(null);
+  /** 보내는 중 — 엔터를 꾹 누르거나 엔터·버튼이 같이 들어와도 한 번만 간다. 창이 다시 열릴 때 푼다 */
+  const sending = useRef(false);
   const decoded = useMemo(() => (ctx.selection ? decode(ctx.selection) : null), [ctx.selection]);
 
   useEffect(() => {
@@ -73,6 +75,7 @@ export function QuickAsk() {
       syncWindowTheme();
       reloadAppearance();
       reloadNekoName();
+      sending.current = false;
       setCtx(e.payload);
       setText("");
       setUseSelection(true);
@@ -99,7 +102,8 @@ export function QuickAsk() {
 
   async function submit(action?: QuickAction) {
     const trimmed = action ?? (text.trim() || (image ? IMAGE_DEFAULT_TEXT : ""));
-    if (!trimmed) return;
+    if (!trimmed || sending.current) return;
+    sending.current = true;
     const payload: QuickAskPayload = {
       text: trimmed,
       action,
@@ -109,7 +113,8 @@ export function QuickAsk() {
       image: image ?? undefined,
       decoded: useSelection && decoded ? decoded : undefined,
     };
-    await emitTo("main", QUICK_ASK_EVENT, payload);
+    // 캡처가 실리면 보내기가 길어 그 사이 엔터가 여러 번 들어왔다(사용자: 한 번 보냈는데 ⚡ 대화 3개)
+    try { await emitTo("main", QUICK_ASK_EVENT, payload); } catch (err) { sending.current = false; throw err; }
     hide();
   }
 

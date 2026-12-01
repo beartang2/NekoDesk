@@ -10,6 +10,7 @@ import ReactMarkdown from "react-markdown";
 import { MD_PLUGINS, MD_SAFE } from "./lib/markdown";
 import { tableWheel } from "./lib/tableWheel";
 import { ScrollBottomButton } from "./components/ScrollBottomButton";
+import { useTauriEvent } from "./hooks/useTauriEvent";
 import { Sun, Moon, Monitor, Settings, Paperclip, ArrowUp, Zap, Copy, Check, X, Gift, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { historyStep, type HistoryPos } from "./lib/input-history";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -1818,27 +1819,24 @@ export default function App() {
 
   // ⌃⇧N 빠른 질문 — 입력은 빠른 질문 창이 받고, 여기서 보낸다. 물을 때마다 새 대화를 연다 —
   // 예전엔 한 "빠른 질문" 대화에 쌓아서, 상관없는 앞 질문들이 맥락으로 따라붙었다.
-  // 제목은 질문 앞부분이라 사이드바에서 서로 구별된다.
-  useEffect(() => {
-    const unlisten = listen<QuickAskPayload>(QUICK_ASK_EVENT, ({ payload }) => {
-      const { userText, displayText, task } = buildQuickPrompt(payload);
-      const head = (displayText ?? userText).replace(/\s+/g, " ").trim().slice(0, 22);
-      const session = { ...makeSession(), title: `⚡ ${head || "빠른 질문"}` };
-      const quickId = session.id;
-      // 갓 만든 대화라 DB 에 읽을 게 없다 — 전환하며 도는 불러오기가 보낸 질문과 엇갈리지 않게 건너뛴다.
-      loadedSessionsRef.current.add(quickId);
-      setSessions((prev) => [session, ...prev]);
-      setAllMessages((prev) => ({ ...prev, [session.id]: makeInitialMessages() }));
-      // 창을 열었을 때 답이 바로 보이게. 사용자는 지금 다른 앱에 있다.
-      setActiveId(quickId);
-      const files: AttachedFile[] = payload.image
-        ? [{ name: "화면 캡처.jpg", content: "", dataUrl: payload.image, size: payload.image.length, type: "image/jpeg" }]
-        : [];
-      void pool.sendMessage(quickId, userText, files, displayText, undefined, undefined, task);
-    });
-    return () => { unlisten.then((f) => f()); };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pool]);
+  // 제목은 질문 앞부분이라 사이드바에서 서로 구별된다. 리스너는 한 번만 붙인다(useTauriEvent) — pool 은 렌더마다 새로 와서
+  // deps 에 두면 렌더마다 다시 붙었고, 끊는 중인 리스너가 겹쳐 질문 하나에 대화가 여럿 생겼다
+  useTauriEvent<QuickAskPayload>(QUICK_ASK_EVENT, ({ payload }) => {
+    const { userText, displayText, task } = buildQuickPrompt(payload);
+    const head = (displayText ?? userText).replace(/\s+/g, " ").trim().slice(0, 22);
+    const session = { ...makeSession(), title: `⚡ ${head || "빠른 질문"}` };
+    const quickId = session.id;
+    // 갓 만든 대화라 DB 에 읽을 게 없다 — 전환하며 도는 불러오기가 보낸 질문과 엇갈리지 않게 건너뛴다.
+    loadedSessionsRef.current.add(quickId);
+    setSessions((prev) => [session, ...prev]);
+    setAllMessages((prev) => ({ ...prev, [session.id]: makeInitialMessages() }));
+    // 창을 열었을 때 답이 바로 보이게. 사용자는 지금 다른 앱에 있다.
+    setActiveId(quickId);
+    const files: AttachedFile[] = payload.image
+      ? [{ name: "화면 캡처.jpg", content: "", dataUrl: payload.image, size: payload.image.length, type: "image/jpeg" }]
+      : [];
+    void pool.sendMessage(quickId, userText, files, displayText, undefined, undefined, task);
+  });
 
   // 앱을 켜면 목록 맨 위 프로필(설정에서 꾹 눌러 끌어 정한다)로 연결한다. 로컬 모델이면
   // 서버를 띄우고, 외부 서버면 주소를 맞춘 뒤 살아 있는지 확인한다 — 꺼져 있다는 걸
