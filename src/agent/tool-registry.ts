@@ -594,6 +594,33 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     summarize: () => "내렸다. 사이트에서 사라지기까지 1~2분 걸린다.",
   },
 
+  // 네코 프로필 스스로 고치기(agent/neko-persona): 승인은 루프가 붙인다(늘 묻는다). 승인 없이 불리면 안 바꾼다
+  "neko.persona": {
+    name: "neko.persona",
+    description: "네 프로필(늘 들어가는 네 말투·행동 설정, 사용자 지정 컨텍스트)에 한 줄 더하거나 한 줄 고친다. 사용자가 네 말투나 행동을 앞으로 계속 바꿔 달라고 할 때 쓴다. 비슷한 줄이 있으면 replace 로 그 줄을 고쳐. 사용자 확인을 받는다",
+    params: {
+      type: "object",
+      properties: {
+        line: { type: "string", description: "새 줄(한 문장)" },
+        replace: { type: "string", description: "고칠 때만: 프로필에 있는 줄 그대로" },
+      },
+      required: ["line"],
+    },
+    readOnly: false,
+    changes: true,
+    execute: async (p) => {
+      if (p["__approved"] !== true) throw new Error("neko.persona 는 사용자 확인을 거쳐야 해.");
+      const [{ planPersonaEdit }, { DEFAULT_CHAT_SYSTEM_PROMPT }] = await Promise.all([import("./neko-persona"), import("./llm-client")]);
+      const e = planPersonaEdit(useSettingsStore.getState().systemPrompt, DEFAULT_CHAT_SYSTEM_PROMPT, p);
+      useSettingsStore.getState().setSystemPrompt(e.next);
+      return e;
+    },
+    summarize: (r) => {
+      const e = r as { before: string | null; after: string };
+      return e.before ? `프로필의 한 줄을 고쳤어: "${e.after}"` : `프로필에 한 줄 더했어: "${e.after}"`;
+    },
+  },
+
   "music.control": {
     name: "music.control",
     description: "음악 앱을 다룬다(보관함 곡만). search 는 곡·가수·앨범·재생목록을 찾아 튼다",
