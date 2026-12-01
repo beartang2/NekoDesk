@@ -17,6 +17,7 @@ import { NekoBrain, regionColor } from "../neko/NekoBrain";
 import { useNekoStore } from "../neko/nekoStore";
 import { openPhonePanel } from "../neko/panel";
 import { Collapse, EASE, IconButton, SavedLabel, Segmented, Select, SwitchRow, Switch, listItem } from "./ui";
+import { SyncedText } from "./SyncedText";
 import {
   getMcpTools,
   loadMcpServers as syncMcpRegistry,
@@ -74,8 +75,6 @@ export interface McpServer {
 }
 
 // ── Storage helpers ───────────────────────────────────────────────────────────
-
-const SYSTEM_PROMPT_KEY = "nekodesk_system_prompt";
 
 // MCP 서버 설정은 mcp-registry 가 SQLite 에 보관한다(예전 localStorage 값은 거기서
 // 한 번 옮겨온다). 저장 위치를 두 곳에서 알면 어긋난다.
@@ -887,8 +886,6 @@ function SessionRetentionSection() {
 
 // ── User profile section ──────────────────────────────────────────────────────
 
-const USER_PROFILE_KEY = "nekodesk_user_profile";
-
 const DEFAULT_USER_PROFILE = `이름:
 직업:
 GitHub: https://github.com/
@@ -898,48 +895,14 @@ GitHub: https://github.com/
 
 function UserProfileSection() {
   const name = useSettingsStore(nekoNameOf);
-  const [profile, setProfile] = useState(
-    () => localStorage.getItem(USER_PROFILE_KEY) ?? DEFAULT_USER_PROFILE
-  );
-  const [saved, setSaved] = useState(false);
-
-  function save() {
-    const val = profile.trim();
-    if (val && val !== DEFAULT_USER_PROFILE.trim()) {
-      useSettingsStore.getState().setUserProfile(val);
-    } else {
-      useSettingsStore.getState().setUserProfile(null);
-    }
-    setSaved(true);
-    setTimeout(() => setSaved(false), 1500);
-  }
-
-  function reset() {
-    useSettingsStore.getState().setUserProfile(null);
-    setProfile(DEFAULT_USER_PROFILE);
-    setSaved(true);
-    setTimeout(() => setSaved(false), 1500);
-  }
-
+  const stored = useSettingsStore((s) => s.userProfile);
   return (
     <section className="settings-section">
       <h3 className="settings-section__title">사용자 프로필</h3>
       <p className="settings-section__desc">
         {josa(name, "이/가")} 대화할 때 참고하는 내 정보입니다.
       </p>
-      <textarea
-        className="settings-textarea"
-        value={profile}
-        onChange={(e) => setProfile(e.target.value)}
-        rows={6}
-        spellCheck={false}
-      />
-      <div className="settings-row settings-row--right">
-        <button className="settings-btn settings-btn--ghost" onClick={reset}>초기화</button>
-        <button className="settings-btn" onClick={save}>
-          <SavedLabel saved={saved} />
-        </button>
-      </div>
+      <SyncedText stored={stored} fallback={DEFAULT_USER_PROFILE} onSave={(v) => useSettingsStore.getState().setUserProfile(v)} />
     </section>
   );
 }
@@ -2138,30 +2101,8 @@ export function SettingsModal({ onClose, isDark, asTab, tab = "neko" }: Settings
   const setNekoName = useSettingsStore((s) => s.setNekoName);
   const nekoName = useSettingsStore(nekoNameOf);
 
-  // System prompt
-  const [systemPrompt, setSystemPrompt] = useState(
-    () => localStorage.getItem(SYSTEM_PROMPT_KEY) ?? DEFAULT_CHAT_SYSTEM_PROMPT
-  );
-  const [promptSaved, setPromptSaved] = useState(false);
-
-  function saveSystemPrompt() {
-    const trimmed = systemPrompt.trim();
-    if (trimmed) {
-      useSettingsStore.getState().setSystemPrompt(trimmed);
-    } else {
-      useSettingsStore.getState().setSystemPrompt(null);
-      setSystemPrompt(DEFAULT_CHAT_SYSTEM_PROMPT);
-    }
-    setPromptSaved(true);
-    setTimeout(() => setPromptSaved(false), 1500);
-  }
-
-  function resetSystemPrompt() {
-    useSettingsStore.getState().setSystemPrompt(null);
-    setSystemPrompt(DEFAULT_CHAT_SYSTEM_PROMPT);
-    setPromptSaved(true);
-    setTimeout(() => setPromptSaved(false), 1500);
-  }
+  // 네코 프로필(neko_persona, 맥·폰 같이). neko.persona 로 유르미도 고친다 — 칸은 저장된 글을 따라간다(SyncedText)
+  const systemPrompt = useSettingsStore((s) => s.systemPrompt);
 
   // Brave Search API key — 키체인에(SecretInput). 저장되면 잠깐 "저장됨".
   const [braveSearchSaved, setBraveSearchSaved] = useState(false);
@@ -2262,21 +2203,7 @@ export function SettingsModal({ onClose, isDark, asTab, tab = "neko" }: Settings
                 <p className="settings-section__desc">
                   {nekoName}의 성격과 말투를 직접 정할 수 있습니다.
                 </p>
-                <textarea
-                  className="settings-textarea"
-                  value={systemPrompt}
-                  onChange={(e) => setSystemPrompt(e.target.value)}
-                  rows={6}
-                  spellCheck={false}
-                />
-                <div className="settings-row settings-row--right">
-                  <button className="settings-btn settings-btn--ghost" onClick={resetSystemPrompt}>
-                    초기화
-                  </button>
-                  <button className="settings-btn" onClick={saveSystemPrompt}>
-                    <SavedLabel saved={promptSaved} />
-                  </button>
-                </div>
+                <SyncedText stored={systemPrompt} fallback={DEFAULT_CHAT_SYSTEM_PROMPT} onSave={(v) => useSettingsStore.getState().setSystemPrompt(v)} />
               </section>
 
               {/* ── 머릿속·기억·생각은 한 페이지로(docs/neko-about-page.md) ── */}
