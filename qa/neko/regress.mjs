@@ -2328,6 +2328,62 @@ try {
     await p.close();
   }
 
+  // 14-b) 창 크기 바꾸기 — 고양이에 딸리지 않은 것(사용자: 다 바꾼 뒤 장난감·유르미가 조금씩 움직인다): 달리던 물건·낚싯대 줄·마우스 자리도
+  //       크기가 바뀔 때마다 바로 새 자리로 온다(무대 폭 비율·바닥에서의 높이·속도는 배율대로). 다시 켠 뒤 입력 없이 2초 동안 고양이·놓인 물건·줄이
+  //       저절로 움직이지 않는다(달리던 물건은 달리던 대로)
+  {
+    const p = await open("?scale=height&w=900&h=240&transparent=1", { width: 1200, height: 900 });
+    const r = await p.evaluate(async () => {
+      const n = window.__neko, c = n.cat, stage = document.getElementById("stage");
+      const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+      n.pause(); n.setWander(false); n.setMood("idle"); n.setPose("stand"); n.act(null); n.setToys(true);
+      const ball = { parts: [{ t: "circle", x: 0, y: -7, r: 7, c: "red" }] };
+      n.setDecor([{ id: "run", surface: "floor", u: 0.55, size: "small", shape: { ...ball, run: true } }, { id: "still", surface: "floor", u: 0.12, size: "small", shape: ball }]);
+      n.walkTo(n.W * 0.3); n.step(120 * 4);
+      // 혼자 달리는 물건이 달리기 시작할 때까지(1분 반~4분 쉰다), 달리는 도중에 멈춘다
+      const of = (id) => n.debug.loose().decor.find((d) => d.id === id);
+      let tries = 0;
+      while (!of("run").moving && tries++ < 3000) n.step(12);
+      n.step(18);
+      const rolling = of("run").moving && Math.abs(of("run").vx) > 30 * n.S;
+      // 마우스는 고양이 가까이(다가올 거리 안)
+      const r0 = stage.getBoundingClientRect();
+      stage.dispatchEvent(new PointerEvent("pointermove", { clientX: r0.left + (c.x + 80 * n.S) * (r0.width / n.W), clientY: r0.top + r0.height / 2, bubbles: true }));
+      n.step(2);
+      // 줄 끝은 바구니에서 본 자리(S 단위), 물건은 무대 폭 비율·바닥에서의 높이(S 단위)
+      const snap = () => {
+        const L = n.debug.loose(), s = n.S, e = L.wand[L.wand.length - 1], run = L.decor.find((d) => d.id === "run"), still = L.decor.find((d) => d.id === "still");
+        return { W: n.W, S: s, cat: c.x, catU: c.x / n.W, runU: run.x / n.W, runUp: (n.floorY - run.bottom) / s, runV: run.vx / s, stillU: still.x / n.W, stillX: still.x, rope: [(e[0] - n.W) / s, (n.floorY - e[1]) / s], ropeAt: e, mouse: (L.mouse[0] - c.x) / s };
+      };
+      const before = snap();
+      for (const [w, h] of [[980, 250], [760, 210], [620, 190], [560, 220]]) { stage.style.width = w + "px"; stage.style.height = h + "px"; n.resize(); }
+      const after = snap(); // 물리는 아직 한 스텝도 안 돌았다
+      await wait(350); // 다시 켜지고(0.2초) 활동 다시 펴기까지
+      const held = snap();
+      // 입력 없이 2초: 고양이·놓인 물건·줄이 저절로 움직이지 않는다(달리던 물건은 달리던 대로)
+      let cat = 0, rope = 0, still = 0, walked = false;
+      for (let i = 0; i < 240; i++) {
+        n.step(1);
+        const q = snap();
+        cat = Math.max(cat, Math.abs(q.cat - held.cat) / q.S); still = Math.max(still, Math.abs(q.stillX - held.stillX) / q.S);
+        rope = Math.max(rope, Math.hypot(q.ropeAt[0] - held.ropeAt[0], q.ropeAt[1] - held.ropeAt[1]) / q.S);
+        walked ||= c.mode === "walk";
+      }
+      const d = (a, b) => Math.abs(a - b);
+      return {
+        rolling, sizes: `${before.W}→${after.W} · S ${before.S.toFixed(2)}→${after.S.toFixed(2)}`,
+        runU: +d(after.runU, before.runU).toFixed(4), runUp: +d(after.runUp, before.runUp).toFixed(3), runV: +(after.runV / before.runV).toFixed(3),
+        rope0: +Math.hypot(after.rope[0] - before.rope[0], after.rope[1] - before.rope[1]).toFixed(3), mouse: +d(after.mouse, before.mouse).toFixed(3),
+        catU: +d(after.catU, before.catU).toFixed(4), stillU: +d(after.stillU, before.stillU).toFixed(4),
+        cat: +cat.toFixed(2), rope: +rope.toFixed(2), still: +still.toFixed(2), walked,
+      };
+    });
+    check("창 크기 바꾸기: 달리던 물건이 바로 새 자리로(폭 비율·높이·속도)", `${r.sizes} · 비율 ${r.runU} · 높이 ${r.runUp} S · 속도 ×${r.runV}`, r.rolling && r.runU < 0.01 && r.runUp < 0.5 && Math.abs(r.runV - 1) < 0.02);
+    check("창 크기 바꾸기: 낚싯대 줄·마우스 자리도 바로 새 자리로", `줄 ${r.rope0} S · 마우스 ${r.mouse} S`, r.rope0 < 0.5 && r.mouse < 0.5);
+    check("창 크기 바꾸기: 다시 켠 뒤 저절로 움직이지 않는다", `고양이 ${r.cat} S${r.walked ? "(걸음)" : ""} · 줄 ${r.rope} S · 놓인 물건 ${r.still} S`, r.cat < 0.5 && !r.walked && r.rope < 1 && r.still < 0.5);
+    await p.close();
+  }
+
   // 기분(setFeeling): 같은 행동을 다른 몸짓으로 — 꼬리 높이·흔들기, 귀, 눈꺼풀, 몸 높이, 걸음, 마우스 쪽으로 다가오는 거리.
   //   천천히 옮겨 가고(툭 바뀌지 않는다), mood(행복·졸림)·꼬리 신호가 있으면 그쪽 모습 그대로다
   {

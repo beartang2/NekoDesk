@@ -5170,7 +5170,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     canvas.style.transform = `translate(${RX}px, ${RY}px)`;
   }
   function resize() {
-    const W0 = W, S0 = S, F0 = floorY;
+    const W0 = W, S0 = S, F0 = floorY, old = { W, S, B: BASE_Y, x: cat.x, perch: cat.perch, target: cat.target };
     if (WORLD) { W = Math.max(1, window.innerWidth); H = Math.max(1, window.innerHeight); }
     else { const r = canvas.getBoundingClientRect(); W = Math.max(1, r.width); H = Math.max(1, r.height); }
     DPR = Math.min(window.devicePixelRatio || 1, MAX_DPR);
@@ -5191,6 +5191,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (changed) { rescaleWorld(W0, S0, F0); if (!WORLD) { restageSoon(S0, W0); holdForResize(); } } // 마당은 모니터를 건널 때라 멈추지 않는다
     refreshDecorK();
     layoutFurniture();
+    if (changed && !WORLD) rescaleLoose(old);
     if (AWAY) AWAY.drawn = false; // 캔버스 크기가 바뀌면 지워지니 팻말을 다시 그린다
     // 화면 모드는 다른 모니터로 건너가는 중일 수 있어 창 폭으로 가두지 않는다(옮기기는 shiftWorld). 끝에 가두거나 바닥에 세우느라
     // 고양이가 더 움직이면 몸에 딸린 점들도 같이 옮긴다 — 고양이만 옮기면 그 프레임에 몸과 다리가 떨어져 그려진다
@@ -5289,7 +5290,48 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const c = cat, k = S / S0, ax0 = c.x, ax1 = WORLD ? c.x : (c.x / W0) * W;
     transformWorld((x) => ax1 + (x - ax0) * k, (y) => floorY + (y - F0) * k, k);
     c.y = floorY + (c.y - F0) * k; // 땅 위 자세도 같은 식으로(몸에 딸린 점들과 같이). 바닥에 맞추기는 resize 가 점들과 함께 한다
+    // 마우스·누른 자리도 고양이와의 거리 그대로: 옛 px 로 두면 다시 켰을 때 그쪽으로 걸어간다(진짜 자리는 다음 움직임에 온다)
+    if (!WORLD) { mouse.x = ax1 + (mouse.x - ax0) * k; mouse.y = floorY + (mouse.y - F0) * k; if (press) { press.x = ax1 + (press.x - ax0) * k; press.y = floorY + (press.y - F0) * k; } }
     c.x = ax1;
+  }
+  /**
+   * 크기가 바뀔 때 고양이에 딸리지 않은 것도 바로 새 자리로(사용자: 창 크기를 다 바꾼 뒤 장난감·유르미가 조금씩 움직인다) — 물리를 다시 켰을 때
+   * 따라잡을 게 없게. 무대 폭에 대한 비율은 그대로, 바닥에서의 높이·속도는 배율대로, 새 벽·바닥 밖이면 안으로.
+   * 놓인 물건은 비율(u·v)이라 그대로 맞는다. 여기서 옮기는 건 px 로 굳은 것: 굴러가는·날아가는·미끄러지는·끄는 물건, 낚싯대, 걸음 목표, 가구 위 고양이.
+   * 가구 면을 새로 잡은 뒤(layoutFurniture)에 부른다. old = 바뀌기 전 { W, S, B(바닥), x(고양이), perch, target }. 화면 모드는 안 한다(shiftWorld)
+   */
+  function rescaleLoose(old) {
+    const c = cat, k = S / old.S, rx = (x) => (x / old.W) * W, ry = (y) => BASE_Y + (y - old.B) * k, m = decorM();
+    for (const d of decor) {
+      if (!d.px) continue;
+      const sl = d.slide, top = sl && HOLD_TOPS.find((t) => t.fid === d.fid && t.i === d.fi);
+      if (top) { // 상판 위에서 미끄러지는 중: 상판에서의 자리(비율) 그대로
+        d.px = [lerp(top.x0, top.x1, (d.px[0] - sl.x0) / (sl.x1 - sl.x0 || 1)), top.y];
+        Object.assign(sl, { vx: sl.vx * k, x0: top.x0, x1: top.x1, y: top.y });
+        continue;
+      }
+      if (sl) { d.fall = { x: d.px[0], bottom: d.px[1], vx: sl.vx, vy: 0 }; d.slide = null; } // 그 상판이 이 무대엔 없다: 그 자리에서 떨어진다
+      const half = d.fall ? 0 : decorDims(d.shape, d.k).h / 2; // 벽 여백은 굴리기(rollStep)·떨어지기(fallStep)와 같다
+      d.px = [clamp(rx(d.px[0]), m + half, Math.max(m + half, W - m - half)), Math.min(ry(d.px[1]), BASE_Y)];
+      d.vx *= k;
+      if (d.fall) Object.assign(d.fall, { x: d.px[0], bottom: d.px[1], vx: d.fall.vx * k, vy: d.fall.vy * k });
+    }
+    if (decorDrag) { decorDrag.x = rx(decorDrag.x); decorDrag.bottom = ry(decorDrag.bottom); decorDrag.dx *= k; decorDrag.dy *= k; }
+    if (wand) { // 낚싯대: 손잡이에서 본 모양 그대로(바구니에 있으면 새 바구니 자리, 쥐었거나 돌아가는 중이면 무대 비율 자리)
+      const w = wand, a0 = w.handAt, a1 = w.held || w.back > 0 ? [rx(a0[0]), ry(a0[1])] : restHandle();
+      const at = (p) => [a1[0] + (p[0] - a0[0]) * k, a1[1] + (p[1] - a0[1]) * k];
+      for (const p of w.pts) { [p.x, p.y] = at([p.x, p.y]); [p.ox, p.oy] = at([p.ox, p.oy]); }
+      w.tip = at(w.tip); w.hand = at(w.hand); w.handAt = a1;
+      if (w.from) { w.from.hand = at(w.from.hand); w.from.tip = at(w.from.tip); }
+    }
+    // 가구 위: 그 면에서의 자리 그대로(무대 비율로 옮기면 면 밖으로 나가 다시 켰을 때 떨어진다). 몸에 딸린 점과 같이
+    const p0 = old.perch, p1 = c.perch;
+    if (p0 && p1 && p0.id === p1.id) {
+      const want = clamp((p1.x0 + p1.x1) / 2 + (old.x - (p0.x0 + p0.x1) / 2) * k, walkLo(), walkHi()), dx = want - c.x;
+      if (dx) { transformWorld((x) => x + dx, (y) => y, 1); c.x = want; }
+    }
+    // 걸음 목표가 새 무대 밖이면 안으로(가장자리를 넘어가던 중이면 그대로 넘어간다)
+    if (c.target != null && old.target >= 0 && old.target <= old.W) c.target = clamp(c.target, walkLo(), walkHi());
   }
   /**
    * 세계에 놓인 것들을 한꺼번에 옮긴다(mx·my: 점 옮기기, k: 크기·속도 배율). 배율 바꾸기(rescaleWorld)와 화면 옮기기
@@ -6199,6 +6241,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     get leftovers() { return leftovers.length; },
     get frames() { return frames; },
     step: (n) => { for (let i = 0; i < n; i++) step(DT); },
-    debug: { bodyWorld, legSamples, tailSamples, L2W, H2W }, // 회귀 검사용(qa/neko)
+    debug: { // 회귀 검사용(qa/neko)
+      bodyWorld, legSamples, tailSamples, L2W, H2W,
+      /** px 로 굳은 것들의 지금 자리: 물건(움직이는 중이면 moving)·낚싯대 줄·마우스 */
+      loose: () => ({ decor: decor.map((d) => { const L = decorLayout(d); return { id: d.id, x: L.x, bottom: L.bottom, vx: d.fall ? d.fall.vx : d.vx || 0, moving: !!d.px }; }), wand: wand && wand.pts.map((p) => [p.x, p.y]), mouse: [mouse.x, mouse.y] }),
+    },
   };
 }
