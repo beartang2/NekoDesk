@@ -22,7 +22,8 @@ describe("remoteNeko(대리 컨트롤러)", () => {
     const neko = createRemoteNeko((c) => sent.push(c));
     neko.setMood("sleepy");
     neko.tail("up", 2);
-    expect(sent).toEqual([{ m: "setMood", args: ["sleepy"] }, { m: "tail", args: ["up", 2] }]);
+    neko.setFeeling("lonely"); // 기분(neko/feeling)도 화면 창 엔진이 따라 그린다
+    expect(sent).toEqual([{ m: "setMood", args: ["sleepy"] }, { m: "tail", args: ["up", 2] }, { m: "setFeeling", args: ["lonely"] }]);
     // 스케줄러는 act() 직후 activity 를 동기로 읽는다
     neko.act("typing");
     expect(neko.activity).toBe("typing");

@@ -5,6 +5,8 @@ import { walkEnd, walkStart, type Walk } from "../lib/walk";
 import { useNekoApp } from "./director/stores";
 import { PLACE_NAME } from "./gifts";
 import { useNekoStore } from "./nekoStore";
+import { FEELING_TEXT, nekoFeeling } from "./feeling";
+import { todayLine } from "./specialDays";
 import { bigState } from "./presence";
 import { coatSwatch, summarizeAppearance } from "./summarize";
 
@@ -14,7 +16,7 @@ import { coatSwatch, summarizeAppearance } from "./summarize";
  * - 최근 행동 기록: 엔진 상태 글자(label)가 바뀔 때 시각과 함께 이 기기에만 남긴다(localStorage, 6시간). 걷기·쉬기처럼
  *   몇 초씩 오가는 것은 안 남고, MIN_MS 넘게 이어진 것만 시작·끝과 함께 남는다. 산책은 산책 기록(neko_walk)에서, 꿈은
  *   마음 노트에서 읽을 때 이어 붙인다.
- * - selfStateText: 내부 도구 neko.self 의 결과. 모습·색, 자리, 지금 하는 일, 게이지, 잠·산책, 최근 기록.
+ * - selfStateText: 내부 도구 neko.self 의 결과. 모습·색, 자리, 지금 하는 일, 게이지, 잠·산책, 기분, 최근 기록.
  * - recentDoings: 돌아온 사용자에게 건넬 첫마디의 재료(neko-mind restThink). 꺼낼지 말지는 네코가 정한다.
  */
 
@@ -116,6 +118,9 @@ export async function selfStateText(now = Date.now()): Promise<string> {
     part(() => `있는 곳: ${PLACE_NAME[useNekoStore.getState().stage.placement]}${useNekoApp.getState().screenHidden ? "(사용자가 숨겨 둠)" : ""}`, "있는 곳: 알 수 없음"),
     part(() => `지금: ${cur?.label ?? "알 수 없음"}`),
     part(() => `상태: ${BIG[bigState()]}`, "상태: 알 수 없음"),
+    // 지금 기분(neko/feeling — 게이지로 계산, 화면엔 안 보인다). 재료만 — 어떻게 쓸지는 네코가 정한다
+    part(() => `기분: ${FEELING_TEXT[nekoFeeling()]}`, "기분: 알 수 없음"),
+    part(() => todayLine(new Date(now)), ""), // 오늘이 무슨 날인지(아무 날도 아니면 줄이 없다)
     part(async () => `최근 ${SELF_LOG_MS / 3_600_000}시간 한 일:\n${(await recentDoings(now)) || "- 기록 없음"}`, "최근 한 일: 알 수 없음"),
     // 속마음(docs/neko-heart.md §5): 사건 수 많은 순 12개, 털어놓은 비밀까지. 아직 말 안 한 비밀은 수만 — 내용은 첫마디로 털어놓을 때까지 모른다
     part(() => `내 속마음:\n${heartLines(heart, { secrets: "told", max: 12 }) || "- 아직 굳은 것 없음"}`, "내 속마음: 알 수 없음"),

@@ -1,4 +1,5 @@
-import { agentContextPrefix, agentTurnStream, chatStream, getModelContextLength, textTaskStream, type GenMeasure, type UsageCallback } from "./llm-client";
+import { agentContextPrefix, agentTurnStream, chatStream, DEFAULT_CHAT_SYSTEM_PROMPT, getModelContextLength, textTaskStream, type GenMeasure, type UsageCallback } from "./llm-client";
+import { personaPreview, planPersonaEdit } from "./neko-persona";
 import { FailureTracker } from "./failure-tracker";
 import { Plan } from "./plan";
 import { runSubagent } from "./subagent";
@@ -18,7 +19,7 @@ import { articlePreview, deletePreview, pagesRead, vetNews, type Article, type N
 import { AgentContext, INTERNAL_TOOLS, prefixContent, type ExecutedCall } from "./agent-context";
 import { findDangerReason, findExternalSendReason, isSafeReadOnly } from "./danger-patterns";
 import { outboundConcern } from "./outbound-guard";
-import { isClaudeActive, shouldUseNativeTools } from "../stores/settingsStore";
+import { isClaudeActive, shouldUseNativeTools, useSettingsStore } from "../stores/settingsStore";
 import { rasterizeForLlm } from "../lib/image";
 import type {
   AgentStep,
@@ -232,7 +233,7 @@ async function runCall(
     // 없으면 code.exec 를 거부한다 — 게이트를 빠뜨린 경로가 조용히 실행되지 않도록.
     // news.delete·news.publish 도 같은 표시를 받는다 — 승인 없이 불리면 보내지 않는다.
     // 이 도구들은 루프가 붙이는 칸(__ 로 시작)을 모델이 채워 보내도 버린다.
-    const gated = call.name === "code.exec" || call.name === "news.delete" || call.name === "news.publish";
+    const gated = call.name === "code.exec" || call.name === "news.delete" || call.name === "news.publish" || call.name === "neko.persona";
     const params = gated
       ? { ...Object.fromEntries(Object.entries(call.params).filter(([k]) => !k.startsWith("__"))), ...extra, __approved: approved }
       : call.params;
@@ -328,6 +329,19 @@ async function buildGate(call: ToolCall, extra?: Record<string, unknown>): Promi
       isDangerous: true,
       dangerReason: "사이트에 공개한다",
       ruleKey: "news.publish",
+    };
+  }
+
+  // 네코 프로필 고치기(agent/neko-persona): 늘 묻는다(위험 표시 — 저장 규칙·오토모드로 안 건너뛴다). 안 되는 고치기(지우기·통째로·
+  // 비슷한 줄 덧붙이기·길이 넘침)는 여기서 던져 묻지도 않는다
+  if (call.name === "neko.persona") {
+    const e = planPersonaEdit(useSettingsStore.getState().systemPrompt, DEFAULT_CHAT_SYSTEM_PROMPT, call.params);
+    return {
+      language: "프로필 고치기",
+      preview: personaPreview(e),
+      isDangerous: true,
+      dangerReason: "늘 들어가는 네코 프로필을 바꾼다",
+      ruleKey: `neko.persona:${e.after}`,
     };
   }
 

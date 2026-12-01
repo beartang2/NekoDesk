@@ -8,6 +8,7 @@ import { timeZone } from "../lib/time";
 import { useNekoNeeds } from "../neko/director/needsStore";
 import { SOLO_KEYS } from "../neko/director/needs";
 import { recentDoings } from "../neko/selfState";
+import { todayLine } from "../neko/specialDays";
 import { ACT_LABEL } from "../neko/actLabels";
 import { clipLine, heartLines, heartNow, LINE_ASK, LINE_MAX, loadHeart, markTold, unfolded, untoldSecrets } from "./neko-heart";
 import type { NekoActivity } from "../neko/engine/neko-engine";
@@ -173,6 +174,7 @@ export function mindMaterial(mind: NekoMind, memories: Memory[], o: { facts?: bo
   const w = weatherNowSnapshot();
   const nowText = [
     `${ymd(now)} ${wd} ${dayPart(hour)}, ${season(month)}`,
+    todayLine(now), // 공휴일·생일 등(neko/specialDays) — 아무 날도 아니면 빈 줄
     w ? `날씨: ${w.label} ${Math.round(w.temp)}°` : "",
     `기운 ${Math.round(n.energy)} · 호기심 ${Math.round(n.curiosity)} · 청결 ${Math.round(n.clean)} · 애정 ${Math.round(n.affection)} (0–100)`,
   ].filter(Boolean).join("\n");

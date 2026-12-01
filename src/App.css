@@ -688,8 +688,10 @@ html:not(.phone) .sidebar > .panel-card--draw:not(:has(.acc-wrap--open)) {
   .chat-aurora__lobe { animation: none; }
 }
 
-/* 메시지·입력창은 자리를 갖고 서로 위아래를 정한다. 오로라는 이들 위에 빛만 얹는다. */
-.chat-area > *:not(.chat-aurora) {
+/* 메시지·입력창은 자리를 갖고 서로 위아래를 정한다. 오로라는 이들 위에 빛만 얹는다.
+   맨 아래로 버튼은 뺀다 — 이 규칙이 구체성으로 이겨 버튼이 absolute 대신 relative 로 흐름에 들어가, 붙고 떨어질 때마다
+   목록 높이가 22px 바뀌었다. 바닥에 있으면 스크롤이 그만큼 당겨져 글자가 움직였다(사용자: 버튼이 나타났다 사라질 때 텍스트가 움직인다). */
+.chat-area > *:not(.chat-aurora, .chat-scroll-btn) {
   position: relative;
   z-index: 1;
 }

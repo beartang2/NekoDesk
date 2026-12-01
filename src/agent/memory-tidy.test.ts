@@ -1,7 +1,8 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Memory } from "./types";
 
-const db = vi.hoisted(() => ({ memories: [] as Memory[], settings: new Map<string, string>(), reply: null as unknown, drops: null as unknown }));
+const db = vi.hoisted(() => ({ memories: [] as Memory[], settings: new Map<string, string>(), reply: null as unknown, drops: null as unknown, birthday: undefined as unknown, sent: [] as unknown[] }));
 vi.mock("../api/tauri", () => ({
   memoryApi: {
     list: async () => db.memories.slice(),
@@ -21,7 +22,10 @@ vi.mock("../api/tauri", () => ({
 }));
 vi.mock("./memory-merge", () => ({ lookupable: async (t: string) => { if (t.includes("판정 실패")) throw new Error("x"); return t.includes("예약"); } }));
 vi.mock("./llm-client", () => ({
-  fetchCompletionMessage: async () => ({ text: "", toolCalls: [{ name: "memory_tidy", params: { merges: db.reply, drops: db.drops } }] }),
+  fetchCompletionMessage: async (msgs: unknown) => {
+    db.sent.push(msgs);
+    return { text: "", toolCalls: [{ name: "memory_tidy", params: { merges: db.reply, drops: db.drops, birthday: db.birthday } }] };
+  },
 }));
 
 import { checkDrops, checkMerges, loadTidyLog, tidyMemories } from "./memory-tidy";
@@ -38,6 +42,27 @@ beforeEach(() => {
   db.settings.clear();
   db.reply = null;
   db.drops = null;
+  db.birthday = undefined;
+  db.sent = [];
+});
+
+describe("사용자 생일 찾기(같은 호출로)", () => {
+  it("프로필을 같이 보이고, 찾은 생일(MM-DD)을 맞추는 키에 적는다. 합칠 게 없어도. 못 찾거나 이상한 값이면 있던 값을 둔다", async () => {
+    const { useSettingsStore } = await import("../stores/settingsStore");
+    const { __resetSpecialDays } = await import("../neko/specialDays");
+    __resetSpecialDays();
+    useSettingsStore.setState({ userProfile: "프로필 글" });
+    db.birthday = "03-05";
+    expect(await tidyMemories()).toBeNull();
+    expect(JSON.stringify(db.sent[0])).toContain("## 사용자 프로필\\n프로필 글");
+    expect(db.settings.get("user_birthday")).toBe("03-05");
+    for (const b of ["", "3월 5일", "02-30", undefined]) {
+      db.birthday = b;
+      await tidyMemories();
+      expect(db.settings.get("user_birthday")).toBe("03-05");
+    }
+    useSettingsStore.setState({ userProfile: null });
+  });
 });
 
 describe("쉴 때 기억 정리", () => {
