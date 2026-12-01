@@ -1,7 +1,8 @@
 import { create } from "zustand";
 import { emit, listen } from "@tauri-apps/api/event";
 import { settingsApi } from "../api/tauri";
-import { validateShape, type GiftShape } from "./engine/gift-shape";
+import { giftFeedback } from "../agent/gift-bias";
+import { hasMotion, validateShape, type GiftShape } from "./engine/gift-shape";
 import { FURNITURE_SLOTS, furnitureSlots, type DecorTop } from "./engine/decor-draw";
 import { freeSurfaces, furnitureSurfaces } from "./engine/furniture-art";
 import { cleanShownText } from "../lib/replyTags";
@@ -25,6 +26,13 @@ export type FurniturePlace = { at: "sidebar" | "dock"; slot: number };
  * "free" 를 모르는 kind 라 통째로 빼고 읽어(readFurniture) 건드리지 않는다 — 다섯 kind 로 두면 모르는 칸(uses)을 떼고 다시 쓴다
  */
 export type FurnitureItemKind = FurnitureKind | "free";
+/**
+ * 움직이는 도형(shape 의 mv)이 있는 자유 가구는 저장할 때만 이 kind 로 적는다(읽으면 "free" — 화면·엔진은 모른다). 가구는 값을 통째로
+ * 다시 쓰는데(update), mv 를 모르는 옛 버전이 "free" 를 읽으면 제 검사(validateShape)로 그 칸을 떼고 다시 써서 지워진다 — 같은 시각이면
+ * 합치기(sync/furniture.rs)에서도 떼인 쪽이 이긴다. 모르는 kind 는 옛 버전이 통째로 빼고 읽어 건드리지 않고, 제 값에서 빠져도 버린 때(gone)가
+ * 없어 동기화가 다시 채운다("free" 를 처음 넣을 때와 같은 길). 옛 버전에선 그 가구가 안 보인다(업데이트하면 보인다)
+ */
+const MOVING_KIND = "free.moving";
 export interface FurnitureItem {
   id: string;
   kind: FurnitureItemKind;
@@ -78,7 +86,8 @@ function readFurniture(raw: string | null): { items: FurnitureItem[]; gone: Gone
   if (g && typeof g === "object") for (const [k, t] of Object.entries(g)) if (Number.isSafeInteger(t)) gone[k] = t as number;
   const stored = list.flatMap((x): FurnitureItem[] => {
     const r = (x ?? {}) as Record<string, unknown>;
-    if (typeof r.id !== "string" || !(KINDS.has(r.kind as string) || (r.kind === "free" && !isBase(r.id)))) return [];
+    const isFree = r.kind === "free" || r.kind === MOVING_KIND;
+    if (typeof r.id !== "string" || !(KINDS.has(r.kind as string) || (isFree && !isBase(r.id)))) return [];
     const pl = (r.place ?? null) as { at?: unknown; slot?: unknown } | null;
     const at: FurniturePlace["at"] | null = pl?.at === "sidebar" ? "sidebar" : pl?.at === "dock" ? "dock" : null;
     const slot = Number(pl?.slot);
@@ -89,13 +98,13 @@ function readFurniture(raw: string | null): { items: FurnitureItem[]; gone: Gone
     // 모델이 쓴 이름·설명: 감정·생각 태그를 뗀다(lib/replyTags, 선물과 같은 길목) — 다음에 쓸 때 깨끗한 값이 저장된다
     const str = (v: unknown, max: number) => (typeof v === "string" ? cleanShownText(v).slice(0, max) : "");
     // 자유 가구: 모양·쓰임새를 읽을 때도 다시 검사한다(다른 기기·손댄 값). 가구가 아니면 뺀다
-    const free = r.kind === "free" ? checked(r.shape, r.uses) : null;
-    if (r.kind === "free" && !free) return [];
+    const free = isFree ? checked(r.shape, r.uses) : null;
+    if (isFree && !free) return [];
     // 이미 물어온 가구(kind 다섯 + 그림): 자유 가구로 보이게(제 그림 + 가장 넓은 면 올라앉기). 그림이 없으면 kind 그대로
-    const oldShape = r.kind !== "free" && r.shape ? validateShape(r.shape) : null;
+    const oldShape = !isFree && r.shape ? validateShape(r.shape) : null;
     const old = oldShape ? oldAsFree(oldShape, r.kind as FurnitureKind) : null;
     return [{
-      id: r.id, kind: (old ? "free" : r.kind) as FurnitureItemKind, place,
+      id: r.id, kind: (old || isFree ? "free" : r.kind) as FurnitureItemKind, place,
       ...(str(r.title, 40) ? { title: str(r.title, 40) } : {}), ...(str(r.body, 200) ? { body: str(r.body, 200) } : {}),
       ...(free ?? old ?? (oldShape ? { shape: oldShape } : {})),
       ...(old && oldShape ? { legacy: { kind: r.kind as FurnitureKind, shape: oldShape } } : {}),
@@ -121,7 +130,7 @@ const serialize = (items: FurnitureItem[], gone: Gone) =>
   JSON.stringify({
     v: 2, gone,
     items: items.filter((f) => !isBase(f.id) || f.place || f.at)
-      .map(({ legacy, ...f }) => (legacy ? { ...f, kind: legacy.kind, shape: legacy.shape, uses: undefined } : f)),
+      .map(({ legacy, ...f }) => (legacy ? { ...f, kind: legacy.kind, shape: legacy.shape, uses: undefined } : f.kind === "free" && hasMotion(f.shape) ? { ...f, kind: MOVING_KIND } : f)),
   });
 
 /** 그 장소의 빈 칸(가장 앞). 없으면 null */
@@ -197,15 +206,19 @@ export const useNekoFurniture = create<FurnitureStore>((set, get) => ({
   },
   async place(id, at, want) {
     if (at !== "sidebar" && at !== "dock") return false;
+    let first = false;
     const next = await update((items) => {
       const f = items.find((x) => x.id === id);
       const taken = (i: number) => items.some((x) => x.id !== id && x.place?.at === at && x.place.slot === i);
       const slot = !f ? null : want === undefined ? freeSlot(items, at, id)
         : Number.isInteger(want) && want >= 0 && want < FURNITURE_SLOTS[at] && !taken(want) ? want : null;
       if (!f || slot === null) return null;
+      if (!f.place) first = true;
       return items.map((x) => (x.id === id ? { ...x, place: { at, slot } } : x));
     });
     if (next) set({ items: next });
+    // 가구 탭에서 처음 놓으면 반응 하나(옮기기는 안 센다 — docs/neko-gifts.md §0)
+    if (next && first) giftFeedback(id, 1);
     return !!next;
   },
   async unplace(id) {
@@ -225,6 +238,7 @@ export const useNekoFurniture = create<FurnitureStore>((set, get) => ({
     if (isBase(id)) return;
     const next = await update((items) => items.filter((x) => x.id !== id));
     if (next) set({ items: next });
+    if (next) giftFeedback(id, -1);
   },
   async add(f) {
     const clean = (v?: string) => (v ? cleanShownText(v) : v); // 감정·생각 태그는 저장 전에 뗀다(선물과 같다)

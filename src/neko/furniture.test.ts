@@ -174,6 +174,43 @@ describe("자유 가구(0.1.28, docs/neko-furniture-free.md §10)", () => {
   });
 });
 
+describe("움직이는 가구(도형의 mv)", () => {
+  const rr = (x: number, y: number, w: number, h: number) => ({ t: "rrect", x, y, w, h, rad: 0, rot: 0, c: "brown" });
+  const FAN = { v: 1, parts: [rr(0, -10, 24, 2), rr(-10, -4.5, 2, 9), rr(10, -4.5, 2, 9), { ...rr(14, -15, 6, 1), mv: "spin", ax: 14, ay: -15 }] };
+  const stored = () => JSON.parse(db.kv.get("neko_furniture")!).items.filter((f: { id: string }) => f.id.startsWith("walk:"));
+  it("저장할 땐 옛 버전이 모르는 kind 로 적는다(옛 버전은 통째로 빼고 읽어 움직임 칸을 떼고 다시 쓰지 못한다). 읽으면 자유 가구 그대로", async () => {
+    await s().load();
+    await s().add({ kind: "free", title: "t", shape: FAN as never, uses: [{ u: "perch", y: -11, x0: -11.5, x1: 11.5 }], found: "2026-12-01" });
+    await s().add({ kind: "free", title: "u", shape: { v: 1, parts: FAN.parts.slice(0, 3) } as never, uses: [], found: "2026-12-01" });
+    expect(stored().map((f: { kind: string }) => f.kind)).toEqual(["free.moving", "free"]); // 안 움직이는 자유 가구는 예전 그대로
+    const [fan] = s().items.filter((f) => f.title === "t");
+    expect(fan.kind).toBe("free"); // 화면·엔진은 자유 가구로만 안다
+    expect(fan.shape!.parts[3]).toMatchObject({ mv: "spin", ax: 14, ay: -15 });
+    expect(fan.uses).toMatchObject([{ u: "perch", y: -11 }]);
+  });
+  it("놓고·치우고·조명을 켜도(값을 통째로 다시 쓴다) 움직임 칸이 남는다", async () => {
+    await s().load();
+    await s().add({ kind: "free", title: "t", shape: FAN as never, uses: [], found: "2026-12-01" });
+    const id = s().items.find((f) => f.title === "t")!.id;
+    expect(await s().place(id, "dock")).toBe(true);
+    await s().place("base:lamp", "dock");
+    await s().setLamp("base:lamp", true);
+    await s().unplace(id);
+    expect(stored()[0]).toMatchObject({ kind: "free.moving", place: null });
+    expect(stored()[0].shape.parts[3]).toMatchObject({ mv: "spin", ax: 14, ay: -15 });
+    useNekoFurniture.setState({ items: BASE_FURNITURE, loaded: false });
+    await s().load();
+    expect(s().items.find((f) => f.id === id)!.shape!.parts[3]).toMatchObject({ mv: "spin" });
+  });
+  it("그 kind 로 온 값도 읽을 때 다시 검사한다: 움직임이 다 잘못됐으면 다음에 쓸 때 보통 자유 가구로", async () => {
+    db.kv.set("neko_furniture", JSON.stringify({ v: 2, gone: {}, items: [{ id: "walk:x", kind: "free.moving", title: "t", shape: { v: 1, parts: [...FAN.parts.slice(0, 3), { ...rr(14, -15, 6, 1), mv: "nope" }] }, uses: [], place: null, at: 5 }] }));
+    await s().load();
+    expect(s().items.find((f) => f.id === "walk:x")).toMatchObject({ kind: "free" });
+    await s().place("walk:x", "dock");
+    expect(stored()[0].kind).toBe("free");
+  });
+});
+
 describe("이미 물어온 가구(0.1.27 까지 — 결정 A)", () => {
   const rr = (x: number, y: number, w: number, h: number) => ({ t: "rrect", x, y, w, h, rad: 0, rot: 0, c: "brown" });
   // 32칸에 꽉 찬 옛 소파 그림

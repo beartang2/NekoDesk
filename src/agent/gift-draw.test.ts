@@ -20,7 +20,7 @@ describe("gift_draw 지시", () => {
     expect(first).toContain("도형 8~20개");
     for (const w of ["본보기", "도토리", "단풍잎", "열쇠", "병뚜껑", "솔방울", "반딧불", "등불"]) expect(first).not.toContain(w);
   });
-  it("움직임(mv·축)은 선물 그리기·고치기 도구의 도형 칸에만 있다 — 종류와 적는 법만, 가구 스키마에는 없다", async () => {
+  it("움직임(mv·축)은 그리기·고치기 도구의 도형 칸에 있다 — 종류와 적는 법만. 가구 그리기도 같은 칸을 쓴다", async () => {
     h.sent.length = 0;
     await drawGift("은행잎");
     for (const sent of h.sent) {
@@ -29,7 +29,7 @@ describe("gift_draw 지시", () => {
       expect(Object.keys(part)).toEqual(expect.arrayContaining(["ax", "ay"]));
     }
     expect(h.sent.length).toBeGreaterThan(0);
-    expect(GIFT_SHAPE_SCHEMA.properties.parts.items.properties).not.toHaveProperty("mv");
+    expect(GIFT_SHAPE_SCHEMA.properties.parts.items.properties.mv.enum).toEqual(["spin", "swing", "bob"]);
   });
   it("혼자 달리기(gift_run)는 true 일 때만 모양에 붙는다 — 고친 모양에도. 도구 설명은 뜻만(예시 물건 없이)", async () => {
     h.sent.length = 0;
