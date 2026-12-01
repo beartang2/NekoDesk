@@ -15,6 +15,7 @@ import { drawFurniture, type DrawnFurniture } from "./furniture-draw";
 import { heartLines, heartNow, loadHeart } from "./neko-heart";
 import { ACT_LABEL, chooseAmong, chooseWalkTopic, currentLean, noteWonder, touchMemories } from "./neko-mind";
 import { useNekoFurniture } from "../neko/furniture";
+import { todayLine } from "../neko/specialDays";
 import { afterGift, loadBias, pickPlace, planGift, updateBias, type GiftSize } from "./gift-bias";
 import { nekoConfidence } from "../neko/confidence";
 import { useNekoNeeds } from "../neko/director/needsStore";
@@ -411,6 +412,7 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
           section("나는 이런 고양이", heartLines(heart, { secrets: "told", max: 8 })),
           mood, // 일지가 나가기 전 상태에서 이어지게("노래 들으면서 걷다가…")
           section("지나온 곳", places),
+          todayLine(), // 오늘이 무슨 날인지(공휴일·생일 등) — 아무 날도 아니면 빈 줄
           `가져온 선물: ${GIFTS[g.kind].label} — ${GIFTS[g.kind].hint}`,
           section("선물 재료", g.material),
         ].filter(Boolean).join("\n\n"),

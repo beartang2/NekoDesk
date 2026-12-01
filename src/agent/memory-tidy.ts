@@ -1,6 +1,8 @@
 import { memoryApi, settingsApi } from "../api/tauri";
 import { fetchCompletionMessage } from "./llm-client";
 import { lookupable } from "./memory-merge";
+import { saveBirthday } from "../neko/specialDays";
+import { useSettingsStore } from "../stores/settingsStore";
 import type { Memory, OpenAiToolSchema } from "./types";
 
 /**
@@ -11,6 +13,9 @@ import type { Memory, OpenAiToolSchema } from "./types";
  * 저장하고 원래 것을 지운다. 따로인 기억은 지우지 않는다. 다만 일정·할 일처럼 도구로 바로 찾아볼 수 있는
  * 사용자 기억은 지운다(저장 때 거르기 전에 들어간 것, memory-merge.ts). 무엇을 합치고 지웠는지는 기록(TIDY_LOG_KEY)에
  * 남겨 설정에서 볼 수 있다. 정리 지시는 이 호출에만 있다(시스템 프롬프트는 그대로).
+ *
+ * 같은 호출로 사용자 생일(월·일)도 찾는다 — 사용자 프로필과 사용자 기억에 있으면(neko/specialDays user_birthday, 맥·폰 같이).
+ * 못 찾으면 있던 값을 그대로 둔다.
  */
 
 export interface TidyMerge {
@@ -55,6 +60,7 @@ const TIDY_TOOL = {
           },
         },
         drops: { type: "array", items: { type: "integer" }, description: "도구로 바로 찾아볼 수 있어 지울 사용자 기억 번호" },
+        birthday: { type: "string", description: "사용자 프로필이나 사용자 기억에 사용자 생일이 있으면 월-일(MM-DD). 없으면 비워" },
       },
       required: ["merges"],
     },
@@ -104,10 +110,11 @@ export async function tidyMemories(signal?: AbortSignal): Promise<TidyRecord | n
   if (all.length < 2) return null;
   const list = (side: boolean) =>
     all.filter((m) => isWalk(m) === side).sort((a, b) => a.id - b.id).map((m) => `${m.id}: ${m.content}`).join("\n") || "(없음)";
+  const profile = useSettingsStore.getState().userProfile?.trim() ?? "";
   const turn = await fetchCompletionMessage(
     [
       { role: "system", content: SYSTEM },
-      { role: "user", content: `## 사용자 기억\n${list(false)}\n\n## 산책 기억\n${list(true)}` },
+      { role: "user", content: `${profile ? `## 사용자 프로필\n${profile}\n\n` : ""}## 사용자 기억\n${list(false)}\n\n## 산책 기억\n${list(true)}` },
     ],
     { tools: [TIDY_TOOL] },
     undefined,
@@ -115,6 +122,7 @@ export async function tidyMemories(signal?: AbortSignal): Promise<TidyRecord | n
   );
   if (signal?.aborted) return null;
   const params = turn.toolCalls.find((c) => c.name === "memory_tidy")?.params;
+  await saveBirthday(params?.birthday).catch(() => {});
   const merges = checkMerges(params?.merges, all);
   const drops = checkDrops(params?.drops, all, new Set(merges.flatMap((m) => m.ids)));
   if (!merges.length && !drops.length) return null;

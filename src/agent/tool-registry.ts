@@ -373,8 +373,9 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     description: "지금 날짜·요일·시각과 시간대를 확인한다",
     params: NO_PARAMS,
     readOnly: true,
-    execute: async () => nowInZone(),
-    summarize: (r) => { const n = r as ReturnType<typeof nowInZone>; return `${n.date}(${n.weekday}) ${n.time}, 시간대 ${n.zone}`; },
+    // 오늘이 무슨 날인지(공휴일·생일 등, neko/specialDays)를 사실 한 줄로 덧붙인다 — 아무 날도 아니면 없다
+    execute: async () => ({ ...nowInZone(), today: (await import("../neko/specialDays")).todayLine() }),
+    summarize: (r) => { const n = r as ReturnType<typeof nowInZone> & { today?: string }; return `${n.date}(${n.weekday}) ${n.time}, 시간대 ${n.zone}${n.today ? `\n${n.today}` : ""}`; },
   },
 
   // 네코 안에서만 쓰는 도구(agent-context INTERNAL_TOOLS): 결과는 모델만 본다 — 채팅 도구 표시·네코 동작이 없다(대화 기록엔 남는다)
