@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { decorBoxes, dragDecor, drawDecor, fallStep, hitDecorAt, rollStep, spotOf, throwVel, THROW_MIN, THROW_STILL, type DecorItem } from "./engine/decor-draw";
-import { onShapeImage } from "./engine/gift-shape";
+import { decorBoxes, dragDecor, drawDecor, fallStep, hitDecorAt, isRunner, motionLoop, movingBoxes, normRot, rollStep, runHop, runKick, runRest, spotOf, throwVel, THROW_MIN, THROW_STILL, type DecorItem } from "./engine/decor-draw";
+import { hasMotion, motionNow, onShapeImage } from "./engine/gift-shape";
 import type { NekoDecorSpot } from "./engine/neko-engine";
 import { useKeepInside } from "./keepInside";
 import "./NekoScreen.css";
@@ -12,7 +12,10 @@ import "./NekoScreen.css";
  * 마당 선물 창(`neko-decor-<모니터 UUID>`, docs/neko-screen-mode.md §8-1): 모니터 하나를 덮고 그 모니터에 놓인 선물을
  * 그린다. 고양이가 어디 있든 같다 — 고양이 창은 한 층 위에 고양이만, 갖고 노는 동안 잡은 선물만 그린다.
  *
- * - 그림은 메인 창이 바뀔 때만 보낸다(`neko-decor-items`). 받을 때·끄는 동안만 그린다 — 계속 도는 그리기는 없다.
+ * - 그림은 메인 창이 바뀔 때만 보낸다(`neko-decor-items`). 받을 때·끄는 동안만 그린다. 움직이는 물건(shape 의 mv)이 놓여 있을 때만
+ *   그 물건 칸만 1초 20장쯤 다시 그린다(motionLoop·movingBoxes) — 없으면 계속 도는 그리기는 없다.
+ * - 혼자 달리는 물건(shape.run, 바닥에 놓인 것): 쉬다가 가끔 이 모니터 바닥을 짧게 달리다 선다(모니터 끝에서 튕긴다 — 넘지 않는다).
+ *   선 자리는 던진 것처럼 저장하고(`neko-decor-move`) 고양이가 보면 쫓게 알린다(`neko-decor-thrown` self). 움직임 줄이기면 안 달린다.
  * - 클릭: 그린 선물 칸을 Rust 에 알려 두면(`neko_decor_boxes`) 커서가 그 안일 때만 이 창이 받는다. 나머지는 뒤로 흘린다.
  * - 끌어 옮기기 → 메인 창 `neko-decor-move`. 끄는 중 커서가 다른 모니터면(Rust `neko-screen-elsewhere`) 놓을 때
  *   `neko-screen-put-on` 으로 그 모니터로. 우클릭 '정리' → `neko-screen-put`(선물함으로).
@@ -60,6 +63,8 @@ export function NekoDecorScreen() {
     let elsewhere: Elsewhere | null = null;
     let sent = "";
     const geom = (fr: DecorFrame) => ({ W: fr.W, floorY: fr.floorY, scale: fr.scale });
+    let stopMotion: (() => void) | null = null;
+    const runAt = new Map<string, number>(); // 혼자 달리는 물건: 다음에 달릴 때(performance.now)
     const sOf = (fr: DecorFrame) => Math.min(1.4, Math.max(0.35, fr.scale)); // decor-draw geomOf 와 같은 묶음
     // 끄는 사이 고양이가 그 선물을 잡아(decorHeld) 목록에서 빠져도 놓을 때까지 손에 둔다
     const shown = (fr: DecorFrame) => (drag && !fr.items.some((d) => d.id === drag?.item.id) ? [...fr.items, drag.item] : fr.items);
@@ -78,8 +83,25 @@ export function NekoDecorScreen() {
     const draw = () => {
       if (!f || !ref.current) return;
       const lift = drag ? { id: drag.item.id, x: drag.x, bottom: drag.bottom } : fly ? { id: fly.id, x: fly.x, bottom: fly.bottom, fly: true, rot: fly.rot } : undefined;
-      drawDecor(ref.current, shown(f), { ...f, dpr: window.devicePixelRatio || 1, drag: lift });
+      drawDecor(ref.current, shown(f), { ...f, dpr: window.devicePixelRatio || 1, drag: lift, t: motionNow() });
       send();
+      // 움직이는 물건이 놓여 있는 동안만 그 칸을 계속 다시 그린다(끄거나 날아가는 동안은 위 그리기가 매 프레임 돈다)
+      if (f.items.some((d) => hasMotion(d.shape) || isRunner(d)) !== !!stopMotion) {
+        if (stopMotion) { stopMotion(); stopMotion = null; }
+        else stopMotion = motionLoop((t) => {
+          if (!f || !ref.current || drag || fly) return;
+          // 혼자 달리는 물건: 쉴 만큼 쉬었으면 하나를 달리게 한다(처음 본 것은 조금 빨리)
+          const now = performance.now();
+          for (const d of f.items) {
+            if (!isRunner(d)) continue;
+            const at = runAt.get(d.id), b = at != null && now >= at ? decorBoxes([d], geom(f))[0] : undefined;
+            if (at == null) runAt.set(d.id, now + runRest() * 400);
+            else if (b) { runAt.set(d.id, now + runRest() * 1000); fall(d, b.x + b.w / 2, f.floorY, runKick(b.x + b.w / 2, { W: f.W, S: sOf(f) }), 0, true, true, true); return; }
+          }
+          const dirty = movingBoxes(f.items, geom(f));
+          if (dirty.length) drawDecor(ref.current, f.items, { ...f, dpr: window.devicePixelRatio || 1, t, dirty });
+        });
+      }
     };
     /** 메인 창이 다시 보내기 전에 바로 그려 둔다(놓은 자리로·치운 건 빼고) */
     const edit = (id: string, spot: NekoDecorSpot | null) => {
@@ -88,9 +110,10 @@ export function NekoDecorScreen() {
     };
     /**
      * item 을 (x, bottom) 에서 (vx, vy) 로 떨어뜨린다 — roll 이면 내려앉은 뒤 굴러가다 선다. save 면 선 자리(바닥 u·굴러 돈 각도)를
-     * 메인 창에 저장하고, 던진 것이면 고양이가 쫓게 알린다. save 가 아니면(neko-decor-fall) 이미 저장된 바닥 자리로 떨어지는 모습만
+     * 메인 창에 저장하고, 던진 것이면 고양이가 쫓게 알린다. save 가 아니면(neko-decor-fall) 이미 저장된 바닥 자리로 떨어지는 모습만.
+     * run = 혼자 달리기(shape.run): 구르지 않고(각도 그대로) 통통 뛰며 간다
      */
-    const fall = (item: DecorItem, x: number, bottom: number, vx: number, vy: number, roll: boolean, save: boolean) => {
+    const fall = (item: DecorItem, x: number, bottom: number, vx: number, vy: number, roll: boolean, save: boolean, run = false) => {
       if (!f) return;
       settleFly();
       const fr = f, S = sOf(fr), g = { W: fr.W, floorY: fr.floorY, S }, h = decorBoxes([item], geom(fr))[0]?.h ?? 0;
@@ -104,24 +127,26 @@ export function NekoDecorScreen() {
           const r = Math.round(at.rot * 100) / 100;
           const spot: NekoDecorSpot = { surface: "floor", u: spotOf(at.x, f.floorY, h, g).u, ...(r ? { rot: r } : {}) };
           void emitTo("main", "neko-decor-move", { id: item.id, screen: f.screen, ...spot }).catch(() => {});
-          if (roll) void emitTo("main", "neko-decor-thrown", { id: item.id, screen: f.screen, from: x }).catch(() => {}); // from: 손을 놓은 x
+          if (roll) void emitTo("main", "neko-decor-thrown", { id: item.id, screen: f.screen, from: x, ...(run ? { self: true } : {}) }).catch(() => {}); // from: 손을 놓은 x
           edit(item.id, spot);
         }
         draw();
       };
-      fly = { id: item.id, x, bottom, rot: 0, done };
+      const rot0 = run ? normRot((item as { rot?: number }).rot) : 0;
+      fly = { id: item.id, x, bottom, rot: rot0, done };
       const tick = (now: number) => {
-        const dt = Math.min(0.05, (now - last) / 1000);
+        const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); // 첫 장은 rAF 시각이 시작 시각보다 이를 수 있다 — 뒤로 가지 않게
         last = now;
         if (!fly) return;
         if (rolling) {
           const stop = rollStep(rolling, dt, g, h);
-          fly = { ...fly, x: rolling.x, bottom: g.floorY, rot: rolling.rot };
+          if (run) rolling.rot = rot0;
+          fly = { ...fly, x: rolling.x, bottom: g.floorY - (run && !stop ? runHop(rolling.x, S) : 0), rot: rolling.rot };
           if (stop) { done(); return; }
         } else if (fallStep(st, dt, g)) {
           fly = { ...fly, x: st.x, bottom: st.bottom };
           if (!roll || Math.abs(st.vx) <= 8 * S) { done(); return; }
-          rolling = { x: st.x, vx: st.vx, rot: 0 };
+          rolling = { x: st.x, vx: st.vx, rot: rot0 };
         } else fly = { ...fly, x: st.x, bottom: st.bottom };
         draw();
         flyRaf = requestAnimationFrame(tick);
@@ -237,6 +262,7 @@ export function NekoDecorScreen() {
     requestAnimationFrame(() => requestAnimationFrame(() => void invoke("neko_screen_reveal").catch(() => {})));
     return () => {
       settleFly();
+      stopMotion?.();
       window.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);

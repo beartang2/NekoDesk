@@ -44,7 +44,9 @@ export function spotOf(x: number, bottom: number, h: number, g: DecorGeom): Neko
 /** 끌어 놓은 벽 자리를 그려질 자리(날씨 창문을 비킨 자리)의 비율로. 벽이 아니면 그대로. w·h = 그릴 칸, at = 장소 */
 export function hungSpot(spot: NekoDecorSpot, h: number, g: DecorGeom, w: number, at?: "sidebar" | "dock" | "screen"): NekoDecorSpot;
 export function paintDecor(g: CanvasRenderingContext2D, shape: GiftShape, L: DecorBox & { x: number; bottom: number; onFloor: boolean; pin?: boolean }, geom: DecorGeom,
-  o?: { shadow?: string; sc?: [number, number]; rot?: number; wob?: number; edge?: number }): void;
+  o?: { shadow?: string; sc?: [number, number]; rot?: number; wob?: number; /** 가장자리 그림자 세기(기본 1, 든 것 LIFT_EDGE) */ edge?: number; /** 움직임 시각(motionNow) */ t?: number | null }): void;
+/** 끌어 들어 올린 것의 가장자리 그림자 세기 */
+export const LIFT_EDGE: number;
 /** 끄는 중인 물건(높이 h)을 무대 안에 묶는다(엔진 끌기와 같다). [x, bottom] */
 export function clampDrag(h: number, g: DecorGeom, x: number, bottom: number): [number, number];
 export const FALL_G: number;
@@ -59,11 +61,20 @@ interface DecorView { W: number; floorY: number; scale: number; tops?: DecorTop[
 /**
  * 엔진 없이 선물만 그린다(모니터별 선물 창). 캔버스를 W×H(css px) × dpr 로 맞추고 다 지운 뒤 그린다.
  * 멈춘 모양이다 — 바뀔 때만 부르면 된다. scale 은 엔진 setScale 과 같은 값(0.35~1.4 로 묶임).
+ * t: 움직임 시각(motionNow) — 움직이는 물건이 그 시각 모습으로. dirty: 그 칸들만 지우고 다시 그린다(movingBoxes)
  * drag: 끄는 물건을 그 자리(엔진처럼 묶음)에 들어 올린 모양으로 맨 위에.
  * only: "wall" = 벽에 건 것만(끄는 것 빼고), "rest" = 그 밖 — 벽 선물을 가구 밑 캔버스에 따로 그릴 때
  */
 /** 바닥에서 굴러간다(감쇠·끝에서 튕김·굴러간 만큼 돎). f = { x, vx, rot } 를 고친다. 서면 true */
 export function rollStep(f: { x: number; vx: number; rot?: number }, dt: number, g: { W: number; floorY: number; S: number }, h: number): boolean;
+/** 혼자 달리는 물건(shape.run)인가: 바닥에 놓인 것만(벽·가구 위·액자 아님) */
+export function isRunner(d: { shape?: unknown; frame?: boolean; surface?: string } | null | undefined): boolean;
+/** 다음 달리기까지 쉬는 시간(초) */
+export function runRest(): number;
+/** 달리기 첫 빠르기(px/초, 부호 = 방향 — 끝 쪽이면 안쪽으로) */
+export function runKick(x: number, g: { W: number; S: number }): number;
+/** 달리는 동안 바닥에서 뜨는 높이(px) */
+export function runHop(x: number, S: number): number;
 /** 놀다 멈춘 각도(placed.rot): (−π, π] 로 접고 0.01 로 반올림. 숫자가 아니거나 이상하면 0 */
 export function normRot(r: unknown): number;
 /** 던지기: 놓는 순간 이 빠르기(px/초 ÷ S)를 넘으면 날아간다, 이보다 빠르게는 안 날린다 */
@@ -73,7 +84,11 @@ export const THROW_STILL: number;
 /** 던지는 속도 [vx, vy]: 최고 속도로 묶고, 위로는 물건 꼭대기가 무대 위를 안 넘을 만큼만 */
 export function throwVel(vx: number, vy: number, bottom: number, h: number, g: { W: number; floorY: number; S: number }): [number, number];
 export function drawDecor(canvas: HTMLCanvasElement, items: DecorItem[],
-  o: { W: number; H: number; floorY: number; scale: number; tops?: DecorTop[]; dpr?: number; dark?: boolean; drag?: DecorDrag | null; only?: "wall" | "rest" | null }): void;
+  o: { W: number; H: number; floorY: number; scale: number; tops?: DecorTop[]; dpr?: number; dark?: boolean; drag?: DecorDrag | null; only?: "wall" | "rest" | null; t?: number | null; dirty?: [number, number, number, number][] | null }): void;
+/** 움직이는 물건이 그려지는 칸들(css px, 넉넉히) — drawDecor 의 dirty */
+export function movingBoxes(items: DecorItem[], view: DecorView): [number, number, number, number][];
+/** 움직이는 물건을 계속 그린다(1초 20장쯤, 움직임 줄이기면 안 부른다). 끄는 함수를 돌려준다 */
+export function motionLoop(tick: (t: number) => void): () => void;
 /** 놓인 물건마다 그린 칸(css px, 그린 순서). 누르기 판정·'정리' 버튼 자리(엔진은 x + w, y) */
 export function decorBoxes(items: DecorItem[], o: DecorView): { id: string; x: number; y: number; w: number; h: number }[];
 /** 이 점(css px)이 놓인 물건 위면 그 id(위에 그린 것부터). drawDecor 와 같은 자리 */

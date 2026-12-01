@@ -229,3 +229,43 @@ describe("들어 올린 물건의 압정", () => {
     expect(arcs).toBe(2);
   });
 });
+
+describe("움직이는 물건", () => {
+  it("movingBoxes: 움직이는 도형이 있는 물건만, 그린 칸을 넉넉히 감싼다(그 칸만 다시 그린다)", async () => {
+    const { movingBoxes } = await import("./decor-draw.js");
+    const still = { v: 1, parts: [{ t: "circle", x: 0, y: -8, r: 8, c: "red" }] };
+    const moving = { v: 1, parts: [{ t: "circle", x: 0, y: -8, r: 8, c: "red", mv: "bob" }] };
+    const items = [{ id: "a", shape: still, surface: "floor", u: 0.2 }, { id: "b", shape: moving, surface: "floor", u: 0.7 }];
+    const view = { W: 800, floorY: 300, scale: 1 };
+    const [box, ...rest] = movingBoxes(items as never, view);
+    expect(rest).toEqual([]);
+    const b = decorBoxes(items as never, view)[1];
+    expect(box[0]).toBeLessThan(b.x); expect(box[1]).toBeLessThan(b.y);
+    expect(box[0] + box[2]).toBeGreaterThan(b.x + b.w); expect(box[1] + box[3]).toBeGreaterThan(b.y + b.h);
+    expect(movingBoxes([items[0]] as never, view)).toEqual([]);
+  });
+});
+
+describe("혼자 달리는 물건(shape.run)", () => {
+  it("바닥에 놓인 것만 달린다(벽·가구 위·액자는 제자리). 끝 쪽이면 안쪽으로, 짧게, 자주는 안 달린다", async () => {
+    const { isRunner, runKick, runRest, runHop, rollStep } = await import("./decor-draw.js");
+    const shape = { v: 1, run: true, parts: [{ t: "circle", x: 0, y: -8, r: 8, c: "red" }] };
+    expect(isRunner({ shape, surface: "floor" })).toBe(true);
+    expect(isRunner({ shape })).toBe(true);
+    for (const d of [{ shape, surface: "wall" }, { shape, surface: "furniture" }, { shape, surface: "floor", frame: true }, { shape: { ...shape, run: undefined }, surface: "floor" }, null]) expect(isRunner(d as never)).toBe(false);
+    const g = { W: 800, floorY: 300, S: 1 };
+    for (let i = 0; i < 20; i++) {
+      expect(runKick(60, g)).toBeGreaterThan(0);  // 왼쪽 끝 → 오른쪽으로
+      expect(runKick(760, g)).toBeLessThan(0);
+      expect(Math.abs(runKick(400, g))).toBeLessThanOrEqual(380);
+      expect(runRest()).toBeGreaterThanOrEqual(90); // 1분 반은 쉰다
+    }
+    // 굴리기와 같은 감쇠로 선다: 짧게 가고(무대 폭의 절반 안), 무대를 넘지 않는다
+    const f = { x: 60, vx: 380, rot: 0 };
+    let n = 0;
+    while (!rollStep(f, 1 / 30, g, 40) && n++ < 600) expect(runHop(f.x, 1)).toBeLessThanOrEqual(3);
+    expect(f.x - 60).toBeGreaterThan(80); expect(f.x - 60).toBeLessThan(400);
+    expect(n).toBeLessThan(150); // 5초 안에 선다
+  });
+});
+

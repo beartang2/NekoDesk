@@ -12,8 +12,6 @@ export interface DreamOptions {
   /** 무대 크기: 구름을 안으로 민다 */
   W?: number;
   H?: number;
-  /** 가장자리 그림자 흐림(px, DPR 반영) */
-  edge?: number;
   content?: DreamContent | null;
 }
 /** 구름 자리(무대 px) */

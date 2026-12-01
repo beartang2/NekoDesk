@@ -476,19 +476,35 @@ html:not(.phone) .sidebar > .panel-card--draw:not(:has(.acc-wrap--open)) {
   flex-shrink: 0;
 }
 
-/* 답이 아직 흐르는 중: 같은 자리에 고리가 천천히 깜빡인다. 끝나면 점으로 */
-.session-item__unread--running {
-  background: none;
-  box-shadow: inset 0 0 0 1.5px var(--accent);
-  animation: session-running 1.6s ease-in-out infinite;
+/* 답하는 중(SessionMark): 같은 자리에 점 세 개가 차례로 통통 튄다 — 입력 중. 끝나면 새 답 점으로 */
+.typing-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 6px;
+  flex-shrink: 0;
 }
 
-@keyframes session-running {
-  50% { opacity: 0.35; }
+.typing-dots > span {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: typing-bounce 1.2s ease-in-out infinite;
+}
+
+.typing-dots > span:nth-child(2) { animation-delay: 0.15s; }
+.typing-dots > span:nth-child(3) { animation-delay: 0.3s; }
+.typing-dots--small { gap: 1.5px; }
+.typing-dots--small > span { width: 3px; height: 3px; }
+
+@keyframes typing-bounce {
+  0%, 60%, 100% { translate: 0 0; opacity: 0.55; }
+  30% { translate: 0 -3px; opacity: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .session-item__unread--running { animation: none; }
+  .typing-dots > span { animation: none; opacity: 1; }
 }
 
 .session-item__delete {
@@ -1859,7 +1875,17 @@ html.phone .titlebar { padding: 0 8px 0 14px; }
 html.phone .titlebar__name,
 html.phone .titlebar__sep,
 html.phone .titlebar__panel-toggle { display: none; }
+/* 서랍 버튼: 제목만 줄어들고(…), ▾ 와 답하는 중 점은 늘 보인다 */
+.titlebar__session-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .titlebar__session--btn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
   border: 0;
   background: none;
   text-align: left;

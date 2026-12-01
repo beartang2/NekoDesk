@@ -1,6 +1,6 @@
 import { fetchCompletionMessage } from "./llm-client";
 import type { OpenAiToolSchema } from "./types";
-import { GIFT_COLORS, drawShape, shapeBounds, validateShape, type GiftShape } from "../neko/engine/gift-shape";
+import { GIFT_COLORS, MOVES, drawShape, shapeBounds, validateShape, type GiftShape } from "../neko/engine/gift-shape";
 import { PLAYS } from "../neko/gifts";
 
 /**
@@ -14,7 +14,10 @@ import { PLAYS } from "../neko/gifts";
  * 산책(walk.ts)과 선물 시험(GiftLab)이 같은 길을 쓴다.
  */
 
-/** 선물 모양 스키마. 그림체는 앱이 입히고 모델은 모양만. 가구 그리기(furniture-draw.ts)도 칸 설명만 바꿔 쓴다 */
+/**
+ * 선물 모양 스키마. 그림체는 앱이 입히고 모델은 모양만. 가구 그리기(furniture-draw.ts)도 칸 설명만 바꿔 쓴다.
+ * 도형마다 움직임(mv·축)을 적을 수 있다 — 선물도 자유 가구도(사용자: 가구도 움직이면 좋지). 종류와 적는 법만 준다(예시 물건 없이)
+ */
 export const GIFT_SHAPE_SCHEMA = {
   type: "object",
   description:
@@ -33,6 +36,8 @@ export const GIFT_SHAPE_SCHEMA = {
           pts: { type: "array", items: { type: "array", items: { type: "number" } }, description: "poly(3~24)·line(2~12) 점 [x,y]" },
           round: { type: "number", description: "poly 꼭짓점 둥글기. 0 이면 뾰족(기본 1.2)" },
           c: { type: "string", enum: GIFT_COLORS },
+          mv: { type: "string", enum: MOVES, description: "움직이는 도형에만 적는다. spin 축 둘레로 계속 돈다·swing 축에 매달려 좌우로 흔들린다·bob 위아래로 살짝 움직인다. 같은 축의 도형은 같이 움직인다" },
+          ax: { type: "number", description: "spin·swing 의 축 x" }, ay: { type: "number", description: "축 y" },
         },
         required: ["t", "c"],
       },
@@ -61,6 +66,7 @@ const DRAW_TOOL = {
           description: "고양이가 그걸로 노는 방식. roll 굴리기(동근 것)·bat 앞발로 톡·sniff 냄새 맡기·sit_on 위에 앉기(납작한 것)·carry 물고 옮기기",
         },
         gift_glow: { type: "string", enum: GIFT_COLORS, description: "스스로 빛을 내는 물건일 때만 빛 색. 아니면 빼" },
+        gift_run: { type: "boolean", description: "스스로 바닥을 돌아다니는 물건일 때만 true. 가끔 짧게 달리다 선다. 아니면 빼" },
       },
       required: ["gift_shape"],
     },
@@ -159,13 +165,13 @@ export async function drawGift(title: string, about = "", signal?: AbortSignal):
   ).catch(() => null);
   const p = turn?.toolCalls.find((c) => c.name === "gift_draw")?.params;
   if (!p?.gift_shape || typeof p.gift_shape !== "object") return null;
-  // 빛(glow)은 모양 칸에 붙인다. 고치기(gift_shape_fix)는 도형만 다시 내니 고친 모양에도 다시 붙인다
-  const glow = p.gift_glow;
-  const first = validateShape({ ...p.gift_shape, glow });
+  // 빛(glow)·혼자 달리기(run)는 모양 칸에 붙인다. 고치기(gift_shape_fix)는 도형만 다시 내니 고친 모양에도 다시 붙인다
+  const glow = p.gift_glow, run = p.gift_run === true;
+  const first = validateShape({ ...p.gift_shape, glow, run });
   const fixed = signal?.aborted ? null : await refineShape(title, first, signal);
   return {
     first,
-    shape: fixed ? validateShape({ ...fixed, glow }) : first,
+    shape: fixed ? validateShape({ ...fixed, glow, run }) : first,
     ...(typeof p.gift_size === "string" ? { size: p.gift_size } : {}),
     ...(typeof p.gift_play === "string" ? { play: p.gift_play } : {}),
   };

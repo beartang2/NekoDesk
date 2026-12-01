@@ -6,13 +6,16 @@ type GiftBase =
 /** 팔레트 색. .dark 는 같은 색의 그늘, .light 는 밝은 쪽 */
 export type GiftColor = GiftBase | `${GiftBase}.dark` | `${GiftBase}.light`;
 
-export type GiftPart =
+/** 도형의 움직임(선택): 축 둘레로 돌기·축에 매달려 흔들기·위아래 통통. ax·ay = 축(돌기·흔들기) */
+export type GiftMove = "spin" | "swing" | "bob";
+type Moving = { mv?: GiftMove; ax?: number; ay?: number };
+export type GiftPart = Moving & (
   | { t: "circle"; x: number; y: number; r: number; c: GiftColor }
   | { t: "ellipse"; x: number; y: number; rx: number; ry: number; rot: number; c: GiftColor }
   | { t: "rrect"; x: number; y: number; w: number; h: number; rad: number; rot: number; c: GiftColor }
   | { t: "poly"; pts: [number, number][]; round: number; c: GiftColor }
   | { t: "line"; pts: [number, number][]; w: number; c: GiftColor }
-  | { t: "dot"; x: number; y: number; r: number; c: GiftColor };
+  | { t: "dot"; x: number; y: number; r: number; c: GiftColor });
 
 /** 32×32 칸, 가운데 x = 0, 바닥 y = 0(위가 음수) */
 export interface GiftShape {
@@ -22,6 +25,8 @@ export interface GiftShape {
   img?: { x: number; y: number; w: number; h: number; src: string };
   /** 스스로 빛나는 물건의 빛 색(팔레트 이름). 둘레에 은은한 빛무리를 그린다. 없으면 빛 없음 */
   glow?: GiftColor;
+  /** 혼자 달리는 물건: 바닥에 놓여 있으면 가끔 짧게 달리다 선다(벽·가구 위에선 제자리 움직임만) */
+  run?: true;
 }
 
 export const GIFT_PALETTE: Record<GiftBase, string>;
@@ -39,5 +44,13 @@ export const IMG_MAX: number;
 export function onShapeImage(fn: () => void): () => void;
 /** 이미 그려 둔 그림(캔버스 등)을 그 data URL 로 넣어 둔다(읽기를 안 기다리게) */
 export function primeShapeImage(src: string, source: CanvasImageSource): void;
-/** (x, bottom) 에 그린다. unit = 한 칸의 px */
-export function drawShape(ctx: CanvasRenderingContext2D, shape: GiftShape, x: number, bottom: number, unit: number, edge?: number): void;
+/** 가장자리 그림자 흐림(캔버스 px): 그린 크기(긴 변, 지금 변환의 좌표)에 비례. k = 세기 */
+export function edgeBlur(ctx: CanvasRenderingContext2D, size: number, k?: number): number;
+/** (x, bottom) 에 그린다. unit = 한 칸의 px. t = 움직임 시각(motionNow) — 없으면 멈춘 그림 */
+export function drawShape(ctx: CanvasRenderingContext2D, shape: GiftShape, x: number, bottom: number, unit: number, edge?: number, t?: number | null): void;
+/** 움직임 종류 전부(툴 스키마의 enum) */
+export const MOVES: GiftMove[];
+/** 움직이는 도형이 하나라도 있나 */
+export function hasMotion(shape: unknown): boolean;
+/** 움직임 시각(초, 벽시계 — 창이 달라도 같은 박자). 움직임 줄이기면 null */
+export function motionNow(): number | null;

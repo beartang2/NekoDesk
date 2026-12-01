@@ -65,7 +65,7 @@ export type Reaction =
 /** 계획을 정한 층(§5.2). 디버그·테스트용이고, 스케줄러는 sleep → 다른 층(깨어남)만 본다 */
 export type NekoLayer =
   | "waiting" | "meal" | "tool" | "think" | "answer" | "result" | "fed"
-  | "chosen" | "play" | "game" | "weak" | "hungry" | "bored" | "box" | "ambient" | "sleep" | "base" | "hidden";
+  | "chosen" | "play" | "game" | "weak" | "hungry" | "sulk" | "box" | "ambient" | "sleep" | "base" | "hidden";
 
 export interface NekoPlan {
   layer: NekoLayer;
@@ -113,6 +113,11 @@ export interface DirectorInput {
   writing?: boolean;
   /** 네코가 직접 고른 활동(neko.act — neko/nekoAct): until 까지. 하던 일(답 쓰기 등)을 마친 뒤 한다 */
   chosen?: { kind: NekoActivity | null; since: number; until: number } | null;
+  /**
+   * 삐짐(director/alone, docs/neko-activity-mix.md §2.9): 혼자 논 시간이 길고 놀이가 낮다. where = 구석(sulk) 또는 들어갈 가구(box·fhide).
+   * 그동안은 놀아주기에 바로 응하지 않고(풀릴 때까지 감독이 센다) 혼자 놀지도 않는다
+   */
+  sulk?: { since: number; where: NekoActivity } | null;
   /** 신나서 혼자 노는 중(상자에 쏙·털실·나비) */
   /** 혼자 놀기(신남). kind 는 엔진 활동(없으면 상자) */
   box: { since: number; kind?: NekoActivity } | null;

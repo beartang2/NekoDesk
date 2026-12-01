@@ -13,7 +13,7 @@
  *  - 숨김·일시정지 때 멈춤, 프레임 제한(setMaxFps), 엔진 예외는 멈추고 "error" 이벤트
  * 설계: docs/neko-v26-integration.md
  */
-import { validateShape, shapeBounds, drawShape } from "./gift-shape.js";
+import { validateShape, shapeBounds, drawShape, edgeBlur, motionNow } from "./gift-shape.js";
 import { MIX, mixable, mergePose } from "./activity-mix.js";
 import * as DD from "./decor-draw.js";
 import * as FA from "./furniture-art.js";
@@ -2390,7 +2390,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       return [w, h, (x, b) => ctx.drawImage(it.image, x - w / 2, b - h, w, h)];
     }
     const bd = shapeBounds(it.shape), u = (box * (it.k || 1)) / Math.max(bd.w, bd.h);
-    return [bd.w * u, bd.h * u, (x, b) => drawShape(ctx, it.shape, x - ((bd.x0 + bd.x1) / 2) * u, b, u, 4 * DPR)];
+    return [bd.w * u, bd.h * u, (x, b) => drawShape(ctx, it.shape, x - ((bd.x0 + bd.x1) / 2) * u, b, u, edgeBlur(ctx, Math.max(bd.w, bd.h) * u), motionNow())];
   }
   /** 바닥에 내려 두는가(누워 잠·입 쓰는 활동) */
   const carryOnFloor = () => cat.lie.x > 0.5 || (cat.act && MOUTH_ACTS.has(cat.act.key));
@@ -2459,6 +2459,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         id: String(d.id), surface, u, v, fid, fi, fu,
         shape, play: PLAYS.has(d.play) ? d.play : defaultPlay(shape), size: d.size, scale: d.scale, at: d.at, k: 1, frame: !!d.frame,
         fall, // 떨어지는 중(액자 아닌 걸 벽 쪽에 놓음·탁자를 치움)이면 이어서
+        run: !!(keep && o.run), runT: o ? o.runT : DD.runRest() * 0.4, // 혼자 달리는 물건: 달리는 중인가·다음 달리기까지 남은 시간(처음은 조금 빨리)
         // 새로 놓인 것만 '뿅'. 화면 모드는 안 한다 — 선물 창이 멈춘 그림으로 그린다(모니터를 건너가도 다 뿅 하지 않게)
         t0: o ? o.t0 : WORLD ? -1e9 : time, box: null, showTo: o ? o.showTo : 0,
         px: keep ? o.px : off ? [fall.x, fall.bottom] : null, vx: keep ? o.vx : 0, slide: keep ? o.slide : null, rot: live ? o.rot : surface === "wall" ? 0 : DD.normRot(d.rot), wob: o ? o.wob : new Spring(0), hidden: o ? o.hidden : false, front: o ? o.front : false,
@@ -2522,7 +2523,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function drawDecorItem(g, d, L) {
     const sc = popIn(time - d.t0).map((k) => k * (L.drag ? 1.08 : 1)); // 들어 올린 느낌
     const rot = L.lie ? (Math.sign(d.rot) || 1) * (Math.PI / 2) : d.rot; // 누운 액자는 떨어지며 돈 쪽으로 90°
-    DD.paintDecor(g, d.shape, L, geomNow(), { shadow: theme.shadow, sc, rot, wob: d.wob.x, edge: (L.drag ? 7 : 4) * DPR });
+    DD.paintDecor(g, d.shape, L, geomNow(), { shadow: theme.shadow, sc, rot, wob: d.wob.x, edge: L.drag ? DD.LIFT_EDGE : 1, t: motionNow() });
   }
   /** 고양이 뒤에 그릴 물건들(front: 뒤에 숨기 동안 앞에 그릴 것은 빼고). 누르기 판정용 칸도 여기서 정한다.
    *  wall: 벽에 건 것만(true)·그 밖(false) — 벽 선물은 가구 뒤라 따로(onWall).
@@ -2557,6 +2558,13 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (WORLD) syncHeld();
     for (const d of decor) {
       d.wob.step(0, 160, 7, dt);
+      // 혼자 달리는 물건(shape.run): 바닥에 가만히 놓여 있으면 쉬다가 가끔 짧게 달린다. 고양이가 보면(깨어 서 있고 한가하면) 던진 것처럼 쫓는다.
+      // 화면 모드(마당)는 선물 창이 달린다. 움직임 줄이기면 안 달린다
+      if (!WORLD && !reduced.matches && DD.isRunner(d) && !d.px && !d.fall && !d.slide && !d.hidden && !d.front && !(decorDrag && decorDrag.id === d.id) && (d.runT -= dt) <= 0) {
+        const x = decorLayout(d).x;
+        d.runT = DD.runRest(); d.px = [x, BASE_Y]; d.vx = DD.runKick(x, geomNow()); d.run = true;
+        if (catSees()) { thrownId = d.id; emit("play", { kind: "chase", id: d.id }); }
+      }
       if (d.fall) { // 떨어지는 중: 바닥에 내려앉으면 그 자리를 알린다. 던진 건(roll) 내려앉은 뒤 그 빠르기로 굴러간다
         if (d.frame) d.rot += ((d.fall.vx < 0 ? -1 : 1) * (Math.PI / 2) - d.rot) * (1 - Math.exp(-dt * 7)); // 액자는 떨어지며 옆으로 돈다
         if (DD.fallStep(d.fall, dt, geomNow())) {
@@ -2576,7 +2584,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       if (d.vx) { // 굴러가다 서면 그 자리를 알린다(던진 것·네코가 굴린 것)
         const r = { x: d.px[0], vx: d.vx, rot: d.rot };
         const stop = DD.rollStep(r, dt, geomNow(), decorDims(d.shape, d.k).h);
-        d.px[0] = r.x; d.vx = r.vx; d.rot = r.rot;
+        d.px[0] = r.x; d.vx = r.vx;
+        if (d.run) d.px[1] = BASE_Y - (stop ? 0 : DD.runHop(r.x, S)); else d.rot = r.rot; // 혼자 달리는 건 구르지 않고 통통 뛴다
         if (stop) settleDecor(d);
       }
     }
@@ -2584,6 +2593,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /** 놀다가 자리가 바뀐 물건을 면·비율로 바꿔 알린다(저장은 호스트). 그다음부턴 비율 자리를 따른다 */
   function settleDecor(d) {
     if (!d || !d.px) return;
+    if (d.run) { d.px[1] = BASE_Y; d.run = false; } // 달리다 선 것(뛰던 높이는 버린다)
     const spot = spotOf(d.px[0], d.px[1], decorDims(d.shape, d.k).h);
     takeSpot(d, spot); d.px = null; d.vx = 0;
     d.rot = spot.surface === "wall" ? 0 : DD.normRot(d.rot); // 멈춘 각도도 저장한다(동기화로 다른 기기도 같은 각도)
@@ -3619,6 +3629,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /** 마당(화면 모드)은 모니터가 넓다: 던진 것이 고양이에서 이만큼(S) 안일 때만 쫓는다. 방·거실은 늘 */
   const CHASE_NEAR = 560;
   const chaseNear = (x) => !WORLD || (!AWAY && Math.abs(cat.x - x) <= CHASE_NEAR * S);
+  /** 혼자 달리는 물건을 보나: 깨어 서 있고 한가할 때만(자거나 앉아 쉬거나 일하는 중엔 안 쫓는다 — 사용자가 던진 것과 달리 깨우지 않는다) */
+  const catSees = () => !cat.act && cat.mood !== "sleepy" && cat.pose === "stand" && (cat.mode === "idle" || cat.mode === "walk") && !AWAY;
   function chaseTarget(A) {
     const d = decor.find((o) => o.id === thrownId && !o.hidden && o.surface === "floor");
     thrownId = null;
@@ -4360,6 +4372,43 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     },
   });
 
+  /* 삐짐(감독이 시킨다 — 혼자 논 시간이 길고 놀이 게이지가 낮을 때, docs/neko-activity-mix.md §2.9). 구석으로 걸어가 벽 쪽을
+     보고(등은 사용자 쪽) 식빵 자세로 엎드린다. 귀는 젖히고 눈은 반쯤, 꼬리는 가끔만. 어느 끝·벽에서 얼마나 안쪽인지는 시작할
+     때마다 고른다(가까운 끝이 많고 가끔 먼 끝) — 매번 같은 자리가 아니다. 끝은 열린 가장자리(마당 여러 모니터)여도 이 무대 안.
+     삐진 동안의 쓰다듬기는 setSulk 가 받는다(고개만 돌린다) */
+  function sulkSpot(A) {
+    const lo = EDGE * S, hi = Math.max(lo, W - EDGE * S);
+    return clamp(A.side < 0 ? lo + A.off : hi - A.off, lo, hi);
+  }
+  function goSulk(A) {
+    const c = cat, want = sulkSpot(A);
+    if (c.mode === "walk") {
+      if (Math.abs(c.x - want) < 6 * S) { c.vx = 0; c.speed = 0; setMode("idle"); }
+      else if (Math.abs(want - c.target) > 10 * S) walkTo(want);
+      return;
+    }
+    if (Math.abs(c.x - want) > 12 * S && c.modeT > 0.25) { walkTo(want); return; }
+    if (A.side !== c.face && c.modeT > 0.3) { c.face = A.side; setMode("idle"); return; } // 벽 쪽을 본다
+    if (c.modeT > 0.3) setMode("act");
+  }
+  defineActivity("sulk", {
+    name: "삐짐", label: "삐진 중", roam: true,
+    start(A) {
+      const near = cat.x < W / 2 ? -1 : 1;
+      A.side = Math.random() < 0.75 ? near : -near;
+      A.off = rand(0, 36) * S;
+    },
+    wander: goSulk,
+    pose(A, ramp) {
+      const c = cat;
+      return {
+        loaf: true, ear: 0.42 * ramp, lid: 0.45, expr: "idle",
+        look: [c.head.x + c.face * 90 * S, c.head.y + 12 * S], // 벽 아래쪽을 본다
+        tail: sitTail({ sway: 0.6, period: 9, still: 0.6, flick: [6, 11, 12, 0.35] }),
+      };
+    },
+  });
+
   /** 밥그릇에 고개를 묻고 오물오물(간식·밥 먹기가 같이 쓴다). done: 다 먹은 뒤 지난 시간(없으면 -1) */
   function eatPose(A, ramp, done) {
     const c = cat, down = done < 0 ? ramp : 1 - smooth(done / 0.5);
@@ -5000,7 +5049,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     drawCarry();
     if (wf || bf) ctx.restore();
     drawActFront();
-    if (dreamC && dreamV > 0.01) DR.drawDream(ctx, c.head.x, c.head.y, S, { face: c.face, k: dreamV, t: reduced.matches ? 0 : time, dark: themeDark, W, H, edge: 3 * DPR, content: dreamC });
+    if (dreamC && dreamV > 0.01) DR.drawDream(ctx, c.head.x, c.head.y, S, { face: c.face, k: dreamV, t: reduced.matches ? 0 : time, dark: themeDark, W, H, content: dreamC });
     drawDecor(ctx, true); // 뒤에 숨기: 고양이 앞에 오는 물건
     drawEffects();
     // 낚싯대 바구니·막대·실·장난감은 맨 위(사용자: 캣휠 뒤로 막대가 박혀 보였다) — 가구(정지 층·엔진 가구 앞 겹)·선물·고양이보다 앞.
@@ -5054,7 +5103,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     ctx.beginPath(); ctx.ellipse(x, floorY + 1 * S, 9 * S, 2.4 * S, 0, 0, TAU); ctx.fill(); ctx.restore();
     if (pop[0] <= 0.002 || pop[1] <= 0.002) return;
     ctx.save(); ctx.translate(x, floorY); ctx.scale(pop[0], pop[1]); ctx.translate(-x, -floorY);
-    drawShape(ctx, SIGN, x - ((bd.x0 + bd.x1) / 2) * u, floorY, u, 4 * DPR);
+    drawShape(ctx, SIGN, x - ((bd.x0 + bd.x1) / 2) * u, floorY, u, edgeBlur(ctx, Math.max(bd.w, bd.h) * u));
     if (AWAY.music) { // 음악을 듣다 나갔다: 팻말 위에 음표 하나
       const s = S * 1.1, nx = x + 13 * S, ny = floorY - (SIGN_H - 12) * S; // 판자 오른쪽 위에 걸터앉게
       ctx.fillStyle = ctx.strokeStyle = theme.accent; ctx.lineWidth = 1.6 * s; ctx.lineCap = "round";
@@ -5094,19 +5143,49 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       RX = 0; RY = 0; RW = W; RH = H;
       setBacking(W, H);
     }
-    if (W0 > 1 && (S !== S0 || W !== W0 || floorY !== F0)) { rescaleWorld(W0, S0, F0); if (!WORLD) restageSoon(S0, W0); }
+    const changed = W0 > 1 && (S !== S0 || W !== W0 || floorY !== F0);
+    if (changed) { rescaleWorld(W0, S0, F0); if (!WORLD) { restageSoon(S0, W0); holdForResize(); } } // 마당은 모니터를 건널 때라 멈추지 않는다
     refreshDecorK();
     layoutFurniture();
     if (AWAY) AWAY.drawn = false; // 캔버스 크기가 바뀌면 지워지니 팻말을 다시 그린다
-    // 화면 모드는 다른 모니터로 건너가는 중일 수 있어 창 폭으로 가두지 않는다(옮기기는 shiftWorld)
-    if (!WORLD || !cat.x) cat.x = clamp(cat.x || W * 0.45, 70 * S, W - 70 * S);
-    if (GROUND.has(cat.mode)) cat.y = floorY - standH() * S;
-    for (const j of cat.jig) j.init = false;
+    // 화면 모드는 다른 모니터로 건너가는 중일 수 있어 창 폭으로 가두지 않는다(옮기기는 shiftWorld). 끝에 가두거나 바닥에 세우느라
+    // 고양이가 더 움직이면 몸에 딸린 점들도 같이 옮긴다 — 고양이만 옮기면 그 프레임에 몸과 다리가 떨어져 그려진다
+    // 땅 위 높이는 자세(서기·식빵·앉기·눕기 섞임)로 매 스텝 정해진다 — 서 있는 높이로 세우면 식빵·누운 고양이가 그 프레임에 떠올랐다.
+    // 크기를 바꿨으면 rescaleWorld 가 바닥에서의 높이를 배율대로 옮겼으니 그대로 둔다(처음 한 번만 서 있는 높이로)
+    const x0 = cat.x || W * 0.45, x1 = !WORLD || !cat.x ? clamp(x0, 70 * S, W - 70 * S) : x0;
+    const y0 = cat.y, y1 = W0 > 1 || !GROUND.has(cat.mode) ? y0 : floorY - standH() * S;
+    if (W0 > 1 && cat.x && (x1 !== x0 || y1 !== y0)) transformWorld((x) => x + x1 - x0, (y) => y + y1 - y0, 1);
+    cat.x = x1; cat.y = y1;
+    if (!changed) for (const j of cat.jig) j.init = false;
     cat.tailRoot.init = false;
     // 바로 다시 그린다. 크기 알림(ResizeObserver)은 rAF 다음·화면에 내보내기 전에 오는데, 캔버스 크기를 바꾸면
     // 그림이 지워져 그 프레임엔 빈 캔버스가 나갔다 — 창을 끄는 동안 매 프레임 깜빡였다. (처음 한 번은 아직 자세가 없다)
     if (W0 > 1 && !paused) { try { draw(); } catch (err) { paused = true; console.error("[neko]", err); emit("error", err); } }
   }
+  /**
+   * 크기가 바뀌는 동안(창 모서리·무대 높이를 끄는 중, 폰 회전, 자리 옮김)은 물리를 멈추고 마지막 자세를 새 크기에 맞춰 그대로
+   * 그린다(사용자: 창 크기를 바꾸면 거실 네코가 찌그러짐 — 물리를 잠시 꺼 두자). 바뀜이 RESIZE_SETTLE_MS 멈추면 다시 켠다:
+   * 몸에 딸린 점은 이미 새 크기로 옮겨 두었으니 그대로 잇고, 멈춰 있던 시간은 따라잡지 않는다(다시 켤 때 튀지 않게).
+   * 하던 활동·문 물건·놓인 물건·가구는 그대로다
+   */
+  const RESIZE_SETTLE_MS = 200;
+  let resizeHoldT = 0, resizeHeld = false;
+  function holdForResize() {
+    resizeHeld = true;
+    clearTimeout(resizeHoldT);
+    resizeHoldT = setTimeout(settleAfterResize, RESIZE_SETTLE_MS);
+  }
+  function settleAfterResize() {
+    resizeHoldT = 0;
+    if (!resizeHeld) return;
+    resizeHeld = false;
+    // 몸에 딸린 점·출렁임은 크기를 바꿀 때마다 새 크기로 옮겨 두었다(transformWorld) — 0 으로 되돌리면 그 자리에서 툭 튄다.
+    // 꼬리 뿌리 속도만 새로 재고, 멈춰 있던 시간은 따라잡지 않는다
+    cat.tailRoot.init = false;
+    last = performance.now(); acc = 0;
+    kick();
+  }
+
   /** 캔버스 픽셀 크기. 같으면 건드리지 않는다 — 같은 값을 넣어도 그림이 지워진다 */
   function setBacking(w, h) {
     const bw = Math.round(w * DPR), bh = Math.round(h * DPR);
@@ -5136,11 +5215,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (!base || (Math.abs(S / base.S - 1) < 0.05 && Math.abs(W / base.W - 1) < 0.05)) return;
     const c = cat;
     effects.length = 0; leftovers.length = 0; // 옛 기준 음표·말풍선·사라지는 소품
-    if (c.mode === "walk" || c.mode === "idle" || c.mode === "act" || POSE_MODES.has(c.mode)) {
-      c.x = clearOfGifts(clamp(c.x, walkLo(), walkHi()));
-      c.target = c.x; c.vx = 0;
-    }
-    if (GROUND.has(c.mode)) c.y = floorY - standH() * S;
+    // 자리를 옮길 땐 몸에 딸린 점(머리·다리·꼬리·출렁임)도 같이 — 고양이 자리만 옮기면 머리 스프링이 늦게 따라와 다시 켤 때 툭 튀었다
+    const x0 = c.x;
+    const x1 = c.mode === "walk" || c.mode === "idle" || c.mode === "act" || POSE_MODES.has(c.mode) ? clearOfGifts(clamp(c.x, walkLo(), walkHi())) : x0;
+    if (x1 !== x0) { transformWorld((x) => x + x1 - x0, (y) => y, 1); c.x = x1; c.target = c.x; c.vx = 0; } // 높이는 이미 맞다(resize)
     for (const j of c.jig) j.init = false;
     c.tailRoot.init = false;
     restageAct();
@@ -5166,7 +5244,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     // 화면 모드는 세계 좌표가 곧 화면 좌표라 창 크기가 바뀌어도(다른 모니터로 옮겨 붙음) 자리를 그대로 둔다 — 옮기는 건 shiftWorld
     const c = cat, k = S / S0, ax0 = c.x, ax1 = WORLD ? c.x : (c.x / W0) * W;
     transformWorld((x) => ax1 + (x - ax0) * k, (y) => floorY + (y - F0) * k, k);
-    if (!GROUND.has(c.mode)) c.y = floorY + (c.y - F0) * k;
+    c.y = floorY + (c.y - F0) * k; // 땅 위 자세도 같은 식으로(몸에 딸린 점들과 같이). 바닥에 맞추기는 resize 가 점들과 함께 한다
     c.x = ax1;
   }
   /**
@@ -5193,6 +5271,14 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     // 고양이 몸에 딸린 점들: 안 옮기면 다리·꼬리·머리가 옛 자리에서 늘어났다가 따라온다(속도는 둔다 — 걸음·흔들림이 이어지게)
     c.head.x = mx(c.head.x); c.head.y = my(c.head.y); c.headAnc = [mx(c.headAnc[0]), my(c.headAnc[1])];
     for (const L of c.legs) { L.foot.x = mx(L.foot.x); L.foot.y = my(L.foot.y); }
+    // 그릴 때 쓰는, 지난 스텝에 굳힌 세계 좌표도 같이: 몸 외곽 점(출렁임 포함)·엉덩이·무릎·발. 안 옮기면 resize 가 물리 없이 바로
+    // 그리는 프레임에 몸·다리만 옛 자리(옛 배율)에 남고 머리만 옮겨져 늘어나거나 눌려 보였다(사용자: 창 크기를 바꾸면 거실 네코가 찌그러짐)
+    const mp = (p) => (p ? [mx(p[0]), my(p[1])] : p);
+    for (const j of c.jig) {
+      j.gx = mx(j.gx); j.gy = my(j.gy);
+      j.ox *= k; j.oy *= k; j.vx *= k; j.vy *= k; j.gvx *= k; j.gvy *= k;
+    }
+    for (const L of c.legs) { L.hipW = mp(L.hipW); L.knee = mp(L.knee); L.footW = mp(L.footW); L.pt = mp(L.pt); }
     for (const t of c.tail) { t.x = t.px = mx(t.x); t.y = t.py = my(t.y); }
     c.scruff.x = mx(c.scruff.x); c.scruff.y = my(c.scruff.y);
     if (c.target != null) c.target = mx(c.target);
@@ -5208,7 +5294,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const moved = Number.isFinite(dx) && Number.isFinite(dy) && (dx || dy);
     const floor = WORLD && Number.isFinite(ground) && ground !== BASE_Y;
     if (!moved && !floor) return;
-    const c = cat;
+    const c = cat, F0 = floorY;
     if (floor) { GROUND_Y = ground; BASE_Y = ground; }
     TOPS = []; WALLS = []; c.perch = null; c.hopDir = 0; floorY = BASE_Y; // 다른 모니터: 창 목록은 호스트가 새로 보낸다
     if (moved) {
@@ -5218,7 +5304,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       if (press) { press.x += dx; press.y += dy; }
       if (decorDrag) { decorDrag.x += dx; decorDrag.bottom += dy; }
     }
-    if (GROUND.has(c.mode)) c.y = floorY - standH() * S; // 바닥에 선 채로(dy 가 바닥 차이와 달라도)
+    // 바닥에 선 채로(dy 가 바닥 차이와 달라도, 올라 있던 창에서 내려도): 자세 높이는 그대로 두고 바닥 차이만큼 통째로 — 서 있는
+    // 높이로 세우면 식빵·누운 고양이가 떠올랐다
+    const fix = GROUND.has(c.mode) ? floorY - (F0 + (moved ? dy : 0)) : 0;
+    if (fix) { transformWorld((x) => x, (y) => y + fix, 1); c.y += fix; }
     for (const j of c.jig) j.init = false;
     c.tailRoot.init = false; // 순간이동한 뿌리를 빠른 움직임으로 읽지 않게
     // 제자리 활동은 다시 편다: transformWorld 는 x 를 가진 소품만 옮겨 이젤(cx)·붓 끝(tip)이 옛 모니터 자리에 남고, 바닥 차이가 dy 와
@@ -5377,8 +5466,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (!was) return;
     const t = TOPS.find((o) => o.id === was.id);
     if (!t) { dropOff(); return; } // 올라 있던 가구를 치웠다
+    // 올라 있던 면이 옮겨졌다(무대 크기): 자세 높이 그대로 그 차이만큼 통째로(몸에 딸린 점과 같이)
+    const fy = floorY;
     c.perch = t; floorY = t.y;
-    if (GROUND.has(c.mode)) c.y = floorY - standH() * S;
+    if (GROUND.has(c.mode) && fy !== floorY) { transformWorld((x) => x, (y) => y + floorY - fy, 1); c.y += floorY - fy; }
   }
   function setFurniture(items) {
     if (WORLD) return;
@@ -5420,7 +5511,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     for (const f of furniture) if (furnHeld(f)) {
       ctx.save();
       if (f.tapT > 0) { ctx.translate(f.x, BASE_Y); ctx.rotate(Math.sin(f.tapT * 18) * 0.05 * f.tapT); ctx.translate(-f.x, -BASE_Y); }
-      FA.drawFurniture(ctx, f.kind, f.x, BASE_Y, S, { on: f.on, spin: f.spin || 0, slotW: f.slotW, accent: f.accent || theme.accent, layer: "all", shape: f.shape });
+      FA.drawFurniture(ctx, f.kind, f.x, BASE_Y, S, { on: f.on, spin: f.spin || 0, slotW: f.slotW, accent: f.accent || theme.accent, layer: "all", shape: f.shape, t: motionNow() });
       ctx.restore();
     }
   }
@@ -5441,7 +5532,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     // 들어가 있는 상자·캣휠만 앞 겹을 고양이 위에(들어가 있으면 안에 있는 것처럼). 캣휠 이음 자국은 도는 각도로
     for (const f of furniture) if (f.inV > 0) {
       ctx.save(); ctx.globalAlpha = f.inV;
-      FA.drawFurniture(ctx, f.kind, f.x, BASE_Y, S, { slotW: f.slotW, accent: f.accent || theme.accent, spin: f.spin || 0, layer: "front", shadow: null, shape: f.shape, front: f.usesOn?.find((x) => x.u === "inside")?.front });
+      FA.drawFurniture(ctx, f.kind, f.x, BASE_Y, S, { slotW: f.slotW, accent: f.accent || theme.accent, spin: f.spin || 0, layer: "front", shadow: null, shape: f.shape, front: f.usesOn?.find((x) => x.u === "inside")?.front, t: motionNow() });
       ctx.restore();
     }
   }
@@ -5764,7 +5855,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const c = cat;
     c.annoy += 0.12;
     boing(0.45);
-    if (c.annoy >= PET_SULK_AT || c.petSulk > 0) {
+    // 삐진 동안(setSulk)은 처음부터 짜증 얼굴로 고개만 돌린다. 몇 번 받았는지는 감독이 센다(sulkPet)
+    if (c.annoy >= PET_SULK_AT || c.petSulk > 0 || c.sulky) {
+      if (c.sulky) emit("sulkPet");
       c.petT = 0;
       // 피할 쪽은 짜증이 시작될 때 한 번 정한다(손 반대쪽, 손을 모르면 지금 보는 반대쪽). 돌아선 뒤 손 쪽으로 되돌아오지 않게
       if (!(c.petSulk > 0)) c.sulkAway = (mouseActive() && Math.sign(c.x - mouse.x)) || -c.face;
@@ -5866,6 +5959,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     lastDraw = performance.now(); frames++; // rAF 시각(now)은 화면 갱신 시각이라 실제보다 이를 수 있다
     if (lastDraw - lostAt > LOST_CHECK_MS) { lostAt = lastDraw; if (coatLost()) revive(); } // 띄워 둔 채로 그림을 잃었나(아래 revive)
     acc += Math.min(0.1, (now - last) / 1000); last = now;
+    if (resizeHeld) acc = 0; // 크기가 바뀌는 중: 물리는 멈추고 그리기만(holdForResize)
     try {
       while (acc >= DT) { step(DT); acc -= DT; }
       draw();
@@ -5950,6 +6044,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       return true;
     },
     setNeeds(n) { cat.needs = { ...(cat.needs || {}), ...n }; },
+    /** 삐짐(감독): 그동안 쓰다듬기는 짜증 얼굴로 고개만 돌리고 sulkPet 을 알린다(놀이 게이지는 안 오른다) */
+    setSulk(on) { cat.sulky = !!on; },
     setWander(onOff) { wanderOn = !!onOff && !reduced.matches; if (wanderOn && cat.mode === "idle") cat.wanderT = cat.modeT + 0.6; },
     setRig(onOff) { showRig = !!onOff; },
     // 환경
@@ -5962,7 +6058,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     pause() { paused = true; cancelAnimationFrame(raf); clearTimeout(timer); raf = 0; timer = 0; },
     resume() { if (paused) { paused = false; last = performance.now(); schedule(); } },
     destroy() {
-      cancelAnimationFrame(raf); clearTimeout(timer); clearTimeout(restageT); clearTimeout(reviveT); raf = 0; timer = 0; paused = true; listeners.clear(); ro.disconnect();
+      cancelAnimationFrame(raf); clearTimeout(timer); clearTimeout(restageT); clearTimeout(resizeHoldT); clearTimeout(reviveT); raf = 0; timer = 0; paused = true; listeners.clear(); ro.disconnect();
       window.removeEventListener("resize", resize); dprMq?.removeEventListener("change", onDpr); document.removeEventListener("visibilitychange", onVisible);
       canvas.removeEventListener("contextrestored", onRestored);
     },
@@ -6009,9 +6105,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
      * 가까움은 던진 자리(from = 손을 놓은 x)나 선 자리로 잰다 — 마당은 넓어 고양이 곁에서 던져도 한참 굴러가 섰다(사용자: 근처로 던져도 안 쫓아간다).
      * 바닥 선물이고 가까울 때만 true
      */
-    chaseDecor(id, from) {
+    chaseDecor(id, from, self) {
       const d = decor.find((o) => o.id === String(id) && !o.hidden && o.surface === "floor");
       if (!d || !(chaseNear(decorLayout(d).x) || (Number.isFinite(from) && chaseNear(from)))) return false;
+      if (self && !catSees()) return false; // 혼자 달린 것: 고양이가 볼 때만
       thrownId = d.id;
       if (cat.act && cat.act.key === "chase") { if (cat.mode === "act") setMode("idle"); chaseTarget(cat.act); }
       emit("play", { kind: "chase", id: d.id });

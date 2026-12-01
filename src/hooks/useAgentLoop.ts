@@ -28,6 +28,7 @@ import { CANCEL_MESSAGE } from "../neko/director/session";
 import { useNekoSessions } from "../neko/director/stores";
 import type { NekoSignal } from "../neko/director/types";
 import { PET_STATE_RE, stripPetState } from "../lib/replyTags";
+import { CONFIDENCE, nudgeConfidence } from "../neko/confidence";
 
 export interface PendingConfirm {
   sessionId: string;
@@ -922,10 +923,15 @@ export function useAgentPool() {
         }
       }
 
-      // break 하면 generator 의 finally 가 돌아 스트림 리더까지 정리된다.
-      for await (const event of generator) {
-        if (controller.signal.aborted) break;
-        handleEvent(event);
+      // break 하면 generator 의 finally 가 돌아 스트림 리더까지 정리된다. 답 도중 예외로 빠져나가도 '답하는 중'을 끈다 —
+      // 이 실행이 아직 현재 것일 때만(그새 새 요청이 시작됐으면 그쪽 것이다)
+      try {
+        for await (const event of generator) {
+          if (controller.signal.aborted) break;
+          handleEvent(event);
+        }
+      } finally {
+        if (abortRefs.current[sessionId] === controller && runningSetRef.current.has(sessionId)) setRunning(sessionId, false);
       }
       // 중단·끝: 아직 안 그린 토큰을 그린다(아래 부분 저장도 화면 글을 읽는다)
       flush();
@@ -966,6 +972,8 @@ export function useAgentPool() {
 
   const stop = useCallback(
     (sessionId: string) => {
+      // 답하는 중에 사용자가 멈추면 자신감이 조금 내린다(neko/confidence — 앱에서 일어난 일만 센다)
+      if (runningSetRef.current.has(sessionId)) void nudgeConfidence(CONFIDENCE.stop);
       // 진행 중인 fetch 를 실제로 끊는다. llama.cpp 가 생성을 중단한다.
       abortRefs.current[sessionId]?.abort();
       setRunning(sessionId, false);
@@ -1015,6 +1023,8 @@ export function useAgentPool() {
       const c = pendingConfirms[sessionId];
       if (!c) return;
       signal(sessionId, { type: "wait_end", approved: decision !== "deny" });
+      // 네코가 하려던 것을 허락하면 자신감이 오르고, 거절하면 내린다
+      void nudgeConfidence(decision === "deny" ? CONFIDENCE.reject : CONFIDENCE.approve);
       c.resolve(decision);
       setPendingConfirms((prev) => without(prev, sessionId));
     },

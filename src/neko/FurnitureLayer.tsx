@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { drawFurniture, furnitureBox } from "./engine/furniture-art";
-import { furnitureSlots, hitDecorAt } from "./engine/decor-draw";
+import { furnitureSlots, hitDecorAt, motionLoop } from "./engine/decor-draw";
+import { hasMotion, motionNow } from "./engine/gift-shape";
 import { stageS } from "./engine/stage-scale";
 import { holdTops, placedAt, useNekoFurniture } from "./furniture";
 import { decorItems, useNekoGifts } from "./gifts";
@@ -14,6 +15,8 @@ const HOLD_MS = 500, HOLD_SLOP = 8;
 /**
  * 방·거실에 놓인 가구의 정지 그림 층(docs/neko-furniture.md §12): 고양이 무대 밑, 벽·창문 위. 놓거나 치울 때·조명이 바뀔 때·
  * 창밖 빛이 바뀔 때(1분)만 다시 그린다 — 가만히 있을 땐 프레임 비용이 없다. 활동 중 엔진이 직접 그리는 가구(도는 캣휠 등)는 뺀다.
+ * 움직이는 도형(shape 의 mv)이 있는 자유 가구가 놓여 있을 때만 그 가구 칸만 1초 20장쯤 다시 그린다(나머지는 정지 그림 그대로 — 폰 배터리).
+ * 움직임 줄이기면 멈춘 그림.
  * 켜진 조명은 둘레에 따뜻한 빛 웅덩이(밤일수록 진하게, §8).
  * 상자·캣휠도 두 겹 다 그린다(고양이 뒤) — 고양이가 들어가 있을 때만 엔진이 앞 겹을 고양이 위에 한 번 더 그린다.
  * still(고양이가 이 자리에 없는 빈 방): 가구를 꾹 누르거나 우클릭하면 onMenu(그 가구 오른쪽 위) —
@@ -54,24 +57,34 @@ export function FurnitureLayer({ place, still = false, onMenu }: {
     if (!cv || !g || !w || !h) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.clearRect(0, 0, w, h);
     const dark = !document.documentElement.classList.contains("light");
-    // 켜진 조명의 빛 웅덩이: 낮엔 거의 안 보이고 밤일수록 진하게(밤 0.32·노을 0.2·낮 0.06)
-    for (const p of placed) {
-      if (p.f.kind !== "lamp" || !p.f.lamp || held.has(p.f.id)) continue;
-      const a = Math.min(0.32, 0.06 + (1 - sky.light) * 0.26 + sky.glow * 0.14), r = 160 * S, cy = floorY - 140 * S;
-      const gr = g.createRadialGradient(p.x, cy, 0, p.x, cy, r);
-      gr.addColorStop(0, `rgba(255,217,143,${a})`); gr.addColorStop(1, "rgba(255,217,143,0)");
-      g.fillStyle = gr; g.fillRect(p.x - r, cy - r, r * 2, r * 2);
-    }
-    for (const p of placed) {
-      if (held.has(p.f.id)) continue;
-      drawFurniture(g, p.f.kind, p.x, floorY, S, {
-        slotW: p.slotW, on: !!p.f.lamp, accent, edge: 4 * dpr, shape: p.f.shape,
-        layer: "all", shadow: dark ? "rgba(0, 0, 0, 0.32)" : "rgba(20, 14, 24, 0.18)",
-      });
-    }
+    /** 다 그린다. only = 그 칸들만 지우고 다시 그린다(움직이는 가구 — 겹친 이웃·빛 웅덩이도 그 칸 안에서 같이) */
+    const paint = (t: number | null, only?: { x: number; y: number; w: number; h: number }[]) => {
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.save();
+      if (only) { g.beginPath(); for (const b of only) g.rect(b.x, b.y, b.w, b.h); g.clip(); }
+      g.clearRect(0, 0, w, h);
+      // 켜진 조명의 빛 웅덩이: 낮엔 거의 안 보이고 밤일수록 진하게(밤 0.32·노을 0.2·낮 0.06)
+      for (const p of placed) {
+        if (p.f.kind !== "lamp" || !p.f.lamp || held.has(p.f.id)) continue;
+        const a = Math.min(0.32, 0.06 + (1 - sky.light) * 0.26 + sky.glow * 0.14), r = 160 * S, cy = floorY - 140 * S;
+        const gr = g.createRadialGradient(p.x, cy, 0, p.x, cy, r);
+        gr.addColorStop(0, `rgba(255,217,143,${a})`); gr.addColorStop(1, "rgba(255,217,143,0)");
+        g.fillStyle = gr; g.fillRect(p.x - r, cy - r, r * 2, r * 2);
+      }
+      for (const p of placed) {
+        if (held.has(p.f.id)) continue;
+        drawFurniture(g, p.f.kind, p.x, floorY, S, {
+          slotW: p.slotW, on: !!p.f.lamp, accent, shape: p.f.shape, t,
+          layer: "all", shadow: dark ? "rgba(0, 0, 0, 0.32)" : "rgba(20, 14, 24, 0.18)",
+        });
+      }
+      g.restore();
+    };
+    paint(motionNow());
+    // 움직이는 가구(엔진이 맡은 것은 엔진이 그린다): 그 칸(흔들림·그림자 몫만큼 넉넉히)만 계속 다시 그린다
+    const moving = placed.filter((p) => !held.has(p.f.id) && hasMotion(p.f.shape)).map(({ box: b }) => { const m = 0.3 * Math.max(b.w, b.h) + 10; return { x: b.x - m, y: b.y - m, w: b.w + 2 * m, h: b.h + 2 * m }; });
+    if (moving.length) return motionLoop((t) => paint(t, moving));
   });
 
   // 빈 방: 가구를 꾹 누르거나 우클릭하면 '치우기'. 선물 그림(RoomGifts)이 위에 있어 화면 전체의 눌림에서 고른다(선물 위면 건너뛴다)

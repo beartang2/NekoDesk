@@ -497,6 +497,20 @@ fn a_gift_angle_alone_syncs_and_an_old_device_move_drops_it() {
 }
 
 #[test]
+fn a_gift_shape_motion_survives_sync_and_an_old_device_patch() {
+    let (a, b) = (db(), db());
+    // 움직이는 도형(mv·ax·ay)은 모양 안에 있다 — 통째로 건너가고, 이 칸을 모르는 옛 버전이 옮기고 놀아도(자리·놀이 칸만 바꾼다) 지워지지 않는다
+    settings::set(&a, GIFTS, r#"[{"id":"g1","title":"x","shape":{"v":1,"parts":[{"t":"circle","x":0,"y":-8,"r":4,"c":"red","mv":"spin","ax":0,"ay":-8}]}}]"#).unwrap();
+    apply_all(&b, "B", &push_all(&a, "A"));
+    gift_patch(&b, "g1", &serde_json::json!({ "lastPlayed": 7, "placed": { "at": "dock", "surface": "floor", "u": 0.5 } })).unwrap();
+    apply_all(&a, "A", &push_all(&b, "B"));
+    for c in [&a, &b] {
+        let p = &load_gifts(c).unwrap()[0]["shape"]["parts"][0];
+        assert_eq!((p["mv"].as_str(), p["ay"].as_f64()), (Some("spin"), Some(-8.0)));
+    }
+}
+
+#[test]
 fn big_messages_drop_image_bodies() {
     let c = db();
     let big = format!("data:image/png;base64,{}", "A".repeat(800_000));
@@ -1016,8 +1030,10 @@ fn wallpaper_and_memory_settings_reach_the_other_device_and_a_joining_device_doe
     settings::set(&a, "neko_heart2", "{}").unwrap(); // 마이그레이션 16: 속마음 새 키
     settings::set(&a, "claude_context", r#"{"claude-sonnet-4-5":65536}"#).unwrap(); // 마이그레이션 17: Claude 컨텍스트 크기
     settings::set(&a, "neko_brain", "{}").unwrap(); // 마이그레이션 18: 머릿속 영역
+    settings::set(&a, "neko_gift_bias", "{}").unwrap(); // 마이그레이션 19: 산책 선물 무게
+    settings::set(&a, "neko_confidence", r#"{"v":60,"at":0}"#).unwrap(); // 마이그레이션 19: 자신감
     apply_all(&b, "B", &push_all(&a, "A"));
-    for (k, v) in [("neko_wallpaper", "panel"), ("memory_cap", "450"), ("memory_tidy", "off"), ("neko_heart2", "{}"), ("claude_context", r#"{"claude-sonnet-4-5":65536}"#), ("neko_brain", "{}")] {
+    for (k, v) in [("neko_wallpaper", "panel"), ("memory_cap", "450"), ("memory_tidy", "off"), ("neko_heart2", "{}"), ("claude_context", r#"{"claude-sonnet-4-5":65536}"#), ("neko_brain", "{}"), ("neko_gift_bias", "{}"), ("neko_confidence", r#"{"v":60,"at":0}"#)] {
         assert_eq!(settings::get(&b, k).unwrap().as_deref(), Some(v), "{k}");
     }
     // 나중에 바꾼 기기가 이긴다

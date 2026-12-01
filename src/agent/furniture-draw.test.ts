@@ -33,4 +33,19 @@ describe("furniture_draw", () => {
     h.reply = { text: "", toolCalls: [{ name: "furniture_draw", params: { furniture_shape: { parts: [rr(0, -1, 20, 2)] }, furniture_uses: [] } }] };
     expect(await drawFurniture("깔개")).toBeNull();
   });
+  it("도형마다 움직임(mv·축)을 적을 수 있다 — 종류와 적는 법만(예시 물건 없이). 받은 움직임은 모양에 남고, 혼자 달리기는 가구에 없다", async () => {
+    h.sent.length = 0;
+    h.reply = { text: "", toolCalls: [{ name: "furniture_draw", params: {
+      furniture_shape: { run: true, parts: [rr(0, -10, 24, 2), rr(-10, -4.5, 2, 9), rr(10, -4.5, 2, 9), { ...rr(14, -15, 6, 1), mv: "spin", ax: 14, ay: -15 }, { ...rr(-14, -13, 2, 2), mv: "hop" }] },
+      furniture_uses: [{ u: "perch", y: -11, x0: -8, x1: 8 }],
+    } }] };
+    const d = await drawFurniture("가구");
+    expect(d?.shape.parts[3]).toMatchObject({ mv: "spin", ax: 14, ay: -15 });
+    expect(d?.shape.parts[4]).not.toHaveProperty("mv");
+    expect(d?.shape).not.toHaveProperty("run");
+    expect(d?.uses).toMatchObject([{ u: "perch", y: -11 }]);
+    const tool = JSON.parse(h.sent[0])[1].tools[0].function.parameters.properties;
+    expect(tool.furniture_shape.properties.parts.items.properties.mv.enum).toEqual(["spin", "swing", "bob"]);
+    expect(Object.keys(tool)).not.toContain("furniture_run");
+  });
 });

@@ -6,6 +6,10 @@ import type { FurnitureKind } from "./furniture";
  * 자유 가구의 쓰임새 검사·보정(docs/neko-furniture-free.md §6). 모델이 그린 모양(고양이 키 CAT_U 칸 축척)과 고른 쓰임새를 받아,
  * 그림 윤곽(0.5칸 격자로 칠해졌나 판정)에 맞춰 자리를 고치거나 버린다. 캔버스 없이 도는 순수 함수라 같은 입력이면 언제나 같은
  * 값이 나온다 — 저장 전과 읽을 때(옛 값·다른 기기 값) 같은 길을 거친다. 칸: 가운데 x 0, 바닥 y 0, 위가 음수(선물 모양과 같다).
+ *
+ * 움직이는 도형(mv — 돌기·흔들기·통통, 선물과 같은 칸)이 있는 가구: 고양이가 몸을 싣는 자리는 안 움직이는 도형에만 둔다.
+ * 올라앉는 면(perch)과 긁는 옆면(scratch)은 움직이는 도형을 뺀 윤곽에서 찾고(움직이는 것이 위를 덮으면 지붕으로는 본다),
+ * 숨는 입구의 앞 겹(inside front)에서 움직이는 도형은 뺀다. 매달린 것 치기(bat)는 그대로 — 흔들리는 도형과 잘 맞는다.
  */
 
 /** 고양이 키 = 12칸. 선물 모양 칸(가로 ±16, 높이 32)에 높이 2배·폭 2.7배까지 든다 */
@@ -83,7 +87,10 @@ const topOf = (g: Grid, x: number): number | null => g.ys.find((y) => g.on(x, y)
 const r2 = (v: number) => Math.round(v * 100) / 100;
 function moveParts(parts: GiftPart[], k: number, dy: number): GiftPart[] {
   const P = (q: number[]): [number, number] => [r2(q[0] * k), r2(q[1] * k + dy)];
-  return parts.map((p): GiftPart => {
+  // 움직임의 축(ax·ay)도 같이 옮긴다
+  const axis = <T extends GiftPart>(p: T, q: T): T => (p.ax === undefined || p.ay === undefined ? q : { ...q, ax: r2(p.ax * k), ay: r2(p.ay * k + dy) });
+  return parts.map((p): GiftPart => axis(p, scaled(p)));
+  function scaled(p: GiftPart): GiftPart {
     switch (p.t) {
       case "circle": case "dot": return { ...p, x: r2(p.x * k), y: r2(p.y * k + dy), r: r2(p.r * k) };
       case "ellipse": return { ...p, x: r2(p.x * k), y: r2(p.y * k + dy), rx: r2(p.rx * k), ry: r2(p.ry * k) };
@@ -91,8 +98,10 @@ function moveParts(parts: GiftPart[], k: number, dy: number): GiftPart[] {
       case "poly": return { ...p, pts: p.pts.map(P), round: r2(p.round * k) };
       case "line": return { ...p, pts: p.pts.map(P), w: r2(p.w * k) };
     }
-  });
+  }
 }
+/** 안 움직이는 도형만 */
+const still = (parts: GiftPart[]) => parts.filter((p) => !p.mv);
 
 // ── 쓰임새마다 ─────────────────────────────────────────────────────────────────
 
@@ -137,13 +146,13 @@ const perchOk = (g: Grid, r: { x0: number; x1: number; y: number }) => -r.y <= P
  * - 높이는 바깥 면과 같다(바닥에 붙지 않고 1.6 고양이까지 — flatRuns·PERCH_MAX). 방 높이(perchFits)는 그릴 때 본다.
  */
 type Run = { x0: number; x1: number; y: number };
-type PartGrids = { gs: Grid[]; bottoms: (number | null)[] };
+type PartGrids = { gs: Grid[]; bottoms: (number | null)[]; moving: boolean[] };
 function partGrids(parts: GiftPart[]): PartGrids {
   const gs = parts.map((p) => grid([p]));
-  return { gs, bottoms: gs.map((g) => { const ys = g.ys.filter((y) => g.xs.some((x) => g.on(x, y))); return ys.length ? ys[ys.length - 1] : null; }) };
+  return { gs, moving: parts.map((p) => !!p.mv), bottoms: gs.map((g) => { const ys = g.ys.filter((y) => g.xs.some((x) => g.on(x, y))); return ys.length ? ys[ys.length - 1] : null; }) };
 }
-/** 도형마다 윗변(그 도형 윗선에서 평평한 구간, 폭 SEAT 이상, 바닥에 붙지 않음). part = 도형 번호 */
-const partTops = (pg: PartGrids): (Run & { part: number })[] => pg.gs.flatMap((g, part) => flatRuns(g).map((r) => ({ ...r, part })));
+/** 도형마다 윗변(그 도형 윗선에서 평평한 구간, 폭 SEAT 이상, 바닥에 붙지 않음). part = 도형 번호. 움직이는 도형의 윗변은 자리가 아니다 */
+const partTops = (pg: PartGrids): (Run & { part: number })[] => pg.gs.flatMap((g, part) => (pg.moving[part] ? [] : flatRuns(g).map((r) => ({ ...r, part }))));
 /** 면 가운데 60% 의 열들(roofed 와 같은 폭) */
 const midCols = (r: Run) => { const m = (r.x1 - r.x0) * 0.2; return COLS.filter((x) => x >= r.x0 + m && x <= r.x1 - m); };
 /**
@@ -162,6 +171,8 @@ function innerOk(pg: PartGrids, r: Run & { part: number }): boolean {
   const xs = midCols(r), up = r.y - STEP, down = r.y + 0.15 * CAT_U;
   const buried = xs.filter((x) => pg.gs.some((g, j) => j !== r.part && g.on(x, up) && g.on(x, down))).length;
   if (buried > xs.length / 2) return false;
+  // 움직이는 도형이 그 면에 얹혀 있으면(바로 위를 절반 넘게 덮는다) 자리가 아니다 — 닿아 있어도 등받이(뒤)로 보지 않는다
+  if (xs.filter((x) => pg.gs.some((g, j) => pg.moving[j] && g.on(x, up))).length > xs.length / 2) return false;
   const lid = (j: number) => { const b = pg.bottoms[j]; return j !== r.part && b !== null && b < r.y - 0.15 * CAT_U && b >= r.y - 0.75 * CAT_U; };
   const lidded = xs.filter((x) => pg.gs.some((g, j) => lid(j) && g.on(x, pg.bottoms[j]!))).length;
   return lidded <= xs.length / 2 || juts(pg, r);
@@ -179,12 +190,13 @@ function closest<R extends Run>(runs: R[], y: number, x0: number, x1: number): R
 }
 const perchUse = (r: Run, soft?: boolean): FurnUse => ({ u: "perch", y: r.y, x0: r.x0 + 0.5, x1: r.x1 - 0.5, ...(soft ? { soft: true as const } : {}) });
 
-function perch(g: Grid, pg: () => PartGrids, raw: Record<string, unknown>): FurnUse | null {
+/** g = 온 윤곽(지붕을 본다), gs = 안 움직이는 도형의 윤곽(면을 찾는다) */
+function perch(g: Grid, gs: Grid, pg: () => PartGrids, raw: Record<string, unknown>): FurnUse | null {
   const y = num(raw.y), a = num(raw.x0), b = num(raw.x1);
   if (y === null || a === null || b === null) return null;
   const x0 = Math.min(a, b), x1 = Math.max(a, b), soft = raw.soft === true;
   // 윤곽 맨 윗선의 면(지금처럼)부터, 아니면 안쪽 자리(도형 윗변)
-  const outer = closest(flatRuns(g), y, x0, x1);
+  const outer = closest(flatRuns(gs), y, x0, x1);
   if (outer && perchOk(g, outer)) return perchUse(outer, soft);
   const p = pg(), inner = closest(partTops(p).filter((r) => innerOk(p, r)), y, x0, x1);
   return inner ? perchUse(inner, soft) : null;
@@ -208,7 +220,8 @@ export function seatIfNone<T extends { shape: GiftShape; uses: FurnUse[] }>(c: T
 
 function inside(parts: GiftPart[], raw: Record<string, unknown>): FurnUse | null {
   const a = num(raw.x0), b = num(raw.x1), rim0 = num(raw.rim);
-  const front = Array.isArray(raw.front) ? [...new Set(raw.front.filter((i): i is number => Number.isInteger(i) && i >= 0 && i < parts.length))].sort((x, y) => x - y) : [];
+  // 앞 겹: 있는 도형 번호만, 움직이는 도형은 뺀다(고양이 앞에서 돌거나 흔들리면 이상하다)
+  const front = Array.isArray(raw.front) ? [...new Set(raw.front.filter((i): i is number => Number.isInteger(i) && i >= 0 && i < parts.length && !parts[i].mv))].sort((x, y) => x - y) : [];
   if (a === null || b === null || rim0 === null || !front.length) return null;
   const fg = grid(front.map((i) => parts[i]));
   const x0 = Math.min(a, b), x1 = Math.max(a, b);
@@ -271,8 +284,9 @@ function bat(g: Grid, raw: Record<string, unknown>): FurnUse | null {
  * 바닥에서 뜬 모양은 바닥까지 내리고, 높이 MAX_H 를 넘으면 통째로 줄인다(쓰임새 좌표도 같이 — 줄인 뒤 다시 본다).
  */
 export function checkFurniture(rawShape: unknown, rawUses: unknown): { shape: GiftShape; uses: FurnUse[] } | null {
-  const v = validateShape(rawShape);
-  if (v === DEFAULT_SHAPE) return null; // 쓸 만한 도형이 없었다
+  const v0 = validateShape(rawShape);
+  if (v0 === DEFAULT_SHAPE) return null; // 쓸 만한 도형이 없었다
+  const { run: _noRun, ...v } = v0; // 혼자 달리기는 물건만 — 가구는 칸에 붙어 있다
   const g0 = grid(v.parts);
   const filled = g0.ys.filter((y) => g0.xs.some((x) => g0.on(x, y)));
   if (!filled.length) return null;
@@ -282,6 +296,7 @@ export function checkFurniture(rawShape: unknown, rawUses: unknown): { shape: Gi
   const k = h > MAX_H ? MAX_H / h : 1, dy = -bottom * k; // 바닥까지 내리고(맨 아래 = 0), 높으면 줄인다
   const shape: GiftShape = k === 1 && !dy ? v : { ...v, parts: moveParts(v.parts, k, dy) };
   const g = k === 1 && !dy ? g0 : grid(shape.parts);
+  const gs = shape.parts.some((p) => p.mv) ? grid(still(shape.parts)) : g; // 고양이가 몸을 싣는 자리는 안 움직이는 도형에만
   const T = (n: unknown) => (num(n) === null ? n : r2((n as number) * k + dy)), X = (n: unknown) => (num(n) === null ? n : r2((n as number) * k));
   const uses: FurnUse[] = [];
   let pg: PartGrids | null = null;
@@ -290,9 +305,9 @@ export function checkFurniture(rawShape: unknown, rawUses: unknown): { shape: Gi
     if (uses.length >= MAX_USES || !raw || typeof raw !== "object") continue;
     const r = raw as Record<string, unknown>, moved = { ...r, x0: X(r.x0), x1: X(r.x1), x: X(r.x), y: T(r.y), rim: T(r.rim) };
     let u: FurnUse | null = null;
-    if (r.u === "perch") u = perch(g, parts, moved);
+    if (r.u === "perch") u = perch(g, gs, parts, moved);
     else if (r.u === "inside" && !uses.some((o) => o.u === "inside")) u = inside(shape.parts, moved);
-    else if (r.u === "scratch" && !uses.some((o) => o.u === "scratch" && o.side === r.side)) u = scratch(g, moved);
+    else if (r.u === "scratch" && !uses.some((o) => o.u === "scratch" && o.side === r.side)) u = scratch(gs, moved);
     else if (r.u === "bat" && !uses.some((o) => o.u === "bat")) u = bat(g, moved);
     // 올라앉는 면은 높이가 다른 것만 여럿(같은 면을 두 번 짚었으면 하나)
     if (u?.u === "perch" && uses.some((o) => o.u === "perch" && Math.abs(o.y - (u as { y: number }).y) < 0.25 * CAT_U)) u = null;

@@ -86,10 +86,18 @@ describe("계획: 층과 우선순위(설계 §5.2)", () => {
     expect(deriveNeko(i, DEEP_SLEEP_MS).plan).toMatchObject({ layer: "sleep", pose: "lie" });
   });
 
-  it("배고픔 낮음은 힘없음·배고픔, 놀이 낮음은 심심(졸림과 다름)", () => {
+  it("배고픔 낮음은 힘없음·배고픔. 놀이가 낮기만 해서는 엎드리지 않는다(혼자 논다)", () => {
     expect(deriveNeko(input({ needs: { hunger: 5, play: 60 } }), 1000).plan).toMatchObject({ layer: "weak", pose: "loaf", mood: "idle" });
     expect(deriveNeko(input({ needs: { hunger: 25, play: 60 } }), 1000).plan).toMatchObject({ layer: "hungry", pose: "sit", activity: "hungry" });
-    expect(deriveNeko(input({ needs: { hunger: 80, play: 10 } }), 1000).plan).toMatchObject({ layer: "bored", pose: "loaf" });
+    expect(deriveNeko(input({ needs: { hunger: 80, play: 10 } }), 1000).plan.layer).toBe("base");
+  });
+
+  it("삐짐: 구석(걸어간다)·가구 안, 혼자 놀기보다 위·잠보다 아래, 놀아주기에 바로 응하지 않는다", () => {
+    expect(deriveNeko(input({ sulk: { since: 5, where: "sulk" } }), 1000).plan).toMatchObject({ layer: "sulk", activity: "sulk", wander: true, instance: "sulk:5" });
+    expect(deriveNeko(input({ sulk: { since: 5, where: "box" } }), 1000).plan).toMatchObject({ layer: "sulk", activity: "box", wander: false });
+    expect(layer(input({ sulk: { since: 5, where: "sulk" }, box: { since: 0, kind: "yarn" } }))).toBe("sulk");
+    expect(layer(input({ sulk: { since: 5, where: "sulk" }, playCue: { at: 900, kind: "yarn" } }))).toBe("sulk");
+    expect(deriveNeko(input({ sulk: { since: 5, where: "sulk" } }), DEEP_SLEEP_MS).plan.layer).toBe("sleep");
   });
 
   it("신남(상자·털실·나비)은 쉬는 중에만", () => {

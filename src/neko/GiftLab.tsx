@@ -48,7 +48,7 @@ export function GiftLab() {
       <form className="gift-lab__form" onSubmit={(e) => { e.preventDefault(); void run(); }}>
         <input
           className="settings-input" value={name} onChange={(e) => setName(e.target.value)}
-          placeholder="그려 볼 물건 (예: 솔방울, 깃털, 유리구슬)" aria-label="그려 볼 물건"
+          placeholder="그려 볼 물건" aria-label="그려 볼 물건"
         />
         <label className="settings-section__desc"><input type="checkbox" checked={asFurniture} onChange={(e) => setAsFurniture(e.target.checked)} /> 가구로</label>
         <button type="submit" className="settings-btn" disabled={busy || !name.trim()}>{busy ? "그리는 중" : "그려 보기"}</button>

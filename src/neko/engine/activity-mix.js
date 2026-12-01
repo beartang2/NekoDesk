@@ -86,6 +86,8 @@ export const MIX = {
   tower: act("body move paws head tail", "move", "", { ...solo(fill(-15, 30)), ...maxMs(90000) }), // 하네스 3~6번 옮기기 최대 74초
   // 쳐다보기: 애정이 낮을 때(사용자 확정). 앉아서 사용자 쪽을 보며 천천히 눈을 깜빡인다
   gaze: act("body head tail", "sit", "", solo(fill(0, 0, 0, 8))),
+  // 삐짐(감독만, 혼자 놀기 후보 아님): 구석까지 걸어가 벽 보고 엎드린다. 젖힌 귀는 얹음 — 음악이 나오면 헤드폰이 이긴다
+  sulk: act("body move paws head tail", "move"),
   // 기본 상태: 활동이 없을 때 고양이가 하는 일. 잡힘·점프 같은 잠깐 상태는 서기로 본다
   "base:stand": { hold: ["body", "move"], ride: ["head", "ears", "tail"], stance: "move" },
   "base:sit": { hold: ["body"], ride: ["head", "ears", "tail"], stance: "sit" },

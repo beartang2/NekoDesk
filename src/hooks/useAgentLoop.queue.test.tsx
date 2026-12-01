@@ -202,3 +202,37 @@ describe("일하는 사이 보낸 말", () => {
     expect(loopInputs).toEqual(["첫 질문", "기다리던 말"]);
   });
 });
+
+describe("답 도중 예외", () => {
+  it("루프가 예외로 빠져나가도 '답하는 중'이 꺼진다", async () => {
+    scripts.push(async function* () {
+      yield { type: "streaming_token", token: "가다가" };
+      throw new Error("끊김");
+    });
+    const { result } = renderHook(() => useAgentPool());
+    await act(async () => { await result.current.sendMessage("s", "질문").catch(() => {}); });
+    expect(result.current.isRunning("s")).toBe(false);
+  });
+
+  it("그새 새 요청이 시작됐으면 그 요청의 '답하는 중'은 안 끈다", async () => {
+    const fail = gate(), keep = gate();
+    scripts.push(async function* () {
+      await fail.opened;
+      throw new Error("끊김");
+    });
+    scripts.push(async function* () {
+      await keep.opened;
+      yield { type: "done", answer: "새 답", steps: [] };
+    });
+    const { result } = renderHook(() => useAgentPool());
+    let first!: Promise<void>;
+    act(() => { first = result.current.sendMessage("s", "첫 질문").catch(() => {}); });
+    act(() => result.current.stop("s"));
+    let second!: Promise<void>;
+    await act(async () => { second = result.current.sendMessage("s", "새 질문"); });
+    await act(async () => { fail.open(); await first; });
+    expect(result.current.isRunning("s")).toBe(true);
+    await act(async () => { keep.open(); await second; });
+    expect(result.current.isRunning("s")).toBe(false);
+  });
+});

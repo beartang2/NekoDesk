@@ -151,3 +151,50 @@ describe("이미 물어온 가구(결정 A)", () => {
     expect(oldFurnitureAsFree(lamp as never, "lamp")!.uses).toEqual([]);
   });
 });
+
+describe("움직이는 도형(mv)이 있는 가구", () => {
+  const mv = <T extends object>(p: T, kind: string, ax?: number, ay?: number) => ({ ...p, mv: kind, ...(ax === undefined ? {} : { ax, ay }) });
+  it("가구 모양에서도 움직임을 받는다: 잘못된 값은 버리고 도형은 남긴다. 내리고 줄일 땐 축도 같이 옮긴다", () => {
+    const r = checkFurniture({ parts: [...TABLE.parts, mv(rr(6, -15, 6, 1), "spin", 6, -15), mv(rr(-6, -13, 4, 2), "fly")] }, [])!;
+    expect(r.shape.parts[3]).toMatchObject({ mv: "spin", ax: 6, ay: -15 });
+    expect(r.shape.parts[4]).not.toHaveProperty("mv");
+    expect(r.shape.parts).toHaveLength(5);
+    // 바닥에서 2칸 뜬 채 고양이 2배(24칸)를 넘는 모양(높이 30): 0.8배로 줄이고 내린다 — 축도 같은 비율·같은 만큼
+    const tall = checkFurniture({ parts: [rr(0, -17, 4, 30), mv(rr(0, -31, 10, 2), "spin", 0, -31)] }, [])!;
+    const [post, fan] = tall.shape.parts as { y: number; h: number; ax?: number; ay?: number }[];
+    expect(post.h).toBeCloseTo(24, 1);
+    expect(fan.y).not.toBe(-31);
+    expect(fan.ax).toBe(0);
+    expect(fan.ay).toBeCloseTo(fan.y, 5); // 축이 도형 가운데 그대로
+    expect(checkFurniture(tall.shape, [])!.shape).toEqual(tall.shape); // 다시 넣어도 그대로
+  });
+  it("올라앉는 면은 안 움직이는 도형에만: 움직이는 판 위는 버리고, 그 밑의 가만한 면도 판이 지붕처럼 덮으면 버린다. 딴 데서 움직이면 그대로", () => {
+    // 상판 위에 통통 뛰는 판(윗면 −13)이 얹혀 있다
+    const lid = { parts: [...TABLE.parts, mv(rr(0, -12, 24, 2), "bob")] };
+    expect(checkFurniture(lid, [{ u: "perch", y: -13, x0: -8, x1: 8 }])!.uses).toEqual([]);
+    expect(checkFurniture(lid, [{ u: "perch", y: -11, x0: -8, x1: 8 }])!.uses).toEqual([]);
+    // 움직이는 것이 옆 기둥 끝에 매달려 있으면 상판은 그대로 자리다
+    const side = { parts: [...TABLE.parts, rr(14, -9, 1, 18), mv({ t: "circle", x: 14, y: -19, r: 1.5, c }, "swing", 14, -18)] };
+    expect(checkFurniture(side, [{ u: "perch", y: -11, x0: -8, x1: 8 }])!.uses).toMatchObject([{ u: "perch", y: -11 }]);
+    // 자리를 못 받은 가구에 코드가 붙일 때도(seatIfNone) 움직이는 판의 윗변은 안 쓴다
+    const only = seatIfNone(checkFurniture({ parts: [rr(-10, -6, 2, 12), rr(10, -6, 2, 12), mv(rr(0, -12.5, 24, 1), "bob")] }, []));
+    expect(only!.uses.every((u) => u.u !== "perch" || u.y !== -13)).toBe(true);
+  });
+  it("숨는 입구의 앞 겹에서 움직이는 도형은 뺀다 — 앞 겹이 다 움직이면 숨기를 버린다. 긁는 옆면도 안 움직이는 도형에서만", () => {
+    const box = { parts: [rr(0, -6, 18, 12), rr(0, -4, 18, 8), mv(rr(0, -8.5, 4, 1), "bob")] };
+    expect(checkFurniture(box, [{ u: "inside", x0: -7, x1: 7, rim: -8, front: [1, 2] }])!.uses).toEqual([{ u: "inside", x0: -9, x1: 9, rim: -8, front: [1] }]);
+    const flap = { parts: [rr(0, -6, 18, 12), mv(rr(0, -4, 18, 8), "swing", 0, -8)] };
+    expect(checkFurniture(flap, [{ u: "inside", x0: -7, x1: 7, rim: -8, front: [1] }])!.uses).toEqual([]);
+    // 흔들리는 기둥은 긁지 않는다(옆의 낮은 받침뿐이라 옆면이 없다)
+    const post = { parts: [rr(2, -1, 16, 2), mv(rr(-6, -8, 4, 16), "swing", -6, 0)] };
+    expect(checkFurniture(post, [{ u: "scratch", side: "left" }])!.uses).toEqual([]);
+    expect(checkFurniture({ parts: [rr(2, -1, 16, 2), rr(-6, -8, 4, 16)] }, [{ u: "scratch", side: "left" }])!.uses).toMatchObject([{ u: "scratch" }]);
+  });
+  it("매달려 흔들리는 도형은 치기(bat)와 맞는다 — 그대로 받는다", () => {
+    const toy = { parts: [rr(-6, -8, 4, 16), rr(2, -1, 16, 2), rr(2, -16, 16, 2), mv({ t: "line", pts: [[8, -16], [8, -12]], w: 0.6, c }, "swing", 8, -16), mv({ t: "circle", x: 8, y: -11, r: 1.2, c: "red" }, "swing", 8, -16)] };
+    const r = checkFurniture(toy, [{ u: "bat", x: 8, y: -11 }])!;
+    expect(r.uses).toMatchObject([{ u: "bat" }]);
+    expect(r.shape.parts[4]).toMatchObject({ mv: "swing", ax: 8, ay: -16 });
+  });
+});
+

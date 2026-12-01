@@ -6,6 +6,7 @@ import { clampScale, decorDims, decorK, hungSpot, normRot, spotOf, type DecorGeo
 import { stageS } from "./engine/stage-scale";
 import { cleanShownText } from "../lib/replyTags";
 import { useNekoStore, type NekoPlacement } from "./nekoStore";
+import { giftFeedback } from "../agent/gift-bias";
 
 /**
  * 선물함: 네코가 산책에서 주워 온 물건(설계 docs/neko-gifts.md §3·§4).
@@ -16,6 +17,7 @@ import { useNekoStore, type NekoPlacement } from "./nekoStore";
  */
 
 const KEY = "neko_gifts";
+const PLAY_FEEDBACK_MS = 6 * 3_600_000;
 export const MAX_GIFTS = 100;
 /**
  * 액자를 걸 높이(벽 v 비율). 마당은 벽이 없고 화면 전체 높이라 0.6 이면 화면 한가운데 손톱만 하게 떠 다른 창에
@@ -270,9 +272,12 @@ export const useNekoGifts = create<GiftStore>((set, get) => ({
     });
     set({ gifts });
     quiet(giftsApi.patch(id, { placed }));
+    // 선물함에서 처음 꺼내 놓으면 반응 하나(옮기기는 안 센다 — docs/neko-gifts.md §0)
+    if (placed && !gift.placed) giftFeedback(id, 1);
   },
   remove(id) {
     const gifts = get().gifts.filter((g) => g.id !== id);
+    if (gifts.length < get().gifts.length) giftFeedback(id, -1);
     set({ gifts });
     quiet(giftsApi.remove([id]));
   },
@@ -289,7 +294,10 @@ export const useNekoGifts = create<GiftStore>((set, get) => ({
     if (save) quiet(giftsApi.patch(id, { scale: k === 1 ? null : k }));
   },
   played(id, at) {
-    if (!get().gifts.some((g) => g.id === id)) return;
+    const was = get().gifts.find((g) => g.id === id);
+    if (!was) return;
+    // 갖고 논 것도 반응 하나 — 같은 선물은 6시간에 한 번만 센다(놀 때마다 쏟아지지 않게)
+    if (!was.lastPlayed || at - was.lastPlayed > PLAY_FEEDBACK_MS) giftFeedback(id, 1);
     const gifts = get().gifts.map((g) => (g.id === id ? { ...g, lastPlayed: at } : g));
     set({ gifts });
     quiet(giftsApi.patch(id, { lastPlayed: at }));

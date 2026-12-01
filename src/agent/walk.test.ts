@@ -24,6 +24,14 @@ vi.mock("./neko-mind", () => ({
   noteWonder: (...a: unknown[]) => wonder(...(a as [])),
   chooseAmong: (...a: unknown[]) => among(...(a as [])),
   touchMemories: () => {},
+  currentLean: () => ({ at: "", like: ["yarn"], tired: [] }),
+  ACT_LABEL: { yarn: "털실 공놀이" },
+}));
+// 후보 뽑기(무게)는 gift-bias.test 가 따로 본다. 여기선 줄 수 있는 것을 다 후보로 — 네코가 고른 것이 어떻게 가는지만
+const plan = vi.hoisted(() => ({ size: "small" as string }));
+vi.mock("./gift-bias", async (orig) => ({
+  ...(await orig<typeof import("./gift-bias")>()),
+  planGift: (_b: unknown, available: Record<string, boolean>) => ({ candidates: Object.keys(available).filter((k) => available[k]), size: plan.size }),
 }));
 vi.mock("./tool-registry", () => ({ getTool: () => ({ execute: vi.fn(async () => "맑음") }) }));
 // 가구 그리기(모양 + 쓰임새)는 furniture-draw·furnitureUses 가 따로 시험한다
@@ -35,11 +43,7 @@ vi.mock("../api/tauri", () => ({
 }));
 
 import { memoryApi } from "../api/tauri";
-import { giftWeights, rollGift, startWalkBrain, type GiftKind } from "./walk";
-
-const ALL: Record<GiftKind, boolean> = {
-  trinket: true, place: true, weather: true, link: true, memory: true, drawing: true, game: true, furniture: true,
-};
+import { startWalkBrain } from "./walk";
 const report = (params: Record<string, unknown>) => ({
   text: "", reasoning: "", toolCalls: [{ id: "r", name: "walk_report", params }],
 });
@@ -51,28 +55,6 @@ beforeEach(() => {
   topic.mockReset(); topic.mockResolvedValue(null);
   among.mockReset(); among.mockResolvedValue(null);
   wonder.mockClear();
-});
-
-describe("선물 굴리기", () => {
-  it("못 주는 종류는 0, 최근 5번에 나온 만큼 반씩 깎인다", () => {
-    const w = giftWeights({ ...ALL, place: false, drawing: false }, ["game", "trinket", "trinket"]);
-    expect(w.place).toBe(0);
-    expect(w.drawing).toBe(0);
-    expect(w.trinket).toBe(giftWeights(ALL, []).trinket / 4);
-    expect(w.game).toBe(giftWeights(ALL, []).game / 2);
-    // 5번보다 오래된 건 안 센다.
-    expect(giftWeights(ALL, ["game", "trinket", "trinket", "trinket", "trinket", "trinket"]).game).toBe(
-      giftWeights(ALL, []).game
-    );
-  });
-
-  it("주입한 난수로 무게 구간을 고른다", () => {
-    const w = { ...giftWeights(ALL, []), trinket: 1, place: 0, weather: 3, link: 0, memory: 0, drawing: 0, game: 0, furniture: 0 };
-    expect(rollGift(w, () => 0)).toBe("trinket");
-    expect(rollGift(w, () => 0.24)).toBe("trinket");
-    expect(rollGift(w, () => 0.26)).toBe("weather");
-    expect(rollGift(w, () => 0.999)).toBe("weather");
-  });
 });
 
 describe("산책 머리", () => {
@@ -144,12 +126,12 @@ describe("산책 머리", () => {
     completion.mockResolvedValueOnce(report({ learned: [], diary: "d", gift_title: "t", gift_body: "b", next_wonder: "다음엔 뭘 볼까" }));
     const r = await startWalkBrain({ places: [], here: null }).result;
     expect(r.gift?.kind).toBe("memory");
-    const offered = (among.mock.calls[0] as unknown[])[2] as { key: string }[];
+    const offered = (among.mock.calls[0] as unknown[])[1] as { key: string }[];
     expect(offered.map((c) => c.key)).not.toContain("place"); // 들른 곳이 없으면 보기에도 없다
     expect(wonder).not.toHaveBeenCalled();
   });
 
-  it("가구를 물어오면 선물함이 아니라 가구 탭으로(자유 가구: 그린 모양과 쓰임새), 7일 안에 물어왔으면 보기에서 빠진다", async () => {
+  it("가구를 물어오면 선물함이 아니라 가구 탭으로(자유 가구: 그린 모양과 쓰임새), 일주일 제한은 없다", async () => {
     const { useNekoFurniture } = await import("../neko/furniture");
     const rr = (x: number, y: number, w: number, h: number) => ({ t: "rrect", x, y, w, h, rad: 0, rot: 0, c: "brown" });
     const shape = { v: 1, parts: [rr(0, -10, 24, 2), rr(-10, -4.5, 2, 9), rr(10, -4.5, 2, 9)] };
@@ -166,14 +148,16 @@ describe("산책 머리", () => {
     expect(useNekoFurniture.getState().items.find((f) => f.title === "등나무 의자")).toMatchObject({
       kind: "free", body: "공원 벤치 옆에서 봤어", uses: [{ u: "perch", y: -11, x0: -11.5, x1: 11.5 }],
     });
-    // 최근 7일 안에 물어왔다 → 다음 산책의 보기엔 가구가 없다
+    // 봤다고 했으면 가져간 걸로 센다(가구 몫이 줄어든다)
     const { settingsApi } = await import("../api/tauri");
+    expect(vi.mocked(settingsApi.set).mock.calls.some(([k, v]) => k === "neko_gift_bias" && (v as string).includes('"furniture"'))).toBe(true);
+    // 오늘 물어왔어도 다음 산책에 또 줄 수 있다 — 얼마나 자주는 무게(gift-bias)가 정한다
     vi.mocked(settingsApi.get).mockImplementation(async (k: string) => (k === "neko_furniture" ? JSON.stringify({ v: 1, items: [{ id: "walk:a", kind: "sofa", found: new Date().toISOString().slice(0, 10), place: null }] }) : null));
     subagent.mockResolvedValueOnce("");
     completion.mockResolvedValueOnce(report({ learned: [], diary: "d", gift_title: "t", gift_body: "b" }));
     await startWalkBrain({ places: [], here: null }).result;
-    const offered = (among.mock.calls[among.mock.calls.length - 1] as unknown[])[2] as { key: string }[];
-    expect(offered.map((c) => c.key)).not.toContain("furniture");
+    const offered = (among.mock.calls[among.mock.calls.length - 1] as unknown[])[1] as { key: string }[];
+    expect(offered.map((c) => c.key)).toContain("furniture");
     vi.mocked(settingsApi.get).mockImplementation(async () => null);
   });
 
@@ -188,6 +172,29 @@ describe("산책 머리", () => {
     await new Promise((ok) => setTimeout(ok, 20));
     expect(useNekoGifts.getState().gifts.length).toBe(before + 1);
     expect(useNekoGifts.getState().gifts.some((g) => g.title === "작은 발판")).toBe(true);
+  });
+
+  it("가구로 정해졌는데 못 봤다고(이름을 비움) 하면 가구를 안 만들고, 선물 없이 일지만 — 가구 몫은 그대로 남는다", async () => {
+    const { useNekoFurniture } = await import("../neko/furniture");
+    const { useNekoGifts } = await import("../neko/gifts");
+    const { settingsApi } = await import("../api/tauri");
+    const furn = useNekoFurniture.getState().items.length, gifts = useNekoGifts.getState().gifts.length;
+    vi.mocked(settingsApi.set).mockClear();
+    furnish.mockClear();
+    among.mockResolvedValueOnce("furniture");
+    subagent.mockResolvedValueOnce("");
+    completion.mockResolvedValueOnce(report({ learned: [], diary: "골목을 걸었어.", gift_title: "", gift_body: "없음" }));
+    const r = await startWalkBrain({ places: [{ name: "은행나무 길", category: "MKPOICategoryPark", lat: 0, lon: 0 }], here: null }).result;
+    // 본 곳이 재료로 간다(예시 가구 없이)
+    expect(JSON.stringify(completion.mock.calls[completion.mock.calls.length - 1])).toContain("본 곳: 은행나무 길 (Park)");
+    expect(r.gift).toBeNull();
+    expect(r.content).toBe("골목을 걸었어.");
+    expect(furnish).not.toHaveBeenCalled();
+    await new Promise((ok) => setTimeout(ok, 20));
+    expect(useNekoFurniture.getState().items.length).toBe(furn);
+    expect(useNekoGifts.getState().gifts.length).toBe(gifts);
+    // 가져간 걸로 안 센다 — 쌓인 몫·최근 선물 기록을 안 고친다
+    expect(vi.mocked(settingsApi.set).mock.calls.some(([k]) => k === "neko_gift_bias" || k === "neko_gift_history")).toBe(false);
   });
 
   it("끝말잇기 선물은 첫 낱말을 구조(game_word)로 받아 앱이 보이고 대기로 연다 — 낱말이 아니면 안 연다(0.1.32)", async () => {
@@ -324,5 +331,38 @@ describe("산책 머리", () => {
     const brain = startWalkBrain({ places: [], here: null });
     brain.abort();
     await expect(brain.result).resolves.toMatchObject({ content: "산책 다녀왔어.", gift: null });
+  });
+});
+
+describe("선물 재료(docs/neko-gifts.md §0)", () => {
+  it("주운 것: 실제로 지나온 곳 하나와 최근 주워 온 이름(겹치지 않게), 코드가 정한 크기 뜻 — 그린 뒤 크기는 그 값으로 덮는다", async () => {
+    const { useNekoGifts } = await import("../neko/gifts");
+    const { settingsApi } = await import("../api/tauri");
+    useNekoGifts.setState({ gifts: [{ id: "old", at: "2026-11-30T00:00:00Z", title: "은빛 단추", body: "", shape: null } as never] });
+    plan.size = "large";
+    among.mockResolvedValueOnce("trinket");
+    subagent.mockResolvedValueOnce("");
+    completion.mockResolvedValueOnce(report({ learned: [], diary: "d", gift_title: "돌멩이", gift_body: "b" }));
+    completion.mockResolvedValueOnce({ text: "", reasoning: "", toolCalls: [{ id: "d", name: "gift_draw", params: {
+      gift_size: "small", gift_shape: { parts: [{ t: "circle", x: 0, y: -6, r: 6, c: "gray" }] },
+    } }] });
+    const r = await startWalkBrain({ places: [{ name: "작은 공원", category: "MKPOICategoryPark", lat: 0, lon: 0 }], here: null, before: { play: 20 } }).result;
+    const sent = JSON.stringify(completion.mock.calls[0][0]);
+    expect(sent).toContain("주운 곳: 작은 공원 (Park)");
+    expect(sent).toContain("최근 주워 온 것(겹치지 않게): 은빛 단추");
+    expect(sent).toContain("크기: 큰 것 — 손바닥보다 크지만 고양이보다 작은 크기");
+    expect(sent).not.toMatch(/예:|예를 들/);
+    expect(r.gift).toMatchObject({ kind: "trinket", size: "large" });
+    // 네코가 고를 때 본 재료: 요즘 기울기·놀이 게이지
+    const extra = ((among.mock.calls[0] as unknown[])[2] as string[]).join("\n");
+    expect(extra).toContain("털실 공놀이");
+    expect(extra).toContain("놀이 게이지: 20");
+    // 무게에 적는다: 나온 종류·크기와 선물 id(사용자 반응을 셀 수 있게)
+    await vi.waitFor(() => expect(vi.mocked(settingsApi.set).mock.calls.some(([k]) => k === "neko_gift_bias")).toBe(true));
+    const bias = JSON.parse(vi.mocked(settingsApi.set).mock.calls.filter(([k]) => k === "neko_gift_bias").pop()![1] as string);
+    expect(Object.values(bias.origin)).toContainEqual({ kind: "trinket", size: "large" });
+    await vi.waitFor(() => expect(useNekoGifts.getState().gifts.find((g) => g.title === "돌멩이")?.size).toBe("large"));
+    expect(bias.origin[useNekoGifts.getState().gifts.find((g) => g.title === "돌멩이")!.id]).toBeTruthy();
+    plan.size = "small";
   });
 });

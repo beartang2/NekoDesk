@@ -324,6 +324,26 @@ describe("액자만 벽에 건다(0.1.24)", () => {
   });
 });
 
+describe("움직이는 물건(도형의 mv)", () => {
+  it("넣고·놓고·갖고 놀고·다시 불러와도 움직임 칸이 남는다 — 자리·놀이는 그 칸만 바꾸고 모양은 다시 쓰지 않는다", async () => {
+    const moving = { parts: [{ t: "circle", x: 0, y: -8, r: 6, c: "red" }, { t: "rrect", x: 0, y: -18, w: 8, h: 2, rad: 0, rot: 0, c: "blue", mv: "spin", ax: 0, ay: -18 }, { t: "dot", x: 2, y: -6, r: 1, c: "white", mv: "nope" }] };
+    useNekoGifts.getState().add({ id: "m", title: "t", body: "", shape: moving });
+    useNekoGifts.getState().place("m", { surface: "floor", u: 0.4 }, "dock");
+    useNekoGifts.getState().played("m", 5);
+    await Promise.resolve();
+    const stored = () => (dbGifts()[0].shape as { parts: Record<string, unknown>[] }).parts;
+    expect(stored()[1]).toMatchObject({ mv: "spin", ax: 0, ay: -18 });
+    expect(stored()[2]).not.toHaveProperty("mv"); // 잘못된 움직임은 버리고 도형은 남긴다
+    const { giftsApi } = await import("../api/tauri");
+    for (const call of vi.mocked(giftsApi.patch).mock.calls.filter((c) => c[0] === "m")) expect(call[1]).not.toHaveProperty("shape");
+    useNekoGifts.setState({ gifts: [], loaded: false });
+    await useNekoGifts.getState().load();
+    expect(useNekoGifts.getState().gifts[0].shape.parts[1]).toMatchObject({ mv: "spin", ax: 0, ay: -18 });
+    const { decorItems } = await import("./gifts");
+    expect(decorItems(useNekoGifts.getState().gifts, "dock")[0].shape.parts[1]).toMatchObject({ mv: "spin" }); // 엔진·선물 창에도 그대로
+  });
+});
+
 describe("선물 글의 모델 태그(사용자: 설명 끝에 [[PET_STATE:happy]] 가 보였다)", () => {
   it("넣을 때 이름·설명의 감정·생각 태그를 떼고 끝을 다듬어 저장한다", () => {
     const { add } = useNekoGifts.getState();

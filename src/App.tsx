@@ -22,6 +22,7 @@ import LatticeLoader from "./components/LatticeLoader";
 import { Attachments } from "./components/Attachments";
 import { PlanChecklist } from "./components/PlanChecklist";
 import { ChatEmptyState } from "./components/ChatEmptyState";
+import { SessionMark, TypingDots, runningElsewhere } from "./components/SessionMark";
 import { NekoBootCat } from "./neko/NekoPortrait";
 import { NekoSlot } from "./neko/NekoSlot";
 import { RoomBackdrop } from "./neko/NekoRoom";
@@ -87,6 +88,7 @@ import type {
 import { fetchLoadedModel, summarizeConversation } from "./agent/llm-client";
 import { activateProfile, isClaudeProfile, loadProfiles, probe, profileUrl, saveProfiles } from "./stores/modelProfiles";
 import { listen } from "@tauri-apps/api/event";
+import { waitBootGrown } from "./lib/bootSplash";
 import { useNekoScreen } from "./neko/remoteNeko";
 import { useDevTools } from "./neko/devTools";
 import { buildQuickPrompt, QUICK_ASK_EVENT, type QuickAskPayload } from "./lib/quick-ask";
@@ -240,9 +242,12 @@ function TitleBar({
   rightPanelVisible,
   onToggleRightPanel,
   onSessions,
+  busyElsewhere = false,
 }: {
   /** 폰: 제목을 누르면 대화 목록이 열린다(사이드바가 따로 없다). */
   onSessions?: () => void;
+  /** 폰: 열린 대화 말고 다른 대화가 답하는 중 — 서랍 버튼에 작은 점 셋 */
+  busyElsewhere?: boolean;
   sessionTitle: string;
   onSettings: () => void;
   themePref: ThemePref;
@@ -262,7 +267,9 @@ function TitleBar({
       <span className="titlebar__name">NekoDesk</span>
       <span className="titlebar__sep">/</span>
       {onSessions ? (
-        <button type="button" className="titlebar__session titlebar__session--btn" onClick={onSessions}>{sessionTitle || "대화 목록"} ▾</button>
+        <button type="button" className="titlebar__session titlebar__session--btn" onClick={onSessions}>
+          <span className="titlebar__session-text">{sessionTitle || "대화 목록"}</span> ▾{busyElsewhere && <TypingDots small />}
+        </button>
       ) : (
         <span className="titlebar__session">{sessionTitle}</span>
       )}
@@ -288,11 +295,13 @@ function TitleBar({
 
 /**
  * 켤 때 잠깐 보이는 부팅 화면. 창은 작게 뜨고(tauri.conf), 네코가 졸다가 기지개를 켠 뒤
- * window_boot_done 이 창을 본 크기로 부드럽게 키운다. 다 커지면 걷힌다.
+ * window_boot_done 이 창을 기본 크기로 부드럽게 키운다. 창이 다 커진 뒤에만 걷힌다(lib/bootSplash).
  */
 const BOOT_MS = 1400;
-/** 창 키우기(보통 0.6초)를 이만큼만 기다리고 걷는다. 못 키워도 최소 크기는 Rust 가 따로 건다 */
-const BOOT_GROW_WAIT_MS = 4000;
+/** 부팅 단계를 Rust 로그에 남긴다(맥·데스크톱). 화면에는 안 보인다 */
+const bootStep = (step: string) => {
+  if (!IS_PHONE) void invoke("boot_step", { step, at: Math.round(performance.now()) }).catch(() => {});
+};
 
 function BootSplash() {
   const nekoName = useSettingsStore(nekoNameOf);
@@ -301,10 +310,13 @@ function BootSplash() {
 
   useEffect(() => {
     if (!animDone) return;
-    const wait = new Promise((r) => setTimeout(r, BOOT_GROW_WAIT_MS));
-    Promise.race([document.fonts.ready.then(() => invoke("window_boot_done")), wait])
-      .catch(() => {}) // 브라우저(vite 만 띄운 경우)엔 창이 없다. 그냥 걷는다.
-      .finally(() => setPhase("leaving"));
+    bootStep("애니메이션 끝");
+    void waitBootGrown({
+      fontsReady: document.fonts.ready,
+      grow: () => invoke("window_boot_done"),
+      onGrown: (cb) => listen("boot-grown", cb),
+      step: bootStep,
+    }).then(() => setPhase("leaving"));
   }, [animDone]);
 
   if (phase === "gone") return null;
@@ -387,10 +399,8 @@ function Sidebar({
             onClick={() => onSelect(s.id)}
           >
             <span className="session-item__title">{s.title}</span>
-            {/* 열린 대화는 채팅 화면에 진행 표시가 있어 목록엔 안 띄운다 */}
-            {s.id !== activeId && isRunning(s.id) ? (
-              <span className="session-item__unread session-item__unread--running" role="img" aria-label="답하는 중" title="답하는 중" />
-            ) : s.unread && <span className="session-item__unread" role="img" aria-label="새 답" title="새 답" />}
+            {/* 답하는 중이면 열린 대화에도 띄운다 — 어디서 답하는지 목록에서 바로 보이게 */}
+            <SessionMark running={isRunning(s.id)} unread={!!s.unread} />
             <span className="session-item__date">{s.date}</span>
             <button
               className="session-item__delete"
@@ -2311,6 +2321,7 @@ export default function App() {
         rightPanelVisible={rightPanelVisible}
         onToggleRightPanel={() => setRightPanelVisible((v) => !v)}
         onSessions={IS_PHONE ? drawer.toggle : undefined}
+        busyElsewhere={IS_PHONE && runningElsewhere(sessions.map((s) => s.id), activeId, pool.isRunning)}
       />
       {menuMounted && (
         <MenuModal

@@ -74,7 +74,9 @@ export type NekoActivity =
   // 창 탐험(캣타워, 화면 모드)
   | "tower"
   // 쳐다보기: 애정이 낮을 때(docs/neko-activity-mix.md §2.3)
-  | "gaze";
+  | "gaze"
+  // 삐짐: 구석으로 가서 벽 보고 엎드리기(감독, docs/neko-activity-mix.md §2.9)
+  | "sulk";
 
 /** 선물 노는 방식. 없으면 엔진이 모양으로 짐작한다 */
 export type NekoGiftPlay = "roll" | "bat" | "sniff" | "sit_on" | "carry"
@@ -89,6 +91,8 @@ export interface NekoEvents {
   pet: void;
   /** 탭으로 쓰다듬었지만 너무 만져 짜증 남(놀이 게이지를 올리지 않는다) */
   annoyed: void;
+  /** 삐진 동안(setSulk) 쓰다듬었다 — 탭·문지르기 모두. 고개만 돌렸다(감독이 풀릴 때까지 센다) */
+  sulkPet: void;
   nyang: void;
   grab: void;
   drop: void;
@@ -190,6 +194,8 @@ export interface NekoController {
   react(kind: NekoReaction): boolean;
   /** energy: 숨은 게이지 기운(0–100). 30 아래면 선물 놀이가 움직이는 놀이 대신 곁에서 냄새 맡기·기대기 */
   setNeeds(n: { hunger?: number; play?: number; energy?: number }): void;
+  /** 삐짐: 그동안 쓰다듬기는 짜증 얼굴로 고개만 돌리고(react "pet" 은 false) sulkPet 을 알린다 */
+  setSulk(on: boolean): void;
   setWander(on: boolean): void;
   setRig(on: boolean): void;
 
@@ -275,7 +281,7 @@ export interface NekoController {
   /** 머리 원: 아치를 여는 자리이자 아치의 기준(머리 위 가운데에 편다) */
   readonly head: { x: number; y: number; r: number };
   /** 마당 선물 창에서 던진 것이 섰다: 던진 자리(from = 손을 놓은 x)나 선 자리가 고양이 가까우면 쫓아가 친다(play chase). 바닥 선물이고 가까울 때만 true */
-  chaseDecor(id: string, from?: number): boolean;
+  chaseDecor(id: string, from?: number, /** 혼자 달린 것(shape.run): 고양이가 볼 때(깨어 서 있고 한가할 때)만 쫓는다 */ self?: boolean): boolean;
   /**
    * 이 장소에 놓인 가구(칸 번호로, docs/neko-furniture.md §4). 자리·크기는 엔진이 무대가 바뀔 때마다 칸과 그림으로 다시 잰다.
    * 캣타워 발판·소파 쿠션은 올라앉는 면이 된다. on = 조명 켜짐(엔진이 바꾸면 lamp 사건)

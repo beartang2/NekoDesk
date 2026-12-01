@@ -3,7 +3,7 @@
  * 그림체는 선물과 같다(gift-shape drawShape: 선 없이 면, 위 밝게·아래 INK, 옅은 가장자리 그림자). 모양 좌표는 바닥 가운데가 (0,0),
  * 위가 음수인 칸 단위이고, 기준 키(고양이 키 100·S 단위)에 맞춰 키운다. 크기는 고양이를 따라 S 로 줄고 는다(폰 70% 도 그대로).
  */
-import { drawShape } from "./gift-shape.js";
+import { drawShape, edgeBlur } from "./gift-shape.js";
 
 /** 고양이 키(S 단위) — decor-draw CAT_H 와 같다 */
 const CAT = 100;
@@ -119,11 +119,15 @@ function freeExtent(shape) {
   let x0 = 0, x1 = 0, top = 0;
   for (const p of shape.parts) {
     let b;
-    if (p.t === "ellipse") { const s = Math.sin(p.rot || 0), c = Math.cos(p.rot || 0), ex = Math.hypot(p.rx * c, p.ry * s), ey = Math.hypot(p.rx * s, p.ry * c); b = [p.x - ex, p.y - ey, p.x + ex]; }
-    else if (p.t === "rrect") { const s = Math.abs(Math.sin(p.rot || 0)), c = Math.abs(Math.cos(p.rot || 0)), ex = (p.w / 2) * c + (p.h / 2) * s, ey = (p.w / 2) * s + (p.h / 2) * c; b = [p.x - ex, p.y - ey, p.x + ex]; }
-    else if (p.t === "circle" || p.t === "dot") b = [p.x - p.r, p.y - p.r, p.x + p.r];
-    else if (Array.isArray(p.pts) && p.pts.length) { const e = p.t === "line" ? (p.w || 0) / 2 : 0, xs = p.pts.map((q) => q[0]), ys = p.pts.map((q) => q[1]); b = [Math.min(...xs) - e, Math.min(...ys) - e, Math.max(...xs) + e]; }
+    if (p.t === "ellipse") { const s = Math.sin(p.rot || 0), c = Math.cos(p.rot || 0), ex = Math.hypot(p.rx * c, p.ry * s), ey = Math.hypot(p.rx * s, p.ry * c); b = [p.x - ex, p.y - ey, p.x + ex, p.y + ey]; }
+    else if (p.t === "rrect") { const s = Math.abs(Math.sin(p.rot || 0)), c = Math.abs(Math.cos(p.rot || 0)), ex = (p.w / 2) * c + (p.h / 2) * s, ey = (p.w / 2) * s + (p.h / 2) * c; b = [p.x - ex, p.y - ey, p.x + ex, p.y + ey]; }
+    else if (p.t === "circle" || p.t === "dot") b = [p.x - p.r, p.y - p.r, p.x + p.r, p.y + p.r];
+    else if (Array.isArray(p.pts) && p.pts.length) { const e = p.t === "line" ? (p.w || 0) / 2 : 0, xs = p.pts.map((q) => q[0]), ys = p.pts.map((q) => q[1]); b = [Math.min(...xs) - e, Math.min(...ys) - e, Math.max(...xs) + e, Math.max(...ys) + e]; }
     else continue;
+    if (p.mv === "spin" && Number.isFinite(p.ax) && Number.isFinite(p.ay)) { // 도는 도형: 축 둘레로 쓸고 지나가는 원
+      const r = Math.max(...[[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]].map(([x, y]) => Math.hypot(x - p.ax, y - p.ay)));
+      b = [p.ax - r, p.ay - r, p.ax + r];
+    }
     x0 = Math.min(x0, b[0]); top = Math.min(top, b[1]); x1 = Math.max(x1, b[2]);
   }
   return { x0, x1, h: Math.max(1, -top) };
@@ -205,13 +209,13 @@ const toneOf = (accent, k, dflt) => accentTone(accent, TONE[k][0], TONE[k][1]) |
 
 /**
  * 가구 하나를 (x, bottom) 에 그린다. S = 무대 배율.
- * o: on(조명 켜짐) · accent(포인트 색 #rrggbb — 캣타워 방석·캣휠 발바닥·소파 천·상자 테이프가 그 계열) · spin(캣휠 각, 라디안) · edge(가장자리 그림자 흐림 px, DPR 반영) ·
+ * o: on(조명 켜짐) · accent(포인트 색 #rrggbb — 캣타워 방석·캣휠 발바닥·소파 천·상자 테이프가 그 계열) · spin(캣휠 각, 라디안) ·
  *    layer("back"·"front"·"all" — 상자·캣휠은 두 겹(고양이가 안에 들면 그 사이에), 나머지는 back 이 전부·front 는 없음) ·
- *    slotW(칸 폭, 칸 맞춤) · shadow(바닥 그림자 색)
+ *    slotW(칸 폭, 칸 맞춤) · shadow(바닥 그림자 색) · t(자유 가구의 움직임 시각 — gift-shape motionNow, 없으면 멈춘 그림)
  */
 export function drawFurniture(g, kind, x, bottom, S, o = {}) {
   if (!FURNITURE_ART[kind] && kind !== "free") return;
-  const { u, w } = furnitureBox(kind, S, o.slotW, o.shape), layer = o.layer || "all", edge = o.edge ?? 4;
+  const box = furnitureBox(kind, S, o.slotW, o.shape), { u, w } = box, layer = o.layer || "all", edge = edgeBlur(g, Math.max(box.w, box.h)); // 가장자리 그림자: 그린 크기를 따른다
   if (kind === "free" && !u) return;
   const back = layer !== "front", front = layer !== "back";
   if (back && o.shadow !== null) { // 고양이와 같은 바닥 그림자
@@ -219,8 +223,8 @@ export function drawFurniture(g, kind, x, bottom, S, o = {}) {
     g.beginPath(); g.ellipse(x, bottom + S, w * 0.48, 2.6 * S, 0, 0, Math.PI * 2); g.fill(); g.restore();
   }
   if (kind === "free") { // 자유 가구: 그림 전체가 뒤 겹, 앞 겹은 숨기 입구 앞에 다시 그릴 도형(o.front 번호)만
-    if (back) drawShape(g, o.shape, x, bottom, u, edge);
-    if (front && layer === "front" && Array.isArray(o.front) && o.front.length) drawShape(g, { ...o.shape, parts: o.shape.parts.filter((_, i) => o.front.includes(i)) }, x, bottom, u, edge);
+    if (back) drawShape(g, o.shape, x, bottom, u, edge, o.t);
+    if (front && layer === "front" && Array.isArray(o.front) && o.front.length) drawShape(g, { ...o.shape, parts: o.shape.parts.filter((_, i) => o.front.includes(i)) }, x, bottom, u, edge, o.t);
     return;
   }
   if (kind === "box") {

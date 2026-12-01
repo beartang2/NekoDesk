@@ -102,3 +102,41 @@ it("기본 가구는 버리기가 없다", () => {
   render(<Harness />);
   expect(document.querySelectorAll(".neko-gifts__drop")).toHaveLength(0);
 });
+
+const FOUND = { id: "walk:a1", kind: "box", title: "등나무 의자", body: "골목 끝에서 물어 온 의자. 앉으면 삐걱거린다.", found: "2026-11-30", place: { at: "dock", slot: 1 } };
+
+it("가구 그림을 누르면 상세 카드: 설명 전체·물어 온 날·놓인 곳, 닫기. 기본 가구는 이름과 '기본 가구'만", async () => {
+  store.value = JSON.stringify({ v: 1, items: [FOUND] });
+  render(<Harness />);
+  await waitFor(() => expect(cell("등나무 의자")).toBeTruthy());
+  fireEvent.click(btn("등나무 의자", "등나무 의자 설명 보기"));
+  const card = within(screen.getByRole("dialog", { name: "등나무 의자" }));
+  expect(card.getByText(FOUND.body)).toBeTruthy();
+  expect(card.getByText("2026-11-30에 물어 옴 · 거실에 놓여 있음")).toBeTruthy();
+  expect(card.getByRole("button", { name: "버리기" })).toBeTruthy();
+  fireEvent.click(card.getByRole("button", { name: "닫기" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  fireEvent.click(btn("소파", "소파 설명 보기"));
+  const base = within(screen.getByRole("dialog", { name: "소파" }));
+  expect(base.getByText("기본 가구")).toBeTruthy();
+  expect(base.queryByRole("button", { name: "버리기" })).toBeNull();
+  expect(document.querySelector(".gift-info__body")).toBeNull();
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("상세 카드의 버리기 → 선물함의 확인 창 → 버리면 가구가 빠진다", async () => {
+  store.value = JSON.stringify({ v: 1, items: [FOUND] });
+  localStorage.setItem("nekodesk_giftbox_tab", "furniture");
+  const { NekoGiftPanel } = await import("./NekoGiftBox");
+  render(<NekoGiftPanel />);
+  await waitFor(() => expect(cell("등나무 의자")).toBeTruthy());
+  fireEvent.click(btn("등나무 의자", "등나무 의자 설명 보기"));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "등나무 의자" })).getByRole("button", { name: "버리기" }));
+  const ask = within(await screen.findByRole("alertdialog"));
+  expect(ask.getByText("'등나무 의자'를 버리시겠습니까?")).toBeTruthy();
+  expect(document.querySelector(".gift-info")).toBeNull(); // 카드는 닫히고 확인 창만
+  fireEvent.click(ask.getByRole("button", { name: "버리기" }));
+  await waitFor(() => expect(useNekoFurniture.getState().items.some((f) => f.id === "walk:a1")).toBe(false));
+});
