@@ -60,7 +60,7 @@ import { useSettingsStore } from "../stores/settingsStore";
 import { clearSessionRules, forgetAlwaysRule, remember, setAutoApprove } from "./permissions";
 import { getAllTools, getTool } from "./tool-registry";
 import { buildSkillIndex } from "./knowledge";
-import { COPY_LONG, COPY_MIN, articleOf, checkSources, copiedPlaces, signature, urlKey } from "./news";
+import { COPY_LONG, COPY_MIN, SOURCE_CHARS, articleOf, checkSources, copiedPlaces, reviewInput, signature, urlKey } from "./news";
 
 const A = "https://a.example.com/news/1";
 const B = "https://b.example.org/report";
@@ -128,9 +128,25 @@ describe("도구 목록(§10-5)", () => {
     const { readKnowledge } = await import("./knowledge");
     expect(readKnowledge("뉴스쓰기")?.content).not.toMatch(/https?:\/\/|예:|예시/);
   });
+
+  it("지식 문서가 깊이 다룰 것(원리·근거·한계)과 늘린 길이를 원칙으로 적는다", async () => {
+    const { readKnowledge } = await import("./knowledge");
+    const doc = readKnowledge("뉴스쓰기")?.content ?? "";
+    for (const must of ["원리·배경", "근거:", "한계·반론", "1500~4000자", "읽은 자료에 있는 것만"]) expect(doc).toContain(must);
+    expect(doc).not.toContain("600~2000자");
+  });
 });
 
 describe("news.publish 검증(§8)", () => {
+  it("검토에는 web.scrape 가 준 원문을 끝까지 싣는다 — 긴 자료 뒷부분의 원리·근거가 '출처에 없다'로 걸리지 않게", () => {
+    const tail = "뒷부분에만 있는 설명";
+    const content = `${"가".repeat(SOURCE_CHARS - tail.length)}${tail}넘친 글`;
+    expect(SOURCE_CHARS).toBe(20_000); // scrape.rs MAX_CHARS 와 같아야 한다
+    const text = reviewInput(articleOf(article([A, B])), new Map([[urlKey(A), { url: A, title: "긴 자료", content }]]));
+    expect(text).toContain(tail);
+    expect(text).not.toContain("넘친 글");
+  });
+
   it("읽은 두 사이트 출처로 검토를 통과하고 확인받으면 글 칸만 보낸다(§10-1) — 시험 모드는 없다", async () => {
     const events = await run([turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B], { tags: ["과학"] })])]);
     const [req] = sent("news_publish");

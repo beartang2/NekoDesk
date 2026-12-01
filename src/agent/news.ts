@@ -21,8 +21,8 @@ export interface NewsReviews {
 
 /** 한 요청에서 검토를 이만큼 통과하지 못하면 더 받지 않는다 */
 export const MAX_FAILED_REVIEWS = 5;
-/** 출처마다 검토에 싣는 원문 글자 수 상한 */
-const SOURCE_CHARS = 12_000;
+/** 출처마다 검토에 싣는 원문 글자 수 상한. web.scrape 가 주는 만큼(scrape.rs MAX_CHARS) — 글쓴 모델이 읽은 뒷부분의 원리·근거가 검토에서 "출처에 없다"로 걸리지 않게 */
+export const SOURCE_CHARS = 20_000;
 /** 서버가 받는 본문 길이 상한. 앱이 붙이는 서명까지 넣고 잰다 */
 const BODY_MAX = 20_000;
 /** 글자 겹침(§8-1): 출처 원문과 글자·숫자만 놓고 이만큼 연달아 같으면 겹친 곳 하나 */
