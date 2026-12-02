@@ -52,5 +52,9 @@ export function drawShape(ctx: CanvasRenderingContext2D, shape: GiftShape, x: nu
 export const MOVES: GiftMove[];
 /** 움직이는 도형이 하나라도 있나 */
 export function hasMotion(shape: unknown): boolean;
+/** 빛무리 원(칸, 바닥 기준). t 를 주면 빛을 내는 도형이 움직인 만큼 옮겨 간 자리, 없으면 멈춘 자리. 빛이 없으면 null */
+export function glowAt(shape: GiftShape, t?: number | null): { x: number; y: number; r: number } | null;
+/** 빛무리가 움직이는 동안 닿는 칸 [x0, y0, x1, y1](칸, 바닥 기준). 빛이 없으면 null */
+export function glowBox(shape: GiftShape): [number, number, number, number] | null;
 /** 움직임 시각(초, 벽시계 — 창이 달라도 같은 박자). 움직임 줄이기면 null */
 export function motionNow(): number | null;

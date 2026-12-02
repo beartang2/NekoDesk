@@ -182,3 +182,83 @@ describe("혼자 달리기(run)", () => {
   });
 });
 
+
+describe("움직이는 빛무리(glowAt·glowBox)", () => {
+  const rr = (x: number, y: number, w: number, h: number, c: string, o: object = {}) => ({ t: "rrect", x, y, w, h, rad: 1, rot: 0, c, ...o });
+  // 대(안 움직임) + 매달려 흔들리는 노란 갓: 빛은 갓을 따라간다
+  const hang = validateShape({ glow: "yellow", parts: [rr(0, -14, 2, 28, "brown"), { t: "circle", x: 6, y: -8, r: 4, c: "yellow.light", mv: "swing", ax: 6, ay: -26 }] });
+  const far = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+
+  it("멈춘 자리(t 없음)는 예전 그대로 모양 칸의 가운데, 안 움직이는 모양은 t 를 줘도 그대로", async () => {
+    const { glowAt, glowBox } = await import("./gift-shape.js");
+    const b = shapeBounds(hang);
+    expect(glowAt(hang)).toEqual({ x: (b.x0 + b.x1) / 2, y: -b.h / 2, r: Math.max(b.w, b.h) * 0.85 });
+    expect(glowAt(hang, null)).toEqual(glowAt(hang));
+    const still = validateShape({ glow: "yellow", parts: [rr(0, -14, 2, 28, "brown"), { t: "circle", x: 6, y: -8, r: 4, c: "yellow" }] });
+    for (const t of [0, 0.7, 3.3, 9]) expect(glowAt(still, t)).toEqual(glowAt(still));
+    expect(glowAt(validateShape({ parts: [rr(0, -5, 8, 8, "red", { mv: "bob" })] }), 1)).toBeNull(); // 빛이 없으면 없다
+    expect(glowBox(validateShape({ parts: [rr(0, -5, 8, 8, "red", { mv: "bob" })] }))).toBeNull();
+  });
+
+  it("빛을 내는 도형이 움직이면 그만큼 따라간다(같은 변환): 흔들기·돌기·통통", async () => {
+    const { glowAt } = await import("./gift-shape.js");
+    const rest = glowAt(hang)!;
+    // 흔들기(3초 주기, ±0.2 라디안): 0.75초에 한쪽 끝 — 갓 가운데(6, -8)가 축(6, -26) 둘레로 0.2 돌아간 만큼
+    const at = glowAt(hang, 0.75)!;
+    expect(at.x - rest.x).toBeCloseTo(-18 * Math.sin(0.2), 5); // 아래에 매달린 것이 +각으로 돌면 왼쪽으로
+    expect(at.y - rest.y).toBeCloseTo(18 * (Math.cos(0.2) - 1), 5);
+    expect(at.r).toBe(rest.r);
+    expect(glowAt(hang, 2.25)!.x - rest.x).toBeCloseTo(18 * Math.sin(0.2), 5); // 반대쪽 끝
+    expect(far(glowAt(hang, 0)!, rest)).toBeCloseTo(0, 9); // 가운데를 지날 땐 멈춘 자리
+    // 돌기(4초 주기): 축에서 떨어진 도형은 원을 그린다 — 반 바퀴(2초)면 축 반대편
+    const orbit = validateShape({ glow: "blue", parts: [rr(0, -10, 20, 20, "gray"), { t: "circle", x: 6, y: -10, r: 2, c: "blue", mv: "spin", ax: 0, ay: -10 }] });
+    expect(glowAt(orbit, 2)!.x - glowAt(orbit)!.x).toBeCloseTo(-12, 5);
+    expect(glowAt(orbit, 2)!.y - glowAt(orbit)!.y).toBeCloseTo(0, 5);
+    // 통통(2초 주기): 1초에 가장 높이(1.4칸)
+    const hop = validateShape({ glow: "pink", parts: [rr(0, -5, 8, 8, "pink", { mv: "bob" })] });
+    expect(glowAt(hop, 1)!.y - glowAt(hop)!.y).toBeCloseTo(-1.4, 5);
+    expect(glowAt(hop, 1)!.x).toBe(glowAt(hop)!.x);
+  });
+
+  it("어느 도형이 빛을 내는지: 빛 색인 움직이는 도형 > 빛 색인 도형이 안 움직이면 제자리 > 빛 색이 없으면 가장 큰 움직이는 도형", async () => {
+    const { glowAt } = await import("./gift-shape.js");
+    const moved = (raw: object, t: number) => { const s = validateShape(raw); return far(glowAt(s, t)!, glowAt(s)!); };
+    const bulb = { t: "circle", x: 0, y: -20, r: 4, c: "yellow" }, tassel = { t: "line", pts: [[8, -20], [8, -8]], w: 1, c: "red", mv: "swing" };
+    // 빛 색 전구는 안 움직이고 빨간 술만 흔들린다: 빛은 제자리
+    expect(moved({ glow: "yellow", parts: [rr(0, -8, 6, 16, "brown"), bulb, tassel] }, 0.75)).toBe(0);
+    // 빛 색 도형이 없다: 움직이는 것 가운데 큰 쪽(통통 뛰는 큰 네모)을 따른다
+    expect(moved({ glow: "yellow", parts: [rr(0, -8, 6, 16, "brown"), tassel, rr(-10, -6, 10, 10, "blue", { mv: "bob" })] }, 1)).toBeCloseTo(1.4, 5);
+    // 빛 색인 것이 둘 다 있으면 움직이는 쪽
+    expect(moved({ glow: "yellow", parts: [bulb, { ...bulb, x: 10, y: -6, c: "yellow.dark", mv: "bob" }] }, 1)).toBeCloseTo(1.4, 5);
+  });
+
+  it("drawShape 는 빛무리를 glowAt 자리에 그린다(t 없으면 멈춘 자리)", async () => {
+    const { glowAt } = await import("./gift-shape.js");
+    const at: number[][] = [];
+    const grad = { addColorStop: () => {} };
+    const ctx = new Proxy({} as Record<string, unknown>, {
+      get: (_, k: string) => (k === "createRadialGradient" ? (x: number, y: number) => { at.push([x, y]); return grad; } : k === "createLinearGradient" ? () => grad : () => {}),
+      set: () => true,
+    }) as unknown as CanvasRenderingContext2D;
+    drawShape(ctx, hang, 0, 0, 1);
+    drawShape(ctx, hang, 0, 0, 1, 0, null);
+    drawShape(ctx, hang, 0, 0, 1, 0, 0.75);
+    const rest = glowAt(hang)!, swung = glowAt(hang, 0.75)!;
+    expect(at).toEqual([[rest.x, rest.y], [rest.x, rest.y], [swung.x, swung.y]]);
+    expect(far(rest, swung)).toBeGreaterThan(3);
+  });
+
+  it("glowBox 는 한 바퀴 동안의 빛무리를 다 덮는다(그 칸만 다시 그려도 안 잘린다)", async () => {
+    const { glowAt, glowBox } = await import("./gift-shape.js");
+    const orbit = validateShape({ glow: "blue", parts: [rr(0, -10, 20, 20, "gray"), { t: "circle", x: 6, y: -10, r: 2, c: "blue", mv: "spin", ax: 0, ay: -10 }] });
+    const hop = validateShape({ glow: "pink", parts: [rr(0, -5, 8, 8, "pink", { mv: "bob" })] });
+    for (const s of [hang, orbit, hop]) {
+      const [x0, y0, x1, y1] = glowBox(s)!;
+      for (let t = 0; t < 12; t += 0.05) {
+        const g = glowAt(s, t)!;
+        expect(g.x - g.r).toBeGreaterThanOrEqual(x0 - 1e-9); expect(g.x + g.r).toBeLessThanOrEqual(x1 + 1e-9);
+        expect(g.y - g.r).toBeGreaterThanOrEqual(y0 - 1e-9); expect(g.y + g.r).toBeLessThanOrEqual(y1 + 1e-9);
+      }
+    }
+  });
+});

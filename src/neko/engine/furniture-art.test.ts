@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { FURNITURE_ART, accentTone, drawFurniture, furnitureBox, furnitureSurfaces, type FurnitureKind } from "./furniture-art.js";
+import { FURNITURE_ART, accentTone, drawFurniture, furnitureBox, furnitureDirty, furnitureSurfaces, type FurnitureKind } from "./furniture-art.js";
+import { glowAt, validateShape } from "./gift-shape.js";
 
 const kinds = Object.keys(FURNITURE_ART) as FurnitureKind[];
 
@@ -77,3 +78,40 @@ describe("자유 가구(kind free, docs/neko-furniture-free.md §7·§8)", () =>
   });
 });
 
+
+describe("움직이는 빛나는 자유 가구(docs/neko-furniture-free.md §10-1)", () => {
+  const rr = (x: number, y: number, w: number, h: number, c: string, o: object = {}) => ({ t: "rrect", x, y, w, h, rad: 1, rot: 0, c, ...o });
+  // 가는 대에 매달려 흔들리는 빛
+  const shape = validateShape({ glow: "yellow", parts: [rr(0, -14, 2, 28, "brown"), { t: "circle", x: 7, y: -8, r: 3, c: "yellow", mv: "swing", ax: 7, ay: -27 }] });
+  const S = 0.9, x = 300, floorY = 400;
+  const b = furnitureBox("free", S, 200, shape), box = { x: x - b.w / 2, y: floorY - b.h, w: b.w, h: b.h };
+
+  it("다시 그릴 칸(furnitureDirty)은 그린 칸과 한 바퀴 동안의 빛무리를 다 덮는다. 빛이 없으면 예전 여백", () => {
+    const d = furnitureDirty(box, x, floorY, b.u, shape);
+    for (let t = 0; t < 12; t += 0.1) {
+      const g = glowAt(shape, t)!;
+      expect(x + (g.x - g.r) * b.u).toBeGreaterThanOrEqual(d.x); expect(x + (g.x + g.r) * b.u).toBeLessThanOrEqual(d.x + d.w);
+      expect(floorY + (g.y - g.r) * b.u).toBeGreaterThanOrEqual(d.y); expect(floorY + (g.y + g.r) * b.u).toBeLessThanOrEqual(d.y + d.h);
+    }
+    const m = 0.3 * Math.max(box.w, box.h) + 10;
+    expect(furnitureDirty(box, x, floorY, b.u, { ...shape, glow: undefined })).toEqual({ x: box.x - m, y: box.y - m, w: box.w + 2 * m, h: box.h + 2 * m });
+    expect(d.x).toBeLessThanOrEqual(box.x - m); expect(d.w).toBeGreaterThan(box.w + 2 * m); // 가는 가구라 빛이 여백보다 넓다
+  });
+
+  it("그릴 때 빛무리는 그 시각 자리에(t 없으면 멈춘 자리), 앞 겹을 다시 그릴 땐 빛무리를 또 그리지 않는다", () => {
+    const at: number[][] = [];
+    const grad = { addColorStop: () => {} };
+    const g = new Proxy({} as Record<string, unknown>, {
+      get: (_, k: string) => (k === "createRadialGradient" ? (cx: number, cy: number) => { at.push([cx, cy]); return grad; }
+        : k === "createLinearGradient" ? () => grad : k === "getTransform" ? () => ({ a: 1, b: 0 }) : () => {}),
+      set: () => true,
+    }) as unknown as CanvasRenderingContext2D;
+    drawFurniture(g, "free", x, floorY, S, { slotW: 200, shape, layer: "all", shadow: null });
+    drawFurniture(g, "free", x, floorY, S, { slotW: 200, shape, layer: "all", shadow: null, t: 0.75 });
+    const rest = glowAt(shape)!, swung = glowAt(shape, 0.75)!;
+    expect(at).toEqual([[rest.x, rest.y], [swung.x, swung.y]]);
+    at.length = 0;
+    drawFurniture(g, "free", x, floorY, S, { slotW: 200, shape, layer: "front", front: [1], shadow: null, t: 0.75 });
+    expect(at).toEqual([]);
+  });
+});
