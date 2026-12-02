@@ -274,19 +274,19 @@ try {
     await p.close();
   }
 
-  // 9-f) 놓아 둔 선물 옮기기(docs/neko-gifts.md §4): 잡고 위로 끌면 벽에 걸리고, 자리가 바뀌어도 비율을 지키고, 우클릭하면 치워진다
+  // 9-f) 놓아 둔 선물 옮기기(docs/neko-gifts.md §4): 잡고 위로 끌어 가만히 들고 있으면(걸기 링) 벽에 걸리고, 자리가 바뀌어도 비율을 지키고, 우클릭하면 치워진다
   {
     const p = await open(`?w=320&h=240&scale=height&transparent=1`, { width: 1000, height: 600 }, 1);
     const r = await p.evaluate(() => {
       const n = window.__neko, cv = document.getElementById("stage"), rect = () => cv.getBoundingClientRect(), ev = [];
       n.on("decorMove", (e) => ev.push(["move", e])); n.on("decorMenu", (e) => ev.push(["menu", e]));
       n.setWander(false); n.cat.x = n.W * 0.8; n.step(60);
-      n.setDecor([{ id: "g", surface: "floor", u: 0.1, size: "small", scale: 0.5, frame: true, shape: { parts: [{ t: "circle", x: 0, y: -7, r: 7, c: "red" }] } }]); // 가장 작게(한 변 29), 액자(액자만 벽에 건다)
+      n.setDecor([{ id: "g", surface: "floor", u: 0.1, size: "small", scale: 0.5, frame: true, shape: { parts: [{ t: "circle", x: 0, y: -7, r: 7, c: "red" }] } }]); // 가장 작게(한 변 29)
       n.step(90); n.draw();
       const boxOf = () => { for (let y = 0; y < n.floorY; y += 2) for (let x = 0; x < n.W; x += 2) if (n.hitDecor(x, y)) return [x, y]; return null; };
       const at = boxOf(), R = rect(), fire = (type, x, y, extra = {}) => cv.dispatchEvent(new PointerEvent(type, { clientX: R.left + x, clientY: R.top + y, pointerId: 7, bubbles: true, button: extra.button ?? 0 }));
       const [x0, y0] = [at[0] + 4, at[1] + 4];
-      fire("pointerdown", x0, y0); fire("pointermove", x0 + 40, y0 - 90); fire("pointerup", x0 + 40, y0 - 90);
+      fire("pointerdown", x0, y0); fire("pointermove", x0 + 40, y0 - 90); n.step(130); fire("pointerup", x0 + 40, y0 - 90); // 1초 남짓 가만히: 링이 차서 걸린다
       const moved = ev[0] && ev[0][1];
       n.setDecor([{ id: "g", size: "small", scale: 0.5, frame: true, shape: { parts: [{ t: "circle", x: 0, y: -7, r: 7, c: "red" }] }, ...moved }]); n.step(60); n.draw();
       const hitBefore = !!boxOf();
@@ -298,7 +298,7 @@ try {
       const menuOk = !!mx && mx.id === "g" && Math.abs(mx.x - b2[0]) < 60 * n.S && mx.y < b2[1] + 4;
       return { moved, hitBefore, wallOk, menuOk, kept: !!boxOf(), span: Math.round(span) };
     });
-    check("놓아 둔 선물: 잡고 위로 끌면 벽에 걸린다(decorMove)", JSON.stringify(r.moved), !!r.moved && r.moved.surface === "wall" && r.moved.v > 0 && r.moved.v <= 1);
+    check("놓아 둔 선물: 잡고 위로 끌어 가만히 들고 있으면 벽에 걸린다(decorMove)", JSON.stringify(r.moved), !!r.moved && r.moved.surface === "wall" && r.moved.v > 0 && r.moved.v <= 1);
     check("놓아 둔 선물: 크기·자리가 바뀌어도 벽 자리에 있고, 우클릭하면 바로 치우지 않고 정리 버튼 자리를 알린다", `벽 ${r.wallOk} · 버튼 자리 ${r.menuOk} · 그대로 ${r.kept}`, r.hitBefore && r.wallOk && r.menuOk && r.kept);
     await p.close();
   }
@@ -1335,8 +1335,8 @@ try {
     await p.close();
   }
 
-  // 9-g) 액자만 벽에 건다(0.1.24, 사용자): 액자 아닌 물건을 벽 쪽에 끌어 놓으면 고양이를 던졌을 때처럼 떨어져 튕기고 바닥에
-  //      놓인다(decorMove 는 내려앉은 뒤 바닥 자리로 한 번). 액자는 벽에 그대로 걸린다
+  // 9-g) 벽 쪽에 끌어 가서 걸기 링이 차기 전에 놓으면 고양이를 던졌을 때처럼 떨어져 튕기고 바닥에 놓인다(decorMove 는 내려앉은 뒤
+  //      바닥 자리로 한 번). 액자도 같다(사용자: 거는 물건을 나누지 않는다 — 예전 0.1.24 엔 액자만 그 자리에 걸렸다)
   {
     const p = await open(`?w=680&h=300&scale=height&transparent=1`, { width: 1000, height: 600 });
     const r = await p.evaluate(async () => {
@@ -1360,8 +1360,8 @@ try {
       };
       return { plain: await drop(false), frame: await drop(true) };
     });
-    check("액자만 벽에: 액자 아닌 물건은 떨어져 바닥에(내려앉은 뒤 바닥 자리 한 번), 액자는 벽에 걸린다", JSON.stringify(r),
-      r.plain.right === 0 && r.plain.moves.join() === "floor" && r.plain.landedSec > 0.1 && r.frame.moves.join() === "wall");
+    check("벽 쪽에 바로 놓기: 떨어져 바닥에(내려앉은 뒤 바닥 자리 한 번) — 액자도", JSON.stringify(r),
+      r.plain.right === 0 && r.plain.moves.join() === "floor" && r.plain.landedSec > 0.1 && r.frame.right === 0 && r.frame.moves.join() === "floor");
     await p.close();
   }
 
@@ -2381,6 +2381,100 @@ try {
     check("창 크기 바꾸기: 달리던 물건이 바로 새 자리로(폭 비율·높이·속도)", `${r.sizes} · 비율 ${r.runU} · 높이 ${r.runUp} S · 속도 ×${r.runV}`, r.rolling && r.runU < 0.01 && r.runUp < 0.5 && Math.abs(r.runV - 1) < 0.02);
     check("창 크기 바꾸기: 낚싯대 줄·마우스 자리도 바로 새 자리로", `줄 ${r.rope0} S · 마우스 ${r.mouse} S`, r.rope0 < 0.5 && r.mouse < 0.5);
     check("창 크기 바꾸기: 다시 켠 뒤 저절로 움직이지 않는다", `고양이 ${r.cat} S${r.walked ? "(걸음)" : ""} · 줄 ${r.rope} S · 놓인 물건 ${r.still} S`, r.cat < 0.5 && !r.walked && r.rope < 1 && r.still < 0.5);
+    await p.close();
+  }
+
+  // 15) 벽에 걸기(사용자: 물건을 들고 벽의 한 자리에서 잠깐 가만히 있으면 링이 차고, 다 차면 그 자리에 걸린다 — 액자와 다른 물건을 나누지 않는다):
+  //     가만히 0.8초면 걸리고(손을 떼도 또 옮기지 않는다), 움직이면 링이 다시 차고, 차기 전에 놓으면 떨어진다. 터치로 안 움직이고 누르면
+  //     메뉴만. 걸린 것을 누르고 떼기만 하면 그대로. 액자도 바닥에 놓이고 던져지고(쫓기 없음) 가만히 들면 걸린다
+  {
+    const p = await open("", { width: 900, height: 800 });
+    const r = await p.evaluate(async () => {
+      const n = window.__neko, stage = document.getElementById("stage");
+      const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+      n.pause(); n.setWander(false); n.setChase(false); n.setMood("idle"); n.act(null); n.walkTo(n.W * 0.9); n.step(120 * 5);
+      const ball = { parts: [{ t: "circle", x: 0, y: -8, r: 8, c: "red" }] };
+      const ev = [];
+      n.on("decorMove", (e) => ev.push(["move", e.id, e.surface])); n.on("decorMenu", (e) => ev.push(["menu", e.id])); n.on("play", (e) => ev.push(["play", e.kind]));
+      const set = (items) => { n.setDecor(items); n.step(60); n.draw(); };
+      const pt = (type, x, y, kind = "mouse") => { const r = stage.getBoundingClientRect(); stage.dispatchEvent(new PointerEvent(type, { clientX: r.left + x * (r.width / n.W), clientY: r.top + y * (r.height / n.H), pointerId: 7, pointerType: kind, button: 0, bubbles: true })); };
+      /** 물건이 그려진 자리를 훑어 찾는다(가운데쯤) */
+      const find = (id) => { n.draw(); for (let y = 6; y < n.H; y += 6) for (let x = 6; x < n.W; x += 6) if (n.hitDecor(x, y) === id && n.hitDecor(x + 6, y) === id && n.hitDecor(x, y + 6) === id) return [x + 3, y + 3]; return null; };
+      const sec = (s) => { n.step(Math.round(120 * s)); n.draw(); };
+      const take = () => ev.splice(0).map((e) => e.join(":"));
+      const out = {};
+      const g = { id: "g", surface: "floor", u: 0.2, size: "small", shape: ball };
+
+      // 1) 들고 벽 높이에서 가만히 있으면 0.8초 뒤 걸린다. 손을 떼도 다시 옮기지 않는다
+      set([g]);
+      let [x, y] = find("g");
+      pt("pointerdown", x, y); pt("pointermove", x + 20, y - 80); pt("pointermove", x + 40, y - 160);
+      sec(0.5); const early = take();
+      sec(0.5); const hung = take();
+      pt("pointerup", x + 40, y - 160); sec(1);
+      const at = find("g");
+      out.hold = { early, hung, after: take(), lifted: at && at[1] < n.floorY - 60 };
+
+      // 2) 조금씩 계속 움직이면(0.5초마다 12px) 안 걸리고, 멈춘 뒤 0.8초를 채워야 걸린다
+      [x, y] = find("g");
+      pt("pointerdown", x, y); pt("pointermove", x + 30, y - 10);
+      for (let k = 1; k <= 5; k++) { pt("pointermove", x + 30 + k * 12, y - 10); sec(0.5); }
+      const moving = take();
+      sec(0.2); const notYet = take();
+      sec(0.3); const then = take();
+      pt("pointerup", x + 90, y - 10); sec(0.5);
+      out.reset = { moving, notYet, then };
+
+      // 3) 걸린 것을 잡아 옮기고 링이 차기 전에(가만히 0.3초) 놓으면 떨어져 바닥에 놓인다
+      [x, y] = find("g");
+      pt("pointerdown", x, y); pt("pointermove", x - 60, y);
+      sec(0.3); await wait(130); // 손이 멈춰 있었다(던지기 아님)
+      pt("pointerup", x - 60, y); sec(3);
+      const fell = take(), low = find("g");
+      out.drop = { fell, onFloor: !!low && low[1] > n.floorY - 90 };
+
+      // 4) 터치로 안 움직이고 누르고 있으면 메뉴만(링·걸기 없음) — 걸린 것 위에서
+      set([{ ...g, surface: "wall", v: 0.5 }]);
+      [x, y] = find("g");
+      pt("pointerdown", x, y, "touch"); pt("pointermove", x + 2, y + 1, "touch");
+      sec(1.5); await wait(600); sec(0.2);
+      pt("pointerup", x + 2, y + 1, "touch"); sec(0.5);
+      out.menu = take();
+
+      // 5) 걸린 것을 누르고 떼기만 하면 그대로 걸려 있다
+      [x, y] = find("g");
+      pt("pointerdown", x, y); await wait(60); pt("pointerup", x, y); sec(2);
+      const still = find("g");
+      out.tap = { ev: take(), same: !!still && Math.abs(still[1] - y) < 8 };
+
+      // 6) 액자: 바닥에 놓을 수 있다(벽 맨 아래로 올리지 않는다), 던지면 날아가 바닥에(쫓기 없음), 들고 가만히 있으면 걸린다
+      const f = { id: "f", surface: "floor", u: 0.3, size: "small", frame: true, shape: ball };
+      set([f]);
+      [x, y] = find("f");
+      pt("pointerdown", x, y); pt("pointermove", x + 60, y - 4);
+      sec(0.1); await wait(130);
+      pt("pointerup", x + 60, y - 4); sec(1);
+      const floor = take();
+      [x, y] = find("f");
+      pt("pointerdown", x, y);
+      for (let k = 1; k <= 5; k++) { await wait(16); pt("pointermove", x + k * 30, y - k * 30); }
+      pt("pointerup", x + 150, y - 150); sec(4);
+      const thrown = take();
+      [x, y] = find("f");
+      pt("pointerdown", x, y); pt("pointermove", x, y - 150);
+      sec(1); const framed = take();
+      pt("pointerup", x, y - 150); sec(0.3);
+      out.frame = { floor, thrown, framed };
+      n.setDecor([]);
+      return out;
+    });
+    const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    check("벽에 걸기: 들고 가만히 0.8초면 걸린다(0.5초엔 아직), 손을 떼도 그대로", JSON.stringify(r.hold), eq(r.hold.early, []) && eq(r.hold.hung, ["move:g:wall"]) && eq(r.hold.after, []) && r.hold.lifted);
+    check("벽에 걸기: 움직이는 동안은 안 걸리고, 멈춘 뒤 0.8초를 다시 채워야 걸린다", JSON.stringify(r.reset), eq(r.reset.moving, []) && eq(r.reset.notYet, []) && eq(r.reset.then, ["move:g:wall"]));
+    check("벽에 걸기: 걸린 것을 잡아 옮기고 링이 차기 전에 놓으면 떨어져 바닥에", JSON.stringify(r.drop), eq(r.drop.fell, ["move:g:floor"]) && r.drop.onFloor);
+    check("벽에 걸기: 터치로 안 움직이고 누르면 메뉴만(걸기 없음)", JSON.stringify(r.menu), eq(r.menu, ["menu:g"]));
+    check("벽에 걸기: 걸린 것을 누르고 떼기만 하면 그대로", JSON.stringify(r.tap), eq(r.tap.ev, []) && r.tap.same);
+    check("벽에 걸기: 액자도 바닥에 놓이고, 던지면 바닥에(쫓기 없음), 들고 가만히 있으면 걸린다", JSON.stringify(r.frame), eq(r.frame.floor, ["move:f:floor"]) && eq(r.frame.thrown, ["move:f:floor"]) && eq(r.frame.framed, ["move:f:wall"]));
     await p.close();
   }
 
