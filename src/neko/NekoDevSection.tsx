@@ -19,6 +19,14 @@ export function NekoDevSection() {
   const forceFeeling = useDevTools((s) => s.forceFeeling);
   const [walkSays, setWalkSays] = useState<string | null>(null);
   const [log, setLog] = useState<string | null>(null);
+  const [probe, setProbe] = useState<string | null>(null);
+  // 프로그램 상자 점검(docs/neko-program-gift.md §12 의 0번) — 눌렀을 때만 불러온다
+  const runProbe = () => {
+    setProbe("점검 중…");
+    import("../lib/progProbe")
+      .then((m) => m.runProgramProbe().then(m.formatReport))
+      .then(setProbe, (e) => setProbe(`오류: ${String(e)}`));
+  };
 
   const setPerchDebug = (on: boolean) => {
     useDevTools.setState({ perchDebug: on });
@@ -61,6 +69,12 @@ export function NekoDevSection() {
         <Select value={forceFeeling ?? ""} onChange={(v) => useDevTools.setState({ forceFeeling: (v || null) as NekoFeeling | null })} options={FEELING_OPTIONS} />
       </div>
       <p className="settings-section__desc">기분 몸짓과 neko.self 의 기분 줄을 확인할 때만. 앱을 다시 켜면 꺼집니다.</p>
+
+      <div className="ui-switch-row">
+        <span>프로그램 상자</span>
+        <button type="button" className="settings-btn" disabled={probe === "점검 중…"} onClick={runProbe}>점검</button>
+      </div>
+      {probe && <pre className="settings-section__desc" style={{ whiteSpace: "pre-wrap", margin: 0, userSelect: "text", WebkitUserSelect: "text" }}>{probe}</pre>}
 
       <NekoNeedsDev />
     </section>
