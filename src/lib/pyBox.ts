@@ -1,4 +1,5 @@
 import nekoDraw from "../../src-tauri/src/exec/neko_draw.py?raw";
+import { LOCK_GLOBALS_JS } from "./workerLock";
 
 /**
  * 폰의 파이썬 실행(code.exec 의 python). 맥은 python3 하위 프로세스(src-tauri/src/exec)인데 iOS 는 프로세스를 못 띄워,
@@ -82,10 +83,7 @@ async function init(m) {
   py.unregisterJsModule("js");
   py.unregisterJsModule("pyodide_js");
   py.runPython("for _m in ('js', 'pyodide_js'):\n    sys.modules.pop(_m, None)\ndel _m");
-  for (const k of ["fetch", "XMLHttpRequest", "WebSocket", "EventSource", "importScripts", "indexedDB", "caches", "BroadcastChannel", "Worker", "SharedWorker", "WebTransport"]) {
-    for (let o = self; o; o = Object.getPrototypeOf(o)) { try { delete o[k]; } catch {} }
-    try { Object.defineProperty(self, k, { value: undefined, writable: false, configurable: false }); } catch {}
-  }
+  ${LOCK_GLOBALS_JS}
   for (const k of Object.keys(files)) delete files[k];
   self.postMessage({ type: "ready" });
 }

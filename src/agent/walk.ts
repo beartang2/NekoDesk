@@ -51,6 +51,8 @@ export interface WalkReport {
   gift: WalkGift | null;
   /** 끝말잇기 선물이면 네코가 먼저 낸 첫 낱말 — App 이 산책 일지 메시지에 달아 대기로 연다(lib/wordchainOffer) */
   offer?: { game: "wordchain"; word: string };
+  /** 만든 프로그램을 선물함 실험 탭에 넣었으면 그 선물 id — App 이 일지 메시지 meta 에 달아 맥에서 열기 링크로(`#program`) */
+  program?: { id: string };
 }
 
 /**

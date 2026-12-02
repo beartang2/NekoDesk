@@ -92,7 +92,60 @@ export interface NekoGift {
   lastPlayed?: number;
   /** 사용자가 고른 배율(0.5~3, 없으면 1 = 기본 크기). 크기(소·중·대) 위에 곱한다. 자리 상한은 그릴 때 건다(옮기면 다시 커지게) */
   scale?: number;
+  /**
+   * 네코가 공부해 만든 프로그램(docs/neko-program-gift.md §7). 있으면 무대 물건이 아니다 — 선물함 '실험' 탭에만 보이고(선물 탭은 거른다),
+   * 놓을 수 없고(읽을 때 placed 를 버린다), 물건 100개 상한과 따로 센다(PROGRAM_MAX). 실행은 맥에서만(lib/progBox)
+   */
+  program?: GiftProgram;
 }
+
+/** 프로그램 선물의 칸. 글은 모두 글자로만 보인다(마크다운·HTML 로 그리지 않는다) */
+export interface GiftProgram {
+  v: 1;
+  /** 워커에서 도는 JS(화면에 안 보인다) */
+  code: string;
+  /** WebGL 을 쓰나 */
+  gl: boolean;
+  /** 공부한 주제 한 줄 */
+  topic: string;
+  /** 무엇인지 */
+  about: string;
+  /** 조작 한 줄 */
+  how: string;
+  /** 무엇을 공부했는지 — 네코가 만들며 적은 글(줄바꿈 있음) */
+  study: string;
+  /** 실제로 읽은 출처(http·https). title 은 빌 수 있다 */
+  sources: { url: string; title: string }[];
+  /** 만든 때(ISO) */
+  made: string;
+}
+
+/** 프로그램 선물 상한 — 물건과 따로 센다. 넘쳐도 지우지 않고, 닿으면 새로 만들지 않는다(§7) */
+export const PROGRAM_MAX = 30;
+export const PROGRAM_LIMIT = { code: 40_000, topic: 60, about: 300, how: 120, study: 1_200, sources: 8, sourceTitle: 120, url: 2_000 } as const;
+
+/** 받은 값(모델·다른 기기·DB) → 프로그램 칸. 코드가 없으면 null. 글은 상한으로 자르고 출처는 http(s) 만 */
+export function parseProgram(v: unknown): GiftProgram | null {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const s = (x: unknown, max: number) => (typeof x === "string" ? x.trim().slice(0, max) : "");
+  const code = typeof o.code === "string" ? o.code : "";
+  if (!code.trim() || code.length > PROGRAM_LIMIT.code) return null;
+  const sources = (Array.isArray(o.sources) ? o.sources : []).flatMap((x) => {
+    const r = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
+    const url = s(r.url, PROGRAM_LIMIT.url);
+    return /^https?:\/\/[^\s]+$/i.test(url) ? [{ url, title: s(r.title, PROGRAM_LIMIT.sourceTitle) }] : [];
+  }).slice(0, PROGRAM_LIMIT.sources);
+  const made = s(o.made, 40);
+  return {
+    v: 1, code, gl: o.gl === true,
+    topic: s(o.topic, PROGRAM_LIMIT.topic), about: s(o.about, PROGRAM_LIMIT.about), how: s(o.how, PROGRAM_LIMIT.how), study: s(o.study, PROGRAM_LIMIT.study),
+    sources, made: Number.isNaN(Date.parse(made)) ? "" : made,
+  };
+}
+
+/** 실험 탭 목록: 프로그램 선물만, 최신순. 새 배열이라 selector 안이 아니라 useMemo 로 부른다 */
+export const programGifts = (gifts: NekoGift[]): NekoGift[] =>
+  gifts.filter((g) => g.program).sort((a, b) => b.at.localeCompare(a.at));
 
 /** 그 장소에 놓인 것을 엔진 setDecor 모양으로. 마당은 screen 을 주면 그 모니터에 보이는 것만(없으면 모니터를 안 가린다) */
 export function decorItems(gifts: NekoGift[], at: NekoPlacement, screen?: ScreenPick) {
@@ -104,12 +157,12 @@ export function decorItems(gifts: NekoGift[], at: NekoPlacement, screen?: Screen
   });
 }
 
-/** 넘치면 놓이지 않은 것 중 오래된 것부터 뺀다. 놓인 건 사용자가 고른 것이라 남긴다. */
+/** 넘치면 놓이지 않은 것 중 오래된 것부터 뺀다. 놓인 건 사용자가 고른 것이라 남긴다. 프로그램은 세지도 빼지도 않는다(따로 센다) */
 export function capGifts(list: NekoGift[], max = MAX_GIFTS): NekoGift[] {
   const out = list.slice();
-  while (out.length > max) {
-    const i = out.findIndex((g) => !g.placed);
-    out.splice(i >= 0 ? i : 0, 1);
+  for (let n = out.filter((g) => !g.program).length; n > max; n--) {
+    const i = out.findIndex((g) => !g.program && !g.placed);
+    out.splice(i >= 0 ? i : out.findIndex((g) => !g.program), 1);
   }
   return out;
 }
@@ -129,7 +182,8 @@ interface GiftStore {
   /** DB 를 다시 읽어 그대로 바꾼다(다른 기기에서 선물이 오거나 빠졌을 때, sync-changed) */
   reload: () => Promise<void>;
   /** 모양은 받은 그대로 넘겨도 된다(여기서 검사한다) */
-  add: (g: Omit<NekoGift, "id" | "at" | "shape" | "play" | "size"> & Partial<Pick<NekoGift, "id" | "at">> & { shape: unknown; play?: unknown; size?: unknown }) => void;
+  /** program 을 주면 프로그램 선물(검사해서 안 맞으면 넣지 않는다). 모양·놀이·크기·자리는 버린다 */
+  add: (g: Omit<NekoGift, "id" | "at" | "shape" | "play" | "size" | "program"> & Partial<Pick<NekoGift, "id" | "at">> & { shape: unknown; play?: unknown; size?: unknown; program?: unknown }) => void;
   /**
    * 장소 at 의 그 자리에 놓는다("auto" 면 그 장소 바닥의 빈 곳). at 을 안 주면 놓여 있던 장소 그대로(무대 안에서
    * 끌어 옮길 때). 다른 장소를 주면 그리로 옮긴다. 그 장소에 안 맞는 크기면 아무것도 안 한다. null 이면 치운다(선물함으로)
@@ -195,13 +249,19 @@ function parseGifts(raw: string | null): NekoGift[] {
   try {
     const parsed = raw ? (JSON.parse(raw) as NekoGift[]) : [];
     return Array.isArray(parsed)
-      ? parsed.filter((g) => g && g.id).map((g) => ({
-        ...g,
-        shape: validateShape(g.shape),
-        ...(g.scale != null ? { scale: clampScale(g.scale) } : {}),
-        // 장소가 생기기 전에 놓인 것(장소가 없거나 모르는 장소)은 그 크기가 들어가는 가장 작은 장소로. 걸린 높이(hang)가 있으면 벽 자리로 읽는다
-        ...(g.placed ? { placed: readPlaced(Object.prototype.hasOwnProperty.call(PLACE_NAME, g.placed.at) ? g.placed : { ...g.placed, at: legacyPlace(g.size) }) } : {}),
-      }))
+      ? parsed.filter((g) => g && g.id).map((g) => {
+        // 프로그램: 무대에 안 놓인다 — 옛 버전이 놓은 자리는 메모리에서만 버린다(DB 값은 그대로). 칸이 망가졌으면 보통 선물로
+        const { program: rawProgram, ...rest } = g;
+        const program = rawProgram !== undefined ? parseProgram(rawProgram) : null;
+        if (program) { const { placed: _p, ...plain } = rest; return { ...plain, shape: validateShape(g.shape), program }; }
+        return {
+          ...rest,
+          shape: validateShape(g.shape),
+          ...(g.scale != null ? { scale: clampScale(g.scale) } : {}),
+          // 장소가 생기기 전에 놓인 것(장소가 없거나 모르는 장소)은 그 크기가 들어가는 가장 작은 장소로. 걸린 높이(hang)가 있으면 벽 자리로 읽는다
+          ...(g.placed ? { placed: readPlaced(Object.prototype.hasOwnProperty.call(PLACE_NAME, g.placed.at) ? g.placed : { ...g.placed, at: legacyPlace(g.size) }) } : {}),
+        };
+      })
       : [];
   } catch {
     return [];
@@ -225,6 +285,18 @@ export const useNekoGifts = create<GiftStore>((set, get) => ({
     set({ gifts: capGifts(settle(raw)), loaded: true });
   },
   add(g) {
+    if (g.program !== undefined) {
+      const program = parseProgram(g.program);
+      if (!program) return;
+      const gift: NekoGift = {
+        id: g.id ?? crypto.randomUUID(), at: g.at ?? new Date().toISOString(), title: cleanShownText(g.title ?? ""), body: cleanShownText(g.body ?? ""),
+        shape: validateShape(undefined), program,
+      };
+      set({ gifts: [...get().gifts, gift] });
+      const { shape: _s, ...stored } = gift; // 모양은 저장하지 않는다(읽을 때 기본 모양이 채워진다)
+      quiet(giftsApi.add(stored));
+      return;
+    }
     const play = PLAYS.includes(g.play as NekoGiftPlay) ? (g.play as NekoGiftPlay) : undefined;
     const size = GIFT_SIZES.includes(g.size as NekoGiftSize) ? (g.size as NekoGiftSize) : undefined;
     const gift: NekoGift = {
@@ -241,7 +313,7 @@ export const useNekoGifts = create<GiftStore>((set, get) => ({
   },
   place(id, spot, at, screen, hang = false) {
     const gift = get().gifts.find((g) => g.id === id);
-    if (!gift) return;
+    if (!gift || gift.program) return;
     let placed: GiftPlacement | null = null;
     if (spot !== null) {
       const where = at ?? gift.placed?.at;

@@ -23,7 +23,7 @@ vi.mock("../api/tauri", () => ({
   },
 }));
 
-import { capGifts, cleanGiftTexts, dropSpot, freeSpot, scaleCapped, useNekoGifts, type NekoGift } from "./gifts";
+import { capGifts, cleanGiftTexts, dropSpot, freeSpot, programGifts, scaleCapped, useNekoGifts, type NekoGift } from "./gifts";
 import { DEFAULT_SHAPE } from "./engine/gift-shape";
 
 const gift = (id: string, placed?: number): NekoGift => ({
@@ -389,5 +389,62 @@ describe("선물 글의 모델 태그(사용자: 설명 끝에 [[PET_STATE:happy
     const { gifts, fixed } = cleanGiftTexts(old as never);
     expect(gifts.map((g) => g.body)).toEqual(["굴러가서 쫓게 돼서 골랐어", "깨끗한 글"]);
     expect(fixed.map((g) => g.id)).toEqual(["o1"]);
+  });
+});
+
+describe("프로그램 선물(docs/neko-program-gift.md §7)", () => {
+  const prog = (more: Record<string, unknown> = {}) => ({
+    code: "app.print('x')", gl: false, topic: "주제", about: "무엇", how: "누르기", study: "공부\n한 것",
+    sources: [{ url: "https://a.test/p", title: "논문" }], made: "2026-12-02T00:00:00.000Z", ...more,
+  });
+
+  it("넣으면 program 칸이 생기고 모양은 저장하지 않는다. 놓기는 무시한다", () => {
+    const s = useNekoGifts.getState();
+    s.add({ id: "p", title: "선물 이름", body: "네코 말", shape: dot, program: prog() });
+    const [g] = useNekoGifts.getState().gifts;
+    expect(g.program).toEqual({ v: 1, ...prog() });
+    expect(dbGifts()[0]).not.toHaveProperty("shape");
+    useNekoGifts.getState().place("p", "auto", "dock");
+    expect(useNekoGifts.getState().gifts[0].placed).toBeUndefined();
+  });
+
+  it("검사: 코드가 없거나 너무 크면 넣지 않는다. 글은 자르고 출처는 http(s) 만 8개까지", () => {
+    const s = useNekoGifts.getState();
+    s.add({ id: "x", title: "", body: "", shape: undefined, program: prog({ code: "  " }) });
+    s.add({ id: "y", title: "", body: "", shape: undefined, program: prog({ code: "a".repeat(40_001) }) });
+    expect(useNekoGifts.getState().gifts).toEqual([]);
+    const many = Array.from({ length: 10 }, (_, i) => ({ url: `https://s${i}.test/`, title: "t" }));
+    s.add({ id: "z", title: "", body: "", shape: undefined, program: prog({
+      about: "가".repeat(400), study: "나".repeat(2000), gl: "yes", made: "nope",
+      sources: [{ url: "javascript:alert(1)", title: "x" }, { url: "file:///etc", title: "y" }, ...many],
+    }) });
+    const p = useNekoGifts.getState().gifts[0].program!;
+    expect(p.about).toHaveLength(300);
+    expect(p.study).toHaveLength(1200);
+    expect(p.gl).toBe(false);
+    expect(p.made).toBe("");
+    expect(p.sources).toHaveLength(8);
+    expect(p.sources[0].url).toBe("https://s0.test/");
+  });
+
+  it("목록은 프로그램만 최신순, 물건 100개 상한과 따로 센다(프로그램은 넘쳐도 안 지운다)", () => {
+    const p = (id: string, at: string): NekoGift => ({ ...gift(id), at, program: { v: 1, ...prog() } });
+    const list = [p("p1", "2026-12-01"), gift("a"), p("p2", "2026-12-03"), gift("b"), gift("c")];
+    expect(programGifts(list).map((g) => g.id)).toEqual(["p2", "p1"]);
+    expect(capGifts(list, 2).map((g) => g.id)).toEqual(["p1", "p2", "b", "c"]);
+    expect(capGifts([p("p1", ""), p("p2", ""), p("p3", "")], 1)).toHaveLength(3);
+  });
+
+  it("옛 버전이 놓은 자리·모양은 읽을 때 버린다(DB 값은 그대로), 망가진 program 은 보통 선물로", async () => {
+    saveDb([
+      { id: "p", at: "", title: "t", body: "", placed: { surface: "floor", u: 0.5, at: "dock" }, program: prog() },
+      { id: "q", at: "", title: "t", body: "", program: { code: 3 } },
+    ]);
+    await useNekoGifts.getState().load();
+    const [p, q] = useNekoGifts.getState().gifts;
+    expect(p.placed).toBeUndefined();
+    expect(p.program?.code).toBe("app.print('x')");
+    expect(q.program).toBeUndefined();
+    expect(dbGifts()[0].placed).toEqual({ surface: "floor", u: 0.5, at: "dock" });
   });
 });
