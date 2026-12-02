@@ -2456,6 +2456,35 @@ try {
     await p.close();
   }
 
+  // 15) 그림 그리기 이젤과 털(사용자: 털이 복슬하면 그림이 가려진다): 앉은 뒤 털이 그림 칸 높이로 늘어난 만큼 앞에 세운다 — 단모는
+  //     그대로(가까운 끝 43), 중모·장모는 더 멀리. 붓도 그만큼 길어 앞발이 어깨에서 팔 길이 안에 있고 먼 끝까지 닿는다. 무대 끝 24 는 지킨다
+  {
+    const p = await open("?transparent=1");
+    const r = await p.evaluate(() => {
+      const n = window.__neko, c = n.cat, out = {};
+      const sit = (fur, x) => {
+        n.setAppearance({ fur }); n.act(null); n.setPose("stand"); n.step(600);
+        if (x != null) { c.x = x; c.face = 1; c.target = x; n.step(30); }
+        n.act("draw"); n.step(150);
+        const A = c.act, e = A.r, s = n.S, L = c.legs[1];
+        const far = [c.face > 0 ? e.x0 + 0.92 * e.w : e.x0 + 0.08 * e.w, e.y0 + 0.5 * e.h];
+        const paw = n.debug.pawFor(far, e.push), sh = n.debug.hipWorld(L), arm = (L.def.a + L.def.b) * c.ll.len * s;
+        return { push: e.push / s, near: ((c.face > 0 ? e.x0 - c.x : c.x - e.x0 - e.w)) / s, arm: Math.hypot(paw[0] - sh[0], paw[1] - sh[1]) / arm,
+          brush: Math.hypot(far[0] - paw[0], far[1] - paw[1]) / s - (30 + e.push / s), right: (n.W - (e.x0 + e.w)) / s };
+      };
+      for (const fur of ["short", "medium", "long"]) out[fur] = sit(fur);
+      out.edge = sit("long", n.W - 125 * n.S); // 오른쪽 끝 가까이: 미는 거리를 무대 안으로 줄인다
+      return out;
+    });
+    const f = (o) => `민 거리 ${o.push.toFixed(1)} · 가까운 끝 ${o.near.toFixed(1)}`;
+    check("이젤: 단모는 그대로", f(r.short), r.short.push === 0 && Math.abs(r.short.near - 43) < 0.01);
+    check("이젤: 털이 길수록 더 멀리", `중모 ${f(r.medium)} / 장모 ${f(r.long)}`, r.medium.push > 0 && r.long.push > r.medium.push);
+    check("이젤: 붓이 먼 끝까지 닿는다(앞발은 팔 길이 안, 붓 = 30 + 민 거리)", ["short", "medium", "long"].map((k) => `${k} 팔 ${r[k].arm.toFixed(2)}`).join(" · "),
+      ["short", "medium", "long"].every((k) => r[k].arm <= 1 && Math.abs(r[k].brush) < 0.01));
+    check("이젤: 무대 끝 24 는 지킨다", `오른쪽 ${r.edge.right.toFixed(1)} · 민 거리 ${r.edge.push.toFixed(1)}`, r.edge.right >= 24 - 0.01);
+    await p.close();
+  }
+
   check("실행 오류", errors.length ? errors.slice(0, 3).join(" | ") : 0, errors.length === 0);
 } finally {
   await browser.close();

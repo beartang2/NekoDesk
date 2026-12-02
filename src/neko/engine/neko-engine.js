@@ -1631,6 +1631,50 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
     return [dx, dy, dy > 0 ? Math.min(L, Math.max(0, lim - by) / dy) : L];
   }
+  /** 털 경로(중모 털뭉치·장모 갈기): 몸·머리. 그리기(composeCat)와 이젤 자리 재기(furReach)가 같이 쓴다 */
+  function addBodyFur(p) {
+    if (cat.fur === "medium") furTufts(p, bodyWorld(), 5.4, cat.jig);
+    if (cat.fur === "long") longFurBody(p);
+  }
+  function addHeadFur(p) {
+    if (cat.fur === "medium") furTufts(p, HEAD_PTS.filter(([, y]) => y > -6).map(([x, y]) => H2W(x, y)), 6.2, null);
+    if (cat.fur === "long") longFurHead(p);
+  }
+  /**
+   * 털이 고양이 앞쪽(보는 쪽)으로 늘어난 폭(px): 높이 y0~y1 띠에서, 털 경로가 실제로 닿는 가장 앞과 털 없는 윤곽(몸·머리·다리·
+   * 단모 굵기 꼬리)의 가장 앞의 차이. 짧은 털은 0. 그리는 함수(addBodyFur·addHeadFur·longFurLeg·longFurTail·꼬리 굵기)를 경로 대신
+   * 점을 모으는 기록기에 그려 잰다 — 따로 어림한 값이 없다
+   */
+  function furReach(y0, y1) {
+    const c = cat;
+    if (c.fur === "short") return 0;
+    const f = c.face;
+    let bare = -Infinity, bareAll = -Infinity, fur = -Infinity;
+    const see = (x, y, r = 0, isBare = false) => {
+      const v = (x - c.x) * f + r;
+      if (isBare) bareAll = Math.max(bareAll, v);
+      if (y < y0 || y > y1) return; // 그 높이 띠에 가운데가 든 것만(위·아래로 스친 털뭉치는 그림을 안 가린다)
+      if (isBare) bare = Math.max(bare, v); else fur = Math.max(fur, v);
+    };
+    for (const [x, y] of bodyWorld()) see(x, y, 0, true);
+    for (const [lx, ly] of HEAD_PTS) { const [x, y] = H2W(lx, ly); see(x, y, 0, true); }
+    for (const L of c.legs) for (const [x, y, r] of legSamples(L)) see(x, y, r, true);
+    const ts = tailSamples(), fluff = FUR_FLUFF[c.fur];
+    for (const [x, y, r] of ts) { see(x, y, r / fluff, true); see(x, y, r); }
+    // 경로 대신 점을 모은다: 2차 곡선은 곡선 위 점으로(조절점은 곡선 밖이라 세지 않는다), 원은 가장 앞 점
+    let px = 0, py = 0;
+    const at = (x, y) => { see(x, y); px = x; py = y; };
+    const rec = {
+      moveTo: at, lineTo: at, closePath() {},
+      quadraticCurveTo: (a, b, x, y) => { for (const t of [0.25, 0.5, 0.75]) { const u = 1 - t; see(u * u * px + 2 * u * t * a + t * t * x, u * u * py + 2 * u * t * b + t * t * y); } at(x, y); },
+      arc: (x, y, r) => see(x, y, r),
+    };
+    addBodyFur(rec); addHeadFur(rec);
+    if (c.fur === "long") { for (const L of c.legs) longFurLeg(rec, L); longFurTail(rec, ts); }
+    if (fur === -Infinity) return 0;
+    return Math.max(0, fur - (bare === -Infinity ? bareAll : bare));
+  }
+
   /** 장모 몸통: 등은 매끈하게 두고, 가슴 갈기·배 아래 술·엉덩이 바지털을 길게, 아래로 처지며 뒤로 흐르게. */
   function longFurBody(p) {
     const c = cat, pts = bodyWorld(), n = pts.length, s = Math.sign(c.turn.x) || 1, sway = reduced.matches ? 0 : 1;
@@ -2135,16 +2179,14 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const body = new Path2D();
     addBody(body);
     addTailFillets(body, tail.ts);
-    if (c.fur === "medium") furTufts(body, bodyWorld(), 5.4, c.jig);
-    if (c.fur === "long") longFurBody(body);
+    addBodyFur(body);
     addNeck(body);
     const head = new Path2D();
     const eL = earAng(c.ears[0].x), eR = earAng(c.ears[1].x);
     addEar(head, -1, eL); addEar(head, 1, eR);
     addEarStretch(head, -1, eL); addEarStretch(head, 1, eR);
     addHead(head);
-    if (c.fur === "medium") furTufts(head, HEAD_PTS.filter(([, y]) => y > -6).map(([x, y]) => H2W(x, y)), 6.2, null);
-    if (c.fur === "long") longFurHead(head);
+    addHeadFur(head);
 
     // 아주 옅은 그림자로 가장자리만 띄운다(선 없이도 흰 털이 밝은 배경에 묻히지 않게).
     // 실루엣 전체를 화면 밖에 칠하고 그림자만 제자리로 보내서, 흐림은 한 번만.
@@ -2725,14 +2767,24 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /* ----- 기존 활동의 도우미(그림·음악·간식·나비) ----- */
   /* ----- 그림 그리기 ----- */
   // 이젤 캔버스: 앉은 고양이 앞발이 붓으로 닿는 거리(어깨에서 약 60 안쪽)에 낮게 세운다
-  function easelRect() {
+  /**
+   * push(S 단위): 털이 그림 쪽으로 늘어난 만큼 더 앞에(EASEL_AT 에 furReach 로 잰다, 짧은 털 0 — 사용자: 털이 복슬하면 그림이 가려진다).
+   * 무대 끝(24) 너머로는 안 민다. 실제로 민 만큼(px)을 push 로 돌려준다 — 붓도 그만큼 길어진다(pawFor)
+   */
+  function easelRect(push = 0) {
     // 크게 키운 만큼 고양이 쪽으로 붙인다: 가까운 가장자리는 그대로, 먼 쪽은 붓이 닿는 데까지
-    const c = cat, w = 36 * S * PROP, h = 32 * S * PROP, cx = c.x + c.face * (43 * S + w / 2), cy = floorY - 15 * S - h / 2;
-    return { x0: cx - w / 2, y0: cy - h / 2, w, h, cx, cy };
+    const c = cat, w = 36 * S * PROP, h = 32 * S * PROP;
+    const room = Math.max(0, c.face > 0 ? W - 24 * S - (c.x + 43 * S + w) : c.x - 43 * S - w - 24 * S), p = Math.min(Math.max(0, push) * S, room);
+    const cx = c.x + c.face * (43 * S + p + w / 2), cy = floorY - 15 * S - h / 2;
+    return { x0: cx - w / 2, y0: cy - h / 2, w, h, cx, cy, push: p };
   }
+  /** 이젤이 나타나는 때(초): 앉는 자세(0.6초)를 다 잡은 뒤 — 털 폭은 앉은 몸으로 잰다. 붓질은 0.7초부터 */
+  const EASEL_AT = 0.6;
+  /** 그림이 그려지는 칸(uvWorld 0.08~0.92) 높이에서 털이 늘어난 폭(S 단위) */
+  const easelPush = (r) => furReach(r.y0 + 0.08 * r.h, r.y0 + 0.92 * r.h) / S;
   const uvWorld = (r, u, v) => [r.x0 + (0.08 + u * 0.84) * r.w, r.y0 + (0.08 + v * 0.84) * r.h];
-  function pawFor(tip) { // 붓 끝에서 어깨 쪽으로 붓 길이만큼 물러난 자리
-    const L = cat.legs[NEAR_FRONT], sh = hipWorld(L), B = 30 * S; // 캔버스가 커진 만큼 붓도 길게
+  function pawFor(tip, push = 0) { // 붓 끝에서 어깨 쪽으로 붓 길이만큼 물러난 자리
+    const L = cat.legs[NEAR_FRONT], sh = hipWorld(L), B = 30 * S + push; // 캔버스가 커진 만큼 붓도 길게. 이젤을 민 만큼(털) 더
     const dx = tip[0] - sh[0], dy = tip[1] - sh[1], d = Math.hypot(dx, dy) || 1, rmin = (L.def.a + L.def.b) * cat.ll.len * 0.6 * S;
     if (d - B >= rmin) return [tip[0] - (dx / d) * B, tip[1] - (dy / d) * B];
     // 붓 끝이 몸 가까이 오면 발이 어깨 뒤로 넘어가지 않게: 어깨에서 rmin, 붓 끝에서 붓 길이인 자리 중 아래쪽(붓을 위로 세워 쥔다)
@@ -3005,27 +3057,29 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   defineActivity("draw", { // 앉아서 앞발로 붓을 쥐고 이젤에 그림 하나를 획마다 그린다. 눈은 붓 끝을 따라간다
     name: "그림 그리기", label: "그림 그리는 중", room: 96,
     start(A, kit) {
-      const r = (A.r = easelRect());
+      A.r = easelRect(); A.push = 0; A.fitted = false; // 자리는 앉은 뒤(EASEL_AT) 털 폭을 재서 정한다 — 그때 '뿅'
       A.paint = document.createElement("canvas"); A.paint.width = 180; A.paint.height = 160;
       A.plan = planPainting(); A.si = 0; A.d = 0; A.hold = -1; A.travel = 0; A.tip = null;
-      kit.back(() => [A.r.cx, floorY], () => drawEasel(A.r, A.paint, 1));
-      burst(r.cx, r.cy);
+      kit.back(() => [A.r.cx, floorY], () => drawEasel(A.r, A.paint, 1), { delay: EASEL_AT });
     },
-    // 무대가 바뀌었다: 그리던 그림(획·종이)은 그대로 두고 이젤만 새 자리·새 배율로. 붓은 다음 점에서 다시 잡는다
-    restage(A) { A.r = easelRect(); A.tip = [A.r.cx, A.r.cy]; A.from = A.tip; A.travel = 0; },
-    step: paintStep,
+    // 무대가 바뀌었다: 그리던 그림(획·종이)은 그대로 두고 이젤만 새 자리·새 배율로(털로 민 거리도 같이). 붓은 다음 점에서 다시 잡는다
+    restage(A) { A.r = easelRect(A.push); A.tip = [A.r.cx, A.r.cy]; A.from = A.tip; A.travel = 0; },
+    step(A, dt) {
+      if (!A.fitted && A.t >= EASEL_AT) { A.fitted = true; A.push = easelPush(A.r); A.r = easelRect(A.push); burst(A.r.cx, A.r.cy); }
+      paintStep(A, dt);
+    },
     pose(A, ramp) {
       const done = A.hold >= 0;
       return {
         sit: true, ear: -0.04, lid: done ? null : 0.12, expr: done ? "happy" : "idle", look: done ? null : A.tip, feetW: ramp,
-        feet: A.tip ? { [NEAR_FRONT]: () => pawFor(A.tip) } : null,
+        feet: A.tip ? { [NEAR_FRONT]: () => pawFor(A.tip, A.r.push) } : null,
         tail: sitTail({ sway: 6, period: 2.8, still: 0.1, flick: [2, 5, 14, 0.4] }),
       };
     },
     drawFront(A) {
       if (cat.mode !== "act" || !A.tip) return;
       const paw = cat.legs[NEAR_FRONT].footW;
-      withPop(paw[0], paw[1], popIn(A.t - 0.45), () => drawBrush(A));
+      withPop(paw[0], paw[1], popIn(A.t - EASEL_AT), () => drawBrush(A)); // 이젤과 같이
     },
   });
 
@@ -6243,7 +6297,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     get frames() { return frames; },
     step: (n) => { for (let i = 0; i < n; i++) step(DT); },
     debug: { // 회귀 검사용(qa/neko)
-      bodyWorld, legSamples, tailSamples, L2W, H2W,
+      bodyWorld, legSamples, tailSamples, L2W, H2W, furReach, pawFor, hipWorld,
       /** px 로 굳은 것들의 지금 자리: 물건(움직이는 중이면 moving)·낚싯대 줄·마우스 */
       loose: () => ({ decor: decor.map((d) => { const L = decorLayout(d); return { id: d.id, x: L.x, bottom: L.bottom, vx: d.fall ? d.fall.vx : d.vx || 0, moving: !!d.px }; }), wand: wand && wand.pts.map((p) => [p.x, p.y]), mouse: [mouse.x, mouse.y] }),
     },
