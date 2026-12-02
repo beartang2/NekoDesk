@@ -26,6 +26,10 @@ import { josa } from "../lib/hangul";
 import { claudeCompact, llmFetch } from "./llm-transport";
 import { claudeModelOf } from "../lib/claude-models";
 import { prefixContent } from "./agent-context";
+import { nowInZone } from "../lib/time";
+import { FEELING_TEXT, nekoFeeling } from "../neko/feeling";
+import { todayLine } from "../neko/specialDays";
+import { saidLine } from "../neko/said";
 
 
 /**
@@ -670,21 +674,31 @@ function stripImageParts(messages: LlmMessage[]): { messages: LlmMessage[]; hadI
   return { messages: stripped, hadImages };
 }
 
-/** 매 호출 바뀌는 컨텍스트(상황별 지식 + 떠올린 기억). 시스템 프롬프트가
- *  아니라 현재 user 메시지 앞에 붙여, 큰 정적 시스템 프롬프트의 프롬프트 캐시를
- *  보존한다. 날짜·시각은 싣지 않는다(0.1.32, 사용자: 메시지마다 자동으로 붙이지 말고 필요할 때 네코가 time.now 로) —
- *  붙일 게 없으면 접두도 없다. */
+/** 매 호출 바뀌는 컨텍스트(지금 시각·특별한 날·기분 + 상황별 지식 + 떠올린 기억). 시스템 프롬프트가
+ *  아니라 현재 user 메시지 앞에 붙여, 큰 정적 시스템 프롬프트의 프롬프트 캐시를 보존한다.
+ *  지금 시각은 다시 싣는다(2026-12-02, 0.1.32 결정을 거둠 — 사용자: time.now 를 안 불러 오전에 '야근 중'이라 했다). 재료 한 줄씩만,
+ *  지시·예시 없이. 기분은 평소(calm)가 아닐 때만(neko/feeling — 안 부르면 neko.self 를 안 불러 제 기분을 몰랐다). 방금 먼저 건넨
+ *  첫마디도 30분 동안(neko/said — 첫마디는 채팅 기록에 없어 되물으면 몰랐다). 대화 기록엔 안 남는다 —
+ *  Claude 는 요청 첫 질문에 한 번(agent-loop), 로컬은 호출마다 마지막 user 메시지 사본에 붙이고, 지난 질문은 접두 없이 다시 싣는다. */
 function buildAgentContextPrefix(
   userInput: string,
   recentContext: string,
-  memories: string
+  memories: string,
+  now = new Date()
 ): string {
+  const at = nowInZone(now);
+  const feeling = nekoFeeling();
+  const here = [
+    `[지금] ${at.date}(${at.weekday}) ${at.time}`,
+    todayLine(now),
+    feeling === "calm" ? "" : `지금 네 기분: ${FEELING_TEXT[feeling]}`,
+    saidLine(now.getTime()), // 방금 말풍선으로 먼저 건넨 첫마디(30분 동안 — neko/said). 첫마디는 채팅 기록에 없다
+  ].filter(Boolean).join("\n");
   const knowledge = buildKnowledgeSection(userInput);
   // 기억은 "참고" 로만 준다. 모델이 이걸 사용자가 방금 한 말로 착각하면
   // 엉뚱한 것을 확인 없이 실행한다.
   const recalled = memories ? `\n\n[예전에 기억해둔 것 — 참고만 해]\n${memories}` : "";
-  const body = `${knowledge}${recalled}`.replace(/^\n+/, "");
-  return body ? `${body}\n\n` : "";
+  return `${`${here}${knowledge}${recalled}`.replace(/^\n+/, "")}\n\n`;
 }
 
 /**
@@ -692,8 +706,8 @@ function buildAgentContextPrefix(
  * 매 턴 "마지막 user 메시지" 에 붙이면 시각이 바뀌고 붙는 자리도 옮겨 가서(그림 검토
  * 메시지가 생기면 그쪽으로), 앞쪽이 바뀌어 생각 블록·프롬프트 캐시가 깨진다.
  */
-export function agentContextPrefix(userInput: string, memories: string): string {
-  return buildAgentContextPrefix(userInput, "", memories);
+export function agentContextPrefix(userInput: string, memories: string, now?: Date): string {
+  return buildAgentContextPrefix(userInput, "", memories, now);
 }
 
 /** messages 배열에서 마지막 user 메시지 앞에 컨텍스트 프리픽스를 끼운다.

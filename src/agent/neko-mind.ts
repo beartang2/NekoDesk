@@ -9,6 +9,7 @@ import { useNekoNeeds } from "../neko/director/needsStore";
 import { SOLO_KEYS } from "../neko/director/needs";
 import { recentDoings } from "../neko/selfState";
 import { todayLine } from "../neko/specialDays";
+import { noteSaid } from "../neko/said";
 import { ACT_LABEL } from "../neko/actLabels";
 import { clipLine, heartLines, heartNow, LINE_ASK, LINE_MAX, loadHeart, markTold, unfolded, untoldSecrets } from "./neko-heart";
 import type { NekoActivity } from "../neko/engine/neko-engine";
@@ -40,7 +41,9 @@ export interface MindNote {
 export interface MindTopic { topic: string; at: string[]; field?: string }
 /** 요즘 기울기(3단계): 좋아하는 혼자 놀기·질린 것. 감독이 가중치로 읽는다(director/needs soloOdds) */
 export interface MindLean { at: string; like: NekoActivity[]; tired: NekoActivity[]; why?: string }
-export interface NekoMind { v: 1; notes: MindNote[]; topics: MindTopic[]; lean?: MindLean }
+/** 다음 산책에 알아볼 주제(첫마디와 같이 생각해 둔 것 — 말풍선이 뜨면 적고, 다음 산책 주제 고르기가 한 번 쓰고 지운다) */
+export interface MindNext { topic: string; at: string }
+export interface NekoMind { v: 1; notes: MindNote[]; topics: MindTopic[]; lean?: MindLean; next?: MindNext }
 
 const NOTES_MAX = 40;
 const TOPICS_MAX = 30;
@@ -77,7 +80,9 @@ export function parseMind(raw: string | null): NekoMind {
   const leanAt = l && typeof l.at === "string" && !Number.isNaN(Date.parse(l.at)) ? l.at : "";
   const like = acts(l?.like, 3), tired = acts(l?.tired, 2, like);
   const lean: MindLean | undefined = leanAt && (like.length || tired.length) ? { at: leanAt, like, tired, ...(line(l?.why) ? { why: line(l?.why) } : {}) } : undefined;
-  return { v: 1, notes: notes.slice(-NOTES_MAX), topics: topics.slice(-TOPICS_MAX), ...(lean ? { lean } : {}) };
+  const n = ((o as { next?: unknown }).next ?? null) as Record<string, unknown> | null;
+  const nextTopic = line(n?.topic, TOPIC_MAX), nextAt = typeof n?.at === "string" && !Number.isNaN(Date.parse(n.at)) ? n.at : "";
+  return { v: 1, notes: notes.slice(-NOTES_MAX), topics: topics.slice(-TOPICS_MAX), ...(lean ? { lean } : {}), ...(nextTopic && nextAt ? { next: { topic: nextTopic, at: nextAt } } : {}) };
 }
 
 /** 마지막으로 읽거나 쓴 기울기(감독이 매번 저장소를 읽지 않게) */
@@ -98,7 +103,10 @@ export async function loadMind(): Promise<NekoMind> {
 /** 지금 저장된 값(다른 기기에서 받아 온 것 포함)을 읽어 고친 뒤 쓴다 */
 export async function updateMind(fn: (m: NekoMind) => NekoMind): Promise<NekoMind> {
   const next = fn(await loadMind());
-  const out: NekoMind = { v: 1, notes: dedupeNotes(next.notes).slice(-NOTES_MAX), topics: next.topics.slice(-TOPICS_MAX), ...(next.lean ? { lean: next.lean } : {}) };
+  const out: NekoMind = {
+    v: 1, notes: dedupeNotes(next.notes).slice(-NOTES_MAX), topics: next.topics.slice(-TOPICS_MAX),
+    ...(next.lean ? { lean: next.lean } : {}), ...(next.next ? { next: next.next } : {}),
+  };
   leanCache = out.lean;
   await settingsApi.set(MIND_KEY, JSON.stringify(out)).catch(() => {});
   return out;
@@ -335,6 +343,18 @@ export async function think(ask: string, material: string[], signal?: AbortSigna
  */
 export async function chooseWalkTopic(memories: Memory[], signal?: AbortSignal, places: string[] = []): Promise<string | null> {
   const mind = await loadMind();
+  // 첫마디와 같이 '알아보고 싶다'고 해 둔 주제가 있으면 그걸로(한 번 쓰고 지운다). 웹 검색으로 나가니 사용자 사실 막음을 똑같이 거친다
+  if (mind.next) {
+    const want = mind.next.topic, day = ymd(new Date());
+    const ok = !leaksFact(want, memories);
+    await updateMind((m) => {
+      const { next: _used, ...rest } = m;
+      if (!ok) return rest;
+      const prev = m.topics.find((x) => x.topic === want);
+      return { ...rest, topics: [...m.topics.filter((x) => x.topic !== want), { topic: want, at: [...(prev?.at ?? []).filter((d) => d !== day), day], ...(prev?.field ? { field: prev.field } : {}) }] };
+    });
+    if (ok) return want;
+  }
   const interests = await recentInterests(memories).catch(() => []);
   if (signal?.aborted) return null;
   const t = await think(`이번 산책에서 알아볼 주제 하나(${TOPIC_MAX}자 안). field 엔 그 주제의 갈래 한두 낱말`,
@@ -392,11 +412,14 @@ export async function chooseAmong(ask: string, choices: Choice[], extra: string[
 const GREET_KEY = "neko_greeting";
 const GREET_EVERY_MS = 2 * 3_600_000;
 const GREET_TTL_MS = 6 * 3_600_000;
-interface Greeting { text: string; at: number; askedAt: number }
+/** act = 말한 뒤 바로 할 혼자 놀기(neko.act 의 act 키), topic = 알아보고 싶은 주제. 둘 다 없을 수 있다 */
+interface Greeting { text: string; at: number; askedAt: number; act?: NekoActivity; topic?: string }
 const readGreet = async (): Promise<Greeting | null> => {
   try {
     const p = JSON.parse((await settingsApi.get(GREET_KEY).catch(() => null)) ?? "null") as Greeting | null;
-    return p && typeof p.askedAt === "number" ? p : null;
+    if (!p || typeof p.askedAt !== "number") return null;
+    const act = acts([p.act], 1)[0], topic = line(p.topic, TOPIC_MAX);
+    return { text: typeof p.text === "string" ? p.text : "", at: Number(p.at) || 0, askedAt: p.askedAt, ...(act ? { act } : {}), ...(topic ? { topic } : {}) };
   } catch {
     return null;
   }
@@ -442,7 +465,7 @@ export async function activityText(): Promise<string> {
 export async function restThink(o: { greet: boolean }, signal?: AbortSignal): Promise<void> {
   const prev = await readGreet();
   if (prev && Date.now() - prev.askedAt < GREET_EVERY_MS) return;
-  await settingsApi.set(GREET_KEY, JSON.stringify({ text: prev?.text ?? "", at: prev?.at ?? 0, askedAt: Date.now() })).catch(() => {});
+  await settingsApi.set(GREET_KEY, JSON.stringify({ ...(prev ?? { text: "", at: 0 }), askedAt: Date.now() })).catch(() => {});
   const memories = await memoryApi.list().catch((): Memory[] => []);
   // 최근 몇 시간 한 일(이 기기 행동 기록·산책·꿈, neko/selfState) — 돌아온 사용자에게 꺼낼지는 네코가 정한다
   const mind = await loadMind(), played = await activityText(), doings = await recentDoings().catch(() => "");
@@ -461,11 +484,12 @@ export async function restThink(o: { greet: boolean }, signal?: AbortSignal): Pr
     like: { type: "array", items: { type: "string", enum: SOLO_KEYS }, description: "요즘 하고 싶은 혼자 놀기 1–3개" },
     tired: { type: "array", items: { type: "string", enum: SOLO_KEYS }, description: "좀 질린 것 0–2개(없으면 빈 배열)" },
     ...(secrets.length ? { tell: { type: "string", enum: secrets.map((x) => x.id), description: "첫마디에서 털어놓을 비밀 번호. 털어놓을 때만(아니면 빼)" } } : {}),
+    ...(o.greet ? AFTER_GREET : {}),
   });
   if (!t) return;
   // 첫마디는 노트 한 줄보다 길게 둔다 — 60자에서 문장 가운데가 잘려 말풍선 글이 깨져 보였다(사용자). 길면 말풍선이 줄바꿈·스크롤
   const greet = line(t.extra?.pick, GREET_MAX) || t.pick;
-  if (o.greet) await settingsApi.set(GREET_KEY, JSON.stringify({ text: greet, at: Date.now(), askedAt: Date.now() })).catch(() => {});
+  if (o.greet) await settingsApi.set(GREET_KEY, JSON.stringify({ text: greet, at: Date.now(), askedAt: Date.now(), ...afterGreet(t.extra, memories) })).catch(() => {});
   const tell = typeof t.extra?.tell === "string" ? secrets.find((x) => x.id === t.extra!.tell) : undefined;
   if (tell) await markTold(tell.id, ymd(new Date())).catch(() => null);
   const like = acts(t.extra?.like, 3), tired = acts(t.extra?.tired, 2, like);
@@ -474,11 +498,34 @@ export async function restThink(o: { greet: boolean }, signal?: AbortSignal): Pr
   await updateMind((m) => ({ ...m, lean: { at: new Date().toISOString(), like, tired, ...(why ? { why } : {}) } }));
 }
 
-/** 사용자가 돌아왔다: 생각해 둔 말이 6시간 안 것이면 꺼내고 지운다(한 번만 보인다) */
+/**
+ * 첫마디와 같이 고르는 칸(restThink greet·dreamThink): 말한 뒤 바로 할 혼자 놀기(neko.act 의 act 키 — 말풍선을 띄운 쪽이 nekoAct 로
+ * 시작한다), 알아보고 싶은 주제(말풍선이 뜨면 다음 산책 주제로 — neko_mind next). 둘 다 할 게 없으면 뺀다
+ */
+const AFTER_GREET = {
+  act: { type: "string", enum: SOLO_KEYS, description: "첫마디를 말한 뒤 바로 할 혼자 놀기 하나. 할 게 없으면 빼" },
+  topic: { type: "string", description: `첫마디에 이어 알아보고 싶은 주제(${TOPIC_MAX}자 안, 다음 산책에서 알아본다). 없으면 빼` },
+};
+/** 고른 칸을 걸러 첫마디에 붙인다: 보기 밖의 행동은 버리고, 주제는 사용자 사실이 섞였으면 버린다(산책 주제는 웹 검색으로 나간다) */
+function afterGreet(extra: Record<string, unknown> | undefined, memories: Memory[]): { act?: NekoActivity; topic?: string } {
+  const act = acts([extra?.act], 1)[0], topic = line(extra?.topic, TOPIC_MAX);
+  return { ...(act ? { act } : {}), ...(topic && !leaksFact(topic, memories) ? { topic } : {}) };
+}
+
+/**
+ * 사용자가 돌아왔다: 생각해 둔 말이 6시간 안 것이면 꺼내고 지운다(한 번만 보인다 — 부르는 쪽 App 이 말풍선으로 띄운다).
+ * - 같이 고른 혼자 놀기는 neko.act 와 같은 길(nekoAct)로 시작한다 — 못 하는 때(기운 없음·이 자리에 없음 등)면 nekoAct 가 그냥 안 한다.
+ * - 같이 고른 주제는 다음 산책 주제로 적는다(neko_mind next — 산책은 맥이 나가고 첫마디는 폰에서 뜰 수도 있어 맥·폰 같이).
+ * - 띄운 말은 요청 머리말 재료로 잠깐 둔다(neko/said).
+ */
 export async function takeGreeting(): Promise<string | null> {
   const g = await readGreet();
   if (!g?.text || Date.now() - g.at > GREET_TTL_MS) return null;
-  await settingsApi.set(GREET_KEY, JSON.stringify({ ...g, text: "" })).catch(() => {});
+  await settingsApi.set(GREET_KEY, JSON.stringify({ text: "", at: g.at, askedAt: g.askedAt })).catch(() => {});
+  if (g.topic) await updateMind((m) => ({ ...m, next: { topic: g.topic!, at: new Date().toISOString() } })).catch(() => null);
+  noteSaid(g.text);
+  // 도구 표와 고리가 생기지 않게 쓸 때 불러온다(neko/nekoAct → … → 이 모듈)
+  if (g.act) void import("../neko/nekoAct").then((m) => m.nekoAct({ act: g.act })).catch(() => {});
   return g.text;
 }
 
@@ -505,7 +552,7 @@ export function mayDream(mind: NekoMind, now = new Date()): boolean {
   return c.today < DREAMS_PER_DAY && now.getTime() - c.last >= DREAM_GAP_MS;
 }
 
-export interface Dream { text: string; see: number; draw: string; greet: string }
+export interface Dream { text: string; see: number; draw: string; greet: string; act?: NekoActivity; topic?: string }
 
 /**
  * 자면서 꿀 꿈 하나. 재료만 준다 — 노트·알아본 주제·산책 기억·사용자 취향(사실은 안 보인다, 노트가 된다)과 그림으로 있는 것(최근 선물·가구)
@@ -525,11 +572,13 @@ export async function dreamThink(pictures: string[], signal?: AbortSignal): Prom
       see: { type: "integer", description: "꿈에 나온 것의 그림 번호. 없으면 0" },
       draw: { type: "string", description: "그림 번호에 없을 때 꿈에 나온 것(짧게). 있으면 빼" },
       greet: { type: "string", description: "깨어나 먼저 건넬 말 한 줄. 꿈 얘기를 하고 싶지 않으면 빼" },
+      ...AFTER_GREET,
     });
   if (!t || signal?.aborted || leaksFact(t.pick, memories)) return null;
   const n = Number(t.extra?.see), see = Number.isInteger(n) && n >= 1 && n <= pictures.length ? n : 0;
   const draw = line(t.extra?.draw, 30), greet = line(t.extra?.greet, GREET_MAX);
-  return { text: t.pick, see, draw: draw && !leaksFact(draw, memories) ? draw : "", greet: greet && !leaksFact(greet, memories) ? greet : "" };
+  const okGreet = greet && !leaksFact(greet, memories) ? greet : "";
+  return { text: t.pick, see, draw: draw && !leaksFact(draw, memories) ? draw : "", greet: okGreet, ...(okGreet ? afterGreet(t.extra, memories) : {}) };
 }
 
 /** 꿈을 꿨다: 노트에 '꿈' 한 줄, 깨서 할 말이 있으면 첫마디로(이 기기 말풍선 — takeGreeting) */
@@ -538,5 +587,7 @@ export async function noteDream(d: Dream): Promise<void> {
   await updateMind((m) => ({ ...m, notes: [...m.notes, { at, kind: "dream", text: d.text }] }));
   if (!d.greet) return;
   const prev = await readGreet();
-  await settingsApi.set(GREET_KEY, JSON.stringify({ text: d.greet, at: Date.now(), askedAt: prev?.askedAt ?? Date.now() })).catch(() => {});
+  await settingsApi.set(GREET_KEY, JSON.stringify({
+    text: d.greet, at: Date.now(), askedAt: prev?.askedAt ?? Date.now(), ...(d.act ? { act: d.act } : {}), ...(d.topic ? { topic: d.topic } : {}),
+  })).catch(() => {});
 }

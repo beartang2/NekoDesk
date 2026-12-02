@@ -244,6 +244,26 @@ describe("움직이는 물건", () => {
     expect(box[0] + box[2]).toBeGreaterThan(b.x + b.w); expect(box[1] + box[3]).toBeGreaterThan(b.y + b.h);
     expect(movingBoxes([items[0]] as never, view)).toEqual([]);
   });
+
+  it("movingBoxes: 빛나는 물건은 움직이는 빛무리가 닿는 데까지 감싼다(잘리거나 자국이 남지 않게)", async () => {
+    const { movingBoxes } = await import("./decor-draw.js");
+    const { glowAt, shapeBounds, validateShape } = await import("./gift-shape.js");
+    // 가는 대 + 축에서 멀리 도는 빛: 빛무리가 모양 칸 밖으로 넓게 나간다
+    const shape = validateShape({ glow: "yellow", parts: [{ t: "rrect", x: 0, y: -14, w: 2, h: 28, rad: 1, rot: 0, c: "brown" }, { t: "circle", x: 8, y: -24, r: 2, c: "yellow", mv: "spin", ax: 0, ay: -24 }] });
+    const items = [{ id: "g", shape, surface: "floor", u: 0.5 }], view = { W: 800, floorY: 300, scale: 1 };
+    const [box] = movingBoxes(items as never, view), b = decorBoxes(items as never, view)[0];
+    // 그린 칸의 한 칸 px 과 모양 원점(가운데 아래)으로 빛무리를 px 로 옮겨, 한 바퀴 내내 칸 안인지
+    const sb = shapeBounds(shape), u = b.w / sb.w, ox = b.x - sb.x0 * u, oy = b.y + b.h;
+    for (let t = 0; t < 12; t += 0.1) {
+      const g = glowAt(shape, t)!;
+      expect(ox + (g.x - g.r) * u).toBeGreaterThanOrEqual(box[0]); expect(ox + (g.x + g.r) * u).toBeLessThanOrEqual(box[0] + box[2]);
+      expect(oy + (g.y - g.r) * u).toBeGreaterThanOrEqual(box[1]); expect(oy + (g.y + g.r) * u).toBeLessThanOrEqual(box[1] + box[3]);
+    }
+    // 빛이 없는 같은 모양은 예전 여백 그대로
+    const plain = movingBoxes([{ ...items[0], shape: { ...shape, glow: undefined } }] as never, view)[0], p = 0.4 * Math.max(b.w, b.h) + 10;
+    expect(plain).toEqual([b.x - p, b.y - p, b.w + 2 * p, b.h + 2 * p]);
+    expect(box[2]).toBeGreaterThan(plain[2]);
+  });
 });
 
 describe("혼자 달리는 물건(shape.run)", () => {

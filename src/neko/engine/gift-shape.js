@@ -114,11 +114,23 @@ export function motionNow() {
   return reducedMq && reducedMq.matches ? null : (Date.now() % 12000) / 1000;
 }
 const TAU = Math.PI * 2;
+const SWING = 0.2; // 흔들기 각(라디안, 양쪽으로)
+const BOB = 1.4;   // 통통 뜨는 높이(칸)
+/** 시각 t 에 뜬 높이(bob, 위가 음수)와 돈 각(spin·swing) */
+const bobAt = (t) => -(BOB / 2) * (1 - Math.cos((TAU * t) / 2));
+const turnAt = (p, t) => (p.mv === "spin" ? (TAU * t) / 4 : SWING * Math.sin((TAU * t) / 3));
 /** 시각 t 의 움직임을 ctx 에 건다(save 는 부르는 쪽). t 가 없으면 멈춘 그림 */
 function applyMove(ctx, p, t) {
   if (!p.mv || t == null) return;
-  if (p.mv === "bob") { ctx.translate(0, -0.7 * (1 - Math.cos((TAU * t) / 2))); return; }
-  ctx.translate(p.ax, p.ay); ctx.rotate(p.mv === "spin" ? (TAU * t) / 4 : 0.2 * Math.sin((TAU * t) / 3)); ctx.translate(-p.ax, -p.ay);
+  if (p.mv === "bob") { ctx.translate(0, bobAt(t)); return; }
+  ctx.translate(p.ax, p.ay); ctx.rotate(turnAt(p, t)); ctx.translate(-p.ax, -p.ay);
+}
+/** 도형 p 위의 점 (x, y) 가 시각 t 에 가 있는 자리(applyMove 와 같은 변환) */
+function movePoint(p, t, x, y) {
+  if (!p.mv || t == null) return [x, y];
+  if (p.mv === "bob") return [x, y + bobAt(t)];
+  const a = turnAt(p, t), c = Math.cos(a), s = Math.sin(a), dx = x - p.ax, dy = y - p.ay;
+  return [p.ax + dx * c - dy * s, p.ay + dx * s + dy * c];
 }
 
 /** 한 도형의 칸 [x0, y0, x1, y1](바닥 기준 좌표). 도는 도형은 축 둘레로 쓸고 지나가는 원 */
@@ -163,6 +175,42 @@ export function shapeBounds(shape) {
   const im = shape.img;
   if (im) { x0 = Math.min(x0, im.x - im.w / 2); x1 = Math.max(x1, im.x + im.w / 2); y0 = Math.min(y0, im.y - im.h / 2); }
   return { x0, x1, top: Math.min(0, y0), w: Math.max(1, x1 - x0), h: Math.max(1, -Math.min(0, y0)) };
+}
+
+/**
+ * 빛무리가 따라갈 도형(사용자: 움직이는 가구의 빛이 따라가게). 빛은 모양 전체에 하나(glow)라 어느 도형이 빛을 내는지는 어림한다:
+ *   ① 움직이는 도형 가운데 빛 색과 같은 색 — 그중 가장 큰 것   ② 그런 게 없는데 안 움직이는 도형이 빛 색이면 빛은 제자리(null)
+ *   ③ 빛 색인 도형이 아예 없으면 움직이는 도형 가운데 가장 큰 것
+ * 도형마다 빛 표시를 받지 않은 까닭: 그리기 스키마 칸이 늘면 작은 모델이 채울 게 늘고, 이미 받은 선물·가구에는 그 표시가 없어 그대로 멈춰
+ * 있다. 어림이 틀려도 빛은 그 도형이 움직인 만큼만 옮겨 가고(glowAt), 멈춘 그림은 예전과 똑같다.
+ * ponytail: 어림이 자주 틀리면 도형에 빛 표시 칸을 받는다(validateShape + GIFT_SHAPE_SCHEMA)
+ */
+function glowPart(shape) {
+  const base = (c) => String(c).split(".")[0], lit = shape.parts.filter((p) => base(p.c) === base(shape.glow)), mv = shape.parts.filter((p) => p.mv);
+  const pool = lit.some((p) => p.mv) ? lit.filter((p) => p.mv) : lit.length ? [] : mv;
+  const area = (p) => { const b = rawBox(p); return (b[2] - b[0]) * (b[3] - b[1]); };
+  return pool.reduce((a, p) => (!a || area(p) > area(a) ? p : a), null);
+}
+/**
+ * 빛무리 원 { x, y, r }(칸, 바닥 기준). 멈춘 자리는 모양 칸의 가운데(예전 그대로)이고, t 를 주면 빛을 내는 도형(glowPart)이 움직인 만큼
+ * 같이 옮겨 간다. 빛이 없으면 null
+ */
+export function glowAt(shape, t = null) {
+  if (!shape || !shape.glow) return null;
+  const b = shapeBounds(shape), r = Math.max(b.w, b.h) * 0.85, e = t == null ? null : glowPart(shape);
+  let x = (b.x0 + b.x1) / 2, y = -b.h / 2;
+  if (e) { const q = rawBox(e), cx = (q[0] + q[2]) / 2, cy = (q[1] + q[3]) / 2, [mx, my] = movePoint(e, t, cx, cy); x += mx - cx; y += my - cy; }
+  return { x, y, r };
+}
+/** 빛무리가 움직이는 동안 닿는 칸 [x0, y0, x1, y1](칸, 바닥 기준) — 그 칸만 다시 그리는 곳이 빛이 잘리지 않게 잡는다. 빛이 없으면 null */
+export function glowBox(shape) {
+  const g = glowAt(shape);
+  if (!g) return null;
+  const e = glowPart(shape);
+  let d = 0; // 빛을 내는 도형의 가운데가 멈춘 자리에서 가장 멀리 가는 거리
+  if (e && e.mv === "bob") d = BOB;
+  else if (e) { const q = rawBox(e), far = Math.hypot((q[0] + q[2]) / 2 - e.ax, (q[1] + q[3]) / 2 - e.ay); d = 2 * far * (e.mv === "spin" ? 1 : Math.sin(SWING / 2)); }
+  return [g.x - g.r - d, g.y - g.r - d, g.x + g.r + d, g.y + g.r + d];
 }
 
 const rgbOf = (hex) => { const n = parseInt(hex.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
@@ -253,9 +301,9 @@ export function drawShape(ctx, shape, x, bottom, unit, edge = 0, t = null) {
   ctx.save();
   ctx.translate(x, bottom); ctx.scale(unit, unit);
   const m = ctx.getTransform ? ctx.getTransform() : null, min = m ? 1 / (Math.hypot(m.a, m.b) || 1) : 0;
-  // 스스로 빛나는 물건(glow): 둘레에 은은한 빛무리. 멈춘 그림이라 프레임마다 다시 그려도 깜빡이지 않는다
+  // 스스로 빛나는 물건(glow): 둘레에 은은한 빛무리. 빛을 내는 도형이 움직이면 같이 옮겨 간다(glowAt — t 가 없으면 멈춘 자리)
   if (shape.glow) {
-    const b = shapeBounds(shape), cx = (b.x0 + b.x1) / 2, cy = -b.h / 2, r = Math.max(b.w, b.h) * 0.85, rgb = mixRgb(rgbFor(shape.glow), WHITE, 0.25);
+    const { x: cx, y: cy, r } = glowAt(shape, t), rgb = mixRgb(rgbFor(shape.glow), WHITE, 0.25);
     const g = ctx.createRadialGradient(cx, cy, r * 0.15, cx, cy, r);
     g.addColorStop(0, `rgba(${rgb},0.5)`); g.addColorStop(0.55, `rgba(${rgb},0.2)`); g.addColorStop(1, `rgba(${rgb},0)`);
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();

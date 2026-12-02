@@ -15,6 +15,8 @@ export function accentTone(hex: string | undefined, sMax: number, l: number): st
 export function boxOpening(S: number, slotW?: number): { x0: number; x1: number; rim: number };
 export function wheelCircle(S: number, slotW?: number): { dy: number; r: number; rIn: number };
 /** free 는 shape 로 잰다(없으면 0) */
+/** 움직이는 자유 가구를 다시 그릴 칸(css px): 그린 칸 + 흔들림·그림자 몫 + 움직이는 빛무리가 닿는 데까지 */
+export function furnitureDirty(box: { x: number; y: number; w: number; h: number }, x: number, bottom: number, u: number, shape: unknown): { x: number; y: number; w: number; h: number };
 export function furnitureBox(kind: FurnitureDrawKind, S: number, slotW?: number, shape?: unknown): { u: number; w: number; h: number; fit: number };
 /** 올라앉는 면(px, 가운데 x·바닥 y 기준). list = 가구 항목이 준 면 목록(고양이 키 단위) — 있으면 종류 표 대신 */
 export function furnitureSurfaces(kind: FurnitureDrawKind, S: number, slotW?: number, list?: FurnitureSurface[], shape?: unknown): FurnitureSurface[];

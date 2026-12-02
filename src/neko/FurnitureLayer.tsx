@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { drawFurniture, furnitureBox } from "./engine/furniture-art";
+import { drawFurniture, furnitureBox, furnitureDirty } from "./engine/furniture-art";
 import { furnitureSlots, hitDecorAt, motionLoop } from "./engine/decor-draw";
 import { hasMotion, motionNow } from "./engine/gift-shape";
 import { stageS } from "./engine/stage-scale";
@@ -49,7 +49,7 @@ export function FurnitureLayer({ place, still = false, onMenu }: {
     if (!slot) return [];
     const b = furnitureBox(f.kind, S, slot.w, f.shape);
     if (!b.w) return [];
-    return [{ f, x: slot.x, slotW: slot.w, box: { x: slot.x - b.w / 2, y: floorY - b.h, w: b.w, h: b.h } }];
+    return [{ f, x: slot.x, slotW: slot.w, u: b.u, box: { x: slot.x - b.w / 2, y: floorY - b.h, w: b.w, h: b.h } }];
   });
 
   useEffect(() => {
@@ -82,8 +82,8 @@ export function FurnitureLayer({ place, still = false, onMenu }: {
       g.restore();
     };
     paint(motionNow());
-    // 움직이는 가구(엔진이 맡은 것은 엔진이 그린다): 그 칸(흔들림·그림자 몫만큼 넉넉히)만 계속 다시 그린다
-    const moving = placed.filter((p) => !held.has(p.f.id) && hasMotion(p.f.shape)).map(({ box: b }) => { const m = 0.3 * Math.max(b.w, b.h) + 10; return { x: b.x - m, y: b.y - m, w: b.w + 2 * m, h: b.h + 2 * m }; });
+    // 움직이는 가구(엔진이 맡은 것은 엔진이 그린다): 그 칸(흔들림·그림자·움직이는 빛무리 몫만큼 넉넉히)만 계속 다시 그린다
+    const moving = placed.filter((p) => !held.has(p.f.id) && hasMotion(p.f.shape)).map((p) => furnitureDirty(p.box, p.x, floorY, p.u, p.f.shape));
     if (moving.length) return motionLoop((t) => paint(t, moving));
   });
 

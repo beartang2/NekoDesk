@@ -5,7 +5,7 @@
  * geom = { W, floorY, S }: 무대 폭(px)·바닥 y(px)·배율. 자리는 비율이다 — 바닥: u = 양끝 여백을 뺀 폭 비율,
  * 벽: u 와 v = 바닥 위 쓸 수 있는 높이 비율(0~1).
  */
-import { validateShape, shapeBounds, shapeTop, drawShape, edgeBlur, hasMotion, motionNow } from "./gift-shape.js";
+import { validateShape, shapeBounds, shapeTop, drawShape, edgeBlur, hasMotion, motionNow, glowBox } from "./gift-shape.js";
 import { roomWindows, windowBox } from "./room-window.js";
 
 export const DECOR_SIZE = 96;  // 한 변(S 단위). 32 → 64 → 96: 사용자가 두 번 키웠다(아직 작다). 배율 0.5~3 은 이 기준
@@ -272,7 +272,15 @@ export function drawDecor(canvas, items, { W, H, floorY, scale, tops, dpr = 1, d
 
 /** 움직이는 물건(shape 의 mv)이 그려지는 칸들 [[x, y, w, h]](css px, 흔들림·빛무리·그림자 몫만큼 넉넉히) — drawDecor 의 dirty */
 export function movingBoxes(items, view) {
-  return decorBoxes((items || []).filter((d) => d && hasMotion(d.shape)), view).map((b) => { const p = 0.4 * Math.max(b.w, b.h) + 10; return [b.x - p, b.y - p, b.w + 2 * p, b.h + 2 * p]; });
+  const moving = (items || []).filter((d) => d && hasMotion(d.shape));
+  const shapes = new Map(moving.map((d) => [d.id, d.shape]));
+  return decorBoxes(moving, view).map((b) => {
+    // 빛나는 물건: 빛무리가 움직이며 모양 칸 밖으로 나가는 만큼(칸 → px, 든 것은 조금 크게 그려 1.25배). 돌려 놓은 것도 덮게 사방 같은 여백
+    const s = validateShape(shapes.get(b.id)), g = glowBox(s), sb = g && shapeBounds(s), M = Math.max(b.w, b.h);
+    const reach = g ? Math.max(sb.x0 - g[0], g[2] - sb.x1, sb.top - g[1], g[3]) * (M / Math.max(sb.w, sb.h)) * 1.25 + 4 : 0;
+    const p = Math.max(0.4 * M + 10, reach);
+    return [b.x - p, b.y - p, b.w + 2 * p, b.h + 2 * p];
+  });
 }
 /**
  * 움직이는 물건을 계속 그린다: 1초 20장쯤 tick(t)(t = motionNow). 움직임 줄이기면 부르지 않는다(멈춘 그림 그대로).

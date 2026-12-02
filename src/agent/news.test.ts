@@ -135,6 +135,14 @@ describe("도구 목록(§10-5)", () => {
     for (const must of ["원리·배경", "근거:", "한계·반론", "1500~4000자", "읽은 자료에 있는 것만"]) expect(doc).toContain(must);
     expect(doc).not.toContain("600~2000자");
   });
+
+  it("지식 문서가 받칠 자료 없는 대목의 추측을 조건과 함께 허락한다 — 글 끝으로만 밀어내지 않는다", async () => {
+    const { readKnowledge } = await import("./knowledge");
+    const doc = readKnowledge("뉴스쓰기")?.content ?? "";
+    for (const must of ["확인되지 않았다고 먼저 밝힌다", "그 자리에 네 추측을 이어 써도 된다", "단정하지 않는다", "읽은 자료에서 끌어낸 근거", "날짜·숫자·이름·인용은 추측으로 만들지 않는다"]) expect(doc).toContain(must);
+    expect(doc).not.toContain("아직 모른다고 쓴다");
+    expect(doc).not.toMatch(/추측은 사실처럼 쓰지 않고 네 시선에 둔다/);
+  });
 });
 
 describe("news.publish 검증(§8)", () => {
@@ -181,6 +189,22 @@ describe("news.publish 검증(§8)", () => {
     expect(system).toContain("AI 가 썼다는 안내");
     expect(system).toContain("제목이 내용과 맞고");
     expect(system).toContain("누구 의견인지 밝히지 않고");
+    // 추측이라고 밝힌 본문 속 문장이 "사실과 의견이 섞였다"로 걸리지 않게. 사실처럼 쓴 주장(2번)·출처에 없는 숫자(1번)는 그대로 막는다
+    expect(system).toContain("추측이라고 밝힌 문장은 본문 가운데 있어도 된다");
+    expect(system).toContain("출처에 없는 주장이 사실처럼 쓰였는가");
+    expect(system).toContain("날짜·숫자·이름·인용이 출처 원문에 있는가");
+  });
+
+  it("검토 1번은 출처 숫자에서 바로 계산한 값을 받아 주되 계산을 확인하고, 근거 없는 숫자·추측 숫자는 그대로 막는다", async () => {
+    await run([turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B])])]);
+    const system = (h.review.mock.calls[0] as [string, string, string])[1];
+    const one = system.split("\n").find((l) => l.startsWith("1. ")) ?? "";
+    for (const must of ["바로 계산한 값", "단위 환산", "출처에 있는 것으로 본다", "계산이 맞는지 확인한다", "근거 숫자가 출처에 없거나 계산이 틀리면 고칠 곳", "추측·짐작으로 만든 숫자도 고칠 곳"]) expect(one).toContain(must);
+    expect(one.slice(2)).not.toMatch(/\d/); // 예시 숫자 없음(편향)
+    const { readKnowledge } = await import("./knowledge");
+    const rule = (readKnowledge("뉴스쓰기")?.content ?? "").split("\n").find((l) => l.includes("바로 계산한 값")) ?? "";
+    expect(rule).toContain("출처의 원래 표현을 괄호로 함께 남긴다");
+    expect(rule).not.toMatch(/\d/);
   });
 
   it("검토 호출엔 초안과 출처 원문만 실리고 대화 내용은 없다(§10-11). 모델은 대화와 같은 것", async () => {

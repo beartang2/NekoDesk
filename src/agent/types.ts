@@ -93,7 +93,7 @@ export type ToolName =
   | "neko.look"
   /** 네코가 자기 행동을 직접 고른다(neko/nekoAct). neko.self 처럼 안에서만 쓰인다 */
   | "neko.act"
-  /** 지금 날짜·요일·시각과 시간대(0.1.32 — 요청마다 시각을 붙이지 않는다) */
+  /** 지금 날짜·요일·시각과 시간대(0.1.32). 2026-12-02 부터 요청 머리말에도 지금 시각이 한 줄 붙는다(llm-client buildAgentContextPrefix) */
   | "time.now"
   /** 사용자 사이트 글 섹션(docs/neko-news.md). Claude 프로필 + 토큰·사이트 주소가 있을 때만 모델에게 보인다 */
   | "news.list"

@@ -3,7 +3,7 @@
  * 그림체는 선물과 같다(gift-shape drawShape: 선 없이 면, 위 밝게·아래 INK, 옅은 가장자리 그림자). 모양 좌표는 바닥 가운데가 (0,0),
  * 위가 음수인 칸 단위이고, 기준 키(고양이 키 100·S 단위)에 맞춰 키운다. 크기는 고양이를 따라 S 로 줄고 는다(폰 70% 도 그대로).
  */
-import { drawShape, edgeBlur } from "./gift-shape.js";
+import { drawShape, edgeBlur, glowBox } from "./gift-shape.js";
 
 /** 고양이 키(S 단위) — decor-draw CAT_H 와 같다 */
 const CAT = 100;
@@ -132,6 +132,16 @@ function freeExtent(shape) {
   }
   return { x0, x1, h: Math.max(1, -top) };
 }
+/**
+ * 움직이는 자유 가구를 다시 그릴 칸 { x, y, w, h }(css px): 그린 칸(box)에 흔들림·그림자 몫을 더하고, 빛나는 가구면 빛무리가 움직이며
+ * 닿는 데까지(glowBox). x·bottom·u = 그린 자리(가운데·바닥)와 한 칸 px(furnitureBox 의 u)
+ */
+export function furnitureDirty(box, x, bottom, u, shape) {
+  const m = 0.3 * Math.max(box.w, box.h) + 10, g = glowBox(shape);
+  const x0 = Math.min(box.x - m, g ? x + g[0] * u - 2 : Infinity), y0 = Math.min(box.y - m, g ? bottom + g[1] * u - 2 : Infinity);
+  const x1 = Math.max(box.x + box.w + m, g ? x + g[2] * u + 2 : -Infinity), y1 = Math.max(box.y + box.h + m, g ? bottom + g[3] * u + 2 : -Infinity);
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
 export function furnitureBox(kind, S, slotW, shape) {
   if (kind === "free") {
     if (!shape || !Array.isArray(shape.parts) || !shape.parts.length) return { u: 0, w: 0, h: 0, fit: 1 };
@@ -224,7 +234,7 @@ export function drawFurniture(g, kind, x, bottom, S, o = {}) {
   }
   if (kind === "free") { // 자유 가구: 그림 전체가 뒤 겹, 앞 겹은 숨기 입구 앞에 다시 그릴 도형(o.front 번호)만
     if (back) drawShape(g, o.shape, x, bottom, u, edge, o.t);
-    if (front && layer === "front" && Array.isArray(o.front) && o.front.length) drawShape(g, { ...o.shape, parts: o.shape.parts.filter((_, i) => o.front.includes(i)) }, x, bottom, u, edge, o.t);
+    if (front && layer === "front" && Array.isArray(o.front) && o.front.length) drawShape(g, { ...o.shape, glow: undefined, parts: o.shape.parts.filter((_, i) => o.front.includes(i)) }, x, bottom, u, edge, o.t); // 빛무리는 뒤 겹에서 한 번만(앞 겹에 또 그리면 안에 든 고양이 위로 번진다)
     return;
   }
   if (kind === "box") {
