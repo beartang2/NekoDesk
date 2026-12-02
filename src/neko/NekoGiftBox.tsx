@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { IS_PHONE } from "../lib/platform";
 import { openNekoPanel } from "./panel";
 import { invoke } from "@tauri-apps/api/core";
@@ -14,6 +14,7 @@ import { GiftLab } from "./GiftLab";
 import { josa } from "../lib/hangul";
 import { Segmented } from "../components/ui";
 import { FurnitureTab, dropFurniture } from "./FurnitureTab";
+import { PAGE_ROWS, Pager, useGridCols, usePaged } from "./Paged";
 import "./NekoCustomizeModal.css";
 import "../components/Update.css"; // 확인 창은 새 버전 창과 같은 모양
 import "./NekoGiftBox.css";
@@ -217,6 +218,10 @@ export function NekoGiftPanel() {
   /** 폰: 설명을 펼친 선물. 맥은 칸에 올려 두면 툴팁으로 보지만 폰엔 '올려 둠'이 없다 */
   const [info, setInfo] = useState<NekoGift | null>(null);
   useEffect(() => { void useNekoGifts.getState().load(); }, []);
+  // 최신순으로 한 쪽씩(격자 열 수 × PAGE_ROWS 줄 — Paged.tsx). 열 수를 재기 전엔 가장 좁은 폭(3열)으로
+  const newest = useMemo(() => [...gifts].reverse(), [gifts]);
+  const [gridRef, cols] = useGridCols();
+  const paged = usePaged(newest, (cols || 3) * PAGE_ROWS);
 
   return (
     <div className="neko-cz neko-cz--window">
@@ -232,8 +237,8 @@ export function NekoGiftPanel() {
           선물 {gifts.length}개. 놓기를 누르면 놓을 자리를 고릅니다. 놓인 선물은 칸에서 크기를 바꾸고, 그 자리에서 끌어 옮길 수 있습니다.
           {IS_PHONE ? " 꾹 누르면 치울 수 있습니다." : " 우클릭하면 치울 수 있습니다. 칸을 끌어 방·거실 무대나 앱 창 밖(마당)에 바로 놓을 수도 있습니다."}
         </p>
-        <ul className="neko-gifts__grid">
-          {[...gifts].reverse().map((g) => (
+        <ul className="neko-gifts__grid" ref={gridRef}>
+          {paged.shown.map((g) => (
             <li
               key={g.id}
               className={`neko-gifts__item${g.placed ? " neko-gifts__item--placed" : ""}${IS_PHONE ? "" : " neko-gifts__item--drag"}${drag.dragging === g.id ? " neko-gifts__item--dragging" : ""}`}
@@ -266,6 +271,7 @@ export function NekoGiftPanel() {
             </li>
           ))}
         </ul>
+        <Pager {...paged} />
         </>)}
       </div>
       {/* 폰: 선물 설명 카드(가구 탭은 맥·폰 다 제 탭 안에서 띄운다). 선물함 장 안에 그려 왼쪽 끝 손짓으로 장을 닫을 때 같이 움직인다 */}

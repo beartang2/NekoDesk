@@ -334,3 +334,21 @@ html.phone .slot-pick__tag { font-size: 11px; }
 /* 맥: 칸을 끌어 방·거실·마당에 놓는다(giftDrop). 끄는 동안 그 칸은 흐리게 */
 .neko-gifts__item--drag { cursor: grab; }
 .neko-gifts__item--dragging { opacity: 0.45; }
+
+/* 쪽 넘기기(Paged.tsx — 선물 탭, 격자로 쌓이는 다른 탭도 같이 쓴다): 이전 · 지금/전체 · 다음. 격자 밑 가운데, 넘치지 않게 */
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+}
+.pager__at {
+  min-width: 3.5em;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.pager .ui-icon-btn { width: 28px; height: 28px; }
+html.phone .pager .ui-icon-btn { width: 44px; height: 44px; } /* 손가락으로 누를 크기 */
