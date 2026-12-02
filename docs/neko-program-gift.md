@@ -1,6 +1,6 @@
 # 산책 선물: 네코가 만든 프로그램 (설계)
 
-상태: 설계 확정(사용자 결정 2026-12-02, §11). 본 구현은 아직 없다. 먼저 맥·폰 WKWebView 에서 상자가 되는지 점검기(§13)로 본 뒤 만든다.
+상태: 구현됨(2026-12-02). 상자·선물 칸 68face3, 점검기 27f86f0, 공부 산책 5305817(집사), 맥 실행 창·일지 링크 4db3ff3(기사), 실험 탭 c0702d6(디자이너). 폰은 보기만이다(§11-10). 맥 빌드에서 점검기를 다시 돌려 볼 것이 남았다(§13.2).
 
 관련 문서:
 - `docs/neko-gifts.md` §0: 선물 무게. 무게는 코드가 정하고, 마지막 선택은 네코가 한다.
@@ -15,7 +15,7 @@
 
 - 새 선물 종류는 `program`(만든 프로그램)이다.
   - 산책에서 알고리즘·기술 하나를 고른다. 논문과 원자료를 직접 읽고, 그것으로 작은 프로그램 하나를 만들어 선물함에 넣는다.
-  - 맥과 폰 둘 다 열어서 만져 볼 수 있다.
+  - 맥에서 만들고 맥에서만 돌린다. 폰은 동기화로 받아 실험 탭에서 무엇인지·무엇을 공부했는지·출처만 본다(§11-10~12).
 - Claude 프로필에서만 만든다. 산책은 이미 Claude 프로필에서만 나간다(`App.tsx` depart: "Claude 프로필이 아님").
 - 서버 산책은 프로그램을 만들지 않는다. 서버에는 실행해 볼 곳이 없다.
 - 모델이 쓴 코드는 앱 화면에서 돌지 않는다. **숨은 틀 안의 워커**에서 돈다.
@@ -27,7 +27,7 @@
 - 그리는 곳은 캔버스 하나다. 2D 와 WebGL(셰이더)을 둘 다 쓸 수 있다. 필요한 데이터(모양·무늬·값)는 프로그램 안에서 만든다. 바깥 파일은 못 불러온다(§4.2).
 - 선물함 자리: 새 탭 **'실험'**이다. 탭 순서는 선물 / 실험 / 가구다. 무대 물건으로 그리지 않는다(§8.1).
 - 산책 일지 채팅에도 열기 링크를 둔다.
-- 실행 창: 맥은 따로 뜨는 창(크기 조절), 폰은 화면 전체 시트다.
+- 실행 창: 맥의 따로 뜨는 창(크기 조절)뿐이다. 폰에는 실행 창이 없다.
 
 매니저 초안과 다른 점:
 
@@ -93,7 +93,8 @@
 
 - 하루 산책은 끼니 산책 3번에 맥이 켜져 있으면 추가 산책이 더해진다. 대략 3~6번이다. 5 에 하루 상한 1(§11-2)이라 거의 매일 하나가 나온다.
 - 선호(사용자가 무대에 놓거나 지우면 0.5~2배)와 쌓인 몫은 다른 종류와 같이 움직인다.
-- 줄 수 있는 조건(`available.program`). 모두 맞아야 한다:
+- 줄 수 있는 조건(`available.program`, 코드 `walk.ts` `programReady`). 모두 맞아야 한다:
+  - 맥이다. 폰 산책은 실험을 고르지 않는다(§11-11).
   - Claude 프로필이다.
   - 오늘 상한을 안 넘었다. 그림 선물의 `drawnOn` 처럼 `neko_gift_history` 에 `programOn`(날짜)을 둔다.
   - 선물함의 프로그램 수가 상한(§7) 아래다.
@@ -205,6 +206,12 @@
 | `app.onResize(fn)` | 크기가 바뀌면(창 크기, 폰 돌리기) |
 | `app.theme` | `{dark, fg, bg, accent}`. 앱 테마 색 |
 
+구현에서 정한 것(설명은 `src/agent/knowledge/program.md` 에 있고 만들기·고치기 호출에만 실린다):
+- `dt` 는 지난 프레임에서 지난 **초**다(0.25 에서 자른다).
+- 2D 컨텍스트에는 배율이 걸려 있어 CSS px 로 그린다. 크기가 바뀌면 상자가 다시 건다.
+- WebGL 은 `app.frame` 안에서 그린다. 상자는 그린 작업 안에서 그림을 넘긴다(다음 작업으로 미루면 그리는 판이 비워질 수 있다).
+- 조작 칸 `id`·`label` 은 40자까지다. 버튼을 누르면 `onControl(id, true)`.
+
 못 쓰는 것:
 - 네트워크, 저장소(열 때마다 처음부터 시작한다)
 - 바깥 스크립트·라이브러리, HTML/DOM
@@ -217,26 +224,32 @@
 폰 파이썬 상자(`src/lib/pyBox.ts`)와 같은 방식이다.
 
 ```
-앱 화면(React)                        숨은 틀(srcdoc, sandbox="allow-scripts")           워커(blob:)
+앱 화면(React)                        숨은 틀(srcdoc, sandbox 없음 — 앱과 같은 출처)     워커(blob:)
 ─ 보이는 <canvas> (bitmaprenderer)     ─ 앱 CSP + 틀 CSP                                   ─ prelude(앱 코드) + 모델 코드
 ─ 조작 칸·글 칸·출처 (앱이 그림)  ⇄    ─ public/progframe.js (앱 파일)          ⇄          ─ OffscreenCanvas(2d|webgl2)
-   postMessage(검사한 값만)              워커를 띄우고 메시지만 나른다                       프레임마다 ImageBitmap 을 넘긴다
+   postMessage(검사한 값만)              워커를 띄우고 메시지만 나른다                       그림을 ImageBitmap 으로 넘긴다
 ```
+
+코드: `src/lib/progBox.ts`(상자·확인), `public/progframe.js`(틀 스크립트), `src/lib/workerLock.ts`(지울 전역 — 폰 파이썬 `pyBox` 와 같이 쓴다).
+`progBox` 는 맥에서만 동적 import 로 부른다(실행 창·공부 산책·점검기 모두 `IS_PHONE` 뒤). 정적 import 는 타입뿐이다.
 
 틀 CSP:
 
 ```
-default-src 'none'; script-src <앱 주소>; worker-src blob:; connect-src 'none'
+default-src 'none'; script-src 'self'; worker-src blob:; connect-src 'none'
 ```
 
-- 틀에 `sandbox` 가 있어 출처가 없다(opaque). 그래서 `'self'` 대신 앱 주소를 그대로 적는다.
+- 틀에 `sandbox` 를 걸지 않는다. 폰 WKWebView 에서 `sandbox="allow-scripts"` 틀은 틀 스크립트(앱 주소의 파일)가 돌지 않았다(§13.1). 폰 파이썬 상자와 같은 방식이다.
+- 그래서 틀은 앱과 같은 출처이고 `'self'` 가 앱 주소다. 신뢰 경계는 §4.4.
 - 앱 CSP 의 `worker-src blob:` 는 이미 있다. `frame-src 'none'` 은 주소 없는 틀에 안 걸린다(`docs/neko-csp.md`).
-- 그래서 **앱 CSP 와 Rust 는 바꾸지 않는다.**
+- 그래서 **앱 CSP 와 Rust 는 바꾸지 않는다.** 틀 CSP 는 개발 서버(앱 CSP 없음)에서도 걸려 같게 막힌다.
 
 화면 넘기기:
-- 워커가 그린 캔버스를 `transferToImageBitmap` 으로 넘긴다. 2D·WebGL 같다.
-- 앱은 가장 최근 것 하나만 그린다.
-- 캔버스를 통째로 넘기는 길(`transferControlToOffscreen`)도 있다. 열린 틀 너머로 넘어가는지 맥·폰에서 확인한 뒤 고른다.
+- 2D 는 `createImageBitmap(캔버스)` 로 베껴 넘긴다. 그림을 지우지 않아 쌓아 그리는 프로그램이 된다. 이 기기에서 안 되면 `transferToImageBitmap` 으로 넘기고 같은 그림을 다시 깐다.
+- WebGL 은 `transferToImageBitmap` 이다.
+- 앱이 그림을 받으면 `ack` 를 보낸다. 워커는 `ack` 를 받은 뒤에야 다음 그림을 보낸다. 앱이 바쁘면 그림이 쌓이지 않고 건너뛴다.
+- 앱은 가장 최근 것 하나만 그린다(`bitmaprenderer`).
+- 그리는 판은 긴 변 1280px, 배율 2 까지다(`fitSize`).
 
 ### 4.4 신뢰 경계
 
@@ -244,9 +257,10 @@ default-src 'none'; script-src <앱 주소>; worker-src blob:; connect-src 'none
 
 | 위협 | 막는 것 |
 |---|---|
-| 바깥으로 보내기(`fetch`·WebSocket·`EventSource`·스크립트 불러오기) | 틀 CSP `connect-src 'none'`(워커가 물려받는다), `script-src` 는 앱 주소만. 둘째 겹: prelude 가 `fetch`·`XMLHttpRequest`·`WebSocket`·`EventSource`·`importScripts`·`indexedDB`·`caches`·`BroadcastChannel` 을 지운다 |
-| 앱 데이터 읽기 | 워커에는 window·DOM·localStorage·Tauri 호출이 없다. 틀은 `sandbox`(출처 없음)라 IndexedDB·캐시도 못 연다 |
-| 틀 밖으로 나가기(최상위 이동·팝업·폼) | `sandbox="allow-scripts"` 만 준다. `allow-same-origin`·`allow-top-navigation`·`allow-popups`·`allow-forms`·`allow-modals` 는 주지 않는다 |
+| 바깥으로 보내기(`fetch`·WebSocket·`EventSource`·스크립트 불러오기) | 틀 CSP `connect-src 'none'`(워커가 물려받는다 — 폰 점검에서 fetch·XHR·WebSocket 막힘 확인), `script-src 'self'`. 둘째 겹: prelude 가 `workerLock` 목록(`fetch`·`XMLHttpRequest`·`WebSocket`·`EventSource`·`importScripts`·`indexedDB`·`caches`·`BroadcastChannel`·`Worker`·`SharedWorker`·`WebTransport`)과 `navigator.storage` 를 프로토타입 체인째 지우고 `undefined` 로 고정한다. 모델 코드보다 먼저 돈다 |
+| 모델 코드가 앱 출처로 도는 것 | 틀은 앱과 같은 출처다(sandbox 없음). 그래서 **모델 코드는 틀(window)에서 절대 돌지 않고 워커에서만 돈다.** 틀 스크립트는 앱 파일이고 메시지만 나른다 — 받은 것을 돌리거나 HTML 로 그리지 않는다. 틀 CSP 에 `'unsafe-eval'`·인라인이 없어 틀·워커 모두 글을 코드로 못 돌린다(폰 점검: EvalError) |
+| 앱 데이터 읽기 | 워커에는 window·DOM·localStorage·Tauri 호출이 없다. 다만 워커도 앱과 같은 출처라 같은 출처 저장소(IndexedDB·캐시·OPFS)를 열 수 있다 — 폰 점검에서 prelude 없이 IndexedDB 가 열렸다. prelude 가 `indexedDB`·`caches`·`navigator.storage` 를 지워 막는다. 점검기가 실제 prelude 를 거쳐 다시 본다(§13.1) |
+| 틀 밖으로 나가기(최상위 이동·팝업·폼) | 모델 코드는 워커에만 있어 이동·팝업·폼 API 가 없다. 틀에 sandbox 가 없어도 같다 |
 | 앱 화면에 엉뚱한 것 그리기 | 앱은 `e.source === frame.contentWindow` 인 메시지만 받는다. 아는 종류만 받고, 글은 잘라 글자로만 보인다(HTML·마크다운으로 안 그린다). 숫자는 범위로 자른다 |
 | 출처 링크로 속이기 | 링크는 실제로 읽은 주소(§3.4)만, 앱의 출처 칸에만 있다. 누르면 기본 브라우저(`open_external_url`). 프로그램 안 글은 링크가 되지 않는다 |
 | 사용자에게 비밀을 입력하게 하기 | 입력 칸에 적은 것은 워커 밖으로 나갈 길이 없다. 앱에도 저장하지 않는다 |
@@ -282,17 +296,19 @@ default-src 'none'; script-src <앱 주소>; worker-src blob:; connect-src 'none
 
 ### 4.6 맥·폰 WKWebView
 
-같은 방식(숨은 `srcdoc` 틀 안의 `blob:` 워커)은 폰 파이썬에서 이미 돈다. 다만 다른 점이 있다:
-- `pyBox` 의 틀에는 `sandbox` 가 없다.
-- `OffscreenCanvas`, WebGL2 in 워커, `ImageBitmap` 넘기기는 아직 앱에서 써 본 적이 없다.
+폰 점검 결과(b011bf0 점검기, 실제 앱 CSP, AppleWebKit/605.1.15):
 
-그래서 **만들기 전에 맥 빌드와 폰에서 먼저 확인한다**(§12 의 0번). 확인할 것은 §13 에 있다.
+- `sandbox="allow-scripts"` 틀: 틀 스크립트(`tauri://localhost/progprobe.js`)가 돌지 않았다. 나머지는 돌지도 못했다. → sandbox 를 뺐다(§4.3).
+- sandbox 없는 틀(pyBox 방식): 틀 출처 `tauri://localhost`, Tauri 통로 없음.
+  - 됨: blob 워커, `OffscreenCanvas` 2d·webgl2(WebGL 2.0), 셰이더 오류 잡기, 2d·webgl2 `ImageBitmap` 을 앱으로 넘기기, fetch·XHR·WebSocket 막힘, eval 막힘(틀 CSP 를 물려받은 EvalError).
+  - 무한 루프 워커: 도는 동안 tick 13, 앱 타이머 최대 7ms 밀림, 틀을 없앤 뒤 tick 0.
+  - 안 됨: IndexedDB 가 열렸다(틀이 앱과 같은 출처). → prelude 가 지운다(§4.4).
 
-워커 안 WebGL 을 못 쓰는 기기가 있으면 두 길이 있다:
-- 그 기기에서는 WebGL 프로그램을 '못 쓴다'로 보인다.
-- 프로그램을 2D 로만 한정한다.
+맥 WebKit 은 점검하지 않았지만 폰과 같다고 보고 간다. 맥 빌드에서 점검기를 다시 돌려 본다(§13.2).
 
-사용자는 그 기기에서만 '못 써'로 보이는 쪽을 골랐다(§11-4).
+폰은 프로그램을 돌리지 않는다(§11-10). 그래서 폰의 상자 동작은 더 보지 않는다.
+
+워커 안 WebGL 을 못 쓰는 기기에서는 그 기기만 '못 써'로 보인다(§11-4, 실행 창의 `nogl` 상태).
 
 ## 5. 확인과 고치기
 
@@ -306,9 +322,10 @@ default-src 'none'; script-src <앱 주소>; worker-src blob:; connect-src 'none
 | 2 | 워커를 띄운다 | 시작 전 워커 오류(문법 오류 등) → **불러오기 오류** |
 | 3 | 맨 위 코드가 끝나기를 2초 기다린다 | 예외 → **예외**, 답이 없음 → **멈춤**, WebGL 을 못 얻음 → **WebGL 없음** |
 | 4 | 4초 돌리며 흉내 입력을 넣는다: 세 자리 누르기·끌기·떼기, 조작 칸마다 한 번(버튼 누르기, 슬라이더 끝에서 끝, 토글, 고르기 하나, 입력 칸에 짧은 글), 크기 바꾸기 한 번 | 잡히지 않은 예외·`unhandledrejection`·셰이더 오류·`gl.getError()` → **예외**, 2초 무응답 → **멈춤**, 컨텍스트 잃음 → **GPU** |
-| 5 | 그림이 온 횟수를 센다 | 초당 10장 아래 → **너무 무거움** |
-| 6 | 마지막 그림을 앱이 작은 캔버스에 옮겨 픽셀을 본다 | 그림이 한 색이고 글 칸도 비었으면 → **빈 화면** |
+| 5 | 워커가 `app.frame` 한 번에 걸린 시간을 잰다(움직이는 프로그램만) | 평균 100ms 넘음(초당 10장이 안 됨) → **너무 무거움** |
+| 6 | 마지막 그림을 앱이 64×64 캔버스에 줄여 픽셀을 본다 | 그림이 한 색이고 글 칸도 비었으면 → **빈 화면** |
 
+- 무거움은 앱이 받은 그림 수가 아니라 워커 쪽 시간으로 잰다. 산책 중 앱 창이 가려져 앱 타이머가 늦어도 잘못 잡지 않게 하려는 것이다. 멈춤 감시도 같은 까닭으로 '답을 기다리는 물음이 2초 넘게 남았나'로 본다.
 - `console` 출력은 오류로 보지 않는다.
 - 오류 보고에는 다음이 담긴다:
   - 종류
@@ -316,6 +333,7 @@ default-src 'none'; script-src <앱 주소>; worker-src blob:; connect-src 'none
   - 줄 번호(prelude 만큼 뺀 모델 코드 기준)와 그 줄 앞뒤 3줄
   - 어느 흉내 입력에서 났는지
 - 모든 확인은 10초 안에 끝난다. 모델 호출은 없다.
+- 코드: `progBox.ts` `checkProgram`·`checkReport`·`checkInputs`. 줄 번호는 워커 글에서 prelude 줄 수(`PRELUDE_LINES`)를 빼서 맞춘다(스택에서 prelude 밖의 첫 자리).
 
 ### 5.2 고치기 한 번
 
@@ -348,6 +366,7 @@ default-src 'none'; script-src <앱 주소>; worker-src blob:; connect-src 'none
   - 공부 원칙(§3.2): 하위 에이전트 과제 글
   - 만들기·고치기 원칙과 `app` API 설명: 새 지식 문서 `src/agent/knowledge/program.md`. 이 두 호출에만 싣는다.
 - 예시 알고리즘·예시 프로그램·예시 문장·예시 분야는 넣지 않는다.
+- 코드: `src/agent/program-make.ts`(공부 과제 글·만들기·고치기, 맥에서만 동적 import), `src/agent/knowledge/program.md`(지식 목록 `knowledge/index.ts` 에는 넣지 않는다). 만들기·고치기는 출력 24,000 토큰, 시간 상한 10분(`LlmParams.timeoutMs` — 기본 3분은 그대로).
 
 만들기 원칙:
 
@@ -368,6 +387,7 @@ default-src 'none'; script-src <앱 주소>; worker-src blob:; connect-src 'none
 | `title` | 짧은 이름 |
 | `about` | 무엇을 보여 주는지 한두 문장(노트에 있는 것만) |
 | `how` | 조작 한 줄 |
+| `study` | 무엇을 공부했는지: 읽은 자료에서 알게 된 것을 사용자에게 들려주듯 정리(노트에 있는 것만, 1,200자). 폰 실험 탭 상세에 보인다 |
 | `code` | 프로그램 코드 |
 | `sources` | 읽은 주소 중 실제로 쓴 것 |
 
@@ -381,8 +401,9 @@ program?: {
   code: string;          // 40,000자까지
   about: string;         // 300자까지
   how: string;           // 120자까지
-  sources: { url: string; title: string }[]; // 1~8개, 실제로 읽은 것만
-  topic: string;
+  study: string;         // 1,200자까지. 무엇을 공부했는지(네코가 만들며 적은 글)
+  sources: { url: string; title: string }[]; // 1~8개, 실제로 읽은 것만(http·https)
+  topic: string;         // 60자까지
   made: string;          // ISO
   gl: boolean;           // WebGL 을 쓰나(창이 미리 알린다)
 }
@@ -390,7 +411,9 @@ program?: {
 
 - `title`·`body`: `walk_report` 의 선물 이름·글(네코 말투)이다. 없으면 `title`·`about` 을 쓴다.
 - `shape`·`play`·`size`·`placed`: 없다. 무대에 놓이지 않는다. 새 버전은 `program` 이 있는 선물을 선물 탭과 무대에서 빼고 실험 탭에만 보인다.
-- 일지 글: 지금처럼 선물 이름에 첫 출처 링크(`gift_url`)를 걸고 "(선물함에 넣어 뒀어)"를 붙인다. 가구의 "(가구 탭에 넣어 뒀어)"와 같다.
+  - 읽을 때(`parseGifts`) `placed` 를 버린다(옛 버전이 놓은 자리 — DB 값은 그대로). `place` 는 무시한다. 선물 탭은 `!g.program` 으로 거른다(`NekoGiftBox`).
+  - `parseProgram` 이 받은 값을 검사한다: 코드가 없거나 40,000자를 넘으면 버리고(그 선물은 보통 선물로 읽힌다), 글은 상한으로 자르고, 출처는 http·https 8개까지.
+- 일지 글: 선물 이름에 첫 출처 링크를 걸고 `([실험 탭에 넣어 뒀어](#program))` 를 붙인다. 이 링크는 맥에서 그 메시지(meta.program = 선물 id)만 실행 창을 연다. 폰·옛 기록은 글자로만 보인다(§8.1).
 
 크기:
 
@@ -403,7 +426,7 @@ program?: {
 상한(§11-8):
 
 - 프로그램은 **따로 센다.** 물건 100개 상한(`MAX_GIFTS`)의 수에 넣지 않고, 그 상한이 넘칠 때 지우는 대상(`capGifts`)에서도 뺀다. 물건 100개는 지금처럼 물건끼리 센다.
-- 프로그램 상한은 **30개**(`PROGRAM_MAX`)다. 넘쳐도 **자동으로 지우지 않는다.** 상한에 닿으면 새 프로그램을 만들지 않는다(§2 의 조건). 사용자가 지우면 다시 만든다.
+- 프로그램 상한은 **30개**(`gifts.ts` `PROGRAM_MAX`)다. 넘쳐도 **자동으로 지우지 않는다.** 상한에 닿으면 새 프로그램을 만들지 않는다(§2 의 조건). 사용자가 지우면 다시 만든다.
 - 까닭:
   - 프로그램은 모델 호출 여러 번으로 만든 것이고, 사용자가 받고 싶어 한 것이다. 물건처럼 오래된 것부터 말없이 지우면 아끼던 것이 사라진다.
   - 그렇다고 상한이 없으면 `neko_gifts` 가 끝없이 커진다. 이 배열은 바꿀 때마다 통째로 다시 쓴다(`gift_patch`). 30개면 대개 1~2MB, 많아야 4MB 남짓이다.
@@ -412,7 +435,7 @@ program?: {
 
 동기화:
 - 선물은 하나씩 기록으로 오간다. 지금 길 그대로다. Rust 는 바꾸지 않는다.
-- 맥에서 만든 것을 폰에서 열 수 있고, 그 반대도 된다.
+- 맥에서 만든 것을 폰이 받아 실험 탭에서 본다. 폰은 실행하지 않고 만들지도 않는다(§11-10·11).
 
 옛 버전:
 - `program` 칸은 Rust 가 선물 JSON 을 그대로 합치고(`gift_patch` 는 준 칸만 바꾼다) 그대로 보낸다. 옛 버전이 놓기·놀이 기록을 바꿔도 칸이 떨어지지 않는다.
@@ -428,9 +451,11 @@ program?: {
 정한 것(사용자, 2026-12-02): 새 탭 **'실험'**. 선물함 탭은 선물 / 실험 / 가구 순서다(`NekoGiftBox` `Segmented`).
 
 - 무대 물건으로 그리지 않는다. 물건 그림 호출(`drawGift`)이 없고, 무대·물건 메뉴도 바꾸지 않는다.
-- 목록 한 줄은 제목과 한 줄 설명뿐이다. 설명은 넘치면 말줄임한다.
-- 줄 전체가 열기라 따로 단추를 두지 않는다. 출처·조작법은 실행 창에 있다.
-- 지우기는 다른 탭과 같은 방식으로 한다. 지우면 모든 기기에서 사라진다.
+- 목록은 `programGifts(gifts)`(프로그램만, 최신순)다. 실험 탭은 디자이너가 만든다(`src/neko/ProgramTab.tsx`).
+- **쪽 넘기기**(사용자: 까먹지 말 것): 선물 탭과 같다. `Paged.tsx` 의 `useGridCols` → `usePaged(목록, 열 수 × PAGE_ROWS)` → `Pager`, 한 쪽 = 열 수 × 3줄. 쪽이 하나면 쪽 칸을 안 그린다.
+- 누르면 상세: 이름(`title`), 네코 글(`body`), 무엇인지(`about`), 공부한 것(`study`), 출처(누르면 기본 브라우저). 글은 모두 글자로만 보인다.
+- 맥만: 상세에 조작법(`how`)과 실행 단추. 실행 단추는 `openProgram(id)`(기사, `src/neko/programWindow.ts`)를 부른다. 폰은 실행 단추가 없다(보기만, §11-10).
+- 지우기는 다른 탭과 같은 방식으로 한다(`remove(id)`). 지우면 모든 기기에서 사라진다.
 - 탭 세 개(선물·실험·가구, 모두 두 글자)는 13 미니 폭(375pt)에서 한 줄에 들어간다. 넘치면 글자를 줄이거나 줄을 바꾼다. 가로 스크롤은 없다.
 - 개수·안내 문구 같은 글을 더하지 않는다. 비었을 때도 다른 탭과 같게 둔다.
 
@@ -442,17 +467,20 @@ program?: {
 
 일지 채팅의 열기 링크:
 
-- 산책 일지 메시지의 선물 줄에 열기 링크를 둔다. 누르면 그 선물(`id`)로 실행 창을 연다.
-- 링크는 메시지 메타에 선물 `id` 만 싣는다. 코드는 싣지 않는다.
-- 선물이 지워졌으면 링크는 아무 일도 하지 않는다. 글자도 더하지 않는다.
+- 일지 글의 `([실험 탭에 넣어 뒀어](#program))` 가 링크다. 글자를 따로 더하지 않는다.
+- `WalkReport.program = { id }` 를 App 이 일지 메시지 meta 에 싣는다(`offer` 와 같은 길). 코드는 싣지 않는다.
+- 맥이고 meta 가 있으면 누르면 `openProgram(id)`. 폰·meta 없음은 링크 없이 글자로만(기사, `ProgramLink.tsx`).
+- 선물이 지워졌으면 링크는 아무 일도 하지 않는다.
 
 사용자 결정은 §11-7 에 있다.
 
 ### 8.2 실행 창과 주고받는 값
 
-실행 창은 기사가 맡는다. 상자(§4.3)와 확인(§5)은 집사가 `src/lib/progBox.ts` 하나로 만든다. 실행 창과 확인이 같은 상자를 쓴다.
+실행 창은 기사가 맡았다(`src/neko/ProgramRunner.tsx`, 맥 `panel_open "neko-program"`, 여는 함수 `programWindow.ts` `openProgram(id)`). 상자(§4.3)와 확인(§5)은 집사의 `src/lib/progBox.ts` 하나다. 실행 창과 확인이 같은 상자(`launch`)를 쓴다. 실행 창은 `startProgram` 만 쓴다 — 한 창에서 한 번에 하나만 돈다.
 
 ```ts
+interface ProgramTheme { dark: boolean; fg: string; bg: string; accent: string } // CSS 색 글(60자에서 자른다)
+
 type Control =
   | { id: string; kind: "button"; label: string }
   | { id: string; kind: "slider"; label: string; min: number; max: number; step: number; value: number }
@@ -464,13 +492,13 @@ type Stop =
   | { kind: "closed" }
   | { kind: "error" | "hang" | "nogl" | "gpu"; message?: string; line?: number };
 
-function startProgram(code: string, o: { w: number; h: number; dpr: number; theme: Theme }): ProgramRun;
+function startProgram(code: string, o: { w: number; h: number; dpr: number; theme: ProgramTheme }): ProgramRun;
 
 interface ProgramRun {
-  onFrame(fn: (b: ImageBitmap) => void): void;     // 가장 최근 그림만 그린다
+  onFrame(fn: (b: ImageBitmap) => void): void;     // 가장 최근 그림만 그린다. 받은 비트맵은 받는 쪽 것(transferFromImageBitmap 또는 close)
   onControls(fn: (c: Control[]) => void): void;    // 바뀔 때마다 통째로
   onText(fn: (s: string) => void): void;           // 글자로만 보인다
-  onStop(fn: (s: Stop) => void): void;
+  onStop(fn: (s: Stop) => void): void;             // 한 번만. 온 뒤엔 죽은 것 — 다시 시작은 startProgram 새로
   pointer(e: { type: "down" | "move" | "up"; x: number; y: number }): void;
   key(e: { type: "down" | "up"; key: string }): void;
   control(id: string, value: number | boolean | string): void;
@@ -482,7 +510,7 @@ interface ProgramRun {
 
 실행 창이 할 일:
 - 선물 `id` 를 받아 연다. 여는 곳은 실험 탭의 줄과 일지 링크 둘이고, 둘 다 같은 열기를 부른다.
-- 실험 탭은 선물함 화면(`NekoGiftBox.tsx`)에 들어간다. 그 파일은 디자이너 몫이라, 탭을 누가 만들지는 매니저가 정한다.
+- 실험 탭은 선물함 화면(`NekoGiftBox.tsx`)에 들어간다. 디자이너가 만들었다(§8.1).
 - 창에 보일 것:
   - 캔버스
   - 조작 칸: 줄이 넘치면 다음 줄로 접는다. 가로 스크롤은 없다.
@@ -491,9 +519,9 @@ interface ProgramRun {
   - [다시 시작]
   - 멈춤·오류·WebGL 없음 상태
 - 창을 닫으면 `stop()`, 가리거나 앱이 뒤로 가면 `visible(false)` 를 부른다.
-- 캔버스 크기는 창이 정한다. 폰은 폭에 맞춘다. 키보드가 없는 폰은 `key` 를 부르지 않는다.
-- 맥은 따로 뜨는 창이고 크기를 바꿀 수 있다. 창 크기가 바뀌면 `resize` 를 부른다.
-- 폰은 화면 전체 시트다. 돌리면 `resize` 를 부른다.
+- 캔버스 크기는 창이 정한다.
+- 맥의 따로 뜨는 창이고 크기를 바꿀 수 있다. 창 크기가 바뀌면 `resize` 를 부른다.
+- 폰에는 실행 창이 없다(§11-10).
 - 창에도 필요 없는 글자·단추를 두지 않는다. 조작 칸이 늘면 접히거나 줄어든다. 넘쳐서 밀리거나 가로로 스크롤되지 않는다.
 
 ## 9. 개인 정보
@@ -538,29 +566,34 @@ interface ProgramRun {
 2. **하루 상한**: 1개.
 3. **만들기·고치기 모델**: 프로필 모델 그대로.
 4. **WebGL**: 워커 안 WebGL 을 못 쓰는 기기에서는 그 기기만 '못 써'로 보인다. 프로그램을 2D 로 한정하지 않는다.
-5. **실행 창**: 맥은 따로 뜨는 창(크기 조절), 폰은 화면 전체 시트.
+5. **실행 창**: 맥은 따로 뜨는 창(크기 조절). 폰은 실행하지 않는다(10번).
 6. **실패하면**: 읽을거리로 대신 준다.
 7. **선물함 자리**: 새 탭 '실험'(선물 / 실험 / 가구). 무대 물건으로 그리지 않는다. 일지의 열기 링크는 둔다.
 8. **프로그램 상한**: 물건 100개와 따로 30개. 자동 삭제 없이, 상한에 닿으면 안 만든다.
 9. **논문**: HTML 판만 읽는다. PDF 읽기는 이번 작업에 넣지 않는다.
 
+폰 점검 뒤에 더 정한 것(2026-12-02):
+
+10. **폰은 보기만**: 실험 탭에서 어떤 프로그램이 들어왔는지와 네코가 만들며 적은 상세만 본다. 폰에서는 실행하지 않는다.
+11. **폰 산책은 실험을 고르지 않는다**: 만들기·확인도 맥에서만 한다. 폰은 맥에서 만든 것을 동기화로 받는다. 상자 코드(`progBox`·`progframe`)는 맥에서만 불러온다.
+12. **상세 글은 동기화되는 기록에**: 무엇인지(`about`)·무엇을 공부했는지(`study`)·출처(`sources`)가 `program` 칸에 들어간다.
+13. **실험 탭도 쪽으로 넘긴다**(§8.1).
+
 ## 12. 작업 나누기
 
 | 순서 | 누구 | 일 | 크기 |
 |---|---|---|---|
-| 0 | 집사가 점검기를 만들고(§13, 됨), 매니저가 맥·폰에서 돌린다 | §13 의 WKWebView 확인 | 작음 |
-| 1 | 집사 | `progBox.ts` + `public/progframe.js` + prelude: 상자, 메시지 검사, 감시(멈춤·WebGL·셰이더·GPU), 확인 단계, 줄 번호 맞추기 | 큼 |
-| 2 | 집사 | `gift-bias`(종류·조건·`programOn`), `walk.ts`(출발 때 고르기, 공부 산책 길, 실패 대신 선물, 일지 줄), `neko-mind` `chooseStudyTopic`, `subagent`(읽은 주소 돌려받기·읽기 상한) | 중간 |
-| 3 | 집사 | `knowledge/program.md`, 만들기·고치기 호출과 스키마 | 중간 |
-| 4 | 집사 | `gifts.ts` 의 `program` 칸(받기·검사, 따로 세는 30개 상한, `capGifts` 에서 빼기, 선물 탭·무대에서 빼기) | 작음 |
-| 5 | 집사 | 시험(모의 모델): 무게·조건, 출발 때 고르기, 주제 `leaksFact`, 출처 검사, 확인 분류·줄 번호(워커 없이 순수 함수), 실패 대신 선물, 옛 버전 칸 보존 | 중간 |
-| 6 | 기사 | 실행 창(맥 따로 창·폰 전체 시트), 테마, 보임·숨김, 멈춤·오류 상태, 일지 메시지의 열기 링크 | 중간 |
-| 7 | 매니저가 정함(`NekoGiftBox.tsx` 는 디자이너 파일) | 실험 탭과 목록 | 작음 |
-| 8 | 집사 | 문서(`docs/neko-gifts.md` 종류 표, 이 문서 구현 메모) | 작음 |
+| 0 | 집사가 점검기를 만들고, 매니저가 폰에서 돌렸다(§4.6). 실제 상자를 거치게 고쳤다(27f86f0) — 맥 빌드에서 다시 | §13 의 WKWebView 확인 | 작음 |
+| 1 | 집사(68face3) | `progBox.ts` + `public/progframe.js` + prelude(`workerLock` 공유): 상자, 메시지 검사, 감시(멈춤·WebGL·셰이더·GPU), 확인 단계, 줄 번호 맞추기 | 큼 |
+| 2 | 집사(5305817) | `gift-bias`(종류·조건·`programOn`), `walk.ts`(출발 때 고르기, 공부 산책 길, 실패 대신 선물, 일지 줄), `neko-mind` `chooseStudyTopic`, `subagent`(읽은 주소 돌려받기·읽기 상한) | 중간 |
+| 3 | 집사(5305817) | `knowledge/program.md`, `program-make.ts` 만들기·고치기 호출과 스키마 | 중간 |
+| 4 | 집사(68face3) | `gifts.ts` 의 `program` 칸(받기·검사, 따로 세는 30개 상한, `capGifts` 에서 빼기, 무대에서 빼기, `programGifts`) | 작음 |
+| 5 | 집사 | 시험(모의 모델): 무게·조건, 출발 때 고르기, 주제 `leaksFact`, 출처 검사, 확인 분류·줄 번호(워커 머리는 `node:vm` 가짜 워커 전역, 앱 쪽은 순수 함수), 실패 대신 선물, 끊김, 옛 버전 칸 | 중간 |
+| 6 | 기사(4db3ff3) | 맥 실행 창(따로 창), 테마, 보임·숨김, 멈춤·오류 상태, `openProgram(id)`, 일지 메시지의 열기 링크 | 중간 |
+| 7 | 디자이너(c0702d6) | 실험 탭: 목록·상세·쪽 넘기기, 맥에서만 실행 단추, 선물 탭에서 프로그램 빼기 | 작음 |
+| 8 | 집사 | 문서(`docs/neko-gifts.md` 종류 몫, 이 문서 구현 메모) | 작음 |
 
-- 대략 집사 몫이 코드·시험 합쳐 1,000줄 안팎, 기사 몫이 300~400줄이다.
-- 1번이 끝나야 6번을 맞춰 볼 수 있다. 2~4번은 1번과 같이 갈 수 있다.
-- 워커와 `OffscreenCanvas` 는 jsdom 에서 돌지 않는다. 실제 실행은 0번과 같은 방식으로 맥 빌드·폰에서 확인한다. 폰 설치는 매니저가 합친 빌드 하나로 한다.
+- 워커와 `OffscreenCanvas` 는 jsdom 에서 돌지 않는다. 실제 실행은 맥 빌드에서 점검기와 실행 창으로 확인한다. 폰 설치는 매니저가 합친 빌드 하나로 한다.
 
 ## 13. 확인 안 된 것과 점검기
 
@@ -568,56 +601,35 @@ interface ProgramRun {
 
 자리와 켜는 법:
 
-- 설정 › 고양이 › 개발자 › '프로그램 상자' [점검]을 누른다.
-- 개발 빌드(`import.meta.env.DEV`)에만 있다. 누를 때만 돈다(기본 꺼짐).
-- 결과는 그 칸 안에 글로 보인다(글을 골라 복사할 수 있게 했다). 20초 안팎 걸린다.
+- 설정 › 고양이 › 개발자 › '프로그램 상자' [점검]·[무거운 것]을 누른다.
+- 개발 빌드(`import.meta.env.DEV`)의 맥에만 있다. 폰은 칸을 안 그린다(프로그램을 안 돌린다). 누를 때만 돈다(기본 꺼짐).
+- 결과는 그 칸 안에 글로 보인다(골라 복사할 수 있다). `✓` 바라던 대로, `✗` 아님, `?` 판단 못 함(정보).
 
-만든 것:
+만든 것: `src/lib/progProbe.ts`, `src/neko/NekoDevSection.tsx` 의 한 줄. 첫 점검기(b011bf0)의 sandbox 틀·앱 CSP 흉내·`public/progprobe.js` 는 27f86f0 에서 뺐다.
 
-- `src/lib/progProbe.ts`, `public/progprobe.js`(틀 스크립트), `src/neko/NekoDevSection.tsx` 의 한 줄.
-- 앱 CSP·Rust 는 그대로다.
+돌리는 것: 점검용 '프로그램'을 실제 상자(`progBox.launch` — `progframe.js` 틀 + prelude)에 모델 프로그램과 같은 길로 넣는다.
 
-돌리는 것:
-
-- 틀 두 가지를 차례로 돌린다. 설계안인 `sandbox="allow-scripts"` 틀과, 폰 파이썬과 같은 sandbox 없는 틀이다.
-- 틀마다 볼 것:
-  - 틀 스크립트가 도는가, 틀 출처, 틀에 Tauri 통로가 없는가
-  - blob 워커가 뜨는가
-  - 워커 안 `OffscreenCanvas` 2d·webgl2(버전 글)가 되는가, 틀린 셰이더의 오류를 잡는가
-  - 2d·webgl2 그림을 `ImageBitmap` 으로 앱까지 넘겨, `bitmaprenderer` 캔버스에서 바라던 색이 나오는가
-  - fetch·XHR(앱 자체 주소)·WebSocket(풀리지 않는 `.invalid` 주소)·IndexedDB·eval 이 막히는가
-  - 무한 루프 워커가 도는 동안 앱 타이머가 밀리지 않는가, 틀째 없애면 워커가 멈추는가(tick 이 끊기는가)
-- 결과 표시: `✓` 바라던 대로, `✗` 아님, `?` 판단 못 함.
-  - fetch·XHR 은 같은 주소가 앱에서 열릴 때만 막힘으로 판정한다.
-  - WebSocket 은 CSP 위반 알림 없이 실패하면 `?` 다.
-
-빌드에 대한 주의:
-
-- 앱 CSP 는 빌드된 앱에만 걸린다. 개발 서버(`tauri dev`, `tauri ios dev`)에는 없다.
-- 점검기는 CSP 가 꺼져 있으면 `tauri.conf.json` 의 CSP 를 바깥 틀에 걸고, 그 안에 상자를 띄워 흉내 낸다. 결과 첫 줄에 어느 쪽인지 적는다.
-- 흉내는 Tauri 가 덧붙이는 해시·nonce 가 없고, 정책을 헤더가 아니라 `<meta>` 로 건다는 점이 다르다.
-- 개발자 칸은 `import.meta.env.DEV` 일 때만 보인다. 그래서 프런트를 `vite build`(production)로 묶은 빌드에는 칸이 없다.
-- 실제 앱 CSP 아래에서 보려면, 프런트를 개발 모드로 묶은 빌드(`DEV` 가 참)에 Tauri 가 CSP 를 넣은 빌드가 필요하다. 그런 빌드를 만들 수 있는지는 확인하지 않았다.
+- [점검]:
+  - prelude 가 지운 전역이 정말 없는가(`workerLock` 목록 + `navigator.storage`), 프로토타입에 남은 것. 남았으면 IndexedDB 를 실제로 열어 본다(같은 출처라 열리면 안 된다).
+  - eval 막힘, 바깥 스크립트 불러오기(`.invalid` 주소 — CSP 위반 알림 없이 실패하면 `?`).
+  - 2D 그림이 앱 `bitmaprenderer` 까지 오는가(`createImageBitmap` 길).
+  - WebGL2, 틀린 셰이더가 예외로 잡히는가, WebGL 그림이 오는가(맨 위에서 한 번 그린 것·프레임마다 그린 것 따로).
+  - 무한 루프를 멈춤(`hang`)으로 끊는가, 그동안 앱 타이머가 얼마나 밀리는가.
+- [무거운 것](앱 웹뷰가 죽을 수 있다):
+  - 1280×800 에 픽셀마다 긴 반복을 도는 셰이더 10초 — 컨텍스트 잃음(`gpu`)이 알려지는가, 앱 타이머 밀림.
+  - 프레임마다 128MB 씩 3GB 까지 잡기 — 어디까지 가는가, 무엇으로 멈추는가.
+- 앱 CSP 는 빌드된 앱에만 걸린다. 상자는 틀 CSP 를 따로 걸어 개발 서버에서도 같게 막는다. 결과 첫 줄에 앱 CSP 가 켜졌는지 적는다.
+- 개발자 칸은 `import.meta.env.DEV` 일 때만 보인다. 프런트를 `vite build`(production)로 묶은 빌드에는 칸이 없다.
 
 ### 13.2 확인할 것
 
-0번에서 맥 빌드와 폰 둘 다 본다:
+폰에서 본 것은 §4.6 에 있다. 남은 것(맥 빌드):
 
-- 상자 띄우기
-  - `sandbox="allow-scripts"` 인 `srcdoc` 틀에서 `blob:` 워커가 뜨는가.
-  - 틀 CSP 에 앱 주소를 그대로 적으면 `progframe.js` 를 불러오는가.
-- 막힘 확인
-  - 워커 안 `fetch`·WebSocket 이 막히는가(틀 CSP 를 물려받는가).
-  - IndexedDB 가 막히는가.
-- 그리기
-  - 워커 안 `OffscreenCanvas` 의 `2d` 와 `webgl2` 컨텍스트가 만들어지는가.
-  - `transferToImageBitmap` → 앱 `bitmaprenderer` 그리기가 되는가.
-- 멈춤 처리
-  - 무한 루프 워커를 틀째 없애면 CPU 가 바로 내려가고 앱이 안 멈추는가.
-  - 무거운 셰이더에서 컨텍스트 잃음이 알려지는가.
-- 메모리를 크게 잡으면 앱 웹뷰가 어떻게 되는가.
+- [점검]: prelude 를 거쳐 IndexedDB·캐시·`navigator.storage` 가 없는가, 2D `createImageBitmap` 길, 맨 위에서 한 번 그린 WebGL 그림이 오는가(안 오면 '프레임 안에서 그린다'는 지시로 충분한지 본다), 무한 루프 `hang`.
+- [무거운 것]: 무거운 셰이더에서 컨텍스트 잃음이 알려지는가, 큰 메모리에서 앱 웹뷰가 어떻게 되는가.
+- 실행 창(기사)에서 만든 프로그램 하나를 열어 본다: 크기 바꾸기, 가렸다 보이기, 멈춤·[다시 시작].
 
-0번과 따로 확인할 것:
+따로 확인할 것:
 
-- 만들기 호출이 출력 24,000 토큰에서 시간 초과 없이 끝나는가(`fetchCompletionMessage` 가 스트리밍인지).
+- 만들기 호출이 출력 24,000 토큰에서 시간 안에 끝나는가. Claude 요청은 Anthropic 쪽으로 스트리밍한다(`claudeChat`). 시간 상한은 이 호출만 10분이다(`timeoutMs`).
 - 공부 산책의 Claude 호출이 앱 예산 장부에 잡히는가.
