@@ -18,6 +18,7 @@ const STOPPED: Record<Exclude<Stop["kind"], "closed">, string> = {
   error: "오류가 났어",
   nogl: "이 기기에선 3D 그리기를 못 써",
   gpu: "그래픽 처리가 멈췄어",
+  heavy: "너무 무거워서 멈췄어",
 };
 
 /** CSS 색 → #rrggbb. 프로그램이 WebGL 에 넣으려면 숫자로 읽을 수 있어야 한다 — 앱 변수는 oklch 글이다. 못 그리면(시험) 그대로 */

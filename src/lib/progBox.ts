@@ -21,7 +21,7 @@ export type Control =
   | { id: string; kind: "text"; label: string; value: string };
 export type Stop =
   | { kind: "closed" }
-  | { kind: "error" | "hang" | "nogl" | "gpu"; message?: string; line?: number };
+  | { kind: "error" | "hang" | "nogl" | "gpu" | "heavy"; message?: string; line?: number };
 export interface StartOpts { w: number; h: number; dpr: number; theme: ProgramTheme }
 export interface ProgramRun {
   /** 가장 최근 그림만 그린다(받은 비트맵은 받는 쪽 것 — 다 쓰면 close 하거나 transferFromImageBitmap) */
@@ -49,6 +49,11 @@ export const LIMIT = { controls: 8, label: 40, id: 40, options: 20, textValue: 2
 const HANG_MS = 3_000;
 const PING_MS = 500;
 const START_MS = 8_000;
+/**
+ * 실행 창의 느림(§4.5): 움직이는 프로그램이 ms 동안 평균 초당 fps 장이 안 되면 그리는 배율을 scales 다음 단계로 낮춘다.
+ * 가장 낮춰도 느리면 heavy 로 멈춘다. 확인 단계(360×240, 배율 1)에서 가볍던 GL 프로그램이 큰 창·배율 2 에서 무거울 수 있어서다
+ */
+export const SLOW = { ms: 2_000, fps: 10, scales: [2, 1, 0.5] } as const;
 
 // ── 워커 글 ───────────────────────────────────────────────────────────────────
 
@@ -257,12 +262,20 @@ const parsePong = (m: Record<string, unknown>): Pong => ({
 
 // ── 상자 ──────────────────────────────────────────────────────────────────────
 
-interface Hooks { boot?(): void; ready?(): void; pong?(p: Pong): void }
+interface LaunchOpts {
+  boot?(): void; ready?(): void; pong?(p: Pong): void;
+  hangMs?: number;
+  /** 느리면 배율을 낮추고 그래도 느리면 heavy 로 멈춘다(SLOW — 실행 창만) */
+  slow?: boolean;
+}
 
 /** 상자 하나를 띄운다(실행 창·확인 단계·점검기가 같이 쓴다) */
-export function launch(code: string, o: StartOpts, hooks: Hooks = {}, hangMs = HANG_MS): ProgramRun {
-  const fit = fitSize(o.w, o.h, o.dpr);
-  const source = workerSource(code, { ...fit, theme: cleanTheme(o.theme) });
+export function launch(code: string, o: StartOpts, opt: LaunchOpts = {}): ProgramRun {
+  const hangMs = opt.hangMs ?? HANG_MS;
+  // 창이 바란 크기와 지금 배율 단계(SLOW.scales). 창이 크기를 바꿔도 낮춘 단계는 이어 간다. 새로 띄우면 처음(2)부터
+  let want = { w: o.w, h: o.h, dpr: o.dpr }, scale = 0, base: { t: number; frames: number } | null = null;
+  const fit = () => fitSize(want.w, want.h, Math.min(want.dpr, SLOW.scales[scale]));
+  const source = workerSource(code, { ...fit(), theme: cleanTheme(o.theme) });
   const on: { frame?: (b: ImageBitmap) => void; controls?: (c: Control[]) => void; text?: (s: string) => void; stop?: (s: Stop) => void } = {};
   let ended: Stop | null = null, booted = false, visible = true, ping = 0, waitSince = 0;
   const frame = document.createElement("iframe");
@@ -288,14 +301,36 @@ export function launch(code: string, o: StartOpts, hooks: Hooks = {}, hangMs = H
     if (waitSince && now - waitSince > hangMs) return end({ kind: "hang", message: `${hangMs / 1000}초 동안 답이 없다` });
     if (!waitSince) { waitSince = now; send({ type: "ping", n: ++ping }); }
   }, PING_MS);
+  // 느림: 워커가 센 프레임 수(pong)를 SLOW.ms 마다 본다. 안 보이거나 크기를 바꾼 뒤엔 다시 잰다
+  const pace = (p: Pong) => {
+    const now = performance.now();
+    if (!p.anim || !visible) { base = null; return; }
+    if (!base) { base = { t: now, frames: p.frames }; return; }
+    if (now - base.t < SLOW.ms) return;
+    const fps = ((p.frames - base.frames) * 1000) / (now - base.t);
+    base = { t: now, frames: p.frames };
+    if (fps >= SLOW.fps) return;
+    const d = fit().dpr;
+    const next = SLOW.scales.findIndex((s, i) => i > scale && fitSize(want.w, want.h, Math.min(want.dpr, s)).dpr < d);
+    if (next < 0) return end({ kind: "heavy", message: `초당 ${fps.toFixed(1)}장 — 가장 낮은 배율에서도 느리다` });
+    scale = next;
+    base = null;
+    send({ type: "resize", ...fit() });
+  };
   const listen = (e: MessageEvent) => {
     if (e.source !== frame.contentWindow || ended) return;
     const m = (e.data && typeof e.data === "object" ? e.data : {}) as Record<string, unknown>;
     switch (m.type) {
       case "frame-ready": send({ type: "init", source }); break;
-      case "boot": if (!booted) { booted = true; hooks.boot?.(); } break;
-      case "ready": hooks.ready?.(); break;
-      case "pong": if (m.n === ping) waitSince = 0; hooks.pong?.(parsePong(m)); break;
+      case "boot": if (!booted) { booted = true; opt.boot?.(); } break;
+      case "ready": opt.ready?.(); break;
+      case "pong": {
+        if (m.n === ping) waitSince = 0;
+        const p = parsePong(m);
+        opt.pong?.(p);
+        if (opt.slow) pace(p);
+        break;
+      }
       case "frame": {
         send({ type: "ack" });
         const b = m.bitmap;
@@ -317,8 +352,8 @@ export function launch(code: string, o: StartOpts, hooks: Hooks = {}, hangMs = H
     pointer: (e) => send({ type: "pointer", kind: e.type, x: Number(e.x) || 0, y: Number(e.y) || 0 }),
     key: (e) => send({ type: "key", kind: e.type, key: String(e.key).slice(0, 40) }),
     control: (id, value) => send({ type: "control", id: String(id), value: typeof value === "string" ? value.slice(0, LIMIT.textValue) : value }),
-    resize: (w, h, dpr) => send({ type: "resize", ...fitSize(w, h, dpr) }),
-    visible: (v) => { visible = v; waitSince = 0; send({ type: "visible", on: v }); },
+    resize: (w, h, dpr) => { want = { w, h, dpr }; base = null; send({ type: "resize", ...fit() }); },
+    visible: (v) => { visible = v; waitSince = 0; base = null; send({ type: "visible", on: v }); },
     stop: () => end({ kind: "closed" }),
   };
 }
@@ -328,7 +363,7 @@ let current: ProgramRun | null = null;
 /** 실행 창이 부른다. 한 창에서 한 번에 하나만 돈다(앞의 것은 멈춘다) */
 export function startProgram(code: string, o: StartOpts): ProgramRun {
   current?.stop();
-  const run = launch(code, o);
+  const run = launch(code, o, { slow: true });
   current = run;
   return run;
 }
@@ -402,7 +437,7 @@ export async function checkProgram(code: string): Promise<CheckResult> {
   if (code.length > CODE_MAX) return { ok: false, kind: "big", message: `${code.length.toLocaleString()}자 — ${CODE_MAX.toLocaleString()}자를 넘는다` };
   let booted = false, ready = false, stop: Stop | null = null, last: ImageBitmap | null = null, text = "", controls: Control[] = [], pong: Pong | null = null;
   let during = "시작(맨 위 코드)";
-  const run = launch(code, { ...CHECK_SIZE, theme: CHECK_THEME }, { boot: () => { booted = true; }, ready: () => { ready = true; }, pong: (p) => { pong = p; } }, CHECK_HANG_MS);
+  const run = launch(code, { ...CHECK_SIZE, theme: CHECK_THEME }, { boot: () => { booted = true; }, ready: () => { ready = true; }, pong: (p) => { pong = p; }, hangMs: CHECK_HANG_MS });
   run.onStop((s) => { stop = s; });
   run.onFrame((b) => { last?.close(); last = b; });
   run.onText((s) => { text = s; });

@@ -7,7 +7,8 @@ import { WORKER_BLOCKED } from "./workerLock";
  * 실제 상자(lib/progBox 의 launch — progframe.js 틀 + 워커 머리)에 점검용 '프로그램'을 넣어 돌린다. 모델이 쓴 프로그램과 같은 길이다:
  * - 기본 점검: 머리가 지운 네트워크·저장소 전역이 정말 없는가(IndexedDB 포함 — 틀이 앱과 같은 출처라 머리가 막아야 한다), eval·바깥 스크립트
  *   불러오기 막힘, 2D·WebGL 그림이 앱까지 오는가(맨 위에서 그린 것·프레임마다 그린 것), 셰이더 오류가 예외로 잡히는가, 무한 루프를 멈춤으로 끊는가.
- * - 무거운 것(따로 누름): 무거운 셰이더에서 컨텍스트 잃음이 알려지는가, 메모리를 크게 잡으면 어떻게 되는가 — 앱 웹뷰가 죽을 수 있다.
+ * - 무거운 것(따로 누름): 무거운 셰이더를 실행 창처럼(느리면 배율 낮추기) 돌려 배율이 낮아지는가·무엇으로 멈추는가, 메모리를 크게 잡으면
+ *   어떻게 되는가 — 앱 웹뷰가 죽을 수 있다.
  * 앱 CSP 는 빌드된 앱에만 걸린다. 상자는 틀 CSP 를 따로 걸어 개발 서버에서도 같게 막힌다 — 결과 첫 줄에 앱 CSP 가 켜졌는지 적는다.
  */
 
@@ -99,12 +100,16 @@ app.frame(() => {
 
 interface Ran { stop: Stop | null; text: string; bitmaps: ImageBitmap[]; lag: number; ms: number }
 
-/** 프로그램 하나를 ms 동안(또는 멈출 때까지) 돌린다. 그동안 앱 타이머가 얼마나 밀리는지도 잰다 */
-async function runFor(code: string, ms: number, size = { w: 64, h: 64, dpr: 1 }, until?: (r: Ran) => boolean): Promise<Ran> {
+/**
+ * 프로그램 하나를 ms 동안(또는 멈출 때까지) 돌린다. 그동안 앱 타이머가 얼마나 밀리는지도 잰다.
+ * slow: 실행 창처럼 느리면 배율을 낮춘다. 끝에 점검기가 스스로 끈 것(closed)은 멈춤으로 적지 않는다
+ */
+async function runFor(code: string, ms: number, o: { size?: { w: number; h: number; dpr: number }; until?: (r: Ran) => boolean; slow?: boolean } = {}): Promise<Ran> {
+  const { size = { w: 64, h: 64, dpr: 1 }, until } = o;
   const r: Ran = { stop: null, text: "", bitmaps: [], lag: 0, ms: 0 };
   const t0 = performance.now();
-  const run = launch(code, { ...size, theme: THEME });
-  run.onStop((s) => { if (!r.stop) r.stop = s; });
+  const run = launch(code, { ...size, theme: THEME }, { slow: o.slow });
+  run.onStop((s) => { if (!r.stop && s.kind !== "closed") r.stop = s; });
   run.onText((s) => { r.text = s; });
   run.onFrame((b) => { r.bitmaps.push(b); if (r.bitmaps.length > 2) r.bitmaps.splice(1, 1)[0].close(); }); // 첫 것과 마지막 것만
   for (let t = performance.now(); t - t0 < ms && !r.stop && !until?.(r);) {
@@ -156,12 +161,13 @@ export function blockLines(r: Record<string, string>): ProbeLine[] {
 
 async function basic(): Promise<ProbeLine[]> {
   const out: ProbeLine[] = [];
-  const b = await runFor(BLOCK_PROGRAM, 8_000, undefined, (r) => !!r.text && r.bitmaps.length > 0);
+  const b = await runFor(BLOCK_PROGRAM, 8_000, { until: (r) => !!r.text && r.bitmaps.length > 0 });
   if (b.stop && !b.text) return [line("box", "상자", false, stopText(b.stop))];
   out.push(line("box", "상자(progframe.js + 머리)", true), ...blockLines(parse(b.text)), checkBitmap("bitmap2d", "2D 그림 → 앱", b.bitmaps[0], [255, 0, 0]));
   for (const animated of [false, true]) {
-    const g = await runFor(glProgram(animated), 3_000, undefined, (r) => !!r.text && r.bitmaps.length > 1);
-    if (g.stop) { out.push(line("webgl2", "WebGL2", g.stop.kind === "nogl" ? null : false, stopText(g.stop))); break; }
+    // 맨 위에서 한 번 그리면 그림은 한 장만 온다. 프레임마다면 첫 장 뒤의 것을 본다
+    const g = await runFor(glProgram(animated), 3_000, { until: (r) => !!r.text && r.bitmaps.length > (animated ? 1 : 0) });
+    if (g.stop || !g.text) { out.push(line("webgl2", "WebGL2", g.stop?.kind === "nogl" ? null : false, stopText(g.stop) || "답 없음")); break; }
     const info = parse(g.text);
     if (!animated) out.push(line("webgl2", "WebGL2", true, info.version), line("shader", "셰이더 오류가 예외로", String(info.shader).startsWith("잡힘"), info.shader));
     out.push(checkBitmap(animated ? "bitmapglf" : "bitmapgl", animated ? "WebGL 그림 → 앱(프레임마다)" : "WebGL 그림 → 앱(맨 위에서 한 번)", g.bitmaps[g.bitmaps.length - 1], animated ? [0, 0, 255] : [0, 255, 0]));
@@ -174,12 +180,17 @@ async function basic(): Promise<ProbeLine[]> {
 }
 
 async function heavy(): Promise<ProbeLine[]> {
-  const s = await runFor(HEAVY_SHADER_PROGRAM, 10_000, { w: 1280, h: 800, dpr: 1 });
+  // 실행 창처럼 느리면 배율을 낮춘다(1280×800 배율 1 → ½). 그림 크기가 줄었는지, 무엇으로 멈췄는지 본다
+  const s = await runFor(HEAVY_SHADER_PROGRAM, 10_000, { size: { w: 1280, h: 800, dpr: 1 }, slow: true });
+  const px = (b?: ImageBitmap) => (b ? `${b.width}×${b.height}` : "없음");
+  const first = px(s.bitmaps[0]), last = px(s.bitmaps[s.bitmaps.length - 1]);
   s.bitmaps.forEach((x) => x.close());
-  const m = await runFor(MEMORY_PROGRAM, 30_000, undefined, (r) => r.text === "3072MB");
+  const m = await runFor(MEMORY_PROGRAM, 30_000, { until: (r) => r.text === "3072MB" });
   m.bitmaps.forEach((x) => x.close());
+  const k = s.stop?.kind;
   return [
-    line("gpu", "무거운 셰이더", s.stop?.kind === "gpu" ? true : null, `${stopText(s.stop) || "안 멈춤"} · ${s.text || "프레임 없음"} · ${s.ms}ms · 앱 타이머 최대 ${Math.round(s.lag)}ms 밀림`),
+    line("gpu", "무거운 셰이더(실행 창처럼 느리면 배율 낮추기)", k === "heavy" || k === "gpu" || (!k && first !== last) ? true : k ? false : null,
+      `그림 ${first}→${last} · ${stopText(s.stop) || "안 멈춤"} · ${s.text || "프레임 없음"} · ${s.ms}ms · 앱 타이머 최대 ${Math.round(s.lag)}ms 밀림`),
     line("memory", "메모리 크게 잡기", null, `${m.text || "0MB"}까지 · ${stopText(m.stop) || "안 멈춤"} · ${m.ms}ms`),
   ];
 }

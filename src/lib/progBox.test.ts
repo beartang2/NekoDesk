@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from "vitest";
 // @ts-expect-error node 타입은 앱 tsconfig 에 없다(vitest 는 node 에서 돈다)
 import vm from "node:vm";
 import frameJs from "../../public/progframe.js?raw";
 import {
-  CODE_MAX, FRAME_CSP, PRELUDE_LINES, checkInputs, checkReport, clipText, fitSize, frameHtml, isBlank, modelLine, parseControls, toStop, workerSource,
-  type Control, type ProgramRun,
+  CODE_MAX, FRAME_CSP, PRELUDE_LINES, checkInputs, checkReport, clipText, fitSize, frameHtml, isBlank, modelLine, parseControls, startProgram, toStop, workerSource,
+  type Control, type ProgramRun, type Stop,
 } from "./progBox";
 import { WORKER_BLOCKED } from "./workerLock";
 import { WORKER_SOURCE as PY_WORKER } from "./pyBox";
@@ -230,5 +231,38 @@ describe("앱 쪽 검사", () => {
       "어디서: 누르기(90,72)",
     ].join("\n"));
     expect(checkReport({ ok: false, kind: "big", message: `${CODE_MAX + 1}자` }, "")).toBe(`종류: 너무 큼\n메시지: ${CODE_MAX + 1}자`);
+  });
+});
+
+describe("실행 창: 느리면 배율을 낮춘다(§4.5)", () => {
+  it("움직이는 프로그램이 2초 평균 초당 10장 아래면 2 → 1 → ½, 그래도 느리면 heavy. 빠르거나 안 보일 땐 그대로, 창 크기를 바꿔도 낮춘 단계는 이어 간다", () => {
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const run = startProgram("", { w: 400, h: 300, dpr: 2, theme: INIT.theme });
+    const frame = document.querySelector("iframe")!;
+    const sent: Record<string, unknown>[] = [];
+    (frame.contentWindow as unknown as { postMessage: (m: Record<string, unknown>) => void }).postMessage = (m) => sent.push(m);
+    const stops: Stop[] = [];
+    run.onStop((s) => stops.push(s));
+    const pong = (t: number, frames: number, anim = true) => {
+      now = t;
+      window.dispatchEvent(new MessageEvent("message", { source: frame.contentWindow, data: { type: "pong", n: 0, anim, frames, busy: 0, kind: "gl" } }));
+    };
+    const scales = () => sent.filter((m) => m.type === "resize").map((m) => m.dpr);
+    pong(0, 0); pong(2_000, 60); // 초당 30장
+    pong(3_000, 60, false); pong(6_000, 61, false); // 안 움직이면 안 잰다
+    expect(scales()).toEqual([]);
+    pong(7_000, 61); pong(9_000, 71); // 초당 5장 → 배율 1
+    expect(scales()).toEqual([1]);
+    pong(9_500, 71);
+    run.visible(false); pong(12_000, 71); run.visible(true); // 가린 동안은 안 센다
+    pong(13_000, 71); pong(15_000, 81); // 다시 재서 초당 5장 → ½
+    expect(scales()).toEqual([1, 0.5]);
+    run.resize(500, 300, 2);
+    expect(sent[sent.length - 1]).toMatchObject({ type: "resize", w: 500, h: 300, dpr: 0.5, pw: 250, ph: 150 });
+    pong(16_000, 81); pong(18_000, 91);
+    expect(stops).toEqual([{ kind: "heavy", message: "초당 5.0장 — 가장 낮은 배율에서도 느리다" }]);
+    expect(document.querySelector("iframe")).toBeNull();
+    vi.restoreAllMocks();
   });
 });
