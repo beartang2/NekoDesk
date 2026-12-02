@@ -5,11 +5,12 @@ import { dayWithRel, nowInZone, setTimeZone } from "../lib/time";
 import { getTool } from "./tool-registry";
 import { DEFAULT_CHAT_SYSTEM_PROMPT, __promptsForTest, agentContextPrefix, agentStepStream } from "./llm-client";
 import { __resetFeeling, stepFeeling } from "../neko/feeling";
+import { noteSaid, SAID_MS } from "../neko/said";
 
 /** 날짜·시각 도구(0.1.32)와 요청 머리말의 지금 시각·기분(2026-12-02, 0.1.32 의 '메시지마다 시각을 붙이지 않음'을 거뒀다) */
 const AT = new Date("2026-11-24T05:30:00Z"); // 서울 14:30(화), 뉴욕 00:30(화)
 
-afterEach(() => { setTimeZone(undefined); __resetFeeling(); vi.unstubAllGlobals(); });
+afterEach(() => { setTimeZone(undefined); __resetFeeling(); noteSaid(""); vi.unstubAllGlobals(); });
 
 describe("time.now", () => {
   it("날씨 위치의 시간대로 날짜·요일·시각과 시간대 이름을 돌려준다", () => {
@@ -46,6 +47,12 @@ describe("요청 머리말: 지금 시각·특별한 날·기분(재료 한 줄�
     setTimeZone("Asia/Seoul");
     stepFeeling({ ...calm, play: 10 });
     expect(agentContextPrefix("안녕", "", new Date("2026-12-25T02:00:00Z"))).toBe("[지금] 2026-12-25(금) 11:00\n오늘: 크리스마스(공휴일)\n지금 네 기분: 외로움·심심함\n\n");
+  });
+  it("방금 말풍선으로 먼저 건넨 첫마디는 30분 동안 한 줄(첫마디는 채팅 기록에 없다)", () => {
+    setTimeZone("Asia/Seoul");
+    noteSaid("털이 엉망이라 세수부터 할게", AT.getTime());
+    expect(agentContextPrefix("응?", "", new Date(AT.getTime() + 60_000))).toBe("[지금] 2026-11-24(화) 14:31\n[네가 먼저 건넨 말 14:30] 털이 엉망이라 세수부터 할게\n\n");
+    expect(agentContextPrefix("응?", "", new Date(AT.getTime() + SAID_MS))).not.toContain("먼저 건넨 말");
   });
   it("로컬 모델: 이번 호출의 마지막 질문 사본에만 붙고, 지난 질문엔 안 쌓인다", async () => {
     setTimeZone("Asia/Seoul");

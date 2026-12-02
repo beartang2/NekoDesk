@@ -23,6 +23,11 @@ vi.mock("./llm-client", () => ({
   },
 }));
 
+// 첫마디 뒤 할 혼자 놀기는 neko.act 와 같은 길로(무대·감독은 따로 시험한다) — 부른 것만 본다
+const acted = vi.hoisted(() => [] as unknown[]);
+vi.mock("../neko/nekoAct", () => ({ nekoAct: (p: unknown) => { acted.push(p); return "고름"; } }));
+
+import { saidLine } from "../neko/said";
 import { chooseAmong, chooseWalkTopic, dedupeNotes, dreamThink, mayDream, noteDream, DREAM_GAP_MS, forgetNote, leaksFact, loadMind, mindMaterial, noteWonder, parseMind, recentInterests, restThink, takeGreeting, think, currentLean } from "./neko-mind";
 import { useSessionStore } from "../stores/sessionStore";
 
@@ -162,6 +167,56 @@ describe("2단계", () => {
     expect(await takeGreeting()).toBe("다녀왔어? 창밖에 비 와");
     expect(await takeGreeting()).toBeNull();
   });
+
+  it("첫마디와 같이 말한 뒤 할 혼자 놀기·알아보고 싶은 주제를 고르는 칸(greet 일 때만)", async () => {
+    h.reply = { pick: "기분 한 줄", why: "" };
+    await restThink({ greet: false });
+    expect(h.tools).not.toContain('"topic"');
+    h.kv.clear();
+    await restThink({ greet: true });
+    const props = JSON.parse(h.tools).tools[0].function.parameters.properties;
+    expect(props.act.enum).toContain("yarn");
+    expect(props.topic.type).toBe("string");
+  });
+
+  it("말풍선이 뜨면: 고른 혼자 놀기를 neko.act 길로 시작하고, 주제는 다음 산책 주제로 적고, 띄운 말은 머리말 재료로", async () => {
+    acted.length = 0;
+    h.reply = { pick: "털이 엉망이라 세수부터 할게", why: "", act: "groom", topic: "고양이 그르릉 소리" };
+    await restThink({ greet: true });
+    expect(await takeGreeting()).toBe("털이 엉망이라 세수부터 할게");
+    await vi.waitFor(() => expect(acted).toEqual([{ act: "groom" }]));
+    expect((await loadMind()).next?.topic).toBe("고양이 그르릉 소리");
+    expect(saidLine()).toContain("털이 엉망이라 세수부터 할게");
+  });
+
+  it("보기 밖의 행동은 버리고, 사용자 사실이 섞인 주제는 안 적는다", async () => {
+    acted.length = 0;
+    h.mems = MEMS;
+    h.reply = { pick: "안녕", why: "", act: "fly", topic: "김하린이 좋아하는 것" };
+    await restThink({ greet: true });
+    expect(await takeGreeting()).toBe("안녕");
+    await new Promise((r) => setTimeout(r, 10));
+    expect(acted).toEqual([]);
+    expect((await loadMind()).next).toBeUndefined();
+  });
+});
+
+describe("알아보고 싶은 주제 → 다음 산책 주제(한 번만)", () => {
+  it("적어 둔 주제를 생각하기 없이 쓰고 지운다. 다음엔 지금처럼 고른다", async () => {
+    h.kv.set("neko_mind", JSON.stringify({ v: 1, notes: [], topics: [], next: { topic: "고양이 그르릉 소리", at: "2026-12-02T02:00:00Z" } }));
+    expect(await chooseWalkTopic([])).toBe("고양이 그르릉 소리");
+    const m = await loadMind();
+    expect(m.next).toBeUndefined();
+    expect(m.topics.map((t) => t.topic)).toContain("고양이 그르릉 소리");
+    h.reply = { pick: "새들의 겨울나기", why: "" };
+    expect(await chooseWalkTopic([])).toBe("새들의 겨울나기");
+  });
+  it("그새 사용자 사실과 겹치게 됐으면 쓰지 않고 지운다(웹 검색으로 나간다)", async () => {
+    h.kv.set("neko_mind", JSON.stringify({ v: 1, notes: [], topics: [], next: { topic: "망원동 한강로 이야기", at: "2026-12-02T02:00:00Z" } }));
+    h.reply = null;
+    expect(await chooseWalkTopic(MEMS as Memory[])).toBeNull();
+    expect((await loadMind()).next).toBeUndefined();
+  });
 });
 
 describe("속마음(docs/neko-heart.md)", () => {
@@ -272,9 +327,9 @@ describe("노트 중복(0.1.22, 사용자: 같은 글이면 새로 쌓지 않기
 describe("꿈(0.1.25)", () => {
   it("재료만 — 사용자 사실은 안 보이고 그림 목록에 번호, 고른 번호·그릴 것·깨서 할 말을 받는다", async () => {
     h.mems = MEMS;
-    h.reply = { pick: "털실 산을 넘는 꿈", why: "", see: 2, draw: "", greet: "꿈에서 털실 산을 넘었어" };
+    h.reply = { pick: "털실 산을 넘는 꿈", why: "", see: 2, draw: "", greet: "꿈에서 털실 산을 넘었어", act: "yarn", topic: "털실은 어떻게 만들까" };
     const d = await dreamThink(["은행잎 — 노랗다", "털실 뭉치"]);
-    expect(d).toEqual({ text: "털실 산을 넘는 꿈", see: 2, draw: "", greet: "꿈에서 털실 산을 넘었어" });
+    expect(d).toEqual({ text: "털실 산을 넘는 꿈", see: 2, draw: "", greet: "꿈에서 털실 산을 넘었어", act: "yarn", topic: "털실은 어떻게 만들까" });
     expect(h.sent).toContain("1. 은행잎 — 노랗다");
     expect(h.sent).toContain("비 오는 날을 좋아한다"); // 취향은 보인다
     expect(h.sent).not.toContain("김하린");
@@ -290,10 +345,13 @@ describe("꿈(0.1.25)", () => {
     expect(await dreamThink([])).toBeNull();
   });
   it("꿈은 노트에 '꿈'으로, 깨서 할 말은 첫마디로. 하루 두 번·3시간 간격", async () => {
-    await noteDream({ text: "생선 비가 내리는 꿈", see: 0, draw: "생선", greet: "꿈에 생선 비가 왔어" });
+    acted.length = 0;
+    await noteDream({ text: "생선 비가 내리는 꿈", see: 0, draw: "생선", greet: "꿈에 생선 비가 왔어", act: "stretch", topic: "물고기 비" });
     const m = await loadMind();
     expect(m.notes[m.notes.length - 1]).toMatchObject({ kind: "dream", text: "생선 비가 내리는 꿈" });
     expect(await takeGreeting()).toBe("꿈에 생선 비가 왔어");
+    await vi.waitFor(() => expect(acted).toEqual([{ act: "stretch" }])); // 꿈에서 깬 첫마디도 같이 고른 혼자 놀기·주제를
+    expect((await loadMind()).next?.topic).toBe("물고기 비");
     const at = (d: number, hh: number) => new Date(2026, 10, d, hh).toISOString();
     const mk = (...ts: string[]) => ({ v: 1 as const, topics: [], notes: ts.map((t) => ({ at: t, kind: "dream" as const, text: "꿈" })) });
     expect(mayDream(mk(at(20, 9)), new Date(2026, 10, 20, 11))).toBe(false); // 3시간 안
