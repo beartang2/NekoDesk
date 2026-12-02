@@ -9,7 +9,9 @@ export type GiftColor = GiftBase | `${GiftBase}.dark` | `${GiftBase}.light`;
 /** 도형의 움직임(선택): 축 둘레로 돌기·축에 매달려 흔들기·위아래 통통. ax·ay = 축(돌기·흔들기) */
 export type GiftMove = "spin" | "swing" | "bob";
 type Moving = { mv?: GiftMove; ax?: number; ay?: number };
-export type GiftPart = Moving & (
+/** 비침(선택): 0.2~0.9, 그만큼만 칠해 뒤가 비쳐 보인다. 없으면 안 비친다 */
+type Sheer = { a?: number };
+export type GiftPart = Moving & Sheer & (
   | { t: "circle"; x: number; y: number; r: number; c: GiftColor }
   | { t: "ellipse"; x: number; y: number; rx: number; ry: number; rot: number; c: GiftColor }
   | { t: "rrect"; x: number; y: number; w: number; h: number; rad: number; rot: number; c: GiftColor }
@@ -52,6 +54,10 @@ export function drawShape(ctx: CanvasRenderingContext2D, shape: GiftShape, x: nu
 export const MOVES: GiftMove[];
 /** 움직이는 도형이 하나라도 있나 */
 export function hasMotion(shape: unknown): boolean;
+/** 비치는 도형(a)이 하나라도 있나 */
+export function hasSheer(shape: unknown): boolean;
+/** 도형 상한(넘는 것은 뒤에서부터 버린다) */
+export const MAX_PARTS: number;
 /** 빛무리 원(칸, 바닥 기준). t 를 주면 빛을 내는 도형이 움직인 만큼 옮겨 간 자리, 없으면 멈춘 자리. 빛이 없으면 null */
 export function glowAt(shape: GiftShape, t?: number | null): { x: number; y: number; r: number } | null;
 /** 빛무리가 움직이는 동안 닿는 칸 [x0, y0, x1, y1](칸, 바닥 기준). 빛이 없으면 null */

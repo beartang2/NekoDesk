@@ -15,7 +15,7 @@ import {
 import { __resetConfidence, nekoConfidence } from "../neko/confidence";
 import type { GiftKind } from "./walk";
 
-const ALL: Record<GiftKind, boolean> = { trinket: true, place: true, weather: true, link: true, memory: true, drawing: true, game: true, furniture: true };
+const ALL: Record<GiftKind, boolean> = { trinket: true, place: true, weather: true, link: true, memory: true, drawing: true, game: true, furniture: true, program: false };
 const CALM: Mood = { energy: 50, curiosity: 50, affection: 50, confidence: 50 };
 /** 시드 난수(mulberry32) — 늘 같은 1000번 */
 function seeded(seed: number) {
@@ -27,24 +27,24 @@ function seeded(seed: number) {
   };
 }
 type Chooser = (c: GiftKind[], rand: () => number) => GiftKind;
-function walk1000(choose: Chooser, mood: Mood = CALM, seed = 7) {
+function walk1000(choose: Chooser, mood: Mood = CALM, seed = 7, avail: Record<GiftKind, boolean> = ALL) {
   const rand = seeded(seed);
   let b: GiftBias = emptyBias();
   const kinds: Partial<Record<GiftKind, number>> = {}, sizes: Partial<Record<GiftSize, number>> = {};
   let objects = 0;
   for (let i = 0; i < 1000; i++) {
-    const p = planGift(b, ALL, mood, rand);
+    const p = planGift(b, avail, mood, rand);
     expect(new Set(p.candidates).size).toBe(p.candidates.length); // 같은 건 두 번 안 뽑는다
     expect(p.candidates.length).toBeGreaterThanOrEqual(2);
     const kind = choose(p.candidates, rand);
     const object = kind === "trinket" || kind === "place";
-    b = afterGift(b, ALL, kind, object ? { size: p.size } : {});
+    b = afterGift(b, avail, kind, object ? { size: p.size } : {});
     kinds[kind] = (kinds[kind] ?? 0) + 1;
     if (object) { sizes[p.size] = (sizes[p.size] ?? 0) + 1; objects++; }
   }
   return { kinds, sizes, objects, b };
 }
-const target = shares(KIND_BASE, {}, () => true);
+const target = shares(KIND_BASE, {}, (k) => ALL[k]);
 const sizeTarget = shares(SIZE_BASE, {}, () => true);
 
 beforeEach(() => { h.set.clear(); __resetConfidence(); });
@@ -59,6 +59,14 @@ describe("1000번 산책이면 목표 비율로 모인다(횟수 제한 없이)"
     for (const k of Object.keys(target) as GiftKind[]) expect(Math.abs((kinds[k] ?? 0) / 1000 - target[k]!)).toBeLessThan(0.02);
     expect(Math.abs((kinds.furniture ?? 0) / 1000 - 0.1)).toBeLessThan(0.02); // 가구는 산책 10번에 1번쯤
     for (const s of ["small", "medium", "large"] as GiftSize[]) expect(Math.abs((sizes[s] ?? 0) / objects - sizeTarget[s]!)).toBeLessThan(0.03);
+  });
+
+  it("만든 프로그램을 줄 수 있으면(맥) 몫 5 — 산책 4~5번에 1번쯤(22.5%), 다른 종류는 그만큼 줄어 같은 비율로", () => {
+    const avail = { ...ALL, program: true };
+    const t = shares(KIND_BASE, {}, (k) => avail[k]);
+    expect(t.program).toBeCloseTo(5 / 22.2, 3);
+    const { kinds } = walk1000((c, r) => c[Math.floor(r() * c.length)], CALM, 7, avail);
+    for (const k of Object.keys(t) as GiftKind[]) expect(Math.abs((kinds[k] ?? 0) / 1000 - t[k]!)).toBeLessThan(0.02);
   });
 
   it("게이지·자신감 기울기는 이번 뽑기만 기울이고 평균 비율은 그대로 모인다", () => {
@@ -89,8 +97,8 @@ describe("선호(사용자 반응) — 범위를 막는다", () => {
     expect(b.pref.trinket).toBe(PREF.min);
     expect(applyFeedback(b, "모름", 1)).toBeNull();
     // 선호는 목표 몫을 옮긴다(학습) — 한쪽으로 영영 쏠리지 않게 0.5~2배 안에서
-    expect(shares(KIND_BASE, { trinket: 2 }, () => true).trinket).toBeGreaterThan(target.trinket!);
-    expect(shares(KIND_BASE, { trinket: 2 }, () => true).trinket).toBeLessThan(2 * target.trinket!);
+    expect(shares(KIND_BASE, { trinket: 2 }, (k) => ALL[k]).trinket).toBeGreaterThan(target.trinket!);
+    expect(shares(KIND_BASE, { trinket: 2 }, (k) => ALL[k]).trinket).toBeLessThan(2 * target.trinket!);
   });
 
   it("선호가 오른 종류는 1000번 뒤 비율도 오른다(옮긴 목표로 모인다)", () => {
@@ -103,7 +111,7 @@ describe("선호(사용자 반응) — 범위를 막는다", () => {
       b = afterGift(b, ALL, k);
       if (k === "furniture") n++;
     }
-    expect(Math.abs(n / 1000 - shares(KIND_BASE, { furniture: 2 }, () => true).furniture!)).toBeLessThan(0.02);
+    expect(Math.abs(n / 1000 - shares(KIND_BASE, { furniture: 2 }, (k) => ALL[k]).furniture!)).toBeLessThan(0.02);
   });
 
   it("giftFeedback: 저장된 무게에 적고 자신감도 움직인다(어느 선물이든)", async () => {

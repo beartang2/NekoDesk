@@ -1631,6 +1631,50 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
     return [dx, dy, dy > 0 ? Math.min(L, Math.max(0, lim - by) / dy) : L];
   }
+  /** 털 경로(중모 털뭉치·장모 갈기): 몸·머리. 그리기(composeCat)와 이젤 자리 재기(furReach)가 같이 쓴다 */
+  function addBodyFur(p) {
+    if (cat.fur === "medium") furTufts(p, bodyWorld(), 5.4, cat.jig);
+    if (cat.fur === "long") longFurBody(p);
+  }
+  function addHeadFur(p) {
+    if (cat.fur === "medium") furTufts(p, HEAD_PTS.filter(([, y]) => y > -6).map(([x, y]) => H2W(x, y)), 6.2, null);
+    if (cat.fur === "long") longFurHead(p);
+  }
+  /**
+   * 털이 고양이 앞쪽(보는 쪽)으로 늘어난 폭(px): 높이 y0~y1 띠에서, 털 경로가 실제로 닿는 가장 앞과 털 없는 윤곽(몸·머리·다리·
+   * 단모 굵기 꼬리)의 가장 앞의 차이. 짧은 털은 0. 그리는 함수(addBodyFur·addHeadFur·longFurLeg·longFurTail·꼬리 굵기)를 경로 대신
+   * 점을 모으는 기록기에 그려 잰다 — 따로 어림한 값이 없다
+   */
+  function furReach(y0, y1) {
+    const c = cat;
+    if (c.fur === "short") return 0;
+    const f = c.face;
+    let bare = -Infinity, bareAll = -Infinity, fur = -Infinity;
+    const see = (x, y, r = 0, isBare = false) => {
+      const v = (x - c.x) * f + r;
+      if (isBare) bareAll = Math.max(bareAll, v);
+      if (y < y0 || y > y1) return; // 그 높이 띠에 가운데가 든 것만(위·아래로 스친 털뭉치는 그림을 안 가린다)
+      if (isBare) bare = Math.max(bare, v); else fur = Math.max(fur, v);
+    };
+    for (const [x, y] of bodyWorld()) see(x, y, 0, true);
+    for (const [lx, ly] of HEAD_PTS) { const [x, y] = H2W(lx, ly); see(x, y, 0, true); }
+    for (const L of c.legs) for (const [x, y, r] of legSamples(L)) see(x, y, r, true);
+    const ts = tailSamples(), fluff = FUR_FLUFF[c.fur];
+    for (const [x, y, r] of ts) { see(x, y, r / fluff, true); see(x, y, r); }
+    // 경로 대신 점을 모은다: 2차 곡선은 곡선 위 점으로(조절점은 곡선 밖이라 세지 않는다), 원은 가장 앞 점
+    let px = 0, py = 0;
+    const at = (x, y) => { see(x, y); px = x; py = y; };
+    const rec = {
+      moveTo: at, lineTo: at, closePath() {},
+      quadraticCurveTo: (a, b, x, y) => { for (const t of [0.25, 0.5, 0.75]) { const u = 1 - t; see(u * u * px + 2 * u * t * a + t * t * x, u * u * py + 2 * u * t * b + t * t * y); } at(x, y); },
+      arc: (x, y, r) => see(x, y, r),
+    };
+    addBodyFur(rec); addHeadFur(rec);
+    if (c.fur === "long") { for (const L of c.legs) longFurLeg(rec, L); longFurTail(rec, ts); }
+    if (fur === -Infinity) return 0;
+    return Math.max(0, fur - (bare === -Infinity ? bareAll : bare));
+  }
+
   /** 장모 몸통: 등은 매끈하게 두고, 가슴 갈기·배 아래 술·엉덩이 바지털을 길게, 아래로 처지며 뒤로 흐르게. */
   function longFurBody(p) {
     const c = cat, pts = bodyWorld(), n = pts.length, s = Math.sign(c.turn.x) || 1, sway = reduced.matches ? 0 : 1;
@@ -2135,16 +2179,14 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const body = new Path2D();
     addBody(body);
     addTailFillets(body, tail.ts);
-    if (c.fur === "medium") furTufts(body, bodyWorld(), 5.4, c.jig);
-    if (c.fur === "long") longFurBody(body);
+    addBodyFur(body);
     addNeck(body);
     const head = new Path2D();
     const eL = earAng(c.ears[0].x), eR = earAng(c.ears[1].x);
     addEar(head, -1, eL); addEar(head, 1, eR);
     addEarStretch(head, -1, eL); addEarStretch(head, 1, eR);
     addHead(head);
-    if (c.fur === "medium") furTufts(head, HEAD_PTS.filter(([, y]) => y > -6).map(([x, y]) => H2W(x, y)), 6.2, null);
-    if (c.fur === "long") longFurHead(head);
+    addHeadFur(head);
 
     // 아주 옅은 그림자로 가장자리만 띄운다(선 없이도 흰 털이 밝은 배경에 묻히지 않게).
     // 실루엣 전체를 화면 밖에 칠하고 그림자만 제자리로 보내서, 흐림은 한 번만.
@@ -2482,7 +2524,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     return b.h < b.w * 0.5 ? "sit_on" : Math.abs(b.w - b.h) < b.w * 0.2 ? "roll" : "bat";
   }
   let decor = [];          // { id, surface, u, v, shape, t0, box }
-  let decorDrag = null;    // { id, pointerId, dx, dy, x, bottom, hold? } 끄는 중(무대 px). hold = 터치 꾹 누르기 재는 중
+  let decorDrag = null;    // { id, pointerId, dx, dy, x, bottom, sx, sy, started?, hang?, hold? } 끄는 중(무대 px). hold = 터치 꾹 누르기 재는 중, started = 누른 자리(sx·sy)에서 HOLD_SLOP 넘게 움직였다(끌기 시작), hang = 걸기 링(DD.hangStep)
   let thrownId = null;     // 마지막으로 던진 물건(쫓아가기 chase 가 쫓는다)
   function setDecor(items) {
     // 갖고 노는 중인 물건(굴러가는 자리·입에 문 상태)은 다시 넣어도 이어 간다
@@ -2538,8 +2580,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const onTop = !drag && !d.px && d.surface === "furniture" && HOLD_TOPS.some((t) => t.fid === d.fid && t.i === d.fi);
     // 바닥의 액자는 떨어진 것: 옆으로 눕는다(사용자가 다시 벽에 걸 때까지) — 칸 가로세로를 바꾸고 바닥에 붙인다(그림은 drawDecorItem 이 90° 돌린다)
     if (d.frame && d.surface === "floor" && !drag && !d.fall) return { bd, u, w: h, h: w, h0: h, lie: true, x, bottom: d.px ? d.px[1] : BASE_Y, drag, onFloor: true };
-    // 들어 올린 것의 압정은 벽에 걸리는 것만(액자, 마당은 다) — 방·거실의 다른 물건은 놓으면 떨어진다
-    return { bd, u, w, h, x, bottom, drag, onFloor: drag ? floorY - bottom < DD.WALL_GAP * S : d.surface !== "wall", pin: !drag || d.frame || WORLD, ...(onTop ? { shadowY: bottom } : {}) };
+    // 든 것은 아직 안 걸렸다(걸기 링이 다 차야 걸린다) — 압정은 걸린 것만
+    return { bd, u, w, h, x, bottom, drag, onFloor: drag ? floorY - bottom < DD.WALL_GAP * S : d.surface !== "wall", pin: !drag, ...(onTop ? { shadowY: bottom } : {}) };
   }
   /** 물건 하나를 g 에 그린다(앱 무대는 고양이 캔버스, 화면 모드는 선물 캔버스) */
   /*
@@ -2568,6 +2610,24 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const sc = popIn(time - d.t0).map((k) => k * (L.drag ? 1.08 : 1)); // 들어 올린 느낌
     const rot = L.lie ? (Math.sign(d.rot) || 1) * (Math.PI / 2) : d.rot; // 누운 액자는 떨어지며 돈 쪽으로 90°
     DD.paintDecor(g, d.shape, L, geomNow(), { shadow: theme.shadow, sc, rot, wob: d.wob.x, edge: L.drag ? DD.LIFT_EDGE : 1, t: motionNow() });
+    if (L.drag && decorDrag.hang) DD.paintHangRing(g, L, decorDrag.hang.p, S, themeDark, reduced.matches); // 걸기 링(글자 없이)
+  }
+  /**
+   * 벽에 걸기(사용자: 들고 벽의 한 자리에서 잠깐 가만히 있으면 링이 차고, 다 차면 그 자리에 걸린다 — 액자와 다른 물건을 나누지 않는다).
+   * 끄는 동안 스텝마다 본다. 다 차면 창을 비킨 자리(hungSpot)에 걸고 끌기를 끝낸다 — 손을 떼지 않아도 걸린 것이다(다시 잡으면 든다)
+   */
+  function hangStep() {
+    const g = decorDrag, d = g && decor.find((o) => o.id === g.id);
+    if (!d) return;
+    const dm = decorDims(d.shape, d.k), spot = spotOf(g.x, g.bottom, dm.h);
+    g.hang = DD.hangStep(g.hang, { x: g.x, bottom: g.bottom, wall: spot.surface === "wall", started: !!g.started }, time * 1000);
+    if (!g.hang || g.hang.p < 1) return;
+    if (g.hold) clearTimeout(g.hold.t);
+    const hung = DD.hungSpot(spot, dm.h, geomNow(), dm.w, d.at);
+    takeSpot(d, hung); d.px = null; d.vx = 0; d.rot = 0; d.wob.v += 1.5; // 걸리며 살짝 흔들린다
+    emit("decorMove", { id: d.id, ...hung, rot: 0 });
+    try { g.el.releasePointerCapture(g.pointerId); } catch { /* 이미 끝난 포인터 */ }
+    g.el.classList.remove("dragging"); decorDrag = null; emit("hold", false);
   }
   /** 고양이 뒤에 그릴 물건들(front: 뒤에 숨기 동안 앞에 그릴 것은 빼고). 누르기 판정용 칸도 여기서 정한다.
    *  wall: 벽에 건 것만(true)·그 밖(false) — 벽 선물은 가구 뒤라 따로(onWall).
@@ -2599,6 +2659,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
 
   /** 놓아 둔 물건의 움직임: 흔들림이 가라앉고, 굴러가는 건 구르다 선다 */
   function decorStep(dt) {
+    hangStep();
     if (WORLD) syncHeld();
     for (const d of decor) {
       d.wob.step(0, 160, 7, dt);
@@ -2649,7 +2710,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
    */
   function stopDecor(d) {
     if (!d.px) return;
-    if (d.fall && !d.frame) d.px[1] = BASE_Y; // 날던 것은 그 아래 바닥 자리로(액자는 떨어지던 높이의 벽)
+    if (d.fall) d.px[1] = BASE_Y; // 날던 것은 그 아래 바닥 자리로(액자도 — 벽에는 걸기 링으로만 건다)
     d.fall = null; d.slide = null; d.vx = 0;
     settleDecor(d);
   }
@@ -2725,14 +2786,24 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /* ----- 기존 활동의 도우미(그림·음악·간식·나비) ----- */
   /* ----- 그림 그리기 ----- */
   // 이젤 캔버스: 앉은 고양이 앞발이 붓으로 닿는 거리(어깨에서 약 60 안쪽)에 낮게 세운다
-  function easelRect() {
+  /**
+   * push(S 단위): 털이 그림 쪽으로 늘어난 만큼 더 앞에(EASEL_AT 에 furReach 로 잰다, 짧은 털 0 — 사용자: 털이 복슬하면 그림이 가려진다).
+   * 무대 끝(24) 너머로는 안 민다. 실제로 민 만큼(px)을 push 로 돌려준다 — 붓도 그만큼 길어진다(pawFor)
+   */
+  function easelRect(push = 0) {
     // 크게 키운 만큼 고양이 쪽으로 붙인다: 가까운 가장자리는 그대로, 먼 쪽은 붓이 닿는 데까지
-    const c = cat, w = 36 * S * PROP, h = 32 * S * PROP, cx = c.x + c.face * (43 * S + w / 2), cy = floorY - 15 * S - h / 2;
-    return { x0: cx - w / 2, y0: cy - h / 2, w, h, cx, cy };
+    const c = cat, w = 36 * S * PROP, h = 32 * S * PROP;
+    const room = Math.max(0, c.face > 0 ? W - 24 * S - (c.x + 43 * S + w) : c.x - 43 * S - w - 24 * S), p = Math.min(Math.max(0, push) * S, room);
+    const cx = c.x + c.face * (43 * S + p + w / 2), cy = floorY - 15 * S - h / 2;
+    return { x0: cx - w / 2, y0: cy - h / 2, w, h, cx, cy, push: p };
   }
+  /** 이젤이 나타나는 때(초): 앉는 자세(0.6초)를 다 잡은 뒤 — 털 폭은 앉은 몸으로 잰다. 붓질은 0.7초부터 */
+  const EASEL_AT = 0.6;
+  /** 그림이 그려지는 칸(uvWorld 0.08~0.92) 높이에서 털이 늘어난 폭(S 단위) */
+  const easelPush = (r) => furReach(r.y0 + 0.08 * r.h, r.y0 + 0.92 * r.h) / S;
   const uvWorld = (r, u, v) => [r.x0 + (0.08 + u * 0.84) * r.w, r.y0 + (0.08 + v * 0.84) * r.h];
-  function pawFor(tip) { // 붓 끝에서 어깨 쪽으로 붓 길이만큼 물러난 자리
-    const L = cat.legs[NEAR_FRONT], sh = hipWorld(L), B = 30 * S; // 캔버스가 커진 만큼 붓도 길게
+  function pawFor(tip, push = 0) { // 붓 끝에서 어깨 쪽으로 붓 길이만큼 물러난 자리
+    const L = cat.legs[NEAR_FRONT], sh = hipWorld(L), B = 30 * S + push; // 캔버스가 커진 만큼 붓도 길게. 이젤을 민 만큼(털) 더
     const dx = tip[0] - sh[0], dy = tip[1] - sh[1], d = Math.hypot(dx, dy) || 1, rmin = (L.def.a + L.def.b) * cat.ll.len * 0.6 * S;
     if (d - B >= rmin) return [tip[0] - (dx / d) * B, tip[1] - (dy / d) * B];
     // 붓 끝이 몸 가까이 오면 발이 어깨 뒤로 넘어가지 않게: 어깨에서 rmin, 붓 끝에서 붓 길이인 자리 중 아래쪽(붓을 위로 세워 쥔다)
@@ -3005,27 +3076,29 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   defineActivity("draw", { // 앉아서 앞발로 붓을 쥐고 이젤에 그림 하나를 획마다 그린다. 눈은 붓 끝을 따라간다
     name: "그림 그리기", label: "그림 그리는 중", room: 96,
     start(A, kit) {
-      const r = (A.r = easelRect());
+      A.r = easelRect(); A.push = 0; A.fitted = false; // 자리는 앉은 뒤(EASEL_AT) 털 폭을 재서 정한다 — 그때 '뿅'
       A.paint = document.createElement("canvas"); A.paint.width = 180; A.paint.height = 160;
       A.plan = planPainting(); A.si = 0; A.d = 0; A.hold = -1; A.travel = 0; A.tip = null;
-      kit.back(() => [A.r.cx, floorY], () => drawEasel(A.r, A.paint, 1));
-      burst(r.cx, r.cy);
+      kit.back(() => [A.r.cx, floorY], () => drawEasel(A.r, A.paint, 1), { delay: EASEL_AT });
     },
-    // 무대가 바뀌었다: 그리던 그림(획·종이)은 그대로 두고 이젤만 새 자리·새 배율로. 붓은 다음 점에서 다시 잡는다
-    restage(A) { A.r = easelRect(); A.tip = [A.r.cx, A.r.cy]; A.from = A.tip; A.travel = 0; },
-    step: paintStep,
+    // 무대가 바뀌었다: 그리던 그림(획·종이)은 그대로 두고 이젤만 새 자리·새 배율로(털로 민 거리도 같이). 붓은 다음 점에서 다시 잡는다
+    restage(A) { A.r = easelRect(A.push); A.tip = [A.r.cx, A.r.cy]; A.from = A.tip; A.travel = 0; },
+    step(A, dt) {
+      if (!A.fitted && A.t >= EASEL_AT) { A.fitted = true; A.push = easelPush(A.r); A.r = easelRect(A.push); burst(A.r.cx, A.r.cy); }
+      paintStep(A, dt);
+    },
     pose(A, ramp) {
       const done = A.hold >= 0;
       return {
         sit: true, ear: -0.04, lid: done ? null : 0.12, expr: done ? "happy" : "idle", look: done ? null : A.tip, feetW: ramp,
-        feet: A.tip ? { [NEAR_FRONT]: () => pawFor(A.tip) } : null,
+        feet: A.tip ? { [NEAR_FRONT]: () => pawFor(A.tip, A.r.push) } : null,
         tail: sitTail({ sway: 6, period: 2.8, still: 0.1, flick: [2, 5, 14, 0.4] }),
       };
     },
     drawFront(A) {
       if (cat.mode !== "act" || !A.tip) return;
       const paw = cat.legs[NEAR_FRONT].footW;
-      withPop(paw[0], paw[1], popIn(A.t - 0.45), () => drawBrush(A));
+      withPop(paw[0], paw[1], popIn(A.t - EASEL_AT), () => drawBrush(A)); // 이젤과 같이
     },
   });
 
@@ -3489,12 +3562,13 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   /**
    * 벽에 건 것(액자)과 놀기(0.1.28, 사용자: 꼬리 살랑이거나 앞발 들어서 건드리거나 점프해서 액자를 바닥으로 툭 떨구는 것도) — 꼬리 살랑(가장
-   * 흔하다)·올려다보기·앞발 들기(가끔, 닿지 않으면 허공을 휘젓는다)·뛰어올라 떨구기(드물다). 떨구기는 액자이고, 뛰어 닿는 높이(아래가 바닥에서
-   * 160·S 안)이고, 기운이 있을 때만. 마당은 선물 창 몫이라 떨구지 않는다. 떨어진 액자는 바닥에 눕고, 사용자가 다시 벽에 걸 때까지 그대로다
+   * 흔하다)·올려다보기·앞발 들기(가끔, 닿지 않으면 허공을 휘젓는다)·뛰어올라 떨구기(드물다). 벽에 걸린 것이면 액자든 아니든 같다(사용자: 거는
+   * 물건을 나누지 않는다) — 바닥 놀이(굴리기·물기·앉기…)는 벽에 걸린 것에는 안 한다. 떨구기는 뛰어 닿는 높이(아래가 바닥에서 160·S 안)이고
+   * 기운이 있을 때만. 마당은 선물 창 몫이라 떨구지 않는다. 떨어진 것은 바닥에 놓이고(액자는 눕는다), 사용자가 다시 걸 때까지 그대로다
    */
   function wallPlay(d) {
     const tired = cat.needs && Number.isFinite(cat.needs.energy) && cat.needs.energy < 30, p = giftPos(d), r = Math.random();
-    if (d.frame && !WORLD && !tired && BASE_Y - p.bottom < 160 * S && r < 0.1) return "knock";
+    if (!WORLD && !tired && BASE_Y - p.bottom < 160 * S && r < 0.1) return "knock";
     if (r < 0.55) return "tail";
     if (r < 0.75 && !tired) return "reach";
     return "look";
@@ -5597,7 +5671,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     for (const f of furniture) if (furnHeld(f)) {
       ctx.save();
       if (f.tapT > 0) { ctx.translate(f.x, BASE_Y); ctx.rotate(Math.sin(f.tapT * 18) * 0.05 * f.tapT); ctx.translate(-f.x, -BASE_Y); }
-      FA.drawFurniture(ctx, f.kind, f.x, BASE_Y, S, { on: f.on, spin: f.spin || 0, slotW: f.slotW, accent: f.accent || theme.accent, layer: "all", shape: f.shape, t: motionNow() });
+      // front·inV: 앞 겹을 고양이 위에 또 그리는 동안 비치는 앞 겹 도형은 뒤에서 그만큼 뺀다(furniture-art — 두 번 칠해 덜 비치지 않게)
+      FA.drawFurniture(ctx, f.kind, f.x, BASE_Y, S, { on: f.on, spin: f.spin || 0, slotW: f.slotW, accent: f.accent || theme.accent, layer: "all", shape: f.shape, t: motionNow(), ...(f.inV > 0 ? { inV: f.inV, front: f.usesOn?.find((x) => x.u === "inside")?.front } : {}) });
       ctx.restore();
     }
   }
@@ -5781,7 +5856,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       if (!(d.frame && d.surface === "floor")) d.rot = 0;
       // 네코가 갖고 놀던(쫓던) 그 물건이면 그만둔다 — 잡은 물건을 다시 쳐서 끌기 밑에서 굴리지 않게
       if (cat.act && (cat.act.key === "giftplay" || cat.act.key === "chase") && cat.act.id === d.id) endAct();
-      decorDrag = { id: d.id, pointerId: e.pointerId, dx: x - (b.x + b.w / 2), dy: y - (b.y + b.h), x: b.x + b.w / 2, bottom: b.y + b.h, el, rot0 };
+      decorDrag = { id: d.id, pointerId: e.pointerId, dx: x - (b.x + b.w / 2), dy: y - (b.y + b.h), x: b.x + b.w / 2, bottom: b.y + b.h, sx: x, sy: y, el, rot0 };
       // 터치·펜으로 꾹 누르면(HOLD_MS 동안 HOLD_SLOP 안) 끌기를 접고 우클릭처럼 '정리' 메뉴. iOS 웹뷰엔 contextmenu 가
       // 안 온다. 마우스는 우클릭만 — 누른 채 잠깐 있다 끄는 손버릇을 막지 않게
       if (e.pointerType !== "mouse") {
@@ -5817,6 +5892,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (decorDrag && e.pointerId === decorDrag.pointerId) { // 바닥 아래로는 안 내려가고 무대 위로도 안 나간다
       const hold = decorDrag.hold; // 꾹 누르기 중 손가락이 움직이면 그냥 끌기
       if (hold && Math.hypot(x - hold.x, y - hold.y) > HOLD_SLOP) { clearTimeout(hold.t); decorDrag.hold = null; }
+      // 끌기 시작: 누른 자리에서 HOLD_SLOP 넘게 움직인 뒤부터 걸기 링이 찰 수 있다 — 안 움직이고 누르고 있는 꾹 누르기(메뉴)와 겹치지 않게
+      if (!decorDrag.started && Math.hypot(x - decorDrag.sx, y - decorDrag.sy) > HOLD_SLOP) decorDrag.started = true;
       const d = decor.find((o) => o.id === decorDrag.id), h = d ? decorDims(d.shape, d.k).h : 0;
       const [nx, nb] = DD.clampDrag(h, geomNow(), x - decorDrag.dx, y - decorDrag.dy), now = performance.now();
       const ds = Math.max(0.008, (now - (decorDrag.mt ?? now - 16)) / 1000); // 놓을 때 던지는 속도(액자 아닌 걸 벽 쪽에 놓으면)
@@ -5842,33 +5919,33 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const d = decor.find((o) => o.id === decorDrag.id);
       if (d) {
         if (decorDrag.moved) d.rot = 0; // 집어 옮기면 똑바로(던지면 0 에서 굴러간다). 누르고 떼기만 했으면 그 각도 그대로
-        const dm = decorDims(d.shape, d.k), s0 = spotOf(decorDrag.x, decorDrag.bottom, dm.h);
-        // 액자는 바닥 근처에 놓아도 벽 맨 아래에 건다(떨어진 액자를 집어 다시 걸 때도) — 바닥에 눕는 건 네코가 떨군 것뿐.
-        // 벽 자리는 날씨 창문을 비킨 자리로 저장한다(hungSpot)
-        const spot = DD.hungSpot(d.frame && s0.surface === "floor" && !WORLD && decorDrag.moved ? { surface: "wall", u: s0.u, v: 0 } : s0, dm.h, geomNow(), dm.w, d.at);
+        const dm = decorDims(d.shape, d.k), spot = spotOf(decorDrag.x, decorDrag.bottom, dm.h);
         // 놓기 전 잠깐(THROW_STILL) 손이 멈춰 있었으면 빠르기 0 — 빨리 끌다 멈춰 두었다 놓으면 던지지 않는다
         const moving = performance.now() - (decorDrag.mt ?? 0) < DD.THROW_STILL;
         const tvx = moving ? decorDrag.vx ?? 0 : 0, tvy = moving ? decorDrag.vy ?? 0 : 0, fast = Math.hypot(tvx, tvy) > DD.THROW_MIN * S;
-        if (fast && !d.frame) {
+        if (!decorDrag.started && d.surface === "wall" && !d.px) {
+          // 걸린 것을 누르고 떼기만 했다(끌지 않았다): 그대로 걸려 있다
+        } else if (fast) {
           // 던지기(사용자): 놓는 순간의 빠르기로 날아가 떨어져 튕기고, 바닥에선 굴러가 선다(서면 decorMove). 네코가 쫓아간다(chase —
-          // 감독이 놀아주기로 받아 시킨다, play 사건). 마당은 넓어 가까울 때만 쫓는다(chaseNear)
-          const [vx, vy] = DD.throwVel(tvx, tvy, decorDrag.bottom, decorDims(d.shape, d.k).h, geomNow());
-          d.fall = { x: decorDrag.x, bottom: decorDrag.bottom, vx, vy, roll: true };
+          // 감독이 놀아주기로 받아 시킨다, play 사건). 마당은 넓어 가까울 때만 쫓는다(chaseNear).
+          // 액자도 던진다(사용자) — 다만 굴러가지 않고 떨어진 자리에 눕는다(네모난 판이라), 그래서 쫓지도 않는다
+          const [vx, vy] = DD.throwVel(tvx, tvy, decorDrag.bottom, dm.h, geomNow());
+          d.fall = { x: decorDrag.x, bottom: decorDrag.bottom, vx, vy, roll: !d.frame };
           d.px = [decorDrag.x, decorDrag.bottom]; d.vx = 0;
-          if (chaseNear(decorDrag.x)) {
+          if (!d.frame && chaseNear(decorDrag.x)) {
             thrownId = d.id;
             if (cat.act && cat.act.key === "chase") { if (cat.mode === "act") setMode("idle"); chaseTarget(cat.act); } // 쫓는 중에 또 던졌다
             emit("play", { kind: "chase", id: d.id });
           }
-        } else if (spot.surface === "wall" && !d.frame) {
-          // 액자만 벽에 건다(사용자, 0.1.24): 다른 물건은 고양이를 던졌을 때처럼 떨어져 바닥에 놓인다(내려앉으면 settleDecor 가 알린다)
+        } else if (spot.surface === "wall") {
+          // 벽 높이에서 링이 차기 전에 놓았다: 고양이를 던졌을 때처럼 떨어져 바닥에 놓인다(내려앉으면 settleDecor 가 알린다). 걸린 것을 잡아
+          // 든 것도 같다 — 벽에는 걸기 링으로만 건다(hangStep)
           const lim = 900 * S;
           d.fall = { x: decorDrag.x, bottom: decorDrag.bottom, vx: clamp(tvx, -lim, lim), vy: clamp(tvy, -lim, lim) };
           d.px = [decorDrag.x, decorDrag.bottom]; d.vx = 0;
         } else {
           takeSpot(d, spot); // 호스트가 다시 넣기 전까지도 제자리에
           d.px = null; d.vx = 0; // 굴러가던 걸 잡아 옮겼으면 굴러가던 자리로 돌아가지 않게
-          if (spot.surface === "wall") d.rot = 0;
           emit("decorMove", { id: d.id, ...spot, rot: DD.normRot(d.rot) });
         }
       }
@@ -6242,7 +6319,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     get frames() { return frames; },
     step: (n) => { for (let i = 0; i < n; i++) step(DT); },
     debug: { // 회귀 검사용(qa/neko)
-      bodyWorld, legSamples, tailSamples, L2W, H2W,
+      bodyWorld, legSamples, tailSamples, L2W, H2W, furReach, pawFor, hipWorld,
       /** px 로 굳은 것들의 지금 자리: 물건(움직이는 중이면 moving)·낚싯대 줄·마우스 */
       loose: () => ({ decor: decor.map((d) => { const L = decorLayout(d); return { id: d.id, x: L.x, bottom: L.bottom, vx: d.fall ? d.fall.vx : d.vx || 0, moving: !!d.px }; }), wand: wand && wand.pts.map((p) => [p.x, p.y]), mouse: [mouse.x, mouse.y] }),
     },

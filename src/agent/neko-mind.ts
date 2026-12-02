@@ -153,6 +153,28 @@ export function leaksFact(text: string, memories: Memory[]): boolean {
   return false;
 }
 
+const PROFILE_HEAD = /^\s*(?:[-*•]\s*)?([^:：=\n]{1,24}?)\s*[:：=]\s*(.*)$/;
+const PROFILE_ITEM = /^\s*(?:[-*•]|\d+[.)])\s+(.*)$/;
+const isInterestHead = (k: string) => /^(관심(사|분야|거리)?|interests?)$/i.test(k.replace(/\(.*?\)|\[.*?\]|\s+/g, ""));
+
+/**
+ * 사용자 프로필(설정, 자유 글)에서 관심사 줄만 꺼낸다(사용자 2026-12-02: 관심사 항목만 생각 재료로 — 다른 줄은 어디에도 쓰지 않는다).
+ * 줄 머리 'X:'(전각 콜론·'=' 도)의 X 가 관심·관심사·관심 분야·관심거리·interest(s)(괄호 덧말은 무시)인 줄의 같은 줄 값이다. 그 값이
+ * 비었으면 바로 아래의 목록 줄(-·*·•·숫자.)만 이어 받는다 — 다른 줄이 섞이지 않게. 없으면 ""
+ */
+export function profileInterests(raw: string | null | undefined): string {
+  const lines = (raw ?? "").split(/\r?\n/);
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = PROFILE_HEAD.exec(lines[i]);
+    if (!m || !isInterestHead(m[1])) continue;
+    const v = m[2].trim();
+    if (v) out.push(v);
+    else while (i + 1 < lines.length && PROFILE_ITEM.test(lines[i + 1])) out.push(PROFILE_ITEM.exec(lines[++i])![1].trim());
+  }
+  return out.filter(Boolean).join(", ").slice(0, 200);
+}
+
 // ── 재료 ─────────────────────────────────────────────────────────────────────
 
 const ymd = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: timeZone() });
@@ -197,7 +219,9 @@ export function mindMaterial(mind: NekoMind, memories: Memory[], o: { facts?: bo
   // 재료로 들어간 기억은 꺼내 쓴 것 — 마지막으로 쓴 때를 찍는다(잊는 순서가 뒤로 밀린다, 0.1.29). 6시간에 한 번만 찍혀 비용이 없다
   touchMemories([...walkedMems, ...userMems]);
   const walked = walkedMems.map((m) => `- (${md(m.created_at)}, 떠올림 ${m.use_count ?? 0}번) ${m.content}`).join("\n");
-  const user = userMems.map((m) => `- (${md(m.created_at)}) ${m.content}`).join("\n");
+  // 프로필의 관심사 줄만(사용자 2026-12-02) — 나머지 줄은 읽지 않는다
+  const interests = profileInterests(useSettingsStore.getState().userProfile);
+  const user = [interests ? `- 프로필 관심사: ${interests}` : "", ...userMems.map((m) => `- (${md(m.created_at)}) ${m.content}`)].filter(Boolean).join("\n");
   return [
     section("지금", nowText),
     // 성격(자기 마음이라 아직 말 안 한 비밀도 보인다). 사용자 사실은 굳힐 때 이미 걸렀다(heart-fold leaksFact)
@@ -370,6 +394,31 @@ export async function chooseWalkTopic(memories: Memory[], signal?: AbortSignal, 
     const prev = m.topics.find((x) => x.topic === topic);
     const notes: MindNote[] = t.note && !leaksFact(t.note.text, memories) ? [...m.notes, { at, kind: t.note.kind, text: t.note.text }] : m.notes;
     return { ...m, notes, topics: [...topics, { topic, at: [...(prev?.at ?? []).filter((d) => d !== day), day], ...(field && !leaksFact(field, memories) ? { field } : prev?.field ? { field: prev.field } : {}) }] };
+  });
+  return topic;
+}
+
+/**
+ * 공부 산책(만든 프로그램 선물, docs/neko-program-gift.md §3.1)의 주제: 공부해서 작은 프로그램으로 만들어 볼 알고리즘·기술 하나.
+ * 재료는 산책 주제와 같고(사용자 사실은 빼고) 전에 만든 프로그램 이름을 더한다(겹치지 않게). 첫마디가 남긴 '알아보고 싶은 것'(mind.next)은
+ * 보통 산책 몫이라 안 쓴다. 사용자 사실이 섞이면 null — 그러면 하위 에이전트가 스스로 고른다
+ */
+export async function chooseStudyTopic(memories: Memory[], made: string[], signal?: AbortSignal): Promise<string | null> {
+  const mind = await loadMind();
+  const interests = await recentInterests(memories).catch(() => []);
+  if (signal?.aborted) return null;
+  const before = made.map((x) => line(x)).filter(Boolean).slice(0, 10);
+  const t = await think(`이번에 공부해서 작은 프로그램으로 만들어 볼 알고리즘·기술 하나(${TOPIC_MAX}자 안). field 엔 그 갈래 한두 낱말`,
+    [...mindMaterial(mind, memories, { facts: false, interests }), before.length ? `전에 만든 프로그램(겹치지 않게):\n${before.map((x) => `- ${x}`).join("\n")}` : ""].filter(Boolean),
+    signal, THINK_MS, { field: { type: "string", description: "이 주제의 갈래 한두 낱말" } });
+  if (!t || signal?.aborted) return null;
+  const topic = t.pick.slice(0, TOPIC_MAX);
+  const field = line(t.extra?.field, 12);
+  if (!topic || leaksFact(topic, memories)) return null;
+  const day = ymd(new Date());
+  await updateMind((m) => {
+    const prev = m.topics.find((x) => x.topic === topic);
+    return { ...m, topics: [...m.topics.filter((x) => x.topic !== topic), { topic, at: [...(prev?.at ?? []).filter((d) => d !== day), day], ...(field && !leaksFact(field, memories) ? { field } : prev?.field ? { field: prev.field } : {}) }] };
   });
   return topic;
 }

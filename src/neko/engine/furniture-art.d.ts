@@ -31,5 +31,5 @@ export function drawFurniture(
   bottom: number,
   S: number,
   /** shape·front = 자유 가구만(모양, 앞 겹에 다시 그릴 도형 번호). t = 자유 가구의 움직임 시각(motionNow) — 없으면 멈춘 그림 */
-  o?: { on?: boolean; accent?: string; spin?: number; layer?: "back" | "front" | "all"; slotW?: number; shadow?: string | null; shape?: unknown; front?: number[]; t?: number | null },
+  o?: { on?: boolean; accent?: string; spin?: number; layer?: "back" | "front" | "all"; slotW?: number; shadow?: string | null; shape?: unknown; front?: number[]; t?: number | null; /** 앞 겹을 고양이 위에 또 그리는 정도(0~1): 비치는 앞 겹 도형은 뒤 겹에서 그만큼 뺀다 */ inV?: number },
 ): void;

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Select, SwitchRow } from "../components/ui";
 import { NekoNeedsDev } from "./NekoNeedsDev";
+import { IS_PHONE } from "../lib/platform";
 import { useDevTools } from "./devTools";
 import { FEELING_TEXT } from "./feeling";
 import type { NekoFeeling } from "./engine/neko-engine";
@@ -19,6 +20,15 @@ export function NekoDevSection() {
   const forceFeeling = useDevTools((s) => s.forceFeeling);
   const [walkSays, setWalkSays] = useState<string | null>(null);
   const [log, setLog] = useState<string | null>(null);
+  const [probe, setProbe] = useState<string | null>(null);
+  // 프로그램 상자 점검(docs/neko-program-gift.md §13.1, 맥만) — 눌렀을 때만 불러온다. 무거운 것은 앱 웹뷰가 죽을 수 있어 따로
+  const runProbe = (what: "basic" | "heavy") => {
+    if (IS_PHONE) return;
+    setProbe("점검 중…");
+    import("../lib/progProbe")
+      .then((m) => m.runProgramProbe(what).then(m.formatReport))
+      .then(setProbe, (e) => setProbe(`오류: ${String(e)}`));
+  };
 
   const setPerchDebug = (on: boolean) => {
     useDevTools.setState({ perchDebug: on });
@@ -61,6 +71,17 @@ export function NekoDevSection() {
         <Select value={forceFeeling ?? ""} onChange={(v) => useDevTools.setState({ forceFeeling: (v || null) as NekoFeeling | null })} options={FEELING_OPTIONS} />
       </div>
       <p className="settings-section__desc">기분 몸짓과 neko.self 의 기분 줄을 확인할 때만. 앱을 다시 켜면 꺼집니다.</p>
+
+      {!IS_PHONE && (
+        <div className="ui-switch-row">
+          <span>프로그램 상자</span>
+          <span>
+            <button type="button" className="settings-btn" disabled={probe === "점검 중…"} onClick={() => runProbe("basic")}>점검</button>{" "}
+            <button type="button" className="settings-btn" disabled={probe === "점검 중…"} onClick={() => runProbe("heavy")}>무거운 것</button>
+          </span>
+        </div>
+      )}
+      {probe && <pre className="settings-section__desc" style={{ whiteSpace: "pre-wrap", margin: 0, userSelect: "text", WebkitUserSelect: "text" }}>{probe}</pre>}
 
       <NekoNeedsDev />
     </section>

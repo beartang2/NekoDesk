@@ -47,8 +47,9 @@ export function scaleCapped(g: NekoGift, at: NekoPlacement): boolean {
 
 /**
  * 무대의 한 점(x, y: 무대 px, 커서 = 물건 가운데쯤)에 떨어뜨린 선물의 자리. 선물함에서 끌어 놓을 때(giftDrop)와 마당 다른 모니터로
- * 끌어 옮길 때(remoteNeko). 바닥 가까이면 바닥, 높이면 벽(spotOf). 액자는 벽에만 — 바닥 가까이 놓아도 벽 맨 아래에 건다.
- * 방·거실의 액자 아닌 것은 벽 자리가 와도 place 가 같은 가로 자리 바닥으로 내린다
+ * 끌어 옮길 때(remoteNeko). 바닥 가까이면 바닥, 높이면 벽(spotOf). 이 두 길은 걸기 링(무대 안에서 들고 가만히 있기)을 못 쓴다 — 그래서
+ * 물건이 흔히 있는 면으로 둔다: 액자는 벽(바닥 가까이 놓아도 벽 맨 아래), 그 밖의 것은 벽 자리가 와도 place 가 같은 가로 자리 바닥으로 내린다
+ * (place 의 hang 을 안 준다). 벽에 거는 건 무대에서 끌어서 한다
  */
 export function dropSpot(g: NekoGift, at: NekoPlacement, x: number, y: number, geom: DecorGeom): NekoDecorSpot {
   const shape = validateShape(g.shape), { w, h } = decorDims(shape, decorK(shape, g.size, g.scale, at, geom).k, geom.S);
@@ -91,7 +92,60 @@ export interface NekoGift {
   lastPlayed?: number;
   /** 사용자가 고른 배율(0.5~3, 없으면 1 = 기본 크기). 크기(소·중·대) 위에 곱한다. 자리 상한은 그릴 때 건다(옮기면 다시 커지게) */
   scale?: number;
+  /**
+   * 네코가 공부해 만든 프로그램(docs/neko-program-gift.md §7). 있으면 무대 물건이 아니다 — 선물함 '실험' 탭에만 보이고(선물 탭은 거른다),
+   * 놓을 수 없고(읽을 때 placed 를 버린다), 물건 100개 상한과 따로 센다(PROGRAM_MAX). 실행은 맥에서만(lib/progBox)
+   */
+  program?: GiftProgram;
 }
+
+/** 프로그램 선물의 칸. 글은 모두 글자로만 보인다(마크다운·HTML 로 그리지 않는다) */
+export interface GiftProgram {
+  v: 1;
+  /** 워커에서 도는 JS(화면에 안 보인다) */
+  code: string;
+  /** WebGL 을 쓰나 */
+  gl: boolean;
+  /** 공부한 주제 한 줄 */
+  topic: string;
+  /** 무엇인지 */
+  about: string;
+  /** 조작 한 줄 */
+  how: string;
+  /** 무엇을 공부했는지 — 네코가 만들며 적은 글(줄바꿈 있음) */
+  study: string;
+  /** 실제로 읽은 출처(http·https). title 은 빌 수 있다 */
+  sources: { url: string; title: string }[];
+  /** 만든 때(ISO) */
+  made: string;
+}
+
+/** 프로그램 선물 상한 — 물건과 따로 센다. 넘쳐도 지우지 않고, 닿으면 새로 만들지 않는다(§7) */
+export const PROGRAM_MAX = 30;
+export const PROGRAM_LIMIT = { code: 40_000, topic: 60, about: 300, how: 120, study: 1_200, sources: 8, sourceTitle: 120, url: 2_000 } as const;
+
+/** 받은 값(모델·다른 기기·DB) → 프로그램 칸. 코드가 없으면 null. 글은 상한으로 자르고 출처는 http(s) 만 */
+export function parseProgram(v: unknown): GiftProgram | null {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const s = (x: unknown, max: number) => (typeof x === "string" ? x.trim().slice(0, max) : "");
+  const code = typeof o.code === "string" ? o.code : "";
+  if (!code.trim() || code.length > PROGRAM_LIMIT.code) return null;
+  const sources = (Array.isArray(o.sources) ? o.sources : []).flatMap((x) => {
+    const r = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
+    const url = s(r.url, PROGRAM_LIMIT.url);
+    return /^https?:\/\/[^\s]+$/i.test(url) ? [{ url, title: s(r.title, PROGRAM_LIMIT.sourceTitle) }] : [];
+  }).slice(0, PROGRAM_LIMIT.sources);
+  const made = s(o.made, 40);
+  return {
+    v: 1, code, gl: o.gl === true,
+    topic: s(o.topic, PROGRAM_LIMIT.topic), about: s(o.about, PROGRAM_LIMIT.about), how: s(o.how, PROGRAM_LIMIT.how), study: s(o.study, PROGRAM_LIMIT.study),
+    sources, made: Number.isNaN(Date.parse(made)) ? "" : made,
+  };
+}
+
+/** 실험 탭 목록: 프로그램 선물만, 최신순. 새 배열이라 selector 안이 아니라 useMemo 로 부른다 */
+export const programGifts = (gifts: NekoGift[]): NekoGift[] =>
+  gifts.filter((g) => g.program).sort((a, b) => b.at.localeCompare(a.at));
 
 /** 그 장소에 놓인 것을 엔진 setDecor 모양으로. 마당은 screen 을 주면 그 모니터에 보이는 것만(없으면 모니터를 안 가린다) */
 export function decorItems(gifts: NekoGift[], at: NekoPlacement, screen?: ScreenPick) {
@@ -103,12 +157,12 @@ export function decorItems(gifts: NekoGift[], at: NekoPlacement, screen?: Screen
   });
 }
 
-/** 넘치면 놓이지 않은 것 중 오래된 것부터 뺀다. 놓인 건 사용자가 고른 것이라 남긴다. */
+/** 넘치면 놓이지 않은 것 중 오래된 것부터 뺀다. 놓인 건 사용자가 고른 것이라 남긴다. 프로그램은 세지도 빼지도 않는다(따로 센다) */
 export function capGifts(list: NekoGift[], max = MAX_GIFTS): NekoGift[] {
   const out = list.slice();
-  while (out.length > max) {
-    const i = out.findIndex((g) => !g.placed);
-    out.splice(i >= 0 ? i : 0, 1);
+  for (let n = out.filter((g) => !g.program).length; n > max; n--) {
+    const i = out.findIndex((g) => !g.program && !g.placed);
+    out.splice(i >= 0 ? i : out.findIndex((g) => !g.program), 1);
   }
   return out;
 }
@@ -128,13 +182,16 @@ interface GiftStore {
   /** DB 를 다시 읽어 그대로 바꾼다(다른 기기에서 선물이 오거나 빠졌을 때, sync-changed) */
   reload: () => Promise<void>;
   /** 모양은 받은 그대로 넘겨도 된다(여기서 검사한다) */
-  add: (g: Omit<NekoGift, "id" | "at" | "shape" | "play" | "size"> & Partial<Pick<NekoGift, "id" | "at">> & { shape: unknown; play?: unknown; size?: unknown }) => void;
+  /** program 을 주면 프로그램 선물(검사해서 안 맞으면 넣지 않는다). 모양·놀이·크기·자리는 버린다 */
+  add: (g: Omit<NekoGift, "id" | "at" | "shape" | "play" | "size" | "program"> & Partial<Pick<NekoGift, "id" | "at">> & { shape: unknown; play?: unknown; size?: unknown; program?: unknown }) => void;
   /**
    * 장소 at 의 그 자리에 놓는다("auto" 면 그 장소 바닥의 빈 곳). at 을 안 주면 놓여 있던 장소 그대로(무대 안에서
    * 끌어 옮길 때). 다른 장소를 주면 그리로 옮긴다. 그 장소에 안 맞는 크기면 아무것도 안 한다. null 이면 치운다(선물함으로)
    * screen: 마당의 모니터. 안 주면 놓여 있던 모니터 그대로(처음 놓는 거면 주 모니터 = 없음). 마당이 아니면 버린다
+   * hang: 벽 자리를 그대로 건다 — 무대에서 들고 가만히 있어 걸기 링이 다 찼을 때(엔진·빈 방·마당 선물 창). 안 주면 액자만 벽에 걸고
+   *       그 밖의 것은 같은 가로 자리의 바닥에 놓는다(선물함에서 끌어 놓기·다른 모니터로 옮기기 — 링을 못 쓰는 길)
    */
-  place: (id: string, spot: NekoDecorSpot | "auto" | null, at?: NekoPlacement, screen?: string) => void;
+  place: (id: string, spot: NekoDecorSpot | "auto" | null, at?: NekoPlacement, screen?: string, hang?: boolean) => void;
   remove: (id: string) => void;
   /** 네코가 갖고 놀았다(엔진 decorPlayed) */
   played: (id: string, at: number) => void;
@@ -145,27 +202,20 @@ interface GiftStore {
   resize: (id: string, scale: number, save: boolean) => void;
 }
 
-/** 저장된 JSON 을 선물 목록으로. 모양도 한 번 더 검사한다 — 손으로 고친 DB, 예전 꼴, 다른 기기에서 온 것이 엔진까지 가지 않게 */
 /**
- * 액자만 벽에 건다(사용자, 0.1.24 — 마당도 0.1.32, 사용자: 마당에선 물건이 다 액자처럼 공중에 걸린다). 벽에 걸려 있던 다른 물건은
- * 같은 가로 자리의 바닥으로 조용히 내린다(한꺼번에 우수수 떨어지지 않게) — 업데이트 뒤 한 번, 그리고 옛 버전이 벽 자리를 다시
- * 보내와도 받을 때마다. 바닥 자리는 옛 버전도 그대로 읽는다
+ * 저장할 자리(옛 버전 호환). 액자 아닌 것을 벽에 건 자리는 바닥 자리 + 걸린 높이(hang = v)로 적는다: 0.1.24~0.1.39 는 "액자만 벽에 건다"
+ * 여서 액자 아닌 것의 벽 자리를 읽으면 바닥으로 내려 다시 저장했다 — 그대로 적으면 그 버전 기기가 켜질 때마다 걸어 둔 것이 내려온다.
+ * 그 버전들은 바닥 자리(u)만 읽고 모르는 칸(hang)은 건드리지 않아서, 거기선 바닥에 놓인 것으로 보이고 값은 남는다(그 기기에서 옮기면
+ * 그 자리가 된다). 액자의 벽 자리는 예전 그대로다(옛 버전도 액자는 벽에 건다)
  */
-export function hangOnlyFrames(gifts: NekoGift[]): { gifts: NekoGift[]; moved: NekoGift[] } {
-  const moved: NekoGift[] = [];
-  const out = gifts.map((g) => {
-    const p = g.placed;
-    if (!p || g.frame || p.surface !== "wall") return g;
-    const placed: GiftPlacement = { surface: "floor", u: p.u, at: p.at, ...(p.screen ? { screen: p.screen } : {}) };
-    const next = { ...g, placed };
-    moved.push(next);
-    return next;
-  });
-  return { gifts: out, moved };
-}
-/** 고친 자리를 저장한다(동기화로 다른 기기도 바닥 자리를 받는다) */
-function saveMoved(moved: NekoGift[]) {
-  for (const g of moved) quiet(giftsApi.patch(g.id, { placed: g.placed }));
+type StoredPlacement = GiftPlacement | ({ surface: "floor"; u: number; hang: number } & Pick<GiftPlacement, "at" | "screen">);
+const storedPlaced = (g: Pick<NekoGift, "frame">, p: GiftPlacement | null): StoredPlacement | null =>
+  p && p.surface === "wall" && !g.frame ? { surface: "floor", u: p.u, hang: p.v, at: p.at, ...(p.screen ? { screen: p.screen } : {}) } : p;
+/** 읽은 자리: 바닥 자리에 걸린 높이(hang)가 있으면 벽 자리다 */
+function readPlaced(p: GiftPlacement): GiftPlacement {
+  const h = (p as { hang?: unknown }).hang;
+  if (p.surface !== "floor" || typeof h !== "number" || !Number.isFinite(h)) return p;
+  return { surface: "wall", u: p.u, v: Math.min(1, Math.max(0, h)), at: p.at, ...(p.screen ? { screen: p.screen } : {}) };
 }
 
 /**
@@ -187,26 +237,31 @@ export function cleanGiftTexts(gifts: NekoGift[]): { gifts: NekoGift[]; fixed: N
 function saveFixed(fixed: NekoGift[]) {
   for (const g of fixed) quiet(giftsApi.patch(g.id, { title: g.title, body: g.body }));
 }
-/** 불러온 값: 액자만 벽에, 글 태그 떼기 — 고친 것은 저장 */
+/** 불러온 값: 글 태그 떼기 — 고친 것은 저장. 벽에 걸린 것은 그대로 둔다(예전엔 액자가 아니면 바닥으로 내렸다 — 이제 무엇이든 건다) */
 function settle(raw: string | null): NekoGift[] {
-  const { gifts, moved } = hangOnlyFrames(parseGifts(raw));
-  saveMoved(moved);
-  const c = cleanGiftTexts(gifts);
+  const c = cleanGiftTexts(parseGifts(raw));
   saveFixed(c.fixed);
   return c.gifts;
 }
 
+/** 저장된 JSON 을 선물 목록으로. 모양도 한 번 더 검사한다 — 손으로 고친 DB, 예전 꼴, 다른 기기에서 온 것이 엔진까지 가지 않게 */
 function parseGifts(raw: string | null): NekoGift[] {
   try {
     const parsed = raw ? (JSON.parse(raw) as NekoGift[]) : [];
     return Array.isArray(parsed)
-      ? parsed.filter((g) => g && g.id).map((g) => ({
-        ...g,
-        shape: validateShape(g.shape),
-        ...(g.scale != null ? { scale: clampScale(g.scale) } : {}),
-        // 장소가 생기기 전에 놓인 것(장소가 없거나 모르는 장소)은 그 크기가 들어가는 가장 작은 장소로
-        ...(g.placed && !Object.prototype.hasOwnProperty.call(PLACE_NAME, g.placed.at) ? { placed: { ...g.placed, at: legacyPlace(g.size) } } : {}),
-      }))
+      ? parsed.filter((g) => g && g.id).map((g) => {
+        // 프로그램: 무대에 안 놓인다 — 옛 버전이 놓은 자리는 메모리에서만 버린다(DB 값은 그대로). 칸이 망가졌으면 보통 선물로
+        const { program: rawProgram, ...rest } = g;
+        const program = rawProgram !== undefined ? parseProgram(rawProgram) : null;
+        if (program) { const { placed: _p, ...plain } = rest; return { ...plain, shape: validateShape(g.shape), program }; }
+        return {
+          ...rest,
+          shape: validateShape(g.shape),
+          ...(g.scale != null ? { scale: clampScale(g.scale) } : {}),
+          // 장소가 생기기 전에 놓인 것(장소가 없거나 모르는 장소)은 그 크기가 들어가는 가장 작은 장소로. 걸린 높이(hang)가 있으면 벽 자리로 읽는다
+          ...(g.placed ? { placed: readPlaced(Object.prototype.hasOwnProperty.call(PLACE_NAME, g.placed.at) ? g.placed : { ...g.placed, at: legacyPlace(g.size) }) } : {}),
+        };
+      })
       : [];
   } catch {
     return [];
@@ -230,6 +285,18 @@ export const useNekoGifts = create<GiftStore>((set, get) => ({
     set({ gifts: capGifts(settle(raw)), loaded: true });
   },
   add(g) {
+    if (g.program !== undefined) {
+      const program = parseProgram(g.program);
+      if (!program) return;
+      const gift: NekoGift = {
+        id: g.id ?? crypto.randomUUID(), at: g.at ?? new Date().toISOString(), title: cleanShownText(g.title ?? ""), body: cleanShownText(g.body ?? ""),
+        shape: validateShape(undefined), program,
+      };
+      set({ gifts: [...get().gifts, gift] });
+      const { shape: _s, ...stored } = gift; // 모양은 저장하지 않는다(읽을 때 기본 모양이 채워진다)
+      quiet(giftsApi.add(stored));
+      return;
+    }
     const play = PLAYS.includes(g.play as NekoGiftPlay) ? (g.play as NekoGiftPlay) : undefined;
     const size = GIFT_SIZES.includes(g.size as NekoGiftSize) ? (g.size as NekoGiftSize) : undefined;
     const gift: NekoGift = {
@@ -239,30 +306,32 @@ export const useNekoGifts = create<GiftStore>((set, get) => ({
     const all = [...get().gifts, gift];
     const gifts = capGifts(all);
     set({ gifts });
-    quiet(giftsApi.add(gift));
+    quiet(giftsApi.add(gift.placed ? { ...gift, placed: storedPlaced(gift, gift.placed) as GiftPlacement } : gift));
     // 넘쳐서 빠진 것(놓이지 않은 오래된 것)
     const dropped = all.filter((g) => !gifts.includes(g)).map((g) => g.id);
     if (dropped.length) quiet(giftsApi.remove(dropped));
   },
-  place(id, spot, at, screen) {
+  place(id, spot, at, screen, hang = false) {
     const gift = get().gifts.find((g) => g.id === id);
-    if (!gift) return;
+    if (!gift || gift.program) return;
     let placed: GiftPlacement | null = null;
     if (spot !== null) {
       const where = at ?? gift.placed?.at;
       if (!where) return;
       // 마당의 모니터: 준 것, 아니면 같은 마당에 있던 모니터(없으면 주 모니터)
       const scr = where !== "screen" ? undefined : screen ?? (gift.placed?.at === "screen" ? gift.placed.screen : undefined);
-      // 빈 자리는 같은 장소(마당은 같은 모니터) 같은 면(액자는 벽, 나머지는 바닥)끼리 센다
+      // '놓기'(auto)는 그 물건이 흔히 있는 면에: 액자는 벽, 나머지는 바닥(고르는 창에는 들고 가만히 있을 손이 없다 — 벽에 거는 건 무대에서
+      // 끌어서 한다). 빈 자리는 같은 장소(마당은 같은 모니터) 같은 면끼리 센다
       const face = gift.frame ? "wall" : "floor";
       const us = get().gifts.filter((g) => g.id !== id && g.placed?.at === where && g.placed.surface === face && g.placed.screen === scr).map((g) => g.placed!.u);
       const s: NekoDecorSpot = spot !== "auto" ? spot : gift.frame ? { surface: "wall", u: freeSpot(us), v: FRAME_V[where] } : { surface: "floor", u: freeSpot(us) };
-      // 액자만 벽에(마당도). 벽 자리가 와도 액자가 아니면 같은 가로 자리의 바닥으로(떨어지는 그림은 놓은 쪽이 보인다). 가구 윗면(탁자) 위는 방·거실만
-      const hang = s.surface === "wall" && !!gift.frame;
+      // 벽 자리: 걸기 링으로 건 것(hang)은 무엇이든, 아니면 액자만. 그 밖엔 같은 가로 자리의 바닥으로(떨어지는 그림은 놓은 쪽이 보인다).
+      // 가구 윗면(탁자) 위는 방·거실만
+      const onWall = s.surface === "wall" && (hang || !!gift.frame);
       // 놀다 멈춘 각도(던지기·굴리기, 누운 액자): 바닥·가구 윗면만, 0 이면 칸을 안 둔다(옛 선물과 같은 꼴 — 안 바뀐 건 다시 안 올라간다)
       const r = s.surface === "wall" ? 0 : normRot(s.rot), rot = r ? { rot: r } : {};
       placed = s.surface === "furniture" && where !== "screen" ? { surface: "furniture", u: s.u, fid: s.fid, i: s.i, fu: s.fu, ...rot, at: where }
-        : hang && s.surface === "wall" ? { surface: "wall", u: s.u, v: s.v, at: where } : { surface: "floor", u: s.u, ...rot, at: where };
+        : onWall && s.surface === "wall" ? { surface: "wall", u: s.u, v: s.v, at: where } : { surface: "floor", u: s.u, ...rot, at: where };
       if (scr) placed.screen = scr;
     }
     const gifts = get().gifts.map((g) => {
@@ -271,7 +340,7 @@ export const useNekoGifts = create<GiftStore>((set, get) => ({
       return { ...g, placed };
     });
     set({ gifts });
-    quiet(giftsApi.patch(id, { placed }));
+    quiet(giftsApi.patch(id, { placed: storedPlaced(gift, placed) }));
     // 선물함에서 처음 꺼내 놓으면 반응 하나(옮기기는 안 센다 — docs/neko-gifts.md §0)
     if (placed && !gift.placed) giftFeedback(id, 1);
   },

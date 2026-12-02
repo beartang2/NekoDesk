@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Copy, Download, Minus, Plus } from "lucide-react";
-import { syncWindowTheme } from "../lib/window-theme";
+import { followWindowTheme, syncWindowTheme } from "../lib/window-theme";
 import { IS_PHONE } from "../lib/platform";
 import { showPhoneViewer } from "./PhoneViewer";
 import "./Viewer.css";
@@ -97,8 +97,9 @@ export function ViewerWindow() {
       });
     };
     load();
+    const unfollow = followWindowTheme();
     const unlisten = listen("viewer-open", load, { target: getCurrentWindow().label });
-    return () => void unlisten.then((f) => f());
+    return () => { unfollow(); void unlisten.then((f) => f()); };
   }, []);
 
   const image = !!item && isImage(item);

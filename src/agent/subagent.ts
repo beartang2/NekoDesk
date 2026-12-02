@@ -51,7 +51,7 @@ function readOnlySchemas(only?: readonly ToolName[]) {
   );
 }
 
-async function runReadOnlyTool(call: ToolCall, only?: readonly ToolName[]): Promise<string> {
+async function runReadOnlyTool(call: ToolCall, only?: readonly ToolName[], onRead?: SubagentOpts["onRead"]): Promise<string> {
   if (!isStaticTool(call.name) || (only && !only.includes(call.name))) {
     return `조사 단계에서는 쓸 수 없는 툴이야: ${call.name}`;
   }
@@ -61,7 +61,13 @@ async function runReadOnlyTool(call: ToolCall, only?: readonly ToolName[]): Prom
   }
   let text: string;
   try {
-    text = entry.summarize(await entry.execute(call.params));
+    const res = await entry.execute(call.params);
+    // 실제로 읽어 온 페이지(본문이 있는 것)만 알린다 — 출처는 이것만 쓴다(docs/neko-program-gift.md §3.4)
+    const page = res as { title?: unknown; content?: unknown } | null;
+    if (onRead && call.name === "web.scrape" && typeof page?.content === "string" && page.content.trim()) {
+      onRead({ url: String(call.params["url"] ?? ""), title: typeof page.title === "string" ? page.title : "" });
+    }
+    text = entry.summarize(res);
   } catch (err) {
     text = `오류: ${err instanceof Error ? err.message : String(err)}`;
   }
@@ -80,12 +86,21 @@ function withoutPrivate(call: ToolCall, text: string): string {
     : concern.withheld;
 }
 
+export interface SubagentOpts {
+  /** web.scrape 를 이만큼까지(넘으면 읽지 않고 "정리해"를 돌려준다). 한 요청이 너무 커지지 않게 */
+  maxReads?: number;
+  /** web.scrape 로 본문을 실제로 읽어 왔을 때 */
+  onRead?: (page: { url: string; title: string }) => void;
+}
+const READ_CAP = "읽기 상한에 닿았어. 더 읽지 말고 지금까지 읽은 것으로 정리해.";
+
 /**
  * 과제를 조사하고 요약을 돌려준다. 실패해도 던지지 않는다 — 툴 결과로 전달된다.
  * `only` 는 쓸 툴을 더 좁힌다 — 산책처럼 사용자 파일·프로세스를 볼 일이 없는 조사에.
  */
-export async function runSubagent(task: string, signal?: AbortSignal, only?: readonly ToolName[]): Promise<string> {
+export async function runSubagent(task: string, signal?: AbortSignal, only?: readonly ToolName[], o: SubagentOpts = {}): Promise<string> {
   const tools = readOnlySchemas(only);
+  let reads = 0;
   const messages: LlmMessage[] = [
     { role: "system", content: SYSTEM_PROMPT },
     { role: "user", content: task },
@@ -112,10 +127,11 @@ export async function runSubagent(task: string, signal?: AbortSignal, only?: rea
       tool_calls: toWireToolCalls(turn.toolCalls),
     });
     for (const call of turn.toolCalls) {
+      const capped = call.name === "web.scrape" && o.maxReads !== undefined && reads++ >= o.maxReads;
       messages.push({
         role: "tool",
         tool_call_id: call.id,
-        content: await runReadOnlyTool(call, only),
+        content: capped ? READ_CAP : await runReadOnlyTool(call, only, o.onRead),
       });
     }
   }

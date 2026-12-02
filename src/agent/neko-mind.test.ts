@@ -28,7 +28,8 @@ const acted = vi.hoisted(() => [] as unknown[]);
 vi.mock("../neko/nekoAct", () => ({ nekoAct: (p: unknown) => { acted.push(p); return "고름"; } }));
 
 import { saidLine } from "../neko/said";
-import { chooseAmong, chooseWalkTopic, dedupeNotes, dreamThink, mayDream, noteDream, DREAM_GAP_MS, forgetNote, leaksFact, loadMind, mindMaterial, noteWonder, parseMind, recentInterests, restThink, takeGreeting, think, currentLean } from "./neko-mind";
+import { chooseAmong, chooseStudyTopic, chooseWalkTopic, dedupeNotes, dreamThink, mayDream, noteDream, DREAM_GAP_MS, forgetNote, leaksFact, loadMind, mindMaterial, noteWonder, parseMind, profileInterests, recentInterests, restThink, takeGreeting, think, currentLean } from "./neko-mind";
+import { useSettingsStore } from "../stores/settingsStore";
 import { useSessionStore } from "../stores/sessionStore";
 
 const mem = (id: number, kind: string, content: string, created_at = "2026-11-01 09:00:00"): Memory => ({ id, kind, content, created_at, use_count: 0 });
@@ -128,6 +129,24 @@ describe("산책 주제", () => {
     expect(h.kv.get("neko_mind")).toBeUndefined();
     h.reply = null;
     expect(await chooseWalkTopic(MEMS)).toBeNull();
+  });
+
+  it("공부 주제(만든 프로그램): 전에 만든 이름을 재료로 주고, 고른 것을 알아본 주제에 남긴다. 첫마디가 남긴 주제(next)는 안 쓰고 그대로 둔다", async () => {
+    h.kv.set("neko_mind", JSON.stringify({ v: 1, notes: [], topics: [], next: { topic: "고양이 수염", at: "2026-12-01T00:00:00.000Z" } }));
+    h.reply = { pick: "빛 산란 계산", why: "", field: "그래픽스" };
+    expect(await chooseStudyTopic(MEMS, ["물결 흉내", "", "별자리 잇기"])).toBe("빛 산란 계산");
+    expect(h.sent).toContain("전에 만든 프로그램(겹치지 않게):\\n- 물결 흉내\\n- 별자리 잇기");
+    expect(h.sent).toContain("작은 프로그램으로 만들어 볼 알고리즘·기술 하나");
+    const m = await loadMind();
+    expect(m.topics.map((t) => [t.topic, t.field])).toEqual([["빛 산란 계산", "그래픽스"]]);
+    expect(m.next?.topic).toBe("고양이 수염");
+  });
+
+  it("공부 주제에 사용자 사실이 섞이면 null(하위 에이전트가 스스로 고른다), 사용자 사실은 재료에 없다", async () => {
+    h.reply = { pick: "김하린 동생 선물", why: "" };
+    expect(await chooseStudyTopic(MEMS, [])).toBeNull();
+    expect(h.kv.get("neko_mind")).toBeUndefined();
+    expect(h.sent).not.toContain("김하린");
   });
 
   it("다음에 궁금한 것은 노트로, 사실이 섞이면 버린다. 설정에서 하나씩 지운다", async () => {
@@ -376,5 +395,46 @@ describe("노트 길이", () => {
   it("넘치면 문장 끝에서 끊는다", async () => {
     h.reply = { pick: "고양이 수염", why: `${"가".repeat(80)}다. ${"나".repeat(60)} 끝` };
     expect((await think("고를 것", ["## 재료\n없음"]))?.why).toBe(`${"가".repeat(80)}다.`);
+  });
+});
+
+describe("프로필의 관심사 줄(사용자 2026-12-02: 관심사 항목만 쓰고, 다른 줄은 어디에도 쓰지 않는다)", () => {
+  // 가짜 프로필 — 기본 틀(이름·직업·GitHub·관심사·사용 언어/기술·기타) 그대로 채운 것
+  const PROFILE = "이름: 박도윤\n직업: 우주선 정비사\nGitHub: https://github.com/doyun-dev\n관심사: 셰이더, 별자리\n사용 언어/기술: 코볼, 포트란\n기타: 수요일엔 수영";
+  const set = (p: string | null) => useSettingsStore.setState({ userProfile: p });
+  beforeEach(() => set(null));
+
+  it("관심사 줄만 '사용자에 대해 아는 것'에 한 줄로 들어가고, 나머지 줄은 안 들어간다", () => {
+    set(PROFILE);
+    const text = mindMaterial({ v: 1, notes: [], topics: [] }, MEMS, { facts: false }).join("\n");
+    expect(text).toMatch(/## 사용자에 대해 아는 것\n- 프로필 관심사: 셰이더, 별자리\n- \(11\/1\) 사용자는 비 오는 날을 좋아한다/);
+    for (const s of ["박도윤", "정비사", "doyun", "코볼", "포트란", "수영"]) expect(text).not.toContain(s);
+  });
+
+  it("나머지 줄은 막는 데에도 안 쓴다 — 그 조각이 든 주제·노트도 그대로 간다(막는 건 기억의 사실뿐)", async () => {
+    set(PROFILE);
+    expect(leaksFact("포트란 컴파일러의 역사", MEMS)).toBe(false);
+    expect(leaksFact("우주선 정비 이야기", MEMS)).toBe(false);
+    expect(leaksFact("망원동 한강로 산책길", MEMS)).toBe(true); // 기억의 사실은 지금처럼
+    h.reply = { pick: "포트란 언어의 역사", why: "" };
+    expect(await chooseWalkTopic(MEMS)).toBe("포트란 언어의 역사");
+    await noteWonder("수요일엔 수영장 고양이", MEMS);
+    expect((await loadMind()).notes.map((n) => n.text)).toEqual(["수요일엔 수영장 고양이"]);
+  });
+
+  it("관심사 줄이 없거나 비었으면 아무것도 안 넣는다", () => {
+    for (const p of [null, "", "이름:\n직업:\nGitHub: https://github.com/\n관심사:\n사용 언어/기술:\n기타: ", "이름: 박도윤\n기타: 수영"]) {
+      set(p);
+      expect(mindMaterial({ v: 1, notes: [], topics: [] }, MEMS, { facts: false }).join("\n")).not.toContain("프로필 관심사");
+      expect(profileInterests(p)).toBe("");
+    }
+  });
+
+  it("틀을 고쳐 써도 관심사 줄을 찾고, 다른 줄은 섞이지 않는다", () => {
+    expect(profileInterests("• 관심 분야：렌더링, 광선 추적")).toBe("렌더링, 광선 추적");
+    expect(profileInterests("Interests = ray tracing")).toBe("ray tracing");
+    expect(profileInterests("관심사 (요즘): 셰이더")).toBe("셰이더");
+    expect(profileInterests("관심사:\n- 셰이더\n- 렌더링\n사용 언어/기술: 코볼\n- 메모")).toBe("셰이더, 렌더링");
+    expect(profileInterests("관심 없는 것: 축구\n나는 수원에 산다")).toBe("");
   });
 });

@@ -7,7 +7,8 @@ import { IS_PHONE } from "./lib/platform";
 import { useStandby } from "./lib/standby";
 import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
-import { MD_PLUGINS, MD_SAFE } from "./lib/markdown";
+import { ExternalLink, MD_PLUGINS, MD_SAFE } from "./lib/markdown";
+import { PROGRAM_HREF, ProgramLink, ProgramLinkId } from "./neko/ProgramLink";
 import { tableWheel } from "./lib/tableWheel";
 import { ScrollBottomButton } from "./components/ScrollBottomButton";
 import { useTauriEvent } from "./hooks/useTauriEvent";
@@ -471,6 +472,8 @@ const MD_COMPONENTS: React.ComponentProps<typeof ReactMarkdown>["components"] = 
   td: ({ node: _n, children, ...rest }) => <td {...rest}><div className="md-cell">{children}</div></td>,
   // 링크는 기본 브라우저로, 밖의 그림은 불러오지 않는다(lib/markdown MD_SAFE — 요약·업데이트 노트와 같은 것)
   ...MD_SAFE,
+  // 산책 일지의 (#program) 링크는 그 메시지의 프로그램 실행 창을 연다(맥만, neko/ProgramLink). 나머지는 기본 브라우저로
+  a: ({ href, children }) => href === PROGRAM_HREF ? <ProgramLink>{children}</ProgramLink> : <ExternalLink href={href}>{children}</ExternalLink>,
 };
 
 /** 마크다운 한 덩이. 글이 같으면 다시 해석하지 않는다 */
@@ -566,7 +569,9 @@ const MessageItem = React.memo(function MessageItem({
             </details>
           )}
           {m.content && (
-            <MessageMarkdown text={maskHome(stripThink(expanded && m.prompt ? m.prompt : m.content))} streaming={!!m.isStreaming} />
+            <ProgramLinkId.Provider value={m.program}>
+              <MessageMarkdown text={maskHome(stripThink(expanded && m.prompt ? m.prompt : m.content))} streaming={!!m.isStreaming} />
+            </ProgramLinkId.Provider>
           )}
           {m.role === "user" && m.prompt && (
             <button type="button" className="message__more" onClick={() => onToggle(m.id)}>
@@ -1380,6 +1385,7 @@ export default function App() {
           compacted: meta.compacted,
           model: meta.model,
           offer: parseOffer(meta.offer),
+          program: typeof meta.program === "string" ? meta.program : undefined,
           byApp: meta.byApp,
           isStreaming: false,
         };
@@ -2150,11 +2156,13 @@ export default function App() {
       const prompt = report.prompt || undefined;
       // 끝말잇기 선물이면 첫 낱말을 메시지에 단다 — 사용자가 이어 답하면 그 낱말로 게임이 이어진다(다른 기기도, 동기화되는 meta)
       const offer = report.offer ? { ...report.offer, at: Date.now() } : undefined;
+      // 만든 프로그램이면 그 선물 id — 일지 글의 링크가 맥에서 실행 창을 연다(neko/ProgramLink)
+      const program = report.program?.id;
       useMessageStore.getState().patch(sid, (prev) => [
         ...prev,
-        { id: crypto.randomUUID(), role: "assistant", content: report.content, prompt, time: clock(), steps: [], isStreaming: false, byApp: WALK_LOG, ...(offer ? { offer } : {}) },
+        { id: crypto.randomUUID(), role: "assistant", content: report.content, prompt, time: clock(), steps: [], isStreaming: false, byApp: WALK_LOG, ...(offer ? { offer } : {}), ...(program ? { program } : {}) },
       ]);
-      conversationApi.save(sid, "assistant", report.content, undefined, serializeMeta({ prompt, offer, byApp: WALK_LOG })).then(relistSessions).catch(() => {});
+      conversationApi.save(sid, "assistant", report.content, undefined, serializeMeta({ prompt, offer, program, byApp: WALK_LOG })).then(relistSessions).catch(() => {});
       saveWalk({ ...w, done: true, pin: report.gift?.place });
       void syncApi.walkEnd(walkStart(w), walkEnd(w)).catch(() => {});
       playAction();

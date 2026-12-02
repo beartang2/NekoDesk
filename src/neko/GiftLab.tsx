@@ -11,8 +11,9 @@ const SCALE = { small: 0.6, medium: 1, large: 1.45 } as const;
 
 /**
  * 선물 그림 시험(개발 빌드의 선물함 창). 물건 이름을 적으면 산책과 같은 길(gift-draw.ts)로 그려 보여 준다 —
- * 처음 그림과 보고 고친 그림, 밝은·어두운 바탕, 무대에 놓였을 때 크기. 모델을 두 번 부른다.
- * "가구로"를 켜면 자유 가구 길(furniture-draw.ts)로 그리고 검사를 거친 쓰임새를 보인다(docs/neko-furniture-free.md §13).
+ * 처음 그림과 보고 고친 그림(모델이 그대로 두기로 했으면 "그대로"), 밝은·어두운 바탕, 무대에 놓였을 때 크기. 모델을 두 번 부른다.
+ * "가구로"를 켜면 자유 가구 길(furniture-draw.ts)로 그리고 검사를 거친 쓰임새를 보인다(docs/neko-furniture-free.md §13) — 가구 고치기는
+ * 모양을 안 바꾸고 크기·자리만 바꿔서 그림은 하나만 보이고 바뀐 배율을 글로 적는다. 상한에 걸려 버려진 도형이 있으면 그 수도 적는다
  */
 const USE_NAME: Record<FurnUse["u"], string> = { perch: "올라앉기", inside: "들어가 숨기", scratch: "발톱 긁기", bat: "매달린 것 치기" };
 const useText = (u: FurnUse) =>
@@ -23,7 +24,7 @@ const useText = (u: FurnUse) =>
 export function GiftLab() {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
-  const [out, setOut] = useState<{ title: string; d: DrawnGift | null; sec: number; uses?: FurnUse[] } | null>(null);
+  const [out, setOut] = useState<{ title: string; d: DrawnGift | null; sec: number; uses?: FurnUse[]; scale?: number } | null>(null);
   const [asFurniture, setAsFurniture] = useState(false);
 
   const run = async () => {
@@ -33,7 +34,7 @@ export function GiftLab() {
     const t0 = performance.now();
     if (asFurniture) {
       const f = await drawFurniture(title).catch(() => null);
-      setOut({ title, d: f && { shape: f.shape, first: f.first }, uses: f?.uses ?? [], sec: (performance.now() - t0) / 1000 });
+      setOut({ title, d: f && { shape: f.shape, first: f.shape, cut: f.cut }, uses: f?.uses ?? [], scale: f?.scale, sec: (performance.now() - t0) / 1000 });
     } else {
       const d = await drawGift(title).catch(() => null);
       setOut({ title, d, sec: (performance.now() - t0) / 1000 });
@@ -58,13 +59,17 @@ export function GiftLab() {
       {out && d && (
         <>
           <div className="gift-lab__row">
-            {([["처음 그림", d.first], ["고친 그림", d.shape]] as const).map(([label, shape]) => (
+            {((out.uses ? [["그림", d.shape]] : [["처음 그림", d.first], ["고친 그림", d.shape]]) as [string, DrawnGift["shape"]][]).map(([label, shape]) => (
               <figure key={label} className="gift-lab__fig">
                 <div className="gift-lab__tiles">
                   <span className="gift-lab__tile gift-lab__tile--light"><GiftThumb shape={shape} size={112} /></span>
                   <span className="gift-lab__tile gift-lab__tile--dark"><GiftThumb shape={shape} size={112} /></span>
                 </div>
-                <figcaption>{label}{label === "고친 그림" && d.first === d.shape ? " (그대로)" : ""} · 도형 {shape.parts.length}개</figcaption>
+                <figcaption>
+                  {label}{label === "고친 그림" && d.first === d.shape ? " (그대로)" : ""} · 도형 {shape.parts.length}개
+                  {label !== "처음 그림" && d.cut > 0 ? ` · 상한에 걸려 ${d.cut}개 버림` : ""}
+                  {out.uses ? ` · 고치기: 크기 ${out.scale && out.scale !== 1 ? `×${out.scale}` : "그대로"}` : ""}
+                </figcaption>
               </figure>
             ))}
             <figure className="gift-lab__fig">

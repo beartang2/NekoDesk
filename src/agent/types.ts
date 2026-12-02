@@ -38,6 +38,8 @@ export interface LlmParams {
   tools?: OpenAiToolSchema[];
   /** false 면 생각 없이 바로 답한다. 번역·요약처럼 할 일이 뻔한 짧은 일에. */
   thinking?: false;
+  /** 이 요청의 시간 상한(ms, 요청 몸엔 안 실린다). 없으면 기본(3분) — 출력이 아주 긴 호출(프로그램 만들기)만 늘린다 */
+  timeoutMs?: number;
 }
 
 /** 스트림 델타에 실려 오는 툴 호출 조각. arguments 는 여러 청크에 걸쳐 온다. */

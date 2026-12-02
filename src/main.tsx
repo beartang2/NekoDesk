@@ -11,6 +11,8 @@ import { GlowAlert } from "./components/GlowAlert";
 import { NekoScreen } from "./neko/NekoScreen";
 import { NekoDecorScreen } from "./neko/NekoDecorScreen";
 import { NekoPanelWindow, type NekoPanelKind } from "./neko/NekoPanelWindow";
+import { ProgramRunner } from "./neko/ProgramRunner";
+import { PROGRAM_WINDOW } from "./neko/programWindow";
 import { startNekoWindowSync } from "./neko/windowSync";
 import "./App.css";
 import { loadHome } from "./lib/home";
@@ -40,6 +42,8 @@ const isNekoScreen = label === "neko-screen";
 const isNekoDecor = label.startsWith("neko-decor-") || label.startsWith("neko-wall-");
 // 설정에서 따로 띄우는 창(네코 꾸미기·선물함, panel_open)
 const panel = label === "neko-customize" || label === "neko-gifts" ? (label as NekoPanelKind) : null;
+// 네코가 만든 프로그램 실행 창(맥, panel_open "neko-program")
+const isProgram = label === PROGRAM_WINDOW;
 // 폰: 세로 한 줄 배치·키보드·터치(lib/phone.ts)
 // 폰은 고양이·창문·선물을 70% 로(거실이 넓어 보이게, 사용자). 엔진·그림을 만들기 전에
 if (IS_PHONE) setStageK(PHONE_K);
@@ -49,7 +53,7 @@ if (isQuick) document.documentElement.classList.add("quick-window");
 if (isCapture || isGlow || isNekoScreen || isNekoDecor) document.documentElement.classList.add("capture-window");
 if (isViewer) document.documentElement.classList.add("viewer-window");
 
-const isMain = !isQuick && !isCapture && !isViewer && !isGlow && !isNekoScreen && !isNekoDecor && !panel;
+const isMain = !isQuick && !isCapture && !isViewer && !isGlow && !isNekoScreen && !isNekoDecor && !panel && !isProgram;
 // 오래된 대화 지우기(설정). 메인 창만, 켤 때 한 번
 if (isMain) {
   void pruneOldSessions(useSettingsStore.getState().sessionRetention).catch(() => {});
@@ -104,7 +108,7 @@ void Promise.allSettled(before).finally(() =>
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
       <ErrorBoundary>
-        {isCapture ? <CaptureOverlay /> : isQuick ? <QuickAsk /> : isViewer ? <ViewerWindow /> : isGlow ? <GlowAlert /> : isNekoScreen ? <NekoScreen /> : isNekoDecor ? <NekoDecorScreen /> : panel ? <NekoPanelWindow kind={panel} /> : <App />}
+        {isCapture ? <CaptureOverlay /> : isQuick ? <QuickAsk /> : isViewer ? <ViewerWindow /> : isGlow ? <GlowAlert /> : isNekoScreen ? <NekoScreen /> : isNekoDecor ? <NekoDecorScreen /> : panel ? <NekoPanelWindow kind={panel} /> : isProgram ? <ProgramRunner /> : <App />}
       </ErrorBoundary>
     </React.StrictMode>
   )

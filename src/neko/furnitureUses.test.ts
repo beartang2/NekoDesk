@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CAT_U, checkFurniture, oldFurnitureAsFree, seatIfNone } from "./furnitureUses";
+import { CAT_U, checkFurniture, oldFurnitureAsFree, scaleFurniture, seatIfNone } from "./furnitureUses";
 
 /** 자유 가구 쓰임새 검사·보정(docs/neko-furniture-free.md §6). 고양이 키 = 12칸 */
 const c = "brown";
@@ -198,3 +198,41 @@ describe("움직이는 도형(mv)이 있는 가구", () => {
   });
 });
 
+
+describe("비치는 도형(a)이 있는 가구", () => {
+  // 다리 둘 위에 비치는 윗판
+  const GLASS = { parts: [rr(-10, -5, 2, 10), rr(10, -5, 2, 10), { ...rr(0, -11, 24, 2), a: 0.4 }] };
+  it("모델이 짚은 자리는 비치는 도형이어도 받는다(무엇을 그렸는지 안다). 비침 칸은 검사·내리기·줄이기를 거쳐도 남는다", () => {
+    const c = checkFurniture(GLASS, [{ u: "perch", y: -12, x0: -8, x1: 8 }])!;
+    expect(c.uses).toMatchObject([{ u: "perch", y: -12 }]);
+    expect(c.shape.parts[2]).toMatchObject({ a: 0.4 });
+    const tall = checkFurniture({ parts: [rr(0, -15, 4, 30), { ...rr(0, -31, 20, 2), a: 0.6 }] }, [])!; // 높이 32 → 24 로 줄인다
+    expect(tall.shape.parts[1]).toMatchObject({ a: 0.6, w: 15 });
+  });
+  it("자리를 못 받은 가구에 코드가 자리를 붙일 때(seatIfNone)는 비치는 도형의 윗변을 안 쓴다(유리판인지 빛인지 코드는 모른다)", () => {
+    expect(seatIfNone(checkFurniture(GLASS, []))!.uses).toEqual([]);
+    const solid = { parts: GLASS.parts.map(({ a: _a, ...p }: { a?: number } & Record<string, unknown>) => p) };
+    expect(seatIfNone(checkFurniture(solid, []))!.uses).toMatchObject([{ u: "perch", y: -12 }]); // 안 비치는 같은 모양이면 붙인다
+  });
+});
+
+describe("크기만 바꾸기(scaleFurniture, 고치기 단계)", () => {
+  it("도형 수·종류·색·순서·움직임·비침은 그대로, 좌표와 쓰임새 자리만 배율대로(바닥 가운데 기준)", () => {
+    const shape = checkFurniture({ parts: [...TABLE.parts, { ...rr(6, -13, 4, 4), mv: "swing", ax: 6, ay: -15, a: 0.5 }] }, [])!.shape;
+    const uses = [{ u: "perch", y: -11, x0: -8, x1: 8, soft: true }, { u: "bat", x: 6, y: -13 }, { u: "scratch", side: "left" }];
+    const s = scaleFurniture(shape, uses, 0.5);
+    expect(s.k).toBe(0.5);
+    expect(s.shape.parts.map((p) => [p.t, p.c])).toEqual(shape.parts.map((p) => [p.t, p.c]));
+    expect(s.shape.parts[0]).toMatchObject({ x: 0, y: -5, w: 12, h: 1 });
+    expect(s.shape.parts[3]).toMatchObject({ mv: "swing", ax: 3, ay: -7.5, a: 0.5, w: 2 });
+    expect(s.uses).toEqual([{ u: "perch", y: -5.5, x0: -4, x1: 4, soft: true }, { u: "bat", x: 3, y: -6.5 }, { u: "scratch", side: "left", x0: undefined, x1: undefined, x: undefined, y: undefined, rim: undefined }]);
+  });
+  it("배율 1·이상한 값은 그대로, 판(가로 ±16)을 넘게 키우지 않는다", () => {
+    const shape = checkFurniture(TABLE, [])!.shape;
+    expect(scaleFurniture(shape, [], 1)).toEqual({ shape, uses: [], k: 1 });
+    expect(scaleFurniture(shape, [], NaN).shape).toBe(shape);
+    const big = scaleFurniture(shape, [], 2.5); // 폭 24(±12) → ±16 까지만
+    expect(big.k).toBeCloseTo(16 / 12, 2);
+    expect(scaleFurniture(shape, [], 0.01).k).toBe(0.4);
+  });
+});

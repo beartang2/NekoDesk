@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { IS_PHONE } from "../lib/platform";
 import { openNekoPanel } from "./panel";
 import { invoke } from "@tauri-apps/api/core";
@@ -14,6 +14,8 @@ import { GiftLab } from "./GiftLab";
 import { josa } from "../lib/hangul";
 import { Segmented } from "../components/ui";
 import { FurnitureTab, dropFurniture } from "./FurnitureTab";
+import { ProgramTab } from "./ProgramTab";
+import { PAGE_ROWS, Pager, useGridCols, usePaged } from "./Paged";
 import "./NekoCustomizeModal.css";
 import "../components/Update.css"; // 확인 창은 새 버전 창과 같은 모양
 import "./NekoGiftBox.css";
@@ -51,10 +53,11 @@ export function GiftThumb({ shape, size = 56 }: { shape: GiftShape; size?: numbe
 }
 
 /**
- * 상세 카드(선물·가구가 같이 쓴다): 큰 그림, 이름, 설명 전체, 한 줄 정보, 버리기·닫기. 바깥을 누르거나 Esc 로도 닫힌다.
- * onDrop 이 없으면(기본 가구) 버리기가 없다. 버릴지는 부른 쪽이 다시 묻는다
+ * 상세 카드(선물·가구·실험이 같이 쓴다): 큰 그림, 이름, 설명 전체, 한 줄 정보, 버리기·닫기. 바깥을 누르거나 Esc 로도 닫힌다.
+ * onDrop 이 없으면(기본 가구) 버리기가 없다. 버릴지는 부른 쪽이 다시 묻는다.
+ * 실험(프로그램)은 그림이 없고(art 없음), 설명 아래에 제 글(children)을 넣고, 맥에서만 실행(onRun)이 붙는다
  */
-export function GiftInfo({ title, body, meta, art, onDrop, onClose }: { title: string; body?: string; meta: string; art: ReactNode; onDrop?: () => void; onClose: () => void }) {
+export function GiftInfo({ title, body, meta, art, children, onDrop, onRun, onClose }: { title: string; body?: string; meta: string; art?: ReactNode; children?: ReactNode; onDrop?: () => void; onRun?: () => void; onClose: () => void }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", key);
@@ -66,17 +69,19 @@ export function GiftInfo({ title, body, meta, art, onDrop, onClose }: { title: s
         {art}
         <h3 className="gift-info__title">{title}</h3>
         {body && <p className="gift-info__body">{body}</p>}
+        {children}
         <p className="gift-info__meta">{meta}</p>
         <div className="gift-info__actions">
           {onDrop && <button type="button" className="update-dialog__btn update-dialog__btn--danger" onClick={onDrop}>버리기</button>}
           <button type="button" className="update-dialog__btn" onClick={onClose}>닫기</button>
+          {onRun && <button type="button" className="update-dialog__btn update-dialog__btn--primary" onClick={onRun}>실행</button>}
         </div>
       </div>
     </div>
   );
 }
 
-const DAY = new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "long", day: "numeric" });
+export const DAY = new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "long", day: "numeric" });
 
 /** 선물을 놓을 수 있는 자리: 맥은 방·거실·마당, 폰은 마당(화면 모드)이 없다 */
 const GIFT_PLACES: NekoPlacement[] = IS_PHONE ? ["sidebar", "dock"] : ["sidebar", "dock", "screen"];
@@ -200,13 +205,16 @@ export function NekoGiftBox() {
  * 선물함 창(panel_open "neko-gifts")을 채운다. 제목은 창 틀에. 메인 창과 선물은 windowSync 로 맞춘다 —
  * 칸 버튼으로 놓기·옮기기(자리는 PlacePicker 에서 고른다, 네코가 어디 있든)·치우기.
  */
-/** 선물함 탭(선물·가구). 마지막으로 본 탭은 이 기기에만 */
-type GiftTab = "gifts" | "furniture";
+/** 선물함 탭(선물·실험·가구). 마지막으로 본 탭은 이 기기에만 */
+type GiftTab = "gifts" | "programs" | "furniture";
+const TABS: { value: GiftTab; label: string }[] = [{ value: "gifts", label: "선물" }, { value: "programs", label: "실험" }, { value: "furniture", label: "가구" }];
 const TAB_KEY = "nekodesk_giftbox_tab";
-const loadTab = (): GiftTab => { try { return localStorage.getItem(TAB_KEY) === "furniture" ? "furniture" : "gifts"; } catch { return "gifts"; } };
+const loadTab = (): GiftTab => { try { return TABS.find((t) => t.value === localStorage.getItem(TAB_KEY))?.value ?? "gifts"; } catch { return "gifts"; } };
 
 export function NekoGiftPanel() {
-  const gifts = useNekoGifts((s) => s.gifts);
+  const all = useNekoGifts((s) => s.gifts);
+  /** 선물 탭의 것: 프로그램은 실험 탭에만 보인다(무대에 놓이지 않는다) */
+  const gifts = useMemo(() => all.filter((g) => !g.program), [all]);
   const [ask, setAsk] = useState<PlaceAsk | null>(null);
   const [tab, setTabState] = useState<GiftTab>(loadTab);
   const setTab = (t: GiftTab) => { setTabState(t); try { localStorage.setItem(TAB_KEY, t); } catch { /* 저장 못 해도 지금은 바뀐다 */ } };
@@ -217,23 +225,29 @@ export function NekoGiftPanel() {
   /** 폰: 설명을 펼친 선물. 맥은 칸에 올려 두면 툴팁으로 보지만 폰엔 '올려 둠'이 없다 */
   const [info, setInfo] = useState<NekoGift | null>(null);
   useEffect(() => { void useNekoGifts.getState().load(); }, []);
+  // 최신순으로 한 쪽씩(격자 열 수 × PAGE_ROWS 줄 — Paged.tsx). 열 수를 재기 전엔 가장 좁은 폭(3열)으로
+  const newest = useMemo(() => [...gifts].reverse(), [gifts]);
+  const [gridRef, cols] = useGridCols();
+  const paged = usePaged(newest, (cols || 3) * PAGE_ROWS);
 
   return (
     <div className="neko-cz neko-cz--window">
       <div className="neko-cz__body">
         <div className="neko-gifts__tabs">
-          <Segmented<GiftTab> value={tab} onChange={setTab} options={[{ value: "gifts", label: "선물" }, { value: "furniture", label: "가구" }]} />
+          <Segmented<GiftTab> value={tab} onChange={setTab} options={TABS} />
         </div>
         {tab === "furniture" ? (
           <FurnitureTab onDrop={(f) => setDrop({ title: f.title || "가구", run: () => void dropFurniture(f) })} onAsk={setAsk} />
+        ) : tab === "programs" ? (
+          <ProgramTab onDrop={askDrop} />
         ) : (<>
         {import.meta.env.DEV && <GiftLab />}
         <p className="settings-section__desc">
           선물 {gifts.length}개. 놓기를 누르면 놓을 자리를 고릅니다. 놓인 선물은 칸에서 크기를 바꾸고, 그 자리에서 끌어 옮길 수 있습니다.
           {IS_PHONE ? " 꾹 누르면 치울 수 있습니다." : " 우클릭하면 치울 수 있습니다. 칸을 끌어 방·거실 무대나 앱 창 밖(마당)에 바로 놓을 수도 있습니다."}
         </p>
-        <ul className="neko-gifts__grid">
-          {[...gifts].reverse().map((g) => (
+        <ul className="neko-gifts__grid" ref={gridRef}>
+          {paged.shown.map((g) => (
             <li
               key={g.id}
               className={`neko-gifts__item${g.placed ? " neko-gifts__item--placed" : ""}${IS_PHONE ? "" : " neko-gifts__item--drag"}${drag.dragging === g.id ? " neko-gifts__item--dragging" : ""}`}
@@ -266,6 +280,7 @@ export function NekoGiftPanel() {
             </li>
           ))}
         </ul>
+        <Pager {...paged} />
         </>)}
       </div>
       {/* 폰: 선물 설명 카드(가구 탭은 맥·폰 다 제 탭 안에서 띄운다). 선물함 장 안에 그려 왼쪽 끝 손짓으로 장을 닫을 때 같이 움직인다 */}

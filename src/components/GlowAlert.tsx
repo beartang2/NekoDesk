@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { syncWindowTheme } from "../lib/window-theme";
+import { followWindowTheme, syncWindowTheme } from "../lib/window-theme";
 import { SIDES, TRAIL, blobs, fadeEdges, flowEdges, hideEdges, type Point } from "./edge-flow";
 import "./CaptureOverlay.css";
 
@@ -39,8 +39,9 @@ export function GlowAlert() {
         .catch(() => {});
     };
     take();
+    const unfollow = followWindowTheme(false);
     const unlisten = listen("glow-alert", take, { target: getCurrentWindow().label });
-    return () => { unlisten.then((f) => f()); };
+    return () => { unfollow(); unlisten.then((f) => f()); };
   }, []);
 
   useLayoutEffect(() => {

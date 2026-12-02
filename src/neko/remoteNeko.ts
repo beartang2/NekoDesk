@@ -208,11 +208,11 @@ export function link(): void {
   // 선물 창에서 끌어 옮김(그 모니터 안)
   void listen<{ id: string; screen: string } & NekoDecorSpot>("neko-decor-move", (e) => {
     const { id, screen, ...spot } = e.payload;
-    useNekoGifts.getState().place(id, spot, "screen", screen);
+    useNekoGifts.getState().place(id, spot, "screen", screen, true); // 선물 창이 알린 벽 자리 = 걸기 링이 다 찬 것
   }).catch(() => {});
   addListener("decorHeld", (p) => { held = new Set(p as string[]); pushDecor(true); });
   // 엔진 안에서 끌어 옮김(갖고 노느라 잡은 것) = 고양이가 있는 모니터 안. 그 모니터로 적는다(빠진 모니터 것을 주 모니터에서 옮기면 주 모니터 것이 된다)
-  addListener("decorMove", (p) => { const { id, ...spot } = p as { id: string } & NekoDecorSpot; useNekoGifts.getState().place(id, spot, undefined, screens?.cat ?? undefined); });
+  addListener("decorMove", (p) => { const { id, ...spot } = p as { id: string } & NekoDecorSpot; useNekoGifts.getState().place(id, spot, undefined, screens?.cat ?? undefined, true); });
   addListener("decorPlayed", (p) => { const { id, at } = p as { id: string; at: number }; useNekoGifts.getState().played(id, at); });
   // 마당에서 사용자가 던졌다(엔진이 잡은 것 — 엔진이 가까울 때만 알린다): 감독 놀아주기로(방·거실은 nekoHost 가 같은 일)
   addListener("play", (p) => useNekoApp.getState().play((p as { kind: "chase" | "wand" }).kind));

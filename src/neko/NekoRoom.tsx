@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { hasMotion, motionNow, onShapeImage } from "./engine/gift-shape";
-import { decorBoxes, decorDims, decorK, dragDecor, drawDecor, fallStep, hitDecorAt, isRunner, motionLoop, normRot, rollStep, runHop, runKick, runRest, spotOf, throwVel, THROW_MIN, THROW_STILL } from "./engine/decor-draw";
+import { decorBoxes, decorDims, decorK, dragDecor, drawDecor, fallStep, hangStep, hitDecorAt, isRunner, motionLoop, normRot, rollStep, runHop, runKick, runRest, spotOf, throwVel, THROW_MIN, THROW_STILL } from "./engine/decor-draw";
 import { validateShape } from "./engine/gift-shape";
 import { stageS } from "./engine/stage-scale";
 import type { NekoDecorSpot } from "./engine/neko-engine";
-import type { DecorDrag } from "./engine/decor-draw";
+import type { DecorDrag, HangState } from "./engine/decor-draw";
 import { decorItems, useNekoGifts } from "./gifts";
 import { holdTops, useNekoFurniture } from "./furniture";
 import { WeatherWindow } from "./WeatherWindow";
@@ -89,7 +89,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
   const view = useMemo(() => { const { floorY, S } = stageMetrics(w, h); return { W: w, H: h, floorY, scale: S, tops: holdTops(furn, "sidebar", w, floorY, S) }; }, [w, h, furn]);
   // 끄는 중인 물건(물건 가운데 x, 바닥 y). 그리기가 무대 안으로 묶고 들어 올린 모양으로 맨 위에 그린다
   const [drag, setDrag] = useState<DecorDrag | null>(null);
-  const press = useRef<{ id: string; pid: number; dx: number; dy: number; x0: number; y0: number; hold: number; spot: NekoDecorSpot | null; vx: number; vy: number; mt: number; x: number; bottom: number } | null>(null);
+  const press = useRef<{ id: string; pid: number; dx: number; dy: number; x0: number; y0: number; hold: number; spot: NekoDecorSpot | null; vx: number; vy: number; mt: number; x: number; bottom: number; started: boolean; hang: HangState | null; tick: number } | null>(null);
   const fallRaf = useRef(0);
   const runAt = useRef(new Map<string, number>()); // 혼자 달리는 물건: 다음에 달릴 때(performance.now)
   // 날아가거나 굴러가는 중인 것(던지기·벽 쪽에 놓아 떨어짐): 지금 그린 자리(가운데 x, 바닥)·칸·각도. 다 서야 저장된다
@@ -105,7 +105,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
     useNekoGifts.getState().place(f.id, { surface: "floor", u: spotOf(f.x, f.geom.floorY, f.h, f.geom).u, rot: f.rot });
     return f;
   };
-  useEffect(() => () => { clearTimeout(press.current?.hold); settleFly(); if (press.current) setHolding(false); }, []);
+  useEffect(() => () => { clearTimeout(press.current?.hold); clearInterval(press.current?.tick); settleFly(); if (press.current) setHolding(false); }, []);
   useEffect(() => {
     const cv = ref.current, wall = wallRef.current;
     if (!cv || !wall || !w || !h) return;
@@ -143,9 +143,23 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
     settleFly();
     e.preventDefault();
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* 이미 끝난 포인터 */ }
-    const p = { id: b.id, pid: e.pointerId, dx: x - (b.x + b.w / 2), dy: y - (b.y + b.h), x0: x, y0: y, hold: 0, spot: null, vx: 0, vy: 0, mt: performance.now(), x: b.x + b.w / 2, bottom: b.y + b.h };
+    const el = e.currentTarget;
+    const p: NonNullable<typeof press.current> = { id: b.id, pid: e.pointerId, dx: x - (b.x + b.w / 2), dy: y - (b.y + b.h), x0: x, y0: y, hold: 0, spot: null, vx: 0, vy: 0, mt: performance.now(), x: b.x + b.w / 2, bottom: b.y + b.h, started: false, hang: null, tick: 0 };
     // 터치·펜으로 꾹 누르면 끌기를 접고 '정리' 메뉴(iOS 웹뷰엔 contextmenu 가 안 온다). 마우스는 우클릭만
-    if (e.pointerType !== "mouse") p.hold = window.setTimeout(() => { if (press.current !== p) return; press.current = null; setHolding(false); setDrag(null); menu(p.id); }, HOLD_MS);
+    if (e.pointerType !== "mouse") p.hold = window.setTimeout(() => { if (press.current !== p) return; clearInterval(p.tick); press.current = null; setHolding(false); setDrag(null); menu(p.id); }, HOLD_MS);
+    // 벽에 걸기(엔진과 같은 규칙 — decor-draw hangStep): 끌기 시작한 뒤 벽 높이의 한 자리에 가만히 있으면 링이 차고, 다 차면 그 자리에 건다.
+    // 가만히 있는 동안엔 포인터 사건이 안 오니 틈틈이 본다
+    p.tick = window.setInterval(() => {
+      if (press.current !== p) { clearInterval(p.tick); return; }
+      const was = p.hang?.p ?? 0;
+      p.hang = hangStep(p.hang, { x: p.x, bottom: p.bottom, wall: p.spot?.surface === "wall", started: p.started }, performance.now());
+      const ring = p.hang?.p ?? 0;
+      if (ring >= 1 && p.spot) {
+        clearInterval(p.tick); clearTimeout(p.hold); press.current = null; setHolding(false); setDrag(null);
+        try { el.releasePointerCapture(p.pid); } catch { /* 이미 끝난 포인터 */ }
+        useNekoGifts.getState().place(p.id, p.spot, undefined, undefined, true);
+      } else if (ring !== was) setDrag({ id: p.id, x: p.x, bottom: p.bottom, ring });
+    }, 40);
     press.current = p;
     setHolding(true);
     setDrag({ id: b.id, x: b.x + b.w / 2, bottom: b.y + b.h });
@@ -154,18 +168,20 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
     const [x, y] = pos(e), p = press.current;
     if (!p || e.pointerId !== p.pid) { e.currentTarget.classList.toggle("can-grab", hitDecorAt(items, view, x, y) !== null); return; }
     if (p.hold && Math.hypot(x - p.x0, y - p.y0) > HOLD_SLOP) { clearTimeout(p.hold); p.hold = 0; } // 움직이면 그냥 끌기
+    if (!p.started && Math.hypot(x - p.x0, y - p.y0) > HOLD_SLOP) p.started = true; // 끌기 시작(이 뒤부터 걸기 링이 찰 수 있다 — 꾹 누르기와 안 겹친다)
     const r = dragDecor(items, view, p.id, x - p.dx, y - p.dy);
     if (!r) return;
     const now = performance.now(), ds = Math.max(0.008, (now - p.mt) / 1000); // 놓을 때 던지는 속도
     p.vx = (p.vx + (r.x - p.x) / ds) / 2; p.vy = (p.vy + (r.bottom - p.bottom) / ds) / 2; p.mt = now; p.x = r.x; p.bottom = r.bottom;
-    p.spot = r.spot; setDrag({ id: p.id, x: r.x, bottom: r.bottom });
+    p.spot = r.spot; setDrag({ id: p.id, x: r.x, bottom: r.bottom, ring: p.hang?.p ?? 0 });
   };
   /**
-   * 액자 아닌 물건을 벽 쪽에 놓았다: 엔진과 같은 중력·튕김으로 떨어뜨리고(fallStep) 내려앉은 바닥 자리를 적는다(사용자, 0.1.24).
+   * 벽 높이에서 걸기 링이 차기 전에 놓았다: 엔진과 같은 중력·튕김으로 떨어뜨리고(fallStep) 내려앉은 바닥 자리를 적는다.
    * roll(던지기, 사용자): 놓는 순간의 빠르기로 날아가 떨어지고 바닥에선 굴러가다(rollStep) 선 자리를 적는다. 네코가 없으니 쫓지는 않는다.
+   * 액자도 던진다 — 굴러가지는 않고 떨어진 자리에 눕는다(flat).
    * run(혼자 달리기, shape.run): 구르지 않고(각도 그대로) 통통 뛰며 가다 선다
    */
-  const dropToFloor = (p: { id: string; x: number; bottom: number; vx: number; vy: number }, roll = false, run = false) => {
+  const dropToFloor = (p: { id: string; x: number; bottom: number; vx: number; vy: number }, roll = false, run = false, flat = false) => {
     const it = items.find((d) => d.id === p.id);
     if (!it) return;
     const shape = validateShape(it.shape), geom = { W: view.W, floorY: view.floorY, S: view.scale };
@@ -186,7 +202,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
         setDrag({ id: p.id, x: rolling.x, bottom: geom.floorY - (run ? runHop(rolling.x, geom.S) : 0), fly: true, rot: rolling.rot });
       } else if (fallStep(f, dt, geom)) {
         Object.assign(now0, { x: f.x, bottom: f.bottom });
-        if (!roll || Math.abs(f.vx) <= 8 * geom.S) { setDrag(null); settleFly(); return; }
+        if (!roll || flat || Math.abs(f.vx) <= 8 * geom.S) { setDrag(null); settleFly(); return; }
         rolling = { x: f.x, vx: f.vx, rot: rot0 };
       } else { Object.assign(now0, { x: f.x, bottom: f.bottom }); setDrag({ id: p.id, x: f.x, bottom: f.bottom, fly: roll }); }
       fallRaf.current = requestAnimationFrame(tick);
@@ -196,19 +212,19 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
   const onPointerEnd = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const p = press.current;
     if (!p || e.pointerId !== p.pid) return;
-    clearTimeout(p.hold); press.current = null; setHolding(false);
+    clearTimeout(p.hold); clearInterval(p.tick); press.current = null; setHolding(false);
     if (performance.now() - p.mt >= THROW_STILL) { p.vx = 0; p.vy = 0; } // 멈춰 있다 놓았다: 던지지 않는다
-    const frame = items.find((d) => d.id === p.id)?.frame;
-    if (!frame && e.type === "pointerup" && p.spot && Math.hypot(p.vx, p.vy) > THROW_MIN * view.scale) { dropToFloor(p, true); return; } // 던지기
-    if (p.spot?.surface === "wall" && !frame && e.type === "pointerup") { dropToFloor(p); return; } // 액자만 벽에 건다
+    const it = items.find((d) => d.id === p.id), up = e.type === "pointerup";
+    if (up && p.spot && Math.hypot(p.vx, p.vy) > THROW_MIN * view.scale) { dropToFloor(p, true, false, !!it?.frame); return; } // 던지기(액자는 안 구른다)
+    if (up && p.started && p.spot?.surface === "wall") { dropToFloor(p); return; } // 벽 높이에서 링이 차기 전에 놓았다: 떨어진다
     setDrag(null);
-    // 액자는 바닥 근처에 놓아도 벽 맨 아래에(떨어진 액자를 집어 다시 걸 때도) — 바닥에 눕는 건 네코가 떨군 것뿐
-    const spot = frame && p.spot?.surface === "floor" ? { surface: "wall" as const, u: p.spot.u, v: 0 } : p.spot;
-    if (spot && e.type === "pointerup") useNekoGifts.getState().place(p.id, spot);
-    else if (e.type === "pointerup") { // 움직이지 않고 떼면 그 자리 — 기운 물건은 집은 것이라 똑바로(사용자). 누운 액자는 그대로
-      const it = items.find((d) => d.id === p.id);
+    if (!up) return;
+    // 끌지 않고 뗐다(걸린 것을 누르기만 한 것 포함): 그 자리 그대로. 기운 물건은 집은 것이라 똑바로(사용자). 누운 액자는 그대로
+    if (!p.started || !p.spot || p.spot.surface === "wall") {
       if (it && it.surface !== "wall" && it.rot && !(it.frame && it.surface === "floor")) useNekoGifts.getState().place(p.id, it.surface === "furniture" ? { surface: "furniture", u: it.u, fid: it.fid, i: it.i, fu: it.fu } : { surface: "floor", u: it.u });
+      return;
     }
+    useNekoGifts.getState().place(p.id, p.spot);
   };
   const onContextMenu = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const [x, y] = pos(e);

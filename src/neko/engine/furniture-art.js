@@ -233,7 +233,9 @@ export function drawFurniture(g, kind, x, bottom, S, o = {}) {
     g.beginPath(); g.ellipse(x, bottom + S, w * 0.48, 2.6 * S, 0, 0, Math.PI * 2); g.fill(); g.restore();
   }
   if (kind === "free") { // 자유 가구: 그림 전체가 뒤 겹, 앞 겹은 숨기 입구 앞에 다시 그릴 도형(o.front 번호)만
-    if (back) drawShape(g, o.shape, x, bottom, u, edge, o.t);
+    // 비치는 앞 겹 도형: 앞 겹을 고양이 위에 또 그리는 동안(o.inV 0~1)은 뒤 겹에서 그만큼 뺀다 — 두 번 칠하면 고양이가 없는 데가 덜 비친다
+    const dim = back && o.inV > 0 && Array.isArray(o.front) && o.shape.parts.some((p, i) => p.a < 1 && o.front.includes(i));
+    if (back) drawShape(g, dim ? { ...o.shape, parts: o.shape.parts.map((p, i) => (p.a < 1 && o.front.includes(i) ? { ...p, a: p.a * (1 - o.inV) } : p)) } : o.shape, x, bottom, u, edge, o.t);
     if (front && layer === "front" && Array.isArray(o.front) && o.front.length) drawShape(g, { ...o.shape, glow: undefined, parts: o.shape.parts.filter((_, i) => o.front.includes(i)) }, x, bottom, u, edge, o.t); // 빛무리는 뒤 겹에서 한 번만(앞 겹에 또 그리면 안에 든 고양이 위로 번진다)
     return;
   }

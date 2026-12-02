@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { emit, listen } from "@tauri-apps/api/event";
 import { settingsApi } from "../api/tauri";
 import { giftFeedback } from "../agent/gift-bias";
-import { hasMotion, validateShape, type GiftShape } from "./engine/gift-shape";
+import { hasMotion, hasSheer, validateShape, type GiftShape } from "./engine/gift-shape";
 import { FURNITURE_SLOTS, furnitureSlots, type DecorTop } from "./engine/decor-draw";
 import { freeSurfaces, furnitureSurfaces } from "./engine/furniture-art";
 import { cleanShownText } from "../lib/replyTags";
@@ -33,6 +33,14 @@ export type FurnitureItemKind = FurnitureKind | "free";
  * 없어 동기화가 다시 채운다("free" 를 처음 넣을 때와 같은 길). 옛 버전에선 그 가구가 안 보인다(업데이트하면 보인다)
  */
 const MOVING_KIND = "free.moving";
+/**
+ * 비치는 도형(shape 의 a)이 있는 자유 가구도 같은 까닭으로 따로 적는다 — a 를 모르는 버전(움직임은 아는 버전 포함)이 값을 다시 쓰면 그 칸이
+ * 떼여 안 비치는 덩어리가 된다. 움직임도 같이 있으면 이 kind 다(둘 다 아는 버전만 읽는다). 선물은 하나씩 고쳐 쓰고(gift_patch) 모양을 다시
+ * 쓰지 않아 이런 처리가 필요 없다 — 옛 버전은 안 비치게 그릴 뿐 값은 그대로다
+ */
+const SHEER_KIND = "free.sheer";
+const FREE_KINDS = new Set<unknown>(["free", MOVING_KIND, SHEER_KIND]);
+const storedKind = (shape: GiftShape | undefined) => (hasSheer(shape) ? SHEER_KIND : hasMotion(shape) ? MOVING_KIND : "free");
 export interface FurnitureItem {
   id: string;
   kind: FurnitureItemKind;
@@ -86,7 +94,7 @@ function readFurniture(raw: string | null): { items: FurnitureItem[]; gone: Gone
   if (g && typeof g === "object") for (const [k, t] of Object.entries(g)) if (Number.isSafeInteger(t)) gone[k] = t as number;
   const stored = list.flatMap((x): FurnitureItem[] => {
     const r = (x ?? {}) as Record<string, unknown>;
-    const isFree = r.kind === "free" || r.kind === MOVING_KIND;
+    const isFree = FREE_KINDS.has(r.kind);
     if (typeof r.id !== "string" || !(KINDS.has(r.kind as string) || (isFree && !isBase(r.id)))) return [];
     const pl = (r.place ?? null) as { at?: unknown; slot?: unknown } | null;
     const at: FurniturePlace["at"] | null = pl?.at === "sidebar" ? "sidebar" : pl?.at === "dock" ? "dock" : null;
@@ -130,7 +138,7 @@ const serialize = (items: FurnitureItem[], gone: Gone) =>
   JSON.stringify({
     v: 2, gone,
     items: items.filter((f) => !isBase(f.id) || f.place || f.at)
-      .map(({ legacy, ...f }) => (legacy ? { ...f, kind: legacy.kind, shape: legacy.shape, uses: undefined } : f.kind === "free" && hasMotion(f.shape) ? { ...f, kind: MOVING_KIND } : f)),
+      .map(({ legacy, ...f }) => (legacy ? { ...f, kind: legacy.kind, shape: legacy.shape, uses: undefined } : f.kind === "free" ? { ...f, kind: storedKind(f.shape) } : f)),
   });
 
 /** 그 장소의 빈 칸(가장 앞). 없으면 null */

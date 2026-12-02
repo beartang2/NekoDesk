@@ -28,7 +28,7 @@ beforeAll(() => {
   } as unknown as typeof PointerEvent;
 });
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"] });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "requestAnimationFrame", "cancelAnimationFrame"] });
   clock = 1000;
   vi.spyOn(performance, "now").mockImplementation(() => clock);
   h.emitTo.mockClear();
@@ -48,6 +48,13 @@ function drag(it: DecorItem, dx: number, dy: number, n: number, ms: number, paus
   pe("pointerup", x + dx, y + dy);
 }
 const sent = (ev: string) => h.emitTo.mock.calls.filter((c) => (c as unknown[])[1] === ev).map((c) => (c as unknown[])[2] as Record<string, unknown>);
+/** 그 선물 칸 가운데를 잡아 dx·dy 만큼 끌어 가서 놓지 않고 그대로 든다(잡은 점을 돌려준다) */
+function hold(it: DecorItem, dx: number, dy: number) {
+  const [b] = decorBoxes([it], { W: 1000, floorY: 560, scale: 1 }), x = b.x + b.w / 2, y = b.y + b.h / 2;
+  pe("pointerdown", x, y);
+  for (let k = 1; k <= 4; k++) { clock += 60; pe("pointermove", x + (dx * k) / 4, y + (dy * k) / 4); }
+  return [x + dx, y + dy] as const;
+}
 const run = (ms: number) => act(() => { for (let t = 0; t < ms; t += 16) { clock += 16; vi.advanceTimersByTime(16); } });
 
 describe("마당 선물 창의 물리(0.1.32)", () => {
@@ -79,22 +86,75 @@ describe("마당 선물 창의 물리(0.1.32)", () => {
     expect(sent("neko-decor-thrown")).toEqual([]);
   });
 
-  it("액자는 공중에 놓으면 그 자리에 건다(지금처럼)", () => {
-    render(<NekoDecorScreen />);
-    items([pic]);
-    drag(pic, 0, -300, 6, 60);
-    expect(sent("neko-decor-move")[0]).toMatchObject({ id: "p", surface: "wall" });
+  it("들고 공중의 한 자리에서 가만히 있으면(0.8초) 그 자리에 걸린다 — 액자든 아니든. 손을 떼지 않아도 걸리고, 뗄 때 또 옮기지 않는다", () => {
+    for (const it of [toy, pic]) {
+      h.emitTo.mockClear();
+      const { unmount } = render(<NekoDecorScreen />);
+      items([it]);
+      const [x, y] = hold(it, 0, -300);
+      run(600);
+      expect(sent("neko-decor-move")).toEqual([]); // 아직 차는 중
+      run(400);
+      expect(sent("neko-decor-move")).toMatchObject([{ id: it.id, screen: "M", surface: "wall" }]);
+      pe("pointerup", x, y);
+      run(1000);
+      expect(sent("neko-decor-move")).toHaveLength(1);
+      unmount();
+    }
   });
 
-  it("액자 창(앱 창 아래 층)에서 액자를 끄는 동안만 앱 창 위로 올리고 놓으면 내린다(사용자: 액자는 다른 창 뒤로)", () => {
+  it("움직이는 동안은 안 걸린다: 조금이라도(8px 넘게) 움직이면 링이 처음부터 다시 찬다. 차기 전에 놓으면 떨어진다(액자도)", () => {
+    render(<NekoDecorScreen />);
+    items([pic]);
+    const [x, y] = hold(pic, 0, -300);
+    for (let k = 1; k <= 6; k++) { run(500); pe("pointermove", x + k * 12, y); } // 0.5초마다 12px 씩: 3초를 들고 있어도 안 걸린다
+    expect(sent("neko-decor-move")).toEqual([]);
+    run(300);
+    pe("pointerup", x + 72, y); // 링이 차기 전에 놓았다
+    run(3000);
+    expect(sent("neko-decor-move")).toMatchObject([{ id: "p", surface: "floor" }]); // 액자도 떨어져 바닥에
+    expect(sent("neko-decor-thrown")).toEqual([]);
+  });
+
+  it("액자도 던질 수 있다 — 굴러가지 않고 떨어진 자리에 놓이고, 고양이가 쫓지 않는다", () => {
+    render(<NekoDecorScreen />);
+    items([pic]);
+    drag(pic, 300, -200, 6, 16);
+    run(4000);
+    const [m] = sent("neko-decor-move");
+    expect(m).toMatchObject({ id: "p", surface: "floor" });
+    expect(m.rot).toBeUndefined(); // 안 굴렀다
+    expect(sent("neko-decor-thrown")).toEqual([]);
+  });
+
+  it("걸린 것을 누르고 떼기만 하면 그대로 걸려 있다. 잡아 들고 옮긴 뒤 링 없이 놓으면 떨어진다(잡으면 벽에서 떨어진 것)", () => {
+    h.label = "neko-wall-M";
+    render(<NekoDecorScreen />);
+    const hung: DecorItem = { ...toy, surface: "wall", v: 0.5 };
+    items([hung]);
+    drag(hung, 3, 2, 2, 60, 300); // 누르고 조금 떨다 뗐다(끌기 아님)
+    run(2000);
+    expect(sent("neko-decor-move")).toEqual([]);
+    drag(hung, 120, 0, 4, 60, 200);
+    run(3000);
+    expect(sent("neko-decor-move")).toMatchObject([{ id: "a", surface: "floor" }]);
+  });
+
+  it("액자 창(앱 창 아래 층)에서 끄는 동안만 앱 창 위로 올리고 놓거나 걸리면 내린다(사용자: 액자는 다른 창 뒤로)", () => {
     h.label = "neko-wall-M";
     render(<NekoDecorScreen />);
     const wallPic: DecorItem = { ...pic, surface: "wall", v: 0.5 };
     items([wallPic]);
+    const lifts = () => h.invoke.mock.calls.filter((c) => (c as unknown[])[0] === "neko_wall_lift").map((c) => ((c as unknown[])[1] as { on: boolean }).on);
     drag(wallPic, 120, 0, 4, 60, 200);
-    const lifts = h.invoke.mock.calls.filter((c) => (c as unknown[])[0] === "neko_wall_lift").map((c) => ((c as unknown[])[1] as { on: boolean }).on);
-    expect(lifts).toEqual([true, false]);
-    expect(sent("neko-decor-move")[0]).toMatchObject({ id: "p", surface: "wall" });
+    expect(lifts()).toEqual([true, false]);
+    run(3000);
+    h.invoke.mockClear();
+    items([wallPic]); // 다시 걸려 있다
+    hold(wallPic, 120, 0);
+    run(1000); // 걸렸다
+    expect(lifts()).toEqual([true, false]);
+    expect(sent("neko-decor-move").slice(-1)[0]).toMatchObject({ id: "p", surface: "wall" });
   });
 
   it("선물 창(앱 창 위 층)은 올리고 내리지 않는다", () => {

@@ -14,7 +14,7 @@ vi.mock("@tauri-apps/api/event", () => ({
   emitTo: (_to: string, _event: string, payload: unknown) => new Promise<void>((done) => h.emits.push({ payload, done: () => done() })),
 }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ hide: h.hide }) }));
-vi.mock("../lib/window-theme", () => ({ syncWindowTheme: () => {} }));
+vi.mock("../lib/window-theme", () => ({ syncWindowTheme: () => {}, followWindowTheme: () => () => {} }));
 vi.mock("../neko/NekoPortrait", () => ({ NekoPortrait: () => null }));
 
 import { QuickAsk } from "./QuickAsk";

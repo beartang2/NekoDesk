@@ -29,9 +29,9 @@ describe("validateShape", () => {
     }
   });
 
-  it("도형은 24개까지, 다각형 꼭짓점은 24개까지(3개 미만은 버림), 둥글기 기본 1.2", () => {
-    const many = Array.from({ length: 30 }, () => ({ t: "circle", x: 0, y: -4, r: 2, c: "red" }));
-    expect(validateShape({ parts: many }).parts).toHaveLength(24);
+  it("도형은 40개까지, 다각형 꼭짓점은 24개까지(3개 미만은 버림), 둥글기 기본 1.2", () => {
+    const many = Array.from({ length: 50 }, () => ({ t: "circle", x: 0, y: -4, r: 2, c: "red" }));
+    expect(validateShape({ parts: many }).parts).toHaveLength(40);
     const poly = validateShape({ parts: [
       { t: "poly", pts: Array.from({ length: 30 }, (_, i) => [i / 2 - 7, -i / 2]), c: "green" },
       { t: "poly", pts: [[0, 0], [1, -1]], c: "green" },
@@ -260,5 +260,48 @@ describe("움직이는 빛무리(glowAt·glowBox)", () => {
         expect(g.y - g.r).toBeGreaterThanOrEqual(y0 - 1e-9); expect(g.y + g.r).toBeLessThanOrEqual(y1 + 1e-9);
       }
     }
+  });
+});
+
+describe("비침(a)", () => {
+  const ball = (o: object = {}) => ({ t: "circle", x: 0, y: -8, r: 8, c: "blue", ...o });
+  it("0.2~0.9 를 0.05 단위로 받는다. 안 비침(0.9 초과)·숫자 아님은 칸을 안 둔다 — 옛 값은 그대로", async () => {
+    const { hasSheer, MAX_PARTS } = await import("./gift-shape.js");
+    expect(MAX_PARTS).toBe(40);
+    const a = (v: unknown) => (validateShape({ parts: [ball({ a: v })] }).parts[0] as { a?: number }).a;
+    expect(a(0.5)).toBe(0.5);
+    expect(a(0.33)).toBe(0.35);
+    expect(a(0.9)).toBe(0.9);
+    expect(a(0.05)).toBe(0.2); // 너무 옅으면 안 보인다
+    expect(a(-3)).toBe(0.2);
+    for (const v of [1, 0.95, 7, "0.5", null, NaN, undefined, {}]) expect(validateShape({ parts: [ball({ a: v })] }).parts[0]).not.toHaveProperty("a");
+    const s = validateShape({ parts: [ball(), ball({ a: 0.4, mv: "bob" })] });
+    expect(s.parts[1]).toMatchObject({ a: 0.4, mv: "bob" }); // 움직임과 같이 쓸 수 있다
+    expect(hasSheer(s)).toBe(true);
+    expect(hasSheer(validateShape({ parts: [ball()] }))).toBe(false);
+    expect(validateShape(s)).toEqual(s); // 다시 검사해도 같다(저장 → 읽기)
+    expect(shapeBounds(s)).toEqual(shapeBounds(validateShape({ parts: [ball(), ball({ mv: "bob" })] }))); // 칸은 그대로
+  });
+
+  it("그릴 때 그 도형만 그만큼 옅게 칠하고(지금 투명도에 곱한다), 가장자리 그림자 밑칠은 안 비치는 도형에만 깐다", () => {
+    const fills: { alpha: number; shadow: boolean; style: unknown }[] = [];
+    const grad = { addColorStop: () => {} };
+    const state: Record<string, unknown> = { globalAlpha: 0.5, shadowBlur: 0, fillStyle: "" };
+    const stack: Record<string, unknown>[] = [];
+    const ctx = new Proxy(state, {
+      get: (t, k: string) => (k in t ? t[k]
+        : k === "save" ? () => stack.push({ ...t }) : k === "restore" ? () => Object.assign(t, stack.pop())
+        : k === "fill" ? () => fills.push({ alpha: t.globalAlpha as number, shadow: (t.shadowBlur as number) > 0, style: t.fillStyle })
+        : k === "createLinearGradient" || k === "createRadialGradient" ? () => grad : k === "getTransform" ? () => ({ a: 1, b: 0 }) : () => {}),
+      set: (t, k: string, v) => { t[k] = v; return true; },
+    }) as unknown as CanvasRenderingContext2D;
+    const shape = validateShape({ parts: [ball({ c: "brown" }), ball({ a: 0.4 })] });
+    drawShape(ctx, shape, 0, 0, 1, 3);
+    // 밑칠(그림자)은 안 비치는 도형 하나만, 그 뒤 두 도형을 칠한다: 안 비치는 것은 지금 투명도 그대로, 비치는 것은 0.5 × 0.4
+    expect(fills.map((f) => [f.shadow, +f.alpha.toFixed(3)])).toEqual([[true, 0.5], [false, 0.5], [false, 0.2]]);
+    expect(state.globalAlpha).toBe(0.5); // 그리고 나면 원래대로
+    fills.length = 0;
+    drawShape(ctx, validateShape({ parts: [ball({ c: "brown" }), ball()] }), 0, 0, 1, 3);
+    expect(fills.map((f) => [f.shadow, f.alpha])).toEqual([[true, 0.5], [true, 0.5], [false, 0.5], [false, 0.5]]); // 옛 값은 예전 그대로
   });
 });

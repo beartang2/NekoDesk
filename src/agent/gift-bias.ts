@@ -17,8 +17,11 @@ export type GiftSize = "small" | "medium" | "large";
 export const GIFT_SIZE_LIST: GiftSize[] = ["small", "medium", "large"];
 export const BIAS_KEY = "neko_gift_bias";
 
-/** 종류별 목표 몫의 출발점(모두 줄 수 있을 때 비율). 가구는 산책 10번에 1번쯤 */
-export const KIND_BASE: Record<GiftKind, number> = { trinket: 5, place: 3, weather: 2, link: 2, memory: 2, drawing: 0.5, game: 1, furniture: 1.7 };
+/**
+ * 종류별 목표 몫의 출발점(모두 줄 수 있을 때 비율). 가구는 산책 10번에 1번쯤. 만든 프로그램은 5(사용자 2026-12-02 — 모두 줄 수 있으면
+ * 22.5%, 하루 상한 1개라 맥이면 거의 매일 하나, docs/neko-program-gift.md §2)
+ */
+export const KIND_BASE: Record<GiftKind, number> = { trinket: 5, place: 3, weather: 2, link: 2, memory: 2, drawing: 0.5, game: 1, furniture: 1.7, program: 5 };
 /** 크기 비율 4:4:2 */
 export const SIZE_BASE: Record<GiftSize, number> = { small: 4, medium: 4, large: 2 };
 export const PREF = { min: 0.5, max: 2, step: 1.15 } as const;
@@ -134,7 +137,7 @@ const down = (v: number) => clamp((50 - v) / 50, 0, 1);
 const LEAN = 0.25;
 
 /**
- * 이번 뽑기의 기울기. 호기심 높음 → 가 본 곳·읽을거리, 애정 낮음 → 떠오른 기억·놀이, 기운 많음 → 가구. 자신감이 높으면 안 해 본 쪽
+ * 이번 뽑기의 기울기. 호기심 높음 → 가 본 곳·읽을거리·만든 프로그램, 애정 낮음 → 떠오른 기억·놀이, 기운 많음 → 가구. 자신감이 높으면 안 해 본 쪽
  * (한 번도 안 가져갔거나 쌓인 몫이 큰 것), 낮으면 반응 좋았던 쪽(선호가 큰 것)으로
  */
 export function kindTilt(m: Mood, b: GiftBias): Num<GiftKind> {
@@ -142,7 +145,7 @@ export function kindTilt(m: Mood, b: GiftBias): Num<GiftKind> {
   const out: Num<GiftKind> = {};
   for (const k of KINDS) {
     let x = 1;
-    if (k === "place" || k === "link") x *= 1 + LEAN * up(m.curiosity);
+    if (k === "place" || k === "link" || k === "program") x *= 1 + LEAN * up(m.curiosity);
     if (k === "memory" || k === "game") x *= 1 + LEAN * down(m.affection);
     if (k === "furniture") x *= 1 + LEAN * up(m.energy);
     const novel = b.given[k] ? clamp(b.debt[k] ?? 0, 0, 1) : 1;
