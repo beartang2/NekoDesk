@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { syncWindowTheme } from "../lib/window-theme";
+import { followWindowTheme, syncWindowTheme } from "../lib/window-theme";
 import { startNekoWindowSync } from "./windowSync";
 import { NekoCustomize } from "./NekoCustomizeModal";
 import { NekoGiftPanel } from "./NekoGiftBox";
@@ -13,10 +13,11 @@ const close = () => void getCurrentWindow().close();
 export function NekoPanelWindow({ kind }: { kind: NekoPanelKind }) {
   useEffect(() => {
     syncWindowTheme();
+    const unfollow = followWindowTheme();
     startNekoWindowSync();
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing) close(); };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => { unfollow(); window.removeEventListener("keydown", onKey); };
   }, []);
   return kind === "neko-customize" ? <NekoCustomize onClose={close} /> : <NekoGiftPanel />;
 }

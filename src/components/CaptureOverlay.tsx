@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { syncWindowTheme } from "../lib/window-theme";
+import { followWindowTheme, syncWindowTheme } from "../lib/window-theme";
 import { HANDOFF_MS, SIDES, TRAIL, blobs, edgePoint, flowEdges, hideEdges, type Point } from "./edge-flow";
 import "./CaptureOverlay.css";
 
@@ -346,6 +346,7 @@ export function CaptureOverlay() {
 
   useEffect(() => {
     begin();
+    const unfollow = followWindowTheme(false);
     // Rust 는 막마다 emit_to(라벨) 로 보낸다. listen 의 기본 대상은 "모든 창" 이라 그대로
     // 들으면 다른 모니터 막 몫까지 받는다 — 발바닥이 모니터마다 하나씩 생기고, 창 목록이
     // 다른 모니터 것으로 덮여 엉뚱한 창 하나만 잡혔다. 자기 라벨로 온 것만 듣는다.
@@ -384,6 +385,7 @@ export function CaptureOverlay() {
     };
     window.addEventListener("keydown", onKey);
     return () => {
+      unfollow();
       window.removeEventListener("keydown", onKey);
       void unlisten.then((f) => f());
       void unlistenEnd.then((f) => f());

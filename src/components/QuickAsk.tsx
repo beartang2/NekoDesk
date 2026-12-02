@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ArrowUp, Camera, Clipboard, TextSelect, X } from "lucide-react";
-import { syncWindowTheme } from "../lib/window-theme";
+import { followWindowTheme, syncWindowTheme } from "../lib/window-theme";
 import { resizeImageForLlm } from "../lib/image";
 import { decode } from "../lib/decode";
 import { NekoPortrait } from "../neko/NekoPortrait";
@@ -71,6 +71,7 @@ export function QuickAsk() {
 
   useEffect(() => {
     syncWindowTheme();
+    const unfollow = followWindowTheme();
     const unlisten = listen<QuickContext>(QUICK_CONTEXT_EVENT, (e) => {
       syncWindowTheme();
       reloadAppearance();
@@ -84,7 +85,7 @@ export function QuickAsk() {
       // 창이 막 보이는 순간이라 한 틱 뒤에 잡아야 포커스가 들어간다.
       setTimeout(() => inputRef.current?.focus(), 0);
     });
-    return () => { unlisten.then((f) => f()); };
+    return () => { unfollow(); unlisten.then((f) => f()); };
   }, []);
 
   const hide = () => { getCurrentWindow().hide().catch(() => {}); };
