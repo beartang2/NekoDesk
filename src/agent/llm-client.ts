@@ -53,8 +53,8 @@ ws     ::= [ \\t\\n]*`;
 const LLM_TIMEOUT_MS = 180_000;
 
 /** 호출자의 취소 신호와 타임아웃을 합친다. 둘 중 먼저 오는 쪽이 이긴다. */
-function abortAfterTimeout(signal?: AbortSignal): AbortSignal {
-  const timeout = AbortSignal.timeout(LLM_TIMEOUT_MS);
+function abortAfterTimeout(signal?: AbortSignal, ms = LLM_TIMEOUT_MS): AbortSignal {
+  const timeout = AbortSignal.timeout(ms);
   if (!signal) return timeout;
   return AbortSignal.any([signal, timeout]);
 }
@@ -296,7 +296,7 @@ export async function fetchCompletionMessage(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(buildRequestBody(messages, params, p.max_tokens_agent, false)),
-    signal: abortAfterTimeout(signal),
+    signal: abortAfterTimeout(signal, params.timeoutMs),
   });
 
   if (!res.ok) {

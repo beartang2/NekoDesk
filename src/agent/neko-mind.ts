@@ -398,6 +398,31 @@ export async function chooseWalkTopic(memories: Memory[], signal?: AbortSignal, 
   return topic;
 }
 
+/**
+ * 공부 산책(만든 프로그램 선물, docs/neko-program-gift.md §3.1)의 주제: 공부해서 작은 프로그램으로 만들어 볼 알고리즘·기술 하나.
+ * 재료는 산책 주제와 같고(사용자 사실은 빼고) 전에 만든 프로그램 이름을 더한다(겹치지 않게). 첫마디가 남긴 '알아보고 싶은 것'(mind.next)은
+ * 보통 산책 몫이라 안 쓴다. 사용자 사실이 섞이면 null — 그러면 하위 에이전트가 스스로 고른다
+ */
+export async function chooseStudyTopic(memories: Memory[], made: string[], signal?: AbortSignal): Promise<string | null> {
+  const mind = await loadMind();
+  const interests = await recentInterests(memories).catch(() => []);
+  if (signal?.aborted) return null;
+  const before = made.map((x) => line(x)).filter(Boolean).slice(0, 10);
+  const t = await think(`이번에 공부해서 작은 프로그램으로 만들어 볼 알고리즘·기술 하나(${TOPIC_MAX}자 안). field 엔 그 갈래 한두 낱말`,
+    [...mindMaterial(mind, memories, { facts: false, interests }), before.length ? `전에 만든 프로그램(겹치지 않게):\n${before.map((x) => `- ${x}`).join("\n")}` : ""].filter(Boolean),
+    signal, THINK_MS, { field: { type: "string", description: "이 주제의 갈래 한두 낱말" } });
+  if (!t || signal?.aborted) return null;
+  const topic = t.pick.slice(0, TOPIC_MAX);
+  const field = line(t.extra?.field, 12);
+  if (!topic || leaksFact(topic, memories)) return null;
+  const day = ymd(new Date());
+  await updateMind((m) => {
+    const prev = m.topics.find((x) => x.topic === topic);
+    return { ...m, topics: [...m.topics.filter((x) => x.topic !== topic), { topic, at: [...(prev?.at ?? []).filter((d) => d !== day), day], ...(field && !leaksFact(field, memories) ? { field } : prev?.field ? { field: prev.field } : {}) }] };
+  });
+  return topic;
+}
+
 /** 산책 보고의 '다음에 궁금한 것' 한 줄을 노트로(사용자 사실이 섞였으면 버린다) */
 export async function noteWonder(text: string, memories?: Memory[]): Promise<void> {
   const t = line(text);

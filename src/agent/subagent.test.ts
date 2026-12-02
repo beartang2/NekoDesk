@@ -19,7 +19,9 @@ vi.mock("../api/tauri", () => ({
   memoryApi: {},
 }));
 vi.mock("@tauri-apps/api/core", () => ({
-  invoke: vi.fn(async () => [{ title: "결과", url: "https://x", snippet: "요약" }]),
+  invoke: vi.fn(async (cmd: string, a?: { url?: string }) => cmd === "web_scrape"
+    ? { title: `제목 ${a?.url}`, content: a?.url?.includes("empty") ? "" : "본문", images: [] }
+    : [{ title: "결과", url: "https://x", snippet: "요약" }]),
 }));
 vi.mock("../lib/events", () => ({ appEvents: { emit: vi.fn() }, requestWordchainFirstWord: vi.fn() }));
 vi.mock("./file-store", () => ({ getFile: vi.fn(), getStoredFileNames: vi.fn(() => []) }));
@@ -128,5 +130,19 @@ describe("조사 하위 에이전트", () => {
     expect(tool?.content).not.toContain("1234567");
     expect(tool?.content).toContain("‹주민등록번호 가림›");
     useSettingsStore.setState({ llmUrl: "http://localhost:8803" });
+  });
+
+  it("읽기 상한(maxReads): 넘는 web.scrape 는 실행하지 않고 정리하라고 돌려준다. 본문을 실제로 읽어 온 페이지만 onRead 로 알린다", async () => {
+    const scrape = (id: string, url: string) => ({ id, name: "web.scrape", params: { url } });
+    completion
+      .mockResolvedValueOnce(turn("", [scrape("a", "https://a.test/1"), scrape("b", "https://b.test/empty")]))
+      .mockResolvedValueOnce(turn("", [scrape("c", "https://c.test/2"), scrape("d", "https://d.test/3")]))
+      .mockResolvedValueOnce(turn("노트"));
+    const read: { url: string; title: string }[] = [];
+    expect(await runSubagent("공부해", undefined, ["web.search", "web.scrape"], { maxReads: 3, onRead: (p) => read.push(p) })).toBe("노트");
+    expect(read).toEqual([{ url: "https://a.test/1", title: "제목 https://a.test/1" }, { url: "https://c.test/2", title: "제목 https://c.test/2" }]);
+    const third = completion.mock.calls[2][0] as LlmMessage[];
+    expect(third.find((m) => m.role === "tool" && m.tool_call_id === "d")?.content).toContain("읽기 상한에 닿았어");
+    expect(third.find((m) => m.role === "tool" && m.tool_call_id === "c")?.content).toContain("본문");
   });
 });

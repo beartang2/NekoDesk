@@ -28,7 +28,7 @@ const acted = vi.hoisted(() => [] as unknown[]);
 vi.mock("../neko/nekoAct", () => ({ nekoAct: (p: unknown) => { acted.push(p); return "고름"; } }));
 
 import { saidLine } from "../neko/said";
-import { chooseAmong, chooseWalkTopic, dedupeNotes, dreamThink, mayDream, noteDream, DREAM_GAP_MS, forgetNote, leaksFact, loadMind, mindMaterial, noteWonder, parseMind, profileInterests, recentInterests, restThink, takeGreeting, think, currentLean } from "./neko-mind";
+import { chooseAmong, chooseStudyTopic, chooseWalkTopic, dedupeNotes, dreamThink, mayDream, noteDream, DREAM_GAP_MS, forgetNote, leaksFact, loadMind, mindMaterial, noteWonder, parseMind, profileInterests, recentInterests, restThink, takeGreeting, think, currentLean } from "./neko-mind";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useSessionStore } from "../stores/sessionStore";
 
@@ -129,6 +129,24 @@ describe("산책 주제", () => {
     expect(h.kv.get("neko_mind")).toBeUndefined();
     h.reply = null;
     expect(await chooseWalkTopic(MEMS)).toBeNull();
+  });
+
+  it("공부 주제(만든 프로그램): 전에 만든 이름을 재료로 주고, 고른 것을 알아본 주제에 남긴다. 첫마디가 남긴 주제(next)는 안 쓰고 그대로 둔다", async () => {
+    h.kv.set("neko_mind", JSON.stringify({ v: 1, notes: [], topics: [], next: { topic: "고양이 수염", at: "2026-12-01T00:00:00.000Z" } }));
+    h.reply = { pick: "빛 산란 계산", why: "", field: "그래픽스" };
+    expect(await chooseStudyTopic(MEMS, ["물결 흉내", "", "별자리 잇기"])).toBe("빛 산란 계산");
+    expect(h.sent).toContain("전에 만든 프로그램(겹치지 않게):\\n- 물결 흉내\\n- 별자리 잇기");
+    expect(h.sent).toContain("작은 프로그램으로 만들어 볼 알고리즘·기술 하나");
+    const m = await loadMind();
+    expect(m.topics.map((t) => [t.topic, t.field])).toEqual([["빛 산란 계산", "그래픽스"]]);
+    expect(m.next?.topic).toBe("고양이 수염");
+  });
+
+  it("공부 주제에 사용자 사실이 섞이면 null(하위 에이전트가 스스로 고른다), 사용자 사실은 재료에 없다", async () => {
+    h.reply = { pick: "김하린 동생 선물", why: "" };
+    expect(await chooseStudyTopic(MEMS, [])).toBeNull();
+    expect(h.kv.get("neko_mind")).toBeUndefined();
+    expect(h.sent).not.toContain("김하린");
   });
 
   it("다음에 궁금한 것은 노트로, 사실이 섞이면 버린다. 설정에서 하나씩 지운다", async () => {

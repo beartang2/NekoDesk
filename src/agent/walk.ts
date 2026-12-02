@@ -8,20 +8,22 @@ import { josa } from "../lib/hangul";
 import { timeZone } from "../lib/time";
 import type { Memory, OpenAiToolSchema, ToolName } from "./types";
 import { validateShape, type GiftShape } from "../neko/engine/gift-shape";
-import { useNekoGifts } from "../neko/gifts";
+import { programGifts, PROGRAM_MAX, useNekoGifts, type GiftProgram } from "../neko/gifts";
 import { drawGift, type DrawnGift } from "./gift-draw";
 import { isPlayableWord, roParticle } from "../lib/hangul";
 import { drawFurniture, type DrawnFurniture } from "./furniture-draw";
 import { heartLines, heartNow, loadHeart } from "./neko-heart";
-import { ACT_LABEL, chooseAmong, chooseWalkTopic, currentLean, noteWonder, touchMemories } from "./neko-mind";
+import { ACT_LABEL, chooseAmong, chooseStudyTopic, chooseWalkTopic, currentLean, noteWonder, touchMemories } from "./neko-mind";
 import { useNekoFurniture } from "../neko/furniture";
 import { todayLine } from "../neko/specialDays";
 import { afterGift, loadBias, pickPlace, planGift, updateBias, type GiftSize } from "./gift-bias";
 import { nekoConfidence } from "../neko/confidence";
 import { useNekoNeeds } from "../neko/director/needsStore";
+import { IS_PHONE } from "../lib/platform";
+import { isClaudeActive } from "../stores/settingsStore";
 
 /** 산책에서 가져올 수 있는 선물 종류. */
-export type GiftKind = "trinket" | "place" | "weather" | "link" | "memory" | "drawing" | "game" | "furniture";
+export type GiftKind = "trinket" | "place" | "weather" | "link" | "memory" | "drawing" | "game" | "furniture" | "program";
 
 export interface WalkGift {
   kind: GiftKind;
@@ -94,6 +96,8 @@ const GIFTS: Record<GiftKind, { label: string; hint: string }> = {
   // 같이 정한다(0.1.28 자유 가구, docs/neko-furniture-free.md). 일주일 제한은 없앴다 — 산책 10번에 1번쯤으로 모인다(gift-bias)
   // 못 봤으면 이름을 비운다 — 그러면 가구를 안 만들고 선물 없이 일지만 남긴다(무게도 안 줄어 다음 산책에 다시 기회가 온다)
   furniture: { label: "가구", hint: "산책하다 본 가구(고양이가 올라가거나 들어가 놀 만한 것). 선물 이름은 그 가구 이름. 이번엔 못 봤으면 선물 이름을 비워" },
+  // 만든 프로그램(docs/neko-program-gift.md): 맥에서만, 고르면 공부 산책이 된다. 선물함 '실험' 탭에 들어간다
+  program: { label: "만든 프로그램", hint: "알고리즘·기술 하나를 논문·원자료로 공부해서 만든 작은 프로그램. 선물 이름은 그 프로그램 이름" },
 };
 /** 물건 선물(주운 것·기념품)의 크기 뜻 — gift-draw 의 gift_size 와 같은 기준, 예시 물건 없이 */
 const SIZE_DESC: Record<GiftSize, string> = {
@@ -106,6 +110,12 @@ const SIZE_DESC: Record<GiftSize, string> = {
 // 아무 주소나 여는 web.scrape 와 기억을 꺼내는 memory.search 는 뺀다 — 지켜보는 사람이 없는 동안 남의 페이지에
 // 심긴 지시를 따라 기억을 바깥 주소로 실어 보낼 길이 된다. 검색어는 검색 엔진으로만 간다.
 const WALK_TOOLS: ToolName[] = ["web.search", "weather.get"];
+/**
+ * 공부 산책의 자료 읽기(docs/neko-program-gift.md §3.3): web.scrape 를 여기서만 연다. 이 하위 에이전트에는 주제(leaksFact 통과)와 공부
+ * 원칙만 가고 기억·성격 글·장소가 없어, 남의 페이지에 심긴 지시가 무언가를 실어 보내려 해도 실을 사용자 정보가 없다. 읽기는 4번까지
+ */
+const STUDY_TOOLS: ToolName[] = ["web.search", "web.scrape"];
+const STUDY_READS = 4;
 
 const HISTORY_KEY = "neko_gift_history";
 interface GiftHistory {
@@ -115,6 +125,17 @@ interface GiftHistory {
   drawnOn?: string;
   /** 최근 선물과 날짜(생각하기 재료, 0.1.20). 옛 기록엔 없다 */
   log?: { kind: GiftKind; day: string }[];
+  /** 프로그램은 하루 하나(이 기기 날짜). 기기마다 따로 센다 */
+  programOn?: string;
+}
+
+/**
+ * 만든 프로그램을 줄 수 있나(docs/neko-program-gift.md §2): 맥(폰은 보기만 — 사용자 2026-12-02)·Claude 프로필·오늘 안 만듦·실험 탭
+ * 상한(30) 아래·워커와 OffscreenCanvas 가 있음
+ */
+export function programReady(history: Pick<GiftHistory, "programOn"> | null, today: string, programs: number): boolean {
+  return !IS_PHONE && isClaudeActive() && history?.programOn !== today && programs < PROGRAM_MAX
+    && typeof Worker !== "undefined" && typeof OffscreenCanvas !== "undefined";
 }
 
 /** 구조화 답을 툴 호출로 받는다 — Claude 가 낸 인자는 tool-calls 가 이미 JSON 으로 풀어 준다. */
@@ -182,6 +203,11 @@ interface Gathered {
   size?: GiftSize;
   /** 선물함·가구 탭에 넣을 id — 사용자 반응을 그 종류·크기 선호에 센다(gift-bias origin) */
   id?: string;
+  /** 확인을 통과한 프로그램과 그 이름(공부 산책) */
+  program?: GiftProgram;
+  programTitle?: string;
+  /** 공부 산책이 실패해 읽을거리로 줄 때 그 주소(읽어 온 첫 출처) */
+  url?: string;
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -260,6 +286,10 @@ export function startWalkBrain(ctx: WalkCtx): WalkBrain {
       }
       // 물어온 가구는 선물함이 아니라 가구 탭으로(설명과 함께) — 자유 가구: 모델이 그린 모양과 검사를 거친 쓰임새. 못 그렸거나 가구라
       // 하기엔 너무 낮으면 선물함으로(보고 글은 이미 나갔으니 어딘가엔 남긴다)
+      // 만든 프로그램은 선물함 '실험' 탭으로(무대 물건이 아니다)
+      if (gift && g.kind === "program" && g.program) {
+        try { useNekoGifts.getState().add({ id: g.id, title: gift.title, body: gift.body, shape: undefined, program: g.program }); } catch { /* 선물함이 안 돼도 보고는 한다 */ }
+      }
       if (gift && g.kind === "furniture" && g.report) {
         const found = new Date().toLocaleDateString("en-CA", { timeZone: timeZone() });
         void (g.furnishing ?? Promise.resolve(null)).catch(() => null).then((d) => {
@@ -296,59 +326,103 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
   if (signal.aborted) return;
   const mood = section("나가기 전 네 상태(참고만 — 딴 데로 새도 돼)", before ? beforeText(before, vibe) : "");
 
-  // 0. 생각하기(docs/neko-mind.md §6.1): 네코가 노트·알아본 주제(횟수·날짜)·기억을 보고 이번 주제를 고른다. 하위 에이전트에는
-  //    그 한 줄만 간다(사용자 기억은 안 간다 — 사용자 사실이 섞인 주제는 버린다). 안 되면 지금처럼 하위 에이전트가 스스로 고른다
-  const topic = await chooseWalkTopic(memories, signal, ctx.places.slice(0, 5).map((p) => p.name)).catch(() => null);
-  if (signal.aborted) return;
-
-  // 1. 스스로 알아보기 — 격리된 하위 에이전트. 과정은 버리고 요약만 받는다.
-  const task = [
-    `너는 사용자가 쉬는 동안 산책 나온 고양이 ${name}.`,
-    section("지나온 곳", places),
-    section("네 성격과 말투", me),
-    mood,
-    // 지난 산책에서 오래 기억해 둔 것 — 같은 주제를 또 파지 않게.
-    section("전에 산책하며 알아본 것", memories.filter((m) => m.kind === "neko").slice(0, 5).map((m) => `- ${m.content}`).join("\n")),
-    topic
-      ? `이번엔 '${topic}'${josa(topic, "이/가").slice(topic.length)} 궁금해서 나왔어. 그걸 검색해 알아보고, 알게 된 걸 출처와 함께 짧게 알려줘. 건넬 만한 읽을거리가 있으면 그 URL 도 남겨.`
-      : "지금 네가 궁금한 걸 하나 골라 검색해 알아보고, 알게 된 걸 출처와 함께 짧게 알려줘. 건넬 만한 읽을거리가 있으면 그 URL 도 남겨.",
-  ].filter(Boolean).join("\n\n");
-  g.findings = await runSubagent(task, signal, WALK_TOOLS).catch(() => "");
-  if (signal.aborted) return;
-
-  // 2. 선물 — 무게는 코드, 마지막 선택은 네코(docs/neko-gifts.md §0). 코드가 쌓인 몫·선호·게이지·자신감으로 후보 2~3개와 크기를
-  //    뽑고, 네코가 기억·생각·게이지를 보고 그중 하나를 고른다(생각하기, docs/neko-mind.md §6.2). 안 되면 먼저 뽑힌 후보.
-  //    재료는 코드가 마련한다. 모델은 글만 쓴다.
+  // 0. 선물 후보 — 출발 때 뽑는다(docs/neko-program-gift.md §1.1). 무게는 코드, 마지막 선택은 네코(docs/neko-gifts.md §0): 코드가 쌓인
+  //    몫·선호·게이지·자신감으로 후보 2~3개와 크기를 뽑고, 네코가 기억·생각·게이지를 보고 그중 하나를 고른다(docs/neko-mind.md §6.2).
+  //    읽을거리는 조사에 URL 이 있어야 줄 수 있는데 출발 때는 있다고 치고 뽑는다(조사 뒤에 없으면 뺀다). 후보에 만든 프로그램이 있으면
+  //    공부할지를 나가기 전에 알아야 해서 고르기를 출발 때로 당긴다 — 모델 호출 수는 같다
   const today = new Date().toLocaleDateString("en-CA", { timeZone: timeZone() });
   const imageGen = useSettingsStore.getState().imageGen;
+  await useNekoGifts.getState().load().catch(() => {});
+  const programs = programGifts(useNekoGifts.getState().gifts);
   const available: Record<GiftKind, boolean> = {
     trinket: true,
     game: true,
     place: ctx.places.length > 0,
     weather: ctx.here !== null,
-    link: /https?:\/\//.test(g.findings),
+    link: true,
     memory: userMems.length > 0,
     drawing: imageGen.provider !== "off" && history?.drawnOn !== today,
     furniture: true,
+    program: programReady(history, today, programs.length),
   };
   const bias = await loadBias();
   const needs = useNekoNeeds.getState().needs;
   const confidence = nekoConfidence();
   const rand = ctx.rand ?? Math.random;
   const plan = planGift(bias, available, { energy: needs.energy, curiosity: needs.curiosity, affection: needs.affection, confidence }, rand);
-  const choices = plan.candidates.map((k) => ({ key: k, label: GIFTS[k].label, hint: GIFTS[k].hint }));
   const log = (history?.log ?? []).map((l) => `- ${l.day} ${GIFTS[l.kind]?.label ?? l.kind}`).join("\n");
   const lean = currentLean();
-  const chosen = choices.length < 2 ? null : (await chooseAmong("이번 산책에서 사용자에게 가져갈 선물 종류", choices, [
-    section("최근 가져간 선물", log),
-    section("이번에 알아본 것", g.findings.slice(0, 600)),
-    // 생각(쉴 때 정한 요즘 기울기)과 놀이 게이지 — 기억·노트·기운·호기심·애정은 생각하기 재료에 이미 있다
-    section("요즘 하고 싶은 혼자 놀기", (lean?.like ?? []).map((k) => ACT_LABEL[k] ?? k).join(", ")),
-    section("요즘 좀 질린 혼자 놀기", (lean?.tired ?? []).map((k) => ACT_LABEL[k] ?? k).join(", ")),
-    Number.isFinite(ctx.before?.play) ? `놀이 게이지: ${Math.round(ctx.before!.play!)} (0–100, 낮을수록 심심)` : "",
-  ], memories, signal).catch(() => null)) as GiftKind | null;
-  if (signal.aborted) return;
-  g.kind = chosen && plan.candidates.includes(chosen) ? chosen : plan.candidates[0];
+  const choose = async (cands: GiftKind[], findings: string): Promise<GiftKind | null> => {
+    if (cands.length < 2) return null;
+    const c = await chooseAmong("이번 산책에서 사용자에게 가져갈 선물 종류", cands.map((k) => ({ key: k, label: GIFTS[k].label, hint: GIFTS[k].hint })), [
+      section("최근 가져간 선물", log),
+      section("이번에 알아본 것", findings.slice(0, 600)),
+      // 생각(쉴 때 정한 요즘 기울기)과 놀이 게이지 — 기억·노트·기운·호기심·애정은 생각하기 재료에 이미 있다
+      section("요즘 하고 싶은 혼자 놀기", (lean?.like ?? []).map((k) => ACT_LABEL[k] ?? k).join(", ")),
+      section("요즘 좀 질린 혼자 놀기", (lean?.tired ?? []).map((k) => ACT_LABEL[k] ?? k).join(", ")),
+      Number.isFinite(ctx.before?.play) ? `놀이 게이지: ${Math.round(ctx.before!.play!)} (0–100, 낮을수록 심심)` : "",
+    ], memories, signal).catch(() => null);
+    return c && cands.includes(c as GiftKind) ? (c as GiftKind) : null;
+  };
+  let picked: GiftKind | null = null;
+  if (plan.candidates.includes("program")) {
+    picked = (await choose(plan.candidates, "")) ?? plan.candidates[0];
+    if (signal.aborted) return;
+  }
+
+  if (picked === "program") {
+    // 공부 산책(docs/neko-program-gift.md §3·§5): 주제 → 자료 읽기(web.scrape, 사용자 것 없는 하위 에이전트) → 만들기·확인·고치기 한 번.
+    // 실패하면 읽은 출처 하나를 읽을거리로(§5.3). 끊기면(사용자가 말을 검) 그때까지 확인을 통과한 것만 — 없으면 선물 없이 일지만(몫은 그대로)
+    const mk = await import("./program-make");
+    const made = programs.flatMap((x) => [x.title, x.program?.topic ?? ""]).filter(Boolean);
+    const topic = await chooseStudyTopic(memories, made, signal).catch(() => null);
+    if (signal.aborted) return;
+    const read: { url: string; title: string }[] = [];
+    g.findings = (await runSubagent(mk.studyTask(topic), signal, STUDY_TOOLS, { maxReads: STUDY_READS, onRead: (p) => read.push(p) }).catch(() => "")).slice(0, mk.NOTES_MAX);
+    if (signal.aborted) return;
+    const r = await mk.makeProgram({ topic: topic ?? "", notes: g.findings, read, made }, signal).catch((e) => ({ ok: false as const, why: String(e) }));
+    if (signal.aborted) return;
+    if (r.ok) {
+      g.kind = "program";
+      g.program = r.program;
+      g.programTitle = r.title;
+      g.id = crypto.randomUUID();
+      g.material = [`만든 프로그램: ${r.title}`, `무엇: ${r.program.about}`, r.program.how ? `조작: ${r.program.how}` : ""].filter(Boolean).join("\n");
+    } else {
+      console.info(`[program] ${r.why} — 읽을거리로`);
+      const first = read[0];
+      g.kind = first || /https?:\/\//.test(g.findings) ? "link" : "trinket";
+      if (first) { g.url = first.url; g.material = `읽을거리: ${first.title ? `${first.title} — ` : ""}${first.url}`; }
+    }
+  } else {
+    // 1. 생각하기(docs/neko-mind.md §6.1): 네코가 노트·알아본 주제(횟수·날짜)·기억을 보고 이번 주제를 고른다. 하위 에이전트에는
+    //    그 한 줄만 간다(사용자 기억은 안 간다 — 사용자 사실이 섞인 주제는 버린다). 안 되면 지금처럼 하위 에이전트가 스스로 고른다
+    const topic = await chooseWalkTopic(memories, signal, ctx.places.slice(0, 5).map((p) => p.name)).catch(() => null);
+    if (signal.aborted) return;
+
+    // 2. 스스로 알아보기 — 격리된 하위 에이전트. 과정은 버리고 요약만 받는다.
+    const task = [
+      `너는 사용자가 쉬는 동안 산책 나온 고양이 ${name}.`,
+      section("지나온 곳", places),
+      section("네 성격과 말투", me),
+      mood,
+      // 지난 산책에서 오래 기억해 둔 것 — 같은 주제를 또 파지 않게.
+      section("전에 산책하며 알아본 것", memories.filter((m) => m.kind === "neko").slice(0, 5).map((m) => `- ${m.content}`).join("\n")),
+      topic
+        ? `이번엔 '${topic}'${josa(topic, "이/가").slice(topic.length)} 궁금해서 나왔어. 그걸 검색해 알아보고, 알게 된 걸 출처와 함께 짧게 알려줘. 건넬 만한 읽을거리가 있으면 그 URL 도 남겨.`
+        : "지금 네가 궁금한 걸 하나 골라 검색해 알아보고, 알게 된 걸 출처와 함께 짧게 알려줘. 건넬 만한 읽을거리가 있으면 그 URL 도 남겨.",
+    ].filter(Boolean).join("\n\n");
+    g.findings = await runSubagent(task, signal, WALK_TOOLS).catch(() => "");
+    if (signal.aborted) return;
+
+    // 3. 선물 종류: 출발 때 골랐으면 그대로(읽을거리인데 URL 이 없으면 다음 후보), 아니면 지금 고른다. 재료는 코드가 마련한다
+    available.link = /https?:\/\//.test(g.findings);
+    const cands = plan.candidates.filter((k) => k !== "program" && available[k]);
+    if (picked && !available[picked]) picked = cands[0] ?? null;
+    if (!picked) picked = (await choose(cands, g.findings)) ?? cands[0] ?? "trinket";
+    if (signal.aborted) return;
+    g.kind = picked;
+  }
   const objectGift = () => g.kind === "trinket" || g.kind === "place";
   const placeLine = (p: MapPlace) => `${p.name} (${p.category.replace(/^MKPOICategory/, "")})`;
   try {
@@ -358,7 +432,7 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
     } else if (g.kind === "trinket") {
       // 실제로 지나온 곳 하나와 최근 주워 온 물건 이름(겹치지 않게) — 재료가 비면 모델이 철에 가장 흔한 것으로 간다
       const at = ctx.places.length ? pick(ctx.places) : null;
-      const recent = [...useNekoGifts.getState().gifts].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6).map((x) => x.title).filter(Boolean);
+      const recent = useNekoGifts.getState().gifts.filter((x) => !x.program).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6).map((x) => x.title).filter(Boolean);
       g.material = [
         at ? `주운 곳: ${placeLine(at)}` : "",
         recent.length ? `최근 주워 온 것(겹치지 않게): ${recent.join(", ")}` : "",
@@ -390,6 +464,7 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
       .set(HISTORY_KEY, JSON.stringify({
         recent: [...(history?.recent ?? []), g.kind].slice(-5),
         drawnOn: g.kind === "drawing" ? today : history?.drawnOn,
+        programOn: g.kind === "program" ? today : history?.programOn,
         log: [...(history?.log ?? []), { kind: g.kind, day: today }].slice(-10),
       } satisfies GiftHistory))
       .catch(() => {});
@@ -483,15 +558,19 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
 function compose(g: Gathered): WalkReport {
   const r = g.report;
   // 가구는 이름이 있어야(봤다고 했어야) 선물이다 — 못 봤거나 보고 전에 끊기면 선물 없이 일지만(가구 탭에도 안 들어간다)
+  // 만든 프로그램은 확인을 통과했으면 보고가 없어도(서둘러 돌아옴) 선물이다 — 이름·글이 없으면 프로그램 이름·설명. 이름엔 첫 출처 링크
+  const prog = g.kind === "program" ? g.program : undefined;
   const gift: WalkGift | null =
-    g.kind === "furniture" && !r?.gift_title
+    prog
+      ? { kind: "program", title: r?.gift_title || g.programTitle || GIFTS.program.label, body: r?.gift_body || prog.about, ...(prog.sources[0] ? { url: prog.sources[0].url } : {}) }
+      : g.kind === "program" || (g.kind === "furniture" && !r?.gift_title)
       ? null
       : r && (g.kind !== "drawing" || g.file)
       ? {
           kind: g.kind,
           title: r.gift_title || GIFTS[g.kind].label,
           body: r.gift_body || g.material,
-          ...(r.gift_url ? { url: r.gift_url } : {}),
+          ...(r.gift_url || g.url ? { url: r.gift_url || g.url } : {}),
           ...(g.file ? { file: g.file } : {}),
           ...(g.place ? { place: g.place } : {}),
           ...(g.kind === "trinket" || g.kind === "place"
@@ -499,14 +578,16 @@ function compose(g: Gathered): WalkReport {
             : {}),
         }
       : g.material
-        ? { kind: g.kind, title: GIFTS[g.kind].label, body: g.material, ...(g.place ? { place: g.place } : {}) }
+        ? { kind: g.kind, title: GIFTS[g.kind].label, body: g.material, ...(g.place ? { place: g.place } : {}), ...(g.url ? { url: g.url } : {}) }
         : null;
 
   const diary = r?.diary || (g.findings ? "급하게 돌아왔어. 알아본 건 물어보면 얘기해 줄게." : "산책 다녀왔어.");
   const giftText = gift
     ? `\n\n**선물: ${gift.url ? `[${gift.title}](${gift.url})` : gift.title}**\n${gift.body}` +
       (gift.file ? `\n(임시 보관함에 넣어 뒀어: ${gift.file})` : "") +
-      (gift.kind === "furniture" && g.furnished ? "\n(가구 탭에 넣어 뒀어)" : "")
+      (gift.kind === "furniture" && g.furnished ? "\n(가구 탭에 넣어 뒀어)" : "") +
+      // 맥에서 이 메시지(meta.program)만 누르면 실행 창이 열린다(App). 폰·옛 기록은 글자로만
+      (prog ? "\n([실험 탭에 넣어 뒀어](#program))" : "")
     : "";
   // 끝말잇기 선물: 첫 낱말은 구조로 받아 앱이 보이고, 그 낱말로 게임을 대기로 연다(App — 사용자가 이어 답하면 그대로 판정)
   const word = g.kind === "game" && r?.game_word && isPlayableWord(r.game_word) ? r.game_word : "";
@@ -521,5 +602,6 @@ function compose(g: Gathered): WalkReport {
     prompt: notes ? `${content}\n\n[산책하며 알게 된 것 — 이 대화에서만 기억]\n${notes}` : content,
     gift,
     ...(word ? { offer: { game: "wordchain" as const, word } } : {}),
+    ...(prog && g.id ? { program: { id: g.id } } : {}),
   };
 }
