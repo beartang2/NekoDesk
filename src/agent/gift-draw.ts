@@ -1,6 +1,6 @@
 import { fetchCompletionMessage } from "./llm-client";
 import type { OpenAiToolSchema } from "./types";
-import { GIFT_COLORS, MOVES, drawShape, shapeBounds, validateShape, type GiftShape } from "../neko/engine/gift-shape";
+import { GIFT_COLORS, MAX_PARTS, MOVES, drawShape, shapeBounds, validateShape, type GiftShape } from "../neko/engine/gift-shape";
 import { PLAYS } from "../neko/gifts";
 
 /**
@@ -21,7 +21,7 @@ import { PLAYS } from "../neko/gifts";
 export const GIFT_SHAPE_SCHEMA = {
   type: "object",
   description:
-    "물건 모양. 32칸(가운데 x=0, 바닥 y=0, 위는 음수, 좌우 ±16). 도형 8~20개, 뒤에 적은 게 위에 그려진다. " +
+    "물건 모양. 32칸(가운데 x=0, 바닥 y=0, 위는 음수, 좌우 ±16). 도형 8~28개, 뒤에 적은 게 위에 그려진다. " +
     "입체감·그림자는 앱이 입힌다",
   properties: {
     parts: {
@@ -36,6 +36,7 @@ export const GIFT_SHAPE_SCHEMA = {
           pts: { type: "array", items: { type: "array", items: { type: "number" } }, description: "poly(3~24)·line(2~12) 점 [x,y]" },
           round: { type: "number", description: "poly 꼭짓점 둥글기. 0 이면 뾰족(기본 1.2)" },
           c: { type: "string", enum: GIFT_COLORS },
+          a: { type: "number", description: "비치는 도형에만 적는다. 0.2(많이 비친다)~0.9. 뒤에 있는 도형과 배경이 비쳐 보인다" },
           mv: { type: "string", enum: MOVES, description: "움직이는 도형에만 적는다. spin 축 둘레로 계속 돈다·swing 축에 매달려 좌우로 흔들린다·bob 위아래로 살짝 움직인다. 같은 축의 도형은 같이 움직인다" },
           ax: { type: "number", description: "spin·swing 의 축 x" }, ay: { type: "number", description: "축 y" },
         },
@@ -77,8 +78,14 @@ const FIX_TOOL = {
   type: "function",
   function: {
     name: "gift_shape_fix",
-    description: "고친 물건 모양을 낸다",
-    parameters: { type: "object", properties: { gift_shape: GIFT_SHAPE_SCHEMA }, required: ["gift_shape"] },
+    description: "고친 물건 모양을 내거나, 고칠 데가 없으면 그대로 둔다",
+    parameters: {
+      type: "object",
+      properties: {
+        keep: { type: "boolean", description: "이미 잘 알아보여 고칠 데가 없으면 true 만 낸다. 이때 gift_shape 는 적지 않는다" },
+        gift_shape: GIFT_SHAPE_SCHEMA,
+      },
+    },
   },
 } as OpenAiToolSchema;
 
@@ -93,11 +100,26 @@ export const drawingHow = (size = "- 긴 쪽이 20~28칸이 되게 크게 그리
 ].join("\n");
 const HOW = drawingHow();
 
+/**
+ * 그리기·다시 그리기 호출의 출력 예산: 도형 MAX_PARTS 개(하나에 30~90토큰)에 생각 몫을 더한 만큼. 기본 예산(2048)이면 도형을 다 적기 전에
+ * 잘려 호출이 통째로 실패했다. 이 호출들만 올린다
+ */
+export const DRAW_TOKENS = 6000;
+
+/** 상한(MAX_PARTS)에 걸려 버려진 도형 수. 버려졌으면 로그에 남긴다(예전엔 몇 번 잘렸는지 알 수 없었다) */
+export function partsCut(what: string, raw: unknown): number {
+  const parts = (raw as { parts?: unknown } | null)?.parts, cut = Array.isArray(parts) ? Math.max(0, parts.length - MAX_PARTS) : 0;
+  if (cut) console.warn(`[draw] ${what}: 도형 ${(parts as unknown[]).length}개 중 뒤 ${cut}개가 상한(${MAX_PARTS})에 걸려 버려졌다`);
+  return cut;
+}
+
 export interface DrawnGift {
   /** 검사를 거친 최종 모양 */
   shape: GiftShape;
-  /** 고치기 전 처음 그림(시험 화면에서 견줘 본다). 안 고쳤으면 shape 와 같다 */
+  /** 고치기 전 처음 그림(시험 화면에서 견줘 본다). 안 고쳤으면(모델이 그대로 두기로 했거나 고치기를 못 했으면) shape 와 같은 것 */
   first: GiftShape;
+  /** 상한에 걸려 버려진 도형 수(최종 모양 기준, 없으면 0) */
+  cut: number;
   size?: string;
   play?: string;
 }
@@ -119,7 +141,11 @@ function renderShape(shape: GiftShape, size = 256): string | null {
   }
 }
 
-/** 그린 선물을 보여 주고 알아보기 어려우면 고친 모양을 받는다. 못 하면 null(처음 모양 그대로 쓴다) */
+/**
+ * 그린 선물을 보여 주고 알아보기 어려우면 고친 모양을 받는다. 그대로 둘지는 모델이 고른다(keep) — 예전엔 "그대로 내"라고만 해서 그대로
+ * 두려 해도 전부 다시 적어야 했고, 다시 적다 그림이 달라졌다(사용자: 고치기 전 그림이 더 나은 경우도 있다).
+ * 그대로 두기로 했거나 못 받았으면 null(처음 모양을 손대지 않고 쓴다)
+ */
 async function refineShape(title: string, shape: GiftShape, signal?: AbortSignal): Promise<unknown | null> {
   const url = renderShape(shape);
   if (!url) return null;
@@ -131,18 +157,18 @@ async function refineShape(title: string, shape: GiftShape, signal?: AbortSignal
         content: [
           { type: "text", text:
             `네가 '${title}'(으)로 그린 그림이야. 처음 보는 사람이 바로 '${title}'인 걸 알아볼까? ` +
-            "알아보기 어려운 데(실루엣·특징 선·색·비율)를 고쳐 gift_shape 를 다시 내. 이미 잘 알아보이면 그대로 내.\n\n" +
+            "알아보기 어려운 데(실루엣·특징 선·색·비율)가 있으면 고쳐 gift_shape 를 다시 내. 이미 잘 알아보이면 keep 만 true 로 내.\n\n" +
             `지금 모양: ${JSON.stringify({ parts: shape.parts })}\n\n${HOW}` },
           { type: "image_url", image_url: { url } },
         ],
       },
     ],
-    { tools: [FIX_TOOL] },
+    { tools: [FIX_TOOL], max_tokens: DRAW_TOKENS },
     undefined,
     signal
   ).catch(() => null);
-  const fixed = turn?.toolCalls.find((c) => c.name === "gift_shape_fix")?.params?.gift_shape;
-  return fixed && typeof fixed === "object" ? fixed : null;
+  const p = turn?.toolCalls.find((c) => c.name === "gift_shape_fix")?.params;
+  return p && p.keep !== true && p.gift_shape && typeof p.gift_shape === "object" ? p.gift_shape : null;
 }
 
 /**
@@ -159,7 +185,7 @@ export async function drawGift(title: string, about = "", signal?: AbortSignal):
           .filter(Boolean).join("\n\n"),
       },
     ],
-    { tools: [DRAW_TOOL] },
+    { tools: [DRAW_TOOL], max_tokens: DRAW_TOKENS },
     undefined,
     signal
   ).catch(() => null);
@@ -172,6 +198,7 @@ export async function drawGift(title: string, about = "", signal?: AbortSignal):
   return {
     first,
     shape: fixed ? validateShape({ ...fixed, glow, run }) : first,
+    cut: partsCut(`선물 '${title}'`, fixed ?? p.gift_shape),
     ...(typeof p.gift_size === "string" ? { size: p.gift_size } : {}),
     ...(typeof p.gift_play === "string" ? { play: p.gift_play } : {}),
   };

@@ -5597,7 +5597,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     for (const f of furniture) if (furnHeld(f)) {
       ctx.save();
       if (f.tapT > 0) { ctx.translate(f.x, BASE_Y); ctx.rotate(Math.sin(f.tapT * 18) * 0.05 * f.tapT); ctx.translate(-f.x, -BASE_Y); }
-      FA.drawFurniture(ctx, f.kind, f.x, BASE_Y, S, { on: f.on, spin: f.spin || 0, slotW: f.slotW, accent: f.accent || theme.accent, layer: "all", shape: f.shape, t: motionNow() });
+      // front·inV: 앞 겹을 고양이 위에 또 그리는 동안 비치는 앞 겹 도형은 뒤에서 그만큼 뺀다(furniture-art — 두 번 칠해 덜 비치지 않게)
+      FA.drawFurniture(ctx, f.kind, f.x, BASE_Y, S, { on: f.on, spin: f.spin || 0, slotW: f.slotW, accent: f.accent || theme.accent, layer: "all", shape: f.shape, t: motionNow(), ...(f.inV > 0 ? { inV: f.inV, front: f.usesOn?.find((x) => x.u === "inside")?.front } : {}) });
       ctx.restore();
     }
   }

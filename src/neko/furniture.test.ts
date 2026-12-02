@@ -202,6 +202,22 @@ describe("움직이는 가구(도형의 mv)", () => {
     await s().load();
     expect(s().items.find((f) => f.id === id)!.shape!.parts[3]).toMatchObject({ mv: "spin" });
   });
+  it("비치는 도형(a)이 있으면 저장 kind 는 free.sheer(움직임이 같이 있어도) — 값을 통째로 다시 써도 비침 칸이 남고, 읽으면 자유 가구다", async () => {
+    await s().load();
+    const glass = { v: 1, parts: [...FAN.parts.slice(0, 3), { ...rr(0, -13, 10, 4), a: 0.4 }] };
+    await s().add({ kind: "free", title: "g", shape: glass as never, uses: [], found: "2026-12-02" });
+    await s().add({ kind: "free", title: "gm", shape: { v: 1, parts: [...FAN.parts, { ...rr(0, -13, 10, 4), a: 0.4 }] } as never, uses: [], found: "2026-12-02" });
+    expect(stored().map((f: { kind: string }) => f.kind).sort()).toEqual(["free.sheer", "free.sheer"]);
+    const id = s().items.find((f) => f.title === "g")!.id;
+    await s().place(id, "dock");
+    await s().unplace(id);
+    expect(stored().find((f: { id: string }) => f.id === id).shape.parts[3]).toMatchObject({ a: 0.4 });
+    useNekoFurniture.setState({ items: BASE_FURNITURE, loaded: false });
+    await s().load();
+    const back = s().items.find((f) => f.id === id)!;
+    expect(back.kind).toBe("free");
+    expect(back.shape!.parts[3]).toMatchObject({ a: 0.4 });
+  });
   it("그 kind 로 온 값도 읽을 때 다시 검사한다: 움직임이 다 잘못됐으면 다음에 쓸 때 보통 자유 가구로", async () => {
     db.kv.set("neko_furniture", JSON.stringify({ v: 2, gone: {}, items: [{ id: "walk:x", kind: "free.moving", title: "t", shape: { v: 1, parts: [...FAN.parts.slice(0, 3), { ...rr(14, -15, 6, 1), mv: "nope" }] }, uses: [], place: null, at: 5 }] }));
     await s().load();

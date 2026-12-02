@@ -100,6 +100,18 @@ function moveParts(parts: GiftPart[], k: number, dy: number): GiftPart[] {
     }
   }
 }
+/**
+ * 그린 가구를 통째로 k 배(바닥 가운데 기준) — 고치기 단계가 크기만 바꿀 때 쓴다(furniture-draw). 쓰임새 좌표(모델이 낸 그대로)도 같이 옮긴다.
+ * 판(가로 ±16)을 넘지 않는 만큼만 키운다. 모양은 도형 수·색·순서 그대로다. 검사는 checkFurniture 가 이어서 한다
+ */
+export function scaleFurniture(shape: GiftShape, uses: unknown, k0: number): { shape: GiftShape; uses: unknown; k: number } {
+  const g = grid(shape.parts), reach = Math.max(1, ...g.xs.filter((x) => g.ys.some((y) => g.on(x, y))).map(Math.abs));
+  const k = r2(Math.min(Math.max(Number.isFinite(k0) ? k0 : 1, 0.4), 2.5, HALF / reach));
+  if (k === 1) return { shape, uses, k };
+  const n = (v: unknown) => (num(v) === null ? v : r2((v as number) * k));
+  const use = (u: unknown) => { const r = u as Record<string, unknown>; return u && typeof u === "object" ? { ...r, x0: n(r.x0), x1: n(r.x1), x: n(r.x), y: n(r.y), rim: n(r.rim) } : u; };
+  return { k, shape: { ...shape, parts: moveParts(shape.parts, k, 0) }, uses: Array.isArray(uses) ? uses.map(use) : uses };
+}
 /** 안 움직이는 도형만 */
 const still = (parts: GiftPart[]) => parts.filter((p) => !p.mv);
 
@@ -146,10 +158,10 @@ const perchOk = (g: Grid, r: { x0: number; x1: number; y: number }) => -r.y <= P
  * - 높이는 바깥 면과 같다(바닥에 붙지 않고 1.6 고양이까지 — flatRuns·PERCH_MAX). 방 높이(perchFits)는 그릴 때 본다.
  */
 type Run = { x0: number; x1: number; y: number };
-type PartGrids = { gs: Grid[]; bottoms: (number | null)[]; moving: boolean[] };
+type PartGrids = { gs: Grid[]; bottoms: (number | null)[]; moving: boolean[]; sheer: boolean[] };
 function partGrids(parts: GiftPart[]): PartGrids {
   const gs = parts.map((p) => grid([p]));
-  return { gs, moving: parts.map((p) => !!p.mv), bottoms: gs.map((g) => { const ys = g.ys.filter((y) => g.xs.some((x) => g.on(x, y))); return ys.length ? ys[ys.length - 1] : null; }) };
+  return { gs, moving: parts.map((p) => !!p.mv), sheer: parts.map((p) => p.a !== undefined && p.a < 1), bottoms: gs.map((g) => { const ys = g.ys.filter((y) => g.xs.some((x) => g.on(x, y))); return ys.length ? ys[ys.length - 1] : null; }) };
 }
 /** 도형마다 윗변(그 도형 윗선에서 평평한 구간, 폭 SEAT 이상, 바닥에 붙지 않음). part = 도형 번호. 움직이는 도형의 윗변은 자리가 아니다 */
 const partTops = (pg: PartGrids): (Run & { part: number })[] => pg.gs.flatMap((g, part) => (pg.moving[part] ? [] : flatRuns(g).map((r) => ({ ...r, part }))));
@@ -210,7 +222,9 @@ function perch(g: Grid, gs: Grid, pg: () => PartGrids, raw: Record<string, unkno
 export function seatIfNone<T extends { shape: GiftShape; uses: FurnUse[] }>(c: T | null): T | null {
   if (!c || c.uses.some((u) => u.u === "perch") || c.uses.length >= MAX_USES) return c;
   const pg = partGrids(c.shape.parts);
-  const runs = partTops(pg).filter((r) => innerOk(pg, r))
+  // 비치는 도형(a)의 윗변에는 코드가 자리를 붙이지 않는다: 유리판인지 빛·김인지 코드는 못 가린다 — 빛 위에 앉은 고양이는 깨져 보이고,
+  // 유리판을 놓치면 자리 하나가 덜 생길 뿐이다. 그린 모델이 직접 짚은 자리(checkFurniture)는 비치는 도형이어도 받는다(무엇을 그렸는지 안다)
+  const runs = partTops(pg).filter((r) => !pg.sheer[r.part] && innerOk(pg, r))
     .sort((a, b) => b.y - a.y || b.x1 - b.x0 - (a.x1 - a.x0) || a.x0 - b.x0); // 낮은 것부터, 같은 높이면 넓은 것
   if (!runs.length) return c;
   const low = runs[0], high = runs.filter((r) => r.y === runs[runs.length - 1].y).sort((a, b) => b.x1 - b.x0 - (a.x1 - a.x0) || a.x0 - b.x0)[0];

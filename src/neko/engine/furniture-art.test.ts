@@ -115,3 +115,30 @@ describe("움직이는 빛나는 자유 가구(docs/neko-furniture-free.md §10-
     expect(at).toEqual([]);
   });
 });
+
+describe("비치는 앞 겹(숨는 가구의 입구 앞 도형)", () => {
+  it("앞 겹을 고양이 위에 또 그리는 동안(inV)은 뒤 겹에서 그만큼 빼, 두 번 칠해 덜 비치지 않는다", () => {
+    const rr = (x: number, y: number, w: number, h: number, c: string, o: object = {}) => ({ t: "rrect", x, y, w, h, rad: 1, rot: 0, c, ...o });
+    const shape = validateShape({ parts: [rr(0, -8, 20, 16, "brown"), rr(0, -6, 16, 12, "white", { a: 0.4 })] });
+    const alphas: number[] = [];
+    const state: Record<string, unknown> = { globalAlpha: 1 };
+    const stack: Record<string, unknown>[] = [];
+    const grad = { addColorStop: () => {} };
+    const g = new Proxy(state, {
+      get: (t, k: string) => (k in t ? t[k]
+        : k === "save" ? () => stack.push({ ...t }) : k === "restore" ? () => Object.assign(t, stack.pop())
+        : k === "fill" ? () => alphas.push(+(t.globalAlpha as number).toFixed(3))
+        : k === "createLinearGradient" || k === "createRadialGradient" ? () => grad : k === "getTransform" ? () => ({ a: 1, b: 0 }) : () => {}),
+      set: (t, k: string, v) => { t[k] = v; return true; },
+    }) as unknown as CanvasRenderingContext2D;
+    const draw = (o: object) => { alphas.length = 0; drawFurniture(g, "free", 100, 200, 1, { slotW: 300, shape, shadow: null, ...o }); return alphas.filter((a) => a !== 1); };
+    expect(draw({ layer: "all" })).toEqual([0.4]); // 평소: 한 번, 0.4
+    expect(draw({ layer: "all", front: [1], inV: 1 })).toEqual([0]); // 앞 겹이 다 올라왔다: 뒤에서는 뺀다
+    expect(draw({ layer: "all", front: [1], inV: 0.5 })).toEqual([0.2]);
+    expect(draw({ layer: "all", front: [0], inV: 1 })).toEqual([0.4]); // 안 비치는 앞 겹만이면 그대로
+    state.globalAlpha = 0.5; // 엔진이 앞 겹을 서서히 올린다
+    alphas.length = 0;
+    drawFurniture(g, "free", 100, 200, 1, { slotW: 300, shape, shadow: null, layer: "front", front: [1] });
+    expect(alphas[alphas.length - 1]).toBe(0.2); // 앞 겹: 지금 투명도 × 0.4
+  });
+});

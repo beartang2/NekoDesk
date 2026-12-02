@@ -18,6 +18,9 @@
  * ax·ay = 축(spin·swing). 같은 축을 적은 도형은 같이 움직인다. 적힌 대로가 멈춘 모습이고(썸네일·움직임 줄이기), 시각 t 를 주면 움직인다.
  * 잘못된 mv 는 버리고 도형은 그대로 그린다. 도형 안에 두어 모양과 같이 저장·동기화된다 — 이 칸을 모르는 옛 버전은 멈춘 그림으로 그린다
  *
+ * 비침(도형마다, 선택): a = 0.2~0.9(0.05 단위). 적은 도형은 그만큼만 칠해 뒤의 도형·배경이 비쳐 보인다. 없으면 안 비친다(1 은 적지 않는다).
+ * 모양과 같이 저장·동기화되고, 이 칸을 모르는 옛 버전은 안 비치게 그린다. 가장자리 그림자는 안 비치는 도형에만 둔다(drawShape)
+ *
  * run(모양에 하나, true 만): 혼자 달리는 물건 — 바닥에 놓여 있으면 가끔 짧게 달리다 선다(decor-draw isRunner·runRest·runKick)
  */
 
@@ -35,7 +38,10 @@ export const MOVES = ["spin", "swing", "bob"];
 /** 그림 data URL: png·webp·jpeg base64 만, 길이 상한(긴 변 256px 낙서가 수십 KB) */
 const IMG_SRC = /^data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/]+=*$/;
 export const IMG_MAX = 120_000;
-const MAX_PARTS = 24;
+/** 도형 상한. 넘는 것은 뒤에서부터 버린다(뒤에 적은 게 위라 마무리 도형이 먼저 사라진다) — 그리기 호출이 버린 수를 로그에 남긴다(gift-draw partsCut) */
+export const MAX_PARTS = 40;
+/** 비침(a) 범위: 이보다 옅으면 안 보이고, A_MAX 를 넘으면 안 비치는 것으로 친다(칸을 안 둔다) */
+const A_MIN = 0.2, A_MAX = 0.9;
 const HALF = 16;
 
 const num = (v, lo, hi, dflt) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : dflt);
@@ -88,6 +94,8 @@ export function validateShape(raw) {
       q.mv = p.mv;
       if (p.mv !== "bob") { const b = rawBox(q); q.ax = num(p.ax, -HALF, HALF, (b[0] + b[2]) / 2); q.ay = num(p.ay, -2 * HALF, 0, p.mv === "swing" ? b[1] : (b[1] + b[3]) / 2); }
     }
+    // 비침: 방금 넣은 도형에만, 0.05 단위. 범위 밖(안 비침·숫자 아님)은 칸을 안 둔다
+    if (q && parts.length > kept && typeof p.a === "number" && Number.isFinite(p.a) && p.a <= A_MAX) q.a = Math.round(Math.max(A_MIN, p.a) * 20) / 20;
     kept = parts.length;
   }
   // 너무 작아 안 보이면(다 점·선뿐) 조약돌로
@@ -102,6 +110,8 @@ export function validateShape(raw) {
   return out;
 }
 
+/** 비치는 도형이 하나라도 있나 */
+export const hasSheer = (shape) => !!shape && Array.isArray(shape.parts) && shape.parts.some((p) => p && p.a < 1);
 /** 움직이는 도형이 하나라도 있나 */
 export const hasMotion = (shape) => !!shape && Array.isArray(shape.parts) && shape.parts.some((p) => p && p.mv);
 /**
@@ -254,11 +264,13 @@ function partPath(ctx, p) {
 /** min = 캔버스 1px 이 몇 칸인지: 그보다 가는 선·작은 점은 1px 로 올린다(작게 그리면 1px 이 안 돼 흐릿하게 번졌다) */
 function paintPart(ctx, p, fill, min = 0, t = null) {
   if (p.t === "dot" && p.r < min / 2) p = { ...p, r: min / 2 };
-  const moving = p.mv && t != null;
+  const moving = p.mv && t != null, ga = ctx.globalAlpha;
   if (moving) { ctx.save(); applyMove(ctx, p, t); }
+  if (p.a < 1) ctx.globalAlpha = ga * p.a; // 비치는 도형: 지금 투명도(뿅·앞 겹 서서히)에 곱한다
   partPath(ctx, p);
   if (p.t === "line") { ctx.lineWidth = Math.max(p.w, min); ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = fill; ctx.stroke(); }
   else { ctx.fillStyle = fill; ctx.fill(); }
+  if (p.a < 1) ctx.globalAlpha = ga;
   if (moving) ctx.restore();
 }
 
@@ -309,10 +321,11 @@ export function drawShape(ctx, shape, x, bottom, unit, edge = 0, t = null) {
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
   }
   // 고양이처럼 아주 옅은 그림자로 가장자리만 띄운다(선 없이도 흰 물건이 밝은 바닥에 묻히지 않게).
-  // 실루엣을 먼저 한 번 칠해 그림자를 바깥에만 두고, 도형은 그 위에 그림자 없이 칠한다
+  // 실루엣을 먼저 한 번 칠해 그림자를 바깥에만 두고, 도형은 그 위에 그림자 없이 칠한다.
+  // 비치는 도형은 실루엣을 안 깐다 — 깔면 회색 밑칠과 그림자가 비쳐 탁해진다(가장자리 그림자는 안 비치는 도형에만)
   if (edge > 0) {
     ctx.save(); ctx.shadowColor = "rgba(40, 28, 48, 0.32)"; ctx.shadowBlur = edge;
-    for (const p of shape.parts) paintPart(ctx, p, GIFT_PALETTE.gray, min, t);
+    for (const p of shape.parts) if (!(p.a < 1)) paintPart(ctx, p, GIFT_PALETTE.gray, min, t);
     ctx.restore();
   }
   for (const p of shape.parts) {
