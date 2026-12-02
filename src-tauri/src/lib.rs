@@ -302,6 +302,14 @@ fn same_size(a: [f64; 2], b: [f64; 2]) -> bool {
     (a[0] - b[0]).abs() < 0.5 && (a[1] - b[1]).abs() < 0.5
 }
 
+/// 화면이 바뀐 뒤 놓기를 기다리는 동안(moving) 크기가 달라졌다 — 새 moving 표시(None 이면 기다리는 중이 아니라 그대로).
+/// 마우스가 눌린 채면 놓은 뒤 되돌린다: 제목 막대를 끄는 동안엔 사용자가 크기를 못 바꾸니 AppKit 쪽이 바꾼 것이다.
+/// 가장자리를 끌어 늘리는 중(live)이거나 놓은 뒤에 바뀐 것(가장자리에 붙이기·확대 버튼)은 사용자가 한 일이라 따라간다
+#[cfg(desktop)]
+fn mark_resize_while_moving(moving: Option<bool>, pressed: bool, live: bool) -> Option<bool> {
+    moving.map(|_| pressed && !live)
+}
+
 /// 메인 창이 마지막으로 보인 화면과 그때의 틀 크기
 #[cfg(target_os = "macos")]
 struct MainSeen {
@@ -310,8 +318,13 @@ struct MainSeen {
     scale: f64,
     /// 지킬 틀 크기(pt). 같은 화면에서 바뀐 크기는 사용자가 한 일(끌어 늘리기·확대 버튼·가장자리에 붙이기)이라 따라간다
     size: [f64; 2],
-    /// 화면이 바뀌어 마우스를 놓기를 기다리는 중. true 면 바뀌는 바로 그때 크기도 달라졌다 — 놓은 뒤 size 로 되돌린다
+    /// 마지막 이벤트 때의 틀 크기. 놓기를 기다리는 동안엔 size 를 지키니 크기가 바뀌었는지는 이것과 견준다
+    last: [f64; 2],
+    /// 화면이 바뀌어 마우스를 놓기를 기다리는 중. true 면 바뀌는 그때나 끄는 동안 크기가 달라졌다 — 놓은 뒤 size 로 되돌린다
+    /// (mark_resize_while_moving)
     moving: Option<bool>,
+    /// 놓기를 기다리는 동안 크기가 바뀐 횟수와 마지막 변화(로그 한 줄). 첫 변화는 바로, 둘 이상이면 마지막을 놓은 뒤 남긴다
+    drag_resizes: (u32, String),
     /// 놓은 뒤 맞춘 때. 그 직후에 크기가 또 바뀌면 로그에 남긴다(원인 찾기)
     settled: Option<std::time::Instant>,
 }
@@ -359,24 +372,46 @@ fn watch_main_screen(window: &tauri::Window) {
     let size = [frame[2], frame[3]];
     let Ok(mut seen) = MAIN_SEEN.lock() else { return };
     let Some(was) = seen.as_mut() else {
-        *seen = Some(MainSeen { screen, scale, size, moving: None, settled: None });
+        *seen = Some(MainSeen { screen, scale, size, last: size, moving: None, drag_resizes: (0, String::new()), settled: None });
         return;
     };
+    let live = || {
+        let b: Bool = unsafe { msg_send![ns as *mut AnyObject, inLiveResize] };
+        b.as_bool()
+    };
     if was.screen == screen && was.scale == scale {
-        if was.moving.is_none() && !same_size(was.size, size) {
-            if was.settled.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(3)) {
-                let live: Bool = unsafe { msg_send![ns as *mut AnyObject, inLiveResize] };
-                log::info!(
-                    target: "window",
-                    "화면을 옮기고 놓은 직후 크기가 바뀜: {:.0}×{:.0} → {:.0}×{:.0}(끌어 늘리는 중: {}, 마우스 눌림: {})",
-                    was.size[0], was.size[1], size[0], size[1], live.as_bool(), unsafe { CGEventSourceButtonState(0, 0) }
+        if !same_size(was.last, size) {
+            let (live, pressed) = (live(), unsafe { CGEventSourceButtonState(0, 0) });
+            if was.moving.is_some() {
+                // 화면을 옮기는 중에 크기가 바뀌었다 — 누가 줄이는지 아직 모른다(원인 찾기)
+                was.moving = mark_resize_while_moving(was.moving, pressed, live);
+                let line = format!(
+                    "끄는 중 크기 바뀜: {:.0}×{:.0} → {:.0}×{:.0}@{}배(끌어 늘리는 중: {live}, 마우스 눌림: {pressed}){}",
+                    was.last[0], was.last[1], size[0], size[1], scale,
+                    if was.moving == Some(true) { " — 놓으면 되돌린다" } else { "" }
                 );
+                was.drag_resizes.0 += 1;
+                if was.drag_resizes.0 == 1 {
+                    log::info!(target: "window", "{line}");
+                }
+                was.drag_resizes.1 = line;
+            } else {
+                if was.settled.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(3)) {
+                    log::info!(
+                        target: "window",
+                        "화면을 옮기고 놓은 직후 크기가 바뀜: {:.0}×{:.0} → {:.0}×{:.0}(끌어 늘리는 중: {live}, 마우스 눌림: {pressed})",
+                        was.size[0], was.size[1], size[0], size[1]
+                    );
+                }
+                was.size = size;
             }
-            was.size = size;
         }
+        was.last = size;
         return;
     }
-    let shrunk = !same_size(was.size, size);
+    // 가장자리를 끌어 늘려 화면이 바뀐 것이면 사용자가 바꾼 크기다
+    let shrunk = !same_size(was.size, size) && !live();
+    was.last = size;
     log::info!(
         target: "window",
         "화면 바뀜: {:.0}×{:.0}@{}배 → {:.0}×{:.0}@{}배, 창 {:.0}×{:.0} → {:.0}×{:.0}{}",
@@ -412,6 +447,10 @@ unsafe fn settle_on_screen(window: *mut objc2::runtime::AnyObject) {
         let Ok(mut seen) = MAIN_SEEN.lock() else { return };
         let Some(was) = seen.as_mut() else { return };
         let Some(shrunk) = was.moving.take() else { return };
+        let (n, last) = std::mem::take(&mut was.drag_resizes);
+        if n > 1 {
+            log::info!(target: "window", "끄는 중 크기 바뀜 {n}번, 마지막: {last}");
+        }
         (if shrunk { was.size } else { [frame[2], frame[3]] }, shrunk)
     };
     let to = refit_on_screen(frame, keep, visible);
@@ -429,6 +468,7 @@ unsafe fn settle_on_screen(window: *mut objc2::runtime::AnyObject) {
     if let Ok(mut seen) = MAIN_SEEN.lock() {
         if let Some(was) = seen.as_mut() {
             was.size = [now.size.width, now.size.height];
+            was.last = was.size;
             was.settled = Some(std::time::Instant::now());
         }
     }
@@ -2687,6 +2727,25 @@ mod window_min_tests {
         assert_eq!(refit_on_screen([100.0, 0.0, 2000.0, 1200.0], [2000.0, 1200.0], small), small);
         assert!(same_size([1000.0, 678.0], [1000.2, 678.0]));
         assert!(!same_size([1000.0, 678.0], [999.0, 678.0]));
+    }
+
+    /// 화면이 바뀔 땐 그대로였다가 끄는 중에 최소 크기로 접혔다(2배 → 1배, 로그 2026-12-02) — 놓은 뒤 되돌린다.
+    /// 놓은 뒤 바뀐 것과 가장자리를 끌어 늘린 것은 따라간다
+    #[test]
+    fn a_resize_while_dragging_to_another_screen_is_undone() {
+        use super::{mark_resize_while_moving as mark, refit_on_screen};
+        // 기다리는 중이 아니면 아무 표시도 안 한다(같은 화면의 크기 변화는 따라간다)
+        assert_eq!(mark(None, true, false), None);
+        // 바뀌는 순간 크기는 그대로(Some(false)) → 마우스가 눌린 채 720×722 로 줄었다 → 되돌린다
+        let moving = mark(Some(false), true, false);
+        assert_eq!(moving, Some(true));
+        // 1000×722 이던 창, 1배 화면(작업 영역 1920×1050)에서 왼쪽 위 그대로 되돌린다
+        let visible = [1710.0, 0.0, 1920.0, 1050.0];
+        assert_eq!(refit_on_screen([1900.0, 300.0, 720.0, 722.0], [1000.0, 722.0], visible), [1900.0, 300.0, 1000.0, 722.0]);
+        // 놓은 뒤(가장자리에 붙이기·확대 버튼) 바뀌었으면 그 크기를 따라간다
+        assert_eq!(mark(moving, false, false), Some(false));
+        // 가장자리를 끌어 늘리는 중이면 사용자가 한 일
+        assert_eq!(mark(Some(false), true, true), Some(false));
     }
 
     /// 화면(window_boot_done)과 대비 규칙이 겹쳐도 부팅 창은 한 번만 키운다
