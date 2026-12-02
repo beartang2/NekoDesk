@@ -92,6 +92,8 @@ export interface ChatMessage {
   model?: string;
   /** 산책 선물로 네코가 꺼낸 끝말잇기 첫 낱말(lib/wordchainOffer). 사용자가 이어 답하면 그 낱말로 게임이 이어진다 */
   offer?: WordchainOffer;
+  /** 산책 선물로 네코가 만든 프로그램(선물 id). 일지 글의 (#program) 링크가 맥에서 그 실행 창을 연다(neko/ProgramLink) */
+  program?: string;
   /** 모델이 아니라 앱이 쓴 칸(산책 일지·아침 브리핑·끝말잇기)의 이름. 모델에게만 출처를 붙인다(buildHistory appRecordOf) */
   byApp?: string;
 }
@@ -196,6 +198,7 @@ export interface MessageMeta {
   compacted?: boolean;
   model?: string;
   offer?: WordchainOffer;
+  program?: string;
   byApp?: string;
   /** 이 답을 받을 때 대화가 쓴 컨텍스트 토큰 수. 대화와 함께 동기화돼 다른 기기의 밥 게이지(남은 컨텍스트)도 같은 값이 된다 */
   contextTokens?: number;
@@ -234,6 +237,7 @@ export function serializeMeta(meta: MessageMeta): string | undefined {
     ...(meta.compacted ? { compacted: true } : {}),
     ...(meta.model ? { model: meta.model } : {}),
     ...(meta.offer ? { offer: meta.offer } : {}),
+    ...(meta.program ? { program: meta.program } : {}),
     ...(meta.byApp ? { byApp: meta.byApp } : {}),
     ...(meta.contextTokens ? { contextTokens: meta.contextTokens } : {}),
   };

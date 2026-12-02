@@ -12,7 +12,7 @@ export const MD_PLUGINS: Options["remarkPlugins"] = [[remarkGfm, { singleTilde: 
 export const isLocalImage = (src: unknown): src is string => typeof src === "string" && /^(data:image\/|blob:)/i.test(src.trim());
 
 /** 링크: 앱 창 안에서 열지 않고 기본 브라우저로(http·https 만, Rust 가 다시 확인한다) */
-function ExternalLink({ href, children }: { href?: string; children?: React.ReactNode }) {
+export function ExternalLink({ href, children }: { href?: string; children?: React.ReactNode }) {
   return (
     <a
       href={href}

@@ -1385,13 +1385,15 @@ mod commands {
         Ok(())
     }
 
-    /// 설정에서 따로 띄우는 창(네코 꾸미기·선물함). 떠 있으면 앞으로 가져온다. 내용은 같은 번들이 창 이름을 보고 그린다(main.tsx).
+    /// 따로 띄우는 창(설정의 네코 꾸미기·선물함, 프로그램 실행 창). 떠 있으면 앞으로 가져온다. 내용은 같은 번들이 창 이름을 보고 그린다(main.tsx).
     #[cfg(desktop)]
     #[tauri::command]
     pub fn panel_open(app: tauri::AppHandle, kind: String) -> Result<(), AppError> {
         let (title, w, h, min_w, min_h) = match kind.as_str() {
             "neko-customize" => ("네코 꾸미기", 780.0, 720.0, 520.0, 520.0),
             "neko-gifts" => ("선물함", 600.0, 640.0, 380.0, 360.0),
+            // 네코가 만든 프로그램 실행 창(neko/programWindow.ts). 제목은 창이 프로그램 이름으로 바꾼다
+            "neko-program" => ("실험", 720.0, 640.0, 360.0, 320.0),
             _ => return Err(format!("모르는 창: {kind}").into()),
         };
         if let Some(win) = app.get_webview_window(&kind) {

@@ -1,0 +1,19 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "program",
+  "description": "네코가 만든 프로그램 실행 창(neko/ProgramRunner). 제목을 프로그램 이름으로 바꾼다. 프로그램 코드는 이 창 안 숨은 틀의 워커에서만 돌고 Tauri 통로가 없다(lib/progBox)",
+  "platforms": [
+    "macOS",
+    "windows",
+    "linux"
+  ],
+  "windows": [
+    "neko-program"
+  ],
+  "permissions": [
+    "core:default",
+    "core:window:allow-set-theme",
+    "core:window:allow-set-title",
+    "core:window:allow-close"
+  ]
+}
