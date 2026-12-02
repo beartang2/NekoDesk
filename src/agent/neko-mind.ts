@@ -143,46 +143,36 @@ const USER_FACT = new Set(["fact", "project", "reference"]);
  * 에도 있는 조각만 넘어간다 — 관심사를 이어 가는 건 이 기능의 목적이다. 산책 기억·노트(웹 글이 섞일 수 있다)는 허용 목록에 안 넣는다.
  * 걸리면 그 글을 버리고 지금 동작으로 간다(겹으로 막기 — 먼저 막는 건 사실을 안 보여 주는 것이다)
  */
-export function leaksFact(text: string, memories: Memory[], profile: string | null = useSettingsStore.getState().userProfile): boolean {
-  if (!text) return false;
-  const p = splitProfile(profile);
+export function leaksFact(text: string, memories: Memory[]): boolean {
+  const facts = memories.filter((m) => USER_FACT.has(m.kind));
+  if (!facts.length || !text) return false;
   const factG = new Set<string>(), prefG = new Set<string>();
-  for (const m of memories) if (USER_FACT.has(m.kind)) grams(m.content, factG);
-  for (const f of p.facts) grams(f, factG);
-  if (!factG.size) return false;
+  for (const m of facts) grams(m.content, factG);
   for (const m of memories) if (m.kind === "preference") grams(m.content, prefG);
-  grams(p.interests, prefG);
   for (const g of grams(text)) if (factG.has(g) && !prefG.has(g)) return true;
   return false;
 }
 
-const PROFILE_HEAD = /^\s*(?:[-*•]\s*)?([^:：=\n]{1,24}?)\s*[:：=](?!\/\/)\s*(.*)$/;
+const PROFILE_HEAD = /^\s*(?:[-*•]\s*)?([^:：=\n]{1,24}?)\s*[:：=]\s*(.*)$/;
 const PROFILE_ITEM = /^\s*(?:[-*•]|\d+[.)])\s+(.*)$/;
 const isInterestHead = (k: string) => /^(관심(사|분야|거리)?|interests?)$/i.test(k.replace(/\(.*?\)|\[.*?\]|\s+/g, ""));
-/** 주소의 앞부분(https://도메인/)은 뺀다 — 기본 틀의 'https://github.com/' 만으로 그 낱말이 든 주제가 막히지 않게 */
-const withoutHost = (s: string) => s.replace(/https?:\/\/[^/\s]+\/?/gi, " ").trim();
 
 /**
- * 사용자 프로필(설정, 자유 글 — 기본 틀은 이름·직업·GitHub·관심사·사용 언어/기술·기타 줄)을 관심사와 나머지로 가른다(사용자 2026-12-02:
- * 관심사 줄만 생각 재료로, 나머지는 재료에 안 넣고 사용자 사실로 막는다). 줄 머리 'X:'(전각 콜론·'=' 도)의 X 가 관심·관심사·관심 분야·관심거리·
- * interest(s)(괄호 덧말은 무시)인 줄의 같은 줄 값이 관심사다. 그 값이 비었으면 바로 아래의 목록 줄(-·*·•·숫자.)만 이어 받는다 — 다른 줄이
- * 섞이지 않게. 나머지는 줄 머리를 뺀 값(머리 없는 줄은 줄 전체)이 사실이다
+ * 사용자 프로필(설정, 자유 글)에서 관심사 줄만 꺼낸다(사용자 2026-12-02: 관심사 항목만 생각 재료로 — 다른 줄은 어디에도 쓰지 않는다).
+ * 줄 머리 'X:'(전각 콜론·'=' 도)의 X 가 관심·관심사·관심 분야·관심거리·interest(s)(괄호 덧말은 무시)인 줄의 같은 줄 값이다. 그 값이
+ * 비었으면 바로 아래의 목록 줄(-·*·•·숫자.)만 이어 받는다 — 다른 줄이 섞이지 않게. 없으면 ""
  */
-export function splitProfile(raw: string | null | undefined): { interests: string; facts: string[] } {
+export function profileInterests(raw: string | null | undefined): string {
   const lines = (raw ?? "").split(/\r?\n/);
-  const interests: string[] = [], facts: string[] = [];
+  const out: string[] = [];
   for (let i = 0; i < lines.length; i++) {
     const m = PROFILE_HEAD.exec(lines[i]);
-    if (m && isInterestHead(m[1])) {
-      const v = m[2].trim();
-      if (v) interests.push(v);
-      else while (i + 1 < lines.length && PROFILE_ITEM.test(lines[i + 1])) interests.push(PROFILE_ITEM.exec(lines[++i])![1].trim());
-      continue;
-    }
-    const v = withoutHost(m ? m[2] : lines[i]);
-    if (v) facts.push(v);
+    if (!m || !isInterestHead(m[1])) continue;
+    const v = m[2].trim();
+    if (v) out.push(v);
+    else while (i + 1 < lines.length && PROFILE_ITEM.test(lines[i + 1])) out.push(PROFILE_ITEM.exec(lines[++i])![1].trim());
   }
-  return { interests: interests.filter(Boolean).join(", ").slice(0, 200), facts };
+  return out.filter(Boolean).join(", ").slice(0, 200);
 }
 
 // ── 재료 ─────────────────────────────────────────────────────────────────────
@@ -229,9 +219,9 @@ export function mindMaterial(mind: NekoMind, memories: Memory[], o: { facts?: bo
   // 재료로 들어간 기억은 꺼내 쓴 것 — 마지막으로 쓴 때를 찍는다(잊는 순서가 뒤로 밀린다, 0.1.29). 6시간에 한 번만 찍혀 비용이 없다
   touchMemories([...walkedMems, ...userMems]);
   const walked = walkedMems.map((m) => `- (${md(m.created_at)}, 떠올림 ${m.use_count ?? 0}번) ${m.content}`).join("\n");
-  // 프로필의 관심사 줄(사용자 2026-12-02) — 나머지 줄은 안 넣는다(leaksFact 가 사실로 막는다)
-  const profileInterests = splitProfile(useSettingsStore.getState().userProfile).interests;
-  const user = [profileInterests ? `- 프로필 관심사: ${profileInterests}` : "", ...userMems.map((m) => `- (${md(m.created_at)}) ${m.content}`)].filter(Boolean).join("\n");
+  // 프로필의 관심사 줄만(사용자 2026-12-02) — 나머지 줄은 읽지 않는다
+  const interests = profileInterests(useSettingsStore.getState().userProfile);
+  const user = [interests ? `- 프로필 관심사: ${interests}` : "", ...userMems.map((m) => `- (${md(m.created_at)}) ${m.content}`)].filter(Boolean).join("\n");
   return [
     section("지금", nowText),
     // 성격(자기 마음이라 아직 말 안 한 비밀도 보인다). 사용자 사실은 굳힐 때 이미 걸렀다(heart-fold leaksFact)
