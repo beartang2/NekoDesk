@@ -14,6 +14,7 @@ import { GiftLab } from "./GiftLab";
 import { josa } from "../lib/hangul";
 import { Segmented } from "../components/ui";
 import { FurnitureTab, dropFurniture } from "./FurnitureTab";
+import { ProgramTab } from "./ProgramTab";
 import { PAGE_ROWS, Pager, useGridCols, usePaged } from "./Paged";
 import "./NekoCustomizeModal.css";
 import "../components/Update.css"; // 확인 창은 새 버전 창과 같은 모양
@@ -52,10 +53,11 @@ export function GiftThumb({ shape, size = 56 }: { shape: GiftShape; size?: numbe
 }
 
 /**
- * 상세 카드(선물·가구가 같이 쓴다): 큰 그림, 이름, 설명 전체, 한 줄 정보, 버리기·닫기. 바깥을 누르거나 Esc 로도 닫힌다.
- * onDrop 이 없으면(기본 가구) 버리기가 없다. 버릴지는 부른 쪽이 다시 묻는다
+ * 상세 카드(선물·가구·실험이 같이 쓴다): 큰 그림, 이름, 설명 전체, 한 줄 정보, 버리기·닫기. 바깥을 누르거나 Esc 로도 닫힌다.
+ * onDrop 이 없으면(기본 가구) 버리기가 없다. 버릴지는 부른 쪽이 다시 묻는다.
+ * 실험(프로그램)은 그림이 없고(art 없음), 설명 아래에 제 글(children)을 넣고, 맥에서만 실행(onRun)이 붙는다
  */
-export function GiftInfo({ title, body, meta, art, onDrop, onClose }: { title: string; body?: string; meta: string; art: ReactNode; onDrop?: () => void; onClose: () => void }) {
+export function GiftInfo({ title, body, meta, art, children, onDrop, onRun, onClose }: { title: string; body?: string; meta: string; art?: ReactNode; children?: ReactNode; onDrop?: () => void; onRun?: () => void; onClose: () => void }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", key);
@@ -67,17 +69,19 @@ export function GiftInfo({ title, body, meta, art, onDrop, onClose }: { title: s
         {art}
         <h3 className="gift-info__title">{title}</h3>
         {body && <p className="gift-info__body">{body}</p>}
+        {children}
         <p className="gift-info__meta">{meta}</p>
         <div className="gift-info__actions">
           {onDrop && <button type="button" className="update-dialog__btn update-dialog__btn--danger" onClick={onDrop}>버리기</button>}
           <button type="button" className="update-dialog__btn" onClick={onClose}>닫기</button>
+          {onRun && <button type="button" className="update-dialog__btn update-dialog__btn--primary" onClick={onRun}>실행</button>}
         </div>
       </div>
     </div>
   );
 }
 
-const DAY = new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "long", day: "numeric" });
+export const DAY = new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "long", day: "numeric" });
 
 /** 선물을 놓을 수 있는 자리: 맥은 방·거실·마당, 폰은 마당(화면 모드)이 없다 */
 const GIFT_PLACES: NekoPlacement[] = IS_PHONE ? ["sidebar", "dock"] : ["sidebar", "dock", "screen"];
@@ -201,13 +205,16 @@ export function NekoGiftBox() {
  * 선물함 창(panel_open "neko-gifts")을 채운다. 제목은 창 틀에. 메인 창과 선물은 windowSync 로 맞춘다 —
  * 칸 버튼으로 놓기·옮기기(자리는 PlacePicker 에서 고른다, 네코가 어디 있든)·치우기.
  */
-/** 선물함 탭(선물·가구). 마지막으로 본 탭은 이 기기에만 */
-type GiftTab = "gifts" | "furniture";
+/** 선물함 탭(선물·실험·가구). 마지막으로 본 탭은 이 기기에만 */
+type GiftTab = "gifts" | "programs" | "furniture";
+const TABS: { value: GiftTab; label: string }[] = [{ value: "gifts", label: "선물" }, { value: "programs", label: "실험" }, { value: "furniture", label: "가구" }];
 const TAB_KEY = "nekodesk_giftbox_tab";
-const loadTab = (): GiftTab => { try { return localStorage.getItem(TAB_KEY) === "furniture" ? "furniture" : "gifts"; } catch { return "gifts"; } };
+const loadTab = (): GiftTab => { try { return TABS.find((t) => t.value === localStorage.getItem(TAB_KEY))?.value ?? "gifts"; } catch { return "gifts"; } };
 
 export function NekoGiftPanel() {
-  const gifts = useNekoGifts((s) => s.gifts);
+  const all = useNekoGifts((s) => s.gifts);
+  /** 선물 탭의 것: 프로그램은 실험 탭에만 보인다(무대에 놓이지 않는다) */
+  const gifts = useMemo(() => all.filter((g) => !g.program), [all]);
   const [ask, setAsk] = useState<PlaceAsk | null>(null);
   const [tab, setTabState] = useState<GiftTab>(loadTab);
   const setTab = (t: GiftTab) => { setTabState(t); try { localStorage.setItem(TAB_KEY, t); } catch { /* 저장 못 해도 지금은 바뀐다 */ } };
@@ -227,10 +234,12 @@ export function NekoGiftPanel() {
     <div className="neko-cz neko-cz--window">
       <div className="neko-cz__body">
         <div className="neko-gifts__tabs">
-          <Segmented<GiftTab> value={tab} onChange={setTab} options={[{ value: "gifts", label: "선물" }, { value: "furniture", label: "가구" }]} />
+          <Segmented<GiftTab> value={tab} onChange={setTab} options={TABS} />
         </div>
         {tab === "furniture" ? (
           <FurnitureTab onDrop={(f) => setDrop({ title: f.title || "가구", run: () => void dropFurniture(f) })} onAsk={setAsk} />
+        ) : tab === "programs" ? (
+          <ProgramTab onDrop={askDrop} />
         ) : (<>
         {import.meta.env.DEV && <GiftLab />}
         <p className="settings-section__desc">
