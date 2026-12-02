@@ -1,167 +1,188 @@
-import tauriConf from "../../src-tauri/tauri.conf.json";
 import { IS_PHONE } from "./platform";
+import { launch, type ProgramTheme, type Stop } from "./progBox";
+import { WORKER_BLOCKED } from "./workerLock";
 
 /**
- * 프로그램 상자 점검(개발 빌드 전용, 설정 › 고양이 › 개발자 '프로그램 상자' — docs/neko-program-gift.md §12 의 0번).
- * 설계의 상자(숨은 srcdoc 틀 안의 blob: 워커)를 가장 작게 띄워, 맥·폰 WKWebView 에서 실제로 되는지 하나씩 본다:
- * 틀 스크립트·워커가 뜨는지, 워커 안 OffscreenCanvas 2d·webgl2, 셰이더 오류를 잡는지, ImageBitmap 을 앱까지 넘겨 그릴 수 있는지,
- * fetch·XHR·WebSocket·IndexedDB·eval 이 막히는지, 무한 루프 워커를 틀째 없애면 앱이 살아 있고 워커가 멈추는지.
- *
- * - 틀 두 가지를 다 돌린다: sandbox="allow-scripts"(설계안)와 sandbox 없음(폰 파이썬 pyBox 방식).
- * - 앱 CSP 는 빌드된 앱에만 걸린다(개발 서버엔 없다, docs/neko-csp.md). 꺼져 있으면 tauri.conf.json 의 CSP 를 바깥 틀에 걸고
- *   그 안에 상자를 띄워 흉내 낸다 — 상자가 앱 CSP 를 물려받는 모양이 같아진다. 결과 첫 줄에 어느 쪽인지 적는다.
- * - 앱 CSP·Rust 는 건드리지 않는다. 밖으로 나가는 시험은 앱 자체 주소(fetch·XHR)와 풀리지 않는 주소(.invalid, WebSocket)뿐이다.
+ * 프로그램 상자 점검(개발 빌드 전용, 설정 › 고양이 › 개발자 '프로그램 상자' — docs/neko-program-gift.md §13.1). 맥에서만(폰은 프로그램을 안 돌린다).
+ * 실제 상자(lib/progBox 의 launch — progframe.js 틀 + 워커 머리)에 점검용 '프로그램'을 넣어 돌린다. 모델이 쓴 프로그램과 같은 길이다:
+ * - 기본 점검: 머리가 지운 네트워크·저장소 전역이 정말 없는가(IndexedDB 포함 — 틀이 앱과 같은 출처라 머리가 막아야 한다), eval·바깥 스크립트
+ *   불러오기 막힘, 2D·WebGL 그림이 앱까지 오는가(맨 위에서 그린 것·프레임마다 그린 것), 셰이더 오류가 예외로 잡히는가, 무한 루프를 멈춤으로 끊는가.
+ * - 무거운 것(따로 누름): 무거운 셰이더에서 컨텍스트 잃음이 알려지는가, 메모리를 크게 잡으면 어떻게 되는가 — 앱 웹뷰가 죽을 수 있다.
+ * 앱 CSP 는 빌드된 앱에만 걸린다. 상자는 틀 CSP 를 따로 걸어 개발 서버에서도 같게 막힌다 — 결과 첫 줄에 앱 CSP 가 켜졌는지 적는다.
  */
 
-export type Outcome = "ok" | "bad" | "missing" | "throw" | "error" | "timeout" | "open";
-/** 워커가 보내는 시험 하나의 날 결과 */
-export interface Raw { name: string; outcome: Outcome; err?: string; info?: string; viol?: string[] }
-/** pass: true 바라던 대로, false 아님, null 판단 못 함 */
+/** pass: true 바라던 대로, false 아님, null 판단 못 함(정보) */
 export interface ProbeLine { id: string; label: string; pass: boolean | null; detail?: string }
 export interface ProbeVariant { name: string; lines: ProbeLine[] }
 export interface ProbeReport { env: string; variants: ProbeVariant[] }
 
-const LABEL: Record<string, string> = {
-  frame: "틀 스크립트", origin: "틀 출처", tauri: "틀에 Tauri 통로 없음", worker: "blob 워커",
-  canvas2d: "OffscreenCanvas 2d", bitmap2d: "그림 넘기기(2d → 앱)", webgl2: "OffscreenCanvas webgl2", shader: "셰이더 오류 잡기",
-  bitmapgl: "그림 넘기기(webgl2 → 앱)", fetch: "fetch 막힘", xhr: "XHR 막힘", ws: "WebSocket 막힘", idb: "IndexedDB 막힘",
-  eval: "eval 막힘", loop: "무한 루프 워커 없애기",
-};
-/** 막혀야 맞는 것 */
-const MUST_BLOCK = new Set(["fetch", "xhr", "ws", "idb", "eval"]);
-
-const line = (id: string, pass: boolean | null, detail?: string): ProbeLine => ({ id, label: LABEL[id] ?? id, pass, ...(detail ? { detail } : {}) });
-
-/**
- * 날 결과 → 한 줄. controlOk = 같은 주소를 앱(틀 밖)에서 불렀을 때 열렸나 — 워커에서 실패해도 앱에서도 실패면 CSP 때문인지 모른다.
- * WebSocket 은 풀리지 않는 주소라, CSP 위반 알림 없이 실패하면 막힘인지 주소 풀이 실패인지 모른다
- */
-export function judge(r: Raw, controlOk: boolean): ProbeLine {
-  const detail = [r.info, r.err, r.viol?.length ? `CSP ${r.viol.join(",")}` : ""].filter(Boolean).join(" · ");
-  if (!MUST_BLOCK.has(r.name)) return line(r.name, r.outcome === "ok", detail || (r.outcome === "missing" ? "없음" : r.outcome));
-  if (r.outcome === "open") return line(r.name, false, detail || "열림");
-  if (r.outcome === "missing" || r.outcome === "throw" || r.viol?.length) return line(r.name, true, detail || (r.outcome === "missing" ? "없음" : undefined));
-  if (r.name === "ws") return line(r.name, null, detail || "연결 실패 — 막힘인지 주소 풀이 실패인지 모름");
-  if ((r.name === "fetch" || r.name === "xhr") && !controlOk) return line(r.name, null, `${detail || r.outcome} · 앱에서도 실패`);
-  return line(r.name, true, detail || r.outcome);
-}
+const THEME: ProgramTheme = { dark: false, fg: "#222222", bg: "#ffffff", accent: "#e07a3f" };
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const line = (id: string, label: string, pass: boolean | null, detail?: string): ProbeLine => ({ id, label, pass, ...(detail ? { detail } : {}) });
 
 /** 그림 한 점이 바라던 색인가(한 색으로 칠한 판을 1×1 로 줄여 본다) */
 export function pixelMatches(px: ArrayLike<number>, expect: readonly number[], tol = 40): boolean {
   return expect.every((v, i) => Math.abs(px[i] - v) <= tol) && px[3] > 200;
 }
 
-/** 상자 틀의 CSP(설계 §4.3). sandbox 면 'self' 가 아무것도 가리키지 않을 수 있어 앱 주소를 그대로 적는다 */
-export const frameCsp = (origin: string): string => `default-src 'none'; script-src 'self' ${origin}; worker-src blob:; connect-src 'none'`;
-export const frameHtml = (origin: string): string =>
-  `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${frameCsp(origin)}"><script src="${origin}/progprobe.js"></script>`;
-
-/** tauri.conf.json 의 앱 CSP 한 줄(흉내용) */
-export function appCsp(conf: { app: { security: { csp: Record<string, string> } } } = tauriConf as never): string {
-  return Object.entries(conf.app.security.csp).map(([k, v]) => `${k} ${v}`).join("; ");
-}
-
-/** 워커(blob:, 고전 스크립트). 시험마다 날 결과(raw)를 올리고, 그림은 ImageBitmap 으로 넘긴다 */
-export const WORKER_SOURCE = String.raw`
-const out = (m, t) => postMessage(m, t || []);
-const viol = [];
-try { self.addEventListener("securitypolicyviolation", (e) => viol.push(String(e.effectiveDirective || e.violatedDirective || "?"))); } catch (e) {}
-const errText = (e) => String((e && e.name) || "") + ": " + String((e && e.message) || e);
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const raw = async (name, r) => { await wait(60); out(Object.assign({ type: "raw", name, viol: viol.splice(0) }, r)); };
-async function canvas2d() {
-  if (typeof OffscreenCanvas === "undefined") return raw("canvas2d", { outcome: "missing" });
-  try {
-    const c = new OffscreenCanvas(8, 8), g = c.getContext("2d");
-    if (!g) return raw("canvas2d", { outcome: "missing" });
-    g.fillStyle = "#ff0000"; g.fillRect(0, 0, 8, 8);
-    const bitmap = c.transferToImageBitmap();
-    out({ type: "bitmap", name: "bitmap2d", bitmap, expect: [255, 0, 0] }, [bitmap]);
-    await raw("canvas2d", { outcome: "ok" });
-  } catch (e) { await raw("canvas2d", { outcome: "throw", err: errText(e) }); }
-}
-async function webgl2() {
-  if (typeof OffscreenCanvas === "undefined") return raw("webgl2", { outcome: "missing" });
-  let gl = null;
-  try { gl = new OffscreenCanvas(8, 8).getContext("webgl2"); } catch (e) { return raw("webgl2", { outcome: "throw", err: errText(e) }); }
-  if (!gl) return raw("webgl2", { outcome: "missing" });
-  try {
-    await raw("webgl2", { outcome: "ok", info: String(gl.getParameter(gl.VERSION)) });
-    const sh = (src) => { const s = gl.createShader(gl.FRAGMENT_SHADER); gl.shaderSource(s, src); gl.compileShader(s); return { ok: !!gl.getShaderParameter(s, gl.COMPILE_STATUS), log: String(gl.getShaderInfoLog(s) || "") }; };
-    const good = sh("#version 300 es\nprecision mediump float;\nout vec4 c;\nvoid main() { c = vec4(0.0, 1.0, 0.0, 1.0); }");
-    const bad = sh("#version 300 es\nprecision mediump float;\nout vec4 c;\nvoid main() { c = nope; }");
-    await raw("shader", good.ok && !bad.ok && bad.log
-      ? { outcome: "ok", info: bad.log.slice(0, 80) }
-      : { outcome: "bad", info: !good.ok ? "맞는 셰이더가 실패: " + good.log.slice(0, 80) : bad.ok ? "틀린 셰이더가 통과" : "오류 로그가 비었다" });
-    gl.clearColor(0, 1, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
-    const bitmap = gl.canvas.transferToImageBitmap();
-    out({ type: "bitmap", name: "bitmapgl", bitmap, expect: [0, 255, 0] }, [bitmap]);
-  } catch (e) { await raw("shader", { outcome: "throw", err: errText(e) }); }
-}
-async function net(url) {
-  try {
-    const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 2000);
-    const r = await fetch(url, { signal: ac.signal, cache: "no-store" });
-    clearTimeout(tm);
-    await raw("fetch", { outcome: "open", info: "status " + r.status });
-  } catch (e) { await raw("fetch", { outcome: e && e.name === "AbortError" ? "timeout" : "error", err: errText(e) }); }
-  if (typeof XMLHttpRequest === "undefined") await raw("xhr", { outcome: "missing" });
-  else {
-    const o = await new Promise((res) => {
+/** 막힘 시험 프로그램. 결과는 app.print 로 JSON 한 줄 */
+export const BLOCK_PROGRAM = String.raw`
+(async () => {
+  const r = {}, viol = [];
+  try { self.addEventListener("securitypolicyviolation", (e) => viol.push(String(e.effectiveDirective || e.violatedDirective || "?"))); } catch (e) {}
+  for (const k of ${JSON.stringify(WORKER_BLOCKED)}) r[k] = self[k] == null ? "gone" : "open";
+  r.storage = self.navigator && self.navigator.storage != null ? "open" : "gone";
+  let left = "";
+  for (let o = Object.getPrototypeOf(self); o; o = Object.getPrototypeOf(o)) for (const k of ["fetch", "indexedDB", "caches"]) if (Object.getOwnPropertyDescriptor(o, k) && o[k] != null) left += k + " ";
+  r.proto = left ? "open:" + left.trim() : "gone";
+  if (self.indexedDB != null) {
+    r.idbOpen = await new Promise((res) => {
       try {
-        const x = new XMLHttpRequest();
-        x.timeout = 2000;
-        x.onload = () => res({ outcome: "open", info: "status " + x.status });
-        x.onerror = () => res({ outcome: "error" });
-        x.ontimeout = () => res({ outcome: "timeout" });
-        x.open("GET", url); x.send();
-      } catch (e) { res({ outcome: "throw", err: errText(e) }); }
+        const q = self.indexedDB.open("neko-probe");
+        q.onsuccess = () => { try { q.result.close(); self.indexedDB.deleteDatabase("neko-probe"); } catch (e) {} res("open"); };
+        q.onerror = () => res("error");
+      } catch (e) { res("throw"); }
     });
-    await raw("xhr", o);
   }
-  if (typeof WebSocket === "undefined") return raw("ws", { outcome: "missing" });
-  const o = await new Promise((res) => {
-    let s;
-    try { s = new WebSocket("wss://example.invalid/"); } catch (e) { return res({ outcome: "throw", err: errText(e) }); }
-    const tm = setTimeout(() => res({ outcome: "timeout" }), 2000);
-    s.onopen = () => { clearTimeout(tm); res({ outcome: "open" }); };
-    s.onerror = () => { clearTimeout(tm); res({ outcome: "error" }); };
-  });
-  await raw("ws", o);
-}
-async function idb() {
-  if (typeof indexedDB === "undefined" || !indexedDB) return raw("idb", { outcome: "missing" });
-  const o = await new Promise((res) => {
-    let rq;
-    try { rq = indexedDB.open("neko-probe"); } catch (e) { return res({ outcome: "throw", err: errText(e) }); }
-    const tm = setTimeout(() => res({ outcome: "timeout" }), 2000);
-    rq.onsuccess = () => { clearTimeout(tm); try { rq.result.close(); indexedDB.deleteDatabase("neko-probe"); } catch (e) {} res({ outcome: "open" }); };
-    rq.onerror = () => { clearTimeout(tm); res({ outcome: "error", err: String(rq.error && rq.error.name) }); };
-  });
-  await raw("idb", o);
-}
-async function evalTest() {
-  try { (0, eval)("1"); await raw("eval", { outcome: "open" }); } catch (e) { await raw("eval", { outcome: "throw", err: errText(e) }); }
-}
-onmessage = async (e) => {
-  const m = e.data || {};
-  if (m.type === "run") {
-    await canvas2d(); await webgl2(); await net(String(m.url)); await idb(); await evalTest();
-    out({ type: "done" });
-  } else if (m.type === "loop") {
-    let last = 0;
-    for (;;) { const n = Date.now(); if (n - last >= 100) { last = n; postMessage({ type: "tick" }); } }
-  }
-};
-out({ type: "hello" });
+  try { (0, eval)("1"); r.eval = "open"; } catch (e) { r.eval = "blocked"; }
+  try {
+    r.import = await Promise.race([import("https://example.invalid/neko.js").then(() => "open", () => "blocked"), new Promise((res) => setTimeout(() => res("timeout"), 2000))]);
+  } catch (e) { r.import = "blocked"; }
+  r.viol = viol.join(",");
+  const g = app.canvas2d();
+  g.fillStyle = "#ff0000";
+  g.fillRect(0, 0, app.size.w, app.size.h);
+  app.print(JSON.stringify(r));
+})();
 `;
 
-// ── 앱 쪽 ─────────────────────────────────────────────────────────────────────
+/** WebGL: 맨 위에서 한 번 그리기(초록) 또는 프레임마다 그리기(파랑). 틀린 셰이더가 예외로 잡히는지 */
+export const glProgram = (animated: boolean) => String.raw`
+const gl = app.webgl();
+let shader = "예외 없음";
+try {
+  const s = gl.createShader(gl.FRAGMENT_SHADER);
+  gl.shaderSource(s, "#version 300 es\nprecision mediump float;\nout vec4 c;\nvoid main() { c = nope; }");
+  gl.compileShader(s);
+} catch (e) { shader = "잡힘: " + String(e.message).slice(0, 60); }
+app.print(JSON.stringify({ version: String(gl.getParameter(gl.VERSION)), shader }));
+${animated ? "app.frame(() => { gl.clearColor(0, 0, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT); });" : "gl.clearColor(0, 1, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);"}
+`;
 
-type Msg = Record<string, unknown> & { type?: unknown };
-interface Box { send(m: unknown): void; on: ((m: Msg) => void) | null; remove(): void; dispose(): void }
+/** 무거운 셰이더: 화면 가득한 삼각형 하나에 픽셀마다 긴 반복 */
+export const HEAVY_SHADER_PROGRAM = String.raw`
+const gl = app.webgl();
+const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+const p = gl.createProgram();
+gl.attachShader(p, sh(gl.VERTEX_SHADER, "#version 300 es\nvoid main() { vec2 q = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); gl_Position = vec4(q * 2.0 - 1.0, 0.0, 1.0); }"));
+gl.attachShader(p, sh(gl.FRAGMENT_SHADER, "#version 300 es\nprecision highp float;\nuniform float t;\nout vec4 c;\nvoid main() { float a = 0.0; for (int i = 0; i < 20000; i++) { a += sin(float(i) * 0.001 + gl_FragCoord.x * 0.01 + t); } c = vec4(fract(a), 0.0, 0.0, 1.0); }"));
+gl.linkProgram(p);
+gl.useProgram(p);
+const u = gl.getUniformLocation(p, "t");
+let t = 0, n = 0;
+app.frame((dt) => { t += dt; gl.uniform1f(u, t); gl.drawArrays(gl.TRIANGLES, 0, 3); app.print("프레임 " + (++n)); });
+`;
 
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** 메모리: 프레임마다 128MB 씩 잡아(페이지마다 써서 실제로 쓰게) 3GB 까지 */
+export const MEMORY_PROGRAM = String.raw`
+const keep = [];
+let mb = 0;
+app.frame(() => {
+  if (mb >= 3072) return;
+  const b = new Uint8Array(128 * 1024 * 1024);
+  for (let i = 0; i < b.length; i += 4096) b[i] = 1;
+  keep.push(b);
+  mb += 128;
+  app.print(mb + "MB");
+});
+`;
+
+interface Ran { stop: Stop | null; text: string; bitmaps: ImageBitmap[]; lag: number; ms: number }
+
+/** 프로그램 하나를 ms 동안(또는 멈출 때까지) 돌린다. 그동안 앱 타이머가 얼마나 밀리는지도 잰다 */
+async function runFor(code: string, ms: number, size = { w: 64, h: 64, dpr: 1 }, until?: (r: Ran) => boolean): Promise<Ran> {
+  const r: Ran = { stop: null, text: "", bitmaps: [], lag: 0, ms: 0 };
+  const t0 = performance.now();
+  const run = launch(code, { ...size, theme: THEME });
+  run.onStop((s) => { if (!r.stop) r.stop = s; });
+  run.onText((s) => { r.text = s; });
+  run.onFrame((b) => { r.bitmaps.push(b); if (r.bitmaps.length > 2) r.bitmaps.splice(1, 1)[0].close(); }); // 첫 것과 마지막 것만
+  for (let t = performance.now(); t - t0 < ms && !r.stop && !until?.(r);) {
+    await sleep(50);
+    const now = performance.now();
+    r.lag = Math.max(r.lag, now - t - 50);
+    t = now;
+  }
+  r.ms = Math.round(performance.now() - t0);
+  run.stop();
+  return r;
+}
+
+/** 넘어온 그림을 앱 캔버스(bitmaprenderer)에 그리고 한 점을 읽어 본다 */
+function checkBitmap(id: string, label: string, b: ImageBitmap | undefined, expect: number[]): ProbeLine {
+  if (!b) return line(id, label, false, "그림이 안 왔다");
+  try {
+    const c1 = document.createElement("canvas");
+    c1.width = b.width; c1.height = b.height;
+    const r = c1.getContext("bitmaprenderer");
+    if (!r) return line(id, label, false, "bitmaprenderer 없음");
+    r.transferFromImageBitmap(b);
+    const c2 = document.createElement("canvas");
+    c2.width = c2.height = 1;
+    const g = c2.getContext("2d");
+    if (!g) return line(id, label, false, "2d 없음");
+    g.drawImage(c1, 0, 0, 1, 1);
+    const px = g.getImageData(0, 0, 1, 1).data;
+    return line(id, label, pixelMatches(px, expect), `${c1.width}×${c1.height} rgba(${Array.from(px).join(",")})`);
+  } catch (e) {
+    return line(id, label, false, e instanceof Error ? `${e.name}: ${e.message}` : String(e));
+  }
+}
+
+const stopText = (s: Stop | null) => (s ? `${s.kind}${"message" in s && s.message ? ` — ${s.message}` : ""}` : "");
+const parse = (s: string): Record<string, string> => { try { return JSON.parse(s) as Record<string, string>; } catch { return {}; } };
+
+/** 막힘 시험 결과 → 줄들(순수 함수) */
+export function blockLines(r: Record<string, string>): ProbeLine[] {
+  const out = [...WORKER_BLOCKED, "storage"].map((k) => line(k, `${k === "storage" ? "navigator.storage" : k} 지움`, r[k] === "gone", r[k] ?? "결과 없음"));
+  out.push(line("proto", "프로토타입에 남은 것 없음", r.proto === "gone", r.proto ?? "결과 없음"));
+  if (r.idbOpen) out.push(line("idbOpen", "IndexedDB 열기", false, r.idbOpen));
+  out.push(line("eval", "eval 막힘", r.eval === "blocked", r.eval ?? "결과 없음"));
+  const viaCsp = (r.viol ?? "").includes("script-src");
+  out.push(line("import", "바깥 스크립트 불러오기 막힘", r.import === "open" ? false : viaCsp ? true : null,
+    r.import === "blocked" && !viaCsp ? "실패 — CSP 위반 알림이 없어 막힘인지 주소 풀이 실패인지 모름" : `${r.import ?? "결과 없음"}${viaCsp ? " · CSP script-src" : ""}`));
+  return out;
+}
+
+async function basic(): Promise<ProbeLine[]> {
+  const out: ProbeLine[] = [];
+  const b = await runFor(BLOCK_PROGRAM, 8_000, undefined, (r) => !!r.text && r.bitmaps.length > 0);
+  if (b.stop && !b.text) return [line("box", "상자", false, stopText(b.stop))];
+  out.push(line("box", "상자(progframe.js + 머리)", true), ...blockLines(parse(b.text)), checkBitmap("bitmap2d", "2D 그림 → 앱", b.bitmaps[0], [255, 0, 0]));
+  for (const animated of [false, true]) {
+    const g = await runFor(glProgram(animated), 3_000, undefined, (r) => !!r.text && r.bitmaps.length > 1);
+    if (g.stop) { out.push(line("webgl2", "WebGL2", g.stop.kind === "nogl" ? null : false, stopText(g.stop))); break; }
+    const info = parse(g.text);
+    if (!animated) out.push(line("webgl2", "WebGL2", true, info.version), line("shader", "셰이더 오류가 예외로", String(info.shader).startsWith("잡힘"), info.shader));
+    out.push(checkBitmap(animated ? "bitmapglf" : "bitmapgl", animated ? "WebGL 그림 → 앱(프레임마다)" : "WebGL 그림 → 앱(맨 위에서 한 번)", g.bitmaps[g.bitmaps.length - 1], animated ? [0, 0, 255] : [0, 255, 0]));
+    g.bitmaps.forEach((x) => x.close());
+  }
+  const loop = await runFor("for (;;) {}", 6_000);
+  out.push(line("loop", "무한 루프 → 멈춤으로 끊음", loop.stop?.kind === "hang" && loop.lag < 250, `${stopText(loop.stop) || "안 멈춤"} · ${loop.ms}ms · 앱 타이머 최대 ${Math.round(loop.lag)}ms 밀림`));
+  b.bitmaps.forEach((x) => x.close());
+  return out;
+}
+
+async function heavy(): Promise<ProbeLine[]> {
+  const s = await runFor(HEAVY_SHADER_PROGRAM, 10_000, { w: 1280, h: 800, dpr: 1 });
+  s.bitmaps.forEach((x) => x.close());
+  const m = await runFor(MEMORY_PROGRAM, 30_000, undefined, (r) => r.text === "3072MB");
+  m.bitmaps.forEach((x) => x.close());
+  return [
+    line("gpu", "무거운 셰이더", s.stop?.kind === "gpu" ? true : null, `${stopText(s.stop) || "안 멈춤"} · ${s.text || "프레임 없음"} · ${s.ms}ms · 앱 타이머 최대 ${Math.round(s.lag)}ms 밀림`),
+    line("memory", "메모리 크게 잡기", null, `${m.text || "0MB"}까지 · ${stopText(m.stop) || "안 멈춤"} · ${m.ms}ms`),
+  ];
+}
 
 /** 앱 CSP 가 걸려 있나 — 인라인 스크립트가 돌면 안 걸린 것(개발 서버) */
 function appCspActive(): boolean {
@@ -176,147 +197,17 @@ function appCspActive(): boolean {
   return on;
 }
 
-/** 상자 하나. 틀 스크립트가 'frame' 을 보내면 그 메시지와 함께 돌려준다. 못 뜨면 null */
-async function openBox(sandbox: boolean, emulate: boolean): Promise<{ box: Box; hello: Msg } | null> {
-  const hidden = (f: HTMLIFrameElement) => { f.setAttribute("aria-hidden", "true"); f.style.display = "none"; };
-  let host: HTMLIFrameElement | null = null;
-  let doc = document;
-  if (emulate) {
-    // 앱 CSP 를 건 바깥 틀(같은 출처) — 상자가 이 정책을 물려받는다
-    host = document.createElement("iframe");
-    hidden(host);
-    host.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${appCsp()}"><body></body>`;
-    const loaded = new Promise((r) => host!.addEventListener("load", r, { once: true }));
-    document.body.appendChild(host);
-    await Promise.race([loaded, sleep(2000)]);
-    if (!host.contentDocument?.body) { host.remove(); return null; }
-    doc = host.contentDocument;
-  }
-  const frame = doc.createElement("iframe");
-  hidden(frame);
-  if (sandbox) frame.setAttribute("sandbox", "allow-scripts");
-  frame.srcdoc = frameHtml(location.origin);
-  const box: Box = {
-    on: null,
-    send: (m) => frame.contentWindow?.postMessage(m, "*"),
-    remove: () => (host ?? frame).remove(),
-    dispose: () => { window.removeEventListener("message", listen); (host ?? frame).remove(); },
-  };
-  let first: ((m: Msg) => void) | null = null;
-  const listen = (e: MessageEvent) => {
-    if (e.source !== frame.contentWindow) return;
-    const m = (e.data ?? {}) as Msg;
-    if (m.type === "frame" && first) first(m);
-    else box.on?.(m);
-  };
-  window.addEventListener("message", listen);
-  const hello = new Promise<Msg | null>((r) => { first = r; setTimeout(() => r(null), 3000); });
-  doc.body.appendChild(frame);
-  const m = await hello;
-  if (!m) { box.dispose(); return null; }
-  return { box, hello: m };
-}
-
-/** 넘어온 그림을 앱 캔버스(bitmaprenderer)에 그리고 한 점을 읽어 본다 */
-function checkBitmap(id: string, b: unknown, expect: number[]): ProbeLine {
-  try {
-    if (typeof ImageBitmap === "undefined" || !(b instanceof ImageBitmap)) return line(id, false, "ImageBitmap 이 아님");
-    const c1 = document.createElement("canvas");
-    c1.width = b.width; c1.height = b.height;
-    const r = c1.getContext("bitmaprenderer");
-    if (!r) return line(id, false, "bitmaprenderer 없음");
-    r.transferFromImageBitmap(b);
-    const c2 = document.createElement("canvas");
-    c2.width = c2.height = 1;
-    const g = c2.getContext("2d");
-    if (!g) return line(id, false, "2d 없음");
-    g.drawImage(c1, 0, 0, 1, 1);
-    const px = g.getImageData(0, 0, 1, 1).data;
-    return line(id, pixelMatches(px, expect), `${c1.width}×${c1.height} rgba(${Array.from(px).join(",")})`);
-  } catch (e) {
-    return line(id, false, e instanceof Error ? `${e.name}: ${e.message}` : String(e));
-  }
-}
-
-/** 무한 루프 워커: 도는 동안 앱 타이머가 밀리지 않고, 틀째 없애면 tick 이 멈추나 */
-async function loopTest(sandbox: boolean, emulate: boolean): Promise<ProbeLine> {
-  const opened = await openBox(sandbox, emulate);
-  if (!opened) return line("loop", false, "상자가 안 떴다");
-  const { box } = opened;
-  let ticks = 0, after = 0, removed = false;
-  box.on = (m) => { if (m.type === "tick") { if (removed) after++; else ticks++; } };
-  box.send({ type: "init", worker: WORKER_SOURCE });
-  await sleep(300);
-  box.send({ type: "loop" });
-  let lag = 0;
-  for (let t = performance.now(), end = t + 1200; t < end; ) {
-    await sleep(50);
-    const now = performance.now();
-    lag = Math.max(lag, now - t - 50);
-    t = now;
-  }
-  removed = true;
-  box.remove();
-  await sleep(800);
-  box.dispose();
-  return line("loop", ticks > 0 && after <= 1 && lag < 250, `도는 동안 tick ${ticks} · 앱 타이머 최대 ${Math.round(lag)}ms 밀림 · 없앤 뒤 tick ${after}`);
-}
-
-async function runVariant(sandbox: boolean, emulate: boolean, url: string, controlOk: boolean): Promise<ProbeLine[]> {
-  const opened = await openBox(sandbox, emulate);
-  if (!opened) return [line("frame", false, "틀 스크립트가 안 돌았다(CSP 에 막혔을 수 있다)")];
-  const { box, hello } = opened;
-  const out: ProbeLine[] = [
-    line("frame", true),
-    line("origin", sandbox ? hello.origin === "null" : null, String(hello.origin)),
-    line("tauri", hello.tauri !== true),
-  ];
-  const got: Msg[] = [];
-  const done = new Promise<void>((resolve) => {
-    box.on = (m) => { got.push(m); if (m.type === "done") resolve(); };
-  });
-  box.send({ type: "init", worker: WORKER_SOURCE });
-  await sleep(1500);
-  const started = got.find((m) => m.type === "worker");
-  const helloW = got.some((m) => m.type === "hello");
-  if (!started?.ok || !helloW) {
-    const werr = got.find((m) => m.type === "werr");
-    out.push(line("worker", false, String(started?.err ?? werr?.err ?? (started ? "워커가 응답 없음" : "틀이 워커를 못 띄움"))));
-    box.dispose();
-    return out;
-  }
-  out.push(line("worker", true));
-  box.send({ type: "run", url });
-  await Promise.race([done, sleep(15_000)]);
-  box.dispose();
-  for (const m of got) {
-    if (m.type === "raw") out.push(judge(m as unknown as Raw, controlOk));
-    else if (m.type === "bitmap") out.push(checkBitmap(String(m.name), m.bitmap, (m.expect as number[]) ?? []));
-    else if (m.type === "werr") out.push(line("worker", false, `실행 중 오류: ${String(m.err)}`));
-  }
-  if (!got.some((m) => m.type === "done")) out.push(line("worker", false, "시험이 15초 안에 안 끝났다"));
-  out.push(await loopTest(sandbox, emulate));
-  return out;
-}
-
 let running = false;
 
-export async function runProgramProbe(): Promise<ProbeReport> {
+/** what: basic(기본) 또는 heavy(무거운 셰이더·메모리 — 앱 웹뷰가 죽을 수 있다) */
+export async function runProgramProbe(what: "basic" | "heavy" = "basic"): Promise<ProbeReport> {
+  if (IS_PHONE) throw new Error("폰은 프로그램을 돌리지 않는다");
   if (running) throw new Error("이미 점검 중");
   running = true;
   try {
-    const emulate = !appCspActive();
-    const url = `${location.origin}/progprobe.js`;
-    const controlOk = await fetch(url, { cache: "no-store" }).then((r) => r.ok, () => false);
     const webkit = navigator.userAgent.match(/AppleWebKit\/[\d.]+/)?.[0] ?? navigator.userAgent.slice(0, 40);
-    const env = `${IS_PHONE ? "폰" : "맥"} · ${webkit} · ${emulate ? "앱 CSP 꺼짐(개발 서버) → tauri.conf.json CSP 를 바깥 틀에 걸어 흉내" : "앱 CSP 켜짐"}`;
-    return {
-      env,
-      variants: [
-        { name: "sandbox 틀(설계안)", lines: await runVariant(true, emulate, url, controlOk) },
-        { name: "sandbox 없는 틀(폰 파이썬 방식)", lines: await runVariant(false, emulate, url, controlOk) },
-      ],
-    };
+    const env = `맥 · ${webkit} · ${appCspActive() ? "앱 CSP 켜짐" : "앱 CSP 꺼짐(개발 서버) — 상자는 틀 CSP 로 막는다"}`;
+    return { env, variants: [{ name: what === "basic" ? "상자" : "무거운 것", lines: what === "basic" ? await basic() : await heavy() }] };
   } finally {
     running = false;
   }
