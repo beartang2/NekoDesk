@@ -73,7 +73,7 @@ export function ensureNeko(): NekoController {
     const decor = () => ctrl?.setDecor(decorItems(useNekoGifts.getState().gifts, useNekoStore.getState().stage.placement));
     useNekoStore.subscribe((s, prev) => { if (s.stage.placement !== prev.stage.placement) decor(); });
     // 무대에서 끌어 옮기면 선물함에 적는다(우클릭 '정리'는 자리 쪽 버튼이 한다 — NekoSlot)
-    ctrl.on("decorMove", ({ id, ...spot }) => useNekoGifts.getState().place(id, spot));
+    ctrl.on("decorMove", ({ id, ...spot }) => useNekoGifts.getState().place(id, spot, undefined, undefined, true)); // 엔진이 알린 벽 자리 = 걸기 링이 다 찬 것
     ctrl.on("decorPlayed", ({ id, at }) => useNekoGifts.getState().played(id, at));
     ctrl.on("hold", setHolding); // 잡은 동안 폰 가장자리 손짓을 막는다
     // 무대에서 같이 놀기(던진 장난감·낚싯대): 감독 놀아주기로 넘긴다 — 놀 수 있으면 감독이 chase·wand 를 시킨다

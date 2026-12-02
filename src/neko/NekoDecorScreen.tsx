@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { decorBoxes, dragDecor, drawDecor, fallStep, hitDecorAt, isRunner, motionLoop, movingBoxes, normRot, rollStep, runHop, runKick, runRest, spotOf, throwVel, THROW_MIN, THROW_STILL, type DecorItem } from "./engine/decor-draw";
+import { decorBoxes, dragDecor, drawDecor, fallStep, hangStep, HANG_SLOP, hitDecorAt, isRunner, motionLoop, movingBoxes, normRot, rollStep, runHop, runKick, runRest, spotOf, throwVel, THROW_MIN, THROW_STILL, type DecorItem, type HangState } from "./engine/decor-draw";
 import { hasMotion, motionNow, onShapeImage } from "./engine/gift-shape";
 import type { NekoDecorSpot } from "./engine/neko-engine";
 import { useKeepInside } from "./keepInside";
@@ -55,7 +55,8 @@ export function NekoDecorScreen() {
   useEffect(() => {
     let f: DecorFrame | null = null;
     // 끄는 중: 끄는 물건, 누른 자리와 물건 바닥 가운데의 차이, 지금 그릴 자리, 놓을 자리(움직였을 때만)
-    let drag: { item: DecorItem; dx: number; dy: number; x: number; bottom: number; spot: NekoDecorSpot | null; vx: number; vy: number; mt: number } | null = null;
+    let drag: { item: DecorItem; dx: number; dy: number; x: number; bottom: number; spot: NekoDecorSpot | null; vx: number; vy: number; mt: number; sx: number; sy: number; started: boolean; hang: HangState | null; pid: number } | null = null;
+    let hangTick = 0;
     // 떨어지거나 굴러가는 중인 것(이 창이 그린다): 지금 자리·각도, 다 서면 끝(done)
     let fly: { id: string; x: number; bottom: number; rot: number; done: () => void } | null = null, flyRaf = 0;
     // 메인 창이 알린 '여기서 떨어진다'(neko-decor-fall) — 그 선물이 이 창 목록에 오면 보인다
@@ -82,7 +83,7 @@ export function NekoDecorScreen() {
     sendBoxes.current = send;
     const draw = () => {
       if (!f || !ref.current) return;
-      const lift = drag ? { id: drag.item.id, x: drag.x, bottom: drag.bottom } : fly ? { id: fly.id, x: fly.x, bottom: fly.bottom, fly: true, rot: fly.rot } : undefined;
+      const lift = drag ? { id: drag.item.id, x: drag.x, bottom: drag.bottom, ring: drag.hang?.p ?? 0 } : fly ? { id: fly.id, x: fly.x, bottom: fly.bottom, fly: true, rot: fly.rot } : undefined;
       drawDecor(ref.current, shown(f), { ...f, dpr: window.devicePixelRatio || 1, drag: lift, t: motionNow() });
       send();
       // 움직이는 물건이 놓여 있는 동안만 그 칸을 계속 다시 그린다(끄거나 날아가는 동안은 위 그리기가 매 프레임 돈다)
@@ -184,7 +185,24 @@ export function NekoDecorScreen() {
       const item = f.items.find((d) => d.id === id);
       if (!b || !item) return;
       const x = b.x + b.w / 2, bottom = b.y + b.h;
-      drag = { item, dx: e.clientX - x, dy: e.clientY - bottom, x, bottom, spot: null, vx: 0, vy: 0, mt: performance.now() };
+      drag = { item, dx: e.clientX - x, dy: e.clientY - bottom, x, bottom, spot: null, vx: 0, vy: 0, mt: performance.now(), sx: e.clientX, sy: e.clientY, started: false, hang: null, pid: e.pointerId };
+      // 벽에 걸기(방·거실과 같은 규칙 — decor-draw hangStep): 끌기 시작한 뒤 공중의 한 자리에 가만히 있으면 링이 차고, 다 차면 그 자리에 건다
+      // (마당엔 벽이 없어 바닥에서 WALL_GAP 넘게 뜬 곳이 다 걸 자리다 — 압정으로 공중에). 가만히 있으면 포인터 사건이 안 오니 틈틈이 본다
+      clearInterval(hangTick);
+      hangTick = window.setInterval(() => {
+        const d = drag;
+        if (!d || !f) { clearInterval(hangTick); return; }
+        const was = d.hang?.p ?? 0;
+        d.hang = hangStep(d.hang, { x: d.x, bottom: d.bottom, wall: !elsewhere && d.spot?.surface === "wall", started: d.started }, performance.now());
+        const ring = d.hang?.p ?? 0;
+        if (ring >= 1 && d.spot) {
+          clearInterval(hangTick); drag = null; lift(false);
+          try { ref.current?.releasePointerCapture(d.pid); } catch { /* 이미 끝난 포인터 */ }
+          void emitTo("main", "neko-decor-move", { id: d.item.id, screen: f.screen, ...d.spot }).catch(() => {});
+          edit(d.item.id, d.spot);
+          draw();
+        } else if (ring !== was) draw();
+      }, 40);
       lift(true);
       setMenu(null);
       try { ref.current?.setPointerCapture(e.pointerId); } catch { /* 없어도 Rust 가 놓을 때까지 받는다 */ }
@@ -192,6 +210,7 @@ export function NekoDecorScreen() {
     };
     const onMove = (e: PointerEvent) => {
       if (!drag || !f) return;
+      if (!drag.started && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > HANG_SLOP) drag.started = true; // 끌기 시작
       const r = dragDecor(shown(f), geom(f), drag.item.id, e.clientX - drag.dx, e.clientY - drag.dy);
       if (r) {
         const now = performance.now(), ds = Math.max(0.008, (now - drag.mt) / 1000); // 놓을 때 던지는 빠르기
@@ -201,18 +220,22 @@ export function NekoDecorScreen() {
     };
     const onUp = (e: PointerEvent) => {
       if (!drag) return;
-      const { item: it, item: { id }, spot: moved } = drag, d = drag;
+      const { item: it, item: { id } } = drag, d = drag;
+      clearInterval(hangTick);
+      // 끌지 않고 뗀 것(걸린 것을 누르기만 한 것 포함)은 옮긴 게 아니다
+      const moved = d.started ? d.spot : null;
       lift(false);
       // 기운 물건은 집으면 똑바로(사용자) — 옮기지 않고 떼도 그 자리를 각도 없이 저장한다
       const spot = moved ?? (it.surface === "floor" && it.rot ? { surface: "floor" as const, u: it.u } : null);
       drag = null;
-      // 액자 아닌 것: 빨리 놓으면 던지기, 공중에 놓으면 떨어진다(방과 같다). 놓기 전 잠깐 멈춰 있었으면 빠르기 0
+      // 빨리 놓으면 던지기, 공중에서 걸기 링이 차기 전에 놓으면 떨어진다(방과 같다 — 액자도. 액자는 굴러가지 않고 떨어진 자리에 눕는다).
+      // 놓기 전 잠깐 멈춰 있었으면 빠르기 0
       const still = performance.now() - d.mt >= THROW_STILL, vx = still ? 0 : d.vx, vy = still ? 0 : d.vy;
       const S = f ? sOf(f) : 1, fast = Math.hypot(vx, vy) > THROW_MIN * S;
-      if (!elsewhere && f && moved && !it.frame && e.type === "pointerup" && (fast || moved.surface === "wall")) {
+      if (!elsewhere && f && moved && e.type === "pointerup" && (fast || moved.surface === "wall")) {
         const g = { W: f.W, floorY: f.floorY, S }, h = decorBoxes([it], geom(f))[0]?.h ?? 0, lim = 900 * S;
         const [tvx, tvy] = fast ? throwVel(vx, vy, d.bottom, h, g) : [Math.max(-lim, Math.min(lim, vx)), Math.max(-lim, Math.min(lim, vy))];
-        fall(it, d.x, d.bottom, tvx, tvy, fast, true);
+        fall(it, d.x, d.bottom, tvx, tvy, fast && !it.frame, true);
         elsewhere = null;
         return;
       }
@@ -262,6 +285,7 @@ export function NekoDecorScreen() {
     requestAnimationFrame(() => requestAnimationFrame(() => void invoke("neko_screen_reveal").catch(() => {})));
     return () => {
       settleFly();
+      clearInterval(hangTick);
       stopMotion?.();
       window.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointermove", onMove);

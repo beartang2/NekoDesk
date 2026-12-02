@@ -9,7 +9,40 @@ import { validateShape, shapeBounds, shapeTop, drawShape, edgeBlur, hasMotion, m
 import { roomWindows, windowBox } from "./room-window.js";
 
 export const DECOR_SIZE = 96;  // 한 변(S 단위). 32 → 64 → 96: 사용자가 두 번 키웠다(아직 작다). 배율 0.5~3 은 이 기준
-export const WALL_GAP = 18;    // 바닥에서 이만큼(S) 넘게 띄워 놓으면 벽에 건다
+export const WALL_GAP = 18;    // 물건 바닥이 바닥에서 이만큼(S) 넘게 떠 있으면 벽 영역이다(그 아래는 바닥에 놓인다)
+/**
+ * 벽에 걸기(사용자: 물건을 들고 벽의 한 자리에서 잠깐 가만히 있으면 링이 차고, 다 차면 그 자리에 걸린다 — 액자와 다른 물건을 나누지 않는다).
+ * 움직이는 동안은 안 걸려서 들고 휘두르거나 던지고 놀 수 있다. 엔진 무대·빈 방 그림·마당 선물 창이 같이 쓴다.
+ *   HANG_SLOP  '가만히'의 허용 거리(css px): 처음 멈춘 자리에서 이만큼 안. 꾹 눌러 메뉴(HOLD_SLOP)와 같은 8 — 손가락·트랙패드가 가만히
+ *              있어도 떨리는 만큼. 넘으면 링이 처음부터 다시 찬다(그 자리가 새 기준)
+ *   HANG_WAIT  멈춘 뒤 링이 보이기까지(ms): 휘두르다 잠깐 방향을 바꾸는 멈춤(던지기 판정 THROW_STILL 90ms 의 두 배쯤)에 링이 번쩍이지 않게
+ *   HANG_FILL  링이 차는 시간(ms): 합쳐 0.8초 — 꾹 눌러 메뉴(0.5초)보다 길어 실수로 안 걸리고, 걸려고 기다리기엔 지루하지 않다
+ * 벽 영역 = 물건 바닥이 WALL_GAP 넘게 뜬 곳(가구 윗면에 얹힐 자리는 빼고 — spotOf 가 "wall" 인 곳). 마당은 벽이 없지만 같은 경계를 쓴다
+ * (공중에 압정으로 — 마당 액자와 같은 모습)
+ */
+export const HANG_SLOP = 8, HANG_WAIT = 200, HANG_FILL = 600;
+/**
+ * 끄는 동안 틈틈이 부른다(프레임마다). st = 지난 상태(없으면 null) → 새 상태 { x, bottom, t0, p }: p = 링이 찬 만큼 0~1(1 이면 건다).
+ * o = { x, bottom(물건 자리), wall(벽 영역인가), started(끌기가 시작됐나 — 누른 자리에서 HOLD_SLOP 넘게 움직인 뒤) }, now = ms.
+ * 벽이 아니거나 아직 끌기 전이면 null — 꾹 눌러 메뉴(안 움직이고 누르고 있기)와 겹치지 않는다
+ */
+export function hangStep(st, o, now) {
+  if (!o.wall || !o.started) return null;
+  if (!st || Math.hypot(o.x - st.x, o.bottom - st.bottom) > HANG_SLOP) return { x: o.x, bottom: o.bottom, t0: now, p: 0 };
+  return { ...st, p: clamp((now - st.t0 - HANG_WAIT) / HANG_FILL, 0, 1) };
+}
+/**
+ * 걸기 링: 든 물건 둘레에 얇은 원, p 만큼 위에서부터 시계 방향으로 찬다. 글자 없이 링만. 밝은 바탕엔 고양이 그림자와 같은 보랏빛 갈색,
+ * 어두운 바탕엔 흰색. still(움직임 줄이기)이면 차오르는 호 없이 흐린 원만 보이다 걸린다
+ */
+export function paintHangRing(g, L, p, S, dark = false, still = false) {
+  if (!(p > 0)) return;
+  const r = clamp(Math.max(L.w, L.h) / 2 + 6 * S, 16 * S, 90 * S), cy = L.bottom - L.h / 2, ink = dark ? "255, 255, 255" : "58, 44, 52";
+  g.save(); g.lineWidth = 2.5 * S; g.lineCap = "round";
+  g.strokeStyle = `rgba(${ink}, 0.22)`; g.beginPath(); g.arc(L.x, cy, r, 0, Math.PI * 2); g.stroke();
+  if (!still) { g.strokeStyle = `rgba(${ink}, 0.8)`; g.beginPath(); g.arc(L.x, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p); g.stroke(); }
+  g.restore();
+}
 /** 물건 크기(실제 크기를 모델이 고름). 큰 것도 고양이 몸(길이 약 100)보다 작게 */
 export const SIZE_K = { small: 0.6, medium: 1, large: 1.45 };
 export const sizeK = (size) => (Object.hasOwn(SIZE_K, size) ? SIZE_K[size] : 1);
@@ -227,8 +260,8 @@ function layoutAll(items, geom, drag) {
     const shape = validateShape(d.shape), dims = decorDims(shape, decorK(shape, d.size, d.scale, d.at, geom).k, geom.S), id = String(d.id);
     if (drag && String(drag.id) === id) {
       const [x, bottom] = clampDrag(dims.h, geom, drag.x, drag.bottom);
-      // 던져 날아가거나 굴러가는 중(fly)은 들어 올린 모양 없이 돈다(rot). 압정은 벽에 걸리는 것만(액자, 마당은 다)
-      return { id, shape, L: { ...dims, x, bottom, onFloor: liftedOnFloor(bottom, geom), pin: !!d.frame || d.at === "screen" }, lifted: !drag.fly, fly: !!drag.fly, rot: drag.rot || 0 };
+      // 던져 날아가거나 굴러가는 중(fly)은 들어 올린 모양 없이 돈다(rot). 든 것은 아직 안 걸렸다 — 압정은 걸린 뒤에(링이 다 찬 뒤)
+      return { id, shape, L: { ...dims, x, bottom, onFloor: liftedOnFloor(bottom, geom), pin: false }, lifted: !drag.fly, fly: !!drag.fly, rot: drag.rot || 0, ring: drag.fly ? 0 : drag.ring || 0 };
     }
     const on = d.surface === "furniture" && topOf(geom, d.fid, d.i); // 가구 윗면 위(그 면이 있을 때만, 없으면 바닥)
     // 바닥의 액자는 떨어진 것: 옆으로 눕는다(사용자가 다시 벽에 걸 때까지) — 칸 가로세로를 바꾸고 떨어진 쪽(rot 부호)으로 90° 돌려 그린다
@@ -250,7 +283,7 @@ const geomOf = ({ W, floorY, scale, tops }) => ({ W, floorY, S: clamp(Number.isF
  * 멈춘 모양이다(뿅·흔들림·구르기 없음) — 바뀔 때만 부르면 된다. scale 은 엔진 setScale 과 같은 값.
  * t = 움직임 시각(motionNow): 움직이는 물건(shape 의 mv)이 그 시각 모습으로. 계속 돌릴 땐 motionLoop 로, dirty = [[x, y, w, h]](css px,
  * movingBoxes)를 주면 그 칸만 지우고 다시 그린다 — 모니터를 덮는 마당 선물 창이 작은 물건 하나 때문에 통째로 다시 그려지지 않게.
- * drag = { id, x, bottom }: 사용자가 끄는 물건(물건 가운데 x, 바닥 y). 엔진 끌기와 같게 묶고 들어 올린 모양으로 맨 위에.
+ * drag = { id, x, bottom, ring }: 사용자가 끄는 물건(물건 가운데 x, 바닥 y). 엔진 끌기와 같게 묶고 들어 올린 모양으로 맨 위에. ring = 걸기 링이 찬 만큼(hangStep p).
  * only = "wall": 벽에 건 것만(끄는 것 빼고) · "rest": 그 밖 — 벽 선물을 가구 밑 캔버스에 따로 그릴 때(빈 방, 사용자: 가구 위에 액자가 걸리지 않게)
  */
 export function drawDecor(canvas, items, { W, H, floorY, scale, tops, dpr = 1, dark = false, drag = null, only = null, t = null, dirty = null }) {
@@ -266,6 +299,7 @@ export function drawDecor(canvas, items, { W, H, floorY, scale, tops, dpr = 1, d
   const all = layoutAll(items, geom, drag).filter((o) => !only || (!!o.wall && !o.lifted && !o.fly) === (only === "wall"));
   for (const it of [...all.filter((o) => !o.lifted && !o.fly), ...all.filter((o) => o.lifted || o.fly)]) {
     paintDecor(g, it.shape, it.L, geom, it.lifted ? { shadow, sc: [LIFT, LIFT], edge: LIFT_EDGE, t } : { shadow, rot: it.rot, t });
+    if (it.ring) paintHangRing(g, it.L, it.ring, geom.S, dark, motionNow() == null);
   }
   g.restore();
 }

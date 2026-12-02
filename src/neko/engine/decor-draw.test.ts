@@ -205,7 +205,7 @@ describe("놀다 멈춘 각도(placed.rot)", () => {
 });
 
 describe("들어 올린 물건의 압정", () => {
-  it("벽 높이로 들면 걸리는 것(액자, 마당은 다)만 압정을 그린다 — 방·거실의 다른 물건은 놓으면 떨어지니 없다", () => {
+  it("든 것은 아직 안 걸렸다 — 벽 높이로 들어도 압정이 없다(액자·마당도). 걸기 링은 ring 을 줄 때만 그린다", () => {
     let arcs = 0;
     const g: object = new Proxy({}, {
       get: (t: Record<string | symbol, unknown>, k) => (k in t ? t[k] : k === "arc" ? () => { arcs++; } : () => g),
@@ -213,16 +213,18 @@ describe("들어 올린 물건의 압정", () => {
     });
     const cv = { width: 0, height: 0, getContext: () => g } as unknown as HTMLCanvasElement;
     const shape = { parts: [{ t: "rrect" as const, x: 0, y: -10, w: 20, h: 20, rad: 0, rot: 0, c: "blue" }] };
-    const pins = (it: Partial<DecorItem>, high = true) => {
+    const pins = (it: Partial<DecorItem>, drag: object | null = {}) => {
       arcs = 0;
-      drawDecor(cv, [{ id: "a", shape, size: "medium", surface: "floor", u: 0.5, ...it } as DecorItem], { W: 280, H: 320, floorY: 300, scale: 1, drag: { id: "a", x: 140, bottom: high ? 150 : 300 } });
+      drawDecor(cv, [{ id: "a", shape, size: "medium", surface: "floor", u: 0.5, ...it } as DecorItem], { W: 280, H: 320, floorY: 300, scale: 1, drag: drag ? { id: "a", x: 140, bottom: 150, ...drag } : null });
       return arcs;
     };
-    expect(pins({ at: "sidebar" })).toBe(0);
-    expect(pins({ at: "dock" })).toBe(0);
-    expect(pins({ at: "sidebar", frame: true })).toBe(2); // 압정 = 동그라미 둘(머리·반짝임)
-    expect(pins({ at: "screen" })).toBe(2);
-    expect(pins({ at: "sidebar", frame: true }, false)).toBe(0); // 바닥 가까이면 압정 없음
+    for (const it of [{ at: "sidebar" }, { at: "dock" }, { at: "sidebar", frame: true }, { at: "screen" }] as Partial<DecorItem>[]) expect(pins(it)).toBe(0);
+    expect(pins({ at: "sidebar" }, { ring: 0.5 })).toBe(2); // 링 = 흐린 원 + 차오르는 호
+    expect(pins({ at: "sidebar" }, { ring: 0 })).toBe(0);
+    expect(pins({ at: "sidebar" }, { ring: 0.5, fly: true })).toBe(0); // 날아가는 것엔 링이 없다
+    // 걸린 것(들지 않음)은 액자든 아니든 압정 = 동그라미 둘(머리·반짝임)
+    expect(pins({ at: "sidebar", surface: "wall", v: 0.5 } as Partial<DecorItem>, null)).toBe(2);
+    expect(pins({ at: "sidebar", surface: "wall", v: 0.5, frame: true } as Partial<DecorItem>, null)).toBe(2);
     // 벽에 걸린 것(들지 않음)은 그대로 압정
     arcs = 0;
     drawDecor(cv, [{ id: "a", shape, size: "medium", surface: "wall", u: 0.5, v: 0.5, frame: true, at: "sidebar" } as DecorItem], { W: 280, H: 320, floorY: 300, scale: 1 });
@@ -289,3 +291,46 @@ describe("혼자 달리는 물건(shape.run)", () => {
   });
 });
 
+
+describe("벽에 걸기 링(hangStep, 사용자: 들고 벽의 한 자리에서 잠깐 가만히 있으면 링이 차고 걸린다)", () => {
+  it("끌기 시작한 뒤 벽 영역에서 가만히 있으면 0.2초 뒤부터 0.6초에 걸쳐 찬다", async () => {
+    const { hangStep, HANG_WAIT, HANG_FILL } = await import("./decor-draw.js");
+    const at = { x: 100, bottom: 120, wall: true, started: true };
+    let st = hangStep(null, at, 1000);
+    expect(st).toEqual({ x: 100, bottom: 120, t0: 1000, p: 0 });
+    st = hangStep(st, at, 1000 + HANG_WAIT);
+    expect(st!.p).toBe(0); // 아직 안 보인다(휘두르다 잠깐 멈춘 것)
+    st = hangStep(st, at, 1000 + HANG_WAIT + HANG_FILL / 2);
+    expect(st!.p).toBeCloseTo(0.5, 6);
+    st = hangStep(st, at, 1000 + HANG_WAIT + HANG_FILL);
+    expect(st!.p).toBe(1); // 건다
+    expect(HANG_WAIT + HANG_FILL).toBeGreaterThan(500); // 꾹 눌러 메뉴(0.5초)보다 길다
+  });
+  it("조금 흔들리는 건 가만히(8px 안), 넘게 움직이면 그 자리에서 처음부터 다시 찬다 — 천천히 흘러가도 처음 멈춘 자리 기준이다", async () => {
+    const { hangStep, HANG_SLOP } = await import("./decor-draw.js");
+    const o = { wall: true, started: true };
+    let st = hangStep(null, { ...o, x: 100, bottom: 120 }, 0);
+    st = hangStep(st, { ...o, x: 100 + HANG_SLOP - 1, bottom: 120 }, 500);
+    expect(st).toMatchObject({ x: 100, t0: 0 });
+    expect(st!.p).toBeGreaterThan(0);
+    st = hangStep(st, { ...o, x: 100 + HANG_SLOP + 1, bottom: 120 }, 600);
+    expect(st).toEqual({ x: 100 + HANG_SLOP + 1, bottom: 120, t0: 600, p: 0 });
+    // 3px 씩 흘러간다: 한 번 한 번은 작아도 처음 자리에서 8px 를 넘으면 다시 시작
+    let drift = hangStep(null, { ...o, x: 0, bottom: 120 }, 0);
+    for (let i = 1; i <= 3; i++) drift = hangStep(drift, { ...o, x: i * 3, bottom: 120 }, i * 300);
+    expect(drift).toMatchObject({ x: 9, t0: 900, p: 0 });
+  });
+  it("벽 영역이 아니거나(바닥 가까이·가구 윗면 위) 아직 끌기 전(누르고만 있다 — 꾹 눌러 메뉴)이면 링이 없다", async () => {
+    const { hangStep, spotOf, WALL_GAP } = await import("./decor-draw.js");
+    expect(hangStep(null, { x: 1, bottom: 1, wall: false, started: true }, 0)).toBeNull();
+    expect(hangStep({ x: 1, bottom: 1, t0: 0, p: 0.9 }, { x: 1, bottom: 1, wall: false, started: true }, 900)).toBeNull(); // 차던 링도 사라진다
+    expect(hangStep(null, { x: 1, bottom: 1, wall: true, started: false }, 0)).toBeNull();
+    expect(hangStep({ x: 1, bottom: 1, t0: 0, p: 0 }, { x: 1, bottom: 1, wall: true, started: false }, 5000)).toBeNull();
+    // 벽 영역 = 물건 바닥이 WALL_GAP·S 넘게 뜬 곳. 마당도 같은 경계다(벽이 없어도)
+    const g = { W: 800, floorY: 300, S: 1 };
+    expect(spotOf(400, 300 - WALL_GAP + 1, 40, g).surface).toBe("floor");
+    expect(spotOf(400, 300 - WALL_GAP - 1, 40, g).surface).toBe("wall");
+    const top = { fid: "t", i: 0, x0: 300, x1: 500, y: 200 };
+    expect(spotOf(400, 195, 40, { ...g, tops: [top] }).surface).toBe("furniture"); // 가구 윗면에 얹힐 자리는 벽이 아니다
+  });
+});

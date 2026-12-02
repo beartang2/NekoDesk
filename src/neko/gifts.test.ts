@@ -180,7 +180,7 @@ describe("선물함", () => {
     ]));
     await useNekoGifts.getState().load();
     expect(useNekoGifts.getState().gifts.map((g) => g.placed?.at)).toEqual(["sidebar", "dock", "screen", "screen"]);
-    expect(useNekoGifts.getState().gifts[1].placed).toEqual({ surface: "floor", u: 0.5, at: "dock" }); // 액자가 아니라 바닥으로(0.1.24)
+    expect(useNekoGifts.getState().gifts[1].placed).toEqual({ surface: "wall", u: 0.5, v: 0.5, at: "dock" }); // 벽에 걸린 것은 그대로(이제 무엇이든 건다)
   });
 });
 
@@ -295,32 +295,61 @@ describe("선물함 저장은 하나씩", () => {
   });
 });
 
-describe("액자만 벽에 건다(0.1.24)", () => {
+describe("벽에 걸기(사용자: 거는 물건과 못 거는 물건을 나누지 않는다 — 들고 가만히 있어 링이 차면 걸린다)", () => {
   const wall = (id: string, at: "sidebar" | "dock" | "screen", frame = false): NekoGift => ({
     ...gift(id), placed: { surface: "wall", u: 0.4, v: 0.6, at }, ...(frame ? { frame: true as const } : {}),
   });
+  const by = (id: string) => useNekoGifts.getState().gifts.find((g) => g.id === id)!.placed;
 
-  it("업데이트 뒤 불러오면 벽(방·거실·마당)의 액자 아닌 물건은 같은 가로 자리 바닥으로 조용히 내리고 저장을 고친다(액자는 그대로, 마당은 0.1.32 부터)", async () => {
-    saveDb([wall("cup", "sidebar"), wall("pic", "dock", true), wall("yard", "screen")] as unknown as Record<string, unknown>[]);
-    store.set("neko_gifts", JSON.stringify(dbGifts()));
-    await useNekoGifts.getState().load();
-    const by = (id: string) => useNekoGifts.getState().gifts.find((g) => g.id === id)!.placed;
-    expect(by("cup")).toEqual({ surface: "floor", u: 0.4, at: "sidebar" });
-    expect(by("pic")).toMatchObject({ surface: "wall", v: 0.6 });
-    expect(by("yard")).toEqual({ surface: "floor", u: 0.4, at: "screen" }); // 사용자: 마당에선 물건이 다 액자처럼 공중에 걸렸다
-    expect(dbGifts().find((g) => g.id === "cup")!.placed).toEqual({ surface: "floor", u: 0.4, at: "sidebar" }); // 동기화로 다른 기기도
+  it("걸기 링으로 건 것(hang)은 액자가 아니어도 벽에 걸린다. 링을 못 쓰는 길(hang 없음)은 예전처럼 액자만 벽, 나머지는 바닥", () => {
+    useNekoGifts.setState({ gifts: [gift("ball", 0.2), gift("cup", 0.6), { ...gift("art", 0.3), frame: true }], loaded: true });
+    useNekoGifts.getState().place("ball", { surface: "wall", u: 0.5, v: 0.5 }, undefined, undefined, true);
+    expect(by("ball")).toEqual({ surface: "wall", u: 0.5, v: 0.5, at: "dock" });
+    useNekoGifts.getState().place("cup", { surface: "wall", u: 0.5, v: 0.5 }); // 선물함에서 끌어 놓기·다른 모니터로 옮기기
+    expect(by("cup")).toEqual({ surface: "floor", u: 0.5, at: "dock" });
+    useNekoGifts.getState().place("art", { surface: "wall", u: 0.5, v: 0.5 });
+    expect(by("art")).toMatchObject({ surface: "wall", u: 0.5, v: 0.5 });
+    // 액자도 바닥에 놓을 수 있다(던지거나 떨어뜨린 자리)
+    useNekoGifts.getState().place("art", { surface: "floor", u: 0.7 });
+    expect(by("art")).toEqual({ surface: "floor", u: 0.7, at: "dock" });
+    // '놓기'(auto): 액자는 벽, 나머지는 바닥
+    useNekoGifts.getState().place("art", "auto", "sidebar");
+    useNekoGifts.getState().place("ball", "auto", "sidebar");
+    expect(by("art")).toMatchObject({ surface: "wall", at: "sidebar" });
+    expect(by("ball")).toMatchObject({ surface: "floor", at: "sidebar" });
   });
 
-  it("옛 버전이 벽 자리를 보내와도 받을 때 바닥으로, place 에 벽 자리가 와도 액자가 아니면 바닥", async () => {
+  it("옛 버전 호환: 액자 아닌 것의 벽 자리는 바닥 자리 + 걸린 높이(hang)로 저장하고, 읽으면 벽 자리다. 액자는 예전 그대로 벽 자리", async () => {
+    saveDb([gift("ball", 0.2), { ...gift("art", 0.3), frame: true }] as unknown as Record<string, unknown>[]);
     useNekoGifts.setState({ gifts: [gift("ball", 0.2), { ...gift("art", 0.3), frame: true }], loaded: true });
-    useNekoGifts.getState().place("ball", { surface: "wall", u: 0.5, v: 0.5 });
-    useNekoGifts.getState().place("art", { surface: "wall", u: 0.5, v: 0.5 });
-    const by = (id: string) => useNekoGifts.getState().gifts.find((g) => g.id === id)!.placed;
-    expect(by("ball")).toEqual({ surface: "floor", u: 0.5, at: "dock" });
-    expect(by("art")).toMatchObject({ surface: "wall", u: 0.5, v: 0.5 });
-    store.set("neko_gifts", JSON.stringify([wall("ball", "dock")]));
+    useNekoGifts.getState().place("ball", { surface: "wall", u: 0.5, v: 0.25 }, undefined, undefined, true);
+    useNekoGifts.getState().place("art", { surface: "wall", u: 0.6, v: 0.5 }, undefined, undefined, true);
+    const db = (id: string) => dbGifts().find((g) => g.id === id)!.placed;
+    expect(db("ball")).toEqual({ surface: "floor", u: 0.5, hang: 0.25, at: "dock" }); // 0.1.24~0.1.39 는 바닥 자리로 읽고 건드리지 않는다
+    expect(db("art")).toEqual({ surface: "wall", u: 0.6, v: 0.5, at: "dock" });
+    store.set("neko_gifts", JSON.stringify(dbGifts()));
     await useNekoGifts.getState().reload();
-    expect(by("ball")).toMatchObject({ surface: "floor" });
+    expect(by("ball")).toEqual({ surface: "wall", u: 0.5, v: 0.25, at: "dock" });
+    expect(by("art")).toEqual({ surface: "wall", u: 0.6, v: 0.5, at: "dock" });
+    // 옛 버전 기기에서 옮기면 걸린 높이 없는 바닥 자리가 온다: 바닥이다
+    saveDb([{ ...gift("ball"), placed: { surface: "floor", u: 0.8, at: "dock" } }] as unknown as Record<string, unknown>[]);
+    await useNekoGifts.getState().reload();
+    expect(by("ball")).toEqual({ surface: "floor", u: 0.8, at: "dock" });
+    // 이상한 걸린 높이는 묶거나 버린다
+    saveDb([{ ...gift("a"), placed: { surface: "floor", u: 0.1, hang: 7, at: "dock" } }, { ...gift("b"), placed: { surface: "floor", u: 0.1, hang: "x", at: "dock" } }] as unknown as Record<string, unknown>[]);
+    await useNekoGifts.getState().reload();
+    expect(by("a")).toMatchObject({ surface: "wall", v: 1 });
+    expect(by("b")).toMatchObject({ surface: "floor" });
+  });
+
+  it("예전에 벽 자리로 저장된 액자 아닌 것(0.1.24 전 값·아주 옛 기기)은 불러와도 내리지 않는다 — 저장도 다시 쓰지 않는다", async () => {
+    saveDb([wall("cup", "sidebar"), wall("pic", "dock", true), wall("yard", "screen")] as unknown as Record<string, unknown>[]);
+    const before = store.get("neko_gifts");
+    await useNekoGifts.getState().load();
+    expect(by("cup")).toEqual({ surface: "wall", u: 0.4, v: 0.6, at: "sidebar" });
+    expect(by("pic")).toMatchObject({ surface: "wall", v: 0.6 });
+    expect(by("yard")).toMatchObject({ surface: "wall", at: "screen" });
+    expect(store.get("neko_gifts")).toBe(before);
   });
 });
 

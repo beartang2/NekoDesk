@@ -56,7 +56,15 @@ export const FALL_BOUNCE: number;
 export function fallStep(f: { x: number; bottom: number; vx: number; vy: number }, dt: number, g: { W: number; floorY: number; S: number }): boolean;
 /** 사용자가 끄는 물건: 물건 가운데 x, 바닥 y(css px). 잡은 점과 칸 가운데·바닥의 차이는 창이 기억해 뺀다 */
 /** 끄는 물건(들어 올린 모양으로 맨 위). fly = 던져 날아가거나 굴러가는 중(들어 올린 모양 없이 rot 만큼 돈다) */
-export interface DecorDrag { id: string; x: number; bottom: number; fly?: boolean; rot?: number }
+export interface DecorDrag { id: string; x: number; bottom: number; fly?: boolean; rot?: number; /** 걸기 링이 찬 만큼(0~1) */ ring?: number }
+/** 벽에 걸기: '가만히'의 허용 거리(css px)·링이 보이기까지(ms)·차는 시간(ms) */
+export const HANG_SLOP: number;
+export const HANG_WAIT: number;
+export const HANG_FILL: number;
+export interface HangState { x: number; bottom: number; t0: number; p: number }
+/** 끄는 동안 프레임마다: 벽 영역에서 가만히 있으면 p 가 0→1(1 이면 건다). 벽이 아니거나 끌기 전이면 null */
+export function hangStep(st: HangState | null, o: { x: number; bottom: number; wall: boolean; started: boolean }, now: number): HangState | null;
+export function paintHangRing(g: CanvasRenderingContext2D, L: { x: number; bottom: number; w: number; h: number }, p: number, S: number, dark?: boolean, still?: boolean): void;
 interface DecorView { W: number; floorY: number; scale: number; tops?: DecorTop[] }
 /**
  * 엔진 없이 선물만 그린다(모니터별 선물 창). 캔버스를 W×H(css px) × dpr 로 맞추고 다 지운 뒤 그린다.

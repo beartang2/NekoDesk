@@ -200,4 +200,123 @@ describe("빈 방의 선물(RoomGifts)", () => {
     expect(h.place).toHaveBeenCalledTimes(1);
     expect(h.place.mock.calls[0][1].u).toBeCloseTo(uOf(at.x), 6);
   });
+  describe("벽에 걸기(사용자: 들고 벽의 한 자리에서 잠깐 가만히 있으면 링이 차고 걸린다 — 액자와 다른 물건을 나누지 않는다)", () => {
+    /** 가짜 시계: 타이머와 performance.now 를 같이 돌린다(걸기 링은 틈틈이 보는 타이머가 센다) */
+    const run = (ms: number) => act(() => { for (let t = 0; t < ms; t += 20) { clock += 20; vi.advanceTimersByTime(20); } });
+    const canvas = (onMenu?: () => void) => render(<RoomGifts isDark={false} onMenu={onMenu} />).container.querySelector("canvas:not(.neko-room__gifts--wall)")!;
+    const HIGH = { clientX: 160, clientY: 60 }; // 벽 높이
+
+    it("끌어서 벽 높이에 가만히 있으면 0.8초 뒤 그 자리에 건다(place 의 hang) — 링이 차오르는 게 그려지고, 손을 뗄 때 또 옮기지 않는다", () => {
+      vi.useFakeTimers();
+      const cv = canvas();
+      fireEvent.pointerDown(cv, { ...ON, button: 0, pointerId: 1, pointerType: "mouse" });
+      fireEvent.pointerMove(cv, { ...HIGH, pointerId: 1, pointerType: "mouse" });
+      run(500);
+      expect(h.place).not.toHaveBeenCalled();
+      expect((h.drag as { ring?: number }).ring).toBeGreaterThan(0.3); // 차는 중
+      expect((h.drag as { ring?: number }).ring).toBeLessThan(1);
+      run(400);
+      expect(h.place).toHaveBeenCalledTimes(1);
+      expect(h.place.mock.calls[0][1]).toMatchObject({ surface: "wall" });
+      expect(h.place.mock.calls[0][4]).toBe(true);
+      expect(document.documentElement.dataset.holding).toBeUndefined(); // 걸리면 잡기는 끝
+      fireEvent.pointerUp(cv, { ...HIGH, pointerId: 1, pointerType: "mouse" });
+      run(1000);
+      expect(h.place).toHaveBeenCalledTimes(1);
+    });
+
+    it("움직이는 동안은 안 걸린다: 8px 넘게 움직이면 링이 처음부터 다시 찬다. 차기 전에 놓으면 떨어져 바닥에 놓인다", () => {
+      vi.useFakeTimers();
+      const cv = canvas();
+      fireEvent.pointerDown(cv, { ...ON, button: 0, pointerId: 1, pointerType: "mouse" });
+      for (let k = 0; k < 6; k++) { fireEvent.pointerMove(cv, { clientX: 100 + k * 12, clientY: 60, pointerId: 1, pointerType: "mouse" }); run(500); } // 3초를 들고 있어도
+      expect(h.place).not.toHaveBeenCalled();
+      fireEvent.pointerMove(cv, { clientX: 200, clientY: 60, pointerId: 1, pointerType: "mouse" });
+      run(300);
+      fireEvent.pointerUp(cv, { clientX: 200, clientY: 60, pointerId: 1, pointerType: "mouse" });
+      run(8000);
+      expect(h.place).toHaveBeenCalledTimes(1);
+      expect(h.place.mock.calls[0][1]).toMatchObject({ surface: "floor" });
+      expect(h.place.mock.calls[0][4]).toBeUndefined();
+    });
+
+    it("바닥 가까이에서는 가만히 있어도 링이 없다(벽 영역이 아니다)", () => {
+      vi.useFakeTimers();
+      const cv = canvas();
+      fireEvent.pointerDown(cv, { ...ON, button: 0, pointerId: 1, pointerType: "mouse" });
+      fireEvent.pointerMove(cv, { clientX: 60, clientY: 160, pointerId: 1, pointerType: "mouse" });
+      run(2000);
+      expect(h.place).not.toHaveBeenCalled();
+      expect((h.drag as { ring?: number }).ring ?? 0).toBe(0);
+    });
+
+    it("터치: 안 움직이고 누르고 있으면 메뉴만(링 없음), 끌기 시작한 뒤 벽에서 가만히 있으면 걸기만(메뉴 없음)", () => {
+      vi.useFakeTimers();
+      h.gifts = [{ ...h.gifts[0], placed: { at: "sidebar", surface: "wall", u: 0.5, v: 0.6 } as never }];
+      const onMenu = vi.fn();
+      const cv = canvas(onMenu);
+      const AT = { clientX: 140, clientY: 70 }; // 걸린 물건 위
+      fireEvent.pointerDown(cv, { ...AT, button: 0, pointerId: 1, pointerType: "touch" });
+      fireEvent.pointerMove(cv, { clientX: 142, clientY: 71, pointerId: 1, pointerType: "touch" }); // 손가락 떨림(8px 안)
+      run(1500);
+      expect(onMenu).toHaveBeenCalledTimes(1);
+      expect(h.place).not.toHaveBeenCalled();
+      fireEvent.pointerUp(cv, { ...AT, pointerId: 1, pointerType: "touch" });
+      onMenu.mockClear();
+      fireEvent.pointerDown(cv, { ...AT, button: 0, pointerId: 2, pointerType: "touch" });
+      fireEvent.pointerMove(cv, { clientX: 100, clientY: 60, pointerId: 2, pointerType: "touch" });
+      run(1000);
+      expect(onMenu).not.toHaveBeenCalled();
+      expect(h.place).toHaveBeenCalledTimes(1);
+      expect(h.place.mock.calls[0][1]).toMatchObject({ surface: "wall" });
+      expect(h.place.mock.calls[0][1].u).toBeLessThan(0.5);
+      h.gifts = [{ ...h.gifts[0], placed: { at: "sidebar", surface: "floor", u: 0.5 } }];
+    });
+
+    it("걸린 것을 누르고 떼기만 하면 그대로. 잡아 옮긴 뒤 링 없이 놓으면 떨어진다(잡으면 벽에서 떨어져 든 것)", () => {
+      vi.useFakeTimers();
+      h.gifts = [{ ...h.gifts[0], placed: { at: "sidebar", surface: "wall", u: 0.5, v: 0.6 } as never }];
+      const cv = canvas(), AT = { clientX: 140, clientY: 70 };
+      fireEvent.pointerDown(cv, { ...AT, button: 0, pointerId: 1, pointerType: "mouse" });
+      run(100);
+      fireEvent.pointerUp(cv, { ...AT, pointerId: 1, pointerType: "mouse" });
+      run(3000);
+      expect(h.place).not.toHaveBeenCalled();
+      fireEvent.pointerDown(cv, { ...AT, button: 0, pointerId: 2, pointerType: "mouse" });
+      fireEvent.pointerMove(cv, { clientX: 190, clientY: 70, pointerId: 2, pointerType: "mouse" });
+      run(300);
+      fireEvent.pointerUp(cv, { clientX: 190, clientY: 70, pointerId: 2, pointerType: "mouse" });
+      run(8000);
+      expect(h.place).toHaveBeenCalledTimes(1);
+      expect(h.place.mock.calls[0][1]).toMatchObject({ surface: "floor" });
+      h.gifts = [{ ...h.gifts[0], placed: { at: "sidebar", surface: "floor", u: 0.5 } }];
+    });
+
+    it("액자도 같다: 바닥에 놓을 수 있고(벽 맨 아래로 올리지 않는다), 던지면 날아가 떨어진 자리에 놓인다(안 구른다), 들고 가만히 있으면 걸린다", () => {
+      vi.useFakeTimers();
+      const plain = h.gifts;
+      h.gifts = [{ ...h.gifts[0], frame: true } as never];
+      const cv = canvas();
+      fireEvent.pointerDown(cv, { ...ON, button: 0, pointerId: 1, pointerType: "mouse" });
+      fireEvent.pointerMove(cv, { clientX: 60, clientY: 160, pointerId: 1, pointerType: "mouse" });
+      run(300);
+      fireEvent.pointerUp(cv, { clientX: 60, clientY: 160, pointerId: 1, pointerType: "mouse" });
+      expect(h.place.mock.calls[0][1]).toMatchObject({ surface: "floor" }); // 바닥에
+      h.place.mockClear();
+      fireEvent.pointerDown(cv, { ...ON, button: 0, pointerId: 2, pointerType: "mouse" });
+      for (let k = 1; k <= 5; k++) { clock += 16; fireEvent.pointerMove(cv, { clientX: 140 + k * 20, clientY: 160 - k * 16, pointerId: 2, pointerType: "mouse" }); }
+      fireEvent.pointerUp(cv, { clientX: 240, clientY: 80, pointerId: 2, pointerType: "mouse" }); // 휙
+      run(8000);
+      expect(h.place).toHaveBeenCalledTimes(1);
+      expect(h.place.mock.calls[0][1]).toMatchObject({ surface: "floor" });
+      expect(h.place.mock.calls[0][1].rot ?? 0).toBe(0); // 안 굴렀다
+      h.place.mockClear();
+      fireEvent.pointerDown(cv, { ...ON, button: 0, pointerId: 3, pointerType: "mouse" });
+      fireEvent.pointerMove(cv, { ...HIGH, pointerId: 3, pointerType: "mouse" });
+      run(1000);
+      expect(h.place.mock.calls[0][1]).toMatchObject({ surface: "wall" });
+      expect(h.place.mock.calls[0][4]).toBe(true);
+      h.gifts = plain;
+    });
+  });
 });
