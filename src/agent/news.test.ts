@@ -195,6 +195,18 @@ describe("news.publish 검증(§8)", () => {
     expect(system).toContain("날짜·숫자·이름·인용이 출처 원문에 있는가");
   });
 
+  it("검토 1번은 출처 숫자에서 바로 계산한 값을 받아 주되 계산을 확인하고, 근거 없는 숫자·추측 숫자는 그대로 막는다", async () => {
+    await run([turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B])])]);
+    const system = (h.review.mock.calls[0] as [string, string, string])[1];
+    const one = system.split("\n").find((l) => l.startsWith("1. ")) ?? "";
+    for (const must of ["바로 계산한 값", "단위 환산", "출처에 있는 것으로 본다", "계산이 맞는지 확인한다", "근거 숫자가 출처에 없거나 계산이 틀리면 고칠 곳", "추측·짐작으로 만든 숫자도 고칠 곳"]) expect(one).toContain(must);
+    expect(one.slice(2)).not.toMatch(/\d/); // 예시 숫자 없음(편향)
+    const { readKnowledge } = await import("./knowledge");
+    const rule = (readKnowledge("뉴스쓰기")?.content ?? "").split("\n").find((l) => l.includes("바로 계산한 값")) ?? "";
+    expect(rule).toContain("출처의 원래 표현을 괄호로 함께 남긴다");
+    expect(rule).not.toMatch(/\d/);
+  });
+
   it("검토 호출엔 초안과 출처 원문만 실리고 대화 내용은 없다(§10-11). 모델은 대화와 같은 것", async () => {
     const history: LlmMessage[] = [{ role: "user", content: "대화에만 있는 비밀 이야기" }, { role: "assistant", content: "알았어" }];
     await run([turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B])])], { history });
