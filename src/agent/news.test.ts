@@ -135,6 +135,14 @@ describe("도구 목록(§10-5)", () => {
     for (const must of ["원리·배경", "근거:", "한계·반론", "1500~4000자", "읽은 자료에 있는 것만"]) expect(doc).toContain(must);
     expect(doc).not.toContain("600~2000자");
   });
+
+  it("지식 문서가 받칠 자료 없는 대목의 추측을 조건과 함께 허락한다 — 글 끝으로만 밀어내지 않는다", async () => {
+    const { readKnowledge } = await import("./knowledge");
+    const doc = readKnowledge("뉴스쓰기")?.content ?? "";
+    for (const must of ["확인되지 않았다고 먼저 밝힌다", "그 자리에 네 추측을 이어 써도 된다", "단정하지 않는다", "읽은 자료에서 끌어낸 근거", "날짜·숫자·이름·인용은 추측으로 만들지 않는다"]) expect(doc).toContain(must);
+    expect(doc).not.toContain("아직 모른다고 쓴다");
+    expect(doc).not.toMatch(/추측은 사실처럼 쓰지 않고 네 시선에 둔다/);
+  });
 });
 
 describe("news.publish 검증(§8)", () => {
@@ -181,6 +189,10 @@ describe("news.publish 검증(§8)", () => {
     expect(system).toContain("AI 가 썼다는 안내");
     expect(system).toContain("제목이 내용과 맞고");
     expect(system).toContain("누구 의견인지 밝히지 않고");
+    // 추측이라고 밝힌 본문 속 문장이 "사실과 의견이 섞였다"로 걸리지 않게. 사실처럼 쓴 주장(2번)·출처에 없는 숫자(1번)는 그대로 막는다
+    expect(system).toContain("추측이라고 밝힌 문장은 본문 가운데 있어도 된다");
+    expect(system).toContain("출처에 없는 주장이 사실처럼 쓰였는가");
+    expect(system).toContain("날짜·숫자·이름·인용이 출처 원문에 있는가");
   });
 
   it("검토 호출엔 초안과 출처 원문만 실리고 대화 내용은 없다(§10-11). 모델은 대화와 같은 것", async () => {
