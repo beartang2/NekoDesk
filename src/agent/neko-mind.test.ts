@@ -28,7 +28,8 @@ const acted = vi.hoisted(() => [] as unknown[]);
 vi.mock("../neko/nekoAct", () => ({ nekoAct: (p: unknown) => { acted.push(p); return "고름"; } }));
 
 import { saidLine } from "../neko/said";
-import { chooseAmong, chooseWalkTopic, dedupeNotes, dreamThink, mayDream, noteDream, DREAM_GAP_MS, forgetNote, leaksFact, loadMind, mindMaterial, noteWonder, parseMind, recentInterests, restThink, takeGreeting, think, currentLean } from "./neko-mind";
+import { chooseAmong, chooseWalkTopic, dedupeNotes, dreamThink, mayDream, noteDream, DREAM_GAP_MS, forgetNote, leaksFact, loadMind, mindMaterial, noteWonder, parseMind, recentInterests, restThink, splitProfile, takeGreeting, think, currentLean } from "./neko-mind";
+import { useSettingsStore } from "../stores/settingsStore";
 import { useSessionStore } from "../stores/sessionStore";
 
 const mem = (id: number, kind: string, content: string, created_at = "2026-11-01 09:00:00"): Memory => ({ id, kind, content, created_at, use_count: 0 });
@@ -376,5 +377,54 @@ describe("노트 길이", () => {
   it("넘치면 문장 끝에서 끊는다", async () => {
     h.reply = { pick: "고양이 수염", why: `${"가".repeat(80)}다. ${"나".repeat(60)} 끝` };
     expect((await think("고를 것", ["## 재료\n없음"]))?.why).toBe(`${"가".repeat(80)}다.`);
+  });
+});
+
+describe("프로필의 관심사 줄(사용자 2026-12-02: 관심사만 재료로, 나머지는 사실로 막는다)", () => {
+  // 가짜 프로필 — 기본 틀(이름·직업·GitHub·관심사·사용 언어/기술·기타) 그대로 채운 것
+  const PROFILE = "이름: 박도윤\n직업: 우주선 정비사\nGitHub: https://github.com/doyun-dev\n관심사: 셰이더, 별자리\n사용 언어/기술: 코볼, 포트란\n기타: 수요일엔 수영";
+  const set = (p: string | null) => useSettingsStore.setState({ userProfile: p });
+  beforeEach(() => set(null));
+
+  it("관심사 줄만 '사용자에 대해 아는 것'에 한 줄로 들어가고, 나머지 줄은 안 들어간다", () => {
+    set(PROFILE);
+    const text = mindMaterial({ v: 1, notes: [], topics: [] }, MEMS, { facts: false }).join("\n");
+    expect(text).toMatch(/## 사용자에 대해 아는 것\n- 프로필 관심사: 셰이더, 별자리\n- \(11\/1\) 사용자는 비 오는 날을 좋아한다/);
+    for (const s of ["박도윤", "정비사", "doyun", "코볼", "포트란", "수영"]) expect(text).not.toContain(s);
+  });
+
+  it("나머지 줄의 조각이 섞인 주제·노트는 막힌다. 관심사 조각과 주소 앞부분(github.com)은 막지 않는다", async () => {
+    set(PROFILE);
+    expect(leaksFact("포트란 컴파일러의 역사", [])).toBe(true);
+    expect(leaksFact("박도윤이 좋아할 별", [])).toBe(true);
+    expect(leaksFact("우주선 정비 이야기", [])).toBe(true);
+    expect(leaksFact("셰이더로 그리는 별자리", [])).toBe(false);
+    expect(leaksFact("GitHub 저장소 구경", [])).toBe(false);
+    h.reply = { pick: "포트란 언어의 역사", why: "" };
+    expect(await chooseWalkTopic(MEMS)).toBeNull();
+    await noteWonder("수요일엔 수영장 고양이", MEMS);
+    expect((await loadMind()).notes).toEqual([]);
+  });
+
+  it("관심사 줄이 없거나 비었으면 아무것도 안 넣는다(기본 틀 그대로면 막을 것도 없다)", () => {
+    for (const p of [null, "", "이름:\n직업:\nGitHub: https://github.com/\n관심사:\n사용 언어/기술:\n기타: "]) {
+      set(p);
+      expect(mindMaterial({ v: 1, notes: [], topics: [] }, MEMS, { facts: false }).join("\n")).not.toContain("프로필 관심사");
+      expect(leaksFact("GitHub 과 고양이", [])).toBe(false);
+    }
+    expect(splitProfile("이름: 박도윤\n기타: 수영").interests).toBe("");
+  });
+
+  it("틀을 고쳐 써도 관심사 줄을 찾고, 다른 줄은 섞이지 않는다", () => {
+    expect(splitProfile("• 관심 분야：렌더링, 광선 추적").interests).toBe("렌더링, 광선 추적");
+    expect(splitProfile("Interests = ray tracing").interests).toBe("ray tracing");
+    expect(splitProfile("관심사 (요즘): 셰이더").interests).toBe("셰이더");
+    const listed = splitProfile("관심사:\n- 셰이더\n- 렌더링\n사용 언어/기술: 코볼\n- 메모");
+    expect(listed.interests).toBe("셰이더, 렌더링");
+    expect(listed.facts).toEqual(["코볼", "- 메모"]);
+    // 관심이 '없는' 것·머리 없는 글은 관심사가 아니라 사실
+    const other = splitProfile("관심 없는 것: 축구\n나는 수원에 산다\nhttps://example.com/doyun");
+    expect(other.interests).toBe("");
+    expect(other.facts).toEqual(["축구", "나는 수원에 산다", "doyun"]);
   });
 });
