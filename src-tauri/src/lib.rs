@@ -290,6 +290,23 @@ unsafe fn fit_main_window(window: *mut objc2::runtime::AnyObject, min_w: f64, wa
 // macOS(27 베타에서 봄)는 창을 다른 화면에 놓으면 그 화면용 크기로 다시 잡는다 — 마우스를 놓은 뒤라 사용자가 한 일과 마우스로는
 // 못 가른다. 그래서 화면이 바뀐 뒤 잠깐(MOVE_GUARD) 생긴 크기 변화는 OS 가 한 것으로 보고 되돌린다(KeptSize).
 // 알려진 단점(받아들임): 다른 화면으로 옮기자마자 한 타일링(가장자리에 붙이기)·확대 버튼도 그동안이면 되돌려진다.
+//
+// 왜 줄었나(2026-12-03 찾음): AppKit 은 창이 보인 화면마다 틀을 적어 두고(_saveWindowLayoutForScreenLayout), 끌어서 그 화면에 놓으면
+// 적어 둔 크기를 되살린다(_adjustWindowFrame:forMoveFromScreen:). 사용자가 끌어 늘리면 적어 둔 것을 버리지만, 코드가 바꾼 크기는
+// 모른다. 부팅 창(360×300)이 지금 쓰는 화면에 먼저 보였다가 마우스가 있는 화면으로 옮겨져, 처음 화면에 360×300 이 남았다 — 거기로
+// 끌면 360×300(최소에 걸려 720×722)이 됐다. 그래서 메인 창은 숨긴 채 만들어 자리를 잡고 보이고(setup), 되살리기도 끈다
+// (keep_size_across_screens). 위의 되돌리기는 그래도 바뀔 때를 위한 것이다.
+
+/// 끌어서 다른 화면에 놓을 때 AppKit 이 그 화면에 적어 둔 크기로 되살리는 것을 끈다(이 앱만, 저장하지 않는다). 공개된 설정이 아니라
+/// 없어질 수 있다 — 그러면 아무 일도 안 한다. AppKit 이 처음 읽은 값을 쥐고 있으니 창을 만들기 전에 부른다
+#[cfg(target_os = "macos")]
+fn keep_size_across_screens() {
+    use objc2_foundation::{ns_string, NSDictionary, NSNumber, NSUserDefaults};
+    let off = NSDictionary::from_slices(&[ns_string!("NSScreenLayoutAdjustOnWindowMove")], &[&*NSNumber::new_bool(false)]);
+    unsafe {
+        let _: () = objc2::msg_send![&*NSUserDefaults::standardUserDefaults(), registerDefaults: &*off];
+    }
+}
 
 /// 화면이 바뀐 뒤의 창 틀(AppKit 좌표: 왼쪽 아래 원점, x·y·w·h). keep: 지킬 틀 크기. 작업 영역(visible)보다 크면 그 안으로
 /// 줄인다. 왼쪽 위는 그대로 두고, 줄인 쪽만 작업 영역에 맞춘다 — 안 줄였으면 사용자가 둔 자리(화면 밖에 걸쳐 둔 것일 수 있다)
@@ -460,6 +477,46 @@ fn main_move_guarding() -> bool {
     seen.as_ref().is_some_and(|was| was.kept.guarding(std::time::Instant::now()))
 }
 
+/// 개발 빌드만: 화면을 옮기는 동안 메인 스레드에서 걸린 시간(원인 찾기). 놓은 뒤 [window] 한 줄로 남긴다
+#[cfg(all(target_os = "macos", debug_assertions))]
+mod move_cost {
+    use std::sync::Mutex;
+    use std::time::Duration;
+
+    /// 우리 처리(watch_main_screen) 횟수·합·최대, 메인 스레드가 다른 일로 우리 차례를 미룬 최대
+    static COST: Mutex<(u32, Duration, Duration, Duration)> = Mutex::new((0, Duration::ZERO, Duration::ZERO, Duration::ZERO));
+
+    pub fn ours(d: Duration) {
+        if let Ok(mut c) = COST.lock() {
+            *c = (c.0 + 1, c.1 + d, c.2.max(d), c.3);
+        }
+    }
+
+    pub fn waited(d: Duration) {
+        if let Ok(mut c) = COST.lock() {
+            c.3 = c.3.max(d);
+        }
+    }
+
+    pub fn reset() {
+        if let Ok(mut c) = COST.lock() {
+            *c = Default::default();
+        }
+    }
+
+    pub fn report(settle: Duration) {
+        let ms = |d: Duration| d.as_secs_f64() * 1000.0;
+        if let Ok(mut c) = COST.lock() {
+            log::info!(
+                target: "window",
+                "옮기는 동안(ms): 우리 처리 {}번 합 {:.1} 최대 {:.1}, 놓은 뒤 맞추기 {:.1}, 메인 스레드 막힘 최대 {:.0}",
+                c.0, ms(c.1), ms(c.2), ms(settle), ms(c.3)
+            );
+            *c = Default::default();
+        }
+    }
+}
+
 /// 메인 창이 움직이거나 크기·배율이 바뀔 때마다(메인 스레드). 화면이 바뀌었으면 로그에 남기고, 마우스를 놓은 뒤 새 화면에
 /// 맞춘다(settle_on_screen) — 끄는 동안 창 틀을 건드리면 끌기와 싸운다.
 /// 이벤트는 tao 가 모았다가 나중에 준다. 그래서 창 틀은 지금 것을 읽고, 우리가 바꾼 크기는 바꿀 때 적어 둔다(KeptSize::ours)
@@ -525,9 +582,16 @@ fn watch_main_screen(window: &tauri::Window) {
     }
     drop(seen);
     let win = window.clone();
+    #[cfg(debug_assertions)]
+    move_cost::reset();
     std::thread::spawn(move || {
         let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while unsafe { CGEventSourceButtonState(0, 0) } && std::time::Instant::now() < until {
+            #[cfg(debug_assertions)]
+            {
+                let asked = std::time::Instant::now();
+                let _ = win.run_on_main_thread(move || move_cost::waited(asked.elapsed()));
+            }
             std::thread::sleep(std::time::Duration::from_millis(80));
         }
         let _ = win.run_on_main_thread(move || unsafe { settle_on_screen(ns as *mut AnyObject) });
@@ -549,6 +613,8 @@ unsafe fn settle_on_screen(window: *mut objc2::runtime::AnyObject) {
     use objc2::msg_send;
     use objc2::runtime::Bool;
     use objc2_foundation::{NSPoint, NSRect, NSSize};
+    #[cfg(debug_assertions)]
+    let began = std::time::Instant::now();
     let geometry = main_geometry(window);
     let (_, by_user) = user_resizing(window);
     // 잠금은 창 틀을 바꾸기 전에 놓는다
@@ -588,6 +654,8 @@ unsafe fn settle_on_screen(window: *mut objc2::runtime::AnyObject) {
             was.kept.last = was.kept.size;
         }
     }
+    #[cfg(debug_assertions)]
+    move_cost::report(began.elapsed());
 }
 
 /// 부팅 창을 같은 가운데에서 본 크기로 키운다. 끝날 때까지 돌아오지 않는다. 메인 스레드가 못 따라와 그만두면
@@ -2324,6 +2392,8 @@ fn percent_decode(s: &str) -> String {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "macos")]
+    keep_size_across_screens();
     // 창 크기·위치를 기억하던 window-state 플러그인은 뺐다. 메인 창은 부팅 화면 크기로
     // 작게 떴다가 window_boot_done 에서 본 크기로 커지고, 빠른 질문 창은 늘 가운데다.
     // 지난 크기(어쩌다 줄여 둔 889×593)를 되살리면 켤 때마다 작게 떴다.
@@ -2355,7 +2425,11 @@ pub fn run() {
             // 메인 창이 다른 화면으로 옮겨지면 크기를 지키고 그 화면에 맞춘다
             #[cfg(target_os = "macos")]
             if let ("main", tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. }) = (window.label(), event) {
+                #[cfg(debug_assertions)]
+                let began = std::time::Instant::now();
                 watch_main_screen(window);
+                #[cfg(debug_assertions)]
+                move_cost::ours(began.elapsed());
             }
             match (window.label(), event) {
             // 메인 창을 닫아도 앱은 남는다. ⌃⇧N 으로 물어본 답이 도착할 곳이 있어야
@@ -2459,9 +2533,11 @@ pub fn run() {
                 if let Some(win) = app.get_webview_window("quick") {
                     quick::install_panel(&win);
                 }
-                // 메인 창은 보이기 전에 마우스가 있는 모니터 가운데로(설정의 center 는 주 모니터)
+                // 메인 창은 숨긴 채 만들어져(tauri.conf.json) 마우스가 있는 모니터 가운데로 간 뒤에 보인다(설정의 center 는 주 모니터).
+                // 먼저 보이면 AppKit 이 그 모니터에 부팅 크기를 적어 둔다(keep_size_across_screens)
                 if let Some(win) = app.get_webview_window("main") {
                     place::center(&win, place::Screen::Cursor, false);
+                    let _ = win.show();
                     // 부팅 화면이 끝나면 화면이 창을 키운다(window_boot_done). 그 호출이 끝내 안 오면 여기서 대신
                     // 기본 크기로 키운다 — 안 그러면 창이 부팅 크기로 남는다. 호출이 늦게 와도 다시 키우지 않는다(boot_finish)
                     std::thread::spawn(move || {
@@ -2930,6 +3006,20 @@ mod window_min_tests {
         assert_eq!(k.settle(small, false, t), (small, false));
         k.screen_changed(small, false, true, t);
         assert_eq!(k.settle(was, false, t), (small, true));
+    }
+
+    /// 부팅 창은 숨긴 채 만들어진다(자리를 잡고 보인다) — 먼저 보이면 그 화면에 부팅 크기가 적힌다. 화면별 크기 되살리기도 끈다
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn appkit_does_not_bring_back_the_boot_size() {
+        use objc2_foundation::{ns_string, NSUserDefaults};
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let main = conf["app"]["windows"].as_array().unwrap().iter().find(|w| w["label"] == "main").unwrap();
+        assert_eq!(main["visible"], false);
+        super::keep_size_across_screens();
+        let d = NSUserDefaults::standardUserDefaults();
+        let key = ns_string!("NSScreenLayoutAdjustOnWindowMove");
+        assert!(d.objectForKey(key).is_some() && !d.boolForKey(key));
     }
 
     /// 화면(window_boot_done)과 대비 규칙이 겹쳐도 부팅 창은 한 번만 키운다
