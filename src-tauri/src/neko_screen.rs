@@ -185,6 +185,8 @@ struct State {
     /// 잡힌 고양이 목덜미(창 좌표)와 알린 때(`neko_screen_held`). 빠르게 끌면 고양이가 커서보다 한참 뒤라, 창은 커서가
     /// 아니라 이게 다른 모니터에 들어갈 때 옮긴다.
     held: Option<([f64; 2], Instant)>,
+    /// 잡고 막 건너갔다: 옮기기 직전 목덜미의 전역 자리와 그때. 건너간 뒤 첫 목덜미 알림이 오면 로그에 적고 지운다.
+    crossed: Option<([f64; 2], Instant)>,
     /// 마지막으로 본 왼쪽 버튼. 누르는 순간 그 누름을 안 받은 창은 띄운 메뉴를 닫는다(`neko-screen-press-out`).
     was_down: bool,
     /// 선물 창마다 그린 선물 칸(창 좌표 x, y, w, h — '정리' 버튼 포함). 커서가 이 안이면 그 창이 클릭을 받는다.
@@ -243,6 +245,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     catch_cat: false,
     grab_cat: false,
     held: None,
+    crossed: None,
     was_down: false,
     boxes: Vec::new(),
     decor_catching: None,
@@ -550,12 +553,28 @@ pub fn perches_now() -> Option<Perches> {
 }
 
 /// 화면 창: 잡힌 고양이 목덜미 자리(창 좌표). 놓으면 None. 창을 옮기는 중(다시 보이기 전)에 온 건 옛 창 좌표라 버린다.
-pub fn set_held(at: Option<[f64; 2]>) -> Result<(), AppError> {
+/// `late` 는 옮긴 뒤 엔진이 새 좌표로 바꿔 읽은 옛 창 좌표 포인터 알림 수(로그용).
+pub fn set_held(at: Option<[f64; 2]>, late: u32) -> Result<(), AppError> {
     let mut st = STATE.lock()?;
-    if st.hidden_at.is_none() {
-        st.held = at.map(|p| (p, Instant::now()));
+    if st.hidden_at.is_some() {
+        return Ok(());
+    }
+    st.held = at.map(|p| (p, Instant::now()));
+    if let (Some(([x, y], t)), Some(p), Some(r)) = (st.crossed.take(), at, st.at) {
+        // 튀면 여기서 안다: 두 자리 차이가 그사이 손이 간 만큼이어야 하고, 건너기가 잇달아 찍히면 오간 것이다
+        log::info!(
+            target: "neko",
+            "잡고 건너기: {:.0}×{:.0} 화면, 목덜미 ({x:.0}, {y:.0}) → ({:.0}, {:.0}) {}ms, 옛 좌표 알림 {late}개",
+            r[2], r[3], r[0] + p[0], r[1] + p[1], t.elapsed().as_millis()
+        );
     }
     Ok(())
+}
+
+/// 잡고 건너갈 때 알고 있던 목덜미를 새 창 좌표로. 지우면 다음 알림이 올 때까지 커서로 보는데, 커서가 그새 다른 모니터에
+/// 있으면(되돌아갔거나 세 모니터가 만나는 모서리) 창이 도로 옮겨진다.
+fn carry_held(held: Option<([f64; 2], Instant)>, shift: [f64; 2]) -> Option<([f64; 2], Instant)> {
+    held.map(|(h, _)| ([h[0] + shift[0], h[1] + shift[1]], Instant::now()))
 }
 
 /// 고양이를 끌 때 창이 따라갈 점(전역 좌표): 방금 알린 목덜미, 없으면 커서.
@@ -1072,25 +1091,34 @@ fn send_perches(app: &AppHandle, p: Perches, full: bool) {
     let _ = app.emit_to(LABEL, "neko-screen-perches", p);
 }
 
-/// 창을 `to` 모니터로 옮기고(숨긴 채) 화면 창에 세계를 옮기라고 알린다.
+/// 창을 `to` 모니터로 옮기고(숨긴 채) 화면 창에 세계를 옮기라고 알린다. 알림은 같은 main thread 차례에서 창보다 먼저
+/// 보낸다 — 옮긴 뒤 폴러 스레드에서 보내면 그 틈에 새 창 좌표 포인터 알림이 앞질러, 엔진이 고양이를 반대쪽으로 끌고 창이
+/// 오갔다. 옛 창 좌표 알림이 늦게 오는 건 엔진이 거른다(fromOldWindow).
 fn move_to(app: &AppHandle, win: &tauri::WebviewWindow, to: Screen, shift: [f64; 2]) {
     let Ok(ns) = win.ns_window() else { return };
-    let ns = ns as usize;
-    if on_main(app, move || unsafe { macos::move_to(ns as *mut objc2::runtime::AnyObject, to.cocoa) }).is_err() {
+    let (ns, app2) = (ns as usize, app.clone());
+    let moved = on_main(app, move || {
+        let ns = ns as *mut objc2::runtime::AnyObject;
+        unsafe { macos::hide(ns) };
+        if let Ok(mut st) = STATE.lock() {
+            let [ox, oy, ..] = st.at.unwrap_or_default();
+            st.crossed = st.held.map(|(h, t)| ([ox + h[0], oy + h[1]], t));
+            st.held = carry_held(st.held, shift);
+            st.at = Some(to.rect);
+            st.layout = Some(to.layout);
+            st.away = None;
+            st.hidden_at = Some(Instant::now());
+            st.perch_at = None; // 새 모니터 좌표로 다시(엔진은 shiftWorld 때 목록을 비운다 — 같아 보여도 꼭 보낸다)
+            st.perches_sent = None;
+            st.perch_win = None;
+            st.cat_at = None;
+        }
+        let _ = app2.emit_to(LABEL, "neko-screen-moved", Moved { layout: to.layout, shift });
+        unsafe { macos::set_frame(ns, to.cocoa) };
+    });
+    if moved.is_err() {
         return;
     }
-    if let Ok(mut st) = STATE.lock() {
-        st.at = Some(to.rect);
-        st.layout = Some(to.layout);
-        st.away = None;
-        st.held = None;
-        st.hidden_at = Some(Instant::now());
-        st.perch_at = None; // 새 모니터 좌표로 다시(엔진은 shiftWorld 때 목록을 비운다 — 같아 보여도 꼭 보낸다)
-        st.perches_sent = None;
-        st.perch_win = None;
-        st.cat_at = None;
-    }
-    let _ = app.emit_to(LABEL, "neko-screen-moved", Moved { layout: to.layout, shift });
     // 고양이가 떠난 모니터엔 선물 창을, 온 모니터의 선물 창은 숨긴다(메인 창이 neko-screens 로 선물을 다시 나눈다)
     let _ = sync(app);
 }
@@ -1318,10 +1346,14 @@ pub(crate) mod macos {
         }
     }
 
-    /// 숨긴 채 다른 모니터로 옮긴다. 옮긴 자리에 옛 그림이 한 프레임 비치지 않게 — 화면 창이 세계를
+    /// 다른 모니터로 옮기기 전에 숨긴다. 옮긴 자리에 옛 그림이 한 프레임 비치지 않게 — 화면 창이 세계를
     /// 옮겨 다시 그린 뒤 `reveal`. main thread 전용.
-    pub unsafe fn move_to(window: *mut AnyObject, frame: [f64; 4]) {
+    pub unsafe fn hide(window: *mut AnyObject) {
         let _: () = msg_send![window, setAlphaValue: 0.0f64];
+    }
+
+    /// main thread 전용.
+    pub unsafe fn set_frame(window: *mut AnyObject, frame: [f64; 4]) {
         let _: () = msg_send![window, setFrame: ns_rect(frame), display: false];
     }
 
@@ -1609,6 +1641,37 @@ mod tests {
         let stale = Some(([1500.0, 300.0], Instant::now() - Duration::from_secs(1)));
         assert_eq!(drag_point(stale, [0.0, 0.0], [1700.0, 50.0]), [1700.0, 50.0]);
         assert_eq!(drag_point(None, [0.0, 0.0], [1700.0, 50.0]), [1700.0, 50.0]);
+    }
+
+    #[test]
+    fn a_dragged_cat_stays_put_on_the_users_three_monitors() {
+        // 사용자 배치(0.1.43): 내장 1710×1112 @2배, 오른쪽 1920×1080 (1710, 32), 아래 1373×954 (656, 1112)
+        let a = screen([0.0, 0.0, 1710.0, 1112.0], 1112.0);
+        let b = screen([1710.0, 0.0, 1920.0, 1080.0], 1112.0);
+        let c = screen([656.0, -954.0, 1373.0, 954.0], 1112.0);
+        assert_eq!((b.rect, c.rect), ([1710.0, 32.0, 1920.0, 1080.0], [656.0, 1112.0, 1373.0, 954.0]));
+        // (떠나는 모니터, 들어간 모니터, 넘어간 순간 목덜미의 전역 자리)
+        for (from, to, g) in [
+            (a, b, [1712.0, 500.0]),
+            (b, a, [1708.0, 500.0]),
+            (a, c, [1000.0, 1113.0]),
+            (c, a, [1000.0, 1110.0]),
+            (c, b, [1900.0, 1110.0]), // 아래 모니터 오른쪽 끝은 오른쪽 모니터와 맞닿는다
+            (b, c, [1900.0, 1113.0]),
+        ] {
+            let origin = |s: Screen| [s.rect[0], s.rect[1]];
+            let held = Some(([g[0] - from.rect[0], g[1] - from.rect[1]], Instant::now()));
+            // 커서가 다른 데 있어도 고양이가 들어간 모니터로 간다
+            let at = drag_point(held, origin(from), [300.0, 300.0]);
+            assert_eq!([a, b, c].into_iter().find(|s| s.rect != from.rect && inside(s.rect, at)), Some(to));
+            // 옮긴 뒤에도 전역 자리 그대로고, 커서가 어디 있든 도로 옮기지 않는다
+            let held = carry_held(held, drag_shift(from.rect, to.rect));
+            for mouse in [[300.0, 300.0], [2000.0, 500.0], [1000.0, 1500.0]] {
+                let at = drag_point(held, origin(to), mouse);
+                assert_eq!(at, g);
+                assert!(![a, b, c].into_iter().any(|s| s.rect != to.rect && inside(s.rect, at)));
+            }
+        }
     }
 
     #[test]

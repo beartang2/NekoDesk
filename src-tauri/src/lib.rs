@@ -2009,8 +2009,8 @@ mod commands {
     /// 화면 창: 잡힌 고양이 목덜미 자리(창 좌표, 놓으면 null). 끌어 건너갈 때 창은 고양이가 다른 모니터에 들어갈 때 옮긴다.
     #[cfg(target_os = "macos")]
     #[tauri::command]
-    pub fn neko_screen_held(at: Option<[f64; 2]>) -> Result<(), AppError> {
-        crate::neko_screen::set_held(at)
+    pub fn neko_screen_held(at: Option<[f64; 2]>, late: u32) -> Result<(), AppError> {
+        crate::neko_screen::set_held(at, late)
     }
 
     /// 화면 창 고양이 메뉴 '숨기기': 마당을 숨긴다. 이 앱이 맨 앞으로 오면 다시 보인다.
@@ -2565,6 +2565,8 @@ pub fn run() {
                     .level_for("boot", log::LevelFilter::Info)
                     // 메인 창이 다른 화면으로 옮겨질 때(watch_main_screen)도 — 옮길 때 한두 줄
                     .level_for("window", log::LevelFilter::Info)
+                    // 잡고 다른 모니터로 건너갈 때(neko_screen set_held) 한 줄
+                    .level_for("neko", log::LevelFilter::Info)
                     .build(),
             )?;
             #[cfg(desktop)]
