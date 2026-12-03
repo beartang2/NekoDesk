@@ -230,7 +230,7 @@ export function NekoScreen() {
       const h = ctrl.held, key = h ? `${Math.round(h[0])},${Math.round(h[1])}` : null;
       if (key === heldSent) return;
       heldSent = key;
-      void invoke("neko_screen_held", { at: h }).catch(() => {});
+      void invoke("neko_screen_held", { at: h, late: ctrl.lateMoves }).catch(() => {});
     };
     // 캣타워(neko_perch.rs): 고양이 자리(크게 움직였을 때만)와 올라탄 창 번호를 Rust 에 — 근처면 창을 자주 읽고, 올라탄 창은 30Hz 로 따라 읽는다
     let catSent: [number, number] | null = null;

@@ -250,6 +250,8 @@ export interface NekoController {
   readonly region: { x: number; y: number; w: number; h: number };
   /** 잡혀 있을 때 목덜미 자리(세계 좌표), 아니면 null. 화면 모드에선 커서가 창 밖이면 묶지 않고 따라가니, 호스트가 이 점이 다른 모니터에 닿을 때 창을 옮긴다 */
   readonly held: [number, number] | null;
+  /** 끄는 중 shiftWorld 뒤에 온, 새 좌표로 바꿔 읽은 옛 창 좌표 포인터 알림 수(다음 shiftWorld 때 0) */
+  readonly lateMoves: number;
   /**
    * 캣타워(화면 모드): 다른 창들의 윗변(발판)과 옆면(벽), 세계 좌표. 가려진 부분은 빼고 준다. 바뀔 때만.
    * partial = 창 번호면 그 창 항목만 갈아 끼운다(올라탄 창 30Hz). 빈 목록이면 다 내린다.

@@ -5281,7 +5281,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (W0 > 1 && cat.x && (x1 !== x0 || y1 !== y0)) transformWorld((x) => x + x1 - x0, (y) => y + y1 - y0, 1);
     cat.x = x1; cat.y = y1;
     if (!changed) for (const j of cat.jig) j.init = false;
-    cat.tailRoot.init = false;
+    // 화면 모드에서 창 크기만 바뀌었으면(다른 모니터로 옮겨 붙음) 고양이는 안 움직였다 — 꼬리 뿌리 속도를 잇는다(새로 잡으면 꼬리가 튕긴다, shiftWorld)
+    if (!WORLD || S !== S0 || floorY !== F0 || x1 !== x0 || y1 !== y0) cat.tailRoot.init = false;
     // 바로 다시 그린다. 크기 알림(ResizeObserver)은 rAF 다음·화면에 내보내기 전에 오는데, 캔버스 크기를 바꾸면
     // 그림이 지워져 그 프레임엔 빈 캔버스가 나갔다 — 창을 끄는 동안 매 프레임 깜빡였다. (처음 한 번은 아직 자세가 없다)
     if (W0 > 1 && !paused) { try { draw(); } catch (err) { paused = true; console.error("[neko]", err); emit("error", err); } }
@@ -5468,13 +5469,16 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       mouse.x += dx; mouse.y += dy;
       if (press) { press.x += dx; press.y += dy; }
       if (decorDrag) { decorDrag.x += dx; decorDrag.bottom += dy; }
+      lateShift = press ? { dx, dy, until: performance.now() + LATE_MS } : null; // 끄는 중: 옛 창 좌표 알림이 더 올 수 있다(fromOldWindow)
+      lateMoves = 0;
     }
     // 바닥에 선 채로(dy 가 바닥 차이와 달라도, 올라 있던 창에서 내려도): 자세 높이는 그대로 두고 바닥 차이만큼 통째로 — 서 있는
     // 높이로 세우면 식빵·누운 고양이가 떠올랐다
     const fix = GROUND.has(c.mode) ? floorY - (F0 + (moved ? dy : 0)) : 0;
     if (fix) { transformWorld((x) => x, (y) => y + fix, 1); c.y += fix; }
     for (const j of c.jig) j.init = false;
-    c.tailRoot.init = false; // 순간이동한 뿌리를 빠른 움직임으로 읽지 않게
+    // 꼬리 뿌리도 같이 옮긴다. 새로 잡으면(init = false) 속도가 0 에서 다시 시작해, 끌려가던 빠르기를 갑자기 생긴 것으로 읽고 꼬리가 튕겼다
+    c.tailRoot.x += moved ? dx : 0; c.tailRoot.y += (moved ? dy : 0) + fix;
     // 제자리 활동은 다시 편다: transformWorld 는 x 를 가진 소품만 옮겨 이젤(cx)·붓 끝(tip)이 옛 모니터 자리에 남고, 바닥 차이가 dy 와
     // 다르면 소품이 떠 있었다 — 붓 든 앞발이 그쪽으로 늘어났다(사용자: 마당에서 활동 중 팔이 늘어남). 돌아다니는 놀이는 소품이 x 로 따라온다
     if (c.act && c.mode === "act") restageAct();
@@ -5840,6 +5844,22 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top];
   }
   let press = null;
+  /**
+   * 끄는 중에 창이 다른 모니터로 옮겨졌으면(shiftWorld) 옛 창 좌표로 온 알림을 새 좌표로 바꾼다. 웹뷰는 포인터 알림을 화면 갱신에
+   * 맞춰 늦게 주어, 옮겼다는 알림 뒤에도 옮기기 전 창에서 잰 좌표가 하나쯤 더 온다(재 보니 건너기 30번에 19~23번). 그대로 쓰면 커서가
+   * 모니터 하나만큼 떨어진 줄 알고 한 프레임에 100px 넘게 튀었다 돌아왔다. 마지막 커서에 가까운 쪽으로 읽고, 새 좌표가 하나 오면
+   * 그 뒤는 다 새 좌표다
+   */
+  const LATE_MS = 250; // 이만큼 지나면 옛 좌표로 읽지 않는다(한 번 잘못 읽어도 오래 안 가게)
+  let lateShift = null, lateMoves = 0;
+  function fromOldWindow([x, y]) {
+    const L = lateShift;
+    if (!L) return [x, y];
+    const old = [x + L.dx, y + L.dy], far = (p) => Math.hypot(p[0] - mouse.x, p[1] - mouse.y);
+    if (performance.now() < L.until && far(old) < far([x, y])) { lateMoves++; return old; }
+    lateShift = null;
+    return [x, y];
+  }
   // 눌림·움직임·우클릭은 고양이 캔버스와 (화면 모드면) 선물 캔버스에 같이 붙인다 — 마당 선물은 고양이 둘레 밖에 있어
   // 고양이 캔버스에 안 닿는다. 캡처·커서 모양은 이벤트를 받은 캔버스(el)에
   function onPointerDown(e) {
@@ -5888,7 +5908,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     } else if (y > floorY - 160 * S && cat.pose === "stand" && (!cat.act || cat.act.key === "butterfly")) walkTo(x);
   }
   function onPointerMove(e) {
-    const el = e.currentTarget, [x, y] = toStage(e);
+    const el = e.currentTarget, [x, y] = fromOldWindow(toStage(e));
     // 한동안 없던 마우스가 다시 나타나면 꼬리를 세워 반긴다(인사)
     if (!mouseActive() && cat.mood !== "sleepy" && cat.pose === "stand" && !cat.act && cat.mode !== "grabbed" && !cat.tailEp) startTailEp("up", 2.6);
     mouse.x = x; mouse.y = y; mouse.t = time; mouse.seen = true;
@@ -6238,6 +6258,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     setGround(y) { GROUND_Y = Number.isFinite(y) ? y : null; resize(); },
     get region() { return { x: RX, y: RY, w: RW, h: RH }; },
     get held() { return cat.mode === "grabbed" ? [cat.scruff.x, cat.scruff.y] : null; },
+    /** 지난 shiftWorld 뒤 새 좌표로 바꾼 옛 창 좌표 알림 수(호스트가 로그에) */
+    get lateMoves() { return lateMoves; },
     setPerches,
     get perch() { return cat.perch ? cat.perch.id : null; },
     get towerOk() { return towerOk(); },

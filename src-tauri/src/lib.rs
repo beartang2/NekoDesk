@@ -277,7 +277,7 @@ unsafe fn fit_main_window(window: *mut objc2::runtime::AnyObject, min_w: f64, wa
         let now: NSRect = msg_send![window, frame];
         if let Ok(mut seen) = MAIN_SEEN.lock() {
             if let Some(was) = seen.as_mut() {
-                was.kept.ours([frame.size.width, frame.size.height], [now.size.width, now.size.height], std::time::Instant::now());
+                was.size = [now.size.width, now.size.height]; // 우리가 바꾼 것 — 로그에 OS 가 바꾼 것처럼 남지 않게
             }
         }
     }
@@ -287,15 +287,14 @@ unsafe fn fit_main_window(window: *mut objc2::runtime::AnyObject, min_w: f64, wa
 // 창 크기(포인트)는 화면이 바뀌어도 그대로여야 한다. 옮겨 간 화면이 작으면 그 작업 영역 안으로만 줄이고, 최소 크기는
 // 그 화면 기준으로 다시 건다(apply 때의 화면 높이로 걸어 둔 값이 남는다). 바뀐 때와 전후 크기는 로그에 남긴다.
 //
-// macOS(27 베타에서 봄)는 창을 다른 화면에 놓으면 그 화면용 크기로 다시 잡는다 — 마우스를 놓은 뒤라 사용자가 한 일과 마우스로는
-// 못 가른다. 그래서 화면이 바뀐 뒤 잠깐(MOVE_GUARD) 생긴 크기 변화는 OS 가 한 것으로 보고 되돌린다(KeptSize).
-// 알려진 단점(받아들임): 다른 화면으로 옮기자마자 한 타일링(가장자리에 붙이기)·확대 버튼도 그동안이면 되돌려진다.
-//
-// 왜 줄었나(2026-12-03 찾음): AppKit 은 창이 보인 화면마다 틀을 적어 두고(_saveWindowLayoutForScreenLayout), 끌어서 그 화면에 놓으면
-// 적어 둔 크기를 되살린다(_adjustWindowFrame:forMoveFromScreen:). 사용자가 끌어 늘리면 적어 둔 것을 버리지만, 코드가 바꾼 크기는
-// 모른다. 부팅 창(360×300)이 지금 쓰는 화면에 먼저 보였다가 마우스가 있는 화면으로 옮겨져, 처음 화면에 360×300 이 남았다 — 거기로
-// 끌면 360×300(최소에 걸려 720×722)이 됐다. 그래서 메인 창은 숨긴 채 만들어 자리를 잡고 보이고(setup), 되살리기도 끈다
-// (keep_size_across_screens). 위의 되돌리기는 그래도 바뀔 때를 위한 것이다.
+// 왜 줄었나(macOS 27 베타, 2026-12-03 찾음): AppKit 은 창이 보인 화면마다 틀을 적어 두고(_saveWindowLayoutForScreenLayout), 끌어서 그
+// 화면에 놓으면 적어 둔 크기를 되살린다(_adjustWindowFrame:forMoveFromScreen:). 사용자가 끌어 늘리면 적어 둔 것을 버리지만, 코드가
+// 바꾼 크기는 모른다. 360×300(부팅 창)이 적혀 있으면 최소에 걸려 720×722 가 된다 — AppKit 계산을 직접 불러 확인했다.
+// 고침은 그 되살리기를 끄는 것이다(keep_size_across_screens, 같은 계산으로 확인). 360×300 이 적힌 까닭은 부팅 창이 다른 화면에 먼저
+// 보였다가 마우스가 있는 화면으로 옮겨진 것으로 본다(창 서버 기록이 그렇다). 그래서 메인 창은 숨긴 채 만들어 자리를 잡고 보인다(setup) —
+// 이쪽은 시험 창에서만 들었고, 새 앱에서도 다른 화면에 잠깐 먼저 올라간 기록이 있어 실제 효과는 모른다.
+// 크기를 되돌리던 것(ef1fa1c)은 뺐다. 위 고침을 넣은 뒤 로그에서 화면이 40번 바뀌고 6번 놓는 동안(개발 빌드 37·4, 0.1.43 3·2) 크기가
+// 그대로였다. 다시 접히면 로그에 "옮기는 사이 크기가 바뀌었다"·"놓은 직후 크기가 바뀜"이 남는다.
 
 /// 끌어서 다른 화면에 놓을 때 AppKit 이 그 화면에 적어 둔 크기로 되살리는 것을 끈다(이 앱만, 저장하지 않는다). 공개된 설정이 아니라
 /// 없어질 수 있다 — 그러면 아무 일도 안 한다. AppKit 이 처음 읽은 값을 쥐고 있으니 창을 만들기 전에 부른다
@@ -308,16 +307,16 @@ fn keep_size_across_screens() {
     }
 }
 
-/// 화면이 바뀐 뒤의 창 틀(AppKit 좌표: 왼쪽 아래 원점, x·y·w·h). keep: 지킬 틀 크기. 작업 영역(visible)보다 크면 그 안으로
-/// 줄인다. 왼쪽 위는 그대로 두고, 줄인 쪽만 작업 영역에 맞춘다 — 안 줄였으면 사용자가 둔 자리(화면 밖에 걸쳐 둔 것일 수 있다)
+/// 화면이 바뀐 뒤의 창 틀(AppKit 좌표: 왼쪽 아래 원점, x·y·w·h). 작업 영역(visible)보다 크면 그 안으로 줄인다.
+/// 왼쪽 위는 그대로 두고, 줄인 쪽만 작업 영역에 맞춘다 — 안 줄였으면 사용자가 둔 자리(화면 밖에 걸쳐 둔 것일 수 있다)
 #[cfg(desktop)]
-fn refit_on_screen(frame: [f64; 4], keep: [f64; 2], visible: [f64; 4]) -> [f64; 4] {
-    let (w, h) = (keep[0].min(visible[2]), keep[1].min(visible[3]));
+fn refit_on_screen(frame: [f64; 4], visible: [f64; 4]) -> [f64; 4] {
+    let (w, h) = (frame[2].min(visible[2]), frame[3].min(visible[3]));
     let mut f = [frame[0], frame[1] + frame[3] - h, w, h];
-    if keep[0] > visible[2] {
+    if frame[2] > visible[2] {
         f[0] = visible[0];
     }
-    if keep[1] > visible[3] {
+    if frame[3] > visible[3] {
         f[1] = visible[1];
     }
     f
@@ -329,104 +328,18 @@ fn same_size(a: [f64; 2], b: [f64; 2]) -> bool {
     (a[0] - b[0]).abs() < 0.5 && (a[1] - b[1]).abs() < 0.5
 }
 
-/// 화면을 옮기고 놓은 뒤(settle_on_screen) 이만큼은 OS 가 바꾼 크기를 되돌린다. 로그(2026-12-02)에선 놓은 때와 같은 1초 안이었다
-#[cfg(target_os = "macos")]
-const MOVE_GUARD: std::time::Duration = std::time::Duration::from_secs(2);
-/// 한 번 옮길 때 되돌리는 횟수. 넘으면 OS 를 따라간다(끝없이 싸우지 않게)
-#[cfg(target_os = "macos")]
-const MOVE_UNDO_MAX: u32 = 3;
-
-/// 메인 창의 지킬 크기(pt)와, 화면을 옮긴 뒤 OS 가 바꾼 크기를 되돌릴지의 판단
-#[cfg(target_os = "macos")]
-struct KeptSize {
-    /// 지킬 틀 크기. 평소엔 바뀌는 대로 따라가고(사용자가 한 일), 되돌리는 동안(guarding)엔 사용자·우리가 바꾼 것만 따라간다
-    size: [f64; 2],
-    /// 마지막으로 본 틀 크기(우리가 바꾼 것 포함). 로그의 '전'
-    last: [f64; 2],
-    /// 마우스를 놓기를 기다리는 중(settle_on_screen 이 곧 온다)
-    waiting: bool,
-    /// 화면이 바뀌었다. 사용자가 크기를 바꾸면(끌어 늘리기·전체 화면) 꺼진다
-    guard: bool,
-    /// 이번에 옮긴 뒤 처음 놓은 때 — 되돌리는 시간은 여기서부터 잰다(되돌려도 늘어나지 않는다)
-    settled: Option<std::time::Instant>,
-    /// 이번에 옮긴 뒤 되돌린 횟수
-    undone: u32,
-}
-
-#[cfg(target_os = "macos")]
-impl KeptSize {
-    fn new(size: [f64; 2]) -> Self {
-        Self { size, last: size, waiting: false, guard: false, settled: None, undone: 0 }
-    }
-
-    /// 막 옮겼나: 놓기를 기다리거나 놓은 지 MOVE_GUARD 안
-    fn just_moved(&self, now: std::time::Instant) -> bool {
-        self.waiting || self.settled.is_some_and(|t| now.duration_since(t) < MOVE_GUARD)
-    }
-
-    /// 화면이 바뀐 뒤 OS 가 바꾼 크기를 되돌리는 동안인가
-    fn guarding(&self, now: std::time::Instant) -> bool {
-        self.guard && self.undone < MOVE_UNDO_MAX && self.just_moved(now)
-    }
-
-    /// 화면이 바뀌었다. by_user: 끌어 늘려서(또는 전체 화면으로) 바뀌었다 — 크기는 따라간다.
-    /// 막 옮긴 창의 화면이 마우스를 안 누른 채 또 바뀌었으면(되돌린 창이 다른 화면으로 넘어갔을 수 있다) 횟수는 이어 센다
-    fn screen_changed(&mut self, size: [f64; 2], by_user: bool, pressed: bool, now: std::time::Instant) {
-        if pressed || !self.just_moved(now) {
-            self.undone = 0;
-        }
-        if by_user {
-            self.size = size;
-        }
-        self.last = size;
-        self.waiting = true;
-        self.guard = !by_user;
-        self.settled = None;
-    }
-
-    /// 같은 화면의 창 이벤트. 되돌릴 크기면 true, 아니면 따라간다. by_user: 끌어 늘리는 중이거나 전체 화면
-    fn seen(&mut self, size: [f64; 2], by_user: bool, now: std::time::Instant) -> bool {
-        self.last = size;
-        if same_size(self.size, size) {
-            return false;
-        }
-        if !by_user && self.guarding(now) {
-            return true;
-        }
-        self.size = size;
-        self.guard = false;
-        false
-    }
-
-    /// 놓았다(또는 되돌릴 차례). 지킬 크기와, 그것이 되돌리기인가
-    fn settle(&mut self, frame: [f64; 2], by_user: bool, now: std::time::Instant) -> ([f64; 2], bool) {
-        let undo = !by_user && self.guarding(now) && !same_size(self.size, frame);
-        if undo {
-            self.undone += 1;
-        } else {
-            self.size = frame;
-        }
-        self.waiting = false;
-        self.settled.get_or_insert(now);
-        (self.size, undo)
-    }
-
-    /// 우리가 바꿨다(최소 크기 맞춤): 따라간다. OS 가 바꿔 놓고 아직 안 되돌린 틀(before)을 맞춘 것이면 지킬 크기는 그대로다
-    fn ours(&mut self, before: [f64; 2], after: [f64; 2], now: std::time::Instant) {
-        if same_size(before, self.size) || !self.guarding(now) {
-            self.size = after;
-        }
-        self.last = after;
-    }
-}
-
-/// 메인 창이 마지막으로 보인 화면과 지킬 크기
+/// 메인 창이 마지막으로 보인 화면과 그때의 틀 크기
 #[cfg(target_os = "macos")]
 struct MainSeen {
     /// 화면 틀(AppKit 좌표)과 배율 — 둘 중 하나라도 달라지면 화면이 바뀐 것
     screen: [f64; 4],
     scale: f64,
-    kept: KeptSize,
+    /// 마지막으로 본 틀 크기(pt, 우리가 바꾼 것 포함). 로그의 '전'
+    size: [f64; 2],
+    /// 화면이 바뀌어 마우스를 놓기를 기다리는 중이면, 옮기기 전 틀 크기
+    before: Option<[f64; 2]>,
+    /// 놓은 뒤 맞춘 때. 그 직후에 크기가 또 바뀌면 로그에 남긴다
+    settled: Option<std::time::Instant>,
     /// 놓기를 기다리는 동안 크기가 바뀐 횟수와 마지막 변화(로그 한 줄). 첫 변화는 바로, 둘 이상이면 마지막을 놓은 뒤 남긴다
     drag_resizes: (u32, String),
 }
@@ -457,24 +370,6 @@ unsafe fn main_geometry(window: *mut objc2::runtime::AnyObject) -> Option<([f64;
     let visible: NSRect = msg_send![screen, visibleFrame];
     let scale: f64 = msg_send![screen, backingScaleFactor];
     Some((r4(frame), r4(on), scale, r4(visible)))
-}
-
-/// 사용자가 크기를 바꾸는 중인가: 가장자리를 끌어 늘리는 중이거나 전체 화면. (끌어 늘리는 중, 둘 중 하나). 메인 스레드 전용
-#[cfg(target_os = "macos")]
-unsafe fn user_resizing(window: *mut objc2::runtime::AnyObject) -> (bool, bool) {
-    use objc2::msg_send;
-    use objc2::runtime::Bool;
-    const FULL_SCREEN: usize = 1 << 14;
-    let live: Bool = msg_send![window, inLiveResize];
-    let style: usize = msg_send![window, styleMask];
-    (live.as_bool(), live.as_bool() || style & FULL_SCREEN != 0)
-}
-
-/// 화면을 옮긴 뒤 OS 가 바꾼 크기를 되돌리는 동안인가(main_min_height 가 미룬다)
-#[cfg(target_os = "macos")]
-fn main_move_guarding() -> bool {
-    let Ok(seen) = MAIN_SEEN.lock() else { return false };
-    seen.as_ref().is_some_and(|was| was.kept.guarding(std::time::Instant::now()))
 }
 
 /// 개발 빌드만: 화면을 옮기는 동안 메인 스레드에서 걸린 시간(원인 찾기). 놓은 뒤 [window] 한 줄로 남긴다
@@ -519,10 +414,11 @@ mod move_cost {
 
 /// 메인 창이 움직이거나 크기·배율이 바뀔 때마다(메인 스레드). 화면이 바뀌었으면 로그에 남기고, 마우스를 놓은 뒤 새 화면에
 /// 맞춘다(settle_on_screen) — 끄는 동안 창 틀을 건드리면 끌기와 싸운다.
-/// 이벤트는 tao 가 모았다가 나중에 준다. 그래서 창 틀은 지금 것을 읽고, 우리가 바꾼 크기는 바꿀 때 적어 둔다(KeptSize::ours)
+/// 이벤트는 tao 가 모았다가 나중에 준다. 그래서 창 틀은 지금 것을 읽고, 우리가 바꾼 크기는 바꿀 때 적어 둔다(fit_main_window)
 #[cfg(target_os = "macos")]
 fn watch_main_screen(window: &tauri::Window) {
-    use objc2::runtime::AnyObject;
+    use objc2::msg_send;
+    use objc2::runtime::{AnyObject, Bool};
     if !BOOT_SETTLED.load(std::sync::atomic::Ordering::SeqCst) {
         return;
     }
@@ -532,55 +428,42 @@ fn watch_main_screen(window: &tauri::Window) {
     let size = [frame[2], frame[3]];
     let Ok(mut seen) = MAIN_SEEN.lock() else { return };
     let Some(was) = seen.as_mut() else {
-        *seen = Some(MainSeen { screen, scale, kept: KeptSize::new(size), drag_resizes: (0, String::new()) });
+        *seen = Some(MainSeen { screen, scale, size, before: None, settled: None, drag_resizes: (0, String::new()) });
         return;
     };
-    let now = std::time::Instant::now();
-    let (live, by_user) = unsafe { user_resizing(ns as *mut AnyObject) };
-    let pressed = unsafe { CGEventSourceButtonState(0, 0) };
-    let last = was.kept.last;
+    let last = std::mem::replace(&mut was.size, size);
     if was.screen == screen && was.scale == scale {
-        let undo = was.kept.seen(size, by_user, now);
-        if !same_size(last, size) {
-            if was.kept.waiting {
-                let line = format!(
-                    "끄는 중 크기 바뀜: {:.0}×{:.0} → {:.0}×{:.0}@{}배(끌어 늘리는 중: {live}, 마우스 눌림: {pressed}){}",
-                    last[0], last[1], size[0], size[1], scale,
-                    if undo { " — OS 크기 바꿈, 놓으면 되돌린다" } else { "" }
-                );
-                was.drag_resizes.0 += 1;
-                if was.drag_resizes.0 == 1 {
-                    log::info!(target: "window", "{line}");
-                }
-                was.drag_resizes.1 = line;
-            } else if was.kept.settled.is_some_and(|t| now.duration_since(t) < std::time::Duration::from_secs(3)) {
-                log::info!(
-                    target: "window",
-                    "화면을 옮기고 놓은 직후 크기가 바뀜: {:.0}×{:.0} → {:.0}×{:.0}(끌어 늘리는 중: {live}, 마우스 눌림: {pressed}){}",
-                    last[0], last[1], size[0], size[1], if undo { " — OS 크기 바꿈, 되돌린다" } else { "" }
-                );
-            }
-        }
-        if !undo || was.kept.waiting {
+        if same_size(last, size) {
             return;
         }
-        was.kept.waiting = true;
-    } else {
-        let shrunk = !same_size(was.kept.size, size) && !by_user;
-        log::info!(
-            target: "window",
-            "화면 바뀜: {:.0}×{:.0}@{}배 → {:.0}×{:.0}@{}배, 창 {:.0}×{:.0} → {:.0}×{:.0}{}",
-            was.screen[2], was.screen[3], was.scale, screen[2], screen[3], scale, was.kept.size[0], was.kept.size[1], size[0], size[1],
-            if shrunk { " — 바뀌는 순간 크기가 달라졌다, 놓으면 되돌린다" } else { "" }
+        let live: Bool = unsafe { msg_send![ns as *mut AnyObject, inLiveResize] };
+        let how = format!(
+            "{:.0}×{:.0} → {:.0}×{:.0}@{scale}배(끌어 늘리는 중: {}, 마우스 눌림: {})",
+            last[0], last[1], size[0], size[1], live.as_bool(), unsafe { CGEventSourceButtonState(0, 0) }
         );
-        (was.screen, was.scale) = (screen, scale);
-        let waiting = was.kept.waiting;
-        was.kept.screen_changed(size, by_user, pressed, now);
-        if waiting {
-            return;
+        if was.before.is_some() {
+            was.drag_resizes.0 += 1;
+            if was.drag_resizes.0 == 1 {
+                log::info!(target: "window", "끄는 중 크기 바뀜: {how}");
+            }
+            was.drag_resizes.1 = how;
+        } else if was.settled.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(3)) {
+            log::info!(target: "window", "화면을 옮기고 놓은 직후 크기가 바뀜: {how}");
         }
+        return;
     }
+    log::info!(
+        target: "window",
+        "화면 바뀜: {:.0}×{:.0}@{}배 → {:.0}×{:.0}@{}배, 창 {:.0}×{:.0} → {:.0}×{:.0}",
+        was.screen[2], was.screen[3], was.scale, screen[2], screen[3], scale, last[0], last[1], size[0], size[1]
+    );
+    (was.screen, was.scale) = (screen, scale);
+    let waiting = was.before.is_some();
+    was.before.get_or_insert(last);
     drop(seen);
+    if waiting {
+        return;
+    }
     let win = window.clone();
     #[cfg(debug_assertions)]
     move_cost::reset();
@@ -595,63 +478,50 @@ fn watch_main_screen(window: &tauri::Window) {
             std::thread::sleep(std::time::Duration::from_millis(80));
         }
         let _ = win.run_on_main_thread(move || unsafe { settle_on_screen(ns as *mut AnyObject) });
-        // 최소 크기는 되돌리기가 끝난 뒤 이 화면 기준으로 다시 건다. 그 전엔 화면(windowMin)이 OS 가 줄여 놓은 너비에서 잰
-        // 높이일 수 있다 — 그걸로 키우면 창이 커진 채 남는다
-        while main_move_guarding() && std::time::Instant::now() < until + MOVE_GUARD {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
-        if let Some(main) = win.app_handle().get_webview_window("main") {
-            apply_main_min(&main);
-        }
     });
 }
 
-/// 화면을 옮기고 놓았다(또는 놓은 직후 OS 가 바꾼 크기를 되돌릴 차례다): 크기를 지킨다(새 화면보다 크면 그 안으로). 크기
-/// 이벤트보다 먼저 올 수 있어(tao 가 이벤트를 모은다) 지금 틀을 지킬 크기와 바로 견준다. 메인 스레드 전용
+/// 화면을 옮기고 놓았다: 새 화면보다 크면 그 안으로 줄이고 최소 크기를 이 화면 기준으로 다시 건다. 크기 이벤트보다 먼저 올 수
+/// 있어(tao 가 이벤트를 모은다) 지금 틀을 본다. 메인 스레드 전용
 #[cfg(target_os = "macos")]
 unsafe fn settle_on_screen(window: *mut objc2::runtime::AnyObject) {
     use objc2::msg_send;
     use objc2::runtime::Bool;
     use objc2_foundation::{NSPoint, NSRect, NSSize};
+    const FULL_SCREEN: usize = 1 << 14;
     #[cfg(debug_assertions)]
     let began = std::time::Instant::now();
     let geometry = main_geometry(window);
-    let (_, by_user) = user_resizing(window);
     // 잠금은 창 틀을 바꾸기 전에 놓는다
-    let (frame, visible, keep, undo, undone) = {
+    let (before, n, last) = {
         let Ok(mut seen) = MAIN_SEEN.lock() else { return };
         let Some(was) = seen.as_mut() else { return };
-        if !was.kept.waiting {
-            return;
-        }
-        let Some((frame, _, _, visible)) = geometry else {
-            // 놓인 화면이 없다(숨김·최소화): 기다림을 끝낸다
-            (was.kept.waiting, was.kept.guard) = (false, false);
-            return;
-        };
+        let Some(before) = was.before.take() else { return };
         let (n, last) = std::mem::take(&mut was.drag_resizes);
-        if n > 1 {
-            log::info!(target: "window", "끄는 중 크기 바뀜 {n}번, 마지막: {last}");
-        }
-        let (keep, undo) = was.kept.settle([frame[2], frame[3]], by_user, std::time::Instant::now());
-        (frame, visible, keep, undo, was.kept.undone)
+        (before, n, last)
     };
-    let to = if by_user { frame } else { refit_on_screen(frame, keep, visible) };
+    let Some((frame, _, _, visible)) = geometry else { return }; // 놓인 화면이 없다(숨김·최소화)
+    if n > 1 {
+        log::info!(target: "window", "끄는 중 크기 바뀜 {n}번, 마지막: {last}");
+    }
+    let style: usize = msg_send![window, styleMask];
+    let to = if style & FULL_SCREEN != 0 { frame } else { refit_on_screen(frame, visible) };
     if to != frame {
         let _: () = msg_send![window, setFrame: NSRect::new(NSPoint::new(to[0], to[1]), NSSize::new(to[2], to[3])), display: Bool::YES];
     }
+    fit_main_window(window, MAIN_MIN.0, MAIN_MIN.1.max(f64::from_bits(MAIN_MIN_H.load(std::sync::atomic::Ordering::SeqCst))));
     let now: NSRect = msg_send![window, frame];
     let min: NSSize = msg_send![window, minSize];
     log::info!(
         target: "window",
-        "놓은 뒤: 창 {:.0}×{:.0} → {:.0}×{:.0}(되돌림: {undo}, 작업 영역 {:.0}×{:.0}), 최소 {:.0}×{:.0}{}",
-        frame[2], frame[3], now.size.width, now.size.height, visible[2], visible[3], min.width, min.height,
-        if undo { format!(" — OS 크기 바꿈을 되돌렸다({undone}/{MOVE_UNDO_MAX})") } else { String::new() }
+        "놓은 뒤: 옮기기 전 {:.0}×{:.0}, 창 {:.0}×{:.0} → {:.0}×{:.0}(작업 영역 {:.0}×{:.0}), 최소 {:.0}×{:.0}{}",
+        before[0], before[1], frame[2], frame[3], now.size.width, now.size.height, visible[2], visible[3], min.width, min.height,
+        if same_size(before, [frame[2], frame[3]]) { "" } else { " — 옮기는 사이 크기가 바뀌었다" }
     );
     if let Ok(mut seen) = MAIN_SEEN.lock() {
         if let Some(was) = seen.as_mut() {
-            was.kept.size = [now.size.width, now.size.height];
-            was.kept.last = was.kept.size;
+            was.size = [now.size.width, now.size.height];
+            was.settled = Some(std::time::Instant::now());
         }
     }
     #[cfg(debug_assertions)]
@@ -1642,11 +1512,6 @@ mod commands {
             return Err("창 높이 값이 이상해.".into());
         }
         MAIN_MIN_H.store(h.to_bits(), std::sync::atomic::Ordering::SeqCst);
-        // 화면을 옮긴 직후면 기억만 한다 — 되돌리기가 끝나면 건다(watch_main_screen)
-        #[cfg(target_os = "macos")]
-        if main_move_guarding() {
-            return Ok(());
-        }
         if BOOT_SETTLED.load(std::sync::atomic::Ordering::SeqCst) {
             if let Some(win) = app.get_webview_window("main") {
                 apply_main_min(&win);
@@ -2009,8 +1874,8 @@ mod commands {
     /// 화면 창: 잡힌 고양이 목덜미 자리(창 좌표, 놓으면 null). 끌어 건너갈 때 창은 고양이가 다른 모니터에 들어갈 때 옮긴다.
     #[cfg(target_os = "macos")]
     #[tauri::command]
-    pub fn neko_screen_held(at: Option<[f64; 2]>) -> Result<(), AppError> {
-        crate::neko_screen::set_held(at)
+    pub fn neko_screen_held(at: Option<[f64; 2]>, late: u32) -> Result<(), AppError> {
+        crate::neko_screen::set_held(at, late)
     }
 
     /// 화면 창 고양이 메뉴 '숨기기': 마당을 숨긴다. 이 앱이 맨 앞으로 오면 다시 보인다.
@@ -2422,7 +2287,7 @@ pub fn run() {
             if let tauri::WindowEvent::Resumed = event {
                 crate::sync::run::kick_front();
             }
-            // 메인 창이 다른 화면으로 옮겨지면 크기를 지키고 그 화면에 맞춘다
+            // 메인 창이 다른 화면으로 옮겨지면 로그에 남기고 그 화면에 맞춘다
             #[cfg(target_os = "macos")]
             if let ("main", tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. }) = (window.label(), event) {
                 #[cfg(debug_assertions)]
@@ -2534,7 +2399,7 @@ pub fn run() {
                     quick::install_panel(&win);
                 }
                 // 메인 창은 숨긴 채 만들어져(tauri.conf.json) 마우스가 있는 모니터 가운데로 간 뒤에 보인다(설정의 center 는 주 모니터).
-                // 먼저 보이면 AppKit 이 그 모니터에 부팅 크기를 적어 둔다(keep_size_across_screens)
+                // 먼저 보이면 AppKit 이 그 모니터에 부팅 크기를 적어 둘 수 있다(keep_size_across_screens)
                 if let Some(win) = app.get_webview_window("main") {
                     place::center(&win, place::Screen::Cursor, false);
                     let _ = win.show();
@@ -2565,6 +2430,8 @@ pub fn run() {
                     .level_for("boot", log::LevelFilter::Info)
                     // 메인 창이 다른 화면으로 옮겨질 때(watch_main_screen)도 — 옮길 때 한두 줄
                     .level_for("window", log::LevelFilter::Info)
+                    // 잡고 다른 모니터로 건너갈 때(neko_screen set_held) 한 줄
+                    .level_for("neko", log::LevelFilter::Info)
                     .build(),
             )?;
             #[cfg(desktop)]
@@ -2901,114 +2768,31 @@ mod window_min_tests {
         assert_eq!(f, [1700.0, -50.0, 1000.0, 1028.0]);
         // 그 창이 맥북으로 왔다: 크기는 그대로 못 담으니 작업 영역 높이로만 줄이고(너비는 그대로), 최소도 이 화면 기준
         let moved = [200.0, -100.0, 1000.0, 1028.0];
-        let fit = refit_on_screen(moved, [1000.0, 1028.0], book);
+        let fit = refit_on_screen(moved, book);
         assert_eq!(fit, [200.0, 70.0, 1000.0, 874.0]);
         let (min, f) = fit_min_frame(fit, [200.0, 70.0, 1000.0, 846.0], book, 720.0, 1000.0);
         assert_eq!(min, [720.0, 874.0]);
         assert_eq!(f, fit);
     }
 
-    /// 화면이 바뀌는 순간 크기가 달라졌으면 지키던 크기로 되돌린다. 다 들어가면 자리(왼쪽 위)는 그대로
+    /// 화면을 옮겨도 다 들어가면 크기·자리는 그대로, 새 화면보다 크면 작업 영역에 맞춘다
     #[test]
     fn size_is_kept_across_screens() {
         use super::{refit_on_screen, same_size};
         let wide = [1512.0, -200.0, 2560.0, 1415.0];
-        // 1000×678 이던 창이 옮기는 순간 720×548 이 됐다(왼쪽 위 1600, 900)
-        let shrunk = [1600.0, 352.0, 720.0, 548.0];
-        assert_eq!(refit_on_screen(shrunk, [1000.0, 678.0], wide), [1600.0, 222.0, 1000.0, 678.0]);
-        // 크기가 그대로면 아무것도 안 바꾼다 — 화면 밖에 걸쳐 둔 자리도
+        // 화면 밖에 걸쳐 둔 자리도 그대로
         let off = [3900.0, 900.0, 1000.0, 678.0];
-        assert_eq!(refit_on_screen(off, [1000.0, 678.0], wide), off);
+        assert_eq!(refit_on_screen(off, wide), off);
         // 새 화면보다 넓고 높으면 작업 영역에 딱 맞춘다
         let small = [0.0, 70.0, 1512.0, 874.0];
-        assert_eq!(refit_on_screen([100.0, 0.0, 2000.0, 1200.0], [2000.0, 1200.0], small), small);
+        assert_eq!(refit_on_screen([100.0, 0.0, 2000.0, 1200.0], small), small);
+        // 높이만 크면 왼쪽은 그대로
+        assert_eq!(refit_on_screen([200.0, -100.0, 1000.0, 1028.0], small), [200.0, 70.0, 1000.0, 874.0]);
         assert!(same_size([1000.0, 678.0], [1000.2, 678.0]));
         assert!(!same_size([1000.0, 678.0], [999.0, 678.0]));
     }
 
-    /// 2배(1710×1112)에서 1배(1920×1080)로 옮겼다(로그 2026-12-02 15:50, 1000×722 이던 창): 화면이 바뀐 때
-    #[cfg(target_os = "macos")]
-    fn moved() -> (super::KeptSize, std::time::Instant) {
-        let t = std::time::Instant::now();
-        let mut k = super::KeptSize::new([1000.0, 722.0]);
-        k.screen_changed([1000.0, 722.0], false, true, t);
-        (k, t)
-    }
-
-    /// 놓은 뒤(마우스 안 눌림) OS 가 접은 크기는 옮기기 전 크기로 되돌린다 — 이벤트가 먼저 오든, 놓은 때 이미 접혔든, 놓은 직후든
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn os_resize_after_moving_to_another_screen_is_undone() {
-        use super::{refit_on_screen, same_size, MOVE_GUARD};
-        let ms = std::time::Duration::from_millis;
-        let was = [1000.0, 722.0];
-        // 15:50:31 — 놓기 전에 이벤트로 왔다(1000×722 → 720×790)
-        let (mut k, t) = moved();
-        assert!(k.seen([720.0, 790.0], false, t));
-        assert_eq!(k.settle([720.0, 790.0], false, t + ms(80)), (was, true));
-        let visible = [1710.0, 0.0, 1920.0, 1050.0];
-        assert_eq!(refit_on_screen([1900.0, 232.0, 720.0, 790.0], was, visible), [1900.0, 300.0, 1000.0, 722.0]);
-        // 15:50:27 — 이벤트 없이 놓은 때 이미 720×722
-        let (mut k, t) = moved();
-        assert_eq!(k.settle([720.0, 722.0], false, t), (was, true));
-        // 15:50:30 — 놓을 땐 그대로, 놓은 직후 바뀌었다. 시간은 처음 놓은 때부터 재고 되돌려도 늘지 않는다
-        let (mut k, t) = moved();
-        assert_eq!(k.settle(was, false, t), (was, false));
-        assert!(k.seen([720.0, 790.0], false, t + ms(500)));
-        assert_eq!(k.settle([720.0, 790.0], false, t + ms(520)), (was, true));
-        assert!(!k.seen([720.0, 790.0], false, t + MOVE_GUARD));
-        assert!(same_size(k.size, [720.0, 790.0]));
-        // 2배로 돌아오며 OS 가 1000×722 로 되돌린 것은 지킬 크기와 같다 — 할 일 없음
-        let (mut k, t) = moved();
-        assert!(!k.seen(was, false, t));
-    }
-
-    /// 사용자가 끌어 늘린 것(전체 화면)·우리 맞춤·기준 시간이 지난 변화는 따라간다. 그 밖엔 횟수까지만 되돌린다
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn only_os_resizes_are_undone() {
-        use super::{MOVE_GUARD, MOVE_UNDO_MAX};
-        let (was, small, big) = ([1000.0, 722.0], [720.0, 790.0], [1200.0, 800.0]);
-        // 끌어 늘리기: 따라가고, 손을 뗀 뒤 늦게 온 이벤트도 되돌리지 않는다
-        let (mut k, t) = moved();
-        k.settle(was, false, t);
-        assert!(!k.seen([1100.0, 760.0], true, t));
-        assert!(!k.seen(big, false, t));
-        assert_eq!(k.size, big);
-        // 끌어 늘려서 화면이 바뀐 것
-        let (mut k, t) = moved();
-        k.screen_changed(big, true, true, t);
-        assert_eq!(k.settle([1210.0, 800.0], false, t), ([1210.0, 800.0], false));
-        // 우리 맞춤(최소 높이 790): 지킬 크기가 된다 — 뒤늦게 온 이벤트도 안 되돌린다
-        let (mut k, t) = moved();
-        k.settle(was, false, t);
-        k.ours(was, [1000.0, 790.0], t);
-        assert!(!k.seen([1000.0, 790.0], false, t));
-        assert_eq!(k.size, [1000.0, 790.0]);
-        // OS 가 접어 놓은 것(720×722)을 우리가 키운 것이면 옮기기 전 크기로 되돌린다
-        let (mut k, t) = moved();
-        k.settle(was, false, t);
-        k.ours([720.0, 722.0], small, t);
-        assert!(k.seen(small, false, t));
-        assert_eq!(k.settle(small, false, t), (was, true));
-        // 기준 시간이 지난 변화
-        let (mut k, t) = moved();
-        k.settle(was, false, t);
-        assert!(!k.seen(small, false, t + MOVE_GUARD));
-        assert_eq!(k.size, small);
-        // OS 가 되돌린 것을 자꾸 바꾸면 그만둔다. 되돌린 창이 다른 화면으로 넘어가도 횟수는 이어진다(사용자가 끌면 새로 센다)
-        let (mut k, t) = moved();
-        for _ in 0..MOVE_UNDO_MAX {
-            k.screen_changed(was, false, false, t);
-            assert_eq!(k.settle(small, false, t), (was, true));
-        }
-        k.screen_changed(was, false, false, t);
-        assert_eq!(k.settle(small, false, t), (small, false));
-        k.screen_changed(small, false, true, t);
-        assert_eq!(k.settle(was, false, t), (small, true));
-    }
-
-    /// 부팅 창은 숨긴 채 만들어진다(자리를 잡고 보인다) — 먼저 보이면 그 화면에 부팅 크기가 적힌다. 화면별 크기 되살리기도 끈다
+    /// 화면별 크기 되살리기를 끈다(접힘의 고침). 부팅 창은 숨긴 채 만들어져 자리를 잡고 보인다 — 먼저 보인 화면에 부팅 크기가 적힐 수 있다
     #[cfg(target_os = "macos")]
     #[test]
     fn appkit_does_not_bring_back_the_boot_size() {
