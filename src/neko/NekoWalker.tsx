@@ -13,6 +13,8 @@ import { NekoPortrait } from "./NekoPortrait";
 const CACHE_PREFIX = "neko_walk:";
 /** 헤드폰을 낀 걸음(음악을 듣다 산책 나감). 따로 두어 서로 지우지 않게 */
 const MUSIC_PREFIX = "neko_walk_music:";
+/** 엔진 그림이 바뀌면 올린다: 외형이 같아도 다시 찍는다(옛 것은 아래에서 지운다) */
+const ART = "2:";
 const FRAMES = 8;
 /** 찍는 간격 = 지도에서 돌리는 간격 */
 const FRAME_MS = 90;
@@ -21,7 +23,7 @@ const STAGE = { w: 640, h: 200 };
 const memo = new Map<string, Promise<string[]>>();
 
 export function nekoWalkFrames(a: NekoAppearance, music = false): Promise<string[]> {
-  const prefix = music ? MUSIC_PREFIX : CACHE_PREFIX, key = prefix + JSON.stringify(a);
+  const prefix = music ? MUSIC_PREFIX : CACHE_PREFIX, key = prefix + ART + JSON.stringify(a);
   const hit = memo.get(key);
   if (hit) return hit;
   let stored: string[] | null = null;
