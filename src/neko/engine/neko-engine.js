@@ -3017,34 +3017,82 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
 
   /* ----- 나비 쫓기 ----- */
   const WINGS = [["#ffb3c7", "#ffd9a0"], ["#a8d8ff", "#d6c1ff"], ["#ffe08a", "#ffb38a"]];
-  /** 나비가 날 수 있는 가로 폭. 화면 모드에선 고양이 둘레 영역 안으로 묶는다(캔버스 밖으로 나가면 안 보인다) */
-  function flyX() { return WORLD ? [cat.x - REGION[0] * 0.45 * S, cat.x + REGION[0] * 0.45 * S] : [0, W]; }
-  /** 나비가 올라갈 수 있는 가장 위(y). 화면 모드에선 영역 위쪽 안까지만 */
-  const flyTop = (m) => (WORLD ? floorY - REGION[1] * 0.65 * S : m * S);
+  /**
+   * 마당에서 나비가 날 곳 [x0, x1, y0, y1]: 고양이 둘레 그리는 영역(placeRegion)과 이 모니터가 겹치는 안쪽. 고양이가 모니터 끝에 있거나
+   * 밖으로 들려 나가도 비지 않고 모니터 안쪽으로 모인다. 나비를 이 안에 가두지는 않는다 — 고양이가 멀어지면 여기로 날아온다.
+   * 위쪽은 뛰어오른 동안에도 서 있을 때 영역으로 본다: 따라 올라가면 착지한 뒤 나비만 영역 위에 남아 안 보인다
+   */
+  function flyBox() {
+    const c = cat, m = 60 * S, low = floorY - 25 * S, top = Math.min(40 * S, low);
+    const y1 = clamp(c.y + RH * 0.3 - 30 * S, top, low);
+    const rest = c.mode === "grabbed" ? c.y : Math.max(c.y, floorY - standH() * S);
+    return [clamp(c.x - RW / 2 + m, m, W - m), clamp(c.x + RW / 2 - m, m, W - m), clamp(rest - RH * 0.7 + m, top, y1), y1];
+  }
+  const FLY_FAST = 420; // 마당: 고양이와 멀어진 나비가 날아올 때 가장 빠른 속도(S/초)
+  /** 마당: 그리는 영역·모니터 끝에 가까우면 흐려져, 날개가 잘리기 전에 안 보인다(날개가 옆 16·위 26, 몸이 아래 6 을 차지한다) */
+  function flyAlpha(b) {
+    if (!WORLD) return 1;
+    const d = (v, cut, full) => clamp((v / S - cut) / (full - cut), 0, 1);
+    return Math.min(d(b.x - Math.max(RX, 0), 16, 40), d(Math.min(RX + RW, W) - b.x, 16, 40), d(b.y - Math.max(RY, 0), 26, 40), d(Math.min(RY + RH, H) - b.y, 6, 22));
+  }
   function spawnButterfly() {
-    const c = cat, [fx0, fx1] = flyX(), left = c.x > (fx0 + fx1) / 2, w = WINGS[Math.floor(Math.random() * WINGS.length)];
-    return { x: left ? fx0 + 40 * S : fx1 - 40 * S, y: floorY - 170 * S, vx: 0, vy: 0, tx: c.x, ty: floorY - 120 * S, rt: 1.5, flap: 0, seed: Math.random() * 9, boost: 0, c1: w[0], c2: w[1] };
+    const c = cat, [x0, x1, y0, y1] = WORLD ? flyBox() : [40 * S, W - 40 * S, -Infinity, Infinity];
+    const left = c.x > (x0 + x1) / 2, w = WINGS[Math.floor(Math.random() * WINGS.length)];
+    return { x: left ? x0 : x1, y: clamp(floorY - 170 * S, y0, y1), vx: 0, vy: 0, tx: c.x, ty: floorY - 120 * S, rt: 1.5, flap: 0, seed: Math.random() * 9, boost: 0, c1: w[0], c2: w[1] };
+  }
+  /** 마당의 나비. 날 곳은 고양이를 따라 움직이지만 나비는 밀지 않는다: 목적지만 그 안으로 다시 잡고 멀수록 빨리 날아온다 */
+  function butterflyWorldStep(b, dt) {
+    const c = cat, [x0, x1, y0, y1] = flyBox();
+    const out = Math.hypot(b.x - clamp(b.x, x0, x1), b.y - clamp(b.y, y0, y1));
+    if (!b.leave) {
+      b.rt -= dt;
+      const front = () => { b.tx = c.x + c.face * rand(40, 110) * S; b.ty = floorY - rand(50, 125) * S; }; // 고양이 앞 낮은 곳으로 놀리듯
+      if (b.rt <= 0 || Math.hypot(b.tx - b.x, b.ty - b.y) < 12 * S) {
+        b.rt = rand(1.6, 3.2);
+        if (Math.random() < 0.45) front();
+        else { b.tx = rand(x0, x1); b.ty = rand(y0, Math.max(y0, y1 - 65 * S)); }
+      }
+      if (out > 40 * S && Math.abs(b.tx - clamp(c.x, x0, x1)) > 150 * S) { b.rt = Math.max(b.rt, 1); front(); } // 멀어졌다: 고양이 곁으로
+      if ((c.mode === "air" || c.mode === "crouch") && Math.hypot(b.x - c.head.x, b.y - c.head.y) < 95 * S && b.boost <= 0) { // 덮치려 하면 위로 훌쩍 달아난다
+        b.tx = b.x + (Math.sign(b.x - c.x) || 1) * 110 * S; b.ty = b.y - 130 * S; b.rt = 1.3; b.boost = 0.7;
+      }
+      b.tx = clamp(b.tx, x0, x1); b.ty = clamp(b.ty, y0, y1);
+    }
+    const px = b.x, py = b.y;
+    // 날 곳 밖으로 더 나가던 기세는 얼른 죽인다(휙 달아나다 영역 위로 넘어가 한동안 안 보였다). 속도만 줄이고 자리는 안 당긴다
+    const brake = b.leave ? 1 : Math.exp(-dt * 14);
+    if ((b.x < x0 && b.vx < 0) || (b.x > x1 && b.vx > 0)) b.vx *= brake;
+    if ((b.y < y0 && b.vy < 0) || (b.y > y1 && b.vy > 0)) b.vy *= brake;
+    flyTo(b, dt, b.leave ? 120 * S : Math.max(b.boost > 0 ? 260 * S : 0, Math.min(FLY_FAST * S, 85 * S + out * 1.5)));
+    // 모니터 안에 있던 나비는 밖으로 못 나간다. 밖에 있으면(잡혀서 다른 모니터로 넘어왔다, 발판이 바뀌었다) 당기지 않고 날아 들어온다
+    const keep = (v, p, lo, hi) => (p >= lo && p <= hi ? clamp(v, lo, hi) : v);
+    b.x = keep(b.x, px, 20 * S, W - 20 * S); b.y = keep(b.y, py, 27 * S, floorY - 25 * S);
+    b.flap += dt * (b.boost > 0 || out > 40 * S ? 24 : 15);
+  }
+  /** 목적지로 팔랑팔랑 위아래로 흔들리며 */
+  function flyTo(b, dt, sp) {
+    b.boost = Math.max(0, b.boost - dt);
+    const dx = b.tx - b.x, dy = b.ty - b.y, d = Math.hypot(dx, dy) || 1, k = 1 - Math.exp(-dt * 2.2);
+    b.vx = lerp(b.vx, (dx / d) * sp, k);
+    b.vy = lerp(b.vy, (dy / d) * sp + Math.sin(time * 7 + b.seed) * 60 * S, k);
+    b.x += b.vx * dt; b.y += b.vy * dt;
   }
   function butterflyStep(b, dt) {
+    if (WORLD) { butterflyWorldStep(b, dt); return; }
     const c = cat;
     b.rt -= dt;
     if (b.rt <= 0 || Math.hypot(b.tx - b.x, b.ty - b.y) < 12 * S) {
       b.rt = rand(1.6, 3.2);
       if (Math.random() < 0.45) { b.tx = c.x + c.face * rand(40, 110) * S; b.ty = floorY - rand(50, 125) * S; } // 고양이 앞 낮은 곳으로 놀리듯
-      else { const [fx0, fx1] = flyX(); b.tx = rand(fx0 + 50 * S, fx1 - 50 * S); b.ty = rand(flyTop(40), floorY - 90 * S); }
+      else { b.tx = rand(50 * S, W - 50 * S); b.ty = rand(40 * S, floorY - 90 * S); }
     }
     // 덮치려 하면 위로 훌쩍 달아난다
     if (b.rt < 99 && (c.mode === "air" || c.mode === "crouch") && Math.hypot(b.x - c.head.x, b.y - c.head.y) < 95 * S && b.boost <= 0) {
       b.tx = b.x + (Math.sign(b.x - c.x) || 1) * 110 * S; b.ty = Math.max(30 * S, b.y - 130 * S); b.rt = 1.3; b.boost = 0.7;
     }
-    const sp = (b.boost > 0 ? 260 : 85) * S;
-    b.boost = Math.max(0, b.boost - dt);
-    const dx = b.tx - b.x, dy = b.ty - b.y, d = Math.hypot(dx, dy) || 1, k = 1 - Math.exp(-dt * 2.2);
-    b.vx = lerp(b.vx, (dx / d) * sp, k);
-    b.vy = lerp(b.vy, (dy / d) * sp + Math.sin(time * 7 + b.seed) * 60 * S, k); // 팔랑팔랑 위아래로 흔들리며
-    b.x += b.vx * dt; b.y += b.vy * dt;
+    flyTo(b, dt, (b.boost > 0 ? 260 : 85) * S);
     // 날개가 몸통 위로 24 남짓 솟는다: 위쪽은 그만큼 띄워야 낮은 자리(채팅 바 아래 150px)에서 날개 끝이 안 잘린다
-    if (b.rt < 99) { const [fx0, fx1] = flyX(); b.x = clamp(b.x, fx0 + 20 * S, fx1 - 20 * S); b.y = clamp(b.y, flyTop(27), floorY - 25 * S); }
+    if (b.rt < 99) { b.x = clamp(b.x, 20 * S, W - 20 * S); b.y = clamp(b.y, 27 * S, floorY - 25 * S); }
     b.flap += dt * (b.boost > 0 ? 24 : 15);
   }
   /** 나비 쪽으로: 멀면 걸어가고, 가까이 낮게 내려오면 엉덩이를 씰룩이다 덮친다. */
@@ -3059,7 +3107,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     }
     if (dir !== c.face && adx > 30 * S && c.modeT > 0.35) { c.face = dir; setMode("idle"); return; }
     if (low && adx < 130 * S && adx > 22 * S && dir === c.face && A.cool <= 0 && c.modeT > 0.5) { c.pounce = b; A.cool = 2.6; jump(); return; } // 덮칠 대상
-    if (adx > 150 * S && c.modeT > 0.6) walkTo(b.x - dir * 80 * S);
+    const to = b.x - dir * 80 * S; // 마당: 나비가 아직 옆 모니터에서 날아오는 중이어도 이 모니터 안에서 기다린다
+    if (adx > 150 * S && c.modeT > 0.6) walkTo(WORLD ? clamp(to, EDGE * S, W - EDGE * S) : to);
   }
   function drawButterfly(b, alpha) {
     if (alpha <= 0) return;
@@ -3139,11 +3188,14 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     step(A, dt) { A.cool -= dt; butterflyStep(A.b, dt); },
     wander: huntButterfly,
     look: (A) => [A.b.x, A.b.y],
-    drawFront(A) { withPop(A.b.x, A.b.y, popIn(A.t), () => drawButterfly(A.b, 1)); },
+    drawFront(A) { withPop(A.b.x, A.b.y, popIn(A.t), () => drawButterfly(A.b, flyAlpha(A.b))); },
     end(A) { // 멀리 날아가며 사라진다
       const b = A.b;
-      b.tx = b.x + (b.x < W / 2 ? -1 : 1) * 300 * S; b.ty = -60 * S; b.rt = 99;
-      leftovers.push({ t: 0, life: 1.8, step: (dt) => butterflyStep(b, dt), drawFront: (k) => drawButterfly(b, 1 - k) });
+      if (WORLD) { // 고양이 반대쪽 위로, 날 곳(모니터·그리는 영역) 안에서. 그쪽이 막혔으면 반대로
+        const [x0, x1, y0, y1] = flyBox(), away = b.x < cat.x ? -1 : 1, dir = (away < 0 ? b.x - x0 : x1 - b.x) < 100 * S ? -away : away;
+        b.leave = true; b.tx = clamp(b.x + dir * 160 * S, x0, x1); b.ty = clamp(b.y - 220 * S, y0, y1);
+      } else { b.tx = b.x + (b.x < W / 2 ? -1 : 1) * 300 * S; b.ty = -60 * S; b.rt = 99; }
+      leftovers.push({ t: 0, life: 1.8, b, step: (dt) => butterflyStep(b, dt), drawFront: (k) => drawButterfly(b, (1 - k) * flyAlpha(b)) });
     },
   });
 
@@ -5434,6 +5486,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       if (typeof A.y0 === "number") A.y0 = my(A.y0);
     }
     for (const e of effects) move(e);
+    if (WORLD) for (const o of leftovers) move(o.b); // 날아가며 사라지는 나비: 안 옮기면 모니터를 건널 때 새 모니터의 같은 자리로 튄다
     // 고양이 몸에 딸린 점들: 안 옮기면 다리·꼬리·머리가 옛 자리에서 늘어났다가 따라온다(속도는 둔다 — 걸음·흔들림이 이어지게)
     c.head.x = mx(c.head.x); c.head.y = my(c.head.y); c.headAnc = [mx(c.headAnc[0]), my(c.headAnc[1])];
     for (const L of c.legs) { L.foot.x = mx(L.foot.x); L.foot.y = my(L.foot.y); }
