@@ -345,13 +345,29 @@ html.phone .slot-pick__tag { font-size: 11px; }
 .neko-gifts__item--drag { cursor: grab; }
 .neko-gifts__item--dragging { opacity: 0.45; }
 
-/* 쪽 넘기기(Paged.tsx — 선물 탭, 격자로 쌓이는 다른 탭도 같이 쓴다): 이전 · 지금/전체 · 다음. 격자 밑 가운데, 넘치지 않게 */
+/* 선물함 창 몸통: 세로로 쌓는다(쪽 넘기기를 창 바닥으로 밀 수 있게 — 격자에서는 margin auto 로 못 민다) */
+.neko-gifts__panel {
+  display: flex;
+  flex-direction: column;
+}
+.neko-gifts__panel > * { flex-shrink: 0; }
+
+/* 쪽 넘기기(Paged.tsx — 선물 탭·실험 탭): 이전 · 지금/전체 · 다음. 늘 창 바닥 가운데에 있다(사용자: 내용이 적으면 버튼이 위로 올라온다) —
+   내용이 적으면 margin-top auto 로 바닥까지 밀리고, 길어서 스크롤되면 바닥에 붙어 있고 내용은 그 뒤로 지나간다(끝까지 내리면 내용 아래에 놓인다).
+   -16px 은 몸통 여백(.neko-cz__body padding)만큼: 붙는 자리는 여백 안쪽에서 재므로 그만큼 내려야 창 바닥에 닿는다. 폰은 장(phone-panel)이
+   안전 영역만큼 이미 띄워 놓아 홈 인디케이터 위다 */
 .pager {
+  position: sticky;
+  bottom: -16px;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   min-width: 0;
+  margin: auto 0 -16px;
+  padding: 8px 0 16px;
+  background: var(--bg-base);
 }
 .pager__at {
   min-width: 3.5em;
