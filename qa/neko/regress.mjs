@@ -2579,6 +2579,50 @@ try {
     await p.close();
   }
 
+  // 16) 눈꺼풀이 겹치지 않는다(사용자: 세수하는 중에 쓰다듬으면 위아래로 다 덮인다 / 세수할 때 눈이 무섭다): 활동·자세마다 쓰다듬기·냥을
+  //     걸어도 웃는 눈이 올라온 만큼 위 눈꺼풀이 물러나 눈이 남는다. 반 넘게 감은 눈은 눈동자가 눈꺼풀 밑에 보인다(노란 반달이 아니다)
+  {
+    const p = await open("?transparent=1");
+    const r = await p.evaluate((ACTS) => {
+      const n = window.__neko, c = n.cat; n.pause();
+      let over = 0, where = "";
+      const smiled = {};
+      const run = (name, prep, kind) => {
+        n.act(null); n.setPose("stand"); c.petSulk = c.petT = c.nyangT = 0; n.step(60); prep(); n.step(150);
+        let sm = 0;
+        for (let i = 0; i < 420; i++) {
+          if (i % 100 === 10) { c.annoy = 0; n.react(kind); }
+          n.step(1); sm = Math.max(sm, c.smile.x);
+          const o = c.lid.x + c.smile.x - 1;
+          if (o > over) { over = o; where = `${name}+${kind}`; }
+        }
+        smiled[`${name}+${kind}`] = sm;
+      };
+      for (const a of ACTS) for (const kind of ["pet", "nyang"]) run(a, () => n.act(a), kind);
+      for (const s of ["sit", "loaf", "lie"]) run(s, () => n.setPose(s), "pet");
+      // 세수: 눈은 내내 감겨 있다(쓰다듬지 않을 때)
+      n.act(null); c.petT = c.nyangT = c.petSulk = 0; n.step(60); n.act("groom"); n.step(150);
+      let lid = 1; for (let i = 0; i < 1300; i++) { n.step(1); lid = Math.min(lid, c.lid.x); }
+      // 반 넘게 감은 눈: 눈 자리의 검은 픽셀(눈동자·눈꺼풀)과 눈 색 픽셀
+      n.act(null); n.setAppearance({ coat: "gray", patterns: [], eye: "yellow", fur: "short" }); n.setPose("sit"); n.step(400);
+      const cv = document.getElementById("stage"), d = cv.width / cv.getBoundingClientRect().width, S = n.S;
+      c.lid.x = 0.75; c.smile.x = 0; c.pupil.x = c.pupil.y = 0; c.pupilSize.x = 1; n.draw();
+      const px = cv.getContext("2d").getImageData((c.head.x - 30 * S) * d, (c.head.y - 14 * S) * d, 60 * S * d, 30 * S * d).data;
+      let ink = 0, iris = 0;
+      for (let i = 0; i < px.length; i += 4) {
+        if (px[i + 3] < 200) continue;
+        if (Math.max(px[i], px[i + 1], px[i + 2]) < 40) ink++;
+        else if (px[i] > 180 && px[i + 1] > 130 && px[i + 2] < 110) iris++;
+      }
+      return { over, where, groom: smiled["groom+pet"], lid, ink, iris };
+    }, ACTS);
+    check("눈: 웃는 눈과 위 눈꺼풀이 안 겹친다(활동·자세 × 쓰다듬기·냥)", `겹침 ${r.over.toFixed(3)} ${r.where}`, r.over < 0.01);
+    check("눈: 세수 중 쓰다듬으면 웃는 눈", r.groom.toFixed(2), r.groom > 0.95);
+    check("눈: 세수하는 내내 감는다", `가장 열린 때 ${r.lid.toFixed(2)}`, r.lid > 0.95);
+    check("눈: 반 넘게 감아도 눈동자가 보인다(0.75)", `검정 ${r.ink} · 눈 색 ${r.iris}`, r.ink > r.iris * 0.35 && r.iris > 0);
+    await p.close();
+  }
+
   check("실행 오류", errors.length ? errors.slice(0, 3).join(" | ") : 0, errors.length === 0);
 } finally {
   await browser.close();

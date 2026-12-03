@@ -977,9 +977,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     // 깜빡일 땐 빠르게, 졸려서 감거나 뜰 땐 눈꺼풀이 내려오는 게 보이도록 천천히(약 0.3초)
     c.blinkFast = Math.max(0, c.blinkFast - dt);
     const fast = c.blinkFast > 0;
-    c.lid.step(lidT, fast ? 900 : 230, fast ? 55 : 28, dt); c.lid.x = clamp(c.lid.x, 0, 1);
+    c.lid.step(lidT, fast ? 900 : 230, fast ? 55 : 28, dt);
     // 웃는 눈: 아래 눈꺼풀이 올라와 위쪽 초승달(^)만 남는다
     c.smile.step((ex === "happy" || ex === "nyang") && !(c.petSulk > 0) ? 1 : 0, 170, 24, dt); c.smile.x = clamp(c.smile.x, 0, 1); // 짜증 중엔 웃지 않는다
+    // 웃는 눈이 이긴다: 아래 눈꺼풀이 올라온 만큼 위 눈꺼풀은 물러난다. 자세(세수·기지개 …)가 감긴 눈을 쥐고 있을 때 쓰다듬으면
+    // 위아래가 같이 덮어 눈이 통째로 사라졌다(사용자)
+    c.lid.x = clamp(c.lid.x, 0, 1 - c.smile.x);
 
     // 링 눈: 눈동자가 작을수록 색 테두리가 두껍다
     let ps = 1;
@@ -2906,9 +2909,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     effects.push({ kind: "note", x: c.head.x + side * 26 * S, y: c.head.y - 18 * S, vx: side * 6 * S, vy: -24 * S, t: 0, life: 2.2, ph: Math.random() * 6, two: Math.random() < 0.45 });
   }
   /*
-   * 헤드폰: 통통한 띠 하나 + 뺨 옆에 붙은 동글동글한 컵. 선 없이 면으로만(고양이 그림체와 같게).
+   * 헤드폰: 통통한 띠 하나 + 뺨 옆에 붙은 세로로 긴 동글한 컵. 선 없이 면으로만(고양이 그림체와 같게).
    * 띠는 두 귀 사이 정수리에 얹혀, 귀 밑동을 지날 땐 귀 뒤로 숨는다(귀 모양으로 오려 낸다) — 귀가 띠 앞으로 쫑긋 나온다.
-   * 색은 털 색에서 고른 파스텔, 컵 바깥엔 작은 무늬 하나, 박자마다 컵이 살짝 통통.
+   * 색은 털 색에서 고른 파스텔, 가까운 쪽 컵 바깥엔 작은 무늬 하나, 박자마다 컵이 살짝 통통.
    */
   /** 헤드폰 색: 털 색상을 분홍(340°) 쪽으로 40° 돌린 파스텔. 무채색 털(까망·회색·하양)이나 이미 분홍 언저리면 정해 둔 파스텔 중 하나 */
   function phoneColors() {
@@ -2952,13 +2955,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     // 컵: 이 좌표계에서 +x 가 머리 바깥쪽
     const q = H2W(side * cupX, 3);
     ctx.save(); ctx.translate(q[0], q[1]); ctx.rotate(r); ctx.scale(tsx * sg * side * bop * cupK, bop * cupK);
-    ctx.fillStyle = hp.deep; ctx.beginPath(); ctx.ellipse(-3.2 * s, 0.4 * s, 4.4 * s, 7.6 * s, 0, 0, TAU); ctx.fill(); // 머리 쪽 쿠션
-    const g = ctx.createRadialGradient(-0.5 * s, -3.5 * s, 1 * s, 1.4 * s, 0.5 * s, 9 * s); // 위쪽이 밝은 동그란 볼륨
+    const G = 4.8; // 세로로 긴 컵(사용자): 바닥은 그대로, 위로만 이만큼 더 크다
+    ctx.fillStyle = hp.deep; ctx.beginPath(); ctx.ellipse(-3.2 * s, (0.4 - G) * s, 4.4 * s, (7.6 + G) * s, 0, 0, TAU); ctx.fill(); // 머리 쪽 쿠션
+    const g = ctx.createRadialGradient(-0.5 * s, (-3.5 - G * 1.6) * s, 1 * s, 1.4 * s, (0.5 - G) * s, (9 + G) * s); // 위쪽이 밝은 볼륨
     g.addColorStop(0, hp.light); g.addColorStop(0.45, hp.col); g.addColorStop(1, hp.deep);
-    ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(1.4 * s, 0.5 * s, 7.4 * s, 8.4 * s, 0, 0, TAU); ctx.fill();
-    ctx.fillStyle = "rgba(255,255,255,0.85)";
-    if (hp.motif === "star") drawStar(1.8 * s, 1.2 * s, 3.6 * s, ctx.fillStyle);
-    else { // 발바닥: 큰 젤리 하나 + 발가락 셋
+    ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(1.4 * s, (0.5 - G) * s, (7.4 + G * 0.15) * s, (8.4 + G) * s, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.translate(0, -G * s);
+    // 무늬는 가까운 쪽만: 먼 쪽 컵은 바깥 면이 안 보여, 그리면 머리 옆으로 잘려 비친다
+    if (near && hp.motif === "star") drawStar(1.8 * s, 1.2 * s, 3.6 * s, ctx.fillStyle);
+    else if (near) { // 발바닥: 큰 젤리 하나 + 발가락 셋
       ctx.beginPath(); ctx.ellipse(1.8 * s, 2.6 * s, 2.3 * s, 1.8 * s, 0, 0, TAU);
       for (const [dx, dy] of [[-1.9, -0.9], [0, -1.8], [1.9, -0.9]]) { ctx.moveTo((1.8 + dx + 0.95) * s, (dy + 0.2) * s); ctx.arc((1.8 + dx) * s, (dy + 0.2) * s, 0.95 * s, 0, TAU); }
       ctx.fill();
@@ -3363,11 +3368,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     pose(A) {
       const c = cat, u = A.t % 5.2;
       const lickQ = [FO + 9, 21], cheekQ = [FO + 12, 4];
-      let w = 1, lid = 0.7, tt = 0.1, q = lickQ, nod = [0, 0], k = 0;
+      let w = 1, tt = 0.1, q = lickQ, nod = [0, 0], k = 0;
       const dip = smooth((u - 2.05) / 0.3) * (1 - smooth((u - 4.25) / 0.3)); // 닦는 동안 고개를 발 쪽으로
       if (u < 0.45) w = smooth((u - 0.1) / 0.35); // 앉는 동안 잠깐 기다렸다가 든다
-      else if (u < 2.05) { const b = Math.max(0, Math.sin((u - 0.45) * TAU * 2.5)); tt = 0.14 + 0.1 * b; lid = 0.8; nod = [0, 1.5 * b * S]; } // 핥을 때마다 고개를 까딱
-      else if (u < 4.45) { lid = 1; tt = 0.16; }
+      else if (u < 2.05) { const b = Math.max(0, Math.sin((u - 0.45) * TAU * 2.5)); tt = 0.14 + 0.1 * b; nod = [0, 1.5 * b * S]; } // 핥을 때마다 고개를 까딱
+      else if (u < 4.45) tt = 0.16;
       else { w = 1 - smooth((u - 4.45) / 0.6); tt = 0.06; }
       if (u >= 2.05 && u < 4.85) { // 닦기: 눈 위 → 볼 → 코, 살짝 띄워 다시 위로. 들어갈 때·나올 때는 핥던 자리와 섞는다
         const j = ((u - 2.05) / 0.8) % 1, s0 = [FO + 3, -6], s1 = [FO + 13, 2], s2 = [FO + 20, 13];
@@ -3379,7 +3384,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       }
       nod = [nod[0] + c.face * 3 * S * dip, nod[1] + 4 * S * dip];
       return {
-        sit: true, ear: 0.1 + 0.15 * dip, lid, tt, expr: "idle", feetW: w, feet: { [NEAR_FRONT]: (L, h) => pawToFace(A, L, h, q, [lerp(lickQ[0], cheekQ[0], k), lerp(lickQ[1], cheekQ[1], k)], lerp(1.0, 1.1, k), nod) },
+        sit: true, ear: 0.1 + 0.15 * dip, lid: 1, tt, expr: "idle", feetW: w, feet: { [NEAR_FRONT]: (L, h) => pawToFace(A, L, h, q, [lerp(lickQ[0], cheekQ[0], k), lerp(lickQ[1], cheekQ[1], k)], lerp(1.0, 1.1, k), nod) },
         pawFront: w > 0.05,
         head: (anc) => { A.anc = anc; const o = A.headOff || [0, 0]; return [anc[0] + o[0] * w, anc[1] + o[1] * w]; }, tail: calmTail(4),
       };
@@ -4991,9 +4996,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       let ppx = c.pupil.x * S, ppy = c.pupil.y * S;
       const reach = R - pr - 0.8 * S, mm = Math.hypot(ppx, ppy);
       if (mm > reach) { ppx *= reach / mm; ppy *= reach / mm; }
-      // 거의 닫힐 땐 눈동자가 눈꺼풀 뒤로 숨는다(감을 땐 위로, 웃을 땐 아래로): 지워 가며 흐리게 하면 눈 색과 섞여 탁해진다.
-      // 반쯤 감은 느긋한 눈에선 움직이지 않게 절반을 넘어서부터
-      ppy += (smooth((sm - 0.5) / 0.4) - smooth((lid - 0.5) / 0.4)) * 1.05 * R;
+      // 웃을 땐 눈동자가 아래 눈꺼풀 뒤로 숨는다: 지워 가며 흐리게 하면 눈 색과 섞여 탁해진다. 감을 땐 제자리에서 눈꺼풀에 덮인다
+      // (위로 숨기면 눈꺼풀이 다 오기 전에 눈동자가 먼저 사라져, 0.65~0.85 에 머물면 눈을 까뒤집은 노란 반달이 됐다 — 사용자: 세수할 때 무섭다)
+      ppy += smooth((sm - 0.5) / 0.4) * 1.05 * R;
       ctx.beginPath(); ctx.arc(ppx, ppy, pr, 0, TAU); ctx.fillStyle = INK; ctx.fill();
       ctx.beginPath(); ctx.arc(ppx - pr * 0.4, ppy - pr * 0.45, 1.6 * S, 0, TAU); ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.fill();
     }

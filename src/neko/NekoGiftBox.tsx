@@ -232,7 +232,7 @@ export function NekoGiftPanel() {
 
   return (
     <div className="neko-cz neko-cz--window">
-      <div className="neko-cz__body">
+      <div className="neko-cz__body neko-gifts__panel">
         <div className="neko-gifts__tabs">
           <Segmented<GiftTab> value={tab} onChange={setTab} options={TABS} />
         </div>

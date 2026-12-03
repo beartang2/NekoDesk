@@ -28,6 +28,7 @@
         "theme": "Dark",
         "backgroundColor": "#0f0f11",
         "label": "main",
+        "visible": false,
         "center": true,
         "backgroundThrottling": "disabled"
       },
