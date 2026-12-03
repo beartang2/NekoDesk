@@ -539,6 +539,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
 
   /** 입이 커서 밑에 오도록 걸어온다(가까우면 그쪽으로 돌아서기만) */
   function fileApproach() {
+    if (cat.perch && cat.hopDir) return; // 내려오는 중
+    // 파일이 다른 모니터에 있어 건너가는 중(호스트 walkOut): 이 화면 안으로 되돌리지 않는다. 그새 닫혔으면 walkTo 가 안으로 묶는다
+    if (crossingEdge()) { if (cat.mode === "walk" || cat.modeT > 0.2) walkTo(cat.target); return; }
     const c = cat, m = mouthPt(), dx = fileAt[0] - c.x, dir = Math.sign(dx) || c.face;
     const off = Math.abs(m[0] - c.x) || 38 * S, want = clamp(fileAt[0] - dir * off, ...roamSpan());
     if (c.mode === "walk") {
@@ -552,7 +555,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /** 와앙: 끄는 파일이 입 원에 들어오면 한 번(나갔다 다시 오면 또). 0.15초 벌리고 0.45초 있다 0.3초에 다문다 */
   function gapeStep(dt) {
     if (fileAt) {
-      const m = mouthPt(), d = Math.hypot(fileAt[0] - m[0], fileAt[1] - m[1]);
+      // 다른 모니터 위면 입이 가까워도 안 벌린다 — 아직 못 받는다
+      const m = mouthPt(), out = fileAt[0] < 0 || fileAt[0] >= W || fileAt[1] < 0 || fileAt[1] >= H, d = out ? Infinity : Math.hypot(fileAt[0] - m[0], fileAt[1] - m[1]);
       if (gapeArmed && d < MOUTH_R * S) { gapeArmed = false; gapeT = 0; }
       else if (d > 1.6 * MOUTH_R * S) gapeArmed = true;
     }

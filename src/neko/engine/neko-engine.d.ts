@@ -274,7 +274,7 @@ export interface NekoController {
    */
   setRest(on: boolean): void;
   /**
-   * 파일을 끄는 중(docs/neko-screen-mode.md §7): 커서 자리(무대 px). null 이면 끝(놓음·취소·다른 모니터). 끄는 동안 하던 놀이를
+   * 파일을 끄는 중(docs/neko-screen-mode.md §7): 커서 자리(무대 px — 다른 모니터면 창 밖). null 이면 끝(놓음·취소). 끄는 동안 하던 놀이를
    * 멈추고(자고 있었으면 깨서) 입이 커서 밑에 오게 걸어오고, at 이 mouth 원 안이면 입을 '와앙' 한 번 벌린다. 쓰다듬기 반응은 안 하고,
    * 그사이 act() 로 온 활동은 끝난 뒤에 한다
    */

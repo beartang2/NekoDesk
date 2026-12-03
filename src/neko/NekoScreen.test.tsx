@@ -1,0 +1,222 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { act, cleanup, render } from "@testing-library/react";
+import type { NekoController } from "./engine/neko-engine";
+
+/**
+ * 마당: 파일을 끌어 다른 모니터에 들고 있으면 하던 것을 멈추고 건너와 커서 앞까지 온다(사용자). 화면 창과 엔진은 진짜고,
+ * Rust 폴러(neko_screen.rs follow·cross)만 아래 Yard 가 같은 규칙으로 흉내 낸다. 모니터는 사용자 배치 그대로다.
+ */
+type Payload = { payload: unknown };
+const h = vi.hoisted(() => {
+  const handlers = new Map<string, (e: Payload) => void>();
+  return { handlers, listen: (ev: string, cb: (e: Payload) => void) => { handlers.set(ev, cb); return Promise.resolve(() => {}); }, invoke: vi.fn(), eng: null as unknown };
+});
+vi.mock("@tauri-apps/api/core", () => ({ invoke: h.invoke }));
+vi.mock("@tauri-apps/api/event", () => ({ emitTo: async () => {}, listen: h.listen }));
+vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ label: "neko-screen", listen: h.listen, hide: async () => {} }) }));
+vi.mock("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }) }));
+vi.mock("../api/tauri", async (orig) => ({ ...(await orig<object>()), shelfApi: { list: async () => [], icon: async () => null } }));
+vi.mock("./engine/neko-engine", async (orig) => {
+  const m = await orig<typeof import("./engine/neko-engine")>();
+  return { ...m, createNeko: (...a: Parameters<typeof m.createNeko>) => (h.eng = m.createNeko(...a)) };
+});
+
+import { NekoScreen } from "./NekoScreen";
+
+type Engine = NekoController & {
+  step(n: number): void;
+  readonly W: number;
+  readonly cat: { x: number; mode: string; perch: unknown; hopDir: number };
+};
+type Side = "left" | "right";
+type Monitor = { rect: [number, number, number, number]; ground: number };
+const A: Monitor = { rect: [0, 0, 1710, 1112], ground: 1112 };
+const B: Monitor = { rect: [1710, 32, 1920, 1080], ground: 1080 };
+const C: Monitor = { rect: [656, 1112, 1373, 954], ground: 954 };
+const inside = ({ rect: [x, y, w, hh] }: Monitor, p: number[]) => p[0] >= x && p[1] >= y && p[0] < x + w && p[1] < y + hh;
+const mid = (m: Monitor) => m.rect[0] + m.rect[2] / 2;
+const sideOf = (from: Monitor, to: Monitor): Side => (mid(to) < mid(from) ? "left" : "right");
+
+let now = 0;
+beforeEach(() => {
+  now = 1000;
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  vi.spyOn(Math, "random").mockReturnValue(0.5);
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("requestAnimationFrame", () => 1);
+  vi.stubGlobal("Path2D", class { constructor() { return new Proxy(this, { get: () => () => {} }); } });
+  const ctx = new Proxy({} as Record<string, unknown>, { // 그림은 안 본다
+    get: (t, k: string) => k in t ? t[k]
+      : /ImageData$/.test(k) ? (...n: number[]) => ({ data: new Uint8ClampedArray(4 * n.slice(-2).reduce((a, b) => a * Math.max(1, b), 1)).fill(255) })
+      : /Gradient$/.test(k) ? () => ({ addColorStop() {} })
+      : k === "measureText" ? () => ({ width: 10 }) : k === "createPattern" ? () => ({ setTransform() {} }) : () => {},
+    set: (t, k: string, v) => { t[k] = v; return true; },
+  });
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as never);
+  h.handlers.clear();
+});
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+/** 폴러 흉내: 커서와 끌기를 33ms 마다 보고 화면 창에 알린다. 건너가라면 창을 옮긴다 */
+class Yard {
+  cursor: number[] = [0, 0];
+  dragging = false;
+  crossed: Monitor[] = [];
+  private since = 0; private at: Monitor | null = null; private heldFrom = 0;
+  private sent: Record<string, string> = {};
+  constructor(public cur: Monitor) {
+    h.invoke.mockImplementation(async (cmd: string, a?: { side: Side }) => {
+      if (cmd !== "neko_screen_cross") return null;
+      const to = this.at;
+      if (!to || sideOf(this.cur, to) !== a!.side) return false;
+      const from = this.cur;
+      this.cur = to; this.at = null; this.crossed.push(to); this.size();
+      this.emit("neko-screen-moved", { layout: { w: to.rect[2], h: to.rect[3], ground: to.ground }, shift: [a!.side === "right" ? -from.rect[2] : to.rect[2], to.ground - from.ground] });
+      this.eng.resize();
+      return true;
+    });
+    this.size();
+    render(<NekoScreen />);
+    this.eng.setGround(cur.ground); this.eng.setWander(false); this.eng.setChase(false); this.eng.step(60);
+  }
+  get eng() { return h.eng as Engine; }
+  private size() { Object.assign(window, { innerWidth: this.cur.rect[2], innerHeight: this.cur.rect[3] }); }
+  private emit(ev: string, payload: unknown) { act(() => h.handlers.get(ev)!({ payload })); }
+  private tell(ev: string, payload: unknown) {
+    const k = JSON.stringify(payload);
+    if ((this.sent[ev] ?? "null") === k) return;
+    this.sent[ev] = k;
+    this.emit(ev, payload);
+  }
+  private follow() {
+    const here = inside(this.cur, this.cursor), other = here ? null : [A, B, C].find((m) => inside(m, this.cursor)) ?? null;
+    if (other !== this.at) { this.at = other; this.since = now; }
+    if (!this.dragging) this.heldFrom = 0; else this.heldFrom ||= now;
+    const away = this.at && now - this.since >= 3000 ? sideOf(this.cur, this.at) : null;
+    const calls = this.dragging && (here || (!!away && now - this.heldFrom >= 3000));
+    this.tell("neko-screen-file-drag", calls ? [this.cursor[0] - this.cur.rect[0], this.cursor[1] - this.cur.rect[1]] : null);
+    this.tell("neko-screen-away", away);
+  }
+  async run(ms: number, until: () => boolean = () => false) {
+    for (let t = 0; t < ms && !until(); t += 33) {
+      now += 33;
+      this.follow();
+      this.eng.step(4);
+      await act(async () => { await vi.advanceTimersByTimeAsync(33); });
+    }
+  }
+  hold(x: number, y: number) { this.cursor = [x, y]; this.dragging = true; }
+  /** 입과 끄는 파일의 가로 거리 */
+  gap() { const m = this.eng.mouth as { x: number }; return Math.abs(this.cur.rect[0] + m.x - this.cursor[0]); }
+  arrive() { return this.run(60_000, () => this.eng.cat.mode === "idle" && inside(this.cur, this.cursor) && this.gap() < 40); }
+}
+
+const trips: [string, Monitor, Monitor, [number, number], Side][] = [
+  ["내장 → 오른쪽", A, B, [2600, 900], "right"],
+  ["오른쪽 → 내장", B, A, [900, 900], "left"],
+  ["내장 → 아래", A, C, [1300, 1900], "right"],
+  ["아래 → 내장", C, A, [900, 900], "left"],
+  ["아래 → 오른쪽", C, B, [2600, 900], "right"],
+  ["오른쪽 → 아래", B, C, [1300, 1900], "left"],
+];
+for (const [name, from, to, at, side] of trips) {
+  test.each(["typing", "yarn", "sleep"] as const)(`${name}: 하던 것(%s)을 멈추고 건너가 커서 앞까지`, async (doing) => {
+    const y = new Yard(from), out: Side[] = [];
+    y.eng.on("edge", (s) => out.push(s));
+    if (doing === "sleep") y.eng.setPose("lie"); else y.eng.act(doing);
+    await y.run(1500);
+    y.hold(...at);
+    await y.run(2900);
+    expect(doing === "sleep" ? y.eng.cat.mode : y.eng.activity).toBe(doing === "sleep" ? "lie" : doing); // 3초 전엔 그대로
+    await y.run(400);
+    expect(y.eng.activity).toBeNull();
+    await y.arrive();
+    expect(out).toEqual([side]);
+    expect(y.crossed).toEqual([to]);
+    expect(y.gap()).toBeLessThan(40);
+  });
+}
+
+test("창 위에 있었으면 내려와서 건너간다", async () => {
+  const y = new Yard(A);
+  y.eng.setPerches({ tops: [{ id: "7:top", win: 7, x0: 500, x1: 1200, y: 700 }], walls: [] });
+  y.eng.enterFrom("left");
+  Object.assign(y.eng.cat, { x: 850, y: 400, vy: 0, mode: "fall" }); // 창 위로 떨어뜨린다
+  await y.run(1500);
+  expect(y.eng.cat.perch).not.toBeNull();
+  y.hold(700, 1900); // 아래 모니터: 나갈 쪽(오른쪽)과 파일 쪽(왼쪽)이 다르다
+  await y.arrive();
+  expect(y.crossed).toEqual([C]);
+});
+
+test("파일을 끌지 않으면 활동 중엔 안 간다", async () => {
+  const y = new Yard(A);
+  y.eng.act("typing");
+  y.cursor = [2600, 900];
+  await y.run(20_000);
+  expect(y.eng.activity).toBe("typing");
+  expect(y.crossed).toEqual([]);
+});
+
+test("다른 모니터에서 잠깐 끄는 것은 부르지 않는다 — 커서가 거기 오래 있었어도", async () => {
+  const y = new Yard(A);
+  y.eng.act("typing");
+  y.cursor = [2600, 900];
+  await y.run(10_000);
+  y.hold(2600, 900);
+  await y.run(2500);
+  y.dragging = false;
+  await y.run(5000);
+  expect(y.eng.activity).toBe("typing");
+  expect(y.crossed).toEqual([]);
+});
+
+test("건너기 전에 놓으면 넘어가지 않고, 그사이 감독이 시킨 활동을 한다", async () => {
+  const y = new Yard(A);
+  y.eng.act("typing");
+  y.hold(2600, 900);
+  await y.run(4000);
+  y.eng.act("typing"); // 감독이 다시 시킴
+  expect(y.eng.activity).toBeNull();
+  y.dragging = false; y.cursor = [300, 900];
+  await y.run(10_000);
+  expect(y.eng.activity).toBe("typing");
+  expect(y.crossed).toEqual([]);
+  expect(y.eng.cat.x).toBeLessThan(1710);
+});
+
+test.each([[null, [B]], ["typing", []]] as const)("놓아도 커서가 그대로면 평소 규칙: 그사이 시킨 활동이 %s 이면 건너간 곳 %j", async (doing, to) => {
+  const y = new Yard(A);
+  y.hold(2600, 900);
+  await y.run(4000);
+  if (doing) y.eng.act(doing);
+  y.dragging = false;
+  await y.run(20_000, () => y.crossed.length > 0);
+  expect(y.eng.activity).toBe(doing);
+  expect(y.crossed).toEqual(to);
+});
+
+test("가는 중에 파일이 돌아오면 걸음을 돌려 커서 앞으로 온다", async () => {
+  const y = new Yard(A);
+  y.hold(2600, 900);
+  await y.run(60_000, () => y.eng.cat.x > 1500);
+  y.hold(400, 900);
+  await y.arrive();
+  expect(y.crossed).toEqual([]);
+  expect(y.gap()).toBeLessThan(40);
+});
+
+test("가는 중에 다른 모니터로 옮기면 거기서 다시 3초 뒤에 그쪽으로 간다", async () => {
+  const y = new Yard(A);
+  y.hold(2600, 900);
+  await y.run(4000);
+  y.hold(1300, 1900);
+  await y.arrive();
+  expect(y.crossed).toEqual([C]);
+  y.hold(2600, 900); // 건너온 뒤에 또 옮겨도
+  await y.arrive();
+  expect(y.crossed).toEqual([C, B]);
+});

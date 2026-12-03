@@ -197,6 +197,8 @@ struct State {
     drag_base: isize,
     /// 마지막으로 화면 창에 보낸 파일 끌기 커서(`neko-screen-file-drag`).
     file_drag_sent: Option<[f64; 2]>,
+    /// 파일을 끌기 시작한 때(끄는 중에만).
+    file_drag_at: Option<Instant>,
     /// 우리가 연 끌기(아치에서 파일 끌어내기·선물함에서 선물 끌기) 중. 놓을 때까지 클릭을 흘린다 — 받으면 아래 Finder·
     /// 바탕화면에 못 놓는다. 끌기 페이스트보드가 바뀌어도 들어오는 파일로 치지 않는다.
     drag_out: bool,
@@ -251,6 +253,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     decor_catching: None,
     drag_base: 0,
     file_drag_sent: None,
+    file_drag_at: None,
     drag_out: false,
     decor_grab: None,
     wall_lift: None,
@@ -283,6 +286,12 @@ fn file_drag_step(down: bool, count: isize, base: isize, out: bool) -> (bool, is
     } else {
         (false, count)
     }
+}
+
+/// 끄는 파일 자리를 화면 창에 보낼까(보내면 고양이가 하던 것을 멈추고 온다). 고양이 모니터 위(here)면 바로, 다른
+/// 모니터면 커서가 거기 AWAY_AFTER 머물렀고(away) 든 지도 그만큼 됐을 때 — 거기서 잠깐 끄는 것까지 부르지 않게.
+fn file_calls(here: bool, away: bool, held: Option<Duration>) -> bool {
+    held.is_some_and(|t| here || (away && t >= AWAY_AFTER))
 }
 
 /// 클릭을 받을 선물 창. 끄는 중이면 그 창, 아니면 커서 밑에 선물이 있는 창 — 고양이 창이 받는 중이 아니고
@@ -880,6 +889,7 @@ fn follow(app: &AppHandle, sent: &mut Option<[f64; 2]>, away_sent: &mut Option<S
     st.was_down = p.down;
     let file_drag;
     (file_drag, st.drag_base) = file_drag_step(p.down, p.drag, st.drag_base, st.drag_out);
+    st.file_drag_at = file_drag.then(|| st.file_drag_at.unwrap_or_else(Instant::now));
     if !p.down {
         st.drag_out = false;
     }
@@ -903,12 +913,6 @@ fn follow(app: &AppHandle, sent: &mut Option<[f64; 2]>, away_sent: &mut Option<S
     if cursor != *sent {
         *sent = cursor;
         let _ = app.emit_to(LABEL, "neko-screen-cursor", cursor);
-    }
-    // 파일을 끄는 중이고 커서가 고양이 모니터면 그 자리를 — 고양이가 커서 쪽으로 오고 입을 벌린다(§7)
-    let fd = (file_drag && inside(cur.rect, p.mouse)).then(|| [p.mouse[0] - ox, p.mouse[1] - oy]);
-    if fd != st.file_drag_sent {
-        st.file_drag_sent = fd;
-        let _ = app.emit_to(LABEL, "neko-screen-file-drag", fd);
     }
     let mut other = if inside(cur.rect, p.mouse) { None } else { under };
     // 고양이를 끄는 중: 고양이(목덜미)가 다른 모니터에 들어가면 창을 옮긴다 — 경계에서 건너가 튀지 않는다
@@ -946,6 +950,14 @@ fn follow(app: &AppHandle, sent: &mut Option<[f64; 2]>, away_sent: &mut Option<S
         (None, _) => None,
     };
     let away = st.away.filter(|(_, since)| since.elapsed() >= AWAY_AFTER).map(|(t, _)| side_of(cur.rect, t.rect));
+    // 파일을 끄는 중이면 그 자리를(§7) — 고양이가 커서 쪽으로 오고 입을 벌린다. 다른 모니터에서 들고 있으면 하던 것을 멈추고
+    // 건너온다: away 보다 먼저 보내야 화면 창이 걸어 나가라고 할 때 활동이 끝나 있다
+    let calls = file_calls(inside(cur.rect, p.mouse), away.is_some(), st.file_drag_at.map(|t| t.elapsed()));
+    let fd = calls.then(|| [p.mouse[0] - ox, p.mouse[1] - oy]);
+    if fd != st.file_drag_sent {
+        st.file_drag_sent = fd;
+        let _ = app.emit_to(LABEL, "neko-screen-file-drag", fd);
+    }
     if away != *away_sent {
         *away_sent = away;
         let _ = app.emit_to(LABEL, "neko-screen-away", away);
@@ -1671,6 +1683,23 @@ mod tests {
                 assert_eq!(at, g);
                 assert!(![a, b, c].into_iter().any(|s| s.rect != to.rect && inside(s.rect, at)));
             }
+        }
+    }
+
+    #[test]
+    fn a_file_held_on_another_monitor_calls_the_cat() {
+        let s = Duration::from_secs;
+        assert!(!file_calls(true, false, None)); // 끄는 중이 아니다
+        assert!(file_calls(true, false, Some(s(0)))); // 고양이 모니터면 바로
+        assert!(!file_calls(false, false, Some(s(10)))); // 다른 모니터에 막 갔다
+        assert!(!file_calls(false, true, Some(s(1)))); // 거기 오래 있었어도 막 끌기 시작했다
+        assert!(file_calls(false, true, Some(AWAY_AFTER)));
+        // 사용자 배치: 나갈 쪽. 내장에선 오른쪽·아래 모니터 둘 다 오른쪽으로 나가고, 어디로 들어갈지는 커서가 있는 모니터다(cross)
+        let a = [0.0, 0.0, 1710.0, 1112.0];
+        let b = [1710.0, 32.0, 1920.0, 1080.0];
+        let c = [656.0, 1112.0, 1373.0, 954.0];
+        for (from, to, side) in [(a, b, Side::Right), (b, a, Side::Left), (a, c, Side::Right), (c, a, Side::Left), (c, b, Side::Right), (b, c, Side::Left)] {
+            assert_eq!(side_of(from, to), side);
         }
     }
 
