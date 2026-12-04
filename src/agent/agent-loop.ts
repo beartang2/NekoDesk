@@ -16,6 +16,7 @@ import {
 import { fsApi, memoryApi } from "../api/tauri";
 import { isMcpTool, executeMcpTool } from "./mcp-registry";
 import { articlePreview, deletePreview, pagesRead, vetNews, type Article, type NewsReviews } from "./news";
+import { newFigures } from "./newsFigures";
 import { AgentContext, INTERNAL_TOOLS, prefixContent, type ExecutedCall } from "./agent-context";
 import { findDangerReason, findExternalSendReason, isSafeReadOnly } from "./danger-patterns";
 import { outboundConcern } from "./outbound-guard";
@@ -233,7 +234,8 @@ async function runCall(
     // 없으면 code.exec 를 거부한다 — 게이트를 빠뜨린 경로가 조용히 실행되지 않도록.
     // news.delete·news.publish 도 같은 표시를 받는다 — 승인 없이 불리면 보내지 않는다.
     // 이 도구들은 루프가 붙이는 칸(__ 로 시작)을 모델이 채워 보내도 버린다.
-    const gated = call.name === "code.exec" || call.name === "news.delete" || call.name === "news.publish" || call.name === "neko.persona";
+    // news.figure 는 묻지 않지만 이번 요청의 그림 묶음(__figures)을 루프에게서 받는다 — 같은 길로 붙인다.
+    const gated = call.name === "code.exec" || call.name === "news.delete" || call.name === "news.publish" || call.name === "neko.persona" || call.name === "news.figure";
     const params = gated
       ? { ...Object.fromEntries(Object.entries(call.params).filter(([k]) => !k.startsWith("__"))), ...extra, __approved: approved }
       : call.params;
@@ -568,6 +570,8 @@ export async function* runAgentLoop(
   const seenCalls = new Set<string>();
   // news.publish 가 이번 요청에서 검토를 통과하지 못한 횟수(MAX_FAILED_REVIEWS 번이면 더 받지 않는다 — agent/news)
   const newsReviews: NewsReviews = { failed: 0 };
+  // 이번 요청에서 news.figure 로 구운 그림(agent/newsFigures). news.publish 가 번호로 가리킨다
+  const newsFigures = newFigures();
   let repeats = 0;
   let requiredCalled = false;
   let nudges = 0;
@@ -811,8 +815,11 @@ export async function* runAgentLoop(
         // 먼저 끝난 것. 넘은 글을 게이트·실행에 넘긴다
         if (call.name === "news.publish") {
           const pages = pagesRead([...context.steps, ...executed.map((e) => e.step)]);
-          extra = { __article: await vetNews(call.params, pages, newsReviews) };
+          extra = { __article: await vetNews(call.params, pages, newsReviews, newsFigures) };
+          // 검증을 넘은 글이 가리킨 그림만(없으면 칸 자체가 없다 — 그림 없는 글은 지금까지와 똑같이 간다)
+          if (newsFigures.vetted) extra["__figures"] = newsFigures.vetted;
         }
+        if (call.name === "news.figure") extra = { __figures: newsFigures };
         gate = await buildGate(call, extra);
       } catch (err) {
         // 하드 차단된 경로 등 — 판정 단계에서 이미 거부됐다.

@@ -84,6 +84,7 @@ const TOOL_META: Record<Exclude<ToolName, "neko.self" | "neko.act" | "neko.look"
   "news.list": { label: "올린 기사 보기", icon: Newspaper },
   "news.publish": { label: "기사 올리기", icon: Newspaper },
   "news.delete": { label: "기사 내리기", icon: Newspaper },
+  "news.figure": { label: "기사 그림 그리기", icon: ImagePlus },
   "neko.persona": { label: "프로필 고치기", icon: PencilLine },
   "agent.delegate": { label: "조사 맡기기", icon: Users },
   "user.ask": { label: "물어보기", icon: MessageCircleQuestion },

@@ -60,6 +60,7 @@ const TABLE: Record<Exclude<ToolName, "user.ask" | "neko.self" | "neko.act" | "n
   "news.list": "reading",
   "news.publish": "typing", // 기사 쓰기
   "news.delete": "erase",
+  "news.figure": "draw",
   "neko.persona": "typing", // 제 프로필을 고쳐 쓴다
 };
 
