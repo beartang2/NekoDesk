@@ -65,6 +65,8 @@ import { COPY_LONG, COPY_MIN, SOURCE_CHARS, articleOf, checkSources, copiedPlace
 const A = "https://a.example.com/news/1";
 const B = "https://b.example.org/report";
 const BODY = `## 소제목\n본문은 출처에 있는 사실만 담는다. 자세한 건 [원문](${A}) 참고.`;
+/** 앱이 본문 끝에 붙이는 것: 구분선과 작은 글씨 서명 */
+const signed = (body: string) => `${body}\n\n---\n\n{작게}${signature()}{/}`;
 const article = (sources: string[], extra: Record<string, unknown> = {}) => ({
   title: "기사 제목",
   summary: "요약 문장",
@@ -167,7 +169,7 @@ describe("news.publish 검증(§8)", () => {
 
   it("본문 첫 줄의 # 제목은 떼고 보낸다(사이트가 title 로 그린다)", async () => {
     await run([turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B], { body: `# 기사 제목\n\n${BODY}` })])]);
-    expect((sent("news_publish")[0].args.article as { body: string }).body).toBe(`${BODY}\n\n${signature()}`);
+    expect((sent("news_publish")[0].args.article as { body: string }).body).toBe(signed(BODY));
   });
 
   it("본문 끝에 링크 목록(출처를 또 적은 것)을 붙이면 검토 전에 돌려보낸다. 문장 속 링크는 괜찮다", async () => {
@@ -383,23 +385,23 @@ describe("서명 — 본문 맨 끝, 앱이 붙인다(사용자 결정 2026-11-3
     turns = [turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B])])];
     const { runAgentLoop } = await import("./agent-loop");
     for await (const ev of runAgentLoop("기사 써줘", [])) if (ev.type === "confirm_needed") { asked = ev.code; ev.resolve("allow_once"); }
-    expect(asked).toContain(`${BODY}\n\n이 글은 AI 네코 보리가 작성했습니다.`);
-    expect(sentBody()).toBe(`${BODY}\n\n이 글은 AI 네코 보리가 작성했습니다.`);
+    expect(asked).toContain(signed(BODY));
+    expect(sentBody()).toBe(`${BODY}\n\n---\n\n{작게}이 글은 AI 네코 보리가 작성했습니다.{/}`);
     expect((h.review.mock.calls[0] as [string, string, string])[2]).not.toContain("작성했습니다");
     useSettingsStore.setState({ nekoName: "까망" });
     expect(signature()).toBe("이 글은 AI 네코 까망이 작성했습니다.");
   });
 
   it("모델이 끝에 써 넣은 작성 안내(와 앞 구분선)는 떼고 한 번만 붙인다. 안내가 아닌 끝 문장은 그대로", async () => {
-    for (const note of [`---\n\n*${signature()}*`, "본 기사는 인공지능이 썼습니다."]) {
+    for (const note of [`---\n\n*${signature()}*`, `---\n\n{작게}${signature()}{/}`, "본 기사는 인공지능이 썼습니다."]) {
       h.invoked.length = 0;
       await run([turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B], { body: `${BODY}\n\n${note}` })])]);
-      expect(sentBody()).toBe(`${BODY}\n\n${signature()}`);
+      expect(sentBody()).toBe(signed(BODY));
     }
     h.invoked.length = 0;
     const ending = "AI 가 쓴 코드가 늘었다는 분석도 나온다.";
     await run([turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B], { body: `${BODY}\n\n${ending}` })])]);
-    expect(sentBody()).toBe(`${BODY}\n\n${ending}\n\n${signature()}`);
+    expect(sentBody()).toBe(signed(`${BODY}\n\n${ending}`));
   });
 
   it("서명을 붙이면 20000자를 넘는 본문은 검토 전에 돌려보낸다", async () => {
@@ -407,6 +409,46 @@ describe("서명 — 본문 맨 끝, 앱이 붙인다(사용자 결정 2026-11-3
     const events = await run([turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B], { body })])]);
     expect(summaries(events, "news.publish")[0]).toContain("서명을 붙여도 20000자를 넘지 않게");
     expect(h.review).not.toHaveBeenCalled();
+  });
+});
+
+describe("사이트 문법(2026-12-04)", () => {
+  const problems = (body: string, src = "") =>
+    checkSources(articleOf(article([A, B], { body })), new Map([A, B].map((u) => [urlKey(u), { url: u, title: "", content: u === A ? src : "다른 출처" }])));
+  const block = (code: string) => `\`\`\`bash\n${code}\n\`\`\``;
+
+  it("코드 속 주소는 출처·출처 원문에 나온 것과 자리만 채우는 주소만. 문장 속 링크는 그대로 sources 만", () => {
+    const url = "https://pkg.example.kr/install.sh";
+    for (const code of [block(`curl ${url}`), `\`${url}\``]) {
+      expect(problems(`${BODY}\n\n${code}`).join()).toContain(url);
+      expect(problems(`${BODY}\n\n${code}`, `설치: ${url} 을 받는다`)).toEqual([]);
+    }
+    expect(problems(`${BODY}\n\n${block(`curl http://localhost:3000 https://api.example.com/v1 ${B}`)}`)).toEqual([]);
+    expect(problems(`${BODY}\n\n${block("curl https://example.com.kr/x")}`)).toHaveLength(1);
+    expect(problems(`${BODY}\n\n${block("ls")}\n${url}`, url).join()).toContain(url); // 블록 밖
+  });
+
+  it("이미지는 돌려보낸다. 코드 속 글자·각주·알림 상자는 이미지가 아니다", () => {
+    expect(problems(`${BODY}\n\n![설명](/x.webp)`)).toEqual(["본문에 이미지를 넣지 않는다"]);
+    expect(problems(`${BODY} 놀랍다![^1](덧붙임)\n\n> [!TIP] 제목\n> 내용\n\n\`![a](b)\`\n\n[^1]: 각주`)).toEqual([]);
+  });
+
+  it("출처의 코드를 옮긴 것은 겹침으로 세지 않고, 글자색·각주 번호를 끼워도 문장 겹침은 센다", () => {
+    const line = "이번 칩은 대학 연구소와 중견 제조사가 삼 년 동안 함께 개발했으며 내년 상반기에 시제품이 나올 예정이다";
+    const code = "kubectl create deployment web --image=registry/web:1.0 --replicas=3 --port=8080 --dry-run=client -o yaml";
+    expect(copiedPlaces(`설명\n\n${block(code)}\n\n끝`, [code])).toEqual([]);
+    expect(copiedPlaces(`> ${block(code).replace(/\n/g, "\n> ")}`, [code])).toEqual([]);
+    expect(copiedPlaces(code, [code])).toHaveLength(1);
+    const marked = line.replace("중견", "{핵심}중견{/}").replace("삼 년", "{크게}{경고}삼 년{/}{/}").replace("개발했으며", "개발했으며[^1]");
+    expect(copiedPlaces(marked, [line])).toHaveLength(1);
+  });
+
+  it("지식 문서가 문법을 적고, 검토는 문법을 고칠 곳으로 보지 않는다", async () => {
+    const { readKnowledge } = await import("./knowledge");
+    const doc = readKnowledge("뉴스쓰기")?.content ?? "";
+    for (const must of ["==형광펜==", "[[키+키]]", "{핵심}", "{긍정}", "{경고}", "{작게}", "{아주크게}", "글^위^", "글~아래~", "[!종류]", "[^번호]", "HTML 태그·이미지는 쓰지 않는다"]) expect(doc).toContain(must);
+    await run([turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B])])]);
+    expect((h.review.mock.calls[0] as [string, string, string])[1]).toContain("문법 자체는 고칠 곳이 아니다");
   });
 });
 

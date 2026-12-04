@@ -114,6 +114,16 @@ describe("네코 모습", () => {
       // 꾸미기에서 털 색을 바꾸면 다음에 읽을 때 따라온다.
       useNekoStore.setState({ appearance: { ...before, coat: "custom", color: "#4682dc" } });
       expect(fillNekoLook("{{NEKO_LOOK}}")).toContain("#4682dc");
+      expect(fillNekoLook("{{NEKO_LOOK}}")).toMatch(/귀 · .*꼬리 · .*색값: 몸 #4682dc/);
+
+      // 그림을 볼 수 있는 Claude 는 글 대신 제 모습 그림을 보러 간다. 그림 지식을 읽기만 해서는 그림이 안 딸려 온다
+      const local = useSettingsStore.getState().llmUrl;
+      useSettingsStore.setState({ llmUrl: claudeUrl("claude-haiku-5-5") });
+      const strong = readKnowledge("그림그리기")?.content ?? "";
+      useSettingsStore.setState({ llmUrl: local });
+      expect(strong).toContain("**네 자신(네코)을 그릴 땐**");
+      expect(strong).toContain("`neko.self` 를 `portrait: true` 로 불러");
+      expect(strong).not.toMatch(/#4682dc|\{\{NEKO_LOOK/);
     } finally {
       useNekoStore.setState({ appearance: before });
     }

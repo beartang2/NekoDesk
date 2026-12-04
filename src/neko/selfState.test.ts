@@ -56,7 +56,7 @@ describe("neko.self 결과", () => {
     const text = await selfStateText(min(1));
     expect(text).toContain("모습: 치즈 · 줄무늬 · 연두 눈");
     expect(text).toContain("접힌 귀 · 짧은 꼬리 · 짧은 다리");
-    expect(text).toMatch(/^모습: .* · 털 색 #e2984a$/m);
+    expect(text).toMatch(/^모습: .* · 색값: 몸 #eeb06c, 줄 #c46e2c, 눈 #c1dc62, 눈동자 #141216$/m);
     expect(text).toContain("있는 곳: 거실");
     expect(text).toContain("지금: 캣휠 달리는 중");
     expect(text).toContain("상태: 깨어 있음");

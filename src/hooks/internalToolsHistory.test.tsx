@@ -5,6 +5,7 @@ import { buildHistory, parseMeta, serializeMeta, type ChatMessage } from "./useA
 import { AgentContext } from "../agent/agent-context";
 import { AgentStepAccordion } from "../components/AgentStepAccordion";
 import type { AgentStep } from "../agent/types";
+import { useSettingsStore } from "../stores/settingsStore";
 
 const step = (id: number, tool: string, summary: string): AgentStep =>
   ({ id, thought: "", tool, params: {}, result: summary, summary, status: "done" });
@@ -25,6 +26,22 @@ describe("안에서만 쓰는 도구의 기록", () => {
     const calls = sent.flatMap((m) => m.tool_calls ?? []).map((c) => c.function.name);
     expect(calls).toEqual(["neko.look", "todo.list"]);
     expect(sent.some((m) => m.role === "tool" && String(m.content).includes("놓인 선물: 2개"))).toBe(true);
+  });
+
+  it("네 모습 그림은 저장하지 않고, 작은 모델로 바꾸면 지난 그림을 싣지 않는다", () => {
+    const steps = [{ ...step(1, "neko.self", "네 모습 그림 1장"), pageImages: ["data:image/png;base64,A"] }];
+    expect(JSON.stringify(serializeMeta({ steps }))).not.toContain("base64");
+    const messages: ChatMessage[] = [
+      { id: "u1", role: "user", content: "그려 줘", time: "" },
+      { id: "a1", role: "assistant", content: "그렸어", time: "", steps },
+    ];
+    const local = useSettingsStore.getState().llmUrl;
+    const sent = () => JSON.stringify(new AgentContext(buildHistory(messages), "다음", true, 128_000, true).toMessages());
+    useSettingsStore.setState({ llmUrl: "claude://claude-haiku-5-5" });
+    expect(sent()).toContain("base64,A");
+    useSettingsStore.setState({ llmUrl: "http://localhost:8080" });
+    expect(sent()).not.toContain("base64,A");
+    useSettingsStore.setState({ llmUrl: local });
   });
 
   it("화면 도구 목록엔 안 보인다 — 그것뿐이면 목록이 없다", () => {

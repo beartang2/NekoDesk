@@ -8,7 +8,7 @@ import { useNekoStore } from "./nekoStore";
 import { FEELING_TEXT, nekoFeeling } from "./feeling";
 import { todayLine } from "./specialDays";
 import { bigState } from "./presence";
-import { coatSwatch, summarizeAppearance } from "./summarize";
+import { lookText } from "./summarize";
 
 /**
  * 네코가 제 상태를 안다(0.1.28, 사용자: 지금 제 모습·색을 확인할 수 있게, 하는 일을 스스로 알게).
@@ -96,9 +96,6 @@ export async function recentDoings(now = Date.now()): Promise<string> {
   return rows.sort((a, b) => a.at - b.at).map((r) => r.line).join("\n");
 }
 
-const EAR = { pointy: "뾰족한 귀", round: "동그란 귀", fold: "접힌 귀" } as const;
-const TAIL = { long: "평범한 꼬리", fluffy: "복슬 꼬리", bob: "짧은 꼬리" } as const;
-const LEGS = { short: "짧은 다리", normal: "평범한 다리", long: "긴 다리" } as const;
 const BIG = { awake: "깨어 있음", sleep: "졸거나 자는 중", walk: "산책 중", eat: "밥 먹는 중" } as const;
 
 /** 한 줄 만들기가 실패해도(이상한 저장 값·대리 엔진) 그 줄만 '알 수 없음'으로 — 나머지 줄은 돌려준다(0.1.32: 한 곳 오류로 통째 실패) */
@@ -111,10 +108,7 @@ export async function selfStateText(now = Date.now()): Promise<string> {
   const heart = await loadHeart().catch(() => heartNow());
   const untold = await part(() => String(untoldSecrets(heart).length), "0");
   return (await Promise.all([
-    part(() => {
-      const a = useNekoStore.getState().appearance;
-      return `모습: ${summarizeAppearance(a)} · ${EAR[a.ear]} · ${TAIL[a.tail]} · ${LEGS[a.legs]} · 말랑함 ${Math.round(a.soft * 100)}/100 · 털 색 ${coatSwatch(a)}`;
-    }, "모습: 알 수 없음"),
+    part(() => `모습: ${lookText(useNekoStore.getState().appearance)}`, "모습: 알 수 없음"),
     part(() => `있는 곳: ${PLACE_NAME[useNekoStore.getState().stage.placement]}${useNekoApp.getState().screenHidden ? "(사용자가 숨겨 둠)" : ""}`, "있는 곳: 알 수 없음"),
     part(() => `지금: ${cur?.label ?? "알 수 없음"}`),
     part(() => `상태: ${BIG[bigState()]}`, "상태: 알 수 없음"),

@@ -1,0 +1,15 @@
+import type { NekoAppearance } from "./neko-engine";
+
+/** 털 한 가지의 색: 몸 바탕, 줄무늬의 줄, 포인트의 끝(귀·얼굴·발·꼬리) */
+export interface FurColors { body: string; stripe?: string; tip?: string }
+export interface CoatColors extends FurColors {
+  /** 삼색의 다른 한 색 */
+  alt?: FurColors;
+  /** 흰 털(흰 반점·삼색) */
+  white?: string;
+  eye: string;
+  pupil: string;
+}
+/** 이 외형을 그릴 때 엔진이 쓰는 색(#rrggbb) */
+export function coatColors(a: Pick<NekoAppearance, "coat" | "color" | "patterns" | "eye">): CoatColors;
+export function hex2rgb(hex: string): [number, number, number];

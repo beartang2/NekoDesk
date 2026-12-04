@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { coatColors, hex2rgb } from "./engine/coat-colors";
 import { createNeko, type NekoAppearance } from "./engine/neko-engine";
 import { useNekoStore } from "./nekoStore";
 
@@ -49,6 +50,18 @@ export function nekoSnapshot(a: NekoAppearance, o: { music?: boolean } = {}): Pr
   return cached(o.music ? MUSIC_PREFIX : CACHE_PREFIX, a, () => draw(a, STAGE, !!o.music, (cv) => crop(cv)));
 }
 
+const LOOK_PREFIX = "neko_look:";
+/** 엔진이 그릴 수 있는 가장 큰 크기로(배율 상한 1.4 = 무대 높이 350쯤) — 눈·줄무늬가 뭉개지지 않게 */
+const LOOK_STAGE = { w: 420, h: 350 };
+/** 모델은 그림을 28px 칸으로 세니(칸 하나 = 1토큰) 딱 떨어지게: 16×16칸 = 256토큰 */
+export const LOOK_PX = 448;
+/** 네코가 제 모습을 그릴 때 보는 그림(프로필 사진처럼 기본 자세 한 장, neko/selfPortrait). 외형이 키라 꾸미기를 바꾸기 전엔 다시 굽지 않는다 */
+export function nekoLookImage(a: NekoAppearance): Promise<string> {
+  // 비친 바탕은 모델에게 어떻게 보일지 모른다: 털과 갈리는 바탕을 깐다(밝은 털은 어둡게, 어두운 털은 밝게)
+  const [r, g, b] = hex2rgb(coatColors(a).body), bg = 0.299 * r + 0.587 * g + 0.114 * b > 140 ? "#5f6470" : "#f4f1ea";
+  return cached(LOOK_PREFIX, a, () => draw(a, LOOK_STAGE, false, (cv) => crop(cv, LOOK_PX, bg)));
+}
+
 /** 네코 실루엣: 모양(알파)만 남긴 PNG 와 그 안의 머리 원(그림 px). 머릿속 그림(NekoBrain)이 단색으로 칠해 쓴다 */
 export interface NekoShape { url: string; w: number; h: number; head: { x: number; y: number; r: number } }
 const SHAPE_PREFIX = "neko_shape:";
@@ -96,16 +109,18 @@ function solidBox(px: Uint8ClampedArray, w: number, h: number) {
   return { x0, y0, x1, y1 };
 }
 
-/** 투명한 여백을 잘라 낸다(몸과 발밑 그림자만 남는다). */
-function crop(cv: HTMLCanvasElement): string {
+/** 투명한 여백을 잘라 낸다(몸과 발밑 그림자만 남는다). px = 이 크기의 정사각으로 맞춘다, bg = 바탕색 */
+function crop(cv: HTMLCanvasElement, px?: number, bg?: string): string {
   const g = cv.getContext("2d")!;
   const { width: w, height: h } = cv;
   const { x0, y0, x1, y1 } = solidBox(g.getImageData(0, 0, w, h).data, w, h);
   // 정사각형으로 — 작은 칸에 넣을 때 가로세로 비가 늘 같게
-  const side = Math.max(x1 - x0, y1 - y0) + 4;
+  const side = Math.max(x1 - x0, y1 - y0) + (px ? 40 : 4); // 모델이 볼 그림은 수염·그림자 끝이 안 잘리게 넉넉히
   const out = document.createElement("canvas");
-  out.width = out.height = side;
-  out.getContext("2d")!.drawImage(cv, x0 - (side - (x1 - x0)) / 2, y0 - (side - (y1 - y0)) / 2, side, side, 0, 0, side, side);
+  const size = out.width = out.height = px ?? side, og = out.getContext("2d")!;
+  if (bg) { og.fillStyle = bg; og.fillRect(0, 0, size, size); }
+  og.imageSmoothingQuality = "high";
+  og.drawImage(cv, x0 - (side - (x1 - x0)) / 2, y0 - (side - (y1 - y0)) / 2, side, side, 0, 0, size, size);
   return out.toDataURL("image/png");
 }
 

@@ -1,0 +1,64 @@
+// @ts-nocheck
+/**
+ * 털·눈 색. 엔진(neko-engine.js)이 칠할 때 쓰는 값 그대로라, 네코가 제 모습을 그릴 때 보는 색값(coatColors)도 여기서 낸다 —
+ * 그림을 보고 눈대중으로 뽑으면 어긋난다
+ */
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+export const hex2rgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+export const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const toHex = (c) => "#" + c.map((v) => Math.round(clamp(v, 0, 255)).toString(16).padStart(2, "0")).join("");
+
+/** 눈동자 */
+export const INK = "#141216";
+/** 흰 털(흰 반점·삼색) */
+export const WHITE = [247, 243, 236];
+
+// 털 색: body = 기본 털, light = 털 위 수염, alt = 삼색일 때 다른 한 색(다른 X 염색체가 켜진 클론),
+// tabby = 줄무늬일 때 바탕·줄 색, point = 포인트일 때 몸(옅음)·끝(진함) 색
+export const COATS = {
+  black: { name: "까망", body: "#161418", light: "#ebe6ef", alt: "cheese", tabby: ["#8a7a6c", "#2e2624"], point: { body: "#efe6da", pt: "#3e2f2a" } },
+  cheese: { name: "치즈", body: "#e2984a", light: "#fff4e6", alt: "black", tabby: ["#eeb06c", "#c46e2c"], point: { body: "#f7eee2", pt: "#d98a45" } },
+  gray: { name: "회색", body: "#8f8b98", light: "#f8f6fb", alt: "cream", tabby: ["#aeaab6", "#66626f"], point: { body: "#ecebf0", pt: "#6c7290" } },
+  cream: { name: "크림", body: "#ead2ac", light: "#fffaf2", alt: "gray", tabby: ["#f2dfbf", "#d2a873"], point: { body: "#f8f1e6", pt: "#d3ab7e" } },
+  // 앱에서 더함: 예전 '화이트' 고양이를 옮겨 오려고(흰 반점 무늬와는 별개로 온몸이 흰 털)
+  white: { name: "하양", body: "#f2efe9", light: "#ffffff", alt: "cheese", tabby: ["#f5f2ec", "#cdc4b8"], point: { body: "#f7f5f1", pt: "#b8aea4" } },
+};
+export const EYES = {
+  yellow: { name: "노랑", c: "#f2cd3a" },
+  white: { name: "하양", c: "#f4f0e8" },
+  green: { name: "연두", c: "#c1dc62" },
+  blue: { name: "파랑", c: "#8ec5ec" },
+};
+
+/**
+ * 직접 고른 털 색(RGB 한 가지)으로 털 색 묶음을 만든다: 줄무늬 바탕은 조금 밝게·줄은 진하게,
+ * 포인트는 옅은 몸색·진한 끝색, 삼색의 다른 한 색은 밝은 털이면 까망·어두운 털이면 치즈.
+ */
+export function customCoat(hex) {
+  const ok = /^#[0-9a-f]{6}$/i.test(hex || "");
+  const b = hex2rgb(ok ? hex : "#c8a27a"), W = [255, 255, 255], K = [0, 0, 0];
+  const lum = (0.299 * b[0] + 0.587 * b[1] + 0.114 * b[2]) / 255;
+  return {
+    name: "직접 고른 색", body: toHex(b), light: toHex(mixc(b, W, 0.85)), alt: lum < 0.4 ? "cheese" : "black",
+    tabby: [toHex(mixc(b, W, 0.2)), toHex(mixc(b, K, 0.42))],
+    point: { body: toHex(mixc(b, [250, 246, 240], 0.8)), pt: toHex(mixc(b, K, 0.12)) },
+  };
+}
+/** 외형의 털 색 묶음 */
+export const coatOf = (a) => (a.coat === "custom" ? customCoat(a.color) : COATS[a.coat] || COATS.black);
+
+/** 한 클론의 색(엔진 generateCoat 의 one 과 같은 규칙): 몸 바탕, 줄무늬의 줄, 포인트의 끝(귀·얼굴·발·꼬리)과 그 줄 */
+function fur(co, tab, pnt) {
+  if (pnt) return { body: co.point.body, tip: tab ? toHex(mixc(hex2rgb(co.point.body), hex2rgb(co.point.pt), 0.5)) : co.point.pt, ...(tab ? { stripe: co.point.pt } : {}) };
+  return tab ? { body: co.tabby[0], stripe: co.tabby[1] } : { body: co.body };
+}
+/** 이 외형을 그릴 때 엔진이 쓰는 색. alt = 삼색의 다른 한 색, white = 흰 털 */
+export function coatColors(a) {
+  const P = new Set(a.patterns || []), tab = P.has("tabby"), pnt = P.has("point"), cal = P.has("calico"), co = coatOf(a);
+  return {
+    ...fur(co, tab, pnt),
+    ...(cal ? { alt: fur(COATS[co.alt], tab, pnt) } : {}),
+    ...(cal || P.has("white") ? { white: toHex(WHITE) } : {}),
+    eye: (EYES[a.eye] || EYES.yellow).c, pupil: INK,
+  };
+}
