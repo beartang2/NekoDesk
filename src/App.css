@@ -1600,6 +1600,39 @@ html:not(.phone) .sidebar > .panel-card--draw:not(:has(.acc-wrap--open)) {
   color: var(--text-primary);
 }
 
+/* 기사 올리기 확인(components/ConfirmPreview): 올라갈 그림을 글과 같이 본다 — 썸네일은 맨 위, 본문 그림은 글 속 그 줄 자리에, 그림 설명은
+   그림 밑 캡션으로(사이트가 그렇게 보인다). 그림은 칸 폭에 맞춰 줄고(가로로 안 넘친다) 스크롤은 세로만. 그림이 보이게 칸을 더 높이고
+   (글만 있는 확인은 150px 그대로), 그림 하나는 칸 높이보다 작게 줄여 세로로 긴 그림도 한눈에 들어온다(크게는 눌러서 뷰어로).
+   바탕이 비치는 그림이 어두운 테마에 묻히지 않게 흰 바탕 */
+.confirm-banner__code--figures {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: min(64vh, 640px);
+}
+.confirm-banner__code--figures > * { flex-shrink: 0; margin: 0; }
+.confirm-figure {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.confirm-figure__img {
+  display: block;
+  align-self: center;
+  max-width: 100%;
+  max-height: min(48vh, 480px);
+  border-radius: var(--r-md);
+  background: #fff;
+  cursor: pointer;
+}
+.confirm-figure figcaption {
+  font-size: 11px;
+  color: var(--text-secondary);
+  text-align: center;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
 .confirm-banner__actions {
   display: flex;
   gap: 8px;

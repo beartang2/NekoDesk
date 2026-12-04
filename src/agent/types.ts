@@ -356,6 +356,15 @@ export interface AgentStep {
 }
 
 /** Emitted during the loop so React can show live progress */
+/**
+ * 확인 창에 글과 같이 보일 그림(docs/neko-news.md §12.7): 올라갈 썸네일과, 본문이 번호로 가리킨 그림. PNG base64 다.
+ * 확인을 기다리는 동안 화면 상태로만 든다 — 스텝·로그·오류 글에는 싣지 않는다
+ */
+export interface ConfirmFigures {
+  thumbnail: string | null;
+  images: { n: number; data: string }[];
+}
+
 export type LoopEvent =
   | { type: "step_start"; iteration: number }
   /** 도구를 실행하기 바로 앞(확인을 받은 뒤). 네코가 도구를 쓰는 '동안' 그 도구의 활동을 보인다 */
@@ -390,6 +399,8 @@ export type LoopEvent =
        * 위험 패턴에 걸린 건 규칙이 있어도 매번 물으므로 isDangerous 와 무관하다.
        */
       ruleKey: string;
+      /** 기사 올리기(news.publish)의 확인이면, 글과 같이 올라갈 그림. 그림이 없는 글·다른 확인에는 칸이 없다 */
+      figures?: ConfirmFigures;
       resolve: (decision: PermissionDecision) => void;
     }
   | { type: "clarify_needed"; question: string; options: string[]; resolve: (answer: string) => void };

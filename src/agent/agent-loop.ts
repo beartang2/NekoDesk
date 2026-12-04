@@ -26,6 +26,7 @@ import type {
   AgentStep,
   AgentTurn,
   CodeExecResult,
+  ConfirmFigures,
   ContentPart,
   LlmMessage,
   LlmStreamChunk,
@@ -855,6 +856,8 @@ export async function* runAgentLoop(
           }
           let resolveConfirm!: (decision: PermissionDecision) => void;
           const decisionPromise = new Promise<PermissionDecision>((res) => { resolveConfirm = res; });
+          // 기사 올리기: 올라갈 그림을 확인 창이 글과 같이 보인다(§12.7). 미리 확인이 정한 이름(주소)은 화면에 안 넘긴다
+          const shown = call.name === "news.publish" ? (extra?.["__figures"] as ConfirmFigures | undefined) : undefined;
           yield {
             type: "confirm_needed",
             language: gate.language,
@@ -862,6 +865,7 @@ export async function* runAgentLoop(
             isDangerous: gate.isDangerous,
             dangerReason: gate.dangerReason,
             ruleKey: gate.ruleKey,
+            ...(shown ? { figures: { thumbnail: shown.thumbnail, images: shown.images } } : {}),
             resolve: resolveConfirm,
           };
           const decision = await decisionPromise;
