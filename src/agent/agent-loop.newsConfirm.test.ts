@@ -4,7 +4,7 @@ import type { AgentTurn, LoopEvent } from "./types";
 
 /**
  * 기사 올리기 확인에 그림이 실리는가(docs/neko-news.md §12.7, §12.11 의 4단계). 서버·검토 모델·굽기는 전부 가짜다(틀은 newsFigures.test.ts 와 같다).
- * 그림 기능 스위치(FIGURE_GATE.confirmShowsFigures)는 꺼 둔 채이고, 켜면 어떻게 되는지만 이 시험 안에서 켜서 본다
+ * 그림 기능 스위치(FIGURE_GATE.confirmShowsFigures)는 켜져 있다(2026-12-04). 꺼진 곳(폰)의 길은 시험 안에서 꺼서 본다
  */
 const PNG = (seed: string) => `data:image/png;base64,${btoa(`png-${seed}`)}`;
 
@@ -87,12 +87,12 @@ beforeEach(() => {
   void forgetAlwaysRule("news.publish");
 });
 afterEach(() => {
-  FIGURE_GATE.confirmShowsFigures = false;
+  FIGURE_GATE.confirmShowsFigures = true;
 });
 
 describe("기사 올리기 확인과 그림", () => {
-  it("스위치는 꺼져 있고, 그림 없는 글의 확인은 지금과 같다(그림 칸이 없다)", async () => {
-    expect(FIGURE_GATE.confirmShowsFigures).toBe(false);
+  it("스위치가 꺼진 곳(폰): 그림 없는 글의 확인은 지금과 같다(그림 칸이 없다)", async () => {
+    FIGURE_GATE.confirmShowsFigures = false; // 폰·스위치 꺼진 곳의 길: 글만
     const { asked } = await run([read, turn(["news.publish", article()])]);
     expect(asked).toHaveLength(1);
     expect(asked[0].language).toBe("기사 올리기");

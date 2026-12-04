@@ -14,6 +14,23 @@ import { claudeUrl } from "../lib/claude-models";
 
 beforeEach(() => { h.run.mockReset(); h.invoke.mockClear(); });
 
+describe("폰의 뉴스", () => {
+  it("그림 도구가 안 보이고 news.publish 에 그림 인자가 없다 — 그림 스위치가 켜져 있어도 폰은 글만(1단계는 맥만)", async () => {
+    const { FIGURE_GATE, figuresOn, newFigures } = await import("./newsFigures");
+    expect(FIGURE_GATE.confirmShowsFigures).toBe(true);
+    expect(figuresOn()).toBe(false);
+    const before = useSettingsStore.getState();
+    useSettingsStore.setState({ llmUrl: claudeUrl("claude-test"), newsSite: "https://example.com", newsToken: true });
+    const tools = getAllTools();
+    expect(tools.map((t) => t.name).filter((x) => x.startsWith("news.")).sort()).toEqual(["news.delete", "news.list", "news.publish"]);
+    const publish = tools.find((t) => t.name === "news.publish")!;
+    expect(Object.keys(publish.params.properties)).not.toContain("thumbnail");
+    // 이름을 알고 불러도 굽지 않는다
+    await expect(getTool("news.figure").execute({ kind: "thumbnail", svg: "<svg/>", __figures: newFigures() })).rejects.toThrow("구울 수 없다");
+    useSettingsStore.setState({ llmUrl: before.llmUrl, newsSite: before.newsSite, newsToken: before.newsToken });
+  });
+});
+
 describe("폰의 코드 실행", () => {
   it("스키마는 Python 만(셸·AppleScript·작업 폴더 없음), 그리는 법 읽기 도구가 같이 있다", () => {
     const names = getAllTools().map((t) => t.name);

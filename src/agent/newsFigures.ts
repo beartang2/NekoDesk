@@ -8,12 +8,12 @@ import { FIGURE, bakeFigure, checkFigure, pngBytes, type FigureKind } from "../l
 
 /**
  * 그림 기능을 여는 조건.
- * - confirmShowsFigures: 올리기 확인 창이 그림을 보여 주는가. 아직 아니다(§12.11 의 4단계) — 사용자가 그림을 못 본 채 공개하게
- *   되면 안 되므로, 그때까지 news.figure 를 모델에게 보이지 않고 불려도 굽지 않는다. 구운 그림이 없으니 그림 든 글도 못 올린다.
- *   4단계에서 확인 창이 그림을 그리게 한 커밋이 이 값을 true 로 바꾼다.
+ * - confirmShowsFigures: 올리기 확인 창이 그림을 보여 주는가. 보여 준다(components/ConfirmPreview, §12.7) — 사용자 결정으로 켰다
+ *   (2026-12-04). 사용자가 그림을 못 본 채 공개하게 되면 안 되므로 확인 창이 그림을 그릴 때까지 닫아 뒀던 스위치다.
+ *   false 면 news.figure 가 모델에게 안 보이고 불려도 굽지 않으며, 구운 그림이 없으니 그림 든 글도 못 올린다.
  * - 폰은 1단계에서 뺀다(사용자 결정 2026-12-04): 폰 웹뷰에서 한글이 제대로 구워지는지 아직 못 봤다. 폰은 지금처럼 글만 올린다.
  */
-export const FIGURE_GATE = { confirmShowsFigures: false };
+export const FIGURE_GATE = { confirmShowsFigures: true };
 export const figuresOn = (phone = IS_PHONE): boolean => FIGURE_GATE.confirmShowsFigures && !phone;
 
 /** 한 요청에서 굽는 횟수(다시 굽기 포함). 장마다 출력 토큰이 든다 */
@@ -61,6 +61,8 @@ export const newFigures = (): NewsFigures => ({ baked: new Map(), bakes: 0, brok
 /** 굽기가 안 된 요청은 멈춘다 — 글만 올리지 않는다(사용자 결정 2026-12-04 의 2·6). 다음 요청은 처음부터 다시 한다 */
 const BROKEN = "그림을 굽지 못했다(이 기기에서 그림이 안 그려진다). 이번 요청에서는 글을 올리지 않는다 — 다시 굽거나 news.publish 를 부르지 말고, 그림을 굽지 못해 글을 올리지 못했다고 사용자에게 말해.";
 
+const PNG_HEAD = "data:image/png;base64,";
+
 const kindName = (k: FigureKind) => (k === "thumbnail" ? "썸네일" : "본문 그림");
 
 /**
@@ -79,14 +81,16 @@ export async function drawFigure(p: Record<string, unknown>, bake = bakeFigure):
   if (!checked.ok) throw new Error(`굽지 않았다(앱 검사):\n- ${checked.problems.join("\n- ")}`);
   store.bakes++;
   const png = await bake(checked.svg, checked.w, checked.h);
-  if (!png) {
+  if (!png?.startsWith(PNG_HEAD)) {
     store.broken = true;
-    throw new Error(BROKEN);
+    // 까닭(불러오기·시간·캔버스)을 스텝에 남긴다 — 어디서 막혔는지 사용자가 알려 줄 수 있게
+    throw new Error(png ? `${BROKEN} (까닭: ${png})` : BROKEN);
   }
-  if (pngBytes(png) > FIGURE.pngMax) throw new Error("구운 그림이 너무 크다. 겹치는 도형·그라디언트를 줄여 단순하게 그린다.");
+  const kb = Math.round(pngBytes(png) / 1024);
+  if (pngBytes(png) > FIGURE.pngMax) throw new Error(`구운 그림이 너무 크다(${kb}KB, 상한 ${Math.round(FIGURE.pngMax / 1024)}KB). 겹치는 도형·그라디언트를 줄여 단순하게 그린다.`);
   const n = store.baked.size + 1;
   store.baked.set(n, { n, kind, w: checked.w, h: checked.h, png, text: checked.text });
-  return { n, kind, width: checked.w, height: checked.h, image_data_url: png };
+  return { n, kind, width: checked.w, height: checked.h, kb, image_data_url: png };
 }
 
 export function summarizeFigure(r: unknown): string {

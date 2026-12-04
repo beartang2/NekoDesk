@@ -107,13 +107,23 @@ beforeEach(() => {
   void forgetAlwaysRule("news.publish");
 });
 afterEach(() => {
-  FIGURE_GATE.confirmShowsFigures = false;
+  FIGURE_GATE.confirmShowsFigures = true;
 });
 
-describe("확인 창이 그림을 보여 주기 전(지금)", () => {
-  it("기본값은 닫힘이다 — 사용자가 그림을 못 본 채 공개하게 되지 않는다", () => {
-    expect(FIGURE_GATE.confirmShowsFigures).toBe(false);
-    expect(figuresOn()).toBe(false);
+it("스위치는 켜져 있다(사용자 결정 2026-12-04) — 맥에서만 열리고 폰은 닫힌 그대로다", () => {
+  expect(FIGURE_GATE.confirmShowsFigures).toBe(true);
+  expect(figuresOn(false)).toBe(true);
+  expect(figuresOn(true)).toBe(false);
+  expect(names().sort()).toEqual(["news.delete", "news.figure", "news.list", "news.publish"]);
+});
+
+describe("스위치가 꺼져 있을 때", () => {
+  beforeEach(() => {
+    FIGURE_GATE.confirmShowsFigures = false;
+  });
+
+  it("꺼지면 어디서도 안 열린다", () => {
+    expect(figuresOn(false)).toBe(false);
   });
 
   it("news.figure 가 모델에게 안 보이고, news.publish 설명도 지금까지와 같다", () => {
@@ -273,10 +283,19 @@ describe("그림 기능이 열렸을 때", () => {
     expect(sent("news_publish")).toHaveLength(0);
   });
 
+  it("굽지 못한 까닭이 도구 오류에 남는다(바이트는 없다)", async () => {
+    h.bake.mockResolvedValueOnce("캔버스 오류(SecurityError)");
+    const events = await run([read, turn(figure("thumbnail", THUMB))]);
+    const s = steps(events, "news.figure")[0];
+    expect(s.status).toBe("error");
+    expect(s.summary).toContain("굽지 못했다");
+    expect(s.summary).toContain("까닭: 캔버스 오류(SecurityError)");
+  });
+
   it("너무 큰 그림은 받지 않는다", async () => {
     h.bake.mockResolvedValue(`data:image/png;base64,${"A".repeat(2_100_000)}`);
     const events = await run([read, turn(figure("thumbnail", THUMB))]);
-    expect(steps(events, "news.figure")[0].summary).toContain("너무 크다");
+    expect(steps(events, "news.figure")[0].summary).toMatch(/너무 크다\(\d+KB, 상한 1465KB\)/);
   });
 });
 
