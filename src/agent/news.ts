@@ -3,6 +3,7 @@ import { claudeModelOf } from "../lib/claude-models";
 import { josa } from "../lib/hangul";
 import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { claudeJson } from "./llm-transport";
+import { checkFigureRefs, figureBlocks, figureImages, payloadOf, pickFigures, withFigureReview, type NewsFigures, type PickedFigure } from "./newsFigures";
 import type { AgentStep, ScrapResult } from "./types";
 
 /**
@@ -123,7 +124,8 @@ function linksIn(body: string): string[] {
 }
 
 /** 코드 검사(모델 호출 없음, §8-1). 문제 목록 — 비었으면 통과 */
-export function checkSources(article: Article, pages: ReadPages): string[] {
+/** `figures`·`thumbnail`: 이번 요청에서 구운 그림과 모델이 준 썸네일 번호(agent/newsFigures, §12.5) */
+export function checkSources(article: Article, pages: ReadPages, figures?: NewsFigures, thumbnail?: unknown): string[] {
   const problems: string[] = [];
   const urls = article.sources.map((s) => s.url);
   const unread = urls.filter((u) => !pages.has(urlKey(u)));
@@ -139,7 +141,8 @@ export function checkSources(article: Article, pages: ReadPages): string[] {
     ...linksIn(code).filter((l) => !allowed.has(urlKey(l)) && !DUMMY_URL.test(l) && !cited.some((c) => c.includes(l))),
   ])];
   if (stray.length) problems.push(`본문 속 링크는 sources 에 있는 주소만 쓴다(코드 속은 출처 원문에 나온 주소도): ${stray.join(" , ")}`);
-  if (/!\[(?!\^)[^\]\n]*\]\(/.test(prose)) problems.push("본문에 이미지를 넣지 않는다");
+  // 이미지는 구운 그림을 번호로 가리키는 줄만(그림 기능이 닫혀 있으면 통째로 돌려보낸다)
+  problems.push(...checkFigureRefs(article.body, prose, thumbnail, figures));
   if (endsWithLinkList(article.body)) problems.push("본문 끝의 링크 목록을 뺀다. 출처는 sources 로만 보낸다(사이트가 본문 아래에 따로 그린다). 문장 속 링크는 괜찮다");
   const room = BODY_MAX - signOff().length;
   if (article.body.length > room) {
@@ -258,21 +261,25 @@ const REVIEW_SCHEMA = {
 };
 
 /** 검토 호출에 실을 글: 초안과 출처 원문만(대화 내용은 싣지 않는다, §8-2) */
-export function reviewInput(article: Article, pages: ReadPages): string {
+export function reviewInput(article: Article, pages: ReadPages, figures: PickedFigure[] = []): string {
   const draft = `<draft>\n제목: ${article.title}\n요약: ${article.summary}\n본문:\n${article.body}\n</draft>`;
   const sources = article.sources.map((s, i) => {
     const page = pages.get(urlKey(s.url));
     const text = page ? page.content.slice(0, SOURCE_CHARS) : "";
     return `<source n="${i + 1}" url="${s.url}">\n[${page?.title ?? s.title}]\n${text}\n</source>`;
   });
-  return [draft, ...sources].join("\n\n");
+  // 그림 글자·그림 설명도 초안이다(§12.6)
+  return [draft, ...figureBlocks(figures), ...sources].join("\n\n");
 }
 
 /** 대화와 같은 모델로 따로 검토한다. 결과 모양이 어긋나면 통과로 치지 않는다 */
-export async function reviewDraft(article: Article, pages: ReadPages): Promise<Verdict> {
+export async function reviewDraft(article: Article, pages: ReadPages, figures: PickedFigure[] = []): Promise<Verdict> {
   const model = claudeModelOf(useSettingsStore.getState().llmUrl);
   if (!model) throw new Error("뉴스 검토는 Claude 프로필에서만 된다.");
-  const raw = (await claudeJson(model, REVIEW_SYSTEM, reviewInput(article, pages), REVIEW_SCHEMA)) as Partial<Verdict> | null;
+  // 그림이 있으면 구운 그림도 붙이고 그림 항목을 더한다. 없으면 지금까지와 같은 요청이다
+  const raw = (figures.length
+    ? await claudeJson(model, withFigureReview(REVIEW_SYSTEM), reviewInput(article, pages, figures), REVIEW_SCHEMA, undefined, figureImages(figures))
+    : await claudeJson(model, REVIEW_SYSTEM, reviewInput(article, pages), REVIEW_SCHEMA)) as Partial<Verdict> | null;
   const fixes = Array.isArray(raw?.fixes) ? raw.fixes : [];
   return { pass: raw?.pass === true, fixes };
 }
@@ -282,15 +289,18 @@ export async function reviewDraft(article: Article, pages: ReadPages): Promise<V
  * (모델이 고쳐 다시 부르면 처음부터 다시 검사한다). 한 요청에서 검토를 다섯 번 통과하지 못하면 더 받지 않는다(MAX_FAILED_REVIEWS).
  * 루프가 확인 창보다 먼저 부른다 — 사용자는 검증을 넘은(서명까지 붙은) 글만 본다.
  */
-export async function vetNews(p: Record<string, unknown>, pages: ReadPages, reviews: NewsReviews): Promise<Article> {
+export async function vetNews(p: Record<string, unknown>, pages: ReadPages, reviews: NewsReviews, figures?: NewsFigures): Promise<Article> {
   if (reviews.failed >= MAX_FAILED_REVIEWS) {
     throw new Error(`이번 요청에서 검토를 ${MAX_FAILED_REVIEWS}번 통과하지 못해 더 받지 않는다. 올리지 말고, 어디서 막혔는지 사용자에게 말해.`);
   }
   const article = articleOf(p);
-  const problems = checkSources(article, pages);
+  if (figures) figures.vetted = undefined;
+  const problems = checkSources(article, pages, figures, p["thumbnail"]);
   if (problems.length) throw new Error(`올리지 않았다(앱 검사):\n- ${problems.join("\n- ")}`);
 
-  const verdict = await reviewDraft(article, pages);
+  // 검사를 넘었으면 그림 줄은 코드 밖에만 있다 — 본문 그대로 읽어도 같다
+  const picked = pickFigures(article.body, p["thumbnail"], figures);
+  const verdict = await reviewDraft(article, pages, picked);
   if (!verdict.pass) {
     reviews.failed++;
     const fixes = verdict.fixes.map((f) => `- "${f.sentence}": ${f.reason}`).join("\n") || "- (검토가 고칠 곳을 적지 않았다)";
@@ -300,7 +310,14 @@ export async function vetNews(p: Record<string, unknown>, pages: ReadPages, revi
     throw new Error(`올리지 않았다(검토 ${reviews.failed}/${MAX_FAILED_REVIEWS} 통과 못 함). 고칠 곳:\n${fixes}\n${next}`);
   }
   // 서명은 검증을 넘은 본문 끝에(검토는 붙이기 전 본문을 봤다). 확인 창과 서버는 붙은 모양 그대로 받는다
-  return { ...article, body: article.body.trimEnd() + signOff() };
+  const signed = { ...article, body: article.body.trimEnd() + signOff() };
+  // 그림이 있으면 확인 창 앞에서 서버에 미리 확인한다(?dry=1, http/news.rs 의 news_check — §12.8). 서버가 받는다고 한 글만 사용자에게
+  // 보인다. 못 넘으면 던져 모델에게 돌아간다(검토 횟수에는 안 든다). 그림 없는 글은 미리 확인 없이 지금까지처럼 간다 —
+  // 사이트 답(2026-12-04)으로는 보내도 되지만(저장도 하루 한도도 안 쓴다) 그림 없는 글에도 보낼지는 아직 안 정했다(docs/neko-news.md §12.8)
+  const payload = payloadOf(picked);
+  if (payload) payload.names = (await invoke<{ names?: Record<string, string> } | null>("news_check", { article: signed, figures: payload }))?.names ?? {};
+  if (figures) figures.vetted = payload;
+  return signed;
 }
 
 /** 확인 창에 보일 글: 공개될 칸 전부 */
@@ -317,7 +334,9 @@ export async function sendNews(p: Record<string, unknown>): Promise<Record<strin
   const article = p["__article"] as Article | undefined;
   if (!article) throw new Error("검사·검토를 거치지 않은 글은 보내지 않는다.");
   if (p["__approved"] !== true) throw new Error("사용자 확인 없이는 올리지 않는다.");
-  return invoke<Record<string, unknown>>("news_publish", { article });
+  // 그림은 검증을 넘은 글이 가리킨 것만 루프가 붙인다(__figures). 없으면 지금까지와 같은 요청이다
+  const figures = p["__figures"];
+  return invoke<Record<string, unknown>>("news_publish", figures ? { article, figures } : { article });
 }
 
 export function summarizePublish(r: unknown): string {

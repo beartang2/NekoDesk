@@ -101,6 +101,8 @@ export type ToolName =
   | "news.list"
   | "news.publish"
   | "news.delete"
+  /** 기사에 붙일 그림을 굽는다(§12). 맥에서, 확인 창이 그림을 보여 줄 때만 보인다(agent/newsFigures 의 figuresOn) */
+  | "news.figure"
   /** 네 프로필(설정의 네코 프로필 — 늘 들어가는 글)을 한 줄 더하거나 고친다. 늘 사용자 확인(agent/neko-persona) */
   | "neko.persona"
   /** 루프가 직접 처리하는 가상 툴 (execute 없음). */

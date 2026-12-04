@@ -227,6 +227,11 @@ export interface NekoController {
    * ground: 새 모니터 바닥. dy 에 바닥 차이가 이미 들어 있어 바닥만 바꾼다(따로 setGround 하면 바닥 차이만큼 한 번 더 옮겨 튄다)
    */
   shiftWorld(dx: number, dy: number, ground?: number): void;
+  /**
+   * 모니터 목록 [x, y, 폭, 높이, 바닥][](이 창 왼쪽 위 기준, 이 모니터 포함). 잡힌 고양이가 맞닿은 끝에서 안 묶이고 손을 따라 건넌다.
+   * 하나뿐이면 예전처럼 끝에 묶는다. 창을 옮기면 shiftWorld 바로 뒤에 새로 준다
+   */
+  setMonitors(list: [number, number, number, number, number][]): void;
   /** 열린 쪽은 벽이 아니다: walkTo·walkOut 으로만 넘어간다(산책·마우스 따라가기는 안 넘음). 기본 둘 다 닫힘. 닫힌 쪽 밖이면 걸어 들어온다 */
   setEdges(e: { left: boolean; right: boolean }): void;
   /** 그쪽을 열고 가장자리 너머(몸이 다 넘어가는 만큼)로 걸어간다. 넘어가는 순간 "edge" */

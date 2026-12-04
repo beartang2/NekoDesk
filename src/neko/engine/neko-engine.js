@@ -438,6 +438,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     c.vx = clamp(c.scruff.vx * 0.85, -1500 * S, 1500 * S);
     c.vy = clamp(c.scruff.vy * 0.85, -1500 * S, 1100 * S);
     c.dropH = (floorY - standH() * S - c.y) / S; // 얼마나 높이서 놓였나
+    // 맞닿은 모니터 쪽 끝에 걸쳐 놓았다: 벽·천장이 안쪽으로 당기지 않게(walls). 내린 뒤 걸어 들어온다
+    const sides = WORLD && MONITORS && [monitorAt(-1, c.y), monitorAt(W + 1, c.y)];
+    if (sides && ((sides[0] && c.x < 92 * S) || (sides[1] && c.x > W - 92 * S))) returning = true;
+    releasedHigh = !!(WORLD && monitorAt(c.x, -1) && c.y < 56 * S);
+    const under = c.y - (floorY - standH() * S); // 아래 모니터와 맞닿은 끝에 걸쳐 놓여 바닥 밑이다: 순간이동 대신 폴짝 올라선다
+    if (WORLD && under > 6 * S && monitorAt(c.x, H + 1)) c.vy = -Math.sqrt(2 * GRAV * S * (under + 10 * S));
     setMode("fall");
   }
   function nyang() {
@@ -460,6 +466,30 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     }
     rest();
   }
+  /* ----- 잡힌 고양이가 따라갈 자리 -----
+     무대 끝에선 몸이 안 잘리게 안쪽(옆 60·위 30·바닥 66 단위)에 묶는다. 여러 모니터면 손의 전역 자리만으로 정한다 — 창이 지금 어느
+     모니터에 있든 같은 값이라 창을 옮겨도 목적지가 안 튄다. 옆 모니터와 맞닿은 끝은 묶지 않는다: 묶으면 손이 끝 63px 을 지나는
+     동안 목덜미가 거기 멈춰 있다가, 손이 넘는 순간 한꺼번에 따라붙고 건너간 쪽에선 다시 안쪽 63px 로 끌렸다(사용자: 튄다) */
+  let MONITORS = null; // [x, y, w, h, 바닥][] — 이 창 왼쪽 위 기준. 창을 옮기면 호스트가 shiftWorld 에 이어 새로 준다
+  const monitorAt = (x, y) => MONITORS && MONITORS.find(([mx, my, w, h]) => x >= mx && y >= my && x < mx + w && y < my + h);
+  function holdTarget(x, y) {
+    const M = WORLD && monitorAt(x, y);
+    if (!M) { // 모니터 목록을 모르거나 손이 어느 모니터에도 없다
+      const out = WORLD && (x < 0 || x > W || y < 0 || y > H);
+      return out ? [x, y] : [clamp(x, 60 * S, W - 60 * S), clamp(y, 30 * S, floorY - 66 * S)];
+    }
+    const [mx, my, w, h, ground] = M, D = 60 * S;
+    const L = monitorAt(mx - 1, y), R = monitorAt(mx + w + 1, y), T = monitorAt(x, my - 1), B = monitorAt(x, my + h + 1);
+    // 옆·위 여백은 맞닿은 끝에 가까워질수록 없앤다(모서리에서 이쪽은 막히고 저쪽은 열려 있어도 이어지게)
+    const kx = Math.min(T ? (y - my) / D : 1, B ? (my + h - y) / D : 1, 1), ky = Math.min(L ? (x - mx) / D : 1, R ? (mx + w - x) / D : 1, 1);
+    const tx = clamp(x, L ? x : mx + D * kx, R ? x : mx + w - D * kx);
+    let ty = Math.min(T ? y : Math.max(y, my + 30 * S * ky), ground - 66 * S);
+    if (T) { // 위 모니터의 바닥은 막는다(거기 놓으면 바닥에 서야 한다). 그만큼 밀린 것은 이쪽 위에서 두 배로 따라잡는다
+      const gap = my - (T[4] - 66 * S);
+      if (y < my + gap) ty = Math.min(ty, my - gap + 2 * (y - my));
+    }
+    return [tx, ty];
+  }
   function walls() {
     const c = cat, m = (c.climbFall ? 40 : 92) * S; // 머리·수염까지 무대 안에 들어오게(벽에서 떨어질 땐 벽에 붙은 자리부터)
     // 뛰는 중이면 jumpTo(setMode)까지는 막지 않는다 — 좁은 방에서 끝 칸 캣휠·소파가 이 여백 안쪽에 걸려,
@@ -467,12 +497,16 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const lo = Math.min(m, c.jumpTo ?? m), hi = Math.max(W - m, c.jumpTo ?? W - m);
     // 열린 쪽은 벽이 아니다. 닫힌 쪽 밖에 있다가 걸어 들어오는 중(returning)이면 들어올 때까지 막지 않는다
     if (returning && c.x >= lo && c.x <= hi) returning = false;
+    // 막힌 끝 밖에서 놓았으면(맞닿은 모니터 쪽) 자리는 안 당기고 나가던 속도만 돌린다 — 당기면 놓는 순간 안쪽으로 튄다
+    if (returning && c.x < lo && c.vx < 0 && !EDGES.left) c.vx *= -0.45;
+    if (returning && c.x > hi && c.vx > 0 && !EDGES.right) c.vx *= -0.45;
     if (!returning && !EDGES.left && c.x < lo) { c.x = lo; c.vx = Math.abs(c.vx) * 0.45; }
     if (!returning && !EDGES.right && c.x > hi) { c.x = hi; c.vx = -Math.abs(c.vx) * 0.45; }
     // 천장: 무대 위로 머리가 나가지 않게. 방·거실에 가구가 있으면(캣타워 2층은 무대 위쪽 가까이) 뛰는 동안은 더 높이까지 —
     // 머리 끝이 잠깐 잘려도 꼭대기에 올라선다
     const ceil = (!WORLD && TOPS.length ? 10 : 56) * S;
-    if (c.y < ceil) { c.y = ceil; c.vy = Math.abs(c.vy) * 0.3; }
+    if (c.y >= ceil) releasedHigh = false;
+    if (c.y < ceil && !releasedHigh) { c.y = ceil; c.vy = Math.abs(c.vy) * 0.3; }
   }
 
   /* ----- 파일 물려주기(docs/neko-screen-mode.md §7, 화면 모드) -----
@@ -680,14 +714,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         if (c.modeT > 0.65) { // 털고 나서 꼬리로 기분을 말한다: 높이서 떨어졌으면 겁(내리기), 자꾸 잡혔으면 화(세워 부풀리기), 아니면 짜증(탁탁)
           startTailEp(c.dropH > 150 ? "down" : c.annoy >= 1 ? "angry" : "thump", c.dropH > 150 ? 2.6 : 3);
           setMode("idle");
+          if (WORLD && returning && (c.x < walkLo() || c.x > walkHi())) walkTo(c.x); // 맞닿은 끝에 걸쳐 놓였다: 안으로 걸어 들어온다
         }
         break;
       case "grabbed": {
         // 약한 스프링: 손을 한 박자 늦게 따라오고 더 크게 데롱거린다
-        // 화면 모드에서 커서가 창 밖(다른 모니터 위)이면 묶지 않고 따라간다 — 고양이가 실제로 경계를 넘을 때 호스트가 창을
-        // 옮긴다(held). 묶으면 빨리 끌 때 목덜미가 옛 화면 끝에 남았다가 새 화면 왼쪽 끝에서 미끄러져 들어왔다
-        const vx0 = c.scruff.vx, out = WORLD && (mouse.x < 0 || mouse.x > W || mouse.y < 0 || mouse.y > H);
-        const tx = out ? mouse.x : clamp(mouse.x, 60 * S, W - 60 * S), ty = out ? mouse.y : clamp(mouse.y, 30 * S, floorY - 66 * S);
+        const vx0 = c.scruff.vx, [tx, ty] = holdTarget(mouse.x, mouse.y);
         c.scruff.step(tx, ty, lerp(520, 250, c.soft), lerp(40, 24, c.soft), dt);
         c.ax = clamp((c.scruff.vx - vx0) / dt, -16000 * S, 16000 * S);
         break;
@@ -5789,6 +5821,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /** 가장자리 밖을 향해 걷는 중(이땐 마우스 따라가기가 목표를 빼앗지 않는다) */
   const crossingEdge = () => cat.target != null && (cat.target < 0 || cat.target > W);
   let returning = false; // 닫힌 쪽 밖에 있다가 걸어 들어오는 중(이땐 벽이 막지 않는다)
+  let releasedHigh = false; // 위 모니터와 맞닿은 끝에 걸쳐 놓여 떨어지는 중(이땐 천장이 당기지 않는다)
   function setEdges(e) {
     EDGES = { left: !!(e && e.left), right: !!(e && e.right) };
     const c = cat, lo = walkLo(), hi = walkHi();
@@ -6349,6 +6382,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     // 놓아 둔 물건(선물). 자리는 면 + 비율
     // 화면 모드 여러 모니터(docs/neko-screen-mode.md 3단계)
     shiftWorld, setEdges, walkOut, leave, enterFrom, aim,
+    setMonitors(list) { MONITORS = Array.isArray(list) && list.length > 1 ? list : null; },
     setAway,
     get away() { return !!AWAY; },
     setDecor,

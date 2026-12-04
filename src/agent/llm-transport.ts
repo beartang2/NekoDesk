@@ -291,11 +291,17 @@ export async function claudeBrief(system: string, text: string, maxTokens: numbe
 /**
  * 대화와 따로 가는 하위 요청 하나를 정해진 JSON 모양(structured outputs)으로 받는다 — 뉴스를 올리기 전 검토(agent/news).
  * 대화 기록은 싣지 않는다: 부르는 쪽이 준 글 하나만 간다. 비밀·홈 경로는 다른 요청처럼 가리고, 쓴 만큼 장부에 적는다.
+ * `images`(data 주소)는 글 뒤에 그림으로 붙는다 — 뉴스 그림을 구운 모습 그대로 검토하게(docs/neko-news.md §12.6).
  */
-export async function claudeJson(model: string, system: string, text: string, schema: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+export async function claudeJson(model: string, system: string, text: string, schema: Record<string, unknown>, signal?: AbortSignal, images: string[] = []): Promise<unknown> {
   const blocked = budgetBlockReason();
   if (blocked) throw new Error(blocked);
-  const content = redactMessage({ role: "user", content: text }).content as string;
+  const said = redactMessage({ role: "user", content: text }).content as string;
+  const pictures = images.flatMap((url) => {
+    const m = /^data:(image\/(?:png|jpeg|webp|gif));base64,(.+)$/.exec(url);
+    return m ? [{ type: "image" as const, source: { type: "base64" as const, media_type: m[1] as "image/png", data: m[2] } }] : [];
+  });
+  const content = pictures.length ? [{ type: "text" as const, text: said }, ...pictures] : said;
   const res = await claudeClient().messages.create(
     { model, max_tokens: 16000, system, messages: [{ role: "user", content }], output_config: { format: { type: "json_schema", schema } } },
     { signal },

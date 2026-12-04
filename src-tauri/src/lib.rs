@@ -1240,9 +1240,16 @@ mod commands {
         crate::http::news::list().await
     }
 
+    /// `figures`: 검증을 넘은 글이 가리킨 그림(없으면 글만). 그림 이름은 http::news 가 받은 바이트로 만든다
     #[tauri::command]
-    pub async fn news_publish(article: serde_json::Value) -> Result<serde_json::Value, AppError> {
-        crate::http::news::publish(article).await
+    pub async fn news_publish(article: serde_json::Value, figures: Option<crate::http::news::Figures>) -> Result<serde_json::Value, AppError> {
+        crate::http::news::publish(article, figures).await
+    }
+
+    /// 그림 든 글을 올리기 전에 서버에 미리 확인한다(확인 창 앞, 글은 안 생긴다 — docs/neko-news.md §12.8)
+    #[tauri::command]
+    pub async fn news_check(article: serde_json::Value, figures: crate::http::news::Figures) -> Result<serde_json::Value, AppError> {
+        crate::http::news::check(article, figures).await
     }
 
     #[tauri::command]
@@ -2501,6 +2508,7 @@ pub fn run() {
             commands::weather_now,
             commands::news_list,
             commands::news_publish,
+            commands::news_check,
             commands::news_delete,
             commands::news_site_get,
             commands::news_site_set,

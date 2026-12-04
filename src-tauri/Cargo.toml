@@ -30,6 +30,8 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 scraper = "0.22"
 dirs = "5"
 base64 = "0.22"
+# 뉴스 그림 이름(바이트의 SHA-256 앞 16자, docs/neko-news.md §12.5). 이미 의존성 트리에 있던 것
+sha2 = "0.10"
 thiserror = "1"
 # fs.glob / fs.grep — gitignore 를 존중하는 워크와 패턴 매칭.
 ignore = "0.4"

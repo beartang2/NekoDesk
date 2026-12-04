@@ -20,6 +20,8 @@ import { buildSkillIndex, readKnowledge } from "./knowledge";
 import { noteCreated, saveMemory, type SaveResult } from "./memory-merge";
 import { claudeWebSearch } from "./llm-transport";
 import { sendNews, summarizeList, summarizePublish } from "./news";
+import { FIGURE_GATE, drawFigure, figuresOn, summarizeFigure } from "./newsFigures";
+import { FIGURE } from "../lib/newsFigure";
 import { dayWithRel, nowInZone, timeZone } from "../lib/time";
 import { selfStateText } from "../neko/selfState";
 import { SOLO_KEYS } from "../neko/director/needs";
@@ -582,6 +584,32 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     summarize: summarizePublish,
   },
 
+  // 기사 그림(docs/neko-news.md §12). 굽기만 한다 — 올리는 것은 news.publish 다. 번호를 매기므로 순차 실행(readOnly 아님)
+  "news.figure": {
+    name: "news.figure",
+    description:
+      "기사에 붙일 그림 한 장을 굽는다(직접 그린 그림만 — 글이 다루는 상황이 보이는 장면). 제한된 SVG 를 적으면 앱이 검사해 그림으로 굽고 번호를 돌려준다. 올리지는 않는다 — " +
+      "news.publish 가 번호로 가리킨다. 구운 모습은 다음 차례에 보인다. 쓰기 전에 skill.read 로 '뉴스쓰기' 를 읽는다",
+    params: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["thumbnail", "body"], description: "thumbnail: 목록·글 맨 위·공유 미리보기에 쓰이는 그림(그림만 보고 글 내용을 짐작할 수 있게). body: 본문 그림" },
+        svg: {
+          type: "string",
+          description:
+            `viewBox 는 thumbnail 이 "0 0 ${FIGURE.width} ${FIGURE.thumbHeight}", body 가 "0 0 ${FIGURE.width} 세로"(세로 ${FIGURE.bodyMin}~${FIGURE.bodyMax}). ` +
+            "쓸 수 있는 요소: svg g defs rect circle ellipse line polyline polygon path text tspan linearGradient radialGradient stop marker. " +
+            "모양은 속성으로 적는다 — style·class·font-family·href·바깥 주소는 못 쓴다. 글꼴과 바탕(밝은 불투명)은 앱이 정한다. " +
+            `font-size 는 thumbnail ${FIGURE.minFont.thumbnail} 이상, body ${FIGURE.minFont.body} 이상`,
+        },
+      },
+      required: ["kind", "svg"],
+    },
+    readOnly: false,
+    execute: (p) => drawFigure(p),
+    summarize: summarizeFigure,
+  },
+
   "news.delete": {
     name: "news.delete",
     description: `사용자 사이트에서 네가 쓴 글(글쓴이가 네 이름) 한 편을 내린다. 내리기 전에 사용자 확인을 받는다. id 는 news.list 결과의 것`,
@@ -597,7 +625,10 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
       if (p["__approved"] !== true) throw new Error("news.delete 는 사용자 확인을 거쳐야 해.");
       return invoke("news_delete", { id: String(p["id"] ?? "") });
     },
-    summarize: () => "내렸다. 사이트에서 사라지기까지 1~2분 걸린다.",
+    // 본문 그림은 글을 내려도 사이트에 남는다(이름이 그림 내용으로 정해져 다른 글도 쓸 수 있다 — 사이트 답 2026-12-04). 그림 든 글이 생긴 뒤에만 알린다
+    summarize: () =>
+      "내렸다. 사이트에서 사라지기까지 1~2분 걸린다." +
+      (FIGURE_GATE.confirmShowsFigures ? " 본문에 그림이 있던 글이면 글과 썸네일은 지워지지만 본문 그림 파일은 사이트에 남아, 그림 주소를 직접 열면 열린다 — 사용자에게 그렇게 알려." : ""),
   },
 
   // 네코 프로필 스스로 고치기(agent/neko-persona): 승인은 루프가 붙인다(늘 묻는다). 승인 없이 불리면 안 바꾼다
@@ -1258,7 +1289,7 @@ export function getTool(name: ToolName): ToolEntry {
  * 폰(iOS)에 없는 툴: 파일·보안 점검처럼 맥에서만 되는 것과, 폰 1차엔 뺀 그림(docs/neko-sync.md §6.1).
  * code.exec 는 폰에도 있다 — Python 만, 격리된 곳에서(phoneExec). 그리는 법을 읽는 skill.read 도 같이 있다.
  */
-const DESKTOP_ONLY = /^(fs\.|image\.|(file\.upload|security\.check|process\.list|airdrop\.send)$)/;
+const DESKTOP_ONLY = /^(fs\.|image\.|(file\.upload|security\.check|process\.list|airdrop\.send|news\.figure)$)/;
 
 /** 폰에만 있는 툴: 음악 앱 다루기(MediaPlayer)·화면 밝기와 소리 크기. 맥은 code.exec 의 AppleScript 로 한다 */
 const PHONE_ONLY: ReadonlySet<string> = new Set(["music.control", "device.level"]);
@@ -1271,9 +1302,26 @@ export function getAllTools(): ToolEntry[] {
   // 꺼둔 기능·이 기기에 없는 기능은 스키마에서도 뺀다 — 못 쓰는 툴을 모델에게 보여주면 부르고 실패한다.
   const imageOff = useSettingsStore.getState().imageGen.provider === "off";
   const news = isNewsReady();
-  return Object.values(REGISTRY).filter(
-    (t) => onThisDevice(t.name) && !(imageOff && t.name === "image.generate") && (news || !t.name.startsWith("news.")),
-  );
+  const figures = figuresOn();
+  return Object.values(REGISTRY)
+    .filter((t) => onThisDevice(t.name) && !(imageOff && t.name === "image.generate") && (news || !t.name.startsWith("news.")) && (figures || t.name !== "news.figure"))
+    .map((t) => (figures && t.name === "news.publish" ? withFigureParams(t) : t));
+}
+
+/** 그림 기능이 열렸을 때만 news.publish 에 그림 인자와 본문의 그림 줄 문법을 보인다(닫혀 있으면 지금까지의 설명 그대로) */
+function withFigureParams(t: ToolEntry): ToolEntry {
+  const props = t.params.properties;
+  return {
+    ...t,
+    params: {
+      ...t.params,
+      properties: {
+        ...props,
+        body: { ...props["body"], description: "마크다운 300~20000자. 소제목은 ##. HTML 태그 없이. 그림은 news.figure 로 구운 본문 그림(kind: body)을 앞뒤를 빈 줄로 띄운 한 줄 ![그림 설명](#번호) 로만 넣는다(주소는 쓰지 않는다)" },
+        thumbnail: { type: "number", description: "news.figure 로 구운 썸네일(kind: thumbnail)의 번호" },
+      },
+    },
+  };
 }
 
 export function isStaticTool(name: string): name is ToolName {
