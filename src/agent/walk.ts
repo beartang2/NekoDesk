@@ -1,5 +1,6 @@
 import { memoryApi, settingsApi, shelfApi, type MapPlace } from "../api/tauri";
-import { DEFAULT_CHAT_SYSTEM_PROMPT, fetchCompletionMessage } from "./llm-client";
+import { fetchCompletionMessage } from "./llm-client";
+import { nekoPersona } from "./neko-persona";
 import { runSubagent } from "./subagent";
 import { saveMemory } from "./memory-merge";
 import { getTool } from "./tool-registry";
@@ -215,12 +216,6 @@ function pick<T>(xs: T[]): T {
   return xs[Math.floor(Math.random() * xs.length)];
 }
 
-/** 설정의 "고양이 성격과 말투". 기본 프롬프트는 말투 규칙 묶음이라 성격으로 치지 않는다. */
-function persona(): string {
-  const p = useSettingsStore.getState().systemPrompt?.trim() ?? "";
-  return p && p !== DEFAULT_CHAT_SYSTEM_PROMPT.trim() ? p : "";
-}
-
 function section(title: string, body: string): string {
   return body ? `${title}:\n${body}` : "";
 }
@@ -319,7 +314,7 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
   ]);
   const userMems = memories.filter((m) => m.kind !== "neko");
   const places = ctx.places.slice(0, 5).map((p) => p.name).join(", ");
-  const me = persona();
+  const me = nekoPersona();
   const name = josa(nekoNameOf(useSettingsStore.getState()), "이야/야");
   const before = ctx.before && shareBefore((ctx.rand ?? Math.random)()) ? ctx.before : null;
   const vibe = before?.track?.title ? await musicVibe(before.track, signal) : "";

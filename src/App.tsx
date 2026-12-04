@@ -571,7 +571,7 @@ const MessageItem = React.memo(function MessageItem({
           )}
           {m.content && (
             <ProgramLinkId.Provider value={m.program}>
-              <MessageMarkdown text={maskHome(stripThink(expanded && m.prompt ? m.prompt : m.content))} streaming={!!m.isStreaming} />
+              <MessageMarkdown text={maskHome(stripPetState(stripThink(expanded && m.prompt ? m.prompt : m.content)))} streaming={!!m.isStreaming} />
             </ProgramLinkId.Provider>
           )}
           {m.role === "user" && m.prompt && (

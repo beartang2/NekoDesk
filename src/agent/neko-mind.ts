@@ -1,5 +1,6 @@
 import { memoryApi, settingsApi } from "../api/tauri";
-import { DEFAULT_CHAT_SYSTEM_PROMPT, fetchCompletion, fetchCompletionMessage } from "./llm-client";
+import { fetchCompletion, fetchCompletionMessage } from "./llm-client";
+import { nekoPersona } from "./neko-persona";
 import { useSessionStore } from "../stores/sessionStore";
 import { weatherNowSnapshot } from "../neko/weatherNow";
 import { isClaudeActive, nekoNameOf, useSettingsStore } from "../stores/settingsStore";
@@ -316,11 +317,6 @@ function withExtra(extra: Record<string, unknown>): OpenAiToolSchema {
 
 export interface Thought { pick: string; why: string; note?: { kind: "wonder" | "want"; text: string }; extra?: Record<string, unknown> }
 
-function persona(): string {
-  const p = useSettingsStore.getState().systemPrompt?.trim() ?? "";
-  return p && p !== DEFAULT_CHAT_SYSTEM_PROMPT.trim() ? p : "";
-}
-
 /**
  * 생각하기 한 번. ask = 이번에 고를 것(한 줄), material = 재료 덩이들. 도구 없이 neko_think 로 답하게 한다.
  * 20초 안에 답이 없거나 툴을 안 부르거나 고른 게 비면 null(지금 동작으로)
@@ -332,7 +328,7 @@ export async function think(ask: string, material: string[], signal?: AbortSigna
   const timer = setTimeout(stop, ms);
   signal?.addEventListener("abort", stop, { once: true });
   try {
-    const name = nekoNameOf(useSettingsStore.getState()), me = persona();
+    const name = nekoNameOf(useSettingsStore.getState()), me = nekoPersona();
     const turn = await fetchCompletionMessage(
       [
         { role: "system", content: [`너는 고양이 ${name}. neko_think 툴로 답해.`, me && `네 성격과 말투:\n${me}`].filter(Boolean).join("\n\n") },

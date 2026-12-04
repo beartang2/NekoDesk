@@ -51,6 +51,7 @@ vi.mock("../api/tauri", () => ({
 }));
 
 import { memoryApi } from "../api/tauri";
+import { useSettingsStore } from "../stores/settingsStore";
 import { programReady, startWalkBrain } from "./walk";
 const report = (params: Record<string, unknown>) => ({
   text: "", reasoning: "", toolCalls: [{ id: "r", name: "walk_report", params }],
@@ -95,6 +96,20 @@ describe("산책 머리", () => {
     completion.mockResolvedValueOnce(report({ learned: [], diary: "d", gift_title: "t", gift_body: "b" }));
     await startWalkBrain({ places: [], here: null }).result;
     expect(subagent.mock.calls[0][2]).toEqual(["web.search", "weather.get"]);
+  });
+
+  it("기본 글을 고쳐 쓴 프로필의 감정 태그 줄은 산책 호출에 안 간다 — 성격·말투 줄은 간다", async () => {
+    useSettingsStore.setState({ systemPrompt: "말랑한 고양이\n- 응답 마지막에 반드시 [[PET_STATE:감정]] 형식으로 고양이 감정을 표시해." });
+    try {
+      subagent.mockResolvedValueOnce("");
+      completion.mockResolvedValueOnce(report({ learned: [], diary: "d", gift_title: "t", gift_body: "b" }));
+      await startWalkBrain({ places: [], here: null }).result;
+      const sent = [subagent.mock.calls[0][0], ...completion.mock.calls.map((c) => JSON.stringify(c[0]))].join("\n");
+      expect(sent).toContain("말랑한 고양이");
+      expect(sent).not.toContain("PET_STATE");
+    } finally {
+      useSettingsStore.setState({ systemPrompt: null });
+    }
   });
 
   it("검색 지시엔 사용자 기억을 넣지 않는다 — 네코 제 기억(지난 산책)만", async () => {
