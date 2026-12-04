@@ -472,7 +472,8 @@ function pastCalls(id: string, steps: AgentStep[]): NonNullable<LlmMessage["ran"
   const base = id.replace(/[^a-zA-Z0-9_-]/g, "");
   return steps.map((s, i) => ({
     call: { id: `past_${base}_${i}`, name: s.tool, params: s.params ?? {} },
-    step: { ...s, summary: pastClip(String(clipForStore(stripLlmHints(s.summary || s.errorMessage || ""), storeMax(s.tool)) ?? "")), ...withDigest(s) },
+    // 그림은 볼 수 있는 Claude 에게만: 대화 중 작은 모델로 바꿨으면 지난 그림(페이지·네 모습)을 뺀다
+    step: { ...s, ...(isClaudeActive() ? {} : { pageImages: undefined }), summary: pastClip(String(clipForStore(stripLlmHints(s.summary || s.errorMessage || ""), storeMax(s.tool)) ?? "")), ...withDigest(s) },
   }));
 }
 

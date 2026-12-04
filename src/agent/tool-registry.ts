@@ -153,6 +153,10 @@ export interface ToolEntry {
 
 /** 파라미터 없는 툴의 스키마. */
 const NO_PARAMS: JsonSchema = { type: "object", properties: {} };
+const SELF_PARAMS: JsonSchema = {
+  type: "object",
+  properties: { portrait: { type: "boolean", description: "true 면 상태 대신 네 모습 그림과 색값을 본다. 네 모습을 그릴 때만" } },
+};
 
 /** 루프가 execute 전에 가로채는 가상 툴. 실수로 불리면 즉시 드러나게 던진다. */
 function virtual(name: string): () => Promise<never> {
@@ -382,10 +386,12 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
   "neko.self": {
     name: "neko.self",
     description: "네 지금 모습, 있는 곳, 하고 있는 일, 잠·산책 상태, 최근 몇 시간 한 일을 본다",
-    params: NO_PARAMS,
+    // 그림은 볼 수 있는 Claude 에게만 — 작은 모델의 도구 설명은 늘리지 않는다
+    get params(): JsonSchema { return isClaudeActive() ? SELF_PARAMS : NO_PARAMS; },
     readOnly: true,
-    execute: () => selfStateText(),
-    summarize: (r) => r as string,
+    // portrait: 제 모습을 그릴 때 보는 그림 한 장(neko/selfPortrait). 그때는 상태 글 대신 그림과 색값만 온다
+    execute: async (p) => (p["portrait"] === true && isClaudeActive() ? (await import("../neko/selfPortrait")).selfPortrait() : selfStateText()),
+    summarize: (r) => (typeof r === "string" ? r : (r as { text: string }).text),
   },
 
   // 주변 살피기(0.1.33, 사용자: 조명 상태를 neko.self 에 넣지 말고 지금 있는 곳을 살피는 도구를 따로). 안에서만(INTERNAL_TOOLS)

@@ -488,14 +488,23 @@ async function imagesToReview(executed: ExecutedCall[]): Promise<ContentPart[] |
  * 것이라 user 메시지(사용자의 말)가 아니라 그 툴 결과(tool_result) 안에 실린다(agent-context).
  * 볼 수 없는 경로(Claude native 가 아님)면 버린다.
  */
-async function preparePageImages(executed: ExecutedCall[], canSee: boolean): Promise<void> {
+async function preparePageImages(executed: ExecutedCall[], canSee: boolean, sent: () => LlmMessage[]): Promise<void> {
   for (const { step } of executed) {
     if (!step.pageImages?.length) continue;
-    if (!canSee) { delete step.pageImages; continue; }
-    const pngs = await Promise.all(step.pageImages.map((url) => rasterizeForLlm(url)));
+    const pngs = canSee ? await Promise.all(step.pageImages.map((url) => rasterizeForLlm(url))) : [];
     step.pageImages = pngs.filter((p): p is string => !!p);
+    if (!step.pageImages.length) delete step.pageImages;
+    if (step.tool !== "neko.self") continue;
+    // 네 모습 그림(neko.self portrait): 못 실으면 글로 쓴 모습으로. 이 대화에 이미 실려 있으면 다시 싣지 않는다 — 외형이 바뀌었으면 다른 그림이라 싣는다
+    if (!step.pageImages) step.summary = (step.result as { look?: string }).look ?? step.summary;
+    else if (step.pageImages.every((url) => hasImage(sent(), url))) {
+      delete step.pageImages;
+      step.summary += "\n[같은 그림이 앞에 있다]";
+    }
   }
 }
+const hasImage = (messages: LlmMessage[], url: string): boolean =>
+  messages.some((m) => Array.isArray(m.content) && m.content.some((p) => p.type === "image_url" && p.image_url.url === url));
 
 /** 붙일 접두(지식·기억)가 없으면 질문 그대로 — 날짜·시각은 이제 접두에 없다(time.now) */
 const withPrefix = (q: string | ContentPart[], pre: string) => (pre ? prefixContent(q, pre) : q);
@@ -918,7 +927,7 @@ export async function* runAgentLoop(
 
     // native 모드는 tool_call 마다 결과 메시지가 짝으로 있어야 하므로 반복분도 싣는다.
     const review = native && claude ? await imagesToReview(executed) : null;
-    await preparePageImages(executed, native && claude);
+    await preparePageImages(executed, native && claude, () => context.toMessages());
     context.addTurn({
       text: turn.text,
       calls: [...executed, ...repeated],

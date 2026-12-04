@@ -1,3 +1,4 @@
+import { coatColors, type FurColors } from "./engine/coat-colors";
 import type { NekoAppearance } from "./engine/neko-engine";
 
 /** 지금 모습을 한 줄로: "크림 · 줄무늬 · 노란 눈 · 단모 · 보통 체형" */
@@ -16,3 +17,17 @@ export const COAT_SWATCH: Record<Exclude<NekoAppearance["coat"], "custom">, stri
   black: "#161418", cheese: "#e2984a", gray: "#8f8b98", cream: "#ead2ac", white: "#f2efe9",
 };
 export const coatSwatch = (a: NekoAppearance) => (a.coat === "custom" ? a.color : COAT_SWATCH[a.coat]);
+
+const fur = (f: FurColors, name: string) => [`${name} ${f.body}`, f.tip && `끝(귀·얼굴·발·꼬리) ${f.tip}`, f.stripe && `줄 ${f.stripe}`].filter(Boolean).join(", ");
+/** 엔진이 칠하는 색값 한 줄: "몸 #e3d7f5, 줄 #80778d, 눈 #f2cd3a, 눈동자 #141216" */
+export function colorsText(a: NekoAppearance): string {
+  const c = coatColors(a);
+  return [fur(c, "몸"), c.alt && fur(c.alt, "다른 얼룩"), c.white && `흰 털 ${c.white}`, `눈 ${c.eye}`, `눈동자 ${c.pupil}`].filter(Boolean).join(", ");
+}
+
+const EAR = { pointy: "뾰족한 귀", round: "동그란 귀", fold: "접힌 귀" } as const;
+const TAIL = { long: "평범한 꼬리", fluffy: "복슬 꼬리", bob: "짧은 꼬리" } as const;
+const LEGS = { short: "짧은 다리", normal: "평범한 다리", long: "긴 다리" } as const;
+/** 글로 쓴 모습(그림을 못 볼 때): 꾸미기에서 고른 것 전부와 색값 */
+export const lookText = (a: NekoAppearance) =>
+  `${summarizeAppearance(a)} · ${EAR[a.ear]} · ${TAIL[a.tail]} · ${LEGS[a.legs]} · 말랑함 ${Math.round(a.soft * 100)}/100 · 색값: ${colorsText(a)}`;

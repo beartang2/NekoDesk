@@ -557,7 +557,7 @@ v26 은 **걷고, 돌아앉고, 소품을 앞에 놓는** 고양이다.
   - 다 지웠다(2026-11-17). 부팅 화면은 엔진 네코가 졸다가 기지개를 켜고(`NekoBootCat`), 빈 대화·빠른 질문·산책 지도는
     엔진으로 한 번 그린 정지 그림(`NekoPortrait`, 외형별로 localStorage 에 둔다)을 쓴다. 빠른 질문 창은 열릴 때
     `reloadAppearance` 로 외형을 다시 읽는다.
-    그림 그리기 지식의 `{{NEKO_LOOK}}` 은 `nekoStore` 외형을 읽는다.
+    그림 그리기 지식의 `{{NEKO_LOOK}}` 은 Claude 면 `neko.self` portrait 로 제 모습 그림을 보러 가게 하고(`docs/neko-mind.md` §8.2), 그 밖엔 `nekoStore` 외형을 글로 쓴다.
 - 바꿈:
   - `agent/types.ts` `CatEmotion` 은 PET_STATE·게임 호환용으로만 남는다. 세션 감정은 P2 에서 `NekoSessionState` 로 바꿨다(풀의 `catEmotion` 은 지움).
   - `App.tsx` 의 `displayEmotion`·`isBoxMode`·`triggerActionEmotion` 은 P2 에서 감독으로 옮겼다(`useNekoBridge` 지움).

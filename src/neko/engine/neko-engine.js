@@ -19,6 +19,7 @@ import * as DD from "./decor-draw.js";
 import * as FA from "./furniture-art.js";
 import * as DR from "./dream-art.js";
 import { roomWindows } from "./room-window.js";
+import { COATS, EYES, INK, WHITE, coatOf, hex2rgb, mixc } from "./coat-colors.js";
 
 export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 strict
   /* ============================================================
@@ -83,24 +84,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
 
   /* ---------- 생김새 선택지 ---------- */
-  const INK = "#141216"; // 눈동자
   const WHISKER = "#76727e"; // 수염: 털 색과 상관없이 같은 회색(밝은 털·어두운 털·밝은/어두운 배경 어디서나 보이는 중간 회색)
-  // 털 색: body = 기본 털, light = 털 위 수염, alt = 삼색일 때 다른 한 색(다른 X 염색체가 켜진 클론),
-  // tabby = 줄무늬일 때 바탕·줄 색, point = 포인트일 때 몸(옅음)·끝(진함) 색
-  const COATS = {
-    black: { name: "까망", body: "#161418", light: "#ebe6ef", alt: "cheese", tabby: ["#8a7a6c", "#2e2624"], point: { body: "#efe6da", pt: "#3e2f2a" } },
-    cheese: { name: "치즈", body: "#e2984a", light: "#fff4e6", alt: "black", tabby: ["#eeb06c", "#c46e2c"], point: { body: "#f7eee2", pt: "#d98a45" } },
-    gray: { name: "회색", body: "#8f8b98", light: "#f8f6fb", alt: "cream", tabby: ["#aeaab6", "#66626f"], point: { body: "#ecebf0", pt: "#6c7290" } },
-    cream: { name: "크림", body: "#ead2ac", light: "#fffaf2", alt: "gray", tabby: ["#f2dfbf", "#d2a873"], point: { body: "#f8f1e6", pt: "#d3ab7e" } },
-    // 앱에서 더함: 예전 '화이트' 고양이를 옮겨 오려고(흰 반점 무늬와는 별개로 온몸이 흰 털)
-    white: { name: "하양", body: "#f2efe9", light: "#ffffff", alt: "cheese", tabby: ["#f5f2ec", "#cdc4b8"], point: { body: "#f7f5f1", pt: "#b8aea4" } },
-  };
-  const EYES = {
-    yellow: { name: "노랑", c: "#f2cd3a" },
-    white: { name: "하양", c: "#f4f0e8" },
-    green: { name: "연두", c: "#c1dc62" },
-    blue: { name: "파랑", c: "#8ec5ec" },
-  };
   // 무늬는 실제 고양이처럼 겹칠 수 있다 (예: 줄무늬 + 흰 반점 = 고등어 턱시도)
   const PATTERNS = { white: "흰 반점", calico: "삼색", tabby: "줄무늬", point: "포인트" };
   const FURS = { short: "단모", medium: "중모", long: "장모" };
@@ -1785,9 +1769,6 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
      · 줄무늬: 가까이는 켜고 멀리는 끄는 활성자–억제자(튜링) 모형(Young 1984). 범위를 세로로 길게 → 고등어 줄무늬 (Kaelin 외 2021)
      · 포인트: 온도에 민감한 효소 → 체온이 낮은 끝(얼굴 가운데·귀·발·꼬리)만 진하게
      결과: 몸통·머리는 로컬 좌표 텍스처, 다리·꼬리는 뿌리→끝 색 띠. */
-  const WHITE = [247, 243, 236];
-  const hex2rgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-  const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
   const css = (c) => `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`;
   /** "#rrggbb" → [색상(0~360°), 채도(0~1), 명도(0~1)] */
   function hueSat(hex) {
@@ -6138,24 +6119,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
 
   /* ---------- 외형 ---------- */
   const appearance = { coat: "black", color: "#c8a27a", patterns: [], seed: 1, eye: "yellow", fur: "short", ear: "pointy", tail: "long", build: "normal", legs: "normal", soft: 0.6 };
-  /**
-   * 직접 고른 털 색(RGB 한 가지)으로 털 색 묶음을 만든다: 줄무늬 바탕은 조금 밝게·줄은 진하게,
-   * 포인트는 옅은 몸색·진한 끝색, 삼색의 다른 한 색은 밝은 털이면 까망·어두운 털이면 치즈.
-   */
-  function customCoat(hex) {
-    const ok = /^#[0-9a-f]{6}$/i.test(hex || "");
-    const b = hex2rgb(ok ? hex : "#c8a27a"), W = [255, 255, 255], K = [0, 0, 0];
-    const hx = (c) => "#" + c.map((v) => Math.round(clamp(v, 0, 255)).toString(16).padStart(2, "0")).join("");
-    const lum = (0.299 * b[0] + 0.587 * b[1] + 0.114 * b[2]) / 255;
-    return {
-      name: "직접 고른 색", body: hx(b), light: hx(mixc(b, W, 0.85)), alt: lum < 0.4 ? "cheese" : "black",
-      tabby: [hx(mixc(b, W, 0.2)), hx(mixc(b, K, 0.42))],
-      point: { body: hx(mixc(b, [250, 246, 240], 0.8)), pt: hx(mixc(b, K, 0.12)) },
-    };
-  }
   function applyAppearance(a, regen) {
     Object.assign(appearance, a);
-    cat.coat = appearance.coat === "custom" ? customCoat(appearance.color) : COATS[appearance.coat] || COATS.black;
+    cat.coat = coatOf(appearance);
     cat.eye = EYES[appearance.eye] || EYES.yellow;
     cat.patterns = new Set((appearance.patterns || []).filter((k) => PATTERNS[k]));
     cat.fur = FURS[appearance.fur] ? appearance.fur : "short";

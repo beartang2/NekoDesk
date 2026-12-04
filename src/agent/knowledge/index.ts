@@ -13,7 +13,7 @@ import newsKnowledge         from "./news.md?raw";
 import { isClaudeActive, isNewsReady } from "../../stores/settingsStore";
 import { IS_PHONE } from "../../lib/platform";
 import { useNekoStore } from "../../neko/nekoStore";
-import { coatSwatch, summarizeAppearance } from "../../neko/summarize";
+import { lookText } from "../../neko/summarize";
 
 interface KnowledgeEntry {
   name: string;
@@ -34,13 +34,16 @@ function bodyOf(e: KnowledgeEntry): string {
 }
 
 /**
- * `{{NEKO_LOOK}}` 를 지금 네코 모습(nekoStore, 꾸미기 창에서 고른 것)으로 바꾼다. 읽을 때마다 바꿔서,
- * 꾸미기에서 바꾸면 다음 그림부터 따른다. 시스템 프롬프트가 아니라 이 지식을 읽을 때만 실린다.
+ * `{{NEKO_LOOK}}` 를 네코가 제 모습을 아는 길로 바꾼다. 그림을 볼 수 있는 Claude 는 제 모습 그림을 보러 가고(neko.self portrait —
+ * 제 모습을 그릴 때만 부르니 다른 그림엔 그림 토큰이 안 든다), 그 밖엔 글로 쓴 지금 모습(nekoStore, 꾸미기 창에서 고른 것)이다.
+ * 읽을 때마다 바꿔서 꾸미기에서 바꾸면 다음 그림부터 따른다. 시스템 프롬프트가 아니라 이 지식을 읽을 때만 실린다.
  */
 export function fillNekoLook(text: string): string {
   if (!text.includes("{{NEKO_LOOK}}")) return text;
-  const a = useNekoStore.getState().appearance;
-  return text.split("{{NEKO_LOOK}}").join(`지금 모습은 ${summarizeAppearance(a)}, 털 색 ${coatSwatch(a)}. 외곽선은 #212121.`);
+  const look = isClaudeActive()
+    ? "그리기 전에 `neko.self` 를 `portrait: true` 로 불러 네 모습 그림을 보고, 같이 온 색값을 쓴다."
+    : `지금 모습은 ${lookText(useNekoStore.getState().appearance)}.`;
+  return text.split("{{NEKO_LOOK}}").join(`${look} 외곽선은 #212121.`);
 }
 
 /** 뉴스 도구가 보일 때만 목록에 싣는다(isNewsReady) — 안 쓰는 사용자의 시스템 프롬프트가 늘지 않게 */
