@@ -5,7 +5,8 @@ import { useNekoApp } from "../neko/director/stores";
 import { followState } from "../neko/presence";
 import { budgetBlockReason } from "../stores/claudeBudget";
 import { isClaudeActive, nekoNameOf, useSettingsStore } from "../stores/settingsStore";
-import { DEFAULT_CHAT_SYSTEM_PROMPT, fetchCompletionMessage } from "./llm-client";
+import { fetchCompletionMessage } from "./llm-client";
+import { nekoPersona } from "./neko-persona";
 import { clipLine, heartLines, LINE_ASK, loadHeart, SECRETS_MAX, TRAIT_KINDS, TRAIT_NAME, TRAITS_MAX, updateHeart, unfolded, untoldSecrets, type NekoHeart, type Trait, type TraitKind } from "./neko-heart";
 import { activityText, leaksFact, loadMind, mindMaterial } from "./neko-mind";
 import type { Memory, OpenAiToolSchema } from "./types";
@@ -159,8 +160,7 @@ export async function foldHeart(signal?: AbortSignal): Promise<FoldRecord | null
   const memories = await memoryApi.list().catch((): Memory[] => []);
   const played = await activityText().catch(() => "");
   const name = nekoNameOf(useSettingsStore.getState());
-  const persona = useSettingsStore.getState().systemPrompt?.trim() ?? "";
-  const me = persona && persona !== DEFAULT_CHAT_SYSTEM_PROMPT.trim() ? persona : "";
+  const me = nekoPersona();
   const kinds = TRAIT_KINDS.map((k) => TRAIT_NAME[k]).join("·");
   const ask = [
     `최근 사건들을 보고 네가 어떤 생각을 하는 고양이인지(${kinds}) 고쳐 써. 새로 굳은 것은 add, 다시 맞는 것은 keep, 바뀐 것은 revise, 더는 아닌 것은 drop.`,

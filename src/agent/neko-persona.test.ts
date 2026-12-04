@@ -27,7 +27,7 @@ vi.mock("./llm-client", () => ({
   },
 }));
 
-import { PERSONA_MAX, planPersonaEdit, similarity } from "./neko-persona";
+import { PERSONA_MAX, nekoPersona, planPersonaEdit, similarity } from "./neko-persona";
 import { useSettingsStore } from "../stores/settingsStore";
 import { getTool } from "./tool-registry";
 import { setAutoApprove } from "./permissions";
@@ -60,6 +60,19 @@ describe("고치기 계산(순수 함수)", () => {
     expect(planPersonaEdit(null, DEFAULT, { line: "말랑하게 말한다" }).next).toBe("말랑하게 말한다");
     expect(planPersonaEdit(`${DEFAULT}\n`, DEFAULT, { line: "말랑하게 말한다" }).next).toBe("말랑하게 말한다");
     expect(() => planPersonaEdit(null, DEFAULT, { replace: "- 기본 규칙", line: "바꾼 규칙" })).toThrow("그대로");
+  });
+});
+
+describe("혼자 하는 호출에 넣을 프로필(nekoPersona — 산책·생각하기·주제 묶기·속마음 굳히기)", () => {
+  it("기본 글이면 빈 글, 기본 글을 고쳐 쓴 프로필이면 감정 태그 줄만 뺀다(감정은 채팅 답만 읽는다)", () => {
+    useSettingsStore.setState({ systemPrompt: null });
+    expect(nekoPersona()).toBe("");
+    useSettingsStore.setState({ systemPrompt: `  ${DEFAULT}\n` });
+    expect(nekoPersona()).toBe("");
+    useSettingsStore.setState({ systemPrompt: `말랑한 고양이\n- 응답 마지막에 반드시 [[PET_STATE:감정]] 형식으로 고양이 감정을 표시해.\n- 사용자를 집사라고 부른다` });
+    expect(nekoPersona()).toBe("말랑한 고양이\n- 사용자를 집사라고 부른다");
+    useSettingsStore.setState({ systemPrompt: MINE });
+    expect(nekoPersona()).toBe(MINE);
   });
 });
 

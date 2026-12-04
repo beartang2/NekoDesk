@@ -1,3 +1,6 @@
+import { DEFAULT_CHAT_SYSTEM_PROMPT } from "./llm-client";
+import { useSettingsStore } from "../stores/settingsStore";
+
 /**
  * 네코 프로필 스스로 고치기(도구 neko.persona, 설정 › 네코 프로필). 사용자가 "앞으로 말랑하게…"처럼 말투·행동을 계속 바꿔 달라고 했는데 기억(memory.save)
  * 으로만 남겨 다른 대화에선 평소대로 돌아갔다 — 기억은 질문과 비슷할 때만 떠오른다. 늘 들어가는 건 설정의 네코 프로필
@@ -70,3 +73,13 @@ export function planPersonaEdit(current: string | null, defaultText: string, p: 
 /** 승인 창에 보일 바뀌는 부분 */
 export const personaPreview = (e: PersonaEdit): string =>
   ["설정의 네코 프로필", e.before ? `- ${e.before}` : "", `+ ${e.after}`].filter(Boolean).join("\n");
+
+/**
+ * 혼자 하는 호출(산책·생각하기·주제 묶기·속마음 굳히기)에 넣을 네코 프로필. 기본 글은 말투 규칙 묶음이라 성격으로 치지 않아 빈 글.
+ * 기본 글을 고쳐 쓴 프로필엔 감정 태그 줄이 그대로 남아 산책 일지 끝에 태그가 붙었다 — 그 줄은 뺀다(감정은 채팅 답만 읽는다)
+ */
+export function nekoPersona(): string {
+  const p = useSettingsStore.getState().systemPrompt?.trim() ?? "";
+  if (!p || p === DEFAULT_CHAT_SYSTEM_PROMPT.trim()) return "";
+  return p.split("\n").filter((l) => !/PET_STATE/i.test(l)).join("\n").trim();
+}

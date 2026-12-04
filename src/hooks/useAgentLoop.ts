@@ -8,6 +8,7 @@ import { runAgentLoop, runTextTask } from "../agent/agent-loop";
 import type {
   AgentStep,
   CatEmotion,
+  ConfirmFigures,
   ContentPart,
   LlmMessage,
   LoopEvent,
@@ -27,7 +28,7 @@ import { activeModelName } from "../stores/modelProfiles";
 import { CANCEL_MESSAGE } from "../neko/director/session";
 import { useNekoSessions } from "../neko/director/stores";
 import type { NekoSignal } from "../neko/director/types";
-import { PET_STATE_RE, stripPetState } from "../lib/replyTags";
+import { petStateOf, stripPetState } from "../lib/replyTags";
 import { CONFIDENCE, nudgeConfidence } from "../neko/confidence";
 
 export interface PendingConfirm {
@@ -40,6 +41,8 @@ export interface PendingConfirm {
   dangerReason: string;
   /** "이 세션 동안"/"항상" 을 고르면 저장될 규칙. 버튼 라벨에도 쓴다. */
   ruleKey: string;
+  /** 기사 올리기 확인이면 글과 같이 올라갈 그림(agent/types ConfirmFigures). 확인이 끝나면 같이 사라진다 */
+  figures?: ConfirmFigures;
   resolve: (decision: PermissionDecision) => void;
 }
 
@@ -125,8 +128,7 @@ export function cleanAnswer(text: string): string {
 }
 
 function stripSpecialTokens(text: string): { clean: string; emotion: CatEmotion | null } {
-  const match = text.match(PET_STATE_RE);
-  const emotion = match ? (match[1] as CatEmotion) : null;
+  const emotion = petStateOf(text) as CatEmotion | null;
   // 기록의 답 끝에 붙여 둔 "(도구 사용: …)" 를 모델이 흉내 내 제 답에 쓰곤 한다 — 그 줄은 지운다.
   return { clean: cleanAnswer(text).replace(/\s*\(도구 사용: [^)\n]*\)\s*$/, "").trim(), emotion };
 }
@@ -836,6 +838,7 @@ export function useAgentPool() {
               isDangerous: event.isDangerous,
               dangerReason: event.dangerReason,
               ruleKey: event.ruleKey,
+              ...(event.figures ? { figures: event.figures } : {}),
               resolve: event.resolve,
             } }));
             break;

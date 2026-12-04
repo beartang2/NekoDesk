@@ -30,6 +30,7 @@ import { nowInZone } from "../lib/time";
 import { FEELING_TEXT, nekoFeeling } from "../neko/feeling";
 import { todayLine } from "../neko/specialDays";
 import { saidLine } from "../neko/said";
+import { stripPetState, stripThink } from "../lib/replyTags";
 
 
 /**
@@ -284,8 +285,40 @@ export interface GenMeasure { tokens: number; ms: number }
  */
 export type UsageCallback = (promptTokens: number, tokensPerSecond?: number, measured?: GenMeasure) => void;
 
-/** 비스트리밍 호출. 텍스트·사고 과정·툴 호출을 함께 돌려준다. */
+/** 툴 인자 안의 글(산책 일지·노트·선물 이름 등)에서 감정 태그를 뗀다. 생각 태그는 안 건드린다(만든 프로그램 코드도 인자로 온다) */
+function untagParams(v: unknown): unknown {
+  if (typeof v === "string") {
+    const s = stripPetState(v);
+    return s === v ? v : s.trim();
+  }
+  if (Array.isArray(v)) return v.map(untagParams);
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, untagParams(x)]));
+  return v;
+}
+
+/**
+ * 비스트리밍 호출. 텍스트·사고 과정·툴 호출을 함께 돌려준다.
+ *
+ * 혼자 하는 호출(산책 일지·생각하기·선물 그림·기억 정리 등)이 쓰는 출구라 답 글의 생각·감정 태그와 툴 인자 글의 감정 태그를
+ * 여기서 뗀다 — 감정은 채팅 답만 읽는다(useAgentLoop). 산책 일지에 `[[PET_STATE:proud]]` 가 붙은 채 채팅에 보였다.
+ * 채팅의 비스트리밍 폴백(agentStep·nativeTurn)은 감정을 읽어야 해서 completionMessage 를 그대로 쓴다. raw(Claude 블록)는 그대로.
+ */
 export async function fetchCompletionMessage(
+  messages: LlmMessage[],
+  params: LlmParams = {},
+  onUsage?: UsageCallback,
+  signal?: AbortSignal
+): Promise<LlmCompletion> {
+  const c = await completionMessage(messages, params, onUsage, signal);
+  return {
+    ...c,
+    text: stripPetState(stripThink(c.text)).trim(),
+    toolCalls: c.toolCalls.map((t) => ({ ...t, params: untagParams(t.params) as typeof t.params })),
+  };
+}
+
+/** 태그를 떼지 않은 비스트리밍 호출(채팅 폴백) */
+async function completionMessage(
   messages: LlmMessage[],
   params: LlmParams = {},
   onUsage?: UsageCallback,
@@ -821,7 +854,7 @@ export async function agentStep(
   const allMessages = buildAgentMessages(messages, userInput, false, memories);
 
   try {
-    const done = await fetchCompletionMessage(
+    const done = await completionMessage(
       allMessages,
       { grammar: AGENT_JSON_GRAMMAR },
       onUsage,
@@ -838,7 +871,7 @@ export async function agentStep(
         if (note && typeof note.content === "string") {
           note.content = `${note.content}\n\n[이미지를 첨부했지만 현재 모델이 이미지를 지원하지 않아요.]`;
         }
-        const retry = await fetchCompletionMessage(
+        const retry = await completionMessage(
           fallback,
           { grammar: AGENT_JSON_GRAMMAR },
           onUsage,
@@ -901,7 +934,7 @@ async function nativeTurn(
   const toTurn = ({ text, toolCalls, raw }: LlmCompletion): AgentTurn => ({ text, toolCalls, ...(raw ? { raw } : {}) });
 
   try {
-    return toTurn(await fetchCompletionMessage(allMessages, params, onUsage, signal));
+    return toTurn(await completionMessage(allMessages, params, onUsage, signal));
   } catch (err) {
     if (!isImageError(err)) throw err;
     const { messages: fallback, hadImages } = stripImageParts(allMessages);
@@ -910,7 +943,7 @@ async function nativeTurn(
     if (note && typeof note.content === "string") {
       note.content = `${note.content}\n\n[이미지를 첨부했지만 현재 모델이 이미지를 지원하지 않아요.]`;
     }
-    return toTurn(await fetchCompletionMessage(fallback, params, onUsage, signal));
+    return toTurn(await completionMessage(fallback, params, onUsage, signal));
   }
 }
 

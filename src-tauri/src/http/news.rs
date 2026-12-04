@@ -134,9 +134,16 @@ impl Figures {
 }
 
 /// base64 를 푼 그림들: 썸네일과 (번호, 바이트)
+#[derive(Default)]
 struct Baked {
     thumbnail: Option<Vec<u8>>,
     images: Vec<(u32, Vec<u8>)>,
+}
+
+impl Baked {
+    fn is_empty(&self) -> bool {
+        self.thumbnail.is_none() && self.images.is_empty()
+    }
 }
 
 fn decode(f: &Figures) -> Result<Baked, AppError> {
@@ -264,32 +271,57 @@ fn dry_accepts(reply: &Value, sent: &Value) -> bool {
     reply.get("dry") == Some(&Value::Bool(true)) && thumb_ok
 }
 
-/// 그림 든 글을 올리기 전에 서버에 미리 확인한다(`POST /api/news?dry=1`, 사이트 규칙의 순서 — docs/neko-news.md §12.8).
-/// 서버는 아무것도 저장하지 않고 하루 한도도 쓰지 않는다(이미 다 올린 날에는 여기서 429 가 온다 — 확인 창 전에 안다).
-/// 그래서 멱등 키를 싣지 않고(없어도 된다), 실패해도 "올라갔는지 모른다"를 붙이지 않는다. 응답의 id·url·thumbnail 주소는
-/// 키가 없으면 실제 올릴 때와 다르다 — 앱은 그 값을 쓰지 않는다(본문 그림 이름은 그림 내용으로 정해져 늘 같다).
+/// 글을 올리기 전에 서버에 미리 확인한다(`POST /api/news?dry=1`, 사이트 규칙의 순서 — docs/neko-news.md §12.8). 글은 생기지 않는다.
+/// 서버는 아무것도 저장하지 않고 하루 한도도 쓰지 않는다(이미 다 올린 날에는 여기서 429 가 온다). 한도 초과·주소 겹침·검사 실패를
+/// 사용자가 확인을 누르기 전에 안다. 그래서 멱등 키를 싣지 않고(없어도 된다), 실패해도 "올라갔는지 모른다"를 붙이지 않는다.
+/// 응답의 id·url·thumbnail 주소는 키가 없으면 실제 올릴 때와 다르다 — 앱은 그 값을 쓰지 않는다(본문 그림 이름은 그림 내용으로 정해져 늘 같다).
 /// 사용자가 켜는 시험 모드가 아니다 — 화면 쪽 루프가 확인 창 앞에서 늘 부르고, 넘어도 올라가지 않는다.
-/// 넘으면 이번 글의 그림 이름(번호 → 주소)을 돌려준다. 실제 올리기가 같은 이름을 쓴다
-pub async fn check(article: Value, figures: Figures) -> Result<Value, AppError> {
+///
+/// 그림 든 글: 넘으면 이번 글의 그림 이름(번호 → 주소)을 돌려준다. 실제 올리기가 같은 이름을 쓴다. 못 넘으면 올리지 않는다.
+/// 그림 없는 글: 서버가 분명히 거절하면(4xx) 그 까닭을 돌려주고, 서버 문제로 확인을 못 했으면 막지 않는다(`skipped`) —
+/// 미리 확인 없이도 잘 올라가던 길이라 확인 창으로 보내고, 실제 올리기가 자기 규칙(§2)으로 다시 본다
+pub async fn check(article: Value, figures: Option<Figures>) -> Result<Value, AppError> {
     let url = format!("{}/api/news?dry=1", site()?);
     let token = token()?;
-    let baked = decode(&figures)?;
-    let names = check_with(&article, &baked, |body| fetch(dry_request(&url, &token, body)), RETRY_AFTER).await.map_err(|e| AppError::msg(hide(&e.to_string(), &token)))?;
-    Ok(json!({ "names": names.into_iter().map(|(n, name)| (n.to_string(), name)).collect::<BTreeMap<_, _>>() }))
+    let baked = figures.filter(|f| !f.is_empty()).map(|f| decode(&f)).transpose()?.unwrap_or_default();
+    let upload = !baked.is_empty();
+    let send = |body: &Value| {
+        let req = dry_request(&url, &token, body);
+        fetch(if upload { req.timeout(UPLOAD_TIMEOUT) } else { req })
+    };
+    match check_with(&article, &baked, send, RETRY_AFTER).await.map_err(|e| AppError::msg(hide(&e.to_string(), &token)))? {
+        Some(names) => Ok(json!({ "names": names.into_iter().map(|(n, name)| (n.to_string(), name)).collect::<BTreeMap<_, _>>() })),
+        None => {
+            log::warn!("뉴스 미리 확인을 못 했다(서버 문제이거나 응답이 미리 확인 꼴이 아니다) — 그림 없는 글이라 확인 창으로 넘어간다");
+            Ok(json!({ "skipped": true }))
+        }
+    }
 }
 
 fn dry_request(url: &str, token: &str, body: &Value) -> reqwest::RequestBuilder {
-    client().post(url).bearer_auth(token).timeout(UPLOAD_TIMEOUT).json(body)
+    client().post(url).bearer_auth(token).json(body)
 }
 
-/// 미리 확인을 보낸다. 5xx·연결 실패면 한 번 더(with_retry). 이름이 틀렸다고 하면(`bad_image`) 서버가 알려 준 이름으로 고쳐
+/// 미리 확인을 보낸다. 넘으면 그림 이름(그림 없는 글은 빈 목록), 그림 없는 글의 확인을 못 했으면 None.
+///
+/// 그림 든 글: 5xx·연결 실패면 한 번 더(with_retry). 이름이 틀렸다고 하면(`bad_image`) 서버가 알려 준 이름으로 고쳐
 /// 한 번만 더 보낸다 — 모델을 거치지 않는다. 또 틀리거나 이름이 없는 bad_image(형식·크기·비율·빠진 그림)면 앱 쪽 문제로 멈춘다.
-/// 그 밖의 422(본문의 규칙 밖 그림 주소 등)는 고쳐 보내지 않고 오류 글을 그대로 돌려준다
-async fn check_with<F, Fut>(article: &Value, baked: &Baked, mut send: F, wait: Duration) -> Result<BTreeMap<u32, String>, AppError>
+/// 그 밖의 422(본문의 규칙 밖 그림 주소 등)는 고쳐 보내지 않고 오류 글을 그대로 돌려준다.
+///
+/// 그림 없는 글: 실제 올리기와 글자 그대로 같은 JSON 을 한 번만 보낸다. 서버가 거절(4xx)하면 그 오류를 돌려주고, 5xx·연결 실패나
+/// 미리 확인 꼴이 아닌 2xx 면 None — 기다렸다 다시 보내지 않는다(확인 창이 30초 넘게 늦어진다)
+async fn check_with<F, Fut>(article: &Value, baked: &Baked, mut send: F, wait: Duration) -> Result<Option<BTreeMap<u32, String>>, AppError>
 where
     F: FnMut(&Value) -> Fut,
     Fut: Future<Output = Result<Reply, AppError>>,
 {
+    if baked.is_empty() {
+        return match send(article).await {
+            Ok(r) if matches!(r.status, 200 | 201) => Ok(dry_accepts(&r.body, article).then(BTreeMap::new)),
+            Ok(r) if r.status < 500 => Err(status_error(r.status, &r.body, "")),
+            _ => Ok(None),
+        };
+    }
     let mut names = names_of(baked)?;
     let mut body = with_figures(article, baked, &names)?;
     let mut reply = with_retry(|| send(&body), wait).await?;
@@ -298,11 +330,28 @@ where
         body = with_figures(article, baked, &names)?;
         reply = with_retry(|| send(&body), wait).await?;
     }
+    let has = |key: &str| if reply.body.get(key).is_some_and(|v| !v.is_null()) { "있음" } else { "없음" };
     match reply.status {
-        200 | 201 if dry_accepts(&reply.body, &body) => Ok(names),
-        200 | 201 => Err(AppError::msg("서버의 미리 확인 응답이 약속한 모양이 아니다. 서버가 그림을 받았는지 알 수 없어 올리지 않았다 — 다시 올리지 말고, 사용자에게 사이트 쪽을 확인해 달라고 해.")),
+        200 | 201 if dry_accepts(&reply.body, &body) => Ok(Some(names)),
+        200 | 201 => Err(AppError::msg(format!(
+            "서버의 미리 확인 응답이 약속한 모양이 아니다(dry: {}, thumbnail: {}). 서버가 그림을 받았는지 알 수 없어 올리지 않았다 — 다시 올리지 말고, 사용자에게 사이트 쪽을 확인해 달라고 해.",
+            has("dry"),
+            has("thumbnail")
+        ))),
         s => Err(status_error(s, &reply.body, "")),
     }
+}
+
+/// 올리기·미리 확인이 실패한 까닭을 로그에 남긴다(NekoDesk.log, 배포판도) — 첫 시험에서 어디가 틀렸는지 보게.
+/// 토큰·그림 바이트는 오류 글에 처음부터 없다. 서버가 답에 적었을 수 있는 사이트 주소는 여기서 지운다
+pub fn log_failure(what: &str, e: &AppError) {
+    let msg = without_site(&e.to_string(), &site().unwrap_or_default());
+    log::warn!("{what}: {msg:.400}");
+}
+
+fn without_site(msg: &str, site: &str) -> String {
+    let host = site.trim_start_matches("https://");
+    if host.is_empty() { msg.to_owned() } else { msg.replace(site, "<사이트>").replace(host, "<사이트>") }
 }
 
 /// 실패 본문의 `code`(서버가 멱등 키 실패와 중복을 나누는 값)
@@ -664,7 +713,62 @@ mod tests {
             },
             Duration::ZERO,
         ));
+        (out.map(|names| names.expect("그림 든 글의 미리 확인은 건너뛰지 않는다")), sent.into_inner())
+    }
+
+    /// 로그에 남기는 실패 글에는 사이트 주소가 없다(서버가 답에 적었어도)
+    #[test]
+    fn logged_failures_have_no_site_address() {
+        let e = status_error(418, &json!({ "url": "https://news.example.com/news/x", "see": "news.example.com/help" }), "");
+        let logged = without_site(&e.to_string(), "https://news.example.com");
+        assert!(!logged.contains("news.example.com") && logged.contains("418") && logged.contains("<사이트>/news/x"), "{logged}");
+        assert_eq!(without_site("그대로", ""), "그대로");
+    }
+
+    /// 그림 없는 글의 미리 확인: 결과(Some = 넘음, None = 확인 못 함)와 보낸 횟수
+    fn run_plain(article: &Value, replies: Vec<Result<Reply, AppError>>) -> (Result<Option<BTreeMap<u32, String>>, AppError>, Vec<Value>) {
+        let queue = RefCell::new(replies.into_iter());
+        let sent = RefCell::new(vec![]);
+        let out = tauri::async_runtime::block_on(check_with(
+            article,
+            &Baked::default(),
+            |body| {
+                sent.borrow_mut().push(body.clone());
+                let next = queue.borrow_mut().next().expect("더 보낼 응답이 없다");
+                async move { next }
+            },
+            Duration::from_secs(3600), // 기다렸다 다시 보내면 시험이 안 끝난다 — 그림 없는 글은 다시 보내지 않는다
+        ));
         (out, sent.into_inner())
+    }
+
+    /// 그림 없는 글도 미리 확인한다: 서버가 거절하면 확인 창 전에 까닭을 돌려주고, 서버 문제로 못 했으면 막지 않는다
+    #[test]
+    fn plain_articles_are_checked_but_never_blocked_by_server_trouble() {
+        // 본문의 `](#1)` 은 그림 번호가 아니라 글 안의 링크다 — 그림 없는 글은 건드리지 않고 그대로 보낸다
+        let article = draft("글 [위로](#1)");
+        let dry = || reply(200, json!({ "ok": true, "dry": true, "id": "x", "url": "/news/x", "images": [], "thumbnail": null }));
+        let (r, sent) = run_plain(&article, vec![dry()]);
+        assert_eq!(r.unwrap(), Some(BTreeMap::new()));
+        assert_eq!(sent, vec![article.clone()], "실제 올리기와 같은 JSON 을 한 번");
+        // 분명한 거절(4xx): 한도·주소 겹침·검사 실패·인증 — 다시 보내지 않고 까닭을 돌려준다. "올라갔는지 모른다"는 없다
+        for (status, body, hit) in [
+            (429, json!({ "code": "daily_limit" }), "오늘 올릴 수 있는 만큼"),
+            (409, json!({ "code": "duplicate" }), "이미 있다"),
+            (422, json!({ "code": "invalid", "errors": ["title: 5~80자"] }), "title: 5~80자"),
+            (401, Value::Null, "토큰"),
+        ] {
+            let (r, sent) = run_plain(&article, vec![reply(status, body)]);
+            let e = r.unwrap_err().to_string();
+            assert!(e.contains(hit) && !e.contains("올라갔는지") && sent.len() == 1, "{status}: {e}");
+        }
+        // 서버 문제(5xx·연결 실패)나 미리 확인 꼴이 아닌 2xx: 확인을 못 한 것 — 막지 않고, 기다렸다 다시 보내지도 않는다
+        for trouble in [reply(503, Value::Null), reply(500, json!({ "errors": ["x"] })), Err(AppError::msg("연결 실패")), reply(200, json!({ "ok": true })), reply(200, Value::Null)] {
+            let (r, sent) = run_plain(&article, vec![trouble]);
+            assert_eq!((r.unwrap(), sent.len()), (None, 1));
+        }
+        // 그림이 비어 있는 Figures 는 그림 없는 글이다
+        assert!(Figures::default().is_empty() && Baked::default().is_empty());
     }
 
     fn draft(body: &str) -> Value {
@@ -772,9 +876,11 @@ mod tests {
         // 미리 확인으로 답하지 않았거나 썸네일 주소가 없으면 멈춘다
         for body in [json!({ "ok": true }), json!({ "ok": true, "images": [name], "thumbnail": "t" }), json!({ "dry": true, "images": [name] }), json!({ "dry": true, "thumbnail": null }), Value::Null] {
             let (r, sent) = run_check(&article, &f, vec![reply(200, body)]);
-            assert!(r.unwrap_err().to_string().contains("미리 확인 응답이 약속한 모양이 아니다"));
+            assert!(r.unwrap_err().to_string().contains("미리 확인 응답이 약속한 모양이 아니다(dry: "));
             assert_eq!(sent.len(), 1);
         }
+        let (r, _) = run_check(&article, &f, vec![reply(200, json!({ "dry": true, "thumbnail": null }))]);
+        assert!(r.unwrap_err().to_string().contains("(dry: 있음, thumbnail: 없음)"), "무엇이 빠졌는지 오류 글에 남는다");
         // 썸네일을 안 보냈으면 thumbnail 이 null 이어도 된다
         let (r, _) = run_check(&article, &figures(None, vec![(2, png(1600, 800, 0))]), vec![reply(200, json!({ "dry": true, "images": [], "thumbnail": null }))]);
         assert!(r.is_ok());

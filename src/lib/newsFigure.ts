@@ -156,14 +156,15 @@ export function pngBytes(dataUrl: string): number {
 
 /**
  * checkFigure 를 넘은 SVG 를 PNG data 주소로 굽는다(lib/image.ts 의 rasterizeForLlm 과 같은 길: data: → <img> → 캔버스).
- * 못 읽거나 캔버스가 막히면 null. 깨진 SVG 는 onerror 없이 안 끝나기도 해서 기다리는 시간에 끝을 둔다.
+ * 못 구우면 PNG data 주소가 아닌 짧은 까닭 글을 준다(호출한 쪽이 머리 글자로 가른다 — 까닭은 도구 오류에 실려 사용자가 본다).
+ * 깨진 SVG 는 onerror 없이 안 끝나기도 해서 기다리는 시간에 끝을 둔다.
  */
 export function bakeFigure(svg: string, w: number, h: number): Promise<string | null> {
   return new Promise((resolve) => {
     const img = new Image();
-    const timer = setTimeout(() => resolve(null), FIGURE.loadMs);
+    const timer = setTimeout(() => resolve(`${FIGURE.loadMs / 1000}초 안에 그림이 안 불러와졌다`), FIGURE.loadMs);
     const done = (v: string | null) => { clearTimeout(timer); resolve(v); };
-    img.onerror = () => done(null);
+    img.onerror = () => done("그림 불러오기 실패");
     img.onload = () => {
       const canvas = document.createElement("canvas");
       canvas.width = w;
@@ -174,9 +175,9 @@ export function bakeFigure(svg: string, w: number, h: number): Promise<string | 
         ctx.fillRect(0, 0, w, h);
         ctx.drawImage(img, 0, 0, w, h);
         const url = canvas.toDataURL("image/png");
-        done(url.startsWith("data:image/png;base64,") ? url : null);
-      } catch {
-        done(null);
+        done(url.startsWith("data:image/png;base64,") ? url : "캔버스가 PNG 로 뽑아 주지 않았다");
+      } catch (e) {
+        done(`캔버스 오류(${e instanceof Error ? e.name : "알 수 없음"})`);
       }
     };
     img.src = svgDataUrl(svg);

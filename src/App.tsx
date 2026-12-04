@@ -52,6 +52,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { UpdatePrompt } from "./components/Update";
 import { openViewer, imageName, nowStamp } from "./components/Viewer";
 import { PhoneViewer } from "./components/PhoneViewer";
+import { ConfirmPreview } from "./components/ConfirmPreview";
 import { splitSvg, svgDataUrl } from "./lib/svgBlocks";
 import { maskHome } from "./lib/home";
 import { useCatRpg } from "./hooks/useCatRpg";
@@ -570,7 +571,7 @@ const MessageItem = React.memo(function MessageItem({
           )}
           {m.content && (
             <ProgramLinkId.Provider value={m.program}>
-              <MessageMarkdown text={maskHome(stripThink(expanded && m.prompt ? m.prompt : m.content))} streaming={!!m.isStreaming} />
+              <MessageMarkdown text={maskHome(stripPetState(stripThink(expanded && m.prompt ? m.prompt : m.content)))} streaming={!!m.isStreaming} />
             </ProgramLinkId.Provider>
           )}
           {m.role === "user" && m.prompt && (
@@ -1193,7 +1194,7 @@ function ConfirmBanner({
           <span className="confirm-banner__warn">⚠ {confirm.dangerReason}</span>
         )}
       </div>
-      <pre className="confirm-banner__code">{confirm.code}</pre>
+      <ConfirmPreview code={confirm.code} figures={confirm.figures} />
       <div className="confirm-banner__actions">
         <button className="confirm-banner__deny" onClick={() => onResolve("deny")}>
           거부

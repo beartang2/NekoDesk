@@ -61,6 +61,7 @@ import { clearSessionRules, forgetAlwaysRule, remember, setAutoApprove } from ".
 import { getAllTools, getTool } from "./tool-registry";
 import { buildSkillIndex } from "./knowledge";
 import { COPY_LONG, COPY_MIN, SOURCE_CHARS, articleOf, checkSources, copiedPlaces, reviewInput, signature, urlKey } from "./news";
+import { FIGURE_GATE } from "./newsFigures";
 
 const A = "https://a.example.com/news/1";
 const B = "https://b.example.org/report";
@@ -99,6 +100,8 @@ const sent = (cmd: string) => h.invoked.filter((c) => c.cmd === cmd);
 const pass = { pass: true, fixes: [] };
 
 beforeEach(() => {
+  // 여기는 글만 올리는 길(폰, 그림 스위치가 꺼진 곳)을 본다. 그림 든 글(맥)은 newsFigures.test.ts
+  FIGURE_GATE.confirmShowsFigures = false;
   h.invoked.length = 0;
   h.review.mockReset();
   h.review.mockResolvedValue(pass);

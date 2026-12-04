@@ -107,13 +107,23 @@ beforeEach(() => {
   void forgetAlwaysRule("news.publish");
 });
 afterEach(() => {
-  FIGURE_GATE.confirmShowsFigures = false;
+  FIGURE_GATE.confirmShowsFigures = true;
 });
 
-describe("확인 창이 그림을 보여 주기 전(지금)", () => {
-  it("기본값은 닫힘이다 — 사용자가 그림을 못 본 채 공개하게 되지 않는다", () => {
-    expect(FIGURE_GATE.confirmShowsFigures).toBe(false);
-    expect(figuresOn()).toBe(false);
+it("스위치는 켜져 있다(사용자 결정 2026-12-04) — 맥에서만 열리고 폰은 닫힌 그대로다", () => {
+  expect(FIGURE_GATE.confirmShowsFigures).toBe(true);
+  expect(figuresOn(false)).toBe(true);
+  expect(figuresOn(true)).toBe(false);
+  expect(names().sort()).toEqual(["news.delete", "news.figure", "news.list", "news.publish"]);
+});
+
+describe("스위치가 꺼져 있을 때", () => {
+  beforeEach(() => {
+    FIGURE_GATE.confirmShowsFigures = false;
+  });
+
+  it("꺼지면 어디서도 안 열린다", () => {
+    expect(figuresOn(false)).toBe(false);
   });
 
   it("news.figure 가 모델에게 안 보이고, news.publish 설명도 지금까지와 같다", () => {
@@ -134,11 +144,34 @@ describe("확인 창이 그림을 보여 주기 전(지금)", () => {
     expect(sent("news_publish")).toHaveLength(0);
   });
 
-  it("그림 없는 글은 지금까지와 똑같이 올라간다(§12.11-14)", async () => {
-    await run([read, turn(["news.publish", article()])]);
+  it("그림 없는 글: 검토·올리기는 지금까지와 같고, 확인 창 앞에서 같은 글로 미리 확인을 거친다(그림 칸 없이)", async () => {
+    const order: string[] = [];
+    h.check = async () => { order.push("check"); return { names: {} }; };
+    turns = [read, turn(["news.publish", article()])];
+    const { runAgentLoop } = await import("./agent-loop");
+    for await (const ev of runAgentLoop("기사 써줘", [])) {
+      if (ev.type === "confirm_needed") { order.push("confirm"); ev.resolve("allow_once"); }
+    }
     expect(h.review.mock.calls[0]).toHaveLength(4);
-    expect(sent("news_check")).toHaveLength(0);
+    expect(order).toEqual(["check", "confirm"]);
+    expect(Object.keys(sent("news_check")[0].args)).toEqual(["article"]);
     expect(Object.keys(sent("news_publish")[0].args)).toEqual(["article"]);
+    expect(sent("news_check")[0].args["article"]).toEqual(sent("news_publish")[0].args["article"]); // 서명까지 붙은 같은 글
+  });
+
+  it("그림 없는 글: 미리 확인에서 서버가 거절하면(한도·주소 겹침·검사) 확인 창이 안 뜨고 까닭이 모델에게 간다", async () => {
+    h.check = async () => { throw new Error("오늘 올릴 수 있는 만큼 다 올렸다(429). 다시 시도하지 말고 사용자에게 그렇게 알려."); };
+    const events = await run([read, turn(["news.publish", article()])]);
+    expect(events.some((e) => e.type === "confirm_needed")).toBe(false);
+    expect(steps(events, "news.publish")[0].summary).toContain("429");
+    expect(sent("news_publish")).toHaveLength(0);
+  });
+
+  it("그림 없는 글: 서버 문제로 미리 확인을 못 했으면(Rust 가 skipped 로 답한다) 막지 않고 확인 창으로 간다", async () => {
+    h.check = async () => ({ skipped: true });
+    const events = await run([read, turn(["news.publish", article()])]);
+    expect(events.some((e) => e.type === "confirm_needed")).toBe(true);
+    expect(sent("news_publish")).toHaveLength(1);
   });
 
   it("폰에서는 확인 창이 그림을 보여 줘도 닫혀 있다(1단계는 맥만)", () => {
@@ -273,10 +306,19 @@ describe("그림 기능이 열렸을 때", () => {
     expect(sent("news_publish")).toHaveLength(0);
   });
 
+  it("굽지 못한 까닭이 도구 오류에 남는다(바이트는 없다)", async () => {
+    h.bake.mockResolvedValueOnce("캔버스 오류(SecurityError)");
+    const events = await run([read, turn(figure("thumbnail", THUMB))]);
+    const s = steps(events, "news.figure")[0];
+    expect(s.status).toBe("error");
+    expect(s.summary).toContain("굽지 못했다");
+    expect(s.summary).toContain("까닭: 캔버스 오류(SecurityError)");
+  });
+
   it("너무 큰 그림은 받지 않는다", async () => {
     h.bake.mockResolvedValue(`data:image/png;base64,${"A".repeat(2_100_000)}`);
     const events = await run([read, turn(figure("thumbnail", THUMB))]);
-    expect(steps(events, "news.figure")[0].summary).toContain("너무 크다");
+    expect(steps(events, "news.figure")[0].summary).toMatch(/너무 크다\(\d+KB, 상한 1465KB\)/);
   });
 });
 

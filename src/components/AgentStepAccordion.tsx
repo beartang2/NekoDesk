@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { maskHome } from "../lib/home";
+import { stripPetState } from "../lib/replyTags";
 import {
   Activity,
   BookOpen,
@@ -252,11 +253,13 @@ function AgentStepItem({ step, isOpen, onToggle, showThought }: StepProps) {
   const allParams = Object.entries(step.params ?? {});
   const paramEntries =
     allParams.length === 1 && formatValue(allParams[0][1]).split("\n")[0].trim() === summary ? [] : allParams;
+  // 네코 프로필의 감정 태그 줄을 따라 도구 앞 말에도 태그가 붙을 수 있다 — 감정은 마지막 답만 읽는다
+  const thought = stripPetState(step.thought ?? "").trim();
 
   return (
     <div className={`step-item step-item--${step.status} ${isOpen ? "step-item--open" : ""}`}>
       {/* 최종 답변 스텝의 생각은 바로 아래 말풍선과 같은 말이라 빼둔다. */}
-      {showThought && step.thought && step.tool !== "none" && <p className="step-thought">{maskHome(step.thought)}</p>}
+      {showThought && thought && step.tool !== "none" && <p className="step-thought">{maskHome(thought)}</p>}
 
       <button
         ref={rowRef}

@@ -26,6 +26,7 @@ vi.mock("../agent/agent-loop", () => ({
 
 import { useAgentPool } from "./useAgentLoop";
 import { useMessageStore } from "../stores/messageStore";
+import { useNekoSessions } from "../neko/director/stores";
 
 const step = (id: number): AgentStep => ({
   id, thought: "", tool: "todo.list", params: {}, result: null, summary: "할 일 없음", status: "done",
@@ -62,6 +63,23 @@ describe("대화 기록", () => {
       [],
       [{ role: "user", content: "첫 질문" }, { role: "assistant", content: "첫 답" }],
     ]);
+  });
+});
+
+describe("감정 태그", () => {
+  it("채팅 답의 감정은 네코 표정으로 가고(꼴이 흐트러져도), 화면·저장 글에선 빠진다", async () => {
+    const dispatch = vi.spyOn(useNekoSessions.getState(), "dispatch");
+    const answer = "다 했어\n\n[[pet_state: Proud]";
+    scripts.push(async function* () {
+      yield { type: "streaming_token", token: answer };
+      yield { type: "done", answer, steps: [] };
+    });
+    const { result } = renderHook(() => useAgentPool());
+    await act(async () => { await result.current.sendMessage("s", "해 줘"); });
+    expect(dispatch).toHaveBeenCalledWith("s", { type: "done", petState: "proud" });
+    expect(shown()).toEqual([["user", "해 줘"], ["assistant", "다 했어"]]);
+    expect(save).toHaveBeenCalledWith("s", "assistant", "다 했어", undefined, expect.any(String));
+    dispatch.mockRestore();
   });
 });
 

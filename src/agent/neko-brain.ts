@@ -4,7 +4,8 @@ import { followState } from "../neko/presence";
 import { budgetBlockReason } from "../stores/claudeBudget";
 import { isClaudeActive, nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { foldLog } from "./heart-fold";
-import { DEFAULT_CHAT_SYSTEM_PROMPT, fetchCompletionMessage } from "./llm-client";
+import { fetchCompletionMessage } from "./llm-client";
+import { nekoPersona } from "./neko-persona";
 import { loadTidyLog, type TidyMerge } from "./memory-tidy";
 import { clipLine, LINE_ASK } from "./neko-heart";
 import { leaksFact, loadMind, type MindNote, type NekoMind } from "./neko-mind";
@@ -241,8 +242,7 @@ export async function groupBrain(signal?: AbortSignal, o: { first?: boolean } = 
   await settingsApi.set(DAY_KEY, day).catch(() => {});
   const memories = await memoryApi.list().catch((): Memory[] => []);
   const name = nekoNameOf(useSettingsStore.getState());
-  const persona = useSettingsStore.getState().systemPrompt?.trim() ?? "";
-  const me = persona && persona !== DEFAULT_CHAT_SYSTEM_PROMPT.trim() ? persona : "";
+  const me = nekoPersona();
   const material = [
     `## 탐구 주제(갈래 — 알아본 횟수, 마지막 날)\n${mind.topics.map((t) => `- ${t.topic}${t.field ? ` [${t.field}]` : ""} — ${t.at.length}번, ${md([...t.at].sort().pop()!)}`).join("\n")}`,
     mind.notes.length ? `## 노트(번호)\n${mind.notes.map((n, i) => `${i + 1}. ${n.at.slice(0, 10)} ${KIND_NAME[n.kind]}: ${n.text}`).join("\n")}` : "",

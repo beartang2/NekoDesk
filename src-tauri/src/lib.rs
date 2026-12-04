@@ -1243,13 +1243,14 @@ mod commands {
     /// `figures`: 검증을 넘은 글이 가리킨 그림(없으면 글만). 그림 이름은 http::news 가 받은 바이트로 만든다
     #[tauri::command]
     pub async fn news_publish(article: serde_json::Value, figures: Option<crate::http::news::Figures>) -> Result<serde_json::Value, AppError> {
-        crate::http::news::publish(article, figures).await
+        // 실패는 까닭을 로그에도 남긴다(NekoDesk.log, 배포판도 — 토큰·사이트 주소·그림 바이트 없이, http::news::log_failure)
+        crate::http::news::publish(article, figures).await.inspect_err(|e| crate::http::news::log_failure("뉴스 올리기 실패", e))
     }
 
-    /// 그림 든 글을 올리기 전에 서버에 미리 확인한다(확인 창 앞, 글은 안 생긴다 — docs/neko-news.md §12.8)
+    /// 글을 올리기 전에 서버에 미리 확인한다(확인 창 앞, 글은 안 생긴다 — docs/neko-news.md §12.8). 그림 없는 글도 보낸다
     #[tauri::command]
-    pub async fn news_check(article: serde_json::Value, figures: crate::http::news::Figures) -> Result<serde_json::Value, AppError> {
-        crate::http::news::check(article, figures).await
+    pub async fn news_check(article: serde_json::Value, figures: Option<crate::http::news::Figures>) -> Result<serde_json::Value, AppError> {
+        crate::http::news::check(article, figures).await.inspect_err(|e| crate::http::news::log_failure("뉴스 미리 확인 실패", e))
     }
 
     #[tauri::command]
