@@ -313,7 +313,7 @@ export async function vetNews(p: Record<string, unknown>, pages: ReadPages, revi
   const signed = { ...article, body: article.body.trimEnd() + signOff() };
   // 그림이 있으면 확인 창 앞에서 서버에 미리 확인한다(?dry=1, http/news.rs 의 news_check — §12.8). 서버가 받는다고 한 글만 사용자에게
   // 보인다. 못 넘으면 던져 모델에게 돌아간다(검토 횟수에는 안 든다). 그림 없는 글은 미리 확인 없이 지금까지처럼 간다 —
-  // 사이트의 미리 확인이 하루 한도·멱등 키를 어떻게 다루는지 답을 받기 전이라, 잘 돌던 길은 건드리지 않는다
+  // 사이트 답(2026-12-04)으로는 보내도 되지만(저장도 하루 한도도 안 쓴다) 그림 없는 글에도 보낼지는 아직 안 정했다(docs/neko-news.md §12.8)
   const payload = payloadOf(picked);
   if (payload) payload.names = (await invoke<{ names?: Record<string, string> } | null>("news_check", { article: signed, figures: payload }))?.names ?? {};
   if (figures) figures.vetted = payload;

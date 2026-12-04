@@ -114,16 +114,23 @@ describe("크기와 글자(§12.2)", () => {
 describe("앱이 맞추는 것(§12.2)", () => {
   it("글꼴·크기·바탕은 앱이 정한다 — 모델 것은 남지 않는다", () => {
     const { svg, w, h } = passed(`<svg viewBox="0 0 1200 600" width="50" height="50" version="1.1" xmlns:xlink="http://www.w3.org/1999/xlink"><text x="10" y="50">가</text></svg>`);
-    expect([w, h]).toEqual([1200, 600]);
+    expect([w, h]).toEqual([FIGURE.bodyBake, 800]); // 좌표계는 1200×600, 굽는 크기만 크다
     const root = new DOMParser().parseFromString(svg, "image/svg+xml").documentElement;
-    expect(root.getAttribute("width")).toBe("1200");
-    expect(root.getAttribute("height")).toBe("600");
+    expect(root.getAttribute("width")).toBe("1600");
+    expect(root.getAttribute("height")).toBe("800");
+    expect(root.getAttribute("viewBox")).toBe("0 0 1200 600");
     expect(root.getAttribute("font-family")).toBe(FIGURE.font);
     expect(root.getAttribute("font-size")).toBe("36"); // 크기를 안 적은 글자도 하한으로
     expect(root.hasAttribute("version")).toBe(false);
     expect(svg).not.toContain("xlink");
     const bg = root.firstElementChild!;
     expect([bg.localName, bg.getAttribute("width"), bg.getAttribute("height"), bg.getAttribute("fill")]).toEqual(["rect", "1200", "600", FIGURE.background]);
+  });
+
+  it("썸네일은 1200×630 그대로 굽고, 본문 그림의 세로는 가로와 같은 비율로 커진다", () => {
+    const thumb = passed(`<svg viewBox="0 0 1200 630"/>`, "thumbnail");
+    expect([thumb.w, thumb.h]).toEqual([1200, 630]);
+    expect([FIGURE.bodyMin, 500, FIGURE.bodyMax].map((hgt) => passed(`<svg viewBox="0 0 1200 ${hgt}"/>`).h)).toEqual([533, 667, 2000]);
   });
 
   it("주석·title·desc 는 떼고 굽는다", () => {

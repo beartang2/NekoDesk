@@ -90,15 +90,16 @@ export async function drawFigure(p: Record<string, unknown>, bake = bakeFigure):
 }
 
 export function summarizeFigure(r: unknown): string {
-  const o = (r ?? {}) as { n?: number; kind?: FigureKind; width?: number; height?: number };
+  // 굽는 픽셀 크기는 요약에 안 적는다 — 본문 그림은 좌표계(가로 1200)보다 크게 구워 모델이 좌표를 헷갈린다
+  const o = (r ?? {}) as { n?: number; kind?: FigureKind };
   const how = o.kind === "thumbnail"
     ? `news.publish 의 thumbnail 에 ${o.n} 을 준다`
     : `본문에서 앞뒤를 빈 줄로 띄운 한 줄 ![그림 설명](#${o.n}) 로 가리킨다`;
-  return `그림 ${o.n} 을 구웠다(${kindName(o.kind ?? "body")}, ${o.width}×${o.height}). ${how}. 구운 모습을 보고 글자가 넘치거나 겹치면 고쳐서 다시 굽는다(새 번호).`;
+  return `그림 ${o.n} 을 구웠다(${kindName(o.kind ?? "body")}). ${how}. 구운 모습을 보고 글자가 넘치거나 겹치면 고쳐서 다시 굽는다(새 번호).`;
 }
 
-/** 그림만 있는 줄: `![그림 설명](#번호)` */
-const FIGURE_LINE = /^!\[([^\]\n]*)\]\(#(\d+)\)$/;
+/** 그림만 있는 줄: `![그림 설명](#번호)`. 확인 창도 같은 식으로 그림 자리를 찾는다 */
+export const FIGURE_LINE = /^!\[([^\]\n]*)\]\(#(\d+)\)$/;
 /** 이미지 문법(각주 `[^n]` 앞의 ! 는 아니다) */
 const IMAGE = /!\[(?!\^)[^\]\n]*\]\(/;
 

@@ -20,7 +20,7 @@ import { buildSkillIndex, readKnowledge } from "./knowledge";
 import { noteCreated, saveMemory, type SaveResult } from "./memory-merge";
 import { claudeWebSearch } from "./llm-transport";
 import { sendNews, summarizeList, summarizePublish } from "./news";
-import { drawFigure, figuresOn, summarizeFigure } from "./newsFigures";
+import { FIGURE_GATE, drawFigure, figuresOn, summarizeFigure } from "./newsFigures";
 import { FIGURE } from "../lib/newsFigure";
 import { dayWithRel, nowInZone, timeZone } from "../lib/time";
 import { selfStateText } from "../neko/selfState";
@@ -625,7 +625,10 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
       if (p["__approved"] !== true) throw new Error("news.delete 는 사용자 확인을 거쳐야 해.");
       return invoke("news_delete", { id: String(p["id"] ?? "") });
     },
-    summarize: () => "내렸다. 사이트에서 사라지기까지 1~2분 걸린다.",
+    // 본문 그림은 글을 내려도 사이트에 남는다(이름이 그림 내용으로 정해져 다른 글도 쓸 수 있다 — 사이트 답 2026-12-04). 그림 든 글이 생긴 뒤에만 알린다
+    summarize: () =>
+      "내렸다. 사이트에서 사라지기까지 1~2분 걸린다." +
+      (FIGURE_GATE.confirmShowsFigures ? " 본문에 그림이 있던 글이면 글과 썸네일은 지워지지만 본문 그림 파일은 사이트에 남아, 그림 주소를 직접 열면 열린다 — 사용자에게 그렇게 알려." : ""),
   },
 
   // 네코 프로필 스스로 고치기(agent/neko-persona): 승인은 루프가 붙인다(늘 묻는다). 승인 없이 불리면 안 바꾼다

@@ -12,13 +12,18 @@ import { svgDataUrl } from "./svgBlocks";
 export type FigureKind = "thumbnail" | "body";
 
 export const FIGURE = {
-  /** 좌표계 가로이자 구운 그림의 가로 픽셀 */
+  /** 좌표계 가로이자 썸네일의 가로 픽셀 */
   width: 1200,
+  /**
+   * 본문 그림을 굽는 가로 픽셀. 좌표계(1200)와 글자 하한은 그대로 두고 굽는 크기만 키운다 — 사이트 본문 폭이 936px 까지라
+   * 고해상도(2배) 화면에서 1200 은 1.56배로 늘어나 흐리다(사이트 답 2026-12-04: 1600 이면 선명하다). 썸네일은 사이트 권장 1200×630 그대로
+   */
+  bodyBake: 1600,
   /** 썸네일 세로(사이트 권장 1200×630 — 서버는 자르거나 줄이지 않는다) */
   thumbHeight: 630,
   bodyMin: 400,
   bodyMax: 1500,
-  /** 가로 1200 기준 최소 글자 크기. 본문 그림은 폰 본문 폭에서, 썸네일은 목록에서 작게 보인다(사이트 실제 폭을 알면 고친다) */
+  /** 좌표계(가로 1200) 기준 최소 글자 크기. 본문 그림 36 은 폰 본문 폭(358px)에서 11px 쯤이다. 썸네일은 목록(168×100, 폰 96×58)에서 어차피 안 읽혀 그림이 내용을 알려야 한다 */
   minFont: { thumbnail: 64, body: 36 },
   svgMax: 60_000,
   elements: 1500,
@@ -59,7 +64,7 @@ export type FigureCheck =
 const numbers = (v: string) => v.trim().split(/[\s,]+/).map(Number);
 
 /**
- * 모델이 적은 SVG 를 검사한다. 넘으면 앱이 맞춘 SVG(크기·글꼴·바탕)와 그림에 든 글자를 준다 — 글자는 검토에 싣는다(§12.6).
+ * 모델이 적은 SVG 를 검사한다. 넘으면 앱이 맞춘 SVG(크기·글꼴·바탕)와 굽는 픽셀 크기(w·h), 그림에 든 글자를 준다 — 글자는 검토에 싣는다(§12.6).
  * 못 넘으면 걸린 요소·속성 이름을 고칠 곳으로 준다. 모델 호출이 없는 검사다.
  */
 export function checkFigure(source: string, kind: FigureKind): FigureCheck {
@@ -127,9 +132,11 @@ export function checkFigure(source: string, kind: FigureKind): FigureCheck {
     .map((t) => (t.textContent ?? "").replace(/\s+/g, " ").trim())
     .filter(Boolean);
 
-  // 크기·글꼴·바탕은 앱이 정한다
-  root.setAttribute("width", String(FIGURE.width));
-  root.setAttribute("height", String(h));
+  // 크기·글꼴·바탕은 앱이 정한다. 굽는 픽셀 크기는 좌표계와 따로다(본문 그림은 더 크게 굽는다)
+  const w = kind === "thumbnail" ? FIGURE.width : FIGURE.bodyBake;
+  const px = Math.round((h * w) / FIGURE.width);
+  root.setAttribute("width", String(w));
+  root.setAttribute("height", String(px));
   root.setAttribute("viewBox", `0 0 ${FIGURE.width} ${h}`);
   root.setAttribute("font-family", FIGURE.font);
   if (!root.hasAttribute("font-size")) root.setAttribute("font-size", String(minFont));
@@ -138,7 +145,7 @@ export function checkFigure(source: string, kind: FigureKind): FigureCheck {
   bg.setAttribute("height", String(h));
   bg.setAttribute("fill", FIGURE.background);
   root.insertBefore(bg, root.firstChild);
-  return { ok: true, svg: new XMLSerializer().serializeToString(root), w: FIGURE.width, h, text };
+  return { ok: true, svg: new XMLSerializer().serializeToString(root), w, h: px, text };
 }
 
 /** PNG data 주소가 담은 바이트 수 */

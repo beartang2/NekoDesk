@@ -230,42 +230,44 @@ fn with_figures(article: &Value, baked: &Baked, names: &BTreeMap<u32, String>) -
     Ok(out)
 }
 
-/// 서버가 그림 이름이 틀렸다고 했는가(사이트 규칙: `422 bad_image`, 오류 글에 맞는 이름이 나온다).
-/// 가정(사이트 답 전): `code` 칸이든 오류 글이든 본문 어딘가에 `bad_image` 가 적혀 있다
+/// 서버가 그림을 받지 않았는가(`422 bad_image` — 이름이 내용과 다르거나, 형식·크기·비율이 규칙 밖이거나, 그림이 빠졌다).
+/// `code` 칸이든 오류 글이든 본문 어딘가에 `bad_image` 가 적혀 있으면 그렇게 본다 — 놓치면 모델에게 글을 고치라고 하게 된다
 fn is_bad_image(status: u16, body: &Value) -> bool {
     status == 422 && body.to_string().contains("bad_image")
 }
 
-/// 서버가 알려 준 맞는 이름으로 고친다. 같은 바이트면 해시(앞 16자)가 같으니 그것으로 짝을 짓고(크기·확장자만 다른 경우),
-/// 해시가 다르면 그림이 한 장일 때만 그 이름을 받는다. 짝을 못 지으면 None — 고쳐 보내지 않는다
-fn fix_names(names: &BTreeMap<u32, String>, body: &Value) -> Option<BTreeMap<u32, String>> {
-    let text = body.to_string();
-    let said: Vec<&str> = name_pattern().find_iter(&text).map(|m| m.as_str()).filter(|s| !names.values().any(|n| n == s)).collect();
-    let hash = |s: &str| name_pattern().captures(s).map(|c| c[1].to_owned());
+/// 서버가 알려 준 맞는 이름으로 고친다(사이트 답 2026-12-04). 맞는 이름은 따로 칸이 아니라 `errors` 의 문장 안에만 있다:
+/// `images[<보낸 images 의 순서>]: … 이 그림의 이름은 /news-images/… 입니다`. 형식·크기·비율·빠진 그림의 bad_image 에는 이름이 없다.
+/// 보낸 순서로 짝을 짓고 이름 꼴일 때만 받는다. 하나도 못 읽으면 None — 고쳐 보내지 않는다.
+/// 앱이 이름을 스스로 만들므로 이 길은 안전망이다(문장이 바뀌어 못 읽으면 멈출 뿐이다)
+fn fix_names(names: &BTreeMap<u32, String>, sent: &Value, body: &Value) -> Option<BTreeMap<u32, String>> {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let said = RE.get_or_init(|| regex::Regex::new(r"images\[(\d+)\]: .*?이 그림의 이름은 (/news-images/\S+) 입니다").expect("bad_image 정규식"));
     let mut fixed = names.clone();
-    for (n, name) in names {
-        if let Some(right) = said.iter().find(|s| hash(s) == hash(name)) {
-            fixed.insert(*n, (*right).to_owned());
+    for line in body.get("errors").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+        let Some(c) = said.captures(line) else { continue };
+        let right = &c[2];
+        let old = c[1].parse::<usize>().ok().and_then(|i| sent.get("images")?.get(i)?.get("path")?.as_str());
+        let n = old.and_then(|o| names.iter().find(|(_, name)| name.as_str() == o).map(|(n, _)| *n));
+        if let (Some(n), true) = (n, name_pattern().find(right).is_some_and(|m| m.as_str() == right)) {
+            fixed.insert(n, right.to_owned());
         }
-    }
-    if fixed == *names && names.len() == 1 && said.len() == 1 {
-        fixed.insert(*names.keys().next()?, said[0].to_owned());
     }
     (fixed != *names).then_some(fixed)
 }
 
-/// 미리 확인 응답에 우리가 보낸 그림이 있는가.
-/// 가정(사이트 답 전): 응답의 `images` 안 어딘가에 우리가 보낸 주소가 글자 그대로 있고, 썸네일을 보냈으면 `thumbnail` 이 비어 있지 않다.
-/// 칸이 없거나 다르면 서버가 그림을 받았는지 알 수 없으니 멈춘다(올리지 않는다)
+/// 미리 확인 응답이 맞는가(사이트 답 2026-12-04): `dry` 가 true 이고, 썸네일을 보냈으면 `thumbnail` 이 비어 있지 않다.
+/// `images` 는 보지 않는다 — 이번에 새로 올라갈 본문 그림만 들어 있어, 이미 올라가 있는 같은 그림은 빠진다
+/// (다시 올리는 글이 멈추면 안 된다. 이름이 틀리면 서버가 bad_image 로 막는다). 어긋나면 멈춘다(올리지 않는다)
 fn dry_accepts(reply: &Value, sent: &Value) -> bool {
-    let paths = sent.get("images").and_then(Value::as_array).map(|a| a.iter().filter_map(|i| i.get("path").and_then(Value::as_str)).collect::<Vec<_>>()).unwrap_or_default();
-    let listed = reply.get("images").map(Value::to_string).unwrap_or_default();
     let thumb_ok = sent.get("thumbnail").is_none() || reply.get("thumbnail").is_some_and(|t| !t.is_null() && t != &json!(""));
-    paths.iter().all(|p| listed.contains(p)) && thumb_ok
+    reply.get("dry") == Some(&Value::Bool(true)) && thumb_ok
 }
 
 /// 그림 든 글을 올리기 전에 서버에 미리 확인한다(`POST /api/news?dry=1`, 사이트 규칙의 순서 — docs/neko-news.md §12.8).
-/// 글은 생기지 않는다. 그래서 멱등 키를 싣지 않고, 실패해도 "올라갔는지 모른다"를 붙이지 않는다.
+/// 서버는 아무것도 저장하지 않고 하루 한도도 쓰지 않는다(이미 다 올린 날에는 여기서 429 가 온다 — 확인 창 전에 안다).
+/// 그래서 멱등 키를 싣지 않고(없어도 된다), 실패해도 "올라갔는지 모른다"를 붙이지 않는다. 응답의 id·url·thumbnail 주소는
+/// 키가 없으면 실제 올릴 때와 다르다 — 앱은 그 값을 쓰지 않는다(본문 그림 이름은 그림 내용으로 정해져 늘 같다).
 /// 사용자가 켜는 시험 모드가 아니다 — 화면 쪽 루프가 확인 창 앞에서 늘 부르고, 넘어도 올라가지 않는다.
 /// 넘으면 이번 글의 그림 이름(번호 → 주소)을 돌려준다. 실제 올리기가 같은 이름을 쓴다
 pub async fn check(article: Value, figures: Figures) -> Result<Value, AppError> {
@@ -281,24 +283,24 @@ fn dry_request(url: &str, token: &str, body: &Value) -> reqwest::RequestBuilder 
 }
 
 /// 미리 확인을 보낸다. 5xx·연결 실패면 한 번 더(with_retry). 이름이 틀렸다고 하면(`bad_image`) 서버가 알려 준 이름으로 고쳐
-/// 한 번만 더 보낸다 — 모델을 거치지 않는다. 또 틀리거나 맞는 이름을 못 읽으면 앱 쪽 문제로 멈춘다
+/// 한 번만 더 보낸다 — 모델을 거치지 않는다. 또 틀리거나 이름이 없는 bad_image(형식·크기·비율·빠진 그림)면 앱 쪽 문제로 멈춘다.
+/// 그 밖의 422(본문의 규칙 밖 그림 주소 등)는 고쳐 보내지 않고 오류 글을 그대로 돌려준다
 async fn check_with<F, Fut>(article: &Value, baked: &Baked, mut send: F, wait: Duration) -> Result<BTreeMap<u32, String>, AppError>
 where
     F: FnMut(&Value) -> Fut,
     Fut: Future<Output = Result<Reply, AppError>>,
 {
-    const NAMES: &str = "그림 이름을 서버와 맞추지 못했다(bad_image). 앱 쪽 문제다 — 글을 고쳐 다시 올리지 말고 사용자에게 알려.";
     let mut names = names_of(baked)?;
     let mut body = with_figures(article, baked, &names)?;
     let mut reply = with_retry(|| send(&body), wait).await?;
     if is_bad_image(reply.status, &reply.body) {
-        names = fix_names(&names, &reply.body).ok_or_else(|| AppError::msg(NAMES))?;
+        names = fix_names(&names, &body, &reply.body).ok_or_else(|| status_error(reply.status, &reply.body, ""))?;
         body = with_figures(article, baked, &names)?;
         reply = with_retry(|| send(&body), wait).await?;
     }
     match reply.status {
         200 | 201 if dry_accepts(&reply.body, &body) => Ok(names),
-        200 | 201 => Err(AppError::msg("서버의 미리 확인 응답에 보낸 그림이 없다. 서버가 그림을 받았는지 알 수 없어 올리지 않았다 — 다시 올리지 말고, 사용자에게 사이트 쪽을 확인해 달라고 해.")),
+        200 | 201 => Err(AppError::msg("서버의 미리 확인 응답이 약속한 모양이 아니다. 서버가 그림을 받았는지 알 수 없어 올리지 않았다 — 다시 올리지 말고, 사용자에게 사이트 쪽을 확인해 달라고 해.")),
         s => Err(status_error(s, &reply.body, "")),
     }
 }
@@ -422,8 +424,10 @@ async fn pause(wait: Duration) {
 /// 중복·처리 중은 실패가 아니라 "이미 올라갔거나 올라가는 중"일 수 있어, 고쳐서 다시 올리면 두 편이 된다
 fn status_error(status: u16, body: &Value, token: &str) -> AppError {
     if is_bad_image(status, body) {
-        // 실제 올리기에서는 고쳐 다시 보내지 않는다 — 같은 키에 다른 본문이 된다. 미리 확인(check_with)은 한 번 고친 뒤에 여기 온다
-        return AppError::msg("그림 이름을 서버와 맞추지 못했다(bad_image). 앱 쪽 문제다 — 글을 고쳐 다시 올리지 말고 사용자에게 알려.");
+        // 실제 올리기에서는 고쳐 다시 보내지 않는다 — 같은 키에 다른 본문이 된다. 미리 확인(check_with)은 한 번 고친 뒤나
+        // 이름이 없을 때 여기 온다. 그림은 앱이 굽고 이름 짓는다 — 모델이 글을 고쳐서 풀 일이 아니다. 서버가 든 까닭은 사용자가 보게 싣는다
+        let errors = body.get("errors").unwrap_or(&Value::Null);
+        return AppError::msg(hide(&format!("서버가 그림을 받지 않았다(bad_image): {errors} 앱 쪽 문제다 — 글을 고쳐 다시 올리지 말고 사용자에게 알려."), token));
     }
     let msg = match (code_of(body), status) {
         ("in_progress", _) => "같은 요청을 서버가 아직 처리 중이다(in_progress) — 올라가는 중일 수 있다. 다시 올리지 말고, 1~2분 뒤 news.list 로 올라갔는지 확인해.".to_owned(),
@@ -437,7 +441,7 @@ fn status_error(status: u16, body: &Value, token: &str) -> AppError {
         // code 없는 409: 같은 slug 의 글이 이미 있거나, 같은 멱등 키의 앞 요청을 서버가 아직 처리 중이다(§2)
         (_, 409) => "같은 주소의 글이 이미 있거나, 앞서 보낸 같은 요청을 서버가 아직 처리 중이다(409). news.list 로 이미 올라갔는지 먼저 확인하고, 없을 때만 다른 slug 로 다시 올려.".to_owned(),
         (_, 413) => "글이 너무 크다(413). 본문을 줄여 다시 올려.".to_owned(),
-        (_, 429) => "오늘 올릴 수 있는 만큼 다 올렸다(429). 다시 시도하지 마.".to_owned(),
+        (_, 429) => "오늘 올릴 수 있는 만큼 다 올렸다(429). 다시 시도하지 말고 사용자에게 그렇게 알려.".to_owned(),
         (_, 401) => "서버가 뉴스 토큰을 받지 않았다(401). 다시 시도하지 말고, 사용자에게 설정의 뉴스 토큰을 확인해 달라고 해.".to_owned(),
         (_, 403) => "서버가 거절했다(403). 내리기는 네가 쓴 글(글쓴이가 네 이름)만 된다. 다시 시도하지 마.".to_owned(),
         (_, 404) => "그런 글이 없다(404). news.list 로 id 를 확인해.".to_owned(),
@@ -607,7 +611,7 @@ mod tests {
         let e = status_error(422, &body, SECRET).to_string();
         assert!(e.contains("title: 5~80자") && e.contains("422"));
         assert!(!e.contains(SECRET));
-        assert!(status_error(429, &Value::Null, SECRET).to_string().contains("다시 시도하지 마"));
+        assert!(status_error(429, &Value::Null, SECRET).to_string().contains("다시 시도하지 말고"));
         assert!(status_error(401, &Value::Null, SECRET).to_string().contains("토큰을 확인"));
         assert!(status_error(409, &Value::Null, SECRET).to_string().contains("slug"));
         assert!(status_error(413, &Value::Null, SECRET).to_string().contains("줄여"));
@@ -750,74 +754,80 @@ mod tests {
         assert!(checked_names(&BTreeMap::new(), &baked).is_none());
     }
 
-    /// 미리 확인: 서버가 보낸 그림을 받았다고 답해야 넘는다. 5xx 는 한 번 더, 그 밖의 실패는 그대로 돌려준다
+    /// 미리 확인: 서버가 미리 확인으로 답해야 넘는다(사이트 답 2026-12-04). 5xx 는 한 번 더, 그 밖의 실패는 그대로 돌려준다
     #[test]
-    fn dry_run_passes_only_when_the_server_lists_our_figures() {
-        let f = figures(Some(png(1200, 630, 9)), vec![(2, png(1200, 600, 0))]);
+    fn dry_run_passes_when_the_server_answers_as_a_dry_run() {
+        let f = figures(Some(png(1200, 630, 9)), vec![(2, png(1600, 800, 0))]);
         let article = draft("![설명](#2)");
-        let ok = || reply(200, json!({ "ok": true, "images": [NAME], "thumbnail": "/news-images/thumb-1.png" }));
+        let name = sent_name(&f, 2);
+        let answer = |images: Value| json!({ "ok": true, "dry": true, "id": "x", "url": "/news/x", "file": "x.md", "images": images, "thumbnail": "/news-images/thumb-1.png" });
+        let ok = || reply(200, answer(json!([name])));
         let (r, sent) = run_check(&article, &f, vec![ok()]);
-        assert_eq!(r.unwrap(), BTreeMap::from([(2, NAME.to_owned())]));
+        assert_eq!(r.unwrap(), BTreeMap::from([(2, name.clone())]));
         assert_eq!(sent.len(), 1);
-        assert_eq!(sent[0]["images"][0]["path"], NAME);
-        // images 가 객체 목록이어도 주소가 글자 그대로 있으면 된다
-        let (r, _) = run_check(&article, &f, vec![reply(201, json!({ "images": [{ "path": NAME, "url": "x" }], "thumbnail": { "path": "t" } }))]);
-        assert!(r.is_ok());
-        // 칸이 없거나 그림이 빠져 있으면 멈춘다
-        for body in [json!({ "ok": true }), json!({ "images": [], "thumbnail": "t" }), json!({ "images": [NAME] }), json!({ "images": [NAME], "thumbnail": null }), Value::Null] {
+        assert_eq!(sent[0]["images"][0]["path"], name.as_str());
+        // 이미 올라가 있는 그림은 images 에서 빠진다 — 그래도 넘는다(같은 그림을 다시 올리는 글이 멈추면 안 된다)
+        let (r, _) = run_check(&article, &f, vec![reply(200, answer(json!([])))]);
+        assert_eq!(r.unwrap()[&2], name);
+        // 미리 확인으로 답하지 않았거나 썸네일 주소가 없으면 멈춘다
+        for body in [json!({ "ok": true }), json!({ "ok": true, "images": [name], "thumbnail": "t" }), json!({ "dry": true, "images": [name] }), json!({ "dry": true, "thumbnail": null }), Value::Null] {
             let (r, sent) = run_check(&article, &f, vec![reply(200, body)]);
-            assert!(r.unwrap_err().to_string().contains("미리 확인 응답에 보낸 그림이 없다"));
+            assert!(r.unwrap_err().to_string().contains("미리 확인 응답이 약속한 모양이 아니다"));
             assert_eq!(sent.len(), 1);
         }
+        // 썸네일을 안 보냈으면 thumbnail 이 null 이어도 된다
+        let (r, _) = run_check(&article, &figures(None, vec![(2, png(1600, 800, 0))]), vec![reply(200, json!({ "dry": true, "images": [], "thumbnail": null }))]);
+        assert!(r.is_ok());
         // 5xx·연결 실패는 한 번 더. 또 실패해도 "올라갔는지 모른다"는 없다(글이 안 생기는 요청)
         let (r, sent) = run_check(&article, &f, vec![reply(503, Value::Null), ok()]);
         assert_eq!((r.is_ok(), sent.len()), (true, 2));
         let (r, sent) = run_check(&article, &f, vec![Err(AppError::msg("연결 실패")), reply(502, Value::Null)]);
         let e = r.unwrap_err().to_string();
         assert!(!e.contains("올라갔는지") && sent.len() == 2, "{e}");
-        // 서버 검사(422)·한도(429)·인증(401)은 다시 보내지 않고 그대로
-        let (r, sent) = run_check(&article, &f, vec![reply(422, json!({ "errors": ["slug 가 이미 있다"] }))]);
-        assert!(r.unwrap_err().to_string().contains("slug 가 이미 있다") && sent.len() == 1);
+        // 서버 검사(422 invalid — 본문의 규칙 밖 그림 주소 등)는 고쳐 다시 보내지 않고 오류 글을 그대로
+        let (r, sent) = run_check(&article, &f, vec![reply(422, json!({ "code": "invalid", "errors": ["body: 그림 주소가 규칙에 안 맞습니다"] }))]);
+        assert!(r.unwrap_err().to_string().contains("그림 주소가 규칙에 안 맞습니다") && sent.len() == 1);
+        // 하루 한도(429 — 미리 확인도 이미 다 올린 날에는 거절한다: 확인 창 전에 안다)·인증(401)은 다시 보내지 않는다
         for s in [401, 429] {
-            let (r, sent) = run_check(&article, &f, vec![reply(s, Value::Null)]);
-            assert!(r.unwrap_err().to_string().contains("다시 시도하지") && sent.len() == 1);
+            let (r, sent) = run_check(&article, &f, vec![reply(s, json!({ "code": "daily_limit" }))]);
+            assert!(r.unwrap_err().to_string().contains("다시 시도하지 말고") && sent.len() == 1);
         }
     }
 
-    /// bad_image: 서버가 알려 준 이름으로 한 번만 고쳐 다시 보낸다(모델을 안 거친다). 또 틀리면 멈춘다
+    /// bad_image: 서버가 문장으로 알려 준 이름으로 한 번만 고쳐 다시 보낸다(모델을 안 거친다). 이름이 없거나 또 틀리면 멈춘다
     #[test]
     fn bad_image_is_fixed_once_without_the_model() {
         let f = figures(None, vec![(2, png(1200, 600, 0))]);
         let article = draft("![설명](#2)");
-        let right = "/news-images/img-f1c2fe5c7ecb1071-600x300.png"; // 같은 바이트(해시), 서버가 본 크기가 다르다
-        let bad = |name: &str| reply(422, json!({ "code": "bad_image", "errors": [format!("이름이 틀렸다. 맞는 이름: {name}")] }));
-        let (r, sent) = run_check(&article, &f, vec![bad(right), reply(200, json!({ "images": [right] }))]);
+        let right = "/news-images/img-0123456789abcdef-1600x900.webp";
+        let says = |at: usize, name: &str| format!("images[{at}]: 이름이 그림 내용과 다릅니다. 이 그림의 이름은 {name} 입니다 (본문의 주소도 같이 바꿔 주십시오)");
+        let bad = |errors: Vec<String>| reply(422, json!({ "ok": false, "code": "bad_image", "errors": errors }));
+        let passed = || reply(200, json!({ "dry": true, "images": [right], "thumbnail": null }));
+        let (r, sent) = run_check(&article, &f, vec![bad(vec![says(0, right)]), passed()]);
         assert_eq!(r.unwrap()[&2], right);
         assert_eq!(sent.len(), 2);
         assert_eq!(sent[1]["images"][0]["path"], right);
         assert_eq!(sent[1]["body"], format!("![설명]({right})"));
         assert_eq!(sent[1]["images"][0]["data"], sent[0]["images"][0]["data"], "그림 바이트는 그대로다");
-        // code 칸 없이 오류 글에만 적혀 있어도 알아본다. 해시가 달라도 그림이 한 장이면 그 이름을 받는다
-        let other = "/news-images/img-0123456789abcdef-1200x600.webp";
-        let (r, sent) = run_check(&article, &f, vec![reply(422, json!({ "errors": [format!("bad_image: {other}")] })), reply(200, json!({ "images": [other] }))]);
-        assert_eq!((r.unwrap()[&2].as_str(), sent.len()), (other, 2));
-        // 또 틀리면 멈춘다 — 세 번째는 없다
-        let (r, sent) = run_check(&article, &f, vec![bad(right), bad(other)]);
+        // 또 틀리면 멈춘다 — 세 번째는 없다. 서버가 든 까닭이 오류 글에 있고, 모델에게 글을 고치라고 하지 않는다
+        let (r, sent) = run_check(&article, &f, vec![bad(vec![says(0, right)]), bad(vec![says(0, NAME)])]);
         let e = r.unwrap_err().to_string();
-        assert!(e.contains("bad_image") && e.contains("사용자에게 알려") && sent.len() == 2, "{e}");
-        // 맞는 이름을 못 읽으면 고쳐 보내지 않는다
-        let (r, sent) = run_check(&article, &f, vec![reply(422, json!({ "code": "bad_image" }))]);
-        assert!(r.unwrap_err().to_string().contains("사용자에게 알려") && sent.len() == 1);
-        // 여러 장이면 해시가 맞는 것만 짝짓는다. 못 지으면 멈춘다
+        assert!(e.contains("bad_image") && e.contains("이름이 그림 내용과 다릅니다") && e.contains("사용자에게 알려") && !e.contains("고쳐서 다시 올려") && sent.len() == 2, "{e}");
+        // 이름 없는 bad_image(형식·크기·비율·빠진 그림), 없는 순서, 이름 꼴이 아닌 것은 고쳐 보내지 않는다
+        for errors in [vec!["thumbnail: 비율이 맞지 않습니다".to_owned()], vec![says(5, right)], vec![says(0, "/news-images/../x")], vec![says(0, "https://evil.example/news-images/img-0123456789abcdef-1x1.png")], vec![]] {
+            let (r, sent) = run_check(&article, &f, vec![bad(errors)]);
+            assert!(r.unwrap_err().to_string().contains("사용자에게 알려") && sent.len() == 1);
+        }
+        // 여러 장이면 서버가 말한 순서(보낸 images 의 순서)의 그림만 고친다
         let two = figures(None, vec![(1, png(1200, 600, 0)), (2, png(1200, 600, 7))]);
         let both = draft("![가](#1)\n\n![나](#2)");
-        let (r, sent) = run_check(&both, &two, vec![bad(other)]);
-        assert!(r.is_err() && sent.len() == 1);
-        let (r, sent) = run_check(&both, &two, vec![bad(right), reply(200, json!({ "images": [right, sent_name(&two, 2)] }))]);
-        assert_eq!((r.unwrap()[&1].as_str(), sent.len()), (right, 2));
-        // 실제 올리기에서 나오면 고쳐 다시 보내지 않고, 모델에게 글을 고치라고 하지도 않는다
-        let e = status_error(422, &json!({ "code": "bad_image", "errors": ["x"] }), SECRET).to_string();
-        assert!(e.contains("사용자에게 알려") && !e.contains("고쳐서 다시 올려"), "{e}");
+        let (r, sent) = run_check(&both, &two, vec![bad(vec![says(1, right)]), reply(200, json!({ "dry": true }))]);
+        let names = r.unwrap();
+        assert_eq!((names[&1].as_str(), names[&2].as_str(), sent.len()), (NAME, right, 2));
+        assert_eq!(sent[1]["body"], format!("![가]({NAME})\n\n![나]({right})"));
+        // 실제 올리기에서 나오면 고쳐 다시 보내지 않고, 모델에게 글을 고치라고 하지도 않는다. 토큰은 가린다
+        let e = status_error(422, &json!({ "code": "bad_image", "errors": [format!("x {SECRET}")] }), SECRET).to_string();
+        assert!(e.contains("사용자에게 알려") && !e.contains("고쳐서 다시 올려") && !e.contains(SECRET), "{e}");
     }
 
     fn sent_name(f: &Figures, n: u32) -> String {

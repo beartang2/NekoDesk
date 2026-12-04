@@ -163,11 +163,18 @@ describe("그림 기능이 열렸을 때", () => {
     expect(text).toContain("0 0 1200 630");
   });
 
+  it("내리기 결과: 그림 든 글이 생긴 뒤에는 본문 그림이 사이트에 남는다고 알린다(닫혀 있는 동안은 지금까지의 글 그대로)", () => {
+    const said = () => getTool("news.delete")!.summarize({});
+    expect(said()).toContain("본문 그림 파일은 사이트에 남아");
+    FIGURE_GATE.confirmShowsFigures = false;
+    expect(said()).toBe("내렸다. 사이트에서 사라지기까지 1~2분 걸린다.");
+  });
+
   it("지식 문서에 그림 원칙이 있고 본보기가 없다", async () => {
     const { readKnowledge } = await import("./knowledge");
     const doc = readKnowledge("뉴스쓰기")?.content ?? "";
     const part = doc.slice(doc.indexOf("## 그림"), doc.indexOf("## 올린 뒤"));
-    for (const must of ["news.figure 도구가 있을 때만", "직접 그린 그림만", "장면이 보이게", "짐작할 수 있게", "수치 도표", "읽은 자료에 있는 것만", "옮겨 그리지 않는다", "](#번호)", "썸네일은 글마다", "다시 굽는다"]) expect(part).toContain(must);
+    for (const must of ["news.figure 도구가 있을 때만", "직접 그린 그림만", "장면이 보이게", "짐작할 수 있게", "가로 72~1128 안", "수치 도표", "읽은 자료에 있는 것만", "옮겨 그리지 않는다", "](#번호)", "썸네일은 글마다", "다시 굽는다"]) expect(part).toContain(must);
     expect(part).not.toMatch(/https?:\/\/|예:|예시|<svg|<rect/);
   });
 
