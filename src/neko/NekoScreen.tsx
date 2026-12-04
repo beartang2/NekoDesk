@@ -30,7 +30,10 @@ import "./NekoScreen.css";
 
 interface Layout { w: number; h: number; ground: number }
 type Side = "left" | "right";
-interface Moved { layout: Layout; shift: [number, number] }
+type Monitors = Parameters<NekoController["setMonitors"]>[0];
+interface Moved { layout: Layout; shift: [number, number]; monitors: Monitors }
+/** 모니터 목록(neko-screens)에서 여기서 쓰는 것: 전역 자리·바닥과 고양이가 있는 모니터 */
+interface Screens { screens: { id: string; rect: [number, number, number, number]; layout: Layout }[]; cat: string | null }
 type Perches = Parameters<NekoController["setPerches"]>[0];
 /** 개발 빌드 캣타워 표시(설정 › 개발자, 기본 꺼짐): 창마다 자리·앱·층·발판이 없는 까닭과 그때 발판·벽(Rust neko-screen-perch-debug) */
 interface PerchDebug { win: number; owner: string; layer: number; rect: [number, number, number, number]; why: string | null }
@@ -50,9 +53,11 @@ const FALL_MS = 1500;
 const CATCH_EVERY_MS = 100;
 /** 커서가 가만있어도 고양이가 그 밑으로 걸어오거나 떠난다 — 이 간격으로 hit 를 다시 본다 */
 const CHECK_EVERY_MS = 33;
+/** 잡혀 있는 동안 목덜미를 알리는 간격(다른 모니터로 건너는 때를 Rust 가 이걸로 정한다) */
+const HELD_EVERY_MS = 16;
 /** 화면 창이 스스로 다루는 것. 메인 창 명령으로는 부르지 않는다 */
 const LOCAL_ONLY: ReadonlySet<string> = new Set([
-  "pause", "resume", "resize", "destroy", "setMaxFps", "setScale", "setGround", "on", "shiftWorld", "setEdges", "walkOut", "setPerches",
+  "pause", "resume", "resize", "destroy", "setMaxFps", "setScale", "setGround", "on", "shiftWorld", "setMonitors", "setEdges", "walkOut", "setPerches",
 ]);
 /** 고양이 자리를 Rust 에 다시 알리는 움직임(px). 캣타워 '창 근처' 판단용이라 거칠어도 된다 */
 const CAT_AT_STEP = 60;
@@ -232,6 +237,13 @@ export function NekoScreen() {
       heldSent = key;
       void invoke("neko_screen_held", { at: h, late: ctrl.lateMoves }).catch(() => {});
     };
+    let monitorsKey = "";
+    const setMonitors = (s: Screens | null) => {
+      const own = s?.screens.find((o) => o.id === s.cat), key = JSON.stringify(s?.screens.map((o) => [o.rect, o.layout.ground]));
+      if (!s || !own || key === monitorsKey) return;
+      monitorsKey = key;
+      ctrl.setMonitors(s.screens.map(({ rect: [x, y, w, h], layout }) => [x - own.rect[0], y - own.rect[1], w, h, y - own.rect[1] + layout.ground]));
+    };
     // 캣타워(neko_perch.rs): 고양이 자리(크게 움직였을 때만)와 올라탄 창 번호를 Rust 에 — 근처면 창을 자주 읽고, 올라탄 창은 30Hz 로 따라 읽는다
     let catSent: [number, number] | null = null;
     let perchSent: number | null = null;
@@ -258,7 +270,7 @@ export function NekoScreen() {
     const tick = () => {
       reportHeld(); reportCat(); reportTower();
       if (cursor) check(); else { followAway(); closeArch(); }
-      timer = setTimeout(tick, cursor || held ? CHECK_EVERY_MS : IDLE_CHECK_MS);
+      timer = setTimeout(tick, held ? HELD_EVERY_MS : cursor ? CHECK_EVERY_MS : IDLE_CHECK_MS);
     };
     timer = setTimeout(tick, CHECK_EVERY_MS);
     const whyTimer = import.meta.env.DEV
@@ -412,15 +424,19 @@ export function NekoScreen() {
         if (!away && outAt) { outAt = 0; ctrl.setEdges(CLOSED); }
       }),
       // 창이 다른 모니터로 옮겨졌다(숨긴 채). 세계를 옮기면 엔진이 바로 한 번 그린다 — 다음 프레임에 보인다
-      me.listen<Moved>("neko-screen-moved", ({ payload: { layout, shift } }) => {
+      me.listen<Moved>("neko-screen-moved", ({ payload: { layout, shift, monitors } }) => {
         // 새 바닥은 shiftWorld 에 같이 — setGround 를 따로 부르면 dy 에 든 바닥 차이만큼 세계를 한 번 더 옮겨 움찔·튀었다
         ctrl.shiftWorld(shift[0], shift[1], layout.ground);
+        ctrl.setMonitors(monitors);
         ctrl.setEdges(CLOSED);
         away = null;
         outAt = 0;
         cursor = null;
-        requestAnimationFrame(() => void invoke("neko_screen_reveal").catch(() => {}));
+        // 보이기 전에 알린 목덜미는 Rust 가 버린다 — 손이 멈춰 있어도 보인 뒤 한 번 더 알리게
+        requestAnimationFrame(() => void invoke("neko_screen_reveal").then(() => { heldSent = null; }).catch(() => {}));
       }),
+      // 모니터를 꽂거나 뺐다. 창을 옮길 땐 neko-screen-moved 가 준 목록을 쓴다 — 이 알림은 조금 늦게 와 옛 모니터 기준일 수 있다
+      me.listen<Screens>("neko-screens", ({ payload }) => setMonitors(payload)),
       // 캣타워 발판·벽(Rust, 바뀔 때만. partial 이면 그 창 것만)
       me.listen<Perches>("neko-screen-perches", ({ payload }) => {
         ctrl.setPerches(payload);
@@ -448,6 +464,7 @@ export function NekoScreen() {
         void emitTo("main", "neko-look", { cat: [r.x + r.w / 2, r.y + r.h * 0.7], w: innerWidth, h: innerHeight, perch: Number.isFinite(win) ? win : null }).catch(() => {});
       }),
     ];
+    void invoke<Screens | null>("neko_screen_screens").then(setMonitors).catch(() => {});
     void invoke<Layout | null>("neko_screen_layout").then((l) => { if (l) ctrl.setGround(l.ground); }).catch(() => {});
     void invoke<Perches | null>("neko_screen_perches").then((p) => { if (p) ctrl.setPerches(p); }).catch(() => {});
     // 준비됐다 — 메인 창이 대리를 세우고 감독이 계획을 처음부터 보낸다

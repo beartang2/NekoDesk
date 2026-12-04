@@ -49,6 +49,16 @@ const CATCH_TTL: Duration = Duration::from_millis(250);
 const AWAY_AFTER: Duration = Duration::from_secs(3);
 /// 창을 옮기며 숨긴 뒤 화면 창이 다시 보이라고 하지 않아도 이만큼 지나면 보인다.
 const REVEAL_AFTER: Duration = Duration::from_millis(500);
+/// 고양이를 잡고 있는 동안 폴러 간격 — 목덜미가 경계를 넘은 뒤 창이 따라오는 틈을 줄인다.
+const GRAB_TICK: Duration = Duration::from_millis(16);
+/// 잡은 목덜미가 이만큼(pt) 다른 모니터로 들어가야 창을 옮긴다. 잡힌 몸은 목덜미 앞뒤로 31~48pt(배율 1.05)라 16 이면 건너기
+/// 직전에도 몸이 15pt 넘게 보인다 — 더 크게 두면 건너기 전에 고양이가 다 사라진다.
+const CROSS_IN: f64 = 16.0;
+/// 이번에 잡고 막 떠난 모니터로 되돌아갈 땐 더 깊이(경계 둘레 44pt 안에서는 안 오간다) — 경계에서 손을 1초에 한 번 ±20pt
+/// 흔들어도(목덜미 ±17pt) 한 번만 건넌다.
+const CROSS_BACK: f64 = 28.0;
+/// 잡고 건넌 뒤 모니터 목록·선물 창을 다시 맞추기까지. 잇달아 건너면 한 번만 한다.
+const RESYNC_AFTER: Duration = Duration::from_millis(300);
 /// 캣타워(neko_perch.rs): 고양이가 창 근처면 이 간격으로 창 목록을 다시 읽는다(한 번 ≈ 2ms). 멀면 PERCH_FAR.
 const PERCH_NEAR: Duration = Duration::from_millis(500);
 const PERCH_FAR: Duration = Duration::from_secs(2);
@@ -113,6 +123,8 @@ pub struct Screens {
 #[derive(Serialize, Clone, Debug, PartialEq)]
 struct ScreenInfo {
     id: String,
+    /// 전역 자리(x, y, w, h). 화면 창이 맞닿은 모니터를 안다(잡힌 고양이가 끝에 묶이지 않게)
+    rect: [f64; 4],
     layout: Layout,
     /// 이 모니터를 맡은 선물 창 라벨
     decor: String,
@@ -121,7 +133,7 @@ struct ScreenInfo {
 }
 
 fn screens_info(screens: &[Screen], cat: Option<&Screen>) -> Screens {
-    let list = screens.iter().map(|s| ScreenInfo { id: uuid_str(&s.id), layout: s.layout, decor: decor_label(&s.id), wall: wall_label(&s.id) }).collect();
+    let list = screens.iter().map(|s| ScreenInfo { id: uuid_str(&s.id), rect: s.rect, layout: s.layout, decor: decor_label(&s.id), wall: wall_label(&s.id) }).collect();
     Screens { screens: list, main: screens.first().map(|s| uuid_str(&s.id)).unwrap_or_default(), cat: cat.map(|c| uuid_str(&c.id)) }
 }
 
@@ -142,10 +154,38 @@ pub enum Side {
 }
 
 /// 창을 다른 모니터로 옮겼다. 화면 창은 엔진 세계를 shift 만큼 옮기고 새 바닥을 준 뒤 `neko_screen_reveal`.
-#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[derive(Serialize, Clone, Debug, PartialEq)]
 struct Moved {
     layout: Layout,
     shift: [f64; 2],
+    /// 모니터들(x, y, w, h, 바닥) — 새 창 왼쪽 위 기준
+    monitors: Vec<[f64; 5]>,
+}
+
+/// 모니터들을 `at` 모니터 왼쪽 위 기준으로.
+fn monitors_from(screens: &[Screen], at: [f64; 4]) -> Vec<[f64; 5]> {
+    screens.iter().map(|s| [s.rect[0] - at[0], s.rect[1] - at[1], s.rect[2], s.rect[3], s.rect[1] - at[1] + s.layout.ground]).collect()
+}
+
+/// 잡고 건넌 한 번(로그용). 건넌 뒤 첫 목덜미 알림이 오면 적고 지운다.
+struct Crossed {
+    /// 옮기기 직전 목덜미의 전역 자리와 그 알림이 온 때
+    at: [f64; 2],
+    told: Instant,
+    /// 그때 손(커서) 자리
+    hand: [f64; 2],
+    /// 목덜미가 옛 모니터 밖으로 나간 깊이
+    depth: f64,
+    /// 숨긴 때
+    hid: Instant,
+    /// 숨긴 뒤: 창을 옮김·화면 창이 다 그렸다고 알림·보임(ms)
+    moved: Option<u128>,
+    asked: Option<u128>,
+    shown: Option<u128>,
+    /// 화면 창이 안 알려 스스로 보였다
+    forced: bool,
+    /// 이번에 잡고 지난번 건너기에서 지난 ms 와, 떠났던 모니터로 되돌아온 건지
+    last: Option<(u128, bool)>,
 }
 
 struct State {
@@ -185,8 +225,12 @@ struct State {
     /// 잡힌 고양이 목덜미(창 좌표)와 알린 때(`neko_screen_held`). 빠르게 끌면 고양이가 커서보다 한참 뒤라, 창은 커서가
     /// 아니라 이게 다른 모니터에 들어갈 때 옮긴다.
     held: Option<([f64; 2], Instant)>,
-    /// 잡고 막 건너갔다: 옮기기 직전 목덜미의 전역 자리와 그때. 건너간 뒤 첫 목덜미 알림이 오면 로그에 적고 지운다.
-    crossed: Option<([f64; 2], Instant)>,
+    /// 잡고 막 건너갔다(로그용).
+    crossed: Option<Crossed>,
+    /// 이번에 잡고 마지막으로 건넌 때와 떠난 모니터. 놓으면 지운다.
+    last_cross: Option<(Instant, [f64; 4])>,
+    /// 창을 옮긴 뒤 다시 맞추기(`sync`)를 할 때. 다시 보이기 전에 하면 main thread 일이 밀려 숨은 시간이 는다.
+    resync_at: Option<Instant>,
     /// 마지막으로 본 왼쪽 버튼. 누르는 순간 그 누름을 안 받은 창은 띄운 메뉴를 닫는다(`neko-screen-press-out`).
     was_down: bool,
     /// 선물 창마다 그린 선물 칸(창 좌표 x, y, w, h — '정리' 버튼 포함). 커서가 이 안이면 그 창이 클릭을 받는다.
@@ -248,6 +292,8 @@ static STATE: Mutex<State> = Mutex::new(State {
     grab_cat: false,
     held: None,
     crossed: None,
+    last_cross: None,
+    resync_at: None,
     was_down: false,
     boxes: Vec::new(),
     decor_catching: None,
@@ -561,34 +607,52 @@ pub fn perches_now() -> Option<Perches> {
     STATE.lock().ok()?.perches_sent.clone()
 }
 
-/// 화면 창: 잡힌 고양이 목덜미 자리(창 좌표). 놓으면 None. 창을 옮기는 중(다시 보이기 전)에 온 건 옛 창 좌표라 버린다.
-/// `late` 는 옮긴 뒤 엔진이 새 좌표로 바꿔 읽은 옛 창 좌표 포인터 알림 수(로그용).
+/// 화면 창: 잡힌 고양이 목덜미 자리(창 좌표, 바뀔 때만). 놓으면 None. 창을 옮기는 중(다시 보이기 전)에 온 자리는 옛 창
+/// 좌표일 수 있어 버린다. `late` 는 옮긴 뒤 엔진이 새 좌표로 바꿔 읽은 옛 창 좌표 포인터 알림 수(로그용).
 pub fn set_held(at: Option<[f64; 2]>, late: u32) -> Result<(), AppError> {
     let mut st = STATE.lock()?;
-    if st.hidden_at.is_some() {
+    if at.is_some() && st.hidden_at.is_some() {
         return Ok(());
     }
     st.held = at.map(|p| (p, Instant::now()));
-    if let (Some(([x, y], t)), Some(p), Some(r)) = (st.crossed.take(), at, st.at) {
-        // 튀면 여기서 안다: 두 자리 차이가 그사이 손이 간 만큼이어야 하고, 건너기가 잇달아 찍히면 오간 것이다
-        log::info!(
-            target: "neko",
-            "잡고 건너기: {:.0}×{:.0} 화면, 목덜미 ({x:.0}, {y:.0}) → ({:.0}, {:.0}) {}ms, 옛 좌표 알림 {late}개",
-            r[2], r[3], r[0] + p[0], r[1] + p[1], t.elapsed().as_millis()
-        );
+    if let (Some(c), Some(p), Some(r)) = (st.crossed.take(), at, st.at) {
+        log::info!(target: "neko", "{}", crossed_line(&c, r, p, late));
     }
     Ok(())
 }
 
-/// 잡고 건너갈 때 알고 있던 목덜미를 새 창 좌표로. 지우면 다음 알림이 올 때까지 커서로 보는데, 커서가 그새 다른 모니터에
-/// 있으면(되돌아갔거나 세 모니터가 만나는 모서리) 창이 도로 옮겨진다.
-fn carry_held(held: Option<([f64; 2], Instant)>, shift: [f64; 2]) -> Option<([f64; 2], Instant)> {
-    held.map(|(h, _)| ([h[0] + shift[0], h[1] + shift[1]], Instant::now()))
+/// 로그 한 줄. 튀면 여기서 안다: 두 자리 차이가 그사이 손이 간 만큼이어야 하고, '되돌아옴'이 찍히면 오간 것이다. 숨김은
+/// 고양이가 화면에 없던 시간이고(옮김·그림·보임은 숨긴 때부터), 알림 ms 는 판단에 쓴 목덜미가 얼마나 오래된 것인가다.
+fn crossed_line(c: &Crossed, r: [f64; 4], p: [f64; 2], late: u32) -> String {
+    let ms = |v: Option<u128>| v.map_or("?".into(), |v| v.to_string());
+    let last = match c.last {
+        Some((t, back)) => format!(", 지난 건너기 {t}ms 전{}", if back { "(되돌아옴)" } else { "" }),
+        None => String::new(),
+    };
+    format!(
+        "잡고 건너기: {:.0}×{:.0} 화면, 목덜미 ({:.0}, {:.0}) → ({:.0}, {:.0}) {}ms, 옛 좌표 알림 {late}개, 손 ({:.0}, {:.0}), 경계에서 {:.0}, 알림 {}ms 전, 숨김 {}ms(옮김 {} 그림 {}{}){last}",
+        r[2], r[3], c.at[0], c.at[1], r[0] + p[0], r[1] + p[1], c.told.elapsed().as_millis(), c.hand[0], c.hand[1], c.depth,
+        c.hid.saturating_duration_since(c.told).as_millis(), ms(c.shown), ms(c.moved), ms(c.asked), if c.forced { " 스스로 보임" } else { "" }
+    )
 }
 
-/// 고양이를 끌 때 창이 따라갈 점(전역 좌표): 방금 알린 목덜미, 없으면 커서.
-fn drag_point(held: Option<([f64; 2], Instant)>, origin: [f64; 2], mouse: [f64; 2]) -> [f64; 2] {
-    held.filter(|(_, t)| t.elapsed() < CATCH_TTL).map_or(mouse, |(h, _)| [origin[0] + h[0], origin[1] + h[1]])
+/// 잡고 건너갈 때 알고 있던 목덜미를 새 창 좌표로 — 다음 알림이 올 때까지 같은 전역 자리다.
+fn carry_held(held: Option<([f64; 2], Instant)>, shift: [f64; 2]) -> Option<([f64; 2], Instant)> {
+    held.map(|(h, t)| ([h[0] + shift[0], h[1] + shift[1]], t))
+}
+
+/// `p` 가 `r` 밖으로 나간 깊이(안이면 0).
+fn beyond(r: [f64; 4], p: [f64; 2]) -> f64 {
+    (r[0] - p[0]).max(p[0] - r[0] - r[2]).max(r[1] - p[1]).max(p[1] - r[1] - r[3]).max(0.0)
+}
+
+/// 고양이를 끄는 중에 창을 옮길 모니터: 목덜미(전역)가 지금 모니터를 CROSS_IN 넘게 벗어나 들어간 모니터. 커서는 안 본다 —
+/// 알림은 목덜미가 움직일 때만 오니 낡은 알림은 '가만히 있다'는 뜻인데, 예전엔 0.25초 지나면 커서로 대신 봐서 고양이가 경계
+/// 63px 앞에 있는데 창이 넘어갔다가 되돌아왔다.
+/// `left` 는 이번에 잡고 마지막으로 떠난 모니터.
+fn drag_to(screens: &[Screen], cur: [f64; 4], held: [f64; 2], left: Option<[f64; 4]>) -> Option<Screen> {
+    let to = screens.iter().find(|s| s.rect != cur && inside(s.rect, held)).copied()?;
+    (beyond(cur, held) >= if left == Some(to.rect) { CROSS_BACK } else { CROSS_IN }).then_some(to)
 }
 
 /// 버튼 상태로 잡기를 고친다: (잡는 중, 잡은 게 고양이). 누른 순간 받는 중이었으면 잡기 시작이고, 무엇을
@@ -859,11 +923,27 @@ fn poll(app: AppHandle) {
         } else {
             sent = None;
         }
-        if STATE.lock().is_ok_and(|st| st.hidden_at.is_some_and(|t| t.elapsed() > REVEAL_AFTER)) {
+        let (mut late, mut resync, mut grab) = (false, false, false);
+        if let Ok(mut st) = STATE.lock() {
+            late = st.hidden_at.is_some_and(|t| t.elapsed() > REVEAL_AFTER);
+            if late {
+                note_cross(&mut st, |c, _| c.forced = true);
+            }
+            resync = st.hidden_at.is_none() && st.resync_at.is_some_and(|t| t <= Instant::now());
+            if resync {
+                st.resync_at = None;
+            }
+            grab = st.grabbing && st.grab_cat;
+        }
+        if late {
             let _ = reveal(&app, LABEL);
         }
+        if resync {
+            // 메인 창이 neko-screens 로 선물을 다시 나눈다
+            let _ = sync(&app);
+        }
         tick = tick.wrapping_add(1);
-        std::thread::sleep(if !active { SLOW } else if near { TICK } else { FAR_TICK });
+        std::thread::sleep(if !active { SLOW } else if grab { GRAB_TICK } else if near { TICK } else { FAR_TICK });
     }
 }
 
@@ -892,6 +972,8 @@ fn follow(app: &AppHandle, sent: &mut Option<[f64; 2]>, away_sent: &mut Option<S
     st.file_drag_at = file_drag.then(|| st.file_drag_at.unwrap_or_else(Instant::now));
     if !p.down {
         st.drag_out = false;
+        st.held = None;
+        st.last_cross = None;
     }
     // 파일을 끄는 중엔 잡기를 시작하지 않는다 — 잡으면 놓을 때까지 화면 전체가 받아 Finder 에 못 놓는다
     (st.grabbing, st.grab_cat) = grab_step(p.down, st.catching && !file_drag, st.grabbing, st.grab_cat, st.catch_cat);
@@ -916,11 +998,15 @@ fn follow(app: &AppHandle, sent: &mut Option<[f64; 2]>, away_sent: &mut Option<S
     }
     let mut other = if inside(cur.rect, p.mouse) { None } else { under };
     // 고양이를 끄는 중: 고양이(목덜미)가 다른 모니터에 들어가면 창을 옮긴다 — 경계에서 건너가 튀지 않는다
-    if st.grabbing && st.grab_cat {
-        let at = drag_point(st.held, [ox, oy], p.mouse);
-        if let Some(to) = st.screens.iter().find(|s| s.rect != cur.rect && inside(s.rect, at)).copied() {
+    if let (true, None, Some((h, told))) = (st.grabbing && st.grab_cat, st.hidden_at, st.held) {
+        let at = [ox + h[0], oy + h[1]];
+        let now = Instant::now();
+        if let Some(to) = drag_to(&st.screens, cur.rect, at, st.last_cross.map(|(_, r)| r)) {
+            let last = st.last_cross.map(|(t, left)| (now.saturating_duration_since(t).as_millis(), left == to.rect));
+            st.last_cross = Some((now, cur.rect));
+            let c = Crossed { at, told, hand: p.mouse, depth: beyond(cur.rect, at), hid: now, moved: None, asked: None, shown: None, forced: false, last };
             drop(st);
-            move_to(app, &win, to, drag_shift(cur.rect, to.rect));
+            move_to(app, &win, to, drag_shift(cur.rect, to.rect), Some(c));
             return true;
         }
     }
@@ -1106,16 +1192,21 @@ fn send_perches(app: &AppHandle, p: Perches, full: bool) {
 /// 창을 `to` 모니터로 옮기고(숨긴 채) 화면 창에 세계를 옮기라고 알린다. 알림은 같은 main thread 차례에서 창보다 먼저
 /// 보낸다 — 옮긴 뒤 폴러 스레드에서 보내면 그 틈에 새 창 좌표 포인터 알림이 앞질러, 엔진이 고양이를 반대쪽으로 끌고 창이
 /// 오갔다. 옛 창 좌표 알림이 늦게 오는 건 엔진이 거른다(fromOldWindow).
-fn move_to(app: &AppHandle, win: &tauri::WebviewWindow, to: Screen, shift: [f64; 2]) {
+///
+/// 끄는 중이면 `crossed`(로그용)를 준다. 모니터 목록·선물 창 맞추기(`sync`)는 다시 보인 뒤 폴러가 한다(`resync_at`).
+fn move_to(app: &AppHandle, win: &tauri::WebviewWindow, to: Screen, shift: [f64; 2], crossed: Option<Crossed>) {
     let Ok(ns) = win.ns_window() else { return };
     let (ns, app2) = (ns as usize, app.clone());
-    let moved = on_main(app, move || {
+    let _ = on_main(app, move || {
         let ns = ns as *mut objc2::runtime::AnyObject;
         unsafe { macos::hide(ns) };
+        let mut monitors = Vec::new();
         if let Ok(mut st) = STATE.lock() {
-            let [ox, oy, ..] = st.at.unwrap_or_default();
-            st.crossed = st.held.map(|(h, t)| ([ox + h[0], oy + h[1]], t));
+            let now = Instant::now();
+            st.resync_at = Some(if crossed.is_some() { now + RESYNC_AFTER } else { now });
+            st.crossed = crossed.map(|c| Crossed { hid: now, ..c });
             st.held = carry_held(st.held, shift);
+            monitors = monitors_from(&st.screens, to.rect);
             st.at = Some(to.rect);
             st.layout = Some(to.layout);
             st.away = None;
@@ -1125,14 +1216,20 @@ fn move_to(app: &AppHandle, win: &tauri::WebviewWindow, to: Screen, shift: [f64;
             st.perch_win = None;
             st.cat_at = None;
         }
-        let _ = app2.emit_to(LABEL, "neko-screen-moved", Moved { layout: to.layout, shift });
+        let _ = app2.emit_to(LABEL, "neko-screen-moved", Moved { layout: to.layout, shift, monitors });
         unsafe { macos::set_frame(ns, to.cocoa) };
+        if let Ok(mut st) = STATE.lock() {
+            note_cross(&mut st, |c, ms| c.moved = Some(ms));
+        }
     });
-    if moved.is_err() {
-        return;
+}
+
+/// 잡고 건너는 중이면 숨긴 때부터의 ms 를 적는다(로그용).
+fn note_cross(st: &mut State, f: impl FnOnce(&mut Crossed, u128)) {
+    if let Some(c) = &mut st.crossed {
+        let ms = c.hid.elapsed().as_millis();
+        f(c, ms);
     }
-    // 고양이가 떠난 모니터엔 선물 창을, 온 모니터의 선물 창은 숨긴다(메인 창이 neko-screens 로 선물을 다시 나눈다)
-    let _ = sync(app);
 }
 
 /// 화면 창: 고양이가 `side` 쪽 끝을 넘어갔다. 커서가 아직 그쪽 모니터에 있으면 창을 옮기고 true.
@@ -1146,7 +1243,7 @@ pub fn cross(app: &AppHandle, side: Side) -> Result<bool, AppError> {
             _ => return Ok(false),
         }
     };
-    move_to(app, &win, to, walk_shift(side, from.layout, to.layout));
+    move_to(app, &win, to, walk_shift(side, from.layout, to.layout), None);
     Ok(true)
 }
 
@@ -1158,11 +1255,19 @@ pub fn reveal(app: &AppHandle, label: &str) -> Result<(), AppError> {
         return Ok(());
     }
     let Some(win) = app.get_webview_window(label) else { return Ok(()) };
-    if label == LABEL {
-        STATE.lock()?.hidden_at = None;
+    let cat = label == LABEL;
+    if cat {
+        let mut st = STATE.lock()?;
+        note_cross(&mut st, |c, ms| c.asked = c.asked.or(Some(ms)));
+        st.hidden_at = None;
     }
     let ns = win.ns_window()? as usize;
-    on_main(app, move || unsafe { macos::reveal(ns as *mut objc2::runtime::AnyObject) })
+    on_main(app, move || {
+        unsafe { macos::reveal(ns as *mut objc2::runtime::AnyObject) };
+        if let (true, Ok(mut st)) = (cat, STATE.lock()) {
+            note_cross(&mut st, |c, ms| c.shown = c.shown.or(Some(ms)));
+        }
+    })
 }
 
 /// 모니터 목록·바닥, 멈춤 조건, 전체화면 영상.
@@ -1646,43 +1751,80 @@ mod tests {
     }
 
     #[test]
-    fn a_dragged_cat_crosses_where_the_cat_is_not_the_cursor() {
-        // 목덜미를 방금 알렸으면 그 자리(창 원점 + 창 좌표), 오래됐거나 없으면 커서
-        let fresh = Some(([1500.0, 300.0], Instant::now()));
-        assert_eq!(drag_point(fresh, [0.0, -96.0], [1700.0, 50.0]), [1500.0, 204.0]);
-        let stale = Some(([1500.0, 300.0], Instant::now() - Duration::from_secs(1)));
-        assert_eq!(drag_point(stale, [0.0, 0.0], [1700.0, 50.0]), [1700.0, 50.0]);
-        assert_eq!(drag_point(None, [0.0, 0.0], [1700.0, 50.0]), [1700.0, 50.0]);
+    fn a_dragged_cat_crosses_only_well_past_the_edge() {
+        let all = users_monitors();
+        let [a, b, c] = all;
+        // 0.1.44 로그(12:16:31): 목덜미가 경계 63pt 앞(1647)인데 커서로 대신 봐 건너갔다가, 35pt 앞(1675)이라 되돌아왔다
+        assert_eq!(drag_to(&all, a.rect, [1647.0, 819.0], None), None);
+        assert_eq!(drag_to(&all, a.rect, [1675.0, 819.0], None), None);
+        assert_eq!(drag_to(&all, a.rect, [1725.0, 819.0], None), None); // 15pt
+        assert_eq!(drag_to(&all, a.rect, [1726.0, 819.0], None), Some(b));
+        // 막 떠난 모니터로는 더 깊이. 로그에서 되돌아간 자리(1708·1707·1695)는 다 그대로 있다
+        for x in [1708.0, 1707.0, 1695.0, 1683.0] {
+            assert_eq!(drag_to(&all, b.rect, [x, 900.0], Some(a.rect)), None);
+        }
+        assert_eq!(drag_to(&all, b.rect, [1681.0, 900.0], Some(a.rect)), Some(a));
+        assert_eq!(drag_to(&all, b.rect, [1694.0, 900.0], Some(c.rect)), Some(a)); // 다른 모니터에서 왔으면 16
+        // 세로와 세 모니터가 만나는 모서리(1710, 1112). 로그 12:16:24 의 자리들
+        assert_eq!(drag_to(&all, a.rect, [1586.0, 1118.0], None), None);
+        assert_eq!(drag_to(&all, a.rect, [1537.0, 1196.0], None), Some(c));
+        assert_eq!(drag_to(&all, c.rect, [1669.0, 1083.0], Some(a.rect)), Some(a));
+        assert_eq!(drag_to(&all, a.rect, [1736.0, 1014.0], Some(c.rect)), Some(b));
+        assert_eq!(drag_to(&all, a.rect, [1718.0, 1120.0], None), None); // 모서리에서 조금
+        // 모니터가 없는 자리(오른쪽 모니터 위 32pt 띠)로는 안 간다
+        assert_eq!(drag_to(&all, a.rect, [1760.0, 10.0], None), None);
+        assert_eq!((beyond(a.rect, [1000.0, 500.0]), beyond(a.rect, [1730.0, 1150.0]), beyond(b.rect, [1700.0, 20.0])), (0.0, 38.0, 12.0));
     }
 
     #[test]
-    fn a_dragged_cat_stays_put_on_the_users_three_monitors() {
-        // 사용자 배치(0.1.43): 내장 1710×1112 @2배, 오른쪽 1920×1080 (1710, 32), 아래 1373×954 (656, 1112)
+    fn the_yard_window_knows_the_adjoining_monitors() {
+        let all = users_monitors();
+        assert_eq!(
+            monitors_from(&all, all[1].rect),
+            vec![[-1710.0, -32.0, 1710.0, 1112.0, 1080.0], [0.0, 0.0, 1920.0, 1080.0, 1080.0], [-1054.0, 1080.0, 1373.0, 954.0, 2034.0]]
+        );
+        assert_eq!(serde_json::to_value(screens_info(&all, Some(&all[1]))).unwrap()["screens"][2]["rect"], serde_json::json!([656.0, 1112.0, 1373.0, 954.0]));
+    }
+
+    #[test]
+    fn the_crossing_log_tells_bounces_and_hidden_time() {
+        let t = Instant::now();
+        let c = Crossed { at: [1726.0, 819.0], told: t, hand: [1730.0, 819.0], depth: 16.4, hid: t, moved: Some(6), asked: Some(31), shown: Some(33), forced: false, last: Some((420, true)) };
+        let l = crossed_line(&c, [1710.0, 32.0, 1920.0, 1080.0], [20.0, 787.0], 1);
+        assert!(l.starts_with("잡고 건너기: 1920×1080 화면, 목덜미 (1726, 819) → (1730, 819) "), "{l}");
+        assert!(l.ends_with("ms, 옛 좌표 알림 1개, 손 (1730, 819), 경계에서 16, 알림 0ms 전, 숨김 33ms(옮김 6 그림 31), 지난 건너기 420ms 전(되돌아옴)"), "{l}");
+        let l = crossed_line(&Crossed { shown: None, forced: true, last: None, ..c }, [0.0; 4], [0.0; 2], 0);
+        assert!(l.ends_with("숨김 ?ms(옮김 6 그림 31 스스로 보임)"), "{l}");
+    }
+
+    /// 사용자 배치(0.1.43): 내장 1710×1112 @2배, 오른쪽 1920×1080 (1710, 32), 아래 1373×954 (656, 1112)
+    fn users_monitors() -> [Screen; 3] {
         let a = screen([0.0, 0.0, 1710.0, 1112.0], 1112.0);
         let b = screen([1710.0, 0.0, 1920.0, 1080.0], 1112.0);
         let c = screen([656.0, -954.0, 1373.0, 954.0], 1112.0);
         assert_eq!((b.rect, c.rect), ([1710.0, 32.0, 1920.0, 1080.0], [656.0, 1112.0, 1373.0, 954.0]));
+        [a, b, c]
+    }
+
+    #[test]
+    fn a_dragged_cat_stays_put_on_the_users_three_monitors() {
+        let all = users_monitors();
+        let [a, b, c] = all;
         // (떠나는 모니터, 들어간 모니터, 넘어간 순간 목덜미의 전역 자리)
         for (from, to, g) in [
-            (a, b, [1712.0, 500.0]),
-            (b, a, [1708.0, 500.0]),
-            (a, c, [1000.0, 1113.0]),
-            (c, a, [1000.0, 1110.0]),
-            (c, b, [1900.0, 1110.0]), // 아래 모니터 오른쪽 끝은 오른쪽 모니터와 맞닿는다
-            (b, c, [1900.0, 1113.0]),
+            (a, b, [1726.0, 500.0]),
+            (b, a, [1694.0, 500.0]),
+            (a, c, [1000.0, 1128.0]),
+            (c, a, [1000.0, 1096.0]),
+            (c, b, [1900.0, 1096.0]), // 아래 모니터 오른쪽 끝은 오른쪽 모니터와 맞닿는다
+            (b, c, [1900.0, 1128.0]),
         ] {
-            let origin = |s: Screen| [s.rect[0], s.rect[1]];
             let held = Some(([g[0] - from.rect[0], g[1] - from.rect[1]], Instant::now()));
-            // 커서가 다른 데 있어도 고양이가 들어간 모니터로 간다
-            let at = drag_point(held, origin(from), [300.0, 300.0]);
-            assert_eq!([a, b, c].into_iter().find(|s| s.rect != from.rect && inside(s.rect, at)), Some(to));
-            // 옮긴 뒤에도 전역 자리 그대로고, 커서가 어디 있든 도로 옮기지 않는다
-            let held = carry_held(held, drag_shift(from.rect, to.rect));
-            for mouse in [[300.0, 300.0], [2000.0, 500.0], [1000.0, 1500.0]] {
-                let at = drag_point(held, origin(to), mouse);
-                assert_eq!(at, g);
-                assert!(![a, b, c].into_iter().any(|s| s.rect != to.rect && inside(s.rect, at)));
-            }
+            assert_eq!(drag_to(&all, from.rect, g, None), Some(to));
+            // 옮긴 뒤에도 전역 자리 그대로고, 다음 알림이 없어도(손이 멈춤) 도로 옮기지 않는다
+            let (h, _) = carry_held(held, drag_shift(from.rect, to.rect)).unwrap();
+            assert_eq!([to.rect[0] + h[0], to.rect[1] + h[1]], g);
+            assert_eq!(drag_to(&all, to.rect, g, Some(from.rect)), None);
         }
     }
 
