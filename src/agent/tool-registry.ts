@@ -588,12 +588,12 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
   "news.figure": {
     name: "news.figure",
     description:
-      "기사에 붙일 그림 한 장을 굽는다(직접 그린 도해만). 제한된 SVG 를 적으면 앱이 검사해 그림으로 굽고 번호를 돌려준다. 올리지는 않는다 — " +
+      "기사에 붙일 그림 한 장을 굽는다(직접 그린 그림만 — 글이 다루는 상황이 보이는 장면). 제한된 SVG 를 적으면 앱이 검사해 그림으로 굽고 번호를 돌려준다. 올리지는 않는다 — " +
       "news.publish 가 번호로 가리킨다. 구운 모습은 다음 차례에 보인다. 쓰기 전에 skill.read 로 '뉴스쓰기' 를 읽는다",
     params: {
       type: "object",
       properties: {
-        kind: { type: "string", enum: ["thumbnail", "body"], description: "thumbnail: 목록·글 맨 위·공유 미리보기에 쓰이는 그림. body: 본문 그림" },
+        kind: { type: "string", enum: ["thumbnail", "body"], description: "thumbnail: 목록·글 맨 위·공유 미리보기에 쓰이는 그림(그림만 보고 글 내용을 짐작할 수 있게). body: 본문 그림" },
         svg: {
           type: "string",
           description:

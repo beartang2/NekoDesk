@@ -50,13 +50,16 @@ export interface NewsFigures {
   baked: Map<number, BakedFigure>;
   /** 굽기를 시도한 횟수 */
   bakes: number;
-  /** 이 기기에서 굽기 자체가 안 됐다(캔버스·불러오기 실패). 이때는 썸네일 없이도 글을 받는다 */
+  /** 이 기기에서 굽기 자체가 안 됐다(캔버스·불러오기 실패). 이번 요청에서는 더 굽지 않고 글도 올리지 않는다(사용자 결정: 그림이 실패하면 멈춘다) */
   broken: boolean;
   /** 방금 검증(검사·검토·미리 확인)을 넘은 글의 그림. 루프가 실행에 넘긴다 */
   vetted?: FigurePayload;
 }
 
 export const newFigures = (): NewsFigures => ({ baked: new Map(), bakes: 0, broken: false });
+
+/** 굽기가 안 된 요청은 멈춘다 — 글만 올리지 않는다(사용자 결정 2026-12-04 의 2·6). 다음 요청은 처음부터 다시 한다 */
+const BROKEN = "그림을 굽지 못했다(이 기기에서 그림이 안 그려진다). 이번 요청에서는 글을 올리지 않는다 — 다시 굽거나 news.publish 를 부르지 말고, 그림을 굽지 못해 글을 올리지 못했다고 사용자에게 말해.";
 
 const kindName = (k: FigureKind) => (k === "thumbnail" ? "썸네일" : "본문 그림");
 
@@ -70,6 +73,7 @@ export async function drawFigure(p: Record<string, unknown>, bake = bakeFigure):
   if (!figuresOn() || !store) throw new Error("지금은 기사 그림을 구울 수 없다. 그림 없이 쓴다.");
   const kind = p["kind"];
   if (kind !== "thumbnail" && kind !== "body") throw new Error("kind 는 thumbnail 또는 body 다.");
+  if (store.broken) throw new Error(BROKEN);
   if (store.bakes >= MAX_BAKES) throw new Error(`이번 요청에서 그림을 ${MAX_BAKES}번 구웠다. 더 굽지 않는다 — 지금까지 구운 것으로 쓴다.`);
   const checked = checkFigure(typeof p["svg"] === "string" ? p["svg"] : "", kind);
   if (!checked.ok) throw new Error(`굽지 않았다(앱 검사):\n- ${checked.problems.join("\n- ")}`);
@@ -77,7 +81,7 @@ export async function drawFigure(p: Record<string, unknown>, bake = bakeFigure):
   const png = await bake(checked.svg, checked.w, checked.h);
   if (!png) {
     store.broken = true;
-    throw new Error("그림을 굽지 못했다(이 기기에서 그림이 안 그려진다). 그림 없이 쓰고, 사용자에게 그림을 못 붙였다고 말해.");
+    throw new Error(BROKEN);
   }
   if (pngBytes(png) > FIGURE.pngMax) throw new Error("구운 그림이 너무 크다. 겹치는 도형·그라디언트를 줄여 단순하게 그린다.");
   const n = store.baked.size + 1;
@@ -112,6 +116,7 @@ function figureLines(prose: string): { at: number; caption: string; n: number }[
  */
 export function checkFigureRefs(body: string, prose: string, thumbnail: unknown, figures: NewsFigures | undefined): string[] {
   if (!figuresOn() || !figures) return IMAGE.test(prose) ? ["본문에 이미지를 넣지 않는다"] : [];
+  if (figures.broken) return [BROKEN];
   const problems: string[] = [];
   const lines = prose.split("\n");
   const refs = figureLines(prose);
@@ -133,8 +138,12 @@ export function checkFigureRefs(body: string, prose: string, thumbnail: unknown,
   if (!none && figures.baked.get(Number(thumbnail))?.kind !== "thumbnail") {
     problems.push(`thumbnail 은 이번 요청에서 news.figure 로 구운 썸네일(kind: thumbnail)의 번호여야 한다: ${String(thumbnail)}`);
   }
-  // 썸네일은 늘 붙인다(사용자 결정 2026-12-04 — 목록이 고르게 보이게). 이 기기에서 굽기가 안 되면 글만 올릴 수 있게 둔다
-  if (none && !figures.broken) problems.push("썸네일을 붙인다: news.figure 로 kind: thumbnail 그림을 굽고 그 번호를 thumbnail 에 준다");
+  // 썸네일은 늘 붙인다(사용자 결정 2026-12-04 — 목록이 고르게 보이게). 더 구울 수 없으면 글만 올리지 않고 멈춘다
+  if (none) {
+    problems.push(figures.bakes >= MAX_BAKES
+      ? "썸네일이 없는데 이번 요청에서는 그림을 더 구울 수 없다. 글을 올리지 말고 사용자에게 그렇게 말해"
+      : "썸네일을 붙인다: news.figure 로 kind: thumbnail 그림을 굽고 그 번호를 thumbnail 에 준다");
+  }
   return problems;
 }
 
@@ -175,6 +184,7 @@ export const figureImages = (picked: PickedFigure[]): string[] => picked.map((f)
 
 /**
  * 그림이 있을 때 검토 지시에 덧붙이는 줄(재료와 볼 것만 — 예시 없음). 지시의 마지막 줄(결과 적는 법) 앞에 끼운다.
+ * 썸네일이 내용을 알리는지도 여기서 본다(사용자: 썸네일만 보고 어느 내용인지 알아야 한다) — 구운 그림을 보는 곳이 여기뿐이다.
  * 수치 도표는 1단계에서 받지 않는다(사용자 결정 2026-12-04): 모델이 좌표를 틀리면 그림이 숫자와 어긋난다. 코드로는 못 가려
  * 지식 문서의 원칙과 이 항목으로 막는다
  */
@@ -184,7 +194,7 @@ export function withFigureReview(system: string): string {
   return [
     ...lines,
     "초안의 <figure> 는 글에 붙는 그림이다(썸네일, 본문 그림). 안의 글은 그림에 적힌 글자이고 caption 은 독자에게 보이는 그림 설명이다. 구운 그림이 <figure> 순서대로 붙어 있다. 위 항목은 그림 글자와 그림 설명에도 똑같이 본다.",
-    "11. 그림이 본문·출처와 어긋나는가(관계·방향·차례). 수치의 크기를 길이·넓이·높이·위치로 나타냈는가(수치 도표는 받지 않는다 — 수치는 본문 글이나 표로 쓴다). 남의 로고·상표·사람 얼굴·남이 만든 도표를 옮겨 그렸는가. 글자가 넘치거나 겹쳐 읽히지 않는가. 고칠 곳의 sentence 에는 그림 번호와 걸린 글자를 적는다",
+    "11. 그림이 본문·출처와 어긋나는가(관계·방향·차례). 장면을 보이려고 그린 사물·사람·장소의 생김새는 본문과 어긋나지 않으면 고칠 곳이 아니다. 썸네일만 보고 이 글이 무슨 내용인지 짐작할 수 있는가 — 글 내용과 상관없는 그림이거나 무엇을 그렸는지 알 수 없으면 고칠 곳이다. 수치의 크기를 길이·넓이·높이·위치로 나타냈는가(수치 도표는 받지 않는다 — 수치는 본문 글이나 표로 쓴다). 남의 로고·상표·실제 사람의 얼굴·남이 만든 도표를 옮겨 그렸는가. 글자가 넘치거나 겹쳐 읽히지 않는가. 고칠 곳의 sentence 에는 그림 번호와 걸린 글자를 적는다",
     last,
   ].join("\n");
 }

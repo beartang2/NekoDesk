@@ -167,7 +167,7 @@ describe("그림 기능이 열렸을 때", () => {
     const { readKnowledge } = await import("./knowledge");
     const doc = readKnowledge("뉴스쓰기")?.content ?? "";
     const part = doc.slice(doc.indexOf("## 그림"), doc.indexOf("## 올린 뒤"));
-    for (const must of ["news.figure 도구가 있을 때만", "직접 그린 도해만", "수치 도표", "읽은 자료에 있는 것만", "옮겨 그리지 않는다", "](#번호)", "썸네일은 글마다", "다시 굽는다"]) expect(part).toContain(must);
+    for (const must of ["news.figure 도구가 있을 때만", "직접 그린 그림만", "장면이 보이게", "짐작할 수 있게", "수치 도표", "읽은 자료에 있는 것만", "옮겨 그리지 않는다", "](#번호)", "썸네일은 글마다", "다시 굽는다"]) expect(part).toContain(must);
     expect(part).not.toMatch(/https?:\/\/|예:|예시|<svg|<rect/);
   });
 
@@ -197,6 +197,7 @@ describe("그림 기능이 열렸을 때", () => {
     const [, system, text, , , images] = h.review.mock.calls[0] as [string, string, string, unknown, unknown, string[]];
     expect(system).toContain("11. 그림이 본문·출처와 어긋나는가");
     expect(system).toContain("수치 도표는 받지 않는다");
+    expect(system).toContain("썸네일만 보고 이 글이 무슨 내용인지 짐작할 수 있는가");
     expect(system).not.toMatch(/예:|예시/);
     expect(system.trim().split("\n").pop()).toContain("pass 를 true 로"); // 결과 적는 법이 마지막 줄 그대로
     expect(text).toContain('<figure n="1" kind="썸네일">');
@@ -249,12 +250,20 @@ describe("그림 기능이 열렸을 때", () => {
     expect(h.bake).toHaveBeenCalledTimes(MAX_BAKES);
   });
 
-  it("이 기기에서 굽기가 안 되면 그림 없이 글만 올릴 수 있다", async () => {
-    h.bake.mockResolvedValue(null);
-    const events = await run([read, turn(figure("thumbnail", THUMB)), turn(["news.publish", article()])]);
-    expect(steps(events, "news.figure")[0].summary).toContain("굽지 못했다");
-    expect(Object.keys(sent("news_publish")[0].args)).toEqual(["article"]);
+  it("이 기기에서 굽기가 안 되면 멈춘다 — 더 굽지 않고, 글만 올리지도 않는다", async () => {
+    h.bake.mockResolvedValueOnce(null);
+    const events = await run([read, turn(figure("thumbnail", THUMB)), turn(figure("thumbnail", THUMB)), turn(["news.publish", article()])]);
+    const tried = steps(events, "news.figure");
+    expect(tried.map((s) => s.status)).toEqual(["error", "error"]);
+    for (const s of tried) expect(s.summary).toContain("사용자에게 말해");
+    expect(h.bake).toHaveBeenCalledTimes(1);
+    const publish = steps(events, "news.publish")[0];
+    expect(publish.status).toBe("error");
+    expect(publish.summary).toContain("굽지 못했다");
+    expect(events.some((e) => e.type === "confirm_needed")).toBe(false);
+    expect(h.review).not.toHaveBeenCalled();
     expect(sent("news_check")).toHaveLength(0);
+    expect(sent("news_publish")).toHaveLength(0);
   });
 
   it("너무 큰 그림은 받지 않는다", async () => {
@@ -308,7 +317,9 @@ describe("본문의 그림 자리 검사(§12.5)", () => {
     expect(problems(TEXT, null).join("\n")).toContain("썸네일을 붙인다"); // 모델이 thumbnail 을 안 줬다
     expect(problems(TEXT, 2).join("\n")).toContain("thumbnail 은");
     expect(problems(TEXT, 9).join("\n")).toContain("thumbnail 은");
-    store.broken = true; // 이 기기에서 굽기가 안 됐다
-    expect(problems(TEXT, null)).toEqual([]);
+    store.bakes = MAX_BAKES; // 더 구울 수 없으면 고치라고 하지 않고 멈추게 한다
+    expect(problems(TEXT, null).join("\n")).toContain("글을 올리지 말고");
+    store.broken = true; // 이 기기에서 굽기가 안 됐다 — 썸네일이 있어도 올리지 않는다
+    expect(problems(TEXT, 1).join("\n")).toContain("굽지 못했다");
   });
 });
