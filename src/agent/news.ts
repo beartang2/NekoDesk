@@ -311,11 +311,13 @@ export async function vetNews(p: Record<string, unknown>, pages: ReadPages, revi
   }
   // 서명은 검증을 넘은 본문 끝에(검토는 붙이기 전 본문을 봤다). 확인 창과 서버는 붙은 모양 그대로 받는다
   const signed = { ...article, body: article.body.trimEnd() + signOff() };
-  // 그림이 있으면 확인 창 앞에서 서버에 미리 확인한다(?dry=1, http/news.rs 의 news_check — §12.8). 서버가 받는다고 한 글만 사용자에게
-  // 보인다. 못 넘으면 던져 모델에게 돌아간다(검토 횟수에는 안 든다). 그림 없는 글은 미리 확인 없이 지금까지처럼 간다 —
-  // 사이트 답(2026-12-04)으로는 보내도 되지만(저장도 하루 한도도 안 쓴다) 그림 없는 글에도 보낼지는 아직 안 정했다(docs/neko-news.md §12.8)
+  // 확인 창 앞에서 서버에 미리 확인한다(?dry=1, http/news.rs 의 news_check — §12.8). 글은 안 생기고 하루 한도도 안 쓴다.
+  // 서버가 거절하면(한도 초과·주소 겹침·검사 실패) 던져 모델에게 돌아간다 — 사용자는 확인을 누르기 전에 안다(검토 횟수에는 안 든다).
+  // 그림 든 글은 넘어야만 확인 창으로 가고, 그림 이름을 받아 실제 올리기에 그대로 쓴다. 그림 없는 글은 서버 문제로 확인을 못 해도
+  // 막지 않는다(Rust 가 던지지 않는다) — 미리 확인 없이도 잘 올라가던 길이다
   const payload = payloadOf(picked);
-  if (payload) payload.names = (await invoke<{ names?: Record<string, string> } | null>("news_check", { article: signed, figures: payload }))?.names ?? {};
+  const checked = await invoke<{ names?: Record<string, string> } | null>("news_check", payload ? { article: signed, figures: payload } : { article: signed });
+  if (payload) payload.names = checked?.names ?? {};
   if (figures) figures.vetted = payload;
   return signed;
 }

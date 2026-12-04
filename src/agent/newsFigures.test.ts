@@ -144,11 +144,34 @@ describe("스위치가 꺼져 있을 때", () => {
     expect(sent("news_publish")).toHaveLength(0);
   });
 
-  it("그림 없는 글은 지금까지와 똑같이 올라간다(§12.11-14)", async () => {
-    await run([read, turn(["news.publish", article()])]);
+  it("그림 없는 글: 검토·올리기는 지금까지와 같고, 확인 창 앞에서 같은 글로 미리 확인을 거친다(그림 칸 없이)", async () => {
+    const order: string[] = [];
+    h.check = async () => { order.push("check"); return { names: {} }; };
+    turns = [read, turn(["news.publish", article()])];
+    const { runAgentLoop } = await import("./agent-loop");
+    for await (const ev of runAgentLoop("기사 써줘", [])) {
+      if (ev.type === "confirm_needed") { order.push("confirm"); ev.resolve("allow_once"); }
+    }
     expect(h.review.mock.calls[0]).toHaveLength(4);
-    expect(sent("news_check")).toHaveLength(0);
+    expect(order).toEqual(["check", "confirm"]);
+    expect(Object.keys(sent("news_check")[0].args)).toEqual(["article"]);
     expect(Object.keys(sent("news_publish")[0].args)).toEqual(["article"]);
+    expect(sent("news_check")[0].args["article"]).toEqual(sent("news_publish")[0].args["article"]); // 서명까지 붙은 같은 글
+  });
+
+  it("그림 없는 글: 미리 확인에서 서버가 거절하면(한도·주소 겹침·검사) 확인 창이 안 뜨고 까닭이 모델에게 간다", async () => {
+    h.check = async () => { throw new Error("오늘 올릴 수 있는 만큼 다 올렸다(429). 다시 시도하지 말고 사용자에게 그렇게 알려."); };
+    const events = await run([read, turn(["news.publish", article()])]);
+    expect(events.some((e) => e.type === "confirm_needed")).toBe(false);
+    expect(steps(events, "news.publish")[0].summary).toContain("429");
+    expect(sent("news_publish")).toHaveLength(0);
+  });
+
+  it("그림 없는 글: 서버 문제로 미리 확인을 못 했으면(Rust 가 skipped 로 답한다) 막지 않고 확인 창으로 간다", async () => {
+    h.check = async () => ({ skipped: true });
+    const events = await run([read, turn(["news.publish", article()])]);
+    expect(events.some((e) => e.type === "confirm_needed")).toBe(true);
+    expect(sent("news_publish")).toHaveLength(1);
   });
 
   it("폰에서는 확인 창이 그림을 보여 줘도 닫혀 있다(1단계는 맥만)", () => {
