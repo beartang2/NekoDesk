@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { abortError, claudeClient } from "./claude-sdk";
 import { WEB_SEARCH_MODEL, WEB_SEARCH_USD, claudeModelOf, findClaudeModel } from "../lib/claude-models";
 import { createMessagesStreamAdapter, toMessagesRequest, type MessagesUsage } from "./claude-messages";
+import { chatShape, noteCache } from "./cacheStats";
 import { redactSecrets } from "./outbound-guard";
 import { maskHome } from "../lib/home";
 import type { LlmMessage, NativeSearchResult } from "./types";
@@ -114,7 +115,23 @@ function errorText(e: InstanceType<typeof Anthropic.APIError>): string {
   return e.error ? JSON.stringify(e.error) : e.message;
 }
 
-async function claudeChat(model: string, init: RequestInit): Promise<Response> {
+/**
+ * 캐시 측정에 쓰는 호출 종류(agent/cacheStats). 채팅은 앞 요청과의 사이까지 본다. 이름을 안 받은 한 번짜리 호출은 도구 이름으로
+ * 가른다 — 산책 일지·생각하기·그리기 같은 호출은 저마다 도구 하나로 답을 받는다(이름은 코드에 적힌 것이지 내용이 아니다)
+ */
+function kindOf(kind: string | undefined, body: Json): string {
+  if (kind === "chat") return `chat.${chatShape(body)}`;
+  if (kind) return kind;
+  const tools = (Array.isArray(body.tools) ? body.tools : []) as { name?: unknown }[];
+  return tools.length === 1 ? `tool:${String(tools[0].name)}` : tools.length ? "tools" : "plain";
+}
+
+/** SDK 응답의 usage → 측정에 쓰는 네 칸 */
+function usageOf(u: { input_tokens?: number | null; output_tokens?: number | null; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null }): MessagesUsage {
+  return { input: u.input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0, output: u.output_tokens ?? 0 };
+}
+
+async function claudeChat(model: string, init: RequestInit, kind?: string): Promise<Response> {
   const blocked = budgetBlockReason();
   if (blocked) throw new Error(blocked);
 
@@ -122,6 +139,7 @@ async function claudeChat(model: string, init: RequestInit): Promise<Response> {
   if (Array.isArray(raw.messages)) raw.messages = (raw.messages as Json[]).map(redactMessage);
   const names = claudeToolNames(raw);
   const body = toMessagesRequest(raw, model, names);
+  const label = kindOf(kind, body);
   // Anthropic 쪽은 늘 스트림으로 받는다. 부른 쪽이 스트림을 안 원하면 끝에 JSON 한 덩이로 모아 준다.
   const stream = raw.stream === true;
   const adapter = createMessagesStreamAdapter(new Map([...names].map(([orig, enc]) => [enc, orig])));
@@ -145,6 +163,7 @@ async function claudeChat(model: string, init: RequestInit): Promise<Response> {
     if (recorded) return;
     recorded = true;
     recordUsage(model, adapter.usage);
+    noteCache(label, model, adapter.usage);
   };
   const out = new ReadableStream<Uint8Array>({
     async start(ctrl) {
@@ -230,13 +249,14 @@ export const PLAIN_HTTP_HINT =
 /**
  * `${base}${path}` 로 보내는 fetch 와 같다. base 를 안 주면 활성 프로필 주소다.
  * Claude 주소면 위의 중계로 돌린다. 평문 http 로 맥 밖에 보내는 건 막는다.
+ * `kind` 는 캐시 측정에 쓰는 호출 종류 이름이다(Claude 길에서만 읽는다 — 요청에는 안 실린다).
  */
-export async function llmFetch(path: string, init: RequestInit = {}, base?: string): Promise<Response> {
+export async function llmFetch(path: string, init: RequestInit = {}, base?: string, kind?: string): Promise<Response> {
   const url = base ?? useSettingsStore.getState().llmUrl;
   const model = claudeModelOf(url);
   if (!model && isPlainHttp(url)) throw new Error(`이 주소로는 보내지 않았어. ${PLAIN_HTTP_HINT}`);
   if (!model) return fetch(`${url}${path}`, init);
-  if (path === "/v1/chat/completions") return claudeChat(model, init);
+  if (path === "/v1/chat/completions") return claudeChat(model, init, kind);
   return claudeLocal(model, path);
 }
 
@@ -268,6 +288,7 @@ export async function claudeCompact(model: string, messages: LlmMessage[]): Prom
   const iterations = (((res.usage as unknown as Json).iterations ?? []) as Json[]);
   const sum = (k: string) => iterations.reduce((n, it) => n + Number(it[k] ?? 0), 0);
   useClaudeBudget.getState().record(model, sum("input_tokens"), sum("output_tokens"), 0);
+  noteCache("compact", model, usageOf({ input_tokens: sum("input_tokens"), output_tokens: sum("output_tokens"), cache_creation_input_tokens: sum("cache_creation_input_tokens"), cache_read_input_tokens: sum("cache_read_input_tokens") }));
   if ((res.stop_reason as string) !== "compaction") return null;
   const block = (res.content as unknown as Json[]).find((b) => b.type === "compaction");
   const text = typeof block?.content === "string" ? block.content.trim() : "";
@@ -285,6 +306,7 @@ export async function claudeBrief(system: string, text: string, maxTokens: numbe
   const content = redactMessage({ role: "user", content: text }).content as string;
   const res = await claudeClient().messages.create({ model, max_tokens: maxTokens, system, messages: [{ role: "user", content }] }, { signal });
   useClaudeBudget.getState().record(model, res.usage.input_tokens, res.usage.output_tokens, 0);
+  noteCache("digest", model, usageOf(res.usage));
   return res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("").trim();
 }
 
@@ -307,6 +329,7 @@ export async function claudeJson(model: string, system: string, text: string, sc
     { signal },
   );
   useClaudeBudget.getState().record(model, res.usage.input_tokens, res.usage.output_tokens, 0);
+  noteCache("review", model, usageOf(res.usage));
   if (res.stop_reason === "refusal") throw new Error("검토 요청이 거절됐다.");
   const out = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
   try {
@@ -396,6 +419,7 @@ export async function claudeWebSearch(query: string, today: string): Promise<Nat
   }
   // 실패로 끝났어도 쓴 건 쓴 것이다. 장부부터 적는다.
   useClaudeBudget.getState().record(model, out.input_tokens, out.output_tokens, out.searches * WEB_SEARCH_USD);
+  noteCache("search", model, usageOf(out));
   if (out.sources.length === 0 && out.errors.length > 0) throw new Error(`Claude 웹 검색 실패: ${out.errors.join(", ")}`);
   return out;
 }

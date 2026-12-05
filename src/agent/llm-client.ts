@@ -334,7 +334,7 @@ async function completionMessage(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(buildRequestBody(messages, params, p.max_tokens_agent, false)),
     signal: abortAfterTimeout(signal, params.timeoutMs),
-  });
+  }, undefined, params.kind);
 
   if (!res.ok) {
     throw new Error(`LLM error ${res.status}: ${await res.text()}`);
@@ -420,7 +420,7 @@ export async function* fetchStream(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(buildRequestBody(messages, params, p.max_tokens_chat, true)),
     signal: abortAfterTimeout(signal),
-  });
+  }, undefined, params.kind);
 
   if (!res.ok) {
     // 본문을 함께 싣는다. native tool calling 을 서버가 거부했는지(폴백 판정) 여기서
@@ -944,7 +944,7 @@ async function nativeTurn(
   signal?: AbortSignal
 ): Promise<AgentTurn> {
   const allMessages = buildAgentMessages(messages, userInput, true, memories);
-  const params: LlmParams = { tools: buildToolSchemas() };
+  const params: LlmParams = { tools: buildToolSchemas(), kind: "chat" };
 
   const toTurn = ({ text, toolCalls, raw }: LlmCompletion): AgentTurn => ({ text, toolCalls, ...(raw ? { raw } : {}) });
 
@@ -983,7 +983,7 @@ async function* nativeTurnStream(
   try {
     for await (const chunk of fetchStream(
       allMessages,
-      { max_tokens: p.max_tokens_agent, tools: buildToolSchemas() },
+      { max_tokens: p.max_tokens_agent, tools: buildToolSchemas(), kind: "chat" },
       onUsage,
       signal
     )) {
@@ -1066,7 +1066,7 @@ export function chatStream(
     ...messages,
   ];
 
-  return fetchStream(allMessages, { max_tokens: 512 }, onUsage, signal);
+  return fetchStream(allMessages, { max_tokens: 512, kind: "chat-plain" }, onUsage, signal);
 }
 
 
@@ -1087,7 +1087,7 @@ export function textTaskStream(
     { role: "system", content: system },
     { role: "user", content: text },
   ];
-  return fetchStream(messages, { max_tokens: 1024, temperature: 0.2, thinking: false }, onUsage, signal);
+  return fetchStream(messages, { max_tokens: 1024, temperature: 0.2, thinking: false, kind: "text-task" }, onUsage, signal);
 }
 
 // ── Context compaction ────────────────────────────────────────────────────────

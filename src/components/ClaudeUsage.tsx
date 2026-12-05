@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { nextResetFor, useClaudeBudget } from "../stores/claudeBudget";
 import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { josa } from "../lib/hangul";
+import { cacheReport } from "../agent/cacheStats";
 import "./ClaudeUsage.css";
 
 /** 이번 주기 사용액 / 예산. */
@@ -30,7 +31,8 @@ export function ClaudeUsageMeter() {
           <span className={`claude-meter__fill claude-meter__fill--${level}`} style={{ width: `${ratio * 100}%` }} />
         </div>
       )}
-      <div className="claude-meter__sub">
+      {/* 누르면 캐시 측정 표(호출 종류별 토큰 수 — 내용은 없다)가 클립보드에 복사된다. 화면에 글자를 더하지 않으려고 이 줄에 뒀다 */}
+      <div className="claude-meter__sub" onClick={() => void navigator.clipboard?.writeText(cacheReport()).catch(() => {})}>
         요청 {usage.requests.toLocaleString()}회 · {nextResetFor(new Date(), settings.resetDay)} 에 0 으로
       </div>
     </div>
