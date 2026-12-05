@@ -676,6 +676,10 @@ export function ModelProfilesSection() {
             </button>
           )}
         </div>
+        {/* 사진을 처음 붙일 때 한 번 뜨는 안내(lib/photoNotice)를 다시 보는 자리 */}
+        <p className="settings-section__desc">
+          Claude·외부 프로필에서는 첨부한 사진과 파일이 그 서버로 전송됩니다. 사진 속 글자는 가려지지 않으니 민감한 정보는 가리고 보내십시오.
+        </p>
         <Collapse open={!!error}>
           <div className="server-error" onClick={() => setError(null)}>{error}</div>
         </Collapse>

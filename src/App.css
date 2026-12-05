@@ -1372,6 +1372,17 @@ html:not(.phone) .sidebar > .panel-card--draw:not(:has(.acc-wrap--open)) {
   flex-wrap: wrap;
   gap: 6px;
 }
+/* 사진을 처음 붙였을 때 한 번 보이는 안내(lib/photoNotice): 첨부 미리보기 밑 작은 한 줄. 좁으면 줄을 바꾼다(가로로 안 넘친다) */
+.composer__note {
+  width: 100%;
+  max-width: var(--reading-w);
+  margin: -2px auto 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-muted);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
 
 /* 첨부·오토모드는 아이콘만 둔다. 상자를 그리면 보내기 버튼과 무게를 다툰다. */
 .composer__attach,
