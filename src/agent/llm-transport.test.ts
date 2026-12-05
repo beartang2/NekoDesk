@@ -123,10 +123,10 @@ describe("llmFetch (Claude 프로필)", () => {
 
     const stored = localStorage.getItem("nekodesk_cache_stats")!;
     expect(Object.values(JSON.parse(stored) as Record<string, unknown>)[0]).toEqual({
-      "chat.first.cold.-|claude-haiku-5-5": [1, 30, 4000, 0, 7],
-      "chat.first.ap.5m|claude-haiku-5-5": [1, 12, 90, 4030, 7],
-      "tool:walk_report|claude-haiku-5-5": [1, 800, 0, 0, 7],
-      "plain|claude-haiku-5-5": [1, 40, 0, 0, 7],
+      "chat.first.cold.-|claude-haiku-5-5": [1, 30, 4000, 0, 7, 0],
+      "chat.first.ap.5m|claude-haiku-5-5": [1, 12, 90, 4030, 7, 1],
+      "tool:walk_report|claude-haiku-5-5": [1, 800, 0, 0, 7, 0],
+      "plain|claude-haiku-5-5": [1, 40, 0, 0, 7, 0],
     });
     expect(stored).not.toMatch(/비밀|규칙|둘째|산책|판정/);
     // 종류 이름은 요청에 안 실린다

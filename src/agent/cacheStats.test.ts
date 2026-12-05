@@ -20,8 +20,8 @@ describe("noteCache", () => {
     noteCache("tool:walk_report", "claude-sonnet-5-5", u(3000, 0, 0, 400), at(5));
     noteCache("chat.first.ap.5m", "claude-sonnet-5-5", u(1, 1, 1, 1), at(6));
     expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual({
-      "2026-12-05": { "chat.first.ap.5m|claude-sonnet-5-5": [2, 15, 300, 10000, 70], "tool:walk_report|claude-sonnet-5-5": [1, 3000, 0, 0, 400] },
-      "2026-12-06": { "chat.first.ap.5m|claude-sonnet-5-5": [1, 1, 1, 1, 1] },
+      "2026-12-05": { "chat.first.ap.5m|claude-sonnet-5-5": [2, 15, 300, 10000, 70, 2], "tool:walk_report|claude-sonnet-5-5": [1, 3000, 0, 0, 400, 0] },
+      "2026-12-06": { "chat.first.ap.5m|claude-sonnet-5-5": [1, 1, 1, 1, 1, 1] },
     });
   });
 
@@ -37,7 +37,12 @@ describe("noteCache", () => {
   it("저장된 것이 깨져 있어도 던지지 않는다 — 측정이 요청을 막으면 안 된다", () => {
     localStorage.setItem(KEY, "깨진 글");
     expect(() => noteCache("plain", "m", u(1, 0, 0, 1), at(5))).not.toThrow();
-    expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual({ "2026-12-05": { "plain|m": [1, 1, 0, 0, 1] } });
+    expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual({ "2026-12-05": { "plain|m": [1, 1, 0, 0, 1, 0] } });
+    // 마지막 칸(캐시를 읽은 요청 수)이 없는 옛 줄에도 이어서 더한다
+    localStorage.setItem(KEY, JSON.stringify({ "2026-12-05": { "plain|m": [3, 9, 0, 0, 3] } }));
+    noteCache("plain", "m", u(1, 0, 5, 1), at(5));
+    expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual({ "2026-12-05": { "plain|m": [4, 10, 0, 5, 4, 1] } });
+    expect(cacheReport(1, at(5))).toContain("plain\tm\t4\t10\t0\t5\t4\t33%\t25%");
   });
 });
 
@@ -104,12 +109,12 @@ describe("cacheReport", () => {
     const lines = cacheReport(7, at(5)).split("\n");
     expect(lines[0]).toBe("NekoDesk Claude 캐시 (2026-11-29 ~ 2026-12-05, 이 기기)");
     expect(lines.slice(2, 5)).toEqual([
-      "chat.first.head.1h\tclaude-sonnet-5-5\t1\t100\t9000\t900\t300\t9%",
-      "chat.loop.ap.5m\tclaude-sonnet-5-5\t1\t50\t500\t9450\t100\t95%",
-      "tool:walk_report\tclaude-sonnet-5-5\t1\t2000\t0\t0\t200\t0%",
+      "chat.first.head.1h\tclaude-sonnet-5-5\t1\t100\t9000\t900\t300\t9%\t100%",
+      "chat.loop.ap.5m\tclaude-sonnet-5-5\t1\t50\t500\t9450\t100\t95%\t100%",
+      "tool:walk_report\tclaude-sonnet-5-5\t1\t2000\t0\t0\t200\t0%\t0%",
     ]);
-    expect(lines[5]).toBe("합계\t\t3\t2150\t9500\t10350\t600\t47%");
-    expect(lines[6]).toBe("채팅 합계\t\t2\t150\t9500\t10350\t400\t52%");
+    expect(lines[5]).toBe("합계\t\t3\t2150\t9500\t10350\t600\t47%\t67%");
+    expect(lines[6]).toBe("채팅 합계\t\t2\t150\t9500\t10350\t400\t52%\t100%");
     expect(lines[7]).toBe("날짜별 읽기 비율(횟수): 12-04 9%(1), 12-05 79%(2)");
   });
 
