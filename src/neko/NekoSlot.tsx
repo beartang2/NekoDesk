@@ -18,7 +18,7 @@ import { useKeepInside } from "./keepInside";
 import { appEvents } from "../lib/events";
 import { IS_PHONE } from "../lib/platform";
 import { useStandby } from "../lib/standby";
-import { NekoSays } from "./NekoSays";
+import { NekoSays, saysMs } from "./NekoSays";
 import "./NekoSlot.css";
 
 /**
@@ -123,7 +123,7 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
     el.addEventListener("pointercancel", up);
   }, [height, placement, setStageHeight]);
 
-  // 네코가 먼저 건네는 한마디(agent/neko-mind): 이 자리에 네코가 있을 때 7초. 맥·폰 가로는 머리 위를 따라다니고(무대 안),
+  // 네코가 먼저 건네는 한마디(agent/neko-mind): 이 자리에 네코가 있을 때 글 길이만큼(saysMs). 맥·폰 가로는 머리 위를 따라다니고(무대 안),
   // 폰 세로는 채팅 화면 위쪽 가운데(네코 띠가 좁다, 사용자) — NekoSays
   const [says, setSays] = useState<string | null>(null);
   const standby = useStandby();
@@ -133,7 +133,7 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
     const off = appEvents.on("nekoSays", (text) => {
       setSays(text);
       clearTimeout(t);
-      t = setTimeout(() => setSays(null), 7000);
+      t = setTimeout(() => setSays(null), saysMs(text));
     });
     return () => { off(); clearTimeout(t); setSays(null); };
   }, [active, away]);

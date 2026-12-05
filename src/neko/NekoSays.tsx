@@ -52,6 +52,14 @@ export function NekoSays({ text, head, mode, fixed = false }: {
   );
 }
 
+/**
+ * 말풍선이 떠 있는 시간(ms): 글 길이에 맞춘다 — 7초 고정이라 긴 첫마디(최대 140자)를 읽기 전에 사라졌다(사용자).
+ * 알아채는 데 3초 + 한 글자(띄어쓰기 포함)에 0.25초, 짧아도 8초·길어도 30초. 첫마디는 사용자가 앱을 만질 때 뜨므로 창은 보이는 중이다
+ */
+export function saysMs(text: string): number {
+  return Math.min(30_000, Math.max(8_000, 3_000 + 250 * Array.from(shownSays(text)).length));
+}
+
 /** 말풍선 글: 모델 태그(감정·생각)를 떼고 반쪽 서로게이트를 버린다 */
 export function shownSays(text: string): string {
   return cleanShownText(text).replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "").trim();

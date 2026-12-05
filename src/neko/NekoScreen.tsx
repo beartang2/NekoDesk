@@ -10,7 +10,7 @@ import { useNekoStore } from "./nekoStore";
 import type { NekoCmd, NekoEvt } from "./remoteNeko";
 import { useKeepInside } from "./keepInside";
 import { NekoFileArch, type NekoArchItem } from "./NekoFileArch";
-import { NekoSays } from "./NekoSays";
+import { NekoSays, saysMs } from "./NekoSays";
 import "./NekoScreen.css";
 
 /**
@@ -105,7 +105,7 @@ export function NekoScreen() {
   const [towerWhy, setTowerWhy] = useState<Map<number, { why: string; ok: boolean }>>(new Map());
   // 머리 위 꺼내기 아치(열고 닫기·끌어내기는 아래 효과가 한다)
   const [arch, setArch] = useState<{ items: NekoArchItem[]; head: Circle } | null>(null);
-  // 첫마디 말풍선(메인 창 remoteNeko 가 보낸다): 머리 위를 따라다니고 모니터 밖으로 안 나간다, 7초
+  // 첫마디 말풍선(메인 창 remoteNeko 가 보낸다): 머리 위를 따라다니고 모니터 밖으로 안 나간다, 글 길이만큼(saysMs)
   const [says, setSays] = useState<string | null>(null);
   useEffect(() => {
     let t: ReturnType<typeof setTimeout> | undefined;
@@ -113,7 +113,7 @@ export function NekoScreen() {
       if (typeof e.payload !== "string") return;
       setSays(e.payload);
       clearTimeout(t);
-      t = setTimeout(() => setSays(null), 7000);
+      t = setTimeout(() => setSays(null), saysMs(e.payload));
     });
     return () => { clearTimeout(t); void un.then((f) => f()).catch(() => {}); };
   }, []);
