@@ -71,6 +71,8 @@ export interface ChatMessage {
   thinking?: string; // 답변이 나오기 전 실시간으로 흐르는 "생각"(thought)
   attachments?: AttachedFile[];
   images?: string[];
+  /** images 와 같은 차례로, 그 그림을 그린 도구에 네코가 적은 제목(없으면 빈 글). 선물함에 넣을 때 이름이 된다 */
+  imageTitles?: string[];
   /** 에이전트가 세운 작업 계획. 작업 중에만 보이고 저장하지 않는다. */
   plan?: PlanStep[];
   /** 답변 생성 속도(tok/s). 저장하지 않아 불러온 대화엔 없다. */
@@ -193,6 +195,7 @@ export interface MessageMeta {
   steps?: AgentStep[];
   thinking?: string;
   images?: string[];
+  imageTitles?: string[];
   tokensPerSecond?: number;
   notice?: string;
   label?: string;
@@ -215,11 +218,14 @@ export interface MessageMeta {
  */
 export function serializeMeta(meta: MessageMeta): string | undefined {
   let budget = MAX_STORED_ATTACHMENT_BYTES;
-  const images = (meta.images ?? []).filter((url) => {
-    if (url.length > budget) return false;
+  // 제목은 그림과 같은 차례로 — 넘쳐서 뺀 그림의 제목도 같이 뺀다
+  const kept = (meta.images ?? []).flatMap((url, i) => {
+    if (url.length > budget) return [];
     budget -= url.length;
-    return true;
+    return [{ url, title: meta.imageTitles?.[i] ?? "" }];
   });
+  const images = kept.map((k) => k.url);
+  const imageTitles = kept.map((k) => k.title);
   const steps = (meta.steps ?? []).map(({ imageDataUrl: _image, pageImages: _pages, ...s }) => ({
     ...s,
     // 중단돼서 "실행 중" 으로 남은 스텝을 다시 열면 영원히 돈다.
@@ -232,6 +238,7 @@ export function serializeMeta(meta: MessageMeta): string | undefined {
     ...(steps.length ? { steps } : {}),
     ...(meta.thinking ? { thinking: clipForStore(meta.thinking, 8000) as string } : {}),
     ...(images.length ? { images } : {}),
+    ...(imageTitles.some(Boolean) ? { imageTitles } : {}),
     ...(meta.tokensPerSecond !== undefined ? { tokensPerSecond: meta.tokensPerSecond } : {}),
     ...(meta.notice ? { notice: meta.notice } : {}),
     ...(meta.label ? { label: meta.label } : {}),
@@ -865,9 +872,9 @@ export function useAgentPool() {
             // 답과 같이 저장해 다른 기기도 같은 밥 게이지(남은 컨텍스트)를 보게 한다
             const contextTokens = event.promptTokens !== undefined ? Math.max(tokensRef.current[sessionId] ?? 0, event.promptTokens) : undefined;
             const { clean, emotion } = stripSpecialTokens(event.answer);
-            const images = finalSteps
-              .map((s) => s.imageDataUrl)
-              .filter((url): url is string => !!url);
+            const drawn = finalSteps.filter((s) => !!s.imageDataUrl);
+            const images = drawn.map((s) => s.imageDataUrl!);
+            const imageTitles = drawn.map((s) => (typeof s.params?.title === "string" ? s.params.title.trim() : ""));
             signal(sessionId, { type: "done", petState: emotion });
             setRunning(sessionId, false);
             setPendingConfirms((prev) => without(prev, sessionId));
@@ -881,6 +888,7 @@ export function useAgentPool() {
                       steps: finalSteps,
                       isStreaming: false,
                       images: images.length > 0 ? images : undefined,
+                      imageTitles: imageTitles.some(Boolean) ? imageTitles : undefined,
                       tokensPerSecond: event.tokensPerSecond,
                       notice: event.notice,
                     }
@@ -893,6 +901,7 @@ export function useAgentPool() {
                 steps: finalSteps,
                 thinking: thinkingBuffer.trimStart(),
                 images,
+                imageTitles,
                 tokensPerSecond: event.tokensPerSecond,
                 notice: event.notice,
                 model,

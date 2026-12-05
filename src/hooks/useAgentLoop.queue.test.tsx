@@ -83,6 +83,22 @@ describe("감정 태그", () => {
   });
 });
 
+describe("그림 제목", () => {
+  it("그림을 그린 도구에 네코가 적은 제목을 그림과 같은 차례로 답 칸과 저장에 단다(없으면 빈 글)", async () => {
+    const drew = (id: number, title?: string): AgentStep => ({ ...step(id), tool: "code.exec", params: title ? { code: "", title } : { code: "" }, imageDataUrl: `data:image/png;base64,${id}` });
+    scripts.push(async function* () {
+      yield { type: "done", answer: "다 그렸어", steps: [drew(1), { ...step(2) }, drew(3, " 창가 고양이 ")] };
+    });
+    const { result } = renderHook(() => useAgentPool());
+    await act(async () => { await result.current.sendMessage("s", "고쳐 줘"); });
+    const m = useMessageStore.getState().get("s").find((x) => x.role === "assistant")!;
+    expect(m.images).toEqual(["data:image/png;base64,1", "data:image/png;base64,3"]);
+    expect(m.imageTitles).toEqual(["", "창가 고양이"]);
+    const meta = JSON.parse(save.mock.calls.find((c) => c[1] === "assistant")![4] as string);
+    expect(meta.imageTitles).toEqual(["", "창가 고양이"]);
+  });
+});
+
 describe("일하는 사이 보낸 말", () => {
   it("도구 사이에 읽히면 답 칸이 나뉜다 — 질문 뒤에 답이 온다", async () => {
     const tools = gate();

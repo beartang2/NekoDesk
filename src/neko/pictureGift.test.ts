@@ -38,6 +38,12 @@ describe("채팅 낙서 선물", () => {
     expect(pictureTitle("아주아주 긴 이름의 무언가를 열심히 그리는 고양이와 친구들 그려줘").length).toBeLessThanOrEqual(20);
   });
 
+  it("제목: 그린 도구에 네코가 적은 제목이 있으면 그것(마지막 고쳐 달라는 말이 아니라). 길면 줄인다", () => {
+    expect(pictureTitle("귀를 좀 더 크게 고쳐 줘", "  창가에서   조는 고양이 ")).toBe("창가에서 조는 고양이");
+    expect(pictureTitle("x", "가".repeat(30))).toBe(`${"가".repeat(19)}…`);
+    expect(pictureTitle("사과를 좀 그려주세요~", "")).toBe("사과");
+  });
+
   it("액자 모양: 비율에 맞춘 액자·매트 + 그림 칸, 세로 그림은 세로 액자", () => {
     const wide = pictureShape(PNG, 256, 128), tall = pictureShape(PNG, 128, 256);
     expect(wide.img).toMatchObject({ w: 18, h: 9, src: PNG });

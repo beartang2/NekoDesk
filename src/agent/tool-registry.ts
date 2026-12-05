@@ -160,6 +160,9 @@ const SELF_PARAMS: JsonSchema = {
   properties: { portrait: { type: "boolean", description: "true 면 상태 대신 네 모습 그림과 색값을 본다. 네 모습을 그릴 때만" } },
 };
 
+/** 그림 도구의 제목 칸(code.exec·image.generate). 채팅 그림을 선물함에 넣을 때 이름이 된다(useAgentLoop pictureTitles → App) */
+const PICTURE_TITLE = { type: "string", description: "그림을 그릴 때만: 이 그림의 짧은 제목" } as const;
+
 /** 루프가 execute 전에 가로채는 가상 툴. 실수로 불리면 즉시 드러나게 던진다. */
 function virtual(name: string): () => Promise<never> {
   return async () => {
@@ -455,6 +458,7 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
           description: "코드 언어",
         },
         ...(IS_PHONE ? {} : { work_dir: { type: "string", description: "작업 디렉토리. 없으면 홈" } }),
+        title: PICTURE_TITLE,
       },
       required: ["code", "language"],
     },
@@ -718,7 +722,7 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     description: "설명대로 그림을 새로 그려 사용자 화면에 보여준다",
     params: {
       type: "object",
-      properties: { prompt: { type: "string", description: "그릴 장면 묘사. 영어로 자세히" } },
+      properties: { prompt: { type: "string", description: "그릴 장면 묘사. 영어로 자세히" }, title: PICTURE_TITLE },
       required: ["prompt"],
     },
     // 부작용은 없지만 호출마다 무료 한도·요금을 쓴다. 한 번에 하나씩.

@@ -32,8 +32,15 @@ export function pictureShape(src: string, w: number, h: number): GiftShape {
   });
 }
 
-/** 그려 달라던 말에서 짧은 제목: '~ 그려 줘' 같은 부탁 말을 떼고 20자 안으로 */
-export function pictureTitle(request: string): string {
+const cut = (t: string) => (t.length > 20 ? `${t.slice(0, 19)}…` : t);
+
+/**
+ * 선물함 제목: 그린 도구에 네코가 적은 제목(title)이 있으면 그것을 20자 안으로. 없으면(옛 그림, 작은 모델이 안 적음) 그려 달라던
+ * 말에서 '~ 그려 줘' 같은 부탁 말을 떼고 20자 안으로 — 고쳐 달라는 말 뒤면 그 말이 제목이 되지만 지금은 그 밖에 알 길이 없다
+ */
+export function pictureTitle(request: string, title = ""): string {
+  const own = title.replace(/\s+/g, " ").trim();
+  if (own) return cut(own);
   const t = request
     .replace(/[`*_#>[\]()]/g, " ")
     .replace(/\s+/g, " ")
@@ -41,8 +48,7 @@ export function pictureTitle(request: string): string {
     .replace(/\s*(을|를)?\s*(좀\s*)?(그려|그리)\s*(줘|주세요|줄래|줄 수 있어|봐|봐줘|봐 줘|달라고|줘요)?\s*[.!?~ㅎㅋ]*$/u, "")
     .replace(/\s*(그림|낙서)\s*$/u, "")
     .trim();
-  if (!t) return "낙서 그림";
-  return t.length > 20 ? `${t.slice(0, 19)}…` : t;
+  return t ? cut(t) : "낙서 그림";
 }
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -84,16 +90,16 @@ function hashId(s: string): string {
 }
 
 /**
- * 채팅 낙서(src = data URL)를 액자에 넣어 선물함에. request = 그려 달라던 사용자 말(제목이 된다).
- * 이미 넣은 그림이면 다시 넣지 않고 { added: false } 를 돌려준다
+ * 채팅 낙서(src = data URL)를 액자에 넣어 선물함에. title = 그린 도구에 네코가 적은 제목, request = 그려 달라던 사용자 말
+ * (제목이 없을 때 제목이 된다). 이미 넣은 그림이면 다시 넣지 않고(제목도 그대로) { added: false } 를 돌려준다
  */
-export async function addPictureGift(src: string, request = ""): Promise<{ id: string; added: boolean }> {
+export async function addPictureGift(src: string, request = "", title = ""): Promise<{ id: string; added: boolean }> {
   const id = hashId(src);
   if (useNekoGifts.getState().gifts.some((g) => g.id === id)) return { id, added: false };
   const pic = await shrinkPicture(src);
   primeShapeImage(pic.url, pic.canvas); // 방금 만든 그림: 선물함·무대가 읽기를 안 기다리고 바로 그린다
   useNekoGifts.getState().add({
-    id, title: pictureTitle(request), body: "채팅에서 같이 그린 낙서", shape: pictureShape(pic.url, pic.w, pic.h), size: "small", frame: true,
+    id, title: pictureTitle(request, title), body: "채팅에서 같이 그린 낙서", shape: pictureShape(pic.url, pic.w, pic.h), size: "small", frame: true,
   });
   return { id, added: true };
 }
