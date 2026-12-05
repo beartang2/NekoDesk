@@ -1176,7 +1176,7 @@ export function MindNotesSection() {
     <section className="settings-section">
       <h3 className="settings-section__title">{name}의 생각</h3>
       <p className="settings-section__desc">
-        {josa(name, "이/가")} 어떤 생각을 하는 고양이인지입니다. 졸 때 하루 한 번 최근 노트를 보고 관심사·교양·철학·성격·가치관·정체성을
+        {josa(name, "이/가")} 어떤 생각을 하는 고양이인지입니다. 낮잠 잘 때 하루 한 번 최근 노트를 보고 관심사·교양·철학·성격·가치관·정체성을
         정리하고, 알게 된 사실은 기억으로 옮깁니다. 맥과 폰이 같이 씁니다.
       </p>
       {byKind.length === 0 && secrets.length === 0 ? (
