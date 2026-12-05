@@ -29,6 +29,12 @@ describe("사진 첨부 안내", () => {
     expect(photoNoticeText("모델 서버")).toBe("사진은 모델 서버로 가. 민감한 정보는 가리고 보내.");
   });
 
+  it("사진을 빼고 보내는 서버(그림을 못 보는 것으로 아는 곳)면 안 띄우고 봤다고도 안 적는다", () => {
+    localStorage.setItem("nekodesk_no_image_servers", JSON.stringify(["https://llm.example.com"]));
+    expect(takePhotoNotice("https://llm.example.com")).toBeNull();
+    expect(takePhotoNotice("claude://claude-sonnet-5-5")).not.toBeNull();
+  });
+
   it("기기 안 모델에서 붙인 사진은 '봤다'로 치지 않는다 — 나중에 밖으로 나가는 프로필에서 처음 붙일 때 뜬다", () => {
     expect(takePhotoNotice("http://127.0.0.1:8803")).toBeNull();
     expect(takePhotoNotice("claude://claude-sonnet-5-5")).not.toBeNull();

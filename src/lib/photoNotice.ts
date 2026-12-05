@@ -1,4 +1,5 @@
 import { isClaudeUrl } from "./claude-models";
+import { imagesBlocked } from "./imageBlock";
 
 /**
  * 사진 첨부 안내(사용자: 일단 claude 서버로 전송되니까 민감한 정보가 담긴 사진은 조심하라고 안내를 작게). 글자는 밖으로 나가기 전에 앱이
@@ -16,7 +17,8 @@ const read = (key: string) => { try { return localStorage.getItem(key); } catch 
 /**
  * 첨부가 가는 바깥 서버의 이름. 이 기기 안에서 도는 모델(로컬 프로필은 늘 루프백 주소다, 외부 프로필이라도 주소가 이 기기면 같다)이면 null.
  * 주소를 못 읽으면 밖으로 나가는 것으로 본다(안내가 빠지는 쪽보다 한 번 더 뜨는 쪽이 낫다). 주소가 비었으면 기본값(이 기기)이다.
- * 그림을 못 보는 모델이어도 가린다 — 사진은 먼저 그대로 보내고, 서버가 못 받는다고 답한 뒤에야 빼고 다시 보낸다(llm-client)
+ * 그림을 못 본다고 아직 모르는 서버엔 사진이 한 번은 간다 — 먼저 그대로 보내고, 서버가 못 받는다고 답한 뒤에야 빼고 다시 보낸다(llm-client).
+ * 못 보는 것으로 이미 아는 서버(lib/imageBlock)엔 처음부터 빼고 보내니 안내하지 않는다(takePhotoNotice)
  */
 export function outsideServer(url: string | null = read(URL_KEY)): string | null {
   if (isClaudeUrl(url)) return "Claude 서버";
@@ -29,10 +31,13 @@ export function outsideServer(url: string | null = read(URL_KEY)): string | null
 
 export const photoNoticeText = (server: string) => `사진은 ${server}로 가. 민감한 정보는 가리고 보내.`;
 
-/** 사진을 붙였을 때 부른다: 밖으로 나가는 프로필이고 이 기기에서 처음이면 안내 글을 주고 봤다고 적는다. 아니면 null */
+/**
+ * 사진을 붙였을 때 부른다: 밖으로 나가는 프로필이고 이 기기에서 처음이면 안내 글을 주고 봤다고 적는다. 아니면 null.
+ * 사진을 빼고 보내는 서버면 안 띄우고 봤다고도 안 적는다 — 그림을 보는 서버로 바꾸면 그때 한 번 뜬다
+ */
 export function takePhotoNotice(url: string | null = read(URL_KEY)): string | null {
   const server = outsideServer(url);
-  if (!server || read(SEEN_KEY)) return null;
+  if (!server || read(SEEN_KEY) || imagesBlocked(url)) return null;
   try { localStorage.setItem(SEEN_KEY, "1"); } catch { /* 못 적으면 다음에 한 번 더 보인다 */ }
   return photoNoticeText(server);
 }

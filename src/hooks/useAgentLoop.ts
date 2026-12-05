@@ -29,6 +29,7 @@ import { CANCEL_MESSAGE } from "../neko/director/session";
 import { useNekoSessions } from "../neko/director/stores";
 import type { NekoSignal } from "../neko/director/types";
 import { petStateOf, stripPetState } from "../lib/replyTags";
+import { imagesBlocked } from "../lib/imageBlock";
 import { CONFIDENCE, nudgeConfidence } from "../neko/confidence";
 
 export interface PendingConfirm {
@@ -872,6 +873,9 @@ export function useAgentPool() {
             // 답과 같이 저장해 다른 기기도 같은 밥 게이지(남은 컨텍스트)를 보게 한다
             const contextTokens = event.promptTokens !== undefined ? Math.max(tokensRef.current[sessionId] ?? 0, event.promptTokens) : undefined;
             const { clean, emotion } = stripSpecialTokens(event.answer);
+            // 이번에 보낸 사진을 모델 서버가 못 받아 빼고 보냈다(처음부터 뺐거나, 거절당해 빼고 다시 보냈다 — lib/imageBlock).
+            // 답이 본 것처럼 읽히지 않게 답 칸의 안내(notice)로 알린다
+            const notice = event.notice ?? (files.some((f) => f.dataUrl && f.type.startsWith("image/")) && imagesBlocked() ? "이 모델은 사진을 못 봐서 빼고 보냈어" : undefined);
             const drawn = finalSteps.filter((s) => !!s.imageDataUrl);
             const images = drawn.map((s) => s.imageDataUrl!);
             const imageTitles = drawn.map((s) => (typeof s.params?.title === "string" ? s.params.title.trim() : ""));
@@ -890,7 +894,7 @@ export function useAgentPool() {
                       images: images.length > 0 ? images : undefined,
                       imageTitles: imageTitles.some(Boolean) ? imageTitles : undefined,
                       tokensPerSecond: event.tokensPerSecond,
-                      notice: event.notice,
+                      notice,
                     }
                   : m
               )
@@ -903,7 +907,7 @@ export function useAgentPool() {
                 images,
                 imageTitles,
                 tokensPerSecond: event.tokensPerSecond,
-                notice: event.notice,
+                notice,
                 model,
                 contextTokens,
               }))
