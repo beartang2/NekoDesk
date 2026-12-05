@@ -2,6 +2,7 @@ import { memoryApi, settingsApi } from "../api/tauri";
 import { drawGift } from "./gift-draw";
 import type { Memory } from "./types";
 import { leaksFact, loadMind, mindMaterial, recentInterests, think } from "./neko-mind";
+import { clashWith, madeTitles, rememberMade } from "./made-titles";
 import { shapeBounds, validateShape, type GiftPart, type GiftShape } from "../neko/engine/gift-shape";
 import { useNekoGifts } from "../neko/gifts";
 import { budgetBlockReason } from "../stores/claudeBudget";
@@ -11,7 +12,8 @@ import { isClaudeActive } from "../stores/settingsStore";
  * 네코의 그림: 혼자 놀다 그리기(draw)를 고르면 그리고 싶은 걸 스스로 골라 정말 그리고, 액자에 넣어 선물함에
  * 둔다. 선물함에서 '걸기'를 누르면 지금 장소 벽에 걸린다(gifts.ts 의 frame).
  *
- * 그리기는 산책 선물과 같은 길(gift-draw.ts)을 쓴다. 고르기 한 번 + 그리기·고치기 두 번 = 모델 세 번.
+ * 그리기는 산책 선물과 같은 길(gift-draw.ts)을 쓴다. 고르기 한 번 + 그리기·고치기 두 번 = 모델 세 번. 고른 것이 예전 것과
+ * 겹치면(made-titles) 고르기를 한 번 더 — 또 겹치면 그날은 안 그린다(그리기 두 번은 안 쓴다).
  * Claude 프로필일 때만, 예산이 남았을 때만, 맥·폰 합쳐 하루 1~2장(dayCap).
  */
 
@@ -99,6 +101,7 @@ export async function maybeDraw(): Promise<string | null> {
     const drawn = await drawGift(topic.title, topic.note);
     if (!drawn) return null;
     useNekoGifts.getState().add({ title: topic.title, body: topic.note, shape: framed(drawn.shape), size: "small", frame: true });
+    void rememberMade(topic.title);
     return topic.title;
   } catch {
     return null;
@@ -111,21 +114,27 @@ export async function maybeDraw(): Promise<string | null> {
  * 그릴 것 고르기: 산책 주제와 같은 생각하기(neko-mind think)·같은 재료(노트·알아본 주제·산책 기억·사용자 취향·요즘 관심)에
  * 최근에 그린 것을 더 준다 — 무엇을 그릴지는 네코가 정한다(사용자: 그릴 거리를 좁히지 말고 산책 주제와 같게). 그리는 방식(도형 몇
  * 개, 액자)만 알려 준다. 취향만 보는 건 산책과 같다(보안 검토, docs/neko-mind.md §4): 고른 것이 노트에 남고 노트는 웹을 도는 산책
- * 주제의 재료다
+ * 주제의 재료다. 고른 것이 예전에 그린·가져온 것과 같거나 거의 같으면(made-titles — 선물함 전체 + 치운 것 기록) 겹친 이름을 재료로
+ * 붙여 한 번 더 고르게 하고, 또 겹치면 안 그린다. '최근에 그린 것'은 10장 그대로 — 늘리면 본보기가 늘고, 겹침은 코드가 막는다
  */
 async function pickTopic(): Promise<{ title: string; note: string } | null> {
   const all = await memoryApi.list().catch((): Memory[] => []);
-  const [mind, interests] = await Promise.all([loadMind(), recentInterests(all).catch((): string[] => [])]);
+  const [mind, interests, made] = await Promise.all([loadMind(), recentInterests(all).catch((): string[] => []), madeTitles()]);
   const before = useNekoGifts.getState().gifts.filter((g) => g.frame).slice(-10).map((g) => `- ${g.title}(${g.at.slice(5, 10).replace("-", "/")})`);
-  const t = await think(
+  const material = [...mindMaterial(mind, all, { facts: false, interests }), before.length ? `## 최근에 그린 것\n${before.join("\n")}` : ""].filter(Boolean);
+  const pick = (more: string[] = []) => think(
     "그림으로 그릴 것 하나(짧은 이름). 도형 몇 개로 그리고, 다 그리면 액자에 넣어 사용자에게 준다. say 엔 그림을 건네며 할 말",
-    [...mindMaterial(mind, all, { facts: false, interests }), before.length ? `## 최근에 그린 것\n${before.join("\n")}` : ""].filter(Boolean),
+    [...material, ...more],
     undefined,
     undefined,
     { say: { type: "string", description: "그림을 건네며 사용자에게 하는 한두 문장. 네 말투로" } },
   );
+  let t = await pick();
+  const first = t?.pick.slice(0, 30) ?? "";
+  const clash = first ? clashWith(first, made) : null;
+  if (clash) t = await pick([`## 방금 고른 것\n${first} — 이미 있는 '${clash}'와 같은 거라 못 그려`]);
   const title = t?.pick.slice(0, 30) ?? "";
-  if (!t || !title || leaksFact(title, all)) return null;
+  if (!t || !title || leaksFact(title, all) || clashWith(title, made)) return null;
   const say = t.extra?.say;
   return { title, note: typeof say === "string" ? say.trim().slice(0, 200) : "" };
 }
