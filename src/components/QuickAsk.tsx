@@ -101,7 +101,8 @@ export function QuickAsk() {
       const shot = await invoke<string | null>("quick_capture");
       if (shot) {
         setImage(await resizeImageForLlm(await (await fetch(shot)).blob(), CAPTURE_MAX_PX, CAPTURE_OUT));
-        setPhotoNote((shown) => shown ?? takePhotoNotice());
+        const note = takePhotoNotice(); // 처음 한 번만 글이 온다
+        if (note) setPhotoNote(note);
       }
     } catch { /* 권한 거절 등 — 캡처 없이 계속 쓴다 */ }
     setCapturing(false);

@@ -997,7 +997,8 @@ function Composer({
     );
     setFiles((prev) => [...prev, ...newFiles]);
     // 고르기·붙여넣기·끌어다 놓기·폰 첨부가 다 이 길이다
-    if (newFiles.some((f) => f.dataUrl)) setPhotoNote((shown) => shown ?? takePhotoNotice());
+    const note = newFiles.some((f) => f.dataUrl) ? takePhotoNotice() : null; // 처음 한 번만 글이 온다
+    if (note) setPhotoNote(note);
     if (newFiles.length > 0) appEvents.emit("nekoHint", { kind: "attach" });
   }
 
