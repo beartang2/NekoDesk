@@ -1033,8 +1033,10 @@ fn wallpaper_and_memory_settings_reach_the_other_device_and_a_joining_device_doe
     settings::set(&a, "neko_gift_bias", "{}").unwrap(); // 마이그레이션 19: 산책 선물 무게
     settings::set(&a, "neko_confidence", r#"{"v":60,"at":0}"#).unwrap(); // 마이그레이션 19: 자신감
     settings::set(&a, "user_birthday", "03-05").unwrap(); // 마이그레이션 20: 사용자 생일
+    settings::set(&a, "day_close", r#"{"on":true,"at":"21:30"}"#).unwrap(); // 마이그레이션 21: 하루 마무리 설정
+    settings::set(&a, "day_close_done", "2026-12-05").unwrap(); // 마이그레이션 21: 하루 마무리 한 날
     apply_all(&b, "B", &push_all(&a, "A"));
-    for (k, v) in [("neko_wallpaper", "panel"), ("memory_cap", "450"), ("memory_tidy", "off"), ("neko_heart2", "{}"), ("claude_context", r#"{"claude-sonnet-4-5":65536}"#), ("neko_brain", "{}"), ("neko_gift_bias", "{}"), ("neko_confidence", r#"{"v":60,"at":0}"#), ("user_birthday", "03-05")] {
+    for (k, v) in [("neko_wallpaper", "panel"), ("memory_cap", "450"), ("memory_tidy", "off"), ("neko_heart2", "{}"), ("claude_context", r#"{"claude-sonnet-4-5":65536}"#), ("neko_brain", "{}"), ("neko_gift_bias", "{}"), ("neko_confidence", r#"{"v":60,"at":0}"#), ("user_birthday", "03-05"), ("day_close", r#"{"on":true,"at":"21:30"}"#), ("day_close_done", "2026-12-05")] {
         assert_eq!(settings::get(&b, k).unwrap().as_deref(), Some(v), "{k}");
     }
     // 나중에 바꾼 기기가 이긴다

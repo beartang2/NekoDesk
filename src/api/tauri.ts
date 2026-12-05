@@ -263,6 +263,9 @@ export const conversationApi = {
   save: (sessionId: string, role: string, content: string, attachments?: string, meta?: string) =>
     invoke<void>("conversation_save", { sessionId, role, content, attachments, meta }),
   delete: (sessionId: string) => invoke<void>("conversation_delete", { sessionId }),
+  /** from 이상 to 미만(DB 꼴 UTC)의 사용자 말·네코 답 글만, 세션 가리지 않고 시각순 최근 max 개(앱 기록 칸은 빠진다 — 하루 마무리) */
+  between: (from: string, to: string, max: number) =>
+    invoke<{ role: string; content: string; created_at: string }[]>("conversation_between", { from, to, max }),
   /** 마지막으로 쓴 지 days 일 지난 세션의 대화를 지운다(keep 은 빼고). 지운 세션 id */
   prune: (days: number, keep: string[]) => invoke<string[]>("conversation_prune", { days, keep }),
 };

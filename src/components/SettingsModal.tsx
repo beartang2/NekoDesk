@@ -17,6 +17,7 @@ import { NekoBrain, regionColor } from "../neko/NekoBrain";
 import { useNekoStore } from "../neko/nekoStore";
 import { openPhonePanel } from "../neko/panel";
 import { Collapse, EASE, IconButton, SavedLabel, Segmented, Select, SwitchRow, Switch, listItem } from "./ui";
+import { DayCloseSetting } from "./DayCloseSetting";
 import { SyncedText } from "./SyncedText";
 import {
   getMcpTools,
@@ -2192,6 +2193,9 @@ export function SettingsModal({ onClose, isDark, asTab, tab = "neko" }: Settings
 
               {/* ── 고양이(네코): 외형·자리 ─────────────────────────── */}
               <NekoSettingsSection />
+
+              {/* ── 하루 마무리: 켬·끔과 시각(docs/neko-day-close.md §8) ── */}
+              <DayCloseSetting />
 
               {/* ── 사용자 프로필 ────────────────────────────────────── */}
               <UserProfileSection />

@@ -1114,6 +1114,18 @@ mod commands {
         crate::db::conversations::load(&conn, &session_id)
     }
 
+    /// 하루 마무리 정리의 재료: 그 사이의 사용자 말·네코 답(세션 가리지 않고, 앱 기록 칸 빼고). 글·시각만(docs/neko-day-close.md §2.2)
+    #[tauri::command(async)]
+    pub fn conversation_between(
+        db: State<'_, DbState>,
+        from: String,
+        to: String,
+        max: usize,
+    ) -> Result<Vec<crate::db::conversations::DayLine>, AppError> {
+        let conn = db.0.lock()?;
+        crate::db::conversations::between(&conn, &from, &to, max.min(1000))
+    }
+
     #[tauri::command(async)]
     pub fn conversation_delete(db: State<'_, DbState>, session_id: String) -> Result<(), AppError> {
         let conn = db.0.lock()?;
@@ -2475,6 +2487,7 @@ pub fn run() {
             claude::claude_cancel,
             commands::conversation_save,
             commands::conversation_load,
+            commands::conversation_between,
             commands::conversation_delete,
             commands::conversation_prune,
             sync::run::sync_status,
