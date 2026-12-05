@@ -1,4 +1,4 @@
-import { primeShapeImage, validateShape, IMG_MAX, type GiftShape } from "./engine/gift-shape";
+import { GIFT_PALETTE, primeShapeImage, validateShape, IMG_MAX, type GiftShape } from "./engine/gift-shape";
 import { useNekoGifts } from "./gifts";
 
 /**
@@ -17,16 +17,21 @@ export const PICTURE_BUDGET = Math.min(60_000, IMG_MAX);
 const INNER = 18;
 const MIN_SIDE = 8;
 
-/** 낙서의 가로세로 비율에 맞춘 액자 + 매트 + 그림. 바닥 y = 0, 가운데 x = 0 */
-export function pictureShape(src: string, w: number, h: number): GiftShape {
+/** 액자·속지(매트)로 고를 수 있는 색: 선물 팔레트의 기본 색 이름(gift.frame 의 enum) */
+export const FRAME_COLORS = Object.keys(GIFT_PALETTE);
+/** 고르지 않았거나(작은 모델) 모르는 색일 때 */
+export const FRAME_DEFAULT = { frame: "brown", mat: "white" } as const;
+
+/** 낙서의 가로세로 비율에 맞춘 액자 + 매트 + 그림. 바닥 y = 0, 가운데 x = 0. 색은 FRAME_COLORS 안에서(아니면 기본) */
+export function pictureShape(src: string, w: number, h: number, frame: string = FRAME_DEFAULT.frame, mat: string = FRAME_DEFAULT.mat): GiftShape {
   const a = w > 0 && h > 0 ? w / h : 1;
   const iw = Math.max(MIN_SIDE, a >= 1 ? INNER : INNER * a), ih = Math.max(MIN_SIDE, a >= 1 ? INNER / a : INNER);
   const fw = iw + 8, fh = ih + 8, cy = -fh / 2;
   return validateShape({
     v: 1,
     parts: [
-      { t: "rrect", x: 0, y: cy, w: fw, h: fh, rad: 1.2, rot: 0, c: "brown" },
-      { t: "rrect", x: 0, y: cy, w: iw + 4, h: ih + 4, rad: 0.4, rot: 0, c: "white" },
+      { t: "rrect", x: 0, y: cy, w: fw, h: fh, rad: 1.2, rot: 0, c: FRAME_COLORS.includes(frame) ? frame : FRAME_DEFAULT.frame },
+      { t: "rrect", x: 0, y: cy, w: iw + 4, h: ih + 4, rad: 0.4, rot: 0, c: FRAME_COLORS.includes(mat) ? mat : FRAME_DEFAULT.mat },
     ],
     img: { x: 0, y: cy, w: iw, h: ih, src },
   });
@@ -91,15 +96,75 @@ function hashId(s: string): string {
 
 /**
  * 채팅 낙서(src = data URL)를 액자에 넣어 선물함에. title = 그린 도구에 네코가 적은 제목, request = 그려 달라던 사용자 말
- * (제목이 없을 때 제목이 된다). 이미 넣은 그림이면 다시 넣지 않고(제목도 그대로) { added: false } 를 돌려준다
+ * (제목이 없을 때 제목이 된다). look = 액자·속지 색과 설명(gift.frame — 없으면 갈색·흰색, 낙서 설명).
+ * 이미 넣은 그림이면 다시 넣지 않고(제목도 그대로) { added: false } 를 돌려준다
  */
-export async function addPictureGift(src: string, request = "", title = ""): Promise<{ id: string; added: boolean }> {
+export async function addPictureGift(
+  src: string, request = "", title = "", look: { frame?: string; mat?: string; body?: string } = {},
+): Promise<{ id: string; added: boolean; title: string }> {
   const id = hashId(src);
-  if (useNekoGifts.getState().gifts.some((g) => g.id === id)) return { id, added: false };
+  const had = useNekoGifts.getState().gifts.find((g) => g.id === id);
+  if (had) return { id, added: false, title: had.title };
   const pic = await shrinkPicture(src);
   primeShapeImage(pic.url, pic.canvas); // 방금 만든 그림: 선물함·무대가 읽기를 안 기다리고 바로 그린다
+  const name = pictureTitle(request, title);
   useNekoGifts.getState().add({
-    id, title: pictureTitle(request, title), body: "채팅에서 같이 그린 낙서", shape: pictureShape(pic.url, pic.w, pic.h), size: "small", frame: true,
+    id, title: name, body: look.body ?? "채팅에서 같이 그린 낙서", shape: pictureShape(pic.url, pic.w, pic.h, look.frame, look.mat), size: "small", frame: true,
   });
-  return { id, added: true };
+  return { id, added: true, title: name };
+}
+
+// ── 대화의 그림을 액자로(도구 gift.frame) ──────────────────────────────────────
+
+/** 모델이 옮겨 적은 파일 이름은 한글 자모 분리(NFD)·공백 종류가 원본과 달라 그대로 맞춰 보면 빗나간다 */
+export const sameName = (a: string, b: string) => {
+  const norm = (s: string) => s.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
+  return norm(a) === norm(b);
+};
+
+/** 대화 한 칸 중 그림을 찾는 데 쓰는 것 */
+export interface PictureMessage {
+  attachments?: { name: string; type: string; dataUrl?: string }[];
+  images?: string[];
+  /** 쓰는 중인 답: 그림이 아직 images 로 안 옮겨졌다(답이 끝날 때 옮긴다) — 이번에 그린 그림도 고를 수 있게 */
+  steps?: { imageDataUrl?: string }[];
+}
+interface Pic { src: string; name?: string; photo: boolean }
+
+/** 한 칸의 그림들: 사용자가 보낸 사진 → 네코가 그린 그림 차례. 동기화가 본문을 뺀 그림(빈 글)은 없는 것으로 */
+const picsOf = (m: PictureMessage): Pic[] => [
+  ...(m.attachments ?? []).filter((a) => a.dataUrl && a.type.startsWith("image/")).map((a) => ({ src: a.dataUrl!, name: a.name, photo: true })),
+  ...(m.images?.length ? m.images : (m.steps ?? []).map((x) => x.imageDataUrl ?? "")).filter(Boolean).map((src) => ({ src, photo: false })),
+];
+
+/** 제목이 없을 때(사진을 못 보는 작은 모델·안 적음): 날짜 */
+export const dateTitle = (now = new Date()) => `${now.getMonth() + 1}월 ${now.getDate()}일`;
+
+/**
+ * 도구 gift.frame: 대화(messages, 오래된 것부터)의 그림 하나를 액자에 넣어 선물함에. 고르는 차례: filename 이 있으면 그 이름의 사용자
+ * 사진 → 없으면 그림이 있는 가장 최근 칸(쓰는 중인 답에서 방금 그린 그림 → 이번에 보낸 사진 → 그 앞). 그 칸에 그림이 여러 장이면 n 으로 —
+ * 없으면 되묻게 오류를 돌려준다. 색·제목은 사진을 보는 모델(see)만: 아니면 갈색·흰색과 날짜. 결과·오류에 그림 바이트를 싣지 않는다
+ */
+export async function framePicture(p: Record<string, unknown>, messages: PictureMessage[], see: boolean, now = new Date()): Promise<{ title: string; added: boolean }> {
+  const name = typeof p.filename === "string" ? p.filename.trim() : "";
+  let pics: Pic[];
+  if (name) {
+    const photos = messages.flatMap(picsOf).filter((x) => x.name);
+    const hit = photos.filter((x) => sameName(x.name!, name)).pop();
+    if (!hit) throw new Error(`그 이름의 사진이 대화에 없어: "${name}". 대화에 있는 사진: ${[...new Set(photos.map((x) => x.name))].join(", ") || "없음"}`);
+    pics = [hit];
+  } else {
+    pics = [...messages].reverse().map(picsOf).find((l) => l.length) ?? [];
+    if (!pics.length) throw new Error("대화에 액자에 넣을 그림이 없어");
+  }
+  const n = typeof p.n === "number" && Number.isInteger(p.n) ? p.n : 0;
+  if (pics.length > 1 && !n) throw new Error(`그 메시지에 그림이 ${pics.length}장이야 — 어느 것인지 사용자에게 물어보고 n(1~${pics.length})으로 골라`);
+  if (n && (n < 1 || n > pics.length)) throw new Error(`n 은 1~${pics.length} 사이로`);
+  const pic = pics[Math.max(1, n) - 1];
+  const own = see && typeof p.title === "string" ? p.title : "";
+  const str = (v: unknown) => (see && typeof v === "string" ? v : undefined);
+  const r = await addPictureGift(pic.src, "", own.trim() || dateTitle(now), {
+    frame: str(p.frame), mat: str(p.mat), body: pic.photo ? "채팅에서 받은 사진" : "채팅에서 같이 그린 낙서",
+  });
+  return { title: r.title, added: r.added };
 }

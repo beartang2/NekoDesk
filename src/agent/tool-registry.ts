@@ -24,6 +24,8 @@ import { FIGURE_GATE, drawFigure, figuresOn, summarizeFigure } from "./newsFigur
 import { FIGURE } from "../lib/newsFigure";
 import { dayWithRel, nowInZone, timeZone } from "../lib/time";
 import { selfStateText } from "../neko/selfState";
+import { FRAME_COLORS, framePicture, sameName } from "../neko/pictureGift";
+import { useSessionStore } from "../stores/sessionStore";
 import { SOLO_KEYS } from "../neko/director/needs";
 import { GIFT_HOWS, PLACE_KEYS } from "../neko/actLabels";
 import type {
@@ -636,6 +638,34 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
   },
 
   // 네코 프로필 스스로 고치기(agent/neko-persona): 승인은 루프가 붙인다(늘 묻는다). 승인 없이 불리면 안 바꾼다
+  "gift.frame": {
+    name: "gift.frame",
+    description: "대화에 있는 그림(사용자가 보낸 사진·네가 그린 그림)을 액자에 넣어 선물함에 넣는다. 이미 넣은 그림은 다시 안 넣는다",
+    params: {
+      type: "object",
+      properties: {
+        filename: { type: "string", description: "사용자가 보낸 사진의 파일명. 없으면 이번 메시지의 그림, 그것도 없으면 대화에서 가장 최근 그림" },
+        n: { type: "number", description: "고른 메시지에 그림이 여러 장일 때 몇 번째(1부터)" },
+        title: { type: "string", description: "그림을 보고 붙인 짧은 제목" },
+        frame: { type: "string", enum: FRAME_COLORS, description: "액자 색. 그림을 보고 어울리게" },
+        mat: { type: "string", enum: FRAME_COLORS, description: "액자 안 속지 색" },
+      },
+    },
+    readOnly: false,
+    changes: true,
+    execute: async (p) => {
+      // 이 도구를 부른 대화: 답을 쓰는 중인 세션이 하나면 그것, 아니면 열린 세션. 색·제목은 사진을 보는 Claude 만 고른다
+      const all = useMessageStore.getState().messages;
+      const running = Object.keys(all).filter((id) => all[id]?.some((m) => m.isStreaming));
+      const sid = running.length === 1 ? running[0] : useSessionStore.getState().activeId;
+      return framePicture(p, all[sid] ?? [], isClaudeActive());
+    },
+    summarize: (r) => {
+      const v = r as { title: string; added: boolean };
+      return v.added ? `선물함에 넣었어: ${v.title}` : `이미 선물함에 있는 그림이야: ${v.title}`;
+    },
+  },
+
   "neko.persona": {
     name: "neko.persona",
     description: "네 프로필(늘 들어가는 네 말투·행동 설정, 사용자 지정 컨텍스트)에 한 줄 더하거나 한 줄 고친다. 사용자가 네 말투나 행동을 앞으로 계속 바꿔 달라고 할 때 쓴다. 비슷한 줄이 있으면 replace 로 그 줄을 고쳐. 사용자 확인을 받는다",
@@ -1238,12 +1268,6 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     execute: virtual("user.ask"),
     summarize: (r) => `사용자 답변: ${String(r)}`,
   },
-};
-
-/** 모델이 옮겨 적은 파일 이름은 한글 자모 분리(NFD)·공백 종류가 원본과 달라 그대로 맞춰 보면 빗나간다. */
-const sameName = (a: string, b: string) => {
-  const norm = (s: string) => s.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
-  return norm(a) === norm(b);
 };
 
 /** 대화에 남은 첨부 그림들(앱을 다시 켠 뒤에도 있다). 오래된 것부터. */
