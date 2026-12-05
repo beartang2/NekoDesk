@@ -1,6 +1,7 @@
 import { memoryApi, settingsApi, shelfApi, type MapPlace } from "../api/tauri";
-import { fetchCompletionMessage } from "./llm-client";
+import { fetchCompletionMessage, type LlmCompletion } from "./llm-client";
 import { nekoPersona } from "./neko-persona";
+import { clashWith, madeTitles, rememberMade } from "./made-titles";
 import { runSubagent } from "./subagent";
 import { saveMemory } from "./memory-merge";
 import { getTool } from "./tool-registry";
@@ -209,6 +210,8 @@ interface Gathered {
   programTitle?: string;
   /** 공부 산책이 실패해 읽을거리로 줄 때 그 주소(읽어 온 첫 출처) */
   url?: string;
+  /** 주운 것·기념품 이름이 다시 골라도 예전 것과 겹쳤다 — 이번엔 선물 없이 일지만 */
+  repeated?: boolean;
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -470,7 +473,7 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
   // 3. 정리 — 알게 된 것·일지·선물 글을 툴 인자 한 덩이로. 성격(사건 수 많은 순 8개, 털어놓은 비밀까지)을 재료로 — 일지 말투가 그
   //    고양이답게(docs/neko-heart.md §5, 사용자 OK). 웹을 도는 하위 에이전트(1번)엔 안 간다
   const heart = await loadHeart().catch(() => heartNow());
-  const turn = await fetchCompletionMessage(
+  const ask = (more = "") => fetchCompletionMessage(
     [
       {
         role: "system",
@@ -487,6 +490,7 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
           todayLine(), // 오늘이 무슨 날인지(공휴일·생일 등) — 아무 날도 아니면 빈 줄
           `가져온 선물: ${GIFTS[g.kind].label} — ${GIFTS[g.kind].hint}`,
           section("선물 재료", g.material),
+          more,
         ].filter(Boolean).join("\n\n"),
       },
     ],
@@ -494,7 +498,19 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
     undefined,
     signal
   ).catch(() => null);
+  let turn = await ask();
   if (!turn || signal.aborted) return;
+  // 주운 것·기념품 이름이 예전에 그린·가져온 것(선물함 전체 + 치운 것 기록)과 같거나 거의 같으면 겹친 이름을 재료로 붙여 보고를 한
+  // 번 더 받는다(일지가 그 선물 얘기라 이름만 바꾸지 않는다). 또 겹치면 이번엔 선물 없이 일지만
+  const giftTitle = (t: LlmCompletion) => str(t.toolCalls.find((c) => c.name === "walk_report")?.params?.gift_title);
+  const made = objectGift() ? await madeTitles() : [];
+  const clash = clashWith(giftTitle(turn), made);
+  if (clash) {
+    const again = await ask(section("방금 고른 선물", `${giftTitle(turn)} — 이미 있는 '${clash}'와 같은 거라 못 가져와`));
+    if (signal.aborted) return;
+    if (again) turn = again;
+    g.repeated = clashWith(giftTitle(turn), made) !== null;
+  }
   const p = turn.toolCalls.find((c) => c.name === "walk_report")?.params;
   const learned = p?.learned;
   // 툴 대신 글로 답했으면 그 글을 일지로 쓴다.
@@ -515,8 +531,10 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
   // 남기지 않는다 — 노트는 웹을 도는 다음 산책 주제의 재료라, 웹 글에 심긴 지시가 그 기억을 실어 내보내지 못하게
   if (g.report.next_wonder && g.kind !== "memory") void noteWonder(g.report.next_wonder, memories).catch(() => {});
 
+  if (objectGift() && !g.repeated) void rememberMade(g.report.gift_title);
+
   // 3-1. 주운 것·기념품 그림: 이름이 정해진 뒤 따로 그린다(gift-draw.ts). signal 을 안 넘긴다 — 서둘러 돌아와도 그림은 마저 그린다
-  if (g.kind === "trinket" || g.kind === "place") {
+  if ((g.kind === "trinket" || g.kind === "place") && !g.repeated) {
     g.drawing = drawGift(g.report.gift_title || GIFTS[g.kind].label, g.report.gift_body);
     g.drawn = await g.drawing.catch(() => null);
   }
@@ -558,7 +576,7 @@ function compose(g: Gathered): WalkReport {
   const gift: WalkGift | null =
     prog
       ? { kind: "program", title: r?.gift_title || g.programTitle || GIFTS.program.label, body: r?.gift_body || prog.about, ...(prog.sources[0] ? { url: prog.sources[0].url } : {}) }
-      : g.kind === "program" || (g.kind === "furniture" && !r?.gift_title)
+      : g.kind === "program" || (g.kind === "furniture" && !r?.gift_title) || g.repeated
       ? null
       : r && (g.kind !== "drawing" || g.file)
       ? {

@@ -39,7 +39,7 @@ describe("폰의 코드 실행", () => {
     const tool = getTool("code.exec");
     const props = tool.params.properties as Record<string, { enum?: string[] }>;
     expect(props.language.enum).toEqual(["python"]);
-    expect(Object.keys(props).sort()).toEqual(["code", "language"]);
+    expect(Object.keys(props).sort()).toEqual(["code", "language", "title"]); // title: 그린 그림의 제목(맥과 같다)
     expect(tool.description).not.toMatch(/Shell|AppleScript|nekodesk/);
     // 그리는 법 목록엔 AppleScript 가 없다. 그림 문서는 맥과 같은 것
     expect(buildSkillIndex()).toBe("- 그림그리기: SVG 로 그림·아이콘·캐릭터 그리기");

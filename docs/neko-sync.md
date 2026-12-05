@@ -762,15 +762,34 @@ cron 이 10분마다 깬다. 아래가 다 맞을 때만 나간다.
 
 - 준비(한 번): Xcode 에서 `src-tauri/gen/apple/nekodesk.xcodeproj` › Signing & Capabilities › Team 을 고른다(무료 계정은 Personal Team). 팀 ID 를 `src-tauri/gen/apple/.team` 에 적는다(git 제외). `brew install xcodegen libimobiledevice cocoapods`, `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`.
 - `scripts/ios-install.sh`: 이 폴더의 코드를 빌드해 연결된 아이폰에 덮어 설치.
-- `scripts/ios-reinstall.sh`: **release 브랜치**의 최신 코드를 따로 둔 작업 폴더(`NekoDesk-ios-release`)에서 빌드해 설치(7일 만료 전에, `--days` 로 남은 날). 맥을 배포한 뒤 다음 재설치 때 폰도 같은 버전이 된다. 만료가 3일 안이면 Xcode 가 받아 둔 이 앱의 서명 프로파일을 지우고 빌드한다 — 안 끝난 프로파일을 다시 쓰면 만료일이 그대로일 수 있다(**미확인**: 처음 만료가 가까워질 때 확인한다).
-- **자동 재설치**(launchd 사용자 에이전트): `scripts/ios-reinstall-agent.sh install` 이 등록하고 `uninstall` 이 푼다(`status` 로 상태).
-  - 날마다 04:30 에 `ios-reinstall.sh --auto` 를 낮은 우선순위(nice 15)로 돌린다. 맥이 자고 있었으면 깰 때 돈다. 서명이 3일 넘게 남은 날은 아무것도 안 한다 — 실제 빌드는 4일에 한 번쯤.
-  - 다시 설치했거나 못 했으면(폰이 안 보임·빌드 실패) 맥 알림을 띄운다. 못 한 날은 다음 날 또 해 보고 또 알린다.
-  - 등록이 만드는 것(내장 디스크): `~/Library/LaunchAgents/com.nekodesk.ios-reinstall.plist`, `~/Library/Application Support/NekoDesk/` 아래 `ios-reinstall-agent.sh`(PATH 를 적어 둔 실행 파일)·`NekoDeskPhoneReinstall.app`(그걸 부르는 작은 앱)·`ios-expiry`(만료 시각).
-  - launchd 가 `/bin/sh` 로 외장 디스크의 스크립트를 바로 부르면 macOS 가 묻지도 않고 막는다(이동식 볼륨 권한, exit 126 `Operation not permitted`). 그래서 작은 앱으로 감싼다 — 처음 돌 때 "NekoDeskPhoneReinstall 이(가) 이동식 볼륨의 파일에 접근하려고 합니다"를 묻고, 허용하면 그 뒤로 된다. launchd 가 받은 오류는 `~/Library/Logs/nekodesk-ios-reinstall.err`. 외장 디스크가 빠져 있으면 건너뛰고, 만료가 3일 안일 때만 알린다.
-  - 한 일은 `/Volumes/BREAD/MyProject/GitHub/NekoDesk-ios-reinstall.log`(돌 때마다 덮어쓰고 끝 200줄).
+  - **옛 서명을 다시 쓰지 않는다**(확인됨, 2026-12-04): Xcode 는 받아 둔 프로파일이 안 끝났으면 그걸 다시 쓴다. 0.1.46 을 12-04 낮에 손으로 깔았는데 1주 전(11-27)에 받은 프로파일로 서명돼 몇 시간 뒤(12-04 17:01 KST)에 끝났다. 그래서 빌드 전에 3일 안에 끝나는 이 앱의 프로파일을 지우고(새로 7일을 받는다), 빌드한 앱의 서명이 3일 넘게 남았는지 보고 아니면 깔지 않는다.
+  - 설치가 끝나면 서명 만료를 보여 주고 `~/Library/Application Support/NekoDesk/ios-expiry` 에 적는다. 이 값이 "폰에 깔린 앱이 언제 끝나나"다(손으로 깔아도 자동 재설치가 안다). `--days` 로 남은 날, `--days <ipa>` 로 그 ipa 의 남은 날.
+- `scripts/ios-reinstall.sh`: **release 브랜치**의 최신 코드를 따로 둔 작업 폴더(`NekoDesk-ios-reinstall`)에서 빌드해 설치(남은 날이 3일 안일 때, `--force` 는 언제든). 맥을 배포한 뒤 다음 재설치 때 폰도 같은 버전이 된다.
+  - 작업 폴더는 이 일만 쓴다. 예전엔 `NekoDesk-ios-release` 를 같이 써서, 배포 병합 중에 돌면 `checkout --detach` 가 하던 병합을 날릴 수 있었다. 처음 한 번은 의존성(`npm ci`)과 빌드를 새로 한다.
+  - 같은 release 로 이미 빌드했고 그 서명이 3일 넘게 남았으면 빌드 없이 설치만 한다(폰이 안 보여 못 깐 다음 번).
+- **자동 재설치**(launchd 사용자 에이전트): `scripts/ios-reinstall-agent.sh install` 이 등록하고 `uninstall` 이 푼다(`status` 로 상태·남은 날·최근 기록 다섯 줄).
+  - **언제**: 디스크가 붙을 때(`StartOnMount`)와 3시간마다 `ios-reinstall.sh --auto` 를 낮은 우선순위(nice 15)로 돌린다. 남은 날이 3일 넘으면 바로 끝난다 — 실제 빌드는 4일에 한 번쯤.
+    - 예전엔 날마다 04:30 에만 돌았다. 그런데 밤에는 외장 디스크를 빼 둔다(2026-11-30~12-05 디스크 로그: 19~02시에 빼고 08~09시에 꽂음). 그래서 11-20 뒤로 한 번도 스크립트까지 가지 못했고, 매번 "외장 디스크가 없어" 알림만 밤에 떴다 — 집중 모드가 숨겨 사용자는 못 봤다(12-05 04:43 로그: suppressed). 11-19 에 등록하고 시험한 것도 남은 날을 적고 끝나는 데까지라, 자동으로 빌드·설치까지 간 적은 아직 없다.
+  - **기록**(내장 디스크, 외장 디스크가 없어도 남는다): 해 볼 때마다 `~/Library/Logs/nekodesk-ios-reinstall.log` 에 한 줄(시각·까닭·남은 날·macOS 버전), 마지막 빌드·설치 출력은 `~/Library/Logs/nekodesk-ios-reinstall-last.log`. 까닭:
+
+    | 까닭 | 뜻 | 알림 |
+    |---|---|---|
+    | `ok` | 다시 설치함 | 배너 |
+    | `disk` | 외장 디스크가 없다 | 배너 |
+    | `access` | 디스크는 있는데 못 읽는다(이동식 볼륨 권한) | 창 |
+    | `missing` | 스크립트가 없다(저장소를 옮김) | 창 |
+    | `xcode` | Xcode 로그인이 풀림(`No Accounts`) | 창 |
+    | `device` | 개발자 팀에 기기가 없다(`has no devices`) | 창 |
+    | `stale` | Xcode 가 끝나 가는 서명을 다시 줌 | 창 |
+    | `phone` | 폰이 안 보이거나 설치가 실패 | 배너 |
+    | `build` | 그 밖의 빌드 실패(인터넷 포함) | 창 |
+
+  - **알림**: 같은 날 같은 까닭은 한 번만. 사용자가 손봐야 하는 까닭과 남은 날이 하루 안이면 배너가 아니라 누를 때까지 떠 있는 창(12시간 뒤 닫힘). 디스크를 꽂는 아침에 돌아서 사용자가 맥 앞에 있을 때 뜬다.
+  - **Xcode 로그인이 풀리는 까닭**: 못 찾았다. 기록 줄마다 macOS 버전(빌드 번호)을 적으니, `xcode` 줄이 나온 날을 OS 업데이트 날(`softwareupdate --history`)과 견주면 된다. 앱은 계정·키체인을 읽지 않는다.
+  - 등록이 만드는 것(내장 디스크): `~/Library/LaunchAgents/com.nekodesk.ios-reinstall.plist`, `~/Library/Application Support/NekoDesk/` 아래 `ios-reinstall-agent.sh`(PATH 를 적어 둔 실행 파일, 외장 디스크를 못 부르면 까닭을 가른다)·`ios-reinstall-note.sh`(기록·알림)·`NekoDeskPhoneReinstall.app`(그걸 부르는 작은 앱, 번들 ID `com.nekodesk.ios-reinstall`)·`ios-expiry`(만료 시각)·`ios-reinstall-told`(오늘 알린 것).
+  - launchd 가 `/bin/sh` 로 외장 디스크의 스크립트를 바로 부르면 macOS 가 묻지도 않고 막는다(이동식 볼륨 권한, exit 126 `Operation not permitted`). 그래서 작은 앱으로 감싼다 — 처음 디스크를 읽을 때 "NekoDeskPhoneReinstall 이(가) 이동식 볼륨의 파일에 접근하려고 합니다"를 묻고, 허용하면 그 뒤로 된다. `install` 을 다시 하면 앱이 새로 서명돼 다시 묻는다. 거부했으면 시스템 설정 › 개인정보 보호 및 보안 › 파일 및 폴더에서 켠다.
   - 손으로 풀기: `launchctl bootout gui/$(id -u)/com.nekodesk.ios-reinstall`. 다시 걸기: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.nekodesk.ios-reinstall.plist`.
-  - 폰은 맥과 같은 Wi-Fi 에 있거나 케이블로 연결돼 있어야 하고 잠금이 풀려 있어야 한다.
+  - 폰은 맥과 같은 Wi-Fi 에 있거나 케이블로 연결돼 있어야 하고 잠금이 풀려 있어야 한다. 기기가 개발자 팀에 등록돼 있어야 서명을 받는다(Xcode 에서 사용자가 한다).
 - Xcode 27 에서 걸린 것: swift-rs 1.0.9 이상(iOS 교차 빌드), `rustup component add llvm-tools`(없으면 릴리스 링크가 Undefined symbols), 지난 산출물이 남으면 tauri 가 옮기다 실패 — 스크립트가 처리한다.
 - 폰에서 처음: 설정 › 일반 › VPN 및 기기 관리 › 개발자 앱 신뢰.
 

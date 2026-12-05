@@ -84,6 +84,14 @@ describe("serializeMeta", () => {
     expect(back.steps?.[0]).toMatchObject({ status: "error", errorMessage: "중단됨" });
   });
 
+  it("그림 제목은 그림과 같은 차례로 저장한다 — 너무 커서 뺀 그림의 제목도 같이 빠진다. 제목이 하나도 없으면 칸이 없다", () => {
+    const small = "data:image/png;base64,AAAA", big = `data:image/png;base64,${"A".repeat(2_000_001)}`;
+    const back = parseMeta(serializeMeta({ images: [big, small], imageTitles: ["큰 그림", "작은 그림"] }));
+    expect(back.images).toEqual([small]);
+    expect(back.imageTitles).toEqual(["작은 그림"]);
+    expect(parseMeta(serializeMeta({ images: [small], imageTitles: [""] })).imageTitles).toBeUndefined();
+  });
+
   it("깨진 JSON 은 빈 값으로 읽는다", () => {
     expect(parseMeta("{broken")).toEqual({});
     expect(parseMeta(null)).toEqual({});

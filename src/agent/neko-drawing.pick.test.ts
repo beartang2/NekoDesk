@@ -37,6 +37,31 @@ describe("그릴 것 고르기(산책 주제와 같은 생각하기)", () => {
   });
 });
 
+describe("같은 것을 또 그리지 않기(made-titles)", () => {
+  const art = (title: string) => ({ id: title, at: "2026-11-20T00:00:00Z", title, body: "", shape: { v: 1 as const, parts: [] }, frame: true as const });
+
+  it("고른 것이 선물함의 것과 같은 종류면 겹친 이름을 재료로 붙여 한 번 더 고른다", async () => {
+    useNekoGifts.setState({ gifts: [art("빨간 낙엽")], loaded: true });
+    m.think.mockClear(); m.drawGift.mockClear();
+    m.think.mockResolvedValueOnce({ pick: "노란 낙엽", why: "", extra: { say: "" } });
+    m.think.mockResolvedValueOnce({ pick: "머그컵", why: "", extra: { say: "그려 봤어" } });
+    expect(await maybeDraw()).toBe("머그컵");
+    const [, material] = m.think.mock.calls[1] as [string, string[]];
+    expect(material.slice(-1)[0]).toBe("## 방금 고른 것\n노란 낙엽 — 이미 있는 '빨간 낙엽'와 같은 거라 못 그려");
+    expect(m.drawGift).toHaveBeenCalledTimes(1);
+  });
+
+  it("다시 골라도 겹치면 그날은 안 그린다(그리기 호출 없음)", async () => {
+    useNekoGifts.setState({ gifts: [art("붕어빵")], loaded: true });
+    m.think.mockClear(); m.drawGift.mockClear();
+    m.think.mockResolvedValueOnce({ pick: "팥 붕어빵", why: "", extra: { say: "" } });
+    m.think.mockResolvedValueOnce({ pick: "잉어빵", why: "", extra: { say: "" } });
+    expect(await maybeDraw()).toBeNull();
+    expect(m.think).toHaveBeenCalledTimes(2);
+    expect(m.drawGift).not.toHaveBeenCalled();
+  });
+});
+
 /** 맥·폰 합쳐 하루 1~2장(0.1.35 — 기기마다 2장씩 세 한 선물함에 하루 4장까지 쌓였다) */
 describe("하루 그림 상한", () => {
   it("날짜로 1 또는 2를 정하고, 같은 날엔 같다", () => {

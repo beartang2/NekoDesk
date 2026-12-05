@@ -520,7 +520,7 @@ const MessageItem = React.memo(function MessageItem({
   running: boolean;
   expanded: boolean;
   onToggle: (id: string) => void;
-  /** 그림이 있는 답이면 그 그림을 부탁한 사용자 말 */
+  /** 그림이 있는 답이면 그 그림을 부탁한 사용자 말(그림에 제목이 없을 때 제목이 된다) */
   request?: string;
 }) {
   const nekoName = useSettingsStore(nekoNameOf);
@@ -592,7 +592,7 @@ const MessageItem = React.memo(function MessageItem({
                     className="message__image"
                     onClick={() => openViewer({ name: imageName(`${nekoName} 그림 ${nowStamp()}${m.images!.length > 1 ? ` ${i + 1}` : ""}`, url), dataUrl: url })}
                   />
-                  {m.role === "assistant" && !m.isStreaming && <PictureGiftButton src={url} request={request ?? ""} />}
+                  {m.role === "assistant" && !m.isStreaming && <PictureGiftButton src={url} title={m.imageTitles?.[i]} request={request ?? ""} />}
                 </div>
               ))}
             </div>
@@ -657,7 +657,7 @@ function ChatMessages({
   const shown = start > 0 ? messages.slice(start) : messages;
   // 잘라 그려도 앞 답과 비교해야 하니 전체에서 찾는다.
   const switches = useMemo(() => modelSwitches(messages), [messages]);
-  // 그림이 있는 답 → 바로 앞 사용자 말(선물함에 넣을 때 제목이 된다). 잘라 그려도 앞 말은 전체에서 찾는다
+  // 그림이 있는 답 → 바로 앞 사용자 말(그림에 네코가 적은 제목이 없으면 선물함 제목이 된다). 잘라 그려도 앞 말은 전체에서 찾는다
   const requests = useMemo(() => {
     const out = new Map<string, string>();
     let last = "";
@@ -798,14 +798,14 @@ function ChatMessages({
 // ── Picture → gift box ────────────────────────────────────────────────────────
 
 /** 채팅 낙서를 액자에 넣어 선물함에(neko/pictureGift). 누르면 잠깐 결과를 보여 주고 원래 글자로 돌아간다 */
-function PictureGiftButton({ src, request }: { src: string; request: string }) {
+function PictureGiftButton({ src, title, request }: { src: string; title?: string; request: string }) {
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   async function put() {
     setBusy(true);
     let msg: string;
     try {
-      msg = (await addPictureGift(src, request)).added ? "선물함에 넣었어" : "이미 선물함에 있어";
+      msg = (await addPictureGift(src, request, title)).added ? "선물함에 넣었어" : "이미 선물함에 있어";
     } catch (e) {
       msg = e instanceof Error && e.message ? e.message : "못 넣었어";
     }
@@ -1379,6 +1379,7 @@ export default function App() {
           steps: meta.steps ?? [],
           thinking: meta.thinking,
           images: meta.images,
+          imageTitles: meta.imageTitles,
           tokensPerSecond: meta.tokensPerSecond,
           notice: meta.notice,
           label: meta.label,

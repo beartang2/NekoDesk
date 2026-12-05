@@ -52,6 +52,7 @@ vi.mock("../api/tauri", () => ({
 
 import { memoryApi } from "../api/tauri";
 import { useSettingsStore } from "../stores/settingsStore";
+import { useNekoGifts } from "../neko/gifts";
 import { programReady, startWalkBrain } from "./walk";
 const report = (params: Record<string, unknown>) => ({
   text: "", reasoning: "", toolCalls: [{ id: "r", name: "walk_report", params }],
@@ -64,6 +65,7 @@ beforeEach(() => {
   topic.mockReset(); topic.mockResolvedValue(null);
   among.mockReset(); among.mockResolvedValue(null);
   wonder.mockClear();
+  useNekoGifts.setState({ gifts: [], loaded: true }); // 앞 시험이 넣은 선물 이름과 겹쳤다고 다시 고르지 않게(made-titles)
 });
 
 describe("산책 머리", () => {
@@ -324,6 +326,32 @@ describe("산책 머리", () => {
     expect(r.content).not.toContain("선물함"); // 일지엔 선물함 안내를 붙이지 않는다
     expect(JSON.stringify(completion.mock.calls[1][0])).toContain("그릴 물건: 병뚜껑");
     await vi.waitFor(() => expect(useNekoGifts.getState().gifts.map((g) => [g.title, g.play])).toEqual([["병뚜껑", "roll"]]));
+  });
+
+  it("주운 것 이름이 예전 선물과 같은 종류면 겹친 이름을 재료로 붙여 보고를 한 번 더 받는다 — 또 겹치면 선물 없이 일지만", async () => {
+    useNekoGifts.setState({ gifts: [{ id: "old", at: "2026-11-30T00:00:00Z", title: "초코 도넛", body: "", shape: null } as never], loaded: true });
+    const rnd = vi.spyOn(Math, "random").mockReturnValue(0); // 무게 첫 칸 = 주운 것
+    try {
+      subagent.mockResolvedValue("");
+      completion.mockResolvedValueOnce(report({ learned: [], diary: "도넛 주웠어", gift_title: "딸기도넛", gift_body: "달아" }));
+      completion.mockResolvedValueOnce(report({ learned: [], diary: "솔방울 주웠어", gift_title: "솔방울", gift_body: "단단해" }));
+      completion.mockResolvedValueOnce({ text: "", reasoning: "", toolCalls: [{ id: "d", name: "gift_draw", params: { gift_shape: { parts: [{ t: "circle", x: 0, y: -6, r: 6, c: "brown" }] } } }] });
+      const r = await startWalkBrain({ places: [], here: null }).result;
+      expect(JSON.stringify(completion.mock.calls[1][0])).toContain("방금 고른 선물:\\n딸기도넛 — 이미 있는 '초코 도넛'와 같은 거라 못 가져와");
+      expect(r.gift?.title).toBe("솔방울");
+      expect(r.content).toContain("솔방울 주웠어");
+
+      completion.mockReset();
+      completion.mockResolvedValueOnce(report({ learned: [], diary: "도넛 주웠어", gift_title: "도넛", gift_body: "" }));
+      completion.mockResolvedValueOnce(report({ learned: [], diary: "또 도넛", gift_title: "초코도넛", gift_body: "" }));
+      const again = await startWalkBrain({ places: [], here: null }).result;
+      expect(again.gift).toBeNull();
+      expect(again.content).toBe("또 도넛");
+      expect(completion).toHaveBeenCalledTimes(2); // 겹친 선물은 그리지 않는다
+    } finally {
+      rnd.mockRestore();
+      subagent.mockReset();
+    }
   });
 
   it("그린 선물을 그림으로 보여 주고, 고친 모양이 오면 그걸 쓴다", async () => {
