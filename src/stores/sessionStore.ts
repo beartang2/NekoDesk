@@ -12,7 +12,9 @@ import { conversationApi, sessionApi, type SessionRow } from "../api/tauri";
  * 읽고 써서 데이터 마이그레이션이 없다. 영속화는 액션 안에서 처리한다(예전 useEffect 대체).
  *
  * 동기화(docs/neko-sync.md §2.6): 목록·수동 요약의 원본은 DB sessions 표다. localStorage 는 켤 때 바로 그리는
- * 캐시로 남고, hydrateSessions 가 DB 값으로 덮는다(처음 한 번은 localStorage 를 DB 로 옮긴다).
+ * 캐시로 남고, hydrateSessions 가 DB 값으로 덮는다(처음 한 번은 localStorage 를 DB 로 옮긴다). 캐시엔 id·날짜만 둔다 —
+ * localStorage 는 암호화되지 않은 웹뷰 파일이라 대화 제목·요약(대화 내용)을 두지 않는다(docs/neko-data-security.md §2.2).
+ * 옛 버전이 남긴 제목·요약은 DB 로 옮긴 뒤 지운다(scrubLocal).
  * setSessions 는 앞뒤를 견줘 새로 생기거나 제목이 바뀐 세션만 DB 에 적는다 — 호출부는 그대로다. 목록에서 빠졌다고
  * 지우지 않는다: 낡은 목록(다른 기기에서 막 온 세션을 모르는)으로 덮으면 그 세션이 사용자가 지운 것으로 올라가
  * 모든 기기에서 사라진다. DB 에서 지우는 건 사용자가 지울 때(removeSession)와 자동 삭제(백엔드)뿐이다.
@@ -32,6 +34,12 @@ export interface Session {
 
 const SESSIONS_KEY = "nekodesk_sessions";
 const ACTIVE_SESSION_KEY = "nekodesk_active_session";
+const COMPACT_PREFIX = "nekodesk_compact_";
+
+/** 켤 때 바로 그릴 캐시: 제목·요약은 빼고 id·날짜만(제목은 DB 를 읽으면 바로 채워진다) */
+function cache(sessions: Session[]) {
+  localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions.map(({ id, date, createdAt }) => ({ id, title: "", date, createdAt }))));
+}
 
 export function makeSession(): Session {
   return { id: crypto.randomUUID(), title: "새 대화", date: "방금", createdAt: Date.now() };
@@ -68,7 +76,7 @@ interface SessionStore {
   replied: (id: string) => void;
 }
 
-const COMPACT_KEY = (id: string) => `nekodesk_compact_${id}`;
+const COMPACT_KEY = (id: string) => `${COMPACT_PREFIX}${id}`;
 
 /** 새 세션·바뀐 제목을 DB 에 적는다. 실패해도 화면은 그대로 — 다음 hydrate 때 맞는다 */
 function persistDiff(prev: Session[], next: Session[]) {
@@ -112,15 +120,12 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
   setSessions: (updater) => {
     const next = typeof updater === "function" ? updater(get().sessions) : updater;
     const prev = get().sessions;
-    localStorage.setItem(SESSIONS_KEY, JSON.stringify(next));
+    cache(next);
     set({ sessions: next });
     persistDiff(prev, next);
   },
   compact: async (id, summary) => {
     const sessions = get().sessions.map((s) => (s.id === id ? { ...s, summary } : s));
-    localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions));
-    // 예전 자리에도 적어 둔다 — 이전 버전으로 되돌려도 요약이 보인다
-    localStorage.setItem(COMPACT_KEY(id), summary);
     set({ sessions });
     await sessionApi.compact(id, summary);
   },
@@ -148,9 +153,7 @@ function applyRows(all: SessionRow[]) {
     sessions = [fresh];
     void sessionApi.put(fresh.id, fresh.title, fresh.createdAt!).catch(() => {});
   }
-  // localStorage 는 지우지 않고 DB 값으로 맞춰 둔다 — 이전 버전으로 되돌려도 목록·요약이 그대로 보인다
-  localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions));
-  for (const s of sessions) if (s.summary) localStorage.setItem(COMPACT_KEY(s.id), s.summary);
+  cache(sessions);
   useSessionStore.setState({ sessions });
   if (!sessions.some((s) => s.id === activeId)) useSessionStore.getState().setActiveId(sessions[0].id);
 }
@@ -184,6 +187,13 @@ export async function hydrateSessions(now = Date.now()): Promise<void> {
     localStorage.setItem(IMPORTED_KEY, "1");
   }
   applyRows(await sessionApi.list());
+  scrubLocal();
+}
+
+/** DB 로 옮긴 뒤: 옛 버전이 localStorage 에 남긴 수동 요약을 지운다(목록 캐시는 applyRows 가 이미 제목 없이 다시 적었다) */
+function scrubLocal() {
+  const old = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).filter((k): k is string => !!k?.startsWith(COMPACT_PREFIX));
+  for (const k of old) localStorage.removeItem(k);
 }
 
 const PRUNE_FROM_KEY = "nekodesk_session_prune_from";

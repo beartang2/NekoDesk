@@ -123,7 +123,7 @@ describe("새 답 점", () => {
 });
 
 describe("배포본 첫 실행: localStorage → DB", () => {
-  it("옮기다 끊기면 다음에 다시 옮기고, 옮긴 뒤에도 localStorage 는 남긴다(되돌릴 길)", async () => {
+  it("옮기다 끊기면 다음에 다시 옮기고, 옮긴 뒤엔 localStorage 에 제목·요약을 안 남긴다(암호화 안 된 웹뷰 파일)", async () => {
     localStorage.setItem("nekodesk_compact_old", "요약");
     db.failImport = true;
     await expect(hydrateSessions(1000)).rejects.toThrow();
@@ -131,12 +131,17 @@ describe("배포본 첫 실행: localStorage → DB", () => {
     db.failImport = false;
     await hydrateSessions(1000);
     expect(db.rows.map((r) => r.id)).toEqual(["open", "old"]);
-    expect(JSON.parse(localStorage.getItem("nekodesk_sessions")!).map((s: { id: string }) => s.id)).toEqual(["open", "old"]);
-    expect(localStorage.getItem("nekodesk_compact_old")).toBe("요약");
+    expect(JSON.parse(localStorage.getItem("nekodesk_sessions")!).map((s: { id: string; title: string }) => [s.id, s.title])).toEqual([["open", ""], ["old", ""]]);
+    expect(localStorage.getItem("nekodesk_compact_old")).toBeNull();
+    expect(useSessionStore.getState().sessions.map((s) => s.title)).toEqual(["a", "b"]); // 화면엔 DB 제목
   });
 
-  it("수동 요약은 예전 자리(localStorage)에도 적는다", async () => {
+  it("수동 요약·제목은 localStorage 에 적지 않는다", async () => {
     await useSessionStore.getState().compact("open", "새 요약");
-    expect(localStorage.getItem("nekodesk_compact_open")).toBe("새 요약");
+    useSessionStore.getState().setSessions((p) => p.map((s) => ({ ...s, title: `${s.title} 고침` })));
+    expect(localStorage.getItem("nekodesk_compact_open")).toBeNull();
+    const cached = localStorage.getItem("nekodesk_sessions") ?? "";
+    expect(cached).not.toMatch(/새 요약|고침/);
+    expect(JSON.parse(cached).map((s: { id: string }) => s.id)).toEqual(["open", "old"]);
   });
 });

@@ -187,6 +187,15 @@ describe("묶기(groupBrain)", () => {
 });
 
 describe("생각 정리 기록(loadThinkLog)", () => {
+  it("옛 버전이 localStorage 에 둔 굳히기 기록(속마음 글)은 DB 로 옮기고 지운다 — 다시 읽어도 그대로", async () => {
+    localStorage.setItem("neko_heart_log", JSON.stringify([{ at: "2026-11-29T02:05:00Z", add: ["창가"], revise: [], drop: [], keep: 0 }]));
+    h.set.set("neko_heart_log", JSON.stringify([{ at: "2026-11-30T02:05:00Z", add: ["새 줄"], revise: [], drop: [], keep: 0 }]));
+    const first = await loadThinkLog();
+    expect(localStorage.getItem("neko_heart_log")).toBeNull();
+    expect(JSON.parse(h.set.get("neko_heart_log")!).map((r: { at: string }) => r.at)).toEqual(["2026-11-30T02:05:00Z", "2026-11-29T02:05:00Z"]);
+    expect(await loadThinkLog()).toEqual(first);
+  });
+
   it("기억 정리·속마음 굳히기·묶기 기록을 날짜로 합쳐 하루 한 칸, 최근 날이 앞", async () => {
     h.set.set("neko_memory_tidy_log", JSON.stringify([
       { at: "2026-11-29T02:00:00Z", merges: [{ from: ["a", "b"], to: "ab" }], drops: ["일정"] },

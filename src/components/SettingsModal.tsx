@@ -1600,7 +1600,7 @@ function SyncSection() {
               </p>
               <div className="settings-row">
                 <input className="settings-input" readOnly value={pairing} onFocus={(e) => e.currentTarget.select()} />
-                <button className="settings-btn settings-btn--ghost" onClick={() => { void navigator.clipboard.writeText(pairing); }}>복사</button>
+                <button className="settings-btn settings-btn--ghost" onClick={() => { void (IS_PHONE ? navigator.clipboard.writeText(pairing) : invoke("sync_pair_copy", { pairing })).catch(() => {}); }}>복사</button>
                 <button className="settings-btn settings-btn--ghost" onClick={() => setPairing("")}>숨기기</button>
               </div>
               {qr && (

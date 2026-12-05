@@ -471,7 +471,7 @@ pub fn drag_out(app: &AppHandle, name: String) -> Result<(), AppError> {
             if matches!(r, drag::DragResult::Dropped) {
                 match crate::shelf::take(&dir, &name) {
                     Ok(()) => crate::commands::shelf_changed(&app2),
-                    Err(e) => log::warn!("아치에서 꺼낸 파일을 보관함에서 못 뺐어({name}): {e}"),
+                    Err(e) => log::warn!("아치에서 꺼낸 파일을 보관함에서 못 뺐어: {e}"), // 이름은 안 남긴다(docs/neko-data-security.md §2.3)
                 }
             }
         };

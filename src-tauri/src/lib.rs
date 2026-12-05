@@ -2329,7 +2329,8 @@ pub fn run() {
                     match crate::shelf::dir(&app).and_then(|d| crate::shelf::add_paths(&d, &paths)) {
                         Ok(_) => commands::shelf_changed(&app),
                         Err(e) => {
-                            log::warn!("마당 네코 입에 못 넣었어({paths:?}): {e}");
+                            // 경로는 남기지 않는다(사용자 이름·파일 이름, docs/neko-data-security.md §2.3)
+                            log::warn!("마당 네코 입에 못 넣었어({}개): {}", paths.len(), e);
                             let _ = app.emit_to("neko-screen", "neko-screen-drop-refused", e.to_string());
                         }
                     }
@@ -2491,6 +2492,8 @@ pub fn run() {
             sync::run::pet_act,
             #[cfg(desktop)]
             sync::run::sync_pair_qr,
+            #[cfg(target_os = "macos")]
+            sync::run::sync_pair_copy,
             #[cfg(target_os = "ios")]
             sync::run::sync_pair_linked,
             sync::run::session_list,

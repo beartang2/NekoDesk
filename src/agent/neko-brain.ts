@@ -3,7 +3,7 @@ import { timeZone } from "../lib/time";
 import { followState } from "../neko/presence";
 import { budgetBlockReason } from "../stores/claudeBudget";
 import { isClaudeActive, nekoNameOf, useSettingsStore } from "../stores/settingsStore";
-import { foldLog } from "./heart-fold";
+import { loadFoldLog } from "./heart-fold";
 import { fetchCompletionMessage } from "./llm-client";
 import { nekoPersona } from "./neko-persona";
 import { loadTidyLog, type TidyMerge } from "./memory-tidy";
@@ -315,7 +315,7 @@ export async function loadThinkLog(): Promise<ThinkDay[]> {
     return d;
   };
   for (const r of await loadTidyLog()) { const d = at(r.at); d.merges.push(...(r.merges ?? [])); d.drops.push(...(r.drops ?? [])); }
-  for (const r of foldLog()) {
+  for (const r of await loadFoldLog()) {
     const d = at(r.at);
     d.add.push(...(r.add ?? [])); d.revise.push(...(r.revise ?? [])); d.drop.push(...(r.drop ?? [])); d.remember.push(...(r.remember ?? []));
     d.keep += r.keep ?? 0;

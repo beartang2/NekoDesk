@@ -27,12 +27,12 @@ it("setter 가 store + localStorage 둘 다 갱신 (발산 없음)", async () =>
   expect(localStorage.getItem("nekodesk_llm_url")).toBe("http://x:9000");
 });
 
-it("null 로 지우면 localStorage 삭제 + store null", async () => {
+it("성격 글은 store 에만(localStorage 엔 안 적는다 — DB 가 원본), null 로 지우면 store null", async () => {
   const { useSettingsStore } = await import("./settingsStore");
   useSettingsStore.getState().setSystemPrompt("custom");
-  expect(localStorage.getItem("nekodesk_system_prompt")).toBe("custom");
-  useSettingsStore.getState().setSystemPrompt(null);
+  expect(useSettingsStore.getState().systemPrompt).toBe("custom");
   expect(localStorage.getItem("nekodesk_system_prompt")).toBeNull();
+  useSettingsStore.getState().setSystemPrompt(null);
   expect(useSettingsStore.getState().systemPrompt).toBeNull();
 });
 
