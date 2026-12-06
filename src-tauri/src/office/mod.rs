@@ -7,6 +7,7 @@
 //! 로그에는 까닭만 남긴다. 파일 이름·경로·내용·file_id 는 적지 않는다.
 
 mod chart;
+pub mod claude_files;
 pub mod commands;
 mod md;
 mod ooxml;
@@ -49,7 +50,6 @@ impl Kind {
             Kind::Hwpx => "hwpx",
         }
     }
-    #[allow(dead_code)] // doc.make(Files API 올리기)가 쓴다
     pub fn mime(self) -> &'static str {
         match self {
             Kind::Pdf => "application/pdf",

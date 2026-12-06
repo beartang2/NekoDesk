@@ -2638,6 +2638,11 @@ pub fn run() {
             office::commands::doc_path,
             #[cfg(desktop)]
             office::commands::doc_save_download,
+            office::commands::claude_file_upload,
+            office::commands::claude_file_remember,
+            office::commands::claude_file_download,
+            office::commands::claude_file_delete,
+            office::commands::claude_files_cleanup,
             #[cfg(desktop)]
             commands::reveal_in_finder,
             #[cfg(desktop)]

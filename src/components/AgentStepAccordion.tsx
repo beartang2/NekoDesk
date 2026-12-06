@@ -60,6 +60,7 @@ const TOOL_META: Record<Exclude<ToolName, "neko.self" | "neko.act" | "neko.look"
   "schedule.edit": { label: "일정 고치기", icon: CalendarDays },
   "schedule.delete": { label: "일정 삭제", icon: CalendarDays },
   "code.exec": { label: "코드 실행", icon: Terminal },
+  "doc.make": { label: "문서 만들기", icon: FileText },
   "web.search": { label: "웹 검색", icon: Search },
   "web.scrape": { label: "페이지 읽기", icon: Globe },
   "weather.get": { label: "날씨 확인", icon: CloudSun },

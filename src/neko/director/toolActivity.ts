@@ -32,6 +32,7 @@ const TABLE: Record<Exclude<ToolName, "user.ask" | "neko.self" | "neko.act" | "n
   "schedule.edit": "calendar",
   "schedule.delete": "erase",
   "code.exec": "typing",
+  "doc.make": "typing",
   "web.search": "window",
   "web.scrape": "reading",
   "weather.get": "window",

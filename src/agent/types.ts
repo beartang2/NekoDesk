@@ -81,6 +81,8 @@ export type ToolName =
   | "schedule.edit"
   | "schedule.delete"
   | "code.exec"
+  /** 문서 만들기·고치기 — Claude 서버 실행 칸(agent/doc-make, Claude 프로필만) */
+  | "doc.make"
   | "web.search"
   | "web.scrape"
   | "file.upload"
@@ -336,6 +338,7 @@ export interface ConversationMessage {
 }
 
 import type { PlanStep } from "./plan";
+import type { DocFile } from "../lib/docs";
 
 // ── Permissions ───────────────────────────────────────────────────────────────
 
@@ -361,6 +364,8 @@ export interface AgentStep {
   status: StepStatus;
   errorMessage?: string;
   imageDataUrl?: string;
+  /** doc.make 가 만든 파일(이 기기 보관함) — 답 메시지의 첨부 카드가 된다(useAgentLoop) */
+  outputFiles?: DocFile[];
   /** web.scrape 가 받아 온 페이지 이미지 — 다음 호출에 모델에게만 보인다(화면·저장 X). */
   pageImages?: string[];
   /** 긴 결과를 답이 끝난 뒤 한 번 줄인 글(agent/result-digest — 이 기기 표). 대화 기록을 짤 때 붙고(pastCalls), 오래된·예산에 안 들어가는 결과를 실을 때 원문 대신 쓴다 */
