@@ -42,6 +42,8 @@ pub struct Event {
     pub recurring: bool,
     /// 주최자가 내가 아닌 초대받은 일정(고치거나 지우지 않는다 — 2단계)
     pub invited: bool,
+    /// 장소. 네코에게는 안 보낸다 — 옮긴 일정을 되돌릴 때 사용자가 고쳤는지 견주는 데만 쓴다(5단계)
+    pub location: String,
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -441,6 +443,7 @@ mod ek {
             notes: text(msg_send![e, notes]),
             recurring: recurring.as_bool(),
             invited: !mine.as_bool(),
+            location: text(msg_send![e, location]),
         }
     }
 
@@ -1097,7 +1100,7 @@ mod tests {
     }
 
     fn ev(cal: &str, title: &str, start: i64, notes: &str) -> Event {
-        Event { id: format!("{cal}-{title}"), cal: cal.into(), title: title.into(), start, end: start + 3_600_000, all_day: false, notes: notes.into(), recurring: false, invited: false }
+        Event { id: format!("{cal}-{title}"), cal: cal.into(), title: title.into(), start, end: start + 3_600_000, all_day: false, notes: notes.into(), recurring: false, invited: false, location: String::new() }
     }
 
     fn fake() -> Fake {

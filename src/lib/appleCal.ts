@@ -19,7 +19,7 @@ export interface AppleCalendar {
   writable: boolean;
 }
 
-interface RawEvent {
+export interface RawEvent {
   id: string;
   cal: string;
   title: string;
@@ -29,6 +29,8 @@ interface RawEvent {
   notes: string;
   recurring: boolean;
   invited: boolean;
+  /** 장소(도구·화면엔 안 싣는다 — 옮긴 일정을 되돌릴 때 고쳤는지 견주는 데만, appleMove) */
+  location?: string;
 }
 
 /** 카드·도구가 쓰는 꼴: 자체 일정(ScheduleEvent)과 같은 칸에 캘린더 이름·색을 더한다. id 는 화면 열쇠용 음수 */

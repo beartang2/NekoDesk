@@ -183,7 +183,7 @@ function MoveRow({ kind }: { kind: MoveKind }) {
         </div>
       )}
       {moved.n > 0 && (
-        <button className="settings-btn settings-btn--ghost" disabled={busy} onClick={() => void run(async () => { const r = await undoMove(kind); return `${r.undone}개 되돌렸어요${r.kept ? ` (캘린더에서 옮긴 ${r.kept}개는 그대로)` : ""}.`; })}>
+        <button className="settings-btn settings-btn--ghost" disabled={busy} onClick={() => void run(async () => { const r = await undoMove(kind); return `${r.undone}개 되돌렸어요${r.kept ? ` (그사이 고쳤거나 옮긴 ${r.kept}개는 ${kind === "event" ? "캘린더" : "미리 알림"}에 그대로 남겼어요)` : ""}.`; })}>
           옮긴 {what} 되돌리기({moved.daysLeft}일 남음)
         </button>
       )}

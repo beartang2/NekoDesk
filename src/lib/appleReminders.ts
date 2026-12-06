@@ -10,7 +10,7 @@ import { APPLE_CAL_CHANGED, appleCalApi, local, oneLine, parseLocal, type AppleC
  * 없이, 고치기·지우기는 늘 확인(remGate, '항상' 없음). 네코는 그 대화에서 본 것만 바꾼다
  */
 
-interface RawReminder {
+export interface RawReminder {
   id: string;
   list: string;
   title: string;
