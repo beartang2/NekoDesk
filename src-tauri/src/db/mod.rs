@@ -23,10 +23,12 @@ pub mod moved;
 pub const SYNCED_SETTINGS: &[&str] = &["neko_appearance", "neko_name", "neko_persona", "user_profile", "session_retention", "neko_needs", "neko_walk_view", "neko_here", "cat_rpg_state", "neko_mind", "neko_presence", "neko_furniture", "neko_heart", "neko_wallpaper", "memory_cap", "memory_tidy", "neko_heart2", "claude_context", "neko_brain", "neko_gift_bias", "neko_confidence", "user_birthday", "day_close", "day_close_done"];
 /// 산책 기록(docs/neko-walk-log.md): 산책 한 번 = 맞추는 설정 키 하나(`walk:<id>`). 목록에 못 적는 키라 접두로 맞춘다
 pub const WALK_PREFIX: &str = "walk:";
+/// 지식 노트(docs/neko-knowledge.md §3): 노트 한 장 = 맞추는 설정 키 하나(`know:<id>`)
+pub const KNOW_PREFIX: &str = "know:";
 
-/// 맞추는 설정 키인가(목록 + 산책 기록 접두). 받을 때(crate::sync::apply)와 화면의 접두 읽기가 쓴다
+/// 맞추는 설정 키인가(목록 + 산책 기록·지식 노트 접두). 받을 때(crate::sync::apply)와 화면의 접두 읽기가 쓴다
 pub fn is_synced_setting(key: &str) -> bool {
-    SYNCED_SETTINGS.contains(&key) || key.starts_with(WALK_PREFIX)
+    SYNCED_SETTINGS.contains(&key) || key.starts_with(WALK_PREFIX) || key.starts_with(KNOW_PREFIX)
 }
 
 /// 트리거용 같은 목록(SQL 글). concat! 은 상수를 못 받아 따로 적고, 테스트가 둘이 같은지 본다.
@@ -359,6 +361,13 @@ pub(crate) const MIGRATIONS: &[&str] = &[
      ALTER TABLE events ADD COLUMN moved_at INTEGER;
      ALTER TABLE todos ADD COLUMN moved_to TEXT;
      ALTER TABLE todos ADD COLUMN moved_at INTEGER;",
+    // 24 — 지식 노트(docs/neko-knowledge.md §3): 노트 한 장 = 설정 키 하나 `know:<id>` 를 맞춘다(산책 기록 22 와 같은 방식 — 한 장씩
+    // 암호문, 상한으로 지우면 지움도 간다). 옛 버전은 모르는 키라 받으면 버린다
+    concat!(
+        "DROP TRIGGER IF EXISTS sync_setting_ins; DROP TRIGGER IF EXISTS sync_setting_upd; DROP TRIGGER IF EXISTS sync_setting_del;",
+        sync_named_triggers!("setting", "settings", "key", concat!("(NEW.key IN ", synced_keys!(), " OR NEW.key LIKE 'walk:%' OR NEW.key LIKE 'know:%')"), "OLD.value IS NOT NEW.value"),
+        sync_tombstone!("setting", "settings", "OLD.key", concat!("(OLD.key IN ", synced_keys!(), " OR OLD.key LIKE 'walk:%' OR OLD.key LIKE 'know:%')")),
+    ),
 ];
 
 /// 스키마를 최신으로 올린다. 앱 시작 시 1회 호출.

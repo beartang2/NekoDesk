@@ -1077,6 +1077,27 @@ fn walk_log_records_travel_one_by_one_and_removal_follows() {
 }
 
 #[test]
+fn knowledge_notes_travel_one_by_one_and_removal_follows() {
+    // 마이그레이션 24: 지식 노트 know:<id> 도 접두로 맞춘다(docs/neko-knowledge.md §3)
+    let (a, b) = (db(), db());
+    settings::set(&a, "know:abc", r#"{"id":"abc","topic":"그림자"}"#).unwrap();
+    settings::set(&a, "walk:1", "{}").unwrap();
+    let sent = push_all(&a, "A");
+    let mut ids = sent.iter().filter(|r| r.coll == "setting").map(|r| r.id.as_str()).collect::<Vec<_>>();
+    ids.sort();
+    assert_eq!(ids, ["know:abc", "walk:1"]);
+    apply_all(&b, "B", &sent);
+    assert_eq!(settings::get(&b, "know:abc").unwrap().as_deref(), Some(r#"{"id":"abc","topic":"그림자"}"#));
+    // 고친 장만 다시 올라간다
+    settings::set(&a, "know:abc", r#"{"id":"abc","topic":"그림자","lines":["반그림자"]}"#).unwrap();
+    assert_eq!(push_all(&a, "A").iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["know:abc"]);
+    settings::delete(&a, "know:abc").unwrap();
+    apply_all(&b, "B", &push_all(&a, "A"));
+    assert_eq!(settings::get(&b, "know:abc").unwrap(), None);
+    assert!(crate::db::is_synced_setting("know:x") && !crate::db::is_synced_setting("knowledge"));
+}
+
+#[test]
 fn pet_gauge_from_sync_response_new_server_null_and_old_server() {
     let c = db();
     let srv = Server { url: String::new(), token: String::new(), device: "A".into(), key: KEY };
