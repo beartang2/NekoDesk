@@ -98,6 +98,111 @@ pub fn between(conn: &Connection, from: &str, to: &str, max: usize) -> AppResult
     Ok(out.split_off(skip))
 }
 
+// ── 대화 검색 ─────────────────────────────────────────────────────────────────
+// 세션을 가리지 않고 낱말로 찾는다(사용자의 검색 칸, 네코의 대화 찾기 도구). 색인을 따로 두지 않고 기억 검색(memories.rs)처럼
+// LIKE 로 훑는다: FTS5 는 한국어 두 글자 낱말을 못 잡고(그 파일 머리말), 색인이 없으니 지운 대화·동기화로 받은 대화가 저절로 맞는다.
+// 글은 암호화된 DB 안에만 있고 밖에 따로 남는 것이 없다. 검색어·결과는 로그에 적지 않는다.
+
+/// 찾은 메시지 하나. 글 전체가 아니라 맞은 곳 둘레의 조각만 나간다
+#[derive(Debug, serde::Serialize, PartialEq)]
+pub struct SearchHit {
+    pub session_id: String,
+    /// 그 세션을 불러온 순서(load)에서 몇 번째 메시지인가(0부터) — 화면이 그 자리로 간다
+    pub index: i64,
+    pub role: String,
+    pub created_at: String,
+    pub snippet: String,
+}
+
+/// 검색 칸·도구가 받은 글 → 검색어. 띄어 쓴 낱말을 그대로 쓰고(사용자가 친 말을 불용어로 버리지 않는다), 조사를 뗀 꼴도 같이 찾는다
+/// (terms::extract — "회의를" 로 쳐도 "회의가" 를 찾게). 한 글자 낱말은 너무 많이 맞아 빼되, 그것뿐이면 그대로 찾는다
+pub fn search_terms(query: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let words = query.split_whitespace().map(str::to_lowercase).filter(|w| w.chars().count() >= 2);
+    for term in words.chain(crate::db::terms::extract(query)) {
+        if !out.contains(&term) {
+            out.push(term);
+        }
+    }
+    if out.is_empty() && !query.trim().is_empty() {
+        out.push(query.trim().to_lowercase());
+    }
+    out.truncate(8);
+    out
+}
+
+/// 조각의 길이(글자): 맞은 곳 앞과 뒤
+const SNIPPET_BEFORE: usize = 30;
+const SNIPPET_AFTER: usize = 110;
+
+/// 검색어 가운데 **하나라도** 든 사용자 말·네코 답을, 많이 맞은 순 → 최근 순으로 `limit` 개. 찾는 것은 말풍선의 글(content)이다 —
+/// 도구 결과·첨부·그림(meta, attachments)은 안 찾는다(크고, 화면에 보이는 글이 아니다)
+pub fn search(conn: &Connection, terms: &[String], limit: usize) -> AppResult<Vec<SearchHit>> {
+    if terms.is_empty() || limit == 0 {
+        return Ok(Vec::new());
+    }
+    let like = terms.iter().map(|_| "content LIKE ? ESCAPE '\\'").collect::<Vec<_>>();
+    let sql = format!(
+        "SELECT id, session_id, role, content, created_at FROM conversation_messages
+         WHERE role IN ('user', 'assistant') AND ({})
+         ORDER BY ({}) DESC, created_at DESC, id DESC LIMIT ?",
+        like.join(" OR "),
+        like.iter().map(|l| format!("({l})")).collect::<Vec<_>>().join(" + "),
+    );
+    let patterns: Vec<String> = terms
+        .iter()
+        .map(|t| format!("%{}%", t.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")))
+        .collect();
+    let limit = limit as i64;
+    let mut values: Vec<&dyn rusqlite::ToSql> = patterns.iter().chain(patterns.iter()).map(|p| p as &dyn rusqlite::ToSql).collect();
+    values.push(&limit);
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(values.as_slice(), |r| {
+        Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?))
+    })?;
+    let found = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+
+    // 세션마다 불러오는 순서를 한 번만 읽어 자리(index)를 단다
+    let mut order: std::collections::HashMap<String, Vec<i64>> = std::collections::HashMap::new();
+    let mut out = Vec::with_capacity(found.len());
+    for (id, session_id, role, content, created_at) in found {
+        if !order.contains_key(&session_id) {
+            let mut ids = conn.prepare(
+                "SELECT c.id FROM conversation_messages c
+                 LEFT JOIN sync_meta s ON s.coll = 'msg' AND s.local_key = CAST(c.id AS TEXT)
+                 WHERE c.session_id = ?1 ORDER BY s.ts, s.device, c.id",
+            )?;
+            let list = ids.query_map(params![session_id], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            order.insert(session_id.clone(), list);
+        }
+        let index = order[&session_id].iter().position(|x| *x == id).unwrap_or(0) as i64;
+        out.push(SearchHit { snippet: snippet(&content, terms), session_id, index, role, created_at });
+    }
+    Ok(out)
+}
+
+/// 글에서 검색어가 처음 나오는 곳 둘레를 잘라 한 줄로. 영문은 대소문자를 안 가린다(LIKE 와 같게)
+fn snippet(content: &str, terms: &[String]) -> String {
+    let chars: Vec<char> = content.chars().collect();
+    let lower: Vec<char> = chars.iter().map(|c| c.to_ascii_lowercase()).collect();
+    let at = terms
+        .iter()
+        .filter_map(|t| {
+            let needle: Vec<char> = t.chars().map(|c| c.to_ascii_lowercase()).collect();
+            if needle.is_empty() || needle.len() > lower.len() {
+                return None;
+            }
+            (0..=lower.len() - needle.len()).find(|&i| lower[i..i + needle.len()] == needle[..])
+        })
+        .min()
+        .unwrap_or(0);
+    let from = at.saturating_sub(SNIPPET_BEFORE);
+    let to = (at + SNIPPET_AFTER).min(chars.len());
+    let cut: String = chars[from..to].iter().collect();
+    let line = cut.split_whitespace().collect::<Vec<_>>().join(" ");
+    format!("{}{}{}", if from > 0 { "…" } else { "" }, line, if to < chars.len() { "…" } else { "" })
+}
+
 pub fn delete(conn: &Connection, session_id: &str) -> AppResult<()> {
     conn.execute(
         "DELETE FROM conversation_messages WHERE session_id = ?1",
@@ -231,5 +336,67 @@ mod tests {
         delete(&c, "a").unwrap();
         assert!(load(&c, "a").unwrap().is_empty());
         assert_eq!(load(&c, "b").unwrap().len(), 1);
+    }
+
+    fn terms(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    /// 세션을 가리지 않고 찾고, 그 세션에서 몇 번째 메시지인지와 맞은 곳 둘레의 조각을 준다
+    #[test]
+    fn search_finds_across_sessions_with_position_and_snippet() {
+        let c = setup();
+        save(&c, "s1", "user", "안녕", None, None).unwrap();
+        save(&c, "s1", "assistant", &format!("{} 고양이 사료는 하루 두 번 주면 돼. {}", "앞말 ".repeat(40), "뒷말 ".repeat(60)), None, None).unwrap();
+        save(&c, "s2", "user", "회의 일정 알려 줘", None, None).unwrap();
+        save(&c, "s2", "assistant", "내일 회의는 10시야", None, Some(r#"{"steps":[{"summary":"사료 검색 결과"}]}"#)).unwrap();
+
+        let hits = search(&c, &terms(&["사료"]), 10).unwrap();
+        assert_eq!(hits.len(), 1, "도구 결과(meta)는 안 찾는다");
+        assert_eq!((hits[0].session_id.as_str(), hits[0].index, hits[0].role.as_str()), ("s1", 1, "assistant"));
+        assert!(hits[0].snippet.starts_with('…') && hits[0].snippet.ends_with('…'));
+        assert!(hits[0].snippet.contains("고양이 사료는 하루 두 번"));
+        assert!(hits[0].snippet.chars().count() <= SNIPPET_BEFORE + SNIPPET_AFTER + 2);
+
+        // 두 글자 한글 낱말, 여러 세션, 최근 것부터
+        let hits = search(&c, &terms(&["회의"]), 10).unwrap();
+        assert_eq!(hits.iter().map(|h| (h.session_id.as_str(), h.index)).collect::<Vec<_>>(), vec![("s2", 1), ("s2", 0)]);
+        assert_eq!(hits[1].snippet, "회의 일정 알려 줘");
+    }
+
+    /// 검색어가 많이 맞은 것이 앞에 오고, 개수 상한을 지킨다. 영문은 대소문자를 안 가린다
+    #[test]
+    fn search_ranks_by_matched_terms_and_respects_the_limit() {
+        let c = setup();
+        save(&c, "s1", "user", "Rust 로 서버를 짰어", None, None).unwrap();
+        save(&c, "s1", "user", "rust 서버 배포 얘기", None, None).unwrap();
+        save(&c, "s1", "user", "배포는 내일", None, None).unwrap();
+        let hits = search(&c, &terms(&["rust", "배포"]), 10).unwrap();
+        assert_eq!(hits.iter().map(|h| h.index).collect::<Vec<_>>(), vec![1, 2, 0]);
+        assert_eq!(search(&c, &terms(&["rust", "배포"]), 2).unwrap().len(), 2);
+        assert!(search(&c, &terms(&["RUST"]), 10).unwrap()[0].snippet.to_lowercase().contains("rust"));
+        assert!(search(&c, &[], 10).unwrap().is_empty());
+    }
+
+    /// 친 낱말은 불용어여도 그대로 찾고, 조사를 뗀 꼴을 더한다. 한 글자뿐이면 그것으로 찾는다
+    #[test]
+    fn search_terms_keep_typed_words_and_add_stems() {
+        assert_eq!(search_terms("어제  회의를"), terms(&["어제", "회의를", "회의"]));
+        assert_eq!(search_terms("Rust"), terms(&["rust"]));
+        assert_eq!(search_terms("똥"), terms(&["똥"]));
+        assert!(search_terms("   ").is_empty());
+        assert!(search_terms(&"낱말 ".repeat(30)).len() <= 8);
+    }
+
+    /// 와일드카드는 글자 그대로 찾는다. 지운 세션은 안 나온다(색인이 따로 없다)
+    #[test]
+    fn search_treats_wildcards_literally_and_forgets_deleted_sessions() {
+        let c = setup();
+        save(&c, "s1", "user", "할인 50% 쿠폰", None, None).unwrap();
+        save(&c, "s2", "user", "그냥 글", None, None).unwrap();
+        assert_eq!(search(&c, &terms(&["%"]), 10).unwrap().len(), 1);
+        assert!(search(&c, &terms(&["_"]), 10).unwrap().is_empty());
+        delete(&c, "s1").unwrap();
+        assert!(search(&c, &terms(&["쿠폰"]), 10).unwrap().is_empty());
     }
 }

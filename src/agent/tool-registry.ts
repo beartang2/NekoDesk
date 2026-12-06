@@ -7,6 +7,7 @@ import {
   execHistoryApi,
   fsApi,
   memoryApi,
+  conversationApi,
   securityApi,
   processApi,
   type ScheduleRange,
@@ -21,6 +22,7 @@ import { noteCreated, saveMemory, type SaveResult } from "./memory-merge";
 import { claudeWebSearch } from "./llm-transport";
 import { sendNews, summarizeList, summarizePublish } from "./news";
 import { FIGURE_GATE, drawFigure, figureScope, summarizeFigure } from "./newsFigures";
+import { CHAT_SEARCH_HITS, summarizeChatHits, type ChatHit } from "./chatSearch";
 import { FIGURE } from "../lib/newsFigure";
 import { dayWithRel, nowInZone, timeZone } from "../lib/time";
 import { REM_DATA_NOTE, appleRemLinked, remAdd, remDelete, remEdit, remLineTail, remSetDone, withReminders, type AppleTodo } from "../lib/appleReminders";
@@ -1245,6 +1247,20 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
       if (found.length === 0) return "기억에 없음";
       return found.map((m) => `- [${m.kind}] ${m.content}`).join("\n");
     },
+  },
+
+  // 세션 간 대화 검색(agent/chatSearch). 필요할 때만 부르는 도구다 — 매 질문에 찾아 붙이지 않는다. 결과는 조각 몇 개로 묶인다
+  "chat.search": {
+    name: "chat.search",
+    description: "지난 대화(다른 대화 탭 포함)에서 낱말로 찾아 맞은 곳의 조각을 본다. 지금 대화에 없는 예전 이야기가 필요할 때 써",
+    params: {
+      type: "object",
+      properties: { query: { type: "string", description: "찾을 낱말" } },
+      required: ["query"],
+    },
+    readOnly: true,
+    execute: async (p) => conversationApi.search(String(p["query"] ?? ""), CHAT_SEARCH_HITS),
+    summarize: (r) => summarizeChatHits(r as ChatHit[]),
   },
 
   "airdrop.send": {

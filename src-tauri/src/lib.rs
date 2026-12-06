@@ -1148,6 +1148,19 @@ mod commands {
         crate::db::conversations::between(&conn, &from, &to, max.min(1000))
     }
 
+    /// 대화 검색: 세션을 가리지 않고 낱말로 찾아 맞은 곳 둘레의 조각을 준다(사용자의 검색 칸, 네코의 대화 찾기 도구 —
+    /// db::conversations::search). 검색어·결과는 로그에 남기지 않는다
+    #[tauri::command(async)]
+    pub fn conversation_search(
+        db: State<'_, DbState>,
+        query: String,
+        limit: Option<usize>,
+    ) -> Result<Vec<crate::db::conversations::SearchHit>, AppError> {
+        let terms = crate::db::conversations::search_terms(&query);
+        let conn = db.0.lock()?;
+        crate::db::conversations::search(&conn, &terms, limit.unwrap_or(30).min(100))
+    }
+
     #[tauri::command(async)]
     pub fn conversation_delete(db: State<'_, DbState>, session_id: String) -> Result<(), AppError> {
         let conn = db.0.lock()?;
@@ -2512,6 +2525,7 @@ pub fn run() {
             commands::conversation_save,
             commands::conversation_load,
             commands::conversation_between,
+            commands::conversation_search,
             commands::conversation_delete,
             commands::conversation_prune,
             sync::run::sync_status,

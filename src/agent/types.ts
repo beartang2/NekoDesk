@@ -121,6 +121,8 @@ export type ToolName =
   | "plan.complete"
   | "memory.save"
   | "memory.search"
+  /** 지난 대화(다른 세션 포함)에서 낱말로 찾는다 — 조각 몇 개만 온다(agent/chatSearch) */
+  | "chat.search"
   | "security.check"
   | "process.list"
   | "agent.delegate"

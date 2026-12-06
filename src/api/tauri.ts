@@ -297,6 +297,9 @@ export const conversationApi = {
     invoke<{ role: string; content: string; created_at: string }[]>("conversation_between", { from, to, max }),
   /** 마지막으로 쓴 지 days 일 지난 세션의 대화를 지운다(keep 은 빼고). 지운 세션 id */
   prune: (days: number, keep: string[]) => invoke<string[]>("conversation_prune", { days, keep }),
+  /** 세션을 가리지 않고 낱말로 찾는다: 맞은 곳 둘레의 조각과, 그 세션에서 몇 번째 메시지인지(agent/chatSearch) */
+  search: (query: string, limit?: number) =>
+    invoke<{ session_id: string; index: number; role: string; created_at: string; snippet: string }[]>("conversation_search", { query, limit }),
 };
 
 /** 세션 목록(대화 탭)과 수동 요약. 예전엔 localStorage 에만 있어 다른 기기로 못 갔다(docs/neko-sync.md §2.6) */
