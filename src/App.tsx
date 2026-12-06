@@ -31,6 +31,7 @@ import { RoomBackdrop } from "./neko/NekoRoom";
 import { splitMarkdownBlocks } from "./lib/markdownBlocks";
 import { addPictureGift } from "./neko/pictureGift";
 import { addWalkRecord, takeWalkOffer, walkBubble, walkChat, walkRecord, WALK_LOG_GATE } from "./neko/walkLog";
+import { growFromWalk } from "./agent/knowledge-grow";
 import { useNekoDirector } from "./neko/useNekoDirector";
 import { nekoWrites, useNekoApp } from "./neko/director/stores";
 import { watchWalkIdle } from "./neko/walkWatch";
@@ -45,6 +46,8 @@ import { RightPanel, DrawingPadCard, parseEventDate } from "./components/RightPa
 import { MENU_GROUPS, MenuModal, type MenuAt, type MenuGroup, type SystemTab } from "./components/MenuModal";
 import { openNekoPanel } from "./neko/panel";
 import { watchImageLoads } from "./lib/imageStick";
+import { jumpToMessage, planJump, useChatJump } from "./lib/chatJump";
+import { SessionSearch } from "./components/SessionSearch";
 import { WALK_HREF, openWalkLog, useWalkLogPage } from "./neko/walkLogOpen";
 import { CommandPalette, type Command } from "./components/CommandPalette";
 import { useDrawingGame } from "./hooks/useDrawingGame";
@@ -363,6 +366,51 @@ function BootSplash() {
   );
 }
 
+/** 대화 목록(사이드바 — 폰에서는 왼쪽 장). 검색하는 동안에는 내려갔다가 칸을 비우면 다시 그려진다(SessionSearch 가 감싼다) */
+function SessionList({ onDelete, isRunning }: {
+  onDelete: (id: string) => void;
+  /** 답이 흐르는 중인 세션(목록 진행 표시) */
+  isRunning: (id: string) => boolean;
+}) {
+  // 세션 목록·활성·선택은 sessionStore 를 직접 구독(prop-drilling 제거).
+  const sessions = useSessionStore((s) => s.sessions);
+  const activeId = useSessionStore((s) => s.activeId);
+  const onSelect = useSessionStore((s) => s.setActiveId);
+  // 목록 가장자리 페이드 + 화면에 들어온 줄만 올라오기(reactbits AnimatedList).
+  const listRef = useRef<HTMLDivElement>(null);
+  useScrollEdges(listRef);
+  useRevealChildren(listRef);
+  return (
+    <>
+      <span className="sidebar__section-label">최근</span>
+      <div className="sidebar__list" ref={listRef}>
+        {sessions.map((s) => (
+          <div
+            key={s.id}
+            className={`session-item ${s.id === activeId ? "session-item--active" : ""} ${s.unread ? "session-item--unread" : ""}`}
+            onClick={() => onSelect(s.id)}
+          >
+            <span className="session-item__title">{s.title}</span>
+            {/* 답하는 중이면 열린 대화에도 띄운다 — 어디서 답하는지 목록에서 바로 보이게 */}
+            <SessionMark running={isRunning(s.id)} unread={!!s.unread} />
+            <span className="session-item__date">{s.date}</span>
+            <button
+              className="session-item__delete"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDelete(s.id);
+              }}
+              title="삭제"
+            >
+              ✕
+            </button>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
 function Sidebar({
   onNew,
   onDelete,
@@ -404,14 +452,13 @@ function Sidebar({
   gameMode?: import("./hooks/useDrawingGame").DrawingGameState & import("./hooks/useDrawingGame").DrawingGameActions | null;
 }) {
   const standby = useStandby();
-  // 세션 목록·활성·선택은 sessionStore 를 직접 구독(prop-drilling 제거).
-  const sessions = useSessionStore((s) => s.sessions);
-  const activeId = useSessionStore((s) => s.activeId);
-  const onSelect = useSessionStore((s) => s.setActiveId);
-  // 목록 가장자리 페이드 + 화면에 들어온 줄만 올라오기(reactbits AnimatedList).
-  const listRef = useRef<HTMLDivElement>(null);
-  useScrollEdges(listRef);
-  useRevealChildren(listRef);
+  // 대화 검색에서 고른 곳: 그 대화를 열고 그 메시지로 간다(ChatMessages 가 읽는다 — lib/chatJump). 폰은 대화 목록도 닫는다
+  // (보던 대화 안에서 찾았으면 대화가 안 바뀌어 저절로 닫히지 않는다)
+  const onFind = useCallback((sessionId: string, index: number) => {
+    jumpToMessage(sessionId, index);
+    useSessionStore.getState().setActiveId(sessionId);
+    if (IS_PHONE) drawer.set(false);
+  }, []);
   return (
     <aside className="sidebar">
       <div className="sidebar__sessions">
@@ -419,31 +466,10 @@ function Sidebar({
         ＋ 새 대화
       </button>
 
-      <span className="sidebar__section-label">최근</span>
-      <div className="sidebar__list" ref={listRef}>
-        {sessions.map((s) => (
-          <div
-            key={s.id}
-            className={`session-item ${s.id === activeId ? "session-item--active" : ""} ${s.unread ? "session-item--unread" : ""}`}
-            onClick={() => onSelect(s.id)}
-          >
-            <span className="session-item__title">{s.title}</span>
-            {/* 답하는 중이면 열린 대화에도 띄운다 — 어디서 답하는지 목록에서 바로 보이게 */}
-            <SessionMark running={isRunning(s.id)} unread={!!s.unread} />
-            <span className="session-item__date">{s.date}</span>
-            <button
-              className="session-item__delete"
-              onClick={(e) => {
-                e.stopPropagation();
-                onDelete(s.id);
-              }}
-              title="삭제"
-            >
-              ✕
-            </button>
-          </div>
-        ))}
-      </div>
+      {/* 대화 검색: 새 대화 버튼 바로 아래(사용자 결정). 칸이 비면 평소 목록, 치면 그 자리에 찾은 곳 */}
+      <SessionSearch onPick={onFind}>
+        <SessionList onDelete={onDelete} isRunning={isRunning} />
+      </SessionSearch>
       </div>
 
       <DrawingPadCard gameMode={gameMode} />
@@ -781,6 +807,24 @@ function ChatMessages({
     if (containerRef.current) lastTop.current = containerRef.current.scrollTop;
     showBtn.current(distanceFromBottom() > BOTTOM_SLACK);
   }, []);
+
+  // 대화 검색에서 고른 메시지로 간다(lib/chatJump): 그 메시지가 아직 안 그려진 앞쪽이면 거기까지 그리고, 화면 가운데로 굴려 잠깐
+  // 표시한다. 바닥 따라가기는 멈춘다(읽으러 온 자리다). 메시지는 세션을 연 뒤 늦게 불리기도 해서 길이가 닿을 때까지 기다린다
+  const jump = useChatJump((j) => j.to);
+  useLayoutEffect(() => {
+    const plan = planJump(jump, { sessionId: keepId, length: messages.length, start });
+    if (plan === "wait") return;
+    if ("grow" in plan) { setFrom(plan.grow); return; } // 다시 그려진 뒤 이어서
+    const el = containerRef.current?.querySelectorAll(":scope > .message, :scope > .message-compacted")[plan.at];
+    useChatJump.setState({ to: null });
+    if (!(el instanceof HTMLElement)) return;
+    isUserScrolledUp.current = true;
+    showBtn.current(true);
+    el.scrollIntoView({ block: "center" });
+    el.classList.remove("message--found");
+    void el.offsetWidth; // 같은 메시지를 다시 골라도 표시가 다시 돈다
+    el.classList.add("message--found");
+  }, [jump, messages.length, start]);
 
   // 그림이 늦게 불려 목록이 길어져도 자리를 지킨다: 따라가는 중이면 바닥에 머물고, 위로 올려 읽는 중이면 보던 글이 제자리에(lib/imageStick).
   // 예전엔 세션을 열 때 바닥으로 내린 뒤 그림이 불려, 그림 높이만큼 위(중간)에서 열렸다
@@ -2232,7 +2276,9 @@ export default function App() {
       }
       saveWalk({ ...w, done: true, pin: report.gift?.place });
       // 산책 기록에도 쌓는다(neko/walkLog — 맥·폰이 같이 본다). 대화에서 일지를 빼는 것은 기록 페이지와 같이(WALK_LOG_GATE)
-      void addWalkRecord(walkRecord(w, report.record, report.gift, offer)).catch(() => {});
+      // 알게 된 것은 그 주제의 지식 노트로도(agent/knowledge-grow — 풀려던 궁금한 것은 목록에서 빠진다)
+      const rec = walkRecord(w, report.record, report.gift, offer);
+      void addWalkRecord(rec).then(() => growFromWalk(rec, report.know)).catch(() => {});
       void syncApi.walkEnd(walkStart(w), walkEnd(w)).catch(() => {});
       playAction();
       nekoGameEmotion("happy", 5000); // 감독의 게임 층: 행복 + 꼬리 떨기

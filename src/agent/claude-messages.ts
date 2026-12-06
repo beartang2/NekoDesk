@@ -68,9 +68,10 @@ function textOf(content: unknown): string {
 
 /**
  * 캐시 표시를 정하는 곳(docs/claude-cache.md). 값을 바꾸면 예전 동작으로 돌아간다.
- * - on: 캐시를 고친 것(단계 1·2) 전체의 스위치. false 면 Claude 요청 본문이 0.1.49 와 글자 그대로 같다 — 모든 호출에 system 지점(5분)과
- *   자동 지점, 질문 끝 지점 없음, 재료는 질문 앞 한 글, 기록 창은 최신부터 채우기. 고치기 전 숫자를 며칠 모으려고 꺼서 낸다
- *   (사용자 결정 2026-12-06). 켤 때는 이 값만 true 로 바꾼다. 아래 값들은 켜져 있을 때의 세부다.
+ * - on: 캐시를 고친 것 전체의 스위치. false 면 Claude 요청 본문이 0.1.49 와 글자 그대로 같다 — 채팅과 한 번짜리 호출에 system 지점(5분)과
+ *   자동 지점, 질문 끝 지점 없음, 재료는 질문 앞 한 글, 기록 창은 최신부터 채우기, 따로 가는 호출(웹 검색·검토·줄이기)엔 표시 없음.
+ *   고치기 전 숫자를 며칠 모으려고 꺼서 낸다(사용자 결정 2026-12-06). 켤 때는 이 값만 true 로 바꾼다. 아래 값들은 켜져 있을 때의 세부다.
+ *   켜면: system 1시간, 질문 끝 지점과 재료 자리, 기록 창 고정, 따로 가는 호출의 표시(llm-transport), 뉴스 검토의 출처 먼저(news).
  * - systemTtl: 채팅의 system·도구 지점 수명. 5분 넘게 쉬고 온 요청이 system·도구(7~9천 토큰)를 다시 쓰지 않게 1시간으로 둔다 —
  *   쓸 때 값이 1.25배 대신 2배지만 읽으면 수명이 값없이 새로 시작한다. "5m" 이면 예전과 같다.
  * - questionMark: 이번 질문의 끝에 지점을 하나 더 찍고, 요청마다 바뀌는 재료(시각·기억)를 질문 앞이 아니라 뒤에 따로 붙인다
@@ -81,12 +82,12 @@ function textOf(content: unknown): string {
 export const CACHE: { on: boolean; systemTtl: "5m" | "1h"; questionMark: boolean; questionTtl: "5m" | "1h" } = { on: false, systemTtl: "1h", questionMark: true, questionTtl: "5m" };
 
 /**
- * 요청의 캐시 표시.
+ * 요청의 캐시 표시. 표시가 없는 요청은 없다 — Console 의 캐시 읽기 비율은 읽기 ÷ (읽기 + 캐시 안 된 입력)이라(쓰기는 분모에
+ * 안 든다) 표시 없는 입력이 그대로 비율을 깎는다. 한 번만 부르는 호출의 표시를 빼는 안(값이 1.25배 → 1배)은 그래서 버렸다(docs/claude-cache.md).
  * - `chat`: 채팅. system 지점(CACHE.systemTtl) + 대화 끝의 자동 지점(5분). 수명이 긴 지점이 앞에 와야 하므로 이 순서다
- * - `loop`: 같은 앞부분으로 여러 번 부르는 다른 호출(하위 에이전트). system 지점과 자동 지점 모두 5분
- * - `none`: 한 번만 부르는 호출(산책 일지·생각하기·그리기 등). 읽을 다음 요청이 없으니 표시를 달지 않는다 — 달면 쓰기 값(1.25배)만 낸다
+ * - `loop`: 그 밖의 호출(하위 에이전트, 산책 일지·생각하기·그리기 같은 한 번짜리). system 지점과 자동 지점 모두 5분
  */
-export type CacheMode = "chat" | "loop" | "none";
+export type CacheMode = "chat" | "loop";
 
 /**
  * OpenAI 요청 본문 → Messages 요청 본문.
@@ -156,10 +157,10 @@ export function toMessagesRequest(body: Json, model: string, names: Map<string, 
     thinking: { type: "adaptive", display: "summarized", block_binding: { prefix_mismatch_behavior: "drop_block" } },
   };
   // 대화가 자랄수록 끝에 캐시 지점을 옮겨 단다(자동 지점, 5분). 시스템·툴 앞부분은 아래 표시로 따로 고정한다.
-  if (cache !== "none") out.cache_control = { type: "ephemeral" };
+  out.cache_control = { type: "ephemeral" };
   const sys = system.filter(Boolean).join("\n");
-  const mark = cache === "none" ? {} : { cache_control: CACHE.on && cache === "chat" && CACHE.systemTtl === "1h" ? { type: "ephemeral", ttl: "1h" } : { type: "ephemeral" } };
-  if (sys) out.system = [{ type: "text", text: sys, ...mark }];
+  const mark = CACHE.on && cache === "chat" && CACHE.systemTtl === "1h" ? { type: "ephemeral", ttl: "1h" } : { type: "ephemeral" };
+  if (sys) out.system = [{ type: "text", text: sys, cache_control: mark }];
 
   const tools = (Array.isArray(body.tools) ? body.tools : []) as { function?: Json }[];
   if (tools.length) {

@@ -1,6 +1,6 @@
 # 가계부 — 설계
 
-2026-12-05. 상태: **설계만**(코드 없음). 사용자가 §11 을 정하면 구현으로 넘어간다.
+2026-12-05. 상태: **1단계(저장·계산·동기화) 구현**(2026-12-06, `src-tauri/src/db/ledger.rs`). §11 은 사용자가 정했다. 2단계(도구·캡쳐)와 4단계(창)는 §12 의 명령을 쓴다.
 
 ## 0. 한눈에
 
@@ -8,7 +8,7 @@
 - 보기도 둘이다. 채팅 답과, 따로 뜨는 '가계부' 창(월 / 연 / 관리). 메인 화면과 오른쪽 패널에는 아무것도 더하지 않는다. 선물함처럼 따로 뜨는 창이다.
 - 고정지출·변동지출·수입·예산을 나눈다. 연 화면 아래에 올해 모은 돈.
 - 분류는 반자동이다. 내역을 이미 있는 분류에 넣는 것은 네코가 그냥 한다. 분류를 만들고·지우고·합치고·이름을 바꾸는 것은 네코가 제안하고 사용자가 승인한다.
-- 고정지출은 코드가 알아챈다(같은 이름·비슷한 금액·한 달 간격). 매달 그날 '예정'으로 적고, 실제 내역이 오면 바꿔치기한다.
+- 고정지출은 코드가 알아챈다(같은 이름·비슷한 금액·한 달 간격). 매달 그날 '예정'으로 보이고, 실제 내역이 오면 바꿔치기한다.
 - **숫자는 전부 코드(Rust)가 계산한다.** 모델은 적고, 분류하고, 말로 풀어 줄 뿐이다. 모델이 합계를 다시 세지 않게 도구 결과에 코드가 낸 숫자를 싣는다.
 - 은행·카드 자동 연동은 하지 않는다.
 
@@ -16,46 +16,43 @@
 
 ### 1.1 표
 
-지금 할 일·일정처럼 `src-tauri/src/db/` 에 `ledger.rs` 하나를 두고, 순수 함수로 만들어 인메모리 DB 로 시험한다. 새 마이그레이션 하나로 표 넷을 만든다.
+`src-tauri/src/db/ledger.rs` 하나에 순수 함수로 두고 인메모리 DB 로 시험한다(`db/ledger/tests.rs`). 마이그레이션 25 가 표 넷을 만든다.
 
 ```sql
 -- 내역 한 건
 CREATE TABLE ledger_entries (
   id INTEGER PRIMARY KEY,
-  day TEXT NOT NULL,                 -- 'YYYY-MM-DD', 적은 기기의 그날(시간대 변환 없음)
-  kind TEXT NOT NULL,                -- 'expense' | 'income'
-  amount INTEGER NOT NULL,           -- 원, 정수. 지출의 음수 = 환불·취소
-  title TEXT NOT NULL,               -- 가게·내용(60자)
-  category_id INTEGER,               -- 없으면 '그 밖'
+  day TEXT NOT NULL,          -- 'YYYY-MM-DD', 적은 기기의 그날(시간대 변환 없음)
+  kind TEXT NOT NULL,         -- 'expense' | 'income'
+  amount INTEGER NOT NULL,    -- 원, 정수. 지출의 음수 = 환불·취소
+  title TEXT NOT NULL,        -- 가게·내용(60자)
+  category_id TEXT,           -- 없으면 '그 밖'
   memo TEXT NOT NULL DEFAULT '',
-  recurring_id INTEGER,              -- 고정지출·고정 수입에서 온 것
-  planned INTEGER NOT NULL DEFAULT 0,-- 1 = 고정 항목이 알아서 적은 예정(§6.3)
-  source TEXT NOT NULL,              -- 'chat' | 'capture' | 'auto' | 'hand'
-  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  recurring_id TEXT,          -- 고정 항목에서 온 것(있으면 고정지출·고정 수입)
+  for_month TEXT,             -- 그 고정 항목의 어느 달 몫인지('YYYY-MM', §6.3)
+  source TEXT NOT NULL,       -- 'chat' | 'capture' | 'hand'
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
--- 분류(지출·수입 따로). '그 밖'은 지울 수 없다
-CREATE TABLE ledger_categories (
-  id INTEGER PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0,
-  UNIQUE (kind, name)
-);
+-- 분류(지출·수입 따로). '그 밖'은 행이 없다(category_id NULL) — 그래서 지울 수 없다
+CREATE TABLE ledger_categories (id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL);
 -- 고정지출·고정 수입
 CREATE TABLE ledger_recurring (
-  id INTEGER PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL,
-  match_key TEXT NOT NULL,           -- 이름을 맞춰 보는 꼴(§6.1)
-  amount INTEGER NOT NULL,           -- 마지막으로 나간 금액
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL,
+  match_key TEXT NOT NULL,    -- 이름을 맞춰 보는 꼴(§6.1)
+  amount INTEGER NOT NULL,    -- 마지막으로 나간 금액
   varies INTEGER NOT NULL DEFAULT 0, -- 달마다 금액이 다르다(통신비 등)
   day_of_month INTEGER NOT NULL,     -- 1~31(그 달에 없으면 말일)
-  category_id INTEGER,
-  from_month TEXT NOT NULL,          -- 'YYYY-MM' 부터 적는다
-  stopped_month TEXT                 -- 끊은 달(그 달부터 안 적는다)
+  category_id TEXT,
+  from_month TEXT NOT NULL,   -- 'YYYY-MM' 부터 예정을 만든다
+  stopped_month TEXT          -- 끊은 달(그 달부터 예정이 없다)
 );
 -- 거절한 제안(다시 묻지 않게)
-CREATE TABLE ledger_dismissed (
-  key TEXT PRIMARY KEY,              -- 'category:add:<이름>', 'recurring:<match_key>' …
-  at TEXT NOT NULL
-);
+CREATE TABLE ledger_dismissed (key TEXT PRIMARY KEY, at TEXT NOT NULL); -- 'category:add:<이름>', 'recurring:<match_key>'
 ```
 
+- **id**: 분류·고정 항목은 글자 id(무작위 16자)다. 내역이 그 id 를 가리키고 동기화로 오가니, 기기마다 같은 값이어야 한다. 내역은 할 일처럼 정수 id(기기마다 다르고 기록 번호와 따로 잇는다).
+- **분류 이름**: 같은 종류 안에서 겹치지 않게 코드가 막는다(DB 의 UNIQUE 는 두지 않는다 — 두 기기가 떨어져 있는 사이 같은 이름을 만들면 받는 쪽이 깨지기 때문. 그때는 같은 이름이 둘 보이고 관리 탭에서 합친다).
+- **예정은 행으로 적지 않는다**(§6.3). 표에는 실제 내역만 있다.
 - 예산은 설정 키 하나(`ledger_budget`: 변동지출 한 달 금액)로 시작한다(§11 의 5).
 - **금액**: 원 단위 정수(`i64`). 소수·외화는 받지 않는다(외화 내역은 원화로 바뀐 금액을 적는다). 0 은 받지 않는다. 한 건의 절댓값 상한은 1억 원이다(잘못 읽은 자릿수를 막는다, 넘으면 도구가 되묻는다).
 - **날짜**: 그날만 적고 시각은 없다. 사용자가 사는 날을 그대로 쓰고 UTC 로 바꾸지 않는다. 할 일 마감과 같다.
@@ -63,24 +60,26 @@ CREATE TABLE ledger_dismissed (
 
 ### 1.2 동기화
 
-- 세 표(`ledger_entries`·`ledger_categories`·`ledger_recurring`)와 거절 기록을 `sync::TABLES` 에 더한다. 할 일·일정과 같은 길이다. 기록은 기기에서 XChaCha20-Poly1305 로 잠가 올린다(docs/neko-sync.md §3.1).
-- 서버에는 금액·가게 이름·분류가 평문으로 가지 않는다. 평문은 기록의 종류·번호·시각·크기뿐이다(§3.3 표와 같다). "가계부 기록이 언제 몇 건 생겼나"는 드러난다.
-- 예산 키(`ledger_budget`)는 맞추는 설정 목록(`SYNCED_SETTINGS`)에 더한다. 지금 그 목록은 "예산·장부는 절대 넣지 않는다"고 적혀 있는데, 이건 **모델 요금 예산·장부**(권한)다. 가계부 예산은 사용자의 기록이라 다르다. 주석도 그렇게 고친다.
+- 표 넷을 `sync::TABLES` 에 더했다. 기록 종류 이름: `ledger_entry`(내역, 정수 id ↔ 기록 번호), `ledger_cat`·`ledger_rec`·`ledger_dismiss`(글자 id·키가 곧 기록 번호). 할 일·일정과 같은 길이다. 기록은 기기에서 XChaCha20-Poly1305 로 잠가 올린다(docs/neko-sync.md §3.1).
+- 서버에는 금액·가게 이름·분류가 평문으로 가지 않는다. 평문은 기록의 종류·번호·시각·크기뿐이다. "가계부 기록이 언제 몇 건 생겼나"는 드러난다.
+- 서버는 정해진 종류만 받는다. 네 종류를 받게 한 것은 우체부(d293e75). **서버 배포가 이 앱 릴리스보다 먼저다** — 서버가 모르는 종류로 거절한 기록은 다시 올리지 않는다.
+- 업데이트 안 한 기기는 이 종류를 못 받고 "못 받은 기록"으로 센다(설정 › 동기화에 오류로 보인다). 업데이트하면 마이그레이션 25 가 한 번 처음부터 다시 받게 해(since 0) 그사이 적힌 것을 받고 그 수도 새로 센다.
+- 예산 키(`ledger_budget`)는 맞추는 설정 목록(`SYNCED_SETTINGS`)에 더했다. 그 목록이 막는 "예산·장부"는 **모델 요금 예산·장부**(권한)라 주석을 그렇게 고쳤다. 가계부 예산은 사용자의 기록이다.
 - 맞추기는 지금처럼 나중에 쓴 쪽이 이긴다. 같은 내역을 두 기기가 동시에 고칠 일은 드물다.
 
 ## 2. 계산 (Rust, `db::ledger`)
 
 | 값 | 식 |
 |---|---|
-| 셀 내역 | 예정이 아닌 것 + 예정인데 그날이 지난 것(예정대로 나간 것으로 본다, §6.3) |
+| 셀 내역 | 실제 내역 전부 + 예정인데 그날이 지난 것(오늘보다 앞, 예정대로 나간 것으로 본다, §6.3) |
 | 변동지출(달) | 셀 지출 중 `recurring_id` 없는 것의 합(환불은 빼진다) |
 | 고정지출(달) | 셀 지출 중 `recurring_id` 있는 것의 합. 화면에는 "이번 달 나갈 것 전부(아직 안 지난 예정 포함)"도 함께 |
 | 수입(달) | 셀 수입의 합 |
 | 예산 남은 돈 | 예산 − 변동지출(음수면 넘음) |
 | 분류별 | 셀 변동지출을 분류로 묶어 큰 순서 |
 | 모은 돈(달) | 수입 − (변동 + 고정) |
-| 지난달 같은 날까지 | 지난달 1일~(오늘과 같은 날, 그 달에 없으면 말일)의 변동지출 |
-| 연 | 달마다 변동·고정·수입, 분류별, 한 달 평균 지출(지난 달 수로 나눔, 이번 달은 오늘까지 셈) |
+| 지난달 같은 날까지 | 지난달 1일~(오늘과 같은 날, 그 달에 없으면 말일)의 변동지출. 지난 달을 볼 때는 그 앞 달 전부 |
+| 연 | 달마다 변동·고정·수입, 분류별, 한 달 평균 지출(그해 처음 적은 달부터 이번 달까지의 달 수로 나눔 — 이번 달은 오늘까지 셈, 지난 해는 12월까지) |
 | 올해 모은 돈 | 1월부터 달마다 모은 돈을 쌓은 값(선) |
 
 - 함수 두 개가 한 번에 낸다: `month(conn, "YYYY-MM", today)`, `year(conn, yyyy, today)`. 창과 도구가 같은 값을 쓴다. TS 는 그리기만 한다.
@@ -142,7 +141,7 @@ CREATE TABLE ledger_dismissed (
 
 - **같은 캡쳐를 두 번 보내면** 줄이 다 겹쳐 "이미 다 적혀 있다"로 끝난다. 확인 창도 안 뜬다.
 - **캡쳐 원본**: 가계부는 그림을 어디에도 저장하지 않는다. 그런데 채팅 첨부는 지금 대화 기록에 남고(DB, 동기화 시 암호화), **같은 대화의 다음 차례마다 모델에게 다시 실린다**(대화 압축 전까지, `useAgentLoop` 가 지난 첨부를 다시 만든다). 카드·계좌 번호가 보이는 캡쳐가 대화에 남는 셈이다. 추천은 가계부에 적은 뒤 그 첨부를 "가계부 캡쳐 — 읽고 지움" 한 줄로 바꾸는 것이다(§11 의 9).
-- 캡쳐 속 카드·계좌 번호는 그림이라 바깥 내보내기 검사(`outbound-guard.ts`, 글만 본다)가 못 가린다. 그림째 Claude 로 간다. 가계부 창이나 채팅에 안내 글을 붙이지는 않는다. 사용자에게는 이 문서와 처음 쓸 때의 답으로 알린다(§11 의 10).
+- 캡쳐 속 카드·계좌 번호는 그림이라 바깥 내보내기 검사(`outbound-guard.ts`, 글만 본다)가 못 가린다. 그림째 Claude 로 간다. 사용자가 보내기 전에 잘라서 보낸다(§11 의 10). 가계부 창에 따로 안내 글을 붙이지는 않는다.
 
 ## 5. 분류·고정지출 제안
 
@@ -170,18 +169,19 @@ CREATE TABLE ledger_dismissed (
 
 ### 6.2 알아채는 규칙(코드)
 
-- 같은 꼴의 지출이 **서로 다른 달에 두 번 이상**, 그 간격이 **25~35일**.
+- 같은 꼴의 지출(수입도 같은 규칙)이 **서로 다른 두 달에 한 번씩**, 그 간격이 **25~35일**. 마지막 것이 45일 안. 한 달에 여러 번 나오는 이름(자주 가는 가게)은 아니다.
 - 금액: 마지막 것과 **±15% 또는 ±5,000원 안**(둘 중 큰 쪽). 벗어나도 날짜·이름이 맞으면 "금액이 달라지는 고정"(`varies`)으로 후보에 올린다(통신비처럼).
-- 날짜: 두 번의 달 안 날짜 차이가 **5일 안**(주말·공휴일로 밀림, 말일 차이).
+- 날짜: 앞의 것의 다음 달 같은 날(없으면 말일)과 **5일 안**(주말·공휴일로 밀림, 말일을 넘어 다음 달 초로 밀린 것도).
 - 이미 고정 항목이거나 거절 기록에 있으면 후보에서 뺀다.
 - **첫 달**: 한 번만 나와서 규칙으로는 못 안다. 이름을 보고 구독·공과금처럼 보이면 모델이 제안만 한다(코드에 이름 목록을 두지 않는다).
 
 ### 6.3 예정과 실제
 
-- 달이 바뀐 뒤 처음 열 때(창·도구·앱 시작 중 먼저) 그 달 고정 항목마다 **예정** 내역 한 건을 `day_of_month` 날에 적는다(이미 있으면 안 적는다). 말일보다 크면 말일.
-- 실제 내역(말·캡쳐)이 들어오면 같은 꼴이고 예정일 ±5일 안이며 금액이 허용 범위 안인 예정을 찾아 **바꿔치기**한다. 예정은 지우고, 실제 내역에 `recurring_id` 를 단다. 금액이 다르면 고정 항목의 금액도 실제 것으로 고친다.
-- 예정일이 지나도 실제 내역이 없으면 **예정대로 나간 것으로 센다**(§2). 창에는 예정 표시가 남는다. 나중에 실제가 오면 그때 바꿔치기.
-- 끊은 고정 항목은 그 달부터 예정을 안 만든다. 이미 만든 이번 달 예정은 지운다.
+- 예정은 **행으로 적지 않고 계산할 때 끼운다.** 고정 항목이 살아 있는 달(`from_month` ≤ 달 < `stopped_month`)에 그달 몫의 실제 내역(`recurring_id` = 그 항목, `for_month` = 그 달)이 없으면 `day_of_month` 날(말일보다 크면 말일)에 예정 한 건이 있는 것으로 본다. 두 기기가 같은 예정을 두 번 적을 일이 없고, "달이 바뀐 뒤 처음 열 때"를 따로 챙길 것도 없다.
+- 실제 내역(말·캡쳐)이 들어오면 같은 종류·같은 꼴이고, 아직 안 채운 달(앞뒤 한 달까지)의 예정일 ±5일 안이며, 금액이 허용 범위 안(금액이 달라지는 항목은 안 봄)인 고정 항목과 **잇는다**(`recurring_id`·`for_month`). 그 달의 예정은 저절로 사라진다. 금액이 다르면 고정 항목의 금액을 실제 것으로 고친다. 내역에 분류가 없으면 고정 항목의 분류를 따른다. 1월 31일 몫이 2월 2일에 나가면 1월 몫을 채운다(돈은 2월에 나간 것으로 센다).
+- 예정일이 지나도 실제 내역이 없으면 **예정대로 나간 것으로 센다**(§2). 창에는 예정 표시가 남는다. 나중에 실제가 오면 그때 잇는다.
+- 고정 항목을 넣으면 그 이름 꼴의 지난 내역을 같은 규칙으로 잇고, **그 마지막 달부터** 예정을 만든다(지난 내역이 없으면 이번 달부터). 지난 달들에 예정이 거꾸로 생기지 않는다.
+- 끊은 고정 항목은 그 달부터 예정이 없다(이번 달 예정도 사라진다).
 
 ### 6.4 틀리게 알아챘을 때
 
@@ -218,7 +218,7 @@ CREATE TABLE ledger_dismissed (
 - 글자·버튼을 필요 없이 늘리지 않는다. 시안 두 장이 방향이고 최종 모양은 디자이너가 다듬는다.
 - 좁은 창(최소 380)에서 가로로 넘치지 않는다: 숫자는 줄이고(만·억 단위로 줄여 쓰기는 연 막대 눈금에만), 세 칸은 좁으면 두 줄로 접는다. 내역 줄의 분류는 좁으면 숨긴다.
 - 색은 앱의 강조색 하나. 고정은 같은 색의 어두운 톤.
-- 창은 열려 있는 동안 `ledger-changed` 이벤트로 다시 읽는다(네코가 적거나 다른 기기에서 받았을 때).
+- 창은 열려 있는 동안 다시 읽는다: `ledger-changed`(이 기기에서 적음), `sync-changed` 의 `colls` 에 `ledger_` 로 시작하는 것(다른 기기에서 받음).
 
 **채팅 답**(시안 ③): 도구 결과 한 줄("적었어. 12월 5일 · 식비 · 9,000원 / 이번 달 예산 ○○원 남음")은 모델이 쓴다. 숫자는 결과에 있는 것만 쓴다.
 
@@ -268,7 +268,7 @@ CREATE TABLE ledger_dismissed (
 
 | 단계 | 내용 | 맡을 곳(제안) |
 |---|---|---|
-| 1 | 저장·계산: 표·마이그레이션·`month`/`year`·겹침·예정·알아채기, 동기화 칸 | 기사(동기화 칸은 우체부와 맞춘다) |
+| 1 | 저장·계산: 표·마이그레이션·`month`/`year`·겹침·예정·알아채기, 동기화 칸 — **끝**(§12) | 기사(동기화 서버는 우체부 d293e75) |
 | 2 | 네코 도구: 여섯 도구·확인 창·거절 기록, 말로 적기 | 집사 |
 | 3 | 캡쳐 읽기: 그림 붙은 요청의 확인 창 표, 첨부 바꾸기(§11 의 9) | 집사 |
 | 4 | 가계부 창: 월·연·관리, 명령 팔레트·단계 칸 링크 | 디자이너 |
@@ -276,22 +276,22 @@ CREATE TABLE ledger_dismissed (
 
 1단계가 먼저 끝나야 2·4단계가 같은 숫자를 쓴다. 2와 4는 같이 해도 된다.
 
-## 11. 사용자가 정할 것·모르는 것
+## 11. 사용자가 정한 것·모르는 것
 
-**정할 것**(앞의 일곱은 매니저가 물은 것, 추천이 기본값)
+**정한 것**(2026-12-06, 매니저가 물음). 1~9·11·12 는 추천대로.
 
-1. 고정지출을 날짜별 내역에서 뺄지 — **추천: 뺀다**(관리 쪽에만). 넣으면 날짜 합계와 맨 위 변동지출 숫자가 안 맞는다.
-2. 알아서 적는 고정지출과 캡쳐 내역이 겹칠 때 — **추천: 예정으로 두고 실제가 오면 바꿔치기, 날짜가 지나도 없으면 나간 것으로**.
-3. 관리 탭 — **추천: 둔다(최소한으로)**. 채팅으로만 하면 예산·고정 목록을 한눈에 못 본다.
-4. 분류를 지우면 — **추천: '그 밖'으로, 건수를 알리고**.
-5. 예산 — **추천: 변동지출 한 달 숫자 하나**. 분류별·달마다 다른 예산은 나중.
-6. 폰과 동기화 — **추천: 한다**, 암호문으로(§1.2).
-7. 폰 — **추천: 적기·채팅은 폰에서도, 창은 맥 먼저**.
-8. 고정 항목을 말로 넣을 때도 확인 창을 띄울지 — **추천: 띄운다**(다달이 알아서 적히니까). 시안 ③ 은 안 띄웠다.
-9. 캡쳐를 가계부에 적은 뒤 대화 속 그림을 한 줄로 바꿀지 — **추천: 바꾼다**. 안 바꾸면 카드·계좌 번호가 보이는 그림이 대화 기록·동기화에 남고, 같은 대화의 다음 차례마다 Claude 로 다시 간다.
-10. 캡쳐 속 카드·계좌 번호가 그림째 Claude 로 가는 것을 받아들일지(가릴 방법이 없다). 싫으면 잘라서 보내기.
-11. 처음 분류 — **추천: '그 밖'만 두고 네코가 첫 묶음을 제안**. 코드에 기본 분류 목록을 두면 그 목록 쪽으로 기운다.
-12. 환불·취소 — **추천: 지출의 음수로 적는다**(그 분류의 합에서 빠진다).
+1. 고정지출은 날짜별 내역에서 뺀다(관리 쪽에만). 넣으면 날짜 합계와 맨 위 변동지출 숫자가 안 맞는다.
+2. 고정지출과 캡쳐 내역이 겹칠 때: 예정으로 두고 실제가 오면 바꿔치기, 날짜가 지나도 없으면 나간 것으로(§6.3).
+3. 관리 탭: 둔다(최소한으로).
+4. 분류를 지우면 '그 밖'으로, 건수를 알리고.
+5. 예산: 변동지출 한 달 숫자 하나. 분류별·달마다 다른 예산은 나중.
+6. 폰과 동기화: 한다, 암호문으로(§1.2).
+7. 폰: 적기·채팅은 폰에서도, 창은 맥 먼저.
+8. 고정 항목을 말로 넣을 때도 확인 창을 띄운다(다달이 알아서 적히니까).
+9. 캡쳐를 가계부에 적은 뒤 대화 속 그림을 한 줄로 바꾼다.
+10. 캡쳐 속 카드·계좌 번호: **보내는 사람이 사진을 보내기 전에 잘라서 보낸다.** 가계부는 그림을 가리지 않는다. 사진을 처음 붙일 때 바깥 서버로 간다는 작은 안내가 한 번 뜬다(채팅 공통, 디자이너 05e31cb).
+11. 처음 분류: '그 밖'만 두고 네코가 첫 묶음을 제안한다. 코드에 기본 분류 목록을 두지 않는다.
+12. 환불·취소: 지출의 음수로 적는다(그 분류의 합에서 빠진다).
 
 **모르는 것**
 
@@ -299,3 +299,51 @@ CREATE TABLE ledger_dismissed (
 - 가게 이름이 캡쳐마다 얼마나 다르게 찍히는지. 많이 다르면 고정 알아채기가 덜 잡힌다(§6.1). 그때 이름 묶기를 더 할지 정한다.
 - 대화 압축 뒤에도 지난 첨부가 다시 실리는지(압축 전까지는 실린다 — 코드에서 확인).
 - 시안 그림은 임시 폴더라 지워질 수 있다. 디자이너가 구현할 때 매니저에게 다시 받는다.
+
+## 12. 명령(1단계가 내는 것)
+
+2단계(도구·캡쳐)와 4단계(창)가 쓴다. 숫자는 전부 여기서 나온다. 오늘은 그 기기의 날짜(SQLite `localtime`)다. 칸 이름은 Rust 그대로(snake_case). 금액은 원 정수.
+
+**읽기**
+
+| 명령(인자) | 돌려주는 것 |
+|---|---|
+| `ledger_month({ month: "YYYY-MM" })` | `Month { month, variable, fixed, fixed_all, income, saved, budget?, left?, last_month, by_category: CatSum[], entries: Entry[] }` |
+| `ledger_year({ year })` | `Year { year, months: MonthSum[12], spent, income, avg_spent, saved, by_category: CatSum[] }` |
+| `ledger_categories()` | `Category[]` — '그 밖'은 없다(행이 없는 기본값, 이름은 `"그 밖"`) |
+| `ledger_recurring()` | `Recurring[]` |
+| `ledger_candidates()` | `Candidate[]` — 고정 항목 후보(§6.2) |
+| `ledger_dismissed()` | `string[]` — 거절한 제안 키 |
+
+- `Entry { id?, day, kind, amount, title, category_id?, category, memo, recurring_id?, planned, source }` — `planned` 은 아직 안 적힌 고정 항목의 그달 몫(`id` 없음, `source` "auto"). 날짜 내림차순. 고정은 `recurring_id` 가 있는 것.
+- `CatSum { id?, name, amount }` — 변동지출만, 큰 순서. `id` 없음 = '그 밖'.
+- `MonthSum { month, variable, fixed, income, saved, saved_total }` — `saved_total` 은 1월부터 쌓은 선.
+- `Category { id, kind, name, count }` — `count` 는 그 분류의 내역 수(지울 때 '그 밖'으로 갈 건수).
+- `Recurring { id, kind, title, amount, varies, day_of_month, category_id?, category, from_month, stopped_month?, next_day? }`
+- `Candidate { kind, title, amount, varies, day_of_month, category?, dismiss_key }` — 거절하면 `ledger_dismiss({ key: dismiss_key })`.
+
+**쓰기**(다 쓰면 `ledger-changed` 이벤트. 다른 기기에서 받은 것은 `sync-changed` 의 `colls` 에 `ledger_*`)
+
+| 명령(인자) | 돌려주는 것 |
+|---|---|
+| `ledger_check({ items: Item[], old_ok? })` | `Line[]` — 적지 않고 보기(확인 창의 표) |
+| `ledger_add({ items: Item[], source: "chat"\|"capture"\|"hand", old_ok? })` | `Line[]` — 한 트랜잭션. `new`·`similar` 만 적는다 |
+| `ledger_edit({ id, patch: { day?, title?, amount?, category?, memo? } })` | `Entry` — 없는 분류 이름·앞날·0원이면 오류 |
+| `ledger_delete({ ids })` | 지운 수 |
+| `ledger_category_add({ kind, name })` | `Category` — 같은 이름의 거절 기록을 지운다 |
+| `ledger_category_rename({ id, name })` | `bool` |
+| `ledger_category_delete({ id })` | '그 밖'으로 간 내역 수 |
+| `ledger_category_merge({ from, into })` | 옮긴 내역 수(같은 종류만) |
+| `ledger_recurring_add({ item: { kind, title, amount, varies?, day_of_month, category?, from_month? } })` | `Recurring` — 지난 내역을 잇는다(§6.3). 같은 이름의 살아 있는 항목이 있으면 오류 |
+| `ledger_recurring_edit({ id, patch: { title?, amount?, varies?, day_of_month?, category? } })` | `bool` |
+| `ledger_recurring_stop({ id, stop })` | `bool` — `stop` 이면 이번 달부터 끊고, 아니면 다시 살린다 |
+| `ledger_recurring_delete({ id })` | 변동으로 돌린 내역 수. 그 이름 꼴은 거절 기록에 남는다 |
+| `ledger_dismiss({ key })` | 없음 |
+
+- `Item { day, kind, amount, title, category?, memo? }` — `category` 는 이름. 없거나 모르는 이름이면 '그 밖'.
+- `Line { day, kind, amount, title, category, memo, status, why?, unknown_category?, id?, fixed?, etc_hint }`
+  - `status`: `new` 적음 · `similar` 같은 날·금액에 이름만 다른 것이 있음(적음) · `dup` 같은 날·금액·이름 꼴이 이미 있음(안 적음) · `invalid` 꼴이 틀림(`why`, 안 적음) · `old` 400일보다 오래됨(안 적음 — 되묻고 `old_ok`).
+  - `day` 는 고친 뒤 값: 연도 없는 캡쳐를 올해로 읽어 앞날이 된 것은 작년으로.
+  - `unknown_category`: 없는 분류라 '그 밖'에 넣은 이름. `fixed`: 고정 항목의 예정과 이어졌으면 그 이름. `etc_hint`: '그 밖'에 같은 이름 꼴이 3건 이상(분류를 제안할 만함).
+- 예산은 설정 키 `ledger_budget`(정수 글, 맞추는 설정)을 지금 설정 명령으로 쓴다. 0·빈 값이면 예산 없음.
+- 로그에는 금액·제목·분류 이름을 남기지 않는다(1단계는 로그를 안 쓴다).

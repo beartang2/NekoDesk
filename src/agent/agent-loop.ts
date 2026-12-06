@@ -23,6 +23,8 @@ import { AgentContext, INTERNAL_TOOLS, prefixContent, questionWithContext, type 
 import { CACHE } from "./claude-messages";
 import { findDangerReason, findExternalSendReason, isSafeReadOnly } from "./danger-patterns";
 import { outboundConcern } from "./outbound-guard";
+import { docMakePreview } from "./doc-make";
+import type { DocFile } from "../lib/docs";
 import { isClaudeActive, shouldUseNativeTools, useSettingsStore } from "../stores/settingsStore";
 import { rasterizeForLlm } from "../lib/image";
 import type {
@@ -240,7 +242,7 @@ async function runCall(
     // 이 도구들은 루프가 붙이는 칸(__ 로 시작)을 모델이 채워 보내도 버린다.
     // news.figure 는 묻지 않지만 이번 요청의 그림 묶음(__figures)을 루프에게서 받는다 — 같은 길로 붙인다.
     // schedule.edit·schedule.delete 는 애플 캘린더 일정을 고치거나 지울 때 확인받은 표시를 받는다(appleGate)
-    const gated = call.name === "code.exec" || call.name === "news.delete" || call.name === "news.publish" || call.name === "neko.persona" || call.name === "news.figure" || call.name === "schedule.edit" || call.name === "schedule.delete" || call.name === "todo.edit" || call.name === "todo.delete";
+    const gated = call.name === "code.exec" || call.name === "news.delete" || call.name === "news.publish" || call.name === "neko.persona" || call.name === "news.figure" || call.name === "schedule.edit" || call.name === "schedule.delete" || call.name === "todo.edit" || call.name === "todo.delete" || call.name === "doc.make";
     const params = gated
       ? { ...Object.fromEntries(Object.entries(call.params).filter(([k]) => !k.startsWith("__"))), ...extra, __approved: approved }
       : call.params;
@@ -262,6 +264,10 @@ async function runCall(
       step.pageImages = pages;
       step.result = { ...(step.result as object), page_images: `[이미지 ${pages.length}장]` };
     }
+
+    // 만든 문서 파일은 step 에 담는다 — 답 메시지의 첨부 카드가 된다(해시는 모델에 안 보인다)
+    const made = (result as { files?: DocFile[] } | null)?.files;
+    if (call.name === "doc.make" && made?.length) step.outputFiles = made;
 
     if (call.name === "code.exec") {
       const exec = result as CodeExecResult;
@@ -350,6 +356,11 @@ async function buildGate(call: ToolCall, extra?: Record<string, unknown>): Promi
       dangerReason: "늘 들어가는 네코 프로필을 바꾼다",
       ruleKey: `neko.persona:${e.after}`,
     };
+  }
+
+  // 문서 만들기·고치기(docs/neko-office-docs.md §5.3): 파일이 Claude 서버로 간다 — 묻는다(위험 표시는 아니라 '항상'·오토모드 규칙을 따른다)
+  if (call.name === "doc.make") {
+    return { language: "문서 만들기", preview: docMakePreview(call.params), isDangerous: false, dangerReason: "", ruleKey: "doc.make" };
   }
 
   // 애플 캘린더 일정 고치기·지우기(docs/neko-apple-calendar.md §4.2): 늘 묻는다(위험 표시 — '항상' 없음). 본 적 없는 id·초대받은 일정·

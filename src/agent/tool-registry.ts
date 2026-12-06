@@ -30,6 +30,7 @@ import { APPLE_DATA_NOTE, appleAdd, appleCalLinked, appleLineTail, appleRemove, 
 import { selfStateText } from "../neko/selfState";
 import { FRAME_COLORS, framePicture, sameName } from "../neko/pictureGift";
 import { listWalkLog, walkLogText } from "../neko/walkLog";
+import { knowText, listKnowledge } from "./knowledge-notes";
 import { useSessionStore } from "../stores/sessionStore";
 import { SOLO_KEYS } from "../neko/director/needs";
 import { GIFT_HOWS, PLACE_KEYS } from "../neko/actLabels";
@@ -504,6 +505,42 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     },
   },
 
+  // 문서 만들기·고치기(docs/neko-office-docs.md §2): Claude 프로필에서만(getAllTools). 파일이 바깥으로 가서 루프가 확인받는다(__approved)
+  "doc.make": {
+    name: "doc.make",
+    description:
+      "Claude 서버의 실행 칸에서 문서 파일(Word·Excel·PowerPoint·PDF)을 새로 만들거나, 이 대화에 붙은 문서를 고친 새 파일을 만든다. " +
+      "원본은 바뀌지 않고, 결과는 이 답에 파일로 붙는다(고친 파일은 이름 뒤에 '(네코 수정)'). " +
+      "고칠 파일은 Claude 서버에 올라갔다가 끝나면 지워진다. 한글(HWPX)은 그 형식으로 못 만들어 Word 로 만든다(서식 일부가 빠진다). " +
+      "파일이 필요 없는 일(내용을 읽고 답하기, 표나 글을 대화에 적어 주기)에는 쓰지 않는다.",
+    params: {
+      type: "object",
+      properties: {
+        task: { type: "string", description: "무엇을 만들거나 어떻게 고칠지. 사용자의 요구를 빠짐없이, 실행 칸이 따로 읽어도 알게" },
+        files: { type: "array", items: { type: "string" }, description: "고칠 때: 이 대화에 붙은 문서 파일 이름 그대로. 새로 만들면 빈 배열" },
+        format: { type: "string", enum: ["docx", "xlsx", "pptx", "pdf"], description: "결과 파일 형식" },
+        name: { type: "string", description: "새로 만들 때 파일 이름(확장자 없이). 고칠 때는 빼라" },
+      },
+      required: ["task", "files", "format"],
+    },
+    readOnly: false,
+    execute: async (p) => {
+      // 확인 창을 거치지 않은 길이면 보내지 않는다(루프가 __approved 를 붙인다)
+      if (p["__approved"] !== true) throw new Error("확인받지 않은 문서 만들기라 보내지 않았어.");
+      const { docMake } = await import("./doc-make");
+      return docMake({
+        task: String(p["task"] ?? ""),
+        files: Array.isArray(p["files"]) ? (p["files"] as unknown[]).filter((x): x is string => typeof x === "string") : [],
+        format: p["format"] as "docx",
+        name: typeof p["name"] === "string" ? p["name"] : undefined,
+      });
+    },
+    summarize: (r) => {
+      const v = r as { summary: string; files: { name: string; size: number }[]; notes: string[] };
+      return [`만든 파일(이 답에 붙었다): ${v.files.map((f) => f.name).join(", ")}`, ...v.notes, v.summary].filter(Boolean).join("\n");
+    },
+  },
+
   "code.exec": {
     name: "code.exec",
     // 폰: 프로세스를 못 띄워 Python 만, 앱 안의 격리된 곳(lib/pyBox — 네트워크·기기 파일 없음)에서 돈다. 그림 도구는 맥과 같다
@@ -745,6 +782,18 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
       const n = typeof p["n"] === "number" && Number.isFinite(p["n"]) ? Math.min(10, Math.max(1, Math.round(p["n"]))) : 3;
       return walkLogText((await listWalkLog()).slice(0, n));
     },
+    summarize: (r) => r as string,
+  },
+
+  "neko.know": {
+    name: "neko.know",
+    description: "네가 궁금증을 풀어 정리해 둔 지식 노트를 읽는다 — 주제로 찾으면 그 노트의 알게 된 것·출처, 안 주면 노트 목록",
+    params: {
+      type: "object",
+      properties: { topic: { type: "string", description: "찾을 주제(없으면 목록)" } },
+    },
+    readOnly: true,
+    execute: async (p) => knowText(await listKnowledge(), typeof p["topic"] === "string" ? p["topic"] : ""),
     summarize: (r) => r as string,
   },
 
@@ -1431,8 +1480,13 @@ export function getAllTools(): ToolEntry[] {
   return Object.values(REGISTRY)
     .filter((t) => onThisDevice(t.name) && !(imageOff && t.name === "image.generate") && (news || !t.name.startsWith("news.")) && (figures !== "off" || t.name !== "news.figure"))
     .filter((t) => appleCalLinked || t.name !== "schedule.edit") // 애플 캘린더를 연결했을 때만
+    .filter((t) => t.name !== "doc.make" || (DOC_MAKE_GATE.on && isClaudeActive())) // 문서 만들기는 Claude 서버 실행 칸이라 Claude 프로필에서만
     .map((t) => (figures === "off" ? t : t.name === "news.publish" ? withFigureParams(t, figures === "full") : t.name === "news.figure" && figures === "thumb" ? thumbnailOnly(t) : t));
 }
+
+/** doc.make 를 모델에게 보이는가. 만든 파일을 답에 붙이는 길(첨부 흐름: step.outputFiles → 답 첨부)이 붙을 때까지 끈다 —
+ *  안 그러면 확인받고 요금을 쓴 뒤 파일이 화면에 안 나온다 */
+export const DOC_MAKE_GATE = { on: false };
 
 /** 폰의 news.figure: 썸네일만 굽는다 — kind 와 규격에서 본문 그림을 뺀다(못 굽는 것을 보여 주면 부르고 실패한다) */
 function thumbnailOnly(t: ToolEntry): ToolEntry {

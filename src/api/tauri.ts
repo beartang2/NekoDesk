@@ -9,7 +9,7 @@
  * (이 슬라이스에서는 todos 만 옮겼다. 나머지 도메인도 같은 패턴으로 추가한다.)
  */
 import { invoke } from "@tauri-apps/api/core";
-import type { DocRef } from "../lib/docs";
+import { rememberDoc, type DocFile, type DocRef } from "../lib/docs";
 import type {
   Todo,
   ScheduleEvent,
@@ -208,6 +208,12 @@ export const walkLogApi = {
   remove: (key: string) => invoke<void>("walk_log_remove", { key }),
 };
 
+/** 지식 노트(맞추는 설정 키 know:<id>, docs/neko-knowledge.md §3). 그 접두만 읽고 지운다 — 쓰기는 settingsApi.set */
+export const knowledgeApi = {
+  list: () => invoke<string[]>("knowledge_list"),
+  remove: (key: string) => invoke<void>("knowledge_remove", { key }),
+};
+
 /** API 키(macOS 키체인). 화면엔 값을 돌려주지 않는다 — 저장했는지만 안다. */
 export const secretsApi = {
   /** 빈 값이면 지운다. */
@@ -267,19 +273,35 @@ export const docApi = {
    * 원본을 보관하고 마크다운 글로 바꾼다. 나눔 머리: PDF "## 쪽 n", 엑셀 "## 시트: 이름", 파워포인트 "## 슬라이드 n"(노트는 "노트:").
    * 못 읽으면(암호·깨짐·큼) 사용자에게 보일 한 줄로 실패한다. 글이 없는 스캔 PDF 는 text 가 비고 warnings 에 까닭이 온다
    */
-  attach: async (file: File) =>
-    invoke<{ ref: DocRef; text: string; truncated: boolean; warnings: string[] }>("doc_attach", new Uint8Array(await file.arrayBuffer()), {
+  attach: async (file: File) => {
+    const got = await invoke<{ ref: DocRef; text: string; truncated: boolean; warnings: string[] }>("doc_attach", new Uint8Array(await file.arrayBuffer()), {
       headers: { "x-name": encodeURIComponent(file.name) },
-    }),
+    });
+    rememberDoc(file.name, got.ref); // doc.make 가 이름으로 찾는다
+    return got;
+  },
   /** 저장해 둔 전체 글(doc.read). 이 기기에 없으면 실패 */
   text: (hash: string) => invoke<string>("doc_text", { hash }),
   has: (hash: string) => invoke<boolean>("doc_has", { hash }),
+  /** 기기 훑어보기로 연다(맥 qlmanage 창, 폰 QLPreviewController — 공유·저장은 그 창 단추). 한글(HWPX)·원본 없음은 실패 */
+  preview: (hash: string, name: string) => invoke<void>("doc_preview", { hash, name }),
   /** Claude 문서 블록용 원본 base64(최근 몇 개는 메모리에). 20MB 넘거나 없으면 실패 — 글로 보낸다 */
   base64: (hash: string) => invoke<string>("doc_base64", { hash }),
   /** 맥: 원본 경로(카드 끌어내기) */
   path: (hash: string) => invoke<string>("doc_path", { hash }),
   /** 맥: ~/Downloads 에 복사하고 경로를 돌려준다 */
   saveDownload: (hash: string, name: string) => invoke<string>("doc_save_download", { hash, name }),
+};
+
+/** Claude Files API(doc.make 만 쓴다 — agent/doc-make.ts). 키는 Rust 가 붙인다. 올린 것·만든 것은 지울 목록에 적혀, 못 지우면 다음에 지운다 */
+export const claudeFilesApi = {
+  /** 원본(asText 면 바꾼 글 .md)을 올리고 file_id(1시간 만료) */
+  upload: (hash: string, name: string, asText: boolean) => invoke<string>("claude_file_upload", { hash, name, asText }),
+  remember: (id: string) => invoke<void>("claude_file_remember", { id }),
+  /** 만든 파일을 이 기기 보관함에 받는다(글도 바꿔 둔다) */
+  download: (id: string) => invoke<DocFile>("claude_file_download", { id }),
+  remove: (id: string) => invoke<void>("claude_file_delete", { id }),
+  cleanup: () => invoke<number>("claude_files_cleanup"),
 };
 
 export const conversationApi = {

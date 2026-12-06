@@ -11,6 +11,8 @@ const brainMock = vi.hoisted(() => ({ brain: { regions: [] } as { at?: string; r
 vi.mock("../agent/neko-brain", () => ({ loadBrain: async () => brainMock.brain, loadThinkLog: async () => brainMock.days }));
 // 실루엣은 엔진이 그린다(jsdom 엔 캔버스가 없다) — 못 그린 것으로 두면 칸들은 그림 가운데에 놓인다
 vi.mock("../neko/NekoPortrait", async (orig) => ({ ...(await orig<object>()), nekoShape: async () => { throw new Error("캔버스 없음"); } }));
+const openWalk = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("../neko/walkLogOpen", async (orig) => ({ ...(await orig<object>()), openWalkLog: openWalk }));
 
 import { MemoriesSection, MindNotesSection, NekoAboutPage } from "./SettingsModal";
 import { useSettingsStore } from "../stores/settingsStore";
@@ -21,7 +23,16 @@ const heart = { v: 1, traits: [
   { id: "t1", kind: "like", text: "창가에서 햇볕 쬐며 꼬리를 천천히 흔드는 오후, 아주 긴 좋아함 줄", since: "2026-11-20", at: "2026-11-22", n: 3 },
   { id: "t2", kind: "secret", text: "몰래 숨겨 둔 비밀", since: "2026-11-21", at: "2026-11-21", n: 1 },
 ] };
-const mind = { v: 1, notes: Array.from({ length: 7 }, (_, i) => ({ at: `2026-11-${10 + i}T09:00:00Z`, kind: "wonder", text: `궁금 ${i + 1}`, why: "까닭" })), topics: [] };
+const mind = { v: 1, notes: [
+  ...Array.from({ length: 7 }, (_, i) => ({ at: `2026-11-${10 + i}T09:00:00Z`, kind: "wonder", text: `궁금 ${i + 1}`, why: "까닭" })),
+  { at: "2026-11-18T09:00:00Z", kind: "want", text: "하고 싶은 것 하나" }, { at: "2026-11-19T09:00:00Z", kind: "dream", text: "꿈 하나" },
+], topics: [] };
+/** 지식 노트(docs/neko-knowledge.md): 7장, 최근 고친 것이 위 */
+const WALK = String(Date.UTC(2026, 11, 5, 9));
+const know = Array.from({ length: 7 }, (_, i) => ({
+  id: `k${i + 1}`, topic: `주제 ${i + 1}`, lines: [`알게 된 것 ${i + 1}`], sources: [{ title: "출처 글", url: "https://example.org/a" }],
+  walks: i === 6 ? [WALK] : [], past: [], created: `2026-11-${10 + i}T09:00:00Z`, updated: `2026-11-${10 + i}T09:00:00Z`,
+}));
 
 afterEach(cleanup);
 beforeEach(() => {
@@ -29,8 +40,10 @@ beforeEach(() => {
   invoke.mockImplementation(async (cmd: string, args?: { key?: string }) => {
     if (cmd === "memory_list") return memories;
     if (cmd === "settings_get") return args?.key === "neko_mind" ? JSON.stringify(mind) : args?.key === "neko_heart" ? JSON.stringify(heart) : null;
+    if (cmd === "knowledge_list") return know.map((k) => JSON.stringify(k));
     return null;
   });
+  openWalk.mockClear();
   useSettingsStore.setState({ nekoName: "나비" });
   brainMock.brain = { regions: [] };
   brainMock.days = [];
@@ -58,31 +71,40 @@ it("기억: 제목에 고양이 이름(조사는 받침대로), 펼친 줄은 �
   expect(expanded(/기억 6 —/)).toBe("false");
 });
 
-it("머릿속의 최근 노트: 그림 바로 밑에 5개씩, 줄을 누르면 펼치고, 쪽을 넘기면 접힌다", async () => {
+it("머릿속 아래: 궁금한 것(최근 5개)과 지식 노트(5장씩, 눌러서 알게 된 줄·출처·산책 날짜) — 하고 싶은 것·꿈은 안 보인다", async () => {
   render(<NekoAboutPage />);
-  // 최근 것이 위
-  const row = await screen.findByRole("button", { name: /궁금 7/ });
   const brain = sectionOf("나비의 머릿속");
-  expect(brain.contains(row)).toBe(true);
-  expect(row.closest("details")).toBeNull(); // 접힌 칸이 아니다
-  expect(within(brain).getByText("최근 노트")).toBeTruthy();
+  await within(brain).findByText("궁금 7");
+  expect(within(brain).getByText("궁금한 것")).toBeTruthy();
+  expect(within(brain).getByText("궁금 3")).toBeTruthy();
+  expect(within(brain).queryByText("궁금 2")).toBeNull(); // 최근 다섯만
+  expect(within(brain).queryByText("하고 싶은 것 하나")).toBeNull();
+  expect(within(brain).queryByText("꿈 하나")).toBeNull();
+  expect(within(brain).queryByText("최근 노트")).toBeNull();
+  // 지식 노트: 최근 고친 것이 위, 5장씩
+  const row = await within(brain).findByRole("button", { name: /주제 7/ });
+  expect(within(brain).getByText("지식 노트")).toBeTruthy();
   expect(within(brain).getByText("1–5 / 7")).toBeTruthy();
   expect(row.getAttribute("aria-expanded")).toBe("false");
+  expect(within(brain).queryByText("알게 된 것 7")).toBeNull();
   fireEvent.click(row);
-  expect(expanded(/궁금 7/)).toBe("true");
-  expect(row.closest(".rule-row")?.classList.contains("memory-row--open")).toBe(true);
-  expect(within(row.closest(".rule-row") as HTMLElement).getByText("궁금 7")).toBeTruthy(); // 옛 노트의 까닭 칸은 안 읽는다
+  expect(expanded(/주제 7/)).toBe("true");
+  expect(within(brain).getByText("알게 된 것 7")).toBeTruthy();
+  fireEvent.click(within(brain).getByText("출처 글"));
+  expect(invoke).toHaveBeenCalledWith("open_external_url", { url: "https://example.org/a" });
+  fireEvent.click(within(brain).getByRole("button", { name: "12월 5일" })); // 이 노트를 자라게 한 산책 — 산책 기록이 열린다
+  expect(openWalk).toHaveBeenCalledWith(WALK);
   fireEvent.click(within(brain).getByRole("button", { name: "다음 5개" }));
   fireEvent.click(within(brain).getByRole("button", { name: "이전 5개" }));
-  expect(expanded(/궁금 7/)).toBe("false");
+  expect(expanded(/주제 7/)).toBe("false");
 });
 
 it("머릿속 그림: 영역을 누르면 그 영역 칸(이름·한 줄·탐구 주제)이 열리고 노트가 그 영역 것으로 바뀐다. 다시 누르면 전체로", async () => {
   const note = (i: number) => mind.notes[i];
   brainMock.brain = { at: "2026-11-28T00:00:00Z", regions: [
-    { id: "space", name: "우주", weight: 0.6, kind: "grouped", line: "별은 왜 깜빡일까 계속 생각해", topics: [{ topic: "별의 색", times: 3, last: "2026-11-27" }], notes: [note(6), note(2)] },
-    { id: "sea", name: "바다", weight: 0.3, kind: "field", topics: [{ topic: "해파리", times: 1, last: "2026-11-20" }], notes: [] },
-    { id: "other", name: "그 밖", weight: 0.1, kind: "other", topics: [], notes: [] },
+    { id: "space", name: "우주", weight: 0.6, kind: "grouped", line: "별은 왜 깜빡일까 계속 생각해", topics: [{ topic: "별의 색", times: 3, last: "2026-11-27" }], notes: [note(6), note(2)], knowledge: [know[3]] },
+    { id: "sea", name: "바다", weight: 0.3, kind: "field", topics: [{ topic: "해파리", times: 1, last: "2026-11-20" }], notes: [], knowledge: [] },
+    { id: "other", name: "그 밖", weight: 0.1, kind: "other", topics: [], notes: [], knowledge: [] },
   ] };
   const { container } = render(<NekoAboutPage />);
   const brain = () => sectionOf("나비의 머릿속");
@@ -97,18 +119,21 @@ it("머릿속 그림: 영역을 누르면 그 영역 칸(이름·한 줄·탐구
   expect(within(brain()).getByText("별은 왜 깜빡일까 계속 생각해")).toBeTruthy();
   expect(within(brain()).getByText("별의 색")).toBeTruthy();
   expect(within(brain()).getByText("3번 · 11. 27.")).toBeTruthy();
-  expect(within(brain()).getByText("우주 노트")).toBeTruthy();
-  expect(within(brain()).queryByRole("button", { name: /궁금 6$/ })).toBeNull(); // 그 영역 노트 둘만
-  expect(within(brain()).getByRole("button", { name: /궁금 7$/ })).toBeTruthy();
-  expect(within(brain()).getByRole("button", { name: /궁금 3$/ })).toBeTruthy();
+  expect(within(brain()).queryByText("궁금 6")).toBeNull(); // 그 영역의 궁금한 것 둘만
+  expect(within(brain()).getByText("궁금 7")).toBeTruthy();
+  expect(within(brain()).getByText("궁금 3")).toBeTruthy();
+  expect(within(brain()).getByRole("button", { name: /주제 4/ })).toBeTruthy(); // 그 영역의 지식 노트만
+  expect(within(brain()).queryByRole("button", { name: /주제 7/ })).toBeNull();
   expect(chip.getAttribute("aria-pressed")).toBe("true");
   // 칩으로 다른 영역, 같은 것을 다시 누르면 전체
   fireEvent.click(within(brain()).getByRole("button", { name: "바다" }));
   expect(within(brain()).getByText("해파리")).toBeTruthy();
-  expect(within(brain()).queryByText("바다 노트")).toBeNull(); // 노트가 없으면 목록도 없다
+  expect(within(brain()).queryByText("궁금한 것")).toBeNull(); // 그 영역에 없으면 목록도 없다
+  expect(within(brain()).queryByText("지식 노트")).toBeNull();
   fireEvent.click(within(brain()).getByRole("button", { name: "바다" }));
   expect(within(brain()).queryByText("해파리")).toBeNull();
-  expect(within(brain()).getByText("최근 노트")).toBeTruthy();
+  expect(within(brain()).getByText("궁금한 것")).toBeTruthy();
+  expect(await within(brain()).findByText("지식 노트")).toBeTruthy();
 });
 
 it("주제가 없으면 빈 뇌만 — 영역·칩·안내 글 없이", async () => {

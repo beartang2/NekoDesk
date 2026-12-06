@@ -1,0 +1,320 @@
+//! 가계부 계산·겹침·고정 항목 시험(docs/neko-ledger.md §10.1). 금액·이름은 지어낸 것이다
+
+use super::*;
+
+fn db() -> Connection {
+    let c = Connection::open_in_memory().unwrap();
+    crate::db::init_schema(&c).unwrap();
+    c
+}
+
+fn item(day: &str, kind: &str, amount: i64, title: &str) -> Item {
+    Item { day: day.into(), kind: kind.into(), amount, title: title.into(), category: None, memo: None }
+}
+
+fn spend(c: &Connection, today: &str, day: &str, amount: i64, title: &str) -> Line {
+    add(c, &[item(day, "expense", amount, title)], today, "chat", false).unwrap().remove(0)
+}
+
+fn statuses(lines: &[Line]) -> Vec<Status> {
+    lines.iter().map(|l| l.status).collect()
+}
+
+fn rec(kind: &str, title: &str, amount: i64, dom: u32) -> RecIn {
+    RecIn { kind: kind.into(), title: title.into(), amount, varies: false, day_of_month: dom, category: None, from_month: None }
+}
+
+#[test]
+fn dates_and_name_keys() {
+    assert_eq!(days((1970, 1, 1)), 0);
+    assert_eq!(days((2024, 3, 1)) - days((2024, 2, 28)), 2);
+    assert_eq!(days((2026, 1, 1)) - days((2025, 12, 31)), 1);
+    assert_eq!(shift(2026, 1, -1), (2025, 12));
+    assert_eq!(shift(2026, 12, 1), (2027, 1));
+    assert_eq!(due((2026, 2), 31), (2026, 2, 28));
+    assert_eq!(due((2028, 2), 31), (2028, 2, 29));
+    assert!(ymd("2026-02-29").is_none() && ymd("2026-13-01").is_none() && ymd("2026-1-01").is_none());
+    assert_eq!(match_key("넷플릭스 12/05"), match_key("넷플릭스"));
+    assert_eq!(match_key("(주)가나다마트 1234"), "가나다마트");
+    assert_eq!(match_key("주식회사 가나다"), "가나다");
+    assert_eq!(match_key("GS25"), "gs25");
+    assert_ne!(match_key("가게A"), match_key("가게B"));
+}
+
+#[test]
+fn month_counts_refunds_budget_categories_and_saved() {
+    let c = db();
+    let t = "2026-12-10";
+    let food = category_add(&c, "expense", "식비").unwrap();
+    add(&c, &[
+        Item { category: Some("식비".into()), ..item("2026-12-01", "expense", 12_000, "가게 하나") },
+        Item { category: Some("식비".into()), ..item("2026-12-03", "expense", -2_000, "가게 하나 취소") },
+        item("2026-12-05", "expense", 30_000, "가게 둘"),
+        item("2026-12-02", "income", 1_000_000, "월급"),
+    ], t, "chat", false).unwrap();
+    crate::db::settings::set(&c, BUDGET_KEY, "100000").unwrap();
+    let m = month(&c, "2026-12", t).unwrap();
+    assert_eq!((m.variable, m.fixed, m.income, m.saved), (40_000, 0, 1_000_000, 960_000));
+    assert_eq!((m.budget, m.left), (Some(100_000), Some(60_000)));
+    assert_eq!(m.by_category, vec![
+        CatSum { id: None, name: ETC.into(), amount: 30_000 },
+        CatSum { id: Some(food.id), name: "식비".into(), amount: 10_000 },
+    ]);
+    assert_eq!(m.entries.len(), 4);
+    assert_eq!(m.entries[0].day, "2026-12-05");
+}
+
+#[test]
+fn last_month_is_counted_up_to_the_same_day() {
+    let c = db();
+    // 10월 31일 → 11월(30일까지)
+    for (d, a) in [("2026-10-05", 1_000), ("2026-10-30", 2_000), ("2026-10-31", 4_000), ("2026-11-30", 8_000)] {
+        spend(&c, "2026-12-31", d, a, &format!("가게 {a}"));
+    }
+    assert_eq!(month(&c, "2026-11", "2026-11-30").unwrap().last_month, 3_000);
+    // 이번 달이 아닌 달을 보면 지난달 전부
+    assert_eq!(month(&c, "2026-11", "2026-12-31").unwrap().last_month, 7_000);
+    // 12월 31일에 보면 11월은 말일(30일)까지 전부
+    assert_eq!(month(&c, "2026-12", "2026-12-31").unwrap().last_month, 8_000);
+}
+
+#[test]
+fn checks_refuse_bad_lines_and_move_future_dates_to_last_year() {
+    let c = db();
+    let t = "2026-03-10";
+    let lines = check(&c, &[
+        item("2026-03-01", "expense", 0, "영"),
+        item("2026-03-01", "expense", MAX_AMOUNT + 1, "큼"),
+        item("2026-03-01", "income", -5, "음수 수입"),
+        item("2026-03-01", "expense", 100, "  "),
+        item("2026-02-30", "expense", 100, "없는 날"),
+        item("2026-03-01", "loan", 100, "종류"),
+        item("2027-01-01", "expense", 100, "내년"),
+        item("2026-12-20", "expense", 100, "연도 없는 캡쳐"),
+        item("2024-12-01", "expense", 100, "오래됨"),
+    ], t, false).unwrap();
+    assert_eq!(statuses(&lines), [vec![Status::Invalid; 7], vec![Status::New, Status::Old]].concat());
+    assert_eq!(lines[7].day, "2025-12-20");
+    assert_eq!(check(&c, &[item("2024-12-01", "expense", 100, "오래됨")], t, true).unwrap()[0].status, Status::New);
+    // 상한 그대로는 된다, 환불(음수 지출)도 된다
+    let ok = check(&c, &[item("2026-03-01", "expense", MAX_AMOUNT, "큰 것"), item("2026-03-01", "expense", -MAX_AMOUNT, "큰 환불")], t, false).unwrap();
+    assert_eq!(statuses(&ok), vec![Status::New, Status::New]);
+}
+
+#[test]
+fn same_day_amount_and_name_is_skipped_and_a_different_name_is_similar() {
+    let c = db();
+    let t = "2026-12-10";
+    let shot = vec![
+        item("2026-12-01", "expense", 4_500, "편의점 1234"),
+        item("2026-12-01", "expense", 4_500, "편의점"),     // 묶음 안 겹침
+        item("2026-12-01", "expense", 4_500, "다른 가게"),  // 같은 날·금액, 이름만 다름
+        item("2026-12-02", "expense", 9_000, "식당"),
+    ];
+    let first = add(&c, &shot, t, "capture", false).unwrap();
+    assert_eq!(statuses(&first), vec![Status::New, Status::Dup, Status::Similar, Status::New]);
+    assert!(first[0].id.is_some() && first[1].id.is_none() && first[2].id.is_some());
+    // 같은 캡쳐를 또 보내면 다 겹친다
+    assert!(add(&c, &shot, t, "capture", false).unwrap().iter().all(|l| l.status == Status::Dup));
+    assert_eq!(month(&c, "2026-12", t).unwrap().variable, 18_000);
+}
+
+#[test]
+fn unknown_category_goes_to_etc_and_three_alike_hint_a_category() {
+    let c = db();
+    let t = "2026-12-10";
+    let l = add(&c, &[Item { category: Some("없는 분류".into()), ..item("2026-12-01", "expense", 1_000, "빵집") }], t, "chat", false).unwrap();
+    assert_eq!((l[0].category.as_str(), l[0].unknown_category.as_deref(), l[0].etc_hint), (ETC, Some("없는 분류"), false));
+    spend(&c, t, "2026-12-02", 1_100, "빵집");
+    assert!(spend(&c, t, "2026-12-03", 1_200, "빵집").etc_hint);
+}
+
+#[test]
+fn categories_delete_to_etc_merge_and_refuse_bad_names() {
+    let c = db();
+    let t = "2026-12-10";
+    let a = category_add(&c, "expense", "카페").unwrap();
+    let b = category_add(&c, "expense", "간식").unwrap();
+    let inc = category_add(&c, "income", "용돈").unwrap();
+    assert!(category_add(&c, "expense", ETC).is_err());
+    assert!(category_add(&c, "expense", "카페").is_err());
+    assert!(category_add(&c, "income", "카페").is_ok()); // 종류가 다르면 같은 이름도 된다
+    assert!(category_rename(&c, &b.id, "카페").is_err());
+    for (d, cat) in [("2026-12-01", "카페"), ("2026-12-02", "카페"), ("2026-12-03", "간식")] {
+        add(&c, &[Item { category: Some(cat.into()), ..item(d, "expense", 3_000, d) }], t, "hand", false).unwrap();
+    }
+    assert!(category_merge(&c, &a.id, &inc.id).is_err());
+    assert_eq!(category_merge(&c, &a.id, &b.id).unwrap(), 2);
+    assert_eq!(categories(&c).unwrap().iter().find(|x| x.id == b.id).unwrap().count, 3);
+    assert_eq!(category_delete(&c, &b.id).unwrap(), 3);
+    let m = month(&c, "2026-12", t).unwrap();
+    assert_eq!(m.by_category, vec![CatSum { id: None, name: ETC.into(), amount: 9_000 }]);
+    // 거절했던 이름을 직접 만들면 거절 기록이 지워진다
+    dismiss(&c, "category:add:모임").unwrap();
+    category_add(&c, "expense", "모임").unwrap();
+    assert!(dismissed(&c).unwrap().is_empty());
+}
+
+#[test]
+fn edit_and_delete() {
+    let c = db();
+    let t = "2026-12-10";
+    category_add(&c, "expense", "식비").unwrap();
+    let id = spend(&c, t, "2026-12-01", 9_000, "점심").id.unwrap();
+    let e = edit(&c, id, &Patch { amount: Some(8_000), category: Some("식비".into()), ..Default::default() }, t).unwrap();
+    assert_eq!((e.amount, e.category.as_str(), e.title.as_str()), (8_000, "식비", "점심"));
+    assert!(edit(&c, id, &Patch { category: Some("없음".into()), ..Default::default() }, t).is_err());
+    assert!(edit(&c, id, &Patch { day: Some("2026-12-11".into()), ..Default::default() }, t).is_err());
+    assert!(edit(&c, id, &Patch { amount: Some(0), ..Default::default() }, t).is_err());
+    assert_eq!(edit(&c, id, &Patch { category: Some(ETC.into()), ..Default::default() }, t).unwrap().category_id, None);
+    assert_eq!(delete(&c, &[id, 999]).unwrap(), 1);
+    assert_eq!(month(&c, "2026-12", t).unwrap().variable, 0);
+}
+
+#[test]
+fn candidates_need_two_months_about_a_month_apart() {
+    let c = db();
+    let t = "2026-12-10";
+    // 한 달 간격·비슷한 날·비슷한 금액
+    spend(&c, t, "2026-11-03", 13_500, "영상 구독");
+    spend(&c, t, "2026-12-03", 13_500, "영상 구독 12/03");
+    // 금액이 많이 달라도 날짜·이름이 맞으면 varies
+    spend(&c, t, "2026-11-20", 40_000, "통신");
+    spend(&c, t, "2026-12-05", 61_000, "통신"); // 15일 간격 — 아님
+    spend(&c, t, "2026-10-21", 40_000, "전기");
+    spend(&c, t, "2026-11-22", 61_000, "전기");
+    // 첫 달 한 번뿐
+    spend(&c, t, "2026-12-01", 9_900, "음악 구독");
+    // 날은 맞지만 한 달에 여러 번(자주 가는 가게)
+    for d in ["2026-11-04", "2026-11-18", "2026-12-04"] {
+        spend(&c, t, d, 5_000, "커피");
+    }
+    let got = candidates(&c, t).unwrap();
+    let names: Vec<(&str, bool)> = got.iter().map(|x| (x.title.as_str(), x.varies)).collect();
+    assert_eq!(names, vec![("영상 구독 12/03", false), ("전기", true)]);
+    assert_eq!(got[0].day_of_month, 3);
+    // 거절하면 빠진다
+    dismiss(&c, &got[0].dismiss_key).unwrap();
+    assert_eq!(candidates(&c, t).unwrap().len(), 1);
+    // 마지막 것이 45일보다 오래되면 후보가 아니다
+    assert!(candidates(&c, "2027-01-10").unwrap().is_empty());
+}
+
+#[test]
+fn month_end_payments_that_slip_into_the_next_month_still_count() {
+    let c = db();
+    // 1월 31일 → 3월 2일(2월 말일에서 이틀 밀림), 30일 간격
+    spend(&c, "2026-03-05", "2026-01-31", 50_000, "관리비");
+    spend(&c, "2026-03-05", "2026-03-02", 50_000, "관리비");
+    // 1월 31일 → 2월 24일: 2월 말일에서 나흘 안이지만 24일 간격이라 아님
+    spend(&c, "2026-03-05", "2026-01-31", 20_000, "가스");
+    spend(&c, "2026-03-05", "2026-02-24", 20_000, "가스");
+    let got = candidates(&c, "2026-03-05").unwrap();
+    assert_eq!(got.iter().map(|x| x.title.as_str()).collect::<Vec<_>>(), vec!["관리비"]);
+}
+
+#[test]
+fn recurring_links_past_entries_plans_and_replaces() {
+    let c = db();
+    let t = "2026-12-10";
+    let rent = category_add(&c, "expense", "집").unwrap();
+    spend(&c, t, "2026-10-25", 500_000, "월세");
+    spend(&c, t, "2026-11-25", 500_000, "월세");
+    let r = recurring_add(&c, &RecIn { category: Some("집".into()), ..rec("expense", "월세", 500_000, 25) }, t).unwrap();
+    // 지난 내역이 이어지고(10·11월 고정) 그 마지막 달부터 예정을 만든다
+    assert_eq!((r.from_month.as_str(), r.next_day.as_deref()), ("2026-11", Some("2026-12-25")));
+    let nov = month(&c, "2026-11", t).unwrap();
+    assert_eq!((nov.variable, nov.fixed), (0, 500_000));
+    assert!(nov.entries.iter().all(|e| !e.planned && e.category_id.as_ref() == Some(&rent.id)));
+    // 12월: 아직 안 지난 예정은 안 센다, 나갈 것 전부엔 든다
+    let dec = month(&c, "2026-12", t).unwrap();
+    assert_eq!((dec.fixed, dec.fixed_all), (0, 500_000));
+    assert!(dec.entries.iter().any(|e| e.planned && e.day == "2026-12-25" && e.id.is_none()));
+    // 그날이 지나면 예정대로 나간 것으로 센다
+    assert_eq!(month(&c, "2026-12", "2026-12-26").unwrap().fixed, 500_000);
+    // 실제가 오면(±5일, 금액 범위 안) 바꿔치기 — 예정은 사라지고 고정 금액은 실제 것으로
+    let l = spend(&c, "2026-12-28", "2026-12-27", 510_000, "월세");
+    assert_eq!(l.fixed.as_deref(), Some("월세"));
+    assert_eq!(l.category, "집");
+    let dec = month(&c, "2026-12", "2026-12-28").unwrap();
+    assert_eq!((dec.variable, dec.fixed, dec.entries.len()), (0, 510_000, 1));
+    assert_eq!(recurring(&c, "2026-12-28").unwrap()[0].amount, 510_000);
+    // 이미 채운 달에 또 오면 잇지 않는다(변동으로)
+    assert!(spend(&c, "2026-12-29", "2026-12-28", 510_000, "월세").fixed.is_none());
+    // 범위 밖 금액은 잇지 않는다
+    assert!(spend(&c, "2027-01-30", "2027-01-25", 900_000, "월세").fixed.is_none());
+}
+
+#[test]
+fn recurring_due_on_the_31st_falls_on_the_last_day_and_links_across_months() {
+    let c = db();
+    let r = recurring_add(&c, &RecIn { from_month: Some("2026-01".into()), ..rec("expense", "보험", 30_000, 31) }, "2026-01-05").unwrap();
+    assert_eq!(r.next_day.as_deref(), Some("2026-01-31"));
+    let feb = month(&c, "2026-02", "2026-03-10").unwrap();
+    assert!(feb.entries.iter().any(|e| e.planned && e.day == "2026-02-28"));
+    // 1월 말 몫이 2월 2일에 나갔다 — 1월 몫을 채운다(2월 몫은 그대로 예정)
+    let l = spend(&c, "2026-02-03", "2026-02-02", 30_000, "보험");
+    assert!(l.fixed.is_some());
+    let jan = month(&c, "2026-01", "2026-02-03").unwrap();
+    assert_eq!((jan.fixed, jan.entries.len()), (0, 0));
+    let feb = month(&c, "2026-02", "2026-03-01").unwrap();
+    assert_eq!((feb.fixed, feb.entries.len()), (60_000, 2));
+}
+
+#[test]
+fn stopping_ends_plans_from_that_month_and_deleting_unlinks() {
+    let c = db();
+    let t = "2026-12-10";
+    spend(&c, t, "2026-11-01", 9_900, "구독");
+    let r = recurring_add(&c, &rec("expense", "구독", 9_900, 1), t).unwrap();
+    assert!(recurring_add(&c, &rec("expense", "구독", 9_900, 1), t).is_err());
+    // 12월 몫(1일)은 지나서 센다
+    assert_eq!(month(&c, "2026-12", t).unwrap().fixed, 9_900);
+    recurring_stop(&c, &r.id, Some("2026-12")).unwrap();
+    assert_eq!(month(&c, "2026-12", t).unwrap().fixed_all, 0);
+    assert_eq!(month(&c, "2026-11", t).unwrap().fixed, 9_900); // 지난 것은 고정으로 남는다
+    assert_eq!(recurring(&c, t).unwrap()[0].next_day, None);
+    recurring_stop(&c, &r.id, None).unwrap();
+    assert_eq!(month(&c, "2026-12", t).unwrap().fixed, 9_900);
+    // 지우면 이어 둔 내역은 변동으로 돌아가고 다시 묻지 않는다
+    assert_eq!(recurring_delete(&c, &r.id).unwrap(), 1);
+    let nov = month(&c, "2026-11", t).unwrap();
+    assert_eq!((nov.variable, nov.fixed), (9_900, 0));
+    assert_eq!(month(&c, "2026-12", t).unwrap().fixed_all, 0);
+    assert_eq!(dismissed(&c).unwrap(), vec![format!("recurring:{}", match_key("구독"))]);
+}
+
+#[test]
+fn recurring_edit_changes_name_key_and_category() {
+    let c = db();
+    let t = "2026-12-10";
+    category_add(&c, "income", "일").unwrap();
+    let r = recurring_add(&c, &rec("income", "월급", 2_000_000, 25), t).unwrap();
+    assert!(recurring_edit(&c, &r.id, &RecPatch { title: Some("급여".into()), category: Some("일".into()), ..Default::default() }).unwrap());
+    let got = &recurring(&c, t).unwrap()[0];
+    assert_eq!((got.title.as_str(), got.category.as_str()), ("급여", "일"));
+    assert!(recurring_edit(&c, &r.id, &RecPatch { category: Some("없음".into()), ..Default::default() }).is_err());
+    assert!(recurring_edit(&c, &r.id, &RecPatch { day_of_month: Some(32), ..Default::default() }).is_err());
+    // 고정 수입: 25일이 지나면 수입으로 센다
+    assert_eq!(month(&c, "2026-12", "2026-12-26").unwrap().income, 2_000_000);
+    assert_eq!(month(&c, "2026-12", t).unwrap().income, 0);
+}
+
+#[test]
+fn year_sums_months_average_and_saved_line() {
+    let c = db();
+    let t = "2026-04-15";
+    spend(&c, t, "2026-02-10", 100_000, "가게");
+    spend(&c, t, "2026-04-01", 50_000, "가게 둘");
+    add(&c, &[item("2026-03-25", "income", 300_000, "용돈")], t, "chat", false).unwrap();
+    let y = year(&c, 2026, t).unwrap();
+    assert_eq!(y.months.len(), 12);
+    assert_eq!((y.spent, y.income, y.saved), (150_000, 300_000, 150_000));
+    // 처음 적은 2월부터 이번 달(4월)까지 석 달
+    assert_eq!(y.avg_spent, 50_000);
+    let line: Vec<i64> = y.months.iter().map(|m| m.saved_total).collect();
+    assert_eq!(&line[..5], &[0, -100_000, 200_000, 150_000, 150_000]);
+    // 지난 해는 첫 달부터 12월까지, 앞날의 해는 0
+    assert_eq!(year(&c, 2026, "2027-01-02").unwrap().avg_spent, 150_000 / 11);
+    assert_eq!(year(&c, 2027, t).unwrap().avg_spent, 0);
+}

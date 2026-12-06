@@ -2,6 +2,7 @@ import { memoryApi, settingsApi } from "../api/tauri";
 import { tidyMemories } from "../agent/memory-tidy";
 import { foldHeart } from "../agent/heart-fold";
 import { groupBrain } from "../agent/neko-brain";
+import { researchWonder, seedFromWalks } from "../agent/knowledge-grow";
 import { appEvents } from "../lib/events";
 import { walkEnd, type Walk } from "../lib/walk";
 import { budgetBlockReason } from "../stores/claudeBudget";
@@ -67,6 +68,8 @@ export async function tidyNow(): Promise<void> {
     if (await foldHeart().catch(() => null)) appEvents.emit("syncChanged", { colls: ["setting"] });
     // 머릿속 묶기: 하루 한 번(맥·폰 같이 센다), 다른 기기가 앞이면 그쪽이
     if (!(await restBlock().catch(() => "확인 실패")) && (await groupBrain().catch(() => null))) appEvents.emit("syncChanged", { colls: ["setting"] });
+    // 낮잠 조사(docs/neko-knowledge.md §6): 못 푼 궁금한 것이 다섯 개를 넘게 쌓였을 때만, 하루 한 번까지, 이 기기가 앞일 때
+    if (!(await restBlock().catch(() => "확인 실패")) && (await researchWonder().catch(() => null))) appEvents.emit("syncChanged", { colls: ["setting"] });
   } finally {
     running = false;
   }
@@ -98,5 +101,7 @@ export function startMemoryTidy(): void {
   };
   arm(useNekoApp.getState().lastActiveAt);
   setTimeout(() => void firstBrain(), FIRST_BRAIN_MS);
+  // 첫 지식 노트: 노트가 한 장도 없으면 쌓인 산책 기록으로(docs/neko-knowledge.md §8) — 다른 기기가 만든 노트를 먼저 받게 묶기 뒤에
+  setTimeout(() => void restBlock().then((b) => (b ? 0 : seedFromWalks())).then((n) => { if (n) appEvents.emit("syncChanged", { colls: ["setting"] }); }).catch(() => {}), FIRST_BRAIN_MS + 30_000);
   useNekoApp.subscribe((s, p) => { if (s.lastActiveAt !== p.lastActiveAt) arm(s.lastActiveAt); });
 }

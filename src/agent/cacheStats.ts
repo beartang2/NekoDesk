@@ -146,13 +146,17 @@ const pct = (r: Row) => {
   return prompt ? `${Math.round((r[3] / prompt) * 100)}%` : "-";
 };
 const add = (a: Row, b: Row): Row => [a[0] + b[0], a[1] + b[1], a[2] + b[2], a[3] + b[3], a[4] + b[4], (a[5] ?? 0) + (b[5] ?? 0)];
+/** Console 의 '캐시 읽기 비율': 캐시 읽기 ÷ (캐시 읽기 + 캐시 안 된 입력). 캐시 쓰기는 분모에 안 든다(사용자의 Console 화면 숫자로 확인, 2026-12-06) */
+const consolePct = (r: Row) => (r[1] + r[3] ? `${Math.round((r[3] / (r[1] + r[3])) * 100)}%` : "-");
 /** 캐시를 조금이라도 읽은 요청의 몫 */
 const reqPct = (r: Row) => (r[0] ? `${Math.round(((r[5] ?? 0) / r[0]) * 100)}%` : "-");
 
 /**
  * 최근 `days` 일의 표(글). 줄마다: 종류, 모델, 횟수, 캐시 안 된 입력, 캐시 쓰기, 캐시 읽기, 출력, 읽기 비율, 읽은 요청.
  * 읽기 비율 = 캐시 읽기 ÷ (캐시 안 된 입력 + 캐시 쓰기 + 캐시 읽기) — 입력 토큰 가운데 캐시에서 읽은 몫이다.
- * 읽은 요청 = 캐시를 조금이라도 읽은 요청 ÷ 요청 — Console 의 적중률이 토큰 기준인지 요청 기준인지 문서로 확정하지 못해 둘 다 낸다.
+ * 읽은 요청 = 캐시를 조금이라도 읽은 요청 ÷ 요청.
+ * Console 비율 = 캐시 읽기 ÷ (캐시 읽기 + 캐시 안 된 입력) — Console 화면의 '캐시 읽기 비율'과 같은 식이다(쓰기는 분모에 안 든다).
+ * 읽기 비율은 쓰기까지 분모에 넣어 값(돈)에 더 가깝다: 쓰기는 1.25배·2배 값이라, Console 비율이 높아도 쓰기가 많으면 싸지 않다.
  */
 export function cacheReport(days = 7, now = new Date()): string {
   const stats = load();
@@ -172,13 +176,13 @@ export function cacheReport(days = 7, now = new Date()): string {
     all = add(all, sum);
     byDay.push(`${d.slice(5)} ${pct(sum)}(${sum[0]})`);
   }
-  const line = (name: string, r: Row) => `${name}\t${r[0]}\t${r[1]}\t${r[2]}\t${r[3]}\t${r[4]}\t${pct(r)}\t${reqPct(r)}`;
+  const line = (name: string, r: Row) => `${name}\t${r[0]}\t${r[1]}\t${r[2]}\t${r[3]}\t${r[4]}\t${pct(r)}\t${reqPct(r)}\t${consolePct(r)}`;
   const rows = [...byKey.entries()]
     .sort((a, b) => b[1][1] + b[1][2] + b[1][3] - (a[1][1] + a[1][2] + a[1][3]))
     .map(([key, r]) => line(key.replace("|", "\t"), r));
   return [
     `NekoDesk Claude 캐시 (${since} ~ ${dayOf(now)}, 이 기기)`,
-    "종류\t모델\t횟수\t입력(캐시 안 됨)\t캐시 쓰기\t캐시 읽기\t출력\t읽기 비율\t읽은 요청",
+    "종류\t모델\t횟수\t입력(캐시 안 됨)\t캐시 쓰기\t캐시 읽기\t출력\t읽기 비율\t읽은 요청\tConsole 비율",
     ...rows,
     line("합계\t", all),
     line("채팅 합계\t", chat),

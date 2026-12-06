@@ -52,6 +52,19 @@ assert.ok(find(r, "msg", `m1-${run}`), "B 가 A 의 메시지를 받는다");
 assert.equal(find(r, "msg", `m1-${run}`).device, A.device_id);
 bSince = r.seq;
 
+// 가계부(docs/neko-ledger.md §1.2): 기록 종류 넷. 본문은 암호문이라 서버는 종류 이름만 본다
+const ledger = ["ledger_entry", "ledger_cat", "ledger_rec", "ledger_dismiss"];
+r = await sync(A.token, aSince, ledger.map((c, i) => rec(c, `${c}-${run}`, now + 10 + i)));
+assert.deepEqual(r.rejected, []);
+aSince = r.seq;
+r = await sync(B.token, bSince);
+for (const c of ledger) assert.ok(find(r, c, `${c}-${run}`), `B 가 ${c} 를 받는다`);
+bSince = r.seq;
+// 모르는 종류는 받지 않는다
+r = await sync(A.token, aSince, [rec("ledger", `x-${run}`, now)]);
+assert.deepEqual(r.rejected.map((x) => x.reason), ["coll"]);
+aSince = r.seq;
+
 // 겨루기: 늦은 쓰기(작은 ts)는 지고, 이긴 값이 같이 내려온다
 r = await sync(B.token, bSince, [rec("memory", `k-${run}`, now - 5)]);
 assert.deepEqual(r.rejected.map((x) => x.reason), ["lost"]);

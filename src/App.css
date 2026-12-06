@@ -407,6 +407,12 @@ html:not(.phone) .sidebar > .panel-card--draw:not(:has(.acc-wrap--open)) {
   color: var(--text-muted);
 }
 
+/* 대화 검색 결과(components/SessionSearch)도 목록과 같은 자리·같은 규칙: 결과가 많아도 바깥 칸을 키우지 않고 안에서만 굴린다.
+   폰은 칸과 결과 줄을 손가락 크기로 */
+.sidebar__sessions .session-search__results { contain: size; }
+html.phone .session-search__input { min-height: 36px; font-size: 15px; }
+html.phone .session-search__hit { min-height: 44px; }
+
 /* 목록이 잘려 있으면 그만큼만 가장자리를 흐린다(reactbits AnimatedList).
    --edge-top/bottom 은 useScrollEdges 가 스크롤 위치를 보고 적어 넣는다.
    맨 위·맨 아래에서는 0 이라 첫 줄·끝 줄이 또렷하다. */
@@ -1021,6 +1027,17 @@ html:not(.phone) .sidebar > .panel-card--draw:not(:has(.acc-wrap--open)) {
 
 .message--user {
   align-items: flex-end;
+}
+
+/* 대화 검색에서 찾아온 메시지: 잠깐 옅게 칠했다가 사라진다(글자·버튼 없이 어디인지만). 움직임 줄이기면 전역 규칙이 바로 끝낸다 */
+.message--found,
+.message-compacted.message--found {
+  border-radius: var(--r-md);
+  animation: message-found 1.8s ease-out;
+}
+@keyframes message-found {
+  0%, 35% { background: color-mix(in oklab, var(--accent) 16%, transparent); box-shadow: 0 0 0 6px color-mix(in oklab, var(--accent) 16%, transparent); }
+  100% { background: transparent; box-shadow: 0 0 0 6px transparent; }
 }
 
 .message--assistant {

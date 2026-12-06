@@ -28,7 +28,7 @@ const acted = vi.hoisted(() => [] as unknown[]);
 vi.mock("../neko/nekoAct", () => ({ nekoAct: (p: unknown) => { acted.push(p); return "고름"; } }));
 
 import { saidLine } from "../neko/said";
-import { chooseAmong, chooseStudyTopic, chooseWalkTopic, dedupeNotes, dreamThink, mayDream, noteDream, DREAM_GAP_MS, forgetNote, leaksFact, loadMind, mindMaterial, noteWonder, parseMind, profileInterests, recentInterests, restThink, takeGreeting, think, currentLean } from "./neko-mind";
+import { chooseAmong, chooseStudyTopic, chooseWalkTopic, takeTopicAsk, dedupeNotes, dreamThink, mayDream, noteDream, DREAM_GAP_MS, forgetNote, leaksFact, loadMind, mindMaterial, noteWonder, parseMind, profileInterests, recentInterests, restThink, takeGreeting, think, currentLean } from "./neko-mind";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useSessionStore } from "../stores/sessionStore";
 
@@ -121,6 +121,18 @@ describe("산책 주제", () => {
     const m = await loadMind();
     expect(m.topics[0].at).toHaveLength(2);
     expect(m.notes.map((n) => [n.kind, n.text])).toEqual([["want", "창밖을 오래 보고 싶어"]]);
+  });
+
+  it("못 푼 궁금한 것에 번호를 붙여 주고, 주제가 풀려는 번호(asks)와 갈래를 산책 보고에 넘긴다(docs/neko-knowledge.md §4)", async () => {
+    h.kv.set("neko_mind", JSON.stringify({ v: 1, notes: [
+      { at: "2026-11-20T00:00:00Z", kind: "wonder", text: "새는 비를 어디서 피할까" }, { at: "2026-11-21T00:00:00Z", kind: "want", text: "창밖 보기" },
+    ], topics: [] }));
+    h.reply = { pick: "비 오는 날 새들의 쉼터", why: "궁금해서", field: "새", asks: 1 };
+    expect(await chooseWalkTopic(MEMS)).toBe("비 오는 날 새들의 쉼터");
+    expect(h.sent).toContain("## 아직 못 푼 궁금한 것(번호)\\n1. 새는 비를 어디서 피할까");
+    expect(h.tools).toContain('"asks"');
+    expect(takeTopicAsk("비 오는 날 새들의 쉼터")).toEqual({ ask: "새는 비를 어디서 피할까", field: "새" });
+    expect(takeTopicAsk("모르는 주제")).toEqual({});
   });
 
   it("사용자 사실이 담긴 주제는 버리고 아무것도 남기지 않는다(하위 에이전트가 스스로 고른다)", async () => {

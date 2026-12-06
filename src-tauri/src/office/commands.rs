@@ -78,6 +78,17 @@ pub fn doc_base64(app: tauri::AppHandle, hash: String) -> Result<Arc<String>, Ap
     Ok(b64)
 }
 
+/// 기기 훑어보기로 연다(맥 qlmanage, 폰 QLPreviewController). 한글(HWPX)은 훑어보기가 못 열어 실패한다 — 화면이 글 보기로 연다
+#[tauri::command(async)]
+pub fn doc_preview(window: tauri::WebviewWindow, app: tauri::AppHandle, hash: String, name: String) -> Result<(), AppError> {
+    let (src, kind) = store::find(&store::dir(&app)?, &hash).ok_or_else(|| AppError::msg("이 기기에는 그 문서가 없어."))?;
+    if kind == Kind::Hwpx {
+        return Err(AppError::msg("한글 문서는 미리보기로 못 열어."));
+    }
+    let path = super::preview::named_copy(&src, &name, kind.ext())?;
+    super::preview::open(&window, &path)
+}
+
 /// 맥: 원본 경로(카드 끌어내기)
 #[cfg(desktop)]
 #[tauri::command(async)]
@@ -97,6 +108,38 @@ pub fn doc_save_download(app: tauri::AppHandle, hash: String, name: String) -> R
     let path = crate::unique_download_path(&dir, &name);
     std::fs::copy(&src, &path)?;
     Ok(path.to_string_lossy().into_owned())
+}
+
+// ── Claude Files API(doc.make 만 부른다 — agent/doc-make.ts) ──
+
+/// 원본(as_text 면 바꾼 글)을 올리고 file_id. 1시간 만료, 지울 목록에 적힌다
+#[tauri::command]
+pub async fn claude_file_upload(app: tauri::AppHandle, hash: String, name: String, as_text: bool) -> Result<String, AppError> {
+    super::claude_files::upload(&store::dir(&app)?, &hash, &name, as_text).await
+}
+
+/// 만든 파일 id 를 받기 전에 지울 목록에 적는다(받다 실패해도 다음에 지우게)
+#[tauri::command(async)]
+pub fn claude_file_remember(app: tauri::AppHandle, id: String) -> Result<(), AppError> {
+    super::claude_files::remember(&store::dir(&app)?, &id);
+    Ok(())
+}
+
+/// 만든 파일을 받아 이 기기 보관함에 넣는다(글도 바꿔 둔다)
+#[tauri::command]
+pub async fn claude_file_download(app: tauri::AppHandle, id: String) -> Result<super::claude_files::DocFile, AppError> {
+    super::claude_files::download(&store::dir(&app)?, &id).await
+}
+
+#[tauri::command]
+pub async fn claude_file_delete(app: tauri::AppHandle, id: String) -> Result<(), AppError> {
+    super::claude_files::delete(&store::dir(&app)?, &id).await
+}
+
+/// 지난번에 못 지운 것을 지운다. 지운 수
+#[tauri::command]
+pub async fn claude_files_cleanup(app: tauri::AppHandle) -> Result<usize, AppError> {
+    Ok(super::claude_files::cleanup(&store::dir(&app)?).await)
 }
 
 /// encodeURIComponent 되돌리기(보관함 shelf::percent_decode 와 같다 — 보관함은 맥 전용이라 따로 둔다)

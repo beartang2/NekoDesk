@@ -3,6 +3,7 @@ import { claudeModelOf } from "../lib/claude-models";
 import { josa } from "../lib/hangul";
 import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { claudeJson } from "./llm-transport";
+import { CACHE } from "./claude-messages";
 import { checkFigureRefs, figureBlocks, figureImages, payloadOf, pickFigures, withFigureReview, type NewsFigures, type PickedFigure } from "./newsFigures";
 import type { AgentStep, ScrapResult } from "./types";
 
@@ -272,12 +273,27 @@ export function reviewInput(article: Article, pages: ReadPages, figures: PickedF
   return [draft, ...figureBlocks(figures), ...sources].join("\n\n");
 }
 
+/**
+ * 같은 재료를 둘로 나눈 것(docs/claude-cache.md): 출처 원문(`sources`)과 초안(`draft` — 그림 글자·그림 설명 포함). 검토는 한 글에
+ * 다섯 번까지 부르는데 고쳐 다시 보낼 때 바뀌는 것은 초안뿐이다. 출처를 앞에 두고 그 끝에 캐시 지점을 찍으면(claudeJson 의 head)
+ * 둘째 검토부터 출처(가장 큰 덩이)를 캐시에서 읽는다 — 초안이 앞에 있으면 초안이 바뀔 때 뒤의 출처까지 못 읽는다. 글자는 reviewInput 과 같다
+ */
+export function reviewParts(article: Article, pages: ReadPages, figures: PickedFigure[] = []): { sources: string; draft: string } {
+  const all = reviewInput(article, pages, figures);
+  const at = all.indexOf("<source n=\"1\"");
+  return at < 0 ? { sources: "", draft: all } : { sources: all.slice(at), draft: all.slice(0, at).trimEnd() };
+}
+
 /** 대화와 같은 모델로 따로 검토한다. 결과 모양이 어긋나면 통과로 치지 않는다 */
 export async function reviewDraft(article: Article, pages: ReadPages, figures: PickedFigure[] = []): Promise<Verdict> {
   const model = claudeModelOf(useSettingsStore.getState().llmUrl);
   if (!model) throw new Error("뉴스 검토는 Claude 프로필에서만 된다.");
   // 그림이 있으면 구운 그림도 붙이고 그림 항목을 더한다. 없으면 지금까지와 같은 요청이다
-  const raw = (figures.length
+  // 캐시를 고친 꼴(CACHE.on): 출처를 앞에 따로 두어 다시 검토할 때 캐시에서 읽게 한다. 꺼져 있으면 지금까지와 같은 요청이다
+  const parts = CACHE.on ? reviewParts(article, pages, figures) : null;
+  const raw = (parts?.sources
+    ? await claudeJson(model, figures.length ? withFigureReview(REVIEW_SYSTEM) : REVIEW_SYSTEM, parts.draft, REVIEW_SCHEMA, undefined, figureImages(figures), parts.sources)
+    : figures.length
     ? await claudeJson(model, withFigureReview(REVIEW_SYSTEM), reviewInput(article, pages, figures), REVIEW_SCHEMA, undefined, figureImages(figures))
     : await claudeJson(model, REVIEW_SYSTEM, reviewInput(article, pages), REVIEW_SCHEMA)) as Partial<Verdict> | null;
   const fixes = Array.isArray(raw?.fixes) ? raw.fixes : [];

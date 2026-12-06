@@ -125,6 +125,28 @@ it("스위치는 켜져 있다(사용자 결정 2026-12-04) — 맥은 썸네일
   expect(names().sort()).toEqual(["news.delete", "news.figure", "news.list", "news.publish"]);
 });
 
+it("캐시를 고친 꼴(CACHE.on): 검토에 출처를 앞에 따로 넘긴다 — 다시 검토할 때 캐시에서 읽게. 꺼져 있으면 지금까지와 같은 호출이다", async () => {
+  const { CACHE } = await import("./claude-messages");
+  const shipped = CACHE.on;
+  try {
+    CACHE.on = false;
+    await run([read, turn(figure("thumbnail", THUMB)), turn(["news.publish", article({ thumbnail: 1 })])]);
+    const off = h.review.mock.calls[0] as unknown[];
+    expect(off).toHaveLength(6);
+    expect(String(off[2])).toContain("<source n=\"1\"");
+    h.review.mockClear();
+    CACHE.on = true;
+    await run([read, turn(figure("thumbnail", THUMB)), turn(["news.publish", article({ thumbnail: 1 })])]);
+    const on = h.review.mock.calls[0] as unknown[];
+    expect(String(on[2])).toMatch(/^<draft>[\s\S]*<\/figure>$/);
+    expect(String(on[2])).not.toContain("<source");
+    expect(String(on[6])).toMatch(/^<source n="1"[\s\S]*<\/source>$/);
+    expect(`${String(on[2])}\n\n${String(on[6])}`).toBe(String(off[2]));
+  } finally {
+    CACHE.on = shipped;
+  }
+});
+
 describe("스위치가 꺼져 있을 때", () => {
   beforeEach(() => {
     FIGURE_GATE.confirmShowsFigures = false;

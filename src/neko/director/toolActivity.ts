@@ -32,6 +32,7 @@ const TABLE: Record<Exclude<ToolName, "user.ask" | "neko.self" | "neko.act" | "n
   "schedule.edit": "calendar",
   "schedule.delete": "erase",
   "code.exec": "typing",
+  "doc.make": "typing",
   "web.search": "window",
   "web.scrape": "reading",
   "weather.get": "window",
@@ -66,6 +67,7 @@ const TABLE: Record<Exclude<ToolName, "user.ask" | "neko.self" | "neko.act" | "n
   "neko.persona": "typing", // 제 프로필을 고쳐 쓴다
   "gift.frame": "box", // 액자에 넣어 선물함에
   "walk.log": "reading", // 지난 산책 기록을 읽는다
+  "neko.know": "think", // 제 지식 노트를 떠올린다
 };
 
 const MUSIC_APP = /\b(Music|Spotify|iTunes)\b/;

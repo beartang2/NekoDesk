@@ -16,7 +16,9 @@ interface D1Stmt {
 interface D1 { prepare(sql: string): D1Stmt; batch(s: D1Stmt[]): Promise<unknown[]> }
 interface Env { DB: D1; SETUP_TOKEN?: string }
 
-const COLLS = new Set(["session", "msg", "memory", "todo", "event", "gift", "setting"]);
+// 가계부(docs/neko-ledger.md §1.2): ledger_entry 내역 · ledger_cat 분류 · ledger_rec 고정 항목 · ledger_dismiss 거절한 제안. parent·cut 없음.
+// 종류를 더할 때는 서버를 앱보다 먼저 배포한다 — 앱은 서버가 거절한 종류(reason "coll")를 다시 올리지 않는다
+const COLLS = new Set(["session", "msg", "memory", "todo", "event", "gift", "setting", "ledger_entry", "ledger_cat", "ledger_rec", "ledger_dismiss"]);
 const PUSH_MAX = 20;
 const PULL_MAX = 200;
 const PULL_BYTES = 1_000_000;

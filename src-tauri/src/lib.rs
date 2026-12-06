@@ -1075,6 +1075,25 @@ mod commands {
         Ok(())
     }
 
+    /// 지식 노트(`know:<id>`)를 한 번에 읽는다 — 그 접두만(docs/neko-knowledge.md §3)
+    #[tauri::command(async)]
+    pub fn knowledge_list(db: State<'_, DbState>) -> Result<Vec<String>, AppError> {
+        let conn = db.0.lock()?;
+        Ok(crate::db::settings::with_prefix(&conn, crate::db::KNOW_PREFIX)?.into_iter().map(|(_, v)| v).collect())
+    }
+
+    /// 지식 노트 한 장을 지운다(상한) — 그 접두의 키만
+    #[tauri::command(async)]
+    pub fn knowledge_remove(db: State<'_, DbState>, key: String) -> Result<(), AppError> {
+        if !key.starts_with(crate::db::KNOW_PREFIX) {
+            return Err(AppError::msg("지식 노트 키가 아니야"));
+        }
+        let conn = db.0.lock()?;
+        crate::db::settings::delete(&conn, &key)?;
+        crate::sync::run::kick();
+        Ok(())
+    }
+
     #[tauri::command(async)]
     pub fn settings_get(db: State<'_, DbState>, key: String) -> Result<Option<String>, AppError> {
         if crate::secrets::is_secret(&key) {
@@ -2517,6 +2536,8 @@ pub fn run() {
             commands::settings_get,
             commands::walk_log_list,
             commands::walk_log_remove,
+            commands::knowledge_list,
+            commands::knowledge_remove,
             commands::secret_set,
             commands::secret_has,
             commands::secret_dev_get,
@@ -2572,6 +2593,25 @@ pub fn run() {
             apple_cal::apple_move_mark,
             apple_cal::apple_move_unmark,
             apple_cal::apple_moved,
+            db::ledger::cmd::ledger_month,
+            db::ledger::cmd::ledger_year,
+            db::ledger::cmd::ledger_check,
+            db::ledger::cmd::ledger_add,
+            db::ledger::cmd::ledger_edit,
+            db::ledger::cmd::ledger_delete,
+            db::ledger::cmd::ledger_categories,
+            db::ledger::cmd::ledger_category_add,
+            db::ledger::cmd::ledger_category_rename,
+            db::ledger::cmd::ledger_category_delete,
+            db::ledger::cmd::ledger_category_merge,
+            db::ledger::cmd::ledger_recurring,
+            db::ledger::cmd::ledger_recurring_add,
+            db::ledger::cmd::ledger_recurring_edit,
+            db::ledger::cmd::ledger_recurring_stop,
+            db::ledger::cmd::ledger_recurring_delete,
+            db::ledger::cmd::ledger_candidates,
+            db::ledger::cmd::ledger_dismiss,
+            db::ledger::cmd::ledger_dismissed,
             #[cfg(target_os = "ios")]
             sync::run::sync_pair_linked,
             sync::run::session_list,
@@ -2634,10 +2674,16 @@ pub fn run() {
             office::commands::doc_text,
             office::commands::doc_has,
             office::commands::doc_base64,
+            office::commands::doc_preview,
             #[cfg(desktop)]
             office::commands::doc_path,
             #[cfg(desktop)]
             office::commands::doc_save_download,
+            office::commands::claude_file_upload,
+            office::commands::claude_file_remember,
+            office::commands::claude_file_download,
+            office::commands::claude_file_delete,
+            office::commands::claude_files_cleanup,
             #[cfg(desktop)]
             commands::reveal_in_finder,
             #[cfg(desktop)]

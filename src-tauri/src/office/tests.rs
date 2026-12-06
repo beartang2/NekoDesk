@@ -130,3 +130,20 @@ fn caps_text_at_char_boundary() {
 fn pdf_garbage_is_refused() {
     assert!(extract(Kind::Pdf, b"%PDF-nope").is_err());
 }
+
+#[test]
+fn zip_bombs_are_counted_not_trusted() {
+    // 실제로 풀어 센다: 65MB 짜리 0 바이트(압축하면 수십 KB)는 거절, 작은 것은 통과
+    let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let opt = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    w.start_file("word/document.xml", opt).unwrap();
+    let chunk = vec![b' '; 1 << 20];
+    for _ in 0..65 {
+        w.write_all(&chunk).unwrap();
+    }
+    let bomb = w.finish().unwrap().into_inner();
+    assert!(bomb.len() < 1 << 20);
+    assert!(unpacked_ok(&bomb).is_none());
+    assert!(extract(Kind::Docx, &bomb).is_err());
+    assert!(unpacked_ok(&zip_of(&[("a.xml", "x")])).is_some());
+}
