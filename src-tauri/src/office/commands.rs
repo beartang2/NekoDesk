@@ -1,0 +1,128 @@
+//! 화면이 부르는 명령(src/api/tauri.ts docApi). 등록은 lib.rs invoke_handler.
+
+use super::{store, Kind};
+use crate::error::AppError;
+use serde::Serialize;
+use std::sync::{Arc, Mutex};
+
+#[derive(Serialize)]
+pub struct DocRef {
+    pub hash: String,
+    pub kind: Kind,
+    pub parts: u32,
+}
+
+#[derive(Serialize)]
+pub struct Attached {
+    #[serde(rename = "ref")]
+    pub doc: DocRef,
+    pub text: String,
+    pub truncated: bool,
+    pub warnings: Vec<String>,
+}
+
+/// 첨부한 문서를 보관하고 글로 바꾼다. 몸통은 파일 바이트, 이름은 x-name 헤더(encodeURIComponent).
+/// 못 읽으면(암호·깨짐·큼) 사용자에게 보일 한 줄로 실패한다 — 그땐 보관하지 않는다
+#[tauri::command(async)]
+pub fn doc_attach(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<Attached, AppError> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(AppError::msg("파일 내용이 안 왔어."));
+    };
+    let name = request.headers().get("x-name").and_then(|v| v.to_str().ok()).map(percent_decode).unwrap_or_default();
+    let kind = Kind::of(&name).ok_or("읽을 수 있는 문서 형식이 아니야(PDF·워드·엑셀·파워포인트·한글 HWPX).")?;
+    let x = super::extract(kind, bytes).map_err(|e| {
+        log::warn!("문서 읽기 실패({}): {e}", kind.ext());
+        AppError::msg(e)
+    })?;
+    let dir = store::dir(&app)?;
+    let hash = store::put(&dir, kind, bytes)?;
+    store::put_text(&dir, &hash, &x.text)?;
+    Ok(Attached { doc: DocRef { hash, kind, parts: x.parts }, text: x.text, truncated: x.truncated, warnings: x.warnings })
+}
+
+/// 저장해 둔 전체 글(doc.read). 이 기기에 없으면 실패
+#[tauri::command(async)]
+pub fn doc_text(app: tauri::AppHandle, hash: String) -> Result<String, AppError> {
+    store::text(&store::dir(&app)?, &hash).ok_or_else(|| AppError::msg("이 기기에는 그 문서가 없어."))
+}
+
+/// 이 기기에 원본이 있나(동기화로 온 다른 기기 대화면 없다)
+#[tauri::command(async)]
+pub fn doc_has(app: tauri::AppHandle, hash: String) -> Result<bool, AppError> {
+    Ok(store::find(&store::dir(&app)?, &hash).is_some())
+}
+
+/// Claude 문서 블록에 그대로 실을 원본(base64, 줄바꿈 없음). 이보다 크면 실패 — 부르는 쪽이 글로 보낸다.
+/// 매 요청(도구 고리마다) 다시 실리므로 최근 것 몇 개를 메모리에 둔다
+pub const BLOCK_MAX_BYTES: u64 = 20 << 20;
+const B64_KEEP: usize = 3;
+static B64: Mutex<Vec<(String, Arc<String>)>> = Mutex::new(Vec::new());
+
+#[tauri::command(async)]
+pub fn doc_base64(app: tauri::AppHandle, hash: String) -> Result<Arc<String>, AppError> {
+    use base64::Engine;
+    if let Some(hit) = B64.lock().ok().and_then(|c| c.iter().find(|(h, _)| *h == hash).map(|(_, v)| v.clone())) {
+        return Ok(hit);
+    }
+    let (path, _) = store::find(&store::dir(&app)?, &hash).ok_or_else(|| AppError::msg("이 기기에는 그 문서가 없어."))?;
+    if std::fs::metadata(&path)?.len() > BLOCK_MAX_BYTES {
+        return Err(AppError::msg("문서가 커서 그대로는 못 보내(글로 보낸다)."));
+    }
+    let b64 = Arc::new(base64::engine::general_purpose::STANDARD.encode(std::fs::read(&path)?));
+    if let Ok(mut c) = B64.lock() {
+        c.retain(|(h, _)| *h != hash);
+        c.push((hash, b64.clone()));
+        let over = c.len().saturating_sub(B64_KEEP);
+        c.drain(..over);
+    }
+    Ok(b64)
+}
+
+/// 맥: 원본 경로(카드 끌어내기)
+#[cfg(desktop)]
+#[tauri::command(async)]
+pub fn doc_path(app: tauri::AppHandle, hash: String) -> Result<String, AppError> {
+    let (path, _) = store::find(&store::dir(&app)?, &hash).ok_or_else(|| AppError::msg("이 기기에는 그 문서가 없어."))?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// 맥: ~/Downloads 에 원래 이름으로 복사하고 경로를 돌려준다(뷰어 '다운로드'와 같은 자리)
+#[cfg(desktop)]
+#[tauri::command(async)]
+pub fn doc_save_download(app: tauri::AppHandle, hash: String, name: String) -> Result<String, AppError> {
+    let (src, kind) = store::find(&store::dir(&app)?, &hash).ok_or_else(|| AppError::msg("이 기기에는 그 문서가 없어."))?;
+    let dir = dirs::download_dir().ok_or("다운로드 폴더를 찾을 수 없어.")?;
+    // 이름이 형식과 안 맞으면 확장자를 붙인다(원본을 다른 이름으로 열지 않게)
+    let name = if Kind::of(&name) == Some(kind) { name } else { format!("{name}.{}", kind.ext()) };
+    let path = crate::unique_download_path(&dir, &name);
+    std::fs::copy(&src, &path)?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// encodeURIComponent 되돌리기(보관함 shelf::percent_decode 와 같다 — 보관함은 맥 전용이라 따로 둔다)
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 3 <= b.len() {
+            if let Some(v) = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn decodes_names() {
+        assert_eq!(super::percent_decode("%EB%B3%B4%EA%B3%A0%EC%84%9C.docx"), "보고서.docx");
+        assert_eq!(super::percent_decode("a%2"), "a%2");
+    }
+}

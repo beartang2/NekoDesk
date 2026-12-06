@@ -14,6 +14,7 @@ pub mod conversations;
 pub mod exec_history;
 pub mod memories;
 pub mod terms;
+pub mod moved;
 
 /// 동기화로 맞추는 설정 키(§2.2). 선물(neko_gifts)은 선물 하나씩 따로 맞춘다.
 /// 바꾸면 이미 배포된 마이그레이션 4번은 그대로 두고, 트리거를 새 마이그레이션에서 다시 만든다.
@@ -22,10 +23,12 @@ pub mod terms;
 pub const SYNCED_SETTINGS: &[&str] = &["neko_appearance", "neko_name", "neko_persona", "user_profile", "session_retention", "neko_needs", "neko_walk_view", "neko_here", "cat_rpg_state", "neko_mind", "neko_presence", "neko_furniture", "neko_heart", "neko_wallpaper", "memory_cap", "memory_tidy", "neko_heart2", "claude_context", "neko_brain", "neko_gift_bias", "neko_confidence", "user_birthday", "day_close", "day_close_done"];
 /// 산책 기록(docs/neko-walk-log.md): 산책 한 번 = 맞추는 설정 키 하나(`walk:<id>`). 목록에 못 적는 키라 접두로 맞춘다
 pub const WALK_PREFIX: &str = "walk:";
+/// 지식 노트(docs/neko-knowledge.md §3): 노트 한 장 = 맞추는 설정 키 하나(`know:<id>`)
+pub const KNOW_PREFIX: &str = "know:";
 
-/// 맞추는 설정 키인가(목록 + 산책 기록 접두). 받을 때(crate::sync::apply)와 화면의 접두 읽기가 쓴다
+/// 맞추는 설정 키인가(목록 + 산책 기록·지식 노트 접두). 받을 때(crate::sync::apply)와 화면의 접두 읽기가 쓴다
 pub fn is_synced_setting(key: &str) -> bool {
-    SYNCED_SETTINGS.contains(&key) || key.starts_with(WALK_PREFIX)
+    SYNCED_SETTINGS.contains(&key) || key.starts_with(WALK_PREFIX) || key.starts_with(KNOW_PREFIX)
 }
 
 /// 트리거용 같은 목록(SQL 글). concat! 은 상수를 못 받아 따로 적고, 테스트가 둘이 같은지 본다.
@@ -350,6 +353,20 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         "DROP TRIGGER IF EXISTS sync_setting_ins; DROP TRIGGER IF EXISTS sync_setting_upd; DROP TRIGGER IF EXISTS sync_setting_del;",
         sync_named_triggers!("setting", "settings", "key", concat!("(NEW.key IN ", synced_keys!(), " OR NEW.key LIKE 'walk:%')"), "OLD.value IS NOT NEW.value"),
         sync_tombstone!("setting", "settings", "OLD.key", concat!("(OLD.key IN ", synced_keys!(), " OR OLD.key LIKE 'walk:%')")),
+    ),
+    // 23 — 애플 캘린더로 옮긴 자체 일정·할 일(docs/neko-apple-calendar.md §5.2): 지우지 않고 옮긴 곳(moved_to: 애플 id)과 때(moved_at,
+    // ms)만 적어 목록에서 숨긴다. 30일 동안 되돌릴 수 있고 그 뒤 지운다(db::moved). 표시는 동기화로 폰에도 간다(sync::TABLES 의 cols —
+    // 갱신 트리거는 어느 칸이든 찍는다). 옛 버전은 모르는 칸을 버리고 숨기지 않는다
+    "ALTER TABLE events ADD COLUMN moved_to TEXT;
+     ALTER TABLE events ADD COLUMN moved_at INTEGER;
+     ALTER TABLE todos ADD COLUMN moved_to TEXT;
+     ALTER TABLE todos ADD COLUMN moved_at INTEGER;",
+    // 24 — 지식 노트(docs/neko-knowledge.md §3): 노트 한 장 = 설정 키 하나 `know:<id>` 를 맞춘다(산책 기록 22 와 같은 방식 — 한 장씩
+    // 암호문, 상한으로 지우면 지움도 간다). 옛 버전은 모르는 키라 받으면 버린다
+    concat!(
+        "DROP TRIGGER IF EXISTS sync_setting_ins; DROP TRIGGER IF EXISTS sync_setting_upd; DROP TRIGGER IF EXISTS sync_setting_del;",
+        sync_named_triggers!("setting", "settings", "key", concat!("(NEW.key IN ", synced_keys!(), " OR NEW.key LIKE 'walk:%' OR NEW.key LIKE 'know:%')"), "OLD.value IS NOT NEW.value"),
+        sync_tombstone!("setting", "settings", "OLD.key", concat!("(OLD.key IN ", synced_keys!(), " OR OLD.key LIKE 'walk:%' OR OLD.key LIKE 'know:%')")),
     ),
 ];
 

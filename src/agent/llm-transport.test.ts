@@ -154,6 +154,41 @@ describe("llmFetch (Claude 프로필)", () => {
     CACHE.on = shipped;
   });
 
+  it("PDF 첨부: 이 기기에 원본이 있으면 문서 블록으로 나가고, 없으면 바꾼 글 그대로 나간다 — 표시가 없는 요청은 원본을 읽지 않는다", async () => {
+    const ok = [
+      { event: "head", data: { status: 200, headers: [["content-type", "text/event-stream"]] } },
+      start(),
+      ...stop(),
+      { event: "end" },
+    ];
+    const base = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (cmd: string, args: Record<string, unknown>) => {
+      if (cmd === "doc_base64") {
+        if (args.hash === "없음") throw new Error("원본 없음");
+        return `B64-${String(args.hash)}`;
+      }
+      return base(cmd, args);
+    });
+    const ask = async (hash: string) => {
+      invoke.mockClear();
+      script.events = ok;
+      const content = [{ type: "text", text: "[자료] 뽑은 글", doc: { hash, kind: "pdf", parts: 3 } }, { type: "text", text: "요약해 줘" }];
+      await (await llmFetch("/v1/chat/completions", { method: "POST", body: JSON.stringify({ messages: [{ role: "user", content }] }) }, undefined, "chat")).text();
+      return JSON.parse((invoke.mock.calls.find((c) => c[0] === "claude_proxy")![1] as { body: string }).body).messages[0].content as Record<string, unknown>[];
+    };
+    const sent = await ask("abc");
+    expect(sent.map((b) => b.type)).toEqual(["text", "document", "text"]);
+    expect(sent[0].text).toContain("자료다");
+    expect(sent[1].source).toEqual({ type: "base64", media_type: "application/pdf", data: "B64-abc" });
+    expect(JSON.stringify(sent)).not.toContain("뽑은 글");
+    expect((await ask("없음")).map((b) => [b.type, b.text])).toEqual([["text", "[자료] 뽑은 글"], ["text", "요약해 줘"]]);
+    // 표시가 없는 요청
+    invoke.mockClear();
+    script.events = ok;
+    await (await llmFetch("/v1/chat/completions", { method: "POST", body: JSON.stringify({ messages: [{ role: "user", content: "안녕" }] }) })).text();
+    expect(invoke.mock.calls.some((c) => c[0] === "doc_base64")).toBe(false);
+  });
+
   it("사용액: 캐시 읽기는 모델의 배수로(Sonnet 5.5 는 0.05배), 1시간 수명으로 쓴 몫은 2배로 친다", async () => {
     useSettingsStore.getState().setLlmUrl("claude://claude-sonnet-5-5");
     script.events = [

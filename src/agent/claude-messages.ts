@@ -45,6 +45,14 @@ function contentBlocks(content: unknown, mark?: Json): Block[] {
   if (!Array.isArray(content)) return [];
   return content.flatMap((p: Json): Block[] => {
     const point = mark && p?.cachePoint === true ? { cache_control: mark } : {};
+    // 원본 PDF 를 실은 글 조각(llm-transport withPdfBlocks 가 채운다): 자료 표시 글 + 문서 블록으로 보낸다. 글(PDFKit 이 뽑은 것)은 안 싣는다
+    const pdf = p?.type === "text" ? (p.pdf as { data?: unknown; note?: unknown } | undefined) : undefined;
+    if (pdf && typeof pdf.data === "string" && pdf.data) {
+      return [
+        ...(typeof pdf.note === "string" && pdf.note ? [{ type: "text", text: pdf.note }] : []),
+        { type: "document", source: { type: "base64", media_type: "application/pdf", data: pdf.data }, ...point },
+      ];
+    }
     if (p?.type === "text" && typeof p.text === "string" && p.text) return [{ type: "text", text: p.text, ...point }];
     const url = (p?.image_url as { url?: unknown } | undefined)?.url;
     if (p?.type === "image_url" && typeof url === "string") return [{ ...imageBlock(url), ...point }];

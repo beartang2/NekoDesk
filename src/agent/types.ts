@@ -1,9 +1,11 @@
 // ── LLM ──────────────────────────────────────────────────────────────────────
 
 export type ContentPart =
-  | { type: "text"; text: string; cachePoint?: true }
+  | { type: "text"; text: string; cachePoint?: true; doc?: { hash: string; kind: string; parts: number } }
   | { type: "image_url"; image_url: { url: string }; cachePoint?: true };
 // cachePoint: Claude 채팅에서 이 조각 끝에 캐시 지점을 찍는다(agent-context questionWithContext, claude-messages). 다른 길에서는 안 붙는다
+// doc: 이 글 조각이 첨부 문서를 바꾼 글이라는 표시(docs/neko-office-docs.md). Claude 프로필에서만 단다 — PDF 이고 이 기기에 원본이 있으면
+//   전송 계층이 글 대신 문서 블록으로 보낸다(llm-transport withPdfBlocks). 그 밖에는 text 그대로 간다
 
 export interface LlmMessage {
   role: "system" | "user" | "assistant" | "tool";
@@ -105,7 +107,7 @@ export type ToolName =
   | "news.list"
   | "news.publish"
   | "news.delete"
-  /** 기사에 붙일 그림을 굽는다(§12). 맥에서, 확인 창이 그림을 보여 줄 때만 보인다(agent/newsFigures 의 figuresOn) */
+  /** 기사에 붙일 그림을 굽는다(§12). 맥은 썸네일과 본문 그림, 폰은 썸네일만(agent/newsFigures 의 figureScope) */
   | "news.figure"
   /** 네 프로필(설정의 네코 프로필 — 늘 들어가는 글)을 한 줄 더하거나 고친다. 늘 사용자 확인(agent/neko-persona) */
   | "neko.persona"
@@ -119,6 +121,8 @@ export type ToolName =
   | "plan.complete"
   | "memory.save"
   | "memory.search"
+  /** 지난 대화(다른 세션 포함)에서 낱말로 찾는다 — 조각 몇 개만 온다(agent/chatSearch) */
+  | "chat.search"
   | "security.check"
   | "process.list"
   | "agent.delegate"

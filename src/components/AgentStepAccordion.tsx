@@ -80,6 +80,7 @@ const TOOL_META: Record<Exclude<ToolName, "neko.self" | "neko.act" | "neko.look"
   "fs.grep": { label: "내용 검색", icon: FileSearch },
   "memory.save": { label: "기억하기", icon: Brain },
   "memory.search": { label: "기억 떠올리기", icon: Brain },
+  "chat.search": { label: "지난 대화 찾기", icon: Brain },
   "security.check": { label: "보안 점검", icon: ShieldCheck },
   "process.list": { label: "프로세스 보기", icon: Activity },
   "airdrop.send": { label: "AirDrop 보내기", icon: Send },

@@ -7,6 +7,7 @@ import {
   execHistoryApi,
   fsApi,
   memoryApi,
+  conversationApi,
   securityApi,
   processApi,
   type ScheduleRange,
@@ -20,9 +21,11 @@ import { buildSkillIndex, readKnowledge } from "./knowledge";
 import { noteCreated, saveMemory, type SaveResult } from "./memory-merge";
 import { claudeWebSearch } from "./llm-transport";
 import { sendNews, summarizeList, summarizePublish } from "./news";
-import { FIGURE_GATE, drawFigure, figuresOn, summarizeFigure } from "./newsFigures";
+import { FIGURE_GATE, drawFigure, figureScope, summarizeFigure } from "./newsFigures";
+import { CHAT_SEARCH_HITS, summarizeChatHits, type ChatHit } from "./chatSearch";
 import { FIGURE } from "../lib/newsFigure";
 import { dayWithRel, nowInZone, timeZone } from "../lib/time";
+import { REM_DATA_NOTE, appleRemLinked, remAdd, remDelete, remEdit, remLineTail, remSetDone, withReminders, type AppleTodo } from "../lib/appleReminders";
 import { APPLE_DATA_NOTE, appleAdd, appleCalLinked, appleLineTail, appleRemove, appleUpdate, isAppleId, withAppleEvents, type AppleEvent } from "../lib/appleCal";
 import { selfStateText } from "../neko/selfState";
 import { FRAME_COLORS, framePicture, sameName } from "../neko/pictureGift";
@@ -72,7 +75,9 @@ export const ID_NOTE = "결과의 id 는 도구 호출에만 쓰고 사용자에
 
 function summarizeTodos(todos: Todo[], max: number): string {
   if (todos.length === 0) return "할 일 없음";
-  return clipList(todos, max, (t) => `- ${t.content} [${t.status}]${t.due_at ? ` (마감: ${t.due_at})` : ""}${idCell(t.id)}`);
+  // 미리 알림(연결했을 때, id 가 음수)은 [목록]·메모. 섞였으면 그 글이 자료라는 줄을 앞에
+  const list = clipList(todos, max, (t) => `- ${t.content} [${t.status}]${t.due_at ? ` (마감: ${t.due_at})` : ""}${idCell(t.id)}${remLineTail(t)}`);
+  return todos.some((t) => t.id < 0) ? `${REM_DATA_NOTE}\n${list}` : list;
 }
 
 function summarizeEvents(events: ScheduleEvent[], max: number): string {
@@ -182,7 +187,7 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     description: `열린 할 일 목록을 가져온다. ${ID_NOTE}`,
     params: NO_PARAMS,
     readOnly: true,
-    execute: async () => todosApi.list(),
+    execute: async () => withReminders(await todosApi.list(), false),
     summarize: (r) => summarizeTodos(r as Todo[], 20),
   },
 
@@ -191,7 +196,7 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     description: `완료된 할 일 목록을 가져온다 (최근 완료순). ${ID_NOTE}`,
     params: NO_PARAMS,
     readOnly: true,
-    execute: async () => todosApi.listDone(),
+    execute: async () => withReminders(await todosApi.listDone(), true),
     summarize: (r) => summarizeTodos(r as Todo[], 10),
   },
 
@@ -208,12 +213,14 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     },
     readOnly: false,
     changes: true,
+    // 미리 알림을 연결했으면 거기('새 할 일은' 목록)에 넣는다 — 확인 없이(docs/neko-apple-calendar.md §4.2)
     execute: async (p) => {
-      const todo = await todosApi.add(p["content"] as string, (p["due_at"] as string | null | undefined) ?? null);
-      noteCreated(p["content"] as string);
+      const content = p["content"] as string, due = (p["due_at"] as string | null | undefined) || null;
+      const todo = appleRemLinked ? await remAdd(content, due) : await todosApi.add(content, due);
+      noteCreated(content);
       return todo;
     },
-    summarize: (r) => { const t = r as Todo; return `할 일 추가됨: ${t.content}${t.due_at ? ` (마감 ${dayWithRel(t.due_at)})` : ""}${idCell(t.id)}`; },
+    summarize: (r) => { const t = r as Todo | AppleTodo; return `할 일 추가됨: ${t.content}${t.due_at ? ` (마감 ${dayWithRel(t.due_at)})` : ""}${idCell(t.id)}${"rid" in t ? ` [${t.list}]` : ""}`; },
   },
 
   "todo.complete": {
@@ -226,7 +233,8 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     },
     readOnly: false,
     changes: true,
-    execute: async (p) => todosApi.complete(p["id"] as number),
+    // 미리 알림(음수 id)도 확인 없이 완료(되돌릴 수 있다)
+    execute: async (p) => (Number(p["id"]) < 0 ? remSetDone(Number(p["id"]), true) : todosApi.complete(p["id"] as number)),
     summarize: () => "완료 처리됨",
   },
 
@@ -245,11 +253,15 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     },
     readOnly: false,
     changes: true,
-    execute: async (p) => todosApi.update(p["id"] as number, {
-      content: (p["content"] as string | undefined) || undefined,
-      dueAt: (p["due_at"] as string | undefined) || undefined,
-      clearDue: p["clear_due"] === true,
-    }),
+    execute: async (p) => {
+      const patch = { content: (p["content"] as string | undefined) || undefined, dueAt: (p["due_at"] as string | undefined) || undefined, clearDue: p["clear_due"] === true };
+      // 미리 알림(음수 id)은 확인받은 뒤에만(agent-loop 게이트 remGate)
+      if (Number(p["id"]) < 0) {
+        if (p["__approved"] !== true) throw new Error("미리 알림은 사용자 확인을 거쳐야 고친다.");
+        return remEdit(Number(p["id"]), patch);
+      }
+      return todosApi.update(p["id"] as number, patch);
+    },
     summarize: (r) => (r ? "할 일 고침" : "할 일 고치기 실패: 해당 ID의 할 일이 존재하지 않음"),
   },
 
@@ -265,7 +277,13 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     },
     readOnly: false,
     changes: true,
-    execute: async (p) => todosApi.delete(p["ids"] as number[]),
+    execute: async (p) => {
+      const ids = (Array.isArray(p["ids"]) ? (p["ids"] as unknown[]) : []).map(Number);
+      const apple = ids.filter((n) => n < 0), own = ids.filter((n) => n > 0);
+      // 미리 알림(음수 id)은 확인받은 뒤에만 지운다(remGate, '항상' 없음)
+      if (apple.length && p["__approved"] !== true) throw new Error("미리 알림은 사용자 확인을 거쳐야 지운다.");
+      return (own.length ? await todosApi.delete(own) : 0) + (apple.length ? await remDelete(apple) : 0);
+    },
     summarize: (r) => {
       const n = r as number;
       if (n === 0) return "할 일 삭제 실패: 해당 ID의 할 일이 존재하지 않음";
@@ -283,7 +301,7 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     },
     readOnly: false,
     changes: true,
-    execute: async (p) => todosApi.reopen(p["id"] as number),
+    execute: async (p) => (Number(p["id"]) < 0 ? remSetDone(Number(p["id"]), false) : todosApi.reopen(p["id"] as number)),
     summarize: (r) => (r ? "다시 열림" : "되돌리기 실패: 해당 ID의 완료한 할 일이 없음"),
   },
 
@@ -1231,6 +1249,20 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     },
   },
 
+  // 세션 간 대화 검색(agent/chatSearch). 필요할 때만 부르는 도구다 — 매 질문에 찾아 붙이지 않는다. 결과는 조각 몇 개로 묶인다
+  "chat.search": {
+    name: "chat.search",
+    description: "지난 대화(다른 대화 탭 포함)에서 낱말로 찾아 맞은 곳의 조각을 본다. 지금 대화에 없는 예전 이야기가 필요할 때 써",
+    params: {
+      type: "object",
+      properties: { query: { type: "string", description: "찾을 낱말" } },
+      required: ["query"],
+    },
+    readOnly: true,
+    execute: async (p) => conversationApi.search(String(p["query"] ?? ""), CHAT_SEARCH_HITS),
+    summarize: (r) => summarizeChatHits(r as ChatHit[]),
+  },
+
   "airdrop.send": {
     name: "airdrop.send",
     description:
@@ -1381,7 +1413,7 @@ export function getTool(name: ToolName): ToolEntry {
  * 폰(iOS)에 없는 툴: 파일·보안 점검처럼 맥에서만 되는 것과, 폰 1차엔 뺀 그림(docs/neko-sync.md §6.1).
  * code.exec 는 폰에도 있다 — Python 만, 격리된 곳에서(phoneExec). 그리는 법을 읽는 skill.read 도 같이 있다.
  */
-const DESKTOP_ONLY = /^(fs\.|image\.|(file\.upload|security\.check|process\.list|airdrop\.send|news\.figure)$)/;
+const DESKTOP_ONLY = /^(fs\.|image\.|(file\.upload|security\.check|process\.list|airdrop\.send)$)/;
 
 /** 폰에만 있는 툴: 음악 앱 다루기(MediaPlayer)·화면 밝기와 소리 크기. 맥은 code.exec 의 AppleScript 로 한다 */
 const PHONE_ONLY: ReadonlySet<string> = new Set(["music.control", "device.level"]);
@@ -1394,15 +1426,16 @@ export function getAllTools(): ToolEntry[] {
   // 꺼둔 기능·이 기기에 없는 기능은 스키마에서도 뺀다 — 못 쓰는 툴을 모델에게 보여주면 부르고 실패한다.
   const imageOff = useSettingsStore.getState().imageGen.provider === "off";
   const news = isNewsReady();
-  const figures = figuresOn();
+  // 기사 그림: 맥은 썸네일 + 본문 그림, 폰은 썸네일만(agent/newsFigures figureScope)
+  const figures = figureScope();
   return Object.values(REGISTRY)
-    .filter((t) => onThisDevice(t.name) && !(imageOff && t.name === "image.generate") && (news || !t.name.startsWith("news.")) && (figures || t.name !== "news.figure"))
+    .filter((t) => onThisDevice(t.name) && !(imageOff && t.name === "image.generate") && (news || !t.name.startsWith("news.")) && (figures !== "off" || t.name !== "news.figure"))
     .filter((t) => appleCalLinked || t.name !== "schedule.edit") // 애플 캘린더를 연결했을 때만
-    .map((t) => (figures && t.name === "news.publish" ? withFigureParams(t) : t));
+    .map((t) => (figures === "off" ? t : t.name === "news.publish" ? withFigureParams(t, figures === "full") : t.name === "news.figure" && figures === "thumb" ? thumbnailOnly(t) : t));
 }
 
-/** 그림 기능이 열렸을 때만 news.publish 에 그림 인자와 본문의 그림 줄 문법을 보인다(닫혀 있으면 지금까지의 설명 그대로) */
-function withFigureParams(t: ToolEntry): ToolEntry {
+/** 폰의 news.figure: 썸네일만 굽는다 — kind 와 규격에서 본문 그림을 뺀다(못 굽는 것을 보여 주면 부르고 실패한다) */
+function thumbnailOnly(t: ToolEntry): ToolEntry {
   const props = t.params.properties;
   return {
     ...t,
@@ -1410,7 +1443,33 @@ function withFigureParams(t: ToolEntry): ToolEntry {
       ...t.params,
       properties: {
         ...props,
-        body: { ...props["body"], description: "마크다운 300~20000자. 소제목은 ##. HTML 태그 없이. 그림은 news.figure 로 구운 본문 그림(kind: body)을 앞뒤를 빈 줄로 띄운 한 줄 ![그림 설명](#번호) 로만 넣는다(주소는 쓰지 않는다)" },
+        kind: { type: "string", enum: ["thumbnail"], description: "thumbnail: 목록·글 맨 위·공유 미리보기에 쓰이는 그림(그림만 보고 글 내용을 짐작할 수 있게). 이 기기에서는 썸네일만 굽는다" },
+        svg: {
+          ...props["svg"],
+          description:
+            `viewBox 는 "0 0 ${FIGURE.width} ${FIGURE.thumbHeight}". ` +
+            "쓸 수 있는 요소: svg g defs rect circle ellipse line polyline polygon path text tspan linearGradient radialGradient stop marker. " +
+            "모양은 속성으로 적는다 — style·class·font-family·href·바깥 주소는 못 쓴다. 글꼴과 바탕(밝은 불투명)은 앱이 정한다. " +
+            `font-size 는 ${FIGURE.minFont.thumbnail} 이상`,
+        },
+      },
+    },
+  };
+}
+
+/**
+ * 그림 기능이 열렸을 때만 news.publish 에 그림 인자를 보인다(닫혀 있으면 지금까지의 설명 그대로).
+ * `body`: 본문 그림도 되는 기기(맥)인가 — 아니면(폰) thumbnail 인자만 더하고 본문 설명은 그대로 둔다
+ */
+function withFigureParams(t: ToolEntry, body: boolean): ToolEntry {
+  const props = t.params.properties;
+  return {
+    ...t,
+    params: {
+      ...t.params,
+      properties: {
+        ...props,
+        ...(!body ? {} : { body: { ...props["body"], description: "마크다운 300~20000자. 소제목은 ##. HTML 태그 없이. 그림은 news.figure 로 구운 본문 그림(kind: body)을 앞뒤를 빈 줄로 띄운 한 줄 ![그림 설명](#번호) 로만 넣는다(주소는 쓰지 않는다)" } }),
         thumbnail: { type: "number", description: "news.figure 로 구운 썸네일(kind: thumbnail)의 번호" },
       },
     },

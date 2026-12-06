@@ -10,7 +10,7 @@ const COLS: &str = "id, content, status, priority, due_at, created_at, completed
 /// 열린 할 일 (마감 임박순, 최대 20개).
 pub fn list_open(conn: &Connection) -> AppResult<Vec<Todo>> {
     let sql = format!(
-        "SELECT {COLS} FROM todos WHERE status = 'open'
+        "SELECT {COLS} FROM todos WHERE status = 'open' AND moved_to IS NULL
          ORDER BY due_at ASC NULLS LAST, created_at DESC LIMIT 20"
     );
     let mut stmt = conn.prepare(&sql)?;
@@ -21,7 +21,7 @@ pub fn list_open(conn: &Connection) -> AppResult<Vec<Todo>> {
 /// 완료된 할 일 (최근 완료순, 최대 20개).
 pub fn list_done(conn: &Connection) -> AppResult<Vec<Todo>> {
     let sql = format!(
-        "SELECT {COLS} FROM todos WHERE status = 'done'
+        "SELECT {COLS} FROM todos WHERE status = 'done' AND moved_to IS NULL
          ORDER BY completed_at DESC LIMIT 20"
     );
     let mut stmt = conn.prepare(&sql)?;

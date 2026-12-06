@@ -19,7 +19,7 @@ export interface AppleCalendar {
   writable: boolean;
 }
 
-interface RawEvent {
+export interface RawEvent {
   id: string;
   cal: string;
   title: string;
@@ -29,6 +29,8 @@ interface RawEvent {
   notes: string;
   recurring: boolean;
   invited: boolean;
+  /** 장소(도구·화면엔 안 싣는다 — 옮긴 일정을 되돌릴 때 고쳤는지 견주는 데만, appleMove) */
+  location?: string;
 }
 
 /** 카드·도구가 쓰는 꼴: 자체 일정(ScheduleEvent)과 같은 칸에 캘린더 이름·색을 더한다. id 는 화면 열쇠용 음수 */
@@ -60,10 +62,11 @@ export const APPLE_CAL_SUPPORTED = true;
 export let appleCalLinked = false;
 
 export const appleCalApi = {
-  status: () => invoke<AppleAccess>("apple_cal_status"),
+  /** reminders: 미리 알림 쪽(권한·목록이 일정과 따로다) */
+  status: (reminders = false) => invoke<AppleAccess>("apple_cal_status", { reminders }),
   /** 시스템 권한 창. 사용자가 '연결'을 켤 때만 */
-  request: () => invoke<AppleAccess>("apple_cal_request"),
-  calendars: () => invoke<AppleCalendar[]>("apple_cal_calendars"),
+  request: (reminders = false) => invoke<AppleAccess>("apple_cal_request", { reminders }),
+  calendars: (reminders = false) => invoke<AppleCalendar[]>("apple_cal_calendars", { reminders }),
   events: (from: number, to: number, ids: string[]) => invoke<RawEvent[]>("apple_cal_events", { from, to, ids }),
   add: (cal: string | null, fields: Fields) => invoke<RawEvent>("apple_cal_add", { cal, fields }),
   update: (id: string, start: number, span: Span, fields: Fields) => invoke<RawEvent>("apple_cal_update", { id, start, span, fields }),
@@ -104,7 +107,7 @@ export async function saveAppleCalSettings(on: boolean, ids: string[]): Promise<
 
 const pad = (n: number) => String(n).padStart(2, "0");
 /** 이 기기 시간대의 날짜·시각 글(자체 일정과 같은 꼴) */
-function local(ms: number, dateOnly: boolean): string {
+export function local(ms: number, dateOnly: boolean): string {
   const d = new Date(ms);
   const day = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   return dateOnly ? day : `${day}T${pad(d.getHours())}:${pad(d.getMinutes())}:00`;
@@ -124,6 +127,15 @@ export function rememberApple(events: AppleEvent[]): void {
   for (const e of events) seen.set(e.sid, e);
 }
 
+/**
+ * 도구 결과에 싣는 남의 글(제목·캘린더·목록 이름·메모)을 한 줄로: 줄바꿈·제어 문자는 빈칸. 공유 캘린더·초대 일정의 글이 줄을
+ * 꾸며 지시처럼 보이지 않게(보안 검토). quoted 면 따옴표 안에 넣을 글이라 " 를 ' 로
+ */
+export function oneLine(s: string, quoted = false): string {
+  const t = s.replace(/[\s\u0000-\u001f\u007f\u2028\u2029]+/g, " ").trim();
+  return quoted ? t.replace(/"/g, "'") : t;
+}
+
 /** Rust 가 준 일정 → 카드·도구 꼴. 종일 일정의 끝은 마지막 날 23:59:59 라 그날로 */
 export function toAppleEvent(e: RawEvent, cals: Map<string, AppleCalendar>, i: number): AppleEvent {
   const cal = cals.get(e.cal);
@@ -132,13 +144,13 @@ export function toAppleEvent(e: RawEvent, cals: Map<string, AppleCalendar>, i: n
   return {
     id: -(i + 1),
     // 한 줄로(줄바꿈·제어 문자는 빈칸) — 남이 보낸 초대 일정 제목이 도구 결과 안에서 줄을 꾸며 지시처럼 보이지 않게
-    title: e.title.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").trim() || "(제목 없음)",
+    title: oneLine(e.title) || "(제목 없음)",
     start_at: start,
     end_at: e.all_day ? (end === start ? null : end) : end,
     notes: e.notes || null,
     all_day: e.all_day,
     created_at: "",
-    cal: cal?.title ?? "",
+    cal: oneLine(cal?.title ?? ""),
     color: cal?.color ?? "",
     recurring: e.recurring,
     invited: e.invited,
@@ -182,7 +194,7 @@ export async function withAppleEvents<T extends ScheduleEvent>(own: T[], range: 
 export function appleLineTail(e: ScheduleEvent | AppleEvent): string {
   if (!("cal" in e)) return "";
   const tags = [e.cal && `[${e.cal}]`, e.recurring && "반복", e.invited && "초대받음"].filter(Boolean).join(" ");
-  const memo = e.notes && !e.invited ? `\n  메모: "${e.notes.replace(/[\s\u0000-\u001f\u007f\u2028\u2029]+/g, " ").trim()}"` : "";
+  const memo = e.notes && !e.invited ? `\n  메모: "${oneLine(e.notes, true)}"` : "";
   return `${tags ? ` ${tags}` : ""} | id=${e.sid}${memo}`;
 }
 

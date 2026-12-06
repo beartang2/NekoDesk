@@ -44,6 +44,7 @@ import { CatStatusPanel } from "./components/CatStatusPanel";
 import { RightPanel, DrawingPadCard, parseEventDate } from "./components/RightPanel";
 import { MENU_GROUPS, MenuModal, type MenuAt, type MenuGroup, type SystemTab } from "./components/MenuModal";
 import { openNekoPanel } from "./neko/panel";
+import { watchImageLoads } from "./lib/imageStick";
 import { WALK_HREF, openWalkLog, useWalkLogPage } from "./neko/walkLogOpen";
 import { CommandPalette, type Command } from "./components/CommandPalette";
 import { useDrawingGame } from "./hooks/useDrawingGame";
@@ -779,6 +780,14 @@ function ChatMessages({
   const handleScroll = useCallback(() => {
     if (containerRef.current) lastTop.current = containerRef.current.scrollTop;
     showBtn.current(distanceFromBottom() > BOTTOM_SLACK);
+  }, []);
+
+  // 그림이 늦게 불려 목록이 길어져도 자리를 지킨다: 따라가는 중이면 바닥에 머물고, 위로 올려 읽는 중이면 보던 글이 제자리에(lib/imageStick).
+  // 예전엔 세션을 열 때 바닥으로 내린 뒤 그림이 불려, 그림 높이만큼 위(중간)에서 열렸다
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    return watchImageLoads(el, { following: () => !isUserScrolledUp.current, toBottom: () => bottomRef.current?.scrollIntoView({ behavior: "auto" }) });
   }, []);
 
   // 메시지 변경 시 따라가는 중이면 바닥으로.

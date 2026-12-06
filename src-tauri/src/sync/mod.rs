@@ -119,8 +119,9 @@ const TABLES: &[Table] = &[
     Table { coll: "msg", table: "conversation_messages", key: "id", natural: false, cols: &["session_id", "role", "content", "created_at", "attachments", "meta"], maxed: &[] },
     // 기억: 쓴 때·잊은 때(ms)는 큰 쪽을 남긴다 — 잊음 = 잊은 때가 쓴 때보다 나중(db::memories), 어느 순서로 받아도 같은 값
     Table { coll: "memory", table: "memories", key: "id", natural: false, cols: &["kind", "content", "created_at", "used_ms", "forgot_ms"], maxed: &["used_ms", "forgot_ms"] },
-    Table { coll: "todo", table: "todos", key: "id", natural: false, cols: &["content", "status", "priority", "due_at", "created_at", "completed_at"], maxed: &[] },
-    Table { coll: "event", table: "events", key: "id", natural: false, cols: &["title", "start_at", "end_at", "notes", "all_day", "created_at"], maxed: &[] },
+    // moved_to·moved_at: 애플 캘린더로 옮긴 표시(마이그레이션 23) — 폰도 숨긴다
+    Table { coll: "todo", table: "todos", key: "id", natural: false, cols: &["content", "status", "priority", "due_at", "created_at", "completed_at", "moved_to", "moved_at"], maxed: &[] },
+    Table { coll: "event", table: "events", key: "id", natural: false, cols: &["title", "start_at", "end_at", "notes", "all_day", "created_at", "moved_to", "moved_at"], maxed: &[] },
 ];
 
 fn table(coll: &str) -> Option<&'static Table> {

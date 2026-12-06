@@ -58,6 +58,8 @@ mod perm_ios;
 mod shelf;
 // 기기 간 동기화(docs/neko-sync.md). 기본은 꺼져 있다
 mod sync;
+// 오피스 문서 읽기·고치기(docs/neko-office-docs.md). 맥·폰 같은 코드
+mod office;
 // 통합 테스트(tests/mcp_stdio.rs)가 실제 프로세스를 띄워 확인하므로 공개한다.
 #[cfg(desktop)]
 pub mod mcp;
@@ -1144,6 +1146,19 @@ mod commands {
     ) -> Result<Vec<crate::db::conversations::DayLine>, AppError> {
         let conn = db.0.lock()?;
         crate::db::conversations::between(&conn, &from, &to, max.min(1000))
+    }
+
+    /// 대화 검색: 세션을 가리지 않고 낱말로 찾아 맞은 곳 둘레의 조각을 준다(사용자의 검색 칸, 네코의 대화 찾기 도구 —
+    /// db::conversations::search). 검색어·결과는 로그에 남기지 않는다
+    #[tauri::command(async)]
+    pub fn conversation_search(
+        db: State<'_, DbState>,
+        query: String,
+        limit: Option<usize>,
+    ) -> Result<Vec<crate::db::conversations::SearchHit>, AppError> {
+        let terms = crate::db::conversations::search_terms(&query);
+        let conn = db.0.lock()?;
+        crate::db::conversations::search(&conn, &terms, limit.unwrap_or(30).min(100))
     }
 
     #[tauri::command(async)]
@@ -2510,6 +2525,7 @@ pub fn run() {
             commands::conversation_save,
             commands::conversation_load,
             commands::conversation_between,
+            commands::conversation_search,
             commands::conversation_delete,
             commands::conversation_prune,
             sync::run::sync_status,
@@ -2543,6 +2559,19 @@ pub fn run() {
             apple_cal::apple_cal_update,
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             apple_cal::apple_cal_remove,
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            apple_cal::apple_rem_list,
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            apple_cal::apple_rem_add,
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            apple_cal::apple_rem_update,
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            apple_cal::apple_rem_remove,
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            apple_cal::apple_cal_ensure,
+            apple_cal::apple_move_mark,
+            apple_cal::apple_move_unmark,
+            apple_cal::apple_moved,
             #[cfg(target_os = "ios")]
             sync::run::sync_pair_linked,
             sync::run::session_list,
@@ -2600,6 +2629,15 @@ pub fn run() {
             commands::viewer_item,
             #[cfg(desktop)]
             commands::save_download,
+            // 오피스 문서(docs/neko-office-docs.md): 맥·폰
+            office::commands::doc_attach,
+            office::commands::doc_text,
+            office::commands::doc_has,
+            office::commands::doc_base64,
+            #[cfg(desktop)]
+            office::commands::doc_path,
+            #[cfg(desktop)]
+            office::commands::doc_save_download,
             #[cfg(desktop)]
             commands::reveal_in_finder,
             #[cfg(desktop)]

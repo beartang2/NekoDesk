@@ -14,6 +14,7 @@ import { aloneStep, loadAlone, makeUp, saveAlone, shouldSulk, soloGain, soloWait
 import { useNekoNeeds } from "./director/needsStore";
 import { createScheduler, realClock, type Scheduler } from "./director/scheduler";
 import { onNekoSignal, useNekoApp, useNekoSessions } from "./director/stores";
+import { shownSession } from "./director/shown";
 import { noteLabel } from "./selfState";
 import { setActController } from "./nekoAct";
 import type { DirectorInput } from "./director/types";
@@ -25,7 +26,8 @@ import { skyAt } from "./weatherWindowDraw";
 /**
  * 감독을 앱에 연결한다(설계 docs/neko-p2-director.md). 예전 useNekoBridge 와 App 의 displayEmotion·상자·졸림 타이머를 대신한다.
  *
- * - 입력: 활성 세션의 네코 상태(useNekoSessions) + 앱 상황(useNekoApp) + 배고픔·놀이 + 상자
+ * - 입력: 보여 줄 세션의 네코 상태(useNekoSessions) + 앱 상황(useNekoApp) + 배고픔·놀이 + 상자.
+ *   보여 줄 세션은 보고 있는 세션이 아니라 '일하는 중인 세션'을 따른다(director/shown) — 다른 대화로 넘어가도 뒤에서 도는 답의 행동이 이어진다
  * - 스토어는 selector 훅 대신 subscribe 로만 본다(신호가 와도 App 이 다시 그려지지 않게)
  * - 계획은 deriveNeko, 적용은 스케줄러
  */
@@ -64,6 +66,9 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
   const onWandBiteRef = useRef(onWandBite);
   onWandBiteRef.current = onWandBite;
   const activeRef = useRef(activeId);
+  /** 지금 보여 주는 세션(director/shown). 보고 있는 세션이 쉬는 중이면 뒤에서 일하는 세션이다 */
+  const shownRef = useRef(activeId);
+  const shownFnRef = useRef<() => string>(() => activeId);
   const needsRef = useRef(needs);
   needsRef.current = needs;
   const schRef = useRef<Scheduler | null>(null);
@@ -99,6 +104,11 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
     let playedAt = -Infinity;
     let feeling: NekoFeeling | null = null;
 
+    // 보여 줄 세션을 다시 고른다(계획을 낼 때마다 — 결과 표정이 끝난 뒤 보고 있는 세션으로 돌아오는 것도 여기서)
+    /** 방금 스토어가 바뀌며 보여 줄 세션에서 물러난 세션(스토어 구독이 신호 구독보다 먼저 불린다) */
+    let justLeft: string | null = null;
+    const showing = (): string => (shownRef.current = shownSession(activeRef.current, useNekoSessions.getState().sessions, performance.now(), shownRef.current));
+    shownFnRef.current = showing;
     const input = (): DirectorInput => {
       const app = useNekoApp.getState();
       // 다른 기기가 더 최근에 쓰였으면 그 기기의 큰 상태를 따른다(neko/presence). 자면 그 기기가 마지막으로 쓰인 때부터 똑같이
@@ -110,7 +120,7 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
       if (follow === "eat" && since !== null && followMeal?.epoch !== since) followMeal = { epoch: since, since: perfOf(since) };
       const feeding = follow === "eat" && followMeal ? (app.feeding ?? { since: followMeal.since }) : app.feeding;
       return {
-        session: useNekoSessions.getState().get(activeRef.current),
+        session: useNekoSessions.getState().get(showing()),
         feeding, fedAt: app.fedAt, playCue: app.playCue, game: app.game,
         needs: needsRef.current, lastActiveAt, outside: app.outside, box, hidden: app.screenHidden, writing: app.writing > 0, chosen: app.chosen,
         sulk: sulk && { since: sulk.since, where: sulk.where },
@@ -126,7 +136,7 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
     };
     const syncBox = () => {
       const app = useNekoApp.getState();
-      const s = useNekoSessions.getState().get(activeRef.current);
+      const s = useNekoSessions.getState().get(showing());
       const now = performance.now();
       // 네코가 직접 고른 활동(neko.act)을 하는 동안은 혼자 놀기를 새로 안 고른다
       const resting = (s.phase === "idle" || s.phase === "result") && !app.feeding && !app.game && !app.writing && !(app.chosen && now < app.chosen.until)
@@ -209,9 +219,14 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
     };
 
     const offs = [
+      // 어느 세션이 바뀌어도 본다 — 뒤에서 도는 세션이 보여 줄 세션일 수 있다(신호가 올 때만 바뀌는 스토어라 잦지 않다)
       useNekoSessions.subscribe((s, p) => {
-        const id = activeRef.current;
-        if (s.sessions[id] !== p.sessions[id]) { syncBox(); sch.update(); }
+        if (s.sessions === p.sessions) return;
+        const before = shownRef.current;
+        syncBox();
+        sch.update();
+        // 이 바뀜으로 보여 줄 세션에서 물러난 세션(막 끝났다): 바로 뒤에 오는 그 신호의 끝 반응은 재생한다(아래 onNekoSignal)
+        justLeft = shownRef.current !== before ? before : null;
       }),
       useNekoApp.subscribe((s, p) => {
         if (p.feeding && !s.feeding) sch.react([{ type: "react", kind: "cheer", gate: "result" }]); // 다 먹었다
@@ -228,13 +243,17 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
       }),
       onNekoSignal((id, reactions, signal) => {
         if (signal.type === "run_start") useNekoNeeds.getState().messaged(); // 사용자가 보냈다 → 애정
-        if (id === activeRef.current) {
+        // 보여 주는 세션의 신호면 그 반응을(뒤에서 도는 세션이어도 — 끝나면 결과 반응까지 지금처럼). 방금까지 보여 주던 세션이 이 신호로
+        // 끝나 보여 줄 세션이 바뀌어도 그 끝 반응은 재생한다
+        const left = justLeft;
+        justLeft = null;
+        if (id === showing() || id === left) {
           if (reactions.length) sch.react(reactions);
           return;
         }
-        // 뒤에서 돌던 다른 세션이 끝남: 지금 쉬는 중이면 귀 쫑긋 + 꼬리 세우기로 알린다
+        // 보여 주지 않던 다른 세션이 끝남(여럿이 같이 돌 때): 지금 쉬는 중이면 귀 쫑긋 + 꼬리 세우기로 알린다
         if (signal.type === "done") {
-          const a = useNekoSessions.getState().get(activeRef.current).phase;
+          const a = useNekoSessions.getState().get(shownRef.current).phase;
           if (a === "idle" || a === "result") sch.react([{ type: "react", kind: "greet" }]);
         }
       }),
@@ -338,11 +357,15 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
     };
   }, [ctrl]);
 
-  // 세션 전환: 머무름·쌓인 반응을 버리고 바로 새 세션의 계획
+  // 세션 전환: 보여 줄 세션이 바뀌면 머무름·쌓인 반응을 버리고 바로 새 세션의 계획. 그대로면(뒤에서 일하는 세션을 계속 보여 준다 —
+  // 답하는 대화에서 다른 대화로 넘어온 경우) 하던 행동을 끊지 않는다
   useEffect(() => {
     if (activeRef.current === activeId) return;
+    const before = shownRef.current;
     activeRef.current = activeId;
+    const after = shownFnRef.current();
     syncBoxRef.current();
-    schRef.current?.resetSession();
+    if (after !== before) schRef.current?.resetSession();
+    else schRef.current?.update();
   }, [activeId]);
 }

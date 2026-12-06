@@ -1,4 +1,5 @@
-//! 애플 캘린더 읽기·쓰기(docs/neko-apple-calendar.md 1~3단계). EventKit 을 맥·폰 같은 코드로 부른다.
+//! 애플 캘린더·미리 알림 읽기·쓰기(docs/neko-apple-calendar.md 1~4단계). EventKit 을 맥·폰 같은 코드로 부른다.
+//! 미리 알림(4단계)은 같은 배관: 고른 목록만, 추가·완료·되돌리기는 확인 없이, 고치기·지우기는 확인 뒤에만.
 //! 쓰기: 추가는 확인 없이, 고치기·지우기는 화면 쪽 확인 창을 거친 뒤에만 불린다(agent-loop). 여기서는 초대받은 일정·읽기 전용
 //! 캘린더를 거절하고, 반복 일정은 기본 그 회차만 바꾼다.
 //! 고른 캘린더만 읽고, 일정 내용은 로그·동기화 서버로 보내지 않는다. 권한은 화면에서 '연결'을 켤 때만 묻는다
@@ -41,6 +42,8 @@ pub struct Event {
     pub recurring: bool,
     /// 주최자가 내가 아닌 초대받은 일정(고치거나 지우지 않는다 — 2단계)
     pub invited: bool,
+    /// 장소. 네코에게는 안 보낸다 — 옮긴 일정을 되돌릴 때 사용자가 고쳤는지 견주는 데만 쓴다(5단계)
+    pub location: String,
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,6 +106,12 @@ pub trait Store {
     fn add(&self, cal: Option<&str>, f: &Fields) -> Result<Event, String>;
     fn update(&self, id: &str, start: i64, span: Span, f: &Fields) -> Result<Event, String>;
     fn remove(&self, id: &str, start: i64, span: Span) -> Result<(), String>;
+}
+
+/// 옮기기(5단계)가 쓸 '네코' 캘린더·목록: 같은 이름의 쓸 수 있는 것이 있으면 그것, 없으면 iCloud(없으면 이 기기)에 만든다
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub fn ensure_calendar(title: &str, reminders: bool) -> Result<String, String> {
+    EventKit.ensure(title, reminders)
 }
 
 const TITLE_MAX: usize = 200;
@@ -174,6 +183,112 @@ pub fn remove_event(store: &impl Store, id: &str, start: i64, span: Span) -> Res
     store.remove(id, start, if ev.recurring { span } else { Span::This })
 }
 
+// ── 미리 알림(4단계) ──────────────────────────────────────────────────────────────────────
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Reminder {
+    pub id: String,
+    /// 목록 id
+    pub list: String,
+    pub title: String,
+    pub notes: String,
+    /// 마감(ms). 없으면 None
+    pub due: Option<i64>,
+    /// 마감이 날짜만(시각 없음)
+    pub due_all_day: bool,
+    pub done: bool,
+    pub done_at: Option<i64>,
+}
+
+/// 바꿀 칸(비운 칸은 그대로). `clear_due` 면 마감을 지운다
+#[derive(Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct RemFields {
+    pub title: Option<String>,
+    pub notes: Option<String>,
+    pub due: Option<i64>,
+    pub due_all_day: Option<bool>,
+    #[serde(default)]
+    pub clear_due: bool,
+    pub done: Option<bool>,
+}
+
+pub trait Reminders {
+    fn access(&self) -> Access;
+    fn lists(&self) -> Vec<Calendar>;
+    /// 그 목록들의 열린 미리 알림과, `done_since` 가 있으면 그 뒤에 끝낸 것
+    fn reminders(&self, lists: &[String], done_since: Option<i64>) -> Vec<Reminder>;
+    fn find(&self, id: &str) -> Option<(Reminder, bool)>;
+    fn add(&self, list: Option<&str>, f: &RemFields) -> Result<Reminder, String>;
+    fn update(&self, id: &str, f: &RemFields) -> Result<Reminder, String>;
+    fn remove(&self, id: &str) -> Result<(), String>;
+}
+
+fn need_rem(store: &impl Reminders) -> Result<(), String> {
+    if store.access() == Access::Full { Ok(()) } else { Err("미리 알림 권한이 없어. 설정 › 연동 › 미리 알림에서 연결해 줘.".into()) }
+}
+
+fn clip_rem(mut f: RemFields) -> Result<RemFields, String> {
+    if let Some(t) = &f.title {
+        if t.trim().is_empty() || t.chars().count() > TITLE_MAX {
+            return Err(format!("내용은 1~{TITLE_MAX}자여야 해."));
+        }
+    }
+    f.notes = f.notes.map(|n| n.trim().chars().take(NOTES_MAX).collect());
+    Ok(f)
+}
+
+/// 고른 목록의 미리 알림: 고른 것이 없으면 없음, 메모 300자, 열린 것은 마감 순(없는 것은 뒤), 끝낸 것은 최근 순, 200개까지
+pub fn read_reminders(store: &impl Reminders, picked: &[String], done_since: Option<i64>) -> Vec<Reminder> {
+    if picked.is_empty() || store.access() != Access::Full {
+        return Vec::new();
+    }
+    let lists: Vec<String> = store.lists().into_iter().map(|c| c.id).filter(|id| picked.contains(id)).collect();
+    if lists.is_empty() {
+        return Vec::new();
+    }
+    let mut out = store.reminders(&lists, done_since);
+    out.retain(|r| lists.contains(&r.list) && (!r.done || done_since.is_some_and(|s| r.done_at.unwrap_or(0) >= s)));
+    for r in &mut out {
+        r.notes = r.notes.trim().chars().take(NOTES_MAX).collect();
+    }
+    out.sort_by_key(|r| (r.done, if r.done { -r.done_at.unwrap_or(0) } else { r.due.unwrap_or(i64::MAX) }));
+    out.truncate(EVENTS_MAX);
+    out
+}
+
+pub fn add_reminder(store: &impl Reminders, list: Option<&str>, f: &RemFields) -> Result<Reminder, String> {
+    need_rem(store)?;
+    if f.title.as_deref().map_or(true, |t| t.trim().is_empty()) {
+        return Err("내용이 없어.".into());
+    }
+    if let Some(id) = list {
+        if !store.lists().iter().any(|c| c.id == id && c.writable) {
+            return Err("그 목록엔 넣을 수 없어(읽기 전용이거나 없어졌어).".into());
+        }
+    }
+    store.add(list, &clip_rem(f.clone())?)
+}
+
+/// 고치기·완료·되돌리기·지우기 앞: 있고 쓸 수 있는 목록인가
+fn writable_reminder(store: &impl Reminders, id: &str) -> Result<Reminder, String> {
+    need_rem(store)?;
+    let (r, writable) = store.find(id).ok_or("그 미리 알림을 못 찾았어 — 지워졌을 수 있어. 할 일을 다시 읽어 줘.")?;
+    if !writable {
+        return Err("읽기 전용 목록이라 바꿀 수 없어.".into());
+    }
+    Ok(r)
+}
+
+pub fn update_reminder(store: &impl Reminders, id: &str, f: &RemFields) -> Result<Reminder, String> {
+    writable_reminder(store, id)?;
+    store.update(id, &clip_rem(f.clone())?)
+}
+
+pub fn remove_reminder(store: &impl Reminders, id: &str) -> Result<(), String> {
+    writable_reminder(store, id)?;
+    store.remove(id)
+}
+
 /// 고른 캘린더의 일정. 고른 것이 없으면 빈 목록(전부가 아니다), 이제 없는 캘린더 id 는 건너뛴다. 메모는 앞 300자,
 /// 시작 순, 200건까지
 pub fn read(store: &impl Store, from: i64, to: i64, picked: &[String]) -> Vec<Event> {
@@ -199,7 +314,7 @@ pub use ek::EventKit;
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod ek {
-    use super::{Access, Calendar, Event, Fields, Found, Span, Store};
+    use super::{Access, Calendar, Event, Fields, Found, RemFields, Reminder, Reminders, Span, Store};
     use block2::RcBlock;
     use objc2::encode::{Encode, Encoding, RefEncode};
     use objc2::msg_send;
@@ -230,8 +345,9 @@ mod ek {
         fn CGColorGetComponents(c: CgColor) -> *const f64;
     }
 
-    /// EKEntityTypeEvent
+    /// EKEntityTypeEvent·EKEntityTypeReminder
     const EVENT: usize = 0;
+    const REMINDER: usize = 1;
 
     /// 앱이 끝날 때까지 쓰는 EventKit 저장소 하나(변경 알림도 이걸로 받는다). 부르는 쪽은 `LOCK` 을 잡고 쓴다
     static STORE: OnceLock<usize> = OnceLock::new();
@@ -327,6 +443,7 @@ mod ek {
             notes: text(msg_send![e, notes]),
             recurring: recurring.as_bool(),
             invited: !mine.as_bool(),
+            location: text(msg_send![e, location]),
         }
     }
 
@@ -376,6 +493,268 @@ mod ek {
 
     pub struct EventKit;
 
+    unsafe fn list_of(arr: *mut AnyObject) -> Vec<Calendar> {
+        let mut out = Vec::new();
+        each(arr, |c| {
+            let source: *mut AnyObject = msg_send![c, source];
+            let writable: Bool = msg_send![c, allowsContentModifications];
+            let color: CgColor = msg_send![c, CGColor];
+            out.push(Calendar {
+                id: text(msg_send![c, calendarIdentifier]),
+                title: text(msg_send![c, title]),
+                color: hex(color),
+                account: if source.is_null() { String::new() } else { text(msg_send![source, title]) },
+                writable: writable.as_bool(),
+            });
+        });
+        out
+    }
+
+    /// NSDateComponents → ms(이 기기 달력). 시각 칸이 없으면 날짜만
+    unsafe fn comps_ms(comps: *mut AnyObject) -> (Option<i64>, bool) {
+        if comps.is_null() {
+            return (None, false);
+        }
+        let Some(cal_cls) = AnyClass::get(c"NSCalendar") else { return (None, false) };
+        let cal: *mut AnyObject = msg_send![cal_cls, currentCalendar];
+        let d: *mut AnyObject = msg_send![cal, dateFromComponents: comps];
+        let hour: isize = msg_send![comps, hour];
+        if d.is_null() { (None, false) } else { (Some(ms(d)), hour == isize::MAX) } // NSDateComponentUndefined
+    }
+
+    /// ms → NSDateComponents(날짜만이면 년·월·일, 아니면 시·분까지)
+    unsafe fn ms_comps(v: i64, all_day: bool) -> *mut AnyObject {
+        let Some(cal_cls) = AnyClass::get(c"NSCalendar") else { return std::ptr::null_mut() };
+        let cal: *mut AnyObject = msg_send![cal_cls, currentCalendar];
+        // NSCalendarUnitYear 4 · Month 8 · Day 16 · Hour 32 · Minute 64
+        let units: usize = if all_day { 4 | 8 | 16 } else { 4 | 8 | 16 | 32 | 64 };
+        msg_send![cal, components: units, fromDate: date(v)]
+    }
+
+    unsafe fn reminder_of(r: *mut AnyObject) -> Reminder {
+        let cal: *mut AnyObject = msg_send![r, calendar];
+        let done: Bool = msg_send![r, isCompleted];
+        let (due, due_all_day) = comps_ms(msg_send![r, dueDateComponents]);
+        let done_at: *mut AnyObject = msg_send![r, completionDate];
+        Reminder {
+            id: text(msg_send![r, calendarItemIdentifier]),
+            list: if cal.is_null() { String::new() } else { text(msg_send![cal, calendarIdentifier]) },
+            title: text(msg_send![r, title]),
+            notes: text(msg_send![r, notes]),
+            due,
+            due_all_day,
+            done: done.as_bool(),
+            done_at: if done_at.is_null() { None } else { Some(ms(done_at)) },
+        }
+    }
+
+    unsafe fn apply_rem(r: *mut AnyObject, f: &RemFields) {
+        if let Some(t) = &f.title {
+            let _: () = msg_send![r, setTitle: ns(t)];
+        }
+        if let Some(n) = &f.notes {
+            let _: () = msg_send![r, setNotes: if n.is_empty() { std::ptr::null_mut::<AnyObject>() } else { ns(n) }];
+        }
+        if f.clear_due {
+            let _: () = msg_send![r, setDueDateComponents: std::ptr::null_mut::<AnyObject>()];
+        } else if let Some(v) = f.due {
+            let _: () = msg_send![r, setDueDateComponents: ms_comps(v, f.due_all_day.unwrap_or(false))];
+        }
+        if let Some(d) = f.done {
+            let _: () = msg_send![r, setCompleted: Bool::new(d)];
+        }
+    }
+
+    /// fetchRemindersMatchingPredicate 는 결과를 블록으로 준다 — 받을 때까지 기다린다
+    unsafe fn fetch(s: *mut AnyObject, pred: *mut AnyObject) -> Vec<Reminder> {
+        if pred.is_null() {
+            return Vec::new();
+        }
+        let (tx, rx) = mpsc::channel::<Vec<Reminder>>();
+        let block = RcBlock::new(move |arr: *mut AnyObject| {
+            let mut out = Vec::new();
+            each(arr, |r| out.push(reminder_of(r)));
+            let _ = tx.send(out);
+        });
+        let _: *mut AnyObject = msg_send![s, fetchRemindersMatchingPredicate: pred, completion: &*block];
+        rx.recv_timeout(Duration::from_secs(20)).unwrap_or_default()
+    }
+
+    unsafe fn rem_lists(s: *mut AnyObject, ids: &[String]) -> *mut AnyObject {
+        let Some(list_cls) = AnyClass::get(c"NSMutableArray") else { return std::ptr::null_mut() };
+        let picked: *mut AnyObject = msg_send![list_cls, array];
+        let all: *mut AnyObject = msg_send![s, calendarsForEntityType: REMINDER];
+        each(all, |c| {
+            if ids.contains(&text(msg_send![c, calendarIdentifier])) {
+                let _: () = msg_send![picked, addObject: c];
+            }
+        });
+        picked
+    }
+
+    impl EventKit {
+        /// 그 이름의 쓸 수 있는 캘린더(reminders 면 목록) id. 없으면 iCloud 원본(없으면 기본 캘린더의 원본)에 만든다
+        pub fn ensure(&self, title: &str, reminders: bool) -> Result<String, String> {
+            let kind = if reminders { REMINDER } else { EVENT };
+            let _g = LOCK.lock();
+            autoreleasepool(|_| unsafe {
+                let s = store().ok_or("EventKit 을 못 열었어.")?;
+                let mut found = String::new();
+                each(msg_send![s, calendarsForEntityType: kind], |c| {
+                    let writable: Bool = msg_send![c, allowsContentModifications];
+                    if found.is_empty() && writable.as_bool() && text(msg_send![c, title]) == title {
+                        found = text(msg_send![c, calendarIdentifier]);
+                    }
+                });
+                if !found.is_empty() {
+                    return Ok(found);
+                }
+                // 원본: iCloud(CalDAV, 이름 iCloud) → 기본 캘린더의 원본
+                let mut source: *mut AnyObject = std::ptr::null_mut();
+                each(msg_send![s, sources], |src| {
+                    let ty: isize = msg_send![src, sourceType];
+                    if source.is_null() && ty == 2 && text(msg_send![src, title]) == "iCloud" {
+                        source = src;
+                    }
+                });
+                if source.is_null() {
+                    let def: *mut AnyObject = if reminders { msg_send![s, defaultCalendarForNewReminders] } else { msg_send![s, defaultCalendarForNewEvents] };
+                    if !def.is_null() {
+                        source = msg_send![def, source];
+                    }
+                }
+                if source.is_null() {
+                    return Err("캘린더를 만들 곳(계정)이 없어.".into());
+                }
+                let cal: *mut AnyObject = msg_send![AnyClass::get(c"EKCalendar").ok_or("EventKit 이 없어.")?, calendarForEntityType: kind, eventStore: s];
+                let _: () = msg_send![cal, setTitle: ns(title)];
+                let _: () = msg_send![cal, setSource: source];
+                let mut err: *mut AnyObject = std::ptr::null_mut();
+                let ok: Bool = msg_send![s, saveCalendar: cal, commit: Bool::YES, error: &mut err];
+                if ok.as_bool() { Ok(text(msg_send![cal, calendarIdentifier])) } else { Err(err_text(err, "캘린더를 만들지 못했어.")) }
+            })
+        }
+
+        /// 미리 알림 전체 접근을 묻는다(일정과 따로)
+        pub fn request_reminders(&self) -> Access {
+            let (tx, rx) = mpsc::channel::<()>();
+            {
+                let _g = LOCK.lock();
+                unsafe {
+                    let Some(s) = store() else { return Access::Denied };
+                    let block = RcBlock::new(move |_granted: Bool, _err: *mut AnyObject| {
+                        let _ = tx.send(());
+                    });
+                    let full: Bool = msg_send![s, respondsToSelector: sel!(requestFullAccessToRemindersWithCompletion:)];
+                    if full.as_bool() {
+                        let _: () = msg_send![s, requestFullAccessToRemindersWithCompletion: &*block];
+                    } else {
+                        let _: () = msg_send![s, requestAccessToEntityType: REMINDER, completion: &*block];
+                    }
+                }
+            }
+            let _ = rx.recv_timeout(Duration::from_secs(600));
+            Reminders::access(self)
+        }
+    }
+
+    impl Reminders for EventKit {
+        fn access(&self) -> Access {
+            let Some(cls) = AnyClass::get(c"EKEventStore") else { return Access::Denied };
+            let status: isize = unsafe { msg_send![cls, authorizationStatusForEntityType: REMINDER] };
+            Access::of(status)
+        }
+
+        fn lists(&self) -> Vec<Calendar> {
+            let _g = LOCK.lock();
+            autoreleasepool(|_| unsafe {
+                let Some(s) = store() else { return Vec::new() };
+                list_of(msg_send![s, calendarsForEntityType: REMINDER])
+            })
+        }
+
+        fn reminders(&self, lists: &[String], done_since: Option<i64>) -> Vec<Reminder> {
+            let _g = LOCK.lock();
+            autoreleasepool(|_| unsafe {
+                let Some(s) = store() else { return Vec::new() };
+                let cals = rem_lists(s, lists);
+                let n: usize = if cals.is_null() { 0 } else { msg_send![cals, count] };
+                if n == 0 {
+                    return Vec::new();
+                }
+                let none = std::ptr::null_mut::<AnyObject>();
+                let mut out = fetch(s, msg_send![s, predicateForIncompleteRemindersWithDueDateStarting: none, ending: none, calendars: cals]);
+                if let Some(since) = done_since {
+                    out.extend(fetch(s, msg_send![s, predicateForCompletedRemindersWithCompletionDateStarting: date(since), ending: none, calendars: cals]));
+                }
+                out
+            })
+        }
+
+        fn find(&self, id: &str) -> Option<(Reminder, bool)> {
+            let _g = LOCK.lock();
+            autoreleasepool(|_| unsafe {
+                let s = store()?;
+                let r: *mut AnyObject = msg_send![s, calendarItemWithIdentifier: ns(id)];
+                if r.is_null() {
+                    return None;
+                }
+                let cal: *mut AnyObject = msg_send![r, calendar];
+                let writable: Bool = if cal.is_null() { Bool::NO } else { msg_send![cal, allowsContentModifications] };
+                Some((reminder_of(r), writable.as_bool()))
+            })
+        }
+
+        fn add(&self, list: Option<&str>, f: &RemFields) -> Result<Reminder, String> {
+            let _g = LOCK.lock();
+            autoreleasepool(|_| unsafe {
+                let s = store().ok_or("EventKit 을 못 열었어.")?;
+                let target: *mut AnyObject = match list {
+                    Some(id) => msg_send![s, calendarWithIdentifier: ns(id)],
+                    None => msg_send![s, defaultCalendarForNewReminders],
+                };
+                if target.is_null() {
+                    return Err("미리 알림을 넣을 목록이 없어.".into());
+                }
+                let r: *mut AnyObject = msg_send![AnyClass::get(c"EKReminder").ok_or("EventKit 이 없어.")?, reminderWithEventStore: s];
+                let _: () = msg_send![r, setCalendar: target];
+                apply_rem(r, f);
+                let mut err: *mut AnyObject = std::ptr::null_mut();
+                let ok: Bool = msg_send![s, saveReminder: r, commit: Bool::YES, error: &mut err];
+                if ok.as_bool() { Ok(reminder_of(r)) } else { Err(err_text(err, "미리 알림을 넣지 못했어.")) }
+            })
+        }
+
+        fn update(&self, id: &str, f: &RemFields) -> Result<Reminder, String> {
+            let _g = LOCK.lock();
+            autoreleasepool(|_| unsafe {
+                let s = store().ok_or("EventKit 을 못 열었어.")?;
+                let r: *mut AnyObject = msg_send![s, calendarItemWithIdentifier: ns(id)];
+                if r.is_null() {
+                    return Err("그 미리 알림을 못 찾았어.".into());
+                }
+                apply_rem(r, f);
+                let mut err: *mut AnyObject = std::ptr::null_mut();
+                let ok: Bool = msg_send![s, saveReminder: r, commit: Bool::YES, error: &mut err];
+                if ok.as_bool() { Ok(reminder_of(r)) } else { Err(err_text(err, "미리 알림을 고치지 못했어.")) }
+            })
+        }
+
+        fn remove(&self, id: &str) -> Result<(), String> {
+            let _g = LOCK.lock();
+            autoreleasepool(|_| unsafe {
+                let s = store().ok_or("EventKit 을 못 열었어.")?;
+                let r: *mut AnyObject = msg_send![s, calendarItemWithIdentifier: ns(id)];
+                if r.is_null() {
+                    return Err("그 미리 알림을 못 찾았어.".into());
+                }
+                let mut err: *mut AnyObject = std::ptr::null_mut();
+                let ok: Bool = msg_send![s, removeReminder: r, commit: Bool::YES, error: &mut err];
+                if ok.as_bool() { Ok(()) } else { Err(err_text(err, "미리 알림을 지우지 못했어.")) }
+            })
+        }
+    }
+
     impl EventKit {
         /// 전체 접근을 묻는다(시스템 창이 뜬다 — 이미 정해졌으면 바로 돌아온다). 사용자가 답할 때까지 기다린다
         pub fn request(&self) -> Access {
@@ -400,7 +779,7 @@ mod ek {
             if asked {
                 let _ = rx.recv_timeout(Duration::from_secs(600));
             }
-            self.access()
+            Store::access(self)
         }
 
         /// 캘린더 내용이 바뀌면(캘린더 앱·다른 기기가 iCloud 로) `on_change` 를 부른다. 한 번만 건다
@@ -434,22 +813,8 @@ mod ek {
         fn calendars(&self) -> Vec<Calendar> {
             let _g = LOCK.lock();
             autoreleasepool(|_| unsafe {
-                let mut out = Vec::new();
-                let Some(s) = store() else { return out };
-                let arr: *mut AnyObject = msg_send![s, calendarsForEntityType: EVENT];
-                each(arr, |c| {
-                    let source: *mut AnyObject = msg_send![c, source];
-                    let writable: Bool = msg_send![c, allowsContentModifications];
-                    let color: CgColor = msg_send![c, CGColor];
-                    out.push(Calendar {
-                        id: text(msg_send![c, calendarIdentifier]),
-                        title: text(msg_send![c, title]),
-                        color: hex(color),
-                        account: if source.is_null() { String::new() } else { text(msg_send![source, title]) },
-                        writable: writable.as_bool(),
-                    });
-                });
-                out
+                let Some(s) = store() else { return Vec::new() };
+                list_of(msg_send![s, calendarsForEntityType: EVENT])
             })
         }
 
@@ -552,15 +917,15 @@ mod ek {
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 #[tauri::command(async)]
-pub fn apple_cal_status() -> Access {
-    EventKit.access()
+pub fn apple_cal_status(reminders: Option<bool>) -> Access {
+    if reminders == Some(true) { Reminders::access(&EventKit) } else { Store::access(&EventKit) }
 }
 
 /// 사용자가 설정에서 '연결'을 켰을 때만 부른다. 시스템 창에 답할 때까지 기다린다
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 #[tauri::command(async)]
-pub fn apple_cal_request(app: tauri::AppHandle) -> Access {
-    let got = EventKit.request();
+pub fn apple_cal_request(app: tauri::AppHandle, reminders: Option<bool>) -> Access {
+    let got = if reminders == Some(true) { EventKit.request_reminders() } else { EventKit.request() };
     if got == Access::Full {
         watch(app);
     }
@@ -569,8 +934,15 @@ pub fn apple_cal_request(app: tauri::AppHandle) -> Access {
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 #[tauri::command(async)]
-pub fn apple_cal_calendars(app: tauri::AppHandle) -> Vec<Calendar> {
-    if EventKit.access() != Access::Full {
+pub fn apple_cal_calendars(app: tauri::AppHandle, reminders: Option<bool>) -> Vec<Calendar> {
+    if reminders == Some(true) {
+        if Reminders::access(&EventKit) != Access::Full {
+            return Vec::new();
+        }
+        watch(app);
+        return EventKit.lists();
+    }
+    if Store::access(&EventKit) != Access::Full {
         return Vec::new();
     }
     watch(app);
@@ -582,10 +954,74 @@ pub fn apple_cal_calendars(app: tauri::AppHandle) -> Vec<Calendar> {
 #[tauri::command(async)]
 pub fn apple_cal_events(app: tauri::AppHandle, from: i64, to: i64, ids: Vec<String>) -> Vec<Event> {
     let got = read(&EventKit, from, to, &ids);
-    if EventKit.access() == Access::Full {
+    if Store::access(&EventKit) == Access::Full {
         watch(app);
     }
     got
+}
+
+/// 옮기기(5단계 — 버튼은 맥에만): '네코' 캘린더(reminders 면 목록) id — 없으면 만든다
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[tauri::command(async)]
+pub fn apple_cal_ensure(title: String, reminders: Option<bool>) -> Result<String, crate::error::AppError> {
+    ensure_calendar(&title, reminders == Some(true)).map_err(crate::error::AppError::msg)
+}
+
+/// 옮긴 줄 적기(kind: event·todo, to: 애플 쪽 id). 이미 옮긴 줄이면 false
+#[tauri::command(async)]
+pub fn apple_move_mark(db: tauri::State<'_, crate::DbState>, kind: String, id: i64, to: String) -> Result<bool, crate::error::AppError> {
+    let kind = crate::db::moved::Kind::parse(&kind).ok_or("kind 는 event·todo")?;
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+    crate::db::moved::mark(&*db.0.lock()?, kind, id, &to, at)
+}
+
+/// 되돌리기: 옮긴 표시를 지운다
+#[tauri::command(async)]
+pub fn apple_move_unmark(db: tauri::State<'_, crate::DbState>, kind: String, id: i64) -> Result<bool, crate::error::AppError> {
+    let kind = crate::db::moved::Kind::parse(&kind).ok_or("kind 는 event·todo")?;
+    crate::db::moved::unmark(&*db.0.lock()?, kind, id)
+}
+
+/// 옮긴 줄(되돌릴 수 있는 30일 안). 30일이 지난 줄은 여기서 지운다
+#[tauri::command(async)]
+pub fn apple_moved(db: tauri::State<'_, crate::DbState>, kind: String) -> Result<Vec<crate::db::moved::Moved>, crate::error::AppError> {
+    let kind = crate::db::moved::Kind::parse(&kind).ok_or("kind 는 event·todo")?;
+    let conn = db.0.lock()?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+    crate::db::moved::prune(&conn, now - 30 * 86_400_000)?;
+    crate::db::moved::list(&conn, kind)
+}
+
+/// 고른 목록(`ids`)의 열린 미리 알림과, `done_since`(ms)가 있으면 그 뒤에 끝낸 것
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[tauri::command(async)]
+pub fn apple_rem_list(app: tauri::AppHandle, ids: Vec<String>, done_since: Option<i64>) -> Vec<Reminder> {
+    let got = read_reminders(&EventKit, &ids, done_since);
+    if Reminders::access(&EventKit) == Access::Full {
+        watch(app);
+    }
+    got
+}
+
+/// 미리 알림 넣기(네코의 todo.add — 확인 없이). `list` 는 설정의 '새 할 일은' 목록(없으면 시스템 기본)
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[tauri::command(async)]
+pub fn apple_rem_add(list: Option<String>, fields: RemFields) -> Result<Reminder, crate::error::AppError> {
+    add_reminder(&EventKit, list.as_deref().filter(|c| !c.is_empty()), &fields).map_err(crate::error::AppError::msg)
+}
+
+/// 완료·되돌리기(확인 없이)와 고치기(확인 뒤에만 — 화면 쪽 게이트). 읽기 전용 목록은 거절
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[tauri::command(async)]
+pub fn apple_rem_update(id: String, fields: RemFields) -> Result<Reminder, crate::error::AppError> {
+    update_reminder(&EventKit, &id, &fields).map_err(crate::error::AppError::msg)
+}
+
+/// 지우기(확인 뒤에만)
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[tauri::command(async)]
+pub fn apple_rem_remove(id: String) -> Result<(), crate::error::AppError> {
+    remove_reminder(&EventKit, &id).map_err(crate::error::AppError::msg)
 }
 
 /// 일정 넣기(네코의 schedule.add — 확인 없이). `cal` 은 설정의 '새 일정은' 캘린더(없으면 시스템 기본)
@@ -664,7 +1100,7 @@ mod tests {
     }
 
     fn ev(cal: &str, title: &str, start: i64, notes: &str) -> Event {
-        Event { id: format!("{cal}-{title}"), cal: cal.into(), title: title.into(), start, end: start + 3_600_000, all_day: false, notes: notes.into(), recurring: false, invited: false }
+        Event { id: format!("{cal}-{title}"), cal: cal.into(), title: title.into(), start, end: start + 3_600_000, all_day: false, notes: notes.into(), recurring: false, invited: false, location: String::new() }
     }
 
     fn fake() -> Fake {
@@ -743,6 +1179,81 @@ mod tests {
         let got = read(&many, 0, i64::MAX / 2, &["home".into()]);
         assert_eq!(got.len(), EVENTS_MAX);
         assert_eq!(got[0].title, "0");
+    }
+
+    struct FakeRem {
+        access: Access,
+        lists: Vec<Calendar>,
+        items: Vec<Reminder>,
+        log: std::cell::RefCell<Vec<String>>,
+    }
+
+    impl Reminders for FakeRem {
+        fn access(&self) -> Access {
+            self.access
+        }
+        fn lists(&self) -> Vec<Calendar> {
+            self.lists.clone()
+        }
+        fn reminders(&self, lists: &[String], done_since: Option<i64>) -> Vec<Reminder> {
+            self.items.iter().filter(|r| lists.contains(&r.list) && (!r.done || done_since.is_some())).cloned().collect()
+        }
+        fn find(&self, id: &str) -> Option<(Reminder, bool)> {
+            let r = self.items.iter().find(|r| r.id == id)?.clone();
+            let w = self.lists.iter().any(|c| c.id == r.list && c.writable);
+            Some((r, w))
+        }
+        fn add(&self, list: Option<&str>, f: &RemFields) -> Result<Reminder, String> {
+            self.log.borrow_mut().push(format!("add {} {:?}", list.unwrap_or("기본"), f.notes.as_deref().map(|n| n.chars().count())));
+            Ok(rem("new", list.unwrap_or("기본"), None, false))
+        }
+        fn update(&self, id: &str, f: &RemFields) -> Result<Reminder, String> {
+            self.log.borrow_mut().push(format!("update {id} done={:?}", f.done));
+            Ok(self.items[0].clone())
+        }
+        fn remove(&self, id: &str) -> Result<(), String> {
+            self.log.borrow_mut().push(format!("remove {id}"));
+            Ok(())
+        }
+    }
+
+    fn rem(id: &str, list: &str, due: Option<i64>, done: bool) -> Reminder {
+        Reminder { id: id.into(), list: list.into(), title: id.into(), notes: String::new(), due, due_all_day: false, done, done_at: done.then_some(500) }
+    }
+
+    fn rems() -> FakeRem {
+        FakeRem {
+            access: Access::Full,
+            lists: vec![cal("todo"), cal("shop"), Calendar { writable: false, ..cal("shared") }],
+            items: vec![rem("late", "todo", Some(9), false), rem("none", "todo", None, false), rem("soon", "todo", Some(1), false), rem("bought", "shop", None, false), rem("did", "todo", None, true), rem("ro", "shared", None, false)],
+            log: Default::default(),
+        }
+    }
+
+    #[test]
+    fn reminders_only_from_picked_lists_due_first() {
+        let r = rems();
+        let open = read_reminders(&r, &["todo".into()], None);
+        assert_eq!(open.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["soon", "late", "none"]);
+        // 끝낸 것은 done_since 를 줄 때만, 열린 것 뒤에
+        let with_done = read_reminders(&r, &["todo".into()], Some(0));
+        assert_eq!(with_done.last().unwrap().id, "did");
+        assert!(read_reminders(&r, &[], None).is_empty());
+        assert!(read_reminders(&FakeRem { access: Access::Denied, ..rems() }, &["todo".into()], None).is_empty());
+    }
+
+    #[test]
+    fn reminder_writes_check_list_and_content() {
+        let r = rems();
+        let f = RemFields { title: Some("우유".into()), notes: Some("메".repeat(400)), ..Default::default() };
+        add_reminder(&r, Some("shop"), &f).unwrap();
+        assert!(add_reminder(&r, Some("shared"), &f).unwrap_err().contains("읽기 전용"));
+        assert!(add_reminder(&r, None, &RemFields { title: Some(" ".into()), ..Default::default() }).is_err());
+        update_reminder(&r, "late", &RemFields { done: Some(true), ..Default::default() }).unwrap();
+        assert!(update_reminder(&r, "ro", &RemFields { done: Some(true), ..Default::default() }).unwrap_err().contains("읽기 전용"));
+        assert!(remove_reminder(&r, "없음").unwrap_err().contains("못 찾았"));
+        remove_reminder(&r, "none").unwrap();
+        assert_eq!(*r.log.borrow(), ["add shop Some(300)", "update late done=Some(true)", "remove none"]);
     }
 
     #[test]
