@@ -30,7 +30,7 @@ import { NekoSlot } from "./neko/NekoSlot";
 import { RoomBackdrop } from "./neko/NekoRoom";
 import { splitMarkdownBlocks } from "./lib/markdownBlocks";
 import { addPictureGift } from "./neko/pictureGift";
-import { addWalkRecord, walkRecord } from "./neko/walkLog";
+import { addWalkRecord, takeWalkOffer, walkBubble, walkChat, walkRecord, WALK_LOG_GATE } from "./neko/walkLog";
 import { useNekoDirector } from "./neko/useNekoDirector";
 import { nekoWrites, useNekoApp } from "./neko/director/stores";
 import { watchWalkIdle } from "./neko/walkWatch";
@@ -46,7 +46,7 @@ import { MenuModal } from "./components/MenuModal";
 import { CommandPalette, type Command } from "./components/CommandPalette";
 import { useDrawingGame } from "./hooks/useDrawingGame";
 import { useWordChainGame, type WordChainResult } from "./hooks/useWordChainGame";
-import { parseOffer, pendingOffer, repliesTo, type WordchainOffer } from "./lib/wordchainOffer";
+import { OFFER_TTL_MS, parseOffer, pendingOffer, repliesTo, type WordchainOffer } from "./lib/wordchainOffer";
 import { useAgentPool, makeInitialMessages, modelSwitches, contextTokensOf, parseMeta, serializeMeta, splitAttachmentSection, WALK_LOG, type QueuedMessage } from "./hooks/useAgentLoop";
 import { useMessageStore } from "./stores/messageStore";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -1687,7 +1687,10 @@ export default function App() {
     // 낱말을 네코의 첫 수로 놓고 판정한다. 다른 말이면 이번 차례에 게임을 시작할 때(game.start·게임 말 알아듣기) 새 낱말 대신 그
     // 낱말로 연다 — 그 차례가 끝나면 대기는 조용히 끝난다(그 뒤엔 사용자 말이 있어 pendingOffer 가 없다)
     const gameIdle = (game.phase === "idle" || game.phase === "done") && (wordChain.phase === "idle" || wordChain.phase === "done");
-    const offer = gameIdle ? pendingOffer(useMessageStore.getState().get(activeId), Date.now()) : null;
+    // 대화에 일지를 안 붙이면(WALK_LOG_GATE) 첫 낱말은 산책 기록에 있다 — 돌아와서 처음 보내는 말 한 번에만(neko/walkLog takeWalkOffer)
+    const offer = gameIdle
+      ? pendingOffer(useMessageStore.getState().get(activeId), Date.now()) ?? (WALK_LOG_GATE.chatless ? await takeWalkOffer(Date.now(), OFFER_TTL_MS) : null)
+      : null;
     offerTurnRef.current = offer;
     if (offer && files.length === 0 && repliesTo(offer, text)) {
       offerTurnRef.current = null;
@@ -2164,19 +2167,25 @@ export default function App() {
       brainRef.current = null;
       const report = await nekoWrites(brain.result); // 일지를 쓰는 동안 타이핑(0.1.28)
       const sid = useSessionStore.getState().activeId;
-      const prompt = report.prompt || undefined;
-      // 끝말잇기 선물이면 첫 낱말을 메시지에 단다 — 사용자가 이어 답하면 그 낱말로 게임이 이어진다(다른 기기도, 동기화되는 meta)
+      // 끝말잇기 선물이면 첫 낱말 — 사용자가 이어 답하면 그 낱말로 게임이 이어진다(대화 메시지 meta 나 산책 기록에 실려 다른 기기도)
       const offer = report.offer ? { ...report.offer, at: Date.now() } : undefined;
-      // 만든 프로그램이면 그 선물 id — 일지 글의 링크가 맥에서 실행 창을 연다(neko/ProgramLink)
-      const program = report.program?.id;
-      useMessageStore.getState().patch(sid, (prev) => [
-        ...prev,
-        { id: crypto.randomUUID(), role: "assistant", content: report.content, prompt, time: clock(), steps: [], isStreaming: false, byApp: WALK_LOG, ...(offer ? { offer } : {}), ...(program ? { program } : {}) },
-      ]);
-      conversationApi.save(sid, "assistant", report.content, undefined, serializeMeta({ prompt, offer, program, byApp: WALK_LOG })).then(relistSessions).catch(() => {});
+      // 대화에 붙일 것(neko/walkLog walkChat): 스위치(WALK_LOG_GATE.chatless)가 꺼져 있으면 지금처럼 일지 전부. 켜면 대화엔 아무것도 안 붙이고
+      // 네코의 한 마디와 놀이 선물을 말풍선으로(사용자 2026-12-06) — 일지는 산책 기록에만
+      const chat = walkChat(report);
+      if (WALK_LOG_GATE.chatless) appEvents.emit("nekoSays", walkBubble({ back: report.back, offer }));
+      if (chat) {
+        const prompt = chat.prompt || undefined;
+        // 만든 프로그램이면 그 선물 id — 일지 글의 링크가 맥에서 실행 창을 연다(neko/ProgramLink)
+        const program = report.program?.id;
+        useMessageStore.getState().patch(sid, (prev) => [
+          ...prev,
+          { id: crypto.randomUUID(), role: "assistant", content: chat.content, prompt, time: clock(), steps: [], isStreaming: false, byApp: WALK_LOG, ...(offer ? { offer } : {}), ...(program ? { program } : {}) },
+        ]);
+        conversationApi.save(sid, "assistant", chat.content, undefined, serializeMeta({ prompt, offer, program, byApp: WALK_LOG })).then(relistSessions).catch(() => {});
+      }
       saveWalk({ ...w, done: true, pin: report.gift?.place });
       // 산책 기록에도 쌓는다(neko/walkLog — 맥·폰이 같이 본다). 대화에서 일지를 빼는 것은 기록 페이지와 같이(WALK_LOG_GATE)
-      void addWalkRecord(walkRecord(w, report.record, report.gift)).catch(() => {});
+      void addWalkRecord(walkRecord(w, report.record, report.gift, offer)).catch(() => {});
       void syncApi.walkEnd(walkStart(w), walkEnd(w)).catch(() => {});
       playAction();
       nekoGameEmotion("happy", 5000); // 감독의 게임 층: 행복 + 꼬리 떨기

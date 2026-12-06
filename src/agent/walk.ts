@@ -2,7 +2,7 @@ import { memoryApi, settingsApi, shelfApi, type MapPlace } from "../api/tauri";
 import { fetchCompletionMessage, type LlmCompletion } from "./llm-client";
 import { nekoPersona } from "./neko-persona";
 import { clashWith, madeTitles, rememberMade } from "./made-titles";
-import { findUrls, type WalkRecordPart } from "../neko/walkLog";
+import { findUrls, WALK_LOG_GATE, type WalkRecordPart } from "../neko/walkLog";
 import { runSubagent } from "./subagent";
 import { saveMemory } from "./memory-merge";
 import { getTool } from "./tool-registry";
@@ -60,6 +60,8 @@ export interface WalkReport {
   program?: { id: string };
   /** 산책 기록 칸(neko/walkLog — docs/neko-walk-log.md §1): 일지·알아온 것·출처·선물이 들어간 곳. 단기기억·조사 원문·내부 값은 없다 */
   record: WalkRecordPart;
+  /** 돌아와서 말풍선으로 건넬 한 마디(스위치를 켰을 때 네코가 쓴다 — 없으면 빈 글) */
+  back: string;
 }
 
 /**
@@ -177,6 +179,16 @@ const REPORT_TOOL = {
   },
 } as OpenAiToolSchema;
 
+/**
+ * 산책 보고 툴. 대화에 일지를 안 붙이게 되면(WALK_LOG_GATE.chatless) 돌아와서 말풍선으로 건넬 한 마디 칸을 더한다 — 꺼져 있으면 지금 그대로
+ */
+function reportTool(): OpenAiToolSchema {
+  if (!WALK_LOG_GATE.chatless) return REPORT_TOOL;
+  const fn = (REPORT_TOOL as unknown as { function: { parameters: { properties: Record<string, unknown> } } }).function;
+  const back = { type: "string", description: "돌아와서 사용자에게 먼저 건넬 짧은 한 마디. 네 말투로, 한 문장" };
+  return { ...REPORT_TOOL, function: { ...fn, parameters: { ...fn.parameters, properties: { ...fn.parameters.properties, back } } } } as unknown as OpenAiToolSchema;
+}
+
 interface Structured {
   learned: { content: string; impressive: boolean }[];
   diary: string;
@@ -186,6 +198,8 @@ interface Structured {
   drawing_prompt: string;
   next_wonder: string;
   game_word: string;
+  /** 돌아와서 말풍선으로 건넬 한 마디(스위치를 켰을 때만 받는다) */
+  back: string;
 }
 
 /** 산책하며 모은 것. abort 되면 그 순간의 이것으로 보고한다. */
@@ -497,7 +511,7 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
         ].filter(Boolean).join("\n\n"),
       },
     ],
-    { tools: [REPORT_TOOL] },
+    { tools: [reportTool()] },
     undefined,
     signal
   ).catch(() => null);
@@ -528,6 +542,7 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
     drawing_prompt: str(p?.drawing_prompt),
     next_wonder: str(p?.next_wonder),
     game_word: str(p?.game_word),
+    back: WALK_LOG_GATE.chatless ? str(p?.back) : "",
   };
   if (g.kind === "furniture" && g.report.gift_title) record();
   // 다음에 궁금한 것: 노트로 남겨 다음 산책의 재료가 된다(관심이 이어지게). 이번 보고가 사용자 기억(선물 재료 memory)을 봤으면
@@ -621,6 +636,7 @@ function compose(g: Gathered): WalkReport {
     gift,
     ...(word ? { offer: { game: "wordchain" as const, word } } : {}),
     ...(prog && g.id ? { program: { id: g.id } } : {}),
+    back: r?.back ?? "",
     record: {
       note: diary,
       learned: r ? r.learned.map((l) => l.content) : [],

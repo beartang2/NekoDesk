@@ -1,5 +1,6 @@
 import { settingsApi, walkLogApi, type MapPlace } from "../api/tauri";
 import { walkEnd, walkStart, type LatLon, type TimedPt, type Walk } from "../lib/walk";
+import { roParticle } from "../lib/hangul";
 
 /**
  * 산책 기록(docs/neko-walk-log.md). 산책 한 번 = 맞추는 설정 키 하나(`walk:<id>`) — 맥·폰이 같이 보고, 서버로는 암호문으로 한 건씩 간다.
@@ -36,6 +37,8 @@ export interface WalkRecord {
   /** 출처(http·https 만) */
   sources: { title: string; url: string }[];
   gift: WalkRecordGift | null;
+  /** 놀이 선물(끝말잇기)의 첫 낱말 — 대화에 안 붙일 때 사용자가 돌아와 처음 보내는 말로 이어진다(takeWalkOffer) */
+  offer?: { game: "wordchain"; word: string; at: number };
 }
 
 /** 산책 보고(agent/walk compose)가 기록에 넘기는 것 */
@@ -85,7 +88,10 @@ export function httpSources(list: { title?: string; url: string }[]): { title: s
 }
 
 /** 다녀온 산책(Walk)과 보고에서 기록 한 건 */
-export function walkRecord(w: Walk, part: WalkRecordPart, gift: { kind: string; title: string; body: string; url?: string; place?: MapPlace } | null): WalkRecord {
+export function walkRecord(
+  w: Walk, part: WalkRecordPart, gift: { kind: string; title: string; body: string; url?: string; place?: MapPlace } | null,
+  offer?: { game: "wordchain"; word: string; at: number },
+): WalkRecord {
   const start = walkStart(w);
   return {
     id: String(start),
@@ -100,6 +106,7 @@ export function walkRecord(w: Walk, part: WalkRecordPart, gift: { kind: string; 
     learned: part.learned,
     sources: httpSources(part.sources),
     gift: gift ? { kind: gift.kind, title: gift.title, body: gift.body, ...(gift.url ? { url: gift.url } : {}), ...(part.ref ? { ref: part.ref } : {}) } : null,
+    ...(offer ? { offer } : {}),
   };
 }
 
@@ -140,4 +147,44 @@ export function walkLogText(list: WalkRecord[]): string {
     r.learned.length ? `알아온 것:\n${r.learned.map((l) => `- ${l}`).join("\n")}` : "",
     r.gift ? `선물(${r.gift.kind}): ${r.gift.title}${r.gift.body ? ` — ${r.gift.body}` : ""}` : "",
   ].filter(Boolean).join("\n")).join("\n\n");
+}
+
+/**
+ * 돌아왔을 때 대화에 붙일 것(docs/neko-walk-log.md §3). 스위치가 꺼져 있으면 지금처럼 일지 전부(+ 단기기억). 켜면 아무것도 안 붙인다
+ * (사용자 2026-12-06: 대화에 뭐 남기지 말고 말풍선으로) — 그때는 walkBubble 을 말풍선으로 띄운다
+ */
+export function walkChat(r: { content: string; prompt: string }, chatless = WALK_LOG_GATE.chatless): { content: string; prompt?: string } | null {
+  return chatless ? null : { content: r.content, ...(r.prompt ? { prompt: r.prompt } : {}) };
+}
+
+/** 네코가 한 마디를 못 썼을 때 말풍선 */
+export const BACK_LINE = "다녀왔어!";
+
+/** 끝말잇기 선물을 말풍선에 보일 한 줄(대화에 붙던 줄과 같은 꼴) */
+export const offerLine = (word: string) => {
+  const last = word[word.length - 1];
+  return `끝말잇기: "${word}" — "${last}"${roParticle(last)} 시작하는 낱말로 이어 줘`;
+};
+
+/** 스위치를 켰을 때 돌아와서 띄우는 말풍선: 네코의 한 마디 + 놀이 선물이 있으면 그 줄 */
+export function walkBubble(r: { back: string; offer?: { word: string } }): string {
+  return [r.back.trim() || BACK_LINE, r.offer ? offerLine(r.offer.word) : ""].filter(Boolean).join("\n");
+}
+
+/** 기록의 끝말잇기 첫 낱말을 받은 기기(이 기기만 — 한 번 받으면 끝) */
+const OFFER_USED_KEY = "nekodesk_walk_offer_used";
+
+/**
+ * 대화에 메시지가 없을 때의 대기 낱말(스위치를 켰을 때): 가장 최근 산책 기록의 끝말잇기 첫 낱말이 시간 안이고 이 기기에서 아직 안 받았으면
+ * 돌려주고 받았다고 적는다 — 돌아와서 처음 보내는 말 한 번에만 이어진다(대화 메시지에 달려 있을 때 "그 뒤에 사용자 말이 없으면"과 같다)
+ */
+export async function takeWalkOffer(now: number, ttl: number): Promise<{ game: "wordchain"; word: string; at: number } | null> {
+  const r = (await listWalkLog())[0];
+  const o = r?.offer;
+  if (!r || !o || now - o.at >= ttl) return null;
+  try {
+    if (localStorage.getItem(OFFER_USED_KEY) === r.id) return null;
+    localStorage.setItem(OFFER_USED_KEY, r.id);
+  } catch { /* 못 적으면 이번에만 */ }
+  return o;
 }
