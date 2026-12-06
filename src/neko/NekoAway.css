@@ -32,6 +32,18 @@
   max-height: calc(100% - 22px);
 }
 
+/* 방: 장면의 바닥선(viewBox y 106 — 아래 끝에서 6)을 자리 아래 끝(= 방 바닥, NekoRoom floorY)에 둔다. 방석 아랫부분은 바닥 띠로 내려온다 */
+.neko-away--room {
+  justify-content: flex-end;
+  padding: 0;
+  overflow: visible;
+}
+.neko-away--room .neko-away__scene {
+  max-height: none;
+  overflow: visible;
+  margin-bottom: calc(min(100%, 420px) * -0.025); /* 6 / 240 — 장면 폭 기준 */
+}
+
 .neko-away__floor {
   stroke: var(--border, color-mix(in oklab, var(--text-primary) 14%, transparent));
   stroke-width: 1;

@@ -12,6 +12,9 @@ import "./NekoAway.css";
  * 무대는 한 장의 SVG 라 자리(사이드바 220px 안팎 · 채팅 바 아래 창 전체 폭, 높이 120~320px)가 바뀌어도
  * 비율을 지키며 글자와 함께 가운데에 놓인다. 색은 테마 변수만 써서 다크·라이트를 따로 다루지 않는다.
  * 움직임(발자국이 차례로 찍히고 네코가 들썩이며 걷는 것)은 '동작 줄이기'면 빠진다 — CSS 에서.
+ *
+ * room: 방(벽·창문·바닥 그림 위, 지도를 못 받았을 때). 장면의 바닥선을 방 바닥에 맞춰 내려놓고, 따로 긋는 바닥선과 위 글은 뺀다 —
+ * 가운데에 두면 글이 창문에 겹치고 바닥선이 벽 한가운데 떴다(사용자: 폰 방 공중에 '산책 중!'이 겹쳐 뜬다). 팻말이 '산책 중'을 말한다
  */
 
 /** 방석에서 네코까지 이어지는 발자국 자리(x, y, 기울기) */
@@ -32,7 +35,7 @@ function Paw({ x, y, r, i }: { x: number; y: number; r: number; i: number }) {
 }
 
 /** music: 음악을 듣다 나갔다 — 걸어가는 네코가 헤드폰을 낀다 */
-export function NekoAway({ music = false }: { music?: boolean }) {
+export function NekoAway({ music = false, room = false }: { music?: boolean; room?: boolean }) {
   const appearance = useNekoStore((s) => s.appearance);
   const caption = `${josa(useSettingsStore(nekoNameOf), "은/는")} 지금 산책 중!`;
   const [cat, setCat] = useState<string | null>(null);
@@ -43,10 +46,10 @@ export function NekoAway({ music = false }: { music?: boolean }) {
   }, [appearance, music]);
 
   return (
-    <div className="neko-away" role="img" aria-label={caption}>
-      <p className="neko-away__caption" aria-hidden="true">{caption}</p>
+    <div className={`neko-away${room ? " neko-away--room" : ""}`} role="img" aria-label={caption}>
+      {!room && <p className="neko-away__caption" aria-hidden="true">{caption}</p>}
       <svg className="neko-away__scene" viewBox="0 52 240 60" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
-        <line className="neko-away__floor" x1="8" y1="106" x2="232" y2="106" />
+        {!room && <line className="neko-away__floor" x1="8" y1="106" x2="232" y2="106" />}
         {/* 비어 있는 방석: 가운데가 꺼진 자리 */}
         <ellipse className="neko-away__cushion" cx="62" cy="100" rx="38" ry="10" />
         <ellipse className="neko-away__dent" cx="62" cy="98" rx="22" ry="5" />

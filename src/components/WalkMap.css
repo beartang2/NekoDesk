@@ -9,6 +9,7 @@
 /* 지도 대신 '산책 중' 그림을 보일 땐 바탕을 깔지 않는다 */
 .walk-map--fallback {
   background: none;
+  overflow: visible;
 }
 
 /* 받은 크기 그대로 가운데에. 늘이면 위경도 → 픽셀 환산이 어긋난다. */

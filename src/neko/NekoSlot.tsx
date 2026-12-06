@@ -152,7 +152,7 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
         title="끌어서 높이 조절"
       />
       {/* 산책 중: 채팅 바 아래(가로로 김)는 '산책 중' 그림과 지도를 나란히, 사이드바 방(좁음)은 지도만.
-          지도를 못 받으면(개발 빌드 등) 방에선 '산책 중' 그림으로 대신한다 */}
+          지도를 못 받으면 방에선 '산책 중' 그림을 방 바닥에 내려놓는다(NekoAway room) */}
       {!active ? (
         <>
           {/* 빈 방: 벽 선물 → 가구 → 바닥 선물. 가구는 꾹 누르기·우클릭으로 치운다 */}
@@ -167,7 +167,7 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
             <WalkMap className="neko-slot__map" walk={walk} isDark={isDark} />
           </div>
         ) : (
-          <WalkMap className="neko-slot__map neko-slot__map--fill" walk={walk} isDark={isDark} fallback={<NekoAway music={!!walk?.music} />} />
+          <WalkMap className="neko-slot__map neko-slot__map--fill" walk={walk} isDark={isDark} fallback={<NekoAway room music={!!walk?.music} />} />
         )
       ) : (
         <>

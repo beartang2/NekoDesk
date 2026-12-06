@@ -10,6 +10,8 @@ import "./WalkMap.css";
 
 /** 이보다 가까이는 당기지 않는다 — 동네가 안 보인다. */
 const MIN_SPAN_M = 400;
+/** 지도 그림을 못 받으면 이만큼 뒤에 다시 묻고, 또 못 받으면 두 배씩(MAX 까지) — 한 번 실패로 산책 내내 지도가 없었다 */
+const SNAP_RETRY_MS = 30_000, SNAP_RETRY_MAX_MS = 10 * 60_000;
 
 /**
  * 산책 지도. 가운데가 나(집), 네코는 산책 경로 위 지금 자리. 다녀온 산책이면 걸은 길 전체와 선물 받은 곳 핀.
@@ -26,6 +28,8 @@ export function WalkMap({ walk, isDark, fallback, className = "" }: { walk: Walk
   const here = near ?? own;
   const [snap, setSnap] = useState<(MapSnapshot & { w: number; h: number }) | null>(null);
   const [now, setNow] = useState(Date.now);
+  // 지도 그림을 다시 묻는 차례(실패할 때마다 하나씩). 폰은 앱이 뒤에 있는 동안 타이머가 멈춰, 돌아오면 바로 묻는다
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     const el = bodyRef.current;
@@ -71,15 +75,21 @@ export function WalkMap({ walk, isDark, fallback, className = "" }: { walk: Walk
     const id = setTimeout(() => {
       mapApi
         .snapshot({ lat: center.lat, lon: center.lon, spanM, width: w, height: h, dark: isDark })
-        .then((s) => current && setSnap({ ...s, w, h }))
-        .catch(() => current && setSnap(null));
+        .then((s) => { if (current) { setSnap({ ...s, w, h }); setRetry(0); } })
+        .catch(() => {
+          if (!current) return;
+          setSnap(null);
+          again = setTimeout(() => setRetry((n) => n + 1), Math.min(SNAP_RETRY_MAX_MS, SNAP_RETRY_MS * 2 ** retry));
+        });
     }, 400);
+    let again: ReturnType<typeof setTimeout> | undefined;
     return () => {
       current = false;
       clearTimeout(id);
+      clearTimeout(again);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [center?.lat, center?.lon, spanM, size.w, size.h, isDark, visible]);
+  }, [center?.lat, center?.lon, spanM, size.w, size.h, isDark, visible, retry]);
 
   // 대체 경로(실제 길이 아님)를 걷는 동안은 지도 위에 그리면 건물을 뚫고 다닌다 — 동심원만.
   const map = snap && center && !(live && !live.onMap) ? snap : null;
