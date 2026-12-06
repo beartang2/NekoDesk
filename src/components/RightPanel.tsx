@@ -303,7 +303,7 @@ function TodoCard() {
     (id < 0 ? remSetDone(id, false) : todosApi.reopen(id)).then(load).catch(reloadAll);
   }
   /** 미리 알림 줄: 목록 색 막대(출처만 표시, 글자는 안 늘린다) */
-  const remStyle = (t: Todo) => ("color" in t && t.color ? { boxShadow: `inset 3px 0 0 ${String(t.color)}` } : undefined);
+  const remStyle = (t: Todo) => ("color" in t && t.color ? { boxShadow: `inset 3px 0 0 ${String(t.color)}`, paddingLeft: 7 } : undefined); // 막대가 글자를 덮지 않게
 
   return (
     <div className="panel-card panel-card--todo">
@@ -568,7 +568,7 @@ function CalendarCard() {
                         key={e.id}
                         className="cal-event"
                         // 애플 캘린더 일정은 그 캘린더 색 막대로 가른다(출처만 표시, 글자는 안 늘린다)
-                        style={"color" in e && e.color ? { boxShadow: `inset 3px 0 0 ${e.color}` } : undefined}
+                        style={"color" in e && e.color ? { boxShadow: `inset 3px 0 0 ${e.color}`, paddingLeft: 7 } : undefined}
                         title={[
                           "cal" in e && e.cal ? `${e.title} · ${e.cal}` : e.title,
                           e.end_at && !e.all_day && !isDateOnly(e.start_at)
