@@ -51,20 +51,73 @@
 }
 
 /* ── Header + Tabs ── */
+/* 머리: 묶음 이름(일반·네코·시스템, 폰의 첫 쪽은 '메뉴')과 닫기. 폰은 묶음 쪽에 '메뉴로' 뒤로가 붙는다(docs/neko-menu.md §2) */
 .menu-modal__header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 6px 10px 2px 6px;
+  padding: 8px 10px 4px 16px;
   flex-shrink: 0;
-  gap: 8px;
+  gap: 6px;
+}
+.menu-modal__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.menu-modal__back {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: -8px;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
 }
 
+/* 시스템 묶음의 탭 넷(모델·도구·연동·권한) — 머리 밑 한 줄 */
 .menu-modal__tabs {
   display: flex;
   gap: 0;
-  flex: 1;
+  flex-shrink: 0;
+  padding: 0 10px 2px;
 }
+
+/* 폰: 장의 첫 쪽 = 메뉴(일반·네코·선물함·시스템). 줄은 손가락 크기 */
+.menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px;
+}
+.menu-list__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 15px;
+  text-align: start;
+}
+.menu-list__row span { flex: 1; min-width: 0; }
+.menu-list__row svg { flex-shrink: 0; color: var(--text-secondary); }
+
+/* 도구 탭 맨 아래의 실행 이력: 탭이던 때는 장을 채웠다 — 칸 안에서는 내용만큼만 */
+.menu-hist-section .menu-hist { height: auto; }
+.menu-hist-section .menu-hist__item { margin-inline: 0; }
+.menu-hist-section .menu-empty { align-items: flex-start; padding: 4px 0 0; }
 
 .menu-tab {
   position: relative;

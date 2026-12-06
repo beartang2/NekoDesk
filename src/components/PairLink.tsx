@@ -34,7 +34,7 @@ export function PairLinkPrompt() {
     if (!link) return;
     setBusy(true);
     try {
-      if ((await syncApi.status()).registered) { setNote("이미 다른 기기와 연결되어 있습니다. 설정 › 연동 › 동기화에서 확인하십시오."); return; }
+      if ((await syncApi.status()).registered) { setNote("이미 다른 기기와 연결되어 있습니다. 메뉴 › 시스템 › 연동의 동기화에서 확인하십시오."); return; }
       await syncApi.pairJoin(link.pairing);
       setLink(null);
     } catch (e) {

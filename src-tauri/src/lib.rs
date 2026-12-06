@@ -2529,14 +2529,20 @@ pub fn run() {
             sync::run::sync_pair_qr,
             #[cfg(target_os = "macos")]
             sync::run::sync_pair_copy,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
             apple_cal::apple_cal_status,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
             apple_cal::apple_cal_request,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
             apple_cal::apple_cal_calendars,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
             apple_cal::apple_cal_events,
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            apple_cal::apple_cal_add,
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            apple_cal::apple_cal_update,
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            apple_cal::apple_cal_remove,
             #[cfg(target_os = "ios")]
             sync::run::sync_pair_linked,
             sync::run::session_list,

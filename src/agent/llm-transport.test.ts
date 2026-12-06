@@ -15,6 +15,7 @@ vi.mock("@tauri-apps/api/core", () => {
 });
 
 import { claudeCompact, claudeToolNames, explainClaudeError, isPlainHttp, llmFetch } from "./llm-transport";
+import { CACHE } from "./claude-messages";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useClaudeBudget } from "../stores/claudeBudget";
 
@@ -112,6 +113,18 @@ describe("llmFetch (Claude 프로필)", () => {
     const tool = (name: string) => ({ type: "function", function: { name, parameters: { type: "object", properties: {} } } });
     const q1 = [{ role: "system", content: "규칙" }, { role: "user", content: "[지금] 12시\n\n비밀 이야기" }];
 
+    // 스위치가 꺼져 있으면(CACHE.on = false) 예전처럼 모든 호출에 같은 표시: system 5분 + 자동(0.1.49 와 같은 본문)
+    const shipped = CACHE.on;
+    CACHE.on = false;
+    script.events = reply({ input_tokens: 800 });
+    await send({ messages: [{ role: "system", content: "산책" }, { role: "user", content: "보고" }], tools: [tool("walk_report")] });
+    const off = JSON.parse((invoke.mock.calls.find((x) => x[0] === "claude_proxy")![1] as { body: string }).body);
+    expect(off.system).toEqual([{ type: "text", text: "산책", cache_control: { type: "ephemeral" } }]);
+    expect(off.cache_control).toEqual({ type: "ephemeral" });
+    invoke.mockClear();
+    localStorage.removeItem("nekodesk_cache_stats");
+    CACHE.on = true;
+
     script.events = reply({ input_tokens: 30, cache_creation_input_tokens: 4000, cache_read_input_tokens: 0 });
     await send({ messages: q1, tools: [tool("time.now"), tool("todo.add")] }, "chat");
     script.events = reply({ input_tokens: 12, cache_creation_input_tokens: 90, cache_read_input_tokens: 4030 });
@@ -130,7 +143,28 @@ describe("llmFetch (Claude 프로필)", () => {
     });
     expect(stored).not.toMatch(/비밀|규칙|둘째|산책|판정/);
     // 종류 이름은 요청에 안 실린다
-    for (const c of invoke.mock.calls.filter((x) => x[0] === "claude_proxy")) expect((c[1] as { body: string }).body).not.toContain("kind");
+    const bodies = invoke.mock.calls.filter((x) => x[0] === "claude_proxy").map((c) => (c[1] as { body: string }).body);
+    for (const b of bodies) expect(b).not.toContain("kind");
+    // 캐시 표시는 채팅에만(system·도구 1시간 + 자동 5분). 한 번짜리 호출엔 없다 — 읽을 다음 요청이 없어 쓰기 값만 낸다
+    const chat = JSON.parse(bodies[0]);
+    expect(chat.system[0].cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
+    expect(chat.cache_control).toEqual({ type: "ephemeral" });
+    expect(bodies[2]).not.toContain("cache_control");
+    expect(bodies[3]).not.toContain("cache_control");
+    CACHE.on = shipped;
+  });
+
+  it("사용액: 캐시 읽기는 모델의 배수로(Sonnet 5.5 는 0.05배), 1시간 수명으로 쓴 몫은 2배로 친다", async () => {
+    useSettingsStore.getState().setLlmUrl("claude://claude-sonnet-5-5");
+    script.events = [
+      { event: "head", data: { status: 200, headers: [["content-type", "text/event-stream"]] } },
+      sse({ type: "message_start", message: { usage: { input_tokens: 1000, cache_creation_input_tokens: 10_000, cache_read_input_tokens: 100_000, cache_creation: { ephemeral_5m_input_tokens: 2000, ephemeral_1h_input_tokens: 8000 } } } }),
+      ...stop("end_turn", 0),
+      { event: "end" },
+    ];
+    await (await llmFetch("/v1/chat/completions", { method: "POST", body: JSON.stringify({ messages: [{ role: "user", content: "hi" }] }) }, undefined, "chat")).text();
+    // $2/MTok: 입력 1K 0.002 + 5분 쓰기 2K×1.25 0.005 + 1시간 쓰기 8K×2 0.032 + 읽기 100K×0.05 0.010
+    expect(useClaudeBudget.getState().usage.spentUsd).toBeCloseTo(0.049, 6);
   });
 
   it("스트림을 원하지 않은 호출엔 끝난 응답을 OpenAI JSON 한 덩이로 준다", async () => {

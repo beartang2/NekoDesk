@@ -181,35 +181,23 @@ function useGiftDrag() {
 }
 
 /**
- * 선물함(설정 › 고양이). 설정엔 개수와 '열기'만 두고, 목록은 따로 뜨는 창(NekoGiftPanel)에 — 선물은 100개까지 쌓여
- * 설정 화면을 밀어낸다. 설계: docs/neko-gifts.md §3. 놓은 자리는 무대 폭 비율이라 사이드바·아래 띠 어디서나 같은 자리에 보인다.
- */
-export function NekoGiftBox() {
-  const count = useNekoGifts((s) => s.gifts.length);
-  useEffect(() => { void useNekoGifts.getState().load(); }, []);
-  const open = () => openNekoPanel("neko-gifts");
-
-  return (
-    <div className="neko-gifts">
-      <div className="neko-gifts__head">
-        <span>선물함</span>
-        <span className="neko-gifts__count">{count}</span>
-        {(count > 0 || import.meta.env.DEV) && <button type="button" className="settings-btn neko-gifts__open" onClick={open}>열기</button>}
-      </div>
-      {count === 0 && <p className="settings-section__desc">받은 선물이 없습니다. 네코가 산책에서 주워 오면 여기에 모입니다.</p>}
-    </div>
-  );
-}
-
-/**
  * 선물함 창(panel_open "neko-gifts")을 채운다. 제목은 창 틀에. 메인 창과 선물은 windowSync 로 맞춘다 —
  * 칸 버튼으로 놓기·옮기기(자리는 PlacePicker 에서 고른다, 네코가 어디 있든)·치우기.
  */
 /** 선물함 탭(선물·가구·실험 — 사용자가 정한 순서, docs/neko-menu.md §3.3). 마지막으로 본 탭은 이 기기에만(이름으로 기억해 순서가 바뀌어도 맞다) */
-type GiftTab = "gifts" | "programs" | "furniture";
+export type GiftTab = "gifts" | "programs" | "furniture";
 const TABS: { value: GiftTab; label: string }[] = [{ value: "gifts", label: "선물" }, { value: "furniture", label: "가구" }, { value: "programs", label: "실험" }];
 const TAB_KEY = "nekodesk_giftbox_tab";
 const loadTab = (): GiftTab => { try { return TABS.find((t) => t.value === localStorage.getItem(TAB_KEY))?.value ?? "gifts"; } catch { return "gifts"; } };
+
+/**
+ * 선물함을 그 탭으로 연다(산책 기록의 '가져온 것' 칸이 부른다). 탭은 저장소에 적어 넘긴다 — 맥의 선물함은 따로 뜬 창이라 같은 상태를
+ * 못 쓴다. 이미 떠 있는 창은 저장소가 바뀐 것을 듣고 따라온다(NekoGiftPanel)
+ */
+export function openGiftBoxAt(tab: GiftTab): void {
+  try { localStorage.setItem(TAB_KEY, tab); } catch { /* 못 적으면 보던 탭으로 열린다 */ }
+  openNekoPanel("neko-gifts");
+}
 
 export function NekoGiftPanel() {
   const all = useNekoGifts((s) => s.gifts);
@@ -218,6 +206,12 @@ export function NekoGiftPanel() {
   const [ask, setAsk] = useState<PlaceAsk | null>(null);
   const [tab, setTabState] = useState<GiftTab>(loadTab);
   const setTab = (t: GiftTab) => { setTabState(t); try { localStorage.setItem(TAB_KEY, t); } catch { /* 저장 못 해도 지금은 바뀐다 */ } };
+  // 다른 창(메인 창의 산책 기록)이 탭을 골라 열었다: 떠 있던 창도 그 탭으로(storage 는 다른 창에서 바꿨을 때만 온다)
+  useEffect(() => {
+    const onStore = (e: StorageEvent) => { if (e.key === TAB_KEY) setTabState(loadTab()); };
+    window.addEventListener("storage", onStore);
+    return () => window.removeEventListener("storage", onStore);
+  }, []);
   /** 버릴지 묻는 중인 것(선물 또는 물어온 가구): 제목과 버리기 */
   const [drop, setDrop] = useState<{ title: string; run: () => void } | null>(null);
   const askDrop = (g: NekoGift) => setDrop({ title: g.title, run: () => useNekoGifts.getState().remove(g.id) });

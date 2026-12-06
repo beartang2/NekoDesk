@@ -9,6 +9,7 @@
 /* 지도 대신 '산책 중' 그림을 보일 땐 바탕을 깔지 않는다 */
 .walk-map--fallback {
   background: none;
+  overflow: visible;
 }
 
 /* 받은 크기 그대로 가운데에. 늘이면 위경도 → 픽셀 환산이 어긋난다. */
@@ -93,26 +94,4 @@
 html.phone .walk-map__dist {
   right: max(6px, env(safe-area-inset-right));
   bottom: max(4px, env(safe-area-inset-bottom));
-}
-
-/* 지난 산책 창: 꾸미기 창 틀에 정사각형 지도 하나 */
-.neko-cz.walk-modal {
-  width: min(420px, 100%);
-}
-.walk-modal__meta {
-  margin: 0;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.walk-modal__pin-dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--accent);
-  vertical-align: 0;
-}
-.walk-modal__map {
-  aspect-ratio: 1;
-  width: 100%;
 }

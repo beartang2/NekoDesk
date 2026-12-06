@@ -29,6 +29,7 @@ const TABLE: Record<Exclude<ToolName, "user.ask" | "neko.self" | "neko.act" | "n
   "todo.reopen": "erase", // 완료 표시를 지운다
   "schedule.list": "calendar",
   "schedule.add": "stamp",
+  "schedule.edit": "calendar",
   "schedule.delete": "erase",
   "code.exec": "typing",
   "web.search": "window",

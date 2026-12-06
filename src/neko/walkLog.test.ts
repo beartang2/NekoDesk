@@ -11,7 +11,7 @@ vi.mock("../api/tauri", () => ({
   },
 }));
 
-import { addWalkRecord, findUrls, httpSources, listWalkLog, thinPath, WALK_LOG_GATE, WALK_LOG_MAX, walkLogText, walkRecord, type WalkRecord } from "./walkLog";
+import { addWalkRecord, BACK_LINE, findUrls, httpSources, listWalkLog, takeWalkOffer, thinPath, WALK_LOG_GATE, WALK_LOG_MAX, walkBubble, walkChat, walkLogText, walkRecord, type WalkRecord } from "./walkLog";
 import type { Walk } from "../lib/walk";
 
 const T0 = new Date(2026, 11, 5, 18, 10).getTime();
@@ -24,7 +24,7 @@ const walk = (n = 10): Walk => ({
 });
 const rec = (id: number, extra: Partial<WalkRecord> = {}): WalkRecord => ({ ...walkRecord({ ...walk(2), path: [[0, 0, id], [1, 1, id + 1]] }, { note: "", learned: [], sources: [] }, null), ...extra });
 
-beforeEach(() => db.clear());
+beforeEach(() => { db.clear(); localStorage.clear(); });
 
 describe("기록 한 건", () => {
   it("지도 칸은 Walk 그대로(길은 솎는다), 일지·알아온 것·출처·선물이 들어간 곳 — 내부 값·단기기억은 없다", () => {
@@ -90,6 +90,30 @@ describe("도구 walk.log 의 글", () => {
   });
 });
 
-it("대화에서 일지를 빼는 스위치는 꺼져 있다(기록 페이지와 같이 켠다)", () => {
-  expect(WALK_LOG_GATE.chatless).toBe(false);
+it("대화에서 일지를 빼는 스위치는 켜져 있다(산책 기록 페이지가 들어가며 켰다 — 일지는 그 페이지에서 본다)", () => {
+  expect(WALK_LOG_GATE.chatless).toBe(true);
+});
+
+describe("대화 대신 말풍선(스위치를 켰을 때 — 사용자 2026-12-06: 대화에 뭐 남기지 말고 말풍선으로)", () => {
+  const report = { content: "일지 글\n\n**선물: 솔방울**", prompt: "일지 글\n\n[산책하며 알게 된 것]" };
+  it("꺼져 있으면 지금처럼 일지 전부(단기기억까지), 켜면 대화엔 아무것도 안 붙인다", () => {
+    expect(walkChat(report, false)).toEqual({ content: report.content, prompt: report.prompt });
+    expect(walkChat(report, true)).toBeNull();
+    expect(walkChat(report)).toBeNull(); // 지금은 켜져 있다
+  });
+  it("말풍선: 네코의 한 마디(없으면 짧은 기본 말) + 놀이 선물 줄", () => {
+    expect(walkBubble({ back: " 바람이 좋았어 " })).toBe("바람이 좋았어");
+    expect(walkBubble({ back: "", offer: { word: "사과" } })).toBe(`${BACK_LINE}\n끝말잇기: "사과" — "과"로 시작하는 낱말로 이어 줘`);
+  });
+  it("끝말잇기 첫 낱말은 가장 최근 기록에서, 시간 안이면 이 기기에서 한 번만 받는다", async () => {
+    const now = 5_000_000;
+    await addWalkRecord({ ...rec(1000), offer: { game: "wordchain", word: "옛말", at: 1000 } });
+    await addWalkRecord({ ...rec(2000), offer: { game: "wordchain", word: "사과", at: now - 1000 } });
+    expect(await takeWalkOffer(now, 60_000)).toEqual({ game: "wordchain", word: "사과", at: now - 1000 });
+    expect(await takeWalkOffer(now, 60_000)).toBeNull(); // 돌아와서 처음 보낸 말 한 번에만
+    await addWalkRecord({ ...rec(3000), offer: { game: "wordchain", word: "나무", at: now - 120_000 } });
+    expect(await takeWalkOffer(now, 60_000)).toBeNull(); // 시간이 지났다
+    await addWalkRecord(rec(4000));
+    expect(await takeWalkOffer(now, 60_000)).toBeNull(); // 마지막 산책엔 놀이 선물이 없다
+  });
 });

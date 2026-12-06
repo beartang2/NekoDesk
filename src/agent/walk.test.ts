@@ -330,6 +330,27 @@ describe("산책 머리", () => {
     expect(r.record).toEqual({ note: "d", learned: [], sources: [], ref: useNekoGifts.getState().gifts[0].id });
   });
 
+  it("말풍선 한 마디 칸은 스위치를 켰을 때만 보고 툴에 있다(꺼져 있으면 지금 그대로)", async () => {
+    const { WALK_LOG_GATE } = await import("../neko/walkLog");
+    const props = () => JSON.stringify(completion.mock.calls.map((c) => c[1]).filter((p) => JSON.stringify(p).includes("walk_report")).pop());
+    const was = WALK_LOG_GATE.chatless; // 지금은 켜져 있다 — 끈 모습부터 본다
+    WALK_LOG_GATE.chatless = false;
+    subagent.mockResolvedValueOnce("");
+    completion.mockResolvedValueOnce(report({ learned: [], diary: "d", gift_title: "t", gift_body: "b", back: "무시" }));
+    expect((await startWalkBrain({ places: [], here: null }).result).back).toBe("");
+    expect(props()).not.toContain('"back"');
+    WALK_LOG_GATE.chatless = true;
+    try {
+      subagent.mockResolvedValueOnce("");
+      completion.mockResolvedValueOnce(report({ learned: [], diary: "d", gift_title: "다른 선물", gift_body: "b", back: "바람이 좋았어" })); // 앞 산책 선물과 겹치면 다시 고른다(made-titles)
+      expect((await startWalkBrain({ places: [], here: null }).result).back).toBe("바람이 좋았어");
+      expect(props()).toContain('"back"');
+      expect(props()).not.toMatch(/예:|예시/);
+    } finally {
+      WALK_LOG_GATE.chatless = was;
+    }
+  });
+
   it("산책 기록 칸엔 조사 글을 안 남기고 주소만 — 단기기억·내부 값도 없다", async () => {
     subagent.mockResolvedValueOnce("조사: 새 둥지는 비를 피한다 https://birds.example.org/nest. 끝");
     completion.mockResolvedValueOnce(report({ learned: [{ content: "새 둥지는 비를 피한다" }], diary: "공원에 갔어.", gift_title: "t", gift_body: "b" }));

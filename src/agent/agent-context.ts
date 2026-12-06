@@ -1,5 +1,6 @@
 import { toWireToolCalls } from "./tool-calls";
 import { estimateMessagesTokens, estimateTokens } from "./token-estimate";
+import { CACHE } from "./claude-messages";
 import type { AgentStep, ContentPart, LlmMessage, ToolCall } from "./types";
 
 /**
@@ -104,6 +105,19 @@ export function prefixContent(content: string | ContentPart[], prefix: string): 
 }
 
 /**
+ * Claude 채팅의 이번 질문(docs/claude-cache.md §5.1·§5.2): 질문 조각들 뒤에 요청마다 바뀌는 재료(시각·기억·지식)를 따로 한 조각으로
+ * 붙이고, 질문의 마지막 조각에 캐시 지점을 표시한다. 질문 조각은 다음 질문에서 대화 기록으로 다시 실릴 때와 글자가 같아야 한다 —
+ * 재료를 질문 앞에 한 글로 붙이면(prefixContent) 다음 질문에서 재료가 빠지며 그 글자가 바뀌어, 지난 대화 전체를 캐시에서 못 읽는다.
+ * 재료의 글은 그대로다(앞뒤 빈 줄만 맞춘다). 자리만 질문 뒤로 옮긴다.
+ */
+export function questionWithContext(question: string | ContentPart[], context: string): ContentPart[] {
+  const parts: ContentPart[] = typeof question === "string" ? [{ type: "text", text: question }] : [...question];
+  if (parts.length) parts[parts.length - 1] = { ...parts[parts.length - 1], cachePoint: true };
+  const after = context.trim();
+  return after ? [...parts, { type: "text", text: `\n\n${after}` }] : parts;
+}
+
+/**
  * 루프가 모델에게 다시 보여줄 대화 상태.
  *
  * 예전에는 대화를 최근 6개로 자르고 툴 결과를 3000자에서 잘랐다. 두 숫자 모두
@@ -169,7 +183,7 @@ export class AgentContext {
       (turn.followUps ?? []).map((content): LlmMessage => ({ role: "user", content }));
 
     if (this.appendOnly) {
-      this.fixedHistory ??= this.fitHistory(this.budget - estimateMessagesTokens([current]));
+      this.fixedHistory ??= this.anchoredHistory(current);
       const turns = this.turns.flatMap((turn): LlmMessage[] =>
         turn.calls.length > 0
           ? [...this.turnMessages(turn, true), ...followUpsOf(turn)]
@@ -239,6 +253,41 @@ export class AgentContext {
   }
 
   /** 대화 이력을 최근 것부터 예산 안에서 고른다. 도구를 쓴 지난 답은 호출·결과·답 글을 한 덩이로 넣거나 뺀다 — 짝이 갈리면 템플릿·API 가 거부한다. */
+  /**
+   * Claude(appendOnly)의 대화 기록 창. 창의 시작을 대화가 자라도 움직이지 않는 자리에 둔다(docs/claude-cache.md §5.1).
+   * 최신부터 예산만큼 채우면(fitHistory) 예산을 넘긴 뒤로는 질문마다 시작이 밀려 첫 메시지부터 글자가 달라지고, 지난 대화를
+   * 캐시에서 하나도 못 읽는다. 여기서는 시작 후보를 "처음부터 센 누적 토큰이 예산의 절반을 한 번씩 더 넘는 사용자 말"로 둔다 —
+   * 뒤에 말이 덧붙어도 후보 자리는 안 바뀐다. 남은 것이 예산에 들어가는 첫 후보에서 시작하고, 다시 넘칠 때에만 다음 후보로
+   * 한 번에 옮긴다(그 질문에서만 한 번 다시 쓴다). 넘치는지는 대화 기록만으로 본다(이번 질문 크기에 따라 시작이 오가지 않게).
+   * 자동 요약이 켜져 있으면 예산의 80%에서 요약이 먼저 돌아 여기까지 잘 안 온다. 예산 안이면 전부 싣고, 맞는 후보가 없으면
+   * (말 하나가 예산보다 크다) 예전처럼 최신부터 채운다.
+   */
+  private anchoredHistory(current: LlmMessage): LlmMessage[] {
+    // 스위치가 꺼져 있으면 예전 그대로(최신부터 예산만큼 — 0.1.49 와 같은 요청)
+    if (!CACHE.on) return this.fitHistory(this.budget - estimateMessagesTokens([current]));
+    const n = this.chatHistory.length;
+    const blocks: LlmMessage[][] = new Array(n);
+    let answerAfter = false;
+    for (let i = n - 1; i >= 0; i--) {
+      blocks[i] = this.pastMessages(this.chatHistory[i], answerAfter, true);
+      answerAfter ||= this.chatHistory[i].role === "assistant";
+    }
+    const costs = blocks.map((b) => estimateMessagesTokens(b));
+    const total = costs.reduce((a, b) => a + b, 0);
+    if (total + estimateMessagesTokens([current]) <= this.budget) return blocks.flat();
+    const stride = Math.max(1, Math.floor(this.budget / 2));
+    let before = 0;
+    let next = stride;
+    for (let i = 0; i < n; i++) {
+      if (before >= next && this.chatHistory[i].role === "user") {
+        if (total - before <= this.budget) return blocks.slice(i).flat();
+        next = (Math.floor(before / stride) + 1) * stride;
+      }
+      before += costs[i];
+    }
+    return this.fitHistory(this.budget - estimateMessagesTokens([current]));
+  }
+
   private fitHistory(budget: number): LlmMessage[] {
     const history: LlmMessage[] = [];
     let remaining = budget;

@@ -1,6 +1,6 @@
 import React, { useRef, useEffect, useLayoutEffect, useState, useCallback, useMemo } from "react";
 import { PhonePanel } from "./neko/PhonePanel";
-import { AlertDialog } from "radix-ui";
+import { AlertDialog, DropdownMenu } from "radix-ui";
 import { PairLinkPrompt } from "./components/PairLink";
 import { bindPanels, dismissKeyboard, drawer, type Panels } from "./lib/phone";
 import { IS_PHONE } from "./lib/platform";
@@ -12,7 +12,7 @@ import { PROGRAM_HREF, ProgramLink, ProgramLinkId } from "./neko/ProgramLink";
 import { tableWheel } from "./lib/tableWheel";
 import { ScrollBottomButton } from "./components/ScrollBottomButton";
 import { useTauriEvent } from "./hooks/useTauriEvent";
-import { Sun, Moon, Monitor, Settings, Paperclip, ArrowUp, Zap, Copy, Check, X, Gift, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
+import { Sun, Moon, Monitor, Menu, Paperclip, ArrowUp, Zap, Copy, Check, X, Gift, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { historyStep, type HistoryPos } from "./lib/input-history";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
@@ -30,7 +30,7 @@ import { NekoSlot } from "./neko/NekoSlot";
 import { RoomBackdrop } from "./neko/NekoRoom";
 import { splitMarkdownBlocks } from "./lib/markdownBlocks";
 import { addPictureGift } from "./neko/pictureGift";
-import { addWalkRecord, walkRecord } from "./neko/walkLog";
+import { addWalkRecord, takeWalkOffer, walkBubble, walkChat, walkRecord, WALK_LOG_GATE } from "./neko/walkLog";
 import { useNekoDirector } from "./neko/useNekoDirector";
 import { nekoWrites, useNekoApp } from "./neko/director/stores";
 import { watchWalkIdle } from "./neko/walkWatch";
@@ -42,11 +42,13 @@ import { SLEEPY_MS } from "./neko/director/derive";
 import { useNekoStore } from "./neko/nekoStore";
 import { CatStatusPanel } from "./components/CatStatusPanel";
 import { RightPanel, DrawingPadCard, parseEventDate } from "./components/RightPanel";
-import { MenuModal } from "./components/MenuModal";
+import { MENU_GROUPS, MenuModal, type MenuAt, type MenuGroup, type SystemTab } from "./components/MenuModal";
+import { openNekoPanel } from "./neko/panel";
+import { WALK_HREF, openWalkLog, useWalkLogPage } from "./neko/walkLogOpen";
 import { CommandPalette, type Command } from "./components/CommandPalette";
 import { useDrawingGame } from "./hooks/useDrawingGame";
 import { useWordChainGame, type WordChainResult } from "./hooks/useWordChainGame";
-import { parseOffer, pendingOffer, repliesTo, type WordchainOffer } from "./lib/wordchainOffer";
+import { OFFER_TTL_MS, parseOffer, pendingOffer, repliesTo, type WordchainOffer } from "./lib/wordchainOffer";
 import { useAgentPool, makeInitialMessages, modelSwitches, contextTokensOf, parseMeta, serializeMeta, splitAttachmentSection, WALK_LOG, type QueuedMessage } from "./hooks/useAgentLoop";
 import { useMessageStore } from "./stores/messageStore";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -241,7 +243,7 @@ const AURORA_AT: [x: number, y: number][] = [
 
 function TitleBar({
   sessionTitle,
-  onSettings,
+  onMenu,
   themePref,
   onThemeToggle,
   rightPanelVisible,
@@ -254,7 +256,8 @@ function TitleBar({
   /** 폰: 열린 대화 말고 다른 대화가 답하는 중 — 서랍 버튼에 작은 점 셋 */
   busyElsewhere?: boolean;
   sessionTitle: string;
-  onSettings: () => void;
+  /** 버거 메뉴에서 고른 곳(docs/neko-menu.md §2): 묶음이면 설정 장을 그 묶음으로, 선물함이면 창을. 폰은 null — 장의 첫 쪽(메뉴)을 연다 */
+  onMenu: (to: MenuGroup | "gifts" | null) => void;
   themePref: ThemePref;
   onThemeToggle: () => void;
   rightPanelVisible: boolean;
@@ -282,9 +285,29 @@ function TitleBar({
         title={`테마: ${THEME_LABEL[themePref]} — 누르면 ${THEME_LABEL[THEME_NEXT[themePref]]}`}>
         <ThemeIcon size={14} />
       </button>
-      <button className="titlebar__settings" onClick={onSettings} title="설정">
-        <Settings size={14} />
-      </button>
+      {IS_PHONE ? (
+        <button className="titlebar__settings" onClick={() => onMenu(null)} title="메뉴" aria-label="메뉴">
+          <Menu size={14} />
+        </button>
+      ) : (
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger asChild>
+            <button className="titlebar__settings" title="메뉴" aria-label="메뉴">
+              <Menu size={14} />
+            </button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content className="titlebar-menu" align="end" sideOffset={4}>
+              {MENU_GROUPS.map(({ id, label, Icon }) => (
+                <DropdownMenu.Item key={id} className="titlebar-menu__item" onSelect={() => onMenu(id)}>
+                  <Icon size={14} aria-hidden="true" />
+                  {label}
+                </DropdownMenu.Item>
+              ))}
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
+      )}
       <button
         className={`titlebar__panel-toggle ${rightPanelVisible ? "titlebar__panel-toggle--active" : ""}`}
         onClick={onToggleRightPanel}
@@ -476,7 +499,10 @@ const MD_COMPONENTS: React.ComponentProps<typeof ReactMarkdown>["components"] = 
   // 링크는 기본 브라우저로, 밖의 그림은 불러오지 않는다(lib/markdown MD_SAFE — 요약·업데이트 노트와 같은 것)
   ...MD_SAFE,
   // 산책 일지의 (#program) 링크는 그 메시지의 프로그램 실행 창을 연다(맥만, neko/ProgramLink). 나머지는 기본 브라우저로
-  a: ({ href, children }) => href === PROGRAM_HREF ? <ProgramLink>{children}</ProgramLink> : <ExternalLink href={href}>{children}</ExternalLink>,
+  // 산책 기록 링크(#walk:<id> — walk.log 도구 결과에 실려 온다)는 산책 기록 페이지를 그 산책으로 연다. 없어진 기록이면 아무 일도 없다
+  a: ({ href, children }) => href === PROGRAM_HREF ? <ProgramLink>{children}</ProgramLink>
+    : href?.startsWith(WALK_HREF) ? <a href={href} onClick={(e) => { e.preventDefault(); void openWalkLog(href.slice(WALK_HREF.length)); }}>{children}</a>
+    : <ExternalLink href={href}>{children}</ExternalLink>,
 };
 
 /** 마크다운 한 덩이. 글이 같으면 다시 해석하지 않는다 */
@@ -1687,7 +1713,10 @@ export default function App() {
     // 낱말을 네코의 첫 수로 놓고 판정한다. 다른 말이면 이번 차례에 게임을 시작할 때(game.start·게임 말 알아듣기) 새 낱말 대신 그
     // 낱말로 연다 — 그 차례가 끝나면 대기는 조용히 끝난다(그 뒤엔 사용자 말이 있어 pendingOffer 가 없다)
     const gameIdle = (game.phase === "idle" || game.phase === "done") && (wordChain.phase === "idle" || wordChain.phase === "done");
-    const offer = gameIdle ? pendingOffer(useMessageStore.getState().get(activeId), Date.now()) : null;
+    // 대화에 일지를 안 붙이면(WALK_LOG_GATE) 첫 낱말은 산책 기록에 있다 — 돌아와서 처음 보내는 말 한 번에만(neko/walkLog takeWalkOffer)
+    const offer = gameIdle
+      ? pendingOffer(useMessageStore.getState().get(activeId), Date.now()) ?? (WALK_LOG_GATE.chatless ? await takeWalkOffer(Date.now(), OFFER_TTL_MS) : null)
+      : null;
     offerTurnRef.current = offer;
     if (offer && files.length === 0 && repliesTo(offer, text)) {
       offerTurnRef.current = null;
@@ -1870,8 +1899,8 @@ export default function App() {
         if (active.config) return;
         if ((await probe(profileUrl(active), 3000)) === null) {
           setConnectError(isClaudeProfile(active)
-            ? `'${active.name}' 를 쓰려면 Claude API 키가 필요해. 설정 → 모델 프로필에서 넣어줘.`
-            : `'${active.name}' 서버에 연결되지 않았어. 설정 → 모델 프로필에서 확인해줘.`);
+            ? `'${active.name}' 를 쓰려면 Claude API 키가 필요해. 메뉴 → 시스템 → 모델 프로필에서 넣어줘.`
+            : `'${active.name}' 서버에 연결되지 않았어. 메뉴 → 시스템 → 모델 프로필에서 확인해줘.`);
         }
       })
       .catch((e) => setConnectError(String(e)));
@@ -1888,6 +1917,18 @@ export default function App() {
   // 닫혀도 퇴장 애니메이션이 끝날 때까지 붙여둔다.
   const [menuMounted, setMenuMounted] = useState(false);
   if (menuOpen && !menuMounted) setMenuMounted(true);
+  // 설정 장이 보이는 곳: 묶음(일반·네코·시스템)과 시스템의 탭. 버거 메뉴·명령 팔레트·⌘, 가 같이 쓴다. ⌘, 는 마지막으로 본 곳으로 연다.
+  // 폰은 장의 첫 쪽이 메뉴(group null)다 — 버거와 오른쪽 끝 밀기가 그 쪽으로 연다
+  const [menuAt, setMenuAt] = useState<MenuAt>({ group: IS_PHONE ? null : "general", tab: "model" });
+  const openMenu = useCallback((to: MenuGroup | "gifts" | null, tab?: SystemTab) => {
+    if (to === "gifts") { openNekoPanel("neko-gifts"); return; }
+    setMenuAt((at) => ({ group: to, tab: tab ?? at.tab }));
+    setMenuOpen(true);
+  }, []);
+  // 산책 기록을 열어 달라는 부탁(지도 버튼·명령 팔레트·대화 링크 — neko/walkLogOpen): 맥은 설정 장을 네코 묶음으로 연다. 그 안에서
+  // SettingsModal 이 하위 페이지로 들어간다. 폰은 한 장이 따로 뜬다
+  const walkAsk = useWalkLogPage((s) => s.ask);
+  useEffect(() => { if (walkAsk && !IS_PHONE) openMenu("neko"); }, [walkAsk, openMenu]);
   const [gameSpeech, setGameSpeech] = useState<string | null>(null);
   const game = useDrawingGame(nekoGameEmotion, setGameSpeech, () => reward(10));
 
@@ -2164,19 +2205,25 @@ export default function App() {
       brainRef.current = null;
       const report = await nekoWrites(brain.result); // 일지를 쓰는 동안 타이핑(0.1.28)
       const sid = useSessionStore.getState().activeId;
-      const prompt = report.prompt || undefined;
-      // 끝말잇기 선물이면 첫 낱말을 메시지에 단다 — 사용자가 이어 답하면 그 낱말로 게임이 이어진다(다른 기기도, 동기화되는 meta)
+      // 끝말잇기 선물이면 첫 낱말 — 사용자가 이어 답하면 그 낱말로 게임이 이어진다(대화 메시지 meta 나 산책 기록에 실려 다른 기기도)
       const offer = report.offer ? { ...report.offer, at: Date.now() } : undefined;
-      // 만든 프로그램이면 그 선물 id — 일지 글의 링크가 맥에서 실행 창을 연다(neko/ProgramLink)
-      const program = report.program?.id;
-      useMessageStore.getState().patch(sid, (prev) => [
-        ...prev,
-        { id: crypto.randomUUID(), role: "assistant", content: report.content, prompt, time: clock(), steps: [], isStreaming: false, byApp: WALK_LOG, ...(offer ? { offer } : {}), ...(program ? { program } : {}) },
-      ]);
-      conversationApi.save(sid, "assistant", report.content, undefined, serializeMeta({ prompt, offer, program, byApp: WALK_LOG })).then(relistSessions).catch(() => {});
+      // 대화에 붙일 것(neko/walkLog walkChat): 스위치(WALK_LOG_GATE.chatless)가 꺼져 있으면 지금처럼 일지 전부. 켜면 대화엔 아무것도 안 붙이고
+      // 네코의 한 마디와 놀이 선물을 말풍선으로(사용자 2026-12-06) — 일지는 산책 기록에만
+      const chat = walkChat(report);
+      if (WALK_LOG_GATE.chatless) appEvents.emit("nekoSays", walkBubble({ back: report.back, offer }));
+      if (chat) {
+        const prompt = chat.prompt || undefined;
+        // 만든 프로그램이면 그 선물 id — 일지 글의 링크가 맥에서 실행 창을 연다(neko/ProgramLink)
+        const program = report.program?.id;
+        useMessageStore.getState().patch(sid, (prev) => [
+          ...prev,
+          { id: crypto.randomUUID(), role: "assistant", content: chat.content, prompt, time: clock(), steps: [], isStreaming: false, byApp: WALK_LOG, ...(offer ? { offer } : {}), ...(program ? { program } : {}) },
+        ]);
+        conversationApi.save(sid, "assistant", chat.content, undefined, serializeMeta({ prompt, offer, program, byApp: WALK_LOG })).then(relistSessions).catch(() => {});
+      }
       saveWalk({ ...w, done: true, pin: report.gift?.place });
       // 산책 기록에도 쌓는다(neko/walkLog — 맥·폰이 같이 본다). 대화에서 일지를 빼는 것은 기록 페이지와 같이(WALK_LOG_GATE)
-      void addWalkRecord(walkRecord(w, report.record, report.gift)).catch(() => {});
+      void addWalkRecord(walkRecord(w, report.record, report.gift, offer)).catch(() => {});
       void syncApi.walkEnd(walkStart(w), walkEnd(w)).catch(() => {});
       playAction();
       nekoGameEmotion("happy", 5000); // 감독의 게임 층: 행복 + 꼬리 떨기
@@ -2219,8 +2266,15 @@ export default function App() {
   useEffect(() => { if (IS_PHONE && menuOpen) dismissKeyboard(); }, [menuOpen]);
   // 폰: 지우기 전에 묻는 대화(id)
   const [askDelete, setAskDelete] = useState<string | null>(null);
-  const panelsRef = useRef<Panels>({ sheetOpen: false, setSheet: setMenuOpen });
-  panelsRef.current = { sheetOpen: menuOpen, setSheet: setMenuOpen };
+  // 폰의 오른쪽 끝 밀기: 메뉴 쪽으로 연다(닫는 것은 그대로)
+  const setSheet = useCallback((open: boolean) => {
+    if (open && !menuOpenRef.current) setMenuAt((at) => ({ ...at, group: null }));
+    setMenuOpen(open);
+  }, []);
+  const menuOpenRef = useRef(menuOpen);
+  menuOpenRef.current = menuOpen;
+  const panelsRef = useRef<Panels>({ sheetOpen: false, setSheet });
+  panelsRef.current = { sheetOpen: menuOpen, setSheet };
   useEffect(() => (IS_PHONE ? bindPanels(() => panelsRef.current) : undefined), []);
 
   // 예전 버전이 화면 저장소에 남긴 API 키를 키체인으로 옮긴다(한 번이면 끝).
@@ -2297,7 +2351,15 @@ export default function App() {
   const paletteCommands = useMemo<Command[]>(() => {
     const base: Command[] = [
       { id: "new", icon: "✍️", label: "새 대화", hint: "⌘N", keywords: "new chat 새대화", run: handleNew },
-      { id: "settings", icon: "⚙️", label: "설정 열기", keywords: "settings 설정 환경설정", run: () => setMenuOpen(true) },
+      // 설정은 묶음별로(docs/neko-menu.md §2.3). 옮긴 칸을 이름으로 찾으면 그 칸이 든 묶음이 나온다
+      { id: "menu-general", icon: "🎛️", label: "일반", keywords: "settings 설정 환경설정 테마 포인트 색상 사용자 프로필 날씨 위치 오래된 대화 지우기 업데이트", run: () => openMenu("general") },
+      { id: "menu-neko", icon: "🐈", label: "네코", keywords: "settings 설정 네코 프로필 이름 성격 꾸미기 자리 방 거실 마당 벽지 하루 마무리 기억 생각 머릿속", run: () => openMenu("neko") },
+      { id: "menu-walks", icon: "🗺️", label: "산책 기록", keywords: "walk 산책 기록 지도 일지 다녀온 곳 알아온 것", run: () => void openWalkLog() },
+      { id: "menu-gifts", icon: "🎁", label: "선물함", keywords: "gift 선물 가구 실험", run: () => openMenu("gifts") },
+      { id: "menu-model", icon: "⚙️", label: "시스템 › 모델", keywords: "settings 설정 시스템 모델 프로필 claude 최대 응답 토큰 도구 사용 방식 자동 요약", run: () => openMenu("system", "model") },
+      { id: "menu-tools", icon: "⚙️", label: "시스템 › 도구", keywords: "settings 설정 시스템 도구 mcp 서버 항상 허용한 작업 실행 이력", run: () => openMenu("system", "tools") },
+      { id: "menu-connect", icon: "⚙️", label: "시스템 › 연동", keywords: "settings 설정 시스템 연동 이미지 생성 brave 검색 뉴스 캘린더 동기화", run: () => openMenu("system", "connect") },
+      { id: "menu-perm", icon: "⚙️", label: "시스템 › 권한", keywords: "settings 설정 시스템 권한 손쉬운 사용 디스크 화면 녹화 위치", run: () => openMenu("system", "perm") },
       {
         id: "theme",
         icon: { light: "☀️", dark: "🌙", system: "🖥️" }[themePref],
@@ -2334,7 +2396,7 @@ export default function App() {
       <BootSplash />
       <TitleBar
         sessionTitle={activeSession?.title ?? ""}
-        onSettings={() => setMenuOpen(true)}
+        onMenu={openMenu}
         themePref={themePref}
         onThemeToggle={cycleTheme}
         rightPanelVisible={rightPanelVisible}
@@ -2346,6 +2408,9 @@ export default function App() {
         <MenuModal
           onClose={() => setMenuOpen(false)}
           isDark={isDark}
+          at={menuAt}
+          onAt={setMenuAt}
+          onGifts={() => openNekoPanel("neko-gifts")}
           leaving={!menuOpen}
           onClosed={() => setMenuMounted(false)}
         />

@@ -155,5 +155,5 @@ export function budgetBlockReason(): string | null {
   if (settings.budgetUsd <= 0 || usage.spentUsd < settings.budgetUsd) return null;
   const next = nextResetFor(new Date(), settings.resetDay);
   return `이번 주기 Claude 예산 $${settings.budgetUsd} 를 다 썼어($${usage.spentUsd.toFixed(2)}). ` +
-    `${next} 에 다시 쓸 수 있어. 급하면 설정 → 모델 프로필에서 예산을 늘리거나 로컬 모델로 바꿔줘.`;
+    `${next} 에 다시 쓸 수 있어. 급하면 메뉴 → 시스템 → 모델 프로필에서 예산을 늘리거나 로컬 모델로 바꿔줘.`;
 }

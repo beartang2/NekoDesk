@@ -11,7 +11,8 @@ import { FurnitureLayer } from "./FurnitureLayer";
 import { useNekoFurniture } from "./furniture";
 import type { FurnitureCtrl } from "./furnitureHost";
 import { Map as MapIcon } from "lucide-react";
-import { LastWalkModal, WalkMap } from "../components/WalkMap";
+import { WalkMap } from "../components/WalkMap";
+import { openWalkLog, useWalkUnread } from "./walkLogOpen";
 import type { Walk } from "../lib/walk";
 import { useNekoGifts } from "./gifts";
 import { useKeepInside } from "./keepInside";
@@ -40,7 +41,8 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
   const setStageHeight = useNekoStore((s) => s.setStageHeight);
   const stageRef = useRef<HTMLDivElement | null>(null), wallRef = useRef<HTMLDivElement | null>(null);
   const ctrl = useNekoController();
-  const [lastWalkOpen, setLastWalkOpen] = useState(false);
+  // 아직 안 본 산책 기록이 있으면 지도 버튼에 점(산책이 끝날 때 다시 본다)
+  const walkUnread = useWalkUnread(walk?.done);
 
   // 이 자리가 고른 자리면 캔버스를 데려온다
   useLayoutEffect(() => {
@@ -152,7 +154,7 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
         title="끌어서 높이 조절"
       />
       {/* 산책 중: 채팅 바 아래(가로로 김)는 '산책 중' 그림과 지도를 나란히, 사이드바 방(좁음)은 지도만.
-          지도를 못 받으면(개발 빌드 등) 방에선 '산책 중' 그림으로 대신한다 */}
+          지도를 못 받으면 방에선 '산책 중' 그림을 방 바닥에 내려놓는다(NekoAway room) */}
       {!active ? (
         <>
           {/* 빈 방: 벽 선물 → 가구 → 바닥 선물. 가구는 꾹 누르기·우클릭으로 치운다 */}
@@ -167,7 +169,7 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
             <WalkMap className="neko-slot__map" walk={walk} isDark={isDark} />
           </div>
         ) : (
-          <WalkMap className="neko-slot__map neko-slot__map--fill" walk={walk} isDark={isDark} fallback={<NekoAway music={!!walk?.music} />} />
+          <WalkMap className="neko-slot__map neko-slot__map--fill" walk={walk} isDark={isDark} fallback={<NekoAway room music={!!walk?.music} />} />
         )
       ) : (
         <>
@@ -187,11 +189,10 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
       )}
       {says && (chat ? createPortal(<NekoSays text={says} mode="top" />, chat) : <NekoSays text={says} mode="stage" head={() => ctrl?.head} />)}
       {active && !away && walk && (
-        <button type="button" className="neko-slot__map-btn" onClick={() => setLastWalkOpen(true)} title="지난 산책 지도" aria-label="지난 산책 지도">
+        <button type="button" className={`neko-slot__map-btn${walkUnread ? " neko-slot__map-btn--new" : ""}`} onClick={() => void openWalkLog()} title="산책 기록" aria-label={walkUnread ? "산책 기록(새 기록)" : "산책 기록"}>
           <MapIcon size={13} strokeWidth={2} />
         </button>
       )}
-      {lastWalkOpen && walk && <LastWalkModal walk={walk} isDark={isDark} onClose={() => setLastWalkOpen(false)} />}
       {decorMenu && (!active || !away) && ( /* 빈 방: 정지 그림(RoomGifts)이 알린다 */
         <button
           ref={tidyRef}
