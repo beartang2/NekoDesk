@@ -12,6 +12,7 @@ import drawingProKnowledge   from "./drawing-pro.md?raw";
 import newsKnowledge         from "./news.md?raw";
 import { isClaudeActive, isNewsReady } from "../../stores/settingsStore";
 import { IS_PHONE } from "../../lib/platform";
+import { appleCalLinked } from "../../lib/appleCal";
 import { useNekoStore } from "../../neko/nekoStore";
 import { lookText } from "../../neko/summarize";
 
@@ -28,7 +29,10 @@ interface KnowledgeEntry {
 }
 
 function bodyOf(e: KnowledgeEntry): string {
-  const text = fillNekoLook((isClaudeActive() && e.strongContent) || e.content);
+  let text = fillNekoLook((isClaudeActive() && e.strongContent) || e.content);
+  // 애플 캘린더를 연결했으면 AppleScript 캘린더 길은 빼고 준다 — 일정 도구(고른 캘린더만, 고치기·지우기는 확인)를 건너뛰지 않게
+  // (docs/neko-apple-calendar.md §1.4). Mail·Messages 는 그대로
+  if (appleCalLinked && e.content === mailCalendarKnowledge) text = withoutCalendar(text);
   // 폰엔 fs.read 가 없다: 그린 코드(.py)는 같은 파이썬 안에서 연다(lib/pyBox 가 지난 그림·코드를 남겨 둔다)
   return IS_PHONE ? text.split("fs.read 로 읽어").join("open() 으로 읽어") : text;
 }
@@ -44,6 +48,11 @@ export function fillNekoLook(text: string): string {
     ? "그리기 전에 `neko.self` 를 `portrait: true` 로 불러 네 모습 그림을 보고, 같이 온 색값을 쓴다."
     : `지금 모습은 ${lookText(useNekoStore.getState().appearance)}.`;
   return text.split("{{NEKO_LOOK}}").join(`${look} 외곽선은 #212121.`);
+}
+
+/** `## Calendar` 절(다음 `## ` 전까지)을 뺀다 */
+export function withoutCalendar(text: string): string {
+  return text.replace(/^## Calendar[^\n]*\n[\s\S]*?(?=^## )/m, "");
 }
 
 /** 뉴스 도구가 보일 때만 목록에 싣는다(isNewsReady) — 안 쓰는 사용자의 시스템 프롬프트가 늘지 않게 */

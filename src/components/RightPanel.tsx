@@ -17,6 +17,7 @@ import { dbDate } from "../lib/time";
 import { shrinkable } from "../lib/windowMin";
 import { createSmoother, type Seg } from "../lib/strokeSmooth";
 import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
+import { APPLE_CAL_CHANGED, APPLE_CAL_SUPPORTED, appleEventsBetween, type AppleEvent } from "../lib/appleCal";
 import "./RightPanel.css";
 
 // ── 날짜 파싱 유틸 (캘린더·알림 공용) ──────────────────────────────────────
@@ -398,6 +399,20 @@ function CalendarCard() {
     return () => { offSync(); offDone(); };
   }, []);
 
+  // 애플 캘린더(연결하고 고른 것, docs/neko-apple-calendar.md §6): 보이는 달만 그때그때 읽는다(저장하지 않는다). 캘린더 앱·다른
+  // 기기에서 바뀌거나(Rust 변경 알림) 설정에서 고른 것이 바뀌면(apple-cal-changed) 다시
+  const [apple, setApple] = useState<AppleEvent[]>([]);
+  useEffect(() => {
+    if (!APPLE_CAL_SUPPORTED) return;
+    let alive = true;
+    const load = () => void appleEventsBetween(new Date(year, month, 1).getTime(), new Date(year, month + 1, 1).getTime())
+      .then((got) => { if (alive) setApple(got); }).catch(() => {});
+    load();
+    const offChanged = listen(APPLE_CAL_CHANGED, load);
+    const offDone = appEvents.on("agentDone", load);
+    return () => { alive = false; void offChanged.then((f) => f()); offDone(); };
+  }, [year, month]);
+
   const [calKey, setCalKey] = useState(0);
   const [calDir, setCalDir] = useState<"next" | "prev">("next");
 
@@ -423,7 +438,7 @@ function CalendarCard() {
   };
   const monthStart = new Date(year, month, 1);
   const monthEnd = new Date(year, month + 1, 0);
-  const monthEvents = events.filter((e) => {
+  const monthEvents = [...events, ...apple].filter((e) => {
     const [start, end] = eventDaySpan(e);
     return !isNaN(start.getTime()) && start <= monthEnd && end >= monthStart;
   });
@@ -541,8 +556,10 @@ function CalendarCard() {
                       <div
                         key={e.id}
                         className="cal-event"
+                        // 애플 캘린더 일정은 그 캘린더 색 막대로 가른다(출처만 표시, 글자는 안 늘린다)
+                        style={"color" in e && e.color ? { boxShadow: `inset 3px 0 0 ${e.color}` } : undefined}
                         title={[
-                          e.title,
+                          "cal" in e && e.cal ? `${e.title} · ${e.cal}` : e.title,
                           e.end_at && !e.all_day && !isDateOnly(e.start_at)
                             ? `${parseEventDate(e.start_at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })} ~ ${parseEventDate(e.end_at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })}`
                             : null,

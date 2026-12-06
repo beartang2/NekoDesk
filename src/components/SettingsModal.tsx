@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
 import { QrScan } from "./QrScan";
 import { IS_PHONE } from "../lib/platform";
+import { APPLE_CAL_SUPPORTED } from "../lib/appleCal";
+import { AppleCalendarSection } from "./AppleCalendarSection";
 import { invoke } from "@tauri-apps/api/core";
 import { memoryApi, newsApi, secretsApi, settingsApi, syncApi, type SyncDevice, type SyncStatus } from "../api/tauri";
 import { appEvents } from "../lib/events";
@@ -2244,6 +2246,9 @@ export function SettingsModal({ onClose, isDark, asTab, tab = "neko" }: Settings
             <>
               {/* ── 날씨와 위치 ──────────────────────────────────────── */}
               <WeatherSection />
+
+              {/* ── 애플 캘린더(맥, docs/neko-apple-calendar.md) ───────────────── */}
+              {APPLE_CAL_SUPPORTED && <AppleCalendarSection />}
 
               {/* ── 이미지 생성 ──────────────────────────────────────── */}
               <ImageGenSection />
