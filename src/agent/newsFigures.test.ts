@@ -110,6 +110,14 @@ afterEach(() => {
   FIGURE_GATE.confirmShowsFigures = true;
 });
 
+it("문법 원칙: 요점·핵심 숫자·주의할 점을 드문드문 눈에 띄게 — 쓰지 말라는 말로 읽히지 않게, 본보기·개수 규칙 없이(폰도 같은 문서다)", async () => {
+  const { readKnowledge } = await import("./knowledge");
+  const doc = readKnowledge("뉴스쓰기")?.content ?? "";
+  const rule = doc.slice(doc.indexOf("## 문법")).split("\n")[1];
+  for (const must of ["요점", "핵심이 되는 숫자", "주의할 점", "눈에 띄게", "드문드문", "꾸미려고 쓰지 않는다"]) expect(rule).toContain(must);
+  expect(rule).not.toMatch(/꼭 필요한|도움이 될 때만|예:|예시|\d/);
+});
+
 it("스위치는 켜져 있다(사용자 결정 2026-12-04) — 맥에서만 열리고 폰은 닫힌 그대로다", () => {
   expect(FIGURE_GATE.confirmShowsFigures).toBe(true);
   expect(figuresOn(false)).toBe(true);
