@@ -1,4 +1,4 @@
-import React from "react";
+import { useEffect, useState } from "react";
 import {
   File,
   FileArchive,
@@ -8,12 +8,16 @@ import {
   FileSpreadsheet,
   FileText,
   FileVideo,
+  Presentation,
   X,
   type LucideIcon,
 } from "lucide-react";
 import type { AttachedFile } from "../hooks/useAgentLoop";
 import "./Attachments.css";
 import { openViewer } from "./Viewer";
+import { docApi } from "../api/tauri";
+import { IS_PHONE } from "../lib/platform";
+import { dragDocOut, openDoc } from "./docOpen";
 
 /**
  * 첨부 파일 표시 — 채팅 말풍선과 입력창이 같은 모양을 쓴다.
@@ -24,7 +28,8 @@ import { openViewer } from "./Viewer";
  */
 
 const ICON_BY_EXT: Array<[RegExp, LucideIcon]> = [
-  [/^(txt|md|markdown|rtf|log)$/, FileText],
+  [/^(txt|md|markdown|rtf|log|pdf|doc|docx|hwp|hwpx|pages)$/, FileText],
+  [/^(ppt|pptx|key)$/, Presentation],
   [/^(ts|tsx|js|jsx|py|rs|go|java|c|h|cpp|swift|sh|zsh|json|toml|yaml|yml|html|css|sql)$/, FileCode],
   [/^(csv|tsv|xls|xlsx|numbers)$/, FileSpreadsheet],
   [/^(zip|tar|gz|tgz|rar|7z)$/, FileArchive],
@@ -82,6 +87,8 @@ export function Attachments({ files, onRemove, compact = false }: Props) {
             <img className="att__preview" src={f.dataUrl} alt={f.name} />
             {onRemove && <RemoveButton onClick={() => onRemove(i)} />}
           </figure>
+        ) : f.doc ? (
+          <DocCard key={i} file={f} compact={compact} onRemove={onRemove && (() => onRemove(i))} />
         ) : (
           <div key={i} className="att att--file" title={f.name} onClick={() => openViewer({ name: f.name, text: f.content || undefined })}>
             <span className="att__icon"><Icon size={compact ? 13 : 15} strokeWidth={1.75} /></span>
@@ -93,6 +100,42 @@ export function Attachments({ files, onRemove, compact = false }: Props) {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/**
+ * 오피스 문서 카드(docs/neko-office-docs.md — 사용자 첨부와, 네코가 고쳐 돌려준 "이름 (네코 수정).확장자" 결과 파일이 같은 카드다).
+ * 모양은 파일 카드 그대로이고 글자·단추를 더하지 않는다. 누르면 기기 훑어보기(저장·공유는 그 창에서), 맥에서는 끌어내면 원본 파일.
+ * 원본이 이 기기에 없으면(다른 기기에서 온 대화) 그림처럼 자리만 표시하고 누를 수 없다
+ */
+function DocCard({ file: f, compact, onRemove }: { file: AttachedFile; compact: boolean; onRemove?: () => void }) {
+  const doc = f.doc!;
+  // 원본이 이 기기에 있나. 알기 전에는 있는 것으로 그린다(대부분 있다 — 없다고 나오면 그때 자리 표시로)
+  const [here, setHere] = useState(true);
+  useEffect(() => {
+    let on = true;
+    void docApi.has(doc.hash).then((v) => { if (on) setHere(v); }).catch(() => { if (on) setHere(false); });
+    return () => { on = false; };
+  }, [doc.hash]);
+  const Icon = iconFor(f.name, f.type);
+  const sub = here ? [extensionOf(f.name).toUpperCase(), formatBytes(f.size)].filter(Boolean).join(" · ") : "만든 기기에서 볼 수 있습니다";
+  const out = here && !IS_PHONE;
+  return (
+    <div
+      className={`att att--file${here ? "" : " att--away"}`}
+      title={f.name}
+      onClick={here ? () => void openDoc(f.name, doc) : undefined}
+      draggable={out || undefined}
+      // HTML 끌기 대신 macOS 끌기로 원본 파일을 넘긴다(임시 보관함과 같은 길)
+      onDragStart={out ? (e) => { e.preventDefault(); void dragDocOut(doc); } : undefined}
+    >
+      <span className="att__icon"><Icon size={compact ? 13 : 15} strokeWidth={1.75} /></span>
+      <span className="att__meta">
+        <span className="att__name">{f.name}</span>
+        <span className="att__sub">{sub}</span>
+      </span>
+      {onRemove && <RemoveButton onClick={onRemove} />}
     </div>
   );
 }

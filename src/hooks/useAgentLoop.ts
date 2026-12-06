@@ -31,6 +31,7 @@ import type { NekoSignal } from "../neko/director/types";
 import { petStateOf, stripPetState } from "../lib/replyTags";
 import { imagesBlocked } from "../lib/imageBlock";
 import { CONFIDENCE, nudgeConfidence } from "../neko/confidence";
+import type { DocRef } from "../lib/docs";
 
 export interface PendingConfirm {
   sessionId: string;
@@ -60,6 +61,8 @@ export interface AttachedFile {
   dataUrl?: string; // base64 data URL for image files
   size: number;
   type: string;
+  /** 오피스 문서(lib/docs — PDF·워드·엑셀·파워포인트·HWPX): 원본을 가리키는 해시. 카드를 누르면 기기 훑어보기로 연다(components/docOpen) */
+  doc?: DocRef;
 }
 
 export interface ChatMessage {
