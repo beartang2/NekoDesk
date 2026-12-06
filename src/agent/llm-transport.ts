@@ -5,6 +5,8 @@ import { abortError, claudeClient } from "./claude-sdk";
 import { WEB_SEARCH_MODEL, WEB_SEARCH_USD, claudeModelOf, findClaudeModel } from "../lib/claude-models";
 import { CACHE, createMessagesStreamAdapter, toMessagesRequest, type CacheMode, type MessagesUsage } from "./claude-messages";
 import { chatShape, noteCache } from "./cacheStats";
+import { docApi } from "../api/tauri";
+import { DOC_DATA_NOTE } from "../lib/docs";
 import { redactSecrets } from "./outbound-guard";
 import { maskHome } from "../lib/home";
 import type { LlmMessage, NativeSearchResult } from "./types";
@@ -174,6 +176,8 @@ async function claudeChat(model: string, init: RequestInit, kind?: string): Prom
 
   const raw = JSON.parse(String(init.body ?? "{}")) as Json;
   if (Array.isArray(raw.messages)) raw.messages = (raw.messages as Json[]).map(redactMessage);
+  // PDF 첨부는 이 기기에 원본이 있으면 문서 블록으로 보낸다(표시가 없는 요청은 아무것도 안 읽고 그대로 지난다)
+  if (Array.isArray(raw.messages)) raw.messages = await withPdfBlocks(raw.messages as Json[], docApi.base64, DOC_DATA_NOTE);
   const names = claudeToolNames(raw);
   const body = toMessagesRequest(raw, model, names, cacheModeOf(kind));
   const label = kindOf(kind, body);
