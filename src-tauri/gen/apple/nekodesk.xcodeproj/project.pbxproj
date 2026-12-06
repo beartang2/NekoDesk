@@ -20,6 +20,7 @@
 		CFF4AB792ED6E30F371FB858 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D3C0E2D29B7B628EA6CFCFA0 /* Security.framework */; };
 		A1B2C3D4E5F60718293A4B03 /* CoreLocation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B04 /* CoreLocation.framework */; };
 		A1B2C3D4E5F60718293A4B01 /* MapKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B02 /* MapKit.framework */; };
+		A1B2C3D4E5F60718293A4B05 /* PDFKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B06 /* PDFKit.framework */; };
 		E26AE754172D5BCE765B2CE4 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 94E6F46C02762A773200EA0E /* UIKit.framework */; };
 /* End PBXBuildFile section */
 
@@ -77,6 +78,7 @@
 		D3C0E2D29B7B628EA6CFCFA0 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
 		A1B2C3D4E5F60718293A4B04 /* CoreLocation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreLocation.framework; path = System/Library/Frameworks/CoreLocation.framework; sourceTree = SDKROOT; };
 		A1B2C3D4E5F60718293A4B02 /* MapKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MapKit.framework; path = System/Library/Frameworks/MapKit.framework; sourceTree = SDKROOT; };
+		A1B2C3D4E5F60718293A4B06 /* PDFKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = PDFKit.framework; path = System/Library/Frameworks/PDFKit.framework; sourceTree = SDKROOT; };
 		D64FECBD8AA8EA632B1E865C /* airdrop.rs */ = {isa = PBXFileReference; path = airdrop.rs; sourceTree = "<group>"; };
 		D7CC981E4D1FDC5630F9B3B8 /* search.rs */ = {isa = PBXFileReference; path = search.rs; sourceTree = "<group>"; };
 		D9F84F2941B18D6DC54ECF9F /* main.rs */ = {isa = PBXFileReference; path = main.rs; sourceTree = "<group>"; };
@@ -101,6 +103,7 @@
 				CFF4AB792ED6E30F371FB858 /* Security.framework in Frameworks */,
 				A1B2C3D4E5F60718293A4B03 /* CoreLocation.framework in Frameworks */,
 				A1B2C3D4E5F60718293A4B01 /* MapKit.framework in Frameworks */,
+				A1B2C3D4E5F60718293A4B05 /* PDFKit.framework in Frameworks */,
 				E26AE754172D5BCE765B2CE4 /* UIKit.framework in Frameworks */,
 				AAB567D54DD7ADABC7A0A762 /* WebKit.framework in Frameworks */,
 			);
@@ -187,6 +190,7 @@
 				D3C0E2D29B7B628EA6CFCFA0 /* Security.framework */,
 				A1B2C3D4E5F60718293A4B04 /* CoreLocation.framework */,
 				A1B2C3D4E5F60718293A4B02 /* MapKit.framework */,
+				A1B2C3D4E5F60718293A4B06 /* PDFKit.framework */,
 				94E6F46C02762A773200EA0E /* UIKit.framework */,
 				68F47CD748088BDCCA264511 /* WebKit.framework */,
 			);

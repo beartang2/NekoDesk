@@ -14,7 +14,8 @@
       "minimumSystemVersion": "15.0",
       "frameworks": [
         "MapKit",
-        "CoreLocation"
+        "CoreLocation",
+        "PDFKit"
       ]
     }
   }

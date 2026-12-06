@@ -58,6 +58,8 @@ mod perm_ios;
 mod shelf;
 // 기기 간 동기화(docs/neko-sync.md). 기본은 꺼져 있다
 mod sync;
+// 오피스 문서 읽기·고치기(docs/neko-office-docs.md). 맥·폰 같은 코드
+mod office;
 // 통합 테스트(tests/mcp_stdio.rs)가 실제 프로세스를 띄워 확인하므로 공개한다.
 #[cfg(desktop)]
 pub mod mcp;
@@ -1073,6 +1075,25 @@ mod commands {
         Ok(())
     }
 
+    /// 지식 노트(`know:<id>`)를 한 번에 읽는다 — 그 접두만(docs/neko-knowledge.md §3)
+    #[tauri::command(async)]
+    pub fn knowledge_list(db: State<'_, DbState>) -> Result<Vec<String>, AppError> {
+        let conn = db.0.lock()?;
+        Ok(crate::db::settings::with_prefix(&conn, crate::db::KNOW_PREFIX)?.into_iter().map(|(_, v)| v).collect())
+    }
+
+    /// 지식 노트 한 장을 지운다(상한) — 그 접두의 키만
+    #[tauri::command(async)]
+    pub fn knowledge_remove(db: State<'_, DbState>, key: String) -> Result<(), AppError> {
+        if !key.starts_with(crate::db::KNOW_PREFIX) {
+            return Err(AppError::msg("지식 노트 키가 아니야"));
+        }
+        let conn = db.0.lock()?;
+        crate::db::settings::delete(&conn, &key)?;
+        crate::sync::run::kick();
+        Ok(())
+    }
+
     #[tauri::command(async)]
     pub fn settings_get(db: State<'_, DbState>, key: String) -> Result<Option<String>, AppError> {
         if crate::secrets::is_secret(&key) {
@@ -1144,6 +1165,19 @@ mod commands {
     ) -> Result<Vec<crate::db::conversations::DayLine>, AppError> {
         let conn = db.0.lock()?;
         crate::db::conversations::between(&conn, &from, &to, max.min(1000))
+    }
+
+    /// 대화 검색: 세션을 가리지 않고 낱말로 찾아 맞은 곳 둘레의 조각을 준다(사용자의 검색 칸, 네코의 대화 찾기 도구 —
+    /// db::conversations::search). 검색어·결과는 로그에 남기지 않는다
+    #[tauri::command(async)]
+    pub fn conversation_search(
+        db: State<'_, DbState>,
+        query: String,
+        limit: Option<usize>,
+    ) -> Result<Vec<crate::db::conversations::SearchHit>, AppError> {
+        let terms = crate::db::conversations::search_terms(&query);
+        let conn = db.0.lock()?;
+        crate::db::conversations::search(&conn, &terms, limit.unwrap_or(30).min(100))
     }
 
     #[tauri::command(async)]
@@ -2502,6 +2536,8 @@ pub fn run() {
             commands::settings_get,
             commands::walk_log_list,
             commands::walk_log_remove,
+            commands::knowledge_list,
+            commands::knowledge_remove,
             commands::secret_set,
             commands::secret_has,
             commands::secret_dev_get,
@@ -2510,6 +2546,7 @@ pub fn run() {
             commands::conversation_save,
             commands::conversation_load,
             commands::conversation_between,
+            commands::conversation_search,
             commands::conversation_delete,
             commands::conversation_prune,
             sync::run::sync_status,
@@ -2613,6 +2650,15 @@ pub fn run() {
             commands::viewer_item,
             #[cfg(desktop)]
             commands::save_download,
+            // 오피스 문서(docs/neko-office-docs.md): 맥·폰
+            office::commands::doc_attach,
+            office::commands::doc_text,
+            office::commands::doc_has,
+            office::commands::doc_base64,
+            #[cfg(desktop)]
+            office::commands::doc_path,
+            #[cfg(desktop)]
+            office::commands::doc_save_download,
             #[cfg(desktop)]
             commands::reveal_in_finder,
             #[cfg(desktop)]
