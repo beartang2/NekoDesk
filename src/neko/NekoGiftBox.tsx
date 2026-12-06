@@ -205,9 +205,9 @@ export function NekoGiftBox() {
  * 선물함 창(panel_open "neko-gifts")을 채운다. 제목은 창 틀에. 메인 창과 선물은 windowSync 로 맞춘다 —
  * 칸 버튼으로 놓기·옮기기(자리는 PlacePicker 에서 고른다, 네코가 어디 있든)·치우기.
  */
-/** 선물함 탭(선물·실험·가구). 마지막으로 본 탭은 이 기기에만 */
+/** 선물함 탭(선물·가구·실험 — 사용자가 정한 순서, docs/neko-menu.md §3.3). 마지막으로 본 탭은 이 기기에만(이름으로 기억해 순서가 바뀌어도 맞다) */
 type GiftTab = "gifts" | "programs" | "furniture";
-const TABS: { value: GiftTab; label: string }[] = [{ value: "gifts", label: "선물" }, { value: "programs", label: "실험" }, { value: "furniture", label: "가구" }];
+const TABS: { value: GiftTab; label: string }[] = [{ value: "gifts", label: "선물" }, { value: "furniture", label: "가구" }, { value: "programs", label: "실험" }];
 const TAB_KEY = "nekodesk_giftbox_tab";
 const loadTab = (): GiftTab => { try { return TABS.find((t) => t.value === localStorage.getItem(TAB_KEY))?.value ?? "gifts"; } catch { return "gifts"; } };
 
