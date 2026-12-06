@@ -23,7 +23,7 @@ import { sendNews, summarizeList, summarizePublish } from "./news";
 import { FIGURE_GATE, drawFigure, figuresOn, summarizeFigure } from "./newsFigures";
 import { FIGURE } from "../lib/newsFigure";
 import { dayWithRel, nowInZone, timeZone } from "../lib/time";
-import { APPLE_DATA_NOTE, appleLineTail, withAppleEvents } from "../lib/appleCal";
+import { APPLE_DATA_NOTE, appleAdd, appleCalLinked, appleLineTail, appleRemove, appleUpdate, isAppleId, withAppleEvents, type AppleEvent } from "../lib/appleCal";
 import { selfStateText } from "../neko/selfState";
 import { FRAME_COLORS, framePicture, sameName } from "../neko/pictureGift";
 import { listWalkLog, walkLogText } from "../neko/walkLog";
@@ -322,20 +322,54 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
           type: "string",
           description: '끝나는 날짜나 시각. 여러 날이면 마지막 날(예: "2026-05-24"). 하루짜리면 생략',
         },
+        memo: { type: "string", description: "메모(애플 캘린더에 넣을 때만 쓴다). 없으면 생략" },
       },
       required: ["title", "start_at"],
     },
     readOnly: false,
     changes: true,
+    // 애플 캘린더를 연결했으면 거기('새 일정은' 캘린더)에 넣는다 — 확인 없이(docs/neko-apple-calendar.md §4.2). 아니면 자체 일정
     execute: async (p) => {
-      const ev = await scheduleApi.add(p["title"] as string, p["start_at"] as string, (p["end_at"] as string | undefined) || null);
-      noteCreated(p["title"] as string);
+      const title = p["title"] as string, start_at = p["start_at"] as string, end_at = (p["end_at"] as string | undefined) || undefined;
+      const ev = appleCalLinked
+        ? await appleAdd({ title, start_at, end_at, memo: (p["memo"] as string | undefined) || undefined })
+        : await scheduleApi.add(title, start_at, end_at ?? null);
+      noteCreated(title);
       return ev;
     },
     // 저장된 날짜에 요일·오늘 기준 말을 붙인다 — 날짜를 잘못 셌으면 결과에서 바로 보이게(시각이 이제 요청에 안 붙는다, time.now)
     summarize: (r) => {
-      const ev = r as ScheduleEvent;
-      return `일정 추가됨: ${ev.title} — ${dayWithRel(ev.start_at)}${ev.end_at ? ` ~ ${dayWithRel(ev.end_at)}` : ""}${idCell(ev.id)}`;
+      const ev = r as ScheduleEvent | AppleEvent;
+      const where = "sid" in ev ? ` [${ev.cal}] | id=${ev.sid}` : idCell(ev.id);
+      return `일정 추가됨: ${ev.title} — ${dayWithRel(ev.start_at)}${ev.end_at ? ` ~ ${dayWithRel(ev.end_at)}` : ""}${where}`;
+    },
+  },
+
+  // 애플 캘린더 일정 고치기(연결했을 때만 보인다 — getAllTools). 늘 확인받는다(agent-loop 게이트, '항상' 없음)
+  "schedule.edit": {
+    name: "schedule.edit",
+    description: "애플 캘린더 일정(id 가 a 로 시작)의 제목·시간·메모를 고친다. 바꿀 칸만 넣는다. 사용자 확인을 받는다",
+    params: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "schedule.list 로 본 id" },
+        title: { type: "string", description: "새 제목" },
+        start_at: { type: "string", description: "새 시작(날짜만이면 종일)" },
+        end_at: { type: "string", description: "새 끝" },
+        memo: { type: "string", description: "새 메모(빈 글이면 지운다)" },
+        span: { type: "string", enum: ["this", "future"], description: "반복 일정에서 이 회차만(기본) 또는 이후 모두. 사용자가 앞으로 전부라고 했을 때만 future" },
+      },
+      required: ["id"],
+    },
+    readOnly: false,
+    changes: true,
+    execute: async (p) => {
+      if (p["__approved"] !== true) throw new Error("애플 캘린더 일정은 사용자 확인을 거쳐야 고친다.");
+      return appleUpdate(p["id"] as string, p as Record<string, string>);
+    },
+    summarize: (r) => {
+      const ev = r as AppleEvent;
+      return `일정 고침: ${ev.title} — ${dayWithRel(ev.start_at)}${ev.end_at ? ` ~ ${dayWithRel(ev.end_at)}` : ""} [${ev.cal}] | id=${ev.sid}`;
     },
   },
 
@@ -345,13 +379,22 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     params: {
       type: "object",
       properties: {
-        ids: { type: "array", items: { type: "number" }, description: "삭제할 일정 id 배열" },
+        ids: { type: "array", items: { type: "string" }, description: "삭제할 일정 id 배열(schedule.list 의 id 그대로)" },
+        span: { type: "string", enum: ["this", "future"], description: "반복 일정에서 이 회차만(기본) 또는 이후 모두" },
       },
       required: ["ids"],
     },
     readOnly: false,
     changes: true,
-    execute: async (p) => scheduleApi.delete(p["ids"] as number[]),
+    // 애플 캘린더 일정(a…)은 확인받은 뒤에만 지운다(agent-loop 게이트, '항상' 없음). 숫자는 자체 일정(지금처럼)
+    execute: async (p) => {
+      const ids = Array.isArray(p["ids"]) ? (p["ids"] as unknown[]) : [];
+      // 자체 일정 id 는 숫자(글로 와도 숫자로), 애플은 a…
+      const apple = ids.filter(isAppleId), own = ids.map((v) => (typeof v === "string" && /^\d+$/.test(v) ? Number(v) : v)).filter((v): v is number => typeof v === "number");
+      if (apple.length && p["__approved"] !== true) throw new Error("애플 캘린더 일정은 사용자 확인을 거쳐야 지운다.");
+      const n = own.length ? await scheduleApi.delete(own) : 0;
+      return n + (apple.length ? await appleRemove(apple, p["span"] === "future" ? "future" : "this") : 0);
+    },
     summarize: (r) => {
       const n = r as number;
       if (n === 0) return "일정 삭제 실패: 해당 ID의 일정이 존재하지 않음";
@@ -1354,6 +1397,7 @@ export function getAllTools(): ToolEntry[] {
   const figures = figuresOn();
   return Object.values(REGISTRY)
     .filter((t) => onThisDevice(t.name) && !(imageOff && t.name === "image.generate") && (news || !t.name.startsWith("news.")) && (figures || t.name !== "news.figure"))
+    .filter((t) => appleCalLinked || t.name !== "schedule.edit") // 애플 캘린더를 연결했을 때만
     .map((t) => (figures && t.name === "news.publish" ? withFigureParams(t) : t));
 }
 

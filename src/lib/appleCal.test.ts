@@ -7,12 +7,15 @@ const h = vi.hoisted(() => ({
   events: [] as unknown[],
   cals: [] as unknown[],
   calls: [] as string[],
+  args: [] as [string, unknown][],
 }));
 vi.mock("@tauri-apps/api/core", () => ({
-  invoke: async (cmd: string) => {
+  invoke: async (cmd: string, args?: unknown) => {
     h.calls.push(cmd);
+    h.args.push([cmd, args]);
     if (cmd === "apple_cal_events") return h.events;
     if (cmd === "apple_cal_calendars") return h.cals;
+    if (cmd === "apple_cal_add" || cmd === "apple_cal_update") return { id: "new", cal: "c1", title: "치과", start: T, end: T + H, all_day: false, notes: "", recurring: false, invited: false };
     return null;
   },
 }));
@@ -22,7 +25,7 @@ vi.mock("../api/tauri", () => ({
 }));
 vi.mock("./platform", () => ({ IS_PHONE: false }));
 
-import { appleLineTail, appleWindow, saveAppleCalSettings, toAppleEvent, withAppleEvents, type AppleEvent } from "./appleCal";
+import { appleAdd, appleBySid, appleGate, appleLineTail, appleWindow, fieldsOf, rememberApple, saveAppleCalSettings, shortId, toAppleEvent, withAppleEvents, type AppleEvent } from "./appleCal";
 import { withoutCalendar } from "../agent/knowledge";
 import type { ScheduleEvent } from "../agent/types";
 
@@ -33,7 +36,7 @@ const raw = (title: string, start: number, end: number, extra: Record<string, un
 const own = (id: number, title: string, start_at: string): ScheduleEvent => ({ id, title, start_at, end_at: null, notes: null, all_day: false, created_at: "" });
 
 beforeEach(() => {
-  h.db.clear(); h.events = []; h.cals = [{ id: "c1", title: "개인", color: "#ff0000", account: "iCloud", writable: true }]; h.calls = [];
+  h.db.clear(); h.events = []; h.cals = [{ id: "c1", title: "개인", color: "#ff0000", account: "iCloud", writable: true }]; h.calls = []; h.args = [];
 });
 
 describe("Rust 가 준 일정 → 카드·도구 꼴", () => {
@@ -77,9 +80,9 @@ describe("일정 도구에 섞기", () => {
   });
 
   it("결과 한 줄: 애플 일정은 [캘린더]·반복·초대받음과 메모, 자체 일정은 아무것도 안 붙는다", () => {
-    const e = { ...own(-1, "a", "2026-12-05"), cal: "회사", color: "", recurring: true, invited: true, notes: "첫 줄\n둘째 줄" } as AppleEvent;
-    expect(appleLineTail(e)).toBe(" [회사] 반복 초대받음"); // 초대받은 일정의 메모(남이 쓴 글)는 안 싣는다
-    expect(appleLineTail({ ...e, invited: false })).toBe(" [회사] 반복\n  메모: \"첫 줄 둘째 줄\"");
+    const e = { ...own(-1, "a", "2026-12-05"), cal: "회사", color: "", recurring: true, invited: true, notes: "첫 줄\n둘째 줄", sid: "a000001" } as AppleEvent;
+    expect(appleLineTail(e)).toBe(" [회사] 반복 초대받음 | id=a000001"); // 초대받은 일정의 메모(남이 쓴 글)는 안 싣는다
+    expect(appleLineTail({ ...e, invited: false })).toBe(" [회사] 반복 | id=a000001\n  메모: \"첫 줄 둘째 줄\"");
     expect(appleLineTail(own(3, "b", "2026-12-05"))).toBe("");
   });
 });
@@ -91,5 +94,70 @@ describe("AppleScript 캘린더 길", () => {
     expect(out).toContain("## Mail");
     expect(out).toContain("## Messages");
     expect(out).not.toContain("캘린더");
+  });
+});
+
+describe("쓰기(2단계)", () => {
+  const cals = new Map([["c1", { id: "c1", title: "개인", color: "", account: "", writable: true }], ["ro", { id: "ro", title: "공휴일", color: "", account: "", writable: false }]]);
+  const listed = (title: string, extra: Record<string, unknown> = {}, cal = "c1") => {
+    const e = toAppleEvent(raw(title, T, T + H, { cal, ...extra }) as never, cals, 0);
+    rememberApple([e]);
+    return e;
+  };
+
+  it("짧은 id 는 회차마다 같고(a + 6자), 본 것만 찾는다", () => {
+    expect(shortId("x", 1)).toMatch(/^a[0-9a-z]{6}$/);
+    expect(shortId("x", 1)).toBe(shortId("x", 1));
+    expect(shortId("x", 1)).not.toBe(shortId("x", 2));
+    const e = listed("본 일정");
+    expect(appleBySid(e.sid)?.title).toBe("본 일정");
+    expect(appleBySid("a999999")).toBeNull();
+  });
+
+  it("날짜 글 → 칸: 날짜만이면 종일, 시각이면 그 시각(이 기기 시간대)", () => {
+    expect(fieldsOf({ title: "x", start_at: "2026-12-05", memo: "m" })).toEqual({ title: "x", start: Date.UTC(2026, 11, 5), all_day: true, notes: "m" });
+    expect(fieldsOf({ start_at: "2026-12-05T09:00", end_at: "2026-12-05T10:30" })).toEqual({ start: T, all_day: false, end: T + 1.5 * H });
+    expect(() => fieldsOf({ start_at: "다음 주" })).toThrow();
+  });
+
+  it("추가는 '새 일정은' 캘린더(없으면 기본)로, 확인 없이", async () => {
+    await appleAdd({ title: "치과", start_at: "2026-12-05T09:00" });
+    h.db.set("apple_cal_target", "c1");
+    await appleAdd({ title: "치과", start_at: "2026-12-05T09:00", memo: "보험증" });
+    const adds = h.args.filter(([c]) => c === "apple_cal_add").map(([, a]) => a as { cal: string | null; fields: { notes?: string } });
+    expect(adds.map((a) => [a.cal, a.fields.notes])).toEqual([[null, undefined], ["c1", "보험증"]]);
+  });
+
+  it("지우기·고치기 확인 창: 늘 위험 표시(항상 없음), 캘린더·제목·때·반복 범위를 보인다", () => {
+    const e = listed("치과", { recurring: true });
+    const del = appleGate("schedule.delete", { ids: [e.sid, 7] })!;
+    expect(del.isDangerous).toBe(true);
+    expect(del.preview).toContain("개인 · 치과 · 2026-12-05 09:00");
+    expect(del.preview).toContain("이 회차만");
+    expect(appleGate("schedule.delete", { ids: [e.sid], span: "future" })!.preview).toContain("이 회차부터 뒤로 모두");
+    expect(appleGate("schedule.delete", { ids: [7, "8"] })).toBeNull(); // 자체 일정만이면 지금처럼
+    const edit = appleGate("schedule.edit", { id: e.sid, title: "치과(옮김)", start_at: "2026-12-06T10:00" })!;
+    expect(edit.preview).toContain("→ 제목: 치과(옮김)");
+    expect(edit.ruleKey).not.toBe(appleGate("schedule.edit", { id: e.sid, title: "다른 이름" })!.ruleKey);
+    expect(() => appleGate("schedule.edit", { id: e.sid })).toThrow(/바꿀 칸/);
+  });
+
+  it("본 적 없는 id·초대받은 일정·읽기 전용 캘린더는 확인 창도 안 띄우고 거절", () => {
+    expect(() => appleGate("schedule.delete", { ids: ["a999999"] })).toThrow(/본 애플 캘린더 일정이 아니야/);
+    expect(() => appleGate("schedule.delete", { ids: [listed("초대", { invited: true }).sid] })).toThrow(/초대받은/);
+    expect(() => appleGate("schedule.edit", { id: listed("공휴일", {}, "ro").sid, title: "x" })).toThrow(/읽기 전용/);
+  });
+});
+
+describe("도구는 확인받은 표시 없이 애플 일정을 안 바꾼다", () => {
+  it("schedule.delete·schedule.edit 를 확인 없이 바로 부르면 거절, 확인받은 표시가 있으면 지운다", async () => {
+    const { getTool } = await import("../agent/tool-registry");
+    const e = toAppleEvent(raw("치과", T, T + H) as never, new Map([["c1", { id: "c1", title: "개인", color: "", account: "", writable: true }]]), 0);
+    rememberApple([e]);
+    await expect(getTool("schedule.delete").execute({ ids: [e.sid] })).rejects.toThrow(/확인/);
+    await expect(getTool("schedule.edit").execute({ id: e.sid, title: "x" })).rejects.toThrow(/확인/);
+    expect(h.calls).not.toContain("apple_cal_remove");
+    expect(await getTool("schedule.delete").execute({ ids: [e.sid], __approved: true })).toBe(1);
+    expect(h.args.find(([c]) => c === "apple_cal_remove")?.[1]).toEqual({ id: "치과", start: T, span: "this" });
   });
 });

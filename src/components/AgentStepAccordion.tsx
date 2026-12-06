@@ -57,6 +57,7 @@ const TOOL_META: Record<Exclude<ToolName, "neko.self" | "neko.act" | "neko.look"
   "todo.reopen": { label: "할 일 되돌리기", icon: ListChecks },
   "schedule.list": { label: "일정 확인", icon: CalendarDays },
   "schedule.add": { label: "일정 추가", icon: CalendarDays },
+  "schedule.edit": { label: "일정 고치기", icon: CalendarDays },
   "schedule.delete": { label: "일정 삭제", icon: CalendarDays },
   "code.exec": { label: "코드 실행", icon: Terminal },
   "web.search": { label: "웹 검색", icon: Search },

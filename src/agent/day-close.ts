@@ -1,4 +1,5 @@
 import { conversationApi, scheduleApi, settingsApi, todosApi } from "../api/tauri";
+import { withAppleEvents } from "../lib/appleCal";
 import { fetchCompletionMessage } from "./llm-client";
 import { nekoPersona } from "./neko-persona";
 import { loadMind } from "./neko-mind";
@@ -49,7 +50,8 @@ export interface DayMaterial {
 
 /** 일정 재료는 여기서만 읽는다 — 애플 캘린더가 붙으면 여기를 바꾼다(§2.3). 시각·제목만, 메모는 안 싣는다 */
 async function todayEvents(): Promise<string[]> {
-  const list = await scheduleApi.list("today").catch(() => []);
+  // 애플 캘린더를 연결했으면 고른 캘린더의 오늘 일정도(제목·시각만 — 메모는 안 싣는다, 하루 마무리 쪽 결정)
+  const list = await withAppleEvents(await scheduleApi.list("today").catch(() => []), "today");
   return list.map((e) => `- ${[e.all_day ? "종일" : /[T ](\d{2}:\d{2})/.exec(e.start_at)?.[1], e.title].filter(Boolean).join(" ")}`);
 }
 
