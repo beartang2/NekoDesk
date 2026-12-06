@@ -281,6 +281,9 @@ pub fn attr_exact(e: &BytesStart, key: &str) -> Option<String> {
 
 pub type Zip<R> = zip::ZipArchive<R>;
 
+/// 슬라이드·구역 수 상한
+const MAX_PARTS: usize = 2000;
+
 /// 묶음 안 파일 하나를 글로. 없으면 None. 한 파일 50MB 넘으면 안 읽는다(압축 폭탄)
 pub fn entry<R: Read + Seek>(z: &mut Zip<R>, name: &str) -> Option<String> {
     let f = z.by_name(name).ok()?;
@@ -405,8 +408,16 @@ pub fn pptx<R: Read + Seek>(z: &mut Zip<R>) -> Option<(String, u32)> {
             _ => {}
         }
     }
+    // 같은 슬라이드를 두 번 가리키거나 수가 지나치면 거른다. 글이 상한을 넘으면 거기서 멈춘다
+    let mut seen = std::collections::HashSet::new();
+    order.retain(|p| seen.insert(p.clone()));
+    order.truncate(MAX_PARTS);
     let mut blocks = Vec::new();
+    let mut size = 0usize;
     for (i, path) in order.iter().enumerate() {
+        if size > super::MAX_TEXT_CHARS {
+            break;
+        }
         let Some(xml) = entry(z, path) else { continue };
         let dir = path.rsplit_once('/').map(|(d, _)| d).unwrap_or("ppt/slides");
         let file = path.rsplit('/').next().unwrap_or_default();
@@ -440,6 +451,7 @@ pub fn pptx<R: Read + Seek>(z: &mut Zip<R>) -> Option<(String, u32)> {
                 }
             }
         }
+        size += s.len();
         blocks.push(s);
     }
     Some((blocks.join("\n\n"), order.len() as u32))
@@ -469,8 +481,12 @@ pub fn hwpx<R: Read + Seek>(z: &mut Zip<R>) -> Option<(String, u32)> {
         return None;
     }
     secs.sort();
-    let mut blocks = Vec::new();
+    secs.truncate(MAX_PARTS);
+    let mut blocks: Vec<String> = Vec::new();
     for (_, name) in &secs {
+        if blocks.iter().map(String::len).sum::<usize>() > super::MAX_TEXT_CHARS {
+            break;
+        }
         if let Some(x) = entry(z, name) {
             blocks.extend(walk(&x, &Opts::default()));
         }

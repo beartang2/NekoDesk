@@ -18,13 +18,35 @@ pub fn read(bytes: &[u8]) -> Result<(String, u32), String> {
             blocks.push(format!("## 시트: {} (숨김)", s.name));
             continue;
         }
-        let Ok(range) = wb.worksheet_range(&s.name) else {
+        // 칸을 하나씩 흘려 읽으며 상한 안의 것만 담는다(시트 전체를 메모리에 펼치지 않는다 — 큰 시트로 앱이 멈추지 않게)
+        let Ok(mut cells) = wb.worksheet_cells_reader(&s.name) else {
             blocks.push(format!("## 시트: {}\n(읽지 못했어)", s.name));
             continue;
         };
-        let rows: Vec<Vec<String>> = range.rows().map(|r| r.iter().take(MAX_COLS).map(cell).collect()).collect();
-        let total = rows.len();
-        let shown: Vec<Vec<String>> = rows.into_iter().take(MAX_ROWS).collect();
+        let dims = cells.dimensions();
+        let (r0, c0) = if dims.len() > 0 { dims.start } else { (0, 0) };
+        let mut shown: Vec<Vec<String>> = Vec::new();
+        let mut total = 0usize;
+        while let Ok(Some(c)) = cells.next_cell() {
+            let (row, col) = c.get_position();
+            let (Some(r), Some(k)) = (row.checked_sub(r0).map(|v| v as usize), col.checked_sub(c0).map(|v| v as usize)) else { continue };
+            total = total.max(r + 1);
+            if r >= MAX_ROWS || k >= MAX_COLS {
+                continue;
+            }
+            let v = cell(&Data::from(c.get_value().clone()));
+            if v.is_empty() {
+                continue;
+            }
+            if shown.len() <= r {
+                shown.resize(r + 1, Vec::new());
+            }
+            let line = &mut shown[r];
+            if line.len() <= k {
+                line.resize(k + 1, String::new());
+            }
+            line[k] = v;
+        }
         let mut b = format!("## 시트: {}", s.name);
         let t = super::md::table(&shown);
         if t.is_empty() {

@@ -93,8 +93,12 @@ pub fn extract(kind: Kind, bytes: &[u8]) -> Result<Extracted, String> {
             let text = pages.iter().enumerate().map(|(i, p)| format!("## 쪽 {}\n{}", i + 1, p.trim())).collect::<Vec<_>>().join("\n\n");
             (text, n)
         }
-        Kind::Xlsx => xlsx::read(bytes)?,
+        Kind::Xlsx => {
+            unpacked_ok(bytes).ok_or_else(|| "엑셀 파일을 읽지 못했어(깨졌거나 풀면 너무 커).".to_string())?;
+            xlsx::read(bytes)?
+        }
         Kind::Docx | Kind::Pptx | Kind::Hwpx => {
+            unpacked_ok(bytes).ok_or_else(|| not_readable(kind))?;
             let mut z = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| not_readable(kind))?;
             // 암호 건 오피스 문서는 zip 이 아니라 OLE 묶음이라 위에서 걸린다. 한글 배포용(HWPX)은 본문이 암호화돼 글이 안 나온다
             let got = match kind {
@@ -110,6 +114,24 @@ pub fn extract(kind: Kind, bytes: &[u8]) -> Result<Extracted, String> {
         warnings.push("문서에 읽을 글이 없어.".into());
     }
     Ok(Extracted { text, parts, truncated, warnings })
+}
+
+/// 묶음(zip)을 풀었을 때의 크기: 파일 하나 64MB, 합 256MB, 파일 수 1만 개까지. 넘으면 None(압축 폭탄으로 메모리가 차지 않게).
+/// 묶음이 아니어도 None
+fn unpacked_ok(bytes: &[u8]) -> Option<()> {
+    let mut z = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
+    if z.len() > 10_000 {
+        return None;
+    }
+    let mut total = 0u64;
+    for i in 0..z.len() {
+        let size = z.by_index_raw(i).ok()?.size();
+        total += size;
+        if size > 64 << 20 || total > 256 << 20 {
+            return None;
+        }
+    }
+    Some(())
 }
 
 fn not_readable(kind: Kind) -> String {
