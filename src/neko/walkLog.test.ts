@@ -90,8 +90,8 @@ describe("도구 walk.log 의 글", () => {
   });
 });
 
-it("대화에서 일지를 빼는 스위치는 꺼져 있다(기록 페이지와 같이 켠다)", () => {
-  expect(WALK_LOG_GATE.chatless).toBe(false);
+it("대화에서 일지를 빼는 스위치는 켜져 있다(산책 기록 페이지가 들어가며 켰다 — 일지는 그 페이지에서 본다)", () => {
+  expect(WALK_LOG_GATE.chatless).toBe(true);
 });
 
 describe("대화 대신 말풍선(스위치를 켰을 때 — 사용자 2026-12-06: 대화에 뭐 남기지 말고 말풍선으로)", () => {
@@ -99,7 +99,7 @@ describe("대화 대신 말풍선(스위치를 켰을 때 — 사용자 2026-12-
   it("꺼져 있으면 지금처럼 일지 전부(단기기억까지), 켜면 대화엔 아무것도 안 붙인다", () => {
     expect(walkChat(report, false)).toEqual({ content: report.content, prompt: report.prompt });
     expect(walkChat(report, true)).toBeNull();
-    expect(walkChat(report)).toEqual({ content: report.content, prompt: report.prompt }); // 지금은 꺼져 있다
+    expect(walkChat(report)).toBeNull(); // 지금은 켜져 있다
   });
   it("말풍선: 네코의 한 마디(없으면 짧은 기본 말) + 놀이 선물 줄", () => {
     expect(walkBubble({ back: " 바람이 좋았어 " })).toBe("바람이 좋았어");

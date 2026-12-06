@@ -44,6 +44,7 @@ import { CatStatusPanel } from "./components/CatStatusPanel";
 import { RightPanel, DrawingPadCard, parseEventDate } from "./components/RightPanel";
 import { MENU_GROUPS, MenuModal, type MenuAt, type MenuGroup, type SystemTab } from "./components/MenuModal";
 import { openNekoPanel } from "./neko/panel";
+import { WALK_HREF, openWalkLog, useWalkLogPage } from "./neko/walkLogOpen";
 import { CommandPalette, type Command } from "./components/CommandPalette";
 import { useDrawingGame } from "./hooks/useDrawingGame";
 import { useWordChainGame, type WordChainResult } from "./hooks/useWordChainGame";
@@ -498,7 +499,10 @@ const MD_COMPONENTS: React.ComponentProps<typeof ReactMarkdown>["components"] = 
   // 링크는 기본 브라우저로, 밖의 그림은 불러오지 않는다(lib/markdown MD_SAFE — 요약·업데이트 노트와 같은 것)
   ...MD_SAFE,
   // 산책 일지의 (#program) 링크는 그 메시지의 프로그램 실행 창을 연다(맥만, neko/ProgramLink). 나머지는 기본 브라우저로
-  a: ({ href, children }) => href === PROGRAM_HREF ? <ProgramLink>{children}</ProgramLink> : <ExternalLink href={href}>{children}</ExternalLink>,
+  // 산책 기록 링크(#walk:<id> — walk.log 도구 결과에 실려 온다)는 산책 기록 페이지를 그 산책으로 연다. 없어진 기록이면 아무 일도 없다
+  a: ({ href, children }) => href === PROGRAM_HREF ? <ProgramLink>{children}</ProgramLink>
+    : href?.startsWith(WALK_HREF) ? <a href={href} onClick={(e) => { e.preventDefault(); void openWalkLog(href.slice(WALK_HREF.length)); }}>{children}</a>
+    : <ExternalLink href={href}>{children}</ExternalLink>,
 };
 
 /** 마크다운 한 덩이. 글이 같으면 다시 해석하지 않는다 */
@@ -1921,6 +1925,10 @@ export default function App() {
     setMenuAt((at) => ({ group: to, tab: tab ?? at.tab }));
     setMenuOpen(true);
   }, []);
+  // 산책 기록을 열어 달라는 부탁(지도 버튼·명령 팔레트·대화 링크 — neko/walkLogOpen): 맥은 설정 장을 네코 묶음으로 연다. 그 안에서
+  // SettingsModal 이 하위 페이지로 들어간다. 폰은 한 장이 따로 뜬다
+  const walkAsk = useWalkLogPage((s) => s.ask);
+  useEffect(() => { if (walkAsk && !IS_PHONE) openMenu("neko"); }, [walkAsk, openMenu]);
   const [gameSpeech, setGameSpeech] = useState<string | null>(null);
   const game = useDrawingGame(nekoGameEmotion, setGameSpeech, () => reward(10));
 
@@ -2346,6 +2354,7 @@ export default function App() {
       // 설정은 묶음별로(docs/neko-menu.md §2.3). 옮긴 칸을 이름으로 찾으면 그 칸이 든 묶음이 나온다
       { id: "menu-general", icon: "🎛️", label: "일반", keywords: "settings 설정 환경설정 테마 포인트 색상 사용자 프로필 날씨 위치 오래된 대화 지우기 업데이트", run: () => openMenu("general") },
       { id: "menu-neko", icon: "🐈", label: "네코", keywords: "settings 설정 네코 프로필 이름 성격 꾸미기 자리 방 거실 마당 벽지 하루 마무리 기억 생각 머릿속", run: () => openMenu("neko") },
+      { id: "menu-walks", icon: "🗺️", label: "산책 기록", keywords: "walk 산책 기록 지도 일지 다녀온 곳 알아온 것", run: () => void openWalkLog() },
       { id: "menu-gifts", icon: "🎁", label: "선물함", keywords: "gift 선물 가구 실험", run: () => openMenu("gifts") },
       { id: "menu-model", icon: "⚙️", label: "시스템 › 모델", keywords: "settings 설정 시스템 모델 프로필 claude 최대 응답 토큰 도구 사용 방식 자동 요약", run: () => openMenu("system", "model") },
       { id: "menu-tools", icon: "⚙️", label: "시스템 › 도구", keywords: "settings 설정 시스템 도구 mcp 서버 항상 허용한 작업 실행 이력", run: () => openMenu("system", "tools") },

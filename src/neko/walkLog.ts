@@ -50,10 +50,10 @@ export interface WalkRecordPart {
 }
 
 /**
- * 대화 대신 기록에(docs/neko-walk-log.md §3) — 산책 기록 페이지가 들어가는 커밋에서 켠다. 꺼 두면 지금처럼 일지가 대화에 붙고,
- * 기록은 뒤에서 같이 쌓인다(사용자에게 달라지는 것 없음).
+ * 대화 대신 기록에(docs/neko-walk-log.md §3). 산책 기록 페이지(neko/WalkLogPage)가 들어가며 켰다(2026-12-06) — 일지는 대화에 안 붙고
+ * 산책 기록에서 본다. 끄면 예전처럼 일지가 대화에 붙는다(기록은 어느 쪽이든 쌓인다).
  */
-export const WALK_LOG_GATE = { chatless: false };
+export const WALK_LOG_GATE = { chatless: true };
 
 /** 남기는 기록 수(사용자가 고를 것 §8-3 — 추천 100). 넘치면 오래된 것부터 지운다(지움도 다른 기기로 간다) */
 export const WALK_LOG_MAX = 100;

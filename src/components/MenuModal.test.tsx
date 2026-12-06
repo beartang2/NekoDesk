@@ -33,10 +33,10 @@ describe("묶음마다 든 것", () => {
     expect(tabs()).toEqual([]);
   });
 
-  it("네코: 네코 프로필·고양이·하루 마무리·{이름}에 대해. 앱 설정(테마 등)과 '선물함 열기' 줄은 없다", () => {
+  it("네코: 네코 프로필·고양이·하루 마무리·{이름}에 대해·산책 기록. 앱 설정(테마 등)과 '선물함 열기' 줄은 없다", () => {
     show({ group: "neko", tab: "model" });
     expect(head()).toBe("네코");
-    expect(titles()).toEqual(["네코 프로필", "고양이", "하루 마무리", "나비에 대해"]);
+    expect(titles()).toEqual(["네코 프로필", "고양이", "하루 마무리", "나비에 대해", "산책 기록"]);
     expect(screen.queryByText("선물함")).toBeNull();
     expect(tabs()).toEqual([]);
   });

@@ -20,6 +20,8 @@ import { useNekoStore } from "../neko/nekoStore";
 import { openPhonePanel } from "../neko/panel";
 import { Collapse, EASE, IconButton, SavedLabel, Segmented, Select, SwitchRow, Switch, listItem } from "./ui";
 import { DayCloseSetting } from "./DayCloseSetting";
+import { WalkLogPage } from "../neko/WalkLogPage";
+import { openWalkLog, useWalkLogPage } from "../neko/walkLogOpen";
 import { SyncedText } from "./SyncedText";
 import {
   getMcpTools,
@@ -2125,34 +2127,41 @@ export function SettingsModal({ onClose, isDark, asTab, tab = "general", after }
   const backdrop = useBackdropClose(onClose);
 
   // "{이름}에 대해": 맥은 이 창 안의 하위 페이지(뒤로 가기), 폰은 전체 화면 한 장(PhonePanel). 열면 맨 위부터, 돌아오면 보던 자리로
-  const [about, setAbout] = useState(false);
+  const [sub, setSub] = useState<null | "about" | "walks">(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const backTo = useRef(0);
   const scroller = () => {
     for (let el: HTMLElement | null = bodyRef.current; el; el = el.parentElement) if (el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el;
     return null;
   };
+  const openSub = (to: "about" | "walks") => {
+    backTo.current = scroller()?.scrollTop ?? 0;
+    setSub(to);
+  };
   const openAbout = () => {
     if (IS_PHONE) { openPhonePanel("neko-about"); return; }
-    backTo.current = scroller()?.scrollTop ?? 0;
-    setAbout(true);
+    openSub("about");
   };
+  // 산책 기록(docs/neko-menu.md §5): 맥은 이 장 안의 하위 페이지, 폰은 한 장. 지도 버튼·명령 팔레트·대화 링크가 부탁하면(openWalkLog)
+  // App 이 이 장을 네코 묶음으로 열고, 여기서 하위 페이지로 들어간다(부탁은 페이지가 읽고 비운다)
+  const walkAsk = useWalkLogPage((s) => s.ask);
+  useEffect(() => { if (walkAsk && tab === "neko" && !IS_PHONE && sub !== "walks") openSub("walks"); }, [walkAsk, tab]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const el = scroller() ?? bodyRef.current?.parentElement;
-    if (el) el.scrollTop = about ? 0 : backTo.current;
-  }, [about]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (el) el.scrollTop = sub ? 0 : backTo.current;
+  }, [sub]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const body = (
         <div className="settings-modal__body" ref={bodyRef}>
-          {tab === "neko" && about && (
+          {tab === "neko" && sub && (
             <>
               <div className="settings-subpage">
-                <button type="button" className="settings-btn settings-btn--ghost settings-subpage__back" onClick={() => setAbout(false)} aria-label="뒤로">
+                <button type="button" className="settings-btn settings-btn--ghost settings-subpage__back" onClick={() => setSub(null)} aria-label="뒤로">
                   <ChevronLeft size={13} />
                 </button>
-                <h2 className="settings-subpage__title">{nekoName}에 대해</h2>
+                <h2 className="settings-subpage__title">{sub === "about" ? `${nekoName}에 대해` : "산책 기록"}</h2>
               </div>
-              <NekoAboutPage />
+              {sub === "about" ? <NekoAboutPage /> : <WalkLogPage isDark={isDark} />}
             </>
           )}
           {/* 묶음은 docs/neko-menu.md §3: 일반(앱 기본) / 네코 / 시스템(모델·도구·연동·권한). 머리와 탭은 MenuModal 이 그린다 */}
@@ -2209,7 +2218,7 @@ export function SettingsModal({ onClose, isDark, asTab, tab = "general", after }
               <UpdateSection />
             </>
           )}
-          {tab === "neko" && !about && (
+          {tab === "neko" && !sub && (
             <>
               {/* ── 네코 프로필: 이름 + 시스템 프롬프트 ─────────────────── */}
               <section className="settings-section">
@@ -2236,6 +2245,14 @@ export function SettingsModal({ onClose, isDark, asTab, tab = "general", after }
                 <div className="settings-section__header">
                   <h3 className="settings-section__title">{nekoName}에 대해</h3>
                   <button type="button" className="settings-btn settings-btn--ghost" onClick={openAbout}>열기</button>
+                </div>
+              </section>
+
+              {/* ── 산책 기록: 다녀온 곳·가져온 것·알아온 것(neko/WalkLogPage) ── */}
+              <section className="settings-section">
+                <div className="settings-section__header">
+                  <h3 className="settings-section__title">산책 기록</h3>
+                  <button type="button" className="settings-btn settings-btn--ghost" onClick={() => void openWalkLog()}>열기</button>
                 </div>
               </section>
 

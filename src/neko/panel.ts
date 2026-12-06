@@ -3,8 +3,8 @@ import { create } from "zustand";
 import { IS_PHONE } from "../lib/platform";
 import type { NekoPanelKind } from "./NekoPanelWindow";
 
-/** 폰 한 장의 종류: 맥에서 따로 뜨는 창 둘 + 설정의 "{이름}에 대해"(맥은 설정 창 안 하위 페이지) */
-export type PhonePanelKind = NekoPanelKind | "neko-about";
+/** 폰 한 장의 종류: 맥에서 따로 뜨는 창 둘 + 설정의 "{이름}에 대해"·산책 기록(맥은 설정 장 안 하위 페이지) */
+export type PhonePanelKind = NekoPanelKind | "neko-about" | "neko-walks";
 /** 폰: 지금 화면 위에 띄운 네코 창(꾸미기·선물함·{이름}에 대해). 폰엔 창이 하나라 따로 띄울 수 없다 */
 export const usePhonePanel = create<{ kind: PhonePanelKind | null; close: () => void }>((set) => ({
   kind: null,

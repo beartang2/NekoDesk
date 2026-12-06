@@ -109,7 +109,7 @@
 
 /* 네코가 먼저 건네는 한마디는 NekoSays(.neko-says) */
 
-/* 다녀온 뒤 남는 지난 산책 지도 버튼. 오른쪽 위(왼쪽 위는 방의 날씨 액자) */
+/* 다녀온 뒤 남는 지도 버튼: 산책 기록 페이지를 연다(docs/neko-menu.md §5.2). 오른쪽 위(왼쪽 위는 방의 날씨 액자) */
 .neko-slot__map-btn {
   position: absolute;
   z-index: 3;
@@ -129,6 +129,19 @@
   transition: opacity var(--dur-micro, 0.12s), color var(--dur-micro, 0.12s);
 }
 .neko-slot__map-btn:hover { opacity: 1; color: var(--accent); }
+/* 아직 안 본 산책 기록: 버튼 모서리에 작은 점(선물함의 '놓인 선물' 점과 같은 모양). 글자는 없다 */
+.neko-slot__map-btn--new { opacity: 1; }
+.neko-slot__map-btn--new::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1.5px var(--bg-surface);
+}
 
 /* 선물함에서 선물을 끄는 중(giftDrop): 놓을 수 있는 무대(방·보이는 거실)에 점선, 커서 밑 무대는 진하게. 누르기는 그대로 지나간다 */
 html.gift-drag .neko-slot::after {

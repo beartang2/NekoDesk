@@ -1,0 +1,71 @@
+/* 산책 기록 페이지(WalkLogPage, docs/neko-menu.md §5): 설정 장(420px)과 폰 한 장 안에 한 쪽 = 산책 한 번. 글은 줄을 바꾸고 가로로 안 넘친다 */
+.walk-log {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.walk-log section { min-width: 0; }
+/* 날짜와 쪽 넘기기 한 줄. 좁으면 쪽 넘기기가 아랫줄로 내려간다 */
+.walk-log__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  min-height: 28px;
+}
+.walk-log__when { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+/* 쪽 넘기기는 선물함 것(Paged)을 쓴다 — 여기서는 창 바닥에 붙이지 않고 날짜 옆에 둔다 */
+.walk-log__head .pager {
+  position: static;
+  margin: 0;
+  padding: 0;
+  background: none;
+}
+.walk-log__map {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: var(--layer-hover);
+}
+.walk-log__note { margin: 0; font-size: 13px; line-height: 1.6; white-space: pre-wrap; color: var(--text-primary); }
+.walk-log__label { margin: 0 0 4px; font-size: 11px; font-weight: 600; color: var(--text-muted); }
+.walk-log__places { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.walk-log__places li {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--layer-hover);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.walk-log__gift {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+.walk-log__gift--open { cursor: pointer; }
+.walk-log__gift--open:hover { background: var(--layer-hover); }
+.walk-log__gift canvas { flex-shrink: 0; }
+.walk-log__gift-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.walk-log__gift-text b { font-size: 13px; font-weight: 600; }
+.walk-log__gift-text span { font-size: 12px; line-height: 1.5; color: var(--text-secondary); white-space: pre-wrap; }
+.walk-log__learned { margin: 0; padding: 0 0 0 16px; font-size: 13px; line-height: 1.6; }
+.walk-log__sources { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 0; padding: 0; list-style: none; font-size: 12px; }
+.walk-log a { color: var(--accent); text-decoration: none; }
+.walk-log a:hover { text-decoration: underline; }
+html.phone .walk-log__note,
+html.phone .walk-log__learned { font-size: 14px; }
+html.phone .walk-log__sources li { min-height: 44px; display: flex; align-items: center; } /* 손가락으로 누를 줄 높이 */
