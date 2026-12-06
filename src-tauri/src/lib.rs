@@ -1075,6 +1075,25 @@ mod commands {
         Ok(())
     }
 
+    /// 지식 노트(`know:<id>`)를 한 번에 읽는다 — 그 접두만(docs/neko-knowledge.md §3)
+    #[tauri::command(async)]
+    pub fn knowledge_list(db: State<'_, DbState>) -> Result<Vec<String>, AppError> {
+        let conn = db.0.lock()?;
+        Ok(crate::db::settings::with_prefix(&conn, crate::db::KNOW_PREFIX)?.into_iter().map(|(_, v)| v).collect())
+    }
+
+    /// 지식 노트 한 장을 지운다(상한) — 그 접두의 키만
+    #[tauri::command(async)]
+    pub fn knowledge_remove(db: State<'_, DbState>, key: String) -> Result<(), AppError> {
+        if !key.starts_with(crate::db::KNOW_PREFIX) {
+            return Err(AppError::msg("지식 노트 키가 아니야"));
+        }
+        let conn = db.0.lock()?;
+        crate::db::settings::delete(&conn, &key)?;
+        crate::sync::run::kick();
+        Ok(())
+    }
+
     #[tauri::command(async)]
     pub fn settings_get(db: State<'_, DbState>, key: String) -> Result<Option<String>, AppError> {
         if crate::secrets::is_secret(&key) {
@@ -2517,6 +2536,8 @@ pub fn run() {
             commands::settings_get,
             commands::walk_log_list,
             commands::walk_log_remove,
+            commands::knowledge_list,
+            commands::knowledge_remove,
             commands::secret_set,
             commands::secret_has,
             commands::secret_dev_get,

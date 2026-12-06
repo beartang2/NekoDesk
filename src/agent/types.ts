@@ -117,6 +117,8 @@ export type ToolName =
   | "gift.frame"
   /** 지난 산책 기록 읽기(neko/walkLog — docs/neko-walk-log.md §5) */
   | "walk.log"
+  /** 네 지식 노트 읽기(agent/knowledge-notes — docs/neko-knowledge.md §9) */
+  | "neko.know"
   /** 루프가 직접 처리하는 가상 툴 (execute 없음). */
   | "user.ask"
   | "plan.set"

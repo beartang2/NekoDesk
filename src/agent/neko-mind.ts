@@ -15,6 +15,7 @@ import { ACT_LABEL } from "../neko/actLabels";
 import { clipLine, heartLines, heartNow, LINE_ASK, LINE_MAX, loadHeart, markTold, unfolded, untoldSecrets } from "./neko-heart";
 import type { NekoActivity } from "../neko/engine/neko-engine";
 import type { Memory, OpenAiToolSchema } from "./types";
+import { listKnowledge } from "./knowledge-notes";
 
 /**
  * 네코의 마음(설계 docs/neko-mind.md). 네코가 자기 손으로 쓰는 짧은 노트와, 느린 선택이 같이 쓰는 생각하기 한 단계.
@@ -361,6 +362,23 @@ export async function think(ask: string, material: string[], signal?: AbortSigna
  * 주제가 사용자 사실을 담거나 생각하기가 안 되면 null — 하위 에이전트가 지금처럼 스스로 고른다. 고른 주제는 알아본 주제 목록에만
  * 남기고(노트가 아니다 — 행동 기록), 따라 나온 궁금한 것·하고 싶은 것만 노트에 남긴다
  */
+/** 산책 주제가 풀려는 궁금한 것과 그 갈래(chooseWalkTopic 이 적고, 산책 보고가 지식 노트를 자라게 할 때 꺼낸다 — docs/neko-knowledge.md §4) */
+const topicAsks = new Map<string, { ask?: string; field?: string }>();
+export const takeTopicAsk = (topic: string) => topicAsks.get(topic) ?? {};
+
+/** 생각하기 재료: 아직 못 푼 궁금한 것(번호 — asks 칸이 가리킨다)과 내 지식 노트(주제·고친 날만, 최근 20장) */
+async function knowMaterial(mind: NekoMind): Promise<{ text: string[]; wonders: MindNote[] }> {
+  const wonders = mind.notes.filter((n) => n.kind === "wonder").slice(-15);
+  const notes = await listKnowledge().catch(() => []);
+  return {
+    wonders,
+    text: [
+      wonders.length ? `## 아직 못 푼 궁금한 것(번호)\n${wonders.map((n, i) => `${i + 1}. ${n.text}`).join("\n")}` : "",
+      notes.length ? `## 내 지식 노트(주제 — 고친 날)\n${notes.slice(0, 20).map((n) => `- ${n.topic} — ${n.updated.slice(0, 10)}`).join("\n")}` : "",
+    ].filter(Boolean),
+  };
+}
+
 export async function chooseWalkTopic(memories: Memory[], signal?: AbortSignal, places: string[] = []): Promise<string | null> {
   const mind = await loadMind();
   // 첫마디와 같이 '알아보고 싶다'고 해 둔 주제가 있으면 그걸로(한 번 쓰고 지운다). 웹 검색으로 나가니 사용자 사실 막음을 똑같이 거친다
@@ -376,14 +394,20 @@ export async function chooseWalkTopic(memories: Memory[], signal?: AbortSignal, 
     if (ok) return want;
   }
   const interests = await recentInterests(memories).catch(() => []);
+  const know = await knowMaterial(mind);
   if (signal?.aborted) return null;
   const t = await think(`이번 산책에서 알아볼 주제 하나(${TOPIC_MAX}자 안). field 엔 그 주제의 갈래 한두 낱말`,
-    mindMaterial(mind, memories, { facts: false, places, interests }), signal, THINK_MS,
-    { field: { type: "string", description: "이 주제의 갈래 한두 낱말" } });
+    [...mindMaterial(mind, memories, { facts: false, places, interests }), ...know.text], signal, THINK_MS,
+    {
+      field: { type: "string", description: "이 주제의 갈래 한두 낱말" },
+      ...(know.wonders.length ? { asks: { type: "number", description: "이 주제가 풀려는 '아직 못 푼 궁금한 것' 번호(없으면 빼)" } } : {}),
+    });
   if (!t || signal?.aborted) return null;
   const topic = t.pick.slice(0, TOPIC_MAX);
   const field = line(t.extra?.field, 12);
   if (leaksFact(topic, memories)) return null;
+  const asked = typeof t.extra?.asks === "number" ? know.wonders[Math.round(t.extra.asks) - 1] : undefined;
+  topicAsks.set(topic, { ...(asked ? { ask: asked.text } : {}), ...(field && !leaksFact(field, memories) ? { field } : {}) });
   const at = new Date().toISOString(), day = ymd(new Date());
   await updateMind((m) => {
     const topics = m.topics.filter((x) => x.topic !== topic);

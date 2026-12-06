@@ -28,6 +28,7 @@ vi.mock("./neko-mind", () => ({
   noteWonder: (...a: unknown[]) => wonder(...(a as [])),
   chooseAmong: (...a: unknown[]) => among(...(a as [])),
   touchMemories: () => {},
+  takeTopicAsk: (topic: string) => (topic === "비 오는 날 새들의 쉼터" ? { ask: "새는 비를 어디서 피할까", field: "새" } : {}),
   currentLean: () => ({ at: "", like: ["yarn"], tired: [] }),
   ACT_LABEL: { yarn: "털실 공놀이" },
 }));
@@ -135,11 +136,13 @@ describe("산책 머리", () => {
     among.mockResolvedValueOnce("trinket"); // 사용자 기억 선물(memory)이 굴러 나오면 궁금한 것을 일부러 안 남긴다 — 그 길은 따로 본다
     subagent.mockResolvedValueOnce("");
     completion.mockResolvedValueOnce(report({ learned: [], diary: "d", gift_title: "t", gift_body: "b", next_wonder: "새 둥지는 젖을까" }));
-    await startWalkBrain({ places: [], here: null }).result;
+    const r = await startWalkBrain({ places: [], here: null }).result;
     const task = subagent.mock.calls[0][0] as string;
     expect(task).toContain("이번엔 '비 오는 날 새들의 쉼터'가 궁금해서 나왔어");
     expect(task).not.toContain("김하린");
     expect(wonder).toHaveBeenCalledWith("새 둥지는 젖을까", expect.any(Array));
+    // 지식 노트로 이어질 것: 알아본 주제·갈래·풀려던 궁금한 것(docs/neko-knowledge.md §4)
+    expect(r.know).toEqual({ topic: "비 오는 날 새들의 쉼터", ask: "새는 비를 어디서 피할까", field: "새" });
   });
 
   it("가져갈 선물은 네코가 고른 것(가능한 것 중에서), 사용자 기억 선물이면 다음에 궁금한 것을 안 남긴다", async () => {

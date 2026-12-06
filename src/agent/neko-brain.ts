@@ -9,6 +9,7 @@ import { nekoPersona } from "./neko-persona";
 import { loadTidyLog, type TidyMerge } from "./memory-tidy";
 import { clipLine, LINE_ASK } from "./neko-heart";
 import { leaksFact, loadMind, type MindNote, type NekoMind } from "./neko-mind";
+import { listKnowledge, type KnowNote } from "./knowledge-notes";
 import type { Memory, OpenAiToolSchema } from "./types";
 
 /**
@@ -53,12 +54,14 @@ export interface BrainRegion {
   topics: { topic: string; times: number; last: string }[];
   /** 관련 최근 노트, 최근 것부터 */
   notes: MindNote[];
+  /** 이 영역의 지식 노트, 최근 고친 것부터(docs/neko-knowledge.md §7) */
+  knowledge: KnowNote[];
   kind: "grouped" | "field" | "new" | "other";
 }
 export interface Brain { at?: string; regions: BrainRegion[] }
 
-/** 저장 모양: 영역마다 이름·한 줄·주제 글·노트 시각(at). seen = 묶을 때 보인 주제(그 뒤에 생긴 것을 가린다) */
-export interface BrainGroup { name: string; line?: string; topics: string[]; notes: string[] }
+/** 저장 모양: 영역마다 이름·한 줄·주제 글·노트 시각(at)·지식 노트 id. seen = 묶을 때 보인 주제(그 뒤에 생긴 것을 가린다) */
+export interface BrainGroup { name: string; line?: string; topics: string[]; notes: string[]; know?: string[] }
 export interface StoredBrain { at: string; day: string; groups: BrainGroup[]; seen: string[] }
 
 const ymd = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: timeZone() });
@@ -73,7 +76,8 @@ export function parseBrain(raw: string | null): StoredBrain | null {
   const groups = (Array.isArray(o.groups) ? o.groups : []).flatMap((g): BrainGroup[] => {
     const r = (g ?? {}) as Record<string, unknown>;
     const name = typeof r.name === "string" ? r.name : "";
-    return name ? [{ name, topics: strs(r.topics), notes: strs(r.notes), ...(typeof r.line === "string" && r.line ? { line: r.line } : {}) }] : [];
+    const know = strs(r.know);
+    return name ? [{ name, topics: strs(r.topics), notes: strs(r.notes), ...(know.length ? { know } : {}), ...(typeof r.line === "string" && r.line ? { line: r.line } : {}) }] : [];
   });
   return at && day ? { at, day, groups, seen: strs(o.seen) } : null;
 }
@@ -89,16 +93,18 @@ const decay = (days: number) => 2 ** (-Math.max(0, days) / HALF_LIFE);
  * 저장된 묶음(없으면 갈래) + 지금 주제·노트 → 화면에 넘기는 머릿속(순수 함수 — 시험한다). 영역 순서는 무거운 것부터, 새로 떠오른 것,
  * 그 밖. 주제가 하나도 없으면 빈 뇌
  */
-export function buildBrain(mind: NekoMind, stored: StoredBrain | null, now = new Date()): Brain {
-  if (!mind.topics.length) return { regions: [] };
+export function buildBrain(mind: NekoMind, stored: StoredBrain | null, now = new Date(), know: KnowNote[] = []): Brain {
+  if (!mind.topics.length && !know.length) return { regions: [] };
   const today = Date.parse(ymd(now));
   const topicW = (at: string[]) => at.reduce((s, d) => s + decay((today - Date.parse(d)) / DAY_MS), 0);
   const noteW = (n: MindNote) => NOTE_SHARE * decay((now.getTime() - Date.parse(n.at)) / DAY_MS);
+  // 지식 노트 한 장: 알게 된 줄이 많을수록 조금 더(한 줄 = 노트 한 줄의 무게), 오래 안 고치면 가볍게
+  const knowW = (k: KnowNote) => NOTE_SHARE * Math.max(1, k.lines.length) * decay((now.getTime() - Date.parse(k.updated || k.created)) / DAY_MS);
 
-  type Draft = { name: string; kind: BrainRegion["kind"]; line?: string; topics: NekoMind["topics"]; notes: MindNote[]; fields: Set<string> };
+  type Draft = { name: string; kind: BrainRegion["kind"]; line?: string; topics: NekoMind["topics"]; notes: MindNote[]; know: KnowNote[]; fields: Set<string> };
   const drafts: Draft[] = [];
   const draft = (name: string, kind: Draft["kind"], line?: string) => {
-    const d: Draft = { name, kind, ...(line ? { line } : {}), topics: [], notes: [], fields: new Set() };
+    const d: Draft = { name, kind, ...(line ? { line } : {}), topics: [], notes: [], know: [], fields: new Set() };
     drafts.push(d);
     return d;
   };
@@ -111,6 +117,7 @@ export function buildBrain(mind: NekoMind, stored: StoredBrain | null, now = new
       const d = draft(g.name, "grouped", g.line);
       for (const t of mind.topics) if (g.topics.includes(t.topic) && !placed.has(t.topic)) { add(d, t); placed.add(t.topic); }
       d.notes = mind.notes.filter((n) => g.notes.includes(n.at));
+      for (const k of know) if (g.know?.includes(k.id) && !placed.has(`k:${k.id}`)) { d.know.push(k); placed.add(`k:${k.id}`); }
     }
     // 묶은 뒤 생긴 주제는 같은 갈래 영역에, 없으면 새로 떠오른 것. 묶을 때 있었는데 모델이 안 넣은 것은 그 밖
     const seen = new Set(stored!.seen);
@@ -123,6 +130,12 @@ export function buildBrain(mind: NekoMind, stored: StoredBrain | null, now = new
     const grouped = new Set(groups.flatMap((g) => g.notes));
     const fresh = mind.notes.filter((n) => n.at > stored!.at && !grouped.has(n.at));
     if (fresh.length) (drafts.find((d) => d.kind === "new") ?? draft(NEW_NAME, "new")).notes.push(...fresh);
+    // 묶은 뒤 생긴(또는 안 넣은) 지식 노트: 같은 갈래 영역에, 없으면 묶은 뒤 생긴 것은 새로 떠오른 것, 아니면 그 밖
+    for (const k of know.filter((x) => !placed.has(`k:${x.id}`))) {
+      const home = k.field ? drafts.find((d) => d.kind === "grouped" && d.fields.has(k.field!)) : undefined;
+      const kind = home ? null : k.created > stored!.at ? "new" : "other";
+      (home ?? drafts.find((d) => d.kind === kind) ?? draft(kind === "new" ? NEW_NAME : OTHER_NAME, kind!)).know.push(k);
+    }
   } else {
     // 한 번도 안 묶었으면 갈래끼리. 갈래가 없는 옛 주제는 그 밖
     for (const t of mind.topics) {
@@ -130,10 +143,16 @@ export function buildBrain(mind: NekoMind, stored: StoredBrain | null, now = new
       const name = t.field ?? OTHER_NAME;
       add(drafts.find((d) => d.kind === kind && d.name === name) ?? draft(name, kind), t);
     }
+    for (const k of know) {
+      const kind = k.field ? "field" : "other";
+      const name = k.field ?? OTHER_NAME;
+      (drafts.find((d) => d.kind === kind && d.name === name) ?? draft(name, kind)).know.push(k);
+    }
   }
 
-  const raw = (d: Draft) => d.topics.reduce((s, t) => s + topicW(t.at), 0) + d.notes.reduce((s, n) => s + noteW(n), 0);
-  let live = drafts.filter((d) => d.topics.length || d.notes.length).map((d) => ({ d, w: raw(d) }));
+  const raw = (d: Draft) => d.topics.reduce((s, t) => s + topicW(t.at), 0) + d.notes.reduce((s, n) => s + noteW(n), 0) + d.know.reduce((s, k) => s + knowW(k), 0);
+  const has = (d: Draft) => d.topics.length || d.notes.length || d.know.length;
+  let live = drafts.filter(has).map((d) => ({ d, w: raw(d) }));
   const total = live.reduce((s, x) => s + x.w, 0) || 1;
   // 여섯을 넘는 영역은 가벼운 것부터 그 밖으로. 모델이 묶었을 땐 작은 영역도 — 갈래는 주제마다 따로 붙어 거의 다 작다(폰에서
   // 같은 갈래가 여러 번 나온 하나만 남고 나머지가 그 밖으로 접혔다, 0.1.36). 갈래로 묶을 땐 무거운 여섯은 남긴다
@@ -142,8 +161,8 @@ export function buildBrain(mind: NekoMind, stored: StoredBrain | null, now = new
   for (const x of live.filter((y) => y.d.kind === "new" && y.w / total < SMALL)) fold.add(x.d);
   if (fold.size) {
     const other = live.find((x) => x.d.kind === "other")?.d ?? draft(OTHER_NAME, "other");
-    for (const d of fold) { other.topics.push(...d.topics); other.notes.push(...d.notes); }
-    live = drafts.filter((d) => !fold.has(d) && (d.topics.length || d.notes.length)).map((d) => ({ d, w: raw(d) }));
+    for (const d of fold) { other.topics.push(...d.topics); other.notes.push(...d.notes); other.know.push(...d.know); }
+    live = drafts.filter((d) => !fold.has(d) && has(d)).map((d) => ({ d, w: raw(d) }));
   }
   const rank = { grouped: 0, field: 0, new: 1, other: 2 } as const;
   live.sort((a, b) => rank[a.d.kind] - rank[b.d.kind] || b.w - a.w);
@@ -157,6 +176,7 @@ export function buildBrain(mind: NekoMind, stored: StoredBrain | null, now = new
       ...(d.line ? { line: d.line } : {}),
       topics: d.topics.map((t) => ({ topic: t.topic, times: t.at.length, last: [...t.at].sort().pop()! })).sort((a, b) => b.last.localeCompare(a.last)),
       notes: [...new Set(d.notes)].sort((a, b) => b.at.localeCompare(a.at)),
+      knowledge: [...new Set(d.know)].sort((a, b) => b.updated.localeCompare(a.updated)),
       kind: d.kind,
     })),
   };
@@ -164,8 +184,8 @@ export function buildBrain(mind: NekoMind, stored: StoredBrain | null, now = new
 
 /** 설정 페이지 그림(디자이너 화면이 부른다) */
 export async function loadBrain(now = new Date()): Promise<Brain> {
-  const [mind, stored] = await Promise.all([loadMind(), loadStored()]);
-  return buildBrain(mind, stored, now);
+  const [mind, stored, know] = await Promise.all([loadMind(), loadStored(), listKnowledge().catch((): KnowNote[] => [])]);
+  return buildBrain(mind, stored, now, know);
 }
 
 // ── 묶기(쉴 때, Claude 프로필) ────────────────────────────────────────────────
@@ -187,6 +207,7 @@ const GROUP_TOOL = {
               name: { type: "string", description: `짧은 이름(${NAME_MAX}자 안)` },
               topics: { type: "array", items: { type: "string" }, description: "속한 탐구 주제(목록의 글 그대로)" },
               notes: { type: "array", items: { type: "integer" }, description: "관련 노트 번호" },
+              know: { type: "array", items: { type: "integer" }, description: "속한 지식 노트 번호" },
               line: { type: "string", description: `요즘 이 주제에 대해 하는 생각 한 줄(${LINE_ASK}자 안)` },
             },
             required: ["name", "topics"],
@@ -202,22 +223,24 @@ const GROUP_TOOL = {
  * 모델이 낸 영역을 검사한다(순수 함수): 이름이 비었거나 사용자 사실 조각이면 그 영역을 버리고, 한 줄이 사실 조각이면 한 줄만 버린다.
  * 목록에 없는 주제 글·없는 노트 번호는 버리고(주제·노트마다 한 영역), 주제가 하나도 안 남은 영역·같은 이름은 버린다. 여섯 개까지
  */
-export function checkGroups(raw: unknown, mind: NekoMind, memories: Memory[]): BrainGroup[] {
+export function checkGroups(raw: unknown, mind: NekoMind, memories: Memory[], know: KnowNote[] = []): BrainGroup[] {
   const topics = new Set(mind.topics.map((t) => t.topic));
-  const used = new Set<string>(), usedNotes = new Set<number>();
+  const used = new Set<string>(), usedNotes = new Set<number>(), usedKnow = new Set<number>();
   const out: BrainGroup[] = [];
   for (const item of Array.isArray(raw) ? raw : []) {
     const r = (item ?? {}) as Record<string, unknown>;
     const name = clipLine(r.name, NAME_MAX);
     if (!name || leaksFact(name, memories) || out.some((g) => g.name === name)) continue;
     const mine = [...new Set(strs(r.topics).map((t) => t.trim()))].filter((t) => topics.has(t) && !used.has(t));
-    if (!mine.length) continue;
+    const kn = [...new Set((Array.isArray(r.know) ? r.know : []).map(Number))].filter((i) => Number.isInteger(i) && i >= 1 && i <= know.length && !usedKnow.has(i));
+    if (!mine.length && !kn.length) continue;
     mine.forEach((t) => used.add(t));
+    kn.forEach((i) => usedKnow.add(i));
     const nums = [...new Set((Array.isArray(r.notes) ? r.notes : []).map(Number))].filter((i) => Number.isInteger(i) && i >= 1 && i <= mind.notes.length && !usedNotes.has(i));
     nums.forEach((i) => usedNotes.add(i));
     const notes = nums.map((i) => mind.notes[i - 1].at);
     const line = clipLine(r.line);
-    out.push({ name, topics: mine, notes, ...(line && !leaksFact(line, memories) ? { line } : {}) });
+    out.push({ name, topics: mine, notes, ...(kn.length ? { know: kn.map((i) => know[i - 1].id) } : {}), ...(line && !leaksFact(line, memories) ? { line } : {}) });
     if (out.length >= REGIONS_MAX) break;
   }
   return out;
@@ -237,7 +260,8 @@ export async function groupBrain(signal?: AbortSignal, o: { first?: boolean } = 
   if (prev && (o.first || followState() !== null)) return null;
   if (prev?.day === day || (await settingsApi.get(DAY_KEY).catch(() => null)) === day) return null;
   const mind = await loadMind();
-  if (!mind.topics.length) return null;
+  const know = await listKnowledge().catch((): KnowNote[] => []);
+  if (!mind.topics.length && !know.length) return null;
   // 하루 한 번만 해 본다(실패해도 — 같은 실패로 매번 비용을 쓰지 않게)
   await settingsApi.set(DAY_KEY, day).catch(() => {});
   const memories = await memoryApi.list().catch((): Memory[] => []);
@@ -246,7 +270,8 @@ export async function groupBrain(signal?: AbortSignal, o: { first?: boolean } = 
   const material = [
     `## 탐구 주제(갈래 — 알아본 횟수, 마지막 날)\n${mind.topics.map((t) => `- ${t.topic}${t.field ? ` [${t.field}]` : ""} — ${t.at.length}번, ${md([...t.at].sort().pop()!)}`).join("\n")}`,
     mind.notes.length ? `## 노트(번호)\n${mind.notes.map((n, i) => `${i + 1}. ${n.at.slice(0, 10)} ${KIND_NAME[n.kind]}: ${n.text}`).join("\n")}` : "",
-    `## 할 것\n위 탐구 주제와 노트를 큰 주제 영역 ${REGIONS_MAX}개 안으로 묶어. 영역마다 짧은 이름, 속한 탐구 주제(목록의 글 그대로), 관련 노트 번호, 요즘 이 주제에 대해 하는 생각 한 줄. 어느 영역에도 안 맞는 노트는 넣지 마.`,
+    know.length ? `## 지식 노트(번호 — 주제 [갈래])\n${know.map((k, i) => `${i + 1}. ${k.topic}${k.field ? ` [${k.field}]` : ""}`).join("\n")}` : "",
+    `## 할 것\n위 탐구 주제·노트·지식 노트를 큰 주제 영역 ${REGIONS_MAX}개 안으로 묶어. 영역마다 짧은 이름, 속한 탐구 주제(목록의 글 그대로), 관련 노트 번호, 속한 지식 노트 번호, 요즘 이 주제에 대해 하는 생각 한 줄. 어느 영역에도 안 맞는 노트는 넣지 마.`,
   ].filter(Boolean);
   const ctrl = new AbortController(), stop = () => ctrl.abort(), timer = setTimeout(stop, GROUP_MS);
   signal?.addEventListener("abort", stop, { once: true });
@@ -261,7 +286,7 @@ export async function groupBrain(signal?: AbortSignal, o: { first?: boolean } = 
       ctrl.signal,
     );
     if (ctrl.signal.aborted) return null;
-    const groups = checkGroups(turn.toolCalls.find((c) => c.name === "brain_group")?.params?.regions, mind, memories);
+    const groups = checkGroups(turn.toolCalls.find((c) => c.name === "brain_group")?.params?.regions, mind, memories, know);
     if (!groups.length) return null;
     const out: StoredBrain = { at: new Date().toISOString(), day, groups, seen: mind.topics.map((t) => t.topic) };
     await settingsApi.set(BRAIN_KEY, JSON.stringify(out));

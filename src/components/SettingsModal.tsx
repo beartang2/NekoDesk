@@ -12,7 +12,8 @@ import {
 import { Accordion, AlertDialog, Popover } from "radix-ui";
 import { AnimatePresence, Reorder, motion, useDragControls } from "motion/react";
 import type { Memory } from "../agent/types";
-import { forgetNote, loadMind, type MindNote, type NoteKind } from "../agent/neko-mind";
+import { forgetNote, loadMind, type MindNote } from "../agent/neko-mind";
+import { listKnowledge, type KnowNote } from "../agent/knowledge-notes";
 import { heartNow, removeTrait, TRAIT_KINDS, TRAIT_NAME, type NekoHeart, type Trait } from "../agent/neko-heart";
 import { loadBrain, loadThinkLog, type Brain, type ThinkDay } from "../agent/neko-brain";
 import { NekoBrain, regionColor } from "../neko/NekoBrain";
@@ -1142,7 +1143,6 @@ export function MemoriesSection() {
   );
 }
 
-const MIND_KIND: Record<NoteKind, string> = { wonder: "궁금", want: "하고 싶음", dream: "꿈" };
 const MIND_AT = new Intl.DateTimeFormat("ko-KR", { month: "numeric", day: "numeric" });
 
 /**
@@ -1207,25 +1207,28 @@ export function MindNotesSection() {
 }
 
 /**
- * 네코의 머릿속(docs/neko-about-page.md §2·§3): 고양이 옆모습 안의 뇌 그림(영역 = 요즘 생각하는 큰 주제, 크기 = 비중)과 최근 노트.
- * 영역을 누르면(그림이나 아래 칩) 그 영역 칸(이름·한 줄·탐구 주제)이 열리고 노트 목록이 그 영역의 노트로 바뀐다 — 다시 누르면 전체로.
- * 노트는 5개씩 넘겨 보고 눌러서 펼친다. 정리된 노트는 흐리게. 주제가 없으면 빈 뇌만(글 없이)
+ * 네코의 머릿속(docs/neko-about-page.md §2·§3, docs/neko-knowledge.md §10): 고양이 옆모습 안의 뇌 그림(영역 = 요즘 생각하는 큰 주제,
+ * 크기 = 비중)과 그 아래 두 목록 — 아직 못 푼 '궁금한 것'(최근 5개)과 궁금증을 풀어 굳힌 '지식 노트'(주제 · 고친 날, 눌러서 알게 된 줄·
+ * 출처·산책 기록). 영역을 누르면(그림이나 칩) 그 영역 칸(이름·한 줄·탐구 주제)이 열리고 두 목록이 그 영역 것으로 — 다시 누르면 전체로.
+ * 하고 싶은 것·꿈 노트는 안에서만 쓰고 여기엔 안 보인다(사용자 결정). 주제가 없으면 빈 뇌만(글 없이)
  */
 function BrainSection() {
   const name = useSettingsStore(nekoNameOf);
   const appearance = useNekoStore((s) => s.appearance);
   const [brain, setBrain] = useState<Brain>({ regions: [] });
-  const [notes, setNotes] = useState<MindNote[]>([]);
-  const [folded, setFolded] = useState(-Infinity);
+  const [wonders, setWonders] = useState<MindNote[]>([]);
+  const [know, setKnow] = useState<KnowNote[]>([]);
   const [pick, setPick] = useState<string | null>(null);
   const refresh = useCallback(() => {
     void loadBrain().then(setBrain).catch(() => {});
-    void loadMind().then((m) => { setNotes([...m.notes].reverse()); const f = heartNow().folded; setFolded(f ? Date.parse(f) : -Infinity); }).catch(() => {});
+    void loadMind().then((m) => setWonders(m.notes.filter((n) => n.kind === "wonder").reverse())).catch(() => {});
+    void listKnowledge().then(setKnow).catch(() => {});
   }, []);
   useEffect(() => { refresh(); }, [refresh]);
   useEffect(() => appEvents.on("syncChanged", ({ colls }) => { if (colls.includes("setting")) refresh(); }), [refresh]);
   const region = brain.regions.find((r) => r.id === pick) ?? null;
-  const page = usePage(region ? region.notes : notes);
+  const asks = (region ? region.notes.filter((n) => n.kind === "wonder") : wonders).slice(0, WONDERS_SHOWN);
+  const page = usePage(region ? region.knowledge : know);
   const choose = (id: string | null) => { setPick(id); page.setPage(0); };
   async function remove(n: MindNote) {
     await forgetNote(n);
@@ -1261,21 +1264,36 @@ function BrainSection() {
           )}
         </div>
       )}
+      {asks.length > 0 && (
+        <>
+          <div className="brain-notes__label">궁금한 것</div>
+          <div className="rule-list">
+            {asks.map((n) => (
+              <div className="rule-row memory-row--open" key={`${n.at}${n.text}`}>
+                <span className="memory-row__text"><span className="rule-row__key">{n.text}</span></span>
+                <span className="mind-row__at">{MIND_AT.format(new Date(n.at))}</span>
+                <IconButton label="지우기" danger onClick={() => void remove(n)}><Trash2 size={12} /></IconButton>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
       {page.total > 0 && (
         <>
-          <div className="brain-notes__label">{region ? `${region.name} 노트` : "최근 노트"}</div>
+          <div className="brain-notes__label">지식 노트</div>
           <div className="rule-list">
-            {page.shown.map((n) => {
-              // 기억 목록처럼 눌러서 펼친다(쪽을 넘기면 접힌다). 정리된 노트는 흐리게만
-              const id = `${n.at}${n.text}`, isOpen = page.open.has(id), done = Date.parse(n.at) <= folded;
+            {page.shown.map((k) => {
+              // 기억 목록처럼 눌러서 펼친다(쪽을 넘기면 접힌다). 펼치면 알게 된 줄·출처·산책 기록
+              const isOpen = page.open.has(k.id);
               return (
-                <div className={`rule-row${isOpen ? " memory-row--open" : ""}${done ? " mind-row--folded" : ""}`} key={id}>
-                  <span className="memory-row__kind">{MIND_KIND[n.kind]}</span>
-                  <button type="button" className="memory-row__text" aria-expanded={isOpen} onClick={() => page.toggle(id)}>
-                    <span className="rule-row__key">{n.text}</span>
-                  </button>
-                  <span className="mind-row__at">{MIND_AT.format(new Date(n.at))}</span>
-                  <IconButton label="지우기" danger onClick={() => void remove(n)}><Trash2 size={12} /></IconButton>
+                <div key={k.id}>
+                  <div className={`rule-row${isOpen ? " memory-row--open" : ""}`}>
+                    <button type="button" className="memory-row__text" aria-expanded={isOpen} onClick={() => page.toggle(k.id)}>
+                      <span className="rule-row__key">{k.topic}</span>
+                    </button>
+                    <span className="mind-row__at">{MIND_AT.format(new Date(k.updated || k.created))}</span>
+                  </div>
+                  {isOpen && <KnowBody k={k} />}
                 </div>
               );
             })}
@@ -1284,6 +1302,29 @@ function BrainSection() {
         </>
       )}
     </section>
+  );
+}
+
+/** 궁금한 것은 최근 것부터 이만큼(짧은 목록) */
+const WONDERS_SHOWN = 5;
+
+/** 지식 노트를 펼친 칸: 알게 된 줄, 출처(기본 브라우저로 — http·https 만), 이 노트를 자라게 한 산책(그 날짜 — 산책 기록이 열린다) */
+function KnowBody({ k }: { k: KnowNote }) {
+  const day = (ms: string) => { const d = new Date(Number(ms)); return Number.isFinite(d.getTime()) ? `${d.getMonth() + 1}월 ${d.getDate()}일` : ""; };
+  return (
+    <div className="know-body">
+      <ul className="know-body__lines">{k.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+      {(k.sources.length > 0 || k.walks.length > 0) && (
+        <div className="know-body__links">
+          {k.sources.filter((s) => /^https?:\/\//.test(s.url)).map((s) => (
+            <a key={s.url} href={s.url} onClick={(e) => { e.preventDefault(); void invoke("open_external_url", { url: s.url }).catch(() => {}); }}>{s.title}</a>
+          ))}
+          {k.walks.map((w) => day(w) && (
+            <button key={w} type="button" className="know-body__walk" onClick={() => void openWalkLog(w)}>{day(w)}</button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

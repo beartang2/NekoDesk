@@ -208,6 +208,12 @@ export const walkLogApi = {
   remove: (key: string) => invoke<void>("walk_log_remove", { key }),
 };
 
+/** 지식 노트(맞추는 설정 키 know:<id>, docs/neko-knowledge.md §3). 그 접두만 읽고 지운다 — 쓰기는 settingsApi.set */
+export const knowledgeApi = {
+  list: () => invoke<string[]>("knowledge_list"),
+  remove: (key: string) => invoke<void>("knowledge_remove", { key }),
+};
+
 /** API 키(macOS 키체인). 화면엔 값을 돌려주지 않는다 — 저장했는지만 안다. */
 export const secretsApi = {
   /** 빈 값이면 지운다. */

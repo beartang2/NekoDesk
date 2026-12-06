@@ -30,6 +30,7 @@ import { APPLE_DATA_NOTE, appleAdd, appleCalLinked, appleLineTail, appleRemove, 
 import { selfStateText } from "../neko/selfState";
 import { FRAME_COLORS, framePicture, sameName } from "../neko/pictureGift";
 import { listWalkLog, walkLogText } from "../neko/walkLog";
+import { knowText, listKnowledge } from "./knowledge-notes";
 import { useSessionStore } from "../stores/sessionStore";
 import { SOLO_KEYS } from "../neko/director/needs";
 import { GIFT_HOWS, PLACE_KEYS } from "../neko/actLabels";
@@ -781,6 +782,18 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
       const n = typeof p["n"] === "number" && Number.isFinite(p["n"]) ? Math.min(10, Math.max(1, Math.round(p["n"]))) : 3;
       return walkLogText((await listWalkLog()).slice(0, n));
     },
+    summarize: (r) => r as string,
+  },
+
+  "neko.know": {
+    name: "neko.know",
+    description: "네가 궁금증을 풀어 정리해 둔 지식 노트를 읽는다 — 주제로 찾으면 그 노트의 알게 된 것·출처, 안 주면 노트 목록",
+    params: {
+      type: "object",
+      properties: { topic: { type: "string", description: "찾을 주제(없으면 목록)" } },
+    },
+    readOnly: true,
+    execute: async (p) => knowText(await listKnowledge(), typeof p["topic"] === "string" ? p["topic"] : ""),
     summarize: (r) => r as string,
   },
 

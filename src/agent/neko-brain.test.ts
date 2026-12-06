@@ -131,6 +131,34 @@ describe("비중과 새로 생긴 것(buildBrain)", () => {
   });
 });
 
+describe("지식 노트 묶기(docs/neko-knowledge.md §7)", () => {
+  const kn = (id: string, topic: string, field?: string, created = "2026-11-25T00:00:00Z") =>
+    ({ id, topic, ...(field ? { field } : {}), lines: ["알게 된 것"], sources: [], walks: [], past: [], created, updated: created });
+  const stored: StoredBrain = { at: "2026-11-26T00:00:00Z", day: "2026-11-26", seen: ["별의 색"], groups: [{ name: "우주", topics: ["별의 색"], notes: [], know: ["k1"] }] };
+
+  it("묶음에 넣은 노트는 그 영역에, 묶은 뒤 생긴 것은 같은 갈래 영역 또는 새로 떠오른 것, 묶을 때 있었는데 안 넣은 것은 그 밖", () => {
+    const m = mind([topic("별의 색", ["2026-11-25"], "천문")]);
+    const b = buildBrain(m, stored, NOW, [kn("k1", "별빛"), kn("k2", "행성 고리", "천문", "2026-11-27T00:00:00Z"), kn("k3", "해파리", "바다", "2026-11-27T00:00:00Z"), kn("k4", "옛 노트", undefined, "2026-11-20T00:00:00Z")]);
+    const of = (name: string) => b.regions.find((r) => r.name === name)?.knowledge.map((k) => k.id);
+    expect(of("우주")).toEqual(expect.arrayContaining(["k1", "k2"]));
+    expect(of(NEW_NAME)).toEqual(["k3"]);
+    expect(of(OTHER_NAME)).toEqual(["k4"]);
+    expect(sum(b.regions.map((r) => r.weight))).toBeCloseTo(1);
+  });
+
+  it("한 번도 안 묶었으면 노트도 갈래끼리. 탐구 주제가 없어도 노트가 있으면 그림이 있다", () => {
+    const b = buildBrain(mind([]), null, NOW, [kn("k1", "해파리", "바다"), kn("k2", "고래", "바다")]);
+    expect(b.regions.map((r) => [r.name, r.knowledge.length])).toEqual([["바다", 2]]);
+    expect(buildBrain(mind([]), null, NOW, []).regions).toEqual([]);
+  });
+
+  it("묶기 검사: 지식 노트 번호를 id 로, 없는 번호·두 번 쓴 번호는 버리고, 노트만 있는 영역도 남는다", () => {
+    const know = [kn("k1", "별빛"), kn("k2", "해파리")];
+    const g = checkGroups([{ name: "우주", topics: [], know: [1, 9] }, { name: "바다", topics: [], know: [2, 1] }], mind([]), FACTS, know);
+    expect(g).toEqual([{ name: "우주", topics: [], notes: [], know: ["k1"] }, { name: "바다", topics: [], notes: [], know: ["k2"] }]);
+  });
+});
+
 describe("묶기(groupBrain)", () => {
   const seed = () => h.set.set("neko_mind", JSON.stringify(mind([topic("별자리", ["2026-11-28"], "천문"), topic("빵 굽기", ["2026-11-27"])], [note("2026-11-27T01:00:00Z", "달은 왜 차고 기울까")])));
 

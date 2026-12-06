@@ -16,7 +16,7 @@ import { drawGift, type DrawnGift } from "./gift-draw";
 import { isPlayableWord, roParticle } from "../lib/hangul";
 import { drawFurniture, type DrawnFurniture } from "./furniture-draw";
 import { heartLines, heartNow, loadHeart } from "./neko-heart";
-import { ACT_LABEL, chooseAmong, chooseStudyTopic, chooseWalkTopic, currentLean, noteWonder, touchMemories } from "./neko-mind";
+import { ACT_LABEL, chooseAmong, chooseStudyTopic, chooseWalkTopic, currentLean, noteWonder, takeTopicAsk, touchMemories } from "./neko-mind";
 import { useNekoFurniture } from "../neko/furniture";
 import { todayLine } from "../neko/specialDays";
 import { afterGift, loadBias, pickPlace, planGift, updateBias, type GiftSize } from "./gift-bias";
@@ -62,6 +62,8 @@ export interface WalkReport {
   record: WalkRecordPart;
   /** 돌아와서 말풍선으로 건넬 한 마디(스위치를 켰을 때 네코가 쓴다 — 없으면 빈 글) */
   back: string;
+  /** 지식 노트로 이어질 것(docs/neko-knowledge.md §4): 알아본 주제, 그 갈래, 풀려던 궁금한 것 */
+  know?: { topic: string; field?: string; ask?: string };
 }
 
 /**
@@ -229,6 +231,8 @@ interface Gathered {
   url?: string;
   /** 주운 것·기념품 이름이 다시 골라도 예전 것과 겹쳤다 — 이번엔 선물 없이 일지만 */
   repeated?: boolean;
+  /** 이번에 알아본 주제(네코가 골랐을 때) — 지식 노트가 이 주제로 자란다 */
+  topic?: string;
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -392,6 +396,7 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
     const made = programs.flatMap((x) => [x.title, x.program?.topic ?? ""]).filter(Boolean);
     const topic = await chooseStudyTopic(memories, made, signal).catch(() => null);
     if (signal.aborted) return;
+    if (topic) g.topic = topic;
     const read: { url: string; title: string }[] = [];
     g.findings = (await runSubagent(mk.studyTask(topic), signal, STUDY_TOOLS, { maxReads: STUDY_READS, onRead: (p) => read.push(p) }).catch(() => "")).slice(0, mk.NOTES_MAX);
     if (signal.aborted) return;
@@ -414,6 +419,7 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
     //    그 한 줄만 간다(사용자 기억은 안 간다 — 사용자 사실이 섞인 주제는 버린다). 안 되면 지금처럼 하위 에이전트가 스스로 고른다
     const topic = await chooseWalkTopic(memories, signal, ctx.places.slice(0, 5).map((p) => p.name)).catch(() => null);
     if (signal.aborted) return;
+    if (topic) g.topic = topic;
 
     // 2. 스스로 알아보기 — 격리된 하위 에이전트. 과정은 버리고 요약만 받는다.
     const task = [
@@ -637,6 +643,7 @@ function compose(g: Gathered): WalkReport {
     ...(word ? { offer: { game: "wordchain" as const, word } } : {}),
     ...(prog && g.id ? { program: { id: g.id } } : {}),
     back: r?.back ?? "",
+    ...(g.topic ? { know: { topic: g.topic, ...takeTopicAsk(g.topic) } } : {}),
     record: {
       note: diary,
       learned: r ? r.learned.map((l) => l.content) : [],

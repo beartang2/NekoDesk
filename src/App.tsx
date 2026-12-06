@@ -31,6 +31,7 @@ import { RoomBackdrop } from "./neko/NekoRoom";
 import { splitMarkdownBlocks } from "./lib/markdownBlocks";
 import { addPictureGift } from "./neko/pictureGift";
 import { addWalkRecord, takeWalkOffer, walkBubble, walkChat, walkRecord, WALK_LOG_GATE } from "./neko/walkLog";
+import { growFromWalk } from "./agent/knowledge-grow";
 import { useNekoDirector } from "./neko/useNekoDirector";
 import { nekoWrites, useNekoApp } from "./neko/director/stores";
 import { watchWalkIdle } from "./neko/walkWatch";
@@ -2275,7 +2276,9 @@ export default function App() {
       }
       saveWalk({ ...w, done: true, pin: report.gift?.place });
       // 산책 기록에도 쌓는다(neko/walkLog — 맥·폰이 같이 본다). 대화에서 일지를 빼는 것은 기록 페이지와 같이(WALK_LOG_GATE)
-      void addWalkRecord(walkRecord(w, report.record, report.gift, offer)).catch(() => {});
+      // 알게 된 것은 그 주제의 지식 노트로도(agent/knowledge-grow — 풀려던 궁금한 것은 목록에서 빠진다)
+      const rec = walkRecord(w, report.record, report.gift, offer);
+      void addWalkRecord(rec).then(() => growFromWalk(rec, report.know)).catch(() => {});
       void syncApi.walkEnd(walkStart(w), walkEnd(w)).catch(() => {});
       playAction();
       nekoGameEmotion("happy", 5000); // 감독의 게임 층: 행복 + 꼬리 떨기
