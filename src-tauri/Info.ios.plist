@@ -9,6 +9,10 @@
 	<string>맥 화면에 뜬 기기 연결 QR 을 찍으려고 카메라를 써요.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>그림판에 그린 그림을 사진에 저장해요.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>고른 캘린더의 일정을 네코가 보여 주고 정리합니다.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>고른 캘린더의 일정을 네코가 보여 주고 정리합니다.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

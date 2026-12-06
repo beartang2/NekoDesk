@@ -1,7 +1,6 @@
 import { emit } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { settingsApi } from "../api/tauri";
-import { IS_PHONE } from "./platform";
 import type { ScheduleEvent } from "../agent/types";
 
 /**
@@ -54,8 +53,8 @@ const IDS_KEY = "apple_cal_ids";
 const TARGET_KEY = "apple_cal_target";
 export const APPLE_CAL_CHANGED = "apple-cal-changed";
 
-/** 맥에서만(폰은 3단계) */
-export const APPLE_CAL_SUPPORTED = !IS_PHONE;
+/** 맥·폰 둘 다(폰은 3단계부터). 폰은 일정 카드가 없어 설정과 대화로만 쓴다 */
+export const APPLE_CAL_SUPPORTED = true;
 
 /** 지금 연결돼 있는가(도구·지식이 바로 묻는 값). 켤 때·바꿀 때 맞춘다 */
 export let appleCalLinked = false;
@@ -86,7 +85,6 @@ export const loadAppleTarget = () => settingsApi.get(TARGET_KEY).then((v) => v |
 export const saveAppleTarget = (id: string | null) => settingsApi.set(TARGET_KEY, id ?? "");
 
 export async function loadAppleCalSettings(): Promise<{ on: boolean; ids: string[] }> {
-  if (!APPLE_CAL_SUPPORTED) return { on: false, ids: [] };
   const [on, raw] = await Promise.all([settingsApi.get(ON_KEY).catch(() => null), settingsApi.get(IDS_KEY).catch(() => null)]);
   let ids: string[] = [];
   try {

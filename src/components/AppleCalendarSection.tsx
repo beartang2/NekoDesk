@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { IS_PHONE } from "../lib/platform";
 import { appleCalApi, loadAppleCalSettings, loadAppleTarget, saveAppleCalSettings, saveAppleTarget, type AppleAccess, type AppleCalendar } from "../lib/appleCal";
 
 /**
@@ -69,7 +70,8 @@ export function AppleCalendarSection() {
           <span className="settings-section__desc">시스템 설정에서 캘린더 접근을 허용해 주세요.</span>
           <button
             className="settings-btn settings-btn--ghost"
-            onClick={() => void invoke("open_url", { url: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars" }).catch(() => {})}
+            // 폰은 이 앱의 설정 화면(캘린더 칸이 거기 있다), 맥은 개인정보 보호 › 캘린더
+            onClick={() => void (IS_PHONE ? invoke("phone_open_settings") : invoke("open_url", { url: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars" })).catch(() => {})}
           >
             시스템 설정
           </button>

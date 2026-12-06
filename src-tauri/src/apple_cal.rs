@@ -1,10 +1,10 @@
-//! 애플 캘린더 읽기·쓰기(docs/neko-apple-calendar.md 1·2단계). EventKit 을 맥·폰 같은 코드로 부른다(폰 명령 등록은 3단계).
+//! 애플 캘린더 읽기·쓰기(docs/neko-apple-calendar.md 1~3단계). EventKit 을 맥·폰 같은 코드로 부른다.
 //! 쓰기: 추가는 확인 없이, 고치기·지우기는 화면 쪽 확인 창을 거친 뒤에만 불린다(agent-loop). 여기서는 초대받은 일정·읽기 전용
 //! 캘린더를 거절하고, 반복 일정은 기본 그 회차만 바꾼다.
 //! 고른 캘린더만 읽고, 일정 내용은 로그·동기화 서버로 보내지 않는다. 권한은 화면에서 '연결'을 켤 때만 묻는다
 //! (`apple_cal_request`) — 앱을 켤 때·네코가 도구를 부를 때는 묻지 않는다.
-// 폰은 3단계에서 명령을 연다 — 그때까지 폰 빌드에선 쓰는 곳이 없다
-#![cfg_attr(not(target_os = "macos"), allow(dead_code, unused_imports))]
+// 맥·폰 밖(시험 빌드 등)에선 명령이 없어 쓰는 곳이 없다
+#![cfg_attr(not(any(target_os = "macos", target_os = "ios")), allow(dead_code, unused_imports))]
 
 use serde::{Deserialize, Serialize};
 
@@ -548,16 +548,16 @@ mod ek {
     }
 }
 
-// ── 명령(맥. 폰은 3단계에 Info.ios.plist 문구와 함께 연다) ─────────────────────────────────────────────
+// ── 명령(맥·폰 — 폰은 Info.ios.plist 의 캘린더 문구와 함께, 3단계) ─────────────────────────────────────────────
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 #[tauri::command(async)]
 pub fn apple_cal_status() -> Access {
     EventKit.access()
 }
 
 /// 사용자가 설정에서 '연결'을 켰을 때만 부른다. 시스템 창에 답할 때까지 기다린다
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 #[tauri::command(async)]
 pub fn apple_cal_request(app: tauri::AppHandle) -> Access {
     let got = EventKit.request();
@@ -567,7 +567,7 @@ pub fn apple_cal_request(app: tauri::AppHandle) -> Access {
     got
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 #[tauri::command(async)]
 pub fn apple_cal_calendars(app: tauri::AppHandle) -> Vec<Calendar> {
     if EventKit.access() != Access::Full {
@@ -578,7 +578,7 @@ pub fn apple_cal_calendars(app: tauri::AppHandle) -> Vec<Calendar> {
 }
 
 /// 고른 캘린더(`ids`)의 [from, to) 일정(ms). 권한이 없거나 고른 것이 없으면 빈 목록
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 #[tauri::command(async)]
 pub fn apple_cal_events(app: tauri::AppHandle, from: i64, to: i64, ids: Vec<String>) -> Vec<Event> {
     let got = read(&EventKit, from, to, &ids);
@@ -589,28 +589,28 @@ pub fn apple_cal_events(app: tauri::AppHandle, from: i64, to: i64, ids: Vec<Stri
 }
 
 /// 일정 넣기(네코의 schedule.add — 확인 없이). `cal` 은 설정의 '새 일정은' 캘린더(없으면 시스템 기본)
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 #[tauri::command(async)]
 pub fn apple_cal_add(cal: Option<String>, fields: Fields) -> Result<Event, crate::error::AppError> {
     add_event(&EventKit, cal.as_deref().filter(|c| !c.is_empty()), &fields).map_err(crate::error::AppError::msg)
 }
 
 /// 고치기(확인 창을 거친 뒤에만 — 화면 쪽 agent-loop 게이트). 초대받은 일정·읽기 전용은 거절
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 #[tauri::command(async)]
 pub fn apple_cal_update(id: String, start: i64, span: Option<Span>, fields: Fields) -> Result<Event, crate::error::AppError> {
     update_event(&EventKit, &id, start, span.unwrap_or_default(), &fields).map_err(crate::error::AppError::msg)
 }
 
 /// 지우기(확인 창을 거친 뒤에만). 캘린더 앱에서도 사라진다
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 #[tauri::command(async)]
 pub fn apple_cal_remove(id: String, start: i64, span: Option<Span>) -> Result<(), crate::error::AppError> {
     remove_event(&EventKit, &id, start, span.unwrap_or_default()).map_err(crate::error::AppError::msg)
 }
 
 /// 캘린더가 바뀌면 화면에 `apple-cal-changed`(내용 없이) — 일정 카드가 다시 읽는다
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 fn watch(app: tauri::AppHandle) {
     use tauri::Emitter;
     EventKit.watch(move || {
