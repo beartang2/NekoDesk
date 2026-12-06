@@ -60,10 +60,11 @@ export const APPLE_CAL_SUPPORTED = true;
 export let appleCalLinked = false;
 
 export const appleCalApi = {
-  status: () => invoke<AppleAccess>("apple_cal_status"),
+  /** reminders: 미리 알림 쪽(권한·목록이 일정과 따로다) */
+  status: (reminders = false) => invoke<AppleAccess>("apple_cal_status", { reminders }),
   /** 시스템 권한 창. 사용자가 '연결'을 켤 때만 */
-  request: () => invoke<AppleAccess>("apple_cal_request"),
-  calendars: () => invoke<AppleCalendar[]>("apple_cal_calendars"),
+  request: (reminders = false) => invoke<AppleAccess>("apple_cal_request", { reminders }),
+  calendars: (reminders = false) => invoke<AppleCalendar[]>("apple_cal_calendars", { reminders }),
   events: (from: number, to: number, ids: string[]) => invoke<RawEvent[]>("apple_cal_events", { from, to, ids }),
   add: (cal: string | null, fields: Fields) => invoke<RawEvent>("apple_cal_add", { cal, fields }),
   update: (id: string, start: number, span: Span, fields: Fields) => invoke<RawEvent>("apple_cal_update", { id, start, span, fields }),
@@ -104,7 +105,7 @@ export async function saveAppleCalSettings(on: boolean, ids: string[]): Promise<
 
 const pad = (n: number) => String(n).padStart(2, "0");
 /** 이 기기 시간대의 날짜·시각 글(자체 일정과 같은 꼴) */
-function local(ms: number, dateOnly: boolean): string {
+export function local(ms: number, dateOnly: boolean): string {
   const d = new Date(ms);
   const day = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   return dateOnly ? day : `${day}T${pad(d.getHours())}:${pad(d.getMinutes())}:00`;

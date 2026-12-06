@@ -18,6 +18,7 @@ import { shrinkable } from "../lib/windowMin";
 import { createSmoother, type Seg } from "../lib/strokeSmooth";
 import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { APPLE_CAL_CHANGED, APPLE_CAL_SUPPORTED, appleEventsBetween, type AppleEvent } from "../lib/appleCal";
+import { remSetDone, withReminders } from "../lib/appleReminders";
 import "./RightPanel.css";
 
 // ── 날짜 파싱 유틸 (캘린더·알림 공용) ──────────────────────────────────────
@@ -94,6 +95,7 @@ function CheckRow({
   onAnimationEnd,
   onEdit,
   actions,
+  style,
 }: {
   label: string;
   checked: boolean;
@@ -107,6 +109,8 @@ function CheckRow({
   onEdit?: () => void;
   /** 줄에 올려 두면 보이는 버튼(고치기·지우기·되돌리기) */
   actions?: React.ReactNode;
+  /** 미리 알림 줄의 목록 색 막대 */
+  style?: React.CSSProperties;
 }) {
   const ref = useRef<HTMLLIElement>(null);
   const prev = useRef(checked);
@@ -134,7 +138,7 @@ function CheckRow({
   }, [checked]);
 
   return (
-    <li ref={ref} className={`todo-item ${className}`} title={title} onAnimationEnd={onAnimationEnd}>
+    <li ref={ref} className={`todo-item ${className}`} title={title} style={style} onAnimationEnd={onAnimationEnd}>
       <button
         className="spring-check"
         role="checkbox"
@@ -226,16 +230,17 @@ function TodoCard() {
   /** 고치는 중인 할 일 */
   const [editing, setEditing] = useState<number | null>(null);
 
+  // 미리 알림(연결하고 고른 목록, docs/neko-apple-calendar.md 4단계)을 뒤에 섞는다 — 음수 id, 목록 색 막대. 카드에선 체크(완료)·되돌리기만
   async function load() {
     try {
       // 예전엔 8개에서 잘라 9번째부터 안 보였다. 목록 높이에 상한을 두고 다 보여준다.
-      setTodos(await todosApi.list());
+      setTodos(await withReminders(await todosApi.list(), false));
     } catch {}
   }
 
   async function loadDone() {
     try {
-      const result = await todosApi.listDone();
+      const result = await withReminders(await todosApi.listDone(), true);
       setDoneTodos(result.slice(0, 20));
     } catch {}
   }
@@ -244,8 +249,11 @@ function TodoCard() {
     load();
     const offSync = appEvents.on("syncChanged", ({ colls }) => { if (colls.includes("todo")) { load(); loadDone(); } });
     const offDone = appEvents.on("agentDone", () => load());
-    return () => { offSync(); offDone(); };
+    const offApple = listen(APPLE_CAL_CHANGED, () => { load(); if (showDoneRef.current) loadDone(); });
+    return () => { offSync(); offDone(); void offApple.then((f) => f()); };
   }, []);
+  const showDoneRef = useRef(showDone);
+  showDoneRef.current = showDone;
 
   useEffect(() => {
     if (showDone) loadDone();
@@ -262,8 +270,7 @@ function TodoCard() {
   // 누르는 순간 체크한다(응답을 기다리면 손맛이 죽는다). 저장이 실패하면 스프링이 되돌아간다.
   function complete(id: number) {
     setLeaving((prev) => new Set(prev).add(id));
-    todosApi
-      .complete(id)
+    (id < 0 ? remSetDone(id, true) : todosApi.complete(id))
       .then(() => { if (showDone) loadDone(); })
       .catch(() => unmarkLeaving(id));
   }
@@ -293,8 +300,10 @@ function TodoCard() {
 
   function reopen(id: number) {
     setDoneTodos((prev) => prev.filter((t) => t.id !== id));
-    todosApi.reopen(id).then(load).catch(reloadAll);
+    (id < 0 ? remSetDone(id, false) : todosApi.reopen(id)).then(load).catch(reloadAll);
   }
+  /** 미리 알림 줄: 목록 색 막대(출처만 표시, 글자는 안 늘린다) */
+  const remStyle = (t: Todo) => ("color" in t && t.color ? { boxShadow: `inset 3px 0 0 ${String(t.color)}` } : undefined);
 
   return (
     <div className="panel-card panel-card--todo">
@@ -321,9 +330,10 @@ function TodoCard() {
                   checked
                   meta={t.completed_at ? dbDate(t.completed_at).slice(5) : undefined}
                   title={t.completed_at ? `완료: ${dbDate(t.completed_at)}` : t.content}
+                  style={remStyle(t)}
                   actions={<>
                     <RowAct label="완료 되돌리기" onClick={() => reopen(t.id)}><RotateCcw size={11} /></RowAct>
-                    <RowAct label="지우기" onClick={() => remove(t.id)}><Trash2 size={11} /></RowAct>
+                    {t.id > 0 && <RowAct label="지우기" onClick={() => remove(t.id)}><Trash2 size={11} /></RowAct>}
                   </>}
                 />
               ))}
@@ -345,8 +355,9 @@ function TodoCard() {
                 title={t.due_at ? `${t.content}\n기한: ${t.due_at.slice(0, 10)}` : t.content}
                 className={leaving.has(t.id) ? "todo-item--leaving" : ""}
                 onAnimationEnd={(e) => { if (e.animationName === "todo-leave") removeLeft(t.id); }}
-                onEdit={leaving.has(t.id) ? undefined : () => setEditing(t.id)}
-                actions={leaving.has(t.id) ? undefined : <>
+                style={remStyle(t)}
+                onEdit={leaving.has(t.id) || t.id < 0 ? undefined : () => setEditing(t.id)}
+                actions={leaving.has(t.id) || t.id < 0 ? undefined : <>
                   <RowAct label="고치기" onClick={() => setEditing(t.id)}><Pencil size={11} /></RowAct>
                   <RowAct label="지우기" onClick={() => remove(t.id)}><Trash2 size={11} /></RowAct>
                 </>}

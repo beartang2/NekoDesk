@@ -23,6 +23,7 @@ import { sendNews, summarizeList, summarizePublish } from "./news";
 import { FIGURE_GATE, drawFigure, figuresOn, summarizeFigure } from "./newsFigures";
 import { FIGURE } from "../lib/newsFigure";
 import { dayWithRel, nowInZone, timeZone } from "../lib/time";
+import { REM_DATA_NOTE, appleRemLinked, remAdd, remDelete, remEdit, remLineTail, remSetDone, withReminders, type AppleTodo } from "../lib/appleReminders";
 import { APPLE_DATA_NOTE, appleAdd, appleCalLinked, appleLineTail, appleRemove, appleUpdate, isAppleId, withAppleEvents, type AppleEvent } from "../lib/appleCal";
 import { selfStateText } from "../neko/selfState";
 import { FRAME_COLORS, framePicture, sameName } from "../neko/pictureGift";
@@ -72,7 +73,9 @@ export const ID_NOTE = "결과의 id 는 도구 호출에만 쓰고 사용자에
 
 function summarizeTodos(todos: Todo[], max: number): string {
   if (todos.length === 0) return "할 일 없음";
-  return clipList(todos, max, (t) => `- ${t.content} [${t.status}]${t.due_at ? ` (마감: ${t.due_at})` : ""}${idCell(t.id)}`);
+  // 미리 알림(연결했을 때, id 가 음수)은 [목록]·메모. 섞였으면 그 글이 자료라는 줄을 앞에
+  const list = clipList(todos, max, (t) => `- ${t.content} [${t.status}]${t.due_at ? ` (마감: ${t.due_at})` : ""}${idCell(t.id)}${remLineTail(t)}`);
+  return todos.some((t) => t.id < 0) ? `${REM_DATA_NOTE}\n${list}` : list;
 }
 
 function summarizeEvents(events: ScheduleEvent[], max: number): string {
@@ -182,7 +185,7 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     description: `열린 할 일 목록을 가져온다. ${ID_NOTE}`,
     params: NO_PARAMS,
     readOnly: true,
-    execute: async () => todosApi.list(),
+    execute: async () => withReminders(await todosApi.list(), false),
     summarize: (r) => summarizeTodos(r as Todo[], 20),
   },
 
@@ -191,7 +194,7 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     description: `완료된 할 일 목록을 가져온다 (최근 완료순). ${ID_NOTE}`,
     params: NO_PARAMS,
     readOnly: true,
-    execute: async () => todosApi.listDone(),
+    execute: async () => withReminders(await todosApi.listDone(), true),
     summarize: (r) => summarizeTodos(r as Todo[], 10),
   },
 
@@ -208,12 +211,14 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     },
     readOnly: false,
     changes: true,
+    // 미리 알림을 연결했으면 거기('새 할 일은' 목록)에 넣는다 — 확인 없이(docs/neko-apple-calendar.md §4.2)
     execute: async (p) => {
-      const todo = await todosApi.add(p["content"] as string, (p["due_at"] as string | null | undefined) ?? null);
-      noteCreated(p["content"] as string);
+      const content = p["content"] as string, due = (p["due_at"] as string | null | undefined) || null;
+      const todo = appleRemLinked ? await remAdd(content, due) : await todosApi.add(content, due);
+      noteCreated(content);
       return todo;
     },
-    summarize: (r) => { const t = r as Todo; return `할 일 추가됨: ${t.content}${t.due_at ? ` (마감 ${dayWithRel(t.due_at)})` : ""}${idCell(t.id)}`; },
+    summarize: (r) => { const t = r as Todo | AppleTodo; return `할 일 추가됨: ${t.content}${t.due_at ? ` (마감 ${dayWithRel(t.due_at)})` : ""}${idCell(t.id)}${"rid" in t ? ` [${t.list}]` : ""}`; },
   },
 
   "todo.complete": {
@@ -226,7 +231,8 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     },
     readOnly: false,
     changes: true,
-    execute: async (p) => todosApi.complete(p["id"] as number),
+    // 미리 알림(음수 id)도 확인 없이 완료(되돌릴 수 있다)
+    execute: async (p) => (Number(p["id"]) < 0 ? remSetDone(Number(p["id"]), true) : todosApi.complete(p["id"] as number)),
     summarize: () => "완료 처리됨",
   },
 
@@ -245,11 +251,15 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     },
     readOnly: false,
     changes: true,
-    execute: async (p) => todosApi.update(p["id"] as number, {
-      content: (p["content"] as string | undefined) || undefined,
-      dueAt: (p["due_at"] as string | undefined) || undefined,
-      clearDue: p["clear_due"] === true,
-    }),
+    execute: async (p) => {
+      const patch = { content: (p["content"] as string | undefined) || undefined, dueAt: (p["due_at"] as string | undefined) || undefined, clearDue: p["clear_due"] === true };
+      // 미리 알림(음수 id)은 확인받은 뒤에만(agent-loop 게이트 remGate)
+      if (Number(p["id"]) < 0) {
+        if (p["__approved"] !== true) throw new Error("미리 알림은 사용자 확인을 거쳐야 고친다.");
+        return remEdit(Number(p["id"]), patch);
+      }
+      return todosApi.update(p["id"] as number, patch);
+    },
     summarize: (r) => (r ? "할 일 고침" : "할 일 고치기 실패: 해당 ID의 할 일이 존재하지 않음"),
   },
 
@@ -265,7 +275,13 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     },
     readOnly: false,
     changes: true,
-    execute: async (p) => todosApi.delete(p["ids"] as number[]),
+    execute: async (p) => {
+      const ids = (Array.isArray(p["ids"]) ? (p["ids"] as unknown[]) : []).map(Number);
+      const apple = ids.filter((n) => n < 0), own = ids.filter((n) => n > 0);
+      // 미리 알림(음수 id)은 확인받은 뒤에만 지운다(remGate, '항상' 없음)
+      if (apple.length && p["__approved"] !== true) throw new Error("미리 알림은 사용자 확인을 거쳐야 지운다.");
+      return (own.length ? await todosApi.delete(own) : 0) + (apple.length ? await remDelete(apple) : 0);
+    },
     summarize: (r) => {
       const n = r as number;
       if (n === 0) return "할 일 삭제 실패: 해당 ID의 할 일이 존재하지 않음";
@@ -283,7 +299,7 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     },
     readOnly: false,
     changes: true,
-    execute: async (p) => todosApi.reopen(p["id"] as number),
+    execute: async (p) => (Number(p["id"]) < 0 ? remSetDone(Number(p["id"]), false) : todosApi.reopen(p["id"] as number)),
     summarize: (r) => (r ? "다시 열림" : "되돌리기 실패: 해당 ID의 완료한 할 일이 없음"),
   },
 
