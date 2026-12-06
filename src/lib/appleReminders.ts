@@ -38,7 +38,7 @@ const TARGET_KEY = "apple_rem_target";
 /** 지금 연결돼 있는가(도구가 바로 묻는 값) */
 export let appleRemLinked = false;
 
-const remApi = {
+export const remApi = {
   list: (ids: string[], doneSince: number | null) => invoke<RawReminder[]>("apple_rem_list", { ids, doneSince }),
   add: (list: string | null, fields: RemFields) => invoke<RawReminder>("apple_rem_add", { list, fields }),
   update: (id: string, fields: RemFields) => invoke<RawReminder>("apple_rem_update", { id, fields }),

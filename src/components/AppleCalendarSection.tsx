@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { IS_PHONE } from "../lib/platform";
 import { appleCalApi, loadAppleCalSettings, loadAppleTarget, saveAppleCalSettings, saveAppleTarget, type AppleAccess, type AppleCalendar } from "../lib/appleCal";
 import { loadAppleRemSettings, saveAppleRemSettings } from "../lib/appleReminders";
+import { movableCount, movedInfo, moveToApple, NEKO_CAL, undoMove, type MoveKind } from "../lib/appleMove";
 
 /**
  * 설정 › 연동 › 애플 캘린더·미리 알림(docs/neko-apple-calendar.md §2). 켜면 그때 처음 권한을 묻고, 고른 캘린더·목록만 화면·네코에게 간다.
@@ -140,8 +141,53 @@ function Linker({ reminders, title, targetLabel, note, load, save }: {
             </div>
           )}
           <p className="settings-section__desc">{note}</p>
+          {!IS_PHONE && <MoveRow kind={reminders ? "todo" : "event"} />}
         </>
       )}
     </section>
+  );
+}
+
+/**
+ * 원본 하나로(문서 §5.2, 맥에서만): 앱의 일정·할 일을 '네코' 캘린더·목록으로 옮기는 버튼(옮길 것이 있을 때만)과, 옮긴 뒤 30일 동안의
+ * 되돌리기. 누르면 한 번 더 묻는다(창 없이 그 자리에서)
+ */
+function MoveRow({ kind }: { kind: MoveKind }) {
+  const [count, setCount] = useState(0);
+  const [moved, setMoved] = useState({ n: 0, daysLeft: 0 });
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+  const what = kind === "event" ? "일정" : "할 일";
+  const refresh = async () => { setCount(await movableCount(kind)); setMoved(await movedInfo(kind)); };
+  useEffect(() => { void refresh(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function run(f: () => Promise<string>) {
+    setBusy(true);
+    setAsking(false);
+    try { setDone(await f()); } catch (e) { setDone(String(e)); } finally { setBusy(false); void refresh(); }
+  }
+
+  return (
+    <>
+      {count > 0 && !asking && (
+        <button className="settings-btn settings-btn--ghost" disabled={busy} onClick={() => setAsking(true)}>
+          앱의 {what} {count}개를 '{NEKO_CAL}'{kind === "event" ? " 캘린더" : " 목록"}로 옮기기
+        </button>
+      )}
+      {asking && (
+        <div className="settings-row">
+          <span className="settings-section__desc">옮기면 앱 목록에선 숨고, 30일 동안 되돌릴 수 있어요.</span>
+          <button className="settings-btn" disabled={busy} onClick={() => void run(async () => { const r = await moveToApple(kind); return `${r.moved}개 옮겼어요${r.failed ? ` (${r.failed}개 못 옮김)` : ""}.`; })}>옮기기</button>
+          <button className="settings-btn settings-btn--ghost" onClick={() => setAsking(false)}>취소</button>
+        </div>
+      )}
+      {moved.n > 0 && (
+        <button className="settings-btn settings-btn--ghost" disabled={busy} onClick={() => void run(async () => { const r = await undoMove(kind); return `${r.undone}개 되돌렸어요${r.kept ? ` (캘린더에서 옮긴 ${r.kept}개는 그대로)` : ""}.`; })}>
+          옮긴 {what} 되돌리기({moved.daysLeft}일 남음)
+        </button>
+      )}
+      {done && <p className="settings-section__desc">{done}</p>}
+    </>
   );
 }
