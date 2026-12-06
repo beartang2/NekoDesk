@@ -31,6 +31,8 @@ import { FEELING_TEXT, nekoFeeling } from "../neko/feeling";
 import { todayLine } from "../neko/specialDays";
 import { saidLine } from "../neko/said";
 import { stripPetState, stripThink } from "../lib/replyTags";
+import { imagesBlocked, noteImagesRefused, noteServerVision } from "../lib/imageBlock";
+import { outsideServer } from "../lib/photoNotice";
 
 
 /**
@@ -246,8 +248,10 @@ function buildRequestBody(
   defaultMaxTokens: number,
   stream: boolean
 ): Record<string, unknown> {
+  // 그림을 못 받는 것으로 아는 바깥 서버엔 사진을 처음부터 빼고 보낸다(lib/imageBlock — 사진이 그 서버까지 가지 않게)
+  const sent = imagesBlocked(useSettingsStore.getState().llmUrl) ? withoutImages(messages).messages : messages;
   const body: Record<string, unknown> = {
-    messages: messages.map(({ ran: _ran, ...m }) => m),
+    messages: sent.map(({ ran: _ran, ...m }) => m),
     max_tokens: params.max_tokens ?? defaultMaxTokens,
     stream,
   };
@@ -330,7 +334,7 @@ async function completionMessage(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(buildRequestBody(messages, params, p.max_tokens_agent, false)),
     signal: abortAfterTimeout(signal, params.timeoutMs),
-  });
+  }, undefined, params.kind);
 
   if (!res.ok) {
     throw new Error(`LLM error ${res.status}: ${await res.text()}`);
@@ -416,7 +420,7 @@ export async function* fetchStream(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(buildRequestBody(messages, params, p.max_tokens_chat, true)),
     signal: abortAfterTimeout(signal),
-  });
+  }, undefined, params.kind);
 
   if (!res.ok) {
     // 본문을 함께 싣는다. native tool calling 을 서버가 거부했는지(폴백 판정) 여기서
@@ -692,19 +696,33 @@ function isValidTool(val: unknown): val is string {
   return val === "none" || isStaticTool(val) || getMcpTools().some((e) => e.tool.name === val);
 }
 
-function stripImageParts(messages: LlmMessage[]): { messages: LlmMessage[]; hadImages: boolean } {
+const NO_IMAGE_NOTE = "[이미지를 첨부했지만 현재 모델이 이미지를 지원하지 않아요.]";
+
+/**
+ * 사진을 뺀 메시지들. 마지막 메시지(이번 요청)에 사진이 있었으면 못 봤다는 한 줄을 붙인다 — 모델이 본 것처럼 답하지 않게.
+ * 넘겨받은 메시지는 고치지 않는다(대화 기록이 그대로 다음 요청에 쓰인다)
+ */
+function withoutImages(messages: LlmMessage[]): { messages: LlmMessage[]; hadImages: boolean } {
   let hadImages = false;
-  const stripped = messages.map((m) => {
-    if (!Array.isArray(m.content)) return m;
-    const textOnly = m.content
-      .filter((p) => p.type !== "image_url")
-      .map((p) => (p.type === "text" ? p.text : ""))
-      .join("\n")
-      .trim();
+  const out = messages.map((m) => {
+    if (!Array.isArray(m.content) || !m.content.some((p) => p.type === "image_url")) return m;
     hadImages = true;
-    return { ...m, content: textOnly || "(이미지 첨부됨)" };
+    const text = m.content.map((p) => (p.type === "text" ? p.text : "")).join("\n").trim();
+    return { ...m, content: text || "(이미지 첨부됨)" };
   });
-  return { messages: stripped, hadImages };
+  const last = out.length - 1;
+  if (last >= 0 && out[last] !== messages[last]) out[last] = { ...out[last], content: `${out[last].content as string}\n\n${NO_IMAGE_NOTE}` };
+  return { messages: out, hadImages };
+}
+
+/**
+ * 사진을 빼니 됐다: 바깥 서버이고 실패 글이 그림 얘기면 기억해 다음부터 처음부터 빼고 보낸다. 그냥 500(일시 장애)은 기억하지 않는다 —
+ * 다시 보내 보는 건 지금처럼 하지만 그 서버에 사진을 영영 안 보내게 되면 안 된다. 이 기기 안의 모델은 기록하지 않는다
+ */
+function imagesRefused(err: unknown): void {
+  const url = useSettingsStore.getState().llmUrl;
+  const msg = err instanceof Error ? err.message : String(err);
+  if (outsideServer(url) && /image|vision|multi-?modal/i.test(msg)) noteImagesRefused(url);
 }
 
 /** 매 호출 바뀌는 컨텍스트(지금 시각·특별한 날·기분 + 상황별 지식 + 떠올린 기억). 시스템 프롬프트가
@@ -865,18 +883,15 @@ export async function agentStep(
     const msg = err instanceof Error ? err.message : String(err);
     // 이미지 처리 실패 시 이미지를 빼고 재시도
     if (msg.includes("failed to process image") || msg.includes("500")) {
-      const { messages: fallback, hadImages } = stripImageParts(allMessages);
+      const { messages: fallback, hadImages } = withoutImages(allMessages);
       if (hadImages) {
-        const note = fallback[fallback.length - 1];
-        if (note && typeof note.content === "string") {
-          note.content = `${note.content}\n\n[이미지를 첨부했지만 현재 모델이 이미지를 지원하지 않아요.]`;
-        }
         const retry = await completionMessage(
           fallback,
           { grammar: AGENT_JSON_GRAMMAR },
           onUsage,
           signal
         );
+        imagesRefused(err);
         return parseAgentResponse(retry.text.trim() ? retry.text : retry.reasoning);
       }
     }
@@ -929,7 +944,7 @@ async function nativeTurn(
   signal?: AbortSignal
 ): Promise<AgentTurn> {
   const allMessages = buildAgentMessages(messages, userInput, true, memories);
-  const params: LlmParams = { tools: buildToolSchemas() };
+  const params: LlmParams = { tools: buildToolSchemas(), kind: "chat" };
 
   const toTurn = ({ text, toolCalls, raw }: LlmCompletion): AgentTurn => ({ text, toolCalls, ...(raw ? { raw } : {}) });
 
@@ -937,13 +952,11 @@ async function nativeTurn(
     return toTurn(await completionMessage(allMessages, params, onUsage, signal));
   } catch (err) {
     if (!isImageError(err)) throw err;
-    const { messages: fallback, hadImages } = stripImageParts(allMessages);
+    const { messages: fallback, hadImages } = withoutImages(allMessages);
     if (!hadImages) throw err;
-    const note = fallback[fallback.length - 1];
-    if (note && typeof note.content === "string") {
-      note.content = `${note.content}\n\n[이미지를 첨부했지만 현재 모델이 이미지를 지원하지 않아요.]`;
-    }
-    return toTurn(await completionMessage(fallback, params, onUsage, signal));
+    const turn = toTurn(await completionMessage(fallback, params, onUsage, signal));
+    imagesRefused(err);
+    return turn;
   }
 }
 
@@ -970,7 +983,7 @@ async function* nativeTurnStream(
   try {
     for await (const chunk of fetchStream(
       allMessages,
-      { max_tokens: p.max_tokens_agent, tools: buildToolSchemas() },
+      { max_tokens: p.max_tokens_agent, tools: buildToolSchemas(), kind: "chat" },
       onUsage,
       signal
     )) {
@@ -1053,7 +1066,7 @@ export function chatStream(
     ...messages,
   ];
 
-  return fetchStream(allMessages, { max_tokens: 512 }, onUsage, signal);
+  return fetchStream(allMessages, { max_tokens: 512, kind: "chat-plain" }, onUsage, signal);
 }
 
 
@@ -1074,7 +1087,7 @@ export function textTaskStream(
     { role: "system", content: system },
     { role: "user", content: text },
   ];
-  return fetchStream(messages, { max_tokens: 1024, temperature: 0.2, thinking: false }, onUsage, signal);
+  return fetchStream(messages, { max_tokens: 1024, temperature: 0.2, thinking: false, kind: "text-task" }, onUsage, signal);
 }
 
 // ── Context compaction ────────────────────────────────────────────────────────
@@ -1189,6 +1202,10 @@ export async function fetchLoadedModel(): Promise<LlmModelInfo | null> {
           ? dgs.n_ctx
           : undefined;
         if (nCtx) cachedContextLength = nCtx;
+        // 서버가 그림을 보는지(llama.cpp modalities). 바깥 서버만 적는다 — 못 보면 사진을 처음부터 뺀다(lib/imageBlock)
+        const url = useSettingsStore.getState().llmUrl;
+        const vision = (props.modalities as { vision?: unknown } | undefined)?.vision;
+        if (outsideServer(url)) noteServerVision(url, typeof vision === "boolean" ? vision : undefined);
         return {
           id: first.id,
           context_length: nCtx,

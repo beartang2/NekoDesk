@@ -83,6 +83,21 @@ describe("감정 태그", () => {
   });
 });
 
+describe("사진을 빼고 보냈을 때", () => {
+  it("그림을 못 받는 것으로 아는 서버면 답 칸의 안내로 알린다 — 본 것처럼 읽히지 않게", async () => {
+    localStorage.setItem("nekodesk_llm_url", "https://llm.example.com");
+    localStorage.setItem("nekodesk_no_image_servers", JSON.stringify(["https://llm.example.com"]));
+    for (let i = 0; i < 2; i++) scripts.push(async function* () { yield { type: "done", answer: "응", steps: [] }; });
+    const { result } = renderHook(() => useAgentPool());
+    const pic = { name: "a.png", type: "image/png", size: 4, content: "", dataUrl: "data:image/png;base64,AAAA" };
+    await act(async () => { await result.current.sendMessage("s", "이거 봐", [pic]); });
+    await act(async () => { await result.current.sendMessage("s", "글만"); });
+    const notes = useMessageStore.getState().get("s").filter((m) => m.role === "assistant").map((m) => m.notice);
+    expect(notes).toEqual(["이 모델은 사진을 못 봐서 빼고 보냈어", undefined]);
+    localStorage.clear();
+  });
+});
+
 describe("그림 제목", () => {
   it("그림을 그린 도구에 네코가 적은 제목을 그림과 같은 차례로 답 칸과 저장에 단다(없으면 빈 글)", async () => {
     const drew = (id: number, title?: string): AgentStep => ({ ...step(id), tool: "code.exec", params: title ? { code: "", title } : { code: "" }, imageDataUrl: `data:image/png;base64,${id}` });

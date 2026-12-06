@@ -2,6 +2,7 @@ import { memoryApi, settingsApi, shelfApi, type MapPlace } from "../api/tauri";
 import { fetchCompletionMessage, type LlmCompletion } from "./llm-client";
 import { nekoPersona } from "./neko-persona";
 import { clashWith, madeTitles, rememberMade } from "./made-titles";
+import { findUrls, type WalkRecordPart } from "../neko/walkLog";
 import { runSubagent } from "./subagent";
 import { saveMemory } from "./memory-merge";
 import { getTool } from "./tool-registry";
@@ -57,6 +58,8 @@ export interface WalkReport {
   offer?: { game: "wordchain"; word: string };
   /** 만든 프로그램을 선물함 실험 탭에 넣었으면 그 선물 id — App 이 일지 메시지 meta 에 달아 맥에서 열기 링크로(`#program`) */
   program?: { id: string };
+  /** 산책 기록 칸(neko/walkLog — docs/neko-walk-log.md §1): 일지·알아온 것·출처·선물이 들어간 곳. 단기기억·조사 원문·내부 값은 없다 */
+  record: WalkRecordPart;
 }
 
 /**
@@ -610,11 +613,21 @@ function compose(g: Gathered): WalkReport {
 
   // 정리가 됐으면 알게 된 것들, 못 됐으면 조사 요약 원문을 단기기억으로 남긴다.
   const notes = r ? r.learned.map((l) => `- ${l.content}`).join("\n") : g.findings.slice(0, 1500);
+  // 기록의 선물이 들어간 곳: 선물함(주운 것·기념품은 보고가 있을 때만 넣는다, 만든 프로그램) 또는 다 그려진 가구
+  const ref = gift && ((objectKind(g.kind) && r) || prog || (g.kind === "furniture" && g.furnished)) ? g.id : undefined;
   return {
     content,
     prompt: notes ? `${content}\n\n[산책하며 알게 된 것 — 이 대화에서만 기억]\n${notes}` : content,
     gift,
     ...(word ? { offer: { game: "wordchain" as const, word } } : {}),
     ...(prog && g.id ? { program: { id: g.id } } : {}),
+    record: {
+      note: diary,
+      learned: r ? r.learned.map((l) => l.content) : [],
+      sources: prog ? prog.sources : findUrls(g.findings), // 조사 글은 안 남기고 주소만
+      ...(ref ? { ref } : {}),
+    },
   };
 }
+
+const objectKind = (k: GiftKind) => k === "trinket" || k === "place";

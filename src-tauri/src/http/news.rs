@@ -343,10 +343,16 @@ where
 }
 
 /// 올리기·미리 확인이 실패한 까닭을 로그에 남긴다(NekoDesk.log, 배포판도) — 첫 시험에서 어디가 틀렸는지 보게.
-/// 토큰·그림 바이트는 오류 글에 처음부터 없다. 서버가 답에 적었을 수 있는 사이트 주소는 여기서 지운다
+/// 토큰·그림 바이트는 오류 글에 처음부터 없다. 까닭의 앞말(우리가 쓴 고정 글)만 남기고 서버가 덧붙인 부분(검사 오류 목록·
+/// 답 본문 — 글 조각이 들어 있을 수 있다)은 뺀다. 사이트 주소도 지운다(docs/neko-data-security.md §2.3)
 pub fn log_failure(what: &str, e: &AppError) {
     let msg = without_site(&e.to_string(), &site().unwrap_or_default());
-    log::warn!("{what}: {msg:.400}");
+    log::warn!("{what}: {:.200}", reason_only(&msg));
+}
+
+/// 오류 글에서 서버가 덧붙인 꼬리(첫 ": " 뒤)를 뗀다
+fn reason_only(msg: &str) -> &str {
+    msg.split_once(": ").map_or(msg, |(head, _)| head)
 }
 
 fn without_site(msg: &str, site: &str) -> String {
@@ -652,6 +658,15 @@ mod tests {
             let (r, n) = run(vec![reply(s, Value::Null)]);
             assert_eq!((r.unwrap().status, n), (s, 1), "{s}");
         }
+    }
+
+    #[test]
+    fn failure_log_keeps_only_our_reason() {
+        let e = status_error(422, &json!({ "errors": ["body: 기사 본문 한 조각"] }), SECRET);
+        let logged = reason_only(&e.to_string()).to_owned();
+        assert!(logged.starts_with("서버 검사에서 걸렸다(422)"));
+        assert!(!logged.contains("조각"));
+        assert_eq!(reason_only("고정 글"), "고정 글");
     }
 
     #[test]

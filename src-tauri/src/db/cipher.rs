@@ -17,6 +17,12 @@ pub fn open(path: &Path, key: &str) -> rusqlite::Result<Connection> {
     }
     let conn = Connection::open(path)?;
     apply_key(&conn, key)?;
+    // SQLCipher 가 아니면 PRAGMA key 가 조용히 무시돼 평문 DB 가 된다 — 빌드가 바뀌어도 그렇게 열지 않는다
+    if conn.query_row("PRAGMA cipher_version", [], |r| r.get::<_, String>(0)).unwrap_or_default().is_empty() {
+        return Err(rusqlite::Error::InvalidParameterName("이 빌드엔 SQLCipher 가 없어".into()));
+    }
+    // 정렬·임시 표를 디스크 임시 파일에 쓰지 않는다(그 파일의 암호화는 SQLCipher 설정에 기대지 않게)
+    conn.execute_batch("PRAGMA temp_store = MEMORY;")?;
     // 열쇠가 틀리면 여기서 처음 실패한다("file is not a database"). 파일은 건드리지 않는다.
     conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))?;
     Ok(conn)
@@ -101,8 +107,10 @@ mod tests {
         let bytes = std::fs::read(&path).unwrap();
         assert!(!is_plain(&path));
         assert!(!bytes.windows("비밀 대화".len()).any(|w| w == "비밀 대화".as_bytes()));
-        // 다시 열어도 된다(이미 암호화된 파일).
-        assert!(open(&path, KEY).is_ok());
+        // 다시 열어도 된다(이미 암호화된 파일). 임시 표는 메모리에(2 = MEMORY)
+        let again = open(&path, KEY).unwrap();
+        assert_eq!(again.query_row("PRAGMA temp_store", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
+        drop(again);
         // 틀린 열쇠는 실패하고 파일을 건드리지 않는다.
         assert!(open(&path, &KEY.replace('0', "1")).is_err());
         assert!(open(&path, KEY).is_ok());

@@ -30,6 +30,7 @@ import { NekoSlot } from "./neko/NekoSlot";
 import { RoomBackdrop } from "./neko/NekoRoom";
 import { splitMarkdownBlocks } from "./lib/markdownBlocks";
 import { addPictureGift } from "./neko/pictureGift";
+import { addWalkRecord, walkRecord } from "./neko/walkLog";
 import { useNekoDirector } from "./neko/useNekoDirector";
 import { nekoWrites, useNekoApp } from "./neko/director/stores";
 import { watchWalkIdle } from "./neko/walkWatch";
@@ -53,6 +54,7 @@ import { UpdatePrompt } from "./components/Update";
 import { openViewer, imageName, nowStamp } from "./components/Viewer";
 import { PhoneViewer } from "./components/PhoneViewer";
 import { ConfirmPreview } from "./components/ConfirmPreview";
+import { takePhotoNotice } from "./lib/photoNotice";
 import { splitSvg, svgDataUrl } from "./lib/svgBlocks";
 import { maskHome } from "./lib/home";
 import { useCatRpg } from "./hooks/useCatRpg";
@@ -894,6 +896,8 @@ function Composer({
 }) {
   const [value, setValue] = useState("");
   const [files, setFiles] = useState<AttachedFile[]>([]);
+  /** 사진을 처음 붙였을 때 한 번 보이는 안내(lib/photoNotice). 그 사진을 보내거나 빼면 사라진다 */
+  const [photoNote, setPhotoNote] = useState<string | null>(null);
   const [autoMode, setAutoMode] = useState(isAutoApprove);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -908,6 +912,7 @@ function Composer({
     onSend(text, files);
     setValue("");
     setFiles([]);
+    setPhotoNote(null);
     setHistPos(null);
     draftRef.current = "";
     if (textareaRef.current) {
@@ -992,6 +997,9 @@ function Composer({
       })
     );
     setFiles((prev) => [...prev, ...newFiles]);
+    // 고르기·붙여넣기·끌어다 놓기·폰 첨부가 다 이 길이다
+    const note = newFiles.some((f) => f.dataUrl) ? takePhotoNotice() : null; // 처음 한 번만 글이 온다
+    if (note) setPhotoNote(note);
     if (newFiles.length > 0) appEvents.emit("nekoHint", { kind: "attach" });
   }
 
@@ -1091,6 +1099,7 @@ function Composer({
           <Attachments files={files} onRemove={removeAttachedFile} compact />
         </div>
       )}
+      {photoNote && files.some((f) => f.dataUrl) && <p className="composer__note">{photoNote}</p>}
       <div className="composer__row">
         <textarea
           ref={textareaRef}
@@ -2166,6 +2175,8 @@ export default function App() {
       ]);
       conversationApi.save(sid, "assistant", report.content, undefined, serializeMeta({ prompt, offer, program, byApp: WALK_LOG })).then(relistSessions).catch(() => {});
       saveWalk({ ...w, done: true, pin: report.gift?.place });
+      // 산책 기록에도 쌓는다(neko/walkLog — 맥·폰이 같이 본다). 대화에서 일지를 빼는 것은 기록 페이지와 같이(WALK_LOG_GATE)
+      void addWalkRecord(walkRecord(w, report.record, report.gift)).catch(() => {});
       void syncApi.walkEnd(walkStart(w), walkEnd(w)).catch(() => {});
       playAction();
       nekoGameEmotion("happy", 5000); // 감독의 게임 층: 행복 + 꼬리 떨기

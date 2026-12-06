@@ -112,7 +112,7 @@ export async function runSubagent(task: string, signal?: AbortSignal, only?: rea
     const isLast = step === MAX_STEPS - 1;
     const turn = await fetchCompletionMessage(
       messages,
-      { temperature: 0.2, ...(isLast ? {} : { tools }) },
+      { temperature: 0.2, kind: "subagent", ...(isLast ? {} : { tools }) },
       undefined,
       signal
     );

@@ -198,10 +198,7 @@ export async function foldHeart(signal?: AbortSignal): Promise<FoldRecord | null
     for (const text of remember) await memoryApi.save(text, "neko").catch(() => null);
     const out = { at: new Date().toISOString(), ...record };
     if (!out.add.length && !out.revise.length && !out.drop.length && !out.keep && !remember.length) return null;
-    try {
-      const log = JSON.parse(localStorage.getItem(LOG_KEY) ?? "[]") as FoldRecord[];
-      localStorage.setItem(LOG_KEY, JSON.stringify([out, ...(Array.isArray(log) ? log : [])].slice(0, LOG_MAX)));
-    } catch { /* 기록은 덤 */ }
+    await settingsApi.set(LOG_KEY, JSON.stringify([out, ...(await loadFoldLog())].slice(0, LOG_MAX))).catch(() => {}); // 기록은 덤
     return out;
   } catch {
     return null;
@@ -212,11 +209,23 @@ export async function foldHeart(signal?: AbortSignal): Promise<FoldRecord | null
 }
 
 /** 이 기기의 굳히기 기록(설정의 속마음 칸, 최근 것이 앞) */
-export function foldLog(): FoldRecord[] {
-  try {
-    const v = JSON.parse(localStorage.getItem(LOG_KEY) ?? "[]") as unknown;
-    return Array.isArray(v) ? (v as FoldRecord[]) : [];
-  } catch {
-    return [];
-  }
+/**
+ * 굳히기 기록(settings DB — 기억 정리 기록과 같은 자리, 기기마다). 예전엔 localStorage(암호화 안 된 웹뷰 파일)에 두었다 — 속마음·
+ * 기억으로 보낸 글이 들어 있어 DB(암호화)로 옮기고 옛 자리는 지운다(docs/neko-data-security.md §2.2)
+ */
+export async function loadFoldLog(): Promise<FoldRecord[]> {
+  const parse = (raw: string | null | undefined): FoldRecord[] => {
+    try {
+      const v = JSON.parse(raw ?? "[]") as unknown;
+      return Array.isArray(v) ? (v as FoldRecord[]) : [];
+    } catch {
+      return [];
+    }
+  };
+  const old = parse(localStorage.getItem(LOG_KEY));
+  const kept = parse(await settingsApi.get(LOG_KEY).catch(() => null));
+  if (!old.length) return kept;
+  const merged = [...kept, ...old].sort((a, b) => b.at.localeCompare(a.at)).slice(0, LOG_MAX);
+  if (await settingsApi.set(LOG_KEY, JSON.stringify(merged)).then(() => true, () => false)) localStorage.removeItem(LOG_KEY);
+  return merged;
 }

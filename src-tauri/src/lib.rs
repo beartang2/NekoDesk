@@ -30,6 +30,7 @@ mod capture;
 mod location;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod map;
+mod apple_cal;
 mod secrets;
 mod claude;
 #[cfg(desktop)]
@@ -1053,6 +1054,25 @@ mod commands {
         Ok(())
     }
 
+    /// 산책 기록(`walk:<id>`)을 한 번에 읽는다 — 그 접두만 받는다(다른 설정을 접두로 훑지 못하게)
+    #[tauri::command(async)]
+    pub fn walk_log_list(db: State<'_, DbState>) -> Result<Vec<String>, AppError> {
+        let conn = db.0.lock()?;
+        Ok(crate::db::settings::with_prefix(&conn, crate::db::WALK_PREFIX)?.into_iter().map(|(_, v)| v).collect())
+    }
+
+    /// 산책 기록 한 건을 지운다(상한) — 그 접두의 키만
+    #[tauri::command(async)]
+    pub fn walk_log_remove(db: State<'_, DbState>, key: String) -> Result<(), AppError> {
+        if !key.starts_with(crate::db::WALK_PREFIX) {
+            return Err(AppError::msg("산책 기록 키가 아니야"));
+        }
+        let conn = db.0.lock()?;
+        crate::db::settings::delete(&conn, &key)?;
+        crate::sync::run::kick();
+        Ok(())
+    }
+
     #[tauri::command(async)]
     pub fn settings_get(db: State<'_, DbState>, key: String) -> Result<Option<String>, AppError> {
         if crate::secrets::is_secret(&key) {
@@ -1112,6 +1132,18 @@ mod commands {
     ) -> Result<Vec<ConversationMessage>, AppError> {
         let conn = db.0.lock()?;
         crate::db::conversations::load(&conn, &session_id)
+    }
+
+    /// 하루 마무리 정리의 재료: 그 사이의 사용자 말·네코 답(세션 가리지 않고, 앱 기록 칸 빼고). 글·시각만(docs/neko-day-close.md §2.2)
+    #[tauri::command(async)]
+    pub fn conversation_between(
+        db: State<'_, DbState>,
+        from: String,
+        to: String,
+        max: usize,
+    ) -> Result<Vec<crate::db::conversations::DayLine>, AppError> {
+        let conn = db.0.lock()?;
+        crate::db::conversations::between(&conn, &from, &to, max.min(1000))
     }
 
     #[tauri::command(async)]
@@ -2329,7 +2361,8 @@ pub fn run() {
                     match crate::shelf::dir(&app).and_then(|d| crate::shelf::add_paths(&d, &paths)) {
                         Ok(_) => commands::shelf_changed(&app),
                         Err(e) => {
-                            log::warn!("마당 네코 입에 못 넣었어({paths:?}): {e}");
+                            // 경로는 남기지 않는다(사용자 이름·파일 이름, docs/neko-data-security.md §2.3)
+                            log::warn!("마당 네코 입에 못 넣었어({}개): {}", paths.len(), e);
                             let _ = app.emit_to("neko-screen", "neko-screen-drop-refused", e.to_string());
                         }
                     }
@@ -2467,6 +2500,8 @@ pub fn run() {
             commands::image_generate,
             commands::settings_set,
             commands::settings_get,
+            commands::walk_log_list,
+            commands::walk_log_remove,
             commands::secret_set,
             commands::secret_has,
             commands::secret_dev_get,
@@ -2474,6 +2509,7 @@ pub fn run() {
             claude::claude_cancel,
             commands::conversation_save,
             commands::conversation_load,
+            commands::conversation_between,
             commands::conversation_delete,
             commands::conversation_prune,
             sync::run::sync_status,
@@ -2491,6 +2527,16 @@ pub fn run() {
             sync::run::pet_act,
             #[cfg(desktop)]
             sync::run::sync_pair_qr,
+            #[cfg(target_os = "macos")]
+            sync::run::sync_pair_copy,
+            #[cfg(target_os = "macos")]
+            apple_cal::apple_cal_status,
+            #[cfg(target_os = "macos")]
+            apple_cal::apple_cal_request,
+            #[cfg(target_os = "macos")]
+            apple_cal::apple_cal_calendars,
+            #[cfg(target_os = "macos")]
+            apple_cal::apple_cal_events,
             #[cfg(target_os = "ios")]
             sync::run::sync_pair_linked,
             sync::run::session_list,

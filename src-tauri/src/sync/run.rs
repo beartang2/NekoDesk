@@ -31,10 +31,10 @@ fn reconcile_due(conn: &Connection, first: bool, now: i64) -> bool {
 }
 
 const PAIR_PREFIX: &str = "nekosync1:";
-/// 서버의 기기 목록에 보이는 이름(사용자 결정, 0.1.16): 맥은 컴퓨터 이름("○○의 MacBook Air"), 폰은 기기 이름.
-/// iOS 16 부터 권한 없이는 "iPhone" 만 줘서, 그때는 모델 이름("iPhone 13 mini")으로 구분한다. 못 받으면 종류만.
-/// 서버에 평문으로 남는 값이다(기기 목록에 보이려고). 실행당 한 번 읽는다 — 폰은 UIKit 을 부르니 처음은 main thread
-/// 에서(lib.rs setup).
+/// 서버의 기기 목록에 보이는 이름: 모델만(맥 `Mac16,12`, 폰 "iPhone 13 mini"). 못 받으면 종류만. 서버에 평문으로 남는
+/// 값이라 사람이 붙인 이름은 안 올린다 — 0.1.16 부터 맥은 컴퓨터 이름("○○의 MacBook Air")을 올려 사용자 이름이 서버에
+/// 남았다(사용자 결정 2026-12-05, docs/neko-data-security.md §1.5). 동기화할 때마다 이름을 같이 보내니 다음 동기화에 서버
+/// 값도 바뀐다. 실행당 한 번 읽는다.
 pub fn device_name() -> String {
     static NAME: OnceLock<String> = OnceLock::new();
     NAME.get_or_init(|| {
@@ -47,26 +47,12 @@ pub fn device_name() -> String {
 
 #[cfg(target_os = "macos")]
 fn read_device_name() -> Option<String> {
-    let out = std::process::Command::new("/usr/sbin/scutil").args(["--get", "ComputerName"]).output().ok()?;
-    let name = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-    if out.status.success() && !name.is_empty() { Some(name) } else { hw_model() }
+    hw_model()
 }
 
 #[cfg(target_os = "ios")]
 fn read_device_name() -> Option<String> {
-    use objc2::msg_send;
-    use objc2::runtime::{AnyClass, AnyObject};
-    let given = unsafe {
-        let device: *mut AnyObject = msg_send![AnyClass::get(c"UIDevice")?, currentDevice];
-        let name: *mut AnyObject = if device.is_null() { std::ptr::null_mut() } else { msg_send![device, name] };
-        let utf8: *const std::ffi::c_char = if name.is_null() { std::ptr::null() } else { msg_send![name, UTF8String] };
-        (!utf8.is_null()).then(|| std::ffi::CStr::from_ptr(utf8).to_string_lossy().into_owned())
-    };
-    // 권한이 없으면 종류 이름만 온다 — 그걸로는 두 대를 못 가른다
-    match given.filter(|n| !matches!(n.trim(), "" | "iPhone" | "iPad" | "iPod touch")) {
-        Some(name) => Some(name),
-        None => hw_model().map(|id| model_name(&id).map(str::to_owned).unwrap_or(id)),
-    }
+    hw_model().map(|id| model_name(&id).map(str::to_owned).unwrap_or(id))
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
@@ -413,6 +399,64 @@ pub async fn sync_pair_make(db: State<'_, DbState>, with_claude: Option<bool>) -
     let code: Code = call(reqwest::Method::POST, &srv.url, "/v1/pair", Some(&srv.token), &serde_json::json!({})).await?;
     let json = serde_json::to_string(&Pairing { u: srv.url, c: code.code, k: hex(&srv.key), a }).map_err(|e| AppError::msg(e.to_string()))?;
     Ok(format!("{PAIR_PREFIX}{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(json)))
+}
+
+/// 연결 코드를 클립보드에 두는 시간. 그 뒤에도 그대로면 비운다
+#[cfg(target_os = "macos")]
+const PAIR_CLIP: Duration = Duration::from_secs(90);
+
+/// 연결 코드(= 동기화 열쇠, 고르면 Claude 키까지)를 클립보드에. 클립보드 기록 앱이 남기지 않게 숨김 표시
+/// (`org.nspasteboard.ConcealedType`)를 같이 달고, `PAIR_CLIP` 뒤에도 그대로면 비운다. 예전엔 화면이 그냥 복사해 다른 것을 복사할
+/// 때까지 남았다(docs/neko-data-security.md §1.3). 다른 기기 클립보드(같은 Apple 계정)로 붙여넣는 길은 그대로 둔다
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub fn sync_pair_copy(app: AppHandle, pairing: String) -> Result<(), AppError> {
+    let text = std::ffi::CString::new(pairing).map_err(|_| AppError::msg("연결 코드 모양이 이상해."))?;
+    let (tx, rx) = mpsc::channel();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(unsafe { pasteboard::put(&text) });
+    })
+    .map_err(|e| AppError::msg(e.to_string()))?;
+    let count = rx.recv_timeout(Duration::from_secs(2)).ok().flatten().ok_or("클립보드에 넣지 못했어.")?;
+    std::thread::spawn(move || {
+        std::thread::sleep(PAIR_CLIP);
+        let _ = app.run_on_main_thread(move || unsafe { pasteboard::clear_if(count) });
+    });
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+mod pasteboard {
+    use crate::quick::macos::ns_string;
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject, Bool};
+    use std::ffi::CStr;
+
+    unsafe fn general() -> Option<*mut AnyObject> {
+        let pb: *mut AnyObject = msg_send![AnyClass::get(c"NSPasteboard")?, generalPasteboard];
+        (!pb.is_null()).then_some(pb)
+    }
+
+    /// 글과 숨김 표시를 넣고, 그때의 `changeCount`(나중에 그대로인지 본다). main thread 에서
+    pub unsafe fn put(text: &CStr) -> Option<isize> {
+        let pb = general()?;
+        let _: isize = msg_send![pb, clearContents];
+        let ok: Bool = msg_send![pb, setString: ns_string(text), forType: ns_string(c"public.utf8-plain-text")];
+        let _: Bool = msg_send![pb, setString: ns_string(c""), forType: ns_string(c"org.nspasteboard.ConcealedType")];
+        if !ok.as_bool() {
+            return None;
+        }
+        Some(msg_send![pb, changeCount])
+    }
+
+    /// 그사이 아무도 클립보드를 안 바꿨으면 비운다
+    pub unsafe fn clear_if(count: isize) {
+        let Some(pb) = general() else { return };
+        let now: isize = msg_send![pb, changeCount];
+        if now == count {
+            let _: isize = msg_send![pb, clearContents];
+        }
+    }
 }
 
 /// 폰 카메라로 찍으면 앱이 열리는 주소(Info.ios.plist 의 nekodesk 스킴). 내용은 짝 문자열 그대로다.
@@ -832,6 +876,10 @@ mod tests {
         assert!(!name.is_empty() && name.chars().count() <= 80 && !name.chars().any(char::is_control), "{name}");
         assert_eq!(model_name("iPhone14,4"), Some("iPhone 13 mini"));
         assert_eq!(model_name("iPhone18,3"), Some("iPhone 17"));
+        // 서버에 가는 이름은 모델(또는 종류)만 — 사람이 붙인 컴퓨터 이름은 안 간다(docs/neko-data-security.md §1.5)
+        let name = device_name();
+        assert!(name == "Mac" || name == "iPhone" || name.starts_with("Mac") || name.starts_with("iPhone"), "{name}");
+        assert!(!name.contains(' ') || name.starts_with("iPhone"), "{name}");
         assert_eq!(model_name("iPhone99,9"), None);
         // 카메라로 찍은 주소: 짝 문자열로 되돌아오고, 모양이 아니거나 다른 주소면 버린다
         let link = format!("{PAIR_LINK}{}", s.trim_start_matches(PAIR_PREFIX));

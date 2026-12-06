@@ -69,6 +69,8 @@ const K = {
 /**
  * 다른 기기와 같이 쓰는 설정(docs/neko-sync.md §2.2). localStorage 는 켤 때 바로 쓰는 캐시로 두고, 바꿀 때 settings DB
  * 에도 적는다 — 동기화는 DB 를 본다. 켤 때·다른 기기에서 바뀌었을 때 hydrateSyncedSettings 가 DB 값으로 덮는다.
+ * 사용자가 쓴 글(PRIVATE: 성격 글·사용자 프로필)은 localStorage 에 두지 않고 DB(암호화)에만 둔다 — localStorage 는 암호화되지
+ * 않은 웹뷰 파일이다(docs/neko-data-security.md §2.2). 창이 뜰 때 DB 에서 읽고(loadPrivate), 옛 버전이 남긴 값은 DB 로 옮긴 뒤 지운다.
  * DB 키 목록은 Rust db::SYNCED_SETTINGS 와 같아야 한다. 빈 글은 없음(null)이다.
  */
 const SYNCED = {
@@ -85,6 +87,8 @@ const SYNCED = {
   claudeContext: "claude_context",
 } as const;
 type SyncedField = keyof typeof SYNCED;
+const PRIVATE = ["systemPrompt", "userProfile"] as const;
+const isPrivate = (f: SyncedField): f is (typeof PRIVATE)[number] => (PRIVATE as readonly string[]).includes(f);
 const mirror = (field: SyncedField, value: string | null) => void settingsApi.set(SYNCED[field], value ?? "").catch(() => {});
 
 /** 오래된 대화를 지우는 기준(일). 0 이면 끔 */
@@ -206,9 +210,9 @@ export function memoryCapOf(raw: string | null): number {
 export const useSettingsStore = create<SettingsStore>((set, get) => ({
   llmUrl: initialUrl,
   genParams: fitGenParams(loadGen(), initialUrl),
-  systemPrompt: localStorage.getItem(K.systemPrompt),
+  systemPrompt: null,
   nekoName: localStorage.getItem(K.nekoName) ?? "",
-  userProfile: localStorage.getItem(K.userProfile),
+  userProfile: null,
   toolMode: loadToolMode(),
   imageGen: loadImageGen(),
   weatherLocation: localStorage.getItem(K.weatherLocation) ?? "Seoul",
@@ -233,8 +237,6 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     set({ genParams });
   },
   setSystemPrompt: (v) => {
-    if (v === null) localStorage.removeItem(K.systemPrompt);
-    else localStorage.setItem(K.systemPrompt, v);
     set({ systemPrompt: v });
     mirror("systemPrompt", v);
   },
@@ -244,8 +246,6 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     mirror("nekoName", v);
   },
   setUserProfile: (v) => {
-    if (v === null) localStorage.removeItem(K.userProfile);
-    else localStorage.setItem(K.userProfile, v);
     set({ userProfile: v });
     mirror("userProfile", v);
   },
@@ -331,6 +331,13 @@ export async function hydrateSyncedSettings(): Promise<void> {
     const v = await settingsApi.get(SYNCED[field]).catch(() => undefined);
     if (v === undefined) continue;
     const local = localStorage.getItem(K[field]);
+    if (isPrivate(field)) {
+      // 옛 버전이 localStorage 에 둔 글: DB 가 비었으면 DB 로 옮기고(적힌 뒤에만) 지운다
+      if (v === null && local !== null && !(await settingsApi.set(SYNCED[field], local).then(() => true, () => false))) continue;
+      localStorage.removeItem(K[field]);
+      useSettingsStore.setState({ [field]: (v ?? local) || null });
+      continue;
+    }
     if (v === null) {
       if (local !== null) mirror(field, local);
       continue;
@@ -363,6 +370,15 @@ export async function hydrateSyncedSettings(): Promise<void> {
     }
   }
 }
+
+/** 창이 뜰 때 성격 글·사용자 프로필을 DB 에서 읽는다(메인 창은 hydrateSyncedSettings 도 부른다 — 다른 창도 같은 값을 쓰게) */
+async function loadPrivate(): Promise<void> {
+  for (const field of PRIVATE) {
+    const v = await Promise.resolve().then(() => settingsApi.get(SYNCED[field])).catch(() => null);
+    if (v) useSettingsStore.setState({ [field]: v });
+  }
+}
+if (typeof window !== "undefined") void loadPrivate();
 
 export const DEFAULT_NEKO_NAME = "네코";
 

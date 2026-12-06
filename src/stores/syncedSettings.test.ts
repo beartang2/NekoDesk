@@ -101,3 +101,38 @@ describe("같이 쓰는 Claude 컨텍스트 크기(0.1.33, 사용자: 같은 세
     expect(useSettingsStore.getState().claudeContext).toEqual({ [SONNET]: 128_000 });
   });
 });
+
+describe("성격 글·사용자 프로필은 localStorage(암호화 안 된 웹뷰 파일)에 두지 않는다", () => {
+  it("옛 버전이 남긴 값은 DB 가 비었으면 DB 로 옮긴 뒤 지우고, DB 에 있으면 DB 값을 쓰고 지운다", async () => {
+    h.kv.set("nekodesk_user_profile", "옛 프로필");
+    h.kv.set("nekodesk_system_prompt", "옛 성격");
+    h.db.set("neko_persona", "DB 성격");
+    const { hydrateSyncedSettings, useSettingsStore } = await fresh();
+    await hydrateSyncedSettings();
+    expect(h.sets).toEqual([["user_profile", "옛 프로필"]]);
+    expect([useSettingsStore.getState().userProfile, useSettingsStore.getState().systemPrompt]).toEqual(["옛 프로필", "DB 성격"]);
+    expect([h.kv.has("nekodesk_user_profile"), h.kv.has("nekodesk_system_prompt")]).toEqual([false, false]);
+  });
+
+  it("DB 에 못 적으면 지우지 않는다(다음에 다시)", async () => {
+    h.kv.set("nekodesk_user_profile", "옛 프로필");
+    const { hydrateSyncedSettings } = await fresh();
+    const tauri = await import("../api/tauri");
+    const set = vi.spyOn(tauri.settingsApi, "set").mockRejectedValueOnce(new Error("잠김"));
+    await hydrateSyncedSettings();
+    expect(h.kv.get("nekodesk_user_profile")).toBe("옛 프로필");
+    set.mockRestore();
+  });
+
+  it("바꾸면 DB 에만 적고, 창이 뜰 때 DB 에서 읽는다", async () => {
+    h.db.set("user_profile", "DB 프로필");
+    const { useSettingsStore } = await fresh();
+    await new Promise((ok) => setTimeout(ok, 0));
+    expect(useSettingsStore.getState().userProfile).toBe("DB 프로필");
+    useSettingsStore.getState().setUserProfile("새 프로필");
+    useSettingsStore.getState().setSystemPrompt("새 성격");
+    await new Promise((ok) => setTimeout(ok, 0));
+    expect(h.sets).toEqual([["user_profile", "새 프로필"], ["neko_persona", "새 성격"]]);
+    expect([...h.kv.keys()].filter((k) => /profile|prompt/.test(k))).toEqual([]);
+  });
+});

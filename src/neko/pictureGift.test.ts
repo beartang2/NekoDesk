@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const store = new Map<string, string>();
 // 백엔드(sync::gift_*)처럼 선물 하나씩 DB 배열에 합친다(gifts.test.ts 와 같다)
@@ -19,7 +19,7 @@ vi.mock("../api/tauri", () => ({
 
 import { IMG_MAX, shapeBounds, validateShape } from "./engine/gift-shape";
 import { useNekoGifts } from "./gifts";
-import { pictureShape, pictureTitle } from "./pictureGift";
+import { framePicture, pictureShape, pictureTitle } from "./pictureGift";
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
@@ -74,5 +74,61 @@ describe("채팅 낙서 선물", () => {
     expect(g.shape.img?.src).toBe(PNG);
     useNekoGifts.getState().place("pic-1", "auto", "sidebar"); // 걸기: 다른 액자와 같게 벽에
     expect(useNekoGifts.getState().gifts[0].placed).toMatchObject({ surface: "wall", at: "sidebar" });
+  });
+});
+
+describe("대화의 그림을 액자로(gift.frame)", () => {
+  const PHOTO = "data:image/jpeg;base64,/9j/AAAA", DRAWN = "data:image/png;base64,QUJD", OLD = "data:image/png;base64,T0xE";
+  const photo = (name: string, dataUrl = PHOTO) => ({ name, type: "image/jpeg", dataUrl });
+  const NOW = new Date(2026, 11, 5, 21);
+  beforeEach(() => {
+    // jsdom 엔 그림 읽기·캔버스가 없다: 읽으면 바로 다 읽힌 400×300 그림, 굽기는 작은 PNG 로
+    vi.stubGlobal("Image", class { onload?: () => void; naturalWidth = 400; naturalHeight = 300; set src(_v: string) { queueMicrotask(() => this.onload?.()); } });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(new Proxy({}, { get: () => () => {} }) as never);
+    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(PNG);
+  });
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+  const frame = async (p: Record<string, unknown>, msgs: Parameters<typeof framePicture>[1], see = true) => {
+    const r = await framePicture(p, msgs, see, NOW);
+    const gifts = useNekoGifts.getState().gifts;
+    return { ...r, gift: gifts[gifts.length - 1] };
+  };
+
+  it("고르는 차례: 이번 메시지의 사진 → 쓰는 중인 답에서 방금 그린 그림 → 이름으로 고른 옛 사진", async () => {
+    const r = await frame({ title: "바다 사진", frame: "blue", mat: "white" }, [{ images: [OLD] }, { attachments: [photo("바다.jpg")] }]);
+    expect(r).toMatchObject({ title: "바다 사진", added: true });
+    expect(r.gift.body).toBe("채팅에서 받은 사진");
+    expect(r.gift.shape.parts.map((x: { c?: string }) => x.c)).toEqual(["blue", "white"]);
+
+    const drawn = await frame({}, [{ attachments: [photo("바다.jpg")] }, { steps: [{}, { imageDataUrl: DRAWN }] }]);
+    expect(drawn.gift.body).toBe("채팅에서 같이 그린 낙서");
+
+    // 이름은 자모 분리·공백이 달라도 맞는다
+    const named = await frame({ filename: "고양이  사진.jpg".normalize("NFD") }, [{ attachments: [photo("고양이 사진.jpg", "data:image/jpeg;base64,Q0FU")] }, { images: [OLD] }]);
+    expect(named.added).toBe(true);
+  });
+
+  it("작은 모델(그림을 못 봄): 액자에 넣되 색은 갈색·흰색, 제목은 날짜", async () => {
+    const r = await frame({ title: "지어낸 제목", frame: "pink", mat: "black" }, [{ attachments: [photo("a.jpg")] }], false);
+    expect(r.title).toBe("12월 5일");
+    expect(r.gift.shape.parts.map((x: { c?: string }) => x.c)).toEqual(["brown", "white"]);
+  });
+
+  it("모르는 색은 기본으로. 이미 넣은 그림은 다시 안 넣고 그 제목을 알린다", async () => {
+    const first = await frame({ title: "첫 이름", frame: "rainbow" }, [{ attachments: [photo("a.jpg")] }]);
+    expect(first.gift.shape.parts[0].c).toBe("brown");
+    expect(await framePicture({ title: "새 이름" }, [{ attachments: [photo("a.jpg")] }], true, NOW)).toEqual({ title: "첫 이름", added: false });
+    expect(useNekoGifts.getState().gifts).toHaveLength(1);
+  });
+
+  it("못 고르면 되묻게 오류 — 그림 바이트는 오류 글에 없다", async () => {
+    const two = [{ attachments: [photo("a.jpg"), photo("b.jpg", "data:image/jpeg;base64,Qg==")] }];
+    await expect(framePicture({}, two, true)).rejects.toThrow("그림이 2장이야 — 어느 것인지 사용자에게 물어보고 n(1~2)으로 골라");
+    await expect(framePicture({ n: 3 }, two, true)).rejects.toThrow("n 은 1~2 사이로");
+    expect((await framePicture({ n: 2 }, two, true)).added).toBe(true);
+    await expect(framePicture({}, [{ images: [""] }], true)).rejects.toThrow("대화에 액자에 넣을 그림이 없어");
+    const miss = await framePicture({ filename: "없는.png" }, two, true).catch((e: Error) => e.message);
+    expect(miss).toBe('그 이름의 사진이 대화에 없어: "없는.png". 대화에 있는 사진: a.jpg, b.jpg');
+    expect(miss).not.toContain("data:");
   });
 });

@@ -485,7 +485,7 @@ pub fn apply(conn: &Connection, me: &str, key: &Key, r: &Record, ch: &mut Change
         .optional()?;
     let session = r.coll == "session";
     // 맞추는 설정 키만 받는다. 연결된 다른 기기라도 권한·경로·비밀 같은 로컬 설정은 못 바꾼다(지움도 같다)
-    if r.coll == "setting" && !crate::db::SYNCED_SETTINGS.contains(&r.id.as_str()) {
+    if r.coll == "setting" && !crate::db::is_synced_setting(&r.id) {
         log::warn!("동기화: 맞추지 않는 설정 키를 받아 버렸어: {}", r.id);
         return Ok(());
     }

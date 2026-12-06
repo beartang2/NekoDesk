@@ -100,6 +100,39 @@ describe("llmFetch (Claude 프로필)", () => {
     expect(u.spentUsd).toBeCloseTo(0.0024, 6);
   });
 
+  it("캐시 측정: 호출 종류별로 네 칸을 적는다 — 채팅은 앞 요청과의 사이까지, 이름 없는 호출은 도구 이름으로(내용은 안 남는다)", async () => {
+    const reply = (usage: Record<string, number>) => [
+      { event: "head", data: { status: 200, headers: [["content-type", "text/event-stream"]] } },
+      start(usage),
+      ...stop("end_turn", 7),
+      { event: "end" },
+    ];
+    const send = async (body: Record<string, unknown>, kind?: string) =>
+      (await llmFetch("/v1/chat/completions", { method: "POST", body: JSON.stringify(body) }, undefined, kind)).text();
+    const tool = (name: string) => ({ type: "function", function: { name, parameters: { type: "object", properties: {} } } });
+    const q1 = [{ role: "system", content: "규칙" }, { role: "user", content: "[지금] 12시\n\n비밀 이야기" }];
+
+    script.events = reply({ input_tokens: 30, cache_creation_input_tokens: 4000, cache_read_input_tokens: 0 });
+    await send({ messages: q1, tools: [tool("time.now"), tool("todo.add")] }, "chat");
+    script.events = reply({ input_tokens: 12, cache_creation_input_tokens: 90, cache_read_input_tokens: 4030 });
+    await send({ messages: [...q1, { role: "assistant", content: "응" }, { role: "user", content: "둘째" }], tools: [tool("time.now"), tool("todo.add")] }, "chat");
+    script.events = reply({ input_tokens: 800 });
+    await send({ messages: [{ role: "system", content: "산책" }, { role: "user", content: "보고" }], tools: [tool("walk_report")] });
+    script.events = reply({ input_tokens: 40 });
+    await send({ messages: [{ role: "user", content: "판정" }] });
+
+    const stored = localStorage.getItem("nekodesk_cache_stats")!;
+    expect(Object.values(JSON.parse(stored) as Record<string, unknown>)[0]).toEqual({
+      "chat.first.cold.-|claude-haiku-5-5": [1, 30, 4000, 0, 7, 0],
+      "chat.first.ap.5m|claude-haiku-5-5": [1, 12, 90, 4030, 7, 1],
+      "tool:walk_report|claude-haiku-5-5": [1, 800, 0, 0, 7, 0],
+      "plain|claude-haiku-5-5": [1, 40, 0, 0, 7, 0],
+    });
+    expect(stored).not.toMatch(/비밀|규칙|둘째|산책|판정/);
+    // 종류 이름은 요청에 안 실린다
+    for (const c of invoke.mock.calls.filter((x) => x[0] === "claude_proxy")) expect((c[1] as { body: string }).body).not.toContain("kind");
+  });
+
   it("스트림을 원하지 않은 호출엔 끝난 응답을 OpenAI JSON 한 덩이로 준다", async () => {
     script.events = [
       { event: "head", data: { status: 200, headers: [["content-type", "text/event-stream"]] } },

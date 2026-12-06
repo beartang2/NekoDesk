@@ -19,6 +19,7 @@ import { loadHome } from "./lib/home";
 import { pruneOldSessions } from "./stores/sessionStore";
 import { useSettingsStore } from "./stores/settingsStore";
 import { startMemoryTidy } from "./neko/memoryTidy";
+import { startDayClose } from "./neko/dayClose";
 import { startAmbient } from "./neko/ambient";
 import { startSync } from "./lib/sync";
 import { IS_PHONE } from "./lib/platform";
@@ -61,8 +62,10 @@ if (isMain) {
   startSync();
   // 꾸미기·선물함 창과 네코 외형·자리·선물을 맞춘다
   startNekoWindowSync();
-  // 쉴 때 기억 정리(설정 › 네코가 기억하는 것). 졸 때 하루 한 번
+  // 쉴 때 기억 정리(설정 › 네코가 기억하는 것). 낮잠 잘 때 하루 한 번
   startMemoryTidy();
+  // 하루 마무리 정리(설정 › 네코 › 하루 마무리). 정한 시각에 하루 한 번
+  startDayClose();
   // 다른 앱 따라 하기(늘 켜짐)
   startAmbient();
   // 창이 비활성이거나 안 보이면 html[data-idle] — 오로라 CSS 애니메이션(App.css)과 날씨 창문(WeatherWindow)을 멈춘다

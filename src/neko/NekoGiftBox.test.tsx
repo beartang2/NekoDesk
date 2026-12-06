@@ -45,7 +45,7 @@ describe("선물 탭 쪽 넘기기", () => {
     expect(btn("다음 쪽").disabled).toBe(true);
     fireEvent.click(btn("이전 쪽"));
     expect(at()).toBe("2 / 3");
-  });
+  }, 20_000); // 첫 그리기가 부하가 클 때 5초를 넘는다
 
   it("쪽이 하나뿐이면 넘기기를 숨긴다(딱 한 쪽을 채워도)", () => {
     useNekoGifts.setState({ gifts: gifts(15) });

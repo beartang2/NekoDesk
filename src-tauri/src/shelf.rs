@@ -84,8 +84,8 @@ pub fn add(dir: &Path, raw_name: &str, bytes: &[u8]) -> Result<ShelfItem, AppErr
 pub fn add_paths(dir: &Path, paths: &[PathBuf]) -> Result<Vec<ShelfItem>, AppError> {
     let home = dir.canonicalize()?;
     let outside: Vec<&PathBuf> = paths.iter().filter(|p| !p.canonicalize().is_ok_and(|c| c.starts_with(&home))).collect();
-    if let Some(v) = outside.iter().find(|p| is_volume(p)) {
-        return Err(AppError::msg(format!("디스크(볼륨)는 통째로 못 넣어: {}", v.display())));
+    if outside.iter().any(|p| is_volume(p)) {
+        return Err(AppError::msg("디스크(볼륨)는 통째로 못 넣어.")); // 경로는 오류 글에 안 싣는다 — 로그에 남는다
     }
     let total = outside.iter().fold(0, |acc: u64, p| if acc > MAX_ADD { acc } else { acc + tree(p, MAX_ADD - acc).1 });
     if total > MAX_ADD {

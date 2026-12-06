@@ -40,6 +40,8 @@ export interface LlmParams {
   thinking?: false;
   /** 이 요청의 시간 상한(ms, 요청 몸엔 안 실린다). 없으면 기본(3분) — 출력이 아주 긴 호출(프로그램 만들기)만 늘린다 */
   timeoutMs?: number;
+  /** 캐시 측정에 쓰는 호출 종류 이름(요청 몸엔 안 실린다 — agent/cacheStats). 없으면 도구 이름으로 가른다 */
+  kind?: string;
 }
 
 /** 스트림 델타에 실려 오는 툴 호출 조각. arguments 는 여러 청크에 걸쳐 온다. */
@@ -105,6 +107,10 @@ export type ToolName =
   | "news.figure"
   /** 네 프로필(설정의 네코 프로필 — 늘 들어가는 글)을 한 줄 더하거나 고친다. 늘 사용자 확인(agent/neko-persona) */
   | "neko.persona"
+  /** 대화의 그림(사용자 사진·네코 그림)을 액자에 넣어 선물함에(neko/pictureGift framePicture) */
+  | "gift.frame"
+  /** 지난 산책 기록 읽기(neko/walkLog — docs/neko-walk-log.md §5) */
+  | "walk.log"
   /** 루프가 직접 처리하는 가상 툴 (execute 없음). */
   | "user.ask"
   | "plan.set"

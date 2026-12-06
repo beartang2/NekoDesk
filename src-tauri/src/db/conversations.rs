@@ -65,6 +65,39 @@ pub fn load(conn: &Connection, session_id: &str) -> AppResult<Vec<ConversationMe
     Ok(rows.collect::<Result<Vec<_>, _>>()?)
 }
 
+/// 하루 마무리 정리(docs/neko-day-close.md §2.2)가 읽는 한 줄: 누가·무슨 글·언제(DB 꼴 UTC). meta·첨부는 안 나간다
+#[derive(Debug, serde::Serialize, PartialEq)]
+pub struct DayLine {
+    pub role: String,
+    pub content: String,
+    pub created_at: String,
+}
+
+/// `from` 이상 `to` 미만(DB 꼴 "YYYY-MM-DD HH:MM:SS", UTC)에 쓴 사용자 말·네코 답을 세션 가리지 않고 시각순으로, 최근 `max` 개.
+/// 앱이 쓴 칸(meta 의 byApp — 아침 브리핑·산책 일지·끝말잇기·하루 마무리)은 뺀다
+pub fn between(conn: &Connection, from: &str, to: &str, max: usize) -> AppResult<Vec<DayLine>> {
+    let mut stmt = conn.prepare(
+        "SELECT role, content, created_at, meta FROM conversation_messages
+         WHERE created_at >= ?1 AND created_at < ?2 AND role IN ('user', 'assistant')
+         ORDER BY created_at, id",
+    )?;
+    let rows = stmt.query_map(params![from, to], |r| {
+        Ok((DayLine { role: r.get(0)?, content: r.get(1)?, created_at: r.get(2)? }, r.get::<_, Option<String>>(3)?))
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (line, meta) = row?;
+        let by_app = meta
+            .and_then(|m| serde_json::from_str::<serde_json::Value>(&m).ok())
+            .is_some_and(|v| v.get("byApp").is_some_and(|b| !b.is_null()));
+        if !by_app {
+            out.push(line);
+        }
+    }
+    let skip = out.len().saturating_sub(max);
+    Ok(out.split_off(skip))
+}
+
 pub fn delete(conn: &Connection, session_id: &str) -> AppResult<()> {
     conn.execute(
         "DELETE FROM conversation_messages WHERE session_id = ?1",
@@ -107,6 +140,29 @@ mod tests {
         assert_eq!(msgs.len(), 2);
         assert_eq!(msgs[0].content, "안녕"); // id ASC
         assert_eq!(msgs[1].role, "assistant");
+    }
+
+    #[test]
+    fn between_reads_the_day_across_sessions_without_app_records() {
+        let c = setup();
+        let at = |id: i64, t: &str| c.execute("UPDATE conversation_messages SET created_at = ?1 WHERE id = ?2", params![t, id]).unwrap();
+        save(&c, "s1", "user", "어제 말", None, None).unwrap();
+        at(1, "2026-12-04 18:00:00");
+        save(&c, "s1", "user", "오늘 말", Some(r#"[{"name":"a.png"}]"#), None).unwrap();
+        at(2, "2026-12-04 20:00:00");
+        save(&c, "s2", "assistant", "다른 대화의 답", None, Some(r#"{"steps":[{"tool":"fs.read"}]}"#)).unwrap();
+        at(3, "2026-12-05 01:00:00");
+        save(&c, "s1", "assistant", "산책 다녀왔어", None, Some(r#"{"byApp":"산책 일지"}"#)).unwrap();
+        at(4, "2026-12-05 02:00:00");
+        save(&c, "s1", "assistant", "내일 말", None, None).unwrap();
+        at(5, "2026-12-05 19:00:00");
+
+        let day = between(&c, "2026-12-04 19:00:00", "2026-12-05 19:00:00", 10).unwrap();
+        assert_eq!(day.iter().map(|l| l.content.as_str()).collect::<Vec<_>>(), ["오늘 말", "다른 대화의 답"]);
+        assert_eq!(day[1], DayLine { role: "assistant".into(), content: "다른 대화의 답".into(), created_at: "2026-12-05 01:00:00".into() });
+        // 상한이면 최근 것만
+        let last = between(&c, "2026-12-04 00:00:00", "2026-12-06 00:00:00", 2).unwrap();
+        assert_eq!(last.iter().map(|l| l.content.as_str()).collect::<Vec<_>>(), ["다른 대화의 답", "내일 말"]);
     }
 
     #[test]

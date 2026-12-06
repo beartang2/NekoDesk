@@ -1033,8 +1033,10 @@ fn wallpaper_and_memory_settings_reach_the_other_device_and_a_joining_device_doe
     settings::set(&a, "neko_gift_bias", "{}").unwrap(); // 마이그레이션 19: 산책 선물 무게
     settings::set(&a, "neko_confidence", r#"{"v":60,"at":0}"#).unwrap(); // 마이그레이션 19: 자신감
     settings::set(&a, "user_birthday", "03-05").unwrap(); // 마이그레이션 20: 사용자 생일
+    settings::set(&a, "day_close", r#"{"on":true,"at":"21:30"}"#).unwrap(); // 마이그레이션 21: 하루 마무리 설정
+    settings::set(&a, "day_close_done", "2026-12-05").unwrap(); // 마이그레이션 21: 하루 마무리 한 날
     apply_all(&b, "B", &push_all(&a, "A"));
-    for (k, v) in [("neko_wallpaper", "panel"), ("memory_cap", "450"), ("memory_tidy", "off"), ("neko_heart2", "{}"), ("claude_context", r#"{"claude-sonnet-4-5":65536}"#), ("neko_brain", "{}"), ("neko_gift_bias", "{}"), ("neko_confidence", r#"{"v":60,"at":0}"#), ("user_birthday", "03-05")] {
+    for (k, v) in [("neko_wallpaper", "panel"), ("memory_cap", "450"), ("memory_tidy", "off"), ("neko_heart2", "{}"), ("claude_context", r#"{"claude-sonnet-4-5":65536}"#), ("neko_brain", "{}"), ("neko_gift_bias", "{}"), ("neko_confidence", r#"{"v":60,"at":0}"#), ("user_birthday", "03-05"), ("day_close", r#"{"on":true,"at":"21:30"}"#), ("day_close_done", "2026-12-05")] {
         assert_eq!(settings::get(&b, k).unwrap().as_deref(), Some(v), "{k}");
     }
     // 나중에 바꾼 기기가 이긴다
@@ -1050,6 +1052,28 @@ fn wallpaper_and_memory_settings_reach_the_other_device_and_a_joining_device_doe
     let all_a = { a.execute("UPDATE sync_meta SET dirty = 1 WHERE coll = 'setting'", []).unwrap(); push_all(&a, "A") };
     apply_all(&c, "C", &all_a);
     assert_eq!(settings::get(&c, "neko_wallpaper").unwrap().as_deref(), Some("twotone"));
+}
+
+#[test]
+fn walk_log_records_travel_one_by_one_and_removal_follows() {
+    // 마이그레이션 22: 산책 기록 walk:<id> 는 목록에 없는 키지만 접두로 맞춘다(docs/neko-walk-log.md §2.2)
+    let (a, b) = (db(), db());
+    settings::set(&a, "walk:1733400000000", r#"{"id":"1733400000000","note":"골목"}"#).unwrap();
+    settings::set(&a, "walkman", "안 맞추는 키").unwrap();
+    let sent = push_all(&a, "A");
+    assert_eq!(sent.iter().filter(|r| r.coll == "setting").map(|r| r.id.as_str()).collect::<Vec<_>>(), ["walk:1733400000000"]);
+    apply_all(&b, "B", &sent);
+    assert_eq!(settings::get(&b, "walk:1733400000000").unwrap().as_deref(), Some(r#"{"id":"1733400000000","note":"골목"}"#));
+    assert_eq!(settings::get(&b, "walkman").unwrap(), None);
+    // 새 기록 하나만 올라간다(앞 기록을 다시 안 올린다)
+    settings::set(&a, "walk:1733500000000", "{}").unwrap();
+    assert_eq!(push_all(&a, "A").iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["walk:1733500000000"]);
+    // 상한으로 지우면 지움도 간다
+    settings::delete(&a, "walk:1733400000000").unwrap();
+    apply_all(&b, "B", &push_all(&a, "A"));
+    assert_eq!(settings::get(&b, "walk:1733400000000").unwrap(), None);
+    // 받을 때도 접두 밖의 모르는 키는 버린다
+    assert!(crate::db::is_synced_setting("walk:x") && !crate::db::is_synced_setting("walkman") && !crate::db::is_synced_setting("fs_write_roots"));
 }
 
 #[test]

@@ -5,6 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ArrowUp, Camera, Clipboard, TextSelect, X } from "lucide-react";
 import { followWindowTheme, syncWindowTheme } from "../lib/window-theme";
 import { resizeImageForLlm } from "../lib/image";
+import { takePhotoNotice } from "../lib/photoNotice";
 import { decode } from "../lib/decode";
 import { NekoPortrait } from "../neko/NekoPortrait";
 import { reloadAppearance } from "../neko/nekoStore";
@@ -56,6 +57,8 @@ export function QuickAsk() {
   const [useSelection, setUseSelection] = useState(true);
   const [useClipboard, setUseClipboard] = useState(false);
   const [image, setImage] = useState<string | null>(null);
+  /** 화면 캡처를 처음 붙였을 때 한 번 보이는 안내(lib/photoNotice — 채팅 입력칸과 같은 한 줄, 같은 '봤다') */
+  const [photoNote, setPhotoNote] = useState<string | null>(null);
   const [capturing, setCapturing] = useState(false);
   const [copied, setCopied] = useState(false);
   const nekoName = useSettingsStore(nekoNameOf);
@@ -82,6 +85,7 @@ export function QuickAsk() {
       setUseSelection(true);
       setUseClipboard(false);
       setImage(null);
+      setPhotoNote(null);
       // 창이 막 보이는 순간이라 한 틱 뒤에 잡아야 포커스가 들어간다.
       setTimeout(() => inputRef.current?.focus(), 0);
     });
@@ -95,7 +99,11 @@ export function QuickAsk() {
     setCapturing(true);
     try {
       const shot = await invoke<string | null>("quick_capture");
-      if (shot) setImage(await resizeImageForLlm(await (await fetch(shot)).blob(), CAPTURE_MAX_PX, CAPTURE_OUT));
+      if (shot) {
+        setImage(await resizeImageForLlm(await (await fetch(shot)).blob(), CAPTURE_MAX_PX, CAPTURE_OUT));
+        const note = takePhotoNotice(); // 처음 한 번만 글이 온다
+        if (note) setPhotoNote(note);
+      }
     } catch { /* 권한 거절 등 — 캡처 없이 계속 쓴다 */ }
     setCapturing(false);
     setTimeout(() => inputRef.current?.focus(), 0);
@@ -191,7 +199,10 @@ export function QuickAsk() {
           )}
           {!hasContext && <span className="quick__hint">글을 선택하고 부르면 같이 보내져</span>}
         </div>
-        {showActions ? (
+        {/* 안내가 뜨는 한 번은 빠른 버튼·단축키 글 자리에 보인다(창 높이가 정해져 있어 줄을 더하지 않는다) */}
+        {photoNote && image ? (
+          <span className="quick__hint quick__note">{photoNote}</span>
+        ) : showActions ? (
           <div className="quick__actions">
             {QUICK_ACTIONS.map((action) => (
               <button key={action} className="quick__action" onClick={() => void submit(action)}>

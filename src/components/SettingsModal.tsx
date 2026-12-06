@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
 import { QrScan } from "./QrScan";
 import { IS_PHONE } from "../lib/platform";
+import { APPLE_CAL_SUPPORTED } from "../lib/appleCal";
+import { AppleCalendarSection } from "./AppleCalendarSection";
 import { invoke } from "@tauri-apps/api/core";
 import { memoryApi, newsApi, secretsApi, settingsApi, syncApi, type SyncDevice, type SyncStatus } from "../api/tauri";
 import { appEvents } from "../lib/events";
@@ -17,6 +19,7 @@ import { NekoBrain, regionColor } from "../neko/NekoBrain";
 import { useNekoStore } from "../neko/nekoStore";
 import { openPhonePanel } from "../neko/panel";
 import { Collapse, EASE, IconButton, SavedLabel, Segmented, Select, SwitchRow, Switch, listItem } from "./ui";
+import { DayCloseSetting } from "./DayCloseSetting";
 import { SyncedText } from "./SyncedText";
 import {
   getMcpTools,
@@ -676,6 +679,10 @@ export function ModelProfilesSection() {
             </button>
           )}
         </div>
+        {/* 사진을 처음 붙일 때 한 번 뜨는 안내(lib/photoNotice)를 다시 보는 자리 */}
+        <p className="settings-section__desc">
+          Claude·외부 프로필에서는 첨부한 사진과 파일이 그 서버로 전송됩니다. 사진 속 글자는 가려지지 않으니 민감한 정보는 가리고 보내십시오.
+        </p>
         <Collapse open={!!error}>
           <div className="server-error" onClick={() => setError(null)}>{error}</div>
         </Collapse>
@@ -1171,7 +1178,7 @@ export function MindNotesSection() {
     <section className="settings-section">
       <h3 className="settings-section__title">{name}의 생각</h3>
       <p className="settings-section__desc">
-        {josa(name, "이/가")} 어떤 생각을 하는 고양이인지입니다. 졸 때 하루 한 번 최근 노트를 보고 관심사·교양·철학·성격·가치관·정체성을
+        {josa(name, "이/가")} 어떤 생각을 하는 고양이인지입니다. 낮잠 잘 때 하루 한 번 최근 노트를 보고 관심사·교양·철학·성격·가치관·정체성을
         정리하고, 알게 된 사실은 기억으로 옮깁니다. 맥과 폰이 같이 씁니다.
       </p>
       {byKind.length === 0 && secrets.length === 0 ? (
@@ -1596,7 +1603,7 @@ function SyncSection() {
               </p>
               <div className="settings-row">
                 <input className="settings-input" readOnly value={pairing} onFocus={(e) => e.currentTarget.select()} />
-                <button className="settings-btn settings-btn--ghost" onClick={() => { void navigator.clipboard.writeText(pairing); }}>복사</button>
+                <button className="settings-btn settings-btn--ghost" onClick={() => { void (IS_PHONE ? navigator.clipboard.writeText(pairing) : invoke("sync_pair_copy", { pairing })).catch(() => {}); }}>복사</button>
                 <button className="settings-btn settings-btn--ghost" onClick={() => setPairing("")}>숨기기</button>
               </div>
               {qr && (
@@ -2189,6 +2196,9 @@ export function SettingsModal({ onClose, isDark, asTab, tab = "neko" }: Settings
               {/* ── 고양이(네코): 외형·자리 ─────────────────────────── */}
               <NekoSettingsSection />
 
+              {/* ── 하루 마무리: 켬·끔과 시각(docs/neko-day-close.md §8) ── */}
+              <DayCloseSetting />
+
               {/* ── 사용자 프로필 ────────────────────────────────────── */}
               <UserProfileSection />
 
@@ -2236,6 +2246,9 @@ export function SettingsModal({ onClose, isDark, asTab, tab = "neko" }: Settings
             <>
               {/* ── 날씨와 위치 ──────────────────────────────────────── */}
               <WeatherSection />
+
+              {/* ── 애플 캘린더(맥, docs/neko-apple-calendar.md) ───────────────── */}
+              {APPLE_CAL_SUPPORTED && <AppleCalendarSection />}
 
               {/* ── 이미지 생성 ──────────────────────────────────────── */}
               <ImageGenSection />
