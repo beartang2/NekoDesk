@@ -12,7 +12,7 @@ import { FIGURE, bakeFigure, checkFigure, pngBytes, type FigureKind } from "../l
  *   (2026-12-04). 사용자가 그림을 못 본 채 공개하게 되면 안 되므로 확인 창이 그림을 그릴 때까지 닫아 뒀던 스위치다.
  *   false 면 news.figure 가 모델에게 안 보이고 불려도 굽지 않으며, 구운 그림이 없으니 그림 든 글도 못 올린다.
  * - 폰은 썸네일만 굽는다(사용자 결정 2026-12-06 — 썸네일은 웬만하면 있었으면 한다). 본문 그림은 맥만이다. 폰 웹뷰에서 한글이
- *   제대로 구워지는지 아직 못 봤으므로, 폰에서 굽기가 안 되면 멈추지 않고 썸네일 없이 글을 올린다(맥은 멈춘다 — 아래 BROKEN).
+ *   제대로 구워지는지 아직 못 봤다. 썸네일을 못 구우면 어느 기기에서든 멈추지 않고 썸네일 없이 글을 올린다(BROKEN_THUMB).
  */
 export const FIGURE_GATE = { confirmShowsFigures: true };
 /** 이 기기에서 굽는 그림: full 썸네일 + 본문 그림(맥), thumb 썸네일만(폰), off 없음 */
@@ -53,8 +53,10 @@ export interface NewsFigures {
   baked: Map<number, BakedFigure>;
   /** 굽기를 시도한 횟수 */
   bakes: number;
-  /** 이 기기에서 굽기 자체가 안 됐다(캔버스·불러오기 실패). 이번 요청에서는 더 굽지 않고 글도 올리지 않는다(사용자 결정: 그림이 실패하면 멈춘다) */
+  /** 이 기기에서 굽기 자체가 안 됐다(캔버스·불러오기 실패). 이번 요청에서는 더 굽지 않는다. 글을 올릴지는 무엇을 못 구웠느냐에 달렸다(brokenBody) */
   broken: boolean;
+  /** 굽지 못한 것이 본문 그림이었다 — 이때만 글을 올리지 않는다(본문이 그 그림을 가리킨다). 썸네일을 못 구운 것은 썸네일 없이 올린다 */
+  brokenBody?: boolean;
   /** 방금 검증(검사·검토·미리 확인)을 넘은 글의 그림. 루프가 실행에 넘긴다 */
   vetted?: FigurePayload;
 }
@@ -64,7 +66,7 @@ export const newFigures = (): NewsFigures => ({ baked: new Map(), bakes: 0, brok
 /** 굽기가 안 된 요청은 멈춘다 — 글만 올리지 않는다(사용자 결정 2026-12-04 의 2·6). 다음 요청은 처음부터 다시 한다 */
 const BROKEN = "그림을 굽지 못했다(이 기기에서 그림이 안 그려진다). 이번 요청에서는 글을 올리지 않는다 — 다시 굽거나 news.publish 를 부르지 말고, 그림을 굽지 못해 글을 올리지 못했다고 사용자에게 말해.";
 
-/** 폰: 썸네일을 못 구우면 글은 그대로 올린다(사용자 결정 2026-12-06). 더 굽지는 않는다 */
+/** 썸네일을 못 구우면 글은 그대로 올린다(사용자 결정 2026-12-06 — 폰 먼저, 같은 날 맥도). 썸네일은 본문이 가리키지 않아 없어도 글이 온전하다. 더 굽지는 않는다 */
 const BROKEN_THUMB = "썸네일을 굽지 못했다(이 기기에서 그림이 안 그려진다). 다시 굽지 말고 thumbnail 없이 news.publish 로 글을 올린 뒤, 썸네일을 못 붙였다고 사용자에게 말해.";
 
 const PNG_HEAD = "data:image/png;base64,";
@@ -83,8 +85,9 @@ export async function drawFigure(p: Record<string, unknown>, bake = bakeFigure):
   const kind = p["kind"];
   if (kind !== "thumbnail" && kind !== "body") throw new Error("kind 는 thumbnail 또는 body 다.");
   if (scope === "thumb" && kind === "body") throw new Error("이 기기에서는 썸네일만 굽는다. 본문 그림 없이 쓴다.");
-  const broken = scope === "thumb" ? BROKEN_THUMB : BROKEN;
-  if (store.broken) throw new Error(broken);
+  // 본문 그림을 못 구웠으면 멈춘다(BROKEN). 썸네일을 못 구웠으면 더 굽지 않고 썸네일 없이 올리게 한다
+  if (store.broken) throw new Error(store.brokenBody ? BROKEN : BROKEN_THUMB);
+  const broken = kind === "body" ? BROKEN : BROKEN_THUMB;
   if (store.bakes >= MAX_BAKES) throw new Error(`이번 요청에서 그림을 ${MAX_BAKES}번 구웠다. 더 굽지 않는다 — 지금까지 구운 것으로 쓴다.`);
   const checked = checkFigure(typeof p["svg"] === "string" ? p["svg"] : "", kind);
   if (!checked.ok) throw new Error(`굽지 않았다(앱 검사):\n- ${checked.problems.join("\n- ")}`);
@@ -92,6 +95,7 @@ export async function drawFigure(p: Record<string, unknown>, bake = bakeFigure):
   const png = await bake(checked.svg, checked.w, checked.h);
   if (!png?.startsWith(PNG_HEAD)) {
     store.broken = true;
+    store.brokenBody = kind === "body";
     // 까닭(불러오기·시간·캔버스)을 스텝에 남긴다 — 어디서 막혔는지 사용자가 알려 줄 수 있게
     throw new Error(png ? `${broken} (까닭: ${png})` : broken);
   }
@@ -131,8 +135,8 @@ function figureLines(prose: string): { at: number; caption: string; n: number }[
 export function checkFigureRefs(body: string, prose: string, thumbnail: unknown, figures: NewsFigures | undefined): string[] {
   const scope = figureScope();
   if (scope === "off" || !figures) return IMAGE.test(prose) ? ["본문에 이미지를 넣지 않는다"] : [];
-  if (scope === "thumb") return [...(IMAGE.test(prose) ? ["본문에 이미지를 넣지 않는다(이 기기에서는 썸네일만 붙인다)"] : []), ...thumbProblems(thumbnail, figures, true)];
-  if (figures.broken) return [BROKEN];
+  if (scope === "thumb") return [...(IMAGE.test(prose) ? ["본문에 이미지를 넣지 않는다(이 기기에서는 썸네일만 붙인다)"] : []), ...thumbProblems(thumbnail, figures)];
+  if (figures.brokenBody) return [BROKEN];
   const problems: string[] = [];
   const lines = prose.split("\n");
   const refs = figureLines(prose);
@@ -150,25 +154,22 @@ export function checkFigureRefs(body: string, prose: string, thumbnail: unknown,
   const wrong = refs.filter((r) => figures.baked.get(r.n)?.kind !== "body").map((r) => r.n);
   if (wrong.length) problems.push(`이번 요청에서 news.figure 로 구운 본문 그림(kind: body)의 번호가 아니다: ${wrong.join(", ")}`);
 
-  return [...problems, ...thumbProblems(thumbnail, figures, false)];
+  return [...problems, ...thumbProblems(thumbnail, figures)];
 }
 
 /**
  * 썸네일 검사. 썸네일은 늘 붙인다(사용자 결정 2026-12-04 — 목록이 고르게 보이게).
- * 못 구울 때: 맥은 글만 올리지 않고 멈춘다. 폰(`lenient`)은 굽기가 안 됐거나 더 구울 수 없으면 썸네일 없이 받는다(사용자 결정 2026-12-06)
+ * 굽기가 안 됐거나 더 구울 수 없을 때만 썸네일 없이 받는다(사용자 결정 2026-12-06, 맥·폰 같음) — 모델이 그냥 안 붙인 것은 돌려보낸다
  */
-function thumbProblems(thumbnail: unknown, figures: NewsFigures, lenient: boolean): string[] {
+function thumbProblems(thumbnail: unknown, figures: NewsFigures): string[] {
   const none = thumbnail === undefined || thumbnail === null;
   if (!none) {
     return figures.baked.get(Number(thumbnail))?.kind === "thumbnail"
       ? []
       : [`thumbnail 은 이번 요청에서 news.figure 로 구운 썸네일(kind: thumbnail)의 번호여야 한다: ${String(thumbnail)}`];
   }
-  const stuck = figures.bakes >= MAX_BAKES;
-  if (lenient && (figures.broken || stuck)) return [];
-  return [stuck
-    ? "썸네일이 없는데 이번 요청에서는 그림을 더 구울 수 없다. 글을 올리지 말고 사용자에게 그렇게 말해"
-    : "썸네일을 붙인다: news.figure 로 kind: thumbnail 그림을 굽고 그 번호를 thumbnail 에 준다"];
+  if (figures.broken || figures.bakes >= MAX_BAKES) return [];
+  return ["썸네일을 붙인다: news.figure 로 kind: thumbnail 그림을 굽고 그 번호를 thumbnail 에 준다"];
 }
 
 /** 글이 가리킨 그림(썸네일 먼저, 본문 그림은 본문 순서대로). checkFigureRefs 를 넘은 글에만 쓴다 */

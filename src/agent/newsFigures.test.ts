@@ -299,13 +299,26 @@ describe("그림 기능이 열렸을 때", () => {
     expect(h.bake).toHaveBeenCalledTimes(MAX_BAKES);
   });
 
-  it("이 기기에서 굽기가 안 되면 멈춘다 — 더 굽지 않고, 글만 올리지도 않는다", async () => {
+  it("썸네일을 못 구우면 멈추지 않는다 — 더 굽지 않고, 썸네일 없이 글은 올라간다(맥도 폰과 같다)", async () => {
     h.bake.mockResolvedValueOnce(null);
     const events = await run([read, turn(figure("thumbnail", THUMB)), turn(figure("thumbnail", THUMB)), turn(["news.publish", article()])]);
     const tried = steps(events, "news.figure");
     expect(tried.map((s) => s.status)).toEqual(["error", "error"]);
-    for (const s of tried) expect(s.summary).toContain("사용자에게 말해");
+    for (const s of tried) expect(s.summary).toContain("thumbnail 없이 news.publish 로 글을 올린 뒤");
     expect(h.bake).toHaveBeenCalledTimes(1);
+    expect(steps(events, "news.publish")[0].status).toBe("done");
+    expect(events.some((e) => e.type === "confirm_needed")).toBe(true);
+    // 그림 없는 글과 같은 요청으로 간다
+    expect(Object.keys(sent("news_check")[0].args)).toEqual(["article"]);
+    expect(Object.keys(sent("news_publish")[0].args)).toEqual(["article"]);
+  });
+
+  it("본문 그림을 못 구우면 멈춘다 — 본문이 그 그림을 가리키므로 글만 올리지 않는다", async () => {
+    h.bake.mockImplementation(async (_svg: string, _w: number, hgt: number) => (hgt === 630 ? PNG("t") : null));
+    const events = await run([read, turn(figure("thumbnail", THUMB)), turn(figure("body", DIAGRAM)), turn(figure("body", DIAGRAM)), turn(["news.publish", article({ thumbnail: 1 })])]);
+    const tried = steps(events, "news.figure");
+    expect(tried.map((s) => s.status)).toEqual(["done", "error", "error"]);
+    for (const s of tried.slice(1)) expect(s.summary).toContain("이번 요청에서는 글을 올리지 않는다");
     const publish = steps(events, "news.publish")[0];
     expect(publish.status).toBe("error");
     expect(publish.summary).toContain("굽지 못했다");
@@ -375,9 +388,12 @@ describe("본문의 그림 자리 검사(§12.5)", () => {
     expect(problems(TEXT, null).join("\n")).toContain("썸네일을 붙인다"); // 모델이 thumbnail 을 안 줬다
     expect(problems(TEXT, 2).join("\n")).toContain("thumbnail 은");
     expect(problems(TEXT, 9).join("\n")).toContain("thumbnail 은");
-    store.bakes = MAX_BAKES; // 더 구울 수 없으면 고치라고 하지 않고 멈추게 한다
-    expect(problems(TEXT, null).join("\n")).toContain("글을 올리지 말고");
-    store.broken = true; // 이 기기에서 굽기가 안 됐다 — 썸네일이 있어도 올리지 않는다
+    store.bakes = MAX_BAKES; // 더 구울 수 없으면 썸네일 없이 받는다
+    expect(problems(TEXT, null)).toEqual([]);
+    store.bakes = 0;
+    store.broken = true; // 썸네일을 못 구웠다 — 썸네일 없이 받는다
+    expect(problems(TEXT, null)).toEqual([]);
+    store.brokenBody = true; // 본문 그림을 못 구웠다 — 썸네일이 있어도 올리지 않는다
     expect(problems(TEXT, 1).join("\n")).toContain("굽지 못했다");
   });
 });
