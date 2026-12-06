@@ -2551,6 +2551,11 @@ pub fn run() {
             apple_cal::apple_rem_update,
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             apple_cal::apple_rem_remove,
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            apple_cal::apple_cal_ensure,
+            apple_cal::apple_move_mark,
+            apple_cal::apple_move_unmark,
+            apple_cal::apple_moved,
             #[cfg(target_os = "ios")]
             sync::run::sync_pair_linked,
             sync::run::session_list,

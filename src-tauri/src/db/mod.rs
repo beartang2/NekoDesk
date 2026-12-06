@@ -14,6 +14,7 @@ pub mod conversations;
 pub mod exec_history;
 pub mod memories;
 pub mod terms;
+pub mod moved;
 
 /// 동기화로 맞추는 설정 키(§2.2). 선물(neko_gifts)은 선물 하나씩 따로 맞춘다.
 /// 바꾸면 이미 배포된 마이그레이션 4번은 그대로 두고, 트리거를 새 마이그레이션에서 다시 만든다.
@@ -351,6 +352,13 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         sync_named_triggers!("setting", "settings", "key", concat!("(NEW.key IN ", synced_keys!(), " OR NEW.key LIKE 'walk:%')"), "OLD.value IS NOT NEW.value"),
         sync_tombstone!("setting", "settings", "OLD.key", concat!("(OLD.key IN ", synced_keys!(), " OR OLD.key LIKE 'walk:%')")),
     ),
+    // 23 — 애플 캘린더로 옮긴 자체 일정·할 일(docs/neko-apple-calendar.md §5.2): 지우지 않고 옮긴 곳(moved_to: 애플 id)과 때(moved_at,
+    // ms)만 적어 목록에서 숨긴다. 30일 동안 되돌릴 수 있고 그 뒤 지운다(db::moved). 표시는 동기화로 폰에도 간다(sync::TABLES 의 cols —
+    // 갱신 트리거는 어느 칸이든 찍는다). 옛 버전은 모르는 칸을 버리고 숨기지 않는다
+    "ALTER TABLE events ADD COLUMN moved_to TEXT;
+     ALTER TABLE events ADD COLUMN moved_at INTEGER;
+     ALTER TABLE todos ADD COLUMN moved_to TEXT;
+     ALTER TABLE todos ADD COLUMN moved_at INTEGER;",
 ];
 
 /// 스키마를 최신으로 올린다. 앱 시작 시 1회 호출.

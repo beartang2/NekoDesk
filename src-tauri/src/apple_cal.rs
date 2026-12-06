@@ -106,6 +106,12 @@ pub trait Store {
     fn remove(&self, id: &str, start: i64, span: Span) -> Result<(), String>;
 }
 
+/// 옮기기(5단계)가 쓸 '네코' 캘린더·목록: 같은 이름의 쓸 수 있는 것이 있으면 그것, 없으면 iCloud(없으면 이 기기)에 만든다
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub fn ensure_calendar(title: &str, reminders: bool) -> Result<String, String> {
+    EventKit.ensure(title, reminders)
+}
+
 const TITLE_MAX: usize = 200;
 
 fn need_full(store: &impl Store) -> Result<(), String> {
@@ -584,6 +590,48 @@ mod ek {
     }
 
     impl EventKit {
+        /// 그 이름의 쓸 수 있는 캘린더(reminders 면 목록) id. 없으면 iCloud 원본(없으면 기본 캘린더의 원본)에 만든다
+        pub fn ensure(&self, title: &str, reminders: bool) -> Result<String, String> {
+            let kind = if reminders { REMINDER } else { EVENT };
+            let _g = LOCK.lock();
+            autoreleasepool(|_| unsafe {
+                let s = store().ok_or("EventKit 을 못 열었어.")?;
+                let mut found = String::new();
+                each(msg_send![s, calendarsForEntityType: kind], |c| {
+                    let writable: Bool = msg_send![c, allowsContentModifications];
+                    if found.is_empty() && writable.as_bool() && text(msg_send![c, title]) == title {
+                        found = text(msg_send![c, calendarIdentifier]);
+                    }
+                });
+                if !found.is_empty() {
+                    return Ok(found);
+                }
+                // 원본: iCloud(CalDAV, 이름 iCloud) → 기본 캘린더의 원본
+                let mut source: *mut AnyObject = std::ptr::null_mut();
+                each(msg_send![s, sources], |src| {
+                    let ty: isize = msg_send![src, sourceType];
+                    if source.is_null() && ty == 2 && text(msg_send![src, title]) == "iCloud" {
+                        source = src;
+                    }
+                });
+                if source.is_null() {
+                    let def: *mut AnyObject = if reminders { msg_send![s, defaultCalendarForNewReminders] } else { msg_send![s, defaultCalendarForNewEvents] };
+                    if !def.is_null() {
+                        source = msg_send![def, source];
+                    }
+                }
+                if source.is_null() {
+                    return Err("캘린더를 만들 곳(계정)이 없어.".into());
+                }
+                let cal: *mut AnyObject = msg_send![AnyClass::get(c"EKCalendar").ok_or("EventKit 이 없어.")?, calendarForEntityType: kind, eventStore: s];
+                let _: () = msg_send![cal, setTitle: ns(title)];
+                let _: () = msg_send![cal, setSource: source];
+                let mut err: *mut AnyObject = std::ptr::null_mut();
+                let ok: Bool = msg_send![s, saveCalendar: cal, commit: Bool::YES, error: &mut err];
+                if ok.as_bool() { Ok(text(msg_send![cal, calendarIdentifier])) } else { Err(err_text(err, "캘린더를 만들지 못했어.")) }
+            })
+        }
+
         /// 미리 알림 전체 접근을 묻는다(일정과 따로)
         pub fn request_reminders(&self) -> Access {
             let (tx, rx) = mpsc::channel::<()>();
@@ -907,6 +955,38 @@ pub fn apple_cal_events(app: tauri::AppHandle, from: i64, to: i64, ids: Vec<Stri
         watch(app);
     }
     got
+}
+
+/// 옮기기(5단계 — 버튼은 맥에만): '네코' 캘린더(reminders 면 목록) id — 없으면 만든다
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[tauri::command(async)]
+pub fn apple_cal_ensure(title: String, reminders: Option<bool>) -> Result<String, crate::error::AppError> {
+    ensure_calendar(&title, reminders == Some(true)).map_err(crate::error::AppError::msg)
+}
+
+/// 옮긴 줄 적기(kind: event·todo, to: 애플 쪽 id). 이미 옮긴 줄이면 false
+#[tauri::command(async)]
+pub fn apple_move_mark(db: tauri::State<'_, crate::DbState>, kind: String, id: i64, to: String) -> Result<bool, crate::error::AppError> {
+    let kind = crate::db::moved::Kind::parse(&kind).ok_or("kind 는 event·todo")?;
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+    crate::db::moved::mark(&*db.0.lock()?, kind, id, &to, at)
+}
+
+/// 되돌리기: 옮긴 표시를 지운다
+#[tauri::command(async)]
+pub fn apple_move_unmark(db: tauri::State<'_, crate::DbState>, kind: String, id: i64) -> Result<bool, crate::error::AppError> {
+    let kind = crate::db::moved::Kind::parse(&kind).ok_or("kind 는 event·todo")?;
+    crate::db::moved::unmark(&*db.0.lock()?, kind, id)
+}
+
+/// 옮긴 줄(되돌릴 수 있는 30일 안). 30일이 지난 줄은 여기서 지운다
+#[tauri::command(async)]
+pub fn apple_moved(db: tauri::State<'_, crate::DbState>, kind: String) -> Result<Vec<crate::db::moved::Moved>, crate::error::AppError> {
+    let kind = crate::db::moved::Kind::parse(&kind).ok_or("kind 는 event·todo")?;
+    let conn = db.0.lock()?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+    crate::db::moved::prune(&conn, now - 30 * 86_400_000)?;
+    crate::db::moved::list(&conn, kind)
 }
 
 /// 고른 목록(`ids`)의 열린 미리 알림과, `done_since`(ms)가 있으면 그 뒤에 끝낸 것

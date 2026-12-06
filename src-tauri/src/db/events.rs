@@ -29,18 +29,19 @@ pub fn list(conn: &Connection, range: Range) -> AppResult<Vec<ScheduleEvent>> {
     let sql = match range {
         Range::Today => format!(
             "SELECT {COLS} FROM events
-             WHERE date(start_at) <= date('now') AND date(COALESCE(end_at, start_at)) >= date('now')
+             WHERE moved_to IS NULL AND date(start_at) <= date('now') AND date(COALESCE(end_at, start_at)) >= date('now')
              ORDER BY start_at ASC LIMIT 20"
         ),
         // 하루짜리는 예전처럼 아직 안 지난 것만. 여러 날짜는 마지막 날이 안 지났으면 진행 중이다.
         Range::Week => format!(
             "SELECT {COLS} FROM events
-             WHERE (CASE WHEN end_at IS NULL THEN start_at >= datetime('now')
+             WHERE moved_to IS NULL AND (CASE WHEN end_at IS NULL THEN start_at >= datetime('now')
                          ELSE date(end_at) >= date('now') END)
                AND date(start_at) <= date('now', '+7 days')
              ORDER BY start_at ASC LIMIT 20"
         ),
-        Range::All => format!("SELECT {COLS} FROM events ORDER BY start_at ASC LIMIT 200"),
+        // 애플 캘린더로 옮긴 줄(moved_to, db::moved)은 숨긴다
+        Range::All => format!("SELECT {COLS} FROM events WHERE moved_to IS NULL ORDER BY start_at ASC LIMIT 200"),
     };
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map([], |r| ScheduleEvent::try_from(r))?;
