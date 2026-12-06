@@ -14,7 +14,7 @@ vi.mock("@tauri-apps/api/core", () => {
   return { invoke, Channel };
 });
 
-import { claudeCompact, claudeToolNames, explainClaudeError, isPlainHttp, llmFetch } from "./llm-transport";
+import { claudeBrief, claudeCompact, claudeJson, claudeToolNames, claudeWebSearch, explainClaudeError, isPlainHttp, llmFetch } from "./llm-transport";
 import { CACHE } from "./claude-messages";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useClaudeBudget } from "../stores/claudeBudget";
@@ -145,12 +145,14 @@ describe("llmFetch (Claude 프로필)", () => {
     // 종류 이름은 요청에 안 실린다
     const bodies = invoke.mock.calls.filter((x) => x[0] === "claude_proxy").map((c) => (c[1] as { body: string }).body);
     for (const b of bodies) expect(b).not.toContain("kind");
-    // 캐시 표시는 채팅에만(system·도구 1시간 + 자동 5분). 한 번짜리 호출엔 없다 — 읽을 다음 요청이 없어 쓰기 값만 낸다
+    // 채팅은 system·도구 1시간 + 자동 5분. 한 번짜리 호출도 표시는 단다(system 5분 + 자동) — 표시 없는 입력은 Console 비율을 깎는다
     const chat = JSON.parse(bodies[0]);
     expect(chat.system[0].cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
     expect(chat.cache_control).toEqual({ type: "ephemeral" });
-    expect(bodies[2]).not.toContain("cache_control");
-    expect(bodies[3]).not.toContain("cache_control");
+    const once = JSON.parse(bodies[2]);
+    expect(once.system[0].cache_control).toEqual({ type: "ephemeral" });
+    expect(once.cache_control).toEqual({ type: "ephemeral" });
+    expect(JSON.parse(bodies[3]).cache_control).toEqual({ type: "ephemeral" });
     CACHE.on = shipped;
   });
 
@@ -355,6 +357,71 @@ describe("llmFetch (Claude 프로필)", () => {
       usage: { input_tokens: 0, output_tokens: 0, iterations: [] },
     });
     expect(await claudeCompact("claude-haiku-5-5", [{ role: "user", content: "a" }])).toBeNull();
+  });
+
+  describe("따로 가는 호출의 캐시 표시(docs/claude-cache.md §5.4) — Console 비율은 표시 없는 입력만큼 깎인다", () => {
+    const json = (body: unknown) => [
+      { event: "head", data: { status: 200, headers: [["content-type", "application/json"]] } },
+      { event: "chunk", data: { text: JSON.stringify(body) } },
+      { event: "end" },
+    ];
+    const message = (content: unknown[], usage: Record<string, unknown>, stop = "end_turn") => json({ id: "m", type: "message", role: "assistant", model: "claude-haiku-5-5", content, stop_reason: stop, usage });
+    const bodies = () => invoke.mock.calls.filter(([cmd]) => cmd === "claude_proxy").map((c) => JSON.parse((c[1] as { body: string }).body));
+    const stats = () => Object.values(JSON.parse(localStorage.getItem("nekodesk_cache_stats") ?? "{}") as Record<string, Record<string, number[]>>)[0] ?? {};
+    let shipped = false;
+    beforeEach(() => { shipped = CACHE.on; });
+    const restore = () => { CACHE.on = shipped; };
+
+    it("꺼져 있으면 예전 요청 그대로다: 웹 검색·줄이기·검토에 표시가 없다", async () => {
+      CACHE.on = false;
+      script.events = message([{ type: "text", text: "줄인 글" }], { input_tokens: 900, output_tokens: 30 });
+      await claudeBrief("줄여", "긴 글", 200);
+      script.events = message([{ type: "text", text: "{}" }], { input_tokens: 900, output_tokens: 30 });
+      await claudeJson("claude-sonnet-5-5", "검토해", "초안과 출처", { type: "object" });
+      script.events = message([{ type: "text", text: "정리" }], { input_tokens: 900, output_tokens: 30, server_tool_use: { web_search_requests: 1 } });
+      await claudeWebSearch("고양이", "2026-12-06");
+      for (const b of bodies()) expect(JSON.stringify(b)).not.toContain("cache_control");
+      expect(bodies()[1].messages[0].content).toBe("초안과 출처");
+      restore();
+    });
+
+    it("웹 검색: 맨 위 자동 지점을 달아, 서버가 여러 번 찾는 동안과 이어 보낼 때 앞서 읽은 결과를 캐시에서 읽는다 — 읽고 쓴 몫이 장부와 측정에 든다", async () => {
+      CACHE.on = true;
+      script.events = message([{ type: "text", text: "정리" }], { input_tokens: 400, cache_creation_input_tokens: 9000, cache_read_input_tokens: 18_000, output_tokens: 500, server_tool_use: { web_search_requests: 2 } });
+      const out = await claudeWebSearch("고양이 사료", "2026-12-06");
+      expect(out.answer).toBe("정리");
+      expect(bodies()[0].cache_control).toEqual({ type: "ephemeral" });
+      expect(stats()["search|claude-haiku-5-5"]).toEqual([1, 400, 9000, 18_000, 500, 1]);
+      // $0.1/MTok: 입력 400 + 쓰기 9000×1.25 + 읽기 18000×0.1 = 13,450 → 0.001345, 출력 500×0.5 = 0.00025, 검색 2번
+      const u = useClaudeBudget.getState().usage;
+      expect(u.inputTokens).toBe(27_400);
+      expect(u.spentUsd).toBeCloseTo(0.001345 + 0.00025 + 2 * 0.01, 5);
+      restore();
+    });
+
+    it("검토: 출처(head)를 앞에 따로 두고 그 끝에 지점을, 요청 맨 위에 자동 지점을 — 다시 검토할 때 출처를 읽는다", async () => {
+      CACHE.on = true;
+      script.events = message([{ type: "text", text: "{\"pass\":true}" }], { input_tokens: 20, cache_creation_input_tokens: 3000, cache_read_input_tokens: 40_000, output_tokens: 80 });
+      const r = await claudeJson("claude-sonnet-5-5", "검토해", "<draft>초안</draft>", { type: "object" }, undefined, [], "<source n=\"1\">원문</source>");
+      expect(r).toEqual({ pass: true });
+      const b = bodies()[0];
+      expect(b.messages[0].content).toEqual([
+        { type: "text", text: "<source n=\"1\">원문</source>", cache_control: { type: "ephemeral" } },
+        { type: "text", text: "<draft>초안</draft>" },
+      ]);
+      expect(b.cache_control).toEqual({ type: "ephemeral" });
+      expect(stats()["review|claude-sonnet-5-5"]).toEqual([1, 20, 3000, 40_000, 80, 1]);
+      restore();
+    });
+
+    it("줄이기: 표시를 단다(다시 읽힐 일은 없다 — 비율용, 작은 모델)", async () => {
+      CACHE.on = true;
+      script.events = message([{ type: "text", text: "줄인 글" }], { input_tokens: 5, cache_creation_input_tokens: 2000, output_tokens: 60 });
+      expect(await claudeBrief("줄여", "긴 글", 200)).toBe("줄인 글");
+      expect(bodies()[0].cache_control).toEqual({ type: "ephemeral" });
+      expect(stats()["digest|claude-haiku-5-5"]).toEqual([1, 5, 2000, 0, 60, 0]);
+      restore();
+    });
   });
 
   it("/props 는 모델 기본 창을, 설정에서 고르면 그 값을 알려준다 — 선택지에 없는 값은 무시한다", async () => {

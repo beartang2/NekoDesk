@@ -129,11 +129,13 @@ function kindOf(kind: string | undefined, body: Json): string {
 }
 
 /**
- * 호출 종류 → 캐시 표시(docs/claude-cache.md §5.4). 채팅과 하위 에이전트는 같은 앞부분으로 여러 번 부르므로 표시를 단다.
- * 나머지는 한 번만 부르는 호출이라 달지 않는다 — 지시문이 저마다 달라 읽을 것이 없고, 달면 입력이 1.25배 값이 된다.
- * 스위치(CACHE.on)가 꺼져 있으면 예전처럼 모든 호출에 같은 표시(system 5분 + 자동)를 단다
+ * 호출 종류 → 캐시 표시(docs/claude-cache.md §5.4). 채팅만 system 지점의 수명이 길다. 한 번짜리 호출도 표시는 단다 —
+ * Console 의 캐시 읽기 비율은 표시 없는 입력만큼 깎인다. 스위치(CACHE.on)가 꺼져 있으면 모든 호출이 예전 표시(system 5분 + 자동)다
  */
-const cacheModeOf = (kind: string | undefined): CacheMode => (!CACHE.on ? "loop" : kind === "chat" ? "chat" : kind === "subagent" ? "loop" : "none");
+const cacheModeOf = (kind: string | undefined): CacheMode => (CACHE.on && kind === "chat" ? "chat" : "loop");
+
+/** 따로 가는 호출(웹 검색·검토·줄이기)에 다는 표시: 맨 위 자동 지점 하나. 스위치가 꺼져 있으면 예전처럼 없다(요청 본문이 0.1.49 와 같다) */
+const autoCache = (): { cache_control?: { type: "ephemeral" } } => (CACHE.on ? { cache_control: { type: "ephemeral" } } : {});
 
 /** SDK 응답의 usage → 측정에 쓰는 네 칸. 따로 가는 한 번짜리 요청(문서 만들기 등)도 이것으로 noteCache 에 적는다 */
 export function usageOf(u: { input_tokens?: number | null; output_tokens?: number | null; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null }): MessagesUsage {
@@ -241,14 +243,14 @@ async function claudeChat(model: string, init: RequestInit, kind?: string): Prom
  * 쓴 만큼 장부에 적는다. 캐시 쓰기는 입력값의 1.25배(1시간 수명은 2배), 캐시 읽기는 모델마다 0.1배 또는 0.05배
  * (claude-models 의 cacheRead)라 그 차이를 더하고 뺀다. 모르는 모델은 보정하지 않는다(가장 비싼 값으로 치는 estimateCostUsd 그대로).
  */
-function recordUsage(model: string, u: MessagesUsage): void {
+function recordUsage(model: string, u: MessagesUsage, extraUsd = 0): void {
   const prompt = u.input + u.cacheWrite + u.cacheRead;
-  if (prompt === 0 && u.output === 0) return;
+  if (prompt === 0 && u.output === 0 && extraUsd === 0) return;
   const p = findClaudeModel(model)?.price;
   const long = p?.longThreshold !== undefined && prompt > p.longThreshold;
   const rate = p ? (long ? p.longInput ?? p.input : p.input) / 1_000_000 : 0;
   const hour = Math.min(u.cacheWrite1h ?? 0, u.cacheWrite);
-  useClaudeBudget.getState().record(model, prompt, u.output, rate * ((u.cacheWrite - hour) * 0.25 + hour - u.cacheRead * (1 - (p?.cacheRead ?? 0.1))));
+  useClaudeBudget.getState().record(model, prompt, u.output, extraUsd + rate * ((u.cacheWrite - hour) * 0.25 + hour - u.cacheRead * (1 - (p?.cacheRead ?? 0.1))));
 }
 
 /**
@@ -346,8 +348,9 @@ export async function claudeBrief(system: string, text: string, maxTokens: numbe
   if (blocked) throw new Error(blocked);
   const model = WEB_SEARCH_MODEL;
   const content = redactMessage({ role: "user", content: text }).content as string;
-  const res = await claudeClient().messages.create({ model, max_tokens: maxTokens, system, messages: [{ role: "user", content }] }, { signal });
-  useClaudeBudget.getState().record(model, res.usage.input_tokens, res.usage.output_tokens, 0);
+  // 글마다 달라 다시 읽힐 일은 없다. 표시는 Console 비율용이다 — 작은 모델이라 쓰기 값(1.25배)이 한 주에 몇 센트다
+  const res = await claudeClient().messages.create({ model, max_tokens: maxTokens, system, messages: [{ role: "user", content }], ...autoCache() }, { signal });
+  recordUsage(model, usageOf(res.usage));
   noteCache("digest", model, usageOf(res.usage));
   return res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("").trim();
 }
@@ -356,8 +359,10 @@ export async function claudeBrief(system: string, text: string, maxTokens: numbe
  * 대화와 따로 가는 하위 요청 하나를 정해진 JSON 모양(structured outputs)으로 받는다 — 뉴스를 올리기 전 검토(agent/news).
  * 대화 기록은 싣지 않는다: 부르는 쪽이 준 글 하나만 간다. 비밀·홈 경로는 다른 요청처럼 가리고, 쓴 만큼 장부에 적는다.
  * `images`(data 주소)는 글 뒤에 그림으로 붙는다 — 뉴스 그림을 구운 모습 그대로 검토하게(docs/neko-news.md §12.6).
+ * `head`: 글 앞에 따로 두는, 다시 부를 때도 안 바뀌는 재료(뉴스 검토의 출처 원문). 그 끝에 캐시 지점을 찍어, 같은 재료로 다시 부르면
+ * 그 부분을 캐시에서 읽는다(docs/claude-cache.md — 검토는 한 글에 다섯 번까지 부른다). 스위치(CACHE.on)가 켜져 있을 때만 넘긴다.
  */
-export async function claudeJson(model: string, system: string, text: string, schema: Record<string, unknown>, signal?: AbortSignal, images: string[] = []): Promise<unknown> {
+export async function claudeJson(model: string, system: string, text: string, schema: Record<string, unknown>, signal?: AbortSignal, images: string[] = [], head = ""): Promise<unknown> {
   const blocked = budgetBlockReason();
   if (blocked) throw new Error(blocked);
   const said = redactMessage({ role: "user", content: text }).content as string;
@@ -365,12 +370,13 @@ export async function claudeJson(model: string, system: string, text: string, sc
     const m = /^data:(image\/(?:png|jpeg|webp|gif));base64,(.+)$/.exec(url);
     return m ? [{ type: "image" as const, source: { type: "base64" as const, media_type: m[1] as "image/png", data: m[2] } }] : [];
   });
-  const content = pictures.length ? [{ type: "text" as const, text: said }, ...pictures] : said;
+  const kept = head ? [{ type: "text" as const, text: redactMessage({ role: "user", content: head }).content as string, cache_control: { type: "ephemeral" as const } }] : [];
+  const content = kept.length || pictures.length ? [...kept, { type: "text" as const, text: said }, ...pictures] : said;
   const res = await claudeClient().messages.create(
-    { model, max_tokens: 16000, system, messages: [{ role: "user", content }], output_config: { format: { type: "json_schema", schema } } },
+    { model, max_tokens: 16000, system, messages: [{ role: "user", content }], output_config: { format: { type: "json_schema", schema } }, ...autoCache() },
     { signal },
   );
-  useClaudeBudget.getState().record(model, res.usage.input_tokens, res.usage.output_tokens, 0);
+  recordUsage(model, usageOf(res.usage));
   noteCache("review", model, usageOf(res.usage));
   if (res.stop_reason === "refusal") throw new Error("검토 요청이 거절됐다.");
   const out = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
@@ -436,6 +442,8 @@ export async function claudeWebSearch(query: string, today: string): Promise<Nat
   if (!q) throw new Error("검색어가 비어 있어.");
 
   const out: NativeSearchResult = { answer: "", sources: [], searches: 0, input_tokens: 0, output_tokens: 0, errors: [] };
+  // 캐시로 쓰고 읽은 몫(out 의 input_tokens 는 캐시 안 된 입력만이다)
+  const cached = { write: 0, read: 0 };
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: q }];
   for (let i = 0; i < MAX_CONTINUATIONS; i++) {
     let res: Anthropic.Message;
@@ -446,6 +454,9 @@ export async function claudeWebSearch(query: string, today: string): Promise<Nat
         system: searchSystem(today.slice(0, 60)),
         messages,
         tools: [{ type: "web_search_20250305", name: "web_search", max_uses: MAX_SEARCHES }],
+        // 검색은 요청 하나 안에서 서버가 여러 번 찾고 읽는다. 요청이 캐시를 쓰면 서버가 검색 결과 뒤에 지점을 넣어, 다음 걸음과
+        // 이어 보내는 요청(pause_turn)이 앞서 읽은 결과를 캐시에서 읽는다. 표시가 없으면 걸음마다 결과를 제값으로 다시 읽는다
+        ...autoCache(),
       });
     } catch (e) {
       const status = e instanceof Anthropic.APIError && e.status ? e.status : 0;
@@ -455,13 +466,16 @@ export async function claudeWebSearch(query: string, today: string): Promise<Nat
       out.errors.push(msg);
       break;
     }
+    cached.write += res.usage.cache_creation_input_tokens ?? 0;
+    cached.read += res.usage.cache_read_input_tokens ?? 0;
     if (!absorbSearch(res as unknown as Json, out)) break;
     // 멈춘 턴은 받은 그대로 돌려보내야 이어진다(검색 결과의 암호화 본문 포함).
     messages.push({ role: "assistant", content: res.content });
   }
   // 실패로 끝났어도 쓴 건 쓴 것이다. 장부부터 적는다.
-  useClaudeBudget.getState().record(model, out.input_tokens, out.output_tokens, out.searches * WEB_SEARCH_USD);
-  noteCache("search", model, usageOf(out));
+  const used: MessagesUsage = { input: out.input_tokens, cacheWrite: cached.write, cacheRead: cached.read, output: out.output_tokens };
+  recordUsage(model, used, out.searches * WEB_SEARCH_USD);
+  noteCache("search", model, used);
   if (out.sources.length === 0 && out.errors.length > 0) throw new Error(`Claude 웹 검색 실패: ${out.errors.join(", ")}`);
   return out;
 }

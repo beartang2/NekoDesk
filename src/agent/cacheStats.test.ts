@@ -42,7 +42,7 @@ describe("noteCache", () => {
     localStorage.setItem(KEY, JSON.stringify({ "2026-12-05": { "plain|m": [3, 9, 0, 0, 3] } }));
     noteCache("plain", "m", u(1, 0, 5, 1), at(5));
     expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual({ "2026-12-05": { "plain|m": [4, 10, 0, 5, 4, 1] } });
-    expect(cacheReport(1, at(5))).toContain("plain\tm\t4\t10\t0\t5\t4\t33%\t25%");
+    expect(cacheReport(1, at(5))).toContain("plain\tm\t4\t10\t0\t5\t4\t33%\t25%\t33%");
   });
 });
 
@@ -101,7 +101,7 @@ describe("chatShape", () => {
 });
 
 describe("cacheReport", () => {
-  it("최근 며칠의 표: 큰 것부터, 합계와 채팅 합계, 날짜별 읽기 비율 — 숫자와 이름뿐이다", () => {
+  it("최근 며칠의 표: 큰 것부터, 합계와 채팅 합계, 날짜별 읽기 비율 — 숫자와 이름뿐이다. 끝 칸은 Console 과 같은 식(읽기 ÷ (읽기 + 캐시 안 됨), 쓰기는 분모 밖)", () => {
     noteCache("chat.first.head.1h", "claude-sonnet-5-5", u(100, 9000, 900, 300), at(4));
     noteCache("chat.loop.ap.5m", "claude-sonnet-5-5", u(50, 500, 9450, 100), at(5));
     noteCache("tool:walk_report", "claude-sonnet-5-5", u(2000, 0, 0, 200), at(5));
@@ -109,12 +109,12 @@ describe("cacheReport", () => {
     const lines = cacheReport(7, at(5)).split("\n");
     expect(lines[0]).toBe("NekoDesk Claude 캐시 (2026-11-29 ~ 2026-12-05, 이 기기)");
     expect(lines.slice(2, 5)).toEqual([
-      "chat.first.head.1h\tclaude-sonnet-5-5\t1\t100\t9000\t900\t300\t9%\t100%",
-      "chat.loop.ap.5m\tclaude-sonnet-5-5\t1\t50\t500\t9450\t100\t95%\t100%",
-      "tool:walk_report\tclaude-sonnet-5-5\t1\t2000\t0\t0\t200\t0%\t0%",
+      "chat.first.head.1h\tclaude-sonnet-5-5\t1\t100\t9000\t900\t300\t9%\t100%\t90%",
+      "chat.loop.ap.5m\tclaude-sonnet-5-5\t1\t50\t500\t9450\t100\t95%\t100%\t99%",
+      "tool:walk_report\tclaude-sonnet-5-5\t1\t2000\t0\t0\t200\t0%\t0%\t0%",
     ]);
-    expect(lines[5]).toBe("합계\t\t3\t2150\t9500\t10350\t600\t47%\t67%");
-    expect(lines[6]).toBe("채팅 합계\t\t2\t150\t9500\t10350\t400\t52%\t100%");
+    expect(lines[5]).toBe("합계\t\t3\t2150\t9500\t10350\t600\t47%\t67%\t83%");
+    expect(lines[6]).toBe("채팅 합계\t\t2\t150\t9500\t10350\t400\t52%\t100%\t99%");
     expect(lines[7]).toBe("날짜별 읽기 비율(횟수): 12-04 9%(1), 12-05 79%(2)");
   });
 

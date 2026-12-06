@@ -6,6 +6,7 @@ import { chatShape, resetChatShapes } from "./cacheStats";
 import { AgentContext, historyBudget, prefixContent, questionWithContext } from "./agent-context";
 import { estimateMessagesTokens } from "./token-estimate";
 import { buildHistory, parseMeta, serializeMeta, type ChatMessage } from "../hooks/useAgentLoop";
+import { articleOf, reviewInput, reviewParts, type ReadPages } from "./news";
 import type { AgentStep, LlmMessage } from "./types";
 
 /**
@@ -127,13 +128,9 @@ describe("캐시 표시", () => {
     expect(marks(request(body(), "loop"))).toEqual(["5m", "5m"]);
   });
 
-  it("한 번만 부르는 호출엔 캐시 표시가 없다 — 그 밖의 본문은 같다", () => {
-    const none = request(body(), "none");
-    expect(JSON.stringify(none)).not.toContain("cache_control");
-    const { cache_control: _top, system, ...rest } = request(body(), "loop");
-    const { system: plainSystem, ...plain } = none;
-    expect(plain).toEqual(rest);
-    expect((plainSystem as Json[])[0].text).toBe((system as Json[])[0].text);
+  it("표시 없는 요청은 없다 — 한 번만 부르는 호출도 system 지점과 자동 지점을 단다(Console 비율은 표시 없는 입력만큼 깎인다)", () => {
+    const once = toMessagesRequest({ messages: [{ role: "system", content: "산책 일지 지시" }, { role: "user", content: "재료" }], tools: [TOOLS[0]] }, "claude-sonnet-5-5", NAMES, "loop");
+    expect(marks(once)).toEqual(["5m", "5m"]);
   });
 });
 
@@ -194,8 +191,8 @@ describe("질문을 넘어가도 앞쪽이 그대로다(§5.1 의 (가))", () =>
     const req = request(new AgentContext([], parts, true, 64_000, true).toMessages());
     const content = (req.messages as Wire[])[0].content;
     expect(content.map((x) => [x.type, Boolean(x.cache_control)])).toEqual([["text", false], ["image", true], ["text", false]]);
-    // 한 번짜리 호출로 나가면 표시는 버려진다
-    expect(JSON.stringify(request(new AgentContext([], parts, true, 64_000, true).toMessages(), "none"))).not.toContain("cache_control");
+    // 채팅이 아닌 호출로 나가면 질문 끝 지점은 안 찍힌다(system·자동 지점만)
+    expect(marks(request(new AgentContext([], parts, true, 64_000, true).toMessages(), "loop"))).toEqual(["5m", "5m"]);
   });
 });
 
@@ -328,5 +325,27 @@ describe("PDF 첨부(docs/neko-office-docs.md §1.3)", () => {
       expect(through.every((m, i) => m === (plain as never[])[i])).toBe(true);
       expect(JSON.stringify(request(through as never))).toBe(JSON.stringify(request(plain)));
     }
+  });
+});
+
+describe("뉴스 검토의 재료 순서(docs/claude-cache.md §5.4)", () => {
+  const A = "https://a.example.com/1";
+  const B = "https://b.example.org/2";
+  const pages: ReadPages = new Map([A, B].map((url, i) => [url.replace(/^https:\/\//, ""), { url, title: `출처 ${i}`, content: `원문 ${i} ${"바".repeat(50)}` }]));
+  const article = (body: string) => articleOf({ title: "기사 제목", summary: "요약 문장", body, sources: [A, B].map((url) => ({ title: "출처", url })) });
+
+  it("둘로 나눈 것은 지금 재료와 글자가 같다 — 출처만 앞으로 간다", () => {
+    const whole = reviewInput(article("처음 쓴 본문"), pages);
+    const { sources, draft } = reviewParts(article("처음 쓴 본문"), pages);
+    expect(draft.startsWith("<draft>") && draft.endsWith("</draft>")).toBe(true);
+    expect(sources.startsWith('<source n="1"') && sources.endsWith("</source>")).toBe(true);
+    expect(`${draft}\n\n${sources}`).toBe(whole);
+  });
+
+  it("초안을 고쳐 다시 검토해도 출처 쪽은 글자가 같다 — 그 끝의 지점까지 캐시에서 읽는다", () => {
+    const first = reviewParts(article("처음 쓴 본문"), pages);
+    const second = reviewParts(article("검토를 받고 고친 본문"), pages);
+    expect(second.sources).toBe(first.sources);
+    expect(second.draft).not.toBe(first.draft);
   });
 });
