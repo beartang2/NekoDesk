@@ -1,9 +1,11 @@
 // ── LLM ──────────────────────────────────────────────────────────────────────
 
 export type ContentPart =
-  | { type: "text"; text: string; cachePoint?: true }
+  | { type: "text"; text: string; cachePoint?: true; doc?: { hash: string; kind: string; parts: number } }
   | { type: "image_url"; image_url: { url: string }; cachePoint?: true };
 // cachePoint: Claude 채팅에서 이 조각 끝에 캐시 지점을 찍는다(agent-context questionWithContext, claude-messages). 다른 길에서는 안 붙는다
+// doc: 이 글 조각이 첨부 문서를 바꾼 글이라는 표시(docs/neko-office-docs.md). Claude 프로필에서만 단다 — PDF 이고 이 기기에 원본이 있으면
+//   전송 계층이 글 대신 문서 블록으로 보낸다(llm-transport withPdfBlocks). 그 밖에는 text 그대로 간다
 
 export interface LlmMessage {
   role: "system" | "user" | "assistant" | "tool";

@@ -133,9 +133,39 @@ function kindOf(kind: string | undefined, body: Json): string {
  */
 const cacheModeOf = (kind: string | undefined): CacheMode => (!CACHE.on ? "loop" : kind === "chat" ? "chat" : kind === "subagent" ? "loop" : "none");
 
-/** SDK 응답의 usage → 측정에 쓰는 네 칸 */
-function usageOf(u: { input_tokens?: number | null; output_tokens?: number | null; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null }): MessagesUsage {
+/** SDK 응답의 usage → 측정에 쓰는 네 칸. 따로 가는 한 번짜리 요청(문서 만들기 등)도 이것으로 noteCache 에 적는다 */
+export function usageOf(u: { input_tokens?: number | null; output_tokens?: number | null; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null }): MessagesUsage {
   return { input: u.input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0, output: u.output_tokens ?? 0 };
+}
+
+/** 원본 그대로 보내는 PDF 의 쪽수 상한(docs/neko-office-docs.md §1.4). 넘으면 바꾼 글로 보낸다 */
+export const PDF_MAX_PARTS = 100;
+
+/**
+ * PDF 첨부를 문서 블록으로 보낼 채비(docs/neko-office-docs.md §1.3): `doc` 표시가 달린 글 조각 가운데 PDF 이고 쪽수가 상한 안이며
+ * 이 기기에 원본이 있는 것(`load` 가 base64 를 준다)에 원본을 실어 둔다 — claude-messages 가 그 조각을 [자료 표시 글, 문서 블록]으로 바꾼다.
+ * 원본이 없으면(`load` 가 던진다 — 다른 기기에서 온 대화, 정리된 파일) 그 조각의 글 그대로 간다. 같은 문서는 한 요청에서 한 번만 읽는다.
+ * 대화 기록의 같은 조각도 같은 블록이 되므로 다음 요청이 캐시에서 읽는다(원본이 사라지면 그 자리부터 한 번 다시 쓴다).
+ */
+export async function withPdfBlocks(messages: Json[], load: (hash: string) => Promise<string>, note: string): Promise<Json[]> {
+  const loaded = new Map<string, Promise<string | null>>();
+  const read = (hash: string) => {
+    if (!loaded.has(hash)) loaded.set(hash, load(hash).then((d) => d || null, () => null));
+    return loaded.get(hash)!;
+  };
+  return Promise.all(messages.map(async (m) => {
+    if (!Array.isArray(m.content)) return m;
+    let changed = false;
+    const content = await Promise.all((m.content as Json[]).map(async (p) => {
+      const doc = p?.type === "text" ? (p.doc as { hash?: unknown; kind?: unknown; parts?: unknown } | undefined) : undefined;
+      if (!doc || doc.kind !== "pdf" || typeof doc.hash !== "string" || !(Number(doc.parts) <= PDF_MAX_PARTS)) return p;
+      const data = await read(doc.hash);
+      if (!data) return p;
+      changed = true;
+      return { ...p, pdf: { data, note } };
+    }));
+    return changed ? { ...m, content } : m;
+  }));
 }
 
 async function claudeChat(model: string, init: RequestInit, kind?: string): Promise<Response> {
