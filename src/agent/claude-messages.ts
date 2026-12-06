@@ -39,13 +39,15 @@ function imageBlock(url: string): Block {
     : { type: "image", source: { type: "url", url } };
 }
 
-function contentBlocks(content: unknown): Block[] {
+/** `mark`: 조각이 캐시 지점 표시(cachePoint)를 달고 있으면 그 블록에 붙일 cache_control. 없으면 표시를 무시한다 */
+function contentBlocks(content: unknown, mark?: Json): Block[] {
   if (typeof content === "string") return content ? [{ type: "text", text: content }] : [];
   if (!Array.isArray(content)) return [];
   return content.flatMap((p: Json): Block[] => {
-    if (p?.type === "text" && typeof p.text === "string" && p.text) return [{ type: "text", text: p.text }];
+    const point = mark && p?.cachePoint === true ? { cache_control: mark } : {};
+    if (p?.type === "text" && typeof p.text === "string" && p.text) return [{ type: "text", text: p.text, ...point }];
     const url = (p?.image_url as { url?: unknown } | undefined)?.url;
-    if (p?.type === "image_url" && typeof url === "string") return [imageBlock(url)];
+    if (p?.type === "image_url" && typeof url === "string") return [{ ...imageBlock(url), ...point }];
     return [];
   });
 }
@@ -60,8 +62,12 @@ function textOf(content: unknown): string {
  * 캐시 표시를 정하는 곳(docs/claude-cache.md). 값을 바꾸면 예전 동작으로 돌아간다.
  * - systemTtl: 채팅의 system·도구 지점 수명. 5분 넘게 쉬고 온 요청이 system·도구(7~9천 토큰)를 다시 쓰지 않게 1시간으로 둔다 —
  *   쓸 때 값이 1.25배 대신 2배지만 읽으면 수명이 값없이 새로 시작한다. "5m" 이면 예전과 같다.
+ * - questionMark: 이번 질문의 끝에 지점을 하나 더 찍고, 요청마다 바뀌는 재료(시각·기억)를 질문 앞이 아니라 뒤에 따로 붙인다
+ *   (agent-context questionWithContext). 다음 질문의 첫 요청이 "지난 대화 + 앞 질문"까지 읽는다 — 끄면 재료가 예전처럼 질문 앞에
+ *   한 글로 붙고 지점도 없다(다음 질문에서 그 글자가 바뀌어 지난 대화를 통째로 다시 쓴다).
+ * - questionTtl: 그 지점의 수명. 5~60분 쉬었다 묻는 일이 잦으면 "1h" 가 싸다(§5.3 의 C — 측정을 보고 정한다).
  */
-export const CACHE: { systemTtl: "5m" | "1h" } = { systemTtl: "1h" };
+export const CACHE: { systemTtl: "5m" | "1h"; questionMark: boolean; questionTtl: "5m" | "1h" } = { systemTtl: "1h", questionMark: true, questionTtl: "5m" };
 
 /**
  * 요청의 캐시 표시.
@@ -77,6 +83,9 @@ export type CacheMode = "chat" | "loop" | "none";
  */
 export function toMessagesRequest(body: Json, model: string, names: Map<string, string> = new Map(), cache: CacheMode = "loop"): Json {
   const rename = (n: string) => names.get(n) ?? n;
+  // 질문 끝 지점은 채팅에만(§5.1 의 (가)). 지점은 system·질문 끝·자동, 셋이다(한도 4)
+  const questionMark: Json | undefined =
+    cache === "chat" && CACHE.questionMark ? (CACHE.questionTtl === "1h" ? { type: "ephemeral", ttl: "1h" } : { type: "ephemeral" }) : undefined;
   const system: string[] = [];
   const messages: { role: "user" | "assistant"; content: Block[] }[] = [];
   // 같은 역할이 이어지면 한 메시지로 합친다. 툴 결과와 그 뒤에 붙는 사용자 말(끼어든 말·그림
@@ -94,7 +103,7 @@ export function toMessagesRequest(body: Json, model: string, names: Map<string, 
         system.push(textOf(m.content));
         break;
       case "user":
-        push("user", contentBlocks(m.content));
+        push("user", contentBlocks(m.content, questionMark));
         break;
       case "assistant": {
         // 이번 요청 안에서 Claude 가 돌려준 블록은 한 글자도 안 바꾸고 다시 보낸다 — 생각 블록의

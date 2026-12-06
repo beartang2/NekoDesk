@@ -1,8 +1,9 @@
 // ── LLM ──────────────────────────────────────────────────────────────────────
 
 export type ContentPart =
-  | { type: "text"; text: string }
-  | { type: "image_url"; image_url: { url: string } };
+  | { type: "text"; text: string; cachePoint?: true }
+  | { type: "image_url"; image_url: { url: string }; cachePoint?: true };
+// cachePoint: Claude 채팅에서 이 조각 끝에 캐시 지점을 찍는다(agent-context questionWithContext, claude-messages). 다른 길에서는 안 붙는다
 
 export interface LlmMessage {
   role: "system" | "user" | "assistant" | "tool";
@@ -75,6 +76,7 @@ export type ToolName =
   | "todo.reopen"
   | "schedule.list"
   | "schedule.add"
+  | "schedule.edit"
   | "schedule.delete"
   | "code.exec"
   | "web.search"

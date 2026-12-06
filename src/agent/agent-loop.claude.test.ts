@@ -92,7 +92,8 @@ describe("Claude 프로필 루프", () => {
     }
     const prefixed = sent[5].filter((m) => String(typeof m.content === "string" ? m.content : JSON.stringify(m.content)).includes("[현재 날짜/시각"));
     expect(prefixed).toHaveLength(1);
-    expect(prefixed[0]).toMatchObject({ role: "user", content: "[현재 날짜/시각: 고정]\n\n해줘" });
+    // 질문 조각이 먼저(끝에 캐시 지점 표시), 요청마다 바뀌는 재료는 그 뒤에 따로 — 질문 조각이 다음 질문의 대화 기록과 글자가 같다
+    expect(prefixed[0]).toMatchObject({ role: "user", content: [{ type: "text", text: "해줘", cachePoint: true }, { type: "text", text: "\n\n[현재 날짜/시각: 고정]" }] });
     expect(sent[5].some((m) => m.role === "tool" && String(m.content).includes("[계획]"))).toBe(true);
   });
 

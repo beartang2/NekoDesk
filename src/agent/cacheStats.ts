@@ -99,7 +99,8 @@ export function chatShape(body: Json, now = Date.now()): string {
   const messages = (Array.isArray(body.messages) ? body.messages : []) as { role?: string; content?: unknown }[];
   const blocksOf = (m: { content?: unknown }) => (Array.isArray(m.content) ? (m.content as Json[]) : []);
   const isResult = (m: { content?: unknown }) => blocksOf(m).some((b) => b?.type === "tool_result");
-  const blocks = messages.flatMap((m) => blocksOf(m).map((b) => hash(`${m.role}\n${JSON.stringify(b)}`)));
+  // 캐시 지점 표시는 내용이 아니다 — 같은 블록이 다음 요청에서 표시 없이 와도 같은 블록으로 본다
+  const blocks = messages.flatMap((m) => blocksOf(m).map((b) => hash(`${m.role}\n${JSON.stringify({ ...b, cache_control: undefined })}`)));
   const print: Print = { at: now, tools: hash(`${String(body.model)}\n${JSON.stringify(body.tools ?? [])}`), sys: hash(JSON.stringify(body.system ?? "")), blocks };
   const last = messages[messages.length - 1];
   const place = last && isResult(last) ? "loop" : "first";

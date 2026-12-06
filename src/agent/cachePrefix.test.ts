@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 import { CACHE, toMessagesRequest, type CacheMode } from "./claude-messages";
-import { AgentContext } from "./agent-context";
+import { AgentContext, prefixContent, questionWithContext } from "./agent-context";
 import { buildHistory, parseMeta, serializeMeta, type ChatMessage } from "../hooks/useAgentLoop";
 import type { AgentStep, LlmMessage } from "./types";
 
@@ -21,8 +21,8 @@ const TOOLS = ["todo.list", "web.search", "skill.read"].map((name) => ({
 const NAMES = new Map(TOOLS.map((t) => [t.function.name, t.function.name.replace(".", "_")]));
 
 const request = (messages: LlmMessage[], cache: CacheMode = "chat") => toMessagesRequest({ messages: [SYSTEM, ...messages], tools: TOOLS }, "claude-sonnet-5-5", NAMES, cache);
-/** 메시지를 블록 줄로 편다 — 같은 역할이 이어져 한 메시지로 합쳐져도 블록 단위로 견준다(캐시도 블록 단위다) */
-const blocks = (req: Json) => (req.messages as Wire[]).flatMap((m) => m.content.map((b) => `${m.role}:${JSON.stringify(b)}`));
+/** 메시지를 블록 줄로 편다 — 같은 역할이 이어져 한 메시지로 합쳐져도 블록 단위로 견준다(캐시도 블록 단위다). 캐시 지점 표시는 내용이 아니라 뺀다 */
+const blocks = (req: Json) => (req.messages as Wire[]).flatMap((m) => m.content.map((b) => `${m.role}:${JSON.stringify({ ...b, cache_control: undefined })}`));
 /** 요청에 찍힌 캐시 지점의 수명들(차례대로: 도구 → system → 메시지 → 맨 위 자동) */
 function marks(req: Json): string[] {
   const out: string[] = [];
@@ -55,6 +55,8 @@ const conversation = (): ChatMessage[] => [
 
 afterEach(() => {
   CACHE.systemTtl = "1h";
+  CACHE.questionMark = true;
+  CACHE.questionTtl = "5m";
 });
 
 describe("요청 조립은 결정적이다", () => {
@@ -76,7 +78,7 @@ describe("요청 조립은 결정적이다", () => {
 
 describe("도구 고리는 덧붙이기만 한다", () => {
   it("요청 k 의 블록이 요청 k+1 의 접두다 — Claude 가 돌려준 블록(생각 포함)도 그대로", () => {
-    const ctx = new AgentContext(buildHistory(conversation()), "[지금] 12시\n\n셋째 질문", true, 64_000, true);
+    const ctx = new AgentContext(buildHistory(conversation()), questionWithContext("셋째 질문", "[지금] 12시\n\n"), true, 64_000, true);
     const sent = [blocks(request(ctx.toMessages()))];
     for (let i = 1; i <= 4; i++) {
       ctx.addTurn(turn(i, i % 2 ? "web.search" : "skill.read", `결과 ${i} ${"다".repeat(500)}`));
@@ -97,6 +99,11 @@ describe("캐시 표시", () => {
   it("채팅: system·도구 지점은 1시간, 대화 끝의 자동 지점은 5분 — 긴 수명이 앞이고 4개를 넘지 않는다", () => {
     const req = request(body(), "chat");
     expect(marks(req)).toEqual(["1h", "5m"]);
+    // 질문 끝 지점까지 셋(§5.1 의 (가)). 수명을 1시간으로 올려도 순서가 맞다
+    const asked = () => request(new AgentContext(buildHistory(conversation()), questionWithContext("셋째 질문", "[지금] 12시"), true, 64_000, true).toMessages(), "chat");
+    expect(marks(asked())).toEqual(["1h", "5m", "5m"]);
+    CACHE.questionTtl = "1h";
+    expect(marks(asked())).toEqual(["1h", "1h", "5m"]);
     expect((req.system as Json[])[0].cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
     expect(req.cache_control).toEqual({ type: "ephemeral" });
   });
@@ -118,5 +125,99 @@ describe("캐시 표시", () => {
     const { system: plainSystem, ...plain } = none;
     expect(plain).toEqual(rest);
     expect((plainSystem as Json[])[0].text).toBe((system as Json[])[0].text);
+  });
+});
+
+describe("질문을 넘어가도 앞쪽이 그대로다(§5.1 의 (가))", () => {
+  /** 질문 하나를 끝낸 뒤의 대화: 그 질문과, 도구를 쓴 답이 저장된 꼴로 덧붙는다 */
+  const answered = (before: ChatMessage[], id: string, question: string): ChatMessage[] => [
+    ...before,
+    { id: `u${id}`, role: "user", content: question, time: "" },
+    { id: `a${id}`, role: "assistant", content: `${question}의 답`, time: "", steps: parseMeta(serializeMeta({ steps: [step(1, "web.search", `검색 ${"라".repeat(3000)}`)] })).steps },
+  ];
+  /** 그 질문의 마지막 요청(도구 고리를 돈 뒤)과 다음 질문의 첫 요청 */
+  function across(ask: (q: string, context: string) => ReturnType<typeof questionWithContext> | string) {
+    const before = conversation();
+    const ctx = new AgentContext(buildHistory(before), ask("셋째 질문", "[지금] 12시\n[예전에 기억해둔 것 — 참고만 해]\n기억 하나\n\n"), true, 64_000, true);
+    ctx.addTurn(turn(1, "web.search", `검색 ${"라".repeat(3000)}`));
+    const last = request(ctx.toMessages());
+    const next = request(new AgentContext(buildHistory(answered(before, "3", "셋째 질문")), ask("넷째 질문", "[지금] 12시 20분\n\n"), true, 64_000, true).toMessages());
+    return { last, next };
+  }
+  const common = (a: string[], b: string[]) => {
+    let i = 0;
+    while (i < a.length && i < b.length && a[i] === b[i]) i++;
+    return i;
+  };
+
+  it("앞 질문의 질문 블록까지 글자가 같고, 그 블록에 지점이 찍혀 있다 — 다음 질문이 거기까지 읽는다", () => {
+    const { last, next } = across((q, c) => questionWithContext(q, c));
+    expect(JSON.stringify(next.system)).toBe(JSON.stringify(last.system));
+    expect(JSON.stringify(next.tools)).toBe(JSON.stringify(last.tools));
+    const a = blocks(last);
+    const b = blocks(next);
+    const question = a.indexOf(`user:${JSON.stringify({ type: "text", text: "셋째 질문" })}`);
+    expect(question).toBeGreaterThan(0);
+    expect(common(a, b)).toBe(question + 1);
+    // 그 블록이 앞 요청에서 지점을 찍은 자리다. 다음 요청에서는 같은 글자가 표시 없이 온다
+    const marked = (last.messages as Wire[]).flatMap((m) => m.content).filter((x) => x.cache_control);
+    expect(marked).toEqual([{ type: "text", text: "셋째 질문", cache_control: { type: "ephemeral" } }]);
+    // 다음 질문의 지점에서 20칸 안에 앞 질문의 지점이 있다(도구 호출 묶음·결과 묶음은 한 칸으로 센다 — 여기서는 더 넉넉하게 블록 수로 본다)
+    const nextMark = b.indexOf(`user:${JSON.stringify({ type: "text", text: "넷째 질문" })}`);
+    expect(nextMark - question).toBeLessThan(20);
+    // 요청마다 바뀌는 재료는 질문 뒤에 있고, 글은 그대로다
+    expect(b[nextMark + 1]).toBe(`user:${JSON.stringify({ type: "text", text: "\n\n[지금] 12시 20분" })}`);
+    expect(a[question + 1]).toBe(`user:${JSON.stringify({ type: "text", text: "\n\n[지금] 12시\n[예전에 기억해둔 것 — 참고만 해]\n기억 하나" })}`);
+  });
+
+  it("끄면(CACHE.questionMark = false) 예전 꼴이다: 재료가 질문 앞에 한 글로 붙고 지점이 없어, 앞 질문에서부터 갈린다", () => {
+    CACHE.questionMark = false;
+    const { last, next } = across((q, c) => prefixContent(q, c) as string);
+    expect(marks(last)).toEqual(["1h", "5m"]);
+    const a = blocks(last);
+    const question = a.findIndex((x) => x.includes("셋째 질문"));
+    expect(a[question]).toContain("[지금] 12시\\n[예전에 기억해둔 것");
+    expect(common(a, blocks(next))).toBe(question);
+  });
+
+  it("사진이 붙은 질문: 지점은 질문의 마지막 조각(사진)에, 재료는 그 뒤에", () => {
+    const parts = questionWithContext([{ type: "text", text: "이 사진 뭐야" }, { type: "image_url", image_url: { url: "data:image/png;base64,AAAA" } }], "[지금] 12시\n\n");
+    const req = request(new AgentContext([], parts, true, 64_000, true).toMessages());
+    const content = (req.messages as Wire[])[0].content;
+    expect(content.map((x) => [x.type, Boolean(x.cache_control)])).toEqual([["text", false], ["image", true], ["text", false]]);
+    // 한 번짜리 호출로 나가면 표시는 버려진다
+    expect(JSON.stringify(request(new AgentContext([], parts, true, 64_000, true).toMessages(), "none"))).not.toContain("cache_control");
+  });
+});
+
+describe("대화 기록 창의 시작은 줄일 때만 바뀐다", () => {
+  const say = (i: number): LlmMessage => ({ role: i % 2 ? "assistant" : "user", content: `${i}번째 말 ${"마".repeat(600)}` });
+  // 창 4만 → 대화 예산 2만 토큰. 말 하나가 6백 토큰쯤이라 서른 몇 개가 들어간다
+  const window = (count: number, context = 40_000) =>
+    new AgentContext(Array.from({ length: count }, (_, i) => say(i)), "이번 질문", true, context, true).toMessages().slice(0, -1);
+
+  it("대화가 자라도 창의 첫 말이 그대로다가, 넘칠 때 한 번에 옮긴다 — 질문마다 밀리지 않는다", () => {
+    const starts: string[] = [];
+    for (let count = 2; count <= 160; count += 2) starts.push(String(window(count)[0]?.content).slice(0, 8));
+    const moved = starts.filter((s, i) => i > 0 && s !== starts[i - 1]).length;
+    expect(new Set(starts).size).toBeGreaterThan(2); // 넘쳐서 줄이긴 했다
+    expect(moved).toBeLessThanOrEqual(starts.length / 6); // 질문마다는 아니다(예전에는 넘친 뒤로 질문마다 밀렸다)
+    for (let i = 1; i < starts.length; i++) expect(Number.parseInt(starts[i]) >= Number.parseInt(starts[i - 1])).toBe(true); // 뒤로 돌아가지 않는다
+  });
+
+  it("창은 사용자 말에서 시작하고, 이어진 두 요청의 창은 한쪽이 다른 쪽의 접두이거나(안 옮김) 새로 시작한 것이다", () => {
+    let prev = window(30);
+    for (let count = 32; count <= 160; count += 2) {
+      const cur = window(count);
+      expect(cur[0].role).toBe("user");
+      const kept = JSON.stringify(cur.slice(0, prev.length)) === JSON.stringify(prev);
+      const restarted = cur[0].content !== prev[0].content;
+      expect(kept || restarted).toBe(true);
+      prev = cur;
+    }
+  });
+
+  it("예산 안이면 전부 싣는다", () => {
+    expect(window(6, 64_000)).toHaveLength(6);
   });
 });
