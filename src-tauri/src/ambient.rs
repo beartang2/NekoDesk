@@ -205,9 +205,7 @@ pub(crate) mod macos {
     #[link(name = "ApplicationServices", kind = "framework")]
     extern "C" {
         fn AXIsProcessTrusted() -> bool;
-        fn AXUIElementCreateSystemWide() -> CFTypeRef;
         fn AXUIElementCopyAttributeValue(el: CFTypeRef, attr: CFTypeRef, out: *mut CFTypeRef) -> i32;
-        fn AXUIElementSetMessagingTimeout(el: CFTypeRef, seconds: f32) -> i32;
     }
     #[link(name = "CoreFoundation", kind = "framework")]
     extern "C" {
@@ -237,21 +235,12 @@ pub(crate) mod macos {
         if !AXIsProcessTrusted() {
             return None;
         }
-        let system = AXUIElementCreateSystemWide();
-        if system.is_null() {
-            return None;
-        }
-        // 기본 제한은 6초다. 응답 없는 앱에 물으면 그만큼 굳는다
-        AXUIElementSetMessagingTimeout(system, 0.25);
-        let mut focused: CFTypeRef = std::ptr::null();
-        let ok = AXUIElementCopyAttributeValue(system, ns_string(c"AXFocusedUIElement") as CFTypeRef, &mut focused);
-        CFRelease(system);
-        if ok == AX_NO_VALUE {
-            return Some(None);
-        }
-        if ok != 0 || focused.is_null() {
-            return None;
-        }
+        // 이 앱에 포커스가 있으면 묻지 않는다(crate::quick::macos::focused_element — 이 앱에 물으면 크래시)
+        let focused = match crate::quick::macos::focused_element() {
+            Ok(f) => f,
+            Err(AX_NO_VALUE) => return Some(None),
+            Err(_) => return None,
+        };
         let mut role: CFTypeRef = std::ptr::null();
         let ok = AXUIElementCopyAttributeValue(focused, ns_string(c"AXRole") as CFTypeRef, &mut role);
         CFRelease(focused);
