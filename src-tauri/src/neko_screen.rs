@@ -725,7 +725,7 @@ fn watch_front(app: &AppHandle) {
     if !STATE.lock().is_ok_and(|st| st.user_hidden) {
         return;
     }
-    let Ok((_, own)) = on_main(app, || unsafe { crate::ambient::macos::frontmost() }) else { return };
+    let Ok((_, own, _)) = on_main(app, || unsafe { crate::ambient::macos::frontmost() }) else { return };
     let was = STATE.lock().ok().and_then(|mut st| st.front_own.replace(own));
     if own && was == Some(false) {
         unhide(app);
