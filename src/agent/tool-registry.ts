@@ -23,7 +23,7 @@ import { sendNews, summarizeList, summarizePublish } from "./news";
 import { FIGURE_GATE, drawFigure, figuresOn, summarizeFigure } from "./newsFigures";
 import { FIGURE } from "../lib/newsFigure";
 import { dayWithRel, nowInZone, timeZone } from "../lib/time";
-import { appleLineTail, withAppleEvents } from "../lib/appleCal";
+import { APPLE_DATA_NOTE, appleLineTail, withAppleEvents } from "../lib/appleCal";
 import { selfStateText } from "../neko/selfState";
 import { FRAME_COLORS, framePicture, sameName } from "../neko/pictureGift";
 import { listWalkLog, walkLogText } from "../neko/walkLog";
@@ -77,8 +77,9 @@ function summarizeTodos(todos: Todo[], max: number): string {
 
 function summarizeEvents(events: ScheduleEvent[], max: number): string {
   if (events.length === 0) return "일정 없음";
-  // 애플 캘린더 일정(연결했을 때)은 id 대신 [캘린더]·메모(300자) — 고치기·지우기는 2단계
-  return clipList(events, max, (e) => `- ${e.title} (${e.start_at}${e.end_at ? ` ~ ${e.end_at}` : ""})${e.id < 0 ? appleLineTail(e) : idCell(e.id)}`);
+  // 애플 캘린더 일정(연결했을 때)은 id 대신 [캘린더]·메모(300자) — 고치기·지우기는 2단계. 섞였으면 그 글이 자료라는 줄을 앞에
+  const list = clipList(events, max, (e) => `- ${e.title} (${e.start_at}${e.end_at ? ` ~ ${e.end_at}` : ""})${e.id < 0 ? appleLineTail(e) : idCell(e.id)}`);
+  return events.some((e) => e.id < 0) ? `${APPLE_DATA_NOTE}\n${list}` : list;
 }
 
 function summarizeSearch(results: SearchResult[]): string {
