@@ -119,6 +119,8 @@ export type ToolName =
   | "walk.log"
   /** 네 지식 노트 읽기(agent/knowledge-notes — docs/neko-knowledge.md §9) */
   | "neko.know"
+  /** 대화에 붙은 문서의 글에서 범위(쪽·시트·슬라이드·문단)만 읽기(agent/doc-read — docs/neko-office-docs.md §1.5) */
+  | "doc.read"
   /** 루프가 직접 처리하는 가상 툴 (execute 없음). */
   | "user.ask"
   | "plan.set"

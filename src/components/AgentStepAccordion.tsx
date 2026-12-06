@@ -93,6 +93,7 @@ const TOOL_META: Record<Exclude<ToolName, "neko.self" | "neko.act" | "neko.look"
   "gift.frame": { label: "액자에 넣기", icon: ImagePlus },
   "walk.log": { label: "산책 기록 보기", icon: BookOpen },
   "neko.know": { label: "지식 노트 보기", icon: BookOpen },
+  "doc.read": { label: "문서 읽기", icon: FileText },
   "agent.delegate": { label: "조사 맡기기", icon: Users },
   "user.ask": { label: "물어보기", icon: MessageCircleQuestion },
   "plan.set": { label: "계획 세우기", icon: ClipboardList },

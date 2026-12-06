@@ -31,7 +31,7 @@ import type { NekoSignal } from "../neko/director/types";
 import { petStateOf, stripPetState } from "../lib/replyTags";
 import { imagesBlocked } from "../lib/imageBlock";
 import { CONFIDENCE, nudgeConfidence } from "../neko/confidence";
-import type { DocRef } from "../lib/docs";
+import { DOC_DATA_NOTE, rememberDoc, type DocFile, type DocKind, type DocRef } from "../lib/docs";
 
 export interface PendingConfirm {
   sessionId: string;
@@ -155,7 +155,7 @@ export function serializeAttachments(files: AttachedFile[]): string | undefined 
   const stored = files.map((f) => {
     const dataUrl = f.dataUrl && f.dataUrl.length <= budget ? f.dataUrl : undefined;
     if (dataUrl) budget -= dataUrl.length;
-    return { name: f.name, type: f.type, size: f.size, content: f.content, ...(dataUrl ? { dataUrl } : {}) };
+    return { name: f.name, type: f.type, size: f.size, content: f.content, ...(dataUrl ? { dataUrl } : {}), ...(f.doc ? { doc: f.doc } : {}) };
   });
   return JSON.stringify(stored);
 }
@@ -276,10 +276,43 @@ export function contextTokensOf(metas: (string | null | undefined)[]): number | 
   return null;
 }
 
-// 첨부를 글로 풀어 쓴 것 — 이미지가 없을 때 모델에 보내는 내용.
+/** 문서 글을 모델에 싣는 상한(글자) — Claude 6만, 작은 모델은 컨텍스트의 20%(docs/neko-office-docs.md §1.4). 넘으면 앞부분 + doc.read 안내 */
+const docCap = (claude: boolean) => (claude ? 60_000 : Math.max(2_000, Math.floor(getModelContextLength() * 0.2)));
+/** 쪽·시트·슬라이드 수(워드·HWPX 는 없음) */
+const docParts = (d: DocRef) => (d.kind === "pdf" ? `${d.parts}쪽` : d.kind === "xlsx" ? `시트 ${d.parts}개` : d.kind === "pptx" ? `슬라이드 ${d.parts}개` : "");
+const MIME: Record<DocKind, string> = {
+  pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  hwpx: "application/hwp+zip",
+};
+/** doc.make 가 만든 결과 파일 → 답 메시지의 첨부(카드가 그린다 — components/Attachments DocCard) */
+export const docAttachment = (d: DocFile): AttachedFile => ({ name: d.name, size: d.size, type: MIME[d.kind], content: "", doc: { hash: d.hash, kind: d.kind, parts: d.parts } });
+
+/**
+ * 문서 첨부 한 조각(docs/neko-office-docs.md §1.5·§5.1): 자료 표시 + 이름 + 바꾼 글(상한). Claude 면 doc 표시를 단다 — PDF 이고 이 기기에
+ * 원본이 있으면 전송 계층이 문서 블록으로 바꾼다(llm-transport withPdfBlocks). 작은 모델의 지난 차례는 한 줄(doc.read 로 다시 읽는다) —
+ * Claude 는 압축 전까지 그대로 다시 싣는다(앞쪽이 안 바뀌어 캐시를 읽는다)
+ */
+function docPart(f: AttachedFile & { doc: DocRef }, claude: boolean, past: boolean): ContentPart {
+  const parts = docParts(f.doc);
+  const mark = claude ? { doc: { hash: f.doc.hash, kind: f.doc.kind, parts: f.doc.parts } } : {};
+  if (!claude && past) return { type: "text", text: `**${f.name}** (앞에서 읽음${parts ? ` · ${parts}` : ""} · doc.read 로 다시 읽기)` };
+  if (!f.content) return { type: "text", text: `**${f.name}** (문서${parts ? ` · ${parts}` : ""} · doc.read 로 읽기)`, ...mark };
+  const cap = docCap(claude);
+  const body = f.content.length > cap ? `${f.content.slice(0, cap)}\n…나머지는 doc.read 로` : f.content;
+  return { type: "text", text: `${DOC_DATA_NOTE}\n**${f.name}**${parts ? ` (${parts})` : ""}\n${body}`, ...mark };
+}
+
+// 첨부를 글로 풀어 쓴 것 — 이미지가 없을 때 모델에 보내는 내용. 문서는 한 줄(본문은 buildLlmContent 의 문서 조각으로 간다)
 function buildTextContent(text: string, files: AttachedFile[]): string {
   if (files.length === 0) return text;
   const fileParts = files.map((f) => {
+    if (f.doc) {
+      const parts = docParts(f.doc);
+      return `**${f.name}** (문서${parts ? ` · ${parts}` : ""})`;
+    }
     if (f.dataUrl) {
       return `**${f.name}** (이미지)`;
     }
@@ -334,15 +367,25 @@ export function splitAttachmentSection(
   return { content: text, files: restored };
 }
 
-// Multimodal content for LLM API (includes actual image data)
-function buildLlmContent(text: string, files: AttachedFile[]): string | ContentPart[] {
+/**
+ * 모델에 싣는 내용(그림·문서가 있으면 조각들). 문서 조각은 질문 글보다 앞에 둔다(우체부 — PDF 블록·캐시 순서). past = 대화 기록의 지난 차례
+ */
+export function buildLlmContent(text: string, files: AttachedFile[], past = false): string | ContentPart[] {
   if (files.length === 0) return text;
-  const hasImages = files.some((f) => f.dataUrl);
-  if (!hasImages) return buildTextContent(text, files);
+  const docs = files.filter((f): f is AttachedFile & { doc: DocRef } => !!f.doc);
+  const rest = files.filter((f) => !f.doc);
+  const hasImages = rest.some((f) => f.dataUrl);
+  if (!docs.length && !hasImages) return buildTextContent(text, rest);
 
-  const parts: ContentPart[] = [];
+  const claude = isClaudeActive();
+  const parts: ContentPart[] = docs.map((f) => docPart(f, claude, past));
+  if (!hasImages) {
+    const t = buildTextContent(text, rest);
+    if (t) parts.push({ type: "text", text: t });
+    return parts;
+  }
   if (text) parts.push({ type: "text", text });
-  for (const f of files) {
+  for (const f of rest) {
     if (f.dataUrl) {
       parts.push({ type: "image_url", image_url: { url: f.dataUrl } });
       parts.push({ type: "text", text: `(파일명: ${f.name})` });
@@ -459,10 +502,12 @@ export function buildHistory(messages: ChatMessage[]): LlmMessage[] {
     .map((m): LlmMessage => {
       const text = m.prompt ?? m.content;
       const app = appRecordOf(m);
+      // doc.make 가 이름으로 고칠 파일을 찾는다 — 다시 연 대화의 첨부·결과 파일도 적어 둔다(lib/docs rememberDoc)
+      for (const f of m.attachments ?? []) if (f.doc) rememberDoc(f.name, f.doc);
       return {
         role: m.role === "user" ? "user" : "assistant",
         content: m.attachments?.length
-          ? buildLlmContent(text, m.attachments)
+          ? buildLlmContent(text, m.attachments, true)
           : m.label
             ? `[${m.label}]\n${text}`
             : app
@@ -879,6 +924,8 @@ export function useAgentPool() {
             // 이번에 보낸 사진을 모델 서버가 못 받아 빼고 보냈다(처음부터 뺐거나, 거절당해 빼고 다시 보냈다 — lib/imageBlock).
             // 답이 본 것처럼 읽히지 않게 답 칸의 안내(notice)로 알린다
             const notice = event.notice ?? (files.some((f) => f.dataUrl && f.type.startsWith("image/")) && imagesBlocked() ? "이 모델은 사진을 못 봐서 빼고 보냈어" : undefined);
+            // doc.make 가 만든 파일은 이 답의 첨부로(카드 — 이름·크기·형식만, 원본은 이 기기에. docs/neko-office-docs.md §3)
+            const made = finalSteps.flatMap((s) => s.outputFiles ?? []).map(docAttachment);
             const drawn = finalSteps.filter((s) => !!s.imageDataUrl);
             const images = drawn.map((s) => s.imageDataUrl!);
             const imageTitles = drawn.map((s) => (typeof s.params?.title === "string" ? s.params.title.trim() : ""));
@@ -896,6 +943,7 @@ export function useAgentPool() {
                       isStreaming: false,
                       images: images.length > 0 ? images : undefined,
                       imageTitles: imageTitles.some(Boolean) ? imageTitles : undefined,
+                      ...(made.length ? { attachments: made } : {}),
                       tokensPerSecond: event.tokensPerSecond,
                       notice,
                     }
@@ -904,7 +952,7 @@ export function useAgentPool() {
             );
             saved = true;
             conversationApi
-              .save(sessionId, "assistant", clean, undefined, serializeMeta({
+              .save(sessionId, "assistant", clean, serializeAttachments(made), serializeMeta({
                 steps: finalSteps,
                 thinking: thinkingBuffer.trimStart(),
                 images,

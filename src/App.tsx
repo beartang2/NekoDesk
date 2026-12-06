@@ -60,11 +60,12 @@ import { UpdatePrompt } from "./components/Update";
 import { openViewer, imageName, nowStamp } from "./components/Viewer";
 import { PhoneViewer } from "./components/PhoneViewer";
 import { ConfirmPreview } from "./components/ConfirmPreview";
-import { takePhotoNotice } from "./lib/photoNotice";
+import { takeDocNotice, takePhotoNotice } from "./lib/photoNotice";
+import { docKindOf } from "./lib/docs";
 import { splitSvg, svgDataUrl } from "./lib/svgBlocks";
 import { maskHome } from "./lib/home";
 import { useCatRpg } from "./hooks/useCatRpg";
-import { todosApi, scheduleApi, settingsApi, conversationApi, migrateLegacySecrets, securityApi, mapApi, SYNC_CHANGED, type SyncChanged, syncApi } from "./api/tauri";
+import { todosApi, scheduleApi, settingsApi, conversationApi, docApi, migrateLegacySecrets, securityApi, mapApi, SYNC_CHANGED, type SyncChanged, syncApi } from "./api/tauri";
 import { appEvents, resolveWordchainFirstWord } from "./lib/events";
 import { relistSessions, removeSession, useSessionStore, makeSession, type Session } from "./stores/sessionStore";
 import { isClaudeActive, nekoNameOf, refreshNews, useSettingsStore } from "./stores/settingsStore";
@@ -1065,19 +1066,31 @@ function Composer({
     for (const file of selected) {
       storeFile(file);
     }
+    // 문서를 못 읽었거나(암호·깨짐·큼) 글이 없을 때 그 까닭 한 줄 — 안내 칸에 띄운다
+    let docNote: string | null = null;
     const newFiles = await Promise.all(
       selected.map(async (file): Promise<AttachedFile> => {
         if (file.type.startsWith("image/")) {
           const dataUrl = await resizeImageForLlm(file);
           return { name: file.name, content: "", dataUrl, size: file.size, type: file.type };
         }
+        // 오피스 문서·PDF·HWPX(docs/neko-office-docs.md §1): 원본은 이 기기에 두고 글(마크다운)로 바꿔 싣는다. 못 읽으면 지금처럼 파일로
+        if (docKindOf(file.name)) {
+          try {
+            const got = await docApi.attach(file);
+            if (got.warnings.length) docNote = got.warnings[0];
+            return { name: file.name, content: got.text, size: file.size, type: file.type, doc: got.ref };
+          } catch (e) {
+            docNote = e instanceof Error && e.message ? e.message : "문서를 못 읽었어";
+          }
+        }
         const content = isTextFile(file) ? await readFileAsText(file) : "";
         return { name: file.name, content, size: file.size, type: file.type };
       })
     );
     setFiles((prev) => [...prev, ...newFiles]);
-    // 고르기·붙여넣기·끌어다 놓기·폰 첨부가 다 이 길이다
-    const note = newFiles.some((f) => f.dataUrl) ? takePhotoNotice() : null; // 처음 한 번만 글이 온다
+    // 고르기·붙여넣기·끌어다 놓기·폰 첨부가 다 이 길이다. 사진·문서 안내는 처음 한 번만 글이 온다
+    const note = docNote ?? (newFiles.some((f) => f.doc) ? takeDocNotice() : null) ?? (newFiles.some((f) => f.dataUrl) ? takePhotoNotice() : null);
     if (note) setPhotoNote(note);
     if (newFiles.length > 0) appEvents.emit("nekoHint", { kind: "attach" });
   }

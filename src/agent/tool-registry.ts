@@ -506,6 +506,25 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
   },
 
   // 문서 만들기·고치기(docs/neko-office-docs.md §2): Claude 프로필에서만(getAllTools). 파일이 바깥으로 가서 루프가 확인받는다(__approved)
+  "doc.read": {
+    name: "doc.read",
+    description: "대화에 붙은 문서(PDF·Word·Excel·PowerPoint·HWPX)의 글에서 일부를 읽는다 — 앞에서 다 못 실었거나 지난 차례에 붙은 문서를 다시 볼 때",
+    params: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "문서 파일 이름 그대로" },
+        range: { type: "string", description: "PDF 쪽·슬라이드 번호(3 또는 2-5), Excel 시트 이름이나 번호, Word·HWPX 문단 번호. 비우면 앞에서부터" },
+      },
+      required: ["name"],
+    },
+    readOnly: true,
+    execute: async (p) => {
+      const { readDoc } = await import("./doc-read");
+      return readDoc(String(p["name"] ?? ""), typeof p["range"] === "string" ? p["range"] : "");
+    },
+    summarize: (r) => r as string,
+  },
+
   "doc.make": {
     name: "doc.make",
     description:
@@ -1484,9 +1503,8 @@ export function getAllTools(): ToolEntry[] {
     .map((t) => (figures === "off" ? t : t.name === "news.publish" ? withFigureParams(t, figures === "full") : t.name === "news.figure" && figures === "thumb" ? thumbnailOnly(t) : t));
 }
 
-/** doc.make 를 모델에게 보이는가. 만든 파일을 답에 붙이는 길(첨부 흐름: step.outputFiles → 답 첨부)이 붙을 때까지 끈다 —
- *  안 그러면 확인받고 요금을 쓴 뒤 파일이 화면에 안 나온다 */
-export const DOC_MAKE_GATE = { on: false };
+/** doc.make 를 모델에게 보이는가. 만든 파일을 답에 붙이는 길(step.outputFiles → 답 첨부, hooks/useAgentLoop docAttachment)이 붙어 켰다 */
+export const DOC_MAKE_GATE = { on: true };
 
 /** 폰의 news.figure: 썸네일만 굽는다 — kind 와 규격에서 본문 그림을 뺀다(못 굽는 것을 보여 주면 부르고 실패한다) */
 function thumbnailOnly(t: ToolEntry): ToolEntry {

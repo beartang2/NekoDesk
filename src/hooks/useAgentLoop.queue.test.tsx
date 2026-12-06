@@ -98,6 +98,19 @@ describe("사진을 빼고 보냈을 때", () => {
   });
 });
 
+describe("문서 고치기 결과 파일", () => {
+  it("이번 답의 도구가 만든 파일(step.outputFiles)을 답 칸의 첨부로 붙이고 저장한다(docs/neko-office-docs.md §3)", async () => {
+    const made = { ...step(1), tool: "doc.make", outputFiles: [{ hash: "h9", kind: "docx" as const, parts: 0, name: "보고서 (네코 수정).docx", size: 120 }] };
+    scripts.push(async function* () { yield { type: "done", answer: "고쳤어", steps: [made] }; });
+    const { result } = renderHook(() => useAgentPool());
+    await act(async () => { await result.current.sendMessage("s", "고쳐 줘"); });
+    const m = useMessageStore.getState().get("s").find((x) => x.role === "assistant")!;
+    expect(m.attachments).toEqual([{ name: "보고서 (네코 수정).docx", size: 120, type: expect.stringContaining("wordprocessingml"), content: "", doc: { hash: "h9", kind: "docx", parts: 0 } }]);
+    const saved = save.mock.calls.find((c) => c[1] === "assistant")!;
+    expect(JSON.parse(saved[3] as string)[0].doc).toEqual({ hash: "h9", kind: "docx", parts: 0 });
+  });
+});
+
 describe("그림 제목", () => {
   it("그림을 그린 도구에 네코가 적은 제목을 그림과 같은 차례로 답 칸과 저장에 단다(없으면 빈 글)", async () => {
     const drew = (id: number, title?: string): AgentStep => ({ ...step(id), tool: "code.exec", params: title ? { code: "", title } : { code: "" }, imageDataUrl: `data:image/png;base64,${id}` });
