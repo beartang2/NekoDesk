@@ -566,7 +566,7 @@ export async function* runAgentLoop(
     // Claude 는 시각·기억을 여기서 한 번 붙여 요청 내내 같은 글을 보낸다(agentContextPrefix). 자리는 질문 뒤 — 질문 조각이 다음
     // 질문의 대화 기록과 글자가 같아야 캐시가 이어진다(claude-messages 의 CACHE.questionMark, 끄면 예전처럼 질문 앞)
     !claude ? question
-      : CACHE.questionMark ? questionWithContext(question, agentContextPrefix(userInput, memories))
+      : CACHE.on && CACHE.questionMark ? questionWithContext(question, agentContextPrefix(userInput, memories))
       : withPrefix(question, agentContextPrefix(userInput, memories)),
     native,
     getModelContextLength(),

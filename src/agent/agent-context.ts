@@ -1,5 +1,6 @@
 import { toWireToolCalls } from "./tool-calls";
 import { estimateMessagesTokens, estimateTokens } from "./token-estimate";
+import { CACHE } from "./claude-messages";
 import type { AgentStep, ContentPart, LlmMessage, ToolCall } from "./types";
 
 /**
@@ -262,6 +263,8 @@ export class AgentContext {
    * (말 하나가 예산보다 크다) 예전처럼 최신부터 채운다.
    */
   private anchoredHistory(current: LlmMessage): LlmMessage[] {
+    // 스위치가 꺼져 있으면 예전 그대로(최신부터 예산만큼 — 0.1.49 와 같은 요청)
+    if (!CACHE.on) return this.fitHistory(this.budget - estimateMessagesTokens([current]));
     const n = this.chatHistory.length;
     const blocks: LlmMessage[][] = new Array(n);
     let answerAfter = false;

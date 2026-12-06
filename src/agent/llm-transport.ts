@@ -3,7 +3,7 @@ import type { Stream } from "@anthropic-ai/sdk/core/streaming";
 import { invoke } from "@tauri-apps/api/core";
 import { abortError, claudeClient } from "./claude-sdk";
 import { WEB_SEARCH_MODEL, WEB_SEARCH_USD, claudeModelOf, findClaudeModel } from "../lib/claude-models";
-import { createMessagesStreamAdapter, toMessagesRequest, type CacheMode, type MessagesUsage } from "./claude-messages";
+import { CACHE, createMessagesStreamAdapter, toMessagesRequest, type CacheMode, type MessagesUsage } from "./claude-messages";
 import { chatShape, noteCache } from "./cacheStats";
 import { redactSecrets } from "./outbound-guard";
 import { maskHome } from "../lib/home";
@@ -128,9 +128,10 @@ function kindOf(kind: string | undefined, body: Json): string {
 
 /**
  * 호출 종류 → 캐시 표시(docs/claude-cache.md §5.4). 채팅과 하위 에이전트는 같은 앞부분으로 여러 번 부르므로 표시를 단다.
- * 나머지는 한 번만 부르는 호출이라 달지 않는다 — 지시문이 저마다 달라 읽을 것이 없고, 달면 입력이 1.25배 값이 된다
+ * 나머지는 한 번만 부르는 호출이라 달지 않는다 — 지시문이 저마다 달라 읽을 것이 없고, 달면 입력이 1.25배 값이 된다.
+ * 스위치(CACHE.on)가 꺼져 있으면 예전처럼 모든 호출에 같은 표시(system 5분 + 자동)를 단다
  */
-const cacheModeOf = (kind: string | undefined): CacheMode => (kind === "chat" ? "chat" : kind === "subagent" ? "loop" : "none");
+const cacheModeOf = (kind: string | undefined): CacheMode => (!CACHE.on ? "loop" : kind === "chat" ? "chat" : kind === "subagent" ? "loop" : "none");
 
 /** SDK 응답의 usage → 측정에 쓰는 네 칸 */
 function usageOf(u: { input_tokens?: number | null; output_tokens?: number | null; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null }): MessagesUsage {

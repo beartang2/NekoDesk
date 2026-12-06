@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { AgentTurn, LlmMessage, LoopEvent } from "./types";
 import { useSettingsStore } from "../stores/settingsStore";
+import { CACHE } from "./claude-messages";
 
 /**
  * Claude 프로필의 루프는 Claude Code 처럼 돈다: 모델이 툴 없이 답할 때까지 이어 가고,
@@ -85,7 +86,15 @@ describe("Claude 프로필 루프", () => {
       : i < 5 ? call(i, "skill.read", { name: `스킬 ${i}` })
       : { text: "끝", toolCalls: [] };
 
-    await run(history);
+    // 캐시를 고친 꼴(CACHE.on)과 꺼진 꼴(0.1.49 와 같음)을 둘 다 본다
+    const shipped = CACHE.on;
+    CACHE.on = false;
+    await run([]);
+    expect(sent[0][sent[0].length - 1]).toMatchObject({ role: "user", content: "[현재 날짜/시각: 고정]\n\n해줘" });
+    turnIndex = 0;
+    sent = [];
+    CACHE.on = true;
+    await run(history).finally(() => { CACHE.on = shipped; });
     expect(sent).toHaveLength(6);
     for (let i = 1; i < sent.length; i++) {
       expect(sent[i].slice(0, sent[i - 1].length)).toEqual(sent[i - 1]);

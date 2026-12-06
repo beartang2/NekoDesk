@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CACHE, toMessagesRequest, type CacheMode } from "./claude-messages";
-import { AgentContext, prefixContent, questionWithContext } from "./agent-context";
+import { AgentContext, historyBudget, prefixContent, questionWithContext } from "./agent-context";
+import { estimateMessagesTokens } from "./token-estimate";
 import { buildHistory, parseMeta, serializeMeta, type ChatMessage } from "../hooks/useAgentLoop";
 import type { AgentStep, LlmMessage } from "./types";
 
@@ -53,7 +54,13 @@ const conversation = (): ChatMessage[] => [
   { id: "a2", role: "assistant", content: "둘째 답", time: "" },
 ];
 
+/** 배포되는 스위치 값. 아래 시험들은 켠 상태를 보고(beforeEach), 꺼진 상태는 맨 아래 묶음이 본다 */
+const SHIPPED = CACHE.on;
+beforeEach(() => {
+  CACHE.on = true;
+});
 afterEach(() => {
+  CACHE.on = SHIPPED;
   CACHE.systemTtl = "1h";
   CACHE.questionMark = true;
   CACHE.questionTtl = "5m";
@@ -219,5 +226,41 @@ describe("대화 기록 창의 시작은 줄일 때만 바뀐다", () => {
 
   it("예산 안이면 전부 싣는다", () => {
     expect(window(6, 64_000)).toHaveLength(6);
+  });
+});
+
+describe("스위치가 꺼져 있으면(CACHE.on = false) 0.1.49 와 같은 요청이다", () => {
+  beforeEach(() => {
+    CACHE.on = false;
+  });
+
+  it("채팅: system 지점 5분 + 자동 지점, 질문 끝 지점 없음 — 재료는 질문 앞에 한 글로 붙는다", () => {
+    const context = "[지금] 12시\n[예전에 기억해둔 것 — 참고만 해]\n기억 하나\n\n";
+    const req = request(new AgentContext(buildHistory(conversation()), prefixContent("셋째 질문", context), true, 64_000, true).toMessages(), "chat");
+    expect(req.system).toEqual([{ type: "text", text: SYSTEM.content, cache_control: { type: "ephemeral" } }]);
+    expect(req.cache_control).toEqual({ type: "ephemeral" });
+    expect(marks(req)).toEqual(["5m", "5m"]);
+    const wire = req.messages as Wire[];
+    const last = wire[wire.length - 1];
+    expect(last).toEqual({ role: "user", content: [{ type: "text", text: `${context}셋째 질문` }] });
+    // 호출 종류와 상관없이 같은 본문이다(전송 계층은 꺼져 있으면 모든 호출을 예전 표시로 보낸다 — llm-transport.test)
+    expect(JSON.stringify(req)).toBe(JSON.stringify(request(new AgentContext(buildHistory(conversation()), prefixContent("셋째 질문", context), true, 64_000, true).toMessages(), "loop")));
+  });
+
+  it("질문 조각에 표시가 남아 있어도 지점을 찍지 않는다", () => {
+    const req = request(new AgentContext([], questionWithContext("질문", "[지금] 12시"), true, 64_000, true).toMessages(), "chat");
+    expect(marks(req)).toEqual(["5m", "5m"]);
+  });
+
+  it("기록 창은 예전처럼 최신부터 예산만큼: 예산을 넘지 않고, 넘친 뒤로는 질문마다 시작이 밀린다", () => {
+    const say = (i: number): LlmMessage => ({ role: i % 2 ? "assistant" : "user", content: `${i}번째 말 ${"마".repeat(600)}` });
+    const sent = (count: number) => new AgentContext(Array.from({ length: count }, (_, i) => say(i)), "이번 질문", true, 40_000, true).toMessages();
+    const starts: string[] = [];
+    for (let count = 80; count <= 120; count += 2) {
+      const messages = sent(count);
+      expect(estimateMessagesTokens(messages)).toBeLessThanOrEqual(historyBudget(40_000, true));
+      starts.push(String(messages[0].content).slice(0, 8));
+    }
+    expect(new Set(starts).size).toBe(starts.length);
   });
 });

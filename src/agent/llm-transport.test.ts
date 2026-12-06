@@ -15,6 +15,7 @@ vi.mock("@tauri-apps/api/core", () => {
 });
 
 import { claudeCompact, claudeToolNames, explainClaudeError, isPlainHttp, llmFetch } from "./llm-transport";
+import { CACHE } from "./claude-messages";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useClaudeBudget } from "../stores/claudeBudget";
 
@@ -112,6 +113,18 @@ describe("llmFetch (Claude 프로필)", () => {
     const tool = (name: string) => ({ type: "function", function: { name, parameters: { type: "object", properties: {} } } });
     const q1 = [{ role: "system", content: "규칙" }, { role: "user", content: "[지금] 12시\n\n비밀 이야기" }];
 
+    // 스위치가 꺼져 있으면(CACHE.on = false) 예전처럼 모든 호출에 같은 표시: system 5분 + 자동(0.1.49 와 같은 본문)
+    const shipped = CACHE.on;
+    CACHE.on = false;
+    script.events = reply({ input_tokens: 800 });
+    await send({ messages: [{ role: "system", content: "산책" }, { role: "user", content: "보고" }], tools: [tool("walk_report")] });
+    const off = JSON.parse((invoke.mock.calls.find((x) => x[0] === "claude_proxy")![1] as { body: string }).body);
+    expect(off.system).toEqual([{ type: "text", text: "산책", cache_control: { type: "ephemeral" } }]);
+    expect(off.cache_control).toEqual({ type: "ephemeral" });
+    invoke.mockClear();
+    localStorage.removeItem("nekodesk_cache_stats");
+    CACHE.on = true;
+
     script.events = reply({ input_tokens: 30, cache_creation_input_tokens: 4000, cache_read_input_tokens: 0 });
     await send({ messages: q1, tools: [tool("time.now"), tool("todo.add")] }, "chat");
     script.events = reply({ input_tokens: 12, cache_creation_input_tokens: 90, cache_read_input_tokens: 4030 });
@@ -138,6 +151,7 @@ describe("llmFetch (Claude 프로필)", () => {
     expect(chat.cache_control).toEqual({ type: "ephemeral" });
     expect(bodies[2]).not.toContain("cache_control");
     expect(bodies[3]).not.toContain("cache_control");
+    CACHE.on = shipped;
   });
 
   it("사용액: 캐시 읽기는 모델의 배수로(Sonnet 5.5 는 0.05배), 1시간 수명으로 쓴 몫은 2배로 친다", async () => {
