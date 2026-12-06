@@ -136,8 +136,8 @@ fn read_context() -> QuickContext {
 #[cfg(target_os = "macos")]
 fn read_context() -> QuickContext {
     // 앱 이름은 선택을 읽기 전에 — 순서는 상관없지만 둘 다 창을 띄우기 전이어야 한다.
-    let app = unsafe { macos::frontmost_app_name() };
-    let selection = unsafe { macos::selected_text() }.and_then(clip);
+    let (app, pid) = unsafe { macos::frontmost_app() };
+    let selection = unsafe { macos::selected_text(pid) }.and_then(clip);
     let clipboard = std::process::Command::new("pbpaste")
         .output()
         .ok()
@@ -158,7 +158,7 @@ pub(crate) mod macos {
     #[link(name = "ApplicationServices", kind = "framework")]
     extern "C" {
         fn AXIsProcessTrustedWithOptions(options: CFTypeRef) -> bool;
-        fn AXUIElementCreateSystemWide() -> CFTypeRef;
+        fn AXUIElementCreateApplication(pid: i32) -> CFTypeRef;
         fn AXUIElementCopyAttributeValue(el: CFTypeRef, attr: CFTypeRef, out: *mut CFTypeRef) -> i32;
         fn AXUIElementCopyParameterizedAttributeValue(
             el: CFTypeRef,
@@ -167,7 +167,6 @@ pub(crate) mod macos {
             out: *mut CFTypeRef,
         ) -> i32;
         fn AXUIElementSetMessagingTimeout(el: CFTypeRef, seconds: f32) -> i32;
-        fn AXUIElementGetPid(el: CFTypeRef, pid: *mut i32) -> i32;
     }
 
     #[link(name = "CoreFoundation", kind = "framework")]
@@ -327,15 +326,17 @@ pub(crate) mod macos {
         (!utf8.is_null()).then(|| CStr::from_ptr(utf8).to_string_lossy().into_owned())
     }
 
-    pub unsafe fn frontmost_app_name() -> Option<String> {
-        let ws_cls = AnyClass::get(c"NSWorkspace")?;
+    /// 맨 앞 앱의 이름과 pid(없으면 0)
+    pub unsafe fn frontmost_app() -> (Option<String>, i32) {
+        let Some(ws_cls) = AnyClass::get(c"NSWorkspace") else { return (None, 0) };
         let ws: *mut AnyObject = msg_send![ws_cls, sharedWorkspace];
         let front: *mut AnyObject = msg_send![ws, frontmostApplication];
         if front.is_null() {
-            return None;
+            return (None, 0);
         }
         let name: *mut AnyObject = msg_send![front, localizedName];
-        to_rust(name)
+        let pid: i32 = msg_send![front, processIdentifier];
+        (to_rust(name), pid)
     }
 
     /// 권한 창은 실행당 한 번만 띄운다. 거절한 사람에게 단축키마다 들이밀면 안 된다.
@@ -352,11 +353,11 @@ pub(crate) mod macos {
         AXIsProcessTrustedWithOptions(options as CFTypeRef)
     }
 
-    pub unsafe fn selected_text() -> Option<String> {
+    pub unsafe fn selected_text(pid: i32) -> Option<String> {
         if !trusted() {
             return None;
         }
-        let Ok(focused) = focused_element() else { return None };
+        let Ok(focused) = focused_element(pid) else { return None };
 
         let text = copy_attr(focused, c"AXSelectedText")
             .and_then(|selected| {
@@ -370,28 +371,20 @@ pub(crate) mod macos {
         text
     }
 
-    /// 다른 앱에서 포커스된 요소(+1, 쓴 뒤 CFRelease). 못 얻으면 AX 오류 값, 포커스가 이 앱이면 OWN_FOCUS.
-    /// 시스템 전체 요소에 AXFocusedUIElement 를 바로 물으면, 포커스가 이 앱일 때(빠른 질문 창·훑어보기 위에서 단축키 등) 그
-    /// 질문이 이 프로세스 안에서 지금 스레드로 AppKit·WebKit 에 닿는다. 메인 스레드가 아니면 macOS 가 앱을 죽인다
-    /// (dispatch_assert_queue, 0.1.52 크래시). 그래서 포커스된 앱부터 받아(이 앱에 묻지 않는다) 우리 pid 면 묻지 않는다.
-    pub(crate) unsafe fn focused_element() -> Result<CFTypeRef, i32> {
-        let system = AXUIElementCreateSystemWide();
-        if system.is_null() {
+    /// 앱 pid(맨 앞 앱, NSWorkspace)에서 포커스된 요소(+1, 쓴 뒤 CFRelease). 못 얻으면 AX 오류 값, pid 가 이 앱이면 OWN_FOCUS.
+    /// 시스템 전체 요소(AXUIElementCreateSystemWide)에는 묻지 않는다: AX 가 보는 포커스 앱이 이 앱이면(맨 앞 앱이 Finder 라도 —
+    /// 훑어보기를 띄우고 네코 창을 숨긴 채 단축키) 그 질문이 이 프로세스 안에서 지금 스레드로 AppKit·WebKit 에 닿고, 메인 스레드가
+    /// 아니면 macOS 가 앱을 죽인다(dispatch_assert_queue, 0.1.52·0.1.53 크래시 — AXFocusedApplication 도 같은 길이었다).
+    /// 다른 앱의 pid 로 만든 요소에 물으면 늘 그 앱 프로세스로 간다.
+    pub(crate) unsafe fn focused_element(pid: i32) -> Result<CFTypeRef, i32> {
+        if pid <= 0 || pid as u32 == std::process::id() {
+            return Err(OWN_FOCUS);
+        }
+        let app = AXUIElementCreateApplication(pid);
+        if app.is_null() {
             return Err(OWN_FOCUS);
         }
         // 기본 제한은 6초다. 응답 없는 앱에 물으면 그만큼 굳는다.
-        AXUIElementSetMessagingTimeout(system, 0.25);
-        let mut app: CFTypeRef = std::ptr::null();
-        let ok = AXUIElementCopyAttributeValue(system, ns_string(c"AXFocusedApplication") as CFTypeRef, &mut app);
-        CFRelease(system);
-        if ok != 0 || app.is_null() {
-            return Err(if ok != 0 { ok } else { OWN_FOCUS });
-        }
-        let mut pid = 0;
-        if AXUIElementGetPid(app, &mut pid) != 0 || pid as u32 == std::process::id() {
-            CFRelease(app);
-            return Err(OWN_FOCUS);
-        }
         AXUIElementSetMessagingTimeout(app, 0.25);
         let mut focused: CFTypeRef = std::ptr::null();
         let ok = AXUIElementCopyAttributeValue(app, ns_string(c"AXFocusedUIElement") as CFTypeRef, &mut focused);

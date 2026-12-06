@@ -96,7 +96,7 @@ fn chromium_bundle(app: &std::path::Path) -> bool {
 }
 
 pub fn probe(app: &AppHandle) -> Result<Probe, AppError> {
-    let (front, own) = on_main(app, || unsafe { macos::frontmost() })?;
+    let (front, own, pid) = on_main(app, || unsafe { macos::frontmost() })?;
     let (keys, flags, cmd_ctrl) = macos::key_counters();
     let now = Instant::now();
     let mut st = KEYS.lock()?;
@@ -122,7 +122,7 @@ pub fn probe(app: &AppHandle) -> Result<Probe, AppError> {
                 },
                 None => true,
             };
-            let t = if skip { None } else { unsafe { macos::focused_role() }.map(|r| r.is_some_and(|r| is_text_role(&r))) };
+            let t = if skip { None } else { unsafe { macos::focused_role(pid) }.map(|r| r.is_some_and(|r| is_text_role(&r))) };
             st.focus = Some((now, front.clone(), t));
             t
         }
@@ -229,14 +229,14 @@ pub(crate) mod macos {
         }
     }
 
-    /// 시스템 전체에서 포커스된 요소의 역할(AXRole)만. 값·글은 읽지 않는다. 권한이 없거나 묻지 못하면 None,
+    /// 맨 앞 앱(pid)에서 포커스된 요소의 역할(AXRole)만. 값·글은 읽지 않는다. 권한이 없거나 묻지 못하면 None,
     /// 포커스된 요소가 없으면 Some(None). 권한 창은 띄우지 않는다(빠른 질문이 띄운다).
-    pub unsafe fn focused_role() -> Option<Option<String>> {
+    pub unsafe fn focused_role(pid: i32) -> Option<Option<String>> {
         if !AXIsProcessTrusted() {
             return None;
         }
-        // 이 앱에 포커스가 있으면 묻지 않는다(crate::quick::macos::focused_element — 이 앱에 물으면 크래시)
-        let focused = match crate::quick::macos::focused_element() {
+        // 맨 앞 앱에만 묻는다(crate::quick::macos::focused_element — 시스템 전체에 물으면 이 앱에 닿아 크래시)
+        let focused = match crate::quick::macos::focused_element(pid) {
             Ok(f) => f,
             Err(AX_NO_VALUE) => return Some(None),
             Err(_) => return None,
@@ -269,16 +269,16 @@ pub(crate) mod macos {
         (!ws.is_null()).then_some(ws)
     }
 
-    /// 맨 앞 앱 번들 ID 와 그게 이 앱인지. main thread 전용.
-    pub unsafe fn frontmost() -> (Option<String>, bool) {
-        let Some(ws) = workspace() else { return (None, false) };
+    /// 맨 앞 앱 번들 ID, 그게 이 앱인지, pid(없으면 0). main thread 전용.
+    pub unsafe fn frontmost() -> (Option<String>, bool, i32) {
+        let Some(ws) = workspace() else { return (None, false, 0) };
         let front: *mut AnyObject = msg_send![ws, frontmostApplication];
         if front.is_null() {
-            return (None, false);
+            return (None, false, 0);
         }
         let pid: i32 = msg_send![front, processIdentifier];
         let id: *mut AnyObject = msg_send![front, bundleIdentifier];
-        (to_rust(id), pid as u32 == std::process::id())
+        (to_rust(id), pid as u32 == std::process::id(), pid)
     }
 
     /// 주어진 번들 ID 중 켜져 있는 것. main thread 전용.
