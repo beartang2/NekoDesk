@@ -15,12 +15,14 @@ pub mod exec_history;
 pub mod memories;
 pub mod terms;
 pub mod moved;
+pub mod ledger;
 
 /// 동기화로 맞추는 설정 키(§2.2). 선물(neko_gifts)은 선물 하나씩 따로 맞춘다.
 /// 바꾸면 이미 배포된 마이그레이션 4번은 그대로 두고, 트리거를 새 마이그레이션에서 다시 만든다.
-/// 비밀(키체인·API 키), 경로·권한·실행 관련 키(fs_write_roots 등), 모델 프로필, 예산·장부는 절대 넣지 않는다 —
+/// 비밀(키체인·API 키), 경로·권한·실행 관련 키(fs_write_roots 등), 모델 프로필, 모델 요금 예산·장부는 절대 넣지 않는다 —
 /// 연결된 다른 기기가 이 맥의 권한을 넓힐 수 있게 된다. 받을 때도 이 목록 밖은 버린다(crate::sync::apply).
-pub const SYNCED_SETTINGS: &[&str] = &["neko_appearance", "neko_name", "neko_persona", "user_profile", "session_retention", "neko_needs", "neko_walk_view", "neko_here", "cat_rpg_state", "neko_mind", "neko_presence", "neko_furniture", "neko_heart", "neko_wallpaper", "memory_cap", "memory_tidy", "neko_heart2", "claude_context", "neko_brain", "neko_gift_bias", "neko_confidence", "user_birthday", "day_close", "day_close_done"];
+/// 가계부 예산(ledger_budget, docs/neko-ledger.md §1.2)은 그 예산이 아니라 사용자의 기록이라 맞춘다.
+pub const SYNCED_SETTINGS: &[&str] = &["neko_appearance", "neko_name", "neko_persona", "user_profile", "session_retention", "neko_needs", "neko_walk_view", "neko_here", "cat_rpg_state", "neko_mind", "neko_presence", "neko_furniture", "neko_heart", "neko_wallpaper", "memory_cap", "memory_tidy", "neko_heart2", "claude_context", "neko_brain", "neko_gift_bias", "neko_confidence", "user_birthday", "day_close", "day_close_done", "ledger_budget"];
 /// 산책 기록(docs/neko-walk-log.md): 산책 한 번 = 맞추는 설정 키 하나(`walk:<id>`). 목록에 못 적는 키라 접두로 맞춘다
 pub const WALK_PREFIX: &str = "walk:";
 /// 지식 노트(docs/neko-knowledge.md §3): 노트 한 장 = 맞추는 설정 키 하나(`know:<id>`)
@@ -33,7 +35,7 @@ pub fn is_synced_setting(key: &str) -> bool {
 
 /// 트리거용 같은 목록(SQL 글). concat! 은 상수를 못 받아 따로 적고, 테스트가 둘이 같은지 본다.
 /// 마이그레이션 22 부터 트리거 조건엔 산책 기록 접두(`LIKE 'walk:%'`)도 같이 적는다 — 키를 더하는 다음 마이그레이션도 22 꼴로
-macro_rules! synced_keys { () => { "('neko_appearance', 'neko_name', 'neko_persona', 'user_profile', 'session_retention', 'neko_needs', 'neko_walk_view', 'neko_here', 'cat_rpg_state', 'neko_mind', 'neko_presence', 'neko_furniture', 'neko_heart', 'neko_wallpaper', 'memory_cap', 'memory_tidy', 'neko_heart2', 'claude_context', 'neko_brain', 'neko_gift_bias', 'neko_confidence', 'user_birthday', 'day_close', 'day_close_done')" } }
+macro_rules! synced_keys { () => { "('neko_appearance', 'neko_name', 'neko_persona', 'user_profile', 'session_retention', 'neko_needs', 'neko_walk_view', 'neko_here', 'cat_rpg_state', 'neko_mind', 'neko_presence', 'neko_furniture', 'neko_heart', 'neko_wallpaper', 'memory_cap', 'memory_tidy', 'neko_heart2', 'claude_context', 'neko_brain', 'neko_gift_bias', 'neko_confidence', 'user_birthday', 'day_close', 'day_close_done', 'ledger_budget')" } }
 
 /// 지금 시각(ms). SQLite 의 julianday 는 ms 까지 준다
 macro_rules! now_ms { () => { "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)" } }
@@ -364,6 +366,53 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     // 24 — 지식 노트(docs/neko-knowledge.md §3): 노트 한 장 = 설정 키 하나 `know:<id>` 를 맞춘다(산책 기록 22 와 같은 방식 — 한 장씩
     // 암호문, 상한으로 지우면 지움도 간다). 옛 버전은 모르는 키라 받으면 버린다
     concat!(
+        "DROP TRIGGER IF EXISTS sync_setting_ins; DROP TRIGGER IF EXISTS sync_setting_upd; DROP TRIGGER IF EXISTS sync_setting_del;",
+        sync_named_triggers!("setting", "settings", "key", concat!("(NEW.key IN ", synced_keys!(), " OR NEW.key LIKE 'walk:%' OR NEW.key LIKE 'know:%')"), "OLD.value IS NOT NEW.value"),
+        sync_tombstone!("setting", "settings", "OLD.key", concat!("(OLD.key IN ", synced_keys!(), " OR OLD.key LIKE 'walk:%' OR OLD.key LIKE 'know:%')")),
+    ),
+    // 25 — 가계부(docs/neko-ledger.md §1): 내역·분류·고정 항목·거절한 제안. 내역은 정수 id(할 일과 같은 길), 나머지는 글자 id 가
+    // 곧 기록 번호다 — 내역이 분류·고정 항목을 그 id 로 가리키고 기기마다 같아야 해서. 고정 항목의 예정은 행이 없다(db::ledger).
+    // 맞추는 설정에 ledger_budget(예산)을 더한다. 옛 버전은 모르는 기록 종류를 받으면 "못 받은 기록"으로 세고 지나간다 — 업데이트하면
+    // 한 번 처음부터 다시 받아(since 0) 그사이 다른 기기가 적은 가계부를 받고 그 수도 새로 센다(sync::settle)
+    concat!(
+        "CREATE TABLE ledger_entries (
+            id           INTEGER PRIMARY KEY,
+            day          TEXT NOT NULL,
+            kind         TEXT NOT NULL,
+            amount       INTEGER NOT NULL,
+            title        TEXT NOT NULL,
+            category_id  TEXT,
+            memo         TEXT NOT NULL DEFAULT '',
+            recurring_id TEXT,
+            for_month    TEXT,
+            source       TEXT NOT NULL,
+            created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE INDEX ledger_entries_day ON ledger_entries (day);
+        CREATE INDEX ledger_entries_rec ON ledger_entries (recurring_id, for_month);
+        CREATE TABLE ledger_categories (id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL);
+        CREATE TABLE ledger_recurring (
+            id            TEXT PRIMARY KEY,
+            kind          TEXT NOT NULL,
+            title         TEXT NOT NULL,
+            match_key     TEXT NOT NULL,
+            amount        INTEGER NOT NULL,
+            varies        INTEGER NOT NULL DEFAULT 0,
+            day_of_month  INTEGER NOT NULL,
+            category_id   TEXT,
+            from_month    TEXT NOT NULL,
+            stopped_month TEXT
+        );
+        CREATE TABLE ledger_dismissed (key TEXT PRIMARY KEY, at TEXT NOT NULL);
+        UPDATE sync_state SET value = '0' WHERE key = 'since';",
+        sync_rowid_triggers!("ledger_entry", "ledger_entries", "AFTER UPDATE", "(SELECT 1)"),
+        sync_tombstone!("ledger_entry", "ledger_entries", "OLD.id", "1"),
+        sync_named_triggers!("ledger_cat", "ledger_categories", "id", "1", "1"),
+        sync_tombstone!("ledger_cat", "ledger_categories", "OLD.id", "1"),
+        sync_named_triggers!("ledger_rec", "ledger_recurring", "id", "1", "1"),
+        sync_tombstone!("ledger_rec", "ledger_recurring", "OLD.id", "1"),
+        sync_named_triggers!("ledger_dismiss", "ledger_dismissed", "key", "1", "1"),
+        sync_tombstone!("ledger_dismiss", "ledger_dismissed", "OLD.key", "1"),
         "DROP TRIGGER IF EXISTS sync_setting_ins; DROP TRIGGER IF EXISTS sync_setting_upd; DROP TRIGGER IF EXISTS sync_setting_del;",
         sync_named_triggers!("setting", "settings", "key", concat!("(NEW.key IN ", synced_keys!(), " OR NEW.key LIKE 'walk:%' OR NEW.key LIKE 'know:%')"), "OLD.value IS NOT NEW.value"),
         sync_tombstone!("setting", "settings", "OLD.key", concat!("(OLD.key IN ", synced_keys!(), " OR OLD.key LIKE 'walk:%' OR OLD.key LIKE 'know:%')")),

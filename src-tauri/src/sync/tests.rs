@@ -229,6 +229,57 @@ fn todo_edits_reopens_and_deletes_reach_the_other_device() {
 }
 
 #[test]
+fn upgrading_to_the_ledger_pulls_again_from_the_start() {
+    // 옛 버전은 가계부 기록을 못 받고 지나갔다 — 업데이트하면 한 번 처음부터 다시 받는다
+    let c = Connection::open_in_memory().unwrap();
+    crate::db::run_migrations(&c, &crate::db::MIGRATIONS[..24]).unwrap();
+    set_state(&c, "since", "99").unwrap();
+    crate::db::init_schema(&c).unwrap();
+    assert_eq!(state(&c, "since").unwrap().as_deref(), Some("0"));
+}
+
+#[test]
+fn ledger_tables_reach_the_other_device_sealed() {
+    use crate::db::ledger;
+    let (a, b) = (db(), db());
+    let t = "2026-12-10";
+    ledger::category_add(&a, "expense", "식비").unwrap();
+    let item = ledger::Item { day: "2026-12-01".into(), kind: "expense".into(), amount: 9_000, title: "점심가게".into(), category: Some("식비".into()), memo: None };
+    let id = ledger::add(&a, &[item], t, "chat", false).unwrap()[0].id.unwrap();
+    ledger::recurring_add(&a, &ledger::RecIn {
+        kind: "expense".into(), title: "월세".into(), amount: 500_000, varies: false, day_of_month: 25, category: None, from_month: None,
+    }, t).unwrap();
+    ledger::dismiss(&a, "category:add:모임").unwrap();
+    settings::set(&a, ledger::BUDGET_KEY, "300000").unwrap();
+
+    let recs = push_all(&a, "A");
+    for coll in ["ledger_entry", "ledger_cat", "ledger_rec", "ledger_dismiss", "setting"] {
+        assert!(recs.iter().any(|r| r.coll == coll), "{coll}");
+    }
+    // 서버에 가는 몸통은 암호문이다(푼 글에는 가게 이름이 있다)
+    let entry = recs.iter().find(|r| r.coll == "ledger_entry").unwrap();
+    assert!(!entry.blob.as_deref().unwrap().contains("점심"));
+    assert!(String::from_utf8(unseal(&KEY, entry).unwrap()).unwrap().contains("점심가게"));
+    apply_all(&b, "B", &recs);
+    // 분류 id 가 기기마다 같아 B 에서도 그 분류로 묶이고, 고정 예정·예산도 같다
+    let ma = ledger::month(&a, "2026-12", t).unwrap();
+    let mb = ledger::month(&b, "2026-12", t).unwrap();
+    assert_eq!((mb.variable, mb.fixed_all, mb.budget, mb.by_category.clone()), (ma.variable, ma.fixed_all, ma.budget, ma.by_category.clone()));
+    assert_eq!(mb.by_category[0].name, "식비");
+    assert_eq!(ledger::dismissed(&b).unwrap(), vec!["category:add:모임".to_string()]);
+    assert_eq!(dirty(&b), 0, "받은 것을 다시 올리지 않는다");
+
+    // 고치고 지우기도 간다
+    let id_b = mb.entries.iter().find(|e| !e.planned).unwrap().id.unwrap();
+    ledger::edit(&a, id, &ledger::Patch { amount: Some(8_000), ..Default::default() }, t).unwrap();
+    apply_all(&b, "B", &push_all(&a, "A"));
+    assert_eq!(ledger::entry(&b, id_b).unwrap().unwrap().amount, 8_000);
+    ledger::delete(&b, &[id_b]).unwrap();
+    apply_all(&a, "A", &push_all(&b, "B"));
+    assert!(ledger::entry(&a, id).unwrap().is_none());
+}
+
+#[test]
 fn later_write_wins_and_earlier_one_is_ignored() {
     let (a, b) = (db(), db());
     let t = todos::add(&a, "청소", None).unwrap();

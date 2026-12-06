@@ -122,6 +122,11 @@ const TABLES: &[Table] = &[
     // moved_to·moved_at: 애플 캘린더로 옮긴 표시(마이그레이션 23) — 폰도 숨긴다
     Table { coll: "todo", table: "todos", key: "id", natural: false, cols: &["content", "status", "priority", "due_at", "created_at", "completed_at", "moved_to", "moved_at"], maxed: &[] },
     Table { coll: "event", table: "events", key: "id", natural: false, cols: &["title", "start_at", "end_at", "notes", "all_day", "created_at", "moved_to", "moved_at"], maxed: &[] },
+    // 가계부(docs/neko-ledger.md §1.2, 마이그레이션 25). 분류·고정 항목은 글자 id 가 곧 기록 번호(내역이 그 id 를 가리킨다)
+    Table { coll: "ledger_entry", table: "ledger_entries", key: "id", natural: false, cols: &["day", "kind", "amount", "title", "category_id", "memo", "recurring_id", "for_month", "source", "created_at"], maxed: &[] },
+    Table { coll: "ledger_cat", table: "ledger_categories", key: "id", natural: true, cols: &["kind", "name"], maxed: &[] },
+    Table { coll: "ledger_rec", table: "ledger_recurring", key: "id", natural: true, cols: &["kind", "title", "match_key", "amount", "varies", "day_of_month", "category_id", "from_month", "stopped_month"], maxed: &[] },
+    Table { coll: "ledger_dismiss", table: "ledger_dismissed", key: "key", natural: true, cols: &["at"], maxed: &[] },
 ];
 
 fn table(coll: &str) -> Option<&'static Table> {
