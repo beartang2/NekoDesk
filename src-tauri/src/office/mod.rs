@@ -117,17 +117,21 @@ pub fn extract(kind: Kind, bytes: &[u8]) -> Result<Extracted, String> {
 }
 
 /// 묶음(zip)을 풀었을 때의 크기: 파일 하나 64MB, 합 256MB, 파일 수 1만 개까지. 넘으면 None(압축 폭탄으로 메모리가 차지 않게).
-/// 묶음이 아니어도 None
+/// 적힌 크기는 믿지 않고 실제로 풀어 세되, 상한을 넘는 순간 멈춘다(메모리에 담지 않고 버린다). 묶음이 아니어도 None
 fn unpacked_ok(bytes: &[u8]) -> Option<()> {
+    use std::io::Read;
+    const ONE: u64 = 64 << 20;
+    const ALL: u64 = 256 << 20;
     let mut z = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
     if z.len() > 10_000 {
         return None;
     }
     let mut total = 0u64;
     for i in 0..z.len() {
-        let size = z.by_index_raw(i).ok()?.size();
-        total += size;
-        if size > 64 << 20 || total > 256 << 20 {
+        let f = z.by_index(i).ok()?;
+        let n = std::io::copy(&mut f.take(ONE.min(ALL - total) + 1), &mut std::io::sink()).ok()?;
+        total += n;
+        if n > ONE || total > ALL {
             return None;
         }
     }
