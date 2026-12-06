@@ -3,7 +3,7 @@ import type { Stream } from "@anthropic-ai/sdk/core/streaming";
 import { invoke } from "@tauri-apps/api/core";
 import { abortError, claudeClient } from "./claude-sdk";
 import { WEB_SEARCH_MODEL, WEB_SEARCH_USD, claudeModelOf, findClaudeModel } from "../lib/claude-models";
-import { createMessagesStreamAdapter, toMessagesRequest, type MessagesUsage } from "./claude-messages";
+import { createMessagesStreamAdapter, toMessagesRequest, type CacheMode, type MessagesUsage } from "./claude-messages";
 import { chatShape, noteCache } from "./cacheStats";
 import { redactSecrets } from "./outbound-guard";
 import { maskHome } from "../lib/home";
@@ -126,6 +126,12 @@ function kindOf(kind: string | undefined, body: Json): string {
   return tools.length === 1 ? `tool:${String(tools[0].name)}` : tools.length ? "tools" : "plain";
 }
 
+/**
+ * 호출 종류 → 캐시 표시(docs/claude-cache.md §5.4). 채팅과 하위 에이전트는 같은 앞부분으로 여러 번 부르므로 표시를 단다.
+ * 나머지는 한 번만 부르는 호출이라 달지 않는다 — 지시문이 저마다 달라 읽을 것이 없고, 달면 입력이 1.25배 값이 된다
+ */
+const cacheModeOf = (kind: string | undefined): CacheMode => (kind === "chat" ? "chat" : kind === "subagent" ? "loop" : "none");
+
 /** SDK 응답의 usage → 측정에 쓰는 네 칸 */
 function usageOf(u: { input_tokens?: number | null; output_tokens?: number | null; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null }): MessagesUsage {
   return { input: u.input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0, output: u.output_tokens ?? 0 };
@@ -138,7 +144,7 @@ async function claudeChat(model: string, init: RequestInit, kind?: string): Prom
   const raw = JSON.parse(String(init.body ?? "{}")) as Json;
   if (Array.isArray(raw.messages)) raw.messages = (raw.messages as Json[]).map(redactMessage);
   const names = claudeToolNames(raw);
-  const body = toMessagesRequest(raw, model, names);
+  const body = toMessagesRequest(raw, model, names, cacheModeOf(kind));
   const label = kindOf(kind, body);
   // Anthropic 쪽은 늘 스트림으로 받는다. 부른 쪽이 스트림을 안 원하면 끝에 JSON 한 덩이로 모아 준다.
   const stream = raw.stream === true;
@@ -197,8 +203,8 @@ async function claudeChat(model: string, init: RequestInit, kind?: string): Prom
 }
 
 /**
- * 쓴 만큼 장부에 적는다. 캐시 쓰기는 입력값의 1.25배, 캐시 읽기는 0.1배라 그 차이를 더하고 뺀다.
- * 모르는 모델은 보정하지 않는다(가장 비싼 값으로 치는 estimateCostUsd 그대로).
+ * 쓴 만큼 장부에 적는다. 캐시 쓰기는 입력값의 1.25배(1시간 수명은 2배), 캐시 읽기는 모델마다 0.1배 또는 0.05배
+ * (claude-models 의 cacheRead)라 그 차이를 더하고 뺀다. 모르는 모델은 보정하지 않는다(가장 비싼 값으로 치는 estimateCostUsd 그대로).
  */
 function recordUsage(model: string, u: MessagesUsage): void {
   const prompt = u.input + u.cacheWrite + u.cacheRead;
@@ -206,7 +212,8 @@ function recordUsage(model: string, u: MessagesUsage): void {
   const p = findClaudeModel(model)?.price;
   const long = p?.longThreshold !== undefined && prompt > p.longThreshold;
   const rate = p ? (long ? p.longInput ?? p.input : p.input) / 1_000_000 : 0;
-  useClaudeBudget.getState().record(model, prompt, u.output, rate * (u.cacheWrite * 0.25 - u.cacheRead * 0.9));
+  const hour = Math.min(u.cacheWrite1h ?? 0, u.cacheWrite);
+  useClaudeBudget.getState().record(model, prompt, u.output, rate * ((u.cacheWrite - hour) * 0.25 + hour - u.cacheRead * (1 - (p?.cacheRead ?? 0.1))));
 }
 
 /**

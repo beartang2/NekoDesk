@@ -57,10 +57,25 @@ function textOf(content: unknown): string {
 }
 
 /**
+ * 캐시 표시를 정하는 곳(docs/claude-cache.md). 값을 바꾸면 예전 동작으로 돌아간다.
+ * - systemTtl: 채팅의 system·도구 지점 수명. 5분 넘게 쉬고 온 요청이 system·도구(7~9천 토큰)를 다시 쓰지 않게 1시간으로 둔다 —
+ *   쓸 때 값이 1.25배 대신 2배지만 읽으면 수명이 값없이 새로 시작한다. "5m" 이면 예전과 같다.
+ */
+export const CACHE: { systemTtl: "5m" | "1h" } = { systemTtl: "1h" };
+
+/**
+ * 요청의 캐시 표시.
+ * - `chat`: 채팅. system 지점(CACHE.systemTtl) + 대화 끝의 자동 지점(5분). 수명이 긴 지점이 앞에 와야 하므로 이 순서다
+ * - `loop`: 같은 앞부분으로 여러 번 부르는 다른 호출(하위 에이전트). system 지점과 자동 지점 모두 5분
+ * - `none`: 한 번만 부르는 호출(산책 일지·생각하기·그리기 등). 읽을 다음 요청이 없으니 표시를 달지 않는다 — 달면 쓰기 값(1.25배)만 낸다
+ */
+export type CacheMode = "chat" | "loop" | "none";
+
+/**
  * OpenAI 요청 본문 → Messages 요청 본문.
  * `names` 는 원래 툴 이름 → 보낼 이름(Claude 는 점이 든 이름을 못 받는다).
  */
-export function toMessagesRequest(body: Json, model: string, names: Map<string, string> = new Map()): Json {
+export function toMessagesRequest(body: Json, model: string, names: Map<string, string> = new Map(), cache: CacheMode = "loop"): Json {
   const rename = (n: string) => names.get(n) ?? n;
   const system: string[] = [];
   const messages: { role: "user" | "assistant"; content: Block[] }[] = [];
@@ -119,11 +134,12 @@ export function toMessagesRequest(body: Json, model: string, names: Map<string, 
     // 생각은 Claude 5 에서 늘 켜져 있다. 요약을 받아 화면의 "생각" 칸에 보인다(요금은 같다).
     // 앞쪽이 바뀌어 생각 블록이 안 맞으면 400 대신 그 블록만 버리게 명시한다(Rust 가 beta 헤더를 단다).
     thinking: { type: "adaptive", display: "summarized", block_binding: { prefix_mismatch_behavior: "drop_block" } },
-    // 대화가 자랄수록 끝에 캐시 지점을 옮겨 단다. 시스템·툴 앞부분은 아래 표시로 따로 고정한다.
-    cache_control: { type: "ephemeral" },
   };
+  // 대화가 자랄수록 끝에 캐시 지점을 옮겨 단다(자동 지점, 5분). 시스템·툴 앞부분은 아래 표시로 따로 고정한다.
+  if (cache !== "none") out.cache_control = { type: "ephemeral" };
   const sys = system.filter(Boolean).join("\n");
-  if (sys) out.system = [{ type: "text", text: sys, cache_control: { type: "ephemeral" } }];
+  const mark = cache === "none" ? {} : { cache_control: cache === "chat" && CACHE.systemTtl === "1h" ? { type: "ephemeral", ttl: "1h" } : { type: "ephemeral" } };
+  if (sys) out.system = [{ type: "text", text: sys, ...mark }];
 
   const tools = (Array.isArray(body.tools) ? body.tools : []) as { function?: Json }[];
   if (tools.length) {
@@ -151,6 +167,8 @@ export interface MessagesUsage {
   cacheWrite: number;
   cacheRead: number;
   output: number;
+  /** cacheWrite 가운데 1시간 수명으로 쓴 몫(값이 2배다). 서버가 나눠 주지 않으면 없다 */
+  cacheWrite1h?: number;
 }
 
 /**
@@ -181,6 +199,7 @@ export function createMessagesStreamAdapter(back: Map<string, string> = new Map(
         usage.input = Number(u.input_tokens ?? 0);
         usage.cacheWrite = Number(u.cache_creation_input_tokens ?? 0);
         usage.cacheRead = Number(u.cache_read_input_tokens ?? 0);
+        usage.cacheWrite1h = Number(((u.cache_creation ?? {}) as Json).ephemeral_1h_input_tokens ?? 0);
         const t = (ev.message as Json)?.input_transformations;
         if (Array.isArray(t)) transformations = t;
         return "";

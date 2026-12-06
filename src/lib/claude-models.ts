@@ -19,6 +19,8 @@ export interface ClaudePrice {
   longThreshold?: number;
   longInput?: number;
   longOutput?: number;
+  /** 캐시 읽기 값이 입력값의 몇 배인가. 없으면 0.1배(Haiku 5.5). Sonnet 5.5·Opus 5.5 는 0.05배다(2026-12 가격표) */
+  cacheRead?: number;
 }
 
 export interface ClaudeModel {
@@ -58,7 +60,7 @@ export const CLAUDE_MODELS: readonly ClaudeModel[] = [
     id: "claude-sonnet-5-5",
     label: "Sonnet 5.5",
     hint: "균형",
-    price: { input: 2, output: 10 },
+    price: { input: 2, output: 10, cacheRead: 0.05 },
     contextCap: 64_000,
     contextOptions: [32_000, 64_000, 128_000, 400_000, 1_000_000],
     maxOutput: 128_000,
@@ -67,7 +69,7 @@ export const CLAUDE_MODELS: readonly ClaudeModel[] = [
     id: "claude-opus-5-5",
     label: "Opus 5.5",
     hint: "가장 똑똑함 · 비쌈",
-    price: { input: 4, output: 20 },
+    price: { input: 4, output: 20, cacheRead: 0.05 },
     contextCap: 32_000,
     contextOptions: [32_000, 64_000, 128_000, 400_000, 1_000_000],
     maxOutput: 128_000,

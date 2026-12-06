@@ -14,7 +14,8 @@ describe("toMessagesRequest", () => {
         tools: [{ type: "function", function: { name: "todo.list", description: "할 일", parameters: { type: "object" } } }],
       },
       "claude-haiku-5-5",
-      new Map([["todo.list", "todo_list"]])
+      new Map([["todo.list", "todo_list"]]),
+      "loop"
     );
     expect(out).toMatchObject({
       model: "claude-haiku-5-5",
