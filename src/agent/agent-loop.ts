@@ -1,6 +1,5 @@
 import { agentContextPrefix, agentTurnStream, chatStream, DEFAULT_CHAT_SYSTEM_PROMPT, getModelContextLength, textTaskStream, type GenMeasure, type UsageCallback } from "./llm-client";
 import { personaPreview, planPersonaEdit } from "./neko-persona";
-import { appleGate } from "../lib/appleCal";
 import { FailureTracker } from "./failure-tracker";
 import { Plan } from "./plan";
 import { runSubagent } from "./subagent";
@@ -238,8 +237,7 @@ async function runCall(
     // news.delete·news.publish 도 같은 표시를 받는다 — 승인 없이 불리면 보내지 않는다.
     // 이 도구들은 루프가 붙이는 칸(__ 로 시작)을 모델이 채워 보내도 버린다.
     // news.figure 는 묻지 않지만 이번 요청의 그림 묶음(__figures)을 루프에게서 받는다 — 같은 길로 붙인다.
-    // schedule.edit·schedule.delete 는 애플 캘린더 일정을 고치거나 지울 때 확인받은 표시를 받는다(appleGate)
-    const gated = call.name === "code.exec" || call.name === "news.delete" || call.name === "news.publish" || call.name === "neko.persona" || call.name === "news.figure" || call.name === "schedule.edit" || call.name === "schedule.delete";
+    const gated = call.name === "code.exec" || call.name === "news.delete" || call.name === "news.publish" || call.name === "neko.persona" || call.name === "news.figure";
     const params = gated
       ? { ...Object.fromEntries(Object.entries(call.params).filter(([k]) => !k.startsWith("__"))), ...extra, __approved: approved }
       : call.params;
@@ -350,10 +348,6 @@ async function buildGate(call: ToolCall, extra?: Record<string, unknown>): Promi
       ruleKey: `neko.persona:${e.after}`,
     };
   }
-
-  // 애플 캘린더 일정 고치기·지우기(docs/neko-apple-calendar.md §4.2): 늘 묻는다(위험 표시 — '항상' 없음). 본 적 없는 id·초대받은 일정·
-  // 읽기 전용 캘린더는 여기서 던져 묻지도 않는다
-  if (call.name === "schedule.edit" || call.name === "schedule.delete") return appleGate(call.name, call.params);
 
   if (call.name !== "fs.write" && call.name !== "fs.edit") return null;
 

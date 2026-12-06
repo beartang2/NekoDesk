@@ -76,7 +76,6 @@ export type ToolName =
   | "todo.reopen"
   | "schedule.list"
   | "schedule.add"
-  | "schedule.edit"
   | "schedule.delete"
   | "code.exec"
   | "web.search"
