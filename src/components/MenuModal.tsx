@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { execHistoryApi } from "../api/tauri";
 import { appEvents } from "../lib/events";
 import { useBackdropClose } from "../lib/backdrop";
-import { X } from "lucide-react";
+import { Cat, ChevronLeft, ChevronRight, Gift, Settings, SlidersHorizontal, X, type LucideIcon } from "lucide-react";
+import { IS_PHONE } from "../lib/platform";
 import { Tabs } from "radix-ui";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { EASE_FAST } from "./ui";
@@ -106,62 +107,86 @@ function ExecHistoryPanel() {
 
 // ── Menu Modal ────────────────────────────────────────────────────────────────
 
-type MenuTab = SettingsTab | "history";
-
-const TABS: [MenuTab, string][] = [
-  ["neko", "네코"],
-  ["model", "모델"],
-  ["tools", "도구"],
-  ["connect", "연동"],
-  ["history", "실행 이력"],
-  ["perm", "권한·업데이트"],
+/**
+ * 메뉴의 묶음(docs/neko-menu.md §2·§3). 제목 줄의 버거 메뉴가 고른다 — 일반·네코·시스템은 이 장을 그 묶음으로 열고, 선물함은 창을 연다.
+ * 시스템만 안에 탭 넷을 둔다. 폰은 작은 메뉴가 없어 이 장의 첫 쪽이 메뉴다(group 이 null)
+ */
+export type MenuGroup = "general" | "neko" | "system";
+export type SystemTab = "model" | "tools" | "connect" | "perm";
+export interface MenuAt {
+  /** null = 메뉴 목록(폰의 첫 쪽) */
+  group: MenuGroup | null;
+  /** 시스템 묶음에서 보던 탭 */
+  tab: SystemTab;
+}
+export const MENU_GROUPS: { id: MenuGroup | "gifts"; label: string; Icon: LucideIcon }[] = [
+  { id: "general", label: "일반", Icon: SlidersHorizontal },
+  { id: "neko", label: "네코", Icon: Cat },
+  { id: "gifts", label: "선물함", Icon: Gift },
+  { id: "system", label: "시스템", Icon: Settings },
 ];
+const GROUP_LABEL: Record<MenuGroup, string> = { general: "일반", neko: "네코", system: "시스템" };
+const SYSTEM_TABS: [SystemTab, string][] = [["model", "모델"], ["tools", "도구"], ["connect", "연동"], ["perm", "권한"]];
+/** 쪽의 차례(넘어갈 때 어느 쪽에서 들어올지) */
+const ORDER = ["list", "general", "neko", "model", "tools", "connect", "perm"];
+const pageOf = (at: MenuAt): SettingsTab | "list" => (at.group === null ? "list" : at.group === "system" ? at.tab : at.group);
 
 interface MenuModalProps {
   onClose: () => void;
   isDark: boolean;
-  initialTab?: MenuTab;
+  /** 지금 보는 곳과 옮기기. App 이 든다 — 버거 메뉴·명령 팔레트·⌘, 가 같은 값을 바꾼다 */
+  at: MenuAt;
+  onAt: (at: MenuAt) => void;
+  /** 선물함 열기(폰의 메뉴 쪽에서 — 맥은 버거 메뉴가 바로 연다) */
+  onGifts: () => void;
   /** 닫히는 중. 퇴장 애니메이션을 틀고, 끝나면 onClosed 로 알린다. */
   leaving?: boolean;
   onClosed?: () => void;
 }
 
-export function MenuModal({ onClose, isDark, initialTab = "neko", leaving, onClosed }: MenuModalProps) {
-  const [tab, setTab] = useState<MenuTab>(initialTab);
-  // 오른쪽 탭으로 가면 내용이 오른쪽에서 들어온다. 어디로 움직였는지 몸으로 읽힌다.
-  const [dir, setDir] = useState(0);
+export function MenuModal({ onClose, isDark, at, onAt, onGifts, leaving, onClosed }: MenuModalProps) {
+  const page = pageOf(at);
+  // 오른쪽 쪽으로 가면 내용이 오른쪽에서 들어온다. 어디로 움직였는지 몸으로 읽힌다.
+  const last = useRef(page);
+  const dir = Math.sign(ORDER.indexOf(page) - ORDER.indexOf(last.current));
+  const dirRef = useRef(0);
+  if (last.current !== page) { dirRef.current = dir; last.current = page; }
   const bodyRef = useRef<HTMLDivElement>(null);
 
-  function changeTab(next: MenuTab) {
-    const at = (t: MenuTab) => TABS.findIndex(([id]) => id === t);
-    setDir(Math.sign(at(next) - at(tab)));
-    setTab(next);
-  }
-
   const backdrop = useBackdropClose(onClose);
+  const pick = (id: MenuGroup | "gifts") => (id === "gifts" ? onGifts() : onAt({ ...at, group: id }));
 
   return (
     <MotionConfig reducedMotion="user">
       <div className="menu-backdrop" data-leaving={leaving ? "" : undefined} {...backdrop}>
-        <Tabs.Root asChild value={tab} onValueChange={(v) => changeTab(v as MenuTab)}>
+        <Tabs.Root asChild value={at.tab} onValueChange={(v) => onAt({ ...at, tab: v as SystemTab })}>
           <div
             className="menu-modal"
             // 안쪽 요소의 애니메이션도 여기로 올라온다. 퇴장 애니메이션일 때만 뗀다.
             onAnimationEnd={(e) => { if (e.animationName === "menu-slide-out") onClosed?.(); }}
           >
             <div className="menu-modal__header">
-              <Tabs.List className="menu-modal__tabs" aria-label="설정">
-                {TABS.map(([id, label]) => (
+              {/* 폰: 묶음 쪽에서 메뉴로 돌아간다. 맥은 제목 줄의 버거가 늘 보여 뒤로가 없다 */}
+              {IS_PHONE && at.group !== null && (
+                <button type="button" className="menu-modal__back" onClick={() => onAt({ ...at, group: null })} aria-label="메뉴로">
+                  <ChevronLeft size={16} />
+                </button>
+              )}
+              <h2 className="menu-modal__title">{at.group === null ? "메뉴" : GROUP_LABEL[at.group]}</h2>
+              <button className="menu-modal__close" onClick={onClose} aria-label="닫기"><X size={13} /></button>
+            </div>
+            {at.group === "system" && (
+              <Tabs.List className="menu-modal__tabs" aria-label="시스템">
+                {SYSTEM_TABS.map(([id, label]) => (
                   <Tabs.Trigger key={id} value={id} className="menu-tab">
-                    {tab === id && (
+                    {at.tab === id && (
                       <motion.span layoutId="menu-tab-indicator" className="menu-tab__indicator" transition={EASE_FAST} />
                     )}
                     {label}
                   </Tabs.Trigger>
                 ))}
               </Tabs.List>
-              <button className="menu-modal__close" onClick={onClose} aria-label="닫기"><X size={13} /></button>
-            </div>
+            )}
 
             {/* 경계를 본문에만 둔다. 패널 전체를 감싸면 오류 화면이 퇴장 애니메이션 없이 떠서
                 닫아도 animationend 가 안 와 화면에 남는다. 여기면 틀·닫기 버튼이 살아 있다. */}
@@ -169,34 +194,46 @@ export function MenuModal({ onClose, isDark, initialTab = "neko", leaving, onClo
               <AnimatePresence
                 mode="wait"
                 initial={false}
-                custom={dir}
-                // 나간 탭의 스크롤 위치를 새 탭이 물려받지 않게.
+                custom={dirRef.current}
+                // 나간 쪽의 스크롤 위치를 새 쪽이 물려받지 않게.
                 onExitComplete={() => bodyRef.current?.scrollTo({ top: 0 })}
               >
                 <motion.div
-                  key={tab}
-                  custom={dir}
+                  key={page}
+                  custom={dirRef.current}
                   variants={TAB_SLIDE}
                   initial="enter"
                   animate="center"
                   exit="exit"
                   className="menu-modal__panel"
                 >
-                  {/* forceMount: 나가는 동안에도 이전 탭 내용이 남아 있어야 같이 빠진다. */}
-                  <Tabs.Content value={tab} forceMount className="menu-modal__panel">
-                    <ErrorBoundary label="설정">
-                      {tab === "history" ? (
-                        <ExecHistoryPanel />
-                      ) : (
-                        <SettingsModal
-                          asTab
-                          tab={tab}
-                          onClose={onClose}
-                          isDark={isDark}
-                        />
-                      )}
-                    </ErrorBoundary>
-                  </Tabs.Content>
+                  <ErrorBoundary label="설정">
+                    {page === "list" ? (
+                      <nav className="menu-list" aria-label="메뉴">
+                        {MENU_GROUPS.map(({ id, label, Icon }) => (
+                          <button key={id} type="button" className="menu-list__row" onClick={() => pick(id)}>
+                            <Icon size={18} aria-hidden="true" />
+                            <span>{label}</span>
+                            <ChevronRight size={15} aria-hidden="true" />
+                          </button>
+                        ))}
+                      </nav>
+                    ) : (
+                      <SettingsModal
+                        asTab
+                        tab={page}
+                        onClose={onClose}
+                        isDark={isDark}
+                        // 실행 이력은 도구 탭 맨 아래(코드 실행 도구의 기록 — 탭 하나를 줄였다)
+                        after={page === "tools" ? (
+                          <section className="settings-section menu-hist-section">
+                            <h3 className="settings-section__title">실행 이력</h3>
+                            <ExecHistoryPanel />
+                          </section>
+                        ) : undefined}
+                      />
+                    )}
+                  </ErrorBoundary>
                 </motion.div>
               </AnimatePresence>
             </div>
@@ -207,7 +244,7 @@ export function MenuModal({ onClose, isDark, initialTab = "neko", leaving, onClo
   );
 }
 
-// 나갈 땐 짧게, 들어올 땐 조금 길게. 둘 다 길면 탭 하나 넘기는 데 굼뜨다.
+// 나갈 땐 짧게, 들어올 땐 조금 길게. 둘 다 길면 쪽 하나 넘기는 데 굼뜨다.
 const TAB_SLIDE = {
   enter: (d: number) => ({ opacity: 0, x: d * 14 }),
   center: { opacity: 1, x: 0, transition: { duration: 0.22, ease: [0.22, 1, 0.36, 1] as const } },

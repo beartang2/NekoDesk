@@ -181,27 +181,6 @@ function useGiftDrag() {
 }
 
 /**
- * 선물함(설정 › 고양이). 설정엔 개수와 '열기'만 두고, 목록은 따로 뜨는 창(NekoGiftPanel)에 — 선물은 100개까지 쌓여
- * 설정 화면을 밀어낸다. 설계: docs/neko-gifts.md §3. 놓은 자리는 무대 폭 비율이라 사이드바·아래 띠 어디서나 같은 자리에 보인다.
- */
-export function NekoGiftBox() {
-  const count = useNekoGifts((s) => s.gifts.length);
-  useEffect(() => { void useNekoGifts.getState().load(); }, []);
-  const open = () => openNekoPanel("neko-gifts");
-
-  return (
-    <div className="neko-gifts">
-      <div className="neko-gifts__head">
-        <span>선물함</span>
-        <span className="neko-gifts__count">{count}</span>
-        {(count > 0 || import.meta.env.DEV) && <button type="button" className="settings-btn neko-gifts__open" onClick={open}>열기</button>}
-      </div>
-      {count === 0 && <p className="settings-section__desc">받은 선물이 없습니다. 네코가 산책에서 주워 오면 여기에 모입니다.</p>}
-    </div>
-  );
-}
-
-/**
  * 선물함 창(panel_open "neko-gifts")을 채운다. 제목은 창 틀에. 메인 창과 선물은 windowSync 로 맞춘다 —
  * 칸 버튼으로 놓기·옮기기(자리는 PlacePicker 에서 고른다, 네코가 어디 있든)·치우기.
  */

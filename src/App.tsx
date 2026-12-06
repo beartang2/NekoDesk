@@ -1,6 +1,6 @@
 import React, { useRef, useEffect, useLayoutEffect, useState, useCallback, useMemo } from "react";
 import { PhonePanel } from "./neko/PhonePanel";
-import { AlertDialog } from "radix-ui";
+import { AlertDialog, DropdownMenu } from "radix-ui";
 import { PairLinkPrompt } from "./components/PairLink";
 import { bindPanels, dismissKeyboard, drawer, type Panels } from "./lib/phone";
 import { IS_PHONE } from "./lib/platform";
@@ -12,7 +12,7 @@ import { PROGRAM_HREF, ProgramLink, ProgramLinkId } from "./neko/ProgramLink";
 import { tableWheel } from "./lib/tableWheel";
 import { ScrollBottomButton } from "./components/ScrollBottomButton";
 import { useTauriEvent } from "./hooks/useTauriEvent";
-import { Sun, Moon, Monitor, Settings, Paperclip, ArrowUp, Zap, Copy, Check, X, Gift, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
+import { Sun, Moon, Monitor, Menu, Paperclip, ArrowUp, Zap, Copy, Check, X, Gift, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { historyStep, type HistoryPos } from "./lib/input-history";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
@@ -42,7 +42,8 @@ import { SLEEPY_MS } from "./neko/director/derive";
 import { useNekoStore } from "./neko/nekoStore";
 import { CatStatusPanel } from "./components/CatStatusPanel";
 import { RightPanel, DrawingPadCard, parseEventDate } from "./components/RightPanel";
-import { MenuModal } from "./components/MenuModal";
+import { MENU_GROUPS, MenuModal, type MenuAt, type MenuGroup, type SystemTab } from "./components/MenuModal";
+import { openNekoPanel } from "./neko/panel";
 import { CommandPalette, type Command } from "./components/CommandPalette";
 import { useDrawingGame } from "./hooks/useDrawingGame";
 import { useWordChainGame, type WordChainResult } from "./hooks/useWordChainGame";
@@ -241,7 +242,7 @@ const AURORA_AT: [x: number, y: number][] = [
 
 function TitleBar({
   sessionTitle,
-  onSettings,
+  onMenu,
   themePref,
   onThemeToggle,
   rightPanelVisible,
@@ -254,7 +255,8 @@ function TitleBar({
   /** 폰: 열린 대화 말고 다른 대화가 답하는 중 — 서랍 버튼에 작은 점 셋 */
   busyElsewhere?: boolean;
   sessionTitle: string;
-  onSettings: () => void;
+  /** 버거 메뉴에서 고른 곳(docs/neko-menu.md §2): 묶음이면 설정 장을 그 묶음으로, 선물함이면 창을. 폰은 null — 장의 첫 쪽(메뉴)을 연다 */
+  onMenu: (to: MenuGroup | "gifts" | null) => void;
   themePref: ThemePref;
   onThemeToggle: () => void;
   rightPanelVisible: boolean;
@@ -282,9 +284,29 @@ function TitleBar({
         title={`테마: ${THEME_LABEL[themePref]} — 누르면 ${THEME_LABEL[THEME_NEXT[themePref]]}`}>
         <ThemeIcon size={14} />
       </button>
-      <button className="titlebar__settings" onClick={onSettings} title="설정">
-        <Settings size={14} />
-      </button>
+      {IS_PHONE ? (
+        <button className="titlebar__settings" onClick={() => onMenu(null)} title="메뉴" aria-label="메뉴">
+          <Menu size={14} />
+        </button>
+      ) : (
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger asChild>
+            <button className="titlebar__settings" title="메뉴" aria-label="메뉴">
+              <Menu size={14} />
+            </button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content className="titlebar-menu" align="end" sideOffset={4}>
+              {MENU_GROUPS.map(({ id, label, Icon }) => (
+                <DropdownMenu.Item key={id} className="titlebar-menu__item" onSelect={() => onMenu(id)}>
+                  <Icon size={14} aria-hidden="true" />
+                  {label}
+                </DropdownMenu.Item>
+              ))}
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
+      )}
       <button
         className={`titlebar__panel-toggle ${rightPanelVisible ? "titlebar__panel-toggle--active" : ""}`}
         onClick={onToggleRightPanel}
@@ -1873,8 +1895,8 @@ export default function App() {
         if (active.config) return;
         if ((await probe(profileUrl(active), 3000)) === null) {
           setConnectError(isClaudeProfile(active)
-            ? `'${active.name}' 를 쓰려면 Claude API 키가 필요해. 설정 → 모델 프로필에서 넣어줘.`
-            : `'${active.name}' 서버에 연결되지 않았어. 설정 → 모델 프로필에서 확인해줘.`);
+            ? `'${active.name}' 를 쓰려면 Claude API 키가 필요해. 메뉴 → 시스템 → 모델 프로필에서 넣어줘.`
+            : `'${active.name}' 서버에 연결되지 않았어. 메뉴 → 시스템 → 모델 프로필에서 확인해줘.`);
         }
       })
       .catch((e) => setConnectError(String(e)));
@@ -1891,6 +1913,14 @@ export default function App() {
   // 닫혀도 퇴장 애니메이션이 끝날 때까지 붙여둔다.
   const [menuMounted, setMenuMounted] = useState(false);
   if (menuOpen && !menuMounted) setMenuMounted(true);
+  // 설정 장이 보이는 곳: 묶음(일반·네코·시스템)과 시스템의 탭. 버거 메뉴·명령 팔레트·⌘, 가 같이 쓴다. ⌘, 는 마지막으로 본 곳으로 연다.
+  // 폰은 장의 첫 쪽이 메뉴(group null)다 — 버거와 오른쪽 끝 밀기가 그 쪽으로 연다
+  const [menuAt, setMenuAt] = useState<MenuAt>({ group: IS_PHONE ? null : "general", tab: "model" });
+  const openMenu = useCallback((to: MenuGroup | "gifts" | null, tab?: SystemTab) => {
+    if (to === "gifts") { openNekoPanel("neko-gifts"); return; }
+    setMenuAt((at) => ({ group: to, tab: tab ?? at.tab }));
+    setMenuOpen(true);
+  }, []);
   const [gameSpeech, setGameSpeech] = useState<string | null>(null);
   const game = useDrawingGame(nekoGameEmotion, setGameSpeech, () => reward(10));
 
@@ -2228,8 +2258,15 @@ export default function App() {
   useEffect(() => { if (IS_PHONE && menuOpen) dismissKeyboard(); }, [menuOpen]);
   // 폰: 지우기 전에 묻는 대화(id)
   const [askDelete, setAskDelete] = useState<string | null>(null);
-  const panelsRef = useRef<Panels>({ sheetOpen: false, setSheet: setMenuOpen });
-  panelsRef.current = { sheetOpen: menuOpen, setSheet: setMenuOpen };
+  // 폰의 오른쪽 끝 밀기: 메뉴 쪽으로 연다(닫는 것은 그대로)
+  const setSheet = useCallback((open: boolean) => {
+    if (open && !menuOpenRef.current) setMenuAt((at) => ({ ...at, group: null }));
+    setMenuOpen(open);
+  }, []);
+  const menuOpenRef = useRef(menuOpen);
+  menuOpenRef.current = menuOpen;
+  const panelsRef = useRef<Panels>({ sheetOpen: false, setSheet });
+  panelsRef.current = { sheetOpen: menuOpen, setSheet };
   useEffect(() => (IS_PHONE ? bindPanels(() => panelsRef.current) : undefined), []);
 
   // 예전 버전이 화면 저장소에 남긴 API 키를 키체인으로 옮긴다(한 번이면 끝).
@@ -2306,7 +2343,14 @@ export default function App() {
   const paletteCommands = useMemo<Command[]>(() => {
     const base: Command[] = [
       { id: "new", icon: "✍️", label: "새 대화", hint: "⌘N", keywords: "new chat 새대화", run: handleNew },
-      { id: "settings", icon: "⚙️", label: "설정 열기", keywords: "settings 설정 환경설정", run: () => setMenuOpen(true) },
+      // 설정은 묶음별로(docs/neko-menu.md §2.3). 옮긴 칸을 이름으로 찾으면 그 칸이 든 묶음이 나온다
+      { id: "menu-general", icon: "🎛️", label: "일반", keywords: "settings 설정 환경설정 테마 포인트 색상 사용자 프로필 날씨 위치 오래된 대화 지우기 업데이트", run: () => openMenu("general") },
+      { id: "menu-neko", icon: "🐈", label: "네코", keywords: "settings 설정 네코 프로필 이름 성격 꾸미기 자리 방 거실 마당 벽지 하루 마무리 기억 생각 머릿속", run: () => openMenu("neko") },
+      { id: "menu-gifts", icon: "🎁", label: "선물함", keywords: "gift 선물 가구 실험", run: () => openMenu("gifts") },
+      { id: "menu-model", icon: "⚙️", label: "시스템 › 모델", keywords: "settings 설정 시스템 모델 프로필 claude 최대 응답 토큰 도구 사용 방식 자동 요약", run: () => openMenu("system", "model") },
+      { id: "menu-tools", icon: "⚙️", label: "시스템 › 도구", keywords: "settings 설정 시스템 도구 mcp 서버 항상 허용한 작업 실행 이력", run: () => openMenu("system", "tools") },
+      { id: "menu-connect", icon: "⚙️", label: "시스템 › 연동", keywords: "settings 설정 시스템 연동 이미지 생성 brave 검색 뉴스 캘린더 동기화", run: () => openMenu("system", "connect") },
+      { id: "menu-perm", icon: "⚙️", label: "시스템 › 권한", keywords: "settings 설정 시스템 권한 손쉬운 사용 디스크 화면 녹화 위치", run: () => openMenu("system", "perm") },
       {
         id: "theme",
         icon: { light: "☀️", dark: "🌙", system: "🖥️" }[themePref],
@@ -2343,7 +2387,7 @@ export default function App() {
       <BootSplash />
       <TitleBar
         sessionTitle={activeSession?.title ?? ""}
-        onSettings={() => setMenuOpen(true)}
+        onMenu={openMenu}
         themePref={themePref}
         onThemeToggle={cycleTheme}
         rightPanelVisible={rightPanelVisible}
@@ -2355,6 +2399,9 @@ export default function App() {
         <MenuModal
           onClose={() => setMenuOpen(false)}
           isDark={isDark}
+          at={menuAt}
+          onAt={setMenuAt}
+          onGifts={() => openNekoPanel("neko-gifts")}
           leaving={!menuOpen}
           onClosed={() => setMenuMounted(false)}
         />

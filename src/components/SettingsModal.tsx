@@ -1599,7 +1599,7 @@ function SyncSection() {
           {pairing && (
             <>
               <p className="settings-section__desc">
-                다른 기기의 설정 › 연동 › 동기화에 붙여넣습니다. 10분 동안 한 번만 쓸 수 있습니다. 암호 키가 들어 있으므로 다른 사람에게 보내지 마십시오.
+                다른 기기의 메뉴 › 시스템 › 연동의 동기화에 붙여넣습니다. 10분 동안 한 번만 쓸 수 있습니다. 암호 키가 들어 있으므로 다른 사람에게 보내지 마십시오.
               </p>
               <div className="settings-row">
                 <input className="settings-input" readOnly value={pairing} onFocus={(e) => e.currentTarget.select()} />
@@ -1653,7 +1653,7 @@ function SyncSection() {
           )}
           <p className="settings-section__desc">
             {IS_PHONE
-              ? "맥의 설정 › 연동 › 동기화에서 '기기 연결 코드 만들기'를 누르고, 나온 QR 을 찍으십시오. QR 을 찍을 수 없으면 코드를 복사해 아래에 붙여넣으십시오."
+              ? "맥의 메뉴 › 시스템 › 연동의 동기화에서 '기기 연결 코드 만들기'를 누르고, 나온 QR 을 찍으십시오. QR 을 찍을 수 없으면 코드를 복사해 아래에 붙여넣으십시오."
               : "다른 기기에서 이미 쓰고 있다면 그 기기에서 만든 기기 연결 코드를 붙여넣으십시오."}
           </p>
           {IS_PHONE && (
@@ -2007,7 +2007,7 @@ function ToolsSection() {
             </Accordion.Header>
             <Accordion.Content className="tool-group__content">
               {tools.length === 0 ? (
-                <div className="settings-empty tool-group__empty">연결된 MCP 도구가 없습니다. 연동 탭에서 서버를 추가할 수 있습니다.</div>
+                <div className="settings-empty tool-group__empty">연결된 MCP 도구가 없습니다. 아래 MCP 서버에서 추가할 수 있습니다.</div>
               ) : (
                 <ul className="tool-group__list">
                   {tools.map((t, i) => (
@@ -2072,18 +2072,20 @@ function ToolRow({ tool }: { tool: ToolInfo }) {
 
 // ── Settings modal ────────────────────────────────────────────────────────────
 
-export type SettingsTab = "neko" | "model" | "connect" | "tools" | "perm";
+export type SettingsTab = "general" | "neko" | "model" | "tools" | "connect" | "perm";
 
 interface SettingsModalProps {
   onClose: () => void;
   isDark: boolean;
   /** true일 때 backdrop/헤더 없이 body 내용만 렌더링 (MenuModal 탭 내 임베딩용) */
   asTab?: boolean;
-  /** 보여줄 묶음. 탭 버튼은 MenuModal 이 그린다. */
+  /** 보여줄 묶음(일반·네코) 또는 시스템의 탭(모델·도구·연동·권한). 머리와 탭 버튼은 MenuModal 이 그린다. */
   tab?: SettingsTab;
+  /** 이 쪽 맨 아래에 덧붙일 것(도구 탭의 실행 이력 — MenuModal 이 넘긴다) */
+  after?: React.ReactNode;
 }
 
-export function SettingsModal({ onClose, isDark, asTab, tab = "neko" }: SettingsModalProps) {
+export function SettingsModal({ onClose, isDark, asTab, tab = "general", after }: SettingsModalProps) {
   // Accent color (full hex — hue + saturation + lightness 모두 반영)
   const themePref = useThemePref((s) => s.pref);
   const setThemePref = useThemePref((s) => s.setPref);
@@ -2153,7 +2155,8 @@ export function SettingsModal({ onClose, isDark, asTab, tab = "neko" }: Settings
               <NekoAboutPage />
             </>
           )}
-          {tab === "neko" && !about && (
+          {/* 묶음은 docs/neko-menu.md §3: 일반(앱 기본) / 네코 / 시스템(모델·도구·연동·권한). 머리와 탭은 MenuModal 이 그린다 */}
+          {tab === "general" && (
             <>
               {/* ── 테마 ─────────────────────────────────────────────── */}
               <section className="settings-section">
@@ -2193,15 +2196,21 @@ export function SettingsModal({ onClose, isDark, asTab, tab = "neko" }: Settings
                 </div>
               </section>
 
-              {/* ── 고양이(네코): 외형·자리 ─────────────────────────── */}
-              <NekoSettingsSection />
-
-              {/* ── 하루 마무리: 켬·끔과 시각(docs/neko-day-close.md §8) ── */}
-              <DayCloseSetting />
-
               {/* ── 사용자 프로필 ────────────────────────────────────── */}
               <UserProfileSection />
 
+              {/* ── 날씨와 위치 ──────────────────────────────────────── */}
+              <WeatherSection />
+
+              {/* ── 오래된 대화 지우기 ───────────────────────────────── */}
+              <SessionRetentionSection />
+
+              {/* ── 업데이트 ─────────────────────────────────────────── */}
+              <UpdateSection />
+            </>
+          )}
+          {tab === "neko" && !about && (
+            <>
               {/* ── 네코 프로필: 이름 + 시스템 프롬프트 ─────────────────── */}
               <section className="settings-section">
                 <h3 className="settings-section__title">네코 프로필</h3>
@@ -2215,6 +2224,12 @@ export function SettingsModal({ onClose, isDark, asTab, tab = "neko" }: Settings
                 </p>
                 <SyncedText stored={systemPrompt} fallback={DEFAULT_CHAT_SYSTEM_PROMPT} onSave={(v) => useSettingsStore.getState().setSystemPrompt(v)} />
               </section>
+
+              {/* ── 고양이(네코): 외형·자리 ─────────────────────────── */}
+              <NekoSettingsSection />
+
+              {/* ── 하루 마무리: 켬·끔과 시각(docs/neko-day-close.md §8) ── */}
+              <DayCloseSetting />
 
               {/* ── 머릿속·기억·생각은 한 페이지로(docs/neko-about-page.md) ── */}
               <section className="settings-section">
@@ -2239,17 +2254,10 @@ export function SettingsModal({ onClose, isDark, asTab, tab = "neko" }: Settings
               {/* ── 툴 호출 방식 ──────────────────────────────────────── */}
               <ToolModeSection />
               <MemorySection />
-              <SessionRetentionSection />
             </>
           )}
           {tab === "connect" && (
             <>
-              {/* ── 날씨와 위치 ──────────────────────────────────────── */}
-              <WeatherSection />
-
-              {/* ── 애플 캘린더(맥, docs/neko-apple-calendar.md) ───────────────── */}
-              {APPLE_CAL_SUPPORTED && <AppleCalendarSection />}
-
               {/* ── 이미지 생성 ──────────────────────────────────────── */}
               <ImageGenSection />
 
@@ -2268,21 +2276,26 @@ export function SettingsModal({ onClose, isDark, asTab, tab = "neko" }: Settings
               {/* ── 뉴스 쓰기 ─────────────────────────────────────────── */}
               <NewsSection />
 
-              {/* ── MCP 서버 (폰은 stdio 서버를 못 띄운다) ──────────────── */}
-              {!IS_PHONE && <McpSection />}
+              {/* ── 애플 캘린더(맥, docs/neko-apple-calendar.md) ───────────────── */}
+              {APPLE_CAL_SUPPORTED && <AppleCalendarSection />}
 
               {/* ── 기기 간 동기화 ───────────────────────────────────── */}
               <SyncSection />
             </>
           )}
-          {tab === "tools" && <ToolsSection />}
-          {tab === "perm" && (
+          {tab === "tools" && (
             <>
-              <UpdateSection />
+              <ToolsSection />
+
+              {/* ── MCP 서버 (폰은 stdio 서버를 못 띄운다) ──────────────── */}
+              {!IS_PHONE && <McpSection />}
 
               {/* ── 항상 허용한 작업 ──────────────────────────────────── */}
               <ToolRulesSection />
-
+            </>
+          )}
+          {tab === "perm" && (
+            <>
               {/* ── 권한 설정 ─────────────────────────────────────────── */}
               {IS_PHONE ? <PhonePermSection /> : <section className="settings-section">
                 <h3 className="settings-section__title">권한 설정</h3>
@@ -2326,6 +2339,7 @@ export function SettingsModal({ onClose, isDark, asTab, tab = "neko" }: Settings
               </section>}
             </>
           )}
+          {after}
         </div>
   );
 

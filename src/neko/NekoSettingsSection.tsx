@@ -3,7 +3,6 @@ import { openNekoPanel } from "./panel";
 import { PLACE_NAME } from "./gifts";
 import { IS_PHONE } from "../lib/platform";
 import { Segmented, SwitchRow, type Option } from "../components/ui";
-import { NekoGiftBox } from "./NekoGiftBox";
 import { SCREEN_SCALE, useNekoStore, type NekoPlacement } from "./nekoStore";
 import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { josa } from "../lib/hangul";
@@ -90,8 +89,6 @@ export function NekoSettingsSection() {
           <p className="settings-section__desc">60 은 부드럽고, 30 은 배터리를 아낍니다.</p>
         </>
       )}
-
-      <NekoGiftBox />
 
     </section>
   );

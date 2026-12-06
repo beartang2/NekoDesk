@@ -25,7 +25,9 @@ it("네코 탭: 프로필 밑에 '{이름}에 대해' 한 줄 — 기억·생각
   render(<SettingsModal asTab tab="neko" isDark={false} onClose={() => {}} />);
   const titles = () => screen.getAllByRole("heading").map((h) => h.textContent);
   expect(titles()).toContain("나비에 대해");
-  expect(titles().indexOf("나비에 대해")).toBe(titles().indexOf("네코 프로필") + 1);
+  // 네코 묶음(docs/neko-menu.md §3.2): 네코 프로필 → 고양이 → 하루 마무리 → {이름}에 대해. 테마 같은 앱 설정은 일반 묶음으로 갔다
+  expect(titles().indexOf("나비에 대해")).toBeGreaterThan(titles().indexOf("네코 프로필"));
+  expect(titles()).not.toContain("테마");
   expect(titles()).not.toContain("나비의 기억");
   fireEvent.click(screen.getByRole("button", { name: "열기" }));
   expect(titles()).toEqual(["나비에 대해", "나비의 머릿속", "나비의 기억", "나비의 생각"]);
