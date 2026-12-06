@@ -167,6 +167,7 @@ pub(crate) mod macos {
             out: *mut CFTypeRef,
         ) -> i32;
         fn AXUIElementSetMessagingTimeout(el: CFTypeRef, seconds: f32) -> i32;
+        fn AXUIElementGetPid(el: CFTypeRef, pid: *mut i32) -> i32;
     }
 
     #[link(name = "CoreFoundation", kind = "framework")]
@@ -355,19 +356,7 @@ pub(crate) mod macos {
         if !trusted() {
             return None;
         }
-        let system = AXUIElementCreateSystemWide();
-        if system.is_null() {
-            return None;
-        }
-        // 기본 제한은 6초다. 응답 없는 앱에 물으면 단축키가 그만큼 굳는다.
-        AXUIElementSetMessagingTimeout(system, 0.25);
-
-        let mut focused: CFTypeRef = std::ptr::null();
-        let ok = AXUIElementCopyAttributeValue(system, ns_string(c"AXFocusedUIElement") as CFTypeRef, &mut focused);
-        CFRelease(system);
-        if ok != 0 || focused.is_null() {
-            return None;
-        }
+        let Ok(focused) = focused_element() else { return None };
 
         let text = copy_attr(focused, c"AXSelectedText")
             .and_then(|selected| {
@@ -380,6 +369,40 @@ pub(crate) mod macos {
         CFRelease(focused);
         text
     }
+
+    /// 다른 앱에서 포커스된 요소(+1, 쓴 뒤 CFRelease). 못 얻으면 AX 오류 값, 포커스가 이 앱이면 OWN_FOCUS.
+    /// 시스템 전체 요소에 AXFocusedUIElement 를 바로 물으면, 포커스가 이 앱일 때(빠른 질문 창·훑어보기 위에서 단축키 등) 그
+    /// 질문이 이 프로세스 안에서 지금 스레드로 AppKit·WebKit 에 닿는다. 메인 스레드가 아니면 macOS 가 앱을 죽인다
+    /// (dispatch_assert_queue, 0.1.52 크래시). 그래서 포커스된 앱부터 받아(이 앱에 묻지 않는다) 우리 pid 면 묻지 않는다.
+    pub(crate) unsafe fn focused_element() -> Result<CFTypeRef, i32> {
+        let system = AXUIElementCreateSystemWide();
+        if system.is_null() {
+            return Err(OWN_FOCUS);
+        }
+        // 기본 제한은 6초다. 응답 없는 앱에 물으면 그만큼 굳는다.
+        AXUIElementSetMessagingTimeout(system, 0.25);
+        let mut app: CFTypeRef = std::ptr::null();
+        let ok = AXUIElementCopyAttributeValue(system, ns_string(c"AXFocusedApplication") as CFTypeRef, &mut app);
+        CFRelease(system);
+        if ok != 0 || app.is_null() {
+            return Err(if ok != 0 { ok } else { OWN_FOCUS });
+        }
+        let mut pid = 0;
+        if AXUIElementGetPid(app, &mut pid) != 0 || pid as u32 == std::process::id() {
+            CFRelease(app);
+            return Err(OWN_FOCUS);
+        }
+        AXUIElementSetMessagingTimeout(app, 0.25);
+        let mut focused: CFTypeRef = std::ptr::null();
+        let ok = AXUIElementCopyAttributeValue(app, ns_string(c"AXFocusedUIElement") as CFTypeRef, &mut focused);
+        CFRelease(app);
+        if ok != 0 || focused.is_null() {
+            return Err(if ok != 0 { ok } else { OWN_FOCUS });
+        }
+        Ok(focused)
+    }
+    /// focused_element: 포커스가 이 앱이거나 답이 비었다(AX 오류 값과 겹치지 않는다)
+    pub(crate) const OWN_FOCUS: i32 = 1;
 
     /// 속성 하나를 꺼낸다(+1 로 받으니 쓴 뒤 CFRelease). 없거나 못 꺼내면 None.
     unsafe fn copy_attr(el: CFTypeRef, name: &CStr) -> Option<CFTypeRef> {
