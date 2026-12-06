@@ -6,7 +6,7 @@ const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke, Channel: class { onmessage: (e: unknown) => void = () => {}; } }));
 
 import { docMake, docMakePreview, outputFileIds, resultName } from "./doc-make";
-import { getAllTools, getTool } from "./tool-registry";
+import { DOC_MAKE_GATE, getAllTools, getTool } from "./tool-registry";
 import { rememberDoc } from "../lib/docs";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useClaudeBudget } from "../stores/claudeBudget";
@@ -109,7 +109,10 @@ describe("doc.make", () => {
     expect(calls("claude_file_upload")).toEqual([]);
   });
 
-  it("도구: Claude 프로필에서만 보이고, 확인받지 않으면 보내지 않는다", async () => {
+  it("도구: 스위치가 켜지고 Claude 프로필일 때만 보이고, 확인받지 않으면 보내지 않는다", async () => {
+    DOC_MAKE_GATE.on = false;
+    expect(getAllTools().some((t) => t.name === "doc.make")).toBe(false);
+    DOC_MAKE_GATE.on = true;
     expect(getAllTools().some((t) => t.name === "doc.make")).toBe(true);
     useSettingsStore.setState({ llmUrl: local });
     expect(getAllTools().some((t) => t.name === "doc.make")).toBe(false);

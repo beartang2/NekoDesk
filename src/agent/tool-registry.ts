@@ -1480,9 +1480,13 @@ export function getAllTools(): ToolEntry[] {
   return Object.values(REGISTRY)
     .filter((t) => onThisDevice(t.name) && !(imageOff && t.name === "image.generate") && (news || !t.name.startsWith("news.")) && (figures !== "off" || t.name !== "news.figure"))
     .filter((t) => appleCalLinked || t.name !== "schedule.edit") // 애플 캘린더를 연결했을 때만
-    .filter((t) => t.name !== "doc.make" || isClaudeActive()) // 문서 만들기는 Claude 서버 실행 칸이라 Claude 프로필에서만
+    .filter((t) => t.name !== "doc.make" || (DOC_MAKE_GATE.on && isClaudeActive())) // 문서 만들기는 Claude 서버 실행 칸이라 Claude 프로필에서만
     .map((t) => (figures === "off" ? t : t.name === "news.publish" ? withFigureParams(t, figures === "full") : t.name === "news.figure" && figures === "thumb" ? thumbnailOnly(t) : t));
 }
+
+/** doc.make 를 모델에게 보이는가. 만든 파일을 답에 붙이는 길(첨부 흐름: step.outputFiles → 답 첨부)이 붙을 때까지 끈다 —
+ *  안 그러면 확인받고 요금을 쓴 뒤 파일이 화면에 안 나온다 */
+export const DOC_MAKE_GATE = { on: false };
 
 /** 폰의 news.figure: 썸네일만 굽는다 — kind 와 규격에서 본문 그림을 뺀다(못 굽는 것을 보여 주면 부르고 실패한다) */
 function thumbnailOnly(t: ToolEntry): ToolEntry {
