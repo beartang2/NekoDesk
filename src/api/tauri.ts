@@ -200,6 +200,13 @@ export const settingsApi = {
   set: (key: string, value: string) => invoke<void>("settings_set", { key, value }),
 };
 
+/** 산책 기록(맞추는 설정 키 walk:<id>, docs/neko-walk-log.md §2). 그 접두만 읽고 지운다 — 쓰기는 settingsApi.set */
+export const walkLogApi = {
+  /** 기록 값(JSON 글)들, 키 차례 */
+  list: () => invoke<string[]>("walk_log_list"),
+  remove: (key: string) => invoke<void>("walk_log_remove", { key }),
+};
+
 /** API 키(macOS 키체인). 화면엔 값을 돌려주지 않는다 — 저장했는지만 안다. */
 export const secretsApi = {
   /** 빈 값이면 지운다. */

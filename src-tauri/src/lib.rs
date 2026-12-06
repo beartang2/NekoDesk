@@ -1053,6 +1053,25 @@ mod commands {
         Ok(())
     }
 
+    /// 산책 기록(`walk:<id>`)을 한 번에 읽는다 — 그 접두만 받는다(다른 설정을 접두로 훑지 못하게)
+    #[tauri::command(async)]
+    pub fn walk_log_list(db: State<'_, DbState>) -> Result<Vec<String>, AppError> {
+        let conn = db.0.lock()?;
+        Ok(crate::db::settings::with_prefix(&conn, crate::db::WALK_PREFIX)?.into_iter().map(|(_, v)| v).collect())
+    }
+
+    /// 산책 기록 한 건을 지운다(상한) — 그 접두의 키만
+    #[tauri::command(async)]
+    pub fn walk_log_remove(db: State<'_, DbState>, key: String) -> Result<(), AppError> {
+        if !key.starts_with(crate::db::WALK_PREFIX) {
+            return Err(AppError::msg("산책 기록 키가 아니야"));
+        }
+        let conn = db.0.lock()?;
+        crate::db::settings::delete(&conn, &key)?;
+        crate::sync::run::kick();
+        Ok(())
+    }
+
     #[tauri::command(async)]
     pub fn settings_get(db: State<'_, DbState>, key: String) -> Result<Option<String>, AppError> {
         if crate::secrets::is_secret(&key) {
@@ -2480,6 +2499,8 @@ pub fn run() {
             commands::image_generate,
             commands::settings_set,
             commands::settings_get,
+            commands::walk_log_list,
+            commands::walk_log_remove,
             commands::secret_set,
             commands::secret_has,
             commands::secret_dev_get,

@@ -1055,6 +1055,28 @@ fn wallpaper_and_memory_settings_reach_the_other_device_and_a_joining_device_doe
 }
 
 #[test]
+fn walk_log_records_travel_one_by_one_and_removal_follows() {
+    // 마이그레이션 22: 산책 기록 walk:<id> 는 목록에 없는 키지만 접두로 맞춘다(docs/neko-walk-log.md §2.2)
+    let (a, b) = (db(), db());
+    settings::set(&a, "walk:1733400000000", r#"{"id":"1733400000000","note":"골목"}"#).unwrap();
+    settings::set(&a, "walkman", "안 맞추는 키").unwrap();
+    let sent = push_all(&a, "A");
+    assert_eq!(sent.iter().filter(|r| r.coll == "setting").map(|r| r.id.as_str()).collect::<Vec<_>>(), ["walk:1733400000000"]);
+    apply_all(&b, "B", &sent);
+    assert_eq!(settings::get(&b, "walk:1733400000000").unwrap().as_deref(), Some(r#"{"id":"1733400000000","note":"골목"}"#));
+    assert_eq!(settings::get(&b, "walkman").unwrap(), None);
+    // 새 기록 하나만 올라간다(앞 기록을 다시 안 올린다)
+    settings::set(&a, "walk:1733500000000", "{}").unwrap();
+    assert_eq!(push_all(&a, "A").iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["walk:1733500000000"]);
+    // 상한으로 지우면 지움도 간다
+    settings::delete(&a, "walk:1733400000000").unwrap();
+    apply_all(&b, "B", &push_all(&a, "A"));
+    assert_eq!(settings::get(&b, "walk:1733400000000").unwrap(), None);
+    // 받을 때도 접두 밖의 모르는 키는 버린다
+    assert!(crate::db::is_synced_setting("walk:x") && !crate::db::is_synced_setting("walkman") && !crate::db::is_synced_setting("fs_write_roots"));
+}
+
+#[test]
 fn pet_gauge_from_sync_response_new_server_null_and_old_server() {
     let c = db();
     let srv = Server { url: String::new(), token: String::new(), device: "A".into(), key: KEY };

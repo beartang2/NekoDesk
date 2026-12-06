@@ -109,6 +109,8 @@ export type ToolName =
   | "neko.persona"
   /** 대화의 그림(사용자 사진·네코 그림)을 액자에 넣어 선물함에(neko/pictureGift framePicture) */
   | "gift.frame"
+  /** 지난 산책 기록 읽기(neko/walkLog — docs/neko-walk-log.md §5) */
+  | "walk.log"
   /** 루프가 직접 처리하는 가상 툴 (execute 없음). */
   | "user.ask"
   | "plan.set"

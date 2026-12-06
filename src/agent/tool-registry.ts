@@ -25,6 +25,7 @@ import { FIGURE } from "../lib/newsFigure";
 import { dayWithRel, nowInZone, timeZone } from "../lib/time";
 import { selfStateText } from "../neko/selfState";
 import { FRAME_COLORS, framePicture, sameName } from "../neko/pictureGift";
+import { listWalkLog, walkLogText } from "../neko/walkLog";
 import { useSessionStore } from "../stores/sessionStore";
 import { SOLO_KEYS } from "../neko/director/needs";
 import { GIFT_HOWS, PLACE_KEYS } from "../neko/actLabels";
@@ -664,6 +665,21 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
       const v = r as { title: string; added: boolean };
       return v.added ? `선물함에 넣었어: ${v.title}` : `이미 선물함에 있는 그림이야: ${v.title}`;
     },
+  },
+
+  "walk.log": {
+    name: "walk.log",
+    description: "지난 산책 기록을 최근 것부터 읽는다 — 언제·들른 곳·일지·알아온 것·가져온 선물과 기록 링크",
+    params: {
+      type: "object",
+      properties: { n: { type: "number", description: "몇 번의 산책(기본 3, 많아야 10)" } },
+    },
+    readOnly: true,
+    execute: async (p) => {
+      const n = typeof p["n"] === "number" && Number.isFinite(p["n"]) ? Math.min(10, Math.max(1, Math.round(p["n"]))) : 3;
+      return walkLogText((await listWalkLog()).slice(0, n));
+    },
+    summarize: (r) => r as string,
   },
 
   "neko.persona": {

@@ -326,6 +326,18 @@ describe("산책 머리", () => {
     expect(r.content).not.toContain("선물함"); // 일지엔 선물함 안내를 붙이지 않는다
     expect(JSON.stringify(completion.mock.calls[1][0])).toContain("그릴 물건: 병뚜껑");
     await vi.waitFor(() => expect(useNekoGifts.getState().gifts.map((g) => [g.title, g.play])).toEqual([["병뚜껑", "roll"]]));
+    // 산책 기록 칸: 일지·알아온 것, 선물이 들어간 곳은 선물함의 그 선물(neko/walkLog)
+    expect(r.record).toEqual({ note: "d", learned: [], sources: [], ref: useNekoGifts.getState().gifts[0].id });
+  });
+
+  it("산책 기록 칸엔 조사 글을 안 남기고 주소만 — 단기기억·내부 값도 없다", async () => {
+    subagent.mockResolvedValueOnce("조사: 새 둥지는 비를 피한다 https://birds.example.org/nest. 끝");
+    completion.mockResolvedValueOnce(report({ learned: [{ content: "새 둥지는 비를 피한다" }], diary: "공원에 갔어.", gift_title: "t", gift_body: "b" }));
+    const r = await startWalkBrain({ places: [], here: null, before: { hunger: 10, play: 5, at: Date.now() } as never }).result;
+    expect(r.record.note).toBe("공원에 갔어.");
+    expect(r.record.learned).toEqual(["새 둥지는 비를 피한다"]);
+    expect(r.record.sources).toEqual([{ title: "birds.example.org", url: "https://birds.example.org/nest" }]);
+    expect(JSON.stringify(r.record)).not.toMatch(/조사:|배가|심심|이 대화에서만/);
   });
 
   it("주운 것 이름이 예전 선물과 같은 종류면 겹친 이름을 재료로 붙여 보고를 한 번 더 받는다 — 또 겹치면 선물 없이 일지만", async () => {
