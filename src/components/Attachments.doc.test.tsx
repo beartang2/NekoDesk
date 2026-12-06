@@ -29,7 +29,7 @@ const card = () => document.querySelector(".att--file") as HTMLElement;
 const sent = (cmd: string) => h.calls.filter((c) => c.cmd === cmd);
 const api = docApi as typeof docApi & { preview?: (hash: string, name: string) => Promise<void> };
 
-beforeEach(() => { h.has = true; h.calls.length = 0; h.startDrag.mockClear(); platform.IS_PHONE = false; delete api.preview; HTMLCanvasElement.prototype.getContext = (() => null) as never; });
+beforeEach(() => { h.has = true; h.calls.length = 0; h.startDrag.mockClear(); platform.IS_PHONE = false; Reflect.deleteProperty(api, "preview"); HTMLCanvasElement.prototype.getContext = (() => null) as never; });
 afterEach(cleanup);
 
 describe("오피스 문서 카드", () => {

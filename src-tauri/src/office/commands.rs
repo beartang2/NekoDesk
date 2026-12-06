@@ -78,6 +78,17 @@ pub fn doc_base64(app: tauri::AppHandle, hash: String) -> Result<Arc<String>, Ap
     Ok(b64)
 }
 
+/// 기기 훑어보기로 연다(맥 qlmanage, 폰 QLPreviewController). 한글(HWPX)은 훑어보기가 못 열어 실패한다 — 화면이 글 보기로 연다
+#[tauri::command(async)]
+pub fn doc_preview(window: tauri::WebviewWindow, app: tauri::AppHandle, hash: String, name: String) -> Result<(), AppError> {
+    let (src, kind) = store::find(&store::dir(&app)?, &hash).ok_or_else(|| AppError::msg("이 기기에는 그 문서가 없어."))?;
+    if kind == Kind::Hwpx {
+        return Err(AppError::msg("한글 문서는 미리보기로 못 열어."));
+    }
+    let path = super::preview::named_copy(&src, &name, kind.ext())?;
+    super::preview::open(&window, &path)
+}
+
 /// 맥: 원본 경로(카드 끌어내기)
 #[cfg(desktop)]
 #[tauri::command(async)]

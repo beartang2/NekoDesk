@@ -12,6 +12,7 @@ pub mod commands;
 mod md;
 mod ooxml;
 mod pdf;
+mod preview;
 pub mod store;
 mod xlsx;
 

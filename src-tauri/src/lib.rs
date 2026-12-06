@@ -2655,6 +2655,7 @@ pub fn run() {
             office::commands::doc_text,
             office::commands::doc_has,
             office::commands::doc_base64,
+            office::commands::doc_preview,
             #[cfg(desktop)]
             office::commands::doc_path,
             #[cfg(desktop)]

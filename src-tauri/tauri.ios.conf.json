@@ -15,7 +15,8 @@
       "frameworks": [
         "MapKit",
         "CoreLocation",
-        "PDFKit"
+        "PDFKit",
+        "QuickLook"
       ]
     }
   }
