@@ -56,7 +56,7 @@ import { useSettingsStore } from "../stores/settingsStore";
 import { clearSessionRules, forgetAlwaysRule, setAutoApprove } from "./permissions";
 import { getAllTools, getTool } from "./tool-registry";
 import { articleOf, checkSources, type ReadPages } from "./news";
-import { FIGURE_GATE, MAX_BAKES, MAX_BODY_FIGURES, figuresOn, newFigures, type NewsFigures } from "./newsFigures";
+import { FIGURE_GATE, MAX_BAKES, MAX_BODY_FIGURES, figureScope, newFigures, type NewsFigures } from "./newsFigures";
 
 const A = "https://a.example.com/news/1";
 const B = "https://b.example.org/report";
@@ -118,10 +118,10 @@ it("문법 원칙: 요점·핵심 숫자·주의할 점을 드문드문 눈에 �
   expect(rule).not.toMatch(/꼭 필요한|도움이 될 때만|예:|예시|\d/);
 });
 
-it("스위치는 켜져 있다(사용자 결정 2026-12-04) — 맥에서만 열리고 폰은 닫힌 그대로다", () => {
+it("스위치는 켜져 있다(사용자 결정 2026-12-04) — 맥은 썸네일과 본문 그림, 폰은 썸네일만(2026-12-06)", () => {
   expect(FIGURE_GATE.confirmShowsFigures).toBe(true);
-  expect(figuresOn(false)).toBe(true);
-  expect(figuresOn(true)).toBe(false);
+  expect(figureScope(false)).toBe("full");
+  expect(figureScope(true)).toBe("thumb");
   expect(names().sort()).toEqual(["news.delete", "news.figure", "news.list", "news.publish"]);
 });
 
@@ -131,7 +131,8 @@ describe("스위치가 꺼져 있을 때", () => {
   });
 
   it("꺼지면 어디서도 안 열린다", () => {
-    expect(figuresOn(false)).toBe(false);
+    expect(figureScope(false)).toBe("off");
+    expect(figureScope(true)).toBe("off");
   });
 
   it("news.figure 가 모델에게 안 보이고, news.publish 설명도 지금까지와 같다", () => {
@@ -182,10 +183,10 @@ describe("스위치가 꺼져 있을 때", () => {
     expect(sent("news_publish")).toHaveLength(1);
   });
 
-  it("폰에서는 확인 창이 그림을 보여 줘도 닫혀 있다(1단계는 맥만)", () => {
+  it("스위치를 켜면 폰은 썸네일만 연다", () => {
     FIGURE_GATE.confirmShowsFigures = true;
-    expect(figuresOn(true)).toBe(false);
-    expect(figuresOn(false)).toBe(true);
+    expect(figureScope(true)).toBe("thumb");
+    expect(figureScope(false)).toBe("full");
   });
 });
 
