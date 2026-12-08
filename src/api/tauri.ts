@@ -390,8 +390,8 @@ export const syncApi = {
   /** `withClaude`: Claude API 키도 싣는다(받는 기기가 자기 키체인에 넣는다 — 폰에서 긴 키를 안 쳐도 되게). */
   pairMake: (withClaude = false) => invoke<string>("sync_pair_make", { withClaude }),
   pairJoin: (pairing: string) => invoke<void>("sync_pair_join", { pairing }),
-  /** 맥: 짝 문자열을 QR(SVG 글)로. 폰 카메라로 찍으면 앱이 열린다 */
-  pairQr: (pairing: string) => invoke<string>("sync_pair_qr", { pairing }),
+  /** 맥: 짝 문자열을 QR(SVG 글)로 — 네코 얼굴 안에(ear = 네코 외형의 귀). 폰 카메라로 찍으면 앱이 열린다 */
+  pairQr: (pairing: string, ear?: string) => invoke<string>("sync_pair_qr", { pairing, ear }),
   /** 기기들이 나눠 쓰는 놀이 게이지 기준(서버가 계산한다). supported 가 false 면 옛 서버·동기화 꺼짐 — 예전 방식(기기마다) */
   petShared: () => invoke<{ supported: boolean; pet: PetBase | null }>("pet_shared"),
   /** 행동을 서버에 보내고 새 기준을 받는다. init = 서버에 기준이 없을 때 이 기기 값. 못 보내면 오류(모아 두었다 다시 보낸다) */

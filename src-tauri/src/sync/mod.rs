@@ -18,6 +18,8 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Mutex;
 
 mod furniture;
+#[cfg(desktop)]
+mod qr;
 pub mod reconcile;
 pub mod run;
 

@@ -1591,10 +1591,11 @@ export function SyncSection() {
   const [scanning, setScanning] = useState(false);
   // 맥: 코드를 QR 로도 보인다(폰에서는 긴 코드를 못 친다). 숨기면 같이 사라진다
   const [qr, setQr] = useState("");
+  const ear = useNekoStore((s) => s.appearance.ear); // QR 얼굴이 네코 귀를 따른다
   useEffect(() => {
     setQr("");
-    if (pairing && !IS_PHONE) void syncApi.pairQr(pairing).then(setQr).catch(() => {});
-  }, [pairing]);
+    if (pairing && !IS_PHONE) void syncApi.pairQr(pairing, ear).then(setQr).catch(() => {});
+  }, [pairing, ear]);
   // 기기 연결 코드에 Claude API 키도 싣는다(아이폰은 긴 키를 치기 어렵다). 키가 있을 때만 고를 수 있다
   const [hasClaude, setHasClaude] = useState(false);
   const [withClaude, setWithClaude] = useState(true);
