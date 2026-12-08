@@ -38,8 +38,6 @@ export interface LedgerMonth {
   left: number | null;
   last_month: number;
   by_category: CatSum[];
-  /** 날마다 변동지출(창의 날짜 줄 합계 — 고정은 빠진다). 변동지출이 있는 날만, 날짜 내림차순 */
-  by_day: { day: string; amount: number }[];
   entries: LedgerEntry[];
 }
 

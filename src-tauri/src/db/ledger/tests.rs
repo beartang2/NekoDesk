@@ -60,9 +60,6 @@ fn month_counts_refunds_budget_categories_and_saved() {
         CatSum { id: None, name: ETC.into(), amount: 30_000 },
         CatSum { id: Some(food.id), name: "식비".into(), amount: 10_000 },
     ]);
-    // 날짜 줄 합계: 변동지출만(수입·고정 빼고), 환불은 그날에서 빠진다, 날짜 내림차순
-    let days: Vec<(&str, i64)> = m.by_day.iter().map(|d| (d.day.as_str(), d.amount)).collect();
-    assert_eq!(days, vec![("2026-12-05", 30_000), ("2026-12-03", -2_000), ("2026-12-01", 12_000)]);
     assert_eq!(m.entries.len(), 4);
     assert_eq!(m.entries[0].day, "2026-12-05");
 }
@@ -242,7 +239,6 @@ fn recurring_links_past_entries_plans_and_replaces() {
     assert_eq!(l.category, "집");
     let dec = month(&c, "2026-12", "2026-12-28").unwrap();
     assert_eq!((dec.variable, dec.fixed, dec.entries.len()), (0, 510_000, 1));
-    assert!(dec.by_day.is_empty(), "고정은 날짜 줄 합계에 안 든다");
     assert_eq!(recurring(&c, "2026-12-28").unwrap()[0].amount, 510_000);
     // 이미 채운 달에 또 오면 잇지 않는다(변동으로)
     assert!(spend(&c, "2026-12-29", "2026-12-28", 510_000, "월세").fixed.is_none());
