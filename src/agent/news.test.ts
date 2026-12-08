@@ -433,6 +433,36 @@ describe("사이트 문법(2026-12-04)", () => {
     expect(problems(`${BODY}\n\n${block("ls")}\n${url}`, url).join()).toContain(url); // 블록 밖
   });
 
+  it("코드처럼 보여도 사이트가 링크로 그릴 수 있는 꼴, 다른 곳을 가리키는 주소는 막는다", () => {
+    const url = "https://pkg.example.kr/install.sh", link = `[x](${url})`, f = "\`\`\`";
+    for (const body of [
+      `\\\`${link}\\\``, // 이스케이프한 백틱
+      `\`a\nb\` ${link} \`c\``, // 줄을 넘는 인라인
+      `\`a | b ${link}\``, // 표 칸
+      `    ${f}\n${link}\n    ${f}`, // 들여 쓴 블록
+      ` ${f}\n${f}\n${link}\n${f}`,
+      `${f}\n${f}\n${link}`, // 빈 블록 뒤
+      `${f}\n코드\n${f}\`\n${link}\n${f}`, // 더 긴 닫기
+      `> ${f}\n${link}\n> ${f}`,
+      `- a\n  ${f}\n${link}\n  ${f}`,
+      `~~~\n${f}\n~~~\n${link}\n${f}`,
+      `<!--\n${f}\n-->\n${link}\n${f}`,
+      `${f}\n코드\r${f}\r${link}\n${f}`,
+      `${f}\n${link}`, // 안 닫음
+    ]) expect(problems(`${BODY}\n\n${body}`, url).join(), body).toContain(url);
+    for (const bad of ["http://localhost:x@evil.kr/a", "https://example.com:y@evil.kr", "https://example.com.evil.kr", "https://notexample.com/"]) {
+      expect(problems(`${BODY}\n\n${block(`curl ${bad}`)}`), bad).toHaveLength(1);
+    }
+    // 원문 주소의 앞부분은 다른 주소다. 조사·문장부호가 붙어 있어도 같은 주소는 된다
+    expect(problems(`${BODY}\n\n${block("curl https://pkg.example.k")}`, url)).toHaveLength(1);
+    for (const src of [`${url}을 받는다`, `(${url}).`, `${url}, 그리고`]) expect(problems(`${BODY}\n\n${block(`curl ${url}`)}`, src), src).toEqual([]);
+    expect(problems(`${BODY}\n\n\`List<T>\` 와 ${block(`curl ${url}`).replace(/^/, "\n\n")}`, url)).toEqual([]); // 코드 속 꺾쇠는 괜찮다
+    // 보통 기사는 그대로 넘어간다: 언어 이름 앞 띄어쓰기, 코드 속 출처 원문 주소·자리 주소, 출처 링크에 바로 붙은 인라인 코드
+    const f2 = "\`\`\`";
+    expect(problems(`${BODY}\n\n${f2} bash\ncurl ${url} http://localhost:8080\n${f2}`, url)).toEqual([]);
+    expect(problems(`${BODY}\n\n출처 ${A}\`설치\` 뒤 \`curl ${url}\` 를 돌린다.`, url)).toEqual([]);
+  });
+
   it("이미지는 돌려보낸다. 코드 속 글자·각주·알림 상자는 이미지가 아니다", () => {
     expect(problems(`${BODY}\n\n![설명](/x.webp)`)).toEqual(["본문에 이미지를 넣지 않는다"]);
     expect(problems(`${BODY} 놀랍다![^1](덧붙임)\n\n> [!TIP] 제목\n> 내용\n\n\`![a](b)\`\n\n[^1]: 각주`)).toEqual([]);
@@ -442,7 +472,6 @@ describe("사이트 문법(2026-12-04)", () => {
     const line = "이번 칩은 대학 연구소와 중견 제조사가 삼 년 동안 함께 개발했으며 내년 상반기에 시제품이 나올 예정이다";
     const code = "kubectl create deployment web --image=registry/web:1.0 --replicas=3 --port=8080 --dry-run=client -o yaml";
     expect(copiedPlaces(`설명\n\n${block(code)}\n\n끝`, [code])).toEqual([]);
-    expect(copiedPlaces(`> ${block(code).replace(/\n/g, "\n> ")}`, [code])).toEqual([]);
     expect(copiedPlaces(code, [code])).toHaveLength(1);
     const marked = line.replace("중견", "{핵심}중견{/}").replace("삼 년", "{크게}{경고}삼 년{/}{/}").replace("개발했으며", "개발했으며[^1]");
     expect(copiedPlaces(marked, [line])).toHaveLength(1);

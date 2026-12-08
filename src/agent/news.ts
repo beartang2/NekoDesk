@@ -114,10 +114,48 @@ export function pagesRead(steps: AgentStep[]): ReadPages {
   return pages;
 }
 
-/** 코드블럭(안 닫았으면 끝까지 — 사이트도 그렇게 그린다)과 인라인 코드 */
-const CODE = /(^|\n)[ \t>]*(`{3,}|~{3,})[\s\S]*?(?:\n[ \t>]*\2[ \t]*(?=\n|$)|$)|`[^`\n]+`/g;
-/** 코드에 흔히 쓰는, 실제 사이트가 아닌 주소 */
-const DUMMY_URL = /^https?:\/\/(localhost|127\.0\.0\.1|([\w-]+\.)*example\.(com|org|net))([/:?#]|$)/i;
+/** 코드블럭 여닫는 줄로 보일 수 있는 것(상자·목록 안, 들여 쓴 것 포함) */
+const FENCE = /^[\s>*+\-\d.)]*(?:`{3,}|~{3,})/;
+
+/**
+ * 코드블럭·인라인 코드를 같은 길이의 끊김 글자로 가린 본문(prose)과 코드(code). 사이트 해석기와 어긋나 살아 있는 링크를 코드로
+ * 보면 안 되므로, 누가 읽어도 코드인 꼴만 코드로 본다: 줄 맨 앞 백틱 셋으로 열고 닫은 블록, 한 줄에서 백틱 하나씩 짝이 맞는
+ * 인라인. 그 밖의 꼴이 섞였으면 코드로 보지 않는다 — 검사가 엄해질 뿐이다
+ */
+function maskCode(body: string): { prose: string; code: string } {
+  const none = { prose: body, code: "" };
+  if (body.includes("\r")) return none;
+  const hide = (m: string) => BREAK.repeat(m.length);
+  const kept: string[] = [], code: string[] = [];
+  let open = false;
+  for (const line of body.split("\n")) {
+    const fence = FENCE.test(line);
+    // 여는 줄은 언어 이름 앞에 띄어쓰기가 있어도 된다("``` bash" — 사이트도 같은 블록으로 그린다)
+    if (fence && !(open ? /^```[ \t]*$/ : /^```[ \t]*[\w+#.-]*[ \t]*$/).test(line)) return none;
+    if (open && !fence) code.push(line);
+    kept.push(open || fence ? hide(line) : line);
+    if (fence) open = !open;
+  }
+  if (open) return none;
+  let prose = kept.join("\n");
+  const paired = !/``|\\`/.test(prose) && prose.split("\n").every((l) => l.split("`").length % 2 === 1);
+  // 표는 | 로 먼저 칸을 나눠 인라인 코드가 갈라질 수 있다
+  if (paired) prose = prose.replace(/`[^`\n]+`/g, (m) => (m.includes("|") ? m : (code.push(m.slice(1, -1)), hide(m))));
+  return /<[!?/a-z]/i.test(prose) ? none : { prose, code: code.join("\n") }; // HTML 안이면 여닫는 줄이 아닐 수 있다
+}
+
+/** 코드에 흔히 쓰는, 실제 사이트가 아닌 주소(앞에 붙인 사용자 이름으로 다른 곳을 가리키는 것은 아니다) */
+function isDummyUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    return !u.username && !u.password && /^(localhost|127\.0\.0\.1|(.+\.)?example\.(com|org|net))$/.test(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** 글에 그 주소가 통째로 나오는가(더 긴 주소의 앞부분이 아니라) */
+const hasUrl = (text: string, url: string) => text.split(url).slice(1).some((rest) => !/^[.,;:!?]*[\w\-~%/#&=+@$]/.test(rest));
 
 /** 본문 속 링크(마크다운 링크 포함) */
 function linksIn(body: string): string[] {
@@ -135,11 +173,10 @@ export function checkSources(article: Article, pages: ReadPages, figures?: NewsF
   const allowed = new Set(urls.map(urlKey));
   const cited = article.sources.map((s) => pages.get(urlKey(s.url))?.content ?? "");
   // 코드 속 주소는 누를 수 없어도 베껴 실행된다: 출처 원문에 나온 것이나 자리만 채우는 주소만
-  const prose = article.body.replace(CODE, " ");
-  const code = (article.body.match(CODE) ?? []).join("\n").replace(/`/g, " ");
+  const { prose, code } = maskCode(article.body);
   const stray = [...new Set([
     ...linksIn(prose).filter((l) => !allowed.has(urlKey(l))),
-    ...linksIn(code).filter((l) => !allowed.has(urlKey(l)) && !DUMMY_URL.test(l) && !cited.some((c) => c.includes(l))),
+    ...linksIn(code).filter((l) => !allowed.has(urlKey(l)) && !isDummyUrl(l) && !cited.some((c) => hasUrl(c, l))),
   ])];
   if (stray.length) problems.push(`본문 속 링크는 sources 에 있는 주소만 쓴다(코드 속은 출처 원문에 나온 주소도): ${stray.join(" , ")}`);
   // 이미지는 구운 그림을 번호로 가리키는 줄만(그림 기능이 닫혀 있으면 통째로 돌려보낸다)
@@ -179,7 +216,7 @@ function lettersOf(text: string): { s: string; at: number[] } {
 export function copiedPlaces(body: string, sources: string[]): { text: string; letters: number; source: number }[] {
   const cut = (m: string) => BREAK.repeat(m.length);
   // 코드는 글자 그대로 옮길 수밖에 없어 세지 않는다
-  const b = lettersOf(body.replace(CODE, cut).replace(NOT_COUNTED, cut).replace(MARKS, (m) => " ".repeat(m.length)));
+  const b = lettersOf(maskCode(body).prose.replace(NOT_COUNTED, cut).replace(MARKS, (m) => " ".repeat(m.length)));
   const starts = new Map<string, number[]>();
   for (let i = 0; i + COPY_MIN <= b.s.length; i++) {
     const g = b.s.slice(i, i + COPY_MIN);
