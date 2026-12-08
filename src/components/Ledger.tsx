@@ -409,7 +409,7 @@ export function LedgerWindow() {
   const byYear = tab === "year";
   const move = (by: number) => { const to = shiftMonth(ym, byYear ? by * 12 : by); setYm(to > now ? now : to); };
   const atEnd = byYear ? year >= nowYear : ym >= now;
-  const toFixed = () => { setTab("manage"); requestAnimationFrame(() => document.getElementById("ledger-expense")?.scrollIntoView({ block: "start" })); };
+  const toFixed = () => { setTab("manage"); requestAnimationFrame(() => document.getElementById("ledger-expense")?.scrollIntoView?.({ block: "start" })); };
 
   return (
     <main className="ledger">
