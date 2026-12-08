@@ -145,6 +145,35 @@ describe("createMessagesStreamAdapter", () => {
     });
   });
 
+  it("생성량: 출력 토큰과 message_start~message_stop 시간 — 첫 조각 전에 안 보이게 도는 생각 시간도 든다. 사건이 한꺼번에 오면 보낸 때부터", () => {
+    let t = 0;
+    const clock = { now: () => t, sentAt: 0 };
+    const run = (events: [number, Record<string, unknown>][]) => {
+      const a = createMessagesStreamAdapter(new Map(), clock);
+      let out = "";
+      for (const [at, e] of events) { t = at; out += a.event(e); }
+      const final = JSON.parse(out.split("\n\n").filter((l) => l.includes('"timings"'))[0].slice(6));
+      return { final, completion: a.completion() };
+    };
+    // 1.5초 뒤 시작, 생각 10초(보이는 조각 없음) 뒤 도구 호출 글이 한꺼번에 — 1000 토큰
+    const tool = run([
+      [1500, { type: "message_start", message: { usage: { input_tokens: 10 } } }],
+      [11_500, { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "t1", name: "fs_read", input: {} } }],
+      [11_510, { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '{"path":"a"}' } }],
+      [11_520, { type: "message_delta", delta: { stop_reason: "tool_use" }, usage: { output_tokens: 1000 } }],
+      [11_520, { type: "message_stop" }],
+    ]);
+    expect(tool.final.timings).toEqual({ predicted_n: 1000, predicted_ms: 10_020 }); // 100 tok/s 남짓 — 첫 조각부터 재면 50000 tok/s
+    expect(tool.completion.timings).toEqual(tool.final.timings);
+    // 사건이 전부 한꺼번에 왔다(구간 5ms) — 보낸 때(0)부터
+    const burst = run([
+      [8000, { type: "message_start", message: { usage: {} } }],
+      [8005, { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 800 } }],
+      [8005, { type: "message_stop" }],
+    ]);
+    expect(burst.final.timings).toEqual({ predicted_n: 800, predicted_ms: 8005 });
+  });
+
   it("거절로 끝나면 빈 답 대신 거절했다고 말한다", () => {
     const a = createMessagesStreamAdapter();
     const out = a.push(ev({ type: "message_start", message: { usage: {} } }) + ev({ type: "message_delta", delta: { stop_reason: "refusal" }, usage: { output_tokens: 0 } }));

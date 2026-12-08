@@ -198,9 +198,21 @@ export interface MessagesUsage {
  * 날 SSE 글은 `push` 로 넣는다(조각이 이벤트 중간에서 끊겨 와도 되게 줄이 다 찰 때까지 붙든다). 비스트리밍 호출을 위해 끝난 응답을 OpenAI JSON 한 덩이로도 만든다.
  * `back` 은 보낸 이름 → 원래 툴 이름.
  */
-export function createMessagesStreamAdapter(back: Map<string, string> = new Map()) {
+/**
+ * 생성 속도를 재는 시계. `sentAt`: 요청을 보낸 때(없으면 어댑터를 만든 때). 시험이 시각을 넣는다
+ */
+export interface GenClock { now?: () => number; sentAt?: number }
+
+/** 이 속도를 넘으면 message_start~message_stop 이 실제 생성 시간이 아니다(사건이 한꺼번에 왔다) — 요청을 보낸 때부터 잰다 */
+const BURST_TPS = 2000;
+
+export function createMessagesStreamAdapter(back: Map<string, string> = new Map(), clock: GenClock = {}) {
   let buf = "";
   const usage: MessagesUsage = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0 };
+  const now = clock.now ?? (() => performance.now());
+  const sentAt = clock.sentAt ?? now();
+  let startAt = 0;
+  let stopAt = 0;
   /** Messages 블록 index → OpenAI tool_calls index. */
   const toolIndex = new Map<number, number>();
   const blocks: Block[] = [];
@@ -217,6 +229,7 @@ export function createMessagesStreamAdapter(back: Map<string, string> = new Map(
   const handle = (ev: Json): string => {
     switch (ev.type) {
       case "message_start": {
+        startAt = now();
         const u = ((ev.message as Json)?.usage ?? {}) as Json;
         usage.input = Number(u.input_tokens ?? 0);
         usage.cacheWrite = Number(u.cache_creation_input_tokens ?? 0);
@@ -273,8 +286,9 @@ export function createMessagesStreamAdapter(back: Map<string, string> = new Map(
         return refusal + line({}, finish);
       }
       case "message_stop":
+        stopAt = now();
         return (
-          `data: ${JSON.stringify({ choices: [], usage: openAiUsage(), anthropic_content: blocks.filter(Boolean) })}\n\n` +
+          `data: ${JSON.stringify({ choices: [], usage: openAiUsage(), timings: timings(), anthropic_content: blocks.filter(Boolean) })}\n\n` +
           "data: [DONE]\n\n"
         );
       case "error":
@@ -282,6 +296,19 @@ export function createMessagesStreamAdapter(back: Map<string, string> = new Map(
         return "";
     }
     return "";
+  };
+
+  /**
+   * 이 호출의 생성량: 출력 토큰과 생성 시간(message_start ~ message_stop). llama.cpp 의 timings 와 같은 칸 이름이라 부르는 쪽이 그대로
+   * 읽는다(llm-client — 호출마다 짝지어 합한다). 첫 조각부터 재면 안 된다: 생각은 안 보이게 먼저 돌아 첫 조각 전에 시간이 가는데
+   * 출력 토큰에는 들어 있어, 도구를 부르는 차례가 "71090.9 tok/s" 로 나왔다(2026-12-08). 사건이 한꺼번에 와 구간이 너무 짧으면 요청을
+   * 보낸 때부터 잰다 — 첫 토큰 지연(입력 처리·네트워크)이 섞여 조금 낮게 나올 뿐 터무니없이 높지는 않다
+   */
+  const timings = () => {
+    const end = stopAt || now();
+    const span = startAt ? end - startAt : 0;
+    const ms = span > 0 && (usage.output / span) * 1000 <= BURST_TPS ? span : Math.max(end - sentAt, 1);
+    return { predicted_n: usage.output, predicted_ms: Math.round(ms) };
   };
 
   const openAiUsage = () => ({
@@ -360,6 +387,7 @@ export function createMessagesStreamAdapter(back: Map<string, string> = new Map(
           },
         ],
         usage: openAiUsage(),
+        timings: timings(),
         anthropic_content: blocks.filter(Boolean),
       };
     },

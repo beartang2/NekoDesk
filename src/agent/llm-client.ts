@@ -282,10 +282,19 @@ export interface LlmCompletion {
 /** 서버가 속도를 안 줄 때 앱이 잰 생성량: 출력 토큰 수와, 첫 조각부터 마지막 조각까지 걸린 시간(ms) */
 export interface GenMeasure { tokens: number; ms: number }
 
+/** 응답 끝에 실리는 생성량. llama.cpp 는 셋 다, Claude 전송 계층은 predicted_n·predicted_ms 만 싣는다 */
+interface Timings { predicted_per_second?: number; predicted_n?: number; predicted_ms?: number }
+
+/** 서버(전송 계층)가 잰 출력 토큰·생성 시간. 속도를 직접 준 서버(llama.cpp)는 그 값을 쓰므로 여기선 없음 */
+function timedMeasure(t: Timings | undefined): GenMeasure | undefined {
+  if (!t || t.predicted_per_second) return undefined;
+  return t.predicted_n && t.predicted_n > 0 && t.predicted_ms && t.predicted_ms > 0 ? { tokens: t.predicted_n, ms: t.predicted_ms } : undefined;
+}
+
 /**
- * 첫 조각~마지막 조각으로 잰 생성량. 못 잴 때는 없음 — 조각이 한꺼번에 몰려오면(도구를 부르는 차례: 생각·호출 글이 끝에 한 덩이로
- * 온다) 구간이 0 에 가까워 "71090.9 tok/s" 같은 값이 나왔다(2026-12-08). 구간이 너무 짧거나 속도가 사람이 읽는 생성 속도의 범위를
- * 크게 넘으면 그 호출은 재지 않는다 — 한 번도 못 쟀으면 답 밑에 속도가 안 보인다
+ * 첫 조각~마지막 조각으로 잰 생성량(생성량을 안 주는 바깥 서버). 못 잴 때는 없음 — 조각이 한꺼번에 몰려오면 구간이 0 에 가까워
+ * 터무니없는 값이 나온다. 구간이 너무 짧거나 속도가 생성 속도의 범위를 크게 넘으면 그 호출은 재지 않는다. Claude 는 전송 계층이
+ * message_start~message_stop 으로 잰 값을 준다(timedMeasure)
  */
 export function genMeasure(tokens: number, firstAt: number, lastAt: number): GenMeasure | undefined {
   const ms = lastAt - firstAt;
@@ -365,11 +374,11 @@ async function completionMessage(
       finish_reason?: string;
     }>;
     usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
-    timings?: { predicted_per_second?: number };
+    timings?: Timings;
     anthropic_content?: unknown[];
   };
   if (data.usage?.prompt_tokens !== undefined) {
-    onUsage?.(data.usage.prompt_tokens, data.timings?.predicted_per_second);
+    onUsage?.(data.usage.prompt_tokens, data.timings?.predicted_per_second, timedMeasure(data.timings));
   }
   const message = data.choices[0]?.message;
   return {
@@ -529,8 +538,8 @@ export async function* fetchStream(
               finish_reason: string | null;
             }>;
             usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
-            // llama.cpp 는 usage 와 같은 마지막 청크에 timings 를 싣는다.
-            timings?: { predicted_per_second?: number };
+            // llama.cpp 는 usage 와 같은 마지막 청크에 timings 를 싣는다. Claude 전송 계층도 생성량을 같은 칸에 싣는다(claude-messages)
+            timings?: Timings;
             // Claude 전송 계층이 끝에 싣는 블록 원본(claude-messages).
             anthropic_content?: unknown[];
           };
@@ -545,7 +554,8 @@ export async function* fetchStream(
           if (chunk.usage?.prompt_tokens !== undefined) {
             const tps = chunk.timings?.predicted_per_second;
             const tokens = chunk.usage.completion_tokens;
-            const measured = tps ? undefined : genMeasure(tokens, firstAt, lastAt);
+            // 서버가 잰 생성량(Claude: message_start~message_stop)이 있으면 그것, 없으면 첫 조각~마지막 조각
+            const measured = tps ? undefined : timedMeasure(chunk.timings) ?? genMeasure(tokens, firstAt, lastAt);
             onUsage?.(chunk.usage.prompt_tokens, tps, measured);
           }
           const finishReason = choice?.finish_reason ?? null;
