@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import { NekoCustomize } from "./NekoCustomizeModal";
 import { NekoGiftPanel } from "./NekoGiftBox";
 import { usePhonePanel } from "./panel";
-import { NekoAboutPage } from "../components/SettingsModal";
+import { NekoAboutPage, NekoSettingsPage } from "../components/SettingsModal";
 import { WalkLogPage } from "./WalkLogPage";
 import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import "./PhonePanel.css";
@@ -20,7 +20,7 @@ export function PhonePanel() {
   const close = usePhonePanel((s) => s.close);
   const name = useSettingsStore(nekoNameOf);
   if (!kind) return null;
-  const title = kind === "neko-about" ? `${name}에 대해` : kind === "neko-walks" ? "산책 기록" : TITLE[kind];
+  const title = kind === "neko-about" ? `${name}에 대해` : kind === "neko-walks" ? "산책 기록" : kind === "neko-settings" ? `${name} 설정` : TITLE[kind];
   return createPortal(
     <div className="phone-panel" role="dialog" aria-label={title}>
       <header className="phone-panel__header">
@@ -30,6 +30,7 @@ export function PhonePanel() {
       <div className="phone-panel__body">
         {kind === "neko-about" ? <div className="settings-modal__body phone-panel__page"><NekoAboutPage /></div>
           : kind === "neko-walks" ? <div className="settings-modal__body phone-panel__page"><WalkLogPage /></div>
+          : kind === "neko-settings" ? <div className="settings-modal__body phone-panel__page"><NekoSettingsPage /></div>
           : kind === "neko-customize" ? <NekoCustomize onClose={close} /> : <NekoGiftPanel />}
       </div>
     </div>,

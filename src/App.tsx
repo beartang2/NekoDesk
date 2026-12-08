@@ -2420,14 +2420,14 @@ export default function App() {
     const base: Command[] = [
       { id: "new", icon: "✍️", label: "새 대화", hint: "⌘N", keywords: "new chat 새대화", run: handleNew },
       // 설정은 묶음별로(docs/neko-menu.md §2.3). 옮긴 칸을 이름으로 찾으면 그 칸이 든 묶음이 나온다
-      { id: "menu-general", icon: "🎛️", label: "일반", keywords: "settings 설정 환경설정 테마 포인트 색상 사용자 프로필 날씨 위치 오래된 대화 지우기 업데이트", run: () => openMenu("general") },
-      { id: "menu-neko", icon: "🐈", label: "네코", keywords: "settings 설정 네코 프로필 이름 성격 꾸미기 자리 방 거실 마당 벽지 하루 마무리 기억 생각 머릿속", run: () => openMenu("neko") },
+      { id: "menu-general", icon: "🎛️", label: "일반", keywords: "settings 설정 환경설정 테마 포인트 색상 사용자 프로필 날씨 위치 오래된 대화 지우기", run: () => openMenu("general") },
+      { id: "menu-neko", icon: "🐈", label: "네코", keywords: "settings 설정 네코 프로필 이름 성격 꾸미기 자리 방 거실 마당 벽지 하루 마무리 일기 기억 생각 머릿속", run: () => openMenu("neko") },
       { id: "menu-walks", icon: "🗺️", label: "산책 기록", keywords: "walk 산책 기록 지도 일지 다녀온 곳 알아온 것", run: () => void openWalkLog() },
       { id: "menu-gifts", icon: "🎁", label: "선물함", keywords: "gift 선물 가구 실험", run: () => openMenu("gifts") },
       { id: "menu-model", icon: "⚙️", label: "시스템 › 모델", keywords: "settings 설정 시스템 모델 프로필 claude 최대 응답 토큰 도구 사용 방식 자동 요약", run: () => openMenu("system", "model") },
       { id: "menu-tools", icon: "⚙️", label: "시스템 › 도구", keywords: "settings 설정 시스템 도구 mcp 서버 항상 허용한 작업 실행 이력", run: () => openMenu("system", "tools") },
       { id: "menu-connect", icon: "⚙️", label: "시스템 › 연동", keywords: "settings 설정 시스템 연동 이미지 생성 brave 검색 뉴스 캘린더 동기화", run: () => openMenu("system", "connect") },
-      { id: "menu-perm", icon: "⚙️", label: "시스템 › 권한", keywords: "settings 설정 시스템 권한 손쉬운 사용 디스크 화면 녹화 위치", run: () => openMenu("system", "perm") },
+      { id: "menu-perm", icon: "⚙️", label: "시스템 › 권한·업데이트", keywords: "settings 설정 시스템 권한 손쉬운 사용 디스크 화면 녹화 위치 업데이트 새 버전", run: () => openMenu("system", "perm") },
       {
         id: "theme",
         icon: { light: "☀️", dark: "🌙", system: "🖥️" }[themePref],

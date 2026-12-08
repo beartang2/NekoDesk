@@ -8,6 +8,7 @@ import { memoryApi, newsApi, secretsApi, settingsApi, syncApi, type SyncDevice, 
 import { appEvents } from "../lib/events";
 import {
   X, Zap, Pencil, Trash2, Settings, Plus, RefreshCw, MapPin, Loader2, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, ArrowUpRight, Info, Copy,
+  Brain as BrainIcon, Map as MapIcon, SlidersHorizontal, type LucideIcon,
 } from "lucide-react";
 import { Accordion, AlertDialog, Popover } from "radix-ui";
 import { AnimatePresence, Reorder, motion, useDragControls } from "motion/react";
@@ -2115,6 +2116,53 @@ function ToolRow({ tool }: { tool: ToolInfo }) {
 
 // ── Settings modal ────────────────────────────────────────────────────────────
 
+/** 네코 묶음의 쪽들(사용자 2026-12-08: 네코 안을 목록으로). 이름은 고양이 이름을 따라간다 */
+type NekoPageId = "about" | "walks" | "settings";
+const NEKO_PAGES: { id: NekoPageId; label: (name: string) => string; Icon: LucideIcon }[] = [
+  { id: "about", label: (name) => `${name}에 대해`, Icon: BrainIcon },
+  { id: "walks", label: () => "산책 기록", Icon: MapIcon },
+  { id: "settings", label: (name) => `${name} 설정`, Icon: SlidersHorizontal },
+];
+
+/**
+ * "{이름} 설정" 페이지: 네코 프로필(이름·성격 글), 고양이(생김새·자리·벽지), 하루 마무리, 개발자(개발 빌드만).
+ * 맥은 설정 장 안의 하위 페이지, 폰은 전체 화면 한 장(PhonePanel)이 이것을 그린다
+ */
+export function NekoSettingsPage() {
+  // 이름은 칠 때마다 저장해서 화면 곳곳이 바로 따라 바뀐다.
+  const nekoNameRaw = useSettingsStore((s) => s.nekoName);
+  const setNekoName = useSettingsStore((s) => s.setNekoName);
+  const nekoName = useSettingsStore(nekoNameOf);
+  // 네코 프로필(neko_persona, 맥·폰 같이). neko.persona 로 유르미도 고친다 — 칸은 저장된 글을 따라간다(SyncedText)
+  const systemPrompt = useSettingsStore((s) => s.systemPrompt);
+  return (
+    <>
+              {/* ── 네코 프로필: 이름 + 시스템 프롬프트 ─────────────────── */}
+              <section className="settings-section">
+                <h3 className="settings-section__title">네코 프로필</h3>
+                <div className="settings-field">
+                  <span className="settings-field__label">이름</span>
+                  <input className="settings-input" value={nekoNameRaw} placeholder={DEFAULT_NEKO_NAME}
+                    onChange={(e) => setNekoName(e.target.value)} />
+                </div>
+                <p className="settings-section__desc">
+                  {nekoName}의 성격과 말투를 직접 정할 수 있습니다.
+                </p>
+                <SyncedText stored={systemPrompt} fallback={DEFAULT_CHAT_SYSTEM_PROMPT} onSave={(v) => useSettingsStore.getState().setSystemPrompt(v)} />
+              </section>
+
+              {/* ── 고양이(네코): 외형·자리 ─────────────────────────── */}
+              <NekoSettingsSection />
+
+              {/* ── 하루 마무리: 켬·끔과 시각(docs/neko-day-close.md §8) ── */}
+              <DayCloseSetting />
+
+              {/* ── 개발자(개발 빌드에서만 — 배포 빌드엔 칸이 없다) ──────── */}
+              {import.meta.env.DEV && <NekoDevSection />}
+    </>
+  );
+}
+
 export type SettingsTab = "general" | "neko" | "model" | "tools" | "connect" | "perm";
 
 interface SettingsModalProps {
@@ -2148,13 +2196,8 @@ export function SettingsModal({ onClose, isDark, asTab, tab = "general", after }
     setAccentHex(defaultHex);
   }
 
-  // 이름은 칠 때마다 저장해서 화면 곳곳이 바로 따라 바뀐다.
-  const nekoNameRaw = useSettingsStore((s) => s.nekoName);
-  const setNekoName = useSettingsStore((s) => s.setNekoName);
   const nekoName = useSettingsStore(nekoNameOf);
 
-  // 네코 프로필(neko_persona, 맥·폰 같이). neko.persona 로 유르미도 고친다 — 칸은 저장된 글을 따라간다(SyncedText)
-  const systemPrompt = useSettingsStore((s) => s.systemPrompt);
 
   // Brave Search API key — 키체인에(SecretInput). 저장되면 잠깐 "저장됨".
   const [braveSearchSaved, setBraveSearchSaved] = useState(false);
@@ -2168,20 +2211,22 @@ export function SettingsModal({ onClose, isDark, asTab, tab = "general", after }
   const backdrop = useBackdropClose(onClose);
 
   // "{이름}에 대해": 맥은 이 창 안의 하위 페이지(뒤로 가기), 폰은 전체 화면 한 장(PhonePanel). 열면 맨 위부터, 돌아오면 보던 자리로
-  const [sub, setSub] = useState<null | "about" | "walks">(null);
+  const [sub, setSub] = useState<null | NekoPageId>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const backTo = useRef(0);
   const scroller = () => {
     for (let el: HTMLElement | null = bodyRef.current; el; el = el.parentElement) if (el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el;
     return null;
   };
-  const openSub = (to: "about" | "walks") => {
+  const openSub = (to: NekoPageId) => {
     backTo.current = scroller()?.scrollTop ?? 0;
     setSub(to);
   };
-  const openAbout = () => {
-    if (IS_PHONE) { openPhonePanel("neko-about"); return; }
-    openSub("about");
+  // 네코 묶음의 한 줄을 눌렀다: 폰은 전체 화면 한 장(PhonePanel), 맥은 이 장 안의 하위 페이지
+  const openNekoPage = (to: NekoPageId) => {
+    if (!IS_PHONE) { openSub(to); return; }
+    if (to === "walks") void openWalkLog();
+    else openPhonePanel(to === "about" ? "neko-about" : "neko-settings");
   };
   // 산책 기록(docs/neko-menu.md §5): 맥은 이 장 안의 하위 페이지, 폰은 한 장. 지도 버튼·명령 팔레트·대화 링크가 부탁하면(openWalkLog)
   // App 이 이 장을 네코 묶음으로 열고, 여기서 하위 페이지로 들어간다(부탁은 페이지가 읽고 비운다)
@@ -2200,9 +2245,9 @@ export function SettingsModal({ onClose, isDark, asTab, tab = "general", after }
                 <button type="button" className="settings-btn settings-btn--ghost settings-subpage__back" onClick={() => setSub(null)} aria-label="뒤로">
                   <ChevronLeft size={13} />
                 </button>
-                <h2 className="settings-subpage__title">{sub === "about" ? `${nekoName}에 대해` : "산책 기록"}</h2>
+                <h2 className="settings-subpage__title">{NEKO_PAGES.find((p) => p.id === sub)!.label(nekoName)}</h2>
               </div>
-              {sub === "about" ? <NekoAboutPage /> : <WalkLogPage isDark={isDark} />}
+              {sub === "about" ? <NekoAboutPage /> : sub === "walks" ? <WalkLogPage isDark={isDark} /> : <NekoSettingsPage />}
             </>
           )}
           {/* 묶음은 docs/neko-menu.md §3: 일반(앱 기본) / 네코 / 시스템(모델·도구·연동·권한). 머리와 탭은 MenuModal 이 그린다 */}
@@ -2254,52 +2299,19 @@ export function SettingsModal({ onClose, isDark, asTab, tab = "general", after }
 
               {/* ── 오래된 대화 지우기 ───────────────────────────────── */}
               <SessionRetentionSection />
-
-              {/* ── 업데이트 ─────────────────────────────────────────── */}
-              <UpdateSection />
             </>
           )}
+          {/* 네코 묶음의 첫 쪽: 목록 네 줄(사용자 2026-12-08). 맥은 이 장 안의 하위 페이지로, 폰은 한 장으로 연다 */}
           {tab === "neko" && !sub && (
-            <>
-              {/* ── 네코 프로필: 이름 + 시스템 프롬프트 ─────────────────── */}
-              <section className="settings-section">
-                <h3 className="settings-section__title">네코 프로필</h3>
-                <div className="settings-field">
-                  <span className="settings-field__label">이름</span>
-                  <input className="settings-input" value={nekoNameRaw} placeholder={DEFAULT_NEKO_NAME}
-                    onChange={(e) => setNekoName(e.target.value)} />
-                </div>
-                <p className="settings-section__desc">
-                  {nekoName}의 성격과 말투를 직접 정할 수 있습니다.
-                </p>
-                <SyncedText stored={systemPrompt} fallback={DEFAULT_CHAT_SYSTEM_PROMPT} onSave={(v) => useSettingsStore.getState().setSystemPrompt(v)} />
-              </section>
-
-              {/* ── 고양이(네코): 외형·자리 ─────────────────────────── */}
-              <NekoSettingsSection />
-
-              {/* ── 하루 마무리: 켬·끔과 시각(docs/neko-day-close.md §8) ── */}
-              <DayCloseSetting />
-
-              {/* ── 머릿속·기억·생각은 한 페이지로(docs/neko-about-page.md) ── */}
-              <section className="settings-section">
-                <div className="settings-section__header">
-                  <h3 className="settings-section__title">{nekoName}에 대해</h3>
-                  <button type="button" className="settings-btn settings-btn--ghost" onClick={openAbout}>열기</button>
-                </div>
-              </section>
-
-              {/* ── 산책 기록: 다녀온 곳·가져온 것·알아온 것(neko/WalkLogPage) ── */}
-              <section className="settings-section">
-                <div className="settings-section__header">
-                  <h3 className="settings-section__title">산책 기록</h3>
-                  <button type="button" className="settings-btn settings-btn--ghost" onClick={() => void openWalkLog()}>열기</button>
-                </div>
-              </section>
-
-              {/* ── 개발자(개발 빌드에서만 — 배포 빌드엔 칸이 없다) ──────── */}
-              {import.meta.env.DEV && <NekoDevSection />}
-            </>
+            <nav className="menu-list menu-list--page" aria-label="네코">
+              {NEKO_PAGES.map(({ id, label, Icon }) => (
+                <button key={id} type="button" className="menu-list__row" onClick={() => openNekoPage(id)}>
+                  <Icon size={IS_PHONE ? 18 : 15} aria-hidden="true" />
+                  <span>{label(nekoName)}</span>
+                  <ChevronRight size={IS_PHONE ? 15 : 13} aria-hidden="true" />
+                </button>
+              ))}
+            </nav>
           )}
           {tab === "model" && (
             <>
@@ -2354,6 +2366,9 @@ export function SettingsModal({ onClose, isDark, asTab, tab = "general", after }
           )}
           {tab === "perm" && (
             <>
+              {/* ── 업데이트(사용자 2026-12-08: 일반에서 시스템으로) ─────── */}
+              <UpdateSection />
+
               {/* ── 권한 설정 ─────────────────────────────────────────── */}
               {IS_PHONE ? <PhonePermSection /> : <section className="settings-section">
                 <h3 className="settings-section__title">권한 설정</h3>

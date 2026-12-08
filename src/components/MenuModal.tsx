@@ -126,7 +126,7 @@ export const MENU_GROUPS: { id: MenuGroup | "gifts"; label: string; Icon: Lucide
   { id: "system", label: "시스템", Icon: Settings },
 ];
 const GROUP_LABEL: Record<MenuGroup, string> = { general: "일반", neko: "네코", system: "시스템" };
-const SYSTEM_TABS: [SystemTab, string][] = [["model", "모델"], ["tools", "도구"], ["connect", "연동"], ["perm", "권한"]];
+const SYSTEM_TABS: [SystemTab, string][] = [["model", "모델"], ["tools", "도구"], ["connect", "연동"], ["perm", "권한·업데이트"]];
 /** 쪽의 차례(넘어갈 때 어느 쪽에서 들어올지) */
 const ORDER = ["list", "general", "neko", "model", "tools", "connect", "perm"];
 const pageOf = (at: MenuAt): SettingsTab | "list" => (at.group === null ? "list" : at.group === "system" ? at.tab : at.group);

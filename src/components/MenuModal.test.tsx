@@ -21,30 +21,36 @@ const show = (at: MenuAt) => render(<MenuModal at={at} onAt={onAt} onGifts={onGi
 const titles = () => [...document.querySelectorAll(".settings-section__title")].map((h) => h.textContent);
 const head = () => document.querySelector(".menu-modal__title")?.textContent;
 const tabs = () => screen.queryAllByRole("tab").map((t) => t.textContent);
+/** 네코 묶음의 목록 줄(이름은 고양이 이름을 따라간다) */
+const NEKO_ROWS = ["나비에 대해", "산책 기록", "나비 설정"];
 
 beforeEach(() => { useSettingsStore.setState({ nekoName: "나비" }); platform.IS_PHONE = false; onAt.mockClear(); onGifts.mockClear(); localStorage.clear(); });
 afterEach(cleanup);
 
 describe("묶음마다 든 것", () => {
-  it("일반: 테마·포인트 색상·사용자 프로필·날씨와 위치·오래된 대화 지우기·업데이트. 탭 줄은 없다", () => {
+  it("일반: 테마·포인트 색상·사용자 프로필·날씨와 위치·오래된 대화 지우기. 탭 줄은 없다(업데이트는 시스템으로 갔다)", () => {
     show({ group: "general", tab: "model" });
     expect(head()).toBe("일반");
-    expect(titles()).toEqual(["테마", "포인트 색상", "사용자 프로필", "날씨와 위치", "오래된 대화 지우기", "업데이트"]);
+    expect(titles()).toEqual(["테마", "포인트 색상", "사용자 프로필", "날씨와 위치", "오래된 대화 지우기"]);
     expect(tabs()).toEqual([]);
   });
 
-  it("네코: 네코 프로필·고양이·하루 마무리·{이름}에 대해·산책 기록. 앱 설정(테마 등)과 '선물함 열기' 줄은 없다", () => {
+  it("네코: 목록 — '{이름}에 대해'·'{이름} 일기'·산책 기록·'{이름} 설정'. 설정 칸은 '{이름} 설정' 안에(네코 프로필·고양이·하루 마무리)", () => {
     show({ group: "neko", tab: "model" });
     expect(head()).toBe("네코");
-    expect(titles()).toEqual(["네코 프로필", "고양이", "하루 마무리", "나비에 대해", "산책 기록"]);
-    expect(screen.queryByText("선물함")).toBeNull();
+    const list = within(screen.getByRole("navigation", { name: "네코" }));
+    expect(list.getAllByRole("button").map((b) => b.textContent)).toEqual(NEKO_ROWS);
+    expect(titles()).toEqual([]);
     expect(tabs()).toEqual([]);
+    fireEvent.click(list.getByRole("button", { name: "나비 설정" }));
+    expect(titles()).toEqual(["네코 프로필", "고양이", "하루 마무리"]);
+    expect(screen.queryByText("선물함")).toBeNull();
   });
 
-  it("시스템: 탭 넷(모델·도구·연동·권한). 모델 = 모델 프로필·최대 응답 토큰·도구 사용 방식·자동 요약", () => {
+  it("시스템: 탭 넷(모델·도구·연동·권한·업데이트). 모델 = 모델 프로필·최대 응답 토큰·도구 사용 방식·자동 요약", () => {
     show({ group: "system", tab: "model" });
     expect(head()).toBe("시스템");
-    expect(tabs()).toEqual(["모델", "도구", "연동", "권한"]);
+    expect(tabs()).toEqual(["모델", "도구", "연동", "권한·업데이트"]);
     expect(titles()).toEqual(["모델 프로필", "최대 응답 토큰", "도구 사용 방식", "자동 요약"]);
     fireEvent.mouseDown(screen.getByRole("tab", { name: "연동" }), { button: 0 });
     expect(onAt).toHaveBeenCalledWith({ group: "system", tab: "connect" });
@@ -64,9 +70,9 @@ describe("묶음마다 든 것", () => {
     expect(t).not.toContain("MCP 서버");
   });
 
-  it("시스템 › 권한: 권한 설정만. 업데이트·항상 허용한 작업은 다른 곳으로 갔다", () => {
+  it("시스템 › 권한·업데이트: 업데이트(일반에서 옮겨 옴)와 권한 설정", () => {
     show({ group: "system", tab: "perm" });
-    expect(titles()).toEqual(["권한 설정"]);
+    expect(titles()).toEqual(["업데이트", "권한 설정"]);
   });
 
   it("폰의 도구 탭에는 MCP 서버가 없다(폰은 서버를 못 띄운다)", () => {
