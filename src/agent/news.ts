@@ -139,8 +139,9 @@ function maskCode(body: string): { prose: string; code: string } {
   if (open) return none;
   let prose = kept.join("\n");
   // 인라인 코드 밖에 링크(`](`)가 있는 줄이면 인라인 코드를 코드로 안 본다 — 링크 주소 자리에 든 백틱 글은 사이트가 살아 있는
-  // 링크로 그릴 수 있다(보안 검토 2026-12-08). 코드 안의 `](` 는 링크가 아니다(코드가 먼저 묶인다)
-  const paired = !/``|\\`/.test(prose) && prose.split("\n").every((l) => l.split("`").length % 2 === 1 && !(l.includes("`") && l.replace(/`[^`\n]+`/g, "").includes("](")));
+  // 링크로 그릴 수 있다(보안 검토 2026-12-08). 코드 안의 `](` 는 링크가 아니다(코드가 먼저 묶인다). 링크 주소는 `](` 다음 줄에서
+  // 시작할 수도 있으므로 `](` 로 끝나는 줄이 있어도 안 본다
+  const paired = !/``|\\`|\]\([ \t]*\n/.test(prose) && prose.split("\n").every((l) => l.split("`").length % 2 === 1 && !(l.includes("`") && l.replace(/`[^`\n]+`/g, "").includes("](")));
   // 표는 | 로 먼저 칸을 나눠 인라인 코드가 갈라질 수 있다
   if (paired) prose = prose.replace(/`[^`\n]+`/g, (m) => (m.includes("|") ? m : (code.push(m.slice(1, -1)), hide(m))));
   return /<[!?/a-z]/i.test(prose) ? none : { prose, code: code.join("\n") }; // HTML 안이면 여닫는 줄이 아닐 수 있다
@@ -160,9 +161,19 @@ function isDummyUrl(raw: string): boolean {
 /** 글에 그 주소가 통째로 나오는가(더 긴 주소의 앞부분이 아니라) */
 const hasUrl = (text: string, url: string) => text.split(url).slice(1).some((rest) => !/^[.,;:!?]*[\w\-~%/#&=+@$]/.test(rest));
 
-/** 본문 속 링크(마크다운 링크 포함) */
+/**
+ * 본문 속 링크(마크다운 링크 포함). 주소 뒤에 띄어쓰기 없이 글이 이어지면 이어진 덩어리째 돌려준다 — 사이트의 자동 링크와 셸은
+ * `"https://출처"@evil.kr`·`https://출처)@evil.kr` 를 따옴표·괄호에서 끊지 않고 evil.kr 로 읽는다(보안 검토 2026-12-08). 덩어리는
+ * 출처·자리 주소와 안 맞아 걸린다. 닫는 문장부호만 붙었거나, 마크다운 링크 `](주소)`·`<주소>` 가 닫힌 뒤의 글은 주소가 아니다
+ */
 function linksIn(body: string): string[] {
-  return (body.match(/https?:\/\/[^\s)\]>"'<]+/g) ?? []).map((l) => l.replace(/[.,;:!?]+$/, ""));
+  return [...body.matchAll(/https?:\/\/[^\s)\]>"'<]+/g)].map((m) => {
+    const url = m[0].replace(/[.,;:!?]+$/, "");
+    const tail = /^\S*/.exec(body.slice(m.index + url.length))![0];
+    const before = body.slice(0, m.index);
+    const closed = (before.endsWith("](") && tail.startsWith(")")) || (before.endsWith("<") && tail.startsWith(">"));
+    return closed || /^["'`)\]>}*_~.,;:!?]*$/.test(tail) ? url : url + tail;
+  });
 }
 
 /** 코드 검사(모델 호출 없음, §8-1). 문제 목록 — 비었으면 통과 */

@@ -456,6 +456,15 @@ describe("사이트 문법(2026-12-04)", () => {
     // 링크와 같은 줄의 인라인 코드는 코드로 안 본다 — 링크 주소 자리에 든 코드 속 주소도 출처 링크처럼 본다
     expect(problems(`${BODY}\n\n[받기](\`${url}\`)`, url).join()).toContain(url);
     expect(problems(`${BODY}\n\n[받기](https://evil.kr/\`x\`)`).join()).toContain("https://evil.kr/");
+    expect(problems(`${BODY}\n\n[받기](\n\`${url}\`)`, url).join()).toContain(url); // 링크 주소가 다음 줄에서 시작한다
+    // 주소 뒤에 띄어쓰기 없이 이어진 글: 따옴표·괄호에서 끊으면 자리·출처 주소로 보이지만 셸·자동 링크는 evil.kr 로 간다
+    for (const bad of [`"http://example.com"@evil.kr`, `'http://localhost'@evil.kr`, `"${url}"@evil.kr`, `$(echo http://example.com)evil.kr`, `"http://example.co"m.evil.kr`]) {
+      expect(problems(`${BODY}\n\n${block(`curl ${bad}`)}`, url), bad).toHaveLength(1);
+    }
+    for (const bad of [`${A})@evil.kr`, `${A}"@evil.kr`, `[x](${A}"@evil.kr)`, `<${A}"@evil.kr>`]) expect(problems(`${BODY}\n\n${bad}`).join(), bad).toContain("@evil.kr");
+    // 닫는 따옴표·괄호·문장부호만 붙은 것, 닫힌 링크 뒤의 글은 그대로 된다
+    expect(problems(`${BODY}\n\n${block(`curl "http://example.com/api"; fetch('http://localhost:3000'), [${url}]`)}`, url)).toEqual([]);
+    expect(problems(`${BODY}\n\n[공지](${A})에서 밝혔다. <${B}>에도, (${A}).`)).toEqual([]);
     // 원문 주소의 앞부분은 다른 주소다. 조사·문장부호가 붙어 있어도 같은 주소는 된다
     expect(problems(`${BODY}\n\n${block("curl https://pkg.example.k")}`, url)).toHaveLength(1);
     for (const src of [`${url}을 받는다`, `(${url}).`, `${url}, 그리고`]) expect(problems(`${BODY}\n\n${block(`curl ${url}`)}`, src), src).toEqual([]);
