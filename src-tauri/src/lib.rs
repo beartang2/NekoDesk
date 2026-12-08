@@ -1586,6 +1586,8 @@ mod commands {
             "neko-gifts" => ("선물함", 600.0, 640.0, 380.0, 360.0),
             // 네코가 만든 프로그램 실행 창(neko/programWindow.ts). 제목은 창이 프로그램 이름으로 바꾼다
             "neko-program" => ("실험", 720.0, 640.0, 360.0, 320.0),
+            // 가계부 창(components/Ledger.tsx, docs/neko-ledger.md §7)
+            "neko-ledger" => ("가계부", 520.0, 720.0, 380.0, 480.0),
             _ => return Err(format!("모르는 창: {kind}").into()),
         };
         if let Some(win) = app.get_webview_window(&kind) {

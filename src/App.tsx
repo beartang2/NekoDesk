@@ -49,6 +49,7 @@ import { watchImageLoads } from "./lib/imageStick";
 import { jumpToMessage, planJump, useChatJump } from "./lib/chatJump";
 import { SessionSearch } from "./components/SessionSearch";
 import { WALK_HREF, openWalkLog, useWalkLogPage } from "./neko/walkLogOpen";
+import { openLedger } from "./components/Ledger";
 import { CommandPalette, type Command } from "./components/CommandPalette";
 import { useDrawingGame } from "./hooks/useDrawingGame";
 import { useWordChainGame, type WordChainResult } from "./hooks/useWordChainGame";
@@ -2428,6 +2429,8 @@ export default function App() {
       { id: "menu-neko", icon: "🐈", label: paletteName, keywords: "settings 설정 네코 프로필 이름 성격 꾸미기 자리 방 거실 마당 벽지 하루 마무리 일기 기억 생각 머릿속", run: () => openMenu("neko") },
       { id: "menu-walks", icon: "🗺️", label: "산책 기록", keywords: "walk 산책 기록 지도 일지 다녀온 곳 알아온 것", run: () => void openWalkLog() },
       { id: "menu-gifts", icon: "🎁", label: "선물함", keywords: "gift 선물 가구 실험", run: () => openMenu("gifts") },
+      // 가계부 창은 맥에서만(docs/neko-ledger.md §7·§9). 메인 화면·메뉴에는 버튼이 없다 — 여기와 가계부 도구 단계 칸이 여는 길이다
+      ...(IS_PHONE ? [] : [{ id: "ledger", icon: "🧾", label: "가계부", keywords: "ledger 가계부 지출 수입 예산 고정지출 분류 돈", run: openLedger }]),
       { id: "menu-model", icon: "⚙️", label: "시스템 › 모델", keywords: "settings 설정 시스템 모델 프로필 claude 최대 응답 토큰 도구 사용 방식 자동 요약", run: () => openMenu("system", "model") },
       { id: "menu-tools", icon: "⚙️", label: "시스템 › 도구", keywords: "settings 설정 시스템 도구 mcp 서버 항상 허용한 작업 실행 이력", run: () => openMenu("system", "tools") },
       { id: "menu-connect", icon: "⚙️", label: "시스템 › 연동", keywords: "settings 설정 시스템 연동 이미지 생성 brave 검색 뉴스 캘린더 동기화", run: () => openMenu("system", "connect") },

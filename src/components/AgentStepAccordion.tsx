@@ -33,6 +33,8 @@ import {
   type LucideIcon, Music, Newspaper, SlidersHorizontal, Wallet } from "lucide-react";
 import type { AgentStep, ToolName } from "../agent/types";
 import { INTERNAL_TOOLS } from "../agent/agent-context";
+import { IS_PHONE } from "../lib/platform";
+import { openLedger } from "./Ledger";
 import "./AgentStepAccordion.css";
 
 // ── Tool presentation ─────────────────────────────────────────────────────────
@@ -311,6 +313,11 @@ function AgentStepItem({ step, isOpen, onToggle, showThought }: StepProps) {
 
           {step.result !== null && step.result !== undefined && (
             <pre className="step-result"><code>{formatValue(step.result)}</code></pre>
+          )}
+
+          {/* 가계부 도구가 돈 칸: 가계부 창을 여는 길(docs/neko-ledger.md §7). 창은 맥에서만 */}
+          {!IS_PHONE && step.status === "done" && step.tool.startsWith("ledger.") && (
+            <button type="button" className="step-link" onClick={openLedger}>가계부 열기</button>
           )}
         </div>
       </div>
