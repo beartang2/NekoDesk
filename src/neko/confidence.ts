@@ -9,7 +9,7 @@ import { appEvents } from "../lib/events";
  *   사용자가 허락함. 내림: 선물을 지움, 사용자가 거절함, 답하는 중에 사용자가 멈춤.
  * - 가만히 두면 이틀마다 50 과의 거리가 반이 된다(읽을 때 계산 — 따로 쓰지 않는다).
  * - 맞추는 설정 키 neko_confidence(마이그레이션 19, 맥·폰 같이). 옛 버전은 모르는 키라 버린다.
- * - 쓰는 곳: 산책 선물 후보 뽑기(agent/gift-bias). 혼자 놀기 고르기는 nekoConfidence() 로 읽는다.
+ * - 쓰는 곳: 혼자 놀기 고르기(nekoConfidence()). 산책 선물은 무게 없이 네코가 고른다(2026-12-08, 사용자: 제한만 하고 나머지는 유르미가).
  */
 
 export const CONFIDENCE_KEY = "neko_confidence";
@@ -67,3 +67,11 @@ export function nudgeConfidence(delta: number, now = Date.now()): Promise<void> 
 
 /** 시험 전용 */
 export function __resetConfidence(): void { cache = null; started = false; chain = Promise.resolve(); }
+
+/**
+ * 선물·가구에 일어난 일(사용자가 무대에 처음 놓음·네코가 갖고 놂 +1, 지움 −1) → 자신감. 앱에서 일어난 일만 센다(이 기기의 동작 —
+ * 다른 기기에서 받은 변경은 거기서 이미 셌다). 예전엔 산책 선물 종류·크기의 선호(neko_gift_bias)에도 셌다 — 그 키는 이제 안 읽는다
+ */
+export function giftFeedback(delta: 1 | -1): void {
+  void nudgeConfidence(delta > 0 ? CONFIDENCE.giftUp : CONFIDENCE.giftDown);
+}

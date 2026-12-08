@@ -14,11 +14,18 @@ import { isClaudeActive } from "../stores/settingsStore";
  *
  * 그리기는 산책 선물과 같은 길(gift-draw.ts)을 쓴다. 고르기 한 번 + 그리기·고치기 두 번 = 모델 세 번. 고른 것이 예전 것과
  * 겹치면(made-titles) 고르기를 한 번 더 — 또 겹치면 그날은 안 그린다(그리기 두 번은 안 쓴다).
- * Claude 프로필일 때만, 예산이 남았을 때만, 맥·폰 합쳐 하루 1~2장(dayCap).
+ * 혼자 놀기에서 그리기가 골라져도 정말 그릴지는 네코가 정한다: 고르기에서 '지금은 안 그림'(now false)을 고르면 안 그린다 — 모델
+ * 호출을 늘리지 않고 같은 고르기 안에서(사용자 2026-12-08: 제한만 하고 나머지는 유르미가).
+ * Claude 프로필일 때만, 예산이 남았을 때만, 맥·폰 합쳐 하루 2장까지(DAY_CAP — 상한이지 할당이 아니다).
  */
 
-/** 이 기기가 하루에 그려 보는 횟수(실패해도 센다 — 모델 비용을 막는 선). 장 수 상한은 dayCap */
-const PER_DAY = 2;
+/**
+ * 이 기기가 하루에 그려 보는 횟수(고르기에서 안 그리기로 했거나 실패해도 센다 — 모델 비용을 막는 선). 장 수 상한은 DAY_CAP.
+ * 네코가 몇 번 '지금은 안 그림'을 골라도 그날 그릴 기회가 남게 장 수보다 넉넉히
+ */
+const PER_DAY = 4;
+/** 맥·폰 합쳐 하루 그림 상한(선물함의 그날 액자로 센다). 0.1.35 엔 날짜로 1~2장을 정했다 — 이제 상한 2만 두고 그릴지는 네코가 */
+export const DAY_CAP = 2;
 const DAY_KEY = "neko_drawing_day";
 
 // ── 액자 ──────────────────────────────────────────────────────────────────────
@@ -61,16 +68,6 @@ export function framed(drawing: GiftShape): GiftShape {
 
 const today = () => new Date().toDateString();
 
-/**
- * 그날 상한(1 또는 2장). 날짜로 정해 맥·폰이 따로 세도 같은 값이다(사용자: 맥·폰 합쳐서 하루 1~2장 — 기기마다 2장씩 세니
- * 한 선물함에 하루 4장까지 쌓였다). 새 동기화 키 없이.
- */
-export function dayCap(day: string): number {
-  let h = 0;
-  for (const c of day) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return 1 + (h % 2);
-}
-
 /** 그날 그린 액자 수. 선물함은 동기화되니 다른 기기가 그린 것도 센다(사용자가 치운 건 안 센다) */
 export function framedOn(gifts: { at: string; frame?: true }[], day: string): number {
   return gifts.filter((g) => g.frame && new Date(g.at).toDateString() === day).length;
@@ -92,7 +89,7 @@ export async function maybeDraw(): Promise<string | null> {
   if (busy || !isClaudeActive() || budgetBlockReason()) return null;
   const count = await drawnToday();
   // ponytail: 두 기기가 선물함이 동기화되기 전에 함께 그리면 상한을 한 장 넘을 수 있다 — 드물어서 막지 않는다
-  if (count >= PER_DAY || framedOn(useNekoGifts.getState().gifts, today()) >= dayCap(today())) return null;
+  if (count >= PER_DAY || framedOn(useNekoGifts.getState().gifts, today()) >= DAY_CAP) return null;
   busy = true;
   try {
     await settingsApi.set(DAY_KEY, `${today()}|${count + 1}`).catch(() => {});
@@ -123,16 +120,24 @@ async function pickTopic(): Promise<{ title: string; note: string } | null> {
   const before = useNekoGifts.getState().gifts.filter((g) => g.frame).slice(-10).map((g) => `- ${g.title}(${g.at.slice(5, 10).replace("-", "/")})`);
   const material = [...mindMaterial(mind, all, { facts: false, interests }), before.length ? `## 최근에 그린 것\n${before.join("\n")}` : ""].filter(Boolean);
   const pick = (more: string[] = []) => think(
-    "그림으로 그릴 것 하나(짧은 이름). 도형 몇 개로 그리고, 다 그리면 액자에 넣어 사용자에게 준다. say 엔 그림을 건네며 할 말",
+    "그림으로 그릴 것 하나(짧은 이름). 도형 몇 개로 그리고, 다 그리면 액자에 넣어 사용자에게 준다. say 엔 그림을 건네며 할 말. " +
+      "지금은 그리고 싶지 않으면 now 를 false 로",
     [...material, ...more],
     undefined,
     undefined,
-    { say: { type: "string", description: "그림을 건네며 사용자에게 하는 한두 문장. 네 말투로" } },
+    {
+      now: { type: "boolean", description: "지금 그리고 싶으면 true, 지금은 그릴 마음이 없으면 false" },
+      say: { type: "string", description: "그림을 건네며 사용자에게 하는 한두 문장. 네 말투로" },
+    },
   );
+  /** 네코가 지금은 안 그리기로 했다(칸이 없으면 그린다 — 고른 게 있으니까) */
+  const declined = (x: typeof t) => x?.extra?.now === false;
   let t = await pick();
+  if (declined(t)) return null;
   const first = t?.pick.slice(0, 30) ?? "";
   const clash = first ? clashWith(first, made) : null;
   if (clash) t = await pick([`## 방금 고른 것\n${first} — 이미 있는 '${clash}'와 같은 거라 못 그려`]);
+  if (declined(t)) return null;
   const title = t?.pick.slice(0, 30) ?? "";
   if (!t || !title || leaksFact(title, all) || clashWith(title, made)) return null;
   const say = t.extra?.say;
