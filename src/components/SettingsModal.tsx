@@ -1540,16 +1540,45 @@ const syncError = (e: unknown): string => {
 /** 되돌릴 수 없는 일 확인(기기 끊기·암호 키 재설정). 처음 포커스는 취소, Esc 도 취소 */
 interface SyncAsk { title: string; desc: string; ok: string; run: () => Promise<void> }
 
+/** 기기 연결 코드가 사는 시간(서버 PAIR_MS) */
+const PAIR_MS = 10 * 60_000;
+
+/**
+ * 발바닥 타이머: 남은 시간 → 조각 다섯(발가락 넷을 차례로, 마지막에 발바닥)의 불투명도. 2분마다 한 조각이 서서히 사라진다.
+ * QR 그림(sync_pair_qr)의 `--paw0`~`--paw4` 에 넣는다
+ */
+export function pawFade(left: number): number[] {
+  const gone = (5 * (PAIR_MS - Math.min(Math.max(left, 0), PAIR_MS))) / PAIR_MS; // 사라진 조각 수(0~5)
+  return [0, 1, 2, 3, 4].map((k) => Math.min(Math.max(k + 1 - gone, 0), 1));
+}
+
 /**
  * 설정 › 연동 › 동기화(docs/neko-sync.md). 기본은 꺼져 있고, 켜기 전엔 아무것도 밖으로 안 나간다.
  * 첫 맥: 서버 주소 + 배포 때 정한 SETUP_TOKEN 으로 등록. 다음 기기: 다른 기기가 만든 기기 연결 코드를 붙여넣는다.
  */
-function SyncSection() {
+export function SyncSection() {
   const [st, setSt] = useState<SyncStatus | null>(null);
   const [url, setUrl] = useState("");
   const [setup, setSetup] = useState("");
   const [pasted, setPasted] = useState("");
   const [pairing, setPairing] = useState("");
+  // 코드가 죽는 때: 만들기를 누른 때부터 PAIR_MS — 서버가 코드를 만든 때보다 조금 이르니 죽은 코드를 산 것으로 안 보인다(맥 시계가
+  // 서버와 달라도). 지나면 코드 칸과 QR 을 지우고 만들기 버튼이 '다시 만들기'가 된다
+  const [until, setUntil] = useState(0);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!pairing) return;
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, [pairing]);
+  useEffect(() => { if (pairing && now >= until) setPairing(""); }, [pairing, now, until]);
+  const makePairing = () => run(async () => {
+    const start = Date.now();
+    const code = await syncApi.pairMake(hasClaude && withClaude);
+    setNow(Date.now());
+    setUntil(start + PAIR_MS);
+    setPairing(code);
+  });
   // 폰: 붙여넣기 버튼. 시스템 클립보드를 직접 읽고(웹뷰의 붙여넣기가 안 되는 일이 있다), 안 되면 웹 쪽으로 한 번 더
   async function pasteCode() {
     setErr("");
@@ -1629,8 +1658,8 @@ function SyncSection() {
           </p>
           <div className="settings-row">
             <button className="settings-btn settings-btn--ghost" disabled={busy || !st.enabled} onClick={() => void syncNow()}>동기화</button>
-            <button className="settings-btn settings-btn--ghost" disabled={busy} onClick={() => void run(async () => setPairing(await syncApi.pairMake(hasClaude && withClaude)))}>
-              연결 코드 만들기
+            <button className="settings-btn settings-btn--ghost" disabled={busy} onClick={() => void makePairing()}>
+              {until && !pairing ? "다시 만들기" : "연결 코드 만들기"}
             </button>
             <button className="settings-btn settings-btn--ghost" disabled={busy} onClick={() => void loadDevices()}>연결된 기기</button>
           </div>
@@ -1653,7 +1682,14 @@ function SyncSection() {
               </div>
               {qr && (
                 <>
-                  <img className="sync-qr" alt="기기 연결 QR" src={`data:image/svg+xml;utf8,${encodeURIComponent(qr)}`} />
+                  {/* 그림은 sync_pair_qr 이 칸 자리 숫자로만 그린 SVG(코드 글자는 안 든다). 발바닥 조각을 흐리려고 img 가 아니라 바로 넣는다 */}
+                  <div
+                    className="sync-qr"
+                    role="img"
+                    aria-label="기기 연결 QR"
+                    style={Object.fromEntries(pawFade(until - now).map((o, i) => [`--paw${i}`, o])) as React.CSSProperties}
+                    dangerouslySetInnerHTML={{ __html: qr }}
+                  />
                   <p className="settings-section__desc">아이폰 카메라로 이 QR 을 찍으면 NekoDesk 가 열립니다.</p>
                 </>
               )}

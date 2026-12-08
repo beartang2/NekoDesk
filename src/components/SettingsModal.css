@@ -1265,8 +1265,10 @@ code.rule-row__key {
   color: var(--text-primary);
 }
 
-/* 기기 연결 QR: 어두운 테마에서도 읽히게 흰 바탕 그대로 */
-.sync-qr { width: 200px; height: 200px; border-radius: var(--r-md); align-self: center; }
+/* 기기 연결 QR(고양이 얼굴, sync_pair_qr): 어두운 테마에서도 읽히게 흰 얼굴 그대로. 발바닥 조각은 남은 시간만큼 서서히 흐려진다 */
+.sync-qr { width: 216px; align-self: center; }
+.sync-qr svg { display: block; width: 100%; height: auto; }
+.sync-qr path { transition: opacity 1s linear; }
 
 /* 연결된 기기 목록: 점 없이, 위의 설명·버튼과 같은 왼쪽 선에서 시작한다. '끊기'는 그 줄 오른쪽 끝 */
 .sync-devices { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
