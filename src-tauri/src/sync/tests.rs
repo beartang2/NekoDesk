@@ -100,11 +100,11 @@ fn migration_4_survives_odd_dates_and_rolls_back_if_cut_off() {
     assert_eq!(up.len(), 2, "이상한 시각의 기억도 지금 시각으로 올라간다");
     assert!(up.iter().all(|r| r.ts > 0));
     // 세션 옮기기는 여러 번 불려도 안전하다(중간에 꺼졌다 다시)
-    let rows = vec![SessionRow { id: "s1".into(), title: "옛 대화".into(), created_at: 1, summary: Some("요약".into()), unread: false }];
+    let rows = vec![SessionRow { id: "s1".into(), title: "옛 대화".into(), created_at: 1, summary: Some("요약".into()), unread: false, last_at: 0 }];
     session_import(&c, &rows[..0]).unwrap();
     session_import(&c, &rows).unwrap();
     session_import(&c, &rows).unwrap();
-    assert_eq!(session_list(&c).unwrap(), rows);
+    assert_eq!(session_list(&c).unwrap().into_iter().map(|r| SessionRow { last_at: 0, ..r }).collect::<Vec<_>>(), rows);
 }
 
 #[test]
@@ -753,6 +753,8 @@ fn sessions_list_by_last_message_the_same_on_every_device() {
     assert_eq!(order(&a), want, "메시지가 없으면 만든 때로 친다. 새 답 점은 답만 본다");
     apply_all(&b, "B", &push_all(&a, "A"));
     assert_eq!(order(&b), want, "다른 기기도 같은 순서");
+    let last = |id: &str| session_list(&b).unwrap().into_iter().find(|s| s.id == id).unwrap().last_at;
+    assert_eq!((last("answered"), last("empty-old")), (1_767_225_605_000, 500), "날짜 묶음: 마지막 메시지 시각, 없으면 만든 때");
 }
 
 #[test]
@@ -801,7 +803,7 @@ fn deleted_session_goes_away_on_the_other_device_and_stale_writes_do_not_revive_
     // 폰 화면의 낡은 목록이 제목을 고치거나(put) 요약하거나 옮기려 해도 되살지 않는다
     session_put(&b, "s", "새 제목", 1).unwrap();
     session_compact(&b, "s", "요약").unwrap();
-    session_import(&b, &[SessionRow { id: "s".into(), title: "옛 목록".into(), created_at: 1, summary: None, unread: false }]).unwrap();
+    session_import(&b, &[SessionRow { id: "s".into(), title: "옛 목록".into(), created_at: 1, summary: None, unread: false, last_at: 0 }]).unwrap();
     assert_eq!(session_ids(&b), ["keep"]);
     // 올라가는 것은 지움 표시뿐 — 맥에서도 다시 안 생긴다
     let up = push_all(&b, "B");
@@ -883,7 +885,7 @@ impl Store {
             let k = (r.coll.clone(), r.id.clone());
             let keep = match self.0.get(&k) {
                 Some(o) if o.coll == "session" && o.deleted == 1 && o.cut.is_none() => false,
-                Some(o) if r.coll == "msg" => o.ts < 0,
+                Some(o) if r.coll == "msg" && o.parent != r.parent => false,
                 Some(o) => (r.ts, r.device.as_str()) > (o.ts, o.device.as_str()) || (r.coll == "session" && r.deleted == 1 && r.cut.is_none()),
                 None => true,
             };
@@ -952,6 +954,34 @@ fn records_lost_on_one_side_come_back_after_reconcile() {
         let p = s.reconcile(c, if std::ptr::eq(c, &a) { "A" } else { "B" });
         assert!(p.fetch.is_empty() && p.tombs.is_empty() && p.pushed == 0, "{p:?}");
     }
+}
+
+#[test]
+fn an_edited_message_replaces_the_copy_on_other_devices() {
+    let (a, b, c, mut s) = (db(), db(), db(), Store::default());
+    session_put(&a, "s", "가계부", 1).unwrap();
+    let pic = r#"[{"name":"영수증.png","dataUrl":"data:image/png;base64,AAAA"}]"#;
+    conversations::save(&a, "s", "user", "적어 줘", Some(pic), None).unwrap();
+    upload(&a, "A", &mut s);
+    let first: Vec<Record> = s.0.values().cloned().collect();
+    apply_all(&b, "B", &first);
+    apply_all(&c, "C", &first);
+    // 캡쳐를 적은 뒤 그 말의 그림을 한 줄로 바꾼다 — 같은 기록 번호, 더 새 시각으로 올라간다
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    assert!(conversations::replace_user(&a, "s", pic, "적어 줘\n\n[가계부 캡쳐 — 읽고 지움]", None).unwrap());
+    upload(&a, "A", &mut s);
+    let user = |x: &Connection| conversations::load(x, "s").unwrap().into_iter().find(|m| m.role == "user").map(|m| (m.content, m.attachments)).unwrap();
+    let ch = apply_all(&b, "B", &s.0.values().cloned().collect::<Vec<_>>());
+    assert!(ch.sessions.contains("s"), "화면이 다시 읽는다");
+    assert_eq!(user(&b), ("적어 줘\n\n[가계부 캡쳐 — 읽고 지움]".into(), None));
+    assert_eq!((conversations::load(&b, "s").unwrap().len(), dirty(&b)), (1, 0), "새 칸이 아니라 그 칸을 바꾸고, 다시 올리지 않는다");
+    // 늦게 온 옛 것은 고친 것을 못 덮는다
+    apply_all(&b, "B", &first);
+    assert_eq!(user(&b).1, None);
+    // 고침을 놓친 기기(c)는 다시 맞추기에서 받는다
+    let plan = s.reconcile(&c, "C");
+    assert_eq!((plan.fetch.len(), plan.pushed), (1, 0));
+    assert_eq!(user(&c).1, None);
 }
 
 /// wrangler dev 에 대고 다시 맞추기(/v1/heads·/v1/fetch): 한쪽이 잃은 말을 다시 받고, 조용히 안 올라간 말을 다시 올린다.

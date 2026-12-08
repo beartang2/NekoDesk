@@ -18,13 +18,12 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { AgentStepAccordion } from "./components/AgentStepAccordion";
 import { GameSpeechBubble } from "./components/GameSpeechBubble";
-import { useRevealChildren, useScrollEdges } from "./hooks/useScrollReveal";
 import { Counter } from "./components/Counter";
 import LatticeLoader from "./components/LatticeLoader";
 import { Attachments } from "./components/Attachments";
 import { PlanChecklist } from "./components/PlanChecklist";
 import { ChatEmptyState } from "./components/ChatEmptyState";
-import { SessionMark, TypingDots, runningElsewhere } from "./components/SessionMark";
+import { TypingDots, runningElsewhere } from "./components/SessionMark";
 import { NekoBootCat } from "./neko/NekoPortrait";
 import { NekoSlot } from "./neko/NekoSlot";
 import { RoomBackdrop } from "./neko/NekoRoom";
@@ -48,7 +47,9 @@ import { openNekoPanel } from "./neko/panel";
 import { watchImageLoads } from "./lib/imageStick";
 import { jumpToMessage, planJump, useChatJump } from "./lib/chatJump";
 import { SessionSearch } from "./components/SessionSearch";
+import { SessionList } from "./components/SessionList";
 import { WALK_HREF, openWalkLog, useWalkLogPage } from "./neko/walkLogOpen";
+import { openLedger } from "./components/Ledger";
 import { CommandPalette, type Command } from "./components/CommandPalette";
 import { useDrawingGame } from "./hooks/useDrawingGame";
 import { useWordChainGame, type WordChainResult } from "./hooks/useWordChainGame";
@@ -365,51 +366,6 @@ function BootSplash() {
       <NekoBootCat size={170} durationMs={BOOT_MS} onDone={() => setAnimDone(true)} />
       <LatticeLoader label={`${nekoName} 깨우는 중`} status="working" showTimer={false} />
     </div>
-  );
-}
-
-/** 대화 목록(사이드바 — 폰에서는 왼쪽 장). 검색하는 동안에는 내려갔다가 칸을 비우면 다시 그려진다(SessionSearch 가 감싼다) */
-function SessionList({ onDelete, isRunning }: {
-  onDelete: (id: string) => void;
-  /** 답이 흐르는 중인 세션(목록 진행 표시) */
-  isRunning: (id: string) => boolean;
-}) {
-  // 세션 목록·활성·선택은 sessionStore 를 직접 구독(prop-drilling 제거).
-  const sessions = useSessionStore((s) => s.sessions);
-  const activeId = useSessionStore((s) => s.activeId);
-  const onSelect = useSessionStore((s) => s.setActiveId);
-  // 목록 가장자리 페이드 + 화면에 들어온 줄만 올라오기(reactbits AnimatedList).
-  const listRef = useRef<HTMLDivElement>(null);
-  useScrollEdges(listRef);
-  useRevealChildren(listRef);
-  return (
-    <>
-      <span className="sidebar__section-label">최근</span>
-      <div className="sidebar__list" ref={listRef}>
-        {sessions.map((s) => (
-          <div
-            key={s.id}
-            className={`session-item ${s.id === activeId ? "session-item--active" : ""} ${s.unread ? "session-item--unread" : ""}`}
-            onClick={() => onSelect(s.id)}
-          >
-            <span className="session-item__title">{s.title}</span>
-            {/* 답하는 중이면 열린 대화에도 띄운다 — 어디서 답하는지 목록에서 바로 보이게 */}
-            <SessionMark running={isRunning(s.id)} unread={!!s.unread} />
-            <span className="session-item__date">{s.date}</span>
-            <button
-              className="session-item__delete"
-              onClick={(e) => {
-                e.stopPropagation();
-                onDelete(s.id);
-              }}
-              title="삭제"
-            >
-              ✕
-            </button>
-          </div>
-        ))}
-      </div>
-    </>
   );
 }
 
@@ -2428,6 +2384,8 @@ export default function App() {
       { id: "menu-neko", icon: "🐈", label: paletteName, keywords: "settings 설정 네코 프로필 이름 성격 꾸미기 자리 방 거실 마당 벽지 하루 마무리 일기 기억 생각 머릿속", run: () => openMenu("neko") },
       { id: "menu-walks", icon: "🗺️", label: "산책 기록", keywords: "walk 산책 기록 지도 일지 다녀온 곳 알아온 것", run: () => void openWalkLog() },
       { id: "menu-gifts", icon: "🎁", label: "선물함", keywords: "gift 선물 가구 실험", run: () => openMenu("gifts") },
+      // 가계부 창은 맥에서만(docs/neko-ledger.md §7·§9). 메인 화면·메뉴에는 버튼이 없다 — 여기와 가계부 도구 단계 칸이 여는 길이다
+      ...(IS_PHONE ? [] : [{ id: "ledger", icon: "🧾", label: "가계부", keywords: "ledger 가계부 지출 수입 예산 고정지출 분류 돈", run: openLedger }]),
       { id: "menu-model", icon: "⚙️", label: "시스템 › 모델", keywords: "settings 설정 시스템 모델 프로필 claude 최대 응답 토큰 도구 사용 방식 자동 요약", run: () => openMenu("system", "model") },
       { id: "menu-tools", icon: "⚙️", label: "시스템 › 도구", keywords: "settings 설정 시스템 도구 mcp 서버 항상 허용한 작업 실행 이력", run: () => openMenu("system", "tools") },
       { id: "menu-connect", icon: "⚙️", label: "시스템 › 연동", keywords: "settings 설정 시스템 연동 이미지 생성 brave 검색 뉴스 캘린더 동기화", run: () => openMenu("system", "connect") },

@@ -114,6 +114,21 @@ pub fn ensure_calendar(title: &str, reminders: bool) -> Result<String, String> {
     EventKit.ensure(title, reminders)
 }
 
+/// '네코' 캘린더·목록을 만들 수 있는 원본(계정) 하나의 모습 — 고르는 규칙(pick_source)만 떼어 시험한다
+pub(crate) struct SourceInfo {
+    /// EKSourceType(2 = CalDAV)
+    pub ty: isize,
+    pub title: String,
+    /// 그 종류(일정·미리 알림)의 캘린더를 이미 가졌다
+    pub has_kind: bool,
+}
+
+/// 그 종류의 캘린더를 이미 가진 iCloud(CalDAV) 원본. 이름이 iCloud 인 원본이 여럿일 수 있고 그중 그 종류를 못 담는 것을 고르면
+/// 만들기가 "That account does not support reminders." 로 실패했다(0.1.55). 없으면 None — 부르는 쪽이 기본 캘린더의 원본으로
+pub(crate) fn pick_source(srcs: &[SourceInfo]) -> Option<usize> {
+    srcs.iter().position(|s| s.ty == 2 && s.title == "iCloud" && s.has_kind)
+}
+
 const TITLE_MAX: usize = 200;
 
 fn need_full(store: &impl Store) -> Result<(), String> {
@@ -609,14 +624,16 @@ mod ek {
                 if !found.is_empty() {
                     return Ok(found);
                 }
-                // 원본: iCloud(CalDAV, 이름 iCloud) → 기본 캘린더의 원본
-                let mut source: *mut AnyObject = std::ptr::null_mut();
+                // 원본: 그 종류의 캘린더를 이미 가진 iCloud(CalDAV) → 기본 캘린더(새 일정·새 미리 알림)의 원본(super::pick_source)
+                let mut ptrs: Vec<*mut AnyObject> = Vec::new();
+                let mut info: Vec<super::SourceInfo> = Vec::new();
                 each(msg_send![s, sources], |src| {
-                    let ty: isize = msg_send![src, sourceType];
-                    if source.is_null() && ty == 2 && text(msg_send![src, title]) == "iCloud" {
-                        source = src;
-                    }
+                    let cals: *mut AnyObject = msg_send![src, calendarsForEntityType: kind];
+                    let n: usize = if cals.is_null() { 0 } else { msg_send![cals, count] };
+                    info.push(super::SourceInfo { ty: msg_send![src, sourceType], title: text(msg_send![src, title]), has_kind: n > 0 });
+                    ptrs.push(src);
                 });
+                let mut source = super::pick_source(&info).map_or(std::ptr::null_mut(), |i| ptrs[i]);
                 if source.is_null() {
                     let def: *mut AnyObject = if reminders { msg_send![s, defaultCalendarForNewReminders] } else { msg_send![s, defaultCalendarForNewEvents] };
                     if !def.is_null() {
@@ -1057,6 +1074,17 @@ fn watch(app: tauri::AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn neko_list_goes_to_the_icloud_source_that_holds_that_kind() {
+        let src = |ty, title: &str, has_kind| SourceInfo { ty, title: title.into(), has_kind };
+        // 이름이 iCloud 인 원본이 둘 — 앞의 것은 그 종류(미리 알림)를 못 담는다
+        let list = [src(0, "이 Mac", true), src(2, "iCloud", false), src(2, "iCloud", true)];
+        assert_eq!(pick_source(&list), Some(2));
+        // iCloud 이름이어도 CalDAV 가 아니면, 그 종류를 가진 iCloud 가 없으면 None(기본 캘린더의 원본으로)
+        assert_eq!(pick_source(&[src(0, "iCloud", true), src(2, "Google", true)]), None);
+        assert_eq!(pick_source(&[src(2, "iCloud", false)]), None);
+    }
 
     struct Fake {
         access: Access,

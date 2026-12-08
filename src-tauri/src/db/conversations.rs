@@ -29,6 +29,18 @@ pub fn save(
     trim(conn, session_id)
 }
 
+/// 사용자 말 한 칸의 글·첨부를 바꾼다: 그 세션의 사용자 말 중 첨부가 before 와 같은 마지막 칸(가계부 캡쳐를 적은 뒤 그림을 한 줄로 —
+/// docs/neko-ledger.md §4). 바꿨으면 true. 트리거가 그 말을 다시 올릴 거리로 찍고, 고침을 받는 서버면 다른 기기의 칸도 바뀐다
+/// (docs/neko-sync.md §2.3)
+pub fn replace_user(conn: &Connection, session_id: &str, before: &str, content: &str, attachments: Option<&str>) -> AppResult<bool> {
+    let n = conn.execute(
+        "UPDATE conversation_messages SET content = ?3, attachments = ?4 WHERE id = (
+             SELECT id FROM conversation_messages WHERE session_id = ?1 AND role = 'user' AND attachments = ?2 ORDER BY id DESC LIMIT 1)",
+        params![session_id, before, content, attachments],
+    )?;
+    Ok(n > 0)
+}
+
 /// 세션당 최근 MAX_PER_SESSION 개만 남긴다. "최근"은 불러오는 순서(ts, 기기, id)로 — 다른 기기에서 늦게 받은
 /// 옛 메시지가 id 만 커서 남는 일이 없다. 동기화로 받은 뒤에도 부른다(crate::sync).
 pub fn trim(conn: &Connection, session_id: &str) -> AppResult<()> {
@@ -73,14 +85,19 @@ pub struct DayLine {
     pub created_at: String,
 }
 
+/// 사용자가 보관한 세션 id 들(SQL 부분 글) — 같이 쓰는 설정 `session_org` 의 archived(대화 목록 정리, src/stores/sessionOrg.ts).
+/// 보관한 대화는 다시 꺼내기 전까지 네코에게 안 간다: 대화 찾기 도구·하루 마무리 재료에서 뺀다. 값이 없거나 깨졌으면 빈 목록
+const ARCHIVED: &str = "(SELECT value FROM json_each((SELECT COALESCE(CASE WHEN json_valid(value) THEN CASE json_type(value, '$.archived')
+     WHEN 'array' THEN json_extract(value, '$.archived') END END, '[]') FROM settings WHERE key = 'session_org')))";
+
 /// `from` 이상 `to` 미만(DB 꼴 "YYYY-MM-DD HH:MM:SS", UTC)에 쓴 사용자 말·네코 답을 세션 가리지 않고 시각순으로, 최근 `max` 개.
-/// 앱이 쓴 칸(meta 의 byApp — 아침 브리핑·산책 일지·끝말잇기·하루 마무리)은 뺀다
+/// 앱이 쓴 칸(meta 의 byApp — 아침 브리핑·산책 일지·끝말잇기·하루 마무리)과 보관한 세션은 뺀다
 pub fn between(conn: &Connection, from: &str, to: &str, max: usize) -> AppResult<Vec<DayLine>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare(&format!(
         "SELECT role, content, created_at, meta FROM conversation_messages
-         WHERE created_at >= ?1 AND created_at < ?2 AND role IN ('user', 'assistant')
-         ORDER BY created_at, id",
-    )?;
+         WHERE created_at >= ?1 AND created_at < ?2 AND role IN ('user', 'assistant') AND session_id NOT IN {ARCHIVED}
+         ORDER BY created_at, id"
+    ))?;
     let rows = stmt.query_map(params![from, to], |r| {
         Ok((DayLine { role: r.get(0)?, content: r.get(1)?, created_at: r.get(2)? }, r.get::<_, Option<String>>(3)?))
     })?;
@@ -112,6 +129,8 @@ pub struct SearchHit {
     pub role: String,
     pub created_at: String,
     pub snippet: String,
+    /// 사용자가 보관한 세션의 말(사용자 검색 칸에만 나온다 — 표시를 단다)
+    pub archived: bool,
 }
 
 /// 검색 칸·도구가 받은 글 → 검색어. 띄어 쓴 낱말을 그대로 쓰고(사용자가 친 말을 불용어로 버리지 않는다), 조사를 뗀 꼴도 같이 찾는다
@@ -136,17 +155,18 @@ const SNIPPET_BEFORE: usize = 30;
 const SNIPPET_AFTER: usize = 110;
 
 /// 검색어 가운데 **하나라도** 든 사용자 말·네코 답을, 많이 맞은 순 → 최근 순으로 `limit` 개. 찾는 것은 말풍선의 글(content)이다 —
-/// 도구 결과·첨부·그림(meta, attachments)은 안 찾는다(크고, 화면에 보이는 글이 아니다)
-pub fn search(conn: &Connection, terms: &[String], limit: usize) -> AppResult<Vec<SearchHit>> {
+/// 도구 결과·첨부·그림(meta, attachments)은 안 찾는다(크고, 화면에 보이는 글이 아니다). 보관한 세션은 `with_archived`(사용자 검색 칸)일 때만
+pub fn search(conn: &Connection, terms: &[String], limit: usize, with_archived: bool) -> AppResult<Vec<SearchHit>> {
     if terms.is_empty() || limit == 0 {
         return Ok(Vec::new());
     }
     let like = terms.iter().map(|_| "content LIKE ? ESCAPE '\\'").collect::<Vec<_>>();
     let sql = format!(
-        "SELECT id, session_id, role, content, created_at FROM conversation_messages
-         WHERE role IN ('user', 'assistant') AND ({})
+        "SELECT id, session_id, role, content, created_at, session_id IN {ARCHIVED} FROM conversation_messages
+         WHERE role IN ('user', 'assistant') AND ({}){}
          ORDER BY ({}) DESC, created_at DESC, id DESC LIMIT ?",
         like.join(" OR "),
+        if with_archived { String::new() } else { format!(" AND session_id NOT IN {ARCHIVED}") },
         like.iter().map(|l| format!("({l})")).collect::<Vec<_>>().join(" + "),
     );
     let patterns: Vec<String> = terms
@@ -158,14 +178,14 @@ pub fn search(conn: &Connection, terms: &[String], limit: usize) -> AppResult<Ve
     values.push(&limit);
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(values.as_slice(), |r| {
-        Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?))
+        Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, bool>(5)?))
     })?;
     let found = rows.collect::<rusqlite::Result<Vec<_>>>()?;
 
     // 세션마다 불러오는 순서를 한 번만 읽어 자리(index)를 단다
     let mut order: std::collections::HashMap<String, Vec<i64>> = std::collections::HashMap::new();
     let mut out = Vec::with_capacity(found.len());
-    for (id, session_id, role, content, created_at) in found {
+    for (id, session_id, role, content, created_at, archived) in found {
         if !order.contains_key(&session_id) {
             let mut ids = conn.prepare(
                 "SELECT c.id FROM conversation_messages c
@@ -176,7 +196,7 @@ pub fn search(conn: &Connection, terms: &[String], limit: usize) -> AppResult<Ve
             order.insert(session_id.clone(), list);
         }
         let index = order[&session_id].iter().position(|x| *x == id).unwrap_or(0) as i64;
-        out.push(SearchHit { snippet: snippet(&content, terms), session_id, index, role, created_at });
+        out.push(SearchHit { snippet: snippet(&content, terms), session_id, index, role, created_at, archived });
     }
     Ok(out)
 }
@@ -234,6 +254,19 @@ mod tests {
         let c = Connection::open_in_memory().unwrap();
         crate::db::init_schema(&c).unwrap();
         c
+    }
+
+    #[test]
+    fn replace_user_changes_only_the_matching_user_message() {
+        let c = setup();
+        let pic = r#"[{"name":"a.png","dataUrl":"data:image/png;base64,AA"}]"#;
+        save(&c, "s1", "user", "적어 줘", Some(pic), None).unwrap();
+        save(&c, "s2", "user", "다른 세션", Some(pic), None).unwrap();
+        assert!(replace_user(&c, "s1", pic, "적어 줘\n\n[줄]", None).unwrap());
+        let m = &load(&c, "s1").unwrap()[0];
+        assert_eq!((m.content.as_str(), m.attachments.as_deref()), ("적어 줘\n\n[줄]", None));
+        assert_eq!(load(&c, "s2").unwrap()[0].attachments.as_deref(), Some(pic));
+        assert!(!replace_user(&c, "s1", pic, "x", None).unwrap()); // 이미 바뀌었으면 없다
     }
 
     #[test]
@@ -351,7 +384,7 @@ mod tests {
         save(&c, "s2", "user", "회의 일정 알려 줘", None, None).unwrap();
         save(&c, "s2", "assistant", "내일 회의는 10시야", None, Some(r#"{"steps":[{"summary":"사료 검색 결과"}]}"#)).unwrap();
 
-        let hits = search(&c, &terms(&["사료"]), 10).unwrap();
+        let hits = search(&c, &terms(&["사료"]), 10, false).unwrap();
         assert_eq!(hits.len(), 1, "도구 결과(meta)는 안 찾는다");
         assert_eq!((hits[0].session_id.as_str(), hits[0].index, hits[0].role.as_str()), ("s1", 1, "assistant"));
         assert!(hits[0].snippet.starts_with('…') && hits[0].snippet.ends_with('…'));
@@ -359,7 +392,7 @@ mod tests {
         assert!(hits[0].snippet.chars().count() <= SNIPPET_BEFORE + SNIPPET_AFTER + 2);
 
         // 두 글자 한글 낱말, 여러 세션, 최근 것부터
-        let hits = search(&c, &terms(&["회의"]), 10).unwrap();
+        let hits = search(&c, &terms(&["회의"]), 10, false).unwrap();
         assert_eq!(hits.iter().map(|h| (h.session_id.as_str(), h.index)).collect::<Vec<_>>(), vec![("s2", 1), ("s2", 0)]);
         assert_eq!(hits[1].snippet, "회의 일정 알려 줘");
     }
@@ -371,11 +404,11 @@ mod tests {
         save(&c, "s1", "user", "Rust 로 서버를 짰어", None, None).unwrap();
         save(&c, "s1", "user", "rust 서버 배포 얘기", None, None).unwrap();
         save(&c, "s1", "user", "배포는 내일", None, None).unwrap();
-        let hits = search(&c, &terms(&["rust", "배포"]), 10).unwrap();
+        let hits = search(&c, &terms(&["rust", "배포"]), 10, false).unwrap();
         assert_eq!(hits.iter().map(|h| h.index).collect::<Vec<_>>(), vec![1, 2, 0]);
-        assert_eq!(search(&c, &terms(&["rust", "배포"]), 2).unwrap().len(), 2);
-        assert!(search(&c, &terms(&["RUST"]), 10).unwrap()[0].snippet.to_lowercase().contains("rust"));
-        assert!(search(&c, &[], 10).unwrap().is_empty());
+        assert_eq!(search(&c, &terms(&["rust", "배포"]), 2, false).unwrap().len(), 2);
+        assert!(search(&c, &terms(&["RUST"]), 10, false).unwrap()[0].snippet.to_lowercase().contains("rust"));
+        assert!(search(&c, &[], 10, false).unwrap().is_empty());
     }
 
     /// 친 낱말은 불용어여도 그대로 찾고, 조사를 뗀 꼴을 더한다. 한 글자뿐이면 그것으로 찾는다
@@ -394,9 +427,30 @@ mod tests {
         let c = setup();
         save(&c, "s1", "user", "할인 50% 쿠폰", None, None).unwrap();
         save(&c, "s2", "user", "그냥 글", None, None).unwrap();
-        assert_eq!(search(&c, &terms(&["%"]), 10).unwrap().len(), 1);
-        assert!(search(&c, &terms(&["_"]), 10).unwrap().is_empty());
+        assert_eq!(search(&c, &terms(&["%"]), 10, false).unwrap().len(), 1);
+        assert!(search(&c, &terms(&["_"]), 10, false).unwrap().is_empty());
         delete(&c, "s1").unwrap();
-        assert!(search(&c, &terms(&["쿠폰"]), 10).unwrap().is_empty());
+        assert!(search(&c, &terms(&["쿠폰"]), 10, false).unwrap().is_empty());
+    }
+
+    /// 보관한 세션(설정 session_org 의 archived)은 네코의 대화 찾기·하루 마무리에서 빠지고, 사용자 검색 칸에는 표시와 함께 나온다.
+    /// 값이 깨졌거나 꼴이 틀리면 아무것도 안 뺀다
+    #[test]
+    fn archived_sessions_stay_out_of_what_neko_reads() {
+        let c = setup();
+        save(&c, "keep", "user", "사료 얘기", None, None).unwrap();
+        save(&c, "box", "user", "사료 비밀", None, None).unwrap();
+        let org = |v: &str| crate::db::settings::set(&c, "session_org", v).unwrap();
+        let found = |with: bool| search(&c, &terms(&["사료"]), 10, with).unwrap().into_iter().map(|h| (h.session_id, h.archived)).collect::<Vec<_>>();
+        let day = || between(&c, "2000-01-01 00:00:00", "2999-01-01 00:00:00", 10).unwrap().into_iter().map(|l| l.content).collect::<Vec<_>>();
+        org(r#"{"archived":["box"],"pins":[]}"#);
+        assert_eq!(found(false), [("keep".to_string(), false)]);
+        assert_eq!(found(true).len(), 2);
+        assert!(found(true).contains(&("box".to_string(), true)));
+        assert_eq!(day(), ["사료 얘기"]);
+        for bad in ["깨진 글", r#"{"archived":"box"}"#, "{}"] {
+            org(bad);
+            assert_eq!((found(false).len(), day().len()), (2, 2), "{bad}");
+        }
     }
 }

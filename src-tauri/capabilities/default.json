@@ -12,7 +12,8 @@
     "neko-decor-*",
     "neko-wall-*",
     "neko-customize",
-    "neko-gifts"
+    "neko-gifts",
+    "neko-ledger"
   ],
   "permissions": [
     "core:default",

@@ -499,8 +499,8 @@ pub fn apply(conn: &Connection, me: &str, key: &Key, r: &Record, ch: &mut Change
         return Ok(());
     }
     if let Some((_, lts, ldev, ldel, lcut)) = &local {
-        // 메시지는 덧붙기만: 이미 있으면 끝
-        if r.coll == "msg" || (session && user_tomb(*ldel, *lcut)) {
+        // 메시지도 더 새 (ts, 기기)가 고침으로 이긴다(가계부 캡쳐를 읽은 뒤 그림을 한 줄로 바꾼 말 — 서버도 같은 규칙, docs/neko-sync.md §2.3)
+        if session && user_tomb(*ldel, *lcut) {
             return Ok(());
         }
         let ldev = if ldev.is_empty() { me } else { ldev.as_str() };
@@ -922,6 +922,9 @@ pub struct SessionRow {
     /// 마지막으로 연 뒤에 온 답이 있다(읽기 전용 — 옮길 때는 무시)
     #[serde(default)]
     pub unread: bool,
+    /// 마지막 메시지 시각(ms, 없으면 만든 때) — 목록의 날짜 묶음(오늘·어제·이번 주·이전). 읽기 전용
+    #[serde(default)]
+    pub last_at: i64,
 }
 
 pub fn session_list(conn: &Connection) -> AppResult<Vec<SessionRow>> {
@@ -930,14 +933,15 @@ pub fn session_list(conn: &Connection) -> AppResult<Vec<SessionRow>> {
     // 것이 그대로 동기화돼 기기마다 같은 순서가 된다
     let mut stmt = conn.prepare(
         "SELECT s.id, s.title, s.created_at, s.summary,
-                COALESCE(CAST(strftime('%s', m.answered) AS INTEGER) * 1000 > COALESCE(s.read_at, 0), 0)
+                COALESCE(CAST(strftime('%s', m.answered) AS INTEGER) * 1000 > COALESCE(s.read_at, 0), 0),
+                COALESCE(CAST(strftime('%s', m.last) AS INTEGER) * 1000, s.created_at)
          FROM sessions s
          LEFT JOIN (SELECT session_id, MAX(created_at) AS last, MAX(CASE WHEN role = 'assistant' THEN created_at END) AS answered
                     FROM conversation_messages GROUP BY session_id) m ON m.session_id = s.id
          ORDER BY COALESCE(CAST(strftime('%s', m.last) AS INTEGER) * 1000, s.created_at) DESC, s.created_at DESC, s.id",
     )?;
     let rows = stmt.query_map([], |r| {
-        Ok(SessionRow { id: r.get(0)?, title: r.get(1)?, created_at: r.get(2)?, summary: r.get(3)?, unread: r.get(4)? })
+        Ok(SessionRow { id: r.get(0)?, title: r.get(1)?, created_at: r.get(2)?, summary: r.get(3)?, unread: r.get(4)?, last_at: r.get(5)? })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }

@@ -76,9 +76,16 @@ r = await sync(A.token, aSince);
 assert.equal(find(r, "memory", `k-${run}`).device, B.device_id, "새 쓰기가 A 에 간다");
 aSince = r.seq;
 
-// 메시지는 덧붙기만: 같은 걸 다시 올려도 그대로
+// 메시지 고침: 같은 (ts, 기기)면 그대로, 더 새 것은 받아 다른 기기에 내려가고, 옛 것·다른 세션으로 옮기기는 거절(이긴 쪽이 내려온다)
 r = await sync(A.token, aSince, [rec("msg", `m1-${run}`, now + 1, { parent: s1, blob: "다른 내용" })]);
 assert.deepEqual(r.rejected, []);
+r = await sync(A.token, aSince, [rec("msg", `m1-${run}`, now + 2, { parent: s1, blob: "고친 말" })]);
+assert.deepEqual(r.rejected, []);
+r = await sync(B.token, bSince);
+assert.equal(find(r, "msg", `m1-${run}`).blob, "고친 말", "고침이 B 에 간다");
+r = await sync(B.token, bSince, [rec("msg", `m1-${run}`, now + 1, { parent: s1, blob: "옛 말" }), rec("msg", `m1-${run}`, now + 3, { parent: `s9-${run}`, blob: "옮김" })]);
+assert.deepEqual(r.rejected.map((x) => x.reason), ["gone", "gone"]);
+assert.equal(find(r, "msg", `m1-${run}`).blob, "고친 말");
 
 // 시계가 한참 앞선 쓰기는 거절
 r = await sync(A.token, aSince, [rec("todo", `t-${run}`, now + 3_600_000)]);

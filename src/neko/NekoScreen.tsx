@@ -9,7 +9,7 @@ import { useTrackpadPet } from "../hooks/useTrackpadPet";
 import { useNekoStore } from "./nekoStore";
 import type { NekoCmd, NekoEvt } from "./remoteNeko";
 import { useKeepInside } from "./keepInside";
-import { NekoFileArch, type NekoArchItem } from "./NekoFileArch";
+import { faceHold, NekoFileArch, type NekoArchItem } from "./NekoFileArch";
 import { NekoSays, saysMs } from "./NekoSays";
 import "./NekoScreen.css";
 
@@ -24,7 +24,8 @@ import "./NekoScreen.css";
  *   Rust 가 창을 그 모니터로 옮기고(`neko-screen-moved`, 잡고 끌 때도) 여기서 세계를 옮긴다.
  * - 마당 선물은 모니터마다 선물 창(NekoDecorScreen)이 그린다. 여기 엔진은 갖고 노느라 잡은 것만 그리고 `decorHeld` 로 알린다.
  * - 파일 물려주기(§7): 입 = 보관함. 보관함 최근 3개를 문다. 파일을 끌면(Rust `neko-screen-file-drag`) 커서 쪽으로 오고,
- *   몸·입에 놓으면 Rust 가 놓기 이벤트의 경로로 보관함에 넣는다. 얼굴에 잠깐(ARCH_HOLD_MS) 머물면 머리 위 아치(NekoFileArch)를 펴고,
+ *   몸·입에 놓으면 Rust 가 놓기 이벤트의 경로로 보관함에 넣는다. 커서가 얼굴 안에 가만히(ARCH_HOLD_MS) 있으면 머리 위 아치
+ *   (NekoFileArch)를 펴고 — 문지르기(쓰다듬기)로는 안 편다 —, 아치는 머리를 따라다니다 닫을 땐 머리 속으로 든다.
  *   거기서 끌어내 놓으면 꺼낸다(끌기는 Rust 가 연다).
  */
 
@@ -78,12 +79,11 @@ const FILE = "file:";
 /** 입에 무는 수(보관함 최근 것부터)와 아치에 펴는 수 */
 const CARRY_MAX = 3;
 const ARCH_MAX = 12;
-/** 얼굴에 이만큼 머물면 아치를 편다(실제로 뜨기까지 여기에 폴러·확인 간격 ≤ 0.07초가 더해진다, docs/neko-screen-mode.md §7).
- *  아치·머리에서 이만큼 떠나 있으면 접는다 */
+/** 커서가 얼굴 안에 가만히(faceHold — FACE_K·STILL_PX) 이만큼 있으면 아치를 편다(실제로 뜨기까지 여기에 폴러·확인 간격
+ *  ≤ 0.07초가 더해진다, docs/neko-screen-mode.md §7). 아치·머리에서 이만큼 떠나 있으면 접는다 */
 const ARCH_HOLD_MS = 600;
 const ARCH_LEAVE_MS = 800;
-/** 머리에서 세기 시작한 뒤(또는 편 뒤)엔 머리 원의 이 배수 안이면 머문 것으로 본다 — 고양이가 커서 쪽으로 돌아서거나
- *  움찔해 머리가 조금 움직였다고 처음부터 다시 세지 않게 */
+/** 편 뒤엔 머리 원의 이 배수 안이면 머문 것으로 본다 — 고양이가 돌아서거나 움찔해 머리가 조금 움직였다고 접지 않게 */
 const ARCH_STAY = 1.5;
 /** 마당 선물 '정리' 버튼이 저절로 닫히는 때 */
 const MENU_MS = 6000;
@@ -104,7 +104,8 @@ export function NekoScreen() {
   // 엔진이 본 창마다 창 탐험 가능 여부(지금 고양이 자리 기준, 0.5초마다)
   const [towerWhy, setTowerWhy] = useState<Map<number, { why: string; ok: boolean }>>(new Map());
   // 머리 위 꺼내기 아치(열고 닫기·끌어내기는 아래 효과가 한다)
-  const [arch, setArch] = useState<{ items: NekoArchItem[]; head: Circle } | null>(null);
+  // closing: 머리 속으로 들어가는 중(끝나면 NekoFileArch 가 onClosed 로 알려 치운다)
+  const [arch, setArch] = useState<{ items: NekoArchItem[]; closing?: boolean } | null>(null);
   // 첫마디 말풍선(메인 창 remoteNeko 가 보낸다): 머리 위를 따라다니고 모니터 밖으로 안 나간다, 글 길이만큼(saysMs)
   const [says, setSays] = useState<string | null>(null);
   useEffect(() => {
@@ -181,7 +182,7 @@ export function NekoScreen() {
     let pressed = false;
     // 아치: 칸(data-neko-arch-hit) 위도 클릭 받는 자리
     let archOn = false;
-    let headSince = 0;
+    let hold: Parameters<typeof faceHold>[0] = null;
     let awaySince = 0;
     const overArch = (x: number, y: number) =>
       archOn && Array.from(document.querySelectorAll("[data-neko-arch-hit]")).some((el) => {
@@ -189,22 +190,24 @@ export function NekoScreen() {
         return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
       });
     const closeArch = () => {
-      headSince = awaySince = 0;
+      hold = null;
+      awaySince = 0;
       if (!archOn) return;
       archOn = false;
-      setArch(null);
+      setArch((a) => (a && !a.closing ? { ...a, closing: true } : a)); // 머리 속으로 들어간 뒤 치운다(onArchClosed)
     };
-    // 얼굴에 ARCH_HOLD_MS 머물면 펴고(누르는·끄는 중·보관함이 비면 안 편다), 아치·머리에서 ARCH_LEAVE_MS 떠나 있으면 접는다
+    // 커서가 얼굴 안에 가만히 ARCH_HOLD_MS 있으면 펴고(누르는·끄는 중·보관함이 비면 안 편다), 아치·머리에서 ARCH_LEAVE_MS 떠나 있으면 접는다
     const archStep = (now: number, x: number, y: number) => {
-      const onHead = !!cursor && active && !fileDrag && !pressed && inCircle(eng.head, x, y, archOn || headSince ? ARCH_STAY : 1);
+      const can = !!cursor && active && !fileDrag && !pressed;
       if (archOn) {
-        if (onHead || overArch(x, y)) awaySince = 0;
+        if ((can && inCircle(eng.head, x, y, ARCH_STAY)) || overArch(x, y)) awaySince = 0;
         else if (!awaySince) awaySince = now;
         else if (now - awaySince > ARCH_LEAVE_MS) closeArch();
-      } else if (onHead && shelf.length) {
-        if (!headSince) headSince = now;
-        else if (now - headSince >= ARCH_HOLD_MS) { headSince = 0; void openArch(); }
-      } else headSince = 0;
+        return;
+      }
+      const r = can && shelf.length ? faceHold(hold, now, x, y, eng.head, ARCH_HOLD_MS) : { hold: null, open: false };
+      hold = r.hold;
+      if (r.open) void openArch();
     };
     const check = () => {
       const now = performance.now();
@@ -318,7 +321,7 @@ export function NekoScreen() {
       if (!items.length || fileDrag) return;
       archOn = true;
       awaySince = 0;
-      setArch({ items, head: { x: head.x, y: head.y, r: head.r } });
+      setArch({ items });
     };
     // 아치에서 끌어내기: Rust 가 보관함 이름으로 끌기를 열고, 끄는 동안 클릭을 흘리고(아래 Finder 에 놓이게), 놓았으면 꺼낸다.
     // 실패는 Rust 가 로그에 남긴다
@@ -509,7 +512,15 @@ export function NekoScreen() {
         </svg>
       )}
       <canvas ref={canvasRef} className="neko-screen__canvas" tabIndex={-1} aria-hidden="true" />
-      {arch && <NekoFileArch items={arch.items} head={arch.head} onDragOut={(item) => dragOutRef.current(item)} />}
+      {arch && (
+        <NekoFileArch
+          items={arch.items}
+          getHead={() => ctrlRef.current?.head}
+          closing={!!arch.closing}
+          onClosed={() => setArch((a) => (a?.closing ? null : a))}
+          onDragOut={(item) => dragOutRef.current(item)}
+        />
+      )}
       {says && <NekoSays text={says} mode="stage" fixed head={() => ctrlRef.current?.head} />}
       {menu && (
         <button

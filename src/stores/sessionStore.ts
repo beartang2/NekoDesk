@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { conversationApi, sessionApi, type SessionRow } from "../api/tauri";
+import { useSessionOrg } from "./sessionOrg";
 
 /**
  * 세션(대화) 목록 + 활성 세션 스토어.
@@ -30,6 +31,8 @@ export interface Session {
   summary?: string;
   /** 보고 있지 않을 때 답이 왔다(목록의 점). 열면 지운다 */
   unread?: boolean;
+  /** 마지막 메시지 시각(ms, 없으면 만든 때) — 목록의 날짜 묶음 */
+  lastAt?: number;
 }
 
 const SESSIONS_KEY = "nekodesk_sessions";
@@ -38,7 +41,7 @@ const COMPACT_PREFIX = "nekodesk_compact_";
 
 /** 켤 때 바로 그릴 캐시: 제목·요약은 빼고 id·날짜만(제목은 DB 를 읽으면 바로 채워진다) */
 function cache(sessions: Session[]) {
-  localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions.map(({ id, date, createdAt }) => ({ id, title: "", date, createdAt }))));
+  localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions.map(({ id, date, createdAt, lastAt }) => ({ id, title: "", date, createdAt, lastAt }))));
 }
 
 export function makeSession(): Session {
@@ -96,6 +99,7 @@ const removed = new Set<string>();
 /** 사용자가 지운 세션: 메시지·요약과 함께 DB 에서 지운다(다른 기기에서도 지워진다). 목록에서 빼는 건 부른 쪽이 */
 export const removeSession = (id: string) => {
   removed.add(id);
+  void useSessionOrg.getState().place(id, null).catch(() => {}); // 고정·폴더·보관에서도 뺀다
   return sessionApi.delete(id);
 };
 
@@ -143,6 +147,7 @@ function applyRows(all: SessionRow[]) {
     title: r.title,
     date: old.get(r.id)?.date ?? dateOf(r.created_at),
     createdAt: r.created_at,
+    lastAt: r.last_at ?? r.created_at,
     ...(r.summary ? { summary: r.summary } : {}),
     // 열려 있는 세션엔 점을 달지 않는다(다른 기기에서 온 답도 지금 보고 있다)
     ...(r.unread && r.id !== activeId ? { unread: true } : {}),

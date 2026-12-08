@@ -372,7 +372,7 @@ async function buildGate(call: ToolCall, extra?: Record<string, unknown>): Promi
   if (call.name === "todo.edit" || call.name === "todo.delete") return remGate(call.name, call.params);
   // 가계부(docs/neko-ledger.md §3.2): 여러 건 적기·지우기·분류 제안·고정 넣기/끊기/다시/지우기는 늘 묻는다(위험 표시 — '항상' 없음).
   // 한 건 적기·다 겹친 적기·전에 거절한 제안뿐이면 null(묻지 않고 결과로 알린다). 없는 id 는 던져 묻지도 않는다
-  if (LEDGER_GATED.has(call.name)) return ledgerGate(call.name, call.params);
+  if (LEDGER_GATED.has(call.name)) return ledgerGate(call.name, { ...call.params, ...extra });
 
   if (call.name !== "fs.write" && call.name !== "fs.edit") return null;
 
@@ -598,6 +598,9 @@ export async function* runAgentLoop(
   const deniedThisTurn = new Set<string>();
   // 가계부 분류 제안 창은 한 차례(사용자 말 한 번)에 한 번(docs/neko-ledger.md §5.1) — 여러 제안은 한 호출에 묶는다
   let ledgerCategoryAsked = false;
+  // 이번 요청에 그림이 붙었다 — 가계부 적기는 캡쳐로 보고 한 건이라도 묻는다(docs/neko-ledger.md §4).
+  // ponytail: 일하는 사이 끼어든 말의 그림은 안 본다 — 캡쳐를 끼어들어 보내는 일이 잦으면 그것도 센다
+  const withImage = Array.isArray(userContent) && userContent.some((p) => p.type === "image_url");
   const deniedSteps = new Set<AgentStep>();
   const seenCalls = new Set<string>();
   // news.publish 가 이번 요청에서 검토를 통과하지 못한 횟수(MAX_FAILED_REVIEWS 번이면 더 받지 않는다 — agent/news)
@@ -852,6 +855,7 @@ export async function* runAgentLoop(
           if (newsFigures.vetted) extra["__figures"] = newsFigures.vetted;
         }
         if (call.name === "news.figure") extra = { __figures: newsFigures };
+        if (call.name === "ledger.add" && withImage) extra = { __capture: true };
         if (call.name === "ledger.category" && ledgerCategoryAsked) throw new Error("이번 차례에 분류는 이미 물었어. 더 할 제안은 다음 차례에 묶어서 해.");
         gate = await buildGate(call, extra);
       } catch (err) {

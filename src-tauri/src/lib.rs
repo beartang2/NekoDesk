@@ -1162,6 +1162,23 @@ mod commands {
         crate::db::conversations::load(&conn, &session_id)
     }
 
+    /// 사용자 말 한 칸의 글·첨부를 바꾼다(가계부 캡쳐를 적은 뒤 그림을 한 줄로 — docs/neko-ledger.md §4). 첨부가 before 와 같은 마지막 칸
+    #[tauri::command(async)]
+    pub fn conversation_replace_user(
+        db: State<'_, DbState>,
+        session_id: String,
+        before: String,
+        content: String,
+        attachments: Option<String>,
+    ) -> Result<bool, AppError> {
+        let conn = db.0.lock()?;
+        let done = crate::db::conversations::replace_user(&conn, &session_id, &before, &content, attachments.as_deref())?;
+        if done {
+            crate::sync::run::kick();
+        }
+        Ok(done)
+    }
+
     /// 하루 마무리 정리의 재료: 그 사이의 사용자 말·네코 답(세션 가리지 않고, 앱 기록 칸 빼고). 글·시각만(docs/neko-day-close.md §2.2)
     #[tauri::command(async)]
     pub fn conversation_between(
@@ -1181,10 +1198,12 @@ mod commands {
         db: State<'_, DbState>,
         query: String,
         limit: Option<usize>,
+        archived: Option<bool>,
     ) -> Result<Vec<crate::db::conversations::SearchHit>, AppError> {
         let terms = crate::db::conversations::search_terms(&query);
         let conn = db.0.lock()?;
-        crate::db::conversations::search(&conn, &terms, limit.unwrap_or(30).min(100))
+        // 보관한 대화는 사용자 검색 칸만 달라고 한다(네코의 도구는 안 받는다)
+        crate::db::conversations::search(&conn, &terms, limit.unwrap_or(30).min(100), archived.unwrap_or(false))
     }
 
     #[tauri::command(async)]
@@ -1569,6 +1588,8 @@ mod commands {
             "neko-gifts" => ("선물함", 600.0, 640.0, 380.0, 360.0),
             // 네코가 만든 프로그램 실행 창(neko/programWindow.ts). 제목은 창이 프로그램 이름으로 바꾼다
             "neko-program" => ("실험", 720.0, 640.0, 360.0, 320.0),
+            // 가계부 창(components/Ledger.tsx, docs/neko-ledger.md §7)
+            "neko-ledger" => ("가계부", 520.0, 720.0, 380.0, 480.0),
             _ => return Err(format!("모르는 창: {kind}").into()),
         };
         if let Some(win) = app.get_webview_window(&kind) {
@@ -2554,6 +2575,7 @@ pub fn run() {
             commands::conversation_save,
             commands::conversation_load,
             commands::conversation_between,
+            commands::conversation_replace_user,
             commands::conversation_search,
             commands::conversation_delete,
             commands::conversation_prune,

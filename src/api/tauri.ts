@@ -316,6 +316,9 @@ export const conversationApi = {
    */
   save: (sessionId: string, role: string, content: string, attachments?: string, meta?: string) =>
     invoke<void>("conversation_save", { sessionId, role, content, attachments, meta }),
+  /** 사용자 말 한 칸(첨부가 before 와 같은 마지막 칸)의 글·첨부를 바꾼다 — 가계부 캡쳐를 적은 뒤 그림을 한 줄로. 바꿨으면 true */
+  replaceUser: (sessionId: string, before: string, content: string, attachments?: string) =>
+    invoke<boolean>("conversation_replace_user", { sessionId, before, content, attachments }),
   delete: (sessionId: string) => invoke<void>("conversation_delete", { sessionId }),
   /** from 이상 to 미만(DB 꼴 UTC)의 사용자 말·네코 답 글만, 세션 가리지 않고 시각순 최근 max 개(앱 기록 칸은 빠진다 — 하루 마무리) */
   between: (from: string, to: string, max: number) =>
@@ -323,13 +326,14 @@ export const conversationApi = {
   /** 마지막으로 쓴 지 days 일 지난 세션의 대화를 지운다(keep 은 빼고). 지운 세션 id */
   prune: (days: number, keep: string[]) => invoke<string[]>("conversation_prune", { days, keep }),
   /** 세션을 가리지 않고 낱말로 찾는다: 맞은 곳 둘레의 조각과, 그 세션에서 몇 번째 메시지인지(agent/chatSearch) */
-  search: (query: string, limit?: number) =>
-    invoke<{ session_id: string; index: number; role: string; created_at: string; snippet: string }[]>("conversation_search", { query, limit }),
+  /** archived: 보관한 대화도(사용자 검색 칸만 — 네코의 도구는 안 받는다) */
+  search: (query: string, limit?: number, archived?: boolean) =>
+    invoke<{ session_id: string; index: number; role: string; created_at: string; snippet: string; archived?: boolean }[]>("conversation_search", { query, limit, ...(archived ? { archived } : {}) }),
 };
 
 /** 세션 목록(대화 탭)과 수동 요약. 예전엔 localStorage 에만 있어 다른 기기로 못 갔다(docs/neko-sync.md §2.6) */
 /** unread: 마지막으로 연 뒤 온 답이 있다(session_list 만 채운다) */
-export interface SessionRow { id: string; title: string; created_at: number; summary: string | null; unread?: boolean }
+export interface SessionRow { id: string; title: string; created_at: number; summary: string | null; unread?: boolean; /** 마지막 메시지 시각(ms, 없으면 만든 때) */ last_at?: number }
 export const sessionApi = {
   list: () => invoke<SessionRow[]>("session_list"),
   /** 없으면 만들고 있으면 제목만 바꾼다 */

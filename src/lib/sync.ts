@@ -1,6 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { SYNC_CHANGED, type SyncChanged } from "../api/tauri";
 import { hydrateSessions, pruneOldSessions } from "../stores/sessionStore";
+import { useSessionOrg } from "../stores/sessionOrg";
 import { hydrateSyncedSettings, useSettingsStore } from "../stores/settingsStore";
 import { useNekoStore } from "../neko/nekoStore";
 import { useNekoGifts } from "../neko/gifts";
@@ -14,11 +15,13 @@ import { appEvents } from "./events";
 export function startSync(): void {
   void hydrateSyncedSettings();
   void hydrateSessions().catch(() => {});
+  void useSessionOrg.getState().load().catch(() => {});
   void listen<SyncChanged>(SYNC_CHANGED, ({ payload }) => {
     if (payload.colls.includes("session") || payload.sessions.length) void hydrateSessions().catch(() => {});
     if (payload.colls.includes("setting")) {
       void hydrateSyncedSettings();
       void useNekoStore.getState().load();
+      void useSessionOrg.getState().load().catch(() => {});
     }
     if (payload.colls.includes("gift")) void useNekoGifts.getState().reload();
     // 할 일·일정·기억 목록 화면

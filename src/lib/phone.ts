@@ -172,6 +172,10 @@ export function bindPanels(get: () => Panels): () => void {
   panels = get;
   return () => { if (panels === get) panels = null; };
 }
+/** 메뉴(설정 장)를 닫는다 — 네코 장의 닫기(X)가 장과 메뉴를 함께 닫을 때(PhonePanel) */
+export function closeSheet(): void {
+  panels?.().setSheet(false);
+}
 
 /**
  * 끝에서 미는 손짓: 장이 손가락을 따라 움직이고, 손을 뗄 때 정해진다(절반 못 미쳐도 빠르게 밀면 넘어간다).

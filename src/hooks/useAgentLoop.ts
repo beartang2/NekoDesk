@@ -3,8 +3,10 @@ import { conversationApi } from "../api/tauri";
 import { appEvents } from "../lib/events";
 import { notifyIfAway, toNotificationBody } from "../lib/notify";
 import { useMessageStore } from "../stores/messageStore";
+import { isArchived, useSessionOrg } from "../stores/sessionOrg";
 import { relistSessions, useSessionStore } from "../stores/sessionStore";
 import { runAgentLoop, runTextTask } from "../agent/agent-loop";
+import { captureStored } from "../agent/ledger-tools";
 import type {
   AgentStep,
   CatEmotion,
@@ -158,6 +160,24 @@ export function serializeAttachments(files: AttachedFile[]): string | undefined 
     return { name: f.name, type: f.type, size: f.size, content: f.content, ...(dataUrl ? { dataUrl } : {}), ...(f.doc ? { doc: f.doc } : {}) };
   });
   return JSON.stringify(stored);
+}
+
+/** 가계부에 적은 캡쳐 그림 자리에 남는 한 줄(docs/neko-ledger.md §4·§11 의 9) */
+export const CAPTURE_GONE = "[가계부 캡쳐 — 읽고 지움]";
+
+/**
+ * 가계부에 적은 캡쳐: 그 사용자 말의 그림을 한 줄로 바꾼다 — 화면, 다음 차례부터 모델에 다시 실리는 대화 기록, 이 기기 DB.
+ * 그림이 없으면 그대로. 고친 칸은 더 새 시각으로 다시 올라가 서버가 고침을 받으면(29b5180) 다른 기기 칸도 바뀐다 — 옛 서버면
+ * 그대로다(문서 §4). 그 시각이 곧 다시 열 때의 순서라, 이 요청에서 다른 말이 저장된 뒤(끼어들기)에는 부르지 않는다
+ */
+export async function forgetCapture(sessionId: string, msgId: string): Promise<void> {
+  const m = useMessageStore.getState().get(sessionId).find((x) => x.id === msgId);
+  if (!m?.attachments?.some((f) => f.dataUrl)) return;
+  const keep = m.attachments.filter((f) => !f.dataUrl);
+  const content = m.content ? `${m.content}\n\n${CAPTURE_GONE}` : CAPTURE_GONE;
+  const before = serializeAttachments(m.attachments)!;
+  useMessageStore.getState().patch(sessionId, (prev) => prev.map((x) => (x.id === msgId ? { ...x, content, attachments: keep.length ? keep : undefined } : x)));
+  await conversationApi.replaceUser(sessionId, before, content, serializeAttachments(keep)).catch(() => false);
 }
 
 /** 네코가 일하는 사이 사용자가 보낸 말. 끼워 넣거나 다음 요청으로 보낼 때까지 기다린다. */
@@ -705,6 +725,8 @@ export function useAgentPool() {
         return;
       }
 
+      // 보관한 대화에 말을 보내면 꺼낸다 — 보관한 대화는 네코에게 안 가는데, 이어 말하면 이 대화가 실린다
+      if (isArchived(sessionId)) void useSessionOrg.getState().place(sessionId, null).catch(() => {});
       abortRefs.current[sessionId]?.abort();
       const controller = new AbortController();
       abortRefs.current[sessionId] = controller;
@@ -777,6 +799,9 @@ export function useAgentPool() {
       let thinkingBuffer = "";
       // done·error 에서 저장했는가. 아니면(중단) 루프가 끝난 뒤 그때까지의 것이라도 남긴다.
       let saved = false;
+      // 이 요청에서 질문 뒤에 다른 말(끼어들기로 닫은 답 칸·끼어든 말)을 저장했는가. 그 뒤엔 질문 칸을 고치지 않는다 — 고친 때로 순서가 옮는다
+      // ponytail: 그때는 캡쳐 그림이 남는다(드물다). 잦으면 순서를 만든 때로 매기는 쪽(동기화)을 바꾼다
+      let savedAfterAsk = false;
 
       // 글자·생각 토큰은 버퍼에만 쌓고 화면은 STREAM_FLUSH_MS 에 한 번 고친다. 토큰마다 고치면 답이 길수록
       // 마크다운을 매번 처음부터 다시 그려 CPU 를 크게 먹는다(docs/neko-perf.md §3-3). 다른 사건이 오거나
@@ -825,6 +850,8 @@ export function useAgentPool() {
 
           case "step_done":
             finalSteps = [...finalSteps, event.step];
+            // 캡쳐에서 읽은 줄이 가계부에 들어갔으면 그 그림을 대화에서 한 줄로(docs/neko-ledger.md §11 의 9)
+            if (event.step.tool === "ledger.add" && !savedAfterAsk && captureStored(event.step.result)) void forgetCapture(sessionId, userMsg.id);
             if (event.step.tool !== "user.ask") signal(sessionId, { type: "tool_end", tool: event.step.tool });
             // 툴을 불렀으니 이번 턴 텍스트는 답이 아니라 중얼거림이다. 아코디언에
             // step.thought 로 이미 보인다. 안 비우면 턴마다 버블에 쌓인다.
@@ -903,6 +930,7 @@ export function useAgentPool() {
               );
             }
             chain.then(relistSessions).catch(() => {});
+            if (keepClosed || interjected.length) savedAfterAsk = true;
 
             stepOffset = event.stepCount;
             finalSteps = [];

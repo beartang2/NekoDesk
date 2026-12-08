@@ -112,7 +112,8 @@ const SEQ = "(SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'seq')";
 /**
  * 올리기 한 건의 문장들. 한 batch(= 트랜잭션) 안에서 순번을 매기므로, 받는 쪽이 나중 순번을 먼저 보고
  * 앞 순번을 놓치는 일이 없다.
- *  - msg: 덧붙기만. 이미 있으면 그대로, 세션이 지워졌거나 cut 안쪽이면 버린다.
+ *  - msg: 세션이 지워졌거나 cut 안쪽이면 버린다. 이미 있으면 같은 세션의 더 새 (ts, device) 만 고침으로 받는다
+ *    (가계부 캡쳐를 적은 뒤 그 말의 그림을 한 줄로 바꾼 것 — docs/neko-sync.md §2.3).
  *  - session: 사용자가 지운 것(deleted, cut 없음)은 늘 이기고 되돌릴 수 없다. 자동 삭제(deleted + cut)는
  *    cut 보다 새 메시지가 있으면 거절한다. 나머지는 (ts, device) 가 큰 쪽.
  *    세션이 지워졌거나 cut 이 생기면 그 메시지들을 지운다.
@@ -128,7 +129,8 @@ function writes(db: D1, r: Rec, i: number): D1Stmt[] {
     return [db.prepare(
       `INSERT INTO records ${cols} SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ${seq}
        WHERE NOT EXISTS (SELECT 1 FROM records s WHERE s.coll = 'session' AND s.id = ?3 AND (s.deleted = 1 OR s.cut >= ?4))
-       ON CONFLICT (coll, id) DO NOTHING`,
+       ON CONFLICT (coll, id) DO UPDATE SET ts = excluded.ts, device = excluded.device, blob = excluded.blob, seq = excluded.seq
+       WHERE records.parent = excluded.parent AND ${newer}`,
     ).bind(...vals)];
   }
   if (r.coll === "session") {

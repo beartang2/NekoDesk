@@ -3,6 +3,7 @@ import { describe, it, expect, afterEach } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 import { SessionMark, runningElsewhere } from "./SessionMark";
 import appSource from "../App.tsx?raw";
+import listSource from "./SessionList.tsx?raw";
 
 afterEach(cleanup);
 
@@ -24,7 +25,7 @@ describe("대화 목록의 '답하는 중' 표시", () => {
   });
 
   it("목록은 열린 대화 줄도 걸러 내지 않고, 폰 서랍 버튼엔 다른 대화 기준으로 붙인다", () => {
-    expect(appSource).toContain("<SessionMark running={isRunning(s.id)} unread={!!s.unread} />");
+    expect(listSource).toContain("<SessionMark running={isRunning(s.id)} unread={!!s.unread} />");
     expect(appSource).toContain("busyElsewhere={IS_PHONE && runningElsewhere(sessions.map((s) => s.id), activeId, pool.isRunning)}");
   });
 

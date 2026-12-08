@@ -67,7 +67,7 @@ vi.mock("./llm-client", () => ({
 }));
 
 import { getAllTools, getTool } from "./tool-registry";
-import { ledgerDenied, ledgerGate, thisMonth } from "./ledger-tools";
+import { captureStored, ledgerDenied, ledgerGate, thisMonth } from "./ledger-tools";
 import { setAutoApprove } from "./permissions";
 import { useSettingsStore } from "../stores/settingsStore";
 import { MAPPED_TOOLS } from "../neko/director/toolActivity";
@@ -80,7 +80,7 @@ const ent = (id: number, extra: Partial<LedgerEntry> = {}): LedgerEntry => ({
 });
 const month = (extra: Partial<LedgerMonth> = {}): LedgerMonth => ({
   month: "2026-12", variable: 123_456, fixed: 500_000, fixed_all: 510_000, income: 2_000_000, saved: 1_376_544, budget: null, left: null, last_month: 98_765,
-  by_category: [{ id: "c1", name: "식비", amount: 23_456 }, { id: null, name: "그 밖", amount: 100_000 }], entries: [], ...extra,
+  by_category: [{ id: "c1", name: "식비", amount: 23_456 }, { id: null, name: "그 밖", amount: 100_000 }], by_day: [], entries: [], ...extra,
 });
 const cat = (id: string, name: string, count = 0, kind: "expense" | "income" = "expense"): LedgerCategory => ({ id, kind, name, count });
 const rec = (extra: Partial<Recurring> = {}): Recurring => ({
@@ -139,6 +139,31 @@ describe("적기", () => {
     expect(text).toContain("분류(지출): 식비, 그 밖 / 분류(수입): 월급, 그 밖");
     h.check = [ln("a", "dup")];
     expect(await sum("ledger.add", { items: [{}], __approved: true })).toContain("이미 다 적혀 있다.");
+  });
+});
+
+describe("캡쳐(이번 요청에 그림)", () => {
+  it("한 건이라도 표가 든 창, 다 겹치면 창 없음. 적으면 출처는 capture", async () => {
+    h.check = [ln("가게", "new")];
+    expect(await ledgerGate("ledger.add", { items: [{}] })).toBeNull();
+    const g = (await ledgerGate("ledger.add", { items: [{}], __capture: true }))!;
+    expect(g).toMatchObject({ language: "가계부에 적기", isDangerous: true, dangerReason: "캡쳐에서 읽은 1건을 가계부에 적는다" });
+    expect(g.preview).toContain("12/05 · 그 밖 · 가게 · 9,000원");
+    h.check = [ln("a", "dup")];
+    expect(await ledgerGate("ledger.add", { items: [{}], __capture: true })).toBeNull();
+    h.check = [ln("가게", "new")];
+    const r = await tool("ledger.add").execute({ items: [{ day: "2026-12-05", kind: "expense", amount: 9000, title: "가게" }], __approved: true, __capture: true });
+    expect(h.calls.find(([c]) => c === "ledger_add")![1]).toMatchObject({ source: "capture" });
+    expect(captureStored(r)).toBe(true);
+  });
+
+  it("그림을 지울 때: 캡쳐에서 적었거나 이미 있었을 때만 — 틀린 꼴·오래됨뿐이거나 말로 적은 것은 아니다", () => {
+    const res = (capture: boolean, ...lines: LedgerLine[]) => ({ capture, lines });
+    expect(captureStored(res(true, ln("a", "dup")))).toBe(true);
+    expect(captureStored(res(true, ln("a", "similar")))).toBe(true);
+    expect(captureStored(res(true, ln("a", "invalid"), ln("b", "old")))).toBe(false);
+    expect(captureStored(res(false, ln("a", "new")))).toBe(false);
+    expect(captureStored(null)).toBe(false);
   });
 });
 
@@ -282,6 +307,24 @@ describe("루프", () => {
     const err = events.find((e) => e.type === "step_error" && e.step.tool === "ledger.category" && /이미 물었어/.test(e.step.summary ?? ""));
     expect(err).toBeTruthy();
     expect(cmds()).not.toContain("ledger_category_add");
+  });
+
+  it("그림이 붙은 요청이면 한 건이라도 오토모드여도 묻고, 적으면 출처는 capture. 모델이 보낸 __capture 는 실행에 안 간다", async () => {
+    setAutoApprove(true);
+    h.check = [ln("a", "new")];
+    const call = { id: "c0", name: "ledger.add", params: { items: [{ day: "2026-12-05", kind: "expense", amount: 9000, title: "a" }] } };
+    nextTurn = (i) => (i === 0 ? { text: "", toolCalls: [call] } : { text: "적었어", toolCalls: [] });
+    const { runAgentLoop } = await import("./agent-loop");
+    const asked: string[] = [];
+    for await (const ev of runAgentLoop("적어 줘", [], [{ type: "text", text: "적어 줘" }, { type: "image_url", image_url: { url: "data:image/png;base64,AAAA" } }])) {
+      if (ev.type === "confirm_needed") { asked.push(ev.language); ev.resolve("allow_once"); }
+    }
+    expect(asked).toEqual(["가계부에 적기"]);
+    expect(h.calls.find(([c]) => c === "ledger_add")![1]).toMatchObject({ source: "capture" });
+    h.calls = []; turnIndex = 0;
+    nextTurn = (i) => (i === 0 ? { text: "", toolCalls: [{ ...call, params: { ...call.params, __capture: true } }] } : { text: "적었어", toolCalls: [] });
+    await run((ev) => ev.resolve("allow_once"));
+    expect(h.calls.find(([c]) => c === "ledger_add")![1]).toMatchObject({ source: "chat" });
   });
 
   it("한 건 적기는 창 없이 적는다(확인 표시가 붙는다)", async () => {
