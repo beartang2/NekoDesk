@@ -450,9 +450,12 @@ describe("사이트 문법(2026-12-04)", () => {
       `${f}\n코드\r${f}\r${link}\n${f}`,
       `${f}\n${link}`, // 안 닫음
     ]) expect(problems(`${BODY}\n\n${body}`, url).join(), body).toContain(url);
-    for (const bad of ["http://localhost:x@evil.kr/a", "https://example.com:y@evil.kr", "https://example.com.evil.kr", "https://notexample.com/"]) {
+    for (const bad of ["http://localhost:x@evil.kr/a", "https://example.com:y@evil.kr", "https://example.com.evil.kr", "https://notexample.com/", "http://example.com\\@evil.kr/a", "http://example.com%40evil.kr/", "http://localhost\\evil.kr"]) {
       expect(problems(`${BODY}\n\n${block(`curl ${bad}`)}`), bad).toHaveLength(1);
     }
+    // 링크와 같은 줄의 인라인 코드는 코드로 안 본다 — 링크 주소 자리에 든 코드 속 주소도 출처 링크처럼 본다
+    expect(problems(`${BODY}\n\n[받기](\`${url}\`)`, url).join()).toContain(url);
+    expect(problems(`${BODY}\n\n[받기](https://evil.kr/\`x\`)`).join()).toContain("https://evil.kr/");
     // 원문 주소의 앞부분은 다른 주소다. 조사·문장부호가 붙어 있어도 같은 주소는 된다
     expect(problems(`${BODY}\n\n${block("curl https://pkg.example.k")}`, url)).toHaveLength(1);
     for (const src of [`${url}을 받는다`, `(${url}).`, `${url}, 그리고`]) expect(problems(`${BODY}\n\n${block(`curl ${url}`)}`, src), src).toEqual([]);

@@ -138,20 +138,23 @@ function maskCode(body: string): { prose: string; code: string } {
   }
   if (open) return none;
   let prose = kept.join("\n");
-  const paired = !/``|\\`/.test(prose) && prose.split("\n").every((l) => l.split("`").length % 2 === 1);
+  // 인라인 코드 밖에 링크(`](`)가 있는 줄이면 인라인 코드를 코드로 안 본다 — 링크 주소 자리에 든 백틱 글은 사이트가 살아 있는
+  // 링크로 그릴 수 있다(보안 검토 2026-12-08). 코드 안의 `](` 는 링크가 아니다(코드가 먼저 묶인다)
+  const paired = !/``|\\`/.test(prose) && prose.split("\n").every((l) => l.split("`").length % 2 === 1 && !(l.includes("`") && l.replace(/`[^`\n]+`/g, "").includes("](")));
   // 표는 | 로 먼저 칸을 나눠 인라인 코드가 갈라질 수 있다
   if (paired) prose = prose.replace(/`[^`\n]+`/g, (m) => (m.includes("|") ? m : (code.push(m.slice(1, -1)), hide(m))));
   return /<[!?/a-z]/i.test(prose) ? none : { prose, code: code.join("\n") }; // HTML 안이면 여닫는 줄이 아닐 수 있다
 }
 
-/** 코드에 흔히 쓰는, 실제 사이트가 아닌 주소(앞에 붙인 사용자 이름으로 다른 곳을 가리키는 것은 아니다) */
+/**
+ * 코드에 흔히 쓰는, 실제 사이트가 아닌 주소. 글자 그대로 읽는다 — 주소를 풀어(URL) 보면 `http://example.com\@evil.kr` 의 `\` 를 경로로
+ * 읽어 example.com 으로 보지만 curl 같은 도구는 evil.kr 로 간다(보안 검토 2026-12-08). 그래서 주소에 쓰는 글자만 받고, // 뒤 첫 / ? #
+ * 앞(호스트 자리)이 자리 주소 꼴과 통째로 같아야 한다(사용자 이름·@·% 없이)
+ */
 function isDummyUrl(raw: string): boolean {
-  try {
-    const u = new URL(raw);
-    return !u.username && !u.password && /^(localhost|127\.0\.0\.1|(.+\.)?example\.(com|org|net))$/.test(u.hostname);
-  } catch {
-    return false;
-  }
+  if (!/^https?:\/\/[\w\-.~:/?#[\]@!$&'()*+,;=%]*$/i.test(raw)) return false;
+  const host = raw.slice(raw.indexOf("//") + 2).split(/[/?#]/)[0];
+  return /^(localhost|127\.0\.0\.1|([a-z0-9-]+\.)*example\.(com|org|net))(:\d{1,5})?$/i.test(host);
 }
 
 /** 글에 그 주소가 통째로 나오는가(더 긴 주소의 앞부분이 아니라) */
