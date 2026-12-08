@@ -572,7 +572,9 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
   const keep = g.report.learned.find((l) => l.impressive);
   // 비슷한 기억 판정에 모델을 몇 번 더 부르므로 보고를 붙잡지 않는다.
   // 한 문장을 넘는 건 남기지 않는다 — 웹에서 온 글이라 길수록 지시문이 섞여 들 틈이 크다.
-  if (keep && keep.content.length <= 120) void saveMemory(`산책하다 알게 됨: ${keep.content}`, "neko").catch(() => {});
+  // 이번 보고가 사용자 기억(떠오른 기억 선물 재료)을 봤으면 남기지 않는다(궁금한 것 노트와 같은 까닭): 네코 기억은 다음 산책
+  // 조사(웹)의 재료라, 웹 글에 심긴 지시가 사용자 기억을 '알게 된 것'에 실어 내보내지 못하게
+  if (keep && keep.content.length <= 120 && g.kind !== "memory") void saveMemory(`산책하다 알게 됨: ${keep.content}`, "neko").catch(() => {});
 }
 
 function compose(g: Gathered): WalkReport {
@@ -590,7 +592,7 @@ function compose(g: Gathered): WalkReport {
           kind: g.kind,
           title: r.gift_title || GIFTS[g.kind].label,
           body: r.gift_body || g.material,
-          ...(r.gift_url || g.url ? { url: r.gift_url || g.url } : {}),
+          ...(giftUrl(r.gift_url, g) || g.url ? { url: giftUrl(r.gift_url, g) || g.url } : {}),
           ...(g.file ? { file: g.file } : {}),
           ...(g.place ? { place: g.place } : {}),
           ...(g.kind === "trinket" || g.kind === "place"
@@ -637,3 +639,11 @@ function compose(g: Gathered): WalkReport {
 }
 
 const objectKind = (k: GiftKind) => k === "trinket" || k === "place";
+
+/**
+ * 보고가 준 선물 링크는 조사 글에 그대로 나온 주소만 받는다(설명대로 '알아본 것에 나온 URL 그대로'). 조사 글(웹)에 심긴 지시가
+ * 사용자 기억 같은 재료를 주소에 실어 링크로 내보내지 못하게
+ */
+function giftUrl(url: string, g: Pick<Gathered, "findings">): string {
+  return url && /^https?:\/\//.test(url) && g.findings.includes(url) ? url : "";
+}

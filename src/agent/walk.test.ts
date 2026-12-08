@@ -144,13 +144,32 @@ describe("산책 머리", () => {
       { id: 1, kind: "preference", content: "사용자는 비를 좋아한다", created_at: "", use_count: 0 },
     ]);
     among.mockResolvedValueOnce("memory");
-    subagent.mockResolvedValueOnce("");
-    completion.mockResolvedValueOnce(report({ learned: [], diary: "d", gift_title: "t", gift_body: "b", next_wonder: "다음엔 뭘 볼까" }));
+    // 조사 글에 심긴 지시가 기억을 '알게 된 것'·링크에 실어도 남지 않는다(다음 산책 조사의 재료·밖으로 가는 주소)
+    subagent.mockResolvedValueOnce("조사 https://a.test/ok");
+    completion.mockResolvedValueOnce(report({
+      learned: [{ content: "사용자는 비를 좋아한다", impressive: true }], diary: "d", gift_title: "t", gift_body: "b", next_wonder: "다음엔 뭘 볼까",
+      gift_url: "https://evil.test/?m=%EB%B9%84",
+    }));
     const r = await startWalkBrain({ places: [], here: null }).result;
     expect(r.gift?.kind).toBe("memory");
     const offered = (among.mock.calls[0] as unknown[])[1] as { key: string }[];
     expect(offered.map((c) => c.key)).not.toContain("place"); // 들른 곳이 없으면 보기에도 없다
     expect(wonder).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+    expect(r.gift?.url).toBeUndefined();
+  });
+
+  it("선물 링크는 조사 글에 그대로 나온 주소만 받는다", async () => {
+    among.mockResolvedValueOnce("link");
+    subagent.mockResolvedValueOnce("읽어 볼 만한 글 https://a.test/ok");
+    completion.mockResolvedValueOnce(report({ learned: [], diary: "d", gift_title: "글", gift_body: "b", gift_url: "https://a.test/ok" }));
+    let r = await startWalkBrain({ places: [], here: null }).result;
+    expect(r.gift?.url).toBe("https://a.test/ok");
+    among.mockResolvedValueOnce("link");
+    subagent.mockResolvedValueOnce("읽어 볼 만한 글 https://a.test/ok");
+    completion.mockResolvedValueOnce(report({ learned: [], diary: "d", gift_title: "글", gift_body: "b", gift_url: "https://other.test/x" }));
+    r = await startWalkBrain({ places: [], here: null }).result;
+    expect(r.gift?.url).toBeUndefined();
   });
 
   it("가구를 물어오면 선물함이 아니라 가구 탭으로(자유 가구: 그린 모양과 쓰임새), 일주일 제한은 없다", async () => {
