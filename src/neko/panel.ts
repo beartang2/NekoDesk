@@ -8,7 +8,8 @@ export type PhonePanelKind = NekoPanelKind | "neko-about" | "neko-diary" | "neko
 /**
  * 폰: 지금 화면 위에 띄운 네코 창(꾸미기·선물함·{이름}에 대해). 폰엔 창이 하나라 따로 띄울 수 없다.
  * 장 안에서 다른 장을 열면({이름} 설정 → 꾸미기, 산책 기록 → 선물함, {이름}에 대해 → 산책 기록) 앞 장을 stack 에 쌓아,
- * 머리의 '뒤로'(back)가 연 곳으로 돌아간다. 닫기(close)는 다 닫는다. 메뉴 쪽에서 연 장은 stack 이 비어 뒤로가 장을 닫는다(메뉴 쪽으로)
+ * 머리의 '뒤로'(back)가 연 곳으로 돌아간다. 메뉴 쪽에서 연 장은 stack 이 비어 뒤로가 장만 닫는다(메뉴로 돌아간다).
+ * close 는 장을 다 닫고 stack 을 비운다(메뉴는 그대로 — 왼쪽 끝 밀기). 머리의 닫기(X)는 메뉴까지 닫는다(PhonePanel phoneCloseAll)
  */
 export const usePhonePanel = create<{ kind: PhonePanelKind | null; stack: PhonePanelKind[]; close: () => void; back: () => void }>((set, get) => ({
   kind: null,

@@ -3,6 +3,7 @@ import { ChevronLeft, X } from "lucide-react";
 import { NekoCustomize } from "./NekoCustomizeModal";
 import { NekoGiftPanel } from "./NekoGiftBox";
 import { usePhonePanel } from "./panel";
+import { closeSheet } from "../lib/phone";
 import { NekoAboutPage, NekoSettingsPage } from "../components/SettingsModal";
 import { WalkLogPage } from "./WalkLogPage";
 import { DiaryPage, useDiaryPage } from "./DiaryPage";
@@ -23,6 +24,12 @@ export function phoneBack(): void {
   usePhonePanel.getState().back();
 }
 
+/** 장 머리의 닫기(X): 어디서 연 장이든 장과 그 아래 메뉴까지 다 닫는다(사용자 2026-12-08: X 는 메뉴 끄기) */
+export function phoneCloseAll(): void {
+  usePhonePanel.getState().close();
+  closeSheet();
+}
+
 /**
  * 폰: 네코 꾸미기·선물함을 설정 위에 한 장으로 띄운다. 맥에서 따로 뜨는 창(NekoPanelWindow)과 같은 내용이고,
  * 창 틀이 하던 제목·닫기를 여기서 그린다. 같은 화면이라 네코·선물 스토어를 그대로 같이 쓴다.
@@ -30,7 +37,6 @@ export function phoneBack(): void {
  */
 export function PhonePanel() {
   const kind = usePhonePanel((s) => s.kind);
-  const close = usePhonePanel((s) => s.close);
   const name = useSettingsStore(nekoNameOf);
   // 머리의 '뒤로'(모든 장 — 사용자: 선물함만 없다 → 다른 장도 맞춰 줘): 일기를 읽는 중이면 날짜 목록으로, 그 밖엔 연 곳으로(phoneBack)
   const reading = useDiaryPage((s) => s.day) !== null && kind === "neko-diary";
@@ -42,7 +48,7 @@ export function PhonePanel() {
       <header className="phone-panel__header">
         <button type="button" className="phone-panel__back" onClick={back} aria-label="뒤로"><ChevronLeft size={18} /></button>
         <h2 className="phone-panel__title">{title}</h2>
-        <button type="button" className="phone-panel__close" onClick={close} aria-label="닫기"><X size={18} /></button>
+        <button type="button" className="phone-panel__close" onClick={phoneCloseAll} aria-label="닫기"><X size={18} /></button>
       </header>
       <div className="phone-panel__body">
         {kind === "neko-about" ? <div className="settings-modal__body phone-panel__page"><NekoAboutPage /></div>

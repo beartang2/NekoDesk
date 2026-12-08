@@ -14,6 +14,7 @@ vi.mock("./DiaryPage", async () => {
 import { PhonePanel } from "./PhonePanel";
 import { openPhonePanel, usePhonePanel } from "./panel";
 import { useDiaryPage } from "./DiaryPage";
+import { bindPanels } from "../lib/phone";
 
 afterEach(() => {
   cleanup();
@@ -39,7 +40,7 @@ describe("폰 한 장의 '뒤로'(모든 장)", () => {
     }
   });
 
-  it("장 안에서 연 장은 뒤로가 연 장으로 돌아간다({이름} 설정 → 꾸미기, {이름}에 대해 → 산책 기록 → 선물함). 닫기는 다 닫는다", () => {
+  it("장 안에서 연 장은 뒤로가 연 장으로 돌아간다({이름} 설정 → 꾸미기, {이름}에 대해 → 산책 기록 → 선물함)", () => {
     openPhonePanel("neko-settings");
     openPhonePanel("neko-customize");
     render(<PhonePanel />);
@@ -54,8 +55,29 @@ describe("폰 한 장의 '뒤로'(모든 장)", () => {
     render(<PhonePanel />);
     fireEvent.click(back());
     expect(kind()).toBe("neko-walks");
-    fireEvent.click(document.querySelector<HTMLButtonElement>(".phone-panel__close")!);
+  });
+
+  it("닫기(X)는 어디서 연 장이든 장과 메뉴를 다 닫는다(stack 도 비운다). 뒤로는 메뉴를 안 닫는다", () => {
+    const setSheet = vi.fn();
+    const unbind = bindPanels(() => ({ sheetOpen: true, setSheet }));
+    const close = () => fireEvent.click(document.querySelector<HTMLButtonElement>(".phone-panel__close")!);
+    openPhonePanel("neko-about");
+    openPhonePanel("neko-walks");
+    openPhonePanel("neko-gifts");
+    render(<PhonePanel />);
+    fireEvent.click(back());
+    expect(setSheet).not.toHaveBeenCalled();
+    close();
     expect(usePhonePanel.getState()).toMatchObject({ kind: null, stack: [] });
+    expect(setSheet).toHaveBeenCalledWith(false);
+    cleanup();
+    setSheet.mockClear();
+    openPhonePanel("neko-diary"); // 메뉴에서 바로 연 장
+    render(<PhonePanel />);
+    close();
+    expect(kind()).toBeNull();
+    expect(setSheet).toHaveBeenCalledWith(false);
+    unbind();
   });
 
   it("쌓인 장으로 다시 가면 그 위는 버린다(되돌아간 것) — 끝없이 쌓이지 않는다", () => {
