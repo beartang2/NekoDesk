@@ -1198,10 +1198,12 @@ mod commands {
         db: State<'_, DbState>,
         query: String,
         limit: Option<usize>,
+        archived: Option<bool>,
     ) -> Result<Vec<crate::db::conversations::SearchHit>, AppError> {
         let terms = crate::db::conversations::search_terms(&query);
         let conn = db.0.lock()?;
-        crate::db::conversations::search(&conn, &terms, limit.unwrap_or(30).min(100))
+        // 보관한 대화는 사용자 검색 칸만 달라고 한다(네코의 도구는 안 받는다)
+        crate::db::conversations::search(&conn, &terms, limit.unwrap_or(30).min(100), archived.unwrap_or(false))
     }
 
     #[tauri::command(async)]

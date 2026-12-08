@@ -1,6 +1,6 @@
 import { docApi } from "../api/tauri";
 import { DOC_DATA_NOTE, docByName, type DocRef } from "../lib/docs";
-import { useMessageStore } from "../stores/messageStore";
+import { liveMessages } from "../stores/sessionOrg";
 
 /**
  * 도구 doc.read(docs/neko-office-docs.md §1.5): 대화에 붙은 문서의 바꾼 글(마크다운)에서 범위만 잘라 돌려준다 — 쪽(PDF)·슬라이드(파워포인트)·
@@ -52,10 +52,10 @@ export function sliceDoc(text: string, kind: DocRef["kind"], range: string): { b
   return { body: picked.map((p) => p.text).join(kind === "docx" || kind === "hwpx" ? "\n\n" : "\n"), picked: `${unit} ${r}`, total };
 }
 
-/** 이름으로 문서 찾기: 첨부·만든 파일에 적어 둔 것(docByName), 없으면 대화들의 첨부에서. 첨부에 실린 글도 같이 */
+/** 이름으로 문서 찾기: 첨부·만든 파일에 적어 둔 것(docByName), 없으면 대화들(보관한 대화 빼고)의 첨부에서. 첨부에 실린 글도 같이 */
 function findDoc(name: string): { ref: DocRef; content: string } | null {
   const norm = (s: string) => s.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
-  const all = Object.values(useMessageStore.getState().messages).flat().flatMap((m) => m.attachments ?? []).filter((f) => f.doc);
+  const all = liveMessages().flatMap((m) => m.attachments ?? []).filter((f) => f.doc);
   const hit = [...all].reverse().find((f) => norm(f.name) === norm(name));
   const ref = docByName(name) ?? hit?.doc;
   return ref ? { ref, content: hit?.content ?? "" } : null;
@@ -65,7 +65,7 @@ function findDoc(name: string): { ref: DocRef; content: string } | null {
 export async function readDoc(name: string, range = ""): Promise<string> {
   const found = findDoc(name);
   if (!found) {
-    const names = [...new Set(Object.values(useMessageStore.getState().messages).flat().flatMap((m) => m.attachments ?? []).filter((f) => f.doc).map((f) => f.name))];
+    const names = [...new Set(liveMessages().flatMap((m) => m.attachments ?? []).filter((f) => f.doc).map((f) => f.name))];
     throw new Error(`그 이름의 문서가 대화에 없어: "${name}". 붙은 문서: ${names.join(", ") || "없음"}`);
   }
   const text = await docApi.text(found.ref.hash).catch(() => found.content);

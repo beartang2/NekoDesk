@@ -1,0 +1,153 @@
+/* 대화 목록(components/SessionList): 머리줄(고정·폴더·날짜·보관함), 줄의 ⋯ 메뉴, 이름 칸. 좁은 폭에서도 가로로 넘치지 않는다 —
+   이름은 줄임표, 메뉴는 화면 안으로 */
+
+.session-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin: 6px 8px 1px;
+  padding: 2px 4px 2px 8px;
+  border-radius: var(--r-sm);
+  -webkit-app-region: no-drag;
+}
+
+/* 끈 대화를 놓을 수 있는 머리줄 */
+.session-group[data-over] {
+  background: var(--layer-selected);
+}
+
+.session-group__label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-align: left;
+}
+
+.session-group__fold {
+  cursor: pointer;
+}
+
+.session-group__chevron {
+  flex-shrink: 0;
+  width: 10px;
+  font-size: 9px;
+}
+
+.session-group__name {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.session-group__count {
+  flex-shrink: 0;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 폴더 안의 대화는 조금 들여 쓴다 */
+.session-item--nested {
+  padding-left: 18px;
+}
+
+/* 줄의 ⋯: 마우스를 올리면 나타난다(폰은 늘 보인다) */
+.session-item__more {
+  flex-shrink: 0;
+  padding: 0 4px;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s 0.3s;
+  -webkit-app-region: no-drag;
+}
+
+.session-item:hover .session-item__more,
+.session-group:hover .session-item__more,
+.session-item__more:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.session-item__more:hover {
+  color: var(--text-primary);
+}
+
+.session-item__rename {
+  flex: 1;
+  min-width: 0;
+  padding: 1px 4px;
+  border: 1px solid var(--accent);
+  border-radius: var(--r-sm);
+  background: var(--layer-hover);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.session-menu {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  min-width: 120px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-md);
+}
+
+.session-menu__item {
+  display: flex;
+  min-width: 0;
+  padding: 5px 10px;
+  border: none;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.session-menu__item:hover,
+.session-menu__item:focus-visible {
+  background: var(--layer-hover);
+}
+
+.session-menu__item--danger {
+  color: var(--error);
+}
+
+.session-menu__name {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html.phone .session-item__more { opacity: 1; pointer-events: auto; min-width: 44px; min-height: 44px; font-size: 16px; margin-right: -8px; }
+html.phone .session-group { min-height: 36px; }
+html.phone .session-group__label { font-size: 13px; }
+html.phone .session-menu__item { min-height: 44px; align-items: center; font-size: 15px; }
+html.phone .session-item__rename { font-size: 16px; } /* 16px 아래면 iOS 가 칸을 확대한다 */

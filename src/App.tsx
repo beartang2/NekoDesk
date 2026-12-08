@@ -18,13 +18,12 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { AgentStepAccordion } from "./components/AgentStepAccordion";
 import { GameSpeechBubble } from "./components/GameSpeechBubble";
-import { useRevealChildren, useScrollEdges } from "./hooks/useScrollReveal";
 import { Counter } from "./components/Counter";
 import LatticeLoader from "./components/LatticeLoader";
 import { Attachments } from "./components/Attachments";
 import { PlanChecklist } from "./components/PlanChecklist";
 import { ChatEmptyState } from "./components/ChatEmptyState";
-import { SessionMark, TypingDots, runningElsewhere } from "./components/SessionMark";
+import { TypingDots, runningElsewhere } from "./components/SessionMark";
 import { NekoBootCat } from "./neko/NekoPortrait";
 import { NekoSlot } from "./neko/NekoSlot";
 import { RoomBackdrop } from "./neko/NekoRoom";
@@ -48,6 +47,7 @@ import { openNekoPanel } from "./neko/panel";
 import { watchImageLoads } from "./lib/imageStick";
 import { jumpToMessage, planJump, useChatJump } from "./lib/chatJump";
 import { SessionSearch } from "./components/SessionSearch";
+import { SessionList } from "./components/SessionList";
 import { WALK_HREF, openWalkLog, useWalkLogPage } from "./neko/walkLogOpen";
 import { openLedger } from "./components/Ledger";
 import { CommandPalette, type Command } from "./components/CommandPalette";
@@ -366,51 +366,6 @@ function BootSplash() {
       <NekoBootCat size={170} durationMs={BOOT_MS} onDone={() => setAnimDone(true)} />
       <LatticeLoader label={`${nekoName} 깨우는 중`} status="working" showTimer={false} />
     </div>
-  );
-}
-
-/** 대화 목록(사이드바 — 폰에서는 왼쪽 장). 검색하는 동안에는 내려갔다가 칸을 비우면 다시 그려진다(SessionSearch 가 감싼다) */
-function SessionList({ onDelete, isRunning }: {
-  onDelete: (id: string) => void;
-  /** 답이 흐르는 중인 세션(목록 진행 표시) */
-  isRunning: (id: string) => boolean;
-}) {
-  // 세션 목록·활성·선택은 sessionStore 를 직접 구독(prop-drilling 제거).
-  const sessions = useSessionStore((s) => s.sessions);
-  const activeId = useSessionStore((s) => s.activeId);
-  const onSelect = useSessionStore((s) => s.setActiveId);
-  // 목록 가장자리 페이드 + 화면에 들어온 줄만 올라오기(reactbits AnimatedList).
-  const listRef = useRef<HTMLDivElement>(null);
-  useScrollEdges(listRef);
-  useRevealChildren(listRef);
-  return (
-    <>
-      <span className="sidebar__section-label">최근</span>
-      <div className="sidebar__list" ref={listRef}>
-        {sessions.map((s) => (
-          <div
-            key={s.id}
-            className={`session-item ${s.id === activeId ? "session-item--active" : ""} ${s.unread ? "session-item--unread" : ""}`}
-            onClick={() => onSelect(s.id)}
-          >
-            <span className="session-item__title">{s.title}</span>
-            {/* 답하는 중이면 열린 대화에도 띄운다 — 어디서 답하는지 목록에서 바로 보이게 */}
-            <SessionMark running={isRunning(s.id)} unread={!!s.unread} />
-            <span className="session-item__date">{s.date}</span>
-            <button
-              className="session-item__delete"
-              onClick={(e) => {
-                e.stopPropagation();
-                onDelete(s.id);
-              }}
-              title="삭제"
-            >
-              ✕
-            </button>
-          </div>
-        ))}
-      </div>
-    </>
   );
 }
 

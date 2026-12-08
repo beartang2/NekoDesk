@@ -41,7 +41,7 @@ describe("대화 검색 칸", () => {
     type("회의");
     await settle();
     expect(invoke).toHaveBeenCalledTimes(1);
-    expect(invoke).toHaveBeenCalledWith("conversation_search", { query: "회의", limit: undefined });
+    expect(invoke).toHaveBeenCalledWith("conversation_search", { query: "회의", limit: undefined, archived: true });
     expect(screen.queryByText("평소 목록")).toBeNull();
     const rows = screen.getAllByRole("listitem");
     expect(rows.map((r) => r.textContent)).toEqual(["회의 준비12-01…내일 회의는 10시야…", "저녁 메뉴12-01회의 끝나고 카레"]);
@@ -58,6 +58,14 @@ describe("대화 검색 칸", () => {
     fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" });
     expect(screen.getByText("평소 목록")).toBeTruthy();
     expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("");
+  });
+
+  it("보관한 대화도 찾아 '보관' 표시를 단다(꺼낼 수 있게)", async () => {
+    invoke.mockResolvedValue([{ ...hit("s2", 0, "회의 메모"), archived: true }, hit("s1", 0, "회의 끝")]);
+    render(<SessionSearch onPick={() => {}} />);
+    type("회의");
+    await settle();
+    expect(screen.getAllByRole("listitem").map((r) => r.textContent)).toEqual(["회의 준비보관12-01회의 메모", "저녁 메뉴12-01회의 끝"]);
   });
 
   it("늦게 온 앞 검색의 답은 버린다", async () => {

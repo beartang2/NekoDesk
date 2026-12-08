@@ -3,6 +3,7 @@ import { conversationApi } from "../api/tauri";
 import { appEvents } from "../lib/events";
 import { notifyIfAway, toNotificationBody } from "../lib/notify";
 import { useMessageStore } from "../stores/messageStore";
+import { isArchived, useSessionOrg } from "../stores/sessionOrg";
 import { relistSessions, useSessionStore } from "../stores/sessionStore";
 import { runAgentLoop, runTextTask } from "../agent/agent-loop";
 import { captureStored } from "../agent/ledger-tools";
@@ -724,6 +725,8 @@ export function useAgentPool() {
         return;
       }
 
+      // 보관한 대화에 말을 보내면 꺼낸다 — 보관한 대화는 네코에게 안 가는데, 이어 말하면 이 대화가 실린다
+      if (isArchived(sessionId)) void useSessionOrg.getState().place(sessionId, null).catch(() => {});
       abortRefs.current[sessionId]?.abort();
       const controller = new AbortController();
       abortRefs.current[sessionId] = controller;

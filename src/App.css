@@ -400,13 +400,6 @@ html:not(.phone) .sidebar > .panel-card--draw:not(:has(.acc-wrap--open)) {
 }
 
 /* 대문자 자간 벌린 라벨은 웹 대시보드 관례다. macOS 는 그냥 작은 굵은 글씨. */
-.sidebar__section-label {
-  padding: 8px 16px 3px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-
 /* 대화 검색 결과(components/SessionSearch)도 목록과 같은 자리·같은 규칙: 결과가 많아도 바깥 칸을 키우지 않고 안에서만 굴린다.
    폰은 칸과 결과 줄을 손가락 크기로 */
 .sidebar__sessions .session-search__results { contain: size; }
@@ -537,30 +530,6 @@ html.phone .session-search__hit { min-height: 44px; }
 
 @media (prefers-reduced-motion: reduce) {
   .typing-dots > span { animation: none; opacity: 1; }
-}
-
-.session-item__delete {
-  opacity: 0;
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  font-size: 10px;
-  padding: 2px 4px;
-  cursor: pointer;
-  line-height: 1;
-  flex-shrink: 0;
-  -webkit-app-region: no-drag;
-  transition: opacity 0.15s 0.3s; /* 0.3s delay before appearing */
-  pointer-events: none;
-}
-
-.session-item:hover .session-item__delete {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.session-item__delete:hover {
-  color: var(--error);
 }
 
 /* ── Cat panel (inside sidebar, bottom) ── */
@@ -2058,7 +2027,6 @@ html.phone.drag-drawer .drawer-scrim { transition: none; }
 html[data-drawer] .drawer-scrim { opacity: 1; pointer-events: auto; }
 html.phone .session-item { min-height: 44px; }
 /* 지우기 버튼: 맥은 줄에 올려 둘 때만 눌리는데(pointer-events) 폰엔 '올려 둠'이 없어 아예 안 눌렸다. 늘 보이고 44pt 로 눌린다 */
-html.phone .session-item__delete { opacity: 1; pointer-events: auto; min-width: 44px; min-height: 44px; font-size: 14px; margin-right: -8px; }
 /* 채팅 바는 얇게: 한 줄일 때 38pt */
 /* 위 가장자리를 흐리게 사라지게 하는 마스크(맥 14px)는 위 여백 안에서 끝나야 한다 — 폰은 위 여백이 6px 라 14px 그대로면 입력 칸의
    위쪽 절반이 투명해져, 뒤로 지나가는 글이 입력 칸을 뚫고 보였다 */

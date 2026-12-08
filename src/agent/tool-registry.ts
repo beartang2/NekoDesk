@@ -18,6 +18,7 @@ import { isClaudeActive, isNewsReady, useSettingsStore } from "../stores/setting
 import { getFile, getStoredFileNames } from "./file-store";
 import { drawTraceMap, traceLineArt } from "./line-trace";
 import { useMessageStore } from "../stores/messageStore";
+import { liveMessages } from "../stores/sessionOrg";
 import { buildSkillIndex, readKnowledge } from "./knowledge";
 import { noteCreated, saveMemory, type SaveResult } from "./memory-merge";
 import { claudeWebSearch } from "./llm-transport";
@@ -1443,9 +1444,9 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
   },
 };
 
-/** 대화에 남은 첨부 그림들(앱을 다시 켠 뒤에도 있다). 오래된 것부터. */
+/** 대화에 남은 첨부 그림들(앱을 다시 켠 뒤에도 있다, 보관한 대화 빼고). 오래된 것부터. */
 function savedImages() {
-  return Object.values(useMessageStore.getState().messages).flat().flatMap((m) => m.attachments ?? []).filter((a) => a.dataUrl);
+  return liveMessages().flatMap((m) => m.attachments ?? []).filter((a) => a.dataUrl);
 }
 
 function attachedImageNames(): string[] {

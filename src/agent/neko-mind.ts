@@ -2,6 +2,7 @@ import { memoryApi, settingsApi } from "../api/tauri";
 import { fetchCompletion, fetchCompletionMessage } from "./llm-client";
 import { nekoPersona } from "./neko-persona";
 import { useSessionStore } from "../stores/sessionStore";
+import { isArchived } from "../stores/sessionOrg";
 import { weatherNowSnapshot } from "../neko/weatherNow";
 import { isClaudeActive, nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { budgetBlockReason } from "../stores/claudeBudget";
@@ -270,7 +271,7 @@ export async function recentInterests(memories: Memory[]): Promise<string[]> {
     if (c?.day === day && Array.isArray(c.words)) return c.words.filter((w): w is string => typeof w === "string");
   } catch { /* 새로 뽑는다 */ }
   const titles = [...useSessionStore.getState().sessions]
-    .filter((x) => x.title && x.title !== "새 대화")
+    .filter((x) => x.title && x.title !== "새 대화" && !isArchived(x.id))
     .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
     .slice(0, 10).map((x) => `- ${x.title}`);
   if (!titles.length || (isClaudeActive() && budgetBlockReason())) return [];

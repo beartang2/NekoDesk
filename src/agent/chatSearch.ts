@@ -17,6 +17,8 @@ export interface ChatHit {
   created_at: string;
   /** 맞은 곳 둘레의 조각(앞 30자·뒤 110자 안) */
   snippet: string;
+  /** 보관한 대화(사용자 검색 칸에만 나온다) */
+  archived?: boolean;
 }
 
 /** 도구가 모델에게 주는 조각 수 */
