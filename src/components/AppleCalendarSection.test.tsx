@@ -145,7 +145,36 @@ it("꺼진 것을 켜면 권한을 묻고, 허용되면 칩이 나온다", async
   const sw = await screen.findByRole("switch", { name: "애플 캘린더 연결" });
   expect(document.querySelector(".apple-acct")).toBeNull();
   fireEvent.click(sw);
-  // 고른 것이 없으니 계정은 다 접혀 있다
-  expect((await screen.findByRole("button", { name: /^iCloud/ })).getAttribute("aria-expanded")).toBe("false");
+  // 고른 것이 없으니(처음 연결) 계정을 다 펼친다 — 무엇을 고를지 보이게
+  expect((await screen.findByRole("button", { name: /^iCloud/ })).getAttribute("aria-expanded")).toBe("true");
+  expect(head("구독").getAttribute("aria-expanded")).toBe("true");
+  expect(chip("공휴일").getAttribute("aria-pressed")).toBe("false");
   expect(h.saveCal).toHaveBeenLastCalledWith(true, []);
+});
+
+it("고른 것이 없으면 다 펼치고, 하나 고른 뒤 다시 열면 고른 계정만 펼친다. 접어 둔 계정은 고른 것이 없어도 접힌 채", async () => {
+  h.cal = { on: true, ids: [] };
+  const first = render(<AppleCalendarSection />);
+  await screen.findByRole("button", { name: "공휴일" });
+  expect(head("iCloud").getAttribute("aria-expanded")).toBe("true");
+  expect(head("구독").getAttribute("aria-expanded")).toBe("true");
+  fireEvent.click(chip("집"));
+  // 고르는 중에는 안 접힌다
+  expect(head("구독").getAttribute("aria-expanded")).toBe("true");
+  expect(localStorage.getItem(OPEN_KEY)).toBeNull();
+  first.unmount();
+
+  h.cal = { on: true, ids: ["a1"] };
+  const second = render(<AppleCalendarSection />);
+  await screen.findByRole("button", { name: "집" });
+  expect(head("iCloud").getAttribute("aria-expanded")).toBe("true");
+  expect(head("구독").getAttribute("aria-expanded")).toBe("false");
+  second.unmount();
+
+  h.cal = { on: true, ids: [] };
+  localStorage.setItem(OPEN_KEY, JSON.stringify({ "cal:구독": false }));
+  render(<AppleCalendarSection />);
+  await screen.findByRole("button", { name: "집" });
+  expect(head("iCloud").getAttribute("aria-expanded")).toBe("true");
+  expect(head("구독").getAttribute("aria-expanded")).toBe("false");
 });

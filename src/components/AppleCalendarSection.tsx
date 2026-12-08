@@ -79,12 +79,16 @@ function Linker({ reminders, title, targetLabel, note, load, save }: {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const foldKey = (account: string) => `${reminders ? "rem" : "cal"}:${account}`;
 
-  /** 목록이 오면 펼침을 정한다: 이 기기에 적어 둔 것, 없으면 고른 목록이 있는 계정만. 그 뒤로는 고르고 빼도 저절로 안 접힌다 */
+  /**
+   * 목록이 오면 펼침을 정한다: 이 기기에 적어 둔 것, 없으면 고른 목록이 있는 계정만. 이 칸에서 고른 것이 하나도 없으면(처음 연결)
+   * 다 펼친다 — 무엇을 고를지 보이게. 그 뒤로는 고르고 빼도 저절로 안 접힌다
+   */
   function arrive(list: AppleCalendar[], picked: string[]) {
     const stored = loadOpen();
+    const none = !list.some((c) => picked.includes(c.id));
     setCals(list);
     setOpen(Object.fromEntries([...new Set(list.map((c) => c.account))].map((a) =>
-      [a, stored[foldKey(a)] ?? list.some((c) => c.account === a && picked.includes(c.id))])));
+      [a, stored[foldKey(a)] ?? (none || list.some((c) => c.account === a && picked.includes(c.id)))])));
   }
 
   function fold(account: string) {
