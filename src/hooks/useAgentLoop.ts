@@ -181,18 +181,34 @@ const MAX_STORED_FIELD = 2000;
  * AgentContext 가 첫·끝 줄로 줄이거나 뺀다.
  */
 const STORE_WHOLE = new Set(["web.search"]);
-const storeMax = (tool: string) => (STORE_WHOLE.has(tool) ? Infinity : MAX_STORED_FIELD);
+/**
+ * 목록을 돌려주는 도구는 넉넉히 둔다. 기사 목록(20편, 5천 자 안팎)이 2000자에서 잘려 다음 요청엔 앞 몇 편만 보였고, 유르미가 뒤쪽에
+ * 있던 Drupal 기사를 "목록에 없다"며 제 말을 두 번 뒤집었다(2026-12-08). 넘으면 줄 단위로 자르고 몇 줄이 빠졌는지 적는다
+ */
+const LIST_MAX = 8000;
+const LIST_TOOLS = new Set(["news.list", "todo.list", "schedule.list", "memory.search", "chat.search"]);
+const storeMax = (tool: string) => (STORE_WHOLE.has(tool) ? Infinity : LIST_TOOLS.has(tool) ? LIST_MAX : MAX_STORED_FIELD);
 
+/**
+ * 저장할 글을 `max` 자로 자른다. 줄로 된 글(목록·페이지)은 줄 단위로 자르고 빠진 줄 수를 적는다 — 반쯤 잘린 줄을 남기지 않고, 다시
+ * 실을 때 "N줄 가운데 앞 M줄" 로 보인다(pastClip). 한 줄짜리는 글자 수만 적는다
+ */
 function clipForStore(value: unknown, max = MAX_STORED_FIELD): unknown {
   if (value === null || value === undefined) return value;
   const text = typeof value === "string" ? value : JSON.stringify(value);
   if (text.length <= max) return value;
   // 이미 잘라 저장한 글(다시 연 대화)은 그대로 — 또 자르면 생략한 글자 수가 표시 길이로 바뀐다
-  if (text.length - max <= CLIP_TAIL && /… \(\d+자 생략\)$/.test(text)) return value;
-  return `${text.slice(0, max)}… (${text.length - max}자 생략)`;
+  if (text.length - max <= CLIP_TAIL && CLIPPED.test(text)) return value;
+  const head = text.slice(0, max);
+  const nl = head.lastIndexOf("\n");
+  // 줄 경계가 너무 앞이면(긴 한 줄) 글자로 자른다
+  if (nl < max / 2) return `${head}… (${text.length - max}자 생략)`;
+  const cut = head.slice(0, nl);
+  return `${cut}\n… (뒤 ${text.split("\n").length - cut.split("\n").length}줄·${text.length - cut.length}자 생략)`;
 }
-/** 잘린 표시("… (N자 생략)")가 차지하는 최대 길이 */
-const CLIP_TAIL = 20;
+/** 잘린 표시("… (N자 생략)", "\n… (뒤 N줄·M자 생략)")가 차지하는 최대 길이 */
+const CLIP_TAIL = 30;
+const CLIPPED = /… \((뒤 \d+줄·)?\d+자 생략\)$/;
 
 /** 답변과 함께 저장하는 것들. 없으면 그 칸을 비운다. */
 export interface MessageMeta {
@@ -559,7 +575,14 @@ function withDigest(s: AgentStep): { digest?: string } {
  * 정정했다(0.1.36). 옛 대화에 저장된 표시도 여기서 바뀐다
  */
 function pastClip(summary: string): string {
-  return summary.replace(/… \((\d+)자 생략\)$/, (_, n: string) => `…\n[뒤쪽 ${n}자는 저장되지 않아 안 보인다 — 그때 결과에는 있었다]`);
+  // 무엇이 빠졌는지 숫자로 — "그때 결과엔 있었다" 만으로는 잘린 목록의 끝을 목록의 끝으로 읽었다(2026-12-08)
+  const lines = /\n… \(뒤 (\d+)줄·\d+자 생략\)$/.exec(summary);
+  if (lines) {
+    const kept = summary.slice(0, lines.index).split("\n").length;
+    const all = kept + Number(lines[1]);
+    return `${summary.slice(0, lines.index)}\n[이 결과 ${all}줄 가운데 앞 ${kept}줄만 실렸다 — 뒤 ${lines[1]}줄은 저장되지 않아 안 보인다. 그 줄들에 무엇이 있었는지는 이 기록으로 알 수 없다(다시 보려면 그 도구를 다시 부른다)]`;
+  }
+  return summary.replace(/… \((\d+)자 생략\)$/, (_, n: string) => `…\n[뒤쪽 ${n}자는 저장되지 않아 안 보인다 — 거기에 무엇이 있었는지는 이 기록으로 알 수 없다(다시 보려면 그 도구를 다시 부른다)]`);
 }
 
 /**

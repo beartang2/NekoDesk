@@ -201,9 +201,9 @@ describe("buildHistory", () => {
     expect(long.calls[0].step.summary).toBe(longSummary);
     expect(long.calls[1].step.summary.startsWith(`정리 ${"가".repeat(1990)}`)).toBe(true);
     // 잘린 표시는 "뒤쪽은 저장되지 않아 안 보일 뿐 그때 결과엔 있었다" 로(0.1.36). 옛 대화에 저장된 "… (N자 생략)" 도 같이 바뀐다
-    expect(long.calls[1].step.summary).toMatch(/…\n\[뒤쪽 \d+자는 저장되지 않아 안 보인다 — 그때 결과에는 있었다\]$/);
+    expect(long.calls[1].step.summary).toMatch(/…\n\[뒤쪽 \d+자는 저장되지 않아 안 보인다 — 거기에 무엇이 있었는지는 이 기록으로 알 수 없다\(다시 보려면 그 도구를 다시 부른다\)\]$/);
     const old = buildHistory([{ ...msgs[1], steps: [{ ...steps[2], status: "done", summary: "앞쪽 글… (1234자 생략)" }] }])[0].ran!;
-    expect(old.calls[0].step.summary).toBe("앞쪽 글…\n[뒤쪽 1234자는 저장되지 않아 안 보인다 — 그때 결과에는 있었다]");
+    expect(old.calls[0].step.summary).toBe("앞쪽 글…\n[뒤쪽 1234자는 저장되지 않아 안 보인다 — 거기에 무엇이 있었는지는 이 기록으로 알 수 없다(다시 보려면 그 도구를 다시 부른다)]");
     expect(buildHistory(msgs)[1].ran).toEqual(a.ran);
   });
   it("모델이 바뀐 답 앞의 질문에 새 모델 이름을 단다 — 이름 없는 예전 답은 비교하지 않는다", () => {

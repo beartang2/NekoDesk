@@ -44,12 +44,16 @@ function resultText(call: ToolCall, step: AgentStep, verbatim: boolean): string 
  */
 const DIGEST_MARK = "[결과를 줄인 글 — 여기 없는 세부도 그때 결과에는 있었다]";
 const CUT_MARK = "[결과 일부만 보인다 — 안 보이는 부분도 그때 결과에는 있었다]";
+/** 첫·끝 줄만 남긴 목록: 몇 줄 가운데 둘만 보이는지 숫자로(잘린 목록에서 "없다" 를 단정하지 않게 — 2026-12-08) */
+const cutLines = (n: number) => `[결과 ${n}줄 가운데 첫·끝 줄만 보인다 — 가운데 ${n - 2}줄에 무엇이 있었는지는 이 기록으로 알 수 없다]`;
 
 /** 오래된·예산에 안 들어가는 결과: 답이 끝난 뒤 한 번 만들어 둔 요약(step.digest, result-digest)이 있으면 그것, 없으면 첫·끝 줄 */
 export function shortResult(step: AgentStep): string {
   if (step.digest) return `${DIGEST_MARK}\n${step.digest}`;
   const short = condense(step.summary);
-  return short === step.summary ? short : `${short}\n${CUT_MARK}`;
+  if (short === step.summary) return short;
+  const n = step.summary.split("\n").filter((l) => l.trim()).length;
+  return `${short}\n${n > 2 ? cutLines(n) : CUT_MARK}`;
 }
 
 /** LLM 전용 힌트 문단을 제거하고 '오류 요약:' 줄만 남긴다. 대화 기록에 지난 도구 결과를 실을 때 쓴다(useAgentLoop pastCalls). 힌트는 agent-loop 가 붙인다 — 지난 일의 "검색해 재시도" 는 지금 할 일이 아니다. */
