@@ -167,6 +167,7 @@ fn edit_and_delete() {
     assert!(edit(&c, id, &Patch { day: Some("2026-12-11".into()), ..Default::default() }, t).is_err());
     assert!(edit(&c, id, &Patch { amount: Some(0), ..Default::default() }, t).is_err());
     assert_eq!(edit(&c, id, &Patch { category: Some(ETC.into()), ..Default::default() }, t).unwrap().category_id, None);
+    assert_eq!(entries(&c, &[999, id]).unwrap().iter().map(|e| e.id).collect::<Vec<_>>(), vec![Some(id)]);
     assert_eq!(delete(&c, &[id, 999]).unwrap(), 1);
     assert_eq!(month(&c, "2026-12", t).unwrap().variable, 0);
 }
@@ -222,7 +223,7 @@ fn recurring_links_past_entries_plans_and_replaces() {
     spend(&c, t, "2026-11-25", 500_000, "월세");
     let r = recurring_add(&c, &RecIn { category: Some("집".into()), ..rec("expense", "월세", 500_000, 25) }, t).unwrap();
     // 지난 내역이 이어지고(10·11월 고정) 그 마지막 달부터 예정을 만든다
-    assert_eq!((r.from_month.as_str(), r.next_day.as_deref()), ("2026-11", Some("2026-12-25")));
+    assert_eq!((r.from_month.as_str(), r.next_day.as_deref(), r.count), ("2026-11", Some("2026-12-25"), 2));
     let nov = month(&c, "2026-11", t).unwrap();
     assert_eq!((nov.variable, nov.fixed), (0, 500_000));
     assert!(nov.entries.iter().all(|e| !e.planned && e.category_id.as_ref() == Some(&rent.id)));
@@ -282,6 +283,9 @@ fn stopping_ends_plans_from_that_month_and_deleting_unlinks() {
     assert_eq!((nov.variable, nov.fixed), (9_900, 0));
     assert_eq!(month(&c, "2026-12", t).unwrap().fixed_all, 0);
     assert_eq!(dismissed(&c).unwrap(), vec![format!("recurring:{}", match_key("구독"))]);
+    // 이름으로 거절해도 같은 꼴로 남는다(말로 넣다가 거절)
+    dismiss(&c, "recurring:구독 12/01").unwrap();
+    assert_eq!(dismissed(&c).unwrap().len(), 1);
 }
 
 #[test]

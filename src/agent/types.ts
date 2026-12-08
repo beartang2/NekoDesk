@@ -80,6 +80,13 @@ export type ToolName =
   | "schedule.add"
   | "schedule.edit"
   | "schedule.delete"
+  /** 가계부(docs/neko-ledger.md §3, agent/ledger-tools) */
+  | "ledger.add"
+  | "ledger.read"
+  | "ledger.edit"
+  | "ledger.delete"
+  | "ledger.category"
+  | "ledger.recurring"
   | "code.exec"
   /** 문서 만들기·고치기 — Claude 서버 실행 칸(agent/doc-make, Claude 프로필만) */
   | "doc.make"

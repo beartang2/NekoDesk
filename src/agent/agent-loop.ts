@@ -2,6 +2,7 @@ import { agentContextPrefix, agentTurnStream, chatStream, DEFAULT_CHAT_SYSTEM_PR
 import { personaPreview, planPersonaEdit } from "./neko-persona";
 import { appleGate } from "../lib/appleCal";
 import { remGate } from "../lib/appleReminders";
+import { LEDGER_GATED, ledgerDenied, ledgerGate } from "./ledger-tools";
 import { FailureTracker } from "./failure-tracker";
 import { Plan } from "./plan";
 import { runSubagent } from "./subagent";
@@ -242,7 +243,8 @@ async function runCall(
     // 이 도구들은 루프가 붙이는 칸(__ 로 시작)을 모델이 채워 보내도 버린다.
     // news.figure 는 묻지 않지만 이번 요청의 그림 묶음(__figures)을 루프에게서 받는다 — 같은 길로 붙인다.
     // schedule.edit·schedule.delete 는 애플 캘린더 일정을 고치거나 지울 때 확인받은 표시를 받는다(appleGate)
-    const gated = call.name === "code.exec" || call.name === "news.delete" || call.name === "news.publish" || call.name === "neko.persona" || call.name === "news.figure" || call.name === "schedule.edit" || call.name === "schedule.delete" || call.name === "todo.edit" || call.name === "todo.delete" || call.name === "doc.make";
+    // 가계부의 적기·지우기·분류·고정 항목도 확인 절차를 거친 표시를 받는다(ledgerGate)
+    const gated = call.name === "code.exec" || call.name === "news.delete" || call.name === "news.publish" || call.name === "neko.persona" || call.name === "news.figure" || call.name === "schedule.edit" || call.name === "schedule.delete" || call.name === "todo.edit" || call.name === "todo.delete" || call.name === "doc.make" || LEDGER_GATED.has(call.name);
     const params = gated
       ? { ...Object.fromEntries(Object.entries(call.params).filter(([k]) => !k.startsWith("__"))), ...extra, __approved: approved }
       : call.params;
@@ -368,6 +370,9 @@ async function buildGate(call: ToolCall, extra?: Record<string, unknown>): Promi
   if (call.name === "schedule.edit" || call.name === "schedule.delete") return appleGate(call.name, call.params);
   // 미리 알림(음수 id) 고치기·지우기도 같다(remGate). 자체 할 일만이면 null — 지금처럼 묻지 않는다
   if (call.name === "todo.edit" || call.name === "todo.delete") return remGate(call.name, call.params);
+  // 가계부(docs/neko-ledger.md §3.2): 여러 건 적기·지우기·분류 제안·고정 넣기/끊기/다시/지우기는 늘 묻는다(위험 표시 — '항상' 없음).
+  // 한 건 적기·다 겹친 적기·전에 거절한 제안뿐이면 null(묻지 않고 결과로 알린다). 없는 id 는 던져 묻지도 않는다
+  if (LEDGER_GATED.has(call.name)) return ledgerGate(call.name, call.params);
 
   if (call.name !== "fs.write" && call.name !== "fs.edit") return null;
 
@@ -591,6 +596,8 @@ export async function* runAgentLoop(
   // 이번 턴에 사용자가 거부한 규칙 키와 그 스텝. 거부는 모델에 돌려줘 다른 길을
   // 찾게 하되(Claude Code 방식), 같은 걸 또 들고 오면 그때는 끝낸다.
   const deniedThisTurn = new Set<string>();
+  // 가계부 분류 제안 창은 한 차례(사용자 말 한 번)에 한 번(docs/neko-ledger.md §5.1) — 여러 제안은 한 호출에 묶는다
+  let ledgerCategoryAsked = false;
   const deniedSteps = new Set<AgentStep>();
   const seenCalls = new Set<string>();
   // news.publish 가 이번 요청에서 검토를 통과하지 못한 횟수(MAX_FAILED_REVIEWS 번이면 더 받지 않는다 — agent/news)
@@ -845,6 +852,7 @@ export async function* runAgentLoop(
           if (newsFigures.vetted) extra["__figures"] = newsFigures.vetted;
         }
         if (call.name === "news.figure") extra = { __figures: newsFigures };
+        if (call.name === "ledger.category" && ledgerCategoryAsked) throw new Error("이번 차례에 분류는 이미 물었어. 더 할 제안은 다음 차례에 묶어서 해.");
         gate = await buildGate(call, extra);
       } catch (err) {
         // 하드 차단된 경로 등 — 판정 단계에서 이미 거부됐다.
@@ -882,6 +890,7 @@ export async function* runAgentLoop(
           const decisionPromise = new Promise<PermissionDecision>((res) => { resolveConfirm = res; });
           // 기사 올리기: 올라갈 그림을 확인 창이 글과 같이 보인다(§12.7). 미리 확인이 정한 이름(주소)은 화면에 안 넘긴다
           const shown = call.name === "news.publish" ? (extra?.["__figures"] as ConfirmFigures | undefined) : undefined;
+          if (call.name === "ledger.category") ledgerCategoryAsked = true;
           yield {
             type: "confirm_needed",
             language: gate.language,
@@ -900,6 +909,8 @@ export async function* runAgentLoop(
             // 그래야 모델이 다른 방법을 쓰거나, 왜 필요한지 설명하고 멈출 수 있다.
             deniedThisTurn.add(gate.ruleKey);
             deniedSteps.add(step);
+            // 가계부 분류 제안·고정 넣기를 거절했다 — 다시 묻지 않게 남긴다
+            if (LEDGER_GATED.has(call.name)) await ledgerDenied(call.name, call.params).catch(() => {});
             step.status = "error";
             step.errorMessage = "사용자가 실행을 거부했습니다";
             step.summary =

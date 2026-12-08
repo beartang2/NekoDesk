@@ -1,6 +1,6 @@
 # 가계부 — 설계
 
-2026-12-05. 상태: **1단계(저장·계산·동기화) 구현**(2026-12-06, `src-tauri/src/db/ledger.rs`). §11 은 사용자가 정했다. 2단계(도구·캡쳐)와 4단계(창)는 §12 의 명령을 쓴다.
+2026-12-05. 상태: **1단계(저장·계산·동기화)**(2026-12-06, `src-tauri/src/db/ledger.rs`)와 **2단계(네코 도구·확인 창·거절 기록)**(2026-12-08, `src/agent/ledger-tools.ts`) 구현. §11 은 사용자가 정했다. 3단계(캡쳐)·4단계(창)는 §12 의 명령을 쓴다.
 
 ## 0. 한눈에
 
@@ -120,6 +120,8 @@ CREATE TABLE ledger_dismissed (key TEXT PRIMARY KEY, at TEXT NOT NULL); -- 'cate
 
 - 확인 창은 허용·거부 둘뿐이라 줄마다 고를 수 없다. 몇 줄만 빼려면 거부하고 "○○는 빼고"라고 말하면 된다.
 - 오토모드여도 위 '묻는다'는 묻는다.
+- 구현(`agent/ledger-tools.ts` 의 `ledgerGate`, 루프 `agent-loop`): 묻는 창은 위험 표시(거부·한 번만 — 저장 규칙·오토모드로 안 건너뛴다)다. '여러 건'은 겹친 줄을 뺀 적을 줄이 둘 이상일 때다. 다 겹치면 창 없이 "이미 다 적혀 있다". 전에 거절한 제안·못 하는 제안(없는 분류, '그 밖')은 창에서 빼고 결과로 알린다 — 남는 것이 없으면 창도 없다. 분류 창은 한 차례에 한 번이고, 두 번째 부르면 창 없이 오류("다음 차례에 묶어서")다. 창에서 거절하면 보인 분류 제안(`category:add:<이름>`, `category:rename:<이름>:<새 이름>`, `category:merge:<이름>:<합칠 곳>`, `category:delete:<이름>`)과 고정 넣기(`recurring:<이름 꼴>`)를 거절 기록에 남긴다. 고정 항목 후보는 따로 묻지 않고 모델이 `ledger.recurring add` 로 제안한다(창이 곧 물음).
+- 그림이 붙은 요청의 창(캡쳐)은 3단계다. 지금은 말로 적기만 — 적는 길은 `source: "chat"`.
 
 ### 3.3 토큰 어림
 
@@ -269,7 +271,7 @@ CREATE TABLE ledger_dismissed (key TEXT PRIMARY KEY, at TEXT NOT NULL); -- 'cate
 | 단계 | 내용 | 맡을 곳(제안) |
 |---|---|---|
 | 1 | 저장·계산: 표·마이그레이션·`month`/`year`·겹침·예정·알아채기, 동기화 칸 — **끝**(§12) | 기사(동기화 서버는 우체부 d293e75) |
-| 2 | 네코 도구: 여섯 도구·확인 창·거절 기록, 말로 적기 | 집사 |
+| 2 | 네코 도구: 여섯 도구·확인 창·거절 기록, 말로 적기 — **끝** | 기사(사용자 결정 — 집사는 일기) |
 | 3 | 캡쳐 읽기: 그림 붙은 요청의 확인 창 표, 첨부 바꾸기(§11 의 9) | 집사 |
 | 4 | 가계부 창: 월·연·관리, 명령 팔레트·단계 칸 링크 | 디자이너 |
 | 5 | 폰 확인(말·캡쳐·동기화). 설치는 매니저 | 매니저 |
@@ -302,7 +304,7 @@ CREATE TABLE ledger_dismissed (key TEXT PRIMARY KEY, at TEXT NOT NULL); -- 'cate
 
 ## 12. 명령(1단계가 내는 것)
 
-2단계(도구·캡쳐)와 4단계(창)가 쓴다. 숫자는 전부 여기서 나온다. 오늘은 그 기기의 날짜(SQLite `localtime`)다. 칸 이름은 Rust 그대로(snake_case). 금액은 원 정수.
+3단계(캡쳐)와 4단계(창)가 쓴다. 숫자는 전부 여기서 나온다. 오늘은 그 기기의 날짜(SQLite `localtime`)다. 돌려주는 칸과 인자 안의 칸은 Rust 그대로(snake_case), **명령의 맨 위 인자만 camelCase**(tauri — `oldOk`). TS 의 꼴과 부르는 함수는 `src/lib/ledger.ts`(`ledgerApi`, `won`). 금액은 원 정수.
 
 **읽기**
 
@@ -319,16 +321,17 @@ CREATE TABLE ledger_dismissed (key TEXT PRIMARY KEY, at TEXT NOT NULL); -- 'cate
 - `CatSum { id?, name, amount }` — 변동지출만, 큰 순서. `id` 없음 = '그 밖'.
 - `MonthSum { month, variable, fixed, income, saved, saved_total }` — `saved_total` 은 1월부터 쌓은 선.
 - `Category { id, kind, name, count }` — `count` 는 그 분류의 내역 수(지울 때 '그 밖'으로 갈 건수).
-- `Recurring { id, kind, title, amount, varies, day_of_month, category_id?, category, from_month, stopped_month?, next_day? }`
+- `Recurring { id, kind, title, amount, varies, day_of_month, category_id?, category, from_month, stopped_month?, next_day?, count }` — `count` 는 이어 둔 실제 내역 수(지우면 변동지출로 돌아갈 건수).
 - `Candidate { kind, title, amount, varies, day_of_month, category?, dismiss_key }` — 거절하면 `ledger_dismiss({ key: dismiss_key })`.
 
 **쓰기**(다 쓰면 `ledger-changed` 이벤트. 다른 기기에서 받은 것은 `sync-changed` 의 `colls` 에 `ledger_*`)
 
 | 명령(인자) | 돌려주는 것 |
 |---|---|
-| `ledger_check({ items: Item[], old_ok? })` | `Line[]` — 적지 않고 보기(확인 창의 표) |
-| `ledger_add({ items: Item[], source: "chat"\|"capture"\|"hand", old_ok? })` | `Line[]` — 한 트랜잭션. `new`·`similar` 만 적는다 |
+| `ledger_check({ items: Item[], oldOk? })` | `Line[]` — 적지 않고 보기(확인 창의 표) |
+| `ledger_add({ items: Item[], source: "chat"\|"capture"\|"hand", oldOk? })` | `Line[]` — 한 트랜잭션. `new`·`similar` 만 적는다 |
 | `ledger_edit({ id, patch: { day?, title?, amount?, category?, memo? } })` | `Entry` — 없는 분류 이름·앞날·0원이면 오류 |
+| `ledger_get({ ids })` | `Entry[]` — 없는 id 는 빠진다(지우기 확인 창·고치기 전후) |
 | `ledger_delete({ ids })` | 지운 수 |
 | `ledger_category_add({ kind, name })` | `Category` — 같은 이름의 거절 기록을 지운다 |
 | `ledger_category_rename({ id, name })` | `bool` |
@@ -338,7 +341,7 @@ CREATE TABLE ledger_dismissed (key TEXT PRIMARY KEY, at TEXT NOT NULL); -- 'cate
 | `ledger_recurring_edit({ id, patch: { title?, amount?, varies?, day_of_month?, category? } })` | `bool` |
 | `ledger_recurring_stop({ id, stop })` | `bool` — `stop` 이면 이번 달부터 끊고, 아니면 다시 살린다 |
 | `ledger_recurring_delete({ id })` | 변동으로 돌린 내역 수. 그 이름 꼴은 거절 기록에 남는다 |
-| `ledger_dismiss({ key })` | 없음 |
+| `ledger_dismiss({ key })` | 없음 — `recurring:<이름>` 은 이름을 견주는 꼴로 바꿔 적는다 |
 
 - `Item { day, kind, amount, title, category?, memo? }` — `category` 는 이름. 없거나 모르는 이름이면 '그 밖'.
 - `Line { day, kind, amount, title, category, memo, status, why?, unknown_category?, id?, fixed?, etc_hint }`

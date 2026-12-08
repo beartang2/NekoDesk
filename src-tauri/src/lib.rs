@@ -2606,6 +2606,7 @@ pub fn run() {
             db::ledger::cmd::ledger_check,
             db::ledger::cmd::ledger_add,
             db::ledger::cmd::ledger_edit,
+            db::ledger::cmd::ledger_get,
             db::ledger::cmd::ledger_delete,
             db::ledger::cmd::ledger_categories,
             db::ledger::cmd::ledger_category_add,

@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { LEDGER_TOOLS } from "./ledger-tools";
 import { IS_PHONE } from "../lib/platform";
 import {
   airdropApi,
@@ -424,6 +425,14 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
   // 네코가 자기 행동을 직접 고른다(0.1.32, 사용자: neko.self 는 보기만 — 행동을 고르고 하는 도구). 안에서만 쓰여(INTERNAL_TOOLS) 채팅 도구
   // 표시·도구 동작이 없다 — 도구 동작이 고른 활동을 덮지 않게. 결과는 그 요청 안에서만 모델이 보고, 최근 행동 기록(selfState)엔 남는다.
   // 고를 수 있는 건 혼자 놀기 키(enum) 중 지금 이 자리에서 되는 것만 — 안 되면 까닭과 되는 것을 돌려준다(neko/nekoAct)
+  // 가계부(docs/neko-ledger.md §3) — 정의·확인 창은 agent/ledger-tools
+  "ledger.add": { name: "ledger.add", ...LEDGER_TOOLS["ledger.add"], changes: true },
+  "ledger.read": { name: "ledger.read", ...LEDGER_TOOLS["ledger.read"] },
+  "ledger.edit": { name: "ledger.edit", ...LEDGER_TOOLS["ledger.edit"], changes: true },
+  "ledger.delete": { name: "ledger.delete", ...LEDGER_TOOLS["ledger.delete"], changes: true },
+  "ledger.category": { name: "ledger.category", ...LEDGER_TOOLS["ledger.category"], changes: true },
+  "ledger.recurring": { name: "ledger.recurring", ...LEDGER_TOOLS["ledger.recurring"], changes: true },
+
   "neko.act": {
     name: "neko.act",
     description:

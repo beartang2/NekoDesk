@@ -30,7 +30,7 @@ import {
   Users,
   Wrench,
   X,
-  type LucideIcon, Music, Newspaper, SlidersHorizontal } from "lucide-react";
+  type LucideIcon, Music, Newspaper, SlidersHorizontal, Wallet } from "lucide-react";
 import type { AgentStep, ToolName } from "../agent/types";
 import { INTERNAL_TOOLS } from "../agent/agent-context";
 import "./AgentStepAccordion.css";
@@ -59,6 +59,12 @@ const TOOL_META: Record<Exclude<ToolName, "neko.self" | "neko.act" | "neko.look"
   "schedule.add": { label: "일정 추가", icon: CalendarDays },
   "schedule.edit": { label: "일정 고치기", icon: CalendarDays },
   "schedule.delete": { label: "일정 삭제", icon: CalendarDays },
+  "ledger.add": { label: "가계부 적기", icon: Wallet },
+  "ledger.read": { label: "가계부 보기", icon: Wallet },
+  "ledger.edit": { label: "가계부 고치기", icon: Wallet },
+  "ledger.delete": { label: "가계부 지우기", icon: Wallet },
+  "ledger.category": { label: "가계부 분류", icon: Wallet },
+  "ledger.recurring": { label: "고정 지출·수입", icon: Wallet },
   "code.exec": { label: "코드 실행", icon: Terminal },
   "doc.make": { label: "문서 만들기", icon: FileText },
   "web.search": { label: "웹 검색", icon: Search },

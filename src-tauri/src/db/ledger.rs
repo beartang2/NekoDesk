@@ -226,12 +226,14 @@ pub fn category_merge(conn: &Connection, from: &str, into: &str) -> AppResult<us
 
 // ── 거절한 제안 ──────────────────────────────────────────────────────────────
 
-/// 'category:add:<이름>', 'recurring:<이름 꼴>' 같은 키를 남긴다(다시 묻지 않게)
+/// 'category:add:<이름>', 'recurring:<이름>' 같은 키를 남긴다(다시 묻지 않게). recurring 은 이름을 견주는 꼴로 바꿔 적는다
+/// (후보의 dismiss_key 는 이미 그 꼴이라 그대로다)
 pub fn dismiss(conn: &Connection, key: &str) -> AppResult<()> {
-    conn.execute(
-        "INSERT INTO ledger_dismissed (key, at) VALUES (?1, datetime('now')) ON CONFLICT (key) DO NOTHING",
-        [clean(key, 120)],
-    )?;
+    let key = match key.strip_prefix("recurring:") {
+        Some(title) => format!("recurring:{}", match_key(title)),
+        None => clean(key, 120),
+    };
+    conn.execute("INSERT INTO ledger_dismissed (key, at) VALUES (?1, datetime('now')) ON CONFLICT (key) DO NOTHING", [key])?;
     Ok(())
 }
 
@@ -444,6 +446,11 @@ pub fn entry(conn: &Connection, id: i64) -> AppResult<Option<Entry>> {
     Ok(conn.query_row(&format!("{ENTRY_SQL} WHERE e.id = ?1"), [id], entry_row).optional()?)
 }
 
+/// 여러 건(지우기 확인 창·고치기 전후). 없는 id 는 빠진다
+pub fn entries(conn: &Connection, ids: &[i64]) -> AppResult<Vec<Entry>> {
+    ids.iter().filter_map(|id| entry(conn, *id).transpose()).collect()
+}
+
 /// 고칠 칸(없는 칸은 그대로). category 는 이름('그 밖'·빈 글이면 분류 없음)
 #[derive(Deserialize, Debug, Default)]
 pub struct Patch {
@@ -588,13 +595,16 @@ pub struct Recurring {
     pub stopped_month: Option<String>,
     /// 다음에 나갈 날(아직 안 채운 이번 달 몫이 오늘이나 뒤면 그날, 아니면 다음 달). 끊었으면 없음
     pub next_day: Option<String>,
+    /// 이어 둔 실제 내역 수(지우면 변동지출로 돌아갈 건수)
+    pub count: i64,
 }
 
 /// 고정 항목 전부(종류, 날 순)
 pub fn recurring(conn: &Connection, today: &str) -> AppResult<Vec<Recurring>> {
     let t = ymd(today).ok_or("오늘 날짜가 이상해")?;
     let mut st = conn.prepare(
-        "SELECT r.id, r.kind, r.title, r.amount, r.varies, r.day_of_month, r.category_id, c.name, r.from_month, r.stopped_month
+        "SELECT r.id, r.kind, r.title, r.amount, r.varies, r.day_of_month, r.category_id, c.name, r.from_month, r.stopped_month,
+                (SELECT count(*) FROM ledger_entries e WHERE e.recurring_id = r.id)
          FROM ledger_recurring r LEFT JOIN ledger_categories c ON c.id = r.category_id ORDER BY r.kind, r.day_of_month, r.title",
     )?;
     let mut out: Vec<Recurring> = st
@@ -602,7 +612,7 @@ pub fn recurring(conn: &Connection, today: &str) -> AppResult<Vec<Recurring>> {
             Ok(Recurring {
                 id: r.get(0)?, kind: r.get(1)?, title: r.get(2)?, amount: r.get(3)?, varies: r.get(4)?, day_of_month: r.get(5)?,
                 category_id: r.get(6)?, category: r.get::<_, Option<String>>(7)?.unwrap_or_else(|| ETC.into()),
-                from_month: r.get(8)?, stopped_month: r.get(9)?, next_day: None,
+                from_month: r.get(8)?, stopped_month: r.get(9)?, next_day: None, count: r.get(10)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -1049,6 +1059,11 @@ pub mod cmd {
         let out = edit(&c, id, &patch, &today(&c)?)?;
         changed(&app);
         Ok(out)
+    }
+
+    #[tauri::command(async)]
+    pub fn ledger_get(db: State<'_, DbState>, ids: Vec<i64>) -> Result<Vec<Entry>, AppError> {
+        entries(&*db.0.lock()?, &ids)
     }
 
     #[tauri::command(async)]

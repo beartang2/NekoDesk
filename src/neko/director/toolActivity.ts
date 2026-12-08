@@ -31,6 +31,12 @@ const TABLE: Record<Exclude<ToolName, "user.ask" | "neko.self" | "neko.act" | "n
   "schedule.add": "stamp",
   "schedule.edit": "calendar",
   "schedule.delete": "erase",
+  "ledger.add": "stamp", // 장부에 꾹
+  "ledger.read": "reading",
+  "ledger.edit": "typing",
+  "ledger.delete": "erase",
+  "ledger.category": "box", // 칸을 나눈다
+  "ledger.recurring": "calendar", // 매달 그날
   "code.exec": "typing",
   "doc.make": "typing",
   "web.search": "window",
