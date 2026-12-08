@@ -80,7 +80,7 @@ const ent = (id: number, extra: Partial<LedgerEntry> = {}): LedgerEntry => ({
 });
 const month = (extra: Partial<LedgerMonth> = {}): LedgerMonth => ({
   month: "2026-12", variable: 123_456, fixed: 500_000, fixed_all: 510_000, income: 2_000_000, saved: 1_376_544, budget: null, left: null, last_month: 98_765,
-  by_category: [{ id: "c1", name: "식비", amount: 23_456 }, { id: null, name: "그 밖", amount: 100_000 }], entries: [], ...extra,
+  by_category: [{ id: "c1", name: "식비", amount: 23_456 }, { id: null, name: "그 밖", amount: 100_000 }], by_day: [], entries: [], ...extra,
 });
 const cat = (id: string, name: string, count = 0, kind: "expense" | "income" = "expense"): LedgerCategory => ({ id, kind, name, count });
 const rec = (extra: Partial<Recurring> = {}): Recurring => ({
