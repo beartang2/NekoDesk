@@ -48,11 +48,14 @@ function line(l: { day: string; category: string; title: string; amount: number;
   return `${short(l.day)} · ${l.kind === "income" ? "수입 · " : ""}${l.category} · ${l.title} · ${won(l.amount)}`;
 }
 
+/** 이번 요청에 그림이 붙었다(루프가 붙이는 칸) — 캡쳐에서 읽은 줄이다(§4) */
+const isCapture = (p: Params) => p["__capture"] === true;
+
 async function addGate(p: Params): Promise<LedgerGate | null> {
   const lines = await ledgerApi.check(items(p), p["old_ok"] === true);
   const go = lines.filter(writes);
-  // 한 건은 묻지 않는다. 다 겹쳐 적을 것이 없으면 창도 없다(§4)
-  if (go.length < 2) return null;
+  // 말로 한 건은 묻지 않는다 — 캡쳐는 한 건이라도 묻는다(§3.2). 다 겹쳐 적을 것이 없으면 창도 없다(§4)
+  if (go.length < (isCapture(p) ? 1 : 2)) return null;
   const skip = lines.filter((l) => l.status === "dup");
   const total = go.reduce((a, l) => a + (l.kind === "expense" ? l.amount : 0), 0);
   const income = go.reduce((a, l) => a + (l.kind === "income" ? l.amount : 0), 0);
@@ -64,20 +67,27 @@ async function addGate(p: Params): Promise<LedgerGate | null> {
       ...(skip.length ? ["", "이미 있어 안 적음:", ...skip.map(line)] : []),
     ].join("\n"),
     isDangerous: true,
-    dangerReason: `가계부에 ${go.length}건을 적는다`,
+    dangerReason: isCapture(p) ? `캡쳐에서 읽은 ${go.length}건을 가계부에 적는다` : `가계부에 ${go.length}건을 적는다`,
     ruleKey: `ledger.add:${JSON.stringify(go.map((l) => [l.day, l.kind, l.amount, l.title]))}`,
   };
 }
 
-export interface AddResult { lines: LedgerLine[]; month: LedgerMonth; categories: LedgerCategory[]; candidates: Candidate[] }
+export interface AddResult { lines: LedgerLine[]; month: LedgerMonth; categories: LedgerCategory[]; candidates: Candidate[]; capture: boolean }
 
 async function add(p: Params): Promise<AddResult> {
   if (p["__approved"] !== true) throw new Error("가계부 적기는 확인을 거쳐야 해.");
   const list = items(p);
   if (!list.length) throw new Error("items 가 비었어.");
-  const lines = await ledgerApi.add(list, "chat", p["old_ok"] === true);
+  const capture = isCapture(p);
+  const lines = await ledgerApi.add(list, capture ? "capture" : "chat", p["old_ok"] === true);
   const [month, categories, candidates] = await Promise.all([ledgerApi.month(thisMonth()), ledgerApi.categories(), ledgerApi.candidates()]);
-  return { lines, month, categories, candidates };
+  return { lines, month, categories, candidates, capture };
+}
+
+/** 캡쳐에서 읽은 줄이 가계부에 들어갔다(적었거나 이미 있었다) — 대화 속 그 그림을 한 줄로 바꿀 때다(§11 의 9). 틀린 꼴·오래됨뿐이면 아니다 */
+export function captureStored(r: unknown): boolean {
+  const x = r as Partial<AddResult> | null;
+  return !!x?.capture && !!x.lines?.some((l) => writes(l) || l.status === "dup");
 }
 
 function categoryList(cats: LedgerCategory[]): string {

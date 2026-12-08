@@ -1,6 +1,6 @@
 # 가계부 — 설계
 
-2026-12-05. 상태: **1단계(저장·계산·동기화)**(2026-12-06, `src-tauri/src/db/ledger.rs`)와 **2단계(네코 도구·확인 창·거절 기록)**(2026-12-08, `src/agent/ledger-tools.ts`) 구현. §11 은 사용자가 정했다. 3단계(캡쳐)·4단계(창)는 §12 의 명령을 쓴다.
+2026-12-05. 상태: **1단계(저장·계산·동기화)**(2026-12-06, `src-tauri/src/db/ledger.rs`)와 **2단계(네코 도구·확인 창·거절 기록)**(2026-12-08, `src/agent/ledger-tools.ts`)·**3단계(캡쳐 읽기)**(2026-12-08, §4) 구현. §11 은 사용자가 정했다. 4단계(창)는 §12 의 명령을 쓴다.
 
 ## 0. 한눈에
 
@@ -121,7 +121,7 @@ CREATE TABLE ledger_dismissed (key TEXT PRIMARY KEY, at TEXT NOT NULL); -- 'cate
 - 확인 창은 허용·거부 둘뿐이라 줄마다 고를 수 없다. 몇 줄만 빼려면 거부하고 "○○는 빼고"라고 말하면 된다.
 - 오토모드여도 위 '묻는다'는 묻는다.
 - 구현(`agent/ledger-tools.ts` 의 `ledgerGate`, 루프 `agent-loop`): 묻는 창은 위험 표시(거부·한 번만 — 저장 규칙·오토모드로 안 건너뛴다)다. '여러 건'은 겹친 줄을 뺀 적을 줄이 둘 이상일 때다. 다 겹치면 창 없이 "이미 다 적혀 있다". 전에 거절한 제안·못 하는 제안(없는 분류, '그 밖')은 창에서 빼고 결과로 알린다 — 남는 것이 없으면 창도 없다. 분류 창은 한 차례에 한 번이고, 두 번째 부르면 창 없이 오류("다음 차례에 묶어서")다. 창에서 거절하면 보인 분류 제안(`category:add:<이름>`, `category:rename:<이름>:<새 이름>`, `category:merge:<이름>:<합칠 곳>`, `category:delete:<이름>`)과 고정 넣기(`recurring:<이름 꼴>`)를 거절 기록에 남긴다. 고정 항목 후보는 따로 묻지 않고 모델이 `ledger.recurring add` 로 제안한다(창이 곧 물음).
-- 그림이 붙은 요청의 창(캡쳐)은 3단계다. 지금은 말로 적기만 — 적는 길은 `source: "chat"`.
+- 그림이 붙은 요청(캡쳐, §4)이면 루프가 `ledger.add` 에 `__capture` 를 붙인다: 한 건이라도 묻고, 적는 길은 `source: "capture"`. 말로 적기는 `source: "chat"`.
 
 ### 3.3 토큰 어림
 
@@ -143,6 +143,12 @@ CREATE TABLE ledger_dismissed (key TEXT PRIMARY KEY, at TEXT NOT NULL); -- 'cate
 
 - **같은 캡쳐를 두 번 보내면** 줄이 다 겹쳐 "이미 다 적혀 있다"로 끝난다. 확인 창도 안 뜬다.
 - **캡쳐 원본**: 가계부는 그림을 어디에도 저장하지 않는다. 그런데 채팅 첨부는 지금 대화 기록에 남고(DB, 동기화 시 암호화), **같은 대화의 다음 차례마다 모델에게 다시 실린다**(대화 압축 전까지, `useAgentLoop` 가 지난 첨부를 다시 만든다). 카드·계좌 번호가 보이는 캡쳐가 대화에 남는 셈이다. 추천은 가계부에 적은 뒤 그 첨부를 "가계부 캡쳐 — 읽고 지움" 한 줄로 바꾸는 것이다(§11 의 9).
+- **구현**(3단계):
+  - 루프(`agent-loop`)가 이번 요청의 질문에 그림 조각이 있으면 `ledger.add` 에 `__capture: true` 를 붙인다(게이트와 실행 둘 다 — 모델이 보낸 `__` 칸은 실행에 안 간다). 일하는 사이 끼어든 말의 그림은 보지 않는다.
+  - 게이트(`ledgerGate`): 캡쳐면 적을 줄이 한 건이라도 표가 든 창(위험 표시 — 오토모드·저장 규칙으로 안 건너뛴다). 다 겹치면 창 없음.
+  - 실행: `ledger_add(..., source: "capture")`. 결과에 `capture: true`.
+  - 그림 지우기(§11 의 9): 캡쳐에서 읽은 줄이 들어갔으면(적었거나 이미 있었으면 — `captureStored`) 훅(`useAgentLoop` `forgetCapture`)이 그 요청의 사용자 말에서 그림 첨부를 빼고 글 끝에 `[가계부 캡쳐 — 읽고 지움]` 한 줄을 붙인다. 화면·다음 차례부터의 대화 기록·이 기기 DB(`conversation_replace_user` — 그 세션의 사용자 말 중 저장 때와 같은 첨부 글인 마지막 칸)가 바뀐다. 그림이 여러 장이면 다 뺀다. 틀린 꼴·오래됨뿐이거나 거절하면 그대로 둔다(다시 읽게).
+  - **한계:** 동기화 서버는 대화 말을 덧붙기만 받는다(`server` 의 msg — 이미 있으면 그대로). 그래서 바꾼 칸은 이 기기에만 남고, 이미 올라간 서버의 암호문과 그것을 받은 다른 기기의 칸에는 그림이 그대로다(큰 그림은 올릴 때 이미 비워진다 — `sync::shrink`). 바꾼 칸을 올리면 서버가 "gone" 으로 거절하고 조용히 넘어간다. 다른 기기까지 지우려면 서버가 msg 고침을 받아야 한다(서버 배포 필요 — 고르면).
 - 캡쳐 속 카드·계좌 번호는 그림이라 바깥 내보내기 검사(`outbound-guard.ts`, 글만 본다)가 못 가린다. 그림째 Claude 로 간다. 사용자가 보내기 전에 잘라서 보낸다(§11 의 10). 가계부 창에 따로 안내 글을 붙이지는 않는다.
 
 ## 5. 분류·고정지출 제안
@@ -272,7 +278,7 @@ CREATE TABLE ledger_dismissed (key TEXT PRIMARY KEY, at TEXT NOT NULL); -- 'cate
 |---|---|---|
 | 1 | 저장·계산: 표·마이그레이션·`month`/`year`·겹침·예정·알아채기, 동기화 칸 — **끝**(§12) | 기사(동기화 서버는 우체부 d293e75) |
 | 2 | 네코 도구: 여섯 도구·확인 창·거절 기록, 말로 적기 — **끝** | 기사(사용자 결정 — 집사는 일기) |
-| 3 | 캡쳐 읽기: 그림 붙은 요청의 확인 창 표, 첨부 바꾸기(§11 의 9) | 집사 |
+| 3 | 캡쳐 읽기: 그림 붙은 요청의 확인 창 표, 첨부 바꾸기(§11 의 9) — **끝**(이 기기만, §4 한계) | 집사 |
 | 4 | 가계부 창: 월·연·관리, 명령 팔레트·단계 칸 링크 | 디자이너 |
 | 5 | 폰 확인(말·캡쳐·동기화). 설치는 매니저 | 매니저 |
 
@@ -299,7 +305,8 @@ CREATE TABLE ledger_dismissed (key TEXT PRIMARY KEY, at TEXT NOT NULL); -- 'cate
 
 - 사용자가 쓰는 카드·은행 앱 캡쳐의 모양(연도·시각이 있는지, 취소 표시가 어떻게 나오는지). 첫 캡쳐로 본다. 규칙은 꼴만 보게 짜서 모양이 달라도 버틴다.
 - 가게 이름이 캡쳐마다 얼마나 다르게 찍히는지. 많이 다르면 고정 알아채기가 덜 잡힌다(§6.1). 그때 이름 묶기를 더 할지 정한다.
-- 대화 압축 뒤에도 지난 첨부가 다시 실리는지(압축 전까지는 실린다 — 코드에서 확인).
+- 대화 압축 뒤에도 지난 첨부가 다시 실리는지: 마지막 요약 앞의 말은 요약으로 대신해 안 실린다(`buildHistory`). 압축 전까지는 실린다 — 그래서 적은 뒤 한 줄로 바꾼다.
+- 다른 기기·서버에 이미 간 캡쳐 칸도 지울지(서버가 msg 고침을 받게 — 서버 배포, §4 한계).
 - 시안 그림은 임시 폴더라 지워질 수 있다. 디자이너가 구현할 때 매니저에게 다시 받는다.
 
 ## 12. 명령(1단계가 내는 것)
@@ -310,7 +317,7 @@ CREATE TABLE ledger_dismissed (key TEXT PRIMARY KEY, at TEXT NOT NULL); -- 'cate
 
 | 명령(인자) | 돌려주는 것 |
 |---|---|
-| `ledger_month({ month: "YYYY-MM" })` | `Month { month, variable, fixed, fixed_all, income, saved, budget?, left?, last_month, by_category: CatSum[], by_day: { day, amount }[], entries: Entry[] }` — `by_day` 는 날짜 줄 합계(그날 변동지출, 변동지출이 있는 날만, 날짜 내림차순) |
+| `ledger_month({ month: "YYYY-MM" })` | `Month { month, variable, fixed, fixed_all, income, saved, budget?, left?, last_month, by_category: CatSum[], entries: Entry[] }` |
 | `ledger_year({ year })` | `Year { year, months: MonthSum[12], spent, income, avg_spent, saved, by_category: CatSum[] }` |
 | `ledger_categories()` | `Category[]` — '그 밖'은 없다(행이 없는 기본값, 이름은 `"그 밖"`) |
 | `ledger_recurring()` | `Recurring[]` |

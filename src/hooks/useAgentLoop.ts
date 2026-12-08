@@ -5,6 +5,7 @@ import { notifyIfAway, toNotificationBody } from "../lib/notify";
 import { useMessageStore } from "../stores/messageStore";
 import { relistSessions, useSessionStore } from "../stores/sessionStore";
 import { runAgentLoop, runTextTask } from "../agent/agent-loop";
+import { captureStored } from "../agent/ledger-tools";
 import type {
   AgentStep,
   CatEmotion,
@@ -158,6 +159,23 @@ export function serializeAttachments(files: AttachedFile[]): string | undefined 
     return { name: f.name, type: f.type, size: f.size, content: f.content, ...(dataUrl ? { dataUrl } : {}), ...(f.doc ? { doc: f.doc } : {}) };
   });
   return JSON.stringify(stored);
+}
+
+/** 가계부에 적은 캡쳐 그림 자리에 남는 한 줄(docs/neko-ledger.md §4·§11 의 9) */
+export const CAPTURE_GONE = "[가계부 캡쳐 — 읽고 지움]";
+
+/**
+ * 가계부에 적은 캡쳐: 그 사용자 말의 그림을 한 줄로 바꾼다 — 화면, 다음 차례부터 모델에 다시 실리는 대화 기록, 이 기기 DB.
+ * 그림이 없으면 그대로. 동기화 서버는 말을 덧붙기만 받아 다른 기기·서버에 이미 간 칸은 그대로다(문서 §4)
+ */
+export async function forgetCapture(sessionId: string, msgId: string): Promise<void> {
+  const m = useMessageStore.getState().get(sessionId).find((x) => x.id === msgId);
+  if (!m?.attachments?.some((f) => f.dataUrl)) return;
+  const keep = m.attachments.filter((f) => !f.dataUrl);
+  const content = m.content ? `${m.content}\n\n${CAPTURE_GONE}` : CAPTURE_GONE;
+  const before = serializeAttachments(m.attachments)!;
+  useMessageStore.getState().patch(sessionId, (prev) => prev.map((x) => (x.id === msgId ? { ...x, content, attachments: keep.length ? keep : undefined } : x)));
+  await conversationApi.replaceUser(sessionId, before, content, serializeAttachments(keep)).catch(() => false);
 }
 
 /** 네코가 일하는 사이 사용자가 보낸 말. 끼워 넣거나 다음 요청으로 보낼 때까지 기다린다. */
@@ -825,6 +843,8 @@ export function useAgentPool() {
 
           case "step_done":
             finalSteps = [...finalSteps, event.step];
+            // 캡쳐에서 읽은 줄이 가계부에 들어갔으면 그 그림을 대화에서 한 줄로(docs/neko-ledger.md §11 의 9)
+            if (event.step.tool === "ledger.add" && captureStored(event.step.result)) void forgetCapture(sessionId, userMsg.id);
             if (event.step.tool !== "user.ask") signal(sessionId, { type: "tool_end", tool: event.step.tool });
             // 툴을 불렀으니 이번 턴 텍스트는 답이 아니라 중얼거림이다. 아코디언에
             // step.thought 로 이미 보인다. 안 비우면 턴마다 버블에 쌓인다.

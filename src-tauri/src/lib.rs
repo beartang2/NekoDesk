@@ -1162,6 +1162,23 @@ mod commands {
         crate::db::conversations::load(&conn, &session_id)
     }
 
+    /// 사용자 말 한 칸의 글·첨부를 바꾼다(가계부 캡쳐를 적은 뒤 그림을 한 줄로 — docs/neko-ledger.md §4). 첨부가 before 와 같은 마지막 칸
+    #[tauri::command(async)]
+    pub fn conversation_replace_user(
+        db: State<'_, DbState>,
+        session_id: String,
+        before: String,
+        content: String,
+        attachments: Option<String>,
+    ) -> Result<bool, AppError> {
+        let conn = db.0.lock()?;
+        let done = crate::db::conversations::replace_user(&conn, &session_id, &before, &content, attachments.as_deref())?;
+        if done {
+            crate::sync::run::kick();
+        }
+        Ok(done)
+    }
+
     /// 하루 마무리 정리의 재료: 그 사이의 사용자 말·네코 답(세션 가리지 않고, 앱 기록 칸 빼고). 글·시각만(docs/neko-day-close.md §2.2)
     #[tauri::command(async)]
     pub fn conversation_between(
@@ -2554,6 +2571,7 @@ pub fn run() {
             commands::conversation_save,
             commands::conversation_load,
             commands::conversation_between,
+            commands::conversation_replace_user,
             commands::conversation_search,
             commands::conversation_delete,
             commands::conversation_prune,

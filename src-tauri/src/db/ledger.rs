@@ -847,16 +847,8 @@ pub struct Month {
     pub last_month: i64,
     /// 변동지출을 분류로 묶어 큰 순서
     pub by_category: Vec<CatSum>,
-    /// 날마다 변동지출(창의 날짜 줄 합계 — 고정은 날짜별 내역에서 뺀다, §11 의 1). 변동지출이 있는 날만, 날짜 내림차순
-    pub by_day: Vec<DaySum>,
     /// 그달 내역 전부, 날짜 내림차순(고정 예정은 planned, id 없음)
     pub entries: Vec<Entry>,
-}
-
-#[derive(Serialize, Debug, Clone, PartialEq)]
-pub struct DaySum {
-    pub day: String,
-    pub amount: i64,
 }
 
 #[derive(Default)]
@@ -866,7 +858,6 @@ struct Sums {
     fixed_all: i64,
     income: i64,
     cats: BTreeMap<Option<String>, (String, i64)>,
-    days: BTreeMap<String, i64>,
 }
 
 fn month_entries(conn: &Connection, month: &str) -> AppResult<Vec<Entry>> {
@@ -913,7 +904,6 @@ fn sums(entries: &[Entry], today: &str) -> Sums {
             }
             ("expense", false) => {
                 s.variable += e.amount;
-                *s.days.entry(e.day.clone()).or_default() += e.amount;
                 let c = s.cats.entry(e.category_id.clone()).or_insert_with(|| (e.category.clone(), 0));
                 c.1 += e.amount;
             }
@@ -962,7 +952,6 @@ pub fn month(conn: &Connection, month: &str, today: &str) -> AppResult<Month> {
         left: budget.map(|b| b - s.variable),
         last_month,
         by_category: by_category(s.cats),
-        by_day: s.days.into_iter().rev().map(|(day, amount)| DaySum { day, amount }).collect(),
         entries,
     })
 }

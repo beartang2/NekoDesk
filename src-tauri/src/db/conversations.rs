@@ -29,6 +29,17 @@ pub fn save(
     trim(conn, session_id)
 }
 
+/// 사용자 말 한 칸의 글·첨부를 바꾼다: 그 세션의 사용자 말 중 첨부가 before 와 같은 마지막 칸(가계부 캡쳐를 적은 뒤 그림을 한 줄로 —
+/// docs/neko-ledger.md §4). 바꿨으면 true. 동기화 서버는 말을 덧붙기만 받아 다른 기기·서버의 칸은 그대로다
+pub fn replace_user(conn: &Connection, session_id: &str, before: &str, content: &str, attachments: Option<&str>) -> AppResult<bool> {
+    let n = conn.execute(
+        "UPDATE conversation_messages SET content = ?3, attachments = ?4 WHERE id = (
+             SELECT id FROM conversation_messages WHERE session_id = ?1 AND role = 'user' AND attachments = ?2 ORDER BY id DESC LIMIT 1)",
+        params![session_id, before, content, attachments],
+    )?;
+    Ok(n > 0)
+}
+
 /// 세션당 최근 MAX_PER_SESSION 개만 남긴다. "최근"은 불러오는 순서(ts, 기기, id)로 — 다른 기기에서 늦게 받은
 /// 옛 메시지가 id 만 커서 남는 일이 없다. 동기화로 받은 뒤에도 부른다(crate::sync).
 pub fn trim(conn: &Connection, session_id: &str) -> AppResult<()> {
@@ -234,6 +245,19 @@ mod tests {
         let c = Connection::open_in_memory().unwrap();
         crate::db::init_schema(&c).unwrap();
         c
+    }
+
+    #[test]
+    fn replace_user_changes_only_the_matching_user_message() {
+        let c = setup();
+        let pic = r#"[{"name":"a.png","dataUrl":"data:image/png;base64,AA"}]"#;
+        save(&c, "s1", "user", "적어 줘", Some(pic), None).unwrap();
+        save(&c, "s2", "user", "다른 세션", Some(pic), None).unwrap();
+        assert!(replace_user(&c, "s1", pic, "적어 줘\n\n[줄]", None).unwrap());
+        let m = &load(&c, "s1").unwrap()[0];
+        assert_eq!((m.content.as_str(), m.attachments.as_deref()), ("적어 줘\n\n[줄]", None));
+        assert_eq!(load(&c, "s2").unwrap()[0].attachments.as_deref(), Some(pic));
+        assert!(!replace_user(&c, "s1", pic, "x", None).unwrap()); // 이미 바뀌었으면 없다
     }
 
     #[test]

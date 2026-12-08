@@ -316,6 +316,9 @@ export const conversationApi = {
    */
   save: (sessionId: string, role: string, content: string, attachments?: string, meta?: string) =>
     invoke<void>("conversation_save", { sessionId, role, content, attachments, meta }),
+  /** 사용자 말 한 칸(첨부가 before 와 같은 마지막 칸)의 글·첨부를 바꾼다 — 가계부 캡쳐를 적은 뒤 그림을 한 줄로. 바꿨으면 true */
+  replaceUser: (sessionId: string, before: string, content: string, attachments?: string) =>
+    invoke<boolean>("conversation_replace_user", { sessionId, before, content, attachments }),
   delete: (sessionId: string) => invoke<void>("conversation_delete", { sessionId }),
   /** from 이상 to 미만(DB 꼴 UTC)의 사용자 말·네코 답 글만, 세션 가리지 않고 시각순 최근 max 개(앱 기록 칸은 빠진다 — 하루 마무리) */
   between: (from: string, to: string, max: number) =>
