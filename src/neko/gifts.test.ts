@@ -56,7 +56,7 @@ describe("선물함", () => {
     useNekoGifts.getState().place("w", { surface: "wall", u: 0.35, v: 0.6 }, "dock");
     useNekoGifts.getState().place("f", "auto", "dock");
     const [w, f] = useNekoGifts.getState().gifts;
-    expect(w.placed).toEqual({ surface: "wall", u: 0.35, v: 0.6, at: "dock" });
+    expect(w.placed).toEqual({ surface: "wall", u: 0.35, v: 0.6, at: "dock", t: expect.any(Number) }); // t: 놓은 때(액자 — 겹치면 나중 것이 위)
     expect(f.placed).toEqual({ surface: "floor", u: 0.35, at: "dock" }); // 벽 물건 자리는 비어 있는 셈
   });
 
@@ -248,7 +248,7 @@ describe("액자", () => {
     useNekoGifts.getState().place("p2", "auto", "sidebar");
     const [p1, p2, toy] = useNekoGifts.getState().gifts;
     expect(p1.frame).toBe(true);
-    expect(p1.placed).toEqual({ surface: "wall", u: 0.35, v: 0.6, at: "sidebar" });
+    expect(p1.placed).toEqual({ surface: "wall", u: 0.35, v: 0.6, at: "sidebar", t: expect.any(Number) });
     expect(toy.placed).toEqual({ surface: "floor", u: 0.35, at: "sidebar" }); // 바닥은 따로 센다
     expect(p2.placed).toMatchObject({ surface: "wall", u: 1 });
   });
@@ -311,7 +311,7 @@ describe("벽에 걸기(사용자: 거는 물건과 못 거는 물건을 나누�
     expect(by("art")).toMatchObject({ surface: "wall", u: 0.5, v: 0.5 });
     // 액자도 바닥에 놓을 수 있다(던지거나 떨어뜨린 자리)
     useNekoGifts.getState().place("art", { surface: "floor", u: 0.7 });
-    expect(by("art")).toEqual({ surface: "floor", u: 0.7, at: "dock" });
+    expect(by("art")).toEqual({ surface: "floor", u: 0.7, at: "dock", t: expect.any(Number) });
     // '놓기'(auto): 액자는 벽, 나머지는 바닥
     useNekoGifts.getState().place("art", "auto", "sidebar");
     useNekoGifts.getState().place("ball", "auto", "sidebar");
@@ -326,11 +326,11 @@ describe("벽에 걸기(사용자: 거는 물건과 못 거는 물건을 나누�
     useNekoGifts.getState().place("art", { surface: "wall", u: 0.6, v: 0.5 }, undefined, undefined, true);
     const db = (id: string) => dbGifts().find((g) => g.id === id)!.placed;
     expect(db("ball")).toEqual({ surface: "floor", u: 0.5, hang: 0.25, at: "dock" }); // 0.1.24~0.1.39 는 바닥 자리로 읽고 건드리지 않는다
-    expect(db("art")).toEqual({ surface: "wall", u: 0.6, v: 0.5, at: "dock" });
+    expect(db("art")).toEqual({ surface: "wall", u: 0.6, v: 0.5, at: "dock", t: expect.any(Number) });
     store.set("neko_gifts", JSON.stringify(dbGifts()));
     await useNekoGifts.getState().reload();
     expect(by("ball")).toEqual({ surface: "wall", u: 0.5, v: 0.25, at: "dock" });
-    expect(by("art")).toEqual({ surface: "wall", u: 0.6, v: 0.5, at: "dock" });
+    expect(by("art")).toEqual({ surface: "wall", u: 0.6, v: 0.5, at: "dock", t: expect.any(Number) });
     // 옛 버전 기기에서 옮기면 걸린 높이 없는 바닥 자리가 온다: 바닥이다
     saveDb([{ ...gift("ball"), placed: { surface: "floor", u: 0.8, at: "dock" } }] as unknown as Record<string, unknown>[]);
     await useNekoGifts.getState().reload();
