@@ -926,7 +926,8 @@ export function useAgentPool() {
             const notice = event.notice ?? (files.some((f) => f.dataUrl && f.type.startsWith("image/")) && imagesBlocked() ? "이 모델은 사진을 못 봐서 빼고 보냈어" : undefined);
             // doc.make 가 만든 파일은 이 답의 첨부로(카드 — 이름·크기·형식만, 원본은 이 기기에. docs/neko-office-docs.md §3)
             const made = finalSteps.flatMap((s) => s.outputFiles ?? []).map(docAttachment);
-            const drawn = finalSteps.filter((s) => !!s.imageDataUrl);
+            // 기사 그림(news.figure)은 올리기 확인 창·사이트에서 본다 — 답 칸에 다시 붙이지 않는다(사용자 2026-12-08)
+            const drawn = finalSteps.filter((s) => !!s.imageDataUrl && s.tool !== "news.figure");
             const images = drawn.map((s) => s.imageDataUrl!);
             const imageTitles = drawn.map((s) => (typeof s.params?.title === "string" ? s.params.title.trim() : ""));
             signal(sessionId, { type: "done", petState: emotion });
