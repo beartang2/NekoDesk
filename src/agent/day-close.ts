@@ -1,9 +1,11 @@
 import { conversationApi, settingsApi } from "../api/tauri";
+import { drawGift } from "./gift-draw";
 import { fetchCompletionMessage } from "./llm-client";
 import { listKnowledge } from "./knowledge-notes";
 import { nekoPersona } from "./neko-persona";
 import { loadMind } from "./neko-mind";
 import { ACT_LABEL } from "../neko/actLabels";
+import { DEFAULT_SHAPE } from "../neko/engine/gift-shape";
 import { useNekoGifts } from "../neko/gifts";
 import type { DiaryPage } from "../neko/nekoDiary";
 import { todayLine } from "../neko/specialDays";
@@ -111,6 +113,7 @@ const DIARY_TOOL = {
         title: { type: "string", description: "이 쪽의 짧은 제목" },
         text: { type: "string", description: "일기 본문" },
         say: { type: "string", description: "다 쓰고 사용자에게 말풍선으로 건네는 짧은 한마디" },
+        doodle: { type: "string", description: "일기에 낙서를 그리고 싶을 때만, 그릴 것의 짧은 이름. 안 그리면 빼" },
       },
       required: ["text"],
     },
@@ -134,7 +137,7 @@ export function dayPrompt(m: DayMaterial, now = new Date()): { system: string; u
   };
 }
 
-/** 일기 한 쪽과 말풍선 한마디. 쓸 거리가 없거나 답이 없으면 null. beforeCall = 모델을 부르기 직전(재료가 있을 때만) — 그날 했다고 적는 자리 */
+/** 일기 한 쪽(그리고 싶다 했으면 낙서 — 선물 그리기 길, 모델 두 번 더)과 말풍선 한마디. 쓸 거리가 없거나 답이 없으면 null. beforeCall = 모델을 부르기 직전(재료가 있을 때만) — 그날 했다고 적는 자리 */
 export async function writeDiary(now = new Date(), signal?: AbortSignal, beforeCall?: () => Promise<void>): Promise<{ page: DiaryPage; say: string } | null> {
   const m = await gatherDay(now);
   if (emptyDay(m)) return null;
@@ -150,5 +153,11 @@ export async function writeDiary(now = new Date(), signal?: AbortSignal, beforeC
   const str = (v: unknown) => (typeof v === "string" ? cleanShownText(v).trim() : "");
   const text = str(p?.text) || cleanShownText(turn.text).trim();
   if (!text) return null;
-  return { page: { day: localYmd(dayStart(now)), title: str(p?.title).slice(0, 40), text, at: now.toISOString() }, say: str(p?.say).slice(0, 80) };
+  const page: DiaryPage = { day: localYmd(dayStart(now)), title: str(p?.title).slice(0, 40), text, at: now.toISOString() };
+  const doodle = str(p?.doodle).slice(0, 30);
+  if (doodle && !signal?.aborted) {
+    const d = await drawGift(doodle, "", signal).catch(() => null);
+    if (d && d.shape !== DEFAULT_SHAPE) page.doodle = d.shape; // 검사가 주는 기본 조약돌은 낙서가 아니다
+  }
+  return { page, say: str(p?.say).slice(0, 80) };
 }

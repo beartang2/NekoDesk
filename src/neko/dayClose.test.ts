@@ -124,6 +124,11 @@ describe("일기장", () => {
     h.settings.set("diary:2026-12-05", JSON.stringify({ day: "2026-12-05", title: "t", text: "오늘", at: "" }));
     h.settings.set("diary:bad", "{");
     h.settings.set("diary:2026-12-06", JSON.stringify({ day: "2026-12-06", text: " " }));
-    expect((await listDiary()).map((p) => p.text)).toEqual(["오늘", "어제"]);
+    h.settings.set("diary:2026-12-03", JSON.stringify({ day: "2026-12-03", title: "", text: "낙서 망가짐", at: "", doodle: { parts: [{ t: "blob" }] } }));
+    h.settings.set("diary:2026-12-02", JSON.stringify({ day: "2026-12-02", title: "", text: "낙서", at: "", doodle: { parts: [{ t: "circle", x: 0, y: -4, r: 4, c: "orange" }] } }));
+    const all = await listDiary();
+    expect(all.map((p) => p.text)).toEqual(["오늘", "어제", "낙서 망가짐", "낙서"]);
+    expect(all[2]).not.toHaveProperty("doodle");
+    expect(all[3].doodle?.parts).toHaveLength(1);
   });
 });

@@ -1,5 +1,6 @@
 import { diaryApi, settingsApi } from "../api/tauri";
 import { appEvents } from "../lib/events";
+import { DEFAULT_SHAPE, validateShape, type GiftShape } from "./engine/gift-shape";
 
 /**
  * 네코 일기(docs/neko-day-close.md): 하루 한 쪽 = 맞추는 설정 키 하나 `diary:YYYY-MM-DD`(마이그레이션 26 — 맥·폰이 같은 일기).
@@ -15,6 +16,8 @@ export interface DiaryPage {
   text: string;
   /** 쓴 때(ISO) */
   at: string;
+  /** 네코가 그리고 싶을 때만 그린 낙서(선물·가구와 같은 도형 꼴 — 화면이 drawShape 로). 검사를 거친 것만 온다 */
+  doodle?: GiftShape;
 }
 
 const KEY = "diary:";
@@ -24,7 +27,9 @@ export function parseDiary(raw: string): DiaryPage | null {
   try {
     const v = JSON.parse(raw) as Partial<DiaryPage> | null;
     if (!v || !/^\d{4}-\d{2}-\d{2}$/.test(str(v.day)) || !str(v.text).trim()) return null;
-    return { day: str(v.day), title: str(v.title), text: str(v.text), at: str(v.at) };
+    // 망가진 낙서는 버린다(검사가 쓸 만한 도형이 없을 때 주는 기본 조약돌은 낙서가 아니다)
+    const doodle = v.doodle ? validateShape(v.doodle) : DEFAULT_SHAPE;
+    return { day: str(v.day), title: str(v.title), text: str(v.text), at: str(v.at), ...(doodle !== DEFAULT_SHAPE ? { doodle } : {}) };
   } catch {
     return null;
   }

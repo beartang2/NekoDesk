@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   dreams: [] as { at: string; kind: string; text: string }[],
   reply: null as unknown,
   sent: [] as unknown[],
+  draw: vi.fn(async (..._a: unknown[]) => ({ shape: { v: 1, parts: [{ t: "circle", x: 0, y: -4, r: 4, c: "orange" }] } }) as unknown),
 }));
 vi.mock("../api/tauri", () => ({
   conversationApi: { between: (...a: unknown[]) => { h.between(...a); return Promise.resolve(h.rows); } },
@@ -21,6 +22,7 @@ vi.mock("../api/tauri", () => ({
   memoryApi: { list: h.memories },
   giftsApi: { add: async () => {}, patch: async () => true, remove: async () => {} },
 }));
+vi.mock("./gift-draw", () => ({ drawGift: h.draw }));
 vi.mock("./neko-mind", () => ({ loadMind: async () => ({ notes: h.dreams, topics: [] }) }));
 vi.mock("./llm-client", () => ({
   DEFAULT_CHAT_SYSTEM_PROMPT: "기본",
@@ -39,7 +41,7 @@ const call = (params: Record<string, unknown>) => ({ text: "", reasoning: "", to
 
 beforeEach(() => {
   Object.assign(h, { rows: [], walks: [], notes: [], dreams: [], reply: null, sent: [] });
-  h.between.mockClear(); h.memories.mockClear();
+  h.between.mockClear(); h.memories.mockClear(); h.draw.mockClear();
   h.settings.clear();
   useNekoGifts.setState({ gifts: [], loaded: true });
   useSettingsStore.setState({ systemPrompt: null, nekoName: "유르미" } as never);
@@ -113,6 +115,20 @@ describe("글", () => {
     const sent = JSON.stringify(h.sent);
     expect(sent).not.toMatch(/기억속사실X|기운|애정|자신감|비밀/);
     expect(sent).toContain("오늘 이사했어");
+  });
+
+  it("낙서는 네코가 그리고 싶다 할 때만 — 그 이름으로 선물 그리기 길을 타고 그날 쪽에 붙는다. 못 그리면 낙서 없이", async () => {
+    h.rows = [{ role: "user", content: "안녕", created_at: "" }];
+    h.reply = call({ text: "일기", doodle: "낙서감" });
+    const out = await writeDiary(NOW);
+    expect(h.draw).toHaveBeenCalledWith("낙서감", "", undefined);
+    expect(out!.page.doodle).toEqual({ v: 1, parts: [{ t: "circle", x: 0, y: -4, r: 4, c: "orange" }] });
+    h.draw.mockResolvedValueOnce(null);
+    expect((await writeDiary(NOW))!.page).not.toHaveProperty("doodle");
+    h.draw.mockClear();
+    h.reply = call({ text: "일기" });
+    expect((await writeDiary(NOW))!.page).not.toHaveProperty("doodle");
+    expect(h.draw).not.toHaveBeenCalled();
   });
 
   it("대화가 없어도 네코의 하루만으로 쓴다. 툴 대신 글로 답해도 본문으로", async () => {
