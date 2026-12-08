@@ -30,7 +30,8 @@ pub fn save(
 }
 
 /// 사용자 말 한 칸의 글·첨부를 바꾼다: 그 세션의 사용자 말 중 첨부가 before 와 같은 마지막 칸(가계부 캡쳐를 적은 뒤 그림을 한 줄로 —
-/// docs/neko-ledger.md §4). 바꿨으면 true. 동기화 서버는 말을 덧붙기만 받아 다른 기기·서버의 칸은 그대로다
+/// docs/neko-ledger.md §4). 바꿨으면 true. 트리거가 그 말을 다시 올릴 거리로 찍고, 고침을 받는 서버면 다른 기기의 칸도 바뀐다
+/// (docs/neko-sync.md §2.3)
 pub fn replace_user(conn: &Connection, session_id: &str, before: &str, content: &str, attachments: Option<&str>) -> AppResult<bool> {
     let n = conn.execute(
         "UPDATE conversation_messages SET content = ?3, attachments = ?4 WHERE id = (

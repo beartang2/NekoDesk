@@ -60,7 +60,6 @@ pub fn plan(conn: &Connection, me: &str, heads: &[Head]) -> AppResult<Plan> {
         seen.insert((h.coll.as_str(), h.id.as_str()));
         match local.get(&(h.coll.clone(), h.id.clone())) {
             Some(l) if l.4 => {} // 곧 올라간다
-            Some(_) if h.coll == "msg" => {} // 말은 덧붙기만: 있으면 같다
             // 둘 다 지웠다. 받은 지움을 적용할 때 트리거가 내 표시 시각을 새로 찍어, 견주면 매번 다시 올릴 거리가 됐다
             Some(l) if l.2 == 1 && h.deleted == 1 => {}
             Some((lts, ldev, ..)) => {

@@ -883,7 +883,7 @@ impl Store {
             let k = (r.coll.clone(), r.id.clone());
             let keep = match self.0.get(&k) {
                 Some(o) if o.coll == "session" && o.deleted == 1 && o.cut.is_none() => false,
-                Some(o) if r.coll == "msg" => o.ts < 0,
+                Some(o) if r.coll == "msg" && o.parent != r.parent => false,
                 Some(o) => (r.ts, r.device.as_str()) > (o.ts, o.device.as_str()) || (r.coll == "session" && r.deleted == 1 && r.cut.is_none()),
                 None => true,
             };
@@ -952,6 +952,34 @@ fn records_lost_on_one_side_come_back_after_reconcile() {
         let p = s.reconcile(c, if std::ptr::eq(c, &a) { "A" } else { "B" });
         assert!(p.fetch.is_empty() && p.tombs.is_empty() && p.pushed == 0, "{p:?}");
     }
+}
+
+#[test]
+fn an_edited_message_replaces_the_copy_on_other_devices() {
+    let (a, b, c, mut s) = (db(), db(), db(), Store::default());
+    session_put(&a, "s", "가계부", 1).unwrap();
+    let pic = r#"[{"name":"영수증.png","dataUrl":"data:image/png;base64,AAAA"}]"#;
+    conversations::save(&a, "s", "user", "적어 줘", Some(pic), None).unwrap();
+    upload(&a, "A", &mut s);
+    let first: Vec<Record> = s.0.values().cloned().collect();
+    apply_all(&b, "B", &first);
+    apply_all(&c, "C", &first);
+    // 캡쳐를 적은 뒤 그 말의 그림을 한 줄로 바꾼다 — 같은 기록 번호, 더 새 시각으로 올라간다
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    assert!(conversations::replace_user(&a, "s", pic, "적어 줘\n\n[가계부 캡쳐 — 읽고 지움]", None).unwrap());
+    upload(&a, "A", &mut s);
+    let user = |x: &Connection| conversations::load(x, "s").unwrap().into_iter().find(|m| m.role == "user").map(|m| (m.content, m.attachments)).unwrap();
+    let ch = apply_all(&b, "B", &s.0.values().cloned().collect::<Vec<_>>());
+    assert!(ch.sessions.contains("s"), "화면이 다시 읽는다");
+    assert_eq!(user(&b), ("적어 줘\n\n[가계부 캡쳐 — 읽고 지움]".into(), None));
+    assert_eq!((conversations::load(&b, "s").unwrap().len(), dirty(&b)), (1, 0), "새 칸이 아니라 그 칸을 바꾸고, 다시 올리지 않는다");
+    // 늦게 온 옛 것은 고친 것을 못 덮는다
+    apply_all(&b, "B", &first);
+    assert_eq!(user(&b).1, None);
+    // 고침을 놓친 기기(c)는 다시 맞추기에서 받는다
+    let plan = s.reconcile(&c, "C");
+    assert_eq!((plan.fetch.len(), plan.pushed), (1, 0));
+    assert_eq!(user(&c).1, None);
 }
 
 /// wrangler dev 에 대고 다시 맞추기(/v1/heads·/v1/fetch): 한쪽이 잃은 말을 다시 받고, 조용히 안 올라간 말을 다시 올린다.

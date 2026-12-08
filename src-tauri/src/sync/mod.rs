@@ -499,8 +499,8 @@ pub fn apply(conn: &Connection, me: &str, key: &Key, r: &Record, ch: &mut Change
         return Ok(());
     }
     if let Some((_, lts, ldev, ldel, lcut)) = &local {
-        // 메시지는 덧붙기만: 이미 있으면 끝
-        if r.coll == "msg" || (session && user_tomb(*ldel, *lcut)) {
+        // 메시지도 더 새 (ts, 기기)가 고침으로 이긴다(가계부 캡쳐를 읽은 뒤 그림을 한 줄로 바꾼 말 — 서버도 같은 규칙, docs/neko-sync.md §2.3)
+        if session && user_tomb(*ldel, *lcut) {
             return Ok(());
         }
         let ldev = if ldev.is_empty() { me } else { ldev.as_str() };
