@@ -183,7 +183,10 @@ describe("스위치가 꺼져 있을 때", () => {
     for await (const ev of runAgentLoop("기사 써줘", [])) {
       if (ev.type === "confirm_needed") { order.push("confirm"); ev.resolve("allow_once"); }
     }
-    expect(h.review.mock.calls[0]).toHaveLength(4);
+    // 검토는 그림 없이: 그림 칸은 비고, 출처 원문은 따로(캐시 — docs/claude-cache.md §0)
+    const call = h.review.mock.calls[0] as unknown[];
+    expect(call[5]).toEqual([]);
+    expect(String(call[6])).toMatch(/^<source n="1"/);
     expect(order).toEqual(["check", "confirm"]);
     expect(Object.keys(sent("news_check")[0].args)).toEqual(["article"]);
     expect(Object.keys(sent("news_publish")[0].args)).toEqual(["article"]);

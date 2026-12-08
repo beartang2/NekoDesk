@@ -215,12 +215,14 @@ describe("news.publish 검증(§8)", () => {
   it("검토 호출엔 초안과 출처 원문만 실리고 대화 내용은 없다(§10-11). 모델은 대화와 같은 것", async () => {
     const history: LlmMessage[] = [{ role: "user", content: "대화에만 있는 비밀 이야기" }, { role: "assistant", content: "알았어" }];
     await run([turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B])])], { history });
-    const [model, , text] = h.review.mock.calls[0] as [string, string, string];
+    // 출처 원문은 따로(7번째 — 다시 검토할 때 캐시에서 읽게, docs/claude-cache.md §0), 초안은 글(3번째)로 간다
+    const [model, , text, , , , head] = h.review.mock.calls[0] as [string, string, string, unknown, unknown, unknown, string | undefined];
+    const all = `${text}\n\n${head ?? ""}`;
     expect(model).toBe("claude-sonnet-5-5");
     expect(text).toContain("기사 제목");
-    expect(text).toContain(`원문 ${B} 에 적힌 사실`);
-    expect(text).not.toContain("대화에만 있는 비밀 이야기");
-    expect(text).not.toContain("기사 써줘");
+    expect(all).toContain(`원문 ${B} 에 적힌 사실`);
+    expect(all).not.toContain("대화에만 있는 비밀 이야기");
+    expect(all).not.toContain("기사 써줘");
   });
 
   it("읽지 않은 주소가 sources 에 있거나 출처가 한 사이트뿐이면 검토도 서버도 안 간다(§10-8)", async () => {

@@ -70,7 +70,8 @@ function textOf(content: unknown): string {
  * 캐시 표시를 정하는 곳(docs/claude-cache.md). 값을 바꾸면 예전 동작으로 돌아간다.
  * - on: 캐시를 고친 것 전체의 스위치. false 면 Claude 요청 본문이 0.1.49 와 글자 그대로 같다 — 채팅과 한 번짜리 호출에 system 지점(5분)과
  *   자동 지점, 질문 끝 지점 없음, 재료는 질문 앞 한 글, 기록 창은 최신부터 채우기, 따로 가는 호출(웹 검색·검토·줄이기)엔 표시 없음.
- *   고치기 전 숫자를 며칠 모으려고 꺼서 낸다(사용자 결정 2026-12-06). 켤 때는 이 값만 true 로 바꾼다. 아래 값들은 켜져 있을 때의 세부다.
+ *   0.1.49~ 꺼서 내어 고치기 전 숫자를 모았고(사용자 결정 2026-12-06), 2026-12-08 에 켰다(사용자 결정). 문제가 나면 이 값만 false 로 되돌린다.
+ *   아래 값들은 켜져 있을 때의 세부다.
  *   켜면: system 1시간, 질문 끝 지점과 재료 자리, 기록 창 고정, 따로 가는 호출의 표시(llm-transport), 뉴스 검토의 출처 먼저(news).
  * - systemTtl: 채팅의 system·도구 지점 수명. 5분 넘게 쉬고 온 요청이 system·도구(7~9천 토큰)를 다시 쓰지 않게 1시간으로 둔다 —
  *   쓸 때 값이 1.25배 대신 2배지만 읽으면 수명이 값없이 새로 시작한다. "5m" 이면 예전과 같다.
@@ -79,7 +80,7 @@ function textOf(content: unknown): string {
  *   한 글로 붙고 지점도 없다(다음 질문에서 그 글자가 바뀌어 지난 대화를 통째로 다시 쓴다).
  * - questionTtl: 그 지점의 수명. 5~60분 쉬었다 묻는 일이 잦으면 "1h" 가 싸다(§5.3 의 C — 측정을 보고 정한다).
  */
-export const CACHE: { on: boolean; systemTtl: "5m" | "1h"; questionMark: boolean; questionTtl: "5m" | "1h" } = { on: false, systemTtl: "1h", questionMark: true, questionTtl: "5m" };
+export const CACHE: { on: boolean; systemTtl: "5m" | "1h"; questionMark: boolean; questionTtl: "5m" | "1h" } = { on: true, systemTtl: "1h", questionMark: true, questionTtl: "5m" };
 
 /**
  * 요청의 캐시 표시. 표시가 없는 요청은 없다 — Console 의 캐시 읽기 비율은 읽기 ÷ (읽기 + 캐시 안 된 입력)이라(쓰기는 분모에
