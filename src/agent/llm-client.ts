@@ -283,6 +283,21 @@ export interface LlmCompletion {
 export interface GenMeasure { tokens: number; ms: number }
 
 /**
+ * 첫 조각~마지막 조각으로 잰 생성량. 못 잴 때는 없음 — 조각이 한꺼번에 몰려오면(도구를 부르는 차례: 생각·호출 글이 끝에 한 덩이로
+ * 온다) 구간이 0 에 가까워 "71090.9 tok/s" 같은 값이 나왔다(2026-12-08). 구간이 너무 짧거나 속도가 사람이 읽는 생성 속도의 범위를
+ * 크게 넘으면 그 호출은 재지 않는다 — 한 번도 못 쟀으면 답 밑에 속도가 안 보인다
+ */
+export function genMeasure(tokens: number, firstAt: number, lastAt: number): GenMeasure | undefined {
+  const ms = lastAt - firstAt;
+  if (tokens <= 0 || ms < MEASURE_MIN_MS || (tokens / ms) * 1000 > MEASURE_MAX_TPS) return undefined;
+  return { tokens, ms };
+}
+/** 이보다 짧은 구간은 재지 않는다 */
+const MEASURE_MIN_MS = 300;
+/** 이보다 빠르면 잰 구간이 실제 생성 시간이 아니다(조각이 몰려왔다) */
+const MEASURE_MAX_TPS = 1000;
+
+/**
  * 호출이 끝날 때 서버가 알려준 사용량. `tokensPerSecond` 는 llama.cpp 의 `timings`
  * 에서 온다 — OpenAI 규격엔 없는 필드라 다른 서버(Claude 등)면 비어 있고, 그때 스트림이면
  * `measured` 를 준다(서버 usage 의 출력 토큰 수가 있을 때만 — 글자 수로 어림하지 않는다).
@@ -530,7 +545,7 @@ export async function* fetchStream(
           if (chunk.usage?.prompt_tokens !== undefined) {
             const tps = chunk.timings?.predicted_per_second;
             const tokens = chunk.usage.completion_tokens;
-            const measured = !tps && tokens > 0 && lastAt > firstAt ? { tokens, ms: lastAt - firstAt } : undefined;
+            const measured = tps ? undefined : genMeasure(tokens, firstAt, lastAt);
             onUsage?.(chunk.usage.prompt_tokens, tps, measured);
           }
           const finishReason = choice?.finish_reason ?? null;

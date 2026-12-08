@@ -667,7 +667,8 @@ const MessageItem = React.memo(function MessageItem({
 
       <span className="message__meta">
         {m.time}
-        {m.tokensPerSecond !== undefined && <span className="message__meta-part">{m.tokensPerSecond.toFixed(1)} tok/s</span>}
+        {/* 이미 저장된 터무니없는 값(조각이 몰려와 잘못 잰 것 — llm-client genMeasure)은 안 보인다 */}
+        {m.tokensPerSecond !== undefined && m.tokensPerSecond <= 1000 && <span className="message__meta-part">{m.tokensPerSecond.toFixed(1)} tok/s</span>}
         {m.notice && <span className="message__meta-part">{m.notice}</span>}
         {m.role === "assistant" && m.content && !m.isStreaming && (
           <CopyButton text={maskHome(stripPetState(stripThink(m.content)).trim())} />

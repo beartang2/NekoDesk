@@ -262,6 +262,15 @@ describe("생성 속도(tok/s)", () => {
     expect(measuredTps({ tokens: 30 + 10, ms: 1000 + 1000 })).toBe(20);
   });
 
+  it("못 잴 때는 재지 않는다: 조각이 한꺼번에 몰려와 구간이 짧거나, 속도가 생성 속도로 볼 수 없을 만큼 빠르면(2026-12-08 — 71090.9 tok/s)", async () => {
+    const { genMeasure } = await import("./llm-client");
+    expect(genMeasure(30, 1000, 2000)).toEqual({ tokens: 30, ms: 1000 });
+    expect(genMeasure(1200, 1000, 1017)).toBeUndefined(); // 몰려온 조각: 17ms
+    expect(genMeasure(2000, 1000, 1500)).toBeUndefined(); // 4000 tok/s
+    expect(genMeasure(0, 1000, 3000)).toBeUndefined();
+    expect(genMeasure(400, 1000, 2000)).toEqual({ tokens: 400, ms: 1000 });
+  });
+
   it("서버가 속도를 주면(llama.cpp) 그 값만, 출력 토큰 수가 없으면 재지 않는다", async () => {
     expect(await usageOf(usageSse(["a", "b"], { prompt_tokens: 5, completion_tokens: 8, total_tokens: 13 }, { predicted_per_second: 42.5 })))
       .toEqual([[5, 42.5, undefined]]);
