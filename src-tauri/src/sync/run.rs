@@ -470,21 +470,23 @@ pub fn sync_pair_qr(pairing: String) -> Result<String, AppError> {
     qr_svg(&format!("{PAIR_LINK}{body}"))
 }
 
-/// 가운데 발바닥(도트 그림). 이 둘레 한 칸까지 QR 칸을 비운다
+/// 가운데 발바닥(도트 그림). 이 둘레 한 칸까지 QR 칸을 비운다. a~d 는 발가락, # 은 발바닥 — 연결 코드가 사는 10분 동안
+/// 화면이 이 차례로 흐리게 한다(조각마다 `--paw0`~`--paw4`, 설정 화면의 `pawFade`). 변수가 없으면(그림 파일로 열면) 다 보인다.
 #[cfg(desktop)]
 const PAW: [&str; 8] = [
-    "..##...##..",
-    "..##...##..",
-    "##.......##",
-    "##..###..##",
+    "..bb...cc..",
+    "..bb...cc..",
+    "aa.......dd",
+    "aa..###..dd",
     "...#####...",
     "..#######..",
     "..#######..",
     "...##.##...",
 ];
 
-/// 도트 느낌의 QR: 칸마다 틈을 둔 둥근 네모, 가운데에 발바닥. 가운데를 비우는 만큼(전체 칸의 2% 남짓)은
-/// 오류 정정(M, 15%)이 메운다 — 찍히는지는 qa/qr-read.mjs 로 확인한다.
+/// 도트 느낌의 QR 을 고양이 얼굴(귀 둘) 안에: 칸마다 틈을 둔 둥근 네모, 가운데에 발바닥. 가운데를 비우는 만큼(전체 칸의 2% 남짓)은
+/// 오류 정정(M, 15%)이 메운다. 둘레 빈칸(4칸)은 얼굴 안에 다 들어간다 — 그 밖에 2칸을 더 두어 아래 모서리를 둥글려도
+/// 빈칸이 안 깎이고, 귀는 그 위에 얹는다. 찍히는지는 qa/qr-read.mjs 로 확인한다.
 #[cfg(desktop)]
 fn qr_svg(text: &str) -> AppResult<String> {
     use std::fmt::Write;
@@ -492,13 +494,17 @@ fn qr_svg(text: &str) -> AppResult<String> {
         .map_err(|e| AppError::msg(format!("QR 을 만들지 못했습니다: {e}")))?;
     let (n, cells) = (code.width(), code.to_colors());
     const QUIET: usize = 4;
+    const MARGIN: usize = 2;
+    let w = n + 2 * (QUIET + MARGIN); // 얼굴(정사각) 한 변
+    let ear = w * 2 / 9; // 귀 높이
+    let (ox, oy) = (QUIET + MARGIN, ear + QUIET + MARGIN); // QR 첫 칸 자리
     let (pw, ph) = (PAW[0].len(), PAW.len());
     let (px, py) = ((n - pw) / 2, (n - ph) / 2);
     let hole = |x: usize, y: usize| x + 1 >= px && x <= px + pw && y + 1 >= py && y <= py + ph;
     let dot = |out: &mut String, x: usize, y: usize| {
-        let _ = write!(out, "M{}.06 {}.06h.88v.88h-.88z", x + QUIET, y + QUIET);
+        let _ = write!(out, "M{}.06 {}.06h.88v.88h-.88z", x + ox, y + oy);
     };
-    let (mut dark, mut paw) = (String::new(), String::new());
+    let mut dark = String::new();
     for y in 0..n {
         for x in 0..n {
             if cells[y * n + x] == qrcode::Color::Dark && !hole(x, y) {
@@ -506,16 +512,28 @@ fn qr_svg(text: &str) -> AppResult<String> {
             }
         }
     }
-    for (y, row) in PAW.iter().enumerate() {
-        for (x, c) in row.bytes().enumerate() {
-            if c == b'#' {
-                dot(&mut paw, px + x, py + y);
+    let mut paw = String::new();
+    for (i, part) in b"abcd#".iter().enumerate() {
+        let mut d = String::new();
+        for (y, row) in PAW.iter().enumerate() {
+            for (x, c) in row.bytes().enumerate() {
+                if c == *part {
+                    dot(&mut d, px + x, py + y);
+                }
             }
         }
+        let _ = write!(paw, r#"<path d="{d}" style="opacity:var(--paw{i},1)"/>"#);
     }
-    let size = n + 2 * QUIET;
+    // 얼굴 테두리 한 줄: 왼쪽 볼 → 왼쪽 귀 → 이마 → 오른쪽 귀 → 오른쪽 볼 → 둥근 턱
+    let (f, e) = (w as f32, ear as f32);
+    let (b, r) = (e + f, 8.0); // 턱 선, 아래 모서리 반지름(빈칸이 안 깎이는 데까지)
+    let cat = format!(
+        "M0 {e}L{:.1} 0L{:.1} {e}Q{:.1} {:.1} {:.1} {e}L{:.1} 0L{f} {e}V{:.1}Q{f} {b} {:.1} {b}H{r}Q0 {b} 0 {:.1}Z",
+        f * 0.1, f * 0.37, f * 0.5, e - f * 0.05, f * 0.63, f * 0.9, b - r, f - r, b - r
+    );
+    let (vw, vh) = (w + 2, ear + w + 2);
     Ok(format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} {size}" width="440" height="440"><rect width="{size}" height="{size}" rx="3" fill="#fff"/><path d="{dark}" fill="#1d2b38"/><path d="{paw}" fill="#75a7ce"/></svg>"##
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 {vw} {vh}"><path d="{cat}" fill="#fff" stroke="#75a7ce" stroke-width=".8" stroke-linejoin="round"/><path d="{dark}" fill="#1d2b38"/><g fill="#75a7ce">{paw}</g></svg>"##
     ))
 }
 
@@ -886,11 +904,12 @@ mod tests {
         assert_eq!(pairing_from_link(&link).as_deref(), Some(s.as_str()));
         assert_eq!(pairing_from_link("nekodesk://pair?d=!!!"), None);
         assert_eq!(pairing_from_link("https://example.com/pair?d=x"), None);
-        // 맥이 그리는 QR: Claude API 키까지 실린 긴 코드도 한 장에 들어간다
-        let long = serde_json::to_string(&Pairing { u: "https://sync.example.com".into(), c: "c".repeat(32), k: hex(&key), a: Some("sk-ant-api03-".to_owned() + &"x".repeat(95)) }).unwrap();
+        // 맥이 그리는 QR: Claude API 키까지 실린 긴 코드(긴 서버 주소)도 한 장에 들어간다. 고양이 얼굴 안에, 발바닥은 조각 다섯(발가락 넷·발바닥)
+        let long = serde_json::to_string(&Pairing { u: format!("https://{}.example.com", "s".repeat(40)), c: "c".repeat(32), k: hex(&key), a: Some("sk-ant-api03-".to_owned() + &"x".repeat(95)) }).unwrap();
         let long = format!("{PAIR_PREFIX}{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(long));
         let svg = sync_pair_qr(long).unwrap();
         assert!(svg.contains("<svg"));
+        assert_eq!((0..5).filter(|i| svg.contains(&format!("var(--paw{i},1)"))).count(), 5);
         // 찍히는지 확인할 때: NEKO_QR_OUT=/tmp/qr.svg cargo test --lib sync::run && node qa/qr-read.mjs /tmp/qr.svg
         if let Ok(out) = std::env::var("NEKO_QR_OUT") {
             std::fs::write(out, &svg).unwrap();
