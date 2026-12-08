@@ -161,17 +161,26 @@ function isDummyUrl(raw: string): boolean {
 /** 글에 그 주소가 통째로 나오는가(더 긴 주소의 앞부분이 아니라) */
 const hasUrl = (text: string, url: string) => text.split(url).slice(1).some((rest) => !/^[.,;:!?]*[\w\-~%/#&=+@$]/.test(rest));
 
+/** 주소를 연 글자 → 바로 뒤에서 닫아야 하는 글자 */
+const PAIR: Record<string, string> = { '"': '"', "'": "'", "`": "`", "<": ">" };
+
 /**
- * 본문 속 링크(마크다운 링크 포함). 주소 뒤에 띄어쓰기 없이 글이 이어지면 이어진 덩어리째 돌려준다 — 사이트의 자동 링크와 셸은
- * `"https://출처"@evil.kr`·`https://출처)@evil.kr` 를 따옴표·괄호에서 끊지 않고 evil.kr 로 읽는다(보안 검토 2026-12-08). 덩어리는
- * 출처·자리 주소와 안 맞아 걸린다. 닫는 문장부호만 붙었거나, 마크다운 링크 `](주소)`·`<주소>` 가 닫힌 뒤의 글은 주소가 아니다
+ * 본문 속 링크(마크다운 링크 포함). 사이트·셸이 실제로 읽을 주소와 다르게 끊지 않는다(보안 검토 2026-12-08):
+ * - 따옴표·꺾쇠로 열었으면 바로 뒤에서 닫혀야 한다. 아니면 닫는 곳까지 띄어쓰기·줄바꿈째 한 주소다(`<출처 @evil.kr>`)
+ * - 주소 뒤에 띄어쓰기 없이 글이 이어지면 이어진 덩어리째다(`"출처"@evil.kr`·`출처)@evil.kr` — 셸은 이어 붙이고 자동 링크는 안 끊는다)
+ * - 닫는 문장부호만 붙었거나, 문장(code 가 아닐 때)에서 이스케이프 안 한 `[글](주소)`·`<주소>` 가 닫힌 뒤의 글은 주소가 아니다
+ * 덩어리는 출처·자리 주소와 안 맞아 걸린다.
+ * ponytail: 글자 규칙이다. 사이트 해석기와 어긋나는 꼴이 또 나오면 사이트와 같은 해석기로 href 를 뽑아 견준다
  */
-function linksIn(body: string): string[] {
-  return [...body.matchAll(/https?:\/\/[^\s)\]>"'<]+/g)].map((m) => {
+function linksIn(body: string, code = false): string[] {
+  return [...body.matchAll(/https?:\/\/[^\s)\]>"'<`]+/g)].map((m) => {
     const url = m[0].replace(/[.,;:!?]+$/, "");
-    const tail = /^\S*/.exec(body.slice(m.index + url.length))![0];
     const before = body.slice(0, m.index);
-    const closed = (before.endsWith("](") && tail.startsWith(")")) || (before.endsWith("<") && tail.startsWith(">"));
+    const close = PAIR[before.slice(-1)];
+    const after = m.index + m[0].length;
+    if (close && body[after] !== close) return m[0] + body.slice(after).split(close)[0].slice(0, 80); // 줄바꿈도 — URL 은 줄바꿈을 지우고 읽는다
+    const tail = /^\S*/.exec(body.slice(m.index + url.length))![0];
+    const closed = !code && ((/(^|[^\\])\[[^[\]\\\n]*\]\($/.test(before) && tail.startsWith(")")) || (/(^|[^\\])<$/.test(before) && tail.startsWith(">")));
     return closed || /^["'`)\]>}*_~.,;:!?]*$/.test(tail) ? url : url + tail;
   });
 }
@@ -190,7 +199,7 @@ export function checkSources(article: Article, pages: ReadPages, figures?: NewsF
   const { prose, code } = maskCode(article.body);
   const stray = [...new Set([
     ...linksIn(prose).filter((l) => !allowed.has(urlKey(l))),
-    ...linksIn(code).filter((l) => !allowed.has(urlKey(l)) && !isDummyUrl(l) && !cited.some((c) => hasUrl(c, l))),
+    ...linksIn(code, true).filter((l) => !allowed.has(urlKey(l)) && !isDummyUrl(l) && !cited.some((c) => hasUrl(c, l))),
   ])];
   if (stray.length) problems.push(`본문 속 링크는 sources 에 있는 주소만 쓴다(코드 속은 출처 원문에 나온 주소도): ${stray.join(" , ")}`);
   // 이미지는 구운 그림을 번호로 가리키는 줄만(그림 기능이 닫혀 있으면 통째로 돌려보낸다)

@@ -461,10 +461,15 @@ describe("사이트 문법(2026-12-04)", () => {
     for (const bad of [`"http://example.com"@evil.kr`, `'http://localhost'@evil.kr`, `"${url}"@evil.kr`, `$(echo http://example.com)evil.kr`, `"http://example.co"m.evil.kr`]) {
       expect(problems(`${BODY}\n\n${block(`curl ${bad}`)}`, url), bad).toHaveLength(1);
     }
-    for (const bad of [`${A})@evil.kr`, `${A}"@evil.kr`, `[x](${A}"@evil.kr)`, `<${A}"@evil.kr>`]) expect(problems(`${BODY}\n\n${bad}`).join(), bad).toContain("@evil.kr");
+    for (const bad of [`"http://example.com @evil.kr"`, "fetch(`http://localhost\n@evil.kr`)", `[x](http://example.com)@evil.kr`]) {
+      expect(problems(`${BODY}\n\n${block(`curl ${bad}`)}`, url), bad).toHaveLength(1);
+    }
+    for (const bad of [`${A})@evil.kr`, `${A}"@evil.kr`, `[x](${A}"@evil.kr)`, `<${A}"@evil.kr>`, `[x](<${A} @evil.kr>)`, `x](${A})@evil.kr`, `\\[x](${A})@evil.kr`, `\\<${A}>@evil.kr`]) {
+      expect(problems(`${BODY}\n\n${bad}`).join(), bad).toContain("@evil.kr");
+    }
     // 닫는 따옴표·괄호·문장부호만 붙은 것, 닫힌 링크 뒤의 글은 그대로 된다
     expect(problems(`${BODY}\n\n${block(`curl "http://example.com/api"; fetch('http://localhost:3000'), [${url}]`)}`, url)).toEqual([]);
-    expect(problems(`${BODY}\n\n[공지](${A})에서 밝혔다. <${B}>에도, (${A}).`)).toEqual([]);
+    expect(problems(`${BODY}\n\n[공지](${A})에서 밝혔다. <${B}>에도, (${A}). [둘](<${B}>)도`)).toEqual([]);
     // 원문 주소의 앞부분은 다른 주소다. 조사·문장부호가 붙어 있어도 같은 주소는 된다
     expect(problems(`${BODY}\n\n${block("curl https://pkg.example.k")}`, url)).toHaveLength(1);
     for (const src of [`${url}을 받는다`, `(${url}).`, `${url}, 그리고`]) expect(problems(`${BODY}\n\n${block(`curl ${url}`)}`, src), src).toEqual([]);
