@@ -166,7 +166,8 @@ export const CAPTURE_GONE = "[가계부 캡쳐 — 읽고 지움]";
 
 /**
  * 가계부에 적은 캡쳐: 그 사용자 말의 그림을 한 줄로 바꾼다 — 화면, 다음 차례부터 모델에 다시 실리는 대화 기록, 이 기기 DB.
- * 그림이 없으면 그대로. 동기화 서버는 말을 덧붙기만 받아 다른 기기·서버에 이미 간 칸은 그대로다(문서 §4)
+ * 그림이 없으면 그대로. 고친 칸은 더 새 시각으로 다시 올라가 서버가 고침을 받으면(29b5180) 다른 기기 칸도 바뀐다 — 옛 서버면
+ * 그대로다(문서 §4). 그 시각이 곧 다시 열 때의 순서라, 이 요청에서 다른 말이 저장된 뒤(끼어들기)에는 부르지 않는다
  */
 export async function forgetCapture(sessionId: string, msgId: string): Promise<void> {
   const m = useMessageStore.getState().get(sessionId).find((x) => x.id === msgId);
@@ -795,6 +796,9 @@ export function useAgentPool() {
       let thinkingBuffer = "";
       // done·error 에서 저장했는가. 아니면(중단) 루프가 끝난 뒤 그때까지의 것이라도 남긴다.
       let saved = false;
+      // 이 요청에서 질문 뒤에 다른 말(끼어들기로 닫은 답 칸·끼어든 말)을 저장했는가. 그 뒤엔 질문 칸을 고치지 않는다 — 고친 때로 순서가 옮는다
+      // ponytail: 그때는 캡쳐 그림이 남는다(드물다). 잦으면 순서를 만든 때로 매기는 쪽(동기화)을 바꾼다
+      let savedAfterAsk = false;
 
       // 글자·생각 토큰은 버퍼에만 쌓고 화면은 STREAM_FLUSH_MS 에 한 번 고친다. 토큰마다 고치면 답이 길수록
       // 마크다운을 매번 처음부터 다시 그려 CPU 를 크게 먹는다(docs/neko-perf.md §3-3). 다른 사건이 오거나
@@ -844,7 +848,7 @@ export function useAgentPool() {
           case "step_done":
             finalSteps = [...finalSteps, event.step];
             // 캡쳐에서 읽은 줄이 가계부에 들어갔으면 그 그림을 대화에서 한 줄로(docs/neko-ledger.md §11 의 9)
-            if (event.step.tool === "ledger.add" && captureStored(event.step.result)) void forgetCapture(sessionId, userMsg.id);
+            if (event.step.tool === "ledger.add" && !savedAfterAsk && captureStored(event.step.result)) void forgetCapture(sessionId, userMsg.id);
             if (event.step.tool !== "user.ask") signal(sessionId, { type: "tool_end", tool: event.step.tool });
             // 툴을 불렀으니 이번 턴 텍스트는 답이 아니라 중얼거림이다. 아코디언에
             // step.thought 로 이미 보인다. 안 비우면 턴마다 버블에 쌓인다.
@@ -923,6 +927,7 @@ export function useAgentPool() {
               );
             }
             chain.then(relistSessions).catch(() => {});
+            if (keepClosed || interjected.length) savedAfterAsk = true;
 
             stepOffset = event.stepCount;
             finalSteps = [];
