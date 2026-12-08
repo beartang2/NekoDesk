@@ -53,7 +53,7 @@ import { CommandPalette, type Command } from "./components/CommandPalette";
 import { useDrawingGame } from "./hooks/useDrawingGame";
 import { useWordChainGame, type WordChainResult } from "./hooks/useWordChainGame";
 import { OFFER_TTL_MS, parseOffer, pendingOffer, repliesTo, type WordchainOffer } from "./lib/wordchainOffer";
-import { useAgentPool, makeInitialMessages, modelSwitches, contextTokensOf, parseMeta, serializeMeta, splitAttachmentSection, WALK_LOG, type QueuedMessage } from "./hooks/useAgentLoop";
+import { useAgentPool, makeInitialMessages, modelSwitches, contextTokensOf, parseMeta, serializeMeta, splitAttachmentSection, summaryText, WALK_LOG, type QueuedMessage } from "./hooks/useAgentLoop";
 import { useMessageStore } from "./stores/messageStore";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { UpdatePrompt } from "./components/Update";
@@ -1697,9 +1697,10 @@ export default function App() {
     setIsCompacting(true);
     neko.setFeeding(true); // 네코: 요약이 끝날 때까지 간식을 먹는다
     try {
+      // 도구를 쓴 답은 무엇을 했고 무엇이 실패했는지 한 줄을 붙여 요약에 넘긴다 — 글만 넘기면 "올릴게" 뒤에 실패한 것이 요약에서 사라진다
       const llmMessages: LlmMessage[] = msgs.map((m) => ({
         role: m.role as "user" | "assistant",
-        content: m.content,
+        content: summaryText(m),
       }));
 
       const previousSummary = compactSummaries[activeId] || undefined;

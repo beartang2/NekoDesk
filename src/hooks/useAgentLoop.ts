@@ -572,10 +572,22 @@ function pastClip(summary: string): string {
 function withToolsNote(text: string, m: ChatMessage): string {
   if (m.role !== "assistant" || !m.steps?.length) return text;
   const ok = new Map<string, boolean>();
-  for (const s of m.steps) ok.set(s.tool, (ok.get(s.tool) ?? false) || s.status !== "error");
+  // 끝나지 않은 스텝(실행 중)은 한 것으로 치지 않는다
+  for (const s of m.steps) ok.set(s.tool, (ok.get(s.tool) ?? false) || s.status === "done");
   const note = `(도구 사용: ${[...ok].map(([tool, done]) => (done ? tool : `${tool} 실패`)).join(", ")})`;
   return text ? `${text}\n\n${note}` : note;
 }
+
+/** 도구 기록 없이 글만 넘기는 요약(밥 주기)에 줄 글: 말풍선 글 + 도구 메모(무엇을 썼고 무엇이 실패했는지) */
+export const summaryText = (m: ChatMessage): string => withToolsNote(m.content, m);
+
+/** 멈춘 뒤에 끝난 스텝: 멈춤이 확인 창을 닫아 생긴 거부는 '멈춤'으로 적는다(실행하지 않았다). 실제로 돈 도구의 결과는 그대로 */
+export function stoppedStep<E extends { type: "step_done" | "step_error"; step: AgentStep }>(event: E): E {
+  if (event.type !== "step_error" || event.step.errorMessage !== CANCEL_MESSAGE) return event;
+  return { ...event, step: { ...event.step, errorMessage: STOPPED_MESSAGE, summary: STOPPED_MESSAGE } };
+}
+/** 멈춰서 실행하지 않은 호출의 결과 글(다음 요청에 실린다) */
+export const STOPPED_MESSAGE = "실행하지 않았다(확인을 기다리는 사이 사용자가 멈췄다)";
 
 /**
  * Per-session agent pool — enables parallel processing across sessions.
@@ -1000,7 +1012,13 @@ export function useAgentPool() {
       // 이 실행이 아직 현재 것일 때만(그새 새 요청이 시작됐으면 그쪽 것이다)
       try {
         for await (const event of generator) {
-          if (controller.signal.aborted) break;
+          if (controller.signal.aborted) {
+            // 멈춘 뒤에 끝난 스텝도 기록에 남긴다. 확인 창이 떠 있을 때 멈추면 루프는 그 호출을 '거부'로 끝내고, 보내는 중이던 도구는
+            // 끝까지 돈다 — 이걸 버리면 그 직전의 글("이제 올릴게")만 답으로 남아, 다음 요청에서 모델이 올린 줄로 알았다
+            // (2026-12-08 — 안 올린 기사를 "이미 올렸다"고 했다). 멈춤 때문에 거부된 것은 거부가 아니라 멈춤으로 적는다
+            if (event.type === "step_done" || event.type === "step_error") handleEvent(stoppedStep(event));
+            break;
+          }
           handleEvent(event);
         }
       } finally {
