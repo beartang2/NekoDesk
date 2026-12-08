@@ -78,11 +78,12 @@ export const TALL_DOCK_K = 0.7;
 const tallK = (at, g) => (at === "dock" && g.floorY > TALL_DOCK_Y ? TALL_DOCK_K : 1);
 /**
  * 그릴 배율 k = 크기(소·중·대) × 사용자 배율(× 높은 거실 70%), 그 자리 상한(높이)까지. capped = 상한에 걸렸나(저장값은 그대로).
- * 마당의 액자(frame)는 고양이 크기를 따라가지 않는다(사용자: 마당은 화면 크기가 고정이니 고양이 크기에 비율 맞출 필요 없다) — 배율 1 의
- * 크기로 잰 k 를 지금 S 로 나눠, 그릴 때(decorDims 가 S 를 곱한다) 고양이 크기와 상관없이 같은 크기가 된다. 크기는 물건별 배율로만 바뀐다
+ * 마당(screen)의 물건은 고양이 크기를 따라가지 않는다(사용자: 마당은 화면 크기가 고정이니 고양이 크기에 비율 맞출 필요 없다 — 액자부터,
+ * 다른 물건도 같게) — 배율 1 의 크기로 잰 k 를 지금 S 로 나눠, 그릴 때(decorDims 가 S 를 곱한다) 고양이 크기와 상관없이 같은 크기가 된다.
+ * 크기는 물건별 배율로만 바뀐다. 방·거실은 방 높이에 맞춰 고양이 크기가 정해지는 구조라 그대로 따라간다
  */
-export function decorK(shape, size, scale, at, g, frame = false) {
-  if (frame && at === "screen" && g.S !== 1) {
+export function decorK(shape, size, scale, at, g) {
+  if (at === "screen" && g.S !== 1) {
     const r = decorK(shape, size, scale, at, { ...g, S: 1 });
     return { k: r.k / Math.max(1e-6, g.S), capped: r.capped };
   }
@@ -279,7 +280,7 @@ export function paintDecor(g, shape, L, geom, o = {}) {
  *  drag = { id, x, bottom }: 끄는 물건은 그 자리(clampDrag 로 묶은 값)에 들어 올린 모양으로 */
 function layoutAll(items, geom, drag) {
   return byPlaced(items).filter((d) => d && d.id != null && Number.isFinite(d.u)).map((d) => {
-    const shape = validateShape(d.shape), dims = decorDims(shape, decorK(shape, d.size, d.scale, d.at, geom, !!d.frame).k, geom.S), id = String(d.id);
+    const shape = validateShape(d.shape), dims = decorDims(shape, decorK(shape, d.size, d.scale, d.at, geom).k, geom.S), id = String(d.id);
     if (drag && String(drag.id) === id) {
       const [x, bottom] = clampDrag(dims.h, geom, drag.x, drag.bottom);
       // 던져 날아가거나 굴러가는 중(fly)은 들어 올린 모양 없이 돈다(rot). 든 것은 아직 안 걸렸다 — 압정은 걸린 뒤에(링이 다 찬 뒤)

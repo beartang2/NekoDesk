@@ -2584,7 +2584,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   // 마당 선물은 화면 바닥 기준(창 윗변에 올라앉아도). tops = 물건을 얹는 가구 윗면(탁자, layoutFurniture 가 만든다)
   const geomNow = () => ({ W, floorY: BASE_Y, S, tops: HOLD_TOPS });
   /** 그릴 배율 = 크기 × 사용자 배율, 그 자리 상한까지(무대 크기에 달려 크기가 바뀌면 다시 잰다) */
-  function refreshDecorK() { const g = geomNow(); for (const d of decor) d.k = DD.decorK(d.shape, d.size, d.scale, d.at, g, !!d.frame).k; }
+  function refreshDecorK() { const g = geomNow(); for (const d of decor) d.k = DD.decorK(d.shape, d.size, d.scale, d.at, g).k; }
   const decorDims = (shape, k = 1) => DD.decorDims(shape, k, S);
   const decorM = () => DD.decorM(S);
   const wallSpan = (h) => DD.wallSpan(h, geomNow());

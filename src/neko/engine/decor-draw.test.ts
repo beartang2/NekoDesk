@@ -340,12 +340,12 @@ describe("마당 액자(사용자 2026-12-08)", () => {
   const view = (scale: number) => ({ W: 1000, floorY: 560, scale });
   const frame = (id: string, u: number, t?: number): DecorItem => ({ id, shape: art, size: "small", surface: "wall", u, v: 0.5, at: "screen", frame: true, ...(t ? { t } : {}) });
 
-  it("크기: 마당의 액자는 고양이 크기(배율)를 안 따라가고 물건별 배율로만 바뀐다. 다른 물건·방의 액자는 지금처럼 따라간다", () => {
+  it("크기: 마당의 물건(액자도 다른 것도)은 고양이 크기(배율)를 안 따라가고 물건별 배율로만 바뀐다. 방의 액자는 지금처럼 따라간다", () => {
     const h = (it: DecorItem, scale: number) => decorBoxes([it], view(scale))[0].h;
     expect(h(frame("a", 0.5), 0.6)).toBeCloseTo(h(frame("a", 0.5), 1.3), 5);
     expect(h({ ...frame("a", 0.5), scale: 2 }, 1.3)).toBeCloseTo(2 * h(frame("a", 0.5), 0.6), 5);
     const toy: DecorItem = { id: "b", shape: art, size: "small", surface: "floor", u: 0.5, at: "screen" };
-    expect(h(toy, 1.3)).toBeGreaterThan(h(toy, 0.6) * 1.5);
+    expect(h(toy, 1.3)).toBeCloseTo(h(toy, 0.6), 5);
     const roomFrame: DecorItem = { ...frame("c", 0.5), at: "sidebar" };
     expect(h(roomFrame, 1.3)).toBeGreaterThan(h(roomFrame, 0.6) * 1.5);
   });

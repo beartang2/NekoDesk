@@ -28,7 +28,7 @@ export const CAT_H: number;
 /** 자리별 물건 높이 상한(px): 방 0.8×floorY, 거실 floorY, 마당 고양이 키 3배. 장소를 모르면 Infinity */
 export function capPx(at: "sidebar" | "dock" | "screen" | undefined, g: { floorY: number; S: number }): number;
 /** 그릴 배율 = 크기 × 사용자 배율, 그 자리 상한까지. capped = 상한에 걸림 */
-export function decorK(shape: GiftShape, size: unknown, scale: unknown, at: "sidebar" | "dock" | "screen" | undefined, g: { floorY: number; S: number }, frame?: boolean): { k: number; capped: boolean };
+export function decorK(shape: GiftShape, size: unknown, scale: unknown, at: "sidebar" | "dock" | "screen" | undefined, g: { floorY: number; S: number }): { k: number; capped: boolean };
 export function decorDims(shape: GiftShape, k: number, S: number): DecorBox;
 export function decorM(S: number): number;
 /** 가구 칸 수: 방 2·거실 4(마당은 없다) */
