@@ -1,9 +1,33 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { ChevronRight } from "lucide-react";
+import { Switch } from "./ui";
 import { IS_PHONE } from "../lib/platform";
 import { appleCalApi, loadAppleCalSettings, loadAppleTarget, saveAppleCalSettings, saveAppleTarget, type AppleAccess, type AppleCalendar } from "../lib/appleCal";
 import { loadAppleRemSettings, saveAppleRemSettings } from "../lib/appleReminders";
 import { movableCount, movedInfo, moveToApple, NEKO_CAL, undoMove, type MoveKind } from "../lib/appleMove";
+import "./AppleCalendarSection.css";
+
+/** 계정별 펼침(이 기기에만). 사용자가 접거나 편 계정만 든다 — 없는 계정은 고른 목록이 있을 때만 펼친다 */
+const OPEN_KEY = "nekodesk_apple_open";
+function loadOpen(): Record<string, boolean> {
+  try {
+    const v = JSON.parse(localStorage.getItem(OPEN_KEY) ?? "{}") as unknown;
+    return v && typeof v === "object" ? (v as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** 색으로 채운 칩 위의 글자색: 밝은 색엔 어두운 글자, 어두운 색엔 흰 글자(둘 중 대비가 큰 쪽). 색을 못 읽으면 CSS 기본(강조색 칩) */
+export function chipInk(hex: string): string | undefined {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return undefined;
+  const n = parseInt(m[1], 16);
+  const lin = (v: number) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+  const light = 0.2126 * lin(n >> 16) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+  return light > 0.179 ? "#111" : "#fff";
+}
 
 /**
  * 설정 › 연동 › 애플 캘린더·미리 알림(docs/neko-apple-calendar.md §2). 켜면 그때 처음 권한을 묻고, 고른 캘린더·목록만 화면·네코에게 간다.
@@ -35,7 +59,7 @@ export function AppleCalendarSection() {
   );
 }
 
-/** 연결 스위치 하나 + (허용했으면) 계정별 캘린더·목록 고르기 + 새로 넣을 곳 + 안내 한 줄 */
+/** 연결 스위치 하나 + (허용했으면) 계정별로 접고 펴는 캘린더·목록 색 칩 + 새로 넣을 곳 + 안내 한 줄 */
 function Linker({ reminders, title, targetLabel, note, load, save }: {
   reminders: boolean;
   title: string;
@@ -51,6 +75,23 @@ function Linker({ reminders, title, targetLabel, note, load, save }: {
   const [busy, setBusy] = useState(false);
   /** 네코가 새로 넣을 곳(비면 시스템 기본) */
   const [target, setTarget] = useState("");
+  /** 계정 이름 → 펼쳤는가 */
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const foldKey = (account: string) => `${reminders ? "rem" : "cal"}:${account}`;
+
+  /** 목록이 오면 펼침을 정한다: 이 기기에 적어 둔 것, 없으면 고른 목록이 있는 계정만. 그 뒤로는 고르고 빼도 저절로 안 접힌다 */
+  function arrive(list: AppleCalendar[], picked: string[]) {
+    const stored = loadOpen();
+    setCals(list);
+    setOpen(Object.fromEntries([...new Set(list.map((c) => c.account))].map((a) =>
+      [a, stored[foldKey(a)] ?? list.some((c) => c.account === a && picked.includes(c.id))])));
+  }
+
+  function fold(account: string) {
+    const next = !open[account];
+    setOpen({ ...open, [account]: next });
+    localStorage.setItem(OPEN_KEY, JSON.stringify({ ...loadOpen(), [foldKey(account)]: next }));
+  }
 
   useEffect(() => {
     void (async () => {
@@ -60,11 +101,12 @@ function Linker({ reminders, title, targetLabel, note, load, save }: {
       setTarget(s.target ?? "");
       const a = await appleCalApi.status(reminders).catch(() => null);
       setAccess(a);
-      if (s.on && a === "full") setCals(await appleCalApi.calendars(reminders).catch(() => []));
+      if (s.on && a === "full") arrive(await appleCalApi.calendars(reminders).catch(() => []), s.ids);
     })();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function toggle(next: boolean) {
+    if (busy) return;
     setBusy(true);
     try {
       if (!next) {
@@ -75,7 +117,7 @@ function Linker({ reminders, title, targetLabel, note, load, save }: {
       const a = await appleCalApi.request(reminders).catch(() => null);
       setAccess(a);
       if (a !== "full") return;
-      setCals(await appleCalApi.calendars(reminders).catch(() => []));
+      arrive(await appleCalApi.calendars(reminders).catch(() => []), ids);
       setOn(true);
       await save(true, ids);
     } finally {
@@ -97,11 +139,10 @@ function Linker({ reminders, title, targetLabel, note, load, save }: {
 
   return (
     <section className="settings-section">
-      <h3 className="settings-section__title">{title}</h3>
-      <label className="settings-section__desc">
-        <input type="checkbox" checked={on} disabled={busy} onChange={(e) => void toggle(e.target.checked)} />
-        {" "}연결
-      </label>
+      <div className="settings-section__header">
+        <h3 className="settings-section__title">{title}</h3>
+        <Switch checked={on} onChange={(v) => void toggle(v)} label={`${title} 연결`} />
+      </div>
       {blocked && (
         <div className="settings-row">
           <span className="settings-section__desc">시스템 설정에서 접근을 허용해 주세요.</span>
@@ -116,17 +157,42 @@ function Linker({ reminders, title, targetLabel, note, load, save }: {
       )}
       {on && access === "full" && (
         <>
-          {accounts.map((account) => (
-            <div key={account}>
-              {account && <p className="settings-section__desc">{account}</p>}
-              {cals.filter((c) => c.account === account).map((c) => (
-                <label key={c.id} className="settings-section__desc" style={{ display: "block" }}>
-                  <input type="checkbox" checked={ids.includes(c.id)} onChange={(e) => pick(c.id, e.target.checked)} />
-                  {" "}<span aria-hidden style={{ color: c.color || undefined }}>●</span> {c.title}
-                </label>
-              ))}
-            </div>
-          ))}
+          {accounts.map((account) => {
+            const list = cals.filter((c) => c.account === account);
+            // 계정 이름이 없는 묶음은 머리줄 없이 늘 편다
+            const shown = !account || open[account];
+            return (
+              <div key={account} className="apple-acct">
+                {account && (
+                  <button type="button" className="apple-acct__head" aria-expanded={shown} onClick={() => fold(account)}>
+                    <ChevronRight size={12} aria-hidden />
+                    <span className="apple-acct__name">{account}</span>
+                    <span className="apple-acct__count">{list.filter((c) => ids.includes(c.id)).length}/{list.length}</span>
+                  </button>
+                )}
+                {shown && (
+                  <div className="apple-chips">
+                    {list.map((c) => {
+                      const picked = ids.includes(c.id);
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          className="apple-chip"
+                          aria-pressed={picked}
+                          title={c.title}
+                          style={{ "--chip": c.color || undefined, "--chip-ink": chipInk(c.color) } as CSSProperties}
+                          onClick={() => pick(c.id, !picked)}
+                        >
+                          <span>{c.title}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
           {targets.length > 0 && (
             <div className="settings-row">
               <span className="settings-section__desc">{targetLabel}</span>
