@@ -23,7 +23,7 @@
   padding: 0 4px 0 16px;
 }
 .phone-panel__title { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 600; }
-/* 머리의 뒤로(일기를 읽다가 날짜 목록으로, 선물함에서 메뉴로): 닫기와 같은 손가락 크기, 제목 왼쪽 */
+/* 머리의 뒤로(모든 장 — 일기를 읽다가 날짜 목록으로, 그 밖엔 연 곳으로): 닫기와 같은 손가락 크기, 제목 왼쪽 */
 .phone-panel__back {
   width: 44px;
   height: 44px;
