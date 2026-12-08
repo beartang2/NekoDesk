@@ -8,6 +8,8 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async (cmd: string) => (c
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}), emit: vi.fn(async () => {}), emitTo: vi.fn(async () => {}) }));
 
 import { DiaryPage, dayLabel, headline, tapeOf, tiltOf, useDiaryPage } from "./DiaryPage";
+// @ts-expect-error node 타입은 앱 tsconfig 에 없다(글꼴 파일·CSS 를 읽어 본다)
+import { readFileSync } from "node:fs";
 import { appEvents } from "../lib/events";
 
 const page = (day: string, title: string, text = `${day} 의 글\n둘째 줄`) => JSON.stringify({ day, title, text, at: `${day}T13:00:00Z` });
@@ -112,5 +114,18 @@ describe("일기 페이지", () => {
     fireEvent.click(screen.getByRole("button", { name: /둘째/ }));
     view.unmount();
     expect(useDiaryPage.getState().day).toBeNull();
+  });
+});
+
+describe("일기 손글씨 글꼴", () => {
+  it("글꼴 파일(woff2)과 라이선스가 앱에 같이 묶이고, 일기 종이에만 쓰며 쓸 때 불린다(swap)", () => {
+    const font = readFileSync("public/fonts/GamjaFlower-Regular.woff2");
+    expect(font.subarray(0, 4).toString("latin1")).toBe("wOF2");
+    expect(font.length).toBeLessThan(1_000_000); // 앱 크기가 느는 만큼(약 0.9MB)
+    expect(readFileSync("public/fonts/GamjaFlower-OFL.txt", "utf8")).toContain("SIL Open Font License, Version 1.1");
+    const css = readFileSync("src/neko/DiaryPage.css", "utf8");
+    expect(css).toContain('url("/fonts/GamjaFlower-Regular.woff2")');
+    expect(css).toMatch(/font-display:\s*swap/);
+    expect(css.match(/"Neko Diary"/g)).toHaveLength(2); // 정의 한 번 + 일기 종이 한 곳
   });
 });
