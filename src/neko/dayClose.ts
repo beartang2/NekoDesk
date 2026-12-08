@@ -1,28 +1,25 @@
-import { conversationApi, settingsApi } from "../api/tauri";
-import { dayStart, DAY_START_HOUR, localYmd, writeDayClose } from "../agent/day-close";
-import { serializeMeta, type ChatMessage } from "../hooks/useAgentLoop";
+import { settingsApi } from "../api/tauri";
+import { dayStart, DAY_START_HOUR, localYmd, writeDiary } from "../agent/day-close";
+import { appEvents } from "../lib/events";
 import { notifyIfAway } from "../lib/notify";
-import { clock } from "../lib/time";
 import { budgetBlockReason } from "../stores/claudeBudget";
 import { useMessageStore } from "../stores/messageStore";
-import { relistSessions, useSessionStore } from "../stores/sessionStore";
 import { isClaudeActive, nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { nekoWrites, useNekoApp } from "./director/stores";
+import { saveDiary, type DiaryPage } from "./nekoDiary";
 import { leaderUsedAt } from "./presence";
 
 /**
- * 하루 마무리 정리의 때와 붙이는 곳(docs/neko-day-close.md §3·§4). 매분 한 번 본다: 설정한 시각(기본 20:00)이 지났고 그날(새벽 4시
- * 경계) 아직 안 했으면 지금 대화에 앱 기록 한 칸으로 붙이고, 창을 안 보고 있으면 고정 문장 알림을 띄운다. 맥·폰 합쳐 하루 한 번 —
+ * 네코 일기의 때(docs/neko-day-close.md §3·§4). 매분 한 번 본다: 설정한 시각(기본 20:00)이 지났고 그날(새벽 4시 경계) 아직 안 썼으면
+ * 일기 한 쪽을 써 일기장에 적고(대화엔 안 붙는다), 말풍선으로 한마디, 창을 안 보고 있으면 고정 문장 알림. 맥·폰 합쳐 하루 한 번 —
  * 맞추는 설정 키 day_close_done 에 그날을 부르기 전에 적고, 다른 기기가 앞이면(최근 1시간 안에 쓰임) 그 기기에 맡긴다.
  */
 
-/** 맞추는 설정 키(마이그레이션 21): 켬·시각 / 그날 했다 */
+/** 맞추는 설정 키(마이그레이션 21): 켬·시각 / 그날 썼다 */
 export const SETTING_KEY = "day_close";
 export const DONE_KEY = "day_close_done";
-/** 대화 칸 이름(앱 기록 — 모델에게만 출처가 붙는다) */
-export const DAY_CLOSE_LOG = "하루 마무리";
-/** 알림 본문 — 잠금 화면에 보일 수 있어 정리 내용·대화·일정 제목을 싣지 않는다 */
-export const NOTICE = "오늘 하루를 정리해 뒀어";
+/** 알림 본문 — 잠금 화면에 보일 수 있어 일기 내용을 싣지 않는다 */
+export const NOTICE = "오늘 일기를 썼어";
 
 export interface DayCloseSetting { on: boolean; at: string }
 export const DEFAULT_SETTING: DayCloseSetting = { on: true, at: "20:00" };
@@ -37,7 +34,7 @@ const LEADER_STALE_MS = 3_600_000;
 /** 켠 뒤 첫 확인 — 다른 기기가 한 것(day_close_done)을 먼저 받게 */
 const FIRST_CHECK_MS = 120_000;
 const TICK_MS = 60_000;
-/** 사용자 쪽 재료가 비었던 날 다시 보는 간격 */
+/** 쓸 거리가 없던 날 다시 보는 간격 */
 const EMPTY_RETRY_MS = 10 * 60_000;
 
 export function parseSetting(raw: string | null): DayCloseSetting {
@@ -96,8 +93,8 @@ const running = () => Object.values(useMessageStore.getState().messages).some((l
 let busy = false;
 let emptyUntil = 0;
 
-/** 한 번 본다(매분). 하면 붙인 글을, 안 하면 null */
-export async function checkDayClose(now = new Date()): Promise<string | null> {
+/** 한 번 본다(매분). 쓰면 그 쪽을, 안 하면 null */
+export async function checkDayClose(now = new Date()): Promise<DiaryPage | null> {
   if (busy || now.getTime() < emptyUntil) return null;
   const [setting, done] = await Promise.all([loadDayClose(), settingsApi.get(DONE_KEY).catch(() => null)]);
   const go = decide({
@@ -108,18 +105,16 @@ export async function checkDayClose(now = new Date()): Promise<string | null> {
   busy = true;
   try {
     const day = localYmd(dayStart(now));
-    const sid = useSessionStore.getState().activeId;
-    // 부르기 전에 적는다 — 실패해도 그날은 다시 안 한다(같은 실패로 비용을 거듭 쓰지 않게). 사용자 쪽이 비었으면 안 적고 나중에 다시 본다
-    const text = await nekoWrites(writeDayClose(now, undefined, async () => { await settingsApi.set(DONE_KEY, day); }));
-    if (text === null) {
+    // 부르기 전에 적는다 — 실패해도 그날은 다시 안 한다(같은 실패로 비용을 거듭 쓰지 않게). 쓸 거리가 없으면 안 적고 나중에 다시 본다
+    const out = await nekoWrites(writeDiary(now, undefined, async () => { await settingsApi.set(DONE_KEY, day); }));
+    if (out === null) {
       emptyUntil = now.getTime() + EMPTY_RETRY_MS;
       return null;
     }
-    const msg: ChatMessage = { id: crypto.randomUUID(), role: "assistant", content: text, time: clock(), steps: [], isStreaming: false, byApp: DAY_CLOSE_LOG };
-    useMessageStore.getState().patch(sid, (prev) => [...prev, msg]);
-    void conversationApi.save(sid, "assistant", text, undefined, serializeMeta({ byApp: DAY_CLOSE_LOG })).then(relistSessions).catch(() => {});
+    await saveDiary(out.page);
+    if (out.say) appEvents.emit("nekoSays", out.say);
     void notifyIfAway(nekoNameOf(useSettingsStore.getState()), NOTICE);
-    return text;
+    return out.page;
   } catch {
     return null;
   } finally {

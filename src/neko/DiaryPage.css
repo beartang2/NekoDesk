@@ -1,0 +1,162 @@
+/* '{이름} 일기' 페이지(DiaryPage): 날짜 목록 → 한 쪽 읽기. 설정 장(420px)·폰 한 장 안에서 글은 줄을 바꾸고 가로로 안 넘친다 */
+.diary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* 날짜와 쪽 넘기기 한 줄(산책 기록과 같은 자리). 좁으면 쪽 넘기기가 아랫줄로 */
+.diary__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  min-height: 28px;
+}
+.diary__head .pager {
+  position: static;
+  margin: 0;
+  padding: 0;
+  background: none;
+}
+.diary__day { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.diary__list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.diary__row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: none;
+  border-radius: var(--r-md);
+  background: var(--layer-hover);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.diary__row:hover { background: var(--layer-active); }
+/* 목록의 한 줄: 제목(없으면 글의 첫 줄) — 한 줄, 넘치면 … */
+.diary__line {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+/* 일기 글의 손글씨 글꼴(사용자 2026-12-08: 넣는다 — 맥·폰 둘 다 보이게 앱에 묶고, 한글·영어 둘 다 되는 것으로).
+   Gamja Flower(YoonDesign, SIL OFL 1.1 — public/fonts/GamjaFlower-OFL.txt): 한글 11,172자와 영문이 다 들어 있어 드문 글자도 다른 글꼴로
+   섞이지 않는다. 받은 곳: https://github.com/google/fonts/tree/main/ofl/gamjaflower (TTF 를 woff2 로 바꿨다, 908KB).
+   일기 종이에만 쓴다. 글꼴 파일은 이 글꼴로 그릴 글이 화면에 나올 때(일기 한 쪽을 열 때) 처음 불려 앱 시작을 무겁게 하지 않는다 —
+   불리기 전에는 평소 글꼴로 보였다가 바뀐다(swap) */
+@font-face {
+  font-family: "Neko Diary";
+  src: url("/fonts/GamjaFlower-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ── 일기장 한 쪽 ─────────────────────────────────────────────
+   줄 쳐진 종이: 줄 간격(--rule)에 글의 줄 높이를 맞춰 글이 줄 위에 앉는다. 왼쪽 여백 줄, 위에 붙인 테이프, 오른쪽 아래 발자국 도장.
+   전부 CSS 라 글자·버튼이 늘지 않는다. 색은 기본(다크)과 라이트를 따로 — 다크에서도 종이는 종이로 보이게 따뜻한 어두운 색 */
+.diary__paper {
+  --rule: 28px;
+  --paper: #2d2924;
+  --ink: #ece4d4;
+  --line: color-mix(in oklab, #f3dcae 12%, transparent);
+  --margin: color-mix(in oklab, #e98484 34%, transparent);
+  position: relative;
+  margin: 12px 2px 6px;
+  padding: calc(var(--rule) - 2px) 16px var(--rule) 34px;
+  border-radius: 6px 10px 8px 12px;
+  color: var(--ink);
+  font-family: "Neko Diary", var(--font-ui);
+  background:
+    linear-gradient(to right, transparent 24px, var(--margin) 24px, var(--margin) 25px, transparent 25px),
+    repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--rule) - 1px), var(--line) calc(var(--rule) - 1px), var(--line) var(--rule)),
+    var(--paper);
+  box-shadow: 0 1px 0 color-mix(in oklab, #000 18%, transparent), var(--shadow-card);
+}
+:root.light .diary__paper {
+  --paper: #fcf7ea;
+  --ink: #3b342b;
+  --line: color-mix(in oklab, #7a6a4a 16%, transparent);
+  --margin: color-mix(in oklab, #d86a6a 38%, transparent);
+}
+/* 날마다 조금씩 다른 기울기(아주 조금 — 글 읽기를 방해하지 않게) */
+.diary__paper[data-tilt="a"] { rotate: -0.5deg; }
+.diary__paper[data-tilt="b"] { rotate: 0.4deg; }
+.diary__paper[data-tilt="c"] { rotate: -0.2deg; }
+/* 테이프: 종이 위쪽 가운데에 비스듬히 */
+.diary__paper::before {
+  content: "";
+  position: absolute;
+  top: -9px;
+  left: 50%;
+  width: 78px;
+  height: 20px;
+  translate: -50% 0;
+  rotate: -3deg;
+  border-radius: 2px;
+  background: color-mix(in oklab, var(--tape, var(--accent)) 46%, transparent);
+  box-shadow: 0 1px 1px color-mix(in oklab, #000 12%, transparent);
+}
+.diary__paper[data-tape="a"] { --tape: var(--accent); }
+.diary__paper[data-tape="b"] { --tape: #e7b85a; }
+.diary__paper[data-tape="c"] { --tape: #7fbf9b; }
+.diary__paper[data-tape="d"] { --tape: #e58f8f; }
+.diary__paper[data-tape="b"]::before { rotate: 2deg; }
+.diary__paper[data-tape="d"]::before { rotate: 4deg; left: 42%; }
+/* 발자국 도장: 오른쪽 아래에 옅게(잉크 색). 글 위에 겹쳐도 읽히게 옅다 */
+.diary__paper::after {
+  content: "";
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  width: 38px;
+  height: 38px;
+  rotate: 14deg;
+  background: var(--ink);
+  opacity: 0.13;
+  pointer-events: none;
+  -webkit-mask: var(--paw) center / contain no-repeat;
+  mask: var(--paw) center / contain no-repeat;
+  --paw: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cellipse cx='20' cy='26' rx='9' ry='7.500'/%3E%3Cellipse cx='8' cy='17' rx='3.600' ry='4.600' transform='rotate(-18 8 17)'/%3E%3Cellipse cx='15.500' cy='10' rx='3.600' ry='4.800' transform='rotate(-6 15.500 10)'/%3E%3Cellipse cx='24.500' cy='10' rx='3.600' ry='4.800' transform='rotate(6 24.500 10)'/%3E%3Cellipse cx='32' cy='17' rx='3.600' ry='4.600' transform='rotate(18 32 17)'/%3E%3C/svg%3E");
+}
+/* 낙서: 종이 오른쪽 위에 살짝 기울여 붙이고 글이 옆으로 돌아 흐른다. 낙서가 있는 날은 발자국 도장이 없다 */
+.diary__paper { display: flow-root; }
+.diary__doodle {
+  float: right;
+  margin: 2px -4px 2px 10px;
+  rotate: 4deg;
+  line-height: 0;
+}
+.diary__paper[data-tilt="b"] .diary__doodle { rotate: -3deg; }
+.diary__paper--doodle::after { content: none; }
+
+/* 제목은 한 줄 높이에 맞춰 줄 위에, 밑에 형광펜처럼 테이프 색 한 줄 */
+.diary__title {
+  display: inline;
+  margin: 0;
+  font-size: 21px;
+  font-weight: 400; /* 손글씨 글꼴은 굵기가 하나다 — 크기와 형광펜 줄로 제목을 가른다 */
+  line-height: var(--rule);
+  color: var(--ink);
+  background: linear-gradient(to top, color-mix(in oklab, var(--tape, var(--accent)) 30%, transparent) 0 38%, transparent 38%);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.diary__title + .diary__text { margin-top: 0; }
+.diary__title::after { content: ""; display: block; }
+.diary__text { margin: 0; font-size: 18px; line-height: var(--rule); white-space: pre-wrap; color: var(--ink); }
+html.phone .diary__row { min-height: 52px; background: var(--bg-surface); box-shadow: var(--shadow-card); }
+html.phone .diary__line { font-size: 15px; }
+html.phone .diary__paper { --rule: 30px; }
+html.phone .diary__text { font-size: 19px; }
+html.phone .diary__title { font-size: 22px; }
+@media (prefers-reduced-motion: reduce) { .diary__paper { rotate: none; } }

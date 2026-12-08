@@ -16,7 +16,7 @@ vi.mock("../lib/image", () => ({ resizeImageForLlm: vi.fn(async () => "data:imag
 
 import { QuickAsk } from "./QuickAsk";
 
-const NOTE = "사진은 Claude 서버로 가. 민감한 정보는 가리고 보내.";
+const NOTE = "사진과 문서는 Claude 서버로 가. 민감한 정보는 가리고 보내.";
 const note = (c: HTMLElement) => c.querySelector(".quick__note")?.textContent ?? null;
 const captureShot = async (c: HTMLElement) => {
   fireEvent.click(c.querySelector(".quick__capture")!);

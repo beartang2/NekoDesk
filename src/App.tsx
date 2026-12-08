@@ -43,7 +43,7 @@ import { SLEEPY_MS } from "./neko/director/derive";
 import { useNekoStore } from "./neko/nekoStore";
 import { CatStatusPanel } from "./components/CatStatusPanel";
 import { RightPanel, DrawingPadCard, parseEventDate } from "./components/RightPanel";
-import { MENU_GROUPS, MenuModal, type MenuAt, type MenuGroup, type SystemTab } from "./components/MenuModal";
+import { MenuModal, useMenuGroups, type MenuAt, type MenuGroup, type SystemTab } from "./components/MenuModal";
 import { openNekoPanel } from "./neko/panel";
 import { watchImageLoads } from "./lib/imageStick";
 import { jumpToMessage, planJump, useChatJump } from "./lib/chatJump";
@@ -53,18 +53,19 @@ import { CommandPalette, type Command } from "./components/CommandPalette";
 import { useDrawingGame } from "./hooks/useDrawingGame";
 import { useWordChainGame, type WordChainResult } from "./hooks/useWordChainGame";
 import { OFFER_TTL_MS, parseOffer, pendingOffer, repliesTo, type WordchainOffer } from "./lib/wordchainOffer";
-import { useAgentPool, makeInitialMessages, modelSwitches, contextTokensOf, parseMeta, serializeMeta, splitAttachmentSection, WALK_LOG, type QueuedMessage } from "./hooks/useAgentLoop";
+import { useAgentPool, makeInitialMessages, modelSwitches, contextTokensOf, parseMeta, serializeMeta, splitAttachmentSection, summaryText, WALK_LOG, type QueuedMessage } from "./hooks/useAgentLoop";
 import { useMessageStore } from "./stores/messageStore";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { UpdatePrompt } from "./components/Update";
 import { openViewer, imageName, nowStamp } from "./components/Viewer";
 import { PhoneViewer } from "./components/PhoneViewer";
 import { ConfirmPreview } from "./components/ConfirmPreview";
-import { takePhotoNotice } from "./lib/photoNotice";
+import { takeDocNotice, takePhotoNotice } from "./lib/photoNotice";
+import { docKindOf } from "./lib/docs";
 import { splitSvg, svgDataUrl } from "./lib/svgBlocks";
 import { maskHome } from "./lib/home";
 import { useCatRpg } from "./hooks/useCatRpg";
-import { todosApi, scheduleApi, settingsApi, conversationApi, migrateLegacySecrets, securityApi, mapApi, SYNC_CHANGED, type SyncChanged, syncApi } from "./api/tauri";
+import { todosApi, scheduleApi, settingsApi, conversationApi, docApi, migrateLegacySecrets, securityApi, mapApi, SYNC_CHANGED, type SyncChanged, syncApi } from "./api/tauri";
 import { appEvents, resolveWordchainFirstWord } from "./lib/events";
 import { relistSessions, removeSession, useSessionStore, makeSession, type Session } from "./stores/sessionStore";
 import { isClaudeActive, nekoNameOf, refreshNews, useSettingsStore } from "./stores/settingsStore";
@@ -268,6 +269,7 @@ function TitleBar({
   onToggleRightPanel: () => void;
 }) {
   const ThemeIcon = THEME_ICON[themePref];
+  const menuGroups = useMenuGroups(); // '네코' 줄은 고양이 이름으로
   return (
     <header
       className="titlebar"
@@ -302,7 +304,7 @@ function TitleBar({
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
             <DropdownMenu.Content className="titlebar-menu" align="end" sideOffset={4}>
-              {MENU_GROUPS.map(({ id, label, Icon }) => (
+              {menuGroups.map(({ id, label, Icon }) => (
                 <DropdownMenu.Item key={id} className="titlebar-menu__item" onSelect={() => onMenu(id)}>
                   <Icon size={14} aria-hidden="true" />
                   {label}
@@ -665,7 +667,8 @@ const MessageItem = React.memo(function MessageItem({
 
       <span className="message__meta">
         {m.time}
-        {m.tokensPerSecond !== undefined && <span className="message__meta-part">{m.tokensPerSecond.toFixed(1)} tok/s</span>}
+        {/* 이미 저장된 터무니없는 값(조각이 몰려와 잘못 잰 것 — llm-client genMeasure)은 안 보인다 */}
+        {m.tokensPerSecond !== undefined && m.tokensPerSecond <= 1000 && <span className="message__meta-part">{m.tokensPerSecond.toFixed(1)} tok/s</span>}
         {m.notice && <span className="message__meta-part">{m.notice}</span>}
         {m.role === "assistant" && m.content && !m.isStreaming && (
           <CopyButton text={maskHome(stripPetState(stripThink(m.content)).trim())} />
@@ -1065,19 +1068,31 @@ function Composer({
     for (const file of selected) {
       storeFile(file);
     }
+    // 문서를 못 읽었거나(암호·깨짐·큼) 글이 없을 때 그 까닭 한 줄 — 안내 칸에 띄운다
+    let docNote: string | null = null;
     const newFiles = await Promise.all(
       selected.map(async (file): Promise<AttachedFile> => {
         if (file.type.startsWith("image/")) {
           const dataUrl = await resizeImageForLlm(file);
           return { name: file.name, content: "", dataUrl, size: file.size, type: file.type };
         }
+        // 오피스 문서·PDF·HWPX(docs/neko-office-docs.md §1): 원본은 이 기기에 두고 글(마크다운)로 바꿔 싣는다. 못 읽으면 지금처럼 파일로
+        if (docKindOf(file.name)) {
+          try {
+            const got = await docApi.attach(file);
+            if (got.warnings.length) docNote = got.warnings[0];
+            return { name: file.name, content: got.text, size: file.size, type: file.type, doc: got.ref };
+          } catch (e) {
+            docNote = e instanceof Error && e.message ? e.message : "문서를 못 읽었어";
+          }
+        }
         const content = isTextFile(file) ? await readFileAsText(file) : "";
         return { name: file.name, content, size: file.size, type: file.type };
       })
     );
     setFiles((prev) => [...prev, ...newFiles]);
-    // 고르기·붙여넣기·끌어다 놓기·폰 첨부가 다 이 길이다
-    const note = newFiles.some((f) => f.dataUrl) ? takePhotoNotice() : null; // 처음 한 번만 글이 온다
+    // 고르기·붙여넣기·끌어다 놓기·폰 첨부가 다 이 길이다. 사진·문서 안내는 처음 한 번만 글이 온다
+    const note = docNote ?? (newFiles.some((f) => f.doc) ? takeDocNotice() : null) ?? (newFiles.some((f) => f.dataUrl) ? takePhotoNotice() : null);
     if (note) setPhotoNote(note);
     if (newFiles.length > 0) appEvents.emit("nekoHint", { kind: "attach" });
   }
@@ -1683,9 +1698,10 @@ export default function App() {
     setIsCompacting(true);
     neko.setFeeding(true); // 네코: 요약이 끝날 때까지 간식을 먹는다
     try {
+      // 도구를 쓴 답은 무엇을 했고 무엇이 실패했는지 한 줄을 붙여 요약에 넘긴다 — 글만 넘기면 "올릴게" 뒤에 실패한 것이 요약에서 사라진다
       const llmMessages: LlmMessage[] = msgs.map((m) => ({
         role: m.role as "user" | "assistant",
-        content: m.content,
+        content: summaryText(m),
       }));
 
       const previousSummary = compactSummaries[activeId] || undefined;
@@ -2403,18 +2419,19 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [menuOpen, isRunning, activeId, pool]);
 
+  const paletteName = useSettingsStore(nekoNameOf); // 메뉴의 '네코' 줄 이름 = 고양이 이름
   const paletteCommands = useMemo<Command[]>(() => {
     const base: Command[] = [
       { id: "new", icon: "✍️", label: "새 대화", hint: "⌘N", keywords: "new chat 새대화", run: handleNew },
       // 설정은 묶음별로(docs/neko-menu.md §2.3). 옮긴 칸을 이름으로 찾으면 그 칸이 든 묶음이 나온다
-      { id: "menu-general", icon: "🎛️", label: "일반", keywords: "settings 설정 환경설정 테마 포인트 색상 사용자 프로필 날씨 위치 오래된 대화 지우기 업데이트", run: () => openMenu("general") },
-      { id: "menu-neko", icon: "🐈", label: "네코", keywords: "settings 설정 네코 프로필 이름 성격 꾸미기 자리 방 거실 마당 벽지 하루 마무리 기억 생각 머릿속", run: () => openMenu("neko") },
+      { id: "menu-general", icon: "🎛️", label: "일반", keywords: "settings 설정 환경설정 테마 포인트 색상 사용자 프로필 날씨 위치 오래된 대화 지우기", run: () => openMenu("general") },
+      { id: "menu-neko", icon: "🐈", label: paletteName, keywords: "settings 설정 네코 프로필 이름 성격 꾸미기 자리 방 거실 마당 벽지 하루 마무리 일기 기억 생각 머릿속", run: () => openMenu("neko") },
       { id: "menu-walks", icon: "🗺️", label: "산책 기록", keywords: "walk 산책 기록 지도 일지 다녀온 곳 알아온 것", run: () => void openWalkLog() },
       { id: "menu-gifts", icon: "🎁", label: "선물함", keywords: "gift 선물 가구 실험", run: () => openMenu("gifts") },
       { id: "menu-model", icon: "⚙️", label: "시스템 › 모델", keywords: "settings 설정 시스템 모델 프로필 claude 최대 응답 토큰 도구 사용 방식 자동 요약", run: () => openMenu("system", "model") },
       { id: "menu-tools", icon: "⚙️", label: "시스템 › 도구", keywords: "settings 설정 시스템 도구 mcp 서버 항상 허용한 작업 실행 이력", run: () => openMenu("system", "tools") },
       { id: "menu-connect", icon: "⚙️", label: "시스템 › 연동", keywords: "settings 설정 시스템 연동 이미지 생성 brave 검색 뉴스 캘린더 동기화", run: () => openMenu("system", "connect") },
-      { id: "menu-perm", icon: "⚙️", label: "시스템 › 권한", keywords: "settings 설정 시스템 권한 손쉬운 사용 디스크 화면 녹화 위치", run: () => openMenu("system", "perm") },
+      { id: "menu-perm", icon: "⚙️", label: "시스템 › 권한·업데이트", keywords: "settings 설정 시스템 권한 손쉬운 사용 디스크 화면 녹화 위치 업데이트 새 버전", run: () => openMenu("system", "perm") },
       {
         id: "theme",
         icon: { light: "☀️", dark: "🌙", system: "🖥️" }[themePref],
@@ -2444,7 +2461,7 @@ export default function App() {
       }));
     return [...base, ...go];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [themePref, rightPanelVisible, sessions, activeId]);
+  }, [themePref, rightPanelVisible, sessions, activeId, paletteName]);
 
   return (
     <div className={`app${isDragging ? " app--resizing" : ""}`} style={appStyle}>

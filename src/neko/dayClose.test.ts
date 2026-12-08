@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/** 하루 마무리의 때·한 번·붙이기·알림(docs/neko-day-close.md §3·§4). 모델·DB 는 가짜 */
+/** 네코 일기의 때·한 번·저장·말풍선·알림(docs/neko-day-close.md §3·§4). 모델·DB 는 가짜 */
 const h = vi.hoisted(() => ({
   settings: new Map<string, string>(),
-  saved: [] as unknown[][],
   write: vi.fn(),
   notify: vi.fn(async () => {}),
   claude: true,
@@ -12,10 +11,9 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("../api/tauri", () => ({
   settingsApi: { get: async (k: string) => h.settings.get(k) ?? null, set: async (k: string, v: string) => void h.settings.set(k, v) },
-  conversationApi: { save: async (...a: unknown[]) => { h.saved.push(a); } },
-  sessionApi: { list: async () => [] },
+  diaryApi: { list: async () => [...h.settings].filter(([k]) => k.startsWith("diary:")).map(([, v]) => v) },
 }));
-vi.mock("../agent/day-close", async (orig) => ({ ...(await orig<typeof import("../agent/day-close")>()), writeDayClose: h.write }));
+vi.mock("../agent/day-close", async (orig) => ({ ...(await orig<typeof import("../agent/day-close")>()), writeDiary: h.write }));
 vi.mock("../lib/notify", () => ({ notifyIfAway: h.notify }));
 vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null }));
 vi.mock("../stores/settingsStore", async (orig) => ({ ...(await orig<typeof import("../stores/settingsStore")>()), isClaudeActive: () => h.claude }));
@@ -24,20 +22,19 @@ vi.mock("./director/stores", () => ({ nekoWrites: (p: Promise<unknown>) => p, us
 
 import { checkDayClose, decide, DEFAULT_SETTING, dueAt, NOTICE, parseSetting, type Moment } from "./dayClose";
 import { useMessageStore } from "../stores/messageStore";
-import { useSessionStore } from "../stores/sessionStore";
+import { appEvents } from "../lib/events";
+import { listDiary } from "./nekoDiary";
 
 const at = (d: number, hh: number, mm = 0) => new Date(2026, 11, d, hh, mm);
 const base: Moment = { now: at(5, 20, 0), setting: DEFAULT_SETTING, done: null, running: false, idleMs: 600_000, claude: true, budgetBlocked: false, leaderUsedAt: null };
 
 beforeEach(() => {
   h.settings.clear();
-  h.saved = [];
   h.write.mockReset();
   h.notify.mockClear();
   h.claude = true;
   h.leader = null;
   useMessageStore.setState({ messages: {} });
-  useSessionStore.setState({ activeId: "s" } as never);
 });
 
 describe("설정", () => {
@@ -83,22 +80,29 @@ describe("때", () => {
   });
 });
 
-describe("붙이기", () => {
-  it("지금 대화에 앱 기록 한 칸으로 붙이고 저장하고, 고정 문장 알림. 부르기 전에 그날을 적어 두 번 안 한다", async () => {
-    h.write.mockImplementation(async (_n: Date, _s: unknown, before: () => Promise<void>) => { await before(); return "오늘 정리"; });
-    expect(await checkDayClose(at(5, 20, 1))).toBe("오늘 정리");
+describe("쓰기", () => {
+  it("일기장에 그날 쪽으로 적고(대화엔 안 붙는다), 말풍선 한마디, 고정 문장 알림. 부르기 전에 그날을 적어 두 번 안 한다", async () => {
+    const page = { day: "2026-12-05", title: "t", text: "오늘 일기", at: "" };
+    h.write.mockImplementation(async (_n: Date, _s: unknown, before: () => Promise<void>) => { await before(); return { page, say: "다 썼어" }; });
+    const said: string[] = [];
+    const off = appEvents.on("nekoSays", (t) => said.push(t));
+    const changed = vi.fn();
+    const off2 = appEvents.on("diaryChanged", changed);
+    expect(await checkDayClose(at(5, 20, 1))).toEqual(page);
+    off(); off2();
     expect(h.settings.get("day_close_done")).toBe("2026-12-05");
-    expect(useMessageStore.getState().get("s").map((m) => [m.role, m.content, m.byApp])).toEqual([["assistant", "오늘 정리", "하루 마무리"]]);
-    expect(h.saved[0].slice(0, 3)).toEqual(["s", "assistant", "오늘 정리"]);
-    expect(JSON.parse(h.saved[0][4] as string)).toEqual({ byApp: "하루 마무리" });
+    expect(JSON.parse(h.settings.get("diary:2026-12-05")!)).toEqual(page);
+    expect(useMessageStore.getState().messages).toEqual({});
+    expect(said).toEqual(["다 썼어"]);
+    expect(changed).toHaveBeenCalledTimes(1);
     expect(h.notify).toHaveBeenCalledWith(expect.any(String), NOTICE);
-    expect(NOTICE).toBe("오늘 하루를 정리해 뒀어");
+    expect(NOTICE).toBe("오늘 일기를 썼어");
 
     expect(await checkDayClose(at(5, 21))).toBeNull();
     expect(h.write).toHaveBeenCalledTimes(1);
   });
 
-  it("사용자 쪽이 빈 날은 안 적고 10분 뒤 다시 본다. 꺼 두면 부르지도 않는다", async () => {
+  it("쓸 거리가 없는 날은 안 적고 10분 뒤 다시 본다. 꺼 두면 부르지도 않는다", async () => {
     h.write.mockResolvedValue(null);
     expect(await checkDayClose(at(6, 20, 1))).toBeNull();
     expect(h.settings.get("day_close_done")).toBeUndefined();
@@ -111,5 +115,20 @@ describe("붙이기", () => {
     h.write.mockClear();
     await checkDayClose(at(7, 21));
     expect(h.write).not.toHaveBeenCalled();
+  });
+});
+
+describe("일기장", () => {
+  it("최근 날부터, 이상한 쪽은 버린다", async () => {
+    h.settings.set("diary:2026-12-04", JSON.stringify({ day: "2026-12-04", title: "", text: "어제", at: "" }));
+    h.settings.set("diary:2026-12-05", JSON.stringify({ day: "2026-12-05", title: "t", text: "오늘", at: "" }));
+    h.settings.set("diary:bad", "{");
+    h.settings.set("diary:2026-12-06", JSON.stringify({ day: "2026-12-06", text: " " }));
+    h.settings.set("diary:2026-12-03", JSON.stringify({ day: "2026-12-03", title: "", text: "낙서 망가짐", at: "", doodle: { parts: [{ t: "blob" }] } }));
+    h.settings.set("diary:2026-12-02", JSON.stringify({ day: "2026-12-02", title: "", text: "낙서", at: "", doodle: { parts: [{ t: "circle", x: 0, y: -4, r: 4, c: "orange" }] } }));
+    const all = await listDiary();
+    expect(all.map((p) => p.text)).toEqual(["오늘", "어제", "낙서 망가짐", "낙서"]);
+    expect(all[2]).not.toHaveProperty("doodle");
+    expect(all[3].doodle?.parts).toHaveLength(1);
   });
 });

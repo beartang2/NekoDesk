@@ -70,7 +70,8 @@ function textOf(content: unknown): string {
  * 캐시 표시를 정하는 곳(docs/claude-cache.md). 값을 바꾸면 예전 동작으로 돌아간다.
  * - on: 캐시를 고친 것 전체의 스위치. false 면 Claude 요청 본문이 0.1.49 와 글자 그대로 같다 — 채팅과 한 번짜리 호출에 system 지점(5분)과
  *   자동 지점, 질문 끝 지점 없음, 재료는 질문 앞 한 글, 기록 창은 최신부터 채우기, 따로 가는 호출(웹 검색·검토·줄이기)엔 표시 없음.
- *   고치기 전 숫자를 며칠 모으려고 꺼서 낸다(사용자 결정 2026-12-06). 켤 때는 이 값만 true 로 바꾼다. 아래 값들은 켜져 있을 때의 세부다.
+ *   0.1.49~ 꺼서 내어 고치기 전 숫자를 모았고(사용자 결정 2026-12-06), 2026-12-08 에 켰다(사용자 결정). 문제가 나면 이 값만 false 로 되돌린다.
+ *   아래 값들은 켜져 있을 때의 세부다.
  *   켜면: system 1시간, 질문 끝 지점과 재료 자리, 기록 창 고정, 따로 가는 호출의 표시(llm-transport), 뉴스 검토의 출처 먼저(news).
  * - systemTtl: 채팅의 system·도구 지점 수명. 5분 넘게 쉬고 온 요청이 system·도구(7~9천 토큰)를 다시 쓰지 않게 1시간으로 둔다 —
  *   쓸 때 값이 1.25배 대신 2배지만 읽으면 수명이 값없이 새로 시작한다. "5m" 이면 예전과 같다.
@@ -79,7 +80,7 @@ function textOf(content: unknown): string {
  *   한 글로 붙고 지점도 없다(다음 질문에서 그 글자가 바뀌어 지난 대화를 통째로 다시 쓴다).
  * - questionTtl: 그 지점의 수명. 5~60분 쉬었다 묻는 일이 잦으면 "1h" 가 싸다(§5.3 의 C — 측정을 보고 정한다).
  */
-export const CACHE: { on: boolean; systemTtl: "5m" | "1h"; questionMark: boolean; questionTtl: "5m" | "1h" } = { on: false, systemTtl: "1h", questionMark: true, questionTtl: "5m" };
+export const CACHE: { on: boolean; systemTtl: "5m" | "1h"; questionMark: boolean; questionTtl: "5m" | "1h" } = { on: true, systemTtl: "1h", questionMark: true, questionTtl: "5m" };
 
 /**
  * 요청의 캐시 표시. 표시가 없는 요청은 없다 — Console 의 캐시 읽기 비율은 읽기 ÷ (읽기 + 캐시 안 된 입력)이라(쓰기는 분모에
@@ -197,9 +198,21 @@ export interface MessagesUsage {
  * 날 SSE 글은 `push` 로 넣는다(조각이 이벤트 중간에서 끊겨 와도 되게 줄이 다 찰 때까지 붙든다). 비스트리밍 호출을 위해 끝난 응답을 OpenAI JSON 한 덩이로도 만든다.
  * `back` 은 보낸 이름 → 원래 툴 이름.
  */
-export function createMessagesStreamAdapter(back: Map<string, string> = new Map()) {
+/**
+ * 생성 속도를 재는 시계. `sentAt`: 요청을 보낸 때(없으면 어댑터를 만든 때). 시험이 시각을 넣는다
+ */
+export interface GenClock { now?: () => number; sentAt?: number }
+
+/** 이 속도를 넘으면 message_start~message_stop 이 실제 생성 시간이 아니다(사건이 한꺼번에 왔다) — 요청을 보낸 때부터 잰다 */
+const BURST_TPS = 2000;
+
+export function createMessagesStreamAdapter(back: Map<string, string> = new Map(), clock: GenClock = {}) {
   let buf = "";
   const usage: MessagesUsage = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0 };
+  const now = clock.now ?? (() => performance.now());
+  const sentAt = clock.sentAt ?? now();
+  let startAt = 0;
+  let stopAt = 0;
   /** Messages 블록 index → OpenAI tool_calls index. */
   const toolIndex = new Map<number, number>();
   const blocks: Block[] = [];
@@ -216,6 +229,7 @@ export function createMessagesStreamAdapter(back: Map<string, string> = new Map(
   const handle = (ev: Json): string => {
     switch (ev.type) {
       case "message_start": {
+        startAt = now();
         const u = ((ev.message as Json)?.usage ?? {}) as Json;
         usage.input = Number(u.input_tokens ?? 0);
         usage.cacheWrite = Number(u.cache_creation_input_tokens ?? 0);
@@ -272,8 +286,9 @@ export function createMessagesStreamAdapter(back: Map<string, string> = new Map(
         return refusal + line({}, finish);
       }
       case "message_stop":
+        stopAt = now();
         return (
-          `data: ${JSON.stringify({ choices: [], usage: openAiUsage(), anthropic_content: blocks.filter(Boolean) })}\n\n` +
+          `data: ${JSON.stringify({ choices: [], usage: openAiUsage(), timings: timings(), anthropic_content: blocks.filter(Boolean) })}\n\n` +
           "data: [DONE]\n\n"
         );
       case "error":
@@ -281,6 +296,19 @@ export function createMessagesStreamAdapter(back: Map<string, string> = new Map(
         return "";
     }
     return "";
+  };
+
+  /**
+   * 이 호출의 생성량: 출력 토큰과 생성 시간(message_start ~ message_stop). llama.cpp 의 timings 와 같은 칸 이름이라 부르는 쪽이 그대로
+   * 읽는다(llm-client — 호출마다 짝지어 합한다). 첫 조각부터 재면 안 된다: 생각은 안 보이게 먼저 돌아 첫 조각 전에 시간이 가는데
+   * 출력 토큰에는 들어 있어, 도구를 부르는 차례가 "71090.9 tok/s" 로 나왔다(2026-12-08). 사건이 한꺼번에 와 구간이 너무 짧으면 요청을
+   * 보낸 때부터 잰다 — 첫 토큰 지연(입력 처리·네트워크)이 섞여 조금 낮게 나올 뿐 터무니없이 높지는 않다
+   */
+  const timings = () => {
+    const end = stopAt || now();
+    const span = startAt ? end - startAt : 0;
+    const ms = span > 0 && (usage.output / span) * 1000 <= BURST_TPS ? span : Math.max(end - sentAt, 1);
+    return { predicted_n: usage.output, predicted_ms: Math.round(ms) };
   };
 
   const openAiUsage = () => ({
@@ -359,6 +387,7 @@ export function createMessagesStreamAdapter(back: Map<string, string> = new Map(
           },
         ],
         usage: openAiUsage(),
+        timings: timings(),
         anthropic_content: blocks.filter(Boolean),
       };
     },

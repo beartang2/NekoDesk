@@ -84,7 +84,7 @@ describe("지난 도구 결과 요약(0.1.36)", () => {
   it("줄여 싣는 글: 요약이 있으면 요약이라는 표시와 함께, 없으면 첫·끝 줄에 잘렸다는 표시. 같은 결과면 늘 같은 글", () => {
     const long = step(1, "fs.read", lines(30));
     const cut = shortResult(long);
-    expect(cut).toMatch(/^줄 0 .*\n…\n줄 29 .*\n\[결과 일부만 보인다 — 안 보이는 부분도 그때 결과에는 있었다\]$/s);
+    expect(cut).toMatch(/^줄 0 .*\n…\n줄 29 .*\n\[결과 30줄 가운데 첫·끝 줄만 보인다 — 가운데 28줄에 무엇이 있었는지는 이 기록으로 알 수 없다\]$/s);
     expect(shortResult(long)).toBe(cut);
     expect(shortResult({ ...long, digest: "줄인 글" })).toBe("[결과를 줄인 글 — 여기 없는 세부도 그때 결과에는 있었다]\n줄인 글");
     expect(shortResult(step(2, "todo.list", "짧음"))).toBe("짧음");

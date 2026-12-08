@@ -20,34 +20,45 @@ import { PhonePanel } from "../neko/PhonePanel";
 
 beforeEach(() => { useSettingsStore.setState({ nekoName: "나비" }); platform.IS_PHONE = false; usePhonePanel.setState({ kind: null }); });
 afterEach(cleanup);
-/** '{이름}에 대해' 줄의 열기(그 아래 산책 기록 줄에도 열기가 있다) */
-const aboutOpen = () => within(screen.getByRole("heading", { name: "나비에 대해" }).parentElement!).getByRole("button", { name: "열기" });
+/** 네코 묶음의 목록(사용자 2026-12-08: 네코 안을 목록으로)에서 한 줄 */
+const rows = () => within(screen.getByRole("navigation", { name: "네코" })).getAllByRole("button");
+const row = (name: string) => within(screen.getByRole("navigation", { name: "네코" })).getByRole("button", { name });
+const titles = () => screen.queryAllByRole("heading").map((h) => h.textContent);
 
-it("네코 탭: 프로필 밑에 '{이름}에 대해' 한 줄 — 기억·생각 칸은 탭에 없고, 열면 하위 페이지, 뒤로 가면 탭으로", async () => {
+it("네코 묶음은 목록이다: '{이름}에 대해' 줄을 누르면 하위 페이지(머릿속·기억·생각), 뒤로 가면 목록으로", async () => {
   render(<SettingsModal asTab tab="neko" isDark={false} onClose={() => {}} />);
-  const titles = () => screen.getAllByRole("heading").map((h) => h.textContent);
-  expect(titles()).toContain("나비에 대해");
-  // 네코 묶음(docs/neko-menu.md §3.2): 네코 프로필 → 고양이 → 하루 마무리 → {이름}에 대해. 테마 같은 앱 설정은 일반 묶음으로 갔다
-  expect(titles().indexOf("나비에 대해")).toBeGreaterThan(titles().indexOf("네코 프로필"));
-  expect(titles()).not.toContain("테마");
-  expect(titles()).not.toContain("나비의 기억");
-  fireEvent.click(aboutOpen());
+  expect(rows().map((r) => r.textContent)).toContain("나비에 대해");
+  expect(screen.queryAllByRole("heading")).toHaveLength(0); // 목록뿐 — 설정 칸은 '{이름} 설정' 안으로 갔다
+  fireEvent.click(row("나비에 대해"));
   expect(titles()).toEqual(["나비에 대해", "나비의 머릿속", "나비의 기억", "나비의 생각"]);
   expect(await screen.findByRole("button", { name: "뒤로" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "뒤로" }));
-  expect(titles()).toContain("네코 프로필");
+  expect(rows().map((r) => r.textContent)).toContain("나비에 대해");
   expect(titles()).not.toContain("나비의 머릿속");
 });
 
-it("폰: 열면 설정 위 전체 화면 한 장(제목 '{이름}에 대해', 닫기)으로 뜨고 탭은 그대로다", () => {
+it("폰: 줄을 누르면 설정 위 전체 화면 한 장(제목 '{이름}에 대해', 닫기)으로 뜨고 목록은 그대로다", () => {
   platform.IS_PHONE = true;
   render(<><SettingsModal asTab tab="neko" isDark={false} onClose={() => {}} /><PhonePanel /></>);
-  fireEvent.click(aboutOpen());
+  fireEvent.click(row("나비에 대해"));
   expect(usePhonePanel.getState().kind).toBe("neko-about");
   const sheet = screen.getByRole("dialog", { name: "나비에 대해" });
   expect(sheet.classList.contains("phone-panel")).toBe(true);
   expect(sheet.querySelector("canvas.neko-brain")).toBeTruthy();
-  expect(screen.getByRole("heading", { name: "네코 프로필" })).toBeTruthy(); // 탭은 밑에 그대로
+  expect(rows().length).toBeGreaterThan(0); // 목록은 밑에 그대로
   fireEvent.click(screen.getByRole("button", { name: "닫기" }));
   expect(screen.queryByRole("dialog", { name: "나비에 대해" })).toBeNull();
+});
+
+it("'{이름} 설정': 네코 프로필·고양이·하루 마무리가 이 쪽에 있다. 폰은 한 장으로 뜬다", () => {
+  const mac = render(<SettingsModal asTab tab="neko" isDark={false} onClose={() => {}} />);
+  fireEvent.click(row("나비 설정"));
+  expect(titles()).toEqual(expect.arrayContaining(["나비 설정", "네코 프로필"]));
+  expect(titles()).not.toContain("테마");
+  mac.unmount();
+  platform.IS_PHONE = true;
+  render(<><SettingsModal asTab tab="neko" isDark={false} onClose={() => {}} /><PhonePanel /></>);
+  fireEvent.click(row("나비 설정"));
+  expect(usePhonePanel.getState().kind).toBe("neko-settings");
+  expect(within(screen.getByRole("dialog", { name: "나비 설정" })).getByRole("heading", { name: "네코 프로필" })).toBeTruthy();
 });

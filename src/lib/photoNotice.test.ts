@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
-import { outsideServer, photoNoticeText, takePhotoNotice } from "./photoNotice";
+import { outsideServer, photoNoticeText, takeDocNotice, takePhotoNotice } from "./photoNotice";
 
 beforeEach(() => localStorage.clear());
 
@@ -23,10 +23,10 @@ describe("사진 첨부 안내", () => {
   });
 
   it("이 기기에서 처음 한 번만 글을 준다. 서버 이름은 프로필에 맞춘다", () => {
-    expect(takePhotoNotice("claude://claude-sonnet-5-5")).toBe("사진은 Claude 서버로 가. 민감한 정보는 가리고 보내.");
+    expect(takePhotoNotice("claude://claude-sonnet-5-5")).toBe("사진과 문서는 Claude 서버로 가. 민감한 정보는 가리고 보내.");
     expect(takePhotoNotice("claude://claude-sonnet-5-5")).toBeNull();
     expect(takePhotoNotice("https://llm.example.com")).toBeNull(); // 프로필을 바꿔도 다시 안 뜬다
-    expect(photoNoticeText("모델 서버")).toBe("사진은 모델 서버로 가. 민감한 정보는 가리고 보내.");
+    expect(photoNoticeText("모델 서버")).toBe("사진과 문서는 모델 서버로 가. 민감한 정보는 가리고 보내.");
   });
 
   it("사진을 빼고 보내는 서버(그림을 못 보는 것으로 아는 곳)면 안 띄우고 봤다고도 안 적는다", () => {
@@ -38,5 +38,15 @@ describe("사진 첨부 안내", () => {
   it("기기 안 모델에서 붙인 사진은 '봤다'로 치지 않는다 — 나중에 밖으로 나가는 프로필에서 처음 붙일 때 뜬다", () => {
     expect(takePhotoNotice("http://127.0.0.1:8803")).toBeNull();
     expect(takePhotoNotice("claude://claude-sonnet-5-5")).not.toBeNull();
+  });
+
+  it("문서는 따로 처음 한 번 — 사진 안내를 본 사람도 문서를 처음 붙일 때 한 번 더. 그림을 못 보는 서버여도 문서는 글로 가니 띄운다", () => {
+    expect(takePhotoNotice("claude://claude-sonnet-5-5")).not.toBeNull();
+    expect(takeDocNotice("claude://claude-sonnet-5-5")).toBe("사진과 문서는 Claude 서버로 가. 민감한 정보는 가리고 보내.");
+    expect(takeDocNotice("claude://claude-sonnet-5-5")).toBeNull();
+    localStorage.clear();
+    localStorage.setItem("nekodesk_no_image_servers", JSON.stringify(["https://llm.example.com"]));
+    expect(takeDocNotice("https://llm.example.com")).toBe("사진과 문서는 모델 서버로 가. 민감한 정보는 가리고 보내.");
+    expect(takeDocNotice("http://127.0.0.1:8803")).toBeNull();
   });
 });

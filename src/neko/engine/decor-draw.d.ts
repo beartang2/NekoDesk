@@ -10,7 +10,8 @@ export interface DecorGeom { W: number; floorY: number; S: number; tops?: DecorT
 export const ON_TOP_SNAP: number;
 /** setDecor 와 같은 모양(엔진 없이 그릴 때도 같은 걸 넘긴다) */
 /** frame = 네코가 그린 그림 액자(벽에만 건다, 바닥 자리면 떨어져 누운 것) */
-export type DecorItem = { id: string; shape: unknown; size?: NekoGiftSize; play?: unknown; lastPlayed?: number; scale?: number; at?: "sidebar" | "dock" | "screen"; frame?: boolean } & NekoDecorSpot;
+/** t = 놓은 때(ms, 액자만 — 겹치면 나중에 놓은 것이 위) */
+export type DecorItem = { id: string; shape: unknown; size?: NekoGiftSize; play?: unknown; lastPlayed?: number; scale?: number; at?: "sidebar" | "dock" | "screen"; frame?: boolean; t?: number } & NekoDecorSpot;
 export interface DecorBox { bd: { x0: number; x1: number; y0: number; y1: number; w: number; h: number }; u: number; w: number; h: number }
 
 export const DECOR_SIZE: number;
@@ -89,6 +90,8 @@ export function normRot(r: unknown): number;
 export const THROW_MIN: number, THROW_MAX: number;
 /** 놓기 전 이만큼(ms) 손이 멈춰 있었으면 빠르기 0(던지지 않는다) */
 export const THROW_STILL: number;
+export const GLIDE_K: number;
+export function glideStep(f: { x: number; bottom: number; vx: number; vy: number }, dt: number, g: { W: number; floorY: number; S: number }, h: number): boolean;
 /** 던지는 속도 [vx, vy]: 최고 속도로 묶고, 위로는 물건 꼭대기가 무대 위를 안 넘을 만큼만 */
 export function throwVel(vx: number, vy: number, bottom: number, h: number, g: { W: number; floorY: number; S: number }): [number, number];
 export function drawDecor(canvas: HTMLCanvasElement, items: DecorItem[],

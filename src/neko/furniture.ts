@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { emit, listen } from "@tauri-apps/api/event";
 import { settingsApi } from "../api/tauri";
-import { giftFeedback } from "../agent/gift-bias";
+import { giftFeedback } from "./confidence";
 import { hasMotion, hasSheer, validateShape, type GiftShape } from "./engine/gift-shape";
 import { FURNITURE_SLOTS, furnitureSlots, type DecorTop } from "./engine/decor-draw";
 import { freeSurfaces, furnitureSurfaces } from "./engine/furniture-art";
@@ -226,7 +226,7 @@ export const useNekoFurniture = create<FurnitureStore>((set, get) => ({
     });
     if (next) set({ items: next });
     // 가구 탭에서 처음 놓으면 반응 하나(옮기기는 안 센다 — docs/neko-gifts.md §0)
-    if (next && first) giftFeedback(id, 1);
+    if (next && first) giftFeedback(1);
     return !!next;
   },
   async unplace(id) {
@@ -246,7 +246,7 @@ export const useNekoFurniture = create<FurnitureStore>((set, get) => ({
     if (isBase(id)) return;
     const next = await update((items) => items.filter((x) => x.id !== id));
     if (next) set({ items: next });
-    if (next) giftFeedback(id, -1);
+    if (next) giftFeedback(-1);
   },
   async add(f) {
     const clean = (v?: string) => (v ? cleanShownText(v) : v); // 감정·생각 태그는 저장 전에 뗀다(선물과 같다)

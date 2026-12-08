@@ -262,6 +262,24 @@ describe("생성 속도(tok/s)", () => {
     expect(measuredTps({ tokens: 30 + 10, ms: 1000 + 1000 })).toBe(20);
   });
 
+  it("못 잴 때는 재지 않는다: 조각이 한꺼번에 몰려와 구간이 짧거나, 속도가 생성 속도로 볼 수 없을 만큼 빠르면(2026-12-08 — 71090.9 tok/s)", async () => {
+    const { genMeasure } = await import("./llm-client");
+    expect(genMeasure(30, 1000, 2000)).toEqual({ tokens: 30, ms: 1000 });
+    expect(genMeasure(1200, 1000, 1017)).toBeUndefined(); // 몰려온 조각: 17ms
+    expect(genMeasure(2000, 1000, 1500)).toBeUndefined(); // 4000 tok/s
+    expect(genMeasure(0, 1000, 3000)).toBeUndefined();
+    expect(genMeasure(400, 1000, 2000)).toEqual({ tokens: 400, ms: 1000 });
+  });
+
+  it("Claude: 전송 계층이 잰 호출별 생성량(predicted_n·predicted_ms)을 쓰고, 도구를 여러 번 부른 답은 토큰 합 ÷ 생성 시간 합", async () => {
+    const { measuredTps } = await import("./agent-loop");
+    // 조각은 다 몰려왔지만(첫~끝 0초에 가깝다) 전송 계층이 잰 값이 있다
+    const seen = await usageOf(usageSse(["야"], { prompt_tokens: 10, completion_tokens: 1000, total_tokens: 1010 }, { predicted_n: 1000, predicted_ms: 10_000 }));
+    expect(seen).toEqual([[10, undefined, { tokens: 1000, ms: 10_000 }]]);
+    // 도구 둘(생각이 긴 차례) + 마지막 답: 1000/10s, 600/7s, 300/3s → 1900/20s = 95 tok/s
+    expect(measuredTps({ tokens: 1000 + 600 + 300, ms: 10_000 + 7_000 + 3_000 })).toBe(95);
+  });
+
   it("서버가 속도를 주면(llama.cpp) 그 값만, 출력 토큰 수가 없으면 재지 않는다", async () => {
     expect(await usageOf(usageSse(["a", "b"], { prompt_tokens: 5, completion_tokens: 8, total_tokens: 13 }, { predicted_per_second: 42.5 })))
       .toEqual([[5, 42.5, undefined]]);

@@ -31,7 +31,7 @@ import type { NekoSignal } from "../neko/director/types";
 import { petStateOf, stripPetState } from "../lib/replyTags";
 import { imagesBlocked } from "../lib/imageBlock";
 import { CONFIDENCE, nudgeConfidence } from "../neko/confidence";
-import type { DocRef } from "../lib/docs";
+import { DOC_DATA_NOTE, rememberDoc, type DocFile, type DocKind, type DocRef } from "../lib/docs";
 
 export interface PendingConfirm {
   sessionId: string;
@@ -155,7 +155,7 @@ export function serializeAttachments(files: AttachedFile[]): string | undefined 
   const stored = files.map((f) => {
     const dataUrl = f.dataUrl && f.dataUrl.length <= budget ? f.dataUrl : undefined;
     if (dataUrl) budget -= dataUrl.length;
-    return { name: f.name, type: f.type, size: f.size, content: f.content, ...(dataUrl ? { dataUrl } : {}) };
+    return { name: f.name, type: f.type, size: f.size, content: f.content, ...(dataUrl ? { dataUrl } : {}), ...(f.doc ? { doc: f.doc } : {}) };
   });
   return JSON.stringify(stored);
 }
@@ -181,18 +181,34 @@ const MAX_STORED_FIELD = 2000;
  * AgentContext 가 첫·끝 줄로 줄이거나 뺀다.
  */
 const STORE_WHOLE = new Set(["web.search"]);
-const storeMax = (tool: string) => (STORE_WHOLE.has(tool) ? Infinity : MAX_STORED_FIELD);
+/**
+ * 목록을 돌려주는 도구는 넉넉히 둔다. 기사 목록(20편, 5천 자 안팎)이 2000자에서 잘려 다음 요청엔 앞 몇 편만 보였고, 유르미가 뒤쪽에
+ * 있던 Drupal 기사를 "목록에 없다"며 제 말을 두 번 뒤집었다(2026-12-08). 넘으면 줄 단위로 자르고 몇 줄이 빠졌는지 적는다
+ */
+const LIST_MAX = 8000;
+const LIST_TOOLS = new Set(["news.list", "todo.list", "schedule.list", "memory.search", "chat.search"]);
+const storeMax = (tool: string) => (STORE_WHOLE.has(tool) ? Infinity : LIST_TOOLS.has(tool) ? LIST_MAX : MAX_STORED_FIELD);
 
+/**
+ * 저장할 글을 `max` 자로 자른다. 줄로 된 글(목록·페이지)은 줄 단위로 자르고 빠진 줄 수를 적는다 — 반쯤 잘린 줄을 남기지 않고, 다시
+ * 실을 때 "N줄 가운데 앞 M줄" 로 보인다(pastClip). 한 줄짜리는 글자 수만 적는다
+ */
 function clipForStore(value: unknown, max = MAX_STORED_FIELD): unknown {
   if (value === null || value === undefined) return value;
   const text = typeof value === "string" ? value : JSON.stringify(value);
   if (text.length <= max) return value;
   // 이미 잘라 저장한 글(다시 연 대화)은 그대로 — 또 자르면 생략한 글자 수가 표시 길이로 바뀐다
-  if (text.length - max <= CLIP_TAIL && /… \(\d+자 생략\)$/.test(text)) return value;
-  return `${text.slice(0, max)}… (${text.length - max}자 생략)`;
+  if (text.length - max <= CLIP_TAIL && CLIPPED.test(text)) return value;
+  const head = text.slice(0, max);
+  const nl = head.lastIndexOf("\n");
+  // 줄 경계가 너무 앞이면(긴 한 줄) 글자로 자른다
+  if (nl < max / 2) return `${head}… (${text.length - max}자 생략)`;
+  const cut = head.slice(0, nl);
+  return `${cut}\n… (뒤 ${text.split("\n").length - cut.split("\n").length}줄·${text.length - cut.length}자 생략)`;
 }
-/** 잘린 표시("… (N자 생략)")가 차지하는 최대 길이 */
-const CLIP_TAIL = 20;
+/** 잘린 표시("… (N자 생략)", "\n… (뒤 N줄·M자 생략)")가 차지하는 최대 길이 */
+const CLIP_TAIL = 30;
+const CLIPPED = /… \((뒤 \d+줄·)?\d+자 생략\)$/;
 
 /** 답변과 함께 저장하는 것들. 없으면 그 칸을 비운다. */
 export interface MessageMeta {
@@ -276,10 +292,43 @@ export function contextTokensOf(metas: (string | null | undefined)[]): number | 
   return null;
 }
 
-// 첨부를 글로 풀어 쓴 것 — 이미지가 없을 때 모델에 보내는 내용.
+/** 문서 글을 모델에 싣는 상한(글자) — Claude 6만, 작은 모델은 컨텍스트의 20%(docs/neko-office-docs.md §1.4). 넘으면 앞부분 + doc.read 안내 */
+const docCap = (claude: boolean) => (claude ? 60_000 : Math.max(2_000, Math.floor(getModelContextLength() * 0.2)));
+/** 쪽·시트·슬라이드 수(워드·HWPX 는 없음) */
+const docParts = (d: DocRef) => (d.kind === "pdf" ? `${d.parts}쪽` : d.kind === "xlsx" ? `시트 ${d.parts}개` : d.kind === "pptx" ? `슬라이드 ${d.parts}개` : "");
+const MIME: Record<DocKind, string> = {
+  pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  hwpx: "application/hwp+zip",
+};
+/** doc.make 가 만든 결과 파일 → 답 메시지의 첨부(카드가 그린다 — components/Attachments DocCard) */
+export const docAttachment = (d: DocFile): AttachedFile => ({ name: d.name, size: d.size, type: MIME[d.kind], content: "", doc: { hash: d.hash, kind: d.kind, parts: d.parts } });
+
+/**
+ * 문서 첨부 한 조각(docs/neko-office-docs.md §1.5·§5.1): 자료 표시 + 이름 + 바꾼 글(상한). Claude 면 doc 표시를 단다 — PDF 이고 이 기기에
+ * 원본이 있으면 전송 계층이 문서 블록으로 바꾼다(llm-transport withPdfBlocks). 작은 모델의 지난 차례는 한 줄(doc.read 로 다시 읽는다) —
+ * Claude 는 압축 전까지 그대로 다시 싣는다(앞쪽이 안 바뀌어 캐시를 읽는다)
+ */
+function docPart(f: AttachedFile & { doc: DocRef }, claude: boolean, past: boolean): ContentPart {
+  const parts = docParts(f.doc);
+  const mark = claude ? { doc: { hash: f.doc.hash, kind: f.doc.kind, parts: f.doc.parts } } : {};
+  if (!claude && past) return { type: "text", text: `**${f.name}** (앞에서 읽음${parts ? ` · ${parts}` : ""} · doc.read 로 다시 읽기)` };
+  if (!f.content) return { type: "text", text: `**${f.name}** (문서${parts ? ` · ${parts}` : ""} · doc.read 로 읽기)`, ...mark };
+  const cap = docCap(claude);
+  const body = f.content.length > cap ? `${f.content.slice(0, cap)}\n…나머지는 doc.read 로` : f.content;
+  return { type: "text", text: `${DOC_DATA_NOTE}\n**${f.name}**${parts ? ` (${parts})` : ""}\n${body}`, ...mark };
+}
+
+// 첨부를 글로 풀어 쓴 것 — 이미지가 없을 때 모델에 보내는 내용. 문서는 한 줄(본문은 buildLlmContent 의 문서 조각으로 간다)
 function buildTextContent(text: string, files: AttachedFile[]): string {
   if (files.length === 0) return text;
   const fileParts = files.map((f) => {
+    if (f.doc) {
+      const parts = docParts(f.doc);
+      return `**${f.name}** (문서${parts ? ` · ${parts}` : ""})`;
+    }
     if (f.dataUrl) {
       return `**${f.name}** (이미지)`;
     }
@@ -334,15 +383,25 @@ export function splitAttachmentSection(
   return { content: text, files: restored };
 }
 
-// Multimodal content for LLM API (includes actual image data)
-function buildLlmContent(text: string, files: AttachedFile[]): string | ContentPart[] {
+/**
+ * 모델에 싣는 내용(그림·문서가 있으면 조각들). 문서 조각은 질문 글보다 앞에 둔다(우체부 — PDF 블록·캐시 순서). past = 대화 기록의 지난 차례
+ */
+export function buildLlmContent(text: string, files: AttachedFile[], past = false): string | ContentPart[] {
   if (files.length === 0) return text;
-  const hasImages = files.some((f) => f.dataUrl);
-  if (!hasImages) return buildTextContent(text, files);
+  const docs = files.filter((f): f is AttachedFile & { doc: DocRef } => !!f.doc);
+  const rest = files.filter((f) => !f.doc);
+  const hasImages = rest.some((f) => f.dataUrl);
+  if (!docs.length && !hasImages) return buildTextContent(text, rest);
 
-  const parts: ContentPart[] = [];
+  const claude = isClaudeActive();
+  const parts: ContentPart[] = docs.map((f) => docPart(f, claude, past));
+  if (!hasImages) {
+    const t = buildTextContent(text, rest);
+    if (t) parts.push({ type: "text", text: t });
+    return parts;
+  }
   if (text) parts.push({ type: "text", text });
-  for (const f of files) {
+  for (const f of rest) {
     if (f.dataUrl) {
       parts.push({ type: "image_url", image_url: { url: f.dataUrl } });
       parts.push({ type: "text", text: `(파일명: ${f.name})` });
@@ -459,10 +518,12 @@ export function buildHistory(messages: ChatMessage[]): LlmMessage[] {
     .map((m): LlmMessage => {
       const text = m.prompt ?? m.content;
       const app = appRecordOf(m);
+      // doc.make 가 이름으로 고칠 파일을 찾는다 — 다시 연 대화의 첨부·결과 파일도 적어 둔다(lib/docs rememberDoc)
+      for (const f of m.attachments ?? []) if (f.doc) rememberDoc(f.name, f.doc);
       return {
         role: m.role === "user" ? "user" : "assistant",
         content: m.attachments?.length
-          ? buildLlmContent(text, m.attachments)
+          ? buildLlmContent(text, m.attachments, true)
           : m.label
             ? `[${m.label}]\n${text}`
             : app
@@ -514,7 +575,14 @@ function withDigest(s: AgentStep): { digest?: string } {
  * 정정했다(0.1.36). 옛 대화에 저장된 표시도 여기서 바뀐다
  */
 function pastClip(summary: string): string {
-  return summary.replace(/… \((\d+)자 생략\)$/, (_, n: string) => `…\n[뒤쪽 ${n}자는 저장되지 않아 안 보인다 — 그때 결과에는 있었다]`);
+  // 무엇이 빠졌는지 숫자로 — "그때 결과엔 있었다" 만으로는 잘린 목록의 끝을 목록의 끝으로 읽었다(2026-12-08)
+  const lines = /\n… \(뒤 (\d+)줄·\d+자 생략\)$/.exec(summary);
+  if (lines) {
+    const kept = summary.slice(0, lines.index).split("\n").length;
+    const all = kept + Number(lines[1]);
+    return `${summary.slice(0, lines.index)}\n[이 결과 ${all}줄 가운데 앞 ${kept}줄만 실렸다 — 뒤 ${lines[1]}줄은 저장되지 않아 안 보인다. 그 줄들에 무엇이 있었는지는 이 기록으로 알 수 없다(다시 보려면 그 도구를 다시 부른다)]`;
+  }
+  return summary.replace(/… \((\d+)자 생략\)$/, (_, n: string) => `…\n[뒤쪽 ${n}자는 저장되지 않아 안 보인다 — 거기에 무엇이 있었는지는 이 기록으로 알 수 없다(다시 보려면 그 도구를 다시 부른다)]`);
 }
 
 /**
@@ -527,10 +595,22 @@ function pastClip(summary: string): string {
 function withToolsNote(text: string, m: ChatMessage): string {
   if (m.role !== "assistant" || !m.steps?.length) return text;
   const ok = new Map<string, boolean>();
-  for (const s of m.steps) ok.set(s.tool, (ok.get(s.tool) ?? false) || s.status !== "error");
+  // 끝나지 않은 스텝(실행 중)은 한 것으로 치지 않는다
+  for (const s of m.steps) ok.set(s.tool, (ok.get(s.tool) ?? false) || s.status === "done");
   const note = `(도구 사용: ${[...ok].map(([tool, done]) => (done ? tool : `${tool} 실패`)).join(", ")})`;
   return text ? `${text}\n\n${note}` : note;
 }
+
+/** 도구 기록 없이 글만 넘기는 요약(밥 주기)에 줄 글: 말풍선 글 + 도구 메모(무엇을 썼고 무엇이 실패했는지) */
+export const summaryText = (m: ChatMessage): string => withToolsNote(m.content, m);
+
+/** 멈춘 뒤에 끝난 스텝: 멈춤이 확인 창을 닫아 생긴 거부는 '멈춤'으로 적는다(실행하지 않았다). 실제로 돈 도구의 결과는 그대로 */
+export function stoppedStep<E extends { type: "step_done" | "step_error"; step: AgentStep }>(event: E): E {
+  if (event.type !== "step_error" || event.step.errorMessage !== CANCEL_MESSAGE) return event;
+  return { ...event, step: { ...event.step, errorMessage: STOPPED_MESSAGE, summary: STOPPED_MESSAGE } };
+}
+/** 멈춰서 실행하지 않은 호출의 결과 글(다음 요청에 실린다) */
+export const STOPPED_MESSAGE = "실행하지 않았다(확인을 기다리는 사이 사용자가 멈췄다)";
 
 /**
  * Per-session agent pool — enables parallel processing across sessions.
@@ -879,7 +959,10 @@ export function useAgentPool() {
             // 이번에 보낸 사진을 모델 서버가 못 받아 빼고 보냈다(처음부터 뺐거나, 거절당해 빼고 다시 보냈다 — lib/imageBlock).
             // 답이 본 것처럼 읽히지 않게 답 칸의 안내(notice)로 알린다
             const notice = event.notice ?? (files.some((f) => f.dataUrl && f.type.startsWith("image/")) && imagesBlocked() ? "이 모델은 사진을 못 봐서 빼고 보냈어" : undefined);
-            const drawn = finalSteps.filter((s) => !!s.imageDataUrl);
+            // doc.make 가 만든 파일은 이 답의 첨부로(카드 — 이름·크기·형식만, 원본은 이 기기에. docs/neko-office-docs.md §3)
+            const made = finalSteps.flatMap((s) => s.outputFiles ?? []).map(docAttachment);
+            // 기사 그림(news.figure)은 올리기 확인 창·사이트에서 본다 — 답 칸에 다시 붙이지 않는다(사용자 2026-12-08)
+            const drawn = finalSteps.filter((s) => !!s.imageDataUrl && s.tool !== "news.figure");
             const images = drawn.map((s) => s.imageDataUrl!);
             const imageTitles = drawn.map((s) => (typeof s.params?.title === "string" ? s.params.title.trim() : ""));
             signal(sessionId, { type: "done", petState: emotion });
@@ -896,6 +979,7 @@ export function useAgentPool() {
                       isStreaming: false,
                       images: images.length > 0 ? images : undefined,
                       imageTitles: imageTitles.some(Boolean) ? imageTitles : undefined,
+                      ...(made.length ? { attachments: made } : {}),
                       tokensPerSecond: event.tokensPerSecond,
                       notice,
                     }
@@ -904,7 +988,7 @@ export function useAgentPool() {
             );
             saved = true;
             conversationApi
-              .save(sessionId, "assistant", clean, undefined, serializeMeta({
+              .save(sessionId, "assistant", clean, serializeAttachments(made), serializeMeta({
                 steps: finalSteps,
                 thinking: thinkingBuffer.trimStart(),
                 images,
@@ -951,7 +1035,13 @@ export function useAgentPool() {
       // 이 실행이 아직 현재 것일 때만(그새 새 요청이 시작됐으면 그쪽 것이다)
       try {
         for await (const event of generator) {
-          if (controller.signal.aborted) break;
+          if (controller.signal.aborted) {
+            // 멈춘 뒤에 끝난 스텝도 기록에 남긴다. 확인 창이 떠 있을 때 멈추면 루프는 그 호출을 '거부'로 끝내고, 보내는 중이던 도구는
+            // 끝까지 돈다 — 이걸 버리면 그 직전의 글("이제 올릴게")만 답으로 남아, 다음 요청에서 모델이 올린 줄로 알았다
+            // (2026-12-08 — 안 올린 기사를 "이미 올렸다"고 했다). 멈춤 때문에 거부된 것은 거부가 아니라 멈춤으로 적는다
+            if (event.type === "step_done" || event.type === "step_error") handleEvent(stoppedStep(event));
+            break;
+          }
           handleEvent(event);
         }
       } finally {

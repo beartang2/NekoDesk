@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { decorBoxes, dragDecor, drawDecor, fallStep, hangStep, HANG_SLOP, hitDecorAt, isRunner, motionLoop, movingBoxes, normRot, rollStep, runHop, runKick, runRest, spotOf, throwVel, THROW_MIN, THROW_STILL, type DecorItem, type HangState } from "./engine/decor-draw";
+import { decorBoxes, dragDecor, drawDecor, fallStep, glideStep, hangStep, HANG_SLOP, hitDecorAt, isRunner, motionLoop, movingBoxes, normRot, rollStep, runHop, runKick, runRest, spotOf, throwVel, THROW_MAX, THROW_MIN, THROW_STILL, type DecorItem, type HangState } from "./engine/decor-draw";
 import { hasMotion, motionNow, onShapeImage } from "./engine/gift-shape";
 import type { NekoDecorSpot } from "./engine/neko-engine";
 import { useKeepInside } from "./keepInside";
@@ -21,7 +21,8 @@ import "./NekoScreen.css";
  *   `neko-screen-put-on` 으로 그 모니터로. 우클릭 '정리' → `neko-screen-put`(선물함으로).
  * - 액자만 건다(0.1.32, 사용자: 마당에선 물건이 다 액자처럼 공중에 걸렸다): 액자 아닌 걸 공중에 놓으면 방처럼 이 모니터 바닥(Dock 위)으로
  *   떨어지고(fallStep), 빨리 놓으면 날아가 구르다(rollStep, 모니터 양끝에서 튕김 — 모니터를 넘지 않는다) 선 자리·각도를 저장한다.
- *   서면 메인 창에 `neko-decor-thrown` — 고양이가 이 모니터 가까이 있으면 쫓아가 친다. 선물함·다른 모니터에서 공중에 놓은 것은 메인 창이
+ *   서면 메인 창에 `neko-decor-thrown` — 고양이가 이 모니터 가까이 있으면 쫓아가 친다. 액자는 떨어지지 않는다(사용자): 공중에 놓으면
+ *   그 자리에 걸고, 던지면 중력 없이 미끄러지다(glideStep) 선 자리에 건다 — 떨어지는 건 고양이가 쳤을 때만. 겹치면 나중에 놓은 액자가 위. 선물함·다른 모니터에서 공중에 놓은 것은 메인 창이
  *   바닥 자리로 저장하고 `neko-decor-fall`(놓은 점)을 보낸다 — 여기서 거기부터 떨어지는 모습만 보인다. 창 윗면엔 안 얹는다(창은 움직이고 닫힌다)
  */
 interface DecorFrame { items: DecorItem[]; W: number; H: number; floorY: number; scale: number; dark: boolean; screen: string }
@@ -154,6 +155,40 @@ export function NekoDecorScreen() {
       };
       flyRaf = requestAnimationFrame(tick);
     };
+    /**
+     * 던진 액자: 중력 없이 미끄러지다 선 자리에 건다(사용자: 던진 액자는 멈춘 자리에 걸린다 — 떨어지는 건 고양이가 쳤을 때만).
+     * 선 자리를 끌기와 같은 규칙으로 읽어(dragDecor — 바닥 가까이면 바닥, 높으면 공중에 건다) 메인 창에 저장한다. 고양이는 쫓지 않는다
+     */
+    const glide = (item: DecorItem, x: number, bottom: number, vx: number, vy: number) => {
+      if (!f) return;
+      settleFly();
+      const fr = f, S = sOf(fr), g = { W: fr.W, floorY: fr.floorY, S }, h = decorBoxes([item], geom(fr))[0]?.h ?? 0;
+      const st = { x, bottom, vx, vy };
+      let last = performance.now();
+      const done = () => {
+        cancelAnimationFrame(flyRaf);
+        const at = fly;
+        fly = null;
+        const spot = at && f ? dragDecor(shown(f), geom(f), item.id, at.x, at.bottom)?.spot : null;
+        if (spot && f) {
+          void emitTo("main", "neko-decor-move", { id: item.id, screen: f.screen, ...spot }).catch(() => {});
+          edit(item.id, spot);
+        }
+        draw();
+      };
+      fly = { id: item.id, x, bottom, rot: 0, done };
+      const tick = (now: number) => {
+        const dt = Math.max(0, Math.min(0.05, (now - last) / 1000));
+        last = now;
+        if (!fly) return;
+        const stop = glideStep(st, dt, g, h);
+        fly = { ...fly, x: st.x, bottom: st.bottom };
+        if (stop) { done(); return; }
+        draw();
+        flyRaf = requestAnimationFrame(tick);
+      };
+      flyRaf = requestAnimationFrame(tick);
+    };
     /** 움직이던 것을 지금 자리에 세운다(다른 걸 누르거나 창이 닫힐 때) */
     const settleFly = () => { fly?.done(); };
     /** 메인 창이 알린 떨어질 점: 그 선물이 바닥 자리로 목록에 오면 거기서부터 떨어뜨린다(2초 안에 안 오면 버린다) */
@@ -228,14 +263,27 @@ export function NekoDecorScreen() {
       // 기운 물건은 집으면 똑바로(사용자) — 옮기지 않고 떼도 그 자리를 각도 없이 저장한다
       const spot = moved ?? (it.surface === "floor" && it.rot ? { surface: "floor" as const, u: it.u } : null);
       drag = null;
-      // 빨리 놓으면 던지기, 공중에서 걸기 링이 차기 전에 놓으면 떨어진다(방과 같다 — 액자도. 액자는 굴러가지 않고 떨어진 자리에 눕는다).
+      // 빨리 놓으면 던지기, 공중에서 걸기 링이 차기 전에 놓으면 떨어진다(방과 같다). 액자는 아래에서 따로 — 떨어지지 않는다.
       // 놓기 전 잠깐 멈춰 있었으면 빠르기 0
       const still = performance.now() - d.mt >= THROW_STILL, vx = still ? 0 : d.vx, vy = still ? 0 : d.vy;
       const S = f ? sOf(f) : 1, fast = Math.hypot(vx, vy) > THROW_MIN * S;
+      // 액자: 던지면 미끄러지다 선 자리에, 공중에 놓으면 그 자리에 바로 건다(링이 다 차기 전이어도 — 떨어지는 건 고양이가 쳤을 때만)
+      if (!elsewhere && f && moved && e.type === "pointerup" && it.frame && (fast || moved.surface === "wall")) {
+        if (fast) {
+          const lim = THROW_MAX * S, sp = Math.hypot(vx, vy), k = sp > lim ? lim / sp : 1;
+          glide(it, d.x, d.bottom, vx * k, vy * k);
+        } else {
+          void emitTo("main", "neko-decor-move", { id, screen: f.screen, ...moved }).catch(() => {});
+          edit(id, moved);
+          draw();
+        }
+        elsewhere = null;
+        return;
+      }
       if (!elsewhere && f && moved && e.type === "pointerup" && (fast || moved.surface === "wall")) {
         const g = { W: f.W, floorY: f.floorY, S }, h = decorBoxes([it], geom(f))[0]?.h ?? 0, lim = 900 * S;
         const [tvx, tvy] = fast ? throwVel(vx, vy, d.bottom, h, g) : [Math.max(-lim, Math.min(lim, vx)), Math.max(-lim, Math.min(lim, vy))];
-        fall(it, d.x, d.bottom, tvx, tvy, fast && !it.frame, true);
+        fall(it, d.x, d.bottom, tvx, tvy, fast, true);
         elsewhere = null;
         return;
       }

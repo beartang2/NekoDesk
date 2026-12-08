@@ -109,7 +109,8 @@ describe("doc.make", () => {
     expect(calls("claude_file_upload")).toEqual([]);
   });
 
-  it("도구: 스위치가 켜지고 Claude 프로필일 때만 보이고, 확인받지 않으면 보내지 않는다", async () => {
+  it("도구: 스위치(만든 파일을 답에 붙이는 길이 붙어 켬)가 켜지고 Claude 프로필일 때만 보이고, 확인받지 않으면 보내지 않는다", async () => {
+    expect(DOC_MAKE_GATE.on).toBe(true);
     DOC_MAKE_GATE.on = false;
     expect(getAllTools().some((t) => t.name === "doc.make")).toBe(false);
     DOC_MAKE_GATE.on = true;

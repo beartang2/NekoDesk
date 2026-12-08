@@ -76,8 +76,17 @@ export function capPx(at, g) {
 export const TALL_DOCK_Y = 1.4 * 240;
 export const TALL_DOCK_K = 0.7;
 const tallK = (at, g) => (at === "dock" && g.floorY > TALL_DOCK_Y ? TALL_DOCK_K : 1);
-/** 그릴 배율 k = 크기(소·중·대) × 사용자 배율(× 높은 거실 70%), 그 자리 상한(높이)까지. capped = 상한에 걸렸나(저장값은 그대로) */
+/**
+ * 그릴 배율 k = 크기(소·중·대) × 사용자 배율(× 높은 거실 70%), 그 자리 상한(높이)까지. capped = 상한에 걸렸나(저장값은 그대로).
+ * 마당(screen)의 물건은 고양이 크기를 따라가지 않는다(사용자: 마당은 화면 크기가 고정이니 고양이 크기에 비율 맞출 필요 없다 — 액자부터,
+ * 다른 물건도 같게) — 배율 1 의 크기로 잰 k 를 지금 S 로 나눠, 그릴 때(decorDims 가 S 를 곱한다) 고양이 크기와 상관없이 같은 크기가 된다.
+ * 크기는 물건별 배율로만 바뀐다. 방·거실은 방 높이에 맞춰 고양이 크기가 정해지는 구조라 그대로 따라간다
+ */
 export function decorK(shape, size, scale, at, g) {
+  if (at === "screen" && g.S !== 1) {
+    const r = decorK(shape, size, scale, at, { ...g, S: 1 });
+    return { k: r.k / Math.max(1e-6, g.S), capped: r.capped };
+  }
   const k0 = sizeK(size) * clampScale(scale) * tallK(at, g), h1 = decorDims(shape, 1, g.S).h, kMax = capPx(at, g) / Math.max(1e-6, h1);
   return k0 > kMax ? { k: kMax, capped: true } : { k: k0, capped: false };
 }
@@ -208,6 +217,20 @@ export function throwVel(vx, vy, bottom, h, g) {
   return [clamp(vx, -lim, lim), clamp(vy, -Math.min(lim, up), lim)];
 }
 export const clampDrag = (h, g, x, bottom) => [clamp(x, decorM(g.S), g.W - decorM(g.S)), clamp(bottom, h + 10 * g.S, g.floorY)];
+/** 던진 액자가 미끄러지다 서는 빠르기(1/s) — 놓은 빠르기 v 로 v/GLIDE_K 만큼 간다 */
+export const GLIDE_K = 5;
+/**
+ * 던진 액자(마당): 중력 없이 미끄러지다 선다 — 사용자가 던진 액자는 멈춘 자리에 걸린다(떨어지는 건 고양이가 쳤을 때만). f = { x, bottom, vx, vy }
+ * (물건 가운데·바닥, px/s). 화면 안(끌기와 같은 묶음)에서만 가고, 끝에 닿으면 그 방향은 멈춘다. 서면 true
+ */
+export function glideStep(f, dt, g, h) {
+  const k = Math.exp(-GLIDE_K * dt), tx = f.x + f.vx * dt, tb = f.bottom + f.vy * dt;
+  const [x, bottom] = clampDrag(h, g, tx, tb);
+  f.vx = x === tx ? f.vx * k : 0;
+  f.vy = bottom === tb ? f.vy * k : 0;
+  f.x = x; f.bottom = bottom;
+  return Math.hypot(f.vx, f.vy) < 30 * g.S;
+}
 /** 끌어 들어 올린 모양: 조금 크고 가장자리 그림자가 더 흐리다. 바닥 가까이면 바닥 그림자 */
 const LIFT = 1.08;
 export const LIFT_EDGE = 1.75;
@@ -256,7 +279,7 @@ export function paintDecor(g, shape, L, geom, o = {}) {
 /** 놓인 물건(setDecor 와 같은 모양) → 그릴 자리 목록. 모양이 이상하면 검사에서 기본 모양으로 바뀐다.
  *  drag = { id, x, bottom }: 끄는 물건은 그 자리(clampDrag 로 묶은 값)에 들어 올린 모양으로 */
 function layoutAll(items, geom, drag) {
-  return (items || []).filter((d) => d && d.id != null && Number.isFinite(d.u)).map((d) => {
+  return byPlaced(items).filter((d) => d && d.id != null && Number.isFinite(d.u)).map((d) => {
     const shape = validateShape(d.shape), dims = decorDims(shape, decorK(shape, d.size, d.scale, d.at, geom).k, geom.S), id = String(d.id);
     if (drag && String(drag.id) === id) {
       const [x, bottom] = clampDrag(dims.h, geom, drag.x, drag.bottom);
@@ -277,6 +300,11 @@ function layoutAll(items, geom, drag) {
   });
 }
 const geomOf = ({ W, floorY, scale, tops }) => ({ W, floorY, S: clamp(Number.isFinite(scale) ? scale : 1, 0.35, 1.4), tops });
+/**
+ * 그리는 차례(뒤 것이 위): 액자끼리는 나중에 놓은(placed.t) 것이 위 — 다시 옮기면 그것이 나중에 놓은 것이 된다(사용자). 놓은 때가 없는
+ * 액자(옛 것)와 액자 아닌 것은 지금 차례 그대로(정렬은 안정적이다). 누르기 판정(hitDecorAt)은 이 차례의 뒤에서부터라 위의 것이 잡힌다
+ */
+const byPlaced = (items) => [...(items || [])].sort((a, b) => (a?.frame ? a.t || 0 : 0) - (b?.frame ? b.t || 0 : 0));
 
 /**
  * 엔진 없이 선물만 그린다(모니터별 선물 창). 캔버스를 W×H(css px) × dpr 로 맞추고 다 지운 뒤 그린다.

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { roomWindows, windowBox } from "./room-window.js";
-import { TALL_DOCK_K, fallStep, capPx, decorAt, decorM, decorBoxes, decorDims, decorK, dragDecor, drawDecor, hungSpot, normRot, spotOf, hitDecorAt, sizeK, type DecorItem } from "./decor-draw.js";
+import { TALL_DOCK_K, fallStep, glideStep, capPx, decorAt, decorM, decorBoxes, decorDims, decorK, dragDecor, drawDecor, hungSpot, normRot, spotOf, hitDecorAt, sizeK, type DecorItem } from "./decor-draw.js";
 
 const shape = { v: 1 as const, parts: [{ t: "circle" as const, x: 0, y: -8, r: 8, c: "red" as const }] };
 const geom = { W: 1200, floorY: 600, S: 0.8 };
@@ -332,5 +332,42 @@ describe("벽에 걸기 링(hangStep, 사용자: 들고 벽의 한 자리에서 
     expect(spotOf(400, 300 - WALL_GAP - 1, 40, g).surface).toBe("wall");
     const top = { fid: "t", i: 0, x0: 300, x1: 500, y: 200 };
     expect(spotOf(400, 195, 40, { ...g, tops: [top] }).surface).toBe("furniture"); // 가구 윗면에 얹힐 자리는 벽이 아니다
+  });
+});
+
+describe("마당 액자(사용자 2026-12-08)", () => {
+  const art = { v: 1, parts: [{ t: "rrect", x: 0, y: -10, w: 16, h: 20, rad: 1, rot: 0, c: "brown" }] };
+  const view = (scale: number) => ({ W: 1000, floorY: 560, scale });
+  const frame = (id: string, u: number, t?: number): DecorItem => ({ id, shape: art, size: "small", surface: "wall", u, v: 0.5, at: "screen", frame: true, ...(t ? { t } : {}) });
+
+  it("크기: 마당의 물건(액자도 다른 것도)은 고양이 크기(배율)를 안 따라가고 물건별 배율로만 바뀐다. 방의 액자는 지금처럼 따라간다", () => {
+    const h = (it: DecorItem, scale: number) => decorBoxes([it], view(scale))[0].h;
+    expect(h(frame("a", 0.5), 0.6)).toBeCloseTo(h(frame("a", 0.5), 1.3), 5);
+    expect(h({ ...frame("a", 0.5), scale: 2 }, 1.3)).toBeCloseTo(2 * h(frame("a", 0.5), 0.6), 5);
+    const toy: DecorItem = { id: "b", shape: art, size: "small", surface: "floor", u: 0.5, at: "screen" };
+    expect(h(toy, 1.3)).toBeCloseTo(h(toy, 0.6), 5);
+    const roomFrame: DecorItem = { ...frame("c", 0.5), at: "sidebar" };
+    expect(h(roomFrame, 1.3)).toBeGreaterThan(h(roomFrame, 0.6) * 1.5);
+  });
+
+  it("겹침: 나중에 놓은(t) 액자가 위 — 그리는 차례 뒤, 누르면 그것이 잡힌다. 놓은 때가 없는 옛 액자는 지금 차례 그대로", () => {
+    const old = frame("old", 0.5), late = frame("late", 0.5, 2000), early = frame("early", 0.5, 1000);
+    const order = decorBoxes([late, old, early], view(1)).map((b) => b.id);
+    expect(order).toEqual(["old", "early", "late"]);
+    const b = decorBoxes([late], view(1))[0];
+    expect(hitDecorAt([late, old, early], view(1), b.x + b.w / 2, b.y + b.h / 2)).toBe("late");
+  });
+
+  it("던진 액자는 중력 없이 미끄러지다 선다 — 화면 안에서만, 끝에 닿으면 그 방향은 멈춘다", () => {
+    const g = { W: 1000, floorY: 560, S: 1 }, f = { x: 500, bottom: 300, vx: 1200, vy: 0 };
+    let n = 0;
+    while (!glideStep(f, 1 / 60, g, 40) && n++ < 600);
+    expect(n).toBeLessThan(600);
+    expect(f.bottom).toBe(300); // 떨어지지 않았다
+    expect(f.x).toBeGreaterThan(600);
+    const edge = { x: 950, bottom: 300, vx: 3000, vy: -3000 };
+    while (!glideStep(edge, 1 / 60, g, 40));
+    expect(edge.x).toBeLessThanOrEqual(1000 - 16);
+    expect(edge.bottom).toBeGreaterThanOrEqual(40 + 10);
   });
 });

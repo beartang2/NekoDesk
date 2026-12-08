@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { LEDGER_TOOLS } from "./ledger-tools";
 import { IS_PHONE } from "../lib/platform";
 import {
   airdropApi,
@@ -424,6 +425,14 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
   // 네코가 자기 행동을 직접 고른다(0.1.32, 사용자: neko.self 는 보기만 — 행동을 고르고 하는 도구). 안에서만 쓰여(INTERNAL_TOOLS) 채팅 도구
   // 표시·도구 동작이 없다 — 도구 동작이 고른 활동을 덮지 않게. 결과는 그 요청 안에서만 모델이 보고, 최근 행동 기록(selfState)엔 남는다.
   // 고를 수 있는 건 혼자 놀기 키(enum) 중 지금 이 자리에서 되는 것만 — 안 되면 까닭과 되는 것을 돌려준다(neko/nekoAct)
+  // 가계부(docs/neko-ledger.md §3) — 정의·확인 창은 agent/ledger-tools
+  "ledger.add": { name: "ledger.add", ...LEDGER_TOOLS["ledger.add"], changes: true },
+  "ledger.read": { name: "ledger.read", ...LEDGER_TOOLS["ledger.read"] },
+  "ledger.edit": { name: "ledger.edit", ...LEDGER_TOOLS["ledger.edit"], changes: true },
+  "ledger.delete": { name: "ledger.delete", ...LEDGER_TOOLS["ledger.delete"], changes: true },
+  "ledger.category": { name: "ledger.category", ...LEDGER_TOOLS["ledger.category"], changes: true },
+  "ledger.recurring": { name: "ledger.recurring", ...LEDGER_TOOLS["ledger.recurring"], changes: true },
+
   "neko.act": {
     name: "neko.act",
     description:
@@ -506,6 +515,25 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
   },
 
   // 문서 만들기·고치기(docs/neko-office-docs.md §2): Claude 프로필에서만(getAllTools). 파일이 바깥으로 가서 루프가 확인받는다(__approved)
+  "doc.read": {
+    name: "doc.read",
+    description: "대화에 붙은 문서(PDF·Word·Excel·PowerPoint·HWPX)의 글에서 일부를 읽는다 — 앞에서 다 못 실었거나 지난 차례에 붙은 문서를 다시 볼 때",
+    params: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "문서 파일 이름 그대로" },
+        range: { type: "string", description: "PDF 쪽·슬라이드 번호(3 또는 2-5), Excel 시트 이름이나 번호, Word·HWPX 문단 번호. 비우면 앞에서부터" },
+      },
+      required: ["name"],
+    },
+    readOnly: true,
+    execute: async (p) => {
+      const { readDoc } = await import("./doc-read");
+      return readDoc(String(p["name"] ?? ""), typeof p["range"] === "string" ? p["range"] : "");
+    },
+    summarize: (r) => r as string,
+  },
+
   "doc.make": {
     name: "doc.make",
     description:
@@ -1484,9 +1512,8 @@ export function getAllTools(): ToolEntry[] {
     .map((t) => (figures === "off" ? t : t.name === "news.publish" ? withFigureParams(t, figures === "full") : t.name === "news.figure" && figures === "thumb" ? thumbnailOnly(t) : t));
 }
 
-/** doc.make 를 모델에게 보이는가. 만든 파일을 답에 붙이는 길(첨부 흐름: step.outputFiles → 답 첨부)이 붙을 때까지 끈다 —
- *  안 그러면 확인받고 요금을 쓴 뒤 파일이 화면에 안 나온다 */
-export const DOC_MAKE_GATE = { on: false };
+/** doc.make 를 모델에게 보이는가. 만든 파일을 답에 붙이는 길(step.outputFiles → 답 첨부, hooks/useAgentLoop docAttachment)이 붙어 켰다 */
+export const DOC_MAKE_GATE = { on: true };
 
 /** 폰의 news.figure: 썸네일만 굽는다 — kind 와 규격에서 본문 그림을 뺀다(못 굽는 것을 보여 주면 부르고 실패한다) */
 function thumbnailOnly(t: ToolEntry): ToolEntry {

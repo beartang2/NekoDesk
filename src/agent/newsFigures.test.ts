@@ -183,7 +183,10 @@ describe("스위치가 꺼져 있을 때", () => {
     for await (const ev of runAgentLoop("기사 써줘", [])) {
       if (ev.type === "confirm_needed") { order.push("confirm"); ev.resolve("allow_once"); }
     }
-    expect(h.review.mock.calls[0]).toHaveLength(4);
+    // 검토는 그림 없이: 그림 칸은 비고, 출처 원문은 따로(캐시 — docs/claude-cache.md §0)
+    const call = h.review.mock.calls[0] as unknown[];
+    expect(call[5]).toEqual([]);
+    expect(String(call[6])).toMatch(/^<source n="1"/);
     expect(order).toEqual(["check", "confirm"]);
     expect(Object.keys(sent("news_check")[0].args)).toEqual(["article"]);
     expect(Object.keys(sent("news_publish")[0].args)).toEqual(["article"]);
@@ -191,7 +194,7 @@ describe("스위치가 꺼져 있을 때", () => {
   });
 
   it("그림 없는 글: 미리 확인에서 서버가 거절하면(한도·주소 겹침·검사) 확인 창이 안 뜨고 까닭이 모델에게 간다", async () => {
-    h.check = async () => { throw new Error("오늘 올릴 수 있는 만큼 다 올렸다(429). 다시 시도하지 말고 사용자에게 그렇게 알려."); };
+    h.check = async () => { throw new Error("하루에 올릴 수 있는 글 수를 다 써서 이 글은 올리지 않았다(429). 다시 시도하지 말고 사용자에게 그렇게 알려."); };
     const events = await run([read, turn(["news.publish", article()])]);
     expect(events.some((e) => e.type === "confirm_needed")).toBe(false);
     expect(steps(events, "news.publish")[0].summary).toContain("429");

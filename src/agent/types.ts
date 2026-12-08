@@ -80,6 +80,13 @@ export type ToolName =
   | "schedule.add"
   | "schedule.edit"
   | "schedule.delete"
+  /** 가계부(docs/neko-ledger.md §3, agent/ledger-tools) */
+  | "ledger.add"
+  | "ledger.read"
+  | "ledger.edit"
+  | "ledger.delete"
+  | "ledger.category"
+  | "ledger.recurring"
   | "code.exec"
   /** 문서 만들기·고치기 — Claude 서버 실행 칸(agent/doc-make, Claude 프로필만) */
   | "doc.make"
@@ -119,6 +126,8 @@ export type ToolName =
   | "walk.log"
   /** 네 지식 노트 읽기(agent/knowledge-notes — docs/neko-knowledge.md §9) */
   | "neko.know"
+  /** 대화에 붙은 문서의 글에서 범위(쪽·시트·슬라이드·문단)만 읽기(agent/doc-read — docs/neko-office-docs.md §1.5) */
+  | "doc.read"
   /** 루프가 직접 처리하는 가상 툴 (execute 없음). */
   | "user.ask"
   | "plan.set"

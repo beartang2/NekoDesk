@@ -103,7 +103,7 @@ describe("마당 선물 창의 물리(0.1.32)", () => {
     }
   });
 
-  it("움직이는 동안은 안 걸린다: 조금이라도(8px 넘게) 움직이면 링이 처음부터 다시 찬다. 차기 전에 놓으면 떨어진다(액자도)", () => {
+  it("움직이는 동안은 안 걸린다: 조금이라도(8px 넘게) 움직이면 링이 처음부터 다시 찬다. 액자는 링이 차기 전에 놓아도 그 자리에 걸린다(떨어지지 않는다)", () => {
     render(<NekoDecorScreen />);
     items([pic]);
     const [x, y] = hold(pic, 0, -300);
@@ -112,18 +112,19 @@ describe("마당 선물 창의 물리(0.1.32)", () => {
     run(300);
     pe("pointerup", x + 72, y); // 링이 차기 전에 놓았다
     run(3000);
-    expect(sent("neko-decor-move")).toMatchObject([{ id: "p", surface: "floor" }]); // 액자도 떨어져 바닥에
+    expect(sent("neko-decor-move")).toMatchObject([{ id: "p", surface: "wall" }]); // 떨어지는 건 고양이가 쳤을 때만(사용자)
     expect(sent("neko-decor-thrown")).toEqual([]);
   });
 
-  it("액자도 던질 수 있다 — 굴러가지 않고 떨어진 자리에 놓이고, 고양이가 쫓지 않는다", () => {
+  it("액자도 던질 수 있다 — 중력 없이 미끄러지다 선 자리에 걸리고(놓은 자리보다 더 간다), 고양이가 쫓지 않는다", () => {
     render(<NekoDecorScreen />);
     items([pic]);
-    drag(pic, 300, -200, 6, 16);
+    drag(pic, 200, -200, 6, 16);
     run(4000);
     const [m] = sent("neko-decor-move");
-    expect(m).toMatchObject({ id: "p", surface: "floor" });
-    expect(m.rot).toBeUndefined(); // 안 굴렀다
+    expect(m).toMatchObject({ id: "p", surface: "wall" });
+    expect(m.u).toBeGreaterThan(0.82); // 놓은 자리(u ≈ 0.8)보다 더 미끄러졌다
+    expect(m.rot).toBeUndefined();
     expect(sent("neko-decor-thrown")).toEqual([]);
   });
 

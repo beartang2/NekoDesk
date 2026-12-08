@@ -87,6 +87,8 @@ describe("llmFetch (Claude 프로필)", () => {
     const text = await res.text();
     expect(text).toContain('"content":"야옹"');
     expect(text).toContain('"prompt_tokens":100000');
+    // 생성량(출력 토큰·생성 시간)을 llama.cpp 와 같은 칸에 싣는다 — 부르는 쪽이 호출마다 짝지어 합한다
+    expect(text).toMatch(/"timings":\{"predicted_n":1000,"predicted_ms":\d+\}/);
     expect(text).toContain("data: [DONE]");
 
     const sent = JSON.parse((invoke.mock.calls.find((c) => c[0] === "claude_proxy")![1] as { body: string }).body);

@@ -185,7 +185,8 @@ async function claudeChat(model: string, init: RequestInit, kind?: string): Prom
   const label = kindOf(kind, body);
   // Anthropic 쪽은 늘 스트림으로 받는다. 부른 쪽이 스트림을 안 원하면 끝에 JSON 한 덩이로 모아 준다.
   const stream = raw.stream === true;
-  const adapter = createMessagesStreamAdapter(new Map([...names].map(([orig, enc]) => [enc, orig])));
+  // 요청을 보내는 때부터 시계를 잡는다(생성 속도 — 사건이 몰려오면 이때부터 잰다)
+  const adapter = createMessagesStreamAdapter(new Map([...names].map(([orig, enc]) => [enc, orig])), { sentAt: performance.now() });
   const signal = init.signal ?? undefined;
 
   // 본문은 우리가 만든 Messages 모양 그대로다(block_binding 처럼 SDK 타입에 아직 없는 칸도 있다).

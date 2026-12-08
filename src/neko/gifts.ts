@@ -6,7 +6,7 @@ import { clampScale, decorDims, decorK, hungSpot, normRot, spotOf, type DecorGeo
 import { stageS } from "./engine/stage-scale";
 import { cleanShownText } from "../lib/replyTags";
 import { useNekoStore, type NekoPlacement } from "./nekoStore";
-import { giftFeedback } from "../agent/gift-bias";
+import { giftFeedback } from "./confidence";
 
 /**
  * 선물함: 네코가 산책에서 주워 온 물건(설계 docs/neko-gifts.md §3·§4).
@@ -66,7 +66,8 @@ export const yardGeom = (W: number, floorY: number): DecorGeom =>
  * screen: 마당(at "screen")에서 놓인 모니터(CGDisplay UUID). 없으면 주 모니터다(예전에 놓은 것). 그 모니터가 빠져 있으면
  * 값은 그대로 두고 주 모니터에 보여 준다 — 다시 꽂으면 제자리로 돌아간다
  */
-export type GiftPlacement = NekoDecorSpot & { at: NekoPlacement; screen?: string };
+/** t = 놓은 때(ms, 액자만): 겹치면 나중에 놓은 액자가 위(engine/decor-draw byPlaced) */
+export type GiftPlacement = NekoDecorSpot & { at: NekoPlacement; screen?: string; t?: number };
 
 /** 마당 모니터: 지금 모니터(id), 주 모니터(main), 꽂혀 있는 모니터들(known) */
 export interface ScreenPick { id: string; main: string; known: readonly string[] }
@@ -333,6 +334,7 @@ export const useNekoGifts = create<GiftStore>((set, get) => ({
       placed = s.surface === "furniture" && where !== "screen" ? { surface: "furniture", u: s.u, fid: s.fid, i: s.i, fu: s.fu, ...rot, at: where }
         : onWall && s.surface === "wall" ? { surface: "wall", u: s.u, v: s.v, at: where } : { surface: "floor", u: s.u, ...rot, at: where };
       if (scr) placed.screen = scr;
+      if (gift.frame) placed.t = Date.now(); // 겹치면 나중에 놓은 액자가 위 — 다시 옮기면 그것이 나중
     }
     const gifts = get().gifts.map((g) => {
       if (g.id !== id) return g;
@@ -342,11 +344,11 @@ export const useNekoGifts = create<GiftStore>((set, get) => ({
     set({ gifts });
     quiet(giftsApi.patch(id, { placed: storedPlaced(gift, placed) }));
     // 선물함에서 처음 꺼내 놓으면 반응 하나(옮기기는 안 센다 — docs/neko-gifts.md §0)
-    if (placed && !gift.placed) giftFeedback(id, 1);
+    if (placed && !gift.placed) giftFeedback(1);
   },
   remove(id) {
     const gifts = get().gifts.filter((g) => g.id !== id);
-    if (gifts.length < get().gifts.length) giftFeedback(id, -1);
+    if (gifts.length < get().gifts.length) giftFeedback(-1);
     set({ gifts });
     quiet(giftsApi.remove([id]));
   },
@@ -366,7 +368,7 @@ export const useNekoGifts = create<GiftStore>((set, get) => ({
     const was = get().gifts.find((g) => g.id === id);
     if (!was) return;
     // 갖고 논 것도 반응 하나 — 같은 선물은 6시간에 한 번만 센다(놀 때마다 쏟아지지 않게)
-    if (!was.lastPlayed || at - was.lastPlayed > PLAY_FEEDBACK_MS) giftFeedback(id, 1);
+    if (!was.lastPlayed || at - was.lastPlayed > PLAY_FEEDBACK_MS) giftFeedback(1);
     const gifts = get().gifts.map((g) => (g.id === id ? { ...g, lastPlayed: at } : g));
     set({ gifts });
     quiet(giftsApi.patch(id, { lastPlayed: at }));

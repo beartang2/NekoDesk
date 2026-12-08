@@ -111,8 +111,21 @@
   font-size: 15px;
   text-align: start;
 }
-.menu-list__row span { flex: 1; min-width: 0; }
+.menu-list__row span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .menu-list__row svg { flex-shrink: 0; color: var(--text-secondary); }
+/* 묶음 안의 목록(네코: '{이름}에 대해'·산책 기록·'{이름} 설정' …): 설정 장 본문 안이라 바깥 여백은 본문 것을 쓴다.
+   맥은 줄을 낮추고 올리면 짙어진다. 폰은 위의 메뉴 줄과 같은 크기 */
+.menu-list--page { padding: 0; }
+html:not(.phone) .menu-list--page { gap: 6px; }
+html:not(.phone) .menu-list--page .menu-list__row {
+  min-height: 40px;
+  padding: 0 12px;
+  background: var(--layer-hover);
+  box-shadow: none;
+  font-size: 13px;
+  cursor: pointer;
+}
+html:not(.phone) .menu-list--page .menu-list__row:hover { background: var(--layer-active); }
 
 /* 도구 탭 맨 아래의 실행 이력: 탭이던 때는 장을 채웠다 — 칸 안에서는 내용만큼만 */
 .menu-hist-section .menu-hist { height: auto; }

@@ -64,7 +64,7 @@ if (isMain) {
   startNekoWindowSync();
   // 쉴 때 기억 정리(설정 › 네코가 기억하는 것). 낮잠 잘 때 하루 한 번
   startMemoryTidy();
-  // 하루 마무리 정리(설정 › 네코 › 하루 마무리). 정한 시각에 하루 한 번
+  // 네코 일기(설정 › 일기). 정한 시각에 하루 한 번
   startDayClose();
   // 다른 앱 따라 하기(늘 켜짐)
   startAmbient();
