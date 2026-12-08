@@ -168,7 +168,8 @@ const PAIR: Record<string, string> = { '"': '"', "'": "'", "`": "`", "<": ">" };
  * 본문 속 링크(마크다운 링크 포함). 사이트·셸이 실제로 읽을 주소와 다르게 끊지 않는다(보안 검토 2026-12-08):
  * - 따옴표·꺾쇠로 열었으면 바로 뒤에서 닫혀야 한다. 아니면 닫는 곳까지 띄어쓰기·줄바꿈째 한 주소다(`<출처 @evil.kr>`)
  * - 주소 뒤에 띄어쓰기 없이 글이 이어지면 이어진 덩어리째다(`"출처"@evil.kr`·`출처)@evil.kr` — 셸은 이어 붙이고 자동 링크는 안 끊는다)
- * - 닫는 문장부호만 붙었거나, 문장(code 가 아닐 때)에서 이스케이프 안 한 `[글](주소)`·`<주소>` 가 닫힌 뒤의 글은 주소가 아니다
+ * - 닫는 문장부호만 붙었거나, 문장(code 가 아닐 때)에서 이스케이프 안 한 `[글](주소)`(각주 `[^…]` 는 빼고)·`<주소>` 가 닫힌 뒤의
+ *   글은 주소가 아니다
  * 덩어리는 출처·자리 주소와 안 맞아 걸린다.
  * ponytail: 글자 규칙이다. 사이트 해석기와 어긋나는 꼴이 또 나오면 사이트와 같은 해석기로 href 를 뽑아 견준다
  */
@@ -178,9 +179,10 @@ function linksIn(body: string, code = false): string[] {
     const before = body.slice(0, m.index);
     const close = PAIR[before.slice(-1)];
     const after = m.index + m[0].length;
-    if (close && body[after] !== close) return m[0] + body.slice(after).split(close)[0].slice(0, 80); // 줄바꿈도 — URL 은 줄바꿈을 지우고 읽는다
+    // 닫는 글자까지 자르지 않고 붙인다 — 띄어쓰기만 남아도 출처 주소와 달라진다(URL 은 띄어쓰기를 %20 으로, 줄바꿈은 지우고 읽는다)
+    if (close && body[after] !== close) return `${m[0]}${body.slice(after).split(close)[0]}${close}`;
     const tail = /^\S*/.exec(body.slice(m.index + url.length))![0];
-    const closed = !code && ((/(^|[^\\])\[[^[\]\\\n]*\]\($/.test(before) && tail.startsWith(")")) || (/(^|[^\\])<$/.test(before) && tail.startsWith(">")));
+    const closed = !code && ((/(^|[^\\])\[(?!\^)[^[\]\\\n]*\]\($/.test(before) && tail.startsWith(")")) || (/(^|[^\\])<$/.test(before) && tail.startsWith(">")));
     return closed || /^["'`)\]>}*_~.,;:!?]*$/.test(tail) ? url : url + tail;
   });
 }
@@ -201,7 +203,8 @@ export function checkSources(article: Article, pages: ReadPages, figures?: NewsF
     ...linksIn(prose).filter((l) => !allowed.has(urlKey(l))),
     ...linksIn(code, true).filter((l) => !allowed.has(urlKey(l)) && !isDummyUrl(l) && !cited.some((c) => hasUrl(c, l))),
   ])];
-  if (stray.length) problems.push(`본문 속 링크는 sources 에 있는 주소만 쓴다(코드 속은 출처 원문에 나온 주소도): ${stray.join(" , ")}`);
+  const shown = (l: string) => (l.length > 120 ? `${l.slice(0, 120)}…` : l);
+  if (stray.length) problems.push(`본문 속 링크는 sources 에 있는 주소만 쓴다(코드 속은 출처 원문에 나온 주소도): ${stray.map(shown).join(" , ")}`);
   // 이미지는 구운 그림을 번호로 가리키는 줄만(그림 기능이 닫혀 있으면 통째로 돌려보낸다)
   problems.push(...checkFigureRefs(article.body, prose, thumbnail, figures));
   if (endsWithLinkList(article.body)) problems.push("본문 끝의 링크 목록을 뺀다. 출처는 sources 로만 보낸다(사이트가 본문 아래에 따로 그린다). 문장 속 링크는 괜찮다");
