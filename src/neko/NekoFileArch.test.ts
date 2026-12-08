@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { ARCH_MAX, archOrigin, archSpots, shortName } from "./NekoFileArch";
+import { ARCH_MAX, FACE_K, STILL_PX, archOrigin, archSpots, faceHold, shortName } from "./NekoFileArch";
 
 describe("파일 아치", () => {
   it("머리 위 반원에 왼쪽부터, 5개 넘으면 바깥 띠(두 겹), 12개까지", () => {
@@ -30,5 +30,23 @@ describe("파일 아치", () => {
     const left = archOrigin({ x: 20, y: 800, r: 30 }, sp, view), top = archOrigin({ x: 700, y: 60, r: 30 }, sp, view);
     expect(left.x + Math.min(...sp.map((p) => p.x)) - 32).toBeGreaterThanOrEqual(8);
     expect(top.y + Math.min(...sp.map((p) => p.y)) - 24).toBeGreaterThanOrEqual(8);
+  });
+});
+
+describe("아치 열기(사용자 2026-12-08: 얼굴 안에 가만히 있을 때만)", () => {
+  const head = { x: 100, y: 100, r: 40 };
+  it("얼굴(머리 원의 FACE_K 배) 안에 STILL_PX 안으로 가만히 600ms 있으면 연다", () => {
+    let r = faceHold(null, 0, 100, 100, head, 600);
+    expect(r).toEqual({ hold: { t: 0, x: 100, y: 100 }, open: false });
+    r = faceHold(r.hold, 300, 100 + STILL_PX, 100, head, 600);
+    expect(r.open).toBe(false);
+    expect(faceHold(r.hold, 600, 102, 101, head, 600)).toEqual({ hold: null, open: true });
+  });
+  it("문지르면(움직이면) 그 자리부터 다시 세고, 얼굴 밖(머리 둘레)이면 안 센다", () => {
+    const moved = faceHold({ t: 0, x: 100, y: 100 }, 700, 100 + STILL_PX + 1, 100, head, 600);
+    expect(moved).toEqual({ hold: { t: 700, x: 107, y: 100 }, open: false });
+    const rim = head.r * FACE_K + 1;
+    expect(faceHold({ t: 0, x: 100 + rim, y: 100 }, 700, 100 + rim, 100, head, 600)).toEqual({ hold: null, open: false });
+    expect(faceHold(null, 0, 100, 100, undefined, 600)).toEqual({ hold: null, open: false });
   });
 });

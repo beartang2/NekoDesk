@@ -1,10 +1,14 @@
-/* 마당 네코 머리 위 꺼내기 아치(NekoFileArch). 상자는 아치 기준점 한 점이고, 칸은 그 점에서 --x·--y 만큼 떨어진 자리.
-   처음엔 머리(--fx·--fy)에 작게 모여 있다가 펼친다. 움직임은 transform·opacity 만 — 투명 창(마당)이라 합성만 하게 */
+/* 마당 네코 머리 위 꺼내기 아치(NekoFileArch). 상자는 아치 기준점 한 점(매 프레임 머리를 따라 transform 으로 옮긴다)이고,
+   칸은 그 점에서 --x·--y 만큼 떨어진 자리. 처음엔 머리(--fx·--fy)에 작게 모여 있다가 펼치고, 닫을 땐 거꾸로 머리 속으로 든다.
+   움직임은 transform·opacity 만 — 투명 창(마당)이라 합성만 하게 */
 .neko-arch {
   position: fixed;
+  left: 0;
+  top: 0;
   width: 0;
   height: 0;
   z-index: 20;
+  will-change: transform;
 }
 .neko-arch__item {
   position: absolute;
@@ -29,6 +33,13 @@
   transition:
     transform 380ms cubic-bezier(0.34, 1.4, 0.64, 1) calc(var(--i) * 28ms),
     opacity 200ms ease-out calc(var(--i) * 28ms);
+}
+/* 닫기: 나중에 펼친 칸부터 머리 속으로 빨려 들며 흐려진다. 들어가는 칸은 못 잡는다 */
+.neko-arch--closing .neko-arch__item {
+  pointer-events: none;
+  transition:
+    transform 260ms cubic-bezier(0.5, 0, 0.75, 0) calc((var(--n) - 1 - var(--i)) * 20ms),
+    opacity 200ms ease-in calc((var(--n) - 1 - var(--i)) * 20ms + 60ms);
 }
 .neko-arch__item:active { cursor: grabbing; }
 .neko-arch__icon {
@@ -69,5 +80,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .neko-arch--open .neko-arch__item { transition: none; }
+  .neko-arch--open .neko-arch__item,
+  .neko-arch--closing .neko-arch__item { transition: none; }
 }
