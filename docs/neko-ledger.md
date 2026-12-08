@@ -317,7 +317,7 @@ CREATE TABLE ledger_dismissed (key TEXT PRIMARY KEY, at TEXT NOT NULL); -- 'cate
 
 | 명령(인자) | 돌려주는 것 |
 |---|---|
-| `ledger_month({ month: "YYYY-MM" })` | `Month { month, variable, fixed, fixed_all, income, saved, budget?, left?, last_month, by_category: CatSum[], entries: Entry[] }` |
+| `ledger_month({ month: "YYYY-MM" })` | `Month { month, variable, fixed, fixed_all, income, saved, budget?, left?, last_month, by_category: CatSum[], by_day: { day, amount }[], entries: Entry[] }` — `by_day` 는 날짜 줄 합계(그날 변동지출, 변동지출이 있는 날만, 날짜 내림차순) |
 | `ledger_year({ year })` | `Year { year, months: MonthSum[12], spent, income, avg_spent, saved, by_category: CatSum[] }` |
 | `ledger_categories()` | `Category[]` — '그 밖'은 없다(행이 없는 기본값, 이름은 `"그 밖"`) |
 | `ledger_recurring()` | `Recurring[]` |
