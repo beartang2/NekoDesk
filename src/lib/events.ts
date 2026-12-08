@@ -30,6 +30,8 @@ interface EventMap {
   nekoHint: { kind: "newChat" | "attach" };
   /** 동기화가 다른 기기에서 받아 왔다(lib/sync.ts). 바뀐 종류: todo·event·memory·… — 그 목록을 보여 주는 화면이 다시 읽는다 */
   syncChanged: { colls: string[] };
+  /** 이 기기에서 네코 일기 한 쪽을 적었다(neko/nekoDiary) — 일기 화면이 다시 읽는다 */
+  diaryChanged: void;
 }
 
 type Handler<T> = (payload: T) => void;

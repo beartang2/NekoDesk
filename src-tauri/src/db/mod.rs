@@ -27,10 +27,12 @@ pub const SYNCED_SETTINGS: &[&str] = &["neko_appearance", "neko_name", "neko_per
 pub const WALK_PREFIX: &str = "walk:";
 /// 지식 노트(docs/neko-knowledge.md §3): 노트 한 장 = 맞추는 설정 키 하나(`know:<id>`)
 pub const KNOW_PREFIX: &str = "know:";
+/// 네코 일기(docs/neko-day-close.md): 하루 한 쪽 = 맞추는 설정 키 하나(`diary:YYYY-MM-DD`)
+pub const DIARY_PREFIX: &str = "diary:";
 
-/// 맞추는 설정 키인가(목록 + 산책 기록·지식 노트 접두). 받을 때(crate::sync::apply)와 화면의 접두 읽기가 쓴다
+/// 맞추는 설정 키인가(목록 + 산책 기록·지식 노트·일기 접두). 받을 때(crate::sync::apply)와 화면의 접두 읽기가 쓴다
 pub fn is_synced_setting(key: &str) -> bool {
-    SYNCED_SETTINGS.contains(&key) || key.starts_with(WALK_PREFIX) || key.starts_with(KNOW_PREFIX)
+    SYNCED_SETTINGS.contains(&key) || key.starts_with(WALK_PREFIX) || key.starts_with(KNOW_PREFIX) || key.starts_with(DIARY_PREFIX)
 }
 
 /// 트리거용 같은 목록(SQL 글). concat! 은 상수를 못 받아 따로 적고, 테스트가 둘이 같은지 본다.
@@ -416,6 +418,13 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         "DROP TRIGGER IF EXISTS sync_setting_ins; DROP TRIGGER IF EXISTS sync_setting_upd; DROP TRIGGER IF EXISTS sync_setting_del;",
         sync_named_triggers!("setting", "settings", "key", concat!("(NEW.key IN ", synced_keys!(), " OR NEW.key LIKE 'walk:%' OR NEW.key LIKE 'know:%')"), "OLD.value IS NOT NEW.value"),
         sync_tombstone!("setting", "settings", "OLD.key", concat!("(OLD.key IN ", synced_keys!(), " OR OLD.key LIKE 'walk:%' OR OLD.key LIKE 'know:%')")),
+    ),
+    // 26 — 네코 일기(docs/neko-day-close.md): 하루 한 쪽 = 설정 키 하나 `diary:YYYY-MM-DD` 를 맞춘다(산책 기록 22·지식 노트 24 와 같은
+    // 방식 — 한 쪽씩 암호문). 옛 버전은 모르는 키라 받으면 버린다
+    concat!(
+        "DROP TRIGGER IF EXISTS sync_setting_ins; DROP TRIGGER IF EXISTS sync_setting_upd; DROP TRIGGER IF EXISTS sync_setting_del;",
+        sync_named_triggers!("setting", "settings", "key", concat!("(NEW.key IN ", synced_keys!(), " OR NEW.key LIKE 'walk:%' OR NEW.key LIKE 'know:%' OR NEW.key LIKE 'diary:%')"), "OLD.value IS NOT NEW.value"),
+        sync_tombstone!("setting", "settings", "OLD.key", concat!("(OLD.key IN ", synced_keys!(), " OR OLD.key LIKE 'walk:%' OR OLD.key LIKE 'know:%' OR OLD.key LIKE 'diary:%')")),
     ),
 ];
 

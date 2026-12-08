@@ -1149,6 +1149,16 @@ fn knowledge_notes_travel_one_by_one_and_removal_follows() {
 }
 
 #[test]
+fn diary_pages_travel_one_by_one() {
+    // 마이그레이션 26: 일기 diary:YYYY-MM-DD 도 접두로 맞춘다(docs/neko-day-close.md)
+    let (a, b) = (db(), db());
+    settings::set(&a, "diary:2026-12-08", r#"{"day":"2026-12-08","text":"x"}"#).unwrap();
+    apply_all(&b, "B", &push_all(&a, "A"));
+    assert_eq!(settings::get(&b, "diary:2026-12-08").unwrap().as_deref(), Some(r#"{"day":"2026-12-08","text":"x"}"#));
+    assert!(crate::db::is_synced_setting("diary:x") && !crate::db::is_synced_setting("diaryx"));
+}
+
+#[test]
 fn pet_gauge_from_sync_response_new_server_null_and_old_server() {
     let c = db();
     let srv = Server { url: String::new(), token: String::new(), device: "A".into(), key: KEY };

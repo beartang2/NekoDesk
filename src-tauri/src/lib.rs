@@ -1094,6 +1094,13 @@ mod commands {
         Ok(())
     }
 
+    /// 네코 일기(`diary:YYYY-MM-DD`)를 한 번에 읽는다 — 그 접두만(docs/neko-day-close.md)
+    #[tauri::command(async)]
+    pub fn diary_list(db: State<'_, DbState>) -> Result<Vec<String>, AppError> {
+        let conn = db.0.lock()?;
+        Ok(crate::db::settings::with_prefix(&conn, crate::db::DIARY_PREFIX)?.into_iter().map(|(_, v)| v).collect())
+    }
+
     #[tauri::command(async)]
     pub fn settings_get(db: State<'_, DbState>, key: String) -> Result<Option<String>, AppError> {
         if crate::secrets::is_secret(&key) {
@@ -2538,6 +2545,7 @@ pub fn run() {
             commands::walk_log_remove,
             commands::knowledge_list,
             commands::knowledge_remove,
+            commands::diary_list,
             commands::secret_set,
             commands::secret_has,
             commands::secret_dev_get,

@@ -214,6 +214,9 @@ export const knowledgeApi = {
   remove: (key: string) => invoke<void>("knowledge_remove", { key }),
 };
 
+/** 네코 일기 쪽(`diary:YYYY-MM-DD` 값들 — neko/nekoDiary) */
+export const diaryApi = { list: () => invoke<string[]>("diary_list") };
+
 /** API 키(macOS 키체인). 화면엔 값을 돌려주지 않는다 — 저장했는지만 안다. */
 export const secretsApi = {
   /** 빈 값이면 지운다. */
