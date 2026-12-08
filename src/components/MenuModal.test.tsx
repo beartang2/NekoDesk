@@ -22,7 +22,7 @@ const titles = () => [...document.querySelectorAll(".settings-section__title")].
 const head = () => document.querySelector(".menu-modal__title")?.textContent;
 const tabs = () => screen.queryAllByRole("tab").map((t) => t.textContent);
 /** 네코 묶음의 목록 줄(이름은 고양이 이름을 따라간다) */
-const NEKO_ROWS = ["나비에 대해", "산책 기록", "나비 설정"];
+const NEKO_ROWS = ["나비에 대해", "나비 일기", "산책 기록", "나비 설정"];
 
 beforeEach(() => { useSettingsStore.setState({ nekoName: "나비" }); platform.IS_PHONE = false; onAt.mockClear(); onGifts.mockClear(); localStorage.clear(); });
 afterEach(cleanup);
@@ -37,13 +37,13 @@ describe("묶음마다 든 것", () => {
 
   it("네코: 목록 — '{이름}에 대해'·'{이름} 일기'·산책 기록·'{이름} 설정'. 설정 칸은 '{이름} 설정' 안에(네코 프로필·고양이·하루 마무리)", () => {
     show({ group: "neko", tab: "model" });
-    expect(head()).toBe("네코");
+    expect(head()).toBe("나비"); // 묶음 이름 = 고양이 이름
     const list = within(screen.getByRole("navigation", { name: "네코" }));
     expect(list.getAllByRole("button").map((b) => b.textContent)).toEqual(NEKO_ROWS);
     expect(titles()).toEqual([]);
     expect(tabs()).toEqual([]);
     fireEvent.click(list.getByRole("button", { name: "나비 설정" }));
-    expect(titles()).toEqual(["네코 프로필", "고양이", "하루 마무리"]);
+    expect(titles()).toEqual(["네코 프로필", "고양이", "일기"]); // 하루 마무리 켬·시각 칸(집사가 제목을 '일기'로 바꿨다)
     expect(screen.queryByText("선물함")).toBeNull();
   });
 
@@ -75,6 +75,13 @@ describe("묶음마다 든 것", () => {
     expect(titles()).toEqual(["업데이트", "권한 설정"]);
   });
 
+  it("고양이 이름을 바꾸면 묶음 이름도 따라간다", () => {
+    useSettingsStore.setState({ nekoName: "보리" });
+    show({ group: "neko", tab: "model" });
+    expect(head()).toBe("보리");
+    expect(within(screen.getByRole("navigation", { name: "네코" })).getAllByRole("button").map((b) => b.textContent)).toEqual(["보리에 대해", "보리 일기", "산책 기록", "보리 설정"]);
+  });
+
   it("폰의 도구 탭에는 MCP 서버가 없다(폰은 서버를 못 띄운다)", () => {
     platform.IS_PHONE = true;
     show({ group: "system", tab: "tools" });
@@ -88,7 +95,7 @@ describe("폰: 장의 첫 쪽이 메뉴", () => {
     show({ group: null, tab: "model" });
     expect(head()).toBe("메뉴");
     const rows = within(screen.getByRole("navigation", { name: "메뉴" })).getAllByRole("button");
-    expect(rows.map((r) => r.textContent)).toEqual(["일반", "네코", "선물함", "시스템"]);
+    expect(rows.map((r) => r.textContent)).toEqual(["일반", "나비", "선물함", "시스템"]); // '네코' 줄은 고양이 이름
     expect(screen.queryByRole("button", { name: "메뉴로" })).toBeNull();
     fireEvent.click(rows[1]);
     expect(onAt).toHaveBeenCalledWith({ group: "neko", tab: "model" });

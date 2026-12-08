@@ -43,7 +43,7 @@ import { SLEEPY_MS } from "./neko/director/derive";
 import { useNekoStore } from "./neko/nekoStore";
 import { CatStatusPanel } from "./components/CatStatusPanel";
 import { RightPanel, DrawingPadCard, parseEventDate } from "./components/RightPanel";
-import { MENU_GROUPS, MenuModal, type MenuAt, type MenuGroup, type SystemTab } from "./components/MenuModal";
+import { MenuModal, useMenuGroups, type MenuAt, type MenuGroup, type SystemTab } from "./components/MenuModal";
 import { openNekoPanel } from "./neko/panel";
 import { watchImageLoads } from "./lib/imageStick";
 import { jumpToMessage, planJump, useChatJump } from "./lib/chatJump";
@@ -269,6 +269,7 @@ function TitleBar({
   onToggleRightPanel: () => void;
 }) {
   const ThemeIcon = THEME_ICON[themePref];
+  const menuGroups = useMenuGroups(); // '네코' 줄은 고양이 이름으로
   return (
     <header
       className="titlebar"
@@ -303,7 +304,7 @@ function TitleBar({
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
             <DropdownMenu.Content className="titlebar-menu" align="end" sideOffset={4}>
-              {MENU_GROUPS.map(({ id, label, Icon }) => (
+              {menuGroups.map(({ id, label, Icon }) => (
                 <DropdownMenu.Item key={id} className="titlebar-menu__item" onSelect={() => onMenu(id)}>
                   <Icon size={14} aria-hidden="true" />
                   {label}
@@ -2416,12 +2417,13 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [menuOpen, isRunning, activeId, pool]);
 
+  const paletteName = useSettingsStore(nekoNameOf); // 메뉴의 '네코' 줄 이름 = 고양이 이름
   const paletteCommands = useMemo<Command[]>(() => {
     const base: Command[] = [
       { id: "new", icon: "✍️", label: "새 대화", hint: "⌘N", keywords: "new chat 새대화", run: handleNew },
       // 설정은 묶음별로(docs/neko-menu.md §2.3). 옮긴 칸을 이름으로 찾으면 그 칸이 든 묶음이 나온다
       { id: "menu-general", icon: "🎛️", label: "일반", keywords: "settings 설정 환경설정 테마 포인트 색상 사용자 프로필 날씨 위치 오래된 대화 지우기", run: () => openMenu("general") },
-      { id: "menu-neko", icon: "🐈", label: "네코", keywords: "settings 설정 네코 프로필 이름 성격 꾸미기 자리 방 거실 마당 벽지 하루 마무리 일기 기억 생각 머릿속", run: () => openMenu("neko") },
+      { id: "menu-neko", icon: "🐈", label: paletteName, keywords: "settings 설정 네코 프로필 이름 성격 꾸미기 자리 방 거실 마당 벽지 하루 마무리 일기 기억 생각 머릿속", run: () => openMenu("neko") },
       { id: "menu-walks", icon: "🗺️", label: "산책 기록", keywords: "walk 산책 기록 지도 일지 다녀온 곳 알아온 것", run: () => void openWalkLog() },
       { id: "menu-gifts", icon: "🎁", label: "선물함", keywords: "gift 선물 가구 실험", run: () => openMenu("gifts") },
       { id: "menu-model", icon: "⚙️", label: "시스템 › 모델", keywords: "settings 설정 시스템 모델 프로필 claude 최대 응답 토큰 도구 사용 방식 자동 요약", run: () => openMenu("system", "model") },
@@ -2457,7 +2459,7 @@ export default function App() {
       }));
     return [...base, ...go];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [themePref, rightPanelVisible, sessions, activeId]);
+  }, [themePref, rightPanelVisible, sessions, activeId, paletteName]);
 
   return (
     <div className={`app${isDragging ? " app--resizing" : ""}`} style={appStyle}>

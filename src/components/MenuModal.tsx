@@ -1,9 +1,10 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { execHistoryApi } from "../api/tauri";
 import { appEvents } from "../lib/events";
 import { useBackdropClose } from "../lib/backdrop";
 import { Cat, ChevronLeft, ChevronRight, Gift, Settings, SlidersHorizontal, X, type LucideIcon } from "lucide-react";
 import { IS_PHONE } from "../lib/platform";
+import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { Tabs } from "radix-ui";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { EASE_FAST } from "./ui";
@@ -125,7 +126,14 @@ export const MENU_GROUPS: { id: MenuGroup | "gifts"; label: string; Icon: Lucide
   { id: "gifts", label: "선물함", Icon: Gift },
   { id: "system", label: "시스템", Icon: Settings },
 ];
-const GROUP_LABEL: Record<MenuGroup, string> = { general: "일반", neko: "네코", system: "시스템" };
+/**
+ * 메뉴 줄들. '네코' 줄의 이름은 사용자가 정한 고양이 이름이다(사용자 2026-12-08 — 이름을 바꾸면 따라간다). 버거 메뉴(App)와
+ * 폰의 메뉴 쪽, 설정 장의 머리가 같이 쓴다
+ */
+export function useMenuGroups() {
+  const name = useSettingsStore(nekoNameOf);
+  return useMemo(() => MENU_GROUPS.map((g) => (g.id === "neko" ? { ...g, label: name } : g)), [name]);
+}
 const SYSTEM_TABS: [SystemTab, string][] = [["model", "모델"], ["tools", "도구"], ["connect", "연동"], ["perm", "권한·업데이트"]];
 /** 쪽의 차례(넘어갈 때 어느 쪽에서 들어올지) */
 const ORDER = ["list", "general", "neko", "model", "tools", "connect", "perm"];
@@ -146,6 +154,7 @@ interface MenuModalProps {
 
 export function MenuModal({ onClose, isDark, at, onAt, onGifts, leaving, onClosed }: MenuModalProps) {
   const page = pageOf(at);
+  const groups = useMenuGroups();
   // 오른쪽 쪽으로 가면 내용이 오른쪽에서 들어온다. 어디로 움직였는지 몸으로 읽힌다.
   const last = useRef(page);
   const dir = Math.sign(ORDER.indexOf(page) - ORDER.indexOf(last.current));
@@ -172,7 +181,7 @@ export function MenuModal({ onClose, isDark, at, onAt, onGifts, leaving, onClose
                   <ChevronLeft size={16} />
                 </button>
               )}
-              <h2 className="menu-modal__title">{at.group === null ? "메뉴" : GROUP_LABEL[at.group]}</h2>
+              <h2 className="menu-modal__title">{at.group === null ? "메뉴" : groups.find((g) => g.id === at.group)?.label}</h2>
               <button className="menu-modal__close" onClick={onClose} aria-label="닫기"><X size={13} /></button>
             </div>
             {at.group === "system" && (
@@ -210,7 +219,7 @@ export function MenuModal({ onClose, isDark, at, onAt, onGifts, leaving, onClose
                   <ErrorBoundary label="설정">
                     {page === "list" ? (
                       <nav className="menu-list" aria-label="메뉴">
-                        {MENU_GROUPS.map(({ id, label, Icon }) => (
+                        {groups.map(({ id, label, Icon }) => (
                           <button key={id} type="button" className="menu-list__row" onClick={() => pick(id)}>
                             <Icon size={18} aria-hidden="true" />
                             <span>{label}</span>

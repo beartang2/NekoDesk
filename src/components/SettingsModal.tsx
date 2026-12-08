@@ -8,7 +8,7 @@ import { memoryApi, newsApi, secretsApi, settingsApi, syncApi, type SyncDevice, 
 import { appEvents } from "../lib/events";
 import {
   X, Zap, Pencil, Trash2, Settings, Plus, RefreshCw, MapPin, Loader2, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, ArrowUpRight, Info, Copy,
-  Brain as BrainIcon, Map as MapIcon, SlidersHorizontal, type LucideIcon,
+  Brain as BrainIcon, Map as MapIcon, NotebookPen, SlidersHorizontal, type LucideIcon,
 } from "lucide-react";
 import { Accordion, AlertDialog, Popover } from "radix-ui";
 import { AnimatePresence, Reorder, motion, useDragControls } from "motion/react";
@@ -23,6 +23,7 @@ import { openPhonePanel } from "../neko/panel";
 import { Collapse, EASE, IconButton, SavedLabel, Segmented, Select, SwitchRow, Switch, listItem } from "./ui";
 import { DayCloseSetting } from "./DayCloseSetting";
 import { WalkLogPage } from "../neko/WalkLogPage";
+import { DiaryPage, useDiaryPage } from "../neko/DiaryPage";
 import { openWalkLog, useWalkLogPage } from "../neko/walkLogOpen";
 import { SyncedText } from "./SyncedText";
 import {
@@ -2117,9 +2118,10 @@ function ToolRow({ tool }: { tool: ToolInfo }) {
 // ── Settings modal ────────────────────────────────────────────────────────────
 
 /** 네코 묶음의 쪽들(사용자 2026-12-08: 네코 안을 목록으로). 이름은 고양이 이름을 따라간다 */
-type NekoPageId = "about" | "walks" | "settings";
+type NekoPageId = "about" | "diary" | "walks" | "settings";
 const NEKO_PAGES: { id: NekoPageId; label: (name: string) => string; Icon: LucideIcon }[] = [
   { id: "about", label: (name) => `${name}에 대해`, Icon: BrainIcon },
+  { id: "diary", label: (name) => `${name} 일기`, Icon: NotebookPen },
   { id: "walks", label: () => "산책 기록", Icon: MapIcon },
   { id: "settings", label: (name) => `${name} 설정`, Icon: SlidersHorizontal },
 ];
@@ -2226,7 +2228,7 @@ export function SettingsModal({ onClose, isDark, asTab, tab = "general", after }
   const openNekoPage = (to: NekoPageId) => {
     if (!IS_PHONE) { openSub(to); return; }
     if (to === "walks") void openWalkLog();
-    else openPhonePanel(to === "about" ? "neko-about" : "neko-settings");
+    else openPhonePanel(to === "about" ? "neko-about" : to === "diary" ? "neko-diary" : "neko-settings");
   };
   // 산책 기록(docs/neko-menu.md §5): 맥은 이 장 안의 하위 페이지, 폰은 한 장. 지도 버튼·명령 팔레트·대화 링크가 부탁하면(openWalkLog)
   // App 이 이 장을 네코 묶음으로 열고, 여기서 하위 페이지로 들어간다(부탁은 페이지가 읽고 비운다)
@@ -2242,12 +2244,14 @@ export function SettingsModal({ onClose, isDark, asTab, tab = "general", after }
           {tab === "neko" && sub && (
             <>
               <div className="settings-subpage">
-                <button type="button" className="settings-btn settings-btn--ghost settings-subpage__back" onClick={() => setSub(null)} aria-label="뒤로">
+                {/* 일기를 읽는 중이면 날짜 목록으로, 그 밖엔 네코 목록으로 */}
+                <button type="button" className="settings-btn settings-btn--ghost settings-subpage__back" aria-label="뒤로"
+                  onClick={() => { if (sub === "diary" && useDiaryPage.getState().day) useDiaryPage.setState({ day: null }); else setSub(null); }}>
                   <ChevronLeft size={13} />
                 </button>
                 <h2 className="settings-subpage__title">{NEKO_PAGES.find((p) => p.id === sub)!.label(nekoName)}</h2>
               </div>
-              {sub === "about" ? <NekoAboutPage /> : sub === "walks" ? <WalkLogPage isDark={isDark} /> : <NekoSettingsPage />}
+              {sub === "about" ? <NekoAboutPage /> : sub === "diary" ? <DiaryPage /> : sub === "walks" ? <WalkLogPage isDark={isDark} /> : <NekoSettingsPage />}
             </>
           )}
           {/* 묶음은 docs/neko-menu.md §3: 일반(앱 기본) / 네코 / 시스템(모델·도구·연동·권한). 머리와 탭은 MenuModal 이 그린다 */}
