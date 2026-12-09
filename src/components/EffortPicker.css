@@ -1,42 +1,50 @@
-/* 생각 깊이 점 다섯(components/EffortPicker). 입력창 아이콘 위에 뜬다. 점 사이를 잇는 선 위에 점이 앉고, 지금 단계까지 찬다 */
+/* 생각 깊이 점 다섯(components/EffortPicker). 입력창 아이콘 위에 뜬다. 점 사이를 잇는 선 위에 점이 앉고, 지금 단계까지 찬다.
+   점 밑에 단계 이름. 칸은 가장 긴 이름(medium)에 맞춘 같은 폭 다섯 — 이름이 옆 칸과 안 겹치고, 선은 칸마다 제 점에서 다음 점까지 긋는다 */
 .effort {
   position: fixed;
   z-index: 1000;
-  display: flex;
-  align-items: center;
-  padding: 4px 6px;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  max-width: calc(100vw - 16px);
+  padding: 2px 6px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: 12px;
   background: var(--bg-raised);
   box-shadow: var(--shadow-md);
   -webkit-app-region: no-drag;
 }
 
-.effort::before {
-  content: "";
-  position: absolute;
-  left: 18px;
-  right: 18px;
-  top: 50%;
-  height: 2px;
-  margin-top: -1px;
-  background: var(--border);
-}
-
 .effort__dot {
   position: relative;
-  width: 24px;
-  height: 24px;
-  padding: 0;
+  padding: 22px 4px 3px;
   border: none;
   background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 10px;
+  line-height: 1.2;
+  white-space: nowrap;
   cursor: pointer;
+}
+
+/* 이 점에서 다음 점까지 잇는 선 */
+.effort__dot:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  width: 100%;
+  top: 11px;
+  height: 2px;
+  background: var(--border);
 }
 
 .effort__dot::after {
   content: "";
   position: absolute;
-  inset: 7px;
+  top: 7px;
+  left: calc(50% - 5px);
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
   border: 1.5px solid var(--text-muted);
   background: var(--bg-raised);
@@ -53,12 +61,19 @@
   border-color: var(--accent);
 }
 
-/* 지금 단계는 조금 크게 */
+/* 지금 단계는 점을 조금 크게, 이름은 진하게 */
+.effort__dot[aria-checked="true"] {
+  color: var(--text-primary);
+  font-weight: 600;
+}
 .effort__dot[aria-checked="true"]::after {
-  inset: 5px;
+  top: 5px;
+  left: calc(50% - 7px);
+  width: 14px;
+  height: 14px;
 }
 
-html.phone .effort__dot { width: 40px; height: 40px; }
-html.phone .effort__dot::after { inset: 14px; }
-html.phone .effort__dot[aria-checked="true"]::after { inset: 12px; }
-html.phone .effort::before { left: 26px; right: 26px; }
+html.phone .effort__dot { padding: 28px 6px 5px; font-size: 11px; }
+html.phone .effort__dot:not(:last-child)::before { top: 13px; }
+html.phone .effort__dot::after { top: 8px; left: calc(50% - 6px); width: 12px; height: 12px; }
+html.phone .effort__dot[aria-checked="true"]::after { top: 6px; left: calc(50% - 8px); width: 16px; height: 16px; }

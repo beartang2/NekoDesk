@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Brain } from "lucide-react";
 import { EFFORTS, claudeModelOf, findClaudeModel } from "../lib/claude-models";
@@ -8,14 +8,14 @@ import "./EffortPicker.css";
 
 /**
  * 입력창의 생각 깊이(Claude effort, 사용자 결정 2026-12-09): 아이콘 하나, 누르면 점 다섯(low → max). 지금 단계까지 점이 찬다.
- * 글자는 툴팁뿐. Claude 프로필일 때만 보이고, 안 골랐으면 그 모델의 기본값 점이 켜져 있다(그때는 요청에 안 싣는다 — lib/effort).
+ * 점 밑에 작은 단계 이름(지금 단계는 진하게). 아이콘 옆엔 글자 없음(좁은 폰에서 입력창이 안 줄게). Claude 프로필일 때만 보이고, 안 골랐으면 그 모델의 기본값 점이 켜져 있다(그때는 요청에 안 싣는다 — lib/effort).
  * 입력창은 위 가장자리를 흐리게 가려(mask) 그 위로 띄운 칸이 잘린다 — 칸은 body 에 띄운다.
  */
 export function EffortPicker() {
   const model = claudeModelOf(useSettingsStore((s) => s.llmUrl));
   const chosen = useEffort((s) => s.effort);
   const pick = useEffort((s) => s.pick);
-  const [at, setAt] = useState<{ right: number; bottom: number } | null>(null);
+  const [at, setAt] = useState<{ right: number; bottom: number; fit?: true } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
 
@@ -39,6 +39,13 @@ export function EffortPicker() {
     };
   }, [at]);
 
+  // 칸은 아이콘 오른쪽 끝에 맞춰 뜬다. 이름이 붙어 넓어진 칸이 좁은 폰(320)에서 왼쪽으로 넘치면 화면 안으로 당긴다
+  useLayoutEffect(() => {
+    const left = pop.current?.getBoundingClientRect().left;
+    if (!at || at.fit || left === undefined || left >= 8) return;
+    setAt({ ...at, right: Math.max(8, at.right - (8 - left)), fit: true });
+  }, [at]);
+
   if (!model) return null;
   const now = chosen ?? findClaudeModel(model)?.effort ?? "high";
   const level = EFFORTS.indexOf(now);
@@ -53,17 +60,17 @@ export function EffortPicker() {
         <Brain size={14} strokeWidth={2.25} />
       </button>
       {at && createPortal(
-        <div ref={pop} className="effort" role="radiogroup" aria-label="생각 깊이" style={at}>
+        <div ref={pop} className="effort" role="radiogroup" aria-label="생각 깊이" style={{ right: at.right, bottom: at.bottom }}>
           {EFFORTS.map((e, i) => (
             <button
               key={e}
               role="radio"
               aria-checked={e === now}
-              aria-label={e}
-              title={e}
               className={`effort__dot${i <= level ? " effort__dot--on" : ""}`}
               onClick={() => pick(e)}
-            />
+            >
+              {e}
+            </button>
           ))}
         </div>,
         document.body,
