@@ -69,6 +69,8 @@ const NEAR_PT: f64 = 300.0;
 /// (사용자 결정 2026-12-09 — 예전엔 움직이면 떨어뜨렸다), RIDE_QUIET 동안 안 움직이면 이 간격으로 돌아온다
 const PERCH_WATCH: Duration = Duration::from_millis(100);
 const RIDE_QUIET: Duration = Duration::from_millis(300);
+/// 고양이 창을 지금 데스크탑으로 옮길 때 모든 데스크탑에 두었다 빼기까지(같은 차례에 빼면 옛 데스크탑에 남았다)
+const SPACE_SETTLE: Duration = Duration::from_millis(150);
 
 /// 화면 창이 처음과 바뀔 때 받는 판 크기와 바닥(엔진 세계 좌표).
 #[derive(Serialize, Clone, Copy, Debug, PartialEq)]
@@ -933,10 +935,21 @@ fn start_poller(app: &AppHandle) -> Result<(), AppError> {
 fn space_changed(app: &AppHandle) {
     let Some(win) = app.get_webview_window(LABEL) else { return };
     let Ok(ns) = win.ns_window() else { return };
-    let ns = ns as *mut objc2::runtime::AnyObject;
+    let here = unsafe { macos::on_active_space(ns as *mut objc2::runtime::AnyObject) };
     let held = STATE.lock().is_ok_and(|st| st.on && st.grabbing && st.grab_cat);
-    let here = unsafe { if held { macos::to_active_space(ns) } else { macos::on_active_space(ns) } };
-    log::info!(target: "space", "데스크탑 넘김: 고양이 창이 지금 데스크탑에 {}{}", if here { "있다" } else { "없다" }, if held { "(잡고 있어 옮겼다)" } else { "" });
+    log::info!(target: "space", "데스크탑 넘김: 고양이 창이 지금 데스크탑에 {}{}", if here { "있다" } else { "없다" }, if held && !here { "(잡고 있어 옮긴다)" } else { "" });
+    if !here && held {
+        // 잡고 넘겼다: 손에 든 채 바로 따라온다(옮기는 동안 기다려야 해 main thread 밖에서). 숨겼다 보일 때 그리는 건 화면 창이 한다
+        let (app, ns) = (app.clone(), ns as usize);
+        std::thread::spawn(move || {
+            let r = move_to_active_space(&app, ns);
+            log::info!(target: "space", "잡은 채 옮기기: {r:?}");
+            if let Ok(mut st) = STATE.lock() {
+                st.hidden_at = Some(Instant::now()); // 숨긴 채 옮겼다 — 폴러가 REVEAL_AFTER 뒤 보인다
+            }
+        });
+        return;
+    }
     let Ok(mut st) = STATE.lock() else { return };
     if !st.on || st.owner_here == here {
         return;
@@ -961,19 +974,7 @@ fn owner_moved(st: &mut State, here: bool) {
 pub fn follow_owner(app: &AppHandle) -> Result<&'static str, AppError> {
     let win = app.get_webview_window(LABEL).ok_or("화면 창이 없어.")?;
     let ns = win.ns_window()? as usize;
-    let r = on_main(app, move || unsafe {
-        let ns = ns as *mut objc2::runtime::AnyObject;
-        if macos::on_active_space(ns) {
-            return "here";
-        }
-        macos::hide(ns);
-        if macos::to_active_space(ns) {
-            "moved"
-        } else {
-            macos::reveal(ns);
-            "away"
-        }
-    })?;
+    let r = move_to_active_space(app, ns)?;
     log::info!(target: "space", "주인 찾으러 가기: {r}");
     let mut st = STATE.lock()?;
     if r == "moved" {
@@ -983,6 +984,33 @@ pub fn follow_owner(app: &AppHandle) -> Result<&'static str, AppError> {
         owner_moved(&mut st, true);
     }
     Ok(r)
+}
+
+/// 고양이 창을 숨긴 채 지금 데스크탑으로(공식 기능 두 단계 — `macos::join_active_space` 뒤 SPACE_SETTLE 지나 `settle_space`). main thread 가 아닌
+/// 데서 부른다(그사이 기다린다). 반환: "moved"·"here"(이미 지금 데스크탑)·"away"(못 옮김 — 다시 보인다)
+fn move_to_active_space(app: &AppHandle, ns: usize) -> Result<&'static str, AppError> {
+    let here = on_main(app, move || unsafe {
+        let ns = ns as *mut objc2::runtime::AnyObject;
+        if macos::on_active_space(ns) {
+            return true;
+        }
+        macos::hide(ns);
+        macos::join_active_space(ns);
+        false
+    })?;
+    if here {
+        return Ok("here");
+    }
+    std::thread::sleep(SPACE_SETTLE);
+    let moved = on_main(app, move || unsafe {
+        let ns = ns as *mut objc2::runtime::AnyObject;
+        let moved = macos::settle_space(ns);
+        if !moved {
+            macos::reveal(ns);
+        }
+        moved
+    })?;
+    Ok(if moved { "moved" } else { "away" })
 }
 
 /// 빠른 질문 창을 열었다(⌃⇧N — 주인이 네코를 불렀다). 고양이가 다른 데스크탑에 남아 있으면 들린다: 한가하면 기다리지 않고 바로
@@ -1519,7 +1547,7 @@ pub(crate) mod macos {
     }
 
     /// 패널로 바꾸고 클릭을 흘린다. ⌘H 로 앱을 숨겨도 마당(고양이·선물)은 남는다. 선물 창은 모든 데스크탑에(`all_spaces`), 고양이 창은
-    /// 한 데스크탑에만 — 넘기면 옛 데스크탑과 함께 밀려 나가고, 찾으러 올 때 `to_active_space` 로 옮긴다(사용자 결정 2026-12-09). main thread 전용.
+    /// 한 데스크탑에만 — 넘기면 옛 데스크탑과 함께 밀려 나가고, 찾으러 올 때 `join_active_space`·`settle_space` 로 옮긴다(사용자 결정 2026-12-09). main thread 전용.
     pub unsafe fn setup(window: *mut AnyObject, all_spaces: bool) -> bool {
         let ok = make_panel(window, false, false);
         let _: () = msg_send![window, setCollectionBehavior: behavior(all_spaces)];
@@ -1655,11 +1683,16 @@ pub(crate) mod macos {
         b.as_bool()
     }
 
-    /// 한 데스크탑에만 있는 창을 지금 데스크탑으로 옮긴다 — 공식 collectionBehavior 만: 잠깐 모든 데스크탑에 두었다 빼면 지금 데스크탑에
-    /// 남는다. 반환: 지금 데스크탑에 있다. main thread 전용.
-    pub unsafe fn to_active_space(window: *mut AnyObject) -> bool {
+    /// 한 데스크탑에만 있는 창을 지금 데스크탑으로 옮기기 1단계 — 공식 기능만: 내렸다가(orderOut) 모든 데스크탑에 두고 앞으로 올린다.
+    /// 같은 차례에 바로 빼면 창 서버가 안 받아 옛 데스크탑에 남았다(실기 2026-12-09) — 조금 뒤 `settle_space` 로 뺀다. main thread 전용.
+    pub unsafe fn join_active_space(window: *mut AnyObject) {
+        let _: () = msg_send![window, orderOut: std::ptr::null_mut::<AnyObject>()];
         let _: () = msg_send![window, setCollectionBehavior: behavior(true)];
         let _: () = msg_send![window, orderFrontRegardless];
+    }
+
+    /// 2단계: 다시 한 데스크탑에만 — 지금 데스크탑에 남는다. 반환: 지금 데스크탑에 있다. main thread 전용.
+    pub unsafe fn settle_space(window: *mut AnyObject) -> bool {
         let _: () = msg_send![window, setCollectionBehavior: behavior(false)];
         on_active_space(window)
     }
