@@ -321,6 +321,12 @@ export const docApi = {
    */
   pdfPages: (hash: string, from: number, to: number, data = false) =>
     invoke<{ from: number; to: number; data?: string }>("doc_pdf_pages", { hash, from, to, data }),
+  /**
+   * PDF 의 from–to 쪽 글(기기 PDFKit, "## 쪽 n" 꼴). 폰은 큰 PDF 를 붙일 때 앞쪽만 글로 읽어 두어(Rust attach_pages) doc.read 가
+   * 나머지 쪽을 이것으로 읽는다. 한 번에 20쪽까지 — 실제로 읽은 범위와 전체 쪽 수를 준다. 원본이 없거나 범위가 문서 밖이면 실패
+   */
+  pdfText: (hash: string, from: number, to: number) =>
+    invoke<{ count: number; from: number; to: number; text: string }>("doc_pdf_text", { hash, from, to }),
   /** 맥: 원본 경로(카드 끌어내기) */
   path: (hash: string) => invoke<string>("doc_path", { hash }),
   /** 맥: ~/Downloads 에 복사하고 경로를 돌려준다 */

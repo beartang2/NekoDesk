@@ -2760,6 +2760,7 @@ pub fn run() {
             office::commands::doc_has,
             office::commands::doc_base64,
             office::commands::doc_pdf_pages,
+            office::commands::doc_pdf_text,
             office::commands::doc_preview,
             office::commands::made_preview,
             #[cfg(desktop)]

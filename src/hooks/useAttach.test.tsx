@@ -166,6 +166,32 @@ describe("입력창 첨부 칩", () => {
     expect(sub()).toBe("읽는 중");
   });
 
+  it("문서 여럿을 같이 붙이면 칩은 바로 다 생기고, 읽기는 하나씩(폰 메모리 — 큰 PDF 둘을 동시에 열다 앱이 꺼졌다)", async () => {
+    render(<Composer />);
+    act(() => att.add([pdf("최솟값을_찾아서_문제집.pdf"), pdf("최솟값을_찾아서.pdf")]));
+    expect(chips()).toHaveLength(2);
+    expect([sub(0), sub(1)]).toEqual(["읽는 중", "읽는 중"]);
+    expect(h.attach.mock.calls.map((c) => (c[0] as File).name)).toEqual(["최솟값을_찾아서_문제집.pdf"]);
+    await act(async () => h.pend.get("최솟값을_찾아서_문제집.pdf")!.res({ ref, text: "가", truncated: false, warnings: [] }));
+    expect(h.attach.mock.calls.map((c) => (c[0] as File).name)).toEqual(["최솟값을_찾아서_문제집.pdf", "최솟값을_찾아서.pdf"]);
+    expect(sub(0)).toBe("PDF · 30 B");
+    expect(sub(1)).toBe("읽는 중");
+    // 못 읽어도 다음 차례로 넘어간다
+    act(() => att.add([pdf("다.pdf")]));
+    await act(async () => h.pend.get("최솟값을_찾아서.pdf")!.rej(new Error("암호가 걸린 PDF 라 못 읽었어.")));
+    expect(h.attach).toHaveBeenCalledTimes(3);
+  });
+
+  it("차례를 기다리던 문서를 ✕ 하면 읽지 않는다. 사진은 문서를 기다리지 않는다", async () => {
+    render(<Composer />);
+    act(() => att.add([pdf("가.pdf"), pdf("나.pdf"), new File(["x"], "사진.png", { type: "image/png" })]));
+    expect(h.image.has("사진.png")).toBe(true); // 문서를 읽는 동안에도 사진은 바로
+    fireEvent.click(chips()[1].querySelector(".att__remove")!);
+    await act(async () => h.pend.get("가.pdf")!.res({ ref, text: "가", truncated: false, warnings: [] }));
+    expect(h.attach).toHaveBeenCalledTimes(1);
+    expect(chips().map((c) => c.querySelector(".att__name")?.textContent ?? c.textContent)).toHaveLength(2);
+  });
+
   it("읽는 중인 칩을 ✕ 해서 다 읽은 것만 남으면, 기다리던 보내기는 남은 것으로 간다", async () => {
     render(<Composer />);
     act(() => att.add([pdf("가.pdf"), pdf("나.pdf")]));

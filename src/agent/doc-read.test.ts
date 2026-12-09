@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** 도구 doc.read(docs/neko-office-docs.md §1.5): 범위 자르기, 이 기기 글 → 없으면 첨부 글 */
-const h = vi.hoisted(() => ({ text: new Map<string, string>(), has: false, pages: [] as [number, number][], fit: 99 }));
+const h = vi.hoisted(() => ({ text: new Map<string, string>(), has: false, pages: [] as [number, number][], fit: 99, read: [] as [number, number][] }));
 vi.mock("../api/tauri", () => ({
   docApi: {
     text: async (hash: string) => { if (!h.text.has(hash)) throw new Error("없음"); return h.text.get(hash)!; },
@@ -12,6 +12,14 @@ vi.mock("../api/tauri", () => ({
       h.pages.push([from, to]);
       if (from > 300) throw new Error("쪽 범위가 문서 밖이야(1–300쪽).");
       return { from, to: Math.min(to, 300, from + h.fit - 1) };
+    },
+    // 가짜 PDFKit 의 쪽 글(Rust doc_pdf_text): 300쪽, 한 번에 20쪽까지
+    pdfText: async (_hash: string, from: number, to: number) => {
+      h.read.push([from, to]);
+      if (from > 300) throw new Error("쪽 범위가 문서 밖이야(1–300쪽).");
+      const end = Math.min(to, 300, from + 19);
+      const text = Array.from({ length: end - from + 1 }, (_, i) => `## 쪽 ${from + i}\n원본 ${from + i}`).join("\n\n");
+      return { count: 300, from, to: end, text };
     },
   },
 }));
@@ -24,7 +32,7 @@ import { useSettingsStore } from "../stores/settingsStore";
 const PDF = "출처: 보고서.pdf\n## 쪽 1\n하나\n## 쪽 2\n둘\n## 쪽 3\n셋";
 beforeEach(() => {
   h.text.clear();
-  Object.assign(h, { has: false, pages: [], fit: 99 });
+  Object.assign(h, { has: false, pages: [], fit: 99, read: [] });
   useSettingsStore.setState({ llmUrl: "http://127.0.0.1:8803" });
   useMessageStore.setState({ messages: { s: [{ id: "u", role: "user", content: "", time: "", attachments: [
     { name: "보고서.pdf", size: 1, type: "", content: "첨부에 실린 글", doc: { hash: "p", kind: "pdf", parts: 3 } },
@@ -97,5 +105,35 @@ describe("큰 PDF 를 쪽을 넘겨 가며(Claude, 원본이 이 기기에 있�
     h.has = true;
     useSettingsStore.setState({ llmUrl: "http://127.0.0.1:8803" });
     expect(await readDoc("문제집.pdf", "2")).toBe(`${DOC_DATA_NOTE}\n**문제집.pdf** · 쪽 2 (쪽 300개 중)\n## 쪽 2\n글 2`);
+  });
+});
+
+describe("폰: 큰 PDF 를 붙일 때 앞쪽만 글로 읽어 둔 것(작은 모델 — Rust attach_pages)", () => {
+  const front = "## 목차\n- 1장 (쪽 1)\n\n(붙일 때 앞 40쪽만 글로 읽어 뒀다 — 전체 300쪽. 다른 쪽은 doc.read 에 쪽 범위로)\n\n" +
+    Array.from({ length: 40 }, (_, i) => `## 쪽 ${i + 1}\n글 ${i + 1}`).join("\n\n");
+  beforeEach(() => {
+    h.has = true;
+    h.text.set("q", front);
+  });
+
+  it("읽어 둔 쪽은 저장된 글에서, 전체 쪽 수는 원본 쪽 수로", async () => {
+    // 저장된 글은 쪽을 빈 줄로 잇는다(Rust 와 같은 꼴) — 자른 쪽 끝에 줄바꿈이 하나 남는다
+    expect(await readDoc("문제집.pdf", "3")).toBe(`${DOC_DATA_NOTE}\n**문제집.pdf** · 쪽 3 (쪽 300개 중)\n## 쪽 3\n글 3\n`);
+    expect(h.read).toEqual([]);
+  });
+
+  it("안 읽어 둔 쪽은 원본에서 — 걸쳐 있으면 범위 전체를, 한 번에 20쪽까지라 끊으면 다음은 어디부터인지", async () => {
+    expect(await readDoc("문제집.pdf", "120-121")).toBe(`${DOC_DATA_NOTE}\n**문제집.pdf** · 쪽 120-121 (쪽 300개 중)\n## 쪽 120\n원본 120\n\n## 쪽 121\n원본 121`);
+    expect(await readDoc("문제집.pdf", "38-42")).toContain("## 쪽 38\n원본 38");
+    const cut = await readDoc("문제집.pdf", "41-100");
+    expect(cut).toContain("· 쪽 41-60 (쪽 300개 중)");
+    expect(cut).toMatch(/…\(한 번에 20쪽까지라 60쪽에서 끊었다\. 다음은 61쪽부터\)$/);
+    expect(h.read).toEqual([[120, 121], [38, 42], [41, 100]]);
+  });
+
+  it("문서 밖 범위·원본이 없는 기기는 저장된 글로(까닭은 전체 쪽 수로)", async () => {
+    await expect(readDoc("문제집.pdf", "301")).rejects.toThrow("쪽 1–300로");
+    h.has = false;
+    await expect(readDoc("문제집.pdf", "120")).rejects.toThrow("쪽 1–300로");
   });
 });

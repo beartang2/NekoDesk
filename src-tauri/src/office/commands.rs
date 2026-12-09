@@ -23,6 +23,7 @@ pub struct Attached {
 
 /// 첨부한 문서를 보관하고 글로 바꾼다. 몸통은 파일 바이트, 이름은 x-name 헤더(encodeURIComponent).
 /// 못 읽으면(암호·깨짐·큼) 사용자에게 보일 한 줄로 실패한다 — 그땐 보관하지 않는다.
+/// PDF 는 원본을 먼저 보관하고 그 파일을 PDFKit 이 매핑해 연다(받은 바이트를 또 복사하지 않게 — 폰 메모리). 폰은 앞쪽만 읽는다(attach_pages).
 /// x-job 헤더가 있으면 PDF 쪽을 읽는 동안 "doc-attach-progress" { job, done, total } 를 1% 마다 보낸다(입력창 칩의 진행 막대)
 #[tauri::command(async)]
 pub fn doc_attach(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<Attached, AppError> {
@@ -41,12 +42,33 @@ pub fn doc_attach(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Re
             let _ = app.emit("doc-attach-progress", serde_json::json!({ "job": job, "done": done, "total": total }));
         }
     };
-    let x = super::extract_with(kind, bytes, &mut progress).map_err(|e| {
+    let failed = |e: String| {
         log::warn!("문서 읽기 실패({}): {e}", kind.ext());
         AppError::msg(e)
-    })?;
+    };
     let dir = store::dir(&app)?;
-    let hash = store::put(&dir, kind, bytes)?;
+    let (hash, x) = if kind == Kind::Pdf {
+        if bytes.len() > kind.max_bytes() {
+            return Err(failed(super::too_big(kind)));
+        }
+        let (hash, created) = store::put_new(&dir, kind, bytes)?;
+        let path = store::path_of(&dir, &hash, kind);
+        // 지난번에 읽다 앱이 꺼졌으면 글 없이 원본만 남아 있다 — 그것도 새로 넣은 것으로 본다
+        let fresh = created || store::text(&dir, &hash).is_none();
+        match super::extract_pdf_file(&path, bytes.len(), &mut progress) {
+            Ok(x) => (hash, x),
+            Err(e) => {
+                // 못 읽은 것은 보관하지 않는다 — 읽어 둔 글이 있는(예전에 잘 붙은) 원본은 남긴다
+                if fresh {
+                    let _ = std::fs::remove_file(&path);
+                }
+                return Err(failed(e));
+            }
+        }
+    } else {
+        let x = super::extract_with(kind, bytes, &mut progress).map_err(failed)?;
+        (store::put(&dir, kind, bytes)?, x)
+    };
     store::put_text(&dir, &hash, &x.text)?;
     Ok(Attached { doc: DocRef { hash, kind, parts: x.parts }, text: x.text, truncated: x.truncated, warnings: x.warnings })
 }
@@ -130,7 +152,8 @@ pub fn doc_pdf_pages(app: tauri::AppHandle, hash: String, from: u32, to: u32, da
             if kind != Kind::Pdf {
                 return Err(AppError::msg("PDF 가 아니야."));
             }
-            let (a, b, pdf) = super::pdf::subset_fit(&std::fs::read(&path)?, from, to, CHUNK_MAX_BYTES).map_err(AppError::msg)?;
+            // 원본은 매핑해 연다(통째로 읽어 메모리에 올리지 않는다 — 폰)
+            let (a, b, pdf) = super::pdf::subset_fit(super::pdf::Src::File(&path), from, to, CHUNK_MAX_BYTES).map_err(AppError::msg)?;
             let packed = Arc::new(format!("{a}-{b}\n{}", base64::engine::general_purpose::STANDARD.encode(pdf)));
             b64_keep(asked, packed.clone());
             b64_keep(format!("{hash}:{a}-{b}"), packed.clone());
@@ -139,6 +162,35 @@ pub fn doc_pdf_pages(app: tauri::AppHandle, hash: String, from: u32, to: u32, da
     };
     let data = data.then(|| Arc::new(packed.split_once('\n').map_or("", |(_, d)| d).to_string()));
     Ok(PdfChunk { from, to, data })
+}
+
+/// doc_pdf_text 가 한 번에 읽는 쪽 수(doc.read 의 한 번 범위와 같다)
+pub const PDF_TEXT_PAGES: u32 = 20;
+
+#[derive(Serialize)]
+pub struct PdfText {
+    /// 전체 쪽 수
+    pub count: u32,
+    /// 실제로 읽은 쪽(끝은 문서 끝·한 번 상한으로 줄인다)
+    pub from: u32,
+    pub to: u32,
+    /// 붙일 때와 같은 꼴: "## 쪽 n" 마다 글
+    pub text: String,
+}
+
+/// PDF 의 `from`–`to` 쪽 글(기기 PDFKit — 보관한 원본을 매핑해 연다). 폰은 큰 PDF 를 붙일 때 앞쪽만 글로 읽어 두어
+/// (attach_pages) doc.read 가 나머지 쪽을 이것으로 읽는다. 한 번에 PDF_TEXT_PAGES 쪽까지. 범위가 문서 밖이면 까닭
+#[tauri::command(async)]
+pub fn doc_pdf_text(app: tauri::AppHandle, hash: String, from: u32, to: u32) -> Result<PdfText, AppError> {
+    let (path, kind) = store::find(&store::dir(&app)?, &hash).ok_or_else(|| AppError::msg("이 기기에는 그 문서가 없어."))?;
+    if kind != Kind::Pdf {
+        return Err(AppError::msg("PDF 가 아니야."));
+    }
+    let to = to.max(from).min(from.saturating_add(PDF_TEXT_PAGES - 1));
+    let (count, pages) = super::pdf::pages_text(super::pdf::Src::File(&path), from, to).map_err(AppError::msg)?;
+    let text = pages.iter().map(|(n, t)| format!("## 쪽 {n}\n{}", t.trim())).collect::<Vec<_>>().join("\n\n");
+    let (first, last) = (pages.first().map_or(from, |p| p.0), pages.last().map_or(from, |p| p.0));
+    Ok(PdfText { count, from: first, to: last, text })
 }
 
 /// 기기 훑어보기로 연다(맥 qlmanage, 폰 QLPreviewController). 한글(HWPX·HWP)은 훑어보기가 못 열어 실패한다 — 화면이 글 보기로 연다

@@ -198,23 +198,72 @@ fn big_pdf_is_split_into_page_chunks() {
     assert!(extract(Kind::Pdf, &vec![0u8; PDF_MAX_BYTES + 1]).unwrap_err().contains("너무 커"));
 
     let pdf = tiny_pdf(10, 4000);
+    let src = pdf::Src::Bytes(&pdf);
     // 쪽 범위: 끝은 문서 끝으로 줄이고, 떼어 낸 PDF 는 그 쪽들만 든다
-    let (a, b, part) = pdf::subset_fit(&pdf, 3, 99, usize::MAX).unwrap();
+    let (a, b, part) = pdf::subset_fit(src, 3, 99, usize::MAX).unwrap();
     assert_eq!((a, b), (3, 10));
-    let r = pdf::read(&part, &mut |_, _| {}).unwrap();
+    let r = pdf::read(pdf::Src::Bytes(&part), u32::MAX, &mut |_, _| {}).unwrap();
     assert_eq!(r.count, 8);
     assert!(r.pages[0].contains("Page 3") && r.pages[7].contains("Page 10"));
     // 바이트 상한: 넘으면 뒤쪽을 반씩 줄여 맞춘다
-    let (_, _, one) = pdf::subset_fit(&pdf, 1, 1, usize::MAX).unwrap();
-    let (_, _, all) = pdf::subset_fit(&pdf, 1, 10, usize::MAX).unwrap();
+    let (_, _, one) = pdf::subset_fit(src, 1, 1, usize::MAX).unwrap();
+    let (_, _, all) = pdf::subset_fit(src, 1, 10, usize::MAX).unwrap();
     let max = one.len() + (all.len() - one.len()) / 3;
-    let (a, b, fit) = pdf::subset_fit(&pdf, 1, 10, max).unwrap();
+    let (a, b, fit) = pdf::subset_fit(src, 1, 10, max).unwrap();
     assert!(a == 1 && b < 10 && b >= 2, "{a}-{b}");
     assert!(fit.len() <= max);
-    assert_eq!(pdf::read(&fit, &mut |_, _| {}).unwrap().count, b);
+    assert_eq!(pdf::read(pdf::Src::Bytes(&fit), u32::MAX, &mut |_, _| {}).unwrap().count, b);
     // 한 쪽도 안 들어가면·범위가 문서 밖이면 까닭
-    assert!(pdf::subset_fit(&pdf, 1, 10, 10).unwrap_err().contains("너무 커"));
-    assert!(pdf::subset_fit(&pdf, 11, 12, usize::MAX).unwrap_err().contains("1–10쪽"));
+    assert!(pdf::subset_fit(src, 1, 10, 10).unwrap_err().contains("너무 커"));
+    assert!(pdf::subset_fit(src, 11, 12, usize::MAX).unwrap_err().contains("1–10쪽"));
+}
+
+/// 폰처럼 앞쪽만 읽기·저장한 파일을 매핑해 열기·나머지 쪽을 범위로 읽기(doc_pdf_text 의 길)
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[test]
+fn pdf_reads_front_pages_from_a_file_and_the_rest_by_range() {
+    let pdf = tiny_pdf(10, 0);
+    let path = std::env::temp_dir().join(format!("nekodesk-pdf-range-{}.pdf", std::process::id()));
+    std::fs::write(&path, &pdf).unwrap();
+    // 앞 4쪽만: 전체 쪽 수와 목차는 그대로, 진행은 읽을 4쪽 기준
+    let mut seen = Vec::new();
+    let r = pdf::read(pdf::Src::File(&path), 4, &mut |d, t| seen.push((d, t))).unwrap();
+    assert_eq!((r.count, r.pages.len()), (10, 4));
+    assert!(r.pages[3].contains("Page 4"));
+    assert!(!r.outline.is_empty());
+    assert_eq!(seen.last(), Some(&(4, 4)));
+    // 나머지 쪽: 범위로, 끝은 문서 끝으로 줄인다. 문서 밖이면 까닭
+    let (count, pages) = pdf::pages_text(pdf::Src::File(&path), 8, 99).unwrap();
+    assert_eq!(count, 10);
+    assert_eq!(pages.iter().map(|p| p.0).collect::<Vec<_>>(), vec![8, 9, 10]);
+    assert!(pages[0].1.contains("Page 8"));
+    assert!(pdf::pages_text(pdf::Src::File(&path), 11, 12).unwrap_err().contains("1–10쪽"));
+    // 붙일 때 길: 파일에서 읽어도 바이트에서 읽은 것과 같은 글(맥은 다 읽는다)
+    let x = extract_pdf_file(&path, pdf.len(), &mut |_, _| {}).unwrap();
+    assert_eq!(x.text, extract(Kind::Pdf, &pdf).unwrap().text);
+    assert!(extract_pdf_file(&path, PDF_MAX_BYTES + 1, &mut |_, _| {}).unwrap_err().contains("너무 커"));
+    let _ = std::fs::remove_file(&path);
+}
+
+/// 앞쪽만 읽었으면 목차 뒤·첫 쪽 앞에 안내 한 줄(모델이 없는 쪽을 없는 줄 알지 않게). 다 읽었으면 없다
+#[test]
+fn pdf_text_notes_when_only_front_pages_were_read() {
+    let r = |pages: usize, count: u32| pdf::Read {
+        pages: (1..=pages).map(|i| format!("Page {i}")).collect(),
+        count,
+        outline: vec![(0, "Intro".into(), 1)],
+    };
+    let mut w = Vec::new();
+    let (text, parts) = pdf_text(r(2, 300), &mut w);
+    assert_eq!(parts, 300);
+    assert_eq!(text, "## 목차\n- Intro (쪽 1)\n\n(붙일 때 앞 2쪽만 글로 읽어 뒀다 — 전체 300쪽. 다른 쪽은 doc.read 에 쪽 범위로)\n\n## 쪽 1\nPage 1\n\n## 쪽 2\nPage 2");
+    let (all, _) = pdf_text(r(2, 2), &mut w);
+    assert!(!all.contains("붙일 때 앞"));
+    assert!(w.is_empty());
+    // 폰 쪽 수: 맥(시험 기기)은 다 읽는다
+    if !cfg!(target_os = "ios") {
+        assert_eq!(attach_pages(100 << 20), u32::MAX);
+    }
 }
 
 /// 시험용 HWP 5.0(메모리에서 만든 OLE 복합 파일). props: 0 압축, 1 암호, 2 배포용
