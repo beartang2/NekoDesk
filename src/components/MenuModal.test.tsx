@@ -12,8 +12,9 @@ vi.mock("../neko/NekoDevSection", () => ({ NekoDevSection: () => null }));
 const platform = vi.hoisted(() => ({ IS_PHONE: false }));
 vi.mock("../lib/platform", () => platform);
 
-import { MenuModal, type MenuAt } from "./MenuModal";
+import { MENU_GROUPS, MenuModal, type MenuAt } from "./MenuModal";
 import { useSettingsStore } from "../stores/settingsStore";
+import { usePhonePanel } from "../neko/panel";
 
 const onAt = vi.fn(), onGifts = vi.fn();
 const show = (at: MenuAt) => render(<MenuModal at={at} onAt={onAt} onGifts={onGifts} onClose={() => {}} isDark={false} />);
@@ -90,18 +91,31 @@ describe("묶음마다 든 것", () => {
 });
 
 describe("폰: 장의 첫 쪽이 메뉴", () => {
-  it("메뉴 쪽은 네 줄(일반·네코·선물함·시스템). 묶음을 누르면 그 쪽으로, 선물함은 선물함을 연다", () => {
+  it("메뉴 쪽은 다섯 줄(일반·네코·선물함·가계부·시스템). 묶음을 누르면 그 쪽으로, 선물함은 선물함을, 가계부는 가계부 장을 연다", () => {
     platform.IS_PHONE = true;
     show({ group: null, tab: "model" });
     expect(head()).toBe("메뉴");
     const rows = within(screen.getByRole("navigation", { name: "메뉴" })).getAllByRole("button");
-    expect(rows.map((r) => r.textContent)).toEqual(["일반", "나비", "선물함", "시스템"]); // '네코' 줄은 고양이 이름
+    expect(rows.map((r) => r.textContent)).toEqual(["일반", "나비", "선물함", "가계부", "시스템"]); // '네코' 줄은 고양이 이름
     expect(screen.queryByRole("button", { name: "메뉴로" })).toBeNull();
     fireEvent.click(rows[1]);
     expect(onAt).toHaveBeenCalledWith({ group: "neko", tab: "model" });
     fireEvent.click(rows[2]);
     expect(onGifts).toHaveBeenCalledTimes(1);
-    expect(onAt).toHaveBeenCalledTimes(1); // 선물함은 장 안의 쪽이 아니다
+    fireEvent.click(rows[3]);
+    expect(usePhonePanel.getState().kind).toBe("neko-ledger");
+    expect(invoke.mock.calls.some(([c]) => c === "panel_open")).toBe(false); // 폰은 창이 아니라 한 장
+    expect(onAt).toHaveBeenCalledTimes(1); // 선물함·가계부는 장 안의 쪽이 아니다
+    usePhonePanel.getState().close();
+  });
+
+  it("맥의 버거 메뉴도 같은 다섯 줄 — 가계부를 고르면 가계부 창(panel_open)을 연다", () => {
+    expect(MENU_GROUPS.map((g) => g.id)).toEqual(["general", "neko", "gifts", "ledger", "system"]);
+    show({ group: null, tab: "model" });
+    invoke.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "가계부" }));
+    expect(invoke).toHaveBeenCalledWith("panel_open", { kind: "neko-ledger" });
+    expect(usePhonePanel.getState().kind).toBeNull();
   });
 
   it("묶음 쪽에는 '메뉴로' 뒤로가 있고 누르면 메뉴 쪽으로 돌아간다. 맥에는 뒤로가 없다(제목 줄의 버거가 늘 보인다)", () => {

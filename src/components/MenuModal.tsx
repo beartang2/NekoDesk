@@ -2,13 +2,14 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { execHistoryApi } from "../api/tauri";
 import { appEvents } from "../lib/events";
 import { useBackdropClose } from "../lib/backdrop";
-import { Cat, ChevronLeft, ChevronRight, Gift, Settings, SlidersHorizontal, X, type LucideIcon } from "lucide-react";
+import { Cat, ChevronLeft, ChevronRight, Gift, Receipt, Settings, SlidersHorizontal, X, type LucideIcon } from "lucide-react";
 import { IS_PHONE } from "../lib/platform";
 import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { Tabs } from "radix-ui";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { EASE_FAST } from "./ui";
 import { SettingsModal, type SettingsTab } from "./SettingsModal";
+import { openLedger } from "./Ledger";
 import { ErrorBoundary } from "./ErrorBoundary";
 import type { ExecHistoryItem } from "../agent/types";
 import { parseDbTime } from "../lib/time";
@@ -109,21 +110,25 @@ function ExecHistoryPanel() {
 // ── Menu Modal ────────────────────────────────────────────────────────────────
 
 /**
- * 메뉴의 묶음(docs/neko-menu.md §2·§3). 제목 줄의 버거 메뉴가 고른다 — 일반·네코·시스템은 이 장을 그 묶음으로 열고, 선물함은 창을 연다.
+ * 메뉴의 묶음(docs/neko-menu.md §2·§3). 제목 줄의 버거 메뉴가 고른다 — 일반·네코·시스템은 이 장을 그 묶음으로 열고, 선물함·가계부는
+ * 창을 연다(폰은 한 장).
  * 시스템만 안에 탭 넷을 둔다. 폰은 작은 메뉴가 없어 이 장의 첫 쪽이 메뉴다(group 이 null)
  */
 export type MenuGroup = "general" | "neko" | "system";
 export type SystemTab = "model" | "tools" | "connect" | "perm";
+/** 메뉴 줄 하나가 고르는 것: 묶음, 또는 따로 여는 선물함·가계부 */
+export type MenuPick = MenuGroup | "gifts" | "ledger";
 export interface MenuAt {
   /** null = 메뉴 목록(폰의 첫 쪽) */
   group: MenuGroup | null;
   /** 시스템 묶음에서 보던 탭 */
   tab: SystemTab;
 }
-export const MENU_GROUPS: { id: MenuGroup | "gifts"; label: string; Icon: LucideIcon }[] = [
+export const MENU_GROUPS: { id: MenuPick; label: string; Icon: LucideIcon }[] = [
   { id: "general", label: "일반", Icon: SlidersHorizontal },
   { id: "neko", label: "네코", Icon: Cat },
   { id: "gifts", label: "선물함", Icon: Gift },
+  { id: "ledger", label: "가계부", Icon: Receipt },
   { id: "system", label: "시스템", Icon: Settings },
 ];
 /**
@@ -163,7 +168,7 @@ export function MenuModal({ onClose, isDark, at, onAt, onGifts, leaving, onClose
   const bodyRef = useRef<HTMLDivElement>(null);
 
   const backdrop = useBackdropClose(onClose);
-  const pick = (id: MenuGroup | "gifts") => (id === "gifts" ? onGifts() : onAt({ ...at, group: id }));
+  const pick = (id: MenuPick) => (id === "gifts" ? onGifts() : id === "ledger" ? openLedger() : onAt({ ...at, group: id }));
 
   return (
     <MotionConfig reducedMotion="user">

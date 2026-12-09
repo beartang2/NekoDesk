@@ -6,6 +6,7 @@ vi.mock("./NekoCustomizeModal", () => ({ NekoCustomize: () => null }));
 vi.mock("./NekoGiftBox", () => ({ NekoGiftPanel: () => <div data-testid="gifts" /> }));
 vi.mock("../components/SettingsModal", () => ({ NekoAboutPage: () => null, NekoSettingsPage: () => null }));
 vi.mock("./WalkLogPage", () => ({ WalkLogPage: () => null }));
+vi.mock("../components/Ledger", () => ({ LedgerPage: () => <main className="ledger" data-testid="ledger" /> }));
 vi.mock("./DiaryPage", async () => {
   const { create } = await import("zustand");
   return { DiaryPage: () => null, useDiaryPage: create<{ day: string | null }>(() => ({ day: null })) };
@@ -24,7 +25,7 @@ afterEach(() => {
 });
 const back = () => document.querySelector<HTMLButtonElement>(".phone-panel__back")!;
 const kind = () => usePhonePanel.getState().kind;
-const KINDS = ["neko-gifts", "neko-customize", "neko-about", "neko-diary", "neko-walks", "neko-settings"] as const;
+const KINDS = ["neko-gifts", "neko-customize", "neko-ledger", "neko-about", "neko-diary", "neko-walks", "neko-settings"] as const;
 
 describe("폰 한 장의 '뒤로'(모든 장)", () => {
   it("모든 장의 머리: 뒤로·제목·닫기 — 메뉴 쪽에서 열었으면 뒤로가 장을 닫아 메뉴 쪽으로", () => {
@@ -55,6 +56,25 @@ describe("폰 한 장의 '뒤로'(모든 장)", () => {
     render(<PhonePanel />);
     fireEvent.click(back());
     expect(kind()).toBe("neko-walks");
+  });
+
+  it("가계부 장: 제목 '가계부'에 본문(LedgerPage). 메뉴에서 열었으면 뒤로는 장만 닫고(메뉴는 그대로), X 는 장과 메뉴를 다 닫는다", () => {
+    const setSheet = vi.fn();
+    const unbind = bindPanels(() => ({ sheetOpen: true, setSheet }));
+    openPhonePanel("neko-ledger");
+    render(<PhonePanel />);
+    expect(document.querySelector(".phone-panel__title")?.textContent).toBe("가계부");
+    expect(document.querySelector(".phone-panel__body > .ledger")).not.toBeNull();
+    fireEvent.click(back());
+    expect(kind()).toBeNull();
+    expect(setSheet).not.toHaveBeenCalled();
+    cleanup();
+    openPhonePanel("neko-ledger");
+    render(<PhonePanel />);
+    fireEvent.click(document.querySelector<HTMLButtonElement>(".phone-panel__close")!);
+    expect(kind()).toBeNull();
+    expect(setSheet).toHaveBeenCalledWith(false);
+    unbind();
   });
 
   it("닫기(X)는 어디서 연 장이든 장과 메뉴를 다 닫는다(stack 도 비운다). 뒤로는 메뉴를 안 닫는다", () => {

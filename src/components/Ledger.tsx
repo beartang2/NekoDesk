@@ -9,18 +9,22 @@ import {
   ETC, ledgerApi, won,
   type CatSum, type LedgerCategory, type LedgerEntry, type LedgerKind, type LedgerMonth, type LedgerYear, type MonthSum, type Recurring,
 } from "../lib/ledger";
+import { IS_PHONE } from "../lib/platform";
+import { openPhonePanel } from "../neko/panel";
 import "./Ledger.css";
 
 /**
- * 가계부 창(docs/neko-ledger.md §7): 월 · 연 · 관리. 맥에서 따로 뜨는 창이다(panel_open "neko-ledger") — 폰은 나중(§9).
+ * 가계부(docs/neko-ledger.md §7·§9): 월 · 연 · 관리. 맥은 따로 뜨는 창(panel_open "neko-ledger"), 폰은 네코 장과 같은 한 장
+ * (PhonePanel) — 본문(LedgerPage)은 둘이 같다.
  * 숫자는 전부 Rust 명령(lib/ledger.ts 의 ledgerApi)이 낸 값을 그대로 그린다 — 여기서 합계를 다시 세지 않는다
  * (막대 길이·눈금처럼 그리는 데 쓰는 비율만 잰다).
  */
 export const LEDGER_WINDOW = "neko-ledger";
 
-/** 가계부 창을 연다(떠 있으면 앞으로). 여는 길은 명령 팔레트와 가계부 도구 단계 칸 둘뿐이다 */
+/** 가계부를 연다(맥은 창 — 떠 있으면 앞으로, 폰은 한 장). 여는 길: 메뉴의 '가계부' 줄, 명령 팔레트, 가계부 도구 단계 칸 */
 export function openLedger(): void {
-  void invoke("panel_open", { kind: LEDGER_WINDOW }).catch(() => {});
+  if (IS_PHONE) openPhonePanel(LEDGER_WINDOW);
+  else void invoke("panel_open", { kind: LEDGER_WINDOW }).catch(() => {});
 }
 
 type Tab = "month" | "year" | "manage";
@@ -370,7 +374,20 @@ function ManageView({ d, reload }: { d: Data; reload: () => void }) {
   );
 }
 
+/** 맥의 가계부 창: 본문 + 창 테마 따르기·Esc 로 닫기 */
 export function LedgerWindow() {
+  useEffect(() => {
+    syncWindowTheme();
+    const unfollow = followWindowTheme();
+    const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing) void getCurrentWindow().close(); };
+    window.addEventListener("keydown", onKey);
+    return () => { unfollow(); window.removeEventListener("keydown", onKey); };
+  }, []);
+  return <LedgerPage />;
+}
+
+/** 가계부 본문(맥 창·폰 장이 같이 쓴다) */
+export function LedgerPage() {
   const now = monthOf(new Date());
   const [tab, setTab] = useState<Tab>("month");
   const [ym, setYm] = useState(now);
@@ -396,14 +413,6 @@ export function LedgerWindow() {
     ];
     return () => { for (const off of offs) void off.then((f) => f()).catch(() => {}); };
   }, [load]);
-
-  useEffect(() => {
-    syncWindowTheme();
-    const unfollow = followWindowTheme();
-    const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing) void getCurrentWindow().close(); };
-    window.addEventListener("keydown", onKey);
-    return () => { unfollow(); window.removeEventListener("keydown", onKey); };
-  }, []);
 
   // 앞날은 적을 수 없어 이번 달·올해가 끝이다
   const byYear = tab === "year";
