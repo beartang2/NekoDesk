@@ -4,15 +4,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => {
   const kv = new Map<string, string>();
   globalThis.localStorage = { getItem: (k: string) => kv.get(k) ?? null, setItem: (k: string, v: string) => void kv.set(k, v), removeItem: (k: string) => void kv.delete(k) } as Storage;
-  return { weather: null as unknown, perches: null as unknown, perchFail: false, reply: null as unknown, asked: 0 };
+  return { weather: null as unknown, perches: null as unknown, perchFail: false, reply: null as unknown, asked: 0, phone: false, settings: new Map<string, string>() };
 });
 vi.mock("@tauri-apps/api/core", () => ({
-  invoke: async (cmd: string) => {
+  invoke: async (cmd: string, a?: { key: string; value: string }) => {
+    // 맞추는 설정(꾸미기 자료·맥이 본 마당)은 가짜 DB 로
+    if (cmd === "settings_get") return h.settings.get(a!.key) ?? null;
+    if (cmd === "settings_set") return void h.settings.set(a!.key, a!.value);
     if (cmd !== "neko_screen_perches") return null;
     if (h.perchFail) throw new Error("없는 명령");
     return h.perches;
   },
 }));
+vi.mock("../lib/platform", async (orig) => ({ ...(await orig<object>()), get IS_PHONE() { return h.phone; } }));
 vi.mock("@tauri-apps/api/event", () => {
   const subs = new Map<string, ((e: { payload: unknown }) => void)[]>();
   return {
@@ -25,17 +29,20 @@ vi.mock("@tauri-apps/api/event", () => {
     emit: async () => {},
   };
 });
-vi.mock("./weatherNow", () => ({ weatherNowSnapshot: () => h.weather }));
+vi.mock("./weatherNow", () => ({ weatherOnce: async () => h.weather, weatherNowSnapshot: () => h.weather }));
 
-import { lookAroundText, windowBoxes, windowLine1 } from "./nekoLook";
+import { ago, lookAroundText, windowBoxes, windowLine1, YARD_KEY } from "./nekoLook";
+import { FURNITURE_KEY } from "./furniture";
 import { useNekoStore } from "./nekoStore";
 import { useNekoFurniture } from "./furniture";
 import { useNekoGifts } from "./gifts";
 
 const at = (p: "sidebar" | "dock" | "screen") => useNekoStore.setState({ stage: { ...useNekoStore.getState().stage, placement: p } });
 beforeEach(() => {
-  Object.assign(h, { weather: null, perches: null, perchFail: false, reply: null, asked: 0 });
-  useNekoGifts.setState({ gifts: [
+  Object.assign(h, { weather: null, perches: null, perchFail: false, reply: null, asked: 0, phone: false });
+  h.settings.clear();
+  useNekoFurniture.setState({ loaded: true });
+  useNekoGifts.setState({ loaded: true, gifts: [
     { id: "g1", title: "솔방울", body: "", at: "", shape: { v: 1, parts: [] }, placed: { at: "dock", surface: "floor", u: 0.3 } },
     { id: "g2", title: "액자", body: "", at: "", shape: { v: 1, parts: [] }, placed: { at: "screen", surface: "floor", u: 0.6 } },
   ] as never });
@@ -85,5 +92,71 @@ describe("마당", () => {
     const [b] = windowBoxes(P);
     expect(windowLine1(b, { w: 2000, h: 1100 }, null, null)).toBe("- 큰 창: 화면 왼쪽 위");
     expect(windowBoxes({ tops: [{ win: 1, x0: NaN, x1: 1, y: 1 }], walls: [] } as never)).toEqual([]);
+  });
+});
+
+describe("있는 곳이 아니어도(place)", () => {
+  it("다른 장소를 보면 '본 곳'과 지금 있는 곳을 같이, 그 장소의 가구·선물만", async () => {
+    at("sidebar");
+    useNekoFurniture.setState({ items: [
+      { id: "base:lamp", kind: "lamp", place: { at: "dock", slot: 0 }, lamp: false },
+      { id: "base:wheel", kind: "wheel", place: { at: "sidebar", slot: 0 } },
+    ] as never });
+    const t = await lookAroundText("living");
+    expect(t).toContain("본 곳: 거실(지금 있는 곳: 방)");
+    expect(t).toContain("- 조명 — 꺼짐 | id=base:lamp");
+    expect(t).not.toContain("캣휠");
+    expect(t).toContain("놓인 선물: 1개");
+    // 모르는 값·물려받은 이름은 지금 있는 곳
+    expect(await lookAroundText("toString")).toContain("있는 곳: 방");
+    expect(await lookAroundText("room")).toContain("있는 곳: 방");
+  });
+
+  it("방을 한 번도 안 연 기기(폰): 꾸미기 자료를 먼저 읽어 가구·조명이 보인다. 받은 날씨가 없으면 한 번 받아 창밖", async () => {
+    h.phone = true;
+    at("sidebar");
+    useNekoFurniture.setState({ items: [], loaded: false });
+    h.settings.set(FURNITURE_KEY, JSON.stringify({ items: [{ id: "base:lamp", kind: "lamp", place: { at: "sidebar", slot: 0 }, lamp: true }] }));
+    h.weather = { label: "흐림", temp: 10, is_day: true, sunrise: null, sunset: null };
+    const t = await lookAroundText();
+    expect(t).toContain("- 조명 — 켜짐 | id=base:lamp");
+    expect(t).toContain("창밖: 낮, 흐림 10°");
+  });
+});
+
+describe("마당 — 맥이 본 것을 폰이", () => {
+  const P = { tops: [{ win: 1, x0: 100, x1: 1100, y: 200 }], walls: [] };
+  it("맥이 마당을 보면 그 글과 본 때를 맞추는 설정에 적고, 폰은 그것과 본 때를 답한다", async () => {
+    at("screen");
+    h.perches = P;
+    h.reply = { cat: [1200, 1000], w: 2000, h: 1100, perch: null };
+    const mac = await lookAroundText();
+    const seen = JSON.parse(h.settings.get(YARD_KEY)!);
+    expect(mac).toContain(seen.text);
+    expect(seen.text).toContain("보이는 창: 1개");
+    h.phone = true;
+    at("sidebar");
+    h.perches = null; // 폰에는 화면 창이 없다
+    h.settings.set(YARD_KEY, JSON.stringify({ ...seen, at: Date.now() - 3 * 3_600_000 }));
+    const phone = await lookAroundText("yard");
+    expect(phone).toContain("본 곳: 마당(지금 있는 곳: 방)");
+    expect(phone).toContain("보이는 창: 1개");
+    expect(phone).toContain("맥이 본 때: 3시간 전");
+    expect(phone).toContain("놓인 선물: 1개"); // 마당 선물은 맞추는 자료라 폰도 안다
+  });
+
+  it("맥이 본 적이 없으면 폰은 모른다고 한다. 맥이 창을 못 읽었으면 적지 않는다", async () => {
+    h.phone = true;
+    at("dock");
+    expect(await lookAroundText("yard")).toContain("보이는 창: 알 수 없음(마당은 맥 화면이라");
+    h.phone = false;
+    h.perchFail = true;
+    await lookAroundText("yard");
+    expect(h.settings.has(YARD_KEY)).toBe(false);
+  });
+
+  it("본 때 글", () => {
+    const now = 10 * 86_400_000;
+    expect([0, 5, 90, 60 * 30, 60 * 72].map((m) => ago(now - m * 60_000, now))).toEqual(["방금", "5분 전", "2시간 전", "30시간 전", "3일 전"]);
   });
 });

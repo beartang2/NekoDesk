@@ -81,6 +81,8 @@ const best = (): LatLon | null => (mine && (!shared || mine.at >= shared.at) ? m
 const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
 /** 지도·날씨의 가운데 */
 export const useHere = () => useSyncExternalStore(subscribe, best);
+/** 같은 값을 훅 밖에서(네코 둘러보기가 날씨를 한 번 받을 때 — neko/weatherNow weatherOnce) */
+export const hereNow = best;
 
 /**
  * 이 기기의 정확한 자리(산책을 떠날 때의 집). 받으면 계속 그걸 쓴다 — 15초까지 걸리고 권한을 물을 수도 있다.

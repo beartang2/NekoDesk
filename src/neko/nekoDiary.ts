@@ -66,6 +66,31 @@ export async function listDiary(): Promise<DiaryPage[]> {
   return raw.map(parseDiary).filter((p): p is DiaryPage => p !== null).sort((a, b) => b.day.localeCompare(a.day));
 }
 
+/** 쪽의 제목: 적은 제목, 없으면 본문의 첫 글 줄(마크다운 표시 없이) */
+export function diaryTitle(p: DiaryPage): string {
+  const plain = (l: string) => l.replace(/^[\s#>*\-_=`~]+/, "").replace(/[*_`~]/g, "").trim();
+  return plain(p.title) || p.text.split("\n").map(plain).find(Boolean) || "";
+}
+
+/** 목록에 싣는 최근 쪽 수 */
+const LIST_MAX = 30;
+
+/**
+ * 네코가 제 일기를 본다(도구 neko.diary, 읽기만 — 사용자 결정 2026-12-09). 날짜가 없으면 최근 쪽들의 날짜·제목, 있으면 그날 글 전부.
+ * 날씨는 빼고 낙서는 몇 개인지만(그림은 글로 못 옮긴다). 맥·폰이 같은 일기(맞추는 설정 diary:)
+ */
+export function diaryText(pages: DiaryPage[], day?: string): string {
+  if (!pages.length) return "아직 쓴 일기가 없다";
+  if (!day) {
+    const shown = pages.slice(0, LIST_MAX);
+    return [`일기 ${pages.length}쪽${pages.length > shown.length ? `(최근 ${shown.length}쪽만)` : ""}:`, ...shown.map((p) => `- ${p.day} · ${diaryTitle(p)}`)].join("\n");
+  }
+  const p = pages.find((x) => x.day === day.trim());
+  if (!p) return `${day.trim()} 일기는 없다. 최근 쪽: ${pages.slice(0, 5).map((x) => x.day).join(", ")}`;
+  const n = p.doodles?.length ?? 0;
+  return [`${p.day} · ${diaryTitle(p)}`, p.text.trim(), ...(n ? [`(낙서 ${n}개)`] : [])].join("\n");
+}
+
 /** 그날 쪽을 적는다(같은 날이면 덮는다) */
 export async function saveDiary(p: DiaryPage): Promise<void> {
   await settingsApi.set(`${KEY}${p.day}`, JSON.stringify(p));

@@ -2,7 +2,8 @@ import { useEffect, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore } from "../stores/settingsStore";
 import { setTimeZone } from "../lib/time";
-import { useHere } from "../lib/here";
+import { hereNow, useHere } from "../lib/here";
+import type { LatLon } from "../lib/walk";
 
 /** 지금 날씨(Rust weather_now). 방·거실 창문이 같이 쓴다 */
 export interface WeatherNow {
@@ -62,12 +63,24 @@ export function onWeatherNow(f: () => void): () => void {
   return () => { subs.delete(f); };
 }
 
+/** 날씨를 받을 위치: 동네(소수 둘째 자리, 약 1km — 조금 움직일 때마다 새로 받지 않게), 없으면 날씨 칸에 적은 위치 */
+const locationOf = (here: LatLon | null, typed: string) => (here ? `(${here.lat.toFixed(2)},${here.lon.toFixed(2)})` : typed);
+
+/**
+ * 받은 날씨가 있으면 그것, 없으면(창문이 하나도 안 떠 있다 — 폰에서 방을 안 열었을 때) 지금 한 번 받아 본다. 못 받으면 null.
+ * 네코 둘러보기(neko/nekoLook)의 창밖 줄
+ */
+export async function weatherOnce(): Promise<WeatherNow | null> {
+  if (now) return now;
+  const location = locationOf(hereNow(), useSettingsStore.getState().weatherLocation.trim());
+  return location ? invoke<WeatherNow>("weather_now", { location }).catch(() => null) : null;
+}
+
 /** 지금 날씨. 가장 최근에 앱을 연 기기의 동네(lib/here), 없으면 날씨 칸에 적은 위치. 둘 다 없거나 못 가져오면 null. 30분 지나면 다시 본다 */
 export function useWeatherNow(): WeatherNow | null {
   const typed = useSettingsStore((s) => s.weatherLocation.trim());
   const here = useHere();
-  // 날씨엔 동네(소수 둘째 자리, 약 1km)면 된다 — 조금 움직일 때마다 새로 받지 않게
-  const location = here ? `(${here.lat.toFixed(2)},${here.lon.toFixed(2)})` : typed;
+  const location = locationOf(here, typed);
   useEffect(() => {
     users++;
     start(location);

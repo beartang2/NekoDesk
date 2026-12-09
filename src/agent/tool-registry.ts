@@ -483,11 +483,29 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
   // 주변 살피기(0.1.33, 사용자: 조명 상태를 neko.self 에 넣지 말고 지금 있는 곳을 살피는 도구를 따로). 안에서만(INTERNAL_TOOLS)
   "neko.look": {
     name: "neko.look",
-    description: `네가 지금 있는 곳을 살핀다: 방·거실은 놓인 가구(조명 켜짐·꺼짐)·놓인 선물 수·창밖, 마당은 화면에 보이는 창의 수와 대략 위치·크기. ${ID_NOTE}`,
-    params: NO_PARAMS,
+    description: `방·거실·마당을 살핀다: 방·거실은 놓인 가구(조명 켜짐·꺼짐)·놓인 선물 수·창밖, 마당은 화면에 보이는 창의 수와 대략 위치·크기. ${ID_NOTE}`,
+    params: {
+      type: "object",
+      properties: { place: { type: "string", enum: ["room", "living", "yard"], description: "room 방 · living 거실 · yard 마당. 없으면 지금 있는 곳" } },
+    },
     readOnly: true,
     // 도구 표 → nekoLook → remoteNeko → … 고리가 생기지 않게 쓸 때 불러온다
-    execute: async () => (await import("../neko/nekoLook")).lookAroundText(),
+    execute: async (p) => (await import("../neko/nekoLook")).lookAroundText(typeof p["place"] === "string" ? p["place"] : undefined),
+    summarize: (r) => r as string,
+  },
+
+  "neko.diary": {
+    name: "neko.diary",
+    description: "네가 쓴 일기를 읽는다 — 날짜를 주면 그날 글, 안 주면 최근 쪽의 날짜·제목 목록",
+    params: {
+      type: "object",
+      properties: { day: { type: "string", description: "YYYY-MM-DD(없으면 목록)" } },
+    },
+    readOnly: true,
+    execute: async (p) => {
+      const { diaryText, listDiary } = await import("../neko/nekoDiary");
+      return diaryText(await listDiary(), typeof p["day"] === "string" && p["day"].trim() ? p["day"] : undefined);
+    },
     summarize: (r) => r as string,
   },
 

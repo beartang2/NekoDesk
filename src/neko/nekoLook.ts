@@ -1,10 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
+import { settingsApi } from "../api/tauri";
+import { IS_PHONE } from "../lib/platform";
 import { PLACE_NAME, useNekoGifts } from "./gifts";
 import { FURNITURE_NAME, useNekoFurniture } from "./furniture";
-import { useNekoStore } from "./nekoStore";
+import { useNekoStore, type NekoPlacement } from "./nekoStore";
 import { SCREEN_LABEL } from "./remoteNeko";
-import { weatherNowSnapshot } from "./weatherNow";
+import { weatherOnce } from "./weatherNow";
 import { skyAt } from "./weatherWindowDraw";
 
 /**
@@ -12,6 +14,11 @@ import { skyAt } from "./weatherWindowDraw";
  * 판단에 필요한 만큼만). 방·거실은 놓인 가구(조명은 켜짐·꺼짐)·놓인 선물 수·창밖(낮·밤·날씨, 커튼이 닫혔으면 그 사실), 마당(맥)은
  * 화면에 보이는 창의 수와 네코 기준 대략 위치·크기. 마당 창은 창 탐험이 쓰는 발판·벽(Rust neko_screen_perches)에서 읽고 앱 이름·
  * 창 제목·내용은 넣지 않는다(사용자 결정). 한 줄이 실패해도 나머지 줄은 돌려준다. id 는 줄 끝 칸(도구 호출에만).
+ *
+ * 있는 곳이 아니어도 본다(사용자 결정 2026-12-09 — place: room·living·yard). 가구·조명·선물은 맥·폰이 맞추는 꾸미기 자료라 어느 기기든
+ * 같고, 방을 한 번도 안 연 폰에서도 보이게 그 자료를 먼저 읽는다(예전엔 방 화면이 열려야 읽혀 폰에서 '가구: 없음'이었다). 창밖은 받은
+ * 날씨가 없으면 한 번 받아 본다. 마당(맥 화면의 창들)은 맥에서만 보인다 — 맥이 볼 때마다 neko_yard 에 적고(맞추는 설정) 폰은 그것과
+ * 본 때를 답한다
  */
 
 async function part(make: () => string | Promise<string>, fallback: string): Promise<string> {
@@ -29,8 +36,8 @@ function furnitureLines(at: "sidebar" | "dock"): string {
   })].join("\n");
 }
 
-function windowLine(): string {
-  const w = weatherNowSnapshot();
+async function windowLine(): Promise<string> {
+  const w = await weatherOnce();
   if (!w) return "창밖: 커튼이 닫혀 있다(날씨를 몰라서)";
   const { light } = skyAt(Date.now() / 1000, w.sunrise, w.sunset, w.is_day);
   const when = light >= 0.6 ? "낮" : light <= 0.4 ? "밤" : "어스름";
@@ -91,11 +98,36 @@ export function windowLine1(b: Box, screen: { w: number; h: number }, cat: [numb
   return `- ${size}: ${where}${perch === b.win ? "(지금 올라앉은 창)" : ""}`;
 }
 
+/** 맥이 마지막으로 본 마당(맞추는 설정 — 폰의 네코가 본다). 앱 이름·창 제목은 원래 없다 */
+export const YARD_KEY = "neko_yard";
+interface YardSeen { at: number; text: string }
+
 async function yardLines(): Promise<string> {
   const [p, me] = await Promise.all([
     invoke<Perches | null>("neko_screen_perches").catch(() => null),
     askYard(),
   ]);
+  const text = yardText(p, me);
+  if (p) void settingsApi.set(YARD_KEY, JSON.stringify({ at: Date.now(), text } satisfies YardSeen)).catch(() => {});
+  return text;
+}
+
+/** 몇 분·시간·일 전 */
+export function ago(ms: number, now = Date.now()): string {
+  const m = Math.max(0, Math.round((now - ms) / 60_000));
+  return m < 1 ? "방금" : m < 60 ? `${m}분 전` : m < 48 * 60 ? `${Math.round(m / 60)}시간 전` : `${Math.round(m / 1440)}일 전`;
+}
+
+/** 폰: 맥이 마지막으로 본 마당과 본 때. 맥이 본 적이 없으면 모른다 */
+async function yardSeen(): Promise<string> {
+  try {
+    const v = JSON.parse((await settingsApi.get(YARD_KEY)) ?? "null") as Partial<YardSeen> | null;
+    if (v && typeof v.text === "string" && v.text && Number.isFinite(v.at)) return `${v.text}\n(맥이 본 때: ${ago(v.at!)} — 이 기기에서는 마당이 안 보인다)`;
+  } catch { /* 아래로 */ }
+  return "보이는 창: 알 수 없음(마당은 맥 화면이라 이 기기에서는 안 보이고, 맥이 본 것도 아직 없다)";
+}
+
+function yardText(p: Perches | null, me: YardCat | null): string {
   const boxes = p ? windowBoxes(p) : [];
   if (!boxes.length) return p ? "보이는 창: 없음" : "보이는 창: 알 수 없음";
   const screen = me ? { w: me.w, h: me.h } : { w: Math.max(...boxes.map((b) => b.x1)), h: Math.max(...boxes.map((b) => b.y1)) };
@@ -106,12 +138,19 @@ async function yardLines(): Promise<string> {
     ...shown.map((b) => windowLine1(b, screen, cat, me?.perch ?? null))].join("\n");
 }
 
-/** neko.look 결과 */
-export async function lookAroundText(): Promise<string> {
-  const at = useNekoStore.getState().stage.placement;
-  const lines = [`있는 곳: ${PLACE_NAME[at] ?? "알 수 없음"}`];
+/** neko.look 의 place 칸 → 장소 */
+export const LOOK_PLACES = { room: "sidebar", living: "dock", yard: "screen" } as const satisfies Record<string, NekoPlacement>;
+export type LookPlace = keyof typeof LOOK_PLACES;
+
+/** neko.look 결과. place 를 안 주면(또는 모르는 값이면) 지금 있는 곳 */
+export async function lookAroundText(place?: string): Promise<string> {
+  const here = useNekoStore.getState().stage.placement;
+  const at: NekoPlacement = place && Object.prototype.hasOwnProperty.call(LOOK_PLACES, place) ? LOOK_PLACES[place as LookPlace] : here;
+  const lines = [at === here ? `있는 곳: ${PLACE_NAME[at] ?? "알 수 없음"}` : `본 곳: ${PLACE_NAME[at]}(지금 있는 곳: ${PLACE_NAME[here] ?? "알 수 없음"})`];
+  // 꾸미기 자료(맞추는 설정)를 먼저 읽는다 — 그 자리 화면을 아직 안 열었어도(폰) 가구·조명·선물이 보이게. 이미 읽었으면 그대로
+  await Promise.all([useNekoFurniture.getState().load(), useNekoGifts.getState().load()]).catch(() => {});
   if (at === "screen") {
-    lines.push(await part(yardLines, "보이는 창: 알 수 없음"));
+    lines.push(await part(IS_PHONE ? yardSeen : yardLines, "보이는 창: 알 수 없음"));
   } else {
     lines.push(await part(() => furnitureLines(at), "가구: 알 수 없음"));
     lines.push(await part(windowLine, "창밖: 알 수 없음"));
