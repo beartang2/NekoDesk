@@ -7,7 +7,7 @@ const h = vi.hoisted(() => ({ rows: [] as string[] }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async (cmd: string) => (cmd === "diary_list" ? h.rows : null)) }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}), emit: vi.fn(async () => {}), emitTo: vi.fn(async () => {}) }));
 
-import { DiaryPage, dayLabel, headline, tapeOf, tiltOf, useDiaryPage } from "./DiaryPage";
+import { DiaryPage, bodyOf, dayLabel, headline, plainLine, tapeOf, tiltOf, useDiaryPage } from "./DiaryPage";
 // @ts-expect-error node 타입은 앱 tsconfig 에 없다(글꼴 파일·CSS 를 읽어 본다)
 import { readFileSync } from "node:fs";
 import { appEvents } from "../lib/events";
@@ -33,6 +33,24 @@ describe("날짜와 제목", () => {
     expect(headline({ day: "2026-12-07", title: " 눈 온 날 ", text: "글", at: "" })).toBe("눈 온 날");
     expect(headline({ day: "2026-12-07", title: "", text: "\n첫 줄이야\n둘째 줄", at: "" })).toBe("첫 줄이야");
   });
+
+  it("목록의 한 줄과 쪽 제목에는 마크다운 기호가 안 보인다. 기호만 있는 줄은 건너뛴다", () => {
+    expect(plainLine("## **눈** 온 _날_")).toBe("눈 온 날");
+    expect(plainLine("> - [x] ~~낮잠~~ 두 번, `츄르`")).toBe("낮잠 두 번, 츄르");
+    expect(plainLine("1. [창가](https://example.org/a) 와 ![그림](x.png)")).toBe("창가 와 그림");
+    // 글 속의 별·밑줄은 그대로(기호가 아니다)
+    expect(plainLine("3 * 4 = 12, snake_case, <b>굵게</b>")).toBe("3 * 4 = 12, snake_case, <b>굵게</b>");
+    expect(headline({ day: "2026-12-07", title: "# **눈 온 날**", text: "글", at: "" })).toBe("눈 온 날");
+    expect(headline({ day: "2026-12-07", title: "", text: "---\n\n### 오늘은 *눈*이 왔어\n둘째 줄", at: "" })).toBe("오늘은 눈이 왔어");
+    expect(headline({ day: "2026-12-07", title: "", text: "***", at: "" })).toBe("");
+  });
+
+  it("본문 맨 앞의 마크다운 제목이 쪽 제목과 같으면 한 번만 보인다", () => {
+    expect(bodyOf({ day: "", title: "눈 온 날", text: "# 눈 온 날\n\n창밖을 봤어.", at: "" })).toBe("창밖을 봤어.");
+    expect(bodyOf({ day: "", title: "눈 온 날", text: "## 다른 제목\n글", at: "" })).toBe("## 다른 제목\n글");
+    expect(bodyOf({ day: "", title: "", text: "  # 제목\n글 ", at: "" })).toBe("# 제목\n글");
+    expect(bodyOf({ day: "", title: "눈 온 날", text: "눈 온 날\n글", at: "" })).toBe("눈 온 날\n글");
+  });
 });
 
 describe("일기 페이지", () => {
@@ -44,7 +62,7 @@ describe("일기 페이지", () => {
     fireEvent.click(screen.getByRole("button", { name: /눈 온 날/ }));
     expect(useDiaryPage.getState().day).toBe("2026-12-08");
     expect(screen.getByRole("heading", { name: "눈 온 날" })).toBeTruthy();
-    expect(document.querySelector(".diary__text")!.textContent).toBe("창밖을 한참 봤어.\n\n낮잠은 두 번.");
+    expect([...document.querySelectorAll(".diary__text p")].map((p) => p.textContent)).toEqual(["창밖을 한참 봤어.", "낮잠은 두 번."]);
     expect(at()).toBe("1 / 3");
     act(() => useDiaryPage.setState({ day: null })); // 맥 하위 페이지·폰 한 장의 '뒤로'
     expect(lines()).toHaveLength(3);
@@ -74,13 +92,69 @@ describe("일기 페이지", () => {
     expect(lines()[0]).toBe("일기 12");
   });
 
-  it("글은 글자 그대로 그린다(태그·마크다운이 요소가 되지 않는다). 망가진 쪽은 건너뛴다", async () => {
-    put(page("2026-12-08", "<b>굵게</b>", "<img src=x onerror=alert(1)> **별**"), "{깨진 글", JSON.stringify({ day: "2026-12-07", text: "   " }));
+  const open = async (text: string, title = "") => {
+    put(JSON.stringify({ day: "2026-12-08", title, text, at: "" }));
     render(<DiaryPage />);
-    await waitFor(() => expect(lines()).toEqual(["<b>굵게</b>"]));
+    await waitFor(() => expect(lines()).toHaveLength(1));
     fireEvent.click(document.querySelector(".diary__row")!);
-    expect(document.querySelector(".diary img, .diary b, .diary strong")).toBeNull();
-    expect(document.querySelector(".diary__text")!.textContent).toBe("<img src=x onerror=alert(1)> **별**");
+    return document.querySelector(".diary__text")!;
+  };
+
+  it("일기 글의 마크다운을 그린다 — 기호는 안 보이고 제목·굵게·기울임·목록·인용이 요소가 된다", async () => {
+    const text = await open([
+      "# 눈 온 날", "", "## 아침", "창밖을 **한참** 봤어. *조용했어*. ~~추웠어~~", "둘째 줄", "",
+      "- 낮잠 두 번", "- 츄르 하나", "", "1. 첫째", "2. 둘째", "", "> 눈은 소리가 없다", "", "---", "", "- [x] 창가", "- [ ] 산책", "",
+      "| 때 | 한 일 |", "| --- | --- |", "| 낮 | 낮잠 |",
+    ].join("\n"), "눈 온 날");
+    // 쪽 제목과 같은 맨 앞 제목은 한 번만, 글 안의 제목은 쪽 제목(h3) 아래 h4
+    expect(screen.getAllByRole("heading").map((x) => [x.tagName, x.textContent])).toEqual([["H3", "눈 온 날"], ["H4", "아침"]]);
+    expect(text.querySelector(".diary__h > span")!.textContent).toBe("아침"); // 형광펜 줄을 긋는 칸
+    expect(text.querySelector("strong")!.textContent).toBe("한참");
+    expect(text.querySelector("em")!.textContent).toBe("조용했어");
+    expect(text.querySelector("del")!.textContent).toBe("추웠어");
+    expect(text.querySelector("p")!.textContent).toBe("창밖을 한참 봤어. 조용했어. 추웠어\n둘째 줄"); // 줄바꿈은 살린다(CSS pre-wrap)
+    expect([...text.querySelectorAll("ul:not(.contains-task-list) > li")].map((x) => x.textContent)).toEqual(["낮잠 두 번", "츄르 하나"]);
+    expect([...text.querySelectorAll("ol > li")].map((x) => x.textContent)).toEqual(["첫째", "둘째"]);
+    expect(text.querySelector("blockquote")!.textContent!.trim()).toBe("눈은 소리가 없다");
+    expect(text.querySelector("hr")).toBeTruthy();
+    // 할 일 표시는 누르는 칸이 아니라 글자로
+    expect(text.querySelector("input")).toBeNull();
+    expect([...text.querySelectorAll(".contains-task-list > li")].map((x) => x.textContent)).toEqual(["☑ 창가", "☐ 산책"]);
+    expect(text.querySelectorAll("td")).toHaveLength(2);
+    expect(text.textContent).not.toMatch(/[#*~>|]|- \[|---/);
+  });
+
+  it("링크·그림·HTML 은 그리지 않는다 — 글자로만. 밖으로 나가는 주소가 요소에 안 실린다", async () => {
+    const text = await open("[창가](https://example.org/a) 에서 ![눈 그림](https://example.org/b.png) 을 봤어. https://example.org/c\n\n<img src=x onerror=alert(1)> <b>굵게</b> <script>alert(1)</script>", "<b>굵게</b>");
+    expect(document.querySelector(".diary a, .diary img, .diary b, .diary script, .diary [href], .diary [src]")).toBeNull();
+    expect(screen.getByRole("heading").textContent).toBe("<b>굵게</b>");
+    expect(text.querySelectorAll("p")[0].textContent).toBe("창가 에서 눈 그림 을 봤어. https://example.org/c");
+    expect(text.querySelectorAll("p")[1].textContent).toBe("<img src=x onerror=alert(1)> <b>굵게</b> <script>alert(1)</script>");
+  });
+
+  it("깨진 마크다운도 글이 사라지지 않는다(닫지 않은 굵게·코드 칸·기호만 있는 줄). 망가진 쪽은 건너뛴다", async () => {
+    put(page("2026-12-08", "", "**닫지 않은 굵게\n\n#\n\n> \n\n```\n닫지 않은 코드 칸\n[닫지 않은 링크](https://example.org"), "{깨진 글", JSON.stringify({ day: "2026-12-07", text: "   " }));
+    render(<DiaryPage />);
+    await waitFor(() => expect(lines()).toEqual(["닫지 않은 굵게"]));
+    fireEvent.click(document.querySelector(".diary__row")!);
+    const text = document.querySelector(".diary__text")!;
+    expect(text.textContent).toContain("**닫지 않은 굵게");
+    expect(text.querySelector("pre")!.textContent).toContain("닫지 않은 코드 칸\n[닫지 않은 링크](https://example.org");
+    expect(document.querySelector(".diary a, .diary img")).toBeNull();
+  });
+
+  it("줄 맞춤: 글의 모든 덩이는 여백이 0 이거나 줄 하나(--rule)다 — 글씨 크기가 달라도 줄 높이는 종이 줄 그대로", () => {
+    const css = readFileSync("src/neko/DiaryPage.css", "utf8");
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /\.diary__(text|h|title)\b/.test(m[1]));
+    const decl = (name: string) => rules.flatMap((m) => [...m[2].matchAll(new RegExp(`(?:^|;|\\s)${name}:\\s*([^;]+)`, "g"))].map((d) => d[1].trim()));
+    // 세로 여백·높이는 0 아니면 var(--rule) 뿐
+    expect(new Set([...decl("margin"), ...decl("margin-top"), ...decl("margin-bottom")])).toEqual(new Set(["0", "var(--rule)"]));
+    expect(new Set(decl("height"))).toEqual(new Set(["var(--rule)"]));
+    expect(new Set(decl("line-height"))).toEqual(new Set(["var(--rule)"]));
+    // 위아래 안쪽 여백·테두리를 주는 덩이가 없다(인용은 왼쪽만, 코드·표는 0)
+    expect(decl("padding").every((v) => /^0(\s|$)/.test(v))).toBe(true);
+    expect(decl("padding-top").concat(decl("padding-bottom"), decl("border-top"), decl("border-bottom"))).toEqual([]);
+    expect(css).toMatch(/\.diary__text :where\(p, ul, ol, blockquote, pre, hr, table\) \{ margin: 0; \}/);
   });
 
   it("읽는 쪽은 일기장 종이다. 낙서가 있는 날은 낙서를 그리고(네코 그림체 — 선물과 같은 그리기), 없는 날은 발자국 도장이 그 자리를 채운다", async () => {

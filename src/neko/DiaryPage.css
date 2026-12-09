@@ -139,24 +139,57 @@
 .diary__paper[data-tilt="b"] .diary__doodle { rotate: -3deg; }
 .diary__paper--doodle::after { content: none; }
 
-/* 제목은 한 줄 높이에 맞춰 줄 위에, 밑에 형광펜처럼 테이프 색 한 줄 */
-.diary__title {
-  display: inline;
+/* 제목은 한 줄 높이에 맞춰 줄 위에, 밑에 형광펜처럼 테이프 색 한 줄. 글 안의 제목(.diary__h)도 같은 줄을 긋는다 */
+.diary__title, .diary__h {
   margin: 0;
   font-size: 21px;
   font-weight: 400; /* 손글씨 글꼴은 굵기가 하나다 — 크기와 형광펜 줄로 제목을 가른다 */
   line-height: var(--rule);
   color: var(--ink);
+}
+.diary__title, .diary__h > span {
   background: linear-gradient(to top, color-mix(in oklab, var(--tape, var(--accent)) 30%, transparent) 0 38%, transparent 38%);
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
+.diary__title { display: inline; }
 .diary__title + .diary__text { margin-top: 0; }
 .diary__title::after { content: ""; display: block; }
-.diary__text { margin: 0; font-size: 18px; line-height: var(--rule); white-space: pre-wrap; color: var(--ink); }
+.diary__text { margin: 0; font-size: 18px; line-height: var(--rule); color: var(--ink); }
+/* 글의 마크다운: 모든 덩이는 줄 높이(--rule)의 배수만 차지한다 — 여백도 줄 하나씩이라 글이 계속 종이 줄 위에 앉는다.
+   글씨 크기가 달라도 줄 높이는 그대로다. 덩이 사이는 빈 줄 하나, 제목 바로 아래는 붙인다 */
+/* :where — 아래 여백 규칙들이 이긴다 */
+.diary__text :where(p, ul, ol, blockquote, pre, hr, table) { margin: 0; }
+.diary__text > * + *, .diary__text :is(li, blockquote) > * + * { margin-top: var(--rule); }
+.diary__text .diary__h + * { margin-top: 0; }
+.diary__h { font-size: 20px; }
+/* 문단 안의 줄바꿈은 일기 그대로 살린다(마크다운은 한 줄로 잇는다) */
+.diary__text :is(p, .diary__h) { white-space: pre-wrap; }
+.diary__text :is(ul, ol) { padding-left: 1.3em; }
+.diary__text li::marker { color: color-mix(in oklab, var(--ink) 62%, transparent); }
+.diary__text .contains-task-list { padding-left: 0; list-style: none; }
+/* 인용: 왼쪽에 테이프 색 줄 하나 */
+.diary__text blockquote {
+  padding-left: 12px;
+  color: color-mix(in oklab, var(--ink) 80%, transparent);
+  box-shadow: inset 2px 0 0 color-mix(in oklab, var(--tape, var(--accent)) 62%, transparent);
+}
+/* 가름줄은 줄 하나 자리에 짧은 선으로 */
+.diary__text hr {
+  height: var(--rule);
+  border: 0;
+  background: linear-gradient(color-mix(in oklab, var(--ink) 34%, transparent) 0 0) center / 36% 1px no-repeat;
+}
+.diary__text hr, .diary__text hr + * { margin-top: 0; }
+/* 코드도 손글씨 그대로(일기에 코드 칸은 없다) — 줄을 바꾸고 가로로 안 넘친다 */
+.diary__text :is(code, pre) { font: inherit; white-space: pre-wrap; background: none; padding: 0; border: 0; }
+/* 표는 줄마다 글 한 줄로(칸을 그리면 종이 줄과 어긋나고 가로로 넘친다) */
+.diary__text :is(table, thead, tbody, tr) { display: block; }
+.diary__text :is(th, td) { display: inline; padding: 0 0.8em 0 0; font-weight: inherit; text-align: start; vertical-align: baseline; border: 0; }
 html.phone .diary__row { min-height: 52px; background: var(--bg-surface); box-shadow: var(--shadow-card); }
 html.phone .diary__line { font-size: 15px; }
 html.phone .diary__paper { --rule: 30px; }
 html.phone .diary__text { font-size: 19px; }
 html.phone .diary__title { font-size: 22px; }
+html.phone .diary__h { font-size: 21px; }
 @media (prefers-reduced-motion: reduce) { .diary__paper { rotate: none; } }
