@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import {
   File,
   FileArchive,
@@ -8,6 +8,7 @@ import {
   FileSpreadsheet,
   FileText,
   FileVideo,
+  Loader2,
   Presentation,
   X,
   type LucideIcon,
@@ -65,8 +66,11 @@ function isImage(f: AttachedFile): boolean {
   return !!f.dataUrl || f.type.startsWith("image/");
 }
 
+/** 입력창 칩(hooks/useAttach): reading 이 있으면 아직 읽는 중 — true 는 얼마나 읽었는지 모름, 숫자는 0–1(PDF 쪽) */
+export type ChipFile = AttachedFile & { reading?: true | number };
+
 interface Props {
-  files: AttachedFile[];
+  files: ChipFile[];
   /** 주면 카드마다 지우기 버튼이 붙는다(입력창에서만). */
   onRemove?: (index: number) => void;
   /** 입력창은 더 작게. 말풍선에서는 그림이 커도 된다. */
@@ -82,7 +86,18 @@ export function Attachments({ files, onRemove, compact = false }: Props) {
         const Icon = iconFor(f.name, f.type);
         const size = formatBytes(f.size);
         const ext = extensionOf(f.name);
-        return isImage(f) && f.dataUrl ? (
+        return f.reading !== undefined ? (
+          // 읽는 중: 아이콘 자리가 돌고, 쪽 수를 아는 PDF 는 읽은 만큼 막대가 찬다. ✕ 는 늘 보인다(취소)
+          <div key={i} className="att att--file att--reading" title={f.name} aria-busy="true">
+            <span className="att__icon"><Loader2 size={compact ? 13 : 15} strokeWidth={1.75} className="att__spin" /></span>
+            <span className="att__meta">
+              <span className="att__name">{f.name}</span>
+              <span className="att__sub">읽는 중</span>
+            </span>
+            {typeof f.reading === "number" && <span className="att__bar" style={{ "--p": `${Math.round(f.reading * 100)}%` } as CSSProperties} />}
+            {onRemove && <RemoveButton onClick={() => onRemove(i)} />}
+          </div>
+        ) : isImage(f) && f.dataUrl ? (
           <figure key={i} className="att att--image" title={f.name} onClick={() => openViewer({ name: f.name, dataUrl: f.dataUrl })}>
             <img className="att__preview" src={f.dataUrl} alt={f.name} />
             {onRemove && <RemoveButton onClick={() => onRemove(i)} />}

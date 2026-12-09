@@ -63,9 +63,9 @@ mod kit {
     }
 }
 
-/// 쪽마다 글, 쪽 수, 목차. 암호가 걸렸거나 PDF 가 아니면 사용자에게 보일 까닭
+/// 쪽마다 글, 쪽 수, 목차. 암호가 걸렸거나 PDF 가 아니면 사용자에게 보일 까닭. `on_page(읽은 쪽, 전체 쪽)` — 붙이는 칩의 진행 막대
 #[cfg(any(target_os = "macos", target_os = "ios"))]
-pub fn read(bytes: &[u8]) -> Result<Read, String> {
+pub fn read(bytes: &[u8], on_page: &mut dyn FnMut(u32, u32)) -> Result<Read, String> {
     use objc2::msg_send;
     use objc2::rc::autoreleasepool;
     use objc2::runtime::AnyObject;
@@ -77,6 +77,7 @@ pub fn read(bytes: &[u8]) -> Result<Read, String> {
             let page: *mut AnyObject = msg_send![doc, pageAtIndex: i];
             let s: *mut AnyObject = if page.is_null() { std::ptr::null_mut() } else { msg_send![page, string] };
             pages.push(kit::string(s));
+            on_page(i as u32 + 1, n as u32);
         }
         let mut outline = Vec::new();
         let root: *mut AnyObject = msg_send![doc, outlineRoot];
@@ -161,7 +162,7 @@ pub fn subset_fit(bytes: &[u8], from: u32, to: u32, max: usize) -> Result<(u32, 
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
-pub fn read(_bytes: &[u8]) -> Result<Read, String> {
+pub fn read(_bytes: &[u8], _on_page: &mut dyn FnMut(u32, u32)) -> Result<Read, String> {
     Err("이 기기에서 PDF 를 읽을 수 없어.".into())
 }
 

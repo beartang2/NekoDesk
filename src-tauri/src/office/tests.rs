@@ -201,7 +201,7 @@ fn big_pdf_is_split_into_page_chunks() {
     // 쪽 범위: 끝은 문서 끝으로 줄이고, 떼어 낸 PDF 는 그 쪽들만 든다
     let (a, b, part) = pdf::subset_fit(&pdf, 3, 99, usize::MAX).unwrap();
     assert_eq!((a, b), (3, 10));
-    let r = pdf::read(&part).unwrap();
+    let r = pdf::read(&part, &mut |_, _| {}).unwrap();
     assert_eq!(r.count, 8);
     assert!(r.pages[0].contains("Page 3") && r.pages[7].contains("Page 10"));
     // 바이트 상한: 넘으면 뒤쪽을 반씩 줄여 맞춘다
@@ -211,7 +211,7 @@ fn big_pdf_is_split_into_page_chunks() {
     let (a, b, fit) = pdf::subset_fit(&pdf, 1, 10, max).unwrap();
     assert!(a == 1 && b < 10 && b >= 2, "{a}-{b}");
     assert!(fit.len() <= max);
-    assert_eq!(pdf::read(&fit).unwrap().count, b);
+    assert_eq!(pdf::read(&fit, &mut |_, _| {}).unwrap().count, b);
     // 한 쪽도 안 들어가면·범위가 문서 밖이면 까닭
     assert!(pdf::subset_fit(&pdf, 1, 10, 10).unwrap_err().contains("너무 커"));
     assert!(pdf::subset_fit(&pdf, 11, 12, usize::MAX).unwrap_err().contains("1–10쪽"));

@@ -22,15 +22,26 @@ pub struct Attached {
 }
 
 /// 첨부한 문서를 보관하고 글로 바꾼다. 몸통은 파일 바이트, 이름은 x-name 헤더(encodeURIComponent).
-/// 못 읽으면(암호·깨짐·큼) 사용자에게 보일 한 줄로 실패한다 — 그땐 보관하지 않는다
+/// 못 읽으면(암호·깨짐·큼) 사용자에게 보일 한 줄로 실패한다 — 그땐 보관하지 않는다.
+/// x-job 헤더가 있으면 PDF 쪽을 읽는 동안 "doc-attach-progress" { job, done, total } 를 1% 마다 보낸다(입력창 칩의 진행 막대)
 #[tauri::command(async)]
 pub fn doc_attach(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<Attached, AppError> {
+    use tauri::Emitter;
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err(AppError::msg("파일 내용이 안 왔어."));
     };
     let name = request.headers().get("x-name").and_then(|v| v.to_str().ok()).map(percent_decode).unwrap_or_default();
+    let job = request.headers().get("x-job").and_then(|v| v.to_str().ok()).map(str::to_owned);
     let kind = Kind::of(&name).ok_or("읽을 수 있는 문서 형식이 아니야(PDF·워드·엑셀·파워포인트·한글).")?;
-    let x = super::extract(kind, bytes).map_err(|e| {
+    let mut sent = 0;
+    let mut progress = |done: u32, total: u32| {
+        let pct = done * 100 / total.max(1);
+        if let (Some(job), true) = (&job, pct > sent) {
+            sent = pct;
+            let _ = app.emit("doc-attach-progress", serde_json::json!({ "job": job, "done": done, "total": total }));
+        }
+    };
+    let x = super::extract_with(kind, bytes, &mut progress).map_err(|e| {
         log::warn!("문서 읽기 실패({}): {e}", kind.ext());
         AppError::msg(e)
     })?;
