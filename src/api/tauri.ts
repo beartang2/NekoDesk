@@ -252,7 +252,7 @@ export async function migrateLegacySecrets() {
   localStorage.removeItem(LEGACY);
 }
 
-/** 임시 보관함에 둔 파일·폴더. path 는 앱 보관함에서 끌어낼 때(startDrag) 쓴다. 최근 것부터 온다(마당 네코가 앞 3개를 문다) */
+/** 임시 보관함·마당 네코 입에 둔 파일·폴더. path 는 끌어낼 때(startDrag) 쓴다. 최근 것부터 온다 */
 export interface ShelfItem {
   name: string;
   path: string;
@@ -261,6 +261,7 @@ export interface ShelfItem {
   dir: boolean;
 }
 
+/** 임시 보관함(앱 패널) — 직접 넣은 것만. 끌어내도 남고 지우기로만 지운다. 마당 네코 입과 따로다(docs/neko-screen-mode.md §7) */
 export const shelfApi = {
   list: () => invoke<ShelfItem[]>("shelf_list"),
   /** 바이트는 JSON 이 아니라 그대로 보낸다. 헤더엔 ASCII 만 실려 이름은 인코딩한다. */
@@ -269,7 +270,14 @@ export const shelfApi = {
       headers: { "x-name": encodeURIComponent(file.name) },
     }),
   remove: (name: string) => invoke<void>("shelf_remove", { name }),
-  /** 보관함 안 파일·폴더의 macOS 아이콘(64px PNG data URL) */
+  /** 놓은 것 중 마당 네코 입에서 끌어 온 것을 Rust 가 입에서 바로 옮긴다(폴더도). 파일은 크기, 폴더는 null. 옮긴 이름들 */
+  fromMouth: (items: { name: string; size: number | null }[]) => invoke<string[]>("shelf_from_mouth", { items }),
+};
+
+/** 마당 네코 입(§7) — 네코에게 놓은 것만 문다. 넣기(놓기)·꺼내기(아치)는 Rust 가 하고 바뀌면 mouth-changed */
+export const mouthApi = {
+  list: () => invoke<ShelfItem[]>("mouth_list"),
+  /** 입 안 파일·폴더의 macOS 아이콘(64px PNG data URL) */
   icon: (path: string) => invoke<string>("file_icon", { path }),
 };
 
@@ -291,8 +299,14 @@ export const docApi = {
   has: (hash: string) => invoke<boolean>("doc_has", { hash }),
   /** 기기 훑어보기로 연다(맥 qlmanage 창, 폰 QLPreviewController — 공유·저장은 그 창 단추). 한글(HWPX)·원본 없음은 실패 */
   preview: (hash: string, name: string) => invoke<void>("doc_preview", { hash, name }),
-  /** Claude 문서 블록용 원본 base64(최근 몇 개는 메모리에). 20MB 넘거나 없으면 실패 — 글로 보낸다 */
+  /** Claude 문서 블록용 원본 base64(최근 몇 개는 메모리에). 20MB 넘거나 없으면 실패 — 쪽 묶음(pdfPages)이나 글로 보낸다 */
   base64: (hash: string) => invoke<string>("doc_base64", { hash }),
+  /**
+   * 큰 PDF 의 from–to 쪽을 떼어 낸 새 PDF(기기 PDFKit). 묶음이 8MB 를 넘으면 뒤쪽을 줄여 맞추고 실제 범위를 준다. data 를 원할 때만 base64 가 온다
+   * (범위만 보는 doc.read 는 안 받고, 전송 계층이 실을 때 받는다 — 만든 것은 Rust 가 메모리에 둔다). 범위가 문서 밖이거나 한 쪽도 크면 실패
+   */
+  pdfPages: (hash: string, from: number, to: number, data = false) =>
+    invoke<{ from: number; to: number; data?: string }>("doc_pdf_pages", { hash, from, to, data }),
   /** 맥: 원본 경로(카드 끌어내기) */
   path: (hash: string) => invoke<string>("doc_path", { hash }),
   /** 맥: ~/Downloads 에 복사하고 경로를 돌려준다 */

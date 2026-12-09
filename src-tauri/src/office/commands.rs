@@ -29,7 +29,7 @@ pub fn doc_attach(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Re
         return Err(AppError::msg("파일 내용이 안 왔어."));
     };
     let name = request.headers().get("x-name").and_then(|v| v.to_str().ok()).map(percent_decode).unwrap_or_default();
-    let kind = Kind::of(&name).ok_or("읽을 수 있는 문서 형식이 아니야(PDF·워드·엑셀·파워포인트·한글 HWPX).")?;
+    let kind = Kind::of(&name).ok_or("읽을 수 있는 문서 형식이 아니야(PDF·워드·엑셀·파워포인트·한글).")?;
     let x = super::extract(kind, bytes).map_err(|e| {
         log::warn!("문서 읽기 실패({}): {e}", kind.ext());
         AppError::msg(e)
@@ -52,16 +52,29 @@ pub fn doc_has(app: tauri::AppHandle, hash: String) -> Result<bool, AppError> {
     Ok(store::find(&store::dir(&app)?, &hash).is_some())
 }
 
-/// Claude 문서 블록에 그대로 실을 원본(base64, 줄바꿈 없음). 이보다 크면 실패 — 부르는 쪽이 글로 보낸다.
-/// 매 요청(도구 고리마다) 다시 실리므로 최근 것 몇 개를 메모리에 둔다
+/// Claude 문서 블록에 그대로 실을 원본(base64, 줄바꿈 없음). 이보다 크면 실패 — 부르는 쪽이 쪽 묶음(doc_pdf_pages)이나 글로 보낸다.
+/// 매 요청(도구 고리마다) 다시 실리므로 최근 것 몇 개를 메모리에 둔다(쪽 묶음도 같은 곳 — 열쇠가 "해시:from-to")
 pub const BLOCK_MAX_BYTES: u64 = 20 << 20;
-const B64_KEEP: usize = 3;
+const B64_KEEP: usize = 4;
 static B64: Mutex<Vec<(String, Arc<String>)>> = Mutex::new(Vec::new());
+
+fn b64_hit(key: &str) -> Option<Arc<String>> {
+    B64.lock().ok().and_then(|c| c.iter().find(|(h, _)| h == key).map(|(_, v)| v.clone()))
+}
+
+fn b64_keep(key: String, v: Arc<String>) {
+    if let Ok(mut c) = B64.lock() {
+        c.retain(|(h, _)| *h != key);
+        c.push((key, v));
+        let over = c.len().saturating_sub(B64_KEEP);
+        c.drain(..over);
+    }
+}
 
 #[tauri::command(async)]
 pub fn doc_base64(app: tauri::AppHandle, hash: String) -> Result<Arc<String>, AppError> {
     use base64::Engine;
-    if let Some(hit) = B64.lock().ok().and_then(|c| c.iter().find(|(h, _)| *h == hash).map(|(_, v)| v.clone())) {
+    if let Some(hit) = b64_hit(&hash) {
         return Ok(hit);
     }
     let (path, _) = store::find(&store::dir(&app)?, &hash).ok_or_else(|| AppError::msg("이 기기에는 그 문서가 없어."))?;
@@ -69,20 +82,59 @@ pub fn doc_base64(app: tauri::AppHandle, hash: String) -> Result<Arc<String>, Ap
         return Err(AppError::msg("문서가 커서 그대로는 못 보내(글로 보낸다)."));
     }
     let b64 = Arc::new(base64::engine::general_purpose::STANDARD.encode(std::fs::read(&path)?));
-    if let Ok(mut c) = B64.lock() {
-        c.retain(|(h, _)| *h != hash);
-        c.push((hash, b64.clone()));
-        let over = c.len().saturating_sub(B64_KEEP);
-        c.drain(..over);
-    }
+    b64_keep(hash, b64.clone());
     Ok(b64)
 }
 
-/// 기기 훑어보기로 연다(맥 qlmanage, 폰 QLPreviewController). 한글(HWPX)은 훑어보기가 못 열어 실패한다 — 화면이 글 보기로 연다
+/// 큰 PDF 를 Claude 에 보낼 쪽 묶음 하나의 원본 바이트 상한(base64 로 약 10.7MB). 요청 32MB 안에 묶음 둘에 대화가 들어가게
+pub const CHUNK_MAX_BYTES: usize = 8 << 20;
+
+#[derive(Serialize)]
+pub struct PdfChunk {
+    pub from: u32,
+    pub to: u32,
+    /// 묶음 PDF 의 base64(data 를 원할 때만 — 쪽 범위만 볼 때는 안 싣고 메모리에만 둔다)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<Arc<String>>,
+}
+
+/// 큰 PDF 의 `from`–`to` 쪽을 떼어 새 PDF 로(기기 PDFKit). 묶음이 CHUNK_MAX_BYTES 를 넘으면 뒤쪽을 줄여 맞추고, 실제 범위를 돌려준다.
+/// 문서 읽기 도구가 범위를 정할 때(data false)와 전송 계층이 실을 때(data true) 두 번 부르므로 만든 것을 메모리에 둔다
+#[tauri::command(async)]
+pub fn doc_pdf_pages(app: tauri::AppHandle, hash: String, from: u32, to: u32, data: bool) -> Result<PdfChunk, AppError> {
+    use base64::Engine;
+    let asked = format!("{hash}:{from}-{to}");
+    let hit = B64.lock().ok().and_then(|c| {
+        c.iter().find(|(k, _)| *k == asked).and_then(|(_, v)| {
+            // 열쇠 옆에 실제 범위를 적어 둔다: "해시:from-to" 에 담긴 값은 "from-to\n" + base64
+            let (range, _) = v.split_once('\n')?;
+            let (a, b) = range.split_once('-')?;
+            Some((a.parse::<u32>().ok()?, b.parse::<u32>().ok()?, v.clone()))
+        })
+    });
+    let (from, to, packed) = match hit {
+        Some(h) => h,
+        None => {
+            let (path, kind) = store::find(&store::dir(&app)?, &hash).ok_or_else(|| AppError::msg("이 기기에는 그 문서가 없어."))?;
+            if kind != Kind::Pdf {
+                return Err(AppError::msg("PDF 가 아니야."));
+            }
+            let (a, b, pdf) = super::pdf::subset_fit(&std::fs::read(&path)?, from, to, CHUNK_MAX_BYTES).map_err(AppError::msg)?;
+            let packed = Arc::new(format!("{a}-{b}\n{}", base64::engine::general_purpose::STANDARD.encode(pdf)));
+            b64_keep(asked, packed.clone());
+            b64_keep(format!("{hash}:{a}-{b}"), packed.clone());
+            (a, b, packed)
+        }
+    };
+    let data = data.then(|| Arc::new(packed.split_once('\n').map_or("", |(_, d)| d).to_string()));
+    Ok(PdfChunk { from, to, data })
+}
+
+/// 기기 훑어보기로 연다(맥 qlmanage, 폰 QLPreviewController). 한글(HWPX·HWP)은 훑어보기가 못 열어 실패한다 — 화면이 글 보기로 연다
 #[tauri::command(async)]
 pub fn doc_preview(window: tauri::WebviewWindow, app: tauri::AppHandle, hash: String, name: String) -> Result<(), AppError> {
     let (src, kind) = store::find(&store::dir(&app)?, &hash).ok_or_else(|| AppError::msg("이 기기에는 그 문서가 없어."))?;
-    if kind == Kind::Hwpx {
+    if matches!(kind, Kind::Hwpx | Kind::Hwp) {
         return Err(AppError::msg("한글 문서는 미리보기로 못 열어."));
     }
     let path = super::preview::named_copy(&src, &name, kind.ext())?;

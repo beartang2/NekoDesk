@@ -115,7 +115,7 @@ fn broken_and_oversized_files_say_why() {
     assert!(extract(Kind::Hwpx, &zip_of(&[("mimetype", "x")])).unwrap_err().contains("한글"));
     assert!(extract(Kind::Pptx, &vec![0u8; (20 << 20) + 1]).unwrap_err().contains("20MB"));
     assert_eq!(Kind::of("보고서.DOCX"), Some(Kind::Docx));
-    assert_eq!(Kind::of("a.hwp"), None);
+    assert_eq!(Kind::of("a.doc"), None);
 }
 
 #[test]
@@ -146,4 +146,182 @@ fn zip_bombs_are_counted_not_trusted() {
     assert!(unpacked_ok(&bomb).is_none());
     assert!(extract(Kind::Docx, &bomb).is_err());
     assert!(unpacked_ok(&zip_of(&[("a.xml", "x")])).is_some());
+}
+
+/// 시험용 PDF(쪽마다 "Page n" 한 줄, 목차 둘). 크기를 키우려면 pad 바이트만큼 쪽마다 주석 줄을 넣는다
+fn tiny_pdf(n: usize, pad: usize) -> Vec<u8> {
+    let mut objs: Vec<String> = Vec::new();
+    let page = |k: usize| 5 + 2 * k; // 쪽 k(0부터)의 객체 번호
+    let kids = (0..n).map(|k| format!("{} 0 R", page(k))).collect::<Vec<_>>().join(" ");
+    objs.push("<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R >>".into());
+    objs.push(format!("<< /Type /Pages /Kids [{kids}] /Count {n} >>"));
+    objs.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into());
+    let (a, b) = (5 + 2 * n, 6 + 2 * n);
+    objs.push(format!("<< /Type /Outlines /First {a} 0 R /Last {b} 0 R /Count 2 >>"));
+    for k in 0..n {
+        objs.push(format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 3 0 R >> >> /Contents {} 0 R >>", page(k) + 1));
+        let body = format!("% {}\nBT /F1 12 Tf 20 100 Td (Page {}) Tj ET", "x".repeat(pad), k + 1);
+        objs.push(format!("<< /Length {} >>\nstream\n{body}\nendstream", body.len()));
+    }
+    objs.push(format!("<< /Title (Intro) /Parent 4 0 R /Next {b} 0 R /Dest [{} 0 R /Fit] >>", page(0)));
+    objs.push(format!("<< /Title (Chapter Two) /Parent 4 0 R /Prev {a} 0 R /Dest [{} 0 R /Fit] >>", page(n.min(3) - 1)));
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut at = Vec::new();
+    for (i, o) in objs.iter().enumerate() {
+        at.push(out.len());
+        out.extend(format!("{} 0 obj\n{o}\nendobj\n", i + 1).bytes());
+    }
+    let xref = out.len();
+    out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).bytes());
+    for p in at {
+        out.extend(format!("{p:010} 00000 n \n").bytes());
+    }
+    out.extend(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1).bytes());
+    out
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[test]
+fn pdf_pages_and_outline() {
+    let x = extract(Kind::Pdf, &tiny_pdf(4, 0)).unwrap();
+    assert_eq!(x.parts, 4);
+    assert!(x.text.starts_with("## 목차\n- Intro (쪽 1)\n- Chapter Two (쪽 3)\n\n## 쪽 1\nPage 1"), "{}", x.text);
+    assert!(x.text.contains("## 쪽 4\nPage 4"));
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[test]
+fn big_pdf_is_split_into_page_chunks() {
+    // 예전 상한(32MB)을 넘어도 크기로는 안 막는다 — 깨진 것으로만 거절
+    let e = extract(Kind::Pdf, &vec![0u8; 33 << 20]).unwrap_err();
+    assert!(!e.contains("너무 커"), "{e}");
+    assert!(extract(Kind::Pdf, &vec![0u8; PDF_MAX_BYTES + 1]).unwrap_err().contains("너무 커"));
+
+    let pdf = tiny_pdf(10, 4000);
+    // 쪽 범위: 끝은 문서 끝으로 줄이고, 떼어 낸 PDF 는 그 쪽들만 든다
+    let (a, b, part) = pdf::subset_fit(&pdf, 3, 99, usize::MAX).unwrap();
+    assert_eq!((a, b), (3, 10));
+    let r = pdf::read(&part).unwrap();
+    assert_eq!(r.count, 8);
+    assert!(r.pages[0].contains("Page 3") && r.pages[7].contains("Page 10"));
+    // 바이트 상한: 넘으면 뒤쪽을 반씩 줄여 맞춘다
+    let (_, _, one) = pdf::subset_fit(&pdf, 1, 1, usize::MAX).unwrap();
+    let (_, _, all) = pdf::subset_fit(&pdf, 1, 10, usize::MAX).unwrap();
+    let max = one.len() + (all.len() - one.len()) / 3;
+    let (a, b, fit) = pdf::subset_fit(&pdf, 1, 10, max).unwrap();
+    assert!(a == 1 && b < 10 && b >= 2, "{a}-{b}");
+    assert!(fit.len() <= max);
+    assert_eq!(pdf::read(&fit).unwrap().count, b);
+    // 한 쪽도 안 들어가면·범위가 문서 밖이면 까닭
+    assert!(pdf::subset_fit(&pdf, 1, 10, 10).unwrap_err().contains("너무 커"));
+    assert!(pdf::subset_fit(&pdf, 11, 12, usize::MAX).unwrap_err().contains("1–10쪽"));
+}
+
+/// 시험용 HWP 5.0(메모리에서 만든 OLE 복합 파일). props: 0 압축, 1 암호, 2 배포용
+fn hwp_of(props: u32, section: &[u8]) -> Vec<u8> {
+    use flate2::write::DeflateEncoder;
+    let mut cf = cfb::CompoundFile::create(Cursor::new(Vec::new())).unwrap();
+    let mut head = vec![0u8; 256];
+    head[..17].copy_from_slice(b"HWP Document File");
+    head[32..36].copy_from_slice(&0x0500_0300u32.to_le_bytes());
+    head[36..40].copy_from_slice(&props.to_le_bytes());
+    cf.create_stream("/FileHeader").unwrap().write_all(&head).unwrap();
+    cf.create_storage("/BodyText").unwrap();
+    let body = if props & 1 != 0 {
+        let mut z = DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+        z.write_all(section).unwrap();
+        z.finish().unwrap()
+    } else {
+        section.to_vec()
+    };
+    cf.create_stream("/BodyText/Section0").unwrap().write_all(&body).unwrap();
+    cf.flush().unwrap();
+    cf.into_inner().into_inner()
+}
+
+/// 레코드 하나(태그·깊이·크기 머리 + 몸통)
+fn rec(tag: u32, level: u32, data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    if data.len() >= 0xfff {
+        out.extend((tag | level << 10 | 0xfff << 20).to_le_bytes());
+        out.extend((data.len() as u32).to_le_bytes());
+    } else {
+        out.extend((tag | level << 10 | (data.len() as u32) << 20).to_le_bytes());
+    }
+    out.extend(data);
+    out
+}
+
+fn utf16(s: &str) -> Vec<u8> {
+    s.encode_utf16().flat_map(u16::to_le_bytes).collect()
+}
+
+fn para(level: u32, text: &[u8]) -> Vec<u8> {
+    [rec(0x42, level, &[0; 22]), rec(0x43, level + 1, text)].concat()
+}
+
+#[test]
+fn hwp_paragraphs_tables_equations_and_skipped_headers() {
+    // 문단: 글 + 탭(여덟 칸 컨트롤) + 표 자리(여덟 칸 확장 컨트롤) + 문단 끝
+    let mut first = utf16("안녕");
+    first.extend([9u8, 0].repeat(8));
+    first.extend(utf16("한글"));
+    first.extend([11u8, 0].repeat(8));
+    first.extend([13u8, 0]);
+    let ctrl = |id: &[u8; 4], level| rec(0x47, level, &[id[3], id[2], id[1], id[0], 0, 0, 0, 0]);
+    // 표 2×2: TABLE(줄 2, 칸 2, 간격·여백, 줄마다 칸 2)
+    let mut table = vec![0u8; 4];
+    table.extend(2u16.to_le_bytes());
+    table.extend(2u16.to_le_bytes());
+    table.extend([0u8; 10]);
+    table.extend(2u16.to_le_bytes());
+    table.extend(2u16.to_le_bytes());
+    let cell = |text: &str| [rec(0x48, 2, &[0; 34]), para(2, &utf16(text))].concat();
+    // 수식: 속성(4) + 글자 수(2) + 스크립트
+    let script = "x^2 over 2";
+    let mut eq = vec![0u8; 4];
+    eq.extend((script.chars().count() as u16).to_le_bytes());
+    eq.extend(utf16(script));
+    let section = [
+        para(0, &first),
+        ctrl(b"tbl ", 1),
+        rec(0x4d, 2, &table),
+        cell("이름"),
+        cell("값|1"),
+        cell("가"),
+        cell("3"),
+        para(0, &utf16("다음 문단")),
+        ctrl(b"eqed", 1),
+        rec(0x58, 2, &eq),
+        // 머리말 안의 글은 뺀다
+        ctrl(b"head", 1),
+        rec(0x48, 2, &[0; 8]),
+        para(2, &utf16("머리말 글")),
+        para(0, &utf16("끝")),
+    ]
+    .concat();
+    for props in [0, 1] {
+        let x = extract(Kind::Hwp, &hwp_of(props, &section)).unwrap();
+        assert_eq!(x.text, "안녕\t한글\n\n| 이름 | 값\\|1 |\n| --- | --- |\n| 가 | 3 |\n\n다음 문단 [수식: x^2 over 2]\n\n끝", "props {props}");
+        assert_eq!(x.parts, 1);
+    }
+}
+
+#[test]
+fn hwp_locked_old_or_broken_is_explained() {
+    let body = para(0, &utf16("비밀"));
+    assert!(extract(Kind::Hwp, &hwp_of(0b101, &body)).unwrap_err().contains("배포용"));
+    assert!(extract(Kind::Hwp, &hwp_of(0b11, &body)).unwrap_err().contains("암호"));
+    assert!(extract(Kind::Hwp, b"not an ole file").unwrap_err().contains("HWP"));
+    let mut old = hwp_of(1, &body);
+    // 판 머리를 3.0 으로 — 복합 파일 안의 FileHeader 를 바꾸기보다 새로 만든다
+    let mut cf = cfb::CompoundFile::open(Cursor::new(&mut old)).unwrap();
+    let mut head = vec![0u8; 256];
+    head[..17].copy_from_slice(b"HWP Document File");
+    head[32..36].copy_from_slice(&0x0300_0000u32.to_le_bytes());
+    cf.create_stream("/FileHeader").unwrap().write_all(&head).unwrap();
+    cf.flush().unwrap();
+    drop(cf);
+    assert!(extract(Kind::Hwp, &old).unwrap_err().contains("옛"));
+    assert_eq!(Kind::of("계획서.HWP"), Some(Kind::Hwp));
 }

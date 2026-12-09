@@ -105,7 +105,8 @@ export async function docMake(p: DocMakeParams): Promise<DocMakeResult> {
     return { name, ref };
   });
   const notes: string[] = [];
-  if (sources.some((s) => s.ref.kind === "hwpx")) notes.push("한글(HWPX) 형식으로는 못 만들어서 Word 로 만들었어. 서식 일부는 빠졌어.");
+  const hangul = (k: DocKind) => k === "hwpx" || k === "hwp";
+  if (sources.some((s) => hangul(s.ref.kind))) notes.push("한글 형식으로는 못 만들어서 Word 로 만들었어. 서식 일부는 빠졌어.");
 
   await claudeFilesApi.cleanup().catch(() => 0);
   const uploaded: string[] = [];
@@ -113,9 +114,9 @@ export async function docMake(p: DocMakeParams): Promise<DocMakeResult> {
   let inTok = 0, outTok = 0;
   const usage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
   try {
-    for (const s of sources) uploaded.push(await claudeFilesApi.upload(s.ref.hash, s.name, s.ref.kind === "hwpx"));
+    for (const s of sources) uploaded.push(await claudeFilesApi.upload(s.ref.hash, s.name, hangul(s.ref.kind)));
     const skills: Anthropic.SkillParams[] = [{ type: "anthropic", skill_id: p.format, version: "latest" }];
-    const asked = sources.length ? `${task}\n\n올린 파일: ${sources.map((s) => (s.ref.kind === "hwpx" ? `${stem(s.name)}.md(한글 문서를 글로 바꾼 것)` : s.name)).join(", ")}` : task;
+    const asked = sources.length ? `${task}\n\n올린 파일: ${sources.map((s) => (hangul(s.ref.kind) ? `${stem(s.name)}.md(한글 문서를 글로 바꾼 것)` : s.name)).join(", ")}` : task;
     const messages: Anthropic.MessageParam[] = [{
       role: "user",
       content: [...uploaded.map((file_id): Anthropic.ContentBlockParam => ({ type: "container_upload", file_id })), { type: "text", text: asked }],

@@ -92,11 +92,14 @@ export function Attachments({ files, onRemove, compact = false }: Props) {
         ) : f.data !== undefined ? (
           <MadeCard key={i} file={f} compact={compact} />
         ) : (
-          <div key={i} className="att att--file" title={f.name} onClick={() => openViewer({ name: f.name, text: f.content || undefined })}>
+          <div key={i} className="att att--file" title={f.docError ? `${f.name} — 못 읽음: ${f.docError}` : f.name} onClick={() => openViewer({ name: f.name, text: f.content || undefined })}>
             <span className="att__icon"><Icon size={compact ? 13 : 15} strokeWidth={1.75} /></span>
             <span className="att__meta">
               <span className="att__name">{f.name}</span>
-              <span className="att__sub">{[ext.toUpperCase(), size].filter(Boolean).join(" · ")}</span>
+              {/* 붙일 때 못 읽은 문서: 크기 대신 까닭(네코도 같은 한 줄을 받는다) */}
+              {f.docError
+                ? <span className="att__sub att__sub--bad">못 읽음 · {f.docError}</span>
+                : <span className="att__sub">{[ext.toUpperCase(), size].filter(Boolean).join(" · ")}</span>}
             </span>
             {onRemove && <RemoveButton onClick={() => onRemove(i)} />}
           </div>

@@ -1,11 +1,11 @@
 // ── LLM ──────────────────────────────────────────────────────────────────────
 
 export type ContentPart =
-  | { type: "text"; text: string; cachePoint?: true; doc?: { hash: string; kind: string; parts: number } }
+  | { type: "text"; text: string; cachePoint?: true; doc?: { hash: string; kind: string; parts: number; pages?: [number, number] } }
   | { type: "image_url"; image_url: { url: string }; cachePoint?: true };
 // cachePoint: Claude 채팅에서 이 조각 끝에 캐시 지점을 찍는다(agent-context questionWithContext, claude-messages). 다른 길에서는 안 붙는다
 // doc: 이 글 조각이 첨부 문서를 바꾼 글이라는 표시(docs/neko-office-docs.md). Claude 프로필에서만 단다 — PDF 이고 이 기기에 원본이 있으면
-//   전송 계층이 글 대신 문서 블록으로 보낸다(llm-transport withPdfBlocks). 그 밖에는 text 그대로 간다
+//   전송 계층이 글 대신 문서 블록으로 보낸다(llm-transport withPdfBlocks). 그 밖에는 text 그대로 간다. pages 가 있으면 그 쪽 묶음만(doc.read)
 
 export interface LlmMessage {
   role: "system" | "user" | "assistant" | "tool";
@@ -390,6 +390,8 @@ export interface AgentStep {
   madeFiles?: MadeFile[];
   /** web.scrape 가 받아 온 페이지 이미지 — 다음 호출에 모델에게만 보인다(화면·저장 X). */
   pageImages?: string[];
+  /** doc.read 가 고른 큰 PDF 의 쪽 묶음(Claude) — 다음 호출에 원본 쪽을 문서 블록으로 싣는다(agent-context). text 는 못 실을 때 갈 뽑은 글(화면·저장 X) */
+  pdfPages?: { hash: string; parts: number; from: number; to: number; text: string };
   /** 긴 결과를 답이 끝난 뒤 한 번 줄인 글(agent/result-digest — 이 기기 표). 대화 기록을 짤 때 붙고(pastCalls), 오래된·예산에 안 들어가는 결과를 실을 때 원문 대신 쓴다 */
   digest?: string;
 }

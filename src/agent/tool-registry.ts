@@ -537,12 +537,12 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
   // 문서 만들기·고치기(docs/neko-office-docs.md §2): Claude 프로필에서만(getAllTools). 파일이 바깥으로 가서 루프가 확인받는다(__approved)
   "doc.read": {
     name: "doc.read",
-    description: "대화에 붙은 문서(PDF·Word·Excel·PowerPoint·HWPX)의 글에서 일부를 읽는다 — 앞에서 다 못 실었거나 지난 차례에 붙은 문서를 다시 볼 때",
+    description: "대화에 붙은 문서(PDF·Word·Excel·PowerPoint·한글)의 글에서 일부를 읽는다 — 앞에서 다 못 실었거나 지난 차례에 붙은 문서를 다시 볼 때",
     params: {
       type: "object",
       properties: {
         name: { type: "string", description: "문서 파일 이름 그대로" },
-        range: { type: "string", description: "PDF 쪽·슬라이드 번호(3 또는 2-5), Excel 시트 이름이나 번호, Word·HWPX 문단 번호. 비우면 앞에서부터" },
+        range: { type: "string", description: "PDF 쪽(한 번에 20쪽까지)·슬라이드 번호(3 또는 2-5), Excel 시트 이름이나 번호, Word·한글 문단 번호. 비우면 앞에서부터" },
       },
       required: ["name"],
     },
@@ -551,7 +551,8 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
       const { readDoc } = await import("./doc-read");
       return readDoc(String(p["name"] ?? ""), typeof p["range"] === "string" ? p["range"] : "");
     },
-    summarize: (r) => r as string,
+    // Claude 의 PDF 쪽 묶음이면 머리 한 줄만 — 원본 쪽은 step.pdfPages 로 따로 실린다(agent-loop)
+    summarize: (r) => (typeof r === "string" ? r : (r as { text: string }).text),
   },
 
   "doc.make": {

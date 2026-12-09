@@ -7,7 +7,8 @@
 //! - 발판·벽은 앞 창에 가리지 않은 구간만. 전체화면 창·아주 작은 창은 발판이 아니다(앞 창으로 가리기는 한다).
 //! - 좌표는 고양이가 있는 모니터(화면 창) 왼쪽 위 기준 포인트 = 엔진 세계 좌표.
 //!
-//! 순수 계산(`perches`)만 여기 있고, 언제 읽고 보낼지는 neko_screen.rs 폴러가 정한다.
+//! 순수 계산(`perches`·`ride`)만 여기 있고, 언제 읽고 보낼지는 neko_screen.rs 폴러가 정한다. 올라탄 창이 움직이면 고양이도 같이
+//! 옮겨 타고 가고, 너무 빠르면 떨어진다(사용자 결정 2026-12-09 — 예전엔 움직이면 늘 떨어뜨렸다).
 
 use serde::Serialize;
 
@@ -40,13 +41,40 @@ pub struct Wall {
     pub face: &'static str,
 }
 
-/// 엔진 `setPerches` 에 그대로. partial: 그 창(번호) 항목만 갈아 끼운다(올라탄 창을 30Hz 로). 없으면 전체 교체
+/// 엔진 `setPerches` 에 그대로. partial: 그 창(번호) 항목만 갈아 끼운다(올라탄 창이 움직일 때). 없으면 전체 교체.
+/// ride: 올라탄 창이 움직였고 고양이가 버틸 만하면 그 창이 옮겨 간 만큼 — 엔진이 고양이를 같이 옮긴다. 없는데 움직였으면 떨어진다
 #[derive(Serialize, Clone, Debug, PartialEq, Default)]
 pub struct Perches {
     pub tops: Vec<Top>,
     pub walls: Vec<Wall>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub partial: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ride: Option<Ride>,
+}
+
+/// 올라탄 창(win)이 옮겨 간 만큼(pt). 고양이도 그만큼 옮겨 타고 간다
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+pub struct Ride {
+    pub win: u32,
+    pub dx: f64,
+    pub dy: f64,
+}
+
+/// 올라탄 창이 이보다 빨리(pt/초) 움직이면 고양이가 못 버티고 떨어진다(사용자 결정 2026-12-09). 실기에서 고칠 값 — 1512pt 화면을
+/// 0.75초에 가로지르는 빠르기다. 보통 끌기(초당 수백 pt)는 타고 간다
+pub const RIDE_MAX: f64 = 2000.0;
+
+/// 올라탄 창이 `old` → `new`(전역 x, y, w, h)로 `dt` 초 만에 바뀌었다. 고양이를 옮길 만큼과 빠르기(pt/초 — 지난 빠르기 `prev` 와
+/// 반씩 섞는다: 읽는 틈에 창이 두 번 옮겨져 한 번 튄 값으로 떨어뜨리지 않게. 막 움직이기 시작했으면 None).
+/// 크기가 그대로면 창을 옮긴 것 — x·y 둘 다. 크기가 바뀌었으면(창 크기 바꾸기) 윗변 높이만 따라간다 — 왼쪽 끝을 끌어도 윗변 위
+/// 고양이 자리는 그대로다. 빠르기가 RIDE_MAX 를 넘으면 ride 없음(엔진이 떨어뜨린다)
+pub fn ride(win: u32, old: [f64; 4], new: [f64; 4], dt: f64, prev: Option<f64>) -> (Option<Ride>, f64) {
+    let same = (old[2] - new[2]).abs() < 0.5 && (old[3] - new[3]).abs() < 0.5;
+    let (dx, dy) = (if same { new[0] - old[0] } else { 0.0 }, new[1] - old[1]);
+    let now = dx.hypot(dy) / dt.max(0.008);
+    let speed = prev.map_or(now, |p| (p + now) / 2.0);
+    ((speed <= RIDE_MAX).then_some(Ride { win, dx, dy }), speed)
 }
 
 /// 이보다 짧은 발판·벽 조각은 버린다. 엔진은 폭 44(S)부터 올라선다(배율 0.35 면 15px) — 그보다 넉넉히 낮게 두고 엔진이 거른다
@@ -291,6 +319,34 @@ mod tests {
         let p = perches(&[W(7, [100.0, 700.0, 300.0, 400.0])], MON, 912.0, None);
         assert_eq!(p.walls[0].y1, 912.0);
         assert!(perches(&[W(8, [100.0, 950.0, 300.0, 200.0])], MON, 912.0, None).tops.is_empty());
+    }
+
+    #[test]
+    fn a_moved_window_carries_the_cat_and_a_resized_one_only_lifts_it() {
+        let old = [100.0, 300.0, 600.0, 400.0];
+        let (r, v) = ride(7, old, [130.0, 260.0, 600.0, 400.0], 0.05, None);
+        assert_eq!(r, Some(Ride { win: 7, dx: 30.0, dy: -40.0 }));
+        assert!((v - 1000.0).abs() < 1e-9);
+        // 위 가장자리·왼쪽 끝을 끌어 크기를 바꿈: 윗변 높이만
+        assert_eq!(ride(7, old, [80.0, 280.0, 620.0, 420.0], 0.05, None).0, Some(Ride { win: 7, dx: 0.0, dy: -20.0 }));
+        // 오른쪽 끝만: 옮길 것 없음(엔진은 발 밑만 본다)
+        assert_eq!(ride(7, old, [100.0, 300.0, 700.0, 400.0], 0.05, None).0, Some(Ride { win: 7, dx: 0.0, dy: 0.0 }));
+    }
+
+    #[test]
+    fn too_fast_drops_but_one_spike_does_not() {
+        let old = [100.0, 300.0, 600.0, 400.0];
+        let to = |dx: f64| [100.0 + dx, 300.0, 600.0, 400.0];
+        // 16ms 에 40pt = 2500pt/초: 처음부터 그 빠르기면 떨어진다
+        assert_eq!(ride(7, old, to(40.0), 0.016, None).0, None);
+        // 1000pt/초로 끌다 한 번만 두 배로 튀면(창이 두 번 옮겨짐) 섞어서 1500 — 버틴다
+        let (r, v) = ride(7, old, to(32.0), 0.016, Some(1000.0));
+        assert!(r.is_some() && (v - 1500.0).abs() < 1e-9);
+        // 계속 빠르면 떨어진다
+        assert_eq!(ride(7, old, to(48.0), 0.016, Some(v)).0, None);
+        // 한도는 실기에서 고칠 값 하나
+        let at = RIDE_MAX * 0.016;
+        assert!(ride(7, old, to(at - 1.0), 0.016, None).0.is_some() && ride(7, old, to(at + 1.0), 0.016, None).0.is_none());
     }
 
     #[test]

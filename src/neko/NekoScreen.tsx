@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { shelfApi, type ShelfItem } from "../api/tauri";
+import { mouthApi, type ShelfItem } from "../api/tauri";
 import { createNeko, type NekoController, type NekoEvents, type NekoMood, type NekoPose } from "./engine/neko-engine";
 import { useTrackpadPet } from "../hooks/useTrackpadPet";
 import { useNekoStore } from "./nekoStore";
@@ -23,8 +23,8 @@ import "./NekoScreen.css";
  * - 여러 모니터: 커서가 다른 모니터에 한동안 있으면(`neko-screen-away`) 그쪽으로 걸어 나간다. 끝을 넘으면
  *   Rust 가 창을 그 모니터로 옮기고(`neko-screen-moved`, 잡고 끌 때도) 여기서 세계를 옮긴다.
  * - 마당 선물은 모니터마다 선물 창(NekoDecorScreen)이 그린다. 여기 엔진은 갖고 노느라 잡은 것만 그리고 `decorHeld` 로 알린다.
- * - 파일 물려주기(§7): 입 = 보관함. 보관함 최근 3개를 문다. 파일을 끌면(Rust `neko-screen-file-drag`) 커서 쪽으로 오고,
- *   몸·입에 놓으면 Rust 가 놓기 이벤트의 경로로 보관함에 넣는다. 커서가 얼굴 안에 가만히(ARCH_HOLD_MS) 있으면 머리 위 아치
+ * - 파일 물려주기(§7): 입은 앱 보관함과 따로다 — 네코에게 놓은 것만, 최근 3개를 문다. 파일을 끌면(Rust `neko-screen-file-drag`) 커서 쪽으로 오고,
+ *   몸·입에 놓으면 Rust 가 놓기 이벤트의 경로로 입에 넣는다. 커서가 얼굴 안에 가만히(ARCH_HOLD_MS) 있으면 머리 위 아치
  *   (NekoFileArch)를 펴고 — 문지르기(쓰다듬기)로는 안 편다 —, 아치는 머리를 따라다니다 닫을 땐 머리 속으로 든다.
  *   거기서 끌어내 놓으면 꺼낸다(끌기는 Rust 가 연다).
  */
@@ -58,7 +58,7 @@ const CHECK_EVERY_MS = 33;
 const HELD_EVERY_MS = 16;
 /** 화면 창이 스스로 다루는 것. 메인 창 명령으로는 부르지 않는다 */
 const LOCAL_ONLY: ReadonlySet<string> = new Set([
-  "pause", "resume", "resize", "destroy", "setMaxFps", "setScale", "setGround", "on", "shiftWorld", "setMonitors", "setEdges", "walkOut", "setPerches",
+  "pause", "resume", "resize", "destroy", "setMaxFps", "setScale", "setGround", "on", "shiftWorld", "setMonitors", "setEdges", "walkOut", "setPerches", "switchDesk",
 ]);
 /** 고양이 자리를 Rust 에 다시 알리는 움직임(px). 캣타워 '창 근처' 판단용이라 거칠어도 된다 */
 const CAT_AT_STEP = 60;
@@ -74,9 +74,9 @@ interface FileDragApi {
 }
 type Circle = { x: number; y: number; r: number };
 const inCircle = (c: Circle | undefined, x: number, y: number, k = 1) => !!c && Math.hypot(x - c.x, y - c.y) <= c.r * k;
-/** 입에 무는 보관함 파일 id 머리(선물은 decor:) */
+/** 입에 무는 파일 id 머리(선물은 decor:) */
 const FILE = "file:";
-/** 입에 무는 수(보관함 최근 것부터)와 아치에 펴는 수 */
+/** 입에 무는 수(입의 최근 것부터)와 아치에 펴는 수 */
 const CARRY_MAX = 3;
 const ARCH_MAX = 12;
 /** 커서가 얼굴 안에 가만히(faceHold — FACE_K·STILL_PX) 이만큼 있으면 아치를 편다(실제로 뜨기까지 여기에 폴러·확인 간격
@@ -196,7 +196,7 @@ export function NekoScreen() {
       archOn = false;
       setArch((a) => (a && !a.closing ? { ...a, closing: true } : a)); // 머리 속으로 들어간 뒤 치운다(onArchClosed)
     };
-    // 커서가 얼굴 안에 가만히 ARCH_HOLD_MS 있으면 펴고(누르는·끄는 중·보관함이 비면 안 편다), 아치·머리에서 ARCH_LEAVE_MS 떠나 있으면 접는다
+    // 커서가 얼굴 안에 가만히 ARCH_HOLD_MS 있으면 펴고(누르는·끄는 중·입이 비면 안 편다), 아치·머리에서 ARCH_LEAVE_MS 떠나 있으면 접는다
     const archStep = (now: number, x: number, y: number) => {
       const can = !!cursor && active && !fileDrag && !pressed;
       if (archOn) {
@@ -205,7 +205,7 @@ export function NekoScreen() {
         else if (now - awaySince > ARCH_LEAVE_MS) closeArch();
         return;
       }
-      const r = can && shelf.length ? faceHold(hold, now, x, y, eng.head, ARCH_HOLD_MS) : { hold: null, open: false };
+      const r = can && mouth.length ? faceHold(hold, now, x, y, eng.head, ARCH_HOLD_MS) : { hold: null, open: false };
       hold = r.hold;
       if (r.open) void openArch();
     };
@@ -247,7 +247,7 @@ export function NekoScreen() {
       monitorsKey = key;
       ctrl.setMonitors(s.screens.map(({ rect: [x, y, w, h], layout }) => [x - own.rect[0], y - own.rect[1], w, h, y - own.rect[1] + layout.ground]));
     };
-    // 캣타워(neko_perch.rs): 고양이 자리(크게 움직였을 때만)와 올라탄 창 번호를 Rust 에 — 근처면 창을 자주 읽고, 올라탄 창은 30Hz 로 따라 읽는다
+    // 캣타워(neko_perch.rs): 고양이 자리(크게 움직였을 때만)와 올라탄 창 번호를 Rust 에 — 근처면 창을 자주 읽고, 올라탄 창은 따라 읽어 움직이면 같이 태운다
     let catSent: [number, number] | null = null;
     let perchSent: number | null = null;
     const reportCat = () => {
@@ -279,14 +279,14 @@ export function NekoScreen() {
     const whyTimer = import.meta.env.DEV
       ? setInterval(() => { if (debugOn.current) setTowerWhy(new Map(ctrl.towerWhy().map((w) => [w.win, w] as const))); }, 500)
       : undefined;
-    // 입 = 보관함(§7): 최근 CARRY_MAX 개를 macOS 아이콘으로 문다. 아이콘은 경로·크기마다 한 번만 만든다
-    let shelf: ShelfItem[] = [];
+    // 입(§7): 최근 CARRY_MAX 개를 macOS 아이콘으로 문다. 아이콘은 경로·크기마다 한 번만 만든다
+    let mouth: ShelfItem[] = [];
     const urls = new Map<string, Promise<string | null>>();
     const bitmaps = new Map<string, Promise<ImageBitmap | null>>();
     const keyOf = (it: ShelfItem) => `${it.path}|${it.size}`;
     const urlOf = (it: ShelfItem) => {
       const k = keyOf(it);
-      if (!urls.has(k)) urls.set(k, shelfApi.icon(it.path).catch(() => null));
+      if (!urls.has(k)) urls.set(k, mouthApi.icon(it.path).catch(() => null));
       return urls.get(k)!;
     };
     const bitmapOf = (it: ShelfItem) => {
@@ -297,9 +297,9 @@ export function NekoScreen() {
     let syncSeq = 0;
     const syncCarry = async () => {
       const seq = ++syncSeq;
-      const list = await shelfApi.list().catch(() => null);
+      const list = await mouthApi.list().catch(() => null);
       if (!list || seq !== syncSeq) return;
-      shelf = list;
+      mouth = list;
       if (!list.length) closeArch();
       list.slice(0, ARCH_MAX).forEach(urlOf); // 아치 아이콘을 미리 — 처음 펼 때 아이콘 만드느라 늦지 않게
       const top = list.slice(0, CARRY_MAX);
@@ -316,14 +316,14 @@ export function NekoScreen() {
     const openArch = async () => {
       const head = eng.head;
       if (!head) return;
-      const items = (await Promise.all(shelf.slice(0, ARCH_MAX).map(async (it) => ({ name: it.name, path: it.path, dir: it.dir, icon: (await urlOf(it)) ?? "" }))))
+      const items = (await Promise.all(mouth.slice(0, ARCH_MAX).map(async (it) => ({ name: it.name, path: it.path, dir: it.dir, icon: (await urlOf(it)) ?? "" }))))
         .filter((it) => it.icon);
       if (!items.length || fileDrag) return;
       archOn = true;
       awaySince = 0;
       setArch({ items });
     };
-    // 아치에서 끌어내기: Rust 가 보관함 이름으로 끌기를 열고, 끄는 동안 클릭을 흘리고(아래 Finder 에 놓이게), 놓았으면 꺼낸다.
+    // 아치에서 끌어내기: Rust 가 입 안 이름으로 끌기를 열고, 끄는 동안 클릭을 흘리고(아래 Finder 에 놓이게), 놓았으면 꺼낸다.
     // 실패는 Rust 가 로그에 남긴다
     dragOutRef.current = (item) => {
       closeArch();
@@ -403,7 +403,7 @@ export function NekoScreen() {
         check();
       }),
       // 몸·입에 놓았다(받는 자리에서만 클릭을 받으니 거기서만 온다). 넣기는 Rust 가 놓기 이벤트의 경로로 한다(웹뷰는 경로를
-      // 넘기지 않는다) — 입은 shelf-changed 로 맞춰지고, 2GB 넘는 등 못 넣으면 neko-screen-drop-refused 로 고개를 돌린다
+      // 넘기지 않는다) — 입은 mouth-changed 로 맞춰지고, 2GB 넘는 등 못 넣으면 neko-screen-drop-refused 로 고개를 돌린다
       getCurrentWebview().onDragDropEvent(({ payload }) => {
         if (payload.type !== "drop") return;
         fileDrag = null;
@@ -415,13 +415,18 @@ export function NekoScreen() {
         eng.fileDrag?.(null);
         ctrl.react("sulk");
       }),
-      listen("shelf-changed", () => void syncCarry()),
+      listen("mouth-changed", () => void syncCarry()),
       me.listen<boolean>("neko-screen-active", ({ payload }) => {
         active = payload;
         if (active) ctrl.resume();
         else { ctrl.pause(); cursor = null; check(); }
       }),
       me.listen<Layout>("neko-screen-layout", ({ payload }) => ctrl.setGround(payload.ground)),
+      // 데스크탑(Spaces)을 넘겼다(Rust 가 NSWorkspace 알림으로): 넘긴 순간 가까운 끝 밖으로, 넘김이 끝나면 걸어 들어온다
+      me.listen<"leave" | "enter">("neko-screen-space", ({ payload }) => {
+        ctrl.switchDesk(payload);
+        if (payload === "enter") wake();
+      }),
       me.listen<Side | null>("neko-screen-away", ({ payload }) => {
         away = payload;
         if (!away && outAt) { outAt = 0; ctrl.setEdges(CLOSED); }

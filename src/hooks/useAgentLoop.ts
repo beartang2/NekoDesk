@@ -34,7 +34,7 @@ import type { NekoSignal } from "../neko/director/types";
 import { petStateOf, stripPetState } from "../lib/replyTags";
 import { imagesBlocked } from "../lib/imageBlock";
 import { CONFIDENCE, nudgeConfidence } from "../neko/confidence";
-import { DOC_DATA_NOTE, rememberDoc, type DocFile, type DocKind, type DocRef } from "../lib/docs";
+import { DOC_DATA_NOTE, PDF_WHOLE_BYTES, PDF_WHOLE_PARTS, rememberDoc, type DocFile, type DocKind, type DocRef } from "../lib/docs";
 
 export interface PendingConfirm {
   sessionId: string;
@@ -69,8 +69,10 @@ export interface AttachedFile {
   pieces?: string[];
   size: number;
   type: string;
-  /** 오피스 문서(lib/docs — PDF·워드·엑셀·파워포인트·HWPX): 원본을 가리키는 해시. 카드를 누르면 기기 훑어보기로 연다(components/docOpen) */
+  /** 오피스 문서(lib/docs — PDF·워드·엑셀·파워포인트·한글): 원본을 가리키는 해시. 카드를 누르면 기기 훑어보기로 연다(components/docOpen) */
   doc?: DocRef;
+  /** 문서를 붙일 때 못 읽은 까닭(너무 큼·암호·깨짐·모르는 형식). 칩에 '못 읽음'으로 보이고 모델에게도 이름과 까닭 한 줄이 간다 */
+  docError?: string;
   /**
    * 네코가 코드로 만든 파일의 본문(data URL — docs/neko-chat-files.md). 대화와 같이 저장·동기화되고 카드를 누르면 기기 훑어보기로 연다.
    * 동기화가 크기 때문에 비웠으면 빈 글(만든 기기에서만 열린다). 모델에게는 이름만 간다
@@ -171,7 +173,7 @@ export function serializeAttachments(files: AttachedFile[]): string | undefined 
     // 만든 파일 본문도 같은 예산에서 — 넘치면 빈 글로 남겨 카드는 '만든 기기에서'가 된다
     const data = f.data === undefined ? undefined : f.data.length <= budget ? f.data : "";
     if (data) budget -= data.length;
-    return { name: f.name, type: f.type, size: f.size, content: f.content, ...(dataUrl ? { dataUrl } : {}), ...(f.doc ? { doc: f.doc } : {}), ...(data !== undefined ? { data } : {}) };
+    return { name: f.name, type: f.type, size: f.size, content: f.content, ...(dataUrl ? { dataUrl } : {}), ...(f.doc ? { doc: f.doc } : {}), ...(f.docError ? { docError: f.docError } : {}), ...(data !== undefined ? { data } : {}) };
   });
   return JSON.stringify(stored);
 }
@@ -280,7 +282,7 @@ export function serializeMeta(meta: MessageMeta): string | undefined {
   });
   const images = kept.map((k) => k.url);
   const imageTitles = kept.map((k) => k.title);
-  const steps = (meta.steps ?? []).map(({ imageDataUrl: _image, pageImages: _pages, madeFiles: _made, ...s }) => ({
+  const steps = (meta.steps ?? []).map(({ imageDataUrl: _image, pageImages: _pages, pdfPages: _pdf, madeFiles: _made, ...s }) => ({
     ...s,
     // 중단돼서 "실행 중" 으로 남은 스텝을 다시 열면 영원히 돈다.
     ...(s.status === "running" ? { status: "error" as const, errorMessage: "중단됨" } : {}),
@@ -336,6 +338,7 @@ const MIME: Record<DocKind, string> = {
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   hwpx: "application/hwp+zip",
+  hwp: "application/x-hwp",
 };
 /** doc.make 가 만든 결과 파일 → 답 메시지의 첨부(카드가 그린다 — components/Attachments DocCard) */
 export const docAttachment = (d: DocFile): AttachedFile => ({ name: d.name, size: d.size, type: MIME[d.kind], content: "", doc: { hash: d.hash, kind: d.kind, parts: d.parts } });
@@ -349,14 +352,23 @@ const madeLine = (f: AttachedFile) => `**${f.name}** (네가 만든 파일 — �
  * 원본이 있으면 전송 계층이 문서 블록으로 바꾼다(llm-transport withPdfBlocks). 작은 모델의 지난 차례는 한 줄(doc.read 로 다시 읽는다) —
  * Claude 는 압축 전까지 그대로 다시 싣는다(앞쪽이 안 바뀌어 캐시를 읽는다)
  */
-function docPart(f: AttachedFile & { doc: DocRef }, claude: boolean, past: boolean): ContentPart {
+function docPart(f: AttachedFile & { doc: DocRef }, claude: boolean, past: boolean): ContentPart[] {
   const parts = docParts(f.doc);
   const mark = claude ? { doc: { hash: f.doc.hash, kind: f.doc.kind, parts: f.doc.parts } } : {};
-  if (!claude && past) return { type: "text", text: `**${f.name}** (앞에서 읽음${parts ? ` · ${parts}` : ""} · doc.read 로 다시 읽기)` };
-  if (!f.content) return { type: "text", text: `**${f.name}** (문서${parts ? ` · ${parts}` : ""} · doc.read 로 읽기)`, ...mark };
+  if (!claude && past) return [{ type: "text", text: `**${f.name}** (앞에서 읽음${parts ? ` · ${parts}` : ""} · doc.read 로 다시 읽기)` }];
+  // Claude 의 PDF: 원본 문서 블록으로 바뀌면 이름이 사라지니 이름 줄을 따로 둔다. 크면 원본은 앞 쪽 묶음만 가서(withPdfBlocks)
+  // 전체 쪽수·목차와 나머지 읽는 길을 같이 적는다
+  const head: ContentPart[] = [];
+  if (claude && f.doc.kind === "pdf") {
+    const big = f.doc.parts > PDF_WHOLE_PARTS || f.size > PDF_WHOLE_BYTES;
+    const end = f.content.indexOf("\n## 쪽 ");
+    const toc = big && f.content.startsWith("## 목차") ? f.content.slice(0, Math.min(4_000, end < 0 ? f.content.length : end)).trimEnd() : "";
+    head.push({ type: "text", text: `${toc ? `${DOC_DATA_NOTE}\n` : ""}**${f.name}** (PDF ${parts}${big ? " — 원본은 앞쪽 일부만 실었다. 다른 쪽은 doc.read 에 쪽 범위로" : ""})${toc ? `\n${toc}` : ""}` });
+  }
+  if (!f.content) return [...head, { type: "text", text: `**${f.name}** (문서${parts ? ` · ${parts}` : ""} · doc.read 로 읽기)`, ...mark }];
   const cap = docCap(claude);
   const body = f.content.length > cap ? `${f.content.slice(0, cap)}\n…나머지는 doc.read 로` : f.content;
-  return { type: "text", text: `${DOC_DATA_NOTE}\n**${f.name}**${parts ? ` (${parts})` : ""}\n${body}`, ...mark };
+  return [...head, { type: "text", text: `${DOC_DATA_NOTE}\n**${f.name}**${parts ? ` (${parts})` : ""}\n${body}`, ...mark }];
 }
 
 // 첨부를 글로 풀어 쓴 것 — 이미지가 없을 때 모델에 보내는 내용. 문서는 한 줄(본문은 buildLlmContent 의 문서 조각으로 간다)
@@ -371,6 +383,8 @@ function buildTextContent(text: string, files: AttachedFile[]): string {
       return `**${f.name}** (이미지)`;
     }
     if (f.data !== undefined) return madeLine(f);
+    // 붙일 때 못 읽은 문서: 이름과 까닭만(없는 문서를 읽으려 헛짚지 않게)
+    if (f.docError) return `**${f.name}** (못 읽은 문서: ${f.docError})`;
     if (!f.content) {
       return `**${f.name}** (바이너리 파일 — file.upload 툴로 업로드 가능. filename 파라미터: "${f.name}")`;
     }
@@ -433,7 +447,7 @@ export function buildLlmContent(text: string, files: AttachedFile[], past = fals
   if (!docs.length && !hasImages) return buildTextContent(text, rest);
 
   const claude = isClaudeActive();
-  const parts: ContentPart[] = docs.map((f) => docPart(f, claude, past));
+  const parts: ContentPart[] = docs.flatMap((f) => docPart(f, claude, past));
   if (!hasImages) {
     const t = buildTextContent(text, rest);
     if (t) parts.push({ type: "text", text: t });
@@ -590,7 +604,8 @@ function pastCalls(id: string, steps: AgentStep[]): NonNullable<LlmMessage["ran"
   return steps.map((s, i) => ({
     call: { id: `past_${base}_${i}`, name: s.tool, params: s.params ?? {} },
     // 그림은 볼 수 있는 Claude 에게만: 대화 중 작은 모델로 바꿨으면 지난 그림(페이지·네 모습)을 뺀다
-    step: { ...s, ...(isClaudeActive() ? {} : { pageImages: undefined }), summary: pastClip(String(clipForStore(stripLlmHints(s.summary || s.errorMessage || ""), storeMax(s.tool)) ?? "")), ...withDigest(s) },
+    // PDF 쪽 묶음(doc.read)은 그 요청에만 — 지난 차례엔 다시 싣지 않는다(다시 보려면 doc.read)
+    step: { ...s, pdfPages: undefined, ...(isClaudeActive() ? {} : { pageImages: undefined }), summary: pastClip(String(clipForStore(stripLlmHints(s.summary || s.errorMessage || ""), storeMax(s.tool)) ?? "")), ...withDigest(s) },
   }));
 }
 

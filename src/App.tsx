@@ -1035,14 +1035,17 @@ function Composer({
           const [dataUrl, pieces] = await Promise.all([resizeImageForLlm(file), splitTall(file)]);
           return { name: file.name, content: "", dataUrl, size: file.size, type: file.type, ...(pieces ? { pieces } : {}) };
         }
-        // 오피스 문서·PDF·HWPX(docs/neko-office-docs.md §1): 원본은 이 기기에 두고 글(마크다운)로 바꿔 싣는다. 못 읽으면 지금처럼 파일로
+        // 오피스 문서·PDF·한글(docs/neko-office-docs.md §1): 원본은 이 기기에 두고 글(마크다운)로 바꿔 싣는다. 못 읽으면 칩에 '못 읽음'과
+        // 까닭을 달고 네코에게도 그 한 줄이 간다(붙은 것처럼 보이는데 없는 문서를 읽으려 헛짚었다 — 2026-12-09)
         if (docKindOf(file.name)) {
           try {
             const got = await docApi.attach(file);
             if (got.warnings.length) docNote = got.warnings[0];
             return { name: file.name, content: got.text, size: file.size, type: file.type, doc: got.ref };
           } catch (e) {
-            docNote = e instanceof Error && e.message ? e.message : "문서를 못 읽었어";
+            const why = e instanceof Error && e.message ? e.message : typeof e === "string" && e ? e : "문서를 못 읽었어.";
+            docNote = why;
+            return { name: file.name, content: "", size: file.size, type: file.type, docError: why };
           }
         }
         const content = isTextFile(file) ? await readFileAsText(file) : "";

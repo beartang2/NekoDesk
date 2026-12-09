@@ -1,7 +1,7 @@
 //! 오피스 문서 읽기·고치기(docs/neko-office-docs.md). 맥·폰 같은 코드다.
 //!
-//! - 읽기: 첨부한 원본을 앱 데이터 `attachments/` 에 두고(store), 글과 표(마크다운)로 바꾼다. PDF 는 작은 모델용 글만 뽑는다
-//!   (Claude 에는 원본 PDF 를 문서 블록으로 보낸다).
+//! - 읽기: 첨부한 원본을 앱 데이터 `attachments/` 에 두고(store), 글과 표(마크다운)로 바꾼다. PDF 는 작은 모델용 글과 목차만 뽑는다
+//!   (Claude 에는 원본 PDF 를 문서 블록으로 보낸다 — 크면 쪽 묶음으로 떼어서, commands::doc_pdf_pages). 옛 한글(HWP)은 hwp.rs.
 //! - 고치기·만들기(doc.make)는 Claude Files API 로 원본을 올리고 결과를 받는다(claude_files).
 //!
 //! 로그에는 까닭만 남긴다. 파일 이름·경로·내용·file_id 는 적지 않는다.
@@ -9,6 +9,7 @@
 mod chart;
 pub mod claude_files;
 pub mod commands;
+mod hwp;
 mod md;
 mod ooxml;
 mod pdf;
@@ -27,6 +28,8 @@ pub enum Kind {
     Xlsx,
     Pptx,
     Hwpx,
+    /// 옛 한글(HWP 5.x). 읽기만 — 만들기·고치기는 Word 로(doc.make)
+    Hwp,
 }
 
 impl Kind {
@@ -39,6 +42,7 @@ impl Kind {
             "xlsx" => Kind::Xlsx,
             "pptx" => Kind::Pptx,
             "hwpx" => Kind::Hwpx,
+            "hwp" => Kind::Hwp,
             _ => return None,
         })
     }
@@ -49,6 +53,7 @@ impl Kind {
             Kind::Xlsx => "xlsx",
             Kind::Pptx => "pptx",
             Kind::Hwpx => "hwpx",
+            Kind::Hwp => "hwp",
         }
     }
     pub fn mime(self) -> &'static str {
@@ -58,13 +63,17 @@ impl Kind {
             Kind::Xlsx => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             Kind::Pptx => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
             Kind::Hwpx => "application/hwp+zip",
+            Kind::Hwp => "application/x-hwp",
         }
     }
-    /// 받는 파일 크기 상한. PDF 는 Claude 요청(128MB)에 base64 로 실려도 넉넉하게
+    /// 받는 파일 크기 상한. PDF 는 원본을 이 기기에 두고 Claude 에는 쪽 묶음으로 떼어 보내므로(요청 32MB 와 따로) 크게 받는다 —
+    /// 이 기기 보관함 총량(store MAX_TOTAL 500MB)에 서넛은 들어가고, 폰이 붙일 때 메모리(파일 + 복사본)도 견디는 값
     pub fn max_bytes(self) -> usize {
-        if self == Kind::Pdf { 32 << 20 } else { 20 << 20 }
+        if self == Kind::Pdf { PDF_MAX_BYTES } else { 20 << 20 }
     }
 }
+
+pub const PDF_MAX_BYTES: usize = 150 << 20;
 
 /// 저장 글 상한(글자). 넘으면 자르고 truncated. 모델에 얼마나 싣는지는 화면이 정한다
 pub const MAX_TEXT_CHARS: usize = 2_000_000;
@@ -72,7 +81,7 @@ pub const MAX_TEXT_CHARS: usize = 2_000_000;
 #[derive(Serialize, Debug)]
 pub struct Extracted {
     pub text: String,
-    /// 쪽·시트·슬라이드 수(docx 는 0, hwpx 는 구역 수)
+    /// 쪽·시트·슬라이드 수(docx 는 0, hwpx·hwp 는 구역 수)
     pub parts: u32,
     pub truncated: bool,
     /// 사용자에게 보일 한 줄씩(글이 없는 스캔 PDF 등). 못 읽은 것은 Err 로 간다
@@ -87,13 +96,21 @@ pub fn extract(kind: Kind, bytes: &[u8]) -> Result<Extracted, String> {
     let mut warnings = Vec::new();
     let (text, parts) = match kind {
         Kind::Pdf => {
-            let (pages, n) = pdf::pages(bytes)?;
-            if pages.iter().all(|p| p.trim().is_empty()) {
+            let r = pdf::read(bytes)?;
+            if r.pages.iter().all(|p| p.trim().is_empty()) {
                 warnings.push("PDF 에 글이 없어(스캔한 그림 PDF 같아). 글로는 못 읽었어.".into());
             }
-            let text = pages.iter().enumerate().map(|(i, p)| format!("## 쪽 {}\n{}", i + 1, p.trim())).collect::<Vec<_>>().join("\n\n");
-            (text, n)
+            // 목차가 있으면 맨 앞에(쪽 머리 앞 — doc.read 가 범위 없이 읽을 때와 큰 PDF 의 안내에 실린다)
+            let toc = (!r.outline.is_empty()).then(|| {
+                let lines = r.outline.iter().map(|(d, label, page)| {
+                    format!("{}- {label}{}", "  ".repeat(*d as usize), if *page > 0 { format!(" (쪽 {page})") } else { String::new() })
+                });
+                format!("## 목차\n{}", lines.collect::<Vec<_>>().join("\n"))
+            });
+            let pages = r.pages.iter().enumerate().map(|(i, p)| format!("## 쪽 {}\n{}", i + 1, p.trim()));
+            (toc.into_iter().chain(pages).collect::<Vec<_>>().join("\n\n"), r.count)
         }
+        Kind::Hwp => hwp::read(bytes)?,
         Kind::Xlsx => {
             unpacked_ok(bytes).ok_or_else(|| "엑셀 파일을 읽지 못했어(깨졌거나 풀면 너무 커).".to_string())?;
             xlsx::read(bytes)?

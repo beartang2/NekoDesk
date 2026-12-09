@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { DOC_DATA_NOTE } from "../lib/docs";
 import { AgentContext, type ContextTurn } from "./agent-context";
 import { estimateMessagesTokens } from "./token-estimate";
 import { toMessagesRequest } from "./claude-messages";
@@ -262,5 +263,19 @@ describe("지난 답이 쓴 도구", () => {
     });
     expect(kept).toContain(true);
     expect(kept).toContain(false);
+  });
+});
+
+describe("doc.read 의 PDF 쪽 묶음(docs/neko-office-docs.md §1.4)", () => {
+  it("결과 머리 + 쪽 묶음 표시(doc.pages) 조각 — 전송 계층이 원본 쪽 문서 블록으로 바꾼다. 못 실으면 뽑은 글", () => {
+    const ctx = new AgentContext([], "질문", true, 32768, true);
+    const t = turn("doc.read", "**문제집.pdf** · 쪽 21–40 (쪽 300개 중) — 원본 쪽을 실었다");
+    t.calls[0].step.pdfPages = { hash: "q", parts: 300, from: 21, to: 40, text: "## 쪽 21\n글" };
+    ctx.addTurn(t);
+    const tool = ctx.toMessages().find((m) => m.role === "tool")!;
+    expect(tool.content).toEqual([
+      { type: "text", text: "[doc.read 결과]\n**문제집.pdf** · 쪽 21–40 (쪽 300개 중) — 원본 쪽을 실었다" },
+      { type: "text", text: `${DOC_DATA_NOTE}\n## 쪽 21\n글`, doc: { hash: "q", kind: "pdf", parts: 300, pages: [21, 40] } },
+    ]);
   });
 });

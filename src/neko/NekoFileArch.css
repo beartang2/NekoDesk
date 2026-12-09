@@ -1,6 +1,6 @@
-/* 마당 네코 머리 위 꺼내기 아치(NekoFileArch). 상자는 아치 기준점 한 점(매 프레임 머리를 따라 transform 으로 옮긴다)이고,
-   칸은 그 점에서 --x·--y 만큼 떨어진 자리. 처음엔 머리(--fx·--fy)에 작게 모여 있다가 펼치고, 닫을 땐 거꾸로 머리 속으로 든다.
-   움직임은 transform·opacity 만 — 투명 창(마당)이라 합성만 하게 */
+/* 마당 네코 머리 위 꺼내기 아치(NekoFileArch). 상자는 머리 가운데 한 점(매 프레임 머리를 따라 transform 으로 옮긴다)이고,
+   칸은 그 점에서 --x·--y 만큼 떨어진 자리(천장·벽에 막히면 모양이 바뀌고, 스크립트가 스프링으로 매 프레임 옮긴다). 처음엔 머리에
+   작게 모여 있다가 펼치고, 닫을 땐 거꾸로 머리 속으로 든다. 움직임은 transform·opacity 만 — 투명 창(마당)이라 합성만 하게 */
 .neko-arch {
   position: fixed;
   left: 0;
@@ -22,7 +22,7 @@
   margin: -24px 0 0 -32px; /* 아이콘 가운데가 자리에 오게(NekoFileArch.tsx 의 HALF_W·TOP 과 같다) */
   cursor: grab;
   opacity: 0;
-  transform: translate(var(--fx), var(--fy)) scale(0.3);
+  transform: translate(0, 0) scale(0.3);
   user-select: none;
   -webkit-user-select: none;
 }
@@ -34,6 +34,8 @@
     transform 380ms cubic-bezier(0.34, 1.4, 0.64, 1) calc(var(--i) * 28ms),
     opacity 200ms ease-out calc(var(--i) * 28ms);
 }
+/* 다 펼친 뒤: 칸 자리는 스크립트 스프링이 옮긴다(전환을 걸면 매 프레임 늦춤부터 다시 시작해 멈춰 보인다) */
+.neko-arch--settled .neko-arch__item { transition: none; }
 /* 닫기: 나중에 펼친 칸부터 머리 속으로 빨려 들며 흐려진다. 들어가는 칸은 못 잡는다 */
 .neko-arch--closing .neko-arch__item {
   pointer-events: none;

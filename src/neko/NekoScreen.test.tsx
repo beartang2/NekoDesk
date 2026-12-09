@@ -10,13 +10,13 @@ import type { NekoController } from "./engine/neko-engine";
 type Payload = { payload: unknown };
 const h = vi.hoisted(() => {
   const handlers = new Map<string, (e: Payload) => void>();
-  return { handlers, listen: (ev: string, cb: (e: Payload) => void) => { handlers.set(ev, cb); return Promise.resolve(() => {}); }, invoke: vi.fn(), eng: null as unknown };
+  return { handlers, listen: (ev: string, cb: (e: Payload) => void) => { handlers.set(ev, cb); return Promise.resolve(() => {}); }, invoke: vi.fn(), eng: null as unknown, mouthList: vi.fn(async () => []) };
 });
 vi.mock("@tauri-apps/api/core", () => ({ invoke: h.invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ emitTo: async () => {}, listen: h.listen }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ label: "neko-screen", listen: h.listen, hide: async () => {} }) }));
 vi.mock("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }) }));
-vi.mock("../api/tauri", async (orig) => ({ ...(await orig<object>()), shelfApi: { list: async () => [], icon: async () => null } }));
+vi.mock("../api/tauri", async (orig) => ({ ...(await orig<object>()), shelfApi: {}, mouthApi: { list: h.mouthList, icon: async () => null } }));
 vi.mock("./engine/neko-engine", async (orig) => {
   const m = await orig<typeof import("./engine/neko-engine")>();
   return { ...m, createNeko: (...a: Parameters<typeof m.createNeko>) => (h.eng = m.createNeko(...a)) };
@@ -109,6 +109,8 @@ class Yard {
     }
   }
   hold(x: number, y: number) { this.cursor = [x, y]; this.dragging = true; }
+  /** Rust 가 NSWorkspace 데스크탑 넘김 알림으로 주는 것(넘긴 순간 leave, 넘김이 멈추면 enter) */
+  space(phase: "leave" | "enter") { this.emit("neko-screen-space", phase); }
   /** 입과 끄는 파일의 가로 거리 */
   gap() { const m = this.eng.mouth as { x: number }; return Math.abs(this.cur.rect[0] + m.x - this.cursor[0]); }
   arrive() { return this.run(60_000, () => this.eng.cat.mode === "idle" && inside(this.cur, this.cursor) && this.gap() < 40); }
@@ -150,6 +152,22 @@ test("창 위에 있었으면 내려와서 건너간다", async () => {
   y.hold(700, 1900); // 아래 모니터: 나갈 쪽(오른쪽)과 파일 쪽(왼쪽)이 다르다
   await y.arrive();
   expect(y.crossed).toEqual([C]);
+});
+
+test("데스크탑(Spaces)을 넘기면 가까운 끝 밖으로 갔다가, 다 넘기면 원래 자리 근처로 걸어 들어온다 — 하던 활동은 끝", async () => {
+  const y = new Yard(A);
+  Object.assign(y.eng.cat, { x: 1400 });
+  y.eng.act("typing");
+  await y.run(1000);
+  const x = y.eng.cat.x;
+  y.space("leave");
+  expect(y.eng.cat.x).toBeGreaterThan(A.rect[2]); // 오른쪽 끝이 가깝다
+  expect(y.eng.activity).toBeNull();
+  await y.run(300);
+  y.space("enter");
+  await y.run(8000);
+  expect(Math.abs(y.eng.cat.x - x)).toBeLessThan(30);
+  expect(y.crossed).toEqual([]); // 모니터는 안 건넌다
 });
 
 test("파일을 끌지 않으면 활동 중엔 안 간다", async () => {
@@ -219,4 +237,14 @@ test("가는 중에 다른 모니터로 옮기면 거기서 다시 3초 뒤에 �
   y.hold(2600, 900); // 건너온 뒤에 또 옮겨도
   await y.arrive();
   expect(y.crossed).toEqual([C, B]);
+});
+
+test("입은 마당 네코 입만 읽는다 — 보관함이 바뀌어도(shelf-changed) 안 듣고, 입이 바뀌면(mouth-changed) 다시 읽는다", async () => {
+  h.mouthList.mockClear();
+  new Yard(A);
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(h.mouthList).toHaveBeenCalledTimes(1);
+  expect(h.handlers.has("shelf-changed")).toBe(false);
+  await act(async () => h.handlers.get("mouth-changed")!({ payload: null }));
+  expect(h.mouthList).toHaveBeenCalledTimes(2);
 });

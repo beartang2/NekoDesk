@@ -241,6 +241,12 @@ export interface NekoController {
   /** 그쪽 끝 밖으로 옮겨 놓고 걸어 들어온다(하던 활동은 끝낸다). put = 입에 문 그 id 를 들어와 멈추면 내려놓고 "put" */
   enterFrom(side: "left" | "right", o?: { put?: string }): void;
   /**
+   * 데스크탑(Spaces)을 넘겼다(사용자 결정 2026-12-09). leave: 가까운 좌우 끝 밖으로 옮겨 둔다(창 위면 내려온 셈, 하던 활동은 끝, 입에 문
+   * 것은 그대로). enter: 넘기 전 자리 근처까지 종종걸음으로 들어온다(하던 자세는 멈춘 뒤 다시). 연달아 leave 해도 처음 자리를 기억하고,
+   * leave 없이 enter 면 둘 다 한다. 잡혀 있거나 산책 중이면 아무 일도 없다
+   */
+  switchDesk(phase: "leave" | "enter"): void;
+  /**
    * 사용자가 시킨 대상(neko.act): 다음에 시작하는 선물 놀이(giftplay)는 그 선물 하나와 한 판(play 가 있으면 그 방식 — 크기·기운이
    * 안 맞으면 엔진이 맞는 것으로), fetch 면 물고 가까운 끝으로 나간다(leave → "exit"). 자유 가구 놀이는 fid 그 가구에서. 한 번 쓰면 지운다
    */
@@ -259,15 +265,17 @@ export interface NekoController {
   readonly lateMoves: number;
   /**
    * 캣타워(화면 모드): 다른 창들의 윗변(발판)과 옆면(벽), 세계 좌표. 가려진 부분은 빼고 준다. 바뀔 때만.
-   * partial = 창 번호면 그 창 항목만 갈아 끼운다(올라탄 창 30Hz). 빈 목록이면 다 내린다.
-   * 올라탄 창이 움직이면(위치) 따라가지 않고 떨어진다(사용자 결정). 끝 하나만 바뀌면(크기·가림) 그대로
+   * partial = 창 번호면 그 창 항목만 갈아 끼운다(올라탄 창이 움직일 때). 빈 목록이면 다 내린다.
+   * ride = 올라탄 창이 옮겨 간 만큼: 고양이도 같이 옮겨 웅크린 채 타고 가고, 0.3초 안 움직이면 하던 자세·활동으로(사용자 결정
+   * 2026-12-09). ride 없이 옮겨졌거나(너무 빠름) 옮겨 간 자리에 윗변이 없으면(가림·화면 밖) 떨어진다. 끝 하나만 바뀌면(크기·가림) 그대로
    */
   setPerches(p: {
     tops: { id: string; win: number; x0: number; x1: number; y: number }[];
     walls: { id: string; win: number; x: number; y0: number; y1: number; face: "left" | "right" }[];
     partial?: number;
+    ride?: { win: number; dx: number; dy: number };
   }): void;
-  /** 올라앉아 있는 윗변 id(없으면 null). 호스트가 바뀔 때 Rust 에 알려 그 창을 30Hz 로 받는다 */
+  /** 올라앉아 있는 윗변 id(없으면 null). 호스트가 바뀔 때 Rust 에 알려 그 창을 따라 읽게 한다 */
   readonly perch: string | null;
   /** 지금 창 탐험(tower)을 할 만한가: 화면 모드에서 바로 갈 수 있는 옆면·윗변이 있거나 이미 창 위. 감독이 고르기 전에 본다 */
   readonly towerOk: boolean;

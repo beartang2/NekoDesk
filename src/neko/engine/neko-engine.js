@@ -254,7 +254,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     build: "normal", bd: { ...BUILDS.normal }, // 고른 체형과, 지금 그 체형으로 바뀌어 가는 중간값
     legLen: "normal", ll: { ...LEG_LENS.normal }, // 다리 길이도 마찬가지
     act: null, side: null, actP: null, pounce: null,
-    perch: null, hopDir: 0, pendingAct: null, // 캣타워: 올라앉은 창 윗변 · 내려가려고 가는 쪽 · 내려가서 시작할 활동
+    perch: null, hopDir: 0, pendingAct: null, ride: null, trot: false, // 캣타워: 올라앉은 창 윗변 · 내려가려고 가는 쪽 · 내려가서 시작할 활동 · 창을 타고 가는 중이면 마지막으로 옮겨진 때 · 데스크탑을 넘겨 종종걸음으로 들어오는 중
     tailEp: null, tailForce: null, annoy: 0, puffHold: 0, dropH: 0, // 꼬리 언어: 사건 신호 · 미리보기 · 짜증 · 꼬리펑 유지 · 떨어진 높이
   };
   const NECK_PROBE = jigProbe(NECK[0], NECK[1]);
@@ -354,6 +354,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (m === "air" && GROUND.has(c.mode)) c.jumpTo ??= c.x;
     else if (m !== "air" && m !== "fall" && m !== "land") c.jumpTo = c.jumpTop = null;
     c.mode = m; c.modeT = 0;
+    if (m !== "crouch") c.ride = null; // 창 타기는 웅크린 채로만(잡힘·떨어짐·멈춤이면 끝)
+    if (m !== "walk" && m !== "idle") c.trot = false; // 종종걸음은 들어와 멈출 때까지(돌아서느라 잠깐 서는 건 이어 간다)
     if (m === "walk" || m === "idle" || POSE_MODES.has(m) || m === "act") for (const L of c.legs) { L.off0 = L.off; L.lift0 = L.lift; }
     if (m === "idle") c.wanderT = rand(1.3, 3.4) * feel.rest;
     refreshLabel();
@@ -363,6 +365,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const c = cat, m = c.mode;
     let label = LABEL[m];
     if (c.act) { const sp = actOf(c.act.key); if (m === "act" || (sp.roam && (m === "idle" || m === "walk" || m === "crouch"))) label = sp.label; }
+    if (m === "crouch" && c.ride != null) label = RIDE_LABEL;
     const w = c.side && sideOk(onKey(), c.side.key) && (declFor(c.side.key) || MIX[c.side.key] || {}).with; // 곧 벗을 곁들임은 빼고
     if (w) label = `${w} ${label}`;
     if (label !== lastLabel) { lastLabel = label; emit("label", label); }
@@ -677,11 +680,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         }
         const dx = c.target - c.x, dir = Math.sign(dx) || c.face;
         if (dir !== c.face) { c.face = dir; c.resume = true; setMode("idle"); break; }
-        c.speed = lerp(c.speed, WALK * S * (c.act && actOf(c.act.key).run ? 2.1 : feel.walk), 1 - Math.exp(-dt * 5)); // 쫓아가기는 달린다. 평소 걸음은 기분 따라
+        c.speed = lerp(c.speed, WALK * S * (c.act && actOf(c.act.key).run ? 2.1 : c.trot ? TROT : feel.walk), 1 - Math.exp(-dt * 5)); // 쫓아가기는 달린다. 데스크탑을 넘겨 따라올 땐 종종걸음. 평소 걸음은 기분 따라
         c.vx = c.face * c.speed * clamp(Math.abs(dx) / (26 * S), 0.3, 1);
         c.x += c.vx * dt;
         c.gait += (Math.abs(c.vx) * dt) / (STRIDE * S);
-        if (Math.abs(dx) < 2.5 * S) { c.vx = 0; c.speed = 0; setMode("idle"); }
+        if (Math.abs(dx) < 2.5 * S) { c.vx = 0; c.speed = 0; c.trot = false; setMode("idle"); }
         break;
       }
       case "loaf": case "sit": case "lie":
@@ -693,6 +696,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         if (!c.act) setMode("idle");
         break;
       case "crouch":
+        if (c.ride != null) { c.vx = 0; if (time - c.ride > RIDE_STILL) setMode("idle"); break; } // 타고 가는 중: 뛰지 않고 버틴다. 멈추면 서서 하던 자세·활동으로
         if (c.modeT > (c.pounce ? 0.62 : 0.17)) launch(); // 사냥: 엉덩이를 씰룩이며 더 오래 노린다
         break;
       case "air": case "fall":
@@ -5558,12 +5562,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
 
   /* ---------- 캣타워: 창 윗변(발판)·옆면(벽) — 화면 모드(docs/neko-screen-mode.md 2단계) ----------
-     호스트가 다른 창들의 윗변·옆면을 세계 좌표로 넘긴다(setPerches, 바뀔 때만·올라탄 창은 30Hz). 윗변 위를 걷고
-     앉고 눕는다(floorY 가 그 윗변이 된다 — 소품·그림자·다리가 다 그 위). 올라탄 창이 움직이거나 없어지면(사용자 결정: 따라가지
-     않는다) 떨어져 아래 윗변이나 화면 바닥에 내린다. 잡았다 놓아도, 뛰었다 내려와도 발 아래 가장 가까운 윗변에 선다. */
+     호스트가 다른 창들의 윗변·옆면을 세계 좌표로 넘긴다(setPerches, 바뀔 때만·올라탄 창이 움직이는 동안은 16ms 마다). 윗변 위를
+     걷고 앉고 눕는다(floorY 가 그 윗변이 된다 — 소품·그림자·다리가 다 그 위). 올라탄 창이 움직이면 같이 옮겨 타고 간다(사용자 결정
+     2026-12-09 — 예전엔 떨어졌다, rideOn). 너무 빠르거나(호스트가 ride 를 안 준다) 창이 없어지거나 가려지거나 화면 밖이면 떨어져 아래
+     윗변이나 화면 바닥에 내린다. 잡았다 놓아도, 뛰었다 내려와도 발 아래 가장 가까운 윗변에 선다. */
   let TOPS = [], WALLS = [];
   let skipTop = null; // { id, until }: 흔들려 떨어지거나 뛰어내린 윗변은 잠깐 다시 디디지 않는다(아직 발 밑이어도 내려간다)
   const PERCH_M = 36;      // 윗변 끝에서 몸 가운데까지 띄우는 여백(S): 네 발이 다 올라서게
+  const RIDE_STILL = 0.3;  // 타고 가던 창이 이만큼(초) 안 움직이면 멈춘 것 — 웅크림을 풀고 원래대로
+  const RIDE_LABEL = "창 타는 중";
   function perchSpan() {
     const p = cat.perch, m = PERCH_M * S, mid = (p.x0 + p.x1) / 2;
     return p.x1 - p.x0 > 2 * m ? [p.x0 + m, p.x1 - m] : [mid, mid];
@@ -5633,7 +5640,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   /**
    * 창 윗변·옆면. tops [{ id, win, x0, x1, y }], walls [{ id, win, x, y0, y1, face: "left"|"right" }](세계 좌표).
-   * partial = 창 번호: 그 창 항목만 갈아 끼운다(올라탄 창이 움직이는 동안 30Hz). 없으면 전부 바꾼다
+   * partial = 창 번호: 그 창 항목만 갈아 끼운다(올라탄 창이 움직이는 동안). 없으면 전부 바꾼다.
+   * ride = { win, dx, dy }: 올라탄 창이 옮겨 간 만큼 — 고양이도 같이 옮겨 탄다(rideOn). 너무 빠르면 호스트가 안 준다(떨어진다)
    */
   function setPerches(p) {
     if (!WORLD || !p) return;
@@ -5647,14 +5655,36 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     WALLS = part ? [...WALLS.filter((w) => w.win !== p.partial), ...walls] : walls;
     const c = cat, was = c.perch;
     if (!was) return;
+    const r = p.ride;
+    // 서 있거나 앉아 있을 때만 탄다 — 뛰는 중·떨어지는 중은 발 아래를 매 프레임 다시 보고, 벽 타기처럼 활동이 몸 자리를 정하면 떨어진다
+    if (r && r.win === was.win && num(r.dx) && num(r.dy) && GROUND.has(c.mode) && !(c.actP && c.actP.pos)) { rideOn(was, +r.dx, +r.dy); return; }
     const t = TOPS.find((o) => o.id === was.id);
     if (!t) { dropOff(); return; } // 창이 닫혔거나 가려졌다
-    // 사용자 결정: 올라탄 창을 옮기면 따라가지 않고 떨어진다(잠깐 그 윗변은 안 디뎌 아래 발판·바닥까지). 끝 하나만 움직이면
+    // 탈 만큼(ride) 없이 옮겨졌다(너무 빠르다 등): 떨어진다(잠깐 그 윗변은 안 디뎌 아래 발판·바닥까지). 끝 하나만 움직이면
     // 크기만 바뀐 것(다른 창이 일부를 가렸거나 창을 늘림)이라 그대로 선다
     const moved = Math.abs(t.y - was.y) > 0.5 || (Math.abs(t.x0 - was.x0) > 0.5 && Math.abs(t.x1 - was.x1) > 0.5);
     if (moved) { skipTop = { id: t.id, until: time + 0.6 }; dropOff(); return; }
     c.perch = t; floorY = t.y;
     if (c.x < t.x0 || c.x > t.x1) dropOff(); // 창이 줄어 발 밑이 비었다
+  }
+  /**
+   * 올라탄 창이 (dx, dy) 옮겨 갔다: 고양이와 몸에 딸린 점·활동 소품도 같이 옮기고, 웅크려 버티는 자세(crouch — 뛰지는 않는다)로
+   * 탄다. RIDE_STILL 동안 더 안 오면 일어나 하던 자세(식빵·앉기·눕기)나 활동으로 돌아간다(idle 이 c.pose·c.act 를 다시 편다).
+   * 옮겨 간 자리에 그 창 윗변이 없으면(다른 창에 가림·화면 밖·다른 모니터) 떨어진다. 크기 바꾸기는 dx 가 0 이라 윗변 높이만 따라간다
+   */
+  function rideOn(was, dx, dy) {
+    const c = cat, x = c.x + dx, y = was.y + dy;
+    const t = TOPS.find((o) => o.win === was.win && Math.abs(o.y - y) < 1 && x >= o.x0 && x <= o.x1);
+    if (!t) { dropOff(); return; }
+    if (Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01) {
+      transformWorld((v) => v + dx, (v) => v + dy, 1);
+      c.x = x; c.y += dy;
+      if (c.tailRoot.init) { c.tailRoot.x += dx; c.tailRoot.y += dy; } // 꼬리가 옮겨진 만큼을 빠르기로 읽어 튕기지 않게
+      const start = c.ride == null;
+      c.ride = time;
+      if (start) { c.vx = 0; c.speed = 0; setMode("crouch"); }
+    }
+    c.perch = t; floorY = t.y;
   }
 
   /* ---------- 가구(docs/neko-furniture.md) — 방·거실만 ----------
@@ -5864,6 +5894,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   function enterFrom(side, o) {
     if (AWAY) return;
+    const from = placeOutside(side);
+    putId = o && o.put != null ? String(o.put) : null;
+    walkTo(from === "left" ? W * 0.3 : W * 0.7);
+  }
+  /** 그쪽 끝 밖 바닥에 세운다(하던 활동은 끝, 창 위면 내려온 셈, 입에 문 것은 그대로). 닫힌 끝이라도 걸어 들어올 수 있게 */
+  function placeOutside(side) {
     const c = cat, from = side === "left" ? "left" : "right";
     if (c.act) endAct();
     leaving = null; edgeFired = null;
@@ -5871,15 +5907,33 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (c.perch) { c.perch = null; c.hopDir = 0; floorY = BASE_Y; }
     const dx = (from === "left" ? -BEYOND * 0.7 * S : W + BEYOND * 0.7 * S) - c.x;
     transformWorld((x) => x + dx, (y) => y + dy, 1);
-    c.x += dx; c.y += dy; c.vx = 0;
+    c.x += dx; c.y += dy; c.vx = 0; c.target = null;
     for (const j of c.jig) j.init = false;
     c.tailRoot.init = false;
-    if (!GROUND.has(c.mode) || c.mode === "act" || c.mode === "lie") setMode("idle");
+    if (!GROUND.has(c.mode) || c.mode !== "idle") setMode("idle");
     c.y = floorY - standH() * S;
     c.face = from === "left" ? 1 : -1;
-    putId = o && o.put != null ? String(o.put) : null;
     EDGES = { left: false, right: false }; returning = true;
-    walkTo(from === "left" ? W * 0.3 : W * 0.7);
+    return from;
+  }
+
+  /* ----- 데스크탑(Spaces) 넘김(docs/neko-screen-mode.md, 사용자 결정 2026-12-09) -----
+     화면 창은 모든 데스크탑에 떠 있어 넘겨도 같은 자리에 남는다 — 순간이동처럼 보이지 않게, 넘긴 순간(leave) 가까운 좌우 끝 밖으로
+     옮겨 두고(창 위였으면 내려온 셈 — 그 창은 옛 데스크탑에 남는다, 하던 활동은 끝, 입에 문 것은 그대로), 넘김이 끝나면(enter) 원래
+     있던 자리 근처까지 종종걸음으로 들어온다. 하던 자세(자기·식빵·앉기)는 들어와 멈춘 뒤 다시 한다. 연달아 넘기면 처음 자리를 기억해
+     마지막에 한 번만 들어온다. 잡혀 있거나 산책 중이면 아무 일도 없다 */
+  let deskFrom = null; // 넘기 전 자리(x)
+  const TROT = 1.8;    // 종종걸음: 평소 걸음의 배
+  function switchDesk(phase) {
+    const c = cat;
+    if (AWAY || c.mode === "grabbed" || press) return;
+    if (deskFrom == null) { deskFrom = c.x; placeOutside(deskFrom < W / 2 ? "left" : "right"); }
+    if (phase !== "enter") return;
+    const to = deskFrom;
+    deskFrom = null;
+    if (c.mode !== "idle" && c.mode !== "walk") setMode("idle");
+    c.trot = true;
+    walkTo(to);
   }
   function putDown() {
     const id = putId, i = carrying.findIndex((o) => o.id === id);
@@ -6182,7 +6236,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   const BUSY = new Set(["walk", "air", "fall", "crouch", "land", "shake", "grabbed"]);
   function fpsNow() {
     const c = cat;
-    if (c.mode === "grabbed" || press) return maxFps ? Math.max(maxFps, HELD_FPS) : 0;
+    if (c.mode === "grabbed" || press || c.ride != null) return maxFps ? Math.max(maxFps, HELD_FPS) : 0; // 창을 타고 가는 동안도 창을 따라 매끄럽게
     if (maxFps && (c.mood === "sleepy" || c.mode === "lie") && !BUSY.has(c.mode)) return Math.min(maxFps, SLEEP_FPS);
     return maxFps;
   }
@@ -6381,7 +6435,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     carried: () => carrying.slice(),
     // 놓아 둔 물건(선물). 자리는 면 + 비율
     // 화면 모드 여러 모니터(docs/neko-screen-mode.md 3단계)
-    shiftWorld, setEdges, walkOut, leave, enterFrom, aim,
+    shiftWorld, setEdges, walkOut, leave, enterFrom, switchDesk, aim,
     setMonitors(list) { MONITORS = Array.isArray(list) && list.length > 1 ? list : null; },
     setAway,
     get away() { return !!AWAY; },
