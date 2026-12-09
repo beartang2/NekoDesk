@@ -247,7 +247,7 @@ export function NekoScreen() {
       monitorsKey = key;
       ctrl.setMonitors(s.screens.map(({ rect: [x, y, w, h], layout }) => [x - own.rect[0], y - own.rect[1], w, h, y - own.rect[1] + layout.ground]));
     };
-    // 캣타워(neko_perch.rs): 고양이 자리(크게 움직였을 때만)와 올라탄 창 번호를 Rust 에 — 근처면 창을 자주 읽고, 올라탄 창은 30Hz 로 따라 읽는다
+    // 캣타워(neko_perch.rs): 고양이 자리(크게 움직였을 때만)와 올라탄 창 번호를 Rust 에 — 근처면 창을 자주 읽고, 올라탄 창은 따라 읽어 움직이면 같이 태운다
     let catSent: [number, number] | null = null;
     let perchSent: number | null = null;
     const reportCat = () => {
