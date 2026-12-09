@@ -1,0 +1,64 @@
+/* 생각 깊이 점 다섯(components/EffortPicker). 입력창 아이콘 위에 뜬다. 점 사이를 잇는 선 위에 점이 앉고, 지금 단계까지 찬다 */
+.effort {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-md);
+  -webkit-app-region: no-drag;
+}
+
+.effort::before {
+  content: "";
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  top: 50%;
+  height: 2px;
+  margin-top: -1px;
+  background: var(--border);
+}
+
+.effort__dot {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.effort__dot::after {
+  content: "";
+  position: absolute;
+  inset: 7px;
+  border-radius: 50%;
+  border: 1.5px solid var(--text-muted);
+  background: var(--bg-raised);
+  transition: background var(--dur-micro), border-color var(--dur-micro);
+}
+
+.effort__dot--on::after {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.effort__dot:hover::after,
+.effort__dot:focus-visible::after {
+  border-color: var(--accent);
+}
+
+/* 지금 단계는 조금 크게 */
+.effort__dot[aria-checked="true"]::after {
+  inset: 5px;
+}
+
+html.phone .effort__dot { width: 40px; height: 40px; }
+html.phone .effort__dot::after { inset: 14px; }
+html.phone .effort__dot[aria-checked="true"]::after { inset: 12px; }
+html.phone .effort::before { left: 26px; right: 26px; }

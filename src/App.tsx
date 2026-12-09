@@ -48,6 +48,7 @@ import { watchImageLoads } from "./lib/imageStick";
 import { jumpToMessage, planJump, useChatJump } from "./lib/chatJump";
 import { SessionSearch } from "./components/SessionSearch";
 import { SessionList } from "./components/SessionList";
+import { EffortPicker } from "./components/EffortPicker";
 import { WALK_HREF, openWalkLog, useWalkLogPage } from "./neko/walkLogOpen";
 import { openLedger } from "./components/Ledger";
 import { CommandPalette, type Command } from "./components/CommandPalette";
@@ -1178,6 +1179,7 @@ function Composer({
           style={{ display: "none" }}
           onChange={handleFileChange}
         />
+        <EffortPicker />
         {/* 켜져 있는 동안은 번개를 채운다. 색만으로 구분하면 놓친다. */}
         <button
           className={`composer__auto ${autoMode ? "composer__auto--on" : ""}`}

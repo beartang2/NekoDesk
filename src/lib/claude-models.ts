@@ -23,6 +23,10 @@ export interface ClaudePrice {
   cacheRead?: number;
 }
 
+/** 생각 깊이(Messages output_config.effort). 낮을수록 짧게 생각하고 싸다 */
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type Effort = (typeof EFFORTS)[number];
+
 export interface ClaudeModel {
   id: string;
   label: string;
@@ -34,6 +38,8 @@ export interface ClaudeModel {
   contextOptions: readonly number[];
   /** 응답 한 번에 받을 수 있는 max_tokens 의 천장. 넘기면 요청 전체가 400 이다. */
   maxOutput: number;
+  /** effort 를 안 보냈을 때 모델이 쓰는 생각 깊이(API 문서 기준) — 입력창의 생각 깊이 점이 처음에 이걸 가리킨다 */
+  effort: Effort;
 }
 
 /**
@@ -55,6 +61,7 @@ export const CLAUDE_MODELS: readonly ClaudeModel[] = [
     contextCap: 64_000,
     contextOptions: [32_000, 64_000, 80_000, 1_000_000],
     maxOutput: 128_000,
+    effort: "medium",
   },
   {
     id: "claude-sonnet-5-5",
@@ -64,6 +71,7 @@ export const CLAUDE_MODELS: readonly ClaudeModel[] = [
     contextCap: 64_000,
     contextOptions: [32_000, 64_000, 128_000, 400_000, 1_000_000],
     maxOutput: 128_000,
+    effort: "high",
   },
   {
     id: "claude-opus-5-5",
@@ -73,6 +81,7 @@ export const CLAUDE_MODELS: readonly ClaudeModel[] = [
     contextCap: 32_000,
     contextOptions: [32_000, 64_000, 128_000, 400_000, 1_000_000],
     maxOutput: 128_000,
+    effort: "medium",
   },
 ];
 
