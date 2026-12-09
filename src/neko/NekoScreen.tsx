@@ -58,7 +58,7 @@ const CHECK_EVERY_MS = 33;
 const HELD_EVERY_MS = 16;
 /** 화면 창이 스스로 다루는 것. 메인 창 명령으로는 부르지 않는다 */
 const LOCAL_ONLY: ReadonlySet<string> = new Set([
-  "pause", "resume", "resize", "destroy", "setMaxFps", "setScale", "setGround", "on", "shiftWorld", "setMonitors", "setEdges", "walkOut", "setPerches",
+  "pause", "resume", "resize", "destroy", "setMaxFps", "setScale", "setGround", "on", "shiftWorld", "setMonitors", "setEdges", "walkOut", "setPerches", "switchDesk",
 ]);
 /** 고양이 자리를 Rust 에 다시 알리는 움직임(px). 캣타워 '창 근처' 판단용이라 거칠어도 된다 */
 const CAT_AT_STEP = 60;
@@ -422,6 +422,11 @@ export function NekoScreen() {
         else { ctrl.pause(); cursor = null; check(); }
       }),
       me.listen<Layout>("neko-screen-layout", ({ payload }) => ctrl.setGround(payload.ground)),
+      // 데스크탑(Spaces)을 넘겼다(Rust 가 NSWorkspace 알림으로): 넘긴 순간 가까운 끝 밖으로, 넘김이 끝나면 걸어 들어온다
+      me.listen<"leave" | "enter">("neko-screen-space", ({ payload }) => {
+        ctrl.switchDesk(payload);
+        if (payload === "enter") wake();
+      }),
       me.listen<Side | null>("neko-screen-away", ({ payload }) => {
         away = payload;
         if (!away && outAt) { outAt = 0; ctrl.setEdges(CLOSED); }
