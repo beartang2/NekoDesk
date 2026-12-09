@@ -24,7 +24,7 @@ describe("저장과 모델", () => {
   });
 
   it("저장하는 단계 기록에는 본문을 안 남긴다(madeFiles 는 답 첨부가 가져간다)", () => {
-    const meta = JSON.parse(serializeMeta({ steps: [{ id: "s", tool: "code.exec", params: {}, result: { files: ["page.html"] }, summary: "", status: "done", madeFiles: [{ name: "page.html", mime: "text/html", size: 9, data: HTML, path: "" }] }] })!);
+    const meta = JSON.parse(serializeMeta({ steps: [{ id: 1, thought: "", tool: "code.exec", params: {}, result: { files: ["page.html"] }, summary: "", status: "done", madeFiles: [{ name: "page.html", mime: "text/html", size: 9, data: HTML, path: "" }] }] })!);
     expect(JSON.stringify(meta)).not.toContain("base64");
   });
 
