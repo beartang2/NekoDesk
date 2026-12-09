@@ -2185,6 +2185,13 @@ mod commands {
         crate::neko_screen::cross(&app, side)
     }
 
+    /// 화면 창: 고양이가 주인이 다른 데스크탑으로 간 걸 알아채 찾으러 간다 — 고양이 창을 지금 데스크탑으로(숨긴 채). 반환: "moved"·"here"(그새 돌아옴)·"away"(못 옮김).
+    #[cfg(target_os = "macos")]
+    #[tauri::command(async)]
+    pub fn neko_screen_follow(app: tauri::AppHandle) -> Result<&'static str, AppError> {
+        crate::neko_screen::follow_owner(&app)
+    }
+
     /// 마당 창(고양이 창·선물 창): 첫 화면을 그렸다, 또는 옮긴 모니터에서 다시 그렸다 — 숨겼던(투명도 0) 창을 보인다.
     #[cfg(target_os = "macos")]
     #[tauri::command(async)]
@@ -2860,6 +2867,8 @@ pub fn run() {
             commands::neko_screen_cross,
             #[cfg(target_os = "macos")]
             commands::neko_screen_reveal,
+            #[cfg(target_os = "macos")]
+            commands::neko_screen_follow,
             #[cfg(target_os = "macos")]
             commands::neko_screen_hide,
             #[cfg(target_os = "macos")]

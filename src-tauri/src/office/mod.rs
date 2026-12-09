@@ -90,13 +90,18 @@ pub struct Extracted {
 
 /// 원본 바이트 → 마크다운 글. 실패는 사용자에게 보일 한 줄
 pub fn extract(kind: Kind, bytes: &[u8]) -> Result<Extracted, String> {
+    extract_with(kind, bytes, &mut |_, _| {})
+}
+
+/// extract 에 진행 알림을 단 것 — PDF 만 쪽마다 `on_page(읽은 쪽, 전체 쪽)`(붙이는 칩의 진행 막대). 다른 형식은 금방 끝나 안 부른다
+pub fn extract_with(kind: Kind, bytes: &[u8], on_page: &mut dyn FnMut(u32, u32)) -> Result<Extracted, String> {
     if bytes.len() > kind.max_bytes() {
         return Err(format!("파일이 너무 커({}MB 까지 읽어).", kind.max_bytes() >> 20));
     }
     let mut warnings = Vec::new();
     let (text, parts) = match kind {
         Kind::Pdf => {
-            let r = pdf::read(bytes)?;
+            let r = pdf::read(bytes, on_page)?;
             if r.pages.iter().all(|p| p.trim().is_empty()) {
                 warnings.push("PDF 에 글이 없어(스캔한 그림 PDF 같아). 글로는 못 읽었어.".into());
             }

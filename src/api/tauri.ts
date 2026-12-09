@@ -9,6 +9,7 @@
  * (이 슬라이스에서는 todos 만 옮겼다. 나머지 도메인도 같은 패턴으로 추가한다.)
  */
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { rememberDoc, type DocFile, type DocRef } from "../lib/docs";
 import type {
   Todo,
@@ -281,18 +282,31 @@ export const mouthApi = {
   icon: (path: string) => invoke<string>("file_icon", { path }),
 };
 
+let attachJob = 0;
+
 /** 오피스 문서 첨부(docs/neko-office-docs.md, Rust office/). 원본은 이 기기 앱 데이터에만 있다 — 다른 기기에서 온 대화면 has 가 false */
 export const docApi = {
   /**
    * 원본을 보관하고 마크다운 글로 바꾼다. 나눔 머리: PDF "## 쪽 n", 엑셀 "## 시트: 이름", 파워포인트 "## 슬라이드 n"(노트는 "노트:").
    * 못 읽으면(암호·깨짐·큼) 사용자에게 보일 한 줄로 실패한다. 글이 없는 스캔 PDF 는 text 가 비고 warnings 에 까닭이 온다
    */
-  attach: async (file: File) => {
-    const got = await invoke<{ ref: DocRef; text: string; truncated: boolean; warnings: string[] }>("doc_attach", new Uint8Array(await file.arrayBuffer()), {
-      headers: { "x-name": encodeURIComponent(file.name) },
-    });
-    rememberDoc(file.name, got.ref); // doc.make 가 이름으로 찾는다
-    return got;
+  /** onProgress 를 주면 PDF 쪽을 읽는 동안 0–1 로 불린다(입력창 칩의 진행 막대 — Rust 가 1% 마다 이벤트) */
+  attach: async (file: File, onProgress?: (done: number) => void) => {
+    const job = String(++attachJob);
+    const off = onProgress
+      ? await listen<{ job: string; done: number; total: number }>("doc-attach-progress", ({ payload: p }) => {
+          if (p.job === job) onProgress(p.done / p.total);
+        })
+      : undefined;
+    try {
+      const got = await invoke<{ ref: DocRef; text: string; truncated: boolean; warnings: string[] }>("doc_attach", new Uint8Array(await file.arrayBuffer()), {
+        headers: { "x-name": encodeURIComponent(file.name), ...(off ? { "x-job": job } : {}) },
+      });
+      rememberDoc(file.name, got.ref); // doc.make 가 이름으로 찾는다
+      return got;
+    } finally {
+      off?.();
+    }
   },
   /** 저장해 둔 전체 글(doc.read). 이 기기에 없으면 실패 */
   text: (hash: string) => invoke<string>("doc_text", { hash }),

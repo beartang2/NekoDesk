@@ -58,8 +58,11 @@ const CHECK_EVERY_MS = 33;
 const HELD_EVERY_MS = 16;
 /** 화면 창이 스스로 다루는 것. 메인 창 명령으로는 부르지 않는다 */
 const LOCAL_ONLY: ReadonlySet<string> = new Set([
-  "pause", "resume", "resize", "destroy", "setMaxFps", "setScale", "setGround", "on", "shiftWorld", "setMonitors", "setEdges", "walkOut", "setPerches", "switchDesk",
+  "pause", "resume", "resize", "destroy", "setMaxFps", "setScale", "setGround", "on", "shiftWorld", "setMonitors", "setEdges", "walkOut", "setPerches",
+  "setOwner", "call", "arrive", "seekFailed", "advance",
 ]);
+/** 주인이 다른 데스크탑에 가 고양이 창이 안 보이는 동안(그리기가 멈춘다) 시간을 흘리는 간격 */
+const OWNER_TICK_MS = 100;
 /** 고양이 자리를 Rust 에 다시 알리는 움직임(px). 캣타워 '창 근처' 판단용이라 거칠어도 된다 */
 const CAT_AT_STEP = 60;
 const CLOSED = { left: false, right: false } as const;
@@ -351,6 +354,26 @@ export function NekoScreen() {
     window.addEventListener("pointerdown", onPress, true);
     window.addEventListener("pointerup", onRelease, true);
     window.addEventListener("pointercancel", onRelease, true);
+    // 데스크탑(Spaces): 고양이 창은 한 데스크탑에만 있다. 주인이 넘겨 떠나면(false) 고양이는 그 자리에서 제 할 일을 하다 상태대로
+    // 알아채고 두리번 뒤 찾으러 온다(seek → Rust 가 창을 지금 데스크탑으로 → arrive). 안 보이는 동안은 타이머로 시간을 흘린다
+    let ownerTimer: ReturnType<typeof setInterval> | undefined;
+    const setOwner = (here: boolean) => {
+      ctrl.setOwner(here);
+      clearInterval(ownerTimer);
+      ownerTimer = here ? undefined : setInterval(() => ctrl.advance(OWNER_TICK_MS / 1000), OWNER_TICK_MS);
+    };
+    const offSeek = ctrl.on("seek", () => {
+      void invoke<"moved" | "here" | "away">("neko_screen_follow")
+        .then((r) => {
+          if (r === "away") { ctrl.seekFailed(); return; }
+          setOwner(true);
+          if (r !== "moved") return; // 그새 주인이 돌아왔다: 그 자리에 그대로
+          ctrl.arrive();
+          wake();
+          requestAnimationFrame(() => void invoke("neko_screen_reveal").catch(() => {}));
+        })
+        .catch(() => ctrl.seekFailed());
+    });
     const offEdge = ctrl.on("edge", (side) => {
       void invoke<boolean>("neko_screen_cross", { side })
         .then((moved) => { if (!moved) { outAt = 0; ctrl.setEdges(CLOSED); } })
@@ -422,11 +445,10 @@ export function NekoScreen() {
         else { ctrl.pause(); cursor = null; check(); }
       }),
       me.listen<Layout>("neko-screen-layout", ({ payload }) => ctrl.setGround(payload.ground)),
-      // 데스크탑(Spaces)을 넘겼다(Rust 가 NSWorkspace 알림으로): 넘긴 순간 가까운 끝 밖으로, 넘김이 끝나면 걸어 들어온다
-      me.listen<"leave" | "enter">("neko-screen-space", ({ payload }) => {
-        ctrl.switchDesk(payload);
-        if (payload === "enter") wake();
-      }),
+      // 데스크탑(Spaces)을 넘겼다(Rust 가 NSWorkspace 알림으로): 주인이 고양이 데스크탑에 있나
+      me.listen<boolean>("neko-screen-space", ({ payload }) => setOwner(payload)),
+      // 빠른 질문으로 네코를 불렀다: 다른 데스크탑에 남아 있으면 들린다
+      me.listen("neko-screen-call", () => ctrl.call()),
       me.listen<Side | null>("neko-screen-away", ({ payload }) => {
         away = payload;
         if (!away && outAt) { outAt = 0; ctrl.setEdges(CLOSED); }
@@ -485,6 +507,8 @@ export function NekoScreen() {
       clearTimeout(wakeTimer);
       clearInterval(whyTimer);
       clearTimeout(fallTimer);
+      clearInterval(ownerTimer);
+      offSeek();
       offEdge();
       offMenu();
       window.removeEventListener("pointerdown", onRightDown, true);

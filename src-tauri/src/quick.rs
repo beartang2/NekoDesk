@@ -43,6 +43,9 @@ pub fn toggle(app: &AppHandle) {
     let ctx = read_context();
     present(&win);
     let _ = app.emit_to("quick", "quick-context", ctx);
+    // 네코를 불렀다: 마당 고양이가 다른 데스크탑에 남아 있으면 들린다(한가하면 바로 찾으러 온다)
+    #[cfg(target_os = "macos")]
+    crate::neko_screen::call(app);
 }
 
 /// 창 높이를 바꾼다. 가운데는 그대로 — 풀어 본 칸이 붙었다 빠져도 화면 가운데에 있게.

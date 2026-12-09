@@ -12,7 +12,7 @@ import { PROGRAM_HREF, ProgramLink, ProgramLinkId } from "./neko/ProgramLink";
 import { tableWheel } from "./lib/tableWheel";
 import { ScrollBottomButton } from "./components/ScrollBottomButton";
 import { useTauriEvent } from "./hooks/useTauriEvent";
-import { Sun, Moon, Monitor, Menu, Paperclip, ArrowUp, Zap, Copy, Check, X, Gift, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
+import { Sun, Moon, Monitor, Menu, Paperclip, ArrowUp, Loader2, Zap, Copy, Check, X, Gift, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { historyStep, type HistoryPos } from "./lib/input-history";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
@@ -62,12 +62,10 @@ import { UpdatePrompt } from "./components/Update";
 import { openViewer, imageName, nowStamp } from "./components/Viewer";
 import { PhoneViewer } from "./components/PhoneViewer";
 import { ConfirmPreview } from "./components/ConfirmPreview";
-import { takeDocNotice, takePhotoNotice } from "./lib/photoNotice";
-import { docKindOf } from "./lib/docs";
 import { splitSvg, svgDataUrl } from "./lib/svgBlocks";
 import { maskHome } from "./lib/home";
 import { useCatRpg } from "./hooks/useCatRpg";
-import { todosApi, scheduleApi, settingsApi, conversationApi, docApi, migrateLegacySecrets, securityApi, mapApi, SYNC_CHANGED, type SyncChanged, syncApi } from "./api/tauri";
+import { todosApi, scheduleApi, settingsApi, conversationApi, migrateLegacySecrets, securityApi, mapApi, SYNC_CHANGED, type SyncChanged, syncApi } from "./api/tauri";
 import { appEvents, resolveWordchainFirstWord } from "./lib/events";
 import { relistSessions, removeSession, useSessionStore, makeSession, type Session } from "./stores/sessionStore";
 import { isClaudeActive, nekoNameOf, refreshNews, useSettingsStore } from "./stores/settingsStore";
@@ -87,8 +85,7 @@ import { josa, roParticle } from "./lib/hangul";
 
 // 모델의 `<think>` 블록·감정 태그 떼기는 lib/replyTags 한 곳(선물 설명도 같이 쓴다)
 import { stripPetState, stripThink } from "./lib/replyTags";
-import { storeFile, removeFile } from "./agent/file-store";
-import { resizeImageForLlm, splitTall } from "./lib/image";
+import { useAttach } from "./hooks/useAttach";
 import { auroraTints, wave } from "./lib/aurora";
 import { systemDarkQuery, useThemePref, windowTheme, type ThemePref } from "./lib/theme";
 import { applyThemeColors } from "./theme-colors";
@@ -882,22 +879,6 @@ function CopyButton({ text }: { text: string }) {
 
 // ── Composer helpers ──────────────────────────────────────────────────────────
 
-function isTextFile(file: File): boolean {
-  return (
-    file.type.startsWith("text/") ||
-    /\.(js|ts|tsx|jsx|json|md|markdown|yaml|yml|toml|rs|py|go|java|c|cpp|h|css|html|xml|sh|bash|zsh|fish|env|gitignore|log|csv|sql|txt)$/i.test(file.name)
-  );
-}
-
-function readFileAsText(file: File): Promise<string> {
-  return new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onload = (e) => resolve((e.target?.result as string) ?? "");
-    reader.onerror = () => resolve("");
-    reader.readAsText(file);
-  });
-}
-
 /** 저장해둔 첨부 JSON 을 되살린다. 깨져 있으면 첨부 없이 글만 보여준다. */
 function parseAttachments(raw: string | null | undefined): AttachedFile[] | undefined {
   if (!raw) return undefined;
@@ -935,9 +916,11 @@ function Composer({
   history: string[];
 }) {
   const [value, setValue] = useState("");
-  const [files, setFiles] = useState<AttachedFile[]>([]);
-  /** 사진을 처음 붙였을 때 한 번 보이는 안내(lib/photoNotice). 그 사진을 보내거나 빼면 사라진다 */
+  /** 사진·문서를 처음 붙였을 때 한 번 보이는 안내(lib/photoNotice)나 문서 경고. 그 첨부를 보내거나 빼면 사라진다 */
   const [photoNote, setPhotoNote] = useState<string | null>(null);
+  // 첨부 칩: 받는 순간 생기고 읽는 동안 '읽는 중'. 읽는 중에 보내면 다 읽은 뒤 submit 이 다시 불린다(그동안 글은 못 고친다)
+  const att = useAttach({ onNote: setPhotoNote, onReady: () => submit() });
+  const files = att.files;
   const [autoMode, setAutoMode] = useState(isAutoApprove);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -947,11 +930,11 @@ function Composer({
 
   function submit() {
     const text = value.trim();
-    if ((!text && files.length === 0) || locked) return;
+    if ((!text && files.length === 0) || locked) return att.disarm();
     onActivity();
-    onSend(text, files);
+    if (att.wait()) return;
+    onSend(text, att.take());
     setValue("");
-    setFiles([]);
     setPhotoNote(null);
     setHistPos(null);
     draftRef.current = "";
@@ -1018,45 +1001,7 @@ function Composer({
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const selected = Array.from(e.target.files ?? []);
     e.target.value = "";
-    void addFiles(selected);
-  }
-
-  async function addFiles(selected: File[]) {
-    // Store raw File objects so the file.upload tool can access them
-    for (const file of selected) {
-      storeFile(file);
-    }
-    // 문서를 못 읽었거나(암호·깨짐·큼) 글이 없을 때 그 까닭 한 줄 — 안내 칸에 띄운다
-    let docNote: string | null = null;
-    const newFiles = await Promise.all(
-      selected.map(async (file): Promise<AttachedFile> => {
-        if (file.type.startsWith("image/")) {
-          // 세로로 긴 캡처는 Claude 에 보낼 조각도 같이 만든다(lib/image splitTall) — 화면·저장은 지금처럼 한 장
-          const [dataUrl, pieces] = await Promise.all([resizeImageForLlm(file), splitTall(file)]);
-          return { name: file.name, content: "", dataUrl, size: file.size, type: file.type, ...(pieces ? { pieces } : {}) };
-        }
-        // 오피스 문서·PDF·한글(docs/neko-office-docs.md §1): 원본은 이 기기에 두고 글(마크다운)로 바꿔 싣는다. 못 읽으면 칩에 '못 읽음'과
-        // 까닭을 달고 네코에게도 그 한 줄이 간다(붙은 것처럼 보이는데 없는 문서를 읽으려 헛짚었다 — 2026-12-09)
-        if (docKindOf(file.name)) {
-          try {
-            const got = await docApi.attach(file);
-            if (got.warnings.length) docNote = got.warnings[0];
-            return { name: file.name, content: got.text, size: file.size, type: file.type, doc: got.ref };
-          } catch (e) {
-            const why = e instanceof Error && e.message ? e.message : typeof e === "string" && e ? e : "문서를 못 읽었어.";
-            docNote = why;
-            return { name: file.name, content: "", size: file.size, type: file.type, docError: why };
-          }
-        }
-        const content = isTextFile(file) ? await readFileAsText(file) : "";
-        return { name: file.name, content, size: file.size, type: file.type };
-      })
-    );
-    setFiles((prev) => [...prev, ...newFiles]);
-    // 고르기·붙여넣기·끌어다 놓기·폰 첨부가 다 이 길이다. 사진·문서 안내는 처음 한 번만 글이 온다
-    const note = docNote ?? (newFiles.some((f) => f.doc) ? takeDocNotice() : null) ?? (newFiles.some((f) => f.dataUrl) ? takePhotoNotice() : null);
-    if (note) setPhotoNote(note);
-    if (newFiles.length > 0) appEvents.emit("nekoHint", { kind: "attach" });
+    att.add(selected);
   }
 
   // 창 어디에 떨어뜨려도 첨부한다. 첨부 버튼과 같은 File 이라 처리도 같다.
@@ -1103,7 +1048,7 @@ function Composer({
         .filter((file): file is File => !!file);
       if (dropped.length) {
         onActivity();
-        void addFiles(dropped);
+        att.add(dropped);
       }
     };
     window.addEventListener("dragenter", onEnter);
@@ -1118,17 +1063,9 @@ function Composer({
       window.removeEventListener("dragover", onOver);
       window.removeEventListener("drop", onDrop);
     };
-    // addFiles·onActivity 는 매번 새로 만들어지지만 상태는 setter 로만 바꾼다.
+    // att.add 는 그대로이고 onActivity 는 매번 새로 만들어지지만 상태는 setter 로만 바꾼다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [locked]);
-
-  function removeAttachedFile(index: number) {
-    setFiles((prev) => {
-      const removed = prev[index];
-      if (removed) removeFile(removed.name);
-      return prev.filter((_, i) => i !== index);
-    });
-  }
 
   return (
     <div className="composer">
@@ -1152,10 +1089,10 @@ function Composer({
       )}
       {files.length > 0 && (
         <div className="composer__files">
-          <Attachments files={files} onRemove={removeAttachedFile} compact />
+          <Attachments files={files} onRemove={att.remove} compact />
         </div>
       )}
-      {photoNote && files.some((f) => f.dataUrl) && <p className="composer__note">{photoNote}</p>}
+      {photoNote && files.some((f) => f.dataUrl || f.doc) && <p className="composer__note">{photoNote}</p>}
       <div className="composer__row">
         <textarea
           ref={textareaRef}
@@ -1171,11 +1108,12 @@ function Composer({
             if (!pasted.length) return;
             e.preventDefault();
             onActivity();
-            void addFiles(pasted);
+            att.add(pasted);
           }}
           onFocus={onActivity}
           rows={1}
           disabled={locked}
+          readOnly={att.armed}
         />
         <input
           ref={fileInputRef}
@@ -1214,13 +1152,14 @@ function Composer({
         ) : (
           <button
             className="composer__send"
-            onClick={submit}
+            // 읽는 중에 누르면 다 읽은 뒤 보낸다. 기다리는 동안은 돌고, 또 누르면 안 보낸다
+            onClick={att.armed ? att.disarm : submit}
             onPointerDown={keepFocus}
             onMouseDown={keepFocus}
             disabled={!value.trim() && files.length === 0}
-            title="보내기"
+            title={att.armed ? "다 읽으면 보내 — 누르면 취소" : att.reading ? "다 읽으면 보내" : "보내기"}
           >
-            <ArrowUp size={16} strokeWidth={2.5} />
+            {att.armed ? <Loader2 size={16} strokeWidth={2.5} className="att__spin" /> : <ArrowUp size={16} strokeWidth={2.5} />}
           </button>
         )}
       </div>

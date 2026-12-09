@@ -68,9 +68,9 @@ const NEAR_PT: f64 = 300.0;
 /// 올라탄 창이 움직였는지 이 간격으로 본다. 움직이기 시작하면 고양이가 같이 타고 가도록 그 창만 GRAB_TICK(16ms)마다 읽고
 /// (사용자 결정 2026-12-09 — 예전엔 움직이면 떨어뜨렸다), RIDE_QUIET 동안 안 움직이면 이 간격으로 돌아온다
 const PERCH_WATCH: Duration = Duration::from_millis(100);
-/// 데스크탑(Spaces)을 넘긴 뒤 이만큼 더 넘김이 없으면 다 넘긴 것 — 고양이가 걸어 들어온다(연달아 넘기면 마지막에 한 번).
-const SPACE_SETTLE: Duration = Duration::from_millis(400);
 const RIDE_QUIET: Duration = Duration::from_millis(300);
+/// 고양이 창을 지금 데스크탑으로 옮길 때 모든 데스크탑에 두었다 빼기까지(같은 차례에 빼면 옛 데스크탑에 남았다)
+const SPACE_SETTLE: Duration = Duration::from_millis(150);
 
 /// 화면 창이 처음과 바뀔 때 받는 판 크기와 바닥(엔진 세계 좌표).
 #[derive(Serialize, Clone, Copy, Debug, PartialEq)]
@@ -275,8 +275,9 @@ struct State {
     perch_debug_on: bool,
     /// 마지막으로 보낸 캣타워 표시.
     perch_debug: Option<PerchDebugFrame>,
-    /// 데스크탑(Spaces)을 마지막으로 넘긴 때. 넘김이 SPACE_SETTLE 동안 멈추면 고양이를 들어오게 하고 지운다.
-    space_at: Option<Instant>,
+    /// 고양이 창이 지금 데스크탑(Spaces)에 있다 — 주인이 고양이 곁에 있다. 넘겨서 떠나면 false: 고양이는 옛 데스크탑에 남고
+    /// 알아채면 찾으러 온다(`follow_owner`). 그동안 커서·발판은 안 읽는다(옛 데스크탑의 창은 화면 목록에 없다).
+    owner_here: bool,
     poller: bool,
 }
 
@@ -323,7 +324,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     ride: None,
     perch_debug_on: false,
     perch_debug: None,
-    space_at: None,
+    owner_here: true,
     poller: false,
 });
 
@@ -763,9 +764,11 @@ fn create(app: &AppHandle) -> Result<(), AppError> {
         // 키 창이 아닌 패널이라, 끄면 첫 클릭을 창 활성화에 써 버린다.
         .accept_first_mouse(true)
         // 파일 물려주기(§7): Tauri 끌어다 놓기(경로가 온다). 받는 자리에서만 클릭 통과를 꺼서 거기서만 받는다
+        // 주인이 다른 데스크탑으로 가도 고양이는 제 할 일을 하고 알아채야 한다 — 안 보이는 동안도 스크립트를 멈추지 않는다
+        .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
         .build()?;
     let ns = win.ns_window()? as usize;
-    if !on_main(app, move || unsafe { macos::setup(ns as *mut objc2::runtime::AnyObject) })? {
+    if !on_main(app, move || unsafe { macos::setup(ns as *mut objc2::runtime::AnyObject, false) })? {
         log::warn!("화면 네코 창을 패널로 못 바꿨어 — 눌렀을 때 키보드를 뺏을 수 있다");
     }
     // 첫 화면을 그리면 화면 창이 `neko_screen_reveal` 을 부른다. 안 오면 폴러가 REVEAL_AFTER 뒤에 보인다
@@ -890,7 +893,7 @@ fn create_decor(app: &AppHandle, label: &str) -> Result<tauri::WebviewWindow, Ap
         .disable_drag_drop_handler()
         .build()?;
     let ns = win.ns_window()? as usize;
-    on_main(app, move || unsafe { macos::setup(ns as *mut objc2::runtime::AnyObject) })?;
+    on_main(app, move || unsafe { macos::setup(ns as *mut objc2::runtime::AnyObject, true) })?;
     // 첫 화면을 그리면 선물 창이 `neko_screen_reveal` 을 부른다. 안 오면 REVEAL_AFTER 뒤에 보인다
     let (app, label) = (app.clone(), label.to_string());
     std::thread::spawn(move || {
@@ -913,7 +916,8 @@ fn start_poller(app: &AppHandle) -> Result<(), AppError> {
         }
         st.poller = true;
     }
-    // 데스크탑(Spaces) 넘김 알림은 앱이 끝날 때까지 한 번만 건다(main thread 에서 — 기다리지 않는다, 여기가 main thread 일 수 있다)
+    // 데스크탑(Spaces) 넘김 알림은 앱이 끝날 때까지 한 번만 건다(main thread 에서 — 기다리지 않는다, 여기가 main thread 일 수 있다).
+    // 화면 창이 없을 때(방·거실) 오는 알림은 버린다
     static SPACES: std::sync::Once = std::sync::Once::new();
     SPACES.call_once(|| {
         let app2 = app.clone();
@@ -924,28 +928,97 @@ fn start_poller(app: &AppHandle) -> Result<(), AppError> {
     Ok(())
 }
 
-/// 데스크탑(Spaces)을 넘겼다(NSWorkspace 알림, main thread). 넘긴 방향은 모른다(공식 알림만 쓴다 — 사용자 결정 2026-12-09). 화면 창은
-/// 모든 데스크탑에 떠 있어 넘겨도 같은 자리에 남으니, 넘긴 순간 고양이를 가까운 끝 밖으로 옮기고(`neko-screen-space` "leave"), 넘김이
-/// SPACE_SETTLE 동안 멈추면 폴러가 걸어 들어오게 한다("enter").
+/// 데스크탑(Spaces)을 넘겼다(NSWorkspace 알림, main thread). 넘긴 방향은 모른다(공식 알림만 쓴다 — 사용자 결정 2026-12-09). 고양이 창은
+/// 한 데스크탑에만 있어(사용자 결정 2026-12-09 — 0.1.60 은 모든 데스크탑에 띄워 제자리에 떠 있다 사라졌다) 넘기면 옛 데스크탑과 함께
+/// 밀려 나간다. 고양이 창이 지금 데스크탑에 있는지(`isOnActiveSpace`)가 바뀔 때만 화면 창에 `neko-screen-space`(있음 true·없음 false) —
+/// 엔진이 고양이 상태대로 알아채면 찾으러 온다(`follow_owner`). 잡고 있으면 손에 든 채 바로 따라온다.
 fn space_changed(app: &AppHandle) {
-    let mouse = macos::mouse_now();
-    let separate = unsafe { macos::separate_spaces() };
-    let Ok(mut st) = STATE.lock() else { return };
-    if !space_hop(st.on, st.grabbing && st.grab_cat, separate, st.at, mouse) {
+    let Some(win) = app.get_webview_window(LABEL) else { return };
+    let Ok(ns) = win.ns_window() else { return };
+    let here = unsafe { macos::on_active_space(ns as *mut objc2::runtime::AnyObject) };
+    let held = STATE.lock().is_ok_and(|st| st.on && st.grabbing && st.grab_cat);
+    log::info!(target: "space", "데스크탑 넘김: 고양이 창이 지금 데스크탑에 {}{}", if here { "있다" } else { "없다" }, if held && !here { "(잡고 있어 옮긴다)" } else { "" });
+    if !here && held {
+        // 잡고 넘겼다: 손에 든 채 바로 따라온다(옮기는 동안 기다려야 해 main thread 밖에서). 숨겼다 보일 때 그리는 건 화면 창이 한다
+        let (app, ns) = (app.clone(), ns as usize);
+        std::thread::spawn(move || {
+            let r = move_to_active_space(&app, ns);
+            log::info!(target: "space", "잡은 채 옮기기: {r:?}");
+            if let Ok(mut st) = STATE.lock() {
+                st.hidden_at = Some(Instant::now()); // 숨긴 채 옮겼다 — 폴러가 REVEAL_AFTER 뒤 보인다
+            }
+        });
         return;
     }
-    let first = st.space_at.is_none();
-    st.space_at = Some(Instant::now());
-    drop(st);
-    if first {
-        let _ = app.emit_to(LABEL, "neko-screen-space", "leave");
+    let Ok(mut st) = STATE.lock() else { return };
+    if !st.on || st.owner_here == here {
+        return;
     }
+    owner_moved(&mut st, here);
+    drop(st);
+    let _ = app.emit_to(LABEL, "neko-screen-space", here);
 }
 
-/// 데스크탑을 넘겼을 때 고양이가 따라올까. 마당이 꺼졌으면(방·거실) 아무 일도 없고, 잡고 있으면 손에 든 채 따라온다(창이 모든 데스크탑에
-/// 있다). 모니터마다 Spaces 를 따로 쓰면 커서가 있는 모니터의 데스크탑이 바뀐 것이라 고양이 모니터(`cat_monitor`)가 아니면 그대로. 순수 함수
-fn space_hop(on: bool, held: bool, separate: bool, cat_monitor: Option<[f64; 4]>, mouse: Option<[f64; 2]>) -> bool {
-    on && !held && (!separate || matches!((cat_monitor, mouse), (Some(r), Some(m)) if inside(r, m)))
+/// 주인이 고양이 데스크탑에 있고 없음이 바뀌었다. 돌아오거나 고양이가 찾아오면 새 데스크탑의 창으로 발판을 다시 읽는다
+/// (옛 창 위에 있던 고양이는 내려와 따라온다 — 그 창은 옛 데스크탑에).
+fn owner_moved(st: &mut State, here: bool) {
+    st.owner_here = here;
+    st.perch_at = None;
+    st.ride = None;
+    st.perch_seen = None;
+}
+
+/// 화면 창: 고양이가 주인이 없어진 걸 알아채고 두리번거린 뒤 찾으러 간다 — 고양이 창을 지금 데스크탑으로 옮긴다(숨긴 채. 화면 창이
+/// 가장자리 밖에 세우고 그린 뒤 `neko_screen_reveal`). 반환: "moved" 옮겼다, "here" 그새 주인이 돌아와 이미 같은 데스크탑(옮기지 않는다),
+/// "away" 못 옮겼다.
+pub fn follow_owner(app: &AppHandle) -> Result<&'static str, AppError> {
+    let win = app.get_webview_window(LABEL).ok_or("화면 창이 없어.")?;
+    let ns = win.ns_window()? as usize;
+    let r = move_to_active_space(app, ns)?;
+    log::info!(target: "space", "주인 찾으러 가기: {r}");
+    let mut st = STATE.lock()?;
+    if r == "moved" {
+        st.hidden_at = Some(Instant::now()); // 안 그려도 REVEAL_AFTER 뒤엔 보인다
+    }
+    if r != "away" {
+        owner_moved(&mut st, true);
+    }
+    Ok(r)
+}
+
+/// 고양이 창을 숨긴 채 지금 데스크탑으로(공식 기능 두 단계 — `macos::join_active_space` 뒤 SPACE_SETTLE 지나 `settle_space`). main thread 가 아닌
+/// 데서 부른다(그사이 기다린다). 반환: "moved"·"here"(이미 지금 데스크탑)·"away"(못 옮김 — 다시 보인다)
+fn move_to_active_space(app: &AppHandle, ns: usize) -> Result<&'static str, AppError> {
+    let here = on_main(app, move || unsafe {
+        let ns = ns as *mut objc2::runtime::AnyObject;
+        if macos::on_active_space(ns) {
+            return true;
+        }
+        macos::hide(ns);
+        macos::join_active_space(ns);
+        false
+    })?;
+    if here {
+        return Ok("here");
+    }
+    std::thread::sleep(SPACE_SETTLE);
+    let moved = on_main(app, move || unsafe {
+        let ns = ns as *mut objc2::runtime::AnyObject;
+        let moved = macos::settle_space(ns);
+        if !moved {
+            macos::reveal(ns);
+        }
+        moved
+    })?;
+    Ok(if moved { "moved" } else { "away" })
+}
+
+/// 빠른 질문 창을 열었다(⌃⇧N — 주인이 네코를 불렀다). 고양이가 다른 데스크탑에 남아 있으면 들린다: 한가하면 기다리지 않고 바로
+/// 찾으러 온다(자는 중·활동 중·토라짐이면 그대로 — 엔진 `call`).
+pub fn call(app: &AppHandle) {
+    if STATE.lock().is_ok_and(|st| st.on && !st.owner_here) {
+        let _ = app.emit_to(LABEL, "neko-screen-call", ());
+    }
 }
 
 /// 화면 자리가 켜져 있는 동안 돈다. 꺼지면 다음 깸에서 끝난다(다시 켜면 새로 뜬다).
@@ -958,7 +1031,6 @@ fn poll(app: AppHandle) {
             Ok(st) if st.on => st.active == Some(true),
             Ok(mut st) => {
                 st.poller = false;
-                st.space_at = None;
                 return;
             }
             Err(_) => return,
@@ -967,13 +1039,16 @@ fn poll(app: AppHandle) {
             survey(&app);
             watch_front(&app);
         }
-        let near = active && follow(&app, &mut sent, &mut away_sent);
-        if active {
+        // 주인이 다른 데스크탑에 가 있으면 커서·발판은 안 읽는다(고양이는 옛 데스크탑에서 제 할 일을 한다 — 옛 창은 화면 목록에 없어
+        // 읽으면 발판이 다 사라져 떨어진다)
+        let here = STATE.lock().is_ok_and(|st| st.owner_here);
+        let near = active && here && follow(&app, &mut sent, &mut away_sent);
+        if active && here {
             perch_tick(&app);
         } else {
             sent = None;
         }
-        let (mut late, mut resync, mut grab, mut space) = (false, false, false, false);
+        let (mut late, mut resync, mut grab) = (false, false, false);
         if let Ok(mut st) = STATE.lock() {
             late = st.hidden_at.is_some_and(|t| t.elapsed() > REVEAL_AFTER);
             if late {
@@ -984,18 +1059,6 @@ fn poll(app: AppHandle) {
                 st.resync_at = None;
             }
             grab = (st.grabbing && st.grab_cat) || riding(&st);
-            space = active && st.space_at.is_some_and(|t| t.elapsed() >= SPACE_SETTLE);
-            if space {
-                // 다 넘겼다: 새 데스크탑의 창으로 발판을 다시 읽는다(옛 창 위에 있던 고양이는 내려와 따라온다 — 그 창은 옛 데스크탑에)
-                st.space_at = None;
-                st.perch_at = None;
-                st.perch_win = None;
-                st.perch_seen = None;
-                st.ride = None;
-            }
-        }
-        if space {
-            let _ = app.emit_to(LABEL, "neko-screen-space", "enter");
         }
         if late {
             let _ = reveal(&app, LABEL);
@@ -1394,7 +1457,7 @@ pub(crate) mod macos {
     use std::ffi::c_void;
 
     /// make_panel 이 주는 것(모든 Space·전체화면 앱 위)에 더해: Mission Control 에서 옮겨지지
-    /// 않고(Stationary), ⌘` 순환에 안 끼고(IgnoresCycle).
+    /// 않고(Stationary), ⌘` 순환에 안 끼고(IgnoresCycle). 고양이 창만 모든 Space 를 뺀다(`setup` all_spaces) — 한 데스크탑에 있다.
     const CAN_JOIN_ALL_SPACES: usize = 1 << 0;
     const STATIONARY: usize = 1 << 4;
     const IGNORES_CYCLE: usize = 1 << 6;
@@ -1483,10 +1546,11 @@ pub(crate) mod macos {
         pub video: bool,
     }
 
-    /// 패널로 바꾸고 클릭을 흘린다. ⌘H 로 앱을 숨겨도 마당(고양이·선물)은 남는다. main thread 전용.
-    pub unsafe fn setup(window: *mut AnyObject) -> bool {
+    /// 패널로 바꾸고 클릭을 흘린다. ⌘H 로 앱을 숨겨도 마당(고양이·선물)은 남는다. 선물 창은 모든 데스크탑에(`all_spaces`), 고양이 창은
+    /// 한 데스크탑에만 — 넘기면 옛 데스크탑과 함께 밀려 나가고, 찾으러 올 때 `join_active_space`·`settle_space` 로 옮긴다(사용자 결정 2026-12-09). main thread 전용.
+    pub unsafe fn setup(window: *mut AnyObject, all_spaces: bool) -> bool {
         let ok = make_panel(window, false, false);
-        let _: () = msg_send![window, setCollectionBehavior: CAN_JOIN_ALL_SPACES | FULL_SCREEN_AUXILIARY | STATIONARY | IGNORES_CYCLE];
+        let _: () = msg_send![window, setCollectionBehavior: behavior(all_spaces)];
         let _: () = msg_send![window, setIgnoresMouseEvents: Bool::YES];
         let _: () = msg_send![window, setCanHide: Bool::NO];
         // 페이지가 첫 화면을 그릴 때까지 안 보인다(`reveal`) — 그 전 한 프레임이 모니터를 덮지 않게
@@ -1551,7 +1615,11 @@ pub(crate) mod macos {
             }
         }
         if show {
-            let _: () = msg_send![window, orderFrontRegardless];
+            // 다른 데스크탑에 남아 있는 고양이 창은 그대로 둔다(앞으로 올리면 지금 데스크탑으로 끌려올 수 있다 — 찾으러 오는 건 고양이가 정한다)
+            let shown: Bool = msg_send![window, isVisible];
+            if !shown.as_bool() || on_active_space(window) {
+                let _: () = msg_send![window, orderFrontRegardless];
+            }
         } else {
             let _: () = msg_send![window, orderOut: std::ptr::null_mut::<AnyObject>()];
         }
@@ -1605,12 +1673,28 @@ pub(crate) mod macos {
         })
     }
 
-    /// 모니터마다 Spaces 를 따로 쓰나(시스템 설정 › 데스크탑 및 Dock '디스플레이마다 별도의 Spaces'). 아무 스레드에서나.
-    pub unsafe fn separate_spaces() -> bool {
-        AnyClass::get(c"NSScreen").is_some_and(|cls| {
-            let b: Bool = msg_send![cls, screensHaveSeparateSpaces];
-            b.as_bool()
-        })
+    fn behavior(all_spaces: bool) -> usize {
+        (if all_spaces { CAN_JOIN_ALL_SPACES } else { 0 }) | FULL_SCREEN_AUXILIARY | STATIONARY | IGNORES_CYCLE
+    }
+
+    /// 창이 지금 데스크탑(모니터마다 Spaces 를 따로 쓰면 그 모니터의 지금 데스크탑)에 있다. main thread 전용.
+    pub unsafe fn on_active_space(window: *mut AnyObject) -> bool {
+        let b: Bool = msg_send![window, isOnActiveSpace];
+        b.as_bool()
+    }
+
+    /// 한 데스크탑에만 있는 창을 지금 데스크탑으로 옮기기 1단계 — 공식 기능만: 내렸다가(orderOut) 모든 데스크탑에 두고 앞으로 올린다.
+    /// 같은 차례에 바로 빼면 창 서버가 안 받아 옛 데스크탑에 남았다(실기 2026-12-09) — 조금 뒤 `settle_space` 로 뺀다. main thread 전용.
+    pub unsafe fn join_active_space(window: *mut AnyObject) {
+        let _: () = msg_send![window, orderOut: std::ptr::null_mut::<AnyObject>()];
+        let _: () = msg_send![window, setCollectionBehavior: behavior(true)];
+        let _: () = msg_send![window, orderFrontRegardless];
+    }
+
+    /// 2단계: 다시 한 데스크탑에만 — 지금 데스크탑에 남는다. 반환: 지금 데스크탑에 있다. main thread 전용.
+    pub unsafe fn settle_space(window: *mut AnyObject) -> bool {
+        let _: () = msg_send![window, setCollectionBehavior: behavior(false)];
+        on_active_space(window)
     }
 
     /// 데스크탑(Spaces)이 바뀔 때마다 `f`(NSWorkspace activeSpaceDidChange — 공식 알림만, 비공개 CGS 는 안 쓴다). 알림 센터가 블록을
@@ -1693,19 +1777,6 @@ pub(crate) mod macos {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn space_hop_follows_only_in_the_yard_when_not_held_and_on_the_cats_monitor() {
-        use super::space_hop;
-        let cat = Some([0.0, 0.0, 1512.0, 982.0]);
-        let (here, there) = (Some([700.0, 500.0]), Some([2000.0, 500.0]));
-        assert!(space_hop(true, false, false, cat, there)); // 모니터가 Spaces 를 같이 쓰면 늘
-        assert!(!space_hop(false, false, false, cat, here)); // 마당이 아니면(방·거실) 아무 일도 없다
-        assert!(!space_hop(true, true, false, cat, here)); // 잡고 있으면 손에 든 채
-        assert!(space_hop(true, false, true, cat, here)); // 모니터마다 따로: 커서가 고양이 모니터면
-        assert!(!space_hop(true, false, true, cat, there)); // 다른 모니터의 데스크탑이 바뀌었다
-        assert!(!space_hop(true, false, true, None, here));
-    }
-
     #[test]
     fn yard_layers_put_frames_under_app_windows() {
         use super::macos::{level, Layer};

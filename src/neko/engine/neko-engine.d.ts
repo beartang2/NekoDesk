@@ -116,6 +116,8 @@ export interface NekoEvents {
   edge: "left" | "right";
   /** leave(다른 장소로 가기)로 그쪽 끝을 다 넘었다. edge 와 따로 온다(화면 창이 창을 옮기지 않게) */
   exit: "left" | "right";
+  /** 주인이 다른 데스크탑으로 간 걸 알아채 두리번을 마쳤다 — 호스트가 창을 지금 데스크탑으로 옮기고 arrive(못 옮기면 seekFailed) */
+  seek: void;
   /** enterFrom 의 put: 들어와 멈추고 입에 문 것을 내려놓았다 — 그 바닥 자리(id 는 머리 gift:·decor: 를 뗀 것) */
   put: { id: string } & NekoDecorSpot;
   /** 놓아 둔 물건 하나와 한 판 놀았음(at = Date.now()). 호스트가 저장해 setDecor 의 lastPlayed 로 돌려주면 껐다 켜도 오래 안 논 것부터 */
@@ -241,11 +243,19 @@ export interface NekoController {
   /** 그쪽 끝 밖으로 옮겨 놓고 걸어 들어온다(하던 활동은 끝낸다). put = 입에 문 그 id 를 들어와 멈추면 내려놓고 "put" */
   enterFrom(side: "left" | "right", o?: { put?: string }): void;
   /**
-   * 데스크탑(Spaces)을 넘겼다(사용자 결정 2026-12-09). leave: 가까운 좌우 끝 밖으로 옮겨 둔다(창 위면 내려온 셈, 하던 활동은 끝, 입에 문
-   * 것은 그대로). enter: 넘기 전 자리 근처까지 종종걸음으로 들어온다(하던 자세는 멈춘 뒤 다시). 연달아 leave 해도 처음 자리를 기억하고,
-   * leave 없이 enter 면 둘 다 한다. 잡혀 있거나 산책 중이면 아무 일도 없다
+   * 데스크탑(Spaces) — 주인이 고양이 데스크탑에 있나(사용자 결정 2026-12-09). false 면 고양이는 그 자리에서 제 할 일을 하다 상태대로
+   * 알아챈다(자는 중이면 깬 뒤, 활동 중이면 끝난 뒤, 토라졌으면 풀린 뒤, 한가하면 3초 뒤 — 난수 없음). 알아채면 두리번 뒤 "seek".
+   * true(주인이 돌아왔다)면 두리번을 멈추고 그대로 있는다
    */
-  switchDesk(phase: "leave" | "enter"): void;
+  setOwner(here: boolean): void;
+  /** 주인이 불렀다(빠른 질문): 한가하면 기다리지 않고 알아챈다(자는 중·활동 중·토라짐이면 그대로) */
+  call(): void;
+  /** "seek" 뒤 호스트가 창을 지금 데스크탑으로 옮겼다(숨긴 채): 가까운 좌우 끝 밖에서 지금 자리 근처까지 종종걸음으로 들어온다 */
+  arrive(): void;
+  /** "seek" 뒤 창을 못 옮겼다: 두리번을 접고 한가해지면 다시 알아챈다 */
+  seekFailed(): void;
+  /** 그리지 않고 시간만 흘린다(최대 0.5초). 창이 안 보여 그리기가 멈춘 동안(다른 데스크탑) 호스트가 타이머로 부른다. 그리는 중이면 아무것도 안 한다 */
+  advance(sec: number): void;
   /**
    * 사용자가 시킨 대상(neko.act): 다음에 시작하는 선물 놀이(giftplay)는 그 선물 하나와 한 판(play 가 있으면 그 방식 — 크기·기운이
    * 안 맞으면 엔진이 맞는 것으로), fetch 면 물고 가까운 끝으로 나간다(leave → "exit"). 자유 가구 놀이는 fid 그 가구에서. 한 번 쓰면 지운다

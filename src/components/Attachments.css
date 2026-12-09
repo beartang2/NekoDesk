@@ -112,6 +112,20 @@
 /* 붙일 때 못 읽은 문서: 까닭은 칩 폭 안에서 줄을 바꾼다 */
 .att__sub--bad { color: var(--error); white-space: normal; }
 
+/* 읽는 중(입력창 — hooks/useAttach): 아이콘이 돌고, 쪽 수를 아는 PDF 는 아래 막대가 읽은 만큼(--p) 찬다. 막대는 칩 안쪽 */
+.att__spin { animation: att-spin 0.9s linear infinite; }
+@keyframes att-spin { to { rotate: 360deg; } }
+@media (prefers-reduced-motion: reduce) { .att__spin { animation-duration: 3s; } }
+.att__bar {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 1px;
+  background: linear-gradient(to right, var(--accent) var(--p), var(--border) 0);
+}
+
 /* ── 제거 버튼 ── */
 .att__remove {
   position: absolute;
@@ -135,6 +149,7 @@
 /* 지우기 버튼은 그 카드에 마우스를 올렸을 때만. 늘 떠 있으면 첨부 목록이 시끄럽다.
    키보드로 넘어왔을 때도 보여야 한다. */
 .att:hover .att__remove,
+.att--reading .att__remove,
 .att__remove:focus-visible {
   opacity: 1;
 }
