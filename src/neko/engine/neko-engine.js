@@ -254,7 +254,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     build: "normal", bd: { ...BUILDS.normal }, // 고른 체형과, 지금 그 체형으로 바뀌어 가는 중간값
     legLen: "normal", ll: { ...LEG_LENS.normal }, // 다리 길이도 마찬가지
     act: null, side: null, actP: null, pounce: null,
-    perch: null, hopDir: 0, pendingAct: null, ride: null, trot: false, // 캣타워: 올라앉은 창 윗변 · 내려가려고 가는 쪽 · 내려가서 시작할 활동 · 창을 타고 가는 중이면 마지막으로 옮겨진 때 · 데스크탑을 넘겨 종종걸음으로 들어오는 중
+    perch: null, hopDir: 0, pendingAct: null, ride: null, trot: false, seeking: false, // 캣타워: 올라앉은 창 윗변 · 내려가려고 가는 쪽 · 내려가서 시작할 활동 · 창을 타고 가는 중이면 마지막으로 옮겨진 때 · 주인을 찾아 종종걸음으로 들어오는 중
     tailEp: null, tailForce: null, annoy: 0, puffHold: 0, dropH: 0, // 꼬리 언어: 사건 신호 · 미리보기 · 짜증 · 꼬리펑 유지 · 떨어진 높이
   };
   const NECK_PROBE = jigProbe(NECK[0], NECK[1]);
@@ -366,6 +366,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     let label = LABEL[m];
     if (c.act) { const sp = actOf(c.act.key); if (m === "act" || (sp.roam && (m === "idle" || m === "walk" || m === "crouch"))) label = sp.label; }
     if (m === "crouch" && c.ride != null) label = RIDE_LABEL;
+    if (c.seeking) label = SEEK_LABEL;
     const w = c.side && sideOk(onKey(), c.side.key) && (declFor(c.side.key) || MIX[c.side.key] || {}).with; // 곧 벗을 곁들임은 빼고
     if (w) label = `${w} ${label}`;
     if (label !== lastLabel) { lastLabel = label; emit("label", label); }
@@ -640,6 +641,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     for (const key of ["len", "hind", "front"]) c.ll[key] = lerp(c.ll[key], LT[key], kb);
     if (c.act) actStep(dt);
     if (c.side) sideStep(dt);
+    ownerStep(dt);
     propsStep(dt);
     carryStep(dt);
     decorStep(dt); furnitureStep(dt); wandStep(dt);
@@ -655,6 +657,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     switch (c.mode) {
       case "idle":
         c.vx = 0;
+        if (c.seeking) break; // 두리번: 그 자리에 서서 돌아보기만(ownerStep)
         if (c.hopDir && hopStep()) break;
         if (fileAt) { fileApproach(); break; } // 파일을 끄는 중: 커서 쪽으로(앉기·눕기로 넘어가지 않는다)
         if (c.resume && c.act && !isRoam()) c.resume = false; // 소품을 놓는 활동 중엔 하던 걸음을 잇지 않는다(소품에서 멀어진다)
@@ -680,7 +683,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         }
         const dx = c.target - c.x, dir = Math.sign(dx) || c.face;
         if (dir !== c.face) { c.face = dir; c.resume = true; setMode("idle"); break; }
-        c.speed = lerp(c.speed, WALK * S * (c.act && actOf(c.act.key).run ? 2.1 : c.trot ? TROT : feel.walk), 1 - Math.exp(-dt * 5)); // 쫓아가기는 달린다. 데스크탑을 넘겨 따라올 땐 종종걸음. 평소 걸음은 기분 따라
+        c.speed = lerp(c.speed, WALK * S * (c.act && actOf(c.act.key).run ? 2.1 : c.trot ? TROT : feel.walk), 1 - Math.exp(-dt * 5)); // 쫓아가기는 달린다. 주인을 찾아 데스크탑을 건너올 땐 종종걸음. 평소 걸음은 기분 따라
         c.vx = c.face * c.speed * clamp(Math.abs(dx) / (26 * S), 0.3, 1);
         c.x += c.vx * dt;
         c.gait += (Math.abs(c.vx) * dt) / (STRIDE * S);
@@ -5917,24 +5920,58 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     return from;
   }
 
-  /* ----- 데스크탑(Spaces) 넘김(docs/neko-screen-mode.md, 사용자 결정 2026-12-09) -----
-     화면 창은 모든 데스크탑에 떠 있어 넘겨도 같은 자리에 남는다 — 순간이동처럼 보이지 않게, 넘긴 순간(leave) 가까운 좌우 끝 밖으로
-     옮겨 두고(창 위였으면 내려온 셈 — 그 창은 옛 데스크탑에 남는다, 하던 활동은 끝, 입에 문 것은 그대로), 넘김이 끝나면(enter) 원래
-     있던 자리 근처까지 종종걸음으로 들어온다. 하던 자세(자기·식빵·앉기)는 들어와 멈춘 뒤 다시 한다. 연달아 넘기면 처음 자리를 기억해
-     마지막에 한 번만 들어온다. 잡혀 있거나 산책 중이면 아무 일도 없다 */
-  let deskFrom = null; // 넘기 전 자리(x)
-  const TROT = 1.8;    // 종종걸음: 평소 걸음의 배
-  function switchDesk(phase) {
-    const c = cat;
-    if (AWAY || c.mode === "grabbed" || press) return;
-    if (deskFrom == null) { deskFrom = c.x; placeOutside(deskFrom < W / 2 ? "left" : "right"); }
-    if (phase !== "enter") return;
-    const to = deskFrom;
-    deskFrom = null;
-    if (c.mode !== "idle" && c.mode !== "walk") setMode("idle");
+  /* ----- 데스크탑(Spaces) 넘김: 주인 찾으러 오기(docs/neko-screen-mode.md, 사용자 결정 2026-12-09) -----
+     고양이 창은 한 데스크탑에만 있어 주인이 넘기면 고양이는 옛 데스크탑에 그대로 남는다(setOwner(false)). 알아채기는 고양이 상태로만
+     정한다 — 확률·난수 없음: 자는 중(눕기)이면 모르고 깨면, 활동 중이면 끝나고, 토라졌으면 풀리고, 산책 중이면 돌아와서 — 한가한
+     채로 NOTICE_S 가 지나면 알아챈다(빠른 질문으로 부르면(call) 한가할 때 기다리지 않는다). 알아채면 두리번(몸을 양쪽으로 돌리고 꼬리
+     물음표)한 뒤 "seek" → 호스트가 창을 지금 데스크탑으로 옮기고 arrive → 가까운 좌우 끝 밖에서 넘기 전 자리 근처까지 종종걸음으로
+     들어온다(하던 자세는 멈춘 뒤 다시, 창 위였으면 내려온 셈, 입에 문 것은 그대로). 그새 주인이 돌아오면(setOwner(true)) 두리번을
+     멈추고 그 자리에 그대로 있는다. 안 보이는 동안 호스트가 advance 로 시간을 흘린다(그리지 않는다) */
+  const NOTICE_S = 3;   // 한가한 채로 이만큼(초) 지나면 주인이 없는 걸 알아챈다
+  const SEEK_S = 1.9;   // 두리번(돌아보기 두 번) 길이
+  const TROT = 1.8;     // 종종걸음: 평소 걸음의 배
+  const SEEK_LABEL = "주인 찾는 중";
+  let owner = { here: true, free: 0, called: false, seek: null };
+  /** 두리번 시작·끝(cat.seeking 은 상태 글·idle 이 본다 — 엔진을 만드는 중에도 읽혀 cat 에 둔다) */
+  function setSeek(v) { owner.seek = v; if (cat.seeking !== !!v) { cat.seeking = !!v; refreshLabel(); } }
+  /** 주인을 못 알아챌 상태: 자는 중(눕기)·활동 중(삐짐 포함)·토라짐·산책 중 */
+  const ownerBusy = () => { const c = cat; return !!AWAY || c.mode === "lie" || c.pose === "lie" || !!c.act || !!c.sulky || c.petSulk > 0 || !GROUND.has(c.mode); };
+  function setOwner(here) {
+    owner = { here: !!here, free: 0, called: false, seek: owner.seek };
+    setSeek(null);
+  }
+  function call() { if (!owner.here) owner.called = true; }
+  function ownerStep(dt) {
+    if (owner.here) return;
+    const c = cat, s = owner.seek;
+    if (s) {
+      if (ownerBusy() || c.mode === "grabbed") { setSeek(null); owner.free = 0; return; } // 그새 다른 일(감독이 시킨 활동 등): 끝나면 다시
+      s.t += dt; c.vx = 0;
+      if (c.mode === "idle" && s.turns < 2 && s.t > 0.45 + 0.6 * s.turns) { c.face = -c.face; setMode("idle"); s.turns++; } // 양쪽을 돌아본다
+      if (s.t >= SEEK_S && !s.sent) { s.sent = true; emit("seek"); }
+      return;
+    }
+    owner.free = ownerBusy() ? 0 : owner.free + dt;
+    if (owner.free > 0 && (owner.called || owner.free >= NOTICE_S)) {
+      c.target = null; c.hopDir = 0; c.vx = 0; c.speed = 0; c.resume = false;
+      if (c.mode !== "idle") setMode("idle");
+      setSeek({ t: 0, turns: 0, sent: false });
+      startTailEp("question", SEEK_S);
+      c.ears.forEach((e) => (e.v -= 2.5)); // 귀를 쫑긋
+    }
+  }
+  /** 호스트가 창을 지금 데스크탑으로 옮겼다(숨긴 채): 가까운 끝 밖에 세우고 넘기 전 자리 근처까지 종종걸음으로 들어온다 */
+  function arrive() {
+    const c = cat, to = c.x;
+    setOwner(true);
+    if (AWAY) return;
+    placeOutside(to < W / 2 ? "left" : "right");
     c.trot = true;
     walkTo(to);
   }
+  /** 못 옮겼다(그새 돌아왔으면 setOwner(true) 가 따로 온다): 두리번을 접고 한가해지면 다시 알아챈다 */
+  function seekFailed() { owner.free = 0; setSeek(null); }
+
   function putDown() {
     const id = putId, i = carrying.findIndex((o) => o.id === id);
     putId = null;
@@ -6248,6 +6285,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (wait > 8) timer = setTimeout(() => { timer = 0; raf = requestAnimationFrame(frame); }, wait);
     else raf = requestAnimationFrame(frame);
   }
+  /**
+   * 그리지 않고 시간만 흘린다(최대 0.5초) — 주인이 다른 데스크탑에 가 고양이 창이 안 보이는 동안 호스트가 타이머로 부른다(rAF 가 안 와
+   * 활동이 안 끝나고 알아채지도 못한다). 그리고 있거나(최근 0.25초 안에 그렸다) 멈췄으면(잠금 등) 아무것도 안 한다
+   */
+  function advance(sec) {
+    if (paused || performance.now() - lastDraw < 250) return;
+    const n = Math.min(Math.round(Math.max(0, sec) / DT), 60);
+    for (let i = 0; i < n; i++) step(DT);
+  }
   /** 기다리는 중이면 지금 상한으로 다시(잡기 시작·상한 바뀜 — 졸 때 15 로 기다리다 잡혀도 바로 60) */
   function kick() { if (timer) { clearTimeout(timer); timer = 0; } schedule(); }
   function frame(now) {
@@ -6435,7 +6481,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     carried: () => carrying.slice(),
     // 놓아 둔 물건(선물). 자리는 면 + 비율
     // 화면 모드 여러 모니터(docs/neko-screen-mode.md 3단계)
-    shiftWorld, setEdges, walkOut, leave, enterFrom, switchDesk, aim,
+    shiftWorld, setEdges, walkOut, leave, enterFrom, setOwner, call, arrive, seekFailed, advance, aim,
     setMonitors(list) { MONITORS = Array.isArray(list) && list.length > 1 ? list : null; },
     setAway,
     get away() { return !!AWAY; },
