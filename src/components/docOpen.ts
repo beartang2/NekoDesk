@@ -1,6 +1,7 @@
 import { startDrag } from "@crabnebula/tauri-plugin-drag";
-import { docApi } from "../api/tauri";
+import { docApi, madeApi } from "../api/tauri";
 import type { DocRef } from "../lib/docs";
+import { IS_PHONE } from "../lib/platform";
 import { openViewer } from "./Viewer";
 
 /**
@@ -13,6 +14,33 @@ export async function openDoc(name: string, doc: DocRef): Promise<void> {
   const asText = async () => openViewer({ name, text: await docApi.text(doc.hash) });
   if (doc.kind === "hwpx") return asText().catch(() => {});
   await docApi.preview(doc.hash, name).catch(() => asText().catch(() => {}));
+}
+
+/** data URL 의 글 본문(글 종류일 때만). 아니면 null */
+export function madeText(data: string): string | null {
+  const m = /^data:([^;,]+);base64,(.*)$/s.exec(data);
+  if (!m || !/^(text\/|application\/(json|xml))/.test(m[1])) return null;
+  try {
+    return new TextDecoder().decode(Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0)));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 네코가 코드로 만든 파일 카드(docs/neko-chat-files.md): 본문을 원래 이름으로 풀어 기기 훑어보기로 연다(맥 qlmanage — 앱 밖 프로세스,
+ * 폰 QLPreviewController). 폰의 HTML 은 앱 안 장의 격리 틀로(스크립트·바깥 연결 없음, 앱과 다른 출처 — PhoneViewer HTML_GUARD).
+ * 훑어보기를 못 띄우면 글 파일은 지금 뷰어의 글 보기로(글자로만), 아니면 조용히
+ */
+export async function openMade(name: string, data: string): Promise<void> {
+  if (IS_PHONE && /^data:text\/html[;,]/.test(data)) {
+    const html = madeText(data);
+    if (html !== null) return openViewer({ name, html });
+  }
+  await madeApi.preview(name, data).catch(() => {
+    const text = madeText(data);
+    if (text !== null) openViewer({ name, text });
+  });
 }
 
 let icon: string | null = null;

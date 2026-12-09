@@ -89,6 +89,21 @@ pub fn doc_preview(window: tauri::WebviewWindow, app: tauri::AppHandle, hash: St
     super::preview::open(&window, &path)
 }
 
+/// 코드 실행이 만든 파일 카드(docs/neko-chat-files.md): 대화에 실린 본문(data URL)을 원래 이름으로 임시 폴더에 풀어 기기 훑어보기로 연다.
+/// 훑어보기는 앱 밖(맥 qlmanage, 폰 Quick Look 서비스)에서 그려 HTML 도 앱·기기에 손대지 못한다
+#[tauri::command(async)]
+pub fn made_preview(window: tauri::WebviewWindow, name: String, data: String) -> Result<(), AppError> {
+    use base64::{engine::general_purpose, Engine as _};
+    let b64 = data.split_once(";base64,").map(|(_, b)| b).ok_or_else(|| AppError::msg("파일 본문이 없어."))?;
+    let bytes = general_purpose::STANDARD.decode(b64.trim()).map_err(|_| AppError::msg("파일 본문이 깨졌어."))?;
+    let tmp = std::env::temp_dir().join("nekodesk-made.tmp");
+    std::fs::write(&tmp, bytes)?;
+    let ext = std::path::Path::new(&name).extension().and_then(|e| e.to_str()).unwrap_or("txt").to_string();
+    let path = super::preview::named_copy(&tmp, &name, &ext);
+    let _ = std::fs::remove_file(&tmp);
+    super::preview::open(&window, &path?)
+}
+
 /// 맥: 원본 경로(카드 끌어내기)
 #[cfg(desktop)]
 #[tauri::command(async)]

@@ -895,6 +895,9 @@ pub struct CodeExecResult {
     pub exit_code: i32,
     pub truncated: bool,
     pub image_data_url: Option<String>,
+    /// 이번 실행이 새로 만든(고친) 그림 아닌 파일 — 답 밑 카드가 된다(exec::collect_made_files)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<crate::exec::MadeFile>,
 }
 
 
@@ -2706,6 +2709,7 @@ pub fn run() {
             office::commands::doc_has,
             office::commands::doc_base64,
             office::commands::doc_preview,
+            office::commands::made_preview,
             #[cfg(desktop)]
             office::commands::doc_path,
             #[cfg(desktop)]

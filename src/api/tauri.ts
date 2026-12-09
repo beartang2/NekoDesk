@@ -214,6 +214,9 @@ export const knowledgeApi = {
   remove: (key: string) => invoke<void>("knowledge_remove", { key }),
 };
 
+/** 코드 실행이 만든 파일 카드: 본문(data URL)을 원래 이름으로 풀어 기기 훑어보기로 연다(docs/neko-chat-files.md) */
+export const madeApi = { preview: (name: string, data: string) => invoke<void>("made_preview", { name, data }) };
+
 /** 네코 일기 쪽(`diary:YYYY-MM-DD` 값들 — neko/nekoDiary) */
 export const diaryApi = { list: () => invoke<string[]>("diary_list") };
 

@@ -39,6 +39,7 @@ const TABLE: Record<Exclude<ToolName, "user.ask" | "neko.self" | "neko.act" | "n
   "ledger.recurring": "calendar", // 매달 그날
   "code.exec": "typing",
   "doc.make": "typing",
+  "program.add": "box", // 선물함에 넣는다
   "web.search": "window",
   "web.scrape": "reading",
   "weather.get": "window",

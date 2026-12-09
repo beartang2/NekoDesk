@@ -90,6 +90,8 @@ export type ToolName =
   | "code.exec"
   /** 문서 만들기·고치기 — Claude 서버 실행 칸(agent/doc-make, Claude 프로필만) */
   | "doc.make"
+  /** 채팅에서 만든 프로그램을 선물함 '실험' 탭에(agent/program-add — 맥·Claude 만) */
+  | "program.add"
   | "web.search"
   | "web.scrape"
   | "file.upload"
@@ -241,7 +243,12 @@ export interface CodeExecResult {
   exit_code: number;
   truncated: boolean;
   image_data_url?: string;
+  /** 이번 실행이 새로 만든 그림 아닌 파일(맥 exec::collect_made_files, 폰 lib/pyBox) — 답 밑 카드가 된다(docs/neko-chat-files.md) */
+  files?: MadeFile[];
 }
+
+/** 코드 실행이 만든 파일 하나. data 는 data URL — 상한을 넘으면 빈 글(카드 없이 이름·경로만 모델에게) */
+export interface MadeFile { name: string; mime: string; size: number; data: string; path: string }
 
 export interface FsReadResult {
   /** `   12→내용` 형태로 줄번호가 붙은 본문. */
@@ -377,6 +384,8 @@ export interface AgentStep {
   imageDataUrl?: string;
   /** doc.make 가 만든 파일(이 기기 보관함) — 답 메시지의 첨부 카드가 된다(useAgentLoop) */
   outputFiles?: DocFile[];
+  /** code.exec 가 만든 파일(본문 포함). 답 메시지의 카드가 된다 — 결과(result)에는 이름만 남긴다 */
+  madeFiles?: MadeFile[];
   /** web.scrape 가 받아 온 페이지 이미지 — 다음 호출에 모델에게만 보인다(화면·저장 X). */
   pageImages?: string[];
   /** 긴 결과를 답이 끝난 뒤 한 번 줄인 글(agent/result-digest — 이 기기 표). 대화 기록을 짤 때 붙고(pastCalls), 오래된·예산에 안 들어가는 결과를 실을 때 원문 대신 쓴다 */

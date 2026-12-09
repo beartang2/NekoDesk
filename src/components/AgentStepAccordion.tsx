@@ -30,7 +30,7 @@ import {
   Users,
   Wrench,
   X,
-  type LucideIcon, Music, Newspaper, SlidersHorizontal, Wallet } from "lucide-react";
+  type LucideIcon, FlaskConical, Music, Newspaper, SlidersHorizontal, Wallet } from "lucide-react";
 import type { AgentStep, ToolName } from "../agent/types";
 import { INTERNAL_TOOLS } from "../agent/agent-context";
 import { IS_PHONE } from "../lib/platform";
@@ -69,6 +69,7 @@ const TOOL_META: Record<Exclude<ToolName, "neko.self" | "neko.act" | "neko.look"
   "ledger.recurring": { label: "고정 지출·수입", icon: Wallet },
   "code.exec": { label: "코드 실행", icon: Terminal },
   "doc.make": { label: "문서 만들기", icon: FileText },
+  "program.add": { label: "실험에 넣기", icon: FlaskConical },
   "web.search": { label: "웹 검색", icon: Search },
   "web.scrape": { label: "페이지 읽기", icon: Globe },
   "weather.get": { label: "날씨 확인", icon: CloudSun },

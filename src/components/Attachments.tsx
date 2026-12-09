@@ -17,7 +17,7 @@ import "./Attachments.css";
 import { openViewer } from "./Viewer";
 import { docApi } from "../api/tauri";
 import { IS_PHONE } from "../lib/platform";
-import { dragDocOut, openDoc } from "./docOpen";
+import { dragDocOut, openDoc, openMade } from "./docOpen";
 
 /**
  * 첨부 파일 표시 — 채팅 말풍선과 입력창이 같은 모양을 쓴다.
@@ -89,6 +89,8 @@ export function Attachments({ files, onRemove, compact = false }: Props) {
           </figure>
         ) : f.doc ? (
           <DocCard key={i} file={f} compact={compact} onRemove={onRemove && (() => onRemove(i))} />
+        ) : f.data !== undefined ? (
+          <MadeCard key={i} file={f} compact={compact} />
         ) : (
           <div key={i} className="att att--file" title={f.name} onClick={() => openViewer({ name: f.name, text: f.content || undefined })}>
             <span className="att__icon"><Icon size={compact ? 13 : 15} strokeWidth={1.75} /></span>
@@ -136,6 +138,25 @@ function DocCard({ file: f, compact, onRemove }: { file: AttachedFile; compact: 
         <span className="att__sub">{sub}</span>
       </span>
       {onRemove && <RemoveButton onClick={onRemove} />}
+    </div>
+  );
+}
+
+/**
+ * 네코가 코드로 만든 파일 카드(docs/neko-chat-files.md) — 문서 카드와 같은 모양. 본문(data)이 대화에 실려 있어 맥·폰 어디서든 누르면
+ * 기기 훑어보기로 연다. 동기화가 크기 때문에 본문을 비웠으면 자리만 표시한다
+ */
+function MadeCard({ file: f, compact }: { file: AttachedFile; compact: boolean }) {
+  const here = !!f.data;
+  const Icon = iconFor(f.name, f.type);
+  const sub = here ? [extensionOf(f.name).toUpperCase(), formatBytes(f.size)].filter(Boolean).join(" · ") : "만든 기기에서 볼 수 있습니다";
+  return (
+    <div className={`att att--file${here ? "" : " att--away"}`} title={f.name} onClick={here ? () => void openMade(f.name, f.data!) : undefined}>
+      <span className="att__icon"><Icon size={compact ? 13 : 15} strokeWidth={1.75} /></span>
+      <span className="att__meta">
+        <span className="att__name">{f.name}</span>
+        <span className="att__sub">{sub}</span>
+      </span>
     </div>
   );
 }
