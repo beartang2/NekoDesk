@@ -62,6 +62,11 @@ export interface AttachedFile {
   name: string;
   content: string; // text content; empty for binary files
   dataUrl?: string; // base64 data URL for image files
+  /**
+   * 세로로 긴 캡처를 Claude 에 보낼 조각들(lib/image splitTall — 위에서부터, 경계가 조금 겹친다). 이 기기 메모리에만 있다 —
+   * 저장·동기화는 dataUrl 한 장이고(serializeAttachments 가 안 담는다), 다시 열면 없어 dataUrl 로 간다
+   */
+  pieces?: string[];
   size: number;
   type: string;
   /** 오피스 문서(lib/docs — PDF·워드·엑셀·파워포인트·HWPX): 원본을 가리키는 해시. 카드를 누르면 기기 훑어보기로 연다(components/docOpen) */
@@ -437,8 +442,10 @@ export function buildLlmContent(text: string, files: AttachedFile[], past = fals
   if (text) parts.push({ type: "text", text });
   for (const f of rest) {
     if (f.dataUrl) {
-      parts.push({ type: "image_url", image_url: { url: f.dataUrl } });
-      parts.push({ type: "text", text: `(파일명: ${f.name})` });
+      // 세로로 긴 캡처는 Claude 에 조각들로(작은 모델은 지금처럼 한 장 — 그 모델의 그림 한도·컨텍스트가 작다)
+      const urls = claude && f.pieces?.length ? f.pieces : [f.dataUrl];
+      for (const url of urls) parts.push({ type: "image_url", image_url: { url } });
+      parts.push({ type: "text", text: urls.length > 1 ? `(파일명: ${f.name} — 세로로 긴 그림을 위에서부터 ${urls.length}조각으로 나눴다. 이웃 조각은 경계가 조금 겹친다)` : `(파일명: ${f.name})` });
     } else if (f.data !== undefined) {
       parts.push({ type: "text", text: madeLine(f) });
     } else if (f.content) {

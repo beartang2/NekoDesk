@@ -87,7 +87,7 @@ import { josa, roParticle } from "./lib/hangul";
 // 모델의 `<think>` 블록·감정 태그 떼기는 lib/replyTags 한 곳(선물 설명도 같이 쓴다)
 import { stripPetState, stripThink } from "./lib/replyTags";
 import { storeFile, removeFile } from "./agent/file-store";
-import { resizeImageForLlm } from "./lib/image";
+import { resizeImageForLlm, splitTall } from "./lib/image";
 import { auroraTints, wave } from "./lib/aurora";
 import { systemDarkQuery, useThemePref, windowTheme, type ThemePref } from "./lib/theme";
 import { applyThemeColors } from "./theme-colors";
@@ -1030,8 +1030,9 @@ function Composer({
     const newFiles = await Promise.all(
       selected.map(async (file): Promise<AttachedFile> => {
         if (file.type.startsWith("image/")) {
-          const dataUrl = await resizeImageForLlm(file);
-          return { name: file.name, content: "", dataUrl, size: file.size, type: file.type };
+          // 세로로 긴 캡처는 Claude 에 보낼 조각도 같이 만든다(lib/image splitTall) — 화면·저장은 지금처럼 한 장
+          const [dataUrl, pieces] = await Promise.all([resizeImageForLlm(file), splitTall(file)]);
+          return { name: file.name, content: "", dataUrl, size: file.size, type: file.type, ...(pieces ? { pieces } : {}) };
         }
         // 오피스 문서·PDF·HWPX(docs/neko-office-docs.md §1): 원본은 이 기기에 두고 글(마크다운)로 바꿔 싣는다. 못 읽으면 지금처럼 파일로
         if (docKindOf(file.name)) {

@@ -67,3 +67,85 @@ export function rasterizeForLlm(dataUrl: string, maxPx = 768): Promise<string | 
     img.src = dataUrl;
   });
 }
+
+/**
+ * 세로로 긴 그림(폰 스크롤 캡처)을 Claude 에 보낼 조각으로 나누는 값. 한 장을 통째로 보내면 앱이 긴 변 768 로 줄여(첨부 미리보기 사본)
+ * 1170×10000 캡처는 폭 90px 남짓이 돼 글자가 안 보였다. Claude 4.7 이후·5 계열은 한 장을 긴 변 2576px·4784 시각 토큰까지 그대로 보고
+ * (그보다 크면 줄인다), 비용은 ⌈w/28⌉×⌈h/28⌉ 토큰이다(platform.claude.com/docs …/vision-coordinates). 20장 넘는 요청은 각 변 3000px 이하.
+ * - ratio: 높이가 폭의 이만큼 넘어야 '세로로 긴' 그림이다. 폰 화면 한 장(약 2.2)은 지금처럼 한 장으로 간다
+ * - width: 조각 폭(글자가 읽히게). 원본이 더 좁으면 그 폭
+ * - height: 조각 높이 — 1000×2576 이 3312 토큰이라 Claude 가 다시 안 줄인다
+ * - overlap: 이웃 조각이 겹치는 높이(경계의 한 줄이 잘리지 않게, 폰 글자 두 줄쯤)
+ * - max: 한 그림의 조각 상한. 더 길면 폭을 줄여 이 안에 넣는다 — 한 그림 최대 6 × 3312 = 19,872 토큰
+ */
+export const TALL = { ratio: 2.5, width: 1000, height: 2576, overlap: 96, max: 6 } as const;
+
+/** Claude 가 한 그림에 매기는 시각 토큰 */
+export const imageTokens = (w: number, h: number) => Math.ceil(w / 28) * Math.ceil(h / 28);
+
+export interface TallPlan {
+  /** 조각 폭과, 그 폭으로 줄인 그림 전체 높이 */
+  width: number;
+  height: number;
+  /** 위에서부터 조각마다 시작 높이와 높이(줄인 그림 기준) */
+  cuts: { y: number; h: number }[];
+}
+
+/** 자를 계획(크기만). 세로로 길지 않거나 조각 하나에 들어가면 null — 지금처럼 한 장 */
+export function planTall(w: number, h: number): TallPlan | null {
+  if (w <= 0 || h < w * TALL.ratio) return null;
+  const step = TALL.height - TALL.overlap;
+  const cover = TALL.max * step + TALL.overlap;
+  let width = Math.min(w, TALL.width);
+  let height = Math.round((h * width) / w);
+  if (height <= TALL.height) return null;
+  if (height > cover) {
+    width = Math.max(1, Math.floor((width * cover) / height));
+    height = Math.min(cover, Math.round((h * width) / w));
+  }
+  const cuts: TallPlan["cuts"] = [];
+  for (let y = 0; ; y += step) {
+    const ch = Math.min(TALL.height, height - y);
+    cuts.push({ y, h: ch });
+    if (y + ch >= height) break;
+  }
+  return { width, height, cuts };
+}
+
+/**
+ * 세로로 긴 그림을 planTall 대로 잘라 JPEG 조각들(data URL)로. 세로로 길지 않거나 못 읽으면 null.
+ * 조각은 보낼 때만 쓴다 — 채팅 화면·저장·동기화는 지금처럼 resizeImageForLlm 한 장이다
+ */
+export function splitTall(file: Blob): Promise<string[] | null> {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onerror = () => resolve(null);
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onerror = () => resolve(null);
+      img.onload = () => {
+        const plan = planTall(img.width, img.height);
+        if (!plan) return resolve(null);
+        const sy = img.height / plan.height;
+        try {
+          resolve(
+            plan.cuts.map(({ y, h }) => {
+              const c = document.createElement("canvas");
+              c.width = plan.width;
+              c.height = h;
+              const g = c.getContext("2d")!;
+              g.fillStyle = "#fff"; // JPEG 는 비치는 바탕을 검게 칠한다
+              g.fillRect(0, 0, c.width, c.height);
+              g.drawImage(img, 0, y * sy, img.width, h * sy, 0, 0, plan.width, h);
+              return c.toDataURL("image/jpeg", 0.85);
+            })
+          );
+        } catch {
+          resolve(null);
+        }
+      };
+      img.src = e.target?.result as string;
+    };
+    reader.readAsDataURL(file);
+  });
+}
