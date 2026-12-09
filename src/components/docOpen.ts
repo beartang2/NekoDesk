@@ -12,7 +12,7 @@ import { openViewer } from "./Viewer";
  */
 export async function openDoc(name: string, doc: DocRef): Promise<void> {
   const asText = async () => openViewer({ name, text: await docApi.text(doc.hash) });
-  if (doc.kind === "hwpx") return asText().catch(() => {});
+  if (doc.kind === "hwpx" || doc.kind === "hwp") return asText().catch(() => {});
   await docApi.preview(doc.hash, name).catch(() => asText().catch(() => {}));
 }
 

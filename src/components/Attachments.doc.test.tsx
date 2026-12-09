@@ -104,4 +104,14 @@ describe("오피스 문서 카드", () => {
     expect(sent("doc_has")).toHaveLength(0);
     expect(sent("viewer_open")[0].args).toEqual({ item: { name: "메모.txt", text: "글" } });
   });
+
+  it("붙일 때 못 읽은 문서: 칩에 '못 읽음'과 까닭(크기 대신), 누르면 글 보기", () => {
+    const bad: AttachedFile = { name: "최솟값을_찾아서.pdf", content: "", size: 36 << 20, type: "application/pdf", docError: "암호가 걸린 PDF 라 못 읽었어." };
+    render(<Attachments files={[bad]} />);
+    const sub = card().querySelector(".att__sub")!;
+    expect(sub.textContent).toBe("못 읽음 · 암호가 걸린 PDF 라 못 읽었어.");
+    expect(sub.classList.contains("att__sub--bad")).toBe(true);
+    expect(card().title).toBe("최솟값을_찾아서.pdf — 못 읽음: 암호가 걸린 PDF 라 못 읽었어.");
+    expect(sent("doc_has")).toHaveLength(0);
+  });
 });

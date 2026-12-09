@@ -109,6 +109,8 @@
 .att--away .att__icon,
 .att--away .att__name { opacity: 0.6; }
 .att--away .att__sub { white-space: normal; }
+/* 붙일 때 못 읽은 문서: 까닭은 칩 폭 안에서 줄을 바꾼다 */
+.att__sub--bad { color: var(--error); white-space: normal; }
 
 /* ── 제거 버튼 ── */
 .att__remove {

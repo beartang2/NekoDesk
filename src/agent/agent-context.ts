@@ -2,6 +2,7 @@ import { toWireToolCalls } from "./tool-calls";
 import { estimateMessagesTokens, estimateTokens } from "./token-estimate";
 import { CACHE } from "./claude-messages";
 import type { AgentStep, ContentPart, LlmMessage, ToolCall } from "./types";
+import { DOC_DATA_NOTE } from "../lib/docs";
 
 /**
  * 컨텍스트 중 대화·툴 결과에 쓸 비율.
@@ -387,7 +388,13 @@ function nativeTurnMessages(turn: ContextTurn, verbatim: boolean): LlmMessage[] 
               { type: "text", text: resultText(call, step, verbatim) },
               ...step.pageImages.map((url): ContentPart => ({ type: "image_url", image_url: { url } })),
             ]
-          : resultText(call, step, verbatim),
+          // 큰 PDF 의 쪽 묶음(doc.read, Claude): 원본 쪽은 전송 계층이 문서 블록으로 바꾼다(withPdfBlocks — 못 실으면 뽑은 글 그대로)
+          : step.pdfPages
+            ? [
+                { type: "text", text: resultText(call, step, verbatim) },
+                { type: "text", text: `${DOC_DATA_NOTE}\n${step.pdfPages.text}`, doc: { hash: step.pdfPages.hash, kind: "pdf", parts: step.pdfPages.parts, pages: [step.pdfPages.from, step.pdfPages.to] } },
+              ]
+            : resultText(call, step, verbatim),
       })
     ),
   ]);

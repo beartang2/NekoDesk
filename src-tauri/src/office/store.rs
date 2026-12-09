@@ -51,7 +51,7 @@ pub fn find(dir: &Path, hash: &str) -> Option<(PathBuf, Kind)> {
     if !valid_hash(hash) {
         return None;
     }
-    [Kind::Pdf, Kind::Docx, Kind::Xlsx, Kind::Pptx, Kind::Hwpx].into_iter().find_map(|k| {
+    [Kind::Pdf, Kind::Docx, Kind::Xlsx, Kind::Pptx, Kind::Hwpx, Kind::Hwp].into_iter().find_map(|k| {
         let p = dir.join(format!("{hash}.{}", k.ext()));
         p.is_file().then(|| {
             touch(&p);

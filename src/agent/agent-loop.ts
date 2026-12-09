@@ -266,6 +266,12 @@ async function runCall(
       step.pageImages = pages;
       step.result = { ...(step.result as object), page_images: `[이미지 ${pages.length}장]` };
     }
+    // doc.read 가 고른 큰 PDF 의 쪽 묶음(Claude): 다음 호출에 원본 쪽을 문서 블록으로 싣는다(agent-context). 결과 패널엔 범위만
+    const pdf = (result as { pdf_pages?: AgentStep["pdfPages"] } | null)?.pdf_pages;
+    if (pdf) {
+      step.pdfPages = pdf;
+      step.result = { ...(step.result as object), pdf_pages: `[PDF ${pdf.from}–${pdf.to}쪽]` };
+    }
 
     // 만든 문서 파일은 step 에 담는다 — 답 메시지의 첨부 카드가 된다(해시는 모델에 안 보인다)
     const made = (result as { files?: DocFile[] } | null)?.files;

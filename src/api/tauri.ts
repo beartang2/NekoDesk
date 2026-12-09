@@ -299,8 +299,14 @@ export const docApi = {
   has: (hash: string) => invoke<boolean>("doc_has", { hash }),
   /** 기기 훑어보기로 연다(맥 qlmanage 창, 폰 QLPreviewController — 공유·저장은 그 창 단추). 한글(HWPX)·원본 없음은 실패 */
   preview: (hash: string, name: string) => invoke<void>("doc_preview", { hash, name }),
-  /** Claude 문서 블록용 원본 base64(최근 몇 개는 메모리에). 20MB 넘거나 없으면 실패 — 글로 보낸다 */
+  /** Claude 문서 블록용 원본 base64(최근 몇 개는 메모리에). 20MB 넘거나 없으면 실패 — 쪽 묶음(pdfPages)이나 글로 보낸다 */
   base64: (hash: string) => invoke<string>("doc_base64", { hash }),
+  /**
+   * 큰 PDF 의 from–to 쪽을 떼어 낸 새 PDF(기기 PDFKit). 묶음이 8MB 를 넘으면 뒤쪽을 줄여 맞추고 실제 범위를 준다. data 를 원할 때만 base64 가 온다
+   * (범위만 보는 doc.read 는 안 받고, 전송 계층이 실을 때 받는다 — 만든 것은 Rust 가 메모리에 둔다). 범위가 문서 밖이거나 한 쪽도 크면 실패
+   */
+  pdfPages: (hash: string, from: number, to: number, data = false) =>
+    invoke<{ from: number; to: number; data?: string }>("doc_pdf_pages", { hash, from, to, data }),
   /** 맥: 원본 경로(카드 끌어내기) */
   path: (hash: string) => invoke<string>("doc_path", { hash }),
   /** 맥: ~/Downloads 에 복사하고 경로를 돌려준다 */

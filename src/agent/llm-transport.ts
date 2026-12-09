@@ -6,7 +6,7 @@ import { WEB_SEARCH_MODEL, WEB_SEARCH_USD, claudeModelOf, findClaudeModel } from
 import { CACHE, createMessagesStreamAdapter, toMessagesRequest, type CacheMode, type MessagesUsage } from "./claude-messages";
 import { chatShape, noteCache } from "./cacheStats";
 import { docApi } from "../api/tauri";
-import { DOC_DATA_NOTE } from "../lib/docs";
+import { DOC_DATA_NOTE, PDF_CHUNK_PAGES, PDF_REQUEST_BYTES, PDF_REQUEST_PAGES, PDF_WHOLE_PARTS } from "../lib/docs";
 import { redactSecrets } from "./outbound-guard";
 import { maskHome } from "../lib/home";
 import type { LlmMessage, NativeSearchResult } from "./types";
@@ -143,35 +143,73 @@ export function usageOf(u: { input_tokens?: number | null; output_tokens?: numbe
   return { input: u.input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0, output: u.output_tokens ?? 0 };
 }
 
-/** 원본 그대로 보내는 PDF 의 쪽수 상한(docs/neko-office-docs.md §1.4). 넘으면 바꾼 글로 보낸다 */
-export const PDF_MAX_PARTS = 100;
+/** 원본 그대로 보내는 PDF 의 쪽수 상한(docs/neko-office-docs.md §1.4). 넘으면 앞 쪽 묶음을 보낸다 */
+export const PDF_MAX_PARTS = PDF_WHOLE_PARTS;
+
+/** 원본 PDF 를 읽는 두 길: 통째로(20MB 까지)와 쪽 묶음(실제 범위를 함께 준다) */
+export interface PdfLoad {
+  whole: (hash: string) => Promise<string>;
+  pages: (hash: string, from: number, to: number) => Promise<{ from: number; to: number; data?: string }>;
+}
+
+type Got = { data: string; from: number; to: number; whole: boolean };
 
 /**
- * PDF 첨부를 문서 블록으로 보낼 채비(docs/neko-office-docs.md §1.3): `doc` 표시가 달린 글 조각 가운데 PDF 이고 쪽수가 상한 안이며
- * 이 기기에 원본이 있는 것(`load` 가 base64 를 준다)에 원본을 실어 둔다 — claude-messages 가 그 조각을 [자료 표시 글, 문서 블록]으로 바꾼다.
- * 원본이 없으면(`load` 가 던진다 — 다른 기기에서 온 대화, 정리된 파일) 그 조각의 글 그대로 간다. 같은 문서는 한 요청에서 한 번만 읽는다.
+ * PDF 첨부를 문서 블록으로 보낼 채비(docs/neko-office-docs.md §1.3·§1.4): `doc` 표시가 달린 글 조각 가운데 PDF 이고 이 기기에 원본이 있는
+ * 것에 원본을 실어 둔다 — claude-messages 가 그 조각을 [자료 표시 글, 문서 블록]으로 바꾼다.
+ * - `pages` 가 있으면 그 쪽 묶음(doc.read 가 고른 것). 없으면 통째로 — 쪽수가 상한을 넘거나 통째로 못 읽으면(20MB 넘음) 앞 쪽 묶음.
+ * - 한 요청의 PDF 합(쪽·바이트)이 상한을 넘으면 최근 것부터 싣고 넘치는 앞쪽 것은 뽑은 글로 간다(요청 32MB·쪽수 한도).
+ * - 원본이 없으면(다른 기기에서 온 대화, 정리된 파일) 그 조각의 글 그대로. 같은 것은 한 요청에서 한 번만 읽는다.
  * 대화 기록의 같은 조각도 같은 블록이 되므로 다음 요청이 캐시에서 읽는다(원본이 사라지면 그 자리부터 한 번 다시 쓴다).
  */
-export async function withPdfBlocks(messages: Json[], load: (hash: string) => Promise<string>, note: string): Promise<Json[]> {
-  const loaded = new Map<string, Promise<string | null>>();
-  const read = (hash: string) => {
-    if (!loaded.has(hash)) loaded.set(hash, load(hash).then((d) => d || null, () => null));
-    return loaded.get(hash)!;
+export async function withPdfBlocks(messages: Json[], load: PdfLoad, note: string): Promise<Json[]> {
+  type Doc = { hash: string; parts: number; pages?: [number, number] };
+  const slots: { at: string; doc: Doc }[] = [];
+  messages.forEach((m, mi) => {
+    if (!Array.isArray(m.content)) return;
+    (m.content as Json[]).forEach((p, pi) => {
+      const doc = p?.type === "text" ? (p.doc as { hash?: unknown; kind?: unknown; parts?: unknown; pages?: unknown } | undefined) : undefined;
+      if (!doc || doc.kind !== "pdf" || typeof doc.hash !== "string") return;
+      const pages = Array.isArray(doc.pages) && doc.pages.length === 2 ? (doc.pages.map(Number) as [number, number]) : undefined;
+      slots.push({ at: `${mi}:${pi}`, doc: { hash: doc.hash, parts: Number(doc.parts) || 0, ...(pages ? { pages } : {}) } });
+    });
+  });
+  if (!slots.length) return messages;
+
+  const loaded = new Map<string, Promise<Got | null>>();
+  const chunk = (hash: string, from: number, to: number): Promise<Got | null> =>
+    load.pages(hash, from, to).then((r) => (r?.data ? { data: r.data, from: r.from, to: r.to, whole: false } : null)).catch(() => null);
+  const read = ({ hash, parts, pages }: Doc): Promise<Got | null> => {
+    const key = pages ? `${hash}:${pages[0]}-${pages[1]}` : hash;
+    if (!loaded.has(key)) {
+      const first = () => chunk(hash, 1, Math.max(1, Math.min(parts || PDF_CHUNK_PAGES, PDF_CHUNK_PAGES)));
+      loaded.set(key, pages ? chunk(hash, pages[0], pages[1])
+        : parts > PDF_WHOLE_PARTS ? first()
+        : load.whole(hash).then((d) => (d ? { data: d, from: 1, to: parts, whole: true } : null), () => null).then((g) => g ?? first()));
+    }
+    return loaded.get(key)!;
   };
-  return Promise.all(messages.map(async (m) => {
-    if (!Array.isArray(m.content)) return m;
-    let changed = false;
-    const content = await Promise.all((m.content as Json[]).map(async (p) => {
-      const doc = p?.type === "text" ? (p.doc as { hash?: unknown; kind?: unknown; parts?: unknown } | undefined) : undefined;
-      if (!doc || doc.kind !== "pdf" || typeof doc.hash !== "string" || !(Number(doc.parts) <= PDF_MAX_PARTS)) return p;
-      const data = await read(doc.hash);
-      if (!data) return p;
-      changed = true;
-      return { ...p, pdf: { data, note } };
-    }));
-    return changed ? { ...m, content } : m;
-  }));
+
+  // 최근 것부터 예산을 쓴다
+  let pagesLeft = PDF_REQUEST_PAGES, bytesLeft = PDF_REQUEST_BYTES;
+  const filled = new Map<string, { data: string; note: string }>();
+  for (const s of [...slots].reverse()) {
+    const got = await read(s.doc);
+    if (!got) continue;
+    const pages = got.to - got.from + 1, bytes = Math.ceil((got.data.length * 3) / 4);
+    if (pages > pagesLeft || bytes > bytesLeft) continue;
+    pagesLeft -= pages;
+    bytesLeft -= bytes;
+    filled.set(s.at, { data: got.data, note: got.whole ? note : `${note}\n(${s.doc.parts ? `${s.doc.parts}쪽 가운데 ` : ""}${got.from}–${got.to}쪽)` });
+  }
+  if (!filled.size) return messages;
+  return messages.map((m, mi) => {
+    if (!Array.isArray(m.content) || !(m.content as Json[]).some((_, pi) => filled.has(`${mi}:${pi}`))) return m;
+    return { ...m, content: (m.content as Json[]).map((p, pi) => (filled.has(`${mi}:${pi}`) ? { ...p, pdf: filled.get(`${mi}:${pi}`) } : p)) };
+  });
 }
+
+const PDF_LOAD: PdfLoad = { whole: (hash) => docApi.base64(hash), pages: (hash, from, to) => docApi.pdfPages(hash, from, to, true) };
 
 async function claudeChat(model: string, init: RequestInit, kind?: string): Promise<Response> {
   const blocked = budgetBlockReason();
@@ -180,7 +218,7 @@ async function claudeChat(model: string, init: RequestInit, kind?: string): Prom
   const raw = JSON.parse(String(init.body ?? "{}")) as Json;
   if (Array.isArray(raw.messages)) raw.messages = (raw.messages as Json[]).map(redactMessage);
   // PDF 첨부는 이 기기에 원본이 있으면 문서 블록으로 보낸다(표시가 없는 요청은 아무것도 안 읽고 그대로 지난다)
-  if (Array.isArray(raw.messages)) raw.messages = await withPdfBlocks(raw.messages as Json[], docApi.base64, DOC_DATA_NOTE);
+  if (Array.isArray(raw.messages)) raw.messages = await withPdfBlocks(raw.messages as Json[], PDF_LOAD, DOC_DATA_NOTE);
   const names = claudeToolNames(raw);
   const body = toMessagesRequest(raw, model, names, cacheModeOf(kind));
   // 생각 깊이는 대화에만, 고른 적이 있을 때만(lib/effort). 안 고르면 안 실어 모델 기본값이다
