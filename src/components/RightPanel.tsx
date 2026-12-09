@@ -1358,7 +1358,7 @@ export function Shelf() {
     shelfApi.list().then(setItems).catch(() => {});
   }, []);
   useEffect(refresh, [refresh]);
-  // 마당 네코 입에 물려 넣거나 아치에서 꺼내면(Rust 의 마당 놓기·꺼내기 처리) shelf-changed 가 온다 — 다시 읽는다
+  // 다른 데서 보관함에 넣으면(산책 그림·입에서 옮김) shelf-changed 가 온다 — 다시 읽는다. 마당 네코 입은 따로다(mouth-changed)
   useEffect(() => {
     const off = listen("shelf-changed", refresh);
     return () => { void off.then((f) => f()).catch(() => {}); };
@@ -1368,19 +1368,21 @@ export function Shelf() {
     e.preventDefault();
     e.stopPropagation(); // 채팅 첨부(window 의 drop)로 넘어가지 않게
     setOver(false);
-    // 폴더는 읽을 내용이 없는 빈 파일로 들어온다. 뺀다.
-    const files = Array.from(e.dataTransfer.items)
-      .filter((item) => item.kind === "file" && !item.webkitGetAsEntry()?.isDirectory)
-      .map((item) => item.getAsFile())
-      .filter((file): file is File => !!file);
-    for (const file of files) await shelfApi.add(file).catch(console.warn);
+    // 놓기 안에서 바로 읽는다(await 뒤엔 비어 있다). 폴더는 읽을 내용이 없는 빈 파일로 들어온다
+    const dropped = Array.from(e.dataTransfer.items)
+      .filter((item) => item.kind === "file")
+      .map((item) => ({ file: item.getAsFile(), dir: !!item.webkitGetAsEntry()?.isDirectory }))
+      .filter((d): d is { file: File; dir: boolean } => !!d.file);
+    // 마당 네코 입(아치)에서 끌어 온 것은 Rust 가 입에서 옮긴다(폴더도, 입에서는 빠진다). 나머지 파일은 바이트로, 입 밖 폴더는 뺀다
+    const moved = new Set(await shelfApi.fromMouth(dropped.map(({ file, dir }) => ({ name: file.name, size: dir ? null : file.size }))).catch(() => [] as string[]));
+    for (const { file, dir } of dropped) if (!dir && !moved.has(file.name)) await shelfApi.add(file).catch(console.warn);
     refresh();
   }
 
   function dragOut(e: React.DragEvent, item: ShelfItem) {
     e.preventDefault(); // HTML 드래그 대신 macOS 드래그로 파일을 넘긴다
     // 고른 것 중 하나를 끌면 고른 것 전부(목록 순서), 안 고른 것을 끌면 그것만(Finder 처럼 그것을 고른다).
-    // 도로 여기 놓아도 shelf_add 가 같은 파일이면 새로 안 만든다. 끌어낸 것은 보관함에 그대로 남는다
+    // 도로 여기 놓아도 shelf_add 가 같은 파일이면 새로 안 만든다. 끌어낸 것은 보관함에 그대로 남는다(네코에게 주면 입에 복사돼 물린다)
     const many = pick.sel.has(item.name) && pick.sel.size > 1;
     const paths = many ? items.filter((it) => pick.sel.has(it.name)).map((it) => it.path) : [item.path];
     if (!many) setPick({ sel: new Set([item.name]), anchor: item.name });
@@ -1434,7 +1436,7 @@ export function Shelf() {
                 onDragStart={(e) => dragOut(e, item)}
                 title={`${item.name} — 끌어서 다른 곳에 놓기(⌘·⇧ 로 여러 개 고르기)`}
               >
-                {/* 폴더는 네코 입으로만 들어온다(앱 보관함에 HTML 로 놓는 길은 파일만) */}
+                {/* 폴더는 네코 입에서 옮겨 올 때만 들어온다(앱 보관함에 HTML 로 놓는 길은 파일만) */}
                 {(item as ShelfItem & { dir?: boolean }).dir
                   ? <Folder size={11} strokeWidth={2} className="shelf__icon" />
                   : <FileText size={11} strokeWidth={2} className="shelf__icon" />}

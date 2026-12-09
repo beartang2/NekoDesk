@@ -10,13 +10,13 @@ import type { NekoController } from "./engine/neko-engine";
 type Payload = { payload: unknown };
 const h = vi.hoisted(() => {
   const handlers = new Map<string, (e: Payload) => void>();
-  return { handlers, listen: (ev: string, cb: (e: Payload) => void) => { handlers.set(ev, cb); return Promise.resolve(() => {}); }, invoke: vi.fn(), eng: null as unknown };
+  return { handlers, listen: (ev: string, cb: (e: Payload) => void) => { handlers.set(ev, cb); return Promise.resolve(() => {}); }, invoke: vi.fn(), eng: null as unknown, mouthList: vi.fn(async () => []) };
 });
 vi.mock("@tauri-apps/api/core", () => ({ invoke: h.invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ emitTo: async () => {}, listen: h.listen }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ label: "neko-screen", listen: h.listen, hide: async () => {} }) }));
 vi.mock("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }) }));
-vi.mock("../api/tauri", async (orig) => ({ ...(await orig<object>()), shelfApi: { list: async () => [], icon: async () => null } }));
+vi.mock("../api/tauri", async (orig) => ({ ...(await orig<object>()), shelfApi: {}, mouthApi: { list: h.mouthList, icon: async () => null } }));
 vi.mock("./engine/neko-engine", async (orig) => {
   const m = await orig<typeof import("./engine/neko-engine")>();
   return { ...m, createNeko: (...a: Parameters<typeof m.createNeko>) => (h.eng = m.createNeko(...a)) };
@@ -219,4 +219,14 @@ test("가는 중에 다른 모니터로 옮기면 거기서 다시 3초 뒤에 �
   y.hold(2600, 900); // 건너온 뒤에 또 옮겨도
   await y.arrive();
   expect(y.crossed).toEqual([C, B]);
+});
+
+test("입은 마당 네코 입만 읽는다 — 보관함이 바뀌어도(shelf-changed) 안 듣고, 입이 바뀌면(mouth-changed) 다시 읽는다", async () => {
+  h.mouthList.mockClear();
+  new Yard(A);
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(h.mouthList).toHaveBeenCalledTimes(1);
+  expect(h.handlers.has("shelf-changed")).toBe(false);
+  await act(async () => h.handlers.get("mouth-changed")!({ payload: null }));
+  expect(h.mouthList).toHaveBeenCalledTimes(2);
 });

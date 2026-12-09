@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import "./NekoFileArch.css";
 
 /**
- * 마당 네코 머리 위 꺼내기 아치(docs/neko-screen-mode.md §7). 보관함의 최근 것부터 12개까지 아이콘과 이름 알약을
+ * 마당 네코 머리 위 꺼내기 아치(docs/neko-screen-mode.md §7). 입의 최근 것부터 12개까지 아이콘과 이름 알약을
  * 무지개처럼 두 겹 띠로 편다(안쪽 5개, 바깥 7개). 열고 닫기·끌어내기(startDrag)는 호스트(NekoScreen)가 한다 —
  * 이 컴포넌트는 그려지면 머리에서 날아올라 펼치고, 닫으라 하면(closing) 머리 속으로 스르륵 들어간 뒤 onClosed 를 부른다.
  * 열린 동안 매 프레임 머리를 따라가고, 화면 가장자리에서도 창 안에 다 보이게 아치 전체를 안쪽으로 민다.

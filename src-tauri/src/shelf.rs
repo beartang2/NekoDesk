@@ -1,9 +1,10 @@
-//! 임시 보관함. 끌어다 놓은 파일·폴더를 앱 데이터 폴더의 shelf/ 에 복사해 두고, 지우기
-//! 전까지 다시 끌어내(tauri-plugin-drag) 다른 앱이나 채팅에 붙인다. 마당 네코가 최근 3개를 입에 문다
-//! (docs/neko-screen-mode.md §7).
+//! 임시 보관함과 마당 네코 입. 둘은 앱 데이터 폴더의 다른 폴더(shelf/·mouth/)라 서로의 목록에 안 보인다(사용자 2026-12-09,
+//! docs/neko-screen-mode.md §7). 같은 함수를 폴더만 바꿔 쓴다.
 //!
-//! 넣는 길은 둘이다. 앱 보관함(웹뷰 드롭엔 경로가 없다)은 바이트를 받는 `add`, 마당 네코 입은 경로로 바로
-//! 복사하는 `add_paths`(폴더도). 바뀌면 부른 쪽(lib.rs)이 `shelf-changed` 를 보낸다.
+//! 보관함: 앱 패널에 놓은 파일을 지우기 전까지 들고 있다. 끌어내도(tauri-plugin-drag) 남는다. 웹뷰 드롭엔 경로가 없어
+//! 바이트를 받는 `add` 로 넣는다. 입에서 끌어 온 것은 `from_mouth` 로 찾아 경로로 옮긴다(폴더도).
+//! 입: 마당 네코에게 놓은 것만 문다(놓기 이벤트의 경로로 `add_paths`, 폴더도). 아치에서 끌어내면 `take` 로 빠진다(한 번 쓰고 끝).
+//! 바뀌면 부른 쪽(lib.rs·neko_screen.rs)이 `shelf-changed`·`mouth-changed` 를 보낸다.
 
 use crate::error::AppError;
 use serde::Serialize;
@@ -23,10 +24,14 @@ pub struct ShelfItem {
 
 /// ponytail: 한 번에 넣는 총량 상한(마당 네코 입). 넘으면 하나도 안 넣는다 — 자주 걸리면 올리거나 설정으로.
 pub const MAX_ADD: u64 = 2 << 30;
+/// 입에 무는 개수 상한 — 아치 칸 수(NekoFileArch ARCH_MAX). 넘게 놓으면 하나도 안 넣는다(안 보여 못 꺼내는 것이 쌓이지 않게).
+pub const MOUTH_MAX: usize = 12;
 /// 꺼낸 것(아치에서 끌어내 놓음)을 실제로 지우기까지. 받는 앱(Finder 복사)이 아직 읽는 중일 수 있다.
 const TAKE_DELAY: Duration = Duration::from_secs(60);
 /// 꺼내서 목록에선 뺐지만 아직 안 지운 것과 꺼낸 때.
 static TAKEN: Mutex<Vec<(PathBuf, Instant)>> = Mutex::new(Vec::new());
+/// 아치에서 끄는 중인 입의 것(놓기 전). 패널이 놓기를 끌기 끝 알림보다 먼저 받아도 `from_mouth` 가 찾게.
+static LEAVING: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 fn taken(path: &Path) -> bool {
     TAKEN.lock().is_ok_and(|t| t.iter().any(|(p, _)| p == path))
@@ -39,7 +44,17 @@ fn untake(path: &Path) {
     }
 }
 
+/// 임시 보관함(패널) 폴더. 예전부터 있던 shelf/ 그대로다 — 나누기 전 것은 다 보관함에 남는다.
 pub fn dir(app: &tauri::AppHandle) -> Result<PathBuf, AppError> {
+    sub(app, "shelf")
+}
+
+/// 마당 네코 입 폴더(나눌 때 새로 — 빈 입으로 시작한다).
+pub fn mouth_dir(app: &tauri::AppHandle) -> Result<PathBuf, AppError> {
+    sub(app, "mouth")
+}
+
+fn sub(app: &tauri::AppHandle, name: &str) -> Result<PathBuf, AppError> {
     let base = app.path().app_data_dir()?;
     // DB 와 같은 규칙: dev 빌드는 따로 둔다.
     let base = if cfg!(debug_assertions) {
@@ -47,7 +62,7 @@ pub fn dir(app: &tauri::AppHandle) -> Result<PathBuf, AppError> {
     } else {
         base
     };
-    let dir = base.join("shelf");
+    let dir = base.join(name);
     std::fs::create_dir_all(&dir)?;
     Ok(dir)
 }
@@ -78,10 +93,11 @@ pub fn add(dir: &Path, raw_name: &str, bytes: &[u8]) -> Result<ShelfItem, AppErr
     fresh(&path)
 }
 
-/// 경로로 바로 복사한다(마당 네코 입에 놓은 파일·폴더). 넣은 순서대로 돌려준다.
-/// 같은 것이면(파일: 이름·내용, 폴더: 이름·파일 수·총 바이트) 있던 것을 맨 앞으로 올린다. 보관함 안의 경로는 복사하지 않는다.
+/// 경로로 바로 복사한다(마당 네코 입에 놓은 파일·폴더, 입에서 보관함으로 옮기는 것). 넣은 순서대로 돌려준다.
+/// 같은 것이면(파일: 이름·내용, 폴더: 이름·파일 수·총 바이트) 있던 것을 맨 앞으로 올린다. 그 폴더 안의 경로는 복사하지 않는다.
 /// 디스크(볼륨)는 통째로 받지 않는다. 크기는 MAX_ADD 를 넘는 순간 그만 잰다 — 큰 디스크를 끝까지 세느라 한참 아무 반응이 없었다.
-pub fn add_paths(dir: &Path, paths: &[PathBuf]) -> Result<Vec<ShelfItem>, AppError> {
+/// 넣은 뒤 목록이 `max` 개를 넘으면 하나도 안 넣는다.
+pub fn add_paths(dir: &Path, paths: &[PathBuf], max: usize) -> Result<Vec<ShelfItem>, AppError> {
     let home = dir.canonicalize()?;
     let outside: Vec<&PathBuf> = paths.iter().filter(|p| !p.canonicalize().is_ok_and(|c| c.starts_with(&home))).collect();
     if outside.iter().any(|p| is_volume(p)) {
@@ -91,36 +107,48 @@ pub fn add_paths(dir: &Path, paths: &[PathBuf]) -> Result<Vec<ShelfItem>, AppErr
     if total > MAX_ADD {
         return Err(AppError::msg(format!("한 번에 {}GB 넘게는 못 넣어.", MAX_ADD >> 30)));
     }
+    let sames: Vec<Option<PathBuf>> = outside.iter().map(|p| same_in(dir, p)).collect();
+    // 목록에 새로 보일 것: 없던 것, 꺼내 둔 것을 도로 넣은 것
+    let adds = sames.iter().filter(|s| s.as_deref().map_or(true, taken)).count() + paths.iter().filter(|p| !outside.contains(p) && taken(p)).count();
+    if adds > 0 && list(dir)?.len() + adds > max {
+        return Err(AppError::msg(format!("{max}개까지만 물 수 있어.")));
+    }
     let mut out = Vec::new();
     for p in paths {
-        if !outside.contains(&p) {
+        let Some(i) = outside.iter().position(|o| *o == p) else {
             out.push(fresh(p)?);
             continue;
-        }
-        let name = safe_name(&p.to_string_lossy())?;
-        let same = dir.join(&name);
-        let dest = if p.is_dir() {
-            if same.is_dir() && tree(&same, u64::MAX) == tree(p, u64::MAX) {
-                same
-            } else {
-                let to = free_path(dir, &name);
-                copy_tree(p, &to).inspect_err(|_| {
-                    let _ = std::fs::remove_dir_all(&to);
-                })?;
+        };
+        let dest = match &sames[i] {
+            Some(same) => same.clone(),
+            None => {
+                let to = free_path(dir, &safe_name(&p.to_string_lossy())?);
+                if p.is_dir() {
+                    copy_tree(p, &to).inspect_err(|_| {
+                        let _ = std::fs::remove_dir_all(&to);
+                    })?;
+                } else {
+                    std::fs::copy(p, &to).inspect_err(|_| {
+                        let _ = std::fs::remove_file(&to);
+                    })?;
+                }
                 to
             }
-        } else if same.is_file() && same_content(&same, p)? {
-            same
-        } else {
-            let to = free_path(dir, &name);
-            std::fs::copy(p, &to).inspect_err(|_| {
-                let _ = std::fs::remove_file(&to);
-            })?;
-            to
         };
         out.push(fresh(&dest)?);
     }
     Ok(out)
+}
+
+/// 그 폴더에 이미 있는 같은 것(파일: 이름·내용, 폴더: 이름·파일 수·총 바이트).
+fn same_in(dir: &Path, p: &Path) -> Option<PathBuf> {
+    let same = dir.join(safe_name(&p.to_string_lossy()).ok()?);
+    let hit = if p.is_dir() {
+        same.is_dir() && tree(&same, u64::MAX) == tree(p, u64::MAX)
+    } else {
+        same.is_file() && same_content(&same, p).unwrap_or(false)
+    };
+    hit.then_some(same)
 }
 
 pub fn remove(dir: &Path, raw_name: &str) -> Result<(), AppError> {
@@ -129,7 +157,7 @@ pub fn remove(dir: &Path, raw_name: &str) -> Result<(), AppError> {
     remove_path(&path)
 }
 
-/// 아치에서 끌어내 놓았다: 목록에서 바로 빼고 TAKE_DELAY 뒤에 지운다. 그 사이 도로 넣으면 남는다.
+/// 아치에서 끌어내 놓았다(입): 목록에서 바로 빼고 TAKE_DELAY 뒤에 지운다. 그 사이 도로 넣으면 남는다.
 /// ponytail: 그 전에 앱을 끄면 지우지 못해 다음에 켤 때 목록에 다시 보인다 — 거슬리면 표시를 파일로 남긴다.
 pub fn take(dir: &Path, raw_name: &str) -> Result<(), AppError> {
     let path = path_of(dir, raw_name)?;
@@ -148,7 +176,29 @@ pub fn take(dir: &Path, raw_name: &str) -> Result<(), AppError> {
     Ok(())
 }
 
-/// 보관함 안 그 이름의 경로. 웹뷰가 준 이름은 이름 조각만 쓴다. 없거나 이미 꺼냈으면 오류.
+/// 아치에서 끄기 시작(Some)·끝(None). 끝은 `take` 뒤에 부른다 — 둘 사이에 `from_mouth` 가 못 찾는 틈이 없게.
+pub fn leaving(path: Option<PathBuf>) {
+    if let Ok(mut l) = LEAVING.lock() {
+        *l = path;
+    }
+}
+
+/// 패널에 놓은 것이 입에서 끌어 온 것(끄는 중이거나 막 꺼낸 것)이면 입 안의 그 경로. 이름과 종류·크기(폴더는 None)가 맞아야
+/// 한다 — 꺼낸 지 얼마 안 돼 Finder 에서 같은 이름의 다른 파일을 끌어 오면 그건 웹뷰가 준 바이트로 넣는다.
+pub fn from_mouth(raw_name: &str, size: Option<u64>) -> Option<PathBuf> {
+    let name = safe_name(raw_name).ok()?;
+    let fits = |p: &PathBuf| {
+        p.file_name().is_some_and(|n| n == std::ffi::OsStr::new(&name))
+            && std::fs::metadata(p).is_ok_and(|m| match size {
+                Some(s) => m.is_file() && m.len() == s,
+                None => m.is_dir(),
+            })
+    };
+    let out = LEAVING.lock().ok()?.clone().filter(fits);
+    out.or_else(|| TAKEN.lock().ok()?.iter().rev().map(|(p, _)| p.clone()).find(fits))
+}
+
+/// 그 폴더 안 그 이름의 경로. 웹뷰가 준 이름은 이름 조각만 쓴다. 없거나 이미 꺼냈으면 오류.
 pub fn path_of(dir: &Path, raw_name: &str) -> Result<PathBuf, AppError> {
     let path = dir.join(safe_name(raw_name)?);
     if !path.exists() || taken(&path) {
@@ -295,7 +345,7 @@ fn item(path: &Path) -> Result<ShelfItem, AppError> {
     })
 }
 
-/// 보관함 안 파일·폴더의 macOS 아이콘(파일 종류 아이콘, 32pt@2x = 64px PNG data URL). 보관함 밖 경로는 받지 않는다.
+/// 그 폴더(입) 안 파일·폴더의 macOS 아이콘(파일 종류 아이콘, 32pt@2x = 64px PNG data URL). 밖 경로는 받지 않는다.
 #[cfg(target_os = "macos")]
 pub fn icon(app: &tauri::AppHandle, dir: &Path, path: &str) -> Result<String, AppError> {
     use base64::{engine::general_purpose, Engine as _};
@@ -381,7 +431,7 @@ mod tests {
         assert_eq!(tree(&root.join("src"), u64::MAX), (3, 30));
         assert!(is_volume(Path::new("/")) && !is_volume(&root.join("src")));
         // 디스크는 크기를 세지 않고 바로 거절한다
-        let err = add_paths(&root, &[PathBuf::from("/")]).err().unwrap().to_string();
+        let err = add_paths(&root, &[PathBuf::from("/")], usize::MAX).err().unwrap().to_string();
         assert!(err.contains("디스크"), "{err}");
         std::fs::remove_dir_all(&root).unwrap();
     }
@@ -406,26 +456,108 @@ mod tests {
         std::fs::write(src.join("폴더/안/b.txt"), b"bbb").unwrap();
         std::fs::write(src.join("c.txt"), b"c").unwrap();
 
-        let got = add_paths(&dir, &[src.join("폴더"), src.join("c.txt")]).unwrap();
+        let got = add_paths(&dir, &[src.join("폴더"), src.join("c.txt")], usize::MAX).unwrap();
         assert_eq!(got.iter().map(|i| (i.name.as_str(), i.dir, i.size)).collect::<Vec<_>>(), [("폴더", true, 5), ("c.txt", false, 1)]);
         assert_eq!(std::fs::read(dir.join("폴더/안/b.txt")).unwrap(), b"bbb");
         // 같은 것을 또: 새로 안 만들고 맨 앞으로(수정 시각). 이름만 같은 다른 파일은 따로
         std::thread::sleep(std::time::Duration::from_millis(20));
-        add_paths(&dir, &[src.join("폴더")]).unwrap();
+        add_paths(&dir, &[src.join("폴더")], usize::MAX).unwrap();
         assert_eq!(list(&dir).unwrap().iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["폴더", "c.txt"]);
         std::fs::write(src.join("c.txt"), b"d").unwrap();
-        assert_eq!(add_paths(&dir, &[src.join("c.txt")]).unwrap()[0].name, "c (2).txt");
+        assert_eq!(add_paths(&dir, &[src.join("c.txt")], usize::MAX).unwrap()[0].name, "c (2).txt");
         // 보관함 안의 것을 도로 놓으면 복사하지 않는다
-        assert_eq!(add_paths(&dir, &[dir.join("c.txt")]).unwrap()[0].path, dir.join("c.txt").to_string_lossy());
+        assert_eq!(add_paths(&dir, &[dir.join("c.txt")], usize::MAX).unwrap()[0].path, dir.join("c.txt").to_string_lossy());
         assert_eq!(list(&dir).unwrap().len(), 3);
 
         // 꺼내면 목록에서 바로 빠지고(파일은 남는다), 도로 넣으면 다시 보인다. 지우기는 폴더째
         take(&dir, "c.txt").unwrap();
         assert!(list(&dir).unwrap().iter().all(|i| i.name != "c.txt") && dir.join("c.txt").exists());
-        add_paths(&dir, &[dir.join("c.txt")]).unwrap();
+        add_paths(&dir, &[dir.join("c.txt")], usize::MAX).unwrap();
         assert!(list(&dir).unwrap().iter().any(|i| i.name == "c.txt"));
         remove(&dir, "폴더").unwrap();
         assert!(!dir.join("폴더").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        let mut n: Vec<String> = list(dir).unwrap().into_iter().map(|i| i.name).collect();
+        n.sort();
+        n
+    }
+
+    /// 보관함(shelf/)과 입(mouth/)은 따로다(사용자 2026-12-09). 옮기기는 끌어 놓기로 — 입→보관함은 옮김(입에서 빠짐),
+    /// 보관함→입은 복사(보관함에 남음).
+    #[test]
+    fn shelf_and_mouth_stay_apart_and_moves_go_both_ways() {
+        let root = std::env::temp_dir().join(format!("neko-shelf-apart-{}", std::process::id()));
+        let (shelf, mouth, src) = (root.join("shelf"), root.join("mouth"), root.join("src"));
+        // 옛 자료: 나누기 전 shelf/ 에 있던 것은 보관함에 그대로, 입은 빈 채로 시작
+        std::fs::create_dir_all(&shelf).unwrap();
+        std::fs::write(shelf.join("옛.txt"), b"old").unwrap();
+        std::fs::create_dir_all(&mouth).unwrap();
+        std::fs::create_dir_all(src.join("묶음")).unwrap();
+        std::fs::write(src.join("묶음/x.txt"), b"xx").unwrap();
+        std::fs::write(src.join("n.txt"), b"nn").unwrap();
+        assert_eq!(names(&shelf), ["옛.txt"]);
+        assert!(names(&mouth).is_empty());
+
+        // 네코에게 놓은 것은 입에만 보인다
+        add_paths(&mouth, &[src.join("묶음"), src.join("n.txt")], MOUTH_MAX).unwrap();
+        assert_eq!(names(&mouth), ["n.txt", "묶음"]);
+        assert_eq!(names(&shelf), ["옛.txt"]);
+        // 패널에서 끌어다 네코에게: 복사돼 물리고 보관함에도 남는다
+        add_paths(&mouth, &[shelf.join("옛.txt")], MOUTH_MAX).unwrap();
+        assert_eq!(names(&mouth), ["n.txt", "묶음", "옛.txt"]);
+        assert_eq!(names(&shelf), ["옛.txt"]);
+
+        // 입에서 끌어다 패널에(파일): 끄는 중이면 찾는다 — 이름·크기가 맞아야(같은 이름의 다른 파일은 웹뷰 바이트로)
+        leaving(Some(mouth.join("n.txt")));
+        assert_eq!(from_mouth("../n.txt", Some(2)), Some(mouth.join("n.txt")));
+        assert_eq!(from_mouth("n.txt", Some(3)), None);
+        assert_eq!(from_mouth("n.txt", None), None);
+        add_paths(&shelf, &[from_mouth("n.txt", Some(2)).unwrap()], usize::MAX).unwrap();
+        take(&mouth, "n.txt").unwrap(); // 끌기가 Dropped 로 끝남
+        leaving(None);
+        // 입에서 끌어다 패널에(폴더): 끌기 끝(꺼냄)이 놓기보다 먼저 와도 찾는다
+        leaving(Some(mouth.join("묶음")));
+        take(&mouth, "묶음").unwrap();
+        leaving(None);
+        add_paths(&shelf, &[from_mouth("묶음", None).unwrap()], usize::MAX).unwrap();
+        assert_eq!(std::fs::read(shelf.join("묶음/x.txt")).unwrap(), b"xx");
+        // 입에서 꺼낸 것은 입에서만 빠진다
+        assert_eq!(names(&mouth), ["옛.txt"]);
+        assert_eq!(names(&shelf), ["n.txt", "묶음", "옛.txt"]);
+        // 끌고 있지도 꺼내지도 않은 입의 것은 못 찾는다(Finder 에서 같은 이름을 끌어 와도 입 것을 안 쓴다)
+        assert_eq!(from_mouth("옛.txt", Some(3)), None);
+
+        // 다시 켜도 입이 남는다: 안 꺼낸 것은 지울 차례에 없고, 목록은 폴더에서 읽는다
+        assert!(!taken(&mouth.join("옛.txt")));
+        assert_eq!(std::fs::read(mouth.join("옛.txt")).unwrap(), b"old");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn mouth_holds_twelve_and_refuses_more_as_a_whole() {
+        let root = std::env::temp_dir().join(format!("neko-shelf-twelve-{}", std::process::id()));
+        let (mouth, src) = (root.join("mouth"), root.join("src"));
+        std::fs::create_dir_all(&mouth).unwrap();
+        std::fs::create_dir_all(&src).unwrap();
+        let f: Vec<PathBuf> = (0..14).map(|i| src.join(format!("f{i}.txt"))).collect();
+        for (i, p) in f.iter().enumerate() {
+            std::fs::write(p, vec![b'x'; i + 1]).unwrap();
+        }
+        add_paths(&mouth, &f[..11], MOUTH_MAX).unwrap();
+        let err = add_paths(&mouth, &f[11..13], MOUTH_MAX).err().unwrap().to_string();
+        assert!(err.contains("12개"), "{err}");
+        assert_eq!(list(&mouth).unwrap().len(), 11); // 하나도 안 넣었다
+        add_paths(&mouth, &f[11..12], MOUTH_MAX).unwrap();
+        add_paths(&mouth, &f[..1], MOUTH_MAX).unwrap(); // 같은 것은 꽉 차도 된다(맨 앞으로)
+        assert_eq!(list(&mouth).unwrap().len(), 12);
+        // 꺼낸 것은 안 센다. 꺼낸 것을 도로 넣는 것은 다시 보이는 것이라 센다
+        take(&mouth, "f0.txt").unwrap();
+        add_paths(&mouth, &f[12..13], MOUTH_MAX).unwrap();
+        assert!(add_paths(&mouth, &[mouth.join("f0.txt")], MOUTH_MAX).is_err());
+        assert!(add_paths(&mouth, &f[..1], MOUTH_MAX).is_err());
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

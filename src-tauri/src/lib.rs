@@ -1264,6 +1264,35 @@ mod commands {
         crate::shelf::list(&crate::shelf::dir(&app)?)
     }
 
+    /// 마당 네코 입(§7) — 네코에게 놓은 것만. 보관함과 따로다
+    #[cfg(desktop)]
+    #[tauri::command(async)]
+    pub fn mouth_list(app: tauri::AppHandle) -> Result<Vec<crate::shelf::ShelfItem>, AppError> {
+        crate::shelf::list(&crate::shelf::mouth_dir(&app)?)
+    }
+
+    /// 보관함에 놓은 것(이름, 파일이면 크기 · 폴더면 None — 웹뷰 드롭엔 경로가 없다)
+    #[cfg(desktop)]
+    #[derive(serde::Deserialize)]
+    pub struct Dropped {
+        name: String,
+        size: Option<u64>,
+    }
+
+    /// 보관함에 놓은 것 중 마당 네코 입에서 끌어 온 것을 입에서 경로로 바로 복사한다(폴더·큰 파일도 — 웹뷰 드롭은 폴더 내용이
+    /// 없고 큰 파일은 바이트로 나르기 무겁다). 입에서는 끌기가 끝나며 빠진다(neko_screen drag_out). 옮긴 이름들 — 나머지 파일은 웹뷰가 바이트로 넣는다
+    #[cfg(desktop)]
+    #[tauri::command(async)]
+    pub fn shelf_from_mouth(app: tauri::AppHandle, items: Vec<Dropped>) -> Result<Vec<String>, AppError> {
+        let (names, paths): (Vec<String>, Vec<std::path::PathBuf>) =
+            items.into_iter().filter_map(|d| Some((d.name.clone(), crate::shelf::from_mouth(&d.name, d.size)?))).unzip();
+        if !paths.is_empty() {
+            crate::shelf::add_paths(&crate::shelf::dir(&app)?, &paths, usize::MAX)?;
+            shelf_changed(&app);
+        }
+        Ok(names)
+    }
+
     /// 보관함에 넣는다. 몸통은 파일 바이트 그대로, 이름은 x-name 헤더(encodeURIComponent).
     #[cfg(desktop)]
     #[tauri::command(async)]
@@ -1290,18 +1319,25 @@ mod commands {
         Ok(())
     }
 
-    /// 보관함 안 파일·폴더의 macOS 아이콘(64px PNG data URL).
+    /// 마당 네코 입 안 파일·폴더의 macOS 아이콘(64px PNG data URL).
     #[cfg(target_os = "macos")]
     #[tauri::command(async)]
     pub fn file_icon(app: tauri::AppHandle, path: String) -> Result<String, AppError> {
-        crate::shelf::icon(&app, &crate::shelf::dir(&app)?, &path)
+        crate::shelf::icon(&app, &crate::shelf::mouth_dir(&app)?, &path)
     }
 
-    /// 보관함이 바뀌었다 — 앱 보관함 목록과 마당 네코 입(최근 3개)이 다시 읽는다.
+    /// 임시 보관함이 바뀌었다 — 앱 보관함 목록이 다시 읽는다.
     #[cfg(desktop)]
     pub(crate) fn shelf_changed(app: &tauri::AppHandle) {
         use tauri::Emitter;
         let _ = app.emit("shelf-changed", ());
+    }
+
+    /// 마당 네코 입이 바뀌었다(물림·꺼냄) — 마당 창이 다시 문다.
+    #[cfg(desktop)]
+    pub(crate) fn mouth_changed(app: &tauri::AppHandle) {
+        use tauri::Emitter;
+        let _ = app.emit("mouth-changed", ());
     }
 
     #[tauri::command]
@@ -2415,16 +2451,16 @@ pub fn run() {
                 let app = window.app_handle().clone();
                 std::thread::spawn(move || crate::neko_screen::unhide(&app));
             }
-            // 마당 네코 몸·입에 파일을 놓았다(§7). 경로는 웹뷰가 아니라 macOS 놓기 이벤트에서만 받는다 — 웹뷰가 준
-            // 경로를 믿으면 아무 파일이나 보관함으로 복사할 수 있다. 받는 자리에서만 클릭을 받으니 거기서만 온다.
-            // 복사는 오래 걸릴 수 있어 따로 돌린다. 디스크·2GB 넘음 등 실패면 까닭을 로그에 남기고 화면 창이 토라진다(sulk)
+            // 마당 네코 몸·입에 파일을 놓았다(§7) — 입에 문다(보관함과 따로). 경로는 웹뷰가 아니라 macOS 놓기 이벤트에서만 받는다 — 웹뷰가 준
+            // 경로를 믿으면 아무 파일이나 입으로 복사할 수 있다. 받는 자리에서만 클릭을 받으니 거기서만 온다.
+            // 복사는 오래 걸릴 수 있어 따로 돌린다. 디스크·2GB 넘음·12개 넘음 등 실패면 까닭을 로그에 남기고 화면 창이 토라진다(sulk)
             #[cfg(target_os = "macos")]
             ("neko-screen", tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. })) if !paths.is_empty() => {
                 let (app, paths) = (window.app_handle().clone(), paths.clone());
                 std::thread::spawn(move || {
                     use tauri::Emitter;
-                    match crate::shelf::dir(&app).and_then(|d| crate::shelf::add_paths(&d, &paths)) {
-                        Ok(_) => commands::shelf_changed(&app),
+                    match crate::shelf::mouth_dir(&app).and_then(|d| crate::shelf::add_paths(&d, &paths, crate::shelf::MOUTH_MAX)) {
+                        Ok(_) => commands::mouth_changed(&app),
                         Err(e) => {
                             // 경로는 남기지 않는다(사용자 이름·파일 이름, docs/neko-data-security.md §2.3)
                             log::warn!("마당 네코 입에 못 넣었어({}개): {}", paths.len(), e);
@@ -2688,6 +2724,10 @@ pub fn run() {
             map::walk_log,
             #[cfg(desktop)]
             commands::shelf_list,
+            #[cfg(desktop)]
+            commands::mouth_list,
+            #[cfg(desktop)]
+            commands::shelf_from_mouth,
             #[cfg(desktop)]
             commands::shelf_add,
             #[cfg(desktop)]

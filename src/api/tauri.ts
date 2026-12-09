@@ -252,7 +252,7 @@ export async function migrateLegacySecrets() {
   localStorage.removeItem(LEGACY);
 }
 
-/** 임시 보관함에 둔 파일·폴더. path 는 앱 보관함에서 끌어낼 때(startDrag) 쓴다. 최근 것부터 온다(마당 네코가 앞 3개를 문다) */
+/** 임시 보관함·마당 네코 입에 둔 파일·폴더. path 는 끌어낼 때(startDrag) 쓴다. 최근 것부터 온다 */
 export interface ShelfItem {
   name: string;
   path: string;
@@ -261,6 +261,7 @@ export interface ShelfItem {
   dir: boolean;
 }
 
+/** 임시 보관함(앱 패널) — 직접 넣은 것만. 끌어내도 남고 지우기로만 지운다. 마당 네코 입과 따로다(docs/neko-screen-mode.md §7) */
 export const shelfApi = {
   list: () => invoke<ShelfItem[]>("shelf_list"),
   /** 바이트는 JSON 이 아니라 그대로 보낸다. 헤더엔 ASCII 만 실려 이름은 인코딩한다. */
@@ -269,7 +270,14 @@ export const shelfApi = {
       headers: { "x-name": encodeURIComponent(file.name) },
     }),
   remove: (name: string) => invoke<void>("shelf_remove", { name }),
-  /** 보관함 안 파일·폴더의 macOS 아이콘(64px PNG data URL) */
+  /** 놓은 것 중 마당 네코 입에서 끌어 온 것을 Rust 가 입에서 바로 옮긴다(폴더도). 파일은 크기, 폴더는 null. 옮긴 이름들 */
+  fromMouth: (items: { name: string; size: number | null }[]) => invoke<string[]>("shelf_from_mouth", { items }),
+};
+
+/** 마당 네코 입(§7) — 네코에게 놓은 것만 문다. 넣기(놓기)·꺼내기(아치)는 Rust 가 하고 바뀌면 mouth-changed */
+export const mouthApi = {
+  list: () => invoke<ShelfItem[]>("mouth_list"),
+  /** 입 안 파일·폴더의 macOS 아이콘(64px PNG data URL) */
   icon: (path: string) => invoke<string>("file_icon", { path }),
 };
 
