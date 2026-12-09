@@ -54,4 +54,23 @@ describe("산책 지도(WalkMap)", () => {
     expect(await after(1_500)).toBe(4); // 2분 뒤
     vi.unstubAllGlobals();
   });
+
+  it("대체 경로로 다녀온 산책은 집을 알아도 지도 위에 안 그린다(건물을 뚫고 다닌다) — 동심원만. 길로 다녀온 산책은 지도 위에", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(200);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(160);
+    vi.stubGlobal("ResizeObserver", class { constructor(private f: () => void) {} observe() { this.f(); } disconnect() {} });
+    snapshot.mockResolvedValue({ dataUrl: "data:image/png;base64,", metersPerPx: 5 });
+    const done = (onMap: boolean) => ({ home: { lat: 37.5, lon: 127 }, onMap, places: [], done: true, path: [[0, 0, 0], [100, 50, 1000], [0, 0, 2000]] as [number, number, number][] });
+    const { rerender } = render(<WalkMap walk={done(false)} isDark={false} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(snapshot).not.toHaveBeenCalled();
+    expect(document.querySelector(".walk-map__img")).toBeNull();
+    expect(document.querySelectorAll(".walk-map__ring")).toHaveLength(4);
+    rerender(<WalkMap walk={done(true)} isDark={false} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(snapshot).toHaveBeenCalledTimes(1);
+    expect(document.querySelector(".walk-map__img")).not.toBeNull();
+    vi.unstubAllGlobals();
+  });
 });

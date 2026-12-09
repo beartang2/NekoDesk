@@ -69,8 +69,10 @@
   - 추가 산책: 졸기 시작하고 5–20분 더 조용하고, 지난 산책이 끝나고 3시간(`WALK_GAP_MS`, 0.1.24 까지 2시간) 지났을 때.
   - 꺼져 있던 시간대는 따라잡지 않는다.
 - 출발(`src/App.tsx` `departRef`): 게임 중·밥 먹는 중·Claude 프로필 아님·예산 초과·지난 보고 대기 중이면 안 나간다.
-  - 위치 `hereOnce()`(`src/components/MapCard.tsx`) → `mapApi.places`(반경 800m) → `pickPlaces` → `mapApi.walkRoute`(MapKit 걷기 경로).
-  - 길을 못 구하면 `fallbackLegs()`(지도 없는 대체 경로). 산책은 30분(`WALK_MS`).
+  - 길 정하기(`src/lib/walkPlan.ts` `planWalk`): 위치 `hereOnce()`(`src/lib/here.ts`) → `mapApi.places`(반경 800m) → `pickPlaces` → `routeThrough`(MapKit 걷기 경로를 구간마다 차례로 — 한 곳으로 가는 길을 못 찾으면 그곳만 건너뛰고, 돌아오는 길을 못 찾으면 마지막 곳을 뺀다).
+  - 장소가 없거나 길을 다 못 이으면 집 둘레 점 2–4곳(`ringPoints`)을 같은 식으로 걷기 길로 잇는다(지도 위에 그린다). 그것도 안 될 때만 `fallbackLegs()`(지도 없이 동심원 위). 산책은 30분(`WALK_MS`).
+  - 폰(사용자 결정 2026-12-09): 산책은 앱이 뒤에 있을 때 떠나는 일이 많고 그때는 위치·지도 요청이 잘 안 된다. 그래서 앱이 앞에 올 때(`watchHere` 가 위치를 물은 뒤) 길을 미리 정해 두고(`prepareWalk`) 떠날 때 쓴다. 다 썼거나 12시간이 지났거나 집이 300m 넘게 옮겨졌으면 다음에 앞에 올 때 새로 받는다. 쓴 길로 또 떠나야 하면 그 집에서 다시 정해 보고, 못 이으면 그 길을 한 번 더 걷는다. '항상' 위치 권한·백그라운드 위치는 안 쓴다. 맥은 떠날 때 바로 정한다.
+  - 로그(`NekoDesk.log`, target `walk` — 배포판도 남는다): 검색어별 결과 수·반경 밖·겹침·에러, 준비·출발 때 집 위치의 출처(정확한 위치·다른 기기 동네·날씨 칸)·앱이 앞/뒤·길을 어떻게 정했나. 좌표는 안 남긴다.
   - 경로는 떠날 때 다 정해 `neko_walk` 에 저장한다. 지금 자리는 시각만으로 구한다(`positionAt`).
 - 머리(`src/agent/walk.ts` `startWalkBrain`)
   1. 조사: `runSubagent`(도구는 `web.search`·`weather.get` 만). 입력은 네코 이름, 지나온 곳 이름, 성격 글, `neko` 종류 기억 최근 5개.

@@ -18,7 +18,7 @@ export type TimedPt = [number, number, number];
 export interface Walk {
   /** 집(출발한 곳). null 이면 위치를 몰라 지도 없이 걷는다. */
   home: LatLon | null;
-  /** 실제 길을 따라 걷는가. 아니면 대체 경로(fallbackLegs)라 지도 대신 동심원 위에 그린다. */
+  /** 실제 길을 따라 걷는가(들를 곳이나 집 둘레 점을 걷기 길로 이었다). 아니면 대체 경로(fallbackLegs)라 지도 대신 동심원 위에 그린다. */
   onMap: boolean;
   /** 들르는 곳(onMap) 또는 근처에서 찾은 곳. 머리(startWalkBrain)에 그대로 준다. */
   places: MapPlace[];
@@ -187,20 +187,65 @@ export function hurryHome(path: TimedPt[], now: number, route: Pt[] = []): Timed
   return [...path.filter((p) => p[2] <= now), ...buildPath([way], now, ms)];
 }
 
-/**
- * 지도나 길을 못 쓸 때의 산책. 목표를 향해 조금씩만 꺾으며 흔들리는 편향 상관 랜덤 워크(BCRW) —
- * 곧장 가면 기계 같고, 그냥 랜덤 워크는 제자리를 맴돈다. 목표는 집에서 점점 먼 곳들, 마지막은 집.
- */
-export function fallbackLegs(rnd = Math.random): Pt[][] {
-  const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
-  const STEP = 15, MAX_TURN = 0.5, SIGMA = 0.25;
+/** 집 둘레의 목표 2–4곳(150–700m, 집에서 점점 멀리 한 방향으로 뻗어 나간다) — 집 기준 미터 */
+function spreadTargets(rnd: () => number): Pt[] {
   let bearing = rnd() * 2 * Math.PI;
-  const targets: Pt[] = Array.from({ length: 2 + Math.floor(rnd() * 3) }, () => 150 + rnd() * 550)
+  return Array.from({ length: 2 + Math.floor(rnd() * 3) }, () => 150 + rnd() * 550)
     .sort((a, b) => a - b)
     .map((r) => {
       bearing += (rnd() - 0.5) * 1.5; // 한 방향으로 뻗어 나간다
       return [Math.cos(bearing) * r, Math.sin(bearing) * r];
     });
+}
+
+/** 들를 곳이 없을 때 걸어서 이을 집 둘레의 아무 점들(routeThrough 의 snap 으로 잇는다) */
+export function ringPoints(home: LatLon, rnd = Math.random): LatLon[] {
+  return spreadTargets(rnd).map((pt) => {
+    const [lat, lon] = toLatLon(home, pt);
+    return { lat, lon };
+  });
+}
+
+/** 걷기 길 찾기 한 번: [lat, lon] 두 점 → 길 위 [lat, lon] 점들(출발·도착 포함). 못 찾으면 거절 — mapApi.walkRoute 꼴 */
+export type RouteFn = (from: [number, number], to: [number, number]) => Promise<[number, number][]>;
+
+/**
+ * 집 → 들를 곳들 → 집을 걷는 길로 잇는다(한 구간씩 차례로). 어느 곳으로 가는 길을 못 찾으면 그곳만 건너뛰고, 돌아오는 길을
+ * 못 찾으면 마지막 곳을 빼고 그 앞 곳에서 다시 돌아온다. 남은 곳이 하나도 없으면 null(그때만 대체 경로).
+ * snap: 들를 곳이 길 밖의 아무 점(ringPoints)이면 그 점까지 붙인 끝 토막을 떼어 길 위로만 걷는다(집 쪽 끝은 둔다)
+ */
+export async function routeThrough<T extends LatLon>(home: LatLon, stops: T[], route: RouteFn, snap = false): Promise<{ legs: Pt[][]; kept: T[] } | null> {
+  const ll = (p: LatLon): [number, number] => [p.lat, p.lon];
+  const leg = async (from: LatLon, to: LatLon): Promise<Pt[] | null> => {
+    const r = await route(ll(from), ll(to)).catch(() => null);
+    if (!r?.length) return null;
+    const on = snap && r.length > 3 ? r.slice(from === home ? 0 : 1, to === home ? undefined : -1) : r;
+    return on.map(([lat, lon]) => toMeters(home, lat, lon));
+  };
+  const legs: Pt[][] = [], kept: T[] = [];
+  let from: LatLon = home;
+  for (const s of stops) {
+    const l = await leg(from, s);
+    if (l) { legs.push(l); kept.push(s); from = s; }
+  }
+  while (kept.length) {
+    const l = await leg(from, home);
+    if (l) return { legs: [...legs, l], kept };
+    legs.pop();
+    kept.pop();
+    from = kept[kept.length - 1] ?? home;
+  }
+  return null;
+}
+
+/**
+ * 지도나 길을 다 못 쓸 때의 산책(동심원 위에 그린다). 목표를 향해 조금씩만 꺾으며 흔들리는 편향 상관 랜덤 워크(BCRW) —
+ * 곧장 가면 기계 같고, 그냥 랜덤 워크는 제자리를 맴돈다. 목표는 집에서 점점 먼 곳들, 마지막은 집.
+ */
+export function fallbackLegs(rnd = Math.random): Pt[][] {
+  const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
+  const STEP = 15, MAX_TURN = 0.5, SIGMA = 0.25;
+  const targets = spreadTargets(rnd);
   targets.push([0, 0]);
   let pos: Pt = [0, 0];
   let theta = Math.atan2(targets[0][1], targets[0][0]);

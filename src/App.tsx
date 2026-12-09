@@ -74,8 +74,9 @@ import { isClaudeActive, nekoNameOf, refreshNews, useSettingsStore } from "./sto
 import { budgetBlockReason } from "./stores/claudeBudget";
 import { startWalkBrain, type WalkBefore, type WalkBrain } from "./agent/walk";
 import { useNekoController } from "./neko/nekoHost";
-import { buildPath, EXTRA_WAIT_MS, fallbackLegs, hurryHome, lastWalkWith, walkingElsewhere, nextWalkAt, pickPlaces, routineName, positionAt, toLatLon, toMeters, walkEnd, walkStart, WALK_MS, type Pt, type SharedWalk, type Walk } from "./lib/walk";
-import { hereOnce, watchHere } from "./lib/here";
+import { buildPath, EXTRA_WAIT_MS, fallbackLegs, hurryHome, lastWalkWith, walkingElsewhere, nextWalkAt, routineName, positionAt, toLatLon, toMeters, walkEnd, walkStart, WALK_MS, type SharedWalk, type Walk } from "./lib/walk";
+import { watchHere } from "./lib/here";
+import { planWalk, prepareWalk } from "./lib/walkPlan";
 import { watchWindowMin } from "./lib/windowMin";
 import { DEFAULT_SIDEBAR_W, useLayout } from "./hooks/useLayout";
 import { initMcpFromStorage } from "./agent/mcp-registry";
@@ -1880,7 +1881,8 @@ export default function App() {
   // Init MCP servers on mount
   useEffect(() => { initMcpFromStorage(); }, []);
   // 앱이 앞으로 올 때 위치를 묻고 다른 기기의 동네를 받는다(지도·날씨, lib/here)
-  useEffect(() => watchHere(), []);
+  // 폰은 앞에 올 때마다 위치를 물은 뒤 산책 길을 미리 정해 둔다(lib/walkPlan — 산책은 앱이 뒤에 있을 때 떠나는 일이 많다)
+  useEffect(() => watchHere(IS_PHONE ? () => void prepareWalk() : undefined), []);
   // 맥 창 최소 높이: 위쪽 칸이 안 잘리는 높이 + 거실(lib/windowMin). 폰은 창이 화면이다
   useEffect(() => (IS_PHONE ? undefined : watchWindowMin()), []);
   // 네코의 큰 상태(깨어 있음·자는 중·산책·밥)를 맥·폰이 맞춘다: 가장 최근에 쓴 기기를 따른다(neko/presence)
@@ -2145,21 +2147,15 @@ export default function App() {
     }
     const asked = useNekoApp.getState().lastActiveAt;
     const before = await beforeWalk(); // 나가기 전 상태(위치를 묻는 사이 바뀌지 않게 먼저)
-    const home = await hereOnce();
-    const found = home ? await mapApi.places({ lat: home.lat, lon: home.lon, radiusM: 800 }).catch(() => []) : [];
-    const stops = home ? pickPlaces(home, found) : [];
-    let legs: Pt[][] | null = null;
-    if (home && stops.length) {
-      const way: [number, number][] = [[home.lat, home.lon], ...stops.map((p): [number, number] => [p.lat, p.lon]), [home.lat, home.lon]];
-      legs = await Promise.all(way.slice(1).map((to, i) => mapApi.walkRoute({ from: way[i], to })))
-        .then((routes) => routes.map((r) => r.map(([lat, lon]) => toMeters(home, lat, lon))))
-        .catch(() => null);
-    }
+    // 집·근처 장소·걷기 길(lib/walkPlan): 폰은 앱이 앞에 있을 때 미리 정해 둔 길을 쓴다. 장소가 없으면 집 둘레를 길로 잇고,
+    // 그것도 못 하면 대체 경로(동심원 위)
+    const { home, plan: way } = await planWalk();
+    const legs = way.legs;
     // 위치·길을 묻는 사이(위치만 15초까지 걸린다) 사용자가 돌아왔으면 나가지 않는다.
     if (useNekoApp.getState().lastActiveAt !== asked) return "위치·길을 찾는 사이 사용자가 돌아옴";
     const route = legs ?? fallbackLegs();
     const dwell = route.slice(1).map(() => (2 + Math.random() * 3) * 60_000);
-    const w: Walk = { home, onMap: !!legs, places: legs ? stops : found, path: buildPath(route, Date.now(), WALK_MS, dwell), ...(before.music ? { music: true as const } : {}) };
+    const w: Walk = { home, onMap: !!legs, places: legs ? way.stops : way.found, path: buildPath(route, Date.now(), WALK_MS, dwell), ...(before.music ? { music: true as const } : {}) };
     // 나가기 직전에 서버에 선점한다: 다른 기기가 방금 나갔으면 이 기기는 안 나간다(동기화를 안 쓰거나 오프라인이면 혼자 나간다)
     const claim = await syncApi.walkClaim(walkStart(w), walkEnd(w)).catch(() => null);
     if (claim?.walk) setShared(claim.walk);
@@ -2167,7 +2163,7 @@ export default function App() {
     saveWalk(w);
     setAway(true);
     brainRef.current = startWalkBrain({ places: w.places, here: home, before });
-    return legs ? "출발" : "출발(지도 없이 대체 경로)";
+    return !legs ? "출발(지도 없이 대체 경로)" : way.how === "둘레 길" ? "출발(집 둘레 길)" : "출발";
   };
 
   // 개발 빌드에서만: 설정 › 고양이 › 개발자 '산책 바로 보내기' — 안 그러면 확인에 15–45분 걸린다

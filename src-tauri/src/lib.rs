@@ -2538,6 +2538,8 @@ pub fn run() {
                     .level_for("window", log::LevelFilter::Info)
                     // 잡고 다른 모니터로 건너갈 때(neko_screen set_held) 한 줄
                     .level_for("neko", log::LevelFilter::Info)
+                    // 산책 길 정하기(map.rs·lib/walkPlan): 장소 검색어별 결과·집 위치의 출처·앱이 앞/뒤 — 산책마다 두세 줄
+                    .level_for("walk", log::LevelFilter::Info)
                     .build(),
             )?;
             #[cfg(desktop)]
@@ -2682,6 +2684,8 @@ pub fn run() {
             map::map_places,
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             map::map_walk_route,
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            map::walk_log,
             #[cfg(desktop)]
             commands::shelf_list,
             #[cfg(desktop)]
