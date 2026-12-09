@@ -7,7 +7,8 @@ import { loadMind } from "./neko-mind";
 import { ACT_LABEL } from "../neko/actLabels";
 import { DEFAULT_SHAPE } from "../neko/engine/gift-shape";
 import { useNekoGifts } from "../neko/gifts";
-import type { DiaryPage } from "../neko/nekoDiary";
+import { DOODLE_MAX, diaryWeather, type DiaryPage } from "../neko/nekoDiary";
+import { weatherNowSnapshot } from "../neko/weatherNow";
 import { todayLine } from "../neko/specialDays";
 import { listWalkLog } from "../neko/walkLog";
 import { cleanShownText } from "../lib/replyTags";
@@ -113,7 +114,7 @@ const DIARY_TOOL = {
         title: { type: "string", description: "이 쪽의 짧은 제목" },
         text: { type: "string", description: "일기 본문" },
         say: { type: "string", description: "다 쓰고 사용자에게 말풍선으로 건네는 짧은 한마디" },
-        doodle: { type: "string", description: "일기에 낙서를 그리고 싶을 때만, 그릴 것의 짧은 이름. 안 그리면 빼" },
+        doodles: { type: "array", items: { type: "string" }, description: "일기에 낙서를 그리고 싶을 때만, 그릴 것의 짧은 이름. 안 그리면 빼" },
       },
       required: ["text"],
     },
@@ -137,7 +138,7 @@ export function dayPrompt(m: DayMaterial, now = new Date()): { system: string; u
   };
 }
 
-/** 일기 한 쪽(그리고 싶다 했으면 낙서 — 선물 그리기 길, 모델 두 번 더)과 말풍선 한마디. 쓸 거리가 없거나 답이 없으면 null. beforeCall = 모델을 부르기 직전(재료가 있을 때만) — 그날 했다고 적는 자리 */
+/** 일기 한 쪽(그리고 싶다 했으면 낙서들 — 선물 그리기 길, 낙서마다 모델 두 번 더, DOODLE_MAX 개까지. 쓴 때의 날씨도 같이)과 말풍선 한마디. 쓸 거리가 없거나 답이 없으면 null. beforeCall = 모델을 부르기 직전(재료가 있을 때만) — 그날 했다고 적는 자리 */
 export async function writeDiary(now = new Date(), signal?: AbortSignal, beforeCall?: () => Promise<void>): Promise<{ page: DiaryPage; say: string } | null> {
   const m = await gatherDay(now);
   if (emptyDay(m)) return null;
@@ -154,10 +155,17 @@ export async function writeDiary(now = new Date(), signal?: AbortSignal, beforeC
   const text = str(p?.text) || cleanShownText(turn.text).trim();
   if (!text) return null;
   const page: DiaryPage = { day: localYmd(dayStart(now)), title: str(p?.title).slice(0, 40), text, at: now.toISOString() };
-  const doodle = str(p?.doodle).slice(0, 30);
-  if (doodle && !signal?.aborted) {
-    const d = await drawGift(doodle, "", signal).catch(() => null);
-    if (d && d.shape !== DEFAULT_SHAPE) page.doodle = d.shape; // 검사가 주는 기본 조약돌은 낙서가 아니다
+  // 쓴 때의 날씨(창문이 받아 둔 것 — 날씨를 모르면 뺀다)
+  const weather = diaryWeather(weatherNowSnapshot(), now);
+  if (weather) page.weather = weather;
+  // 낙서: 몇 개 그릴지는 네코가 고른다(한도만 자른다). 이름 하나로 답해도(옛 꼴) 받는다
+  const names = (Array.isArray(p?.doodles) ? p.doodles : [p?.doodles ?? p?.doodle]).map((n) => str(n).slice(0, 30)).filter(Boolean).slice(0, DOODLE_MAX);
+  const doodles = [];
+  for (const name of names) {
+    if (signal?.aborted) break;
+    const d = await drawGift(name, "", signal).catch(() => null);
+    if (d && d.shape !== DEFAULT_SHAPE) doodles.push(d.shape); // 검사가 주는 기본 조약돌은 낙서가 아니다
   }
+  if (doodles.length) page.doodles = doodles;
   return { page, say: str(p?.say).slice(0, 80) };
 }

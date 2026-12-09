@@ -157,7 +157,7 @@ describe("일기 페이지", () => {
     expect(css).toMatch(/\.diary__text :where\(p, ul, ol, blockquote, pre, hr, table\) \{ margin: 0; \}/);
   });
 
-  it("읽는 쪽은 일기장 종이다. 낙서가 있는 날은 낙서를 그리고(네코 그림체 — 선물과 같은 그리기), 없는 날은 발자국 도장이 그 자리를 채운다", async () => {
+  it("읽는 쪽은 일기장 종이다. 낙서가 있는 날은 낙서를 그리고(네코 그림체 — 선물과 같은 그리기, 옛 쪽의 doodle 하나도 그대로), 없는 날은 발자국 도장이 그 자리를 채운다", async () => {
     const doodle = { v: 1, parts: [{ t: "circle", x: 0, y: -8, r: 8, c: "orange" }] };
     put(JSON.stringify({ day: "2026-12-08", title: "낙서한 날", text: "그렸어", at: "", doodle }), page("2026-12-07", "글만 쓴 날"));
     HTMLCanvasElement.prototype.getContext = (() => null) as never; // jsdom 엔 캔버스 그리기가 없다
@@ -166,6 +166,7 @@ describe("일기 페이지", () => {
     fireEvent.click(screen.getByRole("button", { name: /낙서한 날/ }));
     const paper = () => document.querySelector(".diary__paper")!;
     expect(paper().querySelector(".diary__doodle canvas")).toBeTruthy();
+    expect(paper().querySelector(".diary__doodles, .diary__weather")).toBeNull(); // 하나면 아래 줄이 없고, 옛 쪽엔 날씨 그림도 없다
     expect(paper().classList.contains("diary__paper--doodle")).toBe(true); // 도장은 뺀다(한 쪽에 꾸밈 하나)
     fireEvent.click(screen.getByRole("button", { name: "다음 쪽" }));
     expect(paper().querySelector(".diary__doodle")).toBeNull();
@@ -174,6 +175,83 @@ describe("일기 페이지", () => {
     // 종이 기울기·테이프 색은 날짜로 정해져 다시 열어도 같다
     expect(paper().getAttribute("data-tilt")).toBe(tiltOf("2026-12-07"));
     expect(paper().getAttribute("data-tape")).toBe(tapeOf("2026-12-07"));
+  });
+
+  const dot = (c: string) => ({ v: 1, parts: [{ t: "circle", x: 0, y: -8, r: 8, c }] });
+  const openDay = async (more: Record<string, unknown>) => {
+    HTMLCanvasElement.prototype.getContext = (() => null) as never;
+    put(JSON.stringify({ day: "2026-12-08", title: "제목", text: "글", at: "", ...more }));
+    render(<DiaryPage />);
+    await waitFor(() => expect(lines()).toHaveLength(1));
+    fireEvent.click(document.querySelector(".diary__row")!);
+    return document.querySelector(".diary__paper")!;
+  };
+
+  it("낙서 여러 개: 첫 낙서는 오른쪽 위(글이 돌아 흐름), 더 그린 것은 글 아래 한 줄에 — 글 칸 밖이라 글과 안 겹친다. 한도를 넘는 것은 안 그린다", async () => {
+    const paper = await openDay({ doodles: Array.from({ length: 7 }, () => dot("orange")) });
+    expect(paper.querySelectorAll(".diary__doodle canvas")).toHaveLength(1);
+    expect(paper.querySelectorAll(".diary__doodles canvas")).toHaveLength(3); // 한도 4 = 위 하나 + 아래 셋
+    expect(paper.querySelector(".diary__text canvas")).toBeNull();
+    // 차례: 낙서(위) → 제목 → 글 → 낙서 줄
+    expect([...paper.children].map((c) => c.className)).toEqual(["diary__doodle", "diary__title", "diary__text", "diary__doodles"]);
+    expect(paper.classList.contains("diary__paper--doodle")).toBe(true);
+    expect(paper.querySelector(".diary__doodles")!.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("낙서 둘이면 위 하나·아래 하나, 0개면 낙서 칸이 없다", async () => {
+    const two = await openDay({ doodles: [dot("orange"), dot("pink")] });
+    expect(two.querySelectorAll(".diary__doodle canvas")).toHaveLength(1);
+    expect(two.querySelectorAll(".diary__doodles canvas")).toHaveLength(1);
+    cleanup(); useDiaryPage.setState({ day: null });
+    const none = await openDay({ doodles: [] });
+    expect(none.querySelector(".diary__doodle, .diary__doodles")).toBeNull();
+    expect(none.classList.contains("diary__paper--doodle")).toBe(false);
+  });
+
+  it("쓴 때의 날씨가 있으면 쪽 맨 위에 날씨 그림 하나(글자 없이, 읽기 도구에는 날씨 이름). 날씨를 모르는 날은 칸이 없다", async () => {
+    const snow = await openDay({ weather: { code: 73, light: 0.2, glow: 0 } });
+    const pic = snow.querySelector(".diary__weather canvas")!;
+    expect(pic.getAttribute("role")).toBe("img");
+    expect(pic.getAttribute("aria-label")).toBe("눈");
+    expect(snow.querySelector(".diary__weather")!.textContent).toBe("");
+    expect(snow.firstElementChild!.className).toBe("diary__weather"); // 제목보다 위
+    cleanup(); useDiaryPage.setState({ day: null });
+    // 낙서와 같이: 낙서(오른쪽으로 띄움) 다음, 제목 앞
+    const both = await openDay({ weather: { code: 0, light: 1, glow: 0 }, doodles: [dot("orange")] });
+    expect([...both.children].map((c) => c.className)).toEqual(["diary__doodle", "diary__weather", "diary__title", "diary__text"]);
+    expect(both.querySelector(".diary__weather canvas")!.getAttribute("aria-label")).toBe("맑음");
+    cleanup(); useDiaryPage.setState({ day: null });
+    for (const weather of [undefined, { code: -1, light: 1, glow: 0 }, "맑음"]) {
+      const paper = await openDay({ weather });
+      expect(paper.querySelector(".diary__weather")).toBeNull();
+      expect(paper.firstElementChild!.className).toBe("diary__title"); // 자리도 안 비운다
+      cleanup(); useDiaryPage.setState({ day: null });
+    }
+  });
+
+  it("날씨 그림은 날씨 창과 같은 장면을 그린다(멈춘 한 장 — 쓴 때의 하늘 밝기 그대로)", async () => {
+    const calls: unknown[][] = [];
+    const g = new Proxy({}, { get: (_t, k) => (k === "createLinearGradient" ? () => ({ addColorStop() {} }) : (...a: unknown[]) => { calls.push([k, ...a]); }), set: () => true });
+    put(JSON.stringify({ day: "2026-12-08", title: "", text: "글", at: "", weather: { code: 95, light: 0.3, glow: 0.6 } }));
+    HTMLCanvasElement.prototype.getContext = (() => g) as never;
+    render(<DiaryPage />);
+    await waitFor(() => expect(lines()).toHaveLength(1));
+    fireEvent.click(document.querySelector(".diary__row")!);
+    const canvas = document.querySelector(".diary__weather canvas") as HTMLCanvasElement;
+    expect(canvas.getAttribute("aria-label")).toBe("천둥");
+    expect([canvas.style.width, canvas.style.height]).toEqual(["104px", "68px"]);
+    // 하늘을 그림 크기만큼 칠했다(scene 의 첫 칠)
+    expect(calls.find((c) => c[0] === "fillRect")).toEqual(["fillRect", 0, 0, 104, 68]);
+    HTMLCanvasElement.prototype.getContext = (() => null) as never;
+  });
+
+  it("날씨 그림·낙서 줄도 종이 줄에 맞는다: 자리 높이는 줄 셋, 위 여백은 줄 하나", () => {
+    const css = readFileSync("src/neko/DiaryPage.css", "utf8");
+    expect(css).toMatch(/\.diary__weather \{[^}]*height: calc\(var\(--rule\) \* 3\);/);
+    expect(css).toMatch(/\.diary__doodles > span \{[^}]*height: calc\(var\(--rule\) \* 3\);/);
+    expect(css).toMatch(/\.diary__doodles \{[^}]*clear: both;[^}]*flex-wrap: wrap;[^}]*margin-top: var\(--rule\);/);
+    // 그림 높이 + 테두리가 자리(맥 줄 28 × 3)보다 작다
+    expect(68 + 3 * 2).toBeLessThan(28 * 3);
   });
 
   it("일기가 없으면 한 줄만. 새로 쓰이면(이 기기·다른 기기) 다시 읽는다. 페이지를 떠나면 펼친 날을 비운다", async () => {

@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import ReactMarkdown, { type Components } from "react-markdown";
 import { MD_PLUGINS } from "../lib/markdown";
 import { appEvents } from "../lib/events";
 import { IS_PHONE } from "../lib/platform";
 import { GiftThumb } from "./NekoGiftBox";
-import { listDiary, type DiaryPage as Entry } from "./nekoDiary";
+import { listDiary, type DiaryPage as Entry, type DiaryWeather } from "./nekoDiary";
+import { scene, weatherKind, type WeatherKind } from "./weatherWindowDraw";
 import { Pager, usePaged } from "./Paged";
 import "./DiaryPage.css";
 
@@ -62,10 +63,33 @@ const DIARY_MD: Components = {
   input: ({ checked }) => <>{checked ? "☑" : "☐"}</>,
 };
 
+/** 날씨 그림의 크기(CSS px)와 멈춘 때(구름·빗줄기 자리 — 늘 같은 그림) */
+const PIC_W = 104, PIC_H = 68, PIC_T = 7;
+const KIND_LABEL: Record<WeatherKind, string> = { clear: "맑음", cloud: "구름", rain: "비", snow: "눈", storm: "천둥", fog: "안개" };
+/**
+ * 쪽 위의 날씨 그림(사용자 2026-12-09: 쓴 때의 날씨를 그림으로): 날씨 창(WeatherWindow)의 창밖 장면을 그대로, 멈춘 한 장으로 그린다 —
+ * 같은 그림체·같은 하늘(쓴 때가 밤이면 밤하늘). 글자는 더하지 않는다(읽기 도구에는 날씨 이름)
+ */
+function WeatherPic({ weather }: { weather: DiaryWeather }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2), kind = weatherKind(weather.code);
+  useEffect(() => {
+    const g = ref.current?.getContext("2d");
+    if (!g) return;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    scene(g, PIC_W, PIC_H, kind, weather.light, weather.glow, PIC_T);
+  }, [kind, weather.light, weather.glow, dpr]);
+  return (
+    <span className="diary__weather">
+      <canvas ref={ref} role="img" aria-label={KIND_LABEL[kind]} width={PIC_W * dpr} height={PIC_H * dpr} style={{ width: PIC_W, height: PIC_H }} />
+    </span>
+  );
+}
+
 /**
  * '{이름} 일기' 페이지(사용자 2026-12-08): 네코가 날마다 쓰는 1인칭 일기. 날짜 목록 → 한 쪽 읽기. 대화에는 안 붙고 여기에만 쌓인다
  * (자료는 neko/nekoDiary — 하루 한 쪽, 맥·폰이 같은 일기). 글의 마크다운은 일기장 꾸밈 안에서 그린다(DIARY_MD — 줄바꿈은 그대로 살린다). 군글자·버튼 없이:
- * 목록은 날짜와 한 줄, 읽는 쪽은 날짜·제목·글(·그날의 낙서)과 앞뒤 날로 넘기기. 쪽 넘기기는 산책 기록처럼 맨 위에 둔다(글 길이가 달라도 자리가 안 움직인다)
+ * 목록은 날짜와 한 줄, 읽는 쪽은 날짜·(쓴 때의 날씨 그림)·제목·글(·그날의 낙서들)과 앞뒤 날로 넘기기. 쪽 넘기기는 산책 기록처럼 맨 위에 둔다(글 길이가 달라도 자리가 안 움직인다)
  */
 export function DiaryPage() {
   const [list, setList] = useState<Entry[] | null>(null);
@@ -102,6 +126,7 @@ export function DiaryPage() {
     );
   }
   const e = list[at];
+  const [doodle, ...more] = e.doodles ?? [];
   return (
     <div className="diary">
       <div className="diary__head">
@@ -111,12 +136,19 @@ export function DiaryPage() {
       </div>
       {/* 일기장 한 쪽(사용자: 손으로 쓴 일기장처럼, 글만 있지 않고 꾸밈이 있게): 줄 쳐진 종이·여백 줄·테이프·발자국 도장은 전부 CSS 다.
           글자·버튼은 더하지 않는다. 날마다 종이가 조금씩 다르게 기울고 테이프 색이 바뀐다(그날 날짜로 정해 다시 열어도 같다) */}
-      <article className={`diary__paper${e.doodle ? " diary__paper--doodle" : ""}`} data-tilt={tiltOf(e.day)} data-tape={tapeOf(e.day)}>
-        {/* 네코가 그날 그린 낙서(그릴지는 네코 마음 — 없는 날도 있다): 선물과 같은 그리기 함수라 네코 그림체 그대로. 글이 옆으로 돌아 흐른다.
-            낙서가 있는 날은 발자국 도장을 뺀다(한 쪽에 꾸밈 하나) */}
-        {e.doodle && <span className="diary__doodle" aria-hidden="true"><GiftThumb shape={e.doodle} size={IS_PHONE ? 92 : 104} /></span>}
+      <article className={`diary__paper${doodle ? " diary__paper--doodle" : ""}`} data-tilt={tiltOf(e.day)} data-tape={tapeOf(e.day)}>
+        {/* 네코가 그날 그린 낙서(그릴지·몇 개 그릴지는 네코 마음 — 없는 날도 있다): 선물과 같은 그리기 함수라 네코 그림체 그대로.
+            첫 낙서는 오른쪽 위에서 글이 옆으로 돌아 흐르고, 더 그린 것은 글 아래 한 줄에 붙인다(글과 안 겹친다).
+            낙서가 있는 날은 발자국 도장을 뺀다 */}
+        {doodle && <span className="diary__doodle" aria-hidden="true"><GiftThumb shape={doodle} size={IS_PHONE ? 92 : 104} /></span>}
+        {e.weather && <WeatherPic weather={e.weather} />}
         {plainLine(e.title) && <h3 className="diary__title">{plainLine(e.title)}</h3>}
         <div className="diary__text"><ReactMarkdown remarkPlugins={MD_PLUGINS} components={DIARY_MD}>{bodyOf(e)}</ReactMarkdown></div>
+        {more.length > 0 && (
+          <div className="diary__doodles" aria-hidden="true">
+            {more.map((d, i) => <span key={i}><GiftThumb shape={d} size={IS_PHONE ? 68 : 72} /></span>)}
+          </div>
+        )}
       </article>
     </div>
   );

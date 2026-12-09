@@ -76,8 +76,8 @@ function cloud(g: CanvasRenderingContext2D, x: number, y: number, s: number, rgb
   rrect(g, x - s * 0.95, y - s * 0.05, s * 1.9, s * 0.42, s * 0.21); g.fill();
 }
 
-/** 창밖 한 장면(유리 안쪽, 0,0~pw,ph). t = 날씨 움직임 시계(초) */
-function scene(g: CanvasRenderingContext2D, pw: number, ph: number, kind: WeatherKind, light: number, glow: number, t: number) {
+/** 창밖 한 장면(유리 안쪽, 0,0~pw,ph). t = 날씨 움직임 시계(초). 일기 쪽의 날씨 그림도 이 장면을 멈춘 채로 쓴다(DiaryPage) */
+export function scene(g: CanvasRenderingContext2D, pw: number, ph: number, kind: WeatherKind, light: number, glow: number, t: number) {
   const over = OVERCAST[kind], gray: Rgb = mix([150, 156, 168], [64, 66, 82], 1 - light);
   const sky = [0, 1].map((i) => mix(mix(mix(SKY.night[i], SKY.day[i], light), SKY.dusk[i], glow * (1 - over * 0.6)), gray, over));
   const gr = g.createLinearGradient(0, 0, 0, ph);
