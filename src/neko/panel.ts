@@ -3,8 +3,11 @@ import { create } from "zustand";
 import { IS_PHONE } from "../lib/platform";
 import type { NekoPanelKind } from "./NekoPanelWindow";
 
-/** 폰 한 장의 종류: 맥에서 따로 뜨는 창 둘 + 네코 묶음의 쪽들("{이름}에 대해"·"{이름} 일기"·산책 기록·"{이름} 설정" — 맥은 설정 장 안 하위 페이지) */
-export type PhonePanelKind = NekoPanelKind | "neko-about" | "neko-diary" | "neko-walks" | "neko-settings";
+/**
+ * 폰 한 장의 종류: 맥에서 따로 뜨는 창 셋(꾸미기·선물함·가계부) + 네코 묶음의 쪽들("{이름}에 대해"·"{이름} 일기"·산책 기록·
+ * "{이름} 설정" — 맥은 설정 장 안 하위 페이지)
+ */
+export type PhonePanelKind = NekoPanelKind | "neko-ledger" | "neko-about" | "neko-diary" | "neko-walks" | "neko-settings";
 /**
  * 폰: 지금 화면 위에 띄운 네코 창(꾸미기·선물함·{이름}에 대해). 폰엔 창이 하나라 따로 띄울 수 없다.
  * 장 안에서 다른 장을 열면({이름} 설정 → 꾸미기, 산책 기록 → 선물함, {이름}에 대해 → 산책 기록) 앞 장을 stack 에 쌓아,

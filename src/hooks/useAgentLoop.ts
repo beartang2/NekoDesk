@@ -14,6 +14,7 @@ import type {
   ContentPart,
   LlmMessage,
   LoopEvent,
+  MadeFile,
   PermissionDecision,
   ToolName,
 } from "../agent/types";
@@ -61,10 +62,20 @@ export interface AttachedFile {
   name: string;
   content: string; // text content; empty for binary files
   dataUrl?: string; // base64 data URL for image files
+  /**
+   * 세로로 긴 캡처를 Claude 에 보낼 조각들(lib/image splitTall — 위에서부터, 경계가 조금 겹친다). 이 기기 메모리에만 있다 —
+   * 저장·동기화는 dataUrl 한 장이고(serializeAttachments 가 안 담는다), 다시 열면 없어 dataUrl 로 간다
+   */
+  pieces?: string[];
   size: number;
   type: string;
   /** 오피스 문서(lib/docs — PDF·워드·엑셀·파워포인트·HWPX): 원본을 가리키는 해시. 카드를 누르면 기기 훑어보기로 연다(components/docOpen) */
   doc?: DocRef;
+  /**
+   * 네코가 코드로 만든 파일의 본문(data URL — docs/neko-chat-files.md). 대화와 같이 저장·동기화되고 카드를 누르면 기기 훑어보기로 연다.
+   * 동기화가 크기 때문에 비웠으면 빈 글(만든 기기에서만 열린다). 모델에게는 이름만 간다
+   */
+  data?: string;
 }
 
 export interface ChatMessage {
@@ -157,7 +168,10 @@ export function serializeAttachments(files: AttachedFile[]): string | undefined 
   const stored = files.map((f) => {
     const dataUrl = f.dataUrl && f.dataUrl.length <= budget ? f.dataUrl : undefined;
     if (dataUrl) budget -= dataUrl.length;
-    return { name: f.name, type: f.type, size: f.size, content: f.content, ...(dataUrl ? { dataUrl } : {}), ...(f.doc ? { doc: f.doc } : {}) };
+    // 만든 파일 본문도 같은 예산에서 — 넘치면 빈 글로 남겨 카드는 '만든 기기에서'가 된다
+    const data = f.data === undefined ? undefined : f.data.length <= budget ? f.data : "";
+    if (data) budget -= data.length;
+    return { name: f.name, type: f.type, size: f.size, content: f.content, ...(dataUrl ? { dataUrl } : {}), ...(f.doc ? { doc: f.doc } : {}), ...(data !== undefined ? { data } : {}) };
   });
   return JSON.stringify(stored);
 }
@@ -266,7 +280,7 @@ export function serializeMeta(meta: MessageMeta): string | undefined {
   });
   const images = kept.map((k) => k.url);
   const imageTitles = kept.map((k) => k.title);
-  const steps = (meta.steps ?? []).map(({ imageDataUrl: _image, pageImages: _pages, ...s }) => ({
+  const steps = (meta.steps ?? []).map(({ imageDataUrl: _image, pageImages: _pages, madeFiles: _made, ...s }) => ({
     ...s,
     // 중단돼서 "실행 중" 으로 남은 스텝을 다시 열면 영원히 돈다.
     ...(s.status === "running" ? { status: "error" as const, errorMessage: "중단됨" } : {}),
@@ -325,6 +339,10 @@ const MIME: Record<DocKind, string> = {
 };
 /** doc.make 가 만든 결과 파일 → 답 메시지의 첨부(카드가 그린다 — components/Attachments DocCard) */
 export const docAttachment = (d: DocFile): AttachedFile => ({ name: d.name, size: d.size, type: MIME[d.kind], content: "", doc: { hash: d.hash, kind: d.kind, parts: d.parts } });
+/** code.exec 가 만든 파일 → 답의 카드(본문 data URL 을 같이 저장 — docs/neko-chat-files.md) */
+export const madeAttachment = (f: MadeFile): AttachedFile => ({ name: f.name, size: f.size, type: f.mime, content: "", data: f.data });
+/** 모델에게는 만든 파일의 이름만(본문은 크고, 네가 쓴 것이다) */
+const madeLine = (f: AttachedFile) => `**${f.name}** (네가 만든 파일 — 채팅에 카드로 붙어 있다)`;
 
 /**
  * 문서 첨부 한 조각(docs/neko-office-docs.md §1.5·§5.1): 자료 표시 + 이름 + 바꾼 글(상한). Claude 면 doc 표시를 단다 — PDF 이고 이 기기에
@@ -352,6 +370,7 @@ function buildTextContent(text: string, files: AttachedFile[]): string {
     if (f.dataUrl) {
       return `**${f.name}** (이미지)`;
     }
+    if (f.data !== undefined) return madeLine(f);
     if (!f.content) {
       return `**${f.name}** (바이너리 파일 — file.upload 툴로 업로드 가능. filename 파라미터: "${f.name}")`;
     }
@@ -423,8 +442,12 @@ export function buildLlmContent(text: string, files: AttachedFile[], past = fals
   if (text) parts.push({ type: "text", text });
   for (const f of rest) {
     if (f.dataUrl) {
-      parts.push({ type: "image_url", image_url: { url: f.dataUrl } });
-      parts.push({ type: "text", text: `(파일명: ${f.name})` });
+      // 세로로 긴 캡처는 Claude 에 조각들로(작은 모델은 지금처럼 한 장 — 그 모델의 그림 한도·컨텍스트가 작다)
+      const urls = claude && f.pieces?.length ? f.pieces : [f.dataUrl];
+      for (const url of urls) parts.push({ type: "image_url", image_url: { url } });
+      parts.push({ type: "text", text: urls.length > 1 ? `(파일명: ${f.name} — 세로로 긴 그림을 위에서부터 ${urls.length}조각으로 나눴다. 이웃 조각은 경계가 조금 겹친다)` : `(파일명: ${f.name})` });
+    } else if (f.data !== undefined) {
+      parts.push({ type: "text", text: madeLine(f) });
     } else if (f.content) {
       const ext = f.name.split(".").pop() ?? "";
       parts.push({ type: "text", text: `**${f.name}**\n\`\`\`${ext}\n${f.content}\n\`\`\`` });
@@ -988,7 +1011,8 @@ export function useAgentPool() {
             // 답이 본 것처럼 읽히지 않게 답 칸의 안내(notice)로 알린다
             const notice = event.notice ?? (files.some((f) => f.dataUrl && f.type.startsWith("image/")) && imagesBlocked() ? "이 모델은 사진을 못 봐서 빼고 보냈어" : undefined);
             // doc.make 가 만든 파일은 이 답의 첨부로(카드 — 이름·크기·형식만, 원본은 이 기기에. docs/neko-office-docs.md §3)
-            const made = finalSteps.flatMap((s) => s.outputFiles ?? []).map(docAttachment);
+            // code.exec 가 만든 파일도 카드로(본문을 같이 저장해 동기화로 폰에도 간다 — docs/neko-chat-files.md)
+            const made = [...finalSteps.flatMap((s) => s.outputFiles ?? []).map(docAttachment), ...finalSteps.flatMap((s) => s.madeFiles ?? []).map(madeAttachment)];
             // 기사 그림(news.figure)은 올리기 확인 창·사이트에서 본다 — 답 칸에 다시 붙이지 않는다(사용자 2026-12-08)
             const drawn = finalSteps.filter((s) => !!s.imageDataUrl && s.tool !== "news.figure");
             const images = drawn.map((s) => s.imageDataUrl!);

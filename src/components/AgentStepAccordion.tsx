@@ -30,10 +30,9 @@ import {
   Users,
   Wrench,
   X,
-  type LucideIcon, Music, Newspaper, SlidersHorizontal, Wallet } from "lucide-react";
+  type LucideIcon, FlaskConical, Music, Newspaper, SlidersHorizontal, Wallet } from "lucide-react";
 import type { AgentStep, ToolName } from "../agent/types";
 import { INTERNAL_TOOLS } from "../agent/agent-context";
-import { IS_PHONE } from "../lib/platform";
 import { openLedger } from "./Ledger";
 import "./AgentStepAccordion.css";
 
@@ -69,6 +68,7 @@ const TOOL_META: Record<Exclude<ToolName, "neko.self" | "neko.act" | "neko.look"
   "ledger.recurring": { label: "고정 지출·수입", icon: Wallet },
   "code.exec": { label: "코드 실행", icon: Terminal },
   "doc.make": { label: "문서 만들기", icon: FileText },
+  "program.add": { label: "실험에 넣기", icon: FlaskConical },
   "web.search": { label: "웹 검색", icon: Search },
   "web.scrape": { label: "페이지 읽기", icon: Globe },
   "weather.get": { label: "날씨 확인", icon: CloudSun },
@@ -101,6 +101,7 @@ const TOOL_META: Record<Exclude<ToolName, "neko.self" | "neko.act" | "neko.look"
   "gift.frame": { label: "액자에 넣기", icon: ImagePlus },
   "walk.log": { label: "산책 기록 보기", icon: BookOpen },
   "neko.know": { label: "지식 노트 보기", icon: BookOpen },
+  "neko.diary": { label: "일기 보기", icon: BookOpen },
   "doc.read": { label: "문서 읽기", icon: FileText },
   "agent.delegate": { label: "조사 맡기기", icon: Users },
   "user.ask": { label: "물어보기", icon: MessageCircleQuestion },
@@ -315,8 +316,8 @@ function AgentStepItem({ step, isOpen, onToggle, showThought }: StepProps) {
             <pre className="step-result"><code>{formatValue(step.result)}</code></pre>
           )}
 
-          {/* 가계부 도구가 돈 칸: 가계부 창을 여는 길(docs/neko-ledger.md §7). 창은 맥에서만 */}
-          {!IS_PHONE && step.status === "done" && step.tool.startsWith("ledger.") && (
+          {/* 가계부 도구가 돈 칸: 가계부를 여는 길(docs/neko-ledger.md §7 — 맥은 창, 폰은 한 장) */}
+          {step.status === "done" && step.tool.startsWith("ledger.") && (
             <button type="button" className="step-link" onClick={openLedger}>가계부 열기</button>
           )}
         </div>

@@ -46,5 +46,7 @@
 .phone-panel__body { flex: 1; min-height: 0; display: flex; }
 /* 안의 내용은 창을 채우게 만든 것(100vh)이라, 이 장의 남은 높이에 맞춘다 */
 .phone-panel__body > .neko-cz--window { height: auto; flex: 1; min-height: 0; }
+/* 가계부: 맥 창과 같은 본문이 이 장의 남은 자리를 채우고 혼자 세로로 민다. 옆 여백은 장 제목에 맞춘다 */
+.phone-panel__body > .ledger { flex: 1; min-width: 0; height: auto; padding: 6px 16px 28px; }
 /* "{이름}에 대해": 설정 칸들을 이 장 안에서 세로로 민다(가로로는 안 넘친다) */
 .phone-panel__page { flex: 1; min-width: 0; overflow-x: hidden; }

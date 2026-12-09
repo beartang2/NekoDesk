@@ -1482,6 +1482,7 @@ html.phone .session-search__hit { min-height: 44px; }
 
 .composer__input {
   flex: 1;
+  min-width: 0; /* 아이콘이 늘어도(생각 깊이) 좁은 폰에서 글 칸이 줄지, 줄 밖으로 밀어내지 않게 */
   background: none;
   border: none;
   padding: 5px 4px;

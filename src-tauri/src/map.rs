@@ -46,6 +46,7 @@ type Reply<T> = Result<T, String>;
 const WAIT: Duration = Duration::from_secs(15);
 
 // 실패는 까닭만 로그에 남긴다(배포판은 warn 부터, NekoDesk.log). 좌표는 적지 않는다 — 사용자 자리라서.
+// 산책 길 정하기(장소 검색어별 결과·화면 쪽 walk_log)는 target "walk" 로 배포판에도 남긴다(lib.rs 의 level_for).
 
 #[tauri::command]
 pub async fn map_snapshot(app: tauri::AppHandle, lat: f64, lon: f64, span_m: f64, width: f64, height: f64, dark: bool) -> Result<MapSnapshot, AppError> {
@@ -61,11 +62,17 @@ pub async fn map_places(app: tauri::AppHandle, lat: f64, lon: f64, radius_m: f64
     if !on_map(lat, lon, radius_m * 2.0) {
         return Err(BAD_INPUT.into());
     }
-    let found = ask(&app, move |tx| places(lat, lon, radius_m, tx)).await.inspect_err(|e| log::warn!("산책 장소 찾기 실패: {e}"))?;
+    let found = ask(&app, move |tx| places(lat, lon, radius_m, tx)).await.inspect_err(|e| log::warn!(target: "walk", "산책 장소 찾기 실패: {e}"))?;
     if found.is_empty() {
-        log::warn!("산책 장소가 근처에 하나도 없어 — 지도 없이 대체 경로로 걷는다");
+        log::warn!(target: "walk", "산책 장소가 근처에 하나도 없어 — 집 둘레 길(그것도 안 되면 대체 경로)로 걷는다");
     }
     Ok(found)
+}
+
+/// 화면 쪽(lib/walkPlan)의 산책 준비·출발 한 줄: 집 위치의 출처, 앱이 앞/뒤, 길을 어떻게 정했나. 좌표는 화면 쪽에서 안 넣는다
+#[tauri::command]
+pub fn walk_log(line: String) {
+    log::info!(target: "walk", "{}", line.chars().take(300).collect::<String>());
 }
 
 #[tauri::command]
@@ -280,8 +287,8 @@ fn places(lat: f64, lon: f64, radius_m: f64, tx: Sender<Reply<Vec<MapPlace>>>) {
         let filter = MKPointOfInterestFilter::initIncludingCategories(MKPointOfInterestFilter::alloc(), &NSArray::from_slice(&kinds));
         let region = MKCoordinateRegion::with_distance(coord(lat, lon), radius_m * 2.0, radius_m * 2.0);
         // 검색어마다 따로 묻고 다 오면 합쳐 한 번 보낸다. 콜백은 모두 main thread 라 Rc 로 된다.
-        // (남은 수, 모은 곳, 마지막 에러)
-        let acc = Rc::new(RefCell::new((PLACE_QUERIES.len(), Vec::<MapPlace>::new(), None::<String>)));
+        // (남은 수, 모은 곳, 마지막 에러, 검색어별 한 줄 — 로그)
+        let acc = Rc::new(RefCell::new((PLACE_QUERIES.len(), Vec::<MapPlace>::new(), None::<String>, Vec::<String>::new())));
         for query in PLACE_QUERIES {
             let request = MKLocalSearchRequest::new();
             request.setNaturalLanguageQuery(Some(&NSString::from_str(query)));
@@ -290,18 +297,23 @@ fn places(lat: f64, lon: f64, radius_m: f64, tx: Sender<Reply<Vec<MapPlace>>>) {
             request.setPointOfInterestFilter(Some(&filter));
             let (acc, tx) = (acc.clone(), tx.clone());
             let done = RcBlock::new(move |res: *mut MKLocalSearchResponse, err: *mut NSError| {
-                let (left, found, last_err) = &mut *acc.borrow_mut();
+                let (left, found, last_err, notes) = &mut *acc.borrow_mut();
                 match res.as_ref() {
                     Some(res) => {
-                        for item in res.mapItems() {
+                        let items = res.mapItems();
+                        let (mut far, mut dup) = (0, 0);
+                        for item in items.iter() {
                             // MKMapItem.location 은 macOS 26 부터라 그 아래에서 죽는다. placemark 로 읽는다.
                             #[allow(deprecated)]
                             let c = item.placemark().coordinate();
                             let name = item.name().map(|n| n.to_string()).unwrap_or_default();
                             // 검색은 영역 밖 결과도 섞어 준다. 반경으로 자르고, 검색어끼리 겹친 곳은 하나만.
-                            if distance_m(lat, lon, c.latitude, c.longitude) > radius_m
-                                || found.iter().any(|p| p.name == name && p.lat == c.latitude && p.lon == c.longitude)
-                            {
+                            if distance_m(lat, lon, c.latitude, c.longitude) > radius_m {
+                                far += 1;
+                                continue;
+                            }
+                            if found.iter().any(|p| p.name == name && p.lat == c.latitude && p.lon == c.longitude) {
+                                dup += 1;
                                 continue;
                             }
                             found.push(MapPlace {
@@ -311,15 +323,21 @@ fn places(lat: f64, lon: f64, radius_m: f64, tx: Sender<Reply<Vec<MapPlace>>>) {
                                 lon: c.longitude,
                             });
                         }
+                        notes.push(format!("{query} {}(반경 밖 {far}, 겹침 {dup})", items.len()));
                     }
                     // 근처에 그런 곳이 없으면 MapKit 은 에러로 알린다. 빈 답이 맞다.
                     None if err
                         .as_ref()
-                        .is_some_and(|e| e.code() == MKErrorCode::PlacemarkNotFound.0 as isize && *e.domain() == *MKErrorDomain) => {}
-                    None => *last_err = Some(failed("근처 장소를 못 찾았어", err)),
+                        .is_some_and(|e| e.code() == MKErrorCode::PlacemarkNotFound.0 as isize && *e.domain() == *MKErrorDomain) => notes.push(format!("{query} 없음")),
+                    None => {
+                        let code = err.as_ref().map(|e| format!("{}#{}", e.domain(), e.code())).unwrap_or_default();
+                        notes.push(format!("{query} 오류 {code}"));
+                        *last_err = Some(failed("근처 장소를 못 찾았어", err));
+                    }
                 }
                 *left -= 1;
                 if *left == 0 {
+                    log::info!(target: "walk", "산책 장소 검색(반경 {radius_m:.0}m): {} → {}곳", notes.join(" · "), found.len());
                     let found = std::mem::take(found);
                     let _ = tx.send(match last_err.take() {
                         Some(e) if found.is_empty() => Err(e),

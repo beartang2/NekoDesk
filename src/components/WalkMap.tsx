@@ -59,6 +59,8 @@ export function WalkMap({ walk, isDark, fallback, className = "" }: { walk: Walk
   // 없이 동심원 위에). 다녀온 산책은 늘 그때 그 집이 가운데다 — 그 뒤 다른 곳으로 옮겼어도 그 자리의 지도 위에 길을 그린다.
   // 집을 모르면(위치 없이 나간 산책) 지금 자리의 지도에 얹지 않고 동심원 위에 그린다.
   const center = live ? (live.onMap && live.home ? live.home : here) : walk ? walk.home : here;
+  // 대체 경로(실제 길이 아님)는 걷는 중이든 다녀온 뒤든 지도 위에 그리면 건물을 뚫고 다닌다 — 지도 없이 동심원만
+  const offMap = !!walk && !walk.onMap;
   const pinPt = center && walk?.done && walk.pin ? toMeters(center, walk.pin.lat, walk.pin.lon) : null;
   // 걸은 길(다녀온 뒤엔 선물 핀까지)이 좁은 쪽 변에도 다 들어오게. 50m 단위로 올려 자잘한 변화로 다시 그리지 않는다.
   const reach = Math.max(0, ...(walk ? walk.path : []).map(([x, y]) => Math.hypot(x, y)), pinPt ? Math.hypot(...pinPt) : 0);
@@ -66,7 +68,7 @@ export function WalkMap({ walk, isDark, fallback, className = "" }: { walk: Walk
 
   // 칸 크기·테마·축척이 바뀔 때만 새로 받는다. 끌어서 크기를 바꾸는 동안은 기다린다.
   useEffect(() => {
-    if (!center || !visible) return;
+    if (!center || !visible || offMap) return;
     let current = true;
     const { w, h } = size;
     const id = setTimeout(() => {
@@ -86,10 +88,9 @@ export function WalkMap({ walk, isDark, fallback, className = "" }: { walk: Walk
       clearTimeout(again);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [center?.lat, center?.lon, spanM, size.w, size.h, isDark, visible, retry]);
+  }, [center?.lat, center?.lon, spanM, size.w, size.h, isDark, visible, retry, offMap]);
 
-  // 대체 경로(실제 길이 아님)를 걷는 동안은 지도 위에 그리면 건물을 뚫고 다닌다 — 동심원만.
-  const map = snap && center && !(live && !live.onMap) ? snap : null;
+  const map = snap && center && !offMap ? snap : null;
   const mpp = map ? map.metersPerPx : spanM / (size.w || 1);
   const px = ([x, y]: Pt): Pt => [size.w / 2 + x / mpp, size.h / 2 - y / mpp];
 

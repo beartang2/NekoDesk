@@ -14,6 +14,8 @@ export interface ViewerItem {
   name: string;
   dataUrl?: string;
   text?: string;
+  /** 폰: 네코가 만든 HTML 파일(docs/neko-chat-files.md) — PhoneViewer 가 격리 틀로 그린다. 맥은 훑어보기로 열어 여기 안 온다 */
+  html?: string;
 }
 
 /**

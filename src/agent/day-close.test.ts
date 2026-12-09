@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   dreams: [] as { at: string; kind: string; text: string }[],
   reply: null as unknown,
   sent: [] as unknown[],
+  weather: null as unknown,
   draw: vi.fn(async (..._a: unknown[]) => ({ shape: { v: 1, parts: [{ t: "circle", x: 0, y: -4, r: 4, c: "orange" }] } }) as unknown),
 }));
 vi.mock("../api/tauri", () => ({
@@ -23,6 +24,7 @@ vi.mock("../api/tauri", () => ({
   giftsApi: { add: async () => {}, patch: async () => true, remove: async () => {} },
 }));
 vi.mock("./gift-draw", () => ({ drawGift: h.draw }));
+vi.mock("../neko/weatherNow", () => ({ weatherNowSnapshot: () => h.weather }));
 vi.mock("./neko-mind", () => ({ loadMind: async () => ({ notes: h.dreams, topics: [] }) }));
 vi.mock("./llm-client", () => ({
   DEFAULT_CHAT_SYSTEM_PROMPT: "기본",
@@ -30,6 +32,7 @@ vi.mock("./llm-client", () => ({
 }));
 
 import { CHAT_MAX, dayPrompt, dayStart, gatherDay, writeDiary } from "./day-close";
+import { DOODLE_MAX } from "../neko/nekoDiary";
 import { useNekoGifts } from "../neko/gifts";
 import { useSettingsStore } from "../stores/settingsStore";
 
@@ -40,7 +43,7 @@ const db = (d: Date) => d.toISOString().slice(0, 19).replace("T", " ");
 const call = (params: Record<string, unknown>) => ({ text: "", reasoning: "", toolCalls: [{ id: "d", name: "day_diary", params }] });
 
 beforeEach(() => {
-  Object.assign(h, { rows: [], walks: [], notes: [], dreams: [], reply: null, sent: [] });
+  Object.assign(h, { rows: [], walks: [], notes: [], dreams: [], reply: null, sent: [], weather: null });
   h.between.mockClear(); h.memories.mockClear(); h.draw.mockClear();
   h.settings.clear();
   useNekoGifts.setState({ gifts: [], loaded: true });
@@ -117,18 +120,67 @@ describe("글", () => {
     expect(sent).toContain("오늘 이사했어");
   });
 
-  it("낙서는 네코가 그리고 싶다 할 때만 — 그 이름으로 선물 그리기 길을 타고 그날 쪽에 붙는다. 못 그리면 낙서 없이", async () => {
+  const SHAPE = { v: 1, parts: [{ t: "circle", x: 0, y: -4, r: 4, c: "orange" }] };
+  it("낙서는 네코가 그리고 싶다 할 때만 — 준 이름마다 선물 그리기 길을 타고 그날 쪽에 붙는다. 못 그린 것은 빼고, 다 못 그리면 낙서 없이", async () => {
     h.rows = [{ role: "user", content: "안녕", created_at: "" }];
-    h.reply = call({ text: "일기", doodle: "낙서감" });
+    h.reply = call({ text: "일기", doodles: ["낙서감", "둘째 낙서"] });
     const out = await writeDiary(NOW);
-    expect(h.draw).toHaveBeenCalledWith("낙서감", "", undefined);
-    expect(out!.page.doodle).toEqual({ v: 1, parts: [{ t: "circle", x: 0, y: -4, r: 4, c: "orange" }] });
+    expect(h.draw.mock.calls).toEqual([["낙서감", "", undefined], ["둘째 낙서", "", undefined]]);
+    expect(out!.page.doodles).toEqual([SHAPE, SHAPE]);
     h.draw.mockResolvedValueOnce(null);
-    expect((await writeDiary(NOW))!.page).not.toHaveProperty("doodle");
+    expect((await writeDiary(NOW))!.page.doodles).toEqual([SHAPE]); // 첫째를 못 그려도 둘째는 붙는다
+    h.draw.mockResolvedValue(null);
+    expect((await writeDiary(NOW))!.page).not.toHaveProperty("doodles");
     h.draw.mockClear();
-    h.reply = call({ text: "일기" });
-    expect((await writeDiary(NOW))!.page).not.toHaveProperty("doodle");
+    for (const params of [{ text: "일기" }, { text: "일기", doodles: [] }, { text: "일기", doodles: ["  ", 3] }]) {
+      h.reply = call(params);
+      expect((await writeDiary(NOW))!.page).not.toHaveProperty("doodles");
+    }
     expect(h.draw).not.toHaveBeenCalled();
+    h.draw.mockResolvedValue({ shape: SHAPE });
+  });
+
+  it("낙서는 한도(DOODLE_MAX)까지만 그린다 — 넘는 이름은 모델을 부르지 않는다. 이름 하나로 답해도(옛 꼴) 받는다", async () => {
+    h.rows = [{ role: "user", content: "안녕", created_at: "" }];
+    h.reply = call({ text: "일기", doodles: ["하나", "둘", "셋", "넷", "다섯", "여섯"] });
+    expect((await writeDiary(NOW))!.page.doodles).toHaveLength(DOODLE_MAX);
+    expect(h.draw.mock.calls.map((c) => c[0])).toEqual(["하나", "둘", "셋", "넷"]);
+    h.draw.mockClear();
+    h.reply = call({ text: "일기", doodle: "옛 이름" });
+    expect((await writeDiary(NOW))!.page.doodles).toEqual([SHAPE]);
+    h.reply = call({ text: "일기", doodles: "글자 하나" });
+    expect((await writeDiary(NOW))!.page.doodles).toEqual([SHAPE]);
+    expect(h.draw.mock.calls.map((c) => c[0])).toEqual(["옛 이름", "글자 하나"]);
+  });
+
+  it("도구의 낙서 칸은 이름 목록이다 — 개수·소재를 정해 주는 글이 없다", async () => {
+    h.rows = [{ role: "user", content: "안녕", created_at: "" }];
+    h.reply = call({ text: "일기" });
+    await writeDiary(NOW);
+    const tool = (h.sent[0] as { p: { tools: { function: { parameters: { properties: Record<string, { type: string; items?: unknown; description: string }>; required: string[] } } }[] } }).p.tools[0].function.parameters;
+    expect(tool.properties.doodles).toEqual({ type: "array", items: { type: "string" }, description: "일기에 낙서를 그리고 싶을 때만, 그릴 것의 짧은 이름. 안 그리면 빼" });
+    expect(tool.properties).not.toHaveProperty("doodle");
+    expect(tool.required).toEqual(["text"]);
+    expect(JSON.stringify(h.sent)).not.toMatch(/\d+\s*개|maxItems|minItems/);
+  });
+
+  it("쓴 때의 날씨를 쪽에 같이 적는다(코드와 그때 하늘만 — 곳·기온은 안 적는다). 날씨를 모르면 칸이 없다", async () => {
+    h.rows = [{ role: "user", content: "안녕", created_at: "" }];
+    h.reply = call({ text: "일기" });
+    expect((await writeDiary(NOW))!.page).not.toHaveProperty("weather");
+    const noon = NOW.getTime() / 1000 - 9 * 3600; // 해 뜬 지 한참, 질 때도 한참 남음
+    h.weather = { place: "어느 동네", label: "눈", emoji: "", temp: -3, timezone: "Asia/Seoul", code: 73, is_day: true, sunrise: noon - 5 * 3600, sunset: NOW.getTime() / 1000 + 3600 * 3 };
+    const page = (await writeDiary(NOW))!.page;
+    expect(page.weather).toEqual({ code: 73, light: 1, glow: 0 });
+    expect(JSON.stringify(page)).not.toMatch(/어느 동네|-3|Asia/);
+    // 해 뜨고 지는 때를 모르면 낮·밤만
+    h.weather = { ...(h.weather as object), sunrise: null, sunset: null, is_day: false };
+    expect((await writeDiary(NOW))!.page.weather).toEqual({ code: 73, light: 0, glow: 0 });
+    // 코드를 모르는 날씨(-1)는 안 적는다
+    h.weather = { ...(h.weather as object), code: -1 };
+    expect((await writeDiary(NOW))!.page).not.toHaveProperty("weather");
+    // 날씨는 모델에게 안 간다(재료가 아니다)
+    expect(JSON.stringify(h.sent)).not.toMatch(/어느 동네/);
   });
 
   it("대화가 없어도 네코의 하루만으로 쓴다. 툴 대신 글로 답해도 본문으로", async () => {

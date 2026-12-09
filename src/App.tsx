@@ -42,12 +42,13 @@ import { SLEEPY_MS } from "./neko/director/derive";
 import { useNekoStore } from "./neko/nekoStore";
 import { CatStatusPanel } from "./components/CatStatusPanel";
 import { RightPanel, DrawingPadCard, parseEventDate } from "./components/RightPanel";
-import { MenuModal, useMenuGroups, type MenuAt, type MenuGroup, type SystemTab } from "./components/MenuModal";
+import { MenuModal, useMenuGroups, type MenuAt, type MenuPick, type SystemTab } from "./components/MenuModal";
 import { openNekoPanel } from "./neko/panel";
 import { watchImageLoads } from "./lib/imageStick";
 import { jumpToMessage, planJump, useChatJump } from "./lib/chatJump";
 import { SessionSearch } from "./components/SessionSearch";
 import { SessionList } from "./components/SessionList";
+import { EffortPicker } from "./components/EffortPicker";
 import { WALK_HREF, openWalkLog, useWalkLogPage } from "./neko/walkLogOpen";
 import { openLedger } from "./components/Ledger";
 import { CommandPalette, type Command } from "./components/CommandPalette";
@@ -73,8 +74,9 @@ import { isClaudeActive, nekoNameOf, refreshNews, useSettingsStore } from "./sto
 import { budgetBlockReason } from "./stores/claudeBudget";
 import { startWalkBrain, type WalkBefore, type WalkBrain } from "./agent/walk";
 import { useNekoController } from "./neko/nekoHost";
-import { buildPath, EXTRA_WAIT_MS, fallbackLegs, hurryHome, lastWalkWith, walkingElsewhere, nextWalkAt, pickPlaces, routineName, positionAt, toLatLon, toMeters, walkEnd, walkStart, WALK_MS, type Pt, type SharedWalk, type Walk } from "./lib/walk";
-import { hereOnce, watchHere } from "./lib/here";
+import { buildPath, EXTRA_WAIT_MS, fallbackLegs, hurryHome, lastWalkWith, walkingElsewhere, nextWalkAt, routineName, positionAt, toLatLon, toMeters, walkEnd, walkStart, WALK_MS, type SharedWalk, type Walk } from "./lib/walk";
+import { watchHere } from "./lib/here";
+import { planWalk, prepareWalk } from "./lib/walkPlan";
 import { watchWindowMin } from "./lib/windowMin";
 import { DEFAULT_SIDEBAR_W, useLayout } from "./hooks/useLayout";
 import { initMcpFromStorage } from "./agent/mcp-registry";
@@ -86,7 +88,7 @@ import { josa, roParticle } from "./lib/hangul";
 // 모델의 `<think>` 블록·감정 태그 떼기는 lib/replyTags 한 곳(선물 설명도 같이 쓴다)
 import { stripPetState, stripThink } from "./lib/replyTags";
 import { storeFile, removeFile } from "./agent/file-store";
-import { resizeImageForLlm } from "./lib/image";
+import { resizeImageForLlm, splitTall } from "./lib/image";
 import { auroraTints, wave } from "./lib/aurora";
 import { systemDarkQuery, useThemePref, windowTheme, type ThemePref } from "./lib/theme";
 import { applyThemeColors } from "./theme-colors";
@@ -262,8 +264,8 @@ function TitleBar({
   /** 폰: 열린 대화 말고 다른 대화가 답하는 중 — 서랍 버튼에 작은 점 셋 */
   busyElsewhere?: boolean;
   sessionTitle: string;
-  /** 버거 메뉴에서 고른 곳(docs/neko-menu.md §2): 묶음이면 설정 장을 그 묶음으로, 선물함이면 창을. 폰은 null — 장의 첫 쪽(메뉴)을 연다 */
-  onMenu: (to: MenuGroup | "gifts" | null) => void;
+  /** 버거 메뉴에서 고른 곳(docs/neko-menu.md §2): 묶음이면 설정 장을 그 묶음으로, 선물함·가계부면 창을. 폰은 null — 장의 첫 쪽(메뉴)을 연다 */
+  onMenu: (to: MenuPick | null) => void;
   themePref: ThemePref;
   onThemeToggle: () => void;
   rightPanelVisible: boolean;
@@ -1029,8 +1031,9 @@ function Composer({
     const newFiles = await Promise.all(
       selected.map(async (file): Promise<AttachedFile> => {
         if (file.type.startsWith("image/")) {
-          const dataUrl = await resizeImageForLlm(file);
-          return { name: file.name, content: "", dataUrl, size: file.size, type: file.type };
+          // 세로로 긴 캡처는 Claude 에 보낼 조각도 같이 만든다(lib/image splitTall) — 화면·저장은 지금처럼 한 장
+          const [dataUrl, pieces] = await Promise.all([resizeImageForLlm(file), splitTall(file)]);
+          return { name: file.name, content: "", dataUrl, size: file.size, type: file.type, ...(pieces ? { pieces } : {}) };
         }
         // 오피스 문서·PDF·HWPX(docs/neko-office-docs.md §1): 원본은 이 기기에 두고 글(마크다운)로 바꿔 싣는다. 못 읽으면 지금처럼 파일로
         if (docKindOf(file.name)) {
@@ -1178,6 +1181,7 @@ function Composer({
           style={{ display: "none" }}
           onChange={handleFileChange}
         />
+        <EffortPicker />
         {/* 켜져 있는 동안은 번개를 채운다. 색만으로 구분하면 놓친다. */}
         <button
           className={`composer__auto ${autoMode ? "composer__auto--on" : ""}`}
@@ -1877,7 +1881,8 @@ export default function App() {
   // Init MCP servers on mount
   useEffect(() => { initMcpFromStorage(); }, []);
   // 앱이 앞으로 올 때 위치를 묻고 다른 기기의 동네를 받는다(지도·날씨, lib/here)
-  useEffect(() => watchHere(), []);
+  // 폰은 앞에 올 때마다 위치를 물은 뒤 산책 길을 미리 정해 둔다(lib/walkPlan — 산책은 앱이 뒤에 있을 때 떠나는 일이 많다)
+  useEffect(() => watchHere(IS_PHONE ? () => void prepareWalk() : undefined), []);
   // 맥 창 최소 높이: 위쪽 칸이 안 잘리는 높이 + 거실(lib/windowMin). 폰은 창이 화면이다
   useEffect(() => (IS_PHONE ? undefined : watchWindowMin()), []);
   // 네코의 큰 상태(깨어 있음·자는 중·산책·밥)를 맥·폰이 맞춘다: 가장 최근에 쓴 기기를 따른다(neko/presence)
@@ -1945,8 +1950,9 @@ export default function App() {
   // 설정 장이 보이는 곳: 묶음(일반·네코·시스템)과 시스템의 탭. 버거 메뉴·명령 팔레트·⌘, 가 같이 쓴다. ⌘, 는 마지막으로 본 곳으로 연다.
   // 폰은 장의 첫 쪽이 메뉴(group null)다 — 버거와 오른쪽 끝 밀기가 그 쪽으로 연다
   const [menuAt, setMenuAt] = useState<MenuAt>({ group: IS_PHONE ? null : "general", tab: "model" });
-  const openMenu = useCallback((to: MenuGroup | "gifts" | null, tab?: SystemTab) => {
+  const openMenu = useCallback((to: MenuPick | null, tab?: SystemTab) => {
     if (to === "gifts") { openNekoPanel("neko-gifts"); return; }
+    if (to === "ledger") { openLedger(); return; }
     setMenuAt((at) => ({ group: to, tab: tab ?? at.tab }));
     setMenuOpen(true);
   }, []);
@@ -2141,21 +2147,15 @@ export default function App() {
     }
     const asked = useNekoApp.getState().lastActiveAt;
     const before = await beforeWalk(); // 나가기 전 상태(위치를 묻는 사이 바뀌지 않게 먼저)
-    const home = await hereOnce();
-    const found = home ? await mapApi.places({ lat: home.lat, lon: home.lon, radiusM: 800 }).catch(() => []) : [];
-    const stops = home ? pickPlaces(home, found) : [];
-    let legs: Pt[][] | null = null;
-    if (home && stops.length) {
-      const way: [number, number][] = [[home.lat, home.lon], ...stops.map((p): [number, number] => [p.lat, p.lon]), [home.lat, home.lon]];
-      legs = await Promise.all(way.slice(1).map((to, i) => mapApi.walkRoute({ from: way[i], to })))
-        .then((routes) => routes.map((r) => r.map(([lat, lon]) => toMeters(home, lat, lon))))
-        .catch(() => null);
-    }
+    // 집·근처 장소·걷기 길(lib/walkPlan): 폰은 앱이 앞에 있을 때 미리 정해 둔 길을 쓴다. 장소가 없으면 집 둘레를 길로 잇고,
+    // 그것도 못 하면 대체 경로(동심원 위)
+    const { home, plan: way } = await planWalk();
+    const legs = way.legs;
     // 위치·길을 묻는 사이(위치만 15초까지 걸린다) 사용자가 돌아왔으면 나가지 않는다.
     if (useNekoApp.getState().lastActiveAt !== asked) return "위치·길을 찾는 사이 사용자가 돌아옴";
     const route = legs ?? fallbackLegs();
     const dwell = route.slice(1).map(() => (2 + Math.random() * 3) * 60_000);
-    const w: Walk = { home, onMap: !!legs, places: legs ? stops : found, path: buildPath(route, Date.now(), WALK_MS, dwell), ...(before.music ? { music: true as const } : {}) };
+    const w: Walk = { home, onMap: !!legs, places: legs ? way.stops : way.found, path: buildPath(route, Date.now(), WALK_MS, dwell), ...(before.music ? { music: true as const } : {}) };
     // 나가기 직전에 서버에 선점한다: 다른 기기가 방금 나갔으면 이 기기는 안 나간다(동기화를 안 쓰거나 오프라인이면 혼자 나간다)
     const claim = await syncApi.walkClaim(walkStart(w), walkEnd(w)).catch(() => null);
     if (claim?.walk) setShared(claim.walk);
@@ -2163,7 +2163,7 @@ export default function App() {
     saveWalk(w);
     setAway(true);
     brainRef.current = startWalkBrain({ places: w.places, here: home, before });
-    return legs ? "출발" : "출발(지도 없이 대체 경로)";
+    return !legs ? "출발(지도 없이 대체 경로)" : way.how === "둘레 길" ? "출발(집 둘레 길)" : "출발";
   };
 
   // 개발 빌드에서만: 설정 › 고양이 › 개발자 '산책 바로 보내기' — 안 그러면 확인에 15–45분 걸린다
@@ -2384,8 +2384,8 @@ export default function App() {
       { id: "menu-neko", icon: "🐈", label: paletteName, keywords: "settings 설정 네코 프로필 이름 성격 꾸미기 자리 방 거실 마당 벽지 하루 마무리 일기 기억 생각 머릿속", run: () => openMenu("neko") },
       { id: "menu-walks", icon: "🗺️", label: "산책 기록", keywords: "walk 산책 기록 지도 일지 다녀온 곳 알아온 것", run: () => void openWalkLog() },
       { id: "menu-gifts", icon: "🎁", label: "선물함", keywords: "gift 선물 가구 실험", run: () => openMenu("gifts") },
-      // 가계부 창은 맥에서만(docs/neko-ledger.md §7·§9). 메인 화면·메뉴에는 버튼이 없다 — 여기와 가계부 도구 단계 칸이 여는 길이다
-      ...(IS_PHONE ? [] : [{ id: "ledger", icon: "🧾", label: "가계부", keywords: "ledger 가계부 지출 수입 예산 고정지출 분류 돈", run: openLedger }]),
+      // 가계부(docs/neko-ledger.md §7·§9): 맥은 창, 폰은 한 장. 메뉴의 '가계부' 줄·가계부 도구 단계 칸도 같은 곳을 연다
+      { id: "ledger", icon: "🧾", label: "가계부", keywords: "ledger 가계부 지출 수입 예산 고정지출 분류 돈", run: openLedger },
       { id: "menu-model", icon: "⚙️", label: "시스템 › 모델", keywords: "settings 설정 시스템 모델 프로필 claude 최대 응답 토큰 도구 사용 방식 자동 요약", run: () => openMenu("system", "model") },
       { id: "menu-tools", icon: "⚙️", label: "시스템 › 도구", keywords: "settings 설정 시스템 도구 mcp 서버 항상 허용한 작업 실행 이력", run: () => openMenu("system", "tools") },
       { id: "menu-connect", icon: "⚙️", label: "시스템 › 연동", keywords: "settings 설정 시스템 연동 이미지 생성 brave 검색 뉴스 캘린더 동기화", run: () => openMenu("system", "connect") },

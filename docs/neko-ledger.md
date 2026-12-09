@@ -200,8 +200,8 @@ CREATE TABLE ledger_dismissed (key TEXT PRIMARY KEY, at TEXT NOT NULL); -- 'cate
 
 ## 7. 화면 — 가계부 창
 
-- `panel_open("neko-ledger")` 로 따로 뜨는 창이다(선물함·꾸미기와 같은 길, `lib.rs` 의 `panel_open`). 기본 520×720, 최소 380×480. 떠 있으면 앞으로 가져온다.
-- 여는 길: 명령 팔레트의 '가계부', 가계부 도구가 돈 단계 칸의 '가계부 열기'. 메인 화면·오른쪽 패널·메뉴에는 버튼을 안 더한다.
+- 맥: `panel_open("neko-ledger")` 로 따로 뜨는 창이다(선물함·꾸미기와 같은 길, `lib.rs` 의 `panel_open`). 기본 520×720, 최소 380×480. 떠 있으면 앞으로 가져온다. 폰은 §9.
+- 여는 길: 메뉴의 '가계부' 줄(맨 위 묶음 — 일반 · {고양이 이름} · 선물함 · 가계부 · 시스템, 사용자 결정 2026-12-09), 명령 팔레트의 '가계부', 가계부 도구가 돈 단계 칸의 '가계부 열기'. 메인 화면·오른쪽 패널에는 버튼을 안 더한다.
 - 위: 달(또는 연) 이동 `‹ 2026년 12월 ›`, 오른쪽에 `월 · 연 · 관리` 세 칸.
 
 **월**(시안 ①)
@@ -230,7 +230,8 @@ CREATE TABLE ledger_dismissed (key TEXT PRIMARY KEY, at TEXT NOT NULL); -- 'cate
 - 창은 열려 있는 동안 다시 읽는다: `ledger-changed`(이 기기에서 적음), `sync-changed` 의 `colls` 에 `ledger_` 로 시작하는 것(다른 기기에서 받음).
 
 **구현 메모**(4단계, `src/components/Ledger.tsx`·`Ledger.css`)
-- 창 이름은 `neko-ledger`(`lib.rs` 의 `panel_open`, `capabilities/default.json`, `main.tsx`). 여는 함수는 `openLedger()` — 명령 팔레트 '가계부'와 가계부 도구가 끝난 단계 칸(펼친 본문)의 '가계부 열기'가 부른다. 둘 다 맥에서만 보인다.
+- 창 이름은 `neko-ledger`(`lib.rs` 의 `panel_open`, `capabilities/default.json`, `main.tsx`). 여는 함수는 `openLedger()`(맥은 창, 폰은 한 장) — 메뉴의 '가계부' 줄(`MenuModal` 의 `MENU_GROUPS`, 맥은 버거 메뉴), 명령 팔레트 '가계부', 가계부 도구가 끝난 단계 칸(펼친 본문)의 '가계부 열기'가 부른다.
+- 본문은 `LedgerPage` 하나다. 맥 창(`LedgerWindow`)은 그 위에 창 테마 따르기와 Esc 로 닫기만 더한다.
 - 창은 열 때와 다시 읽을 때 `ledger_month`·`ledger_year`·`ledger_categories`·`ledger_recurring` 넷을 한 번에 읽는다. 화면은 받은 숫자를 그대로 그린다(막대 길이·눈금 비율만 잰다). 날짜 줄 합계는 `by_day`.
 - 다시 읽는 때: `ledger-changed`, `sync-changed` 의 `ledger_*`·`setting`(예산), 그리고 창에서 고친 직후.
 - 월: 수입 줄(고정 아님)은 날짜별 내역에 `+금액`으로 보이고 날짜 합계에는 안 든다. '고정지출' 칸은 이미 나간 것(`fixed`)을 크게, 다르면 그 아래 "이달 모두"(`fixed_all`)를 보인다.
@@ -252,7 +253,9 @@ CREATE TABLE ledger_dismissed (key TEXT PRIMARY KEY, at TEXT NOT NULL); -- 'cate
 ## 9. 폰
 
 - **된다**: 말로 적기, 캡쳐 읽기(폰 첨부 → Claude), 채팅으로 묻기("이번 달 얼마 썼어"). 같은 Rust 코드·DB 라 따로 만들 것이 거의 없다. 동기화로 맥과 맞는다.
-- **나중**: 가계부 창. 폰은 지금 따로 뜨는 창(선물함·꾸미기)이 없다. 폰 화면은 맥 창이 자리 잡은 뒤에 따로 정한다.
+- **가계부 화면**(사용자 결정 2026-12-09): 다른 네코 장처럼 전체 화면 한 장(`PhonePanel` 의 `neko-ledger`)에 맥 창과 같은 본문(`LedgerPage`)을 띄운다. 월·연·관리 탭, 같은 Rust 명령, 같은 숫자. 여는 길도 맥과 같다(메뉴의 '가계부' 줄, 명령 팔레트, 단계 칸 링크).
+- 머리: 뒤로(연 곳으로 — 메뉴에서 열었으면 메뉴로)·제목 '가계부'·닫기(X, 장과 메뉴를 다 닫는다). 다른 장과 같다.
+- 좁은 화면(375·320)에서 가로로 넘치지 않는다: 옆 여백은 장 제목에 맞춰 16px, 나머지는 §7 의 좁은 창 규칙(세 칸 접기, 내역 줄 분류 숨기기)이 그대로 맞는다.
 
 ## 10. 시험·완성 기준·단계
 

@@ -8,7 +8,7 @@ import { loadAppleRemSettings, saveAppleRemSettings } from "../lib/appleReminder
 import { movableCount, movedInfo, moveToApple, NEKO_CAL, undoMove, type MoveKind } from "../lib/appleMove";
 import "./AppleCalendarSection.css";
 
-/** 계정별 펼침(이 기기에만). 사용자가 접거나 편 계정만 든다 — 없는 계정은 고른 목록이 있을 때만 펼친다 */
+/** 계정별 펼침(이 기기에만). 사용자가 접거나 편 계정만 든다 — 없는 계정은 접혀 있다 */
 const OPEN_KEY = "nekodesk_apple_open";
 function loadOpen(): Record<string, boolean> {
   try {
@@ -75,26 +75,14 @@ function Linker({ reminders, title, targetLabel, note, load, save }: {
   const [busy, setBusy] = useState(false);
   /** 네코가 새로 넣을 곳(비면 시스템 기본) */
   const [target, setTarget] = useState("");
-  /** 계정 이름 → 펼쳤는가 */
-  const [open, setOpen] = useState<Record<string, boolean>>({});
+  /** 펼친 계정(foldKey → 펼쳤는가). 적어 둔 것이 없는 계정은 접혀 있다 — 머리줄의 고른 개수/전체만 보인다 */
+  const [open, setOpen] = useState(loadOpen);
   const foldKey = (account: string) => `${reminders ? "rem" : "cal"}:${account}`;
 
-  /**
-   * 목록이 오면 펼침을 정한다: 이 기기에 적어 둔 것, 없으면 고른 목록이 있는 계정만. 이 칸에서 고른 것이 하나도 없으면(처음 연결)
-   * 다 펼친다 — 무엇을 고를지 보이게. 그 뒤로는 고르고 빼도 저절로 안 접힌다
-   */
-  function arrive(list: AppleCalendar[], picked: string[]) {
-    const stored = loadOpen();
-    const none = !list.some((c) => picked.includes(c.id));
-    setCals(list);
-    setOpen(Object.fromEntries([...new Set(list.map((c) => c.account))].map((a) =>
-      [a, stored[foldKey(a)] ?? (none || list.some((c) => c.account === a && picked.includes(c.id)))])));
-  }
-
   function fold(account: string) {
-    const next = !open[account];
-    setOpen({ ...open, [account]: next });
-    localStorage.setItem(OPEN_KEY, JSON.stringify({ ...loadOpen(), [foldKey(account)]: next }));
+    const next = { ...loadOpen(), [foldKey(account)]: !open[foldKey(account)] };
+    setOpen(next);
+    localStorage.setItem(OPEN_KEY, JSON.stringify(next));
   }
 
   useEffect(() => {
@@ -105,7 +93,7 @@ function Linker({ reminders, title, targetLabel, note, load, save }: {
       setTarget(s.target ?? "");
       const a = await appleCalApi.status(reminders).catch(() => null);
       setAccess(a);
-      if (s.on && a === "full") arrive(await appleCalApi.calendars(reminders).catch(() => []), s.ids);
+      if (s.on && a === "full") setCals(await appleCalApi.calendars(reminders).catch(() => []));
     })();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -121,7 +109,7 @@ function Linker({ reminders, title, targetLabel, note, load, save }: {
       const a = await appleCalApi.request(reminders).catch(() => null);
       setAccess(a);
       if (a !== "full") return;
-      arrive(await appleCalApi.calendars(reminders).catch(() => []), ids);
+      setCals(await appleCalApi.calendars(reminders).catch(() => []));
       setOn(true);
       await save(true, ids);
     } finally {
@@ -164,7 +152,7 @@ function Linker({ reminders, title, targetLabel, note, load, save }: {
           {accounts.map((account) => {
             const list = cals.filter((c) => c.account === account);
             // 계정 이름이 없는 묶음은 머리줄 없이 늘 편다
-            const shown = !account || open[account];
+            const shown = !account || open[foldKey(account)] === true;
             return (
               <div key={account} className="apple-acct">
                 {account && (

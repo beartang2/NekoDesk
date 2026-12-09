@@ -25,6 +25,7 @@ import { claudeWebSearch } from "./llm-transport";
 import { sendNews, summarizeList, summarizePublish } from "./news";
 import { FIGURE_GATE, drawFigure, figureScope, summarizeFigure } from "./newsFigures";
 import { CHAT_SEARCH_HITS, summarizeChatHits, type ChatHit } from "./chatSearch";
+import { programAdd, summarizeProgramAdd } from "./program-add";
 import { FIGURE } from "../lib/newsFigure";
 import { dayWithRel, nowInZone, timeZone } from "../lib/time";
 import { REM_DATA_NOTE, appleRemLinked, remAdd, remDelete, remEdit, remLineTail, remSetDone, withReminders, type AppleTodo } from "../lib/appleReminders";
@@ -482,11 +483,29 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
   // 주변 살피기(0.1.33, 사용자: 조명 상태를 neko.self 에 넣지 말고 지금 있는 곳을 살피는 도구를 따로). 안에서만(INTERNAL_TOOLS)
   "neko.look": {
     name: "neko.look",
-    description: `네가 지금 있는 곳을 살핀다: 방·거실은 놓인 가구(조명 켜짐·꺼짐)·놓인 선물 수·창밖, 마당은 화면에 보이는 창의 수와 대략 위치·크기. ${ID_NOTE}`,
-    params: NO_PARAMS,
+    description: `방·거실·마당을 살핀다: 방·거실은 놓인 가구(조명 켜짐·꺼짐)·놓인 선물 수·창밖, 마당은 화면에 보이는 창의 수와 대략 위치·크기. ${ID_NOTE}`,
+    params: {
+      type: "object",
+      properties: { place: { type: "string", enum: ["room", "living", "yard"], description: "room 방 · living 거실 · yard 마당. 없으면 지금 있는 곳" } },
+    },
     readOnly: true,
     // 도구 표 → nekoLook → remoteNeko → … 고리가 생기지 않게 쓸 때 불러온다
-    execute: async () => (await import("../neko/nekoLook")).lookAroundText(),
+    execute: async (p) => (await import("../neko/nekoLook")).lookAroundText(typeof p["place"] === "string" ? p["place"] : undefined),
+    summarize: (r) => r as string,
+  },
+
+  "neko.diary": {
+    name: "neko.diary",
+    description: "네가 쓴 일기를 읽는다 — 날짜를 주면 그날 글, 안 주면 최근 쪽의 날짜·제목 목록",
+    params: {
+      type: "object",
+      properties: { day: { type: "string", description: "YYYY-MM-DD(없으면 목록)" } },
+    },
+    readOnly: true,
+    execute: async (p) => {
+      const { diaryText, listDiary } = await import("../neko/nekoDiary");
+      return diaryText(await listDiary(), typeof p["day"] === "string" && p["day"].trim() ? p["day"] : undefined);
+    },
     summarize: (r) => r as string,
   },
 
@@ -575,13 +594,12 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     // 폰: 프로세스를 못 띄워 Python 만, 앱 안의 격리된 곳(lib/pyBox — 네트워크·기기 파일 없음)에서 돈다. 그림 도구는 맥과 같다
     description: IS_PHONE
       ? "Python 을 실행하고 결과를 반환한다(표준 라이브러리만, 네트워크·기기 파일 없음). " +
-        "파일·이미지는 상대 경로로 저장해라. 이미지는 저장만 하면 채팅에 표시된다. " +
+        "파일·이미지는 상대 경로로 저장해라. 이미지는 채팅에, 파일은 카드로 뜬다. " +
         "그림을 새로 그릴 때는 .svg 파일로 저장해라 — 그대로 렌더된다."
       : "Python, Shell, AppleScript 를 로컬에서 실행하고 결과를 반환한다. " +
       'language 가 "applescript" 일 때 code 는 순수 AppleScript 문법만 쓴다 ' +
       '(osascript -e 래퍼 금지. 예: tell application "Music" to get name of current track). ' +
-      "파일·이미지는 상대 경로로 저장해라. work_dir 을 안 주면 네코 출력 폴더(~/.nekodesk/output)에서 실행되니 거기 모인다. " +
-      "이미지는 저장만 하면 파일명과 무관하게 채팅에 표시된다 (plt.show() 금지). " +
+      "파일·이미지는 상대 경로로 저장해라. 이미지는 파일명과 무관하게 채팅에 보이고, 새 파일은 답 밑에 카드로 붙는다 (plt.show() 금지). " +
       "그림을 새로 그릴 때는 PIL 도형 조합 대신 .svg 파일로 저장해라 — 그대로 렌더된다.",
     params: {
       type: "object",
@@ -627,6 +645,27 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
       if (res.truncated) lines.push("(출력 일부 잘림)");
       return lines.join("\n");
     },
+  },
+
+  // 채팅에서 만든 프로그램을 선물함 '실험' 탭에(docs/neko-chat-files.md §2). 맥·Claude 만. 넣을지는 모델이 정한다
+  "program.add": {
+    name: "program.add",
+    description:
+      "돌려 볼 수 있는 프로그램을 선물함 '실험' 탭에 넣는다. 넣을지는 네가 정한다. code 는 실험 상자(워커)에서 도는 JS — 쓰는 법은 code 없이 부르면 받는다. " +
+      "넣기 전에 상자에서 돌려 보고, 오류가 나면 그 보고를 돌려준다.",
+    params: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "짧은 이름" },
+        about: { type: "string", description: "무엇인지 한두 문장" },
+        how: { type: "string", description: "조작 한 줄" },
+        code: { type: "string", description: "실험 상자에서 도는 JS 전체(40,000자 안)" },
+      },
+      required: ["title"],
+    },
+    readOnly: false,
+    execute: programAdd,
+    summarize: summarizeProgramAdd,
   },
 
   "web.search": {
@@ -1491,7 +1530,7 @@ export function getTool(name: ToolName): ToolEntry {
  * 폰(iOS)에 없는 툴: 파일·보안 점검처럼 맥에서만 되는 것과, 폰 1차엔 뺀 그림(docs/neko-sync.md §6.1).
  * code.exec 는 폰에도 있다 — Python 만, 격리된 곳에서(phoneExec). 그리는 법을 읽는 skill.read 도 같이 있다.
  */
-const DESKTOP_ONLY = /^(fs\.|image\.|(file\.upload|security\.check|process\.list|airdrop\.send)$)/;
+const DESKTOP_ONLY = /^(fs\.|image\.|(file\.upload|security\.check|process\.list|airdrop\.send|program\.add)$)/;
 
 /** 폰에만 있는 툴: 음악 앱 다루기(MediaPlayer)·화면 밝기와 소리 크기. 맥은 code.exec 의 AppleScript 로 한다 */
 const PHONE_ONLY: ReadonlySet<string> = new Set(["music.control", "device.level"]);
@@ -1510,6 +1549,7 @@ export function getAllTools(): ToolEntry[] {
     .filter((t) => onThisDevice(t.name) && !(imageOff && t.name === "image.generate") && (news || !t.name.startsWith("news.")) && (figures !== "off" || t.name !== "news.figure"))
     .filter((t) => appleCalLinked || t.name !== "schedule.edit") // 애플 캘린더를 연결했을 때만
     .filter((t) => t.name !== "doc.make" || (DOC_MAKE_GATE.on && isClaudeActive())) // 문서 만들기는 Claude 서버 실행 칸이라 Claude 프로필에서만
+    .filter((t) => t.name !== "program.add" || isClaudeActive()) // 실험 상자 프로그램은 산책 실험처럼 Claude 프로필에서만
     .map((t) => (figures === "off" ? t : t.name === "news.publish" ? withFigureParams(t, figures === "full") : t.name === "news.figure" && figures === "thumb" ? thumbnailOnly(t) : t));
 }
 

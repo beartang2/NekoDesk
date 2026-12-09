@@ -23,7 +23,7 @@ vi.mock("./director/stores", () => ({ nekoWrites: (p: Promise<unknown>) => p, us
 import { checkDayClose, decide, DEFAULT_SETTING, dueAt, NOTICE, parseSetting, type Moment } from "./dayClose";
 import { useMessageStore } from "../stores/messageStore";
 import { appEvents } from "../lib/events";
-import { listDiary } from "./nekoDiary";
+import { DOODLE_MAX, diaryWeather, listDiary, parseDiary, saveDiary } from "./nekoDiary";
 
 const at = (d: number, hh: number, mm = 0) => new Date(2026, 11, d, hh, mm);
 const base: Moment = { now: at(5, 20, 0), setting: DEFAULT_SETTING, done: null, running: false, idleMs: 600_000, claude: true, budgetBlocked: false, leaderUsedAt: null };
@@ -128,7 +128,45 @@ describe("일기장", () => {
     h.settings.set("diary:2026-12-02", JSON.stringify({ day: "2026-12-02", title: "", text: "낙서", at: "", doodle: { parts: [{ t: "circle", x: 0, y: -4, r: 4, c: "orange" }] } }));
     const all = await listDiary();
     expect(all.map((p) => p.text)).toEqual(["오늘", "어제", "낙서 망가짐", "낙서"]);
-    expect(all[2]).not.toHaveProperty("doodle");
-    expect(all[3].doodle?.parts).toHaveLength(1);
+    // 옛 쪽(doodle 하나)도 그대로 읽힌다 — 낙서 하나짜리 목록으로. 망가진 낙서는 버린다
+    expect(all[2]).not.toHaveProperty("doodles");
+    expect(all[3].doodles).toHaveLength(1);
+    expect(all[3].doodles![0].parts).toHaveLength(1);
+    expect(all.every((p) => !("doodle" in p) && !("weather" in p))).toBe(true);
+  });
+
+  const dot = (c: string) => ({ v: 1, parts: [{ t: "circle", x: 0, y: -4, r: 4, c }] });
+  const raw = (more: Record<string, unknown>) => JSON.stringify({ day: "2026-12-09", title: "", text: "글", at: "", ...more });
+  it("낙서 여러 개: 쓸 만한 것만, 한도까지. 0개면 칸이 없다", () => {
+    expect(parseDiary(raw({ doodles: [dot("orange"), dot("pink")] }))!.doodles).toHaveLength(2);
+    expect(parseDiary(raw({ doodles: [] }))).not.toHaveProperty("doodles");
+    expect(parseDiary(raw({ doodles: [{ parts: [{ t: "blob" }] }, null, dot("pink"), "글자"] }))!.doodles).toHaveLength(1);
+    expect(parseDiary(raw({ doodles: Array.from({ length: 9 }, () => dot("orange")) }))!.doodles).toHaveLength(DOODLE_MAX);
+    expect(parseDiary(raw({ doodles: "목록 아님" }))).not.toHaveProperty("doodles");
+    // 둘 다 있으면 새 칸(목록)을 읽는다
+    expect(parseDiary(raw({ doodle: dot("orange"), doodles: [dot("pink"), dot("green")] }))!.doodles).toHaveLength(2);
+  });
+
+  it("날씨: 코드와 하늘(0~1)만 읽는다. 꼴이 틀리면 날씨 없는 쪽으로(글은 남는다)", () => {
+    expect(parseDiary(raw({ weather: { code: 61, light: 0.25, glow: 0.5, place: "어느 동네" } }))!.weather).toEqual({ code: 61, light: 0.25, glow: 0.5 });
+    expect(parseDiary(raw({ weather: { code: 0, light: 7, glow: -2 } }))!.weather).toEqual({ code: 0, light: 1, glow: 0 });
+    for (const weather of [null, "맑음", {}, { code: -1, light: 1, glow: 0 }, { code: 1.5, light: 1, glow: 0 }, { code: 3, light: "1", glow: 0 }, { code: 3, light: 1 }]) {
+      const p = parseDiary(raw({ weather }))!;
+      expect(p.text).toBe("글");
+      expect(p).not.toHaveProperty("weather");
+    }
+    expect(diaryWeather(null)).toBeNull();
+  });
+
+  it("맞추는 자료 꼴: 쪽 하나가 설정 키 diary:날짜 하나에 JSON 으로 — 날씨·낙서 목록이 같이 들어가 다른 기기에서 그대로 읽힌다", async () => {
+    const page = { day: "2026-12-09", title: "눈", text: "글", at: "2026-12-09T12:00:00.000Z", doodles: [dot("orange"), dot("pink")], weather: { code: 73, light: 0.4, glow: 0.2 } };
+    await saveDiary(page as never);
+    const stored = JSON.parse(h.settings.get("diary:2026-12-09")!) as Record<string, unknown>;
+    expect(Object.keys(stored).sort()).toEqual(["at", "day", "doodles", "text", "title", "weather"]);
+    expect(stored.weather).toEqual({ code: 73, light: 0.4, glow: 0.2 });
+    const back = (await listDiary()).find((p) => p.day === "2026-12-09")!;
+    expect(back.weather).toEqual(page.weather);
+    expect(back.doodles).toHaveLength(2);
+    expect(back.doodles![1].parts[0]).toMatchObject({ t: "circle", c: "pink" });
   });
 });

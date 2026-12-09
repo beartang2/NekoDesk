@@ -467,3 +467,42 @@ describe("평문 http 막기", () => {
     spy.mockRestore();
   });
 });
+
+describe("생각 깊이(effort, lib/effort) — 대화에만, 고른 적이 있을 때만", () => {
+  const streamReply = () => [{ event: "head", data: { status: 200, headers: [["content-type", "text/event-stream"]] } }, start(), ...stop(), { event: "end" }];
+  const jsonReply = () => [
+    { event: "head", data: { status: 200, headers: [["content-type", "application/json"]] } },
+    { event: "chunk", data: { text: JSON.stringify({ id: "m", type: "message", role: "assistant", model: "claude-sonnet-5-5", content: [{ type: "text", text: "{}" }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } }) } },
+    { event: "end" },
+  ];
+  const sent = () => invoke.mock.calls.filter(([cmd]) => cmd === "claude_proxy").map((c) => JSON.parse((c[1] as { body: string }).body) as Record<string, unknown>);
+  const chat = async (kind?: string) => {
+    script.events = streamReply();
+    await (await llmFetch("/v1/chat/completions", { method: "POST", body: JSON.stringify({ messages: [{ role: "user", content: "hi" }] }) }, undefined, kind)).text();
+  };
+
+  it("안 골랐으면 대화에도 안 싣는다(모델 기본값)", async () => {
+    await chat("chat");
+    expect(sent()[0].output_config).toBeUndefined();
+  });
+
+  it("고르면 대화 요청에만 싣고, 뒤에서 도는 호출과 구조화 출력(format)은 그대로다", async () => {
+    localStorage.setItem("nekodesk_effort", "xhigh");
+    await chat("chat");
+    await chat();
+    await chat("news-review");
+    script.events = jsonReply();
+    await claudeJson("claude-sonnet-5-5", "검토해", "초안", { type: "object" });
+    const [talk, once, news, review] = sent();
+    expect(talk.output_config).toEqual({ effort: "xhigh" });
+    expect(once.output_config).toBeUndefined();
+    expect(news.output_config).toBeUndefined();
+    expect(review.output_config).toEqual({ format: { type: "json_schema", schema: { type: "object" } } });
+  });
+
+  it("모르는 값이 적혀 있으면 안 고른 것으로 친다", async () => {
+    localStorage.setItem("nekodesk_effort", "turbo");
+    await chat("chat");
+    expect(sent()[0].output_config).toBeUndefined();
+  });
+});

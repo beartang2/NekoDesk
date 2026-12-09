@@ -271,6 +271,16 @@ async function runCall(
     const made = (result as { files?: DocFile[] } | null)?.files;
     if (call.name === "doc.make" && made?.length) step.outputFiles = made;
 
+    // 코드 실행이 만든 파일은 step 에 담는다 — 답 메시지의 카드가 된다. 본문은 모델 맥락·결과 패널에 싣지 않고 이름만(docs/neko-chat-files.md)
+    const madeFiles = call.name === "code.exec" ? (result as CodeExecResult).files : undefined;
+    if (madeFiles?.length) {
+      const cards = madeFiles.filter((f) => f.data), big = madeFiles.filter((f) => !f.data);
+      if (cards.length) step.madeFiles = cards;
+      step.result = { ...(step.result as object), files: madeFiles.map((f) => f.name) };
+      if (cards.length) step.summary += `\n만든 파일(답 밑에 카드로 붙는다): ${cards.map((f) => f.name).join(", ")}`;
+      if (big.length) step.summary += `\n카드로 못 붙인 큰 파일(1MB 넘음): ${big.map((f) => (f.path || f.name)).join(", ")}`;
+    }
+
     if (call.name === "code.exec") {
       const exec = result as CodeExecResult;
       step.summary = injectErrorSearchHint(

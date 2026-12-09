@@ -68,6 +68,8 @@
 .ledger__row-title { flex: 1 1 auto; min-width: 0; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ledger__row-cat { flex: 0 1 auto; min-width: 0; font-size: 12px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ledger__row .ledger__num { min-width: 64px; }
+/* 관리의 '매달 며칠'·'끊음'은 줄이지 않는다 — 좁으면 이름이 줄어든다 */
+.ledger__row-cat--keep { flex-shrink: 0; }
 /* 좁으면 내역 줄의 분류를 숨긴다(관리의 '매달 며칠'은 남긴다) */
 @container (max-width: 400px) { .ledger__row-cat:not(.ledger__row-cat--keep) { display: none; } }
 

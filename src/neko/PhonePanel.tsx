@@ -7,10 +7,11 @@ import { closeSheet } from "../lib/phone";
 import { NekoAboutPage, NekoSettingsPage } from "../components/SettingsModal";
 import { WalkLogPage } from "./WalkLogPage";
 import { DiaryPage, useDiaryPage } from "./DiaryPage";
+import { LedgerPage } from "../components/Ledger";
 import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import "./PhonePanel.css";
 
-const TITLE = { "neko-customize": "네코 꾸미기", "neko-gifts": "선물함" } as const;
+const TITLE = { "neko-customize": "네코 꾸미기", "neko-gifts": "선물함", "neko-ledger": "가계부" } as const;
 
 /**
  * 장 머리의 '뒤로': 장 안에 뜬 창(선물 설명 카드 GiftInfo, 놓을 자리 고르기·버리기·지우기 확인 같은 대화 상자, 펼친 고르기 칸)이
@@ -34,6 +35,7 @@ export function phoneCloseAll(): void {
  * 폰: 네코 꾸미기·선물함을 설정 위에 한 장으로 띄운다. 맥에서 따로 뜨는 창(NekoPanelWindow)과 같은 내용이고,
  * 창 틀이 하던 제목·닫기를 여기서 그린다. 같은 화면이라 네코·선물 스토어를 그대로 같이 쓴다.
  * "{이름}에 대해"(머릿속·기억·생각, docs/neko-about-page.md)도 이 한 장으로 — 맥에선 설정 창 안의 하위 페이지다.
+ * 가계부(docs/neko-ledger.md §9)도 맥 창과 같은 본문(LedgerPage)을 이 한 장에 띄운다.
  */
 export function PhonePanel() {
   const kind = usePhonePanel((s) => s.kind);
@@ -55,6 +57,7 @@ export function PhonePanel() {
           : kind === "neko-diary" ? <div className="settings-modal__body phone-panel__page"><DiaryPage /></div>
           : kind === "neko-walks" ? <div className="settings-modal__body phone-panel__page"><WalkLogPage /></div>
           : kind === "neko-settings" ? <div className="settings-modal__body phone-panel__page"><NekoSettingsPage /></div>
+          : kind === "neko-ledger" ? <LedgerPage />
           : kind === "neko-customize" ? <NekoCustomize onClose={usePhonePanel.getState().back} /> : <NekoGiftPanel />}
       </div>
     </div>,

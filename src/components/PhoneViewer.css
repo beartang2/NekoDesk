@@ -66,3 +66,11 @@
   font-size: 13px;
   color: var(--text-secondary);
 }
+/* 네코가 만든 HTML(격리 틀) — 장을 꽉 채운다. 바탕은 문서 기본(흰색)으로 */
+.phone-viewer__html {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}

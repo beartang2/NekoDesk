@@ -33,8 +33,9 @@ vi.mock("../lib/window-theme", () => ({ syncWindowTheme: vi.fn(), followWindowTh
 const platform = vi.hoisted(() => ({ IS_PHONE: false }));
 vi.mock("../lib/platform", () => platform);
 
-import { LedgerWindow, openLedger } from "./Ledger";
+import { LedgerPage, LedgerWindow, openLedger } from "./Ledger";
 import { AgentStepAccordion } from "./AgentStepAccordion";
+import { usePhonePanel } from "../neko/panel";
 
 const entry = (id: number | null, day: string, title: string, amount: number, over: Partial<LedgerEntry> = {}): LedgerEntry => ({
   id, day, kind: "expense", amount, title, category_id: null, category: "그 밖", memo: "", recurring_id: null, planned: false, source: "chat", ...over,
@@ -261,7 +262,7 @@ describe("가계부 창을 여는 길", () => {
     expect(called("panel_open")).toEqual([{ kind: "neko-ledger" }]);
   });
 
-  it("가계부 도구가 끝난 단계 칸에만 '가계부 열기'가 있다. 폰에는 없다(창은 맥 먼저)", () => {
+  it("가계부 도구가 끝난 단계 칸에만 '가계부 열기'가 있다. 폰에서는 가계부 장을 연다", () => {
     const { rerender } = render(<AgentStepAccordion isRunning={false} steps={[step("ledger.add")]} />);
     fireEvent.click(screen.getByText("가계부 열기"));
     expect(called("panel_open")).toEqual([{ kind: "neko-ledger" }]);
@@ -271,6 +272,24 @@ describe("가계부 창을 여는 길", () => {
     expect(screen.queryByText("가계부 열기")).toBeNull();
     platform.IS_PHONE = true;
     rerender(<AgentStepAccordion isRunning={false} steps={[step("ledger.read")]} />);
-    expect(screen.queryByText("가계부 열기")).toBeNull();
+    fireEvent.click(screen.getByText("가계부 열기"));
+    expect(usePhonePanel.getState().kind).toBe("neko-ledger");
+    expect(called("panel_open")).toHaveLength(1);
+    usePhonePanel.getState().close();
+  });
+
+  it("폰: openLedger 는 창 대신 가계부 한 장을 연다. 본문(LedgerPage)은 맥 창과 같은 탭 셋·같은 숫자", async () => {
+    platform.IS_PHONE = true;
+    openLedger();
+    expect(usePhonePanel.getState().kind).toBe("neko-ledger");
+    expect(called("panel_open")).toEqual([]);
+    usePhonePanel.getState().close();
+    render(<LedgerPage />);
+    await screen.findByText("111,111");
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["월", "연", "관리"]);
+    fireEvent.click(screen.getByRole("tab", { name: "연" }));
+    expect(text()).toContain("1,010,101");
+    fireEvent.click(screen.getByRole("tab", { name: "관리" }));
+    expect(text()).toContain("매달 나가는 것");
   });
 });

@@ -12,6 +12,7 @@ import { maskHome } from "../lib/home";
 import type { LlmMessage, NativeSearchResult } from "./types";
 import { budgetBlockReason, useClaudeBudget } from "../stores/claudeBudget";
 import { claudeContextFor, useSettingsStore } from "../stores/settingsStore";
+import { savedEffort } from "../lib/effort";
 
 /**
  * LLM 요청이 나가는 단 하나의 문.
@@ -182,6 +183,9 @@ async function claudeChat(model: string, init: RequestInit, kind?: string): Prom
   if (Array.isArray(raw.messages)) raw.messages = await withPdfBlocks(raw.messages as Json[], docApi.base64, DOC_DATA_NOTE);
   const names = claudeToolNames(raw);
   const body = toMessagesRequest(raw, model, names, cacheModeOf(kind));
+  // 생각 깊이는 대화에만, 고른 적이 있을 때만(lib/effort). 안 고르면 안 실어 모델 기본값이다
+  const effort = kind === "chat" ? savedEffort() : null;
+  if (effort) body.output_config = { ...(body.output_config as Json | undefined), effort };
   const label = kindOf(kind, body);
   // Anthropic 쪽은 늘 스트림으로 받는다. 부른 쪽이 스트림을 안 원하면 끝에 JSON 한 덩이로 모아 준다.
   const stream = raw.stream === true;

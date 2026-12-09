@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildPath, fallbackLegs, hurryHome, nextWalkAt, pickPlaces, positionAt, toLatLon, toMeters, type TimedPt, lastWalkWith, walkingElsewhere, WALK_MS } from "./walk";
+import { buildPath, fallbackLegs, hurryHome, nextWalkAt, pickPlaces, positionAt, ringPoints, routeThrough, toLatLon, toMeters, type RouteFn, type TimedPt, lastWalkWith, walkingElsewhere, WALK_MS } from "./walk";
 
 /** 시드 고정 난수(mulberry32) — 대체 경로가 매번 같게. */
 function seeded(seed: number) {
@@ -155,5 +155,77 @@ describe("기기들이 같이 보는 산책", () => {
     expect(walkingElsewhere(other, 299)).toBe(false);
     expect(walkingElsewhere({ ...other, mine: true }, 350)).toBe(false);
     expect(walkingElsewhere(null, 350)).toBe(false);
+  });
+});
+
+describe("길로 잇기(routeThrough) — 폰 산책이 길을 뚫고 다녔다(사용자 2026-12-09)", () => {
+  const home = { lat: 37.5, lon: 127 };
+  const at = (e: number, n: number) => { const [lat, lon] = toLatLon(home, [e, n]); return { lat, lon }; };
+  const A = at(300, 0), B = at(300, 300), C = at(0, 400);
+  const key = ([lat, lon]: [number, number]) => `${lat.toFixed(6)},${lon.toFixed(6)}`;
+  /** 가짜 길 찾기: 출발 → 중간(길 위) 한 점 → 도착. fail 에 든 구간("출발>도착")은 못 찾는다 */
+  const fakeRoute = (fail: string[] = []) => {
+    const asked: string[] = [];
+    const name = (p: [number, number]) => [["집", home], ["A", A], ["B", B], ["C", C]].find(([, q]) => key([(q as typeof home).lat, (q as typeof home).lon]) === key(p))?.[0] ?? "?";
+    const route: RouteFn = async (from, to) => {
+      const leg = `${name(from)}>${name(to)}`;
+      asked.push(leg);
+      if (fail.includes(leg)) throw new Error("길 없음");
+      const mid: [number, number] = [(from[0] + to[0]) / 2 + 0.0001, (from[1] + to[1]) / 2];
+      return [from, [from[0] + 0.00001, from[1]], mid, [to[0] + 0.00001, to[1]], to];
+    };
+    return { route, asked };
+  };
+
+  it("다 이어지면 집 → 곳들 → 집, 구간마다 길 한 줄(집 기준 미터)", async () => {
+    const { route, asked } = fakeRoute();
+    const r = await routeThrough(home, [A, B, C], route);
+    expect(asked).toEqual(["집>A", "A>B", "B>C", "C>집"]);
+    expect(r!.kept).toEqual([A, B, C]);
+    expect(r!.legs).toHaveLength(4);
+    expect(r!.legs[0][0]).toEqual([0, 0]);
+    expect(Math.hypot(...r!.legs[3][r!.legs[3].length - 1])).toBeLessThan(0.01);
+  });
+
+  it("한 곳으로 가는 길을 못 찾으면 그곳만 건너뛴다(뚫고 가지 않는다)", async () => {
+    const { route, asked } = fakeRoute(["A>B"]);
+    const r = await routeThrough(home, [A, B, C], route);
+    expect(asked).toEqual(["집>A", "A>B", "A>C", "C>집"]);
+    expect(r!.kept).toEqual([A, C]);
+    expect(r!.legs).toHaveLength(3);
+  });
+
+  it("돌아오는 길을 못 찾으면 마지막 곳을 빼고 그 앞 곳에서 돌아온다. 다 못 찾으면 null(그때만 대체 경로)", async () => {
+    const { route, asked } = fakeRoute(["C>집"]);
+    const r = await routeThrough(home, [A, B, C], route);
+    expect(asked.slice(-2)).toEqual(["C>집", "B>집"]);
+    expect(r!.kept).toEqual([A, B]);
+    expect(r!.legs).toHaveLength(3);
+    expect(await routeThrough(home, [A, B], fakeRoute(["집>A", "집>B"]).route)).toBeNull();
+    expect(await routeThrough(home, [], fakeRoute().route)).toBeNull();
+  });
+
+  it("집 둘레 점(snap)은 길 밖의 끝 토막을 떼어 길 위로만 — 집 쪽 끝은 둔다", async () => {
+    const { route } = fakeRoute();
+    const r = await routeThrough(home, [A, B], route, true);
+    // 집>A: [집, …, A 앞] — A 를 뗀다. A>B: 둘 다 뗀다. B>집: B 를 떼고 집은 둔다
+    expect(r!.legs.map((l) => l.length)).toEqual([4, 3, 4]);
+    expect(r!.legs[0][0]).toEqual([0, 0]);
+    expect(Math.hypot(...r!.legs[2][3])).toBeLessThan(0.01);
+    const a = toMeters(home, A.lat, A.lon);
+    expect(r!.legs.flat().some((p) => Math.hypot(p[0] - a[0], p[1] - a[1]) < 0.01)).toBe(false);
+  });
+
+  it("집 둘레 점은 2–4곳, 150–700m — 대체 경로의 목표와 같은 꼴", () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const pts = ringPoints(home, seeded(seed));
+      expect(pts.length).toBeGreaterThanOrEqual(2);
+      expect(pts.length).toBeLessThanOrEqual(4);
+      for (const p of pts) {
+        const d = Math.hypot(...toMeters(home, p.lat, p.lon));
+        expect(d).toBeGreaterThan(149);
+        expect(d).toBeLessThan(701);
+      }
+    }
   });
 });

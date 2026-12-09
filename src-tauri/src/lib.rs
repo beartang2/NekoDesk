@@ -895,6 +895,9 @@ pub struct CodeExecResult {
     pub exit_code: i32,
     pub truncated: bool,
     pub image_data_url: Option<String>,
+    /// 이번 실행이 새로 만든(고친) 그림 아닌 파일 — 답 밑 카드가 된다(exec::collect_made_files)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<crate::exec::MadeFile>,
 }
 
 
@@ -2535,6 +2538,8 @@ pub fn run() {
                     .level_for("window", log::LevelFilter::Info)
                     // 잡고 다른 모니터로 건너갈 때(neko_screen set_held) 한 줄
                     .level_for("neko", log::LevelFilter::Info)
+                    // 산책 길 정하기(map.rs·lib/walkPlan): 장소 검색어별 결과·집 위치의 출처·앱이 앞/뒤 — 산책마다 두세 줄
+                    .level_for("walk", log::LevelFilter::Info)
                     .build(),
             )?;
             #[cfg(desktop)]
@@ -2679,6 +2684,8 @@ pub fn run() {
             map::map_places,
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             map::map_walk_route,
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            map::walk_log,
             #[cfg(desktop)]
             commands::shelf_list,
             #[cfg(desktop)]
@@ -2706,6 +2713,7 @@ pub fn run() {
             office::commands::doc_has,
             office::commands::doc_base64,
             office::commands::doc_preview,
+            office::commands::made_preview,
             #[cfg(desktop)]
             office::commands::doc_path,
             #[cfg(desktop)]

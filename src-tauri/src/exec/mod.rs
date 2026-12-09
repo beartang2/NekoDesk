@@ -151,6 +151,83 @@ fn collect_output_image(dir: &Path, since: SystemTime) -> Option<String> {
     Some(format!("data:{mime};base64,{}", general_purpose::STANDARD.encode(&data)))
 }
 
+/// 코드 실행이 만든 그림 아닌 파일(html·csv·txt …). 답 밑 카드가 되고 대화와 같이 저장·동기화된다(docs/neko-chat-files.md).
+/// `data` 는 data URL — 크기 상한(MADE_MAX)을 넘으면 비우고 `path` 만 준다(카드 없이 모델에게 경로로 알린다)
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct MadeFile {
+    pub name: String,
+    pub mime: String,
+    pub size: u64,
+    pub data: String,
+    pub path: String,
+}
+
+/// 카드로 붙이는 파일 하나의 상한(바이트). 대화 기록·동기화로 같이 가는 크기라 작게
+pub const MADE_MAX: u64 = 1_000_000;
+/// 한 번 실행에서 카드로 붙이는 수(최근 것부터)
+const MADE_COUNT: usize = 8;
+
+fn made_mime(ext: &str) -> &'static str {
+    match ext {
+        "html" | "htm" => "text/html",
+        "csv" => "text/csv",
+        "tsv" => "text/tab-separated-values",
+        "txt" | "md" | "log" => "text/plain",
+        "json" => "application/json",
+        "js" => "text/javascript",
+        "css" => "text/css",
+        "xml" => "application/xml",
+        "py" => "text/x-python",
+        "pdf" => "application/pdf",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "zip" => "application/zip",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        _ => "application/octet-stream",
+    }
+}
+
+/// 이번 실행 중에 실행 폴더(한 겹)에 새로 생기거나 바뀐 그림 아닌 파일 — 숨은 파일·폴더는 빼고 최근 것부터 MADE_COUNT 개.
+/// 그림은 collect_output_image 가 채팅에 띄운다. 이번에 만든 그림과 이름이 같은 파일(neko_draw.save 가 남기는 그린 코드 .py)도 뺀다.
+/// ponytail: 한 겹만 본다(하위 폴더·/tmp 는 안 줍는다). 모델이 절대 경로로 딴 데 쓴 파일은 카드가 안 된다
+pub fn collect_made_files(dir: &Path, since: SystemTime) -> Vec<MadeFile> {
+    let fresh: Vec<(SystemTime, PathBuf, u64)> = std::fs::read_dir(dir)
+        .map(|rd| {
+            rd.flatten()
+                .filter_map(|e| {
+                    let meta = e.metadata().ok()?;
+                    let modified = meta.modified().ok()?;
+                    (meta.is_file() && !e.file_name().to_string_lossy().starts_with('.') && modified >= since).then(|| (modified, e.path(), meta.len()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let ext_of = |p: &Path| p.extension().and_then(|x| x.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+    let pictures: Vec<_> = fresh.iter().filter(|f| IMG_EXTS.contains(&ext_of(&f.1).as_str())).map(|f| f.1.file_stem().map(|s| s.to_owned())).collect();
+    let mut found: Vec<_> = fresh
+        .into_iter()
+        .filter(|f| !IMG_EXTS.contains(&ext_of(&f.1).as_str()) && !pictures.contains(&f.1.file_stem().map(|s| s.to_owned())))
+        .collect();
+    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found
+        .into_iter()
+        .take(MADE_COUNT)
+        .map(|(_, path, size)| {
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let ext = path.extension().and_then(|x| x.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+            let mime = made_mime(&ext);
+            let data = (size <= MADE_MAX)
+                .then(|| std::fs::read(&path).ok())
+                .flatten()
+                .map(|b| format!("data:{mime};base64,{}", general_purpose::STANDARD.encode(b)))
+                .unwrap_or_default();
+            MadeFile { name, mime: mime.to_string(), size, data, path: path.display().to_string() }
+        })
+        .collect()
+}
+
 /// 바이트 인덱스로 String을 자르면 멀티바이트 문자(한글 3바이트, 이모지 4바이트)
 /// 경계에서 패닉한다. 항상 문자 단위로 자른다.
 fn truncate_chars(s: String, max_chars: usize) -> (String, bool) {
@@ -264,7 +341,8 @@ pub fn run(
         let (stderr, stderr_trunc) = truncate_chars(stderr_raw, 2000);
         let truncated = stdout_trunc || stderr_trunc;
         let image_data_url = collect_output_image(&dir, started);
-        return Ok(CodeExecResult { stdout, stderr, exit_code, truncated, image_data_url });
+        let files = collect_made_files(&dir, started);
+        return Ok(CodeExecResult { stdout, stderr, exit_code, truncated, image_data_url, files });
     }
 
     let (interpreter, flag) = match lang {
@@ -336,12 +414,13 @@ pub fn run(
     let truncated = stdout_trunc || stderr_trunc;
 
     let image_data_url = collect_output_image(&dir, started);
-    Ok(CodeExecResult { stdout, stderr, exit_code, truncated, image_data_url })
+    let files = collect_made_files(&dir, started);
+    Ok(CodeExecResult { stdout, stderr, exit_code, truncated, image_data_url, files })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{collect_output_image, prune_old, python_path, run_dir, trace_file_name, truncate_chars, OUTPUT_TTL};
+    use super::{collect_made_files, collect_output_image, prune_old, python_path, run_dir, trace_file_name, truncate_chars, MADE_MAX, OUTPUT_TTL};
     use std::time::{Duration, SystemTime};
 
     #[test]
@@ -401,6 +480,31 @@ mod tests {
         assert!(err.contains("work_dir 폴더가 없어"), "{err}");
         assert!(!err.contains('~'), "홈을 푼 경로를 보여 준다: {err}");
         assert!(run_dir(None).unwrap().ends_with(".nekodesk/output"));
+    }
+
+    /// 만든 파일 카드: 이번 실행에 생기거나 바뀐 그림 아닌 파일만, 숨은 파일·폴더·전부터 있던 것은 빼고, 상한을 넘으면 본문 없이 경로만
+    #[test]
+    fn collects_made_non_image_files() {
+        let dir = std::env::temp_dir().join(format!("neko_made_test_{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("old.csv"), b"a,b").unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        let since = SystemTime::now();
+        std::thread::sleep(Duration::from_millis(20));
+        std::fs::write(dir.join("page.html"), b"<p>hi</p>").unwrap();
+        std::fs::write(dir.join(".hidden"), b"x").unwrap();
+        std::fs::write(dir.join("pic.png"), b"img").unwrap();
+        std::fs::write(dir.join("pic.py"), b"# drawn code").unwrap(); // 그린 그림 옆 코드 — 카드가 아니다
+        std::fs::write(dir.join("big.bin"), vec![0u8; (MADE_MAX + 1) as usize]).unwrap();
+        let mut got = collect_made_files(&dir, since);
+        got.sort_by(|a, b| a.name.cmp(&b.name));
+        let names: Vec<_> = got.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["big.bin", "page.html"]);
+        assert_eq!(got[1].mime, "text/html");
+        assert_eq!(got[1].data, "data:text/html;base64,PHA+aGk8L3A+");
+        assert_eq!((got[0].data.as_str(), got[0].size), ("", MADE_MAX + 1));
+        assert!(got[0].path.ends_with("big.bin"));
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// 30일 넘은 파일만 지우고, 새 파일과 하위 폴더는 남긴다.

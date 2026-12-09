@@ -15,7 +15,9 @@ import { LOCK_GLOBALS_JS } from "./workerLock";
  * - 파이썬에서 JS 로 가는 모듈(js·pyodide_js)을 지우고, 워커의 네트워크·저장소 전역(fetch·WebSocket·indexedDB …)도 지운다.
  * - 30초를 넘으면 iframe 째 없앤다(무한 루프). 2분 안 쓰면 내려놓는다(메모리).
  */
-export interface PyResult { stdout: string; stderr: string; exit_code: number; truncated: boolean; image_data_url?: string }
+import type { MadeFile } from "../agent/types";
+
+export interface PyResult { stdout: string; stderr: string; exit_code: number; truncated: boolean; image_data_url?: string; files?: MadeFile[] }
 
 /** 여기서 읽어 워커에 건네는 파일. 스크립트 둘(pyodide.mjs·pyodide.asm.mjs)은 워커가 앱 주소에서 직접 불러온다 */
 const FILES = ["pyodide.asm.wasm", "python_stdlib.zip", "pyodide-lock.json"] as const;
@@ -24,6 +26,14 @@ const RUN_MS = 30_000, START_MS = 90_000, IDLE_MS = 120_000;
 const MAX_OUTPUT = 4000;
 /** 다시 띄운 워커에 되돌려 줄 파일(그림·그린 코드)의 크기 상한 */
 const KEEP_BYTES = 2_000_000;
+/** 만든 파일 카드 하나의 상한과 수(맥 exec MADE_MAX·MADE_COUNT 와 같다, docs/neko-chat-files.md) */
+const MADE_MAX = 1_000_000, MADE_COUNT = 8;
+const MIME: Record<string, string> = {
+  html: "text/html", htm: "text/html", csv: "text/csv", tsv: "text/tab-separated-values", txt: "text/plain", md: "text/plain", log: "text/plain",
+  json: "application/json", js: "text/javascript", css: "text/css", xml: "application/xml", py: "text/x-python", pdf: "application/pdf",
+};
+/** 만든 파일의 종류(확장자로 — 워커가 준 종류는 믿지 않는다) */
+export const madeMime = (name: string) => MIME[name.split(".").pop()?.toLowerCase() ?? ""] ?? "application/octet-stream";
 
 /**
  * 쓴 코드(/neko/run.py)를 돌리는 파이썬. 맥처럼 그린 코드를 NEKO_SOURCE 로 넣어 주고(neko_draw.save 가 .py 로 남긴다),
@@ -105,17 +115,23 @@ function run(m) {
   py.FS.writeFile("/neko/run.py", m.code);
   let code = 1;
   try { code = Number(py.runPython(BOOT)) || 0; } catch (e) { push(err)(String(e && e.message || e)); }
-  // 이번에 만든 그림 중 가장 새것(맥의 collect_output_image 와 같다)과, 다시 띄울 때 되돌릴 글 파일들
+  // 이번에 만든 그림 중 가장 새것(맥의 collect_output_image 와 같다)과, 다시 띄울 때 되돌릴 글 파일들, 그림 아닌 만든 파일(카드 —
+  // 맥 collect_made_files 와 같다: 이번에 만든 그림과 이름이 같은 그린 코드 .py 는 뺀다)
   let image = null, newest = -1;
-  const keep = {};
+  const keep = {}, made = [], pics = new Set();
+  const stem = (n) => n.replace(/\.[^.]*$/, "");
   for (const [name, [at, bytes]] of Object.entries(listing())) {
     const path = OUT + "/" + name, ext = name.split(".").pop().toLowerCase(), was = before[name];
-    const made = !was || was[0] !== at || was[1] !== bytes;
-    if (IMG[ext] && made && at >= newest && bytes <= 4000000) { newest = at; image = [path, IMG[ext]]; }
+    const fresh = !was || was[0] !== at || was[1] !== bytes;
+    if (IMG[ext] && fresh) pics.add(stem(name));
+    if (IMG[ext] && fresh && at >= newest && bytes <= 4000000) { newest = at; image = [path, IMG[ext]]; }
     if ((ext === "svg" || ext === "py") && bytes <= 400000) keep[name] = py.FS.readFile(path, { encoding: "utf8" });
+    if (!IMG[ext] && fresh && !name.startsWith(".")) made.push([name, bytes, path]);
   }
+  const files = made.filter(([n]) => !pics.has(stem(n))).slice(0, ${MADE_COUNT})
+    .map(([n, bytes, path]) => [n, bytes, bytes <= ${MADE_MAX} ? b64(py.FS.readFile(path)) : null]);
   self.postMessage({ type: "done", id: m.id, exit_code: code, stdout: out.join("\n"), stderr: err.join("\n"),
-    image: image ? "data:" + image[1] + ";base64," + b64(py.FS.readFile(image[0])) : null, keep });
+    image: image ? "data:" + image[1] + ";base64," + b64(py.FS.readFile(image[0])) : null, keep, files });
 }
 
 self.onmessage = (e) => {
@@ -133,7 +149,7 @@ export const FRAME_CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eva
 export const frameHtml = (origin: string): string =>
   `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_CSP}"><script src="${origin}/pyframe.js"></script>`;
 
-type Msg = { type?: unknown; id?: unknown; error?: unknown; exit_code?: unknown; stdout?: unknown; stderr?: unknown; image?: unknown; keep?: unknown };
+type Msg = { type?: unknown; id?: unknown; error?: unknown; exit_code?: unknown; stdout?: unknown; stderr?: unknown; image?: unknown; keep?: unknown; files?: unknown };
 interface Box { frame: HTMLIFrameElement; send(m: unknown, transfer?: Transferable[]): void; on: ((m: Msg) => void) | null; stop(): void }
 
 let box: Promise<Box> | null = null;
@@ -224,7 +240,20 @@ async function runOnce(code: string): Promise<PyResult> {
   idle = setTimeout(drop, IDLE_MS);
   const [stdout, cutOut] = clip(text(m.stdout)), [stderr, cutErr] = clip(text(m.stderr));
   const image = typeof m.image === "string" && /^data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(m.image) ? m.image : undefined;
-  return { stdout, stderr, exit_code: Number.isInteger(m.exit_code) ? (m.exit_code as number) : -1, truncated: cutOut || cutErr, ...(image ? { image_data_url: image } : {}) };
+  const files = madeFiles(m.files);
+  return { stdout, stderr, exit_code: Number.isInteger(m.exit_code) ? (m.exit_code as number) : -1, truncated: cutOut || cutErr, ...(image ? { image_data_url: image } : {}), ...(files.length ? { files } : {}) };
+}
+
+/** 워커가 준 만든 파일 목록 [이름, 크기, base64|null] — 꼴이 맞는 것만. 종류는 이름으로 정한다. 폰엔 경로가 없다 */
+export function madeFiles(raw: unknown): MadeFile[] {
+  return (Array.isArray(raw) ? raw : []).slice(0, MADE_COUNT).flatMap((x): MadeFile[] => {
+    if (!Array.isArray(x)) return [];
+    const [name, size, b64] = x as unknown[];
+    if (typeof name !== "string" || !/^[^/\\]{1,120}$/.test(name) || typeof size !== "number" || !(size >= 0)) return [];
+    const ok = typeof b64 === "string" && b64.length <= Math.ceil(MADE_MAX / 3) * 4 && /^[A-Za-z0-9+/=]*$/.test(b64);
+    const mime = madeMime(name);
+    return [{ name, mime, size, data: ok ? `data:${mime};base64,${b64}` : "", path: "" }];
+  });
 }
 
 /** 파이썬 코드를 격리된 곳에서 돌린다. 한 번에 하나씩(먼저 온 것부터) */

@@ -25,6 +25,10 @@ let shared: SharedHere | null = null;
 let mine: (LatLon & { at: number }) | null = null;
 let askedAt = -Infinity;
 let herePromise: Promise<LatLon | null> | null = null;
+/** hereOnce 가 준 자리의 출처(산책 로그 — 좌표는 안 남긴다) */
+export type HereFrom = "정확한 위치" | "다른 기기 동네" | "날씨 칸";
+let from: HereFrom | null = null;
+export const hereFrom = () => from;
 const subs = new Set<() => void>();
 const changed = () => subs.forEach((f) => f());
 
@@ -44,6 +48,7 @@ function gotHere(at: LatLon) {
   mine = { lat: at.lat, lon: at.lon, at: now };
   askedAt = now;
   herePromise = Promise.resolve(at);
+  from = "정확한 위치";
   shared = { lat: round(at.lat), lon: round(at.lon), at: now, device: "" };
   changed();
   const value = shared;
@@ -61,11 +66,14 @@ async function ask() {
   if (at) gotHere(at);
 }
 
-/** 앱이 앞으로 올 때마다 위치를 묻고, 다른 기기가 적은 동네를 받는다. App 이 한 번 부른다 */
-export function watchHere(): () => void {
+/**
+ * 앱이 앞으로 올 때마다 위치를 묻고, 다른 기기가 적은 동네를 받는다. App 이 한 번 부른다.
+ * afterAsk: 앞으로 와서 위치를 다 물은 뒤(새 자리가 있으면 받은 뒤) 할 일 — 폰의 산책 준비(lib/walkPlan prepareWalk)
+ */
+export function watchHere(afterAsk?: () => void): () => void {
   read();
-  void ask();
-  const onFront = () => void ask();
+  const onFront = () => void ask().then(afterAsk);
+  onFront();
   document.addEventListener("visibilitychange", onFront);
   window.addEventListener("focus", onFront);
   const off = appEvents.on("syncChanged", ({ colls }) => { if (colls.includes("setting")) read(); });
@@ -81,6 +89,8 @@ const best = (): LatLon | null => (mine && (!shared || mine.at >= shared.at) ? m
 const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
 /** 지도·날씨의 가운데 */
 export const useHere = () => useSyncExternalStore(subscribe, best);
+/** 같은 값을 훅 밖에서(네코 둘러보기가 날씨를 한 번 받을 때 — neko/weatherNow weatherOnce) */
+export const hereNow = best;
 
 /**
  * 이 기기의 정확한 자리(산책을 떠날 때의 집). 받으면 계속 그걸 쓴다 — 15초까지 걸리고 권한을 물을 수도 있다.
@@ -95,7 +105,11 @@ export const hereOnce = () =>
     (at) => { gotHere(at); return at; },
     () => {
       setTimeout(() => (herePromise = null), HERE_RETRY_MS);
-      if (shared) return { lat: shared.lat, lon: shared.lon };
+      if (shared) {
+        from = "다른 기기 동네";
+        return { lat: shared.lat, lon: shared.lon };
+      }
+      from = "날씨 칸";
       return mapApi.weatherSpot(useSettingsStore.getState().weatherLocation).catch(() => null);
     },
   ));
