@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useLayoutEffect, useState, useCallback, useMemo } from "react";
+import React, { useRef, useEffect, useLayoutEffect, useState, useCallback, useMemo, useSyncExternalStore } from "react";
 import { PhonePanel } from "./neko/PhonePanel";
 import { AlertDialog, DropdownMenu } from "radix-ui";
 import { PairLinkPrompt } from "./components/PairLink";
@@ -86,7 +86,7 @@ import { josa, roParticle } from "./lib/hangul";
 // 모델의 `<think>` 블록·감정 태그 떼기는 lib/replyTags 한 곳(선물 설명도 같이 쓴다)
 import { stripPetState, stripThink } from "./lib/replyTags";
 import { useAttach } from "./hooks/useAttach";
-import { auroraTints, wave } from "./lib/aurora";
+import { accentNow, auroraStill, auroraTints, onAccentChange, wave } from "./lib/aurora";
 import { systemDarkQuery, useThemePref, windowTheme, type ThemePref } from "./lib/theme";
 import { applyThemeColors } from "./theme-colors";
 import type { ChatMessage, AttachedFile, PendingConfirm, PendingClarify } from "./hooks/useAgentLoop";
@@ -581,11 +581,14 @@ const MessageItem = React.memo(function MessageItem({
               {m.thinking}
             </details>
           )}
-          {m.content && (
+          {m.content && (m.role === "user" ? (
+            // 사용자 말은 글자 그대로(사용자 2026-12-10: 2*3*3 의 별 사이가 기울임이 됐다) — 마크다운으로 읽지 않고 줄바꿈만 살린다
+            <p className="message__raw">{maskHome(expanded && m.prompt ? m.prompt : m.content)}</p>
+          ) : (
             <ProgramLinkId.Provider value={m.program}>
-              <MessageMarkdown text={maskHome(stripPetState(stripThink(expanded && m.prompt ? m.prompt : m.content)))} streaming={!!m.isStreaming} />
+              <MessageMarkdown text={maskHome(stripPetState(stripThink(m.content)))} streaming={!!m.isStreaming} />
             </ProgramLinkId.Provider>
-          )}
+          ))}
           {m.role === "user" && m.prompt && (
             <button type="button" className="message__more" onClick={() => onToggle(m.id)}>
               {expanded ? "접기" : "더보기"}
@@ -2254,25 +2257,29 @@ export default function App() {
   // 채팅 위 오로라 빛 다섯 덩이. 캡처 막 가장자리 빛과 같은 방식으로 정한다(lib/aurora.ts): 색은 포인트
   // 색에서 채도·색상을 자리마다 부드럽게 바꾸고, 일렁이는 빠르기·박자도 자리를 따라 물결치듯 달라
   // 이웃끼리는 비슷하고 띠 전체로는 들쭉날쭉하다. 켤 때마다 새로 정한다. CSS 는 .chat-aurora__lobe.
-  const auroraLobes = useMemo(() => {
+  const auroraSpec = useMemo(() => {
     const tint = auroraTints();
     const pace = wave();
     const lag = wave();
-    return AURORA_AT.map(([x, y]) => {
-      const { chroma, hue } = tint(x);
-      const dur = 3.6 + pace(x) * 3.6;
-      return {
-        "--x": x,
-        "--y": y,
-        "--k": chroma,
-        "--h": hue,
-        "--dur": `${dur.toFixed(2)}s`,
-        // 음수로 줘서 처음부터 제각각 다른 박자에 있다.
-        "--delay": `${(-lag(x) * dur).toFixed(2)}s`,
-        "--swell": (1.15 + lag(x) * 0.2).toFixed(2),
-      } as React.CSSProperties;
-    });
+    return AURORA_AT.map(([x, y]) => ({ x, y, ...tint(x), dur: 3.6 + pace(x) * 3.6, lag: lag(x), swell: 1.15 + lag(x) * 0.2 }));
   }, []);
+  const auroraLobes = useMemo(() => auroraSpec.map(({ x, y, chroma, hue, dur, lag, swell }) => ({
+    "--x": x,
+    "--y": y,
+    "--k": chroma,
+    "--h": hue,
+    "--dur": `${dur.toFixed(2)}s`,
+    // 음수로 줘서 처음부터 제각각 다른 박자에 있다.
+    "--delay": `${(-lag * dur).toFixed(2)}s`,
+    "--swell": swell.toFixed(2),
+  } as React.CSSProperties)), [auroraSpec]);
+  // 폰은 멈춘 띠(사용자 결정 2026-12-10, 폰 발열): 같은 덩이를 일렁임의 가운데 모습으로 한 장에 구워 배경으로 깐다(lib/aurora auroraStill).
+  // 덩이도 CSS 흐림·마스크도 없다 — 한 번만 그려진다. 포인트 색이 바뀌면 다시 굽는다
+  const accent = useSyncExternalStore(onAccentChange, accentNow);
+  const auroraStillStyle = useMemo(() => {
+    const svg = IS_PHONE ? auroraStill(auroraSpec, accent) : "";
+    return svg ? ({ "--aurora-still": `url("data:image/svg+xml,${encodeURIComponent(svg)}")` } as React.CSSProperties) : undefined;
+  }, [auroraSpec, accent]);
 
   // ── ⌘K 커맨드 팔레트 · ⌘N 새 대화 · ⌘, 설정 ─────────────────────────────────
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -2448,8 +2455,8 @@ export default function App() {
 
         <div className="chat-area">
           {/* 위에서 비껴 드는 빛. reactbits 의 LightRays 를 WebGL 없이 옮긴 것. */}
-          <div className="chat-aurora" aria-hidden="true">
-            {auroraLobes.map((style, i) => (
+          <div className="chat-aurora" aria-hidden="true" style={auroraStillStyle}>
+            {!IS_PHONE && auroraLobes.map((style, i) => (
               <div key={i} className="chat-aurora__lobe" style={style} />
             ))}
           </div>

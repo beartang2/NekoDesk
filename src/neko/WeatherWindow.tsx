@@ -8,6 +8,7 @@ import { useNekoController } from "./nekoHost";
 import { useNekoStore } from "./nekoStore";
 import { decorItems, useNekoGifts } from "./gifts";
 import { holdTops, useNekoFurniture } from "./furniture";
+import { drawerShown } from "../lib/useShown";
 import { WINDOW_PAD, WINDOW_SILL, drawWindow, skyAt, weatherKind, type WeatherKind, type WindowState } from "./weatherWindowDraw";
 import "./WeatherWindow.css";
 
@@ -32,6 +33,8 @@ const KIND_NAME: Record<WeatherKind, string> = { clear: "맑음", cloud: "구름
  * - 커튼: 날씨가 없으면(위치 없음·권한 없음·못 받음) 닫혀 있고, 날씨가 오면 한 번 열린 뒤 창밖이 움직인다.
  * - CPU: 약 15fps. 창이 비활성이거나 안 보이면(html[data-idle], main.tsx) 멈추고, 동작 줄이기면 멈춘 그림.
  *   멈춰 있을 땐 1분마다 한 번 다시 그려 하늘색만 따라간다.
+ * - 폰의 방(sidebar)은 대화 목록 장 안이다: 장이 닫혀 안 보이는 동안은 그리지도 타이머를 걸지도 않고, 열거나 끌기 시작하면
+ *   곧바로 지금 모습으로 그린다(폰 발열 측정 2026-12-10). 거실(dock)은 보이는 동안 그대로.
  */
 export function WeatherWindow({ place }: { place: "sidebar" | "dock" }) {
   const boxRef = useRef<HTMLDivElement>(null);
@@ -113,6 +116,7 @@ export function WeatherWindow({ place }: { place: "sidebar" | "dock" }) {
     const L = live.current, root = document.documentElement;
     let timer = 0, last = performance.now();
     const running = () => !root.hasAttribute("data-idle") && !reduceMq?.matches;
+    const seen = () => place !== "sidebar" || drawerShown(root);
 
     const draw = () => {
       const rs = L.rects, w = L.weather;
@@ -145,6 +149,7 @@ export function WeatherWindow({ place }: { place: "sidebar" | "dock" }) {
     };
     const loop = () => {
       timer = 0;
+      if (!seen()) return; // 닫힌 장 속: 다음 것도 안 건다 — 열리면 아래 wake 가 다시 그린다
       draw();
       // 커튼이 움직이는 중이거나 창밖이 움직이면 다음 프레임. 멈췄으면 1분 뒤(하늘색)
       const moving = running() && L.rects.length > 0 && (L.open !== (L.weather ? 1 : 0) || L.prev || L.open === 1);
@@ -153,9 +158,9 @@ export function WeatherWindow({ place }: { place: "sidebar" | "dock" }) {
     const wake = () => { if (timer) clearTimeout(timer); last = performance.now(); loop(); };
     L.wake = wake;
     loop();
-    // 창이 비활성 → 활성, 테마 바뀜, 동작 줄이기 바뀜: 다시 그리고 흐름을 다시 정한다
+    // 창이 비활성 → 활성, 테마 바뀜, 동작 줄이기 바뀜, 대화 목록 장 여닫힘: 다시 그리고 흐름을 다시 정한다
     const mo = new MutationObserver(wake);
-    mo.observe(root, { attributes: true, attributeFilter: ["data-idle", "class"] });
+    mo.observe(root, { attributes: true, attributeFilter: ["data-idle", "data-drawer", "class"] });
     reduceMq?.addEventListener?.("change", wake);
     return () => {
       if (timer) clearTimeout(timer);

@@ -345,20 +345,25 @@ export function movingBoxes(items, view) {
   });
 }
 /**
- * 움직이는 물건을 계속 그린다: 1초 20장쯤 tick(t)(t = motionNow). 움직임 줄이기면 부르지 않는다(멈춘 그림 그대로).
- * 화면이 안 보이면 rAF 가 쉰다. 끄는 함수를 돌려준다
+ * 움직이는 물건을 계속 그린다: 1초 20장쯤 tick(t)(t = motionNow). 움직임 줄이기면 부르지 않고 rAF 도 걸지 않는다(멈춘 그림 그대로 —
+ * 예전엔 빈 rAF 가 계속 돌았다, 폰 발열 측정 2026-12-10). 줄이기가 풀리면 다시 돈다. 화면이 안 보이면 rAF 가 쉰다. 끄는 함수를 돌려준다
  */
 export function motionLoop(tick) {
   let raf = 0, last = 0;
   const step = (now) => {
+    raf = 0;
+    const t = motionNow();
+    if (t == null) return;
     raf = requestAnimationFrame(step);
     if (now - last < 48) return;
     last = now;
-    const t = motionNow();
-    if (t != null) tick(t);
+    tick(t);
   };
-  raf = requestAnimationFrame(step);
-  return () => cancelAnimationFrame(raf);
+  const start = () => { if (!raf && motionNow() != null) raf = requestAnimationFrame(step); };
+  const mq = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
+  if (mq && mq.addEventListener) mq.addEventListener("change", start);
+  start();
+  return () => { cancelAnimationFrame(raf); raf = 0; if (mq && mq.removeEventListener) mq.removeEventListener("change", start); };
 }
 
 /** 놓인 물건마다 그린 칸(css px, 그린 순서). 누르기 판정과 '정리' 버튼 자리(엔진은 칸 오른쪽 위 x + w, y)에 쓴다 */

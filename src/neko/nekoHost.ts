@@ -11,6 +11,14 @@ import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { stageS } from "./engine/stage-scale";
 import { startFurnitureHost } from "./furnitureHost";
 import { useNekoApp } from "./director/stores";
+import { IS_PHONE } from "../lib/platform";
+import { watchRoomHidden } from "./roomHidden";
+
+/**
+ * 엔진의 프레임 상한. 폰은 늘 20 — 평소도, 졸거나 누워 있을 때도(폰 발열 측정 2026-12-10: 가만히 둔 채팅 화면이 5분 안에 뜨거워졌다.
+ * 사용자 결정: 폰 20, 졸 때 15 는 너무 낮다). 잡거나 끌거나 창을 탈 때의 60 은 엔진이 그대로 올린다. 맥은 엔진 기본(평소 30, 졸 때 15)
+ */
+export const nekoFps = (phone: boolean): { maxFps?: number; sleepFps?: number } => (phone ? { maxFps: 20, sleepFps: 20 } : {});
 
 /**
  * 네코는 앱에 하나다: 캔버스 하나 + 엔진 하나를 모듈에 두고, 자리(NekoSlot)가 바뀌면 캔버스만 옮긴다.
@@ -49,9 +57,11 @@ export function nekoWallCanvas(): HTMLCanvasElement {
 /** 캔버스가 문서에 붙은 뒤(크기가 생긴 뒤) 처음 부를 때 엔진을 만든다. */
 export function ensureNeko(): NekoController {
   if (!ctrl) {
-    ctrl = createNeko(nekoCanvas(), { appearance: useNekoStore.getState().appearance });
+    ctrl = createNeko(nekoCanvas(), { appearance: useNekoStore.getState().appearance, ...nekoFps(IS_PHONE) });
     ctrl.setWallCanvas(nekoWallCanvas());
     ctrl.setToys(true); // 낚싯대 바구니(같이 놀기)
+    // 폰: 방에 있는 네코가 닫힌 대화 목록 장 속이면 그리지 않고 시간만 흘린다(roomHidden)
+    if (IS_PHONE) watchRoomHidden(ctrl);
     // iOS 가 화면 그림(GPU)을 버렸다: 다른 층도 다시 그리게 알린다(lib/useShown, 폰은 lib/phone 이 크기를 살짝 흔든다)
     ctrl.on("repaint", () => window.dispatchEvent(new Event(REPAINT)));
     // iOS 메모리 경고(lib.rs ios_memory_warning): 20초 확인을 기다리지 않고 바로 다시 그린다
