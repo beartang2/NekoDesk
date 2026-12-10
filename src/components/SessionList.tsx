@@ -1,20 +1,29 @@
-import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useSessionStore, type Session } from "../stores/sessionStore";
 import { ARCHIVE_FOLD, useSessionOrg, type Folder, type Org, type Place } from "../stores/sessionOrg";
 import { useRevealChildren, useScrollEdges } from "../hooks/useScrollReveal";
-import { IS_PHONE } from "../lib/platform";
 import { SessionMark } from "./SessionMark";
 import "./SessionList.css";
 
 /**
  * 대화 목록(사이드바 — 폰에서는 왼쪽 장). 위에서부터 고정 → 폴더 → 날짜 묶음(오늘·어제·이번 주·이전) → 보관함(접혀 있다).
  * 정리 상태는 stores/sessionOrg(맥·폰이 맞춘다). 줄마다 버튼은 ⋯ 하나 — 고정·이름 바꾸기·폴더로·보관·삭제가 그 안에 있다.
- * 맥에서는 대화를 끌어 머리줄(고정·폴더·날짜·보관함)에 놓아도 옮긴다. 폰은 ⋯ 의 '폴더로'로.
+ * 끌어 놓기(사용자 2026-12-10): 폴더끼리, 폴더 안 대화끼리 차례를 바꾸고, 대화를 다른 폴더의 놓은 자리·머리줄(고정·폴더·날짜·보관함)로
+ * 옮긴다. 놓일 자리는 가는 줄로 보이고, 접힌 폴더 위에 잠깐 머물면 펼쳐진다. 맥은 마우스로 끌고, 폰은 길게 눌러야 끌린다
+ * (그 전에 움직이면 스크롤·서랍 밀기다 — 끄는 동안은 스크롤을 막는다).
  * 목록 줄과 머리줄을 한 줄로 늘어놓는다(useRevealChildren 이 목록의 바로 아래 자식만 본다).
  */
 
-const DRAG_TYPE = "application/x-neko-session";
+/** 폰: 이만큼 누르고 있어야 끌린다. 그 전에 손가락이 TOUCH_SLOP 넘게 움직이면 스크롤이다 */
+const HOLD_MS = 450;
+const TOUCH_SLOP = 8;
+/** 맥: 누른 채 이만큼 움직이면 끌기 */
+const MOUSE_SLOP = 4;
+/** 접힌 폴더 위에 이만큼 머물면 펼친다 */
+const EXPAND_MS = 600;
+/** 목록 위·아래 가장자리 이 안에서 끌면 그쪽으로 굴린다 */
+const EDGE = 28;
 
 export type DayGroup = "오늘" | "어제" | "이번 주" | "이전";
 const DAY_GROUPS: DayGroup[] = ["오늘", "어제", "이번 주", "이전"];
@@ -31,12 +40,65 @@ type Row =
   | { kind: "head"; key: string; label: string; drop: Place; fold?: string; count: number; folder?: Folder }
   | { kind: "item"; s: Session; section: string; drop: Place; nested?: boolean };
 
-/** 세션 목록(활동 순) + 정리 → 그릴 줄. 한 세션은 한 자리에만: 보관 > 고정 > 폴더 > 날짜 묶음 */
+const rowKey = (r: Row) => (r.kind === "head" ? r.key : `i:${r.s.id}`);
+const folderOf = (r: Row) => (r.kind === "head" ? r.folder?.id : r.drop && typeof r.drop === "object" ? r.drop.folder : undefined);
+
+/** 끄는 것: 대화 또는 폴더 */
+type Drag = { kind: "session" | "folder"; id: string; key: string };
+/** 놓을 곳: 폴더 차례 / 폴더 안 자리 / 자리만(머리줄·날짜 묶음 — 그 칸 머리줄이 밝아진다) */
+type Aim =
+  | { kind: "folder"; before: string | null; mark: Mark }
+  | { kind: "at"; folder: string; before: string | null; shown: string[]; mark: Mark }
+  | { kind: "place"; place: Place; over: string; expand?: string };
+type Mark = { key: string; edge: "before" | "after" };
+
+/** 줄 i 위 높이 y 에서 놓으면 어디로 가나. rect 는 줄 key → 화면 자리 */
+function aimAt(what: Drag, rows: Row[], i: number, y: number, rect: (key: string) => DOMRect, folded: string[]): Aim {
+  const r = rows[i];
+  const fid = folderOf(r);
+  const shownIn = (f: string) => rows.flatMap((x) => (x.kind === "item" && x.nested && folderOf(x) === f ? [x.s.id] : []));
+  if (what.kind === "folder") {
+    const heads = rows.filter((x) => x.kind === "head" && x.folder);
+    const order = heads.map((x) => folderOf(x)!);
+    const lastRow = (f: string) => {
+      let j = rows.findIndex((x) => x.kind === "head" && x.folder?.id === f);
+      while (rows[j + 1] && rows[j + 1].kind === "item" && folderOf(rows[j + 1]) === f) j++;
+      return rowKey(rows[j]);
+    };
+    let before: string | null;
+    if (fid) {
+      // 폴더 칸(머리줄 + 펼친 대화)의 위 절반이면 그 폴더 앞, 아래 절반이면 다음 폴더 앞
+      const mid = (rect(`f:${fid}`).top + rect(lastRow(fid)).bottom) / 2;
+      before = y < mid ? fid : (order[order.indexOf(fid) + 1] ?? null);
+    } else {
+      before = i < rows.indexOf(heads[0]) ? order[0] : null; // 폴더들 위(고정)면 맨 앞, 아래(날짜·보관함)면 맨 뒤
+    }
+    return { kind: "folder", before, mark: before ? { key: `f:${before}`, edge: "before" } : { key: lastRow(order[order.length - 1]), edge: "after" } };
+  }
+  if (r.kind === "head" && fid) {
+    if (folded.includes(fid)) return { kind: "place", place: { folder: fid }, over: r.key, expand: fid };
+    const shown = shownIn(fid);
+    return { kind: "at", folder: fid, before: shown[0] ?? null, shown, mark: { key: r.key, edge: "after" } };
+  }
+  if (r.kind === "item" && r.nested && fid) {
+    const shown = shownIn(fid);
+    const box = rect(rowKey(r));
+    const upper = y < box.top + box.height / 2;
+    return { kind: "at", folder: fid, before: upper ? r.s.id : (shown[shown.indexOf(r.s.id) + 1] ?? null), shown, mark: { key: rowKey(r), edge: upper ? "before" : "after" } };
+  }
+  return { kind: "place", place: r.drop, over: r.kind === "head" ? r.key : r.section };
+}
+
+/** 세션 목록(활동 순) + 정리 → 그릴 줄. 한 세션은 한 자리에만: 보관 > 고정 > 폴더 > 날짜 묶음.
+ *  폴더 안은 손으로 차례를 정했으면 그 차례, 아니면 활동 순 */
 export function listRows(sessions: Session[], org: Org, folded: string[], dragging: boolean, now = new Date()): Row[] {
   const archived = new Set(org.archived);
   const pins = new Set(org.pins.filter((id) => !archived.has(id)));
   const inFolder = new Map<string, string>();
   for (const f of org.folders) for (const id of f.items) if (!archived.has(id) && !pins.has(id) && !inFolder.has(id)) inFolder.set(id, f.id);
+  const byId = new Map(sessions.map((s) => [s.id, s]));
+  const inside = (f: Folder) =>
+    (f.ordered ? [...new Set(f.items)].map((id) => byId.get(id)) : sessions).filter((s): s is Session => !!s && inFolder.get(s.id) === f.id);
   const rows: Row[] = [];
   const section = (key: string, label: string, drop: Place, list: Session[], opts: { fold?: string; folder?: Folder; always?: boolean } = {}) => {
     if (!list.length && !opts.always) return;
@@ -45,7 +107,7 @@ export function listRows(sessions: Session[], org: Org, folded: string[], draggi
     for (const s of list) rows.push({ kind: "item", s, section: key, drop, nested: !!opts.folder });
   };
   section("pin", "고정", "pin", sessions.filter((s) => pins.has(s.id)), { always: dragging });
-  for (const f of org.folders) section(`f:${f.id}`, f.name, { folder: f.id }, sessions.filter((s) => inFolder.get(s.id) === f.id), { fold: f.id, folder: f, always: true });
+  for (const f of org.folders) section(`f:${f.id}`, f.name, { folder: f.id }, inside(f), { fold: f.id, folder: f, always: true });
   const loose = sessions.filter((s) => !archived.has(s.id) && !pins.has(s.id) && !inFolder.has(s.id));
   for (const g of DAY_GROUPS) section(`d:${g}`, g, null, loose.filter((s) => dayGroup(s.lastAt ?? s.createdAt ?? 0, now) === g));
   section("archive", "보관함", "archive", sessions.filter((s) => archived.has(s.id)), { fold: ARCHIVE_FOLD, always: dragging });
@@ -133,7 +195,7 @@ export function SessionList({ onDelete, isRunning }: {
   const onSelect = useSessionStore((s) => s.setActiveId);
   const org = useSessionOrg((s) => s.org);
   const folded = useSessionOrg((s) => s.folded);
-  const { place, newFolder, renameFolder, removeFolder, fold } = useSessionOrg.getState();
+  const { place, placeAt, moveFolder, newFolder, renameFolder, removeFolder, fold } = useSessionOrg.getState();
   // 목록 가장자리 페이드 + 화면에 들어온 줄만 올라오기(reactbits AnimatedList)
   const listRef = useRef<HTMLDivElement>(null);
   useScrollEdges(listRef);
@@ -142,8 +204,8 @@ export function SessionList({ onDelete, isRunning }: {
   const [menu, setMenu] = useState<{ anchor: HTMLElement; row: Row; sub?: boolean } | null>(null);
   /** 이름을 고치는 중인 줄: 세션 id 또는 `f:폴더 id` */
   const [editing, setEditing] = useState<string | null>(null);
-  const [dragging, setDragging] = useState(false);
-  const [over, setOver] = useState<string | null>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [aim, setAim] = useState<Aim | null>(null);
   const close = () => setMenu(null);
 
   const rename = (s: Session, name: string | null) => {
@@ -155,25 +217,98 @@ export function SessionList({ onDelete, isRunning }: {
     const f = await newFolder("새 폴더", id).catch(() => null);
     if (f) setEditing(`f:${f}`);
   };
-  const drop = (key: string, where: Place) => (IS_PHONE ? {} : {
-    onDragOver: (e: DragEvent) => {
-      if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
-      e.preventDefault();
-      e.dataTransfer.dropEffect = "move";
-      setOver(key);
-    },
-    onDragLeave: () => setOver((k) => (k === key ? null : k)),
-    onDrop: (e: DragEvent) => {
-      const id = e.dataTransfer.getData(DRAG_TYPE);
-      setOver(null);
-      setDragging(false);
-      if (!id) return;
-      e.preventDefault();
-      void place(id, where).catch(() => {});
-    },
-  });
+  const rows = listRows(sessions, org, folded, drag?.kind === "session");
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
 
-  const rows = listRows(sessions, org, folded, dragging);
+  /** 줄을 누르면: 맥은 누른 채 움직이면, 폰은 길게 누르면 끌기. 끄는 동안 손가락·마우스 밑 줄로 놓을 곳을 정하고, 떼면 옮긴다 */
+  const press = (e: ReactPointerEvent, what: Drag) => {
+    if (e.button !== 0 || (e.target as Element).closest("input, .session-item__more")) return;
+    const touch = e.pointerType === "touch";
+    const at = { x: e.clientX, y: e.clientY };
+    let on = false, held: Aim | null = null, raf = 0, expand: { id: string; timer: number } | null = null;
+    const list = listRef.current;
+    const aimHere = () => {
+      const el = document.elementFromPoint?.(at.x, at.y)?.closest<HTMLElement>("[data-row]");
+      const rows = rowsRef.current;
+      const i = el && list?.contains(el) ? rows.findIndex((r) => rowKey(r) === el.dataset.row) : -1;
+      const els = new Map([...(list?.querySelectorAll<HTMLElement>("[data-row]") ?? [])].map((x) => [x.dataset.row, x]));
+      held = i < 0 ? null : aimAt(what, rows, i, at.y, (k) => els.get(k)!.getBoundingClientRect(), useSessionOrg.getState().folded);
+      setAim(held);
+      const open = held?.kind === "place" ? held.expand : undefined;
+      if (expand?.id !== open) {
+        if (expand) clearTimeout(expand.timer);
+        expand = open ? { id: open, timer: window.setTimeout(() => { if (useSessionOrg.getState().folded.includes(open)) fold(open); }, EXPAND_MS) } : null;
+      }
+    };
+    const scroll = () => { // 가장자리에서는 손을 멈춰도 굴러간다
+      const box = list?.getBoundingClientRect();
+      const dy = !box ? 0 : at.y < box.top + EDGE ? -6 : at.y > box.bottom - EDGE ? 6 : 0;
+      if (dy && list) { list.scrollTop += dy; aimHere(); }
+      raf = requestAnimationFrame(scroll);
+    };
+    const begin = () => {
+      on = true;
+      close();
+      setDrag(what);
+      aimHere();
+      raf = requestAnimationFrame(scroll);
+    };
+    const hold = touch ? window.setTimeout(begin, HOLD_MS) : 0;
+    const move = (x: number, y: number) => {
+      at.x = x;
+      at.y = y;
+      if (!on) {
+        if (Math.hypot(x - e.clientX, y - e.clientY) <= (touch ? TOUCH_SLOP : MOUSE_SLOP)) return;
+        if (touch) return stop(); // 길게 누르기 전에 움직였다: 스크롤·밀기다
+        begin();
+      }
+      aimHere();
+    };
+    // 손가락은 touch 이벤트로 따라간다 — 끄는 동안 막으면(preventDefault) 목록도 화면도 안 움직인다
+    const onTouch = (ev: TouchEvent) => {
+      const t = ev.touches[0];
+      if (t) move(t.clientX, t.clientY);
+      if (on && ev.cancelable) ev.preventDefault();
+    };
+    const onPointer = (ev: PointerEvent) => move(ev.clientX, ev.clientY);
+    const scrolled = () => { if (!on) stop(); }; // 길게 누르는 사이 목록이 굴렀으면 스크롤이다
+    const up = () => {
+      const t = held;
+      if (on) {
+        // 끌기를 마친 손을 뗄 때 오는 누르기(click)는 줄을 열거나 폴더를 접지 않는다
+        const swallow = (c: Event) => { c.stopPropagation(); c.preventDefault(); };
+        window.addEventListener("click", swallow, { capture: true, once: true });
+        setTimeout(() => window.removeEventListener("click", swallow, true), 0);
+      }
+      const done = on;
+      stop();
+      if (!done || !t) return;
+      if (t.kind === "folder") void moveFolder(what.id, t.before).catch(() => {});
+      else if (t.kind === "at") void placeAt(what.id, t.folder, t.before, t.shown).catch(() => {});
+      else void place(what.id, t.place).catch(() => {});
+    };
+    const listen: [string, EventListener][] = touch
+      ? [["touchmove", onTouch as EventListener], ["touchend", up], ["touchcancel", stop]]
+      : [["pointermove", onPointer as EventListener], ["pointerup", up], ["pointercancel", stop]];
+    function stop() {
+      clearTimeout(hold);
+      if (expand) clearTimeout(expand.timer);
+      cancelAnimationFrame(raf);
+      for (const [type, fn] of listen) window.removeEventListener(type, fn);
+      list?.removeEventListener("scroll", scrolled);
+      if (on) { setDrag(null); setAim(null); }
+    }
+    for (const [type, fn] of listen) window.addEventListener(type, fn, { passive: false });
+    list?.addEventListener("scroll", scrolled);
+  };
+  /** 줄마다: 끌기 시작, 놓일 자리 줄(data-mark), 들린 줄(data-lifted) */
+  const dragProps = (key: string, what?: Drag) => ({
+    "data-row": key,
+    "data-mark": aim && aim.kind !== "place" && aim.mark.key === key ? aim.mark.edge : undefined,
+    "data-lifted": drag?.key === key ? "" : undefined,
+    onPointerDown: what && editing === null ? (e: ReactPointerEvent) => press(e, what) : undefined,
+  });
 
   const sessionMenu = (s: Session, where: Place, sub?: boolean) => {
     const folder = where && typeof where === "object" ? where.folder : null;
@@ -214,7 +349,7 @@ export function SessionList({ onDelete, isRunning }: {
           const f = row.folder;
           const isFolded = !!row.fold && folded.includes(row.fold);
           return (
-            <div key={row.key} className="session-group" data-over={over === row.key ? "" : undefined} {...drop(row.key, row.drop)}>
+            <div key={row.key} className="session-group" data-over={aim?.kind === "place" && aim.over === row.key ? "" : undefined} {...dragProps(row.key, f && { kind: "folder", id: f.id, key: row.key })}>
               {editing === `f:${f?.id}` && f ? (
                 <Rename value={f.name} onDone={(name) => { setEditing(null); if (name) void renameFolder(f.id, name).catch(() => {}); }} />
               ) : row.fold ? (
@@ -238,15 +373,7 @@ export function SessionList({ onDelete, isRunning }: {
             key={s.id}
             className={`session-item ${s.id === activeId ? "session-item--active" : ""} ${s.unread ? "session-item--unread" : ""} ${row.nested ? "session-item--nested" : ""}`}
             onClick={() => onSelect(s.id)}
-            draggable={!IS_PHONE && editing !== s.id}
-            onDragStart={(e) => {
-              e.dataTransfer.setData(DRAG_TYPE, s.id);
-              e.dataTransfer.effectAllowed = "move";
-              close();
-              setTimeout(() => setDragging(true), 0); // 끄는 첫 순간에 목록을 바꾸면 끌기가 끊긴다
-            }}
-            onDragEnd={() => { setDragging(false); setOver(null); }}
-            {...drop(row.section, row.drop)}
+            {...dragProps(rowKey(row), { kind: "session", id: s.id, key: rowKey(row) })}
           >
             {editing === s.id ? <Rename value={s.title} onDone={(name) => rename(s, name)} /> : <span className="session-item__title">{s.title}</span>}
             {/* 답하는 중이면 열린 대화에도 띄운다 — 어디서 답하는지 목록에서 바로 보이게 */}
