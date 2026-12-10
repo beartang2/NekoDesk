@@ -13,7 +13,6 @@ import type { Memory, OpenAiToolSchema, ToolName } from "./types";
 import { validateShape, type GiftShape } from "../neko/engine/gift-shape";
 import { programGifts, PROGRAM_MAX, useNekoGifts, type GiftProgram } from "../neko/gifts";
 import { drawGift, type DrawnGift } from "./gift-draw";
-import { isPlayableWord, roParticle } from "../lib/hangul";
 import { drawFurniture, type DrawnFurniture } from "./furniture-draw";
 import { heartLines, heartNow, loadHeart } from "./neko-heart";
 import { ACT_LABEL, chooseAmong, chooseStudyTopic, chooseWalkTopic, currentLean, noteWonder, takeTopicAsk, touchMemories } from "./neko-mind";
@@ -22,8 +21,8 @@ import { todayLine } from "../neko/specialDays";
 import { IS_PHONE } from "../lib/platform";
 import { isClaudeActive } from "../stores/settingsStore";
 
-/** 산책에서 가져올 수 있는 선물 종류. */
-export type GiftKind = "trinket" | "place" | "weather" | "link" | "memory" | "drawing" | "game" | "furniture" | "program";
+/** 산책에서 가져올 수 있는 선물 종류. 날씨 쪽지는 뺐다(사용자 2026-12-10) — 옛 선물 기록에 "weather" 가 남아 있을 수 있다 */
+export type GiftKind = "trinket" | "place" | "link" | "memory" | "drawing" | "game" | "furniture" | "program";
 
 export interface WalkGift {
   kind: GiftKind;
@@ -50,9 +49,8 @@ export interface WalkReport {
    * 이게 실리므로 content 를 앞에 그대로 담는다(비지 않는다).
    */
   prompt: string;
-  gift: WalkGift | null;
-  /** 끝말잇기 선물이면 네코가 먼저 낸 첫 낱말 — App 이 산책 일지 메시지에 달아 대기로 연다(lib/wordchainOffer) */
-  offer?: { game: "wordchain"; word: string };
+  /** 산책은 늘 무언가를 가져온다(사용자 2026-12-10) — 네코가 고른 것이 안 되면 주운 것 하나(POCKET) */
+  gift: WalkGift;
   /** 만든 프로그램을 선물함 실험 탭에 넣었으면 그 선물 id — App 이 일지 메시지 meta 에 달아 맥에서 열기 링크로(`#program`) */
   program?: { id: string };
   /** 산책 기록 칸(neko/walkLog — docs/neko-walk-log.md §1): 일지·알아온 것·출처·선물이 들어간 곳. 단기기억·조사 원문·내부 값은 없다 */
@@ -93,23 +91,53 @@ export interface WalkBrain {
 const GIFTS: Record<GiftKind, { label: string; hint: string }> = {
   trinket: { label: "주운 것", hint: "산책하다 주워 온 물건. 뭘 가져왔는지는 네가 정해. 최근 주워 온 것과 겹치지 않게. 그림은 선물 이름을 보고 따로 그리니 이름을 또렷하게" },
   place: { label: "가 본 곳", hint: "지나온 곳 하나를 소개하고, 거기서 주운 기념품을 선물 이름으로" },
-  weather: { label: "날씨 쪽지", hint: "날씨를 보고 사용자에게 남기는 쪽지" },
   link: { label: "읽을거리", hint: "알아본 것 중 재밌어서 가져온 읽을거리 링크" },
   memory: { label: "떠오른 기억", hint: "사용자에 대해 기억해 둔 게 떠올라 꺼내는 얘기" },
   drawing: { label: "그림", hint: "네가 그려 온 그림" },
-  game: { label: "놀이", hint: "같이 하자고 조르는 놀이(그림 맞추기나 끝말잇기). 사용자가 답해야 시작돼" },
+  // 끝말잇기는 뺐다(사용자 2026-12-10) — 놀이 선물은 그림 맞추기만
+  game: { label: "놀이", hint: "같이 하자고 조르는 그림 맞추기 놀이. 사용자가 답해야 시작돼" },
   // 가구(docs/neko-furniture.md §5): 가구 탭에 들어간다. 무엇처럼 쓰는지는 고르지 않는다 — 그리기(furniture-draw)가 모양과 쓰임새를
   // 같이 정한다(0.1.28 자유 가구, docs/neko-furniture-free.md). 일주일 제한은 없다
-  // 못 봤으면 이름을 비운다 — 그러면 가구를 안 만들고 선물 없이 일지만 남긴다
-  furniture: { label: "가구", hint: "산책하다 본 가구(고양이가 올라가거나 들어가 놀 만한 것). 선물 이름은 그 가구 이름. 이번엔 못 봤으면 선물 이름을 비워" },
+  // 못 봤으면 이름을 비운다 — 그러면 가구를 안 만들고 대신 주운 것 하나를 가져간다(POCKET)
+  furniture: { label: "가구", hint: "산책하다 본 가구(고양이가 올라가거나 들어가 놀 만한 것). 선물 이름은 그 가구 이름. 이번엔 못 봤으면 선물 이름을 비워(그럼 대신 주운 것을 가져가)" },
   // 만든 프로그램(docs/neko-program-gift.md): 맥에서만, 고르면 공부 산책이 된다. 선물함 '실험' 탭에 들어간다
   program: { label: "만든 프로그램", hint: "알고리즘·기술 하나를 논문·원자료로 공부해서 만든 작은 프로그램. 선물 이름은 그 프로그램 이름" },
 };
 
+/**
+ * 대신 가져가는 주운 것(사용자 2026-12-10: 산책에서는 무조건 뭔가 가져와야 한다). 네코가 고른 선물이 안 될 때만 쓴다 — 가구를 못 봤다,
+ * 주운 것 이름이 다시 골라도 예전 것과 겹쳤다, 그림을 못 그렸다, 공부 산책이 못 만들었다, 보고 전에 서둘러 돌아왔다·모델이 답을 못 했다.
+ * 철에 맞는 것을 먼저, 예전에 가져온 것(선물함 + 이름 기록)과 겹치지 않는 것을 고른다. 이름이 정해지면 다른 주운 것처럼 그려 선물함에
+ */
+const POCKET: Record<"spring" | "summer" | "autumn" | "winter" | "always", string[]> = {
+  spring: ["벚꽃 꽃잎", "민들레 홀씨", "네잎클로버", "개나리 가지"],
+  summer: ["매미 허물", "강아지풀", "소라 껍데기", "나팔꽃 씨앗"],
+  autumn: ["솔방울", "빨간 단풍잎", "밤 한 톨", "억새 이삭"],
+  winter: ["빨간 열매", "털실 조각", "눈사람 단추", "작은 방울"],
+  always: ["반짝이는 병뚜껑", "매끈한 조약돌", "작은 깃털", "유리구슬", "리본 끈", "동전 한 닢"],
+};
+export const POCKET_BODY = "산책길에서 주워 왔어.";
+
+/** 대신 가져갈 주운 것 이름: 이 철 것 → 언제나 있는 것 순으로(각각 섞어서), 예전 것과 안 겹치는 첫 것. 다 겹치면 첫 것 */
+export function pickPocket(made: string[], month: number, rand: () => number = Math.random): string {
+  const season = month === 11 || month <= 1 ? "winter" : month <= 4 ? "spring" : month <= 7 ? "summer" : "autumn";
+  const shuffle = (xs: string[]) => xs.map((x) => [rand(), x] as const).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+  const pool = [...shuffle(POCKET[season]), ...shuffle(POCKET.always)];
+  return pool.find((t) => !clashWith(t, made)) ?? pool[0];
+}
+
+/** 네코가 고른 선물이 안 되는가(그럼 주운 것을 대신 — POCKET) */
+export function needsPocket(g: Pick<Gathered, "kind" | "program" | "report" | "repeated" | "file">): boolean {
+  if (g.kind === "program") return !g.program; // 확인을 통과한 프로그램은 보고가 없어도 선물이다
+  if (!g.report) return true;
+  return (g.kind === "furniture" && !g.report.gift_title) || !!g.repeated || (g.kind === "drawing" && !g.file);
+}
+
 /** 산책 조사는 바깥 세상만 본다 — 사용자 파일·프로세스를 읽을 일이 없다. */
 // 아무 주소나 여는 web.scrape 와 기억을 꺼내는 memory.search 는 뺀다 — 지켜보는 사람이 없는 동안 남의 페이지에
 // 심긴 지시를 따라 기억을 바깥 주소로 실어 보낼 길이 된다. 검색어는 검색 엔진으로만 간다.
-const WALK_TOOLS: ToolName[] = ["web.search", "weather.get"];
+// 날씨 알려 주기는 산책에서 뺐다(사용자 2026-12-10) — 날씨 도구도 안 준다
+const WALK_TOOLS: ToolName[] = ["web.search"];
 /**
  * 공부 산책의 자료 읽기(docs/neko-program-gift.md §3.3): web.scrape 를 여기서만 연다. 이 하위 에이전트에는 주제(leaksFact 통과)와 공부
  * 원칙만 가고 기억·성격 글·장소가 없어, 남의 페이지에 심긴 지시가 무언가를 실어 보내려 해도 실을 사용자 정보가 없다. 읽기는 4번까지
@@ -168,7 +196,6 @@ const REPORT_TOOL = {
         gift_place: { type: "string", description: "선물이 '가 본 곳'일 때만: 소개한 곳의 이름('지나온 곳'에 있는 이름 그대로)" },
         drawing_prompt: { type: "string", description: "선물이 그림일 때만. 그릴 장면을 영어로 자세히" },
         next_wonder: { type: "string", description: "다음 산책에서 궁금한 것 한 줄(있으면)" },
-        game_word: { type: "string", description: "선물이 끝말잇기일 때만: 네가 먼저 내는 첫 낱말(한글 두 글자 이상). 선물 글엔 쓰지 마 — 앱이 따로 보이고 그 낱말로 게임을 연다" },
       },
       required: ["learned", "diary", "gift_title", "gift_body"],
     },
@@ -195,7 +222,6 @@ interface Structured {
   gift_place: string;
   drawing_prompt: string;
   next_wonder: string;
-  game_word: string;
   /** 돌아와서 말풍선으로 건넬 한 마디(스위치를 켰을 때만 받는다) */
   back: string;
 }
@@ -223,8 +249,10 @@ interface Gathered {
   programTitle?: string;
   /** 공부 산책이 실패해 읽을거리로 줄 때 그 주소(읽어 온 첫 출처) */
   url?: string;
-  /** 주운 것·기념품 이름이 다시 골라도 예전 것과 겹쳤다 — 이번엔 선물 없이 일지만 */
+  /** 주운 것·기념품 이름이 다시 골라도 예전 것과 겹쳤다 — 대신 주운 것(pocket)을 가져간다 */
   repeated?: boolean;
+  /** 네코가 고른 선물이 안 돼 대신 가져가는 주운 것(POCKET 에서, 예전 것과 안 겹치게) */
+  pocket?: { title: string; body: string };
   /** 이번에 알아본 주제(네코가 골랐을 때) — 지식 노트가 이 주제로 자란다 */
   topic?: string;
 }
@@ -284,22 +312,30 @@ export function startWalkBrain(ctx: WalkCtx): WalkBrain {
   // 사용자가 말을 걸면 기다리지 않는다 — 진행 중인 툴(검색·그림)은 끊기지 않으니 그 자리의 것으로 보고한다.
   const aborted = new Promise<void>((r) => ctrl.signal.addEventListener("abort", () => r(), { once: true }));
   return {
-    result: Promise.race([done, aborted]).then(() => {
+    result: Promise.race([done, aborted]).then(async () => {
+      // 산책은 늘 무언가를 가져온다: 네코가 고른 게 안 되면 주운 것 하나(예전 것과 안 겹치게 — 이름 기록에도 남긴다)
+      if (needsPocket(g)) {
+        const made = await madeTitles().catch((): string[] => []);
+        const title = pickPocket(made, new Date().getMonth(), ctx.rand);
+        Object.assign(g, { kind: "trinket", pocket: { title, body: POCKET_BODY }, id: crypto.randomUUID(), place: undefined, url: undefined, file: undefined, drawing: undefined, drawn: undefined });
+        void rememberMade(title).catch(() => {});
+      }
       const report = compose(g);
-      // 그림으로 그릴 물건이면 선물함에 넣는다(설계 docs/neko-gifts.md §3). 그림이 아직이면 다 그려진 뒤에
+      // 그림으로 그릴 물건이면 선물함에 넣는다(설계 docs/neko-gifts.md §3). 그림이 아직이면 다 그려진 뒤에. 대신 가져간 것은 지금 그린다
       const gift = report.gift;
-      if (gift && (g.kind === "trinket" || g.kind === "place") && g.report) {
-        void (g.drawing ?? Promise.resolve(null)).catch(() => null).then((d) => {
+      if ((g.kind === "trinket" || g.kind === "place") && (g.report || g.pocket)) {
+        const drawing = g.drawing ?? (g.pocket ? drawGift(gift.title, gift.body) : Promise.resolve(null));
+        void drawing.catch(() => null).then((d) => {
           try { useNekoGifts.getState().add({ id: g.id, title: gift.title, body: gift.body, shape: d?.shape, play: d?.play, size: d?.size }); } catch { /* 선물함이 안 돼도 보고는 한다 */ }
         });
       }
       // 물어온 가구는 선물함이 아니라 가구 탭으로(설명과 함께) — 자유 가구: 모델이 그린 모양과 검사를 거친 쓰임새. 못 그렸거나 가구라
       // 하기엔 너무 낮으면 선물함으로(보고 글은 이미 나갔으니 어딘가엔 남긴다)
       // 만든 프로그램은 선물함 '실험' 탭으로(무대 물건이 아니다)
-      if (gift && g.kind === "program" && g.program) {
+      if (g.kind === "program" && g.program) {
         try { useNekoGifts.getState().add({ id: g.id, title: gift.title, body: gift.body, shape: undefined, program: g.program }); } catch { /* 선물함이 안 돼도 보고는 한다 */ }
       }
-      if (gift && g.kind === "furniture" && g.report) {
+      if (g.kind === "furniture" && g.report) {
         const found = new Date().toLocaleDateString("en-CA", { timeZone: timeZone() });
         void (g.furnishing ?? Promise.resolve(null)).catch(() => null).then((d) => {
           if (d) return useNekoFurniture.getState().add({ id: g.id, kind: "free", title: gift.title, body: gift.body, shape: d.shape, uses: d.uses, found }).catch(() => {});
@@ -346,7 +382,6 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
     trinket: true,
     game: true,
     place: ctx.places.length > 0,
-    weather: ctx.here !== null,
     link: true,
     memory: userMems.length > 0,
     drawing: imageGen.provider !== "off" && history?.drawnOn !== today,
@@ -354,7 +389,7 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
     program: programReady(programs.length),
   };
   const kinds = (Object.keys(GIFTS) as GiftKind[]).filter((k) => available[k]);
-  const log = (history?.log ?? []).map((l) => `- ${l.day} ${GIFTS[l.kind]?.label ?? l.kind}`).join("\n");
+  const log = (history?.log ?? []).filter((l) => l.kind in GIFTS).map((l) => `- ${l.day} ${GIFTS[l.kind].label}`).join("\n");
   const lean = currentLean();
   const choose = async (cands: GiftKind[], findings: string): Promise<GiftKind | null> => {
     if (cands.length < 2) return null;
@@ -448,8 +483,6 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
     } else if (g.kind === "furniture") {
       // 가구도 실제로 지나온 곳들을 재료로(예시 가구 없이) — 재료가 비면 본 게 없으니 '없음'이라 쓰게 된다
       g.material = walked ? `본 곳(지나온 곳):\n${walked}` : "";
-    } else if (g.kind === "weather" && ctx.here) {
-      g.material = String(await getTool("weather.get").execute({ location: `(${ctx.here.lat},${ctx.here.lon})` }));
     } else if (g.kind === "memory") {
       // 어느 기억을 꺼낼지도 네코가 고른다: 최근 것 몇 개를 다 준다
       const ms = userMems.slice(0, MEMORY_CHOICES);
@@ -528,7 +561,6 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
     gift_place: str(p?.gift_place),
     drawing_prompt: str(p?.drawing_prompt),
     next_wonder: str(p?.next_wonder),
-    game_word: str(p?.game_word),
     back: WALK_LOG_GATE.chatless ? str(p?.back) : "",
   };
   if (g.kind === "furniture" && g.report.gift_title) record();
@@ -579,16 +611,16 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
 
 function compose(g: Gathered): WalkReport {
   const r = g.report;
-  // 가구는 이름이 있어야(봤다고 했어야) 선물이다 — 못 봤거나 보고 전에 끊기면 선물 없이 일지만(가구 탭에도 안 들어간다)
-  // 만든 프로그램은 확인을 통과했으면 보고가 없어도(서둘러 돌아옴) 선물이다 — 이름·글이 없으면 프로그램 이름·설명. 이름엔 첫 출처 링크
+  // 만든 프로그램은 확인을 통과했으면 보고가 없어도(서둘러 돌아옴) 선물이다 — 이름·글이 없으면 프로그램 이름·설명. 이름엔 첫 출처 링크.
+  // 네코가 고른 게 안 되면(needsPocket — 가구를 못 봄·이름 겹침·그림 실패·보고 없음) 주운 것을 대신(부르는 쪽이 g.pocket 을 채운다)
   const prog = g.kind === "program" ? g.program : undefined;
-  const gift: WalkGift | null =
+  if (!prog && !g.pocket && needsPocket(g)) g.pocket = { title: POCKET.always[0], body: POCKET_BODY };
+  const gift: WalkGift =
     prog
       ? { kind: "program", title: r?.gift_title || g.programTitle || GIFTS.program.label, body: r?.gift_body || prog.about, ...(prog.sources[0] ? { url: prog.sources[0].url } : {}) }
-      : g.kind === "program" || (g.kind === "furniture" && !r?.gift_title) || g.repeated
-      ? null
-      : r && (g.kind !== "drawing" || g.file)
-      ? {
+      : g.pocket || !r
+      ? { kind: "trinket", ...(g.pocket ?? { title: POCKET.always[0], body: POCKET_BODY }) }
+      : {
           kind: g.kind,
           title: r.gift_title || GIFTS[g.kind].label,
           body: r.gift_body || g.material,
@@ -598,34 +630,24 @@ function compose(g: Gathered): WalkReport {
           ...(g.kind === "trinket" || g.kind === "place"
             ? { shape: validateShape(g.drawn?.shape), ...(g.drawn?.play ? { play: g.drawn.play } : {}), ...(g.drawn?.size ? { size: g.drawn.size } : {}) }
             : {}),
-        }
-      : g.material
-        ? { kind: g.kind, title: GIFTS[g.kind].label, body: g.material, ...(g.place ? { place: g.place } : {}), ...(g.url ? { url: g.url } : {}) }
-        : null;
+        };
 
   const diary = r?.diary || (g.findings ? "급하게 돌아왔어. 알아본 건 물어보면 얘기해 줄게." : "산책 다녀왔어.");
-  const giftText = gift
-    ? `\n\n**선물: ${gift.url ? `[${gift.title}](${gift.url})` : gift.title}**\n${gift.body}` +
-      (gift.file ? `\n(임시 보관함에 넣어 뒀어: ${gift.file})` : "") +
-      (gift.kind === "furniture" && g.furnished ? "\n(가구 탭에 넣어 뒀어)" : "") +
-      // 맥에서 이 메시지(meta.program)만 누르면 실행 창이 열린다(App). 폰·옛 기록은 글자로만
-      (prog ? "\n([실험 탭에 넣어 뒀어](#program))" : "")
-    : "";
-  // 끝말잇기 선물: 첫 낱말은 구조로 받아 앱이 보이고, 그 낱말로 게임을 대기로 연다(App — 사용자가 이어 답하면 그대로 판정)
-  const word = g.kind === "game" && r?.game_word && isPlayableWord(r.game_word) ? r.game_word : "";
-  const last = word[word.length - 1];
-  const gameText = word ? `\n\n끝말잇기: "${word}" — "${last}"${roParticle(last)} 시작하는 낱말로 이어 줘` : "";
-  const content = diary + giftText + gameText;
+  const giftText = `\n\n**선물: ${gift.url ? `[${gift.title}](${gift.url})` : gift.title}**\n${gift.body}` +
+    (gift.file ? `\n(임시 보관함에 넣어 뒀어: ${gift.file})` : "") +
+    (gift.kind === "furniture" && g.furnished ? "\n(가구 탭에 넣어 뒀어)" : "") +
+    // 맥에서 이 메시지(meta.program)만 누르면 실행 창이 열린다(App). 폰·옛 기록은 글자로만
+    (prog ? "\n([실험 탭에 넣어 뒀어](#program))" : "");
+  const content = diary + giftText;
 
   // 정리가 됐으면 알게 된 것들, 못 됐으면 조사 요약 원문을 단기기억으로 남긴다.
   const notes = r ? r.learned.map((l) => `- ${l.content}`).join("\n") : g.findings.slice(0, 1500);
-  // 기록의 선물이 들어간 곳: 선물함(주운 것·기념품은 보고가 있을 때만 넣는다, 만든 프로그램) 또는 다 그려진 가구
-  const ref = gift && ((objectKind(g.kind) && r) || prog || (g.kind === "furniture" && g.furnished)) ? g.id : undefined;
+  // 기록의 선물이 들어간 곳: 선물함(주운 것·기념품은 보고가 있거나 대신 가져갔을 때 넣는다, 만든 프로그램) 또는 다 그려진 가구
+  const ref = (objectKind(g.kind) && (r || g.pocket)) || prog || (g.kind === "furniture" && g.furnished) ? g.id : undefined;
   return {
     content,
     prompt: notes ? `${content}\n\n[산책하며 알게 된 것 — 이 대화에서만 기억]\n${notes}` : content,
     gift,
-    ...(word ? { offer: { game: "wordchain" as const, word } } : {}),
     ...(prog && g.id ? { program: { id: g.id } } : {}),
     back: r?.back ?? "",
     ...(g.topic ? { know: { topic: g.topic, ...takeTopicAsk(g.topic) } } : {}),

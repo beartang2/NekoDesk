@@ -48,7 +48,7 @@ vi.mock("../api/tauri", () => ({
 import { memoryApi } from "../api/tauri";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useNekoGifts } from "../neko/gifts";
-import { programReady, startWalkBrain } from "./walk";
+import { needsPocket, pickPocket, POCKET_BODY, programReady, startWalkBrain } from "./walk";
 const report = (params: Record<string, unknown>) => ({
   text: "", reasoning: "", toolCalls: [{ id: "r", name: "walk_report", params }],
 });
@@ -88,11 +88,11 @@ describe("산책 머리", () => {
     expect(r.gift?.title).toBe("나뭇잎");
   });
 
-  it("조사는 바깥 툴로만 한다", async () => {
+  it("조사는 바깥 검색만 한다 — 날씨 도구는 안 준다(사용자 2026-12-10: 날씨 알려 주기는 산책에서 뺀다)", async () => {
     subagent.mockResolvedValueOnce("");
     completion.mockResolvedValueOnce(report({ learned: [], diary: "d", gift_title: "t", gift_body: "b" }));
     await startWalkBrain({ places: [], here: null }).result;
-    expect(subagent.mock.calls[0][2]).toEqual(["web.search", "weather.get"]);
+    expect(subagent.mock.calls[0][2]).toEqual(["web.search"]);
   });
 
   it("기본 글을 고쳐 쓴 프로필의 감정 태그 줄은 산책 호출에 안 간다 — 성격·말투 줄은 간다", async () => {
@@ -216,7 +216,7 @@ describe("산책 머리", () => {
     expect(useNekoGifts.getState().gifts.some((g) => g.title === "작은 발판")).toBe(true);
   });
 
-  it("가구로 정해졌는데 못 봤다고(이름을 비움) 하면 가구를 안 만들고, 선물 없이 일지만 — 가져간 걸로 안 센다", async () => {
+  it("가구로 정해졌는데 못 봤다고(이름을 비움) 하면 가구를 안 만들고 대신 주운 것을 가져온다 — 가구로는 안 센다", async () => {
     const { useNekoFurniture } = await import("../neko/furniture");
     const { useNekoGifts } = await import("../neko/gifts");
     const { settingsApi } = await import("../api/tauri");
@@ -227,33 +227,32 @@ describe("산책 머리", () => {
     subagent.mockResolvedValueOnce("");
     completion.mockResolvedValueOnce(report({ learned: [], diary: "골목을 걸었어.", gift_title: "", gift_body: "없음" }));
     const r = await startWalkBrain({ places: [{ name: "은행나무 길", category: "MKPOICategoryPark", lat: 0, lon: 0 }], here: null }).result;
-    // 지나온 곳이 재료로 간다(예시 가구 없이)
-    expect(JSON.stringify(completion.mock.calls[completion.mock.calls.length - 1])).toContain("본 곳(지나온 곳):\\n은행나무 길 (Park)");
-    expect(r.gift).toBeNull();
-    expect(r.content).toBe("골목을 걸었어.");
+    // 지나온 곳이 재료로 간다(예시 가구 없이) — 보고 요청(그 뒤엔 대신 가져간 것을 그리는 요청이 온다)
+    expect(JSON.stringify(completion.mock.calls.find((c) => JSON.stringify(c).includes("walk_report")))).toContain("본 곳(지나온 곳):\\n은행나무 길 (Park)");
+    expect(r.gift).toMatchObject({ kind: "trinket", body: POCKET_BODY });
+    expect(r.content).toBe(`골목을 걸었어.\n\n**선물: ${r.gift.title}**\n${POCKET_BODY}`);
     expect(furnish).not.toHaveBeenCalled();
-    await new Promise((ok) => setTimeout(ok, 20));
+    await vi.waitFor(() => expect(useNekoGifts.getState().gifts.length).toBe(gifts + 1)); // 대신 가져간 것은 그려서 선물함에
+    expect(useNekoGifts.getState().gifts.some((x) => x.title === r.gift.title)).toBe(true);
     expect(useNekoFurniture.getState().items.length).toBe(furn);
-    expect(useNekoGifts.getState().gifts.length).toBe(gifts);
     // 가져간 걸로 안 센다 — 최근 선물 기록을 안 고친다
     expect(vi.mocked(settingsApi.set).mock.calls.some(([k]) => k === "neko_gift_bias" || k === "neko_gift_history")).toBe(false);
   });
 
-  it("끝말잇기 선물은 첫 낱말을 구조(game_word)로 받아 앱이 보이고 대기로 연다 — 낱말이 아니면 안 연다(0.1.32)", async () => {
+  it("선물 종류에 날씨 쪽지가 없고, 놀이는 그림 맞추기만 — 끝말잇기 첫 낱말 칸도 대기 낱말도 없다(사용자 2026-12-10)", async () => {
     among.mockResolvedValueOnce("game");
     subagent.mockResolvedValueOnce("");
-    completion.mockResolvedValueOnce(report({ learned: [], diary: "d", gift_title: "끝말잇기", gift_body: "같이 하자", game_word: "사과" }));
-    const r = await startWalkBrain({ places: [], here: null }).result;
-    expect(r.offer).toEqual({ game: "wordchain", word: "사과" });
-    expect(r.content).toContain('끝말잇기: "사과" — "과"로 시작하는 낱말로 이어 줘');
-    // 보고 지시엔 예시 낱말이 없다(칸 설명만)
-    expect(JSON.stringify(completion.mock.calls[completion.mock.calls.length - 1])).toContain("game_word");
-    among.mockResolvedValueOnce("game");
-    subagent.mockResolvedValueOnce("");
-    completion.mockResolvedValueOnce(report({ learned: [], diary: "d", gift_title: "끝말잇기", gift_body: "같이 하자", game_word: "apple" }));
-    const bad = await startWalkBrain({ places: [], here: null }).result;
-    expect(bad.offer).toBeUndefined();
-    expect(bad.content).not.toContain("끝말잇기:");
+    completion.mockResolvedValueOnce(report({ learned: [], diary: "d", gift_title: "그림 맞추기", gift_body: "같이 하자", game_word: "사과" }));
+    const r = await startWalkBrain({ places: [], here: { lat: 37.5, lon: 127 } }).result; // 위치를 알아도 날씨는 없다
+    const cands = (among.mock.calls[0] as unknown[])[1] as { key: string; hint: string }[];
+    expect(cands.map((c) => c.key)).not.toContain("weather");
+    expect(cands.find((c) => c.key === "game")?.hint).not.toContain("끝말잇기");
+    expect(r).not.toHaveProperty("offer");
+    expect(r.content).not.toContain("끝말잇기:");
+    expect(r.gift).toMatchObject({ kind: "game", title: "그림 맞추기" });
+    const sent = JSON.stringify(completion.mock.calls[completion.mock.calls.length - 1]);
+    expect(sent).not.toContain("game_word");
+    expect(sent).not.toContain("끝말잇기");
   });
 
   it("주제를 못 고르면(생각하기 실패) 지금처럼 하위 에이전트가 스스로 고른다", async () => {
@@ -378,7 +377,7 @@ describe("산책 머리", () => {
     expect(JSON.stringify(r.record)).not.toMatch(/조사:|배가|심심|이 대화에서만/);
   });
 
-  it("주운 것 이름이 예전 선물과 같은 종류면 겹친 이름을 재료로 붙여 보고를 한 번 더 받는다 — 또 겹치면 선물 없이 일지만", async () => {
+  it("주운 것 이름이 예전 선물과 같은 종류면 겹친 이름을 재료로 붙여 보고를 한 번 더 받는다 — 또 겹치면 겹치지 않는 주운 것을 대신", async () => {
     useNekoGifts.setState({ gifts: [{ id: "old", at: "2026-11-30T00:00:00Z", title: "초코 도넛", body: "", shape: null } as never], loaded: true });
     const rnd = vi.spyOn(Math, "random").mockReturnValue(0); // 무게 첫 칸 = 주운 것
     try {
@@ -395,9 +394,11 @@ describe("산책 머리", () => {
       completion.mockResolvedValueOnce(report({ learned: [], diary: "도넛 주웠어", gift_title: "도넛", gift_body: "" }));
       completion.mockResolvedValueOnce(report({ learned: [], diary: "또 도넛", gift_title: "초코도넛", gift_body: "" }));
       const again = await startWalkBrain({ places: [], here: null }).result;
-      expect(again.gift).toBeNull();
-      expect(again.content).toBe("또 도넛");
-      expect(completion).toHaveBeenCalledTimes(2); // 겹친 선물은 그리지 않는다
+      expect(again.gift).toMatchObject({ kind: "trinket", body: POCKET_BODY });
+      expect(again.gift.title).not.toMatch(/도넛|솔방울/); // 예전 것과 안 겹친다
+      expect(again.content).toBe(`또 도넛\n\n**선물: ${again.gift.title}**\n${POCKET_BODY}`);
+      // 겹친 선물은 그리지 않고, 대신 가져간 것을 그린다
+      expect(JSON.stringify(completion.mock.calls.slice(2))).not.toContain("초코도넛");
     } finally {
       rnd.mockRestore();
       subagent.mockReset();
@@ -427,11 +428,24 @@ describe("산책 머리", () => {
     expect(r.gift?.shape?.parts[0]).toMatchObject({ t: "poly", round: 0 });
   });
 
-  it("조사가 매달려 있어도 abort 하면 바로 돌아온다", async () => {
+  it("조사가 매달려 있어도 abort 하면 바로 돌아온다 — 빈손으로는 안 온다(주운 것을 대신)", async () => {
     subagent.mockImplementation(() => new Promise(() => {}));
     const brain = startWalkBrain({ places: [], here: null });
     brain.abort();
-    await expect(brain.result).resolves.toMatchObject({ content: "산책 다녀왔어.", gift: null });
+    const r = await brain.result;
+    expect(r.gift).toMatchObject({ kind: "trinket", body: POCKET_BODY });
+    expect(r.content).toBe(`산책 다녀왔어.\n\n**선물: ${r.gift.title}**\n${POCKET_BODY}`);
+    expect(r.record.ref).toBeTruthy(); // 선물함에 들어간다
+  });
+
+  it("그림 선물을 못 그렸으면 주운 것을 대신", async () => {
+    useSettingsStore.setState({ imageGen: { ...useSettingsStore.getState().imageGen, provider: "openai" } as never });
+    among.mockResolvedValueOnce("drawing");
+    subagent.mockResolvedValueOnce("");
+    completion.mockResolvedValueOnce(report({ learned: [], diary: "그림 그리려 했어", gift_title: "노을", gift_body: "b", drawing_prompt: "sunset" }));
+    const r = await startWalkBrain({ places: [], here: null }).result; // 그림 도구가 그림을 안 줬다(가짜 도구)
+    expect(r.gift).toMatchObject({ kind: "trinket", body: POCKET_BODY });
+    expect(r.content.startsWith("그림 그리려 했어\n\n**선물: ")).toBe(true);
   });
 });
 
@@ -547,7 +561,7 @@ describe("공부 산책 — 만든 프로그램(docs/neko-program-gift.md)", () 
     expect(h.recent).toEqual(["link"]);
   });
 
-  it("서둘러 돌아오면(만드는 중) 기다리지 않는다 — 선물 없이 일지만, 무게·기록도 안 쓴다(다음에 다시 기회)", async () => {
+  it("서둘러 돌아오면(만드는 중) 기다리지 않는다 — 주운 것을 대신 가져오고, 기록은 안 쓴다(다음에 다시 기회)", async () => {
     among.mockResolvedValueOnce("program");
     reading();
     let started!: () => void;
@@ -557,8 +571,8 @@ describe("공부 산책 — 만든 프로그램(docs/neko-program-gift.md)", () 
     await begun;
     brain.abort();
     const r = await brain.result;
-    expect(r.gift).toBeNull();
-    expect(completion).not.toHaveBeenCalled();
+    expect(r.gift).toMatchObject({ kind: "trinket", body: POCKET_BODY });
+    expect(JSON.stringify(completion.mock.calls)).not.toContain("walk_report"); // 보고는 기다리지 않는다(대신 가져간 것을 그리기만)
     expect(await history()).toBeNull();
   });
 
@@ -570,7 +584,7 @@ describe("공부 산책 — 만든 프로그램(docs/neko-program-gift.md)", () 
     completion.mockResolvedValue({ text: "", reasoning: "", toolCalls: [] }); // 그림(실패해도 된다)
     let r = await startWalkBrain({ places: [], here: null }).result;
     expect(among).toHaveBeenCalledTimes(1);
-    expect(subagent.mock.calls[0][2]).toEqual(["web.search", "weather.get"]);
+    expect(subagent.mock.calls[0][2]).toEqual(["web.search"]);
     expect(r.gift?.kind).toBe("trinket");
     completion.mockReset();
     among.mockReset();
@@ -592,5 +606,34 @@ describe("공부 산책 — 만든 프로그램(docs/neko-program-gift.md)", () 
     claude.on = true;
     vi.stubGlobal("OffscreenCanvas", undefined);
     expect(programReady(0)).toBe(false);
+  });
+});
+
+describe("산책은 늘 무언가를 가져온다(사용자 2026-12-10)", () => {
+  it("대신 가져갈 주운 것: 이 철 것부터, 예전 것과 안 겹치는 첫 것 — 다 겹치면 그래도 하나", () => {
+    const first = () => 0; // 섞지 않은 차례
+    expect(pickPocket([], 11, first)).toBe("빨간 열매"); // 12월 = 겨울
+    expect(pickPocket([], 3, first)).toBe("벚꽃 꽃잎"); // 4월 = 봄
+    expect(pickPocket([], 6, first)).toBe("매미 허물");
+    expect(pickPocket([], 9, first)).toBe("솔방울");
+    // 겹치면 다음 것, 철 것이 다 겹치면 언제나 있는 것으로
+    expect(pickPocket(["빨간 열매"], 0, first)).toBe("털실 조각");
+    expect(pickPocket(["빨간 열매", "털실 조각", "눈사람 단추", "작은 방울"], 0, first)).toBe("반짝이는 병뚜껑");
+    const all = ["빨간 열매", "털실 조각", "눈사람 단추", "작은 방울", "반짝이는 병뚜껑", "매끈한 조약돌", "작은 깃털", "유리구슬", "리본 끈", "동전 한 닢"];
+    expect(pickPocket(all, 0, first)).toBe("빨간 열매");
+  });
+
+  it("네코가 고른 선물이 안 되는 때만 대신 가져온다", () => {
+    const rep = { learned: [], diary: "", gift_title: "t", gift_body: "", gift_url: "", gift_place: "", drawing_prompt: "", next_wonder: "", back: "" };
+    expect(needsPocket({ kind: "trinket", report: rep })).toBe(false);
+    expect(needsPocket({ kind: "trinket" })).toBe(true); // 보고 전에 돌아옴·모델 실패
+    expect(needsPocket({ kind: "trinket", report: rep, repeated: true })).toBe(true);
+    expect(needsPocket({ kind: "furniture", report: { ...rep, gift_title: "" } })).toBe(true);
+    expect(needsPocket({ kind: "furniture", report: rep })).toBe(false);
+    expect(needsPocket({ kind: "drawing", report: rep })).toBe(true);
+    expect(needsPocket({ kind: "drawing", report: rep, file: "a.png" })).toBe(false);
+    expect(needsPocket({ kind: "program" })).toBe(true);
+    expect(needsPocket({ kind: "program", program: {} as never })).toBe(false); // 확인을 통과했으면 보고 없이도
+    expect(needsPocket({ kind: "link", report: rep })).toBe(false);
   });
 });

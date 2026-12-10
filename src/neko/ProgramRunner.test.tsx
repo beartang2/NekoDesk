@@ -268,7 +268,7 @@ describe("산책 일지의 열기 링크(맥만)", () => {
     expect(parseMeta(serializeMeta({ program: "p1" }))).toMatchObject({ program: "p1" });
     const app = readFileSync("src/App.tsx", "utf8") as string;
     expect(app).toContain("const program = report.program?.id;");
-    expect(app).toContain("serializeMeta({ prompt, offer, program, byApp: WALK_LOG })");
+    expect(app).toContain("serializeMeta({ prompt, program, byApp: WALK_LOG })");
     expect(app).toContain('program: typeof meta.program === "string" ? meta.program : undefined,');
     expect(app).toContain("href === PROGRAM_HREF ? <ProgramLink>{children}</ProgramLink>");
     expect(app).toContain("<ProgramLinkId.Provider value={m.program}>");
