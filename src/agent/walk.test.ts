@@ -48,7 +48,8 @@ vi.mock("../api/tauri", () => ({
 import { memoryApi } from "../api/tauri";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useNekoGifts } from "../neko/gifts";
-import { needsPocket, pickPocket, POCKET_BODY, programReady, startWalkBrain } from "./walk";
+import { timeZone } from "../lib/time";
+import { choosePocket, needsPocket, pickPocket, POCKET_BODY, POCKET_WAIT_MS, programReady, startWalkBrain } from "./walk";
 const report = (params: Record<string, unknown>) => ({
   text: "", reasoning: "", toolCalls: [{ id: "r", name: "walk_report", params }],
 });
@@ -621,6 +622,82 @@ describe("산책은 늘 무언가를 가져온다(사용자 2026-12-10)", () => 
     expect(pickPocket(["빨간 열매", "털실 조각", "눈사람 단추", "작은 방울"], 0, first)).toBe("반짝이는 병뚜껑");
     const all = ["빨간 열매", "털실 조각", "눈사람 단추", "작은 방울", "반짝이는 병뚜껑", "매끈한 조약돌", "작은 깃털", "유리구슬", "리본 끈", "동전 한 닢"];
     expect(pickPocket(all, 0, first)).toBe("빨간 열매");
+  });
+
+  // 대신 가져갈 주운 것 이름은 네코가 고른다(사용자 2026-12-10) — 짧은 호출 한 번. 안 되면 그때만 목록(POCKET)
+  const POCKET_NAMES = ["벚꽃 꽃잎", "민들레 홀씨", "네잎클로버", "개나리 가지", "매미 허물", "강아지풀", "소라 껍데기", "나팔꽃 씨앗", "솔방울", "빨간 단풍잎", "밤 한 톨", "억새 이삭",
+    "빨간 열매", "털실 조각", "눈사람 단추", "작은 방울", "반짝이는 병뚜껑", "매끈한 조약돌", "작은 깃털", "유리구슬", "리본 끈", "동전 한 닢"];
+  const picks = (params: Record<string, unknown> | null) => completion.mockImplementation(async (_m: unknown, o?: { tools?: { function: { name: string } }[] }) =>
+    o?.tools?.[0]?.function.name === "pocket_pick" && params ? { text: "", reasoning: "", toolCalls: [{ id: "p", name: "pocket_pick", params }] } : { text: "", reasoning: "", toolCalls: [] });
+  const pocketCall = () => completion.mock.calls.find((c) => (c[1] as { tools?: { function: { name: string } }[] })?.tools?.[0]?.function.name === "pocket_pick");
+  const hurried = async (places: Parameters<typeof startWalkBrain>[0]["places"] = []) => {
+    subagent.mockImplementation(() => new Promise(() => {})); // 조사 중에 사용자가 말을 걸었다
+    const brain = startWalkBrain({ places, here: null });
+    brain.abort();
+    return brain.result;
+  };
+  afterEach(() => subagent.mockReset());
+
+  it("서둘러 돌아와도 네코가 고른 이름과 한 줄을 가져온다 — 재료는 지나온 곳·오늘·예전 이름만(예시 물건 없이), 이름은 기록에 남고 그려서 선물함에", async () => {
+    const { settingsApi } = await import("../api/tauri");
+    vi.mocked(settingsApi.set).mockClear();
+    useNekoGifts.setState({ gifts: [{ id: "old", at: "2026-11-30T00:00:00Z", title: "초코 도넛", body: "", shape: null } as never], loaded: true });
+    picks({ gift_title: "녹슨 열쇠고리", gift_body: "공원 벤치 밑에 떨어져 있었어.\n둘째 줄" });
+    const r = await hurried([{ name: "은행나무 길", category: "MKPOICategoryPark", lat: 0, lon: 0 }]);
+    expect(r.gift).toMatchObject({ kind: "trinket", title: "녹슨 열쇠고리", body: "공원 벤치 밑에 떨어져 있었어." });
+    expect(r.content).toBe("산책 다녀왔어.\n\n**선물: 녹슨 열쇠고리**\n공원 벤치 밑에 떨어져 있었어.");
+    const [msgs, params, , signal] = pocketCall()!;
+    const sent = JSON.stringify(msgs);
+    expect(sent).toContain("지나온 곳:\\n은행나무 길 (Park)");
+    expect(sent).toContain(`오늘: ${new Date().toLocaleDateString("en-CA", { timeZone: timeZone() })}`);
+    expect(sent).toContain("예전에 가져온 것(겹치지 않게):\\n초코 도넛");
+    expect(POCKET_NAMES.filter((n) => sent.includes(n))).toEqual([]); // 목록 이름을 보기로 주지 않는다
+    expect(params).toMatchObject({ thinking: false, timeoutMs: POCKET_WAIT_MS });
+    expect(signal).toBeUndefined(); // 끊긴 산책 signal 을 안 넘긴다
+    expect(vi.mocked(settingsApi.set).mock.calls.some(([k, v]) => k === "neko_made_titles" && String(v).includes("녹슨 열쇠고리"))).toBe(true);
+    await vi.waitFor(() => expect(useNekoGifts.getState().gifts.some((x) => x.title === "녹슨 열쇠고리")).toBe(true));
+  });
+
+  it("네코가 예전 것과 겹치는 이름을 내면 목록에서 — 한 줄이 없으면 기본 글", async () => {
+    useNekoGifts.setState({ gifts: [{ id: "old", at: "2026-11-30T00:00:00Z", title: "초코 도넛", body: "", shape: null } as never], loaded: true });
+    picks({ gift_title: "딸기도넛", gift_body: "달아" });
+    let r = await hurried();
+    expect(r.gift.body).toBe(POCKET_BODY);
+    expect(POCKET_NAMES).toContain(r.gift.title);
+    completion.mockReset();
+    picks({ gift_title: "솔잎 한 줌", gift_body: "" });
+    r = await hurried();
+    expect(r.gift).toMatchObject({ title: "솔잎 한 줌", body: POCKET_BODY });
+  });
+
+  it("답이 없거나 툴로 안 답했거나 이름이 이상하면 목록에서", async () => {
+    for (const bad of [null, { gift_title: "", gift_body: "b" }, { gift_title: "두\n줄", gift_body: "b" }, { gift_title: "가".repeat(31), gift_body: "b" }]) {
+      completion.mockReset();
+      picks(bad);
+      const r = await hurried();
+      expect(r.gift.body).toBe(POCKET_BODY);
+      expect(POCKET_NAMES).toContain(r.gift.title);
+    }
+    completion.mockReset();
+    completion.mockRejectedValue(new Error("LLM error 529"));
+    const r = await hurried();
+    expect(POCKET_NAMES).toContain(r.gift.title);
+  });
+
+  it(`${POCKET_WAIT_MS / 1000}초 안에 답이 없으면 기다리지 않고 null(목록으로)`, async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      completion.mockImplementation(() => new Promise(() => {}));
+      let done: unknown = "기다리는 중";
+      const p = choosePocket([], []).then((v) => (done = v));
+      await vi.advanceTimersByTimeAsync(POCKET_WAIT_MS - 1);
+      expect(done).toBe("기다리는 중");
+      await vi.advanceTimersByTimeAsync(1);
+      await p;
+      expect(done).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("네코가 고른 선물이 안 되는 때만 대신 가져온다", () => {

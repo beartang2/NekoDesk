@@ -107,6 +107,7 @@ const GIFTS: Record<GiftKind, { label: string; hint: string }> = {
 /**
  * 대신 가져가는 주운 것(사용자 2026-12-10: 산책에서는 무조건 뭔가 가져와야 한다). 네코가 고른 선물이 안 될 때만 쓴다 — 가구를 못 봤다,
  * 주운 것 이름이 다시 골라도 예전 것과 겹쳤다, 그림을 못 그렸다, 공부 산책이 못 만들었다, 보고 전에 서둘러 돌아왔다·모델이 답을 못 했다.
+ * 이름은 네코가 고른다(choosePocket, 사용자 2026-12-10). 이 목록은 그게 안 될 때만(답 없음·겹침·늦음):
  * 철에 맞는 것을 먼저, 예전에 가져온 것(선물함 + 이름 기록)과 겹치지 않는 것을 고른다. 이름이 정해지면 다른 주운 것처럼 그려 선물함에
  */
 const POCKET: Record<"spring" | "summer" | "autumn" | "winter" | "always", string[]> = {
@@ -124,6 +125,55 @@ export function pickPocket(made: string[], month: number, rand: () => number = M
   const shuffle = (xs: string[]) => xs.map((x) => [rand(), x] as const).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
   const pool = [...shuffle(POCKET[season]), ...shuffle(POCKET.always)];
   return pool.find((t) => !clashWith(t, made)) ?? pool[0];
+}
+
+/** 대신 가져갈 주운 것을 고를 때 기다리는 한도. 넘으면 목록(POCKET)에서 — 서둘러 돌아올 땐 돌아오는 길에 고르니 귀가가 거의 안 늦는다 */
+export const POCKET_WAIT_MS = 8_000;
+const POCKET_TITLE_MAX = 30;
+const POCKET_BODY_MAX = 120;
+
+/**
+ * 대신 가져갈 주운 것을 네코가 고른다(사용자 2026-12-10: 이름은 네코가) — 짧은 호출 한 번, 생각 없이. 재료는 이번 산책에 이미 있는 것만:
+ * 지나온 곳, 오늘 날짜(철), 예전에 가져온 이름(겹치지 않게). 예시 물건·문장은 없다. 어느 모델이든 같다(Claude·로컬) — 답이 없다·툴로
+ * 안 답했다·이름이 이상하다(비었다·여러 줄·너무 길다)·예전 것과 겹친다·POCKET_WAIT_MS 를 넘는다면 null(부르는 쪽이 목록에서).
+ * signal 을 안 받는다 — 서둘러 돌아올 때(산책 signal 이 끊긴 뒤) 부른다
+ */
+export async function choosePocket(places: MapPlace[], made: string[]): Promise<{ title: string; body: string } | null> {
+  const name = josa(nekoNameOf(useSettingsStore.getState()), "이야/야");
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: timeZone() });
+  // 이름·글 칸은 산책 보고 툴의 것을 그대로(설명 글을 새로 늘리지 않는다)
+  const props = (REPORT_TOOL as unknown as { function: { parameters: { properties: Record<string, unknown> } } }).function.parameters.properties;
+  const tool = {
+    type: "function",
+    function: {
+      name: "pocket_pick",
+      description: GIFTS.trinket.hint,
+      parameters: { type: "object", properties: { gift_title: props.gift_title, gift_body: props.gift_body }, required: ["gift_title", "gift_body"] },
+    },
+  } as OpenAiToolSchema;
+  const call = fetchCompletionMessage(
+    [
+      { role: "system", content: [`너는 산책에서 막 돌아온 고양이 ${name}. pocket_pick 툴로 답해.`, section("네 성격과 말투", nekoPersona())].filter(Boolean).join("\n\n") },
+      {
+        role: "user",
+        content: [
+          `가져온 선물: ${GIFTS.trinket.label} — ${GIFTS.trinket.hint}`,
+          section("지나온 곳", places.slice(0, 5).map(placeLine).join("\n")),
+          `오늘: ${today}`,
+          section("예전에 가져온 것(겹치지 않게)", made.join(", ")),
+        ].filter(Boolean).join("\n\n"),
+      },
+    ],
+    { tools: [tool], max_tokens: 300, thinking: false, timeoutMs: POCKET_WAIT_MS, kind: "walk-pocket" }
+  ).catch(() => null);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((r) => { timer = setTimeout(() => r(null), POCKET_WAIT_MS); });
+  const turn = await Promise.race([call, late]).finally(() => clearTimeout(timer));
+  const p = turn?.toolCalls.find((c) => c.name === "pocket_pick")?.params;
+  const title = str(p?.gift_title);
+  if (!title || title.includes("\n") || title.length > POCKET_TITLE_MAX || clashWith(title, made)) return null;
+  const body = str(p?.gift_body).split("\n")[0].trim();
+  return { title, body: body && body.length <= POCKET_BODY_MAX ? body : POCKET_BODY };
 }
 
 /** 네코가 고른 선물이 안 되는가(그럼 주운 것을 대신 — POCKET) */
@@ -258,6 +308,7 @@ interface Gathered {
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const placeLine = (p: MapPlace) => `${p.name} (${p.category.replace(/^MKPOICategory/, "")})`;
 function section(title: string, body: string): string {
   return body ? `${title}:\n${body}` : "";
 }
@@ -313,12 +364,13 @@ export function startWalkBrain(ctx: WalkCtx): WalkBrain {
   const aborted = new Promise<void>((r) => ctrl.signal.addEventListener("abort", () => r(), { once: true }));
   return {
     result: Promise.race([done, aborted]).then(async () => {
-      // 산책은 늘 무언가를 가져온다: 네코가 고른 게 안 되면 주운 것 하나(예전 것과 안 겹치게 — 이름 기록에도 남긴다)
+      // 산책은 늘 무언가를 가져온다: 네코가 고른 게 안 되면 주운 것 하나 — 이름은 네코가 고르고, 안 되면 목록에서(예전 것과 안 겹치게 —
+      // 이름 기록에도 남긴다)
       if (needsPocket(g)) {
         const made = await madeTitles().catch((): string[] => []);
-        const title = pickPocket(made, new Date().getMonth(), ctx.rand);
-        Object.assign(g, { kind: "trinket", pocket: { title, body: POCKET_BODY }, id: crypto.randomUUID(), place: undefined, url: undefined, file: undefined, drawing: undefined, drawn: undefined });
-        void rememberMade(title).catch(() => {});
+        const pocket = (await choosePocket(ctx.places, made).catch(() => null)) ?? { title: pickPocket(made, new Date().getMonth(), ctx.rand), body: POCKET_BODY };
+        Object.assign(g, { kind: "trinket", pocket, id: crypto.randomUUID(), place: undefined, url: undefined, file: undefined, drawing: undefined, drawn: undefined });
+        void rememberMade(pocket.title).catch(() => {});
       }
       const report = compose(g);
       // 그림으로 그릴 물건이면 선물함에 넣는다(설계 docs/neko-gifts.md §3). 그림이 아직이면 다 그려진 뒤에. 대신 가져간 것은 지금 그린다
@@ -466,7 +518,6 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
     g.kind = picked;
   }
   const objectGift = () => g.kind === "trinket" || g.kind === "place";
-  const placeLine = (p: MapPlace) => `${p.name} (${p.category.replace(/^MKPOICategory/, "")})`;
   try {
     // 지나온 곳은 다 준다 — 어디서 무엇을 가져올지는 네코가 정한다(코드가 하나를 집어 주지 않는다)
     const walked = ctx.places.slice(0, 5).map(placeLine).join("\n");
