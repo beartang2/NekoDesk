@@ -31,10 +31,13 @@ pub const WALK_PREFIX: &str = "walk:";
 pub const KNOW_PREFIX: &str = "know:";
 /// 네코 일기(docs/neko-day-close.md): 하루 한 쪽 = 맞추는 설정 키 하나(`diary:YYYY-MM-DD`)
 pub const DIARY_PREFIX: &str = "diary:";
+/// 실험 탭의 HTML 실험 본문(docs/neko-chat-files.md §2.2): 실험 하나 = 맞추는 설정 키 하나(`proghtml:<선물 id>`). 선물 배열(neko_gifts)엔
+/// 칸만 두고 본문은 여기 — 배열을 고칠 때마다 큰 본문을 다시 쓰지 않게, 동기화도 한 건씩
+pub const PROG_HTML_PREFIX: &str = "proghtml:";
 
-/// 맞추는 설정 키인가(목록 + 산책 기록·지식 노트·일기 접두). 받을 때(crate::sync::apply)와 화면의 접두 읽기가 쓴다
+/// 맞추는 설정 키인가(목록 + 산책 기록·지식 노트·일기·HTML 실험 본문 접두). 받을 때(crate::sync::apply)와 화면의 접두 읽기가 쓴다
 pub fn is_synced_setting(key: &str) -> bool {
-    SYNCED_SETTINGS.contains(&key) || key.starts_with(WALK_PREFIX) || key.starts_with(KNOW_PREFIX) || key.starts_with(DIARY_PREFIX)
+    SYNCED_SETTINGS.contains(&key) || [WALK_PREFIX, KNOW_PREFIX, DIARY_PREFIX, PROG_HTML_PREFIX].iter().any(|p| key.starts_with(p))
 }
 
 /// 트리거용 같은 목록(SQL 글). concat! 은 상수를 못 받아 따로 적고, 테스트가 둘이 같은지 본다.
@@ -441,6 +444,13 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         "DROP TRIGGER IF EXISTS sync_setting_ins; DROP TRIGGER IF EXISTS sync_setting_upd; DROP TRIGGER IF EXISTS sync_setting_del;",
         sync_named_triggers!("setting", "settings", "key", concat!("(NEW.key IN ", synced_keys!(), " OR NEW.key LIKE 'walk:%' OR NEW.key LIKE 'know:%' OR NEW.key LIKE 'diary:%')"), "OLD.value IS NOT NEW.value"),
         sync_tombstone!("setting", "settings", "OLD.key", concat!("(OLD.key IN ", synced_keys!(), " OR OLD.key LIKE 'walk:%' OR OLD.key LIKE 'know:%' OR OLD.key LIKE 'diary:%')")),
+    ),
+    // 29 — 실험 탭의 HTML 실험 본문(docs/neko-chat-files.md §2.2): 실험 하나 = 설정 키 하나 `proghtml:<선물 id>` 를 맞춘다(28 꼴 — 한 건씩
+    // 암호문, 본문은 600KB 까지라 한 기록에 든다). 옛 버전은 모르는 키라 받으면 버린다
+    concat!(
+        "DROP TRIGGER IF EXISTS sync_setting_ins; DROP TRIGGER IF EXISTS sync_setting_upd; DROP TRIGGER IF EXISTS sync_setting_del;",
+        sync_named_triggers!("setting", "settings", "key", concat!("(NEW.key IN ", synced_keys!(), " OR NEW.key LIKE 'walk:%' OR NEW.key LIKE 'know:%' OR NEW.key LIKE 'diary:%' OR NEW.key LIKE 'proghtml:%')"), "OLD.value IS NOT NEW.value"),
+        sync_tombstone!("setting", "settings", "OLD.key", concat!("(OLD.key IN ", synced_keys!(), " OR OLD.key LIKE 'walk:%' OR OLD.key LIKE 'know:%' OR OLD.key LIKE 'diary:%' OR OLD.key LIKE 'proghtml:%')")),
     ),
 ];
 

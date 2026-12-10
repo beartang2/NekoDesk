@@ -60,6 +60,8 @@ mod shelf;
 mod sync;
 // 오피스 문서 읽기·고치기(docs/neko-office-docs.md). 맥·폰 같은 코드
 mod office;
+// 네코가 만든 HTML 실험을 격리해 띄우는 주소 체계 nekoexp://(docs/neko-chat-files.md §2.3). 맥·폰 같은 코드
+mod exp_view;
 // 통합 테스트(tests/mcp_stdio.rs)가 실제 프로세스를 띄워 확인하므로 공개한다.
 #[cfg(desktop)]
 pub mod mcp;
@@ -1059,6 +1061,21 @@ mod commands {
         Ok(())
     }
 
+    /// 네코가 만든 HTML 실험 본문을 맡기고 표를 받는다 — 화면이 `nekoexp://localhost/<표>` 를 sandbox 틀로 띄운다(exp_view)
+    #[tauri::command(async)]
+    pub fn exp_stage(html: String) -> Result<String, AppError> {
+        crate::exp_view::stage(html)
+    }
+
+    /// 실험 탭의 HTML 실험 본문(`proghtml:<선물 id>`)을 지운다 — 그 접두의 키만(선물을 버릴 때)
+    #[tauri::command(async)]
+    pub fn prog_html_remove(db: State<'_, DbState>, id: String) -> Result<(), AppError> {
+        let conn = db.0.lock()?;
+        crate::db::settings::delete(&conn, &format!("{}{id}", crate::db::PROG_HTML_PREFIX))?;
+        crate::sync::run::kick();
+        Ok(())
+    }
+
     /// 산책 기록(`walk:<id>`)을 한 번에 읽는다 — 그 접두만 받는다(다른 설정을 접두로 훑지 못하게)
     #[tauri::command(async)]
     pub fn walk_log_list(db: State<'_, DbState>) -> Result<Vec<String>, AppError> {
@@ -1627,6 +1644,8 @@ mod commands {
             "neko-gifts" => ("선물함", 600.0, 640.0, 380.0, 360.0),
             // 네코가 만든 프로그램 실행 창(neko/programWindow.ts). 제목은 창이 프로그램 이름으로 바꾼다
             "neko-program" => ("실험", 720.0, 640.0, 360.0, 320.0),
+            // 네코가 만든 HTML 실험 보기 창(neko/ExpWindow.tsx). 틀 속 실험이 멈춰도(무한 반복) 메인 창은 안 멈추게 따로 띄운다
+            "neko-exp" => ("실험", 720.0, 640.0, 360.0, 320.0),
             // 가계부 창(components/Ledger.tsx, docs/neko-ledger.md §7)
             "neko-ledger" => ("가계부", 520.0, 720.0, 380.0, 480.0),
             _ => return Err(format!("모르는 창: {kind}").into()),
@@ -2411,7 +2430,11 @@ pub fn run() {
     // 작게 떴다가 window_boot_done 에서 본 크기로 커지고, 빠른 질문 창은 늘 가운데다.
     // 지난 크기(어쩌다 줄여 둔 889×593)를 되살리면 켤 때마다 작게 떴다.
     let builder = tauri::Builder::default()
-        .plugin(tauri_plugin_notification::init());
+        .plugin(tauri_plugin_notification::init())
+        // 네코가 만든 HTML 실험: 앱과 다른 출처에서 제 CSP 와 함께(exp_view). 화면은 sandbox 틀로만 띄운다
+        .register_uri_scheme_protocol(exp_view::SCHEME, |_ctx, req| exp_view::respond(&req))
+        // 웹뷰 이동 문지기: 맨 위 문서·틀 모두 앱 안 주소만(실험 틀이 바깥으로 옮겨 가지 못하게 — exp_view::nav_allowed)
+        .plugin(exp_view::nav_guard());
     // 자동 업데이트와, 보관함에서 파일을 끌어내 다른 앱에 놓기(macOS 드래그 세션)는 데스크탑만.
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build()).plugin(tauri_plugin_drag::init());
@@ -2611,6 +2634,8 @@ pub fn run() {
             commands::settings_set,
             commands::settings_get,
             commands::walk_log_list,
+            commands::exp_stage,
+            commands::prog_html_remove,
             commands::walk_log_remove,
             commands::knowledge_list,
             commands::knowledge_remove,

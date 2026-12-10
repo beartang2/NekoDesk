@@ -22,8 +22,8 @@ describe("앱 CSP", () => {
     expect(list("img-src").sort()).toEqual(["'self'", "blob:", "data:"]);
   });
 
-  it("틀·워커: 밖의 페이지를 틀에 넣지 않고, 워커는 blob: 만(폰 파이썬의 숨은 틀은 srcdoc 라 frame-src 에 안 걸린다)", () => {
-    expect(list("frame-src")).toEqual(["'none'"]);
+  it("틀·워커: 밖의 페이지를 틀에 넣지 않고(네코가 만든 HTML 실험의 격리 보기 nekoexp: 만 — 틀이 바깥 주소로 옮겨 가지도 못한다, lib/expView), 워커는 blob: 만(폰 파이썬의 숨은 틀은 srcdoc 라 frame-src 에 안 걸린다)", () => {
+    expect(list("frame-src")).toEqual(["nekoexp:"]);
     expect(list("worker-src")).toEqual(["blob:"]);
   });
 

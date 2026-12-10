@@ -90,7 +90,7 @@ export type ToolName =
   | "code.exec"
   /** 문서 만들기·고치기 — Claude 서버 실행 칸(agent/doc-make, Claude 프로필만) */
   | "doc.make"
-  /** 채팅에서 만든 프로그램을 선물함 '실험' 탭에(agent/program-add — 맥·Claude 만) */
+  /** 채팅에서 만든 프로그램을 선물함 '실험' 탭에(agent/program-add — Claude 만. HTML 파일은 맥·폰, 상자 JS 는 맥) */
   | "program.add"
   | "web.search"
   | "web.scrape"

@@ -1,7 +1,7 @@
 import { startDrag } from "@crabnebula/tauri-plugin-drag";
 import { docApi, madeApi } from "../api/tauri";
 import type { DocRef } from "../lib/docs";
-import { IS_PHONE } from "../lib/platform";
+import { openHtml } from "../lib/expView";
 import { openViewer } from "./Viewer";
 
 /**
@@ -28,14 +28,14 @@ export function madeText(data: string): string | null {
 }
 
 /**
- * 네코가 코드로 만든 파일 카드(docs/neko-chat-files.md): 본문을 원래 이름으로 풀어 기기 훑어보기로 연다(맥 qlmanage — 앱 밖 프로세스,
- * 폰 QLPreviewController). 폰의 HTML 은 앱 안 장의 격리 틀로(스크립트·바깥 연결 없음, 앱과 다른 출처 — PhoneViewer HTML_GUARD).
- * 훑어보기를 못 띄우면 글 파일은 지금 뷰어의 글 보기로(글자로만), 아니면 조용히
+ * 네코가 코드로 만든 파일 카드(docs/neko-chat-files.md): HTML 은 격리 보기로(lib/expView — 스크립트는 돌고 바깥 연결·앱 자료·Tauri 통로는
+ * 없다, 맥은 따로 뜨는 창·폰은 앱 안의 장). 그 밖의 파일은 원래 이름으로 풀어 기기 훑어보기로(맥 qlmanage — 앱 밖 프로세스, 폰
+ * QLPreviewController). 훑어보기를 못 띄우면 글 파일은 지금 뷰어의 글 보기로(글자로만), 아니면 조용히
  */
 export async function openMade(name: string, data: string): Promise<void> {
-  if (IS_PHONE && /^data:text\/html[;,]/.test(data)) {
+  if (/^data:text\/html[;,]/.test(data)) {
     const html = madeText(data);
-    if (html !== null) return openViewer({ name, html });
+    if (html !== null) return openHtml(name, html).catch(() => openViewer({ name, text: html }));
   }
   await madeApi.preview(name, data).catch(() => {
     const text = madeText(data);

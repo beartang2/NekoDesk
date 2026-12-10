@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 /** 만든 파일 카드(docs/neko-chat-files.md §1): 답의 첨부로 본문과 같이 저장하고, 모델엔 이름만, 누르면 기기 훑어보기. 백엔드는 흉내 */
-const h = vi.hoisted(() => ({ invoke: vi.fn(async (..._a: unknown[]) => null as unknown) }));
+const h = vi.hoisted(() => ({ invoke: vi.fn(async (cmd: string, ..._a: unknown[]) => (cmd === "exp_stage" ? "tok" : null) as unknown) }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: h.invoke }));
 
 import { buildHistory, buildLlmContent, madeAttachment, serializeAttachments, serializeMeta, type ChatMessage } from "./useAgentLoop";
@@ -37,10 +37,20 @@ describe("저장과 모델", () => {
 
 describe("카드", () => {
   it("문서 카드와 같은 모양, 누르면 원래 이름과 본문으로 기기 훑어보기", () => {
+    const csv = madeAttachment({ name: "data.csv", mime: "text/csv", size: 3, data: "data:text/csv;base64,YSxi", path: "" });
+    render(<Attachments files={[csv]} />);
+    fireEvent.click(screen.getByTitle("data.csv"));
+    expect(h.invoke).toHaveBeenCalledWith("made_preview", { name: "data.csv", data: "data:text/csv;base64,YSxi" });
+  });
+
+  it("HTML 카드는 훑어보기가 아니라 격리 보기 창으로(본문을 맡기고 맥 보기 창 neko-exp — 사용자 결정 2026-12-10)", async () => {
     render(<Attachments files={[page]} />);
     expect(screen.getByText("HTML · 9 B")).toBeTruthy();
     fireEvent.click(screen.getByTitle("page.html"));
-    expect(h.invoke).toHaveBeenCalledWith("made_preview", { name: "page.html", data: HTML });
+    await vi.waitFor(() => expect(h.invoke).toHaveBeenCalledWith("panel_open", { kind: "neko-exp" }));
+    expect(h.invoke).toHaveBeenCalledWith("exp_stage", { html: "<p>hi</p>" });
+    expect(h.invoke).not.toHaveBeenCalledWith("made_preview", expect.anything());
+    expect(JSON.parse(localStorage.getItem("nekodesk_exp_open")!)).toEqual({ token: "tok", name: "page.html" });
   });
 
   it("동기화가 본문을 비웠으면 자리만 — 누를 수 없다", () => {

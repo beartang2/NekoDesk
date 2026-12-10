@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { invoke } from "@tauri-apps/api/core";
 import { giftsApi, settingsApi } from "../api/tauri";
 import { validateShape, type GiftShape } from "./engine/gift-shape";
 import type { NekoDecorSpot, NekoGiftPlay, NekoGiftSize } from "./engine/neko-engine";
@@ -103,8 +104,13 @@ export interface NekoGift {
 /** 프로그램 선물의 칸. 글은 모두 글자로만 보인다(마크다운·HTML 로 그리지 않는다) */
 export interface GiftProgram {
   v: 1;
-  /** 워커에서 도는 JS(화면에 안 보인다) */
+  /** 워커에서 도는 JS(화면에 안 보인다). HTML 실험이면 빈 글 */
   code: string;
+  /**
+   * 채팅에서 만든 HTML 실험(docs/neko-chat-files.md §2.2, 사용자 결정 2026-12-10): 본문은 맞추는 설정 `proghtml:<선물 id>` 에 따로 있고
+   * 격리 보기(lib/expView)로 맥·폰 둘 다 연다. 상자용 JS 실험(code)은 맥에서만 돈다
+   */
+  html?: true;
   /** WebGL 을 쓰나 */
   gl: boolean;
   /** 공부한 주제 한 줄 */
@@ -124,13 +130,21 @@ export interface GiftProgram {
 /** 프로그램 선물 상한 — 물건과 따로 센다. 넘쳐도 지우지 않고, 닿으면 새로 만들지 않는다(§7) */
 export const PROGRAM_MAX = 30;
 export const PROGRAM_LIMIT = { code: 40_000, topic: 60, about: 300, how: 120, study: 1_200, sources: 8, sourceTitle: 120, url: 2_000 } as const;
+/**
+ * HTML 실험 본문 상한(UTF-8 바이트). 맞추는 설정 한 건(암호문 base64)이 서버 한 건 1MB 에 들게 — 채팅 파일 카드(하나 1MB)는 메시지
+ * 동기화에서 700KB 넘으면 본문이 빠지지만, 실험 본문은 빠지지 않고 폰까지 가야 한다
+ */
+export const PROG_HTML_MAX = 600_000;
+/** HTML 실험 본문 키(Rust db::PROG_HTML_PREFIX) */
+export const progHtmlKey = (id: string): string => `proghtml:${id}`;
 
 /** 받은 값(모델·다른 기기·DB) → 프로그램 칸. 코드가 없으면 null. 글은 상한으로 자르고 출처는 http(s) 만 */
 export function parseProgram(v: unknown): GiftProgram | null {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
   const s = (x: unknown, max: number) => (typeof x === "string" ? x.trim().slice(0, max) : "");
-  const code = typeof o.code === "string" ? o.code : "";
-  if (!code.trim() || code.length > PROGRAM_LIMIT.code) return null;
+  const html = o.html === true;
+  const code = !html && typeof o.code === "string" ? o.code : "";
+  if (!html && (!code.trim() || code.length > PROGRAM_LIMIT.code)) return null;
   const sources = (Array.isArray(o.sources) ? o.sources : []).flatMap((x) => {
     const r = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
     const url = s(r.url, PROGRAM_LIMIT.url);
@@ -138,7 +152,7 @@ export function parseProgram(v: unknown): GiftProgram | null {
   }).slice(0, PROGRAM_LIMIT.sources);
   const made = s(o.made, 40);
   return {
-    v: 1, code, gl: o.gl === true,
+    v: 1, code, gl: !html && o.gl === true, ...(html ? { html: true as const } : {}),
     topic: s(o.topic, PROGRAM_LIMIT.topic), about: s(o.about, PROGRAM_LIMIT.about), how: s(o.how, PROGRAM_LIMIT.how), study: s(o.study, PROGRAM_LIMIT.study),
     sources, made: Number.isNaN(Date.parse(made)) ? "" : made,
   };
@@ -347,6 +361,8 @@ export const useNekoGifts = create<GiftStore>((set, get) => ({
     if (placed && !gift.placed) giftFeedback(1);
   },
   remove(id) {
+    // HTML 실험이면 따로 둔 본문도(맞추는 설정 — 지움이 다른 기기로도 간다)
+    if (get().gifts.some((g) => g.id === id && g.program?.html)) quiet(invoke("prog_html_remove", { id }));
     const gifts = get().gifts.filter((g) => g.id !== id);
     if (gifts.length < get().gifts.length) giftFeedback(-1);
     set({ gifts });

@@ -4,6 +4,10 @@
 - 네코가 채팅에서 만든 파일을 채팅 카드로 보여 준다(맥·폰).
 - 만든 프로그램은 네코가 골라 실험 탭에 넣는다.
 
+사용자 결정(2026-12-10, 실험 HTML 카드가 미리보기에서 제대로 안 나오고 실험 탭에 넣는 길이 없었다):
+- HTML 은 맥·폰 둘 다 앱 안에서 격리 실행한다. 스크립트는 돌고, 바깥 연결과 앱 자료·Tauri 호출은 막는다(§2.3).
+- 실험 탭 넣기는 버튼 없이, 폰 네코도 고를 수 있게(§2.2). 넣을지는 모델이 정한다.
+
 ## 0. 한눈에
 
 - 코드 실행(`code.exec`)이 새로 만든 그림 아닌 파일(html·csv·txt·pdf …)은 답 밑에 파일 카드로 붙는다.
@@ -49,41 +53,84 @@
 
 ### 1.4 열기
 
-- **맥:** 본문을 원래 이름으로 임시 폴더에 풀어 기기 훑어보기(`qlmanage`, 명령 `made_preview`)로 연다.
-  - 앱 밖 프로세스가 그린다. 앱 웹뷰·Tauri 호출에 닿지 않는다.
-- **폰:**
-  - HTML 은 앱 안 장(`PhoneViewer`)의 격리 틀로 연다:
-    - `sandbox=""`: 스크립트·폼·팝업·이동이 없고, 앱과 다른 출처다.
-    - 앞에 붙이는 정책(`HTML_GUARD`): `default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:`. 바깥 연결과 바깥 그림이 없다.
-    - 신뢰 경계는 `docs/neko-program-gift.md` §4.4 와 같은 결이다.
-  - 그 밖의 파일은 기기 훑어보기(QLPreviewController)로 연다.
+- **HTML(맥·폰):** 격리 보기(§2.3)로 연다. 맥은 따로 뜨는 보기 창, 폰은 앱 안의 장(`PhoneViewer`).
+  - 처음(f944cde)엔 폰은 `sandbox=""` 틀 + `HTML_GUARD`, 맥은 `qlmanage` 였다. 둘 다 스크립트가 안 돌아 실험이 제대로 안 나왔다(사용자 2026-12-10).
+- **그 밖:** 본문을 원래 이름으로 임시 폴더에 풀어 기기 훑어보기로 연다(맥 `qlmanage` — 명령 `made_preview`, 앱 밖 프로세스, 폰 QLPreviewController).
 - 훑어보기를 못 띄우면 글 종류 파일은 지금 뷰어의 글 보기(글자로만)로 연다.
 
 ## 2. 실험 탭에 넣기 — `program.add`
 
-- 맥이고 Claude 프로필일 때만 보인다. 폰은 실험 탭에서 보기만 한다(§11 의 10·11 그대로).
-- 인자: `title`, `about`, `how`, `code`.
-- `code` 없이 부르면 쓰는 법을 돌려준다(`program.md` 의 코드 모양·`app` 설명). 산책의 공부 원칙·고치기 원칙은 뺀다.
-- 넣는 길:
-  1. 실험 탭이 꽉 찼으면(30개, `PROGRAM_MAX`) 알리고 안 넣는다.
-  2. 산책 실험과 같은 확인 단계(`progBox.checkProgram`, §5.1)로 돌려 본다.
-  3. 오류면 넣지 않고 그 보고(`checkReport`)를 오류로 돌려준다. 대화의 모델이 고쳐 다시 부른다 — 고치기 호출을 따로 두지 않는다.
-  4. 통과하면 산책 실험과 같은 꼴(`GiftProgram`)로 선물함에 넣는다. 공부 글·출처는 빈 칸이다.
-- 단계 칸 이름은 "실험에 넣기", 네코는 상자(`box`) 동작을 한다.
+- Claude 프로필일 때만 보인다(맥·폰). 넣을지는 모델이 정한다 — 빈도·비중·규칙 없음, 버튼 없음.
+- 인자: `title`, `about`, `how`, `file`(이번 대화에서 만든 HTML 파일 이름), 맥만 `code`.
+  - 폰은 설명·칸에서 `code` 를 뺀다(상자는 맥에서만 — §11 의 11 그대로). 폰 설명은 맥보다 짧고, 맥 설명은 그대로다. 시스템 프롬프트·예시 없음.
+- 둘 다 실험 탭이 꽉 찼으면(30개, `PROGRAM_MAX`) 알리고 안 넣는다.
+
+### 2.1 상자 JS(`code`, 맥)
+
+- `code` 도 `file` 도 없이 부르면 쓰는 법을 돌려준다(`program.md` 의 코드 모양·`app` 설명). 산책의 공부 원칙·고치기 원칙은 뺀다.
+- 산책 실험과 같은 확인 단계(`progBox.checkProgram`, §5.1)로 돌려 본다. 오류면 넣지 않고 그 보고(`checkReport`)를 오류로 돌려준다 — 대화의 모델이 고쳐 다시 부른다.
+- 통과하면 산책 실험과 같은 꼴(`GiftProgram`)로 넣는다. 공부 글·출처는 빈 칸이다.
+
+### 2.2 HTML 실험(`file`, 맥·폰)
+
+- 이 도구를 부른 대화(답을 쓰는 중인 대화, 아니면 열린 대화)에서 그 이름의 HTML 파일을 최근 것부터 찾는다: 이번 답의 단계(`madeFiles`), 지난 답의 파일 카드(첨부의 `data`).
+- 못 찾으면, 동기화로 본문이 빠졌으면(만든 기기에서 넣어야 한다), 600KB(`PROG_HTML_MAX`, UTF-8)를 넘으면 넣지 않고 까닭을 돌려준다.
+- 본문은 맞추는 설정 `proghtml:<선물 id>` 에 따로 둔다(먼저 쓴다), 선물 칸은 `program: { html: true, code: "" … }`.
+  - 선물 배열(`neko_gifts`)은 고칠 때마다 통째로 다시 쓰여, 큰 본문을 거기 두지 않는다. 동기화도 한 건씩(마이그레이션 29 — 산책 기록·지식 노트·일기와 같은 접두 방식).
+  - 크기: 맞추는 설정 한 건(암호문 base64)이 서버 한 건 1MB 에 들게 600KB. 채팅 카드(하나 1MB)는 메시지 동기화에서 700KB 넘으면 본문이 빠지지만, 실험 본문은 빠지지 않고 폰까지 간다.
+  - 버리면 본문 키도 지운다(`prog_html_remove` — 그 접두의 키만, 지움도 동기화된다).
+- 실험 탭에서 누르면 맥·폰 둘 다 실행(격리 보기)과 조작 글이 있다. 본문이 아직 이 기기에 안 왔으면 그 말 한 줄을 글 보기로.
+- 옛 버전은 `html` 칸을 모르고 코드가 비어 이 선물을 보통 물건(기본 모양)으로 읽는다 — 맥·폰을 같이 올린다.
+
+### 2.3 격리 보기(`nekoexp://`, 맥·폰 같은 방식)
+
+- 화면이 본문을 Rust 에 맡기면(`exp_stage`, 1MB 까지, 메모리에 최근 6개) 표를 받고, `nekoexp://localhost/<표>` 를 `sandbox="allow-scripts"` 틀(`ExpFrame`)로 띄운다(`src/lib/expView.ts`, `src-tauri/src/exp_view.rs`).
+- 다른 출처라 앱 CSP(`script-src 'self'`)가 물려 내려가지 않는다 — `srcdoc`·`blob:`·`data:` 틀은 물려받아 인라인 스크립트가 안 돌았다(`docs/neko-program-gift.md` §4.1).
+- 그 문서의 CSP(응답 머리): `default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: data:; style-src 'unsafe-inline' data:; img-src data: blob:; media-src data: blob:; font-src data:; worker-src blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; sandbox allow-scripts`. 바깥 연결·바깥 스크립트·바깥 그림·폼·틀 안 틀이 없다.
+- 틀: `allow-same-origin`·팝업·폼·위 창 이동 없음, 권한(`allow`) 없음, `referrerpolicy=no-referrer`. 출처가 비어(opaque) 앱 저장소·쿠키에 못 닿는다.
+- 앱 CSP 의 `frame-src` 는 `'none'` → `nekoexp:` — 이 출처만 틀에 든다.
+- 이동 문지기: 틀이 스스로 바깥 주소로 옮겨 가는 것(`location.href = …`)은 frame-src 로 안 막혔다(실기 — example.com 이 틀에 떴다). 웹뷰의 이동 판정은 맨 위 문서·틀 모두 앱에 묻는다(wry `decidePolicyForNavigationAction`). 앱 플러그인 `nav-guard`(`exp_view::nav_allowed`)가 모든 웹뷰에서 바깥 http(s) 이동을 거절한다 — 그 밖의 체계(tauri:·nekoexp:·about:srcdoc·data:·blob:)와 Windows·Android 앱 출처(tauri.localhost), 개발 서버(개발 빌드의 localhost)만. 앱은 바깥 주소로 옮겨 가는 일이 없다(링크는 `open_external_url` 로 기본 브라우저). 막으면 로그(target nav)에 체계만 남긴다.
+- Tauri 호출 통로: Tauri 는 사용자 주소 체계를 앱 출처(local)로 치지만, 호출 열쇠(`__TAURI_INVOKE_KEY__`)와 `__TAURI_INTERNALS__` 는 맨 위 문서에만 심는다(tauri 2.11 의 초기화 스크립트가 모두 main frame only). 틀 속 문서는 열쇠가 없어 `webkit.messageHandlers.ipc` 로 보내도 버려진다. 그래서 이 문서를 창의 맨 위 문서로는 절대 띄우지 않는다(그러면 열쇠가 심긴다) — 늘 앱 화면 안의 틀로만.
+- 멈춤: WKWebView 는 다른 출처 틀도 앱 화면과 같은 웹 프로세스·스레드에서 돌린다(사이트 격리가 기본이 아니다). 그래서
+  - **맥:** 따로 뜨는 보기 창 `neko-exp`(`ExpWindow` — 창 하나에 틀 하나, 실험 이름이 제목)에서 연다. 무한 반복이면 그 창만 멈추고, 닫으면 끝난다. 새 창은 localStorage, 떠 있는 창은 `exp-open` 알림으로 받는다(실행 창 `neko-program` 과 같은 길, 권한은 `capabilities/program.json`).
+  - **폰:** 창이 하나라 앱 안의 장(`PhoneViewer`)에서 연다. 무한 반복 HTML 이면 앱 화면이 멈출 수 있다 — 고를 길은 §4.
+
+### 2.4 맥 실기(개발 앱, 2026-12-10, 사용자와 — 앱을 켜면 점검 HTML 을 보기 창에 띄우는 임시 줄로, 커밋 안 함)
+
+| 점검 | 결과 |
+|---|---|
+| 스크립트·캔버스 | 돈다 |
+| 틀의 `__TAURI_INTERNALS__`·`__TAURI__` | undefined |
+| 출처 | null(opaque) |
+| 부모 창 읽기·localStorage | 막힘(SecurityError) |
+| 쿠키 | 막힘 |
+| `webkit.messageHandlers.ipc` 로 보낸 호출 | 앱이 거절("missing field `__TAURI_INVOKE_KEY__`") |
+| 바깥 그림·`fetch https`·`ipc://` fetch | 막힘 |
+| 바깥 주소로 옮겨 가기 | 처음엔 옮겨 갔다 → 문지기를 넣고 막힘(로그 "바깥 주소로 옮겨 가려 해서 막았다") |
+| 새 창(`window.open`) | 막힘 |
+| 무한 반복 | 보기 창만 멈추고 메인 창은 그대로, 보기 창은 닫힌다 |
 
 ## 3. 시험
 
 - **Rust:** `collects_made_non_image_files` — 이번 것만, 숨은 파일·그림·그린 코드는 빼고, 상한을 넘으면 본문 없이 경로.
+- **Rust:** `exp_view::serves_staged_pages_with_their_own_locked_down_csp` — 맡긴 본문, CSP 머리(스크립트 됨·바깥 연결·폼·틀 없음·sandbox, 'self'·http(s)·allow-same-origin 없음), 모르는 표·밀려난 표, 큰 본문. `exp_view::the_gatekeeper_only_lets_in_app_addresses_through` — 앱 안 주소만, 바깥 http(s)·배포판의 localhost 는 막힘.
 - **루프:** `src/agent/madeFiles.test.ts` — 본문은 step 에만, 결과·요약엔 이름. 도구 설명에 출력 폴더가 없고 전보다 길지 않다.
 - **저장·카드:** `src/hooks/madeFiles.test.tsx`
   - 저장 예산, meta 에 본문 없음, 모델엔 이름 한 줄.
-  - 카드를 누르면 훑어보기, 본문이 비면 자리만.
+  - 카드를 누르면 훑어보기(HTML 은 격리 보기 창), 본문이 비면 자리만.
   - 폰 워커 목록 검사.
-- **폰:** `src/components/madeOpen.phone.test.tsx` — HTML 은 격리 틀, 나머지는 훑어보기.
-- **실험 넣기:** `src/agent/program-add.test.ts` — 쓰는 법, 넣음, 확인 실패, 꽉 참, 맥·Claude 만.
+- **폰:** `src/components/madeOpen.phone.test.tsx` — HTML 은 nekoexp:// sandbox 틀(srcdoc 없음, 따로 뜨는 창 없음), 나머지는 훑어보기.
+- **격리 보기:** `src/lib/expView.test.tsx` — 틀 속성, 맥 보기 창(맡기기·띄우기·알림·바꿔 달기·망가진 알림), HTML 실험 칸·열기·본문 없음·버리면 본문 지움. `src/lib/csp.test.ts` — 앱 frame-src 는 nekoexp: 만.
+- **실험 넣기:** `src/agent/program-add.test.ts` — 쓰는 법, 넣음, 확인 실패, 꽉 참, Claude 만(맥·폰), HTML 파일(맥·폰·이번 답·없음·본문 빠짐·너무 큼·꽉 참·폰은 code 안 받음).
+- **실험 탭:** `src/neko/ProgramTab.test.tsx` — 폰의 HTML 실험은 실행과 조작 글이 있다.
 
 ## 4. 확인 못 한 것
 
-- 실제 앱에서 카드 모양과 훑어보기 창. 맥 qlmanage 와 폰 Quick Look 이 HTML·CSV 를 어떻게 그리는지.
-- 폰의 격리 틀이 WKWebView 에서 HTML 을 제대로 그리는지(스크립트 없이).
-- 실제 Claude 가 `program.add` 를 언제 부르는지, 쓰는 법을 읽고 상자 꼴로 잘 쓰는지.
+- 실제 앱에서 카드 모양과 훑어보기 창. 맥 qlmanage 와 폰 Quick Look 이 CSV·PDF 를 어떻게 그리는지.
+- 실제 Claude 가 `program.add` 를 언제 부르는지, 쓰는 법을 읽고 상자 꼴로 잘 쓰는지, HTML 파일을 `file` 로 넣는지.
+- 맥 배포판: 개발 앱에서만 봤다(배포판은 앱 출처가 tauri:// — 같은 규칙).
+- 폰 실기(메인이 병합 뒤): 격리 틀에서 HTML 스크립트가 도는지, 틀에 `__TAURI_INTERNALS__` 가 없고 `webkit.messageHandlers.ipc` 로 보내도 Tauri 가 안 받는지, 바깥 주소로 옮겨 가거나(문지기) 연결하지 못하는지, 실험 탭 동기화(본문이 폰에 오는지), 폰 HTML 실험 넣기(`program.add` file).
+- 폰의 무한 반복 HTML — 고를 길:
+  1. 그대로(지금): 앱 안 장의 틀. 멈추면 앱을 다시 띄워야 한다.
+  2. 따로 된 웹뷰(네이티브): 실험만 새 WKWebView(다른 웹 프로세스 — 같은 앱 웹 프로세스와 안 묶이게)로 띄워 장처럼 덮는다. 멈춰도 닫으면 끝난다. iOS 코드(objc2)와 Tauri 바깥 웹뷰라 IPC 가 아예 없다.
+  3. 틀 안 감시: 틀 속 문서에 심을 수 없는 길이라(같은 스레드가 멈추면 감시도 멈춘다) 고르지 않는다.

@@ -23,7 +23,8 @@ function Source({ url, title }: { url: string; title: string }) {
 /**
  * 선물함의 실험 탭(docs/neko-program-gift.md §8.1): 네코가 산책에서 공부해 만든 프로그램. 그림은 없다 — 칸은 이름과 글뿐이고,
  * 칸을 누르면 상세(무엇인지·조작·무엇을 공부했는지·출처)가 뜬다. 글은 모두 글자로만 그린다(마크다운·HTML 아님).
- * 실행은 맥의 상세에서만(폰은 보기만 — 사용자 결정). 쪽 넘기기는 선물 탭과 같다(Paged.tsx: 열 수 × PAGE_ROWS 줄, 최신순)
+ * 상자 실험의 실행은 맥의 상세에서만(폰은 보기만 — 사용자 결정). 채팅에서 만든 HTML 실험은 맥·폰 둘 다 격리 보기로 연다(사용자 결정
+ * 2026-12-10, lib/expView). 쪽 넘기기는 선물 탭과 같다(Paged.tsx: 열 수 × PAGE_ROWS 줄, 최신순)
  */
 export function ProgramTab({ onDrop }: { onDrop: (g: NekoGift) => void }) {
   const gifts = useNekoGifts((s) => s.gifts);
@@ -56,13 +57,13 @@ export function ProgramTab({ onDrop }: { onDrop: (g: NekoGift) => void }) {
           body={info.body}
           meta={`${DAY.format(new Date(info.at))}에 받음`}
           onDrop={() => { onDrop(info); setInfoId(null); }}
-          onRun={IS_PHONE ? undefined : () => openProgram(info.id)}
+          onRun={IS_PHONE && !p.html ? undefined : () => openProgram(info.id)}
           onClose={() => setInfoId(null)}
         >
           <div className="prog-info">
             {p.about && p.about !== info.body && <p>{p.about}</p>}
-            {/* 조작법은 실행할 수 있는 맥에서만 */}
-            {!IS_PHONE && p.how && <p className="prog-info__how">{p.how}</p>}
+            {/* 조작법은 실행할 수 있는 기기에서만(HTML 실험은 폰도) */}
+            {(!IS_PHONE || p.html) && p.how && <p className="prog-info__how">{p.how}</p>}
             {p.study && (<><h4>공부한 것</h4><p>{p.study}</p></>)}
             {p.sources.length > 0 && (<>
               <h4>출처</h4>
