@@ -689,6 +689,16 @@ html.phone .session-search__hit { min-height: 44px; }
   .chat-aurora__lobe { animation: none; }
 }
 
+/* 폰: 멈춘 띠(사용자 결정 2026-12-10 — 폰 발열 측정: 가만히 둔 채팅 화면에서 흐림 층이 계속 다시 계산됐다. 동작 줄이기로 덩이가 멈춰도 그랬다).
+   덩이·CSS 흐림·마스크를 다 떼고, 같은 그림을 한 장으로 구운 배경(--aurora-still, lib/aurora auroraStill — App 이 단다)만 깐다.
+   배경 그림은 한 번 그려지면 다시 계산되지 않는다. 색·자리·밝기(위의 opacity)는 맥의 일렁임 가운데 모습과 같다. 맥은 그대로 일렁인다 */
+html.phone .chat-aurora {
+  filter: none;
+  -webkit-mask-image: none;
+  mask-image: none;
+  background: var(--aurora-still, none) 0 0 / 100% 100% no-repeat;
+}
+
 /* 메시지·입력창은 자리를 갖고 서로 위아래를 정한다. 오로라는 이들 위에 빛만 얹는다.
    맨 아래로 버튼은 뺀다 — 이 규칙이 구체성으로 이겨 버튼이 absolute 대신 relative 로 흐름에 들어가, 붙고 떨어질 때마다
    목록 높이가 22px 바뀌었다. 바닥에 있으면 스크롤이 그만큼 당겨져 글자가 움직였다(사용자: 버튼이 나타났다 사라질 때 텍스트가 움직인다). */
@@ -1072,10 +1082,6 @@ html.phone .session-search__hit { min-height: 44px; }
   --nt-grid: color-mix(in oklab, var(--text-primary) 10%, transparent);
   --nt-head: color-mix(in oklab, var(--text-primary) 4.5%, transparent);
 }
-.message--user .message__bubble { --nt-bg: var(--bubble-user); }
-/* 사용자 말풍선은 내용 폭에 맞춰 줄어드는데, 표 감싸개는 폭을 따로 재는 상자(container-type)라 내용 폭이 0 으로 잡힌다 — 표만 붙여 넣으면
-   말풍선이 옆 문단 폭까지 줄어 표가 그 안에서 밀렸다. 표가 있으면 말풍선을 최대 폭(85%)까지 편다 */
-.message--user .message__bubble:has(.table-wrapper) { width: 100%; }
 /* 맥·폰 같은 규칙(사용자: 칸이 좁아 줄이 너무 자주 바뀐다). 표는 말풍선 폭에 묶지 않고 내용만큼 넓어진다 — 짧은 표는
    말풍선 폭을 채우고(min-width 100%), 넓으면 표만 옆으로 민다(맥은 트랙패드 가로 스크롤, 폰은 밀기).
    오른쪽(왼쪽)에 더 있으면 그 끝이 흐려진다: 가장자리 그늘(scroll)을 내용 끝의 덮개(local)가 가린다.
@@ -2010,24 +2016,32 @@ html.phone .sidebar {
 }
 html.phone[data-drawer] .sidebar { transform: none; visibility: visible; transition-delay: 0s; }
 html.phone.drag-drawer .sidebar { transition: none; visibility: visible; }
-/* 미는 동안 합성 층에서만 움직이게 하고, 뒤에서 도는 오로라는 장이 열려 있거나 끄는 동안 멈춘다(흐린 막이 프레임마다 뒤를 다시 흐리지 않게) */
+/* 미는 동안 합성 층에서만 움직이게 한다(폰의 오로라는 멈춘 한 장이라 흐린 막이 프레임마다 뒤를 다시 흐릴 일이 없다) */
 html.phone .sidebar { will-change: transform; }
-html.phone .drawer-scrim { will-change: opacity; }
-html.phone[data-drawer] .chat-aurora__lobe, html.phone.drag-drawer .chat-aurora__lobe, html.phone.drag-sheet .chat-aurora__lobe { animation-play-state: paused; }
-html.phone.drag-drawer .drawer-scrim { transition: none; }
+/* 흐린 막: 장이 닫혀 있고 끄는 중도 아니면 아예 없다(visibility hidden, 뒤 흐림·합성 층 없음) — 예전엔 투명한 채로 화면 전체를 덮고
+   뒤 흐림(backdrop-filter)이 살아 있어, 위 띠의 네코가 그릴 때마다 뒤를 다시 흐릴 수 있었다(폰 발열 측정 2026-12-10).
+   열려 있거나(html[data-drawer]) 끄는 동안(html.drag-drawer)만 뒤 흐림이 붙는다. 닫힐 때는 투명해지는 동안(0.36s) 그대로 있다가 떼진다
+   (visibility·backdrop-filter 를 그만큼 늦춰 바꾼다) — 여닫는 모습은 전과 같다 */
 .drawer-scrim {
   position: fixed;
   inset: 0;
   z-index: 20;
   /* 뒤 화면을 흐린다. 흐림 세기를 프레임마다 바꾸면 무거워서, 흐린 막 하나의 투명도를 열린 만큼 올린다 */
   background: color-mix(in oklab, #000 22%, transparent);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.36s ease, visibility 0s 0.36s, -webkit-backdrop-filter 0s 0.36s, backdrop-filter 0s 0.36s;
+}
+html[data-drawer] .drawer-scrim, html.phone.drag-drawer .drawer-scrim {
+  visibility: visible;
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.36s ease;
+  will-change: opacity;
+  transition-delay: 0s;
 }
 html[data-drawer] .drawer-scrim { opacity: 1; pointer-events: auto; }
+html.phone.drag-drawer .drawer-scrim { transition: none; }
 html.phone .session-item { min-height: 44px; }
 /* 지우기 버튼: 맥은 줄에 올려 둘 때만 눌리는데(pointer-events) 폰엔 '올려 둠'이 없어 아예 안 눌렸다. 늘 보이고 44pt 로 눌린다 */
 /* 채팅 바는 얇게: 한 줄일 때 38pt */

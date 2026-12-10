@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 /** 화면 그림을 다시 그려야 할 때(엔진이 iOS 가 그림을 버린 것을 알아챘다, neko/nekoHost) 창에 보내는 이벤트 */
 export const REPAINT = "neko-repaint";
@@ -23,3 +23,21 @@ export function useShown(): number {
   }, []);
   return n;
 }
+
+/**
+ * 대화 목록 장 안의 것(폰의 방 — 사이드바)이 지금 화면에 보이나. 폰(html.phone)에서는 장이 열려 있거나(html[data-drawer]) 끄는 중
+ * (html.drag-drawer)일 때만 보인다. 맥은 늘 보인다
+ */
+export const drawerShown = (root: HTMLElement = document.documentElement): boolean =>
+  !root.classList.contains("phone") || root.hasAttribute("data-drawer") || root.classList.contains("drag-drawer");
+/** drawerShown 이 바뀔 때 알린다. 끄는 함수를 돌려준다 */
+export function onDrawerShown(f: () => void): () => void {
+  const mo = new MutationObserver(f);
+  mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-drawer", "class"] });
+  return () => mo.disconnect();
+}
+/**
+ * drawerShown 을 따라가는 값. 장이 닫혀 안 보이는 동안 계속 그리는 것(움직이는 선물·가구, 날씨 창문)을 멈추는 데 쓴다 —
+ * 닫힌 장 속에서도 1초 20장씩 그리고 있었다(폰 발열 측정 2026-12-10)
+ */
+export const useDrawerShown = (): boolean => useSyncExternalStore(onDrawerShown, drawerShown, () => true);

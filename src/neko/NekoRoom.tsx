@@ -10,7 +10,7 @@ import { holdTops, useNekoFurniture } from "./furniture";
 import { WeatherWindow } from "./WeatherWindow";
 import { FloorBand, SkyTint, WallPattern } from "./Wallpaper";
 import { setHolding } from "./holding";
-import { useShown } from "../lib/useShown";
+import { useDrawerShown, useShown } from "../lib/useShown";
 import "./NekoRoom.css";
 
 /**
@@ -83,6 +83,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
   const [loaded, setLoaded] = useState(0);
   useEffect(() => onShapeImage(() => setLoaded((n) => n + 1)), []);
   const shown = useShown(); // 다시 보이면 다시 그린다 — iOS 가 뒤에 있는 동안 캔버스를 비울 수 있다
+  const seen = useDrawerShown(); // 폰: 대화 목록 장이 닫혀 방이 안 보이면 계속 그리지 않는다(열면 곧바로 지금 모습으로)
   const items = useMemo(() => decorItems(gifts, "sidebar"), [gifts]);
   // 탁자 위 선물(가구 윗면): 놓인 가구의 물건 얹는 면을 엔진과 같은 자리로
   const furn = useNekoFurniture((s) => s.items);
@@ -114,7 +115,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
     paint(motionNow());
     // 움직이는 물건이 있으면 계속 그린다(없으면 바뀔 때만 — 프레임 비용 없음). 혼자 달리는 물건(shape.run)은 쉬다가 가끔 달리게 한다
     const moving = items.some((d) => hasMotion(d.shape));
-    if (!moving && !items.some(isRunner)) return;
+    if (!seen || (!moving && !items.some(isRunner))) return;
     return motionLoop((t) => {
       if (moving) paint(t);
       if (press.current || fly.current) return;
@@ -126,7 +127,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
         else if (b) { runAt.current.set(d.id, now + runRest() * 1000); const x = b.x + b.w / 2; dropToFloor({ id: d.id, x, bottom: view.floorY, vx: runKick(x, { W: view.W, S: view.scale }), vy: 0 }, true, true); return; }
       }
     });
-  }, [items, view, isDark, drag, loaded, shown, ref, w, h]);
+  }, [items, view, isDark, drag, loaded, shown, seen, ref, w, h]);
 
   const pos = (e: React.MouseEvent) => { const r = e.currentTarget.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] as const; };
   const boxOf = (id: string | null) => (id === null ? undefined : decorBoxes(items, view).find((b) => b.id === id));

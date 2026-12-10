@@ -7,7 +7,7 @@ import { holdTops, placedAt, useNekoFurniture } from "./furniture";
 import { decorItems, useNekoGifts } from "./gifts";
 import { useAccent, useFurnitureHeld } from "./furnitureHost";
 import { useSkyLight } from "./Wallpaper";
-import { useShown } from "../lib/useShown";
+import { useDrawerShown, useShown } from "../lib/useShown";
 
 /** 꾹 누르기('치우기' 메뉴): 이만큼(ms) 이 거리(px) 안에서 누르고 있으면. 선물 '정리'와 같다 */
 const HOLD_MS = 500, HOLD_SLOP = 8;
@@ -32,6 +32,8 @@ export function FurnitureLayer({ place, still = false, onMenu }: {
   const items = useNekoFurniture((s) => s.items);
   const held = useFurnitureHeld(), sky = useSkyLight(), accent = useAccent();
   useShown(); // 다시 보이면 다시 그린다(아래 그리기는 그릴 때마다 돈다) — iOS 가 뒤에 있는 동안 캔버스를 비울 수 있다
+  // 폰: 방(사이드바)은 대화 목록 장 안이라 장이 닫히면 안 보인다 — 그동안은 계속 그리지 않는다. 거실(dock)은 늘 보인다
+  const seen = useDrawerShown() || place !== "sidebar";
   useEffect(() => { void useNekoFurniture.getState().load(); }, []);
   useEffect(() => {
     const el = ref.current;
@@ -84,7 +86,7 @@ export function FurnitureLayer({ place, still = false, onMenu }: {
     paint(motionNow());
     // 움직이는 가구(엔진이 맡은 것은 엔진이 그린다): 그 칸(흔들림·그림자·움직이는 빛무리 몫만큼 넉넉히)만 계속 다시 그린다
     const moving = placed.filter((p) => !held.has(p.f.id) && hasMotion(p.f.shape)).map((p) => furnitureDirty(p.box, p.x, floorY, p.u, p.f.shape));
-    if (moving.length) return motionLoop((t) => paint(t, moving));
+    if (moving.length && seen) return motionLoop((t) => paint(t, moving));
   });
 
   // 빈 방: 가구를 꾹 누르거나 우클릭하면 '치우기'. 선물 그림(RoomGifts)이 위에 있어 화면 전체의 눌림에서 고른다(선물 위면 건너뛴다)

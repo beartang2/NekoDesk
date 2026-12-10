@@ -165,6 +165,8 @@ export interface NekoOptions {
   maxDpr?: number;
   /** 프레임 상한(기본 30, 0 이면 화면 주사율). 졸거나 누워 있을 땐 15, 잡고 끄는 동안 60 은 엔진이 알아서 */
   maxFps?: number;
+  /** 졸거나 누워 있을 때의 상한(기본 15). maxFps 보다 크면 maxFps 를 따른다 */
+  sleepFps?: number;
   dark?: boolean;
   /** 산책(무작위로 걷기·점프). 기본 true */
   wander?: boolean;

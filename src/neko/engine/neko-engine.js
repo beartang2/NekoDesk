@@ -6263,13 +6263,14 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   for (let i = 0; i < 30; i++) step(1 / 120); // 첫 화면부터 자연스럽게
 
   /* ---------- 프레임 정책(docs/neko-perf.md §3) ----------
-     기본 30fps 상한(maxFps, 0 이면 화면 주사율 그대로). 졸거나 누워 있으면(움직이지 않는 동안) 15, 잡고 끄는 동안은 60.
+     기본 30fps 상한(maxFps, 0 이면 화면 주사율 그대로). 졸거나 누워 있으면(움직이지 않는 동안) 15(sleepFps), 잡고 끄는 동안은 60.
+     폰은 호스트가 둘 다 20 으로 준다(nekoHost — 폰 발열 측정 2026-12-10, 사용자: 졸 때 15 는 너무 낮다).
      상한이 있으면 rAF 를 매번 돌며 거르지 않고 setTimeout 으로 기다렸다가 rAF 한 번 — 기다리는 동안은 아무 일도 안 한다.
      멈추거나(pause) 창이 숨으면(hidden) 다음 프레임을 아예 안 건다(예전엔 멈춘 엔진도 rAF 를 계속 돌았다).
      '바뀐 게 없는 프레임 건너뛰기'는 안 한다: 숨쉬기·눈 깜빡·꼬리가 늘 조금씩 움직여 거를 프레임이 거의 없다 — 대신 졸 때 15 */
   let last = performance.now(), acc = 0, raf = 0, timer = 0, paused = false, lastDraw = 0, frames = 0;
   let maxFps = Number.isFinite(options.maxFps) ? Math.max(0, options.maxFps) : 30;
-  const DT = 1 / 120, SLEEP_FPS = 15, HELD_FPS = 60;
+  const DT = 1 / 120, SLEEP_FPS = Number.isFinite(options.sleepFps) && options.sleepFps > 0 ? options.sleepFps : 15, HELD_FPS = 60;
   const BUSY = new Set(["walk", "air", "fall", "crouch", "land", "shake", "grabbed"]);
   function fpsNow() {
     const c = cat;
@@ -6501,6 +6502,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     get activities() { return [...ACTIVITIES.keys()]; },
     get leftovers() { return leftovers.length; },
     get frames() { return frames; },
+    /** 지금 프레임 상한(0 = 화면 주사율) — 평소·졸 때·잡힐 때가 다르다. 시험이 본다 */
+    get fps() { return fpsNow(); },
     step: (n) => { for (let i = 0; i < n; i++) step(DT); },
     debug: { // 회귀 검사용(qa/neko)
       bodyWorld, legSamples, tailSamples, L2W, H2W, furReach, pawFor, hipWorld,
