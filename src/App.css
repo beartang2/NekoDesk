@@ -1026,6 +1026,8 @@ html.phone .session-search__hit { min-height: 44px; }
 /* ── Markdown content inside bubbles ── */
 .message__bubble p { margin: 0 0 6px; }
 .message__bubble p:last-child { margin-bottom: 0; }
+/* 사용자 말: 글자 그대로(마크다운 아님). 줄바꿈·띄어쓰기를 살리고, 긴 글자열은 말풍선 안에서 끊는다 */
+.message__bubble .message__raw { white-space: pre-wrap; overflow-wrap: anywhere; }
 .message__bubble strong { color: var(--text-primary); font-weight: 600; }
 .message__bubble code {
   background: var(--layer-hover);

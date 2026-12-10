@@ -581,11 +581,14 @@ const MessageItem = React.memo(function MessageItem({
               {m.thinking}
             </details>
           )}
-          {m.content && (
+          {m.content && (m.role === "user" ? (
+            // 사용자 말은 글자 그대로(사용자 2026-12-10: 2*3*3 의 별 사이가 기울임이 됐다) — 마크다운으로 읽지 않고 줄바꿈만 살린다
+            <p className="message__raw">{maskHome(expanded && m.prompt ? m.prompt : m.content)}</p>
+          ) : (
             <ProgramLinkId.Provider value={m.program}>
-              <MessageMarkdown text={maskHome(stripPetState(stripThink(expanded && m.prompt ? m.prompt : m.content)))} streaming={!!m.isStreaming} />
+              <MessageMarkdown text={maskHome(stripPetState(stripThink(m.content)))} streaming={!!m.isStreaming} />
             </ProgramLinkId.Provider>
-          )}
+          ))}
           {m.role === "user" && m.prompt && (
             <button type="button" className="message__more" onClick={() => onToggle(m.id)}>
               {expanded ? "접기" : "더보기"}
