@@ -17,6 +17,23 @@
   background: var(--layer-selected);
 }
 
+/* 끌어 놓기: 들린 줄은 점선 테두리, 놓일 자리는 줄 위·아래의 가는 줄 */
+.session-item[data-lifted],
+.session-group[data-lifted] {
+  outline: 1px dashed var(--accent);
+  outline-offset: -1px;
+}
+
+.session-item[data-mark="before"],
+.session-group[data-mark="before"] {
+  box-shadow: 0 -2px 0 var(--accent);
+}
+
+.session-item[data-mark="after"],
+.session-group[data-mark="after"] {
+  box-shadow: 0 2px 0 var(--accent);
+}
+
 .session-group__label {
   display: flex;
   align-items: center;

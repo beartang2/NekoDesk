@@ -648,21 +648,24 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     },
   },
 
-  // 채팅에서 만든 프로그램을 선물함 '실험' 탭에(docs/neko-chat-files.md §2). 맥·Claude 만. 넣을지는 모델이 정한다
+  // 채팅에서 만든 프로그램을 선물함 '실험' 탭에(docs/neko-chat-files.md §2). Claude 만. 넣을지는 모델이 정한다. 이번 대화에서 만든 HTML 파일
+  // (file)은 맥·폰 둘 다, 상자 JS(code)는 맥만 — 폰은 칸·설명에서 code 를 뺀다(설명은 늘리지 않는다)
   "program.add": {
     name: "program.add",
-    description:
-      "돌려 볼 수 있는 프로그램을 선물함 '실험' 탭에 넣는다. 넣을지는 네가 정한다. code 는 실험 상자(워커)에서 도는 JS — 쓰는 법은 code 없이 부르면 받는다. " +
-      "넣기 전에 상자에서 돌려 보고, 오류가 나면 그 보고를 돌려준다.",
+    description: IS_PHONE
+      ? "이번 대화에서 만든 HTML 파일을 선물함 '실험' 탭에 넣는다. 넣을지는 네가 정한다."
+      : "돌려 볼 수 있는 프로그램을 선물함 '실험' 탭에 넣는다. 넣을지는 네가 정한다. code 는 실험 상자(워커)에서 도는 JS — 쓰는 법은 code 없이 부르면 받는다. " +
+        "넣기 전에 상자에서 돌려 보고, 오류가 나면 그 보고를 돌려준다.",
     params: {
       type: "object",
       properties: {
         title: { type: "string", description: "짧은 이름" },
         about: { type: "string", description: "무엇인지 한두 문장" },
         how: { type: "string", description: "조작 한 줄" },
-        code: { type: "string", description: "실험 상자에서 도는 JS 전체(40,000자 안)" },
+        file: { type: "string", description: "이번 대화에서 만든 HTML 파일 이름" },
+        ...(IS_PHONE ? {} : { code: { type: "string", description: "실험 상자에서 도는 JS 전체(40,000자 안)" } }),
       },
-      required: ["title"],
+      required: IS_PHONE ? ["title", "file"] : ["title"],
     },
     readOnly: false,
     execute: programAdd,
@@ -1531,7 +1534,7 @@ export function getTool(name: ToolName): ToolEntry {
  * 폰(iOS)에 없는 툴: 파일·보안 점검처럼 맥에서만 되는 것과, 폰 1차엔 뺀 그림(docs/neko-sync.md §6.1).
  * code.exec 는 폰에도 있다 — Python 만, 격리된 곳에서(phoneExec). 그리는 법을 읽는 skill.read 도 같이 있다.
  */
-const DESKTOP_ONLY = /^(fs\.|image\.|(file\.upload|security\.check|process\.list|airdrop\.send|program\.add)$)/;
+const DESKTOP_ONLY = /^(fs\.|image\.|(file\.upload|security\.check|process\.list|airdrop\.send)$)/;
 
 /** 폰에만 있는 툴: 음악 앱 다루기(MediaPlayer)·화면 밝기와 소리 크기. 맥은 code.exec 의 AppleScript 로 한다 */
 const PHONE_ONLY: ReadonlySet<string> = new Set(["music.control", "device.level"]);
@@ -1550,7 +1553,7 @@ export function getAllTools(): ToolEntry[] {
     .filter((t) => onThisDevice(t.name) && !(imageOff && t.name === "image.generate") && (news || !t.name.startsWith("news.")) && (figures !== "off" || t.name !== "news.figure"))
     .filter((t) => appleCalLinked || t.name !== "schedule.edit") // 애플 캘린더를 연결했을 때만
     .filter((t) => t.name !== "doc.make" || (DOC_MAKE_GATE.on && isClaudeActive())) // 문서 만들기는 Claude 서버 실행 칸이라 Claude 프로필에서만
-    .filter((t) => t.name !== "program.add" || isClaudeActive()) // 실험 상자 프로그램은 산책 실험처럼 Claude 프로필에서만
+    .filter((t) => t.name !== "program.add" || isClaudeActive()) // 실험 넣기는 산책 실험처럼 Claude 프로필에서만(맥·폰)
     .map((t) => (figures === "off" ? t : t.name === "news.publish" ? withFigureParams(t, figures === "full") : t.name === "news.figure" && figures === "thumb" ? thumbnailOnly(t) : t));
 }
 

@@ -2172,26 +2172,24 @@ export default function App() {
       brainRef.current = null;
       const report = await nekoWrites(brain.result); // 일지를 쓰는 동안 타이핑(0.1.28)
       const sid = useSessionStore.getState().activeId;
-      // 끝말잇기 선물이면 첫 낱말 — 사용자가 이어 답하면 그 낱말로 게임이 이어진다(대화 메시지 meta 나 산책 기록에 실려 다른 기기도)
-      const offer = report.offer ? { ...report.offer, at: Date.now() } : undefined;
       // 대화에 붙일 것(neko/walkLog walkChat): 스위치(WALK_LOG_GATE.chatless)가 꺼져 있으면 지금처럼 일지 전부. 켜면 대화엔 아무것도 안 붙이고
       // 네코의 한 마디와 놀이 선물을 말풍선으로(사용자 2026-12-06) — 일지는 산책 기록에만
       const chat = walkChat(report);
-      if (WALK_LOG_GATE.chatless) appEvents.emit("nekoSays", walkBubble({ back: report.back, offer }));
+      if (WALK_LOG_GATE.chatless) appEvents.emit("nekoSays", walkBubble({ back: report.back }));
       if (chat) {
         const prompt = chat.prompt || undefined;
         // 만든 프로그램이면 그 선물 id — 일지 글의 링크가 맥에서 실행 창을 연다(neko/ProgramLink)
         const program = report.program?.id;
         useMessageStore.getState().patch(sid, (prev) => [
           ...prev,
-          { id: crypto.randomUUID(), role: "assistant", content: chat.content, prompt, time: clock(), steps: [], isStreaming: false, byApp: WALK_LOG, ...(offer ? { offer } : {}), ...(program ? { program } : {}) },
+          { id: crypto.randomUUID(), role: "assistant", content: chat.content, prompt, time: clock(), steps: [], isStreaming: false, byApp: WALK_LOG, ...(program ? { program } : {}) },
         ]);
-        conversationApi.save(sid, "assistant", chat.content, undefined, serializeMeta({ prompt, offer, program, byApp: WALK_LOG })).then(relistSessions).catch(() => {});
+        conversationApi.save(sid, "assistant", chat.content, undefined, serializeMeta({ prompt, program, byApp: WALK_LOG })).then(relistSessions).catch(() => {});
       }
       saveWalk({ ...w, done: true, pin: report.gift?.place });
       // 산책 기록에도 쌓는다(neko/walkLog — 맥·폰이 같이 본다). 대화에서 일지를 빼는 것은 기록 페이지와 같이(WALK_LOG_GATE)
       // 알게 된 것은 그 주제의 지식 노트로도(agent/knowledge-grow — 풀려던 궁금한 것은 목록에서 빠진다)
-      const rec = walkRecord(w, report.record, report.gift, offer);
+      const rec = walkRecord(w, report.record, report.gift);
       void addWalkRecord(rec).then(() => growFromWalk(rec, report.know)).catch(() => {});
       void syncApi.walkEnd(walkStart(w), walkEnd(w)).catch(() => {});
       playAction();

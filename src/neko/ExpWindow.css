@@ -1,0 +1,9 @@
+/* 맥의 HTML 실험 보기 창(ExpWindow): 틀이 창을 다 채운다. 바탕은 흰색 — 실험 문서가 바탕을 안 칠하면 웹 문서처럼 보이게 */
+.exp-window {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}

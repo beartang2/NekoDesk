@@ -1,14 +1,15 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "program",
-  "description": "네코가 만든 프로그램 실행 창(neko/ProgramRunner). 제목을 프로그램 이름으로 바꾼다. 프로그램 코드는 이 창 안 숨은 틀의 워커에서만 돌고 Tauri 통로가 없다(lib/progBox)",
+  "description": "네코가 만든 프로그램 실행 창(neko/ProgramRunner)과 HTML 실험 보기 창(neko/ExpWindow). 제목을 실험 이름으로 바꾼다. 프로그램 코드는 숨은 틀의 워커에서, HTML 실험은 nekoexp:// sandbox 틀에서만 돌고 둘 다 Tauri 통로가 없다(lib/progBox, exp_view.rs)",
   "platforms": [
     "macOS",
     "windows",
     "linux"
   ],
   "windows": [
-    "neko-program"
+    "neko-program",
+    "neko-exp"
   ],
   "permissions": [
     "core:default",

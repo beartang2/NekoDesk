@@ -14,6 +14,8 @@ import { NekoPanelWindow, type NekoPanelKind } from "./neko/NekoPanelWindow";
 import { ProgramRunner } from "./neko/ProgramRunner";
 import { LEDGER_WINDOW, LedgerWindow } from "./components/Ledger";
 import { PROGRAM_WINDOW } from "./neko/programWindow";
+import { ExpWindow } from "./neko/ExpWindow";
+import { EXP_WINDOW } from "./lib/expView";
 import { startNekoWindowSync } from "./neko/windowSync";
 import "./App.css";
 import { loadHome } from "./lib/home";
@@ -46,6 +48,8 @@ const isNekoDecor = label.startsWith("neko-decor-") || label.startsWith("neko-wa
 const panel = label === "neko-customize" || label === "neko-gifts" ? (label as NekoPanelKind) : null;
 // 네코가 만든 프로그램 실행 창(맥, panel_open "neko-program")
 const isProgram = label === PROGRAM_WINDOW;
+// 네코가 만든 HTML 실험 보기 창(맥, panel_open "neko-exp" — lib/expView)
+const isExp = label === EXP_WINDOW;
 // 가계부 창(맥, panel_open "neko-ledger")
 const isLedger = label === LEDGER_WINDOW;
 // 폰: 세로 한 줄 배치·키보드·터치(lib/phone.ts)
@@ -114,7 +118,7 @@ void Promise.allSettled(before).finally(() =>
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
       <ErrorBoundary>
-        {isCapture ? <CaptureOverlay /> : isQuick ? <QuickAsk /> : isViewer ? <ViewerWindow /> : isGlow ? <GlowAlert /> : isNekoScreen ? <NekoScreen /> : isNekoDecor ? <NekoDecorScreen /> : panel ? <NekoPanelWindow kind={panel} /> : isProgram ? <ProgramRunner /> : isLedger ? <LedgerWindow /> : <App />}
+        {isCapture ? <CaptureOverlay /> : isQuick ? <QuickAsk /> : isViewer ? <ViewerWindow /> : isGlow ? <GlowAlert /> : isNekoScreen ? <NekoScreen /> : isNekoDecor ? <NekoDecorScreen /> : panel ? <NekoPanelWindow kind={panel} /> : isProgram ? <ProgramRunner /> : isExp ? <ExpWindow /> : isLedger ? <LedgerWindow /> : <App />}
       </ErrorBoundary>
     </React.StrictMode>
   )

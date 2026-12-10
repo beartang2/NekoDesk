@@ -123,6 +123,17 @@ describe("실험 탭", () => {
     expect(within(card()).getAllByRole("link")).toHaveLength(2);
   });
 
+  it("폰: 채팅에서 만든 HTML 실험은 실행(격리 보기)과 조작 글이 있다 — 사용자 결정 2026-12-10", () => {
+    phone.on = true;
+    localStorage.setItem("nekodesk_giftbox_tab", "programs");
+    useNekoGifts.setState({ gifts: [{ ...programs(1)[0], program: program({ code: "", html: true, sources: [] }) }] });
+    render(<NekoGiftPanel />);
+    peek("실험1");
+    expect(within(card()).getByText("조작 글")).toBeTruthy();
+    fireEvent.click(within(card()).getByRole("button", { name: "실행" }));
+    expect(openProgram).toHaveBeenCalledWith("p1");
+  });
+
   it("상세의 버리기: 다시 묻고, 버리면 목록에서 빠진다", async () => {
     localStorage.setItem("nekodesk_giftbox_tab", "programs");
     useNekoGifts.setState({ gifts: programs(2) });

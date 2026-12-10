@@ -2,6 +2,7 @@ import { useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import type { ViewerItem } from "./Viewer";
+import { ExpFrame } from "./ExpFrame";
 import "./PhoneViewer.css";
 
 /**
@@ -15,12 +16,6 @@ function set(item: ViewerItem | null) { current = item; subs.forEach((f) => f())
 export const showPhoneViewer = (item: ViewerItem): void => set(item);
 
 const IMAGE_NAME = /\.(png|jpe?g|gif|webp|heic|heif|svg|bmp|tiff?)$/i;
-
-/**
- * 네코가 만든 HTML 을 앱 안에서 볼 때 앞에 붙이는 정책(docs/neko-chat-files.md, neko-program-gift.md §4.4 와 같은 결): 스크립트·바깥 연결·
- * 바깥 그림 없음. 틀은 sandbox="" 라 스크립트·폼·팝업·이동이 없고 앱과 다른 출처다(앱 저장소·Tauri 호출에 못 닿는다). 둘째 겹으로 이 정책
- */
-export const HTML_GUARD = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:">`;
 
 export function PhoneViewer() {
   const item = useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => current);
@@ -44,8 +39,9 @@ export function PhoneViewer() {
       <div className={`phone-viewer__body${image ? " phone-viewer__body--image" : ""}`}>
         {image ? (
           <img className={`phone-viewer__image${big ? " phone-viewer__image--big" : ""}`} src={image} alt={item.name} onClick={tap} />
-        ) : item.html !== undefined ? (
-          <iframe className="phone-viewer__html" sandbox="" srcDoc={HTML_GUARD + item.html} title={item.name} />
+        ) : item.exp ? (
+          // 네코가 만든 HTML 실험: 앱과 다른 출처의 sandbox 틀(lib/expView) — 스크립트는 돌고 바깥 연결·앱 자료·Tauri 통로는 없다
+          <ExpFrame className="phone-viewer__html" token={item.exp} name={item.name} />
         ) : item.text ? (
           <pre className="phone-viewer__text">{item.text}</pre>
         ) : (

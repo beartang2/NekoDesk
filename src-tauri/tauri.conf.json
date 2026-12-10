@@ -63,7 +63,7 @@
         "img-src": "'self' data: blob:",
         "connect-src": "'self' ipc: http://ipc.localhost data: https: http:",
         "worker-src": "blob:",
-        "frame-src": "'none'",
+        "frame-src": "nekoexp:",
         "object-src": "'none'",
         "base-uri": "'self'",
         "form-action": "'none'"

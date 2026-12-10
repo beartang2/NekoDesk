@@ -14,7 +14,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke, Channel: class {} }));
 
 import { SessionList, dayGroup, listRows } from "./SessionList";
 import { useSessionStore, type Session } from "../stores/sessionStore";
-import { __resetOrgChain, isArchived, liveMessages, parseOrg, placed, useSessionOrg } from "../stores/sessionOrg";
+import { __resetOrgChain, folderMoved, isArchived, liveMessages, parseOrg, placed, placedAt, useSessionOrg } from "../stores/sessionOrg";
 import { useMessageStore } from "../stores/messageStore";
 
 // jsdom 에 없는 것(목록 가장자리 페이드·줄 올라오기가 쓴다)
@@ -27,6 +27,38 @@ const ses = (id: string, title: string, lastAt: number): Session => ({ id, title
 const SESSIONS = [ses("a", "오늘 대화", at(10)), ses("b", "어제 대화", at(9)), ses("c", "이번 주 대화", at(8)), ses("d", "지난주 대화", at(3))];
 const labels = () => [...document.querySelectorAll(".session-group, .session-item")].map((e) => (e.classList.contains("session-group") ? `# ${e.querySelector(".session-group__label")?.textContent}` : e.querySelector(".session-item__title")?.textContent));
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+const wait = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+
+// 끌어 놓기: jsdom 에는 PointerEvent·화면 자리가 없다. 줄마다 20px 높이로 위에서부터 놓인 것처럼 하고, 손 밑 줄은 그 높이로 찾는다
+globalThis.PointerEvent ??= class extends MouseEvent {
+  pointerType: string;
+  constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerType = init.pointerType ?? "mouse"; }
+} as unknown as typeof PointerEvent;
+const realRect = HTMLElement.prototype.getBoundingClientRect;
+const rowEls = () => [...document.querySelectorAll<HTMLElement>(".sidebar__list > [data-row]")];
+const rowEl = (name: string) => rowEls().find((e) => e.querySelector(".session-item__title, .session-group__name")?.textContent === name)!;
+const yIn = (name: string, half: "top" | "bottom") => rowEls().indexOf(rowEl(name)) * 20 + (half === "top" ? 5 : 15);
+function layout() {
+  HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+    const i = rowEls().indexOf(this);
+    return (i < 0 ? { top: 0, bottom: 2000, height: 2000 } : { top: i * 20, bottom: i * 20 + 20, height: 20 }) as DOMRect;
+  };
+  document.elementFromPoint = (_x: number, y: number) => rowEls()[Math.floor(y / 20)] ?? null;
+}
+/** 마우스로: 누르고 조금 움직여 끌기를 시작하고, 그 이름 줄의 위·아래 절반으로 옮긴다(떼지는 않는다) */
+const mouseTo = (from: string, to: string, half: "top" | "bottom") => {
+  const el = rowEl(from);
+  const y = rowEls().indexOf(el) * 20 + 10;
+  fireEvent.pointerDown(el, { pointerType: "mouse", button: 0, clientX: 10, clientY: y });
+  fireEvent.pointerMove(document, { clientX: 10, clientY: y + 6 });
+  fireEvent.pointerMove(document, { clientX: 10, clientY: yIn(to, half) });
+};
+const mouseDrag = async (from: string, to: string, half: "top" | "bottom") => {
+  mouseTo(from, to, half);
+  fireEvent.pointerUp(document);
+  await flush();
+};
+const folders = () => (JSON.parse(db.org!) as { folders: { id: string; items: string[]; ordered?: true }[] }).folders;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -41,6 +73,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  HTMLElement.prototype.getBoundingClientRect = realRect;
+  Reflect.deleteProperty(document, "elementFromPoint");
 });
 
 describe("날짜 묶음", () => {
@@ -146,19 +180,127 @@ describe("대화 목록", () => {
     useSessionOrg.setState({ org: { pins: [], archived: [], folders: [{ id: "f1", name: "일", items: [] }] } });
     db.org = JSON.stringify(useSessionOrg.getState().org);
     render(<SessionList onDelete={() => {}} isRunning={() => false} />);
-    const data = new Map<string, string>();
-    const dataTransfer = { setData: (k: string, v: string) => data.set(k, v), getData: (k: string) => data.get(k) ?? "", get types() { return [...data.keys()]; }, effectAllowed: "", dropEffect: "" };
-    const item = screen.getByText("지난주 대화").closest(".session-item")!;
-    const head = screen.getByText("일").closest(".session-group")!;
-    fireEvent.dragStart(item, { dataTransfer });
-    fireEvent.dragOver(head, { dataTransfer });
-    fireEvent.drop(head, { dataTransfer });
-    await flush();
-    expect(JSON.parse(db.org!).folders[0].items).toEqual(["d"]);
+    layout();
+    await mouseDrag("지난주 대화", "일", "top");
+    expect(folders()[0].items).toEqual(["d"]);
   });
 
   it("목록 꼴 자체: 끄는 중에는 빈 고정·보관함 머리줄도 놓을 곳으로 보인다", () => {
     const rows = listRows(SESSIONS, { pins: [], archived: [], folders: [] }, ["archive"], true, NOW);
     expect(rows.filter((r) => r.kind === "head").map((r) => (r.kind === "head" ? r.label : ""))).toEqual(["고정", "오늘", "어제", "이번 주", "이전", "보관함"]);
+  });
+});
+
+describe("끌어 놓아 차례 바꾸기", () => {
+  const org = (o: object) => {
+    useSessionOrg.setState({ org: { pins: [], archived: [], folders: [], ...o } });
+    db.org = JSON.stringify(useSessionOrg.getState().org);
+    render(<SessionList onDelete={() => {}} isRunning={() => false} />);
+    layout();
+  };
+
+  it("폴더 차례: 폴더 칸의 위 절반이면 그 앞, 아래 절반·날짜 묶음이면 뒤로. 놓일 자리는 가는 줄", async () => {
+    org({ folders: [{ id: "f1", name: "일", items: ["a"] }, { id: "f2", name: "놀이", items: [] }, { id: "f3", name: "책", items: [] }] });
+    mouseTo("책", "일", "top");
+    expect(rowEl("일").dataset.mark).toBe("before");
+    expect(rowEl("책").hasAttribute("data-lifted")).toBe(true);
+    fireEvent.pointerUp(document);
+    await flush();
+    expect(folders().map((f) => f.id)).toEqual(["f3", "f1", "f2"]);
+    expect(labels().filter((l) => l?.startsWith("#")).slice(0, 3)).toEqual(["# ▾책", "# ▾일", "# ▾놀이"]);
+    // '일' 칸은 머리줄 + 오늘 대화 두 줄 — 그 아래 절반(오늘 대화 줄)이면 다음 폴더 앞
+    await mouseDrag("책", "오늘 대화", "bottom");
+    expect(folders().map((f) => f.id)).toEqual(["f1", "f3", "f2"]);
+    await mouseDrag("일", "지난주 대화", "top"); // 날짜 묶음 위: 맨 뒤
+    expect(folders().map((f) => f.id)).toEqual(["f3", "f2", "f1"]);
+    expect(folderMoved(parseOrg(db.org), "없음", null)).toEqual(parseOrg(db.org));
+  });
+
+  it("옛 자료는 지금처럼 최근 쓴 순으로 보이고, 폴더 안에서 끌면 그 차례가 손으로 정한 차례가 된다", async () => {
+    const old = '{"pins":[],"archived":[],"folders":[{"id":"f1","name":"일","items":["c","a"]}]}'; // 새로 넣은 c 가 앞
+    expect(parseOrg(old).folders[0]).toEqual({ id: "f1", name: "일", items: ["c", "a"] });
+    org(parseOrg(old));
+    expect(labels().slice(0, 3)).toEqual(["# ▾일", "오늘 대화", "이번 주 대화"]); // 바뀌기 전과 같다(활동 순)
+    mouseTo("오늘 대화", "이번 주 대화", "bottom");
+    expect(rowEl("이번 주 대화").dataset.mark).toBe("after");
+    fireEvent.pointerUp(document);
+    await flush();
+    expect(folders()[0]).toEqual({ id: "f1", name: "일", items: ["c", "a"], ordered: true });
+    expect(labels().slice(0, 3)).toEqual(["# ▾일", "이번 주 대화", "오늘 대화"]);
+    expect(parseOrg(db.org).folders[0].ordered).toBe(true);
+    expect(parseOrg('{"folders":[{"id":"f1","name":"일","items":[],"ordered":"yes"}]}').folders[0]).not.toHaveProperty("ordered");
+    // 손으로 정한 폴더에 메뉴로 넣으면 맨 앞, 보이지 않는(보관한) 대화는 뒤에 그대로
+    expect(placedAt({ pins: [], archived: ["z"], folders: [{ id: "f1", name: "일", items: ["z", "c"] }] }, "a", "f1", "c", ["c"]).folders[0].items).toEqual(["a", "c", "z"]);
+    // 제 앞자리에 놓으면 제자리
+    expect(placedAt(parseOrg(db.org), "c", "f1", "c", ["c", "a"]).folders[0].items).toEqual(["c", "a"]);
+  });
+
+  it("다른 폴더의 놓은 자리로, 날짜 묶음으로 끌면 폴더에서 빠진다", async () => {
+    org({ folders: [{ id: "f1", name: "일", items: ["a"], ordered: true }, { id: "f2", name: "놀이", items: ["b", "d"], ordered: true }] });
+    await mouseDrag("오늘 대화", "지난주 대화", "top");
+    expect(folders().map((f) => f.items)).toEqual([[], ["b", "a", "d"]]);
+    mouseTo("지난주 대화", "이번 주 대화", "top");
+    expect(rowEl("이번 주").hasAttribute("data-over")).toBe(true); // 날짜 묶음은 차례가 없어 머리줄이 밝아진다
+    expect(rowEls().some((e) => e.dataset.mark)).toBe(false);
+    fireEvent.pointerUp(document);
+    await flush();
+    expect(folders()[1].items).toEqual(["b", "a"]);
+    expect(labels().slice(-2)).toEqual(["# 이전", "지난주 대화"]);
+  });
+
+  it("접힌 폴더 위에 잠깐 머물면 펼쳐지고, 머리줄에 놓으면 그 폴더 맨 앞", async () => {
+    useSessionOrg.setState({ folded: ["archive", "f1"] });
+    org({ folders: [{ id: "f1", name: "일", items: ["a"], ordered: true }] });
+    expect(labels()).not.toContain("오늘 대화");
+    mouseTo("이번 주 대화", "일", "top");
+    expect(rowEl("일").hasAttribute("data-over")).toBe(true);
+    await wait(700);
+    expect(useSessionOrg.getState().folded).toEqual(["archive"]);
+    expect(labels()).toEqual(expect.arrayContaining(["# ▾일", "오늘 대화"]));
+    fireEvent.pointerUp(document);
+    await flush();
+    expect(folders()[0].items).toEqual(["c", "a"]);
+  });
+
+  it("폰: 길게 눌러야 끌린다 — 그 전에 움직이거나 목록이 구르면 스크롤이고, 끄는 동안은 스크롤을 막고, 뗀 뒤의 누르기는 대화를 안 연다", async () => {
+    org({ folders: [{ id: "f1", name: "일", items: [] }] });
+    const touch = (el: Element, y: number) => fireEvent.pointerDown(el, { pointerType: "touch", button: 0, clientX: 10, clientY: y });
+    /** 손가락 움직임(touchmove). 돌려주는 값: 화면이 굴러가는 걸 막았나 */
+    const slide = (y: number) => {
+      const ev = Object.assign(new Event("touchmove", { cancelable: true, bubbles: true }), { touches: [{ clientX: 10, clientY: y }] });
+      document.dispatchEvent(ev);
+      return ev.defaultPrevented;
+    };
+    const lift = () => act(() => { document.dispatchEvent(new Event("touchend", { bubbles: true })); });
+    const y0 = yIn("지난주 대화", "top");
+    // 짧게 밀기: 스크롤
+    touch(rowEl("지난주 대화"), y0);
+    expect(slide(y0 + 30)).toBe(false);
+    await wait(500);
+    expect(rowEl("지난주 대화").hasAttribute("data-lifted")).toBe(false);
+    lift();
+    // 누른 채 목록이 굴렀다: 스크롤
+    touch(rowEl("지난주 대화"), y0);
+    fireEvent.scroll(document.querySelector(".sidebar__list")!);
+    await wait(500);
+    expect(rowEl("지난주 대화").hasAttribute("data-lifted")).toBe(false);
+    lift();
+    // 길게 누르기: 끌기(손가락 떨림은 괜찮다)
+    touch(rowEl("지난주 대화"), y0);
+    expect(slide(y0 + 3)).toBe(false);
+    await wait(500);
+    expect(rowEl("지난주 대화").hasAttribute("data-lifted")).toBe(true);
+    let stopped = false;
+    act(() => { stopped = slide(yIn("일", "top")); });
+    expect(stopped).toBe(true);
+    expect(rowEl("일").dataset.mark).toBe("after");
+    lift();
+    fireEvent.click(rowEl("지난주 대화"));
+    await flush();
+    expect(folders()[0].items).toEqual(["d"]);
+    expect(useSessionStore.getState().activeId).toBe("a");
+    expect(slide(0)).toBe(false);
+    fireEvent.click(rowEl("지난주 대화")); // 평소 누르기는 연다
+    expect(useSessionStore.getState().activeId).toBe("d");
   });
 });
