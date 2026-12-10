@@ -1762,6 +1762,16 @@ export default function App() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // ── 폰 메모리 경고(lib.rs ios_memory_warning) ──────────────────────────────
+  // 지금 보는 대화와 답을 쓰는 중인 대화만 남기고 다른 대화의 메시지를 메모리에서 뺀다(사용자 결정 2026-12-10, docs/neko-perf.md §5.5).
+  // 원본은 DB 라 다시 열면 지금처럼 읽는다. 다른 기기에서 온 메시지도 DB 에 먼저 들어온다(위 SYNC_CHANGED)
+  useEffect(() => {
+    const un = listen("memory-warning", () => {
+      for (const id of useMessageStore.getState().shed(useSessionStore.getState().activeId)) loadedSessionsRef.current.delete(id);
+    });
+    return () => { un.then((f) => f()); };
+  }, []);
+
   // ── Load messages for active session on mount & on session switch ─────────
   useEffect(() => {
     void loadSessionMessages(activeId);
