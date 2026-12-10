@@ -6267,8 +6267,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
      폰은 호스트가 둘 다 20 으로 준다(nekoHost — 폰 발열 측정 2026-12-10, 사용자: 졸 때 15 는 너무 낮다).
      상한이 있으면 rAF 를 매번 돌며 거르지 않고 setTimeout 으로 기다렸다가 rAF 한 번 — 기다리는 동안은 아무 일도 안 한다.
      멈추거나(pause) 창이 숨으면(hidden) 다음 프레임을 아예 안 건다(예전엔 멈춘 엔진도 rAF 를 계속 돌았다).
-     '바뀐 게 없는 프레임 건너뛰기'는 안 한다: 숨쉬기·눈 깜빡·꼬리가 늘 조금씩 움직여 거를 프레임이 거의 없다 — 대신 졸 때 15 */
-  let last = performance.now(), acc = 0, raf = 0, timer = 0, paused = false, lastDraw = 0, frames = 0;
+     '바뀐 게 없는 프레임 건너뛰기'는 안 한다: 숨쉬기·눈 깜빡·꼬리가 늘 조금씩 움직여 거를 프레임이 거의 없다 — 대신 졸 때 15.
+     그릴 자리가 안 보이면(setShown(false) — 폰: 네코가 방에 있고 대화 목록 장이 닫힘) 그리지 않고 다음 프레임도 안 건다. 멈춤(pause)과
+     달리 시간은 흐른다: 호스트가 advance 로 흘린다. 다시 보이면 그 자리에서 바로 한 번 그리고 이어 간다 */
+  let last = performance.now(), acc = 0, raf = 0, timer = 0, paused = false, unseen = false, lastDraw = 0, frames = 0;
   let maxFps = Number.isFinite(options.maxFps) ? Math.max(0, options.maxFps) : 30;
   const DT = 1 / 120, SLEEP_FPS = Number.isFinite(options.sleepFps) && options.sleepFps > 0 ? options.sleepFps : 15, HELD_FPS = 60;
   const BUSY = new Set(["walk", "air", "fall", "crouch", "land", "shake", "grabbed"]);
@@ -6279,7 +6281,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     return maxFps;
   }
   function schedule() {
-    if (raf || timer || paused) return;
+    if (raf || timer || paused || unseen) return;
     // rAF 는 기다린 뒤 다음 화면 갱신(최대 한 프레임 뒤)에 오니 반 프레임(8ms) 일찍 깬다
     const fps = fpsNow(), wait = fps > 0 ? 1000 / fps - (performance.now() - lastDraw) - 8 : 0;
     // 반 프레임 넘게 기다릴 때만 타이머(60 상한이면 rAF 바로 — 타이머를 끼우면 60 을 그대로 그리며 깨움만 늘었다, §5.2)
@@ -6299,7 +6301,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function kick() { if (timer) { clearTimeout(timer); timer = 0; } schedule(); }
   function frame(now) {
     raf = 0;
-    if (paused) return;
+    if (paused || unseen) return;
     if (document.hidden) { last = now; return; } // 다시 보이면 visibilitychange 가 건다
     lastDraw = performance.now(); frames++; // rAF 시각(now)은 화면 갱신 시각이라 실제보다 이를 수 있다
     if (lastDraw - lostAt > LOST_CHECK_MS) { lostAt = lastDraw; if (coatLost()) revive(); } // 띄워 둔 채로 그림을 잃었나(아래 revive)
@@ -6405,6 +6407,13 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     repaint: () => revive(true),
     pause() { paused = true; cancelAnimationFrame(raf); clearTimeout(timer); raf = 0; timer = 0; },
     resume() { if (paused) { paused = false; last = performance.now(); schedule(); } },
+    /** 그릴 자리가 보이나. false 면 그리지 않고 rAF·타이머도 안 건다(시간은 호스트가 advance 로). true 로 돌아오면 바로 한 번 그린다 */
+    setShown(on) {
+      if (!on === unseen) return;
+      unseen = !on;
+      cancelAnimationFrame(raf); clearTimeout(timer); raf = 0; timer = 0;
+      if (!unseen && !paused) { last = performance.now(); frame(last); }
+    },
     destroy() {
       cancelAnimationFrame(raf); clearTimeout(timer); clearTimeout(restageT); clearTimeout(resizeHoldT); clearTimeout(reviveT); raf = 0; timer = 0; paused = true; listeners.clear(); ro.disconnect();
       window.removeEventListener("resize", resize); dprMq?.removeEventListener("change", onDpr); document.removeEventListener("visibilitychange", onVisible);

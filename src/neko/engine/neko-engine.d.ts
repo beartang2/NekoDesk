@@ -258,6 +258,8 @@ export interface NekoController {
   seekFailed(): void;
   /** 그리지 않고 시간만 흘린다(최대 0.5초). 창이 안 보여 그리기가 멈춘 동안(다른 데스크탑) 호스트가 타이머로 부른다. 그리는 중이면 아무것도 안 한다 */
   advance(sec: number): void;
+  /** 그릴 자리가 보이나. false 면 그리지 않고 rAF·타이머도 안 건다(시간은 호스트가 advance 로 흘린다). true 로 돌아오면 바로 한 번 그린다 */
+  setShown(on: boolean): void;
   /**
    * 사용자가 시킨 대상(neko.act): 다음에 시작하는 선물 놀이(giftplay)는 그 선물 하나와 한 판(play 가 있으면 그 방식 — 크기·기운이
    * 안 맞으면 엔진이 맞는 것으로), fetch 면 물고 가까운 끝으로 나간다(leave → "exit"). 자유 가구 놀이는 fid 그 가구에서. 한 번 쓰면 지운다
