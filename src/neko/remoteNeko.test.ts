@@ -97,7 +97,7 @@ describe("remoteNeko(대리 컨트롤러)", () => {
     expect(sentNow()).toEqual(["neko-screen-ping"]);
     ready();
     expect(getRemoteNeko()).not.toBeNull();
-    expect(sentNow()).toEqual(["setAppearance", "neko-screen-scale", "neko-screen-fps", "setDecor", "setAway"]); // 산책 중이면 팻말
+    expect(sentNow()).toEqual(["setAppearance", "neko-screen-scale", "neko-screen-fps", "setDecor", "setWear", "setAway"]); // 산책 중이면 팻말
 
     useNekoStore.getState().setPlacement("sidebar");
     expect(getRemoteNeko()).toBeNull();
@@ -105,10 +105,31 @@ describe("remoteNeko(대리 컨트롤러)", () => {
     expect(sentNow()).toEqual(["neko-screen-ping"]); // 숨겨 둔 화면 창에 다시 달라고 한다
     ready();
     expect(getRemoteNeko()).not.toBeNull();
-    expect(sentNow()).toEqual(["setAppearance", "neko-screen-scale", "neko-screen-fps", "setDecor", "setAway"]);
+    expect(sentNow()).toEqual(["setAppearance", "neko-screen-scale", "neko-screen-fps", "setDecor", "setWear", "setAway"]);
 
     useNekoStore.getState().setAppearance({ soft: 0.3 });
     expect(tauri.sent[tauri.sent.length - 1]?.[2]).toMatchObject({ m: "setAppearance", args: [expect.objectContaining({ soft: 0.3 })] });
+  });
+
+  it("입은 것: 방·거실 엔진을 한 번도 안 만들었어도(앱을 마당 자리로 켬 — 사용자: 맥 네코는 스카프가 아예 안 보인다) 마당 엔진이 서면 받고, 입히고 벗길 때도 받는다", () => {
+    const worn = () => tauri.sent.splice(0).filter(([, ev, p]) => ev === "neko-cmd" && (p as NekoCmd).m === "setWear").map(([, , p]) => (p as NekoCmd).args[0]);
+    const shape = validateShape({ v: 1, parts: [{ t: "circle", x: 0, y: -8, r: 6, c: "red" }] })!;
+    const scarf = { id: "scarf", at: "", title: "스카프", body: "", shape, wear: { slot: "neck", wornAt: 1 } };
+    useNekoStore.setState((s) => ({ stage: { ...s.stage, placement: "screen" } }));
+    useNekoGifts.setState({ gifts: [scarf], loaded: true });
+    link();
+    tauri.sent.length = 0;
+    tauri.handlers.get("neko-screen-ready")?.({ payload: undefined });
+    expect(worn()).toEqual([{ head: null, neck: shape, top: null, bottom: null, tail: null }]);
+    // 입은 것이 그대로면(다른 선물만 바뀜) 다시 안 보낸다
+    useNekoGifts.setState({ gifts: [scarf, { id: "x", at: "", title: "x", body: "", shape }] });
+    expect(worn()).toEqual([]);
+    useNekoGifts.setState({ gifts: [{ ...scarf, wear: { slot: "neck" } }] });
+    expect(worn()).toEqual([{ head: null, neck: null, top: null, bottom: null, tail: null }]);
+    // 화면 창이 새로 떴다(새 엔진은 아무것도 안 입었다): 같은 값이어도 다시
+    tauri.handlers.get("neko-screen-ready")?.({ payload: undefined });
+    expect(worn()).toHaveLength(1);
+    useNekoGifts.setState({ gifts: [] });
   });
 
   it("선물 창: 모니터마다 제 선물, 고양이 모니터는 엔진이 갖고 노느라 잡은 것만 뺀다. 고양이가 건너가면 잡은 목록을 비운다", () => {

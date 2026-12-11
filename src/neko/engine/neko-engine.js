@@ -19,7 +19,7 @@ import * as DD from "./decor-draw.js";
 import * as FA from "./furniture-art.js";
 import * as DR from "./dream-art.js";
 import { roomWindows } from "./room-window.js";
-import { WEAR_SLOTS, GARMENT_SLOTS, WEAR_FRAME, WEAR_TAIL_AT, wearBox } from "./wear-frame.js";
+import { WEAR_SLOTS, GARMENT_SLOTS, WEAR_TAIL_AT, wearBox, wearFrame } from "./wear-frame.js";
 import { composeGarment, cutOf } from "./wear-cut.js";
 import { COATS, EYES, INK, WHITE, coatOf, hex2rgb, mixc } from "./coat-colors.js";
 
@@ -2288,6 +2288,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (wt && wt.neck) drawTex(ctx, wt.neck, bm); // 목: 몸통을 따라가고, 바로 다음에 칠하는 머리(턱)가 위쪽을 가린다
     const hm = headMatrix();
     clipped(head, (g) => { base(g); drawTex(g, tex.head, hm); });
+    // 중모·장모는 머리 둘레 털(갈기)이 가슴까지 내려와 목에 건 것을 덮는다(사용자: 스카프가 거의 안 보인다) — 털 위에 한 번 더 찍는다.
+    // 털 없는 머리(턱) 자리는 빼서, 단모처럼 턱 밑으로 들어가 보인다
+    if (wt && wt.neck && c.fur !== "short") {
+      const out = new Path2D(); out.rect(RX, RY, RW, RH); addHead(out);
+      ctx.save(); ctx.clip(out, "evenodd"); drawTex(ctx, wt.neck, bm); ctx.restore();
+    }
     if (wt && wt.head) drawTex(ctx, wt.head, hm); // 머리 위: 머리·귀보다 앞. 눈·코보다 위쪽이라 얼굴은 안 가린다
   }
 
@@ -2618,7 +2624,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
      부위의 변환 그대로 옮겨 찍기만 한다(drawImage 한 번씩) — 도형을 다시 그리지 않고 흐림(shadowBlur)도 다시 계산하지 않는다.
      입은 것·크기(S)·화면 배율(DPR)이 바뀌거나 iOS 가 그림을 버렸을 때만 다시 만든다. 움직임(mv)이 든 도형은 멈춘 모습으로 */
   const wornTex = {};      // 자리 → { canvas, x0, y0, w, h }(로컬 상자). 옷 자리는 over(몸 밖 자락)·legs·covers 도
-  let wornStale = false, wornS = 0, wornD = 0;
+  let wornStale = false, wornS = 0, wornD = 0, wornFurLen = "";
   let wornFur = null;      // 몸통 외곽 점마다: 옷이 덮어 털 다발을 숨기나(옷을 안 입었으면 null)
   let wornLegs = null;     // 다리마다: 소매·바짓가랑이 { reach, col, cuff } 또는 null(옷을 안 입었으면 null)
   /** 소품(머리·목·꼬리)의 몸 쪽 그늘: 몸에 닿는 쪽을 살짝 어둡게 해 붙어 보이게(사용자 결정 2026-12-11 — 부드러운 음영 덧입히기) */
@@ -2626,14 +2632,14 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const ink = (a) => `rgba(58, 44, 52, ${a})`;
     let gr;
     if (slot === "head") { gr = g.createLinearGradient(0, b.y0 + b.h, 0, b.y0 + b.h - 14); gr.addColorStop(0, ink(0.24)); gr.addColorStop(1, ink(0)); }       // 머리에 닿는 아래쪽
-    else if (slot === "neck") { gr = g.createLinearGradient(0, -6, 0, 8); gr.addColorStop(0, ink(0.26)); gr.addColorStop(1, ink(0)); }                    // 턱 밑
+    else if (slot === "neck") { gr = g.createLinearGradient(0, b.y0 + b.h * 0.12, 0, b.y0 + b.h * 0.6); gr.addColorStop(0, ink(0.26)); gr.addColorStop(1, ink(0)); } // 턱 밑(칸을 따라 — 털 길이로 칸이 커진다)
     else { gr = g.createLinearGradient(-9, 0, 9, 0); gr.addColorStop(0, ink(0.16)); gr.addColorStop(0.5, ink(0)); gr.addColorStop(1, ink(0.16)); }      // 꼬리를 감싼 양옆
     g.globalCompositeOperation = "source-atop";
     g.fillStyle = gr; g.fillRect(b.x0, b.y0, b.w, b.h);
     g.globalCompositeOperation = "source-over";
   }
   function buildWear() {
-    wornStale = false; wornS = S; wornD = DPR;
+    wornStale = false; wornS = S; wornD = DPR; wornFurLen = cat.fur;
     const R = clamp(S * DPR * 1.2, 1, 4); // 로컬 1 = 화면 S·DPR px(체형으로 조금 더 커진다)
     const canvasOf = (w, h) => { const cv = document.createElement("canvas"); cv.width = w; cv.height = h; return cv; };
     for (const slot of WEAR_SLOTS) {
@@ -2645,7 +2651,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         if (G) wornTex[slot] = { canvas: G.on, ...G.box, over: G.over && { canvas: G.over, ...G.box }, legs: G.legs, covers: G.covers };
         continue;
       }
-      const b = wearBox(slot), f = WEAR_FRAME[slot], cv = canvasOf(Math.ceil(b.w * R), Math.ceil(b.h * R));
+      const b = wearBox(slot, cat.fur), f = wearFrame(slot, cat.fur), cv = canvasOf(Math.ceil(b.w * R), Math.ceil(b.h * R));
       const g = cv.getContext("2d");
       if (!g) continue;
       g.setTransform(R, 0, 0, R, -b.x0 * R, -b.y0 * R);
@@ -2661,7 +2667,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   /** 이번 프레임에 쓸 입은 것 그림들(바뀐 것이 있으면 다시 만든다). 아무것도 안 입었으면 null — 그릴 일이 하나도 없다 */
   function wearTex() {
-    if (wornStale || wornS !== S || wornD !== DPR) buildWear();
+    if (wornStale || wornS !== S || wornD !== DPR || wornFurLen !== cat.fur) buildWear(); // 목 칸은 털 길이를 따른다(wear-frame)
     for (const slot of WEAR_SLOTS) if (wornTex[slot]) return wornTex;
     return null;
   }

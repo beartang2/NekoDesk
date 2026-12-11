@@ -25,6 +25,20 @@ export const WEAR_FRAME = {
   bottom: BODY_FRAME,
   tail: { u: 1, ox: 0, oy: 16 },
 };
+/**
+ * 목 칸은 털 길이를 따른다(사용자 결정 2026-12-11 — 장모는 턱 밑 털 다발이 가슴을 덮어 목에 건 것이 거의 안 보였다).
+ * 털이 길수록 칸을 키우고 내린다: 목선(칸 y -24, 몸통 로컬 y -2 쯤)은 그 자리에 두고 아래·앞으로 커져 털 다발 밖으로 나온다.
+ * 단모는 WEAR_FRAME.neck 그대로. 칸 안의 좌표(모델이 그리는 칸)는 털 길이와 상관없이 같다
+ */
+export const WEAR_NECK_FUR = {
+  short: WEAR_FRAME.neck,
+  medium: { u: 1.1, ox: 38, oy: 24.2 },
+  long: { u: 1.35, ox: 38, oy: 30.2 },
+};
+/** 그 자리의 칸 좌표. 목만 털 길이(fur: short·medium·long)를 본다 — 없거나 모르면 단모 */
+export function wearFrame(slot, fur) {
+  return (slot === "neck" && Object.hasOwn(WEAR_NECK_FUR, fur) && WEAR_NECK_FUR[fur]) || WEAR_FRAME[slot];
+}
 /** 몸통에 입는 옷 자리(옷 본을 쓰는 자리) */
 export const GARMENT_SLOTS = ["top", "bottom"];
 /** 꼬리에 다는 자리: 뿌리(0)~끝(1) 사이, 보이는 꼬리 길이의 이만큼 */
@@ -45,7 +59,7 @@ export const WEAR_BODY_OUTLINE = {
   ],
 };
 /** 그 자리의 칸 전체가 차지하는 로컬 상자(왼쪽 위 x0·y0, 크기 w·h) */
-export function wearBox(slot) {
-  const f = WEAR_FRAME[slot];
+export function wearBox(slot, fur) {
+  const f = wearFrame(slot, fur);
   return { x0: f.ox - 16 * f.u, y0: f.oy - 32 * f.u, w: 32 * f.u, h: 32 * f.u };
 }
