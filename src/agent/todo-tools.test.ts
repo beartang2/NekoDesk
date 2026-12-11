@@ -76,7 +76,9 @@ describe("할 일 묶음 도구(docs/neko-todo.md)", () => {
     const t = getTool("todo.edit");
     await expect(t.execute({ id: 7 })).rejects.toThrow("바꿀 칸이 없어");
     await expect(t.execute({ ids: [1, 2], content: "같은 내용" })).rejects.toThrow("id 하나씩");
-    await expect(t.execute({ ids: [1, -1234567], group: "집" })).rejects.toThrow("미리 알림");
+    api.setGroup.mockClear();
+    await expect(t.execute({ ids: [1, -1234567], group: "집" })).rejects.toThrow("본 미리 알림이 아니야");
+    expect(api.setGroup).not.toHaveBeenCalled(); // 앱 할 일도 안 바꾼다
     await expect(t.execute({ group: "집" })).rejects.toThrow("id");
   });
 });

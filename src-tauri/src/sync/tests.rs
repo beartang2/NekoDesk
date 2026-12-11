@@ -358,6 +358,44 @@ fn upgrading_to_todo_groups_pulls_again_from_the_start() {
 }
 
 #[test]
+fn reminder_groups_travel_sealed_and_match_by_the_shared_id() {
+    // 마이그레이션 32: 미리 알림에 붙인 묶음은 rem_group:<무작위 id> 로 맞춘다(docs/neko-todo.md §5). 서버는 그대로.
+    // 기기마다 다른 이 기기 id 가 아니라 기기 사이에 같은 ext 로 적어, 맥에서 붙인 것을 폰이 같은 미리 알림에서 본다
+    let (mac, phone) = (db(), db());
+    todos::set_rem_group(&mac, &["EXT-1".into(), "EXT-2".into()], Some("장보기")).unwrap();
+    let recs: Vec<_> = push_all(&mac, "A").into_iter().filter(|r| r.coll == "setting").collect();
+    assert_eq!(recs.len(), 2);
+    for r in &recs {
+        assert!(r.id.starts_with("rem_group:") && !r.id.contains("EXT") && !r.id.contains("장보기"), "{}", r.id);
+        assert!(!r.blob.as_deref().unwrap().contains("EXT") && !r.blob.as_deref().unwrap().contains("장보기"));
+    }
+    apply_all(&phone, "B", &recs);
+    assert_eq!(todos::rem_groups(&phone).unwrap(), todos::rem_groups(&mac).unwrap());
+    assert_eq!(todos::rem_groups(&phone).unwrap()["EXT-1"], "장보기");
+
+    // 폰이 바꾸면 그 기록 하나만 맥으로 간다, 빼면 지움이 간다
+    todos::set_rem_group(&phone, &["EXT-1".into()], Some("집")).unwrap();
+    let again = push_all(&phone, "B");
+    assert_eq!(again.len(), 1);
+    apply_all(&mac, "A", &again);
+    assert_eq!(todos::rem_groups(&mac).unwrap()["EXT-1"], "집");
+    todos::set_rem_group(&mac, &["EXT-2".into()], None).unwrap();
+    apply_all(&phone, "B", &push_all(&mac, "A"));
+    assert!(!todos::rem_groups(&phone).unwrap().contains_key("EXT-2"));
+    assert!(crate::db::is_synced_setting("rem_group:x") && !crate::db::is_synced_setting("rem_groups"));
+}
+
+#[test]
+fn upgrading_to_reminder_groups_pulls_again_from_the_start() {
+    // 옛 버전은 모르는 설정 키(rem_group:)를 받으면 버렸다 — 업데이트하면 한 번 처음부터 다시 받는다
+    let c = Connection::open_in_memory().unwrap();
+    crate::db::run_migrations(&c, &crate::db::MIGRATIONS[..31]).unwrap();
+    set_state(&c, "since", "99").unwrap();
+    crate::db::init_schema(&c).unwrap();
+    assert_eq!(state(&c, "since").unwrap().as_deref(), Some("0"));
+}
+
+#[test]
 fn later_write_wins_and_earlier_one_is_ignored() {
     let (a, b) = (db(), db());
     let t = todos::add(&a, "청소", None).unwrap();

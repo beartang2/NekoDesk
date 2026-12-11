@@ -945,6 +945,22 @@ mod commands {
         crate::db::todos::set_group(&conn, &ids, group.as_deref())
     }
 
+    /// 미리 알림(기기 사이에 같은 id) → 네코가 붙인 묶음(docs/neko-todo.md §5)
+    #[tauri::command(async)]
+    pub fn todo_rem_groups(db: State<'_, DbState>) -> Result<std::collections::HashMap<String, String>, AppError> {
+        let conn = db.0.lock()?;
+        crate::db::todos::rem_groups(&conn)
+    }
+
+    /// 미리 알림에 묶음 붙이기·빼기 — 앱에만 적고 미리 알림 앱은 그대로. 고친 수
+    #[tauri::command(async)]
+    pub fn todo_rem_group_set(db: State<'_, DbState>, exts: Vec<String>, group: Option<String>) -> Result<usize, AppError> {
+        let conn = db.0.lock()?;
+        let n = crate::db::todos::set_rem_group(&conn, &exts, group.as_deref())?;
+        crate::sync::run::kick();
+        Ok(n)
+    }
+
     #[tauri::command(async)]
     pub fn todo_list_done(db: State<'_, DbState>) -> Result<Vec<Todo>, AppError> {
         let conn = db.0.lock()?;
@@ -2626,6 +2642,8 @@ pub fn run() {
             commands::todo_delete,
             commands::todo_reopen,
             commands::todo_set_group,
+            commands::todo_rem_groups,
+            commands::todo_rem_group_set,
             commands::schedule_list,
             commands::schedule_add,
             commands::schedule_delete,
