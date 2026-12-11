@@ -612,6 +612,49 @@ fn settings_outside_the_synced_list_are_ignored_when_received() {
 }
 
 #[test]
+fn records_with_things_this_version_does_not_know_wait_and_apply_after_an_update() {
+    let b = db();
+    let mk = |coll: &str, id: &str, plain: &str| {
+        let mut r = Record { coll: coll.into(), id: id.into(), parent: None, ts: 10, device: "A".into(), deleted: 0, cut: None, blob: None };
+        r.blob = Some(seal(&KEY, &r, plain.as_bytes()).unwrap());
+        r
+    };
+    // 더 새 버전이 칸(color)을 더한 할 일: 아는 칸은 바로 적고 기록은 따로 둔다. 모르는 기록 종류도 따로 둔다
+    let todo = mk("todo", "t1", r#"{"content":"우유","status":"open","priority":null,"due_at":null,"created_at":"2026-12-01 00:00:00","completed_at":null,"moved_to":null,"moved_at":null,"group_name":"장보기","color":"red"}"#);
+    apply_all(&b, "B", &[todo, mk("sticker", "x", r#"{"a":1}"#)]);
+    assert_eq!(todos::list_open(&b).unwrap()[0].content, "우유");
+    let waiting = |c: &Connection| -> Vec<String> { c.prepare("SELECT coll FROM sync_later ORDER BY coll").unwrap().query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect() };
+    assert_eq!(waiting(&b), ["sticker", "todo"]);
+
+    // 받을 때 group_name 을 몰랐던 것처럼(칸이 비고, 받은 그대로 dirty 0), 설정 키도 그때 몰라 따로 뒀던 것처럼
+    let forget = |c: &Connection| {
+        c.execute("UPDATE todos SET group_name = NULL", []).unwrap();
+        c.execute("UPDATE sync_meta SET dirty = 0, ts = 10, device = 'A' WHERE coll = 'todo'", []).unwrap();
+    };
+    forget(&b);
+    later(&b, &mk("setting", "neko_name", r#"{"value":"나비"}"#)).unwrap();
+    // 업데이트 뒤 첫 동기화: 칸은 다시 적고(아직 모르는 color 때문에 계속 둔다), 이제 아는 키는 적용하고, 모르는 종류는 그대로
+    let mut ch = Changes::default();
+    replay_later(&b, "B", &KEY, &mut ch).unwrap();
+    assert_eq!(todos::list_open(&b).unwrap()[0].group_name.as_deref(), Some("장보기"));
+    assert_eq!(settings::get(&b, "neko_name").unwrap().as_deref(), Some("나비"));
+    assert_eq!(waiting(&b), ["sticker", "todo"]);
+    assert_eq!(dirty(&b), 0, "받은 것을 다시 적었을 뿐 — 올리지 않는다");
+    assert!(ch.colls.contains("todo") && ch.colls.contains("setting"));
+
+    // 스키마 번호가 그대로면 다시 보지 않는다
+    forget(&b);
+    replay_later(&b, "B", &KEY, &mut Changes::default()).unwrap();
+    assert_eq!(todos::list_open(&b).unwrap()[0].group_name, None);
+    // 그 뒤 이 기기에서 고쳤으면 따로 둔 옛 기록은 버린다(고친 것이 이긴다)
+    b.execute("UPDATE todos SET content = '두유'", []).unwrap();
+    b.execute_batch("PRAGMA user_version = 999").unwrap();
+    replay_later(&b, "B", &KEY, &mut Changes::default()).unwrap();
+    assert_eq!(todos::list_open(&b).unwrap()[0].content, "두유");
+    assert_eq!(waiting(&b), ["sticker"]);
+}
+
+#[test]
 fn a_message_whose_body_names_another_session_is_refused() {
     let b = db();
     let mut r = Record { coll: "msg".into(), id: "m".into(), parent: Some("s1".into()), ts: 1, device: "X".into(), deleted: 0, cut: None, blob: None };

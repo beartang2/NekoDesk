@@ -484,6 +484,9 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     // (session_id, created_at): 세션 찾기와 오래된 세션 고르기(prune)를 같이 받는다. created_at: 하루 마무리 재료(between)
     "CREATE INDEX IF NOT EXISTS conversation_messages_session ON conversation_messages (session_id, created_at);
      CREATE INDEX IF NOT EXISTS conversation_messages_time ON conversation_messages (created_at);",
+    // 34 — 모르는 것이 든 받은 기록(더 새 버전이 더한 칸·설정 키·기록 종류)을 받은 그대로 따로 둔다(sync::later). 업데이트로 알게 되면
+    // sync::replay_later 가 적용한다 — 이 버전부터는 칸·키를 더하는 마이그레이션에 'since 0'(처음부터 다시 받기)이 필요 없다(옛 기기가 다 이 버전 이상이면)
+    "CREATE TABLE sync_later (coll TEXT NOT NULL, uid TEXT NOT NULL, ts INTEGER NOT NULL, rec TEXT NOT NULL, PRIMARY KEY (coll, uid));",
 ];
 
 /// 스키마를 최신으로 올린다. 앱 시작 시 1회 호출.
