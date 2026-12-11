@@ -46,22 +46,6 @@
   color: var(--text-muted);
 }
 
-.step-accordion__toggle-all {
-  background: none;
-  border: none;
-  border-radius: var(--r-sm);
-  color: var(--text-muted);
-  font-family: inherit;
-  font-size: 11px;
-  padding: 1px 6px;
-  transition: color var(--dur-micro), background var(--dur-micro);
-}
-
-.step-accordion__toggle-all:hover {
-  color: var(--text-primary);
-  background: var(--layer-hover);
-}
-
 .step-accordion__list {
   display: flex;
   flex-direction: column;

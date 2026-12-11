@@ -53,14 +53,16 @@ const sectionOf = (title: string) => screen.getByRole("heading", { name: title }
 
 const expanded = (name: RegExp) => screen.getByRole("button", { name }).getAttribute("aria-expanded");
 
-it("기억: 제목에 고양이 이름(조사는 받침대로), 펼친 줄은 쪽을 넘기면 다 접힌다(돌아와도)", async () => {
+it("기억: 제목에 고양이 이름(조사는 받침대로), 펼친 줄은 하나(다른 줄을 펴면 접힌다), 쪽을 넘기면 접힌다(돌아와도)", async () => {
   render(<MemoriesSection />);
   expect(screen.getByRole("heading", { name: "나비의 기억" })).toBeTruthy();
   expect(screen.queryByText("쉴 때 정리하기")).toBeNull(); // 스위치는 없앴다(늘 켬, docs/neko-about-page.md §4)
   await screen.findByText("기억 1 — 아주 긴 내용");
   fireEvent.click(screen.getByRole("button", { name: /기억 1 —/ }));
-  fireEvent.click(screen.getByRole("button", { name: /기억 2 —/ }));
   expect(expanded(/기억 1 —/)).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: /기억 2 —/ }));
+  expect(expanded(/기억 1 —/)).toBe("false");
+  expect(expanded(/기억 2 —/)).toBe("true");
   fireEvent.click(screen.getByRole("button", { name: "다음 5개" }));
   fireEvent.click(screen.getByRole("button", { name: /기억 6 —/ }));
   expect(expanded(/기억 6 —/)).toBe("true");
@@ -94,9 +96,14 @@ it("머릿속 아래: 궁금한 것(최근 5개)과 지식 노트(5장씩, 눌�
   expect(invoke).toHaveBeenCalledWith("open_external_url", { url: "https://example.org/a" });
   fireEvent.click(within(brain).getByRole("button", { name: "12월 5일" })); // 이 노트를 자라게 한 산책 — 산책 기록이 열린다
   expect(openWalk).toHaveBeenCalledWith(WALK);
+  // 다른 노트를 펴면 앞의 것은 접힌다(한 목록에서 하나)
+  fireEvent.click(within(brain).getByRole("button", { name: /주제 6/ }));
+  expect(expanded(/주제 7/)).toBe("false");
+  expect(within(brain).queryByText("알게 된 것 7")).toBeNull();
+  expect(within(brain).getByText("알게 된 것 6")).toBeTruthy();
   fireEvent.click(within(brain).getByRole("button", { name: "다음 5개" }));
   fireEvent.click(within(brain).getByRole("button", { name: "이전 5개" }));
-  expect(expanded(/주제 7/)).toBe("false");
+  expect(expanded(/주제 6/)).toBe("false");
 });
 
 it("머릿속 그림: 영역을 누르면 그 영역 칸(이름·한 줄·탐구 주제)이 열리고 노트가 그 영역 것으로 바뀐다. 다시 누르면 전체로", async () => {

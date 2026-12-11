@@ -67,7 +67,7 @@ beforeEach(() => {
   db.puts = [];
   localStorage.clear();
   __resetOrgChain();
-  useSessionOrg.setState({ org: { pins: [], archived: [], folders: [] }, folded: ["archive"] });
+  useSessionOrg.setState({ org: { pins: [], archived: [], folders: [] }, open: null });
   useSessionStore.setState({ sessions: SESSIONS, activeId: "a" });
 });
 afterEach(() => {
@@ -106,18 +106,35 @@ describe("정리 상태(session_org)", () => {
     useSessionOrg.setState({ org: { pins: [], archived: ["b"], folders: [] } });
     expect(liveMessages().map((m) => m.content)).toEqual(["보임"]);
   });
+
+  it("옛 접은 것 목록에 펼친 묶음이 여럿이면 불러올 때 가장 위의 것 하나만 펼친다", async () => {
+    db.org = JSON.stringify({ pins: [], archived: [], folders: [{ id: "f1", name: "일", items: [] }, { id: "f2", name: "놀이", items: [] }, { id: "f3", name: "책", items: [] }] });
+    localStorage.setItem("nekodesk_folded", JSON.stringify(["f1"])); // f2·f3·보관함이 펼쳐져 있었다
+    await useSessionOrg.getState().load();
+    expect(useSessionOrg.getState().open).toBe("f2");
+    expect(localStorage.getItem("nekodesk_open_group")).toBe('"f2"');
+    expect(localStorage.getItem("nekodesk_folded")).toBeNull();
+    // 한 번 바꾼 뒤에는 다시 안 바꾼다
+    useSessionOrg.getState().fold("f3");
+    await useSessionOrg.getState().load();
+    expect(useSessionOrg.getState().open).toBe("f3");
+  });
 });
 
 describe("대화 목록", () => {
-  it("평소엔 날짜 묶음만. 고정 → 폴더 → 날짜 → 보관함(접혀 있고 수만) 차례", () => {
+  it("평소엔 날짜 묶음만. 고정 → 폴더 → 날짜 → 보관함(접혀 있고 수만) 차례. 펼친 묶음은 하나 — 보관함을 펴면 폴더가 접힌다", () => {
     render(<SessionList onDelete={() => {}} isRunning={() => false} />);
     expect(labels()).toEqual(["# 오늘", "오늘 대화", "# 어제", "어제 대화", "# 이번 주", "이번 주 대화", "# 이전", "지난주 대화"]);
     cleanup();
-    useSessionOrg.setState({ org: { pins: ["d"], archived: ["b"], folders: [{ id: "f1", name: "일", items: ["c", "b"] }] } });
+    useSessionOrg.setState({ org: { pins: ["d"], archived: ["b"], folders: [{ id: "f1", name: "일", items: ["c", "b"] }] }, open: "f1" });
     render(<SessionList onDelete={() => {}} isRunning={() => false} />);
     expect(labels()).toEqual(["# 고정", "지난주 대화", "# ▾일", "이번 주 대화", "# 오늘", "오늘 대화", "# ▸보관함1"]);
     fireEvent.click(screen.getByRole("button", { name: /보관함/ }));
-    expect(labels().slice(-2)).toEqual(["# ▾보관함", "어제 대화"]);
+    expect(labels()).toEqual(["# 고정", "지난주 대화", "# ▸일1", "# 오늘", "오늘 대화", "# ▾보관함", "어제 대화"]);
+    fireEvent.click(screen.getByRole("button", { name: /보관함/ }));
+    expect(labels().slice(-2)).toEqual(["오늘 대화", "# ▸보관함1"]);
+    expect(useSessionOrg.getState().open).toBeNull();
+    expect(localStorage.getItem("nekodesk_open_group")).toBe("null");
   });
 
   it("⋯ 메뉴: 고정·보관은 정리에 적고, 삭제는 넘긴다", async () => {
@@ -139,7 +156,7 @@ describe("대화 목록", () => {
     expect(deleted).toEqual(["a"]);
   });
 
-  it("폴더로 › 새 폴더: 그 대화를 넣어 만들고 바로 이름 칸을 연다. 폴더 지우기는 대화를 날짜 묶음으로 돌린다", async () => {
+  it("폴더로 › 새 폴더: 그 대화를 넣어 만들고(펼쳐서) 바로 이름 칸을 연다. 폴더 지우기는 대화를 날짜 묶음으로 돌린다", async () => {
     render(<SessionList onDelete={() => {}} isRunning={() => false} />);
     fireEvent.click(screen.getAllByRole("button", { name: "대화 메뉴" })[2]); // 이번 주 대화
     fireEvent.click(screen.getByRole("menuitem", { name: "폴더로 ›" }));
@@ -192,22 +209,23 @@ describe("대화 목록", () => {
 });
 
 describe("끌어 놓아 차례 바꾸기", () => {
-  const org = (o: object) => {
-    useSessionOrg.setState({ org: { pins: [], archived: [], folders: [], ...o } });
+  /** open: 펼친 폴더 하나 */
+  const org = (o: object, open: string | null = null) => {
+    useSessionOrg.setState({ org: { pins: [], archived: [], folders: [], ...o }, open });
     db.org = JSON.stringify(useSessionOrg.getState().org);
     render(<SessionList onDelete={() => {}} isRunning={() => false} />);
     layout();
   };
 
   it("폴더 차례: 폴더 칸의 위 절반이면 그 앞, 아래 절반·날짜 묶음이면 뒤로. 놓일 자리는 가는 줄", async () => {
-    org({ folders: [{ id: "f1", name: "일", items: ["a"] }, { id: "f2", name: "놀이", items: [] }, { id: "f3", name: "책", items: [] }] });
+    org({ folders: [{ id: "f1", name: "일", items: ["a"] }, { id: "f2", name: "놀이", items: [] }, { id: "f3", name: "책", items: [] }] }, "f1");
     mouseTo("책", "일", "top");
     expect(rowEl("일").dataset.mark).toBe("before");
     expect(rowEl("책").hasAttribute("data-lifted")).toBe(true);
     fireEvent.pointerUp(document);
     await flush();
     expect(folders().map((f) => f.id)).toEqual(["f3", "f1", "f2"]);
-    expect(labels().filter((l) => l?.startsWith("#")).slice(0, 3)).toEqual(["# ▾책", "# ▾일", "# ▾놀이"]);
+    expect(labels().filter((l) => l?.startsWith("#")).slice(0, 3)).toEqual(["# ▸책", "# ▾일", "# ▸놀이"]);
     // '일' 칸은 머리줄 + 오늘 대화 두 줄 — 그 아래 절반(오늘 대화 줄)이면 다음 폴더 앞
     await mouseDrag("책", "오늘 대화", "bottom");
     expect(folders().map((f) => f.id)).toEqual(["f1", "f3", "f2"]);
@@ -219,7 +237,7 @@ describe("끌어 놓아 차례 바꾸기", () => {
   it("옛 자료는 지금처럼 최근 쓴 순으로 보이고, 폴더 안에서 끌면 그 차례가 손으로 정한 차례가 된다", async () => {
     const old = '{"pins":[],"archived":[],"folders":[{"id":"f1","name":"일","items":["c","a"]}]}'; // 새로 넣은 c 가 앞
     expect(parseOrg(old).folders[0]).toEqual({ id: "f1", name: "일", items: ["c", "a"] });
-    org(parseOrg(old));
+    org(parseOrg(old), "f1");
     expect(labels().slice(0, 3)).toEqual(["# ▾일", "오늘 대화", "이번 주 대화"]); // 바뀌기 전과 같다(활동 순)
     mouseTo("오늘 대화", "이번 주 대화", "bottom");
     expect(rowEl("이번 주 대화").dataset.mark).toBe("after");
@@ -235,35 +253,35 @@ describe("끌어 놓아 차례 바꾸기", () => {
     expect(placedAt(parseOrg(db.org), "c", "f1", "c", ["c", "a"]).folders[0].items).toEqual(["c", "a"]);
   });
 
-  it("다른 폴더의 놓은 자리로, 날짜 묶음으로 끌면 폴더에서 빠진다", async () => {
-    org({ folders: [{ id: "f1", name: "일", items: ["a"], ordered: true }, { id: "f2", name: "놀이", items: ["b", "d"], ordered: true }] });
-    await mouseDrag("오늘 대화", "지난주 대화", "top");
-    expect(folders().map((f) => f.items)).toEqual([[], ["b", "a", "d"]]);
+  it("날짜 묶음으로 끌면 폴더에서 빠지고, 펼친 폴더의 놓은 자리로 끌면 거기 들어간다", async () => {
+    org({ folders: [{ id: "f1", name: "일", items: ["a"], ordered: true }, { id: "f2", name: "놀이", items: ["b", "d"], ordered: true }] }, "f2");
     mouseTo("지난주 대화", "이번 주 대화", "top");
     expect(rowEl("이번 주").hasAttribute("data-over")).toBe(true); // 날짜 묶음은 차례가 없어 머리줄이 밝아진다
     expect(rowEls().some((e) => e.dataset.mark)).toBe(false);
     fireEvent.pointerUp(document);
     await flush();
-    expect(folders()[1].items).toEqual(["b", "a"]);
+    expect(folders()[1].items).toEqual(["b"]);
     expect(labels().slice(-2)).toEqual(["# 이전", "지난주 대화"]);
+    await mouseDrag("이번 주 대화", "어제 대화", "top");
+    expect(folders().map((f) => f.items)).toEqual([["a"], ["c", "b"]]);
   });
 
-  it("접힌 폴더 위에 잠깐 머물면 펼쳐지고, 머리줄에 놓으면 그 폴더 맨 앞", async () => {
-    useSessionOrg.setState({ folded: ["archive", "f1"] });
-    org({ folders: [{ id: "f1", name: "일", items: ["a"], ordered: true }] });
+  it("접힌 폴더 위에 잠깐 머물면 펼쳐지고(펼친 다른 폴더는 접힌다), 머리줄에 놓으면 그 폴더 맨 앞", async () => {
+    org({ folders: [{ id: "f1", name: "일", items: ["a"], ordered: true }, { id: "f2", name: "놀이", items: ["b"] }] }, "f2");
     expect(labels()).not.toContain("오늘 대화");
     mouseTo("이번 주 대화", "일", "top");
     expect(rowEl("일").hasAttribute("data-over")).toBe(true);
     await wait(700);
-    expect(useSessionOrg.getState().folded).toEqual(["archive"]);
-    expect(labels()).toEqual(expect.arrayContaining(["# ▾일", "오늘 대화"]));
+    expect(useSessionOrg.getState().open).toBe("f1");
+    expect(labels()).toEqual(expect.arrayContaining(["# ▾일", "오늘 대화", "# ▸놀이1"]));
+    expect(labels()).not.toContain("어제 대화");
     fireEvent.pointerUp(document);
     await flush();
     expect(folders()[0].items).toEqual(["c", "a"]);
   });
 
   it("폰: 길게 눌러야 끌린다 — 그 전에 움직이거나 목록이 구르면 스크롤이고, 끄는 동안은 스크롤을 막고, 뗀 뒤의 누르기는 대화를 안 연다", async () => {
-    org({ folders: [{ id: "f1", name: "일", items: [] }] });
+    org({ folders: [{ id: "f1", name: "일", items: [] }] }, "f1");
     const touch = (el: Element, y: number) => fireEvent.pointerDown(el, { pointerType: "touch", button: 0, clientX: 10, clientY: y });
     /** 손가락 움직임(touchmove). 돌려주는 값: 화면이 굴러가는 걸 막았나 */
     const slide = (y: number) => {

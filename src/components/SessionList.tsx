@@ -13,6 +13,7 @@ import "./SessionList.css";
  * 옮긴다. 놓일 자리는 가는 줄로 보이고, 접힌 폴더 위에 잠깐 머물면 펼쳐진다. 맥은 마우스로 끌고, 폰은 길게 눌러야 끌린다
  * (그 전에 움직이면 스크롤·서랍 밀기다 — 끄는 동안은 스크롤을 막는다).
  * 목록 줄과 머리줄을 한 줄로 늘어놓는다(useRevealChildren 이 목록의 바로 아래 자식만 본다).
+ * 접는 묶음(폴더·보관함)은 하나만 펼친다(사용자 결정 2026-12-11) — 하나를 펴면 다른 것은 접힌다. 고정·날짜 묶음은 접기가 없다.
  */
 
 /** 폰: 이만큼 누르고 있어야 끌린다. 그 전에 손가락이 TOUCH_SLOP 넘게 움직이면 스크롤이다 */
@@ -51,6 +52,9 @@ type Aim =
   | { kind: "at"; folder: string; before: string | null; shown: string[]; mark: Mark }
   | { kind: "place"; place: Place; over: string; expand?: string };
 type Mark = { key: string; edge: "before" | "after" };
+
+/** 펼친 하나 빼고 다 접혀 있다: 접힌 묶음 목록 */
+const foldedOf = (org: Org, open: string | null) => [...org.folders.map((f) => f.id), ARCHIVE_FOLD].filter((k) => k !== open);
 
 /** 줄 i 위 높이 y 에서 놓으면 어디로 가나. rect 는 줄 key → 화면 자리 */
 function aimAt(what: Drag, rows: Row[], i: number, y: number, rect: (key: string) => DOMRect, folded: string[]): Aim {
@@ -194,7 +198,7 @@ export function SessionList({ onDelete, isRunning }: {
   const activeId = useSessionStore((s) => s.activeId);
   const onSelect = useSessionStore((s) => s.setActiveId);
   const org = useSessionOrg((s) => s.org);
-  const folded = useSessionOrg((s) => s.folded);
+  const folded = foldedOf(org, useSessionOrg((s) => s.open));
   const { place, placeAt, moveFolder, newFolder, renameFolder, removeFolder, fold } = useSessionOrg.getState();
   // 목록 가장자리 페이드 + 화면에 들어온 줄만 올라오기(reactbits AnimatedList)
   const listRef = useRef<HTMLDivElement>(null);
@@ -215,7 +219,7 @@ export function SessionList({ onDelete, isRunning }: {
   const toNewFolder = async (id?: string) => {
     close();
     const f = await newFolder("새 폴더", id).catch(() => null);
-    if (f) setEditing(`f:${f}`);
+    if (f) { fold(f); setEditing(`f:${f}`); } // 새 폴더는 펼쳐 넣은 대화가 보이게
   };
   const rows = listRows(sessions, org, folded, drag?.kind === "session");
   const rowsRef = useRef(rows);
@@ -233,12 +237,12 @@ export function SessionList({ onDelete, isRunning }: {
       const rows = rowsRef.current;
       const i = el && list?.contains(el) ? rows.findIndex((r) => rowKey(r) === el.dataset.row) : -1;
       const els = new Map([...(list?.querySelectorAll<HTMLElement>("[data-row]") ?? [])].map((x) => [x.dataset.row, x]));
-      held = i < 0 ? null : aimAt(what, rows, i, at.y, (k) => els.get(k)!.getBoundingClientRect(), useSessionOrg.getState().folded);
+      held = i < 0 ? null : aimAt(what, rows, i, at.y, (k) => els.get(k)!.getBoundingClientRect(), foldedOf(useSessionOrg.getState().org, useSessionOrg.getState().open));
       setAim(held);
       const open = held?.kind === "place" ? held.expand : undefined;
       if (expand?.id !== open) {
         if (expand) clearTimeout(expand.timer);
-        expand = open ? { id: open, timer: window.setTimeout(() => { if (useSessionOrg.getState().folded.includes(open)) fold(open); }, EXPAND_MS) } : null;
+        expand = open ? { id: open, timer: window.setTimeout(() => { if (useSessionOrg.getState().open !== open) fold(open); }, EXPAND_MS) } : null;
       }
     };
     const scroll = () => { // 가장자리에서는 손을 멈춰도 굴러간다

@@ -1057,21 +1057,17 @@ const MEMORY_KIND_LABELS: Record<string, string> = {
 
 /**
  * 기억·정리 기록·속마음은 5개씩 넘겨 본다. 지워서 줄면 마지막 쪽으로 당긴다(쪽 번호를 그릴 때 자른다).
- * 한 줄로 잘린 줄은 눌러서 펼친다(open·toggle) — 쪽을 넘기면 펼친 것을 다 접는다(돌아와도 접혀 있다)
+ * 한 줄로 잘린 줄은 눌러서 펼친다(open·toggle) — 한 목록에서 하나만(사용자 결정 2026-12-11: 다른 줄을 펴면 앞의 것은 접힌다),
+ * 쪽을 넘기면 접는다(돌아와도 접혀 있다)
  */
 const PAGE = 5;
 function usePage<T>(items: T[]) {
   const [want, setWant] = useState(0);
-  const [open, setOpen] = useState<ReadonlySet<string | number>>(new Set());
+  const [open, setOpen] = useState<string | number | null>(null);
   const last = Math.max(0, Math.ceil(items.length / PAGE) - 1);
   const page = Math.min(want, last);
-  const setPage = (p: number) => { setWant(p); setOpen(new Set()); };
-  const toggle = (id: string | number) =>
-    setOpen((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
+  const setPage = (p: number) => { setWant(p); setOpen(null); };
+  const toggle = (id: string | number) => setOpen((prev) => (prev === id ? null : id));
   return { page, last, setPage, shown: items.slice(page * PAGE, page * PAGE + PAGE), total: items.length, open, toggle };
 }
 
@@ -1129,9 +1125,9 @@ export function MemoriesSection() {
           <AnimatePresence mode="popLayout" initial={false}>
             {memPage.shown.map((m) => (
               // layout="position": 펼칠 때 크기까지 늘려 그리면 글자가 잠깐 찌그러진다. 아래 줄만 미끄러지게
-              <motion.div className={`rule-row${open.has(m.id) ? " memory-row--open" : ""}`} key={m.id} {...listItem} layout="position">
+              <motion.div className={`rule-row${open === m.id ? " memory-row--open" : ""}`} key={m.id} {...listItem} layout="position">
                 <span className="memory-row__kind">{MEMORY_KIND_LABELS[m.kind] ?? m.kind}</span>
-                <button type="button" className="memory-row__text" aria-expanded={open.has(m.id)} onClick={() => toggle(m.id)}>
+                <button type="button" className="memory-row__text" aria-expanded={open === m.id} onClick={() => toggle(m.id)}>
                   <span className="rule-row__key">{m.content}</span>
                 </button>
                 <IconButton label="잊기" danger onClick={() => remove(m.id)}><Trash2 size={12} /></IconButton>
@@ -1168,10 +1164,10 @@ export function MindNotesSection() {
   // 속마음·비밀도 기억처럼 5개씩 넘겨 본다(사용자: 속마음 목록 페이징이 빠졌다 — 최대 40줄이 한 번에 늘어섰다). 줄은 눌러서 펼친다
   const traitPage = usePage(byKind.flatMap(([k, ts]) => ts.map((t) => [t, TRAIT_NAME[k]] as const)));
   const secretPage = usePage(secrets);
-  const traitRow = (t: Trait, kind: string, p: { open: ReadonlySet<string | number>; toggle: (id: string) => void }) => (
-    <div className={`rule-row${p.open.has(t.id) ? " memory-row--open" : ""}`} key={t.id}>
+  const traitRow = (t: Trait, kind: string, p: { open: string | number | null; toggle: (id: string) => void }) => (
+    <div className={`rule-row${p.open === t.id ? " memory-row--open" : ""}`} key={t.id}>
       <span className="memory-row__kind">{kind}</span>
-      <button type="button" className="memory-row__text" aria-expanded={p.open.has(t.id)} onClick={() => p.toggle(t.id)}>
+      <button type="button" className="memory-row__text" aria-expanded={p.open === t.id} onClick={() => p.toggle(t.id)}>
         <span className="rule-row__key">{t.text}</span>
       </button>
       <span className="mind-row__at">{t.n}번 · {MIND_AT.format(new Date(t.since))}부터</span>
@@ -1286,7 +1282,7 @@ function BrainSection() {
           <div className="rule-list">
             {page.shown.map((k) => {
               // 기억 목록처럼 눌러서 펼친다(쪽을 넘기면 접힌다). 펼치면 알게 된 줄·출처·산책 기록
-              const isOpen = page.open.has(k.id);
+              const isOpen = page.open === k.id;
               return (
                 <div key={k.id}>
                   <div className={`rule-row${isOpen ? " memory-row--open" : ""}`}>
