@@ -19,7 +19,7 @@ import * as DD from "./decor-draw.js";
 import * as FA from "./furniture-art.js";
 import * as DR from "./dream-art.js";
 import { roomWindows } from "./room-window.js";
-import { WEAR_SLOTS, GARMENT_SLOTS, WEAR_TAIL_AT, wearBox, wearFrame } from "./wear-frame.js";
+import { WEAR_SLOTS, GARMENT_SLOTS, WEAR_TAIL_AT, neckLift, wearBox, wearFrame, wearTexBox } from "./wear-frame.js";
 import { composeGarment, cutOf } from "./wear-cut.js";
 import { COATS, EYES, INK, WHITE, coatOf, hex2rgb, mixc } from "./coat-colors.js";
 
@@ -2285,15 +2285,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       for (const t of garments) if (t.over) drawTex(ctx, t.over, bm);
       ctx.restore();
     }
-    if (wt && wt.neck) drawTex(ctx, wt.neck, bm); // 목: 몸통을 따라가고, 바로 다음에 칠하는 머리(턱)가 위쪽을 가린다
     const hm = headMatrix();
-    clipped(head, (g) => { base(g); drawTex(g, tex.head, hm); });
-    // 중모·장모는 머리 둘레 털(갈기)이 가슴까지 내려와 목에 건 것을 덮는다(사용자: 스카프가 거의 안 보인다) — 털 위에 한 번 더 찍는다.
-    // 털 없는 머리(턱) 자리는 빼서, 단모처럼 턱 밑으로 들어가 보인다
-    if (wt && wt.neck && c.fur !== "short") {
-      const out = new Path2D(); out.rect(RX, RY, RW, RH); addHead(out);
-      ctx.save(); ctx.clip(out, "evenodd"); drawTex(ctx, wt.neck, bm); ctx.restore();
+    // 목: 머리(턱 밑)를 따라가고, 바로 다음에 칠하는 머리(턱·머리 둘레 털)가 위쪽을 가린다 — 그림이 목둘레 호로 휘어 있어(bendNeck)
+    // 양 끝은 머리 밑으로 들어간다. 턱을 바닥에 대면 바닥 밑으로 나가므로 자락처럼 바닥에서 자른다
+    if (wt && wt.neck) {
+      ctx.save(); ctx.beginPath(); ctx.rect(RX, RY, RW, Math.max(0, floorY + 1.5 * S - RY)); ctx.clip();
+      drawTex(ctx, wt.neck, hm);
+      ctx.restore();
     }
+    clipped(head, (g) => { base(g); drawTex(g, tex.head, hm); });
     if (wt && wt.head) drawTex(ctx, wt.head, hm); // 머리 위: 머리·귀보다 앞. 눈·코보다 위쪽이라 얼굴은 안 가린다
   }
 
@@ -2632,11 +2632,26 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const ink = (a) => `rgba(58, 44, 52, ${a})`;
     let gr;
     if (slot === "head") { gr = g.createLinearGradient(0, b.y0 + b.h, 0, b.y0 + b.h - 14); gr.addColorStop(0, ink(0.24)); gr.addColorStop(1, ink(0)); }       // 머리에 닿는 아래쪽
-    else if (slot === "neck") { gr = g.createLinearGradient(0, b.y0 + b.h * 0.12, 0, b.y0 + b.h * 0.6); gr.addColorStop(0, ink(0.26)); gr.addColorStop(1, ink(0)); } // 턱 밑(칸을 따라 — 털 길이로 칸이 커진다)
+    else if (slot === "neck") { gr = g.createLinearGradient(0, b.y0 + b.h * 0.3, 0, b.y0 + b.h * 0.75); gr.addColorStop(0, ink(0.26)); gr.addColorStop(1, ink(0)); } // 턱 밑(칸을 따라 — 털 길이로 칸이 커진다)
     else { gr = g.createLinearGradient(-9, 0, 9, 0); gr.addColorStop(0, ink(0.16)); gr.addColorStop(0.5, ink(0)); gr.addColorStop(1, ink(0.16)); }      // 꼬리를 감싼 양옆
     g.globalCompositeOperation = "source-atop";
     g.fillStyle = gr; g.fillRect(b.x0, b.y0, b.w, b.h);
     g.globalCompositeOperation = "source-over";
+  }
+  /**
+   * 목 것을 목둘레를 따라 둥글게 휜다(사용자 2026-12-11: 목줄·스카프는 턱에 매달린 것이 아니라 목을 감은 것처럼 — 애초에 둥글게,
+   * 호에 맞게 그린다). 곧게 그린 그림(src, 칸 상자 fb)의 세로줄마다 호만큼 위로 올려 옮긴다(wear-frame neckLift): 칸 가운데는
+   * 제자리, 양옆으로 갈수록 말려 올라가 끝은 머리 밑에 가려진다. 가로 폭과 세로 방향은 그대로라 가운데에 달린 것은 거의 안 변하고
+   * 늘어진 것은 곧게 늘어진다. 구울 때 한 번(세로줄마다 drawImage) — 매 프레임 비용은 없다
+   */
+  function bendNeck(src, fb, b, f, R, out) {
+    const og = out.getContext("2d");
+    if (!og) return;
+    const top = (fb.y0 - b.y0) * R; // 안 올린 줄이 놓이는 높이
+    for (let px = 0; px < src.width; px++) {
+      const gx = (fb.x0 + (px + 0.5) / R - f.ox) / f.u;
+      og.drawImage(src, px, 0, 1, src.height, px, top - neckLift(gx) * f.u * R, 1, src.height);
+    }
   }
   function buildWear() {
     wornStale = false; wornS = S; wornD = DPR; wornFurLen = cat.fur;
@@ -2651,12 +2666,17 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         if (G) wornTex[slot] = { canvas: G.on, ...G.box, over: G.over && { canvas: G.over, ...G.box }, legs: G.legs, covers: G.covers };
         continue;
       }
-      const b = wearBox(slot, cat.fur), f = wearFrame(slot, cat.fur), cv = canvasOf(Math.ceil(b.w * R), Math.ceil(b.h * R));
-      const g = cv.getContext("2d");
-      if (!g) continue;
-      g.setTransform(R, 0, 0, R, -b.x0 * R, -b.y0 * R);
+      // fb: 도형 칸의 상자, b: 구워 둘 그림의 상자(목은 호로 휘어 칸보다 위로 길다)
+      const f = wearFrame(slot, cat.fur), fb = wearBox(slot, cat.fur), b = wearTexBox(slot, cat.fur);
+      const flat = canvasOf(Math.ceil(fb.w * R), Math.ceil(fb.h * R)), fg = flat.getContext("2d");
+      if (!fg) continue;
+      fg.setTransform(R, 0, 0, R, -fb.x0 * R, -fb.y0 * R);
       const bd = shapeBounds(shape);
-      drawShape(g, shape, f.ox, f.oy, f.u, edgeBlur(g, Math.max(bd.w, bd.h) * f.u));
+      drawShape(fg, shape, f.ox, f.oy, f.u, edgeBlur(fg, Math.max(bd.w, bd.h) * f.u));
+      let cv = flat;
+      if (slot === "neck") { cv = canvasOf(Math.ceil(b.w * R), Math.ceil(b.h * R)); bendNeck(flat, fb, b, f, R, cv); }
+      const g = cv.getContext("2d");
+      g.setTransform(R, 0, 0, R, -b.x0 * R, -b.y0 * R);
       shadeProp(g, slot, b);
       wornTex[slot] = { canvas: cv, x0: b.x0, y0: b.y0, w: b.w, h: b.h };
     }

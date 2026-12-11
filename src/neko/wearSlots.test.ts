@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNeko, type NekoController } from "./engine/neko-engine";
+import { neckLift } from "./engine/wear-frame";
 import { GARMENT_SLOTS, WEAR_CUTS, WEAR_CUT_GUIDE, WEAR_CUT_LABEL, WEAR_CUT_SLOTS, WEAR_FRAME, WEAR_GRID, WEAR_GUIDE, WEAR_LABEL, WEAR_SLOTS, WEAR_TAIL_AT, cutOf, isWearCut, isWearSlot, wearBox, type Wear } from "./wearSlots";
 
 /** 입을 것의 자리와 좌표계(docs/neko-wear-look.md) — 자리마다 하나, 칸이 몸의 어디에 놓이는지, 엔진 setWear 의 꼴 */
@@ -83,15 +84,14 @@ describe("설명의 숫자는 엔진의 몸 치수와 맞는다", () => {
     expect(Math.abs(ty + 10)).toBeLessThan(2);
   });
 
-  it("목: 칸 폭이 몸통 길이의 3분의 1쯤, 턱 선(몸통 로컬 y -4 쯤)이 y -26, 가슴 앞선(x 47~50)이 x 10~13", () => {
-    expect(wearBox("neck").w / 96).toBeCloseTo(1 / 3, 1);
-    expect(local("neck", 0, -26)[1]).toBeCloseTo(-4, 0);
-    expect(local("neck", 10, 0)[0]).toBeCloseTo(47, 0);
-    expect(local("neck", 13, 0)[0]).toBeCloseTo(50, 0);
-    // 앞다리 뿌리(먼 쪽 (28, 13))는 왼쪽 아래 구석
-    const [lx, ly] = [(28 - 38) / 0.9, (13 - 19.4) / 0.9];
-    expect(lx).toBeLessThan(-8);
-    expect(ly).toBeGreaterThan(-10);
+  it("목: 칸 폭이 목 굵기(28)·머리 폭(74)의 5분의 2쯤, 턱 끝(머리 로컬 y 27)이 칸 가운데의 y -24, 칸 끝은 10칸쯤 말려 올라간다", () => {
+    expect(Math.abs(wearBox("neck").w - 28)).toBeLessThan(1.5);
+    expect(wearBox("neck").w / 74).toBeCloseTo(2 / 5, 1);
+    expect(local("neck", 0, -24)[1]).toBeCloseTo(27, 0);
+    expect(neckLift(0)).toBe(0);
+    expect(neckLift(16)).toBeCloseTo(10, 0);
+    expect(neckLift(-16)).toBe(neckLift(16));
+    expect(neckLift(8)).toBeLessThan(neckLift(16) / 4); // 가운데 쪽은 거의 안 올라간다(가운데에 단 것은 그대로)
   });
 });
 
