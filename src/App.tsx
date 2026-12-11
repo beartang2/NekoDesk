@@ -74,6 +74,7 @@ import { startWalkBrain, type WalkBefore, type WalkBrain } from "./agent/walk";
 import { useNekoController } from "./neko/nekoHost";
 import { buildPath, EXTRA_WAIT_MS, fallbackLegs, hurryHome, lastWalkWith, walkingElsewhere, nextWalkAt, routineName, positionAt, toLatLon, toMeters, walkEnd, walkStart, WALK_MS, type SharedWalk, type Walk } from "./lib/walk";
 import { watchHere } from "./lib/here";
+import { syncAlerts } from "./lib/eventAlerts";
 import { planWalk, prepareWalk } from "./lib/walkPlan";
 import { watchWindowMin } from "./lib/windowMin";
 import { DEFAULT_SIDEBAR_W, useLayout } from "./hooks/useLayout";
@@ -1430,8 +1431,15 @@ export default function App() {
         const now = Date.now();
         const notified = getNotified();
         let changed = false;
+        // 폰: 앱이 꺼져도 오게 iOS 에 예약해 둔다(lib/eventAlerts) — 예약한 것은 여기서 건너뛰고, 때가 지난 예약은 알린 것으로 친다
+        let booked = new Set<number>();
+        if (IS_PHONE) {
+          const a = await syncAlerts(await scheduleApi.list("week"), now);
+          booked = a.pending;
+          for (const id of a.delivered) if (!notified.has(id)) { notified.add(id); changed = true; }
+        }
         for (const ev of events) {
-          if (notified.has(ev.id) || ev.all_day) continue;
+          if (notified.has(ev.id) || ev.all_day || booked.has(ev.id)) continue;
           const start = parseEventDate(ev.start_at).getTime();
           const diff = start - now;
           if (diff > 0 && diff <= 15 * 60 * 1000) {
@@ -1455,7 +1463,10 @@ export default function App() {
 
     checkUpcoming();
     const id = window.setInterval(checkUpcoming, 60_000);
-    return () => window.clearInterval(id);
+    // 폰은 뒤로 가는 순간 예약을 최신으로(그 뒤로는 JS 가 멈춘다)
+    const onHide = () => { if (IS_PHONE && document.hidden) void checkUpcoming(); };
+    document.addEventListener("visibilitychange", onHide);
+    return () => { window.clearInterval(id); document.removeEventListener("visibilitychange", onHide); };
   }, []);
 
   // ── 데일리 브리핑 (하루 첫 실행 시 오늘 날씨+일정+TODO 메시지 삽입) ────────

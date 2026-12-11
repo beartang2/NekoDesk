@@ -2769,6 +2769,7 @@ dependencies = [
  "tauri-plugin-notification",
  "tauri-plugin-updater",
  "thiserror 1.0.69",
+ "time",
  "zip 9.4.1",
 ]
 
