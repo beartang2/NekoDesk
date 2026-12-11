@@ -1073,6 +1073,35 @@ fn records_lost_on_one_side_come_back_after_reconcile() {
 }
 
 #[test]
+fn tombstones_the_server_purged_are_not_pushed_again_but_still_beat_a_revived_copy() {
+    let (a, b, mut s) = (db(), db(), Store::default());
+    session_put(&a, "old", "오래전에 지운 대화", 1).unwrap();
+    session_put(&a, "new", "어제 지운 대화", 2).unwrap();
+    upload(&a, "A", &mut s);
+    apply_all(&b, "B", &s.0.values().cloned().collect::<Vec<_>>());
+    // 폰(b)은 그 뒤로 꺼져 있었다. 맥(a)이 둘 다 지웠고, 서버는 90일 지난 표시를 치웠다(어제 것은 서버가 잃었다고 치자)
+    session_delete(&a, "old").unwrap();
+    session_delete(&a, "new").unwrap();
+    upload(&a, "A", &mut s);
+    let long_ago = now_ms() - reconcile::TOMB_MS;
+    a.execute("UPDATE sync_meta SET ts = ?1 WHERE coll = 'session' AND uid = 'old'", [long_ago - 1_000]).unwrap();
+    s.0.retain(|(c, _), _| c != "session");
+    let plan = s.reconcile(&a, "A");
+    assert_eq!(plan.pushed, 1, "어제 지운 표시만 다시 올린다 — 치운 것은 되살리지 않는다");
+    upload(&a, "A", &mut s);
+    // 오래 꺼진 폰이 켜져 살아 있는 옛 사본을 다시 올려도, 맥에 남은 표시가 다시 지운다
+    b.execute("UPDATE sync_meta SET ts = ?1 WHERE coll = 'session' AND uid = 'old'", [long_ago - 5_000]).unwrap();
+    s.reconcile(&b, "B");
+    upload(&b, "B", &mut s);
+    assert_eq!(s.0[&("session".to_string(), "old".to_string())].deleted, 0, "되살아난 사본이 올라갔다");
+    let plan = s.reconcile(&a, "A");
+    assert_eq!(plan.pushed, 1);
+    upload(&a, "A", &mut s);
+    s.reconcile(&b, "B");
+    assert!(session_ids(&b).is_empty(), "{:?}", session_ids(&b));
+}
+
+#[test]
 fn an_edited_message_replaces_the_copy_on_other_devices() {
     let (a, b, c, mut s) = (db(), db(), db(), Store::default());
     session_put(&a, "s", "가계부", 1).unwrap();
