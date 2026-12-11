@@ -19,7 +19,7 @@ import * as DD from "./decor-draw.js";
 import * as FA from "./furniture-art.js";
 import * as DR from "./dream-art.js";
 import { roomWindows } from "./room-window.js";
-import { WEAR_SLOTS } from "./wear-frame.js";
+import { WEAR_SLOTS, WEAR_FRAME, WEAR_TAIL_AT, wearBox } from "./wear-frame.js";
 import { COATS, EYES, INK, WHITE, coatOf, hex2rgb, mixc } from "./coat-colors.js";
 
 export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 strict
@@ -2233,7 +2233,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const clipped = (path, paint) => { ctx.save(); ctx.clip(path); paint(ctx); ctx.restore(); };
     const tailK = c.fur === "long" ? 2.4 : 1.2, nT = tail.ts.length;
     // 꼬리·다리: 뿌리→끝 색 띠를 찍는다(찍는 동그라미가 실루엣보다 커서 빈틈이 없다)
-    const paintTail = () => clipped(tail.path, (g) => stamp(g, tail.ts.map(([x, y, r], i) => [x, y, r * tailK + 3 * S, i / (nT - 1)]), tex.tail));
+    // 입은 것(자리마다 미리 그린 한 장): 꼬리 것은 꼬리 바로 위에, 몸 것은 몸통 실루엣 안에, 목 것은 머리 밑에, 머리 것은 머리 위에
+    const wt = wearTex();
+    const paintTail = () => {
+      clipped(tail.path, (g) => stamp(g, tail.ts.map(([x, y, r], i) => [x, y, r * tailK + 3 * S, i / (nT - 1)]), tex.tail));
+      if (wt && wt.tail && nT > 2) drawTex(ctx, wt.tail, tailWearMatrix(tail.ts));
+    };
     if (!c.tailFront) paintTail();
     // 식빵·누워 자기(발을 접어 넣음)와 장모(몸 털이 다리 윗부분을 덮음)일 땐 가까운 다리도 몸 아래에 칠한다.
     // 위에 칠하면 줄무늬·양말이 몸 위로 다리 모양 그대로 도드라져 어색하다
@@ -2245,10 +2250,17 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     // 다 덮지 못한다(그 자리가 비어 머리와 몸이 끊겨 보였다). 그때만 바탕색을 먼저 깐다.
     const flat = Math.abs(c.turn.x) < 0.3;
     const base = (g) => { if (flat) { g.fillStyle = tex.base; g.fillRect(0, 0, W, H); } };
-    clipped(body, (g) => { base(g); drawTex(g, tex.body, bodyMatrix()); });
+    const bm = bodyMatrix();
+    clipped(body, (g) => { base(g); drawTex(g, tex.body, bm); });
+    // 몸에 입는 것: 몸통 외곽(출렁이는 실루엣 그대로)으로 오려 내고 몸통 무늬와 같은 변환으로 찍는다 — 몸이 휘고 눌리고 늘어나도
+    // 실루엣 밖으로 안 나간다. 털 다발·목·꼬리 뿌리는 오려 내는 경로에 넣지 않아 옷 가장자리 밖으로 털이 그대로 보인다
+    if (wt && wt.body) { const torso = new Path2D(); addBody(torso); clipped(torso, (g) => drawTex(g, wt.body, bm)); }
     if (!legsUnder) clipped(nearLegs, (g) => paintLegs(g, false));
     if (c.tailFront) paintTail(); // 앉아서 앞으로 감은 꼬리
-    clipped(head, (g) => { base(g); drawTex(g, tex.head, headMatrix()); });
+    if (wt && wt.neck) drawTex(ctx, wt.neck, bm); // 목: 몸통을 따라가고, 바로 다음에 칠하는 머리(턱)가 위쪽을 가린다
+    const hm = headMatrix();
+    clipped(head, (g) => { base(g); drawTex(g, tex.head, hm); });
+    if (wt && wt.head) drawTex(ctx, wt.head, hm); // 머리 위: 머리·귀보다 앞. 눈·코보다 위쪽이라 얼굴은 안 가린다
   }
 
   /* ================= 활동 엔진 =================
@@ -2563,6 +2575,46 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const raw = w && Object.hasOwn(w, slot) ? w[slot] : null, shape = raw ? validateShape(raw) : null;
       if (shape && shape !== DEFAULT_SHAPE) worn[slot] = shape; else delete worn[slot];
     }
+    wornStale = true;
+    kick();
+  }
+  /* 입은 것은 자리마다 한 장씩 미리 그려 둔다(그 부위 로컬 좌표의 그림 — 털 무늬 coatTex 와 같은 꼴). 매 프레임에는 그 그림을
+     부위의 변환 그대로 옮겨 찍기만 한다(drawImage 한 번씩) — 도형을 다시 그리지 않고 흐림(shadowBlur)도 다시 계산하지 않는다.
+     입은 것·크기(S)·화면 배율(DPR)이 바뀌거나 iOS 가 그림을 버렸을 때만 다시 만든다. 움직임(mv)이 든 도형은 멈춘 모습으로 */
+  const wornTex = {};      // 자리 → { canvas, x0, y0, w, h }(로컬 상자)
+  let wornStale = false, wornS = 0, wornD = 0;
+  function buildWear() {
+    wornStale = false; wornS = S; wornD = DPR;
+    const R = clamp(S * DPR * 1.2, 1, 4); // 로컬 1 = 화면 S·DPR px(체형으로 조금 더 커진다)
+    for (const slot of WEAR_SLOTS) {
+      const shape = worn[slot];
+      if (!shape) { delete wornTex[slot]; continue; }
+      const b = wearBox(slot), f = WEAR_FRAME[slot], cv = document.createElement("canvas");
+      cv.width = Math.ceil(b.w * R); cv.height = Math.ceil(b.h * R);
+      const g = cv.getContext("2d");
+      if (!g) { delete wornTex[slot]; continue; }
+      g.setTransform(R, 0, 0, R, -b.x0 * R, -b.y0 * R);
+      // 몸에 입는 것은 실루엣으로 잘려 가장자리가 안 보인다 — 가장자리 그림자(회색 밑칠)를 깔지 않는다
+      const bd = shapeBounds(shape);
+      drawShape(g, shape, f.ox, f.oy, f.u, slot === "body" ? 0 : edgeBlur(g, Math.max(bd.w, bd.h) * f.u));
+      wornTex[slot] = { canvas: cv, x0: b.x0, y0: b.y0, w: b.w, h: b.h };
+    }
+  }
+  /** 이번 프레임에 쓸 입은 것 그림들(바뀐 것이 있으면 다시 만든다). 아무것도 안 입었으면 null — 그릴 일이 하나도 없다 */
+  function wearTex() {
+    if (wornStale || wornS !== S || wornD !== DPR) buildWear();
+    for (const slot of WEAR_SLOTS) if (wornTex[slot]) return wornTex;
+    return null;
+  }
+  /**
+   * 꼬리에 단 것의 변환: 꼬리 길(ts — 뿌리→끝, 고른 간격) 위 WEAR_TAIL_AT 자리가 원점, 칸의 위(-y)가 꼬리 끝 쪽.
+   * 바라보는 쪽에 따라 좌우를 뒤집어 한쪽으로 치우친 모양도 같이 뒤집힌다
+   */
+  function tailWearMatrix(ts) {
+    const n = ts.length, i = clamp(Math.round((n - 1) * WEAR_TAIL_AT), 1, n - 2), p = ts[i], a = ts[i - 1], b = ts[i + 1];
+    const tx = b[0] - a[0], ty = b[1] - a[1], l = Math.hypot(tx, ty) || 1, ux = tx / l, uy = ty / l; // 끝 쪽 단위 벡터 = 로컬 -y
+    const fx = cat.face < 0 ? -1 : 1;
+    return [-uy * S * fx, ux * S * fx, -ux * S, -uy * S, p[0], p[1]];
   }
   let decorDrag = null;    // { id, pointerId, dx, dy, x, bottom, sx, sy, started?, hang?, hold? } 끄는 중(무대 px). hold = 터치 꾹 누르기 재는 중, started = 누른 자리(sx·sy)에서 HOLD_SLOP 넘게 움직였다(끌기 시작), hang = 걸기 링(DD.hangStep)
   let thrownId = null;     // 마지막으로 던진 물건(쫓아가기 chase 가 쫓는다)
@@ -6342,6 +6394,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function revive(restored) {
     const lost = coatLost();
     if (lost) generateCoat();
+    if (lost || restored === true) wornStale = true; // 입은 것의 그림도 같이 버려졌을 수 있다
     if (AWAY) AWAY.drawn = false;
     resize();
     kick();

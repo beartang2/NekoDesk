@@ -80,9 +80,15 @@ describe("설명의 숫자는 엔진의 몸 치수와 맞는다", () => {
     expect(Math.abs(ty + 10)).toBeLessThan(2);
   });
 
-  it("목: 칸 폭이 몸통 길이의 3분의 1쯤, 가슴 앞선(몸통 로컬 x 47 쯤)이 x 10 쯤", () => {
+  it("목: 칸 폭이 몸통 길이의 3분의 1쯤, 턱 선(몸통 로컬 y -4 쯤)이 y -26, 가슴 앞선(x 47~50)이 x 10~13", () => {
     expect(wearBox("neck").w / 96).toBeCloseTo(1 / 3, 1);
+    expect(local("neck", 0, -26)[1]).toBeCloseTo(-4, 0);
     expect(local("neck", 10, 0)[0]).toBeCloseTo(47, 0);
+    expect(local("neck", 13, 0)[0]).toBeCloseTo(50, 0);
+    // 앞다리 뿌리(먼 쪽 (28, 13))는 왼쪽 아래 구석
+    const [lx, ly] = [(28 - 38) / 0.9, (13 - 19.4) / 0.9];
+    expect(lx).toBeLessThan(-8);
+    expect(ly).toBeGreaterThan(-10);
   });
 });
 
