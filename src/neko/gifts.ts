@@ -99,6 +99,27 @@ export interface NekoGift {
    * 놓을 수 없고(읽을 때 placed 를 버린다), 물건 100개 상한과 따로 센다(PROGRAM_MAX). 실행은 맥에서만(lib/progBox)
    */
   program?: GiftProgram;
+  /**
+   * 입을 것(docs/neko-wear.md, 사용자 결정 2026-12-11): 산책에서 물어 온 옷·소품. 모양(shape)은 그 자리의 좌표계로 그린 것이다 — 무대
+   * 물건이 아니라 놓을 수 없다(읽을 때 placed 를 버린다). 입은 것은 자리마다 wornAt 이 가장 늦은 하나(neko/wear.ts)
+   */
+  wear?: GiftWear;
+}
+
+/** 입을 것의 칸. slot 은 자리 이름(neko/wearSlots). 모르는 자리(새 버전이 더한 자리)는 그대로 두되 입히지 않는다 */
+export interface GiftWear {
+  slot: string;
+  /** 입은 때(epoch ms). 없으면 안 입었다. 같은 자리에 여럿이면 가장 늦은 것만 입은 것 — 두 기기가 따로 입혀도 하나로 모인다 */
+  wornAt?: number;
+}
+
+/** 받은 값 → 입을 것 칸. 자리 이름이 없으면 null */
+export function parseWear(v: unknown): GiftWear | null {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const slot = typeof o.slot === "string" ? o.slot.trim().slice(0, 24) : "";
+  if (!slot) return null;
+  const t = o.wornAt;
+  return { slot, ...(typeof t === "number" && Number.isFinite(t) && t > 0 ? { wornAt: t } : {}) };
 }
 
 /** 프로그램 선물의 칸. 글은 모두 글자로만 보인다(마크다운·HTML 로 그리지 않는다) */
@@ -172,11 +193,13 @@ export function decorItems(gifts: NekoGift[], at: NekoPlacement, screen?: Screen
   });
 }
 
-/** 넘치면 놓이지 않은 것 중 오래된 것부터 뺀다. 놓인 건 사용자가 고른 것이라 남긴다. 프로그램은 세지도 빼지도 않는다(따로 센다) */
+/**
+ * 넘치면 놓이지 않은 것 중 오래된 것부터 뺀다. 놓인 것·입은 것은 사용자(네코)가 고른 것이라 남긴다. 프로그램은 세지도 빼지도 않는다(따로 센다)
+ */
 export function capGifts(list: NekoGift[], max = MAX_GIFTS): NekoGift[] {
   const out = list.slice();
   for (let n = out.filter((g) => !g.program).length; n > max; n--) {
-    const i = out.findIndex((g) => !g.program && !g.placed);
+    const i = out.findIndex((g) => !g.program && !g.placed && !g.wear?.wornAt);
     out.splice(i >= 0 ? i : out.findIndex((g) => !g.program), 1);
   }
   return out;
@@ -198,7 +221,8 @@ interface GiftStore {
   reload: () => Promise<void>;
   /** 모양은 받은 그대로 넘겨도 된다(여기서 검사한다) */
   /** program 을 주면 프로그램 선물(검사해서 안 맞으면 넣지 않는다). 모양·놀이·크기·자리는 버린다 */
-  add: (g: Omit<NekoGift, "id" | "at" | "shape" | "play" | "size" | "program"> & Partial<Pick<NekoGift, "id" | "at">> & { shape: unknown; play?: unknown; size?: unknown; program?: unknown }) => void;
+  /** wear 를 주면 입을 것(검사해서 안 맞으면 보통 선물). 놀이·크기·자리는 버린다 */
+  add: (g: Omit<NekoGift, "id" | "at" | "shape" | "play" | "size" | "program" | "wear"> & Partial<Pick<NekoGift, "id" | "at">> & { shape: unknown; play?: unknown; size?: unknown; program?: unknown; wear?: unknown }) => void;
   /**
    * 장소 at 의 그 자리에 놓는다("auto" 면 그 장소 바닥의 빈 곳). at 을 안 주면 놓여 있던 장소 그대로(무대 안에서
    * 끌어 옮길 때). 다른 장소를 주면 그리로 옮긴다. 그 장소에 안 맞는 크기면 아무것도 안 한다. null 이면 치운다(선물함으로)
@@ -208,6 +232,8 @@ interface GiftStore {
    */
   place: (id: string, spot: NekoDecorSpot | "auto" | null, at?: NekoPlacement, screen?: string, hang?: boolean) => void;
   remove: (id: string) => void;
+  /** 입을 것의 입은 때를 적는다(null 이면 벗김). 자리마다 하나는 neko/wear.ts 가 맞춘다. 입을 것이 아니면 아무것도 안 한다 */
+  setWorn: (id: string, wornAt: number | null) => void;
   /** 네코가 갖고 놀았다(엔진 decorPlayed) */
   played: (id: string, at: number) => void;
   /**
@@ -266,9 +292,12 @@ function parseGifts(raw: string | null): NekoGift[] {
     return Array.isArray(parsed)
       ? parsed.filter((g) => g && g.id).map((g) => {
         // 프로그램: 무대에 안 놓인다 — 옛 버전이 놓은 자리는 메모리에서만 버린다(DB 값은 그대로). 칸이 망가졌으면 보통 선물로
-        const { program: rawProgram, ...rest } = g;
+        const { program: rawProgram, wear: rawWear, ...rest } = g;
         const program = rawProgram !== undefined ? parseProgram(rawProgram) : null;
         if (program) { const { placed: _p, ...plain } = rest; return { ...plain, shape: validateShape(g.shape), program }; }
+        // 입을 것: 무대에 안 놓인다(프로그램과 같이). 칸이 망가졌으면 보통 선물로
+        const wear = rawWear !== undefined ? parseWear(rawWear) : null;
+        if (wear) { const { placed: _p, ...plain } = rest; return { ...plain, shape: validateShape(g.shape), wear }; }
         return {
           ...rest,
           shape: validateShape(g.shape),
@@ -312,6 +341,19 @@ export const useNekoGifts = create<GiftStore>((set, get) => ({
       quiet(giftsApi.add(stored));
       return;
     }
+    const wear = g.wear !== undefined ? parseWear(g.wear) : null;
+    if (wear) {
+      const gift: NekoGift = {
+        id: g.id ?? crypto.randomUUID(), at: g.at ?? new Date().toISOString(), title: cleanShownText(g.title ?? ""), body: cleanShownText(g.body ?? ""),
+        shape: validateShape(g.shape), wear,
+      };
+      const all = [...get().gifts, gift], gifts = capGifts(all);
+      set({ gifts });
+      quiet(giftsApi.add(gift));
+      const dropped = all.filter((x) => !gifts.includes(x)).map((x) => x.id);
+      if (dropped.length) quiet(giftsApi.remove(dropped));
+      return;
+    }
     const play = PLAYS.includes(g.play as NekoGiftPlay) ? (g.play as NekoGiftPlay) : undefined;
     const size = GIFT_SIZES.includes(g.size as NekoGiftSize) ? (g.size as NekoGiftSize) : undefined;
     const gift: NekoGift = {
@@ -328,7 +370,7 @@ export const useNekoGifts = create<GiftStore>((set, get) => ({
   },
   place(id, spot, at, screen, hang = false) {
     const gift = get().gifts.find((g) => g.id === id);
-    if (!gift || gift.program) return;
+    if (!gift || gift.program || gift.wear) return;
     let placed: GiftPlacement | null = null;
     if (spot !== null) {
       const where = at ?? gift.placed?.at;
@@ -379,6 +421,13 @@ export const useNekoGifts = create<GiftStore>((set, get) => ({
     set({ gifts });
     // 놓을 때 한 번만 올린다(끄는 동안 기록이 쏟아지지 않게). 1 배면 칸을 뺀다
     if (save) quiet(giftsApi.patch(id, { scale: k === 1 ? null : k }));
+  },
+  setWorn(id, wornAt) {
+    const was = get().gifts.find((g) => g.id === id);
+    if (!was?.wear) return;
+    const wear: GiftWear = { slot: was.wear.slot, ...(wornAt ? { wornAt } : {}) };
+    set({ gifts: get().gifts.map((g) => (g.id === id ? { ...g, wear } : g)) });
+    quiet(giftsApi.patch(id, { wear }));
   },
   played(id, at) {
     const was = get().gifts.find((g) => g.id === id);
