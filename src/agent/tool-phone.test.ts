@@ -14,47 +14,46 @@ import { claudeUrl } from "../lib/claude-models";
 
 beforeEach(() => { h.run.mockReset(); h.invoke.mockClear(); });
 
-describe("폰의 뉴스(썸네일만 — 사용자 결정 2026-12-06)", () => {
+describe("폰의 뉴스 그림(맥과 같다 — 사용자 결정 2026-12-11)", () => {
   const THUMB = `<svg viewBox="0 0 1200 630"><rect width="600" height="300" fill="#345"/><text x="100" y="300" font-size="80">한글</text></svg>`;
+  const DIAGRAM = `<svg viewBox="0 0 1200 600"><rect x="40" y="40" width="300" height="120"/><text x="60" y="110" font-size="40">그림 속 낱말</text></svg>`;
   const PNG = "data:image/png;base64,AAAA";
   const TEXT = "## 소제목\n본문 글.";
   const A = "https://a.example.com/1";
   const B = "https://b.example.org/2";
   const pages = new Map([A, B].map((url) => [url.replace(/^https:\/\//, ""), { url, title: "", content: "원문" }]));
   const draft = (body = TEXT) => ({ title: "기사 제목", summary: "요약 문장", body, sources: [A, B].map((url) => ({ title: "출처", url })) });
+  const WITH_FIGURE = `${TEXT}\n\n![그림 설명](#2)\n\n마무리 글.`;
 
-  it("그림 도구가 보이되 썸네일만이다 — 본문 그림은 종류에도 규격에도 없고, news.publish 는 thumbnail 인자만 는다", async () => {
+  it("도구가 맥과 같다 — news.figure 는 썸네일·본문 그림, news.publish 는 thumbnail 인자와 본문 그림 줄 설명", async () => {
     const { figureScope } = await import("./newsFigures");
-    expect(figureScope()).toBe("thumb");
+    expect(figureScope()).toBe("full");
     const before = useSettingsStore.getState();
     useSettingsStore.setState({ llmUrl: claudeUrl("claude-test"), newsSite: "https://example.com", newsToken: true });
     const tools = getAllTools();
     expect(tools.map((t) => t.name).filter((x) => x.startsWith("news.")).sort()).toEqual(["news.delete", "news.figure", "news.list", "news.publish"]);
     const figure = tools.find((t) => t.name === "news.figure")!;
-    expect((figure.params.properties["kind"] as { enum?: string[] }).enum).toEqual(["thumbnail"]);
-    expect(JSON.stringify(figure.params)).not.toMatch(/body|본문 그림|400~1500/);
-    expect(String(figure.params.properties["svg"].description)).toContain("0 0 1200 630");
+    expect(figure).toEqual(getTool("news.figure"));
+    expect((figure.params.properties["kind"] as { enum?: string[] }).enum).toEqual(["thumbnail", "body"]);
     const publish = tools.find((t) => t.name === "news.publish")!;
     expect(publish.params.properties["thumbnail"].type).toBe("number");
-    expect(publish.params.properties["body"].description).toBe(getTool("news.publish").params.properties["body"].description); // 본문 설명은 그대로(이미지 없이)
+    expect(publish.params.properties["body"].description).toContain("![그림 설명](#번호)");
     useSettingsStore.setState({ llmUrl: before.llmUrl, newsSite: before.newsSite, newsToken: before.newsToken });
   });
 
-  it("썸네일은 굽고, 본문 그림은 굽지 않는다. 구운 썸네일은 글과 같이 검사·올리기로 넘어간다", async () => {
+  it("썸네일과 본문 그림을 굽고, 본문의 그림 줄을 받아 둘 다 올리기로 넘긴다", async () => {
     const { drawFigure, newFigures, pickFigures, payloadOf } = await import("./newsFigures");
     const { checkSources, articleOf } = await import("./news");
     const store = newFigures();
-    const baked = await drawFigure({ kind: "thumbnail", svg: THUMB, __figures: store }, async () => PNG);
-    expect(baked).toMatchObject({ n: 1, kind: "thumbnail", width: 1200, height: 630 });
-    await expect(drawFigure({ kind: "body", svg: `<svg viewBox="0 0 1200 600"/>`, __figures: store }, async () => PNG)).rejects.toThrow("썸네일만 굽는다");
-    expect(checkSources(articleOf(draft()), pages, store, 1)).toEqual([]);
-    expect(payloadOf(pickFigures(TEXT, 1, store))).toEqual({ thumbnail: "AAAA", images: [] });
-    // 썸네일을 안 줬으면 붙이라고 돌려보낸다. 본문의 그림 줄은 받지 않는다
+    expect(await drawFigure({ kind: "thumbnail", svg: THUMB, __figures: store }, async () => PNG)).toMatchObject({ n: 1, kind: "thumbnail", width: 1200, height: 630 });
+    expect(await drawFigure({ kind: "body", svg: DIAGRAM, __figures: store }, async () => PNG)).toMatchObject({ n: 2, kind: "body" });
+    expect(checkSources(articleOf(draft(WITH_FIGURE)), pages, store, 1)).toEqual([]);
+    expect(payloadOf(pickFigures(WITH_FIGURE, 1, store))).toEqual({ thumbnail: "AAAA", images: [{ n: 2, data: "AAAA" }] });
+    // 썸네일을 안 줬으면 붙이라고 돌려보낸다
     expect(checkSources(articleOf(draft()), pages, store, undefined).join("\n")).toContain("썸네일을 붙인다");
-    expect(checkSources(articleOf(draft(`${TEXT}\n\n![설명](#1)`)), pages, store, 1).join("\n")).toContain("본문에 이미지를 넣지 않는다");
   });
 
-  it("굽기가 안 되면 멈추지 않는다 — 더 굽지 않고, 썸네일 없이 글은 올라간다(맥은 멈춘다)", async () => {
+  it("썸네일을 못 구우면 멈추지 않는다 — 더 굽지 않고, 썸네일 없이 글은 올라간다", async () => {
     const { drawFigure, newFigures, pickFigures, payloadOf } = await import("./newsFigures");
     const { checkSources, articleOf } = await import("./news");
     const store = newFigures();
@@ -66,6 +65,16 @@ describe("폰의 뉴스(썸네일만 — 사용자 결정 2026-12-06)", () => {
     expect(called).toBe(0);
     expect(checkSources(articleOf(draft()), pages, store, undefined)).toEqual([]);
     expect(payloadOf(pickFigures(TEXT, undefined, store))).toBeUndefined(); // 그림 없는 글로 올라간다
+  });
+
+  it("본문 그림을 못 구우면 멈춘다 — 더 굽지 않고, 글도 받지 않는다", async () => {
+    const { drawFigure, newFigures } = await import("./newsFigures");
+    const { checkSources, articleOf } = await import("./news");
+    const store = newFigures();
+    await drawFigure({ kind: "thumbnail", svg: THUMB, __figures: store }, async () => PNG);
+    await expect(drawFigure({ kind: "body", svg: DIAGRAM, __figures: store }, async () => "캔버스 오류")).rejects.toThrow("글을 올리지 않는다");
+    await expect(drawFigure({ kind: "thumbnail", svg: THUMB, __figures: store }, async () => PNG)).rejects.toThrow("글을 올리지 않는다");
+    expect(checkSources(articleOf(draft()), pages, store, 1).join("\n")).toContain("글을 올리지 않는다");
   });
 });
 

@@ -119,7 +119,7 @@ export type ToolName =
   | "news.list"
   | "news.publish"
   | "news.delete"
-  /** 기사에 붙일 그림을 굽는다(§12). 맥은 썸네일과 본문 그림, 폰은 썸네일만(agent/newsFigures 의 figureScope) */
+  /** 기사에 붙일 그림을 굽는다(§12). 썸네일과 본문 그림, 맥·폰 같음(agent/newsFigures 의 figureScope) */
   | "news.figure"
   /** 네 프로필(설정의 네코 프로필 — 늘 들어가는 글)을 한 줄 더하거나 고친다. 늘 사용자 확인(agent/neko-persona) */
   | "neko.persona"
