@@ -1,0 +1,153 @@
+import { fetchCompletionMessage } from "./llm-client";
+import type { OpenAiToolSchema } from "./types";
+import { DEFAULT_SHAPE, MAX_PARTS, drawShape, shapeBounds, validateShape, type GiftShape } from "../neko/engine/gift-shape";
+import { WEAR_GRID, WEAR_GUIDE, WEAR_LABEL, type WearSlot } from "../neko/wearSlots";
+import { DRAW_TOKENS, GIFT_SHAPE_SCHEMA, drawingHow, partsCut } from "./gift-draw";
+
+/**
+ * 입을 것 그리기(docs/neko-wear.md §3, 사용자 결정 2026-12-11): 산책에서 물어 온 입을 것의 이름·자리를 받아, 그 자리의 칸(neko/wearSlots —
+ * 모든 자리가 선물과 같은 32×32 칸, 자리마다 몸이 그 칸에 어떻게 놓이는지는 WEAR_GUIDE 의 글)으로 모양을 받는다. 선물·가구 그리기와
+ * 같은 따로 부르는 호출이라 산책·채팅 시스템 프롬프트는 늘지 않는다. 예시 물건·예시 문장은 주지 않는다(자리 설명은 구조 말만).
+ * 받은 도형은 코드가 검사·보정하고(validateShape — 칸 밖은 잘리고 상한을 넘는 도형은 버린다, wearProblems — 무엇이 잘렸나), 칸 위에
+ * 그린 그림과 그 검사 결과를 보여 주고 한 번 고치게 한다(그대로 둘지는 모델이 — keep). 쓸 만한 도형이 없으면 null(부르는 쪽이 선물
+ * 실패 길로 — 산책은 대신 주운 것).
+ */
+
+const SHAPE = {
+  ...GIFT_SHAPE_SCHEMA,
+  description:
+    `입을 것 모양. 칸은 가로 ${WEAR_GRID.x0}~${WEAR_GRID.x1}, 세로 ${WEAR_GRID.y0}~${WEAR_GRID.y1}(위가 음수) — 칸 밖은 잘린다. ` +
+    "도형 4~28개, 뒤에 적은 게 위에 그려진다. 입체감은 앱이 입힌다",
+};
+
+const DRAW_TOOL = {
+  type: "function",
+  function: {
+    name: "wear_draw",
+    description: "입을 것을 그 자리의 칸에 그린다",
+    parameters: { type: "object", properties: { wear_shape: SHAPE }, required: ["wear_shape"] },
+  },
+} as OpenAiToolSchema;
+
+const FIX_TOOL = {
+  type: "function",
+  function: {
+    name: "wear_fix",
+    description: "고친 모양을 내거나, 고칠 데가 없으면 그대로 둔다",
+    parameters: {
+      type: "object",
+      properties: {
+        keep: { type: "boolean", description: "고칠 데가 없으면 true 만 낸다. 이때 wear_shape 는 적지 않는다" },
+        wear_shape: SHAPE,
+      },
+    },
+  },
+} as OpenAiToolSchema;
+
+const SYSTEM = "너는 고양이가 입을 것을 도형 몇 개로 그리는 화가야.";
+const HOW = drawingHow("- 자리 설명의 몸 생김새에 맞게, 그 자리에 입었을 때 보일 모습으로 그려. 고양이 몸은 그리지 마.");
+
+/** 칸 밖으로 나간 정도(칸)가 이보다 작으면 셈하지 않는다(경계에 걸친 반올림) */
+const SLACK = 0.5;
+
+/**
+ * 받은 모양(검사 전)과 검사 뒤 모양을 견줘 고칠 거리를 글로. 빈 배열이면 문제 없음. 순수 함수
+ * - 쓸 만한 도형이 없다(점·선뿐이거나 비었다 — 기본 조약돌로 바뀐다)
+ * - 도형이 상한(MAX_PARTS)을 넘어 뒤엣것이 버려졌다
+ * - 자리가 칸 밖으로 나간 도형이 있다(검사가 칸 안으로 당겼다)
+ */
+export function wearProblems(raw: unknown, shape: GiftShape): string[] {
+  const parts = (raw as { parts?: unknown } | null)?.parts;
+  const list = Array.isArray(parts) ? (parts as Record<string, unknown>[]) : [];
+  const out: string[] = [];
+  if (shape === DEFAULT_SHAPE || !shape.parts.length) out.push("쓸 만한 도형이 없다(점·선만 있거나 비었다)");
+  if (list.length > MAX_PARTS) out.push(`도형이 ${list.length}개라 뒤의 ${list.length - MAX_PARTS}개가 버려졌다(${MAX_PARTS}개까지)`);
+  const outside = (x: unknown, y: unknown) =>
+    (typeof x === "number" && (x < WEAR_GRID.x0 - SLACK || x > WEAR_GRID.x1 + SLACK)) || (typeof y === "number" && (y < WEAR_GRID.y0 - SLACK || y > WEAR_GRID.y1 + SLACK));
+  const off = list.filter((p) => p && (outside(p.x, p.y) || (Array.isArray(p.pts) && (p.pts as unknown[]).some((q) => Array.isArray(q) && outside(q[0], q[1]))))).length;
+  if (off) out.push(`칸 밖으로 나간 도형 ${off}개를 칸 안으로 당겼다(가로 ${WEAR_GRID.x0}~${WEAR_GRID.x1}, 세로 ${WEAR_GRID.y0}~${WEAR_GRID.y1})`);
+  return out;
+}
+
+/** 칸(32×32)째로 그린 PNG — 칸 테두리를 같이 그려 그 자리 안 어디에 놓였는지 보이게. 캔버스를 못 쓰는 곳(시험 등)이면 null */
+function renderInGrid(shape: GiftShape, size = 256): string | null {
+  try {
+    const cv = document.createElement("canvas");
+    cv.width = cv.height = size;
+    const g = cv.getContext("2d");
+    if (!g) return null;
+    g.fillStyle = "#f4f1ea";
+    g.fillRect(0, 0, size, size);
+    const u = (size * 0.86) / WEAR_GRID.w, ox = size / 2, oy = size / 2 + (WEAR_GRID.h / 2) * u;
+    g.strokeStyle = "#c9c2b4";
+    g.setLineDash([4, 3]);
+    g.strokeRect(ox + WEAR_GRID.x0 * u, oy + WEAR_GRID.y0 * u, WEAR_GRID.w * u, WEAR_GRID.h * u);
+    g.setLineDash([]);
+    if (shapeBounds(shape).w > 0) drawShape(g, shape, ox, oy, u, 6);
+    return cv.toDataURL("image/png");
+  } catch {
+    return null;
+  }
+}
+
+export interface DrawnWear {
+  /** 검사를 거친 최종 모양(그 자리의 칸) */
+  shape: GiftShape;
+  /** 처음 그림(검사 뒤). 안 고쳤으면 shape 와 같은 것 */
+  first: GiftShape;
+  /** 처음 그림에서 코드가 찾은 고칠 거리(고치기 호출에 같이 갔다) */
+  problems: string[];
+  /** 상한에 걸려 버려진 도형 수(최종 모양 기준) */
+  cut: number;
+}
+
+/**
+ * 입을 것 하나를 그 자리에 그린다. about 은 산책 보고가 붙인 한두 문장. 못 그리면(답이 없다·쓸 만한 도형이 없다) null.
+ * 모델을 두 번 부른다(그리기 + 그림과 검사 결과를 보고 고치기).
+ */
+export async function drawWear(title: string, slot: WearSlot, about = "", signal?: AbortSignal): Promise<DrawnWear | null> {
+  const guide = `${WEAR_LABEL[slot]} 자리:\n${WEAR_GUIDE[slot]}`;
+  const turn = await fetchCompletionMessage(
+    [
+      { role: "system", content: `${SYSTEM} wear_draw 툴로 답해.` },
+      { role: "user", content: [`그릴 것: ${title}`, about && `설명: ${about}`, guide, HOW].filter(Boolean).join("\n\n") },
+    ],
+    { tools: [DRAW_TOOL], max_tokens: DRAW_TOKENS },
+    undefined,
+    signal
+  ).catch(() => null);
+  const raw = turn?.toolCalls.find((c) => c.name === "wear_draw")?.params?.wear_shape;
+  if (!raw || typeof raw !== "object") return null;
+  const first = validateShape(raw), problems = wearProblems(raw, first);
+  let fixedRaw: unknown = null;
+  const url = signal?.aborted ? null : renderInGrid(first);
+  if (url) {
+    const fix = await fetchCompletionMessage(
+      [
+        { role: "system", content: `${SYSTEM} wear_fix 툴로 답해.` },
+        {
+          role: "user",
+          content: [
+            { type: "text", text:
+              `네가 '${title}'(으)로 ${WEAR_LABEL[slot]} 자리에 그린 그림이야. 점선이 그 자리의 칸이다. 그 자리에 입었을 때 바로 '${title}'인 걸 ` +
+              "알아볼까? 알아보기 어렵거나 자리 설명과 안 맞는 데가 있으면 고쳐 wear_shape 를 다시 내. 이미 잘 맞으면 keep 만 true 로 내.\n\n" +
+              (problems.length ? `앱이 검사하다 고친 것:\n${problems.map((p) => `- ${p}`).join("\n")}\n\n` : "") +
+              `지금 모양: ${JSON.stringify({ parts: first.parts })}\n\n${guide}` },
+            { type: "image_url", image_url: { url } },
+          ],
+        },
+      ],
+      { tools: [FIX_TOOL], max_tokens: DRAW_TOKENS },
+      undefined,
+      signal
+    ).catch(() => null);
+    const f = fix?.toolCalls.find((c) => c.name === "wear_fix")?.params;
+    if (f && f.keep !== true && f.wear_shape && typeof f.wear_shape === "object") fixedRaw = f.wear_shape;
+  }
+  // 고친 것이 쓸 만하면 그것, 아니면 처음 것. 둘 다 쓸 만한 도형이 없으면 못 그린 것
+  const fixed = fixedRaw ? validateShape(fixedRaw) : null;
+  const usable = (s: GiftShape | null) => !!s && s !== DEFAULT_SHAPE && s.parts.length > 0;
+  const shape = usable(fixed) ? fixed! : usable(first) ? first : null;
+  if (!shape) return null;
+  return { shape, first, problems, cut: partsCut(`입을 것 '${title}'`, shape === fixed ? fixedRaw : raw) };
+}
