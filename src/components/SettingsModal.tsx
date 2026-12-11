@@ -755,15 +755,18 @@ export function ModelProfilesSection() {
                   onKeySaved={() => { if (editing.id === state.activeId) setLive(true); }}
                 />
               ) : (
-                <div className="settings-field">
-                  <span className="settings-field__label">주소</span>
-                  <input className="settings-input" value={editing.url}
-                    placeholder="https://my-server.example.com"
-                    onChange={(e) => patchProfile(editing.id, { url: e.target.value })} />
+                <>
+                  <div className="settings-field">
+                    <span className="settings-field__label">주소</span>
+                    <input className="settings-input" value={editing.url}
+                      placeholder="https://my-server.example.com"
+                      onChange={(e) => patchProfile(editing.id, { url: e.target.value })} />
+                  </div>
+                  {/* 경고는 주소 줄 아래 — 같은 줄에 두면 긴 글이 입력칸을 눌러 없앤다 */}
                   <Collapse open={isPlainHttp(editing.url)}>
                     <div className="server-error">{PLAIN_HTTP_HINT} 이 주소로는 연결하지 않아.</div>
                   </Collapse>
-                </div>
+                </>
               )}
             </div>
           )}
