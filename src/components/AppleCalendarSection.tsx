@@ -8,7 +8,7 @@ import { loadAppleRemSettings, saveAppleRemSettings } from "../lib/appleReminder
 import { movableCount, movedInfo, moveToApple, NEKO_CAL, undoMove, type MoveKind } from "../lib/appleMove";
 import "./AppleCalendarSection.css";
 
-/** 계정별 펼침(이 기기에만). 사용자가 접거나 편 계정만 든다 — 없는 계정은 접혀 있다 */
+/** 계정별 펼침(이 기기에만). 펼친 계정만 든다 — 없는 계정은 접혀 있다. 캘린더·미리 알림 목록마다 하나만 펼친다(사용자 결정 2026-12-11) */
 const OPEN_KEY = "nekodesk_apple_open";
 function loadOpen(): Record<string, boolean> {
   try {
@@ -77,10 +77,13 @@ function Linker({ reminders, title, targetLabel, note, load, save }: {
   const [target, setTarget] = useState("");
   /** 펼친 계정(foldKey → 펼쳤는가). 적어 둔 것이 없는 계정은 접혀 있다 — 머리줄의 고른 개수/전체만 보인다 */
   const [open, setOpen] = useState(loadOpen);
-  const foldKey = (account: string) => `${reminders ? "rem" : "cal"}:${account}`;
+  const kind = reminders ? "rem:" : "cal:";
+  const foldKey = (account: string) => `${kind}${account}`;
 
+  /** 그 계정을 펴고 이 목록의 다른 계정은 접는다(펼친 것이면 접는다) */
   function fold(account: string) {
-    const next = { ...loadOpen(), [foldKey(account)]: !open[foldKey(account)] };
+    const next = Object.fromEntries(Object.entries(loadOpen()).filter(([k, v]) => v && !k.startsWith(kind)));
+    if (account !== openAccount) next[foldKey(account)] = true;
     setOpen(next);
     localStorage.setItem(OPEN_KEY, JSON.stringify(next));
   }
@@ -127,6 +130,8 @@ function Linker({ reminders, title, targetLabel, note, load, save }: {
   // 새로 넣을 곳: 고른 것 중 쓸 수 있는 것(넣은 것이 화면에 보이게)
   const targets = cals.filter((c) => c.writable && ids.includes(c.id));
   const accounts = [...new Set(cals.map((c) => c.account))];
+  // 펼친 계정 하나. 옛 버전이 여럿을 펼쳐 두었으면 가장 위의 것
+  const openAccount = accounts.find((a) => a && open[foldKey(a)] === true);
   const pane = reminders ? "Privacy_Reminders" : "Privacy_Calendars";
 
   return (
@@ -152,7 +157,7 @@ function Linker({ reminders, title, targetLabel, note, load, save }: {
           {accounts.map((account) => {
             const list = cals.filter((c) => c.account === account);
             // 계정 이름이 없는 묶음은 머리줄 없이 늘 편다
-            const shown = !account || open[foldKey(account)] === true;
+            const shown = !account || account === openAccount;
             return (
               <div key={account} className="apple-acct">
                 {account && (

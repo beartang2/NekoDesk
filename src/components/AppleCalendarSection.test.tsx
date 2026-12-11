@@ -99,25 +99,38 @@ it("적어 둔 펼침이 없으면 계정은 다 접혀 있다 — 고른 목록
   expect(document.querySelector(".apple-chip")).toBeNull();
 });
 
-it("편 계정은 이 기기에만 남고(localStorage), 다시 열면 그대로다 — 다 빼도 저절로 안 접히고, 미리 알림과 따로", async () => {
+it("편 계정은 이 기기에만 남고(localStorage), 다시 열면 그대로다 — 다 빼도 저절로 안 접힌다. 펼친 계정은 하나", async () => {
   const first = render(<AppleCalendarSection />);
   fireEvent.click(await screen.findByRole("button", { name: /^iCloud/ }));
   expect(JSON.parse(localStorage.getItem(OPEN_KEY)!)).toEqual({ "cal:iCloud": true });
   fireEvent.click(chip("집"));
   expect(chip("집").getAttribute("aria-pressed")).toBe("false");
   expect(head("iCloud").getAttribute("aria-expanded")).toBe("true");
-  fireEvent.click(head("구독"));
+  fireEvent.click(head("구독")); // 구독을 펴면 iCloud 는 접힌다
   expect(chip("공휴일")).toBeTruthy();
-  fireEvent.click(head("iCloud"));
+  expect(head("iCloud").getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByRole("button", { name: "집" })).toBeNull();
-  expect(JSON.parse(localStorage.getItem(OPEN_KEY)!)).toEqual({ "cal:구독": true, "cal:iCloud": false });
+  expect(JSON.parse(localStorage.getItem(OPEN_KEY)!)).toEqual({ "cal:구독": true });
   expect(invoke).not.toHaveBeenCalled();
   first.unmount();
 
   render(<AppleCalendarSection />);
   await screen.findByRole("button", { name: "공휴일" });
   expect(head("iCloud").getAttribute("aria-expanded")).toBe("false");
-  expect(screen.queryByRole("button", { name: "집" })).toBeNull();
+  fireEvent.click(head("구독")); // 편 것을 누르면 접힌다
+  expect(screen.queryByRole("button", { name: "공휴일" })).toBeNull();
+  expect(JSON.parse(localStorage.getItem(OPEN_KEY)!)).toEqual({});
+});
+
+it("옛 버전이 계정 여럿을 펴 두었으면 가장 위의 것 하나만 펼친다 — 미리 알림 쪽 펼침은 그대로", async () => {
+  localStorage.setItem(OPEN_KEY, JSON.stringify({ "cal:iCloud": true, "cal:구독": true, "rem:iCloud": true }));
+  render(<AppleCalendarSection />);
+  expect((await screen.findByRole("button", { name: /^iCloud/ })).getAttribute("aria-expanded")).toBe("true");
+  expect(head("구독").getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(head("구독"));
+  expect(head("iCloud").getAttribute("aria-expanded")).toBe("false");
+  expect(head("구독").getAttribute("aria-expanded")).toBe("true");
+  expect(JSON.parse(localStorage.getItem(OPEN_KEY)!)).toEqual({ "rem:iCloud": true, "cal:구독": true });
 });
 
 it("깨진 펼침 값은 없는 것으로 — 다 접혀 있다", async () => {

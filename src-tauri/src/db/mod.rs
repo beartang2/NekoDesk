@@ -464,6 +464,11 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         sync_named_triggers!("setting", "settings", "key", concat!("(NEW.key IN ", synced_keys!(), " OR NEW.key LIKE 'walk:%' OR NEW.key LIKE 'know:%' OR NEW.key LIKE 'diary:%' OR NEW.key LIKE 'proghtml:%' OR NEW.key LIKE 'ledger_asset:%')"), "OLD.value IS NOT NEW.value"),
         sync_tombstone!("setting", "settings", "OLD.key", concat!("(OLD.key IN ", synced_keys!(), " OR OLD.key LIKE 'walk:%' OR OLD.key LIKE 'know:%' OR OLD.key LIKE 'diary:%' OR OLD.key LIKE 'proghtml:%' OR OLD.key LIKE 'ledger_asset:%')")),
     ),
+    // 31 — 할 일 묶음(docs/neko-todo.md): 네코가 붙이는 묶음 이름. 동기화는 todo 기록의 칸으로(sync::TABLES, 갱신 트리거는 어느 칸이든
+    // 찍는다, 서버는 그대로). 옛 버전은 모르는 칸을 버린다 — 업데이트하면 한 번 처음부터 다시 받아(since 0, 25·30 과 같다) 먼저 업데이트한
+    // 기기가 붙인 묶음을 받는다. 옛 기기가 고쳐 올린 기록엔 이 칸이 없어 받을 때 지금 값을 지킨다(sync::write_row)
+    "ALTER TABLE todos ADD COLUMN group_name TEXT;
+     UPDATE sync_state SET value = '0' WHERE key = 'since';",
 ];
 
 /// 스키마를 최신으로 올린다. 앱 시작 시 1회 호출.

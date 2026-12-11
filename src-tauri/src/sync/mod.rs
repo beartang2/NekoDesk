@@ -121,8 +121,8 @@ const TABLES: &[Table] = &[
     Table { coll: "msg", table: "conversation_messages", key: "id", natural: false, cols: &["session_id", "role", "content", "created_at", "attachments", "meta"], maxed: &[] },
     // 기억: 쓴 때·잊은 때(ms)는 큰 쪽을 남긴다 — 잊음 = 잊은 때가 쓴 때보다 나중(db::memories), 어느 순서로 받아도 같은 값
     Table { coll: "memory", table: "memories", key: "id", natural: false, cols: &["kind", "content", "created_at", "used_ms", "forgot_ms"], maxed: &["used_ms", "forgot_ms"] },
-    // moved_to·moved_at: 애플 캘린더로 옮긴 표시(마이그레이션 23) — 폰도 숨긴다
-    Table { coll: "todo", table: "todos", key: "id", natural: false, cols: &["content", "status", "priority", "due_at", "created_at", "completed_at", "moved_to", "moved_at"], maxed: &[] },
+    // moved_to·moved_at: 애플 캘린더로 옮긴 표시(마이그레이션 23) — 폰도 숨긴다. group_name: 묶음(마이그레이션 31)
+    Table { coll: "todo", table: "todos", key: "id", natural: false, cols: &["content", "status", "priority", "due_at", "created_at", "completed_at", "moved_to", "moved_at", "group_name"], maxed: &[] },
     Table { coll: "event", table: "events", key: "id", natural: false, cols: &["title", "start_at", "end_at", "notes", "all_day", "created_at", "moved_to", "moved_at"], maxed: &[] },
     // 가계부(docs/neko-ledger.md §1.2, 마이그레이션 25). 분류·고정 항목은 글자 id 가 곧 기록 번호(내역이 그 id 를 가리킨다)
     Table { coll: "ledger_entry", table: "ledger_entries", key: "id", natural: false, cols: &["day", "kind", "amount", "title", "category_id", "memo", "recurring_id", "for_month", "source", "created_at"], maxed: &[] },
@@ -158,8 +158,9 @@ fn write_row(conn: &Connection, t: &Table, local_key: Option<&str>, uid: &str, p
         return Ok(uid.to_owned());
     }
     if let Some(k) = local_key {
+        // 기록에 없는 칸(그 칸을 모르는 옛 기기가 고쳐 올린 것)은 지금 값을 지킨다 — 있는데 null 이면 비운다
         let set = t.cols.iter()
-            .map(|c| if t.maxed.contains(c) { format!("{c} = MAX({c}, {})", ext(c)) } else { format!("{c} = {}", ext(c)) })
+            .map(|c| if t.maxed.contains(c) { format!("{c} = MAX({c}, {})", ext(c)) } else { format!("{c} = CASE WHEN json_type(?1, '$.{c}') IS NULL THEN {c} ELSE {} END", ext(c)) })
             .collect::<Vec<_>>().join(", ");
         if conn.execute(&format!("UPDATE {} SET {set} WHERE {} = ?2", t.table, t.key), params![plain, k])? > 0 {
             return Ok(k.to_owned());

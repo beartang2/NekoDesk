@@ -927,9 +927,22 @@ mod commands {
         db: State<'_, DbState>,
         content: String,
         due_at: Option<String>,
+        group: Option<String>,
     ) -> Result<Todo, AppError> {
         let conn = db.0.lock()?;
-        crate::db::todos::add(&conn, &content, due_at.as_deref())
+        let mut t = crate::db::todos::add(&conn, &content, due_at.as_deref())?;
+        if let Some(g) = crate::db::todos::group_of(group.as_deref()) {
+            crate::db::todos::set_group(&conn, &[t.id], Some(&g))?;
+            t.group_name = Some(g);
+        }
+        Ok(t)
+    }
+
+    /// 묶음 붙이기·빼기(group 이 없거나 비면 뺀다). 있는 할 일 수.
+    #[tauri::command(async)]
+    pub fn todo_set_group(db: State<'_, DbState>, ids: Vec<i64>, group: Option<String>) -> Result<usize, AppError> {
+        let conn = db.0.lock()?;
+        crate::db::todos::set_group(&conn, &ids, group.as_deref())
     }
 
     #[tauri::command(async)]
@@ -1529,25 +1542,17 @@ mod commands {
 
     #[cfg(desktop)]
     #[tauri::command(async)]
+    /// 그림판 ↓: ~/Downloads 에 nekodesk_<초>.png(사용자 결정 2026-12-11 — 전엔 바탕화면). 뷰어 다운로드와 같은 길
     pub fn save_canvas_image(data_url: String) -> Result<String, AppError> {
-        use base64::Engine;
-        let b64 = data_url.split(',').nth(1).ok_or("invalid data URL")?;
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(b64)
-            .map_err(|e| e.to_string())?;
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        let path = dirs::desktop_dir()
-            .ok_or("데스크탑 경로를 찾을 수 없습니다")?
-            .join(format!("nekodesk_{}.png", now));
-        std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
-        Ok(path.to_string_lossy().into_owned())
+        save_download(format!("nekodesk_{now}.png"), Some(data_url), None)
     }
 
     /// 폰: 그림판 그림(PNG data URL)을 iOS 공유 창(UIActivityViewController)으로 내보낸다 — 이미지 저장(사진)·파일에 저장·
-    /// 다른 앱으로 보내기를 거기서 고른다. 폰에는 바탕화면이 없어 맥의 save_canvas_image 가 없다(전엔 ✕ 만 떴다).
+    /// 다른 앱으로 보내기를 거기서 고른다. 폰에는 다운로드 폴더가 없어 맥의 save_canvas_image 가 없다(전엔 ✕ 만 떴다).
     /// 공유 창이 닫힐 때까지 기다려 내보냈으면 true, 그냥 닫았으면 false. 사진에 처음 저장할 때 iOS 가 권한을 묻는다
     /// (Info.ios.plist NSPhotoLibraryAddUsageDescription) — 거절해도 다른 길은 된다
     #[cfg(target_os = "ios")]
@@ -2620,6 +2625,7 @@ pub fn run() {
             commands::todo_update,
             commands::todo_delete,
             commands::todo_reopen,
+            commands::todo_set_group,
             commands::schedule_list,
             commands::schedule_add,
             commands::schedule_delete,

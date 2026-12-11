@@ -5,13 +5,13 @@ use crate::db::models::Todo;
 use crate::error::AppResult;
 use rusqlite::{params, Connection};
 
-const COLS: &str = "id, content, status, priority, due_at, created_at, completed_at";
+const COLS: &str = "id, content, status, priority, due_at, created_at, completed_at, group_name";
 
-/// 열린 할 일 (마감 임박순, 최대 20개).
+/// 열린 할 일 전부(마감 임박순). 예전엔 20개에서 잘라 마감 없는 오래된 것부터 패널·도구·브리핑에서 안 보였다.
 pub fn list_open(conn: &Connection) -> AppResult<Vec<Todo>> {
     let sql = format!(
         "SELECT {COLS} FROM todos WHERE status = 'open' AND moved_to IS NULL
-         ORDER BY due_at ASC NULLS LAST, created_at DESC LIMIT 20"
+         ORDER BY due_at ASC NULLS LAST, created_at DESC"
     );
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map([], |r| Todo::try_from(r))?;
@@ -63,6 +63,22 @@ pub fn update(conn: &Connection, id: i64, content: Option<&str>, due_at: Option<
         params![id, content, due_at, clear_due],
     )?;
     Ok(n > 0)
+}
+
+/// 묶음 이름(docs/neko-todo.md). 앞뒤·줄바꿈 공백은 한 칸으로, 비면 묶음 없음
+pub fn group_of(group: Option<&str>) -> Option<String> {
+    let g = group?.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!g.is_empty()).then_some(g)
+}
+
+/// 묶음을 붙이거나(group) 뺀다(None·빈 글). 열린 것·완료한 것 모두. 있는 할 일 수. 동기화는 갱신 트리거가 찍는다
+pub fn set_group(conn: &Connection, ids: &[i64], group: Option<&str>) -> AppResult<usize> {
+    let g = group_of(group);
+    let mut n = 0;
+    for id in ids {
+        n += conn.execute("UPDATE todos SET group_name = ?2 WHERE id = ?1", params![id, g])?;
+    }
+    Ok(n)
 }
 
 /// 지운다(열린 것·완료한 것). 지운 개수. 트리거가 지움 표시를 올려 다른 기기에서도 지워진다.
@@ -152,6 +168,35 @@ mod tests {
         complete(&c, u.id).unwrap();
         assert_eq!(delete(&c, &[t.id, u.id, 999]).unwrap(), 2, "열린 것·완료한 것 모두, 없는 id 는 세지 않는다");
         assert!(list_open(&c).unwrap().is_empty() && list_done(&c).unwrap().is_empty());
+    }
+
+    #[test]
+    fn open_list_has_no_cap() {
+        // 예전엔 20개에서 잘렸다 — 마감 없는 오래된 것부터 안 보였다
+        let c = setup();
+        for i in 0..25 {
+            add(&c, &format!("할 일 {i}"), None).unwrap();
+        }
+        let open = list_open(&c).unwrap();
+        assert_eq!(open.len(), 25);
+        assert!(open.iter().any(|t| t.content == "할 일 0"), "가장 오래된 것도 나온다");
+        assert_eq!(list_done(&c).unwrap().len(), 0);
+    }
+
+    #[test]
+    fn groups_attach_to_many_and_clear() {
+        let c = setup();
+        let a = add(&c, "가", None).unwrap();
+        let b = add(&c, "나", None).unwrap();
+        assert_eq!(a.group_name, None);
+        assert_eq!(set_group(&c, &[a.id, b.id, 999], Some("  집\n 안  일 ")).unwrap(), 2, "없는 id 는 세지 않는다");
+        assert!(list_open(&c).unwrap().iter().all(|t| t.group_name.as_deref() == Some("집 안 일")), "공백은 한 칸으로");
+        complete(&c, a.id).unwrap();
+        assert_eq!(list_done(&c).unwrap()[0].group_name.as_deref(), Some("집 안 일"), "완료해도 묶음은 남는다");
+        assert_eq!(set_group(&c, &[a.id], Some("  ")).unwrap(), 1);
+        assert_eq!(list_done(&c).unwrap()[0].group_name, None, "빈 글은 묶음 없음");
+        set_group(&c, &[b.id], None).unwrap();
+        assert_eq!(list_open(&c).unwrap()[0].group_name, None);
     }
 
     #[test]

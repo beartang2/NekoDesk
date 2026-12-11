@@ -16,6 +16,8 @@ pub struct Todo {
     pub due_at: Option<String>,
     pub created_at: String,
     pub completed_at: Option<String>,
+    /// 묶음 이름(네코가 붙인다, 마이그레이션 31). 없으면 묶음 없음
+    pub group_name: Option<String>,
 }
 
 impl TryFrom<&Row<'_>> for Todo {
@@ -29,6 +31,7 @@ impl TryFrom<&Row<'_>> for Todo {
             due_at: row.get("due_at")?,
             created_at: row.get("created_at")?,
             completed_at: row.get("completed_at")?,
+            group_name: row.get("group_name")?,
         })
     }
 }

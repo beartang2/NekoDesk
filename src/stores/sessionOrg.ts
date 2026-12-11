@@ -5,7 +5,8 @@ import { useMessageStore } from "./messageStore";
 /**
  * 대화 목록 정리(사용자 결정 2026-12-08): 고정·폴더·보관. 같이 쓰는 설정 키 하나(`session_org` — 맥·폰이 암호문으로 맞춘다,
  * 서버 배포 없이)에 세션 id 와 폴더 이름만 둔다. 이름 바꾸기는 세션 제목(sessions 표 — 이미 맞춘다)이라 여기 없다.
- * 세션 하나는 한 자리에만 있다: 고정·폴더 하나·보관·(어디도 아니면) 날짜 묶음. 폴더를 접어 둔 것은 이 기기에만(localStorage, id 만).
+ * 세션 하나는 한 자리에만 있다: 고정·폴더 하나·보관·(어디도 아니면) 날짜 묶음. 펼친 묶음(폴더·보관함)은 하나만(사용자 결정 2026-12-11),
+ * 이 기기에만(localStorage, id 하나).
  * 폴더 차례는 folders 차례, 폴더 안 차례는 끌어 놓은 적이 있으면 items 차례(ordered) — 둘 다 끌어 놓아 바꾼다(사용자 2026-12-10).
  *
  * 보관한 대화는 다시 꺼내기 전까지 네코에게 안 간다: Rust 가 같은 키를 읽어 대화 찾기 도구·하루 마무리 재료에서 빼고
@@ -30,8 +31,10 @@ export interface Org {
 export type Place = "pin" | "archive" | { folder: string } | null;
 
 export const ORG_KEY = "session_org";
+const OPEN_KEY = "nekodesk_open_group";
+/** 옛 꼴: 접은 것 목록(여럿이 펼쳐질 수 있었다). 처음 load 때 펼친 것 중 가장 위의 것 하나로 바꾼다 */
 const FOLDED_KEY = "nekodesk_folded";
-/** 접은 것 목록에 쓰는 보관함의 이름(폴더 id 와 안 겹친다 — 폴더 id 는 f 로 시작) */
+/** 펼친 묶음에 쓰는 보관함의 이름(폴더 id 와 안 겹친다 — 폴더 id 는 f 로 시작) */
 export const ARCHIVE_FOLD = "archive";
 
 const EMPTY: Org = { pins: [], archived: [], folders: [] };
@@ -96,19 +99,33 @@ export function placedAt(o: Org, id: string, folder: string, before: string | nu
   };
 }
 
-function loadFolded(): string[] {
+function loadOpen(): string | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(OPEN_KEY) ?? "null") as unknown;
+    return typeof v === "string" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveOpen(open: string | null): void {
+  localStorage.setItem(OPEN_KEY, JSON.stringify(open));
+}
+
+/** 옛 접은 것 목록 → 펼친 것 중 가장 위의 것(폴더 차례, 그다음 보관함). 옛 기본은 보관함만 접힘 */
+function migrateFolded(org: Org): string | null {
+  let folded: string[] = [ARCHIVE_FOLD];
   try {
     const v = JSON.parse(localStorage.getItem(FOLDED_KEY) ?? "null") as unknown;
-    return Array.isArray(v) ? ids(v) : [ARCHIVE_FOLD]; // 보관함은 처음에 접혀 있다
-  } catch {
-    return [ARCHIVE_FOLD];
-  }
+    if (Array.isArray(v)) folded = ids(v);
+  } catch { /* 깨졌으면 옛 기본 */ }
+  return [...org.folders.map((f) => f.id), ARCHIVE_FOLD].find((k) => !folded.includes(k)) ?? null;
 }
 
 interface OrgStore {
   org: Org;
-  /** 접은 폴더 id 와 보관함(ARCHIVE_FOLD) */
-  folded: string[];
+  /** 펼친 묶음 하나: 폴더 id 또는 보관함(ARCHIVE_FOLD). null 이면 다 접혀 있다 */
+  open: string | null;
   /** DB 값을 다시 읽는다(켤 때, 다른 기기 값이 왔을 때) */
   load: () => Promise<void>;
   place: (id: string, where: Place) => Promise<void>;
@@ -121,6 +138,7 @@ interface OrgStore {
   renameFolder: (folder: string, name: string) => Promise<void>;
   /** 폴더만 지운다. 안의 대화는 날짜 묶음으로 돌아간다 */
   removeFolder: (folder: string) => Promise<void>;
+  /** 그 묶음을 펼친다(다른 것은 접힌다). 펼친 것이면 접는다 */
   fold: (key: string) => void;
 }
 
@@ -140,8 +158,18 @@ export const useSessionOrg = create<OrgStore>((set, get) => {
   };
   return {
     org: EMPTY,
-    folded: loadFolded(),
-    load: async () => set({ org: parseOrg(await settingsApi.get(ORG_KEY).catch(() => null)) }),
+    open: loadOpen(),
+    load: async () => {
+      const raw = await settingsApi.get(ORG_KEY).catch(() => undefined);
+      const org = parseOrg(raw);
+      set({ org });
+      if (raw !== undefined && localStorage.getItem(OPEN_KEY) === null) { // 옛 꼴은 폴더 차례를 알아야 바꾼다
+        const open = migrateFolded(org);
+        saveOpen(open);
+        localStorage.removeItem(FOLDED_KEY);
+        set({ open });
+      }
+    },
     place: (id, where) => edit((o) => placed(o, id, where)),
     placeAt: (id, folder, before, shown) => edit((o) => placedAt(o, id, folder, before, shown)),
     moveFolder: (folder, before) => edit((o) => folderMoved(o, folder, before)),
@@ -156,9 +184,9 @@ export const useSessionOrg = create<OrgStore>((set, get) => {
     renameFolder: (folder, name) => edit((o) => ({ ...o, folders: o.folders.map((f) => (f.id === folder ? { ...f, name } : f)) })),
     removeFolder: (folder) => edit((o) => ({ ...o, folders: o.folders.filter((f) => f.id !== folder) })),
     fold: (key) => {
-      const folded = get().folded.includes(key) ? get().folded.filter((k) => k !== key) : [...get().folded, key];
-      localStorage.setItem(FOLDED_KEY, JSON.stringify(folded));
-      set({ folded });
+      const open = get().open === key ? null : key;
+      saveOpen(open);
+      set({ open });
     },
   };
 });

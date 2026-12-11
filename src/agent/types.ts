@@ -201,6 +201,8 @@ export interface Todo {
   due_at: string | null;
   created_at: string;
   completed_at: string | null;
+  /** 묶음 이름(네코가 붙인다, docs/neko-todo.md). 없으면 묶음 없음 */
+  group_name?: string | null;
 }
 
 export interface ScheduleEvent {

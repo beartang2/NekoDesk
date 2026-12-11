@@ -18,7 +18,7 @@ import { shrinkable } from "../lib/windowMin";
 import { createSmoother, type Seg } from "../lib/strokeSmooth";
 import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { APPLE_CAL_CHANGED, APPLE_CAL_SUPPORTED, appleEventsBetween, type AppleEvent } from "../lib/appleCal";
-import { remSetDone, withReminders } from "../lib/appleReminders";
+import { groupOf, remSetDone, withReminders } from "../lib/appleReminders";
 import "./RightPanel.css";
 
 // ── 날짜 파싱 유틸 (캘린더·알림 공용) ──────────────────────────────────────
@@ -181,6 +181,34 @@ export function todoPatch(t: Todo, text: string, due: string): { content?: strin
   return content || dueAt || clearDue ? { content, dueAt, clearDue } : null;
 }
 
+/**
+ * 할 일 묶음(docs/neko-todo.md): 묶음 이름(미리 알림은 그 목록 이름 — 같으면 한 묶음)마다 모으고, 묶음 차례는 안의 가장 이른 마감
+ * 순(마감 없는 묶음은 뒤, 같으면 먼저 나온 순), 묶음 안은 받은 차례 그대로. 묶음 없는 것은 맨 뒤 name null 하나. 묶음이 없으면 그것 하나
+ */
+export function groupTodos<T extends Todo>(todos: T[]): { name: string | null; items: T[] }[] {
+  const by = new Map<string | null, T[]>();
+  for (const t of todos) {
+    const g = groupOf(t);
+    by.set(g, [...(by.get(g) ?? []), t]);
+  }
+  const first = (items: T[]) => items.reduce<string | null>((m, t) => (t.due_at && (m === null || t.due_at < m) ? t.due_at : m), null);
+  const named = [...by].filter(([name]) => name !== null).map(([name, items]) => ({ name, items, due: first(items) }));
+  named.sort((a, b) => (a.due === b.due ? 0 : a.due === null ? 1 : b.due === null ? -1 : a.due < b.due ? -1 : 1));
+  const loose = by.get(null);
+  return [...named.map(({ name, items }) => ({ name, items })), ...(loose ? [{ name: null, items: loose }] : [])];
+}
+
+/** 접은 묶음 이름(이 기기만, 동기화 안 함). 처음엔 다 펼침 */
+const TODO_CLOSED_KEY = "nekodesk_todo_groups_closed";
+function readClosed(): Set<string> {
+  try {
+    const v = JSON.parse(localStorage.getItem(TODO_CLOSED_KEY) ?? "[]") as unknown;
+    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
 /** 줄 버튼 하나(아이콘). 누름이 줄의 두 번 누르기·체크로 번지지 않게 */
 function RowAct({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
   return (
@@ -221,8 +249,15 @@ function TodoEdit({ todo, onSave, onCancel }: { todo: Todo; onSave: (content: st
   );
 }
 
-function TodoCard() {
+export function TodoCard() {
   const [todos, setTodos] = useState<Todo[]>([]);
+  const [closed, setClosed] = useState(readClosed);
+  function toggleGroup(name: string) {
+    const next = new Set(closed);
+    if (!next.delete(name)) next.add(name);
+    localStorage.setItem(TODO_CLOSED_KEY, JSON.stringify([...next]));
+    setClosed(next);
+  }
   // 완료한 줄은 바로 빼지 않고 스프링 체크·줄긋기를 보여준 뒤 접혀 나간다.
   const [leaving, setLeaving] = useState<Set<number>>(new Set());
   const [doneTodos, setDoneTodos] = useState<Todo[]>([]);
@@ -305,6 +340,28 @@ function TodoCard() {
   /** 미리 알림 줄: 목록 색 막대(출처만 표시, 글자는 안 늘린다) */
   const remStyle = (t: Todo) => ("color" in t && t.color ? { boxShadow: `inset 3px 0 0 ${String(t.color)}`, paddingLeft: 7 } : undefined); // 막대가 글자를 덮지 않게
 
+  /** 할 일 한 줄(고치는 중이면 고치기 칸) */
+  const row = (t: Todo) => editing === t.id ? (
+    <TodoEdit key={t.id} todo={t} onSave={(text, due) => save(t, text, due)} onCancel={() => setEditing(null)} />
+  ) : (
+    <CheckRow
+      key={t.id}
+      label={t.content}
+      checked={leaving.has(t.id)}
+      onCheck={() => complete(t.id)}
+      meta={t.due_at?.slice(5, 10)}
+      title={t.due_at ? `${t.content}\n기한: ${t.due_at.slice(0, 10)}` : t.content}
+      className={leaving.has(t.id) ? "todo-item--leaving" : ""}
+      onAnimationEnd={(e) => { if (e.animationName === "todo-leave") removeLeft(t.id); }}
+      style={remStyle(t)}
+      onEdit={leaving.has(t.id) || t.id < 0 ? undefined : () => setEditing(t.id)}
+      actions={leaving.has(t.id) || t.id < 0 ? undefined : <>
+        <RowAct label="고치기" onClick={() => setEditing(t.id)}><Pencil size={11} /></RowAct>
+        <RowAct label="지우기" onClick={() => remove(t.id)}><Trash2 size={11} /></RowAct>
+      </>}
+    />
+  );
+
   return (
     <div className="panel-card panel-card--todo">
       <div className="panel-card__header">
@@ -343,25 +400,22 @@ function TodoCard() {
           <span className="panel-empty">할 일 없음</span>
         ) : (
           <TodoList>
-            {todos.map((t) => editing === t.id ? (
-              <TodoEdit key={t.id} todo={t} onSave={(text, due) => save(t, text, due)} onCancel={() => setEditing(null)} />
-            ) : (
-              <CheckRow
-                key={t.id}
-                label={t.content}
-                checked={leaving.has(t.id)}
-                onCheck={() => complete(t.id)}
-                meta={t.due_at?.slice(5, 10)}
-                title={t.due_at ? `${t.content}\n기한: ${t.due_at.slice(0, 10)}` : t.content}
-                className={leaving.has(t.id) ? "todo-item--leaving" : ""}
-                onAnimationEnd={(e) => { if (e.animationName === "todo-leave") removeLeft(t.id); }}
-                style={remStyle(t)}
-                onEdit={leaving.has(t.id) || t.id < 0 ? undefined : () => setEditing(t.id)}
-                actions={leaving.has(t.id) || t.id < 0 ? undefined : <>
-                  <RowAct label="고치기" onClick={() => setEditing(t.id)}><Pencil size={11} /></RowAct>
-                  <RowAct label="지우기" onClick={() => remove(t.id)}><Trash2 size={11} /></RowAct>
-                </>}
-              />
+            {/* 묶음마다 머리줄(이름 · 개수, 눌러 접기·펴기)과 그 줄들. 묶음 없는 것은 맨 아래 가는 선 뒤에(묶음이 하나도 없으면 선도 없이 지금 그대로) */}
+            {groupTodos(todos).map((g, _i, all) => (
+              <React.Fragment key={`g:${g.name ?? ""}`}>
+                {g.name === null ? (
+                  all.length > 1 && <li className="todo-group todo-group--none" aria-hidden="true" />
+                ) : (
+                  <li className="todo-group">
+                    <button type="button" className="todo-group__head" aria-expanded={!closed.has(g.name)} title={g.name} onClick={() => toggleGroup(g.name!)}>
+                      <span className="todo-group__name">{g.name}</span>
+                      <span className="todo-group__n">{g.items.length}</span>
+                      <AccChevron up={!closed.has(g.name)} />
+                    </button>
+                  </li>
+                )}
+                {(g.name === null || !closed.has(g.name)) && g.items.map(row)}
+              </React.Fragment>
             ))}
           </TodoList>
         )}
