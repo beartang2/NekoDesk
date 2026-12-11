@@ -4,6 +4,7 @@
 
 /** "custom" 이면 color(RGB)로 털 색 묶음을 만든다 */
 import type { GiftShape } from "./gift-shape";
+import type { WearSlot } from "./wear-frame";
 
 /** 입에 무는 물건(docs/neko-gifts.md §6). 이미지는 호스트가 다 불러온 것을 넘긴다 */
 /** 물건의 실제 크기(그리는 크기 배율). 없으면 medium */
@@ -358,6 +359,13 @@ export interface NekoController {
   setDecor(items: ({ id: string; shape: unknown; play?: NekoGiftPlay; size?: NekoGiftSize; lastPlayed?: number; frame?: boolean } & NekoDecorSpot)[]): void;
   /** 놓아 둔 물건 수(감독이 '선물 갖고 놀기'를 고를지 볼 때) */
   readonly decorCount: number;
+  /**
+   * 입은 것(옷·소품)을 통째로 바꾼다: 자리(머리 위·목·몸·꼬리)마다 하나, 없는 자리·null 은 벗은 것. 도형은 그 자리 좌표계의
+   * gift-shape(neko/wearSlots.ts) — 엔진이 다시 검사하고, 쓸 만한 도형이 없으면 그 자리는 안 입은 것으로 친다
+   */
+  setWear(wear: Partial<Record<WearSlot, unknown>> | null): void;
+  /** 지금 입은 것(자리 → 검사 거친 도형). 안 입은 자리는 없다 */
+  readonly wear: Partial<Record<WearSlot, GiftShape>>;
   /** 이 점(무대 px)이 놓아 둔 물건 위면 그 id */
   hitDecor(x: number, y: number): string | null;
   readonly carrying: boolean;

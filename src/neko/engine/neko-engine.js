@@ -13,12 +13,13 @@
  *  - 숨김·일시정지 때 멈춤, 프레임 제한(setMaxFps), 엔진 예외는 멈추고 "error" 이벤트
  * 설계: docs/neko-v26-integration.md
  */
-import { validateShape, shapeBounds, drawShape, edgeBlur, motionNow } from "./gift-shape.js";
+import { validateShape, shapeBounds, drawShape, edgeBlur, motionNow, DEFAULT_SHAPE } from "./gift-shape.js";
 import { MIX, mixable, mergePose } from "./activity-mix.js";
 import * as DD from "./decor-draw.js";
 import * as FA from "./furniture-art.js";
 import * as DR from "./dream-art.js";
 import { roomWindows } from "./room-window.js";
+import { WEAR_SLOTS } from "./wear-frame.js";
 import { COATS, EYES, INK, WHITE, coatOf, hex2rgb, mixc } from "./coat-colors.js";
 
 export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 strict
@@ -2551,6 +2552,18 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     return b.h < b.w * 0.5 ? "sit_on" : Math.abs(b.w - b.h) < b.w * 0.2 ? "roll" : "bat";
   }
   let decor = [];          // { id, surface, u, v, shape, t0, box }
+  /* ----- 입은 것(옷·소품, docs/neko-wear-look.md): 자리(wear-frame.js WEAR_SLOTS)마다 하나 ----- */
+  const worn = {};         // 자리 → 검사 거친 도형
+  /**
+   * 입은 것을 통째로 바꾼다: { 자리: 도형 | null }. 없는 자리·null 은 벗은 것이다. 도형은 선물과 같은 꼴(gift-shape)이고 여기서 다시
+   * 검사한다 — 쓸 만한 도형이 없으면 그 자리는 안 입은 것으로 친다(기본 조약돌을 입히지 않는다)
+   */
+  function setWear(w) {
+    for (const slot of WEAR_SLOTS) {
+      const raw = w && Object.hasOwn(w, slot) ? w[slot] : null, shape = raw ? validateShape(raw) : null;
+      if (shape && shape !== DEFAULT_SHAPE) worn[slot] = shape; else delete worn[slot];
+    }
+  }
   let decorDrag = null;    // { id, pointerId, dx, dy, x, bottom, sx, sy, started?, hang?, hold? } 끄는 중(무대 px). hold = 터치 꾹 누르기 재는 중, started = 누른 자리(sx·sy)에서 HOLD_SLOP 넘게 움직였다(끌기 시작), hang = 걸기 링(DD.hangStep)
   let thrownId = null;     // 마지막으로 던진 물건(쫓아가기 chase 가 쫓는다)
   function setDecor(items) {
@@ -6497,6 +6510,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     get away() { return !!AWAY; },
     setDecor,
     get decorCount() { return decor.length; },
+    setWear,
+    /** 지금 입은 것(자리 → 도형). 안 입은 자리는 없다 */
+    get wear() { return { ...worn }; },
     hitDecor,
     get carrying() { return carrying.length > 0; },
     hitCarry,
