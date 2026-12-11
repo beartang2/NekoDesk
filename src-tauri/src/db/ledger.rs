@@ -991,6 +991,10 @@ pub struct Year {
     /// 올해 모은 돈(적은 것)
     pub saved: i64,
     pub by_category: Vec<CatSum>,
+    /// 모인 돈(자산, §13) — 그해 끝(올해면 오늘)의 값. 그때까지 자산을 한 번도 안 적었으면 없다
+    pub assets: Option<Assets>,
+    /// 1~12월 끝(이번 달은 오늘)의 모인 돈. 처음 적은 달보다 앞·앞날의 달은 없다
+    pub asset_months: Vec<Option<i64>>,
 }
 
 pub fn year(conn: &Connection, year: i32, today: &str) -> AppResult<Year> {
@@ -1021,7 +1025,147 @@ pub fn year(conn: &Connection, year: i32, today: &str) -> AppResult<Year> {
         std::cmp::Ordering::Greater => 0,
     };
     let n = first.filter(|f| *f <= upto).map_or(0, |f| upto - f + 1) as i64;
-    Ok(Year { year, months, spent, income, avg_spent: if n > 0 { spent / n } else { 0 }, saved: total, by_category: by_category(cats) })
+    let recs = asset_recs(conn)?;
+    let end = |m: u32| if (year, m) == (t.0, t.1) { today.to_owned() } else { day_str((year, m, month_len(year, m))) };
+    let mut asset_months = Vec::with_capacity(12);
+    for m in 1..=12u32 {
+        asset_months.push(if m <= upto { assets_on(conn, &recs, &end(m), today)?.map(|a| a.total) } else { None });
+    }
+    let assets = if upto > 0 { assets_on(conn, &recs, &end(upto), today)? } else { None };
+    Ok(Year { year, months, spent, income, avg_spent: if n > 0 { spent / n } else { 0 }, saved: total, by_category: by_category(cats), assets, asset_months })
+}
+
+// ── 자산(목돈·투자, §13) ─────────────────────────────────────────────────────
+// 맞추는 설정 `ledger_asset:<무작위 id>` 한 키 = 기록 한 건({kind, day, amount, at}). 키에 날짜·종류를 안 넣어 서버에 평문으로 안 간다.
+// 목돈은 적은 날의 잔고(기준)에 그 뒤 적힌 수입·지출을 더하고 뺀다. 투자는 시세로 바뀌어 그날 이전 마지막 기록을 쓴다
+
+/// 자산 한 건의 상한(1조 — 잘못 적은 자릿수 막기)
+pub const ASSET_MAX: i64 = 1_000_000_000_000;
+const ASSET_KINDS: [&str; 2] = ["cash", "invest"];
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct AssetRec {
+    /// "cash" 목돈 잔고 · "invest" 투자 평가액
+    pub kind: String,
+    pub day: String,
+    pub amount: i64,
+    /// 적은 때(UTC 'YYYY-MM-DD HH:MM:SS', 내역의 created_at 과 같은 꼴) — 기준일 당일 내역 중 이 뒤에 적힌 것만 목돈에 셈한다
+    pub at: String,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct Assets {
+    /// 모인 돈 = 목돈 + 투자(적은 쪽만)
+    pub total: i64,
+    pub cash: Option<i64>,
+    pub invest: Option<i64>,
+    /// 목돈 기준(그때 쓰는 잔고)을 적은 날
+    pub cash_day: Option<String>,
+    /// 투자 금액을 마지막으로 적은 날
+    pub invest_day: Option<String>,
+}
+
+/// 맞는 꼴의 기록만(키 차례). 같은 종류·같은 날이 둘이면(두 기기가 따로 적음) 나중에 적은 것
+fn asset_recs(conn: &Connection) -> AppResult<Vec<(String, AssetRec)>> {
+    let mut out: Vec<(String, AssetRec)> = Vec::new();
+    for (key, value) in crate::db::settings::with_prefix(conn, crate::db::LEDGER_ASSET_PREFIX)? {
+        let Ok(r) = serde_json::from_str::<AssetRec>(&value) else { continue };
+        if !ASSET_KINDS.contains(&r.kind.as_str()) || ymd(&r.day).is_none() || !(0..=ASSET_MAX).contains(&r.amount) {
+            continue;
+        }
+        match out.iter_mut().find(|(_, o)| o.kind == r.kind && o.day == r.day) {
+            Some(o) if o.1.at < r.at => *o = (key, r),
+            Some(_) => {}
+            None => out.push((key, r)),
+        }
+    }
+    Ok(out)
+}
+
+/// 그 종류의 d 이전(그날 포함) 마지막 기록
+fn last_rec<'a>(recs: &'a [(String, AssetRec)], kind: &str, d: &str) -> Option<&'a AssetRec> {
+    recs.iter().map(|(_, r)| r).filter(|r| r.kind == kind && r.day.as_str() <= d).max_by(|a, b| a.day.cmp(&b.day))
+}
+
+/// 목돈 기준 뒤 d 까지 적힌 수입 − 지출(셀 내역 — 그날이 지난 고정 예정 포함, §2). 기준일 당일은 기준을 적은 뒤 적힌 실제 내역만
+fn flow_since(conn: &Connection, base: &AssetRec, d: &str, today: &str) -> AppResult<i64> {
+    let actual: i64 = conn.query_row(
+        "SELECT COALESCE(sum(CASE kind WHEN 'income' THEN amount ELSE -amount END), 0) FROM ledger_entries
+         WHERE (day > ?1 AND day <= ?2) OR (day = ?1 AND created_at > ?3)",
+        params![base.day, d, base.at],
+        |r| r.get(0),
+    )?;
+    let has_rec: bool = conn.query_row("SELECT EXISTS (SELECT 1 FROM ledger_recurring)", [], |r| r.get(0))?;
+    let (Some((by, bm, _)), Some((dy, dm, _))) = (ymd(&base.day), ymd(d)) else { return Ok(actual) };
+    let mut planned = 0;
+    let (mut y, mut m) = (by, bm);
+    while has_rec && (y, m) <= (dy, dm) {
+        for e in month_entries(conn, &ym_str(y, m))?.iter().filter(|e| e.planned) {
+            if e.day.as_str() > base.day.as_str() && e.day.as_str() <= d && e.day.as_str() < today {
+                planned += if e.kind == "income" { e.amount } else { -e.amount };
+            }
+        }
+        (y, m) = shift(y, m, 1);
+    }
+    Ok(actual + planned)
+}
+
+/// d 끝의 모인 돈. 그때까지 목돈·투자를 한 번도 안 적었으면 없다(거꾸로 셈하지 않는다)
+fn assets_on(conn: &Connection, recs: &[(String, AssetRec)], d: &str, today: &str) -> AppResult<Option<Assets>> {
+    let (base, inv) = (last_rec(recs, "cash", d), last_rec(recs, "invest", d));
+    if base.is_none() && inv.is_none() {
+        return Ok(None);
+    }
+    let cash = match base {
+        Some(b) => Some(b.amount + flow_since(conn, b, d, today)?),
+        None => None,
+    };
+    let invest = inv.map(|r| r.amount);
+    Ok(Some(Assets {
+        total: cash.unwrap_or(0) + invest.unwrap_or(0),
+        cash,
+        invest,
+        cash_day: base.map(|b| b.day.clone()),
+        invest_day: inv.map(|r| r.day.clone()),
+    }))
+}
+
+/// 오늘의 모인 돈(관리 탭·도구)
+pub fn assets(conn: &Connection, today: &str) -> AppResult<Option<Assets>> {
+    assets_on(conn, &asset_recs(conn)?, today, today)
+}
+
+/// 자산을 적는다. 같은 종류·같은 날이 있으면 그 기록을 바꾼다(목돈이면 그날이 다시 기준이 되고, 적은 때도 지금으로).
+/// 앞날·음수·상한 넘음은 오류. at 은 적은 때(명령은 지금)
+pub fn asset_set(conn: &Connection, kind: &str, amount: i64, day: &str, today: &str, at: &str) -> AppResult<AssetRec> {
+    if !ASSET_KINDS.contains(&kind) {
+        return Err("종류는 cash(목돈) 나 invest(투자) 야".into());
+    }
+    if ymd(day).is_none() {
+        return Err("날짜는 YYYY-MM-DD".into());
+    }
+    if day > today {
+        return Err("앞날은 적을 수 없어".into());
+    }
+    if !(0..=ASSET_MAX).contains(&amount) {
+        return Err("금액은 0 이상 1조 이하 원 정수".into());
+    }
+    let rec = AssetRec { kind: kind.into(), day: day.into(), amount, at: at.into() };
+    let same: Vec<String> = crate::db::settings::with_prefix(conn, crate::db::LEDGER_ASSET_PREFIX)?
+        .into_iter()
+        .filter(|(_, v)| serde_json::from_str::<AssetRec>(v).is_ok_and(|r| r.kind == kind && r.day == day))
+        .map(|(k, _)| k)
+        .collect();
+    let key = match same.first() {
+        Some(k) => k.clone(),
+        None => format!("{}{}", crate::db::LEDGER_ASSET_PREFIX, new_id(conn)?),
+    };
+    // 두 기기가 따로 적어 같은 날이 둘이면 하나로(지움도 맞춰진다)
+    for k in same.iter().skip(1) {
+        crate::db::settings::delete(conn, k)?;
+    }
+    crate::db::settings::set(conn, &key, &serde_json::to_string(&rec).map_err(|e| e.to_string())?)?;
+    Ok(rec)
 }
 
 // ── 명령 ─────────────────────────────────────────────────────────────────────
@@ -1170,6 +1314,24 @@ pub mod cmd {
     #[tauri::command(async)]
     pub fn ledger_dismissed(db: State<'_, DbState>) -> Result<Vec<String>, AppError> {
         dismissed(&*db.0.lock()?)
+    }
+
+    /// 오늘의 모인 돈(목돈·투자). 한 번도 안 적었으면 null
+    #[tauri::command(async)]
+    pub fn ledger_assets(db: State<'_, DbState>) -> Result<Option<Assets>, AppError> {
+        let c = db.0.lock()?;
+        assets(&c, &today(&c)?)
+    }
+
+    /// 목돈 잔고(cash)·투자 금액(invest)을 적는다. day 가 없으면 오늘. 적은 뒤 오늘의 모인 돈을 돌려준다
+    #[tauri::command(async)]
+    pub fn ledger_asset_set(app: AppHandle, db: State<'_, DbState>, kind: String, amount: i64, day: Option<String>) -> Result<Option<Assets>, AppError> {
+        let c = db.0.lock()?;
+        let t = today(&c)?;
+        let at: String = c.query_row("SELECT datetime('now')", [], |r| r.get(0))?;
+        asset_set(&c, &kind, amount, day.as_deref().unwrap_or(&t), &t, &at)?;
+        changed(&app);
+        assets(&c, &t)
     }
 }
 

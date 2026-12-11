@@ -2716,6 +2716,8 @@ pub fn run() {
             db::ledger::cmd::ledger_candidates,
             db::ledger::cmd::ledger_dismiss,
             db::ledger::cmd::ledger_dismissed,
+            db::ledger::cmd::ledger_assets,
+            db::ledger::cmd::ledger_asset_set,
             #[cfg(target_os = "ios")]
             sync::run::sync_pair_linked,
             sync::run::session_list,

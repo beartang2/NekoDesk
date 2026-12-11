@@ -67,6 +67,7 @@ const TOOL_META: Record<Exclude<ToolName, "neko.self" | "neko.act" | "neko.look"
   "ledger.delete": { label: "가계부 지우기", icon: Wallet },
   "ledger.category": { label: "가계부 분류", icon: Wallet },
   "ledger.recurring": { label: "고정 지출·수입", icon: Wallet },
+  "ledger.asset": { label: "가계부 자산", icon: Wallet },
   "code.exec": { label: "코드 실행", icon: Terminal },
   "doc.make": { label: "문서 만들기", icon: FileText },
   "program.add": { label: "실험에 넣기", icon: FlaskConical },

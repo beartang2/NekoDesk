@@ -34,10 +34,13 @@ pub const DIARY_PREFIX: &str = "diary:";
 /// 실험 탭의 HTML 실험 본문(docs/neko-chat-files.md §2.2): 실험 하나 = 맞추는 설정 키 하나(`proghtml:<선물 id>`). 선물 배열(neko_gifts)엔
 /// 칸만 두고 본문은 여기 — 배열을 고칠 때마다 큰 본문을 다시 쓰지 않게, 동기화도 한 건씩
 pub const PROG_HTML_PREFIX: &str = "proghtml:";
+/// 가계부 자산(docs/neko-ledger.md §13): 목돈 잔고·투자 금액 기록 한 건 = 맞추는 설정 키 하나(`ledger_asset:<무작위 id>`).
+/// 키에 종류·날짜를 안 넣는다 — 서버에 평문으로 가는 것은 키뿐이라
+pub const LEDGER_ASSET_PREFIX: &str = "ledger_asset:";
 
-/// 맞추는 설정 키인가(목록 + 산책 기록·지식 노트·일기·HTML 실험 본문 접두). 받을 때(crate::sync::apply)와 화면의 접두 읽기가 쓴다
+/// 맞추는 설정 키인가(목록 + 산책 기록·지식 노트·일기·HTML 실험 본문·가계부 자산 접두). 받을 때(crate::sync::apply)와 화면의 접두 읽기가 쓴다
 pub fn is_synced_setting(key: &str) -> bool {
-    SYNCED_SETTINGS.contains(&key) || [WALK_PREFIX, KNOW_PREFIX, DIARY_PREFIX, PROG_HTML_PREFIX].iter().any(|p| key.starts_with(p))
+    SYNCED_SETTINGS.contains(&key) || [WALK_PREFIX, KNOW_PREFIX, DIARY_PREFIX, PROG_HTML_PREFIX, LEDGER_ASSET_PREFIX].iter().any(|p| key.starts_with(p))
 }
 
 /// 트리거용 같은 목록(SQL 글). concat! 은 상수를 못 받아 따로 적고, 테스트가 둘이 같은지 본다.
@@ -451,6 +454,15 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         "DROP TRIGGER IF EXISTS sync_setting_ins; DROP TRIGGER IF EXISTS sync_setting_upd; DROP TRIGGER IF EXISTS sync_setting_del;",
         sync_named_triggers!("setting", "settings", "key", concat!("(NEW.key IN ", synced_keys!(), " OR NEW.key LIKE 'walk:%' OR NEW.key LIKE 'know:%' OR NEW.key LIKE 'diary:%' OR NEW.key LIKE 'proghtml:%')"), "OLD.value IS NOT NEW.value"),
         sync_tombstone!("setting", "settings", "OLD.key", concat!("(OLD.key IN ", synced_keys!(), " OR OLD.key LIKE 'walk:%' OR OLD.key LIKE 'know:%' OR OLD.key LIKE 'diary:%' OR OLD.key LIKE 'proghtml:%')")),
+    ),
+    // 30 — 가계부 자산(docs/neko-ledger.md §13): 목돈 잔고·투자 금액 기록 한 건 = 설정 키 하나 `ledger_asset:<무작위 id>` 를 맞춘다(29 꼴 —
+    // 한 건씩 암호문, 서버는 고치지 않는다). 옛 버전은 모르는 키라 받으면 버린다 — 업데이트하면 한 번 처음부터 다시 받아(since 0, 25 와 같다)
+    // 먼저 업데이트한 기기가 적은 자산을 받는다
+    concat!(
+        "DROP TRIGGER IF EXISTS sync_setting_ins; DROP TRIGGER IF EXISTS sync_setting_upd; DROP TRIGGER IF EXISTS sync_setting_del;
+        UPDATE sync_state SET value = '0' WHERE key = 'since';",
+        sync_named_triggers!("setting", "settings", "key", concat!("(NEW.key IN ", synced_keys!(), " OR NEW.key LIKE 'walk:%' OR NEW.key LIKE 'know:%' OR NEW.key LIKE 'diary:%' OR NEW.key LIKE 'proghtml:%' OR NEW.key LIKE 'ledger_asset:%')"), "OLD.value IS NOT NEW.value"),
+        sync_tombstone!("setting", "settings", "OLD.key", concat!("(OLD.key IN ", synced_keys!(), " OR OLD.key LIKE 'walk:%' OR OLD.key LIKE 'know:%' OR OLD.key LIKE 'diary:%' OR OLD.key LIKE 'proghtml:%' OR OLD.key LIKE 'ledger_asset:%')")),
     ),
 ];
 

@@ -7,7 +7,7 @@ import { settingsApi, SYNC_CHANGED, type SyncChanged } from "../api/tauri";
 import { followWindowTheme, syncWindowTheme } from "../lib/window-theme";
 import {
   ETC, ledgerApi, won,
-  type CatSum, type LedgerCategory, type LedgerEntry, type LedgerKind, type LedgerMonth, type LedgerYear, type MonthSum, type Recurring,
+  type AssetKind, type Assets, type CatSum, type LedgerCategory, type LedgerEntry, type LedgerKind, type LedgerMonth, type LedgerYear, type MonthSum, type Recurring,
 } from "../lib/ledger";
 import { IS_PHONE } from "../lib/platform";
 import { openPhonePanel } from "../neko/panel";
@@ -29,10 +29,11 @@ export function openLedger(): void {
 
 type Tab = "month" | "year" | "manage";
 const TABS: [Tab, string][] = [["month", "월"], ["year", "연"], ["manage", "관리"]];
-interface Data { month: LedgerMonth; year: LedgerYear; cats: LedgerCategory[]; recs: Recurring[] }
+interface Data { month: LedgerMonth; year: LedgerYear; cats: LedgerCategory[]; recs: Recurring[]; assets: Assets | null }
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const monthOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+const dayOf = (d: Date) => `${monthOf(d)}-${pad(d.getDate())}`;
 const shiftMonth = (ym: string, by: number) => monthOf(new Date(Number(ym.slice(0, 4)), Number(ym.slice(5)) - 1 + by, 1));
 /** 원을 뗀 금액 글(1,234 · −1,234) */
 const num = (n: number) => won(n).slice(0, -1);
@@ -218,24 +219,26 @@ function YearBars({ months, upto, onPick }: { months: MonthSum[]; upto: number; 
   );
 }
 
-/** 올해 모은 돈: 달마다 쌓인 값(saved_total)을 선으로 */
-function SavedLine({ months }: { months: MonthSum[] }) {
-  if (!months.length) return null;
-  const vals = months.map((s) => s.saved_total);
-  const lo = Math.min(0, ...vals), hi = Math.max(0, ...vals), span = hi - lo || 1;
-  const x = (i: number) => (months.length > 1 ? (i / (months.length - 1)) * 100 : 100);
+/** 달마다의 값(1월부터, 값이 없는 달은 null)을 선으로 — 처음 값이 있는 달부터 마지막 값이 있는 달까지(올해 모은 돈의 쌓인 값·모인 돈) */
+function MonthLine({ vals }: { vals: (number | null)[] }) {
+  const pts = vals.flatMap((v, i) => (v === null ? [] : [[i, v] as const]));
+  if (!pts.length) return null;
+  const nums = pts.map((p) => p[1]);
+  const lo = Math.min(0, ...nums), hi = Math.max(0, ...nums), span = hi - lo || 1;
+  const first = pts[0][0], end = pts[pts.length - 1][0];
+  const x = (i: number) => (end > first ? ((i - first) / (end - first)) * 100 : 100);
   const y = (v: number) => ((hi - v) / span) * 100;
-  const line = vals.map((v, i) => `${x(i)},${y(v)}`).join(" ");
+  const line = pts.map(([i, v]) => `${x(i)},${y(v)}`).join(" ");
   return (
     <div className="ledger__line">
       <div className="ledger__line-plot">
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          <polygon points={`${x(0)},${y(0)} ${line} 100,${y(0)}`} />
+          <polygon points={`${x(first)},${y(0)} ${line} ${x(end)},${y(0)}`} />
           <polyline points={line} />
         </svg>
-        <i className="ledger__dot" style={{ top: `${y(vals[vals.length - 1])}%` }} />
+        <i className="ledger__dot" style={{ top: `${y(nums[nums.length - 1])}%` }} />
       </div>
-      <div className="ledger__line-ends"><span>1월</span>{months.length > 1 && <span>{months.length}월</span>}</div>
+      <div className="ledger__line-ends"><span>{first + 1}월</span>{end > first && <span>{end + 1}월</span>}</div>
     </div>
   );
 }
@@ -250,10 +253,23 @@ function YearView({ y, upto, isNow, onPick }: { y: LedgerYear; upto: number; isN
         <YearBars months={y.months} upto={upto} onPick={onPick} />
       </section>
       <Cats title="분류 · 변동지출" items={y.by_category} />
-      <section>
-        <h3 className="ledger__label ledger__label--total">{isNow ? "올해" : `${y.year}년`} 모은 돈(적은 것)<strong>{won(y.saved)}</strong></h3>
-        <SavedLine months={y.months.slice(0, upto)} />
-      </section>
+      {y.assets ? (
+        // 모인 돈(§13): 목돈 + 투자. 적은 수입 − 지출은 작게 남긴다
+        <section>
+          <h3 className="ledger__label ledger__label--total">모인 돈<strong>{won(y.assets.total)}</strong></h3>
+          <MonthLine vals={y.asset_months.slice(0, upto)} />
+          <ul className="ledger__assets">
+            <li><span>투자</span><span className="ledger__num">{y.assets.invest === null ? "—" : won(y.assets.invest)}</span></li>
+            <li><span>목돈</span><span className="ledger__num">{y.assets.cash === null ? "—" : won(y.assets.cash)}</span></li>
+          </ul>
+          <p className="ledger__sub">{isNow ? "올해" : `${y.year}년`} 모은 돈(적은 것) {won(y.saved)}</p>
+        </section>
+      ) : (
+        <section>
+          <h3 className="ledger__label ledger__label--total">{isNow ? "올해" : `${y.year}년`} 모은 돈(적은 것)<strong>{won(y.saved)}</strong></h3>
+          <MonthLine vals={y.months.slice(0, upto).map((s) => s.saved_total)} />
+        </section>
+      )}
     </>
   );
 }
@@ -280,6 +296,36 @@ function Budget({ value, reload }: { value: number | null; reload: () => void })
       </form>
       {err && <p className="ledger__err" role="alert">{err}</p>}
     </section>
+  );
+}
+
+/**
+ * 자산 한 칸(§13): 목돈은 그날의 잔고(그 뒤 적힌 수입·지출로 바뀐다), 투자는 그날의 금액(가끔 새로 적는다). 날짜는 기본 오늘.
+ * 마지막으로 적은 날과 지금 값을 아래에 보인다
+ */
+function AssetForm({ kind, label, value, day, reload }: { kind: AssetKind; label: string; value: number | null; day: string | null; reload: () => void }) {
+  const today = dayOf(new Date());
+  const [amount, setAmount] = useState("");
+  const [on, setOn] = useState(today);
+  const [err, setErr] = useState("");
+  const save = (ev: FormEvent) => {
+    ev.preventDefault();
+    const n = parseAmount(amount);
+    if (n === null || n < 0) return setErr("금액은 숫자로 적어");
+    setErr("");
+    void ledgerApi.assetSet(kind, n, on).then(() => { setAmount(""); reload(); }, (e) => setErr(errText(e)));
+  };
+  return (
+    <form className="ledger__asset" onSubmit={save}>
+      <div className="ledger__fields">
+        <span className="ledger__asset-name">{label}</span>
+        <input className="ledger__input ledger__input--num" aria-label={`${label} 금액`} inputMode="numeric" value={amount} onChange={(v) => setAmount(v.target.value)} />
+        <input className="ledger__input" type="date" aria-label={`${label} 날짜`} max={today} value={on} onChange={(v) => setOn(v.target.value || today)} />
+        <button type="submit" className="ledger__btn ledger__btn--main">적기</button>
+      </div>
+      {day && value !== null && <p className="ledger__sub">{dayLabel(day)} {kind === "cash" ? "기준 · 지금" : "적음 ·"} {won(value)}</p>}
+      {err && <p className="ledger__err" role="alert">{err}</p>}
+    </form>
   );
 }
 
@@ -363,6 +409,11 @@ function ManageView({ d, reload }: { d: Data; reload: () => void }) {
   return (
     <>
       <Budget value={d.month.budget} reload={reload} />
+      <section>
+        <h3 className="ledger__label">자산</h3>
+        <AssetForm kind="cash" label="목돈" value={d.assets?.cash ?? null} day={d.assets?.cash_day ?? null} reload={reload} />
+        <AssetForm kind="invest" label="투자" value={d.assets?.invest ?? null} day={d.assets?.invest_day ?? null} reload={reload} />
+      </section>
       <RecList title="수입" items={of("income")} editId={editId} setEditId={setEditId} onClose={close} />
       <RecList title="고정지출" items={of("expense")} editId={editId} setEditId={setEditId} onClose={close} />
       <section>
@@ -399,8 +450,8 @@ export function LedgerPage() {
   const seq = useRef(0);
   const load = useCallback(() => {
     const n = ++seq.current;
-    Promise.all([ledgerApi.month(ym), ledgerApi.year(year), ledgerApi.categories(), ledgerApi.recurring()]).then(
-      ([month, y, cats, recs]) => { if (n === seq.current) { setData({ month, year: y, cats, recs }); setErr(""); } },
+    Promise.all([ledgerApi.month(ym), ledgerApi.year(year), ledgerApi.categories(), ledgerApi.recurring(), ledgerApi.assets()]).then(
+      ([month, y, cats, recs, assets]) => { if (n === seq.current) { setData({ month, year: y, cats, recs, assets }); setErr(""); } },
       (e) => { if (n === seq.current) setErr(errText(e)); },
     );
   }, [ym, year]);
@@ -409,6 +460,7 @@ export function LedgerPage() {
   useEffect(() => {
     const offs = [
       listen("ledger-changed", load),
+      // 자산(ledger_asset:)은 맞추는 설정이라 setting 으로 온다
       listen<SyncChanged>(SYNC_CHANGED, ({ payload }) => { if (payload.colls.some((c) => c.startsWith("ledger_") || c === "setting")) load(); }),
     ];
     return () => { for (const off of offs) void off.then((f) => f()).catch(() => {}); };
