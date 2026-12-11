@@ -17,6 +17,7 @@ import { nekoWrites, useNekoApp } from "./neko/director/stores";
 import { watchWalkIdle } from "./neko/walkWatch";
 import { restThink, takeGreeting } from "./agent/neko-mind";
 import { reportBigState, watchPresence } from "./neko/presence";
+import { watchPlace } from "./neko/place";
 import { watchDreams } from "./neko/dream";
 import { useNekoNeeds } from "./neko/director/needsStore";
 import { SLEEPY_MS } from "./neko/director/derive";
@@ -649,6 +650,8 @@ export default function App() {
   useEffect(() => (IS_PHONE ? undefined : watchWindowMin()), []);
   // 네코의 큰 상태(깨어 있음·자는 중·산책·밥)를 맥·폰이 맞춘다: 가장 최근에 쓴 기기를 따른다(neko/presence)
   useEffect(() => watchPresence(), []);
+  // 네코 자리(방·거실·마당)도 맥·폰이 맞춘다: 나중에 옮긴 쪽을 따른다(neko/place)
+  useEffect(() => watchPlace(), []);
   // 저장해둔 "항상 허용" 규칙을 메모리에 올린다. 이게 없으면 첫 요청은
   // 이미 승인한 명령에도 확인 창이 뜬다.
   useEffect(() => { loadPermissionRules(); }, []);

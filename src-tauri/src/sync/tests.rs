@@ -164,6 +164,7 @@ fn device_b_gets_what_device_a_wrote_without_echo() {
     crate::db::events::add(&a, "병원", "2026-12-02 10:00", None).unwrap();
     settings::set(&a, "neko_name", "나비").unwrap();
     settings::set(&a, "neko_stage", "맥 화면에 묶인 값").unwrap();
+    settings::set(&a, "neko_place", r#"{"place":"screen","back":"sidebar","at":1,"device":"A"}"#).unwrap();
     for i in 0..25 {
         conversations::save(&a, "s1", "user", &format!("m{i}"), None, None).unwrap();
     }
@@ -171,6 +172,7 @@ fn device_b_gets_what_device_a_wrote_without_echo() {
     let recs = push_all(&a, "A");
     assert!(recs.iter().all(|r| r.device == "A" && r.blob.is_some()));
     assert!(recs.iter().all(|r| !r.blob.as_deref().unwrap().contains("냐옹")));
+    assert!(recs.iter().all(|r| !r.blob.as_deref().unwrap().contains("screen")), "자리도 암호문");
     assert!(!recs.iter().any(|r| r.id == "neko_stage"), "기기 전용 설정은 안 올린다");
     let first_msg = recs.iter().position(|r| r.coll == "msg").unwrap();
     assert!(recs[..first_msg].iter().any(|r| r.coll == "session"), "세션이 메시지보다 먼저");
@@ -186,6 +188,7 @@ fn device_b_gets_what_device_a_wrote_without_echo() {
     assert_eq!(todos::list_open(&b).unwrap()[0].due_at.as_deref(), Some("2026-12-01"));
     assert_eq!(settings::get(&b, "neko_name").unwrap().as_deref(), Some("나비"));
     assert_eq!(settings::get(&b, "neko_stage").unwrap(), None);
+    assert_eq!(settings::get(&b, "neko_place").unwrap().as_deref(), Some(r#"{"place":"screen","back":"sidebar","at":1,"device":"A"}"#), "자리는 맞춘다");
     assert_eq!(dirty(&b), 0, "받은 것을 다시 올리지 않는다");
 
     // 같은 걸 또 받아도 그대로

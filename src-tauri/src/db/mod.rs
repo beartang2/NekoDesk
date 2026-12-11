@@ -24,7 +24,8 @@ pub mod ledger;
 /// 가계부 예산(ledger_budget, docs/neko-ledger.md §1.2)은 그 예산이 아니라 사용자의 기록이라 맞춘다.
 /// 대화 목록 정리(session_org: 고정·폴더·보관, src/stores/sessionOrg.ts)도 맞춘다.
 /// 맥이 마지막으로 본 마당(neko_yard: 화면 창의 수·대략 위치·크기 글과 본 때 — 앱 이름·창 제목 없음, src/neko/nekoLook.ts)도 맞춘다 — 폰의 네코가 본다.
-pub const SYNCED_SETTINGS: &[&str] = &["neko_appearance", "neko_name", "neko_persona", "user_profile", "session_retention", "neko_needs", "neko_walk_view", "neko_here", "cat_rpg_state", "neko_mind", "neko_presence", "neko_furniture", "neko_heart", "neko_wallpaper", "memory_cap", "memory_tidy", "neko_heart2", "claude_context", "neko_brain", "neko_gift_bias", "neko_confidence", "user_birthday", "day_close", "day_close_done", "ledger_budget", "session_org", "neko_yard"];
+/// 네코 자리(neko_place: 방·거실·마당과 마당 가기 전 자리, src/neko/place.ts)도 맞춘다. 높이·크기·마당 설정(neko_stage)은 이 기기에만.
+pub const SYNCED_SETTINGS: &[&str] = &["neko_appearance", "neko_name", "neko_persona", "user_profile", "session_retention", "neko_needs", "neko_walk_view", "neko_here", "cat_rpg_state", "neko_mind", "neko_presence", "neko_furniture", "neko_heart", "neko_wallpaper", "memory_cap", "memory_tidy", "neko_heart2", "claude_context", "neko_brain", "neko_gift_bias", "neko_confidence", "user_birthday", "day_close", "day_close_done", "ledger_budget", "session_org", "neko_yard", "neko_place"];
 /// 산책 기록(docs/neko-walk-log.md): 산책 한 번 = 맞추는 설정 키 하나(`walk:<id>`). 목록에 못 적는 키라 접두로 맞춘다
 pub const WALK_PREFIX: &str = "walk:";
 /// 지식 노트(docs/neko-knowledge.md §3): 노트 한 장 = 맞추는 설정 키 하나(`know:<id>`)
@@ -48,7 +49,7 @@ pub fn is_synced_setting(key: &str) -> bool {
 
 /// 트리거용 같은 목록(SQL 글). concat! 은 상수를 못 받아 따로 적고, 테스트가 둘이 같은지 본다.
 /// 마이그레이션 22 부터 트리거 조건엔 산책 기록 접두(`LIKE 'walk:%'`)도 같이 적는다 — 키를 더하는 다음 마이그레이션도 22 꼴로
-macro_rules! synced_keys { () => { "('neko_appearance', 'neko_name', 'neko_persona', 'user_profile', 'session_retention', 'neko_needs', 'neko_walk_view', 'neko_here', 'cat_rpg_state', 'neko_mind', 'neko_presence', 'neko_furniture', 'neko_heart', 'neko_wallpaper', 'memory_cap', 'memory_tidy', 'neko_heart2', 'claude_context', 'neko_brain', 'neko_gift_bias', 'neko_confidence', 'user_birthday', 'day_close', 'day_close_done', 'ledger_budget', 'session_org', 'neko_yard')" } }
+macro_rules! synced_keys { () => { "('neko_appearance', 'neko_name', 'neko_persona', 'user_profile', 'session_retention', 'neko_needs', 'neko_walk_view', 'neko_here', 'cat_rpg_state', 'neko_mind', 'neko_presence', 'neko_furniture', 'neko_heart', 'neko_wallpaper', 'memory_cap', 'memory_tidy', 'neko_heart2', 'claude_context', 'neko_brain', 'neko_gift_bias', 'neko_confidence', 'user_birthday', 'day_close', 'day_close_done', 'ledger_budget', 'session_org', 'neko_yard', 'neko_place')" } }
 
 /// 지금 시각(ms). SQLite 의 julianday 는 ms 까지 준다
 macro_rules! now_ms { () => { "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)" } }
@@ -487,6 +488,14 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     // 34 — 모르는 것이 든 받은 기록(더 새 버전이 더한 칸·설정 키·기록 종류)을 받은 그대로 따로 둔다(sync::later). 업데이트로 알게 되면
     // sync::replay_later 가 적용한다 — 이 버전부터는 칸·키를 더하는 마이그레이션에 'since 0'(처음부터 다시 받기)이 필요 없다(옛 기기가 다 이 버전 이상이면)
     "CREATE TABLE sync_later (coll TEXT NOT NULL, uid TEXT NOT NULL, ts INTEGER NOT NULL, rec TEXT NOT NULL, PRIMARY KEY (coll, uid));",
+    // 35 — 네코 자리(neko_place — src/neko/place.ts, 사용자 결정 2026-12-11): 방·거실·마당을 맥·폰이 맞춘다. 맞추는 목록에 더해 트리거를
+    // 다시 만든다(32 꼴). 34 전 버전은 모르는 키를 버렸다 — 업데이트하면 한 번 처음부터 다시 받는다(since 0)
+    concat!(
+        "DROP TRIGGER IF EXISTS sync_setting_ins; DROP TRIGGER IF EXISTS sync_setting_upd; DROP TRIGGER IF EXISTS sync_setting_del;
+        UPDATE sync_state SET value = '0' WHERE key = 'since';",
+        sync_named_triggers!("setting", "settings", "key", concat!("(NEW.key IN ", synced_keys!(), " OR NEW.key LIKE 'walk:%' OR NEW.key LIKE 'know:%' OR NEW.key LIKE 'diary:%' OR NEW.key LIKE 'proghtml:%' OR NEW.key LIKE 'ledger_asset:%' OR NEW.key LIKE 'rem_group:%')"), "OLD.value IS NOT NEW.value"),
+        sync_tombstone!("setting", "settings", "OLD.key", concat!("(OLD.key IN ", synced_keys!(), " OR OLD.key LIKE 'walk:%' OR OLD.key LIKE 'know:%' OR OLD.key LIKE 'diary:%' OR OLD.key LIKE 'proghtml:%' OR OLD.key LIKE 'ledger_asset:%' OR OLD.key LIKE 'rem_group:%')")),
+    ),
 ];
 
 /// 스키마를 최신으로 올린다. 앱 시작 시 1회 호출.
@@ -570,6 +579,23 @@ mod tests {
         c.execute("INSERT INTO settings (key, value) VALUES ('neko_furniture', '{}')", []).unwrap();
         let n: i64 = c.query_row("SELECT count(*) FROM sync_meta WHERE coll = 'setting' AND uid = 'neko_furniture' AND dirty = 1", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 1, "가구를 올린다");
+    }
+
+    #[test]
+    fn neko_place_syncs_after_upgrading_from_version_34_and_neko_stage_stays_here() {
+        let c = Connection::open_in_memory().unwrap();
+        run_migrations(&c, &MIGRATIONS[..34]).unwrap();
+        c.execute("INSERT INTO sync_state (key, value) VALUES ('since', '99') ON CONFLICT(key) DO UPDATE SET value = '99'", []).unwrap();
+        init_schema(&c).unwrap();
+        let since: String = c.query_row("SELECT value FROM sync_state WHERE key = 'since'", [], |r| r.get(0)).unwrap();
+        assert_eq!(since, "0", "옛 버전이 버린 자리를 다시 받는다");
+        c.execute("INSERT INTO settings (key, value) VALUES ('neko_place', '{}'), ('neko_stage', '{}')", []).unwrap();
+        let marked = |k: &str| -> i64 {
+            c.query_row("SELECT count(*) FROM sync_meta WHERE coll = 'setting' AND uid = ?1 AND dirty = 1", [k], |r| r.get(0)).unwrap()
+        };
+        assert_eq!(marked("neko_place"), 1, "자리를 올린다");
+        assert_eq!(marked("neko_stage"), 0, "높이·크기·마당 설정은 이 기기에만");
+        assert!(is_synced_setting("neko_place") && !is_synced_setting("neko_stage"));
     }
 
     #[test]

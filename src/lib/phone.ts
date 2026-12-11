@@ -6,7 +6,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { REPAINT } from "./useShown";
 import { setStandby } from "./standby";
-import { useNekoStore, type NekoPlacement } from "../neko/nekoStore";
+import { savedPlacement, useNekoStore, type NekoPlacement } from "../neko/nekoStore";
 import { usePhonePanel } from "../neko/panel";
 
 const KBD_KEY = "nekodesk_phone_kbd_h";
@@ -351,7 +351,9 @@ export function watchStandby(root: HTMLElement): void {
       const lock = (navigator as Navigator & { wakeLock?: { request(kind: "screen"): Promise<{ release(): Promise<void> }> } }).wakeLock;
       if (!awake) void lock?.request("screen").then((l) => { if (landscape.matches) awake = l; else void l.release(); }).catch(() => {});
     } else {
-      if (before && before !== stage.placement) useNekoStore.setState({ stage: { ...stage, placement: before } });
+      // 돌아갈 자리는 저장된 자리 — 가로 동안 다른 기기를 따라 옮긴 자리(neko/place)는 저장만 됐다
+      const back = savedPlacement() ?? before;
+      if (back && back !== stage.placement) useNekoStore.setState({ stage: { ...stage, placement: back } });
       before = null;
       void awake?.release().catch(() => {});
       awake = null;
