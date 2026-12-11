@@ -118,10 +118,9 @@ it("문법 원칙: 요점·핵심 숫자·주의할 점을 드문드문 눈에 �
   expect(rule).not.toMatch(/꼭 필요한|도움이 될 때만|예:|예시|\d/);
 });
 
-it("스위치는 켜져 있다(사용자 결정 2026-12-04) — 맥은 썸네일과 본문 그림, 폰은 썸네일만(2026-12-06)", () => {
+it("스위치는 켜져 있다(사용자 결정 2026-12-04) — 썸네일과 본문 그림, 맥·폰 같음(2026-12-11)", () => {
   expect(FIGURE_GATE.confirmShowsFigures).toBe(true);
-  expect(figureScope(false)).toBe("full");
-  expect(figureScope(true)).toBe("thumb");
+  expect(figureScope()).toBe("full");
   expect(names().sort()).toEqual(["news.delete", "news.figure", "news.list", "news.publish"]);
 });
 
@@ -152,9 +151,8 @@ describe("스위치가 꺼져 있을 때", () => {
     FIGURE_GATE.confirmShowsFigures = false;
   });
 
-  it("꺼지면 어디서도 안 열린다", () => {
-    expect(figureScope(false)).toBe("off");
-    expect(figureScope(true)).toBe("off");
+  it("꺼지면 안 열린다", () => {
+    expect(figureScope()).toBe("off");
   });
 
   it("news.figure 가 모델에게 안 보이고, news.publish 설명도 지금까지와 같다", () => {
@@ -206,12 +204,6 @@ describe("스위치가 꺼져 있을 때", () => {
     const events = await run([read, turn(["news.publish", article()])]);
     expect(events.some((e) => e.type === "confirm_needed")).toBe(true);
     expect(sent("news_publish")).toHaveLength(1);
-  });
-
-  it("스위치를 켜면 폰은 썸네일만 연다", () => {
-    FIGURE_GATE.confirmShowsFigures = true;
-    expect(figureScope(true)).toBe("thumb");
-    expect(figureScope(false)).toBe("full");
   });
 });
 

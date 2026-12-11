@@ -1,4 +1,3 @@
-import { IS_PHONE } from "../lib/platform";
 import { FIGURE, bakeFigure, checkFigure, pngBytes, type FigureKind } from "../lib/newsFigure";
 
 /**
@@ -11,13 +10,13 @@ import { FIGURE, bakeFigure, checkFigure, pngBytes, type FigureKind } from "../l
  * - confirmShowsFigures: 올리기 확인 창이 그림을 보여 주는가. 보여 준다(components/ConfirmPreview, §12.7) — 사용자 결정으로 켰다
  *   (2026-12-04). 사용자가 그림을 못 본 채 공개하게 되면 안 되므로 확인 창이 그림을 그릴 때까지 닫아 뒀던 스위치다.
  *   false 면 news.figure 가 모델에게 안 보이고 불려도 굽지 않으며, 구운 그림이 없으니 그림 든 글도 못 올린다.
- * - 폰은 썸네일만 굽는다(사용자 결정 2026-12-06 — 썸네일은 웬만하면 있었으면 한다). 본문 그림은 맥만이다. 폰 웹뷰에서 한글이
- *   제대로 구워지는지 아직 못 봤다. 썸네일을 못 구우면 어느 기기에서든 멈추지 않고 썸네일 없이 글을 올린다(BROKEN_THUMB).
+ * - 맥·폰이 같다: 썸네일과 본문 그림(사용자 결정 2026-12-11 — 2026-12-06 부터는 폰이 썸네일만이었다). 본문 그림을 못 구우면
+ *   멈추고(BROKEN), 썸네일을 못 구우면 멈추지 않고 썸네일 없이 글을 올린다(BROKEN_THUMB).
  */
 export const FIGURE_GATE = { confirmShowsFigures: true };
-/** 이 기기에서 굽는 그림: full 썸네일 + 본문 그림(맥), thumb 썸네일만(폰), off 없음 */
-export type FigureScope = "full" | "thumb" | "off";
-export const figureScope = (phone = IS_PHONE): FigureScope => (!FIGURE_GATE.confirmShowsFigures ? "off" : phone ? "thumb" : "full");
+/** 굽는 그림: full 썸네일 + 본문 그림, off 없음 */
+export type FigureScope = "full" | "off";
+export const figureScope = (): FigureScope => (FIGURE_GATE.confirmShowsFigures ? "full" : "off");
 
 /** 한 요청에서 굽는 횟수(다시 굽기 포함). 장마다 출력 토큰이 든다 */
 export const MAX_BAKES = 8;
@@ -80,11 +79,9 @@ const kindName = (k: FigureKind) => (k === "thumbnail" ? "썸네일" : "본문 �
  */
 export async function drawFigure(p: Record<string, unknown>, bake = bakeFigure): Promise<Record<string, unknown>> {
   const store = p["__figures"] as NewsFigures | undefined;
-  const scope = figureScope();
-  if (scope === "off" || !store) throw new Error("지금은 기사 그림을 구울 수 없다. 그림 없이 쓴다.");
+  if (figureScope() === "off" || !store) throw new Error("지금은 기사 그림을 구울 수 없다. 그림 없이 쓴다.");
   const kind = p["kind"];
   if (kind !== "thumbnail" && kind !== "body") throw new Error("kind 는 thumbnail 또는 body 다.");
-  if (scope === "thumb" && kind === "body") throw new Error("이 기기에서는 썸네일만 굽는다. 본문 그림 없이 쓴다.");
   // 본문 그림을 못 구웠으면 멈춘다(BROKEN). 썸네일을 못 구웠으면 더 굽지 않고 썸네일 없이 올리게 한다
   if (store.broken) throw new Error(store.brokenBody ? BROKEN : BROKEN_THUMB);
   const broken = kind === "body" ? BROKEN : BROKEN_THUMB;
@@ -133,9 +130,7 @@ function figureLines(prose: string): { at: number; caption: string; n: number }[
  * 그림 기능이 닫혀 있으면 지금까지처럼 이미지 문법을 통째로 돌려보낸다.
  */
 export function checkFigureRefs(body: string, prose: string, thumbnail: unknown, figures: NewsFigures | undefined): string[] {
-  const scope = figureScope();
-  if (scope === "off" || !figures) return IMAGE.test(prose) ? ["본문에 이미지를 넣지 않는다"] : [];
-  if (scope === "thumb") return [...(IMAGE.test(prose) ? ["본문에 이미지를 넣지 않는다(이 기기에서는 썸네일만 붙인다)"] : []), ...thumbProblems(thumbnail, figures)];
+  if (figureScope() === "off" || !figures) return IMAGE.test(prose) ? ["본문에 이미지를 넣지 않는다"] : [];
   if (figures.brokenBody) return [BROKEN];
   const problems: string[] = [];
   const lines = prose.split("\n");
@@ -174,10 +169,9 @@ function thumbProblems(thumbnail: unknown, figures: NewsFigures): string[] {
 
 /** 글이 가리킨 그림(썸네일 먼저, 본문 그림은 본문 순서대로). checkFigureRefs 를 넘은 글에만 쓴다 */
 export function pickFigures(prose: string, thumbnail: unknown, figures: NewsFigures | undefined): PickedFigure[] {
-  const scope = figureScope();
-  if (scope === "off" || !figures) return [];
+  if (figureScope() === "off" || !figures) return [];
   const thumb = thumbnail === undefined || thumbnail === null ? undefined : figures.baked.get(Number(thumbnail));
-  const body = scope !== "full" ? [] : figureLines(prose).flatMap((r) => {
+  const body = figureLines(prose).flatMap((r) => {
     const f = figures.baked.get(r.n);
     return f ? [{ ...f, caption: r.caption }] : [];
   });
