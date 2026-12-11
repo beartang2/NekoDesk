@@ -484,7 +484,7 @@ pub fn drag_out(app: &AppHandle, name: String) -> Result<(), AppError> {
         let done = move |r: drag::DragResult, _: drag::CursorPosition| {
             if matches!(r, drag::DragResult::Dropped) {
                 match crate::shelf::take(&dir, &name) {
-                    Ok(()) => crate::commands::mouth_changed(&app2),
+                    Ok(()) => crate::commands::stash::mouth_changed(&app2),
                     Err(e) => log::warn!("아치에서 꺼낸 파일을 입에서 못 뺐어: {e}"), // 이름은 안 남긴다(docs/neko-data-security.md §2.3)
                 }
             }

@@ -909,1560 +909,7 @@ pub struct CodeExecResult {
 // Tauri 2 requires commands to be in their own module when using generate_handler!
 // with multiple commands to avoid macro namespace collisions.
 
-mod commands {
-    use super::*;
-    use tauri::State;
-
-    // todos 커맨드는 DB 잠금만 잡고 db::todos 순수 함수에 위임한다.
-    // SQL·행 매핑은 db/todos.rs 에 있고 거기서 단위 테스트된다.
-
-    #[tauri::command(async)]
-    pub fn todo_list(db: State<'_, DbState>) -> Result<Vec<Todo>, AppError> {
-        let conn = db.0.lock()?;
-        crate::db::todos::list_open(&conn)
-    }
-
-    #[tauri::command(async)]
-    pub fn todo_add(
-        db: State<'_, DbState>,
-        content: String,
-        due_at: Option<String>,
-        group: Option<String>,
-    ) -> Result<Todo, AppError> {
-        let conn = db.0.lock()?;
-        let mut t = crate::db::todos::add(&conn, &content, due_at.as_deref())?;
-        if let Some(g) = crate::db::todos::group_of(group.as_deref()) {
-            crate::db::todos::set_group(&conn, &[t.id], Some(&g))?;
-            t.group_name = Some(g);
-        }
-        Ok(t)
-    }
-
-    /// 묶음 붙이기·빼기(group 이 없거나 비면 뺀다). 있는 할 일 수.
-    #[tauri::command(async)]
-    pub fn todo_set_group(db: State<'_, DbState>, ids: Vec<i64>, group: Option<String>) -> Result<usize, AppError> {
-        let conn = db.0.lock()?;
-        crate::db::todos::set_group(&conn, &ids, group.as_deref())
-    }
-
-    /// 미리 알림(기기 사이에 같은 id) → 네코가 붙인 묶음(docs/neko-todo.md §5)
-    #[tauri::command(async)]
-    pub fn todo_rem_groups(db: State<'_, DbState>) -> Result<std::collections::HashMap<String, String>, AppError> {
-        let conn = db.0.lock()?;
-        crate::db::todos::rem_groups(&conn)
-    }
-
-    /// 미리 알림에 묶음 붙이기·빼기 — 앱에만 적고 미리 알림 앱은 그대로. 고친 수
-    #[tauri::command(async)]
-    pub fn todo_rem_group_set(db: State<'_, DbState>, exts: Vec<String>, group: Option<String>) -> Result<usize, AppError> {
-        let conn = db.0.lock()?;
-        let n = crate::db::todos::set_rem_group(&conn, &exts, group.as_deref())?;
-        crate::sync::run::kick();
-        Ok(n)
-    }
-
-    #[tauri::command(async)]
-    pub fn todo_list_done(db: State<'_, DbState>) -> Result<Vec<Todo>, AppError> {
-        let conn = db.0.lock()?;
-        crate::db::todos::list_done(&conn)
-    }
-
-    #[tauri::command(async)]
-    pub fn todo_complete(db: State<'_, DbState>, id: i64) -> Result<bool, AppError> {
-        let conn = db.0.lock()?;
-        crate::db::todos::complete(&conn, id)
-    }
-
-    /// 내용·마감 고치기. clear_due 면 마감을 지운다.
-    #[tauri::command(async)]
-    pub fn todo_update(
-        db: State<'_, DbState>,
-        id: i64,
-        content: Option<String>,
-        due_at: Option<String>,
-        clear_due: Option<bool>,
-    ) -> Result<bool, AppError> {
-        let conn = db.0.lock()?;
-        crate::db::todos::update(&conn, id, content.as_deref(), due_at.as_deref(), clear_due.unwrap_or(false))
-    }
-
-    #[tauri::command(async)]
-    pub fn todo_delete(db: State<'_, DbState>, ids: Vec<i64>) -> Result<usize, AppError> {
-        let conn = db.0.lock()?;
-        crate::db::todos::delete(&conn, &ids)
-    }
-
-    #[tauri::command(async)]
-    pub fn todo_reopen(db: State<'_, DbState>, id: i64) -> Result<bool, AppError> {
-        let conn = db.0.lock()?;
-        crate::db::todos::reopen(&conn, id)
-    }
-
-    #[tauri::command(async)]
-    pub fn schedule_list(db: State<'_, DbState>, range: String) -> Result<Vec<ScheduleEvent>, AppError> {
-        let conn = db.0.lock()?;
-        crate::db::events::list(&conn, crate::db::events::Range::parse(&range))
-    }
-
-    #[tauri::command(async)]
-    pub fn schedule_add(
-        db: State<'_, DbState>,
-        title: String,
-        start_at: String,
-        end_at: Option<String>,
-    ) -> Result<ScheduleEvent, AppError> {
-        let conn = db.0.lock()?;
-        crate::db::events::add(&conn, &title, &start_at, end_at.as_deref())
-    }
-
-    #[tauri::command(async)]
-    pub fn schedule_delete(db: State<'_, DbState>, ids: Vec<i64>) -> Result<usize, AppError> {
-        let conn = db.0.lock()?;
-        crate::db::events::delete(&conn, &ids)
-    }
-
-    /// 로컬 코드 실행. 실제 구현과 하드 게이트는 `crate::exec` 안에 있다.
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn code_exec(
-        code: String,
-        language: Option<String>,
-        work_dir: Option<String>,
-        approved: bool,
-    ) -> Result<CodeExecResult, AppError> {
-        crate::exec::run(&code, language.as_deref(), work_dir.as_deref(), approved)
-    }
-
-    #[tauri::command]
-    pub async fn web_search(query: String) -> Result<Vec<SearchResult>, AppError> {
-        // brave 키는 키체인에 있다. 없거나 못 꺼내면 DuckDuckGo 만 쓴다.
-        let brave_key = crate::secrets::get("brave_search_key").ok().flatten();
-        crate::http::search::run(&query, brave_key).await
-    }
-
-    /// 설명대로 그림을 그려 data URL 로 돌려준다. 토큰·키는 키체인에서, 계정 ID 는 DB 에서 꺼낸다.
-    #[tauri::command]
-    pub async fn image_generate(
-        db: State<'_, DbState>,
-        provider: String,
-        model: String,
-        prompt: String,
-    ) -> Result<String, AppError> {
-        let cf_account = {
-            let conn = db.0.lock()?;
-            crate::db::settings::get(&conn, "cf_account_id")?.unwrap_or_default()
-        };
-        let secret = |k: &str| crate::secrets::get(k).map(Option::unwrap_or_default);
-        let (cf_token, google_key) = (secret("cf_api_token")?, secret("google_api_key")?);
-        match provider.as_str() {
-            "cloudflare" => crate::http::image::cloudflare(&cf_account, &cf_token, &model, &prompt).await,
-            "google" => crate::http::image::google(&google_key, &model, &prompt).await,
-            _ => Err(AppError::msg("이미지 생성이 꺼져 있어. 설정 > 연동에서 켜줘.")),
-        }
-    }
-
-    #[tauri::command]
-    pub async fn web_scrape(url: String) -> Result<ScrapResult, AppError> {
-        crate::http::scrape::run(&url).await
-    }
-
-    #[tauri::command]
-    pub async fn web_image(url: String) -> Result<String, AppError> {
-        crate::http::scrape::image(&url).await
-    }
-
-    /// image.trace 의 선 경로를 출력 폴더에 두고 파일 이름을 돌려준다.
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn trace_save(name: String, json: String) -> Result<String, AppError> {
-        crate::exec::save_trace(&name, &json)
-    }
-
-    #[tauri::command(async)]
-    pub fn settings_set(db: State<'_, DbState>, key: String, value: String) -> Result<(), AppError> {
-        // 비밀은 표에 안 적는다 — secret_set 으로 키체인에.
-        if crate::secrets::is_secret(&key) {
-            return Err(AppError::msg("비밀은 secret_set 으로 저장해."));
-        }
-        let conn = db.0.lock()?;
-        crate::db::settings::set(&conn, &key, &value)?;
-        crate::sync::run::kick();
-        Ok(())
-    }
-
-    /// 네코가 만든 HTML 실험 본문을 맡기고 표를 받는다 — 화면이 `nekoexp://localhost/<표>` 를 sandbox 틀로 띄운다(exp_view)
-    #[tauri::command(async)]
-    pub fn exp_stage(html: String) -> Result<String, AppError> {
-        crate::exp_view::stage(html)
-    }
-
-    /// 실험 탭의 HTML 실험 본문(`proghtml:<선물 id>`)을 지운다 — 그 접두의 키만(선물을 버릴 때)
-    #[tauri::command(async)]
-    pub fn prog_html_remove(db: State<'_, DbState>, id: String) -> Result<(), AppError> {
-        let conn = db.0.lock()?;
-        crate::db::settings::delete(&conn, &format!("{}{id}", crate::db::PROG_HTML_PREFIX))?;
-        crate::sync::run::kick();
-        Ok(())
-    }
-
-    /// 산책 기록(`walk:<id>`)을 한 번에 읽는다 — 그 접두만 받는다(다른 설정을 접두로 훑지 못하게)
-    #[tauri::command(async)]
-    pub fn walk_log_list(db: State<'_, DbState>) -> Result<Vec<String>, AppError> {
-        let conn = db.0.lock()?;
-        Ok(crate::db::settings::with_prefix(&conn, crate::db::WALK_PREFIX)?.into_iter().map(|(_, v)| v).collect())
-    }
-
-    /// 산책 기록 한 건을 지운다(상한) — 그 접두의 키만
-    #[tauri::command(async)]
-    pub fn walk_log_remove(db: State<'_, DbState>, key: String) -> Result<(), AppError> {
-        if !key.starts_with(crate::db::WALK_PREFIX) {
-            return Err(AppError::msg("산책 기록 키가 아니야"));
-        }
-        let conn = db.0.lock()?;
-        crate::db::settings::delete(&conn, &key)?;
-        crate::sync::run::kick();
-        Ok(())
-    }
-
-    /// 지식 노트(`know:<id>`)를 한 번에 읽는다 — 그 접두만(docs/neko-knowledge.md §3)
-    #[tauri::command(async)]
-    pub fn knowledge_list(db: State<'_, DbState>) -> Result<Vec<String>, AppError> {
-        let conn = db.0.lock()?;
-        Ok(crate::db::settings::with_prefix(&conn, crate::db::KNOW_PREFIX)?.into_iter().map(|(_, v)| v).collect())
-    }
-
-    /// 지식 노트 한 장을 지운다(상한) — 그 접두의 키만
-    #[tauri::command(async)]
-    pub fn knowledge_remove(db: State<'_, DbState>, key: String) -> Result<(), AppError> {
-        if !key.starts_with(crate::db::KNOW_PREFIX) {
-            return Err(AppError::msg("지식 노트 키가 아니야"));
-        }
-        let conn = db.0.lock()?;
-        crate::db::settings::delete(&conn, &key)?;
-        crate::sync::run::kick();
-        Ok(())
-    }
-
-    /// 네코 일기(`diary:YYYY-MM-DD`)를 한 번에 읽는다 — 그 접두만(docs/neko-day-close.md)
-    #[tauri::command(async)]
-    pub fn diary_list(db: State<'_, DbState>) -> Result<Vec<String>, AppError> {
-        let conn = db.0.lock()?;
-        Ok(crate::db::settings::with_prefix(&conn, crate::db::DIARY_PREFIX)?.into_iter().map(|(_, v)| v).collect())
-    }
-
-    #[tauri::command(async)]
-    pub fn settings_get(db: State<'_, DbState>, key: String) -> Result<Option<String>, AppError> {
-        if crate::secrets::is_secret(&key) {
-            return Err(AppError::msg("비밀은 화면에 돌려주지 않아."));
-        }
-        let conn = db.0.lock()?;
-        crate::db::settings::get(&conn, &key)
-    }
-
-    /// API 키를 키체인에 넣는다. 빈 값이면 지운다.
-    #[tauri::command(async)]
-    pub fn secret_set(key: String, value: String) -> Result<(), AppError> {
-        crate::secrets::set(&key, &value)
-    }
-
-    /// 저장된 키가 있는가. 값은 돌려주지 않는다 — 화면엔 "저장됨" 만 보인다.
-    #[tauri::command(async)]
-    pub fn secret_has(key: String) -> Result<bool, AppError> {
-        Ok(crate::secrets::get(&key)?.is_some_and(|v| !v.is_empty()))
-    }
-
-    /// dev 빌드의 복사 버튼용. 빌드한 앱에선 거절한다 — 화면에서 키를 꺼낼 길을 남기지 않는다.
-    #[tauri::command(async)]
-    pub fn secret_dev_get(key: String) -> Result<Option<String>, AppError> {
-        if !cfg!(debug_assertions) {
-            return Err(AppError::msg("dev 빌드에서만 꺼낼 수 있어."));
-        }
-        crate::secrets::get(&key)
-    }
-
-    #[tauri::command(async)]
-    pub fn conversation_save(
-        db: State<'_, DbState>,
-        session_id: String,
-        role: String,
-        content: String,
-        attachments: Option<String>,
-        meta: Option<String>,
-    ) -> Result<(), AppError> {
-        let conn = db.0.lock()?;
-        crate::db::conversations::save(
-            &conn,
-            &session_id,
-            &role,
-            &content,
-            attachments.as_deref(),
-            meta.as_deref(),
-        )?;
-        crate::sync::run::kick();
-        Ok(())
-    }
-
-    #[tauri::command(async)]
-    pub fn conversation_load(
-        db: State<'_, DbState>,
-        session_id: String,
-    ) -> Result<Vec<ConversationMessage>, AppError> {
-        let conn = db.0.lock()?;
-        crate::db::conversations::load(&conn, &session_id)
-    }
-
-    /// 사용자 말 한 칸의 글·첨부를 바꾼다(가계부 캡쳐를 적은 뒤 그림을 한 줄로 — docs/neko-ledger.md §4). 첨부가 before 와 같은 마지막 칸
-    #[tauri::command(async)]
-    pub fn conversation_replace_user(
-        db: State<'_, DbState>,
-        session_id: String,
-        before: String,
-        content: String,
-        attachments: Option<String>,
-    ) -> Result<bool, AppError> {
-        let conn = db.0.lock()?;
-        let done = crate::db::conversations::replace_user(&conn, &session_id, &before, &content, attachments.as_deref())?;
-        if done {
-            crate::sync::run::kick();
-        }
-        Ok(done)
-    }
-
-    /// 하루 마무리 정리의 재료: 그 사이의 사용자 말·네코 답(세션 가리지 않고, 앱 기록 칸 빼고). 글·시각만(docs/neko-day-close.md §2.2)
-    #[tauri::command(async)]
-    pub fn conversation_between(
-        db: State<'_, DbState>,
-        from: String,
-        to: String,
-        max: usize,
-    ) -> Result<Vec<crate::db::conversations::DayLine>, AppError> {
-        let conn = db.0.lock()?;
-        crate::db::conversations::between(&conn, &from, &to, max.min(1000))
-    }
-
-    /// 대화 검색: 세션을 가리지 않고 낱말로 찾아 맞은 곳 둘레의 조각을 준다(사용자의 검색 칸, 네코의 대화 찾기 도구 —
-    /// db::conversations::search). 검색어·결과는 로그에 남기지 않는다
-    #[tauri::command(async)]
-    pub fn conversation_search(
-        db: State<'_, DbState>,
-        query: String,
-        limit: Option<usize>,
-        archived: Option<bool>,
-    ) -> Result<Vec<crate::db::conversations::SearchHit>, AppError> {
-        let terms = crate::db::conversations::search_terms(&query);
-        let conn = db.0.lock()?;
-        // 보관한 대화는 사용자 검색 칸만 달라고 한다(네코의 도구는 안 받는다)
-        crate::db::conversations::search(&conn, &terms, limit.unwrap_or(30).min(100), archived.unwrap_or(false))
-    }
-
-    #[tauri::command(async)]
-    pub fn conversation_delete(db: State<'_, DbState>, session_id: String) -> Result<(), AppError> {
-        let conn = db.0.lock()?;
-        crate::db::conversations::delete(&conn, &session_id)
-    }
-
-    /// 마지막으로 쓴 지 days 일 지난 세션의 대화를 지운다(keep 은 빼고). 지운 세션 id.
-    /// 동기화가 켜져 있으면 이번 실행에서 한 번 맞춘 뒤에만 지운다 — 다른 기기가 어제 쓴 세션을 모르고
-    /// 지우지 않게(docs/neko-sync.md §2.5). 그 전엔 빈 목록이고, 화면은 첫 sync-changed 에서 다시 부른다.
-    #[tauri::command(async)]
-    pub fn conversation_prune(db: State<'_, DbState>, days: u32, keep: Vec<String>) -> Result<Vec<String>, AppError> {
-        let conn = db.0.lock()?;
-        if crate::sync::run::prune_blocked(&conn) {
-            return Ok(Vec::new());
-        }
-        let tx = conn.unchecked_transaction()?;
-        let gone = crate::db::conversations::prune(&tx, days, &keep)?;
-        crate::sync::mark_pruned(&tx, &gone, days)?;
-        tx.commit()?;
-        Ok(gone)
-    }
-
-    /// 부팅 화면이 끝나면 화면이 부른다. 작게 뜬 창이 같은 가운데에서 기본 크기로 부드럽게 커지고, 다 커진 뒤에
-    /// 돌아온다 — 화면은 그때 부팅 화면을 걷는다. 대비 규칙이 먼저 키웠으면 다시 키우지 않고 바로 돌아온다(boot_finish).
-    #[cfg(desktop)]
-    #[tauri::command]
-    pub async fn window_boot_done(window: tauri::WebviewWindow) -> Result<(), AppError> {
-        crate::boot_log("window_boot_done 들어옴");
-        let done = tauri::async_runtime::spawn_blocking(move || crate::boot_finish(&window, "화면"))
-            .await
-            .map_err(|e| AppError::msg(e.to_string()))
-            .and_then(|r| r);
-        crate::boot_log(&format!("window_boot_done 끝({})", if done.is_ok() { "됨" } else { "오류" }));
-        done
-    }
-
-    /// 화면 쪽 부팅 단계를 로그에 남긴다. at: 화면이 잰 시각(ms) — 호출이 밀려 늦게 닿아도 화면에서 언제 일어났는지 안다.
-    /// 켤 때 몇 줄만 받는다(로그를 채우지 못하게).
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn boot_step(step: String, at: f64) {
-        static LEFT: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(40);
-        if LEFT.fetch_sub(1, std::sync::atomic::Ordering::SeqCst) <= 0 {
-            return;
-        }
-        let step: String = step.chars().filter(|c| !c.is_control()).take(200).collect();
-        crate::boot_log(&format!("화면(+{}ms) {step}", at.clamp(0.0, 1e9) as u64));
-    }
-
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn shelf_list(app: tauri::AppHandle) -> Result<Vec<crate::shelf::ShelfItem>, AppError> {
-        crate::shelf::list(&crate::shelf::dir(&app)?)
-    }
-
-    /// 마당 네코 입(§7) — 네코에게 놓은 것만. 보관함과 따로다
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn mouth_list(app: tauri::AppHandle) -> Result<Vec<crate::shelf::ShelfItem>, AppError> {
-        crate::shelf::list(&crate::shelf::mouth_dir(&app)?)
-    }
-
-    /// 보관함에 놓은 것(이름, 파일이면 크기 · 폴더면 None — 웹뷰 드롭엔 경로가 없다)
-    #[cfg(desktop)]
-    #[derive(serde::Deserialize)]
-    pub struct Dropped {
-        name: String,
-        size: Option<u64>,
-    }
-
-    /// 보관함에 놓은 것 중 마당 네코 입에서 끌어 온 것을 입에서 경로로 바로 복사한다(폴더·큰 파일도 — 웹뷰 드롭은 폴더 내용이
-    /// 없고 큰 파일은 바이트로 나르기 무겁다). 입에서는 끌기가 끝나며 빠진다(neko_screen drag_out). 옮긴 이름들 — 나머지 파일은 웹뷰가 바이트로 넣는다
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn shelf_from_mouth(app: tauri::AppHandle, items: Vec<Dropped>) -> Result<Vec<String>, AppError> {
-        let (names, paths): (Vec<String>, Vec<std::path::PathBuf>) =
-            items.into_iter().filter_map(|d| Some((d.name.clone(), crate::shelf::from_mouth(&d.name, d.size)?))).unzip();
-        if !paths.is_empty() {
-            crate::shelf::add_paths(&crate::shelf::dir(&app)?, &paths, usize::MAX)?;
-            shelf_changed(&app);
-        }
-        Ok(names)
-    }
-
-    /// 보관함에 넣는다. 몸통은 파일 바이트 그대로, 이름은 x-name 헤더(encodeURIComponent).
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn shelf_add(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<crate::shelf::ShelfItem, AppError> {
-        let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-            return Err(AppError::msg("파일 내용이 안 왔어."));
-        };
-        let name = request
-            .headers()
-            .get("x-name")
-            .and_then(|v| v.to_str().ok())
-            .map(crate::shelf::percent_decode)
-            .unwrap_or_default();
-        let item = crate::shelf::add(&crate::shelf::dir(&app)?, &name, bytes)?;
-        shelf_changed(&app);
-        Ok(item)
-    }
-
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn shelf_remove(app: tauri::AppHandle, name: String) -> Result<(), AppError> {
-        crate::shelf::remove(&crate::shelf::dir(&app)?, &name)?;
-        shelf_changed(&app);
-        Ok(())
-    }
-
-    /// 마당 네코 입 안 파일·폴더의 macOS 아이콘(64px PNG data URL).
-    #[cfg(target_os = "macos")]
-    #[tauri::command(async)]
-    pub fn file_icon(app: tauri::AppHandle, path: String) -> Result<String, AppError> {
-        crate::shelf::icon(&app, &crate::shelf::mouth_dir(&app)?, &path)
-    }
-
-    /// 임시 보관함이 바뀌었다 — 앱 보관함 목록이 다시 읽는다.
-    #[cfg(desktop)]
-    pub(crate) fn shelf_changed(app: &tauri::AppHandle) {
-        use tauri::Emitter;
-        let _ = app.emit("shelf-changed", ());
-    }
-
-    /// 마당 네코 입이 바뀌었다(물림·꺼냄) — 마당 창이 다시 문다.
-    #[cfg(desktop)]
-    pub(crate) fn mouth_changed(app: &tauri::AppHandle) {
-        use tauri::Emitter;
-        let _ = app.emit("mouth-changed", ());
-    }
-
-    #[tauri::command]
-    pub async fn weather_get(location: String) -> Result<String, AppError> {
-        crate::http::weather::run(&location).await
-    }
-
-    /// 위치 권한 상태(묻지 않는다): "allowed"·"denied"·"ask"
-    #[cfg(any(target_os = "macos", target_os = "ios"))]
-    #[tauri::command(async)]
-    pub fn location_permission() -> &'static str {
-        crate::location::permission()
-    }
-
-    /// 위치 서비스로 지금 자리를 찾는다. `"현재 위치 (37.5000,127.0364)"` 꼴.
-    #[cfg(any(target_os = "macos", target_os = "ios"))]
-    #[tauri::command]
-    pub async fn location_current(app: tauri::AppHandle) -> Result<String, AppError> {
-        // 실패 까닭만 로그에(성공 글엔 좌표가 있어 적지 않는다)
-        crate::location::current(&app).await.inspect_err(|e| log::warn!("위치 찾기 실패: {e}"))
-    }
-
-    #[tauri::command]
-    pub async fn weather_now(location: String) -> Result<crate::http::weather::WeatherNow, AppError> {
-        crate::http::weather::now(&location).await
-    }
-
-    // 뉴스 쓰기(docs/neko-news.md): 맥·폰 둘 다. 토큰·사이트 주소는 http::news 안에서만 꺼낸다(화면이 주소를 넘기지 않는다)
-    #[tauri::command]
-    pub async fn news_list() -> Result<serde_json::Value, AppError> {
-        crate::http::news::list().await
-    }
-
-    /// `figures`: 검증을 넘은 글이 가리킨 그림(없으면 글만). 그림 이름은 http::news 가 받은 바이트로 만든다
-    #[tauri::command]
-    pub async fn news_publish(article: serde_json::Value, figures: Option<crate::http::news::Figures>) -> Result<serde_json::Value, AppError> {
-        // 실패는 까닭을 로그에도 남긴다(NekoDesk.log, 배포판도 — 토큰·사이트 주소·그림 바이트 없이, http::news::log_failure)
-        crate::http::news::publish(article, figures).await.inspect_err(|e| crate::http::news::log_failure("뉴스 올리기 실패", e))
-    }
-
-    /// 글을 올리기 전에 서버에 미리 확인한다(확인 창 앞, 글은 안 생긴다 — docs/neko-news.md §12.8). 그림 없는 글도 보낸다
-    #[tauri::command]
-    pub async fn news_check(article: serde_json::Value, figures: Option<crate::http::news::Figures>) -> Result<serde_json::Value, AppError> {
-        crate::http::news::check(article, figures).await.inspect_err(|e| crate::http::news::log_failure("뉴스 미리 확인 실패", e))
-    }
-
-    #[tauri::command]
-    pub async fn news_delete(id: String) -> Result<serde_json::Value, AppError> {
-        crate::http::news::delete(&id).await
-    }
-
-    /// 뉴스 사이트 주소(비밀은 아니라 화면에 보인다).
-    #[tauri::command(async)]
-    pub fn news_site_get() -> Result<String, AppError> {
-        crate::secrets::news_site()
-    }
-
-    /// 뉴스 사이트 주소를 바꾼다. 바뀌면 토큰이 지워진다(secrets::set_news_site). 맞춘 주소를 돌려준다
-    #[tauri::command(async)]
-    pub fn news_site_set(site: String) -> Result<String, AppError> {
-        let site = if site.trim().is_empty() { String::new() } else { crate::http::news::base_url(&site)? };
-        crate::secrets::set_news_site(&site)?;
-        Ok(site)
-    }
-
-    /// 트랙패드에 촉각 피드백을 준다. 고양이를 쓰다듬을 때 실제로 트랙패드가 떨린다.
-    ///
-    /// pattern: 0=generic, 1=alignment(또렷한 탁), 2=levelChange.
-    /// NSHapticFeedbackManager 는 AppKit 이라 main thread 에서 호출한다.
-    #[tauri::command(async)]
-    pub fn haptic_feedback(app: tauri::AppHandle, pattern: Option<i64>) -> Result<(), AppError> {
-        #[cfg(target_os = "macos")]
-        {
-            let p = pattern.unwrap_or(1) as isize;
-            app.run_on_main_thread(move || unsafe { perform_haptic(p) })
-                .map_err(|e| e.to_string())?;
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = (app, pattern);
-        }
-        Ok(())
-    }
-
-    /// macOS 이모지 창(문자 뷰어)을 띄운다 — fn+E·⌃⌘스페이스와 같은 창이다(화면의 ⌘E, lib/emojiKey.ts).
-    /// 고른 글자는 웹뷰에서 커서가 있는 칸에 들어간다. AppKit 이라 main thread 에서 부른다.
-    #[cfg(target_os = "macos")]
-    #[tauri::command(async)]
-    pub fn emoji_picker(app: tauri::AppHandle) -> Result<(), AppError> {
-        app.run_on_main_thread(|| unsafe {
-            use objc2::msg_send;
-            use objc2::runtime::{AnyClass, AnyObject};
-            let Some(cls) = AnyClass::get(c"NSApplication") else { return };
-            let ns_app: *mut AnyObject = msg_send![cls, sharedApplication];
-            let _: () = msg_send![ns_app, orderFrontCharacterPalette: std::ptr::null_mut::<AnyObject>()];
-        })
-        .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    /// 캡처 막 창이 처음에 받아 간다 — 자기 모니터와, 강조할 수 있는 창들.
-    #[cfg(target_os = "macos")]
-    #[tauri::command]
-    pub fn capture_targets(
-        window: tauri::WebviewWindow,
-        state: State<'_, crate::capture::CaptureState>,
-    ) -> Result<crate::capture::Targets, AppError> {
-        crate::capture::targets_for(window.label(), &state)
-    }
-
-    /// 막 창에서 고른 것(창 또는 영역). 그만두면 null.
-    #[cfg(target_os = "macos")]
-    #[tauri::command]
-    pub fn capture_pick(
-        pick: Option<crate::capture::Pick>,
-        state: State<'_, crate::capture::CaptureState>,
-    ) -> Result<(), AppError> {
-        crate::capture::pick(&state, pick)
-    }
-
-    /// 빠른 질문 창의 📷. 화면 일부를 잘라 data URL 로, 그만두면 None.
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn quick_capture(app: tauri::AppHandle) -> Result<Option<String>, AppError> {
-        crate::quick::capture(&app)
-    }
-
-    /// 빠른 질문 창 높이. 고른 글을 풀어 본 칸이 붙을 때 늘린다.
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn quick_fit(app: tauri::AppHandle, height: f64) -> Result<(), AppError> {
-        crate::quick::fit(&app, height.clamp(100.0, 600.0))
-    }
-
-    /// macOS URL 스킴 또는 앱을 엽니다 (권한 설정 페이지 열기 등에 사용).
-    /// 내부 신뢰 호출 전용(x-apple.systempreferences: 등). 미신뢰 링크는 open_external_url.
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn open_url(url: String) -> Result<(), AppError> {
-        std::process::Command::new("open")
-            .arg(&url)
-            .spawn()
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    /// 채팅 마크다운의 링크를 기본 브라우저로 연다.
-    /// 링크 출처가 LLM·웹 스크랩(미신뢰)이라 http/https 스킴만 허용한다.
-    /// file://·x-apple.systempreferences:·app 스킴 등으로 `open` 이 로컬 리소스를
-    /// 실행하는 것을 막는다. arg 는 데이터로 전달돼 셸 해석은 없음.
-    /// 폰은 사파리 등 기본 앱으로(UIApplication openURL).
-    #[cfg(any(desktop, target_os = "ios"))]
-    #[tauri::command(async)]
-    pub fn open_external_url(#[allow(unused)] app: tauri::AppHandle, url: String) -> Result<(), AppError> {
-        let lower = url.trim_start().to_ascii_lowercase();
-        if !(lower.starts_with("http://") || lower.starts_with("https://")) {
-            return Err("http/https 링크만 열 수 있습니다".into());
-        }
-        #[cfg(target_os = "ios")]
-        let opened = crate::perm_ios::open_url(&app, url.trim_start());
-        #[cfg(desktop)]
-        let opened = std::process::Command::new("open")
-            .arg("--")
-            .arg(&url)
-            .spawn()
-            .map(drop)
-            .map_err(|e| AppError::msg(e.to_string()));
-        opened
-    }
-
-    // ── 그림판 저장 ───────────────────────────────────────────────────────────
-
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    /// 그림판 ↓: ~/Downloads 에 nekodesk_<초>.png(사용자 결정 2026-12-11 — 전엔 바탕화면). 뷰어 다운로드와 같은 길
-    pub fn save_canvas_image(data_url: String) -> Result<String, AppError> {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
-        save_download(format!("nekodesk_{now}.png"), Some(data_url), None)
-    }
-
-    /// 폰: 그림판 그림(PNG data URL)을 iOS 공유 창(UIActivityViewController)으로 내보낸다 — 이미지 저장(사진)·파일에 저장·
-    /// 다른 앱으로 보내기를 거기서 고른다. 폰에는 다운로드 폴더가 없어 맥의 save_canvas_image 가 없다(전엔 ✕ 만 떴다).
-    /// 공유 창이 닫힐 때까지 기다려 내보냈으면 true, 그냥 닫았으면 false. 사진에 처음 저장할 때 iOS 가 권한을 묻는다
-    /// (Info.ios.plist NSPhotoLibraryAddUsageDescription) — 거절해도 다른 길은 된다
-    #[cfg(target_os = "ios")]
-    #[tauri::command(async)]
-    pub fn share_image(window: tauri::WebviewWindow, data_url: String) -> Result<bool, AppError> {
-        use base64::Engine;
-        use objc2::msg_send;
-        use objc2::runtime::{AnyClass, AnyObject, Bool};
-        let b64 = data_url.split(',').nth(1).ok_or("invalid data URL")?;
-        let bytes = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| e.to_string())?;
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
-        // 파일로 건네야 이름(…png)이 붙고 '파일에 저장'이 뜬다. 공유 창이 닫히면 지운다
-        let path = std::env::temp_dir().join(format!("nekodesk_{now}.png"));
-        std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
-        let c_path = std::ffi::CString::new(path.to_string_lossy().as_bytes()).map_err(|e| AppError::msg(e.to_string()))?;
-        let (tx, rx) = std::sync::mpsc::channel::<bool>();
-        window.with_webview(move |webview| unsafe {
-            let controller = webview.view_controller() as *mut AnyObject;
-            let classes = (AnyClass::get(c"NSURL"), AnyClass::get(c"NSString"), AnyClass::get(c"NSArray"), AnyClass::get(c"UIActivityViewController"));
-            let (Some(url_cls), Some(str_cls), Some(arr_cls), Some(sheet_cls)) = classes else { let _ = tx.send(false); return };
-            let text: *mut AnyObject = msg_send![str_cls, stringWithUTF8String: c_path.as_ptr()];
-            let url: *mut AnyObject = msg_send![url_cls, fileURLWithPath: text];
-            if controller.is_null() || url.is_null() {
-                let _ = tx.send(false);
-                return;
-            }
-            let items: *mut AnyObject = msg_send![arr_cls, arrayWithObject: url];
-            let sheet: *mut AnyObject = msg_send![sheet_cls, alloc];
-            let sheet: *mut AnyObject = msg_send![sheet, initWithActivityItems: items, applicationActivities: std::ptr::null_mut::<AnyObject>()];
-            // 닫힐 때: completed = 무엇인가로 내보냈다(취소면 false)
-            let done = block2::RcBlock::new(move |_kind: *mut AnyObject, completed: Bool, _items: *mut AnyObject, _err: *mut AnyObject| {
-                let _ = tx.send(completed.as_bool());
-            });
-            let _: () = msg_send![sheet, setCompletionWithItemsHandler: &*done];
-            // 아이패드는 공유 창이 말풍선으로 떠서 붙을 자리가 있어야 한다(없으면 죽는다): 화면 아래 가운데
-            let pop: *mut AnyObject = msg_send![sheet, popoverPresentationController];
-            if !pop.is_null() {
-                let view: *mut AnyObject = msg_send![controller, view];
-                let b: objc2_foundation::NSRect = msg_send![view, bounds];
-                let at = objc2_foundation::NSRect::new(
-                    objc2_foundation::NSPoint::new(b.origin.x + b.size.width / 2.0, b.origin.y + b.size.height - 1.0),
-                    objc2_foundation::NSSize::new(1.0, 1.0),
-                );
-                let _: () = msg_send![pop, setSourceView: view];
-                let _: () = msg_send![pop, setSourceRect: at];
-            }
-            let _: () = msg_send![controller, presentViewController: sheet, animated: true, completion: std::ptr::null_mut::<AnyObject>()];
-            let _: () = msg_send![sheet, release];
-        })?;
-        let shared = rx.recv().unwrap_or(false);
-        let _ = std::fs::remove_file(&path);
-        Ok(shared)
-    }
-
-    // ── 뷰어 ──────────────────────────────────────────────────────────────────
-
-    /// 그림·파일을 뷰어 창에 띄운다. 창은 하나 — 떠 있으면 내용만 바꾸고 앞으로 가져온다.
-    /// 창 만들기를 main thread 에서 기다리면 굳을 수 있어 async 로 둔다.
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn viewer_open(
-        app: tauri::AppHandle,
-        state: State<'_, crate::ViewerState>,
-        item: crate::ViewerItem,
-    ) -> Result<(), AppError> {
-        use tauri::Emitter;
-        let title = item.name.clone();
-        let is_image = item.data_url.is_some();
-        *state.0.lock()? = Some(item);
-        if let Some(win) = app.get_webview_window("viewer") {
-            win.set_title(&title)?;
-            let _ = app.emit_to("viewer", "viewer-open", ());
-            let _ = win.unminimize();
-            bring_popup(&app, &win)?;
-            return Ok(());
-        }
-        let (w, h) = if is_image { (960.0, 680.0) } else { (780.0, 600.0) };
-        let win = tauri::WebviewWindowBuilder::new(&app, "viewer", tauri::WebviewUrl::App("index.html".into()))
-            .title(&title)
-            .inner_size(w, h)
-            .min_inner_size(360.0, 260.0)
-            .visible(false)
-            .build()?;
-        bring_popup(&app, &win)?;
-        Ok(())
-    }
-
-    /// 따로 띄우는 창(설정의 네코 꾸미기·선물함, 프로그램 실행 창). 떠 있으면 앞으로 가져온다. 내용은 같은 번들이 창 이름을 보고 그린다(main.tsx).
-    #[cfg(desktop)]
-    #[tauri::command]
-    pub fn panel_open(app: tauri::AppHandle, kind: String) -> Result<(), AppError> {
-        let (title, w, h, min_w, min_h) = match kind.as_str() {
-            "neko-customize" => ("네코 꾸미기", 780.0, 720.0, 520.0, 520.0),
-            "neko-gifts" => ("선물함", 600.0, 640.0, 380.0, 360.0),
-            // 네코가 만든 프로그램 실행 창(neko/programWindow.ts). 제목은 창이 프로그램 이름으로 바꾼다
-            "neko-program" => ("실험", 720.0, 640.0, 360.0, 320.0),
-            // 네코가 만든 HTML 실험 보기 창(neko/ExpWindow.tsx). 틀 속 실험이 멈춰도(무한 반복) 메인 창은 안 멈추게 따로 띄운다
-            "neko-exp" => ("실험", 720.0, 640.0, 360.0, 320.0),
-            // 가계부 창(components/Ledger.tsx, docs/neko-ledger.md §7)
-            "neko-ledger" => ("가계부", 520.0, 720.0, 380.0, 480.0),
-            _ => return Err(format!("모르는 창: {kind}").into()),
-        };
-        if let Some(win) = app.get_webview_window(&kind) {
-            let _ = win.unminimize();
-            return bring_popup(&app, &win);
-        }
-        let win = tauri::WebviewWindowBuilder::new(&app, &kind, tauri::WebviewUrl::App("index.html".into()))
-            .title(title)
-            .inner_size(w, h)
-            .min_inner_size(min_w, min_h)
-            .visible(false)
-            .build()?;
-        bring_popup(&app, &win)
-    }
-
-    /// 메인 창: 위쪽 칸이 안 잘리는 최소 높이(제목 막대 + 위쪽 칸 + 거실, src/lib/windowMin.ts 가 잰다). 부팅 중이면
-    /// 기억만 하고 부팅이 끝날 때 건다.
-    #[cfg(desktop)]
-    #[tauri::command]
-    pub fn main_min_height(app: tauri::AppHandle, h: f64) -> Result<(), AppError> {
-        if !(h.is_finite() && (0.0..=10_000.0).contains(&h)) {
-            return Err("창 높이 값이 이상해.".into());
-        }
-        MAIN_MIN_H.store(h.to_bits(), std::sync::atomic::Ordering::SeqCst);
-        if BOOT_SETTLED.load(std::sync::atomic::Ordering::SeqCst) {
-            if let Some(win) = app.get_webview_window("main") {
-                apply_main_min(&win);
-            }
-        }
-        Ok(())
-    }
-
-    /// 팝업을 메인 창이 있는 모니터에 보인다. 이미 그 모니터에 있으면 사용자가 둔 자리 그대로,
-    /// 다른 모니터(또는 처음 띄워 주 모니터 자리)면 그 모니터 가운데로.
-    #[cfg(desktop)]
-    fn bring_popup(app: &tauri::AppHandle, win: &tauri::WebviewWindow) -> Result<(), AppError> {
-        let main = app.get_webview_window("main");
-        let on = main.as_ref().map_or(crate::place::Screen::Cursor, crate::place::Screen::Of);
-        crate::place::center(win, on, true);
-        win.show()?;
-        win.set_focus()?;
-        Ok(())
-    }
-
-    /// 뷰어 창이 띄울 것을 가져간다.
-    #[cfg(desktop)]
-    #[tauri::command]
-    pub fn viewer_item(state: State<'_, crate::ViewerState>) -> Result<Option<crate::ViewerItem>, AppError> {
-        Ok(state.0.lock()?.clone())
-    }
-
-    /// 뷰어의 "다운로드". 그림은 data URL, 글은 text 로 받아 ~/Downloads 에 쓰고 경로를 돌려준다.
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn save_download(name: String, data_url: Option<String>, text: Option<String>) -> Result<String, AppError> {
-        use base64::Engine;
-        let bytes = match (data_url, text) {
-            (Some(url), _) => {
-                let b64 = url.split(',').nth(1).ok_or("invalid data URL")?;
-                base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| e.to_string())?
-            }
-            (None, Some(t)) => t.into_bytes(),
-            (None, None) => return Err("저장할 내용이 없어.".into()),
-        };
-        let dir = dirs::download_dir().ok_or("다운로드 폴더를 찾을 수 없어.")?;
-        let path = crate::unique_download_path(&dir, &name);
-        std::fs::write(&path, bytes)?;
-        Ok(path.to_string_lossy().into_owned())
-    }
-
-    /// Finder 에서 그 파일을 골라 보여준다.
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn reveal_in_finder(path: String) -> Result<(), AppError> {
-        std::process::Command::new("open").arg("-R").arg(&path).spawn()?;
-        Ok(())
-    }
-
-    /// 뷰어의 그림 "복사". 프런트가 PNG 로 바꿔 보낸다 — 다른 앱에 붙일 때 가장 잘 받는 형식.
-    /// NSPasteboard 는 AppKit 이라 동기 커맨드(main thread)로 둔다.
-    #[cfg(desktop)]
-    #[tauri::command]
-    pub fn copy_image(data_url: String) -> Result<(), AppError> {
-        use base64::Engine;
-        let b64 = data_url.split(',').nth(1).ok_or("invalid data URL")?;
-        let png = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| e.to_string())?;
-        #[cfg(target_os = "macos")]
-        if !unsafe { crate::copy_png_to_pasteboard(&png) } {
-            return Err("클립보드에 못 넣었어.".into());
-        }
-        #[cfg(not(target_os = "macos"))]
-        let _ = png;
-        Ok(())
-    }
-
-    // ── 파일 (files 모듈 위임) ────────────────────────────────────────────────
-    // 정책 판정과 실제 I/O 는 crate::files 안에 있고 거기서 단위 테스트된다.
-    // 여기서는 승인된 쓰기 루트를 DB 에서 꺼내 넘겨주는 역할만 한다.
-
-    /// 사용자가 "항상 허용" 한 쓰기 루트 목록(JSON 배열 문자열).
-    #[cfg(desktop)]
-    fn write_roots(db: &State<'_, DbState>) -> Result<String, AppError> {
-        let conn = db.0.lock()?;
-        Ok(crate::db::settings::get(&conn, "fs_write_roots")?.unwrap_or_else(|| "[]".to_string()))
-    }
-
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn fs_read(
-        path: String,
-        offset: Option<usize>,
-        limit: Option<usize>,
-    ) -> Result<crate::files::FsReadResult, AppError> {
-        crate::files::read(&path, offset, limit)
-    }
-
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn fs_write(
-        db: State<'_, DbState>,
-        path: String,
-        content: String,
-        approved: bool,
-    ) -> Result<crate::files::FsWriteResult, AppError> {
-        let roots = write_roots(&db)?;
-        crate::files::write(&path, &content, &roots, approved)
-    }
-
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn fs_edit(
-        db: State<'_, DbState>,
-        path: String,
-        old_string: String,
-        new_string: String,
-        replace_all: Option<bool>,
-        approved: bool,
-    ) -> Result<crate::files::FsEditResult, AppError> {
-        let roots = write_roots(&db)?;
-        crate::files::edit(
-            &path,
-            &old_string,
-            &new_string,
-            replace_all.unwrap_or(false),
-            &roots,
-            approved,
-        )
-    }
-
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn fs_list(path: String) -> Result<Vec<crate::files::FsEntry>, AppError> {
-        crate::files::list(&path)
-    }
-
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn fs_glob(pattern: String, base: Option<String>) -> Result<Vec<String>, AppError> {
-        crate::files::glob(&pattern, base.as_deref())
-    }
-
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn fs_grep(
-        pattern: String,
-        base: Option<String>,
-        glob: Option<String>,
-        max_results: Option<usize>,
-    ) -> Result<Vec<crate::files::FsGrepHit>, AppError> {
-        crate::files::grep(&pattern, base.as_deref(), glob.as_deref(), max_results)
-    }
-
-    /// 실제로 건드리기 전에 정책만 물어본다. 프런트엔드가 확인 창을 띄울지 판단한다.
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn fs_check(
-        db: State<'_, DbState>,
-        path: String,
-        write: bool,
-    ) -> Result<crate::files::FsDecision, AppError> {
-        let roots = write_roots(&db)?;
-        crate::files::check(&path, write, &roots)
-    }
-
-    // ── MCP stdio (mcp 모듈 위임) ─────────────────────────────────────────────
-    // HTTP(SSE) 서버는 프런트엔드가 직접 붙는다. stdio 는 로컬 프로세스를 띄워야
-    // 하므로 여기를 거친다. 프로토콜 자체는 crate::mcp 안에서 단위 테스트된다.
-
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn mcp_stdio_start(
-        state: State<'_, crate::mcp::McpRegistry>,
-        id: String,
-        command: String,
-        env: Option<std::collections::HashMap<String, String>>,
-    ) -> Result<crate::mcp::McpStartResult, AppError> {
-        crate::mcp::start(&state, &id, &command, &env.unwrap_or_default())
-    }
-
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn mcp_stdio_rpc(
-        state: State<'_, crate::mcp::McpRegistry>,
-        id: String,
-        method: String,
-        params: serde_json::Value,
-    ) -> Result<serde_json::Value, AppError> {
-        crate::mcp::rpc(&state, &id, &method, params)
-    }
-
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn mcp_stdio_stop(
-        state: State<'_, crate::mcp::McpRegistry>,
-        id: String,
-    ) -> Result<(), AppError> {
-        crate::mcp::stop(&state, &id)
-    }
-
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn mcp_stdio_is_running(
-        state: State<'_, crate::mcp::McpRegistry>,
-        id: String,
-    ) -> Result<bool, AppError> {
-        crate::mcp::is_running(&state, &id)
-    }
-
-    // ── 기억 (db::memories 위임) ───────────────────────────────────────────────
-    // 세션을 넘어 남는다. 검색어 추출·랭킹은 db 모듈 안에서 단위 테스트된다.
-
-    #[tauri::command(async)]
-    pub fn memory_save(
-        db: State<'_, DbState>,
-        kind: Option<String>,
-        content: String,
-    ) -> Result<crate::db::memories::Memory, AppError> {
-        if content.trim().is_empty() {
-            return Err(AppError::msg("저장할 내용이 비어 있어"));
-        }
-        let conn = db.0.lock()?;
-        crate::db::memories::save(&conn, kind.as_deref().unwrap_or("fact"), &content)
-    }
-
-    /// 자유 문장으로 검색한다. 검색어 분해는 백엔드가 한다 — 조사 처리 규칙을
-    /// 프런트엔드와 나눠 가지면 둘이 어긋난다. forgotten: 잊은 기억도 찾는다(기억 검색 도구 — 찾아 쓰면 되살아난다)
-    #[tauri::command(async)]
-    pub fn memory_search(
-        db: State<'_, DbState>,
-        query: String,
-        limit: Option<usize>,
-        forgotten: Option<bool>,
-    ) -> Result<Vec<crate::db::memories::Memory>, AppError> {
-        let terms = crate::db::terms::extract(&query);
-        let conn = db.0.lock()?;
-        let found = crate::db::memories::search(
-            &conn,
-            &terms,
-            limit.unwrap_or(crate::db::memories::RECALL_LIMIT),
-            forgotten.unwrap_or(false),
-        )?;
-        // 떠올린 것에 표시해 다음 검색에서 우선순위를 올린다.
-        let ids: Vec<i64> = found.iter().map(|m| m.id).collect();
-        crate::db::memories::mark_used(&conn, &ids)?;
-        Ok(found)
-    }
-
-    /// 생각하기·산책 등의 재료로 꺼내 쓴 기억에 표시한다(마지막으로 쓴 때 — 잊는 순서가 뒤로 밀린다)
-    #[tauri::command(async)]
-    pub fn memory_touch(db: State<'_, DbState>, ids: Vec<i64>) -> Result<(), AppError> {
-        let conn = db.0.lock()?;
-        crate::db::memories::mark_used(&conn, &ids)
-    }
-
-    /// 쉴 때 잊기: 잊은 지 30일 지난 것을 지우고, 보이는 기억이 cap 을 넘으면 오래 안 쓴 것부터 하루 5개까지 잊는다
-    #[tauri::command(async)]
-    pub fn memory_forget(db: State<'_, DbState>, cap: usize) -> Result<crate::db::memories::ForgetOut, AppError> {
-        let conn = db.0.lock()?;
-        crate::db::memories::forget(&conn, cap.max(1), 5)
-    }
-
-    #[tauri::command(async)]
-    pub fn memory_list(db: State<'_, DbState>) -> Result<Vec<crate::db::memories::Memory>, AppError> {
-        let conn = db.0.lock()?;
-        crate::db::memories::list(&conn)
-    }
-
-    #[tauri::command(async)]
-    pub fn memory_delete(db: State<'_, DbState>, id: i64) -> Result<bool, AppError> {
-        let conn = db.0.lock()?;
-        crate::db::memories::delete(&conn, id)
-    }
-
-    // ── 보안 점검 (security 모듈 위임) ────────────────────────────────────────
-
-    /// 읽기 전용(`remember` 면 자동 실행 목록만 기억). 명령은 DB 잠금 밖에서 돌리고, 목록을 견줄 때만 잠근다.
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn security_check(db: State<'_, DbState>, remember: bool) -> Result<crate::security::Report, AppError> {
-        let checks = crate::security::checks();
-        let autostart = crate::security::autostart();
-        let conn = db.0.lock()?;
-        let new_autostart = crate::security::new_autostart(&conn, &autostart, remember)?;
-        Ok(crate::security::Report { checks, autostart, new_autostart })
-    }
-
-    /// 일정 알림 때 커서가 있는 화면 테두리를 빛낸다.
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn glow_alert(app: tauri::AppHandle) -> Result<(), AppError> {
-        crate::glow::alert(&app)
-    }
-
-    /// 빛 창이 띄울 자리를 가져간다. 한 번 가져가면 비운다.
-    #[cfg(desktop)]
-    #[tauri::command]
-    pub fn glow_take() -> Option<crate::glow::GlowAt> {
-        crate::glow::take()
-    }
-
-    /// 네코 '모니터 화면' 자리 켜고 끄기. 메인 창이 자리·산책·'항상 위에 두기'가 바뀔 때 부른다.
-    #[cfg(target_os = "macos")]
-    #[tauri::command(async)]
-    pub fn neko_screen_show(app: tauri::AppHandle, on: bool, on_top: bool) -> Result<(), AppError> {
-        crate::neko_screen::show(&app, on, on_top)
-    }
-
-    /// 화면 창: 커서가 고양이·마당 선물 위다(위에 있는 동안 계속 알린다). `cat` 은 고양이 위일 때.
-    #[cfg(target_os = "macos")]
-    #[tauri::command]
-    pub fn neko_screen_catch(on: bool, cat: Option<bool>) -> Result<(), AppError> {
-        crate::neko_screen::set_catch(on, cat.unwrap_or(false))
-    }
-
-    /// 화면 창: 아치에서 보관함 파일(이름)을 끌어내기 시작했다 — 끌기를 열고, 놓았으면 보관함에서 꺼낸다.
-    #[cfg(target_os = "macos")]
-    #[tauri::command(async)]
-    pub fn neko_screen_drag_out(app: tauri::AppHandle, name: String) -> Result<(), AppError> {
-        crate::neko_screen::drag_out(&app, name).inspect_err(|e| log::warn!("마당 아치에서 끌어내기 실패: {e}"))
-    }
-
-    /// 선물함 창: 선물(id)을 끌기 시작했다 — 선물 그림(png data URL)을 단 끌기를 열고, 놓은 자리를 메인 창에 알린다.
-    #[cfg(target_os = "macos")]
-    #[tauri::command(async)]
-    pub fn neko_gift_drag(app: tauri::AppHandle, id: String, png: String) -> Result<(), AppError> {
-        crate::neko_screen::gift_drag(&app, id, png).inspect_err(|e| log::warn!("선물함에서 선물 끌기 실패: {e}"))
-    }
-
-    /// 마당 선물 창: 그린 선물 칸(창 좌표 x, y, w, h). 커서가 이 안일 때만 그 창이 클릭을 받는다.
-    #[cfg(target_os = "macos")]
-    #[tauri::command]
-    pub fn neko_decor_boxes(window: tauri::Window, boxes: Vec<[f64; 4]>) -> Result<(), AppError> {
-        crate::neko_screen::set_boxes(window.label(), boxes)
-    }
-
-    /// 마당 액자 창: 액자를 끄는 동안 앱 창 위로 올리고(on), 놓으면 다시 앱 창 아래로.
-    #[cfg(target_os = "macos")]
-    #[tauri::command]
-    pub fn neko_wall_lift(app: tauri::AppHandle, window: tauri::Window, on: bool) -> Result<(), AppError> {
-        crate::neko_screen::wall_lift(&app, window.label(), on)
-    }
-
-    /// 화면 창: 고양이 자리(창 좌표, 크게 움직였을 때만)와 올라탄 창 번호(캣타워 — 그 창만 30Hz 로 따라 읽는다).
-    #[cfg(target_os = "macos")]
-    #[tauri::command]
-    pub fn neko_screen_cat(at: Option<[f64; 2]>, perch: Option<u32>) -> Result<(), AppError> {
-        crate::neko_screen::set_cat(at, perch)
-    }
-
-    /// 개발 빌드 '개발자' 칸: 캣타워 표시 켜기·끄기(배포 빌드에선 늘 꺼짐).
-    #[cfg(target_os = "macos")]
-    #[tauri::command]
-    pub fn neko_screen_perch_debug(app: tauri::AppHandle, on: bool) -> Result<(), AppError> {
-        crate::neko_screen::set_perch_debug(&app, on)
-    }
-
-    /// 화면 창이 처음 뜰 때: 지금 발판·벽(캣타워). 아직 없으면 null.
-    #[cfg(target_os = "macos")]
-    #[tauri::command]
-    pub fn neko_screen_perches() -> Option<crate::neko_perch::Perches> {
-        crate::neko_screen::perches_now()
-    }
-
-    /// 화면 창: 잡힌 고양이 목덜미 자리(창 좌표, 놓으면 null). 끌어 건너갈 때 창은 고양이가 다른 모니터에 들어갈 때 옮긴다.
-    #[cfg(target_os = "macos")]
-    #[tauri::command]
-    pub fn neko_screen_held(at: Option<[f64; 2]>, late: u32) -> Result<(), AppError> {
-        crate::neko_screen::set_held(at, late)
-    }
-
-    /// 화면 창 고양이 메뉴 '숨기기': 마당을 숨긴다. 이 앱이 맨 앞으로 오면 다시 보인다.
-    #[cfg(target_os = "macos")]
-    #[tauri::command(async)]
-    pub fn neko_screen_hide(app: tauri::AppHandle) -> Result<(), AppError> {
-        crate::neko_screen::hide(&app)
-    }
-
-    /// 메인 창: 모니터 목록·고양이가 있는 모니터·선물 창 라벨(마당 선물을 모니터마다 나눈다). 화면 창이 없으면 null.
-    #[cfg(target_os = "macos")]
-    #[tauri::command]
-    pub fn neko_screen_screens() -> Option<crate::neko_screen::Screens> {
-        crate::neko_screen::screens()
-    }
-
-    /// 화면 창: 판 크기와 바닥. 아직 모르면 null.
-    #[cfg(target_os = "macos")]
-    #[tauri::command]
-    pub fn neko_screen_layout() -> Option<crate::neko_screen::Layout> {
-        crate::neko_screen::layout()
-    }
-
-    /// 다른 앱 따라 하기: 맨 앞 앱과 마지막으로 키를 누른 뒤 지난 초.
-    #[cfg(target_os = "macos")]
-    #[tauri::command(async)]
-    pub fn ambient_probe(app: tauri::AppHandle) -> Result<crate::ambient::Probe, AppError> {
-        crate::ambient::probe(&app)
-    }
-
-    /// 다른 앱 따라 하기: 켜져 있는 음악 앱이 재생 중인가(처음 한 번 '자동화' 권한 창).
-    #[cfg(target_os = "macos")]
-    #[tauri::command(async)]
-    pub fn ambient_music(app: tauri::AppHandle) -> Result<bool, AppError> {
-        crate::ambient::music(&app)
-    }
-
-    /// 폰: 가로 화면(네코만 보기)에서만 화면 아래 끝의 시스템 손짓(홈 막대 쓸어 올리기)을 한 번 미룬다 — 처음 쓸면 막대만
-    /// 나오고(앱이 손가락을 받는다) 한 번 더 쓸어야 홈으로 나간다. 바닥이 화면 끝까지라 물건·고양이를 잡다 홈으로 나가던 것.
-    /// 세로는 한 번에 홈으로(사용자). 회전할 때마다 화면(lib/phone.ts watchStandby)이 부른다. UIRectEdgeBottom = 4 — tao 의 뷰
-    /// 컨트롤러(창의 root)가 받아 갱신(setNeedsUpdate…)까지 한다. 홈 막대 숨기기(prefersHomeIndicatorAutoHidden)는 쓰지 않는다:
-    /// 켜면 iOS 가 이 미루기를 무시해 한 번에 홈으로 나간다(0.1.27)
-    #[cfg(target_os = "ios")]
-    #[tauri::command]
-    pub fn phone_edge_guard(window: tauri::WebviewWindow, on: bool) -> Result<(), AppError> {
-        window.with_webview(move |webview| unsafe {
-            use objc2::msg_send;
-            use objc2::runtime::AnyObject;
-            let controller = webview.view_controller() as *mut AnyObject;
-            if !controller.is_null() {
-                let _: () = msg_send![controller, setPreferredScreenEdgesDeferringSystemGestures: if on { 4usize } else { 0 }];
-            }
-        })?;
-        Ok(())
-    }
-
-    /// 폰: 테마를 창에 건다(style 0 시스템·1 밝게·2 어둡게, UIWindow overrideUserInterfaceStyle) — 상태 막대 글자·키보드·
-    /// 웹뷰의 prefers-color-scheme 가 따라온다. 웹뷰·창 바탕은 앱 바탕색 bg(0–1 RGB)로. iOS 가 어두운지(창에 건 값과 상관없이)를
-    /// 돌려준다. 동기 커맨드라 main thread 에서 돈다.
-    #[cfg(target_os = "ios")]
-    #[tauri::command]
-    pub fn phone_theme(window: tauri::WebviewWindow, style: isize, bg: [f64; 3]) -> Result<bool, AppError> {
-        use objc2::msg_send;
-        use objc2::runtime::{AnyClass, AnyObject};
-        window.with_webview(move |webview| unsafe {
-            let view = webview.inner() as *mut AnyObject;
-            let Some(color_cls) = AnyClass::get(c"UIColor") else { return };
-            let color: *mut AnyObject = msg_send![color_cls, colorWithRed: bg[0], green: bg[1], blue: bg[2], alpha: 1.0f64];
-            let scroll: *mut AnyObject = msg_send![view, scrollView];
-            crate::ios_paint(view, scroll, color);
-            let win: *mut AnyObject = msg_send![view, window];
-            if !win.is_null() {
-                let _: () = msg_send![win, setOverrideUserInterfaceStyle: style];
-            }
-            let controller = webview.view_controller() as *mut AnyObject;
-            if !controller.is_null() {
-                let _: () = msg_send![controller, setNeedsStatusBarAppearanceUpdate];
-            }
-        })?;
-        // UIUserInterfaceStyle: 2 = 어둡게. 화면(UIScreen)의 값은 창에 건 값을 타지 않는다
-        let dark = unsafe {
-            AnyClass::get(c"UIScreen").is_some_and(|cls| {
-                let screen: *mut AnyObject = msg_send![cls, mainScreen];
-                if screen.is_null() {
-                    return false;
-                }
-                let traits: *mut AnyObject = msg_send![screen, traitCollection];
-                let style: isize = if traits.is_null() { 0 } else { msg_send![traits, userInterfaceStyle] };
-                style == 2
-            })
-        };
-        Ok(dark)
-    }
-
-    /// 폰: 클립보드의 글(기기 연결 코드 붙여넣기 버튼). 동기 커맨드라 main thread 에서 돈다.
-    #[cfg(target_os = "ios")]
-    #[tauri::command]
-    pub fn paste_text() -> Option<String> {
-        crate::ios_pasteboard_text()
-    }
-
-    /// 폰: 다른 앱에서 소리가 나오는 중인가(네코가 헤드폰을 낀다).
-    #[cfg(target_os = "ios")]
-    #[tauri::command(async)]
-    pub fn ambient_music() -> bool {
-        crate::ios_other_audio_playing()
-    }
-
-    /// 폰: 음악 앱 다루기(도구 music.control). action = play·pause·next·previous·now·search
-    #[cfg(target_os = "ios")]
-    #[tauri::command(async)]
-    pub fn music_control(app: tauri::AppHandle, action: String, query: Option<String>, kind: Option<String>) -> Result<String, AppError> {
-        crate::music_ios::control(&app, &action, query, kind)
-    }
-
-    /// 폰: 화면 밝기·소리 크기(도구 device.level). what = brightness·volume, set(0~100) 또는 by(±), 둘 다 없으면 읽기만
-    #[cfg(target_os = "ios")]
-    #[tauri::command(async)]
-    pub fn device_level(app: tauri::AppHandle, what: String, set: Option<f64>, by: Option<f64>) -> Result<String, AppError> {
-        match what.as_str() {
-            "brightness" => crate::device_ios::brightness(&app, set, by),
-            "volume" => crate::device_ios::volume(&app, set, by),
-            _ => Err(AppError::msg(format!("모르는 항목: {what}"))),
-        }
-    }
-
-    /// 폰: 권한 상태(위치·음악 보관함·카메라·붙여넣기)
-    #[cfg(target_os = "ios")]
-    #[tauri::command(async)]
-    pub fn phone_permissions() -> crate::perm_ios::Permissions {
-        crate::perm_ios::status()
-    }
-
-    /// 폰: 아직 안 물은 권한을 묻는다(iOS 권한 창). 새 상태
-    #[cfg(target_os = "ios")]
-    #[tauri::command]
-    pub async fn phone_permission_ask(app: tauri::AppHandle, kind: String) -> Result<crate::perm_ios::Permissions, AppError> {
-        crate::perm_ios::ask(&app, &kind).await
-    }
-
-    /// 폰: 설정 앱의 이 앱 화면
-    #[cfg(target_os = "ios")]
-    #[tauri::command]
-    pub fn phone_open_settings(app: tauri::AppHandle) -> Result<(), AppError> {
-        crate::perm_ios::open_settings(&app)
-    }
-
-    /// 폰: 지금 듣는 곡(음악 앱, 권한이 있을 때만). 산책이 출발 전 상태로 가져간다
-    #[cfg(target_os = "ios")]
-    #[tauri::command(async)]
-    pub fn ambient_track(app: tauri::AppHandle) -> Option<crate::music_ios::Track> {
-        crate::music_ios::track(&app)
-    }
-
-    /// 지금 듣는 곡 제목·가수(재생 중인 첫 음악 앱). 재생 중이 아니거나 권한이 없으면 null.
-    #[cfg(target_os = "macos")]
-    #[tauri::command(async)]
-    pub fn ambient_track(app: tauri::AppHandle) -> Result<Option<crate::ambient::Track>, AppError> {
-        crate::ambient::track(&app)
-    }
-
-    /// 화면 창: 고양이가 그쪽 끝을 넘어갔다 — 커서가 있는 모니터로 창을 옮긴다. 안 옮겼으면 false.
-    #[cfg(target_os = "macos")]
-    #[tauri::command(async)]
-    pub fn neko_screen_cross(app: tauri::AppHandle, side: crate::neko_screen::Side) -> Result<bool, AppError> {
-        crate::neko_screen::cross(&app, side)
-    }
-
-    /// 화면 창: 고양이가 주인이 다른 데스크탑으로 간 걸 알아채 찾으러 간다 — 고양이 창을 지금 데스크탑으로(숨긴 채). 반환: "moved"·"here"(그새 돌아옴)·"away"(못 옮김).
-    #[cfg(target_os = "macos")]
-    #[tauri::command(async)]
-    pub fn neko_screen_follow(app: tauri::AppHandle) -> Result<&'static str, AppError> {
-        crate::neko_screen::follow_owner(&app)
-    }
-
-    /// 마당 창(고양이 창·선물 창): 첫 화면을 그렸다, 또는 옮긴 모니터에서 다시 그렸다 — 숨겼던(투명도 0) 창을 보인다.
-    #[cfg(target_os = "macos")]
-    #[tauri::command(async)]
-    pub fn neko_screen_reveal(app: tauri::AppHandle, window: tauri::Window) -> Result<(), AppError> {
-        crate::neko_screen::reveal(&app, window.label())
-    }
-
-    /// 열린 포트를 쓰는 프로세스와 CPU·메모리를 많이 쓰는 프로세스. 읽기 전용.
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn process_list(port: Option<u16>) -> crate::procs::Snapshot {
-        crate::procs::snapshot(port)
-    }
-
-    // ── llama-server (llama 모듈 위임) ────────────────────────────────────────
-
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn llama_scan_models() -> Result<Vec<String>, AppError> {
-        crate::llama::scan_models()
-    }
-
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn llama_start(
-        config: crate::llama::LlamaConfig,
-        server_state: State<'_, LlamaServerState>,
-    ) -> Result<(), AppError> {
-        crate::llama::start(config, &server_state)
-    }
-
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn llama_stop(port: i32, server_state: State<'_, LlamaServerState>) -> Result<(), AppError> {
-        crate::llama::stop(port, &server_state)
-    }
-
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn llama_adopt(port: i32, server_state: State<'_, LlamaServerState>) -> Result<(), AppError> {
-        crate::llama::adopt(port, &server_state)
-    }
-
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn llama_is_running(server_state: State<'_, LlamaServerState>) -> Result<bool, AppError> {
-        crate::llama::is_running(&server_state)
-    }
-
-    /// 사용자가 `~/.nekodesk/skills/*.md` 에 넣어둔 지식.
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn skills_load() -> Result<Vec<crate::skills::Skill>, AppError> {
-        crate::skills::load()
-    }
-
-    /// AirDrop 선택 시트를 연다. 받는 사람은 사용자가 고른다 — 그게 곧 확인이다.
-    #[cfg(desktop)]
-    #[tauri::command(async)]
-    pub fn airdrop_send(app: tauri::AppHandle, paths: Vec<String>) -> Result<usize, AppError> {
-        let files = crate::airdrop::resolve_files(&paths)?;
-        let count = files.len();
-        // AppKit 은 메인 스레드에서만 만질 수 있다. 커맨드는 워커에서 돈다.
-        app.run_on_main_thread(move || unsafe {
-            crate::airdrop::open_share_sheet(&files);
-        })?;
-        Ok(count)
-    }
-
-    /// macOS 알림.
-    ///
-    /// dev 실행(`tauri dev`)에서는 앱 번들이 없어 알림 플러그인이 "터미널" 이름으로
-    /// 보낸다. 터미널이 알림 권한을 받은 적이 없으면 macOS 가 **조용히** 버린다 —
-    /// 실제로 이 맥에서 그래서 개발 중엔 알림이 한 번도 안 왔다. dev 에서만
-    /// osascript 로 보낸다(스크립트 편집기 이름으로 뜬다). 빌드한 앱은 제 번들 ID 로
-    /// 플러그인이 보낸다 — osascript 로 보내면 빌드한 앱에서도 스크립트 편집기
-    /// 아이콘으로 뜬다.
-    ///
-    /// `sound` 는 일정·타이머처럼 놓치면 안 되는 알림에만 켠다.
-    #[tauri::command(async)]
-    pub fn notify_user(
-        app: tauri::AppHandle,
-        title: String,
-        body: String,
-        sound: Option<bool>,
-    ) -> Result<(), AppError> {
-        let sound = sound.unwrap_or(false).then_some("Glass");
-        #[cfg(target_os = "macos")]
-        if tauri::is_dev() {
-            use std::process::{Command, Stdio};
-            // 본문은 모델이 쓴 글이다. 스크립트 문자열에 이어 붙이면 따옴표 하나로
-            // 임의 AppleScript 가 실행된다. 코드는 고정하고 글은 argv 로만 넘긴다.
-            let line = match sound {
-                Some(s) => format!("display notification (item 2 of argv) with title (item 1 of argv) sound name \"{s}\""),
-                None => "display notification (item 2 of argv) with title (item 1 of argv)".into(),
-            };
-            Command::new("osascript")
-                .args(["-e", "on run argv", "-e", &line, "-e", "end run"])
-                .arg(&title)
-                .arg(&body)
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .map_err(|e| AppError::msg(format!("알림 실패: {e}")))?;
-            return Ok(());
-        }
-        use tauri_plugin_notification::NotificationExt;
-        let mut builder = app.notification().builder().title(title).body(body);
-        if let Some(s) = sound {
-            builder = builder.sound(s);
-        }
-        builder
-            .show()
-            .map_err(|e| AppError::msg(format!("알림 실패: {e}")))
-    }
-
-    #[cfg(target_os = "ios")]
-    #[derive(serde::Deserialize)]
-    pub struct Alert {
-        id: i32,
-        /// 띄울 때(ms)
-        at: i64,
-        title: String,
-        body: String,
-    }
-
-    /// 폰: 다가오는 일정의 '15분 전' 알림을 iOS 에 예약한다 — 앱이 꺼져 있어도 iOS 가 띄운다(사용자 결정
-    /// 2026-12-11, src/lib/eventAlerts.ts). 부를 때마다 예약을 다 지우고 받은 것으로 다시 건다 — 예약은 이것만 쓴다.
-    /// 권한은 걸 것이 생길 때 처음 한 번 묻는다
-    #[cfg(target_os = "ios")]
-    #[tauri::command(async)]
-    pub fn alerts_schedule(app: tauri::AppHandle, alerts: Vec<Alert>) -> Result<(), AppError> {
-        use tauri_plugin_notification::{NotificationExt, PermissionState, Schedule};
-        let n = app.notification();
-        let err = |e: tauri_plugin_notification::Error| AppError::msg(format!("알림 예약 실패: {e}"));
-        n.cancel_all().map_err(err)?;
-        if alerts.is_empty() {
-            return Ok(());
-        }
-        let mut state = n.permission_state().map_err(err)?;
-        if state != PermissionState::Granted {
-            state = n.request_permission().map_err(err)?;
-        }
-        if state != PermissionState::Granted {
-            return Ok(());
-        }
-        for a in alerts {
-            let Ok(date) = time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(a.at) * 1_000_000) else { continue };
-            n.builder()
-                .id(a.id)
-                .title(a.title)
-                .body(a.body)
-                .sound("default")
-                .schedule(Schedule::At { date, repeating: false, allow_while_idle: false })
-                .show()
-                .map_err(err)?;
-        }
-        Ok(())
-    }
-
-    // ── 업데이트 ──────────────────────────────────────────────────────────────
-
-    #[cfg(desktop)]
-    #[derive(serde::Serialize)]
-    pub struct UpdateInfo {
-        version: String,
-        /// Release 본문. 변경 내역과 설치 안내가 `---` 로 나뉘어 있다.
-        notes: Option<String>,
-    }
-
-    /// 깃헙 Release 에 더 새 버전이 있으면 그 정보. dev 실행은 늘 없음 —
-    /// 손으로 띄운 개발본을 배포본으로 덮어쓰면 안 된다.
-    #[cfg(desktop)]
-    #[tauri::command]
-    pub async fn update_check(app: tauri::AppHandle) -> Result<Option<UpdateInfo>, AppError> {
-        if tauri::is_dev() {
-            return Ok(None);
-        }
-        use tauri_plugin_updater::UpdaterExt;
-        let update = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())?;
-        Ok(update.map(|u| UpdateInfo { version: u.version, notes: u.body }))
-    }
-
-    /// 받아서 설치하고 다시 켠다. 확인한 뒤 더 새 버전이 나왔으면 그걸 받는다.
-    ///
-    /// `restart` 가 아니라 `request_restart` 다. 이벤트 루프를 정상으로 빠져나가야
-    /// `RunEvent::Exit` 가 돌아 앱이 띄운 llama-server 를 정리한다.
-    #[cfg(desktop)]
-    #[tauri::command]
-    pub async fn update_install(app: tauri::AppHandle) -> Result<(), AppError> {
-        use tauri_plugin_updater::UpdaterExt;
-        let update = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())?;
-        let Some(update) = update else { return Ok(()) };
-        update.download_and_install(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
-        app.request_restart();
-        Ok(())
-    }
-
-    // ── 실행 이력 ─────────────────────────────────────────────────────────────
-    // ExecHistoryItem 은 db::models 로 이동(상단 재노출).
-
-    #[tauri::command(async)]
-    pub fn exec_history_save(
-        db: State<'_, DbState>,
-        language: String,
-        code: String,
-        stdout: String,
-        stderr: String,
-        exit_code: i64,
-    ) -> Result<(), AppError> {
-        let conn = db.0.lock()?;
-        crate::db::exec_history::save(&conn, &language, &code, &stdout, &stderr, exit_code)
-    }
-
-    #[tauri::command(async)]
-    pub fn exec_history_list(db: State<'_, DbState>) -> Result<Vec<ExecHistoryItem>, AppError> {
-        let conn = db.0.lock()?;
-        crate::db::exec_history::list(&conn)
-    }
-
-    #[tauri::command(async)]
-    pub fn exec_history_clear(db: State<'_, DbState>) -> Result<(), AppError> {
-        let conn = db.0.lock()?;
-        crate::db::exec_history::clear(&conn)
-    }
-
-
-    // 가속도계(macimu Python subprocess)는 제거됨. M4 실증 결과 non-root 로는
-    // HID 데이터를 못 받고 root 데몬이 필요해, 트랙패드 쓰다듬기 + haptic_feedback 으로 대체.
-
-}
+mod commands;
 
 
 #[allow(dead_code)]
@@ -2555,7 +1002,7 @@ pub fn run() {
                 std::thread::spawn(move || {
                     use tauri::Emitter;
                     match crate::shelf::mouth_dir(&app).and_then(|d| crate::shelf::add_paths(&d, &paths, crate::shelf::MOUTH_MAX)) {
-                        Ok(_) => commands::mouth_changed(&app),
+                        Ok(_) => commands::stash::mouth_changed(&app),
                         Err(e) => {
                             // 경로는 남기지 않는다(사용자 이름·파일 이름, docs/neko-data-security.md §2.3)
                             log::warn!("마당 네코 입에 못 넣었어({}개): {}", paths.len(), e);
@@ -2678,48 +1125,48 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            commands::todo_list,
-            commands::todo_list_done,
-            commands::todo_add,
-            commands::todo_complete,
-            commands::todo_update,
-            commands::todo_delete,
-            commands::todo_reopen,
-            commands::todo_set_group,
-            commands::todo_rem_groups,
-            commands::todo_rem_group_set,
-            commands::schedule_list,
-            commands::schedule_add,
-            commands::schedule_delete,
+            commands::todo::todo_list,
+            commands::todo::todo_list_done,
+            commands::todo::todo_add,
+            commands::todo::todo_complete,
+            commands::todo::todo_update,
+            commands::todo::todo_delete,
+            commands::todo::todo_reopen,
+            commands::todo::todo_set_group,
+            commands::todo::todo_rem_groups,
+            commands::todo::todo_rem_group_set,
+            commands::todo::schedule_list,
+            commands::todo::schedule_add,
+            commands::todo::schedule_delete,
             #[cfg(desktop)]
-            commands::code_exec,
-            commands::web_search,
-            commands::web_scrape,
-            commands::web_image,
+            commands::code::code_exec,
+            commands::web::web_search,
+            commands::web::web_scrape,
+            commands::web::web_image,
             #[cfg(desktop)]
-            commands::trace_save,
-            commands::image_generate,
-            commands::settings_set,
-            commands::settings_get,
-            commands::walk_log_list,
-            commands::exp_stage,
-            commands::prog_html_remove,
-            commands::walk_log_remove,
-            commands::knowledge_list,
-            commands::knowledge_remove,
-            commands::diary_list,
-            commands::secret_set,
-            commands::secret_has,
-            commands::secret_dev_get,
+            commands::chat::trace_save,
+            commands::web::image_generate,
+            commands::settings::settings_set,
+            commands::settings::settings_get,
+            commands::neko::walk_log_list,
+            commands::neko::exp_stage,
+            commands::neko::prog_html_remove,
+            commands::neko::walk_log_remove,
+            commands::neko::knowledge_list,
+            commands::neko::knowledge_remove,
+            commands::neko::diary_list,
+            commands::settings::secret_set,
+            commands::settings::secret_has,
+            commands::settings::secret_dev_get,
             claude::claude_proxy,
             claude::claude_cancel,
-            commands::conversation_save,
-            commands::conversation_load,
-            commands::conversation_between,
-            commands::conversation_replace_user,
-            commands::conversation_search,
-            commands::conversation_delete,
-            commands::conversation_prune,
+            commands::chat::conversation_save,
+            commands::chat::conversation_load,
+            commands::chat::conversation_between,
+            commands::chat::conversation_replace_user,
+            commands::chat::conversation_search,
+            commands::chat::conversation_delete,
+            commands::chat::conversation_prune,
             sync::run::sync_status,
             sync::run::sync_enable,
             sync::run::sync_now,
@@ -2800,22 +1247,22 @@ pub fn run() {
             sync::run::gift_add,
             sync::run::gift_patch,
             sync::run::gift_remove,
-            commands::weather_get,
-            commands::weather_now,
-            commands::news_list,
-            commands::news_publish,
-            commands::news_check,
-            commands::news_delete,
-            commands::news_site_get,
-            commands::news_site_set,
+            commands::here::weather_get,
+            commands::here::weather_now,
+            commands::web::news_list,
+            commands::web::news_publish,
+            commands::web::news_check,
+            commands::web::news_delete,
+            commands::web::news_site_get,
+            commands::web::news_site_set,
             #[cfg(desktop)]
-            commands::window_boot_done,
+            commands::window::window_boot_done,
             #[cfg(desktop)]
-            commands::boot_step,
+            commands::window::boot_step,
             #[cfg(any(target_os = "macos", target_os = "ios"))]
-            commands::location_current,
+            commands::here::location_current,
             #[cfg(any(target_os = "macos", target_os = "ios"))]
-            commands::location_permission,
+            commands::here::location_permission,
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             map::map_snapshot,
             #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -2825,30 +1272,30 @@ pub fn run() {
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             map::walk_log,
             #[cfg(desktop)]
-            commands::shelf_list,
+            commands::stash::shelf_list,
             #[cfg(desktop)]
-            commands::mouth_list,
+            commands::stash::mouth_list,
             #[cfg(desktop)]
-            commands::shelf_from_mouth,
+            commands::stash::shelf_from_mouth,
             #[cfg(desktop)]
-            commands::shelf_add,
+            commands::stash::shelf_add,
             #[cfg(desktop)]
-            commands::shelf_remove,
+            commands::stash::shelf_remove,
             #[cfg(target_os = "macos")]
-            commands::file_icon,
-            commands::haptic_feedback,
+            commands::stash::file_icon,
+            commands::phone::haptic_feedback,
             #[cfg(target_os = "macos")]
-            commands::emoji_picker,
+            commands::window::emoji_picker,
             #[cfg(desktop)]
-            commands::viewer_open,
+            commands::viewer::viewer_open,
             #[cfg(desktop)]
-            commands::panel_open,
+            commands::viewer::panel_open,
             #[cfg(desktop)]
-            commands::main_min_height,
+            commands::window::main_min_height,
             #[cfg(desktop)]
-            commands::viewer_item,
+            commands::viewer::viewer_item,
             #[cfg(desktop)]
-            commands::save_download,
+            commands::viewer::save_download,
             // 오피스 문서(docs/neko-office-docs.md): 맥·폰
             office::commands::doc_attach,
             office::commands::doc_text,
@@ -2867,139 +1314,139 @@ pub fn run() {
             office::commands::claude_file_delete,
             office::commands::claude_files_cleanup,
             #[cfg(desktop)]
-            commands::reveal_in_finder,
+            commands::viewer::reveal_in_finder,
             #[cfg(desktop)]
-            commands::copy_image,
+            commands::viewer::copy_image,
             #[cfg(desktop)]
-            commands::quick_capture,
+            commands::snap::quick_capture,
             #[cfg(desktop)]
-            commands::quick_fit,
+            commands::snap::quick_fit,
             #[cfg(target_os = "macos")]
-            commands::capture_targets,
+            commands::snap::capture_targets,
             #[cfg(target_os = "macos")]
-            commands::capture_pick,
+            commands::snap::capture_pick,
             #[cfg(desktop)]
-            commands::open_url,
+            commands::window::open_url,
             #[cfg(any(desktop, target_os = "ios"))]
-            commands::open_external_url,
+            commands::window::open_external_url,
             #[cfg(desktop)]
-            commands::save_canvas_image,
-            commands::exec_history_save,
-            commands::exec_history_list,
-            commands::exec_history_clear,
+            commands::share::save_canvas_image,
+            commands::code::exec_history_save,
+            commands::code::exec_history_list,
+            commands::code::exec_history_clear,
             #[cfg(desktop)]
-            commands::fs_read,
+            commands::fsys::fs_read,
             #[cfg(desktop)]
-            commands::fs_write,
+            commands::fsys::fs_write,
             #[cfg(desktop)]
-            commands::fs_edit,
+            commands::fsys::fs_edit,
             #[cfg(desktop)]
-            commands::fs_list,
+            commands::fsys::fs_list,
             #[cfg(desktop)]
-            commands::fs_glob,
+            commands::fsys::fs_glob,
             #[cfg(desktop)]
-            commands::fs_grep,
+            commands::fsys::fs_grep,
             #[cfg(desktop)]
-            commands::fs_check,
+            commands::fsys::fs_check,
             #[cfg(desktop)]
-            commands::airdrop_send,
-            commands::notify_user,
+            commands::share::airdrop_send,
+            commands::notify::notify_user,
             #[cfg(target_os = "ios")]
-            commands::alerts_schedule,
+            commands::notify::alerts_schedule,
             #[cfg(desktop)]
-            commands::update_check,
+            commands::updater::update_check,
             #[cfg(desktop)]
-            commands::update_install,
+            commands::updater::update_install,
             #[cfg(desktop)]
-            commands::skills_load,
-            commands::memory_save,
-            commands::memory_search,
-            commands::memory_touch,
-            commands::memory_forget,
-            commands::memory_list,
-            commands::memory_delete,
+            commands::llama_server::skills_load,
+            commands::mem::memory_save,
+            commands::mem::memory_search,
+            commands::mem::memory_touch,
+            commands::mem::memory_forget,
+            commands::mem::memory_list,
+            commands::mem::memory_delete,
             #[cfg(desktop)]
-            commands::security_check,
+            commands::checkup::security_check,
             #[cfg(desktop)]
-            commands::process_list,
+            commands::checkup::process_list,
             #[cfg(desktop)]
-            commands::glow_alert,
+            commands::yard::glow_alert,
             #[cfg(desktop)]
-            commands::glow_take,
+            commands::yard::glow_take,
             #[cfg(target_os = "macos")]
-            commands::neko_screen_show,
+            commands::yard::neko_screen_show,
             #[cfg(target_os = "macos")]
-            commands::neko_screen_catch,
+            commands::yard::neko_screen_catch,
             #[cfg(target_os = "macos")]
-            commands::neko_screen_drag_out,
+            commands::yard::neko_screen_drag_out,
             #[cfg(target_os = "macos")]
-            commands::neko_gift_drag,
+            commands::yard::neko_gift_drag,
             #[cfg(target_os = "macos")]
-            commands::neko_screen_layout,
+            commands::yard::neko_screen_layout,
             #[cfg(target_os = "macos")]
-            commands::ambient_probe,
+            commands::sound::ambient_probe,
             #[cfg(any(target_os = "macos", target_os = "ios"))]
-            commands::ambient_music,
+            commands::sound::ambient_music,
             #[cfg(target_os = "ios")]
-            commands::paste_text,
+            commands::phone::paste_text,
             #[cfg(any(target_os = "macos", target_os = "ios"))]
-            commands::ambient_track,
+            commands::sound::ambient_track,
             #[cfg(target_os = "ios")]
-            commands::music_control,
+            commands::sound::music_control,
             #[cfg(target_os = "ios")]
-            commands::device_level,
+            commands::phone::device_level,
             #[cfg(target_os = "ios")]
-            commands::phone_permissions,
+            commands::phone::phone_permissions,
             #[cfg(target_os = "ios")]
-            commands::phone_permission_ask,
+            commands::phone::phone_permission_ask,
             #[cfg(target_os = "ios")]
-            commands::phone_open_settings,
+            commands::phone::phone_open_settings,
             #[cfg(target_os = "ios")]
-            commands::phone_theme,
+            commands::phone::phone_theme,
             #[cfg(target_os = "ios")]
-            commands::phone_edge_guard,
+            commands::phone::phone_edge_guard,
             #[cfg(target_os = "ios")]
-            commands::share_image,
+            commands::share::share_image,
             #[cfg(target_os = "macos")]
-            commands::neko_screen_cross,
+            commands::yard::neko_screen_cross,
             #[cfg(target_os = "macos")]
-            commands::neko_screen_reveal,
+            commands::yard::neko_screen_reveal,
             #[cfg(target_os = "macos")]
-            commands::neko_screen_follow,
+            commands::yard::neko_screen_follow,
             #[cfg(target_os = "macos")]
-            commands::neko_screen_hide,
+            commands::yard::neko_screen_hide,
             #[cfg(target_os = "macos")]
-            commands::neko_screen_screens,
+            commands::yard::neko_screen_screens,
             #[cfg(target_os = "macos")]
-            commands::neko_decor_boxes,
+            commands::yard::neko_decor_boxes,
             #[cfg(target_os = "macos")]
-            commands::neko_wall_lift,
+            commands::yard::neko_wall_lift,
             #[cfg(target_os = "macos")]
-            commands::neko_screen_held,
+            commands::yard::neko_screen_held,
             #[cfg(target_os = "macos")]
-            commands::neko_screen_cat,
+            commands::yard::neko_screen_cat,
             #[cfg(target_os = "macos")]
-            commands::neko_screen_perches,
+            commands::yard::neko_screen_perches,
             #[cfg(target_os = "macos")]
-            commands::neko_screen_perch_debug,
+            commands::yard::neko_screen_perch_debug,
             #[cfg(desktop)]
-            commands::mcp_stdio_start,
+            commands::mcp_stdio::mcp_stdio_start,
             #[cfg(desktop)]
-            commands::mcp_stdio_rpc,
+            commands::mcp_stdio::mcp_stdio_rpc,
             #[cfg(desktop)]
-            commands::mcp_stdio_stop,
+            commands::mcp_stdio::mcp_stdio_stop,
             #[cfg(desktop)]
-            commands::mcp_stdio_is_running,
+            commands::mcp_stdio::mcp_stdio_is_running,
             #[cfg(desktop)]
-            commands::llama_scan_models,
+            commands::llama_server::llama_scan_models,
             #[cfg(desktop)]
-            commands::llama_start,
+            commands::llama_server::llama_start,
             #[cfg(desktop)]
-            commands::llama_stop,
+            commands::llama_server::llama_stop,
             #[cfg(desktop)]
-            commands::llama_adopt,
+            commands::llama_server::llama_adopt,
             #[cfg(desktop)]
-            commands::llama_is_running,
+            commands::llama_server::llama_is_running,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
