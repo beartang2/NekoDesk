@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, Eye, Feather, Palette, Sparkles, Waves, type LucideIcon } from "lucide-react";
+import { Check, Eye, Feather, Palette, Shirt, Sparkles, Waves, type LucideIcon } from "lucide-react";
 import { createNeko, type NekoAppearance, type NekoController, type NekoPattern, type NekoPose } from "./engine/neko-engine";
 import { useNekoStore } from "./nekoStore";
 import { CatGlyph, EyeGlyph, FurGlyph, PatternGlyph, PoseGlyph } from "./NekoGlyph";
 import { coatSwatch, summarizeAppearance } from "./summarize";
+import { useNekoGifts } from "./gifts";
+import { useWorn } from "./wear";
+import { WEAR_SLOTS } from "./wearSlots";
+import { Wardrobe } from "./Wardrobe";
 import "./NekoCustomizeModal.css";
 
 /**
@@ -38,13 +42,14 @@ const POSES: Opt<NekoPose>[] = [{ key: "stand", name: "서기" }, { key: "sit", 
 
 const isDarkNow = () => !document.documentElement.classList.contains("light");
 
-/** 한 번에 다 고르지 않고 단계별로: 색 → 무늬 → 눈 → 몸 → 털·귀·꼬리 → 말랑함·확인 */
+/** 한 번에 다 고르지 않고 단계별로: 색 → 무늬 → 눈 → 몸 → 털·귀·꼬리 → 옷장 → 말랑함·확인 */
 const STEPS = [
   { key: "coat", icon: Palette, title: "털 색", desc: "기본 색을 고르거나 '직접 고르기'로 RGB 색을 골라요. 줄무늬·포인트 색은 고른 색에서 알아서 만들어요." },
   { key: "pattern", icon: Waves, title: "무늬", desc: "겹쳐서 골라도 돼요(줄무늬 + 흰 반점 = 고등어 턱시도). 모양이 마음에 들 때까지 다시 뽑아요." },
   { key: "eye", icon: Eye, title: "눈 색", desc: "눈 색을 골라요." },
   { key: "body", icon: null, title: "체형·다리", desc: "몸통 크기와 다리 길이를 골라요. 미리보기 자세를 바꿔 앉은 모습도 봐요." },
   { key: "fur", icon: Feather, title: "털·귀·꼬리", desc: "털 길이, 귀 모양, 꼬리를 골라요." },
+  { key: "wear", icon: Shirt, title: "옷장", desc: "네코가 산책에서 물어 온 입을 것이에요. 누르면 입고, 입은 것을 다시 누르면 벗어요. 자리마다 하나만 입어요." },
   { key: "finish", icon: Sparkles, title: "말랑함·확인", desc: "말랑할수록 몸이 크게·오래 출렁이고 배가 살짝 처져요. 값을 바꾸거나 '콕 눌러 보기'를 누르면 미리보기가 눌렸다 출렁여요." },
 ] as const satisfies readonly { key: string; icon: LucideIcon | null; title: string; desc: string }[];
 
@@ -106,6 +111,10 @@ export function NekoCustomize({ onClose }: { onClose: () => void }) {
     return () => { unsub(); c.destroy(); };
   }, []);
   useEffect(() => { preview?.setPose(pose); }, [preview, pose]);
+  // 입은 것: 미리보기 고양이도 앱의 네코처럼 입는다(자리마다 하나 — neko/wear.ts). 이 창의 선물함을 읽어 둔다(창마다 스토어가 따로다)
+  const worn = useWorn();
+  useEffect(() => { void useNekoGifts.getState().load(); }, []);
+  useEffect(() => { preview?.setWear(Object.fromEntries(WEAR_SLOTS.map((s) => [s, worn[s]?.shape ?? null]))); }, [preview, worn]);
   useEffect(() => { setHex(a.color); }, [a.color]);
 
 
@@ -235,6 +244,8 @@ export function NekoCustomize({ onClose }: { onClose: () => void }) {
                 <Field legend="꼬리"><Chips name="꼬리" opts={TAILS} value={a.tail} onPick={set("tail")} tile glyph={(k) => cat({ tail: k })} /></Field>
               </div>
             )}
+
+            {STEPS[step].key === "wear" && <Wardrobe />}
 
             {STEPS[step].key === "finish" && (
               <>

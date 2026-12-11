@@ -218,6 +218,9 @@
   border-radius: 12px;
 }
 .neko-cz__chip--tile .neko-cz__glyph { width: 44px; height: 36px; }
+/* 옷장의 입을 것 칸: 그림 위·이름 아래. 긴 이름은 칸 안에서 줄인다(칸이 옆으로 늘어나 넘치지 않게) */
+.neko-cz__chip--wear { max-width: 96px; }
+.neko-cz__chip--wear span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .neko-cz__chip--tile span { font-size: 12px; }
 .neko-cz__chip:not([aria-checked="true"]) .neko-cz__glyph { color: var(--text-secondary); }
 .neko-cz__chip:not([aria-checked="true"]):hover .neko-cz__glyph { color: var(--text-primary); }
