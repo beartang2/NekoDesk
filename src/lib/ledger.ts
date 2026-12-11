@@ -45,6 +45,19 @@ export interface LedgerMonth {
 
 export interface MonthSum { month: string; variable: number; fixed: number; income: number; saved: number; saved_total: number }
 
+/** 모인 돈(자산, docs/neko-ledger.md §13): 목돈(적은 잔고 + 그 뒤 적힌 수입·지출) + 투자(그날 이전 마지막으로 적은 금액) */
+export interface Assets {
+  total: number;
+  cash: number | null;
+  invest: number | null;
+  /** 목돈 기준(쓰는 잔고)을 적은 날 */
+  cash_day: string | null;
+  /** 투자 금액을 마지막으로 적은 날 */
+  invest_day: string | null;
+}
+
+export type AssetKind = "cash" | "invest";
+
 export interface LedgerYear {
   year: number;
   months: MonthSum[];
@@ -53,6 +66,10 @@ export interface LedgerYear {
   avg_spent: number;
   saved: number;
   by_category: CatSum[];
+  /** 그해 끝(올해면 오늘)의 모인 돈. 그때까지 자산을 안 적었으면 null */
+  assets: Assets | null;
+  /** 1~12월 끝(이번 달은 오늘)의 모인 돈. 처음 적은 달보다 앞·앞날의 달은 null */
+  asset_months: (number | null)[];
 }
 
 export interface LedgerCategory { id: string; kind: LedgerKind; name: string; count: number }
@@ -129,6 +146,10 @@ export const ledgerApi = {
   candidates: () => invoke<Candidate[]>("ledger_candidates"),
   dismiss: (key: string) => invoke<void>("ledger_dismiss", { key }),
   dismissed: () => invoke<string[]>("ledger_dismissed"),
+  /** 오늘의 모인 돈. 한 번도 안 적었으면 null */
+  assets: () => invoke<Assets | null>("ledger_assets"),
+  /** 목돈 잔고·투자 금액을 적는다(day 가 없으면 오늘). 적은 뒤 오늘의 모인 돈 */
+  assetSet: (kind: AssetKind, amount: number, day?: string) => invoke<Assets | null>("ledger_asset_set", { kind, amount, ...(day ? { day } : {}) }),
 };
 
 /** 원 금액 글(1,234원). 음수는 앞에 − */

@@ -13,12 +13,14 @@
  *  - 숨김·일시정지 때 멈춤, 프레임 제한(setMaxFps), 엔진 예외는 멈추고 "error" 이벤트
  * 설계: docs/neko-v26-integration.md
  */
-import { validateShape, shapeBounds, drawShape, edgeBlur, motionNow } from "./gift-shape.js";
+import { validateShape, shapeBounds, drawShape, edgeBlur, motionNow, DEFAULT_SHAPE } from "./gift-shape.js";
 import { MIX, mixable, mergePose } from "./activity-mix.js";
 import * as DD from "./decor-draw.js";
 import * as FA from "./furniture-art.js";
 import * as DR from "./dream-art.js";
 import { roomWindows } from "./room-window.js";
+import { WEAR_SLOTS, GARMENT_SLOTS, WEAR_FRAME, WEAR_TAIL_AT, wearBox } from "./wear-frame.js";
+import { composeGarment, cutOf } from "./wear-cut.js";
 import { COATS, EYES, INK, WHITE, coatOf, hex2rgb, mixc } from "./coat-colors.js";
 
 export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 strict
@@ -1421,8 +1423,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     // 몸통 두께가 되어 머리와 다리가 끊어져 보이지 않게 한다
     addCapsule(p, a, jigged(CORE[0], CORE[1], CORE_PROBE), 12 * S * cat.bd.neck);
   }
-  function addBody(p) {
+  /** grow > 0 이면 외곽을 바깥으로 그만큼 부풀린 경로(옷이 몸보다 살짝 크게 덮인다) */
+  function addBody(p, grow = 0) {
     let pts = bodyWorld();
+    if (grow) { const s = Math.sign(cat.turn.x) || 1, src = pts; pts = src.map((q, i) => { const o = outward(src, i, s); return [q[0] + o[2] * grow, q[1] + o[3] * grow]; }); }
     if (ccw(pts)) pts = pts.slice().reverse();
     const n = pts.length;
     p.moveTo((pts[n - 1][0] + pts[0][0]) / 2, (pts[n - 1][1] + pts[0][1]) / 2);
@@ -1612,9 +1616,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
    * 중모: 외곽 바로 바깥에 작은 둥근 털뭉치를 촘촘히 붙여 보송한 가장자리를 만들고,
    * 두 점마다 끝이 둥근 털 한 가닥을 뒤로 빗긴 듯 얹는다. 몸이 출렁인 쪽 반대로 살짝 눕는다.
    */
-  function furTufts(p, pts, lenBase, jig) {
+  function furTufts(p, pts, lenBase, jig, skip = null) {
     const n = pts.length, s = Math.sign(cat.turn.x) || 1;
     for (let i = 0; i < n; i++) {
+      if (skip && skip[i]) continue; // 옷이 덮은 자리: 털이 옷 밖으로 삐져나오지 않는다
       const [tx, ty, nx, ny] = outward(pts, i, s), q = pts[i];
       const L = lenBase * (0.6 + 0.6 * hash(i)) * S;
       const r = L * 0.55, cx = q[0] + nx * L * 0.18, cy = q[1] + ny * L * 0.18;
@@ -1663,7 +1668,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   /** 털 경로(중모 털뭉치·장모 갈기): 몸·머리. 그리기(composeCat)와 이젤 자리 재기(furReach)가 같이 쓴다 */
   function addBodyFur(p) {
-    if (cat.fur === "medium") furTufts(p, bodyWorld(), 5.4, cat.jig);
+    if (cat.fur === "medium") furTufts(p, bodyWorld(), 5.4, cat.jig, wornFur);
     if (cat.fur === "long") longFurBody(p);
   }
   function addHeadFur(p) {
@@ -1711,6 +1716,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const back = -c.face; // 꼬리 쪽
     const vol = p, locks = p;
     for (let i = 0; i < n; i++) {
+      if (wornFur && wornFur[i]) continue; // 옷이 덮은 자리: 털 다발이 옷 밖으로 삐져나오지 않는다(사용자: 고슴도치처럼 보였다)
       const [lx, ly] = BODY_PTS[i];
       const chest = sstep(24, 40, lx) * sstep(-26, -8, ly);
       const belly = sstep(14, 28, ly);
@@ -1742,6 +1748,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     for (let i = 1; i < n - 1; i += 2) {
       const t = i / (n - 1);
       if (t > 0.72) break;
+      if (wornLegs && wornLegs[L.idx] && t <= wornLegs[L.idx].reach + 0.06) continue; // 소매·바짓가랑이가 덮은 데는 다리 털도 안 나온다
       const [x, y, r] = sm[i], a = sm[i - 1], b = sm[i + 1];
       let tx = b[0] - a[0], ty = b[1] - a[1];
       const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
@@ -2196,12 +2203,27 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       stamp(g, items, legs[li]);
     });
   }
+  /** 소매·바짓가랑이: 다리 뿌리에서 reach 까지를 옷 색으로 덮고 끝동은 조금 어둡게. 다리 실루엣으로 오려 낸 안에서 부른다 */
+  function paintSleeves(g, far) {
+    if (!wornLegs) return;
+    const c = cat, legK = c.fur === "long" ? 2.3 : 1;
+    c.legs.forEach((L, li) => {
+      const sl = wornLegs[li];
+      if (L.far !== far || !sl) return;
+      const sm = legSamples(L), end = Math.max(1, Math.round((sm.length - 1) * sl.reach)), cuff = Math.max(0, end - 2);
+      const dots = (i0, i1, col) => { g.fillStyle = col; g.beginPath(); for (let i = i0; i <= i1; i++) { const [x, y, r] = sm[i], q = r * legK + 3 * S; g.moveTo(x + q, y); g.arc(x, y, q, 0, TAU); } g.fill(); };
+      dots(cuff, end, sl.cuff); // 끝동을 먼저, 그 위에 소매를 덮어 끝의 띠만 남긴다
+      if (cuff > 0) dots(0, cuff - 1, sl.col);
+    });
+  }
   /**
    * 고양이 합성: 부위마다 실루엣 경로를 만들고, 본 화면에 그 경로로 오려 내(clip) 무늬를 칠한다.
    * 중간 캔버스를 거치지 않아 가볍고, 가장자리 안티에일리어싱도 한 번만 일어난다.
    */
   function composeCat() {
     const c = cat, tex = c.coatTex;
+    // 입은 것(자리마다 미리 그린 그림). 경로를 만들기 전에 챙긴다 — 옷이 덮은 곳의 털 다발을 경로에서 뺀다(wornFur·wornLegs)
+    const wt = wearTex();
     const tail = tailPath(), farLegs = legsPath(true), nearLegs = legsPath(false);
     const body = new Path2D();
     addBody(body);
@@ -2232,22 +2254,41 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const clipped = (path, paint) => { ctx.save(); ctx.clip(path); paint(ctx); ctx.restore(); };
     const tailK = c.fur === "long" ? 2.4 : 1.2, nT = tail.ts.length;
     // 꼬리·다리: 뿌리→끝 색 띠를 찍는다(찍는 동그라미가 실루엣보다 커서 빈틈이 없다)
-    const paintTail = () => clipped(tail.path, (g) => stamp(g, tail.ts.map(([x, y, r], i) => [x, y, r * tailK + 3 * S, i / (nT - 1)]), tex.tail));
+    // 꼬리 것은 꼬리 바로 위에, 옷은 몸통 실루엣에 맞춰, 목 것은 머리 밑에, 머리 것은 머리 위에
+    const paintTail = () => {
+      clipped(tail.path, (g) => stamp(g, tail.ts.map(([x, y, r], i) => [x, y, r * tailK + 3 * S, i / (nT - 1)]), tex.tail));
+      if (wt && wt.tail && nT > 2) drawTex(ctx, wt.tail, tailWearMatrix(tail.ts));
+    };
     if (!c.tailFront) paintTail();
     // 식빵·누워 자기(발을 접어 넣음)와 장모(몸 털이 다리 윗부분을 덮음)일 땐 가까운 다리도 몸 아래에 칠한다.
     // 위에 칠하면 줄무늬·양말이 몸 위로 다리 모양 그대로 도드라져 어색하다
     const legsUnder = c.fur === "long" || c.loaf.x > 0.5 || c.lie.x > 0.5;
-    clipped(farLegs, (g) => paintLegs(g, true));
-    if (legsUnder) clipped(nearLegs, (g) => paintLegs(g, false));
+    clipped(farLegs, (g) => { paintLegs(g, true); paintSleeves(g, true); });
+    if (legsUnder) clipped(nearLegs, (g) => { paintLegs(g, false); paintSleeves(g, false); });
     // 몸통·머리: 로컬 좌표에 그려 둔 무늬를 뼈대 변환 그대로 입힌다.
     // 정면으로 돌아 옆폭이 거의 0이 되는 순간엔 무늬 그림도 가로로 납작해져서, 실제 크기로 그리는 목·몸통 심·털을
     // 다 덮지 못한다(그 자리가 비어 머리와 몸이 끊겨 보였다). 그때만 바탕색을 먼저 깐다.
     const flat = Math.abs(c.turn.x) < 0.3;
     const base = (g) => { if (flat) { g.fillStyle = tex.base; g.fillRect(0, 0, W, H); } };
-    clipped(body, (g) => { base(g); drawTex(g, tex.body, bodyMatrix()); });
-    if (!legsUnder) clipped(nearLegs, (g) => paintLegs(g, false));
+    const bm = bodyMatrix();
+    clipped(body, (g) => { base(g); drawTex(g, tex.body, bm); });
+    // 옷(아랫옷 → 윗옷 — 윗옷 밑단이 바지 위로 온다): 몸통 외곽(출렁이는 실루엣)을 살짝 부풀린 경로로 오려 내고 몸통 무늬와 같은 변환으로
+    // 찍는다 — 몸이 휘고 눌리고 늘어나도 옷은 몸에 맞게 따라가고, 몸보다 조금 크게 덮여 칠한 것이 아니라 입은 것으로 보인다.
+    // 옷이 덮은 곳의 털 다발은 위에서 경로에 넣지 않았다(wornFur)
+    const garments = wt ? [wt.bottom, wt.top].filter(Boolean) : [];
+    if (garments.length) { const torso = new Path2D(); addBody(torso, 1.6 * S); clipped(torso, (g) => { for (const t of garments) drawTex(g, t, bm); }); }
+    if (!legsUnder) clipped(nearLegs, (g) => { paintLegs(g, false); paintSleeves(g, false); });
     if (c.tailFront) paintTail(); // 앉아서 앞으로 감은 꼬리
-    clipped(head, (g) => { base(g); drawTex(g, tex.head, headMatrix()); });
+    // 몸 밖으로 늘어지는 자락(자켓 밑단·망토 자락·치마): 오려 내지 않고 다리 위에. 엎드리면 바닥 밑으로 내려가지 않게 바닥에서 자른다
+    if (garments.some((t) => t.over)) {
+      ctx.save(); ctx.beginPath(); ctx.rect(RX, RY, RW, Math.max(0, floorY + 1.5 * S - RY)); ctx.clip();
+      for (const t of garments) if (t.over) drawTex(ctx, t.over, bm);
+      ctx.restore();
+    }
+    if (wt && wt.neck) drawTex(ctx, wt.neck, bm); // 목: 몸통을 따라가고, 바로 다음에 칠하는 머리(턱)가 위쪽을 가린다
+    const hm = headMatrix();
+    clipped(head, (g) => { base(g); drawTex(g, tex.head, hm); });
+    if (wt && wt.head) drawTex(ctx, wt.head, hm); // 머리 위: 머리·귀보다 앞. 눈·코보다 위쪽이라 얼굴은 안 가린다
   }
 
   /* ================= 활동 엔진 =================
@@ -2551,6 +2592,89 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     return b.h < b.w * 0.5 ? "sit_on" : Math.abs(b.w - b.h) < b.w * 0.2 ? "roll" : "bat";
   }
   let decor = [];          // { id, surface, u, v, shape, t0, box }
+  /* ----- 입은 것(옷·소품, docs/neko-wear-look.md): 자리(wear-frame.js WEAR_SLOTS)마다 하나 ----- */
+  const worn = {};         // 자리 → 검사 거친 도형
+  const wornCut = {};      // 옷 자리(윗옷·아랫옷) → 옷 본(wear-cut.js)
+  /**
+   * 입은 것을 통째로 바꾼다: { 자리: 도형 | { shape, cut } | null }. 없는 자리·null 은 벗은 것이다. 도형은 선물과 같은 꼴(gift-shape)이고
+   * 여기서 다시 검사한다 — 쓸 만한 도형이 없으면 그 자리는 안 입은 것으로 친다(기본 조약돌을 입히지 않는다).
+   * 옷 자리(윗옷·아랫옷)는 본(cut)을 같이 받는다: 없거나 모르는 본이면 그 자리의 기본 본(윗옷 자리 = 윗옷, 아랫옷 자리 = 바지).
+   * 전신 옷·치마 달린 옷은 윗옷 자리 하나로 온다(아랫도리까지 본이 덮는다). 옛 키 body 는 윗옷 자리의 전신 옷으로 받는다
+   */
+  function setWear(w) {
+    const own = (k) => (w && Object.hasOwn(w, k) ? w[k] : null);
+    for (const slot of WEAR_SLOTS) {
+      let raw = own(slot), cut;
+      if (slot === "top" && !raw && own("body")) { raw = own("body"); cut = "full"; }
+      if (raw && typeof raw === "object" && raw.shape && !Array.isArray(raw.parts)) { cut = cut || raw.cut; raw = raw.shape; }
+      const shape = raw ? validateShape(raw) : null;
+      if (shape && shape !== DEFAULT_SHAPE) { worn[slot] = shape; if (GARMENT_SLOTS.includes(slot)) wornCut[slot] = cutOf(cut, slot); }
+      else { delete worn[slot]; delete wornCut[slot]; }
+    }
+    wornStale = true;
+    kick();
+  }
+  /* 입은 것은 자리마다 한 장씩 미리 그려 둔다(그 부위 로컬 좌표의 그림 — 털 무늬 coatTex 와 같은 꼴). 매 프레임에는 그 그림을
+     부위의 변환 그대로 옮겨 찍기만 한다(drawImage 한 번씩) — 도형을 다시 그리지 않고 흐림(shadowBlur)도 다시 계산하지 않는다.
+     입은 것·크기(S)·화면 배율(DPR)이 바뀌거나 iOS 가 그림을 버렸을 때만 다시 만든다. 움직임(mv)이 든 도형은 멈춘 모습으로 */
+  const wornTex = {};      // 자리 → { canvas, x0, y0, w, h }(로컬 상자). 옷 자리는 over(몸 밖 자락)·legs·covers 도
+  let wornStale = false, wornS = 0, wornD = 0;
+  let wornFur = null;      // 몸통 외곽 점마다: 옷이 덮어 털 다발을 숨기나(옷을 안 입었으면 null)
+  let wornLegs = null;     // 다리마다: 소매·바짓가랑이 { reach, col, cuff } 또는 null(옷을 안 입었으면 null)
+  /** 소품(머리·목·꼬리)의 몸 쪽 그늘: 몸에 닿는 쪽을 살짝 어둡게 해 붙어 보이게(사용자 결정 2026-12-11 — 부드러운 음영 덧입히기) */
+  function shadeProp(g, slot, b) {
+    const ink = (a) => `rgba(58, 44, 52, ${a})`;
+    let gr;
+    if (slot === "head") { gr = g.createLinearGradient(0, b.y0 + b.h, 0, b.y0 + b.h - 14); gr.addColorStop(0, ink(0.24)); gr.addColorStop(1, ink(0)); }       // 머리에 닿는 아래쪽
+    else if (slot === "neck") { gr = g.createLinearGradient(0, -6, 0, 8); gr.addColorStop(0, ink(0.26)); gr.addColorStop(1, ink(0)); }                    // 턱 밑
+    else { gr = g.createLinearGradient(-9, 0, 9, 0); gr.addColorStop(0, ink(0.16)); gr.addColorStop(0.5, ink(0)); gr.addColorStop(1, ink(0.16)); }      // 꼬리를 감싼 양옆
+    g.globalCompositeOperation = "source-atop";
+    g.fillStyle = gr; g.fillRect(b.x0, b.y0, b.w, b.h);
+    g.globalCompositeOperation = "source-over";
+  }
+  function buildWear() {
+    wornStale = false; wornS = S; wornD = DPR;
+    const R = clamp(S * DPR * 1.2, 1, 4); // 로컬 1 = 화면 S·DPR px(체형으로 조금 더 커진다)
+    const canvasOf = (w, h) => { const cv = document.createElement("canvas"); cv.width = w; cv.height = h; return cv; };
+    for (const slot of WEAR_SLOTS) {
+      const shape = worn[slot];
+      delete wornTex[slot];
+      if (!shape) continue;
+      if (GARMENT_SLOTS.includes(slot)) { // 옷: 본대로 구운 두 장(몸 위·몸 밖 자락)
+        const G = composeGarment(shape, wornCut[slot], R, canvasOf);
+        if (G) wornTex[slot] = { canvas: G.on, ...G.box, over: G.over && { canvas: G.over, ...G.box }, legs: G.legs, covers: G.covers };
+        continue;
+      }
+      const b = wearBox(slot), f = WEAR_FRAME[slot], cv = canvasOf(Math.ceil(b.w * R), Math.ceil(b.h * R));
+      const g = cv.getContext("2d");
+      if (!g) continue;
+      g.setTransform(R, 0, 0, R, -b.x0 * R, -b.y0 * R);
+      const bd = shapeBounds(shape);
+      drawShape(g, shape, f.ox, f.oy, f.u, edgeBlur(g, Math.max(bd.w, bd.h) * f.u));
+      shadeProp(g, slot, b);
+      wornTex[slot] = { canvas: cv, x0: b.x0, y0: b.y0, w: b.w, h: b.h };
+    }
+    // 옷이 덮는 곳: 외곽 점(조금 안쪽)마다 털 다발을 숨길지, 다리마다 소매·바짓가랑이(윗옷 것이 먼저)
+    const clothes = GARMENT_SLOTS.map((s) => wornTex[s]).filter(Boolean);
+    wornFur = clothes.length ? BODY_PTS.map(([x, y]) => clothes.some((t) => t.covers(x + (2 - x) * 0.08, y * 0.92))) : null;
+    wornLegs = clothes.length ? LEG_DEFS.map((_, i) => { for (const t of clothes) if (t.legs[i]) return t.legs[i]; return null; }) : null;
+  }
+  /** 이번 프레임에 쓸 입은 것 그림들(바뀐 것이 있으면 다시 만든다). 아무것도 안 입었으면 null — 그릴 일이 하나도 없다 */
+  function wearTex() {
+    if (wornStale || wornS !== S || wornD !== DPR) buildWear();
+    for (const slot of WEAR_SLOTS) if (wornTex[slot]) return wornTex;
+    return null;
+  }
+  /**
+   * 꼬리에 단 것의 변환: 꼬리 길(ts — 뿌리→끝, 고른 간격) 위 WEAR_TAIL_AT 자리가 원점, 칸의 위(-y)가 꼬리 끝 쪽.
+   * 바라보는 쪽에 따라 좌우를 뒤집어 한쪽으로 치우친 모양도 같이 뒤집힌다
+   */
+  function tailWearMatrix(ts) {
+    const n = ts.length, i = clamp(Math.round((n - 1) * WEAR_TAIL_AT), 1, n - 2), p = ts[i], a = ts[i - 1], b = ts[i + 1];
+    const tx = b[0] - a[0], ty = b[1] - a[1], l = Math.hypot(tx, ty) || 1, ux = tx / l, uy = ty / l; // 끝 쪽 단위 벡터 = 로컬 -y
+    const fx = cat.face < 0 ? -1 : 1;
+    return [-uy * S * fx, ux * S * fx, -ux * S, -uy * S, p[0], p[1]];
+  }
   let decorDrag = null;    // { id, pointerId, dx, dy, x, bottom, sx, sy, started?, hang?, hold? } 끄는 중(무대 px). hold = 터치 꾹 누르기 재는 중, started = 누른 자리(sx·sy)에서 HOLD_SLOP 넘게 움직였다(끌기 시작), hang = 걸기 링(DD.hangStep)
   let thrownId = null;     // 마지막으로 던진 물건(쫓아가기 chase 가 쫓는다)
   function setDecor(items) {
@@ -6329,6 +6453,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function revive(restored) {
     const lost = coatLost();
     if (lost) generateCoat();
+    if (lost || restored === true) wornStale = true; // 입은 것의 그림도 같이 버려졌을 수 있다
     if (AWAY) AWAY.drawn = false;
     resize();
     kick();
@@ -6497,6 +6622,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     get away() { return !!AWAY; },
     setDecor,
     get decorCount() { return decor.length; },
+    setWear,
+    /** 지금 입은 것(자리 → 도형). 안 입은 자리는 없다 */
+    get wear() { return { ...worn }; },
+    /** 입은 옷의 본(옷 자리 → 본) */
+    get wearCuts() { return { ...wornCut }; },
     hitDecor,
     get carrying() { return carrying.length > 0; },
     hitCarry,
@@ -6515,6 +6645,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     get fps() { return fpsNow(); },
     step: (n) => { for (let i = 0; i < n; i++) step(DT); },
     debug: { // 회귀 검사용(qa/neko)
+      /** 옷이 덮어 숨긴 털(몸통 외곽 점마다)과 다리마다의 소매·바짓가랑이 — 이번 그림 기준 */
+      wearCover: () => { wearTex(); return { fur: wornFur && [...wornFur], legs: wornLegs && [...wornLegs] }; },
       bodyWorld, legSamples, tailSamples, L2W, H2W, furReach, pawFor, hipWorld,
       /** px 로 굳은 것들의 지금 자리: 물건(움직이는 중이면 moving)·낚싯대 줄·마우스 */
       loose: () => ({ decor: decor.map((d) => { const L = decorLayout(d); return { id: d.id, x: L.x, bottom: L.bottom, vx: d.fall ? d.fall.vx : d.vx || 0, moving: !!d.px }; }), wand: wand && wand.pts.map((p) => [p.x, p.y]), mouse: [mouse.x, mouse.y] }),

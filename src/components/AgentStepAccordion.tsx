@@ -34,6 +34,7 @@ import {
 import type { AgentStep, ToolName } from "../agent/types";
 import { INTERNAL_TOOLS } from "../agent/agent-context";
 import { openLedger } from "./Ledger";
+import { IS_PHONE } from "../lib/platform";
 import "./AgentStepAccordion.css";
 
 // ── Tool presentation ─────────────────────────────────────────────────────────
@@ -66,6 +67,7 @@ const TOOL_META: Record<Exclude<ToolName, "neko.self" | "neko.act" | "neko.look"
   "ledger.delete": { label: "가계부 지우기", icon: Wallet },
   "ledger.category": { label: "가계부 분류", icon: Wallet },
   "ledger.recurring": { label: "고정 지출·수입", icon: Wallet },
+  "ledger.asset": { label: "가계부 자산", icon: Wallet },
   "code.exec": { label: "코드 실행", icon: Terminal },
   "doc.make": { label: "문서 만들기", icon: FileText },
   "program.add": { label: "실험에 넣기", icon: FlaskConical },
@@ -132,36 +134,47 @@ function formatValue(value: unknown): string {
 
 // ── 상태 표시 ─────────────────────────────────────────────────────────────────
 // reactbits 의 CallChip 에서 가져온 방식: 상태가 바뀌면 글리프가 위로 굴러 나가고
-// 다음 글리프가 흐릿하게 올라온다. 셋을 겹쳐 두고 둘만 움직인다.
+// 다음 글리프가 흐릿하게 올라온다. 평소엔 지금 글리프 하나만 그린다 — 예전엔 셋을 늘 겹쳐 두어 끝난 줄마다 숨은 회전(무한
+// 애니메이션)·흐림 글리프가 남아 폰 메모리를 먹었다(docs/neko-perf.md §5.5). 바뀌는 순간에만 나가는 것을 ROLL_MS 동안 같이 둔다.
 
 type Glyph = "spin" | "check" | "cross";
+
+const ROLL_MS = 260;
 
 function glyphOf(status: AgentStep["status"]): Glyph {
   return status === "done" ? "check" : status === "error" ? "cross" : "spin";
 }
 
-function StatusMark({ status }: { status: AgentStep["status"] }) {
-  const roll = useRef<{ cur: Glyph; prev: Glyph | null }>({ cur: glyphOf(status), prev: null });
-  const next = glyphOf(status);
-  if (next !== roll.current.cur) roll.current = { cur: next, prev: roll.current.cur };
+const GLYPH: Record<Glyph, { cls: string; body: () => React.ReactNode }> = {
+  spin: { cls: "step-glyph", body: () => <span className="step-spinner" /> },
+  check: { cls: "step-glyph step-glyph--done", body: () => <Check size={13} strokeWidth={2.5} /> },
+  cross: { cls: "step-glyph step-glyph--error", body: () => <X size={13} strokeWidth={2.5} /> },
+};
 
-  // 지금 글리프는 들어오고, 직전 것만 나간다. 나머지는 자리만 지킨다.
-  const state = (g: Glyph) =>
-    g === roll.current.cur ? "in" : g === roll.current.prev ? "out" : undefined;
+function StatusMark({ status }: { status: AgentStep["status"] }) {
+  const cur = glyphOf(status);
+  // 직전 글리프(굴러 나가는 중). 처음 그릴 땐 없다 — 지난 대화의 끝난 줄은 굴리지 않는다
+  const roll = useRef<{ cur: Glyph; prev: Glyph | null }>({ cur, prev: null });
+  if (cur !== roll.current.cur) roll.current = { cur, prev: roll.current.cur };
+  const prev = roll.current.prev;
+  const [, settle] = useState(0);
+  useEffect(() => {
+    if (!prev) return;
+    const t = setTimeout(() => { roll.current.prev = null; settle((n) => n + 1); }, ROLL_MS);
+    return () => clearTimeout(t);
+  }, [cur, prev]);
 
   const label = status === "running" ? "실행 중" : status === "done" ? "완료" : "실패";
+  const glyph = (g: Glyph, state: "in" | "out") => (
+    <span key={g} className={GLYPH[g].cls} data-state={state} data-roll={(state === "in" && prev) || undefined}>
+      {GLYPH[g].body()}
+    </span>
+  );
 
   return (
     <span className="step-slot" role="img" aria-label={label}>
-      <span className="step-glyph" data-state={state("spin")}>
-        <span className="step-spinner" />
-      </span>
-      <span className="step-glyph step-glyph--done" data-state={state("check")}>
-        <Check size={13} strokeWidth={2.5} />
-      </span>
-      <span className="step-glyph step-glyph--error" data-state={state("cross")}>
-        <X size={13} strokeWidth={2.5} />
-      </span>
+      {prev && glyph(prev, "out")}
+      {glyph(cur, "in")}
     </span>
   );
 }
@@ -222,8 +235,18 @@ interface StepProps {
   showThought: boolean;
 }
 
+/** 접는 모습(.step-body 의 grid-template-rows, --dur-sheet 280ms)이 끝난 뒤에 몸통을 뺀다 */
+const CLOSE_MS = 320;
+
 function AgentStepItem({ step, isOpen, onToggle, showThought }: StepProps) {
   const rowRef = useRef<HTMLButtonElement>(null);
+  // 펼친 몸통(파라미터·결과 전문)은 펼칠 때만 DOM 에 둔다. 펼친 프레임에 넣고 그대로 펼치고, 접을 때는 다 접힌 뒤 뺀다
+  const [bodyShown, setBodyShown] = useState(isOpen);
+  useEffect(() => {
+    if (isOpen) return setBodyShown(true);
+    const t = setTimeout(() => setBodyShown(false), CLOSE_MS);
+    return () => clearTimeout(t);
+  }, [isOpen]);
   const fillRef = useRef<HTMLSpanElement>(null);
   const elapsed = useElapsed(step.status);
 
@@ -301,6 +324,7 @@ function AgentStepItem({ step, isOpen, onToggle, showThought }: StepProps) {
 
       <div className={`step-body ${isOpen ? "step-body--open" : ""}`}>
         <div className="step-body__inner">
+          {(isOpen || bodyShown) && (<>
           {paramEntries.length > 0 && (
             <dl className="step-params">
               {paramEntries.map(([key, value]) => (
@@ -320,6 +344,7 @@ function AgentStepItem({ step, isOpen, onToggle, showThought }: StepProps) {
           {step.status === "done" && step.tool.startsWith("ledger.") && (
             <button type="button" className="step-link" onClick={openLedger}>가계부 열기</button>
           )}
+          </>)}
         </div>
       </div>
     </div>
@@ -335,6 +360,9 @@ interface AgentStepAccordionProps {
 
 export function AgentStepAccordion({ steps: all, isRunning }: AgentStepAccordionProps) {
   const [openIds, setOpenIds] = useState<Set<number>>(new Set());
+  // 폰: 지난 답(그릴 때 답하는 중이 아니던 답)의 기록은 머리줄만 — 눌러야 줄을 그린다(폰 메모리, docs/neko-perf.md §5.5).
+  // 답하는 중에 그린 기록은 끝난 뒤에도 그대로 둔다(보던 줄이 접히지 않게). 맥은 늘 펼친 그대로
+  const [folded, setFolded] = useState(() => IS_PHONE && !isRunning);
   // 네코 안에서만 쓰는 도구는 저장·대화 기록엔 있어도 화면엔 안 보인다(agent-context INTERNAL_TOOLS)
   const steps = all.filter((s) => !INTERNAL_TOOLS.has(s.tool));
 
@@ -356,13 +384,25 @@ export function AgentStepAccordion({ steps: all, isRunning }: AgentStepAccordion
   }
 
   const title = isRunning ? "도구 사용 중" : `도구 ${steps.length}개 사용`;
+  const failedNote = failed > 0 && <span className="step-accordion__failed"> · 실패 {failed}</span>;
+
+  if (folded && !isRunning) {
+    return (
+      <div className="step-accordion">
+        <button type="button" className="step-accordion__head step-accordion__head--fold" onClick={() => setFolded(false)} aria-expanded={false}>
+          <span className="step-accordion__title">{title}{failedNote}</span>
+          <ChevronRight className="step-accordion__fold" size={13} strokeWidth={2} />
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="step-accordion">
       <div className="step-accordion__head">
         <span className="step-accordion__title">
           {title}
-          {failed > 0 && <span className="step-accordion__failed"> · 실패 {failed}</span>}
+          {failedNote}
         </span>
         {steps.length > 1 && (
           <button className="step-accordion__toggle-all" onClick={toggleAll}>

@@ -465,8 +465,8 @@ function Sidebar({
 
 // ── Chat messages ─────────────────────────────────────────────────────────────
 
-/** 처음에 그리는 말풍선 수, 그리고 위로 올릴 때마다 더 붙이는 수. */
-const MESSAGE_PAGE = 60;
+/** 처음에 그리는 말풍선 수, 그리고 위로 올릴 때마다 더 붙이는 수. 폰은 30(메모리 — docs/neko-perf.md §5.5) */
+const MESSAGE_PAGE = IS_PHONE ? 30 : 60;
 
 /** 표: 넓으면 옆으로 민다(App.css). 휠·트랙패드는 표 위에서도 세로는 대화 목록으로(lib/tableWheel — 맥 WebKit 이 손짓을 표에 묶었다) */
 function MdTable({ children }: { children?: React.ReactNode }) {
@@ -642,7 +642,7 @@ const MessageItem = React.memo(function MessageItem({
  */
 const keptScroll = new Map<string, { top: number; from: number }>();
 
-function ChatMessages({
+export function ChatMessages({
   messages,
   isRunning,
   onPickSuggestion,
@@ -1760,6 +1760,16 @@ export default function App() {
     });
     return () => { un.then((f) => f()); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // ── 폰 메모리 경고(lib.rs ios_memory_warning) ──────────────────────────────
+  // 지금 보는 대화와 답을 쓰는 중인 대화만 남기고 다른 대화의 메시지를 메모리에서 뺀다(사용자 결정 2026-12-10, docs/neko-perf.md §5.5).
+  // 원본은 DB 라 다시 열면 지금처럼 읽는다. 다른 기기에서 온 메시지도 DB 에 먼저 들어온다(위 SYNC_CHANGED)
+  useEffect(() => {
+    const un = listen("memory-warning", () => {
+      for (const id of useMessageStore.getState().shed(useSessionStore.getState().activeId)) loadedSessionsRef.current.delete(id);
+    });
+    return () => { un.then((f) => f()); };
   }, []);
 
   // ── Load messages for active session on mount & on session switch ─────────

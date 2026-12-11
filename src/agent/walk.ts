@@ -14,6 +14,9 @@ import { validateShape, type GiftShape } from "../neko/engine/gift-shape";
 import { programGifts, PROGRAM_MAX, useNekoGifts, type GiftProgram } from "../neko/gifts";
 import { drawGift, type DrawnGift } from "./gift-draw";
 import { drawFurniture, type DrawnFurniture } from "./furniture-draw";
+import { drawWear } from "./wear-draw";
+import { WEAR_LABEL, WEAR_SLOTS, isWearSlot, type WearCut, type WearSlot } from "../neko/wearSlots";
+import { putOn, slotsOf, wearItems, wornBySlot } from "../neko/wear";
 import { heartLines, heartNow, loadHeart } from "./neko-heart";
 import { ACT_LABEL, chooseAmong, chooseStudyTopic, chooseWalkTopic, currentLean, noteWonder, takeTopicAsk, touchMemories } from "./neko-mind";
 import { useNekoFurniture } from "../neko/furniture";
@@ -22,7 +25,7 @@ import { IS_PHONE } from "../lib/platform";
 import { isClaudeActive } from "../stores/settingsStore";
 
 /** 산책에서 가져올 수 있는 선물 종류. 날씨 쪽지는 뺐다(사용자 2026-12-10) — 옛 선물 기록에 "weather" 가 남아 있을 수 있다 */
-export type GiftKind = "trinket" | "place" | "link" | "memory" | "drawing" | "game" | "furniture" | "program";
+export type GiftKind = "trinket" | "place" | "link" | "memory" | "drawing" | "game" | "furniture" | "program" | "wear";
 
 export interface WalkGift {
   kind: GiftKind;
@@ -39,6 +42,8 @@ export interface WalkGift {
   play?: string;
   /** 실제 물건 크기(small·medium·large). 없으면 medium */
   size?: string;
+  /** wear — 입을 것의 자리·옷 본과 가져와서 바로 입었나(docs/neko-wear.md) */
+  wear?: { slot: WearSlot; now: boolean; cut?: WearCut };
 }
 
 export interface WalkReport {
@@ -102,6 +107,8 @@ const GIFTS: Record<GiftKind, { label: string; hint: string }> = {
   furniture: { label: "가구", hint: "산책하다 본 가구(고양이가 올라가거나 들어가 놀 만한 것). 선물 이름은 그 가구 이름. 이번엔 못 봤으면 선물 이름을 비워(그럼 대신 주운 것을 가져가)" },
   // 만든 프로그램(docs/neko-program-gift.md): 맥에서만, 고르면 공부 산책이 된다. 선물함 '실험' 탭에 들어간다
   program: { label: "만든 프로그램", hint: "알고리즘·기술 하나를 논문·원자료로 공부해서 만든 작은 프로그램. 선물 이름은 그 프로그램 이름" },
+  // 입을 것(docs/neko-wear.md, 사용자 2026-12-11): 선물함에 들고 옷장에서 입는다. 자리와 바로 입을지는 보고에서 네코가 정한다
+  wear: { label: "입을 것", hint: `산책하다 찾은, 네가 입을 것(${WEAR_SLOTS.map((k) => WEAR_LABEL[k]).join("·")} 중 한 자리). 선물 이름은 그 이름` },
 };
 
 /**
@@ -177,10 +184,10 @@ export async function choosePocket(places: MapPlace[], made: string[]): Promise<
 }
 
 /** 네코가 고른 선물이 안 되는가(그럼 주운 것을 대신 — POCKET) */
-export function needsPocket(g: Pick<Gathered, "kind" | "program" | "report" | "repeated" | "file">): boolean {
+export function needsPocket(g: Pick<Gathered, "kind" | "program" | "report" | "repeated" | "file" | "dressed">): boolean {
   if (g.kind === "program") return !g.program; // 확인을 통과한 프로그램은 보고가 없어도 선물이다
   if (!g.report) return true;
-  return (g.kind === "furniture" && !g.report.gift_title) || !!g.repeated || (g.kind === "drawing" && !g.file);
+  return (g.kind === "furniture" && !g.report.gift_title) || !!g.repeated || (g.kind === "drawing" && !g.file) || (g.kind === "wear" && !g.dressed);
 }
 
 /** 산책 조사는 바깥 세상만 본다 — 사용자 파일·프로세스를 읽을 일이 없다. */
@@ -253,13 +260,20 @@ const REPORT_TOOL = {
 } as OpenAiToolSchema;
 
 /**
- * 산책 보고 툴. 대화에 일지를 안 붙이게 되면(WALK_LOG_GATE.chatless) 돌아와서 말풍선으로 건넬 한 마디 칸을 더한다 — 꺼져 있으면 지금 그대로
+ * 산책 보고 툴. 대화에 일지를 안 붙이게 되면(WALK_LOG_GATE.chatless) 돌아와서 말풍선으로 건넬 한 마디 칸을 더한다 — 꺼져 있으면 지금 그대로.
+ * 입을 것을 가져올 때만 자리와 바로 입을지 칸을 더한다(다른 선물엔 안 보인다)
  */
-function reportTool(): OpenAiToolSchema {
-  if (!WALK_LOG_GATE.chatless) return REPORT_TOOL;
-  const fn = (REPORT_TOOL as unknown as { function: { parameters: { properties: Record<string, unknown> } } }).function;
-  const back = { type: "string", description: "돌아와서 사용자에게 먼저 건넬 짧은 한 마디. 네 말투로, 한 문장" };
-  return { ...REPORT_TOOL, function: { ...fn, parameters: { ...fn.parameters, properties: { ...fn.parameters.properties, back } } } } as unknown as OpenAiToolSchema;
+export function reportTool(kind?: GiftKind): OpenAiToolSchema {
+  const fn = (REPORT_TOOL as unknown as { function: { parameters: { properties: Record<string, unknown>; required: string[] } } }).function;
+  const more: Record<string, unknown> = {};
+  if (WALK_LOG_GATE.chatless) more.back = { type: "string", description: "돌아와서 사용자에게 먼저 건넬 짧은 한 마디. 네 말투로, 한 문장" };
+  if (kind === "wear") {
+    more.wear_slot = { type: "string", enum: [...WEAR_SLOTS], description: `입을 자리(${WEAR_SLOTS.map((k) => `${k} ${WEAR_LABEL[k]}`).join(", ")})` };
+    more.wear_now = { type: "boolean", description: "가져와서 바로 입을지" };
+  }
+  if (!Object.keys(more).length) return REPORT_TOOL;
+  const required = kind === "wear" ? [...fn.parameters.required, "wear_slot"] : fn.parameters.required;
+  return { ...REPORT_TOOL, function: { ...fn, parameters: { ...fn.parameters, properties: { ...fn.parameters.properties, ...more }, required } } } as unknown as OpenAiToolSchema;
 }
 
 interface Structured {
@@ -274,6 +288,9 @@ interface Structured {
   next_wonder: string;
   /** 돌아와서 말풍선으로 건넬 한 마디(스위치를 켰을 때만 받는다) */
   back: string;
+  /** 입을 것: 고른 자리(모르는 값이면 null)와 바로 입을지 */
+  wear_slot: WearSlot | null;
+  wear_now: boolean;
 }
 
 /** 산책하며 모은 것. abort 되면 그 순간의 이것으로 보고한다. */
@@ -299,6 +316,8 @@ interface Gathered {
   programTitle?: string;
   /** 공부 산책이 실패해 읽을거리로 줄 때 그 주소(읽어 온 첫 출처) */
   url?: string;
+  /** 다 그려진 입을 것(자리·모양·바로 입을지). 못 그렸으면 null — 대신 주운 것(needsPocket) */
+  dressed?: { slot: WearSlot; now: boolean; shape: import("../neko/engine/gift-shape").GiftShape; cut?: WearCut } | null;
   /** 주운 것·기념품 이름이 다시 골라도 예전 것과 겹쳤다 — 대신 주운 것(pocket)을 가져간다 */
   repeated?: boolean;
   /** 네코가 고른 선물이 안 돼 대신 가져가는 주운 것(POCKET 에서, 예전 것과 안 겹치게) */
@@ -387,6 +406,13 @@ export function startWalkBrain(ctx: WalkCtx): WalkBrain {
       if (g.kind === "program" && g.program) {
         try { useNekoGifts.getState().add({ id: g.id, title: gift.title, body: gift.body, shape: undefined, program: g.program }); } catch { /* 선물함이 안 돼도 보고는 한다 */ }
       }
+      // 입을 것은 선물함에(옷장에서 입는다). 바로 입기로 했으면 입힌다 — 그 자리의 다른 것은 벗는다(자리마다 하나)
+      if (g.kind === "wear" && g.dressed && g.id) {
+        try {
+          useNekoGifts.getState().add({ id: g.id, title: gift.title, body: gift.body, shape: g.dressed.shape, wear: { slot: g.dressed.slot, ...(g.dressed.cut ? { cut: g.dressed.cut } : {}) } });
+          if (g.dressed.now) putOn(g.id);
+        } catch { /* 선물함이 안 돼도 보고는 한다 */ }
+      }
       if (g.kind === "furniture" && g.report) {
         const found = new Date().toLocaleDateString("en-CA", { timeZone: timeZone() });
         void (g.furnishing ?? Promise.resolve(null)).catch(() => null).then((d) => {
@@ -439,6 +465,7 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
     drawing: imageGen.provider !== "off" && history?.drawnOn !== today,
     furniture: true,
     program: programReady(programs.length),
+    wear: true,
   };
   const kinds = (Object.keys(GIFTS) as GiftKind[]).filter((k) => available[k]);
   const log = (history?.log ?? []).filter((l) => l.kind in GIFTS).map((l) => `- ${l.day} ${GIFTS[l.kind].label}`).join("\n");
@@ -534,6 +561,18 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
     } else if (g.kind === "furniture") {
       // 가구도 실제로 지나온 곳들을 재료로(예시 가구 없이) — 재료가 비면 본 게 없으니 '없음'이라 쓰게 된다
       g.material = walked ? `본 곳(지나온 곳):\n${walked}` : "";
+    } else if (g.kind === "wear") {
+      // 입을 것: 지나온 곳, 지금 입은 것(자리마다), 갖고 있는 입을 것(겹치지 않게) — 무엇을 어느 자리에, 바로 입을지는 네코가
+      const all = useNekoGifts.getState().gifts, on = wornBySlot(all);
+      // 두 자리를 차지하는 옷은 한 번만(윗옷·아랫옷: 이름)
+      const wearing = [...new Set(WEAR_SLOTS.map((k) => on[k]).filter(Boolean))]
+        .map((x) => `${slotsOf(x).map((k) => WEAR_LABEL[k as WearSlot] ?? k).join("·")}: ${x.title}`).join(", ");
+      const have = wearItems(all).slice(0, 8).map((x) => x.title).filter(Boolean);
+      g.material = [
+        walked ? `지나온 곳:\n${walked}` : "",
+        `지금 입은 것: ${wearing || "없음"}`,
+        have.length ? `갖고 있는 입을 것(겹치지 않게): ${have.join(", ")}` : "",
+      ].filter(Boolean).join("\n");
     } else if (g.kind === "memory") {
       // 어느 기억을 꺼낼지도 네코가 고른다: 최근 것 몇 개를 다 준다
       const ms = userMems.slice(0, MEMORY_CHOICES);
@@ -543,7 +582,7 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
   } catch {
     g.kind = "trinket";
   }
-  if (objectGift() || g.kind === "furniture") g.id = g.kind === "furniture" ? `walk:${crypto.randomUUID().slice(0, 8)}` : crypto.randomUUID();
+  if (objectGift() || g.kind === "furniture" || g.kind === "wear") g.id = g.kind === "furniture" ? `walk:${crypto.randomUUID().slice(0, 8)}` : crypto.randomUUID();
   // 가져간 선물로 센다(최근 선물 — 다음 고르기의 재료, 그림의 하루 한 번). 가구는 실제로 봤다고 보고했을 때만
   const record = () => {
     settingsApi
@@ -581,7 +620,7 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
         ].filter(Boolean).join("\n\n"),
       },
     ],
-    { tools: [reportTool()] },
+    { tools: [reportTool(g.kind)] },
     undefined,
     signal
   ).catch(() => null);
@@ -590,7 +629,7 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
   // 주운 것·기념품 이름이 예전에 그린·가져온 것(선물함 전체 + 치운 것 기록)과 같거나 거의 같으면 겹친 이름을 재료로 붙여 보고를 한
   // 번 더 받는다(일지가 그 선물 얘기라 이름만 바꾸지 않는다). 또 겹치면 이번엔 선물 없이 일지만
   const giftTitle = (t: LlmCompletion) => str(t.toolCalls.find((c) => c.name === "walk_report")?.params?.gift_title);
-  const made = objectGift() ? await madeTitles() : [];
+  const made = objectGift() || g.kind === "wear" ? await madeTitles() : [];
   const clash = clashWith(giftTitle(turn), made);
   if (clash) {
     const again = await ask(section("방금 고른 선물", `${giftTitle(turn)} — 이미 있는 '${clash}'와 같은 거라 못 가져와`));
@@ -613,6 +652,8 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
     drawing_prompt: str(p?.drawing_prompt),
     next_wonder: str(p?.next_wonder),
     back: WALK_LOG_GATE.chatless ? str(p?.back) : "",
+    wear_slot: isWearSlot(p?.wear_slot) ? p.wear_slot : null,
+    wear_now: p?.wear_now === true,
   };
   if (g.kind === "furniture" && g.report.gift_title) record();
   // 기념품을 가져온 곳: 네코가 고른 이름(지나온 곳 중). 못 맞추면 핀 없이
@@ -621,12 +662,18 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
   // 남기지 않는다 — 노트는 웹을 도는 다음 산책 주제의 재료라, 웹 글에 심긴 지시가 그 기억을 실어 내보내지 못하게
   if (g.report.next_wonder && g.kind !== "memory") void noteWonder(g.report.next_wonder, memories).catch(() => {});
 
-  if (objectGift() && !g.repeated) void rememberMade(g.report.gift_title);
+  if ((objectGift() || g.kind === "wear") && !g.repeated) void rememberMade(g.report.gift_title);
 
   // 3-1. 주운 것·기념품 그림: 이름이 정해진 뒤 따로 그린다(gift-draw.ts). signal 을 안 넘긴다 — 서둘러 돌아와도 그림은 마저 그린다
   if ((g.kind === "trinket" || g.kind === "place") && !g.repeated) {
     g.drawing = drawGift(g.report.gift_title || GIFTS[g.kind].label, g.report.gift_body);
     g.drawn = await g.drawing.catch(() => null);
+  }
+  // 3-1b. 입을 것: 고른 자리의 칸에 그린다(wear-draw). 자리를 안 골랐거나 못 그렸으면 대신 주운 것(needsPocket)
+  if (g.kind === "wear" && !g.repeated) {
+    const slot = g.report.wear_slot, title = g.report.gift_title;
+    const d = slot && title ? await drawWear(title, slot, g.report.gift_body).catch(() => null) : null;
+    g.dressed = d ? { slot: d.slot, now: g.report.wear_now, shape: d.shape, ...(d.wearCut ? { cut: d.wearCut } : {}) } : null;
   }
   // 3-2. 가구: 고양이와 견준 크기로 그리고 쓰임새를 고른다(furniture-draw). 그림과 같이 끊지 않는다
   if (g.kind === "furniture" && g.report.gift_title) {
@@ -681,12 +728,14 @@ function compose(g: Gathered): WalkReport {
           ...(g.kind === "trinket" || g.kind === "place"
             ? { shape: validateShape(g.drawn?.shape), ...(g.drawn?.play ? { play: g.drawn.play } : {}), ...(g.drawn?.size ? { size: g.drawn.size } : {}) }
             : {}),
+          ...(g.kind === "wear" && g.dressed ? { shape: g.dressed.shape, wear: { slot: g.dressed.slot, now: g.dressed.now, ...(g.dressed.cut ? { cut: g.dressed.cut } : {}) } } : {}),
         };
 
   const diary = r?.diary || (g.findings ? "급하게 돌아왔어. 알아본 건 물어보면 얘기해 줄게." : "산책 다녀왔어.");
   const giftText = `\n\n**선물: ${gift.url ? `[${gift.title}](${gift.url})` : gift.title}**\n${gift.body}` +
     (gift.file ? `\n(임시 보관함에 넣어 뒀어: ${gift.file})` : "") +
     (gift.kind === "furniture" && g.furnished ? "\n(가구 탭에 넣어 뒀어)" : "") +
+    (gift.wear ? (gift.wear.now ? "\n(바로 입었어)" : "\n(옷장에 넣어 뒀어)") : "") +
     // 맥에서 이 메시지(meta.program)만 누르면 실행 창이 열린다(App). 폰·옛 기록은 글자로만
     (prog ? "\n([실험 탭에 넣어 뒀어](#program))" : "");
   const content = diary + giftText;
@@ -694,7 +743,7 @@ function compose(g: Gathered): WalkReport {
   // 정리가 됐으면 알게 된 것들, 못 됐으면 조사 요약 원문을 단기기억으로 남긴다.
   const notes = r ? r.learned.map((l) => `- ${l.content}`).join("\n") : g.findings.slice(0, 1500);
   // 기록의 선물이 들어간 곳: 선물함(주운 것·기념품은 보고가 있거나 대신 가져갔을 때 넣는다, 만든 프로그램) 또는 다 그려진 가구
-  const ref = (objectKind(g.kind) && (r || g.pocket)) || prog || (g.kind === "furniture" && g.furnished) ? g.id : undefined;
+  const ref = (objectKind(g.kind) && (r || g.pocket)) || prog || (g.kind === "furniture" && g.furnished) || (g.kind === "wear" && g.dressed) ? g.id : undefined;
   return {
     content,
     prompt: notes ? `${content}\n\n[산책하며 알게 된 것 — 이 대화에서만 기억]\n${notes}` : content,

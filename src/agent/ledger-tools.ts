@@ -1,9 +1,9 @@
 import type { JsonSchema } from "./types";
-import { ETC, ledgerApi, won, type Candidate, type LedgerCategory, type LedgerEntry, type LedgerItem, type LedgerKind, type LedgerLine, type LedgerMonth, type LedgerYear, type Recurring } from "../lib/ledger";
+import { ETC, ledgerApi, won, type AssetKind, type Assets, type Candidate, type LedgerCategory, type LedgerEntry, type LedgerItem, type LedgerKind, type LedgerLine, type LedgerMonth, type LedgerYear, type Recurring } from "../lib/ledger";
 
 /**
  * 가계부 도구(docs/neko-ledger.md §3). 숫자는 전부 Rust(db::ledger)가 낸 값을 그대로 싣는다 — 모델이 다시 세지 않게.
- * 확인 창(§3.2)은 agent-loop 의 게이트가 ledgerGate 로 띄운다: 여러 건 적기·지우기·분류 제안·고정 넣기/끊기/다시/지우기는
+ * 확인 창(§3.2)은 agent-loop 의 게이트가 ledgerGate 로 띄운다: 여러 건 적기·지우기·분류 제안·고정 넣기/끊기/다시/지우기·자산 적기는
  * 늘 묻는다(위험 표시 — 저장 규칙·오토모드로 안 건너뛰고 '항상'이 없다). 한 건 적기·고치기·읽기는 안 묻는다.
  * 거절하면 그 제안을 거절 기록에 남겨 다시 묻지 않는다(ledgerDenied).
  */
@@ -136,14 +136,22 @@ function summarizeAdd(r: unknown): string {
 
 // ── 읽기 ─────────────────────────────────────────────────────────────────────
 
-export interface ReadResult { month?: LedgerMonth; year?: LedgerYear; categories: LedgerCategory[]; candidates: Candidate[]; category?: string; list: boolean }
+export interface ReadResult { month?: LedgerMonth; year?: LedgerYear; categories: LedgerCategory[]; candidates: Candidate[]; category?: string; list: boolean; assets: Assets | null }
 
 async function read(p: Params): Promise<ReadResult> {
   const year = int(p["year"]);
-  const [categories, candidates] = await Promise.all([ledgerApi.categories(), ledgerApi.candidates()]);
-  if (year !== undefined && p["month"] === undefined) return { year: await ledgerApi.year(year), categories, candidates, list: false };
+  const [categories, candidates, assets] = await Promise.all([ledgerApi.categories(), ledgerApi.candidates(), ledgerApi.assets()]);
+  if (year !== undefined && p["month"] === undefined) return { year: await ledgerApi.year(year), categories, candidates, list: false, assets };
   const m = str(p["month"]) ?? thisMonth();
-  return { month: await ledgerApi.month(m), categories, candidates, category: str(p["category"]), list: p["list"] === true };
+  return { month: await ledgerApi.month(m), categories, candidates, category: str(p["category"]), list: p["list"] === true, assets };
+}
+
+/** 모인 돈 한 줄(§13 — 코드가 낸 값). 한 번도 안 적었으면 그 말 */
+function assetLine(a: Assets | null, when = "오늘"): string {
+  if (!a) return "모인 돈: 목돈 잔고·투자 금액을 아직 안 적었다";
+  const cash = a.cash !== null && a.cash_day ? `목돈 ${won(a.cash)}(${short(a.cash_day)} 잔고에 그 뒤 적힌 수입·지출을 더한 값)` : "목돈 안 적음";
+  const inv = a.invest !== null && a.invest_day ? `투자 ${won(a.invest)}(${short(a.invest_day)} 적음)` : "투자 안 적음";
+  return `모인 돈(${when}) ${won(a.total)} = ${cash} + ${inv}`;
 }
 
 function entryLine(e: LedgerEntry): string {
@@ -172,18 +180,20 @@ function summarizeMonth(m: LedgerMonth, category: string | undefined, list: bool
 
 function summarizeYear(y: LedgerYear): string[] {
   const months = y.months.filter((m) => m.variable || m.fixed || m.income);
+  const held = y.asset_months.flatMap((v, i) => (v === null ? [] : [`${i + 1}월 ${won(v)}`]));
   return [
     `${y.year}년 (오늘까지 센 값)`,
     `쓴 돈 ${won(y.spent)}(변동 + 고정) · 수입 ${won(y.income)} · 한 달 평균 지출 ${won(y.avg_spent)} · 올해 모은 돈(적은 것, 통장 잔액 아님) ${won(y.saved)}`,
     ...months.map((m) => `- ${Number(m.month.slice(5))}월: 변동 ${won(m.variable)} · 고정 ${won(m.fixed)} · 수입 ${won(m.income)} · 모은 돈 ${won(m.saved)}(쌓인 값 ${won(m.saved_total)})`),
     y.by_category.length ? `분류별 변동지출: ${y.by_category.map((c) => `${c.name} ${won(c.amount)}`).join(", ")}` : "변동지출 없음",
+    ...(y.assets ? [assetLine(y.assets, `${y.year}년 끝 — 올해면 오늘`), `달 끝마다 모인 돈: ${held.join(", ")}`] : []),
   ];
 }
 
 function summarizeRead(r: unknown): string {
   const x = r as ReadResult;
   const body = x.year ? summarizeYear(x.year) : summarizeMonth(x.month!, x.category, x.list);
-  return [...body, categoryList(x.categories), ...candidateLines(x.candidates)].join("\n");
+  return [...body, assetLine(x.assets), categoryList(x.categories), ...candidateLines(x.candidates)].join("\n");
 }
 
 // ── 고치기·지우기 ────────────────────────────────────────────────────────────
@@ -403,9 +413,47 @@ function summarizeRecurring(r: unknown): string {
   return [...(note ? [note] : []), list.length ? "고정 항목:" : "고정 항목 없음", ...list.map(recLine)].join("\n");
 }
 
+// ── 자산(목돈·투자, §13) ─────────────────────────────────────────────────────
+
+const ASSET_WORD: Record<AssetKind, string> = { cash: "목돈 잔고", invest: "투자 금액" };
+
+function assetArgs(p: Params): { kind: AssetKind; amount: number; day?: string } {
+  const kind = p["kind"] === "cash" || p["kind"] === "invest" ? p["kind"] : undefined;
+  const amount = int(p["amount"]);
+  const day = str(p["day"]);
+  if (!kind || amount === undefined || amount < 0 || (day && !/^\d{4}-\d{2}-\d{2}$/.test(day))) throw new Error("kind(cash|invest)·amount(0 이상 원 정수)·day(YYYY-MM-DD, 생략하면 오늘)가 맞아야 해.");
+  return { kind, amount, ...(day ? { day } : {}) };
+}
+
+/** 자산은 늘 묻는다 — 목돈 잔고는 그날부터 기준이 바뀌고 금액이 커서 */
+async function assetGate(p: Params): Promise<LedgerGate> {
+  const a = assetArgs(p);
+  return {
+    language: "가계부 자산",
+    preview: `${ASSET_WORD[a.kind]} ${won(a.amount)} · ${a.day ?? "오늘"}${a.kind === "cash" ? "\n이날 잔고를 기준으로, 그 뒤 적히는 수입·지출을 더하고 뺀다" : ""}\n${assetLine(await ledgerApi.assets(), "지금")}`,
+    isDangerous: true,
+    dangerReason: "가계부의 모인 돈이 바뀐다",
+    ruleKey: `ledger.asset:${a.kind}:${a.day ?? ""}:${a.amount}`,
+  };
+}
+
+export interface AssetResult { kind: AssetKind; amount: number; day: string; assets: Assets | null }
+
+async function asset(p: Params): Promise<AssetResult> {
+  if (p["__approved"] !== true) throw new Error("자산 적기는 사용자 확인을 거쳐야 해.");
+  const a = assetArgs(p);
+  const assets = await ledgerApi.assetSet(a.kind, a.amount, a.day);
+  return { ...a, day: a.day ?? (a.kind === "cash" ? assets?.cash_day : assets?.invest_day) ?? "", assets };
+}
+
+function summarizeAsset(r: unknown): string {
+  const { kind, amount, day, assets } = r as AssetResult;
+  return [`적음: ${ASSET_WORD[kind]} ${won(amount)} · ${day}`, assetLine(assets)].join("\n");
+}
+
 // ── 게이트·거절 ──────────────────────────────────────────────────────────────
 
-export const LEDGER_GATED = new Set(["ledger.add", "ledger.delete", "ledger.category", "ledger.recurring"]);
+export const LEDGER_GATED = new Set(["ledger.add", "ledger.delete", "ledger.category", "ledger.recurring", "ledger.asset"]);
 
 /** 확인 창이 필요하면 그 내용. 못 하는 호출(없는 id 등)은 던져 묻지도 않는다 */
 export async function ledgerGate(name: string, p: Params): Promise<LedgerGate | null> {
@@ -413,6 +461,7 @@ export async function ledgerGate(name: string, p: Params): Promise<LedgerGate | 
   if (name === "ledger.delete") return deleteGate(p);
   if (name === "ledger.category") return categoryGate(p);
   if (name === "ledger.recurring") return recurringGate(p);
+  if (name === "ledger.asset") return assetGate(p);
   return null;
 }
 
@@ -430,7 +479,7 @@ export async function ledgerDenied(name: string, p: Params): Promise<void> {
 const NUMBERS = "합계·남은 돈은 결과의 숫자를 그대로 말하고 직접 계산하지 않는다";
 const ID_NOTE = "결과의 id 는 도구 호출에만 쓰고 사용자에게 말하지 않는다";
 
-export type LedgerToolName = "ledger.add" | "ledger.read" | "ledger.edit" | "ledger.delete" | "ledger.category" | "ledger.recurring";
+export type LedgerToolName = "ledger.add" | "ledger.read" | "ledger.edit" | "ledger.delete" | "ledger.category" | "ledger.recurring" | "ledger.asset";
 
 export const LEDGER_TOOLS: Record<LedgerToolName, { description: string; params: JsonSchema; readOnly: boolean; execute: (p: Params) => Promise<unknown>; summarize: (r: unknown) => string }> = {
   "ledger.add": {
@@ -452,7 +501,7 @@ export const LEDGER_TOOLS: Record<LedgerToolName, { description: string; params:
     summarize: summarizeAdd,
   },
   "ledger.read": {
-    description: `가계부 요약(달 또는 연)과 분류 목록·고정 항목 후보를 읽는다. ${NUMBERS}. ${ID_NOTE}`,
+    description: `가계부 요약(달 또는 연)·모인 돈과 분류 목록·고정 항목 후보를 읽는다. ${NUMBERS}. ${ID_NOTE}`,
     params: {
       type: "object",
       properties: {
@@ -531,5 +580,20 @@ export const LEDGER_TOOLS: Record<LedgerToolName, { description: string; params:
     readOnly: false,
     execute: recurring,
     summarize: summarizeRecurring,
+  },
+  "ledger.asset": {
+    description: `가계부 자산을 적는다(사용자 확인을 받는다). cash 는 목돈 그날 잔고 — 그 뒤 적힌 수입·지출로 저절로 바뀐다. invest 는 투자 그날 금액 — 시세가 바뀌면 새로 적는다. ${NUMBERS}`,
+    params: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["cash", "invest"], description: "cash 목돈 · invest 투자" },
+        amount: { type: "number", description: "원 정수(0 이상)" },
+        day: { type: "string", description: "YYYY-MM-DD. 생략하면 오늘" },
+      },
+      required: ["kind", "amount"],
+    },
+    readOnly: false,
+    execute: asset,
+    summarize: summarizeAsset,
   },
 };

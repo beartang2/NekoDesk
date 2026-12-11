@@ -2,7 +2,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { LlmMessage } from "./types";
 
-const { completion, subagent, save, topic, wonder, among, furnish, study, make, claude } = vi.hoisted(() => ({
+const { completion, subagent, save, topic, wonder, among, furnish, dress, study, make, claude } = vi.hoisted(() => ({
+  dress: vi.fn(async (): Promise<unknown> => null),
   study: vi.fn(async (): Promise<string | null> => null),
   make: vi.fn(),
   claude: { on: false },
@@ -35,6 +36,8 @@ vi.mock("./neko-mind", () => ({
 vi.mock("./tool-registry", () => ({ getTool: () => ({ execute: vi.fn(async () => "맑음") }) }));
 // 가구 그리기(모양 + 쓰임새)는 furniture-draw·furnitureUses 가 따로 시험한다
 vi.mock("./furniture-draw", () => ({ drawFurniture: (...a: unknown[]) => furnish(...(a as [])) }));
+// 입을 것 그리기(그 자리의 칸, 검사·고치기)는 wear-draw.test 가 따로 본다
+vi.mock("./wear-draw", () => ({ drawWear: (...a: unknown[]) => dress(...(a as [])) }));
 // 공부 산책의 만들기·확인(실행 상자)은 program-make.test 가 따로 본다
 vi.mock("./program-make", () => ({ studyTask: (t: string | null) => `공부 과제: ${t}`, NOTES_MAX: 3000, makeProgram: (...a: unknown[]) => make(...a) }));
 vi.mock("../stores/settingsStore", async (orig) => ({ ...(await orig<typeof import("../stores/settingsStore")>()), isClaudeActive: () => claude.on }));
@@ -61,6 +64,7 @@ beforeEach(() => {
   topic.mockReset(); topic.mockResolvedValue(null);
   among.mockReset(); among.mockResolvedValue(null);
   wonder.mockClear();
+  dress.mockReset(); dress.mockResolvedValue(null); // 쓰이지 않고 남은 그림 답이 다음 시험으로 넘어가지 않게
   useNekoGifts.setState({ gifts: [], loaded: true }); // 앞 시험이 넣은 선물 이름과 겹쳤다고 다시 고르지 않게(made-titles)
 });
 
@@ -202,6 +206,90 @@ describe("산책 머리", () => {
     const offered = (among.mock.calls[among.mock.calls.length - 1] as unknown[])[1] as { key: string }[];
     expect(offered.map((c) => c.key)).toContain("furniture");
     vi.mocked(settingsApi.get).mockImplementation(async () => null);
+  });
+
+  it("입을 것: 자리·바로 입을지는 네코가 보고에서 — 그 자리에 그려 선물함에, 바로 입기면 입는다(그 자리의 것은 벗는다)", async () => {
+    const shape = { v: 1, parts: [{ t: "rrect", x: 0, y: -10, w: 20, h: 6, rad: 2, rot: 0, c: "red" }] };
+    useNekoGifts.setState({ gifts: [{ id: "old", at: "2026-12-01T00:00:00Z", title: "전에 입던 것", body: "", shape: shape as never, wear: { slot: "neck", wornAt: 5 } }], loaded: true });
+    dress.mockResolvedValueOnce({ shape, first: shape, problems: [], cut: 0, slot: "neck" });
+    among.mockResolvedValueOnce("wear");
+    subagent.mockResolvedValueOnce("");
+    completion.mockResolvedValueOnce(report({ learned: [], diary: "d", gift_title: "새 목둘레", gift_body: "골목에서 찾았어", wear_slot: "neck", wear_now: true }));
+    const r = await startWalkBrain({ places: [{ name: "은행나무 길", category: "MKPOICategoryPark", lat: 0, lon: 0 }], here: null }).result;
+    expect(dress).toHaveBeenCalledWith("새 목둘레", "neck", "골목에서 찾았어");
+    expect(r.gift).toMatchObject({ kind: "wear", title: "새 목둘레", wear: { slot: "neck", now: true } });
+    expect(r.content).toContain("(바로 입었어)");
+    expect(r.record.ref).toBeTruthy();
+    // 보고 요청: 입을 것일 때만 자리(자리 이름 목록)·바로 입기 칸, 재료엔 지나온 곳·지금 입은 것·갖고 있는 것
+    const ask = JSON.stringify(completion.mock.calls.find((c) => JSON.stringify(c).includes("walk_report")));
+    expect(ask).toContain('"wear_slot"');
+    expect(ask).toContain('"enum":["head","neck","top","bottom","tail"]');
+    expect(ask).toContain("지금 입은 것: 목: 전에 입던 것");
+    expect(ask).toContain("갖고 있는 입을 것(겹치지 않게): 전에 입던 것");
+    await vi.waitFor(() => expect(useNekoGifts.getState().gifts.find((g) => g.title === "새 목둘레")?.wear?.wornAt).toBeTruthy());
+    const { wornBySlot } = await import("../neko/wear");
+    expect(wornBySlot(useNekoGifts.getState().gifts).neck.title).toBe("새 목둘레");
+    expect(useNekoGifts.getState().gifts.find((g) => g.id === "old")!.wear).toEqual({ slot: "neck" });
+  });
+
+  it("입을 것을 바로 안 입으면 옷장에(선물함), 자리를 안 골랐거나 못 그렸으면 대신 주운 것", async () => {
+    const shape = { v: 1, parts: [{ t: "circle", x: 0, y: -8, r: 6, c: "blue" }] };
+    dress.mockResolvedValueOnce({ shape, first: shape, problems: [], cut: 0, slot: "tail" });
+    among.mockResolvedValueOnce("wear");
+    subagent.mockResolvedValueOnce("");
+    completion.mockResolvedValueOnce(report({ learned: [], diary: "d", gift_title: "꼬리 장식", gift_body: "b", wear_slot: "tail", wear_now: false }));
+    const r = await startWalkBrain({ places: [], here: null }).result;
+    expect(r.content).toContain("옷장에 넣어 뒀어");
+    await vi.waitFor(() => expect(useNekoGifts.getState().gifts.find((g) => g.title === "꼬리 장식")).toMatchObject({ wear: { slot: "tail" } }));
+    expect(useNekoGifts.getState().gifts.find((g) => g.title === "꼬리 장식")!.wear!.wornAt).toBeUndefined();
+    // 자리가 이상하다 → 그리지도 않고 대신 주운 것
+    dress.mockClear();
+    among.mockResolvedValueOnce("wear");
+    subagent.mockResolvedValueOnce("");
+    completion.mockResolvedValueOnce(report({ learned: [], diary: "d", gift_title: "무언가", gift_body: "b", wear_slot: "paw" }));
+    const r2 = await startWalkBrain({ places: [], here: null }).result;
+    expect(dress).not.toHaveBeenCalled();
+    expect(r2.gift).toMatchObject({ kind: "trinket", body: POCKET_BODY });
+    // 못 그렸다 → 대신 주운 것
+    dress.mockResolvedValueOnce(null);
+    among.mockResolvedValueOnce("wear");
+    subagent.mockResolvedValueOnce("");
+    completion.mockResolvedValueOnce(report({ learned: [], diary: "d", gift_title: "반짝 모자", gift_body: "b", wear_slot: "head" }));
+    const r3 = await startWalkBrain({ places: [], here: null }).result;
+    expect(dress).toHaveBeenCalledWith("반짝 모자", "head", "b");
+    expect(r3.gift.kind).toBe("trinket");
+    expect(useNekoGifts.getState().gifts.some((g) => g.title === "반짝 모자")).toBe(false);
+  });
+
+  it("몸 옷: 그리기가 고른 본과 놓이는 자리로 선물함에 — 두 자리를 차지하는 옷을 바로 입으면 윗옷·아랫옷을 벗는다", async () => {
+    const shape = { v: 1, parts: [{ t: "rrect", x: 0, y: -16, w: 30, h: 20, rad: 2, rot: 0, c: "green" }] };
+    useNekoGifts.setState({ gifts: [
+      { id: "tp", at: "2026-12-01T00:00:00Z", title: "윗옷 하나", body: "", shape: shape as never, wear: { slot: "top", cut: "jacket", wornAt: 5 } },
+      { id: "bt", at: "2026-12-01T00:00:00Z", title: "바지 하나", body: "", shape: shape as never, wear: { slot: "bottom", wornAt: 6 } },
+    ], loaded: true });
+    dress.mockResolvedValueOnce({ shape, first: shape, problems: [], cut: 0, slot: "top", wearCut: "dress" });
+    among.mockResolvedValueOnce("wear");
+    subagent.mockResolvedValueOnce("");
+    completion.mockResolvedValueOnce(report({ learned: [], diary: "d", gift_title: "초록 드레스", gift_body: "b", wear_slot: "bottom", wear_now: true }));
+    const r = await startWalkBrain({ places: [], here: null }).result;
+    expect(dress).toHaveBeenLastCalledWith("초록 드레스", "bottom", "b"); // 네코가 고른 자리로 그리고, 본이 놓이는 자리를 정한다
+    expect(r.gift.wear).toEqual({ slot: "top", now: true, cut: "dress" });
+    expect(JSON.stringify(completion.mock.calls.find((c) => JSON.stringify(c).includes("walk_report")))).toContain("지금 입은 것: 윗옷: 윗옷 하나, 아랫옷: 바지 하나");
+    await vi.waitFor(() => expect(useNekoGifts.getState().gifts.find((g) => g.title === "초록 드레스")?.wear).toMatchObject({ slot: "top", cut: "dress", wornAt: expect.any(Number) }));
+    const { wornBySlot } = await import("../neko/wear");
+    const on = wornBySlot(useNekoGifts.getState().gifts);
+    expect([on.top.title, on.bottom.title]).toEqual(["초록 드레스", "초록 드레스"]);
+    expect(useNekoGifts.getState().gifts.filter((g) => g.wear?.wornAt).map((g) => g.title)).toEqual(["초록 드레스"]);
+  });
+
+  it("입을 것이 아닐 땐 보고에 자리 칸이 없고, 입을 것은 늘 보기에 있다", async () => {
+    subagent.mockResolvedValueOnce("");
+    completion.mockResolvedValueOnce(report({ learned: [], diary: "d", gift_title: "t", gift_body: "b" }));
+    await startWalkBrain({ places: [], here: null }).result;
+    expect(JSON.stringify(completion.mock.calls.find((c) => JSON.stringify(c).includes("walk_report")))).not.toContain("wear_slot");
+    const offered = (among.mock.calls[among.mock.calls.length - 1] as unknown[])[1] as { key: string; hint: string }[];
+    expect(offered.map((c) => c.key)).toContain("wear");
+    expect(offered.find((c) => c.key === "wear")!.hint).toContain("머리·목·윗옷·아랫옷·꼬리");
   });
 
   it("가구를 못 그렸거나 가구라기엔 너무 낮으면 선물함으로", async () => {
@@ -701,7 +789,7 @@ describe("산책은 늘 무언가를 가져온다(사용자 2026-12-10)", () => 
   });
 
   it("네코가 고른 선물이 안 되는 때만 대신 가져온다", () => {
-    const rep = { learned: [], diary: "", gift_title: "t", gift_body: "", gift_url: "", gift_place: "", drawing_prompt: "", next_wonder: "", back: "" };
+    const rep = { learned: [], diary: "", gift_title: "t", gift_body: "", gift_url: "", gift_place: "", drawing_prompt: "", next_wonder: "", back: "", wear_slot: null, wear_now: false };
     expect(needsPocket({ kind: "trinket", report: rep })).toBe(false);
     expect(needsPocket({ kind: "trinket" })).toBe(true); // 보고 전에 돌아옴·모델 실패
     expect(needsPocket({ kind: "trinket", report: rep, repeated: true })).toBe(true);
@@ -712,5 +800,7 @@ describe("산책은 늘 무언가를 가져온다(사용자 2026-12-10)", () => 
     expect(needsPocket({ kind: "program" })).toBe(true);
     expect(needsPocket({ kind: "program", program: {} as never })).toBe(false); // 확인을 통과했으면 보고 없이도
     expect(needsPocket({ kind: "link", report: rep })).toBe(false);
+    expect(needsPocket({ kind: "wear", report: rep, dressed: null })).toBe(true); // 자리를 안 골랐거나 못 그렸다
+    expect(needsPocket({ kind: "wear", report: rep, dressed: { slot: "head", now: false, shape: { v: 1, parts: [] } } })).toBe(false);
   });
 });

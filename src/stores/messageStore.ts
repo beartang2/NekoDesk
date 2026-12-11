@@ -21,6 +21,11 @@ interface MessageStore {
   patch: (sessionId: string, action: SetStateAction<ChatMessage[]>) => void;
   /** 전체 맵 갱신. 값 또는 (prev) => next. (기존 setAllMessages 대체) */
   setAll: Dispatch<SetStateAction<MessagesMap>>;
+  /**
+   * 메모리에서 뺀다(폰 메모리 경고 — App): keep 과 답을 쓰는 중인 대화는 남기고 나머지 대화의 메시지를 지운다. 뺀 대화 id 를 돌려준다.
+   * 원본은 DB 라 다시 열면 읽는다
+   */
+  shed: (keep: string) => string[];
 }
 
 export const useMessageStore = create<MessageStore>((set, storeGet) => ({
@@ -36,4 +41,10 @@ export const useMessageStore = create<MessageStore>((set, storeGet) => ({
     set((state) => ({
       messages: typeof updater === "function" ? updater(state.messages) : updater,
     })),
+  shed: (keep) => {
+    const all = storeGet().messages;
+    const gone = Object.keys(all).filter((id) => id !== keep && !all[id].some((m) => m.isStreaming));
+    if (gone.length) set({ messages: Object.fromEntries(Object.entries(all).filter(([id]) => !gone.includes(id))) });
+    return gone;
+  },
 }));

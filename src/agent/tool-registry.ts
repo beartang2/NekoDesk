@@ -434,6 +434,7 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
   "ledger.delete": { name: "ledger.delete", ...LEDGER_TOOLS["ledger.delete"], changes: true },
   "ledger.category": { name: "ledger.category", ...LEDGER_TOOLS["ledger.category"], changes: true },
   "ledger.recurring": { name: "ledger.recurring", ...LEDGER_TOOLS["ledger.recurring"], changes: true },
+  "ledger.asset": { name: "ledger.asset", ...LEDGER_TOOLS["ledger.asset"], changes: true },
 
   "neko.act": {
     name: "neko.act",

@@ -326,3 +326,92 @@ fn year_sums_months_average_and_saved_line() {
     assert_eq!(year(&c, 2026, "2027-01-02").unwrap().avg_spent, 150_000 / 11);
     assert_eq!(year(&c, 2027, t).unwrap().avg_spent, 0);
 }
+
+// ── 자산(§13) ────────────────────────────────────────────────────────────────
+
+/// 내역을 적고 적은 때를 정한다(목돈 기준일 당일은 기준 뒤에 적힌 것만 센다)
+fn spend_at(c: &Connection, today: &str, day: &str, kind: &str, amount: i64, title: &str, at: &str) {
+    let id = add(c, &[item(day, kind, amount, title)], today, "chat", false).unwrap()[0].id.unwrap();
+    c.execute("UPDATE ledger_entries SET created_at = ?1 WHERE id = ?2", params![at, id]).unwrap();
+}
+
+#[test]
+fn cash_is_base_plus_later_entries_and_rebase_starts_over() {
+    let c = db();
+    let t = "2026-12-08";
+    spend_at(&c, t, "2026-11-30", "expense", 5_000, "기준 앞날", "2026-11-30 10:00:00");
+    spend_at(&c, t, "2026-12-01", "expense", 3_000, "기준 전에 적음", "2026-12-01 08:00:00");
+    asset_set(&c, "cash", 1_000_000, "2026-12-01", t, "2026-12-01 09:00:00").unwrap();
+    spend_at(&c, t, "2026-12-01", "expense", 2_000, "기준 뒤에 적음", "2026-12-01 10:00:00");
+    spend_at(&c, t, "2026-12-05", "income", 50_000, "용돈", "2026-12-05 08:00:00");
+    spend_at(&c, t, "2026-12-06", "expense", -1_000, "환불", "2026-12-06 08:00:00");
+    let a = assets(&c, t).unwrap().unwrap();
+    assert_eq!((a.total, a.cash, a.invest), (1_049_000, Some(1_049_000), None));
+    assert_eq!(a.cash_day.as_deref(), Some("2026-12-01"));
+    // 그날 끝의 값: 12월 3일엔 기준일 당일 뒤 것만
+    assert_eq!(assets_on(&c, &asset_recs(&c).unwrap(), "2026-12-03", t).unwrap().unwrap().cash, Some(998_000));
+    // 다시 적으면 그날이 새 기준 — 그날 기준 전에 적힌 용돈은 이미 잔고에 들었다
+    asset_set(&c, "cash", 900_000, "2026-12-05", t, "2026-12-05 12:00:00").unwrap();
+    assert_eq!(assets(&c, t).unwrap().unwrap().cash, Some(901_000));
+    // 같은 날을 다시 적으면 그 기록을 바꾼다(키 하나)
+    asset_set(&c, "cash", 950_000, "2026-12-05", t, "2026-12-05 13:00:00").unwrap();
+    assert_eq!(crate::db::settings::with_prefix(&c, crate::db::LEDGER_ASSET_PREFIX).unwrap().len(), 2);
+    assert_eq!(assets(&c, t).unwrap().unwrap().cash, Some(951_000));
+    // 앞 기준은 그 앞 날들에 그대로 쓴다
+    assert_eq!(assets_on(&c, &asset_recs(&c).unwrap(), "2026-12-03", t).unwrap().unwrap().cash, Some(998_000));
+}
+
+#[test]
+fn cash_counts_passed_fixed_plans_but_not_future_ones() {
+    let c = db();
+    let t = "2026-12-08";
+    asset_set(&c, "cash", 1_000_000, "2026-12-01", t, "2026-12-01 09:00:00").unwrap();
+    recurring_add(&c, &rec("expense", "월세", 30_000, 3), t).unwrap();
+    recurring_add(&c, &rec("expense", "통신", 7_000, 20), t).unwrap();
+    // 3일 예정은 지났으니 나간 것으로, 20일 예정은 아직
+    assert_eq!(assets(&c, t).unwrap().unwrap().cash, Some(970_000));
+}
+
+#[test]
+fn invest_carries_over_and_month_line_starts_at_first_record() {
+    let c = db();
+    let t = "2026-12-08";
+    asset_set(&c, "invest", 3_000_000, "2026-10-15", t, "2026-10-15 09:00:00").unwrap();
+    asset_set(&c, "invest", 3_500_000, "2026-12-02", t, "2026-12-02 09:00:00").unwrap();
+    asset_set(&c, "cash", 1_000_000, "2026-12-01", t, "2026-12-01 09:00:00").unwrap();
+    let y = year(&c, 2026, t).unwrap();
+    assert_eq!(y.asset_months.len(), 12);
+    assert!(y.asset_months[..9].iter().all(Option::is_none)); // 처음 적은 10월 앞은 빈다
+    assert_eq!(&y.asset_months[9..], &[Some(3_000_000), Some(3_000_000), Some(4_500_000)]);
+    let a = y.assets.unwrap();
+    assert_eq!((a.total, a.cash, a.invest), (4_500_000, Some(1_000_000), Some(3_500_000)));
+    assert_eq!((a.cash_day.as_deref(), a.invest_day.as_deref()), (Some("2026-12-01"), Some("2026-12-02")));
+    // 지난 해는 그해 끝까지 적은 것이 없어 없다, 앞날의 해도 없다
+    let before = year(&c, 2025, t).unwrap();
+    assert!(before.assets.is_none() && before.asset_months.iter().all(Option::is_none));
+    assert!(year(&c, 2027, t).unwrap().assets.is_none());
+    // 한 번도 안 적었으면 없다
+    assert!(assets(&db(), t).unwrap().is_none());
+}
+
+#[test]
+fn asset_set_checks_shape_and_merges_two_devices_same_day() {
+    let c = db();
+    let t = "2026-12-08";
+    assert!(asset_set(&c, "cash", 1, "2026-12-09", t, "x").is_err()); // 앞날
+    assert!(asset_set(&c, "cash", -1, t, t, "x").is_err());
+    assert!(asset_set(&c, "cash", ASSET_MAX + 1, t, t, "x").is_err());
+    assert!(asset_set(&c, "stock", 1, t, t, "x").is_err());
+    assert!(asset_set(&c, "invest", 0, "2026-02-30", t, "x").is_err());
+    assert!(asset_set(&c, "invest", 0, t, t, "2026-12-08 09:00:00").is_ok()); // 다 팔면 0
+    // 다른 기기가 같은 날을 따로 적었다: 나중에 적은 것을 쓰고, 다시 적으면 하나로 합친다
+    let rec = |amount: i64, at: &str| serde_json::to_string(&AssetRec { kind: "cash".into(), day: t.into(), amount, at: at.into() }).unwrap();
+    crate::db::settings::set(&c, "ledger_asset:a", &rec(100, "2026-12-08 09:00:00")).unwrap();
+    crate::db::settings::set(&c, "ledger_asset:b", &rec(200, "2026-12-08 10:00:00")).unwrap();
+    crate::db::settings::set(&c, "ledger_asset:c", "망가진 값").unwrap();
+    assert_eq!(assets(&c, t).unwrap().unwrap().cash, Some(200));
+    asset_set(&c, "cash", 300, t, t, "2026-12-08 11:00:00").unwrap();
+    let cash_keys = crate::db::settings::with_prefix(&c, crate::db::LEDGER_ASSET_PREFIX).unwrap().into_iter().filter(|(_, v)| v.contains("\"cash\"")).count();
+    assert_eq!(cash_keys, 1);
+    assert_eq!(assets(&c, t).unwrap().unwrap().cash, Some(300));
+}

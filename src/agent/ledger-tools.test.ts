@@ -17,6 +17,8 @@ const h = vi.hoisted(() => ({
   recurring: [] as unknown[],
   cands: [] as unknown[],
   month: {} as unknown,
+  assets: null as unknown,
+  yearAssets: null as unknown,
 }));
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -26,7 +28,9 @@ vi.mock("@tauri-apps/api/core", () => ({
       case "ledger_check": return h.check;
       case "ledger_add": return (h.check as LedgerLine[]).map((l, i) => (l.status === "new" || l.status === "similar" ? { ...l, id: 100 + i } : l));
       case "ledger_month": return h.month;
-      case "ledger_year": return { year: args?.year, months: [{ month: "2026-01", variable: 1000, fixed: 0, income: 0, saved: -1000, saved_total: -1000 }], spent: 1000, income: 0, avg_spent: 1000, saved: -1000, by_category: [] };
+      case "ledger_year": return { year: args?.year, months: [{ month: "2026-01", variable: 1000, fixed: 0, income: 0, saved: -1000, saved_total: -1000 }], spent: 1000, income: 0, avg_spent: 1000, saved: -1000, by_category: [], assets: h.yearAssets, asset_months: h.yearAssets ? [null, 5_000_000, 6_000_000, ...Array(9).fill(null)] : Array(12).fill(null) };
+      case "ledger_assets": return h.assets;
+      case "ledger_asset_set": return h.assets;
       case "ledger_categories": return h.cats;
       case "ledger_candidates": return h.cands;
       case "ledger_dismissed": return h.dismissed;
@@ -91,7 +95,7 @@ const tool = (name: string) => getTool(name as never);
 const sum = async (name: string, p: Record<string, unknown>) => tool(name).summarize(await tool(name).execute(p));
 
 beforeEach(() => {
-  h.calls = []; h.check = []; h.cats = []; h.dismissed = []; h.entries = new Map(); h.recurring = []; h.cands = []; h.month = month();
+  h.calls = []; h.check = []; h.cats = []; h.dismissed = []; h.entries = new Map(); h.recurring = []; h.cands = []; h.month = month(); h.assets = null; h.yearAssets = null;
   setAutoApprove(false);
 });
 
@@ -258,10 +262,51 @@ describe("고정 항목", () => {
   });
 });
 
+describe("자산(목돈·투자, §13)", () => {
+  const ASSETS = { total: 7_654_321, cash: 1_234_321, invest: 6_420_000, cash_day: "2026-12-01", invest_day: "2026-12-05" };
+
+  it("적기는 늘 묻는다(위험 표시) — 창에 적을 것과 지금 모인 돈. 확인 없이는 안 적고, 꼴이 틀리면 묻지도 않는다", async () => {
+    h.assets = ASSETS;
+    const g = (await ledgerGate("ledger.asset", { kind: "cash", amount: 3_000_000, day: "2026-12-10" }))!;
+    expect(g).toMatchObject({ language: "가계부 자산", isDangerous: true });
+    expect(g.preview).toContain("목돈 잔고 3,000,000원 · 2026-12-10");
+    expect(g.preview).toContain("이날 잔고를 기준으로");
+    expect(g.preview).toContain("모인 돈(지금) 7,654,321원 = 목돈 1,234,321원(12/01 잔고에 그 뒤 적힌 수입·지출을 더한 값) + 투자 6,420,000원(12/05 적음)");
+    expect((await ledgerGate("ledger.asset", { kind: "invest", amount: 1 }))!.preview).not.toContain("기준");
+    for (const bad of [{ kind: "stock", amount: 1 }, { kind: "cash", amount: -1 }, { kind: "cash" }, { kind: "cash", amount: 1, day: "12월 10일" }]) {
+      await expect(ledgerGate("ledger.asset", bad)).rejects.toThrow(/kind/);
+    }
+    await expect(tool("ledger.asset").execute({ kind: "cash", amount: 1 })).rejects.toThrow(/확인/);
+    expect(h.calls.some(([c]) => c === "ledger_asset_set")).toBe(false);
+  });
+
+  it("확인 뒤 적고(날짜를 안 주면 명령이 오늘로), 결과에 코드가 낸 모인 돈", async () => {
+    h.assets = ASSETS;
+    const text = await sum("ledger.asset", { kind: "invest", amount: 6_420_000, __approved: true });
+    expect(h.calls.find(([c]) => c === "ledger_asset_set")![1]).toEqual({ kind: "invest", amount: 6_420_000 });
+    expect(text).toContain("적음: 투자 금액 6,420,000원 · 2026-12-05");
+    expect(text).toContain("모인 돈(오늘) 7,654,321원");
+    await sum("ledger.asset", { kind: "cash", amount: "1234000", day: "2026-12-01", __approved: true });
+    expect(h.calls.filter(([c]) => c === "ledger_asset_set").pop()![1]).toEqual({ kind: "cash", amount: 1_234_000, day: "2026-12-01" });
+  });
+
+  it("읽기는 모인 돈도 싣는다(안 적었으면 그 말). 연이면 그해 끝과 달 끝마다의 값", async () => {
+    h.month = month({});
+    h.assets = null;
+    expect(await sum("ledger.read", {})).toContain("모인 돈: 목돈 잔고·투자 금액을 아직 안 적었다");
+    h.assets = { ...ASSETS, invest: null, invest_day: null, total: 1_234_321 };
+    expect(await sum("ledger.read", {})).toContain("모인 돈(오늘) 1,234,321원 = 목돈 1,234,321원(12/01 잔고에 그 뒤 적힌 수입·지출을 더한 값) + 투자 안 적음");
+    h.yearAssets = ASSETS;
+    const year = await sum("ledger.read", { year: 2026 });
+    expect(year).toContain("모인 돈(2026년 끝 — 올해면 오늘) 7,654,321원");
+    expect(year).toContain("달 끝마다 모인 돈: 2월 5,000,000원, 3월 6,000,000원");
+  });
+});
+
 describe("도구 목록·단계 칸", () => {
   it("여섯 도구가 실리고 설명에 예시가 없다, 네코 동작이 있다", () => {
     const ledger = getAllTools().filter((t) => t.name.startsWith("ledger."));
-    expect(ledger.map((t) => t.name)).toEqual(["ledger.add", "ledger.read", "ledger.edit", "ledger.delete", "ledger.category", "ledger.recurring"]);
+    expect(ledger.map((t) => t.name)).toEqual(["ledger.add", "ledger.read", "ledger.edit", "ledger.delete", "ledger.category", "ledger.recurring", "ledger.asset"]);
     for (const t of ledger) {
       expect(JSON.stringify(t)).not.toMatch(/예[:)]|예를 들|e\.g\./);
       expect(MAPPED_TOOLS).toContain(t.name);
@@ -295,6 +340,18 @@ describe("루프", () => {
     await run((ev) => { asked.push(ev.language); ev.resolve("deny"); });
     expect(asked).toEqual(["가계부에 적기"]);
     expect(cmds()).not.toContain("ledger_add");
+  });
+
+  it("오토모드여도 자산 적기는 묻고, 거부하면 안 적고 허용하면 적는다", async () => {
+    setAutoApprove(true);
+    nextTurn = (i) => (i === 0 ? { text: "", toolCalls: [{ id: "c0", name: "ledger.asset", params: { kind: "invest", amount: 5_000 } }] } : { text: "끝", toolCalls: [] });
+    const asked: string[] = [];
+    await run((ev) => { asked.push(ev.language); ev.resolve("deny"); });
+    expect(asked).toEqual(["가계부 자산"]);
+    expect(cmds()).not.toContain("ledger_asset_set");
+    turnIndex = 0;
+    await run((ev) => ev.resolve("allow_once"));
+    expect(cmds()).toContain("ledger_asset_set");
   });
 
   it("분류 제안 창은 한 차례에 한 번 — 두 번째는 묻지 않고 오류, 거절은 거절 기록에", async () => {

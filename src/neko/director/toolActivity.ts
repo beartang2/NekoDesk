@@ -37,6 +37,7 @@ const TABLE: Record<Exclude<ToolName, "user.ask" | "neko.self" | "neko.act" | "n
   "ledger.delete": "erase",
   "ledger.category": "box", // 칸을 나눈다
   "ledger.recurring": "calendar", // 매달 그날
+  "ledger.asset": "stamp",
   "code.exec": "typing",
   "doc.make": "typing",
   "program.add": "box", // 선물함에 넣는다

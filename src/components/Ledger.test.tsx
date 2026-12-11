@@ -11,7 +11,7 @@ import type { AgentStep } from "../agent/types";
 const h = vi.hoisted(() => ({
   calls: [] as { cmd: string; args?: Record<string, unknown> }[],
   on: {} as Record<string, (e: { payload: unknown }) => void>,
-  month: null as unknown, year: null as unknown, cats: [] as unknown[], recs: [] as unknown[], fail: "" as string,
+  month: null as unknown, year: null as unknown, cats: [] as unknown[], recs: [] as unknown[], fail: "" as string, assets: null as unknown,
 }));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
@@ -21,6 +21,7 @@ vi.mock("@tauri-apps/api/core", () => ({
     if (cmd === "ledger_categories") return h.cats;
     if (cmd === "ledger_recurring") return h.recs;
     if (cmd === h.fail) throw "그 내역이 없어";
+    if (cmd === "ledger_assets" || cmd === "ledger_asset_set") return h.assets;
     return null;
   }),
 }));
@@ -55,7 +56,9 @@ const MONTH: LedgerMonth = {
 const YEAR: LedgerYear = {
   year: 2026, spent: 1_010_101, income: 2_020_202, avg_spent: 303_030, saved: 404_040, by_category: [{ id: "c1", name: "식비", amount: 505_050 }],
   months: Array.from({ length: 12 }, (_, i) => ({ month: `2026-${String(i + 1).padStart(2, "0")}`, variable: i < 10 ? 100_000 : 0, fixed: i < 10 ? 50_000 : 0, income: 0, saved: 0, saved_total: i * 10 })),
+  assets: null, asset_months: Array(12).fill(null),
 };
+const ASSETS = { total: 7_777_777, cash: 1_111_111, invest: 6_666_666, cash_day: "2026-10-01", invest_day: "2026-10-05" };
 const CATS: LedgerCategory[] = [{ id: "c1", kind: "expense", name: "식비", count: 4 }, { id: "c2", kind: "expense", name: "교통", count: 0 }];
 const rec = (id: string, kind: "expense" | "income", title: string, over: Partial<Recurring> = {}): Recurring => ({
   id, kind, title, amount: 50_000, varies: false, day_of_month: 10, category_id: null, category: "그 밖", from_month: "2026-01", stopped_month: null, next_day: null, count: 3, ...over,
@@ -76,7 +79,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 9, 8, 12)); // 오늘 = 2026-10-08
   h.calls.length = 0; h.on = {}; h.fail = ""; platform.IS_PHONE = false;
-  h.month = MONTH; h.year = YEAR; h.cats = CATS; h.recs = RECS;
+  h.month = MONTH; h.year = YEAR; h.cats = CATS; h.recs = RECS; h.assets = null;
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -170,6 +173,24 @@ describe("가계부 창 — 연", () => {
     expect(last("ledger_month")).toEqual({ month: "2026-03" });
   });
 
+  it("자산을 적었으면 '모인 돈'(투자 + 목돈)과 달 끝마다의 선, 그 아래 투자·목돈 두 줄 — 적은 수입 − 지출은 작게 남는다", async () => {
+    h.year = { ...YEAR, assets: ASSETS, asset_months: [...Array(7).fill(null), 5_000_000, 6_000_000, 7_777_777, null, null] };
+    await open("연");
+    const t = text();
+    for (const n of ["모인 돈7,777,777원", "투자6,666,666원", "목돈1,111,111원", "올해 모은 돈(적은 것) 404,040원"]) expect(t).toContain(n);
+    expect(document.querySelector(".ledger__label--total strong")?.textContent).toBe("7,777,777원");
+    // 선은 처음 적은 달(8월)부터 이번 달(10월)까지
+    expect(document.querySelector(".ledger__line-ends")?.textContent).toBe("8월10월");
+    expect(document.querySelector(".ledger__line polyline")?.getAttribute("points")?.split(" ").length).toBe(3);
+  });
+
+  it("자산을 한 번도 안 적었으면 지금 칸 그대로(올해 모은 돈(적은 것) 큰 숫자와 쌓인 선, 1월부터)", async () => {
+    await open("연");
+    expect(text()).not.toContain("모인 돈");
+    expect(document.querySelector(".ledger__label--total")?.textContent).toBe("올해 모은 돈(적은 것)404,040원");
+    expect(document.querySelector(".ledger__line-ends")?.textContent).toBe("1월10월");
+  });
+
   it("앞 해로 가면 그 해를 읽는다(열두 달 다 누를 수 있다)", async () => {
     await open("연");
     fireEvent.click(screen.getByLabelText("앞 해"));
@@ -205,6 +226,38 @@ describe("가계부 창 — 관리", () => {
     fireEvent.blur(box);
     expect(screen.getByRole("alert").textContent).toBe("예산은 숫자로 적어");
     expect(called("settings_set").length).toBe(2);
+  });
+
+  it("자산: 목돈 잔고·투자 금액을 날짜(기본 오늘)와 함께 적는다. 마지막으로 적은 날과 지금 값이 보인다", async () => {
+    h.assets = ASSETS;
+    await open("관리");
+    await waitFor(() => expect(text()).toContain("10월 1일 목 기준 · 지금 1,111,111원"));
+    expect(text()).toContain("10월 5일 월 적음 · 6,666,666원");
+    expect((screen.getByLabelText("목돈 날짜") as HTMLInputElement).value).toBe("2026-10-08");
+    expect((screen.getByLabelText("목돈 날짜") as HTMLInputElement).max).toBe("2026-10-08");
+    type("목돈 금액", "1,234,000");
+    fireEvent.click(screen.getAllByRole("button", { name: "적기" })[0]);
+    await waitFor(() => expect(called("ledger_asset_set")).toEqual([{ kind: "cash", amount: 1_234_000, day: "2026-10-08" }]));
+    // 다 적으면 칸을 비우고 다시 읽는다
+    await waitFor(() => expect((screen.getByLabelText("목돈 금액") as HTMLInputElement).value).toBe(""));
+    expect(called("ledger_assets").length).toBeGreaterThan(1);
+    type("투자 날짜", "2026-09-30");
+    type("투자 금액", "0");
+    fireEvent.click(screen.getAllByRole("button", { name: "적기" })[1]);
+    await waitFor(() => expect(last("ledger_asset_set")).toEqual({ kind: "invest", amount: 0, day: "2026-09-30" }));
+  });
+
+  it("자산: 숫자가 아니면 안 적고, 명령이 낸 오류는 그 칸에 보인다. 안 적었으면 날짜 줄이 없다", async () => {
+    await open("관리");
+    expect(text()).not.toContain("기준 · 지금");
+    type("투자 금액", "많이");
+    fireEvent.click(screen.getAllByRole("button", { name: "적기" })[1]);
+    expect(screen.getByRole("alert").textContent).toBe("금액은 숫자로 적어");
+    expect(called("ledger_asset_set")).toEqual([]);
+    h.fail = "ledger_asset_set";
+    type("투자 금액", "5");
+    fireEvent.click(screen.getAllByRole("button", { name: "적기" })[1]);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("그 내역이 없어"));
   });
 
   it("고정 항목: 고치기·끊기·다시 잇기, 지우기는 이어 둔 내역 수를 알리고 두 번", async () => {
@@ -263,15 +316,21 @@ describe("가계부 창을 여는 길", () => {
   });
 
   it("가계부 도구가 끝난 단계 칸에만 '가계부 열기'가 있다. 폰에서는 가계부 장을 연다", () => {
-    const { rerender } = render(<AgentStepAccordion isRunning={false} steps={[step("ledger.add")]} />);
+    // 칸은 펼쳐야 DOM 에 들어온다(폰 메모리 — docs/neko-perf.md §5.5)
+    const open = () => fireEvent.click(document.querySelector(".step-row")!);
+    const { rerender, unmount } = render(<AgentStepAccordion isRunning={false} steps={[step("ledger.add")]} />);
+    open();
     fireEvent.click(screen.getByText("가계부 열기"));
     expect(called("panel_open")).toEqual([{ kind: "neko-ledger" }]);
     rerender(<AgentStepAccordion isRunning={false} steps={[step("todo.list")]} />);
     expect(screen.queryByText("가계부 열기")).toBeNull();
     rerender(<AgentStepAccordion isRunning steps={[step("ledger.add", "running")]} />);
     expect(screen.queryByText("가계부 열기")).toBeNull();
+    unmount();
     platform.IS_PHONE = true;
-    rerender(<AgentStepAccordion isRunning={false} steps={[step("ledger.read")]} />);
+    render(<AgentStepAccordion isRunning={false} steps={[step("ledger.read")]} />);
+    fireEvent.click(document.querySelector(".step-accordion__head--fold")!); // 폰의 지난 답은 머리줄부터
+    open();
     fireEvent.click(screen.getByText("가계부 열기"));
     expect(usePhonePanel.getState().kind).toBe("neko-ledger");
     expect(called("panel_open")).toHaveLength(1);

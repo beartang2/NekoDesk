@@ -13,9 +13,10 @@ import { LOCK_GLOBALS_JS } from "./workerLock";
  *   Pyodide 의 스크립트 둘은 워커가 앱 자체 주소에서 불러오고(blob: 스크립트는 앱 CSP 가 막는다), 나머지 파일(WASM·표준
  *   라이브러리)은 여기서 읽어 메시지로 건넨다 — 워커는 아무것도 내려받지 않는다.
  * - 파이썬에서 JS 로 가는 모듈(js·pyodide_js)을 지우고, 워커의 네트워크·저장소 전역(fetch·WebSocket·indexedDB …)도 지운다.
- * - 30초를 넘으면 iframe 째 없앤다(무한 루프). 2분 안 쓰면 내려놓는다(메모리).
+ * - 30초를 넘으면 iframe 째 없앤다(무한 루프). 2분 안 쓰면 내려놓는다(메모리). 앱이 뒤로 가도 쉬던 상자는 바로 내려놓는다.
  */
 import type { MadeFile } from "../agent/types";
+import { IS_PHONE } from "./platform";
 
 export interface PyResult { stdout: string; stderr: string; exit_code: number; truncated: boolean; image_data_url?: string; files?: MadeFile[] }
 
@@ -256,12 +257,20 @@ export function madeFiles(raw: unknown): MadeFile[] {
   });
 }
 
+/** 돌고 있거나 차례를 기다리는 실행 수 */
+let busy = 0;
+
 /** 파이썬 코드를 격리된 곳에서 돌린다. 한 번에 하나씩(먼저 온 것부터) */
 export function runPython(code: string): Promise<PyResult> {
-  const next = queue.then(() => runOnce(code));
+  busy++;
+  const next = queue.then(() => runOnce(code)).finally(() => { busy--; });
   queue = next.catch(() => {});
   return next;
 }
+
+// 폰 앱이 뒤로 가면 쉬던 상자를 바로 내려놓는다(사용자 결정 2026-12-10 — 쉬는 상자가 WebContent 에 150MB 넘게 남는다,
+// docs/neko-perf.md §5.5). 돌고 있으면 그대로 두고 끝난 뒤 2분 타이머를 따른다. 다시 쓰면 새로 띄운다(남긴 파일은 되살린다)
+if (IS_PHONE) document.addEventListener("visibilitychange", () => { if (document.hidden && !busy) drop(); });
 
 /** 시험용: 워커를 내려놓고 남긴 파일을 비운다 */
 export function resetPyBox(): void { drop(); kept = {}; }

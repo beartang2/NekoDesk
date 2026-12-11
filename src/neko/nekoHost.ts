@@ -10,6 +10,7 @@ import { setHolding } from "./holding";
 import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { stageS } from "./engine/stage-scale";
 import { startFurnitureHost } from "./furnitureHost";
+import { startWearHost } from "./wearHost";
 import { useNekoApp } from "./director/stores";
 import { IS_PHONE } from "../lib/platform";
 import { watchRoomHidden } from "./roomHidden";
@@ -68,6 +69,8 @@ export function ensureNeko(): NekoController {
     void listen("memory-warning", () => ctrl?.repaint()).catch(() => {});
     // 가구: 놓인 것을 엔진에 넘기고, 조명 켜짐·활동 중 잡은 가구를 받는다(furnitureHost)
     startFurnitureHost(ctrl);
+    // 입을 것: 입은 것을 엔진에(방·거실·마당 같이 — wearHost)
+    startWearHost(ctrl);
     // 무대 배율은 stage-scale 한 곳: 방은 82%(맥·폰 같이), 폰 거실은 70%, 맥 거실은 기본 높이부터 멈춘다. 무대 크기·장소가 바뀔 때마다 넘긴다
     {
       const cv = nekoCanvas();

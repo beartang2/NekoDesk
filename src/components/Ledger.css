@@ -94,6 +94,14 @@
 .ledger__actions > .ledger__note { flex: 1 1 100%; }
 .ledger__actions > .ledger__note + .ledger__btn { margin-right: auto; }
 
+/* 관리 · 자산: 이름 · 금액 · 날짜 · 적기, 좁으면 접힌다 */
+.ledger__asset { display: flex; flex-direction: column; gap: 4px; padding: 6px 0; border-bottom: var(--hairline); }
+.ledger__asset-name { font-size: 13.5px; flex: 1 1 auto; }
+.ledger__asset input[type="date"] { width: auto; }
+/* 연 · 모인 돈 아래 투자·목돈 두 줄 */
+.ledger__assets { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: 13px; }
+.ledger__assets li { display: contents; }
+
 /* 관리 */
 .ledger__item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: var(--hairline); font-size: 13.5px; }
 .ledger__pills { display: flex; flex-wrap: wrap; gap: 6px; }

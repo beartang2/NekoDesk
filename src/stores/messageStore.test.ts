@@ -41,3 +41,20 @@ it("setAll 로 전체 맵 갱신 (handleNew/handleDelete 대체)", () => {
   expect(get("x")).toHaveLength(1);
   expect(get("y")).toHaveLength(1);
 });
+
+it("shed(폰 메모리 경고): 지금 대화와 답을 쓰는 중인 대화만 남기고 나머지를 빼고, 뺀 id 를 돌려준다", () => {
+  const { patch, shed, get } = useMessageStore.getState();
+  patch("now", [msg("1", "보는 중")]);
+  patch("answering", [msg("2", "질문"), { ...msg("3", ""), isStreaming: true }]);
+  patch("old1", [msg("4", "예전")]);
+  patch("old2", []);
+  expect(shed("now").sort()).toEqual(["old1", "old2"]);
+  expect(Object.keys(useMessageStore.getState().messages).sort()).toEqual(["answering", "now"]);
+  expect(get("now").map((m) => m.content)).toEqual(["보는 중"]);
+  expect(get("answering")).toHaveLength(2);
+  expect(get("old1")).toEqual([]);
+  // 뺄 게 없으면 그대로(같은 맵 — 화면을 다시 그리지 않는다)
+  const before = useMessageStore.getState().messages;
+  expect(shed("now")).toEqual([]);
+  expect(useMessageStore.getState().messages).toBe(before);
+});

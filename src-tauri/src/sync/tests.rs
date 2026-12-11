@@ -280,6 +280,43 @@ fn ledger_tables_reach_the_other_device_sealed() {
 }
 
 #[test]
+fn ledger_assets_travel_sealed_with_no_day_or_kind_in_the_key() {
+    // 마이그레이션 30: 가계부 자산 ledger_asset:<무작위 id> 를 접두로 맞춘다(docs/neko-ledger.md §13). 서버는 그대로
+    use crate::db::ledger;
+    let (a, b) = (db(), db());
+    let t = "2026-12-10";
+    ledger::asset_set(&a, "cash", 1_234_000, "2026-12-01", t, "2026-12-01 09:00:00").unwrap();
+    ledger::asset_set(&a, "invest", 5_678_000, "2026-12-05", t, "2026-12-05 09:00:00").unwrap();
+    let recs: Vec<_> = push_all(&a, "A").into_iter().filter(|r| r.coll == "setting").collect();
+    assert_eq!(recs.len(), 2);
+    for r in &recs {
+        // 키(서버에 평문)에는 날짜·종류가 없고, 몸통은 암호문이다
+        assert!(r.id.starts_with("ledger_asset:") && !r.id.contains("2026") && !r.id.contains("cash") && !r.id.contains("invest"), "{}", r.id);
+        assert!(!r.blob.as_deref().unwrap().contains("1234000") && !r.blob.as_deref().unwrap().contains("2026-12"));
+    }
+    apply_all(&b, "B", &recs);
+    assert_eq!(ledger::assets(&b, t).unwrap(), ledger::assets(&a, t).unwrap());
+    assert_eq!(ledger::assets(&b, t).unwrap().unwrap().total, 1_234_000 + 5_678_000);
+    // 같은 날을 고쳐 적으면 그 키 하나만 다시 간다
+    ledger::asset_set(&a, "invest", 6_000_000, "2026-12-05", t, "2026-12-06 09:00:00").unwrap();
+    let again = push_all(&a, "A");
+    assert_eq!(again.len(), 1);
+    apply_all(&b, "B", &again);
+    assert_eq!(ledger::assets(&b, t).unwrap().unwrap().invest, Some(6_000_000));
+    assert!(crate::db::is_synced_setting("ledger_asset:x") && !crate::db::is_synced_setting("ledger_assets"));
+}
+
+#[test]
+fn upgrading_to_ledger_assets_pulls_again_from_the_start() {
+    // 옛 버전은 모르는 설정 키(ledger_asset:)를 받으면 버렸다 — 업데이트하면 한 번 처음부터 다시 받는다
+    let c = Connection::open_in_memory().unwrap();
+    crate::db::run_migrations(&c, &crate::db::MIGRATIONS[..29]).unwrap();
+    set_state(&c, "since", "99").unwrap();
+    crate::db::init_schema(&c).unwrap();
+    assert_eq!(state(&c, "since").unwrap().as_deref(), Some("0"));
+}
+
+#[test]
 fn later_write_wins_and_earlier_one_is_ignored() {
     let (a, b) = (db(), db());
     let t = todos::add(&a, "청소", None).unwrap();

@@ -16,6 +16,9 @@ import { Segmented } from "../components/ui";
 import { FurnitureTab, dropFurniture } from "./FurnitureTab";
 import { ProgramTab } from "./ProgramTab";
 import { PAGE_ROWS, Pager, useGridCols, usePaged } from "./Paged";
+import { putOn, takeOff, useWorn } from "./wear";
+import { isWearSlot } from "./wearSlots";
+import { WearThumb } from "./WearThumb";
 import "./NekoCustomizeModal.css";
 import "../components/Update.css"; // 확인 창은 새 버전 창과 같은 모양
 import "./NekoGiftBox.css";
@@ -199,11 +202,21 @@ export function openGiftBoxAt(tab: GiftTab): void {
   openNekoPanel("neko-gifts");
 }
 
+/** 선물 그림 한 칸: 입을 것은 입었을 때 모양으로(WearThumb — 옷은 본대로 고양이 몸 위에 입혀 그린다) */
+function Thumb({ g, size }: { g: NekoGift; size: number }) {
+  return g.wear && isWearSlot(g.wear.slot) ? <WearThumb slot={g.wear.slot} shape={g.shape} cut={(g.wear as { cut?: unknown }).cut} size={size} /> : <GiftThumb shape={g.shape} size={size} />;
+}
+/** 칸에 올려 두면 뜨는 글 · 폰 설명 카드의 한 줄: 받은 날과 지금 상태(놓여 있음·입고 있음) */
+const metaOf = (g: NekoGift, on: boolean) => `${DAY.format(new Date(g.at))}에 받음${g.placed ? ` · ${PLACE_NAME[g.placed.at]}에 놓여 있음` : ""}${on ? " · 입고 있음" : ""}`;
+
 export function NekoGiftPanel() {
   const all = useNekoGifts((s) => s.gifts);
   /** 선물 탭의 것: 프로그램은 실험 탭에만 보인다(무대에 놓이지 않는다) */
   const gifts = useMemo(() => all.filter((g) => !g.program), [all]);
   const [ask, setAsk] = useState<PlaceAsk | null>(null);
+  /** 지금 입은 것(자리마다 하나 — neko/wear.ts) */
+  const worn = useWorn();
+  const wearing = (g: NekoGift) => !!g.wear && worn[g.wear.slot]?.id === g.id;
   const [tab, setTabState] = useState<GiftTab>(loadTab);
   const setTab = (t: GiftTab) => { setTabState(t); try { localStorage.setItem(TAB_KEY, t); } catch { /* 저장 못 해도 지금은 바뀐다 */ } };
   // 다른 창(메인 창의 산책 기록)이 탭을 골라 열었다: 떠 있던 창도 그 탭으로(storage 는 다른 창에서 바꿨을 때만 온다)
@@ -244,29 +257,36 @@ export function NekoGiftPanel() {
           {paged.shown.map((g) => (
             <li
               key={g.id}
-              className={`neko-gifts__item${g.placed ? " neko-gifts__item--placed" : ""}${IS_PHONE ? "" : " neko-gifts__item--drag"}${drag.dragging === g.id ? " neko-gifts__item--dragging" : ""}`}
-              {...drag.props(g)}
-              title={`${g.body || g.title}\n${DAY.format(new Date(g.at))}에 받음${g.placed ? ` · ${PLACE_NAME[g.placed.at]}에 놓여 있음` : ""}`}
+              className={`neko-gifts__item${g.placed || wearing(g) ? " neko-gifts__item--placed" : ""}${IS_PHONE || g.wear ? "" : " neko-gifts__item--drag"}${drag.dragging === g.id ? " neko-gifts__item--dragging" : ""}`}
+              // 입을 것은 무대에 놓는 물건이 아니다: 끌어 놓기가 없고, 단추는 입히기·벗기기 하나다
+              {...(g.wear ? {} : drag.props(g))}
+              title={`${g.body || g.title}\n${metaOf(g, wearing(g))}`}
             >
               <button type="button" className="neko-gifts__drop" aria-label={`${g.title} 버리기`} title="버리기" onClick={() => askDrop(g)}>
                 <Trash2 size={12} />
               </button>
               {IS_PHONE ? (
                 <button type="button" className="neko-gifts__peek" onClick={() => setInfo(g)} aria-label={`${g.title} 설명 보기`}>
-                  <GiftThumb shape={g.shape} size={64} />
+                  <Thumb g={g} size={64} />
                   <span className="neko-gifts__title">{g.title}</span>
                 </button>
               ) : (
                 <>
-                  <GiftThumb shape={g.shape} size={64} />
+                  <Thumb g={g} size={64} />
                   <span className="neko-gifts__title">{g.title}</span>
                 </>
               )}
               {g.placed && <GiftScale g={g} at={g.placed.at} />}
               <div className="neko-gifts__btns">
-                <button type="button" className="settings-btn neko-gifts__btn" onClick={() => setAsk(askPlace(g))}>
-                  {g.placed ? "옮기기" : g.frame ? "걸기" : "놓기"}
-                </button>
+                {g.wear ? (
+                  <button type="button" className="settings-btn neko-gifts__btn" onClick={() => (wearing(g) ? takeOff(g.wear!.slot) : putOn(g.id))}>
+                    {wearing(g) ? "벗기기" : "입히기"}
+                  </button>
+                ) : (
+                  <button type="button" className="settings-btn neko-gifts__btn" onClick={() => setAsk(askPlace(g))}>
+                    {g.placed ? "옮기기" : g.frame ? "걸기" : "놓기"}
+                  </button>
+                )}
                 {g.placed && (
                   <button type="button" className="settings-btn neko-gifts__btn" onClick={() => useNekoGifts.getState().place(g.id, null)}>치우기</button>
                 )}
@@ -282,8 +302,8 @@ export function NekoGiftPanel() {
         <GiftInfo
           title={info.title}
           body={info.body}
-          meta={`${DAY.format(new Date(info.at))}에 받음${info.placed ? ` · ${PLACE_NAME[info.placed.at]}에 놓여 있음` : ""}`}
-          art={<GiftThumb shape={info.shape} size={96} />}
+          meta={metaOf(info, wearing(info))}
+          art={<Thumb g={info} size={96} />}
           onDrop={() => { askDrop(info); setInfo(null); }}
           onClose={() => setInfo(null)}
         />
