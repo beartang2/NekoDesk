@@ -1,25 +1,46 @@
 import type { GiftShape } from "./engine/gift-shape";
-import { WEAR_FRAME, WEAR_SLOTS, WEAR_TAIL_AT, wearBox, type WearSlot } from "./engine/wear-frame";
+import { GARMENT_SLOTS, WEAR_FRAME, WEAR_SLOTS, WEAR_TAIL_AT, wearBox, type WearSlot } from "./engine/wear-frame";
+import { WEAR_CUTS, WEAR_CUT_SLOTS, cutOf, type WearCut } from "./engine/wear-cut";
 
 /**
- * 입을 것(옷·소품)의 자리(docs/neko-wear-look.md). 자리마다 하나 — 머리 위·목·몸·꼬리.
+ * 입을 것(옷·소품)의 자리(docs/neko-wear-look.md). 자리마다 하나 — 머리 위·목·윗옷·아랫옷·꼬리.
  *
- * 왜 이 넷인가: 엔진이 고양이를 머리·몸통·꼬리 덩이와 그 사이의 목으로 그려서, 자리마다 따라갈 기준(머리 좌표·몸통 좌표·꼬리 길)이
- * 하나씩 있고 서로 겹치지 않는다. 얼굴(눈·코)과 다리는 자리로 두지 않았다 — 표정·걸음을 가린다.
+ * 왜 이렇게 나눴나: 엔진이 고양이를 머리·몸통·꼬리 덩이와 그 사이의 목으로 그려서, 자리마다 따라갈 기준(머리 좌표·몸통 좌표·꼬리 길)이
+ * 있다. 몸통에는 옷 자리가 둘이다(사용자 결정 2026-12-11: 자켓과 바지를 같이 입게). 얼굴(눈·코)은 자리로 두지 않았다 — 표정을 가린다.
  *
  * 입을 것의 모양은 선물과 같은 도형(gift-shape, 가로 -16~16 · 세로 -32~0 칸)이고, 그 칸이 몸의 어디에 얼마만 하게 놓이는지는
  * 자리가 정한다(engine/wear-frame.js WEAR_FRAME). 칸 전체가 그 자리의 크기 한도다 — 도형 검사(validateShape)가 칸 밖을 잘라 낸다.
- * 그리는 쪽(모델)에게는 WEAR_GUIDE 의 글로 그 자리의 생김새를 알린다.
+ * 옷 자리(윗옷·아랫옷)는 칸에 그린 것이 옷감이고, 옷의 모양은 옷 본(WEAR_CUTS — engine/wear-cut.js)이 정한다.
+ * 그리는 쪽(모델)에게는 WEAR_GUIDE·WEAR_CUT_GUIDE 의 글로 그 자리·본의 생김새를 알린다.
  */
-export { WEAR_FRAME, WEAR_SLOTS, WEAR_TAIL_AT, wearBox };
-export type { WearSlot };
-/** 입은 것: 자리 → 도형(그 자리 좌표계의 gift-shape). 안 입은 자리는 없거나 null */
-export type Wear = Partial<Record<WearSlot, GiftShape | null>>;
+export { GARMENT_SLOTS, WEAR_CUTS, WEAR_CUT_SLOTS, WEAR_FRAME, WEAR_SLOTS, WEAR_TAIL_AT, cutOf, wearBox };
+export type { WearCut, WearSlot };
+/**
+ * 입은 것(엔진 setWear 에 주는 꼴): 자리 → 도형(그 자리 좌표계의 gift-shape) 또는 옷 자리의 { shape, cut }. 안 입은 자리는 없거나 null.
+ * 전신 옷·치마 달린 옷은 윗옷 자리 하나로 준다(아랫옷 자리는 null — 본이 아랫도리까지 덮는다)
+ */
+export type Wear = Partial<Record<WearSlot, GiftShape | { shape: GiftShape; cut?: WearCut } | null>>;
 /** 도형이 쓸 수 있는 칸(모든 자리가 같다): 가로 -16~16, 세로 -32~0. 검사·보정에 쓴다 */
 export const WEAR_GRID = { x0: -16, x1: 16, y0: -32, y1: 0, w: 32, h: 32 } as const;
 /** 화면에 보일 자리 이름 */
-export const WEAR_LABEL: Record<WearSlot, string> = { head: "머리", neck: "목", body: "몸", tail: "꼬리" };
+export const WEAR_LABEL: Record<WearSlot, string> = { head: "머리", neck: "목", top: "윗옷", bottom: "아랫옷", tail: "꼬리" };
 export const isWearSlot = (v: unknown): v is WearSlot => typeof v === "string" && (WEAR_SLOTS as readonly string[]).includes(v);
+export const isWearCut = (v: unknown): v is WearCut => typeof v === "string" && (WEAR_CUTS as readonly string[]).includes(v);
+/** 화면에 보일 옷 본 이름 */
+export const WEAR_CUT_LABEL: Record<WearCut, string> = { full: "전신 옷", top: "윗옷", jacket: "자켓", pants: "바지", cape: "망토", dress: "치마 달린 옷", free: "특별한 옷" };
+/**
+ * 모델에게 줄 옷 본 설명(본마다 한 줄): 그 본이 몸의 어디를 덮고 어디가 열려 있는지만 — 구조 말이다. 무엇을 그릴지(색·무늬·꾸밈)는
+ * 적지 않는다. 숫자·모양은 engine/wear-cut.js 의 본과 같다
+ */
+export const WEAR_CUT_GUIDE: Record<WearCut, string> = {
+  full: "목에서 엉덩이 앞까지와 네 다리의 무릎 아래까지 덮는다. 목둘레는 파여 있고 엉덩이·꼬리 둘레는 열려 있다.",
+  top: "가슴에서 허리까지 덮는다: 등 쪽은 꼬리 앞까지 길고 배 쪽은 짧다. 목둘레는 파여 있고, 앞다리에 짧은 소매가 있다.",
+  jacket: "등과 옆구리를 덮고 배는 열려 있다(배에는 끈 하나만 두른다). 가슴 앞이 열려 있고, 앞다리에 긴 소매가 있다.",
+  pants: "허리에서 엉덩이까지 덮고, 뒷다리를 발목 위까지 덮는다.",
+  cape: "목에 묶여 등을 덮고, 엉덩이 뒤로 자락이 늘어진다. 배와 다리는 안 덮는다.",
+  dress: "가슴에서 허리까지 덮고, 허리에서 엉덩이 쪽으로 치마가 몸 둘레보다 크게 퍼진다. 목둘레는 파여 있다.",
+  free: "본이 자르지 않는다: 칸에 그린 것이 그대로 옷이 된다. 몸통 실루엣 밖(등 위·엉덩이 뒤·배 아래)에 그린 것도 잘리지 않고 보인다. 칠하지 않은 곳은 털이 보인다.",
+};
 
 /**
  * 모델에게 줄 자리 설명: 그 자리의 칸에 고양이 몸이 어떻게 놓여 있는지(구조만 — 무엇을 그릴지는 적지 않는다. 예시 물건·예시 문장 없음).
@@ -39,11 +60,17 @@ export const WEAR_GUIDE: Record<WearSlot, string> = {
     "앉거나 엎드리면 턱이 가슴 쪽으로 내려와 위쪽이 더 많이 가려진다.",
     "칸 전체의 폭은 몸통 길이의 3분의 1쯤이다.",
   ].join("\n"),
-  body: [
-    "자리: 몸통. 칸은 가로 -16~16, 세로 -32~0(위가 음수)이고, 고양이는 오른쪽을 본다.",
-    "몸통의 옆모습이 칸 가로를 꽉 채운다: 왼쪽 끝(x -16)이 엉덩이, 오른쪽 끝(x 16)이 가슴이다. 세로로는 y -26(등) ~ y -6(배) 사이의 둥근 덩이다.",
-    "몸통 실루엣 밖에 그린 것은 잘려서 안 보인다. 실루엣보다 넉넉하게 덮어 그려도 몸 모양대로 보인다.",
-    "꼬리는 왼쪽 위(x -13, y -19)에서 나오고, 다리는 배 아래로 x -8 과 x 8 쯤에서 내려가며 몸통 그림 위에 겹친다. 머리는 오른쪽 위(x 6 보다 오른쪽, y -15 보다 위)를 가린다.",
+  top: [
+    "자리: 윗옷(몸통). " + "칸은 가로 -16~16, 세로 -32~0(위가 음수)이고, 고양이는 오른쪽을 본다.",
+    "칸에 그린 것은 옷감이 된다(색·무늬·꾸밈). 옷의 모양은 고른 옷 본이 정한다: 옷감에서 본이 덮는 곳만 잘라 쓰고, 목둘레·밑단·소매는 본이 알아서 만든다. 그래서 칸 전체를 옷감으로 채워 그린다.",
+    "몸통의 옆모습은 칸 가로를 꽉 채운다: 왼쪽 끝(x -16)이 엉덩이, 오른쪽 끝(x 16)이 가슴이고, 세로로는 y -26(등) ~ y -6(배) 사이다. 무늬가 몸의 어디에 올지는 이 자리로 가늠한다.",
+    "꼬리는 왼쪽 위(x -13, y -19)에서 나오고, 다리는 배 아래로 x -8 과 x 8 쯤에서 내려간다. 머리는 오른쪽 위(x 6 보다 오른쪽, y -15 보다 위)를 가린다.",
+  ].join("\n"),
+  bottom: [
+    "자리: 아랫옷(몸통). " + "칸은 가로 -16~16, 세로 -32~0(위가 음수)이고, 고양이는 오른쪽을 본다.",
+    "칸에 그린 것은 옷감이 된다(색·무늬·꾸밈). 옷의 모양은 고른 옷 본이 정한다: 옷감에서 본이 덮는 곳만 잘라 쓰고, 목둘레·밑단·소매는 본이 알아서 만든다. 그래서 칸 전체를 옷감으로 채워 그린다.",
+    "몸통의 옆모습은 칸 가로를 꽉 채운다: 왼쪽 끝(x -16)이 엉덩이, 오른쪽 끝(x 16)이 가슴이고, 세로로는 y -26(등) ~ y -6(배) 사이다. 무늬가 몸의 어디에 올지는 이 자리로 가늠한다.",
+    "꼬리는 왼쪽 위(x -13, y -19)에서 나오고, 다리는 배 아래로 x -8 과 x 8 쯤에서 내려간다. 머리는 오른쪽 위(x 6 보다 오른쪽, y -15 보다 위)를 가린다.",
   ].join("\n"),
   tail: [
     "자리: 꼬리 가운데쯤. 칸은 가로 -16~16, 세로 -32~0(위가 음수)이다.",

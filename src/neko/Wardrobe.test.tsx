@@ -14,7 +14,8 @@ import { drawWearThumb } from "./WearThumb";
 import { NekoGiftPanel } from "./NekoGiftBox";
 import { useNekoGifts, type NekoGift } from "./gifts";
 import { wornBySlot } from "./wear";
-import { WEAR_BODY_OUTLINE, WEAR_FRAME } from "./engine/wear-frame";
+import { WEAR_BODY_OUTLINE } from "./engine/wear-frame";
+import { GARMENT_BOX, composeGarment } from "./engine/wear-cut";
 
 const shape = { v: 1 as const, parts: [{ t: "rrect" as const, x: 0, y: -16, w: 32, h: 32, rad: 0, rot: 0, c: "teal" as const }] };
 const wear = (id: string, title: string, slot: string, wornAt?: number): NekoGift =>
@@ -39,29 +40,29 @@ describe("옷장", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("자리마다 한 줄(머리·목·몸·꼬리 차례), 입을 것이 있는 자리만. 입은 것은 눌린 칸이다", () => {
-    useNekoGifts.setState({ gifts: [plain, wear("w1", "하나", "head", 5), wear("w2", "둘", "head"), wear("w3", "셋", "body"), wear("w4", "모르는 자리", "wing")] });
+  it("자리마다 한 줄(머리·목·윗옷·아랫옷·꼬리 차례), 입을 것이 있는 자리만. 입은 것은 눌린 칸이다", () => {
+    useNekoGifts.setState({ gifts: [plain, wear("w5", "다섯", "bottom"), wear("w1", "하나", "head", 5), wear("w2", "둘", "head"), wear("w3", "셋", "top"), wear("w4", "모르는 자리", "wing")] });
     render(<Wardrobe />);
-    expect([...document.querySelectorAll("legend")].map((e) => e.textContent)).toEqual(["머리", "몸"]);
+    expect([...document.querySelectorAll("legend")].map((e) => e.textContent)).toEqual(["머리", "윗옷", "아랫옷"]);
     const head = screen.getByRole("group", { name: "머리에 입을 것" });
     expect(within(head).getAllByRole("button").map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([["둘", "false"], ["하나", "true"]]);
     expect(chip("셋").getAttribute("aria-pressed")).toBe("false");
     expect(screen.queryByText("조약돌")).toBeNull();       // 보통 선물은 옷장에 없다
     expect(screen.queryByText("모르는 자리")).toBeNull();  // 모르는 자리의 것은 안 보인다
-    expect(document.querySelectorAll("canvas")).toHaveLength(3); // 칸마다 미리보기 그림 하나
+    expect(document.querySelectorAll("canvas")).toHaveLength(4); // 칸마다 미리보기 그림 하나
   });
 
   it("누르면 입고(그 자리의 다른 것은 벗는다), 입은 것을 다시 누르면 벗는다 — 자리마다 하나. 따로 벗기기 단추는 없다", () => {
-    useNekoGifts.setState({ gifts: [wear("w1", "하나", "head", 5), wear("w2", "둘", "head"), wear("w3", "셋", "body")] });
+    useNekoGifts.setState({ gifts: [wear("w1", "하나", "head", 5), wear("w2", "둘", "head"), wear("w3", "셋", "top")] });
     render(<Wardrobe />);
     fireEvent.click(chip("둘"));
     expect(worn()).toEqual({ head: "w2" });
     expect(chip("둘").getAttribute("aria-pressed")).toBe("true");
     expect(chip("하나").getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(chip("셋"));
-    expect(worn()).toEqual({ head: "w2", body: "w3" }); // 다른 자리는 그대로
+    expect(worn()).toEqual({ head: "w2", top: "w3" }); // 다른 자리는 그대로
     fireEvent.click(chip("둘"));
-    expect(worn()).toEqual({ body: "w3" });
+    expect(worn()).toEqual({ top: "w3" });
     expect(screen.getAllByRole("button")).toHaveLength(3); // 입을 것 칸 셋뿐
     expect(document.body.textContent).not.toMatch(/벗기기|입히기/);
   });
@@ -104,23 +105,35 @@ describe("입을 것 미리보기 그림", () => {
     return { ctx: ctx as unknown as CanvasRenderingContext2D, log };
   };
 
-  it("몸에 입는 것은 몸통 모양으로 오려 내 그린다(입었을 때의 모양) — 몸통 외곽이 그림 폭의 88%, 가운데에", () => {
-    const { ctx, log } = recorder();
-    drawWearThumb(ctx, "body", shape, 100);
-    const clip = log.findIndex((c) => c.startsWith("clip")), fill = log.findIndex((c) => c.startsWith("fill"));
-    expect(clip).toBeGreaterThan(0);
-    expect(fill).toBeGreaterThan(clip); // 오려 낸 다음에 칠한다
-    expect(log.filter((c) => c.startsWith("bezierCurveTo"))).toHaveLength(WEAR_BODY_OUTLINE.segs.length);
-    // 외곽 시작점 (-45, 2): 로컬 1 = 88 / 96 px, 가로 가운데는 로컬 2
-    expect(log.find((c) => c.startsWith("moveTo"))).toBe(`moveTo(${Math.round((50 + (-45 - 2) * (88 / 96)) * 10) / 10},${Math.round((50 + 2 * (88 / 96)) * 10) / 10})`);
-    expect(WEAR_FRAME.body.ox).toBe(2);
+  it("옷은 옅은 고양이 몸(몸통과 네 다리) 위에 입혀 그린다 — 몸통 외곽을 그리고 다리 넷을 긋는다", () => {
+    for (const slot of ["top", "bottom"] as const) {
+      const { ctx, log } = recorder();
+      drawWearThumb(ctx, slot, shape, 100, slot === "top" ? "jacket" : "pants");
+      expect(log.filter((c) => c.startsWith("bezierCurveTo")).length).toBeGreaterThanOrEqual(WEAR_BODY_OUTLINE.segs.length);
+      expect(log.filter((c) => c.startsWith("stroke")).length).toBeGreaterThanOrEqual(4);
+      expect(log.some((c) => c.startsWith("fill"))).toBe(true);
+    }
   });
 
-  it("머리·목·꼬리 것은 오려 내지 않고 모양 그대로 칸 가운데에", () => {
+  it("옷 그림은 엔진과 같은 것이다(본대로 구운 몸 위·자락) — 본마다 자락과 소매가 다르다", () => {
+    // 그림판을 흉내 낸다: 무엇을 만들었는지만 본다
+    const ctx = () => new Proxy({} as Record<string, unknown>, { get: (t, k: string) => k in t ? t[k] : /Gradient$/.test(k) ? () => ({ addColorStop() {} }) : k === "getImageData" ? () => ({ data: new Uint8ClampedArray(4).fill(200) }) : () => {}, set: (t, k: string, v) => { t[k] = v; return true; } });
+    const make = (w: number, h: number) => ({ width: w, height: h, getContext: ctx }) as unknown as HTMLCanvasElement;
+    const G = (cut: string) => composeGarment(shape, cut, 1, make)!;
+    for (const cut of ["cape", "dress", "free"]) expect(G(cut).over).toBeTruthy();
+    for (const cut of ["full", "top", "jacket", "pants"]) expect(G(cut).over).toBeNull();
+    expect(G("pants").legs.map((l) => !!l)).toEqual([true, false, true, false]);
+    expect(G("jacket").legs.map((l) => !!l)).toEqual([false, true, false, true]);
+    expect(G("full").box).toEqual(GARMENT_BOX);
+    expect(G("모르는 본").legs.map((l) => l?.reach)).toEqual([0.6, 0.6, 0.6, 0.6]); // 모르는 본은 전신 옷
+    expect(composeGarment(shape, "top", 1, () => ({ width: 1, height: 1, getContext: () => null }) as never)).toBeNull(); // 그림판을 못 얻으면 없음
+  });
+
+  it("소품(머리·목·꼬리)은 모양 그대로 칸 가운데에 — 몸은 안 그린다", () => {
     for (const slot of ["head", "neck", "tail"] as const) {
       const { ctx, log } = recorder();
       drawWearThumb(ctx, slot, shape, 100);
-      expect(log.some((c) => c.startsWith("clip"))).toBe(false);
+      expect(log.some((c) => c.startsWith("bezierCurveTo"))).toBe(false);
       expect(log.some((c) => c.startsWith("fill"))).toBe(true);
     }
   });

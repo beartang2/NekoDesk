@@ -202,9 +202,9 @@ export function openGiftBoxAt(tab: GiftTab): void {
   openNekoPanel("neko-gifts");
 }
 
-/** 선물 그림 한 칸: 입을 것은 입었을 때 모양으로(WearThumb — 몸에 입는 것은 몸통 모양으로 오려 낸다) */
+/** 선물 그림 한 칸: 입을 것은 입었을 때 모양으로(WearThumb — 옷은 본대로 고양이 몸 위에 입혀 그린다) */
 function Thumb({ g, size }: { g: NekoGift; size: number }) {
-  return g.wear && isWearSlot(g.wear.slot) ? <WearThumb slot={g.wear.slot} shape={g.shape} size={size} /> : <GiftThumb shape={g.shape} size={size} />;
+  return g.wear && isWearSlot(g.wear.slot) ? <WearThumb slot={g.wear.slot} shape={g.shape} cut={(g.wear as { cut?: unknown }).cut} size={size} /> : <GiftThumb shape={g.shape} size={size} />;
 }
 /** 칸에 올려 두면 뜨는 글 · 폰 설명 카드의 한 줄: 받은 날과 지금 상태(놓여 있음·입고 있음) */
 const metaOf = (g: NekoGift, on: boolean) => `${DAY.format(new Date(g.at))}에 받음${g.placed ? ` · ${PLACE_NAME[g.placed.at]}에 놓여 있음` : ""}${on ? " · 입고 있음" : ""}`;
