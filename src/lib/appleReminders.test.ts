@@ -24,7 +24,7 @@ vi.mock("../api/tauri", async (orig) => ({
   settingsApi: { get: async (k: string) => h.db.get(k) ?? null, set: async (k: string, v: string) => void h.db.set(k, v) },
 }));
 
-import { appleTodos, remAdd, remGate, remId, remLineTail, saveAppleRemSettings, withReminders } from "./appleReminders";
+import { appleTodos, groupOf, remAdd, remGate, remId, remLineTail, saveAppleRemSettings, withReminders } from "./appleReminders";
 
 const rem = (id: string, extra: Record<string, unknown> = {}) => ({ id, list: "l1", title: id, notes: "", due: null, due_all_day: false, done: false, done_at: null, ...extra });
 
@@ -87,5 +87,20 @@ describe("고치기·지우기 확인 창", () => {
     await expect(getTool("todo.edit").execute({ id: milk.id, content: "두유" })).rejects.toThrow(/확인/);
     expect(h.args.some(([c]) => c === "apple_rem_remove")).toBe(false);
     expect(await getTool("todo.delete").execute({ ids: [milk.id], __approved: true })).toBe(1);
+  });
+});
+
+describe("묶음(docs/neko-todo.md)", () => {
+  it("미리 알림은 그 목록 이름, 자체 할 일은 붙인 묶음, 없으면 null", async () => {
+    await saveAppleRemSettings(true, ["l1"]);
+    h.items = [rem("a")];
+    const [t] = await appleTodos(false);
+    expect(groupOf(t)).toBe("할 일");
+    const own = { id: 1, content: "x", status: "open" as const, priority: null, due_at: null, created_at: "", completed_at: null };
+    expect(groupOf({ ...own, group_name: "집" })).toBe("집");
+    expect(groupOf(own)).toBeNull();
+    // 미리 알림의 묶음(목록)은 바꾸지 않는다, ids 로 여럿 고치기는 자체 할 일만이라 묻지 않는다
+    expect(() => remGate("todo.edit", { id: t.id, group: "집" })).toThrow("목록은 바꾸지 않아");
+    expect(remGate("todo.edit", { id: t.id, ids: [1, 2], group: "집" })).toBeNull();
   });
 });

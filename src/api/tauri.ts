@@ -35,9 +35,12 @@ export const todosApi = {
   /** 완료된 할 일 (최근 완료순). */
   listDone: () => invoke<Todo[]>("todo_list_done"),
 
-  /** 추가하고 생성된 항목을 반환. */
-  add: (content: string, dueAt: string | null = null) =>
-    invoke<Todo>("todo_add", { content, dueAt }),
+  /** 추가하고 생성된 항목을 반환. group: 묶음 이름(없으면 묶음 없음) */
+  add: (content: string, dueAt: string | null = null, group: string | null = null) =>
+    invoke<Todo>("todo_add", { content, dueAt, group }),
+
+  /** 묶음 붙이기(group 이 null·빈 글이면 빼기). 있는 할 일 수 */
+  setGroup: (ids: number[], group: string | null) => invoke<number>("todo_set_group", { ids, group }),
 
   /** 완료 처리. 실제로 바뀐 항목이 있으면 true. */
   complete: (id: number) => invoke<boolean>("todo_complete", { id }),

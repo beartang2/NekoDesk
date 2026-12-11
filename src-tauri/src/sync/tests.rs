@@ -317,6 +317,47 @@ fn upgrading_to_ledger_assets_pulls_again_from_the_start() {
 }
 
 #[test]
+fn todo_groups_travel_sealed_and_an_old_device_edit_keeps_them() {
+    // 마이그레이션 31: 할 일 묶음은 todo 기록의 칸(docs/neko-todo.md). 서버는 그대로, 몸통은 암호문
+    let (a, b) = (db(), db());
+    let t = todos::add(&a, "우유", None).unwrap();
+    todos::set_group(&a, &[t.id], Some("장보기")).unwrap();
+    let recs = push_all(&a, "A");
+    assert!(recs.iter().all(|r| !r.blob.as_deref().unwrap().contains("장보기") && !r.id.contains("장보기")));
+    apply_all(&b, "B", &recs);
+    let id_b = todos::list_open(&b).unwrap()[0].id;
+    assert_eq!(todos::list_open(&b).unwrap()[0].group_name.as_deref(), Some("장보기"));
+
+    // 묶음만 바꿔도 간다, 빼면 빠진다
+    todos::set_group(&a, &[t.id], Some("집")).unwrap();
+    apply_all(&b, "B", &push_all(&a, "A"));
+    assert_eq!(todos::list_open(&b).unwrap()[0].group_name.as_deref(), Some("집"));
+
+    // 묶음 칸을 모르는 옛 기기가 고쳐 올린 기록(칸 없음)은 묶음을 지운 게 아니다 — 지금 값을 지킨다
+    todos::complete(&b, id_b).unwrap();
+    let mut old = push_all(&b, "B").pop().unwrap();
+    old.blob = Some(seal(&KEY, &old, r#"{"content":"우유","status":"done","priority":null,"due_at":null,"created_at":"2026-12-01 00:00:00","completed_at":"2026-12-11 09:00:00","moved_to":null,"moved_at":null}"#.as_bytes()).unwrap());
+    apply_all(&a, "A", &[old]);
+    let got = &todos::list_done(&a).unwrap()[0];
+    assert_eq!((got.status.as_str(), got.group_name.as_deref()), ("done", Some("집")));
+
+    todos::set_group(&a, &[t.id], None).unwrap();
+    apply_all(&b, "B", &push_all(&a, "A"));
+    assert_eq!(todos::list_done(&b).unwrap()[0].group_name, None, "칸이 null 이면 뺀다");
+}
+
+#[test]
+fn upgrading_to_todo_groups_pulls_again_from_the_start() {
+    // 옛 버전은 모르는 칸(group_name)을 받으면 버렸다 — 업데이트하면 한 번 처음부터 다시 받는다
+    let c = Connection::open_in_memory().unwrap();
+    crate::db::run_migrations(&c, &crate::db::MIGRATIONS[..30]).unwrap();
+    set_state(&c, "since", "99").unwrap();
+    crate::db::init_schema(&c).unwrap();
+    assert_eq!(state(&c, "since").unwrap().as_deref(), Some("0"));
+    assert_eq!(todos::add(&c, "새 것", None).unwrap().group_name, None);
+}
+
+#[test]
 fn later_write_wins_and_earlier_one_is_ignored() {
     let (a, b) = (db(), db());
     let t = todos::add(&a, "청소", None).unwrap();

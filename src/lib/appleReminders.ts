@@ -125,6 +125,11 @@ export async function withReminders<T extends Todo>(own: T[], done: boolean): Pr
   return apple.length ? [...own, ...apple] : own;
 }
 
+/** 할 일의 묶음: 미리 알림은 그 목록 이름(바꾸지 않는다), 자체 할 일은 네코가 붙인 묶음. 이름이 같으면 한 묶음 */
+export function groupOf(t: Todo | AppleTodo): string | null {
+  return ("rid" in t ? t.list : t.group_name) || null;
+}
+
 /** 도구 결과 한 줄 꼬리: 미리 알림이면 [목록]·메모(따옴표 안 한 줄) */
 export function remLineTail(t: Todo | AppleTodo): string {
   if (!("rid" in t)) return "";
@@ -185,8 +190,10 @@ export function remGate(name: "todo.edit" | "todo.delete", params: Record<string
     };
   }
   const id = Number(params["id"]);
-  if (!(id < 0)) return null;
+  // ids 로 여럿 고치기는 자체 할 일만(todo.edit 가 미리 알림 id 를 거절한다)
+  if (!(id < 0) || (Array.isArray(params["ids"]) && params["ids"].length)) return null;
   const t = editable(id);
+  if (params["group"] || params["clear_group"] === true) throw new Error("미리 알림의 묶음은 그 목록 이름이야 — 목록은 바꾸지 않아.");
   const changed = [
     params["content"] && `내용: ${String(params["content"])}`,
     params["due_at"] && `마감: ${String(params["due_at"])}`,

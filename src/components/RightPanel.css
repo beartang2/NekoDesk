@@ -458,6 +458,31 @@
 .todo-edit__text:focus,
 .todo-edit__due:focus { outline: none; border-color: var(--accent); }
 
+/* 할 일 묶음 머리줄(이름 · 개수 · 화살표, 눌러 접기·펴기). 긴 이름은 말줄임, 패널이 좁아도 가로로 안 넘친다 */
+.todo-group { flex: none; min-width: 0; }
+.todo-group__head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 0 0;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.todo-group__head:hover { color: var(--text-primary); }
+.todo-group__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.todo-group__n { flex: none; font-weight: 400; }
+.todo-group__head .acc-chevron { margin-left: auto; }
+/* 묶음 없는 할 일 앞의 가는 선(머리줄 대신) */
+.todo-group--none { height: 0; margin: 2px 0; border-top: 1px solid var(--border); }
+
 .todo-done-toggle {
   background: var(--layer-hover);
   border: none;

@@ -927,9 +927,22 @@ mod commands {
         db: State<'_, DbState>,
         content: String,
         due_at: Option<String>,
+        group: Option<String>,
     ) -> Result<Todo, AppError> {
         let conn = db.0.lock()?;
-        crate::db::todos::add(&conn, &content, due_at.as_deref())
+        let mut t = crate::db::todos::add(&conn, &content, due_at.as_deref())?;
+        if let Some(g) = crate::db::todos::group_of(group.as_deref()) {
+            crate::db::todos::set_group(&conn, &[t.id], Some(&g))?;
+            t.group_name = Some(g);
+        }
+        Ok(t)
+    }
+
+    /// 묶음 붙이기·빼기(group 이 없거나 비면 뺀다). 있는 할 일 수.
+    #[tauri::command(async)]
+    pub fn todo_set_group(db: State<'_, DbState>, ids: Vec<i64>, group: Option<String>) -> Result<usize, AppError> {
+        let conn = db.0.lock()?;
+        crate::db::todos::set_group(&conn, &ids, group.as_deref())
     }
 
     #[tauri::command(async)]
@@ -2620,6 +2633,7 @@ pub fn run() {
             commands::todo_update,
             commands::todo_delete,
             commands::todo_reopen,
+            commands::todo_set_group,
             commands::schedule_list,
             commands::schedule_add,
             commands::schedule_delete,
