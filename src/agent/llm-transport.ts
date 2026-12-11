@@ -13,6 +13,7 @@ import type { LlmMessage, NativeSearchResult } from "./types";
 import { budgetBlockReason, useClaudeBudget } from "../stores/claudeBudget";
 import { claudeContextFor, useSettingsStore } from "../stores/settingsStore";
 import { savedEffort } from "../lib/effort";
+import { plainHttpAllowed } from "../stores/modelProfiles";
 
 /**
  * LLM 요청이 나가는 단 하나의 문.
@@ -335,13 +336,13 @@ export const PLAIN_HTTP_HINT =
 
 /**
  * `${base}${path}` 로 보내는 fetch 와 같다. base 를 안 주면 활성 프로필 주소다.
- * Claude 주소면 위의 중계로 돌린다. 평문 http 로 맥 밖에 보내는 건 막는다.
+ * Claude 주소면 위의 중계로 돌린다. 평문 http 로 맥 밖에 보내는 건 막는다 — 그 주소의 외부 프로필이 스위치를 켰으면(맥만) 보낸다.
  * `kind` 는 캐시 측정에 쓰는 호출 종류 이름이다(Claude 길에서만 읽는다 — 요청에는 안 실린다).
  */
 export async function llmFetch(path: string, init: RequestInit = {}, base?: string, kind?: string): Promise<Response> {
   const url = base ?? useSettingsStore.getState().llmUrl;
   const model = claudeModelOf(url);
-  if (!model && isPlainHttp(url)) throw new Error(`이 주소로는 보내지 않았어. ${PLAIN_HTTP_HINT}`);
+  if (!model && isPlainHttp(url) && !plainHttpAllowed(url)) throw new Error(`이 주소로는 보내지 않았어. ${PLAIN_HTTP_HINT}`);
   if (!model) return fetch(`${url}${path}`, init);
   if (path === "/v1/chat/completions") return claudeChat(model, init, kind);
   return claudeLocal(model, path);

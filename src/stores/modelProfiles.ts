@@ -73,6 +73,8 @@ export interface ModelProfile {
   url: string;
   /** 관리형이면 llama-server 실행 인자, 외부면 null. */
   config: LlamaConfig | null;
+  /** 외부 프로필만: 맥 밖 평문 http 주소로도 보낸다(llm-transport 의 isPlainHttp 를 넘는다). 없으면 꺼짐, 폰은 무시. */
+  allowPlainHttp?: boolean;
 }
 
 export interface ProfileState {
@@ -94,6 +96,20 @@ export function profileUrl(p: ModelProfile): string {
   // llama-server 를 0.0.0.0 에 띄웠더라도 앱이 붙는 건 언제나 루프백이다.
   const host = p.config.host === "0.0.0.0" ? "127.0.0.1" : p.config.host;
   return `http://${host}:${p.config.port}`;
+}
+
+/**
+ * 이 주소의 외부 프로필이 평문 http 를 켰나(llmFetch 가 묻는다). 저장값만 읽는다 — 프로필이 없을 때 만드는 loadProfiles 를
+ * 부르면 요청 하나가 활성 주소를 바꿀 수 있다. 폰은 늘 아니다(프로필은 이 기기에만 있고 맞추지 않는다).
+ */
+export function plainHttpAllowed(url: string): boolean {
+  if (IS_PHONE) return false;
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) ?? "null") as ProfileState | null;
+    return !!s?.profiles?.some((p) => !p.config && p.allowPlainHttp === true && profileUrl(p) === url);
+  } catch {
+    return false;
+  }
 }
 
 export function isClaudeProfile(p: ModelProfile): boolean {

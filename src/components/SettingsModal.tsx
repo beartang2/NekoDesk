@@ -764,7 +764,14 @@ export function ModelProfilesSection() {
                   </div>
                   {/* 경고는 주소 줄 아래 — 같은 줄에 두면 긴 글이 입력칸을 눌러 없앤다 */}
                   <Collapse open={isPlainHttp(editing.url)}>
-                    <div className="server-error">{PLAIN_HTTP_HINT} 이 주소로는 연결하지 않아.</div>
+                    {/* 스위치는 맥만 — 폰은 켜 둔 값이 있어도 막는다(modelProfiles.plainHttpAllowed) */}
+                    {!IS_PHONE && (
+                      <SwitchRow label="암호화 없이 보내기" checked={editing.allowPlainHttp === true}
+                        onChange={(on) => patchProfile(editing.id, { allowPlainHttp: on })} />
+                    )}
+                    <div className="server-error">
+                      {!IS_PHONE && editing.allowPlainHttp ? "대화가 암호화 없이 네트워크를 지나간다." : `${PLAIN_HTTP_HINT} 이 주소로는 연결하지 않아.`}
+                    </div>
                   </Collapse>
                 </>
               )}

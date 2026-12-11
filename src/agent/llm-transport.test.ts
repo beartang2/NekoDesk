@@ -6,6 +6,8 @@ import { it, expect, beforeEach, vi, describe } from "vitest";
 type Ev = { event: string; data?: unknown };
 const script = vi.hoisted(() => ({ events: [] as Ev[], hasKey: true }));
 const invoke = vi.hoisted(() => vi.fn());
+const platform = vi.hoisted(() => ({ phone: false }));
+vi.mock("../lib/platform", async (orig) => ({ ...(await orig<object>()), get IS_PHONE() { return platform.phone; } }));
 
 vi.mock("@tauri-apps/api/core", () => {
   class Channel<T> {
@@ -21,6 +23,7 @@ import { useClaudeBudget } from "../stores/claudeBudget";
 
 beforeEach(() => {
   localStorage.clear();
+  platform.phone = false;
   script.events = [];
   script.hasKey = true;
   invoke.mockReset();
@@ -465,6 +468,61 @@ describe("평문 http 막기", () => {
     await expect(llmFetch("/v1/models", {}, "http://192.168.0.10:8080")).rejects.toThrow(/보내지 않았어/);
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
+  });
+
+  /** 외부 프로필의 '암호화 없이 보내기'(맥만). 프로필은 localStorage 에만 있다 */
+  const profiles = (list: { url: string; allowPlainHttp?: boolean; config?: object | null }[]) =>
+    localStorage.setItem("nekodesk_model_profiles", JSON.stringify({
+      activeId: "p0", profiles: list.map((p, i) => ({ id: `p${i}`, name: `p${i}`, config: null, ...p })),
+    }));
+  const LAN = "http://192.168.0.10:8080";
+
+  it("그 주소의 외부 프로필이 켰으면 보낸다 — 활성 주소 길도, base 를 주는 길도", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("{}"));
+    vi.stubGlobal("fetch", fetchMock);
+    profiles([{ url: LAN, allowPlainHttp: true }]);
+    await llmFetch("/v1/models", {}, LAN);
+    useSettingsStore.getState().setLlmUrl(LAN);
+    await llmFetch("/v1/chat/completions", { method: "POST" });
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([`${LAN}/v1/models`, `${LAN}/v1/chat/completions`]);
+    vi.unstubAllGlobals();
+  });
+
+  it("스위치가 꺼졌거나 없으면, 다른 주소의 프로필이 켰어도 막는다", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("{}"));
+    vi.stubGlobal("fetch", fetchMock);
+    for (const list of [
+      [{ url: LAN }],
+      [{ url: LAN, allowPlainHttp: false }],
+      [{ url: "http://192.168.0.99:8080", allowPlainHttp: true }, { url: LAN }],
+      // 관리형 프로필에는 스위치가 없다 — 값이 있어도 보지 않는다
+      [{ url: LAN, allowPlainHttp: true, config: { model: "m.gguf", host: "192.168.0.10", port: 8080 } }],
+    ]) {
+      profiles(list);
+      await expect(llmFetch("/v1/models", {}, LAN)).rejects.toThrow(/보내지 않았어/);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it("폰에서는 켜 둔 값이 있어도 막는다", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("{}"));
+    vi.stubGlobal("fetch", fetchMock);
+    platform.phone = true;
+    profiles([{ url: LAN, allowPlainHttp: true }]);
+    await expect(llmFetch("/v1/models", {}, LAN)).rejects.toThrow(/보내지 않았어/);
+    expect(fetchMock).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it("loopback·Tailscale·https 는 스위치 없이 지금처럼 간다", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("{}"));
+    vi.stubGlobal("fetch", fetchMock);
+    for (const base of ["http://127.0.0.1:8803", "http://100.101.2.3:8080", "http://box.tail1234.ts.net:8080", "https://192.168.0.10:8080"]) {
+      await llmFetch("/v1/models", {}, base);
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    vi.unstubAllGlobals();
   });
 });
 
