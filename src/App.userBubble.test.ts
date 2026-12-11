@@ -4,10 +4,10 @@ import { readFileSync } from "node:fs";
 
 /**
  * 사용자 말풍선은 글자 그대로(사용자 2026-12-10: "2*3*3, 2*3*3*2니까" 의 별 사이가 기울임이 됐다).
- * App 은 통째로 띄우기 무거워 소스에서 본다: 사용자 말은 마크다운 그리기를 안 거치고, 줄바꿈은 CSS 가 살린다
+ * App 은 통째로 띄우기 무거워 소스(말 목록 components/ChatMessages.tsx)에서 본다: 사용자 말은 마크다운 그리기를 안 거치고, 줄바꿈은 CSS 가 살린다
  */
 describe("사용자 말풍선", () => {
-  const app = readFileSync("src/App.tsx", "utf8") as string;
+  const app = readFileSync("src/components/ChatMessages.tsx", "utf8") as string;
   const css = readFileSync("src/App.css", "utf8") as string;
   const at = app.indexOf('m.content && (m.role === "user" ? (');
   const user = app.slice(at, app.indexOf(") : (", at));
