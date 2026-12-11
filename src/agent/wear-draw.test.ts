@@ -5,9 +5,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({ completion: vi.fn() }));
 vi.mock("./llm-client", () => ({ fetchCompletionMessage: (...a: unknown[]) => h.completion(...a) }));
 
-import { drawWear, wearProblems } from "./wear-draw";
+import { cutsFor, drawWear, wearProblems } from "./wear-draw";
 import { DEFAULT_SHAPE, MAX_PARTS, validateShape } from "../neko/engine/gift-shape";
-import { WEAR_GUIDE } from "../neko/wearSlots";
+import { WEAR_CUT_GUIDE, WEAR_GUIDE } from "../neko/wearSlots";
 
 const call = (name: string, params: Record<string, unknown>) => ({ text: "", reasoning: "", toolCalls: [{ id: "x", name, params }] });
 const part = (x: number, y: number) => ({ t: "rrect", x, y, w: 10, h: 4, rad: 1, rot: 0, c: "red" });
@@ -63,8 +63,40 @@ describe("그리기", () => {
     expect((await drawWear("a", "head"))!.shape).toEqual(validateShape(SHAPE));
     h.completion.mockResolvedValueOnce(call("wear_draw", { wear_shape: { parts: [] } }));
     h.completion.mockResolvedValueOnce(call("wear_fix", { keep: true }));
-    expect(await drawWear("a", "body")).toBeNull();
+    expect(await drawWear("a", "top")).toBeNull();
     h.completion.mockResolvedValueOnce(null);
     expect(await drawWear("a", "tail")).toBeNull();
+  });
+
+  it("윗옷·아랫옷 자리면 본(wear_cut)도 고른다 — 그 자리를 차지하는 본만, 본 이름과 덮는 곳만(예시 없음). 다른 자리엔 본 칸이 없다", async () => {
+    expect(cutsFor("top")).toEqual(["full", "top", "jacket", "cape", "dress", "free"]);
+    expect(cutsFor("bottom")).toEqual(["full", "pants", "dress", "free"]);
+    expect(cutsFor("head")).toEqual([]);
+    h.completion.mockResolvedValueOnce(call("wear_draw", { wear_shape: SHAPE, wear_cut: "jacket" })); // 캔버스가 없어 고치기 호출은 안 간다
+    const d = await drawWear("겉옷", "top");
+    expect(d).toMatchObject({ slot: "top", wearCut: "jacket", problems: [] });
+    const tool = JSON.stringify(h.completion.mock.calls[0][1]);
+    expect(tool).toContain('"wear_cut"');
+    expect(tool).toContain('"enum":["full","top","jacket","cape","dress","free"]');
+    expect(tool).toContain(JSON.stringify(WEAR_CUT_GUIDE.jacket).slice(1, -1));
+    expect(tool).not.toMatch(/예:|예시|예\)/);
+    h.completion.mockResolvedValueOnce(call("wear_draw", { wear_shape: SHAPE }));
+    const hat = await drawWear("모자", "head");
+    expect(hat).toMatchObject({ slot: "head" });
+    expect(hat!.wearCut).toBeUndefined();
+    expect(JSON.stringify(h.completion.mock.calls[1][1])).not.toContain("wear_cut");
+  });
+
+  it("본이 없거나 자리에 안 맞으면 검사가 고칠 거리로 알리고, 고치기에서 고른 본을 따른다 — 못 고르면 그 자리의 기본 본. 두 자리 본이면 윗옷 자리에 놓인다", async () => {
+    withCanvas();
+    h.completion.mockResolvedValueOnce(call("wear_draw", { wear_shape: SHAPE, wear_cut: "jacket" })); // 아랫옷 자리에 자켓
+    h.completion.mockResolvedValueOnce(call("wear_fix", { keep: true, wear_cut: "dress" }));
+    const d = await drawWear("옷", "bottom");
+    expect(d!.problems).toEqual([expect.stringContaining("본(wear_cut)이 없거나 아랫옷 자리에 안 맞는다")]);
+    expect(JSON.stringify(h.completion.mock.calls[1][0])).toContain("앱이 검사하다 고친 것");
+    expect(d).toMatchObject({ slot: "top", wearCut: "dress" }); // 치마 달린 옷은 윗옷 자리에 놓이고 아랫옷도 차지한다
+    h.completion.mockResolvedValueOnce(call("wear_draw", { wear_shape: SHAPE }));
+    h.completion.mockResolvedValueOnce(call("wear_fix", { keep: true }));
+    expect(await drawWear("옷", "bottom")).toMatchObject({ slot: "bottom", wearCut: "pants" });
   });
 });

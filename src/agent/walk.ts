@@ -15,8 +15,8 @@ import { programGifts, PROGRAM_MAX, useNekoGifts, type GiftProgram } from "../ne
 import { drawGift, type DrawnGift } from "./gift-draw";
 import { drawFurniture, type DrawnFurniture } from "./furniture-draw";
 import { drawWear } from "./wear-draw";
-import { WEAR_LABEL, WEAR_SLOTS, isWearSlot, type WearSlot } from "../neko/wearSlots";
-import { putOn, wearItems, wornBySlot } from "../neko/wear";
+import { WEAR_LABEL, WEAR_SLOTS, isWearSlot, type WearCut, type WearSlot } from "../neko/wearSlots";
+import { putOn, slotsOf, wearItems, wornBySlot } from "../neko/wear";
 import { heartLines, heartNow, loadHeart } from "./neko-heart";
 import { ACT_LABEL, chooseAmong, chooseStudyTopic, chooseWalkTopic, currentLean, noteWonder, takeTopicAsk, touchMemories } from "./neko-mind";
 import { useNekoFurniture } from "../neko/furniture";
@@ -42,8 +42,8 @@ export interface WalkGift {
   play?: string;
   /** 실제 물건 크기(small·medium·large). 없으면 medium */
   size?: string;
-  /** wear — 입을 것의 자리와 가져와서 바로 입었나(docs/neko-wear.md) */
-  wear?: { slot: WearSlot; now: boolean };
+  /** wear — 입을 것의 자리·옷 본과 가져와서 바로 입었나(docs/neko-wear.md) */
+  wear?: { slot: WearSlot; now: boolean; cut?: WearCut };
 }
 
 export interface WalkReport {
@@ -317,7 +317,7 @@ interface Gathered {
   /** 공부 산책이 실패해 읽을거리로 줄 때 그 주소(읽어 온 첫 출처) */
   url?: string;
   /** 다 그려진 입을 것(자리·모양·바로 입을지). 못 그렸으면 null — 대신 주운 것(needsPocket) */
-  dressed?: { slot: WearSlot; now: boolean; shape: import("../neko/engine/gift-shape").GiftShape } | null;
+  dressed?: { slot: WearSlot; now: boolean; shape: import("../neko/engine/gift-shape").GiftShape; cut?: WearCut } | null;
   /** 주운 것·기념품 이름이 다시 골라도 예전 것과 겹쳤다 — 대신 주운 것(pocket)을 가져간다 */
   repeated?: boolean;
   /** 네코가 고른 선물이 안 돼 대신 가져가는 주운 것(POCKET 에서, 예전 것과 안 겹치게) */
@@ -409,7 +409,7 @@ export function startWalkBrain(ctx: WalkCtx): WalkBrain {
       // 입을 것은 선물함에(옷장에서 입는다). 바로 입기로 했으면 입힌다 — 그 자리의 다른 것은 벗는다(자리마다 하나)
       if (g.kind === "wear" && g.dressed && g.id) {
         try {
-          useNekoGifts.getState().add({ id: g.id, title: gift.title, body: gift.body, shape: g.dressed.shape, wear: { slot: g.dressed.slot } });
+          useNekoGifts.getState().add({ id: g.id, title: gift.title, body: gift.body, shape: g.dressed.shape, wear: { slot: g.dressed.slot, ...(g.dressed.cut ? { cut: g.dressed.cut } : {}) } });
           if (g.dressed.now) putOn(g.id);
         } catch { /* 선물함이 안 돼도 보고는 한다 */ }
       }
@@ -564,7 +564,9 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
     } else if (g.kind === "wear") {
       // 입을 것: 지나온 곳, 지금 입은 것(자리마다), 갖고 있는 입을 것(겹치지 않게) — 무엇을 어느 자리에, 바로 입을지는 네코가
       const all = useNekoGifts.getState().gifts, on = wornBySlot(all);
-      const wearing = WEAR_SLOTS.filter((k) => on[k]).map((k) => `${WEAR_LABEL[k]}: ${on[k].title}`).join(", ");
+      // 두 자리를 차지하는 옷은 한 번만(윗옷·아랫옷: 이름)
+      const wearing = [...new Set(WEAR_SLOTS.map((k) => on[k]).filter(Boolean))]
+        .map((x) => `${slotsOf(x).map((k) => WEAR_LABEL[k as WearSlot] ?? k).join("·")}: ${x.title}`).join(", ");
       const have = wearItems(all).slice(0, 8).map((x) => x.title).filter(Boolean);
       g.material = [
         walked ? `지나온 곳:\n${walked}` : "",
@@ -671,7 +673,7 @@ async function walk(ctx: WalkCtx, g: Gathered, signal: AbortSignal): Promise<voi
   if (g.kind === "wear" && !g.repeated) {
     const slot = g.report.wear_slot, title = g.report.gift_title;
     const d = slot && title ? await drawWear(title, slot, g.report.gift_body).catch(() => null) : null;
-    g.dressed = d && slot ? { slot, now: g.report.wear_now, shape: d.shape } : null;
+    g.dressed = d ? { slot: d.slot, now: g.report.wear_now, shape: d.shape, ...(d.wearCut ? { cut: d.wearCut } : {}) } : null;
   }
   // 3-2. 가구: 고양이와 견준 크기로 그리고 쓰임새를 고른다(furniture-draw). 그림과 같이 끊지 않는다
   if (g.kind === "furniture" && g.report.gift_title) {
@@ -726,14 +728,14 @@ function compose(g: Gathered): WalkReport {
           ...(g.kind === "trinket" || g.kind === "place"
             ? { shape: validateShape(g.drawn?.shape), ...(g.drawn?.play ? { play: g.drawn.play } : {}), ...(g.drawn?.size ? { size: g.drawn.size } : {}) }
             : {}),
-          ...(g.kind === "wear" && g.dressed ? { shape: g.dressed.shape, wear: { slot: g.dressed.slot, now: g.dressed.now } } : {}),
+          ...(g.kind === "wear" && g.dressed ? { shape: g.dressed.shape, wear: { slot: g.dressed.slot, now: g.dressed.now, ...(g.dressed.cut ? { cut: g.dressed.cut } : {}) } } : {}),
         };
 
   const diary = r?.diary || (g.findings ? "급하게 돌아왔어. 알아본 건 물어보면 얘기해 줄게." : "산책 다녀왔어.");
   const giftText = `\n\n**선물: ${gift.url ? `[${gift.title}](${gift.url})` : gift.title}**\n${gift.body}` +
     (gift.file ? `\n(임시 보관함에 넣어 뒀어: ${gift.file})` : "") +
     (gift.kind === "furniture" && g.furnished ? "\n(가구 탭에 넣어 뒀어)" : "") +
-    (gift.wear ? (gift.wear.now ? `\n(${WEAR_LABEL[gift.wear.slot]}에 바로 입었어)` : "\n(옷장에 넣어 뒀어)") : "") +
+    (gift.wear ? (gift.wear.now ? "\n(바로 입었어)" : "\n(옷장에 넣어 뒀어)") : "") +
     // 맥에서 이 메시지(meta.program)만 누르면 실행 창이 열린다(App). 폰·옛 기록은 글자로만
     (prog ? "\n([실험 탭에 넣어 뒀어](#program))" : "");
   const content = diary + giftText;

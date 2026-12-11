@@ -1,7 +1,7 @@
 import { fetchCompletionMessage } from "./llm-client";
 import type { OpenAiToolSchema } from "./types";
 import { DEFAULT_SHAPE, MAX_PARTS, drawShape, shapeBounds, validateShape, type GiftShape } from "../neko/engine/gift-shape";
-import { WEAR_GRID, WEAR_GUIDE, WEAR_LABEL, type WearSlot } from "../neko/wearSlots";
+import { GARMENT_SLOTS, WEAR_CUTS, WEAR_CUT_GUIDE, WEAR_CUT_LABEL, WEAR_CUT_SLOTS, WEAR_GRID, WEAR_GUIDE, WEAR_LABEL, cutOf, type WearCut, type WearSlot } from "../neko/wearSlots";
 import { DRAW_TOKENS, GIFT_SHAPE_SCHEMA, drawingHow, partsCut } from "./gift-draw";
 
 /**
@@ -11,6 +11,9 @@ import { DRAW_TOKENS, GIFT_SHAPE_SCHEMA, drawingHow, partsCut } from "./gift-dra
  * 받은 도형은 코드가 검사·보정하고(validateShape — 칸 밖은 잘리고 상한을 넘는 도형은 버린다, wearProblems — 무엇이 잘렸나), 칸 위에
  * 그린 그림과 그 검사 결과를 보여 주고 한 번 고치게 한다(그대로 둘지는 모델이 — keep). 쓸 만한 도형이 없으면 null(부르는 쪽이 선물
  * 실패 길로 — 산책은 대신 주운 것).
+ * 윗옷·아랫옷 자리면 옷 본(wear_cut — 그 자리에 놓이거나 그 자리를 차지하는 본만, 설명은 wearSlots WEAR_CUT_GUIDE 의 구조 말)도 같이 고른다.
+ * 그린 도형은 옷감이 되고 본이 모양을 정한다(사용자 결정 2026-12-11). 본이 없거나 자리에 안 맞으면 검사가 고칠 거리로 알리고, 고치기에서도
+ * 못 고르면 그 자리의 기본 본. 두 자리를 차지하는 본이면 놓이는 자리는 본을 따른다(DrawnWear.slot).
  */
 
 const SHAPE = {
@@ -20,16 +23,32 @@ const SHAPE = {
     "도형 4~28개, 뒤에 적은 게 위에 그려진다. 입체감은 앱이 입힌다",
 };
 
-const DRAW_TOOL = {
+const garment = (slot: WearSlot) => (GARMENT_SLOTS as readonly string[]).includes(slot);
+/** 그 자리에서 고를 수 있는 본: 그 자리를 차지하는 본(두 자리 옷 포함). 윗옷·아랫옷 자리가 아니면 없다 */
+export const cutsFor = (slot: WearSlot): WearCut[] => (garment(slot) ? WEAR_CUTS.filter((c) => (WEAR_CUT_SLOTS[c] as readonly string[]).includes(slot)) : []);
+
+/** 본 칸: 그 자리의 본만, 이름과 덮는 곳(구조 말)만 */
+const cutField = (slot: WearSlot, more = "") => {
+  const cuts = cutsFor(slot);
+  return {
+    type: "string",
+    enum: cuts,
+    description: `옷 본 — 몸의 어디를 어떤 모양으로 덮나(칸에 그린 것은 옷감이 된다)${more}:\n` + cuts.map((c) => `${c} ${WEAR_CUT_LABEL[c]}: ${WEAR_CUT_GUIDE[c]}`).join("\n"),
+  };
+};
+
+const drawTool = (slot: WearSlot) => ({
   type: "function",
   function: {
     name: "wear_draw",
     description: "입을 것을 그 자리의 칸에 그린다",
-    parameters: { type: "object", properties: { wear_shape: SHAPE }, required: ["wear_shape"] },
+    parameters: garment(slot)
+      ? { type: "object", properties: { wear_shape: SHAPE, wear_cut: cutField(slot) }, required: ["wear_shape", "wear_cut"] }
+      : { type: "object", properties: { wear_shape: SHAPE }, required: ["wear_shape"] },
   },
-} as OpenAiToolSchema;
+}) as OpenAiToolSchema;
 
-const FIX_TOOL = {
+const fixTool = (slot: WearSlot) => ({
   type: "function",
   function: {
     name: "wear_fix",
@@ -39,10 +58,11 @@ const FIX_TOOL = {
       properties: {
         keep: { type: "boolean", description: "고칠 데가 없으면 true 만 낸다. 이때 wear_shape 는 적지 않는다" },
         wear_shape: SHAPE,
+        ...(garment(slot) ? { wear_cut: cutField(slot, ". 바꿀 때만 적는다") } : {}),
       },
     },
   },
-} as OpenAiToolSchema;
+}) as OpenAiToolSchema;
 
 const SYSTEM = "너는 고양이가 입을 것을 도형 몇 개로 그리는 화가야.";
 const HOW = drawingHow("- 자리 설명의 몸 생김새에 맞게, 그 자리에 입었을 때 보일 모습으로 그려. 고양이 몸은 그리지 마.");
@@ -93,6 +113,10 @@ function renderInGrid(shape: GiftShape, size = 256): string | null {
 export interface DrawnWear {
   /** 검사를 거친 최종 모양(그 자리의 칸) */
   shape: GiftShape;
+  /** 놓이는 자리 — 두 자리를 차지하는 본이면 본을 따른다(윗옷) */
+  slot: WearSlot;
+  /** 옷 본(윗옷·아랫옷 자리만) */
+  wearCut?: WearCut;
   /** 처음 그림(검사 뒤). 안 고쳤으면 shape 와 같은 것 */
   first: GiftShape;
   /** 처음 그림에서 코드가 찾은 고칠 거리(고치기 호출에 같이 갔다) */
@@ -112,13 +136,16 @@ export async function drawWear(title: string, slot: WearSlot, about = "", signal
       { role: "system", content: `${SYSTEM} wear_draw 툴로 답해.` },
       { role: "user", content: [`그릴 것: ${title}`, about && `설명: ${about}`, guide, HOW].filter(Boolean).join("\n\n") },
     ],
-    { tools: [DRAW_TOOL], max_tokens: DRAW_TOKENS },
+    { tools: [drawTool(slot)], max_tokens: DRAW_TOKENS },
     undefined,
     signal
   ).catch(() => null);
-  const raw = turn?.toolCalls.find((c) => c.name === "wear_draw")?.params?.wear_shape;
+  const drawn = turn?.toolCalls.find((c) => c.name === "wear_draw")?.params, raw = drawn?.wear_shape;
   if (!raw || typeof raw !== "object") return null;
+  const cuts = cutsFor(slot), okCut = (v: unknown): v is WearCut => (cuts as unknown[]).includes(v);
   const first = validateShape(raw), problems = wearProblems(raw, first);
+  if (cuts.length && !okCut(drawn?.wear_cut)) problems.push(`본(wear_cut)이 없거나 ${WEAR_LABEL[slot]} 자리에 안 맞는다 — ${cuts.join("·")} 중 하나`);
+  let fixedCut: unknown;
   let fixedRaw: unknown = null;
   const url = signal?.aborted ? null : renderInGrid(first);
   if (url) {
@@ -132,22 +159,28 @@ export async function drawWear(title: string, slot: WearSlot, about = "", signal
               `네가 '${title}'(으)로 ${WEAR_LABEL[slot]} 자리에 그린 그림이야. 점선이 그 자리의 칸이다. 그 자리에 입었을 때 바로 '${title}'인 걸 ` +
               "알아볼까? 알아보기 어렵거나 자리 설명과 안 맞는 데가 있으면 고쳐 wear_shape 를 다시 내. 이미 잘 맞으면 keep 만 true 로 내.\n\n" +
               (problems.length ? `앱이 검사하다 고친 것:\n${problems.map((p) => `- ${p}`).join("\n")}\n\n` : "") +
-              `지금 모양: ${JSON.stringify({ parts: first.parts })}\n\n${guide}` },
+              `지금 모양: ${JSON.stringify({ parts: first.parts })}${okCut(drawn?.wear_cut) ? `\n지금 본: ${drawn!.wear_cut}` : ""}\n\n${guide}` },
             { type: "image_url", image_url: { url } },
           ],
         },
       ],
-      { tools: [FIX_TOOL], max_tokens: DRAW_TOKENS },
+      { tools: [fixTool(slot)], max_tokens: DRAW_TOKENS },
       undefined,
       signal
     ).catch(() => null);
     const f = fix?.toolCalls.find((c) => c.name === "wear_fix")?.params;
     if (f && f.keep !== true && f.wear_shape && typeof f.wear_shape === "object") fixedRaw = f.wear_shape;
+    fixedCut = f?.wear_cut;
   }
   // 고친 것이 쓸 만하면 그것, 아니면 처음 것. 둘 다 쓸 만한 도형이 없으면 못 그린 것
   const fixed = fixedRaw ? validateShape(fixedRaw) : null;
   const usable = (s: GiftShape | null) => !!s && s !== DEFAULT_SHAPE && s.parts.length > 0;
   const shape = usable(fixed) ? fixed! : usable(first) ? first : null;
   if (!shape) return null;
-  return { shape, first, problems, cut: partsCut(`입을 것 '${title}'`, shape === fixed ? fixedRaw : raw) };
+  // 본: 고치기에서 고른 것 → 처음 것 → 그 자리의 기본 본. 놓이는 자리는 본을 따른다
+  const cut = cuts.length ? (okCut(fixedCut) ? fixedCut : okCut(drawn?.wear_cut) ? drawn.wear_cut : (cutOf(undefined, slot) as WearCut)) : undefined;
+  return {
+    shape, first, problems, cut: partsCut(`입을 것 '${title}'`, shape === fixed ? fixedRaw : raw),
+    slot: cut ? (WEAR_CUT_SLOTS[cut][0] as WearSlot) : slot, ...(cut ? { wearCut: cut } : {}),
+  };
 }

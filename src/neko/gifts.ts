@@ -8,6 +8,7 @@ import { stageS } from "./engine/stage-scale";
 import { cleanShownText } from "../lib/replyTags";
 import { useNekoStore, type NekoPlacement } from "./nekoStore";
 import { giftFeedback } from "./confidence";
+import { GARMENT_SLOTS, WEAR_CUT_SLOTS, isWearCut, type WearCut } from "./wearSlots";
 
 /**
  * 선물함: 네코가 산책에서 주워 온 물건(설계 docs/neko-gifts.md §3·§4).
@@ -109,17 +110,29 @@ export interface NekoGift {
 /** 입을 것의 칸. slot 은 자리 이름(neko/wearSlots). 모르는 자리(새 버전이 더한 자리)는 그대로 두되 입히지 않는다 */
 export interface GiftWear {
   slot: string;
+  /**
+   * 옷 본(윗옷·아랫옷 자리만, 사용자 결정 2026-12-11 — wearSlots WEAR_CUTS). 본이 차지하는 자리(WEAR_CUT_SLOTS)의 첫 자리가 slot 이다 —
+   * 전신·치마 달린 옷·특별한 옷은 윗옷 자리에 놓이고 아랫옷 자리도 차지한다. 없으면 그 자리의 기본 본
+   */
+  cut?: WearCut;
   /** 입은 때(epoch ms). 없으면 안 입었다. 같은 자리에 여럿이면 가장 늦은 것만 입은 것 — 두 기기가 따로 입혀도 하나로 모인다 */
   wornAt?: number;
 }
 
-/** 받은 값 → 입을 것 칸. 자리 이름이 없으면 null */
+/**
+ * 받은 값 → 입을 것 칸. 자리 이름이 없으면 null. 옛 몸(body) 자리는 윗옷 자리의 전신 옷으로 읽는다. 본은 윗옷·아랫옷 자리에서만, 모르는
+ * 본은 버리고(그 자리의 기본 본), 본이 놓이는 자리와 slot 이 다르면 본을 따른다
+ */
 export function parseWear(v: unknown): GiftWear | null {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
-  const slot = typeof o.slot === "string" ? o.slot.trim().slice(0, 24) : "";
+  let slot = typeof o.slot === "string" ? o.slot.trim().slice(0, 24) : "";
   if (!slot) return null;
+  let cut: WearCut | undefined = isWearCut(o.cut) ? o.cut : undefined;
+  if (slot === "body") { slot = "top"; cut ??= "full"; }
+  if (!(GARMENT_SLOTS as readonly string[]).includes(slot)) cut = undefined;
+  if (cut) slot = WEAR_CUT_SLOTS[cut][0];
   const t = o.wornAt;
-  return { slot, ...(typeof t === "number" && Number.isFinite(t) && t > 0 ? { wornAt: t } : {}) };
+  return { slot, ...(cut ? { cut } : {}), ...(typeof t === "number" && Number.isFinite(t) && t > 0 ? { wornAt: t } : {}) };
 }
 
 /** 프로그램 선물의 칸. 글은 모두 글자로만 보인다(마크다운·HTML 로 그리지 않는다) */
@@ -425,7 +438,7 @@ export const useNekoGifts = create<GiftStore>((set, get) => ({
   setWorn(id, wornAt) {
     const was = get().gifts.find((g) => g.id === id);
     if (!was?.wear) return;
-    const wear: GiftWear = { slot: was.wear.slot, ...(wornAt ? { wornAt } : {}) };
+    const wear: GiftWear = { slot: was.wear.slot, ...(was.wear.cut ? { cut: was.wear.cut } : {}), ...(wornAt ? { wornAt } : {}) };
     set({ gifts: get().gifts.map((g) => (g.id === id ? { ...g, wear } : g)) });
     quiet(giftsApi.patch(id, { wear }));
   },

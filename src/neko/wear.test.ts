@@ -96,3 +96,45 @@ describe("입히기·벗기기", () => {
     expect(out.map((g) => g.id)).toEqual(["worn"]);
   });
 });
+
+describe("옷 본 — 윗옷·아랫옷(사용자 결정 2026-12-11)", () => {
+  const cloth = (id: string, slot: string, cut?: string) => useNekoGifts.getState().add({ id, at: "2026-12-11T00:00:00Z", title: id, body: "", shape: SHAPE, wear: { slot, ...(cut ? { cut } : {}) } });
+
+  it("두 자리 옷을 입으면 윗옷·아랫옷을 벗기고, 윗옷이나 아랫옷을 입으면 그 옷을 벗긴다. 꼬리·머리는 그대로", () => {
+    cloth("jk", "top", "jacket"); cloth("pt", "bottom", "pants"); cloth("fl", "top", "full"); add("hat", "head");
+    putOn("jk", 1); putOn("pt", 2); putOn("hat", 3);
+    expect(worn()).toEqual({ top: "jk", bottom: "pt", head: "hat" });
+    putOn("fl", 4);
+    expect(worn()).toEqual({ top: "fl", bottom: "fl", head: "hat" });
+    putOn("pt", 5);
+    expect(worn()).toEqual({ bottom: "pt", head: "hat" });
+    putOn("fl", 6);
+    takeOff("bottom"); // 두 자리 옷은 어느 자리로 벗겨도 다 벗는다
+    expect(worn()).toEqual({ head: "hat" });
+  });
+
+  it("두 기기 충돌: 늦게 입은 것부터, 차지할 자리가 빈 것만 — 자켓(늦음)이 전신 옷(이름)을 밀어내면 바지(이른)는 아랫옷에 남는다", () => {
+    useNekoGifts.setState({ gifts: [
+      { id: "pt", at: "", title: "pt", body: "", shape: SHAPE as never, wear: { slot: "bottom", wornAt: 5 } },
+      { id: "fl", at: "", title: "fl", body: "", shape: SHAPE as never, wear: { slot: "top", cut: "full", wornAt: 10 } },
+      { id: "jk", at: "", title: "jk", body: "", shape: SHAPE as never, wear: { slot: "top", cut: "jacket", wornAt: 20 } },
+    ] });
+    expect(worn()).toEqual({ top: "jk", bottom: "pt" });
+  });
+
+  it("읽기: 옛 몸(body) 자리는 윗옷 자리의 전신 옷, 모르는 본은 버리고, 본이 놓이는 자리를 따른다. 소품 자리엔 본이 없다", () => {
+    expect(parseWear({ slot: "body", wornAt: 3 })).toEqual({ slot: "top", cut: "full", wornAt: 3 });
+    expect(parseWear({ slot: "body", cut: "cape" })).toEqual({ slot: "top", cut: "cape" });
+    expect(parseWear({ slot: "top", cut: "몰라" })).toEqual({ slot: "top" });
+    expect(parseWear({ slot: "bottom", cut: "dress" })).toEqual({ slot: "top", cut: "dress" });
+    expect(parseWear({ slot: "head", cut: "jacket" })).toEqual({ slot: "head" });
+  });
+
+  it("입히고 벗겨도 본은 남는다", async () => {
+    cloth("cp", "top", "cape");
+    putOn("cp", 7);
+    takeOff("top");
+    await flush();
+    expect(dbGifts().find((g) => g.id === "cp")!.wear).toEqual({ slot: "top", cut: "cape" });
+  });
+});
