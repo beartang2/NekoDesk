@@ -480,6 +480,10 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         sync_named_triggers!("setting", "settings", "key", concat!("(NEW.key IN ", synced_keys!(), " OR NEW.key LIKE 'walk:%' OR NEW.key LIKE 'know:%' OR NEW.key LIKE 'diary:%' OR NEW.key LIKE 'proghtml:%' OR NEW.key LIKE 'ledger_asset:%' OR NEW.key LIKE 'rem_group:%')"), "OLD.value IS NOT NEW.value"),
         sync_tombstone!("setting", "settings", "OLD.key", concat!("(OLD.key IN ", synced_keys!(), " OR OLD.key LIKE 'walk:%' OR OLD.key LIKE 'know:%' OR OLD.key LIKE 'diary:%' OR OLD.key LIKE 'proghtml:%' OR OLD.key LIKE 'ledger_asset:%' OR OLD.key LIKE 'rem_group:%')")),
     ),
+    // 33 — 대화 말 색인(사용자 결정 2026-12-11). 대화 열기·세기·자르기·검색의 자리 찾기가 세션 하나를 보려고 표 전체를 훑었다.
+    // (session_id, created_at): 세션 찾기와 오래된 세션 고르기(prune)를 같이 받는다. created_at: 하루 마무리 재료(between)
+    "CREATE INDEX IF NOT EXISTS conversation_messages_session ON conversation_messages (session_id, created_at);
+     CREATE INDEX IF NOT EXISTS conversation_messages_time ON conversation_messages (created_at);",
 ];
 
 /// 스키마를 최신으로 올린다. 앱 시작 시 1회 호출.
@@ -625,6 +629,19 @@ mod tests {
             .query_row("SELECT count(*) FROM sync_meta WHERE coll = 'setting' AND uid = 'neko_here' AND dirty = 1", [], |r| r.get(0))
             .unwrap();
         assert_eq!(marked, 1, "동네는 다른 기기로 간다");
+    }
+
+    #[test]
+    fn message_lookups_use_the_indexes() {
+        let c = fresh();
+        let plan = |sql: &str| -> String {
+            let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+            st.query_map([], |r| r.get::<_, String>(3)).unwrap().map(|r| r.unwrap()).collect::<Vec<_>>().join(" | ")
+        };
+        assert!(plan("SELECT * FROM conversation_messages WHERE session_id = 's'").contains("conversation_messages_session"));
+        assert!(plan("SELECT session_id FROM conversation_messages GROUP BY session_id HAVING MAX(created_at) < '2026'")
+            .contains("COVERING INDEX conversation_messages_session"));
+        assert!(plan("SELECT * FROM conversation_messages WHERE created_at >= 'a' AND created_at < 'b'").contains("conversation_messages_time"));
     }
 
     #[test]
