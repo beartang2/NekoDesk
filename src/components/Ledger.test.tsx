@@ -263,15 +263,21 @@ describe("가계부 창을 여는 길", () => {
   });
 
   it("가계부 도구가 끝난 단계 칸에만 '가계부 열기'가 있다. 폰에서는 가계부 장을 연다", () => {
-    const { rerender } = render(<AgentStepAccordion isRunning={false} steps={[step("ledger.add")]} />);
+    // 칸은 펼쳐야 DOM 에 들어온다(폰 메모리 — docs/neko-perf.md §5.5)
+    const open = () => fireEvent.click(document.querySelector(".step-row")!);
+    const { rerender, unmount } = render(<AgentStepAccordion isRunning={false} steps={[step("ledger.add")]} />);
+    open();
     fireEvent.click(screen.getByText("가계부 열기"));
     expect(called("panel_open")).toEqual([{ kind: "neko-ledger" }]);
     rerender(<AgentStepAccordion isRunning={false} steps={[step("todo.list")]} />);
     expect(screen.queryByText("가계부 열기")).toBeNull();
     rerender(<AgentStepAccordion isRunning steps={[step("ledger.add", "running")]} />);
     expect(screen.queryByText("가계부 열기")).toBeNull();
+    unmount();
     platform.IS_PHONE = true;
-    rerender(<AgentStepAccordion isRunning={false} steps={[step("ledger.read")]} />);
+    render(<AgentStepAccordion isRunning={false} steps={[step("ledger.read")]} />);
+    fireEvent.click(document.querySelector(".step-accordion__head--fold")!); // 폰의 지난 답은 머리줄부터
+    open();
     fireEvent.click(screen.getByText("가계부 열기"));
     expect(usePhonePanel.getState().kind).toBe("neko-ledger");
     expect(called("panel_open")).toHaveLength(1);

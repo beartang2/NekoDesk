@@ -465,8 +465,8 @@ function Sidebar({
 
 // ── Chat messages ─────────────────────────────────────────────────────────────
 
-/** 처음에 그리는 말풍선 수, 그리고 위로 올릴 때마다 더 붙이는 수. */
-const MESSAGE_PAGE = 60;
+/** 처음에 그리는 말풍선 수, 그리고 위로 올릴 때마다 더 붙이는 수. 폰은 30(메모리 — docs/neko-perf.md §5.5) */
+const MESSAGE_PAGE = IS_PHONE ? 30 : 60;
 
 /** 표: 넓으면 옆으로 민다(App.css). 휠·트랙패드는 표 위에서도 세로는 대화 목록으로(lib/tableWheel — 맥 WebKit 이 손짓을 표에 묶었다) */
 function MdTable({ children }: { children?: React.ReactNode }) {
@@ -642,7 +642,7 @@ const MessageItem = React.memo(function MessageItem({
  */
 const keptScroll = new Map<string, { top: number; from: number }>();
 
-function ChatMessages({
+export function ChatMessages({
   messages,
   isRunning,
   onPickSuggestion,
