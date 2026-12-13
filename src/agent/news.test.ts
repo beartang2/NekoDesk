@@ -237,6 +237,34 @@ describe("news.publish 검증(§8)", () => {
     expect(sent("news_publish")).toHaveLength(0);
   });
 
+  it("CVE 번호를 다루는데 NVD·CISA·GitHub 보안 공지가 출처에 없으면 검토 전에 돌려보낸다(§10-8, 2026-12-13)", async () => {
+    const read = (urls: string[]) => new Map(urls.map((u) => [urlKey(u), { url: u, title: "", content: "원문" }]));
+    const cveBody = "## 소제목\nCVE-2026-105519는 출처에 있는 취약점이다.";
+    const check = (urls: string[], extra: Record<string, unknown> = { body: cveBody }) => checkSources(articleOf(article(urls, extra)), read(urls)).join("\n");
+    // 보도 기사만이면 처음 나온 번호의 NVD 주소를 적어 돌려보낸다. 제목에만 소문자로 있어도 같다
+    expect(check([A, B])).toContain("https://nvd.nist.gov/vuln/detail/CVE-2026-105519");
+    expect(check([A, B], { title: "cve-2026-105519 긴급 패치" })).toContain("CVE-2026-105519");
+    // 공식 자료 하나면 통과(앞 www 는 무시)
+    const official = [
+      "https://nvd.nist.gov/vuln/detail/CVE-2026-105519",
+      "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      "https://github.com/advisories/GHSA-abcd-efgh-ijkl",
+      "https://github.com/owner/repo/security/advisories/GHSA-abcd-efgh-ijkl",
+    ];
+    for (const url of official) expect(check([A, url])).toBe("");
+    // 비슷하게 생긴 다른 주소는 안 된다
+    for (const url of ["https://nvd.nist.gov.example.com/x", "https://notcisa.gov/x", "https://github.com/owner/repo", "https://github.com/owner/repo/security/policy"]) {
+      expect(check([A, url])).toContain("공식 자료가 출처에 없다");
+    }
+    // CVE 가 없는 글은 상관없다
+    expect(check([A, B], {})).toBe("");
+    // 루프에서도 검토·서버 전에 돌려보낸다
+    const events = await run([turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B], { body: cveBody })])]);
+    expect(summaries(events, "news.publish")[0]).toContain("공식 자료가 출처에 없다");
+    expect(h.review).not.toHaveBeenCalled();
+    expect(sent("news_publish")).toHaveLength(0);
+  });
+
   it("검토가 고칠 곳을 내면 그 목록이 도구 오류로 가고 보내지 않는다. 고쳐서 통과하면 보낸다(§10-9)", async () => {
     h.review.mockResolvedValueOnce({ pass: false, fixes: [{ sentence: "문제 문장", reason: "출처에 없는 숫자" }] });
     const events = await run([turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B])]), turn(["news.publish", article([A, B], { summary: "고친 요약" })])]);

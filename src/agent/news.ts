@@ -93,6 +93,24 @@ export function urlKey(raw: string): string {
   }
 }
 
+/** 글(제목·요약·본문)에 처음 나온 취약점 번호(CVE-연도-번호), 대문자로. 없으면 null */
+function cveIn(a: Article): string | null {
+  const m = /\bCVE-\d{4}-\d{4,}\b/i.exec([a.title, a.summary, a.body].join("\n"));
+  return m ? m[0].toUpperCase() : null;
+}
+
+/**
+ * CVE 글에 하나는 있어야 하는 공식 자료(§8-1, 사용자 결정 2026-12-13 — 올라간 보안 글 11개 중 6개가 보도 기사만 출처였다):
+ * 모든 CVE 에 페이지가 있는 NVD, 미국 CISA(공지·KEV), GitHub 보안 공지(GHSA). 공급사 공지는 사이트가 제각각이라 목록으로 묶지 않고
+ * 원칙(knowledge/news.md)으로 권한다
+ */
+function isOfficialCveSource(raw: string): boolean {
+  const host = siteOf(raw);
+  if (host === "nvd.nist.gov" || host === "cisa.gov" || host.endsWith(".cisa.gov")) return true;
+  if (host !== "github.com") return false;
+  return /^\/(advisories|[^/]+\/[^/]+\/security\/advisories)\/GHSA-/i.test(new URL(raw.trim()).pathname);
+}
+
 /** 사이트 = 앞 www 를 뗀 호스트 */
 function siteOf(raw: string): string {
   try {
@@ -195,6 +213,12 @@ export function checkSources(article: Article, pages: ReadPages, figures?: NewsF
   const unread = urls.filter((u) => !pages.has(urlKey(u)));
   if (unread.length) problems.push(`이번 요청에서 web.scrape 로 읽지 않은 출처: ${unread.join(" , ")} — 읽고 나서 쓰거나 sources 에서 뺀다`);
   if (new Set(urls.map(siteOf).filter(Boolean)).size < 2) problems.push("출처가 한 사이트뿐이다. 서로 다른 사이트 둘 이상에서 확인한다");
+  const cve = cveIn(article);
+  if (cve && !urls.some(isOfficialCveSource)) {
+    problems.push(
+      `취약점 번호(${cve})를 다루는 글인데 공식 자료가 출처에 없다. 그 번호의 NVD 페이지(https://nvd.nist.gov/vuln/detail/${cve})나 미국 CISA 공지·KEV 항목, GitHub 보안 공지 가운데 하나를 web.scrape 로 읽고 sources 에 넣는다. 공급사의 보안 공지도 읽을 수 있으면 같이 넣는다`,
+    );
+  }
   const allowed = new Set(urls.map(urlKey));
   const cited = article.sources.map((s) => pages.get(urlKey(s.url))?.content ?? "");
   // 코드 속 주소는 누를 수 없어도 베껴 실행된다: 출처 원문에 나온 것이나 자리만 채우는 주소만
