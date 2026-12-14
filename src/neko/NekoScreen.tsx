@@ -157,8 +157,10 @@ export function NekoScreen() {
     // 활동이 바뀌면 WAKE_MS 동안은 설정 fps 로 — 움직임이 뚝뚝 끊기지 않게
     let wakeUntil = 0;
     let wakeTimer: ReturnType<typeof setTimeout> | undefined;
+    // 감독이 준 기분·자세만 보면 그 자세인 채 스스로 걸 때(찾아와 들어오기·걸어 나가기·떨어지기) 15fps 로 끊겼다 — 움직이는 동안(busy)은 쉬지 않는다
+    let busy = false;
     const fps = () => {
-      const resting = (mood === "sleepy" || pose === "loaf" || pose === "lie") && performance.now() >= wakeUntil;
+      const resting = (mood === "sleepy" || pose === "loaf" || pose === "lie") && performance.now() >= wakeUntil && !busy;
       ctrl.setMaxFps(held ? HELD_FPS : resting ? Math.min(maxFps, REST_FPS) : maxFps);
     };
     const wake = () => {
@@ -274,6 +276,7 @@ export function NekoScreen() {
     // 커서가 이 화면(고양이 근처)에 있거나 잡혀 있으면 30Hz, 아니면 IDLE_CHECK_MS 로만
     let timer: ReturnType<typeof setTimeout>;
     const tick = () => {
+      if (ctrl.busy !== busy) { busy = ctrl.busy; fps(); }
       reportHeld(); reportCat(); reportTower();
       if (cursor) check(); else { followAway(); closeArch(); }
       timer = setTimeout(tick, held ? HELD_EVERY_MS : cursor ? CHECK_EVERY_MS : IDLE_CHECK_MS);

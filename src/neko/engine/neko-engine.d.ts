@@ -279,6 +279,8 @@ export interface NekoController {
   readonly held: [number, number] | null;
   /** 끄는 중 shiftWorld 뒤에 온, 새 좌표로 바꿔 읽은 옛 창 좌표 포인터 알림 수(다음 shiftWorld 때 0) */
   readonly lateMoves: number;
+  /** 스스로 움직이는 중(걷기·뛰기·떨어짐·잡힘·창 타기) — 호스트가 쉬는 fps 로 내리지 않게 */
+  readonly busy: boolean;
   /**
    * 캣타워(화면 모드): 다른 창들의 윗변(발판)과 옆면(벽), 세계 좌표. 가려진 부분은 빼고 준다. 바뀔 때만.
    * partial = 창 번호면 그 창 항목만 갈아 끼운다(올라탄 창이 움직일 때). 빈 목록이면 다 내린다.

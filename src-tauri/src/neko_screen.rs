@@ -939,13 +939,18 @@ fn space_changed(app: &AppHandle) {
     let held = STATE.lock().is_ok_and(|st| st.on && st.grabbing && st.grab_cat);
     log::info!(target: "space", "데스크탑 넘김: 고양이 창이 지금 데스크탑에 {}{}", if here { "있다" } else { "없다" }, if held && !here { "(잡고 있어 옮긴다)" } else { "" });
     if !here && held {
-        // 잡고 넘겼다: 손에 든 채 바로 따라온다(옮기는 동안 기다려야 해 main thread 밖에서). 숨겼다 보일 때 그리는 건 화면 창이 한다
+        // 잡고 넘겼다: 손에 든 채 바로 따라온다(옮기는 동안 기다려야 해 main thread 밖에서). 숨기지 않는다 — 창 자리·그림이 그대로라
+        // 숨길 까닭이 없는데, 숨겼다 REVEAL_AFTER 뒤에 보여 넘긴 뒤 0.65초쯤 사라졌다 튀어나왔다(사용자 2026-12-09 '순간이동')
         let (app, ns) = (app.clone(), ns as usize);
         std::thread::spawn(move || {
-            let r = move_to_active_space(&app, ns);
+            let r = move_to_active_space(&app, ns, false);
             log::info!(target: "space", "잡은 채 옮기기: {r:?}");
-            if let Ok(mut st) = STATE.lock() {
-                st.hidden_at = Some(Instant::now()); // 숨긴 채 옮겼다 — 폴러가 REVEAL_AFTER 뒤 보인다
+            // 못 옮겼으면 고양이는 옛 데스크탑에 남았다 — 손을 떠난 셈, 알아채면 찾으러 온다
+            if matches!(r, Ok("away")) {
+                if let Ok(mut st) = STATE.lock() {
+                    owner_moved(&mut st, false);
+                }
+                let _ = app.emit_to(LABEL, "neko-screen-space", false);
             }
         });
         return;
@@ -974,7 +979,7 @@ fn owner_moved(st: &mut State, here: bool) {
 pub fn follow_owner(app: &AppHandle) -> Result<&'static str, AppError> {
     let win = app.get_webview_window(LABEL).ok_or("화면 창이 없어.")?;
     let ns = win.ns_window()? as usize;
-    let r = move_to_active_space(app, ns)?;
+    let r = move_to_active_space(app, ns, true)?;
     log::info!(target: "space", "주인 찾으러 가기: {r}");
     let mut st = STATE.lock()?;
     if r == "moved" {
@@ -986,15 +991,18 @@ pub fn follow_owner(app: &AppHandle) -> Result<&'static str, AppError> {
     Ok(r)
 }
 
-/// 고양이 창을 숨긴 채 지금 데스크탑으로(공식 기능 두 단계 — `macos::join_active_space` 뒤 SPACE_SETTLE 지나 `settle_space`). main thread 가 아닌
-/// 데서 부른다(그사이 기다린다). 반환: "moved"·"here"(이미 지금 데스크탑)·"away"(못 옮김 — 다시 보인다)
-fn move_to_active_space(app: &AppHandle, ns: usize) -> Result<&'static str, AppError> {
+/// 고양이 창을 지금 데스크탑으로(공식 기능 두 단계 — `macos::join_active_space` 뒤 SPACE_SETTLE 지나 `settle_space`). `hide` 면 숨긴 채(찾아와
+/// 끝 밖에서 들어오기 — 화면 창이 그린 뒤 보인다), 아니면 보이는 채(잡고 넘김). main thread 가 아닌 데서 부른다(그사이 기다린다).
+/// 반환: "moved"·"here"(이미 지금 데스크탑)·"away"(못 옮김 — 다시 보인다)
+fn move_to_active_space(app: &AppHandle, ns: usize, hide: bool) -> Result<&'static str, AppError> {
     let here = on_main(app, move || unsafe {
         let ns = ns as *mut objc2::runtime::AnyObject;
         if macos::on_active_space(ns) {
             return true;
         }
-        macos::hide(ns);
+        if hide {
+            macos::hide(ns);
+        }
         macos::join_active_space(ns);
         false
     })?;
