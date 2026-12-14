@@ -133,9 +133,10 @@ unsafe fn boot_frames(
 /// 메인 창 최소 크기. 부팅 창(tauri.conf 360×300)이 작아야 하는 동안만 걸지 않는다.
 #[cfg(desktop)]
 const MAIN_MIN: (f64, f64) = (720.0, 520.0);
-/// 부팅 화면이 이만큼 지나도 창을 안 키우면(화면의 호출이 안 옴·늦음) Rust 가 대신 기본 크기로 키운다(대비 규칙)
+/// 부팅 화면이 이만큼 지나도 창을 안 키우면(화면의 호출이 안 옴·늦음) Rust 가 대신 기본 크기로 키운다(대비 규칙).
+/// 화면은 setup 뒤 보통 2~3초에 부른다(로그). 8초였을 때 화면이 아예 안 부른 실행은 작은 창으로 8초를 기다렸다(2026-12-14 사용자)
 #[cfg(desktop)]
-const BOOT_GRACE: std::time::Duration = std::time::Duration::from_secs(8);
+const BOOT_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 /// 부팅이 끝난 메인 창의 기본 크기(그 화면 작업 영역의 90% 까지). 처음엔 1366×768 이었는데 커지고 나면 크게 느껴져 한 단계 줄였다
 #[cfg(desktop)]
 const BOOT_SIZE: (f64, f64) = (1000.0, 650.0);
@@ -834,7 +835,18 @@ fn ios_other_audio_playing() -> bool {
     }
 }
 
-fn open_db(data_dir: PathBuf) -> Result<Connection, String> {
+/// 켤 때 단계 하나의 걸린 시간(ms) — 부팅 로그 한 줄로 모은다(boot_stages)
+type Stage = (&'static str, u128);
+
+/// "키체인 3890ms · DB 열기 12ms" 꼴
+#[cfg(desktop)]
+fn boot_stages(stages: &[Stage]) -> String {
+    stages.iter().map(|(name, ms)| format!("{name} {ms}ms")).collect::<Vec<_>>().join(" · ")
+}
+
+/// 대화 DB 를 연다. 단계별 시간도 돌려준다: 키체인(열쇠 꺼내기 — 업데이트 뒤 첫 실행은 macOS 의 '항상 허용' 창에 사용자가 답할
+/// 때까지가 든다, 자체 서명이라 업데이트마다 한 번), DB 열기(SQLCipher·WAL). 열쇠는 `db_key` 로 받는다(시험은 키체인 대신 가짜)
+fn open_db(data_dir: PathBuf, db_key: impl FnOnce() -> Result<String, crate::error::AppError>) -> Result<(Connection, [Stage; 2]), String> {
     // dev 빌드는 별도 디렉토리로 분리
     let dir = if cfg!(debug_assertions) {
         data_dir.parent()
@@ -848,14 +860,17 @@ fn open_db(data_dir: PathBuf) -> Result<Connection, String> {
     // 대화는 암호화해 둔다(db::cipher). 열쇠를 못 꺼내면 평문으로 열지 않고 멈춘다 —
     // 몰래 평문으로 돌아가면 암호화한 의미가 없고, 새 열쇠를 만들면 기존 DB 를 못 연다.
     // 실패 문구는 그대로 사용자에게 보인다(fatal_alert).
-    let key = secrets::db_key().map_err(|e| {
+    let t = std::time::Instant::now();
+    let key = db_key().map_err(|e| {
         format!("키체인에서 대화 DB 열쇠를 못 꺼냈어. 다시 켜고 키체인 창이 뜨면 \"항상 허용\"을 눌러줘.\n\n({e})")
     })?;
+    let key_ms = t.elapsed().as_millis();
+    let t = std::time::Instant::now();
     let conn = db::cipher::open(&path, &key).map_err(|e| {
         format!("대화 DB 를 열지 못했어. 디스크 공간이 부족하면 비우고 다시 켜줘. 대화 파일은 그대로 있어.\n\n({e})")
     })?;
     conn.execute_batch("PRAGMA journal_mode=WAL;").map_err(|e| e.to_string())?;
-    Ok(conn)
+    Ok((conn, [("키체인", key_ms), ("DB 열기", t.elapsed().as_millis())]))
 }
 
 /// 창이 뜨기 전에 멈출 때 이유를 보여 준다. 그냥 죽으면 사용자는 앱이 왜 안 뜨는지 모른다.
@@ -1025,19 +1040,22 @@ pub fn run() {
             // 빌드: ~/Library/Application Support/com.nekodesk.desktop
             let data_dir = app.path().app_data_dir()
                 .expect("Failed to resolve app data dir");
-            let conn = match open_db(data_dir) {
-                Ok(conn) => conn,
+            // 키체인 창이 뜨면 여기(메인 스레드)서 답을 기다린다. 그동안 창은 아직 화면을 못 그린다
+            let (conn, [key_ms, open_ms]) = match open_db(data_dir, secrets::db_key) {
+                Ok(opened) => opened,
                 Err(message) => {
                     fatal_alert(&message);
                     std::process::exit(1);
                 }
             };
-            // 키체인 창이 뜨면 여기(메인 스레드)서 답을 기다린다. 그동안 창은 아직 화면을 못 그린다
-            #[cfg(desktop)]
-            let db_ms = BOOT_AT.get().map_or(0, |t| t.elapsed().as_millis());
+            let t = std::time::Instant::now();
             db::init_schema(&conn).expect("Failed to initialize schema");
+            let schema_ms = ("표 맞추기", t.elapsed().as_millis());
             // 예전 버전이 표에 적어 둔 API 키를 키체인으로 옮긴다.
+            let t = std::time::Instant::now();
             secrets::migrate(&conn);
+            #[cfg_attr(not(desktop), allow(unused_variables))]
+            let stages = [key_ms, open_ms, schema_ms, ("비밀 옮기기", t.elapsed().as_millis())];
             app.manage(DbState(Mutex::new(conn)));
             // 기기 이름을 main thread 에서 한 번 읽어 둔다(폰은 UIKit)
             let _ = sync::run::device_name();
@@ -1121,7 +1139,7 @@ pub fn run() {
                     .build(),
             )?;
             #[cfg(desktop)]
-            boot_log(&format!("setup 끝(그중 DB·키체인 열기 {db_ms}ms)"));
+            boot_log(&format!("setup 끝({})", boot_stages(&stages)));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1489,6 +1507,35 @@ pub fn run() {
                 }
             }
         });
+}
+
+#[cfg(all(test, desktop))]
+mod boot_db_tests {
+    use super::{boot_stages, open_db};
+
+    #[test]
+    fn stage_times_read_as_one_line() {
+        assert_eq!(boot_stages(&[("키체인", 3890), ("DB 열기", 12), ("표 맞추기", 4)]), "키체인 3890ms · DB 열기 12ms · 표 맞추기 4ms");
+    }
+
+    /// 열쇠를 못 꺼내면 평문으로 열거나 새 열쇠를 만들지 않고 전과 같은 안내로 멈춘다. DB 가 없으면 새로(암호화) 만든다.
+    /// 열쇠는 가짜 — 시험은 키체인을 안 건드린다
+    #[test]
+    fn opens_a_new_db_with_stage_times_and_stops_without_the_key() {
+        let base = std::env::temp_dir().join(format!("nekodesk-boot-{}", std::process::id()));
+        let data = base.join("app");
+        let _ = std::fs::remove_dir_all(&base);
+        let err = open_db(data.clone(), || Err(crate::error::AppError::msg("거부"))).err().unwrap();
+        assert!(err.starts_with("키체인에서 대화 DB 열쇠를 못 꺼냈어.") && err.contains("(거부)"), "{err}");
+        let (conn, [(k, _), (o, _)]) = open_db(data, || Ok("ab".repeat(32))).unwrap();
+        assert_eq!((k, o), ("키체인", "DB 열기"));
+        let mode: String = conn.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
+        assert_eq!(mode, "wal");
+        drop(conn);
+        // 시험은 dev 빌드라 앱 데이터 옆 nekodesk-dev 에 만든다(배포본과 따로)
+        assert!(base.join("nekodesk-dev").join("nekodesk.sqlite").exists());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
 }
 
 #[cfg(all(test, desktop))]

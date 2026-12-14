@@ -1,5 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BOOT_GIVE_UP_MS, FONTS_WAIT_MS, waitBootGrown, type BootDeps } from "./bootSplash";
+
+const h = vi.hoisted(() => ({ phone: false, calls: [] as unknown[] }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: async (cmd: string, args: unknown) => { h.calls.push([cmd, args]); } }));
+vi.mock("./platform", () => ({ get IS_PHONE() { return h.phone; } }));
+
+import { bootStep, BOOT_GIVE_UP_MS, FONTS_WAIT_MS, waitBootGrown, type BootDeps } from "./bootSplash";
+
+describe("부팅 단계 로그", () => {
+  it("맥은 단계와 창이 가려졌는지를 Rust 로그로 보내고, 폰은 안 보낸다", () => {
+    h.calls = [];
+    vi.stubGlobal("document", { hidden: true });
+    bootStep("스크립트 시작");
+    vi.stubGlobal("document", { hidden: false });
+    bootStep("그리기 시작");
+    h.phone = true;
+    bootStep("폰");
+    h.phone = false;
+    vi.unstubAllGlobals();
+    expect(h.calls.map((c) => (c as [string, { step: string }])[1].step)).toEqual(["스크립트 시작(창 가려짐)", "그리기 시작"]);
+    expect((h.calls[0] as [string])[0]).toBe("boot_step");
+  });
+});
 
 /** 안 끝나는 약속과, 밖에서 끝내는 약속 */
 const never = new Promise<never>(() => {});

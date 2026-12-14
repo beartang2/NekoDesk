@@ -4,6 +4,19 @@
  * 으로 알린다. 둘 중 먼저 온 것에 걷는다 — 작은 창에 앱 화면이 보이지 않게. 끝없이 기다리지는 않는다.
  */
 
+import { invoke } from "@tauri-apps/api/core";
+import { IS_PHONE } from "./platform";
+
+/**
+ * 부팅 단계를 Rust 로그에 남긴다(맥·데스크톱, boot_step). 화면에는 안 보인다. 창이 가려져 있었으면 그것도 적는다 —
+ * 화면이 창 키우기를 아예 안 부른 실행이 있었다(2026-12-14 — 대비 규칙이 키움). 어디서 멈췄는지 다음 로그로 본다
+ */
+export function bootStep(step: string): void {
+  if (IS_PHONE) return;
+  const hidden = typeof document !== "undefined" && document.hidden;
+  void invoke("boot_step", { step: hidden ? `${step}(창 가려짐)` : step, at: Math.round(performance.now()) }).catch(() => {});
+}
+
 /** 글꼴 준비를 이만큼만 기다린다. 앱은 시스템 글꼴만 써서 보통 바로 끝난다 — 안 끝난다고 창 키우기를 미루지 않는다 */
 export const FONTS_WAIT_MS = 1500;
 /** 창이 다 커졌다는 소식을 이만큼 기다리고 그만둔다(Rust 의 대비 규칙 8초 + 키우기보다 길게) */

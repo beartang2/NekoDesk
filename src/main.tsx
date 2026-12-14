@@ -25,6 +25,7 @@ import { startMemoryTidy } from "./neko/memoryTidy";
 import { startDayClose } from "./neko/dayClose";
 import { startAmbient } from "./neko/ambient";
 import { startSync } from "./lib/sync";
+import { bootStep } from "./lib/bootSplash";
 import { IS_PHONE } from "./lib/platform";
 import { PHONE_K, setStageK } from "./neko/engine/stage-scale";
 import { startPhone } from "./lib/phone";
@@ -64,6 +65,7 @@ if (isViewer) document.documentElement.classList.add("viewer-window");
 const isMain = !isQuick && !isCapture && !isViewer && !isGlow && !isNekoScreen && !isNekoDecor && !panel && !isProgram && !isLedger;
 // 오래된 대화 지우기(설정). 메인 창만, 켤 때 한 번
 if (isMain) {
+  bootStep("스크립트 시작");
   void pruneOldSessions(useSettingsStore.getState().sessionRetention).catch(() => {});
   // 세션 목록·같이 쓰는 설정을 DB 에서 읽고, 다른 기기에서 온 것을 받는다(설정 › 동기화)
   startSync();
@@ -114,12 +116,14 @@ if (!IS_PHONE) {
 // 말풍선은 메모라 한 번 그린 뒤 다시 안 그리므로, 먼저 그리면 가리기 전 경로가 그대로 남는다.
 // 메인 창은 네코 외형도 먼저 읽는다 — 부팅 화면의 네코가 기본 외형으로 먼저 나오지 않게(읽기는 몇 ms, 실패해도 그린다)
 const before = [loadHome(), ...(isMain ? [useNekoStore.getState().load()] : [])];
-void Promise.allSettled(before).finally(() =>
+const waitFrom = performance.now();
+void Promise.allSettled(before).finally(() => {
+  if (isMain) bootStep(`그리기 시작(집 경로·외형 기다림 ${Math.round(performance.now() - waitFrom)}ms)`);
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
       <ErrorBoundary>
         {isCapture ? <CaptureOverlay /> : isQuick ? <QuickAsk /> : isViewer ? <ViewerWindow /> : isGlow ? <GlowAlert /> : isNekoScreen ? <NekoScreen /> : isNekoDecor ? <NekoDecorScreen /> : panel ? <NekoPanelWindow kind={panel} /> : isProgram ? <ProgramRunner /> : isExp ? <ExpWindow /> : isLedger ? <LedgerWindow /> : <App />}
       </ErrorBoundary>
     </React.StrictMode>
-  )
-);
+  );
+});

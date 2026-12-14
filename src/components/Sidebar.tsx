@@ -20,17 +20,13 @@ import { useSessionStore } from "../stores/sessionStore";
 import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { type Walk } from "../lib/walk";
 import { listen } from "@tauri-apps/api/event";
-import { waitBootGrown } from "../lib/bootSplash";
+import { bootStep, waitBootGrown } from "../lib/bootSplash";
 
 /**
  * 켤 때 잠깐 보이는 부팅 화면. 창은 작게 뜨고(tauri.conf), 네코가 졸다가 기지개를 켠 뒤
  * window_boot_done 이 창을 기본 크기로 부드럽게 키운다. 창이 다 커진 뒤에만 걷힌다(lib/bootSplash).
  */
 const BOOT_MS = 1400;
-/** 부팅 단계를 Rust 로그에 남긴다(맥·데스크톱). 화면에는 안 보인다 */
-const bootStep = (step: string) => {
-  if (!IS_PHONE) void invoke("boot_step", { step, at: Math.round(performance.now()) }).catch(() => {});
-};
 
 export function BootSplash() {
   const nekoName = useSettingsStore(nekoNameOf);
