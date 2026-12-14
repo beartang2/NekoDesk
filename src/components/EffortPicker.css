@@ -12,6 +12,13 @@
   background: var(--bg-raised);
   box-shadow: var(--shadow-md);
   -webkit-app-region: no-drag;
+  /* 아이콘 쪽(오른쪽 아래)에서 살짝 커지며 뜨고, 닫힐 땐 옅어진다 */
+  transform-origin: bottom right;
+  animation: ui-pop-in var(--dur-control) var(--ease-standard);
+}
+.effort--out {
+  animation: ui-pop-out var(--dur-micro) ease-in forwards;
+  pointer-events: none;
 }
 
 .effort__dot {

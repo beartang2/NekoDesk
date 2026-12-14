@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { Paperclip, ArrowUp, Loader2, Zap, X } from "lucide-react";
 import { historyStep, type HistoryPos } from "../lib/input-history";
 import { Attachments } from "./Attachments";
+import { FoldSlot } from "./ui";
 import { EffortPicker } from "./EffortPicker";
 import { type QueuedMessage } from "../hooks/useAgentLoop";
 import { isAutoApprove, setAutoApprove } from "../agent/permissions";
@@ -202,9 +203,11 @@ export function Composer({
       {/* 입력창은 backdrop-filter 가 있어 fixed 가 그 안에 갇힌다. body 로 내보낸다. */}
       {dragging && !locked && !overShelf &&
         createPortal(<div className="drop-overlay" aria-hidden="true">놓으면 첨부돼</div>, document.body)}
-      {queued.length > 0 && (
+      {/* 대기 줄·첨부 칩·사진 안내는 높이째 열리고 닫힌다(FoldSlot) — 입력창이 툭 커지지 않게 */}
+      <FoldSlot value={queued.length > 0 && queued} className="composer__fold">
+        {(list) => (
         <ul className="composer__queue">
-          {queued.map((q) => (
+          {list.map((q) => (
             <li key={q.id} className="composer__queued">
               <span className="composer__queued-label">대기 중</span>
               <span className="composer__queued-text">
@@ -216,13 +219,18 @@ export function Composer({
             </li>
           ))}
         </ul>
-      )}
-      {files.length > 0 && (
+        )}
+      </FoldSlot>
+      <FoldSlot value={files.length > 0 && files} className="composer__fold">
+        {(shown) => (
         <div className="composer__files">
-          <Attachments files={files} onRemove={att.remove} compact />
+          <Attachments files={shown} onRemove={att.remove} compact />
         </div>
-      )}
-      {photoNote && files.some((f) => f.dataUrl || f.doc) && <p className="composer__note">{photoNote}</p>}
+        )}
+      </FoldSlot>
+      <FoldSlot value={!!photoNote && files.some((f) => f.dataUrl || f.doc) && photoNote} className="composer__fold">
+        {(note) => <p className="composer__note">{note}</p>}
+      </FoldSlot>
       <div className="composer__row">
         <textarea
           ref={textareaRef}

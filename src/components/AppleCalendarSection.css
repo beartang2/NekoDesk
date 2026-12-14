@@ -1,6 +1,8 @@
 /* 설정 › 애플 캘린더·미리 알림: 계정마다 접는 머리줄 + 목록 색 칩.
    칩은 옆으로 이어지다 줄을 바꾸고, 긴 이름은 칩 안에서 줄인다(가로로 안 넘친다) */
-.apple-acct { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.apple-acct { display: flex; flex-direction: column; min-width: 0; }
+/* 계정 줄 아래 칩: 접고 펴는 칸(Fold) 안에서 띄워, 간격도 높이와 같이 움직인다 */
+.apple-chips--under { padding-top: 6px; }
 .apple-acct__head {
   display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; padding: 3px 0;
   background: none; border: 0; border-radius: var(--r-sm);

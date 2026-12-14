@@ -10,10 +10,10 @@ import { useTauriEvent } from "./hooks/useTauriEvent";
 import { invoke } from "@tauri-apps/api/core";
 import { runningElsewhere } from "./components/SessionMark";
 import { NekoSlot } from "./neko/NekoSlot";
-import { addWalkRecord, takeWalkOffer, walkBubble, walkChat, walkRecord, WALK_LOG_GATE } from "./neko/walkLog";
+import { addWalkRecord, listWalkLog, takeWalkOffer, walkBubble, walkChat, walkRecord, WALK_LOG_GATE } from "./neko/walkLog";
 import { growFromWalk } from "./agent/knowledge-grow";
 import { useNekoDirector } from "./neko/useNekoDirector";
-import { nekoWrites, useNekoApp } from "./neko/director/stores";
+import { nekoWrites, useNekoApp, useNekoSessions } from "./neko/director/stores";
 import { watchWalkIdle } from "./neko/walkWatch";
 import { restThink, takeGreeting } from "./agent/neko-mind";
 import { reportBigState, watchPresence } from "./neko/presence";
@@ -44,7 +44,7 @@ import { isClaudeActive, nekoNameOf, refreshNews, useSettingsStore } from "./sto
 import { budgetBlockReason } from "./stores/claudeBudget";
 import { startWalkBrain, type WalkBefore, type WalkBrain } from "./agent/walk";
 import { useNekoController } from "./neko/nekoHost";
-import { buildPath, EXTRA_WAIT_MS, fallbackLegs, hurryHome, lastWalkWith, walkingElsewhere, nextWalkAt, routineName, positionAt, toLatLon, toMeters, walkEnd, walkStart, WALK_MS, type SharedWalk, type Walk } from "./lib/walk";
+import { buildPath, fallbackLegs, hurryHome, lastWalkWith, walkingElsewhere, walkGate, walkWish, positionAt, toLatLon, toMeters, walkEnd, walkStart, WALK_MS, type SharedWalk, type Walk } from "./lib/walk";
 import { watchHere } from "./lib/here";
 import { syncAlerts } from "./lib/eventAlerts";
 import { planWalk, prepareWalk } from "./lib/walkPlan";
@@ -68,6 +68,7 @@ import { clock, parseDbTime } from "./lib/time";
 import "./App.css";
 import { ChatMessages } from "./components/ChatMessages";
 import { ConfirmBanner, ClarifyBanner, ErrorBanner, CompactSummaryBar } from "./components/ChatBanners";
+import { FoldSlot } from "./components/ui";
 import { parseAttachments, Composer } from "./components/Composer";
 import { useTheme, THEME_NEXT, THEME_LABEL, useZoom, TitleBar } from "./components/TitleBar";
 import { BootSplash, Sidebar } from "./components/Sidebar";
@@ -76,12 +77,18 @@ export { ChatMessages } from "./components/ChatMessages";
 
 // ── Session types ─────────────────────────────────────────────────────────────
 
-/** 산책 기록(lib/walk 의 Walk). 다녀온 뒤에도 남겨 다음 산책(정기 산책·추가 산책 간격)을 정한다. */
+/** 산책 기록(lib/walk 의 Walk). 다녀온 뒤에도 남겨 다음 산책(쿨타임·오늘 나간 횟수)을 잰다. */
 const WALK_KEY = "neko_walk";
 /** 다른 기기에 보이는 산책(동기화되는 설정, Rust db::SYNCED_SETTINGS). 내용은 WALK_KEY 와 같다 */
 const WALK_VIEW_KEY = "neko_walk_view";
 /** 다녀온 지난 산책의 시작·끝(다음 산책 정하기용). 아직 안 다녀왔거나 기록이 없으면 null */
 const lastWalkOf = (w: Walk | null) => (w?.done ? { start: walkStart(w), end: walkEnd(w) } : null);
+/** 네코가 할 일이 있다: 답·밥·게임·글쓰기·네코가 고른 활동(neko.act·심부름) — 산책은 할 게 없을 때만 나간다 */
+const nekoBusy = () => {
+  const a = useNekoApp.getState();
+  return !!a.feeding || !!a.game || a.writing > 0 || (!!a.chosen && performance.now() < a.chosen.until)
+    || Object.values(useNekoSessions.getState().sessions).some((x) => x.phase !== "idle" && x.phase !== "result");
+};
 
 // 세션 상태는 sessionStore 가 소유한다(Session/makeSession 도 거기서 재노출).
 
@@ -836,13 +843,10 @@ export default function App() {
   // 감독이 재우는 때(SLEEPY_MS)부터 졸고, 다시 쓰면 깬다. 산책 중엔 부를 때(callHome)만 서둘러 온다(neko/walkWatch).
   // 구독으로 봐서 App 은 졸기 시작·깰 때만 다시 그린다.
   const [idle, setIdle] = useState(false);
-  // 졸기 시작한 시각과 이번 졸음의 추가 산책 대기(5–20분, 졸 때마다 새로 뽑는다)
-  const dozeRef = useRef({ at: Date.now(), extraWait: EXTRA_WAIT_MS[0] });
   const hurryHomeRef = useRef(() => {});
   useEffect(() => watchWalkIdle({
     sleepyMs: SLEEPY_MS,
     onIdle: (on) => {
-      if (on) dozeRef.current = { at: Date.now(), extraWait: EXTRA_WAIT_MS[0] + Math.random() * (EXTRA_WAIT_MS[1] - EXTRA_WAIT_MS[0]) };
       // 네코의 마음(docs/neko-mind.md §6.2·6.3): 졸기 시작하면 돌아올 사용자에게 건넬 말과 요즘 기울기를 생각해 두고(2시간에 한 번),
       // 깨면 말풍선으로
       if (on) void restThink({ greet: true }).catch(() => {});
@@ -890,7 +894,9 @@ export default function App() {
 
   // 나갔으면 "출발", 아니면 왜 안 나갔는지 — 개발 빌드 '개발자' 칸의 '바로 보내기' 옆에 그대로 보여 준다.
   const departRef = useRef(async (): Promise<string> => "");
-  departRef.current = async () => {
+  /** 위치·길을 찾는 중(15초까지) — 그사이 또 불러도 한 번만 나간다 */
+  const departingRef = useRef(false);
+  const depart = async (): Promise<string> => {
     const midGame =
       (game.phase !== "idle" && game.phase !== "done") ||
       (wordChain.phase !== "idle" && wordChain.phase !== "done");
@@ -903,21 +909,16 @@ export default function App() {
     const blocked = budgetBlockReason();
     if (blocked) return blocked;
     if (walk && !walk.done) return "지난 산책 보고를 기다리는 중";
-    // 정기 산책(아침·점심·저녁)이면 지난 산책 끝나고 1시간, 아니면 3시간(lib/walk nextWalkAt)
-    const plan = nextWalkAt({ dozeAt: Date.now(), lastWalk: lastWalkWith(lastWalkOf(walk), shared), extraWait: 0 });
-    if (plan.at > Date.now() + 1000) {
-      return plan.routine
-        ? `다음 산책: ${new Date(plan.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} ${routineName(plan.at) ?? ""} 산책`.replace("  ", " ")
-        : `다음 산책까지 ${Math.ceil((plan.at - Date.now()) / 60_000)}분`;
-    }
-    const asked = useNekoApp.getState().lastActiveAt;
+    // 낮 7–21시·오늘 남은 횟수(맥·폰 합쳐서)·지난 산책 끝나고 1시간(lib/walk walkGate)
+    const gate = await walkGateNow();
+    if (!gate.ok) return gate.why;
     const before = await beforeWalk(); // 나가기 전 상태(위치를 묻는 사이 바뀌지 않게 먼저)
     // 집·근처 장소·걷기 길(lib/walkPlan): 폰은 앱이 앞에 있을 때 미리 정해 둔 길을 쓴다. 장소가 없으면 집 둘레를 길로 잇고,
     // 그것도 못 하면 대체 경로(동심원 위)
     const { home, plan: way } = await planWalk();
     const legs = way.legs;
-    // 위치·길을 묻는 사이(위치만 15초까지 걸린다) 사용자가 돌아왔으면 나가지 않는다.
-    if (useNekoApp.getState().lastActiveAt !== asked) return "위치·길을 찾는 사이 사용자가 돌아옴";
+    // 위치·길을 묻는 사이(위치만 15초까지 걸린다) 할 일이 생겼으면(답·밥·게임·네코가 고른 활동) 나가지 않는다
+    if (nekoBusy()) return "위치·길을 찾는 사이 할 일이 생김";
     const route = legs ?? fallbackLegs();
     const dwell = route.slice(1).map(() => (2 + Math.random() * 3) * 60_000);
     const w: Walk = { home, onMap: !!legs, places: legs ? way.stops : way.found, path: buildPath(route, Date.now(), WALK_MS, dwell), ...(before.music ? { music: true as const } : {}) };
@@ -930,6 +931,30 @@ export default function App() {
     brainRef.current = startWalkBrain({ places: w.places, here: home, before });
     return !legs ? "출발(지도 없이 대체 경로)" : way.how === "둘레 길" ? "출발(집 둘레 길)" : "출발";
   };
+  departRef.current = async () => {
+    if (departingRef.current) return "출발 준비 중";
+    departingRef.current = true;
+    try { return await depart(); } finally { departingRef.current = false; }
+  };
+
+  /** 오늘 나간 산책(산책 기록 — 다른 기기 것 포함 — 과 이 기기·같이 보는 산책)으로 지금 나갈 수 있는지 잰다 */
+  const walkGateNow = async () => {
+    const starts = [...(await listWalkLog()).map((r) => r.start), ...(walk ? [walkStart(walk)] : []), ...(shared ? [shared.start] : [])];
+    return walkGate({ now: Date.now(), lastWalk: lastWalkWith(lastWalkOf(walk), shared), starts });
+  };
+  // 감독이 깨어 있고 할 게 없을 때 묻는다(lib/walk walkWish): 나갈 수 있으면 남은 횟수·남은 낮으로 잰 확률로 산책을 고르고 출발을 건다
+  const wishRef = useRef(async (): Promise<boolean> => false);
+  wishRef.current = async () => {
+    if (away || elsewhere || eating || (walk && !walk.done) || !isClaudeActive() || budgetBlockReason()) return false;
+    const gate = await walkGateNow();
+    if (!gate.ok || Math.random() >= gate.chance) return false;
+    void departRef.current();
+    return true;
+  };
+  useEffect(() => {
+    walkWish.ask = () => wishRef.current();
+    return () => { walkWish.ask = null; };
+  }, []);
 
   // 개발 빌드에서만: 설정 › 고양이 › 개발자 '산책 바로 보내기' — 안 그러면 확인에 15–45분 걸린다
   useEffect(() => {
@@ -938,19 +963,9 @@ export default function App() {
     return () => useDevTools.setState({ walk: null });
   }, []);
 
-  // 졸고 있으면 정기 산책 시간대(아침 7–9·점심 12–14·저녁 18–20시)엔 바로(지난 산책 끝나고 1시간은 지나서), 아니면 5–20분 더 조용하고
-  // 지난 산책 3시간 뒤 나간다(lib/walk nextWalkAt).
-  // 그사이 사용자가 돌아오거나 일을 시키면 취소하고, 다시 졸 때 새로 구한다.
-  const dozing = idle && !isRunning;
   const eating = useNekoApp((s) => !!s.feeding);
   // 이 기기의 큰 상태. 이 기기가 가장 최근에 쓰였으면 다른 기기가 따른다(바뀔 때만 적는다)
   useEffect(() => { reportBigState(away ? "walk" : eating ? "eat" : idle ? "sleep" : "awake"); }, [away, eating, idle]);
-  useEffect(() => {
-    if (!dozing || gone || eating || (walk && !walk.done)) return;
-    const plan = nextWalkAt({ dozeAt: dozeRef.current.at, now: Date.now(), lastWalk: lastWalkWith(lastWalkOf(walk), shared), extraWait: dozeRef.current.extraWait });
-    const id = window.setTimeout(() => void departRef.current(), Math.max(0, plan.at - Date.now()));
-    return () => window.clearTimeout(id);
-  }, [dozing, gone, eating, walk, shared]);
 
   // 산책 중에 사용자가 부르면(채팅 보내기 — 0.1.24 부터 이것뿐) 남은 길을 버리고 1–2분 안에 곧장 온다.
   // 머리도 그때까지 알아낸 것으로 정리한다. 다른 기기에서 나간 산책은 이 기기에 away 가 없어 그대로 둔다.
@@ -1282,15 +1297,17 @@ export default function App() {
           </div>
           {/* 안내는 채팅 칸 위에 떠 있고, 오로라가 그 위에 비친다. 흐름에 두면 채팅 칸이 밀려 오로라도 같이 내려갔다. */}
           <div className="chat-banners">
-            {connectError && (
-              <ErrorBanner message={connectError} onDismiss={() => setConnectError(null)} />
-            )}
+            {/* 띠는 생기고 없어질 때 높이째 열리고 닫힌다(FoldSlot) — 채팅·입력창이 툭 밀리지 않게 */}
+            <FoldSlot value={connectError}>
+              {(m) => <ErrorBanner message={m} onDismiss={() => setConnectError(null)} />}
+            </FoldSlot>
 
-            {error && (
-              <ErrorBanner message={error} onDismiss={() => pool.clearError(activeId)} />
-            )}
+            <FoldSlot value={error}>
+              {(m) => <ErrorBanner message={m} onDismiss={() => pool.clearError(activeId)} />}
+            </FoldSlot>
 
-            {wordChain.phase !== "idle" && (
+            <FoldSlot value={wordChain.phase !== "idle"}>
+              {() => (
               <div className="wordchain-banner">
                 <span className="wordchain-banner__status">
                   {wordChain.phase === "user_turn"
@@ -1311,7 +1328,8 @@ export default function App() {
                 )}
                 <button className="wordchain-banner__close" onClick={() => { wordChain.reset(); }}>✕</button>
               </div>
-            )}
+              )}
+            </FoldSlot>
           </div>
           {compactSummaries[activeId] && (
             <CompactSummaryBar
@@ -1338,9 +1356,9 @@ export default function App() {
 
         <div className="chat-dock" ref={dockRef}>
           {/* 지금 세션이 기다리는 확인·되묻기만(세션마다 따로 든다 — 다른 세션 것은 그 세션으로 가면 보인다) */}
-          {pendingConfirm && <ConfirmBanner confirm={pendingConfirm} onResolve={(d) => pool.confirmResolve(activeId, d)} />}
+          <FoldSlot value={pendingConfirm}>{(c) => <ConfirmBanner confirm={c} onResolve={(d) => pool.confirmResolve(activeId, d)} />}</FoldSlot>
 
-          {pendingClarify && <ClarifyBanner clarify={pendingClarify} onAnswer={(a) => pool.clarifyResolve(activeId, a)} />}
+          <FoldSlot value={pendingClarify}>{(c) => <ClarifyBanner clarify={c} onAnswer={(a) => pool.clarifyResolve(activeId, a)} />}</FoldSlot>
 
           <Composer
             onSend={handleSend}

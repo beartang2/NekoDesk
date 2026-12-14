@@ -177,6 +177,63 @@ test("데스크탑(Spaces)을 넘기면 제 데스크탑에서 하던 걸 끝내
   expect(y.crossed).toEqual([]);
 });
 
+test.each([["right", 1400], ["left", 300]] as const)("찾아올 땐 가까운 끝(%s)에서 들어온다(사용자 결정 2026-12-14 — 그대로)", async (side, x0) => {
+  const y = new Yard(A);
+  const base = h.invoke.getMockImplementation()!;
+  h.invoke.mockImplementation(async (cmd: string, a?: unknown) => (cmd === "neko_screen_follow" ? "moved" : base(cmd, a as never)));
+  Object.assign(y.eng.cat, { x: x0 });
+  await y.run(500);
+  y.space(false);
+  await y.run(8000, () => y.eng.cat.x < 0 || y.eng.cat.x > A.rect[2]);
+  expect(side === "right" ? y.eng.cat.x > A.rect[2] : y.eng.cat.x < 0).toBe(true);
+});
+
+/**
+ * 잡기 범위(사용자 2026-12-09 '줄어든 것 같다'): 0.1.61 전과 같다 — 머리 둘레 38·몸 타원 50×34(배율 S 곱). 그 안이면 화면 창이 Rust 에
+ * 고양이 위라고 알리고(클릭을 받는다) 그 점은 캔버스(눌림을 받는 곳) 안이다. 밖이면 클릭을 흘린다
+ */
+test("잡기 범위: 머리 38·몸 50×34(×S) 안은 받고 밖은 흘린다 — 받는 점은 캔버스 안", async () => {
+  const y = new Yard(A);
+  await y.run(1000);
+  const e = y.eng as Engine & { S: number; cat: { y: number; face: number; rot: number } };
+  e.cat.rot = 0;
+  const S = e.S, hd = e.head, c = e.cat, r = e.region;
+  const caught = (x: number, yy: number) => {
+    act(() => h.handlers.get("neko-screen-cursor")!({ payload: null })); // 같은 답은 다시 안 보낸다 — 매번 비우고
+    h.invoke.mockClear();
+    act(() => h.handlers.get("neko-screen-cursor")!({ payload: [x, yy] }));
+    const calls = h.invoke.mock.calls.filter(([cmd]) => cmd === "neko_screen_catch"), call = calls[calls.length - 1];
+    return (call?.[1] as { on: boolean; cat: boolean } | undefined)?.cat ?? false;
+  };
+  const back = -c.face; // 꼬리 쪽(머리와 안 겹친다)
+  const inPts: [number, number][] = [[hd.x, hd.y - 37 * S], [c.x + back * 49 * S, c.y], [c.x, c.y + 33 * S]];
+  const outPts: [number, number][] = [[hd.x, hd.y - 39 * S], [c.x + back * 51 * S, c.y], [c.x, c.y + 35 * S]];
+  for (const [px, py] of inPts) {
+    expect(caught(px, py), `${px},${py}`).toBe(true);
+    expect(px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h).toBe(true);
+  }
+  for (const [px, py] of outPts) expect(caught(px, py), `${px},${py}`).toBe(false);
+});
+
+/**
+ * 끊김(사용자 2026-12-09 '엄청 버벅'): 쉬는 fps(15)는 감독이 준 기분·자세(졸림·식빵·눕기)로만 정해, 그 자세인 채 고양이가 스스로
+ * 걸으면(찾아와 들어오기·다른 모니터로 걸어 나가기·떨어지기) 2초(WAKE_MS) 뒤 15fps 로 뚝뚝 끊겼다. 쉬는 fps 는 가만있을 때만
+ */
+test.each([["setPose", "loaf"], ["setMood", "sleepy"]] as const)("%s(%s)여도 스스로 걷는 동안은 쉬는 fps(15)로 안 내린다", async (m, v) => {
+  const y = new Yard(A);
+  const fps = vi.spyOn(y.eng, "setMaxFps");
+  act(() => h.handlers.get("neko-cmd")!({ payload: { m, args: [v] } }));
+  await y.run(2500);
+  expect(fps.mock.lastCall![0]).toBe(15); // 가만있으면 쉰다
+  y.eng.enterFrom("left"); // 끝 밖에서 걸어 들어온다(찾아오기와 같은 걸음)
+  await y.run(3000);
+  expect(y.eng.cat.mode).toBe("walk");
+  expect(fps.mock.lastCall![0]).not.toBe(15);
+  await y.run(30_000, () => y.eng.cat.mode !== "walk" && y.eng.cat.mode !== "idle");
+  await y.run(500);
+  expect(fps.mock.lastCall![0]).toBe(15); // 다 와서 다시 쉬면 다시 15
+});
+
 test("주인이 먼저 돌아오면(이미 같은 데스크탑) 찾으러 가다 말고 그 자리에 그대로 있다", async () => {
   const y = new Yard(A);
   const base = h.invoke.getMockImplementation()!;

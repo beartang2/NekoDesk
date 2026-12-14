@@ -319,6 +319,10 @@ export function SettingsModal({ onClose, isDark, asTab, tab = "general", after }
 
   // "{이름}에 대해": 맥은 이 창 안의 하위 페이지(뒤로 가기), 폰은 전체 화면 한 장(PhonePanel). 열면 맨 위부터, 돌아오면 보던 자리로
   const [sub, setSub] = useState<null | NekoPageId>(null);
+  // 네코 목록 ↔ 하위 쪽(소개·일기·산책·설정)이 바뀌면 새 쪽이 살짝 떠오르며 들어온다(처음 그릴 땐 그대로 — 탭은 TAB_SLIDE 가 민다)
+  const subSeen = useRef<{ sub: typeof sub; swapped: boolean }>({ sub, swapped: false });
+  if (subSeen.current.sub !== sub) subSeen.current = { sub, swapped: true };
+  const subIn = subSeen.current.swapped && tab === "neko" ? " settings-modal__body--swap" : "";
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const backTo = useRef(0);
   const scroller = () => {
@@ -345,7 +349,7 @@ export function SettingsModal({ onClose, isDark, asTab, tab = "general", after }
   }, [sub]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const body = (
-        <div className="settings-modal__body" ref={bodyRef}>
+        <div className={`settings-modal__body${subIn}`} ref={bodyRef}>
           {tab === "neko" && sub && (
             <>
               <div className="settings-subpage">

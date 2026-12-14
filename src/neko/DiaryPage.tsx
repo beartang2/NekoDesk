@@ -8,6 +8,7 @@ import { GiftThumb } from "./NekoGiftBox";
 import { listDiary, type DiaryPage as Entry, type DiaryWeather } from "./nekoDiary";
 import { scene, weatherKind, type WeatherKind } from "./weatherWindowDraw";
 import { Pager, usePaged } from "./Paged";
+import "../components/Fold.css";
 import "./DiaryPage.css";
 
 /**
@@ -104,13 +105,19 @@ export function DiaryPage() {
   const day = useDiaryPage((s) => s.day);
   const paged = usePaged(list ?? [], ROWS);
 
+  // 목록 ↔ 한 쪽: 바뀐 쪽이 살짝 떠오르며 들어온다(처음 그릴 땐 움직임 없이). 앞뒤 날로 넘길 땐 그대로
+  const at = day && list ? list.findIndex((e) => e.day === day) : -1;
+  const mode = at < 0 ? "list" : "page";
+  const seen = useRef({ mode, swapped: false });
+  if (seen.current.mode !== mode) seen.current = { mode, swapped: true };
+  const cls = `diary${seen.current.swapped ? " ui-swap__in" : ""}`;
+
   if (!list) return null;
   if (!list.length) return <p className="settings-section__desc">아직 일기가 없습니다.</p>;
 
-  const at = day ? list.findIndex((e) => e.day === day) : -1;
   if (at < 0) {
     return (
-      <div className="diary">
+      <div key="list" className={cls}>
         {paged.last > 0 && <div className="diary__head"><span /><Pager {...paged} /></div>}
         <ul className="diary__list">
           {paged.shown.map((e) => (
@@ -128,7 +135,7 @@ export function DiaryPage() {
   const e = list[at];
   const [doodle, ...more] = e.doodles ?? [];
   return (
-    <div className="diary">
+    <div key="page" className={cls}>
       <div className="diary__head">
         <span className="diary__day">{dayLabel(e.day)}</span>
         {/* 앞뒤 날로: 다음 쪽 = 더 예전 일기(목록 차례 그대로) */}

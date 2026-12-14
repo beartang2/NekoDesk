@@ -76,7 +76,7 @@ describe("실험 탭", () => {
     expect(document.querySelector(".pager")).toBeNull();
   });
 
-  it("칸을 누르면 상세: 네코 글·무엇인지·조작·공부한 것·출처. 출처는 기본 브라우저로 열고, 이름이 비면 호스트를 보인다", () => {
+  it("칸을 누르면 상세: 네코 글·무엇인지·조작·공부한 것·출처. 출처는 기본 브라우저로 열고, 이름이 비면 호스트를 보인다", async () => {
     localStorage.setItem("nekodesk_giftbox_tab", "programs");
     useNekoGifts.setState({ gifts: programs(1) });
     render(<NekoGiftPanel />);
@@ -88,7 +88,7 @@ describe("실험 탭", () => {
     fireEvent.click(c.getByRole("link", { name: "b.example" }));
     expect(invoke).toHaveBeenCalledWith("open_external_url", { url: "https://b.example/x?y=1" });
     fireEvent.keyDown(window, { key: "Escape" });
-    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull()); // 옅어지며 나간 뒤 빠진다
   });
 
   it("글은 글자로만 그린다(태그가 섞여도 요소가 되지 않는다). http(s) 아닌 출처는 링크가 아니다", () => {

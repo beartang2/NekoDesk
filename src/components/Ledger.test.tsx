@@ -131,7 +131,31 @@ describe("가계부 창 — 월", () => {
     fireEvent.click(screen.getByText("저장"));
     await waitFor(() => expect(called("ledger_edit")).toEqual([{ id: 1, patch: { title: "저녁", amount: 12_500, category: "교통" } }]));
     await waitFor(() => expect(called("ledger_month").length).toBe(2));
-    expect(screen.queryByLabelText("금액")).toBeNull();
+    // 고치는 칸은 접히는 동안(ledger__edit--out) 남아 있다가 줄로 돌아간다
+    await waitFor(() => expect(screen.queryByLabelText("금액")).toBeNull());
+  });
+
+  it("고치는 칸을 닫으면 접히는 모습 뒤에 빠진다. 관리의 분류 칸은 높이째 접힌 뒤 빠진다", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await open();
+      fireEvent.click(screen.getByText("점심"));
+      fireEvent.click(screen.getByText("취소"));
+      expect((screen.getByLabelText("금액").closest("form") as HTMLElement).className).toContain("ledger__edit--out");
+      act(() => { vi.advanceTimersByTime(250); });
+      expect(screen.queryByLabelText("금액")).toBeNull();
+      expect(screen.getByText("점심")).toBeTruthy(); // 줄로 돌아왔다
+
+      fireEvent.click(screen.getByRole("tab", { name: "관리" }));
+      const add = await screen.findByLabelText("지출 분류 더하기");
+      expect(document.querySelector(".ui-fold--open")).toBeNull();
+      fireEvent.click(add);
+      expect(screen.getByLabelText("분류 이름").closest(".ui-fold")!.className).toContain("ui-fold--open");
+      fireEvent.click(screen.getByText("취소"));
+      expect(screen.getByLabelText("분류 이름").closest(".ui-fold")!.className).not.toContain("ui-fold--open"); // 접히는 중: 내용은 아직 있다
+      act(() => { vi.advanceTimersByTime(400); });
+      expect(screen.queryByLabelText("분류 이름")).toBeNull();
+    } finally { vi.useRealTimers(); }
   });
 
   it("지우기는 두 번 눌러야 지운다. 명령이 낸 오류는 그 줄에 보인다", async () => {

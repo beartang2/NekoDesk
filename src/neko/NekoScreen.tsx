@@ -11,6 +11,7 @@ import type { NekoCmd, NekoEvt } from "./remoteNeko";
 import { useKeepInside } from "./keepInside";
 import { faceHold, NekoFileArch, type NekoArchItem } from "./NekoFileArch";
 import { NekoSays, saysMs } from "./NekoSays";
+import { useLeaving } from "../components/Fold";
 import "./NekoScreen.css";
 
 /**
@@ -111,6 +112,9 @@ export function NekoScreen() {
   const [arch, setArch] = useState<{ items: NekoArchItem[]; closing?: boolean } | null>(null);
   // 첫마디 말풍선(메인 창 remoteNeko 가 보낸다): 머리 위를 따라다니고 모니터 밖으로 안 나간다, 글 길이만큼(saysMs)
   const [says, setSays] = useState<string | null>(null);
+  // 말풍선·'정리' 팝업은 사라질 때 잠깐 붙들어 옅어지며 나간다(6초 뒤 저절로 닫힐 때도)
+  const [shownSays, saysLeaving] = useLeaving(says);
+  const [shownMenu, menuLeaving] = useLeaving(menu);
   useEffect(() => {
     let t: ReturnType<typeof setTimeout> | undefined;
     const un = listen<string>("neko-screen-says", (e) => {
@@ -157,8 +161,10 @@ export function NekoScreen() {
     // 활동이 바뀌면 WAKE_MS 동안은 설정 fps 로 — 움직임이 뚝뚝 끊기지 않게
     let wakeUntil = 0;
     let wakeTimer: ReturnType<typeof setTimeout> | undefined;
+    // 감독이 준 기분·자세만 보면 그 자세인 채 스스로 걸 때(찾아와 들어오기·걸어 나가기·떨어지기) 15fps 로 끊겼다 — 움직이는 동안(busy)은 쉬지 않는다
+    let busy = false;
     const fps = () => {
-      const resting = (mood === "sleepy" || pose === "loaf" || pose === "lie") && performance.now() >= wakeUntil;
+      const resting = (mood === "sleepy" || pose === "loaf" || pose === "lie") && performance.now() >= wakeUntil && !busy;
       ctrl.setMaxFps(held ? HELD_FPS : resting ? Math.min(maxFps, REST_FPS) : maxFps);
     };
     const wake = () => {
@@ -274,6 +280,7 @@ export function NekoScreen() {
     // 커서가 이 화면(고양이 근처)에 있거나 잡혀 있으면 30Hz, 아니면 IDLE_CHECK_MS 로만
     let timer: ReturnType<typeof setTimeout>;
     const tick = () => {
+      if (ctrl.busy !== busy) { busy = ctrl.busy; fps(); }
       reportHeld(); reportCat(); reportTower();
       if (cursor) check(); else { followAway(); closeArch(); }
       timer = setTimeout(tick, held ? HELD_EVERY_MS : cursor ? CHECK_EVERY_MS : IDLE_CHECK_MS);
@@ -550,20 +557,20 @@ export function NekoScreen() {
           onDragOut={(item) => dragOutRef.current(item)}
         />
       )}
-      {says && <NekoSays text={says} mode="stage" fixed head={() => ctrlRef.current?.head} />}
-      {menu && (
+      {shownSays && <NekoSays text={shownSays} leaving={saysLeaving} mode="stage" fixed head={() => ctrlRef.current?.head} />}
+      {shownMenu && (
         <button
           ref={menuRef}
           type="button"
-          className="neko-screen__tidy"
-          style={{ left: menu.x + 2, top: Math.max(2, menu.y - 4) }}
+          className={`neko-screen__tidy${menuLeaving ? " ui-leaving" : ""}`}
+          style={{ left: shownMenu.x + 2, top: Math.max(2, shownMenu.y - 4) }}
           onClick={() => {
-            if (menu.id) void emitTo("main", "neko-screen-put", menu.id).catch(() => {});
+            if (shownMenu.id) void emitTo("main", "neko-screen-put", shownMenu.id).catch(() => {});
             else void invoke("neko_screen_hide").catch(() => {});
             setMenu(null);
           }}
         >
-          {menu.id ? "정리" : "숨기기"}
+          {shownMenu.id ? "정리" : "숨기기"}
         </button>
       )}
     </>

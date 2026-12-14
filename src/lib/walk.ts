@@ -46,34 +46,72 @@ const dist = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b
 export const walkEnd = (w: Walk) => w.path[w.path.length - 1][2];
 export const walkStart = (w: Walk) => w.path[0][2];
 
-/* ---------- 언제 나가나 ----------
-   정기 산책: 아침 7–9시·점심 12–14시·저녁 18–20시(로컬 시각) 한 번씩. 그 시간대에 졸고 있으면(5분 조용) 오래 기다리지 않고
-   나가되, 지난 산책이 끝나고 1시간은 지나서(ROUTINE_GAP_MS — 추가 산책 40분 뒤 정기 산책이 또 나가 '거의 한 시간에 한 번'
-   다녀왔다, 사용자 0.1.25). 그 시간대에 이미 다녀왔으면(추가 산책 포함) 다시 안 나가고, 끝날 때까지 못 나가면(안 졸았거나
-   1시간이 시간대 끝을 넘음) 건너뛴다. 꺼져 있던 시간대는 따라잡지 않는다(앱이 켜져 졸 때만 따진다).
-   추가 산책: 졸기 시작하고 5–20분 더 조용하고, 지난 산책이 끝나고 3시간이 지났을 때. */
-/** 정기 산책 시간대 [시작 시, 끝 시, 이름] */
-export const ROUTINE_HOURS: [number, number, string][] = [[7, 9, "아침"], [12, 14, "점심"], [18, 20, "저녁"]];
-export const WALK_GAP_MS = 3 * 60 * 60_000;
-/** 정기 산책도 지난 산책이 끝나고 이만큼은 지나서 나간다 */
-export const ROUTINE_GAP_MS = 60 * 60_000;
-export const EXTRA_WAIT_MS: [number, number] = [5 * 60_000, 20 * 60_000];
+/* ---------- 언제 나가나(사용자 결정 2026-12-14) ----------
+   하루 1–3번, 맥·폰 합쳐서(그날 몇 번인지는 로컬 날짜로만 정해 두 기기가 같다 — walksOn). 낮 7–21시 아무 때, 지난 산책이 끝나고
+   1시간은 지나서(쿨타임). 나가는 때는 네코가 깨어 있고 할 게 없을 때다: 감독이 혼자 놀 거리를 고르는 순간(neko/useNekoDirector)에
+   남은 횟수를 남은 낮에 고르게 퍼뜨리는 확률로 산책을 고른다 — 정한 시각표는 없다. 낮잠 자는 동안(졸 때)은 안 나간다.
+   꺼져 있던 시간은 따라잡지 않는다(켜져 있을 때 고르는 순간에만 따진다). */
+/** 나갈 수 있는 낮 [시작 시, 끝 시) — 로컬 시각 */
+export const WALK_HOURS: [number, number] = [7, 21];
+/** 지난 산책이 끝나고 이만큼은 지나서 */
+export const WALK_COOLDOWN_MS = 60 * 60_000;
+/** 감독이 혼자 놀 거리를 고르는 대략의 간격(기다림 45초–2분 + 놀기 2–4분). 확률을 잴 때만 쓴다 */
+export const PICK_EVERY_MS = 4.5 * 60_000;
 
-/** 그 날(로컬)의 정기 산책 시간대들 [시작, 끝) */
-export function routineWindows(day: number): [number, number][] {
-  const d = new Date(day), at = (h: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), h).getTime();
-  return ROUTINE_HOURS.map(([a, b]) => [at(a), at(b)]);
+const dayKey = (t: number) => {
+  const d = new Date(t);
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+};
+
+/** 그날(로컬 날짜) 나갈 산책 수 1–3. 날짜만으로 정해(FNV-1a) 기기마다 다르게 굴리지 않는다 */
+export function walksOn(t: number): number {
+  let h = 2166136261;
+  for (const c of dayKey(t)) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  return 1 + ((h >>> 0) % 3);
 }
-/** 그 시각이 든 정기 산책 이름(아침·점심·저녁). 시간대 밖이면 null */
-export function routineName(time: number): string | null {
-  const h = new Date(time).getHours();
-  return ROUTINE_HOURS.find(([a, b]) => h >= a && h < b)?.[2] ?? null;
+
+/** 그날 나간 산책 수. starts = 산책 기록·이 기기 산책·같이 보는 산책의 출발 시각(같은 산책이 겹쳐 와도 한 번만 센다) */
+export function walksDoneOn(t: number, starts: number[]): number {
+  const k = dayKey(t);
+  return new Set(starts.filter((s) => dayKey(s) === k).map((s) => Math.round(s / 1000))).size;
 }
+
+export interface WalkGate {
+  ok: boolean;
+  /** 못 나가는 까닭(개발 빌드 '산책 바로 보내기' 옆에 보인다) */
+  why: string;
+  /** 할 게 없어 고르는 이번 한 번에 산책을 고를 확률 */
+  chance: number;
+}
+
+/**
+ * 지금 나갈 수 있나(낮·오늘 남은 횟수·쿨타임)와 이번에 고를 확률. lastWalk = 지난 산책(다른 기기 것 포함 — lastWalkWith).
+ * 확률: 남은 낮에서 남은 산책 사이사이 쉬는 시간(산책 + 쿨타임)을 빼고, 그 안의 고르는 기회(PICK_EVERY_MS 마다)에 남은 횟수를 고르게.
+ * 네코가 늘 한가하지는 않으니 실제로는 덜 고르게 되고, 저녁이 가까울수록 확률이 올라 따라잡는다
+ */
+export function walkGate(o: { now: number; lastWalk: { start: number; end: number } | null; starts: number[] }): WalkGate {
+  const { now, lastWalk } = o;
+  const d = new Date(now);
+  const [from, to] = WALK_HOURS.map((h) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), h).getTime());
+  if (now < from || now >= to) return { ok: false, why: `낮(${WALK_HOURS[0]}–${WALK_HOURS[1]}시)이 아님`, chance: 0 };
+  const total = walksOn(now), left = total - walksDoneOn(now, o.starts);
+  if (left <= 0) return { ok: false, why: `오늘 산책 ${total}번 다 함`, chance: 0 };
+  const ready = lastWalk ? lastWalk.end + WALK_COOLDOWN_MS : 0;
+  if (now < ready) return { ok: false, why: `다음 산책까지 ${Math.ceil((ready - now) / 60_000)}분`, chance: 0 };
+  const room = to - now - (left - 1) * (WALK_MS + WALK_COOLDOWN_MS);
+  return { ok: true, why: "", chance: Math.min(1, (left * PICK_EVERY_MS) / Math.max(PICK_EVERY_MS, room)) };
+}
+
+/**
+ * 감독(neko/useNekoDirector)이 깨어 있고 할 게 없을 때 묻는다: 산책을 고르나. App 이 채운다(나갈 수 있으면 확률로 고르고 출발을 건다).
+ * true 면 감독은 혼자 놀 거리를 고르지 않는다
+ */
+export const walkWish: { ask: (() => Promise<boolean>) | null } = { ask: null };
 
 /** 기기들이 같이 보는 마지막 산책(동기화, docs/neko-sync.md §5.4). mine = 이 기기가 나간 것 */
 export interface SharedWalk { start: number; end: number; mine: boolean }
 
-/** 다음 산책을 잴 '지난 산책': 이 기기 것과 같이 보는 것 중 더 늦게 나간 쪽. 다른 기기가 끼니 산책을 다녀왔으면 또 나가지 않는다 */
+/** 쿨타임을 잴 '지난 산책': 이 기기 것과 같이 보는 것 중 더 늦게 나간 쪽. 다른 기기가 막 다녀왔으면 그 끝에서 잰다 */
 export function lastWalkWith(local: { start: number; end: number } | null, shared: SharedWalk | null): { start: number; end: number } | null {
   if (!shared) return local;
   const s = { start: shared.start, end: shared.end };
@@ -83,33 +121,6 @@ export function lastWalkWith(local: { start: number; end: number } | null, share
 /** 다른 기기가 지금 산책 중인가 — 그동안 이 기기의 네코도 자리에 없다 */
 export const walkingElsewhere = (shared: SharedWalk | null, now: number): boolean =>
   !!shared && !shared.mine && now >= shared.start && now < shared.end;
-
-export interface WalkPlan {
-  /** 나갈 시각(ms). 지금보다 이르면 바로 */
-  at: number;
-  /** 정기 산책인가(아니면 추가 산책) */
-  routine: boolean;
-}
-
-/**
- * 졸기 시작한 뒤 언제 나갈지 — 정기 산책과 추가 산책 중 이른 쪽. 계속 졸고 있다는 가정이라, 그사이 사용자가 돌아오면
- * 부르는 쪽이 다시 졸 때 새로 구한다. lastWalk = 지난 산책(다녀온 것)의 시작·끝. now = 지금(기본 dozeAt) — 오래 졸고 있으면
- * 졸기 시작한 뒤 지나간 시간대를 아직 열린 것으로 보지 않게(그러면 지난 시각이 나와 바로 나가려다 막히고 다시 재지 않았다)
- */
-export function nextWalkAt(o: { dozeAt: number; now?: number; lastWalk: { start: number; end: number } | null; extraWait: number }): WalkPlan {
-  const { dozeAt, lastWalk, extraWait } = o, now = Math.max(o.now ?? dozeAt, dozeAt);
-  const extra: WalkPlan = { at: Math.max(dozeAt + extraWait, lastWalk ? lastWalk.end + WALK_GAP_MS : 0), routine: false };
-  for (const day of [now, now + 86_400_000]) {
-    for (const [a, b] of routineWindows(day)) {
-      if (b <= now) continue; // 이미 지난 시간대
-      if (lastWalk && lastWalk.start >= a && lastWalk.start < b) continue; // 그 시간대엔 다녀왔다
-      const at = Math.max(a, dozeAt, lastWalk ? lastWalk.end + ROUTINE_GAP_MS : 0);
-      if (at >= b) continue; // 지난 산책에서 1시간이 지나기 전에 시간대가 끝난다
-      return at < extra.at ? { at, routine: true } : extra; // 나갈 수 있는 첫 시간대만 보면 된다(뒤엣것은 더 늦다)
-    }
-  }
-  return extra;
-}
 
 /** 들를 곳 2–4 곳. 집에서 가까운 순으로 세워 점점 멀어졌다가 마지막에 돌아오게 한다. */
 export function pickPlaces(home: LatLon, places: MapPlace[], rnd = Math.random): MapPlace[] {

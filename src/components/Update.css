@@ -212,8 +212,28 @@
   background: color-mix(in oklab, var(--accent) 88%, var(--text-primary));
 }
 
+/* 닫힐 때(들어올 때의 반쯤). Radix 대화상자는 data-state="closed" 동안 붙들고, 직접 그리는 새 버전 창은 --out 으로 */
+.update-overlay[data-state="closed"],
+.update-overlay--out {
+  animation: update-fade-out var(--dur-micro) ease-in forwards;
+  pointer-events: none;
+}
+.update-overlay[data-state="closed"] .update-dialog,
+.update-overlay--out .update-dialog,
+.update-dialog[data-state="closed"] {
+  animation: update-pop-out var(--dur-micro) ease-in forwards;
+}
+
 @keyframes update-fade {
   from { opacity: 0; }
+}
+
+@keyframes update-fade-out {
+  to { opacity: 0; }
+}
+
+@keyframes update-pop-out {
+  to { opacity: 0; transform: translateY(4px) scale(0.98); }
 }
 
 @keyframes update-pop {

@@ -24,7 +24,16 @@
 .ledger__nav button:hover:not(:disabled) { background: var(--layer-hover); }
 .ledger__tabs { display: flex; padding: 2px; border-radius: 9px; background: var(--bg-raised); }
 .ledger__tabs button { padding: 4px 13px; border-radius: 7px; color: var(--text-secondary); font-size: 12px; }
-.ledger__tabs button[aria-selected="true"] { background: var(--bg-base); color: var(--text-primary); font-weight: 700; box-shadow: var(--shadow-sm); }
+.ledger__tabs button { position: relative; transition: color var(--dur-control) var(--ease-standard); }
+.ledger__tabs button[aria-selected="true"] { color: var(--text-primary); font-weight: 700; }
+/* 고른 탭 바탕: 탭 사이를 미끄러진다(MenuModal 의 알약과 같은 길 — motion layoutId) */
+.ledger__tab-pill { position: absolute; inset: 0; border-radius: 7px; background: var(--bg-base); box-shadow: var(--shadow-sm); }
+.ledger__tabs button > span:last-child { position: relative; }
+.ledger__nav { transition: opacity var(--dur-control) var(--ease-standard); }
+.ledger__nav--off { opacity: 0; }
+/* 탭 내용(Swap): 겉 상자가 끼어도 구역 사이 틈은 그대로 */
+.ledger__swap > div { display: flex; flex-direction: column; gap: 18px; }
+.ledger__swap > div > * { flex-shrink: 0; }
 
 .ledger__label { font-size: 12px; font-weight: 500; color: var(--text-secondary); margin: 0; }
 .ledger__top { display: flex; flex-direction: column; gap: 2px; margin-bottom: -10px; }
@@ -75,6 +84,21 @@
 
 /* 줄 안에서 고치기 */
 .ledger__edit { display: flex; flex-direction: column; gap: 8px; padding: 10px 0; border-bottom: var(--hairline); }
+/* 줄 ↔ 고치는 칸: 줄 높이에서 펴지며 들어오고, 닫힐 땐 줄 높이로 접히며 옅어진다(그 뒤 줄로 돌아간다) */
+.ledger__edit { animation: ledger-edit-in var(--dur-sheet) var(--ease-standard); }
+.ledger__edit--out { overflow: hidden; pointer-events: none; animation: ledger-edit-out var(--dur-control) var(--ease-standard) forwards; }
+@keyframes ledger-edit-in {
+  from { max-height: 38px; opacity: 0; overflow: hidden; }
+  to   { max-height: 220px; overflow: hidden; }
+}
+@keyframes ledger-edit-out {
+  from { max-height: 120px; }
+  to   { max-height: 38px; opacity: 0; }
+}
+/* 접히는 칸(Fold) 안의 고치는 칸은 칸이 높이를 움직인다 */
+.ui-fold .ledger__edit { animation: none; }
+/* '지우기' → 안내 + '정말 지우기': 바뀐 것이 옅게 들어온다 */
+.ledger__ask { animation: ui-swap-in var(--dur-control) var(--ease-standard); }
 .ledger__fields, .ledger__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ledger__actions { justify-content: flex-end; }
 .ledger__input {

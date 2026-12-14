@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 
 /** 맥 패널 할 일 묶음(docs/neko-todo.md): 묶음마다 머리줄·접기(이 기기 기억), 묶음 없는 것은 맨 아래, 미리 알림 목록 이름과 합치기 */
 const h = vi.hoisted(() => ({ own: [] as unknown[], rems: [] as unknown[], remOn: false, remGroups: {} as Record<string, string> }));
@@ -82,15 +82,19 @@ describe("할 일 묶음(맥 패널)", () => {
     const head = () => [...first.container.querySelectorAll<HTMLButtonElement>(".todo-group__head")].find((b) => b.textContent!.startsWith("집"))!;
     expect(head().getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(head());
-    expect(rows(first.container)).toEqual(["#집 1", "#회사 1", "회의록"]);
     expect(head().getAttribute("aria-expanded")).toBe("false");
+    // 줄은 높이째 접히는 동안 남아 있다가(todo-item--fold) 다 접힌 뒤 빠진다
+    expect(rows(first.container)).toEqual(["#집 1", "빨래", "#회사 1", "회의록"]);
+    expect(first.container.querySelector(".todo-item--fold")!.textContent).toContain("빨래");
+    await waitFor(() => expect(rows(first.container)).toEqual(["#집 1", "#회사 1", "회의록"]));
     expect(JSON.parse(localStorage.getItem("nekodesk_todo_groups_closed")!)).toEqual(["집"]);
     first.unmount();
 
     const again = await mount();
     expect(rows(again.container)).toEqual(["#집 1", "#회사 1", "회의록"]);
     fireEvent.click(again.container.querySelector<HTMLButtonElement>(".todo-group__head")!);
-    expect(rows(again.container)).toEqual(["#집 1", "빨래", "#회사 1", "회의록"]);
+    expect(rows(again.container)).toEqual(["#집 1", "빨래", "#회사 1", "회의록"]); // 펼 땐 바로 넣고 높이째 편다
+    expect(again.container.querySelector(".todo-item--unfold")!.textContent).toContain("빨래");
     expect(JSON.parse(localStorage.getItem("nekodesk_todo_groups_closed")!)).toEqual([]);
   });
 

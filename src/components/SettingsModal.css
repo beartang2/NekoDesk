@@ -67,6 +67,11 @@
 }
 
 /* ── Body ── */
+/* 네코 목록 ↔ 하위 쪽이 바뀌면 새로 든 것이 살짝 떠오르며 들어온다(SettingsModal subIn — 쪽마다 새로 그려진다) */
+.settings-modal__body--swap > * {
+  animation: ui-swap-in var(--dur-control) var(--ease-standard);
+}
+
 .settings-modal__body {
   flex: 1;
   min-height: 0;
@@ -731,6 +736,14 @@ code.rule-row__key {
 .memory-row__text .rule-row__key {
   display: block;
 }
+/* 펼칠 때 위아래 여백·뱃지 자리도 높이와 같이 움직인다(전엔 한 번에 바뀌어 줄이 툭 커졌다) */
+.memory-row__text {
+  transition: padding var(--dur-sheet) var(--ease-standard);
+}
+.memory-row__kind,
+.mind-row__at {
+  transition: margin-top var(--dur-sheet) var(--ease-standard);
+}
 .memory-row__text:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -1034,11 +1047,6 @@ code.rule-row__key {
 
 .tool-row[data-state="open"] {
   background: var(--layer-selected);
-}
-
-/* 목록 행은 폭이 넓어 공용 눌림(0.96)이 크게 출렁인다. */
-.tool-row:not(:disabled):active {
-  scale: 0.985;
 }
 
 .tool-row__name {

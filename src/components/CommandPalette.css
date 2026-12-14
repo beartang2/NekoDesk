@@ -102,3 +102,15 @@
 @media (prefers-reduced-motion: reduce) {
   .cmdk, .cmdk__overlay { animation: none; }
 }
+
+/* 닫힐 때(들어올 때의 반쯤): 뒤 흐림은 옅어지고 창은 살짝 작아지며 사라진다 */
+.cmdk__overlay--out {
+  animation: cmdk-fade-out var(--dur-micro) ease-in forwards;
+  pointer-events: none;
+}
+.cmdk__overlay--out .cmdk {
+  animation: ui-pop-out var(--dur-micro) ease-in forwards;
+}
+@keyframes cmdk-fade-out {
+  to { opacity: 0; }
+}

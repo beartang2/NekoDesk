@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MotionGlobalConfig } from "motion/react";
 
 /** 설정 › 동기화의 기기 연결 코드: 네코 얼굴 QR 가운데 발바닥이 10분 타이머(발가락 넷 → 발바닥), 다 되면 코드·QR 을 지우고 '다시 만들기'만 */
 const QR = `<svg viewBox="0 0 10 10"><path d="M0 0" fill="#fff"/><g>${[0, 1, 2, 3, 4].map((i) => `<path d="M1 1" style="opacity:var(--paw${i},1)"/>`).join("")}</g></svg>`;
@@ -25,7 +26,7 @@ const tick = (ms: number) => act(async () => { vi.advanceTimersByTime(ms); await
 const paw = () => [0, 1, 2, 3, 4].map((i) => (document.querySelector(".sync-qr") as HTMLElement | null)?.style.getPropertyValue(`--paw${i}`));
 
 beforeEach(() => vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval", "setTimeout", "clearTimeout"] }));
-afterEach(() => { cleanup(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); MotionGlobalConfig.skipAnimations = false; });
 
 describe("발바닥 타이머", () => {
   it("2분마다 한 조각: 발가락 넷을 차례로, 마지막 2분에 발바닥이 흐려진다", () => {
@@ -50,8 +51,11 @@ describe("발바닥 타이머", () => {
     expect(paw()).toEqual(["1", "1", "1", "1", "1"]);
     await tick(5 * MIN);
     expect(paw()).toEqual(["0", "0", "0.5", "1", "1"]);
+    // 코드 칸·QR 은 높이째 접힌 뒤 빠진다(Collapse — motion 이 그린다, 가짜 시계로는 안 넘어가 이 시험에선 움직임을 건너뛴다)
+    MotionGlobalConfig.skipAnimations = true;
     await tick(5 * MIN);
-    expect(screen.queryByDisplayValue("nekosync1:abc")).toBeNull();
+    await vi.waitFor(() => expect(screen.queryByDisplayValue("nekosync1:abc")).toBeNull());
+    MotionGlobalConfig.skipAnimations = false;
     expect(screen.queryByRole("img", { name: "기기 연결 QR" })).toBeNull();
     expect(screen.queryByRole("button", { name: "복사" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "다시 만들기" }));

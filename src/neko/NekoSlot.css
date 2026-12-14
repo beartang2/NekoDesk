@@ -82,6 +82,8 @@
   transform: translateY(-100%);
 }
 .neko-slot__tidy:hover { border-color: var(--accent); }
+/* 뜰 때 살짝 커지며 들어온다. 닫힐 땐 옅어지며 나간다(.ui-leaving — components/Fold.css) */
+.neko-slot__tidy { animation: ui-pop-in var(--dur-control) var(--ease-standard); }
 
 /* 산책 중(채팅 바 아래): 왼쪽 '산책 중' 그림, 오른쪽 정사각형 지도 */
 .neko-slot__walk {

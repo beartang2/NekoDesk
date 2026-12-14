@@ -6577,6 +6577,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     get held() { return cat.mode === "grabbed" ? [cat.scruff.x, cat.scruff.y] : null; },
     /** 지난 shiftWorld 뒤 새 좌표로 바꾼 옛 창 좌표 알림 수(호스트가 로그에) */
     get lateMoves() { return lateMoves; },
+    get busy() { return BUSY.has(cat.mode); },
     setPerches,
     get perch() { return cat.perch ? cat.perch.id : null; },
     get towerOk() { return towerOk(); },

@@ -4,6 +4,7 @@ import { Brain } from "lucide-react";
 import { EFFORTS, claudeModelOf, findClaudeModel } from "../lib/claude-models";
 import { useEffort } from "../lib/effort";
 import { useSettingsStore } from "../stores/settingsStore";
+import { useLeaving } from "./Fold";
 import "./EffortPicker.css";
 
 /**
@@ -46,6 +47,8 @@ export function EffortPicker() {
     setAt({ ...at, right: Math.max(8, at.right - (8 - left)), fit: true });
   }, [at]);
 
+  // 닫혀도 잠깐(옅어지는 동안) 마지막 자리에 그려 둔다
+  const [shownAt, leaving] = useLeaving(at);
   if (!model) return null;
   const now = chosen ?? findClaudeModel(model)?.effort ?? "high";
   const level = EFFORTS.indexOf(now);
@@ -59,8 +62,8 @@ export function EffortPicker() {
       <button ref={button} className="composer__auto" onClick={toggle} aria-expanded={!!at} aria-label="생각 깊이" title={`생각 깊이 · ${now}`}>
         <Brain size={14} strokeWidth={2.25} />
       </button>
-      {at && createPortal(
-        <div ref={pop} className="effort" role="radiogroup" aria-label="생각 깊이" style={{ right: at.right, bottom: at.bottom }}>
+      {shownAt && createPortal(
+        <div ref={pop} className={`effort${leaving ? " effort--out" : ""}`} role="radiogroup" aria-label="생각 깊이" style={{ right: shownAt.right, bottom: shownAt.bottom }}>
           {EFFORTS.map((e, i) => (
             <button
               key={e}

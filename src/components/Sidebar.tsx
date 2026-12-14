@@ -5,6 +5,7 @@ import { IS_PHONE } from "../lib/platform";
 import { useStandby } from "../lib/standby";
 import { invoke } from "@tauri-apps/api/core";
 import { GameSpeechBubble } from "./GameSpeechBubble";
+import { useLeaving } from "./Fold";
 import { Counter } from "./Counter";
 import LatticeLoader from "./LatticeLoader";
 import { NekoBootCat } from "../neko/NekoPortrait";
@@ -20,17 +21,13 @@ import { useSessionStore } from "../stores/sessionStore";
 import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { type Walk } from "../lib/walk";
 import { listen } from "@tauri-apps/api/event";
-import { waitBootGrown } from "../lib/bootSplash";
+import { bootStep, waitBootGrown } from "../lib/bootSplash";
 
 /**
  * 켤 때 잠깐 보이는 부팅 화면. 창은 작게 뜨고(tauri.conf), 네코가 졸다가 기지개를 켠 뒤
  * window_boot_done 이 창을 기본 크기로 부드럽게 키운다. 창이 다 커진 뒤에만 걷힌다(lib/bootSplash).
  */
 const BOOT_MS = 1400;
-/** 부팅 단계를 Rust 로그에 남긴다(맥·데스크톱). 화면에는 안 보인다 */
-const bootStep = (step: string) => {
-  if (!IS_PHONE) void invoke("boot_step", { step, at: Math.round(performance.now()) }).catch(() => {});
-};
 
 export function BootSplash() {
   const nekoName = useSettingsStore(nekoNameOf);
@@ -103,6 +100,8 @@ export function Sidebar({
   gameSpeech?: string | null;
   gameMode?: import("../hooks/useDrawingGame").DrawingGameState & import("../hooks/useDrawingGame").DrawingGameActions | null;
 }) {
+  // 게임 말풍선: 사라질 땐 잠깐 붙들어 옅어지며 나간다
+  const [shownSpeech, speechLeaving] = useLeaving(gameSpeech);
   const standby = useStandby();
   // 대화 검색에서 고른 곳: 그 대화를 열고 그 메시지로 간다(ChatMessages 가 읽는다 — lib/chatJump). 폰은 대화 목록도 닫는다
   // (보던 대화 안에서 찾았으면 대화가 안 바뀌어 저절로 닫히지 않는다)
@@ -126,7 +125,7 @@ export function Sidebar({
 
       <DrawingPadCard gameMode={gameMode} />
 
-      {gameSpeech && <GameSpeechBubble text={gameSpeech} />}
+      {shownSpeech && <GameSpeechBubble text={shownSpeech} leaving={speechLeaving} />}
 
       <div className="cat-panel">
         {/* 네코 방: 배경(벽·바닥·날씨 창문) 위에 네코 자리. 네코가 다른 자리로 가도 빈 방으로 남는다 */}

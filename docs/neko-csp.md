@@ -63,6 +63,7 @@ form-action 'none'
 
 - **`connect-src`가 넓다.** LLM 서버·MCP·올리기 주소는 사용자가 정하고, Tailscale 처럼 숫자 주소의 http 도 쓴다. CSP 로는 그 범위를 좁혀 적을 수 없다. 대신 글만으로 요청을 만드는 길(그림·틀·폼·object)은 다른 지시어로 전부 닫혀 있고, `connect-src`를 쓰려면 스크립트를 돌려야 하는데 `script-src`가 앱 파일만 허락한다. 더 조이려면 이 요청들을 Rust 로 옮기면 된다(Claude 는 이미 그렇다).
   모델 요청은 코드가 한 번 더 막는다: `llmFetch`(src/agent/llm-transport.ts)는 맥 밖 평문 http 주소(loopback·Tailscale 빼고)로 대화를 보내지 않는다. 외부 프로필에서 '암호화 없이 보내기'(맥만, 기본 꺼짐)를 켠 주소만 보낸다 — 프로필은 기기에만 있고 맞추지 않으며, 폰은 켠 값이 있어도 막는다.
+  맥 앱은 `NSAllowsArbitraryLoadsInWebContent`(src-tauri/Info.plist)를 켠다: 없으면 ATS 가 웹뷰의 평문 http 요청을 모두 막아(-1022) 스위치를 켜도 연결이 안 됐다(2026-12-14). 어느 주소로 보낼지는 위의 코드가 정한다. 폰(Info.ios.plist)은 그대로.
 - **`'wasm-unsafe-eval'`.** 폰 파이썬(Pyodide)에 필요하다. WebAssembly 컴파일만 허락하고 글자를 코드로 돌리는 `eval`은 여전히 막힌다.
 - **`style-src 'unsafe-inline'`.** React 가 `style` 속성을 쓴다. Tauri 는 `style-src`에도 nonce 를 덧붙이는데, 그러면 브라우저가 `'unsafe-inline'`을 무시한다. 그래서 `dangerousDisableAssetCspModification: ["style-src"]`로 `style-src`만 손대지 않게 했다. `script-src`는 Tauri 가 그대로 관리한다.
 - **`script-src`에 `data:`·`blob:`가 없다.** 폰 파이썬이 예전에는 인라인 스크립트와 blob 모듈을 썼다. 틀 스크립트를 `public/pyframe.js`로 빼고, 워커가 Pyodide 모듈을 앱 주소에서 바로 들여오게 바꿨다.

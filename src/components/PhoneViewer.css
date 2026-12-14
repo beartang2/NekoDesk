@@ -8,6 +8,18 @@
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   background: var(--bg-base);
   color: var(--text-primary);
+  /* 살짝 올라오며 나타나고, 닫으면 내려가며 옅어진다(들어올 때보다 짧게) */
+  animation: phone-viewer-in var(--dur-sheet) var(--ease-sheet);
+}
+.phone-viewer--out {
+  animation: phone-viewer-out 0.18s ease-in forwards;
+  pointer-events: none;
+}
+@keyframes phone-viewer-in {
+  from { opacity: 0; translate: 0 16px; }
+}
+@keyframes phone-viewer-out {
+  to { opacity: 0; translate: 0 12px; }
 }
 .phone-viewer__header {
   display: flex;

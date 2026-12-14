@@ -1,3 +1,4 @@
+import { useLeaving } from "../components/Fold";
 import { useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Trash2 } from "lucide-react";
@@ -33,7 +34,8 @@ export function ProgramTab({ onDrop }: { onDrop: (g: NekoGift) => void }) {
   const paged = usePaged(items, (cols || 2) * PAGE_ROWS);
   /** 상세 카드를 띄운 프로그램. id 로 들어서 다른 기기에서 지우면 카드도 같이 사라진다 */
   const [infoId, setInfoId] = useState<string | null>(null);
-  const info = items.find((g) => g.id === infoId), p = info?.program;
+  // 닫히는 동안은 마지막에 보던 것을 붙든다(옅어지며 나간다)
+  const [info, infoLeaving] = useLeaving(items.find((g) => g.id === infoId)), p = info?.program;
 
   return (
     <>
@@ -53,6 +55,7 @@ export function ProgramTab({ onDrop }: { onDrop: (g: NekoGift) => void }) {
       <Pager {...paged} />
       {info && p && (
         <GiftInfo
+          leaving={infoLeaving}
           title={info.title}
           body={info.body}
           meta={`${DAY.format(new Date(info.at))}에 받음`}

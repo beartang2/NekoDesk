@@ -1,5 +1,5 @@
 // 기억·속마음·생각·지식 노트·생각 기록(SettingsModal 에서 옮김)
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { memoryApi } from "../../api/tauri";
 import { appEvents } from "../../lib/events";
@@ -12,7 +12,8 @@ import { heartNow, removeTrait, TRAIT_KINDS, TRAIT_NAME, type NekoHeart, type Tr
 import { loadBrain, loadThinkLog, type Brain, type ThinkDay } from "../../agent/neko-brain";
 import { NekoBrain, regionColor } from "../../neko/NekoBrain";
 import { useNekoStore } from "../../neko/nekoStore";
-import { IconButton, listItem } from "../ui";
+import { Collapse, IconButton, listItem, smoothToggle, useRowsTween } from "../ui";
+import { Fold } from "../Fold";
 import { openWalkLog } from "../../neko/walkLogOpen";
 import { MEMORY_CAP, nekoNameOf, useSettingsStore } from "../../stores/settingsStore";
 import { josa } from "../../lib/hangul";
@@ -77,6 +78,10 @@ export function MemoriesSection() {
   const memPage = usePage(memories);
   // 한 줄로 잘린 기억은 눌러서 펼쳐 읽는다(쪽을 넘기면 접힌다)
   const { open, toggle } = memPage;
+  // 펼친 줄은 높이째 열리고 아래 줄이 같이 밀린다. 옆 줄의 자리 움직임(motion layout)은 줄이 빠지고 들 때만
+  const listRef = useRef<HTMLDivElement>(null);
+  useRowsTween(listRef, open);
+  const ids = memPage.shown.map((m) => m.id).join();
 
   async function remove(id: number) {
     await memoryApi.delete(id).catch(() => {});
@@ -92,11 +97,11 @@ export function MemoriesSection() {
       {memories.length === 0 ? (
         <div className="settings-empty">기억한 것이 없습니다.</div>
       ) : (
-        <div className="rule-list">
+        <div className="rule-list" ref={listRef}>
           <AnimatePresence mode="popLayout" initial={false}>
             {memPage.shown.map((m) => (
-              // layout="position": 펼칠 때 크기까지 늘려 그리면 글자가 잠깐 찌그러진다. 아래 줄만 미끄러지게
-              <motion.div className={`rule-row${open === m.id ? " memory-row--open" : ""}`} key={m.id} {...listItem} layout="position">
+              // layout="position": 크기까지 늘려 그리면 글자가 찌그러진다. 펼치기는 높이째(useRowsTween) — layout 은 줄이 빠지고 들 때만(ids)
+              <motion.div className={`rule-row${open === m.id ? " memory-row--open" : ""}`} key={m.id} data-tween={m.id} {...listItem} layout="position" layoutDependency={ids}>
                 <span className="memory-row__kind">{MEMORY_KIND_LABELS[m.kind] ?? m.kind}</span>
                 <button type="button" className="memory-row__text" aria-expanded={open === m.id} onClick={() => toggle(m.id)}>
                   <span className="rule-row__key">{m.content}</span>
@@ -135,15 +140,22 @@ export function MindNotesSection() {
   // 속마음·비밀도 기억처럼 5개씩 넘겨 본다(사용자: 속마음 목록 페이징이 빠졌다 — 최대 40줄이 한 번에 늘어섰다). 줄은 눌러서 펼친다
   const traitPage = usePage(byKind.flatMap(([k, ts]) => ts.map((t) => [t, TRAIT_NAME[k]] as const)));
   const secretPage = usePage(secrets);
-  const traitRow = (t: Trait, kind: string, p: { open: string | number | null; toggle: (id: string) => void }) => (
-    <div className={`rule-row${p.open === t.id ? " memory-row--open" : ""}`} key={t.id}>
+  // 줄 펼치기는 높이째, 쪽을 넘기면 기억 목록처럼 줄이 빠지고 든다
+  const traitsRef = useRef<HTMLDivElement>(null);
+  const secretsRef = useRef<HTMLDivElement>(null);
+  useRowsTween(traitsRef, traitPage.open);
+  useRowsTween(secretsRef, secretPage.open);
+  const traitIds = traitPage.shown.map(([t]) => t.id).join();
+  const secretIds = secretPage.shown.map((t) => t.id).join();
+  const traitRow = (t: Trait, kind: string, p: { open: string | number | null; toggle: (id: string) => void }, ids: string) => (
+    <motion.div className={`rule-row${p.open === t.id ? " memory-row--open" : ""}`} key={t.id} data-tween={t.id} {...listItem} layout="position" layoutDependency={ids}>
       <span className="memory-row__kind">{kind}</span>
       <button type="button" className="memory-row__text" aria-expanded={p.open === t.id} onClick={() => p.toggle(t.id)}>
         <span className="rule-row__key">{t.text}</span>
       </button>
       <span className="mind-row__at">{t.n}번 · {MIND_AT.format(new Date(t.since))}부터</span>
       <IconButton label="지우기" danger onClick={() => void drop(t)}><Trash2 size={12} /></IconButton>
-    </div>
+    </motion.div>
   );
   return (
     <section className="settings-section">
@@ -156,17 +168,21 @@ export function MindNotesSection() {
         <div className="settings-empty">아직 정리된 생각이 없습니다.</div>
       ) : (
         <>
-          <div className="rule-list">
-            {traitPage.shown.map(([t, kind]) => traitRow(t, kind, traitPage))}
+          <div className="rule-list" ref={traitsRef}>
+            <AnimatePresence mode="popLayout" initial={false}>
+              {traitPage.shown.map(([t, kind]) => traitRow(t, kind, traitPage, traitIds))}
+            </AnimatePresence>
           </div>
           <Pager {...traitPage} />
         </>
       )}
       {secrets.length > 0 && (
         <details className="memory-tidy-log">
-          <summary>비밀 {secrets.length}개{untold ? ` — 아직 말 안 함 ${untold}개` : ""}, 눌러서 보기</summary>
-          <div className="rule-list">
-            {secretPage.shown.map((t) => traitRow(t, t.told ? "털어놓음" : "비밀", secretPage))}
+          <summary onClick={smoothToggle}>비밀 {secrets.length}개{untold ? ` — 아직 말 안 함 ${untold}개` : ""}, 눌러서 보기</summary>
+          <div className="rule-list" ref={secretsRef}>
+            <AnimatePresence mode="popLayout" initial={false}>
+              {secretPage.shown.map((t) => traitRow(t, t.told ? "털어놓음" : "비밀", secretPage, secretIds))}
+            </AnimatePresence>
           </div>
           <Pager {...secretPage} />
         </details>
@@ -217,7 +233,8 @@ function BrainSection() {
           ))}
         </div>
       )}
-      {region && (
+      <Collapse open={!!region} swap={region?.id ?? null}>
+        {region && (
         <div className="brain-region">
           <div className="brain-region__name"><span className="brain-chip__dot" style={{ background: regionColor(region) }} />{region.name}</div>
           {region.line && <p className="brain-region__line">{region.line}</p>}
@@ -232,7 +249,8 @@ function BrainSection() {
             </ul>
           )}
         </div>
-      )}
+        )}
+      </Collapse>
       {asks.length > 0 && (
         <>
           <div className="brain-notes__label">궁금한 것</div>
@@ -262,7 +280,7 @@ function BrainSection() {
                     </button>
                     <span className="mind-row__at">{MIND_AT.format(new Date(k.updated || k.created))}</span>
                   </div>
-                  {isOpen && <KnowBody k={k} />}
+                  <Fold open={isOpen}><KnowBody k={k} /></Fold>
                 </div>
               );
             })}
@@ -322,7 +340,7 @@ function ThinkLogSection() {
   return (
     <section className="settings-section">
       <details className="memory-tidy-log think-log">
-        <summary>생각 정리 {days.length}번</summary>
+        <summary onClick={smoothToggle}>생각 정리 {days.length}번</summary>
         {page.shown.map((d) => {
           const memory = d.merges.length + d.drops.length > 0;
           const thought = d.add.length + d.revise.length + d.drop.length + d.remember.length > 0 || d.keep > 0;

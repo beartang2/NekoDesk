@@ -12,13 +12,15 @@ import "./NekoSays.css";
  * 긴 말은 낱말 단위로 줄바꿈하고 최대 높이를 넘으면 말풍선 안에서 스크롤한다(그때만 누르기를 받는다 — 평소엔 아래 고양이·채팅을 가리지 않게).
  * 글은 모델 태그를 떼고, 반쪽만 남은 글자(서로게이트)를 버린다 — 폰에서 글자가 깨져 보였다(사용자)
  */
-export function NekoSays({ text, head, mode, fixed = false }: {
+export function NekoSays({ text, head, mode, fixed = false, leaving = false }: {
   text: string;
   /** 머리(무대 px — fixed 면 창 px). 없으면 그 자리에 둔다 */
   head?: () => { x: number; y: number; r: number } | null | undefined;
   mode: "stage" | "top";
   /** 창 기준(position: fixed, 마당 화면 창) */
   fixed?: boolean;
+  /** 사라지는 중(useLeaving): 옅어지며 나간다 */
+  leaving?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const headRef = useRef(head);
@@ -46,7 +48,7 @@ export function NekoSays({ text, head, mode, fixed = false }: {
     return () => cancelAnimationFrame(raf);
   }, [mode, fixed, text]);
   return (
-    <div ref={ref} className={`neko-says neko-says--${mode}${fixed ? " neko-says--fixed" : ""}`} role="status">
+    <div ref={ref} className={`neko-says neko-says--${mode}${fixed ? " neko-says--fixed" : ""}${leaving ? " ui-leaving" : ""}`} role="status">
       {shownSays(text)}
     </div>
   );

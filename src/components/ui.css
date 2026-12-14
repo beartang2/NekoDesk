@@ -15,6 +15,11 @@
   from { opacity: 0; scale: 0.96; }
 }
 
+/* 작은 팝업이 닫힐 때(들어올 때의 반쯤 — Radix 는 data-state="closed" 동안 붙들고 있다) */
+@keyframes ui-pop-out {
+  to { opacity: 0; scale: 0.96; }
+}
+
 @keyframes ui-spin {
   to { rotate: 360deg; }
 }
@@ -172,6 +177,9 @@ input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 1px 2px 
   transform-origin: var(--radix-select-content-transform-origin);
   animation: ui-pop-in var(--dur-control) var(--ease-standard);
 }
+.ui-select__content[data-state="closed"] {
+  animation: ui-pop-out var(--dur-micro) ease-in forwards;
+}
 
 .ui-select__item {
   display: flex;
@@ -302,6 +310,9 @@ input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 1px 2px 
   transform-origin: var(--radix-tooltip-content-transform-origin);
   animation: ui-pop-in var(--dur-control) var(--ease-standard);
 }
+.ui-tooltip[data-state="closed"] {
+  animation: ui-pop-out var(--dur-micro) ease-in forwards;
+}
 
 /* ── Collapse ──
    설정 섹션(gap 10px) 안에서 쓴다. 접혀 있을 때 빈 간격이 남지 않게 위 간격을
@@ -315,6 +326,22 @@ input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 1px 2px 
   flex-direction: column;
   gap: 10px;
   padding-top: 10px;
+}
+/* 열린 채 내용이 바뀌면(swap) 새 내용이 옅게 들어온다 */
+.ui-collapse__inner--swap {
+  animation: ui-collapse-swap var(--dur-control) var(--ease-standard);
+}
+@keyframes ui-collapse-swap {
+  from { opacity: 0; }
+}
+
+/* 펼침 화살표: 하나를 돌린다 */
+.ui-chevron {
+  flex-shrink: 0;
+  transition: rotate var(--dur-sheet) var(--ease-standard);
+}
+.ui-chevron--open {
+  rotate: 90deg;
 }
 
 /* ── Saved label ── */

@@ -6,6 +6,7 @@ import { decorBoxes, dragDecor, drawDecor, fallStep, glideStep, hangStep, HANG_S
 import { hasMotion, motionNow, onShapeImage } from "./engine/gift-shape";
 import type { NekoDecorSpot } from "./engine/neko-engine";
 import { useKeepInside } from "./keepInside";
+import { useLeaving } from "../components/Fold";
 import "./NekoScreen.css";
 
 /**
@@ -38,6 +39,7 @@ export function NekoDecorScreen() {
   const ref = useRef<HTMLCanvasElement>(null);
   const menuRef = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [shownMenu, menuLeaving] = useLeaving(menu); // 닫힐 땐 잠깐 붙들어 옅어지며 나간다
   useKeepInside(menuRef, menu); // 화면 가장자리에서 열어도 창 안에 다 보이게
   // 메뉴 버튼 칸도 Rust 에 알려야 누를 수 있다(렌더 뒤에 잰다)
   const menuBox = useRef<Box | null>(null);
@@ -349,13 +351,13 @@ export function NekoDecorScreen() {
   return (
     <>
       <canvas ref={ref} className="neko-decor-screen" aria-hidden="true" />
-      {menu && (
+      {shownMenu && (
         <button
           ref={menuRef}
           type="button"
-          className="neko-screen__tidy"
-          style={{ left: menu.x + 2, top: Math.max(2, menu.y - 4) }}
-          onClick={() => { putAway.current(menu.id); setMenu(null); }}
+          className={`neko-screen__tidy${menuLeaving ? " ui-leaving" : ""}`}
+          style={{ left: shownMenu.x + 2, top: Math.max(2, shownMenu.y - 4) }}
+          onClick={() => { putAway.current(shownMenu.id); setMenu(null); }}
         >
           정리
         </button>

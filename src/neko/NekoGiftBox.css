@@ -351,6 +351,9 @@ html.phone .slot-pick__tag { font-size: 11px; }
   flex-direction: column;
 }
 .neko-gifts__panel > * { flex-shrink: 0; }
+/* 탭 내용(Swap): 겉 상자가 끼어도 몸통의 세로 줄·틈(.neko-cz__body gap 18)과 바닥에 붙는 쪽 넘기기가 그대로 */
+.neko-gifts__swap, .neko-gifts__swap > div { flex: 1 0 auto; display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.neko-gifts__swap > div > * { flex-shrink: 0; }
 
 /* 쪽 넘기기(Paged.tsx — 선물 탭·실험 탭): 이전 · 지금/전체 · 다음. 늘 창 바닥 가운데에 있다(사용자: 내용이 적으면 버튼이 위로 올라온다) —
    내용이 적으면 margin-top auto 로 바닥까지 밀리고, 길어서 스크롤되면 바닥에 붙어 있고 내용은 그 뒤로 지나간다(끝까지 내리면 내용 아래에 놓인다).

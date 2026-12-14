@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildPath, fallbackLegs, hurryHome, nextWalkAt, pickPlaces, positionAt, ringPoints, routeThrough, toLatLon, toMeters, type RouteFn, type TimedPt, lastWalkWith, walkingElsewhere, WALK_MS } from "./walk";
+import { buildPath, fallbackLegs, hurryHome, pickPlaces, positionAt, ringPoints, routeThrough, toLatLon, toMeters, type RouteFn, type TimedPt, lastWalkWith, walkingElsewhere, walkGate, walksDoneOn, walksOn, WALK_COOLDOWN_MS, WALK_MS } from "./walk";
 
 /** 시드 고정 난수(mulberry32) — 대체 경로가 매번 같게. */
 function seeded(seed: number) {
@@ -88,54 +88,80 @@ it("pickPlaces 는 한쪽 방향으로 고르고 같은 이름은 한 번만", (
   }
 });
 
-describe("nextWalkAt: 정기 산책(아침·점심·저녁, 지난 산책 1시간 뒤) + 추가 산책(3시간 간격)", () => {
-  const t = (h: number, m = 0) => new Date(2026, 10, 18, h, m).getTime();
-  const min = 60_000, wait = 10 * min;
-  it("정기 산책 시간대에 졸면 기다리지 않고 바로", () => {
-    expect(nextWalkAt({ dozeAt: t(12, 30), lastWalk: null, extraWait: wait })).toEqual({ at: t(12, 30), routine: true });
+describe("언제 나가나(사용자 결정 2026-12-14): 하루 1–3번(맥·폰 합쳐서), 낮 7–21시, 지난 산책 끝나고 1시간", () => {
+  const t = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).getTime();
+  const min = 60_000;
+  /** 그날 횟수가 n 인 12월의 날 */
+  const dayWith = (n: number) => Array.from({ length: 31 }, (_, i) => i + 1).find((d) => walksOn(t(d, 12)) === n)!;
+
+  it("그날 몇 번인지는 로컬 날짜로만 정한다 — 같은 날이면 몇 시에 물어도 같고(두 기기가 같은 수), 1–3번이 날마다 바뀐다", () => {
+    const days = Array.from({ length: 60 }, (_, i) => walksOn(new Date(2026, 11, 1 + i, 9).getTime()));
+    expect(new Set(days)).toEqual(new Set([1, 2, 3]));
+    for (let d = 1; d <= 20; d++) expect(new Set([0, 7, 13, 23].map((h) => walksOn(t(d, h, 59)))).size).toBe(1);
   });
-  it("정기 산책도 지난 산책이 끝나고 1시간은 지나서(0.1.25 — 추가 산책 40분 뒤 또 나갔다)", () => {
-    const lastWalk = { start: t(6, 0), end: t(6, 30) };
-    expect(nextWalkAt({ dozeAt: t(6, 50), lastWalk, extraWait: wait })).toEqual({ at: t(7, 30), routine: true });
+
+  it("그날 나간 수: 다른 기기가 다녀온 것도 세고, 같은 산책이 기록·같이 보는 값으로 겹쳐 와도 한 번, 다른 날 것은 안 센다", () => {
+    expect(walksDoneOn(t(14, 15), [t(14, 9), t(14, 9) + 300, t(14, 12), t(13, 20), t(15, 8)])).toBe(2);
   });
-  it("1시간이 시간대 끝을 넘으면 그 시간대는 건너뛴다", () => {
-    const lastWalk = { start: t(11, 0), end: t(13, 10) };
-    expect(nextWalkAt({ dozeAt: t(13, 20), lastWalk, extraWait: wait })).toEqual({ at: t(16, 10), routine: false });
+
+  it("7–21시에만, 지난 산책(다른 기기 것 포함)이 끝나고 1시간이 지나야", () => {
+    const d = dayWith(3);
+    expect(walkGate({ now: t(d, 6, 59), lastWalk: null, starts: [] })).toMatchObject({ ok: false, why: "낮(7–21시)이 아님" });
+    expect(walkGate({ now: t(d, 21), lastWalk: null, starts: [] }).ok).toBe(false);
+    expect(walkGate({ now: t(d, 7), lastWalk: null, starts: [] }).ok).toBe(true);
+    const lastWalk = { start: t(d, 9, 30), end: t(d, 10) };
+    expect(walkGate({ now: t(d, 10, 59), lastWalk, starts: [lastWalk.start] })).toMatchObject({ ok: false, why: "다음 산책까지 1분" });
+    expect(walkGate({ now: t(d, 11), lastWalk, starts: [lastWalk.start] }).ok).toBe(true);
+    expect(WALK_COOLDOWN_MS).toBe(60 * min);
   });
-  it("그 시간대에 이미 다녀왔으면(추가 산책이어도) 다시 안 나가고 추가 산책 규칙대로", () => {
-    const lastWalk = { start: t(12, 5), end: t(12, 35) };
-    expect(nextWalkAt({ dozeAt: t(13, 0), lastWalk, extraWait: wait })).toEqual({ at: t(15, 35), routine: false });
-  });
-  it("시간대 밖: 졸고 나서 기다린 뒤, 지난 산책 끝나고 3시간 뒤 중 늦은 때", () => {
-    expect(nextWalkAt({ dozeAt: t(10, 0), lastWalk: { start: t(8, 30), end: t(9, 0) }, extraWait: wait }).at).toBe(t(12, 0));
-    expect(nextWalkAt({ dozeAt: t(14, 0), lastWalk: { start: t(9, 30), end: t(10, 0) }, extraWait: wait })).toEqual({ at: t(14, 10), routine: false });
-    expect(nextWalkAt({ dozeAt: t(14, 0), lastWalk: { start: t(12, 0), end: t(12, 30) }, extraWait: wait })).toEqual({ at: t(15, 30), routine: false });
-  });
-  it("추가 산책을 기다리는 사이 정기 산책 시간대가 열리면 그게 먼저", () => {
-    expect(nextWalkAt({ dozeAt: t(11, 30), lastWalk: { start: t(10, 0), end: t(10, 30) }, extraWait: wait })).toEqual({ at: t(12, 0), routine: true });
-  });
-  it("오늘 정기 산책이 다 지났으면 추가 산책 규칙대로(내일 아침은 그보다 늦다)", () => {
-    expect(nextWalkAt({ dozeAt: t(21, 0), lastWalk: null, extraWait: wait })).toEqual({ at: t(21, 10), routine: false });
-  });
-  it("오래 졸고 있으면 졸기 시작한 뒤 지나간 시간대는 닫힌 것(now) — 지난 시각을 내놓지 않는다", () => {
-    const lastWalk = { start: t(9, 40), end: t(10, 20) };
-    expect(nextWalkAt({ dozeAt: t(6, 5), now: t(10, 20), lastWalk, extraWait: wait })).toEqual({ at: t(12, 0), routine: true });
-  });
-  // 하루 내내 비운 날·한 시간마다 잠깐 돌아오는 날 모두 산책 사이(끝 → 다음 시작)가 1시간 아래로 내려가지 않고, 하루 7번을 넘지 않는다
-  it("하루 시뮬레이션: 가장 짧은 간격 1시간 이상, 하루 7번 이하", () => {
-    for (const backEvery of [null, 1, 1.5, 3]) {
-      const day0 = t(6, 0), end = day0 + 18 * 60 * min, walkLen = WALK_MS + 9 * min;
-      let now = day0, dozeAt = day0 + 5 * min, last: { start: number; end: number } | null = null, nextBack = backEvery ? day0 + backEvery * 60 * min : Infinity;
-      const starts: number[] = [], gaps: number[] = [];
-      while (now < end) {
-        const at = Math.max(nextWalkAt({ dozeAt, now, lastWalk: last, extraWait: wait }).at, now);
-        if (at >= nextBack) { now = nextBack + 10 * min; dozeAt = now + 5 * min; nextBack += backEvery! * 60 * min; continue; }
-        if (last) gaps.push(at - last.end);
-        starts.push(at); last = { start: at, end: at + walkLen }; now = last.end + min;
-      }
-      expect(Math.min(...gaps)).toBeGreaterThanOrEqual(60 * min);
-      expect(starts.length).toBeLessThanOrEqual(8);
+
+  it("그날 횟수를 채우면 더 안 나가고, 다음 날 새로 센다", () => {
+    for (const n of [1, 2, 3]) {
+      const d = dayWith(n);
+      const starts = Array.from({ length: n }, (_, i) => t(d, 8 + i * 2));
+      const lastWalk = { start: starts[n - 1], end: starts[n - 1] + WALK_MS };
+      expect(walkGate({ now: t(d, 19), lastWalk, starts })).toMatchObject({ ok: false, why: `오늘 산책 ${n}번 다 함` });
+      expect(walkGate({ now: t(d, 19), lastWalk, starts: starts.slice(1) }).ok).toBe(true);
+      expect(walkGate({ now: t(d + 1, 8), lastWalk, starts }).ok).toBe(true);
     }
+  });
+
+  it("고를 확률은 남은 횟수가 남은 낮에 고르게 퍼지게 — 저녁이 가까울수록 오른다(정한 시각표 없음)", () => {
+    const d = dayWith(2);
+    const chance = (h: number) => walkGate({ now: t(d, h), lastWalk: null, starts: [] }).chance;
+    expect(chance(9)).toBeGreaterThan(0);
+    expect(chance(9)).toBeLessThan(chance(15));
+    expect(chance(15)).toBeLessThan(chance(20));
+    expect(chance(20)).toBeLessThanOrEqual(1);
+  });
+
+  it("한 달 시뮬레이션(할 게 없을 때마다 고른다): 낮에만, 그날 횟수 이하, 산책 사이 1시간 이상, 거의 다 채우고 아침에 몰리지 않는다", () => {
+    const rnd = seeded(7);
+    let done = 0, planned = 0;
+    const firsts: number[] = [];
+    for (let d = 1; d <= 30; d++) {
+      const starts: number[] = [];
+      let now = t(d, 6), last: { start: number; end: number } | null = null;
+      while (now < t(d, 22)) {
+        const g = walkGate({ now, lastWalk: last, starts });
+        if (g.ok && rnd() < g.chance) {
+          starts.push(now);
+          last = { start: now, end: now + WALK_MS };
+          now = last.end;
+          continue;
+        }
+        now += (3.5 + rnd() * 3) * min; // 다음에 고르는 때
+      }
+      for (const s of starts) expect(new Date(s).getHours()).toBeGreaterThanOrEqual(7);
+      for (const s of starts) expect(new Date(s).getHours()).toBeLessThan(21);
+      expect(starts.length).toBeLessThanOrEqual(walksOn(t(d, 12)));
+      for (let i = 1; i < starts.length; i++) expect(starts[i] - (starts[i - 1] + WALK_MS)).toBeGreaterThanOrEqual(WALK_COOLDOWN_MS);
+      done += starts.length;
+      planned += walksOn(t(d, 12));
+      if (starts.length) firsts.push(new Date(starts[0]).getHours());
+    }
+    expect(done / planned).toBeGreaterThan(0.9);
+    expect(firsts.sort((a, b) => a - b)[Math.floor(firsts.length / 2)]).toBeGreaterThanOrEqual(9);
   });
 });
 

@@ -19,6 +19,7 @@ import { createSmoother, type Seg } from "../lib/strokeSmooth";
 import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { APPLE_CAL_CHANGED, APPLE_CAL_SUPPORTED, appleEventsBetween, type AppleEvent } from "../lib/appleCal";
 import { groupOf, remSetDone, withReminders } from "../lib/appleReminders";
+import { FOLD_MS, Swap, useLeaving, useLinger } from "./Fold";
 import "./RightPanel.css";
 
 // ── 날짜 파싱 유틸 (캘린더·알림 공용) ──────────────────────────────────────
@@ -168,6 +169,18 @@ function TodoList({ children }: { children: React.ReactNode }) {
   useScrollEdges(ref);
   useRevealChildren(ref);
   return <ul className="todo-list" ref={ref}>{children}</ul>;
+}
+
+/**
+ * 묶음의 줄들: 접으면 줄마다 높이째 접히고(todo-item--fold) 다 접힌 뒤 뺀다, 펴면 높이째 펴지며 들어온다(todo-item--unfold).
+ * 줄은 목록의 바로 아래 자식 그대로다(스크롤·등장 효과가 자식을 본다). 처음부터 펴져 있던 줄은 움직임 없이 그린다
+ */
+function FoldRows({ open, children }: { open: boolean; children: (cls: string) => React.ReactNode }) {
+  const shown = useLinger(open);
+  const [toggled, setToggled] = useState(false);
+  const was = useRef(open);
+  if (was.current !== open) { was.current = open; if (!toggled) setToggled(true); }
+  return shown ? <>{children(!open ? "todo-item--fold" : toggled ? "todo-item--unfold" : "")}</> : null;
 }
 
 /**
@@ -341,7 +354,7 @@ export function TodoCard() {
   const remStyle = (t: Todo) => ("color" in t && t.color ? { boxShadow: `inset 3px 0 0 ${String(t.color)}`, paddingLeft: 7 } : undefined); // 막대가 글자를 덮지 않게
 
   /** 할 일 한 줄(고치는 중이면 고치기 칸) */
-  const row = (t: Todo) => editing === t.id ? (
+  const row = (t: Todo, fold = "") => editing === t.id ? (
     <TodoEdit key={t.id} todo={t} onSave={(text, due) => save(t, text, due)} onCancel={() => setEditing(null)} />
   ) : (
     <CheckRow
@@ -351,7 +364,7 @@ export function TodoCard() {
       onCheck={() => complete(t.id)}
       meta={t.due_at?.slice(5, 10)}
       title={t.due_at ? `${t.content}\n기한: ${t.due_at.slice(0, 10)}` : t.content}
-      className={leaving.has(t.id) ? "todo-item--leaving" : ""}
+      className={leaving.has(t.id) ? "todo-item--leaving" : fold}
       onAnimationEnd={(e) => { if (e.animationName === "todo-leave") removeLeft(t.id); }}
       style={remStyle(t)}
       onEdit={leaving.has(t.id) || t.id < 0 ? undefined : () => setEditing(t.id)}
@@ -375,6 +388,8 @@ export function TodoCard() {
         </button>
       </div>
       <div className="panel-card__body">
+        {/* 완료↔미완료: 바뀐 목록이 살짝 떠오르며 들어온다(높이는 카드가 정한다) */}
+        <Swap id={showDone ? "done" : "todo"} className="todo-swap">
         {showDone ? (
           doneTodos.length === 0 ? (
             <span className="panel-empty">완료된 할 일 없음</span>
@@ -414,11 +429,14 @@ export function TodoCard() {
                     </button>
                   </li>
                 )}
-                {(g.name === null || !closed.has(g.name)) && g.items.map(row)}
+                {g.name === null ? g.items.map((t) => row(t)) : (
+                  <FoldRows open={!closed.has(g.name)}>{(cls) => g.items.map((t) => row(t, cls))}</FoldRows>
+                )}
               </React.Fragment>
             ))}
           </TodoList>
         )}
+        </Swap>
       </div>
     </div>
   );
@@ -519,8 +537,10 @@ function CalendarCard() {
   ];
   while (cells.length % 7 !== 0) cells.push(null);
 
-  const selectedEvents = selectedDay
-    ? monthEvents.filter((e) => covers(e, selectedDay))
+  // 고른 날을 풀면 칸이 다 접힌 뒤에 내용을 뺀다(바로 빼면 접히기 전에 툭 꺼진다)
+  const [shownDay] = useLeaving(selectedDay, FOLD_MS);
+  const selectedEvents = shownDay
+    ? monthEvents.filter((e) => covers(e, shownDay))
     : [];
 
   const isCurrentMonthView =
@@ -612,10 +632,10 @@ function CalendarCard() {
 
           <div className={`acc-wrap cal-events-wrap ${selectedDay && !collapsed ? "acc-wrap--open" : ""}`}>
             <div className="acc-inner">
-              {selectedDay && (
+              {shownDay && (
                 <div className="cal-events">
                   {selectedEvents.length === 0 ? (
-                    <span className="panel-empty">{month + 1}/{selectedDay} 일정 없음</span>
+                    <span className="panel-empty">{month + 1}/{shownDay} 일정 없음</span>
                   ) : (
                     selectedEvents.map((e) => (
                       <div
@@ -759,7 +779,8 @@ export function PomodoroCard() {
       <button className="panel-card__header pomo-header" onClick={() => setOpen((v) => !v)}>
         <span>⏱ 포모도로</span>
         <span className="pomo-header-right">
-          {!open && <span className="pomo-header-time">{formatTime(secondsLeft)}</span>}
+          {/* 접혀 있을 때만 보이는 남은 시간: 몸통이 움직이는 동안 같이 옅어지며 들고 난다 */}
+          <span className={`pomo-header-time ${open ? "pomo-header-time--off" : ""}`} aria-hidden={open || undefined}>{formatTime(secondsLeft)}</span>
           <span className="pomo-session-count">{sessionCount}세션</span>
           <AccChevron up={open} />
         </span>

@@ -25,7 +25,13 @@ const NOW = new Date(2026, 11, 10, 15); // 2026-12-10 목요일
 const at = (d: number, h = 12) => new Date(2026, 11, d, h).getTime();
 const ses = (id: string, title: string, lastAt: number): Session => ({ id, title, date: "", createdAt: lastAt, lastAt });
 const SESSIONS = [ses("a", "오늘 대화", at(10)), ses("b", "어제 대화", at(9)), ses("c", "이번 주 대화", at(8)), ses("d", "지난주 대화", at(3))];
-const labels = () => [...document.querySelectorAll(".session-group, .session-item")].map((e) => (e.classList.contains("session-group") ? `# ${e.querySelector(".session-group__label")?.textContent}` : e.querySelector(".session-item__title")?.textContent));
+/** 보이는 줄: 머리줄은 '# ▾이름'(펼침)·'# ▸이름수'(접힘 — 개수는 접혔을 때만 보인다), 접히며 닫히는 중인 줄(data-fold="out")은 뺀다 */
+const labels = () => [...document.querySelectorAll(".session-group, .session-item:not([data-fold='out'])")].map((e) => {
+  if (!e.classList.contains("session-group")) return e.querySelector(".session-item__title")?.textContent;
+  const fold = e.querySelector(".session-group__fold");
+  const mark = fold ? (fold.getAttribute("aria-expanded") === "true" ? "▾" : "▸") : "";
+  return `# ${mark}${e.querySelector(".session-group__name")?.textContent}${e.querySelector(".session-group__count:not(.session-group__count--hide)")?.textContent ?? ""}`;
+});
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 const wait = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
 
@@ -137,6 +143,24 @@ describe("대화 목록", () => {
     expect(localStorage.getItem("nekodesk_open_group")).toBe("null");
   });
 
+  it("접는 폴더의 줄은 높이째 닫히는 동안(FOLD_MS) 남았다가 빠지고 — 그동안 끌기·누르기를 안 받는다, 펴는 묶음의 줄은 열리는 표시를 단다", async () => {
+    vi.useFakeTimers();
+    try {
+      useSessionOrg.setState({ org: { pins: [], archived: ["b"], folders: [{ id: "f1", name: "일", items: ["c"] }] }, open: "f1" });
+      render(<SessionList onDelete={() => {}} isRunning={() => false} />);
+      fireEvent.click(screen.getByRole("button", { name: /보관함/ }));
+      const closing = document.querySelector<HTMLElement>(".session-item[data-fold='out']");
+      expect(closing?.textContent).toContain("이번 주 대화");
+      expect(closing?.hasAttribute("data-row")).toBe(false);
+      expect(document.querySelector(".session-item[data-fold='in']")?.textContent).toContain("어제 대화");
+      act(() => { vi.advanceTimersByTime(400); });
+      expect(document.querySelector(".session-item[data-fold]")).toBeNull();
+      expect(screen.queryByText("이번 주 대화")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("⋯ 메뉴: 고정·보관은 정리에 적고, 삭제는 넘긴다", async () => {
     const deleted: string[] = [];
     render(<SessionList onDelete={(id) => deleted.push(id)} isRunning={() => false} />);
@@ -154,6 +178,20 @@ describe("대화 목록", () => {
     fireEvent.click(more()[0]);
     fireEvent.click(screen.getByRole("menuitem", { name: "삭제" }));
     expect(deleted).toEqual(["a"]);
+  });
+
+  it("⋯ 메뉴는 닫혀도 옅어지는 동안(--out, 누르기 안 받음) 남았다가 빠진다", () => {
+    vi.useFakeTimers();
+    try {
+      render(<SessionList onDelete={() => {}} isRunning={() => false} />);
+      fireEvent.click(screen.getAllByRole("button", { name: "대화 메뉴" })[0]);
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(screen.getByRole("menu").classList.contains("session-menu--out")).toBe(true);
+      act(() => { vi.advanceTimersByTime(200); });
+      expect(screen.queryByRole("menu")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("폴더로 › 새 폴더: 그 대화를 넣어 만들고(펼쳐서) 바로 이름 칸을 연다. 폴더 지우기는 대화를 날짜 묶음으로 돌린다", async () => {
