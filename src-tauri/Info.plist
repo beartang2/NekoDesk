@@ -16,5 +16,12 @@
 	<string>고른 목록의 미리 알림을 네코가 할 일에 보여 주고 정리합니다.</string>
 	<key>NSRemindersUsageDescription</key>
 	<string>고른 목록의 미리 알림을 네코가 할 일에 보여 주고 정리합니다.</string>
+	<!-- 외부 모델 프로필의 '암호화 없이 보내기'(평문 http): 없으면 ATS 가 웹뷰의 http 요청을 막는다(-1022, 2026-12-14).
+	     어느 주소로 보낼지는 앱 코드가 정한다(llm-transport isPlainHttp·plainHttpAllowed). 폰(Info.ios.plist)은 그대로 -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoadsInWebContent</key>
+		<true/>
+	</dict>
 </dict>
 </plist>
