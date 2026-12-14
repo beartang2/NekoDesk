@@ -234,24 +234,35 @@ pub(crate) mod macos {
         (!v.is_null()).then(|| msg_send![v, doubleValue])
     }
 
-    /// 창 하나의 자리(전역 x, y, w, h). 닫혔거나 화면에 없으면(최소화·다른 Space) None. 아무 스레드에서나.
-    pub unsafe fn window_rect(id: u32) -> Option<[f64; 4]> {
+    /// 창 하나를 따로 읽은 것
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub enum Seen {
+        /// 화면에 있다(전역 x, y, w, h)
+        At([f64; 4]),
+        /// 있지만 화면에 없다(최소화·다른 Space — CGWindowList 로는 둘을 못 가른다)
+        Off,
+        /// 닫혔다(목록에 아예 없다)
+        Gone,
+    }
+
+    /// 창 하나가 어디 있나. 아무 스레드에서나.
+    pub unsafe fn window_seen(id: u32) -> Seen {
         let list = CGWindowListCopyWindowInfo(INCLUDING_WINDOW, id);
         if list.is_null() {
-            return None;
+            return Seen::Off; // 못 읽었다 — 닫혔다고 하지 않는다
         }
         let array = list as *mut AnyObject;
         let count: usize = msg_send![array, count];
-        let out = (count > 0)
-            .then(|| {
-                let info: *mut AnyObject = msg_send![array, objectAtIndex: 0usize];
-                let bounds: *mut AnyObject = msg_send![info, objectForKey: ns_string(c"kCGWindowBounds")];
-                if num(info, c"kCGWindowIsOnscreen").unwrap_or(1.0) == 0.0 || bounds.is_null() {
-                    return None;
-                }
-                Some([num(bounds, c"X")?, num(bounds, c"Y")?, num(bounds, c"Width")?, num(bounds, c"Height")?])
-            })
-            .flatten();
+        let out = if count == 0 {
+            Seen::Gone
+        } else {
+            let info: *mut AnyObject = msg_send![array, objectAtIndex: 0usize];
+            let bounds: *mut AnyObject = msg_send![info, objectForKey: ns_string(c"kCGWindowBounds")];
+            let rect = (num(info, c"kCGWindowIsOnscreen").unwrap_or(1.0) != 0.0 && !bounds.is_null())
+                .then(|| Some([num(bounds, c"X")?, num(bounds, c"Y")?, num(bounds, c"Width")?, num(bounds, c"Height")?]))
+                .flatten();
+            rect.map_or(Seen::Off, Seen::At)
+        };
         CFRelease(list);
         out
     }
