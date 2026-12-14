@@ -51,3 +51,36 @@ describe("대화 창 크기", () => {
     expect(shown()).toHaveLength(60);
   });
 });
+
+// 사용자 2026-12-14: 말풍선이 올라가는 것도 부드럽고 쫀득하게
+describe("새 말풍선", () => {
+  it("대화를 연 뒤 붙은 말만 떠오르는 움직임(message--fresh) — 연 순간 있던 말·위로 올려 붙인 앞 말은 아니다", { timeout: 60000 }, async () => {
+    const { ChatMessages } = await import("./App");
+    const { rerender } = render(<ChatMessages messages={talk(4) as never} isRunning={false} />);
+    const fresh = () => [...document.querySelectorAll(".message--fresh")].map((e) => e.textContent);
+    expect(fresh()).toEqual([]);
+    rerender(<ChatMessages messages={talk(6) as never} isRunning={false} />);
+    expect(fresh()).toHaveLength(2);
+    expect(fresh()[0]).toContain("말 4");
+    expect(document.querySelector(".message--fresh.message--user")).not.toBeNull();
+  });
+
+  it("따라가는 중에 새 말이 붙으면 한 번에 뛰지 않고 여러 프레임에 걸쳐 바닥으로 미끄러진다", { timeout: 60000 }, async () => {
+    const frames: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => (frames.push(cb), frames.length));
+    const { ChatMessages } = await import("./App");
+    const { rerender } = render(<ChatMessages messages={talk(4) as never} isRunning={false} />);
+    const list = document.querySelector(".chat-messages") as HTMLElement;
+    Object.defineProperty(list, "clientHeight", { configurable: true, value: 200 });
+    list.scrollTop = 200; // 바닥(4개 × 100 - 200)
+    rerender(<ChatMessages messages={talk(6) as never} isRunning={false} />);
+    expect(list.scrollTop).toBe(200); // 바로 뛰지 않는다
+    let t = performance.now(), seen: number[] = [];
+    for (let i = 0; i < 60 && frames.length; i++) { t += 16; frames.shift()!(t); seen.push(list.scrollTop); }
+    expect(seen[0]).toBeGreaterThan(200);
+    expect(seen[0]).toBeLessThan(400);
+    expect(seen.at(-1)).toBeGreaterThanOrEqual(399); // 결국 바닥(6개 × 100 - 200)
+    raf.mockRestore();
+  });
+});
+

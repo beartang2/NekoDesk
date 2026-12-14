@@ -88,6 +88,7 @@ const MessageItem = React.memo(function MessageItem({
   expanded,
   onToggle,
   request,
+  fresh,
 }: {
   m: ChatMessage;
   running: boolean;
@@ -95,6 +96,8 @@ const MessageItem = React.memo(function MessageItem({
   onToggle: (id: string) => void;
   /** 그림이 있는 답이면 그 그림을 부탁한 사용자 말(그림에 제목이 없을 때 제목이 된다) */
   request?: string;
+  /** 대화를 연 뒤에 새로 붙은 말 — 쫀득하게 떠오른다(연 순간 있던 말들은 안 튄다) */
+  fresh?: boolean;
 }) {
   const nekoName = useSettingsStore(nekoNameOf);
   if (m.compacted) {
@@ -108,7 +111,7 @@ const MessageItem = React.memo(function MessageItem({
     );
   }
   return (
-    <div className={`message message--${m.role}`}>
+    <div className={`message message--${m.role}${fresh ? " message--fresh" : ""}`}>
       {m.role === "assistant" && <PlanChecklist steps={m.plan ?? []} open={!!m.isStreaming} />}
 
       {m.role === "assistant" && m.steps && m.steps.length > 0 && (
@@ -226,6 +229,9 @@ export function ChatMessages({
       return next;
     }), []);
   const containerRef = useRef<HTMLDivElement>(null);
+  // 대화를 연 순간(이 목록은 세션마다 새로 그린다 — App 의 key) 있던 말. 그 뒤에 붙은 말만 떠오르는 움직임을 탄다
+  const initialIds = useRef<ReadonlySet<string> | null>(null);
+  const initial = (initialIds.current ??= new Set(messages.map((x) => x.id)));
 
   // 긴 대화는 최근 것만 그리고, 맨 위에 닿으면 앞을 더 붙인다. 수백 개를 한 번에 그리면
   // 세션을 열 때 마크다운 해석만으로 멈칫한다. `from` 이 null 이면 "끝에서 PAGE 개" 를 따라간다.
@@ -359,12 +365,35 @@ export function ChatMessages({
   // 메시지 변경 시 따라가는 중이면 바닥으로.
   //
   // 스트리밍은 토큰마다 여기를 지난다. behavior:"smooth" 를 쓰면 매 토큰이 애니메이션을
-  // 새로 시작해서 사용자가 휠을 굴리는 내내 화면과 씨름하게 된다. 즉시 이동이 맞다 —
-  // 부드러운 이동은 "맨 아래로" 버튼처럼 한 번에 크게 뛸 때만 값어치가 있다.
+  // 새로 시작해서 사용자가 휠을 굴리는 내내 화면과 씨름하게 된다. 그래서 한 번에 뛰던 것을(말풍선이 툭 올라갔다 — 사용자
+  // 2026-12-14 "부드럽고 쫀득하게") 미끄러지듯 따라가는 고리 하나로 바꿨다: 매 프레임 바닥(목표)을 다시 재고 남은 거리의 일정 비율만큼
+  // 다가간다. 토큰이 와도 고리를 새로 시작하지 않고 목표만 늘어난다. 사람이 굴리면(isUserScrolledUp) 바로 멈춘다.
+  // 대화를 연 첫 그림·움직임 줄이기는 지금처럼 한 번에
+  const glide = useRef(0);
+  const firstFollow = useRef(true);
+  useEffect(() => () => cancelAnimationFrame(glide.current), []);
   useEffect(() => {
-    if (!isUserScrolledUp.current) {
+    if (isUserScrolledUp.current) return;
+    const el = containerRef.current;
+    if (firstFollow.current || !el || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      firstFollow.current = false;
       bottomRef.current?.scrollIntoView({ behavior: "auto" });
+      return;
     }
+    if (glide.current) return;
+    let last = performance.now();
+    const step = (now: number) => {
+      const c = containerRef.current;
+      if (!c || isUserScrolledUp.current) { glide.current = 0; return; }
+      const gap = c.scrollHeight - c.clientHeight - c.scrollTop;
+      if (gap <= 1) { glide.current = 0; return; }
+      // 시간 상수 90ms 의 지수 접근(프레임 빠르기와 상관없다). 한 프레임에 1px 은 움직여 끝에서 멈칫대지 않게
+      const k = 1 - Math.exp(-(now - last) / 90);
+      last = now;
+      c.scrollTop += Math.max(gap * k, Math.min(gap, 1));
+      glide.current = requestAnimationFrame(step);
+    };
+    glide.current = requestAnimationFrame(step);
   }, [messages]);
 
   return (<>
@@ -388,6 +417,7 @@ export function ChatMessages({
             expanded={expanded.has(m.id)}
             onToggle={toggleExpanded}
             request={requests.get(m.id)}
+            fresh={!initial.has(m.id)}
           />
         </React.Fragment>
       ))}

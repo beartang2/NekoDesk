@@ -1004,6 +1004,20 @@ html.phone .chat-aurora {
   to   { opacity: 1; transform: translateY(0); }
 }
 
+/* 대화를 연 뒤 새로 붙은 말: 아래에서 살짝 작게 떠올라 감쇠 스프링(--ease-chewy)으로 출렁이며 선다(사용자 2026-12-14 — 쫀득하게).
+   말한 쪽 아래 모서리에서 자란다. translate·scale 은 따로 쓰는 속성이라 다른 변형과 안 싸운다 */
+.message--fresh {
+  transform-origin: bottom left;
+  animation: msg-rise 560ms var(--ease-chewy) both;
+}
+.message--fresh.message--user {
+  transform-origin: bottom right;
+}
+@keyframes msg-rise {
+  from { opacity: 0; translate: 0 14px; scale: 0.94; }
+  to   { opacity: 1; translate: 0 0; scale: 1; }
+}
+
 .message--user {
   align-items: flex-end;
 }
