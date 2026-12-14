@@ -21,6 +21,7 @@ import type { DirectorInput } from "./director/types";
 import { emotionPlan } from "./emotionMap";
 import { useNekoController } from "./nekoHost";
 import { weatherNowSnapshot } from "./weatherNow";
+import { walkWish } from "../lib/walk";
 import { skyAt } from "./weatherWindowDraw";
 
 /**
@@ -34,7 +35,8 @@ import { skyAt } from "./weatherWindowDraw";
 
 /**
  * 혼자 놀기: 쉬는 중이면 45초~2분 뒤(놀이 게이지가 낮을수록 짧게 — director/alone soloWait) 혼자 논다. 한 번 고르면 2~4분(한 번짜리는
- * 20초) 이어 하거나 3번 쓰다듬으면 그만 — 금방금방 바꾸면 산만해 보인다. 무엇을 할지는 숨은 게이지 점수에 비례한 확률로
+ * 20초) 이어 하거나 3번 쓰다듬으면 그만 — 금방금방 바꾸면 산만해 보인다. 고르는 그때 네코가 깨어 있으면(낮잠 — 졸 때 — 가 아니면) 산책을
+ * 고를 수도 있다(lib/walk walkWish — 낮·쿨타임·오늘 남은 횟수와 확률은 App 이 잰다). 산책을 고르면 혼자 놀기는 안 고른다. 무엇을 할지는 숨은 게이지 점수에 비례한 확률로
  * (director/needs.ts, docs/neko-activity-mix.md 2부 — 놀이가 낮을수록 뛰노는 놀이). 뛰노는 놀이면 놀이 게이지가 조금 오른다(50 까지,
  * 혼자 논 시간이 길수록 적게, §2.9). 삐진 동안은 혼자 놀지 않는다. 방금 한 것은 안 고르고, 놓아 둔 선물이 있으면 선물 놀이도 고른다.
  */
@@ -134,24 +136,38 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
       if (boxExitTimer) { clearTimeout(boxExitTimer); boxExitTimer = null; }
       if (box) { box = null; sch.update(); }
     };
-    const syncBox = () => {
+    /** 할 게 없다: 답·밥·게임·글쓰기·네코가 고른 활동(neko.act·심부름)·놀아주기가 없다 */
+    const resting = () => {
       const app = useNekoApp.getState();
       const s = useNekoSessions.getState().get(showing());
       const now = performance.now();
-      // 네코가 직접 고른 활동(neko.act)을 하는 동안은 혼자 놀기를 새로 안 고른다
-      const resting = (s.phase === "idle" || s.phase === "result") && !app.feeding && !app.game && !app.writing && !(app.chosen && now < app.chosen.until)
+      return (s.phase === "idle" || s.phase === "result") && !app.feeding && !app.game && !app.writing && !(app.chosen && now < app.chosen.until)
         && !(app.playCue && now < app.playCue.at + 6000);
-      if (!resting || sulk) {
+    };
+    /** 산책을 물어보는 중(그사이 혼자 놀기 타이머를 또 걸지 않게) */
+    let asking = false;
+    const syncBox = () => {
+      const app = useNekoApp.getState();
+      // 네코가 직접 고른 활동(neko.act)을 하는 동안은 혼자 놀기를 새로 안 고른다
+      if (!resting() || sulk) {
         if (boxTimer) { clearTimeout(boxTimer); boxTimer = null; }
         leaveBox();
         return;
       }
       if (box && app.pets - boxPetBase >= BOX_EXIT_PETS) { leaveBox(); return; }
-      if (!box && !boxTimer) {
+      if (!box && !boxTimer && !asking) {
         const [lo, hi] = soloWait(needsRef.current.play, BOX_AFTER_MS);
         const wait = lo + Math.random() * (hi - lo);
-        boxTimer = setTimeout(() => {
+        boxTimer = setTimeout(async () => {
           boxTimer = null;
+          // 깨어 있으면(졸지 않으면 — 다른 기기를 따라 자는 중도 아니면) 산책을 고를 수도 있다. 고르면 혼자 놀기 대신 나간다
+          const inp = input();
+          if (walkWish.ask && performance.now() - Math.max(inp.lastActiveAt, inp.outside.at) < SLEEPY_MS) {
+            asking = true;
+            const go = await walkWish.ask().catch(() => false);
+            asking = false;
+            if (go || !resting() || sulk) { syncBox(); return; } // 나가거나, 묻는 사이 할 일이 생겼다
+          }
           // 놓아 둔 선물이 있으면 그걸 갖고 노는 것도 고른다(docs/neko-gifts.md §5)
           // 창 탐험은 화면 모드에서 갈 창이 있을 때만(엔진 towerOk — 대리는 화면 창이 알린 값)
           const c = ctrl as { decorCount?: number; towerOk?: boolean };
