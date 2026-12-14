@@ -17,31 +17,37 @@ vi.mock("../api/tauri", () => ({
   },
 }));
 
+// 이름 짓기(네코 생각하기)와 그림을 받는 서버인지 — 실제 모델은 안 부른다
+const mind = vi.hoisted(() => ({ think: vi.fn(), blocked: false }));
+vi.mock("../agent/neko-mind", () => ({ think: mind.think }));
+vi.mock("../lib/imageBlock", () => ({ imagesBlocked: () => mind.blocked }));
+
 import { IMG_MAX, shapeBounds, validateShape } from "./engine/gift-shape";
 import { useNekoGifts } from "./gifts";
-import { framePicture, pictureShape, pictureTitle } from "./pictureGift";
+import { addPictureGift, drawnHow, framePicture, pictureShape, pictureTitle } from "./pictureGift";
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
 beforeEach(() => {
   store.clear();
   useNekoGifts.setState({ gifts: [], loaded: false });
+  mind.think.mockReset();
+  mind.blocked = false;
 });
 
-describe("채팅 낙서 선물", () => {
-  it("제목: 부탁 말을 떼고 짧게", () => {
-    expect(pictureTitle("고양이 우주비행사 그려줘")).toBe("고양이 우주비행사");
-    expect(pictureTitle("귀여운 강아지 그림 그려 줘!")).toBe("귀여운 강아지");
-    expect(pictureTitle("사과를 좀 그려주세요~")).toBe("사과");
-    expect(pictureTitle("네코 그려줄 수 있어?")).toBe("네코");
-    expect(pictureTitle("   ")).toBe("낙서 그림");
-    expect(pictureTitle("아주아주 긴 이름의 무언가를 열심히 그리는 고양이와 친구들 그려줘").length).toBeLessThanOrEqual(20);
-  });
+/** jsdom 엔 그림 읽기·캔버스가 없다: 읽으면 바로 다 읽힌 400×300 그림, 굽기는 작은 PNG 로 */
+function stubCanvas() {
+  vi.stubGlobal("Image", class { onload?: () => void; naturalWidth = 400; naturalHeight = 300; set src(_v: string) { queueMicrotask(() => this.onload?.()); } });
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(new Proxy({}, { get: () => () => {} }) as never);
+  vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(PNG);
+}
 
-  it("제목: 그린 도구에 네코가 적은 제목이 있으면 그것(마지막 고쳐 달라는 말이 아니라). 길면 줄인다", () => {
-    expect(pictureTitle("귀를 좀 더 크게 고쳐 줘", "  창가에서   조는 고양이 ")).toBe("창가에서 조는 고양이");
-    expect(pictureTitle("x", "가".repeat(30))).toBe(`${"가".repeat(19)}…`);
-    expect(pictureTitle("사과를 좀 그려주세요~", "")).toBe("사과");
+describe("채팅 낙서 선물", () => {
+  it("제목: 네코가 적은 제목을 한 줄로, 길면 줄인다. 없으면 빈 값", () => {
+    expect(pictureTitle("  창가에서   조는 고양이 ")).toBe("창가에서 조는 고양이");
+    expect(pictureTitle("가".repeat(30))).toBe(`${"가".repeat(19)}…`);
+    expect(pictureTitle("   ")).toBe("");
+    expect(pictureTitle(undefined)).toBe("");
   });
 
   it("액자 모양: 비율에 맞춘 액자·매트 + 그림 칸, 세로 그림은 세로 액자", () => {
@@ -77,16 +83,76 @@ describe("채팅 낙서 선물", () => {
   });
 });
 
+describe("채팅 그림 '선물함에 넣기' 이름(네코가 짓는다)", () => {
+  const SRC = "data:image/png;base64,TkFNRQ==";
+  beforeEach(stubCanvas);
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+  /** think 에 간 것을 한 덩어리 글로(채팅 말이 섞였는지 본다) */
+  const sent = () => JSON.stringify(mind.think.mock.calls[0]);
+
+  it("네코가 적은 제목이 있으면 모델을 안 부르고 그것", async () => {
+    expect((await addPictureGift(SRC, { title: " 별 보는 밤 " })).title).toBe("별 보는 밤");
+    expect(mind.think).not.toHaveBeenCalled();
+  });
+
+  it("없으면 네코가 그림을 보고 짓는다 — 재료는 줄인 그림, 그린 코드·채팅 말은 안 간다", async () => {
+    mind.think.mockResolvedValue({ pick: "  달빛 정원 ", why: "" });
+    const r = await addPictureGift(SRC, { how: "draw_moon()" });
+    expect(r).toMatchObject({ added: true, title: "달빛 정원" });
+    expect(useNekoGifts.getState().gifts[0].title).toBe("달빛 정원");
+    const [ask, material, , , , image] = mind.think.mock.calls[0];
+    expect(image).toBe(PNG); // 선물함에 넣을 크기로 줄인 그림
+    expect(material).toEqual([]);
+    expect(ask).not.toMatch(/예|처럼|같은/); // 예시 이름·문장 없이 재료만
+  });
+
+  it("그림을 못 받는 서버면 그린 코드를 재료로(그림은 안 보낸다)", async () => {
+    mind.blocked = true;
+    mind.think.mockResolvedValue({ pick: "동그라미 세 개", why: "" });
+    expect((await addPictureGift(SRC, { how: "circle(1)\ncircle(2)" })).title).toBe("동그라미 세 개");
+    expect(mind.think.mock.calls[0][5]).toBeUndefined();
+    expect(sent()).toContain("circle(1)");
+  });
+
+  it("실패·시간 초과(null)·빈 이름이면 '낙서 그림' — 채팅 말로 돌아가지 않는다", async () => {
+    mind.think.mockResolvedValue(null);
+    expect((await addPictureGift(SRC)).title).toBe("낙서 그림");
+    mind.think.mockResolvedValue({ pick: "   ", why: "" });
+    expect((await addPictureGift("data:image/png;base64,Qg==")).title).toBe("낙서 그림");
+  });
+
+  it("그림도 코드도 못 주면 모델을 안 부르고 '낙서 그림'", async () => {
+    mind.blocked = true;
+    expect((await addPictureGift(SRC, { how: "  " })).title).toBe("낙서 그림");
+    expect(mind.think).not.toHaveBeenCalled();
+  });
+
+  it("이미 넣은 그림은 이름을 다시 짓지 않는다", async () => {
+    mind.think.mockResolvedValue({ pick: "첫 이름", why: "" });
+    await addPictureGift(SRC);
+    expect(await addPictureGift(SRC)).toMatchObject({ added: false, title: "첫 이름" });
+    expect(mind.think).toHaveBeenCalledTimes(1);
+  });
+
+  it("그린 코드 찾기: 지금 대화는 그림으로, 다시 연 대화는 '[이미지 생성됨]' 스텝 차례로(기사 그림은 빼고)", () => {
+    const live = [
+      { tool: "web.search", params: { query: "q" }, summary: "결과" },
+      { tool: "code.exec", params: { code: "a()" }, summary: "ok\n[이미지 생성됨]", imageDataUrl: "A" },
+      { tool: "image.generate", params: { prompt: "moon" }, summary: "[이미지 생성됨]", imageDataUrl: "B" },
+    ];
+    expect(drawnHow(live, 0, "B")).toBe("moon");
+    const reopened = [{ tool: "news.figure", params: { code: "x" }, summary: "[이미지 생성됨]" }, ...live.map(({ imageDataUrl: _i, ...s }) => s)];
+    expect(drawnHow(reopened, 0, "A")).toBe("a()");
+    expect(drawnHow(reopened, 1, "B")).toBe("moon");
+    expect(drawnHow(undefined, 0, "A")).toBe("");
+  });
+});
+
 describe("대화의 그림을 액자로(gift.frame)", () => {
   const PHOTO = "data:image/jpeg;base64,/9j/AAAA", DRAWN = "data:image/png;base64,QUJD", OLD = "data:image/png;base64,T0xE";
   const photo = (name: string, dataUrl = PHOTO) => ({ name, type: "image/jpeg", dataUrl });
   const NOW = new Date(2026, 11, 5, 21);
-  beforeEach(() => {
-    // jsdom 엔 그림 읽기·캔버스가 없다: 읽으면 바로 다 읽힌 400×300 그림, 굽기는 작은 PNG 로
-    vi.stubGlobal("Image", class { onload?: () => void; naturalWidth = 400; naturalHeight = 300; set src(_v: string) { queueMicrotask(() => this.onload?.()); } });
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(new Proxy({}, { get: () => () => {} }) as never);
-    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(PNG);
-  });
+  beforeEach(stubCanvas);
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
   const frame = async (p: Record<string, unknown>, msgs: Parameters<typeof framePicture>[1], see = true) => {
     const r = await framePicture(p, msgs, see, NOW);
@@ -108,10 +174,16 @@ describe("대화의 그림을 액자로(gift.frame)", () => {
     expect(named.added).toBe(true);
   });
 
-  it("작은 모델(그림을 못 봄): 액자에 넣되 색은 갈색·흰색, 제목은 날짜", async () => {
+  it("작은 모델(그림을 못 봄): 액자에 넣되 색은 갈색·흰색, 사진 제목은 날짜", async () => {
     const r = await frame({ title: "지어낸 제목", frame: "pink", mat: "black" }, [{ attachments: [photo("a.jpg")] }], false);
     expect(r.title).toBe("12월 5일");
     expect(r.gift.shape.parts.map((x: { c?: string }) => x.c)).toEqual(["brown", "white"]);
+  });
+
+  it("네코가 그린 그림은 그린 네코가 넘긴 제목(작은 모델도) — 이름 짓기 모델은 안 부른다, 없으면 날짜", async () => {
+    expect((await frame({ title: "  구름 위 집 " }, [{ steps: [{ imageDataUrl: DRAWN }] }], false)).title).toBe("구름 위 집");
+    expect((await frame({}, [{ images: ["data:image/png;base64,T0xEMg=="] }], false)).title).toBe("12월 5일");
+    expect(mind.think).not.toHaveBeenCalled();
   });
 
   it("모르는 색은 기본으로. 이미 넣은 그림은 다시 안 넣고 그 제목을 알린다", async () => {

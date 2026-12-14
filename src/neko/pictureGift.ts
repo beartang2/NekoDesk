@@ -1,5 +1,7 @@
 import { GIFT_PALETTE, primeShapeImage, validateShape, IMG_MAX, type GiftShape } from "./engine/gift-shape";
 import { useNekoGifts } from "./gifts";
+import { think } from "../agent/neko-mind";
+import { imagesBlocked } from "../lib/imageBlock";
 
 /**
  * 채팅 낙서를 선물함에(채팅 그림 아래 '선물함에 넣기'). 코드 실행 + neko_draw 로 그린 PNG(data URL)를 작게 줄여(긴 변 256px,
@@ -39,21 +41,41 @@ export function pictureShape(src: string, w: number, h: number, frame: string = 
 
 const cut = (t: string) => (t.length > 20 ? `${t.slice(0, 19)}…` : t);
 
+/** 네코가 적은 제목을 한 줄·20자 안으로. 없으면 "" */
+export const pictureTitle = (title: unknown): string => (typeof title === "string" ? cut(title.replace(/\s+/g, " ").trim()) : "");
+
 /**
- * 선물함 제목: 그린 도구에 네코가 적은 제목(title)이 있으면 그것을 20자 안으로. 없으면(옛 그림, 작은 모델이 안 적음) 그려 달라던
- * 말에서 '~ 그려 줘' 같은 부탁 말을 떼고 20자 안으로 — 고쳐 달라는 말 뒤면 그 말이 제목이 되지만 지금은 그 밖에 알 길이 없다
+ * 답의 i 번째 그림(src)을 그린 도구가 받은 것: code.exec 의 코드, image.generate 의 묘사. 지금 대화는 그림으로 찾고, 다시 연 대화는
+ * 그림 칸이 저장에서 빠져 '[이미지 생성됨]' 요약이 붙은 스텝을 차례로 센다. ponytail: 요약이 길어 저장에서 잘린 스텝은 못 세어 차례가
+ * 밀릴 수 있다 — 그때는 다른 그림의 코드가 간다(이름만 어긋난다)
  */
-export function pictureTitle(request: string, title = ""): string {
-  const own = title.replace(/\s+/g, " ").trim();
-  if (own) return cut(own);
-  const t = request
-    .replace(/[`*_#>[\]()]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/\s*(을|를)?\s*(좀\s*)?(그려|그리)\s*(줘|주세요|줄래|줄 수 있어|봐|봐줘|봐 줘|달라고|줘요)?\s*[.!?~ㅎㅋ]*$/u, "")
-    .replace(/\s*(그림|낙서)\s*$/u, "")
-    .trim();
-  return t ? cut(t) : "낙서 그림";
+export function drawnHow(steps: { tool: string; params?: Record<string, unknown>; summary?: string; imageDataUrl?: string }[] | undefined, i: number, src: string): string {
+  const drawn = (steps ?? []).filter((s) => s.tool !== "news.figure" && (s.imageDataUrl || s.summary?.includes("[이미지 생성됨]")));
+  const s = drawn.find((x) => x.imageDataUrl === src) ?? drawn[i];
+  const v = s?.params?.code ?? s?.params?.prompt;
+  return typeof v === "string" ? v : "";
+}
+
+/** 이름을 못 지었을 때(모델이 안 되거나 시간이 넘음·볼 것이 없음) */
+export const PICTURE_FALLBACK = "낙서 그림";
+/** 이름 짓기에 주는 그린 코드의 상한(글자) */
+const HOW_MAX = 4000;
+
+/**
+ * 제목 없는 채팅 그림의 이름을 네코가 짓는다(사용자 2026-12-14 — 채팅 말이 이름이 되면 안 된다). 재료는 그림 자체(image — 모델이
+ * 그림을 받으면), 아니면 그 그림을 그린 코드(how). 사용자 말은 싣지 않는다(베껴 쓴다). 안 되면 PICTURE_FALLBACK
+ */
+export async function namePicture(image: string, how = ""): Promise<string> {
+  const see = !imagesBlocked();
+  const code = how.trim().slice(0, HOW_MAX);
+  if (!see && !code) return PICTURE_FALLBACK;
+  const t = await think(
+    "채팅에서 그린 그림을 선물함에 넣는다. 이 그림의 짧은 이름 하나(20자 안)",
+    see ? [] : [`## 이 그림을 그릴 때 쓴 코드·묘사\n${code}`],
+    undefined, undefined, undefined,
+    see ? image : undefined,
+  );
+  return pictureTitle(t?.pick) || PICTURE_FALLBACK;
 }
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -95,21 +117,23 @@ function hashId(s: string): string {
 }
 
 /**
- * 채팅 낙서(src = data URL)를 액자에 넣어 선물함에. title = 그린 도구에 네코가 적은 제목, request = 그려 달라던 사용자 말
- * (제목이 없을 때 제목이 된다). look = 액자·속지 색과 설명(gift.frame — 없으면 갈색·흰색, 낙서 설명).
+ * 채팅 낙서(src = data URL)를 액자에 넣어 선물함에. title = 그린 도구에 네코가 적은 제목 — 없으면 네코가 짓는다(namePicture,
+ * how = 그 그림을 그린 코드). frame·mat·body = 액자·속지 색과 설명(gift.frame — 없으면 갈색·흰색, 낙서 설명).
  * 이미 넣은 그림이면 다시 넣지 않고(제목도 그대로) { added: false } 를 돌려준다
  */
 export async function addPictureGift(
-  src: string, request = "", title = "", look: { frame?: string; mat?: string; body?: string } = {},
+  src: string, o: { title?: string; how?: string; frame?: string; mat?: string; body?: string } = {},
 ): Promise<{ id: string; added: boolean; title: string }> {
   const id = hashId(src);
   const had = useNekoGifts.getState().gifts.find((g) => g.id === id);
   if (had) return { id, added: false, title: had.title };
   const pic = await shrinkPicture(src);
   primeShapeImage(pic.url, pic.canvas); // 방금 만든 그림: 선물함·무대가 읽기를 안 기다리고 바로 그린다
-  const name = pictureTitle(request, title);
+  const name = pictureTitle(o.title) || await namePicture(pic.url, o.how);
+  const late = useNekoGifts.getState().gifts.find((g) => g.id === id); // 이름 짓는 동안 다른 길로 먼저 들어갔다
+  if (late) return { id, added: false, title: late.title };
   useNekoGifts.getState().add({
-    id, title: name, body: look.body ?? "채팅에서 같이 그린 낙서", shape: pictureShape(pic.url, pic.w, pic.h, look.frame, look.mat), size: "small", frame: true,
+    id, title: name, body: o.body ?? "채팅에서 같이 그린 낙서", shape: pictureShape(pic.url, pic.w, pic.h, o.frame, o.mat), size: "small", frame: true,
   });
   return { id, added: true, title: name };
 }
@@ -143,7 +167,7 @@ export const dateTitle = (now = new Date()) => `${now.getMonth() + 1}월 ${now.g
 /**
  * 도구 gift.frame: 대화(messages, 오래된 것부터)의 그림 하나를 액자에 넣어 선물함에. 고르는 차례: filename 이 있으면 그 이름의 사용자
  * 사진 → 없으면 그림이 있는 가장 최근 칸(쓰는 중인 답에서 방금 그린 그림 → 이번에 보낸 사진 → 그 앞). 그 칸에 그림이 여러 장이면 n 으로 —
- * 없으면 되묻게 오류를 돌려준다. 색·제목은 사진을 보는 모델(see)만: 아니면 갈색·흰색과 날짜. 결과·오류에 그림 바이트를 싣지 않는다
+ * 없으면 되묻게 오류를 돌려준다. 색은 사진을 보는 모델(see)만(아니면 갈색·흰색), 제목은 see 거나 네코가 그린 그림일 때만(아니면 날짜). 결과·오류에 그림 바이트를 싣지 않는다
  */
 export async function framePicture(p: Record<string, unknown>, messages: PictureMessage[], see: boolean, now = new Date()): Promise<{ title: string; added: boolean }> {
   const name = typeof p.filename === "string" ? p.filename.trim() : "";
@@ -161,10 +185,11 @@ export async function framePicture(p: Record<string, unknown>, messages: Picture
   if (pics.length > 1 && !n) throw new Error(`그 메시지에 그림이 ${pics.length}장이야 — 어느 것인지 사용자에게 물어보고 n(1~${pics.length})으로 골라`);
   if (n && (n < 1 || n > pics.length)) throw new Error(`n 은 1~${pics.length} 사이로`);
   const pic = pics[Math.max(1, n) - 1];
-  const own = see && typeof p.title === "string" ? p.title : "";
+  // 제목은 네코가 넘긴 것(채팅 말에서 따오지 않는다): 사진은 사진을 보는 모델만, 네코가 그린 그림은 그린 네코가 안다. 없으면 날짜
+  const own = (see || !pic.photo) && typeof p.title === "string" ? pictureTitle(p.title) : "";
   const str = (v: unknown) => (see && typeof v === "string" ? v : undefined);
-  const r = await addPictureGift(pic.src, "", own.trim() || dateTitle(now), {
-    frame: str(p.frame), mat: str(p.mat), body: pic.photo ? "채팅에서 받은 사진" : "채팅에서 같이 그린 낙서",
+  const r = await addPictureGift(pic.src, {
+    title: own || dateTitle(now), frame: str(p.frame), mat: str(p.mat), body: pic.photo ? "채팅에서 받은 사진" : "채팅에서 같이 그린 낙서",
   });
   return { title: r.title, added: r.added };
 }
