@@ -131,9 +131,9 @@ export function NekoScreen() {
     const t = setTimeout(() => setMenu(null), MENU_MS);
     return () => clearTimeout(t);
   }, [menu]);
-  const { onBodyMove, onBodyLeave, setHeld, setPressed } = useTrackpadPet(() => {
-    // 너무 오래 만져 짜증 나면(react 가 false) 놀이 게이지는 오르지 않는다
-    if (ctrlRef.current?.react("pet")) toMain({ ev: "pet" });
+  const { onBodyMove, onBodyLeave, setHeld, setPressed } = useTrackpadPet((at) => {
+    // 너무 오래 만져 짜증 나면(react 가 false) 놀이 게이지는 오르지 않는다. 문지르는 자리(Rust 커서)로 머리·몸 반응을 가른다
+    if (ctrlRef.current?.react("pet", at)) toMain({ ev: "pet" });
   });
   const petRef = useRef({ onBodyMove, onBodyLeave, setHeld, setPressed });
   petRef.current = { onBodyMove, onBodyLeave, setHeld, setPressed };
@@ -422,7 +422,7 @@ export function NekoScreen() {
         cursor = payload;
         check();
         // 고양이 몸 위일 때만(마당 선물 위는 아니다). 누른 채(선물 끌기)면 hook 이 거른다
-        if (over === "cat" && prev && payload) petRef.current.onBodyMove(payload[0] - prev[0], payload[1] - prev[1]);
+        if (over === "cat" && prev && payload) petRef.current.onBodyMove(payload[0] - prev[0], payload[1] - prev[1], payload);
         else petRef.current.onBodyLeave();
       }),
       // 파일을 끄는 중이면 커서 자리(창 좌표), 끝나면 null — 고양이가 커서 쪽으로 오고 입 가까이면 입을 벌린다

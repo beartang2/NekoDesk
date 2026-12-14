@@ -35,6 +35,13 @@ describe("useTrackpadPet", () => {
     expect(rub).toHaveBeenCalledTimes(1);
   });
 
+  it("문지르는 자리와 그때의 결을 넘긴다(머리·몸 반응을 가른다)", () => {
+    const rub = vi.fn();
+    const { result } = renderHook(() => useTrackpadPet(rub));
+    for (const [dx, x] of [[10, 100], [-10, 90], [10, 100]]) { t += 16; result.current.onBodyMove(dx, 0, [x, 40]); }
+    expect(rub).toHaveBeenCalledWith({ x: 100, y: 40, dx: 10, dy: 0 });
+  });
+
   it("몸을 벗어나면 결을 처음부터 센다", () => {
     const rub = vi.fn();
     const { result } = renderHook(() => useTrackpadPet(rub));

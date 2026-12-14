@@ -1,5 +1,6 @@
 import { useCallback, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import type { NekoTouch } from "../neko/engine/neko-engine";
 
 /**
  * 마우스로 고양이를 쓰다듬는다 — 고양이 몸 위에서 왔다 갔다 문지를 때만.
@@ -22,7 +23,8 @@ const HAPTIC_THROTTLE_MS = 75;   // 햅틱 최소 간격 (너무 잦으면 뭉�
  */
 const HAPTIC_PATTERN = 2;
 
-export function useTrackpadPet(onRub: () => void) {
+/** onRub 은 문지르는 자리(at 을 넘겼으면)와 그때의 결을 받는다 — 머리·몸 반응을 가른다 */
+export function useTrackpadPet(onRub: (at?: NekoTouch) => void) {
   const onRubRef = useRef(onRub);
   onRubRef.current = onRub;
   const lastPetRef = useRef(0);
@@ -57,8 +59,8 @@ export function useTrackpadPet(onRub: () => void) {
     onBodyLeave();
   }, [onBodyLeave]);
 
-  /** 고양이 몸 위에서 움직였을 때만 부른다(movementX/Y). */
-  const onBodyMove = useCallback((dx: number, dy: number) => {
+  /** 고양이 몸 위에서 움직였을 때만 부른다(movementX/Y, at = 지금 커서 자리 — 엔진 무대 좌표). */
+  const onBodyMove = useCallback((dx: number, dy: number, at?: [number, number]) => {
     if (heldRef.current || pressedRef.current) return;
     const now = performance.now();
     const dir = dirRef.current;
@@ -77,7 +79,7 @@ export function useTrackpadPet(onRub: () => void) {
     }
     if (now - lastPetRef.current > PET_THROTTLE_MS) {
       lastPetRef.current = now;
-      onRubRef.current();
+      onRubRef.current(at && { x: at[0], y: at[1], dx, dy });
     }
   }, []);
 
