@@ -12,6 +12,7 @@ import LatticeLoader from "./LatticeLoader";
 import { Attachments } from "./Attachments";
 import { PlanChecklist } from "./PlanChecklist";
 import { ChatEmptyState } from "./ChatEmptyState";
+import { smoothToggle, useHeightTween } from "./ui";
 import { splitMarkdownBlocks } from "../lib/markdownBlocks";
 import { addPictureGift } from "../neko/pictureGift";
 import { watchImageLoads } from "../lib/imageStick";
@@ -100,10 +101,13 @@ const MessageItem = React.memo(function MessageItem({
   fresh?: boolean;
 }) {
   const nekoName = useSettingsStore(nekoNameOf);
+  // 사용자 말 더보기·접기: 짧은 글 ↔ 전문이 바뀔 때 높이를 잇는다
+  const rawRef = useRef<HTMLParagraphElement>(null);
+  useHeightTween(rawRef, expanded);
   if (m.compacted) {
     return (
       <details className="message-compacted">
-        <summary>여기까지 요약했어 — {josa(nekoName, "은/는")} 이 위 대화를 요약으로 기억해</summary>
+        <summary onClick={smoothToggle}>여기까지 요약했어 — {josa(nekoName, "은/는")} 이 위 대화를 요약으로 기억해</summary>
         <div className="message-compacted__body">
           <ReactMarkdown remarkPlugins={MD_PLUGINS} components={MD_SAFE}>{maskHome(m.content)}</ReactMarkdown>
         </div>
@@ -127,7 +131,7 @@ const MessageItem = React.memo(function MessageItem({
           {m.thinking && (
             // 생각 텍스트는 접어둔다. 길게 흘러 화면을 밀어내서, 로더·타이머만 보이고 펼쳐야 읽힌다.
             <details className="message__thinking">
-              <summary>
+              <summary onClick={smoothToggle}>
                 {/* 타이머는 생각하는 동안만. 끝난 뒤 다시 마운트되면 마지막 값을 몰라 0.0s 로 보인다.
                     도는 동안은 since 로 답 칸을 연 시각부터 세서, 대화를 오가도 이어진다. */}
                 <LatticeLoader
@@ -147,7 +151,7 @@ const MessageItem = React.memo(function MessageItem({
           )}
           {m.content && (m.role === "user" ? (
             // 사용자 말은 글자 그대로(사용자 2026-12-10: 2*3*3 의 별 사이가 기울임이 됐다) — 마크다운으로 읽지 않고 줄바꿈만 살린다
-            <p className="message__raw">{maskHome(expanded && m.prompt ? m.prompt : m.content)}</p>
+            <p ref={rawRef} className="message__raw">{maskHome(expanded && m.prompt ? m.prompt : m.content)}</p>
           ) : (
             <ProgramLinkId.Provider value={m.program}>
               <MessageMarkdown text={maskHome(stripPetState(stripThink(m.content)))} streaming={!!m.isStreaming} />

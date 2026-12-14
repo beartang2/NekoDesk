@@ -6,6 +6,7 @@ import { MD_SAFE } from "../lib/markdown";
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { useBackdropClose } from "../lib/backdrop";
+import { useLeaving } from "./Fold";
 import "./Update.css";
 
 /** 창을 닫아도 앱은 남아 있어서 켤 때 한 번만 보면 며칠씩 놓친다. */
@@ -116,7 +117,7 @@ async function collectNotes(u: UpdateInfo): Promise<string> {
 type Update = ReturnType<typeof useUpdate>;
 
 /** 가운데 뜨는 새 버전 창. 받는 중에는 닫히지 않는다 — 곧 앱이 다시 켜진다. */
-function UpdateDialog({ update, onClose }: { update: Update; onClose: () => void }) {
+function UpdateDialog({ update, onClose, leaving }: { update: Update; onClose: () => void; leaving?: boolean }) {
   const { info, current, phase, error, install } = update;
   const busy = phase === "installing";
   const backdrop = useBackdropClose(() => {
@@ -138,7 +139,7 @@ function UpdateDialog({ update, onClose }: { update: Update; onClose: () => void
 
   return createPortal(
     <div
-      className="update-overlay"
+      className={`update-overlay${leaving ? " update-overlay--out" : ""}`}
       {...backdrop}
     >
       <div className="update-dialog" role="dialog" aria-modal="true" aria-labelledby="update-title">
@@ -208,6 +209,7 @@ export function UpdateSection() {
   const { info, current, phase, check } = update;
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
+  const [shown, leaving] = useLeaving(open);
 
   // 폰에는 자동 업데이트가 없다(Tauri updater 는 데스크탑만). 확인을 부르면 늘 실패해 "인터넷 연결을 확인해 주세요"가 떴다
   useEffect(() => {
@@ -246,7 +248,7 @@ export function UpdateSection() {
           )
         )}
       </div>
-      {open && <UpdateDialog update={update} onClose={close} />}
+      {shown && <UpdateDialog update={update} onClose={close} leaving={leaving} />}
     </section>
   );
 }

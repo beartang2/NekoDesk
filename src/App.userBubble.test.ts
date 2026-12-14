@@ -15,7 +15,7 @@ describe("사용자 말풍선", () => {
 
   it("사용자 말은 마크다운으로 읽지 않는다 — 글자 그대로 한 칸에", () => {
     expect(at).toBeGreaterThan(0);
-    expect(user).toContain('<p className="message__raw">{maskHome(expanded && m.prompt ? m.prompt : m.content)}</p>');
+    expect(user).toContain('<p ref={rawRef} className="message__raw">{maskHome(expanded && m.prompt ? m.prompt : m.content)}</p>');
     expect(user).not.toMatch(/MessageMarkdown|ReactMarkdown|MdBlock|dangerouslySetInnerHTML/);
   });
 

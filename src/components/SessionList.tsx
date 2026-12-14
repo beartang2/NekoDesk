@@ -4,6 +4,8 @@ import { useSessionStore, type Session } from "../stores/sessionStore";
 import { ARCHIVE_FOLD, useSessionOrg, type Folder, type Org, type Place } from "../stores/sessionOrg";
 import { useRevealChildren, useScrollEdges } from "../hooks/useScrollReveal";
 import { SessionMark } from "./SessionMark";
+import { FoldChevron, reducedMotion } from "./ui";
+import { FOLD_MS, Swap, useLeaving } from "./Fold";
 import "./SessionList.css";
 
 /**
@@ -25,6 +27,15 @@ const MOUSE_SLOP = 4;
 const EXPAND_MS = 600;
 /** 목록 위·아래 가장자리 이 안에서 끌면 그쪽으로 굴린다 */
 const EDGE = 28;
+
+/** 펼치고 접는 묶음의 줄: 높이째 열리고 닫힌다(--dur-sheet, --ease-standard). 움직임 줄이기면 그냥 둔다 */
+function foldRow(el: HTMLElement, dir: "in" | "out") {
+  if (!el.animate || reducedMotion()) return;
+  const cs = getComputedStyle(el);
+  const full = { height: `${el.offsetHeight}px`, opacity: 1, marginTop: cs.marginTop, marginBottom: cs.marginBottom, paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom };
+  const none = { height: "0px", opacity: 0, marginTop: "0px", marginBottom: "0px", paddingTop: "0px", paddingBottom: "0px" };
+  el.animate(dir === "out" ? [full, none] : [none, full], { duration: 280, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: dir === "out" ? "forwards" : "none" });
+}
 
 export type DayGroup = "오늘" | "어제" | "이번 주" | "이전";
 const DAY_GROUPS: DayGroup[] = ["오늘", "어제", "이번 주", "이전"];
@@ -148,7 +159,7 @@ function Rename({ value, onDone }: { value: string; onDone: (name: string | null
 }
 
 /** ⋯ 를 누르면 뜨는 작은 메뉴. 화면 밖으로 나가지 않게 버튼 아래(모자라면 위)에 놓는다. 밖을 누르거나 Esc 면 닫힌다 */
-function Menu({ anchor, onClose, children }: { anchor: HTMLElement; onClose: () => void; children: ReactNode }) {
+function Menu({ anchor, onClose, children, leaving }: { anchor: HTMLElement; onClose: () => void; children: ReactNode; leaving?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   useLayoutEffect(() => {
@@ -176,7 +187,7 @@ function Menu({ anchor, onClose, children }: { anchor: HTMLElement; onClose: () 
     };
   }, [anchor, onClose]);
   return createPortal(
-    <div ref={ref} className="session-menu" role="menu" style={pos ?? { visibility: "hidden", left: 0, top: 0 }}>
+    <div ref={ref} className={`session-menu${leaving ? " session-menu--out" : ""}`} role="menu" style={pos ?? { visibility: "hidden", left: 0, top: 0 }}>
       {children}
     </div>,
     document.body,
@@ -198,7 +209,22 @@ export function SessionList({ onDelete, isRunning }: {
   const activeId = useSessionStore((s) => s.activeId);
   const onSelect = useSessionStore((s) => s.setActiveId);
   const org = useSessionOrg((s) => s.org);
-  const folded = foldedOf(org, useSessionOrg((s) => s.open));
+  const open = useSessionOrg((s) => s.open);
+  const folded = foldedOf(org, open);
+  // 접는 묶음의 줄은 다 접힐 때까지(FOLD_MS) 남겨 높이째 닫고, 펴는 묶음의 줄은 높이째 연다(foldRow).
+  // 남긴 줄(data-fold="out")은 끌기·누르기를 안 받는다 — 끌기는 남긴 줄을 뺀 rows 를 본다
+  const [was, setWas] = useState(open);
+  const [moving, setMoving] = useState<{ closing: string | null; opening: string | null }>({ closing: null, opening: null });
+  if (was !== open) {
+    setWas(open);
+    setMoving({ closing: was, opening: open });
+  }
+  useEffect(() => {
+    if (!moving.closing && !moving.opening) return;
+    const t = setTimeout(() => setMoving({ closing: null, opening: null }), FOLD_MS);
+    return () => clearTimeout(t);
+  }, [moving]);
+  const sectionOf = (fold: string) => (fold === ARCHIVE_FOLD ? "archive" : `f:${fold}`);
   const { place, placeAt, moveFolder, newFolder, renameFolder, removeFolder, fold } = useSessionOrg.getState();
   // 목록 가장자리 페이드 + 화면에 들어온 줄만 올라오기(reactbits AnimatedList)
   const listRef = useRef<HTMLDivElement>(null);
@@ -211,6 +237,7 @@ export function SessionList({ onDelete, isRunning }: {
   const [drag, setDrag] = useState<Drag | null>(null);
   const [aim, setAim] = useState<Aim | null>(null);
   const close = () => setMenu(null);
+  const [shownMenu, menuOut] = useLeaving(menu);
 
   const rename = (s: Session, name: string | null) => {
     setEditing(null);
@@ -221,7 +248,15 @@ export function SessionList({ onDelete, isRunning }: {
     const f = await newFolder("새 폴더", id).catch(() => null);
     if (f) { fold(f); setEditing(`f:${f}`); } // 새 폴더는 펼쳐 넣은 대화가 보이게
   };
-  const rows = listRows(sessions, org, folded, drag?.kind === "session");
+  const shown = listRows(sessions, org, folded.filter((k) => k !== moving.closing), drag?.kind === "session");
+  const leavingIn = moving.closing ? sectionOf(moving.closing) : null;
+  const enteringIn = moving.opening ? sectionOf(moving.opening) : null;
+  const leaving = (r: Row) => r.kind === "item" && r.section === leavingIn;
+  const rows = shown.filter((r) => !leaving(r));
+  useLayoutEffect(() => {
+    // 묶음을 접거나 펼 때 한 번: 그때 남은 줄은 닫고 새로 든 줄은 연다
+    for (const el of listRef.current?.querySelectorAll<HTMLElement>("[data-fold]") ?? []) foldRow(el, el.dataset.fold as "in" | "out");
+  }, [moving]);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
 
@@ -348,7 +383,7 @@ export function SessionList({ onDelete, isRunning }: {
 
   return (
     <div className="sidebar__list" ref={listRef} onScroll={close}>
-      {rows.map((row) => {
+      {shown.map((row) => {
         if (row.kind === "head") {
           const f = row.folder;
           const isFolded = !!row.fold && folded.includes(row.fold);
@@ -358,9 +393,9 @@ export function SessionList({ onDelete, isRunning }: {
                 <Rename value={f.name} onDone={(name) => { setEditing(null); if (name) void renameFolder(f.id, name).catch(() => {}); }} />
               ) : row.fold ? (
                 <button type="button" className="session-group__label session-group__fold" aria-expanded={!isFolded} onClick={() => fold(row.fold!)}>
-                  <span className="session-group__chevron" aria-hidden="true">{isFolded ? "▸" : "▾"}</span>
+                  <FoldChevron open={!isFolded} className="session-group__chevron" />
                   <span className="session-group__name">{row.label}</span>
-                  {isFolded && row.count > 0 && <span className="session-group__count">{row.count}</span>}
+                  {row.count > 0 && <span className={`session-group__count${isFolded ? "" : " session-group__count--hide"}`} aria-hidden={!isFolded || undefined}>{row.count}</span>}
                 </button>
               ) : (
                 <span className="session-group__label"><span className="session-group__name">{row.label}</span></span>
@@ -372,12 +407,14 @@ export function SessionList({ onDelete, isRunning }: {
           );
         }
         const s = row.s;
+        const out = leaving(row);
         return (
           <div
             key={s.id}
             className={`session-item ${s.id === activeId ? "session-item--active" : ""} ${s.unread ? "session-item--unread" : ""} ${row.nested ? "session-item--nested" : ""}`}
             onClick={() => onSelect(s.id)}
-            {...dragProps(rowKey(row), { kind: "session", id: s.id, key: rowKey(row) })}
+            {...(out ? { "data-fold": "out" } : dragProps(rowKey(row), { kind: "session", id: s.id, key: rowKey(row) }))}
+            {...(!out && row.section === enteringIn ? { "data-fold": "in" } : {})}
           >
             {editing === s.id ? <Rename value={s.title} onDone={(name) => rename(s, name)} /> : <span className="session-item__title">{s.title}</span>}
             {/* 답하는 중이면 열린 대화에도 띄운다 — 어디서 답하는지 목록에서 바로 보이게 */}
@@ -399,9 +436,12 @@ export function SessionList({ onDelete, isRunning }: {
           </div>
         );
       })}
-      {menu && (
-        <Menu anchor={menu.anchor} onClose={close}>
-          {menu.row.kind === "item" ? sessionMenu(menu.row.s, menu.row.drop, menu.sub) : folderMenu(menu.row.folder)}
+      {/* 메뉴는 살짝 커지며 뜨고 닫힐 땐 옅어진다. '폴더로 ›' 하위 메뉴로 바뀌면 새 줄들이 옅게 들어온다 */}
+      {shownMenu && (
+        <Menu anchor={shownMenu.anchor} onClose={close} leaving={menuOut}>
+          <Swap id={shownMenu.sub ? "sub" : "main"}>
+            {shownMenu.row.kind === "item" ? sessionMenu(shownMenu.row.s, shownMenu.row.drop, shownMenu.sub) : folderMenu(shownMenu.row.folder)}
+          </Swap>
         </Menu>
       )}
     </div>

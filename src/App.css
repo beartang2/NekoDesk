@@ -254,6 +254,12 @@ html, body, #root {
   border-radius: var(--r-lg);
   background: var(--bg-raised);
   box-shadow: var(--shadow-lg), var(--edge);
+  /* 단추 쪽에서 살짝 커지며 뜨고, 닫힐 땐 그 반쯤의 시간에 옅어진다 */
+  transform-origin: var(--radix-dropdown-menu-content-transform-origin);
+  animation: ui-pop-in var(--dur-control) var(--ease-standard);
+}
+.titlebar-menu[data-state="closed"] {
+  animation: ui-pop-out var(--dur-micro) ease-in forwards;
 }
 .titlebar-menu__item {
   display: flex;
@@ -764,8 +770,16 @@ html.phone .chat-aurora {
 }
 
 .compact-tab__chevron {
-  font-size: 8px;
   opacity: 0.7;
+  transition: rotate var(--dur-sheet) var(--ease-standard);
+}
+.compact-tab--open .compact-tab__chevron {
+  rotate: 180deg;
+}
+/* 요약 패널은 높이째 열리고 닫힌다(Fold). 접는 칸이 그림자를 자르지 않게 둘레에 자리를 둔다 */
+.compact-tab__fold > .ui-fold__inner {
+  padding: 0 10px 12px;
+  margin: 0 -10px -12px;
 }
 
 .compact-tab__panel {
@@ -1305,6 +1319,15 @@ html.phone .chat-aurora {
   bottom: 0;
   inset-inline: 0;
   z-index: 3;
+}
+
+/* 입력창 안의 접는 칸(대기 줄·첨부 칩·사진 안내 — Composer 의 FoldSlot): 닫혀 있을 땐 입력창의 줄 간격(8px)을 지우고,
+   열릴 때 그 간격도 높이와 같이 연다 */
+.composer > .composer__fold {
+  margin-bottom: -8px;
+}
+.composer__fold > .ui-fold__inner > * {
+  margin-bottom: 8px;
 }
 
 .composer {

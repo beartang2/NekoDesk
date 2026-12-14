@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import type { ViewerItem } from "./Viewer";
 import { ExpFrame } from "./ExpFrame";
+import { useLeaving } from "./Fold";
 import "./PhoneViewer.css";
 
 /**
@@ -18,7 +19,9 @@ export const showPhoneViewer = (item: ViewerItem): void => set(item);
 const IMAGE_NAME = /\.(png|jpe?g|gif|webp|heic|heif|svg|bmp|tiff?)$/i;
 
 export function PhoneViewer() {
-  const item = useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => current);
+  const live = useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => current);
+  // 닫혀도 내려가며 옅어지는 동안 마지막 것을 그린다
+  const [item, leaving] = useLeaving(live, 200);
   const [big, setBig] = useState(false);
   const tapped = useRef(0);
   if (!item) return null;
@@ -31,7 +34,7 @@ export function PhoneViewer() {
     tapped.current = now;
   };
   return createPortal(
-    <div className="phone-viewer" role="dialog" aria-label={item.name}>
+    <div className={`phone-viewer${leaving ? " phone-viewer--out" : ""}`} role="dialog" aria-label={item.name}>
       <header className="phone-viewer__header">
         <span className="phone-viewer__name">{item.name}</span>
         <button type="button" className="phone-viewer__close" onClick={close} aria-label="닫기"><X size={18} /></button>

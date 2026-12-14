@@ -68,6 +68,7 @@ import { clock, parseDbTime } from "./lib/time";
 import "./App.css";
 import { ChatMessages } from "./components/ChatMessages";
 import { ConfirmBanner, ClarifyBanner, ErrorBanner, CompactSummaryBar } from "./components/ChatBanners";
+import { FoldSlot } from "./components/ui";
 import { parseAttachments, Composer } from "./components/Composer";
 import { useTheme, THEME_NEXT, THEME_LABEL, useZoom, TitleBar } from "./components/TitleBar";
 import { BootSplash, Sidebar } from "./components/Sidebar";
@@ -1296,15 +1297,17 @@ export default function App() {
           </div>
           {/* 안내는 채팅 칸 위에 떠 있고, 오로라가 그 위에 비친다. 흐름에 두면 채팅 칸이 밀려 오로라도 같이 내려갔다. */}
           <div className="chat-banners">
-            {connectError && (
-              <ErrorBanner message={connectError} onDismiss={() => setConnectError(null)} />
-            )}
+            {/* 띠는 생기고 없어질 때 높이째 열리고 닫힌다(FoldSlot) — 채팅·입력창이 툭 밀리지 않게 */}
+            <FoldSlot value={connectError}>
+              {(m) => <ErrorBanner message={m} onDismiss={() => setConnectError(null)} />}
+            </FoldSlot>
 
-            {error && (
-              <ErrorBanner message={error} onDismiss={() => pool.clearError(activeId)} />
-            )}
+            <FoldSlot value={error}>
+              {(m) => <ErrorBanner message={m} onDismiss={() => pool.clearError(activeId)} />}
+            </FoldSlot>
 
-            {wordChain.phase !== "idle" && (
+            <FoldSlot value={wordChain.phase !== "idle"}>
+              {() => (
               <div className="wordchain-banner">
                 <span className="wordchain-banner__status">
                   {wordChain.phase === "user_turn"
@@ -1325,7 +1328,8 @@ export default function App() {
                 )}
                 <button className="wordchain-banner__close" onClick={() => { wordChain.reset(); }}>✕</button>
               </div>
-            )}
+              )}
+            </FoldSlot>
           </div>
           {compactSummaries[activeId] && (
             <CompactSummaryBar
@@ -1352,9 +1356,9 @@ export default function App() {
 
         <div className="chat-dock" ref={dockRef}>
           {/* 지금 세션이 기다리는 확인·되묻기만(세션마다 따로 든다 — 다른 세션 것은 그 세션으로 가면 보인다) */}
-          {pendingConfirm && <ConfirmBanner confirm={pendingConfirm} onResolve={(d) => pool.confirmResolve(activeId, d)} />}
+          <FoldSlot value={pendingConfirm}>{(c) => <ConfirmBanner confirm={c} onResolve={(d) => pool.confirmResolve(activeId, d)} />}</FoldSlot>
 
-          {pendingClarify && <ClarifyBanner clarify={pendingClarify} onAnswer={(a) => pool.clarifyResolve(activeId, a)} />}
+          <FoldSlot value={pendingClarify}>{(c) => <ClarifyBanner clarify={c} onAnswer={(a) => pool.clarifyResolve(activeId, a)} />}</FoldSlot>
 
           <Composer
             onSend={handleSend}

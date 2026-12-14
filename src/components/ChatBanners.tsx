@@ -5,6 +5,8 @@ import { ConfirmPreview } from "./ConfirmPreview";
 import { stripThink } from "../lib/replyTags";
 import type { PendingConfirm, PendingClarify } from "../hooks/useAgentLoop";
 import type { PermissionDecision } from "../agent/types";
+import { ChevronDown } from "lucide-react";
+import { Fold } from "./Fold";
 
 /** 규칙 키에서 사람이 읽을 부분만 꺼낸다. `code.exec:shell:git status` → `git status`. */
 function ruleLabel(ruleKey: string): string {
@@ -103,9 +105,9 @@ export function CompactSummaryBar({
     <div className={`compact-tab ${expanded ? "compact-tab--open" : ""}`}>
       <button className="compact-tab__btn" onClick={onToggle} title="이전 대화 요약">
         <span className="compact-tab__icon">📦</span>
-        <span className="compact-tab__chevron">{expanded ? "▲" : "▼"}</span>
+        <ChevronDown size={9} strokeWidth={2.4} className="compact-tab__chevron" aria-hidden="true" />
       </button>
-      {expanded && (
+      <Fold open={expanded} className="compact-tab__fold">
         <div className="compact-tab__panel">
           <div className="compact-tab__panel-inner">
             <ReactMarkdown remarkPlugins={MD_PLUGINS} components={MD_SAFE}>
@@ -113,7 +115,7 @@ export function CompactSummaryBar({
             </ReactMarkdown>
           </div>
         </div>
-      )}
+      </Fold>
     </div>
   );
 }

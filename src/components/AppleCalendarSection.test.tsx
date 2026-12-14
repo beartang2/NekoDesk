@@ -109,7 +109,7 @@ it("편 계정은 이 기기에만 남고(localStorage), 다시 열면 그대로
   fireEvent.click(head("구독")); // 구독을 펴면 iCloud 는 접힌다
   expect(chip("공휴일")).toBeTruthy();
   expect(head("iCloud").getAttribute("aria-expanded")).toBe("false");
-  expect(screen.queryByRole("button", { name: "집" })).toBeNull();
+  await vi.waitFor(() => expect(screen.queryByRole("button", { name: "집" })).toBeNull()); // 접힌 칩은 높이째 닫힌 뒤 빠진다
   expect(JSON.parse(localStorage.getItem(OPEN_KEY)!)).toEqual({ "cal:구독": true });
   expect(invoke).not.toHaveBeenCalled();
   first.unmount();
@@ -118,7 +118,7 @@ it("편 계정은 이 기기에만 남고(localStorage), 다시 열면 그대로
   await screen.findByRole("button", { name: "공휴일" });
   expect(head("iCloud").getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(head("구독")); // 편 것을 누르면 접힌다
-  expect(screen.queryByRole("button", { name: "공휴일" })).toBeNull();
+  await vi.waitFor(() => expect(screen.queryByRole("button", { name: "공휴일" })).toBeNull());
   expect(JSON.parse(localStorage.getItem(OPEN_KEY)!)).toEqual({});
 });
 
@@ -156,7 +156,7 @@ it("'연결'은 스위치 — 끄면 저장하고 칩이 사라진다", async ()
   expect(screen.getByRole("switch", { name: "미리 알림 연결" }).getAttribute("aria-checked")).toBe("false");
   fireEvent.click(sw);
   await vi.waitFor(() => expect(h.saveCal).toHaveBeenLastCalledWith(false, ["a1"]));
-  expect(screen.queryByRole("button", { name: "집" })).toBeNull();
+  await vi.waitFor(() => expect(screen.queryByRole("button", { name: "집" })).toBeNull()); // 접히는 모습 뒤에 빠진다
 });
 
 it("꺼진 것을 켜면 권한을 묻고, 허용되면 칩이 나온다", async () => {

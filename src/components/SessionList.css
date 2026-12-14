@@ -55,9 +55,7 @@
 }
 
 .session-group__chevron {
-  flex-shrink: 0;
   width: 10px;
-  font-size: 9px;
 }
 
 .session-group__name {
@@ -71,6 +69,19 @@
   flex-shrink: 0;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
+  transition: opacity var(--dur-control) var(--ease-standard);
+}
+/* 펼친 묶음은 개수를 감춘다 — 자리는 그대로라 이름이 안 밀린다 */
+.session-group__count--hide {
+  opacity: 0;
+}
+
+/* 접히는 묶음의 남은 줄(높이째 닫히는 중): 누르기·끌기 없음 */
+.session-item[data-fold] {
+  overflow: hidden;
+}
+.session-item[data-fold="out"] {
+  pointer-events: none;
 }
 
 /* 폴더 안의 대화는 조금 들여 쓴다 */
@@ -120,6 +131,8 @@
 .session-menu {
   position: fixed;
   z-index: 1000;
+  transform-origin: top right;
+  animation: ui-pop-in var(--dur-control) var(--ease-standard);
   display: flex;
   flex-direction: column;
   min-width: 120px;
@@ -131,6 +144,13 @@
   border-radius: var(--r-md);
   background: var(--bg-raised);
   box-shadow: var(--shadow-md);
+}
+
+/* 메뉴 줄 묶음(Swap 이 한 겹 감싼다): 세로로 */
+.session-menu .ui-swap > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
 .session-menu__item {
@@ -168,3 +188,9 @@ html.phone .session-group { min-height: 36px; }
 html.phone .session-group__label { font-size: 13px; }
 html.phone .session-menu__item { min-height: 44px; align-items: center; font-size: 15px; }
 html.phone .session-item__rename { font-size: 16px; } /* 16px 아래면 iOS 가 칸을 확대한다 */
+
+/* ⋯ 메뉴가 닫히는 동안(useLeaving): 옅어지며 빠지고 누르기는 안 받는다 */
+.session-menu--out {
+  animation: ui-pop-out var(--dur-micro) ease-in forwards;
+  pointer-events: none;
+}

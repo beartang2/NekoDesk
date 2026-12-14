@@ -8,6 +8,7 @@ import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { Tabs } from "radix-ui";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { EASE_FAST } from "./ui";
+import { Fold } from "./Fold";
 import { SettingsModal, type SettingsTab } from "./SettingsModal";
 import { openLedger } from "./Ledger";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -89,13 +90,13 @@ function ExecHistoryPanel() {
                 </span>
                 <span className="menu-hist__time">{relativeTime(item.executed_at)}</span>
               </div>
-              {isExpanded && (
+              <Fold open={isExpanded}>
                 <div className="menu-hist__detail">
                   <pre className="menu-hist__pre menu-hist__pre--code">{item.code}</pre>
                   {item.stdout && <pre className="menu-hist__pre">{item.stdout}</pre>}
                   {item.stderr && <pre className="menu-hist__pre menu-hist__pre--err">{item.stderr}</pre>}
                 </div>
-              )}
+              </Fold>
             </li>
           );
         })}
@@ -189,7 +190,8 @@ export function MenuModal({ onClose, isDark, at, onAt, onGifts, leaving, onClose
               <h2 className="menu-modal__title">{at.group === null ? "메뉴" : groups.find((g) => g.id === at.group)?.label}</h2>
               <button className="menu-modal__close" onClick={onClose} aria-label="닫기"><X size={13} /></button>
             </div>
-            {at.group === "system" && (
+            {/* 시스템 탭 줄은 높이째 열리고 닫힌다 — 미끄러지는 패널 위로 툭 붙지 않게 */}
+            <Fold open={at.group === "system"}>
               <Tabs.List className="menu-modal__tabs" aria-label="시스템">
                 {SYSTEM_TABS.map(([id, label]) => (
                   <Tabs.Trigger key={id} value={id} className="menu-tab">
@@ -200,7 +202,7 @@ export function MenuModal({ onClose, isDark, at, onAt, onGifts, leaving, onClose
                   </Tabs.Trigger>
                 ))}
               </Tabs.List>
-            )}
+            </Fold>
 
             {/* 경계를 본문에만 둔다. 패널 전체를 감싸면 오류 화면이 퇴장 애니메이션 없이 떠서
                 닫아도 animationend 가 안 와 화면에 남는다. 여기면 틀·닫기 버튼이 살아 있다. */}

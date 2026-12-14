@@ -12,6 +12,7 @@ import { josa } from "../../lib/hangul";
 import { getAllTools, getTool } from "../../agent/tool-registry";
 import { ConnStatus, StatusDot } from "./StatusDot";
 import { flushSecretSaves, SecretInput } from "./SecretInput";
+import { Swap } from "../Fold";
 
 // MCP 서버 설정은 mcp-registry 가 SQLite 에 보관한다(예전 localStorage 값은 거기서
 // 한 번 옮겨온다). 저장 위치를 두 곳에서 알면 어긋난다.
@@ -190,13 +191,13 @@ export function NewsSection() {
           onBlur={saveSite}
           onKeyDown={(e) => { if (e.key === "Enter") saveSite(); }} />
       </div>
-      {err && <p className="settings-section__desc settings-section__desc--error">{err}</p>}
-      {site && (
+      <Collapse open={!!err}><p className="settings-section__desc settings-section__desc--error">{err}</p></Collapse>
+      <Collapse open={!!site}>
         <div className="settings-field">
           <span className="settings-field__label">토큰</span>
           <SecretInput key={site} secretKey="news_token" onChange={() => void refreshNews()} />
         </div>
-      )}
+      </Collapse>
     </section>
   );
 }
@@ -374,6 +375,7 @@ export function McpSection() {
   const [loaded, setLoaded] = useState(false);
   const [addingNew, setAddingNew] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const serverIds = servers.map((x) => x.id).join();
 
   useEffect(() => {
     readMcpServerConfigs()
@@ -432,14 +434,16 @@ export function McpSection() {
         />
       </Collapse>
 
-      {servers.length === 0 && !addingNew && (
+      <Collapse open={servers.length === 0 && !addingNew}>
         <div className="settings-empty">연결된 MCP 서버가 없습니다.</div>
-      )}
+      </Collapse>
 
       <div className="mcp-list">
         <AnimatePresence mode="popLayout" initial={false}>
           {servers.map((s) => (
-            <motion.div key={s.id} {...listItem}>
+            // 줄 ↔ 고치는 칸: 크기째 늘여 그리면 글자가 늘었다 줄어든다 — 자리만 움직이고(줄이 빠지고 들 때만), 높이는 Swap 이 잇는다
+            <motion.div key={s.id} {...listItem} layout="position" layoutDependency={serverIds}>
+              <Swap id={editingId === s.id ? "edit" : "row"} grow>
               {editingId === s.id ? (
                 <McpServerForm
                   initial={s}
@@ -454,6 +458,7 @@ export function McpSection() {
                   onDelete={() => deleteServer(s.id)}
                 />
               )}
+              </Swap>
             </motion.div>
           ))}
         </AnimatePresence>

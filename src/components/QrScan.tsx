@@ -8,7 +8,7 @@ import "./QrScan.css";
  * 폰: 맥 화면의 기기 연결 QR 을 앱 안에서 찍는다. 카메라 그림을 캔버스로 옮겨 jsQR 로 읽고(필요할 때만 불러온다),
  * 연결 주소면 카메라를 끄고 확인 창(PairLinkPrompt)으로 넘긴다 — 여기서 바로 연결하지 않는다.
  */
-export function QrScan({ onClose }: { onClose: () => void }) {
+export function QrScan({ onClose, leaving }: { onClose: () => void; leaving?: boolean }) {
   const video = useRef<HTMLVideoElement>(null);
   const [note, setNote] = useState("맥 화면의 QR 을 네모 안에 비추십시오.");
   // 부모가 다시 그려질 때마다(동기화 칸은 5초마다) 카메라를 껐다 켜지 않게, 닫기는 ref 로 부른다
@@ -58,7 +58,7 @@ export function QrScan({ onClose }: { onClose: () => void }) {
   }, []);
 
   return createPortal(
-    <div className="qr-scan" role="dialog" aria-label="기기 연결 QR 찍기">
+    <div className={`qr-scan${leaving ? " qr-scan--out" : ""}`} role="dialog" aria-label="기기 연결 QR 찍기">
       <video ref={video} className="qr-scan__video" playsInline muted />
       <div className="qr-scan__frame" aria-hidden="true" />
       <p className="qr-scan__note">{note}</p>

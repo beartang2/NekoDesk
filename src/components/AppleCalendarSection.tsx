@@ -1,7 +1,8 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ChevronRight } from "lucide-react";
-import { Switch } from "./ui";
+import { Collapse, Switch } from "./ui";
+import { Fold } from "./Fold";
 import { IS_PHONE } from "../lib/platform";
 import { appleCalApi, loadAppleCalSettings, loadAppleTarget, saveAppleCalSettings, saveAppleTarget, type AppleAccess, type AppleCalendar } from "../lib/appleCal";
 import { loadAppleRemSettings, saveAppleRemSettings } from "../lib/appleReminders";
@@ -140,7 +141,7 @@ function Linker({ reminders, title, targetLabel, note, load, save }: {
         <h3 className="settings-section__title">{title}</h3>
         <Switch checked={on} onChange={(v) => void toggle(v)} label={`${title} 연결`} />
       </div>
-      {blocked && (
+      <Collapse open={blocked}>
         <div className="settings-row">
           <span className="settings-section__desc">시스템 설정에서 접근을 허용해 주세요.</span>
           <button
@@ -151,9 +152,9 @@ function Linker({ reminders, title, targetLabel, note, load, save }: {
             시스템 설정
           </button>
         </div>
-      )}
-      {on && access === "full" && (
-        <>
+      </Collapse>
+      {/* 켜면 계정 묶음이 높이째 열리고, 끄면 접힌다 */}
+      <Collapse open={on && access === "full"}>
           {accounts.map((account) => {
             const list = cals.filter((c) => c.account === account);
             // 계정 이름이 없는 묶음은 머리줄 없이 늘 편다
@@ -167,8 +168,10 @@ function Linker({ reminders, title, targetLabel, note, load, save }: {
                     <span className="apple-acct__count">{list.filter((c) => ids.includes(c.id)).length}/{list.length}</span>
                   </button>
                 )}
-                {shown && (
-                  <div className="apple-chips">
+                {/* 계정 줄을 누르면 칩이 높이째 열리고 닫힌다(이름 없는 묶음은 늘 펼침) */}
+                {(() => {
+                  const chips = (
+                  <div className={`apple-chips${account ? " apple-chips--under" : ""}`}>
                     {list.map((c) => {
                       const picked = ids.includes(c.id);
                       return (
@@ -186,7 +189,9 @@ function Linker({ reminders, title, targetLabel, note, load, save }: {
                       );
                     })}
                   </div>
-                )}
+                  );
+                  return account ? <Fold open={shown}>{chips}</Fold> : chips;
+                })()}
               </div>
             );
           })}
@@ -205,8 +210,7 @@ function Linker({ reminders, title, targetLabel, note, load, save }: {
           )}
           <p className="settings-section__desc">{note}</p>
           {!IS_PHONE && <MoveRow kind={reminders ? "todo" : "event"} />}
-        </>
-      )}
+      </Collapse>
     </section>
   );
 }
@@ -233,18 +237,19 @@ function MoveRow({ kind }: { kind: MoveKind }) {
 
   return (
     <>
-      {count > 0 && !asking && (
+      {/* 단추 ↔ 확인 줄: 하나가 접히며 다른 것이 열린다 */}
+      <Collapse open={count > 0 && !asking}>
         <button className="settings-btn settings-btn--ghost" disabled={busy} onClick={() => setAsking(true)}>
           앱의 {what} {count}개를 '{NEKO_CAL}'{kind === "event" ? " 캘린더" : " 목록"}로 옮기기
         </button>
-      )}
-      {asking && (
+      </Collapse>
+      <Collapse open={asking}>
         <div className="settings-row">
           <span className="settings-section__desc">옮기면 앱 목록에선 숨고, 30일 동안 되돌릴 수 있어요.</span>
           <button className="settings-btn" disabled={busy} onClick={() => void run(async () => { const r = await moveToApple(kind); return `${r.moved}개 옮겼어요${r.failed ? ` (${r.failed}개 못 옮김)` : ""}.`; })}>옮기기</button>
           <button className="settings-btn settings-btn--ghost" onClick={() => setAsking(false)}>취소</button>
         </div>
-      )}
+      </Collapse>
       {moved.n > 0 && (
         <button className="settings-btn settings-btn--ghost" disabled={busy} onClick={() => void run(async () => { const r = await undoMove(kind); return `${r.undone}개 되돌렸어요${r.kept ? ` (그사이 고쳤거나 옮긴 ${r.kept}개는 ${kind === "event" ? "캘린더" : "미리 알림"}에 그대로 남겼어요)` : ""}.`; })}>
           옮긴 {what} 되돌리기({moved.daysLeft}일 남음)

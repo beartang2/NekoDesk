@@ -6,7 +6,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { secretsApi, syncApi, type SyncDevice, type SyncStatus } from "../../api/tauri";
 import { AlertDialog } from "radix-ui";
 import { useNekoStore } from "../../neko/nekoStore";
-import { Segmented } from "../ui";
+import { Collapse, Segmented } from "../ui";
+import { useLeaving } from "../Fold";
 
 /** 동기화 시각: 오늘이면 "오전 9:33", 아니면 "11월 18일 오전 9:33", 다른 해면 연도까지. 초는 안 보인다 */
 function syncTime(ms: number): string {
@@ -74,6 +75,7 @@ export function SyncSection() {
   }
   // 폰: 앱 안에서 QR 찍기
   const [scanning, setScanning] = useState(false);
+  const [scanShown, scanOut] = useLeaving(scanning, 200); // 닫혀도 옅어지는 동안 그린다
   // 맥: 코드를 QR 로도 보인다(폰에서는 긴 코드를 못 친다). 숨기면 같이 사라진다
   const [qr, setQr] = useState("");
   const ear = useNekoStore((s) => s.appearance.ear); // QR 얼굴이 네코 귀를 따른다
@@ -149,15 +151,15 @@ export function SyncSection() {
             </button>
             <button className="settings-btn settings-btn--ghost" disabled={busy} onClick={() => void loadDevices()}>연결된 기기</button>
           </div>
-          {matched && <p className="settings-section__desc">{matched}</p>}
+          <Collapse open={!!matched}><p className="settings-section__desc">{matched}</p></Collapse>
           {hasClaude && (
             <label className="settings-section__desc">
               <input type="checkbox" checked={withClaude} onChange={(e) => setWithClaude(e.target.checked)} />
               {" "}기기 연결 코드에 Claude API 키도 넣기(아이폰에서 키를 따로 넣지 않아도 됩니다)
             </label>
           )}
-          {pairing && (
-            <>
+          {/* 연결 코드·QR·기기 목록·알림 글은 높이째 열리고 닫힌다(다른 설정 오류처럼) */}
+          <Collapse open={!!pairing}>
               <p className="settings-section__desc">
                 다른 기기의 메뉴 › 시스템 › 연동의 동기화에 붙여넣습니다. 10분 동안 한 번만 쓸 수 있습니다. 암호 키가 들어 있으므로 다른 사람에게 보내지 마십시오.
               </p>
@@ -179,9 +181,9 @@ export function SyncSection() {
                   <p className="settings-section__desc">아이폰 카메라로 이 QR 을 찍으면 NekoDesk 가 열립니다.</p>
                 </>
               )}
-            </>
-          )}
-          {devices && (
+          </Collapse>
+          <Collapse open={!!devices}>
+            {devices && (
             <ul className="settings-section__desc sync-devices">
               {devices.devices.map((d) => (
                 <li key={d.id}>
@@ -195,7 +197,8 @@ export function SyncSection() {
                 </li>
               ))}
             </ul>
-          )}
+            )}
+          </Collapse>
           {/* 위험 동작: 다른 버튼과 떨어뜨려 맨 아래에 */}
           <p className="settings-section__desc sync-danger">
             기기를 잃어버렸다면 암호 키를 재설정하십시오. 다른 기기의 연결이 모두 끊깁니다.
@@ -228,7 +231,7 @@ export function SyncSection() {
               <button className="settings-btn" disabled={busy} onClick={() => setScanning(true)}>QR 찍기</button>
             </div>
           )}
-          {scanning && <QrScan onClose={() => setScanning(false)} />}
+          {scanShown && <QrScan onClose={() => setScanning(false)} leaving={scanOut} />}
           <div className="settings-row">
             <input className="settings-input" type="password" value={pasted} placeholder="nekosync1:…" onChange={(e) => setPasted(e.target.value)} />
             {/* 폰: 긴 코드를 손으로 칠 수는 없다. 길게 눌러 붙여넣기를 못 찾아도 한 번에 붙게(iOS 가 붙여넣기 허용을 묻는다) */}
@@ -244,7 +247,7 @@ export function SyncSection() {
           </div>
         </>
       )}
-      {err && <p className="settings-section__desc settings-section__desc--error">{err}</p>}
+      <Collapse open={!!err}><p className="settings-section__desc settings-section__desc--error">{err}</p></Collapse>
       <AlertDialog.Root open={!!ask} onOpenChange={(open) => { if (!open) setAsk(null); }}>
         <AlertDialog.Portal>
           <AlertDialog.Overlay className="update-overlay">

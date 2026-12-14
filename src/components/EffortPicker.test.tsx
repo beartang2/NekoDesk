@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 /** 입력창의 생각 깊이: Claude 프로필일 때만 아이콘(옆에 글자 없음), 누르면 이름 붙은 점 다섯. 안 골랐으면 모델 기본값 점, 고르면 이 기기에 기억한다 */
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null) }));
@@ -27,6 +27,7 @@ describe("생각 깊이", () => {
   });
 
   it("안 골랐으면 그 모델의 기본값 점(Haiku·Opus medium, Sonnet high), 고르면 기억하고 그 점까지 찬다", () => {
+    vi.useFakeTimers();
     useSettingsStore.getState().setLlmUrl("claude://claude-haiku-5-5");
     const { rerender } = render(<EffortPicker />);
     fireEvent.click(screen.getByRole("button", { name: "생각 깊이" }));
@@ -41,10 +42,14 @@ describe("생각 깊이", () => {
     expect([checked(), lit()]).toEqual(["max", 5]);
     expect(localStorage.getItem("nekodesk_effort")).toBe("max");
     fireEvent.keyDown(document, { key: "Escape" });
+    // 닫히면 옅어지는 동안(LEAVE_MS) 그려 두고 누르기는 안 받다가 빠진다
+    expect(screen.getByRole("radiogroup").classList.contains("effort--out")).toBe(true);
+    act(() => { vi.advanceTimersByTime(200); });
     expect(screen.queryByRole("radiogroup")).toBeNull();
     const icon = screen.getByRole("button", { name: "생각 깊이" });
     expect(icon.getAttribute("title")).toBe("생각 깊이 · max");
     expect(icon.textContent).toBe("");
+    vi.useRealTimers();
   });
 
   it("좁은 화면에서 넓은 칸이 왼쪽으로 넘치면 화면 안으로 당긴다", () => {

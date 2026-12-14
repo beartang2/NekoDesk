@@ -480,7 +480,7 @@ export function ModelProfilesSection() {
           <button className="settings-btn settings-btn--ghost" onClick={() => addProfile("claude")}><Plus size={12} />Claude</button>
         </div>
 
-        <Collapse open={!!editing}>
+        <Collapse open={!!editing} swap={editing?.id ?? null}>
           {editing && (
             <div className="profile-editor">
               <div className="settings-field">

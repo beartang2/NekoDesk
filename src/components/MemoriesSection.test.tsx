@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { it, expect, beforeEach, afterEach, vi } from "vitest";
-import { render, screen, fireEvent, within, cleanup } from "@testing-library/react";
+import { render, screen, fireEvent, within, cleanup, waitFor } from "@testing-library/react";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -99,7 +99,8 @@ it("머릿속 아래: 궁금한 것(최근 5개)과 지식 노트(5장씩, 눌�
   // 다른 노트를 펴면 앞의 것은 접힌다(한 목록에서 하나)
   fireEvent.click(within(brain).getByRole("button", { name: /주제 6/ }));
   expect(expanded(/주제 7/)).toBe("false");
-  expect(within(brain).queryByText("알게 된 것 7")).toBeNull();
+  // 접힌 노트는 높이째 닫힌 뒤(FOLD_MS) 빠진다
+  await waitFor(() => expect(within(brain).queryByText("알게 된 것 7")).toBeNull());
   expect(within(brain).getByText("알게 된 것 6")).toBeTruthy();
   fireEvent.click(within(brain).getByRole("button", { name: "다음 5개" }));
   fireEvent.click(within(brain).getByRole("button", { name: "이전 5개" }));
@@ -138,7 +139,7 @@ it("머릿속 그림: 영역을 누르면 그 영역 칸(이름·한 줄·탐구
   expect(within(brain()).queryByText("궁금한 것")).toBeNull(); // 그 영역에 없으면 목록도 없다
   expect(within(brain()).queryByText("지식 노트")).toBeNull();
   fireEvent.click(within(brain()).getByRole("button", { name: "바다" }));
-  expect(within(brain()).queryByText("해파리")).toBeNull();
+  await waitFor(() => expect(within(brain()).queryByText("해파리")).toBeNull()); // 영역 칸은 접힌 뒤 빠진다
   expect(within(brain()).getByText("궁금한 것")).toBeTruthy();
   expect(await within(brain()).findByText("지식 노트")).toBeTruthy();
 });
@@ -222,7 +223,7 @@ it("속마음도 5개씩 넘겨 본다(사용자: 속마음 목록 페이징이 
   expect(expanded(/속마음 1$/)).toBe("true");
   fireEvent.click(screen.getByRole("button", { name: "다음 5개" }));
   expect(screen.getByRole("button", { name: /속마음 7$/ })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: /속마음 1$/ })).toBeNull();
+  await waitFor(() => expect(screen.queryByRole("button", { name: /속마음 1$/ })).toBeNull()); // 넘긴 쪽의 줄은 옅어지며 빠진다
   fireEvent.click(screen.getByRole("button", { name: "이전 5개" }));
   expect(expanded(/속마음 1$/)).toBe("false");
 });

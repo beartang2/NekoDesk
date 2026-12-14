@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { openNekoPanel } from "./panel";
 import { PLACE_NAME } from "./gifts";
 import { IS_PHONE } from "../lib/platform";
-import { Segmented, SwitchRow, type Option } from "../components/ui";
+import { Collapse, Segmented, SwitchRow, type Option } from "../components/ui";
 import { SCREEN_SCALE, useNekoStore, type NekoPlacement } from "./nekoStore";
 import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { josa } from "../lib/hangul";
@@ -65,8 +65,8 @@ export function NekoSettingsSection() {
         <Segmented value={wallpaper} onChange={setWallpaper} options={WALLPAPERS} />
       </div>
       <p className="settings-section__desc">방과 거실의 벽지입니다. 맥과 폰이 같이 씁니다. 벽색은 창밖 하늘을 따라 낮·노을·밤으로 바뀝니다.</p>
-      {placement === "screen" && (
-        <>
+      {/* 화면에 둘 때만 쓰는 줄들: 높이째 열리고 닫힌다 */}
+      <Collapse open={placement === "screen"}>
           <SwitchRow label="항상 위에 두기" checked={onTop} onChange={(v) => setScreen({ screenOnTop: v })} />
           <p className="settings-section__desc">끄면 바탕화면에서만 보입니다. 화면 공유나 녹화 중에는 꺼 두는 것을 권장합니다.</p>
           <div className="ui-switch-row">
@@ -87,8 +87,7 @@ export function NekoSettingsSection() {
             <Segmented value={fps === 30 ? "30" : "60"} onChange={(v) => setScreen({ screenFps: v === "30" ? 30 : 60 })} options={FPS_OPTIONS} />
           </div>
           <p className="settings-section__desc">60 은 부드럽고, 30 은 배터리를 아낍니다.</p>
-        </>
-      )}
+      </Collapse>
 
     </section>
   );

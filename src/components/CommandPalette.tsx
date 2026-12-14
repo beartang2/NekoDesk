@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { useLeaving } from "./Fold";
 import "./CommandPalette.css";
 
 /** ⌘K 팔레트가 실행하는 단일 명령. run 은 팔레트가 닫힌 뒤 호출된다. */
@@ -43,6 +44,8 @@ export function CommandPalette({
   onClose: () => void;
   commands: Command[];
 }) {
+  // 닫혀도 옅어지는 동안(LEAVE_MS) 그려 둔다
+  const [shown, leaving] = useLeaving(open);
   const [query, setQuery] = useState("");
   const [sel, setSel] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -96,10 +99,10 @@ export function CommandPalette({
     }
   }
 
-  if (!open) return null;
+  if (!shown) return null;
 
   return (
-    <div className="cmdk__overlay" onMouseDown={onClose}>
+    <div className={`cmdk__overlay${leaving ? " cmdk__overlay--out" : ""}`} onMouseDown={onClose}>
       <div className="cmdk" onMouseDown={(e) => e.stopPropagation()} onKeyDown={onKeyDown}>
         <input
           ref={inputRef}
