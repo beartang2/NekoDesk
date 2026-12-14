@@ -35,7 +35,6 @@ import {
 import type { AgentStep, ToolName } from "../agent/types";
 import { INTERNAL_TOOLS } from "../agent/agent-context";
 import { openLedger } from "./Ledger";
-import { IS_PHONE } from "../lib/platform";
 import "./AgentStepAccordion.css";
 
 // ── Tool presentation ─────────────────────────────────────────────────────────
@@ -361,16 +360,16 @@ interface AgentStepAccordionProps {
 
 /**
  * 대화 하나에서 펼친 것은 하나(사용자 결정 2026-12-11 — 여러 개 펼쳐도 한 번에 못 본다): 펼친 단계 줄 하나(다른 답에 있어도 접힌다),
- * 폰에서 펼친 지난 답 목록 하나. 열쇠는 답 목록마다의 useId — 대화를 바꾸면 목록을 새로 그려 새 열쇠라 펼친 것이 없다
+ * 펼친 지난 답 목록 하나. 열쇠는 답 목록마다의 useId — 대화를 바꾸면 목록을 새로 그려 새 열쇠라 펼친 것이 없다
  */
 const useOpen = create<{ list: string | null; step: { list: string; id: number } | null }>(() => ({ list: null, step: null }));
 
 export function AgentStepAccordion({ steps: all, isRunning }: AgentStepAccordionProps) {
   const key = useId();
   const openStep = useOpen((s) => (s.step?.list === key ? s.step.id : null));
-  // 폰: 지난 답(그릴 때 답하는 중이 아니던 답)의 기록은 머리줄만 — 눌러야 줄을 그린다(폰 메모리, docs/neko-perf.md §5.5).
-  // 지난 답 목록도 하나만 펼친다. 답하는 중에 그린 기록은 끝난 뒤에도 그대로 둔다(보던 줄이 접히지 않게). 맥은 늘 펼친 그대로
-  const [foldable] = useState(() => IS_PHONE && !isRunning);
+  // 지난 답(그릴 때 답하는 중이 아니던 답)의 기록은 머리줄만 — 눌러야 줄을 그린다(폰 메모리, docs/neko-perf.md §5.5. 맥도 같게 — 사용자 결정 2026-12-11).
+  // 지난 답 목록도 하나만 펼친다. 답하는 중에 그린 기록은 끝난 뒤에도 펼친 채(보던 줄이 접히지 않게) — 머리줄을 누르면 접힌다
+  const [live, setLive] = useState(isRunning);
   const unfolded = useOpen((s) => s.list === key);
   // 네코 안에서만 쓰는 도구는 저장·대화 기록엔 있어도 화면엔 안 보인다(agent-context INTERNAL_TOOLS)
   const steps = all.filter((s) => !INTERNAL_TOOLS.has(s.tool));
@@ -380,28 +379,28 @@ export function AgentStepAccordion({ steps: all, isRunning }: AgentStepAccordion
   const failed = steps.filter((s) => s.status === "error").length;
   const title = isRunning ? "도구 사용 중" : `도구 ${steps.length}개 사용`;
   const failedNote = failed > 0 && <span className="step-accordion__failed"> · 실패 {failed}</span>;
-
-  if (foldable && !unfolded && !isRunning) {
-    return (
-      <div className="step-accordion">
-        <button type="button" className="step-accordion__head step-accordion__head--fold" onClick={() => useOpen.setState({ list: key })} aria-expanded={false}>
-          <span className="step-accordion__title">{title}{failedNote}</span>
-          <ChevronRight className="step-accordion__fold" size={13} strokeWidth={2} />
-        </button>
-      </div>
-    );
-  }
+  const expanded = isRunning || live || unfolded;
+  // 펼친 머리줄을 다시 누르면 접는다. 그 목록에서 펼친 줄도 같이 접는다
+  const toggle = () => {
+    if (!expanded) return useOpen.setState({ list: key });
+    setLive(false);
+    useOpen.setState((s) => ({ list: s.list === key ? null : s.list, step: s.step?.list === key ? null : s.step }));
+  };
 
   return (
     <div className="step-accordion">
-      <div className="step-accordion__head">
-        <span className="step-accordion__title">
-          {title}
-          {failedNote}
-        </span>
-      </div>
+      {isRunning ? (
+        <div className="step-accordion__head">
+          <span className="step-accordion__title">{title}{failedNote}</span>
+        </div>
+      ) : (
+        <button type="button" className="step-accordion__head step-accordion__head--fold" onClick={toggle} aria-expanded={expanded}>
+          <span className="step-accordion__title">{title}{failedNote}</span>
+          <ChevronRight className="step-accordion__fold" size={13} strokeWidth={2} />
+        </button>
+      )}
 
-      <div className="step-accordion__list">
+      {expanded && <div className="step-accordion__list">
         {steps.map((step, i) => (
           <AgentStepItem
             key={step.id}
@@ -411,7 +410,7 @@ export function AgentStepAccordion({ steps: all, isRunning }: AgentStepAccordion
             showThought={i === 0 || steps[i - 1].thought !== step.thought}
           />
         ))}
-      </div>
+      </div>}
     </div>
   );
 }

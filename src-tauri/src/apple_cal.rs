@@ -202,7 +202,10 @@ pub fn remove_event(store: &impl Store, id: &str, start: i64, span: Span) -> Res
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Reminder {
+    /// 이 기기의 id(calendarItemIdentifier — 기기마다 다를 수 있다)
     pub id: String,
+    /// 기기 사이에 같은 id(calendarItemExternalIdentifier). 모르면 빈 글 — 네코가 붙인 묶음을 이걸로 맞춘다(docs/neko-todo.md §5)
+    pub ext: String,
     /// 목록 id
     pub list: String,
     pub title: String,
@@ -553,6 +556,7 @@ mod ek {
         let done_at: *mut AnyObject = msg_send![r, completionDate];
         Reminder {
             id: text(msg_send![r, calendarItemIdentifier]),
+            ext: text(msg_send![r, calendarItemExternalIdentifier]),
             list: if cal.is_null() { String::new() } else { text(msg_send![cal, calendarIdentifier]) },
             title: text(msg_send![r, title]),
             notes: text(msg_send![r, notes]),
@@ -1246,7 +1250,7 @@ mod tests {
     }
 
     fn rem(id: &str, list: &str, due: Option<i64>, done: bool) -> Reminder {
-        Reminder { id: id.into(), list: list.into(), title: id.into(), notes: String::new(), due, due_all_day: false, done, done_at: done.then_some(500) }
+        Reminder { id: id.into(), ext: String::new(), list: list.into(), title: id.into(), notes: String::new(), due, due_all_day: false, done, done_at: done.then_some(500) }
     }
 
     fn rems() -> FakeRem {

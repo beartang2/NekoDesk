@@ -10,6 +10,9 @@
 use super::*;
 use std::collections::HashSet;
 
+/// 서버가 지움 표시를 두는 기간(server/src/index.ts TOMB_MS 와 같다, docs/neko-sync.md §2.4)
+pub const TOMB_MS: i64 = 90 * 86_400_000;
+
 /// 서버 기록의 머리(본문 없이)
 #[derive(Deserialize, Clone, Debug)]
 pub struct Head {
@@ -78,7 +81,9 @@ pub fn plan(conn: &Connection, me: &str, heads: &[Head]) -> AppResult<Plan> {
         }
     }
     // 서버에 없는 내 것은 다시 올린다. 빼는 것: 자동 삭제 표시(cut 있는 세션 지움 — 그새 다른 기기가 되살렸을 수 있다),
-    // 지운 세션에 늦게 적힌 말(서버가 늘 gone 으로 거절해 매번 다시 올릴 거리가 된다)
+    // 지운 세션에 늦게 적힌 말(서버가 늘 gone 으로 거절해 매번 다시 올릴 거리가 된다), 서버가 치운 90일 지난 지움 표시(TOMB_MS —
+    // 다시 올리면 치운 것이 되살아난다. 내 표시는 남겨 둔다: 오래 꺼진 기기가 산 기록을 다시 올리면 위의 견주기가 이 표시로 다시 지운다)
+    let old_tomb = now_ms() - TOMB_MS;
     let dead: HashSet<&str> = heads.iter().filter(|h| h.coll == "session" && h.deleted == 1).map(|h| h.id.as_str())
         .chain(local.iter().filter(|((c, _), l)| c == "session" && l.2 == 1).map(|((_, u), _)| u.as_str()))
         .collect();
@@ -86,8 +91,8 @@ pub fn plan(conn: &Connection, me: &str, heads: &[Head]) -> AppResult<Plan> {
         .prepare("SELECT s.uid, c.session_id FROM sync_meta s JOIN conversation_messages c ON s.coll = 'msg' AND s.local_key = CAST(c.id AS TEXT)")?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
-    for ((coll, uid), (_, _, deleted, cut, dirty)) in &local {
-        if *dirty || seen.contains(&(coll.as_str(), uid.as_str())) {
+    for ((coll, uid), (ts, _, deleted, cut, dirty)) in &local {
+        if *dirty || seen.contains(&(coll.as_str(), uid.as_str())) || (*deleted == 1 && *ts < old_tomb) {
             continue;
         }
         let orphan = coll == "msg" && parent.get(uid).is_some_and(|p| dead.contains(p.as_str()));

@@ -154,13 +154,30 @@ function hasLocalAppearance(): boolean {
   }
 }
 
+/** 이 기기에서 자리를 골랐다(설정·심부름). 맞추기(neko/place)가 듣는다 */
+type PlaceChosen = (to: NekoPlacement, from: NekoPlacement) => void;
+const placeChosen = new Set<PlaceChosen>();
+export function onPlacementChosen(f: PlaceChosen): () => void {
+  placeChosen.add(f);
+  return () => { placeChosen.delete(f); };
+}
+
+/** 이 기기에 저장해 둔 자리(정한 적 없으면 null). 폰 가로 화면이 잠깐 거실로 옮긴 것은 저장하지 않아 여기엔 안 보인다 */
+export function savedPlacement(): NekoPlacement | null {
+  const s = readLocal<NekoStageSettings>(STAGE_KEY);
+  return s ? normalizeStage(s).placement : null;
+}
+
 interface NekoStore {
   appearance: NekoAppearance;
   stage: NekoStageSettings;
+  /** 폰: 네코가 맥 화면(마당)에 나가 있다 — 자리엔 네코 대신 메모(neko/place). 맥은 늘 false */
+  inYard: boolean;
   setAppearance: (patch: Partial<NekoAppearance>) => void;
   /** 무늬를 새로 뽑는다(씨앗만 바뀜) */
   reroll: () => void;
-  setPlacement: (p: NekoPlacement) => void;
+  /** share=false: 다른 기기 자리를 따라 옮길 때(neko/place) — 다시 적지 않는다 */
+  setPlacement: (p: NekoPlacement, share?: boolean) => void;
   /** 높이를 바꾼다. persist=false 면 끌고 있는 중(손을 뗄 때 저장) */
   setStageHeight: (which: NekoPlacement, h: number, persist?: boolean) => void;
   /** 모니터 화면 자리 설정(크기·항상 위) */
@@ -172,16 +189,19 @@ interface NekoStore {
 export const useNekoStore = create<NekoStore>((set, get) => ({
   appearance: initialAppearance(),
   stage: normalizeStage(readLocal(STAGE_KEY)),
+  inYard: false,
   setAppearance: (patch) => {
     const appearance = normalizeAppearance({ ...get().appearance, ...patch });
     set({ appearance });
     save(APPEARANCE_KEY, appearance);
   },
   reroll: () => get().setAppearance({ seed: (Math.random() * 4294967296) >>> 0 }),
-  setPlacement: (placement) => {
+  setPlacement: (placement, share = true) => {
+    const from = get().stage.placement;
     const stage = { ...get().stage, placement };
     set({ stage });
     save(STAGE_KEY, stage);
+    if (share) placeChosen.forEach((f) => f(placement, from));
   },
   setStageHeight: (which, h, persist = true) => {
     const cur = get().stage;
@@ -209,7 +229,8 @@ export const useNekoStore = create<NekoStore>((set, get) => ({
       // 처음: 이 기기에서 정해 둔 외형(localStorage)만 DB 로 옮긴다. 정한 적 없는 기본값은 안 옮긴다 — 동기화는 나중에 쓴 쪽이
       // 이겨서, 새로 짝 맞춘 기기가 방금 적은 기본 외형으로 다른 기기에서 꾸민 외형을 덮었다(같이 쓰는 다른 설정은 hydrateSyncedSettings 가 같은 규칙)
       else if (hasLocalAppearance()) save(APPEARANCE_KEY, get().appearance);
-      if (s) set({ stage: normalizeStage(JSON.parse(s)) });
+      // 막 바꿔 아직 안 적은 자리(0.25초)가 있으면 DB 의 옛 값으로 되돌리지 않는다 — 다른 기기 자리를 따라 옮긴 바로 뒤 동기화 알림이 load 를 부르면 옛 자리로 돌아갈 수 있다
+      if (s && !saveTimers.has(STAGE_KEY)) set({ stage: normalizeStage(JSON.parse(s)) });
     } catch {
       /* 깨진 값 — 지금 값을 유지 */
     }

@@ -7,6 +7,7 @@ import { useNekoApp } from "./director/stores";
 import { useNekoStore } from "./nekoStore";
 import { decorItems, dropSpot, useNekoGifts, yardGeom, type NekoGift, type ScreenPick } from "./gifts";
 import { listenGiftDrop } from "./giftDrop";
+import { wearOf, type WearCtrl } from "./wearHost";
 import { appEvents } from "../lib/events";
 
 /**
@@ -143,6 +144,15 @@ function pushDecor(heldOnly = false): void {
   }
 }
 
+/** 마당 엔진에 입은 것을(docs/neko-wear.md §5). 같은 값이면 다시 안 보낸다 — 새로 선 엔진(fresh)은 아무것도 안 입었으니 보낸다 */
+let wornKey = "";
+function pushWear(fresh = false): void {
+  const w = wearOf(useNekoGifts.getState().gifts), key = JSON.stringify(w);
+  if (!remote || (!fresh && key === wornKey)) return;
+  wornKey = key;
+  (remote as WearCtrl).setWear?.(w);
+}
+
 /**
  * 마당 한 모니터의 공중(x, y = 커서, 물건 가운데쯤)에 놓은 액자 아닌 선물: 바닥 자리로 저장하고(place), 그 모니터 선물 창이
  * 거기서부터 떨어지는 모습을 보이게 알린다(neko-decor-fall — 선물 창이 받은 바닥 자리까지 fallStep). 액자·바닥 근처면 그대로 놓기만
@@ -181,6 +191,7 @@ export function link(): void {
     void emitTo(SCREEN_LABEL, "neko-screen-scale", screenScale).catch(() => {});
     void emitTo(SCREEN_LABEL, "neko-screen-fps", screenFps).catch(() => {});
     pushDecor(); // 마당에 놓인 선물(이 모니터 것)
+    pushWear(true); // 입은 것
     remote.setAway(awayNow, { music: awayMusic }); // 산책 중이면 팻말(음악을 듣다 나갔으면 음표)
     notify(); // useNekoController 가 대리를 주고, 감독이 새 스케줄러로 계획을 처음부터 다시 그린다
   }).catch(() => {});
@@ -188,6 +199,7 @@ export function link(): void {
   void useNekoGifts.getState().load();
   useNekoGifts.subscribe((s, p) => {
     if (s.gifts === p.gifts) return;
+    pushWear();
     // 선물함 '놓기·걸기·여기로'는 모니터를 모른다(다른 창): 마당에 새로 놓인 것은 고양이가 있는 모니터로 — 주 모니터로
     // 가면 고양이가 다른 모니터에 있을 때 사용자가 못 본다. 이미 마당에 있던 것(예전에 놓아 모니터가 없는 것)·막 불러온 것은 그대로
     const cat = screens?.cat;

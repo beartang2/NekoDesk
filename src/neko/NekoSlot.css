@@ -158,3 +158,23 @@ html.gift-drag .neko-slot.gift-over::after {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
+
+/* 폰: 네코가 맥 화면(마당)에 나가 있는 동안 자리에 남긴 메모. 누르면 부른다(neko/place callBack). 좁으면 줄을 바꾼다 */
+.neko-slot__memo {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  top: 45%;
+  transform: translate(-50%, -50%) rotate(-3deg);
+  max-width: calc(100% - 24px);
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #4a3b1f;
+  background: #fff1a8;
+  border: none;
+  border-radius: 2px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}

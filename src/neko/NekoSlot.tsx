@@ -20,6 +20,7 @@ import { appEvents } from "../lib/events";
 import { IS_PHONE } from "../lib/platform";
 import { useStandby } from "../lib/standby";
 import { NekoSays, saysMs } from "./NekoSays";
+import { callBack } from "./place";
 import "./NekoSlot.css";
 
 /**
@@ -37,6 +38,8 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
   isDark?: boolean;
 }) {
   const active = useNekoStore((s) => s.stage.placement === placement);
+  // 폰: 네코가 맥 화면(마당)에 나가 있다 — 이 자리엔 네코 대신 메모(neko/place). 산책 중이면 산책 그림이 먼저
+  const inYard = useNekoStore((s) => s.inYard) && !away;
   const height = useNekoStore((s) => (placement === "sidebar" ? s.stage.sidebarH : s.stage.dockH));
   const setStageHeight = useNekoStore((s) => s.setStageHeight);
   const stageRef = useRef<HTMLDivElement | null>(null), wallRef = useRef<HTMLDivElement | null>(null);
@@ -47,7 +50,7 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
   // 이 자리가 고른 자리면 캔버스를 데려온다
   useLayoutEffect(() => {
     const host = stageRef.current, wallHost = wallRef.current;
-    if (!active || away || !host) return;
+    if (!active || away || inYard || !host) return;
     const cv = nekoCanvas(), wall = nekoWallCanvas();
     host.appendChild(cv);
     wallHost?.appendChild(wall); // 벽 선물 층: 정지 가구 층 밑(엔진 setWallCanvas)
@@ -58,9 +61,9 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
       if (cv.parentNode === host) host.removeChild(cv);
       if (wall.parentNode === wallHost) wallHost?.removeChild(wall);
     };
-  }, [active, away]);
-  // 산책 중엔 그릴 자리가 없다
-  useLayoutEffect(() => { if (active && away) ctrl?.pause(); }, [ctrl, active, away]);
+  }, [active, away, inYard]);
+  // 산책 중·마당에 나가 있는 동안엔 그릴 자리가 없다
+  useLayoutEffect(() => { if (active && (away || inYard)) ctrl?.pause(); }, [ctrl, active, away, inYard]);
 
   // 놓아 둔 선물을 우클릭하거나 꾹 누르면(터치) 그 오른쪽 위에 '정리' 버튼. 누르면 선물함으로, 다른 데를 누르거나 Esc 면 닫는다.
   // 자리 가장자리에서 열어도 버튼이 자리 안에 다 보이게 당긴다
@@ -130,7 +133,7 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
   const [says, setSays] = useState<string | null>(null);
   const standby = useStandby();
   useEffect(() => {
-    if (!active || away) return;
+    if (!active || away || inYard) return;
     let t: ReturnType<typeof setTimeout> | undefined;
     const off = appEvents.on("nekoSays", (text) => {
       setSays(text);
@@ -138,7 +141,7 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
       t = setTimeout(() => setSays(null), saysMs(text));
     });
     return () => { off(); clearTimeout(t); setSays(null); };
-  }, [active, away]);
+  }, [active, away, inYard]);
   const chat = IS_PHONE && !standby && says ? document.querySelector<HTMLElement>(".main") : null;
 
   // 사이드바 방은 네코가 거실·마당에 가 있어도 같은 높이로 남는다(빈 방: 배경·방에 놓인 선물만). 거실 자리는 그때 없앤다
@@ -155,7 +158,7 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
       />
       {/* 산책 중: 채팅 바 아래(가로로 김)는 '산책 중' 그림과 지도를 나란히, 사이드바 방(좁음)은 지도만.
           지도를 못 받으면 방에선 '산책 중' 그림을 방 바닥에 내려놓는다(NekoAway room) */}
-      {!active ? (
+      {!active || (inYard && placement === "sidebar") ? (
         <>
           {/* 빈 방: 벽 선물 → 가구 → 바닥 선물. 가구는 꾹 누르기·우클릭으로 치운다 */}
           <RoomGifts isDark={isDark} onMenu={setDecorMenu}>
@@ -178,14 +181,21 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
           {/* 벽에 건 선물(액자 등): 가구 밑(사용자: 가구 위에 액자가 걸리지 않게). 엔진이 그린다(nekoWallCanvas) */}
           <div ref={wallRef} className="neko-slot__wall" aria-hidden="true" />
           {/* 놓인 가구의 정지 그림(고양이 무대 밑). 활동 중엔 엔진이 직접 그린 것을 뺀다 */}
-          {furniturePlace && <FurnitureLayer place={furniturePlace} />}
-          <div
-            ref={stageRef}
-            className="neko-slot__stage"
-            onMouseMove={onMove}
-            onMouseLeave={onBodyLeave}
-          />
+          {furniturePlace && <FurnitureLayer place={furniturePlace} still={inYard} />}
+          {!inYard && (
+            <div
+              ref={stageRef}
+              className="neko-slot__stage"
+              onMouseMove={onMove}
+              onMouseLeave={onBodyLeave}
+            />
+          )}
         </>
+      )}
+      {active && inYard && (
+        <button type="button" className="neko-slot__memo" onClick={callBack} title="네코 다시 부르기" aria-label="네코 다시 부르기">
+          마당에 나가 있어
+        </button>
       )}
       {says && (chat ? createPortal(<NekoSays text={says} mode="top" />, chat) : <NekoSays text={says} mode="stage" head={() => ctrl?.head} />)}
       {active && !away && walk && (

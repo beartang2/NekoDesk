@@ -11,6 +11,12 @@ import type { AgentStep } from "../agent/types";
 const step = (id: number, thought: string, o: Partial<AgentStep> = {}): AgentStep =>
   ({ id, thought, tool: "todo.list", params: {}, result: null, summary: "할 일 없음", status: "done", ...o });
 const glyphs = (c: HTMLElement) => [...c.querySelectorAll(".step-glyph")] as HTMLElement[];
+/** 지난 답 기록을 그리고 머리줄을 눌러 편다(지난 답은 머리줄만으로 그려진다) */
+const renderPast = (steps: AgentStep[]) => {
+  const r = render(<AgentStepAccordion isRunning={false} steps={steps} />);
+  fireEvent.click(r.container.querySelector(".step-accordion__head--fold")!);
+  return r;
+};
 
 beforeEach(() => {
   platform.IS_PHONE = false;
@@ -22,18 +28,16 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe("도구 단계의 생각 줄", () => {
   it("감정 태그는 안 보인다(저장된 옛 단계도) — 태그뿐이면 줄을 안 그린다", () => {
-    const { container } = render(
-      <AgentStepAccordion isRunning={false} steps={[step(1, "할 일부터 볼게 [[PET_STATE:curious]]"), step(2, "[[PET_STATE:happy]]")]} />,
-    );
+    const { container } = renderPast([step(1, "할 일부터 볼게 [[PET_STATE:curious]]"), step(2, "[[PET_STATE:happy]]")]);
     const lines = [...container.querySelectorAll(".step-thought")].map((p) => p.textContent);
     expect(lines).toEqual(["할 일부터 볼게"]);
   });
 });
 
-// 폰 메모리(docs/neko-perf.md §5.5): 끝난 줄은 글리프 하나, 접힌 몸통은 DOM 에 없음, 폰 지난 답은 머리줄만
+// 폰 메모리(docs/neko-perf.md §5.5): 끝난 줄은 글리프 하나, 접힌 몸통은 DOM 에 없음, 지난 답은 머리줄만(맥도)
 describe("도구 기록 줄 가볍게", () => {
   it("끝난 줄은 지금 상태 글리프 하나만 — 숨은 회전·X·굴리기 없음", () => {
-    const { container } = render(<AgentStepAccordion isRunning={false} steps={[step(1, ""), step(2, "", { status: "error", errorMessage: "안 됨" })]} />);
+    const { container } = renderPast([step(1, ""), step(2, "", { status: "error", errorMessage: "안 됨" })]);
     const g = glyphs(container);
     expect(g.map((e) => e.className)).toEqual(["step-glyph step-glyph--done", "step-glyph step-glyph--error"]);
     expect(container.querySelector(".step-spinner")).toBeNull();
@@ -64,7 +68,7 @@ describe("도구 기록 줄 가볍게", () => {
   it("접힌 단계 몸통(파라미터·결과)은 DOM 에 없고, 펼치면 들어오고, 다 접힌 뒤 빠진다", () => {
     vi.useFakeTimers();
     const s = step(1, "", { tool: "web.search", params: { query: "날씨", limit: 3 }, result: "아주 긴 결과 ".repeat(50) });
-    const { container } = render(<AgentStepAccordion isRunning={false} steps={[s]} />);
+    const { container } = renderPast([s]);
     const inner = container.querySelector(".step-body__inner")!;
     expect(inner.childElementCount).toBe(0);
 
@@ -81,14 +85,9 @@ describe("도구 기록 줄 가볍게", () => {
   });
 
 
-  it("맥: 지난 답도 지금처럼 줄이 다 보인다", () => {
-    const { container } = render(<AgentStepAccordion isRunning={false} steps={[step(1, ""), step(2, "")]} />);
-    expect(container.querySelectorAll(".step-row")).toHaveLength(2);
-    expect(container.querySelector(".step-accordion__head--fold")).toBeNull();
-  });
-
-  it("폰: 지난 답은 머리줄('도구 N개 사용 · 실패')만, 누르면 줄을 그린다", () => {
-    platform.IS_PHONE = true;
+  // 맥도 폰처럼 접는다(사용자 결정 2026-12-11)
+  it.each([["맥", false], ["폰", true]])("%s: 지난 답은 머리줄('도구 N개 사용 · 실패')만, 누르면 줄을 그리고 다시 누르면 접는다", (_, phone) => {
+    platform.IS_PHONE = phone;
     const { container } = render(<AgentStepAccordion isRunning={false} steps={[step(1, "생각"), step(2, "", { status: "error" })]} />);
     expect(container.querySelectorAll(".step-row")).toHaveLength(0);
     expect(container.querySelector(".step-thought")).toBeNull();
@@ -98,35 +97,59 @@ describe("도구 기록 줄 가볍게", () => {
 
     fireEvent.click(head);
     expect(container.querySelectorAll(".step-row")).toHaveLength(2);
-    expect(container.querySelector(".step-accordion__head--fold")).toBeNull();
+    expect(head.getAttribute("aria-expanded")).toBe("true");
+
+    fireEvent.click(head);
+    expect(container.querySelectorAll(".step-row")).toHaveLength(0);
+    expect(head.getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("폰: 지금 답하는 중인 답은 지금처럼 줄이 보이고, 끝나도 접히지 않는다", () => {
-    platform.IS_PHONE = true;
+  it.each([["맥", false], ["폰", true]])("%s: 답하는 중인 답은 줄이 보이고, 끝나도 접히지 않는다 — 머리줄을 누르면 접힌다", (_, phone) => {
+    platform.IS_PHONE = phone;
     const { container, rerender } = render(<AgentStepAccordion isRunning steps={[step(1, "", { status: "running" })]} />);
     expect(container.querySelectorAll(".step-row")).toHaveLength(1);
     expect(container.querySelector(".step-accordion__title")!.textContent).toBe("도구 사용 중");
+    expect(container.querySelector(".step-accordion__head--fold")).toBeNull(); // 답하는 중엔 못 접는다
     rerender(<AgentStepAccordion isRunning={false} steps={[step(1, "")]} />);
     expect(container.querySelectorAll(".step-row")).toHaveLength(1);
-    expect(container.querySelector(".step-accordion__head--fold")).toBeNull();
+    const head = container.querySelector(".step-accordion__head--fold") as HTMLButtonElement;
+    expect(head.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(head);
+    expect(container.querySelectorAll(".step-row")).toHaveLength(0);
+    fireEvent.click(head);
+    expect(container.querySelectorAll(".step-row")).toHaveLength(1);
+  });
+
+  it("목록을 접으면 그 안에서 펼친 줄도 접힌다 — 다시 펴도 줄은 접힌 채", () => {
+    const { container } = render(<AgentStepAccordion isRunning={false} steps={[step(1, "", { result: "가" })]} />);
+    const head = container.querySelector(".step-accordion__head--fold") as HTMLButtonElement;
+    fireEvent.click(head);
+    fireEvent.click(container.querySelector(".step-row")!);
+    expect(container.querySelectorAll(".step-item--open")).toHaveLength(1);
+    fireEvent.click(head);
+    fireEvent.click(head);
+    expect(container.querySelectorAll(".step-item--open")).toHaveLength(0);
   });
 });
 
 // 사용자 결정 2026-12-11: 대화 하나에서 펼친 것은 하나(여러 개 펼쳐도 한 번에 못 본다)
 describe("한 번에 하나만 펼친다", () => {
   const open = (c: HTMLElement) => [...c.querySelectorAll(".step-item--open .step-row__label")].map((e) => e.textContent);
-  /** 한 대화의 답 둘 */
+  /** 한 대화의 답 둘 — 둘째는 답하는 중에 그린 목록(펼친 채) */
   const two = (running = false) => render(
     <>
       <div data-answer="1"><AgentStepAccordion isRunning={false} steps={[step(1, "", { result: "가" }), step(2, "", { tool: "web.search", result: "나" })]} /></div>
-      <div data-answer="2"><AgentStepAccordion isRunning={running} steps={[step(1, "", { tool: "fs.read", result: "다", status: running ? "running" : "done" })]} /></div>
+      <div data-answer="2"><AgentStepAccordion isRunning steps={[step(1, "", { tool: "fs.read", result: "다", status: running ? "running" : "done" })]} /></div>
     </>,
   );
   const answer = (c: HTMLElement, n: number) => c.querySelector(`[data-answer="${n}"]`) as HTMLElement;
+  /** 첫째 답(지난 답) 목록을 편다 */
+  const unfoldFirst = (c: HTMLElement) => fireEvent.click(answer(c, 1).querySelector(".step-accordion__head--fold")!);
 
   it("둘째 줄을 펴면 첫째가 접히고, 다른 답의 줄을 펴도 접힌다 — 모두 펼치기 단추는 없다", () => {
     vi.useFakeTimers();
     const { container } = two();
+    unfoldFirst(container);
     expect(container.querySelector(".step-accordion__toggle-all")).toBeNull();
     expect(container.textContent).not.toMatch(/모두/);
     const rows = () => [...container.querySelectorAll(".step-row")] as HTMLElement[];
@@ -145,6 +168,7 @@ describe("한 번에 하나만 펼친다", () => {
 
   it("대화를 바꾸면(새로 그리면) 펼친 것이 없다", () => {
     const first = two();
+    unfoldFirst(first.container);
     fireEvent.click(first.container.querySelector(".step-row")!);
     expect(open(first.container)).toHaveLength(1);
     first.unmount();

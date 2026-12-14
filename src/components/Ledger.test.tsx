@@ -319,6 +319,7 @@ describe("가계부 창을 여는 길", () => {
     // 칸은 펼쳐야 DOM 에 들어온다(폰 메모리 — docs/neko-perf.md §5.5)
     const open = () => fireEvent.click(document.querySelector(".step-row")!);
     const { rerender, unmount } = render(<AgentStepAccordion isRunning={false} steps={[step("ledger.add")]} />);
+    fireEvent.click(document.querySelector(".step-accordion__head--fold")!); // 지난 답은 머리줄부터(맥도)
     open();
     fireEvent.click(screen.getByText("가계부 열기"));
     expect(called("panel_open")).toEqual([{ kind: "neko-ledger" }]);
@@ -329,7 +330,7 @@ describe("가계부 창을 여는 길", () => {
     unmount();
     platform.IS_PHONE = true;
     render(<AgentStepAccordion isRunning={false} steps={[step("ledger.read")]} />);
-    fireEvent.click(document.querySelector(".step-accordion__head--fold")!); // 폰의 지난 답은 머리줄부터
+    fireEvent.click(document.querySelector(".step-accordion__head--fold")!);
     open();
     fireEvent.click(screen.getByText("가계부 열기"));
     expect(usePhonePanel.getState().kind).toBe("neko-ledger");

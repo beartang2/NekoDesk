@@ -494,9 +494,10 @@ pub fn apply(conn: &Connection, me: &str, key: &Key, r: &Record, ch: &mut Change
         .optional()?;
     let session = r.coll == "session";
     // 맞추는 설정 키만 받는다. 연결된 다른 기기라도 권한·경로·비밀 같은 로컬 설정은 못 바꾼다(지움도 같다)
-    if r.coll == "setting" && !crate::db::is_synced_setting(&r.id) {
-        log::warn!("동기화: 맞추지 않는 설정 키를 받아 버렸어: {}", r.id);
-        return Ok(());
+    // 모르는 키·종류(더 새 버전이 더한 것)는 적용하지 않고 따로 둔다 — 업데이트해 알게 되면 replay_later 가 적용한다
+    if (r.coll == "setting" && !crate::db::is_synced_setting(&r.id)) || (r.coll != "gift" && table(&r.coll).is_none()) {
+        log::warn!("동기화: 모르는 기록이라 따로 둔다: {} {}", r.coll, r.id);
+        return later(conn, r);
     }
     if r.coll == "setting" && r.id == furniture::KEY && r.deleted == 0 && apply_furniture(conn, key, r, local.as_ref().map(|l| (l.1, l.2.as_str())), ch)? {
         return Ok(());
@@ -550,6 +551,9 @@ pub fn apply(conn: &Connection, me: &str, key: &Key, r: &Record, ch: &mut Change
     }
     let k = write_row(conn, t, local_key.as_deref(), &r.id, &plain)?;
     adopt(conn, r, Some(&k), None)?;
+    if unknown_cols(t, &plain) {
+        later(conn, r)?;
+    }
     if session {
         // 수동 요약: cut 까지의 메시지를 지운다(아직 안 올린 것도 — 서버도 받지 않는다)
         if let Some(cut) = r.cut {
@@ -563,6 +567,76 @@ pub fn apply(conn: &Connection, me: &str, key: &Key, r: &Record, ch: &mut Change
     }
     ch.colls.insert(r.coll.clone());
     Ok(())
+}
+
+/// 이 버전이 모르는 칸이 든 기록(더 새 버전이 칸을 더했다). 아는 칸은 이미 적었다
+fn unknown_cols(t: &Table, plain: &str) -> bool {
+    serde_json::from_str::<Value>(plain).ok().and_then(|v| v.as_object().map(|o| o.keys().any(|k| !t.cols.contains(&k.as_str())))).unwrap_or(false)
+}
+
+/// 모르는 것이 든 기록을 받은 그대로(암호문) 따로 둔다 — 번호마다 가장 새 것 하나.
+/// ponytail: 모르는 칸이 붙은 기록마다 한 벌 더 쥔다(말이면 그림째). 업데이트하면 비워진다
+fn later(conn: &Connection, r: &Record) -> AppResult<()> {
+    conn.execute(
+        "INSERT INTO sync_later (coll, uid, ts, rec) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (coll, uid) DO UPDATE SET ts = excluded.ts, rec = excluded.rec WHERE excluded.ts >= sync_later.ts",
+        params![r.coll, r.id, r.ts, serde_json::to_string(r).map_err(|e| AppError::msg(e.to_string()))?],
+    )?;
+    Ok(())
+}
+
+/// 업데이트(마이그레이션)로 칸·키·종류가 생겼으면 따로 둔 기록을 적용한다 — 처음부터 다시 받지 않아도 된다(since 0 없이).
+/// 칸·설정 키·기록 종류는 늘 마이그레이션과 같이 생기니, 스키마 번호가 바뀐 뒤 한 번만 본다. 아직 모르는 것은 그대로 둔다
+pub fn replay_later(conn: &Connection, me: &str, key: &Key, ch: &mut Changes) -> AppResult<()> {
+    let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if state_i64(conn, "later_v")? == v {
+        return Ok(());
+    }
+    let rows: Vec<(String, String, String)> = conn
+        .prepare("SELECT coll, uid, rec FROM sync_later")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    for (coll, uid, raw) in rows {
+        let r = match serde_json::from_str::<Record>(&raw) {
+            Ok(r) if !(r.coll == "setting" && !crate::db::is_synced_setting(&r.id)) && (r.coll == "gift" || table(&r.coll).is_some()) => r,
+            Ok(_) => continue, // 아직 모른다
+            Err(_) => {
+                conn.execute("DELETE FROM sync_later WHERE coll = ?1 AND uid = ?2", params![coll, uid])?;
+                continue;
+            }
+        };
+        conn.execute("DELETE FROM sync_later WHERE coll = ?1 AND uid = ?2", params![coll, uid])?;
+        // 칸만 몰랐던 기록은 이미 받아 두었다(그 뒤로 안 바뀌었으면 같은 시각·기기) — 지금 칸으로 다시 적는다
+        let same: Option<Option<String>> = conn
+            .query_row(
+                "SELECT local_key FROM sync_meta WHERE coll = ?1 AND uid = ?2 AND ts = ?3 AND device = ?4 AND dirty = 0",
+                params![r.coll, r.id, r.ts, r.device],
+                |x| x.get(0),
+            )
+            .optional()?;
+        let res = match (same, table(&r.coll)) {
+            (Some(k), Some(t)) if r.deleted == 0 => String::from_utf8(unseal(key, &r)?)
+                .map_err(|_| AppError::msg("기록 글자가 이상해"))
+                .and_then(|plain| {
+                    let k = write_row(conn, t, k.as_deref(), &r.id, &plain)?;
+                    adopt(conn, &r, Some(&k), None)?;
+                    if unknown_cols(t, &plain) {
+                        later(conn, &r)?;
+                    }
+                    ch.colls.insert(r.coll.clone());
+                    if r.coll == "msg" {
+                        ch.sessions.extend(r.parent.clone());
+                    }
+                    Ok(())
+                }),
+            (Some(_), _) => Ok(()),
+            (None, _) => apply(conn, me, key, &r, ch),
+        };
+        if let Err(e) = res {
+            log::warn!("동기화: 따로 둔 {} {} 적용 못 함: {e}", r.coll, r.id);
+        }
+    }
+    set_state(conn, "later_v", &v.to_string())
 }
 
 /// 가구는 나중 기록이 통째로 이기지 않고 가구 하나씩 합친다(sync/furniture.rs). 내 값이 더 새것이어도 받은 것을 얹는다.
@@ -876,6 +950,7 @@ fn settle(conn: &Connection, srv: &Server, push: &[Record], resp: &SyncResp, ch:
 pub async fn round(db: &Mutex<Connection>, srv: &Server, active_at: i64) -> AppResult<Changes> {
     let mut ch = Changes::default();
     resend_once(&*db.lock()?)?;
+    replay_later(&*db.lock()?, &srv.device, &srv.key, &mut ch)?;
     for _ in 0..ROUND_REQUESTS {
         let (push, since) = {
             let conn = db.lock()?;

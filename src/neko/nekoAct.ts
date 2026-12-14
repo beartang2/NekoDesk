@@ -40,12 +40,14 @@ let ctrlNow: NekoController | null = null;
 export function setActController(c: NekoController | null): void {
   ctrlNow = c;
 }
+export const actController = (): NekoController | null => ctrlNow;
 
 const BIG_WHY = { sleep: "자는 중이라 못 해", walk: "산책 나가 있어서 못 해", eat: "밥 먹는 중이라 못 해" } as const;
 
 /** 지금 무엇이든 못 하는 까닭(되면 null) */
 function stateBlock(): string | null {
   if (!ctrlNow) return "지금은 무대에 없어서 못 해";
+  if (useNekoStore.getState().inYard) return "마당에 나가 있어서 못 해";
   const big = bigState();
   if (big !== "awake") return BIG_WHY[big];
   const app = useNekoApp.getState();

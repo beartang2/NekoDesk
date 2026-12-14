@@ -31,7 +31,7 @@
   color: var(--error);
 }
 
-/* 폰의 지난 답: 머리줄만(누르면 줄을 그린다). 모양은 머리줄 그대로, 오른쪽에 행과 같은 화살표 */
+/* 지난 답: 머리줄만(누르면 줄을 그리고, 다시 누르면 접는다). 모양은 머리줄 그대로, 오른쪽에 행과 같은 화살표 */
 .step-accordion__head--fold {
   width: 100%;
   border: none;
@@ -44,6 +44,10 @@
 .step-accordion__fold {
   flex-shrink: 0;
   color: var(--text-muted);
+  transition: rotate var(--dur-sheet) var(--ease-standard);
+}
+.step-accordion__head--fold[aria-expanded="true"] .step-accordion__fold {
+  rotate: 90deg;
 }
 
 .step-accordion__list {

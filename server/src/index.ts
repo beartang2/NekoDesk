@@ -157,12 +157,31 @@ function writes(db: D1, r: Rec, i: number): D1Stmt[] {
 
 const REC_COLS = "coll, id, parent, ts, device, deleted, cut, blob, seq";
 
+// 지움 표시는 90일 둔다(docs/neko-sync.md §2.4 — 기기 쪽 reconcile::TOMB_MS 와 같다). cron 없이 그날 첫 동기화가 치운다.
+// 치운 표시의 가장 큰 순번까지 purged_seq 를 올려, 그 앞에서 멈춘 기기(그동안 안 맞춘 기기)는 처음부터 다시 받는다(reset)
+const TOMB_MS = 90 * 86_400_000;
+const PURGE_EVERY_MS = 86_400_000;
+async function purgeTombs(db: D1Database, now: number): Promise<void> {
+  const last = Number((await db.prepare("SELECT value FROM meta WHERE key = 'tomb_purged_at'").first<{ value: string }>())?.value ?? 0);
+  if (now - last < PURGE_EVERY_MS) return;
+  const before = now - TOMB_MS;
+  await db.batch([
+    db.prepare(
+      `UPDATE meta SET value = CAST(MAX(CAST(value AS INTEGER), COALESCE((SELECT MAX(seq) FROM records WHERE deleted = 1 AND ts < ?1), 0)) AS TEXT)
+       WHERE key = 'purged_seq'`,
+    ).bind(before),
+    db.prepare("DELETE FROM records WHERE deleted = 1 AND ts < ?1").bind(before),
+    db.prepare("INSERT INTO meta (key, value) VALUES ('tomb_purged_at', ?1) ON CONFLICT (key) DO UPDATE SET value = excluded.value").bind(String(now)),
+  ]);
+}
+
 async function sync(req: Request, env: Env, device: string): Promise<Response> {
   const body = (await req.json().catch(() => null)) as { since?: unknown; push?: unknown; active_at?: unknown; name?: unknown } | null;
   const since = Number.isSafeInteger(body?.since) ? (body!.since as number) : 0;
   const push = Array.isArray(body?.push) ? body!.push : [];
   if (push.length > PUSH_MAX) return fail(413, `push ≤ ${PUSH_MAX}`);
   const now = Date.now();
+  await purgeTombs(env.DB, now);
   const db = env.DB;
   // 이 요청 전에 기기 중 누구든 마지막으로 다녀간 때(놀이 게이지: 아무도 안 켜져 있던 시간은 2시간치만 줄인다, petSeen)
   const seenBefore = (await db.prepare("SELECT MAX(last_seen) AS seen FROM devices WHERE revoked = 0").first<{ seen: number | null }>())?.seen ?? null;

@@ -22,7 +22,10 @@ const sleep = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
 const randomSide = (): Side => (Math.random() < 0.5 ? "left" : "right");
 
 export type Errand =
-  | { kind: "go"; to: NekoPlacement }
+  /** share=false: 다른 기기 자리를 따라간다(neko/place) — 옮긴 자리를 다시 적지 않는다 */
+  | { kind: "go"; to: NekoPlacement; share?: boolean }
+  /** 걸어 나가기만 한다(폰: 네코가 맥 화면으로 나갔다 — neko/place) */
+  | { kind: "leave" }
   /** 지금 자리에 놓인 선물을 물고 to 로 */
   | { kind: "fetchTo"; gift: NekoGift; to: NekoPlacement }
   /** 다른 자리에 놓인 선물을 지금 자리로(다녀온다) */
@@ -69,10 +72,10 @@ async function walkOut(c: NekoController, side: Side): Promise<boolean> {
 }
 
 /** 자리를 바꾸고 그 자리 엔진을 기다린다. 방 ↔ 거실은 같은 엔진(캔버스만 옮겨 크기가 잡힐 틈), 마당은 화면 창 대리 */
-async function switchTo(place: NekoPlacement, ctrlOf: () => NekoController | null): Promise<NekoController | null> {
+async function switchTo(place: NekoPlacement, ctrlOf: () => NekoController | null, share = true): Promise<NekoController | null> {
   const before = ctrlOf();
   const change = place === "screen" || (!!before && before === getRemoteNeko());
-  useNekoStore.getState().setPlacement(place);
+  useNekoStore.getState().setPlacement(place, share);
   if (!change) { await sleep(ERRAND_T.sameEngine); return ctrlOf(); }
   for (let i = 0; i < 40; i++) {
     await sleep(ERRAND_T.step);
@@ -102,12 +105,16 @@ async function bringIn(c: NekoController, side: Side, g: NekoGift, at: NekoPlace
 async function run(job: Errand, ctrlOf: () => NekoController | null): Promise<void> {
   await untilFree();
   const c = ctrlOf();
-  if (!c) return;
-  if (job.kind === "go") {
+  if (!c) {
+    if (job.kind === "go") useNekoStore.getState().setPlacement(job.to, job.share); // 무대가 없으면 걷지 않고 옮긴다
+    return;
+  }
+  if (job.kind === "go" || job.kind === "leave") {
     hold();
     const side = randomSide();
     await walkOut(c, side); // 못 나가도(시간 초과) 간다 — 심부름이 멈춰 있지 않게
-    (await switchTo(job.to, ctrlOf))?.enterFrom(other(side));
+    if (job.kind === "leave") return;
+    (await switchTo(job.to, ctrlOf, job.share))?.enterFrom(other(side));
     await sleep(ERRAND_T.rest);
     return;
   }

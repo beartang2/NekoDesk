@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNeko, type NekoController } from "./neko-engine";
-import { WEAR_FRAME, WEAR_TAIL_AT, wearBox } from "./wear-frame";
+import { WEAR_FRAME, WEAR_NECK_FUR, WEAR_SLOTS, WEAR_TAIL_AT, neckLift, wearBox, wearFrame, wearTexBox } from "./wear-frame";
 import { GARMENT_BOX, WEAR_CUTS } from "./wear-cut";
 
 /**
@@ -67,7 +67,7 @@ function engine(wear: Record<string, unknown> | null = PROPS, app: Record<string
 const images = () => log.filter((c) => c.k === "drawImage").map((c) => ({ cv: c.a[0] as HTMLCanvasElement, box: (c.a.slice(1) as number[]).join(","), xf: c.xf, at: log.indexOf(c) }));
 /** 찍은 그림 중 그 로컬 상자의 것 */
 const drawn = (b: string) => images().filter((i) => i.box === b);
-const prop = (slot: "head" | "neck" | "tail") => drawn(boxKey(wearBox(slot)))[0];
+const prop = (slot: "head" | "neck" | "tail") => drawn(boxKey(wearTexBox(slot)))[0];
 /** 변환이 로컬 점을 보내는 곳(DPR 2 로 나눈 세계 좌표) */
 const map = (xf: number[], x: number, y: number) => [(xf[0] * x + xf[2] * y + xf[4]) / 2, (xf[1] * x + xf[3] * y + xf[5]) / 2];
 const near = (a: number[], b: number[], eps = 0.01) => { expect(Math.abs(a[0] - b[0])).toBeLessThan(eps); expect(Math.abs(a[1] - b[1])).toBeLessThan(eps); };
@@ -78,8 +78,9 @@ describe("소품(머리·목·꼬리): 자리마다 한 장", () => {
     const bare = engine(null);
     expect(bare.tex).toHaveLength(0);
     const bareImages = images().length; // 털 무늬(몸·머리) 등
-    const { tex } = engine();
-    expect(tex).toHaveLength(3);
+    const { n, tex } = engine();
+    expect(tex).toHaveLength(4); // 자리마다 한 장 + 목 것을 휘기 전의 곧은 그림(구울 때만 쓴다)
+    log = []; n.draw(); // 구운 다음 프레임부터
     expect(images().length).toBe(bareImages + 3);
     for (const slot of ["head", "neck", "tail"] as const) expect(prop(slot)).toBeTruthy();
     const one = engine({ head: shape("red") });
@@ -101,13 +102,13 @@ describe("소품(머리·목·꼬리): 자리마다 한 장", () => {
     expect(baked.rects - log.filter((c) => c.k === "fillRect").length).toBe(1);
   });
 
-  it("머리 것은 머리 좌표(H2W), 목 것은 몸통 좌표(L2W) 그대로 — 서기·앉기·왼쪽 보기에서도", () => {
+  it("머리 것도 목 것도 머리 좌표(H2W) 그대로(목 것은 턱 밑을 따라간다) — 서기·앉기·왼쪽 보기에서도", () => {
     for (const setup of [(_n: Engine) => {}, (n: Engine) => { n.setPose("sit"); n.step(400); }, (n: Engine) => { n.cat.face = -1; n.cat.turn.x = -1; n.cat.turn.target = -1; n.step(30); }]) {
       const { n } = engine();
       setup(n); log = []; n.draw();
       for (const [x, y] of [[0, 0], [10, -20], [-15, 8]]) {
         near(map(prop("head").xf, x, y), n.debug.H2W(x, y));
-        near(map(prop("neck").xf, x, y), n.debug.L2W(x, y));
+        near(map(prop("neck").xf, x, y), n.debug.H2W(x, y));
       }
     }
   });
@@ -135,7 +136,73 @@ describe("소품(머리·목·꼬리): 자리마다 한 장", () => {
     expect(prop("neck").at).toBeLessThan(prop("head").at);
     const all = images(), headTex = all[all.findIndex((i) => i === prop("head") || i.at === prop("head").at) - 1];
     expect(prop("neck").at).toBeLessThan(headTex.at);
-    for (const slot of ["head", "neck"] as const) expect(before(prop(slot).at, "restore")).toBeGreaterThan(before(prop(slot).at, "clip")); // 오려 낸 밖에서
+    expect(before(prop("head").at, "restore")).toBeGreaterThan(before(prop("head").at, "clip")); // 오려 낸 밖에서
+  });
+
+  it("목 칸은 털 길이를 따른다: 털이 길수록 크고 낮다(머리 둘레 털 밑으로 나온다), 가로 자리는 같다. 다른 자리는 털 길이를 안 본다", () => {
+    expect(wearFrame("neck", "short")).toBe(WEAR_FRAME.neck);
+    expect(wearFrame("neck")).toBe(WEAR_FRAME.neck);
+    expect(wearFrame("neck", "toString")).toBe(WEAR_FRAME.neck); // 모르는 값
+    for (const [a, b] of [["short", "medium"], ["medium", "long"]] as const) {
+      const fa = WEAR_NECK_FUR[a], fb = WEAR_NECK_FUR[b];
+      expect(fb.u).toBeGreaterThan(fa.u);
+      expect(fb.ox).toBe(fa.ox);
+      expect(fb.oy - 24 * fb.u).toBeGreaterThan(fa.oy - 24 * fa.u); // 턱 끝에 닿던 선(칸 y -24)이 털 길이만큼 내려간다
+    }
+    expect(WEAR_NECK_FUR.long.u).toBeLessThan(WEAR_FRAME.neck.u * 1.5); // 키우는 것은 조금만
+    for (const slot of WEAR_SLOTS) if (slot !== "neck") { expect(wearFrame(slot, "long")).toBe(WEAR_FRAME[slot]); expect(wearTexBox(slot, "long")).toEqual(wearBox(slot)); }
+  });
+
+  it("목 것은 목둘레 호로 휘어 굽는다: 곧은 그림의 세로줄마다 호만큼 올려 옮긴다(가운데는 제자리, 끝이 가장 높다) — 구울 때 한 번, 매 프레임에는 한 장만 찍는다", () => {
+    const { n, tex } = engine({ neck: shape("blue") });
+    const [flat, bent] = tex;
+    expect(tex).toHaveLength(2);
+    // 구운 그림은 칸 상자보다 위로 길다(칸 끝이 올라가는 만큼)
+    const fb = wearBox("neck"), tb = wearTexBox("neck");
+    expect(tb.x0).toBe(fb.x0);
+    expect(tb.w).toBe(fb.w);
+    expect(fb.y0 - tb.y0).toBeCloseTo(neckLift(16) * WEAR_FRAME.neck.u);
+    expect(tb.y0 + tb.h).toBeCloseTo(fb.y0 + fb.h);
+    expect(bent.height).toBeGreaterThan(flat.height);
+    // 세로줄 옮기기: 곧은 그림에서 1px 줄을 떠서 같은 가로 자리에, 가운데 줄이 가장 낮고 양 끝이 가장 높게
+    const strips = log.filter((c) => c.k === "drawImage" && c.a[0] === flat).map((c) => c.a as number[]);
+    expect(strips).toHaveLength(flat.width);
+    for (const a of strips) { expect(a[3]).toBe(1); expect(a[5]).toBe(a[1]); }
+    const ys = strips.map((a) => a[6]), mid = ys[ys.length >> 1];
+    expect(ys[0]).toBeLessThan(mid);
+    expect(ys[ys.length - 1]).toBeLessThan(mid);
+    expect(Math.abs(ys[0] - ys[ys.length - 1])).toBeLessThan(1); // 좌우 같다
+    expect(Math.min(...ys)).toBeGreaterThanOrEqual(-0.5); // 그림 밖으로 안 나간다
+    // 다음 프레임: 다시 굽지 않고 한 장만
+    log = []; n.draw();
+    expect(log.filter((c) => c.k === "drawImage" && c.a[0] === flat)).toHaveLength(0);
+    expect(drawn(boxKey(tb))).toHaveLength(1);
+    expect(drawn(boxKey(tb))[0].cv).toBe(bent);
+  });
+
+  it("목 것은 털 길이와 상관없이 머리 무늬 전에 한 번만(털 위에 덧그리지 않는다 — 사용자 결정), 바닥에서 자른 오려 내기 안에서(턱을 바닥에 대면 밑으로 안 나가게)", () => {
+    for (const fur of ["short", "medium", "long"] as const) {
+      const { n } = engine({ neck: shape("blue"), head: shape("red") }, { fur });
+      log = []; n.draw();
+      const hits = drawn(boxKey(wearTexBox("neck", fur)));
+      expect(hits).toHaveLength(1);
+      const all = images(), headTex = all[all.findIndex((i) => i.at === prop("head").at) - 1]; // 머리 것 바로 앞 = 머리 무늬
+      expect(hits[0].at).toBeLessThan(headTex.at);
+      const clip = before(hits[0].at, "clip"), rect = log[before(clip, "rect")].a as number[];
+      expect(before(hits[0].at, "restore")).toBeLessThan(clip);
+      expect(rect[3]).toBeCloseTo(Math.max(0, n.floorY + 1.5 * n.S - rect[1]), 3);
+    }
+  });
+
+  it("털 길이를 바꾸면 목 그림을 다시 굽는다(칸이 달라진다)", () => {
+    const { n } = engine({ neck: shape("blue") });
+    const count = made.length;
+    n.setAppearance({ ...n.getAppearance(), fur: "long" });
+    log = []; n.draw();
+    expect(made.length).toBeGreaterThan(count);
+    log = []; n.draw();
+    expect(drawn(boxKey(wearTexBox("neck", "long")))).toHaveLength(1);
+    expect(drawn(boxKey(wearTexBox("neck")))).toHaveLength(0);
   });
 });
 
@@ -225,11 +292,11 @@ describe("매 프레임 비용", () => {
     expect(blur(worn.n)).toBe(bareBlur);
   });
 
-  it("프레임마다 더하는 것: 찍기는 소품 셋 + 옷 그림(자켓 + 바지는 몸 위 둘, 망토는 몸 위·자락), 오려 내기는 옷 하나(자락이 있으면 하나 더)", () => {
+  it("프레임마다 더하는 것: 찍기는 소품 셋 + 옷 그림(자켓 + 바지는 몸 위 둘, 망토는 몸 위·자락), 오려 내기는 옷 하나(자락이 있으면 하나 더)와 목 것 하나", () => {
     const count = (n: Engine) => { log = []; n.draw(); return { images: images().length, clips: log.filter((c) => c.k === "clip").length }; };
     const bare = count(engine(null).n), worn = count(engine(ALL).n), cape = count(engine({ top: garment("cape") }).n);
     expect(worn.images - bare.images).toBe(5);
-    expect(worn.clips - bare.clips).toBe(1);
+    expect(worn.clips - bare.clips).toBe(2); // 옷 하나 + 목 것(바닥에서 자르는 네모)
     expect(cape.images - bare.images).toBe(2);
     expect(cape.clips - bare.clips).toBe(2);
   });

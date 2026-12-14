@@ -164,6 +164,7 @@ fn device_b_gets_what_device_a_wrote_without_echo() {
     crate::db::events::add(&a, "병원", "2026-12-02 10:00", None).unwrap();
     settings::set(&a, "neko_name", "나비").unwrap();
     settings::set(&a, "neko_stage", "맥 화면에 묶인 값").unwrap();
+    settings::set(&a, "neko_place", r#"{"place":"screen","back":"sidebar","at":1,"device":"A"}"#).unwrap();
     for i in 0..25 {
         conversations::save(&a, "s1", "user", &format!("m{i}"), None, None).unwrap();
     }
@@ -171,6 +172,7 @@ fn device_b_gets_what_device_a_wrote_without_echo() {
     let recs = push_all(&a, "A");
     assert!(recs.iter().all(|r| r.device == "A" && r.blob.is_some()));
     assert!(recs.iter().all(|r| !r.blob.as_deref().unwrap().contains("냐옹")));
+    assert!(recs.iter().all(|r| !r.blob.as_deref().unwrap().contains("screen")), "자리도 암호문");
     assert!(!recs.iter().any(|r| r.id == "neko_stage"), "기기 전용 설정은 안 올린다");
     let first_msg = recs.iter().position(|r| r.coll == "msg").unwrap();
     assert!(recs[..first_msg].iter().any(|r| r.coll == "session"), "세션이 메시지보다 먼저");
@@ -186,6 +188,7 @@ fn device_b_gets_what_device_a_wrote_without_echo() {
     assert_eq!(todos::list_open(&b).unwrap()[0].due_at.as_deref(), Some("2026-12-01"));
     assert_eq!(settings::get(&b, "neko_name").unwrap().as_deref(), Some("나비"));
     assert_eq!(settings::get(&b, "neko_stage").unwrap(), None);
+    assert_eq!(settings::get(&b, "neko_place").unwrap().as_deref(), Some(r#"{"place":"screen","back":"sidebar","at":1,"device":"A"}"#), "자리는 맞춘다");
     assert_eq!(dirty(&b), 0, "받은 것을 다시 올리지 않는다");
 
     // 같은 걸 또 받아도 그대로
@@ -355,6 +358,44 @@ fn upgrading_to_todo_groups_pulls_again_from_the_start() {
     crate::db::init_schema(&c).unwrap();
     assert_eq!(state(&c, "since").unwrap().as_deref(), Some("0"));
     assert_eq!(todos::add(&c, "새 것", None).unwrap().group_name, None);
+}
+
+#[test]
+fn reminder_groups_travel_sealed_and_match_by_the_shared_id() {
+    // 마이그레이션 32: 미리 알림에 붙인 묶음은 rem_group:<무작위 id> 로 맞춘다(docs/neko-todo.md §5). 서버는 그대로.
+    // 기기마다 다른 이 기기 id 가 아니라 기기 사이에 같은 ext 로 적어, 맥에서 붙인 것을 폰이 같은 미리 알림에서 본다
+    let (mac, phone) = (db(), db());
+    todos::set_rem_group(&mac, &["EXT-1".into(), "EXT-2".into()], Some("장보기")).unwrap();
+    let recs: Vec<_> = push_all(&mac, "A").into_iter().filter(|r| r.coll == "setting").collect();
+    assert_eq!(recs.len(), 2);
+    for r in &recs {
+        assert!(r.id.starts_with("rem_group:") && !r.id.contains("EXT") && !r.id.contains("장보기"), "{}", r.id);
+        assert!(!r.blob.as_deref().unwrap().contains("EXT") && !r.blob.as_deref().unwrap().contains("장보기"));
+    }
+    apply_all(&phone, "B", &recs);
+    assert_eq!(todos::rem_groups(&phone).unwrap(), todos::rem_groups(&mac).unwrap());
+    assert_eq!(todos::rem_groups(&phone).unwrap()["EXT-1"], "장보기");
+
+    // 폰이 바꾸면 그 기록 하나만 맥으로 간다, 빼면 지움이 간다
+    todos::set_rem_group(&phone, &["EXT-1".into()], Some("집")).unwrap();
+    let again = push_all(&phone, "B");
+    assert_eq!(again.len(), 1);
+    apply_all(&mac, "A", &again);
+    assert_eq!(todos::rem_groups(&mac).unwrap()["EXT-1"], "집");
+    todos::set_rem_group(&mac, &["EXT-2".into()], None).unwrap();
+    apply_all(&phone, "B", &push_all(&mac, "A"));
+    assert!(!todos::rem_groups(&phone).unwrap().contains_key("EXT-2"));
+    assert!(crate::db::is_synced_setting("rem_group:x") && !crate::db::is_synced_setting("rem_groups"));
+}
+
+#[test]
+fn upgrading_to_reminder_groups_pulls_again_from_the_start() {
+    // 옛 버전은 모르는 설정 키(rem_group:)를 받으면 버렸다 — 업데이트하면 한 번 처음부터 다시 받는다
+    let c = Connection::open_in_memory().unwrap();
+    crate::db::run_migrations(&c, &crate::db::MIGRATIONS[..31]).unwrap();
+    set_state(&c, "since", "99").unwrap();
+    crate::db::init_schema(&c).unwrap();
+    assert_eq!(state(&c, "since").unwrap().as_deref(), Some("0"));
 }
 
 #[test]
@@ -571,6 +612,49 @@ fn settings_outside_the_synced_list_are_ignored_when_received() {
     // 올리는 쪽도 목록 밖 키는 안 올린다
     settings::set(&a, "fs_write_roots", "/").unwrap();
     assert!(push_all(&a, "A").is_empty());
+}
+
+#[test]
+fn records_with_things_this_version_does_not_know_wait_and_apply_after_an_update() {
+    let b = db();
+    let mk = |coll: &str, id: &str, plain: &str| {
+        let mut r = Record { coll: coll.into(), id: id.into(), parent: None, ts: 10, device: "A".into(), deleted: 0, cut: None, blob: None };
+        r.blob = Some(seal(&KEY, &r, plain.as_bytes()).unwrap());
+        r
+    };
+    // 더 새 버전이 칸(color)을 더한 할 일: 아는 칸은 바로 적고 기록은 따로 둔다. 모르는 기록 종류도 따로 둔다
+    let todo = mk("todo", "t1", r#"{"content":"우유","status":"open","priority":null,"due_at":null,"created_at":"2026-12-01 00:00:00","completed_at":null,"moved_to":null,"moved_at":null,"group_name":"장보기","color":"red"}"#);
+    apply_all(&b, "B", &[todo, mk("sticker", "x", r#"{"a":1}"#)]);
+    assert_eq!(todos::list_open(&b).unwrap()[0].content, "우유");
+    let waiting = |c: &Connection| -> Vec<String> { c.prepare("SELECT coll FROM sync_later ORDER BY coll").unwrap().query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect() };
+    assert_eq!(waiting(&b), ["sticker", "todo"]);
+
+    // 받을 때 group_name 을 몰랐던 것처럼(칸이 비고, 받은 그대로 dirty 0), 설정 키도 그때 몰라 따로 뒀던 것처럼
+    let forget = |c: &Connection| {
+        c.execute("UPDATE todos SET group_name = NULL", []).unwrap();
+        c.execute("UPDATE sync_meta SET dirty = 0, ts = 10, device = 'A' WHERE coll = 'todo'", []).unwrap();
+    };
+    forget(&b);
+    later(&b, &mk("setting", "neko_name", r#"{"value":"나비"}"#)).unwrap();
+    // 업데이트 뒤 첫 동기화: 칸은 다시 적고(아직 모르는 color 때문에 계속 둔다), 이제 아는 키는 적용하고, 모르는 종류는 그대로
+    let mut ch = Changes::default();
+    replay_later(&b, "B", &KEY, &mut ch).unwrap();
+    assert_eq!(todos::list_open(&b).unwrap()[0].group_name.as_deref(), Some("장보기"));
+    assert_eq!(settings::get(&b, "neko_name").unwrap().as_deref(), Some("나비"));
+    assert_eq!(waiting(&b), ["sticker", "todo"]);
+    assert_eq!(dirty(&b), 0, "받은 것을 다시 적었을 뿐 — 올리지 않는다");
+    assert!(ch.colls.contains("todo") && ch.colls.contains("setting"));
+
+    // 스키마 번호가 그대로면 다시 보지 않는다
+    forget(&b);
+    replay_later(&b, "B", &KEY, &mut Changes::default()).unwrap();
+    assert_eq!(todos::list_open(&b).unwrap()[0].group_name, None);
+    // 그 뒤 이 기기에서 고쳤으면 따로 둔 옛 기록은 버린다(고친 것이 이긴다)
+    b.execute("UPDATE todos SET content = '두유'", []).unwrap();
+    b.execute_batch("PRAGMA user_version = 999").unwrap();
+    replay_later(&b, "B", &KEY, &mut Changes::default()).unwrap();
+    assert_eq!(todos::list_open(&b).unwrap()[0].content, "두유");
+    assert_eq!(waiting(&b), ["sticker"]);
 }
 
 #[test]
@@ -1032,6 +1116,35 @@ fn records_lost_on_one_side_come_back_after_reconcile() {
         let p = s.reconcile(c, if std::ptr::eq(c, &a) { "A" } else { "B" });
         assert!(p.fetch.is_empty() && p.tombs.is_empty() && p.pushed == 0, "{p:?}");
     }
+}
+
+#[test]
+fn tombstones_the_server_purged_are_not_pushed_again_but_still_beat_a_revived_copy() {
+    let (a, b, mut s) = (db(), db(), Store::default());
+    session_put(&a, "old", "오래전에 지운 대화", 1).unwrap();
+    session_put(&a, "new", "어제 지운 대화", 2).unwrap();
+    upload(&a, "A", &mut s);
+    apply_all(&b, "B", &s.0.values().cloned().collect::<Vec<_>>());
+    // 폰(b)은 그 뒤로 꺼져 있었다. 맥(a)이 둘 다 지웠고, 서버는 90일 지난 표시를 치웠다(어제 것은 서버가 잃었다고 치자)
+    session_delete(&a, "old").unwrap();
+    session_delete(&a, "new").unwrap();
+    upload(&a, "A", &mut s);
+    let long_ago = now_ms() - reconcile::TOMB_MS;
+    a.execute("UPDATE sync_meta SET ts = ?1 WHERE coll = 'session' AND uid = 'old'", [long_ago - 1_000]).unwrap();
+    s.0.retain(|(c, _), _| c != "session");
+    let plan = s.reconcile(&a, "A");
+    assert_eq!(plan.pushed, 1, "어제 지운 표시만 다시 올린다 — 치운 것은 되살리지 않는다");
+    upload(&a, "A", &mut s);
+    // 오래 꺼진 폰이 켜져 살아 있는 옛 사본을 다시 올려도, 맥에 남은 표시가 다시 지운다
+    b.execute("UPDATE sync_meta SET ts = ?1 WHERE coll = 'session' AND uid = 'old'", [long_ago - 5_000]).unwrap();
+    s.reconcile(&b, "B");
+    upload(&b, "B", &mut s);
+    assert_eq!(s.0[&("session".to_string(), "old".to_string())].deleted, 0, "되살아난 사본이 올라갔다");
+    let plan = s.reconcile(&a, "A");
+    assert_eq!(plan.pushed, 1);
+    upload(&a, "A", &mut s);
+    s.reconcile(&b, "B");
+    assert!(session_ids(&b).is_empty(), "{:?}", session_ids(&b));
 }
 
 #[test]

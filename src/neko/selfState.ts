@@ -109,7 +109,7 @@ export async function selfStateText(now = Date.now()): Promise<string> {
   const untold = await part(() => String(untoldSecrets(heart).length), "0");
   return (await Promise.all([
     part(() => `모습: ${lookText(useNekoStore.getState().appearance)}`, "모습: 알 수 없음"),
-    part(() => `있는 곳: ${PLACE_NAME[useNekoStore.getState().stage.placement]}${useNekoApp.getState().screenHidden ? "(사용자가 숨겨 둠)" : ""}`, "있는 곳: 알 수 없음"),
+    part(() => `있는 곳: ${PLACE_NAME[useNekoStore.getState().inYard ? "screen" : useNekoStore.getState().stage.placement]}${useNekoApp.getState().screenHidden ? "(사용자가 숨겨 둠)" : ""}`, "있는 곳: 알 수 없음"),
     part(() => `지금: ${cur?.label ?? "알 수 없음"}`),
     part(() => `상태: ${BIG[bigState()]}`, "상태: 알 수 없음"),
     // 지금 기분(neko/feeling — 게이지로 계산, 화면엔 안 보인다). 재료만 — 어떻게 쓸지는 네코가 정한다

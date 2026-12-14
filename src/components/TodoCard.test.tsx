@@ -3,13 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 
 /** 맥 패널 할 일 묶음(docs/neko-todo.md): 묶음마다 머리줄·접기(이 기기 기억), 묶음 없는 것은 맨 아래, 미리 알림 목록 이름과 합치기 */
-const h = vi.hoisted(() => ({ own: [] as unknown[], rems: [] as unknown[], remOn: false }));
+const h = vi.hoisted(() => ({ own: [] as unknown[], rems: [] as unknown[], remOn: false, remGroups: {} as Record<string, string> }));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async (cmd: string, a: Record<string, unknown>) => {
     if (cmd === "todo_list") return h.own;
     if (cmd === "todo_list_done") return [];
     if (cmd === "settings_get") return a.key === "apple_rem_on" ? (h.remOn ? "1" : "") : a.key === "apple_rem_ids" ? '["l1","l2"]' : null;
     if (cmd === "apple_rem_list") return h.rems;
+    if (cmd === "todo_rem_groups") return h.remGroups;
     if (cmd === "apple_cal_calendars") return [{ id: "l1", title: "집", color: "#0f0", account: "", writable: true }, { id: "l2", title: "장보기", color: "#00f", account: "", writable: true }];
     return null;
   }),
@@ -26,7 +27,7 @@ Object.assign(globalThis, { ResizeObserver: Quiet, IntersectionObserver: Quiet }
 
 const todo = (id: number, content: string, group_name: string | null = null, due_at: string | null = null) =>
   ({ id, content, status: "open", priority: null, due_at, created_at: "", completed_at: null, group_name });
-const rem = (id: string, list: string, due: number | null = null) => ({ id, list, title: id, notes: "", due, due_all_day: true, done: false, done_at: null });
+const rem = (id: string, list: string, due: number | null = null) => ({ id, ext: `x-${id}`, list, title: id, notes: "", due, due_all_day: true, done: false, done_at: null });
 
 /** 목록을 위에서부터: 머리줄은 "#이름 개수", 묶음 없는 것 앞 선은 "—", 할 일은 내용 */
 function rows(c: HTMLElement): string[] {
@@ -42,7 +43,7 @@ async function mount() {
   return r;
 }
 
-beforeEach(() => { h.own = []; h.rems = []; h.remOn = false; localStorage.clear(); });
+beforeEach(() => { h.own = []; h.rems = []; h.remOn = false; h.remGroups = {}; localStorage.clear(); });
 afterEach(cleanup);
 
 describe("할 일 묶음(맥 패널)", () => {
@@ -64,6 +65,15 @@ describe("할 일 묶음(맥 패널)", () => {
     h.rems = [rem("청소", "l1"), rem("우유", "l2", new Date(2026, 11, 1).getTime())];
     const { container } = await mount();
     expect(rows(container)).toEqual(["#장보기 1", "우유", "#집 2", "빨래", "청소"]);
+  });
+
+  it("네코가 미리 알림에 붙인 묶음(앱에만)이 목록 이름보다 앞 — 같은 이름의 앱 할 일 묶음과 하나로", async () => {
+    h.remOn = true;
+    h.own = [todo(1, "회의록", "회사")];
+    h.rems = [rem("청소", "l1"), rem("메일", "l1"), rem("우유", "l2")];
+    h.remGroups = { "x-메일": "회사" };
+    const { container } = await mount();
+    expect(rows(container)).toEqual(["#회사 2", "회의록", "메일", "#집 1", "청소", "#장보기 1", "우유"]);
   });
 
   it("접고 펴면 이 기기에 기억한다(처음엔 펼침)", async () => {

@@ -252,4 +252,32 @@ assert.ok(!find(r, "memory", `k-${run}`), "기록이 비었다");
   await ok("DELETE", `/v1/devices/${P.device_id}`, undefined, A.token);
 }
 
+// 지움 표시 90일 치우기(그날 첫 동기화가 한다): 오래된 표시만 치우고, 그 앞에서 멈춘 기기는 처음부터 다시 받는다
+{
+  const { execSync } = await import("node:child_process");
+  const day = 86_400_000;
+  const { code } = await ok("POST", "/v1/pair", {}, A.token);
+  const Off = await ok("POST", "/v1/devices", { name: "꺼진 폰", pair_code: code });
+  const stopped = (await sync(Off.token, 0)).seq; // 여기서 멈췄다(받을 게 더 있어도 이 순번에서)
+  const pushed = await sync(A.token, 0, [
+    rec("session", `tomb-old-${run}`, Date.now() - 91 * day, { deleted: 1, blob: null }),
+    rec("session", `tomb-new-${run}`, Date.now() - 1000, { deleted: 1, blob: null }),
+  ]);
+  assert.equal(pushed.rejected.length, 0, JSON.stringify(pushed.rejected));
+  execSync(`npx wrangler d1 execute nekodesk-sync --local --command "DELETE FROM meta WHERE key = 'tomb_purged_at'"`, { stdio: "ignore" });
+  const now = await sync(A.token, pushed.seq);
+  assert.ok(!now.reset, "방금까지 맞춘 기기는 그대로");
+  const all = [];
+  for (let after = null; ; ) {
+    const r = await ok("POST", "/v1/heads", { after }, A.token);
+    all.push(...r.heads);
+    if (!r.next) break;
+    after = r.next;
+  }
+  assert.ok(!all.some((h) => h.id === `tomb-old-${run}`), "90일 지난 표시는 치웠다");
+  assert.ok(all.some((h) => h.id === `tomb-new-${run}` && h.deleted === 1), "어제 표시는 둔다");
+  assert.equal((await sync(Off.token, stopped)).reset, true, "치운 표시 앞에서 멈춘 기기는 처음부터");
+  await ok("DELETE", `/v1/devices/${Off.device_id}`, undefined, A.token);
+}
+
 console.log("server sync ok");

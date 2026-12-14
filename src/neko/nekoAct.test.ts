@@ -56,6 +56,12 @@ describe("고를 수 있는 것", () => {
     setActController(null);
     expect(why("groom")).toBe("지금은 무대에 없어서 못 해");
   });
+  it("폰: 맥 화면(마당)에 나가 있으면 아무것도 못 한다(자리엔 메모 — neko/place)", () => {
+    useNekoStore.setState({ inYard: true });
+    expect(why("groom")).toBe("마당에 나가 있어서 못 해");
+    expect(nekoAct({ go: "room" })).toBe("못 해 — 마당에 나가 있어서 못 해");
+    useNekoStore.setState({ inYard: false });
+  });
 });
 
 describe("neko.act", () => {

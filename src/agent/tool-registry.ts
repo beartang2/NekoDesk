@@ -28,7 +28,7 @@ import { CHAT_SEARCH_HITS, summarizeChatHits, type ChatHit } from "./chatSearch"
 import { programAdd, summarizeProgramAdd } from "./program-add";
 import { FIGURE } from "../lib/newsFigure";
 import { dayWithRel, nowInZone, timeZone } from "../lib/time";
-import { REM_DATA_NOTE, appleRemLinked, groupOf, remAdd, remDelete, remEdit, remLineTail, remSetDone, withReminders, type AppleTodo } from "../lib/appleReminders";
+import { REM_DATA_NOTE, appleRemLinked, remAdd, remDelete, remEdit, remLineTail, remSetDone, remSetGroup, withReminders, type AppleTodo } from "../lib/appleReminders";
 import { APPLE_DATA_NOTE, appleAdd, appleCalLinked, appleLineTail, appleRemove, appleUpdate, isAppleId, withAppleEvents, type AppleEvent } from "../lib/appleCal";
 import { selfStateText } from "../neko/selfState";
 import { FRAME_COLORS, framePicture, sameName } from "../neko/pictureGift";
@@ -79,8 +79,8 @@ export const ID_NOTE = "결과의 id 는 도구 호출에만 쓰고 사용자에
 
 function summarizeTodos(todos: Todo[], max: number): string {
   if (todos.length === 0) return "할 일 없음";
-  // 미리 알림(연결했을 때, id 가 음수)은 [목록]·메모 — 그 목록이 묶음이다. 섞였으면 그 글이 자료라는 줄을 앞에
-  const group = (t: Todo) => (t.id > 0 && groupOf(t) ? ` (묶음: ${groupOf(t)})` : "");
+  // 미리 알림(연결했을 때, id 가 음수)은 [목록]·메모 — 네코가 묶음을 안 붙였으면 그 목록이 묶음이다. 섞였으면 그 글이 자료라는 줄을 앞에
+  const group = (t: Todo) => (t.group_name ? ` (묶음: ${t.group_name})` : "");
   const list = clipList(todos, max, (t) => `- ${t.content} [${t.status}]${t.due_at ? ` (마감: ${t.due_at})` : ""}${group(t)}${idCell(t.id)}${remLineTail(t)}`);
   return todos.some((t) => t.id < 0) ? `${REM_DATA_NOTE}\n${list}` : list;
 }
@@ -220,15 +220,15 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     },
     readOnly: false,
     changes: true,
-    // 미리 알림을 연결했으면 거기('새 할 일은' 목록)에 넣는다 — 확인 없이(docs/neko-apple-calendar.md §4.2). 그땐 그 목록이 묶음(결과 [목록])
+    // 미리 알림을 연결했으면 거기('새 할 일은' 목록)에 넣는다 — 확인 없이(docs/neko-apple-calendar.md §4.2). 묶음은 앱에만(docs/neko-todo.md §5)
     execute: async (p) => {
       const content = p["content"] as string, due = (p["due_at"] as string | null | undefined) || null;
       const group = typeof p["group"] === "string" ? p["group"] : null;
-      const todo = appleRemLinked ? await remAdd(content, due) : await todosApi.add(content, due, group);
+      const todo = appleRemLinked ? await remAdd(content, due, group) : await todosApi.add(content, due, group);
       noteCreated(content);
       return todo;
     },
-    summarize: (r) => { const t = r as Todo | AppleTodo; return `할 일 추가됨: ${t.content}${t.due_at ? ` (마감 ${dayWithRel(t.due_at)})` : ""}${"rid" in t || !t.group_name ? "" : ` (묶음: ${t.group_name})`}${idCell(t.id)}${"rid" in t ? ` [${t.list}]` : ""}`; },
+    summarize: (r) => { const t = r as Todo | AppleTodo; return `할 일 추가됨: ${t.content}${t.due_at ? ` (마감 ${dayWithRel(t.due_at)})` : ""}${t.group_name ? ` (묶음: ${t.group_name})` : ""}${idCell(t.id)}${"rid" in t ? ` [${t.list}]` : ""}`; },
   },
 
   "todo.complete": {
@@ -271,17 +271,22 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
       if (ids.some((n) => !Number.isInteger(n) || n === 0)) throw new Error("id(여럿이면 ids)를 todo.list 로 확인해.");
       const edits = !!(patch.content || patch.dueAt || patch.clearDue);
       if (!edits && !group && !clearGroup) throw new Error("바꿀 칸이 없어(content·due_at·clear_due·group·clear_group).");
-      // 미리 알림(음수 id)은 id 하나로, 확인받은 뒤에만(agent-loop 게이트 remGate). 묶음은 그 목록이라 안 바꾼다(remGate 가 막는다)
-      if (ids[0] < 0 && !many) {
-        if (p["__approved"] !== true) throw new Error("미리 알림은 사용자 확인을 거쳐야 고친다.");
-        return remEdit(ids[0], patch);
-      }
-      if (ids.some((n) => n < 0)) throw new Error("미리 알림은 ids 로 못 고쳐 — id 하나씩, 묶음은 그 목록이라 안 바꾼다.");
+      const own = ids.filter((n) => n > 0), rem = ids.filter((n) => n < 0);
+      // 미리 알림(음수 id)의 내용·마감은 id 하나로, 확인받은 뒤에만(agent-loop 게이트 remGate). 묶음은 앱에만 적어 묻지 않는다
+      if (edits && rem.length && many) throw new Error("미리 알림의 내용·마감은 id 하나씩 고친다.");
+      if (edits && rem.length && p["__approved"] !== true) throw new Error("미리 알림은 사용자 확인을 거쳐야 고친다.");
       if (many && patch.content) throw new Error("내용은 id 하나씩 고친다.");
       let n = 0;
-      if (edits) for (const id of ids) n += (await todosApi.update(id, patch)) ? 1 : 0;
-      if (group || clearGroup) n = Math.max(n, await todosApi.setGroup(ids, clearGroup ? null : group!));
-      return n;
+      // 묶음 먼저 — 미리 알림을 고치면(remEdit) 본 목록에서 빠진다. 미리 알림 먼저 — 본 적 없는 것이면 아무것도 안 바꾸고 던진다
+      if (group || clearGroup) {
+        const g = clearGroup ? null : group!;
+        n = rem.length ? await remSetGroup(rem, g) : 0;
+        n += own.length ? await todosApi.setGroup(own, g) : 0;
+      }
+      let e = 0;
+      if (edits) for (const id of own) e += (await todosApi.update(id, patch)) ? 1 : 0;
+      if (edits && rem.length) e += (await remEdit(rem[0], patch)) ? 1 : 0;
+      return Math.max(n, e);
     },
     summarize: (r) => { const n = Number(r); return n > 1 ? `할 일 ${n}개 고침` : n === 1 ? "할 일 고침" : "할 일 고치기 실패: 해당 ID의 할 일이 존재하지 않음"; },
   },
