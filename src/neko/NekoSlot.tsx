@@ -10,6 +10,7 @@ import { DockWall } from "./Wallpaper";
 import { FurnitureLayer } from "./FurnitureLayer";
 import { useNekoFurniture } from "./furniture";
 import type { FurnitureCtrl } from "./furnitureHost";
+import type { NekoTouch } from "./engine/neko-engine";
 import { Map as MapIcon } from "lucide-react";
 import { WalkMap } from "../components/WalkMap";
 import { openWalkLog, useWalkUnread } from "./walkLogOpen";
@@ -21,7 +22,9 @@ import { IS_PHONE } from "../lib/platform";
 import { useStandby } from "../lib/standby";
 import { NekoSays, saysMs } from "./NekoSays";
 import { useLeaving } from "../components/Fold";
-import { callBack } from "./place";
+import { callBack, NOTE_DEFAULT, useYardNote } from "./place";
+import { josa } from "../lib/hangul";
+import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import "./NekoSlot.css";
 
 /**
@@ -30,6 +33,9 @@ import "./NekoSlot.css";
  * 위쪽 가장자리를 끌어서 높이를 바꾼다(고양이 크기가 높이를 따라간다).
  * 산책 중(away)엔 자리(높이)는 그대로 두고 고양이 대신 산책 나간 장면(NekoAway)을 그린다. 엔진은 멈춘다.
  */
+/** 편지 끝의 "{이름}가" — 받침 있는 이름은 "콩이가" */
+const nameGa = (name: string) => { const s = josa(name, "이/가"); return s.endsWith("가") ? s : `${s}가`; };
+
 export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDark = false }: {
   placement: NekoPlacement;
   onRubPet: () => void;
@@ -41,6 +47,8 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
   const active = useNekoStore((s) => s.stage.placement === placement);
   // 폰: 네코가 맥 화면(마당)에 나가 있다 — 이 자리엔 네코 대신 메모(neko/place). 산책 중이면 산책 그림이 먼저
   const inYard = useNekoStore((s) => s.inYard) && !away;
+  const note = useYardNote((s) => s.note) ?? NOTE_DEFAULT;
+  const nekoName = useSettingsStore(nekoNameOf);
   const height = useNekoStore((s) => (placement === "sidebar" ? s.stage.sidebarH : s.stage.dockH));
   const setStageHeight = useNekoStore((s) => s.setStageHeight);
   const stageRef = useRef<HTMLDivElement | null>(null), wallRef = useRef<HTMLDivElement | null>(null);
@@ -93,9 +101,9 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
   }, [decorMenu]);
 
   // 쓰다듬기: 고양이 몸 위에서 왔다 갔다 문지를 때만(useTrackpadPet). 탭은 엔진이 따로 쓰다듬기로 친다.
-  const rub = useCallback(() => {
-    // 너무 오래 만져 짜증 나면(react 가 false) 놀이 게이지는 오르지 않는다
-    if (ctrl && !ctrl.react("pet")) return;
+  const rub = useCallback((at?: NekoTouch) => {
+    // 너무 오래 만져 짜증 나면(react 가 false) 놀이 게이지는 오르지 않는다. 문지르는 자리로 머리·몸 반응을 가른다
+    if (ctrl && !ctrl.react("pet", at)) return;
     onRubPet();
   }, [ctrl, onRubPet]);
   const { onBodyMove, onBodyLeave, setHeld } = useTrackpadPet(rub);
@@ -108,8 +116,8 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
   const onMove = useCallback((e: React.MouseEvent) => {
     if (!ctrl) return;
     if (e.buttons) { onBodyLeave(); return; } // 누른 채 움직이면 잡기·선물 끌기(엔진) — 쓰다듬기 아님, 놓으면 결을 처음부터
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    if (ctrl.hit(e.clientX - r.left, e.clientY - r.top)) onBodyMove(e.movementX, e.movementY);
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    if (ctrl.hit(x, y)) onBodyMove(e.movementX, e.movementY, [x, y]);
     else onBodyLeave();
   }, [ctrl, onBodyMove, onBodyLeave]);
 
@@ -198,8 +206,12 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
         </>
       )}
       {active && inYard && (
-        <button type="button" className="neko-slot__memo" onClick={callBack} title="네코 다시 부르기" aria-label="네코 다시 부르기">
-          마당에 나가 있어
+        // 종이·글은 맥의 네코가 나가며 골랐다(neko/place note). 바뀌면 key 로 새 종이가 다시 붙는다
+        <button key={`${note.paper}:${note.text}`} type="button" className={`neko-slot__memo neko-slot__memo--${note.paper}`} onClick={callBack} title="네코 다시 부르기" aria-label="네코 다시 부르기">
+          <span className="neko-slot__memo-paper">
+            <span className="neko-slot__memo-text">{note.text}</span>
+            {note.paper !== "lined" && <span className="neko-slot__memo-sign">{note.paper === "letter" ? nameGa(nekoName) : `— ${nekoName}`}</span>}
+          </span>
         </button>
       )}
       {shownSays && (chat ? createPortal(<NekoSays text={shownSays} leaving={saysLeaving} mode="top" />, chat) : <NekoSays text={shownSays} leaving={saysLeaving} mode="stage" head={() => ctrl?.head} />)}

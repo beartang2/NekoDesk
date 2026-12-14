@@ -2,18 +2,11 @@
 
 use super::*;
 
-/// 부팅 화면이 끝나면 화면이 부른다. 작게 뜬 창이 같은 가운데에서 기본 크기로 부드럽게 커지고, 다 커진 뒤에
-/// 돌아온다 — 화면은 그때 부팅 화면을 걷는다. 대비 규칙이 먼저 키웠으면 다시 키우지 않고 바로 돌아온다(boot_finish).
+/// 부팅 창을 다 키웠나. 화면은 "boot-grown" 을 듣기 시작한 뒤 이것을 묻는다 — 듣기 전에 알림이 지나갔을 수 있다(lib/bootSplash)
 #[cfg(desktop)]
-#[tauri::command]
-pub async fn window_boot_done(window: tauri::WebviewWindow) -> Result<(), AppError> {
-    crate::boot_log("window_boot_done 들어옴");
-    let done = tauri::async_runtime::spawn_blocking(move || crate::boot_finish(&window, "화면"))
-        .await
-        .map_err(|e| AppError::msg(e.to_string()))
-        .and_then(|r| r);
-    crate::boot_log(&format!("window_boot_done 끝({})", if done.is_ok() { "됨" } else { "오류" }));
-    done
+#[tauri::command(async)]
+pub fn boot_grown() -> bool {
+    BOOT_SETTLED.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 /// 화면 쪽 부팅 단계를 로그에 남긴다. at: 화면이 잰 시각(ms) — 호출이 밀려 늦게 닿아도 화면에서 언제 일어났는지 안다.

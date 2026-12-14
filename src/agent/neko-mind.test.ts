@@ -105,6 +105,16 @@ describe("생각하기", () => {
     expect(await think("주제", [], undefined, 30)).toBeNull();
   });
 
+  it("그림을 주면 사용자 칸에 그림과 글을 같이 싣는다(안 주면 글만)", async () => {
+    h.reply = { pick: "이름", why: "" };
+    await think("이름 하나", [], undefined, undefined, undefined, "data:image/png;base64,QQ==");
+    const user = JSON.parse(h.sent)[1];
+    expect(user.content[0]).toEqual({ type: "image_url", image_url: { url: "data:image/png;base64,QQ==" } });
+    expect(user.content[1].text).toContain("이름 하나");
+    await think("이름 하나", []);
+    expect(typeof JSON.parse(h.sent)[1].content).toBe("string");
+  });
+
   it("재료엔 날짜·횟수가 붙는다(판단 규칙은 없다)", () => {
     const text = mindMaterial({ v: 1, notes: [], topics: [{ topic: "고양이의 잠", at: ["2026-11-02", "2026-11-09"] }] }, MEMS, { facts: false }).join("\n");
     expect(text).toContain("고양이의 잠 — 2번: 11/2, 11/9");

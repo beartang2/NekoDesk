@@ -133,17 +133,19 @@ unsafe fn boot_frames(
 /// 메인 창 최소 크기. 부팅 창(tauri.conf 360×300)이 작아야 하는 동안만 걸지 않는다.
 #[cfg(desktop)]
 const MAIN_MIN: (f64, f64) = (720.0, 520.0);
-/// 부팅 화면이 이만큼 지나도 창을 안 키우면(화면의 호출이 안 옴·늦음) Rust 가 대신 기본 크기로 키운다(대비 규칙).
-/// 화면은 setup 뒤 보통 2~3초에 부른다(로그). 8초였을 때 화면이 아예 안 부른 실행은 작은 창으로 8초를 기다렸다(2026-12-14 사용자)
+/// 메인 창 페이지가 다 뜬 뒤 고양이 기지개를 이만큼 보이고 창을 키운다(boot_page_load). 화면의 타이머·호출은 안 기다린다 —
+/// 업데이트 뒤 첫 실행에 화면의 1.4초 타이머가 4.6초 넘게 안 불려 작은 창으로 오래 기다렸다(2026-12-14 사용자)
+#[cfg(desktop)]
+const BOOT_SHOW: std::time::Duration = std::time::Duration::from_millis(1500);
+/// 페이지가 끝내 안 떠도(다 뜸이 안 옴) setup 끝에서 이만큼 지나면 기본 크기로 키운다(대비 규칙). 페이지는 보통 setup 뒤 0.5초 안에 뜬다
 #[cfg(desktop)]
 const BOOT_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
+#[cfg(desktop)]
+const _: () = assert!(BOOT_SHOW.as_millis() + 2000 <= BOOT_GRACE.as_millis(), "대비 규칙이 보통 실행의 키우기를 앞지른다");
 /// 부팅이 끝난 메인 창의 기본 크기(그 화면 작업 영역의 90% 까지). 처음엔 1366×768 이었는데 커지고 나면 크게 느껴져 한 단계 줄였다
 #[cfg(desktop)]
 const BOOT_SIZE: (f64, f64) = (1000.0, 650.0);
-/// 다른 쪽이 창을 키우는 동안 기다려 주는 시간(키우기 0.6초 + 메인 스레드가 밀릴 때의 여유)
-#[cfg(desktop)]
-const BOOT_JOIN: std::time::Duration = std::time::Duration::from_secs(5);
-/// 창 키우기를 누가 맡았다. 화면(window_boot_done)과 대비 규칙(BOOT_GRACE) 중 먼저 온 쪽만 키운다
+/// 창 키우기를 누가 맡았다. 페이지가 뜬 뒤(BOOT_SHOW)와 대비 규칙(BOOT_GRACE) 중 먼저 온 쪽만 키운다
 #[cfg(desktop)]
 static BOOT_CLAIMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// 창을 다 키우고 최소 크기를 걸었다(못 키웠어도 건다)
@@ -168,22 +170,18 @@ fn boot_log(msg: &str) {
 }
 
 /// 부팅 창을 기본 크기로 키우고 최소 크기를 건 뒤 화면에 알린다("boot-grown"). 다 끝나야 돌아온다.
-/// 화면과 대비 규칙이 겹쳐도 먼저 온 쪽만 키우고, 늦은 쪽은 그게 끝나기를 기다렸다 돌아온다 — 두 번 키우거나
-/// 사용자가 바꾼 크기를 되돌리지 않게. 메인 스레드 밖에서 부른다(메인 스레드의 답을 기다린다).
+/// 페이지가 뜬 뒤와 대비 규칙이 겹쳐도 먼저 온 쪽만 키운다 — 두 번 키우거나 사용자가 바꾼 크기를 되돌리지 않게.
+/// 메인 스레드 밖에서 부른다(메인 스레드의 답을 기다린다).
 #[cfg(desktop)]
-fn boot_finish(window: &tauri::WebviewWindow, who: &str) -> Result<(), AppError> {
-    use std::sync::atomic::Ordering::SeqCst;
+fn boot_finish(window: &tauri::WebviewWindow, who: &'static str) -> Result<(), AppError> {
     use tauri::Emitter;
     if !claim(&BOOT_CLAIMED) {
-        boot_log(&format!("{who}: 다른 쪽이 이미 맡았다 — 끝나기를 기다린다"));
-        let until = std::time::Instant::now() + BOOT_JOIN;
-        while !BOOT_SETTLED.load(SeqCst) && std::time::Instant::now() < until {
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-        boot_log(&format!("{who}: 기다림 끝(다 커짐: {})", BOOT_SETTLED.load(SeqCst)));
+        boot_log(&format!("{who}: 다른 쪽이 이미 키웠다"));
         return Ok(());
     }
     boot_log(&format!("{who}: 창 키우기 시작"));
+    #[cfg(target_os = "macos")]
+    log_occlusion(window, who);
     #[cfg(target_os = "macos")]
     let grown = grow_boot_window(window, BOOT_SIZE.0, BOOT_SIZE.1);
     #[cfg(not(target_os = "macos"))]
@@ -200,6 +198,49 @@ fn boot_finish(window: &tauri::WebviewWindow, who: &str) -> Result<(), AppError>
     let _ = window.emit("boot-grown", ());
     boot_log(&format!("{who}: 창 키우기 끝"));
     grown
+}
+
+/// delay 뒤 다른 스레드에서 부팅 창을 키운다(boot_finish — 이미 누가 키웠으면 안 한다)
+#[cfg(desktop)]
+fn grow_after(win: tauri::WebviewWindow, delay: std::time::Duration, who: &'static str) {
+    std::thread::spawn(move || {
+        std::thread::sleep(delay);
+        let _ = boot_finish(&win, who);
+    });
+}
+
+/// 메인 창 페이지가 다 떴을 때만 키우기를 잡는다(빠른 질문 창·불러오기 시작은 아니다)
+#[cfg(desktop)]
+fn grows_on_page(label: &str, event: tauri::webview::PageLoadEvent) -> bool {
+    label == "main" && event == tauri::webview::PageLoadEvent::Finished
+}
+
+/// 웹뷰 페이지 불러오기. 메인 창 페이지가 다 뜨면 로그에 남기고 BOOT_SHOW 뒤 창을 키운다.
+/// 화면의 타이머·호출은 안 기다린다(창이 가려져 타이머가 늦게 불려도 제때 커진다)
+#[cfg(desktop)]
+fn boot_page_load(webview: &tauri::Webview, page: &tauri::webview::PageLoadPayload<'_>) {
+    if !grows_on_page(webview.label(), page.event()) {
+        return;
+    }
+    boot_log("페이지 다 뜸");
+    let Some(win) = webview.app_handle().get_webview_window("main") else { return };
+    #[cfg(target_os = "macos")]
+    log_occlusion(&win, "페이지 다 뜸");
+    grow_after(win, BOOT_SHOW, "페이지 뜬 뒤");
+}
+
+/// 창이 보이는지(다른 창에 다 가려지지 않았는지 — NSWindow.occlusionState)를 부팅 로그에 남긴다. 가려진 창은 macOS 가
+/// 웹뷰 타이머를 늦출 수 있다 — 다음에 늦게 커지면 이것으로 가린다. 메인 스레드에 맡기고 기다리지 않는다
+#[cfg(target_os = "macos")]
+fn log_occlusion(win: &tauri::WebviewWindow, when: &'static str) {
+    let Ok(ns) = win.ns_window() else { return };
+    let ns = ns as usize;
+    let _ = win.run_on_main_thread(move || {
+        use objc2::msg_send;
+        // NSWindowOcclusionStateVisible = 1 << 1
+        let state: usize = unsafe { msg_send![ns as *mut objc2::runtime::AnyObject, occlusionState] };
+        boot_log(&format!("{when}: 창 {}", if state & 2 != 0 { "보임" } else { "가려짐" }));
+    });
 }
 
 /// 화면이 잰 메인 창 최소 높이(f64 비트): 위쪽 칸(대화 목록·방·채팅·오른쪽 패널)이 안 잘리는 높이 + 제목 막대 + 거실.
@@ -954,7 +995,7 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     keep_size_across_screens();
     // 창 크기·위치를 기억하던 window-state 플러그인은 뺐다. 메인 창은 부팅 화면 크기로
-    // 작게 떴다가 window_boot_done 에서 본 크기로 커지고, 빠른 질문 창은 늘 가운데다.
+    // 작게 떴다가 페이지가 뜬 뒤 본 크기로 커지고(boot_page_load), 빠른 질문 창은 늘 가운데다.
     // 지난 크기(어쩌다 줄여 둔 889×593)를 되살리면 켤 때마다 작게 떴다.
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
@@ -964,7 +1005,10 @@ pub fn run() {
         .plugin(exp_view::nav_guard());
     // 자동 업데이트와, 보관함에서 파일을 끌어내 다른 앱에 놓기(macOS 드래그 세션)는 데스크탑만.
     #[cfg(desktop)]
-    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build()).plugin(tauri_plugin_drag::init());
+    let builder = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_drag::init())
+        .on_page_load(boot_page_load);
     // 폰: iOS 가 웹 프로세스(WebContent)를 메모리 때문에 끝내면 웹뷰가 흰 채로 남는다. 다시 불러온다 — 대화·네코 상태는 DB 에
     // 있어 이어진다. tauri 의 기본 처리도 다시 불러오지만 창 표를 빌리지 못하면(try_borrow) 조용히 건너뛰어 직접 건다
     #[cfg(target_os = "ios")]
@@ -1105,15 +1149,9 @@ pub fn run() {
                 if let Some(win) = app.get_webview_window("main") {
                     place::center(&win, place::Screen::Cursor, false);
                     let _ = win.show();
-                    // 부팅 화면이 끝나면 화면이 창을 키운다(window_boot_done). 그 호출이 끝내 안 오면 여기서 대신
-                    // 기본 크기로 키운다 — 안 그러면 창이 부팅 크기로 남는다. 호출이 늦게 와도 다시 키우지 않는다(boot_finish)
-                    std::thread::spawn(move || {
-                        std::thread::sleep(BOOT_GRACE);
-                        if !BOOT_CLAIMED.load(std::sync::atomic::Ordering::SeqCst) {
-                            log::warn!("부팅 화면이 {}초 안에 창을 안 키워 대신 키운다", BOOT_GRACE.as_secs());
-                            let _ = boot_finish(&win, "대비 규칙");
-                        }
-                    });
+                    // 페이지가 다 뜨면 창을 키운다(boot_page_load). 끝내 안 뜨면 여기서 대신 기본 크기로 키운다 —
+                    // 안 그러면 창이 부팅 크기로 남는다. 이미 키웠으면 다시 키우지 않는다(boot_finish)
+                    grow_after(win, BOOT_GRACE, "대비 규칙(페이지가 늦다)");
                 }
                 if let Err(e) = app
                     .global_shortcut()
@@ -1274,7 +1312,7 @@ pub fn run() {
             commands::web::news_site_get,
             commands::web::news_site_set,
             #[cfg(desktop)]
-            commands::window::window_boot_done,
+            commands::window::boot_grown,
             #[cfg(desktop)]
             commands::window::boot_step,
             #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -1631,7 +1669,7 @@ mod window_min_tests {
         assert!(d.objectForKey(key).is_some() && !d.boolForKey(key));
     }
 
-    /// 화면(window_boot_done)과 대비 규칙이 겹쳐도 부팅 창은 한 번만 키운다
+    /// 페이지가 뜬 뒤와 대비 규칙이 겹쳐도(다시 불러와 다 뜸이 또 와도) 부팅 창은 한 번만 키운다
     #[test]
     fn only_the_first_caller_grows_the_boot_window() {
         let flag = std::sync::atomic::AtomicBool::new(false);
@@ -1641,5 +1679,14 @@ mod window_min_tests {
         });
         assert_eq!(won, 1);
         assert!(!super::claim(&flag));
+    }
+
+    /// 창 키우기는 메인 창 페이지가 다 뜬 때만 잡는다 — 불러오기 시작이나 빠른 질문 창이 뜬 때가 아니다
+    #[test]
+    fn the_boot_window_grows_after_the_main_page_finishes() {
+        use tauri::webview::PageLoadEvent::{Finished, Started};
+        assert!(super::grows_on_page("main", Finished));
+        assert!(!super::grows_on_page("main", Started));
+        assert!(!super::grows_on_page("quick", Finished));
     }
 }

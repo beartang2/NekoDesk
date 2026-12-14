@@ -24,26 +24,24 @@ import { listen } from "@tauri-apps/api/event";
 import { bootStep, waitBootGrown } from "../lib/bootSplash";
 
 /**
- * 켤 때 잠깐 보이는 부팅 화면. 창은 작게 뜨고(tauri.conf), 네코가 졸다가 기지개를 켠 뒤
- * window_boot_done 이 창을 기본 크기로 부드럽게 키운다. 창이 다 커진 뒤에만 걷힌다(lib/bootSplash).
+ * 켤 때 잠깐 보이는 부팅 화면. 창은 작게 뜨고(tauri.conf), 네코가 졸다가 기지개를 켠다. 맥은 페이지가 다 뜨면 Rust 가
+ * 창을 기본 크기로 부드럽게 키우고, 창이 다 커진 뒤에만 걷힌다(lib/bootSplash) — 그때까지 네코는 깨어 있는 채 움직인다.
+ * 폰은 키울 창이 없어 기지개(BOOT_MS) 뒤 걷힌다.
  */
 const BOOT_MS = 1400;
 
 export function BootSplash() {
   const nekoName = useSettingsStore(nekoNameOf);
-  const [animDone, setAnimDone] = useState(false);
   const [phase, setPhase] = useState<"booting" | "leaving" | "gone">("booting");
 
   useEffect(() => {
-    if (!animDone) return;
-    bootStep("애니메이션 끝");
+    if (IS_PHONE) return;
     void waitBootGrown({
-      fontsReady: document.fonts.ready,
-      grow: () => invoke("window_boot_done"),
       onGrown: (cb) => listen("boot-grown", cb),
+      grown: () => invoke<boolean>("boot_grown"),
       step: bootStep,
     }).then(() => setPhase("leaving"));
-  }, [animDone]);
+  }, []);
 
   if (phase === "gone") return null;
   return (
@@ -54,7 +52,7 @@ export function BootSplash() {
       // 안쪽 로더의 transition 도 여기로 올라온다. 자기 것만 듣는다.
       onTransitionEnd={(e) => { if (e.target === e.currentTarget) setPhase("gone"); }}
     >
-      <NekoBootCat size={170} durationMs={BOOT_MS} onDone={() => setAnimDone(true)} />
+      <NekoBootCat size={170} durationMs={BOOT_MS} onDone={IS_PHONE ? () => setPhase("leaving") : undefined} />
       <LatticeLoader label={`${nekoName} 깨우는 중`} status="working" showTimer={false} />
     </div>
   );

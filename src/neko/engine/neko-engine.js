@@ -236,6 +236,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     ang: new Spring(0), swing: new Spring(0), shakeRot: 0, rot: 0,
     squash: new Spring(1), stretch: new Spring(1), crouch: new Spring(0), loaf: new Spring(0), sit: new Spring(0), lie: new Spring(0),
     head: new Spring2(), headTilt: new Spring(0), headRot: 0, headAy: 0,
+    // 머리 쓰다듬기: headPress = 눌림(+ 납작, - 되돌아 길쭉), petLean = 손에 기대는 남은 시간, petAt = 마지막 쓰다듬은 자리
+    headPress: new Spring(0), petLean: 0, petAt: null,
     ears: [new Spring(0), new Spring(0)], whisk: new Spring(0),
     pupil: new Spring2(), pupilSize: new Spring(1), lid: new Spring(0), smile: new Spring(0), blinkFast: 0,
     mode: "idle", modeT: 0, gait: 0, target: null, speed: 0,
@@ -284,7 +286,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     return [cat.x + rx, cat.y + ry];
   }
   function H2W(lx, ly) {
-    const [rx, ry] = rotv(lx * cat.turn.x * S, ly * S, cat.headRot);
+    const p = cat.headPress.x; // 눌린 만큼 납작하고 넓게(되돌 땐 반대로)
+    const [rx, ry] = rotv(lx * cat.turn.x * S * (1 + 0.5 * p), ly * S * (1 - p), cat.headRot);
     return [cat.head.x + rx, cat.head.y + ry];
   }
   const hipWorld = (L) => L2W(L.hip[0], L.hip[1]);
@@ -634,6 +637,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     feelStep(dt);
     dreamStep(dt);
     c.nyangT = Math.max(0, c.nyangT - dt); c.petT = Math.max(0, (c.petT || 0) - dt); c.petSulk = Math.max(0, (c.petSulk || 0) - dt);
+    c.petLean = Math.max(0, c.petLean - dt);
     c.annoy = Math.max(0, c.annoy - dt * 0.12); // 짜증은 천천히 풀린다
     if (c.tailEp && (c.tailEp.t += dt) >= c.tailEp.dur) c.tailEp = null;
     // 체형은 고르면 천천히 바뀐다
@@ -940,6 +944,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const a = P.head(anc), dx = a[0] - anc[0], dy = a[1] - anc[1], d = Math.hypot(dx, dy), lim = HEAD_REACH * S;
       anc = d > lim ? [anc[0] + (dx / d) * lim, anc[1] + (dy / d) * lim] : a;
     }
+    // 머리 쓰다듬기: 눌렸다가 말랑함만큼 출렁이며 돌아오고, 기분 좋으면 손 쪽으로 고개를 기울여 기댄다(손을 따라간다)
+    const sf = c.soft ** 0.7;
+    c.headPress.step(0, lerp(900, 260, sf), lerp(40, 9, sf), dt); c.headPress.x = clamp(c.headPress.x, -0.15, 0.2);
+    const leanOn = leaning(), lean = leanOn ? leanSide() : 0; // 손 쪽으로 조금 옮기고 손에 밀어 올린다
+    anc = [anc[0] + lean * 3 * S, anc[1] + c.headPress.x * 18 * S - (leanOn ? 1.5 * S : 0)];
     const vy0 = c.head.vy;
     follow(c.head, anc[0], anc[1], c.headAnc[0], c.headAnc[1], m === "grabbed" ? 760 : 560, m === "grabbed" ? 42 : 30, dt);
     // 목은 늘어나지 않는다: 머리는 제자리에서 조금만(잡혔을 땐 3, 평소 6) 늦게 따라온다.
@@ -959,6 +968,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (P && P.tt != null) tt = P.tt * c.face;
     tt += (addOf("tt") + (feelShows() ? feel.tilt : 0)) * c.face; // 기분: 외롭거나 소심하면 고개를 숙이고, 들뜨면 든다
     if (c.petSulk > 0) tt -= 0.12 * c.face; // 짜증: 코를 살짝 들고 고개를 돌린다
+    tt += 0.2 * lean; // 정수리를 손 쪽으로(화면 기준 회전)
     if (m === "grabbed") tt = -0.2 * c.face + 0.05 * Math.sin(time * 1.4);
     else if (m === "crouch") tt = 0.06 * c.face;
     else if (m === "shake") tt = 0.16 * Math.sin(c.modeT * TAU * 8.5 + 0.7) * Math.max(0, 1 - c.modeT / 0.65);
@@ -6142,10 +6152,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
 
   /* ---------- 입력 ---------- */
+  /** 머리 원(누르기·쓰다듬기가 머리인지). k 배로 넓혀 볼 수 있다 */
+  function onHead(px, py, k = 1) { return Math.hypot(px - cat.head.x, py - cat.head.y) < 38 * S * k; }
   function hitCat(px, py) {
     if (AWAY) return false; // 산책 중: 팻말은 누를 게 아니다(클릭은 뒤로 지나간다)
     const c = cat;
-    if (Math.hypot(px - c.head.x, py - c.head.y) < 38 * S) return true;
+    if (onHead(px, py)) return true;
     const [lx0, ly0] = rotv(px - c.x, py - c.y, -c.rot);
     const lx = (lx0 / S) * c.face, ly = ly0 / S;
     return (lx / 50) ** 2 + (ly / 34) ** 2 < 1;
@@ -6290,7 +6302,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       return;
     }
     if (!press || e.pointerId !== press.id) return;
-    if (press.grabbing) { press.el.classList.remove("dragging"); release(); emit("drop"); } else tap();
+    if (press.grabbing) { press.el.classList.remove("dragging"); release(); emit("drop"); } else tap(press.x, press.y);
     press = null; emit("hold", false);
   }
   // 우클릭(또는 터치로 꾹 누르기): 놓아 둔 물건이면 바로 치우지 않고, 호스트가 그 오른쪽 위에 '정리' 버튼을 띄우게
@@ -6317,10 +6329,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   canvas.addEventListener("pointerleave", () => { if (!press) canvas.classList.remove("can-grab"); });
   // 탭 = 쓰다듬기(웃는 눈·하트·꼬리 물음표), 0.32초 안에 두 번 = '냥' 점프
   let lastTap = 0;
-  function tap() {
+  function tap(x, y) {
     const now = performance.now();
     if (now - lastTap < 320) { lastTap = 0; nyang(); emit("nyang"); return; }
-    lastTap = now; emit(petReact() ? "pet" : "annoyed");
+    lastTap = now; emit(petReact({ x, y }) ? "pet" : "annoyed");
   }
   /**
    * 쓰다듬기 반응. 기분 좋으면 잠깐 웃고(웃는 눈·볼터치), 하트 도형이 떠오르고, 꼬리 물음표 → true.
@@ -6339,6 +6351,34 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     }
   }
   /**
+   * 쓰다듬은 자리부터 출렁: 그 자리에 가까운 외곽 점일수록 크게 안쪽으로 눌리고 멀수록 작게(거리 감쇠), 문지른 결(dx, dy)이 있으면
+   * 그쪽으로 살짝 쓸린다. boing 과 달리 몸 전체(squash)는 안 튄다
+   */
+  function boingAt(x, y, dx = 0, dy = 0, str = 1) {
+    const c = cat, sf = c.soft ** 0.7, amp = str * lerp(0.45, 1.6, sf) * (reduced.matches ? 0.4 : 1);
+    const [cx, cy] = L2W(0, 0), d = Math.hypot(dx, dy) || 1, sig = 16 * S;
+    for (const j of c.jig) {
+      const f = Math.exp(-((j.gx - x) ** 2 + (j.gy - y) ** 2) / (2 * sig * sig));
+      const nx = cx - j.gx, ny = cy - j.gy, n = Math.hypot(nx, ny) || 1;
+      j.vx += ((nx / n) * 170 + (dx / d) * 70) * S * amp * f;
+      j.vy += ((ny / n) * 170 + (dy / d) * 70) * S * amp * f;
+    }
+  }
+  /** 머리를 콕 누른다: 머리가 납작하게 눌렸다가 말랑함만큼 출렁이며 돌아온다(headPress, updateHead) */
+  function pressHead(str = 1) {
+    cat.headPress.v += 3.2 * str * lerp(0.6, 1.4, cat.soft ** 0.7) * (reduced.matches ? 0.4 : 1);
+  }
+  /** 쓰다듬는 손: 마지막 쓰다듬은 자리. 그 뒤로 커서가 움직였으면 커서(문지르는 동안 손을 따라간다) */
+  function petHand() { const a = cat.petAt; return a && mouse.seen && mouse.t > a.t ? mouse : a; }
+  /** 머리를 쓰다듬어 손에 기대는 중인지. 짜증·삐짐·잡힘엔 안 기댄다. 손이 머리에서 멀어지면 바로 그만 */
+  function leaning() {
+    const c = cat, h = petHand();
+    if (c.petLean > 0 && h && !onHead(h.x, h.y, 1.6)) c.petLean = 0;
+    return c.petLean > 0 && !!h && !(c.petSulk > 0) && !c.sulky && c.mode !== "grabbed";
+  }
+  /** 손이 머리 어느 쪽에 있나(-1 왼쪽 … 1 오른쪽, 화면 기준) */
+  function leanSide() { return clamp((petHand().x - cat.head.x) / (28 * S), -1, 1); }
+  /**
    * 토라짐(react "sulk": 마당에서 못 받는 걸 놓음 — 디스크·2GB 넘는 폴더, 세션 오류·실패). 꼬리 탁탁에 너무 만졌을 때와 같은 얼굴
    * (코를 들고 시선을 돌리고 귀를 젖히고 반쯤 감은 눈)을 잠깐. 커서가 코앞이면(놓은 걸 안 받음) 그 반대쪽으로 고개째 돌아선다 —
    * 꼬리·귀만으로는 거절인지 안 보였다(사용자). 커서가 멀면(채팅 중 도구 오류) 돌아서지 않고, 하던 활동·누워 자기도 그대로
@@ -6351,10 +6391,19 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const away = Math.sign(c.x - mouse.x) || -c.face;
     if (near && !c.act && !fileAt && (c.mode === "idle" || c.mode === "sit" || c.mode === "loaf") && away !== c.face) { c.face = away; c.sulkAway = away; }
   }
-  function petReact() {
+  /**
+   * at: 쓰다듬은 자리(무대 좌표, 문지르기면 그 결 dx·dy). 머리면 머리가 눌리고 몸은 살짝만, 기분 좋으면 손에 기댄다.
+   * 몸이면 그 자리부터 출렁인다. 자리를 모르면 예전처럼 몸 전체가 출렁인다
+   */
+  function petReact(at) {
     const c = cat;
     c.annoy += 0.12;
-    boing(0.45);
+    const head = !!at && onHead(at.x, at.y);
+    if (!at) boing(0.45);
+    else if (head) { pressHead(0.45); boing(0.1); }
+    else boingAt(at.x, at.y, at.dx, at.dy, 0.45);
+    if (at) c.petAt = { x: at.x, y: at.y, t: time };
+    c.petLean = 0;
     // 삐진 동안(setSulk)은 처음부터 짜증 얼굴로 고개만 돌린다. 몇 번 받았는지는 감독이 센다(sulkPet)
     if (c.annoy >= PET_SULK_AT || c.petSulk > 0 || c.sulky) {
       if (c.sulky) emit("sulkPet");
@@ -6372,6 +6421,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     }
     c.sulkPets = 0;
     c.petT = 1.4;
+    if (head) c.petLean = 0.8; // 문지르는 동안(0.32초마다) 이어진다. 손을 떼면 이만큼 뒤 돌아온다
     if (!c.tailEp || c.tailEp.key === "question") startTailEp("question", 1.4);
     const n = 2 + Math.floor(Math.random() * 2);
     for (let i = 0; i < n; i++) effects.push({ kind: "heart", x: c.head.x + c.face * rand(-6, 22) * S, y: c.head.y - rand(26, 40) * S, vx: rand(-10, 10) * S, vy: rand(-34, -22) * S, t: 0, life: rand(0.9, 1.3), r: rand(3.2, 4.4), col: Math.random() < 0.5 ? "#f2a7b8" : "#ef8fa6" });
@@ -6532,9 +6582,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     setChase(on) { chaseOn = !!on; },
     get side() { return cat.side ? cat.side.key : null; },
     tail: (sign, sec) => startTailEp(sign, sec),
-    react(kind) {
+    react(kind, at) {
       if (fileAt && kind === "pet") return false; // 끄는 동안엔 쓰다듬기가 켜지지 않는다(§7)
-      if (kind === "pet") return petReact();
+      if (kind === "pet") return petReact(at && Number.isFinite(at.x) && Number.isFinite(at.y) ? at : undefined);
       else if (kind === "nyang") nyang();
       else if (kind === "startle") startTailEp("puff", 1.4);
       else if (kind === "greet") startTailEp("up", 2.6);

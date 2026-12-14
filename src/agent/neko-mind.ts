@@ -321,9 +321,10 @@ export interface Thought { pick: string; why: string; note?: { kind: "wonder" | 
 
 /**
  * 생각하기 한 번. ask = 이번에 고를 것(한 줄), material = 재료 덩이들. 도구 없이 neko_think 로 답하게 한다.
- * 20초 안에 답이 없거나 툴을 안 부르거나 고른 게 비면 null(지금 동작으로)
+ * 20초 안에 답이 없거나 툴을 안 부르거나 고른 게 비면 null(지금 동작으로). image = 같이 볼 그림 한 장(data URL — 그림을 못 받는
+ * 서버엔 llm-client 가 빼고 보낸다)
  */
-export async function think(ask: string, material: string[], signal?: AbortSignal, ms = THINK_MS, extra?: Record<string, unknown>): Promise<Thought | null> {
+export async function think(ask: string, material: string[], signal?: AbortSignal, ms = THINK_MS, extra?: Record<string, unknown>, image?: string): Promise<Thought | null> {
   if (isClaudeActive() && budgetBlockReason()) return null; // 예산이 막혔으면 생각하지 않는다(지금 동작으로)
   const ctrl = new AbortController();
   const stop = () => ctrl.abort();
@@ -331,10 +332,11 @@ export async function think(ask: string, material: string[], signal?: AbortSigna
   signal?.addEventListener("abort", stop, { once: true });
   try {
     const name = nekoNameOf(useSettingsStore.getState()), me = nekoPersona();
+    const text = [...material, `## 고를 것\n${ask}`].join("\n\n");
     const turn = await fetchCompletionMessage(
       [
         { role: "system", content: [`너는 고양이 ${name}. neko_think 툴로 답해.`, me && `네 성격과 말투:\n${me}`].filter(Boolean).join("\n\n") },
-        { role: "user", content: [...material, `## 고를 것\n${ask}`].join("\n\n") },
+        { role: "user", content: image ? [{ type: "image_url", image_url: { url: image } }, { type: "text", text }] : text },
       ],
       { tools: [extra ? withExtra(extra) : THINK_TOOL] },
       undefined,

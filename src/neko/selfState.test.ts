@@ -35,6 +35,15 @@ describe("최근 행동 기록", () => {
     expect(await recentDoings(min(71))).toBe("- 14:00–14:10 캣휠 달리는 중\n- 14:10–15:10 자는 중\n- 15:10– 식빵 굽는 중(지금)");
   });
 
+  it("방금까지 하던 일: 이어진 상태만 — 막 바뀐 몇 초짜리 걷기·한순간의 일이 아니라 그 앞에 하던 것", async () => {
+    const { noteLabel, noteMoment, lastDoing } = await fresh();
+    noteLabel("창밖 새 구경", min(0));
+    expect(lastDoing(min(5))).toBe("창밖 새 구경");
+    noteMoment("직접 고름: 마당으로 가기", min(5));
+    noteLabel("걷는 중", min(5));
+    expect(lastDoing(min(5) + 3000)).toBe("창밖 새 구경");
+  });
+
   it("산책 기록과 꿈 노트를 시각 순으로 이어 붙이고, 6시간 넘은 것은 뺀다", async () => {
     const { recentDoings } = await fresh();
     h.settings.set("neko_walk", JSON.stringify({ home: null, onMap: false, places: [], path: [[0, 0, min(-60)], [0, 0, min(-30)]], done: true }));

@@ -92,6 +92,8 @@ export type NekoGiftPlay = "roll" | "bat" | "sniff" | "sit_on" | "carry"
 export type NekoTailSign =
   | "level" | "up" | "question" | "quiver" | "sway" | "down" | "puff" | "angry" | "thump";
 export type NekoReaction = "pet" | "nyang" | "startle" | "greet" | "cheer" | "proud" | "sulk" | "down";
+/** 쓰다듬은 자리(무대 좌표). 문지르기면 그때 움직인 결(dx·dy)도 */
+export interface NekoTouch { x: number; y: number; dx?: number; dy?: number }
 
 export interface NekoEvents {
   /** 탭으로 쓰다듬었고 고양이가 좋아함 */
@@ -203,8 +205,11 @@ export interface NekoController {
   readonly side: NekoActivity | null;
   /** 꼬리 언어를 잠깐(초) */
   tail(sign: NekoTailSign, sec?: number): void;
-  /** "pet" 은 기분 좋게 받으면 true, 너무 만져 짜증 났으면 false(웃지 않고 피함). 나머지는 true */
-  react(kind: NekoReaction): boolean;
+  /**
+   * "pet" 은 기분 좋게 받으면 true, 너무 만져 짜증 났으면 false(웃지 않고 피함). 나머지는 true.
+   * at: 쓰다듬은 자리(무대 좌표 — hit 과 같다). 머리면 머리가 눌리고 손에 기대고, 몸이면 그 자리부터 출렁인다. 없으면 몸 전체
+   */
+  react(kind: NekoReaction, at?: NekoTouch): boolean;
   /** energy: 숨은 게이지 기운(0–100). 30 아래면 선물 놀이가 움직이는 놀이 대신 곁에서 냄새 맡기·기대기 */
   setNeeds(n: { hunger?: number; play?: number; energy?: number }): void;
   /** 삐짐: 그동안 쓰다듬기는 짜증 얼굴로 고개만 돌리고(react "pet" 은 false) sulkPet 을 알린다 */

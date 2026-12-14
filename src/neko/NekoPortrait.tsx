@@ -170,10 +170,10 @@ export function NekoPortrait({ size, className }: { size: number; className?: st
 }
 
 /**
- * 부팅 화면의 네코: 졸다가 기지개를 켠다. durationMs 가 지나면 onDone 을 한 번 부른다.
- * 엔진을 못 띄우면(예외) 바로 onDone — 부팅이 고양이 때문에 멈추면 안 된다.
+ * 부팅 화면의 네코: 졸다가 기지개를 켜고, 그 뒤엔 깨어 앉은 채(꼬리·눈 깜빡임) 부팅 화면이 걷힐 때까지 움직인다.
+ * onDone 을 주면 durationMs 뒤 한 번 부른다(폰). 엔진을 못 띄우면(예외) 바로 onDone — 부팅이 고양이 때문에 멈추면 안 된다.
  */
-export function NekoBootCat({ size, durationMs, onDone }: { size: number; durationMs: number; onDone: () => void }) {
+export function NekoBootCat({ size, durationMs, onDone }: { size: number; durationMs: number; onDone?: () => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const done = useRef(onDone);
   done.current = onDone;
@@ -186,11 +186,11 @@ export function NekoBootCat({ size, durationMs, onDone }: { size: number; durati
       neko.setPose("sit");
       neko.setMood("sleepy");
     } catch {
-      done.current();
+      done.current?.();
       return;
     }
     const wake = setTimeout(() => { neko?.setMood("idle"); neko?.act("stretch"); }, 250);
-    const end = setTimeout(() => done.current(), durationMs);
+    const end = setTimeout(() => done.current?.(), durationMs);
     return () => {
       clearTimeout(wake);
       clearTimeout(end);

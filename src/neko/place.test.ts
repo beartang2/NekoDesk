@@ -5,7 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * 네코 자리 맞추기(사용자 결정 2026-12-11): 방·거실은 나중에 옮긴 쪽을 따르고, 맥이 마당이면 폰엔 네코 대신 메모 — 누르면 부른다.
  * 두 기기는 같은 설정 저장소(h.kv)를 번갈아 쓰는 것으로 흉내 낸다(실어 나르기·암호문은 Rust sync 시험).
  */
-const h = vi.hoisted(() => ({ phone: false, device: "mac", kv: new Map<string, string>(), writes: [] as string[] }));
+const h = vi.hoisted(() => ({
+  phone: false, device: "mac", kv: new Map<string, string>(), writes: [] as string[],
+  /** 네코가 쓰는 메모(모델 한 번 부르기 — 여기선 목). 기본은 실패(null) */
+  note: (async () => null) as () => Promise<unknown>, noteCalls: 0,
+}));
+vi.mock("../agent/yard-note", () => ({ writeYardNote: () => { h.noteCalls++; return h.note(); } }));
 vi.mock("../api/tauri", () => ({
   settingsApi: {
     get: async (k: string) => h.kv.get(k) ?? null,
@@ -15,7 +20,7 @@ vi.mock("../api/tauri", () => ({
 }));
 vi.mock("../lib/platform", async (orig) => ({ ...(await orig<object>()), get IS_PHONE() { return h.phone; } }));
 
-import { callBack, parsePlace, PLACE_T, resetPlace, watchPlace, type SharedPlace } from "./place";
+import { callBack, NOTE_MAX, parseNote, parsePlace, PLACE_T, resetPlace, useYardNote, watchPlace, type SharedPlace } from "./place";
 import { normalizeStage, useNekoStore, type NekoPlacement } from "./nekoStore";
 import { setActController } from "./nekoAct";
 import { ERRAND_T } from "./nekoErrand";
@@ -46,7 +51,7 @@ async function open(device: "mac" | "phone", at: NekoPlacement, o: { saved?: boo
 /** 다른 기기가 적은 값(동기화로 받음) */
 const fromOther = (v: Partial<SharedPlace>) => h.kv.set("neko_place", JSON.stringify({ at: Date.now(), device: h.device === "mac" ? "phone" : "mac", ...v }));
 
-beforeEach(() => { h.kv.clear(); h.writes = []; setActController(null); });
+beforeEach(() => { h.kv.clear(); h.writes = []; h.note = async () => null; h.noteCalls = 0; setActController(null); });
 // 걸어 들어오기(callBack 0.4초 뒤 enterFrom)가 다음 시험의 엔진에 닿지 않게 기다린다
 afterEach(async () => { stop(); stop = () => {}; await new Promise((r) => setTimeout(r, 420)); PLACE_T.retry = 3000; });
 
@@ -226,6 +231,96 @@ describe("처음(업데이트 뒤)", () => {
     expect(inYard()).toBe(true);
     callBack(); // 마당 가기 전 자리를 모르면 메모가 있던 자리로
     expect([inYard(), place()]).toEqual([false, "sidebar"]);
+  });
+
+  it("메모: 맥이 마당으로 정하면 네코가 쓴 글·종이가 그 나들이(같은 at·device)에 붙어 저장되고 폰에 보인다. 폰은 모델을 안 부른다", async () => {
+    await open("mac", "sidebar");
+    h.note = async () => ({ text: "금방 올게", paper: "lined" });
+    useNekoStore.getState().setPlacement("screen");
+    const first = stored();
+    expect(first.note).toBeUndefined(); // 자리는 먼저 적힌다
+    await flush(); await flush();
+    expect(h.noteCalls).toBe(1);
+    expect(stored()).toEqual({ ...first, note: { text: "금방 올게", paper: "lined" } });
+    await open("phone", "dock");
+    expect(inYard()).toBe(true);
+    expect(useYardNote.getState().note).toEqual({ text: "금방 올게", paper: "lined" });
+    expect(h.noteCalls).toBe(1);
+    callBack(); // 부르면 메모도 없어진다
+    expect(stored().note).toBeUndefined();
+    expect(useYardNote.getState().note).toBeNull();
+  });
+
+  it("메모: 켜 둔 폰은 자리를 먼저 받고(기본 메모) 뒤에 온 메모로 바뀐다 — 다시 걸어 나가지 않는다", async () => {
+    await open("phone", "dock");
+    const at = Date.now();
+    fromOther({ place: "screen", back: "dock", at });
+    await synced();
+    expect([inYard(), useYardNote.getState().note]).toEqual([true, null]);
+    fromOther({ place: "screen", back: "dock", at, note: { text: "나비 보러 감", paper: "letter" } });
+    await synced();
+    expect([inYard(), place()]).toEqual([true, "dock"]);
+    expect(useYardNote.getState().note).toEqual({ text: "나비 보러 감", paper: "letter" });
+  });
+
+  it("메모: 모델이 실패하거나 답이 없으면 다시 적지 않는다 — 폰은 기본 메모(note 없음)", async () => {
+    await open("mac", "sidebar");
+    h.note = async () => { throw new Error("모델 없음"); };
+    useNekoStore.getState().setPlacement("screen");
+    await flush(); await flush();
+    expect(h.writes).toHaveLength(1);
+    expect(stored().note).toBeUndefined();
+    await open("phone", "dock");
+    expect([inYard(), useYardNote.getState().note]).toEqual([true, null]);
+  });
+
+  it("메모: 늦게 온 메모는 더 새 이동을 안 덮는다 — 그사이 폰이 불렀거나, 맥이 돌아왔다 다시 나갔거나", async () => {
+    await open("mac", "sidebar");
+    let answer = (_: unknown) => {};
+    h.note = () => new Promise((r) => { answer = r; });
+    useNekoStore.getState().setPlacement("screen");
+    await flush();
+    // 폰이 다시 불렀다(받았다)
+    fromOther({ place: "sidebar", back: "sidebar", at: Date.now() + 5 });
+    await synced();
+    expect(place()).toBe("sidebar");
+    const called = h.kv.get("neko_place");
+    answer({ text: "늦은 메모", paper: "postit" });
+    await flush(); await flush();
+    expect(h.kv.get("neko_place")).toBe(called);
+    // 받았지만 아직 따르기 전(DB 에만 더 새 값)이어도 안 덮는다
+    await open("mac", "sidebar");
+    h.note = () => new Promise((r) => { answer = r; });
+    useNekoStore.getState().setPlacement("screen");
+    await flush();
+    fromOther({ place: "dock", back: "dock", at: Date.now() + 5 });
+    const newer = h.kv.get("neko_place");
+    answer({ text: "늦은 메모", paper: "postit" });
+    await flush(); await flush();
+    expect(h.kv.get("neko_place")).toBe(newer);
+    // 방으로 돌아온 뒤 온 메모도 안 붙는다. 방·거실로 옮길 땐 모델을 안 부른다
+    await open("mac", "sidebar");
+    h.noteCalls = 0;
+    h.note = () => new Promise((r) => { answer = r; });
+    useNekoStore.getState().setPlacement("screen");
+    await flush();
+    useNekoStore.getState().setPlacement("dock");
+    answer({ text: "늦은 메모", paper: "postit" });
+    await flush(); await flush();
+    expect(stored()).toMatchObject({ place: "dock" });
+    expect(stored().note).toBeUndefined();
+    expect(h.noteCalls).toBe(1);
+  });
+
+  it("메모 읽기: 첫 줄만, 길면 자르고, 모르는 종이는 포스트잇. 글이 없으면 없는 것. 마당이 아닌 자리의 메모는 버린다", () => {
+    expect(parseNote({ text: "  갔다 올게\n둘째 줄 ", paper: "letter" })).toEqual({ text: "갔다 올게", paper: "letter" });
+    expect(parseNote({ text: "가", paper: "wall" })).toEqual({ text: "가", paper: "postit" });
+    const long = parseNote({ text: "가".repeat(NOTE_MAX + 20), paper: "lined" })!;
+    expect([long.text.length, long.text.endsWith("…")]).toEqual([NOTE_MAX, true]);
+    for (const bad of [null, {}, { text: "   " }, { text: 3 }, "글", { text: "졸음이 와서 나가", paper: "postit" }]) expect(parseNote(bad)).toBeNull();
+    expect(parsePlace('{"place":"screen","at":1,"device":"x","note":{"text":"가","paper":"lined"}}')).toEqual({ place: "screen", at: 1, device: "x", note: { text: "가", paper: "lined" } });
+    expect(parsePlace('{"place":"screen","at":1,"device":"x","note":"글"}')).toEqual({ place: "screen", at: 1, device: "x" });
+    expect(parsePlace('{"place":"dock","at":1,"device":"x","note":{"text":"가","paper":"lined"}}')).toEqual({ place: "dock", at: 1, device: "x" });
   });
 
   it("망가진 값·모르는 자리는 버린다", () => {
