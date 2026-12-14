@@ -57,6 +57,14 @@
   min-height: 0;
   max-height: none;
 }
+/* 완료↔미완료 바꾸기(Swap)의 겉 상자도 남는 자리를 그대로 넘긴다 */
+.panel-card--todo .todo-swap,
+.panel-card--todo .todo-swap > div {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
 
 /* 메모는 맨 아래 패널 폭만큼의 정사각형(바탕 크기 그대로). 자리가 모자라면 할 일이 먼저 줄고, 다음에 포모도로가 접히고
    (RightPanel 이 잰다), 그래도 모자라면 메모·보관함이 두 줄씩 보이는 높이까지 납작해진다(사용자). 넘치는 건 칸 안에서 스크롤 */
@@ -307,6 +315,25 @@
   0%   { opacity: 1; transform: none; max-height: 2em; margin-top: 0; }
   60%  { opacity: 0; transform: translateX(10px); max-height: 2em; margin-top: 0; }
   100% { opacity: 0; transform: translateX(10px); max-height: 0; margin-top: -4px; }
+}
+
+/* 묶음 접기·펴기(FoldRows): 묶음의 줄들이 높이째 접히고 펴진다. 접힌 뒤엔 목록에서 뺀다 */
+.todo-list > .todo-item--fold {
+  overflow: hidden;
+  pointer-events: none;
+  animation: todo-fold var(--dur-sheet) var(--ease-standard) forwards;
+}
+.todo-list > .todo-item--unfold {
+  animation: todo-unfold var(--dur-sheet) var(--ease-standard) backwards;
+}
+
+@keyframes todo-fold {
+  from { max-height: 2em; margin-top: 0; }
+  to   { opacity: 0; max-height: 0; margin-top: -4px; }
+}
+@keyframes todo-unfold {
+  from { opacity: 0; max-height: 0; margin-top: -4px; overflow: hidden; }
+  to   { max-height: 2em; margin-top: 0; overflow: hidden; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -735,6 +762,19 @@
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
   font-weight: 400;
+  max-width: 6ch;
+  overflow: hidden;
+  white-space: nowrap;
+  transition:
+    opacity var(--dur-control) var(--ease-standard),
+    max-width var(--dur-sheet) var(--ease-standard),
+    margin var(--dur-sheet) var(--ease-standard);
+}
+/* 펼친 동안: 자리도 같이 접는다(.pomo-header-right 의 gap 6 을 되돌린다) */
+.pomo-header-time--off {
+  opacity: 0;
+  max-width: 0;
+  margin-right: -6px;
 }
 
 .pomo-session-count {

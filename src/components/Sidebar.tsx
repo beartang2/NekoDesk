@@ -5,6 +5,7 @@ import { IS_PHONE } from "../lib/platform";
 import { useStandby } from "../lib/standby";
 import { invoke } from "@tauri-apps/api/core";
 import { GameSpeechBubble } from "./GameSpeechBubble";
+import { useLeaving } from "./Fold";
 import { Counter } from "./Counter";
 import LatticeLoader from "./LatticeLoader";
 import { NekoBootCat } from "../neko/NekoPortrait";
@@ -99,6 +100,8 @@ export function Sidebar({
   gameSpeech?: string | null;
   gameMode?: import("../hooks/useDrawingGame").DrawingGameState & import("../hooks/useDrawingGame").DrawingGameActions | null;
 }) {
+  // 게임 말풍선: 사라질 땐 잠깐 붙들어 옅어지며 나간다
+  const [shownSpeech, speechLeaving] = useLeaving(gameSpeech);
   const standby = useStandby();
   // 대화 검색에서 고른 곳: 그 대화를 열고 그 메시지로 간다(ChatMessages 가 읽는다 — lib/chatJump). 폰은 대화 목록도 닫는다
   // (보던 대화 안에서 찾았으면 대화가 안 바뀌어 저절로 닫히지 않는다)
@@ -122,7 +125,7 @@ export function Sidebar({
 
       <DrawingPadCard gameMode={gameMode} />
 
-      {gameSpeech && <GameSpeechBubble text={gameSpeech} />}
+      {shownSpeech && <GameSpeechBubble text={shownSpeech} leaving={speechLeaving} />}
 
       <div className="cat-panel">
         {/* 네코 방: 배경(벽·바닥·날씨 창문) 위에 네코 자리. 네코가 다른 자리로 가도 빈 방으로 남는다 */}

@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Dialog } from "radix-ui";
 import { PLACE_NAME } from "./gifts";
 import type { NekoPlacement } from "./nekoStore";
+import { Swap } from "../components/Fold";
 import "../components/Update.css"; // 확인 창과 같은 모양
 
 /** 고를 자리 하나. off = 흐리게, 못 고름(이미 놓인 곳·꽉 찬 곳). note 는 오른쪽 작은 글 */
@@ -32,6 +33,8 @@ export function PlacePicker({ ask, onClose }: { ask: PlaceAsk | null; onClose: (
           <Dialog.Content className="update-dialog place-pick">
             <Dialog.Title className="update-dialog__title">{step ? step.question : ask?.question}</Dialog.Title>
             <Dialog.Description className="update-dialog__sub">{ask?.title}{step && at ? ` · ${PLACE_NAME[at]}` : ""}</Dialog.Description>
+            {/* 자리 목록 ↔ 칸 고르기: 바뀐 내용이 떠오르고 창 높이가 따라 움직인다 */}
+            <Swap id={step && at ? "slot" : "list"} grow>
             {step && at ? step.body(at, onClose) : <div className="place-pick__list">
               {ask?.choices.map((c) => (
                 <button
@@ -46,6 +49,7 @@ export function PlacePicker({ ask, onClose }: { ask: PlaceAsk | null; onClose: (
                 </button>
               ))}
             </div>}
+            </Swap>
             <div className="update-dialog__actions">
               {step && <button type="button" className="update-dialog__btn place-pick__back" onClick={() => setAt(null)}>뒤로</button>}
               <Dialog.Close className="update-dialog__btn">취소</Dialog.Close>

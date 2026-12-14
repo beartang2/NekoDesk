@@ -11,6 +11,9 @@ import {
 } from "../lib/ledger";
 import { IS_PHONE } from "../lib/platform";
 import { openPhonePanel } from "../neko/panel";
+import { motion } from "motion/react";
+import { EASE_FAST } from "./ui";
+import { FOLD_MS, Fold, Swap, useLeaving } from "./Fold";
 import "./Ledger.css";
 
 /**
@@ -91,14 +94,16 @@ function Drop({ note, onYes }: { note?: string; onYes: () => void }) {
   if (!ask) return <button type="button" className="ledger__btn" onClick={() => setAsk(true)}>지우기</button>;
   return (
     <>
-      {note && <span className="ledger__note">{note}</span>}
-      <button type="button" className="ledger__btn ledger__btn--danger" onClick={onYes}>정말 지우기</button>
+      {note && <span className="ledger__note ledger__ask">{note}</span>}
+      <button type="button" className="ledger__btn ledger__btn--danger ledger__ask" onClick={onYes}>정말 지우기</button>
     </>
   );
 }
 
 /** 줄 안에서 고치는 틀: Esc 로 닫고, 명령이 낸 오류 글을 그대로 보인다 */
-function EditForm({ onSave, onClose, children, actions }: { onSave: () => Promise<unknown> | string; onClose: () => void; children: ReactNode; actions: (run: (p: Promise<unknown>) => void) => ReactNode }) {
+/** 닫히는 줄(leaving)은 다시 줄 높이로 접히며 옅어진 뒤 줄로 돌아간다(useLeaving 이 EDIT_OUT_MS 동안 붙든다) */
+const EDIT_OUT_MS = 200;
+function EditForm({ onSave, onClose, children, actions, leaving }: { onSave: () => Promise<unknown> | string; onClose: () => void; children: ReactNode; actions: (run: (p: Promise<unknown>) => void) => ReactNode; leaving?: boolean }) {
   const [err, setErr] = useState("");
   const run = (p: Promise<unknown>) => void p.then(onClose, (e) => setErr(errText(e)));
   const submit = (ev: FormEvent) => {
@@ -109,7 +114,7 @@ function EditForm({ onSave, onClose, children, actions }: { onSave: () => Promis
   };
   const onKey = (k: KeyboardEvent) => { if (k.key === "Escape") { k.preventDefault(); onClose(); } };
   return (
-    <form className="ledger__edit" onSubmit={submit} onKeyDown={onKey}>
+    <form className={`ledger__edit${leaving ? " ledger__edit--out" : ""}`} onSubmit={submit} onKeyDown={onKey}>
       <div className="ledger__fields">{children}</div>
       <div className="ledger__actions">
         {actions(run)}
@@ -121,7 +126,7 @@ function EditForm({ onSave, onClose, children, actions }: { onSave: () => Promis
   );
 }
 
-function EntryEdit({ e, cats, onClose }: { e: LedgerEntry & { id: number }; cats: LedgerCategory[]; onClose: () => void }) {
+function EntryEdit({ e, cats, onClose, leaving }: { e: LedgerEntry & { id: number }; cats: LedgerCategory[]; onClose: () => void; leaving?: boolean }) {
   const [title, setTitle] = useState(e.title);
   const [amount, setAmount] = useState(String(e.amount));
   const [category, setCategory] = useState(e.category);
@@ -130,7 +135,7 @@ function EntryEdit({ e, cats, onClose }: { e: LedgerEntry & { id: number }; cats
     return n === null ? "금액은 숫자로 적어" : ledgerApi.edit(e.id, { title, amount: n, category });
   };
   return (
-    <EditForm onSave={save} onClose={onClose} actions={(run) => <Drop onYes={() => run(ledgerApi.remove([e.id]))} />}>
+    <EditForm leaving={leaving} onSave={save} onClose={onClose} actions={(run) => <Drop onYes={() => run(ledgerApi.remove([e.id]))} />}>
       <input className="ledger__input ledger__input--grow" aria-label="내용" value={title} onChange={(v) => setTitle(v.target.value)} autoFocus />
       <select className="ledger__input" aria-label="분류" value={category} onChange={(v) => setCategory(v.target.value)}>
         {[...cats.filter((c) => c.kind === e.kind).map((c) => c.name), ETC].map((n) => <option key={n}>{n}</option>)}
@@ -148,6 +153,7 @@ function MonthView({ m, cats, isNow, reload, toFixed }: { m: LedgerMonth; cats: 
   // 날짜 줄 합계는 그날 변동지출(by_day) — 수입만 있는 날은 합계가 없다
   const dayTotal = new Map(m.by_day.map((d) => [d.day, d.amount]));
   const close = () => { setEditId(null); reload(); };
+  const [shownEdit, closing] = useLeaving(editId, EDIT_OUT_MS);
   return (
     <>
       <Big label={`${isNow ? "이번 달 " : ""}쓴 돈 · 변동지출`} n={m.variable} />
@@ -175,8 +181,8 @@ function MonthView({ m, cats, isNow, reload, toFixed }: { m: LedgerMonth; cats: 
         {days.map((day) => (
           <div key={day} className="ledger__day">
             <div className="ledger__day-head"><span>{dayLabel(day)}</span>{dayTotal.has(day) && <span>{num(dayTotal.get(day)!)}</span>}</div>
-            {rows.filter((e) => e.day === day).map((e) => e.id === editId ? (
-              <EntryEdit key={e.id} e={e as LedgerEntry & { id: number }} cats={cats} onClose={close} />
+            {rows.filter((e) => e.day === day).map((e) => e.id === shownEdit ? (
+              <EntryEdit key={e.id} e={e as LedgerEntry & { id: number }} cats={cats} onClose={close} leaving={closing} />
             ) : (
               <button key={e.id} type="button" className="ledger__row" onClick={() => setEditId(e.id)}>
                 <span className="ledger__row-title">{e.title}</span>
@@ -329,7 +335,7 @@ function AssetForm({ kind, label, value, day, reload }: { kind: AssetKind; label
   );
 }
 
-function RecEdit({ r, onClose }: { r: Recurring; onClose: () => void }) {
+function RecEdit({ r, onClose, leaving }: { r: Recurring; onClose: () => void; leaving?: boolean }) {
   const [title, setTitle] = useState(r.title);
   const [day, setDay] = useState(String(r.day_of_month));
   const [amount, setAmount] = useState(String(r.amount));
@@ -342,6 +348,7 @@ function RecEdit({ r, onClose }: { r: Recurring; onClose: () => void }) {
   const note = r.count ? `내역 ${r.count}건${r.kind === "expense" ? "이 변동지출로 돌아가" : "은 그대로 남아"}` : undefined;
   return (
     <EditForm
+      leaving={leaving}
       onSave={save} onClose={onClose}
       actions={(run) => (
         <>
@@ -358,11 +365,12 @@ function RecEdit({ r, onClose }: { r: Recurring; onClose: () => void }) {
 }
 
 function RecList({ title, items, editId, setEditId, onClose }: { title: string; items: Recurring[]; editId: string | null; setEditId: (id: string) => void; onClose: () => void }) {
+  const [shownEdit, closing] = useLeaving(editId, EDIT_OUT_MS);
   if (!items.length) return null;
   return (
     <section id={`ledger-${items[0].kind}`}>
       <h3 className="ledger__label">{title}</h3>
-      {items.map((r) => r.id === editId ? <RecEdit key={r.id} r={r} onClose={onClose} /> : (
+      {items.map((r) => r.id === shownEdit ? <RecEdit key={r.id} r={r} onClose={onClose} leaving={closing} /> : (
         <button key={r.id} type="button" className={`ledger__row${r.stopped_month ? " is-stopped" : ""}`} onClick={() => setEditId(r.id)}>
           <span className="ledger__row-title">{r.title}</span>
           <span className="ledger__row-cat ledger__row-cat--keep">{r.stopped_month ? "끊음" : `매달 ${r.day_of_month}일`}</span>
@@ -380,7 +388,9 @@ function CatPills({ kind, cats, reload }: { kind: LedgerKind; cats: LedgerCatego
   const [name, setName] = useState("");
   const open = (id: string, n: string) => { setSel(id); setName(n); };
   const close = () => { setSel(null); reload(); };
-  const cur = cats.find((c) => c.id === sel);
+  // 닫으면 칸이 다 접힌 뒤에 내용을 뺀다
+  const [shown] = useLeaving(sel, FOLD_MS);
+  const cur = cats.find((c) => c.id === shown);
   return (
     <>
       <div className="ledger__pills">
@@ -388,15 +398,17 @@ function CatPills({ kind, cats, reload }: { kind: LedgerKind; cats: LedgerCatego
         <span className="ledger__pill ledger__pill--fixed">{ETC}</span>
         <button type="button" className="ledger__pill" aria-label={`${kind === "expense" ? "지출" : "수입"} 분류 더하기`} aria-pressed={sel === "+"} onClick={() => open("+", "")}><Plus size={12} /></button>
       </div>
-      {(cur || sel === "+") && (
+      <Fold open={sel !== null && (!!cur || sel === "+")}>
+        {(cur || shown === "+") && (
         <EditForm
-          key={sel} onClose={close}
+          key={shown} onClose={close}
           onSave={() => (cur ? ledgerApi.categoryRename(cur.id, name) : ledgerApi.categoryAdd(kind, name))}
           actions={(run) => cur && <Drop note={cur.count ? `내역 ${cur.count}건이 '${ETC}'으로 가` : undefined} onYes={() => run(ledgerApi.categoryDelete(cur.id))} />}
         >
           <input className="ledger__input ledger__input--grow" aria-label="분류 이름" value={name} onChange={(v) => setName(v.target.value)} autoFocus />
         </EditForm>
-      )}
+        )}
+      </Fold>
     </>
   );
 }
@@ -475,23 +487,31 @@ export function LedgerPage() {
   return (
     <main className="ledger">
       <header className="ledger__head">
-        {tab !== "manage" && (
-          <div className="ledger__nav">
+        {/* 관리에선 달 넘기기를 옅게 숨긴다 — 자리는 그대로 두어 탭 줄이 튀지 않는다 */}
+        {(
+          <div className={`ledger__nav${tab === "manage" ? " ledger__nav--off" : ""}`} inert={tab === "manage"}>
             <button type="button" aria-label={byYear ? "앞 해" : "앞 달"} onClick={() => move(-1)}><ChevronLeft size={16} /></button>
             <h2>{year}년{byYear ? "" : ` ${Number(ym.slice(5))}월`}</h2>
             <button type="button" aria-label={byYear ? "다음 해" : "다음 달"} disabled={atEnd} onClick={() => move(1)}><ChevronRight size={16} /></button>
           </div>
         )}
         <div className="ledger__tabs" role="tablist">
-          {TABS.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}
+          {TABS.map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>
+              {tab === id && <motion.span layoutId="ledger-tab" className="ledger__tab-pill" transition={EASE_FAST} />}
+              <span>{label}</span>
+            </button>
+          ))}
         </div>
       </header>
       {err && <p className="ledger__err" role="alert">{err}</p>}
+      <Swap id={tab} className="ledger__swap">
       {data && tab === "month" && <MonthView m={data.month} cats={data.cats} isNow={data.month.month === now} reload={load} toFixed={toFixed} />}
       {data && tab === "year" && (
         <YearView y={data.year} isNow={data.year.year === nowYear} upto={data.year.year < nowYear ? 12 : Number(now.slice(5))} onPick={(month) => { setYm(month); setTab("month"); }} />
       )}
       {data && tab === "manage" && <ManageView d={data} reload={load} />}
+      </Swap>
     </main>
   );
 }

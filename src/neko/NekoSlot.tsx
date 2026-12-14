@@ -20,6 +20,7 @@ import { appEvents } from "../lib/events";
 import { IS_PHONE } from "../lib/platform";
 import { useStandby } from "../lib/standby";
 import { NekoSays, saysMs } from "./NekoSays";
+import { useLeaving } from "../components/Fold";
 import { callBack } from "./place";
 import "./NekoSlot.css";
 
@@ -70,7 +71,9 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
   // 가구(furniture)도 같은 자리에 '치우기' 하나(docs/neko-furniture.md §10) — 가구 탭에 남고 다시 놓을 수 있다
   const [decorMenu, setDecorMenu] = useState<{ id: string; x: number; y: number; furniture?: boolean } | null>(null);
   const tidyRef = useRef<HTMLButtonElement>(null);
-  useKeepInside(tidyRef, decorMenu);
+  // 닫힐 땐(다른 데 누름·Esc·누른 뒤) 잠깐 붙들어 옅어지며 나간다
+  const [shownMenu, menuLeaving] = useLeaving(decorMenu);
+  useKeepInside(tidyRef, shownMenu);
   useEffect(() => (ctrl && active ? ctrl.on("decorMenu", setDecorMenu) : undefined), [ctrl, active]);
   useEffect(() => {
     const fc = ctrl as FurnitureCtrl | null;
@@ -142,7 +145,9 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
     });
     return () => { off(); clearTimeout(t); setSays(null); };
   }, [active, away, inYard]);
-  const chat = IS_PHONE && !standby && says ? document.querySelector<HTMLElement>(".main") : null;
+  // 사라질 땐 잠깐 붙들어 옅어지며 나간다(들어올 때만 움직였다)
+  const [shownSays, saysLeaving] = useLeaving(says);
+  const chat = IS_PHONE && !standby && shownSays ? document.querySelector<HTMLElement>(".main") : null;
 
   // 사이드바 방은 네코가 거실·마당에 가 있어도 같은 높이로 남는다(빈 방: 배경·방에 놓인 선물만). 거실 자리는 그때 없앤다
   if (!active && placement !== "sidebar") return null;
@@ -197,26 +202,26 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
           마당에 나가 있어
         </button>
       )}
-      {says && (chat ? createPortal(<NekoSays text={says} mode="top" />, chat) : <NekoSays text={says} mode="stage" head={() => ctrl?.head} />)}
+      {shownSays && (chat ? createPortal(<NekoSays text={shownSays} leaving={saysLeaving} mode="top" />, chat) : <NekoSays text={shownSays} leaving={saysLeaving} mode="stage" head={() => ctrl?.head} />)}
       {active && !away && walk && (
         <button type="button" className={`neko-slot__map-btn${walkUnread ? " neko-slot__map-btn--new" : ""}`} onClick={() => void openWalkLog()} title="산책 기록" aria-label={walkUnread ? "산책 기록(새 기록)" : "산책 기록"}>
           <MapIcon size={13} strokeWidth={2} />
         </button>
       )}
-      {decorMenu && (!active || !away) && ( /* 빈 방: 정지 그림(RoomGifts)이 알린다 */
+      {shownMenu && (!active || !away) && ( /* 빈 방: 정지 그림(RoomGifts)이 알린다 */
         <button
           ref={tidyRef}
           type="button"
-          className="neko-slot__tidy"
-          style={{ left: decorMenu.x + 2, top: Math.max(2, decorMenu.y - 4) }}
-          title={decorMenu.furniture ? "가구 탭으로 치우기" : "선물함으로 치우기"}
+          className={`neko-slot__tidy${menuLeaving ? " ui-leaving" : ""}`}
+          style={{ left: shownMenu.x + 2, top: Math.max(2, shownMenu.y - 4) }}
+          title={shownMenu.furniture ? "가구 탭으로 치우기" : "선물함으로 치우기"}
           onClick={() => {
-            if (decorMenu.furniture) void useNekoFurniture.getState().unplace(decorMenu.id);
-            else useNekoGifts.getState().place(decorMenu.id, null);
+            if (shownMenu.furniture) void useNekoFurniture.getState().unplace(shownMenu.id);
+            else useNekoGifts.getState().place(shownMenu.id, null);
             setDecorMenu(null);
           }}
         >
-          {decorMenu.furniture ? "치우기" : "정리"}
+          {shownMenu.furniture ? "치우기" : "정리"}
         </button>
       )}
     </div>

@@ -10,7 +10,7 @@ import React, { useLayoutEffect, useRef } from "react";
  * 꼬리는 고양이를 가리킨다. 고양이의 가로 위치는 사이드바 폭에 따라 달라지므로
  * (게임을 켜면 220 → 400px) 고정값을 쓸 수 없어 실제 좌표를 재서 맞춘다.
  */
-export function GameSpeechBubble({ text }: { text: string }) {
+export function GameSpeechBubble({ text, leaving = false }: { text: string; /** 사라지는 중(useLeaving): 옅어지며 나간다 */ leaving?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -37,7 +37,7 @@ export function GameSpeechBubble({ text }: { text: string }) {
   }, [text]);
 
   return (
-    <div className="cat-game-bubble" ref={ref}>
+    <div className={`cat-game-bubble${leaving ? " ui-leaving" : ""}`} ref={ref}>
       {text}
     </div>
   );

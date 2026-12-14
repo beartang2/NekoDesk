@@ -11,6 +11,7 @@ import type { NekoCmd, NekoEvt } from "./remoteNeko";
 import { useKeepInside } from "./keepInside";
 import { faceHold, NekoFileArch, type NekoArchItem } from "./NekoFileArch";
 import { NekoSays, saysMs } from "./NekoSays";
+import { useLeaving } from "../components/Fold";
 import "./NekoScreen.css";
 
 /**
@@ -111,6 +112,9 @@ export function NekoScreen() {
   const [arch, setArch] = useState<{ items: NekoArchItem[]; closing?: boolean } | null>(null);
   // 첫마디 말풍선(메인 창 remoteNeko 가 보낸다): 머리 위를 따라다니고 모니터 밖으로 안 나간다, 글 길이만큼(saysMs)
   const [says, setSays] = useState<string | null>(null);
+  // 말풍선·'정리' 팝업은 사라질 때 잠깐 붙들어 옅어지며 나간다(6초 뒤 저절로 닫힐 때도)
+  const [shownSays, saysLeaving] = useLeaving(says);
+  const [shownMenu, menuLeaving] = useLeaving(menu);
   useEffect(() => {
     let t: ReturnType<typeof setTimeout> | undefined;
     const un = listen<string>("neko-screen-says", (e) => {
@@ -553,20 +557,20 @@ export function NekoScreen() {
           onDragOut={(item) => dragOutRef.current(item)}
         />
       )}
-      {says && <NekoSays text={says} mode="stage" fixed head={() => ctrlRef.current?.head} />}
-      {menu && (
+      {shownSays && <NekoSays text={shownSays} leaving={saysLeaving} mode="stage" fixed head={() => ctrlRef.current?.head} />}
+      {shownMenu && (
         <button
           ref={menuRef}
           type="button"
-          className="neko-screen__tidy"
-          style={{ left: menu.x + 2, top: Math.max(2, menu.y - 4) }}
+          className={`neko-screen__tidy${menuLeaving ? " ui-leaving" : ""}`}
+          style={{ left: shownMenu.x + 2, top: Math.max(2, shownMenu.y - 4) }}
           onClick={() => {
-            if (menu.id) void emitTo("main", "neko-screen-put", menu.id).catch(() => {});
+            if (shownMenu.id) void emitTo("main", "neko-screen-put", shownMenu.id).catch(() => {});
             else void invoke("neko_screen_hide").catch(() => {});
             setMenu(null);
           }}
         >
-          {menu.id ? "정리" : "숨기기"}
+          {shownMenu.id ? "정리" : "숨기기"}
         </button>
       )}
     </>

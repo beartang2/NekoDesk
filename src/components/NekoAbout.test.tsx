@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { it, expect, beforeEach, afterEach, vi } from "vitest";
-import { render, screen, fireEvent, cleanup, within } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, waitFor, within } from "@testing-library/react";
 
 /** 설정 › 네코 탭의 "{이름}에 대해"(docs/neko-about-page.md §1): 맥은 설정 창 안 하위 페이지, 폰은 전체 화면 한 장 */
 const invoke = vi.hoisted(() => vi.fn(async (cmd: string) => (cmd === "memory_list" ? [] : null)));
@@ -37,7 +37,7 @@ it("네코 묶음은 목록이다: '{이름}에 대해' 줄을 누르면 하위 
   expect(titles()).not.toContain("나비의 머릿속");
 });
 
-it("폰: 줄을 누르면 설정 위 전체 화면 한 장(제목 '{이름}에 대해', 닫기)으로 뜨고 목록은 그대로다", () => {
+it("폰: 줄을 누르면 설정 위 전체 화면 한 장(제목 '{이름}에 대해', 닫기)으로 뜨고 목록은 그대로다", async () => {
   platform.IS_PHONE = true;
   render(<><SettingsModal asTab tab="neko" isDark={false} onClose={() => {}} /><PhonePanel /></>);
   fireEvent.click(row("나비에 대해"));
@@ -47,7 +47,10 @@ it("폰: 줄을 누르면 설정 위 전체 화면 한 장(제목 '{이름}에 �
   expect(sheet.querySelector("canvas.neko-brain")).toBeTruthy();
   expect(rows().length).toBeGreaterThan(0); // 목록은 밑에 그대로
   fireEvent.click(screen.getByRole("button", { name: "닫기" }));
-  expect(screen.queryByRole("dialog", { name: "나비에 대해" })).toBeNull();
+  expect(usePhonePanel.getState().kind).toBeNull();
+  // 장은 밀려 나가는 동안(phone-panel--out) 남아 있다가 빠진다
+  expect(screen.getByRole("dialog", { name: "나비에 대해" }).classList.contains("phone-panel--out")).toBe(true);
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "나비에 대해" })).toBeNull());
 });
 
 it("'{이름} 설정': 네코 프로필·고양이·하루 마무리가 이 쪽에 있다. 폰은 한 장으로 뜬다", () => {

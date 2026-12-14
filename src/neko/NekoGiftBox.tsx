@@ -21,6 +21,7 @@ import { isWearSlot } from "./wearSlots";
 import { WearThumb } from "./WearThumb";
 import "./NekoCustomizeModal.css";
 import "../components/Update.css"; // 확인 창은 새 버전 창과 같은 모양
+import { Swap, useLeaving } from "../components/Fold";
 import "./NekoGiftBox.css";
 
 /** 선물 그림을 size 칸 가운데에(칸의 78%). 무대와 같은 그리기 함수(drawShape)라 그림체가 같다 */
@@ -60,14 +61,14 @@ export function GiftThumb({ shape, size = 56 }: { shape: GiftShape; size?: numbe
  * onDrop 이 없으면(기본 가구) 버리기가 없다. 버릴지는 부른 쪽이 다시 묻는다.
  * 실험(프로그램)은 그림이 없고(art 없음), 설명 아래에 제 글(children)을 넣고, 맥에서만 실행(onRun)이 붙는다
  */
-export function GiftInfo({ title, body, meta, art, children, onDrop, onRun, onClose }: { title: string; body?: string; meta: string; art?: ReactNode; children?: ReactNode; onDrop?: () => void; onRun?: () => void; onClose: () => void }) {
+export function GiftInfo({ title, body, meta, art, children, onDrop, onRun, onClose, leaving }: { title: string; body?: string; meta: string; art?: ReactNode; children?: ReactNode; onDrop?: () => void; onRun?: () => void; onClose: () => void; /** 닫히는 중(useLeaving): 옅어지며 나간다 */ leaving?: boolean }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [onClose]);
   return (
-    <div className="gift-info" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className={`gift-info${leaving ? " ui-leaving" : ""}`} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="gift-info__card" role="dialog" aria-label={title}>
         {art}
         <h3 className="gift-info__title">{title}</h3>
@@ -231,6 +232,7 @@ export function NekoGiftPanel() {
   const drag = useGiftDrag();
   /** 폰: 설명을 펼친 선물. 맥은 칸에 올려 두면 툴팁으로 보지만 폰엔 '올려 둠'이 없다 */
   const [info, setInfo] = useState<NekoGift | null>(null);
+  const [shownInfo, infoLeaving] = useLeaving(info);
   useEffect(() => { void useNekoGifts.getState().load(); }, []);
   // 최신순으로 한 쪽씩(격자 열 수 × PAGE_ROWS 줄 — Paged.tsx). 열 수를 재기 전엔 가장 좁은 폭(3열)으로
   const newest = useMemo(() => [...gifts].reverse(), [gifts]);
@@ -243,6 +245,8 @@ export function NekoGiftPanel() {
         <div className="neko-gifts__tabs">
           <Segmented<GiftTab> value={tab} onChange={setTab} options={TABS} />
         </div>
+        {/* 탭을 바꾸면 그 탭 내용이 살짝 떠오르며 들어온다 */}
+        <Swap id={tab} className="neko-gifts__swap">
         {tab === "furniture" ? (
           <FurnitureTab onDrop={(f) => setDrop({ title: f.title || "가구", run: () => void dropFurniture(f) })} onAsk={setAsk} />
         ) : tab === "programs" ? (
@@ -296,15 +300,17 @@ export function NekoGiftPanel() {
         </ul>
         <Pager {...paged} />
         </>)}
+        </Swap>
       </div>
       {/* 폰: 선물 설명 카드(가구 탭은 맥·폰 다 제 탭 안에서 띄운다). 선물함 장 안에 그려 왼쪽 끝 손짓으로 장을 닫을 때 같이 움직인다 */}
-      {info && (
+      {shownInfo && (
         <GiftInfo
-          title={info.title}
-          body={info.body}
-          meta={metaOf(info, wearing(info))}
-          art={<Thumb g={info} size={96} />}
-          onDrop={() => { askDrop(info); setInfo(null); }}
+          leaving={infoLeaving}
+          title={shownInfo.title}
+          body={shownInfo.body}
+          meta={metaOf(shownInfo, wearing(shownInfo))}
+          art={<Thumb g={shownInfo} size={96} />}
+          onDrop={() => { askDrop(shownInfo); setInfo(null); }}
           onClose={() => setInfo(null)}
         />
       )}

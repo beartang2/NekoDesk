@@ -1,0 +1,26 @@
+/* 높이째 접고 펴기(Fold) */
+.ui-fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--dur-sheet) var(--ease-standard);
+}
+.ui-fold--open { grid-template-rows: 1fr; }
+.ui-fold__inner { min-height: 0; overflow: hidden; }
+
+/* 내용 바꾸기(Swap): 새 내용이 살짝 떠오르며 들어온다 */
+.ui-swap { transition: height var(--dur-sheet) var(--ease-standard); }
+.ui-swap--moving { overflow: hidden; }
+.ui-swap__in { animation: ui-swap-in var(--dur-control) var(--ease-standard); }
+
+@keyframes ui-swap-in {
+  from { opacity: 0; translate: 0 4px; }
+}
+/* 나가기(공용): 붙들고 있는 동안(useLeaving·LEAVE_MS) 옅어진다 */
+@keyframes ui-leave {
+  to { opacity: 0; }
+}
+.ui-leaving { animation: ui-leave var(--dur-micro) var(--ease-standard) forwards !important; pointer-events: none; }
+/* 작은 팝업이 뜰 때(공용) */
+@keyframes ui-pop-in {
+  from { opacity: 0; scale: 0.92; }
+}

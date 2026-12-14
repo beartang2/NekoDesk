@@ -1,3 +1,4 @@
+import { useLeaving } from "../components/Fold";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { drawFurniture, furnitureBox } from "./engine/furniture-art";
@@ -146,6 +147,7 @@ export function FurnitureTab({ onDrop, onAsk }: { onDrop: (f: FurnitureItem) => 
   const unplace = (f: FurnitureItem) => void useNekoFurniture.getState().unplace(f.id);
   /** 상세 카드를 띄운 가구(그림을 누르면). 맥·폰 같다 — 가구 칸은 끌지 않아 누르기가 비어 있다 */
   const [info, setInfo] = useState<FurnitureItem | null>(null);
+  const [shownInfo, infoLeaving] = useLeaving(info);
   const meta = (f: FurnitureItem) => `${f.found ? `${f.found}에 물어 옴` : "기본 가구"}${f.place ? ` · ${PLACE_NAME[f.place.at]}에 놓여 있음` : ""}`;
 
   return (
@@ -180,13 +182,14 @@ export function FurnitureTab({ onDrop, onAsk }: { onDrop: (f: FurnitureItem) => 
           </li>
         ))}
       </ul>
-      {info && (
+      {shownInfo && (
         <GiftInfo
-          title={nameOf(info)}
-          body={info.body}
-          meta={meta(info)}
-          art={<FurnitureThumb item={info} size={96} />}
-          onDrop={info.id.startsWith("base:") ? undefined : () => { onDrop(info); setInfo(null); }}
+          leaving={infoLeaving}
+          title={nameOf(shownInfo)}
+          body={shownInfo.body}
+          meta={meta(shownInfo)}
+          art={<FurnitureThumb item={shownInfo} size={96} />}
+          onDrop={shownInfo.id.startsWith("base:") ? undefined : () => { onDrop(shownInfo); setInfo(null); }}
           onClose={() => setInfo(null)}
         />
       )}
