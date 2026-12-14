@@ -1857,6 +1857,13 @@ button:not(:disabled):active,
 [role="button"]:not([aria-disabled="true"]):active {
   scale: 0.96;
 }
+/* 넓은 줄 단추는 줄이지 않는다: 줄 전체가 0.96 으로 줄면 글자가 옆으로 튄다(사용자 2026-12-14 — "클릭하면 텍스트 위치가 계속
+   바뀐다"). 눌림은 줄마다 있는 hover 바탕으로 충분하다. 도구 기록 줄은 AgentStepAccordion.css 가 따로 맡는다 */
+:is(.session-group__fold, .session-menu__item, .sidebar__new-btn, .session-search__hit, .cmdk__item, .menu-list__row,
+    .todo-group__head, .pomo-header, .ledger__row, .memory-row__text, .tool-row, .ui-select, .titlebar__session,
+    .diary__row, .walk-log__gift, .place-pick__btn, .gift-info__actions > *):not(:disabled):active {
+  scale: 1;
+}
 
 /* ── Focus ────────────────────────────────────────────────────────────────────
    키보드 포커스 링은 그리지 않는다. Tab 은 입력창 사이만 오간다(main.tsx). */

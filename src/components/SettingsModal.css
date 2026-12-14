@@ -1036,11 +1036,6 @@ code.rule-row__key {
   background: var(--layer-selected);
 }
 
-/* 목록 행은 폭이 넓어 공용 눌림(0.96)이 크게 출렁인다. */
-.tool-row:not(:disabled):active {
-  scale: 0.985;
-}
-
 .tool-row__name {
   font-family: var(--font-mono);
   font-size: 11px;
