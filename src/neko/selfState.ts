@@ -64,6 +64,13 @@ export function noteMoment(label: string, now = Date.now()): void {
   write(list.slice(-MAX));
 }
 
+/** 방금까지 하던 일(MIN_MS 넘게 이어진 것만 — 한순간의 일·몇 초짜리 걷기는 아니다). 없으면 "" */
+export function lastDoing(now = Date.now()): string {
+  if (cur && now - cur.at >= MIN_MS) return cur.label;
+  const spans = read().filter((e) => e.end > e.at && e.end > now - SELF_LOG_MS);
+  return spans[spans.length - 1]?.label ?? "";
+}
+
 const hm = (t: number) => new Date(t).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: timeZone() });
 
 async function lastWalk(): Promise<Walk | null> {

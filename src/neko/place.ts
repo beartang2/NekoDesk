@@ -1,3 +1,4 @@
+import { create } from "zustand";
 import { settingsApi, syncApi } from "../api/tauri";
 import { appEvents } from "../lib/events";
 import { roParticle } from "../lib/hangul";
@@ -18,10 +19,30 @@ import { onPlacementChosen, savedPlacement, useNekoStore, type NekoPlacement } f
  * 다른 기기 값이 오면 심부름처럼 걸어 나가 그 자리로 옮긴다(neko/nekoErrand, 켤 때는 걷지 않고 바로).
  * 폰엔 마당이 없다: 맥이 마당이면 폰의 네코는 걸어 나가고, 폰의 지금 자리엔 네코 대신 메모가 남는다(nekoStore.inYard, NekoSlot).
  * 메모를 누르면(callBack) 마당 가기 전 자리로 부른다 — 맥도 그 자리로 온다. 맥이 꺼져 있거나 오래 안 써도 부를 때까지 메모 그대로.
+ *
+ * 메모의 글과 종이(note, 사용자 결정 2026-12-14): 맥이 이 기기에서 마당으로 정할 때 네코가 쓴다(agent/yard-note, 한 번 부르기).
+ * 답은 자리를 적은 뒤에 오므로, 그 나들이(같은 at·device, 아직 마당)가 그대로일 때만 같은 값에 note 를 붙여 다시 적는다.
+ * 폰은 보여 주기만 한다(useYardNote). note 가 없으면(옛 맥·모델 실패) NOTE_DEFAULT.
  */
 export const PLACE_KEY = "neko_place";
 type Room = "sidebar" | "dock";
-export interface SharedPlace { place: NekoPlacement; back?: Room; at: number; device: string }
+export const PAPERS = ["postit", "lined", "letter"] as const;
+export type Paper = (typeof PAPERS)[number];
+export interface YardNote { text: string; paper: Paper }
+/** 메모 글 길이 상한(13 mini 의 낮은 거실에서 포스트잇 네 줄) */
+export const NOTE_MAX = 36;
+export const NOTE_DEFAULT: YardNote = { text: "마당에 나가 있어", paper: "postit" };
+export interface SharedPlace { place: NekoPlacement; back?: Room; at: number; device: string; note?: YardNote }
+
+/** 모델 답·다른 기기 값에서 메모를 읽는다: 첫 줄만, 길면 자른다. 글이 없으면 null, 모르는 종이는 포스트잇 */
+export function parseNote(v: unknown): YardNote | null {
+  const o = (v ?? {}) as { text?: unknown; paper?: unknown };
+  const text = typeof o.text === "string" ? o.text.trim().split("\n")[0].trim() : "";
+  if (!text || /졸음|졸 때/.test(text)) return null; // 보이는 글은 '낮잠'
+  return { text: text.length > NOTE_MAX ? `${text.slice(0, NOTE_MAX - 1)}…` : text, paper: PAPERS.find((p) => p === o.paper) ?? "postit" };
+}
+/** 폰 메모가 보여 줄 글·종이(없으면 null — NOTE_DEFAULT 로 그린다) */
+export const useYardNote = create<{ note: YardNote | null }>(() => ({ note: null }));
 
 const PLACES = new Set<string>(["sidebar", "dock", "screen"]);
 const isRoom = (p: unknown): p is Room => p === "sidebar" || p === "dock";
@@ -30,7 +51,8 @@ export function parsePlace(raw: string | null): SharedPlace | null {
   try {
     const p = raw ? (JSON.parse(raw) as Partial<SharedPlace>) : null;
     if (!p || !PLACES.has(p.place as string) || !Number.isFinite(p.at) || typeof p.device !== "string") return null;
-    return { place: p.place!, ...(isRoom(p.back) ? { back: p.back } : {}), at: p.at!, device: p.device };
+    const note = p.place === "screen" ? parseNote(p.note) : null;
+    return { place: p.place!, ...(isRoom(p.back) ? { back: p.back } : {}), at: p.at!, device: p.device, ...(note ? { note } : {}) };
   } catch {
     return null;
   }
@@ -38,18 +60,38 @@ export function parsePlace(raw: string | null): SharedPlace | null {
 
 let shared: SharedPlace | null = null;
 let me = "";
+function setShared(v: SharedPlace | null): void {
+  shared = v;
+  const note = v?.note ?? null, cur = useYardNote.getState().note;
+  if (note?.text !== cur?.text || note?.paper !== cur?.paper) useYardNote.setState({ note });
+}
 /** 시험이 줄여 쓴다: 하던 심부름이 끝나길 기다렸다 다시 볼 때까지 */
 export const PLACE_T = { retry: 3000 };
 
 function write(place: NekoPlacement, back: Room | undefined): void {
   const v: SharedPlace = { place, ...(back ? { back } : {}), at: Date.now(), device: me };
-  shared = v;
+  setShared(v);
   void settingsApi.set(PLACE_KEY, JSON.stringify(v)).catch(() => {});
 }
 
 /** 이 기기에서 자리를 골랐다 */
 function chosen(to: NekoPlacement, from: NekoPlacement): void {
   write(to, isRoom(to) ? to : isRoom(from) ? from : shared?.back);
+  if (to === "screen" && !IS_PHONE && shared) void leaveNote(shared);
+}
+
+/**
+ * 마당에 나가며 메모를 남긴다. 답이 늦게 와도 그 나들이가 그대로일 때만 붙인다 — 그사이 폰에서 다시 부른 것 같은 더 새 이동은 안 덮는다
+ * (받아 둔 DB 값도 다시 본다). 아직 못 받은 다른 기기의 이동과 겹치면 나중에 적은 쪽이 이기는 것은 자리 옮기기와 같다
+ */
+async function leaveNote(trip: SharedPlace): Promise<void> {
+  const note = await import("../agent/yard-note").then((m) => m.writeYardNote()).catch(() => null);
+  if (!note) return;
+  const db = parsePlace(await settingsApi.get(PLACE_KEY).catch(() => null));
+  const same = shared?.place === "screen" && shared.at === trip.at && shared.device === trip.device;
+  if (!same || (db && db.at > trip.at)) return;
+  setShared({ ...trip, note });
+  void settingsApi.set(PLACE_KEY, JSON.stringify(shared)).catch(() => {});
 }
 
 const setYard = (inYard: boolean) => { if (useNekoStore.getState().inYard !== inYard) useNekoStore.setState({ inYard }); };
@@ -86,7 +128,7 @@ async function read(walk: boolean, first = false): Promise<void> {
   try { raw = await settingsApi.get(PLACE_KEY); } catch { return; }
   const v = parsePlace(raw);
   // 이 기기가 막 적은 것보다 옛 값(적기 전에 읽힌 DB)은 안 따른다
-  if (v) { if (!shared || v.at >= shared.at) { shared = v; follow(walk); } return; }
+  if (v) { if (!shared || v.at >= shared.at) { setShared(v); follow(walk); } return; }
   // 처음(업데이트 뒤): 아무도 안 적었으면 이 기기에서 정해 둔 자리를 적는다. 정한 적 없는 기본값은 안 적는다 — 다른 기기 자리를 덮지 않게
   const mine = first && !shared ? savedPlacement() : null;
   if (mine) write(mine, isRoom(mine) ? mine : undefined);
@@ -107,4 +149,4 @@ export function watchPlace(): () => void {
 }
 
 /** 시험용 */
-export function resetPlace(device = "", value: SharedPlace | null = null): void { me = device; shared = value; }
+export function resetPlace(device = "", value: SharedPlace | null = null): void { me = device; setShared(value); }
