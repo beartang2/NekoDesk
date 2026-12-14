@@ -1009,8 +1009,6 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (c.actP && c.actP.lid != null) lidT = c.actP.lid;
     const sg = activeTailSign(); if (sg && m !== "grabbed" && TAIL_SIGNS[sg].lid != null) lidT = TAIL_SIGNS[sg].lid; // 짜증은 반쯤 감은 눈, 놀람·화남은 번쩍
     if (c.petSulk > 0 && m !== "grabbed") lidT = Math.max(lidT, 0.38); // 너무 만져 짜증: 시큰둥하게 반쯤 감은 눈
-    const lean = leaning() && ex === "happy";
-    if (lean) lidT = Math.max(lidT, 0.42); // 머리를 쓰다듬으면 웃는 눈 대신 가늘게 뜬 눈(아래위 눈꺼풀이 반쯤씩)
     // 깜빡임: 웃고 있거나(웃는 눈) 이미 거의 감고 있으면 건너뛴다(아치가 사라졌다 나타나 깜빡이는 것처럼 보이지 않게)
     if (c.blinkT < 0) { c.blinkT = rand(2, 5.5); if (c.smile.x < 0.08 && ex !== "happy" && ex !== "nyang" && lidT < 0.8 && c.lid.x < 0.8) c.blinkP = 0; }
     if (c.blinkP >= 0 && (c.smile.x > 0.08 || ex === "happy" || ex === "nyang")) c.blinkP = -1;
@@ -1020,7 +1018,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const fast = c.blinkFast > 0;
     c.lid.step(lidT, fast ? 900 : 230, fast ? 55 : 28, dt);
     // 웃는 눈: 아래 눈꺼풀이 올라와 위쪽 초승달(^)만 남는다
-    c.smile.step((ex === "happy" || ex === "nyang") && !(c.petSulk > 0) ? (lean ? 0.55 : 1) : 0, 170, 24, dt); c.smile.x = clamp(c.smile.x, 0, 1); // 짜증 중엔 웃지 않는다
+    c.smile.step((ex === "happy" || ex === "nyang") && !(c.petSulk > 0) ? 1 : 0, 170, 24, dt); c.smile.x = clamp(c.smile.x, 0, 1); // 짜증 중엔 웃지 않는다
     // 웃는 눈이 이긴다: 아래 눈꺼풀이 올라온 만큼 위 눈꺼풀은 물러난다. 자세(세수·기지개 …)가 감긴 눈을 쥐고 있을 때 쓰다듬으면
     // 위아래가 같이 덮어 눈이 통째로 사라졌다(사용자)
     c.lid.x = clamp(c.lid.x, 0, 1 - c.smile.x);

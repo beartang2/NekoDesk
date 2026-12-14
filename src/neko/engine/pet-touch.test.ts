@@ -3,13 +3,13 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createNeko, type NekoController } from "./neko-engine";
 
 /**
- * 쓰다듬는 자리(사용자 2026-12-14): 머리를 쓰다듬으면 머리가 눌렸다 돌아오고 몸은 살짝만, 기분 좋으면 손 쪽으로 기대며 눈을 가늘게.
+ * 쓰다듬는 자리(사용자 2026-12-14): 머리를 쓰다듬으면 머리가 눌렸다 돌아오고 몸은 살짝만, 기분 좋으면 손 쪽으로 기댄다.
  * 몸을 쓰다듬으면 그 자리에 가까운 외곽부터 출렁인다. 탭은 누른 자리를 넘기고, 탭/끌기 판정은 그대로다
  */
 type Jig = { ox: number; oy: number; gx: number; gy: number };
 type Cat = {
   x: number; y: number; face: number; head: { x: number; y: number }; headPress: { x: number }; headTilt: { x: number };
-  petLean: number; petAt: { x: number; y: number } | null; jig: Jig[]; lid: { x: number }; smile: { x: number };
+  petLean: number; petAt: { x: number; y: number } | null; jig: Jig[]; smile: { x: number };
 };
 type Engine = NekoController & { step(n: number): void; readonly cat: Cat };
 const DT_MS = 1000 / 120;
@@ -89,18 +89,17 @@ describe("쓰다듬는 자리", () => {
     }
   });
 
-  test("머리를 쓰다듬으면 손 쪽으로 고개를 기울여 기대고 눈을 가늘게 뜬다, 손을 떼면 돌아온다", () => {
+  test("머리를 쓰다듬으면 손 쪽으로 고개를 기울여 기대고(웃는 눈 그대로), 손을 떼면 돌아온다", () => {
     const tilt = (side: 1 | -1) => {
       const { n, c } = stage();
       expect(n.react("pet", { x: c.head.x + side * 20, y: c.head.y - 10 })).toBe(true);
       peak(n, 40, () => 0);
-      return { tilt: c.headTilt.x, lean: c.petLean, lid: c.lid.x, smile: c.smile.x, n, c };
+      return { tilt: c.headTilt.x, lean: c.petLean, smile: c.smile.x, n, c };
     };
     const r = tilt(1), l = tilt(-1);
     expect(r.lean).toBeGreaterThan(0);
     expect(r.tilt - l.tilt).toBeGreaterThan(0.15); // 오른쪽 손엔 오른쪽으로, 왼쪽 손엔 왼쪽으로
-    expect(r.lid).toBeGreaterThan(0.3); // 웃는 눈(^)이 아니라 위아래가 반쯤 덮인 가는 눈
-    expect(r.smile).toBeLessThan(0.7);
+    expect(r.smile).toBeGreaterThan(0.9); // 반쯤 웃고 반쯤 감은 눈은 어색했다(사용자) — 몸 쓰다듬기와 같은 웃는 눈(^)
     peak(r.n, 180, () => 0); // 손을 뗐다(더 쓰다듬지 않는다)
     expect(r.c.petLean).toBe(0);
     expect(Math.abs(r.c.headTilt.x - l.c.headTilt.x)).toBeLessThan(0.15);
