@@ -79,7 +79,7 @@ describe("새 말풍선", () => {
     for (let i = 0; i < 60 && frames.length; i++) { t += 16; frames.shift()!(t); seen.push(list.scrollTop); }
     expect(seen[0]).toBeGreaterThan(200);
     expect(seen[0]).toBeLessThan(400);
-    expect(seen.at(-1)).toBeGreaterThanOrEqual(399); // 결국 바닥(6개 × 100 - 200)
+    expect(seen[seen.length - 1]).toBeGreaterThanOrEqual(399); // 결국 바닥(6개 × 100 - 200)
     raf.mockRestore();
   });
 });
