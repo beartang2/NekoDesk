@@ -86,7 +86,8 @@ describe("도구 기록 줄 가볍게", () => {
 
 
   // 맥도 폰처럼 접는다(사용자 결정 2026-12-11)
-  it.each([["맥", false], ["폰", true]])("%s: 지난 답은 머리줄('도구 N개 사용 · 실패')만, 누르면 줄을 그리고 다시 누르면 접는다", (_, phone) => {
+  it.each([["맥", false], ["폰", true]])("%s: 지난 답은 머리줄('도구 N개 사용 · 실패')만, 누르면 줄을 그리고 다시 누르면 접는다(접는 모습 뒤 줄이 빠진다)", (_, phone) => {
+    vi.useFakeTimers();
     platform.IS_PHONE = phone;
     const { container } = render(<AgentStepAccordion isRunning={false} steps={[step(1, "생각"), step(2, "", { status: "error" })]} />);
     expect(container.querySelectorAll(".step-row")).toHaveLength(0);
@@ -99,22 +100,32 @@ describe("도구 기록 줄 가볍게", () => {
     expect(container.querySelectorAll(".step-row")).toHaveLength(2);
     expect(head.getAttribute("aria-expanded")).toBe("true");
 
+    expect(container.querySelector(".step-accordion__body--open")).not.toBeNull();
+
     fireEvent.click(head);
-    expect(container.querySelectorAll(".step-row")).toHaveLength(0);
     expect(head.getAttribute("aria-expanded")).toBe("false");
+    expect(container.querySelector(".step-accordion__body--open")).toBeNull();
+    expect(container.querySelectorAll(".step-row")).toHaveLength(2); // 접는 모습 동안은 남는다
+    act(() => vi.advanceTimersByTime(400));
+    expect(container.querySelectorAll(".step-row")).toHaveLength(0);
   });
 
   it.each([["맥", false], ["폰", true]])("%s: 답하는 중인 답은 줄이 보이고, 끝나도 접히지 않는다 — 머리줄을 누르면 접힌다", (_, phone) => {
+    vi.useFakeTimers();
     platform.IS_PHONE = phone;
     const { container, rerender } = render(<AgentStepAccordion isRunning steps={[step(1, "", { status: "running" })]} />);
     expect(container.querySelectorAll(".step-row")).toHaveLength(1);
     expect(container.querySelector(".step-accordion__title")!.textContent).toBe("도구 사용 중");
-    expect(container.querySelector(".step-accordion__head--fold")).toBeNull(); // 답하는 중엔 못 접는다
-    rerender(<AgentStepAccordion isRunning={false} steps={[step(1, "")]} />);
-    expect(container.querySelectorAll(".step-row")).toHaveLength(1);
+    // 답하는 중에도 같은 머리줄 단추 — 눌리지만 않는다(끝날 때 글자가 안 움직이게)
     const head = container.querySelector(".step-accordion__head--fold") as HTMLButtonElement;
+    expect(head.disabled).toBe(true);
+    rerender(<AgentStepAccordion isRunning={false} steps={[step(1, "")]} />);
+    expect(container.querySelector(".step-accordion__head--fold")).toBe(head);
+    expect(head.disabled).toBe(false);
+    expect(container.querySelectorAll(".step-row")).toHaveLength(1);
     expect(head.getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(head);
+    act(() => vi.advanceTimersByTime(400));
     expect(container.querySelectorAll(".step-row")).toHaveLength(0);
     fireEvent.click(head);
     expect(container.querySelectorAll(".step-row")).toHaveLength(1);
@@ -177,6 +188,7 @@ describe("한 번에 하나만 펼친다", () => {
   });
 
   it("폰: 지난 답 머리줄 둘째를 펴면 첫째가 접힌다. 답하는 중인 답의 목록은 안 접힌다", () => {
+    vi.useFakeTimers();
     platform.IS_PHONE = true;
     const { container } = render(
       <>
@@ -191,6 +203,7 @@ describe("한 번에 하나만 펼친다", () => {
     fireEvent.click(head(1));
     expect([rows(1), rows(2), rows(3)]).toEqual([1, 0, 1]);
     fireEvent.click(head(2));
+    act(() => vi.advanceTimersByTime(400)); // 첫째는 접는 모습 뒤 줄이 빠진다
     expect([rows(1), rows(2), rows(3)]).toEqual([0, 2, 1]);
     expect(head(1).getAttribute("aria-expanded")).toBe("false");
   });

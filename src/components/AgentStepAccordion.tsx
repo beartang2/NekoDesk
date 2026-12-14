@@ -371,6 +371,14 @@ export function AgentStepAccordion({ steps: all, isRunning }: AgentStepAccordion
   // 지난 답 목록도 하나만 펼친다. 답하는 중에 그린 기록은 끝난 뒤에도 펼친 채(보던 줄이 접히지 않게) — 머리줄을 누르면 접힌다
   const [live, setLive] = useState(isRunning);
   const unfolded = useOpen((s) => s.list === key);
+  const expanded = isRunning || live || unfolded;
+  // 줄은 펼칠 때 넣고 그대로 펼치며, 접을 때는 다 접힌 뒤(CLOSE_MS) 뺀다 — 접힌 목록은 DOM 에 없다(폰 메모리)
+  const [shown, setShown] = useState(expanded);
+  useEffect(() => {
+    if (expanded) return setShown(true);
+    const t = setTimeout(() => setShown(false), CLOSE_MS);
+    return () => clearTimeout(t);
+  }, [expanded]);
   // 네코 안에서만 쓰는 도구는 저장·대화 기록엔 있어도 화면엔 안 보인다(agent-context INTERNAL_TOOLS)
   const steps = all.filter((s) => !INTERNAL_TOOLS.has(s.tool));
 
@@ -379,7 +387,6 @@ export function AgentStepAccordion({ steps: all, isRunning }: AgentStepAccordion
   const failed = steps.filter((s) => s.status === "error").length;
   const title = isRunning ? "도구 사용 중" : `도구 ${steps.length}개 사용`;
   const failedNote = failed > 0 && <span className="step-accordion__failed"> · 실패 {failed}</span>;
-  const expanded = isRunning || live || unfolded;
   // 펼친 머리줄을 다시 누르면 접는다. 그 목록에서 펼친 줄도 같이 접는다
   const toggle = () => {
     if (!expanded) return useOpen.setState({ list: key });
@@ -389,19 +396,15 @@ export function AgentStepAccordion({ steps: all, isRunning }: AgentStepAccordion
 
   return (
     <div className="step-accordion">
-      {isRunning ? (
-        <div className="step-accordion__head">
-          <span className="step-accordion__title">{title}{failedNote}</span>
-        </div>
-      ) : (
-        <button type="button" className="step-accordion__head step-accordion__head--fold" onClick={toggle} aria-expanded={expanded}>
-          <span className="step-accordion__title">{title}{failedNote}</span>
-          <ChevronRight className="step-accordion__fold" size={13} strokeWidth={2} />
-        </button>
-      )}
+      {/* 답하는 중에도 같은 단추(눌리지 않을 뿐) — 끝나는 순간 머리줄 글자가 움직이지 않게 */}
+      <button type="button" className="step-accordion__head step-accordion__head--fold" onClick={toggle} aria-expanded={expanded} disabled={isRunning}>
+        <span className="step-accordion__title">{title}{failedNote}</span>
+        <ChevronRight className="step-accordion__fold" size={13} strokeWidth={2} />
+      </button>
 
-      {expanded && <div className="step-accordion__list">
-        {steps.map((step, i) => (
+      <div className={`step-accordion__body ${expanded ? "step-accordion__body--open" : ""}`}>
+        <div className="step-accordion__list">
+        {(expanded || shown) && steps.map((step, i) => (
           <AgentStepItem
             key={step.id}
             step={step}
@@ -410,7 +413,8 @@ export function AgentStepAccordion({ steps: all, isRunning }: AgentStepAccordion
             showThought={i === 0 || steps[i - 1].thought !== step.thought}
           />
         ))}
-      </div>}
+        </div>
+      </div>
     </div>
   );
 }
