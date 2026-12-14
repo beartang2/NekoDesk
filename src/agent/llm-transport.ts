@@ -332,7 +332,7 @@ export function isPlainHttp(url: string): boolean {
 
 export const PLAIN_HTTP_HINT =
   "http 로는 대화가 암호화 없이 네트워크를 지나간다. https 주소를 쓰거나, " +
-  "`ssh -L 8080:localhost:8080 서버` 로 터널을 열고 http://localhost:8080 에 붙거나, Tailscale 주소를 써.";
+  "`ssh -L 8080:localhost:8080 서버` 로 터널을 열고 http://localhost:8080 에 붙어."; // Tailscale 은 안내에서 뺐다(사용자 2026-12-14) — 통과는 그대로
 
 /**
  * `${base}${path}` 로 보내는 fetch 와 같다. base 를 안 주면 활성 프로필 주소다.
