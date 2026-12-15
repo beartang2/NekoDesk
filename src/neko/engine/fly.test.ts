@@ -76,9 +76,9 @@ function untilDown(y: ReturnType<typeof yard>, max = 120 * 20) {
 
 describe("탈것 고르기·리그(순수)", () => {
   test("상황마다 맞는 것 중에서, 바로 앞에 쓴 것은 다시 안 고른다", () => {
-    expect(ridesFor("down").sort()).toEqual(["balloons", "chute", "wings"]);
-    expect(ridesFor("up").sort()).toEqual(["balloons", "jet", "wings"]);
-    expect(ridesFor("back").sort()).toEqual(["balloons", "jet", "wings"]);
+    expect(ridesFor("down").sort()).toEqual(["balloons", "chute", "magic", "wings"]);
+    expect(ridesFor("up").sort()).toEqual(["balloons", "jet", "magic", "wings"]);
+    expect(ridesFor("back").sort()).toEqual(["balloons", "jet", "magic", "wings"]);
     for (const why of ["down", "up", "back"] as const) {
       let last: string | null = null;
       const used = new Set<string>();
@@ -88,7 +88,7 @@ describe("탈것 고르기·리그(순수)", () => {
         expect(k).not.toBe(last);
         used.add(k!); last = k;
       }
-      expect(used.size).toBe(3); // 매번 바뀌되 다 나온다
+      expect(used.size).toBe(4); // 매번 바뀌되 다 나온다
     }
   });
 
@@ -175,5 +175,30 @@ describe("날기(엔진)", { timeout: 60_000 }, () => {
     expect(flew!.why).toBe("up");
     expect(RIDES[flew!.key as keyof typeof RIDES].up).toBe(true);
     expect(onTop).toBe(true);
+  });
+
+  test("마법 부유: 고깔모자·별 지팡이를 꺼내 별빛 고리에 감싸여 뜨고, 내려앉으면 소품까지 치운다 — 못 닿는 창에도 오른다", () => {
+    const keep = { ...RIDES };
+    try {
+      for (const k of Object.keys(RIDES) as (keyof typeof RIDES)[]) if (k !== "magic") RIDES[k] = {}; // 마법 부유만 나오게
+      const y = yard(), F = y.n.floorY, x = y.c.x;
+      expect(y.n.magic).toBeNull();
+      y.lift(x, 220);
+      let props: unknown = null, vy = 0;
+      y.run(120 * 20, () => { if (y.c.fly?.phase === "go") { props = y.n.magic; vy = y.c.vy; } });
+      expect(props).toEqual({ hat: true, out: false, hand: true, orbit: true }); // 모자를 쓰고 지팡이를 앞발에 쥐고 고리에 감싸였다
+      expect(vy).toBeLessThan(140 * y.n.S); // 내려앉기 직전: 천천히 내려온다
+      expect(y.c.fly).toBeNull();
+      expect(y.n.magic).toBeNull(); // 리그도 소품도 남지 않는다
+      expect(y.n.leftovers).toBe(0);
+
+      y.n.setPerches({ tops: [{ id: "hi", win: 2, x0: x + 100, x1: x + 400, y: F - 420 }], walls: [] });
+      y.n.act("tower");
+      let key = "", onTop = false;
+      y.run(120 * 40, () => { if (y.c.fly) key = y.c.fly.key; if (y.c.perch?.id === "hi" && y.c.mode === "idle") onTop = true; });
+      expect(key).toBe("magic");
+      expect(onTop).toBe(true);
+      expect(y.n.magic).toBeNull();
+    } finally { Object.assign(RIDES, keep); }
   });
 });

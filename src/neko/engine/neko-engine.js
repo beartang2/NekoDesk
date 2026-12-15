@@ -2560,6 +2560,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     drawMagicWear();   // 고깔모자·별 지팡이(마법을 쓰는 동안만)
     const pf = c.actP && c.actP.pawFront; // true 면 가까운 앞발, 배열이면 그 다리들
     if (pf) for (const i of Array.isArray(pf) ? pf : [NEAR_FRONT]) drawLegOnTop(i, c.actP.pawBeans !== false);
+    else if (flying() && RIDE_SPECS[c.fly.key].pawFront) drawLegOnTop(NEAR_FRONT, false); // 마법 부유: 지팡이를 쥔 앞발
     drawProps("front");
     drawOrbit(true);
     drawFurnitureFront(); // 상자·캣휠의 앞 겹: 들어간 고양이를 가린다
@@ -3354,7 +3355,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
 
 
   /* ================= 마법(고깔모자·별 지팡이, 사용자 결정 2026-12-15) =================
-     쓰는 동안만 있다: 마법 놀이(magic)·띄워 옮기기(물건 carrying 의 float)·지팡이로 조명 켜기(lamp)가 매 스텝 magicUse 를 부르고,
+     쓰는 동안만 있다: 마법 놀이(magic)·띄워 옮기기(물건 carrying 의 float)·지팡이로 조명 켜기(lamp)·마법 부유(날기 탈것 RIDE_SPECS.magic)가 매 스텝 magicUse 를 부르고,
      안 부르면 소품이 쏙 들어간 뒤 magic 을 치운다(null — 안 쓸 땐 계산·그림 0). 구워 두는 그림도 없다.
      - 고깔모자: 머리 리그(H2W)에 붙어 두 귀 사이에 앉는다(귀는 모자 앞으로 나온다 — 헤드폰 띠와 같은 오려 내기). 고깔 끝은
        스프링으로 머리 움직임을 늦게 따라 흔들린다. 머리 옷(wear head)을 쓰고 있으면 모자는 생략한다(겹치지 않게).
@@ -3419,8 +3420,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function staffPts() {
     const m = magic, c = cat, mo = H2W(MOUTH[0] - 2, MOUTH[1] - 3), paw = c.legs[NEAR_FRONT].footW, w = smooth(m.w);
     const gx = lerp(mo[0], paw[0], w), gy = lerp(mo[1], paw[1] - 2 * S, w), a = m.ang.x, dx = Math.sin(a) * c.face, dy = -Math.cos(a);
-    const len = 44 * S, lo = lerp(0.42, 0.22, w);
-    return [[gx - dx * len * lo, gy - dy * len * lo], [gx, gy], [gx + dx * len * (1 - lo), gy + dy * len * (1 - lo)]];
+    const len = 44 * S, lo = lerp(0.42, 0.22, w), up = Math.max(0, gy - dy * len * lo - floorY); // 아래 끝이 바닥을 뚫지 않게(내려앉는 순간)
+    return [[gx - dx * len * lo, gy - dy * len * lo - up], [gx, gy - up], [gx + dx * len * (1 - lo), gy + dy * len * (1 - lo) - up]];
   }
   function drawStaff() {
     const m = magic, [b, g, t] = staffPts(), dx = t[0] - b[0], dy = t[1] - b[1], d = Math.hypot(dx, dy) || 1, nx = -dy / d, ny = dx / d;
@@ -5478,7 +5479,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
        open(F) 펴기 — 리그·텍스처를 만든다(접으면 F 와 같이 버린다) · step(F, dt) 리그 물리(매 스텝, 접는 동안도)
        move(F, dt) 몸에 주는 힘(없어도 된다) · pose(F) → { tilt, k, d } 몸 기울기 스프링 · foot(F, L) → 발 목표(없으면 떨어질 때 발)
        draw(F, layer) "back" 고양이 뒤 · "pack" 몸 위·머리 밑(등에 멘 것 — composeCat 이 부른다) · "front" 얼굴 다음(지금은 없다)
-       land(F) 내려앉는 순간(풍선 놓기) }
+       land(F) 내려앉는 순간(풍선 놓기) · pawFront: true 면 가까운 앞발을 얼굴·소품 앞에 다시 그린다(마법 부유의 지팡이 쥔 발) }
      F = cat.fly { key, why: down|up|back, t, phase: open → go → close, goal: { x, top }, ax(몸 가로 가속), rig }. 새 탈것은 fly-rig.js 의
      RIDES 에 쓰임을 적고 여기에 spec 하나를 더하면 고르기·펴기·날기·접기·그리기가 다 붙는다 */
   const PACK = [2, -27], PACK_PROBE = jigProbe(PACK[0], PACK[1]); // 등 가운데: 낙하산 꾸러미·제트팩
@@ -5873,6 +5874,31 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
           paintSil(pad.path, r.pad, pad.m);
           ctx.save(); ctx.strokeStyle = ptc(-0.45); ctx.lineWidth = 1.3 * S; ctx.beginPath(); ctx.arc(ring[0], ring[1], 1.9 * S * k, 0, TAU); ctx.stroke(); ctx.restore(); // 고리
         } else if (layer === "back" && !r.gone) drawBalloons(r.bs, r.o ?? 0);
+      },
+    },
+    // 마법 부유: 고깔모자·별 지팡이(마법 소품 — magicUse)를 꺼내 별빛에 감싸여 뜬다. 리그·텍스처가 없다(고리·빛·별가루뿐)
+    magic: {
+      sink: 70, speed: 230, acc: 700, pawFront: true, // 지팡이를 쥔 앞발은 자루 위에(마법 놀이와 같은 겹)
+      open(F) { F.rig = { o: 0, tw: 0 }; },
+      step(F, dt) {
+        const r = F.rig, c = cat, calm = reduced.matches;
+        r.o = flyOpen(F);
+        if (F.phase === "close") return; // 안 부르면 모자·지팡이·고리는 제 힘으로 쏙 들어간다(magicStep)
+        // 지팡이는 오를 때 높이 든다. 별빛 고리는 몸을 감싸고 위아래로 훑는다
+        magicUse({ hand: true, aim: c.vy < -20 * S ? 0.7 : 0.42, orbit: { x: c.x, y: c.y + (8 + (calm ? 0 : Math.sin(F.t * 2.2) * 16)) * S, rx: 52 * S * c.bd.bx, ry: 10 * S } });
+        if (calm || STILL || (r.tw -= dt) > 0) return;
+        r.tw = rand(0.12, 0.2); // 발 아래로 흩어지는 별가루(적게 — 한 번에 넷쯤)
+        effects.push({ kind: "twinkle", x: c.x + rand(-30, 30) * S, y: c.y + rand(14, 30) * S, vx: rand(-10, 10) * S, vy: rand(20, 50) * S, t: 0, life: rand(0.5, 0.8), r: rand(1.6, 2.8), col: magic.col.star });
+      },
+      move(F, dt) { if (F.phase === "go" && !reduced.matches) cat.vy += Math.sin(F.t * 2.6) * 50 * S * dt; }, // 둥실둥실
+      pose() { return { tilt: clamp(cat.vx / (1100 * S), -0.25, 0.25) + (reduced.matches ? 0 : 0.04 * Math.sin(time * 1.7)), k: 60, d: 10 }; },
+      foot(F, L) { return F.phase !== "close" && L === cat.legs[NEAR_FRONT] ? L2W(L.hip[0] + 23, L.hip[1] + 5) : null; }, // 지팡이를 쥔 앞발을 앞으로 내민다(별이 얼굴을 안 가리게)
+      draw(F, layer) { // 몸을 감싼 별빛(고양이 뒤). 고리·모자·지팡이는 마법 소품 겹이 그린다
+        const o = clamp(F.rig.o ?? 0, 0, 1), c = cat;
+        if (layer !== "back" || !magic || o < 0.02) return;
+        const R = 78 * S * c.bd.bx, g = ctx.createRadialGradient(c.x, c.y, R * 0.25, c.x, c.y, R);
+        g.addColorStop(0, magic.col.glow + 0.3 * o + ")"); g.addColorStop(1, magic.col.glow + "0)");
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(c.x, c.y, R, 0, TAU); ctx.fill();
       },
     },
   };

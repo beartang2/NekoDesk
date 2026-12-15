@@ -1,6 +1,6 @@
 /** 유르미가 난다 — 탈것 고르기·리그 물리(fly-rig.js) */
 export type FlyWhy = "down" | "up" | "back";
-export type RideKey = "chute" | "wings" | "jet" | "balloons";
+export type RideKey = "chute" | "wings" | "jet" | "balloons" | "magic";
 export const FLY_OPEN_H: number;
 export const THROW_BACK_V: number;
 export const RIDES: Record<RideKey, Partial<Record<FlyWhy, boolean>>>;

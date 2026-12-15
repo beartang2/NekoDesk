@@ -18,6 +18,7 @@ export const RIDES = {
   wings: { down: true, up: true, back: true },
   jet: { up: true, back: true },
   balloons: { down: true, up: true, back: true },
+  magic: { down: true, up: true, back: true }, // 마법 부유: 고깔모자·별 지팡이로 별빛에 감싸여 뜬다(엔진의 마법 소품을 쓴다)
 };
 
 /** 그 상황(why)에 쓰는 탈것들 */
