@@ -5800,8 +5800,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       sink: 90, speed: 170, acc: 520,
       open(F) {
         const c = cat, at = balloonTie(), first = Math.floor(Math.random() * PASTEL.length);
-        F.rig = { o: 0, pad: flyTex([mixc(hex2rgb(accentNow()), [40, 30, 50], 0.25), mixc(hex2rgb(accentNow()), [40, 30, 50], 0.1)]), straps: [[8, 11], [-11, -13]], bs: [0, 1, 2].map((i) => ({ rope: makeRope(6, at[0], at[1], 0.2 * S, 0, -1), r: rand(17, 20) * S * c.bd.bx,
-          len: ((92 + i * 15) * S) / 5, tex: flyTex(PASTEL[(first + i * 2) % PASTEL.length]), wob: { x: 1, v: 0 } })) };
+        F.rig = { o: 0, pad: flyTex([mixc(hex2rgb(accentNow()), [40, 30, 50], 0.25), mixc(hex2rgb(accentNow()), [40, 30, 50], 0.1)]), straps: [[8, 11], [-11, -13]], bs: [0, 1, 2].map((i) => ({ rope: makeRope(6, at[0], at[1], 0.2 * S, 0, -1), r: rand(22, 25) * S * c.bd.bx,
+          len: ((70 + i * 12) * S) / 5, tex: flyTex(PASTEL[(first + i * 2) % PASTEL.length]), wob: { x: 1, v: 0 } })) };
       },
       step(F, dt) {
         const r = F.rig, calm = reduced.matches;
