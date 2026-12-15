@@ -5502,10 +5502,13 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /** 탈것 천·몸의 무늬: 털 무늬처럼 낮은 주파수 얼룩(로컬 -24..24). stripes 면 세로 폭(낙하산 갓) */
   function flyTex(pair, stripes = 0) {
     const rgb = (v) => (Array.isArray(v) ? v : hex2rgb(v)), nz = makeNoise(mulberry32((Math.random() * 4294967296) >>> 0)), A = rgb(pair[0]), B = rgb(pair[1]);
-    return makeTex(-24, -24, 24, 24, (x, y) => {
+    const t = makeTex(-24, -24, 24, 24, (x, y) => {
       const col = stripes && Math.floor(((x + 24) / 48) * stripes) % 2 ? B : A, n = nz(x / 10, y / 10, 2);
       return n > 0 ? mixc(col, [255, 255, 255], n * 0.18) : mixc(col, [52, 40, 62], -n * 0.1);
     });
+    const m = mixc(A, B, 0.5);
+    t.base = `rgb(${Math.round(m[0])},${Math.round(m[1])},${Math.round(m[2])})`; // 무늬가 덜 닿는 가장자리를 메울 바탕
+    return t;
   }
   /** 고양이처럼 칠한다: 선 없이 같은 색 실루엣을 무늬로 채우고(drawTex), 가장자리만 아주 옅은 그림자로 띄운다(composeCat 과 같은 방식) */
   function paintSil(path, tex, m, shade = 0) {
@@ -5513,7 +5516,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     ctx.shadowColor = "rgba(40, 28, 48, 0.28)"; ctx.shadowBlur = 4 * DPR; ctx.shadowOffsetX = 5000 * DPR; ctx.shadowOffsetY = 0.8 * DPR;
     ctx.translate(-5000, 0); ctx.fillStyle = "#000"; ctx.fill(path);
     ctx.restore();
-    ctx.save(); ctx.clip(path); drawTex(ctx, tex, m);
+    ctx.save(); ctx.clip(path);
+    if (tex.base) { ctx.fillStyle = tex.base; ctx.fill(path); } // 바탕을 먼저: 출렁이거나 펴지며 넘친 가장자리가 비어 잘려 보이지 않게
+    drawTex(ctx, tex, m);
     if (shade) { ctx.fillStyle = `rgba(40, 28, 48, ${shade})`; ctx.fill(path); } // 먼 쪽(뒤 날개)은 살짝 어둡게
     ctx.restore();
   }
@@ -5690,7 +5695,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       path.quadraticCurveTo(lerp(E1.x, E0.x, um) + up[0] * dep, lerp(E1.y, E0.y, um) + up[1] * dep, lerp(E1.x, E0.x, u1), lerp(E1.y, E0.y, u1));
     }
     path.closePath();
-    paintSil(path, r.tex, frameM(r.C, th, (r.R * o) / 24));
+    paintSil(path, r.tex, frameM(r.C, th, (r.R * o * 1.15) / 24));
   }
 
   /* ----- 제트팩: 등선을 타는 멜빵판 위에 통 하나를 눕혀 메고(가슴·배 멜빵), 꼬리 쪽 노즐로 뿜는다(불꽃·연기는 짧은 입자) ----- */
@@ -5764,14 +5769,16 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       open(F) {
         const p = risers()[0];
         const a = accentNow(); // 갓의 폭은 포인트 색과 그 옅은 색으로 번갈아
-        F.rig = { sw: { th: 0, w: 0 }, len: 76 * S * cat.bd.by, R: 56 * S * cat.bd.bx, tex: flyTex([tint(a, 0.15), tint(a, 0.78)], 8), jolt: false, straps: [[CHUTE.x1 + 1, CHUTE.x1 + 4], [CHUTE.x0 - 1, CHUTE.x0 - 3]],
+        // 위가 낮은 무대(방·거실 패널)면 머리 위에 남은 높이에 맞춰 줄인다 — 갓이 무대 위로 잘리지 않게(마당은 늘 넉넉하다)
+        const need = (CHUTE.h + 34 + 76 * cat.bd.by + 0.82 * 56 * cat.bd.bx) * S, fit = clamp((cat.y - RY - 8 * S) / need, 0.55, 1);
+        F.rig = { sw: { th: 0, w: 0 }, len: 76 * S * cat.bd.by * fit, R: 56 * S * cat.bd.bx * fit, tex: flyTex([tint(a, 0.15), tint(a, 0.78)], 8), jolt: false, straps: [[CHUTE.x1 + 1, CHUTE.x1 + 4], [CHUTE.x0 - 1, CHUTE.x0 - 3]],
           pts: Array.from({ length: 9 }, () => ({ x: p[0], y: p[1], vx: 0, vy: 0 })) };
       },
       step(F, dt) {
         const r = F.rig, o = (r.o = flyOpen(F)), rs = risers(), p = [(rs[0][0] + rs[1][0]) / 2, (rs[0][1] + rs[1][1]) / 2], calm = reduced.matches;
-        stepSwing(r.sw, calm ? 0 : F.ax || 0, dt, { len: r.len, d: calm ? 9 : 2.2 });
+        stepSwing(r.sw, calm ? 0 : F.ax || 0, dt, { len: r.len, d: calm ? 9 : 2.6, lim: 0.7 });
         r.C = [p[0] + Math.sin(r.sw.th) * r.len * o, p[1] - Math.cos(r.sw.th) * r.len * o];
-        stepCanopy(r.pts, canopyRest(r.pts.length, r.C[0], r.C[1], r.sw.th, r.R, o, time, calm ? 0 : 0.06), dt, { k: lerp(260, 130, cat.soft), d: lerp(16, 9, cat.soft) });
+        stepCanopy(r.pts, canopyRest(r.pts.length, r.C[0], r.C[1], r.sw.th, r.R, o, time, calm ? 0 : 0.06), dt, { k: lerp(260, 130, cat.soft), d: lerp(16, 9, cat.soft), maxDev: 0.12 * r.R * Math.max(0.3, o) });
       },
       move(F, dt) {
         const c = cat;

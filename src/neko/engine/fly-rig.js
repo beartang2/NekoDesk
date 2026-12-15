@@ -96,10 +96,10 @@ export function pushApart(balls, k = 0.5) {
  * 천이 몸 위에서 기우는 각(th, 라디안, 0 = 바로 위, + 면 오른쪽). 몸이 옆으로 가속(ax)하면 천은 뒤에 처졌다가 돌아온다.
  * 몸은 줄에 매달려 이 각을 따라 흔들린다
  */
-export function stepSwing(sw, ax, dt, { len, k = 9, d = 2.2 }) {
+export function stepSwing(sw, ax, dt, { len, k = 9, d = 2.2, lim = 1.1 }) {
   sw.w += (-k * Math.sin(sw.th) - d * sw.w - (ax / len) * Math.cos(sw.th)) * dt;
   sw.th += sw.w * dt;
-  sw.th = Math.max(-1.1, Math.min(1.1, sw.th));
+  if (Math.abs(sw.th) > lim) { sw.th = Math.sign(sw.th) * lim; sw.w *= -0.3; } // 끝에 닿으면 살짝 되튄다
 }
 
 /* ---------- 천(낙하산 갓) ---------- */
@@ -118,11 +118,14 @@ export function canopyRest(n, cx, cy, th, R, open, t, ripple) {
   }
   return out;
 }
-export function stepCanopy(pts, rest, dt, { k = 160, d = 11, mix = 0.2 }) {
+export function stepCanopy(pts, rest, dt, { k = 160, d = 11, mix = 0.2, maxDev = Infinity }) {
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i], [tx, ty] = rest[i];
     p.vx += (-k * (p.x - tx) - d * p.vx) * dt; p.vy += (-k * (p.y - ty) - d * p.vy) * dt;
     p.x += p.vx * dt; p.y += p.vy * dt;
+    // 제자리에서 maxDev 넘게는 안 벌어진다: 빨리 움직여도 천이 꼬이거나 접혀 깨져 보이지 않게(넘친 만큼 빠르기도 덜어 낸다)
+    const ex = p.x - tx, ey = p.y - ty, e = Math.hypot(ex, ey);
+    if (e > maxDev) { const f = maxDev / e; p.x = tx + ex * f; p.y = ty + ey * f; p.vx *= 0.5; p.vy *= 0.5; }
   }
   for (let i = 1; i < pts.length - 1; i++) {
     const a = pts[i - 1], b = pts[i], c = pts[i + 1];
