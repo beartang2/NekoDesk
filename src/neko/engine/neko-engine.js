@@ -2530,6 +2530,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       if (e.kind === "paper") { e.vy += 520 * S * dt; e.vx *= Math.exp(-dt * 1.5); e.rot += e.vr * dt; }
       if (e.kind === "note") e.x += Math.sin(e.t * 3 + e.ph) * 12 * S * dt;
       if (e.kind === "puff") { e.vx *= Math.exp(-dt * 6); e.vy *= Math.exp(-dt * 6); }
+      if (e.kind === "feather") { // 깃털: 공기에 걸려 천천히 떨어지며 좌우로 살랑, 빙글
+        e.vy = lerp(e.vy, 45 * S, 1 - Math.exp(-dt * 2.5)); e.vx = lerp(e.vx, Math.sin(e.t * 4 + e.ph) * 35 * S, 1 - Math.exp(-dt * 3));
+        e.rot += e.vr * dt + Math.cos(e.t * 4 + e.ph) * 1.5 * dt;
+      }
       if (e.t > e.life || (e.kind === "crumb" && e.y > floorY)) effects.splice(i, 1);
     }
     for (let i = leftovers.length - 1; i >= 0; i--) {
@@ -2977,6 +2981,13 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     else if (e.kind === "twinkle") { // 마법 반짝이: 네 꼭지 별이 커졌다 스러진다
       const u = e.t / e.life, k = Math.sin(u * Math.PI);
       ctx.save(); ctx.globalAlpha = k; drawStar(e.x, e.y, e.r * S * (0.5 + 0.5 * k), e.col); ctx.restore();
+    }
+    else if (e.kind === "feather") { // 잎 모양 깃털(선 없이) + 아주 옅은 깃대
+      const u = e.t / e.life, L = e.len * S;
+      ctx.save(); ctx.globalAlpha = Math.min(1, (1 - u) * 2.5, e.t * 8); ctx.translate(e.x, e.y); ctx.rotate(e.rot);
+      ctx.fillStyle = e.col; ctx.beginPath(); ctx.moveTo(-L, 0); ctx.quadraticCurveTo(0, -L * 0.42, L, 0); ctx.quadraticCurveTo(0, L * 0.42, -L, 0); ctx.fill();
+      ctx.strokeStyle = "rgba(40, 28, 48, 0.18)"; ctx.lineWidth = 0.5 * S; ctx.beginPath(); ctx.moveTo(-L * 1.15, 0); ctx.lineTo(L * 0.8, 0); ctx.stroke();
+      ctx.restore();
     }
     else if (e.kind === "puff") {
       const u = e.t / e.life; ctx.save(); ctx.globalAlpha = 1 - u; ctx.fillStyle = e.col;
@@ -5466,12 +5477,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
        sink 내려오는 빠르기 · speed·acc 날아가는 빠르기·가속(S 단위)
        open(F) 펴기 — 리그·텍스처를 만든다(접으면 F 와 같이 버린다) · step(F, dt) 리그 물리(매 스텝, 접는 동안도)
        move(F, dt) 몸에 주는 힘(없어도 된다) · pose(F) → { tilt, k, d } 몸 기울기 스프링 · foot(F, L) → 발 목표(없으면 떨어질 때 발)
-       draw(F, layer) "back" 고양이 뒤 · "pack" 몸 위·머리 밑(등에 멘 것 — composeCat 이 부른다) · "front" 얼굴 다음(앞발로 쥔 것)
+       draw(F, layer) "back" 고양이 뒤 · "pack" 몸 위·머리 밑(등에 멘 것 — composeCat 이 부른다) · "front" 얼굴 다음(앞발로 쥔 풍선)
        land(F) 내려앉는 순간(풍선 놓기) }
      F = cat.fly { key, why: down|up|back, t, phase: open → go → close, goal: { x, top }, ax(몸 가로 가속), rig }. 새 탈것은 fly-rig.js 의
      RIDES 에 쓰임을 적고 여기에 spec 하나를 더하면 고르기·펴기·날기·접기·그리기가 다 붙는다 */
   const PACK = [2, -27], PACK_PROBE = jigProbe(PACK[0], PACK[1]); // 등 가운데: 낙하산 꾸러미·제트팩
-  const WING_REST = [0.4, 0.35, 0.3]; // 날개 마디 각(몸 위쪽에서 등 쪽으로)
+  const WING_REST = [0.4, 0.25, 0.2]; // 날개 마디 각(몸 위쪽에서 등 쪽으로) — 덜 휘어 날개답게
   const FLY_CLOSE = 0.36, FLY_LABEL = "나는 중";
   let lastRide = null;
   const accentNow = () => theme.accent; // 앱 포인트 색(readTheme 이 덮는다)
@@ -5574,6 +5585,14 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
 
   /* ----- 날개: 어깨뼈에서 자라난 털 날개 한 쌍. 뿌리는 어깨 속에 넓게 묻히고(몸 무늬가 그대로 이어진다), 접을 땐 등을 따라 눕는다 ----- */
   const WING_FOLD = [1.35, 1.5, 1.62]; // 접힌 날개 마디 각(등을 따라 뒤로 눕는다)
+  /** 날갯짓에 흩날리는 깃털 하나: 가까운 날개 가운데쯤 뒷가장자리에서. 색은 깃 끝(포인트 색)이나 털 색 */
+  function wingFeather(F) {
+    const c = cat, r = F.rig, w = r.near, dir = (a) => { const b = c.rot - c.face * a; return [Math.sin(b), -Math.cos(b)]; };
+    const root = onBody(13, backY(13) + 2), d0 = dir(w.a[0]), d1 = dir(w.a[1]), u = rand(0.3, 1), n = dir(w.a[1] + Math.PI / 2), off = rand(6, 14) * S;
+    const x = root[0] + d0[0] * r.len[0] + d1[0] * r.len[1] * u + n[0] * off, y = root[1] + d0[1] * r.len[0] + d1[1] * r.len[1] * u + n[1] * off;
+    effects.push({ kind: "feather", x, y, vx: c.vx * 0.25 + rand(-30, 30) * S, vy: c.vy * 0.25 + rand(-25, 10) * S, t: 0, life: rand(1.1, 1.6),
+      rot: rand(0, TAU), vr: rand(-3, 3), len: rand(5, 7.5), col: Math.random() < 0.6 ? r.tipCol : c.coatTex.base, ph: rand(0, TAU) });
+  }
   function drawWing(F, w, far) {
     const c = cat, r = F.rig, o = r.o ?? 0;
     if (o < 0.02 || !c.coatTex) return;
@@ -5686,12 +5705,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     }
   }
 
-  /* ----- 풍선 다발: 앞발이나 꼬리 끝에 감은 줄(점 사슬), 풍선끼리 부딪혀 흔들린다 ----- */
-  function balloonTie(paw) {
-    const c = cat;
-    if (paw) return c.legs[NEAR_FRONT].footW.slice();
-    const t = c.tail[TAIL_N - 1]; return [t.x, t.y];
-  }
+  /* ----- 풍선 다발: 앞발로 쥔 줄(점 사슬), 풍선끼리 부딪혀 흔들린다 ----- */
+  const balloonTie = () => cat.legs[NEAR_FRONT].footW.slice(); // 줄은 가까운 앞발로 쥔다
   function drawBalloons(bs, o, alpha = 1) {
     if (o < 0.02) return;
     ctx.save(); ctx.globalAlpha *= alpha;
@@ -5714,7 +5729,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
 
   const RIDE_SPECS = {
     chute: {
-      sink: 70,
+      sink: 105,
       open(F) {
         const p = risers()[0];
         const a = accentNow(); // 갓의 폭은 포인트 색과 그 옅은 색으로 번갈아
@@ -5741,15 +5756,16 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       sink: 115, speed: 300, acc: 900,
       open(F) {
         const fast = F.why !== "down", c = cat;
-        F.rig = { near: makeWing(WING_REST), far: makeWing(WING_REST), rate: fast ? 15 : 8, amp: fast ? 0.75 : 0.4, lift: 0, o: 0,
+        F.rig = { near: makeWing(WING_REST), far: makeWing(WING_REST), rate: fast ? 13 : 9, amp: fast ? 0.9 : 0.5, lift: 0, o: 0, feather: 0.3, tipCol: tint(accentNow(), 0.25),
           tip: flyTex([tint(accentNow(), 0.1), tint(accentNow(), 0.5)]), len: [24, 23, 20].map((v) => v * S * c.bd.bx), fluff: c.fur === "long" ? 1.15 : c.fur === "medium" ? 1.07 : 1 };
         F.rig.far.ph = 0.5;
       },
       step(F, dt) {
-        const r = F.rig, calm = reduced.matches, o = { rate: r.rate * (calm ? 0.6 : 1), amp: F.phase === "close" ? 0 : r.amp * (calm ? 0.5 : 1), rest: WING_REST, k: lerp(320, 200, cat.soft), d: lerp(18, 11, cat.soft) };
+        const r = F.rig, calm = reduced.matches, o = { rate: r.rate * (calm ? 0.6 : 1), amp: F.phase === "close" ? 0 : r.amp * (calm ? 0.5 : 1), rest: WING_REST, k: lerp(420, 300, cat.soft), d: lerp(22, 15, cat.soft) };
         r.lift = stepWing(r.near, dt, o); stepWing(r.far, dt, o); r.o = flyOpen(F);
+        if (F.phase === "go" && !calm && (r.feather -= dt) < 0) { r.feather = rand(0.22, 0.5); wingFeather(F); } // 날갯짓에 깃털이 몇 개씩 흩날린다
       },
-      move(F, dt) { cat.vy -= F.rig.lift * (F.why === "down" ? 160 : 260) * S * dt; }, // 날갯짓에 몸이 살짝 오르내린다
+      move(F, dt) { cat.vy -= F.rig.lift * (F.why === "down" ? 200 : 320) * S * dt; }, // 날갯짓에 몸이 오르내린다(힘 있게)
       pose(F) { return { tilt: clamp(cat.vx / (900 * S), -0.32, 0.32) + 0.04 * F.rig.lift, k: 90, d: 12 }; },
       draw(F, layer) { if (layer === "back") drawWing(F, F.rig.far, true); else if (layer === "pack") drawWing(F, F.rig.near, false); }, // 먼 날개는 몸 뒤, 가까운 날개는 몸 위·머리 밑
     },
@@ -5773,15 +5789,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     balloons: {
       sink: 90, speed: 170, acc: 520,
       open(F) {
-        const c = cat, paw = Math.random() < 0.6, at = balloonTie(paw), first = Math.floor(Math.random() * PASTEL.length);
-        F.rig = { paw, o: 0, bs: [0, 1, 2].map((i) => ({ rope: makeRope(6, at[0], at[1], 0.2 * S, 0, -1), r: rand(8.5, 10.5) * S * c.bd.bx,
-          len: ((62 + i * 11) * S) / 5, tex: flyTex(PASTEL[(first + i * 2) % PASTEL.length]), wob: { x: 1, v: 0 } })) };
+        const c = cat, at = balloonTie(), first = Math.floor(Math.random() * PASTEL.length);
+        F.rig = { o: 0, bs: [0, 1, 2].map((i) => ({ rope: makeRope(6, at[0], at[1], 0.2 * S, 0, -1), r: rand(13, 15.5) * S * c.bd.bx,
+          len: ((74 + i * 13) * S) / 5, tex: flyTex(PASTEL[(first + i * 2) % PASTEL.length]), wob: { x: 1, v: 0 } })) };
       },
       step(F, dt) {
         const r = F.rig, calm = reduced.matches;
         r.o = flyOpen(F);
         if (r.gone) return;
-        const at = balloonTie(r.paw);
+        const at = balloonTie();
         r.bs.forEach((b, i) => {
           stepRope(b.rope, at, null, dt, { seg: Math.max(0.2 * S, b.len * r.o), grav: 400 * S, lift: 2600 * S, drag: calm ? 6 : 2.2, wind: calm ? 0 : Math.sin(time * 1.3 + i * 2) * 140 * S });
           const e = b.rope[b.rope.length - 1], sp = Math.hypot(e.x - e.px, e.y - e.py) / dt;
@@ -5791,13 +5807,13 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         pushApart(ends, 0.5);
         for (const q of ends) { q.e.x = q.x; q.e.y = q.y; }
       },
-      pose(F) { // 줄에 매달린다: 앞발로 쥐었으면 풍선 쪽으로 몸이 들리고, 꼬리에 감았으면 엉덩이부터 들려 앞이 숙는다
-        const c = cat, r = F.rig, at = balloonTie(r.paw), e = r.bs[0].rope[r.bs[0].rope.length - 1], th = r.gone ? 0 : Math.atan2(e.x - at[0], -(e.y - at[1]));
-        return { tilt: r.paw ? clamp(th * 0.25, -0.25, 0.25) - 0.1 * c.face : clamp(th * 0.2, -0.2, 0.2) + 0.25 * c.face, k: 70, d: 9 };
+      pose(F) { // 줄에 매달린다: 풍선 쪽으로 몸이 살짝 들린다
+        const c = cat, r = F.rig, at = balloonTie(), e = r.bs[0].rope[r.bs[0].rope.length - 1], th = r.gone ? 0 : Math.atan2(e.x - at[0], -(e.y - at[1]));
+        return { tilt: clamp(th * 0.25, -0.25, 0.25) - 0.1 * c.face, k: 70, d: 9 };
       },
       foot(F, L) { // 앞발로 쥐었으면 그 발을 풍선 쪽으로 든다
         const r = F.rig;
-        if (!r.paw || r.gone || L.idx !== NEAR_FRONT || F.phase === "close") return null;
+        if (r.gone || L.idx !== NEAR_FRONT || F.phase === "close") return null;
         const h = hipWorld(L), e = r.bs[0].rope[r.bs[0].rope.length - 1], f = bodyFwd(), d0 = Math.hypot(e.x - h[0], e.y - h[1]) || 1;
         const dx = (e.x - h[0]) / d0 + f[0] * 1.1, dy = (e.y - h[1]) / d0 + f[1] * 1.1, d = Math.hypot(dx, dy) || 1, reach = (L.a + L.b) * 0.92 * S; // 얼굴 앞으로 내밀어 든다
         return [h[0] + (dx / d) * reach, h[1] + (dy / d) * reach];
@@ -5811,9 +5827,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
           step(dt) { this.vy = (this.vy || 0) - 90 * S * dt; for (const [i, b] of bs.entries()) for (const q of b.rope) { q.y += this.vy * dt; q.x += Math.sin(time * 1.4 + i) * 12 * S * dt; } },
           drawFront(k) { drawBalloons(bs, 1, 1 - smooth((k - 0.6) / 0.4)); } });
       },
-      draw(F, layer) { // 앞발로 쥐었으면 앞(발이 얼굴·가슴 앞), 꼬리에 감았으면 고양이 뒤
-        if (layer !== (F.rig.paw ? "front" : "back") || F.rig.gone) return;
-        if (F.rig.paw && F.phase !== "close") drawLegOnTop(NEAR_FRONT); // 줄을 쥔 앞발은 얼굴·가슴 앞에
+      draw(F, layer) { // 앞발로 쥐었으니 앞(발이 얼굴·가슴 앞)
+        if (layer !== "front" || F.rig.gone) return;
+        if (F.phase !== "close") drawLegOnTop(NEAR_FRONT); // 줄을 쥔 앞발은 얼굴·가슴 앞에
         drawBalloons(F.rig.bs, F.rig.o ?? 0);
       },
     },
@@ -6098,7 +6114,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     drawFurnitureBack();
     drawDecor();
     drawActBack();
-    drawFly("back"); // 낙하산 갓·줄, 먼 날개, 꼬리에 감은 풍선: 고양이 뒤
+    drawFly("back"); // 낙하산 갓·줄, 먼 날개: 고양이 뒤
     if (wf) { const wc = FA.wheelCircle(S, wf.slotW); ctx.save(); ctx.beginPath(); ctx.arc(wf.x, BASE_Y + wc.dy, wc.r * (1 + 2.5 * (1 - wf.inV)), 0, TAU); ctx.clip(); }
     // 상자 안(상자 놀이): 테두리 아래는 상자 앞벽 폭(바닥까지), 그 위는 머리 둘레만 보인다 — 상자는 칸에 맞춰 크기가 정해져 몸·털이
     // 옆·바닥 밑으로 비쳤다(사용자: 몸통이 밖으로 빠져나옴). 상자 밖에서 솟은 꼬리·등도 안 보인다(테두리·상자 끝에서 잘린 꼬리가 떠 보였다).

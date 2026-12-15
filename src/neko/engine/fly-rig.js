@@ -137,11 +137,12 @@ export function stepCanopy(pts, rest, dt, { k = 160, d = 11, mix = 0.2 }) {
  */
 export function stepWing(w, dt, { rate, amp, rest = [-0.5, -0.25, -0.15], k = 260, d = 14 }) {
   w.ph += rate * dt;
-  const flap = Math.sin(w.ph);
+  const flap = Math.sin(w.ph + 0.45 * Math.sin(w.ph)); // 힘 있는 날갯짓: 한쪽(내리치기)은 빠르게, 되돌리기는 느리게
   const goal = [rest[0] + amp * flap, 0, 0];
   for (let i = 0; i < 3; i++) {
     const tgt = i === 0 ? goal[0] : w.a[i - 1] + rest[i];
-    const kk = i === 0 ? k * 2.2 : k / i, dd = i === 0 ? d * 1.5 : d / Math.sqrt(i);
+    // 가운데·끝 마디도 꽤 단단하게(흐물거리지 않게) — 끝은 살짝만 늦게 따라온다
+    const kk = i === 0 ? k * 2.6 : (k * 1.6) / i, dd = i === 0 ? d * 1.6 : (d * 1.3) / Math.sqrt(i);
     w.v[i] += (-kk * (w.a[i] - tgt) - dd * w.v[i]) * dt;
     w.a[i] += w.v[i] * dt;
   }
