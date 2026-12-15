@@ -9,16 +9,18 @@
       var pref = localStorage.getItem("nekodesk_theme");
       var dark = pref === "dark" || (pref === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
       if (!dark) document.documentElement.classList.add("light");
-      // 앱 CSS 가 오기 전 첫 그림도 앱 바탕색으로(App.css --bg-base 와 같은 색 — 나중에 온 App.css 가 이긴다). 없으면 창 바탕(다크)이 비쳤다
-      var bootBg = document.createElement("style");
-      bootBg.textContent = "html{background:" + (dark ? "#0e0e12" : "#f3f1ed") + "}";
-      document.head.appendChild(bootBg);
-      // 투명 창(캡처 막·빛·마당 고양이·마당 선물)은 첫 그림부터 투명하게. main.tsx 가 class 를 달기 전에
-      // 앱 바탕색이 한 프레임 모니터 전체를 덮어 깜빡였다(마당을 켤 때 모든 모니터). 창 이름은 Tauri 가 먼저 심어 둔다
+      // 투명 창(캡처 막·빛·마당 고양이·마당 선물·액자)은 첫 그림부터 투명하게 — main.tsx 의 capture-window 와 같은 목록(index-boot.test 가
+      // 맞춘다). main.tsx 가 class 를 달기 전에 앱 바탕색이 모니터 전체를 덮어 깜빡였다(마당을 켤 때 모든 모니터). 창 이름은 Tauri 가 먼저 심어 둔다
       var win = ((window.__TAURI_INTERNALS__ || {}).metadata || {}).currentWindow;
       var label = (win && win.label) || "";
-      if (/^(capture-|neko-decor-)/.test(label) || label === "glow" || label === "neko-screen") {
+      if (/^(capture-|neko-decor-|neko-wall-)/.test(label) || label === "glow" || label === "neko-screen") {
         document.documentElement.classList.add("capture-window");
+      } else {
+        // 앱 창은 앱 CSS 가 오기 전 첫 그림도 앱 바탕색으로(App.css --bg-base 와 같은 색 — 나중에 온 App.css 가 이긴다). 없으면 창 바탕(다크)이 비쳤다.
+        // 투명 창엔 안 붙인다: 액자 창(neko-wall-)이 목록에서 빠져 이 바탕이 개발 앱에선 몇 초 배경화면을 덮었다(2026-12-15)
+        var bootBg = document.createElement("style");
+        bootBg.textContent = "html{background:" + (dark ? "#0e0e12" : "#f3f1ed") + "}";
+        document.head.appendChild(bootBg);
       }
     </script>
     <style>
