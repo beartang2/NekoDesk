@@ -2311,6 +2311,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const garments = wt ? [wt.bottom, wt.top].filter(Boolean) : [];
     if (garments.length) { const torso = new Path2D(); addBody(torso, 1.6 * S); clipped(torso, (g) => { for (const t of garments) drawTex(g, t, bm); }); }
     if (c.fly && c.fly.rig.straps) clipped(body, () => drawStraps(c.fly)); // 날기: 꾸러미·제트팩 멜빵 — 몸·옷 위, 가까운 다리 밑
+    if (c.fly) drawFly("pack"); // 날기: 등에 멘 것·가까운 날개 — 몸 위, 머리 밑(구도상 얼굴 앞으로 못 온다)
     if (!legsUnder) clipped(nearLegs, (g) => { paintLegs(g, false); paintSleeves(g, false); });
     if (c.tailFront) paintTail(); // 앉아서 앞으로 감은 꼬리
     // 몸 밖으로 늘어지는 자락(자켓 밑단·망토 자락·치마): 오려 내지 않고 다리 위에. 엎드리면 바닥 밑으로 내려가지 않게 바닥에서 자른다
@@ -5465,7 +5466,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
        sink 내려오는 빠르기 · speed·acc 날아가는 빠르기·가속(S 단위)
        open(F) 펴기 — 리그·텍스처를 만든다(접으면 F 와 같이 버린다) · step(F, dt) 리그 물리(매 스텝, 접는 동안도)
        move(F, dt) 몸에 주는 힘(없어도 된다) · pose(F) → { tilt, k, d } 몸 기울기 스프링 · foot(F, L) → 발 목표(없으면 떨어질 때 발)
-       draw(F, layer) "back" 고양이 뒤 · "front" 고양이 앞(얼굴 다음) · land(F) 내려앉는 순간(풍선 놓기) }
+       draw(F, layer) "back" 고양이 뒤 · "pack" 몸 위·머리 밑(등에 멘 것 — composeCat 이 부른다) · "front" 얼굴 다음(앞발로 쥔 것)
+       land(F) 내려앉는 순간(풍선 놓기) }
      F = cat.fly { key, why: down|up|back, t, phase: open → go → close, goal: { x, top }, ax(몸 가로 가속), rig }. 새 탈것은 fly-rig.js 의
      RIDES 에 쓰임을 적고 여기에 spec 하나를 더하면 고르기·펴기·날기·접기·그리기가 다 붙는다 */
   const PACK = [2, -27], PACK_PROBE = jigProbe(PACK[0], PACK[1]); // 등 가운데: 낙하산 꾸러미·제트팩
@@ -5597,7 +5599,6 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     path.quadraticCurveTo(T[0][0], T[0][1], bb[0], bb[1]);
     path.closePath();
     ctx.save();
-    if (!far) { const out = new Path2D(); out.rect(RX, RY, RW, RH); addHead(out); ctx.clip(out, "evenodd"); } // 가까운 날개도 머리 뒤로(어깨에서 나와 머리를 덮지 않게)
     paintFur(path, !far, far ? 0.1 : 0);
     { // 뿌리에서 끝으로 아주 옅게 밝아지는(밝은 털이면 짙어지는) 결: 뿌리는 몸과 이어지고, 몸 위로 펼친 날개 면은 몸과 갈려 보인다
       const lum = hueSat(c.coat.body)[2], tone = lum < 0.5 ? "255, 255, 255" : "40, 28, 48", g = ctx.createLinearGradient(P[0][0], P[0][1], P[2][0], P[2][1]);
@@ -5623,14 +5624,14 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   const risers = () => [onBody(CHUTE.x1 - 3, backY(CHUTE.x1 - 3) + 1.5 - CHUTE.h * 0.8), onBody(CHUTE.x0 + 3, backY(CHUTE.x0 + 3) + 1.5 - CHUTE.h * 0.8)];
   function drawChute(F, layer) {
     const r = F.rig, o = r.o ?? 0;
-    if (layer === "front") { // 꾸러미 + 뚜껑(덮개 끝이 살짝 짙다)
+    if (layer === "pack") { // 꾸러미 + 뚜껑(덮개 끝이 살짝 짙다)
       const k = F.phase === "close" ? Math.min(1, o * 1.4) : 1;
       if (k < 0.02) return;
       const body = backShape(CHUTE.x0, CHUTE.x1, CHUTE.h, -1.5, k), lid = backShape(CHUTE.x0 - 1, CHUTE.x1 + 1, 3.4 * k + 1, CHUTE.h * k - 3.4 * k - 1.5, 1);
       paintSil(body.path, r.tex, body.m); paintSil(lid.path, r.tex, lid.m, 0.14);
       return;
     }
-    if (o < 0.02 || !r.C) return;
+    if (layer !== "back" || o < 0.02 || !r.C) return;
     const rs = risers(), P = r.pts, n = P.length;
     ctx.save(); ctx.strokeStyle = "rgba(96, 84, 108, 0.55)"; ctx.lineWidth = 0.8 * S; ctx.beginPath(); // 줄: 갓 테두리 → 가까운 고리
     for (let i = 0; i < n; i++) { const q = P[i], a = Math.hypot(q.x - rs[0][0], q.y - rs[0][1]) < Math.hypot(q.x - rs[1][0], q.y - rs[1][1]) ? rs[0] : rs[1]; ctx.moveTo(q.x, q.y); ctx.lineTo(a[0], a[1]); }
@@ -5750,7 +5751,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       },
       move(F, dt) { cat.vy -= F.rig.lift * (F.why === "down" ? 160 : 260) * S * dt; }, // 날갯짓에 몸이 살짝 오르내린다
       pose(F) { return { tilt: clamp(cat.vx / (900 * S), -0.32, 0.32) + 0.04 * F.rig.lift, k: 90, d: 12 }; },
-      draw(F, layer) { drawWing(F, layer === "back" ? F.rig.far : F.rig.near, layer === "back"); },
+      draw(F, layer) { if (layer === "back") drawWing(F, F.rig.far, true); else if (layer === "pack") drawWing(F, F.rig.near, false); }, // 먼 날개는 몸 뒤, 가까운 날개는 몸 위·머리 밑
     },
     jet: {
       sink: 120, speed: 360, acc: 1100,
@@ -5767,7 +5768,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       },
       move(F, dt) { if (F.phase === "go" && !reduced.matches) cat.vy += rand(-1, 1) * 60 * S * dt; }, // 분사가 들쭉날쭉: 몸·털·꼬리가 따라 흔들린다
       pose() { const c = cat; return { tilt: clamp(Math.atan2(c.vy, Math.abs(c.vx) + 60 * S), -0.9, 0.3) * c.face, k: 80, d: 10 }; }, // 코가 나는 쪽으로: 오를 땐 들고 뒤로 뿜는다
-      draw(F, layer) { if (layer === "front") drawJet(F); },
+      draw(F, layer) { if (layer === "pack") drawJet(F); },
     },
     balloons: {
       sink: 90, speed: 170, acc: 520,
@@ -5810,8 +5811,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
           step(dt) { this.vy = (this.vy || 0) - 90 * S * dt; for (const [i, b] of bs.entries()) for (const q of b.rope) { q.y += this.vy * dt; q.x += Math.sin(time * 1.4 + i) * 12 * S * dt; } },
           drawFront(k) { drawBalloons(bs, 1, 1 - smooth((k - 0.6) / 0.4)); } });
       },
-      draw(F, layer) {
-        if (layer !== "front" || F.rig.gone) return;
+      draw(F, layer) { // 앞발로 쥐었으면 앞(발이 얼굴·가슴 앞), 꼬리에 감았으면 고양이 뒤
+        if (layer !== (F.rig.paw ? "front" : "back") || F.rig.gone) return;
         if (F.rig.paw && F.phase !== "close") drawLegOnTop(NEAR_FRONT); // 줄을 쥔 앞발은 얼굴·가슴 앞에
         drawBalloons(F.rig.bs, F.rig.o ?? 0);
       },
@@ -6097,7 +6098,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     drawFurnitureBack();
     drawDecor();
     drawActBack();
-    drawFly("back"); // 낙하산 갓·먼 날개: 고양이 뒤
+    drawFly("back"); // 낙하산 갓·줄, 먼 날개, 꼬리에 감은 풍선: 고양이 뒤
     if (wf) { const wc = FA.wheelCircle(S, wf.slotW); ctx.save(); ctx.beginPath(); ctx.arc(wf.x, BASE_Y + wc.dy, wc.r * (1 + 2.5 * (1 - wf.inV)), 0, TAU); ctx.clip(); }
     // 상자 안(상자 놀이): 테두리 아래는 상자 앞벽 폭(바닥까지), 그 위는 머리 둘레만 보인다 — 상자는 칸에 맞춰 크기가 정해져 몸·털이
     // 옆·바닥 밑으로 비쳤다(사용자: 몸통이 밖으로 빠져나옴). 상자 밖에서 솟은 꼬리·등도 안 보인다(테두리·상자 끝에서 잘린 꼬리가 떠 보였다).
@@ -6116,7 +6117,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     composeCat();
 
     drawFace();
-    drawFly("front"); // 등에 멘 것·가까운 날개·풍선: 옷 위, 얼굴 다음
+    drawFly("front"); // 앞발로 쥔 풍선: 얼굴 다음
     // 입에 문 물건은 고양이와 같은 겹: 상자 앞벽·가구 앞 겹·캣휠 테·내민 앞발·앞에 숨기 물건이 고양이처럼 가린다
     // (맨 앞에 그리면 상자에 들어가 뒤질 때 문 물건만 상자 밖으로 보였다 — 사용자)
     drawCarry();
