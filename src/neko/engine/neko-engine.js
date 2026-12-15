@@ -6004,6 +6004,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (!key || !RIDE_SPECS[key]) return false;
     lastRide = key;
     c.fly = { key, why, t: 0, phase: "open", goal, ax: 0, rig: {} };
+    emit("fly", { ride: key, why }); // 비행 하나에 한 번(호스트가 네코 기억에 남긴다)
     RIDE_SPECS[key].open(c.fly);
     if (!reduced.matches) { const p = packAt(); burst(p[0], p[1], 6, accentNow()); } // 뿅
     if (c.mode !== "fall") setMode("fall"); else refreshLabel();

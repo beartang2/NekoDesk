@@ -10,3 +10,12 @@ export const ACT_LABEL: Partial<Record<string, string>> = {
 /** neko.act 의 갈 곳·선물 다루기 키(도구 표·nekoAct 가 같이 쓴다 — 도구 표가 nekoAct 를 바로 부르면 고리가 생긴다) */
 export const PLACE_KEYS = ["room", "living", "yard"] as const;
 export const GIFT_HOWS = ["sniff", "bat", "roll", "sit_on", "bite", "bring"] as const;
+
+/** 날기(엔진 fly — 저절로만 한다, neko.act 에는 없다): 탈것 이름(fly-rig RIDES 키) */
+export const RIDE_LABEL: Record<string, string> = { chute: "낙하산", wings: "날개", jet: "제트팩", balloons: "풍선", magic: "마법" };
+/** 날기 상황: 언제 저절로 나는지(when — neko.self)·기억에 남는 한 일(did — 최근 한 일) */
+export const FLY_WHY: Record<"down" | "up" | "back", { when: string; did: string }> = {
+  down: { when: "높은 데서 떨어질 때", did: "높은 데서 떨어지다 펴고 내려옴" },
+  back: { when: "세게 던져졌을 때", did: "세게 던져졌다가 날아 돌아옴" },
+  up: { when: "마당에서 못 닿는 높은 창 위로 갈 때", did: "못 닿는 높은 창 위로 날아 오름" },
+};

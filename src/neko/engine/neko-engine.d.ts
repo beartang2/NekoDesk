@@ -152,6 +152,8 @@ export interface NekoEvents {
   furnitureMenu: { id: string; x: number; y: number };
   /** 꿈 말풍선이 떴다(true)·접혔다(false) */
   dream: boolean;
+  /** 날기 시작(비행 하나에 한 번): 탈것(fly-rig RIDES 키)과 상황 — down 높은 데서 내려옴 · up 못 닿는 창에 오름 · back 던져져 돌아옴 */
+  fly: { ride: string; why: "down" | "up" | "back" };
   /** iOS 가 화면 그림(GPU)을 버린 것을 알아채 고양이를 다시 그렸다. 호스트는 다른 층도 다시 그리게 한다(흰 화면이 남지 않게) */
   repaint: void;
   /** 네코가 조명을 톡: 켜짐이 바뀌었다(호스트가 이 기기에 기억해 setFurniture 의 on 으로 돌려준다) */

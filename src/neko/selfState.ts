@@ -9,6 +9,7 @@ import { FEELING_TEXT, nekoFeeling } from "./feeling";
 import { todayLine } from "./specialDays";
 import { bigState } from "./presence";
 import { lookText } from "./summarize";
+import { FLY_WHY, RIDE_LABEL } from "./actLabels";
 
 /**
  * 네코가 제 상태를 안다(0.1.28, 사용자: 지금 제 모습·색을 확인할 수 있게, 하는 일을 스스로 알게).
@@ -28,7 +29,8 @@ const MAX = 200;
 /** 같은 상태가 이만큼 안에 다시 오면 한 줄로 잇는다 */
 const JOIN_MS = 60_000;
 
-export interface SelfEntry { at: number; end: number; label: string }
+/** fly = 날기 줄(noteFly): 상황과 지금까지 탄 것·횟수 — 이어 붙일 때 본다 */
+export interface SelfEntry { at: number; end: number; label: string; fly?: { why: keyof typeof FLY_WHY; rides: string[]; n: number } }
 
 let cur: { label: string; at: number } | null = null;
 
@@ -64,10 +66,31 @@ export function noteMoment(label: string, now = Date.now()): void {
   write(list.slice(-MAX));
 }
 
-/** 방금까지 하던 일(MIN_MS 넘게 이어진 것만 — 한순간의 일·몇 초짜리 걷기는 아니다). 없으면 "" */
+const flyLine = (f: NonNullable<SelfEntry["fly"]>) => `날기: ${FLY_WHY[f.why].did}(${f.rides.join("·")})${f.n > 1 ? ` ${f.n}번` : ""}`;
+
+/**
+ * 날았다(엔진 fly — 몇 초라 noteLabel 엔 안 남는다). 같은 상황으로 JOIN_MS 안에 또 날면 그 줄에 잇는다: 탄 것을 더하고 횟수를 센다
+ * (탈것은 바로 앞 것을 빼고 고르니 연달아 던지면 탈것이 번갈아 — 탈것이 아니라 상황으로 묶는다)
+ */
+export function noteFly(ride: string, why: string, now = Date.now()): void {
+  if (!Object.prototype.hasOwnProperty.call(FLY_WHY, why)) return;
+  const w = why as keyof typeof FLY_WHY, name = RIDE_LABEL[ride] ?? ride;
+  const list = read().filter((e) => e.end > now - SELF_LOG_MS);
+  const last = list[list.length - 1];
+  if (last?.fly?.why === w && now - last.end < JOIN_MS) {
+    const f = { ...last.fly, rides: last.fly.rides.includes(name) ? last.fly.rides : [...last.fly.rides, name], n: last.fly.n + 1 };
+    Object.assign(last, { end: now, fly: f, label: flyLine(f) });
+  } else {
+    const f = { why: w, rides: [name], n: 1 };
+    list.push({ at: now, end: now, label: flyLine(f), fly: f });
+  }
+  write(list.slice(-MAX));
+}
+
+/** 방금까지 하던 일(MIN_MS 넘게 이어진 것만 — 한순간의 일·몇 초짜리 걷기·날기는 아니다). 없으면 "" */
 export function lastDoing(now = Date.now()): string {
   if (cur && now - cur.at >= MIN_MS) return cur.label;
-  const spans = read().filter((e) => e.end > e.at && e.end > now - SELF_LOG_MS);
+  const spans = read().filter((e) => e.end > e.at && !e.fly && e.end > now - SELF_LOG_MS);
   return spans[spans.length - 1]?.label ?? "";
 }
 
@@ -93,7 +116,7 @@ async function dreams(since: number): Promise<{ at: number; text: string }[]> {
 export async function recentDoings(now = Date.now()): Promise<string> {
   const since = now - SELF_LOG_MS;
   const rows: { at: number; line: string }[] = read().filter((e) => e.end > since)
-    .map((e) => ({ at: e.at, line: e.end === e.at ? `- ${hm(e.at)} ${e.label}` : `- ${hm(e.at)}–${hm(e.end)} ${e.label}` }));
+    .map((e) => ({ at: e.at, line: e.end === e.at || e.fly ? `- ${hm(e.at)} ${e.label}` : `- ${hm(e.at)}–${hm(e.end)} ${e.label}` })); // 날기는 처음 시각만(횟수가 줄에 있다)
   const w = await lastWalk();
   if (w && walkStart(w) > since && walkStart(w) <= now) {
     rows.push({ at: walkStart(w), line: `- ${hm(walkStart(w))}–${walkEnd(w) > now ? "" : hm(walkEnd(w))} 산책${w.done ? "" : "(아직 다녀오는 중)"}` });
@@ -126,6 +149,8 @@ export async function selfStateText(now = Date.now()): Promise<string> {
     // 속마음(docs/neko-heart.md §5): 사건 수 많은 순 12개, 털어놓은 비밀까지. 아직 말 안 한 비밀은 수만 — 내용은 첫마디로 털어놓을 때까지 모른다
     part(() => `내 속마음:\n${heartLines(heart, { secrets: "told", max: 12 }) || "- 아직 굳은 것 없음"}`, "내 속마음: 알 수 없음"),
     untold !== "0" ? `아직 말하지 않은 비밀: ${untold}개(내용은 지금 떠오르지 않는다)` : "",
+    // 저절로 하는 것(엔진이 정한다 — neko.act 에 없다): 날기. 사실만
+    `저절로 하는 것: 날기 — ${Object.values(FLY_WHY).map((x) => x.when).join(", ")} 탈것(${Object.values(RIDE_LABEL).join("·")}) 하나를 펴고 난다. neko.act 로는 못 한다`,
     // 직접 고를 수 있는 행동(neko.act) — 이 자리에서 지금 되는 것만. 도구 표와 고리가 생기지 않게 쓸 때 불러온다
     part(async () => `지금 할 수 있는 행동(neko.act): ${(await import("./nekoAct")).actOptionsText()}`, "지금 할 수 있는 행동(neko.act): 알 수 없음"),
   ])).filter(Boolean).join("\n");

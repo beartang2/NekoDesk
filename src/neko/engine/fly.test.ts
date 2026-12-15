@@ -126,12 +126,14 @@ describe("탈것 고르기·리그(순수)", () => {
 
 describe("날기(엔진)", { timeout: 60_000 }, () => {
   test("높이서 놓으면 펴서 천천히 내려오고, 낮게 놓으면 안 편다. 다 내려오면 치운다", () => {
-    const y = yard(), x = y.c.x;
+    const y = yard(), x = y.c.x, flown: unknown[] = [];
+    y.n.on("fly", (f) => flown.push(f)); // 비행 하나에 한 번(호스트가 네코 기억에 남긴다)
     y.lift(x, 220);
     const seen = untilDown(y);
     expect(seen.length).toBe(1);
     expect(RIDES[seen[0].key as keyof typeof RIDES].down).toBe(true);
     expect(seen[0].why).toBe("down");
+    expect(flown).toEqual([{ ride: seen[0].key, why: "down" }]);
     expect(y.c.fly).toBeNull(); // 접고 버렸다
     y.run(120 * 3); // 놓아 보낸 풍선도 날아가 사라진다
     expect(y.n.leftovers).toBe(0);
@@ -148,7 +150,8 @@ describe("날기(엔진)", { timeout: 60_000 }, () => {
   });
 
   test("세게 던지면 날아가다 멈추고 날아서 잡혔던 자리로 돌아온다", () => {
-    const y = yard(), home = y.c.x, c = y.c, h = [c.head.x, c.head.y];
+    const y = yard(), home = y.c.x, c = y.c, h = [c.head.x, c.head.y], flown: unknown[] = [];
+    y.n.on("fly", (f) => flown.push(f));
     y.point("pointerdown", h[0], h[1]); now += 200; y.point("pointermove", h[0], h[1] - 6);
     y.run(60, () => y.point("pointermove", h[0], h[1] - 80));
     y.run(6, (i) => y.point("pointermove", h[0] + 90 * (i + 1), h[1] - 80 - 40 * (i + 1))); // 휙
@@ -156,6 +159,7 @@ describe("날기(엔진)", { timeout: 60_000 }, () => {
     const seen = untilDown(y, 120 * 30);
     expect(seen.map((f) => f.why)).toEqual(["back"]);
     expect(RIDES[seen[0].key as keyof typeof RIDES].back).toBe(true);
+    expect(flown).toEqual([{ ride: seen[0].key, why: "back" }]);
     expect(Math.abs(c.x - home)).toBeLessThan(40);
     expect(c.fly).toBeNull();
   });

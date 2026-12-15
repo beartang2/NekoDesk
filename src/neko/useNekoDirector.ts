@@ -15,7 +15,7 @@ import { useNekoNeeds } from "./director/needsStore";
 import { createScheduler, realClock, type Scheduler } from "./director/scheduler";
 import { onNekoSignal, useNekoApp, useNekoSessions } from "./director/stores";
 import { shownSession } from "./director/shown";
-import { noteLabel } from "./selfState";
+import { noteFly, noteLabel } from "./selfState";
 import { setActController } from "./nekoAct";
 import type { DirectorInput } from "./director/types";
 import { emotionPlan } from "./emotionMap";
@@ -314,6 +314,8 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
     }));
     // 최근 행동 기록(네코 제 상태 보기·첫마디 재료, neko/selfState). 화면 자리면 화면 창 엔진이 neko-evt 로 넘긴다
     offs.push(ctrl.on("label", (l) => noteLabel(l)));
+    // 날기는 몇 초라 label 로는 안 남는다 — 날 때마다 한 줄(같은 상황이 이어지면 그 줄에 센다). 마당에서 난 것도 같은 길로 온다
+    offs.push(ctrl.on("fly", (f) => noteFly(f.ride, f.why)));
     // 다른 기기의 큰 상태가 바뀌면 다시 계획한다
     offs.push(onPresence(() => { syncBox(); sch.update(); }));
     // 기울기는 맥·폰이 같이(neko_mind): 처음 한 번, 다른 기기에서 바뀌면 다시 읽는다

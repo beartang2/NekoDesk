@@ -44,6 +44,37 @@ describe("최근 행동 기록", () => {
     expect(lastDoing(min(5) + 3000)).toBe("창밖 새 구경");
   });
 
+  it("날기(몇 초짜리)도 한 줄: 탈것·상황. 같은 상황이 1분 안에 이어지면 그 줄에 탈것을 더하고 센다", async () => {
+    const { noteFly, noteLabel, recentDoings, lastDoing } = await fresh();
+    noteLabel("창밖 새 구경", min(0));
+    noteFly("chute", "down", min(1));
+    noteFly("balloons", "back", min(2));
+    noteFly("wings", "back", min(2) + 20_000);
+    noteFly("balloons", "back", min(2) + 50_000); // 탄 것은 겹치지 않게, 횟수만
+    noteFly("magic", "up", min(3));
+    noteFly("jet", "up", min(5)); // 1분 넘게 지나 새 줄
+    noteFly("chute", "sideways", min(6)); // 모르는 상황은 안 남긴다
+    expect(await recentDoings(min(6))).toBe([
+      "- 14:00– 창밖 새 구경(지금)",
+      "- 14:01 날기: 높은 데서 떨어지다 펴고 내려옴(낙하산)",
+      "- 14:02 날기: 세게 던져졌다가 날아 돌아옴(풍선·날개) 3번",
+      "- 14:03 날기: 못 닿는 높은 창 위로 날아 오름(마법)",
+      "- 14:05 날기: 못 닿는 높은 창 위로 날아 오름(제트팩)",
+    ].join("\n"));
+    noteLabel("걷는 중", min(7));
+    expect(lastDoing(min(7) + 3000)).toBe("창밖 새 구경"); // 날기는 '하던 일'이 아니다
+  });
+
+  it("neko.self: 저절로 하는 것(날기)은 사실만 한 줄 — 언제·탈것. neko.act 의 할 수 있는 행동엔 없다", async () => {
+    const { selfStateText } = await fresh();
+    const text = await selfStateText(min(1));
+    const line = text.split("\n").find((l) => l.startsWith("저절로 하는 것:"));
+    expect(line).toBe("저절로 하는 것: 날기 — 높은 데서 떨어질 때, 세게 던져졌을 때, 마당에서 못 닿는 높은 창 위로 갈 때 탈것(낙하산·날개·제트팩·풍선·마법) 하나를 펴고 난다. neko.act 로는 못 한다");
+    const { actOptions, actOptionsText } = await import("./nekoAct");
+    expect(actOptions().map((o) => o.key as string)).not.toContain("fly");
+    expect(actOptionsText()).not.toMatch(/날기|낙하산|제트팩/);
+  });
+
   it("산책 기록과 꿈 노트를 시각 순으로 이어 붙이고, 6시간 넘은 것은 뺀다", async () => {
     const { recentDoings } = await fresh();
     h.settings.set("neko_walk", JSON.stringify({ home: null, onMap: false, places: [], path: [[0, 0, min(-60)], [0, 0, min(-30)]], done: true }));
