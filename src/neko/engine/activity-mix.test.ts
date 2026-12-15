@@ -45,9 +45,9 @@ describe("activity-mix", () => {
 
   it("2단계: 혼자 놀기 후보는 채움(fills)이 있고, 상자 뒤지기·쳐다보기도 후보다", () => {
     const solo = Object.keys(MIX).filter((k) => MIX[k].solo).sort();
-    expect(solo).toEqual(["box", "butterfly", "cattower", "climb", "dig", "draw", "fbat", "fhide", "fperch", "fscratch", "gaze", "giftplay", "groom", "knead", "lamp", "magic", "music", "reading", "snack", "sofa", "stretch", "table", "tower", "wheel", "window", "yarn"]);
+    expect(solo).toEqual(["box", "butterfly", "cattower", "climb", "dig", "draw", "fbat", "fhide", "fperch", "fscratch", "gaze", "giftplay", "groom", "knead", "lamp", "magic", "music", "reading", "snack", "sofa", "stretch", "table", "tower", "vacuum", "wheel", "window", "yarn"]);
     // 마법 놀이만 채움이 다 0 이다 — 고르는 무게를 두지 않는다(사용자 결정 2026-12-15)
-    for (const k of solo) expect(Object.values(MIX[k].fills ?? {}).some((v) => v !== 0)).toBe(k !== "magic");
+    for (const k of solo) expect(Object.values(MIX[k].fills ?? {}).some((v) => v !== 0)).toBe(k !== "magic" && k !== "vacuum"); // 로봇청소기 타기도 무게 없이
   });
 
   it("pose 키 표는 엔진 부위만 쓴다", () => {

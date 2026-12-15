@@ -78,6 +78,8 @@ export type NekoActivity =
   | "wand"
   // 마법 놀이: 고깔모자를 쓰고 별 지팡이를 휘두른다(소품은 쓰는 동안만)
   | "magic"
+  // 로봇청소기 타기: 청소기를 불러 올라타 한참 실려 다닌다
+  | "vacuum"
   | "lamp"
   | "cattower"
   | "wheel"

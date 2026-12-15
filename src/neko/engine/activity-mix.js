@@ -49,6 +49,8 @@ export const MIX = {
   },
   // 마법 놀이: 고깔모자(머리 자리)·별 지팡이. 숨은 게이지를 안 바꾼다 — 고르는 무게가 없다(사용자 결정 2026-12-15: 네코가 자유롭게)
   magic: act("body paws head tail", "sit", "head", solo(fill())),
+  // 로봇청소기 타기: 청소기에 앉아(오래 타면 식빵) 실려 다닌다. 마법 놀이처럼 채움이 0 — 고르는 무게가 없다(사용자 결정 2026-12-15: 네코가 정한다)
+  vacuum: act("body move paws head tail", "sit", "floor", solo(fill())),
   butterfly: act("body move paws head tail", "move", "air", solo(fill(-25, 10))),
   snack: act("body head mouth", "stand", "floor", { ...solo(fill(5, 0, -10)), ...maxMs(9500) }),
   stretch: act("body paws head tail", "stand", "", { ...solo(fill(10)), ...maxMs(3500) }),

@@ -4103,6 +4103,117 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     },
   });
 
+  /* ----- 로봇청소기 타기(사용자 결정 2026-12-15 — 고양이가 로봇청소기 타고 다니는 짤처럼) -----
+     청소기가 '뿅' 나오면 폴짝 올라타 앉고(오래 타면 식빵), 1~2분 바닥을 천천히 돌아다닌다. 벽·무대 끝·모니터 끝에 닿으면 살짝 튕겨 멈췄다가
+     돌아서고, 가끔(정해진 때마다 — 확률 없이) 제자리에서 빙글 돈다. 네코는 청소기에 실려 가며 몸이 따라 흔들리고 멈출 때 관성으로 쏠린다(스프링).
+     다 타면 폴짝 내리고 청소기는 쏙. 잡히면 내려 잡히고 청소기는 쏙. 안 탈 땐 아무것도 없다(상태는 활동 A 에만) */
+  const VAC = { r: 52, h: 16, speed: 46 }; // 반지름·높이·빠르기(S) — 고양이 몸(약 95)만 한 넓적한 원통(사용자: 더 크게)
+  /** 고양이만(몸에 딸린 점까지) 옆으로 dx 옮긴다 — 청소기에 실려 갈 때. transformWorld 의 고양이 몫만(소품·효과는 그대로) */
+  function slideCat(dx) {
+    const c = cat, mp = (p) => (p ? [p[0] + dx, p[1]] : p);
+    c.x += dx; c.head.x += dx; c.headAnc = [c.headAnc[0] + dx, c.headAnc[1]];
+    for (const L of c.legs) { L.foot.x += dx; L.hipW = mp(L.hipW); L.knee = mp(L.knee); L.footW = mp(L.footW); L.pt = mp(L.pt); }
+    for (const j of c.jig) j.gx += dx;
+    for (const t of c.tail) { t.x += dx; t.px += dx; }
+    c.scruff.x += dx;
+    if (c.tailRoot.init) c.tailRoot.x += dx; // 꼬리가 옮겨진 만큼을 빠르기로 읽어 튕기지 않게
+    if (c.target != null) c.target += dx;
+  }
+  /**
+   * 타는 동안(정한 시간까지) 감독이 다른 활동을 보내면 받아 두고 다 탄 뒤 내려서 넘긴다 — 쓰다듬기·앱을 쓰는 것으로 계획이 바뀌어도 청소기가
+   * 도중에 사라지지 않게(사용자 2026-12-15). 잡히면 그때 내린다(grab — keepOnGrab 아님). 내리는 중이면 그대로 넘긴다
+   */
+  function vacuumHold(A, next) { if (A.stage === "off") return false; A.held = true; A.next = next; return true; }
+  /** 청소기가 다닐 수 있는 가운데 자리 범위: 걷는 끝(EDGE)까지 — 옆 모니터로 열린 끝이어도 이 모니터 안에서만 */
+  const vacSpan = () => [EDGE * S + 6 * S, W - EDGE * S - 6 * S];
+  /** 청소기 그림: 납작한 원통(옆에서 본 둥근 몸 + 위 뚜껑 타원), 앞쪽 범퍼 띠, 위 버튼 하나, 바닥 그림자. 선 없이 면과 옅은 그늘 — 색은 다 포인트 색에서
+   *  (설정 › 포인트 색상을 바꾸면 같이 바뀐다, 사용자 2026-12-15): 몸은 옅은 포인트 색, 뚜껑은 더 옅게, 범퍼 띠는 짙게, 버튼은 또렷하게 */
+  function drawVacuum(v) {
+    const s = S, r = VAC.r * s, h = VAC.h * s, x = v.x, yb = BASE_Y - 1.2 * s, yt = yb - h;
+    ctx.save();
+    ctx.fillStyle = theme.shadow; ctx.beginPath(); ctx.ellipse(x, BASE_Y + 1 * s, r * 1.04, 3.8 * s, 0, 0, TAU); ctx.fill(); // 바닥 그림자
+    const side = ctx.createLinearGradient(0, yt, 0, yb); // 옆면: 위가 밝고 아래로 짙게
+    side.addColorStop(0, ptc(0.62)); side.addColorStop(1, ptc(0.3));
+    ctx.fillStyle = side; roundRect(ctx, x - r, yt, 2 * r, h, h * 0.5); ctx.fill();
+    ctx.save(); ctx.beginPath(); roundRect(ctx, x - r, yt, 2 * r, h, h * 0.5); ctx.clip(); // 범퍼 띠: 가는 쪽 앞 절반 옆면
+    ctx.fillStyle = ptc(-0.28); ctx.fillRect(v.dir > 0 ? x : x - r, yt + h * 0.36, r, h * 0.34);
+    ctx.fillStyle = "rgba(40, 28, 48, 0.16)"; ctx.fillRect(x - r, yb - h * 0.18, 2 * r, h * 0.18); // 바닥 쪽 그늘
+    ctx.restore();
+    ctx.fillStyle = ptc(0.78); ctx.beginPath(); ctx.ellipse(x, yt + 0.6 * s, r * 0.96, 4.4 * s, 0, 0, TAU); ctx.fill(); // 뚜껑
+    const bx = x - v.dir * r * 0.34; // 버튼: 뚜껑 뒤쪽
+    ctx.fillStyle = ptc(0.05); ctx.beginPath(); ctx.ellipse(bx, yt - 0.4 * s, 3.8 * s, 2.2 * s, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.6)"; ctx.beginPath(); ctx.ellipse(bx - 1.1 * s, yt - 1.1 * s, 1.4 * s, 0.7 * s, 0, 0, TAU); ctx.fill(); // 버튼 불빛
+    ctx.restore();
+  }
+  defineActivity("vacuum", {
+    name: "로봇청소기 타기", label: "로봇청소기 타는 중", roam: true, keepOnGrab: false,
+    start(A, kit) {
+      const c = cat, [lo, hi] = vacSpan();
+      const vac = (A.vac = { x: clamp(ahead(70), lo, hi), dir: c.face, v: 0, spin: 0 });
+      A.stage = "call"; A.st = 0; A.on = false; A.dur = rand(60, 120); A.lean = new Spring(0); A.acc = 0; A.bumps = 0; A.spinAt = 18;
+      kit.back(() => [vac.x, BASE_Y], () => drawVacuum(vac));
+      burst(vac.x, BASE_Y - VAC.h * S, 7, accentNow());
+    },
+    step(A, dt) {
+      const c = cat, v = A.vac, calm = reduced.matches, top = BASE_Y - (VAC.h - 2) * S, [lo, hi] = vacSpan();
+      A.st += dt;
+      if (A.stage === "hop" || A.stage === "off") { // 폴짝: 바닥 높이를 호로 올리고(내리고) 그만큼 옆으로 — 다리는 디딘 채 몸째 뛴다
+        const k = Math.min(1, A.st / 0.42), [y0, y1] = A.stage === "hop" ? [BASE_Y, top] : [top, BASE_Y];
+        floorY = lerp(y0, y1, smooth(k)) - Math.sin(Math.PI * k) * 20 * S;
+        slideCat(lerp(A.hx0, A.hx1, smooth(k)) - c.x);
+        if (k < 1) return;
+        c.squash.v -= 1.4; c.ears.forEach((e) => (e.v += 1.5));
+        if (A.stage === "off") { floorY = BASE_Y; A.on = false; if (A.held && A.next) startAct(A.next); else endAct(); return; } // 타는 동안 받아 둔 다음 활동이 있으면 그걸로
+        A.stage = "ride"; A.st = 0; A.on = true;
+      }
+      if (A.stage !== "ride") return;
+      floorY = top; // 무대 크기가 바뀌어도(resize) 청소기 위
+      if (c.mode !== "act") return; // 쓰다듬기 등으로 잠깐 멈춘 동안은 서 있다(wander 가 다시 태운다)
+      if (A.t > A.dur && Math.abs(v.v) < 4 * S && v.spin <= 0) { // 다 탔다: 남은 쪽으로 폴짝 내린다
+        const side = v.x - lo > hi - v.x ? -1 : 1;
+        A.stage = "off"; A.st = 0; A.hx0 = c.x; A.hx1 = clamp(c.x + side * 62 * S, EDGE * S, W - EDGE * S); c.face = side; return;
+      }
+      // 움직임: 가다(go) → 끝에 닿으면 살짝 튕겨(bump) 멈췄다(rest) 돌아선다 → 다시 간다. spinAt 마다 제자리 빙글(정해진 때 — 확률 없음)
+      const want = A.mode === "rest" || A.mode === "spin" || A.t > A.dur ? 0 : (calm ? 0.6 : 1) * VAC.speed * S * v.dir;
+      if (!A.mode) A.mode = "go";
+      if (A.mode === "go") {
+        v.v = lerp(v.v, want, 1 - Math.exp(-dt * 2.2));
+        if ((v.dir > 0 && v.x >= hi) || (v.dir < 0 && v.x <= lo)) { A.mode = "bump"; A.mt = 0; v.v = -v.dir * 14 * S; A.bumps++; }
+        else if (!calm && A.t > A.spinAt) { A.mode = "spin"; A.mt = 0; A.spinAt = A.t + 24; }
+      } else if (A.mode === "bump") { A.mt += dt; v.v *= Math.exp(-dt * 9); if (A.mt > 0.3) { A.mode = "rest"; A.mt = 0; } }
+      else if (A.mode === "rest") { A.mt += dt; v.v = 0; if (A.mt > 0.7) { v.dir = -v.dir; c.face = v.dir; A.mode = "go"; } }
+      else if (A.mode === "spin") { // 제자리에서 한 바퀴: 몸이 두 번 돌아선다
+        A.mt += dt; v.v = lerp(v.v, 0, 1 - Math.exp(-dt * 8)); v.spin = 1.4 - A.mt;
+        if (A.mt > 0.45 && A.mt - dt <= 0.45) c.face = -c.face;
+        if (A.mt > 0.95 && A.mt - dt <= 0.95) c.face = -c.face;
+        if (A.mt > 1.4) { v.spin = 0; A.mode = "go"; }
+      }
+      const v0 = A.vprev ?? v.v; A.acc = (v.v - v0) / dt; A.vprev = v.v;
+      const nx = clamp(v.x + v.v * dt, lo - 20 * S, hi + 20 * S), dx = nx - v.x; v.x = nx; slideCat(dx);
+      A.lean.step(calm ? 0 : clamp(-A.acc / (260 * S), -1, 1) * 0.12, 55, 6, dt); // 멈추면 앞으로, 떠나면 뒤로 쏠렸다 돌아온다
+    },
+    wander(A) { // 바닥에 선 동안: 청소기가 나오면 폴짝 올라탄다(쓰다듬기 등으로 섰으면 다시 앉는다)
+      const c = cat, v = A.vac;
+      if (A.stage === "call" && A.t > 0.55) { A.stage = "hop"; A.st = 0; A.hx0 = c.x; A.hx1 = v.x; c.face = v.dir; c.vx = 0; c.speed = 0; setMode("act"); c.squash.v += 2; return; }
+      if (A.stage === "ride" && c.modeT > 0.2) setMode("act");
+    },
+    look: (A) => (A.stage === "call" ? [A.vac.x, BASE_Y - VAC.h * S] : null),
+    pose(A, ramp) { // 느긋·도도: 반쯤 감은 눈, 꼬리는 청소기 옆으로 늘어뜨려 흔든다. 오래 타면 식빵
+      const v = A.vac, moving = Math.min(1, Math.abs(v.v) / (VAC.speed * S)), calm = reduced.matches;
+      const bob = calm ? 0 : Math.sin(A.t * 11) * 0.5 * S * moving; // 바퀴 진동이 몸에 살짝
+      return {
+        sit: A.stage === "ride" && A.st < 22 ? true : undefined, loaf: A.stage === "ride" && A.st >= 22 ? true : undefined,
+        tilt: A.lean.x, dy: bob, expr: "idle", lid: 0.42, ear: 0.06, tt: 0.04, look: null,
+        tail: { base: 106, curl: -4, hook: 3, sway: calm ? 2 : 8, period: 2.6, still: 0, flick: null, dyn: { w0: 7, zeta: 1, grav: 0.2, inert: 0.3 } }, // 늘어뜨려 청소기 옆으로
+      };
+    },
+    end(A) { // 잡히거나 다른 놀이로 넘어가면: 청소기 위였으면 바닥으로 떨어져 내린다(청소기는 쏙 — retireProps)
+      const c = cat;
+      if (A.on || A.stage === "hop" || A.stage === "off") { if (!c.perch) floorY = BASE_Y; if (GROUND.has(c.mode)) { c.vy = 0; setMode("fall"); } }
+      A.on = false;
+    },
+  });
+
   /* ----- 선물 갖고 놀기(docs/neko-gifts.md §5) -----
      놓아 둔 물건 하나를 골라, 그 물건에 붙은 노는 방식으로 논다. 한 판이 끝나면 잠깐 쉬고 다음 물건으로, 물건 둘(하나뿐이면
      하나)과 놀면 스스로 끝낸다(한 번짜리 — 감독이 다른 놀이와 번갈아 고른다. 예전엔 2–4분 내내 선물만 건드렸다).
@@ -6406,7 +6517,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const wf = furniture.find((f) => f.kind === "wheel" && f.inV > 0), onWheel = !!c.perch && furniture.some((f) => f.id === c.perch.fid && f.kind === "wheel");
     const lowest = Math.max(...c.legs.map((L) => L.footW[1])) + PAW.ry * S;
     const k = clamp(1 - Math.max(0, floorY - lowest) / (240 * S), 0.25, 1);
-    if (!onWheel) { // 바닥 그림자: 그림판 아래 끝에 걸리면 — 마당(들려 올라가 그림판이 바닥 위로 떴다)은 옅어지고, 방(무대 바닥 바로 밑이 끝)은 납작해진다
+    const onVac = !!(c.act && c.act.key === "vacuum" && c.act.on); // 로봇청소기 위: 그림자는 청소기가 바닥에 드리운다(고양이 발밑 그림자는 허공에 뜬다)
+    if (!onWheel && !onVac) { // 바닥 그림자: 그림판 아래 끝에 걸리면 — 마당(들려 올라가 그림판이 바닥 위로 떴다)은 옅어지고, 방(무대 바닥 바로 밑이 끝)은 납작해진다
       const ry0 = 6.5 * S * (0.55 + 0.45 * k), sy = floorY + 1.5 * S, room = paneBox()[3] - sy, ry = WORLD ? ry0 : Math.min(ry0, room), a = WORLD ? k * smooth((room - ry0) / (10 * S)) : k;
       if (a > 0 && ry > 0) {
         ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = theme.shadow;
@@ -7623,7 +7735,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       if (fileAt) { deferAct = next; return; } // 파일을 끄는 동안 감독이 보낸 활동은 끝난 뒤에
       if (cat.pendingAct && cat.pendingAct !== next) cat.pendingAct = null; // 창에서 내려가 하려던 것 대신 다른 걸
       if (A && A.key === next) return;
-      if (A && (A.key === "climb" ? climbHold(A, next) : A.key === "tower" ? towerHold(A, next) : false)) return; // 벽·공중: 내려와 착지한 뒤 넘긴다
+      if (A && (A.key === "climb" ? climbHold(A, next) : A.key === "tower" ? towerHold(A, next) : A.key === "vacuum" ? vacuumHold(A, next) : false)) return; // 벽·공중: 내려와 착지한 뒤 넘긴다. 청소기: 다 타고 내린 뒤
       if (!next) endAct(); else startAct(next);
     },
     get activity() { return cat.act ? cat.act.key : null; },
