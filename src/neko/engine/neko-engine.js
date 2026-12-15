@@ -3369,16 +3369,51 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const to = b.x - dir * 80 * S; // 마당: 나비가 아직 옆 모니터에서 날아오는 중이어도 이 모니터 안에서 기다린다
     if (adx > 150 * S && c.modeT > 0.6) walkTo(WORLD ? clamp(to, EDGE * S, W - EDGE * S) : to);
   }
+  /* 나비(사용자 2026-12-15 — 잎사귀 덩어리 둘처럼 보였다): 옆에서 조금 내려다본 모습. 날개는 몸 축에 달려 있고 날개 칸 좌표는 (u 앞쪽, v 몸에서
+     멀어지는 쪽) — 앞날개는 크고 앞·위로, 뒷날개는 작고 둥글게 뒤로. 날갯짓은 가까운 날개가 접힌 모양(위로 세워 먼 날개와 겹친다 — 옆에서 본
+     모양)과 펼친 모양(우리 쪽으로 내려와 몸 아래로 살짝) 사이를 오가고, 먼 날개는 위에서 조금만 눕는다. 선 없이 면으로: 먼 날개는 조금 짙게,
+     가까운 날개 밑엔 옅은 그림자. 그리는 칸은 그대로(옆 16·위 26·아래 6 — flyAlpha 가 이만큼 끝에서 흐린다) */
+  const WING_FORE = [[1.8, 0], [5.6, 5], [7.6, 11.6], [5.2, 14.4], [0.4, 12.6], [-2.4, 8.4], [-1, 2.4]]; // 뿌리 → 앞가장자리 → 끝 → 바깥 가장자리
+  const WING_HIND = [[0.4, 0.2], [-0.2, 5.6], [-3, 9.6], [-7.2, 9.2], [-8.8, 5.2], [-6.8, 1.2], [-2.4, 0]];
+  const shadeHex = (hex, k) => { const c = mixc(hex2rgb(hex), k >= 0 ? [255, 255, 255] : [60, 44, 66], Math.abs(k)); return `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`; };
   function drawButterfly(b, alpha) {
     if (alpha <= 0) return;
-    const f = Math.abs(Math.sin(b.flap)), dir = Math.sign(b.vx) || 1, s = S * 1.6;
-    ctx.save(); ctx.globalAlpha = alpha; ctx.translate(b.x, b.y); ctx.scale(dir, 1);
-    // 옆에서 본 날개: 펄럭일 때마다 날개 폭이 줄었다 늘었다 한다
-    ctx.fillStyle = b.c1; ctx.beginPath(); ctx.ellipse(-1 * s, -6 * s * (0.45 + 0.55 * f), 6.5 * s * (0.3 + 0.7 * f), 8.5 * s, -0.45, 0, TAU); ctx.fill();
-    ctx.fillStyle = b.c2; ctx.beginPath(); ctx.ellipse(-4 * s, -1.5 * s, 4.4 * s * (0.3 + 0.7 * f), 5.6 * s, 0.6, 0, TAU); ctx.fill();
-    ctx.fillStyle = "#4a3b45"; ctx.beginPath(); ctx.ellipse(0, 0, 5 * s, 1.6 * s, 0.15, 0, TAU); ctx.fill();
-    ctx.strokeStyle = "#4a3b45"; ctx.lineWidth = 0.9 * s; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(4 * s, -1 * s); ctx.quadraticCurveTo(7 * s, -5 * s, 9.5 * s, -6 * s); ctx.stroke();
+    const calm = reduced.matches, k = 0.5 + 0.5 * Math.sin(b.flap * (calm ? 0.35 : 1)), dir = Math.sign(b.vx) || 1, s = S * 1.6;
+    const near = calm ? lerp(0.55, 1, k) : lerp(-0.28, 1, k), far = lerp(0.74, 1, k); // 날개 높이(1 = 위로 세움, 0 = 눕힘, 음수 = 우리 쪽으로 내려옴). 움직임 줄이기면 살짝만
+    /** 날개 한 장: 뿌리 (hx, 0), 높이 배율 ys, 뿌리에서 rot 만큼 돌린다. 점 사이는 둥글게 잇는다 */
+    const wing = (pts, ys, col, hx = 0.6, rot = 0, ox = 0, oy = 0) => {
+      const cs = Math.cos(rot), sn = Math.sin(rot), P = pts.map(([u, v]) => { const x = u, y = -v * ys; return [(hx + x * cs - y * sn + ox) * s, (x * sn + y * cs + oy) * s]; });
+      ctx.fillStyle = col; ctx.beginPath();
+      const n = P.length, m = (i) => [(P[i % n][0] + P[(i + 1) % n][0]) / 2, (P[i % n][1] + P[(i + 1) % n][1]) / 2], m0 = m(n - 1);
+      ctx.moveTo(m0[0], m0[1]);
+      for (let i = 0; i < n; i++) { const q = m(i); ctx.quadraticCurveTo(P[i][0], P[i][1], q[0], q[1]); }
+      ctx.closePath(); ctx.fill();
+    };
+    ctx.save(); ctx.globalAlpha = alpha; ctx.translate(b.x, b.y); ctx.scale(dir, 1); ctx.rotate(-0.15); // 머리를 살짝 들고 난다
+    // 먼 날개: 조금 뒤로 물러나 비스듬히, 조금 짙게
+    wing(WING_HIND, far, shadeHex(b.c2, -0.2), 0.6, 0.1, -0.7, -0.2);
+    wing(WING_FORE, far, shadeHex(b.c1, -0.2), 0.6, 0.1, -0.7, -0.2);
+    // 몸: 배(마디 둘이 옅게 비친다)·가슴·머리, 더듬이 둘
+    const INK_B = "#4a3b45";
+    ctx.fillStyle = INK_B;
+    ctx.beginPath(); ctx.ellipse(-2.9 * s, 0.5 * s, 3.3 * s, 0.95 * s, -0.12, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0.7 * s, 0, 1.75 * s, 1.3 * s, 0, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(2.8 * s, -0.35 * s, 1.05 * s, 0, TAU); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.2)"; ctx.lineWidth = 0.35 * s; ctx.lineCap = "round";
+    for (const x of [-2.2, -3.7]) { ctx.beginPath(); ctx.moveTo(x * s, -0.25 * s); ctx.lineTo((x - 0.15) * s, 1.15 * s); ctx.stroke(); }
+    ctx.strokeStyle = INK_B; ctx.lineWidth = 0.42 * s;
+    for (const [cx, cy, ex, ey] of [[5, -2.6, 6.6, -4.6], [4.2, -3.6, 5, -5.6]]) {
+      ctx.beginPath(); ctx.moveTo(3.3 * s, -1 * s); ctx.quadraticCurveTo(cx * s, cy * s, ex * s, ey * s); ctx.stroke();
+      ctx.beginPath(); ctx.arc(ex * s, ey * s, 0.42 * s, 0, TAU); ctx.fill(); // 더듬이 끝 방울
+    }
+    // 가까운 날개: 밑에 옅은 그림자, 뒷날개 위로 앞날개. 무늬는 끝의 짙은 띠와 옅은 점
+    ctx.globalAlpha = alpha * 0.14; wing(WING_HIND, near, "#3c2c42", 0.6, 0, -0.35, 0.45); wing(WING_FORE, near, "#3c2c42", 0.6, 0, -0.35, 0.45); ctx.globalAlpha = alpha;
+    wing(WING_HIND, near, b.c2);
+    wing(WING_HIND.map(([u, v]) => [u * 0.5 - 1.6, v * 0.5 + 1.6]), near, shadeHex(b.c2, 0.45));
+    wing(WING_FORE, near, b.c1);
+    wing([[5.6, 9.6], [7.6, 11.6], [5.2, 14.4], [0.4, 12.6], [0, 10.4]], near, shadeHex(b.c1, -0.16)); // 앞날개 끝 띠
+    ctx.fillStyle = "rgba(255,255,255,0.7)";
+    for (const [u, v, r] of [[4.6, 11.9, 0.66], [2.5, 11.5, 0.48]]) { ctx.beginPath(); ctx.ellipse((0.6 + u) * s, -v * near * s, r * s, r * Math.max(0.25, Math.abs(near)) * s, 0, 0, TAU); ctx.fill(); }
     ctx.restore();
   }
 
@@ -3967,17 +4002,35 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     b.rot += (b.vx / b.r) * dt;
     if (Math.abs(b.vx) > 5 * S) b.trail = -Math.sign(b.vx);
   }
+  /* 털실 공(사용자 2026-12-15 — 평면 스티커 같았다): 바닥 그림자 위에, 위가 밝고 아래가 짙은 둥근 공. 실 다발이 세 방향으로 감긴 결은 구르는
+     만큼 같이 돌고(b.rot), 결 위에도 명암을 한 번 더 얹어 둥글게 보인다. 풀린 실은 공 아래쪽 표면에서 나와 바닥으로 내려앉아 구불구불 이어진다
+     (닿는 거리는 그대로 — 공 가운데에서 40). 색은 포인트 색 계열(ptc) */
   function drawYarn(b) {
-    const x = b.x, y = floorY - b.r, r = b.r, s = S;
-    ctx.strokeStyle = b.col; ctx.lineWidth = 1.3 * s; ctx.lineCap = "round"; // 풀린 실: 공 뒤로 구불구불
-    ctx.beginPath(); ctx.moveTo(x, floorY - 1 * s);
-    for (let i = 1; i <= 8; i++) ctx.lineTo(x + b.trail * i * 5 * s, floorY - 1.2 * s - Math.sin(i * 1.3 + b.rot) * 1.5 * s);
-    ctx.stroke();
-    ctx.fillStyle = b.col; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
-    ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.clip(); // 감긴 실 줄: 구르는 만큼 돈다
-    ctx.strokeStyle = "rgba(255,255,255,0.45)"; ctx.lineWidth = 1.2 * s;
-    for (let k = -2; k <= 2; k++) { ctx.beginPath(); ctx.ellipse(x, y, r * 1.1, r * 0.45, b.rot + k * 0.6, 0, TAU); ctx.stroke(); }
+    const x = b.x, y = floorY - b.r, r = b.r, s = S, t = b.trail;
+    ctx.fillStyle = theme.shadow; ctx.beginPath(); ctx.ellipse(x, floorY + 0.6 * s, r * 0.95, 2.2 * s, 0, 0, TAU); ctx.fill();
+    const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.42, r * 0.1, x, y, r);
+    g.addColorStop(0, ptc(0.5)); g.addColorStop(0.55, b.col); g.addColorStop(1, ptc(-0.08));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+    ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.clip();
+    ctx.lineWidth = 0.85 * s; ctx.lineCap = "round";
+    [0, 1.05, 2.2].forEach((a0, gi) => { // 다발 셋: 다발마다 나란한 실 여섯(공 위의 나란한 감김 = 긴 축이 같은 타원들), 밝은 실·짙은 실이 번갈아
+      for (let i = 0; i < 6; i++) {
+        ctx.strokeStyle = i % 2 ? "rgba(255,255,255,0.36)" : "rgba(60,44,66,0.17)";
+        ctx.beginPath(); ctx.ellipse(x, y, r * 1.04, r * (0.1 + 0.135 * i), b.rot + a0, gi % 2 ? 0 : Math.PI, gi % 2 ? Math.PI : TAU); ctx.stroke();
+      }
+    });
+    const sh = ctx.createRadialGradient(x - r * 0.35, y - r * 0.42, r * 0.3, x, y, r * 1.02); // 결 위의 명암: 아래·가장자리가 짙다
+    sh.addColorStop(0, "rgba(60,44,66,0)"); sh.addColorStop(0.6, "rgba(60,44,66,0.04)"); sh.addColorStop(1, "rgba(60,44,66,0.3)");
+    ctx.fillStyle = sh; ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+    ctx.fillStyle = "rgba(255,255,255,0.28)"; ctx.beginPath(); ctx.ellipse(x - r * 0.36, y - r * 0.45, r * 0.3, r * 0.2, -0.6, 0, TAU); ctx.fill(); // 윗빛
     ctx.restore();
+    // 풀린 실: 공 아래쪽 표면 → 바닥 → 구불구불
+    const P = [[x + t * r * 0.5, y + r * 0.55], [x + t * r * 0.95, floorY - 2.2 * s]];
+    for (let i = 2; i <= 8; i++) P.push([x + t * i * 5 * s, floorY - 1.2 * s - Math.sin(i * 1.3 + b.rot) * 1.5 * s]);
+    ctx.strokeStyle = ptc(0.08); ctx.lineWidth = 1.4 * s; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.beginPath(); ctx.moveTo(P[0][0], P[0][1]);
+    for (let i = 1; i < P.length - 1; i++) ctx.quadraticCurveTo(P[i][0], P[i][1], (P[i][0] + P[i + 1][0]) / 2, (P[i][1] + P[i + 1][1]) / 2);
+    ctx.lineTo(P[P.length - 1][0], P[P.length - 1][1]); ctx.stroke();
   }
   /** 끌어낼 때 공 속도: 고양이 너머로 70~120 더 굴러가게(구름 감쇠 1.3 이면 굴러가는 거리 = 속도 / 1.3) */
   const pullSpeed = (x) => (Math.abs(cat.x - x) + rand(70, 120) * S) * 1.3;
