@@ -386,7 +386,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function refreshLabel() {
     const c = cat, m = c.mode;
     let label = LABEL[m];
-    if (c.act) { const sp = actOf(c.act.key); if (m === "act" || (sp.roam && (m === "idle" || m === "walk" || m === "crouch"))) label = sp.label; }
+    if (c.act) { const sp = actOf(c.act.key); if (m === "act" || (sp.roam && (m === "idle" || m === "walk" || m === "crouch"))) label = c.act.label || sp.label; }
     if (m === "crouch" && c.ride != null) label = RIDE_LABEL;
     if (c.seeking) label = SEEK_LABEL;
     if (flying()) label = FLY_LABEL;
@@ -710,7 +710,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         }
         const dx = c.target - c.x, dir = Math.sign(dx) || c.face;
         if (dir !== c.face) { c.face = dir; c.resume = true; setMode("idle"); break; }
-        c.speed = lerp(c.speed, WALK * S * (c.act && actOf(c.act.key).run ? 2.1 : c.trot ? TROT : feel.walk), 1 - Math.exp(-dt * 5)); // 쫓아가기는 달린다. 주인을 찾아 데스크탑을 건너올 땐 종종걸음. 평소 걸음은 기분 따라
+        c.speed = lerp(c.speed, WALK * S * (c.act && actOf(c.act.key).run ? 2.1 : c.act && c.act.pace ? c.act.pace : c.trot ? TROT : feel.walk), 1 - Math.exp(-dt * 5)); // 쫓아가기는 달린다. 주인을 찾아 데스크탑을 건너올 땐 종종걸음. 평소 걸음은 기분 따라
         c.vx = c.face * c.speed * clamp(Math.abs(dx) / (26 * S), 0.3, 1);
         c.x += c.vx * dt;
         c.gait += (Math.abs(c.vx) * dt) / (STRIDE * S);
@@ -2542,6 +2542,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       e.t += dt; e.x += e.vx * dt; e.y += e.vy * dt;
       if (e.kind === "crumb") e.vy += 900 * S * dt;
       if (e.kind === "shard") { e.vy += 700 * S * dt; e.vx *= Math.exp(-dt * 2); e.rot += e.vr * dt; } // 터진 풍선 조각
+      if (e.kind === "drop") e.vy += 600 * S * dt; // 터진 비눗방울의 물방울
       if (e.kind === "paper") { e.vy += 520 * S * dt; e.vx *= Math.exp(-dt * 1.5); e.rot += e.vr * dt; }
       if (e.kind === "note") e.x += Math.sin(e.t * 3 + e.ph) * 12 * S * dt;
       if (e.kind === "puff") { e.vx *= Math.exp(-dt * 6); e.vy *= Math.exp(-dt * 6); }
@@ -2551,6 +2552,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       }
       if (e.t > e.life || (e.kind === "crumb" && e.y > floorY)) effects.splice(i, 1);
     }
+    bubbleStep(dt);
     for (let i = leftovers.length - 1; i >= 0; i--) {
       const o = leftovers[i];
       o.t += dt;
@@ -2582,6 +2584,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     for (const o of leftovers) if (o.drawFront) o.drawFront(o.t / o.life);
     for (const A of [c.act, c.side]) if (A) { const s = actOf(A.key); if (s.drawFront) s.drawFront(A); }
     for (const e of effects) drawEffect(e);
+    for (const b of bubbles) drawBubble(b); // 비눗방울: 맨 앞에 떠다닌다
   }
   /* ---------- 입에 물기 ----------
      아무 물건이나 문다(선물 모양·파일 아이콘). 문 상태는 앱 세션 동안만이고 저장은 호스트 몫이다.
@@ -2589,7 +2592,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
      여럿이면 최대 3장을 부채처럼 겹친다 — 숫자 없이 하나인지 여럿인지만 보인다. 설계: docs/neko-gifts.md §6 */
   const MOUTH = [FO + 9, 23];   // 머리 로컬: 턱 앞
   const CARRY_SIZE = 28;        // 문 물건 한 변(S 단위) — 알아보게, 머리(폭 74)보다는 한참 작게
-  const MOUTH_ACTS = new Set(["snack", "meal", "hungry", "groom"]); // 입을 쓰는 활동: 그동안은 앞 바닥에 내려 둔다
+  const MOUTH_ACTS = new Set(["snack", "meal", "hungry", "groom", "bubbles"]); // 입을 쓰는 활동: 그동안은 앞 바닥에 내려 둔다
   const carrying = [];
   const carrySway = new Spring(0);
   let carryBox = null;          // 마지막으로 그린 묶음의 사각형(무대 px)
@@ -3022,6 +3025,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const r = e.r * S;
       ctx.save(); ctx.globalAlpha *= Math.min(1, (1 - e.t / e.life) * 2.5); ctx.translate(e.x, e.y); ctx.rotate(e.rot); ctx.fillStyle = e.col;
       ctx.beginPath(); ctx.moveTo(-r, -r * 0.5); ctx.quadraticCurveTo(0, -r * 0.9, r, -r * 0.2); ctx.lineTo(-r * 0.2, r * 0.8); ctx.closePath(); ctx.fill(); ctx.restore();
+    }
+    else if (e.kind === "drop") { // 터진 비눗방울의 작은 물방울
+      ctx.save(); ctx.globalAlpha *= 1 - e.t / e.life; ctx.fillStyle = themeDark ? "#e4f1ff" : "#9cc4ee";
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.r * S, 0, TAU); ctx.fill(); ctx.restore();
     }
     else if (e.kind === "feather") { // 잎 모양 깃털(선 없이) + 아주 옅은 깃대
       const u = e.t / e.life, L = e.len * S;
@@ -4630,6 +4637,124 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     end() { if (wand) wand.bite = 0; },
   });
 
+  /* ----- 비눗방울(사용자 결정 2026-12-15) -----
+     앉아서 막대 고리에 '후' — 방울이 줄지어 떠오르고, 앞발이 닿는 방울은 톡 터트린다. 사용자도 방울을 누르면 터진다(잡기보다 먼저 — onPointerDown.
+     마당은 hitDecor 가 답해 창이 클릭을 받는다). 방울은 활동과 따로 산다(bubbles): 놀이가 끝나도 떠다니다 제 수명에 터진다. 없으면 비용 0.
+     그림판 끝 가까이에선 안쪽으로 돌고(bubbleStep), 그래도 끝에 걸리면(고양이가 떠나 그림판이 옮겨졌다) 닿기 전에 옅어진다(edgeFade).
+     움직임 줄이기면 물방울 없이 방울만 사라진다 */
+  const bubbles = []; // { x, y, vx, vy, r(지금 반지름), R(다 큰 반지름), lift(떠오르는 빠르기 — 무거운 방울은 가라앉는다), t, life, ph }
+  const bubbleCap = () => (W < 520 * S ? 5 : 8); // 한 번에 떠 있는 수. 좁은 자리(폰·사이드바)는 가볍게
+  const bubbleBox = (b) => [b.x - b.r, b.y - b.r, b.x + b.r, b.y + b.r];
+  function blowBubble(x, y, dir) {
+    if (bubbles.length >= bubbleCap()) return;
+    bubbles.push({ x, y, vx: dir * rand(24, 58) * S, vy: rand(-22, 18) * S, r: 0, R: rand(5.5, 10.5) * S, lift: rand(-9, 15) * S, t: 0, life: rand(5, 8), ph: rand(0, 6) });
+  }
+  function popBubble(i) {
+    const [b] = bubbles.splice(i, 1);
+    if (reduced.matches) return;
+    for (let k = 0; k < 5; k++) { // 작은 물방울 몇 개
+      const a = (k / 5) * TAU + rand(0, 0.9), sp = rand(40, 80) * S;
+      effects.push({ kind: "drop", x: b.x + Math.cos(a) * b.r * 0.7, y: b.y + Math.sin(a) * b.r * 0.7, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 20 * S, t: 0, life: rand(0.3, 0.45), r: rand(0.8, 1.3) });
+    }
+  }
+  /** 그 자리의 방울(없으면 -1): 위에 그려진 것부터. 손가락으로도 누르기 쉽게 둘레 5 를 더 본다 */
+  function hitBubble(x, y) {
+    for (let i = bubbles.length - 1; i >= 0; i--) { const b = bubbles[i]; if (Math.hypot(x - b.x, y - b.y) < b.r + 5 * S) return i; }
+    return -1;
+  }
+  function bubbleStep(dt) {
+    if (!bubbles.length) return;
+    const [x0, x1, y0, y1] = paneBox(), band = 44 * S, calm = reduced.matches, k = 1 - Math.exp(-dt * 1.5);
+    // 끝 가까이(band)면 가려는 쪽을 안쪽으로 돌리고, 끝 쪽으로 가던 빠르기는 미리 줄인다 — 보이지 않는 벽에 닿거나 튕기지 않는다. lo·hi = 양 끝까지 남은 거리
+    const turn = (w, v, lo, hi) => { const n = 1 - smooth(Math.min(lo, hi) / band), s = lo < hi ? 1 : -1; return lerp(v * s < 0 ? v * Math.exp(-dt * 7 * n) : v, lerp(w, s * 12 * S, n), k); };
+    for (let i = bubbles.length - 1; i >= 0; i--) {
+      const b = bubbles[i];
+      b.t += dt; b.r = b.R * smooth(0.3 + b.t / 0.4); // 고리에서 부풀며 나온다
+      b.vx = turn(calm ? 0 : Math.sin(b.t * 1.3 + b.ph) * 11 * S, b.vx, b.x - b.r - x0, x1 - b.x - b.r);           // 살랑살랑
+      b.vy = turn(-b.lift + (calm ? 0 : Math.cos(b.t * 1.7 + b.ph) * 6 * S), b.vy, b.y - b.r - y0, y1 - b.y - b.r); // 천천히 떠오르거나 가라앉는다
+      b.x += b.vx * dt; b.y += b.vy * dt;
+      if (b.t > b.life || b.y + b.r >= floorY) popBubble(i); // 제 수명이 다했거나 바닥에 닿았다
+      else if (b.t > 0.4 && edgeFade(...bubbleBox(b)) <= 0) bubbles.splice(i, 1); // 그림판 밖에 남았다(고양이가 떠났다): 이미 안 보인다
+    }
+  }
+  /** 방울: 가운데는 비치고 가장자리로 갈수록 옅은 무지갯빛인 막(선 없이) + 반사광 둘 */
+  function drawBubble(b) {
+    const a = edgeFade(...bubbleBox(b)) * Math.min(1, b.t / 0.12), r = b.r;
+    if (a <= 0 || r < 0.5) return;
+    const wob = reduced.matches ? 0 : Math.sin(b.t * 5 + b.ph) * 0.05, d = themeDark ? 1 : 1.3; // 밝은 바탕에선 막을 조금 더 짙게
+    ctx.save(); ctx.globalAlpha *= a; ctx.translate(b.x, b.y); ctx.scale(1 + wob, 1 - wob);
+    const g = ctx.createRadialGradient(0, 0, r * 0.4, 0, 0, r), ac = hex2rgb(theme.accent).map(Math.round).join(","); // 무지갯빛 사이에 포인트 색 한 띠
+    g.addColorStop(0, themeDark ? "rgba(255,255,255,0.04)" : "rgba(140,170,230,0.08)");
+    g.addColorStop(0.58, `rgba(150,205,255,${0.2 * d})`); g.addColorStop(0.72, `rgba(${ac},${0.34 * d})`); g.addColorStop(0.84, `rgba(255,170,215,${0.36 * d})`);
+    g.addColorStop(0.93, `rgba(140,225,200,${0.5 * d})`); g.addColorStop(1, `rgba(170,160,245,${0.16 * d})`);
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.beginPath(); ctx.ellipse(-r * 0.38, -r * 0.42, r * 0.27, r * 0.13, -0.7, 0, TAU); ctx.fill(); // 반사광
+    ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.beginPath(); ctx.arc(r * 0.42, r * 0.44, r * 0.09, 0, TAU); ctx.fill();
+    ctx.restore();
+  }
+  /** 막대 고리 자리: 쥔 앞발에서 앞·위로(막대가 발을 따라온다) */
+  const bubbleRing = () => { const p = cat.legs[NEAR_FRONT].footW; return [p[0] + cat.face * 6 * S, p[1] - 17 * S]; };
+  /** 비눗방울 막대: 손잡이(쥔 발 → 고리 밑)와 고리, 고리 안엔 옅은 비눗물 막. 포인트 색 */
+  function drawBubbleWand() {
+    const p = cat.legs[NEAR_FRONT].footW, [x, y] = bubbleRing(), s = S, f = cat.face;
+    ctx.save(); ctx.lineCap = "round";
+    ctx.strokeStyle = ptc(-0.06); ctx.lineWidth = 2.4 * s; ctx.beginPath(); ctx.moveTo(p[0] - f * 1.5 * s, p[1] + 3 * s); ctx.lineTo(x - f * 1.2 * s, y + 5.6 * s); ctx.stroke();
+    ctx.fillStyle = "rgba(170,215,255,0.3)"; ctx.beginPath(); ctx.ellipse(x, y, 3.6 * s, 5.6 * s, f * 0.12, 0, TAU); ctx.fill();
+    ctx.strokeStyle = ptc(0.12); ctx.lineWidth = 1.8 * s; ctx.beginPath(); ctx.ellipse(x, y, 3.6 * s, 5.6 * s, f * 0.12, 0, TAU); ctx.stroke();
+    ctx.restore();
+  }
+  const bubbleWandOut = () => leftovers.push({ kind: "prop", layer: "front", anchor: () => cat.legs[NEAR_FRONT].footW, draw: drawBubbleWand, t: 0, life: 0.36 }); // 막대 쏙
+  /** 앉은 채 몸을 내밀어 앞발이 닿는 방울(어깨에서 58 안, 앞쪽) 가운데 가장 가까운 것 */
+  function reachBubble() {
+    const c = cat, h = c.legs[NEAR_FRONT].hipW;
+    let best = null, bd = 58 * S;
+    for (const b of bubbles) { const d = Math.hypot(b.x - h[0], b.y - h[1]); if (b.t > 0.5 && (b.x - h[0]) * c.face > 4 * S && d < bd) { bd = d; best = b; } }
+    return best;
+  }
+  defineActivity("bubbles", { // 막대가 뿅 → 고리에 후(방울 서넛) → 막대는 쏙, 닿는 방울을 앞발로 톡 → 다시 후
+    name: "비눗방울", label: "비눗방울 부는 중", room: 64,
+    start(A) { A.ph = "blow"; A.pt = 0; A.wt = 0; A.next = 0.7; A.puff = 9; A.tap = null; A.cool = 0; A.saw = null; },
+    step(A, dt) {
+      const c = cat;
+      A.pt += dt; A.cool -= dt; A.puff += dt;
+      if (A.saw && (A.saw.t -= dt) <= 0) A.saw = null;
+      if (A.ph === "blow") {
+        A.wt += dt;
+        if (A.pt >= A.next && A.pt < 2) { A.next = A.pt + rand(0.3, 0.42); A.puff = 0; const [x, y] = bubbleRing(); blowBubble(x + c.face * 3 * S, y, c.face); }
+        if (A.pt > 2.3) { A.ph = "play"; A.pt = 0; A.cool = 0.25; bubbleWandOut(); }
+        return;
+      }
+      const T = A.tap;
+      if (T) { // 앞발이 방울까지 갔다(0.2초) 톡, 다시 내린다
+        const was = T.u, live = bubbles.includes(T.b);
+        T.u += dt;
+        if (live && was < 0.2) T.at = [T.b.x, T.b.y, T.b.r];
+        if (live && was < 0.2 && T.u >= 0.2) popBubble(bubbles.indexOf(T.b));
+        if (T.u > 0.46) { A.tap = null; A.cool = rand(0.25, 0.5); }
+      } else if (A.cool <= 0) { const b = reachBubble(); if (b) A.tap = { b, u: 0, at: [b.x, b.y, b.r] }; }
+      if (!A.tap && (A.pt > 3.4 || (A.pt > 1.2 && !bubbles.length))) { A.ph = "blow"; A.pt = 0; A.wt = 0; A.next = 0.7; } // 다시 분다
+    },
+    pose(A, ramp) {
+      const c = cat, m = mouthPt(), blow = A.ph === "blow", T = A.tap;
+      let pt = [m[0] + c.face * 8 * S, m[1] + 16 * S], w = blow ? smooth((A.pt - 0.1) / 0.35) : 1 - smooth(A.pt / 0.3), tapW = 0; // 막대를 입 앞에 든다 · 내린다
+      if (T) {
+        const e = smooth(T.u / 0.2), from = [ahead(22), floorY - 30 * S], to = [T.at[0] - c.face * T.at[2] * 0.4, T.at[1] + T.at[2] * 0.3];
+        pt = [lerp(from[0], to[0], e), lerp(from[1], to[1], e)]; w = tapW = T.u < 0.2 ? smooth(T.u / 0.1) : 1 - smooth((T.u - 0.24) / 0.22);
+      }
+      const puff = blow ? Math.max(0, 1 - A.puff / 0.25) : 0; // 불 때마다 고개를 살짝 내민다
+      let near = null;
+      if (!blow && !T) for (const b of bubbles) if (!near || Math.hypot(b.x - c.head.x, b.y - c.head.y) < Math.hypot(near.x - c.head.x, near.y - c.head.y)) near = b;
+      return {
+        sit: true, lean: 14 * tapW, expr: blow ? "idle" : "curious", lid: blow ? 0.42 : null, ear: blow ? 0.02 : 0.1, tt: blow ? 0.05 + 0.05 * puff : -0.04,
+        look: A.saw ? [A.saw.x, A.saw.y] : T ? [T.at[0], T.at[1]] : blow ? bubbleRing() : near ? [near.x, near.y] : null,
+        feetW: w * ramp, feet: { [NEAR_FRONT]: () => pt }, reach: T ? { [NEAR_FRONT]: 1.5 } : null, pawFront: w > 0.05, pawBeans: false,
+        tail: sitTail({ sway: 6, period: 3, still: 0.2, flick: [3, 6, 10, 0.4] }),
+      };
+    },
+    drawFront(A) { if (A.ph === "blow") { const p = cat.legs[NEAR_FRONT].footW; withPop(p[0], p[1], popIn(A.wt - 0.1), drawBubbleWand); } },
+    end(A) { if (A.ph === "blow" && A.wt > 0.1) bubbleWandOut(); }, // 떠 있는 방울은 그대로 떠다니다 터진다
+  });
+
   /* ----- 상자에 쏙 ----- */
   /* 상자 그림(상자에 쏙·상자 뒤지기): 앞에서 살짝 내려다본 한 시점. 입구는 앞 테두리(top)와 뒤 테두리(그 위 D, 양끝이 IN 만큼 좁다) 사이.
      뚜껑 날개 넷 — 뒤는 서 있고, 좌우는 옆으로 벌어지고(둘 다 뒤 겹: 고양이 뒤), 앞은 앞으로 접혀 앞면에 늘어진다(앞 겹).
@@ -5326,39 +5451,180 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     },
   });
 
-  defineActivity("dig", { // 상자 뒤지기(파일 도구): 뒷발로 서서 상자 테두리에 기대 앞발을 테두리 너머 안으로 넣어 뒤적뒤적, 고개를 넣었다 뺐다, 가끔 종이가 툭 튀어나온다
+  /* ----- 상자에서 나온 장난감(사용자 결정 2026-12-15) -----
+     바닥에서 뒤지다 보면 종이 석 장 다음엔 장난감이 튀어나온다 — 처음엔 종이들 사이의 구겨진 종이 공, 더 뒤지면 밑에 있던 태엽 쥐, 그 뒤로 번갈아
+     (확률·가중치 없이 뒤진 순서로: digFinds). 바닥에 떨어지면 상자는 쏙 들어가고 바로 이어 논다: 종이 공은 털실 공처럼 톡톡 쳐서 굴리고(네 번),
+     태엽 쥐는 제 태엽으로 달리는 것을 살금살금 쫓다 엉덩이를 씰룩이고 덮친다. 다 놀면 장난감은 쏙 — 바닥에 안 남고, 그 자리에서 상자가 다시 뿅 나와
+     뒤지기를 잇는다. 창·가구 위나 놀 자리가 없는 좁은 데선 종이만 나온다. 활동 키는 그대로 dig — 노는 동안만 돌아다니는 활동(roam)이 된다.
+     색: 종이는 제 색(구겨진 면의 그늘만 포인트 색), 쥐는 포인트 색 */
+  let digFinds = 0;
+  function drawToy(t) {
+    const s = S, r = t.r, poly = (col, p) => { ctx.fillStyle = col; ctx.beginPath(); p.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); ctx.fill(); };
+    ctx.save(); ctx.globalAlpha *= clamp(1 - (floorY - r - t.y) / (36 * S), 0, 1); // 바닥 그림자: 떠 있으면 옅다
+    ctx.fillStyle = theme.shadow; ctx.beginPath(); ctx.ellipse(t.x, floorY + 0.6 * s, (t.kind === "ball" ? 0.95 * r : 12 * s), 2 * s, 0, 0, TAU); ctx.fill(); ctx.restore();
+    ctx.save();
+    if (t.kind === "ball") { // 구겨진 종이 공: 울퉁불퉁한 둘레, 접힌 면 셋은 그늘
+      ctx.translate(t.x, t.y); ctx.rotate(t.rot);
+      const P = [1, 0.86, 1.04, 0.9, 1.02, 0.84, 0.98, 0.9, 1.05].map((k, i, a) => { const an = (i / a.length) * TAU; return [Math.cos(an) * r * k, Math.sin(an) * r * k]; });
+      poly("#fbfaf6", P);
+      poly(ptc(0.78), [P[0], P[1], P[2], [r * 0.2, r * 0.12]]);
+      poly(ptc(0.6), [P[3], P[4], P[5], [-r * 0.25, r * 0.1]]);
+      poly(ptc(0.7), [P[6], P[7], P[8], [r * 0.05, -r * 0.3]]);
+    } else { // 태엽 쥐(옆모습, 앞 = 달리는 쪽): 물방울 꼴 몸, 둥근 귀, 등 위에서 도는 태엽, 가는 꼬리
+      ctx.translate(t.x, t.y + r); ctx.scale(t.dir * 1.2, 1.2);
+      ctx.strokeStyle = ptc(-0.1); ctx.lineWidth = 1.1 * s; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(-9 * s, -2.5 * s); ctx.quadraticCurveTo(-15 * s, (-7 + Math.sin(t.key * 2) * 1.5) * s, -19 * s, -2 * s); ctx.stroke();
+      const kw = Math.cos(t.key); // 태엽 손잡이: 고리 둘이 축 둘레를 돈다
+      ctx.fillStyle = ptc(-0.15); ctx.fillRect(-2.7 * s, -15 * s, 1.4 * s, 6 * s);
+      ctx.beginPath(); for (const d of [-1, 1]) ctx.ellipse(-2 * s + d * 2.5 * s * kw, -16.5 * s, Math.max(0.5, 2.3 * Math.abs(kw)) * s, 2.3 * s, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = ptc(0.3); ctx.beginPath(); ctx.moveTo(11 * s, -2.6 * s); ctx.quadraticCurveTo(4 * s, -11 * s, -4 * s, -10 * s);
+      ctx.quadraticCurveTo(-11 * s, -9 * s, -10.5 * s, -2 * s); ctx.quadraticCurveTo(-10 * s, 0, -6 * s, 0); ctx.lineTo(8 * s, 0); ctx.quadraticCurveTo(11 * s, -0.5 * s, 11 * s, -2.6 * s); ctx.fill();
+      ctx.fillStyle = ptc(0.12); ctx.beginPath(); ctx.ellipse(-1 * s, -1.2 * s, 8 * s, 1.2 * s, 0, 0, TAU); ctx.fill(); // 배 밑 그늘
+      ctx.fillStyle = ptc(0.5); ctx.beginPath(); ctx.arc(2.5 * s, -9.6 * s, 3.1 * s, 0, TAU); ctx.fill();               // 귀
+      ctx.fillStyle = ptc(0.78); ctx.beginPath(); ctx.arc(2.8 * s, -9.4 * s, 1.7 * s, 0, TAU); ctx.fill();
+      ctx.fillStyle = ptc(-0.55); ctx.beginPath(); ctx.arc(6.6 * s, -5.2 * s, 0.9 * s, 0, TAU); ctx.fill();             // 눈
+      ctx.fillStyle = ptc(-0.2); ctx.beginPath(); ctx.arc(10.8 * s, -2.6 * s, 1 * s, 0, TAU); ctx.fill();               // 코
+    }
+    ctx.restore();
+  }
+  /** 장난감이 상자에서 튀어나온다: 고양이 뒤쪽 빈 바닥으로 포물선(그쪽이 좁으면 상자 너머로) */
+  function digToy(A) {
+    const c = cat, b = A.box, [lo, hi] = yarnBounds(), kind = digFinds++ % 2 ? "mouse" : "ball";
+    let tx = clamp(c.x - c.face * rand(80, 120) * S, lo, hi);
+    if (Math.abs(tx - c.x) < 50 * S) tx = clamp(b.x + c.face * (b.w / 2 + rand(40, 70) * S), lo, hi);
+    const y0 = floorY - b.h - 2 * S, r = (kind === "ball" ? 8.5 : 6) * S, vy = -260 * S, g = 700 * S, T = (-vy + Math.sqrt(vy * vy + 2 * g * (floorY - r - y0))) / g;
+    A.toy = { kind, st: "fly", x: b.x, y: y0, vx: (tx - b.x) / T, vy, rot: 0, r, t: 0, dir: Math.sign(tx - b.x) || 1, key: 0, wind: 1, hits: 0, trail: 0 };
+    A.lastPaper = null;
+  }
+  /** 다 놀았다: 장난감은 쏙, 그 자리에서 상자가 다시 뿅 */
+  function toyDone(A) {
+    const c = cat, t = A.toy;
+    leftovers.push({ kind: "prop", layer: "back", anchor: () => [t.x, floorY], draw: () => drawToy(t), t: 0, life: 0.36 });
+    A.toy = A.ball = A.label = A.pace = null; actOf("dig").roam = false; c.pounce = null;
+    if (c.mode === "walk" || c.mode === "act") { c.vx = 0; c.speed = 0; setMode("idle"); }
+    { const x = c.x + c.face * 114 * S; if (x < 24 * S || x > W - 24 * S) c.face = -c.face; }
+    digBox(A, kitFor(A));
+    refreshLabel();
+  }
+  function toyStep(A, dt) {
+    const c = cat, t = A.toy;
+    t.t += dt;
+    if (t.st === "fly") {
+      t.vy += 700 * S * dt; t.x += t.vx * dt; t.y += t.vy * dt; t.rot += t.dir * 9 * dt; t.key += 9 * dt;
+      if (t.vy < 0 || t.y < floorY - t.r) return;
+      // 바닥에 닿았다: 상자는 쏙, 이제 돌아다니며 논다
+      t.y = floorY - t.r; t.st = "floor"; t.t = 0;
+      retireProps(A); A.props = []; actOf("dig").roam = true;
+      A.cool = 0.5; A.swipe = -1; A.still = 0; A.hitX = null; A.pull = false; A.leapt = 0; A.hold = 0;
+      if (t.kind === "ball") { A.ball = t; A.label = "종이 공 굴리는 중"; t.vx = clamp(t.vx * 0.5, -140 * S, 140 * S); }
+      else { A.label = "태엽 쥐 쫓는 중"; A.pace = 0.55; A.cool = 1.5; t.vx = t.dir * 150 * S; } // 살금살금: 걸음을 늦추고, 바로 덮치지 않고 잠깐 지켜본다
+      if (c.mode === "act") setMode("idle"); else refreshLabel();
+      return;
+    }
+    if (t.kind === "ball") { // 털실 공과 같은 길(공 뒤로 가서 톡 — huntYarn·yarn.step). 네 번 치고 공이 서면 끝
+      const cool = A.cool;
+      actOf("yarn").step(A, dt);
+      if (c.act !== A) return; // 헛발질만 이어져 놀이째 끝났다(yarn.step)
+      if (A.cool > cool) t.hits++;
+      if ((t.hits >= 4 && A.swipe < 0 && c.mode !== "act" && Math.abs(t.vx) < 25 * S) || t.t > 16) toyDone(A);
+      return;
+    }
+    A.cool -= dt;
+    if (t.st === "held") { // 덮쳐 잡았다: 앞발 밑에 잠깐 누르고 있다가 쏙
+      if (c.mode !== "act") return;
+      t.x = lerp(t.x, ahead(24), 1 - Math.exp(-dt * 10));
+      if ((A.hold += dt) > 0.8) toyDone(A);
+      return;
+    }
+    // 태엽 쥐: 태엽이 풀리며(7초) 느려지다 선다. 끝(벽·그림판) 가까이에선 돌아선다
+    t.wind = Math.max(0, t.wind - dt / 7);
+    const [lo, hi] = yarnBounds().map((v, i) => v + (i ? -16 : 16) * S); // 꼬리(뒤로 23)까지 끝 안에
+    if (GROUND.has(c.mode) && Math.abs(t.x - c.x) < 48 * S && Math.sign(c.x - t.x) === t.dir) t.dir = -t.dir; // 고양이에 부딪히면 돌아선다(밑으로 지나가지 않는다)
+    if (t.x < lo + 18 * S) t.dir = 1; else if (t.x > hi - 18 * S) t.dir = -1;
+    t.vx = lerp(t.vx, t.wind > 0 ? t.dir * (50 + 110 * t.wind) * S : 0, 1 - Math.exp(-dt * 5));
+    t.x = clamp(t.x + t.vx * dt, Math.min(lo, hi), Math.max(lo, hi)); t.key += (Math.abs(t.vx) / S) * 0.09 * dt;
+    if (A.leapt === 1 && c.mode === "air") { A.leapt = 2; c.vy *= 0.72; c.vx *= 1.3; } // 바닥의 쥐는 낮고 길게 덮친다
+    if (A.leapt && c.mode === "land") { // 덮친 자리에 쥐가 있으면 잡았다
+      A.leapt = 0;
+      if (Math.abs(t.x - c.x) < 52 * S) { t.st = "held"; t.vx = 0; t.wind = 0; A.hold = 0; if (!reduced.matches) burst(t.x, floorY - 8 * S, 5); }
+    }
+    if (t.t > 18) toyDone(A);
+  }
+  /** 태엽 쥐 쪽으로: 멀면 살금살금 걸어가고, 가까우면 엉덩이를 씰룩이다 덮친다 */
+  function huntMouse(A) {
+    const c = cat, t = A.toy, dx = t.x - c.x, adx = Math.abs(dx), dir = Math.sign(dx) || c.face;
+    if (t.st === "held") {
+      if (c.mode === "walk") { c.vx = 0; c.speed = 0; setMode("idle"); return; }
+      if (dir !== c.face && adx > 8 * S) c.face = dir;
+      if (c.modeT > 0.1) setMode("act");
+      return;
+    }
+    const want = clamp(t.x - dir * 70 * S, EDGE * S, W - EDGE * S);
+    if (c.mode === "walk") {
+      if (adx < 90 * S && dir === c.face) { c.vx = 0; c.speed = 0; setMode("idle"); return; }
+      if (Math.abs(want - c.target) > 24 * S) walkTo(want);
+      return;
+    }
+    if (dir !== c.face && adx > 24 * S && c.modeT > 0.3) { c.face = dir; setMode("idle"); return; }
+    if (adx < 105 * S && dir === c.face && A.cool <= 0 && c.modeT > 0.4) { // 뛰어오르는 순간 쥐가 조금 더 가 있을 자리를 노린다
+      c.pounce = { get x() { return t.x + t.vx * 0.3; }, y: floorY - 6 * S }; A.cool = 1.8; A.leapt = 1; jump(); return;
+    }
+    if (adx >= 105 * S && c.modeT > 0.3) walkTo(want);
+  }
+  function digBox(A, kit) {
+    // 가까운 옆면은 서 있던 앞발 바로 앞(36): 일어서기 전에도 발이 상자에 안 묻힌다. 그쪽 옆 날개는 기대면 눌린다(drawBox lean·press)
+    // 상자는 일어선 다음에 뿅(0.25초 뒤): 앞발을 드는 길이 상자 옆면을 지나지 않게
+    A.t0 = A.t; A.x0 = cat.x; A.y0 = floorY; // 뒤지기를 (다시) 시작한 때·자리
+    const box = (A.box = { x: ahead(36 + 32), w: 64 * S, h: 28 * S, lean: -cat.face, press: 0 }); A.paperT = 1.4; A.lastPaper = null;
+    kit.back(() => [box.x, floorY], () => drawBox(box, "back"), { delay: A.t0 + 0.25 });
+    kit.front(() => [box.x, floorY], () => drawBox(box, "front"), { delay: A.t0 + 0.25 });
+    burst(box.x, floorY - 30 * S);
+  }
+  defineActivity("dig", { // 상자 뒤지기(파일 도구): 뒷발로 서서 상자 테두리에 기대 앞발을 테두리 너머 안으로 넣어 뒤적뒤적, 고개를 넣었다 뺐다, 가끔 종이가 툭 튀어나온다 — 종이 석 장 다음엔 장난감(위)
     name: "상자 뒤지기", label: "상자 뒤지는 중", room: 114,
-    start(A, kit) {
-      // 가까운 옆면은 서 있던 앞발 바로 앞(36): 일어서기 전에도 발이 상자에 안 묻힌다. 그쪽 옆 날개는 기대면 눌린다(drawBox lean·press)
-      // 상자는 일어선 다음에 뿅(0.25초 뒤): 앞발을 드는 길이 상자 옆면을 지나지 않게
-      const box = (A.box = { x: ahead(36 + 32), w: 64 * S, h: 28 * S, lean: -cat.face, press: 0 }); A.paperT = 1.4; A.lastPaper = null;
-      kit.back(() => [box.x, floorY], () => drawBox(box, "back"), { delay: 0.25 });
-      kit.front(() => [box.x, floorY], () => drawBox(box, "front"), { delay: 0.25 });
-      burst(box.x, floorY - 30 * S);
-    },
+    start(A, kit) { actOf("dig").roam = false; A.pops = 0; A.toy = null; digBox(A, kit); },
     step(A, dt) {
+      if (A.toy) { toyStep(A, dt); return; }
       A.paperT -= dt;
-      if (A.paperT <= 0 && A.t > 1) {
+      if (A.paperT <= 0 && A.t - A.t0 > 1) {
         A.paperT = rand(1.6, 2.8);
+        if (++A.pops % 4 === 0 && !cat.perch && walkHi() - walkLo() >= 160 * S) { digToy(A); return; } // 바닥이고 놀 자리가 있을 때만
         const b = A.box, e = { kind: "paper", x: b.x + rand(-8, 8) * S, y: floorY - b.h - 2 * S, vx: rand(-50, 50) * S, vy: -rand(150, 200) * S, t: 0, life: 1.3, rot: rand(-0.5, 0.5), vr: rand(-5, 5), ph: rand(0, 6) };
         effects.push(e); A.lastPaper = e;
       }
       if (A.lastPaper && A.lastPaper.t > A.lastPaper.life) A.lastPaper = null;
     },
+    wander(A) { const t = A.toy; if (t && t.st !== "fly") (t.kind === "ball" ? huntYarn : huntMouse)(A); },
+    look(A) { const t = A.toy; return t ? [t.x, t.y] : null; },
+    drawBack(A) { const t = A.toy; if (t && t.st !== "fly") drawToy(t); },
+    drawFront(A) { const t = A.toy; if (t && t.st === "fly") withPop(t.x, t.y, popIn(t.t + 0.08), () => drawToy(t)); }, // 날아오는 동안은 고양이 앞
+    end(A) { // 놀던 장난감도 쏙
+      const t = A.toy;
+      actOf("dig").roam = false;
+      if (t) leftovers.push({ kind: "prop", layer: "back", anchor: () => [t.x, floorY], draw: () => drawToy(t), t: 0, life: 0.36 });
+    },
     /* 구조에 맞게(사용자 2026-12-15 — 상자를 뚫고 보는 것 같았다): 앞을 들고 일어서 어깨가 테두리보다 높다 — 앞발은 테두리 위를 넘어 안으로
        내려가고(테두리 아래는 앞면이 가린다 = 상자 안), 고개도 테두리 위를 넘어 안쪽에서 숙인다. 옆면을 가로지르는 몸은 늘 테두리 위 */
-    pose(A, ramp) {
-      const c = cat, b = A.box, rimY = floorY - b.h, near = b.x - (c.face * b.w) / 2;
+    pose(A) {
+      const c = cat, t = A.toy;
+      if (t && t.st !== "fly") {
+        if (t.kind === "ball") return actOf("yarn").pose(A);
+        return { // 덮쳐 잡은 쥐를 앞발로 누른다
+          tilt: 0.14, dy: 3, expr: "happy", ear: -0.1, look: [t.x, t.y], feetW: smooth(c.modeT / 0.15), feet: { [NEAR_FRONT]: () => [t.x - c.face * 2 * S, floorY - 10 * S] },
+          tail: { base: 214, curl: 4, hook: 10, sway: 9, period: 0.9, still: 0, flick: null, dyn: { w0: 5, zeta: 0.5, grav: 0.1, inert: 1 } },
+        };
+      }
+      const b = A.box, at = A.t - A.t0, ramp = smooth(at / 0.6), rimY = floorY - b.h, near = b.x - (c.face * b.w) / 2;
       b.press = ramp;
-      const sc = A.t * TAU * 3.2, dig = (k) => [near + c.face * (11 + 4 * Math.sin(sc + k * Math.PI)) * S, rimY + (3 + 7 * Math.cos(sc + k * Math.PI)) * S]; // 긁어 올릴 때 발끝이 테두리 위로 잠깐 보인다
-      const cyc = A.t % 3.4, inBox = (cyc < 2.2 ? smooth(cyc / 0.4) : 1 - smooth((cyc - 2.2) / 0.4)) * ramp; // 고개를 넣었다 뺐다
+      const sc = at * TAU * 3.2, dig = (k) => [near + c.face * (11 + 4 * Math.sin(sc + k * Math.PI)) * S, rimY + (3 + 7 * Math.cos(sc + k * Math.PI)) * S]; // 긁어 올릴 때 발끝이 테두리 위로 잠깐 보인다
+      const cyc = at % 3.4, inBox = (cyc < 2.2 ? smooth(cyc / 0.4) : 1 - smooth((cyc - 2.2) / 0.4)) * ramp * (t ? 1 - smooth(t.t / 0.25) : 1); // 고개를 넣었다 뺐다. 장난감이 튀어나오면 고개를 들고 본다
       const pp = A.lastPaper;
       return {
         // 고개를 넣을 땐 목을 빼지 않고 몸이 간다(사용자 2026-12-15 — 목이 너무 빠진 느낌): 세웠던 앞을 내려 가슴을 테두리 위로 눕히고 몸을
         // 상자 쪽으로 내밀어(lean) 어깨가 옆면 안쪽에 온다. 머리는 테두리 위에서 턱이 테두리에 닿을 만큼만 숙인다
         tilt: -(0.45 - 0.5 * inBox) * ramp, dy: -(8 - 5 * inBox) * ramp, lean: 2 * ramp + 16 * inBox, ear: -0.06, expr: "curious", lid: 0.05, tt: 0.18 * inBox,
         head: (anc) => [lerp(anc[0], near + c.face * 22 * S, inBox), lerp(anc[1], Math.min(rimY - 24 * S, anc[1] + 30 * S), inBox)], // 체형이 커도 목은 30 까지만
-        look: pp ? [pp.x, pp.y] : [b.x, rimY + 6 * S],
+        look: t ? [t.x, t.y] : pp ? [pp.x, pp.y] : [b.x, rimY + 6 * S],
         feetW: ramp, feet: { [NEAR_FRONT]: () => dig(0), [FAR_FRONT]: () => dig(1) },
         tail: { base: 214, curl: 4, hook: 12, sway: 9, period: 1.4, still: 0, flick: null, dyn: TAIL_CALM },
       };
@@ -7373,6 +7639,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (hitCarry(x, y)) { emit("carryPress", { x, y, pointerId: e.pointerId }); e.preventDefault(); return; }
     // 탄 풍선: 누르면 하나 터진다(잡기보다 먼저 — 풍선 위에서 누른 것은 목덜미 잡기로 안 넘어간다)
     { const bi = hitBalloon(x, y); if (bi >= 0) { popBalloon(bi); e.preventDefault(); return; } }
+    // 비눗방울도 누르는 순간 터진다(잡기보다 먼저). 놀던 네코는 그쪽을 본다
+    { const ui = hitBubble(x, y); if (ui >= 0) { popBubble(ui); if (cat.act && cat.act.key === "bubbles") cat.act.saw = { x, y, t: 0.7 }; e.preventDefault(); return; } }
     if (hitCat(x, y)) {
       // 바로 잡지 않는다: 움직이거나 잠깐 누르고 있으면 잡기, 그냥 떼면 '냥'
       press = { id: e.pointerId, x, y, t: performance.now(), grabbing: false, el };
@@ -7438,7 +7706,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       press.el.classList.add("dragging");
       grab(); emit("grab");
     }
-    if (!press) el.classList.toggle("can-grab", hitCat(x, y) || !!hitCarry(x, y) || !!hitDecor(x, y) || hitBasket(x, y) || hitBalloon(x, y) >= 0);
+    if (!press) el.classList.toggle("can-grab", hitCat(x, y) || !!hitCarry(x, y) || !!hitDecor(x, y) || hitBasket(x, y) || hitBalloon(x, y) >= 0 || hitBubble(x, y) >= 0);
   }
   let furnHold = null; // 가구 꾹 누르기(터치): 움직이거나 떼면 접는다
   function endPress(e) {
@@ -7894,8 +8162,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     get wear() { return { ...worn }; },
     /** 입은 옷의 본(옷 자리 → 본) */
     get wearCuts() { return { ...wornCut }; },
-    // 탄 풍선 위도 '네코의 물건'으로 답한다: 마당 창이 그 자리에서 클릭을 받아(화면이 hitDecor 로 묻는다) 풍선을 터트릴 수 있다
-    hitDecor: (x, y) => hitDecor(x, y) ?? (hitBalloon(x, y) >= 0 ? "fly:balloon" : null),
+    // 탄 풍선·비눗방울 위도 '네코의 물건'으로 답한다: 마당 창이 그 자리에서 클릭을 받아(화면이 hitDecor 로 묻는다) 터트릴 수 있다
+    hitDecor: (x, y) => hitDecor(x, y) ?? (hitBalloon(x, y) >= 0 ? "fly:balloon" : hitBubble(x, y) >= 0 ? "play:bubble" : null),
     get carrying() { return carrying.length > 0; },
     /** 마법 소품(고깔모자·별 지팡이)이 나와 있나: 없으면 null. hat = 모자를 그리나(머리 옷을 쓰면 생략), out = 들어가는 중, hand = 앞발에 쥠 */
     get magic() { return magic ? { hat: !worn.head, out: magic.off >= 0, hand: magic.hand, orbit: !!magic.orbit } : null; },
@@ -7910,6 +8178,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     draw, defineActivity,
     get activities() { return [...ACTIVITIES.keys()]; },
     get leftovers() { return leftovers.length; },
+    /** 떠 있는 비눗방울(시험이 본다) */
+    get bubbles() { return bubbles.map((b) => ({ x: b.x, y: b.y, r: b.r })); },
     get frames() { return frames; },
     /** 지금 프레임 상한(0 = 화면 주사율) — 평소·졸 때·잡힐 때가 다르다. 시험이 본다 */
     get fps() { return fpsNow(); },
@@ -7922,6 +8192,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       edges: () => {
         const items = effects.map((e) => ({ what: e.kind, box: effectBox(e), alpha: edgeFade(...effectBox(e)) }));
         for (const o of leftovers) if (o.alpha) items.push({ what: o.kind, box: o.kind === "balloons" ? balloonBox(o.bs) : [o.b.x - 16 * S, o.b.y - 26 * S, o.b.x + 16 * S, o.b.y + 6 * S], alpha: o.alpha(o.t / o.life) });
+        for (const b of bubbles) items.push({ what: "bubble", box: bubbleBox(b), alpha: edgeFade(...bubbleBox(b)) });
+        { const t = cat.act && cat.act.toy; if (t) items.push({ what: "toy:" + t.kind, box: t.kind === "ball" ? [t.x - t.r * 1.05, t.y - t.r * 1.05, t.x + t.r * 1.05, t.y + t.r * 1.05] : [t.x - 24 * S, t.y + t.r - 23 * S, t.x + 24 * S, t.y + t.r], alpha: 1 }); }
         const F = cat.fly, r = F && F.rig;
         if (F && F.key === "chute" && r.C && (r.o ?? 0) >= 0.02) {
           const xs = r.pts.map((q) => q.x), ys = r.pts.map((q) => q.y), m = 3 * S;

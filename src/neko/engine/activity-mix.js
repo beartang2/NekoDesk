@@ -51,6 +51,8 @@ export const MIX = {
   magic: act("body paws head tail", "sit", "head", solo(fill())),
   // 로봇청소기 타기: 청소기에 앉아(오래 타면 식빵) 실려 다닌다. 마법 놀이처럼 채움이 0 — 고르는 무게가 없다(사용자 결정 2026-12-15: 네코가 정한다)
   vacuum: act("body move paws head tail", "sit", "floor", solo(fill())),
+  // 비눗방울: 막대를 입 앞에 들고 불고, 떠다니는 방울을 앞발로 톡. 마법 놀이처럼 채움이 0 — 고르는 무게가 없다(사용자 결정 2026-12-15)
+  bubbles: act("body paws head mouth tail", "sit", "air", solo(fill())),
   butterfly: act("body move paws head tail", "move", "air", solo(fill(-25, 10))),
   snack: act("body head mouth", "stand", "floor", { ...solo(fill(5, 0, -10)), ...maxMs(9500) }),
   stretch: act("body paws head tail", "stand", "", { ...solo(fill(10)), ...maxMs(3500) }),

@@ -76,6 +76,8 @@ export type NekoActivity =
   // 사용자와 놀기: 던진 장난감 쫓기·낚싯대(감독 놀아주기, 엔진 play 사건)
   | "chase"
   | "wand"
+  // 비눗방울: 막대 고리에 후 불고, 떠다니는 방울을 앞발로 톡(사용자도 눌러 터트린다)
+  | "bubbles"
   // 마법 놀이: 고깔모자를 쓰고 별 지팡이를 휘두른다(소품은 쓰는 동안만)
   | "magic"
   // 로봇청소기 타기: 청소기를 불러 올라타 한참 실려 다닌다
@@ -398,7 +400,7 @@ export interface NekoController {
   /** 입은 옷의 본(옷 자리 → 본) */
   readonly wearCuts: Partial<Record<"top" | "bottom", WearCut>>;
   /** 이 점(무대 px)이 놓아 둔 물건 위면 그 id */
-  /** 탄 풍선 위면 "fly:balloon"(선물 id 가 아니다 — 누르면 터진다): 마당 창이 그 자리에서도 클릭을 받게 */
+  /** 탄 풍선 위면 "fly:balloon", 비눗방울 위면 "play:bubble"(선물 id 가 아니다 — 누르면 터진다): 마당 창이 그 자리에서도 클릭을 받게 */
   hitDecor(x: number, y: number): string | null;
   readonly carrying: boolean;
   /** 이 점(무대 px, hit 와 같은 좌표)이 문 물건 위면 "bundle" */

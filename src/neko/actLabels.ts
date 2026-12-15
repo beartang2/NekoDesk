@@ -4,6 +4,7 @@ export const ACT_LABEL: Partial<Record<string, string>> = {
   knead: "꾹꾹이", yarn: "털실 공놀이", giftplay: "선물 갖고 놀기", box: "상자", window: "창밖 구경", dig: "상자 뒤지기", climb: "벽 타기",
   tower: "창 탐험", gaze: "쳐다보기", lamp: "조명 켜고 끄기", cattower: "캣타워", wheel: "캣휠", sofa: "소파에서 쉬기", table: "탁자에서 놀기",
   magic: "마법 놀이", vacuum: "로봇청소기 타기",
+  bubbles: "비눗방울",
   fperch: "가구 위에 올라앉기", fhide: "가구 안에 숨기", fscratch: "가구 긁기", fbat: "가구에 매달린 것 치기",
 };
 
