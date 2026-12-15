@@ -39,6 +39,8 @@ mod security;
 mod procs;
 #[cfg(desktop)]
 mod glow;
+#[cfg(desktop)]
+mod window_theme;
 #[cfg(target_os = "macos")]
 mod neko_screen;
 #[cfg(target_os = "macos")]
@@ -1148,6 +1150,8 @@ pub fn run() {
                 // 먼저 보이면 AppKit 이 그 모니터에 부팅 크기를 적어 둘 수 있다(keep_size_across_screens)
                 if let Some(win) = app.get_webview_window("main") {
                     place::center(&win, place::Screen::Cursor, false);
+                    // 보이기 전에 앱 테마 설정(지난번에 적어 둔 값)으로 칠한다 — 라이트 모드로 켤 때 다크 바탕이 한순간 비치지 않게
+                    window_theme::apply_saved(app.handle(), &win);
                     let _ = win.show();
                     // 페이지가 다 뜨면 창을 키운다(boot_page_load). 끝내 안 뜨면 여기서 대신 기본 크기로 키운다 —
                     // 안 그러면 창이 부팅 크기로 남는다. 이미 키웠으면 다시 키우지 않는다(boot_finish)
@@ -1196,6 +1200,8 @@ pub fn run() {
             commands::todo::schedule_delete,
             #[cfg(desktop)]
             commands::code::code_exec,
+            #[cfg(desktop)]
+            window_theme::save_window_theme,
             commands::web::web_search,
             commands::web::web_scrape,
             commands::web::web_image,
