@@ -5637,10 +5637,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
 
   /* ----- 날개: 어깨뼈에서 자라난 털 날개 한 쌍. 뿌리는 어깨 속에 넓게 묻히고(몸 무늬가 그대로 이어진다), 접을 땐 등을 따라 눕는다 ----- */
   const WING_FOLD = [1.35, 1.5, 1.62]; // 접힌 날개 마디 각(등을 따라 뒤로 눕는다)
+  // 날개 뿌리(몸 로컬 x, 등선 위): 날개·흩날리는 깃털·머리 위 높이 맞춤이 같이 쓴다. 등 가운데(몸 -45..50 의 한가운데) — 어깨(13)에 달면
+  // 들어 올린 날개가 머리 바로 뒤에서 솟아 목에서 난 듯했다(사용자 2026-12-15: 붙은 자리가 조금 더 몸통 쪽이면)
+  const WING_X = 2;
+  /** 날개 뿌리 [x, y](몸 로컬): 먼 날개는 4 뒤, 등선에서 살짝 아래(등 속에 묻힌다) */
+  const wingRoot = (far) => { const x = WING_X - (far ? 4 : 0); return [x, backY(x) + (far ? 1.5 : 2)]; };
   /** 날갯짓에 흩날리는 깃털 하나: 가까운 날개 가운데쯤 뒷가장자리에서. 색은 깃 끝(포인트 색)이나 털 색 */
   function wingFeather(F) {
     const c = cat, r = F.rig, w = r.near, dir = (a) => { const b = c.rot - c.face * a; return [Math.sin(b), -Math.cos(b)]; };
-    const root = onBody(13, backY(13) + 2), d0 = dir(w.a[0]), d1 = dir(w.a[1]), u = rand(0.3, 1), n = dir(w.a[1] + Math.PI / 2), off = rand(6, 14) * S;
+    const root = onBody(...wingRoot(false)), d0 = dir(w.a[0]), d1 = dir(w.a[1]), u = rand(0.3, 1), n = dir(w.a[1] + Math.PI / 2), off = rand(6, 14) * S;
     const x = root[0] + d0[0] * r.len[0] + d1[0] * r.len[1] * u + n[0] * off, y = root[1] + d0[1] * r.len[0] + d1[1] * r.len[1] * u + n[1] * off;
     effects.push({ kind: "feather", x, y, vx: c.vx * 0.25 + rand(-30, 30) * S, vy: c.vy * 0.25 + rand(-25, 10) * S, t: 0, life: rand(1.1, 1.6),
       rot: rand(0, TAU), vr: rand(-3, 3), len: rand(5, 7.5), col: Math.random() < 0.6 ? r.tipCol : c.coatTex.base, ph: rand(0, TAU) });
@@ -5649,7 +5654,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const c = cat, r = F.rig, o = r.o ?? 0;
     if (o < 0.02 || !c.coatTex) return;
     const fk = clamp(o, 0, 1), kk = (0.55 + 0.45 * fk) * Math.min(1, o * 1.6) * (far ? 0.9 : 1) * (r.fit ?? 1);
-    const rx = far ? 9 : 13, ry = backY(rx) + (far ? 1.5 : 2), root = onBody(rx, ry);
+    const [rx, ry] = wingRoot(far), root = onBody(rx, ry);
     const ang = (i) => lerp(WING_FOLD[i], w.a[i], fk);
     const dir = (a) => { const b = c.rot - c.face * a; return [Math.sin(b), -Math.cos(b)]; };
     const P = [root];
@@ -5878,7 +5883,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         const r = F.rig, calm = reduced.matches, o = { rate: r.rate * (calm ? 0.6 : 1), amp: F.phase === "close" ? 0 : r.amp * (calm ? 0.5 : 1), rest: WING_REST, k: lerp(420, 300, cat.soft), d: lerp(22, 15, cat.soft) };
         r.lift = stepWing(r.near, dt, o); stepWing(r.far, dt, o); r.o = flyOpen(F);
         { // 어깨 위로 남은 높이(그림판 위 끝까지)가 날개 길이보다 짧으면 날개를 줄인다 — 들어 올린 날개 끝이 잘리지 않게
-          const sh = onBody(13, backY(13)), fit = clamp((sh[1] - paneBox()[2] - 6 * S) / (r.len[0] + r.len[1] + r.len[2] + 12 * S), 0.35, 1);
+          const sh = onBody(...wingRoot(false)), fit = clamp((sh[1] - paneBox()[2] - 6 * S) / (r.len[0] + r.len[1] + r.len[2] + 12 * S), 0.35, 1);
           r.fit = r.fit == null ? fit : lerp(r.fit, fit, 1 - Math.exp(-dt * 6));
         }
         if (F.phase === "go" && !calm && (r.feather -= dt) < 0) { r.feather = rand(0.22, 0.5); wingFeather(F); } // 날갯짓에 깃털이 몇 개씩 흩날린다
