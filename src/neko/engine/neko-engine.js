@@ -5623,14 +5623,35 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       g.addColorStop(0, `rgba(${tone}, 0)`); g.addColorStop(1, `rgba(${tone}, ${lum < 0.5 ? 0.14 : 0.09})`);
       ctx.save(); ctx.clip(path); ctx.fillStyle = g; ctx.fill(path); ctx.restore();
     }
-    // 깃 끝(뒷가장자리 털 다발 띠)은 앱 포인트 색: 바깥 40% 쯤만, 날개 실루엣 안에서. 뿌리 쪽 첫 마디는 털 그대로
-    if (r.tip && fk > 0.2) {
-      const band = new Path2D(), I = P.map((q, i) => [q[0] + (T[i][0] - q[0]) * 0.62, q[1] + (T[i][1] - q[1]) * 0.62]);
-      band.moveTo(I[1][0], I[1][1]); for (let i = 2; i < 4; i++) band.lineTo(I[i][0], I[i][1]);
-      for (let i = 3; i >= 1; i--) { const n = T[i][2]; band.lineTo(T[i][0] + n[0] * 3 * S, T[i][1] + n[1] * 3 * S); }
-      band.closePath();
-      ctx.save(); ctx.globalAlpha *= smooth((fk - 0.2) / 0.4); ctx.clip(path); ctx.clip(band); drawTex(ctx, r.tip, frameM(P[2], c.rot - c.face * ang(0), 1.3 * S));
-      if (far) { ctx.fillStyle = "rgba(40, 28, 48, 0.1)"; ctx.fill(path); }
+    // 깃털: 뒷가장자리를 따라 큰 깃(포인트 색)이 끝으로 갈수록 바깥을 향해 부채처럼 펴지고, 그 뿌리를 털 색 덮깃 한 줄이 덮는다.
+    // 깃마다 고양이처럼 옅은 그림자가 져서 한 장씩 갈려 보인다. 접힌 동안(fk 작음)은 안 편다
+    if (r.tip && fk > 0.15) {
+      const at = (u) => { // 날개 앞선(뼈) 위 u(0 뿌리 .. 1 끝): 자리·뼈 방향·뒤쪽 방향·그 자리 폭
+        const sv = u * 3, i = Math.min(2, Math.floor(sv)), f = sv - i, a = ang(i);
+        return { q: [lerp(P[i][0], P[i + 1][0], f), lerp(P[i][1], P[i + 1][1], f)], d: dir(a), nn: dir(a + Math.PI / 2), wd: lerp(width[i], width[i + 1], f) };
+      };
+      const feather = (bs, fd, L, w, out = new Path2D()) => { // 깃 한 장: 뿌리는 좁고 가운데가 넓고 끝은 둥글게
+        const pp = [-fd[1], fd[0]], Q = (u, v) => [bs[0] + fd[0] * u + pp[0] * v, bs[1] + fd[1] * u + pp[1] * v];
+        const pts = [Q(0, -0.35 * w), Q(0.55 * L, -w), Q(0.92 * L, -0.62 * w), Q(L, 0), Q(0.92 * L, 0.62 * w), Q(0.55 * L, w), Q(0, 0.35 * w)];
+        out.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length - 1; i++) out.quadraticCurveTo(pts[i][0], pts[i][1], (pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2);
+        out.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]); out.closePath();
+        return out;
+      };
+      const unit = (x, y) => { const l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
+      const show = smooth((fk - 0.15) / 0.35), NP = far ? 6 : 9;
+      ctx.save(); ctx.globalAlpha *= show;
+      for (let j = NP - 1; j >= 0; j--) { // 끝 깃부터 — 안쪽 깃이 위로 겹친다
+        const u = 0.12 + 0.88 * (j / (NP - 1)), { q, d, nn, wd } = at(u), fd = unit(nn[0] * (1 - 0.75 * u) + d[0] * (0.25 + 0.75 * u), nn[1] * (1 - 0.75 * u) + d[1] * (0.25 + 0.75 * u));
+        const L = wd * 1.05 + 5 * S * kk, w = (2.6 + 1.8 * (1 - u)) * S * kk, bs = [q[0] + nn[0] * wd * 0.3, q[1] + nn[1] * wd * 0.3];
+        paintSil(feather(bs, fd, L, w), r.tip, frameM(bs, Math.atan2(fd[1], fd[0]), L / 20), far ? 0.12 : j % 2 ? 0.08 : 0);
+      }
+      const cov = new Path2D(); // 덮깃: 뼈를 따라 짧은 깃 한 줄(털 색) — 한 덩어리로
+      for (let j = 0; j < 7; j++) {
+        const u = 0.06 + 0.84 * (j / 6), { q, d, nn, wd } = at(u), fd = unit(nn[0] * 0.8 + d[0] * 0.55, nn[1] * 0.8 + d[1] * 0.55);
+        feather([q[0] + nn[0] * wd * 0.05, q[1] + nn[1] * wd * 0.05], fd, wd * 0.62, (2.6 + 1.4 * (1 - u)) * S * kk, cov);
+      }
+      paintFur(cov, !far, far ? 0.1 : 0);
       ctx.restore();
     }
     ctx.restore();
