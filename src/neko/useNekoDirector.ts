@@ -20,6 +20,7 @@ import { setActController } from "./nekoAct";
 import type { DirectorInput } from "./director/types";
 import { emotionPlan } from "./emotionMap";
 import { useNekoController } from "./nekoHost";
+import { useAccent } from "./furnitureHost";
 import { weatherNowSnapshot } from "./weatherNow";
 import { walkWish } from "../lib/walk";
 import { skyAt } from "./weatherWindowDraw";
@@ -76,7 +77,9 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
   const schRef = useRef<Scheduler | null>(null);
   const syncBoxRef = useRef<() => void>(() => {});
 
-  useEffect(() => { ctrl?.setTheme({ dark: isDark }); }, [ctrl, isDark]);
+  // 포인트 색(설정 › 포인트 색상)도: 날개·제트팩·낙하산이 그 색을 따른다(마당 엔진엔 remoteNeko 가 그대로 넘긴다)
+  const accent = useAccent();
+  useEffect(() => { ctrl?.setTheme({ dark: isDark, accent }); }, [ctrl, isDark, accent]);
 
   // 기운(숨은 게이지)도 엔진에: 선물 놀이가 지치면 곁에서 냄새 맡기·기대기로(10 단위로만 다시 넘긴다)
   const energy = useNekoNeeds((s) => Math.round(s.needs.energy / 10) * 10);

@@ -22,6 +22,7 @@ import { roomWindows } from "./room-window.js";
 import { WEAR_SLOTS, GARMENT_SLOTS, WEAR_TAIL_AT, neckLift, wearBox, wearFrame, wearTexBox } from "./wear-frame.js";
 import { composeGarment, cutOf } from "./wear-cut.js";
 import { COATS, EYES, INK, WHITE, coatOf, hex2rgb, mixc } from "./coat-colors.js";
+import { THROW_BACK_V, RIDES, pickRide, shouldOpen, steer, makeRope, stepRope, pushApart, stepSwing, canopyRest, stepCanopy, stepWing, makeWing } from "./fly-rig.js";
 
 export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 strict
   /* ============================================================
@@ -238,6 +239,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     head: new Spring2(), headTilt: new Spring(0), headRot: 0, headAy: 0,
     // 머리 쓰다듬기: headPress = 눌림(+ 납작, - 되돌아 길쭉), petLean = 손에 기대는 남은 시간, petAt = 마지막 쓰다듬은 자리
     headPress: new Spring(0), petLean: 0, petAt: null,
+    fly: null, flyArm: null, home: null, // 날기: 지금 탄 것 · 높은 데서 떨어지는 중이면 펼 준비(무장) · 잡혔던 자리(던지면 돌아올 곳)
     ears: [new Spring(0), new Spring(0)], whisk: new Spring(0),
     pupil: new Spring2(), pupilSize: new Spring(1), lid: new Spring(0), smile: new Spring(0), blinkFast: 0,
     mode: "idle", modeT: 0, gait: 0, target: null, speed: 0,
@@ -344,6 +346,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (fileAt || gape > 0.05) return gape > 0.05 ? "surprised" : "curious"; // 파일을 끌고 오면 졸다가도 눈을 뜬다(§7)
     if (c.nyangT > 0) return "nyang";
     if (c.petT > 0) return "happy";
+    if (flying()) { const F = c.fly; return F.why === "back" && F.t < 0.5 ? "surprised" : F.why === "up" ? "curious" : "happy"; } // 던져지면 깜짝 → 펴고 안도(웃는 눈), 내려올 땐 느긋
     if (c.mode === "air" || c.mode === "fall" || c.mode === "shake" || c.mode === "land" || c.mode === "crouch") return "action";
     if (c.mode === "lie") return "sleepy";
     if (c.mode === "act" && c.actP && c.actP.expr) return c.actP.expr;
@@ -372,6 +375,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (c.act) { const sp = actOf(c.act.key); if (m === "act" || (sp.roam && (m === "idle" || m === "walk" || m === "crouch"))) label = sp.label; }
     if (m === "crouch" && c.ride != null) label = RIDE_LABEL;
     if (c.seeking) label = SEEK_LABEL;
+    if (flying()) label = FLY_LABEL;
     const w = c.side && sideOk(onKey(), c.side.key) && (declFor(c.side.key) || MIX[c.side.key] || {}).with; // 곧 벗을 곁들임은 빼고
     if (w) label = `${w} ${label}`;
     if (label !== lastLabel) { lastLabel = label; emit("label", label); }
@@ -414,7 +418,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   function land() {
     const c = cat, imp = c.vy;
-    c.y = floorY - standH() * S; c.vy = 0; c.climbFall = false;
+    c.y = floorY - standH() * S; c.vy = 0; c.climbFall = false; c.flyArm = null;
     c.hardLand = imp / S > 1100; // 높이서 떨어졌으면 웅크린 채 조금 더 버틴다
     c.crouch.x = 0; c.crouch.v = clamp((imp / S) * 0.045, 0, 70);
     c.squash.v -= clamp(imp / (S * 300), 0, 5) * lerp(0.6, 1.5, c.soft);
@@ -434,6 +438,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const sp = L2W(SCRUFF[0], SCRUFF[1]);
     c.scruff.set(sp[0], sp[1]); c.scruff.vx = c.vx; c.scruff.vy = c.vy;
     c.afterGrab = true; c.resume = false; c.nyangT = 0;
+    c.home = { x: c.x, top: c.perch ? c.perch.id : null }; c.flyArm = null; // 세게 던지면 여기로 날아 돌아온다
     c.perch = null; c.hopDir = 0; floorY = BASE_Y; // 잡히면 발판에서 떨어진다(놓으면 아래 발판·바닥에 내린다)
     c.annoy += 1; c.puffHold = 1.1; c.tailEp = null; // 꼬리 언어: 잡히는 순간 꼬리펑, 자꾸 잡으면 짜증이 쌓인다
     if (c.act && !actOf(c.act.key).keepOnGrab) endAct(); // 잡히면 하던 걸 그만(음악·나비·공놀이는 이어 간다)
@@ -447,6 +452,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     c.vx = clamp(c.scruff.vx * 0.85, -1500 * S, 1500 * S);
     c.vy = clamp(c.scruff.vy * 0.85, -1500 * S, 1100 * S);
     c.dropH = (floorY - standH() * S - c.y) / S; // 얼마나 높이서 놓였나
+    c.flyArm = { why: Math.hypot(c.vx, c.vy) > THROW_BACK_V * S ? "back" : "down", t: 0 }; // 세게 던졌으면 돌아오고, 높으면 펴고 내려온다
     // 맞닿은 모니터 쪽 끝에 걸쳐 놓았다: 벽·천장이 안쪽으로 당기지 않게(walls). 내린 뒤 걸어 들어온다
     const sides = WORLD && MONITORS && [monitorAt(-1, c.y), monitorAt(W + 1, c.y)];
     if (sides && ((sides[0] && c.x < 92 * S) || (sides[1] && c.x > W - 92 * S))) returning = true;
@@ -710,10 +716,14 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         if (c.modeT > (c.pounce ? 0.62 : 0.17)) launch(); // 사냥: 엉덩이를 씰룩이며 더 오래 노린다
         break;
       case "air": case "fall":
-        // E5: 화면 위쪽에서 놓으면 수백 단위를 떨어진다. 끝없이 빨라지면 한두 프레임 만에 바닥을 뚫고 지나가 보여,
-        // 몸을 펴고 떨어지는 고양이처럼 속도 상한을 둔다(이 속도면 착지 반응도 이미 가장 크다)
-        c.vy = Math.min(c.vy + GRAV * S * dt, FALL_VMAX * S); c.x += c.vx * dt; c.y += c.vy * dt;
-        walls();
+        if (c.fly && c.fly.phase !== "close") flyMove(dt); // 탄 것이 몸을 옮긴다(날기)
+        else {
+          // E5: 화면 위쪽에서 놓으면 수백 단위를 떨어진다. 끝없이 빨라지면 한두 프레임 만에 바닥을 뚫고 지나가 보여,
+          // 몸을 펴고 떨어지는 고양이처럼 속도 상한을 둔다(이 속도면 착지 반응도 이미 가장 크다)
+          c.vy = Math.min(c.vy + GRAV * S * dt, FALL_VMAX * S); c.x += c.vx * dt; c.y += c.vy * dt;
+          walls();
+          if (c.flyArm && !c.fly) flyArmStep(dt);
+        }
         if (c.y >= standY && c.vy > 0) land();
         break;
       case "land":
@@ -770,6 +780,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     else if (m === "air") at = c.face * clamp(c.vy / (2800 * S), -0.3, 0.3);
     else if (m === "grabbed") { at = -1.12 * c.face; k = 50; d = 8.5; }
     else if (m === "fall") { k = 110; d = 15; } // 공중에서 몸을 바로 세우는 반사
+    if (flying()) { const fp = RIDE_SPECS[c.fly.key].pose(c.fly); at = fp.tilt; k = fp.k; d = fp.d; } // 탄 것에 매달리거나 기대어 기운다
     c.ang.step(at, k, d, dt);
     if (m === "grabbed") { // 진자: 손이 가속하면 몸이 반대로 흔들림
       c.swing.v += (c.ax / (46 * S)) * dt;
@@ -835,6 +846,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
 
     // 5) 머리 · 얼굴 · 꼬리 · 몸통 출렁임
     updateHead(dt); updateFace(dt); updateTail(dt); updateJiggle(dt);
+    flyStep(dt); // 탄 것의 리그는 몸을 다 움직인 뒤(줄·날개 뿌리가 이번 자리에 붙게)
   }
 
   const RELEASE_S = 0.25; // 활동이 갑자기 끝났을 때 든 발을 내려놓는 시간
@@ -916,6 +928,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         else tl = [L.hip[0] + 12, L.hip[1] + 11]; // 뒷발: 배 쪽으로 오므림
         t = L2W(tl[0], tl[1]);
       }
+      const ft = c.fly && RIDE_SPECS[c.fly.key].foot ? RIDE_SPECS[c.fly.key].foot(c.fly, L) : null; // 풍선 줄을 쥔 앞발
+      if (ft) t = ft;
       if (L.ptMode !== c.mode) { // 상태가 바뀐 첫 스텝: 몸의 속도를 물려받는다
         L.ptMode = c.mode; L.pt = t; L.foot.vx = c.vx; L.foot.vy = c.vy;
       }
@@ -978,6 +992,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
 
     let earT = { idle: 0, walk: -0.06, crouch: 0.18, air: -0.08, land: 0.1, grabbed: 0.5, fall: 0.22, shake: 0, loaf: 0.12, sit: 0.04, lie: 0.3 }[m] ?? 0;
     if (P && P.ear != null) earT = P.ear;
+    if (flying()) earT = c.fly.why === "back" && c.fly.t < 0.5 ? 0.5 : c.fly.why === "down" ? 0.14 : -0.06;
     earT += addOf("ear") + feel.ear; // 기분: 들뜨면 쫑긋, 삐지거나 소심하면 뒤로
     const sg = activeTailSign(); if (sg && m !== "grabbed" && TAIL_SIGNS[sg].ear != null) earT = TAIL_SIGNS[sg].ear; // 꼬리 신호와 같이: 화나면 귀를 젖힌다
     if (c.petSulk > 0 && m !== "grabbed") earT = Math.max(earT, 0.42); // 너무 만져 짜증: 귀를 뒤로 젖힌다
@@ -1123,6 +1138,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function tailBehavior() {
     const c = cat, ex = expression(), sign = activeTailSign();
     if (sign && c.mode !== "grabbed") return signTail(sign);
+    if (flying()) { // 날 땐 꼬리로 균형: 몸이 앞으로 기울면 꼬리를 내리고, 뒤로 기울면 든다
+      const lean = clamp(c.rot * c.face, -0.6, 0.6) / DEG;
+      return { base: 196 - lean * 0.8, curl: 6, hook: 8, sway: reduced.matches ? 0 : 6, period: 1.6, flick: null, dyn: { w0: 5, zeta: 0.55, grav: 0.3, inert: 0.8 } };
+    }
     switch (c.mode) {
       // 걷기·점프: 잡혔을 때처럼 힘을 빼고(약한 스프링 + 몸의 관성을 그대로) 몸 움직임에 늦게 따라오며 살랑인다.
       // 실제로 흔들리는 빠르기(약 1Hz)·감쇠(약 0.45)를 잡혔을 때와 맞췄다.
@@ -5315,6 +5334,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       if (why) why.set(w.win, "갈 수 있다");
     }
     if (why) for (const m of out) if (m.kind === "jump") why.set(m.t.win, "갈 수 있다(뛰어서)");
+    // 날아 오르기(사용자 2026-12-15): 뛰어서도 옆면을 타서도 못 닿는 더 높은 윗변만 — 닿는 곳은 지금처럼 가서 너무 자주 날지 않게
+    const reach = new Set(out.map((m) => m.t.id));
+    for (const t of TOPS) {
+      if ((here && t.id === here.id) || reach.has(t.id) || floorY - t.y <= TOWER_JUMP_UP * S || t.x1 - t.x0 < TOWER_MIN_TOP * S) continue;
+      if (t.y - (standH() + 40) * S < 56 * S) continue; // 천장(walls) 밑에선 내려앉지 못한다
+      const [a, b] = span(t), from = clamp((a + b) / 2, lo, hi);
+      out.push({ kind: "fly", t, from, land: clamp(from, a, b), w: 1 });
+      if (why) why.set(t.win, "갈 수 있다(날아서)");
+    }
     return out;
   }
   /** 개발 빌드: 창마다 창 탐험으로 갈 수 있나·못 가면 왜 [{ win, why }] */
@@ -5327,7 +5355,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   const pickW = (list) => { let s = 0; for (const m of list) s += m.w ?? m.w8 ?? 1; let r = Math.random() * s; for (const m of list) if ((r -= m.w ?? m.w8 ?? 1) <= 0) return m; return list[list.length - 1]; };
   function towerPick(A) {
-    const c = cat, moves = towerMoves();
+    const c = cat, moves = towerMoves().filter((m) => m.kind !== "fly" || !A.flew); // 한 번 탐험에 한 번만 난다
     if (A.n >= A.max || (!moves.length && !c.perch)) { endAct(); return; }
     if (c.perch && (!moves.length || Math.random() < 0.12 + 0.05 * A.n)) { // 가끔(또는 갈 데가 없으면) 뛰어내린다
       if (!moves.length && A.n >= 1) { endAct(); return; } // 다 둘러봤다: 그 위에서 쉰다
@@ -5343,6 +5371,14 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     c.vx = (land - c.x) / Math.max(0.2, tt); c.vy = vy0; c.face = Math.sign(land - c.x) || c.face; c.jumpTo = land; c.jumpTop = t.id;
     c.squash.v += 4.2; c.ears.forEach((e) => (e.v -= 3.5)); c.jumpFromWalk = false; c.resume = false;
     A.phase = "flying"; setMode("air");
+  }
+  /** 못 닿는 높은 윗변으로 날아 오른다: 폴짝 뜨며 펴고(날개·제트팩·풍선), 그 윗변 위에 살며시 내려앉는다 */
+  function towerFly(A, m) {
+    const c = cat;
+    A.phase = "flying"; A.flew = true;
+    c.vx = 0; c.vy = -220 * S; c.squash.v += 3; c.jumpFromWalk = false; c.resume = false;
+    if (c.perch) skipTop = { id: c.perch.id, until: time + 0.5 };
+    if (!flyStart("up", { x: m.land, top: m.t.id })) setMode("air");
   }
   function towerClimbPlan(A, m) { // 벽 타기와 같은 몸짓, 목표는 그 창 윗변(머리가 윗변 위로 나오게)
     // 옆면 아래 끝이 높으면(떠 있는 창) 그 끝을 뛰어 잡는다. 높은 창은 빨리 오른다(9초 안)
@@ -5395,15 +5431,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       if (A.phase !== "go" || !A.move) return;
       const m = A.move;
       if (m.kind === "down") { if (!c.perch && c.mode === "idle") { A.n++; A.phase = "rest"; A.until = A.t + rand(1, 2.5); } else if (!c.hopDir && c.perch) hopDown(c.face); return; }
-      const goal = m.kind === "jump" ? m.from : m.stand, dir = m.kind === "jump" ? Math.sign(m.land - goal) || c.face : m.side;
+      const goal = m.kind === "climb" ? m.stand : m.from, dir = m.kind === "climb" ? m.side : Math.sign(m.land - goal) || c.face;
       if (Math.abs(c.x - goal) > 6 * S) { if (c.mode === "idle" && c.modeT > 0.15) walkTo(goal); return; }
       if (c.mode !== "idle") return;
       if (c.face !== dir) { c.face = dir; setMode("idle"); return; }
       if (c.modeT < 0.35) return;
       // 그새 창이 움직였을 수 있다: 갈 곳을 다시 보고 그대로면 간다
-      const still = towerMoves().find((o) => o.kind === m.kind && (m.kind === "jump" ? o.t.id === m.t.id : o.w.id === m.w.id));
+      const still = towerMoves().find((o) => o.kind === m.kind && (m.kind === "climb" ? o.w.id === m.w.id : o.t.id === m.t.id));
       if (!still) { A.phase = "pick"; return; }
-      if (m.kind === "jump") towerJump(A, still.t, still.land); else towerClimbPlan(A, still);
+      if (m.kind === "jump") towerJump(A, still.t, still.land); else if (m.kind === "fly") towerFly(A, still); else towerClimbPlan(A, still);
     },
     pose(A, ramp) {
       if (A.phase === "leap" || A.phase === "cling") return climbPose(A);
@@ -5416,6 +5452,364 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   });
   /** 감독용: 지금 창 탐험을 할 만한가(화면 모드에서 갈 곳이 있거나 이미 창 위) */
   const towerOk = () => WORLD && !AWAY && (!!cat.perch || towerMoves().length > 0);
+
+  /* ---------- 날기(사용자 2026-12-15) ----------
+     높은 데서 떨어지면(놓임·발판이 사라짐·창에서 뛰어내림 — 발 아래 바닥까지 FLY_OPEN_H 넘게 남았을 때) 펴서 천천히 내려오고,
+     점프·옆면 타기로 못 닿는 높은 창 윗변엔 날아 오르고(마당 창 탐험), 세게 던지면(THROW_BACK_V) 날아가다 멈추고 펴서 잡혔던 자리로
+     돌아온다. 탈것은 그 상황에 맞는 것 중에서 바로 앞에 쓴 것을 빼고 고른다(fly-rig pickRide). 몸은 '떨어지는 중(fall)' 그대로 날고,
+     바닥에 닿으면 land 가 접는다(쏙). 리그 물리는 fly-rig.js(순수 함수), 칠은 고양이와 같다(paintSil — 선 없는 같은 색 실루엣·무늬·옅은 그림자).
+     탈것 틀: RIDE_SPECS[키] = {
+       sink 내려오는 빠르기 · speed·acc 날아가는 빠르기·가속(S 단위)
+       open(F) 펴기 — 리그·텍스처를 만든다(접으면 F 와 같이 버린다) · step(F, dt) 리그 물리(매 스텝, 접는 동안도)
+       move(F, dt) 몸에 주는 힘(없어도 된다) · pose(F) → { tilt, k, d } 몸 기울기 스프링 · foot(F, L) → 발 목표(없으면 떨어질 때 발)
+       draw(F, layer) "back" 고양이 뒤 · "front" 고양이 앞(얼굴 다음) · land(F) 내려앉는 순간(풍선 놓기) }
+     F = cat.fly { key, why: down|up|back, t, phase: open → go → close, goal: { x, top }, ax(몸 가로 가속), rig }. 새 탈것은 fly-rig.js 의
+     RIDES 에 쓰임을 적고 여기에 spec 하나를 더하면 고르기·펴기·날기·접기·그리기가 다 붙는다 */
+  const PACK = [2, -27], PACK_PROBE = jigProbe(PACK[0], PACK[1]); // 등 가운데: 낙하산 꾸러미·제트팩
+  const WING_ROOT = [12, -25], WING_PROBE = jigProbe(WING_ROOT[0], WING_ROOT[1]); // 어깨뼈
+  const WING_REST = [0.45, 0.35, 0.3]; // 날개 마디 각(몸 위쪽에서 등 쪽으로)
+  const FLY_CLOSE = 0.36, FLY_LABEL = "나는 중";
+  let lastRide = null, accentCol = null;
+  /** 앱 포인트 색(설정 › 포인트 색상, setTheme accent). 모르면 테마 기본 */
+  const accentNow = () => accentCol || theme.accent;
+  const tint = (hex, k) => "#" + mixc(hex2rgb(hex), [255, 255, 255], k).map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
+  const packAt = () => jigged(PACK[0], PACK[1], PACK_PROBE);
+  const bodyUp = () => [Math.sin(cat.rot), -Math.cos(cat.rot)];
+  const bodyFwd = () => [cat.face * Math.cos(cat.rot), cat.face * Math.sin(cat.rot)];
+  /** 몸 기준(S 단위, 앞 = +dx, 아래 = +dy)으로 p 에서 옮긴 자리 */
+  const fromBody = (p, dx, dy) => { const [rx, ry] = rotv(dx * cat.face * S, dy * S, cat.rot); return [p[0] + rx, p[1] + ry]; };
+  /** 그 자리(o)를 원점으로 ang 만큼 돌리고 sx·sy 배 한 변환(무늬 텍스처를 탈것에 붙인다) */
+  const frameM = (o, ang, sx, sy = sx) => affineOf((x, y) => { const [rx, ry] = rotv(x * sx, y * sy, ang); return [o[0] + rx, o[1] + ry]; });
+  const flying = () => !!cat.fly && cat.fly.phase !== "close" && (cat.mode === "fall" || cat.mode === "air");
+  /** 펴진 정도 0..1(펼 땐 쫀득하게 넘쳤다 돌아오고, 접을 땐 소품처럼 살짝 부풀었다 쏙 — popIn·popOut) */
+  function flyOpen(F) {
+    if (F.phase === "close") return Math.max(0, popOut(F.t - F.tc)[0]);
+    return reduced.matches ? smooth(F.t / 0.3) : popIn(F.t * 1.15)[0];
+  }
+  const PASTEL = [["#f6b8c8", "#fde2e8"], ["#a9d3f5", "#e2f1fc"], ["#ffd88a", "#fff1cc"], ["#c6b5f2", "#ece6fc"], ["#a8e0c4", "#e3f6ec"]];
+  const pastel = () => PASTEL[Math.floor(Math.random() * PASTEL.length)];
+  /** 탈것 천·몸의 무늬: 털 무늬처럼 낮은 주파수 얼룩(로컬 -24..24). stripes 면 세로 폭(낙하산 갓) */
+  function flyTex(pair, stripes = 0) {
+    const nz = makeNoise(mulberry32((Math.random() * 4294967296) >>> 0)), A = hex2rgb(pair[0]), B = hex2rgb(pair[1]);
+    return makeTex(-24, -24, 24, 24, (x, y) => {
+      const col = stripes && Math.floor(((x + 24) / 48) * stripes) % 2 ? B : A, n = nz(x / 10, y / 10, 2);
+      return n > 0 ? mixc(col, [255, 255, 255], n * 0.18) : mixc(col, [52, 40, 62], -n * 0.1);
+    });
+  }
+  /** 고양이처럼 칠한다: 선 없이 같은 색 실루엣을 무늬로 채우고(drawTex), 가장자리만 아주 옅은 그림자로 띄운다(composeCat 과 같은 방식) */
+  function paintSil(path, tex, m, shade = 0) {
+    ctx.save();
+    ctx.shadowColor = "rgba(40, 28, 48, 0.28)"; ctx.shadowBlur = 4 * DPR; ctx.shadowOffsetX = 5000 * DPR; ctx.shadowOffsetY = 0.8 * DPR;
+    ctx.translate(-5000, 0); ctx.fillStyle = "#000"; ctx.fill(path);
+    ctx.restore();
+    ctx.save(); ctx.clip(path); drawTex(ctx, tex, m);
+    if (shade) { ctx.fillStyle = `rgba(40, 28, 48, ${shade})`; ctx.fill(path); } // 먼 쪽(뒤 날개)은 살짝 어둡게
+    ctx.restore();
+  }
+  /** 등에 멘 것(꾸러미·제트팩 통): 몸 기울기를 따라 도는 둥근 네모. k: 펴진 정도 */
+  function backBox(F, tex, w, h, lift = 2, k = 1) {
+    if (k < 0.02) return;
+    const p = fromBody(packAt(), -1, -lift), rot = cat.rot, hw = (w * S * k) / 2, hh = (h * S * k) / 2, rr = Math.min(hw, hh) * 0.7, path = new Path2D();
+    const P = (x, y) => { const [rx, ry] = rotv(x, y, rot); return [p[0] + rx, p[1] + ry]; };
+    let first = true;
+    for (const [cx, cy, a0] of [[hw - rr, -hh + rr, -Math.PI / 2], [hw - rr, hh - rr, 0], [-hw + rr, hh - rr, Math.PI / 2], [-hw + rr, -hh + rr, Math.PI]]) {
+      for (let i = 0; i <= 4; i++) {
+        const a = a0 + (i / 4) * (Math.PI / 2), q = P(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+        if (first) { path.moveTo(q[0], q[1]); first = false; } else path.lineTo(q[0], q[1]);
+      }
+    }
+    path.closePath();
+    paintSil(path, tex, frameM(p, rot, (w * S * k) / 48, (h * S * k) / 48));
+  }
+
+  /* ----- 날개: 어깨뼈에 뿌리를 둔 한 쌍. 털로 덮인 날개 — 몸 무늬 그대로, 깃 대신 털 다발 끝 ----- */
+  function drawWing(F, w, far) {
+    const c = cat, r = F.rig, o = r.o ?? 0;
+    if (o < 0.02 || !c.coatTex) return;
+    const root = jigged(WING_ROOT[0] - (far ? 4 : 0), WING_ROOT[1] - (far ? 1 : 0), WING_PROBE), kk = o * (far ? 0.88 : 1);
+    const dir = (a) => { const b = c.rot - c.face * a; return [Math.sin(b), -Math.cos(b)]; };
+    const P = [root];
+    for (let i = 0; i < 3; i++) { const d = dir(w.a[i]), q = P[i]; P.push([q[0] + d[0] * r.len[i] * kk, q[1] + d[1] * r.len[i] * kk]); }
+    const width = [9, 13, 10, 3].map((v) => v * S * kk * r.fluff), path = new Path2D();
+    path.moveTo(P[0][0], P[0][1]);
+    for (let i = 1; i < 3; i++) path.quadraticCurveTo(P[i][0], P[i][1], (P[i][0] + P[i + 1][0]) / 2, (P[i][1] + P[i + 1][1]) / 2);
+    path.lineTo(P[3][0], P[3][1]);
+    // 뒷가장자리: 끝 → 뿌리, 마디 사이마다 털 다발 둘(바깥으로 볼록)
+    const T = P.map((q, i) => { const n = dir(w.a[Math.min(2, i)] + Math.PI / 2); return [q[0] + n[0] * width[i], q[1] + n[1] * width[i], n]; });
+    for (let i = 3; i > 0; i--) {
+      const a = T[i], b = T[i - 1];
+      for (const [u0, u1] of [[0, 0.5], [0.5, 1]]) {
+        const x0 = lerp(a[0], b[0], u0), y0 = lerp(a[1], b[1], u0), x1 = lerp(a[0], b[0], u1), y1 = lerp(a[1], b[1], u1), n = b[2], bump = 2.6 * S * kk;
+        if (u0 === 0 && i === 3) path.lineTo(x0, y0);
+        path.quadraticCurveTo((x0 + x1) / 2 + n[0] * bump, (y0 + y1) / 2 + n[1] * bump, x1, y1);
+      }
+    }
+    path.closePath();
+    const ang = c.rot - c.face * w.a[0];
+    paintSil(path, c.coatTex.body, frameM(P[1], ang, 0.55 * S * c.face, 0.55 * S), far ? 0.1 : 0);
+    // 깃 끝(뒷가장자리 털 다발 띠)은 앱 포인트 색: 날개 안쪽으로 반쯤까지만, 날개 실루엣 안에서
+    if (r.tip) {
+      const band = new Path2D(), I = P.map((q, i) => [q[0] + (T[i][0] - q[0]) * 0.45, q[1] + (T[i][1] - q[1]) * 0.45]);
+      band.moveTo(I[0][0], I[0][1]); for (let i = 1; i < 4; i++) band.lineTo(I[i][0], I[i][1]);
+      for (let i = 3; i >= 0; i--) { const n = T[i][2]; band.lineTo(T[i][0] + n[0] * 3 * S, T[i][1] + n[1] * 3 * S); }
+      band.closePath();
+      ctx.save(); ctx.clip(path); ctx.clip(band); drawTex(ctx, r.tip, frameM(P[2], ang, 1.3 * S)); if (far) { ctx.fillStyle = "rgba(40, 28, 48, 0.1)"; ctx.fill(path); } ctx.restore();
+    }
+  }
+
+  /* ----- 낙하산: 등 꾸러미에서 갓이 펴지고, 줄에 매달린 몸이 진자처럼 흔들린다 ----- */
+  function drawChute(F, layer) {
+    const r = F.rig, o = r.o ?? 0, p = packAt();
+    if (layer === "front") { backBox(F, r.tex, 15, 8, 3, F.phase === "close" ? o : 1); return; }
+    if (o < 0.02 || !r.C) return;
+    ctx.save(); ctx.strokeStyle = "rgba(96, 84, 108, 0.55)"; ctx.lineWidth = 0.8 * S; ctx.beginPath(); // 줄: 갓 테두리 → 꾸러미
+    for (const i of [0, 2, 4, 6, 8]) { const q = r.pts[i]; ctx.moveTo(q.x, q.y); ctx.lineTo(p[0], p[1]); }
+    ctx.stroke(); ctx.restore();
+    const P = r.pts, n = P.length, th = r.sw.th, up = [Math.sin(th), -Math.cos(th)], path = new Path2D();
+    path.moveTo(P[0].x, P[0].y);
+    for (let i = 1; i < n - 1; i++) path.quadraticCurveTo(P[i].x, P[i].y, (P[i].x + P[i + 1].x) / 2, (P[i].y + P[i + 1].y) / 2);
+    path.lineTo(P[n - 1].x, P[n - 1].y);
+    const E1 = P[n - 1], E0 = P[0], dep = 5 * S * o;
+    for (let k = 1; k <= 4; k++) { // 아랫단: 양끝을 잇는 선 위로, 칸마다 안쪽(갓 쪽)으로 살짝 파인 물결(오른끝 → 왼끝)
+      const u0 = (k - 1) / 4, u1 = k / 4, um = (u0 + u1) / 2;
+      path.quadraticCurveTo(lerp(E1.x, E0.x, um) + up[0] * dep, lerp(E1.y, E0.y, um) + up[1] * dep, lerp(E1.x, E0.x, u1), lerp(E1.y, E0.y, u1));
+    }
+    path.closePath();
+    paintSil(path, r.tex, frameM(r.C, th, (r.R * o) / 24));
+  }
+
+  /* ----- 제트팩: 등 위에 눕혀 멘 통. 몸 기울기를 따라가고, 꼬리 쪽으로 뿜는다(불꽃·연기는 짧은 입자) ----- */
+  const nozzleAt = () => fromBody(packAt(), -14, -6);
+  function drawJet(F) {
+    const r = F.rig, o = r.o ?? 0;
+    backBox(F, r.tex, 24, 10, 6, o);
+    if (o < 0.5 || !r.lit || F.phase === "close") return;
+    const n = nozzleAt(), [ux, uy] = bodyFwd(), L = (8 + 3 * Math.sin(time * 40)) * S, w = 3 * S; // 노즐 끝 불꽃 심(선 없이 두 겹)
+    for (const [col, k] of [["#ffb35c", 1], ["#fff1cc", 0.55]]) {
+      ctx.fillStyle = col; ctx.beginPath();
+      ctx.moveTo(n[0] - uy * w * k, n[1] + ux * w * k);
+      ctx.quadraticCurveTo(n[0] - ux * L * k * 0.5 - uy * w * k, n[1] - uy * L * k * 0.5 + ux * w * k, n[0] - ux * L * k, n[1] - uy * L * k);
+      ctx.quadraticCurveTo(n[0] - ux * L * k * 0.5 + uy * w * k, n[1] - uy * L * k * 0.5 - ux * w * k, n[0] + uy * w * k, n[1] - ux * w * k);
+      ctx.fill();
+    }
+  }
+
+  /* ----- 풍선 다발: 앞발이나 꼬리 끝에 감은 줄(점 사슬), 풍선끼리 부딪혀 흔들린다 ----- */
+  function balloonTie(paw) {
+    const c = cat;
+    if (paw) return c.legs[NEAR_FRONT].footW.slice();
+    const t = c.tail[TAIL_N - 1]; return [t.x, t.y];
+  }
+  function drawBalloons(bs, o, alpha = 1) {
+    if (o < 0.02) return;
+    ctx.save(); ctx.globalAlpha *= alpha;
+    ctx.strokeStyle = "rgba(96, 84, 108, 0.6)"; ctx.lineWidth = 0.7 * S; ctx.beginPath();
+    for (const b of bs) { b.rope.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); }
+    ctx.stroke();
+    for (const b of bs) {
+      const e = b.rope[b.rope.length - 1], q = b.rope[b.rope.length - 2], ang = Math.atan2(e.x - q.x, -(e.y - q.y)); // 줄 끝이 향하는 쪽이 풍선 위
+      const rx = (b.r * o) / Math.sqrt(b.wob.x), ry = b.r * 1.15 * o * b.wob.x, path = new Path2D();
+      const P = (x, y) => { const [a, c] = rotv(x, y, ang); return [e.x + a, e.y + c]; };
+      const k0 = P(0, 0), k1 = P(-2 * S * o, 2.4 * S * o), k2 = P(2 * S * o, 2.4 * S * o);
+      path.moveTo(k1[0], k1[1]); path.lineTo(k0[0], k0[1]); path.lineTo(k2[0], k2[1]); path.closePath(); // 매듭
+      const cx = P(0, -ry), N = 18;
+      for (let i = 0; i <= N; i++) { const a = (i / N) * TAU, p = P(Math.sin(a) * rx, -ry + Math.cos(a) * ry * (Math.cos(a) > 0 ? 1.08 : 1)); i ? path.lineTo(p[0], p[1]) : path.moveTo(p[0], p[1]); }
+      path.closePath();
+      paintSil(path, b.tex, frameM(cx, ang, rx / 22, ry / 22));
+    }
+    ctx.restore();
+  }
+
+  const RIDE_SPECS = {
+    chute: {
+      sink: 70,
+      open(F) {
+        const p = packAt();
+        const a = accentNow(); // 갓의 폭은 포인트 색과 그 옅은 색으로 번갈아
+        F.rig = { sw: { th: 0, w: 0 }, len: 62 * S * cat.bd.by, R: 44 * S * cat.bd.bx, tex: flyTex([tint(a, 0.15), tint(a, 0.78)], 6), jolt: false,
+          pts: Array.from({ length: 9 }, () => ({ x: p[0], y: p[1], vx: 0, vy: 0 })) };
+      },
+      step(F, dt) {
+        const r = F.rig, o = (r.o = flyOpen(F)), p = packAt(), calm = reduced.matches;
+        stepSwing(r.sw, calm ? 0 : F.ax || 0, dt, { len: r.len, d: calm ? 9 : 2.2 });
+        r.C = [p[0] + Math.sin(r.sw.th) * r.len * o, p[1] - Math.cos(r.sw.th) * r.len * o];
+        stepCanopy(r.pts, canopyRest(r.pts.length, r.C[0], r.C[1], r.sw.th, r.R, o, time, calm ? 0 : 0.06), dt, { k: lerp(260, 130, cat.soft), d: lerp(16, 9, cat.soft) });
+      },
+      move(F, dt) {
+        const c = cat;
+        if (F.t < 0.16) return;
+        c.vy = lerp(c.vy, this.sink * S, 1 - Math.exp(-dt * 7)); // 다 펴지면 덜컥: 떨어지던 빠르기가 확 준다(몸·털이 출렁인다 — updateJiggle)
+        if (!F.rig.jolt) { F.rig.jolt = true; c.stretch.v += 2.2; c.ears.forEach((e) => (e.v += 3)); }
+        if (!reduced.matches) c.vx += Math.sin(time * 0.9) * 10 * S * dt; // 바람에 살랑
+      },
+      pose(F) { return { tilt: F.rig.sw.th * 0.85, k: 120, d: 14 }; },
+      draw: drawChute,
+    },
+    wings: {
+      sink: 115, speed: 300, acc: 900,
+      open(F) {
+        const fast = F.why !== "down", c = cat;
+        F.rig = { near: makeWing(WING_REST), far: makeWing(WING_REST), rate: fast ? 15 : 8, amp: fast ? 0.75 : 0.4, lift: 0, o: 0,
+          tip: flyTex([tint(accentNow(), 0.1), tint(accentNow(), 0.5)]), len: [16, 15, 12].map((v) => v * S * c.bd.bx), fluff: c.fur === "long" ? 1.15 : c.fur === "medium" ? 1.07 : 1 };
+        F.rig.far.ph = 0.5;
+      },
+      step(F, dt) {
+        const r = F.rig, calm = reduced.matches, o = { rate: r.rate * (calm ? 0.6 : 1), amp: F.phase === "close" ? 0 : r.amp * (calm ? 0.5 : 1), rest: WING_REST, k: lerp(320, 200, cat.soft), d: lerp(18, 11, cat.soft) };
+        r.lift = stepWing(r.near, dt, o); stepWing(r.far, dt, o); r.o = flyOpen(F);
+      },
+      move(F, dt) { cat.vy -= F.rig.lift * (F.why === "down" ? 160 : 260) * S * dt; }, // 날갯짓에 몸이 살짝 오르내린다
+      pose(F) { return { tilt: clamp(cat.vx / (900 * S), -0.32, 0.32) + 0.04 * F.rig.lift, k: 90, d: 12 }; },
+      draw(F, layer) { drawWing(F, layer === "back" ? F.rig.far : F.rig.near, layer === "back"); },
+    },
+    jet: {
+      sink: 120, speed: 360, acc: 1100,
+      open(F) { const a = accentNow(); F.rig = { tex: flyTex([tint(a, 0.3), tint(a, 0.6)]), emit: 0, lit: false, o: 0 }; }, // 통은 포인트 색
+      step(F, dt) {
+        const r = F.rig, c = cat; r.o = flyOpen(F);
+        if (F.phase === "close" || F.t < 0.22) return;
+        if (!r.lit) { r.lit = true; const p = packAt(); boingAt(p[0], p[1], 0, 0, 0.35); c.squash.v -= 1.2; } // 불이 붙는 반동
+        if (reduced.matches || (r.emit -= dt) > 0) return;
+        r.emit = 0.05;
+        const [ux, uy] = bodyFwd(), n = nozzleAt(), smoke = Math.random() < 0.35, sp = rand(160, 240) * S;
+        effects.push({ kind: "puff", x: n[0], y: n[1], vx: -ux * sp + c.vx * 0.3, vy: -uy * sp + c.vy * 0.3, t: 0, life: smoke ? 0.42 : 0.2,
+          col: smoke ? "#dcd7e3" : Math.random() < 0.5 ? "#ffb35c" : "#ffd88a", r: smoke ? rand(2.4, 3.4) : rand(1.6, 2.4) });
+      },
+      move(F, dt) { if (F.phase === "go" && !reduced.matches) cat.vy += rand(-1, 1) * 60 * S * dt; }, // 분사가 들쭉날쭉: 몸·털·꼬리가 따라 흔들린다
+      pose() { const c = cat; return { tilt: clamp(Math.atan2(c.vy, Math.abs(c.vx) + 60 * S), -0.9, 0.3) * c.face, k: 80, d: 10 }; }, // 코가 나는 쪽으로: 오를 땐 들고 뒤로 뿜는다
+      draw(F, layer) { if (layer === "front") drawJet(F); },
+    },
+    balloons: {
+      sink: 90, speed: 170, acc: 520,
+      open(F) {
+        const c = cat, paw = Math.random() < 0.6, at = balloonTie(paw), first = Math.floor(Math.random() * PASTEL.length);
+        F.rig = { paw, o: 0, bs: [0, 1, 2].map((i) => ({ rope: makeRope(6, at[0], at[1], 0.2 * S, 0, -1), r: rand(8.5, 10.5) * S * c.bd.bx,
+          len: ((62 + i * 11) * S) / 5, tex: flyTex(PASTEL[(first + i * 2) % PASTEL.length]), wob: { x: 1, v: 0 } })) };
+      },
+      step(F, dt) {
+        const r = F.rig, calm = reduced.matches;
+        r.o = flyOpen(F);
+        if (r.gone) return;
+        const at = balloonTie(r.paw);
+        r.bs.forEach((b, i) => {
+          stepRope(b.rope, at, null, dt, { seg: Math.max(0.2 * S, b.len * r.o), grav: 400 * S, lift: 2600 * S, drag: calm ? 6 : 2.2, wind: calm ? 0 : Math.sin(time * 1.3 + i * 2) * 140 * S });
+          const e = b.rope[b.rope.length - 1], sp = Math.hypot(e.x - e.px, e.y - e.py) / dt;
+          b.wob.v += (-200 * (b.wob.x - (1 + clamp(sp / (2400 * S), 0, 0.1))) - 7 * b.wob.v) * dt; b.wob.x += b.wob.v * dt; // 출렁: 빨리 움직이면 길쭉
+        });
+        const ends = r.bs.map((b) => { const e = b.rope[b.rope.length - 1]; return { e, x: e.x, y: e.y, r: b.r * r.o }; });
+        pushApart(ends, 0.5);
+        for (const q of ends) { q.e.x = q.x; q.e.y = q.y; }
+      },
+      pose(F) { // 줄에 매달린다: 앞발로 쥐었으면 풍선 쪽으로 몸이 들리고, 꼬리에 감았으면 엉덩이부터 들려 앞이 숙는다
+        const c = cat, r = F.rig, at = balloonTie(r.paw), e = r.bs[0].rope[r.bs[0].rope.length - 1], th = r.gone ? 0 : Math.atan2(e.x - at[0], -(e.y - at[1]));
+        return { tilt: r.paw ? clamp(th * 0.25, -0.25, 0.25) - 0.1 * c.face : clamp(th * 0.2, -0.2, 0.2) + 0.25 * c.face, k: 70, d: 9 };
+      },
+      foot(F, L) { // 앞발로 쥐었으면 그 발을 풍선 쪽으로 든다
+        const r = F.rig;
+        if (!r.paw || r.gone || L.idx !== NEAR_FRONT || F.phase === "close") return null;
+        const h = hipWorld(L), e = r.bs[0].rope[r.bs[0].rope.length - 1], f = bodyFwd(), d0 = Math.hypot(e.x - h[0], e.y - h[1]) || 1;
+        const dx = (e.x - h[0]) / d0 + f[0] * 1.1, dy = (e.y - h[1]) / d0 + f[1] * 1.1, d = Math.hypot(dx, dy) || 1, reach = (L.a + L.b) * 0.92 * S; // 얼굴 앞으로 내밀어 든다
+        return [h[0] + (dx / d) * reach, h[1] + (dy / d) * reach];
+      },
+      land(F) { // 반쯤은 놓아 날려 보낸다(나머지는 쏙)
+        const r = F.rig;
+        if (reduced.matches || Math.random() < 0.5) return;
+        r.gone = true;
+        const bs = r.bs;
+        leftovers.push({ kind: "balloons", t: 0, life: 2.6, b: null,
+          step(dt) { this.vy = (this.vy || 0) - 90 * S * dt; for (const [i, b] of bs.entries()) for (const q of b.rope) { q.y += this.vy * dt; q.x += Math.sin(time * 1.4 + i) * 12 * S * dt; } },
+          drawFront(k) { drawBalloons(bs, 1, 1 - smooth((k - 0.6) / 0.4)); } });
+      },
+      draw(F, layer) {
+        if (layer !== "front" || F.rig.gone) return;
+        if (F.rig.paw && F.phase !== "close") drawLegOnTop(NEAR_FRONT); // 줄을 쥔 앞발은 얼굴·가슴 앞에
+        drawBalloons(F.rig.bs, F.rig.o ?? 0);
+      },
+    },
+  };
+
+  /** 날기 시작(why: down|up|back, goal: { x, top }) — 탈것을 고르고 편다 */
+  function flyStart(why, goal = null) {
+    const c = cat, key = pickRide(why, lastRide, Math.random, RIDES);
+    c.flyArm = null;
+    if (!key || !RIDE_SPECS[key]) return false;
+    lastRide = key;
+    c.fly = { key, why, t: 0, phase: "open", goal, ax: 0, rig: {} };
+    RIDE_SPECS[key].open(c.fly);
+    if (!reduced.matches) { const p = packAt(); burst(p[0], p[1], 6, accentNow()); } // 뿅
+    if (c.mode !== "fall") setMode("fall"); else refreshLabel();
+    return true;
+  }
+  /** 내려앉거나 잡혔다: 접는다(쏙). 접는 동안(FLY_CLOSE)도 리그는 움직이고 그려진다 */
+  function flyClose() {
+    const F = cat.fly;
+    if (!F || F.phase === "close") return;
+    F.phase = "close"; F.tc = F.t;
+    const spec = RIDE_SPECS[F.key];
+    if (spec.land) spec.land(F);
+  }
+  /** 갈 곳(up·back): [몸 가운데 x, y, 그 바닥]. 창이 사라졌으면 null — 그 자리에서 내려온다 */
+  function flyGoal(F) {
+    const g = F.goal;
+    if (!g) return null;
+    const t = g.top != null ? TOPS.find((o) => o.id === g.top) : null;
+    if (g.top != null && !t) { F.goal = null; return null; }
+    const floor = t ? t.y : BASE_Y, m = PERCH_M * S;
+    const x = t ? (t.x1 - t.x0 > 2 * m ? clamp(g.x, t.x0 + m, t.x1 - m) : (t.x0 + t.x1) / 2) : clamp(g.x, EDGE * S, W - EDGE * S);
+    return [x, floor - (standH() + 22) * S, floor];
+  }
+  /** 날아갈 때의 몸 움직임('fall' 대신). 내려앉기는 step 의 착지 그대로 */
+  function flyMove(dt) {
+    const c = cat, F = c.fly, spec = RIDE_SPECS[F.key], vx0 = c.vx;
+    if (F.phase === "open") {
+      if (F.why === "back") { const k = Math.exp(-dt * 5.5); c.vx *= k; c.vy = c.vy * k + GRAV * S * 0.12 * dt; } // 날아가다 멈춘다
+      else if (F.why === "up") { c.vx *= Math.exp(-dt * 6); c.vy = Math.min(c.vy + GRAV * S * dt * 0.5, 40 * S); }
+      else c.vy = Math.min(c.vy + GRAV * S * dt * 0.6, FALL_VMAX * S);
+    } else {
+      const G = F.why === "down" ? null : flyGoal(F);
+      if (!G) { c.vy = lerp(c.vy, spec.sink * S, 1 - Math.exp(-dt * 3)); c.vx *= Math.exp(-dt * 0.8); } // 펴고 천천히 내려온다
+      else if (F.settle || (Math.abs(G[0] - c.x) < 10 * S && Math.abs(G[1] - c.y) < 14 * S)) { // 다 왔다: 그 바닥에 살며시 내려앉는다
+        F.settle = true; c.vx = lerp(c.vx, (G[0] - c.x) * 3, 1 - Math.exp(-dt * 6)); c.vy = lerp(c.vy, 70 * S, 1 - Math.exp(-dt * 4));
+      } else {
+        [c.vx, c.vy] = steer(c.x, c.y, c.vx, c.vy, G[0], G[1], dt, { vmax: (spec.speed || 250) * S, amax: (spec.acc || 800) * S });
+        if (Math.abs(G[0] - c.x) > 4 * S) c.face = Math.sign(G[0] - c.x);
+      }
+    }
+    if (spec.move) spec.move(F, dt);
+    c.x += c.vx * dt; c.y += c.vy * dt;
+    F.ax = (c.vx - vx0) / dt;
+    walls();
+  }
+  /** 무장한 채 떨어지는 중: 세게 던졌으면 잠깐 날아간 뒤, 높은 데서 떨어지면 FLY_OPEN_H 넘게 남았을 때 편다 */
+  function flyArmStep(dt) {
+    const c = cat, A = c.flyArm;
+    A.t += dt;
+    if (A.why === "back") { if (A.t > 0.2) flyStart("back", c.home ? { x: c.home.x, top: c.home.top } : null); return; }
+    if (!c.climbFall && shouldOpen({ armed: true, vy: c.vy, remain: floorY - (c.y + standH() * S), S })) flyStart("down");
+  }
+  /** 매 스텝(몸을 다 움직인 뒤): 단계 넘기기와 리그 물리. 다 접으면 버린다(텍스처까지) */
+  function flyStep(dt) {
+    const c = cat, F = c.fly;
+    if (!F) return;
+    F.t += dt;
+    if (F.phase === "open" && F.t > (F.why === "back" ? 0.45 : 0.32)) F.phase = "go";
+    if (F.phase === "close" && F.t - F.tc > FLY_CLOSE) { c.fly = null; return; }
+    if (F.phase !== "close" && c.mode !== "fall" && c.mode !== "air") flyClose(); // 다른 길로 땅에 섰다
+    RIDE_SPECS[F.key].step(F, dt);
+  }
+  function drawFly(layer) {
+    const F = cat.fly;
+    if (F) RIDE_SPECS[F.key].draw(F, layer);
+  }
+  /** 세계를 옮기면(모니터 건너기·크기 바꾸기) 리그 점도 같이 */
+  function flyWorld(mx, my) {
+    const c = cat, F = c.fly;
+    if (c.home) c.home.x = mx(c.home.x);
+    if (!F) return;
+    const r = F.rig;
+    for (const q of r.pts || []) { q.x = mx(q.x); q.y = my(q.y); }
+    for (const b of r.bs || []) for (const q of b.rope) { q.x = q.px = mx(q.x); q.y = q.py = my(q.y); }
+    if (F.goal) F.goal.x = mx(F.goal.x);
+  }
 
   /* ---------- 얼굴 (실루엣 위, 본 화면에 그린다) ---------- */
   /** 눈 테두리 색: 눈 색의 채도는 그대로 두고 명도만 낮춘다(탁해지지 않게). 노랑 → 진한 금빛, 파랑 → 짙은 파랑. */
@@ -5612,6 +6006,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     drawFurnitureBack();
     drawDecor();
     drawActBack();
+    drawFly("back"); // 낙하산 갓·먼 날개: 고양이 뒤
     if (wf) { const wc = FA.wheelCircle(S, wf.slotW); ctx.save(); ctx.beginPath(); ctx.arc(wf.x, BASE_Y + wc.dy, wc.r * (1 + 2.5 * (1 - wf.inV)), 0, TAU); ctx.clip(); }
     // 상자 안(상자 놀이): 테두리 아래는 상자 앞벽 폭(바닥까지), 그 위는 머리 둘레만 보인다 — 상자는 칸에 맞춰 크기가 정해져 몸·털이
     // 옆·바닥 밑으로 비쳤다(사용자: 몸통이 밖으로 빠져나옴). 상자 밖에서 솟은 꼬리·등도 안 보인다(테두리·상자 끝에서 잘린 꼬리가 떠 보였다).
@@ -5630,6 +6025,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     composeCat();
 
     drawFace();
+    drawFly("front"); // 등에 멘 것·가까운 날개·풍선: 옷 위, 얼굴 다음
     // 입에 문 물건은 고양이와 같은 겹: 상자 앞벽·가구 앞 겹·캣휠 테·내민 앞발·앞에 숨기 물건이 고양이처럼 가린다
     // (맨 앞에 그리면 상자에 들어가 뒤질 때 문 물건만 상자 밖으로 보였다 — 사용자)
     drawCarry();
@@ -5668,6 +6064,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (on && AWAY && !!o.music !== AWAY.music) { AWAY.music = !!o.music; AWAY.drawn = false; } // 음표만 바뀜: 다시 한 번 그린다
     if (on && !AWAY) {
       AWAY = { x: cat.x, t0: time, drawn: false, music: !!o.music };
+      cat.fly = null; cat.flyArm = null;
       press = null; decorDrag = null; canvas.classList.remove("dragging", "can-grab");
       emit("label", "산책 중");
     } else if (!on && AWAY) {
@@ -5911,6 +6308,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     for (const L of c.legs) { L.hipW = mp(L.hipW); L.knee = mp(L.knee); L.footW = mp(L.footW); L.pt = mp(L.pt); }
     for (const t of c.tail) { t.x = t.px = mx(t.x); t.y = t.py = my(t.y); }
     c.scruff.x = mx(c.scruff.x); c.scruff.y = my(c.scruff.y);
+    flyWorld(mx, my);
     if (c.target != null) c.target = mx(c.target);
     c.vx *= k; c.vy *= k;
   }
@@ -5994,7 +6392,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const c = cat;
     c.perch = null; c.hopDir = 0; c.pendingAct = null; floorY = BASE_Y;
     if (c.act) endAct();
-    if (GROUND.has(c.mode)) { c.vx = vx; c.vy = 0; c.afterGrab = true; c.dropH = 0; setMode("fall"); }
+    if (GROUND.has(c.mode)) { c.vx = vx; c.vy = 0; c.afterGrab = true; c.dropH = 0; c.flyArm = { why: "down", t: 0 }; setMode("fall"); }
   }
   /**
    * 그쪽(d) 끝에서 뛰어내리면 닫힌 벽 여백(walls 의 92·S) 안에 떨어지는가. 뛰어내리기(hopStep: 옆 180·S, 위 160·S)는 2층 높이에서
@@ -6025,6 +6423,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (c.modeT < 0.25) return true;
     skipTop = { id: c.perch.id, until: time + 0.6 };
     c.hopDir = 0; c.vx = d * 180 * S; c.vy = -160 * S; c.squash.v += 3; c.jumpFromWalk = false;
+    c.flyArm = { why: "down", t: 0 }; // 높은 창에서 뛰어내리면 펴고 내려온다
     setMode("air");
     return true;
   }
@@ -6832,7 +7231,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     setWander(onOff) { wanderOn = !!onOff && !reduced.matches; if (wanderOn && cat.mode === "idle") cat.wanderT = cat.modeT + 0.6; },
     setRig(onOff) { showRig = !!onOff; },
     // 환경
-    setTheme(t) { if (t && "dark" in t) { themeDark = !!t.dark; readTheme(); } },
+    setTheme(t) {
+      if (t && "dark" in t) { themeDark = !!t.dark; readTheme(); }
+      if (t && typeof t.accent === "string") accentCol = /^#[0-9a-f]{6}$/i.test(t.accent) ? t.accent : null; // 앱 포인트 색 — 탈것(날개·제트팩·낙하산)
+    },
     /** 프레임 상한(0 이면 화면 주사율). 졸 때 15·잡힐 때 60 은 엔진이 알아서 */
     setMaxFps(fps) { maxFps = Number.isFinite(fps) && fps > 0 ? fps : 0; kick(); },
     resize,
@@ -6958,7 +7360,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     debug: { // 회귀 검사용(qa/neko)
       /** 옷이 덮어 숨긴 털(몸통 외곽 점마다)과 다리마다의 소매·바짓가랑이 — 이번 그림 기준 */
       wearCover: () => { wearTex(); return { fur: wornFur && [...wornFur], legs: wornLegs && [...wornLegs] }; },
-      bodyWorld, legSamples, tailSamples, L2W, H2W, furReach, pawFor, hipWorld,
+      bodyWorld, legSamples, tailSamples, L2W, H2W, furReach, pawFor, hipWorld, towerMoves,
       /** px 로 굳은 것들의 지금 자리: 물건(움직이는 중이면 moving)·낚싯대 줄·마우스 */
       loose: () => ({ decor: decor.map((d) => { const L = decorLayout(d); return { id: d.id, x: L.x, bottom: L.bottom, vx: d.fall ? d.fall.vx : d.vx || 0, moving: !!d.px }; }), wand: wand && wand.pts.map((p) => [p.x, p.y]), mouse: [mouse.x, mouse.y] }),
     },

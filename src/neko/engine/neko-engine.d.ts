@@ -220,7 +220,8 @@ export interface NekoController {
   setWander(on: boolean): void;
   setRig(on: boolean): void;
 
-  setTheme(t: { dark: boolean }): void;
+  /** accent: 앱 포인트 색(#rrggbb) — 탈것(날개·제트팩·낙하산)이 따른다 */
+  setTheme(t: { dark: boolean; accent?: string }): void;
   /** 0 이면 제한 없음 */
   /** 프레임 상한(0 이면 화면 주사율). 졸 때 15·잡힐 때 60 은 엔진이 알아서 바꾼다 — 호스트는 사용자 설정값만 넘긴다 */
   setMaxFps(fps: number): void;
