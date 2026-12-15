@@ -5581,7 +5581,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const dir = (a) => { const b = c.rot - c.face * a; return [Math.sin(b), -Math.cos(b)]; };
     const P = [root];
     for (let i = 0; i < 3; i++) { const d = dir(ang(i)), q = P[i]; P.push([q[0] + d[0] * r.len[i] * kk, q[1] + d[1] * r.len[i] * kk]); }
-    const width = [12, 18, 14, 4].map((v) => v * S * kk * r.fluff);
+    const width = [13, 21, 17, 5].map((v) => v * S * kk * r.fluff);
     const T = P.map((q, i) => { const n = dir(ang(Math.min(2, i)) + Math.PI / 2); return [q[0] + n[0] * width[i], q[1] + n[1] * width[i], n]; });
     const bf = onBody(rx + 7, ry + 3), bb = onBody(rx - 8, ry + 2.5), path = new Path2D(); // 뿌리 앞뒤: 어깨 속에 넓게
     path.moveTo(bf[0], bf[1]); path.quadraticCurveTo(P[0][0], P[0][1], (P[0][0] + P[1][0]) / 2, (P[0][1] + P[1][1]) / 2);
@@ -5589,8 +5589,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     path.lineTo(P[3][0], P[3][1]); path.lineTo(T[3][0], T[3][1]);
     for (let i = 3; i > 0; i--) { // 뒷가장자리: 끝 → 뿌리, 마디 사이마다 털 다발 둘(바깥으로 볼록)
       const a = T[i], b = T[i - 1];
-      for (const [u0, u1] of [[0, 0.5], [0.5, 1]]) {
-        const x0 = lerp(a[0], b[0], u0), y0 = lerp(a[1], b[1], u0), x1 = lerp(a[0], b[0], u1), y1 = lerp(a[1], b[1], u1), n = b[2], bump = 2.6 * S * kk;
+      for (const [u0, u1] of [[0, 1 / 3], [1 / 3, 2 / 3], [2 / 3, 1]]) { // 털 깃: 마디마다 셋, 끝 쪽일수록 길게
+        const x0 = lerp(a[0], b[0], u0), y0 = lerp(a[1], b[1], u0), x1 = lerp(a[0], b[0], u1), y1 = lerp(a[1], b[1], u1), n = b[2], bump = (1.8 + 0.5 * i) * S * kk;
         path.quadraticCurveTo((x0 + x1) / 2 + n[0] * bump, (y0 + y1) / 2 + n[1] * bump, x1, y1);
       }
     }
@@ -5618,7 +5618,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
 
   /* ----- 낙하산: 등선을 타는 꾸러미(뚜껑 덮개)를 가슴·배 멜빵으로 메고, 꾸러미 앞뒤 고리(라이저)에서 줄이 갓으로 갈라진다 ----- */
-  const CHUTE = { x0: -17, x1: 9, h: 10 };
+  const CHUTE = { x0: -19, x1: 10, h: 12 };
   /** 꾸러미 앞·뒤 고리(줄이 모이는 곳) */
   const risers = () => [onBody(CHUTE.x1 - 3, backY(CHUTE.x1 - 3) + 1.5 - CHUTE.h * 0.8), onBody(CHUTE.x0 + 3, backY(CHUTE.x0 + 3) + 1.5 - CHUTE.h * 0.8)];
   function drawChute(F, layer) {
@@ -5633,9 +5633,14 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (o < 0.02 || !r.C) return;
     const rs = risers(), P = r.pts, n = P.length;
     ctx.save(); ctx.strokeStyle = "rgba(96, 84, 108, 0.55)"; ctx.lineWidth = 0.8 * S; ctx.beginPath(); // 줄: 갓 테두리 → 가까운 고리
-    for (const i of [0, 2, 4, 6, 8]) { const q = P[i], a = Math.hypot(q.x - rs[0][0], q.y - rs[0][1]) < Math.hypot(q.x - rs[1][0], q.y - rs[1][1]) ? rs[0] : rs[1]; ctx.moveTo(q.x, q.y); ctx.lineTo(a[0], a[1]); }
+    for (let i = 0; i < n; i++) { const q = P[i], a = Math.hypot(q.x - rs[0][0], q.y - rs[0][1]) < Math.hypot(q.x - rs[1][0], q.y - rs[1][1]) ? rs[0] : rs[1]; ctx.moveTo(q.x, q.y); ctx.lineTo(a[0], a[1]); }
     ctx.stroke(); ctx.restore();
     const th = r.sw.th, up = [Math.sin(th), -Math.cos(th)], path = new Path2D();
+    { // 갓 아가리: 아랫단 너머로 보이는 안쪽 면(살짝 아래에서 올려다본 깊이) — 짙게, 갓보다 먼저
+      const A = P[0], B = P[n - 1], mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2, half = Math.hypot(B.x - A.x, B.y - A.y) / 2, ang = Math.atan2(B.y - A.y, B.x - A.x);
+      const mouth = new Path2D(); mouth.ellipse(mx, my, half, r.R * 0.16 * o, ang, 0, Math.PI);
+      paintSil(mouth, r.tex, frameM(r.C, th, (r.R * o) / 24), 0.3);
+    }
     path.moveTo(P[0].x, P[0].y);
     for (let i = 1; i < n - 1; i++) path.quadraticCurveTo(P[i].x, P[i].y, (P[i].x + P[i + 1].x) / 2, (P[i].y + P[i + 1].y) / 2);
     path.lineTo(P[n - 1].x, P[n - 1].y);
@@ -5649,23 +5654,29 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
 
   /* ----- 제트팩: 등선을 타는 멜빵판 위에 통 하나를 눕혀 메고(가슴·배 멜빵), 꼬리 쪽 노즐로 뿜는다(불꽃·연기는 짧은 입자) ----- */
-  const JET = { x0: -20, x1: 10, plate: 4, tank: 11 };
+  const JET = { x0: -24, x1: 11, plate: 4.5, tank: 15 };
   const tankMidY = () => backY(JET.x0) + 1.5 - JET.plate - JET.tank / 2;
-  const nozzleAt = () => onBody(JET.x0 - 5, tankMidY());
+  const nozzleAt = () => onBody(JET.x0 - 7, tankMidY());
   /** 뿜는 쪽(몸 뒤, 화면 방향 단위 벡터) */
   function jetBack() { const a = onBody(JET.x0 - 5, tankMidY()), b = onBody(JET.x0 - 15, tankMidY()), d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / d, (b[1] - a[1]) / d]; }
   function drawJet(F) {
     const r = F.rig, o = r.o ?? 0;
     if (o < 0.02) return;
-    const k = Math.min(1.1, o), plate = backShape(JET.x0 + 2, JET.x1 - 2, JET.plate, -1.5, k), tank = backShape(JET.x0, JET.x1, JET.tank, JET.plate * k - 1.5, k);
-    paintSil(plate.path, r.plate, plate.m); paintSil(tank.path, r.tex, tank.m);
+    const k = Math.min(1.1, o), lift = JET.plate * k - 1.5, plate = backShape(JET.x0 + 2, JET.x1 - 2, JET.plate, -1.5, k);
+    const far = backShape(JET.x0 + 3, JET.x1 + 2, JET.tank * 0.9, lift + 3.5 * k, k), tank = backShape(JET.x0, JET.x1, JET.tank, lift, k); // 통 둘: 먼 통은 조금 위·앞으로 비쳐 보인다
+    paintSil(plate.path, r.plate, plate.m); paintSil(far.path, r.tex, far.m, 0.2); paintSil(tank.path, r.tex, tank.m);
+    { // 통을 두르는 띠 둘(짙은 포인트 색) — 통 실루엣 안에서
+      ctx.save(); ctx.clip(tank.path); ctx.strokeStyle = ptc(-0.35); ctx.lineWidth = 2.2 * S * k; ctx.beginPath();
+      for (const x of [JET.x0 + 8, JET.x1 - 8]) { const b = backY(x) - lift, a0 = onBody(x, b + 1), a1 = onBody(x + 1.5, b - JET.tank * k - 1); ctx.moveTo(a0[0], a0[1]); ctx.lineTo(a1[0], a1[1]); }
+      ctx.stroke(); ctx.restore();
+    }
     if (o < 0.5) return;
-    const my = tankMidY(), nz = new Path2D(), Q = [[JET.x0 + 1, my - 2.6], [JET.x0 - 5, my - 3.4], [JET.x0 - 5, my + 3.4], [JET.x0 + 1, my + 2.6]].map(([x, y]) => onBody(x, y)); // 노즐(통 뒤끝에서 벌어지는 깔때기)
+    const my = tankMidY(), nz = new Path2D(), Q = [[JET.x0 + 1.5, my - 3.4], [JET.x0 - 7, my - 4.6], [JET.x0 - 7, my + 4.6], [JET.x0 + 1.5, my + 3.4]].map(([x, y]) => onBody(x, y)); // 노즐(통 뒤끝에서 벌어지는 깔때기)
     nz.moveTo(Q[0][0], Q[0][1]); for (const q of Q.slice(1)) nz.lineTo(q[0], q[1]); nz.closePath();
     ctx.fillStyle = ptc(-0.55); ctx.fill(nz);
     if (!r.lit || F.phase === "close") return;
-    const n = nozzleAt(), [ux, uy] = jetBack(), L = (8 + 3 * Math.sin(time * 40)) * S, w = 3 * S; // 노즐 끝 불꽃 심(선 없이 두 겹)
-    for (const [col, kf] of [["#ffb35c", 1], ["#fff1cc", 0.55]]) {
+    const n = nozzleAt(), [ux, uy] = jetBack(), L = (12 + 4 * Math.sin(time * 40)) * S, w = 4 * S; // 노즐 끝 불꽃(선 없이 세 겹)
+    for (const [col, kf] of [["#ff9a4a", 1], ["#ffc46b", 0.72], ["#fff1cc", 0.42]]) {
       ctx.fillStyle = col; ctx.beginPath();
       ctx.moveTo(n[0] - uy * w * kf, n[1] + ux * w * kf);
       ctx.quadraticCurveTo(n[0] + ux * L * kf * 0.5 - uy * w * kf, n[1] + uy * L * kf * 0.5 + ux * w * kf, n[0] + ux * L * kf, n[1] + uy * L * kf);
@@ -5706,7 +5717,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       open(F) {
         const p = risers()[0];
         const a = accentNow(); // 갓의 폭은 포인트 색과 그 옅은 색으로 번갈아
-        F.rig = { sw: { th: 0, w: 0 }, len: 62 * S * cat.bd.by, R: 44 * S * cat.bd.bx, tex: flyTex([tint(a, 0.15), tint(a, 0.78)], 6), jolt: false, straps: [[CHUTE.x1 + 1, CHUTE.x1 + 4], [CHUTE.x0 - 1, CHUTE.x0 - 3]],
+        F.rig = { sw: { th: 0, w: 0 }, len: 76 * S * cat.bd.by, R: 56 * S * cat.bd.bx, tex: flyTex([tint(a, 0.15), tint(a, 0.78)], 8), jolt: false, straps: [[CHUTE.x1 + 1, CHUTE.x1 + 4], [CHUTE.x0 - 1, CHUTE.x0 - 3]],
           pts: Array.from({ length: 9 }, () => ({ x: p[0], y: p[1], vx: 0, vy: 0 })) };
       },
       step(F, dt) {
@@ -5730,7 +5741,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       open(F) {
         const fast = F.why !== "down", c = cat;
         F.rig = { near: makeWing(WING_REST), far: makeWing(WING_REST), rate: fast ? 15 : 8, amp: fast ? 0.75 : 0.4, lift: 0, o: 0,
-          tip: flyTex([tint(accentNow(), 0.1), tint(accentNow(), 0.5)]), len: [21, 19, 16].map((v) => v * S * c.bd.bx), fluff: c.fur === "long" ? 1.15 : c.fur === "medium" ? 1.07 : 1 };
+          tip: flyTex([tint(accentNow(), 0.1), tint(accentNow(), 0.5)]), len: [24, 23, 20].map((v) => v * S * c.bd.bx), fluff: c.fur === "long" ? 1.15 : c.fur === "medium" ? 1.07 : 1 };
         F.rig.far.ph = 0.5;
       },
       step(F, dt) {

@@ -112,7 +112,7 @@ export function canopyRest(n, cx, cy, th, R, open, t, ripple) {
   for (let i = 0; i < n; i++) {
     const u = i / (n - 1), a = (-0.5 + u) * Math.PI * 0.92; // 테두리: 왼끝 → 꼭대기 → 오른끝
     const wob = 1 + ripple * Math.sin(t * 5.3 + u * 7.1) * Math.sin(Math.PI * u);
-    const rx = Math.sin(a) * R * open * wob, ry = -Math.cos(a) * R * 0.62 * open * wob;
+    const rx = Math.sin(a) * R * open * wob, ry = -Math.cos(a) * R * 0.76 * open * wob;
     const c = Math.cos(th), s = Math.sin(th);
     out.push([cx + rx * c - ry * s, cy + rx * s + ry * c]);
   }
