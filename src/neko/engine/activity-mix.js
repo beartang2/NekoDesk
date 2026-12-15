@@ -80,6 +80,14 @@ export const MIX = {
   fscratch: act("body move paws head tail", "move", "", solo(fill(-10, 0, 5))),
   fbat: act("body move paws head tail", "move", "", solo(fill(-10, 10))),
   window: act("body head tail", "sit", "wall", solo(fill(3, 25))),
+  // 날씨 놀이(사용자 결정 2026-12-15): 그 날씨일 때만 혼자 놀기 후보(weather-play.js — 조건이지 무게가 아니다). 채움이 0 — 고르는 무게가 없다.
+  // 방·거실의 빗방울·눈송이는 창 아래로 걸어가고, 눈사람·낙엽·물웅덩이는 바닥에서 한다(창 위에선 내려와서)
+  snowcatch: act("body move paws head tail", "move", "air", solo(fill())),
+  snowman: act("body move paws head tail", "move", "floor", { ...solo(fill()), ...maxMs(60000) }), // 두세 단 쌓고 바라보다 스스로 끝(한 번짜리)
+  raindrop: act("body move paws head tail", "move", "floor", solo(fill())),
+  leafbrella: act("body paws head tail", "sit", "air", solo(fill())), // 잎은 머리 위 높이 — 헤드폰(머리 자리)과 같이 쓸 수 있다
+  leafchase: act("body move paws head tail", "move", "floor", solo(fill())),
+  thunder: act("body paws head tail", "loaf", "floor", solo(fill())),
   think: act("body paws head tail", "sit", "", { fills: fill(0, 3) }),
   wait: act("body paws head tail", "sit"),
   meal: act("body head mouth", "stand", "floor", { fills: fill(5, 0, -10) }),

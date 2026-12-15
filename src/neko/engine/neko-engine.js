@@ -18,11 +18,12 @@ import { MIX, mixable, mergePose } from "./activity-mix.js";
 import * as DD from "./decor-draw.js";
 import * as FA from "./furniture-art.js";
 import * as DR from "./dream-art.js";
-import { roomWindows } from "./room-window.js";
+import { roomWindows, WINDOW_PAD } from "./room-window.js";
 import { WEAR_SLOTS, GARMENT_SLOTS, WEAR_TAIL_AT, neckLift, wearBox, wearFrame, wearTexBox } from "./wear-frame.js";
 import { composeGarment, cutOf } from "./wear-cut.js";
 import { COATS, EYES, INK, WHITE, coatOf, hex2rgb, mixc } from "./coat-colors.js";
 import { THROW_BACK_V, RIDES, pickRide, shouldOpen, steer, makeRope, stepRope, pushApart, stepSwing, canopyRest, stepCanopy, stepWing, makeWing, WING_WIDTH, wingFeathers } from "./fly-rig.js";
+import * as WP from "./weather-play.js";
 
 export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 strict
   /* ============================================================
@@ -5296,6 +5297,463 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
 
 
 
+  /* ================= 날씨 놀이(사용자 결정 2026-12-15) =================
+     호스트가 setWeather({ kind, leaves }) 로 지금 날씨를 넘긴다(방·거실·마당·폰 같은 값, 모르면 null). 어느 날씨에 어느 놀이인지는
+     weather-play.js 표 하나 — 감독도 그 표로 날씨가 맞을 때만 고른다(무게 없이). 날씨가 바뀌어 안 맞으면 하던 날씨 놀이는 접는다.
+     - 눈: 눈송이 잡기(마당은 둘레로 내리는 눈송이를 앞발로 톡, 방·거실은 창 유리에 내려앉는 눈송이를 보며 톡톡) · 눈사람 만들기
+       (눈덩이를 굴려 모아 두세 단으로 쌓고 꾸민 뒤 잠깐 바라보다 끝 — 쏙, 바닥에 안 남는다)
+     - 비: 빗방울 톡톡(방·거실은 창 유리를 흘러내리는 빗방울을 따라가 톡톡, 마당은 바닥 물웅덩이를 찰박) · 나뭇잎 우산(잎 위로 빗방울이 튄다)
+     - 가을·바람: 굴러가는 낙엽 쫓아가 덮치기
+     - 천둥: 상자에 숨어 빼꼼 — 번쩍이면 쏙 숨었다가 다시 빼꼼(방·거실은 벽 창이 번쩍일 때 호스트가 lightning(), 마당은 머리 위 작은 먹구름)
+     소품은 쓸 때만 '뿅' 나오고 끝나면 쏙(안 쓸 땐 계산·그림 0). 입자는 적게: 폰(options.lite)은 더 적게, 움직임 줄이기는 더 적게·흔들림 없이 */
+  const LITE = !!options.lite;
+  let WEATHER = null;
+  function setWeather(w) {
+    WEATHER = w && typeof w.kind === "string" ? { kind: w.kind, leaves: !!w.leaves } : null;
+    if (cat.act && !WP.weatherFits(cat.act.key, WEATHER)) endAct();
+  }
+  /** 입자 수 상한: 폰은 줄이고 움직임 줄이기는 더 줄인다 */
+  const fxN = (n) => Math.max(1, Math.round(n * (reduced.matches ? 0.4 : LITE ? 0.6 : 1)));
+  /** 날씨가 안 맞으면(바뀌었거나 모른다) 접는다 — 접었으면 true */
+  function offWeather(A) { if (WP.weatherFits(A.key, WEATHER)) return false; endAct(); return true; }
+  const drip = (x, y, n, col, up = 1) => { // 튀는 물방울·눈가루(효과 puff — 그림판 끝 앞에서 옅어진다)
+    for (let i = 0; i < n; i++) effects.push({ kind: "puff", x: x + rand(-3, 3) * S, y, vx: (reduced.matches ? 0 : rand(-60, 60)) * S, vy: -rand(50, 120) * S * up, t: 0, life: 0.42, col, r: rand(1.1, 1.8) });
+  };
+
+  // ── 방·거실의 창 유리: 흘러내리는 빗방울·내려앉는 눈송이(그린 창의 유리 칸, 커튼이 모인 양 끝은 뺀다 — weatherWindowDraw 와 같은 치수) ──
+  function glassOf(r) {
+    const F = Math.max(4, Math.round(Math.min(r.w, r.h) * 0.08)), cg = Math.min((r.w / 2 + WINDOW_PAD - 2) * 0.22, Math.max(8, r.h * 0.28));
+    return { x0: Math.max(r.x + F, r.x - WINDOW_PAD + 2 + cg), x1: Math.min(r.x + r.w - F, r.x + r.w + WINDOW_PAD - 2 - cg), y0: r.y + F, y1: r.y + r.h - F };
+  }
+  const glassMode = () => !WORLD && !!ROOM_PLACE && roomWindows(ROOM_PLACE, W, H).length > 0;
+  function glassBit(g, drop, fresh) {
+    return { x: rand(g.x0, g.x1), y: fresh ? rand(g.y0, lerp(g.y0, g.y1, 0.6)) : g.y0 + 2 * S, r: (drop ? rand(2, 3) : rand(1.6, 2.6)) * S, v: 0, wait: rand(0, 1.2), t: 0, ph: rand(0, TAU), tr: 0 };
+  }
+  function glassStart(A, kind) { A.glass = glassMode(); A.drop = kind === "drop"; A.bits = []; A.wi = A.glass ? nearestWindow() : 0; A.tap = -1; A.cool = 1; A.tg = null; }
+  function glassStep(A, dt) {
+    const r = roomWin(A);
+    if (!r) return;
+    const g = glassOf(r), n = fxN(A.drop ? 3 : 4);
+    while (A.bits.length < n) A.bits.push(glassBit(g, A.drop, true));
+    A.bits.forEach((b, i) => {
+      b.t += dt;
+      if (A.drop) { // 멈칫멈칫: 멈췄다가 미끄러진다. 흘러온 자리에 짧은 꼬리
+        if (b.wait > 0) { b.wait -= dt; b.v = 0; b.tr = Math.max(0, b.tr - 5 * S * dt); }
+        else { b.v = Math.min(60 * S, b.v + 150 * S * dt); b.tr = Math.min(12 * S, b.tr + b.v * dt * 0.6); if (Math.random() < dt * 0.7) b.wait = rand(0.3, 1.1); }
+        b.y += b.v * dt;
+      } else { b.y += 12 * S * dt; if (!reduced.matches) b.x += Math.sin(b.t * 1.5 + b.ph) * 5 * S * dt; }
+      b.x = clamp(b.x, g.x0 + b.r, g.x1 - b.r);
+      if (b.y > g.y1 - b.r) { if (A.tg === b) A.tg = null; A.bits[i] = glassBit(g, A.drop, false); }
+    });
+    if (!A.tg) A.tg = A.bits.reduce((m, b) => (!m || b.y > m.y ? b : m), null); // 가장 낮은 것(가까운 것)을 따라간다
+    // 앉아서 보다가 때때로 뒷발로 서서 두 앞발로 톡톡(창은 닿지 않는 높이라 닿는 데까지만). 따라가던 것이 멀어지면 그 아래로 옮긴다
+    if (cat.mode !== "act") return;
+    if (A.tap < 0 && A.tg && Math.abs(A.tg.x - cat.x) > 30 * S) { setMode("idle"); return; }
+    A.cool -= dt;
+    if (A.tap < 0 && A.cool <= 0) A.tap = 0;
+    if (A.tap >= 0 && (A.tap += dt) > 1.6) { A.tap = -1; A.cool = rand(1.2, 2.6); }
+  }
+  function glassWander(A) {
+    const r = roomWin(A), b = A.tg;
+    if (!r) { if (cat.mode !== "act") setMode("act"); return; }
+    const aim = b ? b.x : r.x + r.w / 2, dir = Math.sign(aim - cat.x) || cat.face;
+    if (!approachX(aim - dir * 12 * S, 8)) return;
+    if (dir !== cat.face) { cat.face = dir; setMode("idle"); return; }
+    setMode("act");
+  }
+  function glassPose(A, ramp) {
+    const c = cat, b = A.tg, u = A.tap, tail = sitTail({ sway: 3, period: 3, still: 0.2, flick: [0.5, 1.3, 16, 0.25] });
+    if (!b) return { sit: true, ear: -0.1, expr: "curious", tt: -0.25, tail };
+    const look = [b.x, b.y];
+    if (u < 0) return { sit: true, ear: -0.12, lid: 0, expr: "curious", tt: -0.25, look, tail };
+    const w = (u < 0.25 ? smooth(u / 0.25) : u > 1.3 ? 1 - smooth((u - 1.3) / 0.3) : 1) * ramp;
+    const hi = Math.max(b.y + 6 * S, floorY - 78 * S), ph = u * TAU * 2.2;
+    const paw = (o) => [b.x - c.face * 4 * S, lerp(floorY - 40 * S, hi, 0.55 + 0.45 * Math.sin(ph + o))];
+    return { tilt: -0.32 * w, ear: 0.1, expr: "curious", lid: 0, look, feetW: w, feet: { [NEAR_FRONT]: () => paw(0), [FAR_FRONT]: () => paw(Math.PI) },
+      reach: { [NEAR_FRONT]: 1.3, [FAR_FRONT]: 1.3 }, tail };
+  }
+  function drawGlass(A) {
+    const r = roomWin(A);
+    if (!r || !A.bits.length) return;
+    const g = glassOf(r);
+    ctx.save(); ctx.beginPath(); ctx.rect(g.x0, g.y0, g.x1 - g.x0, g.y1 - g.y0); ctx.clip();
+    for (const b of A.bits) {
+      const a = Math.min(smooth(b.t / 0.5), smooth((g.y1 - b.y) / (6 * S)));
+      if (A.drop) WP.drawDrop(ctx, b.x, b.y, b.r, b.tr, a); else WP.drawFlake(ctx, b.x, b.y, b.r, a);
+    }
+    ctx.restore();
+  }
+  /** 끝날 때 유리의 것들도 제자리에서 쏙 */
+  function glassEnd(A) {
+    for (const b of A.bits || []) leftovers.push({ kind: "prop", layer: "back", anchor: () => [b.x, b.y], draw: () => (A.drop ? WP.drawDrop(ctx, b.x, b.y, b.r) : WP.drawFlake(ctx, b.x, b.y, b.r)), t: 0, life: 0.36 });
+  }
+
+  // ── 마당·창 없는 곳의 눈송이: 머리 위에서 내려와 둘레로 떨어진다. 얼굴 앞 닿는 데로 오면 앞발로 톡 잡는다 ──
+  function flakeStep(A, dt) {
+    const c = cat;
+    if (A.fl.length < fxN(7) && (A.spawn -= dt) <= 0) {
+      A.spawn = rand(0.3, 0.8);
+      A.fl.push({ x: c.head.x + c.face * rand(-30, 80) * S, y: c.head.y - rand(70, 115) * S, r: rand(2, 3.2) * S, vy: rand(18, 30) * S, t: 0, ph: rand(0, TAU) });
+    }
+    for (let i = A.fl.length - 1; i >= 0; i--) {
+      const f = A.fl[i];
+      f.t += dt; f.y += f.vy * dt;
+      if (!reduced.matches) f.x += Math.sin(f.t * 1.7 + f.ph) * 10 * S * dt;
+      if (f.y > floorY - 2 * S) A.fl.splice(i, 1); // 바닥에 닿으면 녹는다(그리기에서 그 앞부터 옅어진다)
+    }
+    if (c.mode !== "act") return;
+    A.cool -= dt;
+    if (A.swipe < 0 && A.cool <= 0) {
+      const sh = [c.head.x + c.face * 14 * S, c.head.y + 10 * S];
+      const f = A.fl.find((q) => (q.x - c.head.x) * c.face > 8 * S && q.y < floorY - 40 * S && Math.hypot(q.x - sh[0], q.y - sh[1]) < 48 * S);
+      if (f) { A.swipe = 0; A.tgt = f; }
+    }
+    if (A.swipe >= 0) {
+      const prev = A.swipe; A.swipe += dt;
+      if (prev < 0.22 && A.swipe >= 0.22) { const k = A.fl.indexOf(A.tgt); if (k >= 0) { A.fl.splice(k, 1); A.got++; drip(A.tgt.x, A.tgt.y, reduced.matches ? 1 : 2, "#ffffff", 0.4); } }
+      if (A.swipe > 0.75) { A.swipe = -1; A.cool = rand(0.5, 1.4); A.tgt = null; }
+    }
+  }
+  function catchPose(A, ramp) {
+    const c = cat, u = A.swipe, f = A.tgt, near = A.fl.reduce((b, q) => (!b || Math.hypot(q.x - c.head.x, q.y - c.head.y) < Math.hypot(b.x - c.head.x, b.y - c.head.y) ? q : b), null);
+    let w = 0, pt = null;
+    if (u >= 0 && f) {
+      const up = [c.head.x + c.face * 22 * S, c.head.y + 14 * S], e = smooth(u / 0.22);
+      pt = u < 0.22 ? [lerp(up[0], f.x, e), lerp(up[1], f.y, e)] : [f.x, f.y];
+      w = (u < 0.22 ? e : 1 - smooth((u - 0.4) / 0.35)) * ramp;
+    }
+    return { sit: true, ear: -0.1, expr: "curious", lid: 0, tt: -0.15, look: f ? [f.x, f.y] : near ? [near.x, near.y] : null,
+      feetW: w, feet: pt ? { [NEAR_FRONT]: () => pt } : null, reach: { [NEAR_FRONT]: 1.5 }, pawFront: w > 0.2 ? [NEAR_FRONT] : null,
+      tail: sitTail({ sway: 5, period: 2.2, still: 0.1, flick: [1, 2.5, 14, 0.3] }) };
+  }
+  const flakeAlpha = (f) => Math.min(smooth(f.t / 0.5), smooth((floorY - f.y) / (10 * S)), edgeFade(f.x - f.r, f.y - f.r, f.x + f.r, f.y + f.r, 12 * S));
+
+  defineActivity("snowcatch", {
+    name: "눈송이 잡기", label: "눈송이 잡는 중", roam: true,
+    start(A) { glassStart(A, "flake"); A.fl = []; A.spawn = 0; A.swipe = -1; A.got = 0; },
+    wander(A) { if (A.glass) glassWander(A); else if (cat.mode !== "act") setMode("act"); },
+    step(A, dt) { if (!offWeather(A)) (A.glass ? glassStep : flakeStep)(A, dt); },
+    look: (A) => (A.tg ? [A.tg.x, A.tg.y] : null),
+    pose: (A, ramp) => (A.glass ? glassPose(A, ramp) : catchPose(A, ramp)),
+    drawBack(A) { if (A.glass) drawGlass(A); },
+    drawFront(A) { for (const f of A.fl) WP.drawFlake(ctx, f.x, f.y, f.r, flakeAlpha(f)); },
+    end(A) {
+      glassEnd(A);
+      for (const f of A.fl) { const a = flakeAlpha(f); if (a > 0.05) leftovers.push({ kind: "prop", layer: "front", anchor: () => [f.x, f.y], draw: () => WP.drawFlake(ctx, f.x, f.y, f.r, a), t: 0, life: 0.36 }); }
+    },
+  });
+
+  // ── 마당의 물웅덩이: 앞 바닥에 뿅, 빗방울이 떨어져 동그라미가 번진다. 앞발로 찰박 치고, 가끔 젖은 발을 턴다 ──
+  const PUDDLE_W = 34, PUDDLE_H = 4.5;
+  function ripple(pd, x, str = 0.6) { if (pd.rip.length < 6) pd.rip.push({ x, t: 0, str }); }
+  function puddleStep(A, dt) {
+    const pd = A.pd;
+    if (pd.drops.length < fxN(3) && Math.random() < dt * 2.5) pd.drops.push({ x: pd.x + rand(-0.8, 0.8) * PUDDLE_W * S, y: floorY - rand(70, 110) * S, t: 0 });
+    for (let i = pd.drops.length - 1; i >= 0; i--) {
+      const d = pd.drops[i];
+      d.t += dt; d.y += 240 * S * dt;
+      if (d.y >= floorY) { pd.drops.splice(i, 1); ripple(pd, d.x); }
+    }
+    for (let i = pd.rip.length - 1; i >= 0; i--) if ((pd.rip[i].t += dt) > 0.9) pd.rip.splice(i, 1);
+    if (cat.mode !== "act") return;
+    A.cool -= dt;
+    if (A.tap < 0 && A.cool <= 0) { A.tap = 0; A.shake = Math.random() < 0.5; }
+    if (A.tap >= 0) {
+      const prev = A.tap; A.tap += dt;
+      if (prev < 0.32 && A.tap >= 0.32) { const x = pd.x - cat.face * 8 * S; ripple(pd, x, 1); drip(x, floorY - 2 * S, fxN(5), "#a9cdea"); } // 찰박
+      if (A.tap > (A.shake ? 1.5 : 0.8)) { A.tap = -1; A.cool = rand(0.7, 1.8); }
+    }
+  }
+  function puddlePose(A, ramp) {
+    const c = cat, pd = A.pd, u = A.tap, hit = [pd.x - c.face * 8 * S, floorY - 1 * S], up = [ahead(32), floorY - 20 * S], dry = [up[0] - c.face * 6 * S, up[1] - 6 * S];
+    let pt = null, w = 0;
+    if (u >= 0) {
+      if (u < 0.22) { pt = up; w = smooth(u / 0.22); }
+      else if (u < 0.32) { const e = smooth((u - 0.22) / 0.1); pt = [lerp(up[0], hit[0], e), lerp(up[1], hit[1], e)]; w = 1; }
+      else if (A.shake && u < 1.3) { // 젖은 발 털기(움직임 줄이기면 들고만 있다)
+        const e = smooth((u - 0.32) / 0.2), sh = reduced.matches ? 0 : Math.sin(u * 46) * 3 * S * (1 - smooth((u - 1) / 0.3));
+        pt = [lerp(hit[0], dry[0], e) + sh, lerp(hit[1], dry[1], e)]; w = 1;
+      } else { pt = A.shake ? dry : hit; w = 1 - smooth((u - (A.shake ? 1.3 : 0.32)) / 0.2); }
+    }
+    return { tilt: 0.08, dy: 1.5, ear: -0.1, expr: "curious", look: [pd.x, floorY], feetW: w * ramp, feet: pt ? { [NEAR_FRONT]: () => pt } : null,
+      tail: { base: 205, curl: 4, hook: 10, sway: 6, period: 1.6, still: 0.1, flick: null, dyn: { w0: 5, zeta: 0.6, grav: 0.1, inert: 1 } } };
+  }
+
+  defineActivity("raindrop", {
+    name: "빗방울 톡톡", label: "빗방울 톡톡 치는 중", roam: true, room: 70,
+    start(A, kit) {
+      glassStart(A, "drop");
+      if (A.glass) return;
+      const pd = (A.pd = { x: ahead(58), rip: [], drops: [] });
+      A.cool = 0.9;
+      kit.back(() => [pd.x, floorY], () => WP.drawPuddle(ctx, pd.x, floorY - 0.5 * S, PUDDLE_W * S, PUDDLE_H * S));
+      burst(pd.x, floorY - 6 * S, 6, "#9cc4e4");
+    },
+    wander(A) { if (A.glass) glassWander(A); else if (cat.mode !== "act") setMode("act"); },
+    step(A, dt) { if (!offWeather(A)) (A.glass ? glassStep : puddleStep)(A, dt); },
+    look: (A) => (A.tg ? [A.tg.x, A.tg.y] : null),
+    pose: (A, ramp) => (A.glass ? glassPose(A, ramp) : puddlePose(A, ramp)),
+    drawBack(A) {
+      if (A.glass) { drawGlass(A); return; }
+      const pd = A.pd, k = popIn(A.t)[1], y = floorY - 0.5 * S;
+      if (k <= 0.05) return;
+      ctx.save(); ctx.beginPath(); ctx.ellipse(pd.x, y, PUDDLE_W * S * k, PUDDLE_H * S * k, 0, 0, TAU); ctx.clip();
+      for (const r of pd.rip) WP.drawRipple(ctx, r.x, y, 12 * S * r.str, r.t / 0.9, r.str);
+      ctx.restore();
+    },
+    drawFront(A) {
+      if (A.glass) return;
+      for (const d of A.pd.drops) WP.drawRainStreak(ctx, d.x, d.y, 7 * S, 0.9 * S, Math.min(smooth(d.t / 0.2), edgeFade(d.x - S, d.y - 7 * S, d.x + S, d.y, 12 * S)));
+    },
+    end: glassEnd,
+  });
+
+  // ── 나뭇잎 우산: 큰 잎을 앞발로 들어 머리 위를 가리고 앉는다. 잎 위로 빗방울이 톡톡 튀고, 가끔 잎을 기울여 고인 물을 쪼르르 ──
+  const LEAF_W = 104;
+  /** 잎 가운데 아래(줄기 끝) — 머리 위, 귀보다 위 */
+  const leafAt = (A) => [cat.head.x + cat.face * 26 * S, cat.head.y - 50 * S + (A.tipK || 0) * 3 * S];
+  function umbrellaStep(A, dt) {
+    const [cx, cy] = leafAt(A), half = (LEAF_W / 2) * S;
+    if (A.rain.length < fxN(9) && Math.random() < dt * 14) A.rain.push({ x: cx + rand(-0.92, 0.92) * half, y: cy - rand(55, 95) * S, t: 0 });
+    for (let i = A.rain.length - 1; i >= 0; i--) {
+      const d = A.rain[i], k = (d.x - cx) / half;
+      d.t += dt; d.y += 260 * S * dt;
+      const roof = cy - WP.leafRoof(LEAF_W * S, clamp(k, -1, 1)) * (1 - 0.15 * Math.abs(A.tipK || 0));
+      if (Math.abs(k) < 1 && d.y >= roof) { A.rain.splice(i, 1); if (!reduced.matches || Math.random() < 0.4) drip(d.x, roof, 1, "#bcd9ef", 0.7); } // 톡
+      else if (d.y >= floorY) A.rain.splice(i, 1);
+    }
+    // 고인 물 쪼르르: 6~9초마다 잎을 뒤로 기울였다 세운다
+    A.tipT -= dt;
+    if (A.tipT <= 0) { A.tipT = rand(6, 9); A.tipU = 0; }
+    if (A.tipU >= 0) {
+      A.tipU += dt;
+      A.tipK = Math.sin(Math.PI * Math.min(1, A.tipU / 1.4));
+      if (A.tipU > 0.5 && A.tipU < 0.9 && Math.random() < dt * 8) { const x = cx - cat.face * half * 0.95; effects.push({ kind: "puff", x, y: cy, vx: 0, vy: 40 * S, t: 0, life: 0.5, col: "#bcd9ef", r: 1.4 }); }
+      if (A.tipU > 1.4) { A.tipU = -1; A.tipK = 0; }
+    }
+  }
+  defineActivity("leafbrella", {
+    name: "나뭇잎 우산", label: "나뭇잎 우산 쓰는 중",
+    start(A, kit) {
+      A.rain = []; A.tipT = rand(4, 6); A.tipU = -1; A.tipK = 0;
+      const paw = () => cat.legs[NEAR_FRONT].footW;
+      kit.front(() => leafAt(A), () => { const [x, y] = leafAt(A), p = paw(); WP.drawUmbrellaLeaf(ctx, x, y, LEAF_W * S, p[0], p[1], -cat.face * 0.22 * (A.tipK || 0)); }, { follow: true });
+    },
+    step(A, dt) { if (!offWeather(A)) umbrellaStep(A, dt); },
+    pose(A, ramp) {
+      const c = cat, paw = () => [c.head.x + c.face * 36 * S, c.head.y + (16 - 3 * (A.tipK || 0)) * S], up = A.t % 7 < 2.4; // 주둥이 앞에서 곧게 든다(줄기가 눈을 안 가리게)
+      return { sit: true, expr: A.tipK > 0.3 ? "happy" : "idle", lid: up ? 0 : 0.2, ear: -0.06, tt: up ? -0.2 : 0,
+        look: up ? leafAt(A) : null, feetW: ramp, feet: { [NEAR_FRONT]: paw }, pawFront: true, pawBeans: false,
+        tail: sitTail({ sway: 3, period: 6, still: 0.4 }) };
+    },
+    drawFront(A) { for (const d of A.rain) WP.drawRainStreak(ctx, d.x, d.y, 7 * S, 0.9 * S, Math.min(smooth(d.t / 0.2), edgeFade(d.x - S, d.y - 7 * S, d.x + S, d.y, 12 * S))); },
+  });
+
+  // ── 낙엽 쫓기: 바람에 굴러가는 낙엽(맥 둘, 폰 하나)을 따라가 엉덩이를 씰룩이다 덮친다. 덮치면 잠깐 누르고 있다가 바람이 다시 데려간다 ──
+  /** 바람: 들쭉날쭉 세졌다 약해진다(움직임 줄이기면 고르게 약하게) */
+  const gustOf = (t) => (reduced.matches ? 0.5 : 0.25 + 0.75 * Math.max(0, Math.sin(t * 0.8)) ** 2);
+  function leavesStep(A, dt) {
+    A.gt += dt;
+    const [lo, hi] = yarnBounds(WORLD), gust = gustOf(A.gt);
+    for (const l of A.lv) {
+      if (l.pin > 0) { // 눌렸다: 그 자리에 가만히, 다 되면 바람이 다시 데려간다
+        l.vx = 0;
+        if ((l.pin -= dt) <= 0) { l.vx = l.dir * 110 * S; l.vy = -rand(80, 130) * S; l.air = true; }
+        continue;
+      }
+      if (l.dir > 0 ? l.x > hi - 70 * S : l.x < lo + 70 * S) l.dir = -l.dir; // 끝 가까이에서 바람이 돌아선다(느려지며 돈다 — 튕기지 않는다)
+      l.vx = lerp(l.vx, l.dir * 95 * S * gust, 1 - Math.exp(-dt * (l.air ? 2.5 : 1.8)));
+      if (!l.air && gust > 0.85 && Math.random() < dt * 1.5) { l.vy = -rand(40, 90) * S; l.air = true; } // 센 바람에 폴짝
+      if (l.air) { l.vy += 420 * S * dt; l.y += l.vy * dt; if (l.y >= floorY - 2 * S) { l.y = floorY - 2 * S; l.vy = 0; l.air = false; } }
+      l.x = clamp(l.x + l.vx * dt, lo, hi);
+      l.rot += (l.vx / l.len) * dt * (l.air ? 1.2 : 0.7);
+    }
+    // 덮쳐 내려앉았다: 앞발 앞에 있으면 누른다
+    const c = cat;
+    if (A.prey && c.mode === "land") {
+      const l = A.prey;
+      if (Math.abs(l.x - ahead(30)) < 34 * S && !l.air) { l.pin = rand(1.2, 2); l.x = ahead(30); }
+      A.prey = null;
+    } else if (A.prey && c.mode !== "crouch" && c.mode !== "air" && c.mode !== "fall") A.prey = null;
+  }
+  function huntLeaf(A) {
+    const c = cat, l = (A.target = A.lv.reduce((b, q) => (!b || Math.abs(q.x - c.x) < Math.abs(b.x - c.x) ? q : b), null));
+    if (!l) return;
+    if (l.pin > 0) { if (c.mode === "walk") { c.vx = 0; c.speed = 0; setMode("idle"); } return; } // 눌렀다: 내려다본다
+    const dx = l.x - c.x, adx = Math.abs(dx), dir = Math.sign(dx) || c.face;
+    if (c.mode === "walk") {
+      if (adx < 95 * S && dir === c.face) { c.vx = 0; c.speed = 0; setMode("idle"); return; }
+      const want = l.x - dir * 80 * S;
+      if (Math.abs(want - c.target) > 25 * S) walkTo(want);
+      return;
+    }
+    if (dir !== c.face && adx > 24 * S && c.modeT > 0.3) { c.face = dir; setMode("idle"); return; }
+    if (adx < 135 * S && adx > 30 * S && dir === c.face && A.cool <= 0 && c.modeT > 0.45 && !l.air) { // 덮칠 대상(굴러가는 쪽으로 조금 앞)
+      c.pounce = { x: clamp(l.x + l.vx * 0.35, walkLo(), walkHi()), y: floorY - 6 * S }; A.prey = l; A.cool = 2.2; jump(); return; // 벽 너머로는 안 뛴다
+    }
+    if (adx > 140 * S && c.modeT > 0.4) walkTo(l.x - dir * 80 * S);
+  }
+  /** 바닥에 누운 낙엽: 옆·위 그림판 끝에서만 옅어진다(바닥 = 무대 아래 끝 가까이라 아래로는 안 본다) */
+  const leafAlpha = (l) => { const [a, b, c] = paneBox(); return smooth(Math.min(l.x - l.len * 1.3 - a, b - l.x - l.len * 1.3, l.y - l.len - c) / (14 * S)); };
+  defineActivity("leafchase", {
+    name: "낙엽 쫓기", label: "낙엽 쫓는 중", roam: true, keepOnGrab: true,
+    start(A) {
+      const [lo, hi] = yarnBounds(WORLD), n = fxN(2), d0 = Math.random() < 0.5 ? -1 : 1;
+      A.lv = []; A.gt = 0; A.cool = 1.2; A.prey = null;
+      for (let i = 0; i < n; i++) {
+        const x = clamp(cat.x + cat.face * (90 + i * 70) * S, lo, hi);
+        A.lv.push({ x, y: floorY - 2 * S, vx: 0, vy: 0, rot: rand(0, TAU), len: rand(10, 12) * S, col: WP.LEAF_COLORS[Math.floor(Math.random() * WP.LEAF_COLORS.length)], pin: 0, air: false, dir: i % 2 ? -d0 : d0 });
+        burst(x, floorY - 6 * S, 5, A.lv[i].col);
+      }
+    },
+    step(A, dt) { if (offWeather(A)) return; A.cool -= dt; leavesStep(A, dt); },
+    wander: huntLeaf,
+    look: (A) => (A.target ? [A.target.x, A.target.y] : null),
+    drawBack(A) { const k = popIn(A.t)[0]; for (const l of A.lv) WP.drawFallenLeaf(ctx, l.x, l.y, l.len * Math.min(1, k), l.rot, l.col, leafAlpha(l)); },
+    end(A) { // 바람이 데려간다: 날려 가며 옅어진다
+      for (const l of A.lv) {
+        const dir = l.dir || 1;
+        leftovers.push({ kind: "leaf", t: 0, life: 1.2, l, step(dt) { l.x += dir * 150 * S * dt; l.y -= 50 * S * dt; l.rot += 6 * dt; },
+          alpha: (k) => (1 - k) * leafAlpha(l), drawFront(k) { WP.drawFallenLeaf(ctx, l.x, l.y, l.len, l.rot, l.col, this.alpha(k)); } });
+      }
+    },
+  });
+
+  // ── 눈사람: 눈덩이를 하나씩 굴려 와(구르며 커진다) 두세 단으로 쌓고, 단추·목도리를 뿅 달고 잠깐 바라본 뒤 끝(쏙 — 바닥에 안 남는다) ──
+  const SNOW_R = [24, 18, 13]; // 눈덩이 반지름(S): 아래부터 — 세 단이면 앉은 고양이 키쯤
+  /** 쌓인 눈덩이 k 의 가운데 높이(아래 눈덩이에 조금 파묻힌다) */
+  function stackY(A, k) {
+    let y = floorY - A.balls[0].r;
+    for (let i = 1; i <= k; i++) y -= (A.balls[i - 1].r + A.balls[i].r) * 0.8;
+    return y;
+  }
+  /** 이번 눈덩이(A.k)를 굴려 올 길: 다 와서 설 자리(end)·출발 자리(start)·눈덩이가 닿을 곳(dest) */
+  function snowPath(A) {
+    const R = SNOW_R[A.k] * S, side = A.side, dest = A.k === 0 ? A.spot : A.spot + side * (A.balls[0].r + R + 3 * S);
+    const end = clamp(dest + side * (36 * S + R), walkLo(), walkHi());
+    return { R, dest, end, start: clamp(end + side * 70 * S, walkLo(), walkHi()) };
+  }
+  function snowmanWander(A) {
+    const c = cat, p = A.stage === "go" || A.stage === "push" ? snowPath(A) : null;
+    if (A.stage === "go") { // 출발 자리로 가서 눈사람 쪽을 보고, 발 앞에 작은 눈덩이가 뿅
+      if (!approachX(p.start, 6)) return;
+      if (c.face !== -A.side) { c.face = -A.side; setMode("idle"); return; }
+      const r = p.R * 0.45;
+      A.balls.push({ x: c.x - A.side * (36 * S + r), r, R: p.R, rot: 0, born: A.t, on: false });
+      A.stage = "push"; A.st = 0; burst(c.x - A.side * (36 * S + r), floorY - r, 5, "#ffffff");
+      return;
+    }
+    if (A.stage === "push" && approachX(p.end, 4) && A.st > 1.2) { A.stage = "nudge"; A.st = 0; A.from = A.balls[A.k].x; setMode("act"); }
+    if (A.stage === "deco" || A.stage === "look") { // 눈사람을 본다(바라볼 땐 한 걸음 물러나서)
+      if (A.stage === "look" && !approachX(clamp(A.spot + A.side * (A.balls[0].r + 96 * S), walkLo(), walkHi()), 8)) return;
+      const f = Math.sign(A.spot - c.x) || c.face;
+      if (f !== c.face) { c.face = f; setMode("idle"); return; }
+      setMode("act");
+    }
+  }
+  function snowmanStep(A, dt) {
+    if (A.stage !== "look" || cat.mode === "act") A.st += dt; // 바라보기는 물러나 앉은 뒤부터 센다
+    const b = A.balls[A.k], c = cat;
+    if (A.stage === "push" && b) { // 앞발 앞에 붙어 구르며 커진다
+      const x = c.x + c.face * (36 * S + b.r);
+      b.rot += (x - b.x) / b.r; b.x = x;
+      b.r = b.R * (0.45 + 0.55 * smooth(A.st / 1.2));
+    } else if (A.stage === "nudge" && b) { // 마지막으로 톡 밀어 제자리로
+      const p = snowPath(A), e = smooth(A.st / 0.45), x = lerp(A.from, p.dest, e);
+      b.rot += (x - b.x) / b.r; b.x = x; b.r = b.R;
+      if (A.st > 0.5) {
+        if (A.k === 0) { b.on = true; A.k = 1; A.stage = "go"; setMode("idle"); }
+        else { A.stage = "lift"; A.st = 0; A.from = b.x; }
+      }
+    } else if (A.stage === "lift" && b) { // 앞발로 받쳐 올리면 폴짝 위에 올라앉는다
+      const e = smooth(A.st / 0.55), y0 = floorY - b.r, y1 = stackY(A, A.k);
+      b.x = lerp(A.from, A.spot, e); b.y = lerp(y0, y1, e) - Math.sin(Math.PI * e) * 16 * S;
+      if (A.st > 0.6) {
+        b.on = true; b.y = null;
+        if (!reduced.matches) drip(A.spot, y1 - b.r * 0.2, 2, "#ffffff", 0.5);
+        A.k++; A.st = 0; A.stage = A.k < A.levels ? "go" : "deco";
+        if (A.stage === "go") setMode("idle"); else A.deco = A.t;
+      }
+    } else if (A.stage === "deco" && A.st > 1.2) { A.stage = "look"; A.st = 0; setMode("idle"); }
+    else if (A.stage === "look" && A.st > 3.4) endAct();
+  }
+  function snowmanPose(A, ramp) {
+    const c = cat, b = A.balls[A.k] || A.balls[A.balls.length - 1];
+    if (A.stage === "lift" && b) { // 두 앞발로 받쳐 올린다
+      const pt = [b.x - c.face * b.r * 0.6, (b.y ?? floorY - b.r) + b.r * 0.2], w = 1 - smooth((A.st - 0.35) / 0.25);
+      return { tilt: -0.2 * w, expr: "curious", ear: 0.05, look: pt, feetW: w, feet: { [NEAR_FRONT]: () => pt, [FAR_FRONT]: () => [pt[0] - c.face * 4 * S, pt[1] + 3 * S] }, reach: { [NEAR_FRONT]: 1.4, [FAR_FRONT]: 1.4 } };
+    }
+    if (A.stage === "nudge") return { tilt: 0.1, ear: -0.05, expr: "curious", look: b ? [b.x, floorY - b.r] : null };
+    const top = A.balls[A.balls.length - 1], ty = top ? stackY(A, A.balls.length - 1) : floorY - 30 * S;
+    if (A.stage === "deco") { // 앞발로 톡톡 꾸민다
+      const k = Math.max(0, Math.sin(A.st * TAU * 1.6)), pt = [A.spot - c.face * (top ? top.r : 8 * S), ty + 4 * S];
+      return { sit: true, expr: "curious", ear: 0.05, look: [A.spot, ty], feetW: k * ramp, feet: { [NEAR_FRONT]: () => pt }, reach: { [NEAR_FRONT]: 1.5 } };
+    }
+    return { sit: true, expr: "happy", lid: 0.25, ear: 0.08, tt: -0.1, look: [A.spot, ty], tail: sitTail({ sway: 7, period: 2.4, still: 0.1, flick: [3, 6, 12, 0.4] }) };
+  }
+  function drawSnowman(A) {
+    const pts = [];
+    A.balls.forEach((b, i) => {
+      const y = b.on ? stackY(A, i) : b.y ?? floorY - b.r, x = b.on ? A.spot : b.x;
+      pts.push({ x, y, r: b.r });
+      if (!b.on || i === 0) { ctx.fillStyle = theme.shadow; ctx.beginPath(); ctx.ellipse(x, floorY + 0.6 * S, b.r * 0.95, 2.2 * S, 0, 0, TAU); ctx.fill(); }
+      withPop(x, y + b.r, popIn(A.t - b.born), () => WP.drawSnowball(ctx, x, y, b.r, b.rot));
+    });
+    if (A.deco >= 0) WP.drawSnowmanDeco(ctx, pts.filter((_, i) => A.balls[i].on), popIn(A.t - A.deco)[0], { eye: ptc(-0.65), scarf: ptc(0), scarfLo: ptc(-0.22), button: ptc(-0.3) });
+  }
+  defineActivity("snowman", {
+    name: "눈사람 만들기", label: "눈사람 만드는 중", roam: true,
+    start(A, kit) {
+      const lo = walkLo(), hi = walkHi(), need = (SNOW_R[0] + 96) * S, m = (SNOW_R[0] + 14) * S;
+      A.spot = clamp(ahead(50), lo, hi);
+      A.side = hi - A.spot >= A.spot - lo ? 1 : -1; // 넓은 쪽에서 굴려 오고, 다 만들면 그쪽으로 물러나 바라본다
+      // 물러날 자리가 모자라면 눈사람 자리를 반대쪽으로 민다(눈사람은 걸을 수 있는 곳 밖이어도 무대 안이면 된다)
+      if (A.side > 0 && hi - need >= m) A.spot = Math.min(A.spot, hi - need);
+      else if (A.side < 0 && lo + need <= W - m) A.spot = Math.max(A.spot, lo + need);
+      A.levels = Math.random() < 0.5 ? 2 : 3; A.balls = []; A.k = 0; A.stage = "go"; A.st = 0; A.deco = -1;
+      kit.back(() => [A.spot, floorY], () => drawSnowman(A), { follow: true });
+    },
+    wander: snowmanWander,
+    step(A, dt) { if (!offWeather(A)) snowmanStep(A, dt); },
+    look(A) { const b = A.balls[A.k]; return b ? [b.x, b.y ?? floorY - b.r] : [A.spot, floorY - 20 * S]; },
+    pose: snowmanPose,
+  });
+
+  // ── 천둥: 상자에 숨어 빼꼼 — 상자 놀이(box)의 상자·자세를 그대로 쓰고 단계만 번쩍임이 정한다 ──
+  /* 번쩍이면 귀를 젖히고 쏙 숨었다가(상자가 움찔), 조금 뒤 눈만 빼꼼 → 얼굴을 쑥. 방·거실은 벽 창이 번쩍일 때 호스트가 lightning() 을
+     부르고, 번쩍임이 한동안 없으면(창이 멈춤·안 보임) 천둥소리만 들린 듯 스스로 숨는다. 마당(창 없음)은 상자 위 작은 먹구름이 번쩍인다 */
+  const THUNDER_EVERY = 6.5; // 창 번쩍임과 같은 간격(weatherWindowDraw STORM_FLASH_S)
+  let flashAt = -1e9;
+  function lightning() { flashAt = time; }
+  const cloudAt = (A) => { const bx = A.box; return [bx.x, Math.max(paneBox()[2] + 26 * S, floorY - bx.h - 100 * S)]; };
+  defineActivity("thunder", {
+    name: "천둥에 숨기", label: "천둥에 숨는 중",
+    start(A, kit) {
+      const box = actOf("box");
+      box.start(A, kit);
+      actOf("thunder").roam = !!A.fbox; // 상자 가구가 있으면 그리로 걸어가 들어간다(상자 놀이와 같다)
+      A.dur = Infinity; A.seen = time; A.flash = 0; A.shake = 0; A.bx0 = A.box.x;
+      A.own = WORLD || !glassMode(); // 창이 없으면 머리 위 먹구름이 번쩍인다
+      if (A.own) { A.next = 2.5; kit.back(() => cloudAt(A), () => { const [x, y] = cloudAt(A); WP.drawStormCloud(ctx, x, y, 24 * S, A.flash, !reduced.matches); }, { follow: true }); }
+    },
+    wander: (A) => actOf("box").wander(A),
+    step(A, dt) {
+      if (offWeather(A)) return;
+      A.flash = Math.max(0, A.flash - dt * 3);
+      if (A.own && (A.next -= dt) <= 0) { A.next = THUNDER_EVERY; A.flash = 1; flashAt = time; }
+      if (!A.own && time - Math.max(flashAt, A.seen) > THUNDER_EVERY * 1.6) flashAt = time; // 창이 번쩍이지 않는다: 소리만
+      if (flashAt > A.seen) {
+        A.seen = flashAt;
+        if (cat.mode === "act") { A.ph = "duck"; A.pt = 0; A.shake = reduced.matches || A.fbox ? 0 : 1; cat.ears.forEach((e) => (e.v -= 3)); }
+      }
+      A.shake = Math.max(0, A.shake - dt * 2.5);
+      if (!A.fbox) A.box.x = A.bx0 + Math.sin(A.t * 47) * 1.6 * S * A.shake;
+      if (A.ph === "duck" && A.pt > 1.6) { A.ph = "peek"; A.pt = 0; } else if (A.ph === "peek" && A.pt > 2.4) { A.ph = "face"; A.pt = 0; }
+      actOf("box").step(A, dt); // 머리 스프링·A.pt(단계는 안 바꾼다 — A.dur 무한)
+    },
+    pose(A, ramp) { const p = actOf("box").pose(A, ramp); return A.ph === "duck" ? { ...p, ear: -0.3 } : p; },
+  });
+
   /* ================= P3 활동: 골똘히 · 기다림 · 밥 먹기 · 빈 그릇 · 상자 뒤지기 · 달력 보기 · 지우기 =================
      감독(director)이 에이전트 단계·앱 상황에 맞춰 고른다(설계 docs/neko-v26-integration.md §7). 글자는 띄우지 않는다. */
 
@@ -8092,6 +8550,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     towerWhy,
     /** 타이핑 쉼(다른 앱에서 타이핑을 잠깐 멈춤). 타이핑일 때만 듣고, 활동이 바뀌면 저절로 꺼진다 */
     setRoomWindow,
+    setWeather, lightning,
     setRest(on) { if (cat.act && cat.act.key === "typing") cat.act.rest = !!on; },
     hit: hitCat,
     fileDrag,

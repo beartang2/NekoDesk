@@ -5,7 +5,7 @@ import { createNeko, type NekoController } from "./engine/neko-engine";
 import { useNekoStore } from "./nekoStore";
 import { getRemoteNeko, onRemoteNeko } from "./remoteNeko";
 import { decorItems, useNekoGifts } from "./gifts";
-import { onWeatherNow, weatherNowSnapshot } from "./weatherNow";
+import { nekoWeather, onWeatherNow, weatherNowSnapshot } from "./weatherNow";
 import { setHolding } from "./holding";
 import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { stageS } from "./engine/stage-scale";
@@ -58,8 +58,8 @@ export function nekoWallCanvas(): HTMLCanvasElement {
 /** 캔버스가 문서에 붙은 뒤(크기가 생긴 뒤) 처음 부를 때 엔진을 만든다. */
 export function ensureNeko(): NekoController {
   if (!ctrl) {
-    // 폰은 날지 않는다(사용자 2026-12-15 — 날 만한 공간이 안 나오고 무겁기만 하다. 맥에서 난 기억만 본다 — neko/selfState)
-    ctrl = createNeko(nekoCanvas(), { appearance: useNekoStore.getState().appearance, ...nekoFps(IS_PHONE), fly: !IS_PHONE });
+    // 폰은 날지 않는다(사용자 2026-12-15 — 날 만한 공간이 안 나오고 무겁기만 하다. 맥에서 난 기억만 본다 — neko/selfState). 날씨 놀이 입자도 줄인다(lite)
+    ctrl = createNeko(nekoCanvas(), { appearance: useNekoStore.getState().appearance, ...nekoFps(IS_PHONE), fly: !IS_PHONE, lite: IS_PHONE });
     ctrl.setWallCanvas(nekoWallCanvas());
     ctrl.setToys(true); // 낚싯대 바구니(같이 놀기)
     // 폰: 방에 있는 네코가 닫힌 대화 목록 장 속이면 그리지 않고 시간만 흘린다(roomHidden)
@@ -99,10 +99,23 @@ export function ensureNeko(): NekoController {
     useNekoStore.subscribe((s, prev) => { if (s.stage.placement !== prev.stage.placement) roomWin(); });
     onWeatherNow(roomWin);
     roomWin();
+    pushWeather();
     subs.forEach((fn) => fn());
   }
   return ctrl;
 }
+
+/**
+ * 날씨 놀이(사용자 2026-12-15): 지금 날씨를 방·거실 엔진과 마당(화면 창 엔진의 대리 — neko-cmd 로 넘어간다)에 같이 넘긴다.
+ * 폰도 이 엔진 하나다. 날씨가 바뀌거나 마당 엔진이 새로 서면(onRemoteNeko) 다시 넘긴다
+ */
+function pushWeather() {
+  const w = nekoWeather(weatherNowSnapshot());
+  ctrl?.setWeather(w);
+  getRemoteNeko()?.setWeather(w);
+}
+onWeatherNow(pushWeather);
+onRemoteNeko(pushWeather);
 
 // 모니터 화면 자리면 엔진은 화면 창에 있다(remoteNeko). 여기 엔진은 쉰다 — 다른 자리로 돌아오면 NekoSlot 이 resume
 useNekoStore.subscribe((s) => { if (s.stage.placement === "screen") ctrl?.pause(); });

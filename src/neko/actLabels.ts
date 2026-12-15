@@ -6,6 +6,7 @@ export const ACT_LABEL: Partial<Record<string, string>> = {
   magic: "마법 놀이", vacuum: "로봇청소기 타기",
   bubbles: "비눗방울",
   fperch: "가구 위에 올라앉기", fhide: "가구 안에 숨기", fscratch: "가구 긁기", fbat: "가구에 매달린 것 치기",
+  snowcatch: "눈송이 잡기", snowman: "눈사람 만들기", raindrop: "빗방울 톡톡", leafbrella: "나뭇잎 우산", leafchase: "낙엽 쫓기", thunder: "천둥에 숨기",
 };
 
 /** neko.act 의 갈 곳·선물 다루기 키(도구 표·nekoAct 가 같이 쓴다 — 도구 표가 nekoAct 를 바로 부르면 고리가 생긴다) */

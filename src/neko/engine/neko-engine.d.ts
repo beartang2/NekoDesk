@@ -6,6 +6,8 @@
 import type { GiftShape } from "./gift-shape";
 import type { WearSlot } from "./wear-frame";
 import type { WearCut } from "./wear-cut";
+import type { NekoWeather } from "./weather-play";
+export type { NekoWeather } from "./weather-play";
 
 /** 입에 무는 물건(docs/neko-gifts.md §6). 이미지는 호스트가 다 불러온 것을 넘긴다 */
 /** 물건의 실제 크기(그리는 크기 배율). 없으면 medium */
@@ -94,7 +96,9 @@ export type NekoActivity =
   // 쳐다보기: 애정이 낮을 때(docs/neko-activity-mix.md §2.3)
   | "gaze"
   // 삐짐: 구석으로 가서 벽 보고 엎드리기(감독, docs/neko-activity-mix.md §2.9)
-  | "sulk";
+  | "sulk"
+  // 날씨 놀이(weather-play.js — 그 날씨일 때만): 눈송이 잡기·눈사람·빗방울 톡톡·나뭇잎 우산·낙엽 쫓기·천둥에 숨기
+  | "snowcatch" | "snowman" | "raindrop" | "leafbrella" | "leafchase" | "thunder";
 
 /** 선물 노는 방식. 없으면 엔진이 모양으로 짐작한다 */
 export type NekoGiftPlay = "roll" | "bat" | "sniff" | "sit_on" | "carry"
@@ -193,6 +197,8 @@ export interface NekoOptions {
   whiskers?: boolean;
   /** 기본 true. false 면 날지 않는다(폰 — 높은 데서 놓아도·세게 던져도 탈것 없이 날기 전 그대로) */
   fly?: boolean;
+  /** 폰: 날씨 놀이 입자(눈송이·빗방울·낙엽)를 줄인다 */
+  lite?: boolean;
   appearance?: Partial<NekoAppearance>;
 }
 
@@ -375,6 +381,10 @@ export interface NekoController {
    * 창이 있으면 '창밖 구경'은 창 아래로 걸어가 올려다보고, 닫혀 있으면 앞발로 커튼 쪽을 톡톡. 없으면(마당) 고양이 앞에 창을 그린다
    */
   setRoomWindow(place: string | null, open: boolean): void;
+  /** 지금 날씨(날씨 놀이 — weather-play.js). 모르면 null: 날씨 놀이는 안 하고, 하던 것도 날씨가 안 맞으면 접는다 */
+  setWeather(w: NekoWeather | null): void;
+  /** 방·거실 벽 창이 번쩍였다(천둥 — 천둥에 숨기 중이면 쏙 숨는다) */
+  lightning(): void;
   /** 입에 문다. 같은 id 면 바꾼다. 여럿이면 최대 3장이 겹쳐 보인다 */
   carry(items: NekoCarryItem | NekoCarryItem[]): void;
   /** 입에서 뺀다(id 없으면 전부). 뺀 것을 돌려준다 */

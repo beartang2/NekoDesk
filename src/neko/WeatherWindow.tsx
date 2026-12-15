@@ -9,7 +9,7 @@ import { useNekoStore } from "./nekoStore";
 import { decorItems, useNekoGifts } from "./gifts";
 import { holdTops, useNekoFurniture } from "./furniture";
 import { drawerShown } from "../lib/useShown";
-import { WINDOW_PAD, WINDOW_SILL, drawWindow, skyAt, weatherKind, type WeatherKind, type WindowState } from "./weatherWindowDraw";
+import { STORM_FLASH_S, WINDOW_PAD, WINDOW_SILL, drawWindow, skyAt, weatherKind, type WeatherKind, type WindowState } from "./weatherWindowDraw";
 import "./WeatherWindow.css";
 
 /** 날씨 움직임 프레임 간격(약 15fps) */
@@ -127,7 +127,13 @@ export function WeatherWindow({ place }: { place: "sidebar" | "dock" }) {
       // 멈춰 있으면 커튼·겹침은 바로 끝으로, 날씨 시계는 그대로
       if (!run) { L.open = target; L.prev = null; }
       else if (L.open !== target) L.open = target ? Math.min(1, L.open + dt / CURTAIN_S) : Math.max(0, L.open - dt / CURTAIN_S);
-      else if (L.open === 1) L.t += dt; // 다 열린 뒤에만 창밖이 움직인다
+      else if (L.open === 1) {
+        const t0 = L.t;
+        L.t += dt; // 다 열린 뒤에만 창밖이 움직인다
+        // 천둥이 번쩍였다: 고양이가 이 방에 있으면 엔진에 알린다(천둥에 숨기 — 같은 때 쏙 숨는다)
+        const { ctrl: c, catHere: here } = hitRef.current;
+        if (L.kind === "storm" && here && Math.floor(L.t / STORM_FLASH_S) > Math.floor(t0 / STORM_FLASH_S)) c?.lightning?.();
+      }
       const fade = L.prev ? Math.min(1, (now - L.fadeAt) / 1000 / FADE_S) : 1;
       if (fade >= 1) L.prev = null;
 

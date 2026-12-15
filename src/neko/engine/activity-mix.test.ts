@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { WEATHER_PLAYS } from "./weather-play";
 import { MIX, POSE_PART, baseOf, mixable, mergePose, mixTable } from "./activity-mix.js";
 
 describe("activity-mix", () => {
@@ -44,7 +45,7 @@ describe("activity-mix", () => {
   });
 
   it("2단계: 혼자 놀기 후보는 채움(fills)이 있고, 상자 뒤지기·쳐다보기도 후보다", () => {
-    const solo = Object.keys(MIX).filter((k) => MIX[k].solo).sort();
+    const solo = Object.keys(MIX).filter((k) => MIX[k].solo && !(k in WEATHER_PLAYS)).sort(); // 날씨 놀이(무게 없이, 그 날씨일 때만)는 weather-play.test
     expect(solo).toEqual(["box", "bubbles", "butterfly", "cattower", "climb", "dig", "draw", "fbat", "fhide", "fperch", "fscratch", "gaze", "giftplay", "groom", "knead", "lamp", "magic", "music", "reading", "snack", "sofa", "stretch", "table", "tower", "vacuum", "wheel", "window", "yarn"]);
     // 마법 놀이만 채움이 다 0 이다 — 고르는 무게를 두지 않는다(사용자 결정 2026-12-15)
     for (const k of solo) expect(Object.values(MIX[k].fills ?? {}).some((v) => v !== 0)).toBe(k !== "magic" && k !== "vacuum" && k !== "bubbles"); // 로봇청소기 타기도 무게 없이

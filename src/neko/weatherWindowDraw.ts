@@ -18,6 +18,9 @@ export function weatherKind(code: number): WeatherKind {
   return "cloud";
 }
 
+/** 천둥 창이 번쩍이는 간격(초, 날씨 시계 t 기준). 시계가 이 배수를 넘을 때 번쩍인다 — 엔진 천둥 놀이(THUNDER_EVERY)도 같은 간격 */
+export const STORM_FLASH_S = 6.5;
+
 /** 해 뜨고 지는 앞뒤 이만큼(초) 동안 하늘이 바뀐다 */
 const TWILIGHT_S = 45 * 60;
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -146,12 +149,12 @@ export function scene(g: CanvasRenderingContext2D, pw: number, ph: number, kind:
       g.beginPath(); g.arc(x, y, 0.8 + rnd(i, 16) * 0.9, 0, Math.PI * 2); g.fill();
     }
   }
-  // 천둥: 몇 초에 한 번 번쩍 + 번개
+  // 천둥: 몇 초에 한 번 번쩍 + 번개(STORM_FLASH_S 마다 — 고양이가 같은 때 놀란다, WeatherWindow)
   if (kind === "storm") {
-    const k = (t % 6.5) / 6.5, flash = k < 0.03 ? 1 - k / 0.03 : 0;
+    const k = (t % STORM_FLASH_S) / STORM_FLASH_S, flash = k < 0.03 ? 1 - k / 0.03 : 0;
     if (flash > 0) {
       g.fillStyle = css(WHITE, 0.45 * flash); g.fillRect(0, 0, pw, ph);
-      const bx = pw * (0.3 + rnd(Math.floor(t / 6.5), 17) * 0.4);
+      const bx = pw * (0.3 + rnd(Math.floor(t / STORM_FLASH_S), 17) * 0.4);
       g.fillStyle = css(P.yellow, flash);
       g.beginPath();
       g.moveTo(bx, ph * 0.28); g.lineTo(bx - u * 0.08, ph * 0.56); g.lineTo(bx, ph * 0.54); g.lineTo(bx - u * 0.05, ph * 0.8);
