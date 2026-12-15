@@ -42,6 +42,10 @@ export interface NekoAppearance {
   coat: NekoCoat;
   /** coat 가 "custom" 일 때 쓰는 털 색(#rrggbb) */
   color: string;
+  /** 삼색의 다른 한 색: "auto"(없음과 같다 — 털 색마다 정한 짝) · 기본 털 · "custom"(altColor) */
+  alt?: "auto" | NekoCoat;
+  /** alt 가 "custom" 일 때 쓰는 색(#rrggbb) */
+  altColor?: string;
   patterns: NekoPattern[];
   /** 무늬 씨앗(같은 씨앗이면 같은 무늬) */
   seed: number;

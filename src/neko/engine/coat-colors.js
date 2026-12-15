@@ -44,8 +44,16 @@ export function customCoat(hex) {
     point: { body: toHex(mixc(b, [250, 246, 240], 0.8)), pt: toHex(mixc(b, K, 0.12)) },
   };
 }
-/** 외형의 털 색 묶음 */
-export const coatOf = (a) => (a.coat === "custom" ? customCoat(a.color) : COATS[a.coat] || COATS.black);
+/**
+ * 외형의 털 색 묶음. altCoat = 삼색의 다른 한 색 묶음: 고른 기본 털(alt) · 직접 고른 색(alt "custom" + altColor — 줄무늬·포인트도 그
+ * 색에서 만든다) · 자동("auto"·없음·모르는 값 — 털 색마다 정한 짝 co.alt)
+ */
+export const coatOf = (a) => {
+  const co = a.coat === "custom" ? customCoat(a.color) : COATS[a.coat] || COATS.black;
+  return { ...co, altCoat: a.alt === "custom" ? customCoat(a.altColor) : COATS[a.alt] || COATS[co.alt] };
+};
+/** 삼색의 다른 한 색(무늬 없는 몸 색) — 무늬 아이콘 */
+export const altBody = (a) => coatOf(a).altCoat.body;
 
 /** 한 클론의 색(엔진 generateCoat 의 one 과 같은 규칙): 몸 바탕, 줄무늬의 줄, 포인트의 끝(귀·얼굴·발·꼬리)과 그 줄 */
 function fur(co, tab, pnt) {
@@ -57,7 +65,7 @@ export function coatColors(a) {
   const P = new Set(a.patterns || []), tab = P.has("tabby"), pnt = P.has("point"), cal = P.has("calico"), co = coatOf(a);
   return {
     ...fur(co, tab, pnt),
-    ...(cal ? { alt: fur(COATS[co.alt], tab, pnt) } : {}),
+    ...(cal ? { alt: fur(co.altCoat, tab, pnt) } : {}),
     ...(cal || P.has("white") ? { white: toHex(WHITE) } : {}),
     eye: (EYES[a.eye] || EYES.yellow).c, pupil: INK,
   };

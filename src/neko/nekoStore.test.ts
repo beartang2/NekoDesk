@@ -19,6 +19,15 @@ describe("nekoStore 정리 함수", () => {
     expect(normalizeAppearance({ coat: "custom", color: "red" }).color).toBe("#c8a27a");
   });
 
+  it("삼색 추가 색: 처음·옛 외형·모르는 값은 자동, 고른 털·직접 고른 색(#rrggbb 만)은 그대로", () => {
+    expect(DEFAULT_APPEARANCE.alt).toBe("auto");
+    expect(normalizeAppearance({ coat: "cheese", patterns: ["calico"] }).alt).toBe("auto");
+    expect(normalizeAppearance({ alt: "rainbow" }).alt).toBe("auto");
+    expect(normalizeAppearance({ alt: "gray" }).alt).toBe("gray");
+    expect(normalizeAppearance({ alt: "custom", altColor: "#3366CC" })).toMatchObject({ alt: "custom", altColor: "#3366cc" });
+    expect(normalizeAppearance({ alt: "custom", altColor: "blue" }).altColor).toBe("#c8a27a");
+  });
+
   it("예전 스프라이트 색을 옮긴다", () => {
     expect(migrateVariant("orange")).toEqual({ coat: "cheese", patterns: [] });
     expect(migrateVariant("brown")).toEqual({ coat: "cheese", patterns: ["tabby"] });

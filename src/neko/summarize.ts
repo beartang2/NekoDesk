@@ -8,8 +8,12 @@ const EYE_NAME = { yellow: "노란", white: "하얀", green: "연두", blue: "�
 const FUR_NAME = { short: "단모", medium: "중모", long: "장모" } as const;
 const BUILD_NAME = { slim: "날씬", normal: "보통 체형", chubby: "통통" } as const;
 
+/** 무늬 이름. 삼색에 다른 한 색을 골랐으면 그 색도(자동이면 그대로) */
+const patternName = (a: NekoAppearance, p: NekoAppearance["patterns"][number]) =>
+  p === "calico" && a.alt && a.alt !== "auto" ? `${PATTERN_NAME[p]}(${a.alt === "custom" ? "고른 색" : COAT_NAME[a.alt]})` : PATTERN_NAME[p];
+
 export function summarizeAppearance(a: NekoAppearance): string {
-  return [COAT_NAME[a.coat], ...a.patterns.map((p) => PATTERN_NAME[p]), `${EYE_NAME[a.eye]} 눈`, FUR_NAME[a.fur], BUILD_NAME[a.build]].join(" · ");
+  return [COAT_NAME[a.coat], ...a.patterns.map((p) => patternName(a, p)), `${EYE_NAME[a.eye]} 눈`, FUR_NAME[a.fur], BUILD_NAME[a.build]].join(" · ");
 }
 
 /** 털 색 견본(직접 고른 색이면 그 색) */

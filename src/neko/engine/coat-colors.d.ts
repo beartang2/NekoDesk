@@ -11,5 +11,7 @@ export interface CoatColors extends FurColors {
   pupil: string;
 }
 /** 이 외형을 그릴 때 엔진이 쓰는 색(#rrggbb) */
-export function coatColors(a: Pick<NekoAppearance, "coat" | "color" | "patterns" | "eye">): CoatColors;
+export function coatColors(a: Pick<NekoAppearance, "coat" | "color" | "patterns" | "eye" | "alt" | "altColor">): CoatColors;
+/** 삼색의 다른 한 색(무늬 없는 몸 색, #rrggbb) */
+export function altBody(a: Pick<NekoAppearance, "coat" | "color" | "alt" | "altColor">): string;
 export function hex2rgb(hex: string): [number, number, number];

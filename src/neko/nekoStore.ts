@@ -36,6 +36,8 @@ export const SCREEN_SCALE = { min: 0.55, max: 1.4, def: 0.8 } as const;
 export const DEFAULT_APPEARANCE: NekoAppearance = {
   coat: "cream",
   color: "#c8a27a",
+  alt: "auto",
+  altColor: "#c8a27a",
   patterns: [],
   seed: 7,
   eye: "yellow",
@@ -80,9 +82,13 @@ export function normalizeAppearance(raw: unknown): NekoAppearance {
   const a = (raw && typeof raw === "object" ? raw : {}) as Partial<NekoAppearance>;
   const pick = <T extends string>(v: unknown, ok: readonly T[], d: T): T => (ok.includes(v as T) ? (v as T) : d);
   const d = DEFAULT_APPEARANCE;
+  const hex = (v: unknown, def: string) => (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : def);
   return {
     coat: pick(a.coat, ["black", "cheese", "gray", "cream", "white", "custom"] as const, d.coat),
-    color: typeof a.color === "string" && /^#[0-9a-f]{6}$/i.test(a.color) ? a.color.toLowerCase() : d.color,
+    color: hex(a.color, d.color),
+    // 삼색의 다른 한 색: 모르는 값·옛 외형은 자동(지금 규칙)
+    alt: pick(a.alt, ["auto", "black", "cheese", "gray", "cream", "white", "custom"] as const, "auto"),
+    altColor: hex(a.altColor, d.color),
     patterns: Array.isArray(a.patterns)
       ? [...new Set(a.patterns.filter((p): p is NekoPattern => ["white", "calico", "tabby", "point"].includes(p as string)))]
       : [],

@@ -2041,7 +2041,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const c = cat, P = c.patterns, rng = mulberry32(c.seed), noise = makeNoise(rng);
     const cal = P.has("calico"), hasW = P.has("white") || cal, tab = P.has("tabby"), pnt = P.has("point");
     const pal = (co) => ({ b: hex2rgb(co.body), tg: hex2rgb(co.tabby[0]), ts: hex2rgb(co.tabby[1]), pb: hex2rgb(co.point.body), pt: hex2rgb(co.point.pt) });
-    const C0 = pal(c.coat), C1 = pal(COATS[c.coat.alt]);
+    const C0 = pal(c.coat), C1 = pal(c.coat.altCoat || COATS[c.coat.alt]); // 삼색의 다른 한 색: 고른 색(coatOf) — 처음 기본 털엔 없어 짝으로
     // 한 클론의 색: 포인트면 옅은 몸색↔진한 끝색, 줄무늬면 바탕↔줄
     const one = (C, st, pg) => {
       if (pnt) return mixc(C.pb, tab ? mixc(mixc(C.pb, C.pt, 0.5), C.pt, st) : C.pt, pg);
@@ -7462,7 +7462,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   return {
     // 외형
     setAppearance(a) {
-      const regen = ["coat", "color", "patterns", "seed"].some((k) => k in a && JSON.stringify(a[k]) !== JSON.stringify(appearance[k]));
+      const regen = ["coat", "color", "patterns", "seed", "alt", "altColor"].some((k) => k in a && JSON.stringify(a[k]) !== JSON.stringify(appearance[k]));
       applyAppearance(a, regen);
     },
     getAppearance: () => ({ ...appearance, patterns: [...appearance.patterns] }),
