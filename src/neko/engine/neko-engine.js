@@ -3394,12 +3394,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     wing(WING_HIND, far, shadeHex(b.c2, -0.2), 0.6, 0.1, -0.7, -0.2);
     wing(WING_FORE, far, shadeHex(b.c1, -0.2), 0.6, 0.1, -0.7, -0.2);
     // 몸: 배(마디 둘이 옅게 비친다)·가슴·머리, 더듬이 둘
-    const INK_B = "#4a3b45";
+    const INK_B = themeDark ? "#d9cfe0" : "#4a3b45"; // 어두운 테마에선 밝게(짙은 몸이 배경에 묻혔다)
     ctx.fillStyle = INK_B;
     ctx.beginPath(); ctx.ellipse(-2.9 * s, 0.5 * s, 3.3 * s, 0.95 * s, -0.12, 0, TAU); ctx.fill();
     ctx.beginPath(); ctx.ellipse(0.7 * s, 0, 1.75 * s, 1.3 * s, 0, 0, TAU); ctx.fill();
     ctx.beginPath(); ctx.arc(2.8 * s, -0.35 * s, 1.05 * s, 0, TAU); ctx.fill();
-    ctx.strokeStyle = "rgba(255,255,255,0.2)"; ctx.lineWidth = 0.35 * s; ctx.lineCap = "round";
+    ctx.strokeStyle = themeDark ? "rgba(60,44,66,0.3)" : "rgba(255,255,255,0.2)"; ctx.lineWidth = 0.35 * s; ctx.lineCap = "round";
     for (const x of [-2.2, -3.7]) { ctx.beginPath(); ctx.moveTo(x * s, -0.25 * s); ctx.lineTo((x - 0.15) * s, 1.15 * s); ctx.stroke(); }
     ctx.strokeStyle = INK_B; ctx.lineWidth = 0.42 * s;
     for (const [cx, cy, ex, ey] of [[5, -2.6, 6.6, -4.6], [4.2, -3.6, 5, -5.6]]) {
@@ -5220,8 +5220,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const cyc = A.t % 3.4, inBox = (cyc < 2.2 ? smooth(cyc / 0.4) : 1 - smooth((cyc - 2.2) / 0.4)) * ramp; // 고개를 넣었다 뺐다
       const pp = A.lastPaper;
       return {
-        tilt: -(0.45 - 0.33 * inBox) * ramp, dy: -(8 - 3 * inBox) * ramp, lean: 2 * ramp + 14 * inBox, ear: -0.06, expr: "curious", lid: 0.05, tt: 0.18 * inBox,
-        head: (anc) => [lerp(anc[0], near + c.face * 23 * S, inBox), lerp(anc[1], rimY - 11 * S, inBox)], // 고개는 테두리 위를 넘어 안쪽에서 숙인다(턱이 테두리 밑으로)
+        // 고개를 넣을 땐 목을 빼지 않고 몸이 간다(사용자 2026-12-15 — 목이 너무 빠진 느낌): 세웠던 앞을 내려 가슴을 테두리 위로 눕히고 몸을
+        // 상자 쪽으로 내밀어(lean) 어깨가 옆면 안쪽에 온다. 머리는 테두리 위에서 턱이 테두리에 닿을 만큼만 숙인다
+        tilt: -(0.45 - 0.5 * inBox) * ramp, dy: -(8 - 5 * inBox) * ramp, lean: 2 * ramp + 16 * inBox, ear: -0.06, expr: "curious", lid: 0.05, tt: 0.18 * inBox,
+        head: (anc) => [lerp(anc[0], near + c.face * 22 * S, inBox), lerp(anc[1], Math.min(rimY - 24 * S, anc[1] + 30 * S), inBox)], // 체형이 커도 목은 30 까지만
         look: pp ? [pp.x, pp.y] : [b.x, rimY + 6 * S],
         feetW: ramp, feet: { [NEAR_FRONT]: () => dig(0), [FAR_FRONT]: () => dig(1) },
         tail: { base: 214, curl: 4, hook: 12, sway: 9, period: 1.4, still: 0, flick: null, dyn: TAIL_CALM },
