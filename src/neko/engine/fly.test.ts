@@ -7,7 +7,7 @@ import { FLY_OPEN_H, RIDES, makeRope, makeWing, pickRide, pushApart, ridesFor, s
  * 유르미가 난다(사용자 2026-12-15): 높은 데서 떨어지면 펴고 천천히 내려오고, 못 닿는 높은 창엔 날아 오르고, 세게 던지면 날아 돌아온다.
  * 탈것은 상황에 맞는 것 중에서 바로 앞에 쓴 것을 빼고 고르고, 다 쓰면 치운다
  */
-type Fly = { key: string; why: string; phase: string; t: number };
+type Fly = { key: string; why: string; phase: string; t: number; sink?: number; startle?: number; rig: { bs?: { pop?: boolean }[] } };
 type Cat = { x: number; y: number; vy: number; mode: string; face: number; head: { x: number; y: number }; fly: Fly | null; perch: { id: string } | null };
 type Engine = NekoController & {
   step(n: number): void; draw(): void; readonly cat: Cat; readonly S: number; readonly floorY: number; readonly leftovers: number;
@@ -205,4 +205,72 @@ describe("날기(엔진)", { timeout: 60_000 }, () => {
       expect(y.n.magic).toBeNull();
     } finally { Object.assign(RIDES, keep); }
   });
+});
+
+// 사용자 결정 2026-12-15: 풍선을 타는 동안 풍선을 누르면 하나씩 터진다
+describe("풍선 터트리기", { timeout: 60_000 }, () => {
+  /** 풍선만 나오게 해 놓고 높이 들어 놓아 풍선을 탄 채 내려오게 한다 */
+  const ride = (run: (y: ReturnType<typeof yard>) => void) => {
+    const keep = { ...RIDES };
+    try {
+      for (const k of Object.keys(RIDES) as (keyof typeof RIDES)[]) if (k !== "balloons") RIDES[k] = {};
+      const y = yard();
+      y.lift(y.c.x, 220);
+      y.run(120 * 2);
+      expect(y.c.fly?.key).toBe("balloons");
+      run(y);
+    } finally { Object.assign(RIDES, keep); }
+  };
+  /** 풍선 위의 한 점: 화면이 클릭을 받을지 묻는 판정(hitDecor)으로 찾는다 — 마당 창이 그 자리에서 클릭을 받는다 */
+  const onBalloon = (y: ReturnType<typeof yard>) => {
+    for (let dy = 300; dy > 40; dy -= 6) for (let dx = -160; dx <= 160; dx += 6) {
+      const p = [y.c.x + dx, y.c.y - dy];
+      if (y.n.hitDecor(p[0], p[1]) === "fly:balloon") return p;
+    }
+    return null;
+  };
+  const left = (y: ReturnType<typeof yard>) => y.c.fly?.rig.bs?.filter((b) => !b.pop).length;
+  const tap = (y: ReturnType<typeof yard>, p: number[]) => { y.point("pointerdown", p[0], p[1]); y.point("pointerup", p[0], p[1]); };
+
+  test("누르면 하나씩 터지고 깜짝 놀라며 더 빨리 내려온다. 마지막이 터지면 낙하산으로 갈아탄다(같은 비행 — 한 번만 알린다)", () => ride((y) => {
+    let flies = 0;
+    y.n.on("fly", () => { flies++; });
+    expect(y.n.hit(...(onBalloon(y) as [number, number]))).toBe(false); // 고양이 몸이 아니라 풍선 자리
+    tap(y, onBalloon(y)!);
+    expect(left(y)).toBe(2);
+    expect(y.c.fly!.sink).toBe(150); // 셋일 때 90
+    expect(y.c.fly!.startle).toBeGreaterThan(0);
+    expect(y.c.mode).toBe("fall"); // 잡힌 게 아니다
+    y.run(30); y.n.draw();
+    tap(y, onBalloon(y)!);
+    expect([left(y), y.c.fly!.sink]).toEqual([1, 230]);
+    y.run(30);
+    tap(y, onBalloon(y)!);
+    expect(y.c.fly!.key).toBe("chute"); // 다 터졌다: 높으니 낙하산
+    expect(onBalloon(y)).toBeNull();
+    y.n.draw();
+    const seen = untilDown(y);
+    expect(seen.every((f) => f.key === "chute")).toBe(true);
+    expect(y.c.fly).toBeNull();
+    y.run(120);
+    expect(y.n.leftovers).toBe(0);
+    expect(flies).toBe(0); // 갈아탄 것은 새 비행이 아니다(처음 한 번은 듣기 전에 지났다)
+  }));
+
+  test("바닥이 가까우면 다 터져도 낙하산 없이 내려앉는다", () => ride((y) => {
+    const high = () => y.n.floorY - y.c.y;
+    y.run(120 * 20, () => { if (high() < 150 * y.n.S && left(y) === 3) for (let k = 0; k < 3; k++) { const p = onBalloon(y); if (p) tap(y, p); } });
+    expect(y.c.fly).toBeNull();
+    expect(y.c.mode).not.toBe("fall");
+    expect(y.n.leftovers).toBe(0);
+  }));
+
+  test("고양이를 눌러 끄는 것은 지금처럼 목덜미 잡기 — 풍선은 안 터진다", () => ride((y) => {
+    const h = [y.c.head.x, y.c.head.y];
+    y.point("pointerdown", h[0], h[1]); now += 200; y.point("pointermove", h[0], h[1] - 6);
+    y.run(4);
+    expect(y.c.mode).toBe("grabbed");
+    expect(y.c.fly?.rig.bs?.some((b) => b.pop) ?? false).toBe(false);
+    y.point("pointerup", h[0], h[1] - 6);
+  }));
 });

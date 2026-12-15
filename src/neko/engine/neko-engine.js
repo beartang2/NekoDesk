@@ -349,7 +349,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (fileAt || gape > 0.05) return gape > 0.05 ? "surprised" : "curious"; // 파일을 끌고 오면 졸다가도 눈을 뜬다(§7)
     if (c.nyangT > 0) return "nyang";
     if (c.petT > 0) return "happy";
-    if (flying()) { const F = c.fly; return F.why === "back" && F.t < 0.5 ? "surprised" : F.why === "up" ? "curious" : "happy"; } // 던져지면 깜짝 → 펴고 안도(웃는 눈), 내려올 땐 느긋
+    if (flying()) { const F = c.fly; return F.startle > 0 || (F.why === "back" && F.t < 0.5) ? "surprised" : F.why === "up" ? "curious" : "happy"; } // 던져지면 깜짝 → 펴고 안도(웃는 눈), 내려올 땐 느긋
     if (c.mode === "air" || c.mode === "fall" || c.mode === "shake" || c.mode === "land" || c.mode === "crouch") return "action";
     if (c.mode === "lie") return "sleepy";
     if (c.mode === "act" && c.actP && c.actP.expr) return c.actP.expr;
@@ -998,7 +998,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
 
     let earT = { idle: 0, walk: -0.06, crouch: 0.18, air: -0.08, land: 0.1, grabbed: 0.5, fall: 0.22, shake: 0, loaf: 0.12, sit: 0.04, lie: 0.3 }[m] ?? 0;
     if (P && P.ear != null) earT = P.ear;
-    if (flying()) earT = c.fly.why === "back" && c.fly.t < 0.5 ? 0.5 : c.fly.why === "down" ? 0.14 : -0.06;
+    if (flying()) earT = c.fly.startle > 0 || (c.fly.why === "back" && c.fly.t < 0.5) ? 0.5 : c.fly.why === "down" ? 0.14 : -0.06;
     earT += addOf("ear") + feel.ear; // 기분: 들뜨면 쫑긋, 삐지거나 소심하면 뒤로
     const sg = activeTailSign(); if (sg && m !== "grabbed" && TAIL_SIGNS[sg].ear != null) earT = TAIL_SIGNS[sg].ear; // 꼬리 신호와 같이: 화나면 귀를 젖힌다
     if (c.petSulk > 0 && m !== "grabbed") earT = Math.max(earT, 0.42); // 너무 만져 짜증: 귀를 뒤로 젖힌다
@@ -2530,6 +2530,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const e = effects[i];
       e.t += dt; e.x += e.vx * dt; e.y += e.vy * dt;
       if (e.kind === "crumb") e.vy += 900 * S * dt;
+      if (e.kind === "shard") { e.vy += 700 * S * dt; e.vx *= Math.exp(-dt * 2); e.rot += e.vr * dt; } // 터진 풍선 조각
       if (e.kind === "paper") { e.vy += 520 * S * dt; e.vx *= Math.exp(-dt * 1.5); e.rot += e.vr * dt; }
       if (e.kind === "note") e.x += Math.sin(e.t * 3 + e.ph) * 12 * S * dt;
       if (e.kind === "puff") { e.vx *= Math.exp(-dt * 6); e.vy *= Math.exp(-dt * 6); }
@@ -3005,6 +3006,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     else if (e.kind === "twinkle") { // 마법 반짝이: 네 꼭지 별이 커졌다 스러진다
       const u = e.t / e.life, k = Math.sin(u * Math.PI);
       ctx.save(); ctx.globalAlpha *= k; drawStar(e.x, e.y, e.r * S * (0.5 + 0.5 * k), e.col); ctx.restore();
+    }
+    else if (e.kind === "shard") { // 터진 풍선 조각: 풍선 색의 작은 세모가 튀었다 떨어지며 옅어진다
+      const r = e.r * S;
+      ctx.save(); ctx.globalAlpha *= Math.min(1, (1 - e.t / e.life) * 2.5); ctx.translate(e.x, e.y); ctx.rotate(e.rot); ctx.fillStyle = e.col;
+      ctx.beginPath(); ctx.moveTo(-r, -r * 0.5); ctx.quadraticCurveTo(0, -r * 0.9, r, -r * 0.2); ctx.lineTo(-r * 0.2, r * 0.8); ctx.closePath(); ctx.fill(); ctx.restore();
     }
     else if (e.kind === "feather") { // 잎 모양 깃털(선 없이) + 아주 옅은 깃대
       const u = e.t / e.life, L = e.len * S;
@@ -5859,6 +5865,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     ctx.stroke();
     for (const b of bs) {
       const e = b.rope[b.rope.length - 1], q = b.rope[b.rope.length - 2], ang = Math.atan2(e.x - q.x, -(e.y - q.y)); // 줄 끝이 향하는 쪽이 풍선 위
+      if (b.pop) { // 터진 풍선: 줄 끝에 매듭과 찢어진 조각만 남는다
+        const k = 2.6 * S * o, [ux, uy] = [Math.sin(ang), -Math.cos(ang)];
+        ctx.fillStyle = b.tex.base; ctx.beginPath(); ctx.moveTo(e.x - uy * k * 0.8, e.y + ux * k * 0.8); ctx.lineTo(e.x + ux * k * 1.9 - uy * k * 0.3, e.y + uy * k * 1.9 + ux * k * 0.3); ctx.lineTo(e.x + ux * k * 0.9 + uy * k, e.y + uy * k * 0.9 - ux * k); ctx.closePath(); ctx.fill();
+        continue;
+      }
       const rx = (b.r * o) / Math.sqrt(b.wob.x), ry = b.r * 1.1 * o * b.wob.x, path = new Path2D();
       const P = (x, y) => { const [a, c] = rotv(x, y, ang); return [e.x + a, e.y + c]; };
       // 뒤집은 물방울: 위는 둥글고 아래(매듭 쪽)로 갈수록 좁아져 매듭에서 모인다. 아래 절반은 길게 늘이고 폭을 조인다
@@ -5893,7 +5904,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     for (const b of bs) {
       const R = b.rope, e = R[R.length - 1], q = R[R.length - 2], a = Math.atan2(e.x - q.x, -(e.y - q.y)), h = 1.45 * b.r * 1.1 * o * b.wob.x;
       for (const p of R) add(p.x, p.y, 0);
-      add(e.x + Math.sin(a) * h, e.y - Math.cos(a) * h, h);
+      if (!b.pop) add(e.x + Math.sin(a) * h, e.y - Math.cos(a) * h, h);
     }
     return [x0, y0, x1, y1];
   }
@@ -5982,27 +5993,27 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
           if (r.fit == null) { r.fit = fit; r.sz = sz; } else { const k = 1 - Math.exp(-dt * 6); r.fit = lerp(r.fit, fit, k); r.sz = lerp(r.sz, sz, k); }
         }
         r.bs.forEach((b, i) => {
+          if (b.pop) { stepRope(b.rope, at, null, dt, { seg: Math.max(0.2 * S, b.len * r.o * r.fit), grav: 900 * S, lift: 0, drag: calm ? 6 : 1.2 }); return; } // 터졌다: 뜨는 힘 없이 늘어져 출렁인다
           stepRope(b.rope, at, null, dt, { seg: Math.max(0.2 * S, b.len * r.o * r.fit), grav: 150 * S, lift: 2600 * S, drag: calm ? 6 : 2.2, wind: calm ? 0 : Math.sin(time * 1.3 + i * 2) * 140 * S });
           const e = b.rope[b.rope.length - 1], sp = Math.hypot(e.x - e.px, e.y - e.py) / dt;
           b.wob.v += (-200 * (b.wob.x - (1 + clamp(sp / (2400 * S), 0, 0.1))) - 7 * b.wob.v) * dt; b.wob.x += b.wob.v * dt; // 출렁: 빨리 움직이면 길쭉
         });
-        const ends = r.bs.map((b) => { const e = b.rope[b.rope.length - 1]; return { e, x: e.x, y: e.y, r: b.r * r.o * r.sz }; });
+        const ends = r.bs.filter((b) => !b.pop).map((b) => { const e = b.rope[b.rope.length - 1]; return { b, e, x: e.x, y: e.y, r: b.r * r.o * r.sz }; });
         pushApart(ends, 0.5);
-        for (const [i, q] of ends.entries()) { // 바람·밀치기에도 풍선(둘레 원 — balloonBox)이 그림판 안에: 끝 가까이에서 부드럽게 눌린다
-          const R = r.bs[i].rope, p = R[R.length - 2], a = Math.atan2(q.x - p.x, -(q.y - p.y)), h = 1.45 * 1.1 * q.r * r.bs[i].wob.x, cx = q.x + Math.sin(a) * h, cy = q.y - Math.cos(a) * h;
+        for (const q of ends) { // 바람·밀치기에도 풍선(둘레 원 — balloonBox)이 그림판 안에: 끝 가까이에서 부드럽게 눌린다
+          const R = q.b.rope, p = R[R.length - 2], a = Math.atan2(q.x - p.x, -(q.y - p.y)), h = 1.45 * 1.1 * q.r * q.b.wob.x, cx = q.x + Math.sin(a) * h, cy = q.y - Math.cos(a) * h;
           q.e.x = q.x + softIn(cx, px0 + h, px1 - h, 12 * S) - cx; q.e.y = q.y + softIn(cy, py0 + h, Infinity, 12 * S) - cy;
         }
       },
       pose(F) { // 등 고리로 매달렸다: 몸 위쪽이 풍선 다발 쪽(줄 첫 마디)을 따라 기운다(진자)
-        const r = F.rig, at = balloonTie(), q = r.bs.reduce((a, b) => { const p = b.rope[2]; return [a[0] + p.x / 3, a[1] + p.y / 3]; }, [0, 0]);
-        const th = r.gone ? 0 : Math.atan2(q[0] - at[0], -(q[1] - at[1]));
+        const r = F.rig, at = balloonTie(), up = r.bs.filter((b) => !b.pop), q = up.reduce((a, b) => { const p = b.rope[2]; return [a[0] + p.x / up.length, a[1] + p.y / up.length]; }, [0, 0]);
+        const th = r.gone || !up.length ? 0 : Math.atan2(q[0] - at[0], -(q[1] - at[1]));
         return { tilt: clamp(th * 0.7, -0.5, 0.5), k: 90, d: 11 };
       },
       land(F) { // 반쯤은 고리를 풀어 날려 보낸다(나머지는 쏙)
-        const r = F.rig;
-        if (reduced.matches || Math.random() < 0.5) return;
+        const r = F.rig, bs = r.bs.filter((b) => !b.pop); // 터진 것은 줄째 쏙
+        if (!bs.length || reduced.matches || Math.random() < 0.5) return;
         r.gone = true;
-        const bs = r.bs;
         // 그림판 끝(마당은 머리 위 300 남짓, 방은 무대 위) 앞에서 다 옅어진다 — 위 끝에 닿아 잘린 채 사라지지 않게. 천천히 떠올라 옅어지는 걸 본다
         leftovers.push({ kind: "balloons", t: 0, life: 3.2, bs, fade: edgeFade(...balloonBox(bs), 60 * S),
           step(dt) {
@@ -6073,6 +6084,51 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const spec = RIDE_SPECS[F.key];
     if (spec.land) spec.land(F);
   }
+  /* ----- 풍선 터트리기(사용자 결정 2026-12-15): 풍선을 타는 동안 풍선을 누르면 하나씩 터진다. 터질 때마다 깜짝 놀라고(표정·귀만) 남은 풍선
+     수만큼만 떠서 더 빨리 내려온다(오르거나 돌아오는 중이면 그만큼 느려진다). 마지막까지 터지면 낙하산으로 갈아타 내려오고(같은 비행 — fly 는
+     다시 안 알린다), 낙하산을 펼 높이가 안 남았으면 그냥 내려앉는다. 움직임 줄이기면 조각 없이 풍선만 사라진다 ----- */
+  const BALLOON_SINK = [0, 230, 150]; // 남은 풍선 수 → 내려오는 빠르기(S/초). 셋이면 원래대로(90)
+  /** 그 자리의 풍선(없으면 -1): 탄 풍선의 몸통 둘레. 위에 그려진 것(뒤 번호)부터 */
+  function hitBalloon(x, y) {
+    const F = cat.fly, r = F && F.key === "balloons" && F.phase !== "close" ? F.rig : null;
+    if (!r || r.gone || (r.o ?? 0) < 0.5) return -1;
+    for (let i = r.bs.length - 1; i >= 0; i--) {
+      const b = r.bs[i], R = b.rope, e = R[R.length - 1], q = R[R.length - 2];
+      if (b.pop) continue;
+      const a = Math.atan2(e.x - q.x, -(e.y - q.y)), ry = b.r * 1.1 * r.o * (r.sz ?? 1) * b.wob.x, h = 1.45 * ry;
+      if (Math.hypot(x - (e.x + Math.sin(a) * h), y - (e.y - Math.cos(a) * h)) < ry * 1.25 + 4 * S) return i;
+    }
+    return -1;
+  }
+  function popBalloon(i) {
+    const c = cat, F = c.fly, r = F.rig, b = r.bs[i], R = b.rope, e = R[R.length - 1], q = R[R.length - 2];
+    const a = Math.atan2(e.x - q.x, -(e.y - q.y)), h = 1.45 * 1.1 * b.r * r.o * (r.sz ?? 1), cx = e.x + Math.sin(a) * h, cy = e.y - Math.cos(a) * h;
+    b.pop = true;
+    if (!reduced.matches) {
+      for (let k = 0; k < 9; k++) { // 조각이 사방으로 튄다
+        const t = (k / 9) * TAU + rand(-0.3, 0.3), sp = rand(140, 300) * S;
+        effects.push({ kind: "shard", x: cx + Math.cos(t) * h * 0.5, y: cy + Math.sin(t) * h * 0.5, vx: Math.cos(t) * sp, vy: Math.sin(t) * sp - 60 * S, t: 0, life: rand(0.4, 0.65), rot: rand(0, TAU), vr: rand(-12, 12), r: rand(3, 5.5), col: b.tex.base });
+      }
+      burst(cx, cy, 5, b.tex.base);
+      e.px = e.x - Math.sin(a) * 7 * S + rand(-3, 3) * S; e.py = e.y + Math.cos(a) * 7 * S; // 팽팽하던 줄 끝이 튕겨 올랐다 늘어진다
+      c.stretch.v += 1.8; c.ears.forEach((ear) => (ear.v += 3)); // 깜짝: 몸이 움찔
+    }
+    const left = r.bs.filter((o) => !o.pop).length;
+    F.startle = 0.9; F.pow = left / r.bs.length;
+    if (left) { F.sink = BALLOON_SINK[left] ?? RIDE_SPECS.balloons.sink; c.vy += 60 * S; return; } // 덜컥 내려앉고 더 빨리 내려온다
+    // 다 터졌다: 줄은 떨어져 나가고, 높으면 낙하산으로 갈아탄다(flyArmStep 과 같은 기준). 낮으면 탈것 없이 내려앉는다
+    const bs = r.bs;
+    leftovers.push({ kind: "balloons", t: 0, life: 0.6, bs, fade: 1,
+      step(dt) { this.vy = (this.vy || 0) + 900 * S * dt; for (const o of bs) for (const p of o.rope) p.y += this.vy * dt; this.fade = 1 - smooth(this.t / this.life); },
+      alpha() { return this.fade; },
+      drawFront() { drawBalloons(bs, 1, this.fade); } });
+    if (c.y - paneBox()[2] > FLY_ROOM * S && shouldOpen({ armed: true, vy: 1, remain: floorY - (c.y + standH() * S), S })) {
+      c.fly = { key: "chute", why: "down", t: 0, phase: "open", goal: null, ax: 0, rig: {}, startle: 0.9 };
+      RIDE_SPECS.chute.open(c.fly);
+      if (!reduced.matches) { const p = packAt(); burst(p[0], p[1], 6, accentNow()); }
+    } else { r.gone = true; flyClose(); } // 줄은 이미 떨어져 나갔다
+  }
+
   /** 갈 곳(up·back): [몸 가운데 x, y, 그 바닥]. 창이 사라졌으면 null — 그 자리에서 내려온다 */
   function flyGoal(F) {
     const g = F.goal;
@@ -6092,11 +6148,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       else c.vy = Math.min(c.vy + GRAV * S * dt * 0.6, FALL_VMAX * S);
     } else {
       const G = F.why === "down" ? null : flyGoal(F);
-      if (!G) { c.vy = lerp(c.vy, spec.sink * S, 1 - Math.exp(-dt * 3)); c.vx *= Math.exp(-dt * 0.8); } // 펴고 천천히 내려온다
+      if (!G) { c.vy = lerp(c.vy, (F.sink ?? spec.sink) * S, 1 - Math.exp(-dt * 3)); c.vx *= Math.exp(-dt * 0.8); } // 펴고 천천히 내려온다
       else if (F.settle || (Math.abs(G[0] - c.x) < 10 * S && Math.abs(G[1] - c.y) < 14 * S)) { // 다 왔다: 그 바닥에 살며시 내려앉는다
         F.settle = true; c.vx = lerp(c.vx, (G[0] - c.x) * 3, 1 - Math.exp(-dt * 6)); c.vy = lerp(c.vy, 70 * S, 1 - Math.exp(-dt * 4));
       } else {
-        [c.vx, c.vy] = steer(c.x, c.y, c.vx, c.vy, G[0], G[1], dt, { vmax: (spec.speed || 250) * S, amax: (spec.acc || 800) * S });
+        const pw = F.pow ?? 1; // 뜨는 힘(풍선이 터지면 남은 만큼)
+        [c.vx, c.vy] = steer(c.x, c.y, c.vx, c.vy, G[0], G[1], dt, { vmax: (spec.speed || 250) * S * pw, amax: (spec.acc || 800) * S * pw });
         if (Math.abs(G[0] - c.x) > 4 * S) c.face = Math.sign(G[0] - c.x);
       }
     }
@@ -6123,6 +6180,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const c = cat, F = c.fly;
     if (!F) return;
     F.t += dt;
+    if (F.startle > 0) F.startle -= dt;
     if (F.phase === "open" && F.t > (F.why === "back" ? 0.45 : 0.32)) F.phase = "go";
     if (F.phase === "close" && F.t - F.tc > FLY_CLOSE) { c.fly = null; return; }
     if (F.phase !== "close" && c.mode !== "fall" && c.mode !== "air") flyClose(); // 다른 길로 땅에 섰다
@@ -7162,6 +7220,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     mouse.x = x; mouse.y = y; mouse.t = time; mouse.seen = true;
     // 문 물건이 먼저: 입에서 끌어내기가 쓰다듬기·목덜미 잡기로 새지 않게. 끌어내기는 호스트가 한다
     if (hitCarry(x, y)) { emit("carryPress", { x, y, pointerId: e.pointerId }); e.preventDefault(); return; }
+    // 탄 풍선: 누르면 하나 터진다(잡기보다 먼저 — 풍선 위에서 누른 것은 목덜미 잡기로 안 넘어간다)
+    { const bi = hitBalloon(x, y); if (bi >= 0) { popBalloon(bi); e.preventDefault(); return; } }
     if (hitCat(x, y)) {
       // 바로 잡지 않는다: 움직이거나 잠깐 누르고 있으면 잡기, 그냥 떼면 '냥'
       press = { id: e.pointerId, x, y, t: performance.now(), grabbing: false, el };
@@ -7227,7 +7287,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       press.el.classList.add("dragging");
       grab(); emit("grab");
     }
-    if (!press) el.classList.toggle("can-grab", hitCat(x, y) || !!hitCarry(x, y) || !!hitDecor(x, y) || hitBasket(x, y));
+    if (!press) el.classList.toggle("can-grab", hitCat(x, y) || !!hitCarry(x, y) || !!hitDecor(x, y) || hitBasket(x, y) || hitBalloon(x, y) >= 0);
   }
   let furnHold = null; // 가구 꾹 누르기(터치): 움직이거나 떼면 접는다
   function endPress(e) {
@@ -7680,7 +7740,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     get wear() { return { ...worn }; },
     /** 입은 옷의 본(옷 자리 → 본) */
     get wearCuts() { return { ...wornCut }; },
-    hitDecor,
+    // 탄 풍선 위도 '네코의 물건'으로 답한다: 마당 창이 그 자리에서 클릭을 받아(화면이 hitDecor 로 묻는다) 풍선을 터트릴 수 있다
+    hitDecor: (x, y) => hitDecor(x, y) ?? (hitBalloon(x, y) >= 0 ? "fly:balloon" : null),
     get carrying() { return carrying.length > 0; },
     /** 마법 소품(고깔모자·별 지팡이)이 나와 있나: 없으면 null. hat = 모자를 그리나(머리 옷을 쓰면 생략), out = 들어가는 중, hand = 앞발에 쥠 */
     get magic() { return magic ? { hat: !worn.head, out: magic.off >= 0, hand: magic.hand, orbit: !!magic.orbit } : null; },

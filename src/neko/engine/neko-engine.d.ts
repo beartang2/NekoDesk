@@ -392,6 +392,7 @@ export interface NekoController {
   /** 입은 옷의 본(옷 자리 → 본) */
   readonly wearCuts: Partial<Record<"top" | "bottom", WearCut>>;
   /** 이 점(무대 px)이 놓아 둔 물건 위면 그 id */
+  /** 탄 풍선 위면 "fly:balloon"(선물 id 가 아니다 — 누르면 터진다): 마당 창이 그 자리에서도 클릭을 받게 */
   hitDecor(x: number, y: number): string | null;
   readonly carrying: boolean;
   /** 이 점(무대 px, hit 와 같은 좌표)이 문 물건 위면 "bundle" */
