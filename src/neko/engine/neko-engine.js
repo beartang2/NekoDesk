@@ -3992,8 +3992,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function yarnBounds(pane = WORLD) {
     const r = 11 * S, [lo, hi] = W - 2 * (EDGE + 50) * S >= 120 * S ? [r, W - r] : [Math.max(r, (EDGE - 44) * S), Math.min(W - r, W - (EDGE - 44) * S)];
     if (!pane) return [lo, hi];
-    // 마당: 그림판(고양이 둘레) 안에서만 구른다 — 공 뒤로 풀린 실(40)까지 끝에 안 걸리게. 고양이가 따라가면 그림판도 따라간다
-    const [x0, x1] = paneBox(), m = r + 44 * S, a = Math.max(lo, x0 + m), b = Math.min(hi, x1 - m);
+    // 마당: 그림판(고양이 둘레) 안에서만 구른다 — 공 뒤로 풀린 실(40)까지 끝에 안 걸리게. 고양이가 따라가면 그림판도 따라간다.
+    // 그림판 끝이 모니터 끝이면(고양이가 모니터 끝 가까이라 그림판이 더 못 따라간다) 모니터 벽(lo·hi — 튕기고 끌어낸다)만 쓴다: 여기에도 여백을 두면
+    // 공이 벽보다 44 안에서 멈춰 고양이가 공 뒤에 설 수 있다고 보고 밀기만 되풀이했다(사용자 2026-12-15: 끼어서 무한 발차기)
+    const [x0, x1] = paneBox(), m = r + 44 * S, a = x0 > 0.5 ? Math.max(lo, x0 + m) : lo, b = x1 < W - 0.5 ? Math.min(hi, x1 - m) : hi;
     return a <= b ? [a, b] : [(a + b) / 2, (a + b) / 2];
   }
   /**
@@ -4017,6 +4019,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (b.x < lo) { b.x = lo; b.vx = Math.abs(b.vx) * 0.6; } else if (b.x > hi) { b.x = hi; b.vx = -Math.abs(b.vx) * 0.6; }
     b.rot += (b.vx / b.r) * dt;
     if (Math.abs(b.vx) > 5 * S) b.trail = -Math.sign(b.vx);
+    if (b.x - lo < 44 * S) b.trail = 1; else if (hi - b.x < 44 * S) b.trail = -1; // 벽(무대·모니터 끝) 가까이에선 풀린 실(40)이 안쪽으로 — 끝 밖으로 안 나간다
   }
   /* 털실 공(사용자 2026-12-15 — 평면 스티커 같았다): 바닥 그림자 위에, 위가 밝고 아래가 짙은 둥근 공. 실 다발이 세 방향으로 감긴 결은 구르는
      만큼 같이 돌고(b.rot), 결 위에도 명암을 한 번 더 얹어 둥글게 보인다. 풀린 실은 공 아래쪽 표면에서 나와 바닥으로 내려앉아 구불구불 이어진다
@@ -4061,15 +4064,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (rolling) return; // 굴러가는 동안은 눈으로만 쫓는다
     if (Math.abs(c.x - want) > 12 * S && c.modeT > 0.25) { walkTo(want); return; }
     if (dir !== c.face && c.modeT > 0.3) { c.face = dir; setMode("idle"); return; }
-    // 공 뒤로 못 돌아가면(벽 쪽에 붙음) 늘 끌어낸다 — 벽 쪽으로 밀면 튕겨 나왔다 다시 밀기를 되풀이했다
-    if (A.cool <= 0 && c.modeT > 0.35) { A.swipe = 0; A.pull = Math.abs(raw - want) > 12 * S && pawReach(b.x) !== null; setMode("act"); }
+    // 공 뒤로 못 돌아가면(벽 쪽에 붙음) 늘 끌어낸다 — 벽 쪽으로 밀면 튕겨 나왔다 다시 밀기를 되풀이했다. 쳐도 공이 안 움직였으면(still) 끌어낸다
+    if (A.cool <= 0 && c.modeT > 0.35) { A.swipe = 0; A.pull = (A.still >= 2 || Math.abs(raw - want) > 12 * S) && pawReach(b.x) !== null; setMode("act"); }
   }
   defineActivity("yarn", {
     name: "털실 공놀이", label: "털실 공 노는 중", roam: true, keepOnGrab: true,
     start(A, kit) {
       const [lo, hi] = yarnBounds();
       const ball = (A.ball = { x: clamp(ahead(78), lo, hi), vx: 0, rot: 0, r: 9 * S, col: ptc(0.2), trail: -cat.face }); // 털실: 포인트 색
-      A.cool = 0.6; A.swipe = -1;
+      A.cool = 0.6; A.swipe = -1; A.still = 0; A.hitX = null;
       kit.back(() => [ball.x, floorY], () => drawYarn(ball));
       burst(ball.x, floorY - 9 * S, 7, ball.col);
     },
@@ -4079,6 +4082,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const prev = A.swipe; A.swipe += dt;
       const how = prev < 0.27 && A.swipe >= 0.27 && pawReach(A.ball.x);
       if (how) { // 툭! 끌어낼 땐 고양이 너머까지 이쪽으로
+        // 지난번 친 뒤로 공이 거의 안 움직였으면 헛발질: 둘째부터 끌어내고(huntYarn), 넷째면 놀이를 끝낸다 — 어디에 끼어도 무한 발차기는 없다
+        A.still = A.hitX != null && Math.abs(A.ball.x - A.hitX) < 4 * S ? (A.still || 0) + 1 : 0; A.hitX = A.ball.x;
+        if (A.still >= 4) { endAct(); return; }
         A.ball.vx = A.pull ? -cat.face * pullSpeed(A.ball.x) : cat.face * rand(170, 300) * S; A.cool = 0.5; say("톡", A.ball.x, floorY - 26 * S);
       }
       if (A.swipe > 0.5) { A.swipe = -1; setMode("idle"); }

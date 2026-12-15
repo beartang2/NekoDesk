@@ -11,7 +11,7 @@ import { createNeko, type NekoController } from "./neko-engine";
 type Box = [number, number, number, number];
 type Edges = { pane: Box; items: { what: string; box: Box; alpha: number }[] };
 type Bfly = { x: number; y: number; vx: number; vy: number; tx: number; ty: number; rt: number };
-type Cat = { x: number; y: number; mode: string; head: { x: number; y: number }; fly: { key: string } | null; act: { ball?: { x: number; r: number }; b?: Bfly } | null };
+type Cat = { x: number; y: number; mode: string; head: { x: number; y: number }; fly: { key: string } | null; act: { ball?: { x: number; r: number; trail: number }; b?: Bfly } | null };
 type Engine = NekoController & {
   step(n: number): void; draw(): void; readonly cat: Cat; readonly S: number; readonly floorY: number; readonly leftovers: number;
   readonly region: { x: number; y: number; w: number; h: number }; debug: { edges(): Edges };
@@ -170,8 +170,9 @@ describe("그림판 끝에서 잘리지 않기", { timeout: 120_000 }, () => {
       const b = y.n.cat.act?.ball, R = y.n.region;
       if (!b) return;
       rolled = Math.max(rolled, Math.abs(b.x - y.n.cat.x));
-      expect(b.x - b.r - 40 * S).toBeGreaterThanOrEqual(Math.max(R.x, 0) - 0.5);
-      expect(b.x + b.r + 40 * S).toBeLessThanOrEqual(Math.min(R.x + R.w, 1400) + 0.5);
+      const left = b.x - b.r - (b.trail < 0 ? 40 * S : 0), right = b.x + b.r + (b.trail > 0 ? 40 * S : 0); // 풀린 실은 trail 쪽으로 40
+      expect(left).toBeGreaterThanOrEqual(Math.max(R.x, 0) - 0.5);
+      expect(right).toBeLessThanOrEqual(Math.min(R.x + R.w, 1400) + 0.5);
     });
     expect(rolled).toBeGreaterThan(60 * S); // 실제로 굴렀다
   });
