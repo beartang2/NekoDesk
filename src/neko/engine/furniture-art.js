@@ -76,19 +76,28 @@ const TABLE_PARTS = (runner) => [
 // 양끝이 1.2 좁다) 사이. 뚜껑 날개 넷 — 뒤는 서 있고 좌우는 옆 테두리에서 바깥으로 벌어지고(뒤 겹), 앞은 앞으로 접혀 앞벽에 늘어진다(앞 겹).
 // 고양이가 들어가면 두 겹 사이에 그린다. 높이 18.5 칸 = 0.8, 폭 27.6 칸(벌어진 옆 날개 끝)
 const BOX_RIM = -14;
-const BOX_BACK = [
-  { t: "rrect", x: 0, y: -7, w: 21, h: 13.4, rad: 0.6, rot: 0, c: "brown" }, // 앞벽 뒤(안 보인다 — 앞벽 둥근 모서리 틈 메우기)
-  { t: "poly", pts: [[-9.8, -15.4], [-9.45, -18.5], [9.45, -18.5], [9.8, -15.4]], round: 0.4, c: "orange" },
-  { t: "poly", pts: [[-9.8, -15.4], [9.8, -15.4], [11, BOX_RIM], [-11, BOX_RIM]], round: 0.2, c: "brown.dark" },
-  { t: "poly", pts: [[-11, BOX_RIM], [-9.8, -15.4], [-12.3, -17], [-13.8, -15.8]], round: 0.4, c: "orange.light" },
-  { t: "poly", pts: [[11, BOX_RIM], [9.8, -15.4], [12.3, -17], [13.8, -15.8]], round: 0.4, c: "orange.light" },
+/**
+ * 상자 색(사용자 2026-12-15 — 상자 가구도 포인트 색에): 포인트 색(#rrggbb)이 있으면 엔진의 뿅 상자(drawBox 의 ptc)와 같은 계열 —
+ * 밝게는 흰색, 짙게는 어두운 보라 쪽으로 섞는다. 없으면 골판지 색(밝은 나무·연주황, 흰 테이프)
+ */
+export function boxTones(accent) {
+  if (!/^#[0-9a-f]{6}$/i.test(accent || "")) return { wall: "brown.light", back: "orange", inside: "brown.dark", side: "orange.light", flap: "orange.light", shade: "brown", tape: "white" };
+  const a = rgb(accent), t = (k) => `#${mix(a, k >= 0 ? WHITE : [40, 30, 50], Math.abs(k)).map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+  return { wall: t(0.42), back: t(0.2), inside: t(-0.12), side: t(0.3), flap: t(0.55), shade: t(0.26), tape: t(0.62) };
+}
+const BOX_BACK = (c) => [
+  { t: "rrect", x: 0, y: -7, w: 21, h: 13.4, rad: 0.6, rot: 0, c: c.shade }, // 앞벽 뒤(안 보인다 — 앞벽 둥근 모서리 틈 메우기)
+  { t: "poly", pts: [[-9.8, -15.4], [-9.45, -18.5], [9.45, -18.5], [9.8, -15.4]], round: 0.4, c: c.back },
+  { t: "poly", pts: [[-9.8, -15.4], [9.8, -15.4], [11, BOX_RIM], [-11, BOX_RIM]], round: 0.2, c: c.inside },
+  { t: "poly", pts: [[-11, BOX_RIM], [-9.8, -15.4], [-12.3, -17], [-13.8, -15.8]], round: 0.4, c: c.side },
+  { t: "poly", pts: [[11, BOX_RIM], [9.8, -15.4], [12.3, -17], [13.8, -15.8]], round: 0.4, c: c.side },
 ];
-/** tape = 테이프 색(포인트 색 계열, 없으면 흰색) — 바닥 이음매에서 앞벽으로 올라온 끝 */
-const BOX_FRONT = (tape) => [
-  { t: "rrect", x: 0, y: -7, w: 22, h: 14, rad: 0.9, rot: 0, c: "brown.light" },
-  { t: "rrect", x: 0, y: -2.6, w: 3, h: 5.2, rad: 0.5, rot: 0, c: tape },
-  { t: "rrect", x: 0, y: -10.5, w: 21.4, h: 0.9, rad: 0.3, rot: 0, c: "brown" }, // 앞 날개 밑 그림자
-  { t: "poly", pts: [[-11, BOX_RIM], [11, BOX_RIM], [11.4, -10.7], [-11.4, -10.7]], round: 0.5, c: "orange.light" }, // 앞 날개: 앞으로 접혀 늘어졌다
+/** 테이프: 바닥 이음매에서 앞벽으로 올라온 끝 */
+const BOX_FRONT = (c) => [
+  { t: "rrect", x: 0, y: -7, w: 22, h: 14, rad: 0.9, rot: 0, c: c.wall },
+  { t: "rrect", x: 0, y: -2.6, w: 3, h: 5.2, rad: 0.5, rot: 0, c: c.tape },
+  { t: "rrect", x: 0, y: -10.5, w: 21.4, h: 0.9, rad: 0.3, rot: 0, c: c.shade }, // 앞 날개 밑 그림자
+  { t: "poly", pts: [[-11, BOX_RIM], [11, BOX_RIM], [11.4, -10.7], [-11.4, -10.7]], round: 0.5, c: c.flap }, // 앞 날개: 앞으로 접혀 늘어졌다
 ];
 
 /**
@@ -218,12 +227,12 @@ export function accentTone(hex, sMax, l) {
   return `#${[R, G, B].map((v) => Math.round((v + m) * 255).toString(16).padStart(2, "0")).join("")}`;
 }
 /** 가구마다 포인트 색 계열(밝기·채도 상한): 소파 천은 넓어 차분하게, 방석·발바닥·테이프는 조금 더 또렷하게 */
-const TONE = { sofa: [0.45, 0.64], cushion: [0.6, 0.66], paw: [0.62, 0.6], tape: [0.6, 0.62], runner: [0.5, 0.7] };
+const TONE = { sofa: [0.45, 0.64], cushion: [0.6, 0.66], paw: [0.62, 0.6], runner: [0.5, 0.7] };
 const toneOf = (accent, k, dflt) => accentTone(accent, TONE[k][0], TONE[k][1]) || dflt;
 
 /**
  * 가구 하나를 (x, bottom) 에 그린다. S = 무대 배율.
- * o: on(조명 켜짐) · accent(포인트 색 #rrggbb — 캣타워 방석·캣휠 발바닥·소파 천·상자 테이프가 그 계열) · spin(캣휠 각, 라디안) ·
+ * o: on(조명 켜짐) · accent(포인트 색 #rrggbb — 캣타워 방석·캣휠 발바닥·소파 천·상자가 그 계열) · spin(캣휠 각, 라디안) ·
  *    layer("back"·"front"·"all" — 상자·캣휠은 두 겹(고양이가 안에 들면 그 사이에), 나머지는 back 이 전부·front 는 없음) ·
  *    slotW(칸 폭, 칸 맞춤) · shadow(바닥 그림자 색) · t(자유 가구의 움직임 시각 — gift-shape motionNow, 없으면 멈춘 그림)
  */
@@ -244,8 +253,9 @@ export function drawFurniture(g, kind, x, bottom, S, o = {}) {
     return;
   }
   if (kind === "box") {
-    if (back) drawShape(g, { v: 1, parts: BOX_BACK }, x, bottom, u, edge);
-    if (front) drawShape(g, { v: 1, parts: BOX_FRONT(toneOf(o.accent, "tape", "white")) }, x, bottom, u, edge);
+    const c = boxTones(o.accent);
+    if (back) drawShape(g, { v: 1, parts: BOX_BACK(c) }, x, bottom, u, edge);
+    if (front) drawShape(g, { v: 1, parts: BOX_FRONT(c) }, x, bottom, u, edge);
     return;
   }
   if (kind === "wheel") {

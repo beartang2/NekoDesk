@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { FURNITURE_ART, accentTone, drawFurniture, furnitureBox, furnitureDirty, furnitureSurfaces, type FurnitureKind } from "./furniture-art.js";
+import { FURNITURE_ART, accentTone, boxTones, drawFurniture, furnitureBox, furnitureDirty, furnitureSurfaces, type FurnitureKind } from "./furniture-art.js";
 import { glowAt, validateShape } from "./gift-shape.js";
 
 const kinds = Object.keys(FURNITURE_ART) as FurnitureKind[];
@@ -55,6 +55,12 @@ describe("포인트 색 계열(사용자: 강조 색과 같은 계열로 자연�
       expect(t.l).toBeCloseTo(0.64, 1);
     }
     expect(accentTone("", 0.5, 0.6)).toBe("");
+    // 상자는 전체가 포인트 색 계열(엔진의 뿅 상자와 같은 섞기): 색마다 달라지고 색상은 포인트 색 그대로. 포인트 색을 모르면 골판지 색
+    const pink = boxTones("#e8618c"), blue = boxTones("#3f8fe0");
+    for (const k of Object.keys(pink) as (keyof typeof pink)[]) { expect(pink[k]).toMatch(/^#[0-9a-f]{6}$/); expect(pink[k]).not.toBe(blue[k]); }
+    expect(pink.wall).toBe("#f2a3bc"); // 앞벽 = 포인트 색을 흰색 쪽으로 0.42
+    expect(Math.abs(hsl(blue.flap).h - hsl("#3f8fe0").h)).toBeLessThan(4);
+    expect(boxTones(undefined)).toMatchObject({ wall: "brown.light", tape: "white" });
     expect(accentTone("#808080", 0.5, 0.6)).toBe("#999999"); // 회색은 회색
   });
 });
