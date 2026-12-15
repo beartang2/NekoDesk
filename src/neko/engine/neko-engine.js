@@ -41,6 +41,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   const WORLD = !!options.world;
   const STILL = !!options.still; // 정지 그림을 찍는 엔진: 떠다니는 음표를 안 띄운다(잘라 낼 때 그림에 섞인다)
   const WHISKERS = options.whiskers !== false; // 실루엣을 뜨는 엔진(머릿속 그림)은 수염을 뺀다 — 가는 선이 모양에 점점이 낀다
+  const FLY = options.fly !== false; // false(폰): 탈것을 안 편다 — 높은 데서 놓으면 그냥 떨어지고 던져도 날기 전 던지기 그대로
   const DESKTOP = WORLD || options.transparent !== false;
   // 크기: "height" 면 무대 높이로(앱 패널), "stage" 면 시안 공식(폭·높이 중 작은 쪽)
   const SCALE_MODE = options.scaleMode || "height";
@@ -6065,8 +6066,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
 
   /** 날기 시작(why: down|up|back, goal: { x, top }) — 탈것을 고르고 편다 */
   function flyStart(why, goal = null) {
-    const c = cat, key = pickRide(why, lastRide, Math.random, RIDES);
+    const c = cat;
     c.flyArm = null;
+    if (!FLY) return false;
+    const key = pickRide(why, lastRide, Math.random, RIDES);
     if (!key || !RIDE_SPECS[key]) return false;
     lastRide = key;
     c.fly = { key, why, t: 0, phase: "open", goal, ax: 0, rig: {} };

@@ -42,10 +42,10 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-function yard() {
+function yard(o: { fly?: boolean } = {}) {
   Object.assign(window, { innerWidth: 1400, innerHeight: 900 });
   const cv = document.createElement("canvas");
-  const n = createNeko(cv, { transparent: true, world: true, scale: 1 }) as Engine;
+  const n = createNeko(cv, { transparent: true, world: true, scale: 1, ...o }) as Engine;
   n.setGround(900); n.setWander(false); n.setChase(false); n.step(240);
   const point = (type: string, x: number, y: number) =>
     cv.dispatchEvent(Object.assign(new MouseEvent(type, { clientX: x, clientY: y }), { pointerId: 1, pointerType: "mouse" }));
@@ -141,6 +141,24 @@ describe("날기(엔진)", { timeout: 60_000 }, () => {
     const z = yard();
     z.lift(z.c.x, z.n.floorY - (FLY_OPEN_H + 20) * z.n.S); // 발 아래까지 기준보다 낮다
     expect(untilDown(z, 120 * 4)).toEqual([]);
+  });
+
+  test("날기를 끈 엔진(폰): 높이서 놓으면 그냥 떨어지고, 세게 던져도 날지 않는다 — fly 이벤트도 없다", () => {
+    const y = yard({ fly: false }), flown: unknown[] = [];
+    y.n.on("fly", (f) => flown.push(f));
+    y.lift(y.c.x, 220);
+    expect(untilDown(y)).toEqual([]);
+    expect(y.c.mode).not.toBe("fall"); // 다 떨어졌다
+
+    const c = y.c, h = [c.head.x, c.head.y];
+    y.run(240);
+    y.point("pointerdown", h[0], h[1]); now += 200; y.point("pointermove", h[0], h[1] - 6);
+    y.run(60, () => y.point("pointermove", h[0], h[1] - 80));
+    y.run(6, (i) => y.point("pointermove", h[0] + 90 * (i + 1), h[1] - 80 - 40 * (i + 1))); // 휙
+    y.point("pointerup", h[0] + 540, h[1] - 320);
+    expect(untilDown(y, 120 * 10)).toEqual([]);
+    expect(flown).toEqual([]);
+    expect(y.n.leftovers).toBe(0);
   });
 
   test("높이서 두 번 놓으면 다른 탈것이 나온다", () => {

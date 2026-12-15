@@ -7,7 +7,7 @@ const h = vi.hoisted(() => {
   return { kv, settings: new Map<string, string>(), notes: [] as { at: string; kind: string; text: string }[] };
 });
 vi.mock("../api/tauri", () => ({
-  settingsApi: { get: async (k: string) => h.settings.get(k) ?? null, set: async () => {} },
+  settingsApi: { get: async (k: string) => h.settings.get(k) ?? null, set: async (k: string, v: string) => void h.settings.set(k, v) },
   syncApi: { status: async () => ({}) },
   giftsApi: {},
 }));
@@ -15,8 +15,12 @@ vi.mock("../agent/neko-mind", () => ({ loadMind: async () => ({ v: 1, notes: h.n
 
 const T = Date.parse("2026-11-23T05:00:00Z"); // 14:00 KST
 const min = (n: number) => T + n * 60_000;
-/** 지금 상태(모듈 안)를 테스트마다 새로 */
-const fresh = async () => { vi.resetModules(); return { ...(await import("./selfState")), ...(await import("./nekoStore")) }; };
+/** 지금 상태(모듈 안)를 테스트마다 새로. phone 이면 폰 빌드(IS_PHONE) */
+const fresh = async (phone = false) => {
+  vi.resetModules();
+  vi.doMock("../lib/platform", async (orig) => ({ ...(await orig<typeof import("../lib/platform")>()), IS_PHONE: phone }));
+  return { ...(await import("./selfState")), ...(await import("./nekoStore")) };
+};
 
 // 시각 글자는 앱 시간대(날씨 위치, lib/time)로 찍는다 — 테스트는 그 시간대를 서울로 박아 어느 기계(CI 는 UTC)에서나 같게
 beforeEach(() => { h.kv.clear(); h.kv.set("nekodesk_weather_tz", "Asia/Seoul"); h.settings.clear(); h.notes = []; });
@@ -63,6 +67,27 @@ describe("최근 행동 기록", () => {
     ].join("\n"));
     noteLabel("걷는 중", min(7));
     expect(lastDoing(min(7) + 3000)).toBe("창밖 새 구경"); // 날기는 '하던 일'이 아니다
+  });
+
+  it("맥에서 난 날기 줄은 맞추는 설정(neko_flights)을 거쳐 폰의 최근 한 일에 '맥에서'로 — 6시간 넘은 것은 빠진다", async () => {
+    const mac = await fresh();
+    mac.noteFly("chute", "down", min(-400)); // 6시간 40분 전
+    mac.noteFly("balloons", "back", min(1));
+    mac.noteFly("wings", "back", min(1) + 20_000);
+    const shared = JSON.parse(h.settings.get("neko_flights")!);
+    expect(shared.lines.map((l: { label: string }) => l.label)).toEqual(["날기: 세게 던져졌다가 날아 돌아옴(풍선·날개) 2번"]); // 6시간 넘은 줄은 안 싣는다
+    expect(await mac.recentDoings(min(2))).not.toContain("맥에서"); // 맥은 제 기록 그대로
+
+    h.kv.delete("neko_self_log"); // 다른 기기(폰): 제 기록은 없다
+    h.settings.set("neko_flights", JSON.stringify({ lines: [{ at: min(-400), label: "날기: 높은 데서 떨어지다 펴고 내려옴(낙하산)" }, ...shared.lines, { at: min(1), label: "날기 아닌 줄" }, { label: "날기: 시각 없음" }] }));
+    const phone = await fresh(true);
+    expect(await phone.recentDoings(min(2))).toBe("- 14:01 맥에서 날기: 세게 던져졌다가 날아 돌아옴(풍선·날개) 2번");
+  });
+
+  it("폰 neko.self: 날기는 맥에서만 저절로 — 폰에서는 안 난다", async () => {
+    const { selfStateText } = await fresh(true);
+    const line = (await selfStateText(min(1))).split("\n").find((l) => l.startsWith("저절로 하는 것:"));
+    expect(line).toBe("저절로 하는 것: 날기 — 맥에서는 높은 데서 떨어질 때, 세게 던져졌을 때, 마당에서 못 닿는 높은 창 위로 갈 때 탈것(낙하산·날개·제트팩·풍선·마법) 하나를 펴고 난다. 폰에서는 안 난다. neko.act 로는 못 한다");
   });
 
   it("neko.self: 저절로 하는 것(날기)은 사실만 한 줄 — 언제·탈것. neko.act 의 할 수 있는 행동엔 없다", async () => {

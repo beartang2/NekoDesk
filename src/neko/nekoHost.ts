@@ -58,7 +58,8 @@ export function nekoWallCanvas(): HTMLCanvasElement {
 /** 캔버스가 문서에 붙은 뒤(크기가 생긴 뒤) 처음 부를 때 엔진을 만든다. */
 export function ensureNeko(): NekoController {
   if (!ctrl) {
-    ctrl = createNeko(nekoCanvas(), { appearance: useNekoStore.getState().appearance, ...nekoFps(IS_PHONE) });
+    // 폰은 날지 않는다(사용자 2026-12-15 — 날 만한 공간이 안 나오고 무겁기만 하다. 맥에서 난 기억만 본다 — neko/selfState)
+    ctrl = createNeko(nekoCanvas(), { appearance: useNekoStore.getState().appearance, ...nekoFps(IS_PHONE), fly: !IS_PHONE });
     ctrl.setWallCanvas(nekoWallCanvas());
     ctrl.setToys(true); // 낚싯대 바구니(같이 놀기)
     // 폰: 방에 있는 네코가 닫힌 대화 목록 장 속이면 그리지 않고 시간만 흘린다(roomHidden)

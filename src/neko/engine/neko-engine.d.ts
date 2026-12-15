@@ -187,6 +187,8 @@ export interface NekoOptions {
   still?: boolean;
   /** 기본 true. false 면 수염을 안 그린다(실루엣을 뜰 때 — NekoPortrait nekoShape) */
   whiskers?: boolean;
+  /** 기본 true. false 면 날지 않는다(폰 — 높은 데서 놓아도·세게 던져도 탈것 없이 날기 전 그대로) */
+  fly?: boolean;
   appearance?: Partial<NekoAppearance>;
 }
 

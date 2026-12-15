@@ -10,6 +10,7 @@ import { todayLine } from "./specialDays";
 import { bigState } from "./presence";
 import { lookText } from "./summarize";
 import { FLY_WHY, RIDE_LABEL } from "./actLabels";
+import { IS_PHONE } from "../lib/platform";
 
 /**
  * 네코가 제 상태를 안다(0.1.28, 사용자: 지금 제 모습·색을 확인할 수 있게, 하는 일을 스스로 알게).
@@ -85,6 +86,27 @@ export function noteFly(ride: string, why: string, now = Date.now()): void {
     list.push({ at: now, end: now, label: flyLine(f), fly: f });
   }
   write(list.slice(-MAX));
+  // 맥에서 난 기억을 폰과 나눈다(폰은 날지 않는다 — 사용자 2026-12-15): 6시간 안 날기 줄 몇 개만 맞추는 설정에
+  const lines: SharedFlight[] = list.filter((e) => e.fly).slice(-SHARED_MAX).map((e) => ({ at: e.at, label: e.label }));
+  void settingsApi.set(FLIGHTS_KEY, JSON.stringify({ lines })).catch(() => {});
+}
+
+/** 맞추는 설정(동기화): 맥에서 난 최근 날기 줄 { lines: [{ at, label }] } — 폰의 최근 한 일에 '맥에서 …'로 붙는다 */
+export const FLIGHTS_KEY = "neko_flights";
+const SHARED_MAX = 8;
+interface SharedFlight { at: number; label: string }
+
+/** 폰: 맥에서 난 날기 줄(since 뒤 것만). 이상한 값은 버린다 */
+async function macFlights(since: number, now: number): Promise<SharedFlight[]> {
+  try {
+    const v = JSON.parse((await settingsApi.get(FLIGHTS_KEY).catch(() => null)) ?? "null") as { lines?: unknown } | null;
+    return (Array.isArray(v?.lines) ? v.lines : [])
+      .filter((x): x is SharedFlight => typeof x?.label === "string" && x.label.startsWith("날기: ") && Number.isFinite(x?.at))
+      .filter((x) => x.at > since && x.at <= now)
+      .map((x) => ({ at: x.at, label: x.label.slice(0, 80) }));
+  } catch {
+    return [];
+  }
 }
 
 /** 방금까지 하던 일(MIN_MS 넘게 이어진 것만 — 한순간의 일·몇 초짜리 걷기·날기는 아니다). 없으면 "" */
@@ -117,6 +139,7 @@ export async function recentDoings(now = Date.now()): Promise<string> {
   const since = now - SELF_LOG_MS;
   const rows: { at: number; line: string }[] = read().filter((e) => e.end > since)
     .map((e) => ({ at: e.at, line: e.end === e.at || e.fly ? `- ${hm(e.at)} ${e.label}` : `- ${hm(e.at)}–${hm(e.end)} ${e.label}` })); // 날기는 처음 시각만(횟수가 줄에 있다)
+  if (IS_PHONE) for (const f of await macFlights(since, now)) rows.push({ at: f.at, line: `- ${hm(f.at)} 맥에서 ${f.label}` });
   const w = await lastWalk();
   if (w && walkStart(w) > since && walkStart(w) <= now) {
     rows.push({ at: walkStart(w), line: `- ${hm(walkStart(w))}–${walkEnd(w) > now ? "" : hm(walkEnd(w))} 산책${w.done ? "" : "(아직 다녀오는 중)"}` });
@@ -150,7 +173,7 @@ export async function selfStateText(now = Date.now()): Promise<string> {
     part(() => `내 속마음:\n${heartLines(heart, { secrets: "told", max: 12 }) || "- 아직 굳은 것 없음"}`, "내 속마음: 알 수 없음"),
     untold !== "0" ? `아직 말하지 않은 비밀: ${untold}개(내용은 지금 떠오르지 않는다)` : "",
     // 저절로 하는 것(엔진이 정한다 — neko.act 에 없다): 날기. 사실만
-    `저절로 하는 것: 날기 — ${Object.values(FLY_WHY).map((x) => x.when).join(", ")} 탈것(${Object.values(RIDE_LABEL).join("·")}) 하나를 펴고 난다. neko.act 로는 못 한다`,
+    `저절로 하는 것: 날기 — ${IS_PHONE ? "맥에서는 " : ""}${Object.values(FLY_WHY).map((x) => x.when).join(", ")} 탈것(${Object.values(RIDE_LABEL).join("·")}) 하나를 펴고 난다.${IS_PHONE ? " 폰에서는 안 난다." : ""} neko.act 로는 못 한다`,
     // 직접 고를 수 있는 행동(neko.act) — 이 자리에서 지금 되는 것만. 도구 표와 고리가 생기지 않게 쓸 때 불러온다
     part(async () => `지금 할 수 있는 행동(neko.act): ${(await import("./nekoAct")).actOptionsText()}`, "지금 할 수 있는 행동(neko.act): 알 수 없음"),
   ])).filter(Boolean).join("\n");

@@ -165,6 +165,7 @@ fn device_b_gets_what_device_a_wrote_without_echo() {
     settings::set(&a, "neko_name", "나비").unwrap();
     settings::set(&a, "neko_stage", "맥 화면에 묶인 값").unwrap();
     settings::set(&a, "neko_place", r#"{"place":"screen","back":"sidebar","at":1,"device":"A"}"#).unwrap();
+    settings::set(&a, "neko_flights", r#"{"lines":[{"at":1,"label":"날기: 높은 데서 떨어지다 펴고 내려옴(낙하산)"}]}"#).unwrap();
     for i in 0..25 {
         conversations::save(&a, "s1", "user", &format!("m{i}"), None, None).unwrap();
     }
@@ -189,6 +190,7 @@ fn device_b_gets_what_device_a_wrote_without_echo() {
     assert_eq!(settings::get(&b, "neko_name").unwrap().as_deref(), Some("나비"));
     assert_eq!(settings::get(&b, "neko_stage").unwrap(), None);
     assert_eq!(settings::get(&b, "neko_place").unwrap().as_deref(), Some(r#"{"place":"screen","back":"sidebar","at":1,"device":"A"}"#), "자리는 맞춘다");
+    assert_eq!(settings::get(&b, "neko_flights").unwrap().as_deref(), Some(r#"{"lines":[{"at":1,"label":"날기: 높은 데서 떨어지다 펴고 내려옴(낙하산)"}]}"#), "맥에서 난 기억은 맞춘다");
     assert_eq!(dirty(&b), 0, "받은 것을 다시 올리지 않는다");
 
     // 같은 걸 또 받아도 그대로
