@@ -151,7 +151,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     dark: { "stage-hi": "#7a7483", "stage-lo": "#2a2731", floor: "#221f28", accent: "#a78bfa", fg: "#ece9f3", rig: "#72c6ef", shadow: "rgba(0, 0, 0, 0.32)" },
   };
   let themeDark = options.dark !== false;
-  function readTheme() { Object.assign(theme, THEMES[themeDark ? "dark" : "light"]); }
+  let accentCol = null; // 앱 포인트 색(설정 › 포인트 색상 — setTheme accent). 있으면 테마 강조색을 덮어 소품·반짝이·음표가 따른다
+  function readTheme() { Object.assign(theme, THEMES[themeDark ? "dark" : "light"]); if (accentCol) theme.accent = accentCol; }
+  /** 포인트 색 계열: k > 0 은 흰색 쪽(옅게), k < 0 은 먹색 쪽(짙게). 소품의 색 있는 부분이 쓴다 */
+  const ptc = (k = 0) => { const c = mixc(hex2rgb(theme.accent), k >= 0 ? [255, 255, 255] : [40, 30, 50], Math.abs(k)); return `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`; };
 
   /* ---------- 리그 정의 ---------- */
   // 다리: hip = 몸통 로컬 관절 위치, ph = 보행 위상 (뒷발 → 같은 쪽 앞발 → 반대 뒷발 → 반대 앞발)
@@ -2307,6 +2310,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     // 옷이 덮은 곳의 털 다발은 위에서 경로에 넣지 않았다(wornFur)
     const garments = wt ? [wt.bottom, wt.top].filter(Boolean) : [];
     if (garments.length) { const torso = new Path2D(); addBody(torso, 1.6 * S); clipped(torso, (g) => { for (const t of garments) drawTex(g, t, bm); }); }
+    if (c.fly && c.fly.rig.straps) clipped(body, () => drawStraps(c.fly)); // 날기: 꾸러미·제트팩 멜빵 — 몸·옷 위, 가까운 다리 밑
     if (!legsUnder) clipped(nearLegs, (g) => { paintLegs(g, false); paintSleeves(g, false); });
     if (c.tailFront) paintTail(); // 앉아서 앞으로 감은 꼬리
     // 몸 밖으로 늘어지는 자락(자켓 밑단·망토 자락·치마): 오려 내지 않고 다리 위에. 엎드리면 바닥 밑으로 내려가지 않게 바닥에서 자른다
@@ -3093,7 +3097,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     ctx.strokeStyle = wood; ctx.lineWidth = 3 * S;    // 앞다리 둘
     ctx.beginPath(); ctx.moveTo(r.cx - 4 * S, r.y0 - 8 * S); ctx.lineTo(r.cx - r.w * 0.47, floorY);
     ctx.moveTo(r.cx + 4 * S, r.y0 - 8 * S); ctx.lineTo(r.cx + r.w * 0.47, floorY); ctx.stroke();
-    ctx.fillStyle = "#e6d8bf"; roundRect(ctx, r.x0 - 2 * S, r.y0 - 2 * S, r.w + 4 * S, r.h + 4 * S, 2.5 * S); ctx.fill();
+    ctx.fillStyle = ptc(0.72); roundRect(ctx, r.x0 - 2 * S, r.y0 - 2 * S, r.w + 4 * S, r.h + 4 * S, 2.5 * S); ctx.fill(); // 캔버스 테: 옅은 포인트 색
     ctx.fillStyle = "#fffdf7"; roundRect(ctx, r.x0, r.y0, r.w, r.h, 1.5 * S); ctx.fill();
     ctx.drawImage(paint, r.x0 + 0.08 * r.w, r.y0 + 0.08 * r.h, 0.84 * r.w, 0.84 * r.h);
     ctx.fillStyle = wood; roundRect(ctx, r.x0 - 4 * S, r.y0 + r.h, r.w + 8 * S, 3.2 * S, 1.5 * S); ctx.fill(); // 받침
@@ -3106,7 +3110,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d;
     const a = smooth(A.t / 0.5), col = A.plan[Math.min(A.si, A.plan.length - 1)].color;
     ctx.save(); ctx.globalAlpha = a; ctx.lineCap = "round";
-    ctx.strokeStyle = "#b9874f"; ctx.lineWidth = 2.2 * S; // 자루
+    ctx.strokeStyle = ptc(0); ctx.lineWidth = 2.2 * S; // 자루: 포인트 색
     ctx.beginPath(); ctx.moveTo(paw[0] - dx * 4 * S, paw[1] - dy * 4 * S); ctx.lineTo(tip[0] - dx * 6 * S, tip[1] - dy * 6 * S); ctx.stroke();
     ctx.strokeStyle = "#b8b4bd"; ctx.lineWidth = 2.6 * S; // 쇠붙이
     ctx.beginPath(); ctx.moveTo(tip[0] - dx * 7.5 * S, tip[1] - dy * 7.5 * S); ctx.lineTo(tip[0] - dx * 5.5 * S, tip[1] - dy * 5.5 * S); ctx.stroke();
@@ -3128,10 +3132,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
    * 색은 털 색에서 고른 파스텔, 가까운 쪽 컵 바깥엔 작은 무늬 하나, 박자마다 컵이 살짝 통통.
    */
   /** 헤드폰 색: 털 색상을 분홍(340°) 쪽으로 40° 돌린 파스텔. 무채색 털(까망·회색·하양)이나 이미 분홍 언저리면 정해 둔 파스텔 중 하나 */
-  function phoneColors() {
-    const [h, sat] = hueSat(cat.coat.body), toward = ((340 - h + 540) % 360) - 180; // 340° 까지 가까운 쪽 각도
-    const hue = sat < 0.15 || Math.abs(toward) < 40 ? [340, 160, 45, 265][Math.floor(Math.random() * 4)] : h + Math.sign(toward) * 40;
-    const at = (sat, l) => `hsl(${Math.round(hue)}, ${sat}%, ${l}%)`;
+  function phoneColors() { // 포인트 색의 색상(hue)에 헤드폰의 옅은 밝기 그대로. 회색 포인트면 채도도 거의 없이
+    const [hue, sat] = hueSat(theme.accent), ks = sat < 0.15 ? 0.2 : 1;
+    const at = (sv, l) => `hsl(${Math.round(hue)}, ${Math.round(sv * ks)}%, ${l}%)`;
     return { light: at(70, 93), col: at(62, 84), deep: at(46, 72), motif: Math.random() < 0.5 ? "paw" : "star" };
   }
   /**
@@ -3219,10 +3222,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const px = x + (k - (n - 1) / 2) * 6 * S, py = top - 1.5 * S - row * 4 * S;
       ctx.beginPath(); ctx.ellipse(px, py, 3.4 * S, 2.4 * S, (i % 2 ? 0.3 : -0.3), 0, TAU); ctx.fill();
     }
-    ctx.fillStyle = "#8fb8e6"; // 그릇
+    ctx.fillStyle = ptc(0.35); // 그릇: 포인트 색
     ctx.beginPath(); ctx.moveTo(x - 17 * S, top); ctx.lineTo(x + 17 * S, top); ctx.quadraticCurveTo(x + 15 * S, floorY, x + 11 * S, floorY);
     ctx.lineTo(x - 11 * S, floorY); ctx.quadraticCurveTo(x - 15 * S, floorY, x - 17 * S, top); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = "#b9d4f2"; ctx.beginPath(); ctx.ellipse(x, top, 17 * S, 2.6 * S, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = ptc(0.62); ctx.beginPath(); ctx.ellipse(x, top, 17 * S, 2.6 * S, 0, 0, TAU); ctx.fill();
     ctx.fillStyle = "#ffffff"; ctx.globalAlpha = alpha * 0.8; // 생선 무늬 하나
     ctx.beginPath(); ctx.ellipse(x - 1 * S, floorY - 4.5 * S, 3.6 * S, 1.8 * S, 0, 0, TAU); ctx.moveTo(x + 2.5 * S, floorY - 4.5 * S);
     ctx.lineTo(x + 5 * S, floorY - 6.3 * S); ctx.lineTo(x + 5 * S, floorY - 2.7 * S); ctx.closePath(); ctx.fill();
@@ -3648,15 +3651,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   const newLine = () => ({ w: 0, max: rand(0.35, 0.85), c: Math.floor(Math.random() * 4), ind: Math.floor(Math.random() * 3) });
   function drawLaptop(lap) {
     const f = lap.face, x = lap.x, s = S * PROP, sx = x + f * 9 * s, sw = 32 * s, sh = 23 * s, sb = floorY - 4 * s;
-    ctx.fillStyle = "#4b4656"; roundRect(ctx, sx - sw / 2, sb - sh, sw, sh, 2.5 * s); ctx.fill();               // 화면 테두리
+    ctx.fillStyle = ptc(-0.5); roundRect(ctx, sx - sw / 2, sb - sh, sw, sh, 2.5 * s); ctx.fill();               // 화면 테두리: 짙은 포인트 색
     ctx.fillStyle = "#1f2633"; roundRect(ctx, sx - sw / 2 + 2 * s, sb - sh + 2 * s, sw - 4 * s, sh - 5 * s, 1.5 * s); ctx.fill();
     const cols = ["#7fd1a8", "#f7c76b", "#8ab4ff", "#f49ac1"], lx = (ln) => sx - sw / 2 + (4 + ln.ind * 3) * s, ly = (i) => sb - sh + (4.2 + i * 2.8) * s;
     lap.lines.forEach((ln, i) => { if (ln.w > 0) { ctx.fillStyle = cols[ln.c]; roundRect(ctx, lx(ln), ly(i), ln.w * (sw - 12 * s), 1.5 * s, 0.7 * s); ctx.fill(); } });
     const li = lap.lines.length - 1, last = lap.lines[li]; // 깜빡이는 커서
     if (Math.floor(time * 2.4) % 2 === 0) { ctx.fillStyle = "#e8e6ef"; ctx.fillRect(lx(last) + last.w * (sw - 12 * s) + 0.8 * s, ly(li) - 0.3 * s, 1.2 * s, 2.1 * s); }
     const kx = Math.min(x - f * 22 * s, x + f * 12 * s); // 키보드: 바닥에 납작하게, 고양이 쪽으로
-    ctx.fillStyle = "#c9c4d2"; roundRect(ctx, kx, floorY - 4.5 * s, 34 * s, 4.5 * s, 1.5 * s); ctx.fill();
-    ctx.fillStyle = "#e6e2ec"; for (let i = 0; i < 6; i++) ctx.fillRect(kx + (3 + i * 5) * s, floorY - 4 * s, 3.4 * s, 1.4 * s);
+    ctx.fillStyle = ptc(0.55); roundRect(ctx, kx, floorY - 4.5 * s, 34 * s, 4.5 * s, 1.5 * s); ctx.fill(); // 키보드: 옅은 포인트 색
+    ctx.fillStyle = ptc(0.85); for (let i = 0; i < 6; i++) ctx.fillRect(kx + (3 + i * 5) * s, floorY - 4 * s, 3.4 * s, 1.4 * s);
   }
   defineActivity("typing", { // 두 앞발로 번갈아 톡톡(누를 때 내려가고 떼면 올라온다), 화면엔 코드가 한 줄씩
     name: "노트북 타이핑", label: "타이핑하는 중", room: 80,
@@ -3757,7 +3760,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     ctx.fillStyle = "#c3905f"; ctx.fillRect(cal.x - 1.2 * s, top + h - 2 * s, 2.4 * s, floorY - top - h + 2 * s); // 받침
     roundRect(ctx, cal.x - 9 * s, floorY - 2.2 * s, 18 * s, 2.2 * s, 1 * s); ctx.fill();
     ctx.fillStyle = "#fbfaf6"; roundRect(ctx, x0, top, w, h, 2 * s); ctx.fill();
-    ctx.fillStyle = "#ef8f9f"; roundRect(ctx, x0, top, w, 7 * s, 2 * s); ctx.fill(); ctx.fillRect(x0, top + 4 * s, w, 3 * s);
+    ctx.fillStyle = ptc(0.25); roundRect(ctx, x0, top, w, 7 * s, 2 * s); ctx.fill(); ctx.fillRect(x0, top + 4 * s, w, 3 * s); // 머리: 포인트 색
     ctx.fillStyle = "#eeeaf1";
     for (let col = 1; col < 5; col++) ctx.fillRect(x0 + (col * w) / 5 - 0.3 * s, top + 8 * s, 0.6 * s, h - 9 * s);
     for (let r = 1; r < 4; r++) ctx.fillRect(x0 + 1 * s, top + (8 + r * 6) * s - 0.3 * s, w - 2 * s, 0.6 * s);
@@ -3782,7 +3785,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       cal.plan.forEach(([col, row], k) => {
         if (A.t >= 0.7 + k * 1.6 + 0.47 && cal.done <= k) {
           cal.done = k + 1; cal.marks.push({ col, row, t0: time });
-          const p = cellCenter(cal, col, row); say("꾹", p[0], p[1] - 12 * S); burst(p[0], p[1], 5, "#f2a7b8");
+          const p = cellCenter(cal, col, row); say("꾹", p[0], p[1] - 12 * S); burst(p[0], p[1], 5, ptc(0.4));
         }
       });
       if (A.t > 0.7 + 1.6 * (cal.plan.length - 1) + 2.0) endAct();
@@ -3854,7 +3857,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function drawBlanket(bl) {
     const s = S, w = 64 * s, x0 = bl.x - w / 2, th = 7 * s;
     const top = (x) => { let d = 0; bl.px.forEach((px, k) => { d += bl.dents[k] * 2.2 * s * Math.exp(-((x - px) ** 2) / (2 * (5 * s) ** 2)); }); return floorY - th + d; }; // 앞발에 눌려 패인다
-    ctx.fillStyle = "#f3c6d3";
+    ctx.fillStyle = ptc(0.7); // 담요: 옅은 포인트 색
     ctx.beginPath(); ctx.moveTo(x0, floorY);
     for (let i = 0; i <= 24; i++) { const x = x0 + (w * i) / 24, edge = Math.min(i, 24 - i); ctx.lineTo(x, top(x) + (edge < 2 ? (2 - edge) * 1.8 * s : 0)); }
     ctx.lineTo(x0 + w, floorY); ctx.closePath(); ctx.fill();
@@ -3947,8 +3950,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   defineActivity("yarn", {
     name: "털실 공놀이", label: "털실 공 노는 중", roam: true, keepOnGrab: true,
     start(A, kit) {
-      const [lo, hi] = yarnBounds(), cols = ["#f28fb0", "#8ec5ec", "#f5c542"];
-      const ball = (A.ball = { x: clamp(ahead(78), lo, hi), vx: 0, rot: 0, r: 9 * S, col: cols[Math.floor(Math.random() * 3)], trail: -cat.face });
+      const [lo, hi] = yarnBounds();
+      const ball = (A.ball = { x: clamp(ahead(78), lo, hi), vx: 0, rot: 0, r: 9 * S, col: ptc(0.2), trail: -cat.face }); // 털실: 포인트 색
       A.cool = 0.6; A.swipe = -1;
       kit.back(() => [ball.x, floorY], () => drawYarn(ball));
       burst(ball.x, floorY - 9 * S, 7, ball.col);
@@ -4395,18 +4398,18 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /* ----- 상자에 쏙 ----- */
   function drawBox(bx, part) {
     const s = S, x0 = bx.x - bx.w / 2, x1 = bx.x + bx.w / 2, top = floorY - bx.h;
-    if (part === "back") { // 상자 안쪽 뒷벽과 뒤 날개
-      ctx.fillStyle = "#b9864d";
+    if (part === "back") { // 상자 안쪽 뒷벽과 뒤 날개(상자는 포인트 색 계열 — 안쪽은 짙게, 앞면은 옅게)
+      ctx.fillStyle = ptc(-0.12);
       ctx.beginPath(); ctx.moveTo(x0 + 5 * s, top - 6 * s); ctx.lineTo(x1 - 5 * s, top - 6 * s); ctx.lineTo(x1, top); ctx.lineTo(x0, top); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = "#c99a5e";
+      ctx.fillStyle = ptc(0.18);
       ctx.beginPath(); ctx.moveTo(x0 + 5 * s, top - 6 * s); ctx.lineTo(x0 + 14 * s, top - 18 * s); ctx.lineTo(bx.x - 4 * s, top - 15 * s); ctx.lineTo(bx.x - 2 * s, top - 6 * s); ctx.closePath(); ctx.fill();
       return;
     }
     const hh = bx.h + 6 * s; // 앞면 아래쪽은 바닥 쪽으로 조금 더 내려 그린다(배 밑 털이 상자 밑으로 비치지 않게, 바닥에 놓인 느낌)
-    ctx.fillStyle = "#d9a86c"; roundRect(ctx, x0, top, bx.w, hh, 2 * s); ctx.fill(); // 앞면
-    ctx.fillStyle = "#e7bf87"; ctx.fillRect(x0 + 1 * s, top, bx.w - 2 * s, 3 * s);
+    ctx.fillStyle = ptc(0.42); roundRect(ctx, x0, top, bx.w, hh, 2 * s); ctx.fill(); // 앞면
+    ctx.fillStyle = ptc(0.6); ctx.fillRect(x0 + 1 * s, top, bx.w - 2 * s, 3 * s);
     ctx.fillStyle = "rgba(255,255,255,0.3)"; ctx.fillRect(bx.x - 5 * s, top, 10 * s, hh); // 테이프
-    ctx.fillStyle = "#cf9c5f"; // 앞 날개: 양쪽으로 벌어진 뚜껑
+    ctx.fillStyle = ptc(0.3); // 앞 날개: 양쪽으로 벌어진 뚜껑
     ctx.beginPath(); ctx.moveTo(x0, top); ctx.lineTo(x0 - 13 * s, top - 9 * s); ctx.lineTo(x0 - 9 * s, top - 13 * s); ctx.lineTo(x0 + 4 * s, top - 2 * s); ctx.closePath(); ctx.fill();
     ctx.beginPath(); ctx.moveTo(x1, top); ctx.lineTo(x1 + 13 * s, top - 9 * s); ctx.lineTo(x1 + 9 * s, top - 13 * s); ctx.lineTo(x1 - 4 * s, top - 2 * s); ctx.closePath(); ctx.fill();
   }
@@ -4815,7 +4818,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   function drawWindow(win) {
     const { cx, cy, w, h } = win, x0 = cx - w / 2, y0 = cy - h / 2, s = S;
-    ctx.fillStyle = "#eadfcd"; roundRect(ctx, x0 - 4 * s, y0 - 4 * s, w + 8 * s, h + 8 * s, 4 * s); ctx.fill(); // 창틀
+    ctx.fillStyle = ptc(0.78); roundRect(ctx, x0 - 4 * s, y0 - 4 * s, w + 8 * s, h + 8 * s, 4 * s); ctx.fill(); // 창틀: 옅은 포인트 색
     ctx.save(); roundRect(ctx, x0, y0, w, h, 2 * s); ctx.clip();
     const g = ctx.createLinearGradient(0, y0, 0, y0 + h); g.addColorStop(0, "#a9d6f5"); g.addColorStop(1, "#e2f3fb");
     ctx.fillStyle = g; ctx.fillRect(x0, y0, w, h);
@@ -4826,8 +4829,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     ctx.fillStyle = "#8cc37a"; for (const dx of [-0.3, 0.12, 0.34]) { ctx.beginPath(); ctx.ellipse(cx + dx * w, win.branchY - 2 * s, 3.4 * s, 1.8 * s, -0.5, 0, TAU); ctx.fill(); }
     drawBird(win.bird);
     ctx.restore();
-    ctx.fillStyle = "#eadfcd"; ctx.fillRect(cx - 1.5 * s, y0, 3 * s, h); ctx.fillRect(x0, cy - 1.5 * s, w, 3 * s); // 창살
-    ctx.fillStyle = "#d8c9b0"; roundRect(ctx, x0 - 8 * s, y0 + h + 2 * s, w + 16 * s, 5 * s, 2 * s); ctx.fill(); // 창턱
+    ctx.fillStyle = ptc(0.78); ctx.fillRect(cx - 1.5 * s, y0, 3 * s, h); ctx.fillRect(x0, cy - 1.5 * s, w, 3 * s); // 창살
+    ctx.fillStyle = ptc(0.6); roundRect(ctx, x0 - 8 * s, y0 + h + 2 * s, w + 16 * s, 5 * s, 2 * s); ctx.fill(); // 창턱
   }
   /* 방·거실 벽의 진짜 창문(화면이 그린다, room-window.js). 호스트가 setRoomWindow 로 자리와 커튼(날씨가 있으면 열림)을 알린다.
      창이 있으면 '창밖 구경'은 그 아래로 걸어가 올려다본다(돌아다니는 활동). 커튼이 닫혀 있으면 앞발로 커튼 쪽을 살짝 톡톡.
@@ -5466,18 +5469,14 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
      F = cat.fly { key, why: down|up|back, t, phase: open → go → close, goal: { x, top }, ax(몸 가로 가속), rig }. 새 탈것은 fly-rig.js 의
      RIDES 에 쓰임을 적고 여기에 spec 하나를 더하면 고르기·펴기·날기·접기·그리기가 다 붙는다 */
   const PACK = [2, -27], PACK_PROBE = jigProbe(PACK[0], PACK[1]); // 등 가운데: 낙하산 꾸러미·제트팩
-  const WING_ROOT = [12, -25], WING_PROBE = jigProbe(WING_ROOT[0], WING_ROOT[1]); // 어깨뼈
-  const WING_REST = [0.45, 0.35, 0.3]; // 날개 마디 각(몸 위쪽에서 등 쪽으로)
+  const WING_REST = [0.4, 0.35, 0.3]; // 날개 마디 각(몸 위쪽에서 등 쪽으로)
   const FLY_CLOSE = 0.36, FLY_LABEL = "나는 중";
-  let lastRide = null, accentCol = null;
-  /** 앱 포인트 색(설정 › 포인트 색상, setTheme accent). 모르면 테마 기본 */
-  const accentNow = () => accentCol || theme.accent;
+  let lastRide = null;
+  const accentNow = () => theme.accent; // 앱 포인트 색(readTheme 이 덮는다)
   const tint = (hex, k) => "#" + mixc(hex2rgb(hex), [255, 255, 255], k).map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
   const packAt = () => jigged(PACK[0], PACK[1], PACK_PROBE);
   const bodyUp = () => [Math.sin(cat.rot), -Math.cos(cat.rot)];
   const bodyFwd = () => [cat.face * Math.cos(cat.rot), cat.face * Math.sin(cat.rot)];
-  /** 몸 기준(S 단위, 앞 = +dx, 아래 = +dy)으로 p 에서 옮긴 자리 */
-  const fromBody = (p, dx, dy) => { const [rx, ry] = rotv(dx * cat.face * S, dy * S, cat.rot); return [p[0] + rx, p[1] + ry]; };
   /** 그 자리(o)를 원점으로 ang 만큼 돌리고 sx·sy 배 한 변환(무늬 텍스처를 탈것에 붙인다) */
   const frameM = (o, ang, sx, sy = sx) => affineOf((x, y) => { const [rx, ry] = rotv(x * sx, y * sy, ang); return [o[0] + rx, o[1] + ry]; });
   const flying = () => !!cat.fly && cat.fly.phase !== "close" && (cat.mode === "fall" || cat.mode === "air");
@@ -5490,7 +5489,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   const pastel = () => PASTEL[Math.floor(Math.random() * PASTEL.length)];
   /** 탈것 천·몸의 무늬: 털 무늬처럼 낮은 주파수 얼룩(로컬 -24..24). stripes 면 세로 폭(낙하산 갓) */
   function flyTex(pair, stripes = 0) {
-    const nz = makeNoise(mulberry32((Math.random() * 4294967296) >>> 0)), A = hex2rgb(pair[0]), B = hex2rgb(pair[1]);
+    const rgb = (v) => (Array.isArray(v) ? v : hex2rgb(v)), nz = makeNoise(mulberry32((Math.random() * 4294967296) >>> 0)), A = rgb(pair[0]), B = rgb(pair[1]);
     return makeTex(-24, -24, 24, 24, (x, y) => {
       const col = stripes && Math.floor(((x + 24) / 48) * stripes) % 2 ? B : A, n = nz(x / 10, y / 10, 2);
       return n > 0 ? mixc(col, [255, 255, 255], n * 0.18) : mixc(col, [52, 40, 62], -n * 0.1);
@@ -5506,90 +5505,171 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (shade) { ctx.fillStyle = `rgba(40, 28, 48, ${shade})`; ctx.fill(path); } // 먼 쪽(뒤 날개)은 살짝 어둡게
     ctx.restore();
   }
-  /** 등에 멘 것(꾸러미·제트팩 통): 몸 기울기를 따라 도는 둥근 네모. k: 펴진 정도 */
-  function backBox(F, tex, w, h, lift = 2, k = 1) {
-    if (k < 0.02) return;
-    const p = fromBody(packAt(), -1, -lift), rot = cat.rot, hw = (w * S * k) / 2, hh = (h * S * k) / 2, rr = Math.min(hw, hh) * 0.7, path = new Path2D();
-    const P = (x, y) => { const [rx, ry] = rotv(x, y, rot); return [p[0] + rx, p[1] + ry]; };
-    let first = true;
-    for (const [cx, cy, a0] of [[hw - rr, -hh + rr, -Math.PI / 2], [hw - rr, hh - rr, 0], [-hw + rr, hh - rr, Math.PI / 2], [-hw + rr, -hh + rr, Math.PI]]) {
-      for (let i = 0; i <= 4; i++) {
-        const a = a0 + (i / 4) * (Math.PI / 2), q = P(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
-        if (first) { path.moveTo(q[0], q[1]); first = false; } else path.lineTo(q[0], q[1]);
-      }
+  /* ----- 몸에 붙는 것: 몸 로컬로 짓는다 — 뼈대 변형(눌림·늘어남·기울기)·체형·출렁임을 몸과 같이 탄다 ----- */
+  const lineAt = (pts, x) => {
+    if (x <= pts[0][0]) return pts[0][1];
+    for (let i = 1; i < pts.length; i++) if (pts[i][0] >= x) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; return lerp(y0, y1, (x - x0) / (x1 - x0 || 1)); }
+    return pts[pts.length - 1][1];
+  };
+  const BACK_LINE = BODY_PTS.filter(([, y]) => y < -10).sort((a, b) => a[0] - b[0]); // 등선(몸 위 가장자리)
+  const BELLY_LINE = BODY_PTS.filter(([, y]) => y > 22).sort((a, b) => a[0] - b[0]); // 배선
+  const backY = (x) => lineAt(BACK_LINE, x), bellyY = (x) => lineAt(BELLY_LINE, x);
+  const PROBES = new Map();
+  /** 몸에 붙은 점(몸 로컬 → 화면): 외곽 출렁임까지 같이(jigged). 가까운 외곽 점 무게는 자리마다 한 번만 잰다 */
+  function onBody(lx, ly) {
+    const key = `${Math.round(lx * 2)},${Math.round(ly * 2)}`;
+    let p = PROBES.get(key);
+    if (!p) { p = jigProbe(lx, ly); PROBES.set(key, p); }
+    return jigged(lx, ly, p);
+  }
+  /**
+   * 등선을 타는 덩어리(꾸러미·멜빵판·통): 몸 로컬 x0..x1 에서 아랫면은 등선 그대로(lift 만큼 띄우고, 음수면 그만큼 등에 파묻힌다),
+   * 윗면은 그 위 h, 양끝은 둥글게 내려온다. k: 펴진 정도(가로·높이가 같이)
+   */
+  function backShape(x0, x1, h, lift = -1.5, k = 1) {
+    const N = 12, xm = (x0 + x1) / 2, hw = ((x1 - x0) / 2) * k, bot = [], top = [];
+    for (let i = 0; i <= N; i++) {
+      const x = xm - hw + (2 * hw * i) / N, u = (x - xm) / (hw || 1), rd = Math.pow(Math.max(0, 1 - u * u), 0.4), b = backY(x) - lift;
+      bot.push(onBody(x, b)); top.push(onBody(x, b - h * k * rd));
     }
+    const path = new Path2D();
+    path.moveTo(bot[0][0], bot[0][1]);
+    for (const q of bot) path.lineTo(q[0], q[1]);
+    for (let i = N; i >= 0; i--) path.lineTo(top[i][0], top[i][1]);
     path.closePath();
-    paintSil(path, tex, frameM(p, rot, (w * S * k) / 48, (h * S * k) / 48));
+    const sx = (Math.sign(cat.turn.x) || 1) * hw * S / 24;
+    return { path, m: frameM(onBody(xm, backY(xm) - lift - (h * k) / 2), cat.rot, sx, (h * k * S) / 24), xm, hw };
+  }
+  /**
+   * 멜빵: 등(xa)에서 배(xb)로 몸 옆을 두른 띠. composeCat 이 몸 무늬·옷 다음, 가까운 다리 전에 몸 실루엣 안에서 부른다
+   * — 그래서 몸 밖으로 안 나가고 가까운 다리가 그 위를 지나간다(입은 것처럼). 띠 가운데쯤 고리 하나
+   */
+  function drawStraps(F) {
+    const sp = F.rig.straps;
+    if (!sp || F.phase === "close" && (F.rig.o ?? 0) < 0.5) return;
+    ctx.save(); ctx.lineCap = "butt"; ctx.lineJoin = "round";
+    for (const [xa, xb] of sp) {
+      const P = [];
+      for (let i = 0; i <= 8; i++) { const t = i / 8; P.push(onBody(lerp(xa, xb, t) + Math.sin(Math.PI * t) * 1.5, lerp(backY(xa) + 0.5, bellyY(xb) - 0.5, t))); }
+      ctx.strokeStyle = ptc(-0.35); ctx.lineWidth = 2.6 * S; ctx.beginPath();
+      P.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]))); ctx.stroke();
+      ctx.strokeStyle = ptc(0.55); ctx.lineWidth = 3.2 * S; ctx.beginPath(); ctx.moveTo(P[2][0], P[2][1]); ctx.lineTo(lerp(P[2][0], P[3][0], 0.6), lerp(P[2][1], P[3][1], 0.6)); ctx.stroke(); // 고리
+    }
+    ctx.restore();
+  }
+  /** 고양이처럼 칠한 털(날개): 몸 무늬를 몸과 같은 변환으로 — 어깨에서 털 색·무늬가 끊기지 않는다. 몸 위로 겹친 뿌리엔 그림자를 안 드리운다 */
+  function paintFur(path, near, shade = 0) {
+    const tex = cat.coatTex;
+    ctx.save();
+    if (near) { const out = new Path2D(); out.rect(RX, RY, RW, RH); addBody(out); ctx.clip(out, "evenodd"); }
+    ctx.shadowColor = "rgba(40, 28, 48, 0.28)"; ctx.shadowBlur = 4 * DPR; ctx.shadowOffsetX = 5000 * DPR; ctx.shadowOffsetY = 0.8 * DPR;
+    ctx.translate(-5000, 0); ctx.fillStyle = "#000"; ctx.fill(path);
+    ctx.restore();
+    ctx.save(); ctx.clip(path); ctx.fillStyle = tex.base; ctx.fill(path); drawTex(ctx, tex.body, bodyMatrix());
+    if (shade) { ctx.fillStyle = `rgba(40, 28, 48, ${shade})`; ctx.fill(path); }
+    ctx.restore();
   }
 
-  /* ----- 날개: 어깨뼈에 뿌리를 둔 한 쌍. 털로 덮인 날개 — 몸 무늬 그대로, 깃 대신 털 다발 끝 ----- */
+  /* ----- 날개: 어깨뼈에서 자라난 털 날개 한 쌍. 뿌리는 어깨 속에 넓게 묻히고(몸 무늬가 그대로 이어진다), 접을 땐 등을 따라 눕는다 ----- */
+  const WING_FOLD = [1.35, 1.5, 1.62]; // 접힌 날개 마디 각(등을 따라 뒤로 눕는다)
   function drawWing(F, w, far) {
     const c = cat, r = F.rig, o = r.o ?? 0;
     if (o < 0.02 || !c.coatTex) return;
-    const root = jigged(WING_ROOT[0] - (far ? 4 : 0), WING_ROOT[1] - (far ? 1 : 0), WING_PROBE), kk = o * (far ? 0.88 : 1);
+    const fk = clamp(o, 0, 1), kk = (0.55 + 0.45 * fk) * Math.min(1, o * 1.6) * (far ? 0.9 : 1);
+    const rx = far ? 9 : 13, ry = backY(rx) + (far ? 1.5 : 2), root = onBody(rx, ry);
+    const ang = (i) => lerp(WING_FOLD[i], w.a[i], fk);
     const dir = (a) => { const b = c.rot - c.face * a; return [Math.sin(b), -Math.cos(b)]; };
     const P = [root];
-    for (let i = 0; i < 3; i++) { const d = dir(w.a[i]), q = P[i]; P.push([q[0] + d[0] * r.len[i] * kk, q[1] + d[1] * r.len[i] * kk]); }
-    const width = [9, 13, 10, 3].map((v) => v * S * kk * r.fluff), path = new Path2D();
-    path.moveTo(P[0][0], P[0][1]);
+    for (let i = 0; i < 3; i++) { const d = dir(ang(i)), q = P[i]; P.push([q[0] + d[0] * r.len[i] * kk, q[1] + d[1] * r.len[i] * kk]); }
+    const width = [12, 18, 14, 4].map((v) => v * S * kk * r.fluff);
+    const T = P.map((q, i) => { const n = dir(ang(Math.min(2, i)) + Math.PI / 2); return [q[0] + n[0] * width[i], q[1] + n[1] * width[i], n]; });
+    const bf = onBody(rx + 7, ry + 3), bb = onBody(rx - 8, ry + 2.5), path = new Path2D(); // 뿌리 앞뒤: 어깨 속에 넓게
+    path.moveTo(bf[0], bf[1]); path.quadraticCurveTo(P[0][0], P[0][1], (P[0][0] + P[1][0]) / 2, (P[0][1] + P[1][1]) / 2);
     for (let i = 1; i < 3; i++) path.quadraticCurveTo(P[i][0], P[i][1], (P[i][0] + P[i + 1][0]) / 2, (P[i][1] + P[i + 1][1]) / 2);
-    path.lineTo(P[3][0], P[3][1]);
-    // 뒷가장자리: 끝 → 뿌리, 마디 사이마다 털 다발 둘(바깥으로 볼록)
-    const T = P.map((q, i) => { const n = dir(w.a[Math.min(2, i)] + Math.PI / 2); return [q[0] + n[0] * width[i], q[1] + n[1] * width[i], n]; });
-    for (let i = 3; i > 0; i--) {
+    path.lineTo(P[3][0], P[3][1]); path.lineTo(T[3][0], T[3][1]);
+    for (let i = 3; i > 0; i--) { // 뒷가장자리: 끝 → 뿌리, 마디 사이마다 털 다발 둘(바깥으로 볼록)
       const a = T[i], b = T[i - 1];
       for (const [u0, u1] of [[0, 0.5], [0.5, 1]]) {
         const x0 = lerp(a[0], b[0], u0), y0 = lerp(a[1], b[1], u0), x1 = lerp(a[0], b[0], u1), y1 = lerp(a[1], b[1], u1), n = b[2], bump = 2.6 * S * kk;
-        if (u0 === 0 && i === 3) path.lineTo(x0, y0);
         path.quadraticCurveTo((x0 + x1) / 2 + n[0] * bump, (y0 + y1) / 2 + n[1] * bump, x1, y1);
       }
     }
+    path.quadraticCurveTo(T[0][0], T[0][1], bb[0], bb[1]);
     path.closePath();
-    const ang = c.rot - c.face * w.a[0];
-    paintSil(path, c.coatTex.body, frameM(P[1], ang, 0.55 * S * c.face, 0.55 * S), far ? 0.1 : 0);
-    // 깃 끝(뒷가장자리 털 다발 띠)은 앱 포인트 색: 날개 안쪽으로 반쯤까지만, 날개 실루엣 안에서
-    if (r.tip) {
-      const band = new Path2D(), I = P.map((q, i) => [q[0] + (T[i][0] - q[0]) * 0.45, q[1] + (T[i][1] - q[1]) * 0.45]);
-      band.moveTo(I[0][0], I[0][1]); for (let i = 1; i < 4; i++) band.lineTo(I[i][0], I[i][1]);
-      for (let i = 3; i >= 0; i--) { const n = T[i][2]; band.lineTo(T[i][0] + n[0] * 3 * S, T[i][1] + n[1] * 3 * S); }
-      band.closePath();
-      ctx.save(); ctx.clip(path); ctx.clip(band); drawTex(ctx, r.tip, frameM(P[2], ang, 1.3 * S)); if (far) { ctx.fillStyle = "rgba(40, 28, 48, 0.1)"; ctx.fill(path); } ctx.restore();
+    ctx.save();
+    if (!far) { const out = new Path2D(); out.rect(RX, RY, RW, RH); addHead(out); ctx.clip(out, "evenodd"); } // 가까운 날개도 머리 뒤로(어깨에서 나와 머리를 덮지 않게)
+    paintFur(path, !far, far ? 0.1 : 0);
+    { // 뿌리에서 끝으로 아주 옅게 밝아지는(밝은 털이면 짙어지는) 결: 뿌리는 몸과 이어지고, 몸 위로 펼친 날개 면은 몸과 갈려 보인다
+      const lum = hueSat(c.coat.body)[2], tone = lum < 0.5 ? "255, 255, 255" : "40, 28, 48", g = ctx.createLinearGradient(P[0][0], P[0][1], P[2][0], P[2][1]);
+      g.addColorStop(0, `rgba(${tone}, 0)`); g.addColorStop(1, `rgba(${tone}, ${lum < 0.5 ? 0.14 : 0.09})`);
+      ctx.save(); ctx.clip(path); ctx.fillStyle = g; ctx.fill(path); ctx.restore();
     }
+    // 깃 끝(뒷가장자리 털 다발 띠)은 앱 포인트 색: 바깥 40% 쯤만, 날개 실루엣 안에서. 뿌리 쪽 첫 마디는 털 그대로
+    if (r.tip && fk > 0.2) {
+      const band = new Path2D(), I = P.map((q, i) => [q[0] + (T[i][0] - q[0]) * 0.62, q[1] + (T[i][1] - q[1]) * 0.62]);
+      band.moveTo(I[1][0], I[1][1]); for (let i = 2; i < 4; i++) band.lineTo(I[i][0], I[i][1]);
+      for (let i = 3; i >= 1; i--) { const n = T[i][2]; band.lineTo(T[i][0] + n[0] * 3 * S, T[i][1] + n[1] * 3 * S); }
+      band.closePath();
+      ctx.save(); ctx.globalAlpha *= smooth((fk - 0.2) / 0.4); ctx.clip(path); ctx.clip(band); drawTex(ctx, r.tip, frameM(P[2], c.rot - c.face * ang(0), 1.3 * S));
+      if (far) { ctx.fillStyle = "rgba(40, 28, 48, 0.1)"; ctx.fill(path); }
+      ctx.restore();
+    }
+    ctx.restore();
   }
 
-  /* ----- 낙하산: 등 꾸러미에서 갓이 펴지고, 줄에 매달린 몸이 진자처럼 흔들린다 ----- */
+  /* ----- 낙하산: 등선을 타는 꾸러미(뚜껑 덮개)를 가슴·배 멜빵으로 메고, 꾸러미 앞뒤 고리(라이저)에서 줄이 갓으로 갈라진다 ----- */
+  const CHUTE = { x0: -17, x1: 9, h: 10 };
+  /** 꾸러미 앞·뒤 고리(줄이 모이는 곳) */
+  const risers = () => [onBody(CHUTE.x1 - 3, backY(CHUTE.x1 - 3) + 1.5 - CHUTE.h * 0.8), onBody(CHUTE.x0 + 3, backY(CHUTE.x0 + 3) + 1.5 - CHUTE.h * 0.8)];
   function drawChute(F, layer) {
-    const r = F.rig, o = r.o ?? 0, p = packAt();
-    if (layer === "front") { backBox(F, r.tex, 15, 8, 3, F.phase === "close" ? o : 1); return; }
+    const r = F.rig, o = r.o ?? 0;
+    if (layer === "front") { // 꾸러미 + 뚜껑(덮개 끝이 살짝 짙다)
+      const k = F.phase === "close" ? Math.min(1, o * 1.4) : 1;
+      if (k < 0.02) return;
+      const body = backShape(CHUTE.x0, CHUTE.x1, CHUTE.h, -1.5, k), lid = backShape(CHUTE.x0 - 1, CHUTE.x1 + 1, 3.4 * k + 1, CHUTE.h * k - 3.4 * k - 1.5, 1);
+      paintSil(body.path, r.tex, body.m); paintSil(lid.path, r.tex, lid.m, 0.14);
+      return;
+    }
     if (o < 0.02 || !r.C) return;
-    ctx.save(); ctx.strokeStyle = "rgba(96, 84, 108, 0.55)"; ctx.lineWidth = 0.8 * S; ctx.beginPath(); // 줄: 갓 테두리 → 꾸러미
-    for (const i of [0, 2, 4, 6, 8]) { const q = r.pts[i]; ctx.moveTo(q.x, q.y); ctx.lineTo(p[0], p[1]); }
+    const rs = risers(), P = r.pts, n = P.length;
+    ctx.save(); ctx.strokeStyle = "rgba(96, 84, 108, 0.55)"; ctx.lineWidth = 0.8 * S; ctx.beginPath(); // 줄: 갓 테두리 → 가까운 고리
+    for (const i of [0, 2, 4, 6, 8]) { const q = P[i], a = Math.hypot(q.x - rs[0][0], q.y - rs[0][1]) < Math.hypot(q.x - rs[1][0], q.y - rs[1][1]) ? rs[0] : rs[1]; ctx.moveTo(q.x, q.y); ctx.lineTo(a[0], a[1]); }
     ctx.stroke(); ctx.restore();
-    const P = r.pts, n = P.length, th = r.sw.th, up = [Math.sin(th), -Math.cos(th)], path = new Path2D();
+    const th = r.sw.th, up = [Math.sin(th), -Math.cos(th)], path = new Path2D();
     path.moveTo(P[0].x, P[0].y);
     for (let i = 1; i < n - 1; i++) path.quadraticCurveTo(P[i].x, P[i].y, (P[i].x + P[i + 1].x) / 2, (P[i].y + P[i + 1].y) / 2);
     path.lineTo(P[n - 1].x, P[n - 1].y);
     const E1 = P[n - 1], E0 = P[0], dep = 5 * S * o;
     for (let k = 1; k <= 4; k++) { // 아랫단: 양끝을 잇는 선 위로, 칸마다 안쪽(갓 쪽)으로 살짝 파인 물결(오른끝 → 왼끝)
-      const u0 = (k - 1) / 4, u1 = k / 4, um = (u0 + u1) / 2;
+      const um = (k - 0.5) / 4, u1 = k / 4;
       path.quadraticCurveTo(lerp(E1.x, E0.x, um) + up[0] * dep, lerp(E1.y, E0.y, um) + up[1] * dep, lerp(E1.x, E0.x, u1), lerp(E1.y, E0.y, u1));
     }
     path.closePath();
     paintSil(path, r.tex, frameM(r.C, th, (r.R * o) / 24));
   }
 
-  /* ----- 제트팩: 등 위에 눕혀 멘 통. 몸 기울기를 따라가고, 꼬리 쪽으로 뿜는다(불꽃·연기는 짧은 입자) ----- */
-  const nozzleAt = () => fromBody(packAt(), -14, -6);
+  /* ----- 제트팩: 등선을 타는 멜빵판 위에 통 하나를 눕혀 메고(가슴·배 멜빵), 꼬리 쪽 노즐로 뿜는다(불꽃·연기는 짧은 입자) ----- */
+  const JET = { x0: -20, x1: 10, plate: 4, tank: 11 };
+  const tankMidY = () => backY(JET.x0) + 1.5 - JET.plate - JET.tank / 2;
+  const nozzleAt = () => onBody(JET.x0 - 5, tankMidY());
+  /** 뿜는 쪽(몸 뒤, 화면 방향 단위 벡터) */
+  function jetBack() { const a = onBody(JET.x0 - 5, tankMidY()), b = onBody(JET.x0 - 15, tankMidY()), d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / d, (b[1] - a[1]) / d]; }
   function drawJet(F) {
     const r = F.rig, o = r.o ?? 0;
-    backBox(F, r.tex, 24, 10, 6, o);
-    if (o < 0.5 || !r.lit || F.phase === "close") return;
-    const n = nozzleAt(), [ux, uy] = bodyFwd(), L = (8 + 3 * Math.sin(time * 40)) * S, w = 3 * S; // 노즐 끝 불꽃 심(선 없이 두 겹)
-    for (const [col, k] of [["#ffb35c", 1], ["#fff1cc", 0.55]]) {
+    if (o < 0.02) return;
+    const k = Math.min(1.1, o), plate = backShape(JET.x0 + 2, JET.x1 - 2, JET.plate, -1.5, k), tank = backShape(JET.x0, JET.x1, JET.tank, JET.plate * k - 1.5, k);
+    paintSil(plate.path, r.plate, plate.m); paintSil(tank.path, r.tex, tank.m);
+    if (o < 0.5) return;
+    const my = tankMidY(), nz = new Path2D(), Q = [[JET.x0 + 1, my - 2.6], [JET.x0 - 5, my - 3.4], [JET.x0 - 5, my + 3.4], [JET.x0 + 1, my + 2.6]].map(([x, y]) => onBody(x, y)); // 노즐(통 뒤끝에서 벌어지는 깔때기)
+    nz.moveTo(Q[0][0], Q[0][1]); for (const q of Q.slice(1)) nz.lineTo(q[0], q[1]); nz.closePath();
+    ctx.fillStyle = ptc(-0.55); ctx.fill(nz);
+    if (!r.lit || F.phase === "close") return;
+    const n = nozzleAt(), [ux, uy] = jetBack(), L = (8 + 3 * Math.sin(time * 40)) * S, w = 3 * S; // 노즐 끝 불꽃 심(선 없이 두 겹)
+    for (const [col, kf] of [["#ffb35c", 1], ["#fff1cc", 0.55]]) {
       ctx.fillStyle = col; ctx.beginPath();
-      ctx.moveTo(n[0] - uy * w * k, n[1] + ux * w * k);
-      ctx.quadraticCurveTo(n[0] - ux * L * k * 0.5 - uy * w * k, n[1] - uy * L * k * 0.5 + ux * w * k, n[0] - ux * L * k, n[1] - uy * L * k);
-      ctx.quadraticCurveTo(n[0] - ux * L * k * 0.5 + uy * w * k, n[1] - uy * L * k * 0.5 - ux * w * k, n[0] + uy * w * k, n[1] - ux * w * k);
+      ctx.moveTo(n[0] - uy * w * kf, n[1] + ux * w * kf);
+      ctx.quadraticCurveTo(n[0] + ux * L * kf * 0.5 - uy * w * kf, n[1] + uy * L * kf * 0.5 + ux * w * kf, n[0] + ux * L * kf, n[1] + uy * L * kf);
+      ctx.quadraticCurveTo(n[0] + ux * L * kf * 0.5 + uy * w * kf, n[1] + uy * L * kf * 0.5 - ux * w * kf, n[0] + uy * w * kf, n[1] - ux * w * kf);
       ctx.fill();
     }
   }
@@ -5624,13 +5704,13 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     chute: {
       sink: 70,
       open(F) {
-        const p = packAt();
+        const p = risers()[0];
         const a = accentNow(); // 갓의 폭은 포인트 색과 그 옅은 색으로 번갈아
-        F.rig = { sw: { th: 0, w: 0 }, len: 62 * S * cat.bd.by, R: 44 * S * cat.bd.bx, tex: flyTex([tint(a, 0.15), tint(a, 0.78)], 6), jolt: false,
+        F.rig = { sw: { th: 0, w: 0 }, len: 62 * S * cat.bd.by, R: 44 * S * cat.bd.bx, tex: flyTex([tint(a, 0.15), tint(a, 0.78)], 6), jolt: false, straps: [[CHUTE.x1 + 1, CHUTE.x1 + 4], [CHUTE.x0 - 1, CHUTE.x0 - 3]],
           pts: Array.from({ length: 9 }, () => ({ x: p[0], y: p[1], vx: 0, vy: 0 })) };
       },
       step(F, dt) {
-        const r = F.rig, o = (r.o = flyOpen(F)), p = packAt(), calm = reduced.matches;
+        const r = F.rig, o = (r.o = flyOpen(F)), rs = risers(), p = [(rs[0][0] + rs[1][0]) / 2, (rs[0][1] + rs[1][1]) / 2], calm = reduced.matches;
         stepSwing(r.sw, calm ? 0 : F.ax || 0, dt, { len: r.len, d: calm ? 9 : 2.2 });
         r.C = [p[0] + Math.sin(r.sw.th) * r.len * o, p[1] - Math.cos(r.sw.th) * r.len * o];
         stepCanopy(r.pts, canopyRest(r.pts.length, r.C[0], r.C[1], r.sw.th, r.R, o, time, calm ? 0 : 0.06), dt, { k: lerp(260, 130, cat.soft), d: lerp(16, 9, cat.soft) });
@@ -5650,7 +5730,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       open(F) {
         const fast = F.why !== "down", c = cat;
         F.rig = { near: makeWing(WING_REST), far: makeWing(WING_REST), rate: fast ? 15 : 8, amp: fast ? 0.75 : 0.4, lift: 0, o: 0,
-          tip: flyTex([tint(accentNow(), 0.1), tint(accentNow(), 0.5)]), len: [16, 15, 12].map((v) => v * S * c.bd.bx), fluff: c.fur === "long" ? 1.15 : c.fur === "medium" ? 1.07 : 1 };
+          tip: flyTex([tint(accentNow(), 0.1), tint(accentNow(), 0.5)]), len: [21, 19, 16].map((v) => v * S * c.bd.bx), fluff: c.fur === "long" ? 1.15 : c.fur === "medium" ? 1.07 : 1 };
         F.rig.far.ph = 0.5;
       },
       step(F, dt) {
@@ -5663,15 +5743,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     },
     jet: {
       sink: 120, speed: 360, acc: 1100,
-      open(F) { const a = accentNow(); F.rig = { tex: flyTex([tint(a, 0.3), tint(a, 0.6)]), emit: 0, lit: false, o: 0 }; }, // 통은 포인트 색
+      open(F) { const a = accentNow(); F.rig = { tex: flyTex([tint(a, 0.3), tint(a, 0.6)]), plate: flyTex([mixc(hex2rgb(a), [40, 30, 50], 0.32), mixc(hex2rgb(a), [40, 30, 50], 0.18)]), emit: 0, lit: false, o: 0, straps: [[JET.x1 + 1, JET.x1 + 4], [JET.x0 + 2, JET.x0]] }; }, // 통은 포인트 색
       step(F, dt) {
         const r = F.rig, c = cat; r.o = flyOpen(F);
         if (F.phase === "close" || F.t < 0.22) return;
-        if (!r.lit) { r.lit = true; const p = packAt(); boingAt(p[0], p[1], 0, 0, 0.35); c.squash.v -= 1.2; } // 불이 붙는 반동
+        if (!r.lit) { r.lit = true; const p = onBody(-4, backY(-4)); boingAt(p[0], p[1], 0, 0, 0.35); c.squash.v -= 1.2; } // 불이 붙는 반동: 멘 자리가 눌린다
         if (reduced.matches || (r.emit -= dt) > 0) return;
         r.emit = 0.05;
-        const [ux, uy] = bodyFwd(), n = nozzleAt(), smoke = Math.random() < 0.35, sp = rand(160, 240) * S;
-        effects.push({ kind: "puff", x: n[0], y: n[1], vx: -ux * sp + c.vx * 0.3, vy: -uy * sp + c.vy * 0.3, t: 0, life: smoke ? 0.42 : 0.2,
+        const [ux, uy] = jetBack(), n = nozzleAt(), smoke = Math.random() < 0.35, sp = rand(160, 240) * S;
+        effects.push({ kind: "puff", x: n[0], y: n[1], vx: ux * sp + c.vx * 0.3, vy: uy * sp + c.vy * 0.3, t: 0, life: smoke ? 0.42 : 0.2,
           col: smoke ? "#dcd7e3" : Math.random() < 0.5 ? "#ffb35c" : "#ffd88a", r: smoke ? rand(2.4, 3.4) : rand(1.6, 2.4) });
       },
       move(F, dt) { if (F.phase === "go" && !reduced.matches) cat.vy += rand(-1, 1) * 60 * S * dt; }, // 분사가 들쭉날쭉: 몸·털·꼬리가 따라 흔들린다
@@ -7232,8 +7312,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     setRig(onOff) { showRig = !!onOff; },
     // 환경
     setTheme(t) {
-      if (t && "dark" in t) { themeDark = !!t.dark; readTheme(); }
-      if (t && typeof t.accent === "string") accentCol = /^#[0-9a-f]{6}$/i.test(t.accent) ? t.accent : null; // 앱 포인트 색 — 탈것(날개·제트팩·낙하산)
+      if (!t) return;
+      if ("dark" in t) themeDark = !!t.dark;
+      if (typeof t.accent === "string") accentCol = /^#[0-9a-f]{6}$/i.test(t.accent) ? t.accent : null; // 앱 포인트 색
+      readTheme();
     },
     /** 프레임 상한(0 이면 화면 주사율). 졸 때 15·잡힐 때 60 은 엔진이 알아서 */
     setMaxFps(fps) { maxFps = Number.isFinite(fps) && fps > 0 ? fps : 0; kick(); },
