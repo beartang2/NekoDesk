@@ -27,9 +27,9 @@ export type Errand =
   /** 걸어 나가기만 한다(폰: 네코가 맥 화면으로 나갔다 — neko/place) */
   | { kind: "leave" }
   /** 지금 자리에 놓인 선물을 물고 to 로 */
-  | { kind: "fetchTo"; gift: NekoGift; to: NekoPlacement }
-  /** 다른 자리에 놓인 선물을 지금 자리로(다녀온다) */
-  | { kind: "fetchHere"; gift: NekoGift };
+  | { kind: "fetchTo"; gift: NekoGift; to: NekoPlacement; magic?: boolean }
+  /** 다른 자리에 놓인 선물을 지금 자리로(다녀온다). magic: 물지 않고 별 지팡이로 띄워 데려온다 */
+  | { kind: "fetchHere"; gift: NekoGift; magic?: boolean };
 
 let running: string | null = null;
 /** 하는 중인 심부름 이름(없으면 null). 하는 동안엔 다른 행동을 안 받는다 */
@@ -86,9 +86,9 @@ async function switchTo(place: NekoPlacement, ctrlOf: () => NekoController | nul
 }
 
 /** 선물을 물고 그쪽 끝에서 걸어 들어와 내려놓는다. 내려놓은 자리를 선물함에 적는다(마당이면 고양이가 있는 모니터) */
-async function bringIn(c: NekoController, side: Side, g: NekoGift, at: NekoPlacement): Promise<void> {
+async function bringIn(c: NekoController, side: Side, g: NekoGift, at: NekoPlacement, magic = false): Promise<void> {
   const cid = `gift:${g.id}`;
-  c.carry({ id: cid, kind: "shape", shape: g.shape, size: g.size });
+  c.carry({ id: cid, kind: "shape", shape: g.shape, size: g.size, ...(magic ? { float: true } : {}) });
   const put = once(c, "put", ERRAND_T.put);
   c.enterFrom(side, { put: cid });
   const p = await put;
@@ -121,7 +121,7 @@ async function run(job: Errand, ctrlOf: () => NekoController | null): Promise<vo
   const g = job.gift;
   if (job.kind === "fetchTo") {
     // 그 선물로 가서 물고 가까운 끝으로 나간다(엔진 선물 놀이 fetch)
-    c.aim({ gift: g.id, fetch: true });
+    c.aim({ gift: g.id, fetch: true, ...(job.magic ? { magic: true } : {}) });
     useNekoApp.getState().choose("giftplay", HOLD_MS);
     const side = await once(c, "exit", ERRAND_T.fetch);
     if (!side) { c.aim(null); return; } // 못 물었다(선물이 치워짐·잡힘·자리 바뀜) — 그대로 둔다
@@ -129,7 +129,7 @@ async function run(job: Errand, ctrlOf: () => NekoController | null): Promise<vo
     useNekoGifts.getState().place(g.id, null);
     const c2 = await switchTo(job.to, ctrlOf);
     if (!c2) { useNekoGifts.getState().place(g.id, "auto", job.to); return; }
-    await bringIn(c2, other(side), g, job.to);
+    await bringIn(c2, other(side), g, job.to, job.magic);
     return;
   }
   // 다른 자리 선물: 나갔다가 물고 같은 쪽으로 돌아온다
@@ -139,7 +139,7 @@ async function run(job: Errand, ctrlOf: () => NekoController | null): Promise<vo
   await walkOut(c, side);
   useNekoGifts.getState().place(g.id, null);
   await sleep(ERRAND_T.away);
-  await bringIn(ctrlOf() ?? c, side, g, here);
+  await bringIn(ctrlOf() ?? c, side, g, here, job.magic);
 }
 
 /** 심부름을 뒤에서 시작한다(도구는 바로 답한다). 하나씩만 */

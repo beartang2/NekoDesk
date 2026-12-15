@@ -650,6 +650,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     ownerStep(dt);
     propsStep(dt);
     carryStep(dt);
+    magicStep(dt);
     decorStep(dt); furnitureStep(dt); wandStep(dt);
     checkEdges(); // 방·거실은 leave(다른 장소로 가기)로만 열린다
     if (putId && c.x > EDGE * S && c.x < W - EDGE * S && (c.mode === "idle" || c.mode === "sit" || c.mode === "loaf")) putDown(); // 들어와 멈췄다
@@ -2523,13 +2524,16 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function drawActBack() {
     drawProps("back");
     for (const A of [cat.act, cat.side]) if (A) { const s = actOf(A.key); if (s.drawBack) s.drawBack(A); }
+    drawOrbit(false); // 별빛 궤도의 뒤 반쪽(마법)
   }
   function drawActFront() {
     const c = cat;
     drawProps("wear"); // 몸에 쓰는 것(헤드폰): 내민 앞발·앞 소품(상자 앞벽·그릇)에 가려진다
+    drawMagicWear();   // 고깔모자·별 지팡이(마법을 쓰는 동안만)
     const pf = c.actP && c.actP.pawFront; // true 면 가까운 앞발, 배열이면 그 다리들
     if (pf) for (const i of Array.isArray(pf) ? pf : [NEAR_FRONT]) drawLegOnTop(i, c.actP.pawBeans !== false);
     drawProps("front");
+    drawOrbit(true);
     drawFurnitureFront(); // 상자·캣휠의 앞 겹: 들어간 고양이를 가린다
     for (const o of leftovers) if (o.drawFront) o.drawFront(o.t / o.life);
     for (const A of [c.act, c.side]) if (A) { const s = actOf(A.key); if (s.drawFront) s.drawFront(A); }
@@ -2549,7 +2553,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function carryItem(it) {
     if (!it || it.id == null) return null;
     if (it.kind === "image") return it.image ? { id: String(it.id), kind: "image", image: it.image } : null;
-    return { id: String(it.id), kind: "shape", shape: validateShape(it.shape), k: sizeK(it.size) };
+    // float: 물지 않고 별 지팡이로 띄워 데려간다(마법 — floatStep·drawFloat)
+    return { id: String(it.id), kind: "shape", shape: validateShape(it.shape), k: sizeK(it.size), ...(it.float ? { float: true } : {}) };
   }
   /** 한 장의 그릴 크기(px): [폭, 높이, 그리기(x, 바닥)] */
   function carryDims(it) {
@@ -2566,13 +2571,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   const carryOnFloor = () => cat.lie.x > 0.5 || (cat.act && MOUTH_ACTS.has(cat.act.key));
   function carryStep(dt) {
     if (!carrying.length) return;
+    for (const it of carrying) if (it.float) floatStep(it, dt);
     const c = cat, want = clamp(-c.vx / (700 * S), -0.35, 0.35) + c.headRot * 0.5;
     carrySway.step(carryOnFloor() ? 0 : want, 70, 7, dt); // 고개·걸음을 살짝 늦게 따라 흔들린다
   }
   function drawCarry() {
     carryBox = null;
     if (!carrying.length) return;
-    const c = cat, items = carrying.slice(-3).map((it) => [it, carryDims(it)]).filter(([, d]) => d), n = items.length;
+    for (const it of carrying) if (it.float) drawFloat(it);
+    const c = cat, items = carrying.filter((it) => !it.float).slice(-3).map((it) => [it, carryDims(it)]).filter(([, d]) => d), n = items.length;
     if (!n) return;
     const floor = carryOnFloor(), m = H2W(MOUTH[0], MOUTH[1]);
     // 누워 자면 머리 앞, 입을 쓰는 활동이면 배 밑(앞엔 그릇이 놓인다)
@@ -2943,6 +2950,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       ctx.fillStyle = "#cfc9d6"; for (let i = 0; i < 4; i++) ctx.fillRect(-4 * s, (-5 + i * 3) * s, (i === 3 ? 5 : 8) * s, 1 * s);
       ctx.restore();
     }
+    else if (e.kind === "twinkle") { // 마법 반짝이: 네 꼭지 별이 커졌다 스러진다
+      const u = e.t / e.life, k = Math.sin(u * Math.PI);
+      ctx.save(); ctx.globalAlpha = k; drawStar(e.x, e.y, e.r * S * (0.5 + 0.5 * k), e.col); ctx.restore();
+    }
     else if (e.kind === "puff") {
       const u = e.t / e.life; ctx.save(); ctx.globalAlpha = 1 - u; ctx.fillStyle = e.col;
       ctx.beginPath(); ctx.arc(e.x, e.y, e.r * S * (1 - 0.5 * u), 0, TAU); ctx.fill(); ctx.restore();
@@ -3307,6 +3318,198 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     ctx.restore();
   }
 
+
+  /* ================= 마법(고깔모자·별 지팡이, 사용자 결정 2026-12-15) =================
+     쓰는 동안만 있다: 마법 놀이(magic)·띄워 옮기기(물건 carrying 의 float)·지팡이로 조명 켜기(lamp)가 매 스텝 magicUse 를 부르고,
+     안 부르면 소품이 쏙 들어간 뒤 magic 을 치운다(null — 안 쓸 땐 계산·그림 0). 구워 두는 그림도 없다.
+     - 고깔모자: 머리 리그(H2W)에 붙어 두 귀 사이에 앉는다(귀는 모자 앞으로 나온다 — 헤드폰 띠와 같은 오려 내기). 고깔 끝은
+       스프링으로 머리 움직임을 늦게 따라 흔들린다. 머리 옷(wear head)을 쓰고 있으면 모자는 생략한다(겹치지 않게).
+     - 별 지팡이: 앞발을 든 자세(hand)면 가까운 앞발(IK 발끝)에 쥐이고, 걷는 동안은 입에 문다(네 발로 걷는다) — 자리는 둘 사이를 잇는다.
+     - 별빛 궤도: 타원 고리와 그 위를 도는 작은 별. 뒤 반쪽은 고양이 뒤, 앞 반쪽은 앞에. 움직임 줄이기면 고리만 옅게, 반짝이는 없다.
+     색은 털 색에서: 모자는 털 색상을 보라 쪽으로 돌려 털보다 짙거나 옅게, 별은 따뜻한 노랑(털이 노랗면 더 밝게). 선 없이 면과 음영으로 */
+  let magic = null;
+  const FLOAT_DOWN = 0.5; // 띄운 물건이 내려앉는 시간(초)
+  function magicColors() {
+    const [h, sat, l] = hueSat(cat.coat.body), toward = ((268 - h + 540) % 360) - 180;
+    const plain = sat < 0.12 || l > 0.9 || l < 0.12; // 무채색 털(하양·회색·까망)은 보라 그대로
+    const hue = Math.round(plain ? 268 : (h + clamp(toward, -100, 100) + 360) % 360), L = l > 0.55 ? 52 : 70; // 밝은 털엔 짙게, 어두운 털엔 옅게
+    const at = (s, li) => `hsl(${hue}, ${s}%, ${li}%)`, warm = sat > 0.3 && h > 28 && h < 72; // 노란 털: 별을 더 밝게
+    return { light: at(62, L + 15), col: at(54, L), deep: at(48, L - 14), star: warm ? "hsl(48, 100%, 84%)" : "hsl(45, 96%, 66%)", shine: "hsl(52, 100%, 91%)", glow: "hsla(48, 100%, 76%, " };
+  }
+  /** 이번 스텝에 마법을 쓴다(쓰는 동안 매 스텝). hand: 앞발에 쥔다 · aim: 지팡이 기울기(rad, +면 바라보는 쪽) · orbit: 궤도 { x, y, rx, ry } */
+  function magicUse(o = {}) {
+    if (!magic) {
+      magic = { t: 0, off: -1, need: true, col: magicColors(), tip: new Spring(0), ang: new Spring(1.1), w: 0, hand: false, aim: 0, orbit: null, ok: 0, hx: cat.head.x, tw: 0 };
+      if (!STILL) burst(cat.head.x, cat.head.y - 34 * S, 6, magic.col.star);
+    }
+    const m = magic;
+    if (m.off >= 0) { m.off = -1; m.t = 0; } // 들어가던 중이면 다시 '뿅'
+    m.need = true; m.hand = !!o.hand; m.aim = o.aim ?? -0.12; m.orbit = o.orbit || null;
+  }
+  function magicStep(dt) {
+    const m = magic;
+    if (!m) return;
+    m.t += dt;
+    if (m.need) m.need = false; else if (m.off < 0) { m.off = 0; m.orbit = null; }
+    if (m.off >= 0 && (m.off += dt) > 0.36) { magic = null; return; } // 쏙 들어갔다: 치운다
+    const c = cat, hv = (c.head.x - m.hx) / dt; m.hx = c.head.x;
+    m.tip.step(clamp(-hv / (40 * S), -9, 9) * (Math.sign(c.turn.x) || 1) - c.headRot * 14, 70, 5, dt); // 고깔 끝: 머리를 늦게 따라간다
+    m.w = clamp(m.w + (m.hand ? dt : -dt) / 0.3, 0, 1);
+    m.ang.step(m.hand ? m.aim : 1.1 + clamp(-c.vx / (900 * S), -0.2, 0.2) * c.face, 60, 9, dt);
+    m.ok = clamp(m.ok + (m.orbit ? dt : -dt) / 0.4, 0, 1);
+    if (m.orbit) m.orb = m.orbit; // 사라지는 동안 마지막 자리
+    if (!reduced.matches && !STILL && m.off < 0 && (m.tw -= dt) <= 0) { // 별 끝에서 흩어지는 반짝이(적게)
+      m.tw = rand(0.3, 0.55);
+      const t = staffPts()[2];
+      effects.push({ kind: "twinkle", x: t[0] + rand(-5, 5) * S, y: t[1] + rand(-5, 5) * S, vx: rand(-14, 14) * S, vy: rand(-26, -8) * S, t: 0, life: rand(0.5, 0.9), r: rand(1.8, 3), col: m.col.star });
+    }
+  }
+  const magicPop = (m) => (m.off >= 0 ? popOut(m.off) : popIn(m.t));
+  function starPath(g, x, y, r, rot = 0) {
+    g.beginPath();
+    for (let i = 0; i < 10; i++) { const a = rot - Math.PI / 2 + (i / 10) * TAU, q = i % 2 ? r * 0.52 : r; i ? g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q) : g.moveTo(x + Math.cos(a) * q, y + Math.sin(a) * q); }
+    g.closePath();
+  }
+  /** 통통한 다섯 꼭지 별(모서리는 둥글게 — 같은 색 굵은 선으로 불린다)과 둘레 빛 */
+  function drawGlowStar(x, y, r, col, glow = 1, rot = 0) {
+    if (glow > 0) {
+      const gr = ctx.createRadialGradient(x, y, r * 0.3, x, y, r * 2.6);
+      gr.addColorStop(0, col.glow + 0.5 * glow + ")"); gr.addColorStop(1, col.glow + "0)");
+      ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, y, r * 2.6, 0, TAU); ctx.fill();
+    }
+    ctx.fillStyle = ctx.strokeStyle = col.star; ctx.lineJoin = "round"; ctx.lineWidth = r * 0.4;
+    starPath(ctx, x, y, r * 0.8, rot); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = col.shine; starPath(ctx, x - r * 0.1, y - r * 0.12, r * 0.4, rot); ctx.fill(); // 가운데 밝은 볼륨
+  }
+  /** 지팡이의 [아래 끝, 쥔 자리, 별 자리] — 입(걷는 동안)과 가까운 앞발(든 자세) 사이를 잇는다 */
+  function staffPts() {
+    const m = magic, c = cat, mo = H2W(MOUTH[0] - 2, MOUTH[1] - 3), paw = c.legs[NEAR_FRONT].footW, w = smooth(m.w);
+    const gx = lerp(mo[0], paw[0], w), gy = lerp(mo[1], paw[1] - 2 * S, w), a = m.ang.x, dx = Math.sin(a) * c.face, dy = -Math.cos(a);
+    const len = 44 * S, lo = lerp(0.42, 0.22, w);
+    return [[gx - dx * len * lo, gy - dy * len * lo], [gx, gy], [gx + dx * len * (1 - lo), gy + dy * len * (1 - lo)]];
+  }
+  function drawStaff() {
+    const m = magic, [b, g, t] = staffPts(), dx = t[0] - b[0], dy = t[1] - b[1], d = Math.hypot(dx, dy) || 1, nx = -dy / d, ny = dx / d;
+    withPop(g[0], g[1], magicPop(m), () => {
+      const w0 = 1.9 * S, w1 = 1.35 * S, gr = ctx.createLinearGradient(b[0] - nx * w0, b[1] - ny * w0, b[0] + nx * w0, b[1] + ny * w0);
+      gr.addColorStop(0, "#d6a873"); gr.addColorStop(0.55, "#b98a58"); gr.addColorStop(1, "#8a6442"); // 나무: 한쪽이 밝은 둥근 막대
+      ctx.fillStyle = gr; ctx.beginPath();
+      ctx.moveTo(b[0] - nx * w0, b[1] - ny * w0); ctx.lineTo(t[0] - nx * w1, t[1] - ny * w1); ctx.lineTo(t[0] + nx * w1, t[1] + ny * w1); ctx.lineTo(b[0] + nx * w0, b[1] + ny * w0);
+      ctx.arc(b[0], b[1], w0, Math.atan2(ny, nx), Math.atan2(-ny, -nx)); ctx.closePath(); ctx.fill();
+      const pulse = reduced.matches ? 0.8 : 0.75 + 0.25 * Math.sin(m.t * 4.2);
+      drawGlowStar(t[0] + (dx / d) * 4 * S, t[1] + (dy / d) * 4 * S, 7.5 * S, m.col, pulse, Math.atan2(dx, -dy) * 0.5);
+    });
+  }
+  function drawWizHat() {
+    const m = magic, c = cat, col = m.col, bx = 0, by = -24.5, h = 44, bend = -9 + m.tip.x, N = 9;
+    const mid = (u) => [bx + bend * Math.pow(u, 2.2), by - h * (u - 0.1 * u * u * u)], hw = (u) => 17.5 * Math.pow(1 - u, 0.9) + 0.9;
+    const edge = (u0, u1) => { // 고깔의 u0~u1 띠(왼쪽 가장자리로 올라가 오른쪽으로 내려온다)
+      ctx.beginPath();
+      for (let i = 0; i <= N; i++) { const u = lerp(u0, u1, i / N), q = mid(u), p = H2W(q[0] - hw(u), q[1]); i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); }
+      for (let i = N; i >= 0; i--) { const u = lerp(u0, u1, i / N), q = mid(u), p = H2W(q[0] + hw(u), q[1]); ctx.lineTo(p[0], p[1]); }
+      ctx.closePath();
+    };
+    const ell = (cy, rx, ry) => { ctx.beginPath(); for (let i = 0; i < 22; i++) { const a = (i / 22) * TAU, p = H2W(bx + Math.cos(a) * rx, cy + Math.sin(a) * ry); i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); } ctx.closePath(); };
+    const a = H2W(bx, by);
+    withPop(a[0], a[1], magicPop(m), () => {
+      ctx.save();
+      const clip = new Path2D(); // 두 귀를 뺀 곳: 귀가 챙 앞으로 쫑긋 나온다
+      clip.rect(-1e5, -1e5, 2e5, 2e5);
+      addEar(clip, -1, earAng(c.ears[0].x)); addEar(clip, 1, earAng(c.ears[1].x));
+      ctx.clip(clip, "evenodd");
+      ctx.fillStyle = "rgba(50,32,60,0.14)"; ell(by + 2.6, 29.5, 6.2); ctx.fill(); // 털 위에 얹힌 그림자
+      const l = H2W(bx - 29, by), r = H2W(bx + 29, by), g = ctx.createLinearGradient(l[0], l[1], r[0], r[1]);
+      g.addColorStop(0, col.light); g.addColorStop(0.5, col.col); g.addColorStop(1, col.deep);
+      ctx.fillStyle = g; ell(by + 0.4, 29, 5.8); ctx.fill(); // 챙
+      edge(0, 1); ctx.fill();                              // 고깔
+      ctx.fillStyle = col.deep; edge(0.05, 0.19); ctx.fill(); // 띠
+      ctx.restore();
+      // 챙의 앞 반쪽: 귀 밑동 앞을 지난다(귀는 챙을 뚫고 올라온 것처럼 보인다)
+      ctx.fillStyle = g; ctx.beginPath();
+      for (let i = 0; i <= 14; i++) { const t = (i / 14) * Math.PI, p = H2W(bx + Math.cos(t) * 29, by + 0.4 + Math.sin(t) * 5.8); i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); }
+      for (let i = 14; i >= 0; i--) { const t = (i / 14) * Math.PI, p = H2W(bx + Math.cos(t) * 29, by + 0.4 + Math.sin(t) * 1.6); ctx.lineTo(p[0], p[1]); }
+      ctx.closePath(); ctx.fill();
+      const s = mid(0.46), sp = H2W(s[0] + 2.5, s[1]);
+      drawGlowStar(sp[0], sp[1], 5 * S * Math.max(0.2, Math.abs(c.turn.x)), col, 0, -0.2); // 별 장식
+    });
+  }
+  /** 쓰는 소품 층: 얼굴 다음, 내민 앞발보다 먼저(지팡이를 쥔 발이 자루 위에 온다) */
+  function drawMagicWear() {
+    if (!magic) return;
+    if (!worn.head) drawWizHat();
+    drawStaff();
+  }
+  /** 별빛 궤도의 반쪽: front = 앞 반쪽(아래), 아니면 뒤 반쪽(위) */
+  function drawOrbit(front) {
+    const m = magic, o = m && m.orb;
+    if (!o || m.ok <= 0.01) return;
+    ctx.save(); ctx.globalAlpha = m.ok * (reduced.matches ? 0.5 : 1);
+    ctx.strokeStyle = m.col.glow + "0.55)"; ctx.lineWidth = 1.5 * S; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.ellipse(o.x, o.y, o.rx, o.ry, 0, front ? 0 : Math.PI, front ? Math.PI : TAU); ctx.stroke();
+    if (!reduced.matches) for (let i = 0; i < 3; i++) {
+      const a = m.t * 1.7 + (i * TAU) / 3, sn = Math.sin(a);
+      if (sn > 0 === front) drawStar(o.x + Math.cos(a) * o.rx, o.y + sn * o.ry, (2.6 + 1.2 * sn) * S, m.col.star);
+    }
+    ctx.restore();
+  }
+  /** 띄운 물건의 자리(가운데 x, 아래 y): 떠오르는 중·떠 있는 중·내려앉는 중 */
+  function floatSpot(it) {
+    let x = it.p.x, y = it.p.y + (reduced.matches ? 0 : Math.sin(time * 2.4) * 2.5 * S);
+    if (it.from) { const k = smooth((time - it.t0) / 0.6); x = lerp(it.from[0], x, k); y = lerp(it.from[1], y, k); }
+    if (it.to) { const k = smooth((time - it.dn) / FLOAT_DOWN); x = lerp(x, it.to[0], k); y = lerp(y, it.to[1], k); }
+    return [x, y];
+  }
+  function floatStep(it, dt) {
+    const c = cat, d = carryDims(it), h = d ? d[1] : 20 * S, w = d ? d[0] : 20 * S;
+    const T = [c.x + c.face * (46 * S + w / 2), floorY - 40 * S]; // 머리 앞, 물건 폭만큼 더 앞에(몸을 안 가린다)
+    if (!it.p) { it.p = new Spring2(T[0], T[1]); it.pt = T; }
+    follow(it.p, T[0], T[1], it.pt[0], it.pt[1], 55, 9, dt); it.pt = T;
+    const [x, y] = floatSpot(it);
+    magicUse({ hand: c.mode === "act", aim: 0.45, orbit: { x, y: y - h * 0.45, rx: w * 0.5 + 9 * S, ry: 5 * S + h * 0.12 } });
+  }
+  function drawFloat(it) {
+    const d = carryDims(it);
+    if (!d || !it.p || !magic) return;
+    const [x, y] = floatSpot(it), r = Math.max(d[0], d[1]) * 0.72 + 4 * S, cy = y - d[1] / 2;
+    const gr = ctx.createRadialGradient(x, cy, r * 0.2, x, cy, r); // 별빛에 감싸인다
+    gr.addColorStop(0, magic.col.glow + "0.34)"); gr.addColorStop(1, magic.col.glow + "0)");
+    ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, cy, r, 0, TAU); ctx.fill();
+    d[2](x, y);
+  }
+
+  defineActivity("magic", { // 앉아서 별 지팡이를 휘두른다: 휘두를 때마다 별이 하나씩 떠오르고(셋까지), 별빛 궤도가 몸 둘레를 돈다
+    name: "마법 놀이", label: "마법 부리는 중", keepOnGrab: false,
+    start(A) { A.stars = []; A.swing = 0; },
+    step(A, dt) {
+      const c = cat, sw = Math.sin((A.t * TAU) / 2.6), tip = magic ? staffPts()[2] : [c.head.x, c.head.y];
+      magicUse({ hand: true, aim: -0.1 + 0.42 * sw, orbit: { x: c.x + c.face * 4 * S, y: floorY - 34 * S, rx: 60 * S, ry: 13 * S } });
+      const n = Math.floor(A.t / 2.6 + 0.25); // 휘두름의 꼭대기마다
+      if (n > A.swing && A.t > 0.9) {
+        A.swing = n;
+        if (A.stars.length < 3) { const i = A.stars.length; A.stars.push({ x: tip[0], y: tip[1], t: 0, ph: i * 2.1, dx: (i - 1) * 36 - 8, dy: 46 + (i % 2) * 16 }); }
+        else if (!reduced.matches) burst(tip[0], tip[1], 5, magic.col.star);
+      }
+      for (const s of A.stars) { // 머리 위 제자리로 떠올라 둥실거린다
+        s.t += dt;
+        const tx = c.head.x + c.face * s.dx * S, ty = Math.max(14 * S, c.head.y - s.dy * S) + (reduced.matches ? 0 : Math.sin(A.t * 2 + s.ph) * 3 * S), k = 1 - Math.exp(-dt * 2.4);
+        s.x = lerp(s.x, tx, k); s.y = lerp(s.y, ty, k);
+      }
+    },
+    pose(A, ramp) {
+      const c = cat, sw = Math.sin((A.t * TAU) / 2.6), up = Math.max(0, sw);
+      const paw = () => [ahead(17 + 4 * sw), c.head.y + (17 - 6 * up) * S];
+      return {
+        sit: true, expr: "happy", ear: 0.08, tt: -0.05 * ramp, look: magic ? staffPts()[2] : null,
+        feetW: ramp, feet: { [NEAR_FRONT]: paw }, pawFront: true, pawBeans: false,
+        tail: sitTail({ sway: 8, period: 2.6, still: 0.1, flick: [3, 6, 12, 0.4] }),
+      };
+    },
+    drawFront(A) { if (magic) for (const s of A.stars) withPop(s.x, s.y, popIn(s.t), () => drawGlowStar(s.x, s.y, 5.2 * S, magic.col, 0.8, Math.sin(A.t * 1.3 + s.ph) * 0.25)); },
+    end(A) { // 떠 있던 별도 쏙
+      const col = magic ? magic.col : magicColors();
+      for (const s of A.stars) leftovers.push({ kind: "prop", layer: "front", anchor: () => [s.x, s.y], draw: () => drawGlowStar(s.x, s.y, 5.2 * S, col, 0.8), t: 0, life: 0.36 });
+    },
+  });
 
   /* ================= 활동 모듈 =================
      활동 하나 = defineActivity 하나. 순서대로 버튼이 생긴다. 소품 그리기·계획 같은 도우미는 각 활동 바로 위에 둔다. */
@@ -3766,7 +3969,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   let wish = null;
   function aim(w) {
     wish = w && typeof w === "object"
-      ? { gift: w.gift != null ? String(w.gift) : null, play: PLAYS.has(w.play) ? w.play : null, fetch: !!w.fetch, fid: w.fid != null ? String(w.fid) : null }
+      ? { gift: w.gift != null ? String(w.gift) : null, play: PLAYS.has(w.play) ? w.play : null, fetch: !!w.fetch, fid: w.fid != null ? String(w.fid) : null, magic: !!w.magic }
       : null;
   }
   function pickGift(A) {
@@ -3775,6 +3978,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const w = wish; wish = null;
       A.id = want.id; A.kicks = 0; A.stage = "go"; A.rest = 0; A.dt = 0; A.maxRounds = 1; A.out = w.fetch;
       A.play = w.fetch ? "carry" : playFor(w.play ? { ...want, play: w.play } : want);
+      // 마법으로(neko.act magic): 물지 않고 띄워 옮긴다 — 크기를 안 가린다(큰 것도 뜬다). 벽에 건 것은 그대로
+      A.float = w.magic && want.surface !== "wall" && (w.fetch || w.play === "carry");
+      if (A.float) A.play = "carry";
       return;
     }
     const free = decor.filter((d) => !d.hidden && d.surface !== "furniture"), when = (d) => d.lastPlayed ?? -Infinity; // 탁자 위는 탁자 놀이 몫
@@ -3823,7 +4029,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function giftStand(A, d) {
     // 물건 가장자리에서 놀이마다 정한 만큼 떨어져 선다 — 크면 그만큼 멀리, 작으면 가까이(위에 앉기·숨기는 바로 그 자리)
     const { x } = giftPos(d), half = decorDims(d.shape, d.k).w / 2 / S;
-    const off = { sniff: 22, bat: 28, roll: 28, carry: 14, look: 10, tail: 10, reach: -12, knock: 40, scratch: 16, lean: 36 }[A.play];
+    const off = A.float ? 30 : { sniff: 22, bat: 28, roll: 28, carry: 14, look: 10, tail: 10, reach: -12, knock: 40, scratch: 16, lean: 36 }[A.play];
     const gap = off == null ? 0 : half + off;
     const side = Math.sign(cat.x - x) || -cat.face;
     return clamp(x + side * gap * S, EDGE * S, W - EDGE * S);
@@ -3924,14 +4130,20 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
           if (A.dt > 0.5) { setMode("idle"); A.stage = d.vx ? "rolling" : "done"; if (A.stage === "done") giftDone(A); }
           break;
         case "carry":
-          if (A.stage === "go" && A.dt > 0.45) { // 물었다: 바닥에서 감추고 입에 문다, 놓을 곳으로
-            d.hidden = true; carrying.push({ id: "decor:" + d.id, kind: "shape", shape: d.shape, k: (d.k * DD.DECOR_SIZE) / CARRY_SIZE }); // 바닥과 같은 크기로 문다
+          if (A.float) magicUse({ hand: true, aim: A.stage === "move" ? 0.7 : 0.1 + 0.5 * smooth(A.dt / 0.5) }); // 지팡이를 들어 올린다 · 내린다
+          if (A.stage === "move" && A.float) { // 띄워 온 것: 지팡이를 내리면 그 자리에 내려앉는다(다 내려온 뒤에 놓는다)
+            const it = carrying.find((o) => o.id === "decor:" + d.id);
+            if (it && it.dn == null) { it.dn = time; it.to = [clamp(ahead(30), decorM() + p.h / 2, W - decorM() - p.h / 2), floorY]; }
+            if (A.dt <= FLOAT_DOWN + 0.1) break;
+          }
+          if (A.stage === "go" && A.dt > (A.float ? 0.6 : 0.45)) { // 물었다: 바닥에서 감추고 입에 문다, 놓을 곳으로(마법이면 그 자리에서 떠오른다)
+            d.hidden = true; carrying.push({ id: "decor:" + d.id, kind: "shape", shape: d.shape, k: (d.k * DD.DECOR_SIZE) / CARRY_SIZE, ...(A.float ? { float: true, t0: time, from: [p.x, p.bottom] } : {}) }); // 바닥과 같은 크기로 문다
             if (A.out) { A.stage = "out"; setMode("idle"); leave(c.x < W / 2 ? "left" : "right"); break; } // 물고 다른 장소로
             const m = decorM() + p.h, far = c.x < W / 2 ? [W / 2, W - m] : [m, W / 2];
             A.dest = clamp(rand(far[0], far[1]), EDGE * S, W - EDGE * S); A.stage = "move"; setMode("idle");
           } else if (A.stage === "move" && A.dt > 0.45) { // 내려놓는다
-            const i = carrying.findIndex((o) => o.id === "decor:" + d.id); if (i >= 0) carrying.splice(i, 1);
-            d.hidden = false; d.px = [clamp(ahead(26), decorM() + p.h / 2, W - decorM() - p.h / 2), floorY]; d.t0 = time; // 내려놓으며 '뿅'
+            const i = carrying.findIndex((o) => o.id === "decor:" + d.id), put = i >= 0 && carrying[i].to; if (i >= 0) carrying.splice(i, 1);
+            d.hidden = false; d.px = put || [clamp(ahead(26), decorM() + p.h / 2, W - decorM() - p.h / 2), floorY]; if (!put) d.t0 = time; // 내려놓으며 '뿅'(띄워 온 건 내려앉은 그대로)
             giftDone(A);
           }
           break;
@@ -3958,6 +4170,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
           feet: { [NEAR_FRONT]: () => paw(0), [FAR_FRONT]: () => paw(Math.PI) }, reach: { [NEAR_FRONT]: 1.3, [FAR_FRONT]: 1.3 } };
       }
       if (A.play === "look") return { sit: true, look, ear: -0.14, expr: "curious", tt: -0.12 * ramp };
+      if (A.play === "carry" && A.float) { // 띄워 옮기기: 서서 가까운 앞발로 지팡이를 든다(올릴 땐 위로, 내릴 땐 아래로)
+        const up = A.stage === "move" ? 1 - smooth(A.dt / FLOAT_DOWN) : smooth(A.dt / 0.5);
+        return { ear: 0.08, expr: "happy", look, feetW: ramp, feet: { [NEAR_FRONT]: () => [ahead(20), floorY - (20 + 12 * up) * S] }, pawFront: true, pawBeans: false };
+      }
       if (A.play === "sniff" || A.play === "carry") { // 고개를 낮춰 코를 댄다(물기·내려놓기도 같은 자세)
         const k = ramp; return { tilt: 0.28 * k, dy: 6 * k, tt: 0.3 * k, ear: -0.08, expr: "curious", look };
       }
@@ -4260,11 +4476,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
 
   defineActivity("lamp", { // 조명으로 걸어가 앞발로 기둥을 톡: 켜고 끈다(밖이 어두운데 꺼져 있거나 밝은데 켜져 있을 때 감독이 고른다)
     name: "조명 켜고 끄기", label: "조명 만지는 중", roam: true,
-    start(A) { A.at = -1; },
+    // 마법으로(neko.act magic): 다가가지 않고 그 자리에서(멀면 120 안까지만) 별 지팡이로 가리켜 켜고 끈다
+    start(A) { A.at = -1; A.magic = !!(wish && wish.magic && !wish.gift && !wish.fid); if (A.magic) wish = null; },
     wander(A) {
       const f = furnOf("lamp");
       if (!f) { endAct(); return; }
-      const dir = Math.sign(f.x - cat.x) || cat.face, stand = f.x - dir * (f.box.w / 2 + 24 * S);
+      const dir = Math.sign(f.x - cat.x) || cat.face, stand = A.magic ? clamp(cat.x, f.x - 120 * S, f.x + 120 * S) : f.x - dir * (f.box.w / 2 + 24 * S);
       if (!approachX(stand)) return;
       if (cat.face !== dir) { cat.face = dir; setMode("idle"); return; }
       A.at = A.t; setMode("act");
@@ -4273,11 +4490,21 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const f = furnOf("lamp");
       if (cat.mode !== "act" || A.at < 0 || !f) return;
       const u = A.t - A.at;
+      if (A.magic) {
+        magicUse({ hand: true, aim: 0.55 });
+        if (!A.done && u > 0.8) { A.done = true; toggleLamp(f); if (!reduced.matches) burst(f.x, BASE_Y - f.box.h * 0.8, 6, magic.col.star); }
+        if (u > 2) endAct();
+        return;
+      }
       if (!A.done && u > 0.55) { A.done = true; toggleLamp(f); }
       if (u > 1.7) endAct();
     },
     pose(A) {
       const f = furnOf("lamp"), u = A.t - Math.max(0, A.at);
+      if (A.magic) { // 서서 지팡이를 조명 쪽으로 들어 톡
+        const k = u < 0.5 ? smooth(u / 0.5) : u < 1.3 ? 1 : 1 - smooth((u - 1.3) / 0.5), flick = u > 0.6 && u < 0.9 ? Math.sin(((u - 0.6) / 0.3) * Math.PI) : 0;
+        return { ear: 0.08, expr: "happy", look: f ? [f.x, BASE_Y - f.box.h * 0.8] : null, feetW: k, feet: { [NEAR_FRONT]: () => [ahead(20 + 3 * flick), floorY - (24 + 8 * k) * S] }, pawFront: true, pawBeans: false, tail: calmTail(5) };
+      }
       const w = u < 0.45 ? smooth(u / 0.45) : u < 0.75 ? 1 : 1 - smooth((u - 0.75) / 0.4);
       const pt = f ? [f.x - cat.face * 3 * S, BASE_Y - Math.min(f.box.h * 0.32, 46 * S)] : null;
       return { ear: -0.1, expr: "curious", look: pt, feetW: pt ? w : 0, feet: pt ? { [NEAR_FRONT]: () => pt } : null, tail: calmTail(5) };
@@ -6136,10 +6363,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const id = putId, i = carrying.findIndex((o) => o.id === id);
     putId = null;
     if (i < 0) return;
+    const h = carrying[i].kind === "shape" ? decorDims(carrying[i].shape, carrying[i].k || 1).h : 0;
+    const x = (carrying[i].to && carrying[i].to[0]) ?? clamp(ahead(26), decorM() + h / 2, W - decorM() - h / 2);
+    if (carrying[i].float && !(time - carrying[i].dn >= FLOAT_DOWN)) { // 띄워 온 것: 먼저 내려앉힌 뒤에 놓는다
+      if (carrying[i].dn == null) { carrying[i].dn = time; carrying[i].to = [x, floorY]; }
+      putId = id; return;
+    }
     const [it] = carrying.splice(i, 1);
     emit("carry", carrying.slice());
-    const h = it.kind === "shape" ? decorDims(it.shape, it.k || 1).h : 0;
-    const spot = spotOf(clamp(ahead(26), decorM() + h / 2, W - decorM() - h / 2), floorY, h);
+    const spot = spotOf(x, floorY, h);
     emit("put", { id: id.replace(/^(gift|decor):/, ""), ...spot });
   }
 
@@ -6706,6 +6938,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     get wearCuts() { return { ...wornCut }; },
     hitDecor,
     get carrying() { return carrying.length > 0; },
+    /** 마법 소품(고깔모자·별 지팡이)이 나와 있나: 없으면 null. hat = 모자를 그리나(머리 옷을 쓰면 생략), out = 들어가는 중, hand = 앞발에 쥠 */
+    get magic() { return magic ? { hat: !worn.head, out: magic.off >= 0, hand: magic.hand, orbit: !!magic.orbit } : null; },
     hitCarry,
     carryRect: () => (carryBox ? { ...carryBox } : null),
     on,

@@ -12,7 +12,8 @@ import type { WearCut } from "./wear-cut";
 export type NekoGiftSize = "small" | "medium" | "large";
 
 export type NekoCarryItem =
-  | { id: string; kind: "shape"; shape: unknown; size?: NekoGiftSize }
+  /** float: 물지 않고 별 지팡이로 띄워 데려간다(마법) */
+  | { id: string; kind: "shape"; shape: unknown; size?: NekoGiftSize; float?: boolean }
   | { id: string; kind: "image"; image: ImageBitmap | HTMLImageElement };
 /** 엔진이 들고 있는 꼴(모양은 검사를 거친 것) */
 export type NekoCarried =
@@ -71,6 +72,8 @@ export type NekoActivity =
   // 사용자와 놀기: 던진 장난감 쫓기·낚싯대(감독 놀아주기, 엔진 play 사건)
   | "chase"
   | "wand"
+  // 마법 놀이: 고깔모자를 쓰고 별 지팡이를 휘두른다(소품은 쓰는 동안만)
+  | "magic"
   | "lamp"
   | "cattower"
   | "wheel"
@@ -271,7 +274,9 @@ export interface NekoController {
    * 사용자가 시킨 대상(neko.act): 다음에 시작하는 선물 놀이(giftplay)는 그 선물 하나와 한 판(play 가 있으면 그 방식 — 크기·기운이
    * 안 맞으면 엔진이 맞는 것으로), fetch 면 물고 가까운 끝으로 나간다(leave → "exit"). 자유 가구 놀이는 fid 그 가구에서. 한 번 쓰면 지운다
    */
-  aim(w: { gift?: string; play?: NekoGiftPlay; fetch?: boolean; fid?: string } | null): void;
+  aim(w: { gift?: string; play?: NekoGiftPlay; fetch?: boolean; fid?: string; magic?: boolean } | null): void;
+  /** 마법 소품(고깔모자·별 지팡이)이 나와 있으면 그 상태, 없으면 null. hat = 모자를 그리나(머리 옷을 쓰면 생략) */
+  readonly magic: { hat: boolean; out: boolean; hand: boolean; orbit: boolean } | null;
   /**
    * 산책 중(화면 모드 마당): 고양이를 감추고 그 자리 바닥에 나무 팻말(발자국·화살표)을 꽂는다. 그동안 고양이는 움직이지
    * 않고 hit·hitCarry 는 거짓이라 클릭은 뒤로 지나간다(마당 선물은 그대로). false 면 팻말을 거두고 그 자리에서 다시 보인다

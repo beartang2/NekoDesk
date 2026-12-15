@@ -9,7 +9,7 @@ describe("activity-mix", () => {
   it("음악은 누워 자기 말고 모든 활동·기본 상태에 얹힌다", () => {
     const ons = Object.keys(MIX).filter((k) => k !== "music");
     const no = ons.filter((k) => !mixable(k, "music").ok);
-    expect(no).toEqual(["base:lie"]);
+    expect(no).toEqual(["magic", "base:lie"]); // 마법 놀이: 고깔모자가 헤드폰과 같은 머리 자리를 쓴다
   });
 
   it("규칙: 같은 활동 · 곁들임 아님 · 같이 안 함 · 부위 · 자세 · 소품 자리", () => {
@@ -45,8 +45,9 @@ describe("activity-mix", () => {
 
   it("2단계: 혼자 놀기 후보는 채움(fills)이 있고, 상자 뒤지기·쳐다보기도 후보다", () => {
     const solo = Object.keys(MIX).filter((k) => MIX[k].solo).sort();
-    expect(solo).toEqual(["box", "butterfly", "cattower", "climb", "dig", "draw", "fbat", "fhide", "fperch", "fscratch", "gaze", "giftplay", "groom", "knead", "lamp", "music", "reading", "snack", "sofa", "stretch", "table", "tower", "wheel", "window", "yarn"]);
-    for (const k of solo) expect(Object.values(MIX[k].fills ?? {}).some((v) => v !== 0)).toBe(true);
+    expect(solo).toEqual(["box", "butterfly", "cattower", "climb", "dig", "draw", "fbat", "fhide", "fperch", "fscratch", "gaze", "giftplay", "groom", "knead", "lamp", "magic", "music", "reading", "snack", "sofa", "stretch", "table", "tower", "wheel", "window", "yarn"]);
+    // 마법 놀이만 채움이 다 0 이다 — 고르는 무게를 두지 않는다(사용자 결정 2026-12-15)
+    for (const k of solo) expect(Object.values(MIX[k].fills ?? {}).some((v) => v !== 0)).toBe(k !== "magic");
   });
 
   it("pose 키 표는 엔진 부위만 쓴다", () => {

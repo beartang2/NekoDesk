@@ -24,6 +24,8 @@ import { josa, roParticle } from "../lib/hangul";
  * - 선물 다루기(gift + how): 놓인 선물 하나로 냄새 맡기·치기·굴리기·위에 앉기·물기는 지금 자리에 있는 것만, bring 은 물고 다른
  *   장소로 옮기거나(지금 자리 선물) 다른 자리 선물을 물어 온다. 없는 물건을 새로 만들지는 않는다(그건 산책 선물 몫)
  * - 가구에서 놀기(furniture + act): 이 자리에 놓인 가구 하나와 그 가구가 내주는 놀이
+ * - 마법으로(magic, 사용자 결정 2026-12-15): 선물 옮기기(bite·bring)는 물지 않고 별 지팡이로 띄워서, 조명은 지팡이로 가리켜서.
+ *   고르는 것은 모델이다 — 코드는 무게·횟수를 두지 않는다
  *
  * 대상은 이름 맞추기가 아니라 neko.self 가 보이는 목록의 id 로 고른다. 목록은 이름·자리를 앞에, id 는 줄 끝 따로 떨어진 칸에 둔다 —
  * id 는 도구 호출에만 쓰고 사용자에게 말하지 않는다(사용자). 자는 중·산책·밥·잡힘·숨김이면 아무것도 못 한다. 맥·폰 같다.
@@ -162,14 +164,16 @@ function chooseNow(key: NekoActivity): void {
   useNekoApp.getState().choose(key, ONE_SHOT.has(key) ? CHOSEN_ONE_SHOT_MS : CHOSEN_MS);
 }
 
-function playAct(key: string): string {
+/** 조명을 지팡이로: 다음 조명 놀이 한 번에만(엔진 aim) */
+const lampMagic = (key: string, magic: boolean) => { const on = magic && key === "lamp"; if (on) ctrlNow!.aim({ magic: true }); return on ? " 별 지팡이로 가리켜서 한다" : ""; };
+function playAct(key: string, magic = false): string {
   const opt = actOptions().find((o) => o.key === key);
   if (!opt) return `모르는 행동: ${key || "(없음)"}. 지금 할 수 있는 것: ${actOptionsText()}`;
   if (opt.why) return `${name(key)} 못 해 — ${opt.why}. 지금 할 수 있는 것: ${actOptionsText()}`;
-  const temp = tempBox(key);
+  const temp = tempBox(key), wand = lampMagic(key, magic);
   chooseNow(opt.key);
   noteMoment(`직접 고름: ${ACT_LABEL[key] ?? key}${temp ? "(임시 상자)" : ""}`);
-  return `고름: ${name(key)}${temp ? " — 이 자리에 가구 상자가 없어 임시 상자를 가져와 들어간다" : lampNote(key)}. 하던 말을 마치면 그 자리에서 한다`;
+  return `고름: ${name(key)}${temp ? " — 이 자리에 가구 상자가 없어 임시 상자를 가져와 들어간다" : lampNote(key)}.${wand} 하던 말을 마치면 그 자리에서 한다`;
 }
 
 function goTo(key: string): string {
@@ -183,7 +187,8 @@ function goTo(key: string): string {
   return `간다: ${PLACE_NAME[from]} → ${PLACE_NAME[to]}. 하던 말을 마치면 걸어 나가 ${placeTo(to)} 걸어 들어간다`;
 }
 
-function giftDo(id: string, how: string, toKey: string): string {
+function giftDo(id: string, how: string, toKey: string, magic = false): string {
+  const hold = magic ? "별 지팡이로 띄워" : "물고";
   const g = useNekoGifts.getState().gifts.find((x) => x.id === id);
   if (!g) return "그 선물이 없어(목록에 없는 id). 놓인 선물은 neko.self 에 나온다";
   const nm = giftName(g);
@@ -196,25 +201,27 @@ function giftDo(id: string, how: string, toKey: string): string {
     if (at === cur) {
       if (!to || to === cur) return `${giftJ(g, "은/는")} 이미 여기(${PLACE_NAME[cur]})에 있어. 옮길 곳(to)을 골라`;
       if (!placesOk().includes(to)) return `${josa(PLACE_NAME[to], "은/는")} 이 기기에 없어`;
-      void startErrand({ kind: "fetchTo", gift: g, to }, () => ctrlNow, `${giftJ(g, "을/를")} ${placeTo(to)} 옮기기`);
-      noteMoment(`직접 고름: ${giftJ(g, "을/를")} 물고 ${placeTo(to)}`);
-      return `한다: ${giftJ(g, "을/를")} 물고 ${placeTo(to)} 옮긴다. 하던 말을 마치면 한다`;
+      void startErrand({ kind: "fetchTo", gift: g, to, magic }, () => ctrlNow, `${giftJ(g, "을/를")} ${placeTo(to)} 옮기기`);
+      noteMoment(`직접 고름: ${giftJ(g, "을/를")} ${hold} ${placeTo(to)}`);
+      return `한다: ${giftJ(g, "을/를")} ${hold} ${placeTo(to)} 옮긴다. 하던 말을 마치면 한다`;
     }
     if (to && to !== cur) return `${giftJ(g, "은/는")} ${PLACE_NAME[at]}에 있어. 다른 자리 선물은 지금 있는 곳(${PLACE_NAME[cur]})${roParticle(PLACE_NAME[cur])}만 물어 올 수 있어`;
-    void startErrand({ kind: "fetchHere", gift: g }, () => ctrlNow, `${giftJ(g, "을/를")} 물어 오기`);
-    noteMoment(`직접 고름: ${PLACE_NAME[at]}에서 ${giftJ(g, "을/를")} 물어 옴`);
-    return `한다: ${PLACE_NAME[at]}에 있는 ${giftJ(g, "을/를")} 가지러 나갔다가 물고 ${placeTo(cur)} 돌아온다. 하던 말을 마치면 한다`;
+    void startErrand({ kind: "fetchHere", gift: g, magic }, () => ctrlNow, `${giftJ(g, "을/를")} ${magic ? "띄워" : "물어"} 오기`);
+    noteMoment(`직접 고름: ${PLACE_NAME[at]}에서 ${giftJ(g, "을/를")} ${magic ? "띄워" : "물어"} 옴`);
+    return `한다: ${PLACE_NAME[at]}에 있는 ${giftJ(g, "을/를")} 가지러 나갔다가 ${hold} ${placeTo(cur)} 돌아온다. 하던 말을 마치면 한다`;
   }
   const play = HOW_PLAY[how];
   if (!play) return `모르는 방식: ${how || "(없음)"}. 할 수 있는 것: ${GIFT_HOWS.join(", ")}`;
   if (at !== cur) return `${giftJ(g, "은/는")} ${PLACE_NAME[at]}에 있어(지금은 ${PLACE_NAME[cur]}). 그리로 가거나(go) 물어 오게(how bring) 해`;
-  ctrlNow!.aim({ gift: g.id, play });
+  const float = magic && play === "carry" && g.placed.surface !== "wall"; // 물기를 마법으로: 띄워서 이 자리 다른 데로 옮긴다(크기를 안 가린다)
+  ctrlNow!.aim({ gift: g.id, play, ...(float ? { magic: true } : {}) });
   useNekoApp.getState().choose("giftplay", CHOSEN_MS);
-  noteMoment(`직접 고름: ${nm} ${HOW_NAME[how]}`);
+  noteMoment(`직접 고름: ${nm} ${float ? "별 지팡이로 띄워 옮기기" : HOW_NAME[how]}`);
+  if (float) return `고름: ${nm} 별 지팡이로 띄워 옮기기. 하던 말을 마치면 그 선물로 가서 띄워 이 자리 다른 데에 내려놓는다`;
   return `고름: ${nm} ${HOW_NAME[how]}. 하던 말을 마치면 그 선물로 간다(크기·기운이 안 맞으면 맞는 방식으로 논다)`;
 }
 
-function furnitureDo(id: string, act: string): string {
+function furnitureDo(id: string, act: string, magic = false): string {
   const f = stageFurniture().find((x) => x.id === id);
   if (!f) return `그 가구가 이 자리(${PLACE_NAME[here()]})에 없어. 이 자리 가구는 neko.self 에 나온다`;
   const acts = furnActs(f), key = act || (acts.length === 1 ? acts[0] : "");
@@ -222,9 +229,10 @@ function furnitureDo(id: string, act: string): string {
   const opt = actOptions().find((o) => o.key === key);
   if (opt?.why) return `${name(key)} 못 해 — ${opt.why}`;
   if (f.kind === "free") ctrlNow!.aim({ fid: f.id });
+  const wand = lampMagic(key, magic);
   chooseNow(key as NekoActivity);
   noteMoment(`직접 고름: ${furnName(f)}에서 ${ACT_LABEL[key] ?? key}`);
-  return `고름: ${furnName(f)}에서 ${name(key)}${lampNote(key)}. 하던 말을 마치면 한다`;
+  return `고름: ${furnName(f)}에서 ${name(key)}${lampNote(key)}.${wand} 하던 말을 마치면 한다`;
 }
 
 /** neko.act: 결과 글(모델이 본다). 옛 부르기(활동 키 글)도 받는다 */
@@ -236,7 +244,8 @@ export function nekoAct(raw: unknown): string {
   const block = stateBlock();
   if (block && (str("go") || str("gift") || str("furniture"))) return `못 해 — ${block}`;
   if (str("go")) return goTo(str("go"));
-  if (str("gift")) return giftDo(str("gift"), str("how"), str("to"));
-  if (str("furniture")) return furnitureDo(str("furniture"), str("act"));
-  return playAct(str("act"));
+  const magic = p.magic === true;
+  if (str("gift")) return giftDo(str("gift"), str("how"), str("to"), magic);
+  if (str("furniture")) return furnitureDo(str("furniture"), str("act"), magic);
+  return playAct(str("act"), magic);
 }

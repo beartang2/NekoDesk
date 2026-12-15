@@ -154,6 +154,22 @@ describe("neko.act 시키는 일", () => {
     expect(useNekoGifts.getState().gifts.find((g) => g.id === "g2")?.placed).toMatchObject({ at: "sidebar", u: 0.4 });
   });
 
+  it("마법으로(magic): 옮기기는 물지 않고 띄워서(엔진 aim magic·carry float), 물기는 이 자리에서 띄워 옮기기 — 안 주면 지금처럼 문다", async () => {
+    const e = fakeEngine({ decorCount: 1 });
+    setActController(e.c);
+    expect(nekoAct({ gift: "g2", how: "bite", magic: true })).toMatch(/^고름: '솔방울' 별 지팡이로 띄워 옮기기/);
+    expect(e.calls.find(([m]) => m === "aim")?.[1]).toEqual([{ gift: "g2", play: "carry", magic: true }]);
+    e.calls.length = 0;
+    expect(nekoAct({ gift: "g2", how: "sniff", magic: true })).toMatch(/^고름: '솔방울' 냄새 맡기/); // 옮기는 것이 아니면 그대로
+    expect(e.calls.find(([m]) => m === "aim")?.[1]).toEqual([{ gift: "g2", play: "sniff" }]);
+    e.calls.length = 0;
+    expect(nekoAct({ gift: "g2", how: "bring", to: "room", magic: true })).toMatch(/^한다: '솔방울'을 별 지팡이로 띄워 방으로 옮긴다/);
+    await settle();
+    expect(e.calls.find(([m]) => m === "aim")?.[1]).toEqual([{ gift: "g2", fetch: true, magic: true }]);
+    expect((e.calls.find(([m]) => m === "carry")?.[1] as { float?: boolean }[])[0].float).toBe(true);
+    expect(useNekoGifts.getState().gifts.find((g) => g.id === "g2")?.placed).toMatchObject({ at: "sidebar", u: 0.4 });
+  });
+
   it("없는 선물·선물함 선물·다른 자리 선물 놀이·자는 중은 거절하고 까닭을 돌려준다", () => {
     const e = fakeEngine({ decorCount: 1 });
     setActController(e.c);

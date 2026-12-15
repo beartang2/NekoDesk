@@ -472,6 +472,7 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
         how: { type: "string", enum: [...GIFT_HOWS], description: "선물로 할 것: sniff 냄새 맡기 · bat 치기 · roll 굴리기 · sit_on 위에 앉기 · bite 물기 · bring 물어 옮기기" },
         to: { type: "string", enum: [...PLACE_KEYS], description: "bring: 지금 자리 선물을 옮길 곳. 다른 자리 선물은 지금 자리로 물어 온다(빼)" },
         furniture: { type: "string", description: "neko.self 이 자리 가구 목록의 id" },
+        magic: { type: "boolean", description: "별 지팡이 마법으로: 선물 옮기기(bite·bring)는 띄워서, 조명(lamp)은 지팡이로" },
       },
     },
     readOnly: true,
