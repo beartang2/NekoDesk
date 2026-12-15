@@ -6263,8 +6263,25 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function flyGoal(F) {
     const g = F.goal;
     if (!g) return null;
+    // 집이 다른 모니터다(잡고 건너왔다 — 세계를 옮길 때 집 x 도 같이 옮겨져 이 모니터 밖을 가리킨다, flyWorld): 그쪽으로 맞닿은 모니터가 있으면
+    // 그 끝을 열고(걸어서 건널 때와 같은 길 — 넘으면 checkEdges 가 "edge", 호스트가 창을 옮기고 shiftWorld) 두 모니터가 겹치는 높이로 날아 넘는다.
+    // 넘을 길이 없으면(그 모니터가 빠졌다·위아래로만 붙었다) 여기서 내려앉는다
+    const away = WORLD && (g.x < 0 ? "left" : g.x > W ? "right" : null);
+    if (away) {
+      const next = MONITORS && MONITORS.find(([mx, my, w, h]) => (away === "right" ? Math.abs(mx - W) < 2 : Math.abs(mx + w) < 2) && my < H && my + h > 0);
+      if (!next) { F.goal = null; return null; }
+      const over = away === "right" ? cat.x > W : cat.x < 0; // 끝을 넘었다(호스트가 창을 옮길 차례)
+      if (!over || movedAt > (F.crossAt ?? -1e9)) F.crossAt = over ? time : null;
+      if (F.crossAt != null && time - F.crossAt > 2.5) { F.goal = null; return null; } // 넘었는데도 창이 안 옮겨진다(호스트가 거절): 여기서 내려앉는다
+      if (!EDGES[away]) setEdges({ ...EDGES, [away]: true });
+      const top = Math.max(0, next[1]), low = Math.min(H, next[1] + next[3], BASE_Y), y = clamp(cat.y, top + 110 * S, Math.max(top + 110 * S, low - 70 * S));
+      return [away === "right" ? Math.max(g.x, W + BEYOND * S) : Math.min(g.x, -BEYOND * S), y, low];
+    }
     const t = g.top != null ? TOPS.find((o) => o.id === g.top) : null;
-    if (g.top != null && !t) { F.goal = null; return null; }
+    if (g.top != null && !t) {
+      if (time - movedAt < 1.5) return [g.x, cat.y, BASE_Y]; // 막 모니터를 건넜다: 이 모니터의 창 윗변(setPerches)이 오기를 잠깐 기다리며 그쪽으로
+      F.goal = null; return null; // 올라탔던 창이 닫혔다: 여기서 내려앉는다
+    }
     const floor = t ? t.y : BASE_Y, m = PERCH_M * S;
     const x = t ? (t.x1 - t.x0 > 2 * m ? clamp(g.x, t.x0 + m, t.x1 - m) : (t.x0 + t.x1) / 2) : clamp(g.x, EDGE * S, W - EDGE * S);
     return [x, floor - (standH() + 22) * S, floor];
@@ -6844,8 +6861,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
    * ground: 새 모니터의 바닥. dy 에 바닥 차이가 이미 들어 있으니 바닥만 바꾸고 세계는 다시 맞추지 않는다 — 따로 setGround 를
    * 부르면 rescaleWorld 가 바닥 차이만큼 한 번 더 옮겨 다리·머리·목덜미가 튀었다가 돌아왔다
    */
+  let movedAt = -1e9; // 마지막으로 다른 모니터로 옮겨진 때(time) — 날아 돌아오다 막 건넜으면 그 모니터 창 윗변을 잠깐 기다린다(flyGoal)
   function shiftWorld(dx, dy, ground) {
     const moved = Number.isFinite(dx) && Number.isFinite(dy) && (dx || dy);
+    if (moved) movedAt = time;
     const floor = WORLD && Number.isFinite(ground) && ground !== BASE_Y;
     if (!moved && !floor) return;
     const c = cat, F0 = floorY;
