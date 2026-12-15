@@ -156,11 +156,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /* 아우라(사용자 2026-12-15): 고양이 둘레 아주 옅은 포인트 색 빛 — 털이 바탕과 비슷해도 경계가 겨우 갈린다(선 없이, '선택된' 느낌이 안 나게).
      캔버스에 CSS drop-shadow 를 건다: 합성 때 GPU 가 흐린다(캔버스 그림·shadowBlur 는 그대로). 마당은 뒤(배경화면·다른 창)를 모르니 늘 아주 옅게
      (반경 5·0.22 — 나비·풍선·효과에도 같이 둘린다), 방·거실·폰은 호스트가 벽과의 대비로 잰 세기(setAura 0..1 → 반경 5~6·투명도 0~0.36, 0 이면 안 건다) */
-  let auraK = 0;
+  let auraK = 0, auraSet = ""; // auraSet: 엔진이 마지막으로 건 filter — 안 건 filter(호스트 것: 부팅 네코 테두리 nekoRim)는 안 지운다
   function applyAura() {
     const [r, a] = WORLD ? [5, 0.22] : [5 + auraK, 0.36 * auraK];
     const c = hex2rgb(/^#[0-9a-f]{6}$/i.test(theme.accent || "") ? theme.accent : "#e8618c");
-    canvas.style.filter = a >= 0.01 ? `drop-shadow(0 0 ${(r * clamp(S || 1, 0.6, 1.4)).toFixed(1)}px rgba(${c.join(", ")}, ${a.toFixed(3)}))` : "";
+    const f = a >= 0.01 ? `drop-shadow(0 0 ${(r * clamp(S || 1, 0.6, 1.4)).toFixed(1)}px rgba(${c.join(", ")}, ${a.toFixed(3)}))` : "";
+    if (f !== auraSet) canvas.style.filter = auraSet = f;
   }
   function readTheme() { Object.assign(theme, THEMES[themeDark ? "dark" : "light"]); if (accentCol) theme.accent = accentCol; }
   /** 포인트 색 계열: k > 0 은 흰색 쪽(옅게), k < 0 은 먹색 쪽(짙게). 소품의 색 있는 부분이 쓴다 */

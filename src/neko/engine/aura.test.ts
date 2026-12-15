@@ -47,6 +47,22 @@ describe("아우라", () => {
     n.destroy();
   });
 
+  test("아우라를 안 걸면 호스트가 캔버스에 건 filter(부팅 네코 테두리)를 지우지 않는다 — 켰다 끄면 엔진 것만 지운다", () => {
+    const cv = document.createElement("canvas");
+    cv.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, right: 640, bottom: 320, width: 640, height: 320, toJSON() {} });
+    const rim = "drop-shadow(0 0 1.4px rgba(255, 255, 255, 0.55))";
+    cv.style.filter = rim;
+    const n = createNeko(cv, { wander: false, transparent: true }) as NekoController;
+    n.setTheme({ dark: true, accent: "#3c8cdc" });
+    n.setAura(0);
+    expect(cv.style.filter).toBe(rim);
+    n.setAura(1);
+    expect(cv.style.filter).toContain("0.360");
+    n.setAura(0);
+    expect(cv.style.filter).toBe("");
+    n.destroy();
+  });
+
   test("마당: 늘 아주 옅게(0.22) — 호스트가 0 을 보내도", () => {
     const { n, cv } = engine(true);
     expect(cv.style.filter).toContain("rgba(60, 140, 220, 0.220)");
