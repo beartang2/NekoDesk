@@ -813,8 +813,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       if (P && P.dy) y += P.dy * S;
       y += (AD.dy || 0) * S;
       c.y = y;
+      // 몸을 앞으로 내밀기(pose lean, S 단위 — 상자 뒤지기): 발은 그 자리에 둔 채 몸만. 내민 만큼만 옮겼다 되돌린다(쌓이지 않게)
+      const ln = (P && P.lean ? P.lean : 0) * S * c.face;
+      if (ln !== (c.leanX || 0)) { c.x += ln - (c.leanX || 0); c.leanX = ln; }
       if (P && P.pos) { c.x = P.pos[0]; c.y = P.pos[1]; } // 활동이 몸 자리를 직접 정함(벽 타기)
-    }
+    } else c.leanX = 0;
 
     // 다리: 뿌리 자리(체형), 길이와 마디 비율(다리 길이), 굵기(체형). 앉을 땐 앞다리를 곧게 펴서 바닥을 짚는다
     const sv = clamp(c.sit.x, 0, 1);
@@ -2348,7 +2351,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
        overlay(A, ramp) 곁들일 때 더할 차이 { tt, ear, sq, tilt, dy, tail }. 얹는 부위가 있는 활동만
        kit.wear         몸에 쓰는 소품(헤드폰): 고양이 바로 다음, 앞 소품보다 먼저 그린다 — 상자 앞벽·그릇에 가려진다
      곁들임(cat.side): 주 활동(없으면 기본 상태) 위에 얹는 활동 하나. 같이 되는지는 activity-mix.js 의 mixable 이 정한다
-     pose 키: sit·loaf 바탕 자세 · tilt 몸 기울기(+면 앞이 내려감) · dy 몸 낮추기 · sq 눌림 · pos 몸 자리(월드)
+     pose 키: sit·loaf 바탕 자세 · tilt 몸 기울기(+면 앞이 내려감) · dy 몸 낮추기 · lean 몸을 앞으로 내밀기(발은 그대로) · sq 눌림 · pos 몸 자리(월드)
        feet{다리번호: (L, 엉덩이) → [x, y]} 발 목표 · feetW 섞는 정도 · pawFront 앞발(아래팔)을 얼굴 앞에(true | 다리번호 배열, pawBeans: false 면 젤리 없이)
        bend{다리번호: [x, y]} 관절이 꺾이는 쪽(월드 방향, bendW 로 섞음. 기본은 발 방향을 따라 돌아가서 거의 필요 없다)
        reach{다리번호: 배율} 다리를 더 뻗게 · 들어 올린 발이 다리 길이보다 멀면 최대 1.5배까지 자동으로 늘지만, 머리를 숙여 오게 하는 편이 자연스럽다(pawToFace)
@@ -4409,22 +4412,28 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   });
 
   /* ----- 상자에 쏙 ----- */
+  /* 상자 그림(상자에 쏙·상자 뒤지기): 앞에서 살짝 내려다본 한 시점. 입구는 앞 테두리(top)와 뒤 테두리(그 위 D, 양끝이 IN 만큼 좁다) 사이.
+     뚜껑 날개 넷 — 뒤는 서 있고, 좌우는 옆으로 벌어지고(둘 다 뒤 겹: 고양이 뒤), 앞은 앞으로 접혀 앞면에 늘어진다(앞 겹).
+     bx.lean(-1 왼쪽 | 1 오른쪽)·bx.press(0..1): 고양이가 기댄 쪽 옆 날개는 눌려 옆면을 따라 접힌다(고양이 밑에 깔린다) */
   function drawBox(bx, part) {
-    const s = S, x0 = bx.x - bx.w / 2, x1 = bx.x + bx.w / 2, top = floorY - bx.h;
-    if (part === "back") { // 상자 안쪽 뒷벽과 뒤 날개(상자는 포인트 색 계열 — 안쪽은 짙게, 앞면은 옅게)
-      ctx.fillStyle = ptc(-0.12);
-      ctx.beginPath(); ctx.moveTo(x0 + 5 * s, top - 6 * s); ctx.lineTo(x1 - 5 * s, top - 6 * s); ctx.lineTo(x1, top); ctx.lineTo(x0, top); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = ptc(0.18);
-      ctx.beginPath(); ctx.moveTo(x0 + 5 * s, top - 6 * s); ctx.lineTo(x0 + 14 * s, top - 18 * s); ctx.lineTo(bx.x - 4 * s, top - 15 * s); ctx.lineTo(bx.x - 2 * s, top - 6 * s); ctx.closePath(); ctx.fill();
+    const s = S, x0 = bx.x - bx.w / 2, x1 = bx.x + bx.w / 2, top = floorY - bx.h, D = 6 * s, IN = 5 * s;
+    const quad = (col, ...p) => { ctx.fillStyle = col; ctx.beginPath(); p.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); ctx.fill(); };
+    if (part === "back") { // 포인트 색 계열 — 안쪽은 짙게, 빛 받는 날개 안쪽 면은 옅게
+      quad(ptc(0.2), [x0 + IN, top - D], [x0 + IN + 1.5 * s, top - D - 13 * s], [x1 - IN - 1.5 * s, top - D - 13 * s], [x1 - IN, top - D]); // 뒤 날개: 서 있다
+      quad(ptc(-0.12), [x0 + IN, top - D], [x1 - IN, top - D], [x1, top], [x0, top]); // 입구로 보이는 안쪽 뒷벽
+      for (const d of [-1, 1]) { // 옆 날개: 옆 테두리(앞 모서리 → 뒤 모서리)에서 바깥으로. a = 곧게 선 데서 바깥으로 젖힌 각
+        const xf = d < 0 ? x0 : x1, xb = xf - d * IN, pr = bx.lean === d ? bx.press || 0 : 0, a = lerp(1.0, 2.9, pr), L = 14 * s;
+        const ox = d * Math.sin(a) * L, oy = -Math.cos(a) * L;
+        quad(ptc(lerp(0.3, 0.08, pr)), [xf, top], [xb, top - D], [xb + ox * 0.9, top - D + oy * 0.9], [xf + ox, top + oy]);
+      }
       return;
     }
-    const hh = bx.h + 6 * s; // 앞면 아래쪽은 바닥 쪽으로 조금 더 내려 그린다(배 밑 털이 상자 밑으로 비치지 않게, 바닥에 놓인 느낌)
+    const hh = bx.h + 6 * s, fl = Math.min(13 * s, bx.h * 0.42); // 앞면 아래쪽은 바닥 쪽으로 조금 더 내려 그린다(배 밑 털이 상자 밑으로 비치지 않게, 바닥에 놓인 느낌)
     ctx.fillStyle = ptc(0.42); roundRect(ctx, x0, top, bx.w, hh, 2 * s); ctx.fill(); // 앞면
-    ctx.fillStyle = ptc(0.6); ctx.fillRect(x0 + 1 * s, top, bx.w - 2 * s, 3 * s);
-    ctx.fillStyle = "rgba(255,255,255,0.3)"; ctx.fillRect(bx.x - 5 * s, top, 10 * s, hh); // 테이프
-    ctx.fillStyle = ptc(0.3); // 앞 날개: 양쪽으로 벌어진 뚜껑
-    ctx.beginPath(); ctx.moveTo(x0, top); ctx.lineTo(x0 - 13 * s, top - 9 * s); ctx.lineTo(x0 - 9 * s, top - 13 * s); ctx.lineTo(x0 + 4 * s, top - 2 * s); ctx.closePath(); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(x1, top); ctx.lineTo(x1 + 13 * s, top - 9 * s); ctx.lineTo(x1 + 9 * s, top - 13 * s); ctx.lineTo(x1 - 4 * s, top - 2 * s); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.3)"; ctx.fillRect(bx.x - 5 * s, top + hh * 0.62, 10 * s, hh * 0.38); // 바닥 이음매 테이프가 앞면으로 올라온 끝
+    quad(ptc(0.26), [x0 + s, top + fl - s], [x1 - s, top + fl - s], [x1 - s, top + fl + 1.8 * s], [x0 + s, top + fl + 1.8 * s]); // 앞 날개 밑 그림자
+    quad(ptc(0.55), [x0, top], [x1, top], [x1 + 1.5 * s, top + fl], [x0 - 1.5 * s, top + fl]); // 앞 날개: 앞으로 접혀 앞면에 늘어졌다(안쪽 면)
+    ctx.fillStyle = ptc(0.68); ctx.fillRect(x0, top, bx.w, 2 * s); // 접힌 모서리(앞 테두리)
   }
   defineActivity("box", { // 상자가 뿅 → 쏙 들어가서: 눈만 빼꼼 / 얼굴을 쑥 내밀고 두리번 / 앞발을 걸치고 얼굴 내밀기 / 쏙 숨기
     name: "상자에 쏙", label: "상자 속에 숨는 중",
@@ -5098,12 +5107,14 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     },
   });
 
-  defineActivity("dig", { // 상자 뒤지기(파일 도구): 상자 가장자리에 기대 앞발로 안을 뒤적뒤적, 고개를 넣었다 뺐다, 가끔 종이가 툭 튀어나온다
-    name: "상자 뒤지기", label: "상자 뒤지는 중", room: 104,
+  defineActivity("dig", { // 상자 뒤지기(파일 도구): 뒷발로 서서 상자 테두리에 기대 앞발을 테두리 너머 안으로 넣어 뒤적뒤적, 고개를 넣었다 뺐다, 가끔 종이가 툭 튀어나온다
+    name: "상자 뒤지기", label: "상자 뒤지는 중", room: 114,
     start(A, kit) {
-      const box = (A.box = { x: ahead(72), w: 62 * S, h: 32 * S }); A.paperT = 1.4; A.lastPaper = null;
-      kit.back(() => [box.x, floorY], () => drawBox(box, "back"));
-      kit.front(() => [box.x, floorY], () => drawBox(box, "front"));
+      // 가까운 옆면은 서 있던 앞발 바로 앞(36): 일어서기 전에도 발이 상자에 안 묻힌다. 그쪽 옆 날개는 기대면 눌린다(drawBox lean·press)
+      // 상자는 일어선 다음에 뿅(0.25초 뒤): 앞발을 드는 길이 상자 옆면을 지나지 않게
+      const box = (A.box = { x: ahead(36 + 32), w: 64 * S, h: 28 * S, lean: -cat.face, press: 0 }); A.paperT = 1.4; A.lastPaper = null;
+      kit.back(() => [box.x, floorY], () => drawBox(box, "back"), { delay: 0.25 });
+      kit.front(() => [box.x, floorY], () => drawBox(box, "front"), { delay: 0.25 });
       burst(box.x, floorY - 30 * S);
     },
     step(A, dt) {
@@ -5115,14 +5126,17 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       }
       if (A.lastPaper && A.lastPaper.t > A.lastPaper.life) A.lastPaper = null;
     },
+    /* 구조에 맞게(사용자 2026-12-15 — 상자를 뚫고 보는 것 같았다): 앞을 들고 일어서 어깨가 테두리보다 높다 — 앞발은 테두리 위를 넘어 안으로
+       내려가고(테두리 아래는 앞면이 가린다 = 상자 안), 고개도 테두리 위를 넘어 안쪽에서 숙인다. 옆면을 가로지르는 몸은 늘 테두리 위 */
     pose(A, ramp) {
-      const c = cat, b = A.box, rimY = floorY - b.h, near = b.x - c.face * (b.w / 2 - 10 * S);
-      const sc = A.t * TAU * 3.2, dig = (k) => [near + c.face * (4 + 4 * Math.sin(sc + k * Math.PI)) * S, rimY + (7 + 3 * Math.cos(sc + k * Math.PI)) * S];
-      const cyc = A.t % 3.4, inBox = cyc < 2.2 ? smooth(cyc / 0.4) : 1 - smooth((cyc - 2.2) / 0.4); // 고개를 넣었다 뺐다
+      const c = cat, b = A.box, rimY = floorY - b.h, near = b.x - (c.face * b.w) / 2;
+      b.press = ramp;
+      const sc = A.t * TAU * 3.2, dig = (k) => [near + c.face * (11 + 4 * Math.sin(sc + k * Math.PI)) * S, rimY + (3 + 7 * Math.cos(sc + k * Math.PI)) * S]; // 긁어 올릴 때 발끝이 테두리 위로 잠깐 보인다
+      const cyc = A.t % 3.4, inBox = (cyc < 2.2 ? smooth(cyc / 0.4) : 1 - smooth((cyc - 2.2) / 0.4)) * ramp; // 고개를 넣었다 뺐다
       const pp = A.lastPaper;
       return {
-        tilt: 0.2 * ramp, dy: 2 * ramp, ear: -0.06, expr: "curious", lid: 0.05, tt: 0.18 * inBox,
-        head: (anc) => [lerp(anc[0], b.x - c.face * 16 * S, 0.6 * inBox * ramp), lerp(anc[1], rimY - 8 * S, 0.75 * inBox * ramp)], // 고개를 상자 쪽으로 쑥
+        tilt: -(0.45 - 0.33 * inBox) * ramp, dy: -(8 - 3 * inBox) * ramp, lean: 2 * ramp + 14 * inBox, ear: -0.06, expr: "curious", lid: 0.05, tt: 0.18 * inBox,
+        head: (anc) => [lerp(anc[0], near + c.face * 23 * S, inBox), lerp(anc[1], rimY - 11 * S, inBox)], // 고개는 테두리 위를 넘어 안쪽에서 숙인다(턱이 테두리 밑으로)
         look: pp ? [pp.x, pp.y] : [b.x, rimY + 6 * S],
         feetW: ramp, feet: { [NEAR_FRONT]: () => dig(0), [FAR_FRONT]: () => dig(1) },
         tail: { base: 214, curl: 4, hook: 12, sway: 9, period: 1.4, still: 0, flick: null, dyn: TAIL_CALM },
