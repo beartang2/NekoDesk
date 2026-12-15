@@ -4441,7 +4441,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       A.ph = "peek"; A.pt = 0; A.dur = 1.6; A.hy = 6; A.hv = 0; A.pw = 0; A.ta = 0;
       // 상자 가구가 놓여 있으면 그리로 걸어가 들어간다(사용자: 상자 놀이는 상자 가구로). 그림은 정지 그림 층(뒤)과 엔진(앞 겹)
       const f = furnOf("box");
-      if (f) { A.fbox = f; A.box = { x: f.x, w: f.box.w, h: f.box.h * 0.88 }; return; }
+      if (f) { A.fbox = f; A.box = { x: f.x, w: f.box.w, h: -FA.boxOpening(S, f.slotW).rim }; return; } // 높이 = 앞 테두리(머리·걸친 앞발의 기준)
       // 상자는 고양이를 다 담아야 한다: 높이는 식빵 자세 몸통 위까지, 폭은 엉덩이 끝부터 (안쪽으로 당긴) 머리 앞까지 + 털 여유
       const c = cat, B = c.bd, fur = { short: 3, medium: 7, long: 16 }[c.fur];
       const back = (50 * B.bx + fur) * S, front = (64 * B.bx + fur * 0.6) * S;
@@ -4454,7 +4454,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     wander(A) {
       const f = A.fbox && furnOf("box");
       if (!f) { if (cat.mode !== "act") setMode("act"); return; }
-      A.box = { x: f.x, w: f.box.w, h: f.box.h * 0.88 };
+      A.box = { x: f.x, w: f.box.w, h: -FA.boxOpening(S, f.slotW).rim };
       if (approachX(f.x - cat.face * 7 * S, 3)) { A.ta = A.t; setMode("act"); } // 머리 쪽이 상자 안에 들게(뿅 상자와 같은 자리)
     },
     step(A, dt) {

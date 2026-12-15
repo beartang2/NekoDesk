@@ -72,19 +72,23 @@ const TABLE_PARTS = (runner) => [
   { t: "rrect", x: 0, y: -10.8, w: 26, h: 1.8, rad: 0.8, rot: 0, c: "brown.light" },
   { t: "rrect", x: 0, y: -10.5, w: 8, h: 1.3, rad: 0.4, rot: 0, c: runner },
 ];
-// 상자: 뒤 겹(안쪽 그늘 벽·뒤 날개)과 앞 겹(앞 벽·앞 날개·테이프). 고양이가 들어가면 그 사이에 그린다. 18.5 칸 = 0.8
+// 상자: 앞에서 살짝 내려다본 한 시점(엔진의 뿅 상자 drawBox 와 같은 구조, 사용자 2026-12-15). 입구는 앞 테두리(BOX_RIM)와 뒤 테두리(그 위 1.4,
+// 양끝이 1.2 좁다) 사이. 뚜껑 날개 넷 — 뒤는 서 있고 좌우는 옆 테두리에서 바깥으로 벌어지고(뒤 겹), 앞은 앞으로 접혀 앞벽에 늘어진다(앞 겹).
+// 고양이가 들어가면 두 겹 사이에 그린다. 높이 18.5 칸 = 0.8, 폭 27.6 칸(벌어진 옆 날개 끝)
+const BOX_RIM = -14;
 const BOX_BACK = [
-  { t: "poly", pts: [[-10.5, -16], [-1, -16], [-3, -18.5], [-11.5, -18]], round: 0.4, c: "orange" },
-  { t: "poly", pts: [[10.5, -16], [1, -16], [3, -18.5], [11.5, -18]], round: 0.4, c: "orange" },
-  { t: "rrect", x: 0, y: -9, w: 21, h: 14, rad: 0.6, rot: 0, c: "brown" },
+  { t: "rrect", x: 0, y: -7, w: 21, h: 13.4, rad: 0.6, rot: 0, c: "brown" }, // 앞벽 뒤(안 보인다 — 앞벽 둥근 모서리 틈 메우기)
+  { t: "poly", pts: [[-9.8, -15.4], [-9.45, -18.5], [9.45, -18.5], [9.8, -15.4]], round: 0.4, c: "orange" },
+  { t: "poly", pts: [[-9.8, -15.4], [9.8, -15.4], [11, BOX_RIM], [-11, BOX_RIM]], round: 0.2, c: "brown.dark" },
+  { t: "poly", pts: [[-11, BOX_RIM], [-9.8, -15.4], [-12.3, -17], [-13.8, -15.8]], round: 0.4, c: "orange.light" },
+  { t: "poly", pts: [[11, BOX_RIM], [9.8, -15.4], [12.3, -17], [13.8, -15.8]], round: 0.4, c: "orange.light" },
 ];
-/** tape = 테이프 색(포인트 색 계열, 없으면 흰색) */
+/** tape = 테이프 색(포인트 색 계열, 없으면 흰색) — 바닥 이음매에서 앞벽으로 올라온 끝 */
 const BOX_FRONT = (tape) => [
-  { t: "rrect", x: 0, y: -6, w: 22, h: 12, rad: 0.9, rot: 0, c: "brown.light" },
-  { t: "rrect", x: 0, y: -11.6, w: 22, h: 1, rad: 0.4, rot: 0, c: "brown" },
-  { t: "poly", pts: [[-11, -12], [-1, -12], [-3, -15.5], [-13.5, -14.5]], round: 0.5, c: "orange.light" },
-  { t: "poly", pts: [[11, -12], [1, -12], [3, -15.8], [13.8, -14.2]], round: 0.5, c: "orange.light" },
-  { t: "rrect", x: 0, y: -7, w: 3, h: 6, rad: 0.5, rot: 0, c: tape },
+  { t: "rrect", x: 0, y: -7, w: 22, h: 14, rad: 0.9, rot: 0, c: "brown.light" },
+  { t: "rrect", x: 0, y: -2.6, w: 3, h: 5.2, rad: 0.5, rot: 0, c: tape },
+  { t: "rrect", x: 0, y: -10.5, w: 21.4, h: 0.9, rad: 0.3, rot: 0, c: "brown" }, // 앞 날개 밑 그림자
+  { t: "poly", pts: [[-11, BOX_RIM], [11, BOX_RIM], [11.4, -10.7], [-11.4, -10.7]], round: 0.5, c: "orange.light" }, // 앞 날개: 앞으로 접혀 늘어졌다
 ];
 
 /**
@@ -170,7 +174,7 @@ export function wheelCircle(S, slotW) {
  */
 export function boxOpening(S, slotW) {
   const { u } = furnitureBox("box", S, slotW);
-  return { x0: -11 * u, x1: 11 * u, rim: -12 * u };
+  return { x0: -11 * u, x1: 11 * u, rim: BOX_RIM * u };
 }
 
 /** 올라앉는 면(px, 가운데 x·바닥 y 기준): 엔진이 캣타워·소파 위에 앉을 때. 칸 맞춤으로 줄면 면도 같이 */
