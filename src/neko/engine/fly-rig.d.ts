@@ -18,3 +18,10 @@ export function stepCanopy(pts: { x: number; y: number; vx: number; vy: number }
 export type Wing = { ph: number; a: [number, number, number]; v: [number, number, number] };
 export function stepWing(w: Wing, dt: number, o: { rate: number; amp: number; rest?: number[]; k?: number; d?: number }): number;
 export function makeWing(rest?: number[]): Wing;
+
+/** 날개 마디 끝 폭(뿌리 → 끝, S) */
+export const WING_WIDTH: number[];
+/** 뒷가장자리 가운데 깃이 더 긴 만큼(S) */
+export const WING_BULGE: number;
+/** 뒷가장자리 깃 n 장의 자리·방향·길이·반폭(뿌리 쪽 → 끝 쪽) */
+export function wingFeathers(n: number, wdAt: (u: number) => number, k: number): { u: number; kd: number; kn: number; len: number; w: number; base: number }[];

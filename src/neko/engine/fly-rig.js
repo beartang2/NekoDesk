@@ -153,3 +153,18 @@ export function stepWing(w, dt, { rate, amp, rest = [-0.5, -0.25, -0.15], k = 26
   return -Math.cos(w.ph); // 내리칠 때(위상 0 근처 → π) 몸을 든다
 }
 export const makeWing = (rest = [-0.5, -0.25, -0.15]) => ({ ph: 0, a: [rest[0], rest[0] + rest[1], rest[0] + rest[1] + rest[2]], v: [0, 0, 0] });
+
+/** 날개 마디 끝 폭(뿌리 → 끝, S): 몸통 쪽 관절을 도톰하게(사용자 2026-12-15) */
+export const WING_WIDTH = [20, 24, 17, 5];
+/** 뒷가장자리 가운데 깃이 더 긴 만큼(S): 깃 끝을 잇는 선이 안으로 오목한 아치(날카로워 보였다) 대신 바깥으로 살짝 볼록하다 */
+export const WING_BULGE = 8;
+/**
+ * 뒷가장자리 깃 n 장(뿌리 쪽 → 끝 쪽): 뼈 위 자리 u, 방향(뼈 kd · 뒤쪽 kn 섞기), 길이 len, 반폭 w, 뼈에서 뿌리까지 base.
+ * wdAt(u) = 그 자리 날개 폭, k = 길이 단위(S·펼친 정도). 끝으로 갈수록 뼈 쪽으로 눕고 조금 길며, 가운데 깃이 WING_BULGE 만큼 더 길다
+ */
+export function wingFeathers(n, wdAt, k) {
+  return Array.from({ length: n }, (_, j) => {
+    const v = n > 1 ? j / (n - 1) : 0.5, u = 0.12 + 0.7 * v, wd = wdAt(u);
+    return { u, kd: 0.2 + 0.5 * v, kn: 1 - 0.45 * v, len: wd * 0.8 + (2.5 + 2 * v + WING_BULGE * Math.sin(Math.PI * v)) * k, w: (4.4 - 1.2 * v) * k, base: wd * 0.3 };
+  });
+}

@@ -22,7 +22,7 @@ import { roomWindows } from "./room-window.js";
 import { WEAR_SLOTS, GARMENT_SLOTS, WEAR_TAIL_AT, neckLift, wearBox, wearFrame, wearTexBox } from "./wear-frame.js";
 import { composeGarment, cutOf } from "./wear-cut.js";
 import { COATS, EYES, INK, WHITE, coatOf, hex2rgb, mixc } from "./coat-colors.js";
-import { THROW_BACK_V, RIDES, pickRide, shouldOpen, steer, makeRope, stepRope, pushApart, stepSwing, canopyRest, stepCanopy, stepWing, makeWing } from "./fly-rig.js";
+import { THROW_BACK_V, RIDES, pickRide, shouldOpen, steer, makeRope, stepRope, pushApart, stepSwing, canopyRest, stepCanopy, stepWing, makeWing, WING_WIDTH, wingFeathers } from "./fly-rig.js";
 
 export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 strict
   /* ============================================================
@@ -153,6 +153,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   };
   let themeDark = options.dark !== false;
   let accentCol = null; // 앱 포인트 색(설정 › 포인트 색상 — setTheme accent). 있으면 테마 강조색을 덮어 소품·반짝이·음표가 따른다
+  /* 아우라(사용자 2026-12-15): 고양이 둘레 아주 옅은 포인트 색 빛 — 털이 바탕과 비슷해도 경계가 겨우 갈린다(선 없이, '선택된' 느낌이 안 나게).
+     캔버스에 CSS drop-shadow 를 건다: 합성 때 GPU 가 흐린다(캔버스 그림·shadowBlur 는 그대로). 마당은 뒤(배경화면·다른 창)를 모르니 늘 아주 옅게
+     (반경 5·0.22 — 나비·풍선·효과에도 같이 둘린다), 방·거실·폰은 호스트가 벽과의 대비로 잰 세기(setAura 0..1 → 반경 5~6·투명도 0~0.36, 0 이면 안 건다) */
+  let auraK = 0;
+  function applyAura() {
+    const [r, a] = WORLD ? [5, 0.22] : [5 + auraK, 0.36 * auraK];
+    const c = hex2rgb(/^#[0-9a-f]{6}$/i.test(theme.accent || "") ? theme.accent : "#e8618c");
+    canvas.style.filter = a >= 0.01 ? `drop-shadow(0 0 ${(r * clamp(S || 1, 0.6, 1.4)).toFixed(1)}px rgba(${c.join(", ")}, ${a.toFixed(3)}))` : "";
+  }
   function readTheme() { Object.assign(theme, THEMES[themeDark ? "dark" : "light"]); if (accentCol) theme.accent = accentCol; }
   /** 포인트 색 계열: k > 0 은 흰색 쪽(옅게), k < 0 은 먹색 쪽(짙게). 소품의 색 있는 부분이 쓴다 */
   const ptc = (k = 0) => { const c = mixc(hex2rgb(theme.accent), k >= 0 ? [255, 255, 255] : [40, 30, 50], Math.abs(k)); return `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`; };
@@ -5721,7 +5730,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const dir = (a) => { const b = c.rot - c.face * a; return [Math.sin(b), -Math.cos(b)]; };
     const P = [root];
     for (let i = 0; i < 3; i++) { const d = dir(ang(i)), q = P[i]; P.push([q[0] + d[0] * r.len[i] * kk, q[1] + d[1] * r.len[i] * kk]); }
-    const width = [13, 21, 17, 5].map((v) => v * S * kk * r.fluff);
+    const width = WING_WIDTH.map((v) => v * S * kk * r.fluff);
     const T = P.map((q, i) => { const n = dir(ang(Math.min(2, i)) + Math.PI / 2); return [q[0] + n[0] * width[i], q[1] + n[1] * width[i], n]; });
     const bf = onBody(rx + 7, ry + 3), bb = onBody(rx - 8, ry + 2.5), path = new Path2D(); // 뿌리 앞뒤: 어깨 속에 넓게
     path.moveTo(bf[0], bf[1]); path.quadraticCurveTo(P[0][0], P[0][1], (P[0][0] + P[1][0]) / 2, (P[0][1] + P[1][1]) / 2);
@@ -5763,7 +5772,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       ctx.save(); ctx.globalAlpha *= show;
       // 깃: 크게 겹쳐 한 덩어리(그림자 하나)로 칠하고, 날개 끝 세 장만 살짝 갈린다
       const mass = new Path2D(), N = far ? 7 : 10;
-      for (let j = 0; j < N; j++) { const v = j / (N - 1), u = 0.12 + 0.7 * v, { d, nn, wd } = at(u); feather(base(u), fdir(d, nn, 0.2 + 0.5 * v, 1 - 0.45 * v), wd * 0.8 + (2.5 + 2 * v) * S * kk, (4.4 - 1.2 * v) * S * kk, mass); }
+      for (const f of wingFeathers(N, (u) => at(u).wd, S * kk)) { const { q, d, nn } = at(f.u); feather([q[0] + nn[0] * f.base, q[1] + nn[1] * f.base], fdir(d, nn, f.kd, f.kn), f.len, f.w, mass); } // 가운데 깃이 길어 깃 끝선이 바깥으로 볼록
       paintSil(mass, r.tip, wingM, far ? 0.12 : 0);
       for (let j = 0; j < 3; j++) { const v = j / 2, u = 0.84 + 0.16 * v, { d, nn, wd } = at(u);
         paintSil(feather(base(u), fdir(d, nn, 0.55 + 0.4 * v, 0.8 - 0.45 * v), wd * 0.8 + (4.5 + 2 * v) * S * kk, 3.1 * S * kk), r.tip, wingM, far ? 0.12 : j % 2 ? 0.06 : 0); }
@@ -6527,6 +6536,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (changed) { rescaleWorld(W0, S0, F0); if (!WORLD) { restageSoon(S0, W0); holdForResize(); } } // 마당은 모니터를 건널 때라 멈추지 않는다
     refreshDecorK();
     layoutFurniture();
+    if (changed) applyAura(); // 빛 반경은 크기(S)를 따른다
     if (changed && !WORLD) rescaleLoose(old);
     if (AWAY) AWAY.drawn = false; // 캔버스 크기가 바뀌면 지워지니 팻말을 다시 그린다
     // 화면 모드는 다른 모니터로 건너가는 중일 수 있어 창 폭으로 가두지 않는다(옮기기는 shiftWorld). 끝에 가두거나 바닥에 세우느라
@@ -7490,7 +7500,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (regen) { cat.seed = appearance.seed >>> 0; generateCoat(); }
   }
 
-  readTheme(); resize(); initPose();
+  readTheme(); resize(); initPose(); applyAura();
   applyAppearance(options.appearance || {}, true);
   wanderOn = options.wander !== false && !reduced.matches;
   for (let i = 0; i < 30; i++) step(1 / 120); // 첫 화면부터 자연스럽게
@@ -7638,7 +7648,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       if ("dark" in t) themeDark = !!t.dark;
       if (typeof t.accent === "string") accentCol = /^#[0-9a-f]{6}$/i.test(t.accent) ? t.accent : null; // 앱 포인트 색
       readTheme();
+      applyAura(); // 아우라도 포인트 색을 따른다
     },
+    /** 아우라 세기(0..1, 방·거실·폰 — 호스트가 벽과의 대비로 잰다). 마당은 늘 아주 옅게라 무시한다 */
+    setAura(k) { auraK = Number.isFinite(k) ? clamp(k, 0, 1) : 0; applyAura(); },
     /** 프레임 상한(0 이면 화면 주사율). 졸 때 15·잡힐 때 60 은 엔진이 알아서 */
     setMaxFps(fps) { maxFps = Number.isFinite(fps) && fps > 0 ? fps : 0; kick(); },
     resize,

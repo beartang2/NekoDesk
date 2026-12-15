@@ -21,6 +21,9 @@ import type { DirectorInput } from "./director/types";
 import { emotionPlan } from "./emotionMap";
 import { useNekoController } from "./nekoHost";
 import { useAccent } from "./furnitureHost";
+import { coatColors } from "./engine/coat-colors";
+import { auraStrength, wallLuminance } from "./nekoRim";
+import { useNekoStore } from "./nekoStore";
 import { weatherNowSnapshot } from "./weatherNow";
 import { walkWish } from "../lib/walk";
 import { skyAt } from "./weatherWindowDraw";
@@ -80,6 +83,14 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
   // 포인트 색(설정 › 포인트 색상)도: 날개·제트팩·낙하산이 그 색을 따른다(마당 엔진엔 remoteNeko 가 그대로 넘긴다)
   const accent = useAccent();
   useEffect(() => { ctrl?.setTheme({ dark: isDark, accent }); }, [ctrl, isDark, accent]);
+  // 아우라: 털이 벽과 비슷해 경계가 묻히는 만큼만 둘레에 아주 옅은 포인트 색 빛(사용자 2026-12-15). 잘 보이는 털이면 0 — filter 를 안 건다(폰 발열).
+  // 테마 class·벽 칠이 바뀐 뒤 재게 한 프레임 미룬다. 마당 엔진은 늘 아주 옅게라 이 값을 무시한다
+  const appearance = useNekoStore((s) => s.appearance);
+  useEffect(() => {
+    if (!ctrl) return;
+    const id = requestAnimationFrame(() => ctrl.setAura(auraStrength(coatColors(appearance), wallLuminance())));
+    return () => cancelAnimationFrame(id);
+  }, [ctrl, isDark, accent, appearance]);
 
   // 기운(숨은 게이지)도 엔진에: 선물 놀이가 지치면 곁에서 냄새 맡기·기대기로(10 단위로만 다시 넘긴다)
   const energy = useNekoNeeds((s) => Math.round(s.needs.energy / 10) * 10);

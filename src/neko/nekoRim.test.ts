@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { coatColors } from "./engine/coat-colors";
-import { contrast, luminance, rimFilter, rimFor } from "./nekoRim";
+import { auraStrength, contrast, luminance, rimFilter, rimFor } from "./nekoRim";
 
 /** 앱 바탕(App.css --bg-base): 다크 oklch(0.165 …) ≈ #0e0e12, 라이트 oklch(0.958 …) ≈ #f3f1ed */
 const DARK = luminance("#0e0e12"), LIGHT = luminance("#f3f1ed");
@@ -34,5 +34,25 @@ describe("바탕에 묻히는 네코만 옅은 테두리(사용자 2026-12-15: �
     expect(rimFilter("light", 170)).toMatch(/^drop-shadow\(.*rgba\(255, 255, 255/);
     expect(rimFilter("dark", 34)).toMatch(/rgba\(40, 28, 48/);
     expect(rimFilter("light", 34)).toContain("0.8px"); // 작은 그림은 얇게
+  });
+});
+
+/** 방·거실 벽(NekoRoom.css .neko-room__wall: bg-surface 와 섞은 색 근사) */
+const WALL_L = luminance("#ece4d8"), WALL_D = luminance("#2a2730");
+
+describe("방·거실·폰 아우라 세기(사용자 2026-12-15: 단색 네코가 벽과 비슷하면 경계가 안 갈린다)", () => {
+  test("벽에 묻히는 털만 켜고, 묻힐수록 세다", () => {
+    expect(auraStrength(look("black"), WALL_D)).toBeGreaterThan(0.9);
+    expect(auraStrength(look("white"), WALL_L)).toBeGreaterThan(0.9);
+    const mid = auraStrength(look("custom", [], "#c9b9a6"), WALL_L); // 벽보다 조금 진한 베이지: 옅게
+    expect(mid).toBeGreaterThan(0.05);
+    expect(mid).toBeLessThan(0.6);
+  });
+
+  test("잘 보이는 털은 0 — filter 를 안 건다(폰 발열)", () => {
+    expect(auraStrength(look("black"), WALL_L)).toBe(0);
+    expect(auraStrength(look("white"), WALL_D)).toBe(0);
+    expect(auraStrength(look("cheese"), WALL_D)).toBe(0);
+    expect(auraStrength(look("black", ["calico"]), WALL_D)).toBeLessThan(0.3); // 삼색: 치즈·흰 털이 경계를 낸다
   });
 });

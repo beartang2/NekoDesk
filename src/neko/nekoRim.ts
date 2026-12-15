@@ -41,6 +41,33 @@ export function rimFor(c: CoatColors, bgY: number): "light" | "dark" | null {
   return bgY < 0.18 ? "light" : "dark";
 }
 
+/**
+ * 방·거실·폰 무대의 아우라 세기(0..1 — 엔진 setAura): 털 몫마다 벽과의 대비로 '보이는 정도'(대비 1.15 → 0, 1.8 → 1)를 재서 더한 것이
+ * 0.75 넘으면 0(잘 보인다 — filter 를 안 건다), 0.25 아래면 1(묻힌다). 사이는 묻힐수록 세진다
+ */
+export function auraStrength(c: CoatColors, bgY: number): number {
+  const vis = (x: number) => { const t = Math.max(0, Math.min(1, (x - 1.15) / 0.65)); return t * t * (3 - 2 * t); };
+  const seen = furShares(c).reduce((s, [hex, w]) => s + w * vis(contrast(luminance(hex), bgY)), 0);
+  return Math.max(0, Math.min(1, (0.75 - seen) / 0.5));
+}
+
+/** CSS 색(rgb·color-mix·oklab 등 무엇이든)의 휘도: 1×1 캔버스에 칠해 읽는다. 못 읽으면 null */
+export function cssLuminance(color: string): number | null {
+  try {
+    const x = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    if (!x || !color) return null;
+    x.fillStyle = "#000"; x.fillStyle = color; x.fillRect(0, 0, 1, 1);
+    const [r, g, b] = x.getImageData(0, 0, 1, 1).data;
+    return luminance("#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join(""));
+  } catch { return null; }
+}
+
+/** 방·거실 벽(.neko-room__wall 의 칠 — 방과 거실이 같은 색)의 휘도. 벽이 아직 없으면 앱 바탕 */
+export function wallLuminance(): number {
+  const el = document.querySelector(".neko-room__wall");
+  return (el && cssLuminance(getComputedStyle(el).fill)) ?? bgLuminance();
+}
+
 /** 테두리를 CSS filter 로(그림의 투명도를 따라 실루엣에만 둘린다). size = 그림 높이(px) — 작으면 얇게 */
 export function rimFilter(rim: "light" | "dark" | null, size: number): string {
   if (!rim) return "";

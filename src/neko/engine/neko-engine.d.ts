@@ -230,6 +230,8 @@ export interface NekoController {
 
   /** accent: 앱 포인트 색(#rrggbb) — 탈것(날개·제트팩·낙하산)이 따른다 */
   setTheme(t: { dark: boolean; accent?: string }): void;
+  /** 아우라 세기(0..1, 방·거실·폰 — 벽과의 대비로 잰다): 고양이 둘레 아주 옅은 포인트 색 빛. 마당은 늘 아주 옅게라 무시한다 */
+  setAura(k: number): void;
   /** 0 이면 제한 없음 */
   /** 프레임 상한(0 이면 화면 주사율). 졸 때 15·잡힐 때 60 은 엔진이 알아서 바꾼다 — 호스트는 사용자 설정값만 넘긴다 */
   setMaxFps(fps: number): void;
