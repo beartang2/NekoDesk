@@ -306,6 +306,8 @@ export interface NekoController {
   }): void;
   /** 올라앉아 있는 윗변 id(없으면 null). 호스트가 바뀔 때 Rust 에 알려 그 창을 따라 읽게 한다 */
   readonly perch: string | null;
+  /** 마지막으로 발판에서 떨어뜨린 까닭과 번호(n 이 바뀌면 새로 떨어졌다). 호스트가 Rust 로그에 남긴다 */
+  readonly dropped: { n: number; why: string };
   /** 지금 창 탐험(tower)을 할 만한가: 화면 모드에서 바로 갈 수 있는 옆면·윗변이 있거나 이미 창 위. 감독이 고르기 전에 본다 */
   readonly towerOk: boolean;
   /** 개발 빌드 표시용: 창마다 창 탐험으로 갈 수 있나, 못 가면 까닭(지금 고양이 자리 기준) */

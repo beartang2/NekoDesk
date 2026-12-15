@@ -259,15 +259,19 @@ export function NekoScreen() {
     // 캣타워(neko_perch.rs): 고양이 자리(크게 움직였을 때만)와 올라탄 창 번호를 Rust 에 — 근처면 창을 자주 읽고, 올라탄 창은 따라 읽어 움직이면 같이 태운다
     let catSent: [number, number] | null = null;
     let perchSent: number | null = null;
+    let droppedSeen = 0;
     const reportCat = () => {
       const r = ctrl.region, at: [number, number] = [r.x + r.w / 2, r.y + r.h * 0.7];
       const win = ctrl.perch ? Number(ctrl.perch.split(":")[0]) : null, perch = Number.isFinite(win) ? win : null;
       const moved = !catSent || Math.hypot(at[0] - catSent[0], at[1] - catSent[1]) > CAT_AT_STEP;
       if (!moved && perch === perchSent) return;
       if (perch !== perchSent) wake(); // 창에 올라타거나 떨어짐
+      // 엔진이 떨어뜨려 창에서 내려왔으면 그 까닭을 같이(Rust 가 로그에) — 제 발로 내려오거나 잡혔으면 없다
+      const d = ctrl.dropped, why = perch === null && perchSent !== null && d.n !== droppedSeen ? d.why : null;
+      droppedSeen = d.n;
       if (moved) catSent = at;
       perchSent = perch;
-      void invoke("neko_screen_cat", { at: moved ? at : null, perch }).catch(() => {});
+      void invoke("neko_screen_cat", { at: moved ? at : null, perch, why }).catch(() => {});
     };
     // 창 탐험(tower)을 할 만한가를 메인 창(감독이 혼자 놀 거리를 고를 때)에 — 바뀔 때만
     let towerSent: boolean | null = null;

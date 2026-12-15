@@ -6599,6 +6599,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (!moved && !floor) return;
     const c = cat, F0 = floorY;
     if (floor) { GROUND_Y = ground; BASE_Y = ground; }
+    if (c.perch) dropped = { n: dropped.n + 1, why: "다른 모니터로" };
     TOPS = []; WALLS = []; c.perch = null; c.hopDir = 0; floorY = BASE_Y; // 다른 모니터: 창 목록은 호스트가 새로 보낸다
     if (moved) {
       transformWorld((x) => x + dx, (y) => y + dy, 1);
@@ -6663,8 +6664,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
    * 발판에서 떨어진다(창을 옮김·사라짐·줄어 발 밑이 빔). 하던 활동은 정리한다 — 소품은 그 자리에서 쏙 들어가고, 착지한 뒤엔
    * 감독이 새로 고른다(창 위 소품이 허공에 남거나 착지 뒤 엉뚱하게 이어지지 않게). 곁들임(헤드폰)은 낀 채 떨어진다
    */
-  function dropOff(vx = 0) {
+  let dropped = { n: 0, why: "" }; // 마지막으로 발판에서 떨어뜨린 까닭과 번호 — 호스트가 Rust 로그에 남긴다(왜 떨어졌나)
+  function dropOff(vx = 0, why = "") {
     const c = cat;
+    dropped = { n: dropped.n + 1, why };
     c.perch = null; c.hopDir = 0; c.pendingAct = null; floorY = BASE_Y;
     if (c.act) endAct();
     if (GROUND.has(c.mode)) { c.vx = vx; c.vy = 0; c.afterGrab = true; c.dropH = 0; c.flyArm = { why: "down", t: 0 }; setMode("fall"); }
@@ -6723,13 +6726,13 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     // 서 있거나 앉아 있을 때만 탄다 — 뛰는 중·떨어지는 중은 발 아래를 매 프레임 다시 보고, 벽 타기처럼 활동이 몸 자리를 정하면 떨어진다
     if (r && r.win === was.win && num(r.dx) && num(r.dy) && GROUND.has(c.mode) && !(c.actP && c.actP.pos)) { rideOn(was, +r.dx, +r.dy); return; }
     const t = TOPS.find((o) => o.id === was.id);
-    if (!t) { dropOff(); return; } // 창이 닫혔거나 가려졌다
+    if (!t) { dropOff(0, "윗변 없음"); return; } // 창이 닫혔거나 가려졌다
     // 탈 만큼(ride) 없이 옮겨졌다(너무 빠르다 등): 떨어진다(잠깐 그 윗변은 안 디뎌 아래 발판·바닥까지). 끝 하나만 움직이면
     // 크기만 바뀐 것(다른 창이 일부를 가렸거나 창을 늘림)이라 그대로 선다
     const moved = Math.abs(t.y - was.y) > 0.5 || (Math.abs(t.x0 - was.x0) > 0.5 && Math.abs(t.x1 - was.x1) > 0.5);
-    if (moved) { skipTop = { id: t.id, until: time + 0.6 }; dropOff(); return; }
+    if (moved) { skipTop = { id: t.id, until: time + 0.6 }; dropOff(0, "창이 옮겨짐"); return; }
     c.perch = t; floorY = t.y;
-    if (c.x < t.x0 || c.x > t.x1) dropOff(); // 창이 줄어 발 밑이 비었다
+    if (c.x < t.x0 || c.x > t.x1) dropOff(0, "발 밑이 빔"); // 창이 줄어 발 밑이 비었다
   }
   /**
    * 올라탄 창이 (dx, dy) 옮겨 갔다: 고양이와 몸에 딸린 점·활동 소품도 같이 옮기고, 웅크려 버티는 자세(crouch — 뛰지는 않는다)로
@@ -6739,7 +6742,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function rideOn(was, dx, dy) {
     const c = cat, x = c.x + dx, y = was.y + dy;
     const t = TOPS.find((o) => o.win === was.win && Math.abs(o.y - y) < 1 && x >= o.x0 && x <= o.x1);
-    if (!t) { dropOff(); return; }
+    if (!t) { dropOff(0, "타고 간 자리에 윗변 없음"); return; }
     if (Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01) {
       transformWorld((v) => v + dx, (v) => v + dy, 1);
       c.x = x; c.y += dy;
@@ -6798,7 +6801,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const c = cat, was = c.perch;
     if (!was) return;
     const t = TOPS.find((o) => o.id === was.id);
-    if (!t) { dropOff(); return; } // 올라 있던 가구를 치웠다
+    if (!t) { dropOff(0, "가구 치움"); return; } // 올라 있던 가구를 치웠다
     // 올라 있던 면이 옮겨졌다(무대 크기): 자세 높이 그대로 그 차이만큼 통째로(몸에 딸린 점과 같이)
     const fy = floorY;
     c.perch = t; floorY = t.y;
@@ -7541,6 +7544,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     get busy() { return BUSY.has(cat.mode); },
     setPerches,
     get perch() { return cat.perch ? cat.perch.id : null; },
+    get dropped() { return dropped; },
     get towerOk() { return towerOk(); },
     towerWhy,
     /** 타이핑 쉼(다른 앱에서 타이핑을 잠깐 멈춤). 타이핑일 때만 듣고, 활동이 바뀌면 저절로 꺼진다 */

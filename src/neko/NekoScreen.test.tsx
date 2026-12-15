@@ -154,6 +154,31 @@ test("창 위에 있었으면 내려와서 건너간다", async () => {
   expect(y.crossed).toEqual([C]);
 });
 
+test("엔진이 창에서 떨어뜨리면 그 까닭을 Rust 에 같이 알린다(로그) — 한 번만", async () => {
+  const y = new Yard(A);
+  y.eng.setPerches({ tops: [{ id: "7:top", win: 7, x0: 500, x1: 1200, y: 700 }], walls: [] });
+  y.eng.enterFrom("left");
+  Object.assign(y.eng.cat, { x: 850, y: 400, vy: 0, mode: "fall" });
+  await y.run(1500);
+  expect(y.eng.cat.perch).not.toBeNull();
+  const cats = () => h.invoke.mock.calls.filter(([c]) => c === "neko_screen_cat").map(([, a]) => a as { perch: number | null; why: string | null });
+  const before = cats();
+  expect(before[before.length - 1]).toMatchObject({ perch: 7, why: null });
+  y.eng.setPerches({ tops: [], walls: [] }); // 그 창 윗변이 사라졌다(닫힘·가림)
+  await y.run(1500);
+  expect(cats().filter((c) => c.why)).toEqual([expect.objectContaining({ perch: null, why: "윗변 없음" })]);
+  // 다시 올라갔다가 제 발로 내려오면(엔진이 떨어뜨린 게 아니다) 까닭이 없다 — 지난 까닭이 다시 붙지 않는다
+  y.eng.setPerches({ tops: [{ id: "7:top", win: 7, x0: 500, x1: 1200, y: 700 }], walls: [] });
+  Object.assign(y.eng.cat, { x: 850, y: 400, vy: 0, mode: "fall" });
+  await y.run(1500);
+  expect(y.eng.cat.perch).not.toBeNull();
+  Object.assign(y.eng.cat, { x: 300, perch: null, mode: "fall" });
+  await y.run(1500);
+  const after = cats();
+  expect(after[after.length - 1]).toMatchObject({ perch: null, why: null });
+  expect(after.filter((c) => c.why)).toHaveLength(1);
+});
+
 test("데스크탑(Spaces)을 넘기면 제 데스크탑에서 하던 걸 끝내고 알아채 찾으러 온다 — Rust 가 창을 옮기면 가까운 끝에서 걸어 들어온다", async () => {
   const y = new Yard(A);
   const follow = vi.fn(async () => "moved");

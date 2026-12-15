@@ -103,7 +103,7 @@ fn visible(a: f64, b: f64, covers: impl Iterator<Item = (f64, f64)>) -> Vec<(f64
 }
 
 /// 창이 그 모니터 전체를 덮는가(전체화면)
-fn full(r: [f64; 4], m: [f64; 4]) -> bool {
+pub fn full(r: [f64; 4], m: [f64; 4]) -> bool {
     r[0] <= m[0] + 0.5 && r[1] <= m[1] + 0.5 && r[0] + r[2] >= m[0] + m[2] - 0.5 && r[1] + r[3] >= m[1] + m[3] - 0.5
 }
 

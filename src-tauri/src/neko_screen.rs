@@ -608,9 +608,14 @@ pub fn gift_drag(app: &AppHandle, id: String, png: String) -> Result<(), AppErro
     Ok(())
 }
 
-/// 화면 창: 고양이 자리(창 좌표, 크게 움직였을 때만)와 올라탄 창 번호(엔진 perch 의 창).
-pub fn set_cat(at: Option<[f64; 2]>, perch: Option<u32>) -> Result<(), AppError> {
+/// 화면 창: 고양이 자리(창 좌표, 크게 움직였을 때만)와 올라탄 창 번호(엔진 perch 의 창). 엔진이 떨어뜨려 창에서 내려왔으면
+/// 그 까닭(`why`)을 로그에 남긴다(배포 빌드에도 — 넘겼다 오면 떨어지는 길을 가린다, 2026-12-15).
+pub fn set_cat(at: Option<[f64; 2]>, perch: Option<u32>, why: Option<&str>) -> Result<(), AppError> {
     let mut st = STATE.lock()?;
+    if let (Some(win), None, Some(why)) = (st.perch_win, perch, why) {
+        let why: String = why.chars().filter(|c| !c.is_control()).take(40).collect();
+        log::info!(target: "neko", "고양이가 창({win})에서 떨어졌다: {why}");
+    }
     if at.is_some() {
         st.cat_at = at;
     }
@@ -995,22 +1000,44 @@ fn owner_moved(st: &mut State, here: bool) {
     st.perch_seen = None;
 }
 
-/// 올라탄 창이 다 읽은 창 목록에 없다. 붙들면(true) 이번엔 발판을 안 보내고 다음 틱에 다시 읽는다 — 엔진은 그 창 발판을 그대로
-/// 둔다. 안 붙들면 그 창이 빠진 발판을 보내 엔진이 떨어뜨린다. 두 번째는 로그에 남길 까닭.
-/// - 닫혔으면 떨어뜨린다.
-/// - 고양이 창이 지금 데스크탑에 없으면 붙든다: 주인이 넘겨 떠나는 중이다(알림이 오기 전에 옛 데스크탑 창이 목록에서 빠진다) —
-///   떠난 동안 그 창은 닫힌 게 아니다.
-/// - 주인이 돌아온 지 PERCH_HOLD 안이면 붙든다: 데스크탑이 미끄러져 들어오는 동안 그 창이 아직 화면에 없다고 나올 수 있다.
-/// - 그 밖엔(최소화·그 창만 다른 데스크탑으로) 떨어뜨린다.
+/// 다 읽은 창으로 낸 발판(`tops`)에 올라탄 창(`perch`)의 윗변이 하나도 없다 — 그대로 보내면 엔진이 떨어뜨린다.
+/// listed: 그 창이 목록엔 있다(앞 창에 가렸다). full_front: 모니터 전체를 덮는 창이 목록에 있다 — 전체 화면 앱 데스크탑이
+/// 미끄러져 들어오는 중이거나 그 데스크탑에 있다(고양이 창은 보통 데스크탑에 있어 그 데스크탑엔 없다). 넘기는 동안 목록엔
+/// 옛 데스크탑과 새 데스크탑 창이 섞여, 새 데스크탑 창이 올라탄 창을 가려 윗변이 사라졌다(2026-12-15 — 전체 화면 앱으로 넘겼다
+/// 오면 떨어짐. 로그에 붙듦이 없었다: 그 창은 목록에 있었다)
+#[derive(Debug, PartialEq)]
+struct Lost {
+    win: u32,
+    listed: bool,
+    full_front: bool,
+}
+
+fn perch_lost(wins: &[Win], tops: &[crate::neko_perch::Top], perch: Option<u32>, mon: [f64; 4]) -> Option<Lost> {
+    let win = perch.filter(|w| !tops.iter().any(|t| t.win == *w))?;
+    Some(Lost {
+        win,
+        listed: wins.iter().any(|o| o.id == win),
+        full_front: wins.iter().any(|o| o.id != win && crate::neko_perch::full(o.rect, mon)),
+    })
+}
+
+/// 올라탄 창 윗변이 다 읽은 발판에 없다(`perch_lost`). 붙들면(true) 이번엔 발판을 안 보내고 다음 틱에 다시 읽는다 — 엔진은 그 창
+/// 발판을 그대로 둔다. 안 붙들면 그 창이 빠진 발판을 보내 엔진이 떨어뜨린다. 두 번째는 로그에 남길 까닭.
+/// - 주인이 고양이 곁에 없으면(`cat_here` 거짓 — 고양이 창이 지금 데스크탑에 없거나 전체 화면 창이 덮었다) 붙든다: 넘겨 떠나는
+///   중이다(알림은 넘김이 끝난 뒤에 와, 그 전에 옛 데스크탑 창이 목록에서 빠지거나 새 데스크탑 창에 가린다). 떠난 동안 그 창은 닫힌
+///   게 아니다 — 닫혔어도 돌아와서 다시 본다.
+/// - 주인이 돌아온 지 PERCH_HOLD 안이면 붙든다: 데스크탑이 미끄러져 들어오는 동안 그 창이 아직 없거나 가렸다고 나올 수 있다.
+///   닫혔다고 나와도 한 번 더 본다.
+/// - 그 밖엔 떨어뜨린다: 닫힘, 최소화·가림·그 창만 다른 데스크탑으로(지금처럼).
 fn lost_perch(gone: bool, cat_here: bool, back_at: Option<Instant>, now: Instant) -> (bool, &'static str) {
-    if gone {
-        (false, "닫힘")
-    } else if !cat_here {
-        (true, "데스크탑을 넘기는 중")
+    if !cat_here {
+        (true, "주인이 떠나는 중")
     } else if back_at.is_some_and(|t| now.saturating_duration_since(t) < PERCH_HOLD) {
         (true, "막 돌아옴")
+    } else if gone {
+        (false, "닫힘")
     } else {
-        (false, "최소화·다른 데스크탑")
+        (false, "최소화·가림·다른 데스크탑")
     }
 }
 
@@ -1298,16 +1325,16 @@ fn perch_tick(app: &AppHandle) {
     drop(st);
     if due {
         let listed = unsafe { crate::neko_perch::macos::windows() };
-        let lost = perch_win.filter(|w| !listed.iter().any(|l| l.id == *w));
-        if let Some(w) = lost {
-            if hold_perch(app, w) {
+        let wins: Vec<Win> = listed.iter().map(|l| Win { id: l.id, rect: l.rect, perch: true }).collect();
+        let (mut p, why) = explain(&wins, cur.rect, ground, None);
+        // 올라탄 창 윗변이 없어지면(목록에서 빠짐·가림) 보내기 전에 붙들지 정한다 — 넘기는 동안 섞인 목록으로 떨어뜨리지 않게
+        if let Some(lost) = perch_lost(&wins, &p.tops, perch_win, cur.rect) {
+            if hold_perch(app, &lost) {
                 return;
             }
         } else if let Some(t) = STATE.lock().ok().and_then(|mut st| st.perch_held.take()) {
             log::info!(target: "neko", "올라탄 창이 다시 보인다(붙든 지 {}ms)", t.elapsed().as_millis());
         }
-        let wins: Vec<Win> = listed.iter().map(|l| Win { id: l.id, rect: l.rect, perch: true }).collect();
-        let (mut p, why) = explain(&wins, cur.rect, ground, None);
         let debug_on = cfg!(debug_assertions) && STATE.lock().is_ok_and(|st| st.perch_debug_on);
         let debug = debug_on.then(|| {
             let [ox, oy, ..] = cur.rect;
@@ -1370,26 +1397,33 @@ fn perch_tick(app: &AppHandle) {
     send_perches(app, p, false);
 }
 
-/// 올라탄 창(win)이 다 읽은 목록에 없을 때: 붙들면(lost_perch) 다음 틱에 다시 읽게 하고 true. 붙들기 시작·떨어뜨림을 로그에 남긴다
-fn hold_perch(app: &AppHandle, win: u32) -> bool {
-    let gone = unsafe { crate::neko_perch::macos::window_seen(win) } == crate::neko_perch::macos::Seen::Gone;
-    let cat_here = app
+/// 올라탄 창 윗변이 없어졌을 때(`perch_lost`): 붙들면(lost_perch) 다음 틱에 다시 읽게 하고 true. 붙들기 시작·떨어뜨림을 로그에
+/// 남긴다(배포 빌드에도 — 목록에 있었나·전체 화면 창·고양이 창이 지금 데스크탑에 있나)
+fn hold_perch(app: &AppHandle, lost: &Lost) -> bool {
+    let gone = !lost.listed && unsafe { crate::neko_perch::macos::window_seen(lost.win) } == crate::neko_perch::macos::Seen::Gone;
+    let on_space = app
         .get_webview_window(LABEL)
         .and_then(|w| w.ns_window().ok())
         .map(|ns| ns as usize)
         .and_then(|ns| on_main(app, move || unsafe { macos::on_active_space(ns as *mut objc2::runtime::AnyObject) }).ok())
         .unwrap_or(true);
     let Ok(mut st) = STATE.lock() else { return false };
-    let (hold, why) = lost_perch(gone, cat_here, st.back_at, Instant::now());
+    let (hold, why) = lost_perch(gone, on_space && !lost.full_front, st.back_at, Instant::now());
+    let seen = format!(
+        "{}{}{}",
+        if lost.listed { "목록에 있음·가림" } else { "목록에 없음" },
+        if lost.full_front { "·전체 화면 창" } else { "" },
+        if on_space { "" } else { "·고양이 창이 지금 데스크탑에 없음" }
+    );
     if hold {
         st.perch_at = None;
         if st.perch_held.is_none() {
             st.perch_held = Some(Instant::now());
-            log::info!(target: "neko", "올라탄 창이 안 보여 붙든다({why})");
+            log::info!(target: "neko", "올라탄 창 윗변이 없어 붙든다({why} — {seen})");
         }
     } else {
         let held = st.perch_held.take().map(|t| format!(", 붙든 지 {}ms", t.elapsed().as_millis())).unwrap_or_default();
-        log::info!(target: "neko", "올라탄 창이 안 보여 떨어뜨린다({why}{held})");
+        log::info!(target: "neko", "올라탄 창 윗변이 없어 떨어뜨린다({why} — {seen}{held})");
     }
     hold
 }
@@ -2153,18 +2187,37 @@ mod tests {
         assert_eq!((1600.0 + dx, -50.0 + dy), (88.0, 46.0));
     }
 
-    /// 데스크탑을 넘겼다 돌아온 직후 올라탄 창이 잠깐 목록에 없어도 붙들고, PERCH_HOLD 가 지나도 없으면 떨어뜨린다. 떠나는 중(고양이
-    /// 창이 지금 데스크탑에 없다)엔 그 창을 닫힘으로 치지 않는다. 닫힌 창·최소화는 지금처럼 바로 떨어진다(사용자 2026-12-14)
+    /// 데스크탑을 넘겼다 돌아온 직후 올라탄 창 윗변이 잠깐 없어도(닫혔다고 나와도) 붙들고, PERCH_HOLD 가 지나도 없으면 떨어뜨린다.
+    /// 주인이 떠나는 중엔 그 창을 닫힘으로 치지 않는다. 주인이 곁에 있을 때 닫힘·최소화·가림은 지금처럼 바로 떨어진다(사용자 2026-12-14·15)
     #[test]
     fn a_perch_hidden_by_a_desktop_switch_is_held_briefly() {
         let now = Instant::now();
         let back = Some(now);
-        assert_eq!(lost_perch(false, true, back, now + PERCH_HOLD / 2), (true, "막 돌아옴"));
-        assert_eq!(lost_perch(false, true, back, now + PERCH_HOLD), (false, "최소화·다른 데스크탑"));
-        assert_eq!(lost_perch(false, true, None, now), (false, "최소화·다른 데스크탑"));
-        assert_eq!(lost_perch(false, false, None, now), (true, "데스크탑을 넘기는 중"));
-        assert_eq!(lost_perch(true, false, back, now), (false, "닫힘"));
-        assert_eq!(lost_perch(true, true, back, now), (false, "닫힘"));
+        let half = now + PERCH_HOLD / 2;
+        assert_eq!(lost_perch(false, true, back, half), (true, "막 돌아옴"));
+        assert_eq!(lost_perch(true, true, back, half), (true, "막 돌아옴"));
+        assert_eq!(lost_perch(false, true, back, now + PERCH_HOLD), (false, "최소화·가림·다른 데스크탑"));
+        assert_eq!(lost_perch(true, true, back, now + PERCH_HOLD), (false, "닫힘"));
+        assert_eq!(lost_perch(false, false, None, now), (true, "주인이 떠나는 중"));
+        assert_eq!(lost_perch(true, false, None, now), (true, "주인이 떠나는 중"));
+        assert_eq!(lost_perch(false, true, None, now), (false, "최소화·가림·다른 데스크탑"));
+        assert_eq!(lost_perch(true, true, None, now), (false, "닫힘"));
+    }
+
+    /// 전체 화면 앱 데스크탑으로 넘기는 동안 그 앱 창이 목록 앞에 들어와 올라탄 창 윗변을 가린다 — 목록엔 있어도 윗변이 없으니
+    /// 붙들기를 탄다(f2dc440 은 목록에 있는지만 봐 그대로 보내 떨어졌다, 2026-12-15)
+    #[test]
+    fn a_full_screen_window_sliding_over_the_perch_is_caught() {
+        let mon = [0.0, 0.0, 1512.0, 982.0];
+        let w = Win { id: 7, rect: [100.0, 300.0, 600.0, 400.0], perch: true };
+        let full = Win { id: 9, rect: mon, perch: true };
+        let front = Win { id: 8, rect: [0.0, 200.0, 1000.0, 600.0], perch: true };
+        let lost = |wins: &[Win], perch| perch_lost(wins, &perches(wins, mon, 912.0, None).tops, perch, mon);
+        assert_eq!(lost(&[w], Some(7)), None);
+        assert_eq!(lost(&[full, w], Some(7)), Some(Lost { win: 7, listed: true, full_front: true }));
+        assert_eq!(lost(&[front, w], Some(7)), Some(Lost { win: 7, listed: true, full_front: false }));
+        assert_eq!(lost(&[front], Some(7)), Some(Lost { win: 7, listed: false, full_front: false }));
+        assert_eq!(lost(&[full, w], None), None);
     }
 
     /// 떠날 때는 올라탄 창·읽은 창·보낸 발판을 지우지 않고, 돌아오면 그때부터 붙든다

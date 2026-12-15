@@ -58,11 +58,12 @@ pub fn neko_wall_lift(app: tauri::AppHandle, window: tauri::Window, on: bool) ->
     crate::neko_screen::wall_lift(&app, window.label(), on)
 }
 
-/// 화면 창: 고양이 자리(창 좌표, 크게 움직였을 때만)와 올라탄 창 번호(캣타워 — 그 창만 30Hz 로 따라 읽는다).
+/// 화면 창: 고양이 자리(창 좌표, 크게 움직였을 때만)와 올라탄 창 번호(캣타워 — 그 창만 30Hz 로 따라 읽는다). why: 엔진이 떨어뜨려
+/// 창에서 내려왔으면 그 까닭(로그에만).
 #[cfg(target_os = "macos")]
 #[tauri::command]
-pub fn neko_screen_cat(at: Option<[f64; 2]>, perch: Option<u32>) -> Result<(), AppError> {
-    crate::neko_screen::set_cat(at, perch)
+pub fn neko_screen_cat(at: Option<[f64; 2]>, perch: Option<u32>, why: Option<String>) -> Result<(), AppError> {
+    crate::neko_screen::set_cat(at, perch, why.as_deref())
 }
 
 /// 개발 빌드 '개발자' 칸: 캣타워 표시 켜기·끄기(배포 빌드에선 늘 꺼짐).
