@@ -5477,7 +5477,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
        sink 내려오는 빠르기 · speed·acc 날아가는 빠르기·가속(S 단위)
        open(F) 펴기 — 리그·텍스처를 만든다(접으면 F 와 같이 버린다) · step(F, dt) 리그 물리(매 스텝, 접는 동안도)
        move(F, dt) 몸에 주는 힘(없어도 된다) · pose(F) → { tilt, k, d } 몸 기울기 스프링 · foot(F, L) → 발 목표(없으면 떨어질 때 발)
-       draw(F, layer) "back" 고양이 뒤 · "pack" 몸 위·머리 밑(등에 멘 것 — composeCat 이 부른다) · "front" 얼굴 다음(앞발로 쥔 풍선)
+       draw(F, layer) "back" 고양이 뒤 · "pack" 몸 위·머리 밑(등에 멘 것 — composeCat 이 부른다) · "front" 얼굴 다음(지금은 없다)
        land(F) 내려앉는 순간(풍선 놓기) }
      F = cat.fly { key, why: down|up|back, t, phase: open → go → close, goal: { x, top }, ax(몸 가로 가속), rig }. 새 탈것은 fly-rig.js 의
      RIDES 에 쓰임을 적고 여기에 spec 하나를 더하면 고르기·펴기·날기·접기·그리기가 다 붙는다 */
@@ -5489,7 +5489,6 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   const tint = (hex, k) => "#" + mixc(hex2rgb(hex), [255, 255, 255], k).map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
   const packAt = () => jigged(PACK[0], PACK[1], PACK_PROBE);
   const bodyUp = () => [Math.sin(cat.rot), -Math.cos(cat.rot)];
-  const bodyFwd = () => [cat.face * Math.cos(cat.rot), cat.face * Math.sin(cat.rot)];
   /** 그 자리(o)를 원점으로 ang 만큼 돌리고 sx·sy 배 한 변환(무늬 텍스처를 탈것에 붙인다) */
   const frameM = (o, ang, sx, sy = sx) => affineOf((x, y) => { const [rx, ry] = rotv(x * sx, y * sy, ang); return [o[0] + rx, o[1] + ry]; });
   const flying = () => !!cat.fly && cat.fly.phase !== "close" && (cat.mode === "fall" || cat.mode === "air");
@@ -5705,8 +5704,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     }
   }
 
-  /* ----- 풍선 다발: 앞발로 쥔 줄(점 사슬), 풍선끼리 부딪혀 흔들린다 ----- */
-  const balloonTie = () => cat.legs[NEAR_FRONT].footW.slice(); // 줄은 가까운 앞발로 쥔다
+  /* ----- 풍선 다발: 등 멜빵 고리에 맨 줄(점 사슬), 풍선끼리 부딪혀 흔들리고 몸은 줄에 매달려 흔들린다 ----- */
+  /** 줄을 맨 고리: 등 가운데 멜빵 받침 위(앞발로 쥐면 관절이 어색했다 — 사용자) */
+  const BALLOON_PAD = { x0: -7, x1: 6, h: 4 };
+  const balloonTie = () => onBody(-0.5, backY(-0.5) + 1.5 - BALLOON_PAD.h - 1.2);
   function drawBalloons(bs, o, alpha = 1) {
     if (o < 0.02) return;
     ctx.save(); ctx.globalAlpha *= alpha;
@@ -5790,7 +5791,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       sink: 90, speed: 170, acc: 520,
       open(F) {
         const c = cat, at = balloonTie(), first = Math.floor(Math.random() * PASTEL.length);
-        F.rig = { o: 0, bs: [0, 1, 2].map((i) => ({ rope: makeRope(6, at[0], at[1], 0.2 * S, 0, -1), r: rand(13, 15.5) * S * c.bd.bx,
+        F.rig = { o: 0, pad: flyTex([mixc(hex2rgb(accentNow()), [40, 30, 50], 0.25), mixc(hex2rgb(accentNow()), [40, 30, 50], 0.1)]), straps: [[8, 11], [-11, -13]], bs: [0, 1, 2].map((i) => ({ rope: makeRope(6, at[0], at[1], 0.2 * S, 0, -1), r: rand(13, 15.5) * S * c.bd.bx,
           len: ((74 + i * 13) * S) / 5, tex: flyTex(PASTEL[(first + i * 2) % PASTEL.length]), wob: { x: 1, v: 0 } })) };
       },
       step(F, dt) {
@@ -5807,18 +5808,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         pushApart(ends, 0.5);
         for (const q of ends) { q.e.x = q.x; q.e.y = q.y; }
       },
-      pose(F) { // 줄에 매달린다: 풍선 쪽으로 몸이 살짝 들린다
-        const c = cat, r = F.rig, at = balloonTie(), e = r.bs[0].rope[r.bs[0].rope.length - 1], th = r.gone ? 0 : Math.atan2(e.x - at[0], -(e.y - at[1]));
-        return { tilt: clamp(th * 0.25, -0.25, 0.25) - 0.1 * c.face, k: 70, d: 9 };
+      pose(F) { // 등 고리로 매달렸다: 몸 위쪽이 풍선 다발 쪽(줄 첫 마디)을 따라 기운다(진자)
+        const r = F.rig, at = balloonTie(), q = r.bs.reduce((a, b) => { const p = b.rope[2]; return [a[0] + p.x / 3, a[1] + p.y / 3]; }, [0, 0]);
+        const th = r.gone ? 0 : Math.atan2(q[0] - at[0], -(q[1] - at[1]));
+        return { tilt: clamp(th * 0.7, -0.5, 0.5), k: 90, d: 11 };
       },
-      foot(F, L) { // 앞발로 쥐었으면 그 발을 풍선 쪽으로 든다
-        const r = F.rig;
-        if (r.gone || L.idx !== NEAR_FRONT || F.phase === "close") return null;
-        const h = hipWorld(L), e = r.bs[0].rope[r.bs[0].rope.length - 1], f = bodyFwd(), d0 = Math.hypot(e.x - h[0], e.y - h[1]) || 1;
-        const dx = (e.x - h[0]) / d0 + f[0] * 1.1, dy = (e.y - h[1]) / d0 + f[1] * 1.1, d = Math.hypot(dx, dy) || 1, reach = (L.a + L.b) * 0.92 * S; // 얼굴 앞으로 내밀어 든다
-        return [h[0] + (dx / d) * reach, h[1] + (dy / d) * reach];
-      },
-      land(F) { // 반쯤은 놓아 날려 보낸다(나머지는 쏙)
+      land(F) { // 반쯤은 고리를 풀어 날려 보낸다(나머지는 쏙)
         const r = F.rig;
         if (reduced.matches || Math.random() < 0.5) return;
         r.gone = true;
@@ -5827,10 +5822,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
           step(dt) { this.vy = (this.vy || 0) - 90 * S * dt; for (const [i, b] of bs.entries()) for (const q of b.rope) { q.y += this.vy * dt; q.x += Math.sin(time * 1.4 + i) * 12 * S * dt; } },
           drawFront(k) { drawBalloons(bs, 1, 1 - smooth((k - 0.6) / 0.4)); } });
       },
-      draw(F, layer) { // 앞발로 쥐었으니 앞(발이 얼굴·가슴 앞)
-        if (layer !== "front" || F.rig.gone) return;
-        if (F.phase !== "close") drawLegOnTop(NEAR_FRONT); // 줄을 쥔 앞발은 얼굴·가슴 앞에
-        drawBalloons(F.rig.bs, F.rig.o ?? 0);
+      draw(F, layer) { // 줄·풍선은 고양이 뒤(머리 뒤로 올라간다), 고리 받침은 몸 위·머리 밑
+        const r = F.rig;
+        if (layer === "pack") {
+          const k = F.phase === "close" ? Math.min(1, (r.o ?? 0) * 1.4) : 1;
+          if (k < 0.02) return;
+          const pad = backShape(BALLOON_PAD.x0, BALLOON_PAD.x1, BALLOON_PAD.h, -1.5, k), ring = balloonTie();
+          paintSil(pad.path, r.pad, pad.m);
+          ctx.save(); ctx.strokeStyle = ptc(-0.45); ctx.lineWidth = 1.3 * S; ctx.beginPath(); ctx.arc(ring[0], ring[1], 1.9 * S * k, 0, TAU); ctx.stroke(); ctx.restore(); // 고리
+        } else if (layer === "back" && !r.gone) drawBalloons(r.bs, r.o ?? 0);
       },
     },
   };
@@ -6114,7 +6114,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     drawFurnitureBack();
     drawDecor();
     drawActBack();
-    drawFly("back"); // 낙하산 갓·줄, 먼 날개: 고양이 뒤
+    drawFly("back"); // 낙하산 갓·줄, 먼 날개, 풍선과 줄: 고양이 뒤
     if (wf) { const wc = FA.wheelCircle(S, wf.slotW); ctx.save(); ctx.beginPath(); ctx.arc(wf.x, BASE_Y + wc.dy, wc.r * (1 + 2.5 * (1 - wf.inV)), 0, TAU); ctx.clip(); }
     // 상자 안(상자 놀이): 테두리 아래는 상자 앞벽 폭(바닥까지), 그 위는 머리 둘레만 보인다 — 상자는 칸에 맞춰 크기가 정해져 몸·털이
     // 옆·바닥 밑으로 비쳤다(사용자: 몸통이 밖으로 빠져나옴). 상자 밖에서 솟은 꼬리·등도 안 보인다(테두리·상자 끝에서 잘린 꼬리가 떠 보였다).
