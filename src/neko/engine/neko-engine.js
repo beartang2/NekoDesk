@@ -5712,18 +5712,27 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (o < 0.02) return;
     ctx.save(); ctx.globalAlpha *= alpha;
     ctx.strokeStyle = "rgba(96, 84, 108, 0.6)"; ctx.lineWidth = 0.7 * S; ctx.beginPath();
-    for (const b of bs) { b.rope.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); }
+    for (const b of bs) { // 줄: 점 사이를 부드럽게(꺾이지 않게)
+      const R = b.rope; ctx.moveTo(R[0].x, R[0].y);
+      for (let i = 1; i < R.length - 1; i++) ctx.quadraticCurveTo(R[i].x, R[i].y, (R[i].x + R[i + 1].x) / 2, (R[i].y + R[i + 1].y) / 2);
+      ctx.lineTo(R[R.length - 1].x, R[R.length - 1].y);
+    }
     ctx.stroke();
     for (const b of bs) {
       const e = b.rope[b.rope.length - 1], q = b.rope[b.rope.length - 2], ang = Math.atan2(e.x - q.x, -(e.y - q.y)); // 줄 끝이 향하는 쪽이 풍선 위
-      const rx = (b.r * o) / Math.sqrt(b.wob.x), ry = b.r * 1.15 * o * b.wob.x, path = new Path2D();
+      const rx = (b.r * o) / Math.sqrt(b.wob.x), ry = b.r * 1.1 * o * b.wob.x, path = new Path2D();
       const P = (x, y) => { const [a, c] = rotv(x, y, ang); return [e.x + a, e.y + c]; };
-      const k0 = P(0, 0), k1 = P(-2 * S * o, 2.4 * S * o), k2 = P(2 * S * o, 2.4 * S * o);
-      path.moveTo(k1[0], k1[1]); path.lineTo(k0[0], k0[1]); path.lineTo(k2[0], k2[1]); path.closePath(); // 매듭
-      const cx = P(0, -ry), N = 18;
-      for (let i = 0; i <= N; i++) { const a = (i / N) * TAU, p = P(Math.sin(a) * rx, -ry + Math.cos(a) * ry * (Math.cos(a) > 0 ? 1.08 : 1)); i ? path.lineTo(p[0], p[1]) : path.moveTo(p[0], p[1]); }
+      // 뒤집은 물방울: 위는 둥글고 아래(매듭 쪽)로 갈수록 좁아져 매듭에서 모인다. 아래 절반은 길게 늘이고 폭을 조인다
+      const low = 1.45, cy = -ry * low, kn = 2.6 * S * o, N = 28;
+      for (let i = 0; i <= N; i++) {
+        const a = (i / N) * TAU, cs = Math.cos(a), dn = Math.max(0, cs), pinch = 1 - 0.62 * dn * dn * (0.6 + 0.4 * dn);
+        const p = P(Math.sin(a) * rx * pinch, cy + cs * ry * (cs > 0 ? low : 1));
+        i ? path.lineTo(p[0], p[1]) : path.moveTo(p[0], p[1]);
+      }
       path.closePath();
-      paintSil(path, b.tex, frameM(cx, ang, rx / 22, ry / 22));
+      const k1 = P(-kn * 0.8, kn), k2 = P(kn * 0.8, kn), k0 = P(0, 0); // 매듭: 물방울 끝에 붙은 작은 세모
+      path.moveTo(k0[0], k0[1]); path.lineTo(k2[0], k2[1]); path.lineTo(k1[0], k1[1]); path.closePath();
+      paintSil(path, b.tex, frameM(P(0, cy), ang, rx / 22, (ry * 1.25) / 22));
     }
     ctx.restore();
   }
@@ -5791,8 +5800,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       sink: 90, speed: 170, acc: 520,
       open(F) {
         const c = cat, at = balloonTie(), first = Math.floor(Math.random() * PASTEL.length);
-        F.rig = { o: 0, pad: flyTex([mixc(hex2rgb(accentNow()), [40, 30, 50], 0.25), mixc(hex2rgb(accentNow()), [40, 30, 50], 0.1)]), straps: [[8, 11], [-11, -13]], bs: [0, 1, 2].map((i) => ({ rope: makeRope(6, at[0], at[1], 0.2 * S, 0, -1), r: rand(13, 15.5) * S * c.bd.bx,
-          len: ((74 + i * 13) * S) / 5, tex: flyTex(PASTEL[(first + i * 2) % PASTEL.length]), wob: { x: 1, v: 0 } })) };
+        F.rig = { o: 0, pad: flyTex([mixc(hex2rgb(accentNow()), [40, 30, 50], 0.25), mixc(hex2rgb(accentNow()), [40, 30, 50], 0.1)]), straps: [[8, 11], [-11, -13]], bs: [0, 1, 2].map((i) => ({ rope: makeRope(6, at[0], at[1], 0.2 * S, 0, -1), r: rand(17, 20) * S * c.bd.bx,
+          len: ((92 + i * 15) * S) / 5, tex: flyTex(PASTEL[(first + i * 2) % PASTEL.length]), wob: { x: 1, v: 0 } })) };
       },
       step(F, dt) {
         const r = F.rig, calm = reduced.matches;
@@ -5800,7 +5809,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         if (r.gone) return;
         const at = balloonTie();
         r.bs.forEach((b, i) => {
-          stepRope(b.rope, at, null, dt, { seg: Math.max(0.2 * S, b.len * r.o), grav: 400 * S, lift: 2600 * S, drag: calm ? 6 : 2.2, wind: calm ? 0 : Math.sin(time * 1.3 + i * 2) * 140 * S });
+          stepRope(b.rope, at, null, dt, { seg: Math.max(0.2 * S, b.len * r.o), grav: 150 * S, lift: 2600 * S, drag: calm ? 6 : 2.2, wind: calm ? 0 : Math.sin(time * 1.3 + i * 2) * 140 * S });
           const e = b.rope[b.rope.length - 1], sp = Math.hypot(e.x - e.px, e.y - e.py) / dt;
           b.wob.v += (-200 * (b.wob.x - (1 + clamp(sp / (2400 * S), 0, 0.1))) - 7 * b.wob.v) * dt; b.wob.x += b.wob.v * dt; // 출렁: 빨리 움직이면 길쭉
         });
