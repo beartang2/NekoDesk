@@ -5799,8 +5799,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       sink: 115, speed: 300, acc: 900,
       open(F) {
         const fast = F.why !== "down", c = cat;
-        F.rig = { near: makeWing(WING_REST), far: makeWing(WING_REST), rate: fast ? 13 : 9, amp: fast ? 0.9 : 0.5, lift: 0, o: 0, feather: 0.3, tipCol: tint(accentNow(), 0.25),
-          tip: flyTex([tint(accentNow(), 0.1), tint(accentNow(), 0.5)]), len: [24, 23, 20].map((v) => v * S * c.bd.bx), fluff: c.fur === "long" ? 1.15 : c.fur === "medium" ? 1.07 : 1 };
+        F.rig = { near: makeWing(WING_REST), far: makeWing(WING_REST), rate: fast ? 13 : 9, amp: fast ? 0.9 : 0.5, lift: 0, o: 0, feather: 0.3, tipCol: tint(accentNow(), 0.45),
+          tip: flyTex([tint(accentNow(), 0.3), tint(accentNow(), 0.62)]), len: [24, 23, 20].map((v) => v * S * c.bd.bx), fluff: c.fur === "long" ? 1.15 : c.fur === "medium" ? 1.07 : 1 };
         F.rig.far.ph = 0.5;
       },
       step(F, dt) {
