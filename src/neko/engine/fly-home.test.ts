@@ -15,7 +15,7 @@ type Engine = NekoController & {
   step(n: number): void; draw(): void; readonly held: number[] | null; readonly S: number;
   readonly cat: { x: number; y: number; mode: string; perch: { id: string } | null; head: { x: number; y: number }; fly: { key: string } | null };
 };
-let now = 0;
+let now = 0, seed = 4;
 beforeEach(() => {
   now = 1000;
   vi.spyOn(performance, "now").mockImplementation(() => now);
@@ -32,7 +32,7 @@ beforeEach(() => {
   });
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as never);
   HTMLCanvasElement.prototype.setPointerCapture = () => {};
-  let seed = 4;
+  seed = 4;
   vi.spyOn(Math, "random").mockImplementation(() => {
     seed = (seed + 0x6d2b79f5) | 0;
     let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
@@ -48,7 +48,7 @@ const WIN = 7, TOP = { id: `${WIN}:t0`, win: WIN, x0: 500, x1: 1100, y: 640 }; /
  * home 모니터(홈 자리 x, top 이면 그 창 위)에서 잡아 there 모니터 (tx, ty)로 옮긴 뒤 휙 던진다. monitors = 있는 모니터들(빠진 것은 뺀다).
  * 호스트 흉내: 끝을 넘으면("edge") 그쪽 모니터로 창을 옮기고(shiftWorld·setMonitors·setEdges 닫기), A 로 돌아오면 그 창 윗변을 조금 뒤에 다시 준다
  */
-function throwBack(home: Monitor, hx: number, top: boolean, there: Monitor, t: number[], fling: number, monitors: Monitor[]) {
+function throwBack(home: Monitor, hx: number, top: boolean, there: Monitor, t: number[], fling: number, monitors: Monitor[], refuse = false) {
   let cur = home;
   const size = () => Object.assign(window, { innerWidth: cur.rect[2], innerHeight: cur.rect[3] });
   const rel = (o: Monitor) => monitors.map(({ rect: [x, y, w, h], ground }): [number, number, number, number, number] => [x - o.rect[0], y - o.rect[1], w, h, y - o.rect[1] + ground]);
@@ -57,8 +57,10 @@ function throwBack(home: Monitor, hx: number, top: boolean, there: Monitor, t: n
   const cv = document.createElement("canvas");
   const n = createNeko(cv, { transparent: true, world: true, scale: 1 }) as Engine;
   n.setGround(cur.ground); n.setMonitors(rel(cur)); n.setWander(false); n.setChase(false); n.setPerches(perches()); n.step(60);
-  let crosses = 0, pendingTops = -1;
+  let crosses = 0, pendingTops = -1, edges = 0;
   n.on("edge", (side: unknown) => {
+    edges++;
+    if (refuse) { n.setEdges({ left: false, right: false }); return; } // 호스트가 거절(창을 안 옮긴다)
     const gx = cur.rect[0] + (side === "left" ? -10 : cur.rect[2] + 10), gy = cur.rect[1] + n.cat.y;
     const to = monitors.find((m) => m !== cur && gx >= m.rect[0] && gx < m.rect[0] + m.rect[2] && gy >= m.rect[1] - 400 && gy < m.rect[1] + m.rect[3] + 400);
     if (!to) { n.setEdges({ left: false, right: false }); return; }
@@ -84,15 +86,19 @@ function throwBack(home: Monitor, hx: number, top: boolean, there: Monitor, t: n
   let p = [t[0], t[1]];
   for (let i = 0; i < 6; i++) { p = [p[0] + fling, p[1] - 30]; point("pointermove", p); n.step(1); now += 8; }
   point("pointerup", p);
-  let rode = false;
-  run(120 * 30, () => { if (n.cat.fly) rode = true; }); // 풍선은 느리다(두 모니터를 건너 돌아오는 데 20초 남짓)
-  return { n, cur, crosses, rode, startGlobal, endGlobal: cur.rect[0] + n.cat.x };
+  let rode: string | null = null, outside = 0, landedAt = -1;
+  run(120 * 30, (i) => {
+    if (n.cat.fly) rode ??= n.cat.fly.key;
+    if (n.cat.x < 0 || n.cat.x > cur.rect[2]) outside = i; // 마지막으로 모니터 밖이던 때
+    if (landedAt < 0 && rode && !n.cat.fly) landedAt = i;
+  });
+  return { n, cur, crosses, rode, startGlobal, endGlobal: cur.rect[0] + n.cat.x, edges, outside, landedAt };
 }
 
 describe("던지면 다른 모니터에서도 잡혔던 자리로 날아 돌아온다", { timeout: 120_000 }, () => {
   test("오른쪽(높이 다른) 모니터로 옮겨 던지면 왼쪽 원래 모니터의 그 자리로", () => {
     const r = throwBack(A, 800, false, B, [500, 500], 60, [A, B]);
-    expect(r.rode).toBe(true);
+    expect(r.rode).toBeTruthy();
     expect(r.crosses).toBeGreaterThanOrEqual(1);
     expect(r.cur).toBe(A);
     expect(Math.abs(r.endGlobal - r.startGlobal)).toBeLessThan(60);
@@ -112,5 +118,31 @@ describe("던지면 다른 모니터에서도 잡혔던 자리로 날아 돌아�
     expect(r.crosses).toBe(0);
     expect(r.n.cat.fly).toBeNull();
     expect(["idle", "land", "sit", "loaf", "walk"]).toContain(r.n.cat.mode);
+  });
+
+  test("건너기를 거절당하면(탈것 넷 모두) 몇 초 안에 이 모니터 화면 안에 내려앉고, 끝을 열어 둔 채 다시 넘지 않는다", () => {
+    const rides = new Set<string>();
+    for (let k = 1; k <= 24 && rides.size < 4; k++) {
+      seed = k * 977;
+      const r = throwBack(B, 600, false, A, [1500, 500], -40, [A, B], true);
+      if (!r.rode || rides.has(r.rode)) continue;
+      rides.add(r.rode);
+      expect(r.cur, r.rode).toBe(A);
+      expect(r.n.cat.x, r.rode).toBeGreaterThan(0);
+      expect(r.n.cat.x, r.rode).toBeLessThan(A.rect[2]);
+      expect(r.edges, r.rode).toBeLessThanOrEqual(2); // 거절된 뒤 끝을 다시 열어 넘기를 되풀이하지 않는다
+      expect(r.landedAt, r.rode).toBeGreaterThan(0);
+      expect(r.outside, r.rode).toBeLessThan(120 * 9); // 모니터 밖에 오래 남지 않는다
+    }
+    expect([...rides].sort()).toEqual(["balloons", "jet", "magic", "wings"]);
+  });
+
+  test("집 쪽에 옆으로 맞닿은 모니터가 없으면(아래 모니터) 이 모니터 안에 내려앉는다", () => {
+    const D: Monitor = { rect: [300, 1112, 1400, 900], ground: 900 }; // A 아래
+    const r = throwBack(D, 700, false, A, [900, 500], 50, [A, D]);
+    expect(r.cur).toBe(A);
+    expect(r.crosses).toBe(0);
+    expect(r.n.cat.x).toBeGreaterThan(0);
+    expect(r.n.cat.x).toBeLessThan(A.rect[2]);
   });
 });

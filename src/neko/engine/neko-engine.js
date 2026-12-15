@@ -674,6 +674,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     magicStep(dt);
     decorStep(dt); furnitureStep(dt); wandStep(dt);
     checkEdges(); // 방·거실은 leave(다른 장소로 가기)로만 열린다
+    if (WORLD && !AWAY) { // 마지막 안전장치: 어떤 탈것·어떤 길로든 모니터 밖(닫힌 끝 너머)에 3초 넘게 남으면 화면 안으로 — 열린 끝으로 건너는 중은 빼고
+      const side = c.x < 0 ? "left" : c.x > W ? "right" : null;
+      c.outT = side && !EDGES[side] && c.mode !== "grabbed" ? (c.outT || 0) + dt : 0;
+      if (c.outT > 3) {
+        c.outT = 0; returning = true;
+        if (c.fly && c.fly.goal) landHere(c.fly);
+        else if (GROUND.has(c.mode) && c.mode !== "walk") walkTo(clamp(c.x, EDGE * S, W - EDGE * S));
+      }
+    }
     if (putId && c.x > EDGE * S && c.x < W - EDGE * S && (c.mode === "idle" || c.mode === "sit" || c.mode === "loaf")) putDown(); // 들어와 멈췄다
     const mainP = c.mode === "act" && c.act ? actPose() : null;
     c.actP = c.side ? sidePose(mainP) : mainP;
@@ -6854,7 +6863,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         pushApart(ends, 0.5);
         for (const q of ends) { // 바람·밀치기에도 풍선(둘레 원 — balloonBox)이 그림판 안에: 끝 가까이에서 부드럽게 눌린다
           const R = q.b.rope, p = R[R.length - 2], a = Math.atan2(q.x - p.x, -(q.y - p.y)), h = 1.45 * 1.1 * q.r * q.b.wob.x, cx = q.x + Math.sin(a) * h, cy = q.y - Math.cos(a) * h;
-          q.e.x = q.x + softIn(cx, px0 + h, px1 - h, 12 * S) - cx; q.e.y = q.y + softIn(cy, py0 + h, Infinity, 12 * S) - cy;
+          q.e.x = q.x + softIn(cx, Math.min(px0 + h, at[0]), Math.max(px1 - h, at[0]), 12 * S) - cx; q.e.y = q.y + softIn(cy, py0 + h, Infinity, 12 * S) - cy; // 고양이가 끝 밖이면(맞닿은 모니터로 건너는 중·끝에 걸쳐 던져짐) 그쪽은 고양이까지 — 풍선이 안쪽에 걸려 고양이와 버티지 않게
         }
       },
       pose(F) { // 등 고리로 매달렸다: 몸 위쪽이 풍선 다발 쪽(줄 첫 마디)을 따라 기운다(진자)
@@ -6935,6 +6944,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const F = cat.fly;
     if (!F || F.phase === "close") return;
     F.phase = "close"; F.tc = F.t;
+    if (F.edgeSide && EDGES[F.edgeSide]) setEdges({ ...EDGES, [F.edgeSide]: false }); // 건너려고 열어 둔 모니터 끝이 열린 채 남지 않게
     const spec = RIDE_SPECS[F.key];
     if (spec.land) spec.land(F);
   }
@@ -6984,27 +6994,37 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
 
   /** 갈 곳(up·back): [몸 가운데 x, y, 그 바닥]. 창이 사라졌으면 null — 그 자리에서 내려온다 */
+  /**
+   * 집으로 못 가면 이 모니터 안 가까운 바닥에 내려앉는다 — '그 자리'가 모니터 밖(맞닿은 끝에 걸쳐 던져졌다)이어도 화면 안으로(사용자 2026-12-15:
+   * 벽 너머로 던졌더니 벽 안에 들어가 안 나왔다). 이 날기가 열어 둔 모니터 끝은 닫는다
+   */
+  function landHere(F) {
+    if (F.edgeSide && EDGES[F.edgeSide]) setEdges({ ...EDGES, [F.edgeSide]: false });
+    F.edgeSide = null; F.edgeAt = null; F.crossAt = null;
+    F.goal = { x: clamp(cat.x, EDGE * S, W - EDGE * S), top: null };
+    return flyGoal(F);
+  }
   function flyGoal(F) {
     const g = F.goal;
     if (!g) return null;
     // 집이 다른 모니터다(잡고 건너왔다 — 세계를 옮길 때 집 x 도 같이 옮겨져 이 모니터 밖을 가리킨다, flyWorld): 그쪽으로 맞닿은 모니터가 있으면
     // 그 끝을 열고(걸어서 건널 때와 같은 길 — 넘으면 checkEdges 가 "edge", 호스트가 창을 옮기고 shiftWorld) 두 모니터가 겹치는 높이로 날아 넘는다.
-    // 넘을 길이 없으면(그 모니터가 빠졌다·위아래로만 붙었다) 여기서 내려앉는다
+    // 넘을 길이 없거나(그 모니터가 빠졌다·위아래로만 붙었다) 호스트가 안 옮기면(열어 준 끝을 옮기지 않고 닫았다·넘은 채 2.5초) 이 모니터 안에 내려앉는다
     const away = WORLD && (g.x < 0 ? "left" : g.x > W ? "right" : null);
     if (away) {
-      const next = MONITORS && MONITORS.find(([mx, my, w, h]) => (away === "right" ? Math.abs(mx - W) < 2 : Math.abs(mx + w) < 2) && my < H && my + h > 0);
-      if (!next) { F.goal = null; return null; }
+      const next = MONITORS && MONITORS.find(([mx, my, w, h]) => (away === "right" ? Math.abs(mx - W) < 2 : Math.abs(mx + w) < 2) && my < H - 110 * S && my + h > 180 * S);
+      const refused = F.edgeAt != null && F.edgeSide === away && !EDGES[away] && movedAt < F.edgeAt; // 열어 줬는데 창을 안 옮기고 닫았다
       const over = away === "right" ? cat.x > W : cat.x < 0; // 끝을 넘었다(호스트가 창을 옮길 차례)
       if (!over || movedAt > (F.crossAt ?? -1e9)) F.crossAt = over ? time : null;
-      if (F.crossAt != null && time - F.crossAt > 2.5) { F.goal = null; return null; } // 넘었는데도 창이 안 옮겨진다(호스트가 거절): 여기서 내려앉는다
-      if (!EDGES[away]) setEdges({ ...EDGES, [away]: true });
+      if (!next || refused || (F.crossAt != null && time - F.crossAt > 2.5)) return landHere(F);
+      if (!EDGES[away]) { setEdges({ ...EDGES, [away]: true }); F.edgeSide = away; F.edgeAt = time; } // 건널 때마다(옮긴 뒤 호스트가 닫는다) 다시 연다
       const top = Math.max(0, next[1]), low = Math.min(H, next[1] + next[3], BASE_Y), y = clamp(cat.y, top + 110 * S, Math.max(top + 110 * S, low - 70 * S));
       return [away === "right" ? Math.max(g.x, W + BEYOND * S) : Math.min(g.x, -BEYOND * S), y, low];
     }
     const t = g.top != null ? TOPS.find((o) => o.id === g.top) : null;
     if (g.top != null && !t) {
       if (time - movedAt < 1.5) return [g.x, cat.y, BASE_Y]; // 막 모니터를 건넜다: 이 모니터의 창 윗변(setPerches)이 오기를 잠깐 기다리며 그쪽으로
-      F.goal = null; return null; // 올라탔던 창이 닫혔다: 여기서 내려앉는다
+      return landHere(F); // 올라탔던 창이 닫혔다: 이 모니터 안 바닥에
     }
     const floor = t ? t.y : BASE_Y, m = PERCH_M * S;
     const x = t ? (t.x1 - t.x0 > 2 * m ? clamp(g.x, t.x0 + m, t.x1 - m) : (t.x0 + t.x1) / 2) : clamp(g.x, EDGE * S, W - EDGE * S);
@@ -7019,7 +7039,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       else c.vy = Math.min(c.vy + GRAV * S * dt * 0.6, FALL_VMAX * S);
     } else {
       const G = F.why === "down" ? null : flyGoal(F);
-      if (!G) { c.vy = lerp(c.vy, (F.sink ?? spec.sink) * S, 1 - Math.exp(-dt * 3)); c.vx *= Math.exp(-dt * 0.8); } // 펴고 천천히 내려온다
+      if (!G) { // 펴고 천천히 내려온다. 모니터 밖(닫힌 끝 너머 — 맞닿은 끝에 걸쳐 던져졌다)이면 내려오며 화면 안으로 흘러 들어온다
+        c.vy = lerp(c.vy, (F.sink ?? spec.sink) * S, 1 - Math.exp(-dt * 3)); c.vx *= Math.exp(-dt * 0.8);
+        const side = WORLD && (c.x < 0 ? "left" : c.x > W ? "right" : null);
+        if (side && !EDGES[side]) c.vx = lerp(c.vx, (clamp(c.x, EDGE * S, W - EDGE * S) - c.x) * 1.2, 1 - Math.exp(-dt * 3));
+      }
       else if (F.settle || (Math.abs(G[0] - c.x) < 10 * S && Math.abs(G[1] - c.y) < 14 * S)) { // 다 왔다: 그 바닥에 살며시 내려앉는다
         F.settle = true; c.vx = lerp(c.vx, (G[0] - c.x) * 3, 1 - Math.exp(-dt * 6)); c.vy = lerp(c.vy, 70 * S, 1 - Math.exp(-dt * 4));
       } else {
