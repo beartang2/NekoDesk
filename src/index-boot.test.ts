@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
+// @ts-expect-error node 타입은 앱 tsconfig 에 없다
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 
 /**
@@ -8,9 +8,9 @@ import { afterEach, describe, expect, test } from "vitest";
  * 액자 창(neko-wall-)이 목록에서 빠져 앱 바탕색이 개발 앱에선 몇 초 배경화면을 덮었다(사용자 2026-12-15: 켤 때 배경화면이 검게 보였다 돌아온다).
  * 앱 창은 앱 CSS 가 오기 전에도 모드의 앱 바탕색으로 칠한다(라이트 모드로 켤 때 어둡게 깜빡이지 않게)
  */
-const html = readFileSync(join(process.cwd(), "index.html"), "utf8");
+const html = readFileSync("index.html", "utf8") as string; // 시험은 저장소 맨 위에서 돈다
 const boot = /<script>([\s\S]*?)<\/script>/.exec(html)![1];
-const main = readFileSync(join(process.cwd(), "src/main.tsx"), "utf8");
+const main = readFileSync("src/main.tsx", "utf8") as string;
 
 /** main.tsx 가 capture-window 를 다는 창 이름들(isCapture·isGlow·isNekoScreen·isNekoDecor 의 문자열): startsWith 는 뒤에 붙여 본다 */
 function transparentLabels(): string[] {
