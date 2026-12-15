@@ -285,6 +285,10 @@ struct State {
     back_at: Option<Instant>,
     /// 올라탄 창 윗변이 없어지거나 바뀌어 붙들기 시작한 때(PERCH_HOLD 를 여기서 센다 — 다시 보이거나 놓으면 지운다)
     perch_held: Option<Instant>,
+    /// 고양이 창(그 NSWindow 포인터)의 창 서버 번호 — 다시 켜 창이 바뀌면 다시 읽는다(`cat_window_id`)
+    cat_cg: Option<(usize, u32)>,
+    /// 고양이 데스크탑이 미끄러지기 시작한 때(발판을 멈춘다, SLIDE_MAX 까지 — `hold_for_slide`)
+    sliding: Option<Instant>,
     poller: bool,
 }
 
@@ -337,6 +341,8 @@ impl State {
         owner_here: true,
         back_at: None,
         perch_held: None,
+        cat_cg: None,
+        sliding: None,
         poller: false,
     };
 }
@@ -999,6 +1005,7 @@ fn owner_moved(st: &mut State, here: bool) {
     st.perch_at = None;
     st.ride = None;
     st.perch_seen = None;
+    st.sliding = None;
 }
 
 /// 다 읽은 창으로 낸 발판(`tops`)에서 올라탄 창(`perch`)의 윗변이 없어졌거나, 그 창은 그대로인데(`old` — 지난번 읽은 자리와
@@ -1333,6 +1340,57 @@ struct PerchDebug {
     why: Option<&'static str>,
 }
 
+/// 고양이 데스크탑이 미끄러지는 중인가: 고양이 창은 모니터 전체 크기로 놓이는데(`place`·`move_to`), 창 서버가 같은 크기로 다른
+/// 자리에 있다고 한다(`cat` — 고양이 창의 창 서버 자리). 데스크탑을 넘기는 동안 그 데스크탑 창들은 미끄러지는 자리로 읽힌다
+/// (523f22f 뒤 로그: 올라탄 창이 [1729, 209, …] → [2850, 209, …], 돌아올 땐 [484, …] 에서) — 그 사이 읽은 발판으로 타고 가거나
+/// 떨어지면 안 된다. 데스크탑은 옆으로만 미끄러진다 — 크기·높이가 다르거나 못 읽으면 아니라고 본다(모르면 지금처럼).
+fn sliding(cat: Option<[f64; 4]>, mon: [f64; 4]) -> bool {
+    let near = |a: f64, b: f64| (a - b).abs() < 0.5;
+    cat.is_some_and(|r| near(r[1], mon[1]) && near(r[2], mon[2]) && near(r[3], mon[3]) && !near(r[0], mon[0]))
+}
+
+/// 미끄럼으로 발판을 이보다 오래 멈추지는 않는다 — 고양이 창이 늘 옆으로 비켜 읽히는 설정이 있어도 발판이 영영 멈추지 않게
+const SLIDE_MAX: Duration = Duration::from_secs(3);
+
+/// 고양이 창의 창 서버 번호(NSWindow windowNumber, 공식). 창마다 한 번 읽어 둔다
+fn cat_window_id(app: &AppHandle) -> Option<u32> {
+    let ns = app.get_webview_window(LABEL)?.ns_window().ok()? as usize;
+    if let Some((_, id)) = STATE.lock().ok()?.cat_cg.filter(|c| c.0 == ns) {
+        return Some(id);
+    }
+    let n = on_main(app, move || unsafe { macos::window_number(ns as *mut objc2::runtime::AnyObject) }).ok()?;
+    let id = u32::try_from(n).ok().filter(|&i| i > 0)?;
+    STATE.lock().ok()?.cat_cg = Some((ns, id));
+    Some(id)
+}
+
+/// 창을 읽은 뒤(같은 틱에 — 읽기 전에 미끄럼이 시작됐으면 고양이 창도 이미 옮겨져 보인다) 고양이 데스크탑이 미끄러지는 중이면
+/// 이번 발판은 버리고 멈춘다(true): 보내지 않고, 읽은 창 자리(`wins`)도 안 고친다 — 끝나면 미끄럼 전 자리와 견준다. 엔진의
+/// 고양이는 그 창 위 그대로, 화면에선 고양이 창과 그 창이 함께 미끄러진다.
+fn hold_for_slide(app: &AppHandle, mon: [f64; 4]) -> bool {
+    let cat = cat_window_id(app).and_then(|id| match unsafe { crate::neko_perch::macos::window_seen(id) } {
+        crate::neko_perch::macos::Seen::At(r) => Some(r),
+        _ => None,
+    });
+    let Ok(mut st) = STATE.lock() else { return false };
+    if !sliding(cat, mon) {
+        st.sliding = None;
+        return false;
+    }
+    let since = *st.sliding.get_or_insert_with(|| {
+        let at = cat.map(|r| format!("{r:.0?}")).unwrap_or_default();
+        log::info!(target: "neko", "고양이 데스크탑이 미끄러지는 중 — 발판을 멈춘다(고양이 창 {at}, 모니터 {mon:.0?})");
+        Instant::now()
+    });
+    if since.elapsed() > SLIDE_MAX {
+        return false; // 너무 길다 — 지금처럼 읽는다
+    }
+    st.perch_at = None;
+    st.perch_seen = None;
+    st.ride = None;
+    true
+}
+
 /// 캣타워: 창 목록을 읽어 발판·벽을 화면 창에 보낸다(바뀔 때만). 고양이가 창 근처면 0.5초, 멀면 2초마다 다 읽고, 그
 /// 사이엔 올라탄 창만 0.1초마다(타고 가는 중엔 폴러 틱 16ms 마다) 읽어 움직였으면 그 창 것만(partial) 보낸다. 움직인 만큼
 /// (`ride`)을 같이 보내 엔진이 고양이를 옮겨 태우고, 너무 빠르면 안 보내 엔진이 떨어뜨린다. '항상 위'가 꺼져 있으면(고양이가
@@ -1359,6 +1417,9 @@ fn perch_tick(app: &AppHandle) {
     drop(st);
     if due {
         let listed = unsafe { crate::neko_perch::macos::windows() };
+        if hold_for_slide(app, cur.rect) {
+            return;
+        }
         let wins: Vec<Win> = listed.iter().map(|l| Win { id: l.id, rect: l.rect, perch: true }).collect();
         let (mut p, why) = explain(&wins, cur.rect, ground, None);
         // 올라탄 창 윗변이 없어지거나 다른 창 때문에 바뀌면 보내기 전에 붙들지 정한다 — 넘기는 동안 섞인 목록으로 떨어뜨리지 않게
@@ -1411,6 +1472,9 @@ fn perch_tick(app: &AppHandle) {
         crate::neko_perch::macos::Seen::At(r) => Some(r),
         _ => None,
     };
+    if hold_for_slide(app, cur.rect) {
+        return;
+    }
     let Ok(mut st) = STATE.lock() else { return };
     let Some(rect) = rect else {
         st.perch_at = None;
@@ -1850,6 +1914,11 @@ pub(crate) mod macos {
 
     fn behavior(all_spaces: bool) -> usize {
         (if all_spaces { CAN_JOIN_ALL_SPACES } else { 0 }) | FULL_SCREEN_AUXILIARY | STATIONARY | IGNORES_CYCLE
+    }
+
+    /// 창의 창 서버 번호(CGWindowID 와 같다). main thread 전용.
+    pub unsafe fn window_number(window: *mut AnyObject) -> isize {
+        msg_send![window, windowNumber]
     }
 
     /// 창이 지금 데스크탑(모니터마다 Spaces 를 따로 쓰면 그 모니터의 지금 데스크탑)에 있다. main thread 전용.
@@ -2305,6 +2374,19 @@ mod tests {
         assert_eq!(lost(&[moved, other], &[w, other], false), was(Change::Moved(w.rect, moved.rect)));
         assert_eq!(lost(&[moved, other], &[other], false), None); // 지난번 목록에 없던 창
         assert_eq!(perch_lost(&[part, w], &tops(&[part, w]), Some(7), mon, &[w], None, false), None);
+    }
+
+    /// 고양이 창(모니터 전체 크기)이 같은 크기로 다른 자리에 읽히면 고양이 데스크탑이 미끄러지는 중이다. 제자리·크기 다름·못 읽음은 아니다
+    #[test]
+    fn the_cat_window_read_off_its_monitor_means_a_slide() {
+        let mon = [1710.0, 0.0, 1920.0, 1080.0];
+        assert!(!sliding(Some(mon), mon));
+        assert!(sliding(Some([2831.0, 0.0, 1920.0, 1080.0]), mon));
+        assert!(!sliding(Some([600.0, -40.0, 1920.0, 1080.0]), mon)); // 위아래로는 안 미끄러진다
+        assert!(!sliding(Some([600.0, 0.0, 1920.0, 1000.0]), mon)); // 크기가 다르다
+        assert!(sliding(Some([600.0, 0.0, 1920.0, 1080.0]), mon));
+        assert!(!sliding(Some([0.0, 0.0, 1710.0, 1112.0]), mon)); // 다른 모니터로 옮기는 중(크기 다름)
+        assert!(!sliding(None, mon));
     }
 
     /// 떠날 때는 올라탄 창·읽은 창·보낸 발판을 지우지 않고, 돌아오면 그때부터 붙든다
