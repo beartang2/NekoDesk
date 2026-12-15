@@ -1006,6 +1006,8 @@ fn owner_moved(st: &mut State, here: bool) {
 /// 엔진이 떨어뜨린다(윗변 없음, 조각 번호가 바뀌면 창이 옮겨짐, 줄면 발 밑이 빔). 넘기는 동안 목록엔 옛 데스크탑과 새 데스크탑
 /// 창이 섞여, 옛 창이 빠지거나 새 데스크탑 창이 앞에 들어와 올라탄 창을 가린다(2026-12-15 — 전체 화면 앱으로 넘겼다 오면 떨어짐.
 /// f3a9077 뒤 로그: 넘김 알림 직전에 엔진이 '발 밑이 빔'·'창이 옮겨짐'으로, Rust 가 '목록에 있음·가림'으로 떨어뜨렸다).
+/// 그 창 자리가 타고 갈 수 없게(`ride` 없음 — 너무 빠름) 바뀌어도 잡는다(`Moved` — 지난번 읽은 자리 → 지금): 떠나는 미끄럼 중
+/// 그 창이 옮겨진 것처럼 읽혀 엔진이 '창이 옮겨짐'으로 떨어뜨렸다(787cad8 뒤 로그 — 떠날 때마다, 붙듦 기록 없이).
 /// listed: 그 창이 목록엔 있다. full_front: 모니터 전체를 덮는 창이 목록에 있다 — 전체 화면 앱 데스크탑이 미끄러져 들어오는
 /// 중이거나 그 데스크탑에 있다(노치 있는 화면에선 전체 화면 창이 노치 아래부터일 수 있어 여기 안 걸린다 — 시간으로도 붙든다, `lost_perch`).
 #[derive(Debug, PartialEq)]
@@ -1013,23 +1015,38 @@ struct Lost {
     win: u32,
     listed: bool,
     full_front: bool,
-    changed: bool,
+    change: Change,
 }
 
-fn perch_lost(wins: &[Win], tops: &[crate::neko_perch::Top], perch: Option<u32>, mon: [f64; 4], old: &[Win], sent: Option<&[crate::neko_perch::Top]>) -> Option<Lost> {
+/// 올라탄 창 윗변이 어떻게 됐나: 없어짐(목록에서 빠짐·다 가림), 다른 창 때문에 바뀜, 타지 못하게 옮겨짐(전 자리, 지금 자리)
+#[derive(Debug, PartialEq)]
+enum Change {
+    Missing,
+    Covered,
+    Moved([f64; 4], [f64; 4]),
+}
+
+fn perch_lost(wins: &[Win], tops: &[crate::neko_perch::Top], perch: Option<u32>, mon: [f64; 4], old: &[Win], sent: Option<&[crate::neko_perch::Top]>, ride: bool) -> Option<Lost> {
     let win = perch?;
     let rect = |ws: &[Win]| ws.iter().find(|o| o.id == win).map(|o| o.rect);
     let mine = |ts: &[crate::neko_perch::Top]| ts.iter().filter(|t| t.win == win).cloned().collect::<Vec<_>>();
     let now = mine(tops);
-    let changed = !now.is_empty() && rect(wins).is_some() && rect(wins) == rect(old) && sent.is_some_and(|s| mine(s) != now);
-    if !now.is_empty() && !changed {
-        return None;
-    }
+    let change = match (rect(old), rect(wins)) {
+        _ if now.is_empty() => Change::Missing,
+        (Some(a), Some(b)) if a != b => {
+            if ride {
+                return None;
+            }
+            Change::Moved(a, b)
+        }
+        (a, b) if a == b && sent.is_some_and(|s| mine(s) != now) => Change::Covered,
+        _ => return None,
+    };
     Some(Lost {
         win,
         listed: rect(wins).is_some(),
         full_front: wins.iter().any(|o| o.id != win && crate::neko_perch::full(o.rect, mon)),
-        changed,
+        change,
     })
 }
 
@@ -1345,10 +1362,12 @@ fn perch_tick(app: &AppHandle) {
         let wins: Vec<Win> = listed.iter().map(|l| Win { id: l.id, rect: l.rect, perch: true }).collect();
         let (mut p, why) = explain(&wins, cur.rect, ground, None);
         // 올라탄 창 윗변이 없어지거나 다른 창 때문에 바뀌면 보내기 전에 붙들지 정한다 — 넘기는 동안 섞인 목록으로 떨어뜨리지 않게
-        let lost = STATE.lock().ok().and_then(|st| {
-            let sent = st.perches_sent.as_ref().map(|s| s.tops.as_slice());
-            perch_lost(&wins, &p.tops, st.perch_win, cur.rect, &st.wins, sent)
-        });
+        // 다 읽는 사이에 올라탄 창이 움직였어도 타고 간다(목록이 바뀌기 전 자리와 견준다)
+        let Ok(mut st) = STATE.lock() else { return };
+        let ride = perch_win.and_then(|w| wins.iter().find(|o| o.id == w)).and_then(|o| ride_of(&mut st, o.id, o.rect));
+        let sent = st.perches_sent.as_ref().map(|s| s.tops.as_slice());
+        let lost = perch_lost(&wins, &p.tops, st.perch_win, cur.rect, &st.wins, sent, ride.is_some());
+        drop(st);
         if let Some(lost) = lost {
             if hold_perch(app, &lost) {
                 return;
@@ -1368,8 +1387,7 @@ fn perch_tick(app: &AppHandle) {
         });
         let mut debug_new = None;
         if let Ok(mut st) = STATE.lock() {
-            // 다 읽는 사이에 올라탄 창이 움직였어도 타고 간다(목록이 바뀌기 전 자리와 견준다)
-            p.ride = perch_win.and_then(|w| wins.iter().find(|o| o.id == w)).and_then(|o| ride_of(&mut st, o.id, o.rect));
+            p.ride = ride;
             st.wins = wins;
             st.perch_at = Some(Instant::now());
             if debug.is_some() && st.perch_debug != debug {
@@ -1405,6 +1423,11 @@ fn perch_tick(app: &AppHandle) {
     if w.rect == rect {
         return;
     }
+    if ride.is_none() {
+        // 타지 못할 만큼 옮겨졌다(너무 빠름·넘기는 미끄럼) — 다음 틱에 다 읽어 붙들지 정한다(`perch_lost` Moved)
+        st.perch_at = None;
+        return;
+    }
     w.rect = rect;
     let mut p = perches(&st.wins, cur.rect, ground, Some(win));
     if let Some(sent) = st.perches_sent.as_mut() {
@@ -1432,22 +1455,29 @@ fn hold_perch(app: &AppHandle, lost: &Lost) -> bool {
     let (hold, why) = lost_perch(gone, on_space && !lost.full_front, st.back_at, st.perch_held, Instant::now());
     let seen = format!(
         "{}{}{}",
-        if lost.changed { "다른 창 때문에 바뀜" } else if lost.listed { "목록에 있음·가림" } else { "목록에 없음" },
+        match lost.change {
+            Change::Covered => "다른 창 때문에 바뀜".to_string(),
+            Change::Moved(a, b) => format!("타지 못하게 옮겨짐 {a:.0?} → {b:.0?}"),
+            Change::Missing if lost.listed => "목록에 있음·가림".to_string(),
+            Change::Missing => "목록에 없음".to_string(),
+        },
         if lost.full_front { "·전체 화면 창" } else { "" },
         if on_space { "" } else { "·고양이 창이 지금 데스크탑에 없음" }
     );
-    let (win, what) = (lost.win, if lost.changed { "바뀌어" } else { "없어" });
+    let (win, what) = (lost.win, match lost.change { Change::Missing => "없어", Change::Covered => "바뀌어", Change::Moved(..) => "옮겨져" });
     if hold {
         st.perch_at = None;
+        st.perch_seen = None; // 붙든 동안 그 창 자리는 지난번 읽은 자리(`wins`)와 견준다 — 타고 갈 만큼도 거기서
+        st.ride = None;
         if st.perch_held.is_none() {
             st.perch_held = Some(Instant::now());
             log::info!(target: "neko", "올라탄 창({win}) 윗변이 {what} 붙든다({why} — {seen})");
         }
     } else {
         let held = st.perch_held.take().map(|t| format!(", 붙든 지 {}ms", t.elapsed().as_millis())).unwrap_or_default();
-        let then = if lost.changed { "바뀐 채 보낸다" } else { "없어 떨어뜨린다" };
+        let then = match lost.change { Change::Missing => "없어 떨어뜨린다", Change::Covered => "바뀐 채 보낸다", Change::Moved(..) => "옮겨진 채 보낸다" };
         log::info!(target: "neko", "올라탄 창({win}) 윗변이 {then}({why} — {seen}{held})");
-        if !lost.changed {
+        if lost.change != Change::Covered {
             st.perch_win = None; // 엔진이 떨어뜨린다 — 화면 창이 알리기 전 다음 틱에 다시 붙들지 않게
         }
     }
@@ -2242,8 +2272,8 @@ mod tests {
         let w = Win { id: 7, rect: [100.0, 300.0, 600.0, 400.0], perch: true };
         let full = Win { id: 9, rect: mon, perch: true };
         let front = Win { id: 8, rect: [0.0, 200.0, 1000.0, 600.0], perch: true };
-        let lost = |wins: &[Win], perch| perch_lost(wins, &perches(wins, mon, 912.0, None).tops, perch, mon, &[w], None);
-        let gone = |listed, full_front| Some(Lost { win: 7, listed, full_front, changed: false });
+        let lost = |wins: &[Win], perch| perch_lost(wins, &perches(wins, mon, 912.0, None).tops, perch, mon, &[w], None, false);
+        let gone = |listed, full_front| Some(Lost { win: 7, listed, full_front, change: Change::Missing });
         assert_eq!(lost(&[w], Some(7)), None);
         assert_eq!(lost(&[full, w], Some(7)), gone(true, true));
         assert_eq!(lost(&[front, w], Some(7)), gone(true, false));
@@ -2262,15 +2292,19 @@ mod tests {
         let other = Win { id: 9, rect: [900.0, 100.0, 300.0, 300.0], perch: true };
         let tops = |wins: &[Win]| perches(wins, mon, 912.0, None).tops;
         let sent = tops(&[w, other]);
-        let lost = |wins: &[Win], old: &[Win]| perch_lost(wins, &tops(wins), Some(7), mon, old, Some(&sent));
-        assert_eq!(lost(&[w, other], &[w, other]), None);
-        assert_eq!(lost(&[w], &[w, other]), None); // 다른 창만 바뀜
-        assert_eq!(lost(&[part, w, other], &[w, other]), Some(Lost { win: 7, listed: true, full_front: false, changed: true }));
+        let lost = |wins: &[Win], old: &[Win], ride| perch_lost(wins, &tops(wins), Some(7), mon, old, Some(&sent), ride);
+        let was = |change| Some(Lost { win: 7, listed: true, full_front: false, change });
+        assert_eq!(lost(&[w, other], &[w, other], false), None);
+        assert_eq!(lost(&[w], &[w, other], false), None); // 다른 창만 바뀜
+        assert_eq!(lost(&[part, w, other], &[w, other], false), was(Change::Covered));
         let cover = Win { id: 10, rect: [0.0, 200.0, 1000.0, 600.0], perch: true }; // 다 가리면 없어진 것(바뀜 아님)
-        assert_eq!(lost(&[cover, w, other], &[w, other]), Some(Lost { win: 7, listed: true, full_front: false, changed: false }));
+        assert_eq!(lost(&[cover, w, other], &[w, other], false), was(Change::Missing));
+        // 그 창이 옮겨졌다: 타고 가면(ride) 그대로 보내고, 못 타면(너무 빠름·넘기는 미끄럼) 잡는다
         let moved = Win { rect: [150.0, 300.0, 600.0, 400.0], ..w };
-        assert_eq!(lost(&[part, moved, other], &[w, other]), None);
-        assert_eq!(perch_lost(&[part, w], &tops(&[part, w]), Some(7), mon, &[w], None), None);
+        assert_eq!(lost(&[part, moved, other], &[w, other], true), None);
+        assert_eq!(lost(&[moved, other], &[w, other], false), was(Change::Moved(w.rect, moved.rect)));
+        assert_eq!(lost(&[moved, other], &[other], false), None); // 지난번 목록에 없던 창
+        assert_eq!(perch_lost(&[part, w], &tops(&[part, w]), Some(7), mon, &[w], None, false), None);
     }
 
     /// 떠날 때는 올라탄 창·읽은 창·보낸 발판을 지우지 않고, 돌아오면 그때부터 붙든다
