@@ -156,7 +156,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   let themeDark = options.dark !== false;
   let accentCol = null; // 고른 포인트 색(설정 › 포인트 색상 — setTheme accent = --accent-base). 있으면 테마 강조색을 덮어 소품·반짝이·음표가 따른다
   // 네코 뒤 바탕(사용자 2026-12-16): setBackdrop 밝기(0~1, capture.rs 의 화면 흑백 잣대). null 이면 앱 테마의 바탕으로 본다
-  let backdrop = null, backBright = false, accentFade = null;
+  let backdrop = null, backBright = false, fade = null, tone = 0; // tone: 아우라 톤 -1 짙게 쪽 · 0 섞지 않음(모름) · +1 밝게 쪽
   /* 아우라(사용자 2026-12-15): 고양이 둘레 아주 옅은 포인트 색 빛 — 털이 바탕과 비슷해도 경계가 겨우 갈린다(선 없이, '선택된' 느낌이 안 나게).
      캔버스에 CSS drop-shadow 를 건다: 합성 때 GPU 가 흐린다(캔버스 그림·shadowBlur 는 그대로). 마당은 뒤(배경화면·다른 창)를 모르니 늘 아주 옅게
      (반경 5·0.22 — 나비·풍선·효과에도 같이 둘린다), 방·거실·폰은 호스트가 벽과의 대비로 잰 세기(setAura 0..1 → 반경 5~6·투명도 0~0.36, 0 이면 안 건다) */
@@ -165,37 +165,36 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const [r, a] = WORLD ? [5, 0.22] : [5 + auraK, 0.36 * auraK];
     let c = hex2rgb(/^#[0-9a-f]{6}$/i.test(theme.accent || "") ? theme.accent : "#e8618c");
     // 바탕을 알면 빛 색은 바탕의 반대 톤(밝은 바탕엔 조금 짙게, 어두운 바탕엔 밝게) — 세기·반경은 그대로
-    if (backdrop != null) c = mixc(c, backBright ? [40, 30, 50] : [255, 255, 255], backBright ? 0.25 : 0.4).map(Math.round);
+    if (tone) c = mixc(c, tone < 0 ? [40, 30, 50] : [255, 255, 255], tone < 0 ? -tone * 0.25 : tone * 0.4).map(Math.round);
     const f = a >= 0.01 ? `drop-shadow(0 0 ${(r * clamp(S || 1, 0.6, 1.4)).toFixed(1)}px rgba(${c.join(", ")}, ${a.toFixed(3)}))` : "";
     if (f !== auraSet) canvas.style.filter = auraSet = f;
   }
-  function readTheme() { Object.assign(theme, THEMES[themeDark ? "dark" : "light"]); accentFade = null; if (accentCol) theme.accent = propAccent(); }
+  const toneOf = () => (backdrop == null ? 0 : backBright ? -1 : 1);
+  function readTheme() { Object.assign(theme, THEMES[themeDark ? "dark" : "light"]); fade = null; tone = toneOf(); if (accentCol) theme.accent = propAccent(); }
   /** 지금 바탕에서 쓸 포인트 색: 고른 색이 바탕과 갈리면 그대로, 아니면 경계가 보일 만큼만 옮긴다(tone.js). 바탕을 모르면 앱 테마의 바탕 밝기 */
   function propAccent() { return visibleAccent(accentCol, backdrop ?? (themeDark ? 0.15 : 0.93), backdrop == null ? !themeDark : backBright); }
-  /** 네코 뒤 바탕 밝기(0~1, null = 모름). 자잘한 흔들림은 무시하고(HYSTERESIS), 색은 0.4초에 걸쳐 물든다(움직임 줄이기면 바로) */
+  /** 네코 뒤 바탕 밝기(0~1, null = 모름). 자잘한 흔들림은 무시하고(HYSTERESIS), 소품 색·아우라 톤은 0.4초에 걸쳐 물든다(움직임 줄이기면 바로) */
   function setBackdrop(v) {
     v = Number.isFinite(v) ? clamp(v, 0, 1) : null;
-    if (v === backdrop || (v != null && backdrop != null && Math.abs(v - backdrop) < HYSTERESIS)) return;
+    // 자잘해도 밝고 어두운 쪽이 바뀌면 받는다(0.45 어두움 → 0.48 은 3% 지만 넘었다)
+    if (v === backdrop || (v != null && backdrop != null && Math.abs(v - backdrop) < HYSTERESIS && isBright(v, backBright) === backBright)) return;
     if (v != null) backBright = isBright(v, backdrop == null ? undefined : backBright);
     backdrop = v;
-    if (accentCol) {
-      const to = propAccent();
-      if (to !== (accentFade ? accentFade.to : theme.accent)) {
-        if (reduced.matches) { theme.accent = to; accentFade = null; }
-        else accentFade = { from: theme.accent, to, t: 0 };
-      }
-    }
-    applyAura();
+    const to = accentCol ? propAccent() : theme.accent, toTone = toneOf();
+    if (to === (fade ? fade.to : theme.accent) && toTone === (fade ? fade.toTone : tone)) return;
+    if (reduced.matches) { theme.accent = to; tone = toTone; fade = null; applyAura(); }
+    else fade = { from: theme.accent, to, tone, toTone, t: 0 };
   }
   /** 물들이기 — 8단으로 나눠(방울 막처럼 색으로 구운 것이 단마다만 다시 굽게) */
-  function accentStep(dt) {
-    const f = accentFade;
+  function fadeStep(dt) {
+    const f = fade;
     if (!f) return;
     f.t += dt;
     const k = Math.min(1, Math.ceil((f.t / 0.4) * 8) / 8);
     const hex = k < 1 ? "#" + mixc(hex2rgb(f.from), hex2rgb(f.to), k).map((v) => Math.round(v).toString(16).padStart(2, "0")).join("") : f.to;
-    if (k === 1) accentFade = null;
-    if (hex !== theme.accent) { theme.accent = hex; applyAura(); }
+    const t = lerp(f.tone, f.toTone, k);
+    if (k === 1) fade = null;
+    if (hex !== theme.accent || t !== tone) { theme.accent = hex; tone = t; applyAura(); }
   }
   /** 포인트 색 계열: k > 0 은 흰색 쪽(옅게), k < 0 은 먹색 쪽(짙게). 소품의 색 있는 부분이 쓴다 */
   const ptc = (k = 0) => { const c = mixc(hex2rgb(theme.accent), k >= 0 ? [255, 255, 255] : [40, 30, 50], Math.abs(k)); return `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`; };
@@ -715,7 +714,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const c = cat; time += dt; c.modeT += dt;
     gapeStep(dt);
     feelStep(dt);
-    accentStep(dt);
+    fadeStep(dt);
     dreamStep(dt);
     c.nyangT = Math.max(0, c.nyangT - dt); c.petT = Math.max(0, (c.petT || 0) - dt); c.petSulk = Math.max(0, (c.petSulk || 0) - dt);
     c.petLean = Math.max(0, c.petLean - dt);

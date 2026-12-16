@@ -117,6 +117,37 @@ describe("setBackdrop(엔진)", () => {
     expect(still.debug.accent()).toBe("#e8f0ff");
   });
 
+  test("아우라 톤도 툭 안 바뀌고 0.4초에 걸쳐 — 색이 그대로인 기본 하늘도", () => {
+    const { n, cv, run } = engine(false, "#75a7ce", true);
+    n.setBackdrop(0.9); run();
+    const before = cv.style.filter;
+    n.setBackdrop(0.1);
+    expect(cv.style.filter).toBe(before);
+    n.step(12);
+    const mid = cv.style.filter;
+    expect(mid).not.toBe(before);
+    n.step(60);
+    expect(cv.style.filter).not.toBe(mid);
+    expect(n.debug.accent()).toBe("#75a7ce");
+
+    calm = true;
+    const { n: still, cv: cv2 } = engine(false, "#75a7ce", true);
+    still.setBackdrop(0.9);
+    const at = cv2.style.filter;
+    still.setBackdrop(0.1);
+    expect(cv2.style.filter).not.toBe(at);
+  });
+
+  test("자잘한 변화라도 밝고 어두운 쪽이 넘어가면 바꾼다", () => {
+    const { n, run } = engine(false, "#6b6b6b"), chosen = luminance("#6b6b6b"), lum = () => luminance(n.debug.accent());
+    n.setBackdrop(0.45); run();
+    n.setBackdrop(0.3); run(); // 어둡다
+    n.setBackdrop(0.45); run();
+    expect(lum()).toBeGreaterThan(chosen); // 아직 어두운 쪽(0.46 안 넘음)
+    n.setBackdrop(0.48); run(); // 0.03 차이지만 0.46 을 넘었다
+    expect(lum()).toBeLessThan(chosen); // 밝은 쪽으로 넘어갔다: 짙게
+  });
+
   test("경계에서 안 떨린다: 자잘한 흔들림은 무시하고, 밝고 어두운 쪽은 여유 폭을 넘어야 바뀐다", () => {
     const { n, run } = engine(false, "#6b6b6b"), chosen = luminance("#6b6b6b"), lum = () => luminance(n.debug.accent());
     n.setBackdrop(0.44); run();
