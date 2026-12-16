@@ -1,18 +1,22 @@
 import { describe, expect, it, vi } from "vitest";
 
 /** 선물 그리기 지시엔 그리는 법만 — 본보기 물건·예시 물건 이름이 없다(0.1.25, 사용자: 편향되는 예시는 싫다) */
-const h = vi.hoisted(() => ({ sent: [] as string[], extra: {} as Record<string, unknown>, fix: undefined as unknown, parts: undefined as unknown }));
+const h = vi.hoisted(() => ({ sent: [] as string[], extra: {} as Record<string, unknown>, fix: undefined as unknown, parts: undefined as unknown, queue: [] as unknown[], logs: [] as string[] }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: async (cmd: string, a: { line: string }) => { if (cmd === "walk_log") h.logs.push(a.line); } }));
 vi.mock("./llm-client", () => ({
   fetchCompletionMessage: async (m: unknown, p: unknown) => {
     h.sent.push(JSON.stringify([m, p]));
     // 고치기 호출(gift_shape_fix): h.fix 가 있으면 그 답, 없으면 못 받은 것
     if (JSON.stringify(p).includes("gift_shape_fix")) return h.fix === undefined ? null : { text: "", toolCalls: [{ name: "gift_shape_fix", params: h.fix }] };
+    // 그리기 호출의 차례별 답(Error 면 요청 실패)
+    if (h.queue.length) { const r = h.queue.shift(); if (r instanceof Error) throw r; return r; }
     if (h.parts) return { text: "", toolCalls: [{ name: "gift_draw", params: { gift_shape: { parts: h.parts }, ...h.extra } }] };
     return { text: "", toolCalls: [{ name: "gift_draw", params: { gift_shape: { parts: [{ t: "circle", x: 0, y: -8, r: 8, c: "red" }] }, ...h.extra } }] };
   },
 }));
 
-import { DRAW_TOKENS, GIFT_SHAPE_SCHEMA, drawGift, partsCut } from "./gift-draw";
+import { DRAW_TOKENS, GIFT_SHAPE_SCHEMA, RETRY_WITHIN_MS, drawGift, partsCut, shapeWhy } from "./gift-draw";
+import { DEFAULT_SHAPE } from "../neko/engine/gift-shape";
 
 describe("gift_draw 지시", () => {
   it("본보기·예시 물건 없이 그리는 규칙만", async () => {
@@ -127,5 +131,87 @@ describe("비침(a) 칸", () => {
     h.parts = [{ t: "circle", x: 0, y: -8, r: 8, c: "red" }, { t: "circle", x: 0, y: -8, r: 6, c: "white", a: 0.4 }];
     expect((await drawGift("은행잎"))!.shape.parts[1]).toMatchObject({ a: 0.4 });
     h.parts = undefined;
+  });
+});
+
+/**
+ * 사용자 2026-12-16: 산책 선물이 설명과 달리 자꾸 회색 조약돌(DEFAULT_SHAPE). 다듬은 그림이 검사에서 떨어지면 멀쩡한 첫 그림까지 조약돌이
+ * 됐고, 그리기를 못 받으면(요청 실패·도구 호출 없음·검사 탈락) 다시 안 그렸다. 어느 단계에서 왜 떨어졌는지 로그도 없었다
+ */
+describe("조약돌로 떨어지지 않게(사용자 2026-12-16)", () => {
+  const circle = { t: "circle", x: 0, y: -8, r: 8, c: "red" };
+  const dotsOnly = { parts: [{ t: "dot", x: 0, y: -4, r: 1, c: "white" }, { t: "line", pts: [[0, 0], [2, -2]], c: "gray" }] };
+  const drew = (shape: unknown) => ({ text: "", toolCalls: [{ name: "gift_draw", params: { gift_shape: shape } }] });
+  const reset = () => { h.sent.length = 0; h.logs.length = 0; h.queue.length = 0; h.fix = undefined; };
+  const draws = () => h.sent.filter((x) => x.includes("\"gift_draw\"") && !x.includes("gift_shape_fix")).length;
+
+  it("다듬은 그림이 검사에서 떨어지면(점·선뿐·빈 parts·parts 없음) 첫 그림을 쓴다 — 다시 그리지 않는다. 까닭을 로그에", async () => {
+    withCanvas();
+    for (const [fix, why] of [[dotsOnly, "2개 중 큰 도형"], [{ parts: [] }, "parts 빈 배열"], [{ parts: "[...]" }, "parts 가 string"], [{}, "parts 없음"]] as const) {
+      reset();
+      h.fix = { gift_shape: fix };
+      const d = (await drawGift("은행잎"))!;
+      expect(d.shape).not.toBe(DEFAULT_SHAPE);
+      expect(d.shape).toBe(d.first);
+      expect(d.shape.parts).toMatchObject([circle]);
+      expect(draws()).toBe(1);
+      expect(h.logs).toHaveLength(1);
+      expect(h.logs[0]).toContain("다듬기 검사 탈락");
+      expect(h.logs[0]).toContain(why);
+    }
+    vi.unstubAllGlobals();
+  });
+
+  it("첫 그림이 떨어지거나 못 받으면 한 번 더 그린다 — 되면 그 그림, 로그엔 단계와 까닭", async () => {
+    for (const [bad, why] of [
+      [drew(dotsOnly), "검사 탈락(2개 중 큰 도형"],
+      [new Error("LLM error 500: 서버 답 글"), "요청 실패(LLM error 500)"],
+      [{ text: "글로만 답", toolCalls: [] }, "도구 호출 없음"],
+      [{ text: "", toolCalls: [{ name: "gift_draw", params: {} }] }, "gift_shape 없음(인자가 잘렸거나 깨짐)"],
+    ] as const) {
+      reset();
+      h.queue.push(bad, drew({ parts: [circle] }));
+      const d = (await drawGift("은행잎"))!;
+      expect(d.shape.parts).toMatchObject([circle]);
+      expect(draws()).toBe(2);
+      expect(h.logs).toEqual([expect.stringContaining(why)]);
+      expect(h.logs[0]).toContain("1/2");
+      expect(h.logs[0]).toContain("다시 그린다");
+      expect(h.logs[0]).not.toContain("서버 답 글"); // 서버 답 글은 안 남긴다
+    }
+  });
+
+  it("두 번 다 못 그리면 null(부르는 쪽이 조약돌) — 그 이상은 안 부른다. 로그 두 줄, 물건 이름은 안 남긴다", async () => {
+    reset();
+    h.queue.push(new Error("LLM error 400"), drew(dotsOnly), drew({ parts: [circle] }));
+    expect(await drawGift("별 모양 케이크 픽", "반짝인다")).toBeNull();
+    expect(draws()).toBe(2);
+    expect(h.logs).toHaveLength(2);
+    expect(h.logs[1]).toContain("2/2");
+    expect(h.logs[1]).toContain("검사 탈락");
+    expect(h.logs[1]).toContain("조약돌로 둔다");
+    for (const l of h.logs) for (const w of ["별 모양", "케이크", "반짝"]) expect(l).not.toContain(w);
+    h.queue.length = 0;
+  });
+
+  it("첫 시도가 오래 걸렸으면(RETRY_WITHIN_MS) 다시 그리지 않는다 — 산책 귀가를 오래 막지 않게", async () => {
+    reset();
+    let now = 1_000_000;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    h.queue.push(new Error("LLM error 500"), drew({ parts: [circle] }));
+    const slow = h.queue[0];
+    h.queue[0] = { then: (ok: (v: unknown) => void, no: (e: unknown) => void) => { now += RETRY_WITHIN_MS + 1; no(slow); } };
+    expect(await drawGift("은행잎")).toBeNull();
+    expect(draws()).toBe(1);
+    expect(h.logs[0]).toContain("조약돌로 둔다");
+    clock.mockRestore();
+    h.queue.length = 0;
+  });
+
+  it("shapeWhy: 까닭만 — 도형 내용은 안 담는다", () => {
+    expect(shapeWhy(undefined)).toBe("parts 없음");
+    expect(shapeWhy({ parts: 3 })).toBe("parts 가 number(배열 아님)");
+    expect(shapeWhy({ parts: [] })).toBe("parts 빈 배열");
+    expect(shapeWhy(dotsOnly)).toBe("2개 중 큰 도형(점·선 아닌 것) 없음");
   });
 });
