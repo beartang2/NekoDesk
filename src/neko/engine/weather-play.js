@@ -120,32 +120,54 @@ export function drawSnowmanDeco(g, balls, k, col) {
 }
 
 /**
- * 나뭇잎 우산: (x, y) = 잎 가운데 아래(줄기가 닿는 곳), w = 잎 폭. 둥근 지붕처럼 덮인 큰 잎 — 위는 밝고 아래 테두리는 짙게,
- * 잎맥은 옅은 쐐기 넷. tilt 만큼 기운다. 줄기는 (sx, sy)(앞발)까지
+ * 나뭇잎 우산(사용자 2026-12-16 — 작은 양산 같았다: 개구리가 쓴 큰 잎처럼): 줄기 끝 (x, y) 에 붙은 큰 잎이 머리 위로 둥글게 덮이고, 앞(dir 쪽)으로
+ * 길게 늘어져 끝이 처진다(물이 떨어지는 끝). w = 잎 길이. 잎 위는 밝고 테두리로 갈수록 짙고, 앞쪽 테두리 밑으로 잎 뒷면이 살짝 보인다.
+ * 가운데 잎맥에서 잎맥이 갈라진다. tilt 만큼 앞으로 기운다(고인 물을 쏟을 때). 줄기는 (sx, sy)(앞발)에서 곧게 올라온다
  */
-export function drawUmbrellaLeaf(g, x, y, w, sx, sy, tilt = 0) {
-  const h = w * 0.17, half = w / 2, col = LEAF_GREEN;
-  // 줄기: 앞발에서 잎 가운데까지(가는 면)
-  const dx = x - sx, dy = y - sy, L = Math.hypot(dx, dy) || 1, nx = (-dy / L) * w * 0.018, ny = (dx / L) * w * 0.018;
-  g.fillStyle = css(mix(col, INK, 0.25)); g.beginPath();
-  g.moveTo(sx + nx, sy + ny); g.lineTo(x + nx * 0.7, y + ny * 0.7); g.lineTo(x - nx * 0.7, y - ny * 0.7); g.lineTo(sx - nx, sy - ny); g.closePath(); g.fill();
-  g.save(); g.translate(x, y); g.rotate(tilt);
-  // 잎 밑면(짙게) → 윗면(밝게)
-  g.fillStyle = css(mix(col, INK, 0.35)); g.beginPath();
-  g.moveTo(-half, 0); g.quadraticCurveTo(0, h * 0.55, half, 0); g.quadraticCurveTo(0, -h * 0.4, -half, 0); g.fill();
-  g.fillStyle = shade(g, col, -h * 2.1, 0); g.beginPath();
-  g.moveTo(-half, 0); g.quadraticCurveTo(-half * 0.55, -h * 2, 0, -h * 2); g.quadraticCurveTo(half * 0.55, -h * 2, half, 0);
-  g.quadraticCurveTo(half * 0.82, h * 0.35, half * 0.62, h * 0.12); // 잎끝(물이 떨어지는 뾰족한 끝)
-  g.quadraticCurveTo(0, -h * 0.1, -half, 0); g.fill();
-  // 잎맥: 꼭대기에서 테두리로 옅은 쐐기
-  g.fillStyle = css(WHITE, 0.22);
-  for (const f of [-0.62, -0.22, 0.22, 0.62]) {
-    g.beginPath(); g.moveTo(-w * 0.012, -h * 1.9); g.lineTo(f * half - w * 0.008, -h * 0.25); g.lineTo(f * half + w * 0.008, -h * 0.25); g.lineTo(w * 0.012, -h * 1.9); g.fill();
+const LEAF_B = [-0.62, 0.13], LEAF_T = [0.43, 0.22]; // 잎 뒤끝·앞끝(줄기 끝 기준, 잎 길이 배) — 줄기는 얼굴 앞, 잎은 뒤로 몸까지 덮고 앞이 더 처진다
+const leafTopC = [LEAF_B, [-0.54, -0.2], [0.06, -0.31], LEAF_T], leafRimC = [LEAF_T, [0.26, 0.1], [-0.24, 0.07], LEAF_B];
+const bez = (c, t) => [0, 1].map((i) => (1 - t) ** 3 * c[0][i] + 3 * (1 - t) ** 2 * t * c[1][i] + 3 * (1 - t) * t * t * c[2][i] + t ** 3 * c[3][i]);
+const LEAF_TOP = Array.from({ length: 33 }, (_, i) => bez(leafTopC, i / 32)); // 윗면 윤곽(뒤 → 앞)
+export function drawUmbrellaLeaf(g, x, y, w, sx, sy, tilt = 0, dir = 1) {
+  const col = LEAF_GREEN, P = (p) => [p[0] * w, p[1] * w];
+  // 줄기: 앞발에서 줄기 끝까지(가는 면, 잎 밑으로 들어간다)
+  const dx = x - sx, dy = y - sy, L = Math.hypot(dx, dy) || 1, nx = (-dy / L) * w * 0.013, ny = (dx / L) * w * 0.013;
+  g.fillStyle = css(mix(col, INK, 0.22)); g.beginPath();
+  g.moveTo(sx + nx, sy + ny); g.lineTo(x + nx * 0.8, y + ny * 0.8); g.lineTo(x - nx * 0.8, y - ny * 0.8); g.lineTo(sx - nx, sy - ny); g.closePath(); g.fill();
+  g.save(); g.translate(x, y); g.scale(dir, 1); g.rotate(tilt);
+  const curve = (c, first) => { const [a, b, c2, d] = c.map(P); if (first) g.moveTo(a[0], a[1]); g.bezierCurveTo(b[0], b[1], c2[0], c2[1], d[0], d[1]); };
+  // 잎(윗면 윤곽 → 테두리): 위가 밝고 테두리 쪽으로 짙게
+  g.fillStyle = shade(g, col, -0.26 * w, 0.18 * w); g.beginPath(); curve(leafTopC, true); curve(leafRimC, false); g.closePath(); g.fill();
+  // 앞쪽 테두리 밑으로 보이는 잎 뒷면(짙은 띠 — 처진 끝이 말려 내려간다)
+  const rim = Array.from({ length: 17 }, (_, i) => P(bez(leafRimC, i / 16)));
+  g.fillStyle = css(mix(col, INK, 0.38)); g.beginPath(); g.moveTo(rim[0][0], rim[0][1]);
+  for (const q of rim) g.lineTo(q[0], q[1]);
+  for (let i = rim.length - 1; i >= 0; i--) { const u = 1 - i / (rim.length - 1); g.lineTo(rim[i][0], rim[i][1] - w * 0.045 * Math.sin(Math.PI * Math.min(1, u * 1.4)) * (1 - u * 0.4)); }
+  g.closePath(); g.fill();
+  // 가운데 잎맥과 갈라진 잎맥(옅게)
+  const mid = [[-0.56, 0.1], [-0.32, -0.1], [0.12, -0.16], LEAF_T];
+  g.strokeStyle = css(WHITE, 0.32); g.lineWidth = w * 0.011; g.lineCap = "round"; g.beginPath(); curve(mid, true); g.stroke();
+  g.strokeStyle = css(WHITE, 0.2); g.lineWidth = w * 0.006; g.beginPath();
+  for (const t of [0.18, 0.36, 0.54, 0.72]) {
+    const m = P(bez(mid, t)), up = P(bez(leafTopC, Math.min(1, t + 0.1))), lo = P(bez(leafRimC, Math.max(0, 1 - t - 0.12)));
+    g.moveTo(m[0], m[1]); g.quadraticCurveTo((m[0] + up[0]) / 2 + w * 0.04, (m[1] + up[1]) / 2, up[0], up[1] + w * 0.012);
+    g.moveTo(m[0], m[1]); g.quadraticCurveTo((m[0] + lo[0]) / 2 + w * 0.05, (m[1] + lo[1]) / 2, lo[0], lo[1] - w * 0.02);
   }
+  g.stroke();
   g.restore();
 }
-/** 나뭇잎 우산 윗면 높이(잎 가운데 아래 y 에서 위로): k = 가운데에서 잎 끝까지 -1..1 */
-export const leafRoof = (w, k) => (1 - k * k) * w * 0.17 * 2 * 0.95;
+/** 나뭇잎 우산 윗면 높이: 줄기 끝에서 가로로 dx(dir 쪽 +) 떨어진 곳의 잎 윗면 y(줄기 끝 기준, 위가 −). 잎 밖이면 null */
+export function leafTop(w, dx, dir = 1) {
+  const u = (dx * dir) / w;
+  if (u < LEAF_TOP[0][0] || u > LEAF_TOP[LEAF_TOP.length - 1][0]) return null;
+  for (let i = 1; i < LEAF_TOP.length; i++) {
+    const [a, b] = [LEAF_TOP[i - 1], LEAF_TOP[i]];
+    if (u <= b[0]) return (a[1] + ((u - a[0]) / (b[0] - a[0] || 1)) * (b[1] - a[1])) * w;
+  }
+  return null;
+}
+/** 나뭇잎 우산 앞끝(물이 떨어지는 곳): 줄기 끝 기준 [dx, dy] */
+export const leafTip = (w, dir = 1) => [LEAF_T[0] * w * dir, LEAF_T[1] * w];
 
 /**
  * 굴러가는 낙엽(가운데 x, y, 반길이 len, 구른 각 rot): 끝이 뾰족한 잎, 가운데 옅은 잎맥, 짧은 꼭지.

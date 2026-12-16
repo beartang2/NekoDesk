@@ -4153,7 +4153,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
      청소기가 '뿅' 나오면 폴짝 올라타 앉고(오래 타면 식빵), 1~2분 바닥을 천천히 돌아다닌다. 벽·무대 끝·모니터 끝에 닿으면 살짝 튕겨 멈췄다가
      돌아서고, 가끔(정해진 때마다 — 확률 없이) 제자리에서 빙글 돈다. 네코는 청소기에 실려 가며 몸이 따라 흔들리고 멈출 때 관성으로 쏠린다(스프링).
      다 타면 폴짝 내리고 청소기는 쏙. 잡히면 내려 잡히고 청소기는 쏙. 안 탈 땐 아무것도 없다(상태는 활동 A 에만) */
-  const VAC = { r: 52, h: 16, speed: 46 }; // 반지름·높이·빠르기(S) — 고양이 몸(약 95)만 한 넓적한 원통(사용자: 더 크게)
+  const VAC = { r: 52, h: 13, speed: 46 }; // 반지름·높이·빠르기(S) — 고양이 몸(약 95)만 한 납작한 원통(사용자: 크게, 납작하게, 조금만 더 두껍게)
   /** 고양이만(몸에 딸린 점까지) 옆으로 dx 옮긴다 — 청소기에 실려 갈 때. transformWorld 의 고양이 몫만(소품·효과는 그대로) */
   function slideCat(dx) {
     const c = cat, mp = (p) => (p ? [p[0] + dx, p[1]] : p);
@@ -4175,20 +4175,51 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /** 청소기 그림: 납작한 원통(옆에서 본 둥근 몸 + 위 뚜껑 타원), 앞쪽 범퍼 띠, 위 버튼 하나, 바닥 그림자. 선 없이 면과 옅은 그늘 — 색은 다 포인트 색에서
    *  (설정 › 포인트 색상을 바꾸면 같이 바뀐다, 사용자 2026-12-15): 몸은 옅은 포인트 색, 뚜껑은 더 옅게, 범퍼 띠는 짙게, 버튼은 또렷하게 */
   function drawVacuum(v) {
-    const s = S, r = VAC.r * s, h = VAC.h * s, x = v.x, yb = BASE_Y - 1.2 * s, yt = yb - h;
+    // 로봇청소기(사용자 2026-12-16 — 사진처럼): 위에서 조금 내려다본 납작한 원통 — 넓은 윗면 타원과 곧은 옆면, 옆면을 두르는 띠, 윗면 뒤쪽의 작은
+    // 둥근 탑, 앞쪽 버튼. 원래 흰 물건이라 따뜻한 흰 바탕에 포인트 색은 띠·탑 줄·버튼·브러시(사용자가 고른 시안 D)
+    const s = S, r = VAC.r * s, h = VAC.h * s, x = v.x, yb = BASE_Y - 1.2 * s, yt = yb - h, d = v.dir || 1, ry = 8.5 * s;
+    const base = themeDark ? [226, 222, 214] : [247, 244, 238], rgb = (c, a = 1) => `rgba(${c.map(Math.round).join(",")},${a})`, ink = [52, 46, 60];
+    /** 옆면의 앞쪽 띠(위 y0 ~ 아래 y1): 두 앞 반타원 사이 */
+    const ring = (y0, y1) => { const p = new Path2D(); p.moveTo(x - r, y0); p.lineTo(x - r, y1); p.ellipse(x, y1, r, ry, 0, Math.PI, 0, true); p.lineTo(x + r, y0); p.ellipse(x, y0, r, ry, 0, 0, Math.PI, false); p.closePath(); return p; };
     ctx.save();
-    ctx.fillStyle = theme.shadow; ctx.beginPath(); ctx.ellipse(x, BASE_Y + 1 * s, r * 1.04, 3.8 * s, 0, 0, TAU); ctx.fill(); // 바닥 그림자
-    const side = ctx.createLinearGradient(0, yt, 0, yb); // 옆면: 위가 밝고 아래로 짙게
-    side.addColorStop(0, ptc(0.62)); side.addColorStop(1, ptc(0.3));
-    ctx.fillStyle = side; roundRect(ctx, x - r, yt, 2 * r, h, h * 0.5); ctx.fill();
-    ctx.save(); ctx.beginPath(); roundRect(ctx, x - r, yt, 2 * r, h, h * 0.5); ctx.clip(); // 범퍼 띠: 가는 쪽 앞 절반 옆면
-    ctx.fillStyle = ptc(-0.28); ctx.fillRect(v.dir > 0 ? x : x - r, yt + h * 0.36, r, h * 0.34);
-    ctx.fillStyle = "rgba(40, 28, 48, 0.16)"; ctx.fillRect(x - r, yb - h * 0.18, 2 * r, h * 0.18); // 바닥 쪽 그늘
-    ctx.restore();
-    ctx.fillStyle = ptc(0.78); ctx.beginPath(); ctx.ellipse(x, yt + 0.6 * s, r * 0.96, 4.4 * s, 0, 0, TAU); ctx.fill(); // 뚜껑
-    const bx = x - v.dir * r * 0.34; // 버튼: 뚜껑 뒤쪽
-    ctx.fillStyle = ptc(0.05); ctx.beginPath(); ctx.ellipse(bx, yt - 0.4 * s, 3.8 * s, 2.2 * s, 0, 0, TAU); ctx.fill();
-    ctx.fillStyle = "rgba(255,255,255,0.6)"; ctx.beginPath(); ctx.ellipse(bx - 1.1 * s, yt - 1.1 * s, 1.4 * s, 0.7 * s, 0, 0, TAU); ctx.fill(); // 버튼 불빛
+    ctx.fillStyle = theme.shadow; ctx.beginPath(); ctx.ellipse(x, yb + 1.4 * s, r * 1.06, ry + 2.4 * s, 0, 0, TAU); ctx.fill(); // 바닥 그림자
+    for (const p of v.dust || []) { // 앞에서 쓸려 들어가는 먼지(옅은 회색 알갱이 — 브러시 쪽으로 빨려 들며 옅어진다)
+      ctx.fillStyle = `rgba(150, 142, 150, ${(0.55 * (1 - p.t / 0.7)).toFixed(3)})`; ctx.beginPath(); ctx.arc(p.x, p.y + ry * 0.6, p.r, 0, TAU); ctx.fill();
+    }
+    const side = ctx.createLinearGradient(x - r, 0, x + r, 0); // 옆면: 둥근 몸이라 가운데가 밝고 양 끝으로 어둡게
+    side.addColorStop(0, rgb(mixc(base, ink, 0.28))); side.addColorStop(0.45, rgb(mixc(base, ink, 0.04))); side.addColorStop(1, rgb(mixc(base, ink, 0.24)));
+    ctx.fillStyle = side; ctx.fill(ring(yt, yb));
+    const band = ring(yt + h * 0.3, yt + h * 0.62); // 옆면을 두르는 띠
+    ctx.fillStyle = ptc(0.05); ctx.fill(band);
+    ctx.save(); ctx.clip(band); // 띠 위 센서 창: 가는 쪽 앞의 짙은 창 하나
+    ctx.fillStyle = rgb(mixc(hex2rgb(accentNow()), [20, 16, 28], 0.6), 0.9);
+    ctx.fillRect(x + (d > 0 ? r * 0.18 : -r * 0.58), yt, r * 0.4, yb - yt + ry); ctx.restore();
+    ctx.fillStyle = "rgba(40, 28, 48, 0.2)"; ctx.fill(ring(yb - 1.6 * s, yb)); // 바닥 쪽 틈
+    const lid = ctx.createLinearGradient(0, yt - ry, 0, yt + ry); // 윗면: 넓은 타원, 옆면보다 밝게
+    lid.addColorStop(0, rgb(mixc(base, [255, 255, 255], 0.55))); lid.addColorStop(1, rgb(mixc(base, [255, 255, 255], 0.2)));
+    ctx.fillStyle = lid; ctx.beginPath(); ctx.ellipse(x, yt, r, ry, 0, 0, TAU); ctx.fill();
+    ctx.strokeStyle = "rgba(60, 52, 70, 0.08)"; ctx.lineWidth = 1 * s; ctx.beginPath(); ctx.ellipse(x, yt + 0.4 * s, r * 0.8, ry * 0.8, 0, 0, TAU); ctx.stroke(); // 윗면 판 이음매
+    { // 뒤쪽 작은 둥근 탑(센서) — 흰 몸에 포인트 색 고리
+      const tx = x - d * r * 0.3, tr = 9 * s, th = 4.5 * s, ty = yt - 1.6 * s;
+      ctx.fillStyle = rgb(mixc(base, ink, 0.12)); ctx.fillRect(tx - tr, ty - th, 2 * tr, th);
+      ctx.beginPath(); ctx.ellipse(tx, ty, tr, tr * 0.32, 0, 0, Math.PI); ctx.fill();
+      ctx.fillStyle = ptc(-0.2); ctx.fillRect(tx - tr, ty - th * 0.55, 2 * tr, th * 0.3);
+      ctx.fillStyle = rgb(mixc(base, [255, 255, 255], 0.6)); ctx.beginPath(); ctx.ellipse(tx, ty - th, tr, tr * 0.32, 0, 0, TAU); ctx.fill();
+    }
+    const bx = x + d * r * 0.42, by = yt + ry * 0.35; // 앞쪽 버튼과 불빛
+    ctx.fillStyle = ptc(0.05); ctx.beginPath(); ctx.ellipse(bx, by, 3.4 * s, 1.5 * s, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.7)"; ctx.beginPath(); ctx.ellipse(bx - 1 * s, by - 0.5 * s, 1.2 * s, 0.45 * s, 0, 0, TAU); ctx.fill();
+    { // 사이드 브러시(사용자 2026-12-16 — 앞에서 파닥파닥 진짜 청소하는 느낌): 앞쪽 바닥 아래에서 빙글빙글 도는 털 넷, 끝이 바닥을 쓸며 살짝 튄다.
+      // 바닥에 눕혀 돌아 앞뒤로 길어졌다 짧아진다(몸 밖으로 나온 털만 보인다). 움직임 줄이기면 천천히
+      const hx = x + d * (r - 10 * s), hy = yb + ry * 0.55, L = 15 * s, a0 = time * (reduced.matches ? 4 : 19) * d;
+      ctx.strokeStyle = "rgba(70, 62, 78, 0.62)"; ctx.lineWidth = 1.15 * s; ctx.lineCap = "round"; ctx.beginPath();
+      for (let i = 0; i < 4; i++) {
+        const a = a0 + (i * Math.PI) / 2, tx = Math.cos(a) * L * d, ty = Math.sin(a) * L * 0.3 - Math.abs(Math.sin(a * 2)) * 1.6 * s;
+        if (tx * d < 2 * s) continue; ctx.moveTo(hx, hy); ctx.quadraticCurveTo(hx + tx * 0.55, hy + ty * 0.3 + 0.8 * s, hx + tx, hy + ty);
+      }
+      ctx.stroke();
+      ctx.fillStyle = ptc(-0.2); ctx.beginPath(); ctx.ellipse(hx, hy, 2.2 * s, 1 * s, 0, 0, TAU); ctx.fill(); // 브러시 가운데(포인트 색)
+    }
     ctx.restore();
   }
   defineActivity("vacuum", {
@@ -4236,6 +4267,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       }
       const v0 = A.vprev ?? v.v; A.acc = (v.v - v0) / dt; A.vprev = v.v;
       const nx = clamp(v.x + v.v * dt, lo - 20 * S, hi + 20 * S), dx = nx - v.x; v.x = nx; slideCat(dx);
+      { // 먼지: 가는 동안 앞바닥에서 가끔 생겨 브러시 쪽으로 빨려 든다(정해진 간격 — 움직임 줄이기면 없다)
+        const d = v.dir || 1, hx = v.x + d * (VAC.r - 7) * S;
+        v.dust = (v.dust || []).filter((p) => (p.t += dt) < 0.7 && (p.x - hx) * d > 0).map((p) => ({ ...p, x: p.x + (hx - p.x) * (1 - Math.exp(-dt * 5)) }));
+        if (!calm && Math.abs(v.v) > 10 * S && (A.dustT = (A.dustT ?? 0) - dt) < 0) { A.dustT = 0.16; const k = v.dust.length; v.dust.push({ x: hx + d * (16 + (A.bumps * 7 + k * 5) % 14) * S, y: BASE_Y - (0.6 + (k % 3) * 0.6) * S, r: (1 + (k % 2) * 0.5) * S, t: 0 }); }
+      }
       A.lean.step(calm ? 0 : clamp(-A.acc / (260 * S), -1, 1) * 0.12, 55, 6, dt); // 멈추면 앞으로, 떠나면 뒤로 쏠렸다 돌아온다
     },
     wander(A) { // 바닥에 선 동안: 청소기가 나오면 폴짝 올라탄다(쓰다듬기 등으로 섰으면 다시 앉는다)
@@ -5595,27 +5631,29 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     end: glassEnd,
   });
 
-  // ── 나뭇잎 우산: 큰 잎을 앞발로 들어 머리 위를 가리고 앉는다. 잎 위로 빗방울이 톡톡 튀고, 가끔 잎을 기울여 고인 물을 쪼르르 ──
-  const LEAF_W = 104;
-  /** 잎 가운데 아래(줄기 끝) — 머리 위, 귀보다 위 */
-  const leafAt = (A) => [cat.head.x + cat.face * 26 * S, cat.head.y - 50 * S + (A.tipK || 0) * 3 * S];
+  // ── 나뭇잎 우산: 개구리가 쓴 큰 잎처럼(사용자 2026-12-16 — 작은 양산 같았다) 줄기를 가슴 앞에서 곧게 쥐고, 큰 잎이 머리 위를 덮어 앞으로 처진다.
+  // 잎 위로 빗방울이 톡톡 튀고, 처진 잎 끝에서 물방울이 똑똑 떨어지고, 가끔 잎을 앞으로 기울여 고인 물을 쪼르르 ──
+  const LEAF_W = 170; // 잎 길이(고양이 몸보다 길게)
+  /** 줄기 끝(잎이 붙은 곳) — 머리 위, 주둥이 앞쪽 */
+  const leafAt = (A) => [cat.head.x + cat.face * 22 * S, cat.head.y - 74 * S + (A.tipK || 0) * 3 * S];
   function umbrellaStep(A, dt) {
-    const [cx, cy] = leafAt(A), half = (LEAF_W / 2) * S;
-    if (A.rain.length < fxN(9) && Math.random() < dt * 14) A.rain.push({ x: cx + rand(-0.92, 0.92) * half, y: cy - rand(55, 95) * S, t: 0 });
+    const [cx, cy] = leafAt(A), w = LEAF_W * S, f = cat.face;
+    if (A.rain.length < fxN(9) && Math.random() < dt * 14) A.rain.push({ x: cx + rand(-0.6, 0.42) * w * f, y: cy - rand(60, 100) * S, t: 0 });
     for (let i = A.rain.length - 1; i >= 0; i--) {
-      const d = A.rain[i], k = (d.x - cx) / half;
+      const d = A.rain[i], top = WP.leafTop(w, d.x - cx, f);
       d.t += dt; d.y += 260 * S * dt;
-      const roof = cy - WP.leafRoof(LEAF_W * S, clamp(k, -1, 1)) * (1 - 0.15 * Math.abs(A.tipK || 0));
-      if (Math.abs(k) < 1 && d.y >= roof) { A.rain.splice(i, 1); if (!reduced.matches || Math.random() < 0.4) drip(d.x, roof, 1, "#bcd9ef", 0.7); } // 톡
+      if (top != null && d.y >= cy + top) { A.rain.splice(i, 1); if (!reduced.matches || Math.random() < 0.4) drip(d.x, cy + top, 1, "#bcd9ef", 0.7); } // 톡
       else if (d.y >= floorY) A.rain.splice(i, 1);
     }
+    // 처진 잎 끝에서 물방울이 똑똑(정해진 간격)
+    if ((A.dripT = (A.dripT ?? 0.8) - dt) < 0) { A.dripT = reduced.matches ? 2.4 : 1.1; const [tx, ty] = WP.leafTip(w, f); effects.push({ kind: "puff", x: cx + tx, y: cy + ty, vx: 0, vy: 30 * S, t: 0, life: 0.9, col: "#bcd9ef", r: 1.6 }); }
     // 고인 물 쪼르르: 6~9초마다 잎을 뒤로 기울였다 세운다
     A.tipT -= dt;
     if (A.tipT <= 0) { A.tipT = rand(6, 9); A.tipU = 0; }
     if (A.tipU >= 0) {
       A.tipU += dt;
       A.tipK = Math.sin(Math.PI * Math.min(1, A.tipU / 1.4));
-      if (A.tipU > 0.5 && A.tipU < 0.9 && Math.random() < dt * 8) { const x = cx - cat.face * half * 0.95; effects.push({ kind: "puff", x, y: cy, vx: 0, vy: 40 * S, t: 0, life: 0.5, col: "#bcd9ef", r: 1.4 }); }
+      if (A.tipU > 0.5 && A.tipU < 0.9 && Math.random() < dt * 8) { const [tx, ty] = WP.leafTip(w, f); effects.push({ kind: "puff", x: cx + tx, y: cy + ty, vx: 0, vy: 60 * S, t: 0, life: 0.6, col: "#bcd9ef", r: 1.5 }); } // 기울인 잎 끝으로 쪼르르
       if (A.tipU > 1.4) { A.tipU = -1; A.tipK = 0; }
     }
   }
@@ -5624,11 +5662,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     start(A, kit) {
       A.rain = []; A.tipT = rand(4, 6); A.tipU = -1; A.tipK = 0;
       const paw = () => cat.legs[NEAR_FRONT].footW;
-      kit.front(() => leafAt(A), () => { const [x, y] = leafAt(A), p = paw(); WP.drawUmbrellaLeaf(ctx, x, y, LEAF_W * S, p[0], p[1], -cat.face * 0.22 * (A.tipK || 0)); }, { follow: true });
+      kit.front(() => leafAt(A), () => { const [x, y] = leafAt(A), p = paw(); WP.drawUmbrellaLeaf(ctx, x, y, LEAF_W * S, p[0], p[1], 0.2 * (A.tipK || 0), cat.face); }, { follow: true }); // 기울이면 앞으로
     },
     step(A, dt) { if (!offWeather(A)) umbrellaStep(A, dt); },
     pose(A, ramp) {
-      const c = cat, paw = () => [c.head.x + c.face * 36 * S, c.head.y + (16 - 3 * (A.tipK || 0)) * S], up = A.t % 7 < 2.4; // 주둥이 앞에서 곧게 든다(줄기가 눈을 안 가리게)
+      const c = cat, paw = () => [c.head.x + c.face * 24 * S, c.head.y + (30 - 3 * (A.tipK || 0)) * S], up = A.t % 7 < 2.4; // 가슴 앞에서 줄기를 곧게 쥔다(줄기는 주둥이 앞으로 올라간다)
       return { sit: true, expr: A.tipK > 0.3 ? "happy" : "idle", lid: up ? 0 : 0.2, ear: -0.06, tt: up ? -0.2 : 0,
         look: up ? leafAt(A) : null, feetW: ramp, feet: { [NEAR_FRONT]: paw }, pawFront: true, pawBeans: false,
         tail: sitTail({ sway: 3, period: 6, still: 0.4 }) };
