@@ -2,13 +2,13 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createNeko, type NekoController } from "./neko-engine";
 import { accentHex } from "../furnitureHost";
-import { DARK_CONTRAST, LIGHT_CONTRAST, MIN_CONTRAST, contrast, isBright, luminance, toLinear, visibleAccent } from "./tone.js";
+import { DARK_CONTRAST, LIGHT_CONTRAST, MIN_CONTRAST, contrast, isBright, luminance, toGray, toLinear, visibleAccent } from "./tone.js";
 
 /**
  * 네코 뒤 바탕에 맞춘 소품·아우라 색(사용자 2026-12-16): 고른 색이 바탕과 갈리면 그대로, 아니면 경계가 보일 만큼만 살짝(밝은 바탕에선 짙게,
  * 어두운 바탕에선 밝게). 바탕 밝기 0~1 은 화면 흑백 잣대(CaptureOverlay 와 같은 BRIGHT·HYSTERESIS)
  */
-type Engine = NekoController & { step(n: number): void; debug: { ptc(k?: number): string; accent(): string } };
+type Engine = NekoController & { step(n: number): void; draw(): void; readonly bubbles: unknown[]; debug: { ptc(k?: number): string; accent(): string; readonly bubbleBakes: number } };
 let calm = false;
 
 beforeEach(() => {
@@ -21,7 +21,8 @@ beforeEach(() => {
     get: (t, k: string) => k in t ? t[k]
       : /ImageData$/.test(k) ? (...n: number[]) => ({ data: new Uint8ClampedArray(4 * n.slice(-2).reduce((a, b) => a * Math.max(1, b), 1)).fill(255) })
       : /Gradient$/.test(k) ? () => ({ addColorStop() {} })
-      : k === "measureText" ? () => ({ width: 10 }) : k === "createPattern" ? () => ({ setTransform() {} }) : () => {},
+      : k === "measureText" ? () => ({ width: 10 }) : k === "createPattern" ? () => ({ setTransform() {} })
+      : k === "getTransform" ? () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }) : () => {},
     set: (t, k: string, v) => { t[k] = v; return true; },
   });
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as never);
@@ -46,6 +47,16 @@ describe("바탕에 맞춘 색(tone.js)", () => {
     expect([isBright(0.5), isBright(0.4)]).toEqual([true, false]);
     expect([isBright(0.4, true), isBright(0.37, true)]).toEqual([true, false]); // 밝던 바탕은 0.38 아래로 내려가야 어둡다
     expect([isBright(0.45, false), isBright(0.47, false)]).toEqual([false, true]); // 어둡던 바탕은 0.46 을 넘어야 밝다
+  });
+
+  test("새로 고를 땐 눈에 보이는 밝기가 덜 바뀌는 쪽, 지키라는 방향이 있으면 갈리는 한 그쪽", () => {
+    const gray = (hex: string) => toGray(luminance(hex));
+    for (const c of ["#ff3d8b", "#75a7ce", "#6b6b6b", "#e8f0ff", "#1a1a40"]) for (let g = 0; g <= 1; g += 0.02) {
+      const moved = (to: string) => Math.abs(gray(to) - gray(c)), fresh = visibleAccent(c, g, isBright(g));
+      for (const keep of [-1, 1]) expect(moved(fresh), `${c} ${g.toFixed(2)}`).toBeLessThanOrEqual(moved(visibleAccent(c, g, isBright(g), keep)) + 1e-9);
+    }
+    expect(visibleAccent("#ff3d8b", 0.52, true)).toBe("#ff5a9c"); // 밝게
+    expect(visibleAccent("#ff3d8b", 0.52, true, -1)).toBe("#cc316f"); // 지키면 짙게
   });
 
   test("이미 갈리는 색은 그대로(기본 하늘 + 밝은 바탕)", () => {
@@ -138,30 +149,70 @@ describe("setBackdrop(엔진)", () => {
     expect(cv2.style.filter).not.toBe(at);
   });
 
-  test("자잘한 변화라도 밝고 어두운 쪽이 넘어가면 바꾼다", () => {
-    const { n, run } = engine(false, "#6b6b6b"), chosen = luminance("#6b6b6b"), lum = () => luminance(n.debug.accent());
+  test("자잘한 변화라도 밝고 어두운 쪽이 넘어가면 아우라 톤은 바꾼다", () => {
+    const { n, cv, run } = engine(false, "#75a7ce", true);
+    const sum = (c: number[]) => c[0] + c[1] + c[2], own = sum(hexRgb("#75a7ce"));
+    const aura = () => sum(rgb(cv.style.filter.slice(cv.style.filter.indexOf("rgba("))));
     n.setBackdrop(0.45); run();
     n.setBackdrop(0.3); run(); // 어둡다
     n.setBackdrop(0.45); run();
-    expect(lum()).toBeGreaterThan(chosen); // 아직 어두운 쪽(0.46 안 넘음)
+    expect(aura()).toBeGreaterThan(own); // 아직 어두운 쪽(0.46 안 넘음): 밝게
     n.setBackdrop(0.48); run(); // 0.03 차이지만 0.46 을 넘었다
-    expect(lum()).toBeLessThan(chosen); // 밝은 쪽으로 넘어갔다: 짙게
+    expect(aura()).toBeLessThan(own); // 밝은 쪽으로 넘어갔다: 짙게
   });
 
-  test("경계에서 안 떨린다: 자잘한 흔들림은 무시하고, 밝고 어두운 쪽은 여유 폭을 넘어야 바뀐다", () => {
+  test("덜 바뀌는 쪽으로: 중간 바탕의 선명 분홍은 탁하게 짙어지지 않고 살짝 밝게", () => {
+    const { n, run } = engine(false, "#ff3d8b");
+    n.setBackdrop(0.52); run();
+    expect(n.debug.accent()).toBe("#ff5a9c");
+  });
+
+  test("바탕이 흔들려도 밝게↔짙게로 안 뒤집힌다 — 갈렸다가 다시 묻히면 새로 고른다", () => {
     const { n, run } = engine(false, "#6b6b6b"), chosen = luminance("#6b6b6b"), lum = () => luminance(n.debug.accent());
     n.setBackdrop(0.44); run();
-    const first = n.debug.accent();
-    expect(lum()).toBeLessThan(chosen); // 밝은 바탕: 짙게
-    n.setBackdrop(0.46); run();
-    expect(n.debug.accent()).toBe(first); // 자잘한 흔들림은 무시
-    for (const v of [0.41, 0.45, 0.39, 0.43, 0.4]) { n.setBackdrop(v); run(); expect(lum(), String(v)).toBeLessThan(chosen); } // 여전히 밝은 쪽
+    expect(lum()).toBeLessThan(chosen); // 짙게가 덜 바뀐다
+    for (const v of [0.39, 0.45, 0.38, 0.44]) { n.setBackdrop(v); run(); expect(lum(), String(v)).toBeLessThan(chosen); } // 0.39 만 보면 밝게지만 지킨다
     n.setBackdrop(0.3); run();
-    expect(n.debug.accent()).toBe("#6b6b6b"); // 어두운 쪽: 이미 갈려 그대로
-    n.setBackdrop(0.45); run();
-    expect(lum()).toBeGreaterThan(chosen); // 아직 어두운 쪽(0.46 안 넘음): 밝게
-    n.setBackdrop(0.5); run();
-    expect(n.debug.accent()).toBe("#6b6b6b"); // 밝은 쪽: 이미 갈려 그대로
+    expect(n.debug.accent()).toBe("#6b6b6b"); // 갈리면 고른 색
+    n.setBackdrop(0.39); run();
+    expect(lum()).toBeGreaterThan(chosen); // 새로 고른다: 밝게
+  });
+
+  test("멀리 바뀌면 방향을 새로 고른다(밝은 회색 포인트)", () => {
+    const { n, run } = engine(false, "#bbbbbb"), chosen = luminance("#bbbbbb"), lum = () => luminance(n.debug.accent());
+    n.setBackdrop(0.86); run();
+    expect(lum()).toBeLessThan(chosen);
+    n.setBackdrop(0.7); run();
+    expect(lum()).toBeGreaterThan(chosen);
+  });
+
+  test("새 색·짐작한 바탕에서 고른 방향은 안 지킨다", () => {
+    const { n, run } = engine(false, "#ff3d8b");
+    n.setBackdrop(0.6); run(); // 분홍: 짙게
+    n.setTheme({ dark: false, accent: "#75a7ce" }); // 0.6 의 기본 하늘은 밝게가 덜 바뀐다
+    expect(luminance(n.debug.accent())).toBeGreaterThan(luminance("#75a7ce"));
+
+    const { n: pale, run: go } = engine(false, "#e8f0ff"); // 라이트 앱 짐작(0.93): 짙게
+    pale.setBackdrop(0.82); go();
+    expect(luminance(pale.debug.accent())).toBeGreaterThan(luminance("#e8f0ff"));
+  });
+
+  test("비눗방울 막은 앱 테마가 아니라 네코 뒤 바탕을 따른다(모르면 앱 테마) — 밝고 어두운 쪽이 바뀔 때만 다시 굽는다", () => {
+    const { n } = engine(false, "#75a7ce");
+    const bakes = () => { // 방울이 떠 있을 때 한 번 그리고 구운 수를 센다
+      for (let i = 0; i < 100 && !n.bubbles.length; i++) { n.act("bubbles"); n.step(60); }
+      n.draw();
+      return n.debug.bubbleBakes;
+    };
+    expect(bakes()).toBe(1); // 바탕을 모름: 라이트 앱
+    n.setBackdrop(0.1);
+    expect(bakes()).toBe(2); // 뒤가 어둡다
+    n.setTheme({ dark: true, accent: "#75a7ce" });
+    expect(bakes()).toBe(2); // 앱 테마가 바뀌어도 바탕을 알면 그대로
+    n.setBackdrop(0.9);
+    expect(bakes()).toBe(3); // 뒤가 밝다(앱은 다크)
+    n.setBackdrop(null);
+    expect(bakes()).toBe(4); // 다시 모름: 다크 앱
   });
 
   test("ptc: 소품의 색은 그 바탕의 색에서 짙고 옅게", () => {

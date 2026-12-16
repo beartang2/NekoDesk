@@ -22,7 +22,7 @@ import { roomWindows, WINDOW_PAD } from "./room-window.js";
 import { WEAR_SLOTS, GARMENT_SLOTS, WEAR_TAIL_AT, neckLift, wearBox, wearFrame, wearTexBox } from "./wear-frame.js";
 import { composeGarment, cutOf } from "./wear-cut.js";
 import { COATS, EYES, INK, WHITE, coatOf, hex2rgb, mixc } from "./coat-colors.js";
-import { HYSTERESIS, isBright, visibleAccent } from "./tone.js";
+import { HYSTERESIS, isBright, luminance, visibleAccent } from "./tone.js";
 import { THROW_BACK_V, RIDES, pickRide, pickLand, shouldOpen, steer, makeRope, stepRope, pushApart, stepSwing, hookPath, stepHang, lob, HOOK, canopyRest, stepCanopy, stepWing, makeWing, WING_WIDTH, wingFeathers } from "./fly-rig.js";
 import * as WP from "./weather-play.js";
 
@@ -157,6 +157,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   let accentCol = null; // 고른 포인트 색(설정 › 포인트 색상 — setTheme accent = --accent-base). 있으면 테마 강조색을 덮어 소품·반짝이·음표가 따른다
   // 네코 뒤 바탕(사용자 2026-12-16): setBackdrop 밝기(0~1, capture.rs 의 화면 흑백 잣대). null 이면 앱 테마의 바탕으로 본다
   let backdrop = null, backBright = false, fade = null, tone = 0; // tone: 아우라 톤 -1 짙게 쪽 · 0 섞지 않음(모름) · +1 밝게 쪽
+  let shiftDir = 0, shiftAt = 0; // 바탕에 맞춰 고른 색을 옮긴 방향(-1 짙게·1 밝게·0 안 옮김)과 그 방향을 고른 바탕 밝기
+  const STAY = 3 * HYSTERESIS; // 그 밝기 둘레에선 방향을 지킨다 — 바탕이 흔들려도 밝게↔짙게로 안 뒤집히게
   /* 아우라(사용자 2026-12-15): 고양이 둘레 아주 옅은 포인트 색 빛 — 털이 바탕과 비슷해도 경계가 겨우 갈린다(선 없이, '선택된' 느낌이 안 나게).
      캔버스에 CSS drop-shadow 를 건다: 합성 때 GPU 가 흐린다(캔버스 그림·shadowBlur 는 그대로). 마당은 뒤(배경화면·다른 창)를 모르니 늘 아주 옅게
      (반경 5·0.22 — 나비·풍선·효과에도 같이 둘린다), 방·거실·폰은 호스트가 벽과의 대비로 잰 세기(setAura 0..1 → 반경 5~6·투명도 0~0.36, 0 이면 안 건다) */
@@ -170,9 +172,19 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (f !== auraSet) canvas.style.filter = auraSet = f;
   }
   const toneOf = () => (backdrop == null ? 0 : backBright ? -1 : 1);
+  /** 네코 뒤가 어두운 쪽인가(모르면 앱 테마) — 비눗방울 막·물방울·반짝이가 이걸 따른다 */
+  const darkBehind = () => (backdrop == null ? themeDark : !backBright);
   function readTheme() { Object.assign(theme, THEMES[themeDark ? "dark" : "light"]); fade = null; tone = toneOf(); if (accentCol) theme.accent = propAccent(); }
-  /** 지금 바탕에서 쓸 포인트 색: 고른 색이 바탕과 갈리면 그대로, 아니면 경계가 보일 만큼만 옮긴다(tone.js). 바탕을 모르면 앱 테마의 바탕 밝기 */
-  function propAccent() { return visibleAccent(accentCol, backdrop ?? (themeDark ? 0.15 : 0.93), backdrop == null ? !themeDark : backBright); }
+  /** 지금 바탕에서 쓸 포인트 색: 고른 색이 바탕과 갈리면 그대로, 아니면 경계가 보일 만큼만 덜 바뀌는 쪽으로 옮긴다(tone.js).
+      바탕을 모르면 앱 테마의 바탕 밝기(그때 고른 방향은 짐작이라 안 지킨다) */
+  function propAccent() {
+    const gray = backdrop ?? (themeDark ? 0.15 : 0.93), keep = backdrop != null && Math.abs(gray - shiftAt) <= STAY ? shiftDir : 0;
+    const to = visibleAccent(accentCol, gray, backdrop == null ? !themeDark : backBright, keep);
+    const dir = backdrop == null ? 0 : Math.sign(luminance(to) - luminance(accentCol));
+    if (dir !== keep) shiftAt = gray;
+    shiftDir = dir;
+    return to;
+  }
   /** 네코 뒤 바탕 밝기(0~1, null = 모름). 자잘한 흔들림은 무시하고(HYSTERESIS), 소품 색·아우라 톤은 0.4초에 걸쳐 물든다(움직임 줄이기면 바로) */
   function setBackdrop(v) {
     v = Number.isFinite(v) ? clamp(v, 0, 1) : null;
@@ -3104,7 +3116,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       ctx.beginPath(); ctx.moveTo(-r, -r * 0.5); ctx.quadraticCurveTo(0, -r * 0.9, r, -r * 0.2); ctx.lineTo(-r * 0.2, r * 0.8); ctx.closePath(); ctx.fill(); ctx.restore();
     }
     else if (e.kind === "drop") { // 터진 비눗방울의 작은 물방울
-      ctx.save(); ctx.globalAlpha *= 1 - e.t / e.life; ctx.fillStyle = themeDark ? "#e4f1ff" : "#9cc4ee";
+      ctx.save(); ctx.globalAlpha *= 1 - e.t / e.life; ctx.fillStyle = darkBehind() ? "#e4f1ff" : "#9cc4ee";
       ctx.beginPath(); ctx.arc(e.x, e.y, e.r * S, 0, TAU); ctx.fill(); ctx.restore();
     }
     else if (e.kind === "feather") { // 잎 모양 깃털(선 없이) + 아주 옅은 깃대
@@ -4825,6 +4837,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function bubbleSplash(b) {
     if (reduced.matches) return;
     const n = 5 + Math.round(b.r / (6 * S)), stars = Math.max(6, Math.round(b.r / (7 * S))), big = clamp(b.r / (BUBBLE_BIG[1] * S), 1, 2.2); // 타는 큰 방울은 물방울·반짝이도 크게
+    const dk = darkBehind();
     for (let k = 0; k < n; k++) { // 작은 물방울 몇 개(큰 방울은 조금 더)
       const a = (k / n) * TAU + rand(0, 0.9), sp = rand(40, 80) * S * big;
       effects.push({ kind: "drop", x: b.x + Math.cos(a) * b.r * 0.7, y: b.y + Math.sin(a) * b.r * 0.7, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 20 * S, t: 0, life: rand(0.3, 0.45) * Math.sqrt(big), r: rand(0.8, 1.3) * big });
@@ -4832,15 +4845,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     for (let k = 0; k < stars; k++) { // 반짝이 톡: 작은 별 여섯(큰 방울은 더)이 둘레에서 커졌다 스러진다. 어두운 바탕은 막 빛깔, 밝은 바탕은 옅은 빛이 안 보여 포인트 색으로 진하고 조금 크게
       const a = rand(0, TAU), d = b.r * rand(0.45, 1.1);
       effects.push({ kind: "twinkle", x: b.x + Math.cos(a) * d, y: b.y + Math.sin(a) * d, vx: Math.cos(a) * 16 * S, vy: Math.sin(a) * 16 * S - 8 * S, t: 0, life: rand(0.3, 0.5),
-        r: (themeDark ? rand(2.4, 4.4) : rand(3.4, 5.8)) * Math.sqrt(big), col: themeDark ? ["#ff8fc6", "#ffd45e", "#7fcaff", ptc(0.3)][k % 4] : ptc(k % 2 ? 0 : -0.14) });
+        r: (dk ? rand(2.4, 4.4) : rand(3.4, 5.8)) * Math.sqrt(big), col: dk ? ["#ff8fc6", "#ffd45e", "#7fcaff", ptc(0.3)][k % 4] : ptc(k % 2 ? 0 : -0.14) });
     }
   }
-  /* 막 무늬는 한 번 구워 돌려 쓴다(포인트 색·테마가 바뀔 때만 다시 — bubbleBakes): film = 어긋난 동심 띠 셋이 겹친 간섭 무늬(분홍·노랑·하늘·보라·
+  /* 막 무늬는 한 번 구워 돌려 쓴다(포인트 색·바탕의 밝고 어두운 쪽이 바뀔 때만 다시 — bubbleBakes): film = 어긋난 동심 띠 셋이 겹친 간섭 무늬(분홍·노랑·하늘·보라·
      포인트 색), 가운데는 비치고 가장자리로 갈수록 짙다. shell = 테두리 빛 + 큰 반사광(왼쪽 위 휜 창 빛) + 작은 반사광(오른쪽 아래) — 빛 방향이라
      안 돈다. 방울마다 매 프레임 drawImage 세 번(그라데이션을 새로 만들지 않는다 — 폰도 가볍게) */
   let bubbleTexKey = "", bubbleTexV = null, bubbleBakes = 0;
   function bubbleTex() {
-    const key = theme.accent + themeDark;
+    const dk = darkBehind(), key = theme.accent + dk;
     if (bubbleTexKey === key) return bubbleTexV;
     const mk = (n) => { const cv = document.createElement("canvas"); cv.width = cv.height = n; return [cv, cv.getContext("2d")]; };
     const ac = hex2rgb(theme.accent).map(Math.round).join(","), cols = ["255,130,195", "255,222,110", "110,200,255", "178,135,255", ac];
@@ -4851,16 +4864,16 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       g.globalAlpha = [1, 0.42, 0.3][li]; g.fillStyle = gr; g.fillRect(0, 0, N, N);
     });
     g.globalAlpha = 1; g.globalCompositeOperation = "destination-in";
-    const m = g.createRadialGradient(c, c, 0, c, c, r), k = themeDark ? 1 : 1.25; // 밝은 바탕에선 조금 더 짙게
+    const m = g.createRadialGradient(c, c, 0, c, c, r), k = dk ? 1 : 1.25; // 밝은 바탕에선 조금 더 짙게
     m.addColorStop(0, `rgba(0,0,0,${0.22 * k})`); m.addColorStop(0.5, `rgba(0,0,0,${0.275 * k})`); m.addColorStop(0.8, `rgba(0,0,0,${0.5 * k})`);
     m.addColorStop(0.95, `rgba(0,0,0,${Math.min(1, 0.95 * k)})`); m.addColorStop(1, "rgba(0,0,0,0)");
     g.fillStyle = m; g.fillRect(0, 0, N, N);
     const M = 176, cs = M / 2, rs = cs / 1.2, [shell, h] = mk(M);
-    const hg = h.createRadialGradient(cs, cs, rs * 0.84, cs, cs, rs * 1.2), hc = themeDark ? "255,255,255" : ac; // 테두리 빛: 테두리에 걸쳐 안팎으로 번진다. 밝은 바탕에선 흰빛이 안 보여 포인트 색으로
+    const hg = h.createRadialGradient(cs, cs, rs * 0.84, cs, cs, rs * 1.2), hc = dk ? "255,255,255" : ac; // 테두리 빛: 테두리에 걸쳐 안팎으로 번진다. 밝은 바탕에선 흰빛이 안 보여 포인트 색으로
     hg.addColorStop(0, `rgba(${hc},0)`); hg.addColorStop(0.44, `rgba(${hc},0.225)`); hg.addColorStop(1, `rgba(${hc},0)`);
     h.fillStyle = hg; h.fillRect(0, 0, M, M);
     const rg = h.createRadialGradient(cs, cs, rs * 0.8, cs, cs, rs);
-    rg.addColorStop(0, "rgba(255,255,255,0)"); rg.addColorStop(0.72, "rgba(255,255,255,0.45)"); rg.addColorStop(0.93, themeDark ? "rgba(255,255,255,0.7)" : "rgba(120,135,215,0.45)"); rg.addColorStop(1, "rgba(255,255,255,0)");
+    rg.addColorStop(0, "rgba(255,255,255,0)"); rg.addColorStop(0.72, "rgba(255,255,255,0.45)"); rg.addColorStop(0.93, dk ? "rgba(255,255,255,0.7)" : "rgba(120,135,215,0.45)"); rg.addColorStop(1, "rgba(255,255,255,0)");
     h.fillStyle = rg; h.beginPath(); h.arc(cs, cs, rs, 0, TAU); h.fill();
     h.lineCap = "round";
     h.strokeStyle = "rgba(255,255,255,0.8)"; h.lineWidth = rs * 0.1; h.beginPath(); h.arc(cs, cs, rs * 0.74, Math.PI * 1.08, Math.PI * 1.4); h.stroke();
@@ -7026,7 +7039,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   let rideTexKey = "", rideTexV = null;
   /** 타는 큰 방울 전용 막: 놀이 방울 막을 크게 늘리면 테두리가 두꺼워진다 — 가장자리 빛을 가늘게 따로 굽는다 */
   function rideBubbleTex() {
-    const key = theme.accent + themeDark;
+    const dk = darkBehind(), key = theme.accent + dk;
     if (rideTexKey === key) return rideTexV;
     const mk = (n) => { const cv = document.createElement("canvas"); cv.width = cv.height = n; return [cv, cv.getContext("2d")]; };
     const ac = hex2rgb(theme.accent).map(Math.round).join(","), cols = ["255,130,195", "255,222,110", "110,200,255", "178,135,255", ac];
@@ -7037,15 +7050,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       g.globalAlpha = [1, 0.42, 0.3][li]; g.fillStyle = gr; g.fillRect(0, 0, N, N);
     });
     g.globalAlpha = 1; g.globalCompositeOperation = "destination-in";
-    const m = g.createRadialGradient(c, c, 0, c, c, r), k = themeDark ? 1 : 1.2;
+    const m = g.createRadialGradient(c, c, 0, c, c, r), k = dk ? 1 : 1.2;
     for (const [at, a] of [[0, 0.07], [0.55, 0.09], [0.82, 0.17], [0.93, 0.32], [0.985, 0.62], [1, 0]]) m.addColorStop(at, `rgba(0,0,0,${Math.min(1, a * k)})`);
     g.fillStyle = m; g.fillRect(0, 0, N, N);
     const M = 384, cs = M / 2, rs = cs - 4, [shell, h] = mk(M);
     const glow = h.createRadialGradient(cs, cs, rs * 0.9, cs, cs, rs);
-    glow.addColorStop(0, "rgba(255,255,255,0)"); glow.addColorStop(0.7, themeDark ? "rgba(255,255,255,0.2)" : `rgba(${ac},0.1)`); glow.addColorStop(1, "rgba(255,255,255,0)");
+    glow.addColorStop(0, "rgba(255,255,255,0)"); glow.addColorStop(0.7, dk ? "rgba(255,255,255,0.2)" : `rgba(${ac},0.1)`); glow.addColorStop(1, "rgba(255,255,255,0)");
     h.fillStyle = glow; h.beginPath(); h.arc(cs, cs, rs, 0, TAU); h.fill();
     h.lineCap = "round";
-    h.strokeStyle = themeDark ? "rgba(235,240,255,0.6)" : "rgba(128,140,214,0.6)"; h.lineWidth = 2.2; h.beginPath(); h.arc(cs, cs, rs - 1, 0, TAU); h.stroke();
+    h.strokeStyle = dk ? "rgba(235,240,255,0.6)" : "rgba(128,140,214,0.6)"; h.lineWidth = 2.2; h.beginPath(); h.arc(cs, cs, rs - 1, 0, TAU); h.stroke();
     h.lineWidth = 2.6; // 테두리를 따라 무지갯빛이 잠깐씩
     [[0, 3.5, 4.5], [2, 5.4, 6.3], [1, 0.5, 1.3], [3, 1.9, 2.7], [4, 2.8, 3.3]].forEach(([i, a0, a1]) => { h.strokeStyle = `rgba(${cols[i]},0.75)`; h.beginPath(); h.arc(cs, cs, rs - 3.5, a0, a1); h.stroke(); });
     h.strokeStyle = "rgba(255,255,255,0.85)"; h.lineWidth = rs * 0.045; h.beginPath(); h.arc(cs, cs, rs * 0.82, Math.PI * 1.1, Math.PI * 1.38); h.stroke();
@@ -9367,7 +9380,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     setTheme(t) {
       if (!t) return;
       if ("dark" in t) themeDark = !!t.dark;
-      if (typeof t.accent === "string") accentCol = /^#[0-9a-f]{6}$/i.test(t.accent) ? t.accent : null; // 앱 포인트 색
+      if (typeof t.accent === "string") { // 앱 포인트 색. 새 색이면 옮길 방향도 새로 고른다
+        const next = /^#[0-9a-f]{6}$/i.test(t.accent) ? t.accent : null;
+        if (next !== accentCol) shiftDir = 0;
+        accentCol = next;
+      }
       readTheme();
       applyAura(); // 아우라도 포인트 색을 따른다
     },

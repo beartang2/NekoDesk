@@ -9,4 +9,4 @@ export function toLinear(v: number): number;
 export function toGray(y: number): number;
 export function luminance(hex: string): number;
 export function contrast(y1: number, y2: number): number;
-export function visibleAccent(hex: string, gray: number, bright: boolean): string;
+export function visibleAccent(hex: string, gray: number, bright: boolean, keep?: number): string;

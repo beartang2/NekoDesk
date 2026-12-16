@@ -27,12 +27,18 @@ export const LIGHT_CONTRAST = 1.5;
 export const DARK_CONTRAST = 2;
 
 /**
- * 고른 색(hex)을 그 바탕에서 쓸 색으로: 이미 갈리면 그대로, 아니면 밝은 바탕에선 어둡게·어두운 바탕에선 밝게 5% 씩 섞어 갈리는 첫 단에서
- * 멈춘다(경계가 보일 만큼만 — 사용자: "살짝만 어두워지면 되거든"). gray: 바탕 밝기 0~1, bright: 바탕이 밝은 쪽인가
+ * 고른 색(hex)을 그 바탕에서 쓸 색으로: 이미 갈리면 그대로, 아니면 검정 쪽·흰색 쪽에 5% 씩 섞어 처음 갈리는 색을 둘 다 내 보고 눈에 보이는 밝기가
+ * 덜 바뀌는 쪽을 쓴다(경계가 보일 만큼만 — 사용자: "살짝만 어두워지면 되거든"). 같으면 밝은 바탕에선 짙게, 어두운 바탕에선 밝게. keep(-1 짙게·
+ * 1 밝게)을 주면 갈릴 수 있는 한 그 방향을 지킨다(0 = 새로 고른다). gray: 바탕 밝기 0~1, bright: 바탕이 밝은 쪽인가
  */
-export function visibleAccent(hex, gray, bright) {
-  const bg = toLinear(gray), need = bg > 0.5 ? LIGHT_CONTRAST : bg < 0.05 ? DARK_CONTRAST : MIN_CONTRAST, from = hex2rgb(hex), to = bright ? [0, 0, 0] : [255, 255, 255];
-  let c = from;
-  for (let i = 1; i <= 20 && contrast(lumRgb(c), bg) < need; i++) c = mixc(from, to, i / 20);
+export function visibleAccent(hex, gray, bright, keep = 0) {
+  const bg = toLinear(gray), need = bg > 0.5 ? LIGHT_CONTRAST : bg < 0.05 ? DARK_CONTRAST : MIN_CONTRAST, from = hex2rgb(hex), side = bright ? -1 : 1;
+  const reach = (d) => { // d 쪽으로 처음 갈리는 색(끝까지 가도 안 갈리면 null — 검정·흰색 둘 중 하나는 늘 갈린다)
+    for (let i = 0; i <= 20; i++) { const c = mixc(from, d < 0 ? [0, 0, 0] : [255, 255, 255], i / 20); if (contrast(lumRgb(c), bg) >= need) return c; }
+    return null;
+  };
+  const cost = (c) => (c ? Math.abs(toGray(lumRgb(c)) - toGray(lumRgb(from))) : Infinity);
+  let c = keep ? reach(keep) : null;
+  if (!c) { const a = reach(side), b = reach(-side); c = cost(b) < cost(a) ? b : a; }
   return "#" + c.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
 }
