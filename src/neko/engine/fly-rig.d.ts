@@ -3,7 +3,8 @@ export type FlyWhy = "down" | "up" | "back";
 export type RideKey = "chute" | "wings" | "jet" | "balloons" | "magic" | "swing" | "boots" | "plane" | "bubble" | "star";
 export const FLY_OPEN_H: number;
 export const THROW_BACK_V: number;
-export const RIDES: Record<RideKey, Partial<Record<FlyWhy, boolean>>>;
+/** 탈것마다 쓰임(down·up·back). yard: 마당에서만(창 윗변이 있어야 — 개발자 칸이 방·거실에선 버튼을 흐린다) */
+export const RIDES: Record<RideKey, Partial<Record<FlyWhy, boolean>> & { yard?: boolean }>;
 export function ridesFor(why: FlyWhy, rides?: Record<string, Partial<Record<FlyWhy, boolean>>>, ok?: ((key: string) => boolean) | null): string[];
 export function pickRide(why: FlyWhy, last: string | null, rnd?: () => number, rides?: Record<string, Partial<Record<FlyWhy, boolean>>>, ok?: ((key: string) => boolean) | null): string | null;
 /** 착지 다섯 가지(사뿐히·데굴데굴·짠·엉덩방아·히어로) */

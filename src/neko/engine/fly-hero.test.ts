@@ -110,7 +110,7 @@ describe("털실 줄 타기·부츠(순수)", () => {
   });
 
   test("조건(ok)으로 못 쓰는 탈것은 안 고른다(무게 없이) — 쓰임은 오르기·돌아오기", () => {
-    expect(RIDES.swing).toEqual({ up: true, back: true });
+    expect(RIDES.swing).toEqual({ up: true, back: true, yard: true }); // 마당에서만(개발자 칸이 이 표시를 본다)
     expect(RIDES.boots).toEqual({ up: true, back: true });
     expect(ridesFor("up", RIDES, (k) => k !== "swing")).not.toContain("swing");
     for (let i = 0; i < 100; i++) expect(pickRide("back", null, Math.random, RIDES, (k) => k !== "swing")).not.toBe("swing");
