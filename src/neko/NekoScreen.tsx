@@ -381,7 +381,7 @@ export function NekoScreen() {
           if (r !== "moved") return; // 그새 주인이 돌아왔다: 그 자리에 그대로
           ctrl.arrive();
           wake();
-          requestAnimationFrame(() => void invoke("neko_screen_reveal").catch(() => {}));
+          requestAnimationFrame(() => requestAnimationFrame(() => void invoke("neko_screen_reveal").catch(() => {}))); // 새 자리 그림이 올라온 뒤에
         })
         .catch(() => ctrl.seekFailed());
     });
@@ -474,7 +474,9 @@ export function NekoScreen() {
         outAt = 0;
         cursor = null;
         // 보이기 전에 알린 목덜미는 Rust 가 버린다 — 손이 멈춰 있어도 보인 뒤 한 번 더 알리게
-        requestAnimationFrame(() => void invoke("neko_screen_reveal").then(() => { heldSent = null; }).catch(() => {}));
+        // 두 프레임 뒤에 보인다(첫 화면과 같이): 한 프레임 뒤면 새 자리를 그린 화면이 아직 안 올라와, 옮긴 창에 옛 그림(옛 모니터 끝에 있던 고양이)이
+        // 반대쪽 끝에 한 번 비쳤다(사용자 2026-12-16 — 창 넘어갈 때 반대쪽에서 네코가 튄다)
+        requestAnimationFrame(() => requestAnimationFrame(() => void invoke("neko_screen_reveal").then(() => { heldSent = null; }).catch(() => {})));
       }),
       // 모니터를 꽂거나 뺐다. 창을 옮길 땐 neko-screen-moved 가 준 목록을 쓴다 — 이 알림은 조금 늦게 와 옛 모니터 기준일 수 있다
       me.listen<Screens>("neko-screens", ({ payload }) => setMonitors(payload)),

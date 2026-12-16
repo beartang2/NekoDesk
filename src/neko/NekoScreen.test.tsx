@@ -348,3 +348,20 @@ test("입은 마당 네코 입만 읽는다 — 보관함이 바뀌어도(shelf-
   await act(async () => h.handlers.get("mouth-changed")!({ payload: null }));
   expect(h.mouthList).toHaveBeenCalledTimes(2);
 });
+
+test("다른 모니터로 옮겨진 창은 새 자리 그림이 올라온 뒤(두 프레임 뒤)에 보인다 — 한 프레임 뒤면 옛 그림이 반대쪽 끝에 한 번 비쳤다", () => {
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => { frames.push(cb); return frames.length; });
+  h.invoke.mockImplementation(async () => null);
+  Object.assign(window, { innerWidth: A.rect[2], innerHeight: A.rect[3] });
+  render(<NekoScreen />);
+  const tick = () => { const now = frames.splice(0); for (const f of now) f(0); };
+  tick(); tick(); // 첫 화면 보이기까지 흘려보낸다
+  h.invoke.mockClear();
+  act(() => h.handlers.get("neko-screen-moved")!({ payload: { layout: { w: B.rect[2], h: B.rect[3], ground: B.ground }, shift: [-A.rect[2], A.rect[1] - B.rect[1]], monitors: [] } }));
+  const revealed = () => h.invoke.mock.calls.some(([cmd]) => cmd === "neko_screen_reveal");
+  tick();
+  expect(revealed()).toBe(false); // 한 프레임 뒤엔 아직
+  tick();
+  expect(revealed()).toBe(true);
+});
