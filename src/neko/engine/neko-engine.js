@@ -4859,15 +4859,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     }
   }
   /** 방울: 구운 막 두 겹(둘째는 뒤집어 반대로 돈다 — 무늬가 흐르는 것처럼) 위에 테두리 빛·반사광, 큰 반사광 자리에 가끔 별 */
-  function drawBubble(b, film = 1) { // film: 막의 짙기(타는 방울은 안의 고양이가 비치게 옅게)
+  function drawBubble(b) {
     const a = edgeFade(...bubbleBox(b)) * Math.min(1, b.t / 0.12), r = b.r;
     if (a <= 0 || r < 0.5) return;
     const calm = reduced.matches, wob = calm ? 0 : Math.sin(b.t * 5 + b.ph) * 0.05, T = bubbleTex(), q = bubbleGlint(b);
     ctx.save(); ctx.globalAlpha *= a; ctx.translate(b.x, b.y); ctx.scale(1 + wob, 1 - wob);
-    ctx.save(); ctx.globalAlpha *= film; ctx.rotate(bubbleSpin(b)); ctx.drawImage(T.film, -r, -r, 2 * r, 2 * r); ctx.restore();
-    if (!calm) { ctx.save(); ctx.globalAlpha *= 0.55 * film; ctx.rotate(-b.ph - b.t * 0.8); ctx.scale(-1, 1); ctx.drawImage(T.film, -r, -r, 2 * r, 2 * r); ctx.restore(); }
+    ctx.save(); ctx.rotate(bubbleSpin(b)); ctx.drawImage(T.film, -r, -r, 2 * r, 2 * r); ctx.restore();
+    if (!calm) { ctx.save(); ctx.globalAlpha *= 0.55; ctx.rotate(-b.ph - b.t * 0.8); ctx.scale(-1, 1); ctx.drawImage(T.film, -r, -r, 2 * r, 2 * r); ctx.restore(); }
     ctx.drawImage(T.shell, -r * 1.2, -r * 1.2, 2.4 * r, 2.4 * r);
-    if (q > 0) drawStar(-r * 0.3, -r * 0.52, Math.min(r * 0.54, 18 * S) * q, "#ffffff"); // 타는 큰 방울은 별이 방울만큼 커지지 않게
+    if (q > 0) drawStar(-r * 0.3, -r * 0.52, r * 0.54 * q, "#ffffff");
     ctx.restore();
   }
   /** 막대 고리 자리: 쥔 앞발에서 앞·위로(막대가 발을 따라온다) */
@@ -6943,32 +6943,98 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     return [x0, y0, x1, y1];
   }
 
-  /* 종이비행기: 상자 뒤지기에서 튀어나오는 종이(paper)와 같은 종이 — 바탕은 종이 제 색에 옅은 글줄, 접힌 면 그늘·날개 끝 줄은 포인트 색.
-     옆에서 조금 내려다본 모양: 가운데 접힌 선(코 → 꼬리) 위로 먼 날개, 아래로 가까운 날개, 그 밑으로 살짝 보이는 용골. 선 없이 면으로 */
+  /* 종이비행기(사용자 결정 2026-12-16 — 납작 다트): 뾰족한 코에서 뒤로 넓어지는 날개 두 장(먼 날개는 살짝 그늘, 가까운 날개는 흰 종이)과 그 밑에 접힌
+     용골, 가운데 접힌 선. 흰 종이에 면 그늘만 — 밝은 바탕에서도 보이게 옅은 테두리. 포인트 색은 두 날개 끝의 가는 줄 */
   /** 비행기 접힌 선의 높이(몸 로컬): 엉덩이·어깨 높이 아래 — 접은 발이 그 위에 얹힌다 */
   const planeY = () => cat.legs.reduce((a, L) => a + L.hip[1], 0) / cat.legs.length + 16;
   const planeAt = () => L2W(4, planeY());
-  const planeBox = (x, y, L) => [x - 0.56 * L, y - 0.2 * L, x + 0.56 * L, y + 0.3 * L];
+  const planeBox = (x, y, L) => [x - 0.56 * L, y - 0.23 * L, x + 0.56 * L, y + 0.23 * L];
   function drawPlane(x, y, rot, face, L, k, alpha = 1) {
     if (k <= 0.02 || alpha <= 0.01) return;
-    const a = hex2rgb(accentNow()), paper = [251, 250, 246], shade = [229, 224, 214], col = (c, f = 1) => `rgba(${c.map(Math.round).join(",")},${f})`;
-    const P = (u, v) => [u * L, v * L], N = P(0.5, 0), T = P(-0.5, 0), Tf = P(-0.46, -0.15), Tn = P(-0.4, 0.2), K = P(-0.44, 0.27);
-    const poly = (pts, fill) => { ctx.fillStyle = fill; ctx.beginPath(); pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py))); ctx.closePath(); ctx.fill(); };
-    const on = (t, d = 0) => [lerp(N[0], Tn[0], t), lerp(N[1], Tn[1], t) - d * L]; // 가까운 날개 바깥 가장자리 위 한 점(d 만큼 안쪽으로)
+    const a = hex2rgb(accentNow()), col = (c, f = 1) => `rgba(${c.map(Math.round).join(",")},${f})`, edge = "rgba(104,94,128,0.42)";
+    const N = [0.54 * L, 0], T = [-0.44 * L, 0], Nr = [-0.55 * L, 0.165 * L], Fr = [-0.52 * L, -0.21 * L], Kl = [-0.39 * L, 0.21 * L]; // 코 · 접힌 선 꼬리 · 가까운 날개 끝 · 먼 날개 끝 · 용골 밑
+    const at = (p, q, t) => [lerp(p[0], q[0], t), lerp(p[1], q[1], t)];
+    const poly = (pts, fill) => { ctx.fillStyle = fill; ctx.strokeStyle = edge; ctx.lineWidth = 0.9 * S; ctx.lineJoin = "round"; ctx.beginPath(); pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py))); ctx.closePath(); ctx.fill(); ctx.stroke(); };
+    const line = (p, q, c, w) => { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke(); };
     ctx.save(); ctx.globalAlpha *= alpha; ctx.translate(x, y); ctx.rotate(rot); ctx.scale(face * k, k);
-    poly([N, Tn, K], col(mixc(shade, a, 0.3)));                         // 아래로 접힌 용골(접힌 면 그늘)
-    poly([N, T, Tf], col(mixc(shade, [120, 110, 130], 0.1)));           // 먼 날개(그늘 쪽)
-    poly([N, T, Tn], col(paper));                                       // 가까운 날개(밝게)
-    ctx.save(); ctx.beginPath(); ctx.moveTo(...N); ctx.lineTo(...T); ctx.lineTo(...Tn); ctx.closePath(); ctx.clip();
-    ctx.fillStyle = "#cfc9d6"; // 종이에 옅은 글줄(상자에서 나온 종이와 같다)
-    for (let i = 0; i < 4; i++) ctx.fillRect(-0.36 * L, (0.045 + i * 0.03) * L, (i === 3 ? 0.3 : 0.5) * L, 0.008 * L);
-    ctx.restore();
-    poly([N, T, P(-0.5, 0.03)], col(mixc(paper, a, 0.45), 0.85));       // 가운데 접힌 선 밑 그늘(포인트 색)
-    poly([on(0.45), Tn, on(1, 0.03), on(0.45, 0.016)], col(a, 0.9));  // 날개 끝 줄(포인트 색)
+    poly([N, T, Fr], col([226, 221, 232]));   // 먼 날개: 살짝 그늘
+    line(at(Fr, T, 0.04), at(Fr, N, 0.3), col(a, 0.85), 2.2 * S);
+    poly([N, T, Kl], col([212, 206, 221]));   // 접힌 용골
+    poly([N, T, Nr], col([253, 252, 249]));   // 가까운 날개: 흰 종이
+    line(at(N, Nr, 0.06), at(T, Nr, 0.42), "rgba(104,94,128,0.2)", 0.8 * S); // 날개에 접었던 자국
+    line(N, T, "rgba(104,94,128,0.62)", 1.3 * S); // 가운데 접힌 선
+    line(at(Nr, T, 0.1), at(Nr, N, 0.3), col(a, 0.95), 3 * S); // 날개 끝 줄
     ctx.restore();
   }
-  const BUBBLE_RIDE = 78; // 타는 비눗방울 반지름(S): 웅크린 고양이가 들어간다
-  const STAR_R = 58, STAR_FLAT = 0.55, STAR_SWING = 0.32, STAR_GROW = 0.3, STAR_HOME = 0.26, STAR_TAIL = 0.34; // 타는 별 크기(S) · 눕힌 정도(발밑에 눕혀 탄다 — 세로 배율) · 지팡이를 드는 시간 · 별이 커지며 발밑으로 오는 시간 · 지팡이로 돌아가는 시간 · 꼬리 길이(초)
+  /** 타는 방울이 감싸야 할 고양이 둘레: 몸·머리·귀·다리·꼬리·털이 닿는 점들을 품는 원 — [가운데 x, y(고양이 자리에서 잰), 반지름] */
+  function catCircle() {
+    const c = cat, pts = [], see = (x, y, r = 0) => pts.push([x, y, r]);
+    for (const [x, y] of bodyWorld()) see(x, y);
+    for (const [lx, ly] of HEAD_PTS) see(...H2W(lx, ly));
+    const sh = EAR_SHAPES[c.earShape];
+    for (const [i, side] of [-1, 1].entries()) see(...earPoint(side, sh.tip[0], sh.tip[1], earAng(c.ears[i].x)));
+    for (const L of c.legs) for (const [x, y, r] of legSamples(L)) see(x, y, r);
+    const ts = tailSamples();
+    for (const [x, y, r] of ts) see(x, y, r);
+    if (c.fur !== "short") {
+      let px = 0, py = 0;
+      const at = (x, y) => { see(x, y); px = x; py = y; };
+      const rec = { moveTo: at, lineTo: at, closePath() {}, quadraticCurveTo: (a, b, x, y) => { const u = 0.5; see(u * u * px + 2 * u * u * a + u * u * x, u * u * py + 2 * u * u * b + u * u * y); at(x, y); }, arc: (x, y, r) => see(x, y, r) };
+      addBodyFur(rec); addHeadFur(rec);
+      if (c.fur === "long") { for (const L of c.legs) longFurLeg(rec, L); longFurTail(rec, ts); }
+    }
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const [x, y, r] of pts) { x0 = Math.min(x0, x - r); x1 = Math.max(x1, x + r); y0 = Math.min(y0, y - r); y1 = Math.max(y1, y + r); }
+    let cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, far = 0, R = 0;
+    const scan = () => { R = 0; for (let i = 0; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - cx, pts[i][1] - cy) + pts[i][2]; if (d > R) { R = d; far = i; } } };
+    for (let i = 1; i <= 10; i++) { scan(); cx += (pts[far][0] - cx) * (0.3 / i); cy += (pts[far][1] - cy) * (0.3 / i); }
+    scan();
+    return [cx - c.x, cy - c.y, R]; // 고양이 자리에서 잰 어긋남(날아도 늦지 않는다)
+  }
+  let rideTexKey = "", rideTexV = null;
+  /** 타는 큰 방울 전용 막: 놀이 방울 막을 크게 늘리면 테두리가 두꺼워진다 — 가장자리 빛을 가늘게 따로 굽는다 */
+  function rideBubbleTex() {
+    const key = theme.accent + themeDark;
+    if (rideTexKey === key) return rideTexV;
+    const mk = (n) => { const cv = document.createElement("canvas"); cv.width = cv.height = n; return [cv, cv.getContext("2d")]; };
+    const ac = hex2rgb(theme.accent).map(Math.round).join(","), cols = ["255,130,195", "255,222,110", "110,200,255", "178,135,255", ac];
+    const N = 256, c = N / 2, r = c - 1, [film, g] = mk(N);
+    [[-0.28, -0.22, 1.3, 0], [0.32, 0.12, 1.15, 2], [-0.04, 0.36, 1.0, 4]].forEach(([ox, oy, rr, k0], li) => {
+      const gr = g.createRadialGradient(c + ox * r, c + oy * r, r * 0.04, c + ox * r, c + oy * r, r * rr);
+      for (let i = 0; i <= 6; i++) gr.addColorStop(i / 6, `rgba(${cols[(i + k0) % 5]},1)`);
+      g.globalAlpha = [1, 0.42, 0.3][li]; g.fillStyle = gr; g.fillRect(0, 0, N, N);
+    });
+    g.globalAlpha = 1; g.globalCompositeOperation = "destination-in";
+    const m = g.createRadialGradient(c, c, 0, c, c, r), k = themeDark ? 1 : 1.2;
+    for (const [at, a] of [[0, 0.07], [0.55, 0.09], [0.82, 0.17], [0.93, 0.32], [0.985, 0.62], [1, 0]]) m.addColorStop(at, `rgba(0,0,0,${Math.min(1, a * k)})`);
+    g.fillStyle = m; g.fillRect(0, 0, N, N);
+    const M = 384, cs = M / 2, rs = cs - 4, [shell, h] = mk(M);
+    const glow = h.createRadialGradient(cs, cs, rs * 0.9, cs, cs, rs);
+    glow.addColorStop(0, "rgba(255,255,255,0)"); glow.addColorStop(0.7, themeDark ? "rgba(255,255,255,0.2)" : `rgba(${ac},0.1)`); glow.addColorStop(1, "rgba(255,255,255,0)");
+    h.fillStyle = glow; h.beginPath(); h.arc(cs, cs, rs, 0, TAU); h.fill();
+    h.lineCap = "round";
+    h.strokeStyle = themeDark ? "rgba(235,240,255,0.6)" : "rgba(128,140,214,0.6)"; h.lineWidth = 2.2; h.beginPath(); h.arc(cs, cs, rs - 1, 0, TAU); h.stroke();
+    h.lineWidth = 2.6; // 테두리를 따라 무지갯빛이 잠깐씩
+    [[0, 3.5, 4.5], [2, 5.4, 6.3], [1, 0.5, 1.3], [3, 1.9, 2.7], [4, 2.8, 3.3]].forEach(([i, a0, a1]) => { h.strokeStyle = `rgba(${cols[i]},0.75)`; h.beginPath(); h.arc(cs, cs, rs - 3.5, a0, a1); h.stroke(); });
+    h.strokeStyle = "rgba(255,255,255,0.85)"; h.lineWidth = rs * 0.045; h.beginPath(); h.arc(cs, cs, rs * 0.82, Math.PI * 1.1, Math.PI * 1.38); h.stroke();
+    h.fillStyle = "rgba(255,255,255,0.95)"; h.beginPath(); h.ellipse(cs - rs * 0.34, cs - rs * 0.6, rs * 0.11, rs * 0.055, -0.5, 0, TAU); h.fill();
+    h.strokeStyle = "rgba(255,255,255,0.45)"; h.lineWidth = rs * 0.025; h.beginPath(); h.arc(cs, cs, rs * 0.85, Math.PI * 0.17, Math.PI * 0.3); h.stroke();
+    h.fillStyle = "rgba(255,255,255,0.7)"; h.beginPath(); h.arc(cs + rs * 0.52, cs + rs * 0.55, rs * 0.032, 0, TAU); h.fill();
+    rideTexKey = key;
+    return (rideTexV = { film, shell, pad: M / 2 / rs });
+  }
+  function drawRideBubble(b) {
+    const a = edgeFade(...bubbleBox(b)) * Math.min(1, b.t / 0.12), r = b.r;
+    if (a <= 0 || r < 0.5) return;
+    const calm = reduced.matches, wob = calm ? 0 : Math.sin(b.t * 5 + b.ph) * 0.02, T = rideBubbleTex(), q = bubbleGlint(b);
+    ctx.save(); ctx.globalAlpha *= a; ctx.translate(b.x, b.y); ctx.scale(1 + wob, 1 - wob);
+    ctx.save(); ctx.globalAlpha *= 0.85; ctx.rotate(bubbleSpin(b)); ctx.drawImage(T.film, -r, -r, 2 * r, 2 * r); ctx.restore();
+    if (!calm) { ctx.save(); ctx.globalAlpha *= 0.4; ctx.rotate(-b.ph - b.t * 0.8); ctx.scale(-1, 1); ctx.drawImage(T.film, -r, -r, 2 * r, 2 * r); ctx.restore(); }
+    ctx.drawImage(T.shell, -r * T.pad, -r * T.pad, 2 * T.pad * r, 2 * T.pad * r);
+    if (q > 0) drawStar(-r * 0.34, -r * 0.6, 13 * S * q, "#ffffff");
+    ctx.restore();
+  }
+  const STAR_R = 58, STAR_FLAT = 0.55, STAR_SWING = 0.32, STAR_GROW = 0.3, STAR_TAIL = 0.34; // 타는 별 크기(S) · 눕힌 정도(발밑에 눕혀 탄다 — 세로 배율) · 지팡이를 드는 시간 · 별이 커지며 발밑으로 오는 시간 · 꼬리 길이(초)
   const ptcA = (k, a) => ptc(k).replace("rgb(", "rgba(").replace(")", `,${a})`);
   /* ----- 털실 줄 타기(사용자 결정 2026-12-16 — 멋있는 날기): 마당 창 윗변 모서리에 털실(포인트 색)을 휙 던져 걸고 진자처럼 흔들다 놓고, 다음 모서리에
      다시 걸며 건너간다. 걸 길(fly-rig hookPath)이 있을 때만 고른다(can — 방·거실이거나 걸 창이 없으면 안 고른다). 흔드는 동안은 지나는 창 윗변에
@@ -7335,34 +7401,38 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         ctx.fillStyle = g; ctx.beginPath(); ctx.arc(c.x, c.y, R, 0, TAU); ctx.fill();
       },
     },
-    /* 비눗방울 타기(사용자 결정 2026-12-16): 큰 비눗방울 안에 쏙 들어가 둥실 — 내려올 때·돌아올 때. 방울은 놀이 방울과 같은 구운 막·별 반짝(drawBubble),
-       크기만 고양이가 들어갈 만큼. 안에서는 발을 모아 웅크리고 방울 따라 흔들린다. 방울이 먼저 바닥에 닿아 톡 터지고(물방울·반짝이 — land) 폴짝 내려앉는다.
-       누르면 '퐁' 터진다(popRideBubble). 리그·텍스처는 따로 없다(구운 막을 같이 쓴다) */
+    /* 비눗방울 타기(사용자 결정 2026-12-16): 비눗방울 안에 쏙 들어가 둥실 — 내려올 때·돌아올 때. 안에서는 발을 모아 웅크리고 방울 따라 흔들린다.
+       크기는 그때 고양이 둘레(catCircle — 몸·머리·귀·다리·꼬리·털)에 맞추고, 막은 놀이 방울과 따로 굽는다(rideBubbleTex — 크게 늘려도 테두리가 가늘게).
+       방울이 먼저 바닥에 닿아 톡 터지고(물방울·반짝이 — land) 폴짝 내려앉는다. 누르면 '퐁' 터진다(popRideBubble) */
     bubble: {
-      sink: 62, speed: 190, acc: 520, head: 88,
+      sink: 62, speed: 190, acc: 520, head: 120,
       tail: { base: 150, curl: -14, hook: -6, sway: 3, period: 3, flick: null, dyn: { w0: 4, zeta: 0.8, grav: 0.3, inert: 0.6 } }, // 방울 안: 꼬리를 배 쪽으로 만다
-      open(F) { bubbleTex(); F.rig = { o: 0, R0: BUBBLE_RIDE * S * Math.max(cat.bd.bx, cat.bd.by), b: { x: cat.x, y: cat.y, r: 0, t: 0, ph: rand(0, 6) } }; }, // 막은 펼 때 구워 둔다(그리는 중에 굽지 않게)
+      open(F) { rideBubbleTex(); F.rig = { o: 0, ox: 0, oy: 0, R: 0, b: { x: cat.x, y: cat.y, r: 0, t: 0, ph: rand(0, 6) } }; }, // 막은 펼 때 구워 둔다(그리는 중에 굽지 않게)
       step(F, dt) {
         const r = F.rig, c = cat, b = r.b;
         r.o = flyOpen(F);
         if (r.gone) return;
-        b.t += dt; b.x = lerp(c.x, c.head.x, 0.24); b.y = lerp(c.y, c.head.y, 0.24) + 2 * S; b.r = r.R0 * r.o;
-        if (F.phase === "go" && b.y + b.r >= floorY && (F.why === "down" || F.settle || !F.goal)) flyClose(); // 방울이 바닥에 닿았다: 톡
+        b.t += dt;
+        if ((r.scan = (r.scan ?? 0) - dt) <= 0) { r.scan = 0.08; r.fit = catCircle(); }
+        const [cx, cy, need] = r.fit, R = need + 7 * S, k = r.R ? 1 - Math.exp(-dt * 4) : 1; // 크기는 늘 땐 바로, 줄 땐 천천히(꼬리 흔들림에 콩닥대지 않게)
+        r.R = Math.max(R, lerp(r.R || R, R, 1 - Math.exp(-dt * 1.2))); r.ox = lerp(r.ox, cx, k); r.oy = lerp(r.oy, cy, k);
+        b.x = c.x + r.ox; b.y = c.y + r.oy; b.r = r.R * r.o;
+        if (F.phase === "go" && b.y + b.r >= floorY && (F.why === "down" || F.settle || !F.goal || (F.to && Math.abs(F.to[0] - c.x) < 60 * S))) flyClose(); // 방울이 바닥에 닿았다: 톡(갈 곳 가까이서도 — 커진 방울이 고양이보다 먼저 닿는다)
       },
       move(F, dt) {
         const c = cat, b = F.rig.b;
         if (F.phase !== "go") return;
         if (!reduced.matches) { c.vy += Math.sin(F.t * 2.1) * 40 * S * dt; c.vx += Math.sin(F.t * 1.3 + 1) * 16 * S * dt; } // 둥실둥실 · 살랑
-        if (F.goal && !F.settle) { const low = b.y + b.r - (floorY - 8 * S); if (low > 0) c.vy = Math.min(c.vy, -low * 4); } // 가는 길엔 바닥을 스치지 않게 살짝 뜬다
+        if (F.goal && !F.settle && !(F.to && Math.abs(F.to[0] - c.x) < 60 * S)) { const low = b.y + b.r - (floorY - 8 * S); if (low > 0) c.vy = Math.min(c.vy, -low * 4); } // 가는 길엔 바닥을 스치지 않게 살짝 뜬다
       },
       pose(F) { return { tilt: clamp(cat.vx / (1500 * S), -0.18, 0.18) + (reduced.matches ? 0 : 0.08 * Math.sin(F.t * 1.7)), k: 50, d: 9 }; }, // 방울 따라 흔들
       foot(F, L) { return F.phase !== "close" ? L2W(L.hip[0] + (L.front ? 7 : 10), L.hip[1] + 12) : null; }, // 발을 배 쪽으로 모아 웅크린다
       land(F) { const r = F.rig; if (!r.gone) { r.gone = true; bubbleSplash(r.b); } },
-      draw(F, layer) { const r = F.rig; if (layer === "front" && !r.gone && r.b.r > 1) drawBubble(r.b, 0.62); }, // 고양이 앞: 막 너머로 비친다
+      draw(F, layer) { const r = F.rig; if (layer === "front" && !r.gone && r.b.r > 1) drawRideBubble(r.b); }, // 고양이 앞: 막 너머로 비친다
     },
     /* 별 타기(사용자 결정 2026-12-16): 마법 소품(고깔모자·별 지팡이 — magicUse)을 꺼내 지팡이를 뒤로 들었다 휘두르면 끝 별이 떠나 포옹 커지고, 그 위에 앉아
-       빠르게 난다(마법 부유는 둥실, 별은 슝) — 오를 때·돌아올 때. 별은 지팡이 별 그대로(drawGlowStar), 뒤로 포인트 색 별가루 꼬리(띠 + 반짝이).
-       내리면 별이 작아져 지팡이 끝으로 돌아가고 소품이 쏙. 움직임 줄이기면 반짝이 없이 띠만 */
+       빠르게 난다(마법 부유는 둥실, 별은 슝) — 오를 때·돌아올 때. 별은 밝은 가운데에서 별 색으로 스르르, 뒤로 포인트 색 별가루 꼬리(띠 + 반짝이).
+       다 오면 별이 조각·빛가루로 깨지고 톡 튀었다 툭 떨어져 내려앉는다(어설픈 착지). 소품은 그 뒤 제 힘으로 쏙. 움직임 줄이기면 조각·반짝이 없이 사라진다 */
     star: {
       sink: 110, speed: 430, acc: 1500, head: 80, pawFront: true,
       open(F) { F.rig = { o: 0, g: 0, tw: 0, x: cat.x, y: cat.y, rad: 0, rot: 0, sq: 1, lean: 0, pts: [] }; }, // g: 별이 지팡이를 떠난 뒤 시간 · pts: 꼬리 자취(세계를 옮기면 flyWorld 가 같이 옮긴다)
@@ -7371,16 +7441,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         r.o = flyOpen(F);
         for (const q of r.pts) q.t += dt;
         while (r.pts.length && r.pts[0].t > STAR_TAIL) r.pts.shift();
-        if (F.phase === "close") { // 별이 작아지며 지팡이 끝으로 돌아간다. 다 돌아가면 그만 부른다 — 소품이 제 힘으로 쏙(magicStep)
-          if (r.home) return;
-          if (!r.from) r.from = [r.x, r.y, r.rad, r.rot, r.sq, r.lean];
-          const u = r.g > 0 ? (F.t - F.tc) / STAR_HOME : 1;
-          magicUse({ hand: true, aim: 0.5, star: u >= 1 });
-          if (u >= 1) { r.home = true; r.rad = 0; return; }
-          const [tx, ty, ta] = wandStarAt(), k = smooth(u);
-          r.x = lerp(r.from[0], tx, k); r.y = lerp(r.from[1], ty, k); r.rad = lerp(r.from[2], tipR, k); r.rot = lerp(r.from[3], ta, k); r.sq = lerp(r.from[4], 1, k); r.lean = lerp(r.from[5], 0, k);
-          return;
-        }
+        if (F.phase === "close") return; // 깨졌다 — 지팡이를 그만 부르면 소품이 제 힘으로 쏙(magicStep)
         const off = F.t >= STAR_SWING; // 휘둘렀다: 끝 별이 떠난다
         magicUse({ hand: true, aim: !off ? -0.55 : r.g < STAR_GROW ? 1.3 : 0.85, star: !off });
         if (!off) return;
@@ -7400,6 +7461,21 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         const c = cat, r = F.rig;
         if (F.t < STAR_SWING + STAR_GROW) { const k = 1 - Math.exp(-dt * 9); c.vx = lerp(c.vx, 0, k); if (F.t > 0.12) c.vy = lerp(c.vy, -10 * S, k); return; } // 별이 올 때까지 마법으로 떠서 기다린다
         if (!r.sat) { r.sat = true; c.squash.v += 2.4; c.ears.forEach((e) => (e.v -= 3)); } // 별에 폭 앉는다 → 슝
+        if (F.settle) { flyClose(); landHint = time; if (!reduced.matches) { c.vy = -250 * S; c.vx *= 0.4; } } // 다 왔다: 별이 깨지고 툭 떨어진다(어설픈 착지 — 엉덩방아·데굴데굴)
+      },
+      land(F) { // 내려앉거나 잡혔다: 별이 반짝이 조각으로 깨진다(움직임 줄이기면 그냥 사라진다). 아직 지팡이 끝에 있으면 그대로 둔다
+        const r = F.rig, R = r.rad;
+        if (r.broken) return;
+        r.broken = true; r.rad = 0;
+        if (reduced.matches || R < 12 * S) return;
+        for (let i = 0; i < 12; i++) { // 별 조각: 별 색과 포인트 색이 번갈아
+          const a = r.rot + (i / 12) * TAU + rand(-0.2, 0.2), d = R * rand(0.25, 0.85), sp = rand(70, 170) * S;
+          effects.push({ kind: "shard", x: r.x + Math.cos(a) * d, y: r.y + Math.sin(a) * d * r.sq, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * 0.6 - rand(60, 130) * S, t: 0, life: rand(0.45, 0.75), rot: rand(0, TAU), vr: rand(-10, 10), r: rand(4, 8.5), col: i % 2 ? ptc([0, 0.3][(i >> 1) % 2]) : magic ? magic.col.star : ptc(0.3) });
+        }
+        for (let i = 0; i < 14; i++) { // 빛가루
+          const a = rand(0, TAU), d = R * rand(0.1, 1.15);
+          effects.push({ kind: "twinkle", x: r.x + Math.cos(a) * d, y: r.y + Math.sin(a) * d * r.sq, vx: Math.cos(a) * 45 * S, vy: Math.sin(a) * 30 * S - 14 * S, t: 0, life: rand(0.35, 0.7), r: rand(3.2, 6.8), col: ptc([0, 0.32, -0.12][i % 3]) });
+        }
       },
       pose(F) { const c = cat; return { tilt: F.rig.sat ? clamp(Math.atan2(c.vy, Math.abs(c.vx) + 220 * S), -0.5, 0.3) * c.face * 0.7 : -0.06 * c.face, k: 80, d: 11 }; }, // 코가 나는 쪽으로
       foot(F, L) { // 지팡이를 쥔 앞발은 앞으로 내밀고, 나머지는 별 위에 모아 앉는다
@@ -7409,13 +7485,13 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       },
       draw(F, layer) { // 꼬리 띠와 별: 고양이 뒤(그 위에 앉는다). 모자·지팡이는 마법 소품 겹이 그린다
         const r = F.rig;
-        if (layer !== "back" || !magic || r.rad < 0.5) return;
-        const P = r.pts, m = r.rad * 0.36;
+        if (layer !== "back" || !magic || (r.rad < 0.5 && !r.broken)) return;
+        const P = r.pts, m = (r.rad || STAR_R * S) * 0.36;
         let i0 = P.length - 1; // 그림판 안에 있는 자취까지만(끝은 어차피 0 으로 옅어진다 — 잘린 채 끝나지 않는다)
         while (i0 > 0 && edgeFade(P[i0 - 1].x - m, P[i0 - 1].y - m, P[i0 - 1].x + m, P[i0 - 1].y + m, 1) > 0) i0--;
         if (P.length - i0 > 2) {
           const a = P[i0], b = P[P.length - 1], n = P.length - 1 - i0, g = ctx.createLinearGradient(a.x, a.y, b.x, b.y), L = [], Rr = [];
-          g.addColorStop(0, ptcA(0.2, 0)); g.addColorStop(1, ptcA(0.2, 0.55));
+          g.addColorStop(0, ptcA(0.2, 0)); g.addColorStop(1, ptcA(0.2, 0.55 * (r.broken ? 1 - smooth((F.t - F.tc) / 0.12) : 1)));
           for (let i = i0; i < P.length; i++) { // 뒤로 갈수록 가는 띠
             const p = P[Math.max(i0, i - 1)], q = P[Math.min(P.length - 1, i + 1)], dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 1, w = m * Math.pow((i - i0) / n, 0.8);
             L.push([P[i].x - (dy / d) * w, P[i].y + (dx / d) * w]); Rr.push([P[i].x + (dy / d) * w, P[i].y - (dx / d) * w]);
@@ -7425,17 +7501,20 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
           for (let i = Rr.length - 1; i >= 0; i--) ctx.lineTo(Rr[i][0], Rr[i][1]);
           ctx.closePath(); ctx.fill();
         }
+        if (r.rad < 0.5) return;
         const gr = 1.7 * r.rad, ga = 0.5 * edgeFade(r.x - gr, r.y - gr * r.sq, r.x + gr, r.y + gr * r.sq, 16 * S); // 둘레 빛: 발밑이라 그림판 아래 끝이 가깝다 — 작게, 끝 가까이에선 옅게(빛 가장자리가 잘리지 않게)
         ctx.save(); ctx.translate(r.x, r.y); ctx.rotate(r.lean); ctx.scale(1, r.sq);
         if (ga > 0.01) { const g = ctx.createRadialGradient(0, 0, r.rad * 0.3, 0, 0, gr); g.addColorStop(0, magic.col.glow + ga + ")"); g.addColorStop(1, magic.col.glow + "0)"); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, gr, 0, TAU); ctx.fill(); }
-        drawGlowStar(0, 0, r.rad, magic.col, 0, r.rot);
+        { const R = r.rad, sg = ctx.createRadialGradient(-R * 0.08, -R * 0.14, R * 0.05, -R * 0.08, -R * 0.14, R * 0.86); // 밝은 가운데에서 별 색으로 스르르(경계 없이)
+          sg.addColorStop(0, magic.col.shine); sg.addColorStop(0.3, magic.col.shine); sg.addColorStop(1, magic.col.star);
+          ctx.fillStyle = ctx.strokeStyle = sg; ctx.lineJoin = "round"; ctx.lineWidth = R * 0.4; starPath(ctx, 0, 0, R * 0.8, r.rot); ctx.stroke(); ctx.fill(); }
         ctx.restore();
       },
     },
     // 종이비행기(사용자 2026-12-16): 큰 종이비행기에 엎드려 타고 활공한다(오를 때·돌아올 때). 바람에 살짝 출렁, 내리면 비행기는 혼자 날아가 버린다
     plane: {
       sink: 80, speed: 280, acc: 620, head: 40,
-      open(F) { F.rig = { o: 0, L: 150 * S * cat.bd.bx, wob: 0 }; },
+      open(F) { F.rig = { o: 0, L: 180 * S * cat.bd.bx, wob: 0 }; },
       step(F) { const r = F.rig; r.o = flyOpen(F); r.wob = reduced.matches ? 0 : 0.035 * Math.sin(time * 1.7) + 0.02 * Math.sin(time * 0.63 + 1); },
       move(F, dt) { if (F.phase === "go" && !reduced.matches) cat.vy += Math.sin(F.t * 1.8) * 45 * S * dt; }, // 활공하며 바람에 살짝 오르내린다
       pose(F) { const c = cat; return { tilt: clamp(Math.atan2(c.vy, Math.abs(c.vx) + 120 * S), -0.3, 0.3) * c.face * 0.7 + F.rig.wob * c.face, k: 60, d: 10 }; }, // 코가 나는 쪽으로
@@ -7445,7 +7524,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         if (r.gone) return;
         r.gone = true;
         const [x, y] = planeAt(), L = r.L, [px0, px1] = paneBox(), dir = px1 - x >= x - px0 ? 1 : -1; // 넓은 쪽으로 날아간다(좁은 방에서도 조금은 보이게)
-        const pl = { x, y: Math.min(y, floorY - 0.32 * L), rot: cat.rot, face: dir, vx: dir * 200 * S, vy: -70 * S, k: 1 }; // 바닥에서 떠올라(용골이 바닥 밑으로 안 가게) 멀어지며 작아진다
+        const pl = { x, y: Math.min(y, floorY - 0.25 * L), rot: cat.rot, face: dir, vx: dir * 200 * S, vy: -70 * S, k: 1 }; // 바닥에서 떠올라(용골이 바닥 밑으로 안 가게) 멀어지며 작아진다
         leftovers.push({ kind: "plane", t: 0, life: 2.4, fade: 1,
           step(dt) {
             pl.vy -= 20 * S * dt; pl.x += pl.vx * dt; pl.y += pl.vy * dt; pl.rot = lerp(pl.rot, -0.15 * pl.face, 1 - Math.exp(-dt * 2)); pl.k = 1 - 0.55 * smooth(this.t / 1.4);
@@ -7457,7 +7536,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
           alpha() { return this.fade; },
           drawFront() { drawPlane(pl.x, pl.y, pl.rot, pl.face, L, pl.k, this.fade); } });
       },
-      draw(F, layer) { const r = F.rig; if (layer === "back" && !r.gone) { const [x, y] = planeAt(); drawPlane(x, Math.min(y, floorY - 0.3 * r.L), cat.rot, cat.face, r.L, r.o ?? 0); } }, // 고양이 밑(뒤). 내려앉기 직전엔 비행기가 먼저 바닥에 닿는다(바닥 밑으로 안 간다)
+      draw(F, layer) { const r = F.rig; if (layer === "back" && !r.gone) { const [x, y] = planeAt(); drawPlane(x, Math.min(y, floorY - 0.24 * r.L), cat.rot, cat.face, r.L, r.o ?? 0); } }, // 고양이 밑(뒤). 내려앉기 직전엔 비행기가 먼저 바닥에 닿는다(바닥 밑으로 안 간다)
     },
   };
 
@@ -7638,6 +7717,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       else c.vy = Math.min(c.vy + GRAV * S * dt * 0.6, FALL_VMAX * S);
     } else {
       const G = F.why === "down" ? null : flyGoal(F);
+      F.to = G; // 지금 향하는 곳(타는 방울이 그 가까이에선 바닥에 닿아도 된다)
       if (!G) { // 펴고 천천히 내려온다. 모니터 밖(닫힌 끝 너머 — 맞닿은 끝에 걸쳐 던져졌다)이면 내려오며 화면 안으로 흘러 들어온다
         c.vy = lerp(c.vy, (F.sink ?? spec.sink) * S, 1 - Math.exp(-dt * 3)); c.vx *= Math.exp(-dt * 0.8);
         const side = WORLD && (c.x < 0 ? "left" : c.x > W ? "right" : null);

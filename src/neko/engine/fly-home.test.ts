@@ -90,13 +90,14 @@ function throwBack(home: Monitor, hx: number, top: boolean, there: Monitor, t: n
   for (let i = 0; i < 6; i++) { p = [p[0] + fling, p[1] - 30]; point("pointermove", p); n.step(1); now += 8; }
   point("pointerup", p);
   const releaseY = cur.rect[1] + n.cat.y;
-  let rode: string | null = null, outside = 0, landedAt = -1;
+  let rode: string | null = null, outside = 0, landedAt = -1, touchGlobal = NaN; // touchGlobal: 날아와 내려앉은 순간의 자리(데굴데굴 착지는 그 뒤 앞으로 더 구른다)
   run(120 * 30, (i) => {
     if (n.cat.fly) rode ??= n.cat.fly.key;
+    if (rode && Number.isNaN(touchGlobal) && n.cat.mode === "land") touchGlobal = cur.rect[0] + n.cat.x;
     if (n.cat.x < 0 || n.cat.x > cur.rect[2]) outside = i; // 마지막으로 모니터 밖이던 때
     if (landedAt < 0 && rode && !n.cat.fly) landedAt = i;
   });
-  return { n, cur, crosses, rode, startGlobal, endGlobal: cur.rect[0] + n.cat.x, edges, outside, landedAt, crossY, releaseY };
+  return { n, cur, crosses, rode, startGlobal, endGlobal: cur.rect[0] + n.cat.x, touchGlobal, edges, outside, landedAt, crossY, releaseY };
 }
 
 describe("던지면 다른 모니터에서도 잡혔던 자리로 날아 돌아온다", { timeout: 120_000 }, () => {
@@ -115,7 +116,7 @@ describe("던지면 다른 모니터에서도 잡혔던 자리로 날아 돌아�
     const r = throwBack(A, 800, true, L, [900, 400], -60, [A, L]);
     expect(r.cur).toBe(A);
     expect(r.n.cat.perch?.id).toBe(TOP.id);
-    expect(Math.abs(r.endGlobal - r.startGlobal)).toBeLessThan(80);
+    expect(Math.abs(r.touchGlobal - r.startGlobal)).toBeLessThan(80);
   });
 
   test("원래 모니터가 빠졌으면 지금 모니터에 내려앉는다", () => {
