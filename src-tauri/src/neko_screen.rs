@@ -1628,8 +1628,8 @@ fn note_cross(st: &mut State, f: impl FnOnce(&mut Crossed, u128)) {
     }
 }
 
-/// 화면 창: 고양이가 `side` 쪽 끝을 넘어갔다. 커서가 아직 그쪽 모니터에 있으면 창을 옮기고 true.
-/// 그새 커서가 돌아왔으면 false — 화면 창이 벽을 닫아 고양이를 걸어 들인다.
+/// 화면 창: 고양이가 `side` 쪽 끝을 넘어갔다. 건너갈 모니터가 있으면 창을 옮기고 true, 없으면 false — 화면 창이 벽을 닫아
+/// 고양이를 걸어 들인다.
 pub fn cross(app: &AppHandle, side: Side, fly: bool) -> Result<bool, AppError> {
     let Some(win) = app.get_webview_window(LABEL) else { return Ok(false) };
     let (to, shift) = {
@@ -1641,14 +1641,22 @@ pub fn cross(app: &AppHandle, side: Side, fly: bool) -> Result<bool, AppError> {
             let Some(to) = beside(&st.screens, from, side) else { return Ok(false) };
             (to, drag_shift(from.rect, to.rect))
         } else {
-            match st.away {
-                Some((to, _)) if side_of(from.rect, to.rect) == side => (to, walk_shift(side, from.layout, to.layout)),
-                _ => return Ok(false),
-            }
+            let Some(to) = walk_to(&st.screens, from, st.away.map(|a| a.0), side, st.owner_here) else { return Ok(false) };
+            (to, walk_shift(side, from.layout, to.layout))
         }
     };
     move_to(app, &win, to, shift, None);
     Ok(true)
+}
+
+/// 걸어서 `side` 끝을 넘었을 때 건너갈 모니터: 커서가 한동안 머문 모니터(`away`)가 그쪽이면 거기(주인 따라가기), 아니면 그쪽에
+/// 맞닿은 모니터(혼자 돌아다니기 — 사용자 2026-12-16 '여러 모니터 맘대로', 커서와 상관없이). 주인이 다른 데스크탑에 있으면
+/// (`owner_here` 거짓) 안 건넌다 — 모니터마다 데스크탑이 따로라 엉뚱한 데스크탑으로 간다.
+fn walk_to(screens: &[Screen], from: Screen, away: Option<Screen>, side: Side, owner_here: bool) -> Option<Screen> {
+    if !owner_here {
+        return None;
+    }
+    away.filter(|to| side_of(from.rect, to.rect) == side).or_else(|| beside(screens, from, side))
 }
 
 /// from 의 그쪽 끝에 맞닿은(가로로 2pt 안, 세로로 겹치는) 모니터. 여럿이면 겹치는 높이가 가장 긴 것
@@ -2333,6 +2341,23 @@ mod tests {
         assert_eq!(beside(&[a, d], a, Side::Right), None); // 위 모니터로는 옆으로 못 넘는다
         assert_eq!(beside(&[a, b], b, Side::Right), None); // 오른쪽 끝 모니터의 바깥 벽
         assert_eq!(beside(&[a, b], b, Side::Left).map(|s| s.rect), Some(a.rect));
+    }
+
+    /// 혼자 걷다 끝을 넘으면 커서와 상관없이 맞닿은 옆 모니터로 건넌다(사용자 2026-12-16 '여러 모니터 맘대로'). 커서가 한동안 머문
+    /// 모니터가 그쪽이면 거기로(주인 따라가기 그대로). 주인이 다른 데스크탑이면 안 건넌다 — 모니터마다 데스크탑이 따로다
+    #[test]
+    fn walking_out_crosses_to_the_touching_monitor_without_the_cursor() {
+        let a = screen([0.0, 0.0, 1710.0, 1112.0], 1112.0);
+        let b = screen([1710.0, 32.0, 1920.0, 1080.0], 1080.0); // 오른쪽에 맞닿음
+        let c = screen([656.0, 1112.0, 1373.0, 954.0], 954.0); // 아래
+        let all = [a, b, c];
+        assert_eq!(walk_to(&all, a, None, Side::Right, true).map(|s| s.rect), Some(b.rect));
+        assert_eq!(walk_to(&all, b, None, Side::Left, true).map(|s| s.rect), Some(a.rect));
+        assert_eq!(walk_to(&all, a, None, Side::Left, true), None); // 왼쪽엔 맞닿은 모니터가 없다
+        assert_eq!(walk_to(&all, a, Some(c), Side::Right, true).map(|s| s.rect), Some(c.rect)); // 커서가 머문 모니터가 그쪽이면 거기로
+        assert_eq!(walk_to(&all, a, Some(c), Side::Left, true), None);
+        assert_eq!(walk_to(&all, a, None, Side::Right, false), None); // 주인이 다른 데스크탑
+        assert_eq!(walk_to(&all, a, Some(b), Side::Right, false), None);
     }
 
     #[test]

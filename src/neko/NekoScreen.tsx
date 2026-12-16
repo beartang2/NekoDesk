@@ -21,8 +21,9 @@ import "./NekoScreen.css";
  * - 클릭은 평소 뒤로 지나간다. Rust 가 커서를 보내 주면(`neko-screen-cursor`) 여기서 hit 로 고양이
  *   위인지 보고 `neko_screen_catch` 로 알린다. 클릭 통과를 켜고 끄는 건 Rust 만 한다.
  * - 쓰다듬기(문지르기)도 그 커서로 센다 — 키 창이 아닌 창이라 웹뷰가 mousemove 를 못 받을 수 있다.
- * - 여러 모니터: 커서가 다른 모니터에 한동안 있으면(`neko-screen-away`) 그쪽으로 걸어 나간다. 끝을 넘으면
- *   Rust 가 창을 그 모니터로 옮기고(`neko-screen-moved`, 잡고 끌 때도) 여기서 세계를 옮긴다.
+ * - 여러 모니터: 커서가 다른 모니터에 한동안 있으면(`neko-screen-away`) 그쪽으로 걸어 나간다. 혼자 걷다가도 맞닿은 옆 모니터로
+ *   건너간다(엔진 chooseWander — 주인이 다른 데스크탑이면 안 건넌다). 끝을 넘으면 Rust 가 창을 그 모니터로 옮기고(`neko-screen-moved`,
+ *   잡고 끌 때도) 여기서 세계를 옮긴다.
  * - 마당 선물은 모니터마다 선물 창(NekoDecorScreen)이 그린다. 여기 엔진은 갖고 노느라 잡은 것만 그리고 `decorHeld` 로 알린다.
  * - 파일 물려주기(§7): 입은 앱 보관함과 따로다 — 네코에게 놓은 것만, 최근 3개를 문다. 파일을 끌면(Rust `neko-screen-file-drag`) 커서 쪽으로 오고,
  *   몸·입에 놓으면 Rust 가 놓기 이벤트의 경로로 입에 넣는다. 커서가 얼굴 안에 가만히(ARCH_HOLD_MS) 있으면 머리 위 아치
@@ -62,8 +63,9 @@ const LOCAL_ONLY: ReadonlySet<string> = new Set([
   "pause", "resume", "resize", "destroy", "setMaxFps", "setScale", "setGround", "on", "shiftWorld", "setMonitors", "setEdges", "walkOut", "setPerches",
   "setOwner", "call", "arrive", "seekFailed", "advance",
 ]);
-/** 주인이 다른 데스크탑에 가 고양이 창이 안 보이는 동안(그리기가 멈춘다) 시간을 흘리는 간격 */
-const OWNER_TICK_MS = 100;
+/** 안 그리는 동안(주인이 다른 데스크탑·가려짐 — 그리기가 멈춘다) 시간을 흘려 달라고 엔진을 부르는 간격. 그리는 중엔 엔진이 그냥 돌아간다.
+ *  안 보이는 창의 타이머는 1초 넘게 늦춰져도 엔진이 벽시계로 지난 만큼을 따라잡는다 */
+const UNSEEN_TICK_MS = 100;
 /** 고양이 자리를 Rust 에 다시 알리는 움직임(px). 캣타워 '창 근처' 판단용이라 거칠어도 된다 */
 const CAT_AT_STEP = 60;
 const CLOSED = { left: false, right: false } as const;
@@ -366,18 +368,14 @@ export function NekoScreen() {
     window.addEventListener("pointerup", onRelease, true);
     window.addEventListener("pointercancel", onRelease, true);
     // 데스크탑(Spaces): 고양이 창은 한 데스크탑에만 있다. 주인이 넘겨 떠나면(false) 고양이는 그 자리에서 제 할 일을 하다 상태대로
-    // 알아채고 두리번 뒤 찾으러 온다(seek → Rust 가 창을 지금 데스크탑으로 → arrive). 안 보이는 동안은 타이머로 시간을 흘린다
-    let ownerTimer: ReturnType<typeof setInterval> | undefined;
-    const setOwner = (here: boolean) => {
-      ctrl.setOwner(here);
-      clearInterval(ownerTimer);
-      ownerTimer = here ? undefined : setInterval(() => ctrl.advance(OWNER_TICK_MS / 1000), OWNER_TICK_MS);
-    };
+    // 알아채고 두리번 뒤 찾으러 온다(seek → Rust 가 창을 지금 데스크탑으로 → arrive). 안 보이는 동안(다른 데스크탑·가려짐)은 타이머로
+    // 시간을 흘린다 — 그리는 동안엔 엔진이 아무것도 안 한다
+    const unseenTimer = setInterval(() => ctrl.advance(UNSEEN_TICK_MS / 1000), UNSEEN_TICK_MS);
     const offSeek = ctrl.on("seek", () => {
       void invoke<"moved" | "here" | "away">("neko_screen_follow")
         .then((r) => {
           if (r === "away") { ctrl.seekFailed(); return; }
-          setOwner(true);
+          ctrl.setOwner(true);
           if (r !== "moved") return; // 그새 주인이 돌아왔다: 그 자리에 그대로
           ctrl.arrive();
           wake();
@@ -457,7 +455,7 @@ export function NekoScreen() {
       }),
       me.listen<Layout>("neko-screen-layout", ({ payload }) => ctrl.setGround(payload.ground)),
       // 데스크탑(Spaces)을 넘겼다(Rust 가 NSWorkspace 알림으로): 주인이 고양이 데스크탑에 있나
-      me.listen<boolean>("neko-screen-space", ({ payload }) => setOwner(payload)),
+      me.listen<boolean>("neko-screen-space", ({ payload }) => ctrl.setOwner(payload)),
       // 빠른 질문으로 네코를 불렀다: 다른 데스크탑에 남아 있으면 들린다
       me.listen("neko-screen-call", () => ctrl.call()),
       me.listen<Side | null>("neko-screen-away", ({ payload }) => {
@@ -520,7 +518,7 @@ export function NekoScreen() {
       clearTimeout(wakeTimer);
       clearInterval(whyTimer);
       clearTimeout(fallTimer);
-      clearInterval(ownerTimer);
+      clearInterval(unseenTimer);
       offSeek();
       offEdge();
       offMenu();

@@ -491,7 +491,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       if (c.perch && Math.random() < 0.18) { hopDown(Math.random() < 0.5 ? -1 : 1); return; } // 창 위: 가끔 뛰어내린다
       const [lo, hi] = roamSpan();
       if (hi - lo < 60 * S) { rest(); return; } // 좁은 윗변: 그 자리에
-      do { tx = rand(lo, hi); } while (Math.abs(tx - c.x) < 110 * S && ++n < 12);
+      const L = freeRoam() && besideMon("left"), R = freeRoam() && besideMon("right"); // 맞닿은 옆 모니터까지 고른다(crossGoal)
+      const a = L ? lo - L[2] : lo, b = R ? hi + R[2] : hi;
+      do { tx = rand(a, b); } while (Math.abs(tx - c.x) < 110 * S && ++n < 12);
+      if (tx < lo || tx > hi) { crossOut(tx < lo ? "left" : "right", tx); return; }
       walkTo(tx); return;
     }
     rest();
@@ -502,6 +505,27 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
      동안 목덜미가 거기 멈춰 있다가, 손이 넘는 순간 한꺼번에 따라붙고 건너간 쪽에선 다시 안쪽 63px 로 끌렸다(사용자: 튄다) */
   let MONITORS = null; // [x, y, w, h, 바닥][] — 이 창 왼쪽 위 기준. 창을 옮기면 호스트가 shiftWorld 에 이어 새로 준다
   const monitorAt = (x, y) => MONITORS && MONITORS.find(([mx, my, w, h]) => x >= mx && y >= my && x < mx + w && y < my + h);
+  /* ----- 혼자 옆 모니터로(사용자 2026-12-16 — 여러 모니터를 맘대로 돌아다니게) -----
+     걷기 목표(chooseWander)를 맞닿은 옆 모니터까지 고른다 — 고르는 방식은 그대로(넓어진 폭에서 고른다, 따로 확률·비중 없음). 끝 너머를
+     고르면 그 끝을 열고 걸어 나가(넘으면 "edge" → 호스트가 커서와 상관없이 그 모니터로 창을 옮기고 shiftWorld), 옮긴 뒤 끝이 닫히면
+     (setEdges) 그 목표까지 마저 걷는다. 주인이 다른 데스크탑이면(모니터마다 데스크탑이 따로라 엉뚱한 데스크탑으로 간다)·창 위·산책·
+     다른 장소로 가는 중엔 이 모니터 안에서만. 가다 다른 일로 목표가 바뀌면 연 끝을 닫는다 */
+  let crossGoal = null, crossSide = null; // 건너가 마저 걸을 자리(이 창 기준 — 창을 옮기면 shiftWorld 가 같이 옮긴다)와 연 끝
+  const freeRoam = () => WORLD && !!MONITORS && owner.here && !cat.perch && !AWAY && !leaving && putId == null;
+  /** 그쪽 끝에 맞닿은 모니터([x, y, w, h, 바닥] — 이 창 기준): 가로 2 안·세로로 겹침, 여럿이면 가장 많이 겹치는 것(Rust beside 와 같다) */
+  function besideMon(side) {
+    const over = ([, my, , h]) => Math.min(H, my + h) - Math.max(0, my);
+    let best = null;
+    for (const m of MONITORS || []) {
+      if (over(m) <= 0 || Math.abs(side === "left" ? m[0] + m[2] : m[0] - W) >= 2) continue;
+      if (!best || over(m) > over(best)) best = m;
+    }
+    return best;
+  }
+  function crossOut(side, goal) {
+    crossGoal = goal; crossSide = side;
+    walkOut(side);
+  }
   function holdTarget(x, y) {
     const M = WORLD && monitorAt(x, y);
     if (!M) { // 모니터 목록을 모르거나 손이 어느 모니터에도 없다
@@ -674,6 +698,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     magicStep(dt);
     decorStep(dt); furnitureStep(dt); wandStep(dt);
     checkEdges(); // 방·거실은 leave(다른 장소로 가기)로만 열린다
+    if (crossGoal != null && (!crossingEdge() || !freeRoam() || c.act)) { // 가다 다른 일로 목표가 바뀌었다: 연 끝을 닫는다
+      const side = crossSide;
+      crossGoal = crossSide = null;
+      if (EDGES[side]) setEdges({ ...EDGES, [side]: false });
+    }
     if (WORLD && !AWAY) { // 마지막 안전장치: 어떤 탈것·어떤 길로든 모니터 밖(닫힌 끝 너머)에 3초 넘게 남으면 화면 안으로 — 열린 끝으로 건너는 중은 빼고
       const side = c.x < 0 ? "left" : c.x > W ? "right" : null;
       c.outT = side && !EDGES[side] && c.mode !== "grabbed" ? (c.outT || 0) + dt : 0;
@@ -7675,6 +7704,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     TOPS = []; WALLS = []; c.perch = null; c.hopDir = 0; floorY = BASE_Y; // 다른 모니터: 창 목록은 호스트가 새로 보낸다
     if (moved) {
       transformWorld((x) => x + dx, (y) => y + dy, 1);
+      if (crossGoal != null) crossGoal += dx;
       c.x += dx; c.y += dy;
       mouse.x += dx; mouse.y += dy;
       if (press) { press.x += dx; press.y += dy; }
@@ -7999,6 +8029,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (outside) returning = true;
     if (outside || (c.target != null && (c.target < lo || c.target > hi))) {
       if (GROUND.has(c.mode) || c.mode === "walk") walkTo(clamp(c.x, lo, hi));
+    }
+    if (crossGoal != null && !EDGES[crossSide]) { // 건넌 뒤(또는 못 건너) 끝이 닫혔다: 이 모니터 안의 목표면 마저 걷는다
+      const g = crossGoal;
+      crossGoal = crossSide = null;
+      if (g > lo && g < hi && (GROUND.has(c.mode) || c.mode === "walk")) walkTo(g);
     }
   }
   function walkOut(side) {
@@ -8474,13 +8509,37 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     else raf = requestAnimationFrame(frame);
   }
   /**
-   * 그리지 않고 시간만 흘린다(최대 0.5초) — 주인이 다른 데스크탑에 가 고양이 창이 안 보이는 동안 호스트가 타이머로 부른다(rAF 가 안 와
-   * 활동이 안 끝나고 알아채지도 못한다). 그리고 있거나(최근 0.25초 안에 그렸다) 멈췄으면(잠금 등) 아무것도 안 한다
+   * 그리지 않고 시간만 흘린다 — 안 보이는 동안(주인이 다른 데스크탑·가려짐) 호스트가 타이머로 부른다(rAF 가 안 와 활동이 안 끝나고
+   * 알아채지도 못한다). 그리고 있거나(최근 0.25초 안에 그렸다) 멈췄으면(잠금 등) 아무것도 안 한다. 마당은 sec 대신 벽시계로 지난 만큼
+   * (catchUp — 안 보이는 창의 타이머는 1초 넘게 늦춰진다), 거실(숨긴 장)은 sec 만큼(최대 0.5초)
    */
   function advance(sec) {
     if (paused || performance.now() - lastDraw < 250) return;
+    if (WORLD) { catchUp(); return; }
     const n = Math.min(Math.round(Math.max(0, sec) / DT), 60);
     for (let i = 0; i < n; i++) step(DT);
+  }
+  /* 마당: 안 그린 동안 흐른 시간(사용자 2026-12-16 — 다시 돌아와도 그대로 굳어 있던 느낌). 마지막으로 따라온 벽시계(simAt) 뒤 지난
+     만큼을 한 번에 — 타이머가 늦게 불려도, 가려져(document.hidden)·멈춰(잠금·영상) 못 그렸어도. 계산은 CATCH_SIM 초까지만(그 넘는
+     몫을 다 돌리면 돌아오는 순간 멈칫한다): 넘는 몫은 시계만 돌리고 하던 놀이는 끝난 셈으로 접은 뒤, 마지막 CATCH_SIM 초를 지금
+     흐름대로 돌린다 — 다음 상태(쉬기·걷기·자리 옮김)가 이미 진행 중인 모습으로 다시 보인다. 그리지 않으니 빨리 감기처럼 안 보인다 */
+  const CATCH_SIM = 3;  // 따라잡을 때 실제로 계산하는 시간(초)
+  const CATCH_GAP = 1;  // 그리다가 이보다 오래 끊겼으면(초) 따라잡는다 — 그 아래는 평소 프레임 상한(0.1초)대로
+  let simAt = Date.now();
+  function catchUp() {
+    const now = Date.now(), gap = (now - simAt) / 1000;
+    simAt = now;
+    if (!(gap > 0)) return;
+    if (gap > CATCH_SIM) skipAhead(gap - CATCH_SIM);
+    for (let i = Math.round(Math.min(gap, CATCH_SIM) / DT); i > 0; i--) step(DT);
+  }
+  /** 계산하지 않고 넘기는 시간: 시계(활동·자세의 경과)만 돌리고, 하던 놀이는 그동안 끝난 셈 — 감독이 다음 것을 고른다. 주인이
+   *  떠나 있었으면 그동안 한가했던 만큼 알아채기도 쌓인다(ownerStep) */
+  function skipAhead(sec) {
+    const c = cat;
+    time += sec; c.modeT += sec;
+    if (c.act && c.mode !== "grabbed") endAct();
+    if (!owner.here && !owner.seek && !ownerBusy()) owner.free += sec;
   }
   /** 기다리는 중이면 지금 상한으로 다시(잡기 시작·상한 바뀜 — 졸 때 15 로 기다리다 잡혀도 바로 60) */
   function kick() { if (timer) { clearTimeout(timer); timer = 0; } schedule(); }
@@ -8493,6 +8552,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     acc += Math.min(0.1, (now - last) / 1000); last = now;
     if (resizeHeld) acc = 0; // 크기가 바뀌는 중: 물리는 멈추고 그리기만(holdForResize)
     try {
+      if (WORLD) { if (!resizeHeld && Date.now() - simAt > CATCH_GAP * 1000) catchUp(); simAt = Date.now(); } // 안 그린 동안을 따라잡는다(catchUp)
       while (acc >= DT) { step(DT); acc -= DT; }
       draw();
     } catch (err) { // 엔진 예외: 멈추고 알린다(앱 전체를 깨뜨리지 않게)
