@@ -4655,17 +4655,69 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   const bubbles = []; // { x, y, vx, vy, r(지금 반지름), R(다 큰 반지름), lift(떠오르는 빠르기 — 무거운 방울은 가라앉는다), t, life, ph }
   const bubbleCap = () => (W < 520 * S ? 5 : 8); // 한 번에 떠 있는 수. 좁은 자리(폰·사이드바)는 가볍게
   const bubbleBox = (b) => [b.x - b.r, b.y - b.r, b.x + b.r, b.y + b.r];
+  /* 크고 화려하게(사용자 2026-12-16 — 너무 작고 잘 안 보였다. 시안 셋 가운데 둘째에 셋째의 반짝을 더해 확정): 큰 방울(15~21)·작은 방울(7~12)이
+     섞이고, 무지갯빛 막 두 겹이 서로 반대로 돌아 무늬가 흐른다. 테두리가 살짝 빛나고 큰 반사광 하나·작은 반사광 하나, 큰 반사광은 가끔 별처럼
+     반짝인다(BUBBLE_GLINT). 터지면 물방울과 반짝이. 움직임 줄이기면 막이 안 돌고 반짝임·반짝이·물방울이 없다 */
+  const BUBBLE_SMALL = [7, 12], BUBBLE_BIG = [15, 21], BUBBLE_BIG_P = 0.45; // 반지름(S) · 큰 방울 몫
+  const BUBBLE_GLINT = { every: 1.9, len: 0.75 }; // 한 방울의 반사광이 반짝이는 주기 · 길이(초)
   function blowBubble(x, y, dir) {
     if (bubbles.length >= bubbleCap()) return;
-    bubbles.push({ x, y, vx: dir * rand(24, 58) * S, vy: rand(-22, 18) * S, r: 0, R: rand(5.5, 10.5) * S, lift: rand(-9, 15) * S, t: 0, life: rand(5, 8), ph: rand(0, 6) });
+    const R = rand(...(Math.random() < BUBBLE_BIG_P ? BUBBLE_BIG : BUBBLE_SMALL));
+    // 불려 나가는 빠르기·위아래를 넓게: 크니까 얼굴 앞에 뭉치면 서로 가린다
+    bubbles.push({ x, y, vx: dir * rand(30, 130) * S, vy: rand(-50, 26) * S, r: 0, R: R * S, lift: rand(-9, 15) * S, t: 0, life: rand(5, 8), ph: rand(0, 6) });
   }
+  /** 반사광 반짝임 0~1(커졌다 스러진다). 방울마다 때가 어긋난다 */
+  const bubbleGlint = (b) => { const u = ((b.t + b.ph) % BUBBLE_GLINT.every) / BUBBLE_GLINT.len; return u < 1 && !reduced.matches ? Math.sin(u * Math.PI) : 0; };
+  /** 막이 돈 각: 천천히 돈다. 움직임 줄이기면 방울마다 제 각에 멈춰 있다 */
+  const bubbleSpin = (b) => b.ph + (reduced.matches ? 0 : b.t * 0.45);
   function popBubble(i) {
     const [b] = bubbles.splice(i, 1);
     if (reduced.matches) return;
-    for (let k = 0; k < 5; k++) { // 작은 물방울 몇 개
-      const a = (k / 5) * TAU + rand(0, 0.9), sp = rand(40, 80) * S;
+    const n = 5 + Math.round(b.r / (6 * S));
+    for (let k = 0; k < n; k++) { // 작은 물방울 몇 개(큰 방울은 조금 더)
+      const a = (k / n) * TAU + rand(0, 0.9), sp = rand(40, 80) * S;
       effects.push({ kind: "drop", x: b.x + Math.cos(a) * b.r * 0.7, y: b.y + Math.sin(a) * b.r * 0.7, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 20 * S, t: 0, life: rand(0.3, 0.45), r: rand(0.8, 1.3) });
     }
+    for (let k = 0; k < 6; k++) { // 반짝이 톡: 작은 별 여섯이 둘레에서 커졌다 스러진다. 어두운 바탕은 막 빛깔, 밝은 바탕은 옅은 빛이 안 보여 포인트 색으로 진하고 조금 크게
+      const a = rand(0, TAU), d = b.r * rand(0.45, 1.1);
+      effects.push({ kind: "twinkle", x: b.x + Math.cos(a) * d, y: b.y + Math.sin(a) * d, vx: Math.cos(a) * 16 * S, vy: Math.sin(a) * 16 * S - 8 * S, t: 0, life: rand(0.3, 0.5),
+        r: themeDark ? rand(2.4, 4.4) : rand(3.4, 5.8), col: themeDark ? ["#ff8fc6", "#ffd45e", "#7fcaff", ptc(0.3)][k % 4] : ptc(k % 2 ? 0 : -0.14) });
+    }
+  }
+  /* 막 무늬는 한 번 구워 돌려 쓴다(포인트 색·테마가 바뀔 때만 다시 — bubbleBakes): film = 어긋난 동심 띠 셋이 겹친 간섭 무늬(분홍·노랑·하늘·보라·
+     포인트 색), 가운데는 비치고 가장자리로 갈수록 짙다. shell = 테두리 빛 + 큰 반사광(왼쪽 위 휜 창 빛) + 작은 반사광(오른쪽 아래) — 빛 방향이라
+     안 돈다. 방울마다 매 프레임 drawImage 세 번(그라데이션을 새로 만들지 않는다 — 폰도 가볍게) */
+  let bubbleTexKey = "", bubbleTexV = null, bubbleBakes = 0;
+  function bubbleTex() {
+    const key = theme.accent + themeDark;
+    if (bubbleTexKey === key) return bubbleTexV;
+    const mk = (n) => { const cv = document.createElement("canvas"); cv.width = cv.height = n; return [cv, cv.getContext("2d")]; };
+    const ac = hex2rgb(theme.accent).map(Math.round).join(","), cols = ["255,130,195", "255,222,110", "110,200,255", "178,135,255", ac];
+    const N = 128, c = N / 2, r = c - 1, [film, g] = mk(N);
+    [[-0.28, -0.22, 1.3, 0], [0.32, 0.12, 1.15, 2], [-0.04, 0.36, 1.0, 4]].forEach(([ox, oy, rr, k0], li) => {
+      const gr = g.createRadialGradient(c + ox * r, c + oy * r, r * 0.04, c + ox * r, c + oy * r, r * rr);
+      for (let i = 0; i <= 6; i++) gr.addColorStop(i / 6, `rgba(${cols[(i + k0) % 5]},1)`); // 띠가 넓어야 빛깔이 따로 보인다
+      g.globalAlpha = [1, 0.42, 0.3][li]; g.fillStyle = gr; g.fillRect(0, 0, N, N);
+    });
+    g.globalAlpha = 1; g.globalCompositeOperation = "destination-in";
+    const m = g.createRadialGradient(c, c, 0, c, c, r), k = themeDark ? 1 : 1.25; // 밝은 바탕에선 조금 더 짙게
+    m.addColorStop(0, `rgba(0,0,0,${0.22 * k})`); m.addColorStop(0.5, `rgba(0,0,0,${0.275 * k})`); m.addColorStop(0.8, `rgba(0,0,0,${0.5 * k})`);
+    m.addColorStop(0.95, `rgba(0,0,0,${Math.min(1, 0.95 * k)})`); m.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = m; g.fillRect(0, 0, N, N);
+    const M = 176, cs = M / 2, rs = cs / 1.2, [shell, h] = mk(M);
+    const hg = h.createRadialGradient(cs, cs, rs * 0.84, cs, cs, rs * 1.2), hc = themeDark ? "255,255,255" : ac; // 테두리 빛: 테두리에 걸쳐 안팎으로 번진다. 밝은 바탕에선 흰빛이 안 보여 포인트 색으로
+    hg.addColorStop(0, `rgba(${hc},0)`); hg.addColorStop(0.44, `rgba(${hc},0.225)`); hg.addColorStop(1, `rgba(${hc},0)`);
+    h.fillStyle = hg; h.fillRect(0, 0, M, M);
+    const rg = h.createRadialGradient(cs, cs, rs * 0.8, cs, cs, rs);
+    rg.addColorStop(0, "rgba(255,255,255,0)"); rg.addColorStop(0.72, "rgba(255,255,255,0.45)"); rg.addColorStop(0.93, themeDark ? "rgba(255,255,255,0.7)" : "rgba(120,135,215,0.45)"); rg.addColorStop(1, "rgba(255,255,255,0)");
+    h.fillStyle = rg; h.beginPath(); h.arc(cs, cs, rs, 0, TAU); h.fill();
+    h.lineCap = "round";
+    h.strokeStyle = "rgba(255,255,255,0.8)"; h.lineWidth = rs * 0.1; h.beginPath(); h.arc(cs, cs, rs * 0.74, Math.PI * 1.08, Math.PI * 1.4); h.stroke();
+    h.fillStyle = "rgba(255,255,255,0.95)"; h.beginPath(); h.ellipse(cs - rs * 0.3, cs - rs * 0.52, rs * 0.2, rs * 0.1, -0.5, 0, TAU); h.fill();
+    h.strokeStyle = "rgba(255,255,255,0.42)"; h.lineWidth = rs * 0.06; h.beginPath(); h.arc(cs, cs, rs * 0.78, Math.PI * 0.16, Math.PI * 0.3); h.stroke();
+    h.fillStyle = "rgba(255,255,255,0.7)"; h.beginPath(); h.arc(cs + rs * 0.44, cs + rs * 0.46, rs * 0.07, 0, TAU); h.fill();
+    bubbleTexKey = key; bubbleBakes++;
+    return (bubbleTexV = { film, shell });
   }
   /** 그 자리의 방울(없으면 -1): 위에 그려진 것부터. 손가락으로도 누르기 쉽게 둘레 5 를 더 본다 */
   function hitBubble(x, y) {
@@ -4687,19 +4739,16 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       else if (b.t > 0.4 && edgeFade(...bubbleBox(b)) <= 0) bubbles.splice(i, 1); // 그림판 밖에 남았다(고양이가 떠났다): 이미 안 보인다
     }
   }
-  /** 방울: 가운데는 비치고 가장자리로 갈수록 옅은 무지갯빛인 막(선 없이) + 반사광 둘 */
+  /** 방울: 구운 막 두 겹(둘째는 뒤집어 반대로 돈다 — 무늬가 흐르는 것처럼) 위에 테두리 빛·반사광, 큰 반사광 자리에 가끔 별 */
   function drawBubble(b) {
     const a = edgeFade(...bubbleBox(b)) * Math.min(1, b.t / 0.12), r = b.r;
     if (a <= 0 || r < 0.5) return;
-    const wob = reduced.matches ? 0 : Math.sin(b.t * 5 + b.ph) * 0.05, d = themeDark ? 1 : 1.3; // 밝은 바탕에선 막을 조금 더 짙게
+    const calm = reduced.matches, wob = calm ? 0 : Math.sin(b.t * 5 + b.ph) * 0.05, T = bubbleTex(), q = bubbleGlint(b);
     ctx.save(); ctx.globalAlpha *= a; ctx.translate(b.x, b.y); ctx.scale(1 + wob, 1 - wob);
-    const g = ctx.createRadialGradient(0, 0, r * 0.4, 0, 0, r), ac = hex2rgb(theme.accent).map(Math.round).join(","); // 무지갯빛 사이에 포인트 색 한 띠
-    g.addColorStop(0, themeDark ? "rgba(255,255,255,0.04)" : "rgba(140,170,230,0.08)");
-    g.addColorStop(0.58, `rgba(150,205,255,${0.2 * d})`); g.addColorStop(0.72, `rgba(${ac},${0.34 * d})`); g.addColorStop(0.84, `rgba(255,170,215,${0.36 * d})`);
-    g.addColorStop(0.93, `rgba(140,225,200,${0.5 * d})`); g.addColorStop(1, `rgba(170,160,245,${0.16 * d})`);
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
-    ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.beginPath(); ctx.ellipse(-r * 0.38, -r * 0.42, r * 0.27, r * 0.13, -0.7, 0, TAU); ctx.fill(); // 반사광
-    ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.beginPath(); ctx.arc(r * 0.42, r * 0.44, r * 0.09, 0, TAU); ctx.fill();
+    ctx.save(); ctx.rotate(bubbleSpin(b)); ctx.drawImage(T.film, -r, -r, 2 * r, 2 * r); ctx.restore();
+    if (!calm) { ctx.save(); ctx.globalAlpha *= 0.55; ctx.rotate(-b.ph - b.t * 0.8); ctx.scale(-1, 1); ctx.drawImage(T.film, -r, -r, 2 * r, 2 * r); ctx.restore(); }
+    ctx.drawImage(T.shell, -r * 1.2, -r * 1.2, 2.4 * r, 2.4 * r);
+    if (q > 0) drawStar(-r * 0.3, -r * 0.52, r * 0.54 * q, "#ffffff");
     ctx.restore();
   }
   /** 막대 고리 자리: 쥔 앞발에서 앞·위로(막대가 발을 따라온다) */
@@ -4714,11 +4763,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     ctx.restore();
   }
   const bubbleWandOut = () => leftovers.push({ kind: "prop", layer: "front", anchor: () => cat.legs[NEAR_FRONT].footW, draw: drawBubbleWand, t: 0, life: 0.36 }); // 막대 쏙
-  /** 앉은 채 몸을 내밀어 앞발이 닿는 방울(어깨에서 58 안, 앞쪽) 가운데 가장 가까운 것 */
+  /** 앉은 채 몸을 내밀어 앞발이 닿는 방울(어깨에서 방울 겉까지 50 안, 앞쪽) 가운데 가장 가까운 것 — 큰 방울은 가운데가 멀어도 겉이 닿는다 */
   function reachBubble() {
     const c = cat, h = c.legs[NEAR_FRONT].hipW;
-    let best = null, bd = 58 * S;
-    for (const b of bubbles) { const d = Math.hypot(b.x - h[0], b.y - h[1]); if (b.t > 0.5 && (b.x - h[0]) * c.face > 4 * S && d < bd) { bd = d; best = b; } }
+    let best = null, bd = 50 * S;
+    for (const b of bubbles) { const d = Math.hypot(b.x - h[0], b.y - h[1]) - b.r * 0.8; if (b.t > 0.5 && (b.x - h[0]) * c.face > 4 * S && d < bd) { bd = d; best = b; } }
     return best;
   }
   defineActivity("bubbles", { // 막대가 뿅 → 고리에 후(방울 서넛) → 막대는 쏙, 닿는 방울을 앞발로 톡 → 다시 후
@@ -8669,7 +8718,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     get activities() { return [...ACTIVITIES.keys()]; },
     get leftovers() { return leftovers.length; },
     /** 떠 있는 비눗방울(시험이 본다) */
-    get bubbles() { return bubbles.map((b) => ({ x: b.x, y: b.y, r: b.r })); },
+    get bubbles() { return bubbles.map((b) => ({ x: b.x, y: b.y, r: b.r, R: b.R, glint: bubbleGlint(b), spin: bubbleSpin(b) })); },
     get frames() { return frames; },
     /** 지금 프레임 상한(0 = 화면 주사율) — 평소·졸 때·잡힐 때가 다르다. 시험이 본다 */
     get fps() { return fpsNow(); },
@@ -8678,6 +8727,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       /** 옷이 덮어 숨긴 털(몸통 외곽 점마다)과 다리마다의 소매·바짓가랑이 — 이번 그림 기준 */
       wearCover: () => { wearTex(); return { fur: wornFur && [...wornFur], legs: wornLegs && [...wornLegs] }; },
       bodyWorld, legSamples, tailSamples, L2W, H2W, furReach, pawFor, hipWorld, towerMoves,
+      /** 비눗방울 막 무늬를 구운 횟수(포인트 색·테마가 바뀔 때만 는다) */
+      get bubbleBakes() { return bubbleBakes; },
       /** 그림판 끝 검사: 그림판 [x0, x1, y0, y1] 과 보이는 것마다 { what, box: [x0, y0, x1, y1], alpha } — 효과·놓아 보낸 풍선·떠나는 나비·낙하산 갓·풍선 다발 */
       edges: () => {
         const items = effects.map((e) => ({ what: e.kind, box: effectBox(e), alpha: edgeFade(...effectBox(e)) }));

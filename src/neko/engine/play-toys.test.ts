@@ -6,6 +6,7 @@ import { createNeko, type NekoController } from "./neko-engine";
  * 새 놀이 둘(사용자 결정 2026-12-15). 그림은 안 본다(jsdom) — 상태와 자리만.
  * - 비눗방울: 막대로 불고, 닿는 방울은 앞발로 톡. 사용자가 방울을 누르면 그 순간 터진다(잡기와 안 섞인다). 떠 있는 수엔 상한이 있고,
  *   그림판 끝을 안 넘는다. 움직임 줄이기면 물방울 없이 사라진다
+ *   크고 화려하게(사용자 2026-12-16): 큰 방울·작은 방울이 섞이고, 막 무늬는 한 번 구워 돌려 쓰고, 큰 반사광이 가끔 별처럼 반짝인다
  * - 상자 뒤지기: 종이 석 장 다음엔 장난감이 튀어나와 바로 이어 논다(처음 종이 공, 다음 태엽 쥐). 활동은 그대로 dig. 다 놀면 장난감은 치워지고
  *   상자가 다시 나와 뒤지기를 잇는다. 놀 자리가 없는 좁은 데선 종이만
  */
@@ -15,8 +16,8 @@ type Act = { key: string; ph?: string; tap?: { u: number } | null; toy?: Toy | n
 type Engine = NekoController & {
   step(n: number): void; draw(): void; walkTo(x: number): void; readonly S: number; readonly W: number; readonly floorY: number; readonly leftovers: number;
   readonly cat: { x: number; y: number; mode: string; act: Act | null };
-  readonly bubbles: { x: number; y: number; r: number }[];
-  debug: { edges(): { pane: Box; items: { what: string; box: Box; alpha: number }[] } };
+  readonly bubbles: { x: number; y: number; r: number; R: number; glint: number; spin: number }[];
+  debug: { edges(): { pane: Box; items: { what: string; box: Box; alpha: number }[] }; readonly bubbleBakes: number };
 };
 const DT_MS = 1000 / 120;
 let now = 0, calm = false;
@@ -124,7 +125,55 @@ describe("비눗방울", { timeout: 120_000 }, () => {
     const b = n.bubbles[0], k = n.bubbles.length;
     point("pointerdown", b.x, b.y);
     expect(n.bubbles.length).toBe(k - 1);
-    expect(n.debug.edges().items.some((it) => it.what === "drop")).toBe(false);
+    expect(n.debug.edges().items.some((it) => it.what === "drop" || it.what === "twinkle")).toBe(false); // 물방울도 반짝이도 없다
+    // 막은 안 돌고(방울마다 제 각에 멈춤) 반사광도 안 반짝인다
+    const R = n.bubbles[0].R, me = () => n.bubbles.find((o) => o.R === R), spin = me()!.spin;
+    let lit = 0, seen = 0;
+    until(() => !me(), 3, () => { const o = me(); if (!o) return; seen++; if (o.glint > 0) lit++; expect(o.spin).toBe(spin); });
+    expect(seen).toBeGreaterThan(60); expect(lit).toBe(0);
+  });
+
+  test("큰 방울(15~21)·작은 방울(7~12)이 섞이고, 막 무늬는 한 번만 굽는다 — 포인트 색·테마가 바뀔 때만 다시", () => {
+    const { n, until } = stage(640);
+    n.act("bubbles");
+    const sizes = new Set<number>();
+    until(() => false, 60, () => { for (const b of n.bubbles) sizes.add(b.R / n.S); });
+    const all = [...sizes];
+    expect(all.length).toBeGreaterThan(20);
+    expect(Math.min(...all)).toBeGreaterThanOrEqual(7); expect(Math.max(...all)).toBeLessThanOrEqual(21);
+    expect(all.some((v) => v <= 12)).toBe(true); expect(all.some((v) => v >= 15)).toBe(true); expect(all.some((v) => v > 12 && v < 15)).toBe(false);
+    expect(n.debug.bubbleBakes).toBe(0); // 아직 안 그렸다
+    expect(until(() => n.bubbles.length >= 2, 10)).toBe(true);
+    for (let i = 0; i < 60; i++) { n.step(1); n.draw(); }
+    expect(n.debug.bubbleBakes).toBe(1); // 방울이 여럿이고 프레임이 흘러도 한 번
+    n.setTheme({ dark: true, accent: "#3f8fe0" });
+    expect(until(() => n.bubbles.length >= 1, 10)).toBe(true);
+    n.draw(); n.draw();
+    expect(n.debug.bubbleBakes).toBe(2);
+  });
+
+  test("큰 반사광은 방울마다 1.9초에 한 번, 0.75초쯤 반짝이고, 막은 천천히 돈다", () => {
+    const { n, until } = stage(640);
+    n.act("bubbles");
+    const seen = new Map<number, { was: number; rise: number[]; on: number; lens: number[]; spin0: number; t0: number; spin: number; t: number }>();
+    let t = 0;
+    until(() => false, 40, () => {
+      t += 1 / 120;
+      for (const b of n.bubbles) {
+        let o = seen.get(b.R);
+        if (!o) seen.set(b.R, (o = { was: b.glint, rise: [], on: 0, lens: [], spin0: b.spin, t0: t, spin: b.spin, t }));
+        if (b.glint > 0 && o.was === 0) { o.rise.push(t); o.on = 0; }
+        if (b.glint > 0) o.on++; else if (o.was > 0 && o.rise.length) o.lens.push(o.on / 120);
+        o.was = b.glint; o.spin = b.spin; o.t = t;
+      }
+    });
+    const gaps = [...seen.values()].flatMap((o) => o.rise.slice(1).map((v, i) => v - o.rise[i])), lens = [...seen.values()].flatMap((o) => o.lens);
+    expect(gaps.length).toBeGreaterThan(5); expect(lens.length).toBeGreaterThan(5);
+    for (const g of gaps) expect(g).toBeCloseTo(1.9, 1);
+    for (const l of lens) { expect(l).toBeGreaterThan(0.7); expect(l).toBeLessThan(0.8); }
+    const turned = [...seen.values()].filter((o) => o.t - o.t0 > 1).map((o) => (o.spin - o.spin0) / (o.t - o.t0));
+    expect(turned.length).toBeGreaterThan(3);
+    for (const w of turned) expect(w).toBeCloseTo(0.45, 2);
   });
 
   test("마당: 방울은 그림판 끝을 안 넘는다 — 노는 동안에도, 끝내고 고양이가 걸어가 그림판이 옮겨져도(끝 전에 옅어진다)", () => {
