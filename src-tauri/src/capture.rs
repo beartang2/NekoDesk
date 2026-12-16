@@ -470,6 +470,7 @@ pub(crate) mod macos {
         ) -> *const c_void;
         fn CGContextDrawImage(ctx: *const c_void, rect: CGRectC, image: *const c_void);
         fn CGContextRelease(ctx: *const c_void);
+        fn CGPreflightScreenCaptureAccess() -> bool;
     }
 
     const BELOW_WINDOW: u32 = 1 << 2;
@@ -480,6 +481,24 @@ pub(crate) mod macos {
     /// 화면 녹화 권한이 없으면 바탕화면만 보이거나 None. 어느 thread 에서나.
     pub unsafe fn lum(rect: Rect, below: Option<u32>) -> Option<super::Lum> {
         use base64::{engine::general_purpose, Engine as _};
+        let (h, data) = gray(rect, below, super::LUM_W)?;
+        Some(super::Lum { w: super::LUM_W, h, data: general_purpose::STANDARD.encode(&data) })
+    }
+
+    /// 창 `below` 아래 그 영역의 평균 밝기 0~1. 화면 그림은 여기서 버린다(숫자 하나만 나간다).
+    /// 권한은 부르는 쪽이 `may_record` 로 먼저 본다 — 없는데 찍으면 macOS 가 권한을 묻는다. 어느 thread 에서나.
+    pub unsafe fn brightness_below(rect: Rect, below: u32) -> Option<f64> {
+        let (_, data) = gray(rect, Some(below), 16)?;
+        Some(data.iter().map(|&b| f64::from(b)).sum::<f64>() / (255.0 * data.len() as f64))
+    }
+
+    /// 화면 녹화 권한이 있나. 묻지 않는다(CGRequestScreenCaptureAccess 는 안 쓴다).
+    pub unsafe fn may_record() -> bool {
+        CGPreflightScreenCaptureAccess()
+    }
+
+    /// 그 영역을 `w` 칸 너비 흑백으로 줄인 것(높이, 칸마다 0~255).
+    unsafe fn gray(rect: Rect, below: Option<u32>, w: usize) -> Option<(usize, Vec<u8>)> {
         let bounds = CGRectC { x: rect.x, y: rect.y, w: rect.w, h: rect.h };
         let (option, window) = match below {
             Some(n) => (BELOW_WINDOW, n),
@@ -490,7 +509,6 @@ pub(crate) mod macos {
             return None;
         }
         let (iw, ih) = (CGImageGetWidth(image), CGImageGetHeight(image));
-        let w = super::LUM_W;
         let h = ((w as f64) * ih as f64 / iw.max(1) as f64).round().max(1.0) as usize;
         let mut data = vec![0u8; w * h];
         let gray = CGColorSpaceCreateDeviceGray();
@@ -502,7 +520,7 @@ pub(crate) mod macos {
         }
         CGColorSpaceRelease(gray);
         CGImageRelease(image);
-        (!ctx.is_null()).then(|| super::Lum { w, h, data: general_purpose::STANDARD.encode(&data) })
+        (!ctx.is_null()).then_some((h, data))
     }
 
     /// 커서 자리, 전체 화면 기준(주 모니터 왼쪽 위가 0,0). main thread 전용.

@@ -21,6 +21,7 @@
 //! 있는 모니터) 왼쪽 위 기준이다.
 
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
@@ -618,6 +619,38 @@ pub fn gift_drag(app: &AppHandle, id: String, png: String) -> Result<(), AppErro
         let _ = app.emit("neko-gift-drag", false);
     });
     Ok(())
+}
+
+/// `at`(화면 창 좌표 x·y·w·h) 뒤를 읽을 전역 자리 — 모니터 밖은 자른다. 읽지 않으면 None: 화면 녹화 권한이 없거나(`allowed`,
+/// 묻지 않는다), 마당이 안 보이거나(숨김·네코 캡처·전체화면 영상), 주인이 다른 데스크탑이거나, 잠자거나, 창을 옮기는 중
+fn backdrop_rect(st: &State, allowed: bool, at: [f64; 4]) -> Option<[f64; 4]> {
+    if !allowed || !visible(st) || !st.owner_here || st.asleep || st.hidden_at.is_some() {
+        return None;
+    }
+    let [mx, my, mw, mh] = pick(&st.screens, st.at)?.rect;
+    let (x0, y0) = ((mx + at[0]).max(mx), (my + at[1]).max(my));
+    let (x1, y1) = ((mx + at[0] + at[2]).min(mx + mw), (my + at[1] + at[3]).min(my + mh));
+    (x1 - x0 >= 1.0 && y1 - y0 >= 1.0).then_some([x0, y0, x1 - x0, y1 - y0])
+}
+
+/// 마당: 네코 뒤(마당 창 아래) 화면의 평균 밝기 0~1. 못 읽으면 None. 그림은 저장·전송·로그하지 않는다.
+/// 로그는 권한 없음·읽음·못 읽음만, 바뀔 때 한 번(개발 앱은 권한이 따로라 실제로 읽는지 로그로 가린다)
+pub fn backdrop(app: &AppHandle, at: [f64; 4]) -> Option<f64> {
+    static SAID: AtomicU8 = AtomicU8::new(0);
+    let say = |n: u8, what: &str| {
+        if SAID.swap(n, Ordering::Relaxed) != n {
+            log::info!(target: "neko", "마당 뒤 밝기: {what}");
+        }
+    };
+    let allowed = unsafe { crate::capture::macos::may_record() };
+    if !allowed {
+        say(1, "화면 녹화 권한 없음 — 안 읽는다");
+    }
+    let [x, y, w, h] = backdrop_rect(&*STATE.lock().ok()?, allowed, at)?;
+    let below = cat_window_id(app)?;
+    let v = unsafe { crate::capture::macos::brightness_below(crate::capture::Rect { x, y, w, h }, below) };
+    say(if v.is_some() { 2 } else { 3 }, if v.is_some() { "읽는다(값은 안 남긴다)" } else { "권한은 있는데 못 읽었다" });
+    v
 }
 
 /// 화면 창: 고양이 자리(창 좌표, 크게 움직였을 때만)와 올라탄 창 번호(엔진 perch 의 창). 엔진이 떨어뜨려 창에서 내려왔으면
@@ -2122,6 +2155,39 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn backdrop_is_read_only_with_permission_while_the_yard_shows() {
+        let shown = || {
+            let mut st = State::NEW;
+            st.on = true;
+            st.screens = vec![screen([0.0, 0.0, 1710.0, 1112.0], 1112.0), screen([1710.0, 0.0, 1920.0, 1080.0], 1112.0)];
+            st
+        };
+        let at = [100.0, 900.0, 152.0, 152.0];
+        assert_eq!(backdrop_rect(&shown(), true, at), Some(at));
+        assert_eq!(backdrop_rect(&shown(), false, at), None, "권한이 없으면 읽지 않는다");
+        let off: [fn(&mut State); 7] = [
+            |st| st.on = false,
+            |st| st.user_hidden = true,
+            |st| st.capture = true,
+            |st| st.video = true,
+            |st| st.owner_here = false,
+            |st| st.asleep = true,
+            |st| st.hidden_at = Some(Instant::now()),
+        ];
+        for (i, f) in off.iter().enumerate() {
+            let mut st = shown();
+            f(&mut st);
+            assert_eq!(backdrop_rect(&st, true, at), None, "{i}");
+        }
+        // 모니터 밖은 자르고, 다 밖이면 안 읽는다. 옆 모니터에선 그 모니터 원점
+        assert_eq!(backdrop_rect(&shown(), true, [-100.0, 1050.0, 152.0, 152.0]), Some([0.0, 1050.0, 52.0, 62.0]));
+        assert_eq!(backdrop_rect(&shown(), true, [-200.0, 0.0, 152.0, 152.0]), None);
+        let mut st = shown();
+        st.at = Some(st.screens[1].rect);
+        assert_eq!(backdrop_rect(&st, true, at), Some([1810.0, st.screens[1].rect[1] + 900.0, 152.0, 152.0]));
+    }
 
     #[test]
     fn clicks_only_on_a_fresh_hover_unless_grabbing() {

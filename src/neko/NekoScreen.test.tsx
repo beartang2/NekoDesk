@@ -286,6 +286,42 @@ test("주인이 먼저 돌아오면(이미 같은 데스크탑) 찾으러 가다
   expect(Math.abs(y.eng.cat.x - 600)).toBeLessThan(5);
 });
 
+test("네코 뒤 밝기: 둘레를 읽어 엔진에 넘기고, 못 읽으면 null, 마당이 안 보이면 안 읽는다", async () => {
+  const y = new Yard(A);
+  const base = h.invoke.getMockImplementation()!;
+  let read: () => Promise<number | null> = async () => 0.7;
+  h.invoke.mockImplementation(async (cmd: string, a?: unknown) =>
+    cmd === "neko_screen_backdrop" ? read() : cmd === "neko_screen_follow" ? "away" : base(cmd, a as never));
+  const set = vi.fn();
+  Object.assign(y.eng, { setBackdrop: set });
+  const reads = () => h.invoke.mock.calls.filter(([c]) => c === "neko_screen_backdrop");
+  await y.run(1600);
+  expect(set.mock.calls).toEqual([[0.7]]);
+  const [x, , w, hh] = (reads()[0][1] as { at: number[] }).at, head = y.eng.head;
+  expect([w, hh]).toEqual([4 * head.r, 4 * head.r]); // 네코만 한 작은 칸
+  expect(Math.abs(x + w / 2 - head.x)).toBeLessThan(head.r);
+  read = async () => null; // 권한 없음·못 읽음
+  await y.run(1500);
+  expect(set).toHaveBeenLastCalledWith(null);
+  read = async () => { throw new Error("x"); };
+  set.mockClear();
+  await y.run(1500);
+  expect(set.mock.calls).toEqual([[null]]);
+
+  const quiet = async () => { const n = reads().length; await y.run(4000); return reads().length - n; };
+  const active = (on: boolean) => act(() => h.handlers.get("neko-screen-active")!({ payload: on }));
+  active(false); // 잠금·숨김
+  expect(await quiet()).toBe(0);
+  active(true);
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  expect(await quiet()).toBe(0);
+  hidden.mockReturnValue(false);
+  y.space(false); // 주인이 다른 데스크탑
+  expect(await quiet()).toBe(0);
+  y.space(true);
+  expect(await quiet()).toBeGreaterThan(0);
+});
+
 test("파일을 끌지 않으면 활동 중엔 안 간다", async () => {
   const y = new Yard(A);
   y.eng.act("typing");

@@ -123,6 +123,13 @@ pub fn neko_screen_follow(app: tauri::AppHandle) -> Result<&'static str, AppErro
     crate::neko_screen::follow_owner(&app)
 }
 
+/// 마당 창: 네코 둘레(창 좌표 x·y·w·h) 뒤 화면의 평균 밝기 0~1. 못 읽으면(권한 없음·안 보임) null. 그림은 나가지 않는다.
+#[cfg(target_os = "macos")]
+#[tauri::command(async)]
+pub fn neko_screen_backdrop(app: tauri::AppHandle, at: [f64; 4]) -> Option<f64> {
+    crate::neko_screen::backdrop(&app, at)
+}
+
 /// 마당 창(고양이 창·선물 창): 첫 화면을 그렸다, 또는 옮긴 모니터에서 다시 그렸다 — 숨겼던(투명도 0) 창을 보인다.
 #[cfg(target_os = "macos")]
 #[tauri::command(async)]
