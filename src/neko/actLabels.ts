@@ -14,7 +14,7 @@ export const PLACE_KEYS = ["room", "living", "yard"] as const;
 export const GIFT_HOWS = ["sniff", "bat", "roll", "sit_on", "bite", "bring"] as const;
 
 /** 날기(엔진 fly — 저절로만 한다, neko.act 에는 없다): 탈것 이름(fly-rig RIDES 키) */
-export const RIDE_LABEL: Record<string, string> = { chute: "낙하산", wings: "날개", jet: "제트팩", balloons: "풍선", magic: "마법", bubble: "비눗방울", star: "별" };
+export const RIDE_LABEL: Record<string, string> = { chute: "낙하산", wings: "날개", jet: "제트팩", balloons: "풍선", magic: "마법", swing: "털실 줄 타기", boots: "로켓 부츠", bubble: "비눗방울", star: "별", plane: "종이비행기" };
 /** 날기 상황: 언제 저절로 나는지(when — neko.self)·기억에 남는 한 일(did — 최근 한 일) */
 export const FLY_WHY: Record<"down" | "up" | "back", { when: string; did: string }> = {
   down: { when: "높은 데서 떨어질 때", did: "높은 데서 떨어지다 펴고 내려옴" },
