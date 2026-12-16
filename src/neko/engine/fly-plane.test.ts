@@ -179,7 +179,7 @@ describe("착지 동작(엔진)", { timeout: 60_000 }, () => {
     expect(y.n.leftovers).toBe(0);
   });
 
-  test("데굴데굴은 몸을 한 바퀴 넘게 돌리고 다 구르면 바로 선다. 잡으면 착지 동작은 바로 끝난다", () => {
+  test("데굴데굴은 몸을 딱 한 바퀴 돌리고 다 구르면 바로 선다. 잡으면 착지 동작은 바로 끝난다", () => {
     const y = yard();
     let rolled = 0;
     for (let k = 0; k < 3 && !rolled; k++) {
@@ -191,7 +191,7 @@ describe("착지 동작(엔진)", { timeout: 60_000 }, () => {
         if (rolled && !y.c.landFx) break;
       }
     }
-    expect(rolled).toBeGreaterThanOrEqual(Math.PI * 2 - 1e-6);
+    expect(rolled).toBeCloseTo(Math.PI * 2, 6);
     expect(y.c.landFx ?? null).toBeNull();
     // 엉덩방아 중에 잡으면 바로 끝
     expect(y.n.devFly("wings", "down", "bump")).toBe(true);
