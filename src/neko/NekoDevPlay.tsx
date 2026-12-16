@@ -1,0 +1,118 @@
+import { useState, type ReactNode } from "react";
+import * as rig from "./engine/fly-rig";
+import { ACT_LABEL, RIDE_LABEL } from "./actLabels";
+import { SOLO_KEYS, soloBlock } from "./director/needs";
+import { ONE_SHOT } from "./director/toolActivity";
+import { useNekoApp } from "./director/stores";
+import { CHOSEN_MS, CHOSEN_ONE_SHOT_MS } from "./nekoAct";
+import { useNekoController } from "./nekoHost";
+import { useNekoStore } from "./nekoStore";
+import { FAKE_WEATHER, useDevTools, type FakeWeather } from "./devTools";
+import { nekoWeather, weatherNowSnapshot } from "./weatherNow";
+import { IS_PHONE } from "../lib/platform";
+import type { NekoActivity } from "./engine/neko-engine";
+
+/**
+ * 개발자 칸(NekoDevSection)의 애니메이션 바로 보기(사용자 결정 2026-12-16): 혼자 놀기 놀이·날기(탈것 × 상황, 착지)·날씨와 소리 흉내.
+ * 목록은 손으로 적지 않는다 — 놀이는 MIX 의 혼자 놀기(SOLO_KEYS), 탈것은 fly-rig RIDES, 착지는 fly-rig LANDS(아직 없으면 그 줄을 안 그린다).
+ * 대상은 지금 네코가 있는 곳의 엔진(방·거실은 엔진, 마당은 화면 창 엔진의 대리 — neko-cmd).
+ */
+
+const WHY_LABEL: Record<string, string> = { down: "내려오기", up: "오르기", back: "돌아오기" };
+const WEATHER_LABEL: Record<FakeWeather, string> = { snow: "눈", rain: "비", leaves: "낙엽", storm: "천둥" };
+const LAND_LABEL: Record<string, string> = { soft: "사뿐히", roll: "데굴데굴", tada: "짠", bump: "엉덩방아", hero: "히어로" };
+const WHYS = ["down", "up", "back"] as const;
+
+const row = { display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" } as const;
+
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <details>
+      <summary className="settings-section__desc" style={{ cursor: "pointer" }}>{title}</summary>
+      <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 4 }}>{children}</div>
+    </details>
+  );
+}
+
+export function NekoDevPlay() {
+  const ctrl = useNekoController();
+  const yard = useNekoStore((s) => s.stage.placement === "screen");
+  const fake = useDevTools((s) => s.fakeWeather);
+  const [land, setLand] = useState("");
+  if (!import.meta.env.DEV) return null;
+
+  const c = ctrl as unknown as { decorCount?: number; towerOk?: boolean; furniture?: { kind: string; uses?: string[] }[] } | null;
+  const furn = c?.furniture ?? [];
+  const weather = fake ? FAKE_WEATHER[fake] : nekoWeather(weatherNowSnapshot());
+  const play = (k: NekoActivity) => useNekoApp.getState().choose(k, ONE_SHOT.has(k) ? CHOSEN_ONE_SHOT_MS : CHOSEN_MS);
+  const rides = rig.RIDES as Record<string, Partial<Record<string, boolean>> & { yard?: boolean }>;
+  const lands = (rig as unknown as { LANDS?: readonly string[] }).LANDS;
+
+  return (
+    <>
+      <Group title="놀이">
+        <div style={row}>
+          {SOLO_KEYS.map((k) => {
+            const why = soloBlock(k, {
+              hasGifts: !!c?.decorCount, towerOk: c?.towerOk === true, furniture: furn.map((f) => f.kind), lampWant: true,
+              furnitureUses: furn.flatMap((f) => f.uses ?? []), weather,
+            });
+            return (
+              <button key={k} type="button" className="settings-btn" disabled={!ctrl || !!why} title={why ?? k} onClick={() => play(k)}>
+                {ACT_LABEL[k] ?? k}
+              </button>
+            );
+          })}
+        </div>
+      </Group>
+
+      {!IS_PHONE && (
+        <Group title="날기">
+          {lands && (
+            <div style={row}>
+              <span>착지</span>
+              {["", ...lands].map((l) => (
+                <button key={l} type="button" className="settings-btn" aria-pressed={land === l} onClick={() => setLand(l)}>
+                  {l ? LAND_LABEL[l] ?? l : "고르는 대로"}
+                </button>
+              ))}
+            </div>
+          )}
+          {Object.keys(rides).map((r) => (
+            <div key={r} style={row}>
+              <span>{RIDE_LABEL[r] ?? r}</span>
+              {WHYS.filter((w) => rides[r][w]).map((w) => (
+                <button
+                  key={w}
+                  type="button"
+                  className="settings-btn"
+                  disabled={!ctrl || (rides[r].yard && !yard) || (w === "up" && c?.towerOk !== true)}
+                  onClick={() => ctrl?.devFly(r, w, land || null)}
+                >
+                  {WHY_LABEL[w]}
+                </button>
+              ))}
+            </div>
+          ))}
+        </Group>
+      )}
+
+      <Group title="흉내">
+        <div style={row}>
+          <span>날씨</span>
+          {(Object.keys(FAKE_WEATHER) as FakeWeather[]).map((w) => (
+            <button key={w} type="button" className="settings-btn" aria-pressed={fake === w} onClick={() => useDevTools.setState({ fakeWeather: w })}>
+              {WEATHER_LABEL[w]}
+            </button>
+          ))}
+          <button type="button" className="settings-btn" aria-pressed={!fake} onClick={() => useDevTools.setState({ fakeWeather: null })}>실제</button>
+        </div>
+        <div style={row}>
+          <span>음악</span>
+          <button type="button" className="settings-btn" disabled={!ctrl} onClick={() => ctrl?.setMusicOut("speaker")}>스피커</button>
+          <button type="button" className="settings-btn" disabled={!ctrl} onClick={() => ctrl?.setMusicOut("earbuds")}>이어폰</button>
+        </div>
+      </Group>
+    </>
+  );
+}

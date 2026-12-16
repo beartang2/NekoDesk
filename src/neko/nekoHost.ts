@@ -14,6 +14,7 @@ import { startWearHost } from "./wearHost";
 import { useNekoApp } from "./director/stores";
 import { IS_PHONE } from "../lib/platform";
 import { watchRoomHidden } from "./roomHidden";
+import { FAKE_WEATHER, useDevTools } from "./devTools";
 
 /**
  * 엔진의 프레임 상한. 폰은 늘 20 — 평소도, 졸거나 누워 있을 때도(폰 발열 측정 2026-12-10: 가만히 둔 채팅 화면이 5분 안에 뜨거워졌다.
@@ -111,12 +112,14 @@ export function ensureNeko(): NekoController {
  * 폰도 이 엔진 하나다. 날씨가 바뀌거나 마당 엔진이 새로 서면(onRemoteNeko) 다시 넘긴다
  */
 function pushWeather() {
-  const w = nekoWeather(weatherNowSnapshot());
+  const fake = useDevTools.getState().fakeWeather; // 개발자 칸의 날씨 흉내(개발 빌드만 — 끄면 실제 날씨)
+  const w = fake ? FAKE_WEATHER[fake] : nekoWeather(weatherNowSnapshot());
   ctrl?.setWeather(w);
   getRemoteNeko()?.setWeather(w);
 }
 onWeatherNow(pushWeather);
 onRemoteNeko(pushWeather);
+useDevTools.subscribe((s, p) => { if (s.fakeWeather !== p.fakeWeather) pushWeather(); });
 
 /** 음악이 나오는 곳(사용자 2026-12-16 — 이어폰이면 헤드폰, 스피커면 몸 흔들기, neko/ambient): 방·거실 엔진과 마당 대리에 같이 */
 function pushMusicOut() {

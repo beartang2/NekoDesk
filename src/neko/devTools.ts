@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type { SchedulerLogEntry } from "./director/scheduler";
 import type { NekoLayer } from "./director/types";
-import type { NekoFeeling } from "./engine/neko-engine";
+import type { NekoFeeling, NekoWeather } from "./engine/neko-engine";
 
 /**
  * 개발 빌드 '개발자' 설정 칸(NekoDevSection)이 부르는 것들. 콘솔(DevTools)로 다루던 훅(nekoWalk·__nekoDirector·
@@ -17,6 +17,17 @@ interface DevTools {
   perchDebug: boolean;
   /** 기분 강제(neko/feeling). null 이면 게이지로 계산한 기분(기본) */
   forceFeeling: NekoFeeling | null;
+  /** 날씨 흉내(NekoDevPlay — 날씨 놀이 보기). null 이면 실제 날씨(기본). 엔진에 넘기는 날씨만 바꾼다(nekoHost pushWeather) */
+  fakeWeather: FakeWeather | null;
 }
 
-export const useDevTools = create<DevTools>(() => ({ walk: null, director: null, perchDebug: false, forceFeeling: null }));
+/** 날씨 흉내 → 엔진에 넘길 날씨(눈·비·낙엽·천둥) */
+export const FAKE_WEATHER = {
+  snow: { kind: "snow", leaves: false },
+  rain: { kind: "rain", leaves: false },
+  leaves: { kind: "clear", leaves: true },
+  storm: { kind: "storm", leaves: false },
+} satisfies Record<string, NekoWeather>;
+export type FakeWeather = keyof typeof FAKE_WEATHER;
+
+export const useDevTools = create<DevTools>(() => ({ walk: null, director: null, perchDebug: false, forceFeeling: null, fakeWeather: null }));

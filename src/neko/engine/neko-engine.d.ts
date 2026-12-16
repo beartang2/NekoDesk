@@ -338,6 +338,11 @@ export interface NekoController {
   /** 개발 빌드 표시용: 창마다 창 탐험으로 갈 수 있나, 못 가면 까닭(지금 고양이 자리 기준) */
   towerWhy(): { win: number; why: string; ok: boolean }[];
   /**
+   * 개발자 칸(개발 빌드만): 이 탈것(fly-rig RIDES 키)·이 상황으로 지금 난다. up 은 오를 창 윗변이 있어야(마당). land = 내려앉을 때 쓸 착지
+   * (fly-rig LANDS — 착지를 고를 때 한 번). 못 하면 false
+   */
+  devFly(ride: string, why: "down" | "up" | "back", land?: string | null): boolean;
+  /**
    * 타이핑 쉼: 다른 앱에서 타이핑을 잠깐 멈췄을 때. 발은 키 위에 멈추고 글자가 안 늘며 화면을 보고 가끔 천천히 깜빡인다.
    * 타이핑일 때만 듣고(다른 활동은 무시) 활동이 바뀌면 저절로 꺼진다
    */

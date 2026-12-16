@@ -62,7 +62,8 @@ describe("날씨가 마당·방·폰에 같이 넘어간다", () => {
     vi.doUnmock("./weatherNow"); vi.doUnmock("./remoteNeko");
     // 방·거실 엔진(폰도 이것 하나): 만들 때 lite(폰 입자 줄이기)와 함께, 같은 pushWeather 가 ctrl 에도 넘긴다
     const host = readFileSync("src/neko/nekoHost.ts", "utf8");
-    expect(host).toMatch(/function pushWeather\(\) \{\s+const w = nekoWeather\(weatherNowSnapshot\(\)\);\s+ctrl\?\.setWeather\(w\);\s+getRemoteNeko\(\)\?\.setWeather\(w\);/);
+    // 개발자 칸의 날씨 흉내(개발 빌드만, 기본 null)가 있으면 그것을 — 아니면 실제 날씨를
+    expect(host).toMatch(/function pushWeather\(\) \{\s+const fake = useDevTools\.getState\(\)\.fakeWeather;[^\n]*\n\s+const w = fake \? FAKE_WEATHER\[fake\] : nekoWeather\(weatherNowSnapshot\(\)\);\s+ctrl\?\.setWeather\(w\);\s+getRemoteNeko\(\)\?\.setWeather\(w\);/);
     expect(host).toContain("lite: IS_PHONE");
   });
 

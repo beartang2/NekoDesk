@@ -7076,12 +7076,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     },
   };
 
-  /** 날기 시작(why: down|up|back, goal: { x, top }) — 탈것을 고르고 편다 */
-  function flyStart(why, goal = null) {
+  /** 날기 시작(why: down|up|back, goal: { x, top }) — 탈것을 고르고 편다(ride: 개발자 칸이 정한 탈것) */
+  function flyStart(why, goal = null, ride = null) {
     const c = cat;
     c.flyArm = null;
     if (!FLY) return false;
-    const key = pickRide(why, lastRide, Math.random, RIDES);
+    const key = ride || pickRide(why, lastRide, Math.random, RIDES);
     if (!key || !RIDE_SPECS[key]) return false;
     lastRide = key;
     c.fly = { key, why, t: 0, phase: "open", goal, ax: 0, rig: {} };
@@ -7090,6 +7090,21 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (!reduced.matches) { const p = packAt(); burst(p[0], p[1], 6, accentNow()); } // 뿅
     if (c.mode !== "fall") setMode("fall"); else refreshLabel();
     return true;
+  }
+  /**
+   * 개발자 칸(NekoDevSection — 개발 빌드만): 이 탈것·이 상황으로 지금 난다. down 은 그림판 위로 올려 떨어뜨리고, back 은 옆 위로 옮겨
+   * 지금 자리로 날아 돌아오고, up 은 가장 높은 창 윗변으로 오른다(마당만). land = 내려앉을 때 쓸 착지(devLand — 착지를 고를 때 한 번). 못 하면 false
+   */
+  function devFly(ride, why, land = null) {
+    const c = cat, [, , top] = paneBox(), up = why === "up" ? TOPS.filter((t) => !(c.perch && t.id === c.perch.id) && t.x1 - t.x0 >= TOWER_MIN_TOP * S).sort((a, b) => a.y - b.y)[0] : null;
+    if (!FLY || AWAY || c.fly || !RIDE_SPECS[ride] || (why === "up" && !up)) return false;
+    if (c.act) endAct();
+    const home = { x: c.x, top: c.perch ? c.perch.id : null, fy: floorY };
+    if (why !== "up") { c.perch = null; floorY = BASE_Y; c.y = top + (FLY_ROOM + 10) * S; c.vy = 0; }
+    if (why === "back") { c.x = clamp(c.x + (c.x < W / 2 ? 1 : -1) * 260 * S, EDGE * S, W - EDGE * S); c.home = home; }
+    if (why === "up") c.vy = -220 * S;
+    c.vx = 0; c.devLand = land;
+    return flyStart(why, why === "back" ? home : up ? { x: (up.x0 + up.x1) / 2, top: up.id } : null, ride);
   }
   /** 내려앉거나 잡혔다: 접는다(쏙). 접는 동안(FLY_CLOSE)도 리그는 움직이고 그려진다 */
   function flyClose() {
@@ -8763,6 +8778,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     /** 날아 잡혔던 모니터로 돌아가며 연 끝("left"|"right") — 이 끝을 넘은 "edge" 는 커서와 상관없이 그쪽 모니터로 건너야 한다(호스트가 neko_screen_cross fly). 아니면 null */
     get flyCross() { const F = cat.fly; return F && F.phase !== "close" && F.edgeSide && EDGES[F.edgeSide] ? F.edgeSide : null; },
     towerWhy,
+    devFly,
     /** 타이핑 쉼(다른 앱에서 타이핑을 잠깐 멈춤). 타이핑일 때만 듣고, 활동이 바뀌면 저절로 꺼진다 */
     setRoomWindow,
     setWeather, lightning,
