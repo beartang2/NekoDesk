@@ -87,14 +87,14 @@ describe("최근 행동 기록", () => {
   it("폰 neko.self: 날기는 맥에서만 저절로 — 폰에서는 안 난다", async () => {
     const { selfStateText } = await fresh(true);
     const line = (await selfStateText(min(1))).split("\n").find((l) => l.startsWith("저절로 하는 것:"));
-    expect(line).toBe("저절로 하는 것: 날기 — 맥에서는 높은 데서 떨어질 때, 세게 던져졌을 때, 마당에서 못 닿는 높은 창 위로 갈 때 탈것(낙하산·날개·제트팩·풍선·마법) 하나를 펴고 난다. 폰에서는 안 난다. neko.act 로는 못 한다");
+    expect(line).toBe("저절로 하는 것: 날기 — 맥에서는 높은 데서 떨어질 때, 세게 던져졌을 때, 마당에서 못 닿는 높은 창 위로 갈 때 탈것(낙하산·날개·제트팩·풍선·마법·비눗방울·별) 하나를 펴고 난다. 폰에서는 안 난다. neko.act 로는 못 한다");
   });
 
   it("neko.self: 저절로 하는 것(날기)은 사실만 한 줄 — 언제·탈것. neko.act 의 할 수 있는 행동엔 없다", async () => {
     const { selfStateText } = await fresh();
     const text = await selfStateText(min(1));
     const line = text.split("\n").find((l) => l.startsWith("저절로 하는 것:"));
-    expect(line).toBe("저절로 하는 것: 날기 — 높은 데서 떨어질 때, 세게 던져졌을 때, 마당에서 못 닿는 높은 창 위로 갈 때 탈것(낙하산·날개·제트팩·풍선·마법) 하나를 펴고 난다. neko.act 로는 못 한다");
+    expect(line).toBe("저절로 하는 것: 날기 — 높은 데서 떨어질 때, 세게 던져졌을 때, 마당에서 못 닿는 높은 창 위로 갈 때 탈것(낙하산·날개·제트팩·풍선·마법·비눗방울·별) 하나를 펴고 난다. neko.act 로는 못 한다");
     const { actOptions, actOptionsText } = await import("./nekoAct");
     expect(actOptions().map((o) => o.key as string)).not.toContain("fly");
     expect(actOptionsText()).not.toMatch(/날기|낙하산|제트팩/);

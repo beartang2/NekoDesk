@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createNeko, type NekoController } from "./neko-engine";
+import { ridesFor } from "./fly-rig.js";
 
 /**
  * 세게 던지면 잡혔던 자리로 날아 돌아온다 — 잡고 다른 모니터로 건너왔어도(사용자 2026-12-15). 집은 세계를 옮길 때 같이 옮겨지니(flyWorld) 이 모니터 밖을
@@ -125,9 +126,9 @@ describe("던지면 다른 모니터에서도 잡혔던 자리로 날아 돌아�
     expect(["idle", "land", "sit", "loaf", "walk"]).toContain(r.n.cat.mode);
   });
 
-  test("건너기를 거절당하면(탈것 넷 모두) 몇 초 안에 이 모니터 화면 안에 내려앉고, 끝을 열어 둔 채 다시 넘지 않는다", () => {
-    const rides = new Set<string>();
-    for (let k = 1; k <= 24 && rides.size < 4; k++) {
+  test("건너기를 거절당하면(돌아올 때 타는 것 모두) 몇 초 안에 이 모니터 화면 안에 내려앉고, 끝을 열어 둔 채 다시 넘지 않는다", () => {
+    const rides = new Set<string>(), all = ridesFor("back").sort();
+    for (let k = 1; k <= 48 && rides.size < all.length; k++) {
       seed = k * 977;
       const r = throwBack(B, 600, false, A, [1500, 500], -40, [A, B], true);
       if (!r.rode || rides.has(r.rode)) continue;
@@ -139,7 +140,7 @@ describe("던지면 다른 모니터에서도 잡혔던 자리로 날아 돌아�
       expect(r.landedAt, r.rode).toBeGreaterThan(0);
       expect(r.outside, r.rode).toBeLessThan(120 * 9); // 모니터 밖에 오래 남지 않는다
     }
-    expect([...rides].sort()).toEqual(["balloons", "jet", "magic", "wings"]);
+    expect([...rides].sort()).toEqual(all);
   });
 
   test("집 쪽에 옆으로 맞닿은 모니터가 없으면(아래 모니터) 이 모니터 안에 내려앉는다", () => {

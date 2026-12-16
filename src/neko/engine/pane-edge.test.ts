@@ -141,7 +141,7 @@ describe("그림판 끝에서 잘리지 않기", { timeout: 120_000 }, () => {
 
   test("마당: 모니터 위 끝 가까이 들어 놓아도 낙하산 갓·풍선 다발·줄·깃털이 모니터 위로 안 나간다", () => {
     const y = stage(true), rides = new Set<string>();
-    for (let k = 0; k < 8; k++) {
+    for (let k = 0; k < 8 || (k < 40 && !(rides.has("balloons") && rides.has("chute"))); k++) { // 탈것이 늘어도 낙하산·풍선이 다 나올 때까지
       y.lift(y.n.cat.x + (k % 2 ? 80 : -80), 110); // 머리가 모니터 위 끝에서 110 — 몸은 들어오고, 머리 위 탈것은 모자라다
       for (const r of y.settle()) rides.add(r);
       y.run(120 * 3);

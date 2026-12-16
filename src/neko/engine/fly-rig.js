@@ -19,6 +19,8 @@ export const RIDES = {
   jet: { up: true, back: true },
   balloons: { down: true, up: true, back: true },
   magic: { down: true, up: true, back: true }, // 마법 부유: 고깔모자·별 지팡이로 별빛에 감싸여 뜬다(엔진의 마법 소품을 쓴다)
+  bubble: { down: true, back: true }, // 비눗방울 타기: 큰 방울 안에 쏙 들어가 둥실(사용자 2026-12-16). 누르면 터져 낙하산으로 갈아탄다
+  star: { up: true, back: true }, // 별 타기: 지팡이를 휘둘러 끝 별을 키우고 그 위에 앉아 빠르게(사용자 2026-12-16 — 마법 소품을 쓴다)
 };
 
 /** 그 상황(why)에 쓰는 탈것들 */
