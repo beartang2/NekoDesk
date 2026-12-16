@@ -7447,8 +7447,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         if (r.gone) return;
         b.t += dt;
         if ((r.scan = (r.scan ?? 0) - dt) <= 0) { r.scan = 0.08; r.fit = catCircle(); }
-        const [cx, cy, need] = r.fit, R = need + 7 * S, k = r.R ? 1 - Math.exp(-dt * 4) : 1; // 크기는 늘 땐 바로, 줄 땐 천천히(꼬리 흔들림에 콩닥대지 않게)
-        r.R = Math.max(R, lerp(r.R || R, R, 1 - Math.exp(-dt * 1.2))); r.ox = lerp(r.ox, cx, k); r.oy = lerp(r.oy, cy, k);
+        const [cx, cy, need] = r.fit, k = r.R ? 1 - Math.exp(-dt * 4) : 1;
+        r.ox = lerp(r.ox, cx, k); r.oy = lerp(r.oy, cy, k); // 가운데는 천천히 따라간다(꼬리 흔들림에 콩닥대지 않게)
+        const R = need + 7 * S + Math.hypot(r.ox - cx, r.oy - cy); // 가운데가 뒤따르는 만큼(몸을 돌릴 때)은 더 크게 — 그려지는 원이 늘 고양이를 담는다
+        r.R = Math.max(R, lerp(r.R || R, R, 1 - Math.exp(-dt * 1.2))); // 늘 땐 바로, 줄 땐 천천히
         b.x = c.x + r.ox; b.y = c.y + r.oy; b.r = r.R * r.o;
         if (F.phase === "go" && b.y + b.r >= floorY && (F.why === "down" || F.settle || !F.goal || (F.to && Math.abs(F.to[0] - c.x) < 60 * S))) flyClose(); // 방울이 바닥에 닿았다: 톡(갈 곳 가까이서도 — 커진 방울이 고양이보다 먼저 닿는다)
       },

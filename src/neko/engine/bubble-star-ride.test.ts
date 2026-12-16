@@ -8,7 +8,7 @@ import { FLY_OPEN_H, RIDES } from "./fly-rig.js";
  * 비눗방울 타기: 큰 방울 안에 들어가 둥실 내려오고, 방울이 바닥에 닿으면 톡 터진다. 누르면 '퐁' 터지고 낙하산으로 갈아탄다(낮으면 그냥 내려앉는다).
  * 별 타기: 마법 소품을 꺼내 지팡이를 휘두르면 끝 별이 커지고, 그 위에 앉아 빠르게 난다. 다 오면 별이 조각으로 깨지고 툭 떨어져 내려앉는다(엉덩방아·데굴데굴)
  */
-type Rig = { o: number; gone?: boolean; b: { x: number; y: number; r: number }; g: number; rad: number; x: number; y: number; sat?: boolean; pts: unknown[] };
+type Rig = { o: number; ox: number; oy: number; R: number; fit: number[]; gone?: boolean; b: { x: number; y: number; r: number }; g: number; rad: number; x: number; y: number; sat?: boolean; pts: unknown[] };
 type Fly = { key: string; why: string; phase: string; t: number; startle?: number; rig: Rig };
 type Pt = { x: number; y: number };
 type Cat = { x: number; y: number; vx: number; vy: number; mode: string; head: Pt; tail: Pt[]; legs: { footW: number[] }[]; fly: Fly | null; perch: { id: string } | null; lastLand?: string };
@@ -123,18 +123,20 @@ describe("비눗방울 타기", { timeout: 60_000 }, () => {
       const y = yard(), c = y.c, S = y.n.S;
       y.n.setAppearance(look);
       if (way === "down") y.lift(c.x, 220); else y.fling();
-      let steps = 0, worst = 0, inside = true;
+      let steps = 0, worst = 0, whole = 0, inside = true;
       for (let i = 0; i < 120 * 20 && c.fly?.phase !== "close"; i++) {
         y.n.step(1); now += DT_MS;
         const f = c.fly;
         if (!f || f.phase !== "go") continue;
         const b = f.rig.b, out = (x: number, y_: number, pad: number) => Math.hypot(x - b.x, y_ - b.y) + pad - b.r;
         steps++;
+        whole = Math.max(whole, Math.hypot(f.rig.ox - f.rig.fit[0], f.rig.oy - f.rig.fit[1]) + f.rig.fit[2] - f.rig.R); // 귀·털·꼬리 굵기까지 든 점 전부(catCircle)
         worst = Math.max(worst, out(c.head.x, c.head.y, 20 * S), ...c.tail.map((p) => out(p.x, p.y, 0)), ...c.legs.map((L) => out(L.footW[0], L.footW[1], 0)));
         if (!y.inPane("ride:bubble")) inside = false;
       }
       expect(steps).toBeGreaterThan(120);
       expect(worst, `${look.build}:${way}`).toBeLessThanOrEqual(0);
+      expect(whole, `${look.build}:${way}`).toBeLessThanOrEqual(0);
       expect(inside).toBe(true);
     }
   }));

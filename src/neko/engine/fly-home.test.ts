@@ -106,7 +106,7 @@ describe("던지면 다른 모니터에서도 잡혔던 자리로 날아 돌아�
     expect(r.rode).toBeTruthy();
     expect(r.crosses).toBeGreaterThanOrEqual(1);
     expect(r.cur).toBe(A);
-    expect(Math.abs(r.endGlobal - r.startGlobal)).toBeLessThan(60);
+    expect(Math.abs(r.touchGlobal - r.startGlobal)).toBeLessThan(60);
     expect(r.n.cat.fly).toBeNull();
     // 처음부터 집(아래쪽 바닥) 쪽으로 대각선: 던진 높이 그대로 가로로 건너지 않고 이미 내려가며 건넌다(옛 코드: 던진 높이로 건넜다)
     expect(r.crossY! - r.releaseY).toBeGreaterThan(100);
