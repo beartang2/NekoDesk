@@ -8571,6 +8571,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     get perch() { return cat.perch ? cat.perch.id : null; },
     get dropped() { return dropped; },
     get towerOk() { return towerOk(); },
+    /** 날아 잡혔던 모니터로 돌아가며 연 끝("left"|"right") — 이 끝을 넘은 "edge" 는 커서와 상관없이 그쪽 모니터로 건너야 한다(호스트가 neko_screen_cross fly). 아니면 null */
+    get flyCross() { const F = cat.fly; return F && F.phase !== "close" && F.edgeSide && EDGES[F.edgeSide] ? F.edgeSide : null; },
     towerWhy,
     /** 타이핑 쉼(다른 앱에서 타이핑을 잠깐 멈춤). 타이핑일 때만 듣고, 활동이 바뀌면 저절로 꺼진다 */
     setRoomWindow,

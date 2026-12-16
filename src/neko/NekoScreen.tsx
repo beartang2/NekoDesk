@@ -386,7 +386,7 @@ export function NekoScreen() {
         .catch(() => ctrl.seekFailed());
     });
     const offEdge = ctrl.on("edge", (side) => {
-      void invoke<boolean>("neko_screen_cross", { side })
+      void invoke<boolean>("neko_screen_cross", { side, fly: ctrl.flyCross === side }) // 날아 돌아가는 중이면 커서와 상관없이 그쪽 모니터로
         .then((moved) => { if (!moved) { outAt = 0; ctrl.setEdges(CLOSED); } })
         .catch(() => ctrl.setEdges(CLOSED));
     });

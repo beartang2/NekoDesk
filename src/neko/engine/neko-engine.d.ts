@@ -330,6 +330,8 @@ export interface NekoController {
   readonly dropped: { n: number; why: string };
   /** 지금 창 탐험(tower)을 할 만한가: 화면 모드에서 바로 갈 수 있는 옆면·윗변이 있거나 이미 창 위. 감독이 고르기 전에 본다 */
   readonly towerOk: boolean;
+  /** 날아 잡혔던 모니터로 돌아가며 연 모니터 끝. 그 끝을 넘은 edge 는 커서와 상관없이 그쪽 모니터로 건넌다(호스트) */
+  readonly flyCross: "left" | "right" | null;
   /** 개발 빌드 표시용: 창마다 창 탐험으로 갈 수 있나, 못 가면 까닭(지금 고양이 자리 기준) */
   towerWhy(): { win: number; why: string; ok: boolean }[];
   /**

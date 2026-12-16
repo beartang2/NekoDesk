@@ -60,7 +60,8 @@ function throwBack(home: Monitor, hx: number, top: boolean, there: Monitor, t: n
   let crosses = 0, pendingTops = -1, edges = 0;
   n.on("edge", (side: unknown) => {
     edges++;
-    if (refuse) { n.setEdges({ left: false, right: false }); return; } // 호스트가 거절(창을 안 옮긴다)
+    // Rust neko_screen_cross 흉내: 걸어 건너기는 커서 모니터로만 — 날아 돌아가는 건 엔진이 연 끝(flyCross)일 때만 커서와 상관없이 옮긴다
+    if (refuse || n.flyCross !== side) { n.setEdges({ left: false, right: false }); return; } // 호스트가 거절(창을 안 옮긴다)
     const gx = cur.rect[0] + (side === "left" ? -10 : cur.rect[2] + 10), gy = cur.rect[1] + n.cat.y;
     const to = monitors.find((m) => m !== cur && gx >= m.rect[0] && gx < m.rect[0] + m.rect[2] && gy >= m.rect[1] - 400 && gy < m.rect[1] + m.rect[3] + 400);
     if (!to) { n.setEdges({ left: false, right: false }); return; }

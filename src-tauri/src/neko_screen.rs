@@ -1630,17 +1630,40 @@ fn note_cross(st: &mut State, f: impl FnOnce(&mut Crossed, u128)) {
 
 /// 화면 창: 고양이가 `side` 쪽 끝을 넘어갔다. 커서가 아직 그쪽 모니터에 있으면 창을 옮기고 true.
 /// 그새 커서가 돌아왔으면 false — 화면 창이 벽을 닫아 고양이를 걸어 들인다.
-pub fn cross(app: &AppHandle, side: Side) -> Result<bool, AppError> {
+pub fn cross(app: &AppHandle, side: Side, fly: bool) -> Result<bool, AppError> {
     let Some(win) = app.get_webview_window(LABEL) else { return Ok(false) };
-    let (from, to) = {
+    let (to, shift) = {
         let st = STATE.lock()?;
-        match (pick(&st.screens, st.at), st.away) {
-            (Some(from), Some((to, _))) if side_of(from.rect, to.rect) == side => (from, to),
-            _ => return Ok(false),
+        let Some(from) = pick(&st.screens, st.at) else { return Ok(false) };
+        if fly {
+            // 날아 돌아가는 중(세게 던져져 잡혔던 모니터로 — 사용자 2026-12-16: 원래 모니터로 못 넘어가 부딪혀 내려앉았다): 커서와 상관없이
+            // 그쪽에 맞닿은 모니터로. 공중이라 바닥 맞추기 없이 끌어 건너기처럼 전역 자리 그대로 옮긴다
+            let Some(to) = beside(&st.screens, from, side) else { return Ok(false) };
+            (to, drag_shift(from.rect, to.rect))
+        } else {
+            match st.away {
+                Some((to, _)) if side_of(from.rect, to.rect) == side => (to, walk_shift(side, from.layout, to.layout)),
+                _ => return Ok(false),
+            }
         }
     };
-    move_to(app, &win, to, walk_shift(side, from.layout, to.layout), None);
+    move_to(app, &win, to, shift, None);
     Ok(true)
+}
+
+/// from 의 그쪽 끝에 맞닿은(가로로 2pt 안, 세로로 겹치는) 모니터. 여럿이면 겹치는 높이가 가장 긴 것
+fn beside(screens: &[Screen], from: Screen, side: Side) -> Option<Screen> {
+    let [fx, fy, fw, fh] = from.rect;
+    let overlap = |s: &Screen| (fy + fh).min(s.rect[1] + s.rect[3]) - fy.max(s.rect[1]);
+    screens
+        .iter()
+        .filter(|s| s.rect != from.rect && overlap(s) > 0.0)
+        .filter(|s| match side {
+            Side::Right => (s.rect[0] - (fx + fw)).abs() < 2.0,
+            Side::Left => (s.rect[0] + s.rect[2] - fx).abs() < 2.0,
+        })
+        .max_by(|a, b| overlap(a).total_cmp(&overlap(b)))
+        .copied()
 }
 
 /// 마당 창(고양이 창·선물 창)이 첫 화면을 그렸다, 또는 고양이 창이 세계를 옮기고 새 자리에 그렸다 — 보인다.
@@ -2296,6 +2319,20 @@ mod tests {
         assert!(!cursor_near([100.0, 100.0], Some([600.0, 600.0]), gift.into_iter()));
         assert!(cursor_near([1100.0, 900.0], Some([100.0, 100.0]), gift.into_iter())); // 선물 120pt 안
         assert!(cursor_near([0.0, 0.0], None, std::iter::empty())); // 고양이 자리를 모르면 근처로
+    }
+
+    #[test]
+    fn flying_back_crosses_to_the_touching_monitor() {
+        let a = screen([0.0, 0.0, 1440.0, 900.0], 900.0);
+        let b = screen([1440.0, 0.0, 1920.0, 1080.0], 900.0); // 오른쪽에 맞닿음(높이 다름)
+        let c = screen([-1280.0, 0.0, 1280.0, 800.0], 900.0); // 왼쪽에 맞닿음
+        let d = screen([200.0, -1080.0, 1920.0, 1080.0], 900.0); // 위(옆으로는 안 맞닿음)
+        let all = [a, b, c, d];
+        assert_eq!(beside(&all, a, Side::Right).map(|s| s.rect), Some(b.rect));
+        assert_eq!(beside(&all, a, Side::Left).map(|s| s.rect), Some(c.rect));
+        assert_eq!(beside(&[a, d], a, Side::Right), None); // 위 모니터로는 옆으로 못 넘는다
+        assert_eq!(beside(&[a, b], b, Side::Right), None); // 오른쪽 끝 모니터의 바깥 벽
+        assert_eq!(beside(&[a, b], b, Side::Left).map(|s| s.rect), Some(a.rect));
     }
 
     #[test]

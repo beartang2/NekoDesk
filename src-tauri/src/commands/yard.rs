@@ -108,11 +108,12 @@ pub fn neko_screen_layout() -> Option<crate::neko_screen::Layout> {
     crate::neko_screen::layout()
 }
 
-/// 화면 창: 고양이가 그쪽 끝을 넘어갔다 — 커서가 있는 모니터로 창을 옮긴다. 안 옮겼으면 false.
+/// 화면 창: 고양이가 그쪽 끝을 넘어갔다 — 커서가 있는 모니터로 창을 옮긴다. fly 면(날아 잡혔던 모니터로 돌아가는 중) 커서와 상관없이
+/// 그쪽에 맞닿은 모니터로. 안 옮겼으면 false.
 #[cfg(target_os = "macos")]
 #[tauri::command(async)]
-pub fn neko_screen_cross(app: tauri::AppHandle, side: crate::neko_screen::Side) -> Result<bool, AppError> {
-    crate::neko_screen::cross(&app, side)
+pub fn neko_screen_cross(app: tauri::AppHandle, side: crate::neko_screen::Side, fly: Option<bool>) -> Result<bool, AppError> {
+    crate::neko_screen::cross(&app, side, fly.unwrap_or(false))
 }
 
 /// 화면 창: 고양이가 주인이 다른 데스크탑으로 간 걸 알아채 찾으러 간다 — 고양이 창을 지금 데스크탑으로(숨긴 채). 반환: "moved"·"here"(그새 돌아옴)·"away"(못 옮김).
