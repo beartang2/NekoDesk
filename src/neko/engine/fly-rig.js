@@ -19,18 +19,20 @@ export const RIDES = {
   jet: { up: true, back: true },
   balloons: { down: true, up: true, back: true },
   magic: { down: true, up: true, back: true }, // 마법 부유: 고깔모자·별 지팡이로 별빛에 감싸여 뜬다(엔진의 마법 소품을 쓴다)
+  swing: { up: true, back: true }, // 털실 줄 타기: 창 윗변 모서리에 털실을 걸고 흔들어 건너간다(마당 — 걸 길이 있을 때만, 엔진 can)
+  boots: { up: true, back: true }, // 로켓 부츠·망토: 뒷발 부츠로 뿜고 망토를 날리며 앞발을 쭉 뻗고 곧게 난다
   bubble: { down: true, back: true }, // 비눗방울 타기: 큰 방울 안에 쏙 들어가 둥실(사용자 2026-12-16). 누르면 터져 낙하산으로 갈아탄다
   star: { up: true, back: true }, // 별 타기: 지팡이를 휘둘러 끝 별을 키우고 그 위에 앉아 빠르게(사용자 2026-12-16 — 마법 소품을 쓴다)
 };
 
-/** 그 상황(why)에 쓰는 탈것들 */
-export function ridesFor(why, rides = RIDES) {
-  return Object.keys(rides).filter((k) => rides[k] && rides[k][why]);
+/** 그 상황(why)에 쓰는 탈것들. ok(키)가 false 인 것(그 자리에선 못 쓰는 것 — 걸 창이 없는 줄 타기)은 뺀다(무게가 아니라 조건) */
+export function ridesFor(why, rides = RIDES, ok = null) {
+  return Object.keys(rides).filter((k) => rides[k] && rides[k][why] && (!ok || ok(k)));
 }
 
 /** 그 상황에 맞는 것 중 하나. 바로 앞에 쓴 것(last)은 다른 게 있으면 고르지 않는다 */
-export function pickRide(why, last, rnd = Math.random, rides = RIDES) {
-  const all = ridesFor(why, rides), pool = all.length > 1 ? all.filter((k) => k !== last) : all;
+export function pickRide(why, last, rnd = Math.random, rides = RIDES, ok = null) {
+  const all = ridesFor(why, rides, ok), pool = all.length > 1 ? all.filter((k) => k !== last) : all;
   if (!pool.length) return null;
   return pool[Math.min(pool.length - 1, Math.floor(rnd() * pool.length))];
 }
@@ -103,6 +105,46 @@ export function stepSwing(sw, ax, dt, { len, k = 9, d = 2.2, lim = 1.1 }) {
   sw.w += (-k * Math.sin(sw.th) - d * sw.w - (ax / len) * Math.cos(sw.th)) * dt;
   sw.th += sw.w * dt;
   if (Math.abs(sw.th) > lim) { sw.th = Math.sign(sw.th) * lim; sw.w *= -0.3; } // 끝에 닿으면 살짝 되튄다
+}
+
+/* ---------- 털실 줄 타기: 창 윗변 모서리에 걸고 흔들다 놓고 다음 모서리에 건다 ---------- */
+/** 걸기 길이(S): 모서리에 걸면 몸은 그 밑 hang 쯤에 매달려 흔든다 — 거기서 가로 reach·위로 40..rise 안의 모서리에 다음 줄을 걸고,
+ *  마지막 매달린 자리에서 갈 곳이 가로 finish·위로 climb 안이면 휙 던져 닿는다 */
+export const HOOK = { hang: 90, reach: 240, rise: 250, finish: 260, climb: 200 };
+/**
+ * from([x, y] 몸 가운데)에서 goal([x, y])까지 걸 모서리(corners: [{ x, y }])를 잇는 길: 가장 적게 거는 것(BFS), 같으면 마지막 매달린 자리가
+ * goal 에 가로로 가까운 것. 하나는 꼭 건다(줄 타기니까). 길이 없으면 null
+ */
+export function hookPath(from, goal, corners, S = 1) {
+  const H = HOOK, hangOf = (a) => [a.x, a.y + H.hang * S];
+  const can = (p, a) => Math.abs(a.x - p[0]) <= H.reach * S && p[1] - a.y >= 40 * S && p[1] - a.y <= H.rise * S;
+  const done = (p) => Math.abs(goal[0] - p[0]) <= H.finish * S && p[1] - goal[1] <= H.climb * S;
+  const seen = new Set(), off = (p) => Math.abs(hangOf(p[p.length - 1])[0] - goal[0]);
+  let paths = corners.filter((a) => can(from, a)).map((a) => (seen.add(a), [a]));
+  for (let n = 0; paths.length && n < 8; n++) {
+    const end = paths.filter((p) => done(hangOf(p[p.length - 1])));
+    if (end.length) return end.reduce((b, p) => (off(p) < off(b) ? p : b));
+    const next = [];
+    for (const p of paths) for (const a of corners) if (!seen.has(a) && can(hangOf(p[p.length - 1]), a)) { seen.add(a); next.push([...p, a]); }
+    paths = next;
+  }
+  return null;
+}
+/**
+ * 줄에 매달린 몸 한 스텝(베를레): 지난 자리(px, py)에서 속도를 읽어(drag 만큼 줄이고) 중력 g, 줄과 직각으로 push(+ 면 매달린 밑에서 오른쪽)로
+ * 흔들고, (ax, ay)에서 len 보다 멀면 줄 끝으로 당긴다(늘어나지 않는 줄). 새 자리 [x, y]
+ */
+export function stepHang(x, y, px, py, ax, ay, len, dt, g, push = 0, drag = 0.4) {
+  const dx = x - ax, dy = y - ay, d = Math.hypot(dx, dy) || 1, k = 1 - drag * dt;
+  let nx = x + (x - px) * k + (dy / d) * push * dt * dt, ny = y + (y - py) * k + (g - (dx / d) * push) * dt * dt;
+  const ex = nx - ax, ey = ny - ay, e = Math.hypot(ex, ey) || 1;
+  if (e > len) { nx = ax + (ex / e) * len; ny = ay + (ey / e) * len; }
+  return [nx, ny];
+}
+/** (x0, y0)에서 (x1, y1)로 던지는 포물선(화면 y 는 아래가 +, 중력 g): 꼭대기는 높은 쪽보다 h 위. [vx, vy, 걸리는 시간] */
+export function lob(x0, y0, x1, y1, g, h) {
+  const top = Math.min(y0, y1) - h, vy = -Math.sqrt(2 * g * (y0 - top)), T = -vy / g + Math.sqrt((2 * (y1 - top)) / g);
+  return [(x1 - x0) / T, vy, T];
 }
 
 /* ---------- 천(낙하산 갓) ---------- */

@@ -77,8 +77,8 @@ function untilDown(y: ReturnType<typeof yard>, max = 120 * 20) {
 describe("탈것 고르기·리그(순수)", () => {
   test("상황마다 맞는 것 중에서, 바로 앞에 쓴 것은 다시 안 고른다", () => {
     expect(ridesFor("down").sort()).toEqual(["balloons", "bubble", "chute", "magic", "wings"]);
-    expect(ridesFor("up").sort()).toEqual(["balloons", "jet", "magic", "star", "wings"]);
-    expect(ridesFor("back").sort()).toEqual(["balloons", "bubble", "jet", "magic", "star", "wings"]);
+    expect(ridesFor("up").sort()).toEqual(["balloons", "boots", "jet", "magic", "star", "swing", "wings"]);
+    expect(ridesFor("back").sort()).toEqual(["balloons", "boots", "bubble", "jet", "magic", "star", "swing", "wings"]);
     for (const why of ["down", "up", "back"] as const) {
       let last: string | null = null;
       const used = new Set<string>();

@@ -1,11 +1,11 @@
 /** 유르미가 난다 — 탈것 고르기·리그 물리(fly-rig.js) */
 export type FlyWhy = "down" | "up" | "back";
-export type RideKey = "chute" | "wings" | "jet" | "balloons" | "magic" | "bubble" | "star";
+export type RideKey = "chute" | "wings" | "jet" | "balloons" | "magic" | "swing" | "boots" | "bubble" | "star";
 export const FLY_OPEN_H: number;
 export const THROW_BACK_V: number;
 export const RIDES: Record<RideKey, Partial<Record<FlyWhy, boolean>>>;
-export function ridesFor(why: FlyWhy, rides?: Record<string, Partial<Record<FlyWhy, boolean>>>): string[];
-export function pickRide(why: FlyWhy, last: string | null, rnd?: () => number, rides?: Record<string, Partial<Record<FlyWhy, boolean>>>): string | null;
+export function ridesFor(why: FlyWhy, rides?: Record<string, Partial<Record<FlyWhy, boolean>>>, ok?: ((key: string) => boolean) | null): string[];
+export function pickRide(why: FlyWhy, last: string | null, rnd?: () => number, rides?: Record<string, Partial<Record<FlyWhy, boolean>>>, ok?: ((key: string) => boolean) | null): string | null;
 export function shouldOpen(o: { armed: boolean; vy: number; remain: number; S: number }): boolean;
 export function steer(x: number, y: number, vx: number, vy: number, gx: number, gy: number, dt: number, o: { vmax: number; amax: number; k?: number }): [number, number];
 export type RopePoint = { x: number; y: number; px: number; py: number };
@@ -13,6 +13,14 @@ export function makeRope(n: number, x: number, y: number, seg: number, dx?: numb
 export function stepRope(r: RopePoint[], a: [number, number], b: [number, number] | null, dt: number, o: { seg: number; grav?: number; lift?: number; drag?: number; iters?: number; wind?: number }): void;
 export function pushApart(balls: { x: number; y: number; r: number }[], k?: number): void;
 export function stepSwing(sw: { th: number; w: number }, ax: number, dt: number, o: { len: number; k?: number; d?: number; lim?: number }): void;
+/** 털실 줄 타기: 걸기 길이(S) */
+export const HOOK: { hang: number; reach: number; rise: number; finish: number; climb: number };
+/** 걸 모서리를 잇는 가장 적게 거는 길(없으면 null) */
+export function hookPath<T extends { x: number; y: number }>(from: [number, number], goal: [number, number], corners: T[], S?: number): T[] | null;
+/** 줄에 매달린 몸 한 스텝(베를레): 새 자리 [x, y] */
+export function stepHang(x: number, y: number, px: number, py: number, ax: number, ay: number, len: number, dt: number, g: number, push?: number, drag?: number): [number, number];
+/** 포물선 첫 속도와 걸리는 시간 [vx, vy, T] */
+export function lob(x0: number, y0: number, x1: number, y1: number, g: number, h: number): [number, number, number];
 export function canopyRest(n: number, cx: number, cy: number, th: number, R: number, open: number, t: number, ripple: number): [number, number][];
 export function stepCanopy(pts: { x: number; y: number; vx: number; vy: number }[], rest: [number, number][], dt: number, o: { k?: number; d?: number; mix?: number; maxDev?: number }): void;
 export type Wing = { ph: number; a: [number, number, number]; v: [number, number, number] };

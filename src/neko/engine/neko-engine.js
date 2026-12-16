@@ -22,7 +22,7 @@ import { roomWindows, WINDOW_PAD } from "./room-window.js";
 import { WEAR_SLOTS, GARMENT_SLOTS, WEAR_TAIL_AT, neckLift, wearBox, wearFrame, wearTexBox } from "./wear-frame.js";
 import { composeGarment, cutOf } from "./wear-cut.js";
 import { COATS, EYES, INK, WHITE, coatOf, hex2rgb, mixc } from "./coat-colors.js";
-import { THROW_BACK_V, RIDES, pickRide, shouldOpen, steer, makeRope, stepRope, pushApart, stepSwing, canopyRest, stepCanopy, stepWing, makeWing, WING_WIDTH, wingFeathers } from "./fly-rig.js";
+import { THROW_BACK_V, RIDES, pickRide, shouldOpen, steer, makeRope, stepRope, pushApart, stepSwing, hookPath, stepHang, lob, HOOK, canopyRest, stepCanopy, stepWing, makeWing, WING_WIDTH, wingFeathers } from "./fly-rig.js";
 import * as WP from "./weather-play.js";
 
 export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 strict
@@ -4111,18 +4111,18 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /* 털실 공(사용자 2026-12-15 — 평면 스티커 같았다): 바닥 그림자 위에, 위가 밝고 아래가 짙은 둥근 공. 실 다발이 세 방향으로 감긴 결은 구르는
      만큼 같이 돌고(b.rot), 결 위에도 명암을 한 번 더 얹어 둥글게 보인다. 풀린 실은 공 아래쪽 표면에서 나와 바닥으로 내려앉아 구불구불 이어진다
      (닿는 거리는 그대로 — 공 가운데에서 40). 색은 포인트 색 계열(ptc) */
-  function drawYarn(b) {
-    const x = b.x, y = floorY - b.r, r = b.r, s = S, t = b.trail;
-    ctx.fillStyle = theme.shadow; ctx.beginPath(); ctx.ellipse(x, floorY + 0.6 * s, r * 0.95, 2.2 * s, 0, 0, TAU); ctx.fill();
+  /** 털실 공 몸통(그림자·풀린 실 없이): 가운데 (x, y), 감긴 결이 rot 만큼 돈다. 털실 놀이 공·줄 타기 손에 쥔 뭉치가 같이 쓴다 */
+  function paintYarnBall(x, y, r, rot, col) {
+    if (r < 0.3 * S) return;
     const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.42, r * 0.1, x, y, r);
-    g.addColorStop(0, ptc(0.5)); g.addColorStop(0.55, b.col); g.addColorStop(1, ptc(-0.08));
+    g.addColorStop(0, ptc(0.5)); g.addColorStop(0.55, col); g.addColorStop(1, ptc(-0.08));
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
     ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.clip();
-    ctx.lineWidth = 0.85 * s; ctx.lineCap = "round";
+    ctx.lineWidth = Math.min(0.85 * S, r * 0.09); ctx.lineCap = "round";
     [0, 1.05, 2.2].forEach((a0, gi) => { // 다발 셋: 다발마다 나란한 실 여섯(공 위의 나란한 감김 = 긴 축이 같은 타원들), 밝은 실·짙은 실이 번갈아
       for (let i = 0; i < 6; i++) {
         ctx.strokeStyle = i % 2 ? "rgba(255,255,255,0.36)" : "rgba(60,44,66,0.17)";
-        ctx.beginPath(); ctx.ellipse(x, y, r * 1.04, r * (0.1 + 0.135 * i), b.rot + a0, gi % 2 ? 0 : Math.PI, gi % 2 ? Math.PI : TAU); ctx.stroke();
+        ctx.beginPath(); ctx.ellipse(x, y, r * 1.04, r * (0.1 + 0.135 * i), rot + a0, gi % 2 ? 0 : Math.PI, gi % 2 ? Math.PI : TAU); ctx.stroke();
       }
     });
     const sh = ctx.createRadialGradient(x - r * 0.35, y - r * 0.42, r * 0.3, x, y, r * 1.02); // 결 위의 명암: 아래·가장자리가 짙다
@@ -4130,6 +4130,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     ctx.fillStyle = sh; ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
     ctx.fillStyle = "rgba(255,255,255,0.28)"; ctx.beginPath(); ctx.ellipse(x - r * 0.36, y - r * 0.45, r * 0.3, r * 0.2, -0.6, 0, TAU); ctx.fill(); // 윗빛
     ctx.restore();
+  }
+  function drawYarn(b) {
+    const x = b.x, y = floorY - b.r, r = b.r, s = S, t = b.trail;
+    ctx.fillStyle = theme.shadow; ctx.beginPath(); ctx.ellipse(x, floorY + 0.6 * s, r * 0.95, 2.2 * s, 0, 0, TAU); ctx.fill();
+    paintYarnBall(x, y, r, b.rot, b.col);
     // 풀린 실: 공 아래쪽 표면 → 바닥 → 구불구불
     const P = [[x + t * r * 0.5, y + r * 0.55], [x + t * r * 0.95, floorY - 2.2 * s]];
     for (let i = 2; i <= 8; i++) P.push([x + t * i * 5 * s, floorY - 1.2 * s - Math.sin(i * 1.3 + b.rot) * 1.5 * s]);
@@ -6860,7 +6865,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     nz.moveTo(Q[0][0], Q[0][1]); for (const q of Q.slice(1)) nz.lineTo(q[0], q[1]); nz.closePath();
     ctx.fillStyle = ptc(-0.55); ctx.fill(nz);
     if (!r.lit || F.phase === "close") return;
-    const n = nozzleAt(), [ux, uy] = jetBack(), L = (12 + 4 * Math.sin(time * 40)) * S, w = 4 * S; // 노즐 끝 불꽃(선 없이 세 겹)
+    drawFlame(nozzleAt(), jetBack(), (12 + 4 * Math.sin(time * 40)) * S, 4 * S); // 노즐 끝 불꽃
+  }
+  /** 분사 불꽃(선 없이 세 겹): n 에서 (ux, uy) 쪽으로 길이 L, 반폭 w — 제트팩 노즐·로켓 부츠 밑창 */
+  function drawFlame(n, [ux, uy], L, w) {
     for (const [col, kf] of [["#ff9a4a", 1], ["#ffc46b", 0.72], ["#fff1cc", 0.42]]) {
       ctx.fillStyle = col; ctx.beginPath();
       ctx.moveTo(n[0] - uy * w * kf, n[1] + ux * w * kf);
@@ -6933,7 +6941,219 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   const BUBBLE_RIDE = 78; // 타는 비눗방울 반지름(S): 웅크린 고양이가 들어간다
   const STAR_R = 58, STAR_FLAT = 0.55, STAR_SWING = 0.32, STAR_GROW = 0.3, STAR_HOME = 0.26, STAR_TAIL = 0.34; // 타는 별 크기(S) · 눕힌 정도(발밑에 눕혀 탄다 — 세로 배율) · 지팡이를 드는 시간 · 별이 커지며 발밑으로 오는 시간 · 지팡이로 돌아가는 시간 · 꼬리 길이(초)
   const ptcA = (k, a) => ptc(k).replace("rgb(", "rgba(").replace(")", `,${a})`);
+  /* ----- 털실 줄 타기(사용자 결정 2026-12-16 — 멋있는 날기): 마당 창 윗변 모서리에 털실(포인트 색)을 휙 던져 걸고 진자처럼 흔들다 놓고, 다음 모서리에
+     다시 걸며 건너간다. 걸 길(fly-rig hookPath)이 있을 때만 고른다(can — 방·거실이거나 걸 창이 없으면 안 고른다). 흔드는 동안은 지나는 창 윗변에
+     내려앉지 않고(F.through — surfaceAt), 마지막 모서리에서 갈 곳으로 휙 던져진 뒤 여느 탈것처럼 내려앉는다. 놓은 줄은 감아 들인다.
+     rig.mode: aim(첫 줄 던질 때를 기다림) → throw(실이 뻗어 나감) → hang(매달려 흔들며 감음) → throw … → fling(갈 곳으로 휙) → free(여느 날기) ----- */
+  const SWING = { throwT: 0.16, reel: 60, min: 95, max: 250, push: 340, hold: 0.45, let: 1.7, reelT: 0.24 }; // 던지는 시간(초)·감기(S/초)·줄 길이(S)·흔들기 힘·놓기 전 최소·최대(초)·감아 들이는 시간
+  /** 걸 수 있는 모서리: 이 모니터 창 윗변 양끝(캣휠 레일 빼고, 모니터 끝·위 끝에 붙은 것 빼고) */
+  const hookCorners = () => TOPS.filter((t) => !t.wheel).flatMap((t) => [{ x: t.x0, y: t.y, id: t.id, end: 0 }, { x: t.x1, y: t.y, id: t.id, end: 1 }])
+    .filter((a) => a.x > 8 * S && a.x < W - 8 * S && a.y > 40 * S);
+  /** 갈 곳 [x, y](flyGoal 과 같은 높이, 모니터 밖 집은 그 끝 너머) — 고르기 전에 길을 볼 때(flyGoal 은 모니터 끝을 연다) */
+  function goalAt(g) {
+    const t = g.top != null ? TOPS.find((o) => o.id === g.top) : null, h = (standH() + 22) * S;
+    return t ? [clamp(g.x, t.x0, t.x1), t.y - h] : [clamp(g.x, -BEYOND * S, W + BEYOND * S), (g.fy ?? BASE_Y) - h];
+  }
+  const swingPlan = (G) => hookPath([cat.x, cat.y], G, hookCorners(), S);
+  const swingHand = () => cat.legs[NEAR_FRONT].footW;
+  const swingAnchor = (r) => (r.path ? r.path[r.i] : null);
+  /** 그림판 안(실이 잘리지 않게 끝에서 m 띄워) */
+  const inPane = (x, y, m = 6 * S) => { const [x0, x1, y0, y1] = paneBox(); return x > x0 + m && x < x1 - m && y > y0 + m && y < y1 - m; };
+  /** 놓은 줄 끝: 묶였던 모서리에서 손으로 감겨 들어온다 */
+  const reelTip = (r, h) => { const k = smooth(r.reel.t / SWING.reelT); return [lerp(r.reel.x, h[0], k), lerp(r.reel.y, h[1], k), k]; };
+  function swingThrow(r) { r.mode = "throw"; r.mt = 0; r.wait = 0; }
+  function swingLet(r) { const a = swingAnchor(r); if (r.mode === "hang" && a) r.reel = { x: a.x, y: a.y, t: 0 }; }
+  /** 줄 타기를 그만두고 여느 날기로(갈 곳으로 steer·내려앉기) */
+  function swingFree(F) { swingLet(F.rig); F.rig.mode = "free"; F.through = false; }
+  /** 걸린 모서리를 다시 본다(창이 움직였거나 닫혔다): 그대로면 자리를 맞추고 true */
+  function swingCheck(a) {
+    const t = TOPS.find((o) => o.id === a.id), x = t && (a.end ? t.x1 : t.x0);
+    if (!t || Math.abs(x - a.x) > 30 * S || Math.abs(t.y - a.y) > 30 * S) return false;
+    a.x = x; a.y = t.y; return true;
+  }
+  /** 매달린 채 놓는다: 다음 모서리 밑(매달릴 자리)으로, 마지막이면 갈 곳으로 휙 던지는 포물선 */
+  function swingRelease(F, G) {
+    const r = F.rig, c = cat, last = r.i >= r.path.length - 1, n = !last && r.path[r.i + 1];
+    const T = last ? G : [n.x, n.y + HOOK.hang * S], [vx, vy, tt] = lob(c.x, c.y, T[0], T[1], GRAV * S, (last ? 46 : 26) * S);
+    swingLet(r);
+    c.vx = vx; c.vy = vy; r.p = [c.x, c.y]; r.T = tt; c.stretch.v += 1.2;
+    if (Math.abs(vx) > 120 * S) c.face = Math.sign(vx); // 거의 위로 던질 땐 돌아서지 않는다
+    if (last) { r.mode = "fling"; r.mt = 0; } else { r.i++; swingThrow(r); }
+  }
+  /** 몸 움직임: 매달린 동안은 진자(stepHang), 놓은 뒤는 포물선 — steer 대신 지난 자리(r.p)에서 속도를 읽는다(벽에 막힌 것까지) */
+  function swingMove(F, dt) {
+    const r = F.rig, c = cat, g = GRAV * S;
+    if (r.mode === "free") { swingAgain(F, dt); return; }
+    const G = flyGoal(F);
+    if (!G || F.goal !== r.goal || F.t > 14) { swingFree(F); return; } // 갈 곳이 바뀌었다(모니터 안으로 — landHere)·너무 오래: 여느 날기로
+    r.mt += dt;
+    if (r.p && r.mode !== "hang") { const vx = (c.x - r.p[0]) / dt, vy = (c.y - r.p[1]) / dt + g * dt; r.p = [c.x, c.y]; c.vx = vx; c.vy = vy; }
+    const a = swingAnchor(r);
+    if (r.mode === "aim" || r.mode === "throw") {
+      if (r.mode === "aim") { if (F.t < (F.why === "back" ? 0.2 : 0.04)) return; swingThrow(r); }
+      if (!inPane(a.x, a.y)) { r.mt = 0; if ((r.wait += dt) > 1.2) swingFree(F); return; } // 모서리가 그림판 밖: 실은 손에 쥔 채 다가간다
+      if (r.mt < SWING.throwT) return;
+      if (!swingCheck(a)) { const p = swingPlan(G); if (p) { r.path = p; r.i = 0; swingThrow(r); } else swingFree(F); return; }
+      r.len = clamp(Math.hypot(c.x - a.x, c.y - a.y), 20 * S, SWING.max * S); // 바닥은 매달린 동안 따로 막는다
+      if (!r.p) r.p = [c.x - c.vx * dt, c.y - c.vy * dt];
+      r.mode = "hang"; r.mt = 0; c.stretch.v += 1.4; c.ears.forEach((e) => (e.v += 2)); // 줄이 팽팽해지는 덜컥
+      return;
+    }
+    if (r.mode === "hang") {
+      const last = r.i >= r.path.length - 1, T = last ? G : [r.path[r.i + 1].x, r.path[r.i + 1].y];
+      const dir = Math.sign(Math.abs(T[0] - a.x) > 60 * S ? T[0] - a.x : G[0] - a.x) || c.face; // 다음 모서리가 거의 바로 위면 갈 곳 쪽으로(괜히 돌아서지 않게)
+      r.len = Math.max(Math.min(SWING.min * S, r.len), r.len - SWING.reel * S * dt);
+      const [nx, ny] = stepHang(c.x, c.y, r.p[0], r.p[1], a.x, a.y, r.len, dt, g, dir * SWING.push * S);
+      r.p = [c.x, c.y]; c.vx = (nx - c.x) / dt; c.vy = (Math.min(ny, BASE_Y - (standH() + 4) * S) - c.y) / dt; c.face = dir;
+      if (r.mt > SWING.let || (r.mt > SWING.hold && c.vy < 0 && c.vx * dir > 0 && (c.x - a.x) * dir > -12 * S)) swingRelease(F, G); // 앞으로 차오를 때(오래 걸리면 그냥) 놓는다
+      return;
+    }
+    if (r.mt > r.T * 0.8 || (Math.abs(c.x - G[0]) < 40 * S && c.vy > 0 && c.y > G[1] - 50 * S)) swingFree(F); // fling: 갈 곳 가까이 내려오면 내려앉기에 넘긴다
+  }
+  /** 여느 날기로 날다가도 갈 곳이 멀고(모니터를 건넜다 등) 걸 길이 다시 생기면 또 건다 */
+  function swingAgain(F, dt) {
+    const r = F.rig, c = cat;
+    if (F.phase !== "go" || F.settle || F.t > 12 || (r.replan -= dt) > 0) return;
+    r.replan = 0.5;
+    const G = flyGoal(F), p = G && Math.hypot(G[0] - c.x, G[1] - c.y) > 320 * S ? swingPlan(G) : null;
+    if (!p) return;
+    r.path = p; r.i = 0; r.goal = F.goal; r.p = [c.x - c.vx * dt, c.y - c.vy * dt]; F.through = true; swingThrow(r);
+  }
+  function swingStep(F, dt) {
+    const r = F.rig;
+    r.o = flyOpen(F);
+    if (r.reel && (r.reel.t += dt) > SWING.reelT) r.reel = null;
+    if (F.phase === "close" && r.mode !== "free") swingFree(F); // 내려앉았다(잡혔다): 줄을 감아 들인다
+  }
+  /** 털실 한 가닥(포인트 색, 꼬인 결): a → b, 가운데가 sag 만큼 처진다 */
+  function yarnLine(a, b, sag = 0) {
+    ctx.save(); ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.quadraticCurveTo((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + sag, b[0], b[1]);
+    ctx.strokeStyle = ptc(-0.1); ctx.lineWidth = 2.1 * S; ctx.stroke();
+    ctx.strokeStyle = ptc(0.42); ctx.lineWidth = 0.8 * S; ctx.setLineDash([2 * S, 3 * S]); ctx.stroke(); // 꼬인 결
+    ctx.restore();
+  }
+  const yarnKnot = (x, y, r = 2.6 * S) => { ctx.save(); ctx.strokeStyle = ptc(-0.1); ctx.lineWidth = 1.6 * S; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.stroke(); ctx.restore(); };
+  function drawSwing(F, layer) {
+    const r = F.rig, h = swingHand(), a = swingAnchor(r);
+    if (layer === "back") { // 줄은 고양이 뒤(쥔 앞발이 그 위)
+      if (r.mode === "hang" && a) { yarnLine(h, [a.x, a.y], Math.min(30 * S, Math.max(0, r.len - Math.hypot(a.x - h[0], a.y - h[1])) * 0.6)); yarnKnot(a.x, a.y + 0.5 * S); } // 모서리에 감은 매듭
+      else if (r.mode === "throw" && a && r.mt > 0) { // 뻗어 나가는 실: 끝 고리가 모서리로 휙(살짝 위로 휜다)
+        const k = 1 - (1 - clamp(r.mt / SWING.throwT, 0, 1)) ** 2, tip = [lerp(h[0], a.x, k), lerp(h[1], a.y, k)];
+        yarnLine(h, tip, -Math.sin(Math.PI * k) * 10 * S); yarnKnot(tip[0], tip[1]);
+      }
+      if (r.reel) { const [x, y, k] = reelTip(r, h); if (k < 0.98) yarnLine(h, [x, y], Math.sin(k * 9) * 8 * S * (1 - k)); } // 놓은 줄: 출렁이며 감겨 들어온다
+      return;
+    }
+    const o = clamp(r.o ?? 0, 0, 1);
+    if (layer === "front" && o > 0.03) paintYarnBall(h[0] + cat.face * 2 * S, h[1] - 3 * S, 5 * S * o, F.t * 3, ptc(0)); // 앞발에 쥔 털실 뭉치(실이 여기서 풀린다)
+  }
+
+  /* ----- 로켓 부츠 + 망토(사용자 결정 2026-12-16 — 멋있는 날기): 뒷발에 작은 로켓 부츠(포인트 색)를 신고 발바닥으로 뿜으며, 목덜미에 맨 망토(포인트 색
+     계열)를 휘날리고 앞발 하나를 앞으로 쭉 뻗은 채 몸을 곧게 펴고 난다(제트팩은 등에 멘 통이 꼬리 쪽으로 뿜고 몸이 들썩인다). 망토는 점 사슬(stepRope) —
+     매듭에서 늘어져 날아가는 반대쪽으로 날린다. 내려앉으면 부츠·망토가 쏙 ----- */
+  const CAPE = { n: 8, seg: 7.5, x: 12 }; // 망토 점 수·마디(S)·매는 자리(몸 로컬 x — 목덜미 쪽 등선)
+  const capeTie = () => onBody(CAPE.x, backY(CAPE.x) + 1.5);
+  const HIND = [0, 2]; // 먼 뒷발·가까운 뒷발(LEG_DEFS 순서)
+  /** 부츠 밑창(뿜는 곳)과 뿜는 쪽(무릎 → 발 방향) */
+  function bootSole(L, o = 1) {
+    const f = L.footW, k = L.knee, d = Math.hypot(f[0] - k[0], f[1] - k[1]) || 1, ux = (f[0] - k[0]) / d, uy = (f[1] - k[1]) / d;
+    return { x: f[0] + ux * 9 * S * o, y: f[1] + uy * 9 * S * o, ux, uy };
+  }
+  function drawCape(F) {
+    const r = F.rig, o = clamp(r.o ?? 0, 0, 1), P = r.cape, n = P.length;
+    if (o < 0.03) return;
+    const L = [], R = [];
+    for (let i = 0; i < n; i++) { // 매듭에서 끝으로 넓어지는 띠, 물결이 끝으로 갈수록 크게 지나간다
+      const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)], d = Math.hypot(b.x - a.x, b.y - a.y) || 1, nx = -(b.y - a.y) / d, ny = (b.x - a.x) / d;
+      const u = i / (n - 1), w = lerp(3.5, 12, u) * S * o, wave = reduced.matches ? 0 : Math.sin(time * 11 - i * 0.9) * 2.4 * S * u * o;
+      L.push([P[i].x + nx * (w + wave), P[i].y + ny * (w + wave)]); R.push([P[i].x - nx * (w - wave), P[i].y - ny * (w - wave)]);
+    }
+    const path = new Path2D(), e0 = L[n - 1], e1 = R[n - 1], tx = P[n - 1].x - P[n - 2].x, ty = P[n - 1].y - P[n - 2].y, tl = Math.hypot(tx, ty) || 1;
+    path.moveTo(L[0][0], L[0][1]);
+    for (let i = 1; i < n; i++) path.lineTo(L[i][0], L[i][1]);
+    for (let k = 1; k <= 3; k++) { const m = (k - 0.5) / 3, q = k / 3; path.quadraticCurveTo(lerp(e0[0], e1[0], m) + (tx / tl) * 3.5 * S * o, lerp(e0[1], e1[1], m) + (ty / tl) * 3.5 * S * o, lerp(e0[0], e1[0], q), lerp(e0[1], e1[1], q)); } // 끝단: 물결 셋
+    for (let i = n - 2; i >= 0; i--) path.lineTo(R[i][0], R[i][1]);
+    path.closePath();
+    const g = ctx.createLinearGradient(P[0].x, P[0].y, P[n - 1].x, P[n - 1].y);
+    g.addColorStop(0, ptc(-0.32)); g.addColorStop(1, ptc(-0.02));
+    ctx.save(); ctx.shadowColor = "rgba(40, 28, 48, 0.25)"; ctx.shadowBlur = 4 * DPR; ctx.shadowOffsetY = 0.8 * DPR; ctx.fillStyle = g; ctx.fill(path); ctx.restore();
+    ctx.save(); ctx.clip(path); // 안감: 펄럭일 때 비치는 한쪽 가장자리(밝게)
+    ctx.strokeStyle = ptc(0.32); ctx.lineWidth = 3.2 * S * o; ctx.lineJoin = "round"; ctx.beginPath(); ctx.moveTo(L[1][0], L[1][1]); for (const q of L.slice(2)) ctx.lineTo(q[0], q[1]); ctx.stroke();
+    ctx.restore();
+    ctx.save(); ctx.fillStyle = ptc(0.5); ctx.strokeStyle = ptc(-0.4); ctx.lineWidth = S; ctx.beginPath(); ctx.arc(P[0].x, P[0].y, 2.8 * S * o, 0, TAU); ctx.fill(); ctx.stroke(); ctx.restore(); // 매듭(목덜미)
+  }
+  function drawBoots(F) {
+    const r = F.rig, o = clamp(r.o ?? 0, 0, 1.1), c = cat;
+    if (o < 0.03) return;
+    for (const i of HIND) { // 먼 발 먼저(짙게)
+      const L = c.legs[i], f = L.footW, s = bootSole(L, o), { ux, uy } = s, ang = Math.atan2(uy, ux), wd = 5.6 * S * o, len = 12 * S * o;
+      const A = [f[0] - ux * len * 0.7, f[1] - uy * len * 0.7], B = [f[0] + ux * len * 0.3, f[1] + uy * len * 0.3], p = new Path2D(); // 발목에서 발끝까지 둥근 통(발을 덮는다)
+      p.moveTo(A[0] - uy * wd, A[1] + ux * wd); p.lineTo(B[0] - uy * wd, B[1] + ux * wd); p.arc(B[0], B[1], wd, ang + Math.PI / 2, ang - Math.PI / 2, true);
+      p.lineTo(A[0] + uy * wd, A[1] - ux * wd); p.arc(A[0], A[1], wd, ang - Math.PI / 2, ang + Math.PI / 2, true); p.closePath();
+      const g = ctx.createLinearGradient(f[0] - uy * wd, f[1] + ux * wd, f[0] + uy * wd, f[1] - ux * wd);
+      g.addColorStop(0, ptc(L.far ? -0.15 : 0.18)); g.addColorStop(1, ptc(L.far ? -0.38 : -0.18));
+      ctx.save(); ctx.fillStyle = g; ctx.fill(p);
+      ctx.strokeStyle = ptc(0.5); ctx.lineWidth = 1.6 * S * o; ctx.beginPath(); ctx.moveTo(A[0] - uy * wd * 0.95, A[1] + ux * wd * 0.95); ctx.lineTo(A[0] + uy * wd * 0.95, A[1] - ux * wd * 0.95); ctx.stroke(); // 발목 띠
+      ctx.fillStyle = ptc(-0.55); ctx.beginPath(); ctx.ellipse(s.x - ux * 1.5 * S, s.y - uy * 1.5 * S, 1.8 * S * o, wd * 0.8, ang, 0, TAU); ctx.fill(); // 밑창 분사구
+      ctx.restore();
+      if (r.lit && F.phase !== "close") drawFlame([s.x, s.y], [ux, uy], (10 + 3 * Math.sin(time * 38 + i)) * S, 3.2 * S);
+    }
+  }
+
   const RIDE_SPECS = {
+    // 털실 줄 타기: 창 윗변 모서리에 걸고 흔들어 건너간다(마당 — 걸 길이 있을 때만)
+    swing: {
+      sink: 110, speed: 300, acc: 900, head: 30,
+      can(why, goal) { return WORLD && !!goal && !!swingPlan(goalAt(goal)); },
+      open(F) {
+        const path = WORLD && F.goal ? swingPlan(goalAt(F.goal)) : null; // 강제로 골랐어도(개발자 칸) 걸 길이 없으면 여느 날기로
+        F.rig = { o: 0, mode: path ? "aim" : "free", mt: 0, wait: 0, path, i: 0, goal: F.goal, p: null, len: 0, reel: null, replan: 0 };
+        F.through = !!path;
+      },
+      step: swingStep,
+      move: swingMove,
+      pose(F) {
+        const r = F.rig, c = cat, a = r.mode === "hang" ? swingAnchor(r) : null;
+        if (!a) return { tilt: clamp(Math.atan2(c.vy, Math.abs(c.vx) + 80 * S) * 0.6, -0.7, 0.5) * c.face, k: 80, d: 10 };
+        const e = Math.atan2(c.y - a.y, (a.x - c.x) * c.face); // 줄이 선 각(앞 0, 바로 위 π/2): 몸이 줄을 따라 매달린다
+        return { tilt: -clamp(e * 0.75, -0.5, 1.25) * c.face, k: 70, d: 9 };
+      },
+      foot(F, L) {
+        const c = cat, r = F.rig, a = r.mode === "hang" || r.mode === "throw" ? swingAnchor(r) : null, near = L === c.legs[NEAR_FRONT];
+        if (F.phase === "close" || (!near && L !== c.legs[FAR_FRONT])) return null;
+        if (!a) return near ? L2W(L.hip[0] + 16, L.hip[1] - 8) : null; // 털실 뭉치를 쥐고 앞으로
+        const h = hipWorld(L), dx = a.x - h[0], dy = a.y - h[1], d = Math.hypot(dx, dy) || 1, k = Math.min(d, (near ? 34 : 27) * S); // 두 앞발로 머리 위 줄을 잡는다
+        return [h[0] + (dx / d) * k, h[1] + (dy / d) * k];
+      },
+      draw: drawSwing,
+    },
+    // 로켓 부츠 + 망토: 앞발 하나를 앞으로 쭉, 뒷발은 뒤로 곧게 — 히어로 자세로 곧게 난다
+    boots: {
+      sink: 110, speed: 380, acc: 950, head: 40,
+      open(F) { const t = capeTie(); F.rig = { o: 0, lit: false, emit: 0, cape: makeRope(CAPE.n, t[0], t[1], 0.4 * S, -cat.face, 0.5) }; },
+      step(F, dt) {
+        const r = F.rig, c = cat, calm = reduced.matches;
+        r.o = flyOpen(F);
+        stepRope(r.cape, capeTie(), null, dt, { seg: CAPE.seg * S * clamp(r.o, 0.05, 1), grav: 420 * S, drag: 2.6, wind: calm ? 0 : Math.sin(time * 7.3) * 240 * S });
+        if (F.phase === "close" || F.t < 0.18) return;
+        if (!r.lit) { r.lit = true; c.stretch.v += 1.6; } // 불이 붙는 순간 몸이 쭉
+        if (calm || (r.emit -= dt) > 0) return;
+        r.emit = 0.07;
+        for (const i of HIND) {
+          const s = bootSole(c.legs[i]), sp = rand(140, 220) * S, smoke = Math.random() < 0.3;
+          effects.push({ kind: "puff", x: s.x, y: s.y, vx: s.ux * sp + c.vx * 0.3, vy: s.uy * sp + c.vy * 0.3, t: 0, life: smoke ? 0.36 : 0.18,
+            col: smoke ? "#dcd7e3" : Math.random() < 0.5 ? "#ffb35c" : "#ffd88a", r: smoke ? rand(2, 2.8) : rand(1.3, 2) });
+        }
+      },
+      pose() { const c = cat; return { tilt: clamp(Math.atan2(c.vy, Math.abs(c.vx) + 30 * S), -1.15, 0.35) * c.face, k: 150, d: 16 }; }, // 곧게: 나는 쪽으로 코를(오를 땐 높이 든다)
+      foot(F, L) {
+        if (F.phase === "close") return null;
+        const i = cat.legs.indexOf(L), at = i === NEAR_FRONT ? [26, -9] : i === FAR_FRONT ? [7, 14] : i === 2 ? [-27, 11] : [-24, 14];
+        return L2W(L.hip[0] + at[0], L.hip[1] + at[1]);
+      },
+      draw(F, layer) { if (layer === "pack") drawCape(F); else if (layer === "front") drawBoots(F); }, // 망토는 몸 위·가까운 다리 밑, 부츠는 맨 앞
+    },
     chute: {
       sink: 105, head: 150, // head: 몸 가운데 위로 탈것이 차지하는 높이(S) — 날 때 그림판 위 끝 아래로
       open(F) {
@@ -7189,7 +7409,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const c = cat;
     c.flyArm = null;
     if (!FLY) return false;
-    const key = ride || pickRide(why, lastRide, Math.random, RIDES);
+    const key = ride || pickRide(why, lastRide, Math.random, RIDES, (k) => !RIDE_SPECS[k]?.can || RIDE_SPECS[k].can(why, goal));
     if (!key || !RIDE_SPECS[key]) return false;
     lastRide = key;
     c.fly = { key, why, t: 0, phase: "open", goal, ax: 0, rig: {} };
@@ -7395,6 +7615,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const r = F.rig;
     for (const q of r.pts || []) { q.x = mx(q.x); q.y = my(q.y); }
     for (const b of r.bs || []) for (const q of b.rope) { q.x = q.px = mx(q.x); q.y = q.py = my(q.y); }
+    for (const q of r.cape || []) { q.x = q.px = mx(q.x); q.y = q.py = my(q.y); } // 망토
+    for (const q of r.path || []) { q.x = mx(q.x); q.y = my(q.y); } // 털실을 걸 모서리·지난 자리·감아 들이는 끝
+    if (r.p) r.p = [mx(r.p[0]), my(r.p[1])];
+    if (r.reel) { r.reel.x = mx(r.reel.x); r.reel.y = my(r.reel.y); }
     if (F.goal) { F.goal.x = mx(F.goal.x); if (F.goal.fy != null) F.goal.fy = my(F.goal.fy); }
   }
 
@@ -7964,6 +8188,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   const roamSpan = () => (cat.perch ? perchSpan() : [EDGE * S, W - EDGE * S]);
   /** 발(feetY) 아래 가장 가까운 윗변. 몸 가운데가 끝에서 8 넘게 안쪽이어야 디딘다. 화면 바닥보다 낮은 건 없다 */
   function surfaceAt(x, feetY) {
+    if (cat.fly && cat.fly.through) return null; // 털실 줄 타기: 흔들며 지나는 창 윗변엔 안 내린다
     let best = null;
     for (const t of TOPS) {
       // 지금 올라 있는 면은 웅크린 깊이만큼 봐준다: 웅크렸다 뛰는 첫 프레임엔 몸이 낮아 발이 면 아래로 잡혀 디딤이 풀렸다(캣휠 폴짝이 바닥으로 빠졌다)
@@ -9026,6 +9251,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         if (F && F.key === "balloons" && !r.gone && (r.o ?? 0) >= 0.02) items.push({ what: "ride:balloons", box: balloonBox(r.bs, r.o * (r.sz ?? 1)), alpha: 1 });
         if (F && F.key === "bubble" && !r.gone && r.b.r > 1) items.push({ what: "ride:bubble", box: bubbleBox(r.b), alpha: edgeFade(...bubbleBox(r.b)) });
         if (F && F.key === "star" && r.rad > 0.5) items.push({ what: "ride:star", box: [r.x - r.rad, r.y - r.rad * r.sq, r.x + r.rad, r.y + r.rad * r.sq], alpha: 1 });
+        if (F && F.key === "swing" && ((r.mode === "hang" && swingAnchor(r)) || r.reel)) { // 매달린 줄(손 → 모서리)·감아 들이는 줄
+          const h = swingHand(), a = r.mode === "hang" ? [swingAnchor(r).x, swingAnchor(r).y] : reelTip(r, h), m = 4 * S;
+          items.push({ what: "ride:swing", box: [Math.min(h[0], a[0]) - m, Math.min(h[1], a[1]) - m, Math.max(h[0], a[0]) + m, Math.max(h[1], a[1]) + m], alpha: 1 });
+        }
+        if (F && F.key === "boots" && (r.o ?? 0) >= 0.03) { const xs = r.cape.map((q) => q.x), ys = r.cape.map((q) => q.y), m = 14 * S; items.push({ what: "ride:boots", box: [Math.min(...xs) - m, Math.min(...ys) - m, Math.max(...xs) + m, Math.max(...ys) + m], alpha: 1 }); } // 망토(물결·폭까지)
         return { pane: paneBox(), items };
       },
       /** px 로 굳은 것들의 지금 자리: 물건(움직이는 중이면 moving)·낚싯대 줄·마우스 */

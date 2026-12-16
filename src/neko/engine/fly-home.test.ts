@@ -127,7 +127,7 @@ describe("던지면 다른 모니터에서도 잡혔던 자리로 날아 돌아�
   });
 
   test("건너기를 거절당하면(돌아올 때 타는 것 모두) 몇 초 안에 이 모니터 화면 안에 내려앉고, 끝을 열어 둔 채 다시 넘지 않는다", () => {
-    const rides = new Set<string>(), all = ridesFor("back").sort();
+    const rides = new Set<string>(), all = ridesFor("back").filter((k) => k !== "swing").sort(); // 줄 타기는 걸 창이 있어야 고른다(여긴 창이 없다)
     for (let k = 1; k <= 48 && rides.size < all.length; k++) {
       seed = k * 977;
       const r = throwBack(B, 600, false, A, [1500, 500], -40, [A, B], true);
