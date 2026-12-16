@@ -80,7 +80,7 @@ export const useNekoApp = create<NekoAppStore>((set, get) => ({
   game: null,
   lastActiveAt: performance.now(),
   pets: 0,
-  outside: { at: -Infinity, activity: null, music: false },
+  outside: { at: -Infinity, activity: null, music: false, musicOut: "speaker" },
   screenHidden: false,
   writing: 0,
   chosen: null,
@@ -88,7 +88,7 @@ export const useNekoApp = create<NekoAppStore>((set, get) => ({
   setScreenHidden: (on) => { if (get().screenHidden !== on) set({ screenHidden: on }); },
   setOutside: (o) => {
     const cur = get().outside;
-    if (cur.at !== o.at || cur.activity !== o.activity || cur.music !== o.music) set({ outside: o });
+    if (cur.at !== o.at || cur.activity !== o.activity || cur.music !== o.music || cur.musicOut !== o.musicOut) set({ outside: o });
   },
   setFeeding: (on, wake = true) => {
     const now = performance.now();

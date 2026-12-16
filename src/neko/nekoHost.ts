@@ -100,6 +100,7 @@ export function ensureNeko(): NekoController {
     onWeatherNow(roomWin);
     roomWin();
     pushWeather();
+    pushMusicOut();
     subs.forEach((fn) => fn());
   }
   return ctrl;
@@ -116,6 +117,15 @@ function pushWeather() {
 }
 onWeatherNow(pushWeather);
 onRemoteNeko(pushWeather);
+
+/** 음악이 나오는 곳(사용자 2026-12-16 — 이어폰이면 헤드폰, 스피커면 몸 흔들기, neko/ambient): 방·거실 엔진과 마당 대리에 같이 */
+function pushMusicOut() {
+  const o = useNekoApp.getState().outside.musicOut ?? "speaker";
+  ctrl?.setMusicOut(o);
+  getRemoteNeko()?.setMusicOut(o);
+}
+useNekoApp.subscribe((s, p) => { if (s.outside.musicOut !== p.outside.musicOut) pushMusicOut(); });
+onRemoteNeko(pushMusicOut);
 
 // 모니터 화면 자리면 엔진은 화면 창에 있다(remoteNeko). 여기 엔진은 쉰다 — 다른 자리로 돌아오면 NekoSlot 이 resume
 useNekoStore.subscribe((s) => { if (s.stage.placement === "screen") ctrl?.pause(); });

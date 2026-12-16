@@ -132,6 +132,10 @@ export interface OutsideState {
   at: number;
   /** 맨 앞 앱으로 고른 활동(음악은 여기 안 넣는다 — music 으로 곁들인다) */
   activity: NekoActivity | null;
-  /** 음악 앱이 재생 중 */
+  /** 음악을 듣는 중(맥: 조용하다 소리를 낸 앱이 몇 초 넘게 이어서 낸다, 폰: 다른 앱이 재생 중) */
   music: boolean;
+  /** 소리가 나오는 곳: 이어폰이면 헤드폰을 끼고, 스피커면 몸을 흔든다(엔진 setMusicOut — nekoHost). 없거나 애매하면 스피커 */
+  musicOut?: MusicOut;
 }
+
+export type MusicOut = "earbuds" | "speaker";

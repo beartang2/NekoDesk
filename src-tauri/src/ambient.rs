@@ -11,7 +11,10 @@
 //!      3초 기억한다. 권한이 없으면 1번만 본다. Chromium·Electron 앱(Chrome·VS Code·Slack…)엔 묻지 않는다 — 물으면 그 앱이
 //!      접근성 트리를 켜 CPU 를 더 쓰고 VS Code 는 화면 읽기 모드로 바뀔 수 있다(사용자 선택, docs/neko-perf.md).
 //!      이 앱(NekoDesk)이 맨 앞이면 화면(ambient.ts)이 document.activeElement 로 본다.
-//! - 음악 재생: 음악 앱이 켜져 있을 때만 그 앱에 AppleScript 로 묻는다(처음 한 번 '자동화' 권한 창).
+//! - 음악 듣기(사용자 결정 2026-12-16): 앱 단위로 Core Audio 프로세스 객체(macOS 14.4+, 권한 창 없음)를 2초마다 읽어 조용하다
+//!   소리를 내기 시작해 몇 초 넘게 이어서 내는 앱이 있으면 듣는 중이다(판단은 audio_out). 소리가 나오는 곳(기본 출력 기기)도 읽어
+//!   이어폰·스피커를 가른다. 14.4 미만(프로세스 객체 없음)이면 예전처럼 음악 앱에 묻는다(아래).
+//! - 음악 앱에 묻기(곡 제목, 옛 macOS 의 음악 듣기): 음악 앱이 켜져 있을 때만 그 앱에 AppleScript 로 묻는다(처음 한 번 '자동화' 권한 창).
 //!   꺼진 앱엔 묻지 않는다 — 안 켜진 앱에 tell 하면 그 앱이 뜨거나 '어디 있나요' 창이 뜬다.
 
 use serde::Serialize;
@@ -20,6 +23,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
 
+use crate::audio_out::{mac_via, out_of, Music, Out, Proc, Runs};
 use crate::capture::on_main;
 use crate::error::AppError;
 
@@ -132,10 +136,36 @@ pub fn probe(app: &AppHandle) -> Result<Probe, AppError> {
     Ok(Probe { app: front, own, typed_ago: macos::seconds_since_key(), keys, typing: !own && judge(keys, text_focus) })
 }
 
-/// 켜져 있는 음악 앱 중 하나라도 재생 중인가. 권한을 안 주거나 물을 수 없으면 false.
-pub fn music(app: &AppHandle) -> Result<bool, AppError> {
+static RUNS: Mutex<Runs> = Mutex::new(Runs::new());
+/// 옛 macOS 의 음악 앱 묻기(osascript)는 이만큼에 한 번만 — 화면은 2초마다 묻는다
+const OLD_EVERY: Duration = Duration::from_secs(15);
+static OLD: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+
+/// 음악을 듣는 중인가와 소리가 나오는 곳(이어폰·스피커). 출력 기기를 모르면 스피커
+pub fn music(app: &AppHandle) -> Result<Music, AppError> {
+    let playing = match unsafe { macos::audio_procs() } {
+        Some(list) => {
+            let procs: Vec<Proc> = list.iter().map(|(pid, bundle, running)| Proc { pid: *pid, bundle, running: *running }).collect();
+            RUNS.lock()?.update(Instant::now(), &procs, std::process::id() as i32)
+        }
+        None => old_music(app)?,
+    };
+    let out = unsafe { macos::default_output() }.map_or(Out::Speaker, |(transport, source, name)| out_of(mac_via(transport, source, &name), &name));
+    Ok(Music { playing, out })
+}
+
+/// 14.4 미만: 켜져 있는 음악 앱 중 하나라도 재생 중인가(OLD_EVERY 동안 기억). 권한을 안 주거나 물을 수 없으면 false.
+fn old_music(app: &AppHandle) -> Result<bool, AppError> {
+    let mut old = OLD.lock()?;
+    if let Some((at, v)) = *old {
+        if at.elapsed() < OLD_EVERY {
+            return Ok(v);
+        }
+    }
     let running = on_main(app, || unsafe { macos::running(&MUSIC_APPS) })?;
-    Ok(running.iter().any(|id| playing(id)))
+    let v = running.iter().any(|id| playing(id));
+    *old = Some((Instant::now(), v));
+    Ok(v)
 }
 
 /// 지금 듣는 곡(산책이 출발 전 상태를 가지고 나갈 때 한 번, walk). 재생 중인 첫 음악 앱 기준.
@@ -295,6 +325,66 @@ pub(crate) mod macos {
             }
         }
         out
+    }
+
+    // ── Core Audio(음악 듣기): 공개 API 로 권한 창 없이 읽는 값만 — 프로세스 탭(소리 크기)은 녹음 권한 창이 떠서 안 쓴다 ──
+    #[repr(C)]
+    struct Addr {
+        selector: u32,
+        scope: u32,
+        element: u32,
+    }
+    #[link(name = "CoreAudio", kind = "framework")]
+    extern "C" {
+        fn AudioObjectHasProperty(id: u32, addr: *const Addr) -> u8;
+        fn AudioObjectGetPropertyDataSize(id: u32, addr: *const Addr, qsize: u32, q: *const std::ffi::c_void, size: *mut u32) -> i32;
+        fn AudioObjectGetPropertyData(id: u32, addr: *const Addr, qsize: u32, q: *const std::ffi::c_void, size: *mut u32, out: *mut std::ffi::c_void) -> i32;
+    }
+    /// kAudioObjectSystemObject
+    const SYSTEM: u32 = 1;
+    const fn addr(selector: &[u8; 4], scope: &[u8; 4]) -> Addr {
+        Addr { selector: u32::from_be_bytes(*selector), scope: u32::from_be_bytes(*scope), element: 0 }
+    }
+    /// 값 하나(UInt32·pid_t·AudioObjectID 처럼 고정 크기). 없거나 못 읽으면 None
+    unsafe fn get<T: Copy>(id: u32, a: &Addr) -> Option<T> {
+        let mut v = std::mem::MaybeUninit::<T>::uninit();
+        let mut size = std::mem::size_of::<T>() as u32;
+        (AudioObjectGetPropertyData(id, a, 0, std::ptr::null(), &mut size, v.as_mut_ptr().cast()) == 0 && size as usize == std::mem::size_of::<T>())
+            .then(|| v.assume_init())
+    }
+    /// 문자열 값(CFString — 받은 쪽이 놓는다)
+    unsafe fn get_str(id: u32, a: &Addr) -> Option<String> {
+        let s = get::<*const std::ffi::c_void>(id, a).filter(|p| !p.is_null())?;
+        let out = to_rust(s as *mut AnyObject);
+        CFRelease(s);
+        out
+    }
+
+    /// 소리를 낼 수 있는 앱들(Core Audio 프로세스 객체): (pid, 번들 ID, 지금 출력을 돌리나). macOS 14.4 미만(프로세스 객체 없음)이면 None
+    pub unsafe fn audio_procs() -> Option<Vec<(i32, String, bool)>> {
+        let list = addr(b"prs#", b"glob");
+        if AudioObjectHasProperty(SYSTEM, &list) == 0 {
+            return None;
+        }
+        let mut size = 0u32;
+        if AudioObjectGetPropertyDataSize(SYSTEM, &list, 0, std::ptr::null(), &mut size) != 0 {
+            return None;
+        }
+        let mut ids = vec![0u32; size as usize / 4];
+        if AudioObjectGetPropertyData(SYSTEM, &list, 0, std::ptr::null(), &mut size, ids.as_mut_ptr().cast()) != 0 {
+            return None;
+        }
+        ids.truncate(size as usize / 4);
+        let (pid, bundle, out) = (addr(b"ppid", b"glob"), addr(b"pbid", b"glob"), addr(b"piro", b"glob"));
+        Some(ids.into_iter().filter_map(|id| Some((get::<i32>(id, &pid)?, get_str(id, &bundle).unwrap_or_default(), get::<u32>(id, &out)? != 0))).collect())
+    }
+
+    /// 기본 출력 기기: (전송 방식, 내장이면 출력 데이터 소스, 이름). 모르면 None
+    pub unsafe fn default_output() -> Option<(u32, Option<u32>, String)> {
+        let dev = get::<u32>(SYSTEM, &addr(b"dOut", b"glob")).filter(|&d| d != 0)?;
+        let transport = get::<u32>(dev, &addr(b"tran", b"glob")).unwrap_or(0);
+        let source = get::<u32>(dev, &addr(b"ssrc", b"outp"));
+        Some((transport, source, get_str(dev, &addr(b"lnam", b"glob")).unwrap_or_default()))
     }
 }
 

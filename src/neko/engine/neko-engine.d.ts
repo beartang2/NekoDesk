@@ -390,6 +390,8 @@ export interface NekoController {
   setWeather(w: NekoWeather | null): void;
   /** 방·거실 벽 창이 번쩍였다(천둥 — 천둥에 숨기 중이면 쏙 숨는다) */
   lightning(): void;
+  /** 음악이 나오는 곳: 이어폰이면 헤드폰을 끼고 듣고, 스피커면 헤드폰 없이 몸을 흔들며 음표가 퐁퐁(듣는 중이면 그 자리에서 바뀐다). 기본 이어폰 */
+  setMusicOut(out: "earbuds" | "speaker"): void;
   /** 입에 문다. 같은 id 면 바꾼다. 여럿이면 최대 3장이 겹쳐 보인다 */
   carry(items: NekoCarryItem | NekoCarryItem[]): void;
   /** 입에서 뺀다(id 없으면 전부). 뺀 것을 돌려준다 */

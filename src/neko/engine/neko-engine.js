@@ -3708,22 +3708,58 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   // 음악 듣기: 주 활동이면 앉아서 듣고, 곁들임이면 헤드폰을 낀 채 다른 일을 한다(걷기·식빵·타이핑…, docs/neko-activity-mix.md).
   // 곁들일 땐 귀만 정하고(헤드폰이 누른다) 고개 까딱·꼬리 박자·몸 통통은 overlay 로 더한다. 걸을 땐 박자를 걸음에 싣는다
   const movingNow = () => cat.mode === "walk" || isRoam();
-  defineActivity("music", { // 헤드폰을 끼고 박자(96 BPM)에 맞춰 고개를 까딱, 꼬리도 두 박자에 한 번, 음표가 떠오른다
+  /* 음악이 나오는 곳(호스트 setMusicOut — 맥 Core Audio·폰 AVAudioSession 이 가른다, 사용자 결정 2026-12-16): 이어폰이면 헤드폰을 끼고
+     듣고, 스피커면 헤드폰 없이 신나서 몸을 흔들며 둘레로 음표(포인트 색)가 퐁퐁. 듣는 중에 바뀌면 그 자리에서 다시 시작한다
+     (헤드폰이 쏙 들어가거나 뿅 나온다). 호스트가 알리기 전엔 이어폰(예전 모습) */
+  let MUSIC_OUT = "earbuds";
+  function setMusicOut(o) {
+    const v = o === "speaker" ? "speaker" : "earbuds";
+    if (v === MUSIC_OUT) return;
+    MUSIC_OUT = v;
+    const c = cat;
+    if (c.side && c.side.key === "music") { endSide(false); startSide("music"); }
+    else if (c.act && c.act.key === "music") { endAct(false); startAct("music"); }
+  }
+  /** 스피커: 머리 둘레 여기저기(양옆·위아래)에서 음표가 퐁 */
+  function spawnNoteAround() {
+    if (STILL) return;
+    const c = cat, side = Math.random() < 0.5 ? -1 : 1;
+    effects.push({ kind: "note", x: c.head.x + side * rand(22, 52) * S, y: c.head.y - rand(-10, 30) * S, vx: side * rand(4, 14) * S, vy: -rand(20, 34) * S, t: 0, life: 2, ph: Math.random() * 6, two: Math.random() < 0.45 });
+  }
+  defineActivity("music", { // 헤드폰을 끼고(스피커면 헤드폰 없이 신나서 몸을 흔들며) 박자(96 BPM)에 맞춰 고개를 까딱, 꼬리도 두 박자에 한 번, 음표가 떠오른다
     name: "음악 듣기", label: "음악 듣는 중", keepOnGrab: true,
     start(A, kit) {
-      A.noteT = 0.3; A.hp = phoneColors();
+      A.noteT = 0.3; A.spk = MUSIC_OUT === "speaker";
+      if (A.spk) { spawnNoteAround(); return; }
+      A.hp = phoneColors();
       // 3/4 구도: 먼 쪽 반은 고양이 뒤에, 가까운 쪽 반은 앞에(쓰는 소품 층 — 상자 앞벽·그릇에 가려진다)
       kit.back(() => H2W(0, -26), () => drawHeadphones(A.hp, A.t, "far"), { delay: 0.05, follow: true });
       kit.wear(() => H2W(0, -26), () => drawHeadphones(A.hp, A.t, "near"), { delay: 0.05, follow: true });
       burst(cat.head.x, cat.head.y - 30 * S);
     },
-    step(A, dt) { A.noteT -= dt; if (A.noteT <= 0) { A.noteT = movingNow() ? 1.1 : 0.62; if (!reduced.matches) spawnNote(); } }, // 움직이는 동안은 음표를 줄인다
+    step(A, dt) {
+      A.noteT -= dt;
+      if (A.noteT > 0) return;
+      if (A.spk) { A.noteT = (movingNow() ? 0.9 : 0.42) * (reduced.matches ? 3 : 1); spawnNoteAround(); } // 스피커: 자주, 움직임 줄이기면 드문드문
+      else { A.noteT = movingNow() ? 1.1 : 0.62; if (!reduced.matches) spawnNote(); } // 움직이는 동안은 음표를 줄인다
+    },
     overlay(A, ramp) {
-      const walking = cat.mode === "walk", beat = Math.max(0, Math.sin(walking ? cat.gait * TAU * 2 : A.t * 1.6 * TAU)); // 걸을 땐 한 걸음에 한 번
+      const walking = cat.mode === "walk", ph = walking ? cat.gait * TAU * 2 : A.t * 1.6 * TAU, beat = Math.max(0, Math.sin(ph)); // 걸을 땐 한 걸음에 한 번
+      if (A.spk) { // 신나서: 고개를 크게 까딱, 몸을 앞뒤로 흔들며 통통, 꼬리를 두 박자에 한 번 크게(움직임 줄이기면 작게)
+        const k = ramp * (reduced.matches ? 0.35 : 1);
+        return { tt: (walking ? 0.08 : 0.16) * beat * k, tilt: walking ? 0 : 0.05 * Math.sin(ph / 2) * k, dy: walking ? 0 : 2 * beat * k, sq: walking ? 0 : -0.035 * beat * k, tail: 14 * Math.sin(ph / 2) * k, ear: 0.1 * beat * k };
+      }
       return { tt: (walking ? 0.05 : 0.09) * beat * ramp, sq: walking ? 0 : -0.025 * beat * ramp, tail: 6 * beat * ramp };
     },
     pose(A, ramp) {
-      const beat = Math.max(0, Math.sin(A.t * 1.6 * TAU));
+      const ph = A.t * 1.6 * TAU, beat = Math.max(0, Math.sin(ph));
+      if (A.spk) {
+        const k = reduced.matches ? 0.35 : 1;
+        return {
+          sit: true, expr: "happy", ear: 0.16 + 0.1 * beat * k, tt: (0.05 + 0.15 * beat * k) * ramp, tilt: 0.05 * Math.sin(ph / 2) * k * ramp, dy: 2 * beat * k * ramp,
+          sq: 1 - 0.035 * beat * k * ramp, tail: sitTail({ sway: reduced.matches ? 6 : 16, period: 2 / 1.6, still: 0, flick: null }),
+        };
+      }
       return {
         sit: true, expr: "happy", ear: 0.22, tt: (0.04 + 0.09 * beat) * ramp, sq: 1 - 0.025 * beat * ramp,
         tail: sitTail({ sway: 10, period: 2 / 1.6, still: 0, flick: null }), // 바닥에 둔 꼬리 끝으로 박자를 톡톡
@@ -8730,6 +8766,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     /** 타이핑 쉼(다른 앱에서 타이핑을 잠깐 멈춤). 타이핑일 때만 듣고, 활동이 바뀌면 저절로 꺼진다 */
     setRoomWindow,
     setWeather, lightning,
+    setMusicOut,
     setRest(on) { if (cat.act && cat.act.key === "typing") cat.act.rest = !!on; },
     hit: hitCat,
     fileDrag,

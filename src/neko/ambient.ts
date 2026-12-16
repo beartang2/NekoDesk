@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { IS_PHONE } from "../lib/platform";
 import type { NekoActivity } from "./engine/neko-engine";
 import { useNekoApp } from "./director/stores";
+import type { MusicOut } from "./director/types";
 
 /**
  * 다른 앱 따라 하기(늘 켜짐, macOS). 사용자가 다른 앱에서 하는 일을 고양이가 흉내 낸다(src-tauri/src/ambient.rs).
@@ -11,14 +12,23 @@ import { useNekoApp } from "./director/stores";
  *   입력 칸일 때만이다(src-tauri/src/ambient.rs). 다른 앱의 입력 칸은 Rust 가 손쉬운 사용 API 로 보고, 이 앱이 맨 앞이면
  *   여기서 document.activeElement 로 본다.
  * - 맨 앞 앱에 맞춰 한다: 그림 앱이면 그리기, 브라우저면 창밖 보기, 문서면 책 읽기…
- * - 음악이 나오면 하던 것 위에 헤드폰을 얹는다(곁들임, docs/neko-activity-mix.md §1.13).
+ * - 음악이 나오면 하던 것 위에 음악 듣기를 얹는다(곁들임, docs/neko-activity-mix.md §1.13) — 이어폰이면 헤드폰, 스피커면 몸을 흔든다.
  * - '앱을 쓰는 중'(lastActiveAt)은 건드리지 않는다 — 산책·기억 정리처럼 '자리 비움'을 보는 일은 그대로다.
  */
 
 /** 맨 앞 앱·키 입력을 읽는 간격 */
 const POLL_MS = 1000;
-/** 음악 재생을 묻는 간격(osascript 를 띄운다) */
-const MUSIC_MS = 15_000;
+/** 음악을 묻는 간격. 맥은 Core Audio 를 읽어 가볍다(옛 macOS 의 음악 앱 묻기 — osascript — 는 Rust 가 15초 기억한다). 폰은 AVAudioSession */
+const MUSIC_MS = 2_000, PHONE_MUSIC_MS = 15_000;
+
+/**
+ * 음악을 듣는 중인가와 소리가 나오는 곳(Rust ambient_music — 사용자 결정 2026-12-16: 이어폰이면 헤드폰, 스피커면 몸 흔들기).
+ * 못 읽으면 안 듣는 중, 나오는 곳을 모르면 스피커
+ */
+export async function readMusic(): Promise<{ music: boolean; musicOut: MusicOut }> {
+  const m = await invoke<{ playing?: boolean; out?: string } | null>("ambient_music").catch(() => null);
+  return { music: m?.playing === true, musicOut: m?.out === "earbuds" ? "earbuds" : "speaker" };
+}
 
 /** 번들 ID(앞부분이 맞으면) → 활동. 위에 있는 게 먼저 */
 const APPS: [prefix: string, activity: NekoActivity][] = [
@@ -78,11 +88,11 @@ function startPhoneAmbient(): void {
     app.getState().setOutside({ ...app.getState().outside, at: performance.now() });
   }, true);
   const music = async () => {
-    const on = await invoke<boolean>("ambient_music").catch(() => false);
-    app.getState().setOutside({ ...app.getState().outside, music: on });
+    const m = await readMusic();
+    app.getState().setOutside({ ...app.getState().outside, ...m });
   };
   void music();
-  setInterval(() => void music(), MUSIC_MS);
+  setInterval(() => void music(), PHONE_MUSIC_MS);
 }
 
 let started = false;
@@ -91,7 +101,7 @@ export function startAmbient(): void {
   if (started || !(IS_MAC || IS_PHONE)) return;
   started = true;
   if (IS_PHONE) return startPhoneAmbient();
-  let music = false;
+  let music = { music: false, musicOut: "speaker" as MusicOut };
   let musicAt = -Infinity;
   const off = () => useNekoApp.getState().setOutside({ ...useNekoApp.getState().outside, activity: null, music: false });
 
@@ -103,7 +113,7 @@ export function startAmbient(): void {
     const now = performance.now();
     if (now - musicAt >= MUSIC_MS) {
       musicAt = now;
-      music = await invoke<boolean>("ambient_music").catch(() => false);
+      music = await readMusic();
     }
     // 단축키엔 반응하지 않는다: 키를 실제로 치고 입력 칸에 포커스일 때만. 이 앱이 맨 앞이면 다른 앱 활동은 쉰다
     const typing = typingNow(p, isTextInput(document.activeElement));
@@ -112,8 +122,8 @@ export function startAmbient(): void {
       // 마지막 키 누름 시각. 졸림 시계가 여기서 센다(치는 동안은 안 존다)
       at: typing ? now - p.typed_ago * 1000 : cur.at,
       activity: p.own ? null : appActivity(p.app),
-      // 음악은 이 앱을 쓰는 동안에도 같이 듣는다. 주 활동이 아니라 곁들임이다(감독 derive)
-      music,
+      // 음악은 이 앱을 쓰는 동안에도 같이 듣는다. 주 활동이 아니라 곁들임이다(감독 derive). 나오는 곳은 엔진 모습(nekoHost)
+      ...music,
     });
   };
   setInterval(() => void tick(), POLL_MS);

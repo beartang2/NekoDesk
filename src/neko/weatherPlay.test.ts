@@ -41,7 +41,7 @@ describe("날씨가 마당·방·폰에 같이 넘어간다", () => {
     vi.resetModules();
     const subs = { weather: [] as (() => void)[], remote: [] as (() => void)[] };
     let now: WeatherNow | null = null;
-    const remote = { setWeather: vi.fn() };
+    const remote = { setWeather: vi.fn(), setMusicOut: vi.fn() };
     vi.doMock("./weatherNow", async (orig) => ({
       ...(await orig<object>()),
       weatherNowSnapshot: () => now,
