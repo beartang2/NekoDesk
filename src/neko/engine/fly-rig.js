@@ -23,6 +23,7 @@ export const RIDES = {
   boots: { up: true, back: true }, // 로켓 부츠·망토: 뒷발 부츠로 뿜고 망토를 날리며 앞발을 쭉 뻗고 곧게 난다
   bubble: { down: true, back: true }, // 비눗방울 타기: 큰 방울 안에 쏙 들어가 둥실(사용자 2026-12-16). 누르면 터져 낙하산으로 갈아탄다
   star: { up: true, back: true }, // 별 타기: 지팡이를 휘둘러 끝 별을 키우고 그 위에 앉아 빠르게(사용자 2026-12-16 — 마법 소품을 쓴다)
+  plane: { up: true, back: true }, // 종이비행기: 큰 종이비행기에 엎드려 타고 활공한다(사용자 2026-12-16). 내리면 혼자 날아가 버린다
 };
 
 /** 그 상황(why)에 쓰는 탈것들. ok(키)가 false 인 것(그 자리에선 못 쓰는 것 — 걸 창이 없는 줄 타기)은 뺀다(무게가 아니라 조건) */
@@ -34,6 +35,28 @@ export function ridesFor(why, rides = RIDES, ok = null) {
 export function pickRide(why, last, rnd = Math.random, rides = RIDES, ok = null) {
   const all = ridesFor(why, rides, ok), pool = all.length > 1 ? all.filter((k) => k !== last) : all;
   if (!pool.length) return null;
+  return pool[Math.min(pool.length - 1, Math.floor(rnd() * pool.length))];
+}
+
+/* ---------- 착지(사용자 결정 2026-12-16): 날다 내려앉을 때 다섯 가지 ----------
+   soft 사뿐히 · roll 데굴데굴 구르기 · tada 착지 후 '짠'(꼬리 세우고 뿌듯) · bump 엉덩방아(헛디뎌 쿠당 → 멋쩍게 털 고르기) ·
+   hero 히어로 착지(한쪽 무릎·앞발로 쿵, 먼지 고리, 잠깐 멈췄다 고개 듦). 상황으로 후보를 정하고(무게 없이) 그 안에서 바로 앞에 쓴 것을 빼고 고른다 */
+export const LANDS = ["soft", "roll", "tada", "bump", "hero"];
+/** 이보다(S/초) 빠르게 내려앉으면 빠른 착지(데굴데굴·히어로) */
+export const FAST_LAND = 150;
+/**
+ * 착지 후보. v = 내려앉는 빠르기(S/초), back = 던져졌다가 날아 돌아왔다, clumsy = 어설프다(바닥 가까이서 막 펴거나 갈아탔다·풍선이 다 터졌다),
+ * calm = 움직임 줄이기(사뿐히만)
+ */
+export function landsFor({ v = 0, back = false, clumsy = false, calm = false } = {}) {
+  if (calm) return ["soft"];
+  if (clumsy) return ["bump", "roll"];
+  if (v > FAST_LAND) return ["roll", "hero"];
+  return back ? ["tada", "hero", "soft"] : ["soft", "tada"];
+}
+/** 후보 중 하나. 바로 앞에 쓴 것(last)은 다른 게 있으면 고르지 않는다(pickRide 와 같다) */
+export function pickLand(o, last, rnd = Math.random) {
+  const all = landsFor(o), pool = all.length > 1 ? all.filter((k) => k !== last) : all;
   return pool[Math.min(pool.length - 1, Math.floor(rnd() * pool.length))];
 }
 

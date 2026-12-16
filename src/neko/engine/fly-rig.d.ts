@@ -1,11 +1,18 @@
 /** 유르미가 난다 — 탈것 고르기·리그 물리(fly-rig.js) */
 export type FlyWhy = "down" | "up" | "back";
-export type RideKey = "chute" | "wings" | "jet" | "balloons" | "magic" | "swing" | "boots" | "bubble" | "star";
+export type RideKey = "chute" | "wings" | "jet" | "balloons" | "magic" | "swing" | "boots" | "plane" | "bubble" | "star";
 export const FLY_OPEN_H: number;
 export const THROW_BACK_V: number;
 export const RIDES: Record<RideKey, Partial<Record<FlyWhy, boolean>>>;
 export function ridesFor(why: FlyWhy, rides?: Record<string, Partial<Record<FlyWhy, boolean>>>, ok?: ((key: string) => boolean) | null): string[];
 export function pickRide(why: FlyWhy, last: string | null, rnd?: () => number, rides?: Record<string, Partial<Record<FlyWhy, boolean>>>, ok?: ((key: string) => boolean) | null): string | null;
+/** 착지 다섯 가지(사뿐히·데굴데굴·짠·엉덩방아·히어로) */
+export type LandKind = "soft" | "roll" | "tada" | "bump" | "hero";
+export const LANDS: LandKind[];
+export const FAST_LAND: number;
+export interface LandWhen { v?: number; back?: boolean; clumsy?: boolean; calm?: boolean }
+export function landsFor(o?: LandWhen): LandKind[];
+export function pickLand(o: LandWhen, last: string | null, rnd?: () => number): LandKind;
 export function shouldOpen(o: { armed: boolean; vy: number; remain: number; S: number }): boolean;
 export function steer(x: number, y: number, vx: number, vy: number, gx: number, gy: number, dt: number, o: { vmax: number; amax: number; k?: number }): [number, number];
 export type RopePoint = { x: number; y: number; px: number; py: number };
