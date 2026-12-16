@@ -57,7 +57,7 @@ function throwBack(home: Monitor, hx: number, top: boolean, there: Monitor, t: n
   const cv = document.createElement("canvas");
   const n = createNeko(cv, { transparent: true, world: true, scale: 1 }) as Engine;
   n.setGround(cur.ground); n.setMonitors(rel(cur)); n.setWander(false); n.setChase(false); n.setPerches(perches()); n.step(60);
-  let crosses = 0, pendingTops = -1, edges = 0;
+  let crosses = 0, pendingTops = -1, edges = 0, crossY: number | null = null;
   n.on("edge", (side: unknown) => {
     edges++;
     // Rust neko_screen_cross 흉내: 걸어 건너기는 커서 모니터로만 — 날아 돌아가는 건 엔진이 연 끝(flyCross)일 때만 커서와 상관없이 옮긴다
@@ -65,6 +65,7 @@ function throwBack(home: Monitor, hx: number, top: boolean, there: Monitor, t: n
     const gx = cur.rect[0] + (side === "left" ? -10 : cur.rect[2] + 10), gy = cur.rect[1] + n.cat.y;
     const to = monitors.find((m) => m !== cur && gx >= m.rect[0] && gx < m.rect[0] + m.rect[2] && gy >= m.rect[1] - 400 && gy < m.rect[1] + m.rect[3] + 400);
     if (!to) { n.setEdges({ left: false, right: false }); return; }
+    crossY ??= cur.rect[1] + n.cat.y; // 처음 건너는 높이(전역)
     n.shiftWorld(cur.rect[0] - to.rect[0], cur.rect[1] - to.rect[1], to.ground);
     cur = to; n.setMonitors(rel(cur)); n.setEdges({ left: false, right: false }); size(); n.resize();
     n.setPerches({ tops: [], walls: [] }); pendingTops = 36; // 창 윗변은 조금 뒤에 온다
@@ -87,13 +88,14 @@ function throwBack(home: Monitor, hx: number, top: boolean, there: Monitor, t: n
   let p = [t[0], t[1]];
   for (let i = 0; i < 6; i++) { p = [p[0] + fling, p[1] - 30]; point("pointermove", p); n.step(1); now += 8; }
   point("pointerup", p);
+  const releaseY = cur.rect[1] + n.cat.y;
   let rode: string | null = null, outside = 0, landedAt = -1;
   run(120 * 30, (i) => {
     if (n.cat.fly) rode ??= n.cat.fly.key;
     if (n.cat.x < 0 || n.cat.x > cur.rect[2]) outside = i; // 마지막으로 모니터 밖이던 때
     if (landedAt < 0 && rode && !n.cat.fly) landedAt = i;
   });
-  return { n, cur, crosses, rode, startGlobal, endGlobal: cur.rect[0] + n.cat.x, edges, outside, landedAt };
+  return { n, cur, crosses, rode, startGlobal, endGlobal: cur.rect[0] + n.cat.x, edges, outside, landedAt, crossY, releaseY };
 }
 
 describe("던지면 다른 모니터에서도 잡혔던 자리로 날아 돌아온다", { timeout: 120_000 }, () => {
@@ -104,6 +106,8 @@ describe("던지면 다른 모니터에서도 잡혔던 자리로 날아 돌아�
     expect(r.cur).toBe(A);
     expect(Math.abs(r.endGlobal - r.startGlobal)).toBeLessThan(60);
     expect(r.n.cat.fly).toBeNull();
+    // 처음부터 집(아래쪽 바닥) 쪽으로 대각선: 던진 높이 그대로 가로로 건너지 않고 이미 내려가며 건넌다(옛 코드: 던진 높이로 건넜다)
+    expect(r.crossY! - r.releaseY).toBeGreaterThan(100);
   });
 
   test("왼쪽(더 낮은) 모니터로 옮겨 던져도 오른쪽 원래 모니터의 그 창 위로", () => {

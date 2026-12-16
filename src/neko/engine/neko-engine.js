@@ -453,7 +453,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const sp = L2W(SCRUFF[0], SCRUFF[1]);
     c.scruff.set(sp[0], sp[1]); c.scruff.vx = c.vx; c.scruff.vy = c.vy;
     c.afterGrab = true; c.resume = false; c.nyangT = 0;
-    c.home = { x: c.x, top: c.perch ? c.perch.id : null }; c.flyArm = null; // 세게 던지면 여기로 날아 돌아온다
+    c.home = { x: c.x, top: c.perch ? c.perch.id : null, fy: floorY }; c.flyArm = null; // 세게 던지면 여기로 날아 돌아온다(fy = 디디던 높이 — 다른 모니터에서도 곧장 그쪽으로)
     c.perch = null; c.hopDir = 0; floorY = BASE_Y; // 잡히면 발판에서 떨어진다(놓으면 아래 발판·바닥에 내린다)
     c.annoy += 1; c.puffHold = 1.1; c.tailEp = null; // 꼬리 언어: 잡히는 순간 꼬리펑, 자꾸 잡으면 짜증이 쌓인다
     if (c.act && !actOf(c.act.key).keepOnGrab) endAct(); // 잡히면 하던 걸 그만(음악·나비·공놀이는 이어 간다)
@@ -7018,8 +7018,13 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       if (!over || movedAt > (F.crossAt ?? -1e9)) F.crossAt = over ? time : null;
       if (!next || refused || (F.crossAt != null && time - F.crossAt > 2.5)) return landHere(F);
       if (!EDGES[away]) { setEdges({ ...EDGES, [away]: true }); F.edgeSide = away; F.edgeAt = time; } // 건널 때마다(옮긴 뒤 호스트가 닫는다) 다시 연다
-      const top = Math.max(0, next[1]), low = Math.min(H, next[1] + next[3], BASE_Y), y = clamp(cat.y, top + 110 * S, Math.max(top + 110 * S, low - 70 * S));
-      return [away === "right" ? Math.max(g.x, W + BEYOND * S) : Math.min(g.x, -BEYOND * S), y, low];
+      // 처음부터 집 쪽으로 곧장(대각선, 사용자 2026-12-16 — 가로로 모니터를 건넌 뒤 꺾여 갔다): 집 높이(fy)까지 잇는 줄이 두 모니터가 겹치는 높이에서
+      // 끝을 지나면 그대로, 아니면 겹치는 높이 끝을 지나도록 그 끝으로 먼저 간다(화면 밖 허공으로 건너지 않게)
+      const top = Math.max(0, next[1]), low = Math.min(H, next[1] + next[3], BASE_Y), lo = top + 110 * S, hi = Math.max(lo, low - 70 * S);
+      const tx = g.x, ty = (g.fy ?? low) - (standH() + 22) * S, edge = away === "right" ? W : 0;
+      const yc = cat.y + (ty - cat.y) * clamp((edge - cat.x) / (tx - cat.x || 1), 0, 1); // 줄이 끝을 지나는 높이
+      if (yc >= lo && yc <= hi) return [tx, ty, g.fy ?? low];
+      return [away === "right" ? W + BEYOND * S : -BEYOND * S, clamp(yc, lo, hi), low];
     }
     const t = g.top != null ? TOPS.find((o) => o.id === g.top) : null;
     if (g.top != null && !t) {
@@ -7066,7 +7071,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function flyArmStep(dt) {
     const c = cat, A = c.flyArm;
     A.t += dt;
-    if (A.why === "back") { if (A.t > 0.2) flyStart("back", c.home ? { x: c.home.x, top: c.home.top } : null); return; }
+    if (A.why === "back") { if (A.t > 0.2) flyStart("back", c.home ? { x: c.home.x, top: c.home.top, fy: c.home.fy } : null); return; }
     // 머리 위(그림판 위 끝 — 마당은 모니터 위 끝)도 탈것이 펴질 만큼 남았을 때: 모자라면 조금 더 떨어진 뒤 편다
     if (!c.climbFall && c.y - paneBox()[2] > FLY_ROOM * S && shouldOpen({ armed: true, vy: c.vy, remain: floorY - (c.y + standH() * S), S })) flyStart("down");
   }
@@ -7088,12 +7093,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /** 세계를 옮기면(모니터 건너기·크기 바꾸기) 리그 점도 같이 */
   function flyWorld(mx, my) {
     const c = cat, F = c.fly;
-    if (c.home) c.home.x = mx(c.home.x);
+    if (c.home) { c.home.x = mx(c.home.x); if (c.home.fy != null) c.home.fy = my(c.home.fy); }
     if (!F) return;
     const r = F.rig;
     for (const q of r.pts || []) { q.x = mx(q.x); q.y = my(q.y); }
     for (const b of r.bs || []) for (const q of b.rope) { q.x = q.px = mx(q.x); q.y = q.py = my(q.y); }
-    if (F.goal) F.goal.x = mx(F.goal.x);
+    if (F.goal) { F.goal.x = mx(F.goal.x); if (F.goal.fy != null) F.goal.fy = my(F.goal.fy); }
   }
 
   /* ---------- 얼굴 (실루엣 위, 본 화면에 그린다) ---------- */
