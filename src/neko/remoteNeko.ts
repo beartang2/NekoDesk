@@ -80,6 +80,8 @@ export function createRemoteNeko(send: Send = sendToScreen): NekoController {
     // 반환값을 쓰는 곳은 NekoSlot 문지르기뿐이다. 화면 자리에선 화면 창이 직접 문지른다
     react: (k: string) => { send({ m: "react", args: [k] }); return true; },
     hit: () => false,
+    // 마당 바탕 밝기는 화면 창이 화면을 읽어 직접 넣는다(NekoScreen) — 방 벽 값이 덮으면 안 돼 안 넘긴다
+    setBackdrop: () => {},
     hitCarry: () => null,
     carryRect: () => null,
     carried: () => [],

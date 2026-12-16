@@ -22,6 +22,7 @@ import { roomWindows, WINDOW_PAD } from "./room-window.js";
 import { WEAR_SLOTS, GARMENT_SLOTS, WEAR_TAIL_AT, neckLift, wearBox, wearFrame, wearTexBox } from "./wear-frame.js";
 import { composeGarment, cutOf } from "./wear-cut.js";
 import { COATS, EYES, INK, WHITE, coatOf, hex2rgb, mixc } from "./coat-colors.js";
+import { HYSTERESIS, isBright, visibleAccent } from "./tone.js";
 import { THROW_BACK_V, RIDES, pickRide, pickLand, shouldOpen, steer, makeRope, stepRope, pushApart, stepSwing, hookPath, stepHang, lob, HOOK, canopyRest, stepCanopy, stepWing, makeWing, WING_WIDTH, wingFeathers } from "./fly-rig.js";
 import * as WP from "./weather-play.js";
 
@@ -153,18 +154,49 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     dark: { "stage-hi": "#7a7483", "stage-lo": "#2a2731", floor: "#221f28", accent: "#a78bfa", fg: "#ece9f3", rig: "#72c6ef", shadow: "rgba(0, 0, 0, 0.32)" },
   };
   let themeDark = options.dark !== false;
-  let accentCol = null; // 앱 포인트 색(설정 › 포인트 색상 — setTheme accent). 있으면 테마 강조색을 덮어 소품·반짝이·음표가 따른다
+  let accentCol = null; // 고른 포인트 색(설정 › 포인트 색상 — setTheme accent = --accent-base). 있으면 테마 강조색을 덮어 소품·반짝이·음표가 따른다
+  // 네코 뒤 바탕(사용자 2026-12-16): setBackdrop 밝기(0~1, capture.rs 의 화면 흑백 잣대). null 이면 앱 테마의 바탕으로 본다
+  let backdrop = null, backBright = false, accentFade = null;
   /* 아우라(사용자 2026-12-15): 고양이 둘레 아주 옅은 포인트 색 빛 — 털이 바탕과 비슷해도 경계가 겨우 갈린다(선 없이, '선택된' 느낌이 안 나게).
      캔버스에 CSS drop-shadow 를 건다: 합성 때 GPU 가 흐린다(캔버스 그림·shadowBlur 는 그대로). 마당은 뒤(배경화면·다른 창)를 모르니 늘 아주 옅게
      (반경 5·0.22 — 나비·풍선·효과에도 같이 둘린다), 방·거실·폰은 호스트가 벽과의 대비로 잰 세기(setAura 0..1 → 반경 5~6·투명도 0~0.36, 0 이면 안 건다) */
   let auraK = 0, auraSet = ""; // auraSet: 엔진이 마지막으로 건 filter — 안 건 filter(호스트 것: 부팅 네코 테두리 nekoRim)는 안 지운다
   function applyAura() {
     const [r, a] = WORLD ? [5, 0.22] : [5 + auraK, 0.36 * auraK];
-    const c = hex2rgb(/^#[0-9a-f]{6}$/i.test(theme.accent || "") ? theme.accent : "#e8618c");
+    let c = hex2rgb(/^#[0-9a-f]{6}$/i.test(theme.accent || "") ? theme.accent : "#e8618c");
+    // 바탕을 알면 빛 색은 바탕의 반대 톤(밝은 바탕엔 조금 짙게, 어두운 바탕엔 밝게) — 세기·반경은 그대로
+    if (backdrop != null) c = mixc(c, backBright ? [40, 30, 50] : [255, 255, 255], backBright ? 0.25 : 0.4).map(Math.round);
     const f = a >= 0.01 ? `drop-shadow(0 0 ${(r * clamp(S || 1, 0.6, 1.4)).toFixed(1)}px rgba(${c.join(", ")}, ${a.toFixed(3)}))` : "";
     if (f !== auraSet) canvas.style.filter = auraSet = f;
   }
-  function readTheme() { Object.assign(theme, THEMES[themeDark ? "dark" : "light"]); if (accentCol) theme.accent = accentCol; }
+  function readTheme() { Object.assign(theme, THEMES[themeDark ? "dark" : "light"]); accentFade = null; if (accentCol) theme.accent = propAccent(); }
+  /** 지금 바탕에서 쓸 포인트 색: 고른 색이 바탕과 갈리면 그대로, 아니면 경계가 보일 만큼만 옮긴다(tone.js). 바탕을 모르면 앱 테마의 바탕 밝기 */
+  function propAccent() { return visibleAccent(accentCol, backdrop ?? (themeDark ? 0.15 : 0.93), backdrop == null ? !themeDark : backBright); }
+  /** 네코 뒤 바탕 밝기(0~1, null = 모름). 자잘한 흔들림은 무시하고(HYSTERESIS), 색은 0.4초에 걸쳐 물든다(움직임 줄이기면 바로) */
+  function setBackdrop(v) {
+    v = Number.isFinite(v) ? clamp(v, 0, 1) : null;
+    if (v === backdrop || (v != null && backdrop != null && Math.abs(v - backdrop) < HYSTERESIS)) return;
+    if (v != null) backBright = isBright(v, backdrop == null ? undefined : backBright);
+    backdrop = v;
+    if (accentCol) {
+      const to = propAccent();
+      if (to !== (accentFade ? accentFade.to : theme.accent)) {
+        if (reduced.matches) { theme.accent = to; accentFade = null; }
+        else accentFade = { from: theme.accent, to, t: 0 };
+      }
+    }
+    applyAura();
+  }
+  /** 물들이기 — 8단으로 나눠(방울 막처럼 색으로 구운 것이 단마다만 다시 굽게) */
+  function accentStep(dt) {
+    const f = accentFade;
+    if (!f) return;
+    f.t += dt;
+    const k = Math.min(1, Math.ceil((f.t / 0.4) * 8) / 8);
+    const hex = k < 1 ? "#" + mixc(hex2rgb(f.from), hex2rgb(f.to), k).map((v) => Math.round(v).toString(16).padStart(2, "0")).join("") : f.to;
+    if (k === 1) accentFade = null;
+    if (hex !== theme.accent) { theme.accent = hex; applyAura(); }
+  }
   /** 포인트 색 계열: k > 0 은 흰색 쪽(옅게), k < 0 은 먹색 쪽(짙게). 소품의 색 있는 부분이 쓴다 */
   const ptc = (k = 0) => { const c = mixc(hex2rgb(theme.accent), k >= 0 ? [255, 255, 255] : [40, 30, 50], Math.abs(k)); return `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`; };
 
@@ -683,6 +715,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const c = cat; time += dt; c.modeT += dt;
     gapeStep(dt);
     feelStep(dt);
+    accentStep(dt);
     dreamStep(dt);
     c.nyangT = Math.max(0, c.nyangT - dt); c.petT = Math.max(0, (c.petT || 0) - dt); c.petSulk = Math.max(0, (c.petSulk || 0) - dt);
     c.petLean = Math.max(0, c.petLean - dt);
@@ -9339,6 +9372,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     },
     /** 아우라 세기(0..1, 방·거실·폰 — 호스트가 벽과의 대비로 잰다). 마당은 늘 아주 옅게라 무시한다 */
     setAura(k) { auraK = Number.isFinite(k) ? clamp(k, 0, 1) : 0; applyAura(); },
+    /** 네코 뒤 바탕 밝기(0..1, null = 모름 — 앱 테마). 마당은 화면 창이 화면 밝기를, 방·거실·폰은 감독이 벽을 넘긴다 */
+    setBackdrop,
     /** 프레임 상한(0 이면 화면 주사율). 졸 때 15·잡힐 때 60 은 엔진이 알아서 */
     setMaxFps(fps) { maxFps = Number.isFinite(fps) && fps > 0 ? fps : 0; kick(); },
     resize,
@@ -9474,7 +9509,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     debug: { // 회귀 검사용(qa/neko)
       /** 옷이 덮어 숨긴 털(몸통 외곽 점마다)과 다리마다의 소매·바짓가랑이 — 이번 그림 기준 */
       wearCover: () => { wearTex(); return { fur: wornFur && [...wornFur], legs: wornLegs && [...wornLegs] }; },
-      bodyWorld, legSamples, tailSamples, L2W, H2W, furReach, pawFor, hipWorld, towerMoves,
+      bodyWorld, legSamples, tailSamples, L2W, H2W, furReach, pawFor, hipWorld, towerMoves, ptc, accent: () => theme.accent,
       /** 비눗방울 막 무늬를 구운 횟수(포인트 색·테마가 바뀔 때만 는다) */
       get bubbleBakes() { return bubbleBakes; },
       /** 그림판 끝 검사: 그림판 [x0, x1, y0, y1] 과 보이는 것마다 { what, box: [x0, y0, x1, y1], alpha } — 효과·놓아 보낸 풍선·떠나는 나비·낙하산 갓·풍선 다발 */

@@ -242,6 +242,11 @@ export interface NekoController {
   setTheme(t: { dark: boolean; accent?: string }): void;
   /** 아우라 세기(0..1, 방·거실·폰 — 벽과의 대비로 잰다): 고양이 둘레 아주 옅은 포인트 색 빛. 마당은 늘 아주 옅게라 무시한다 */
   setAura(k: number): void;
+  /**
+   * 네코 뒤 바탕 밝기 0~1(capture.rs 의 화면 흑백 잣대 — sRGB 로 눌린 회색). null = 모름(앱 테마). 소품 포인트 색은 고른 색이 그 바탕과
+   * 안 갈릴 때만 살짝 옮기고, 아우라는 바탕의 반대 톤. 0.4초에 걸쳐 물든다. 마당 대리(remoteNeko)는 안 넘긴다 — 화면 창이 직접 읽는다
+   */
+  setBackdrop(brightness: number | null): void;
   /** 0 이면 제한 없음 */
   /** 프레임 상한(0 이면 화면 주사율). 졸 때 15·잡힐 때 60 은 엔진이 알아서 바꾼다 — 호스트는 사용자 설정값만 넘긴다 */
   setMaxFps(fps: number): void;

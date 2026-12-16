@@ -37,6 +37,14 @@ describe("remoteNeko(대리 컨트롤러)", () => {
     expect((neko as unknown as { then?: unknown }).then).toBeUndefined();
   });
 
+  it("바탕 밝기(setBackdrop)는 안 넘긴다 — 마당은 화면 창이 화면 밝기를 읽는다(방 벽 값이 덮으면 안 된다)", () => {
+    const sent: NekoCmd[] = [];
+    const neko = createRemoteNeko((c) => sent.push(c));
+    neko.setBackdrop(0.9);
+    neko.setAura(0.5);
+    expect(sent).toEqual([{ m: "setAura", args: [0.5] }]);
+  });
+
   it("값 읽기는 값으로 답한다(명령 함수가 아니다) — 마당엔 가구가 없다(사용자: 마당에선 혼자 물건 툭툭 치기를 전혀 안 한다)", () => {
     const sent: NekoCmd[] = [];
     const neko = createRemoteNeko((c) => sent.push(c));

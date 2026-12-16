@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { coatColors, type CoatColors } from "./engine/coat-colors";
+import { contrast, luminance } from "./engine/tone.js";
 import type { NekoAppearance } from "./engine/neko-engine";
 
 /**
@@ -13,12 +14,7 @@ import type { NekoAppearance } from "./engine/neko-engine";
 /** 이 대비(WCAG 대비 비) 아래면 바탕에 묻힌다: 까망·다크 1.05, 하양·라이트 1.02, 크림·라이트 1.30 */
 export const LOW_CONTRAST = 1.25;
 
-/** #rrggbb 의 상대 휘도(WCAG) */
-export function luminance(hex: string): number {
-  const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
-}
-export const contrast = (y1: number, y2: number) => (Math.max(y1, y2) + 0.05) / (Math.min(y1, y2) + 0.05);
+export { contrast, luminance };
 
 /** 털 색을 면적 몫으로: 포인트는 끝(귀·얼굴·발·꼬리 — 실루엣 가장자리)이 넷 중 둘쯤, 줄무늬는 줄이 셋 중 하나쯤, 흰 반점·삼색의 흰 털 */
 export function furShares(c: CoatColors): [string, number][] {

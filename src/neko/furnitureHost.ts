@@ -21,10 +21,14 @@ export type FurnitureCtrl = NekoController & {
   on<K extends keyof FurnitureEvents>(ev: K, fn: (p: FurnitureEvents[K]) => void): () => void;
 };
 
-/** 포인트 색(--accent)을 #rrggbb 로 — 캣타워 방석. 캔버스가 아무 CSS 색이나 그 꼴로 바꿔 준다 */
+/**
+ * 고른 포인트 색(--accent-base, 없으면 --accent)을 #rrggbb 로 — 네코 소품·가구. --accent 는 글자·버튼용이라 테마에 맞춰 밝기를 옮긴 색이다
+ * (라이트에선 고른 색보다 진하다 — 사용자 2026-12-16). 캔버스가 아무 CSS 색이나 그 꼴로 바꿔 준다
+ */
 export function accentHex(): string {
   const c = document.createElement("canvas").getContext("2d");
-  const v = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
+  const css = getComputedStyle(document.documentElement);
+  const v = (css.getPropertyValue("--accent-base") || css.getPropertyValue("--accent")).trim();
   if (!c || !v) return "";
   c.fillStyle = v;
   return /^#[0-9a-f]{6}$/i.test(c.fillStyle) ? c.fillStyle : "";

@@ -23,6 +23,7 @@ import { useNekoController } from "./nekoHost";
 import { useAccent } from "./furnitureHost";
 import { coatColors } from "./engine/coat-colors";
 import { auraStrength, wallLuminance } from "./nekoRim";
+import { toGray } from "./engine/tone.js";
 import { useNekoStore } from "./nekoStore";
 import { nekoWeather, weatherNowSnapshot } from "./weatherNow";
 import { walkWish } from "../lib/walk";
@@ -85,10 +86,15 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
   useEffect(() => { ctrl?.setTheme({ dark: isDark, accent }); }, [ctrl, isDark, accent]);
   // 아우라: 털이 벽과 비슷해 경계가 묻히는 만큼만 둘레에 아주 옅은 포인트 색 빛(사용자 2026-12-15). 잘 보이는 털이면 0 — filter 를 안 건다(폰 발열).
   // 테마 class·벽 칠이 바뀐 뒤 재게 한 프레임 미룬다. 마당 엔진은 늘 아주 옅게라 이 값을 무시한다
+  // 바탕 밝기(setBackdrop): 방·거실·폰은 네코 뒤가 벽이다. 마당 대리(remoteNeko)는 안 넘긴다 — 마당은 화면 창이 화면 밝기를 읽는다
   const appearance = useNekoStore((s) => s.appearance);
   useEffect(() => {
     if (!ctrl) return;
-    const id = requestAnimationFrame(() => ctrl.setAura(auraStrength(coatColors(appearance), wallLuminance())));
+    const id = requestAnimationFrame(() => {
+      const wall = wallLuminance();
+      ctrl.setAura(auraStrength(coatColors(appearance), wall));
+      ctrl.setBackdrop(toGray(wall));
+    });
     return () => cancelAnimationFrame(id);
   }, [ctrl, isDark, accent, appearance]);
 
