@@ -213,6 +213,22 @@ test.each([["right", 1400], ["left", 300]] as const)("찾아올 땐 가까운 �
   expect(side === "right" ? y.eng.cat.x > A.rect[2] : y.eng.cat.x < 0).toBe(true);
 });
 
+/** 사용자 2026-12-16 '가운데 데스크탑 창 위에 있었는데 오른쪽 전체화면 앱으로 갔더니 오른쪽에서 걸어 들어옴': Rust 가 떠날 때 본 미끄럼
+ *  쪽("left"·"right")을 주면 가까운 끝이 아니라 그쪽 끝에서 들어와 넘기 전 자리까지 걷는다 */
+test.each([["left", 1400], ["right", 300]] as const)("떠날 때 본 미끄럼 쪽(%s) 끝에서 들어온다 — 가까운 끝이 반대여도", async (side, x0) => {
+  const y = new Yard(A);
+  const base = h.invoke.getMockImplementation()!;
+  h.invoke.mockImplementation(async (cmd: string, a?: unknown) => (cmd === "neko_screen_follow" ? side : base(cmd, a as never)));
+  Object.assign(y.eng.cat, { x: x0 });
+  await y.run(500);
+  y.space(false);
+  await y.run(8000, () => y.eng.cat.x < 0 || y.eng.cat.x > A.rect[2]);
+  expect(side === "left" ? y.eng.cat.x < 0 : y.eng.cat.x > A.rect[2]).toBe(true);
+  await y.run(15000, () => Math.abs(y.eng.cat.x - x0) < 30);
+  expect(Math.abs(y.eng.cat.x - x0)).toBeLessThan(30);
+  expect(y.crossed).toEqual([]);
+});
+
 /**
  * 잡기 범위(사용자 2026-12-09 '줄어든 것 같다'): 0.1.61 전과 같다 — 머리 둘레 38·몸 타원 50×34(배율 S 곱). 그 안이면 화면 창이 Rust 에
  * 고양이 위라고 알리고(클릭을 받는다) 그 점은 캔버스(눌림을 받는 곳) 안이다. 밖이면 클릭을 흘린다

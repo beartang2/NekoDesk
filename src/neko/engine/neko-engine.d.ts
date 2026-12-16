@@ -283,8 +283,8 @@ export interface NekoController {
   setOwner(here: boolean): void;
   /** 주인이 불렀다(빠른 질문): 한가하면 기다리지 않고 알아챈다(자는 중·활동 중·토라짐이면 그대로) */
   call(): void;
-  /** "seek" 뒤 호스트가 창을 지금 데스크탑으로 옮겼다(숨긴 채): 가까운 좌우 끝 밖에서 지금 자리 근처까지 종종걸음으로 들어온다 */
-  arrive(): void;
+  /** "seek" 뒤 호스트가 창을 지금 데스크탑으로 옮겼다(숨긴 채): from 끝(주인이 간 쪽의 반대 — 모르면 가까운 좌우 끝) 밖에서 지금 자리 근처까지 종종걸음으로 들어온다 */
+  arrive(from?: "left" | "right"): void;
   /** "seek" 뒤 창을 못 옮겼다: 두리번을 접고 한가해지면 다시 알아챈다 */
   seekFailed(): void;
   /**

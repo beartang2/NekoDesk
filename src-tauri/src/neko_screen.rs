@@ -289,6 +289,10 @@ struct State {
     cat_cg: Option<(usize, u32)>,
     /// 고양이 데스크탑이 미끄러지기 시작한 때(발판을 멈춘다, SLIDE_MAX 까지 — `hold_for_slide`)
     sliding: Option<Instant>,
+    /// 주인이 곁에 있을 때 마지막으로 본 고양이 데스크탑 미끄럼 쪽·때(`watch_slide` — 틱마다)
+    slid: Option<(Side, Instant)>,
+    /// 주인이 떠날 때 고양이 데스크탑이 미끄러진 쪽 — 주인은 그 반대쪽 데스크탑에 있다. 찾아올 땐 이쪽 끝에서 들어온다(`follow_owner`)
+    left_by: Option<Side>,
     poller: bool,
 }
 
@@ -343,6 +347,8 @@ impl State {
         perch_held: None,
         cat_cg: None,
         sliding: None,
+        slid: None,
+        left_by: None,
         poller: false,
     };
 }
@@ -1006,6 +1012,9 @@ fn owner_moved(st: &mut State, here: bool) {
     st.ride = None;
     st.perch_seen = None;
     st.sliding = None;
+    // 떠날 땐 방금(SLIDE_MAX 안) 본 미끄럼 쪽을 남긴다 — 넘김 알림은 미끄럼이 끝난 뒤에 온다. 못 봤거나 오래됐으면 모른다
+    st.left_by = if here { None } else { st.slid.filter(|s| s.1.elapsed() < SLIDE_MAX).map(|s| s.0) };
+    st.slid = None;
 }
 
 /// 다 읽은 창으로 낸 발판(`tops`)에서 올라탄 창(`perch`)의 윗변이 없어졌거나, 그 창은 그대로인데(`old` — 지난번 읽은 자리와
@@ -1083,22 +1092,39 @@ fn lost_perch(gone: bool, cat_here: bool, back_at: Option<Instant>, held: Option
 }
 
 /// 화면 창: 고양이가 주인이 없어진 걸 알아채고 두리번거린 뒤 찾으러 간다 — 고양이 창을 지금 데스크탑으로 옮긴다(숨긴 채. 화면 창이
-/// 가장자리 밖에 세우고 그린 뒤 `neko_screen_reveal`). 반환: "moved" 옮겼다, "here" 그새 주인이 돌아와 이미 같은 데스크탑(옮기지 않는다),
-/// "away" 못 옮겼다.
+/// 가장자리 밖에 세우고 그린 뒤 `neko_screen_reveal`). 반환: "left"·"right" 옮겼다 — 그쪽 끝에서 들어온다(떠날 때 본 미끄럼,
+/// 사용자 2026-12-16 '오른쪽 데스크탑으로 갔는데 오른쪽에서 걸어 들어옴'), "moved" 옮겼다 — 쪽은 모른다(가까운 끝),
+/// "here" 그새 주인이 돌아와 이미 같은 데스크탑(옮기지 않는다), "away" 못 옮겼다.
 pub fn follow_owner(app: &AppHandle) -> Result<&'static str, AppError> {
     let win = app.get_webview_window(LABEL).ok_or("화면 창이 없어.")?;
     let ns = win.ns_window()? as usize;
     let r = move_to_active_space(app, ns, true)?;
     log::info!(target: "space", "주인 찾으러 가기: {r}");
     let mut st = STATE.lock()?;
-    if r == "moved" {
+    let r = came_in(r, st.left_by);
+    if r != "here" && r != "away" {
         st.hidden_at = Some(Instant::now()); // 안 그려도 REVEAL_AFTER 뒤엔 보인다
         st.perch_win = None; // 창에서 내려와 왔다(엔진 arrive) — 옛 데스크탑의 그 창은 붙들지 않는다
+        log::info!(target: "neko", "찾아와 {}", match st.left_by {
+            Some(Side::Left) => "왼쪽 끝에서 들어온다 — 떠날 때 고양이 데스크탑이 왼쪽으로 미끄러졌다(주인은 오른쪽 데스크탑에)",
+            Some(Side::Right) => "오른쪽 끝에서 들어온다 — 떠날 때 고양이 데스크탑이 오른쪽으로 미끄러졌다(주인은 왼쪽 데스크탑에)",
+            None => "가까운 끝에서 들어온다 — 떠날 때 미끄럼을 못 봤다",
+        });
     }
     if r != "away" {
         owner_moved(&mut st, true);
     }
     Ok(r)
+}
+
+/// 옮겼으면(`moved`) 떠날 때 본 미끄럼 쪽(`left_by`)을 들어올 끝으로 돌려준다("left"·"right" — 모르면 "moved": 엔진이 가까운 끝).
+/// "here"·"away" 는 그대로
+fn came_in(r: &'static str, left_by: Option<Side>) -> &'static str {
+    match (r, left_by) {
+        ("moved", Some(Side::Left)) => "left",
+        ("moved", Some(Side::Right)) => "right",
+        _ => r,
+    }
 }
 
 /// 고양이 창을 지금 데스크탑으로(공식 기능 두 단계 — `macos::join_active_space` 뒤 SPACE_SETTLE 지나 `settle_space`). `hide` 면 숨긴 채(찾아와
@@ -1163,6 +1189,7 @@ fn poll(app: AppHandle) {
         let near = active && here && follow(&app, &mut sent, &mut away_sent);
         if active && here {
             perch_tick(&app);
+            watch_slide(&app);
         } else {
             sent = None;
         }
@@ -1344,9 +1371,30 @@ struct PerchDebug {
 /// 자리에 있다고 한다(`cat` — 고양이 창의 창 서버 자리). 데스크탑을 넘기는 동안 그 데스크탑 창들은 미끄러지는 자리로 읽힌다
 /// (523f22f 뒤 로그: 올라탄 창이 [1729, 209, …] → [2850, 209, …], 돌아올 땐 [484, …] 에서) — 그 사이 읽은 발판으로 타고 가거나
 /// 떨어지면 안 된다. 데스크탑은 옆으로만 미끄러진다 — 크기·높이가 다르거나 못 읽으면 아니라고 본다(모르면 지금처럼).
-fn sliding(cat: Option<[f64; 4]>, mon: [f64; 4]) -> bool {
+/// 반환은 미끄러지는 쪽: 왼쪽(창이 모니터보다 왼쪽)이면 주인은 오른쪽 데스크탑으로 가는 중이다.
+fn slide_side(cat: Option<[f64; 4]>, mon: [f64; 4]) -> Option<Side> {
     let near = |a: f64, b: f64| (a - b).abs() < 0.5;
-    cat.is_some_and(|r| near(r[1], mon[1]) && near(r[2], mon[2]) && near(r[3], mon[3]) && !near(r[0], mon[0]))
+    cat.filter(|r| near(r[1], mon[1]) && near(r[2], mon[2]) && near(r[3], mon[3]) && !near(r[0], mon[0]))
+        .map(|r| if r[0] < mon[0] { Side::Left } else { Side::Right })
+}
+
+/// 고양이 창의 창 서버 자리(못 읽으면·화면에 없으면 None)
+fn cat_seen(app: &AppHandle) -> Option<[f64; 4]> {
+    cat_window_id(app).and_then(|id| match unsafe { crate::neko_perch::macos::window_seen(id) } {
+        crate::neko_perch::macos::Seen::At(r) => Some(r),
+        _ => None,
+    })
+}
+
+/// 주인이 곁에 있는 동안 틱마다: 고양이 데스크탑이 미끄러지면 그 쪽을 적어 둔다(바닥에 있어도 — 발판은 띄엄띄엄 읽어 짧은 미끄럼을
+/// 놓친다). 넘겨 떠나면 `owner_moved` 가 남겨, 찾아올 때 그쪽 끝에서 들어온다
+fn watch_slide(app: &AppHandle) {
+    let cat = cat_seen(app);
+    let Ok(mut st) = STATE.lock() else { return };
+    let Some(mon) = pick(&st.screens, st.at).map(|s| s.rect) else { return };
+    if let Some(side) = slide_side(cat, mon) {
+        st.slid = Some((side, Instant::now()));
+    }
 }
 
 /// 미끄럼으로 발판을 이보다 오래 멈추지는 않는다 — 고양이 창이 늘 옆으로 비켜 읽히는 설정이 있어도 발판이 영영 멈추지 않게
@@ -1368,12 +1416,9 @@ fn cat_window_id(app: &AppHandle) -> Option<u32> {
 /// 이번 발판은 버리고 멈춘다(true): 보내지 않고, 읽은 창 자리(`wins`)도 안 고친다 — 끝나면 미끄럼 전 자리와 견준다. 엔진의
 /// 고양이는 그 창 위 그대로, 화면에선 고양이 창과 그 창이 함께 미끄러진다.
 fn hold_for_slide(app: &AppHandle, mon: [f64; 4]) -> bool {
-    let cat = cat_window_id(app).and_then(|id| match unsafe { crate::neko_perch::macos::window_seen(id) } {
-        crate::neko_perch::macos::Seen::At(r) => Some(r),
-        _ => None,
-    });
+    let cat = cat_seen(app);
     let Ok(mut st) = STATE.lock() else { return false };
-    if !sliding(cat, mon) {
+    if slide_side(cat, mon).is_none() {
         st.sliding = None;
         return false;
     }
@@ -2442,13 +2487,42 @@ mod tests {
     #[test]
     fn the_cat_window_read_off_its_monitor_means_a_slide() {
         let mon = [1710.0, 0.0, 1920.0, 1080.0];
-        assert!(!sliding(Some(mon), mon));
-        assert!(sliding(Some([2831.0, 0.0, 1920.0, 1080.0]), mon));
-        assert!(!sliding(Some([600.0, -40.0, 1920.0, 1080.0]), mon)); // 위아래로는 안 미끄러진다
-        assert!(!sliding(Some([600.0, 0.0, 1920.0, 1000.0]), mon)); // 크기가 다르다
-        assert!(sliding(Some([600.0, 0.0, 1920.0, 1080.0]), mon));
-        assert!(!sliding(Some([0.0, 0.0, 1710.0, 1112.0]), mon)); // 다른 모니터로 옮기는 중(크기 다름)
-        assert!(!sliding(None, mon));
+        assert_eq!(slide_side(Some(mon), mon), None);
+        assert_eq!(slide_side(Some([2831.0, 0.0, 1920.0, 1080.0]), mon), Some(Side::Right)); // 주인은 왼쪽 데스크탑으로
+        assert_eq!(slide_side(Some([600.0, -40.0, 1920.0, 1080.0]), mon), None); // 위아래로는 안 미끄러진다
+        assert_eq!(slide_side(Some([600.0, 0.0, 1920.0, 1000.0]), mon), None); // 크기가 다르다
+        assert_eq!(slide_side(Some([600.0, 0.0, 1920.0, 1080.0]), mon), Some(Side::Left)); // 주인은 오른쪽 데스크탑으로
+        assert_eq!(slide_side(Some([0.0, 0.0, 1710.0, 1112.0]), mon), None); // 다른 모니터로 옮기는 중(크기 다름)
+        assert_eq!(slide_side(None, mon), None);
+    }
+
+    /// 사용자 2026-12-16 '가운데 데스크탑 창 위에 있었는데 오른쪽 전체화면 앱으로 갔더니 오른쪽에서 걸어 들어옴': 떠날 때 본 미끄럼
+    /// 쪽 끝에서 들어온다(왼쪽으로 미끄러졌으면 주인은 오른쪽 — 왼쪽 끝에서). 못 봤거나 오래됐으면 가까운 끝
+    #[test]
+    fn coming_to_find_the_owner_enters_from_the_side_the_desktop_slid() {
+        let leave = |slid: Option<(Side, Instant)>| {
+            let mut st = State::NEW;
+            st.slid = slid;
+            owner_moved(&mut st, false);
+            assert_eq!(st.slid, None);
+            st.left_by
+        };
+        let now = Instant::now();
+        assert_eq!(leave(Some((Side::Left, now))), Some(Side::Left));
+        assert_eq!(leave(Some((Side::Right, now))), Some(Side::Right));
+        assert_eq!(leave(None), None); // 못 봤다(너무 빠름·줄인 움직임)
+        assert_eq!(leave(now.checked_sub(SLIDE_MAX * 2).map(|t| (Side::Left, t))), None); // 오래전 미끄럼
+        assert_eq!(came_in("moved", Some(Side::Left)), "left");
+        assert_eq!(came_in("moved", Some(Side::Right)), "right");
+        assert_eq!(came_in("moved", None), "moved"); // 가까운 끝
+        assert_eq!(came_in("here", Some(Side::Left)), "here");
+        assert_eq!(came_in("away", Some(Side::Left)), "away");
+        // 돌아오면 지운다 — 다시 떠날 땐 그때 본 미끄럼으로
+        let mut st = State::NEW;
+        st.left_by = Some(Side::Left);
+        st.slid = Some((Side::Right, now));
+        owner_moved(&mut st, true);
+        assert_eq!((st.left_by, st.slid), (None, None));
     }
 
     /// 떠날 때는 올라탄 창·읽은 창·보낸 발판을 지우지 않고, 돌아오면 그때부터 붙든다

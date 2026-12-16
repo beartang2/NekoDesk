@@ -8133,7 +8133,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
      고양이 창은 한 데스크탑에만 있어 주인이 넘기면 고양이는 옛 데스크탑에 그대로 남는다(setOwner(false)). 알아채기는 고양이 상태로만
      정한다 — 확률·난수 없음: 자는 중(눕기)이면 모르고 깨면, 활동 중이면 끝나고, 토라졌으면 풀리고, 산책 중이면 돌아와서 — 한가한
      채로 NOTICE_S 가 지나면 알아챈다(빠른 질문으로 부르면(call) 한가할 때 기다리지 않는다). 알아채면 두리번(몸을 양쪽으로 돌리고 꼬리
-     물음표)한 뒤 "seek" → 호스트가 창을 지금 데스크탑으로 옮기고 arrive → 가까운 좌우 끝 밖에서 넘기 전 자리 근처까지 종종걸음으로
+     물음표)한 뒤 "seek" → 호스트가 창을 지금 데스크탑으로 옮기고 arrive → 주인이 간 쪽의 반대 끝(Rust 가 떠날 때 본 미끄럼 —
+     모르면 가까운 끝) 밖에서 넘기 전 자리 근처까지 종종걸음으로
      들어온다(하던 자세는 멈춘 뒤 다시, 창 위였으면 내려온 셈, 입에 문 것은 그대로). 그새 주인이 돌아오면(setOwner(true)) 두리번을
      멈추고 그 자리에 그대로 있는다. 안 보이는 동안 호스트가 advance 로 시간을 흘린다(그리지 않는다) */
   const NOTICE_S = 3;   // 한가한 채로 이만큼(초) 지나면 주인이 없는 걸 알아챈다
@@ -8169,12 +8170,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       c.ears.forEach((e) => (e.v -= 2.5)); // 귀를 쫑긋
     }
   }
-  /** 호스트가 창을 지금 데스크탑으로 옮겼다(숨긴 채): 가까운 끝 밖에 세우고 넘기 전 자리 근처까지 종종걸음으로 들어온다 */
-  function arrive() {
+  /** 호스트가 창을 지금 데스크탑으로 옮겼다(숨긴 채): from 끝(모르면 가까운 끝) 밖에 세우고 넘기 전 자리 근처까지 종종걸음으로 들어온다 */
+  function arrive(from) {
     const c = cat, to = c.x;
     setOwner(true);
     if (AWAY) return;
-    placeOutside(to < W / 2 ? "left" : "right");
+    placeOutside(from === "left" || from === "right" ? from : to < W / 2 ? "left" : "right");
     c.trot = true;
     walkTo(to);
   }

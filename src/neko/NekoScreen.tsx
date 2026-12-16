@@ -372,12 +372,13 @@ export function NekoScreen() {
     // 시간을 흘린다 — 그리는 동안엔 엔진이 아무것도 안 한다
     const unseenTimer = setInterval(() => ctrl.advance(UNSEEN_TICK_MS / 1000), UNSEEN_TICK_MS);
     const offSeek = ctrl.on("seek", () => {
-      void invoke<"moved" | "here" | "away">("neko_screen_follow")
+      // left·right: 옮겼다 — 그쪽 끝에서 들어온다(떠날 때 본 미끄럼), moved: 옮겼다 — 쪽은 모른다(가까운 끝)
+      void invoke<"left" | "right" | "moved" | "here" | "away">("neko_screen_follow")
         .then((r) => {
           if (r === "away") { ctrl.seekFailed(); return; }
           ctrl.setOwner(true);
-          if (r !== "moved") return; // 그새 주인이 돌아왔다: 그 자리에 그대로
-          ctrl.arrive();
+          if (r === "here") return; // 그새 주인이 돌아왔다: 그 자리에 그대로
+          ctrl.arrive(r === "moved" ? undefined : r);
           wake();
           requestAnimationFrame(() => requestAnimationFrame(() => void invoke("neko_screen_reveal").catch(() => {}))); // 새 자리 그림이 올라온 뒤에
         })
