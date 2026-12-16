@@ -28,7 +28,7 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-function yard(o: { fly?: boolean } = {}) {
+function yard(o: { fly?: boolean; world?: boolean } = {}) {
   Object.assign(window, { innerWidth: 1400, innerHeight: 900 });
   const n = createNeko(document.createElement("canvas"), { transparent: true, world: true, scale: 1, ...o }) as Engine;
   n.setGround(900); n.setWander(false); n.setChase(false); n.step(240);
@@ -60,5 +60,17 @@ describe("devFly", () => {
     expect(n.devFly("없는탈것", "down")).toBe(false);
     expect(n.cat.fly).toBeNull();
     expect(yard({ fly: false }).n.devFly("chute", "down")).toBe(false);
+  });
+
+  test("탈것이 지금 못 쓰면(can) 안 펴고 까닭을 알린다 — 걸 창이 없으면 털실 줄은 여느 날기로 날지 않는다. 마당 전용·안 하는 상황도", () => {
+    const { n } = yard();
+    expect(n.devFlyBlock("swing", "back")).toBe("걸 창 없음");
+    expect(n.devFly("swing", "back")).toBe(false);
+    expect(n.cat.fly).toBeNull();
+    expect(n.devFlyBlock("chute", "up")).toBe("이 상황엔 안 탐");
+    expect(n.devFlyBlock("jet", "back")).toBeNull();
+    const room = yard({ world: false }).n;
+    expect(room.devFlyBlock("swing", "back")).toBe("마당에서만");
+    expect(room.devFly("swing", "back")).toBe(false);
   });
 });

@@ -81,17 +81,15 @@ export function NekoDevPlay() {
           {Object.keys(rides).map((r) => (
             <div key={r} style={row}>
               <span>{RIDE_LABEL[r] ?? r}</span>
-              {WHYS.filter((w) => rides[r][w]).map((w) => (
-                <button
-                  key={w}
-                  type="button"
-                  className="settings-btn"
-                  disabled={!ctrl || (rides[r].yard && !yard) || (w === "up" && c?.towerOk !== true)}
-                  onClick={() => ctrl?.devFly(r, w, land || null)}
-                >
-                  {WHY_LABEL[w]}
-                </button>
-              ))}
+              {WHYS.filter((w) => rides[r][w]).map((w) => {
+                // 마당은 대리라 devFlyBlock 을 모른다(undefined) — 그땐 엔진이 누를 때 거른다
+                const block = rides[r].yard && !yard ? "마당에서만" : w === "up" && c?.towerOk !== true ? "오를 창 없음" : ctrl?.devFlyBlock?.(r, w) ?? null;
+                return (
+                  <button key={w} type="button" className="settings-btn" disabled={!ctrl || !!block} title={block ?? undefined} onClick={() => ctrl?.devFly(r, w, land || null)}>
+                    {WHY_LABEL[w]}
+                  </button>
+                );
+              })}
             </div>
           ))}
         </Group>

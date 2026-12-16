@@ -342,6 +342,8 @@ export interface NekoController {
    * (fly-rig LANDS — 착지를 고를 때 한 번). 못 하면 false
    */
   devFly(ride: string, why: "down" | "up" | "back", land?: string | null): boolean;
+  /** 개발자 칸: 지금 이 탈것·이 상황으로 못 나는 까닭(되면 null). 마당 대리는 답하지 않는다(undefined) */
+  devFlyBlock(ride: string, why: "down" | "up" | "back"): string | null;
   /**
    * 타이핑 쉼: 다른 앱에서 타이핑을 잠깐 멈췄을 때. 발은 키 위에 멈추고 글자가 안 늘며 화면을 보고 가끔 천천히 깜빡인다.
    * 타이핑일 때만 듣고(다른 활동은 무시) 활동이 바뀌면 저절로 꺼진다

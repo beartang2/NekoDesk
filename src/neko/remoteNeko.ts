@@ -54,7 +54,7 @@ export function dispatchEvt({ ev, payload }: NekoEvt): void {
 }
 
 /** 엔진의 값 읽기(neko-engine.d.ts readonly). 대리는 모르므로 undefined — 명령 보내는 함수로 답하면 값처럼 쓰다 깨진다 */
-const READ_ONLY: ReadonlySet<string> = new Set(["away", "region", "held", "perch", "flyCross", "dreaming", "mouth", "head", "cat", "S", "W", "H", "floorY", "basket", "wandToy", "frames", "activities", "leftovers"]);
+const READ_ONLY: ReadonlySet<string> = new Set(["away", "region", "held", "perch", "flyCross", "dreaming", "mouth", "head", "cat", "S", "W", "H", "floorY", "basket", "wandToy", "frames", "activities", "leftovers", "devFlyBlock"]);
 
 /**
  * 대리 컨트롤러. 따로 다루는 것 말고는 무엇을 부르든 그대로 화면 창에 넘긴다(엔진에 메서드가 늘어도

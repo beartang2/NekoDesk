@@ -6983,7 +6983,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const t = g.top != null ? TOPS.find((o) => o.id === g.top) : null, h = (standH() + 22) * S;
     return t ? [clamp(g.x, t.x0, t.x1), t.y - h] : [clamp(g.x, -BEYOND * S, W + BEYOND * S), (g.fy ?? BASE_Y) - h];
   }
-  const swingPlan = (G) => hookPath([cat.x, cat.y], G, hookCorners(), S);
+  const swingPlan = (G, from = [cat.x, cat.y]) => hookPath(from, G, hookCorners(), S);
   const swingHand = () => cat.legs[NEAR_FRONT].footW;
   const swingAnchor = (r) => (r.path ? r.path[r.i] : null);
   /** 그림판 안(실이 잘리지 않게 끝에서 m 띄워) */
@@ -7134,7 +7134,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     // 털실 줄 타기: 창 윗변 모서리에 걸고 흔들어 건너간다(마당 — 걸 길이 있을 때만)
     swing: {
       sink: 110, speed: 300, acc: 900, head: 30,
-      can(why, goal) { return WORLD && !!goal && !!swingPlan(goalAt(goal)); },
+      can(why, goal, from) { return WORLD && !!goal && !!swingPlan(goalAt(goal), from); }, // from: 떠날 자리(개발자 칸이 미리 볼 때)
+      cant: "걸 창 없음",
       open(F) {
         const path = WORLD && F.goal ? swingPlan(goalAt(F.goal)) : null; // 강제로 골랐어도(개발자 칸) 걸 길이 없으면 여느 날기로
         F.rig = { o: 0, mode: path ? "aim" : "free", mt: 0, wait: 0, path, i: 0, goal: F.goal, p: null, len: 0, reel: null, replan: 0 };
@@ -7476,19 +7477,39 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     return true;
   }
   /**
-   * 개발자 칸(NekoDevSection — 개발 빌드만): 이 탈것·이 상황으로 지금 난다. down 은 그림판 위로 올려 떨어뜨리고, back 은 옆 위로 옮겨
-   * 지금 자리로 날아 돌아오고, up 은 가장 높은 창 윗변으로 오른다(마당만). land = 내려앉을 때 쓸 착지(devLand — 착지를 고를 때 한 번). 못 하면 false
+   * 개발자 칸(NekoDevSection — 개발 빌드만): 이 탈것·이 상황으로 날 자리. down 은 그림판 위에서 떨어지고, back 은 옆 위에서
+   * 지금 자리(home)로 날아 돌아오고, up 은 가장 높은 창 윗변으로 오른다. 못 하면 { block: 까닭 } — 탈것이 지금 못 쓰는 것(can)도
    */
-  function devFly(ride, why, land = null) {
-    const c = cat, [, , top] = paneBox(), up = why === "up" ? TOPS.filter((t) => !(c.perch && t.id === c.perch.id) && t.x1 - t.x0 >= TOWER_MIN_TOP * S).sort((a, b) => a.y - b.y)[0] : null;
-    if (!FLY || AWAY || c.fly || !RIDE_SPECS[ride] || (why === "up" && !up)) return false;
-    if (c.act) endAct();
+  function devFlyAim(ride, why) {
+    const c = cat, spec = RIDE_SPECS[ride], sky = paneBox()[2] + (FLY_ROOM + 10) * S;
+    if (!FLY) return { block: "날기 꺼짐" };
+    if (!spec || !RIDES[ride]?.[why]) return { block: "이 상황엔 안 탐" };
+    if (RIDES[ride].yard && !WORLD) return { block: "마당에서만" };
+    if (AWAY) return { block: "자리에 없음" };
+    if (c.fly) return { block: "나는 중" };
     const home = { x: c.x, top: c.perch ? c.perch.id : null, fy: floorY };
-    if (why !== "up") { c.perch = null; floorY = BASE_Y; c.y = top + (FLY_ROOM + 10) * S; c.vy = 0; }
-    if (why === "back") { c.x = clamp(c.x + (c.x < W / 2 ? 1 : -1) * 260 * S, EDGE * S, W - EDGE * S); c.home = home; }
-    if (why === "up") c.vy = -220 * S;
+    let aim;
+    if (why === "up") {
+      const t = TOPS.filter((o) => !(c.perch && o.id === c.perch.id) && o.x1 - o.x0 >= TOWER_MIN_TOP * S).sort((a, b) => a.y - b.y)[0];
+      if (!t) return { block: "오를 창 없음" };
+      aim = { from: [c.x, c.y], goal: { x: (t.x0 + t.x1) / 2, top: t.id } };
+    } else if (why === "back") aim = { from: [clamp(c.x + (c.x < W / 2 ? 1 : -1) * 260 * S, EDGE * S, W - EDGE * S), sky], goal: home, home };
+    else aim = { from: [c.x, sky], goal: null };
+    if (spec.can && !spec.can(why, aim.goal, aim.from)) return { block: spec.cant || "지금 못 탐" };
+    return aim;
+  }
+  /** 개발자 칸: 지금 이 탈것·이 상황으로 못 나는 까닭(되면 null) — 버튼을 흐리고 툴팁에 */
+  const devFlyBlock = (ride, why) => devFlyAim(ride, why).block ?? null;
+  /** 개발자 칸: 이 탈것·이 상황으로 지금 난다. land = 내려앉을 때 쓸 착지(devLand — 착지를 고를 때 한 번). 못 하면 false */
+  function devFly(ride, why, land = null) {
+    const c = cat, a = devFlyAim(ride, why);
+    if (a.block) return false;
+    if (c.act) endAct();
+    if (why !== "up") { c.perch = null; floorY = BASE_Y; c.vy = 0; } else c.vy = -220 * S;
+    [c.x, c.y] = a.from;
+    if (a.home) c.home = a.home;
     c.vx = 0; c.devLand = land;
-    return flyStart(why, why === "back" ? home : up ? { x: (up.x0 + up.x1) / 2, top: up.id } : null, ride);
+    return flyStart(why, a.goal, ride);
   }
   /** 내려앉거나 잡혔다: 접는다(쏙). 접는 동안(FLY_CLOSE)도 리그는 움직이고 그려진다 */
   function flyClose() {
@@ -9273,6 +9294,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     get flyCross() { const F = cat.fly; return F && F.phase !== "close" && F.edgeSide && EDGES[F.edgeSide] ? F.edgeSide : null; },
     towerWhy,
     devFly,
+    devFlyBlock,
     /** 타이핑 쉼(다른 앱에서 타이핑을 잠깐 멈춤). 타이핑일 때만 듣고, 활동이 바뀌면 저절로 꺼진다 */
     setRoomWindow,
     setWeather, lightning,

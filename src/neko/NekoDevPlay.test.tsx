@@ -7,7 +7,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
  * 엔진 대역에는 새 놀이(newplay)·새 탈것(rocket, 마당 전용 yarnline)을 더해 본다
  */
 const h = vi.hoisted(() => ({
-  ctrl: { devFly: vi.fn(), setMusicOut: vi.fn(), towerOk: false, decorCount: 0, furniture: [] as { kind: string }[] },
+  ctrl: { devFly: vi.fn(), devFlyBlock: vi.fn((_r: string, _w: string): string | null => null), setMusicOut: vi.fn(), towerOk: false, decorCount: 0, furniture: [] as { kind: string }[] },
   lands: true,
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null) }));
@@ -35,6 +35,7 @@ const btn = (row: string, name: string) => {
 
 beforeEach(() => {
   h.ctrl.devFly.mockClear();
+  h.ctrl.devFlyBlock.mockImplementation(() => null);
   h.ctrl.setMusicOut.mockClear();
   h.ctrl.towerOk = false;
   h.lands = true;
@@ -96,6 +97,20 @@ describe("애니메이션 바로 보기", () => {
     render(<NekoDevPlay />);
     open();
     expect(btn("yarnline", "오르기").disabled).toBe(false);
+  });
+
+  it("엔진이 지금 못 탄다고 하면(can — 걸 창 없음 등) 흐리고 까닭을 툴팁에. 마당 대리처럼 모르면(undefined) 누를 수 있다", () => {
+    h.ctrl.devFlyBlock.mockImplementation((r, w) => (r === "rocket" && w === "back" ? "걸 창 없음" : null));
+    render(<NekoDevPlay />);
+    open();
+    expect(btn("rocket", "돌아오기").disabled).toBe(true);
+    expect(btn("rocket", "돌아오기").title).toBe("걸 창 없음");
+    expect(btn("날개", "돌아오기").disabled).toBe(false);
+    cleanup();
+    h.ctrl.devFlyBlock.mockImplementation(() => undefined as never);
+    render(<NekoDevPlay />);
+    open();
+    expect(btn("rocket", "돌아오기").disabled).toBe(false);
   });
 
   it("착지 목록이 아직 없으면 그 줄은 안 그린다", () => {
