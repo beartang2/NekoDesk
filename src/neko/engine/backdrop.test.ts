@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createNeko, type NekoController } from "./neko-engine";
 import { accentHex } from "../furnitureHost";
-import { DARK_CONTRAST, LIGHT_CONTRAST, MIN_CONTRAST, contrast, isBright, luminance, toGray, toLinear, visibleAccent } from "./tone.js";
+import { DARK_CONTRAST, KEEP_MARGIN, LIGHT_CONTRAST, MIN_CONTRAST, contrast, isBright, luminance, toGray, toLinear, visibleAccent } from "./tone.js";
 
 /**
  * 네코 뒤 바탕에 맞춘 소품·아우라 색(사용자 2026-12-16): 고른 색이 바탕과 갈리면 그대로, 아니면 경계가 보일 만큼만 살짝(밝은 바탕에선 짙게,
@@ -49,14 +49,18 @@ describe("바탕에 맞춘 색(tone.js)", () => {
     expect([isBright(0.45, false), isBright(0.47, false)]).toEqual([false, true]); // 어둡던 바탕은 0.46 을 넘어야 밝다
   });
 
-  test("새로 고를 땐 눈에 보이는 밝기가 덜 바뀌는 쪽, 지키라는 방향이 있으면 갈리는 한 그쪽", () => {
+  test("새로 고를 땐 눈에 보이는 밝기가 덜 바뀌는 쪽, 지키는 방향은 그보다 뚜렷이 더 바꾸지 않을 때만", () => {
     const gray = (hex: string) => toGray(luminance(hex));
     for (const c of ["#ff3d8b", "#75a7ce", "#6b6b6b", "#e8f0ff", "#1a1a40"]) for (let g = 0; g <= 1; g += 0.02) {
-      const moved = (to: string) => Math.abs(gray(to) - gray(c)), fresh = visibleAccent(c, g, isBright(g));
-      for (const keep of [-1, 1]) expect(moved(fresh), `${c} ${g.toFixed(2)}`).toBeLessThanOrEqual(moved(visibleAccent(c, g, isBright(g), keep)) + 1e-9);
+      const moved = (to: string) => Math.abs(gray(to) - gray(c)), fresh = moved(visibleAccent(c, g, isBright(g)));
+      for (const keep of [-1, 1]) {
+        const kept = moved(visibleAccent(c, g, isBright(g), keep)), at = `${c} ${g.toFixed(2)} ${keep}`;
+        expect(kept, at).toBeGreaterThanOrEqual(fresh - 1e-9);
+        expect(kept, at).toBeLessThanOrEqual(fresh + KEEP_MARGIN + 0.005); // #rrggbb 반올림만큼
+      }
     }
     expect(visibleAccent("#ff3d8b", 0.52, true)).toBe("#ff5a9c"); // 밝게
-    expect(visibleAccent("#ff3d8b", 0.52, true, -1)).toBe("#cc316f"); // 지키면 짙게
+    expect(visibleAccent("#ff3d8b", 0.52, true, -1)).toBe("#ff5a9c"); // 짙게(#cc316f)는 뚜렷이 더 바꿔 버린다
   });
 
   test("이미 갈리는 색은 그대로(기본 하늘 + 밝은 바탕)", () => {
@@ -167,23 +171,23 @@ describe("setBackdrop(엔진)", () => {
     expect(n.debug.accent()).toBe("#ff5a9c");
   });
 
-  test("바탕이 흔들려도 밝게↔짙게로 안 뒤집힌다 — 갈렸다가 다시 묻히면 새로 고른다", () => {
-    const { n, run } = engine(false, "#6b6b6b"), chosen = luminance("#6b6b6b"), lum = () => luminance(n.debug.accent());
-    n.setBackdrop(0.44); run();
-    expect(lum()).toBeLessThan(chosen); // 짙게가 덜 바뀐다
-    for (const v of [0.39, 0.45, 0.38, 0.44]) { n.setBackdrop(v); run(); expect(lum(), String(v)).toBeLessThan(chosen); } // 0.39 만 보면 밝게지만 지킨다
-    n.setBackdrop(0.3); run();
-    expect(n.debug.accent()).toBe("#6b6b6b"); // 갈리면 고른 색
-    n.setBackdrop(0.39); run();
-    expect(lum()).toBeGreaterThan(chosen); // 새로 고른다: 밝게
+  test("바탕이 0.04 씩 흔들려도 밝게↔짙게로 안 뒤집힌다 — 새로 고르면 0.39 는 밝게, 0.43 은 짙게인 자리", () => {
+    const chosen = luminance("#6b6b6b");
+    for (const [a, b] of [[0.39, 0.43], [0.43, 0.39]]) {
+      const { n, run } = engine(false, "#6b6b6b"), way = () => Math.sign(luminance(n.debug.accent()) - chosen);
+      n.setBackdrop(a); run();
+      const first = way();
+      expect(first).toBe(a < b ? 1 : -1);
+      for (const v of [b, a, b, a]) { n.setBackdrop(v); run(); expect(way(), `${a} → ${v}`).toBe(first); }
+    }
   });
 
-  test("멀리 바뀌면 방향을 새로 고른다(밝은 회색 포인트)", () => {
-    const { n, run } = engine(false, "#bbbbbb"), chosen = luminance("#bbbbbb"), lum = () => luminance(n.debug.accent());
-    n.setBackdrop(0.86); run();
-    expect(lum()).toBeLessThan(chosen);
-    n.setBackdrop(0.7); run();
-    expect(lum()).toBeGreaterThan(chosen);
+  test("살짝 밝은 데서 중간 바탕으로 옮겨 가도 분홍이 탁하게 안 남는다(0.60 은 짙게, 0.52 는 밝게)", () => {
+    const { n, run } = engine(false, "#ff3d8b");
+    n.setBackdrop(0.6); run();
+    expect(luminance(n.debug.accent())).toBeLessThan(luminance("#ff3d8b"));
+    n.setBackdrop(0.52); run();
+    expect(n.debug.accent()).toBe("#ff5a9c");
   });
 
   test("새 색·짐작한 바탕에서 고른 방향은 안 지킨다", () => {

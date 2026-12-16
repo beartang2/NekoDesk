@@ -26,10 +26,12 @@ export const LIGHT_CONTRAST = 1.5;
 /** 아주 어두운 바탕: 짙은 칠(망토·멜빵)·가는 음표는 1.5 로도 흐렸다(값 셋 다 캡처로 맞춤) */
 export const DARK_CONTRAST = 2;
 
+/** 지킬 방향이 새로 고른 쪽보다 눈에 보이는 밝기(회색)를 이만큼 넘게 더 바꾸면 버린다 — 바탕이 0.06 안에서 흔들릴 땐 안 뒤집히는 값(훑어 고름) */
+export const KEEP_MARGIN = 0.06;
 /**
  * 고른 색(hex)을 그 바탕에서 쓸 색으로: 이미 갈리면 그대로, 아니면 검정 쪽·흰색 쪽에 5% 씩 섞어 처음 갈리는 색을 둘 다 내 보고 눈에 보이는 밝기가
  * 덜 바뀌는 쪽을 쓴다(경계가 보일 만큼만 — 사용자: "살짝만 어두워지면 되거든"). 같으면 밝은 바탕에선 짙게, 어두운 바탕에선 밝게. keep(-1 짙게·
- * 1 밝게)을 주면 갈릴 수 있는 한 그 방향을 지킨다(0 = 새로 고른다). gray: 바탕 밝기 0~1, bright: 바탕이 밝은 쪽인가
+ * 1 밝게)을 주면 새로 고른 쪽이 뚜렷이(KEEP_MARGIN 넘게) 낫지 않은 한 그 방향을 지킨다(0 = 새로 고른다). gray: 바탕 밝기 0~1, bright: 바탕이 밝은 쪽인가
  */
 export function visibleAccent(hex, gray, bright, keep = 0) {
   const bg = toLinear(gray), need = bg > 0.5 ? LIGHT_CONTRAST : bg < 0.05 ? DARK_CONTRAST : MIN_CONTRAST, from = hex2rgb(hex), side = bright ? -1 : 1;
@@ -38,7 +40,7 @@ export function visibleAccent(hex, gray, bright, keep = 0) {
     return null;
   };
   const cost = (c) => (c ? Math.abs(toGray(lumRgb(c)) - toGray(lumRgb(from))) : Infinity);
-  let c = keep ? reach(keep) : null;
-  if (!c) { const a = reach(side), b = reach(-side); c = cost(b) < cost(a) ? b : a; }
+  const a = reach(side), b = reach(-side), best = cost(b) < cost(a) ? b : a, kept = keep ? reach(keep) : null;
+  const c = kept && cost(kept) <= cost(best) + KEEP_MARGIN ? kept : best;
   return "#" + c.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
 }

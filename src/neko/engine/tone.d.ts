@@ -4,6 +4,7 @@ export const HYSTERESIS: number;
 export const MIN_CONTRAST: number;
 export const LIGHT_CONTRAST: number;
 export const DARK_CONTRAST: number;
+export const KEEP_MARGIN: number;
 export function isBright(v: number, prev?: boolean): boolean;
 export function toLinear(v: number): number;
 export function toGray(y: number): number;

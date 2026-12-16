@@ -157,8 +157,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   let accentCol = null; // 고른 포인트 색(설정 › 포인트 색상 — setTheme accent = --accent-base). 있으면 테마 강조색을 덮어 소품·반짝이·음표가 따른다
   // 네코 뒤 바탕(사용자 2026-12-16): setBackdrop 밝기(0~1, capture.rs 의 화면 흑백 잣대). null 이면 앱 테마의 바탕으로 본다
   let backdrop = null, backBright = false, fade = null, tone = 0; // tone: 아우라 톤 -1 짙게 쪽 · 0 섞지 않음(모름) · +1 밝게 쪽
-  let shiftDir = 0, shiftAt = 0; // 바탕에 맞춰 고른 색을 옮긴 방향(-1 짙게·1 밝게·0 안 옮김)과 그 방향을 고른 바탕 밝기
-  const STAY = 3 * HYSTERESIS; // 그 밝기 둘레에선 방향을 지킨다 — 바탕이 흔들려도 밝게↔짙게로 안 뒤집히게
+  let shiftDir = 0; // 바탕에 맞춰 고른 색을 옮긴 방향(-1 짙게·1 밝게·0 안 옮김) — 바탕이 흔들려도 반대쪽이 뚜렷이 낫지 않으면 지킨다(tone.js)
   /* 아우라(사용자 2026-12-15): 고양이 둘레 아주 옅은 포인트 색 빛 — 털이 바탕과 비슷해도 경계가 겨우 갈린다(선 없이, '선택된' 느낌이 안 나게).
      캔버스에 CSS drop-shadow 를 건다: 합성 때 GPU 가 흐린다(캔버스 그림·shadowBlur 는 그대로). 마당은 뒤(배경화면·다른 창)를 모르니 늘 아주 옅게
      (반경 5·0.22 — 나비·풍선·효과에도 같이 둘린다), 방·거실·폰은 호스트가 벽과의 대비로 잰 세기(setAura 0..1 → 반경 5~6·투명도 0~0.36, 0 이면 안 건다) */
@@ -178,11 +177,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /** 지금 바탕에서 쓸 포인트 색: 고른 색이 바탕과 갈리면 그대로, 아니면 경계가 보일 만큼만 덜 바뀌는 쪽으로 옮긴다(tone.js).
       바탕을 모르면 앱 테마의 바탕 밝기(그때 고른 방향은 짐작이라 안 지킨다) */
   function propAccent() {
-    const gray = backdrop ?? (themeDark ? 0.15 : 0.93), keep = backdrop != null && Math.abs(gray - shiftAt) <= STAY ? shiftDir : 0;
-    const to = visibleAccent(accentCol, gray, backdrop == null ? !themeDark : backBright, keep);
-    const dir = backdrop == null ? 0 : Math.sign(luminance(to) - luminance(accentCol));
-    if (dir !== keep) shiftAt = gray;
-    shiftDir = dir;
+    const to = visibleAccent(accentCol, backdrop ?? (themeDark ? 0.15 : 0.93), backdrop == null ? !themeDark : backBright, backdrop == null ? 0 : shiftDir);
+    shiftDir = backdrop == null ? 0 : Math.sign(luminance(to) - luminance(accentCol));
     return to;
   }
   /** 네코 뒤 바탕 밝기(0~1, null = 모름). 자잘한 흔들림은 무시하고(HYSTERESIS), 소품 색·아우라 톤은 0.4초에 걸쳐 물든다(움직임 줄이기면 바로) */
