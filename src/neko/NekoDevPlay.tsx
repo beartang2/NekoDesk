@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import * as rig from "./engine/fly-rig";
 import { ACT_LABEL, RIDE_LABEL } from "./actLabels";
 import { SOLO_KEYS, soloBlock } from "./director/needs";
@@ -45,6 +45,9 @@ export function NekoDevPlay({ onClose }: { onClose?: () => void }) {
   const [land, setLand] = useState("");
   const [xmas, setXmas] = useState<SeasonDev | null>(getXmasDev);
   const showXmas = (k: SeasonDev | null) => { setXmasDev(k); setXmas(k); };
+  const [denied, setDenied] = useState<string | null>(null);
+  // 날기는 엔진이 답한다(마당은 다른 창이라 늦게 온다): 날면 설정을 닫아 네코가 보이게 하고, 못 하면 까닭을 그 자리에
+  useEffect(() => ctrl?.on("devFlyResult", (r) => { if (r.block) setDenied(`${RIDE_LABEL[r.ride] ?? r.ride}: ${r.block}`); else onClose?.(); }), [ctrl, onClose]);
   if (!import.meta.env.DEV) return null;
 
   const c = ctrl as unknown as { decorCount?: number; towerOk?: boolean; furniture?: { kind: string; uses?: string[] }[] } | null;
@@ -91,13 +94,14 @@ export function NekoDevPlay({ onClose }: { onClose?: () => void }) {
                 // 마당은 대리라 devFlyBlock 을 모른다(undefined) — 그땐 엔진이 누를 때 거른다
                 const block = rides[r].yard && !yard ? "마당에서만" : w === "up" && c?.towerOk !== true ? "오를 창 없음" : ctrl?.devFlyBlock?.(r, w) ?? null;
                 return (
-                  <button key={w} type="button" className="settings-btn" disabled={!ctrl || !!block} title={block ?? undefined} onClick={() => { ctrl?.devFly(r, w, land || null); onClose?.(); }}>
+                  <button key={w} type="button" className="settings-btn" disabled={!ctrl || !!block} title={block ?? undefined} onClick={() => { setDenied(null); ctrl?.devFly(r, w, land || null); }}>
                     {WHY_LABEL[w]}
                   </button>
                 );
               })}
             </div>
           ))}
+          {denied && <div className="settings-section__desc" role="status">{denied}</div>}
         </Group>
       )}
 

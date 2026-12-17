@@ -37,6 +37,15 @@ describe("remoteNeko(대리 컨트롤러)", () => {
     expect((neko as unknown as { then?: unknown }).then).toBeUndefined();
   });
 
+  it("화면 창 엔진의 devFly 답(devFlyResult)이 대리의 on(...) 구독자에게 온다 — 마당은 반환값이 다른 창이라 안 닿는다", () => {
+    const neko = createRemoteNeko(() => {});
+    const got: unknown[] = [];
+    const off = neko.on("devFlyResult", (r) => got.push(r));
+    dispatchEvt({ ev: "devFlyResult", payload: { ride: "swing", why: "up", block: "걸 창 없음" } });
+    expect(got).toEqual([{ ride: "swing", why: "up", block: "걸 창 없음" }]);
+    off();
+  });
+
   it("바탕 밝기(setBackdrop)는 안 넘긴다 — 마당은 화면 창이 화면 밝기를 읽는다(방 벽 값이 덮으면 안 된다)", () => {
     const sent: NekoCmd[] = [];
     const neko = createRemoteNeko((c) => sent.push(c));

@@ -7682,13 +7682,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /** 개발자 칸: 이 탈것·이 상황으로 지금 난다. land = 내려앉을 때 쓸 착지(devLand — 착지를 고를 때 한 번). 못 하면 false */
   function devFly(ride, why, land = null) {
     const c = cat, a = devFlyAim(ride, why);
-    if (a.block) return false;
+    if (a.block) { emit("devFlyResult", { ride, why, block: a.block }); return false; } // 마당은 다른 창이라 반환값이 안 닿는다 — 개발자 칸이 이 알림으로 까닭을 보인다
     if (c.act) endAct();
     if (why !== "up") { c.perch = null; floorY = BASE_Y; c.vy = 0; } else c.vy = -220 * S;
     [c.x, c.y] = a.from;
     if (a.home) c.home = a.home;
     c.vx = 0; c.devLand = land;
-    return flyStart(why, a.goal, ride);
+    const ok = flyStart(why, a.goal, ride);
+    emit("devFlyResult", { ride, why, block: ok ? null : "지금은 못 폄" });
+    return ok;
   }
   /** 내려앉거나 잡혔다: 접는다(쏙). 접는 동안(FLY_CLOSE)도 리그는 움직이고 그려진다 */
   function flyClose() {

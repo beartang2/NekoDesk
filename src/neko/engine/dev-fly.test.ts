@@ -62,6 +62,22 @@ describe("devFly", () => {
     expect(yard({ fly: false }).n.devFly("chute", "down")).toBe(false);
   });
 
+  test("devFly 는 답을 한 번 알린다(devFlyResult) — 날면 block null, 못 하면 까닭(마당은 반환값이 다른 창이라 안 닿는다)", () => {
+    const { n } = yard();
+    const got: unknown[] = [];
+    n.on("devFlyResult", (r) => got.push(r));
+    expect(n.devFly("wings", "up")).toBe(false);
+    expect(n.devFly("jet", "back")).toBe(true);
+    expect(n.devFly("chute", "down")).toBe(false);
+    expect(got).toEqual([
+      { ride: "wings", why: "up", block: "오를 창 없음" },
+      { ride: "jet", why: "back", block: null },
+      { ride: "chute", why: "down", block: "나는 중" },
+    ]);
+    n.devFlyBlock("swing", "back");
+    expect(got).toHaveLength(3); // 까닭만 물을 땐(devFlyBlock — 방은 그릴 때마다 묻는다) 알리지 않는다
+  });
+
   test("탈것이 지금 못 쓰면(can) 안 펴고 까닭을 알린다 — 걸 창이 없으면 털실 줄은 여느 날기로 날지 않는다. 마당 전용·안 하는 상황도", () => {
     const { n } = yard();
     expect(n.devFlyBlock("swing", "back")).toBe("걸 창 없음");

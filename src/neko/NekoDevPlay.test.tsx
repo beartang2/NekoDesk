@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 /**
  * 개발자 칸의 애니메이션 바로 보기(사용자 결정 2026-12-16). 목록은 엔진 것을 읽는다 — 새 놀이·탈것·착지가 생기면 버튼이 저절로 생긴다.
  * 엔진 대역에는 새 놀이(newplay)·새 탈것(rocket, 마당 전용 yarnline)을 더해 본다
  */
 const h = vi.hoisted(() => ({
-  ctrl: { devFly: vi.fn(), devFlyBlock: vi.fn((_r: string, _w: string): string | null => null), setMusicOut: vi.fn(), snap: vi.fn(), towerOk: false, decorCount: 0, furniture: [] as { kind: string }[] },
+  handlers: {} as Record<string, (r: unknown) => void>,
+  ctrl: { on: vi.fn((ev: string, fn: (r: unknown) => void) => { h.handlers[ev] = fn; return () => {}; }), devFly: vi.fn(), devFlyBlock: vi.fn((_r: string, _w: string): string | null => null), setMusicOut: vi.fn(), snap: vi.fn(), towerOk: false, decorCount: 0, furniture: [] as { kind: string }[] },
   lands: true,
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null) }));
@@ -52,13 +53,21 @@ afterEach(() => {
 });
 
 describe("애니메이션 바로 보기", () => {
-  it("놀이·날기 버튼은 설정 창을 닫고(흐린 막에 가려 반응이 안 보였다), 착지·날씨·음악 버튼은 안 닫는다", () => {
+  it("놀이 버튼은 바로 설정 창을 닫고, 날기 버튼은 엔진이 날았다고 알려야(devFlyResult) 닫는다. 못 한다고 하면 까닭을 한 줄 보이고 안 닫는다. 착지·날씨·음악은 안 닫는다", () => {
     const close = vi.fn();
     render(<NekoDevPlay onClose={close} />);
     open();
     fireEvent.click(screen.getByRole("button", { name: "세수" }));
+    expect(close).toHaveBeenCalledTimes(1);
     fireEvent.click(btn("낙하산", "내려오기"));
+    expect(close).toHaveBeenCalledTimes(1); // 엔진의 답을 기다린다(마당은 다른 창)
+    act(() => h.handlers.devFlyResult({ ride: "chute", why: "down", block: null }));
     expect(close).toHaveBeenCalledTimes(2);
+    act(() => h.handlers.devFlyResult({ ride: "swing", why: "up", block: "걸 창 없음" }));
+    expect(close).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("status").textContent).toBe("털실 줄 타기: 걸 창 없음");
+    fireEvent.click(btn("날개", "내려오기")); // 다음 누름에서 지운다
+    expect(screen.queryByRole("status")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "데굴데굴" }));
     fireEvent.click(screen.getByRole("button", { name: "눈" }));
     fireEvent.click(screen.getByRole("button", { name: "스피커" }));

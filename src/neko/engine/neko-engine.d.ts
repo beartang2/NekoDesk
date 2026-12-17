@@ -166,6 +166,8 @@ export interface NekoEvents {
   dream: boolean;
   /** 날기 시작(비행 하나에 한 번): 탈것(fly-rig RIDES 키)과 상황 — down 높은 데서 내려옴 · up 못 닿는 창에 오름 · back 던져져 돌아옴 */
   fly: { ride: string; why: "down" | "up" | "back" };
+  /** 개발자 칸 날기 버튼(devFly)의 답 — 날았으면 block null, 못 했으면 까닭(마당은 다른 창이라 반환값 대신 이 알림) */
+  devFlyResult: { ride: string; why: "down" | "up" | "back"; block: string | null };
   /** snap(tag) 이 찍은 사진: 엔진 그림(네코·소품)에서 고양이 둘레만 자른 작은 PNG(data URL). 사진첩 후보(neko/nekoPhotos) */
   moment: { tag: string; png: string };
   /** iOS 가 화면 그림(GPU)을 버린 것을 알아채 고양이를 다시 그렸다. 호스트는 다른 층도 다시 그리게 한다(흰 화면이 남지 않게) */
