@@ -137,6 +137,41 @@ describe("착지에 도착 맞추기", { timeout: 60_000 }, () => {
     expect(ran).toBeGreaterThan(30);
   });
 
+  test("창 윗변에 오를 때(up)와 윗변으로 돌아올 때(back)도 그 윗변에 내려앉는다 — 좁은 윗변도(옆으로 미끄러져 바닥에 떨어지지 않는다)", { timeout: 300_000 }, () => {
+    const bad: string[] = [];
+    let ran = 0;
+    const perches = (n: Engine, width: number) => { const x = n.cat.x; n.setPerches({ tops: [{ id: "hi", win: 2, x0: x + 100, x1: x + 100 + width, y: n.floorY - 420 }], walls: [] }); };
+    for (const width of [70, 300]) for (const ride of Object.keys(RIDES)) for (const kind of ["hero", "roll", "bump"]) {
+      const n = yard();
+      perches(n, width);
+      if (n.devFlyBlock(ride, "up")) continue;
+      ran++;
+      const tag = `${width}px ${ride} up ${kind}`;
+      if (!n.devFly(ride, "up", kind)) { bad.push(`${tag} 안 남`); continue; }
+      fly(n); n.step(360);
+      if (n.cat.perch?.id !== "hi") bad.push(`${tag} → ${n.cat.perch?.id ?? "바닥"}`);
+      if (n.cat.fly || n.cat.landFx || n.cat.preLand || n.leftovers) bad.push(`${tag} 안 끝남/잔여물`);
+      if (!(n.cat.x > 100 && n.cat.x < 1300)) bad.push(`${tag} 밖 ${Math.round(n.cat.x)}`);
+    }
+    // 윗변에 올라앉았다가 날아 나갔다 돌아오기: 그 윗변으로
+    for (const ride of ["jet", "wings", "balloons", "plane"]) for (const kind of ["hero", "roll"]) {
+      const n = yard();
+      perches(n, 300);
+      if (n.devFlyBlock(ride, "up") || n.devFlyBlock(ride, "back")) continue;
+      ran++;
+      const tag = `${ride} back→윗변 ${kind}`;
+      n.devFly(ride, "up", "soft"); fly(n); n.step(360);
+      if (n.cat.perch?.id !== "hi") { bad.push(`${tag} 못 올라감`); continue; }
+      const home = n.cat.x;
+      if (!n.devFly(ride, "back", kind)) { bad.push(`${tag} 안 남`); continue; }
+      fly(n); n.step(360);
+      if (n.cat.perch?.id !== "hi") bad.push(`${tag} → ${n.cat.perch?.id ?? "바닥"}`);
+      if (Math.abs(n.cat.x - home) > 200) bad.push(`${tag} 멀리 ${Math.round(n.cat.x - home)}`);
+    }
+    expect(bad).toEqual([]);
+    expect(ran).toBeGreaterThan(20);
+  });
+
   test("착지는 닿기 전에 날면서 고른다(개발자 칸 없이도)", () => {
     const n = yard();
     expect(n.devFly("magic", "down")).toBe(true);
