@@ -130,6 +130,13 @@ pub fn neko_screen_backdrop(app: tauri::AppHandle, at: [f64; 4]) -> Option<f64> 
     crate::neko_screen::backdrop(&app, at)
 }
 
+/// 마당 창: 사진을 찍는 순간 한 번 — 네코 둘레(창 좌표 x·y·w·h) 뒤 화면을 8×5 칸 평균 색으로(사진 배경). 못 읽으면(권한 없음·안 보임) null — 그림은 나가지 않는다.
+#[cfg(target_os = "macos")]
+#[tauri::command(async)]
+pub fn neko_screen_backdrop_colors(app: tauri::AppHandle, at: [f64; 4]) -> Option<crate::neko_screen::BackdropColors> {
+    crate::neko_screen::backdrop_colors(&app, at)
+}
+
 /// 마당 창(고양이 창·선물 창): 첫 화면을 그렸다, 또는 옮긴 모니터에서 다시 그렸다 — 숨겼던(투명도 0) 창을 보인다.
 #[cfg(target_os = "macos")]
 #[tauri::command(async)]

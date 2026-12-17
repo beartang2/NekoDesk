@@ -7,6 +7,7 @@ import type { GiftShape } from "./gift-shape";
 import type { WearSlot } from "./wear-frame";
 import type { WearCut } from "./wear-cut";
 import type { NekoWeather, SnowProps } from "./weather-play";
+import type { SnapBackdrop } from "./backdrop-grid";
 export type { NekoWeather } from "./weather-play";
 
 /** 입에 무는 물건(docs/neko-gifts.md §6). 이미지는 호스트가 다 불러온 것을 넘긴다 */
@@ -366,8 +367,13 @@ export interface NekoController {
   devFly(ride: string, why: "down" | "up" | "back", land?: string | null): boolean;
   /** 개발자 칸: 지금 이 탈것·이 상황으로 못 나는 까닭(되면 null). 마당 대리는 답하지 않는다(undefined) */
   devFlyBlock(ride: string, why: "down" | "up" | "back"): string | null;
-  /** 사진첩: 지금 그림에서 고양이 둘레를 찍어 "moment" 로 알린다(tag 를 그대로 돌려준다). 산책 중·멈춤이면 false */
-  snap(tag: string): boolean;
+  /**
+   * 사진첩: 지금 그림에서 고양이 둘레를 찍어 "moment" 로 알린다(tag 를 그대로 돌려준다). 산책 중·멈춤이면 false.
+   * backdrop(마당만): 사진 뒤에 깔 화면 색 격자(8×5 이하 칸의 평균 색 — 호스트가 찍는 순간 한 번 읽어 넘긴다). 없거나 못 쓰면 포인트 색을 옅게 깐다
+   */
+  snap(tag: string, backdrop?: SnapBackdrop | null): boolean;
+  /** 마당: 사진 자리(창 좌표 x·y·w·h) — 호스트가 이 뒤 화면 색을 읽을 자리. 못 찍으면(산책·멈춤) null */
+  snapRect(): { x: number; y: number; w: number; h: number } | null;
   /**
    * 타이핑 쉼: 다른 앱에서 타이핑을 잠깐 멈췄을 때. 발은 키 위에 멈추고 글자가 안 늘며 화면을 보고 가끔 천천히 깜빡인다.
    * 타이핑일 때만 듣고(다른 활동은 무시) 활동이 바뀌면 저절로 꺼진다

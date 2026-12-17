@@ -653,6 +653,54 @@ pub fn backdrop(app: &AppHandle, at: [f64; 4]) -> Option<f64> {
     v
 }
 
+/// 뒤 화면 색 격자(사진 배경, 사용자 결정 2026-12-17): 칸별 평균 R·G·B(첫 칸이 왼쪽 위)와, 요청한 자리 `at` 가운데 실제로 읽은 몫
+/// `frac`(왼쪽·위·오른쪽·아래, 0~1 — 모니터 밖은 잘려 있다). 화면 그림은 어디에도 안 남는다.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct BackdropColors {
+    cols: usize,
+    rows: usize,
+    rgb: Vec<u8>,
+    frac: [f64; 4],
+}
+
+/// `at`(화면 창 좌표) 뒤를 읽을 전역 자리와, `at` 에서 읽은 몫(0~1). backdrop_rect 가 None 인 까닭은 그대로(권한 없음·안 보임·다른 데스크탑·
+/// 수면·창 옮기는 중·모니터 밖) + 빈 자리
+fn backdrop_cells(st: &State, allowed: bool, at: [f64; 4]) -> Option<([f64; 4], [f64; 4])> {
+    let read = backdrop_rect(st, allowed, at)?;
+    let [mx, my, _, _] = pick(&st.screens, st.at)?.rect;
+    if at[2] < 1.0 || at[3] < 1.0 {
+        return None;
+    }
+    let frac = [
+        (read[0] - mx - at[0]) / at[2],
+        (read[1] - my - at[1]) / at[3],
+        (read[0] - mx + read[2] - at[0]) / at[2],
+        (read[1] - my + read[3] - at[1]) / at[3],
+    ];
+    Some((read, frac))
+}
+
+/// 마당: 사진을 찍는 순간 한 번만 부른다 — 네코 뒤(마당 창 아래) 화면을 8×5 칸 평균 색으로. 못 읽으면 None(권한 없음 포함 — 묻지 않는다).
+/// 읽는 API 는 `backdrop` 과 같은 CGWindowListCreateImage(이 창 아래만, 공개 API). 그림은 저장·전송·로그하지 않는다.
+/// 로그는 권한 없음·읽음·못 읽음이 바뀔 때만 한 번
+pub fn backdrop_colors(app: &AppHandle, at: [f64; 4]) -> Option<BackdropColors> {
+    static SAID: AtomicU8 = AtomicU8::new(0);
+    let say = |n: u8, what: &str| {
+        if SAID.swap(n, Ordering::Relaxed) != n {
+            log::info!(target: "neko", "마당 사진 배경 색: {what}");
+        }
+    };
+    let allowed = unsafe { crate::capture::macos::may_record() };
+    if !allowed {
+        say(1, "화면 녹화 권한 없음 — 안 읽는다");
+    }
+    let (read, frac) = backdrop_cells(&*STATE.lock().ok()?, allowed, at)?;
+    let below = cat_window_id(app)?;
+    let rgb = unsafe { crate::capture::macos::colors_below(crate::capture::Rect { x: read[0], y: read[1], w: read[2], h: read[3] }, below) };
+    say(if rgb.is_some() { 2 } else { 3 }, if rgb.is_some() { "읽는다(색 칸만 쓰고 안 남긴다)" } else { "권한은 있는데 못 읽었다" });
+    rgb.map(|rgb| BackdropColors { cols: crate::capture::BACKDROP_COLS, rows: crate::capture::BACKDROP_ROWS, rgb, frac })
+}
+
 /// 화면 창: 고양이 자리(창 좌표, 크게 움직였을 때만)와 올라탄 창 번호(엔진 perch 의 창). 엔진이 떨어뜨려 창에서 내려왔으면
 /// 그 까닭(`why`)을 로그에 남긴다(배포 빌드에도 — 넘겼다 오면 떨어지는 길을 가린다, 2026-12-15).
 pub fn set_cat(at: Option<[f64; 2]>, perch: Option<u32>, why: Option<&str>) -> Result<(), AppError> {
@@ -2187,6 +2235,47 @@ mod tests {
         let mut st = shown();
         st.at = Some(st.screens[1].rect);
         assert_eq!(backdrop_rect(&st, true, at), Some([1810.0, st.screens[1].rect[1] + 900.0, 152.0, 152.0]));
+    }
+
+    #[test]
+    fn backdrop_cells_report_the_read_share_of_the_photo_spot_and_the_same_none_cases() {
+        let shown = || {
+            let mut st = State::NEW;
+            st.on = true;
+            st.screens = vec![screen([0.0, 0.0, 1710.0, 1112.0], 1112.0), screen([1710.0, 0.0, 1920.0, 1080.0], 1112.0)];
+            st
+        };
+        let at = [100.0, 900.0, 180.0, 144.0];
+        // 모니터 안: 통째로 읽는다(몫 0~1)
+        assert_eq!(backdrop_cells(&shown(), true, at), Some((at, [0.0, 0.0, 1.0, 1.0])));
+        // 왼쪽이 모니터 밖으로 삐져나가면 잘리고, 읽은 몫이 그만큼 줄어 그 자리에 맞춘다
+        let (read, frac) = backdrop_cells(&shown(), true, [-90.0, 1000.0, 180.0, 144.0]).unwrap();
+        assert_eq!(read, [0.0, 1000.0, 90.0, 112.0]);
+        assert_eq!(frac, [0.5, 0.0, 1.0, 112.0 / 144.0]);
+        // 못 읽는 경우는 backdrop_rect 와 같다: 권한 없음·안 보임·다른 데스크탑·수면·창 옮기는 중·다 밖·빈 자리
+        assert_eq!(backdrop_cells(&shown(), false, at), None);
+        let off: [fn(&mut State); 7] = [
+            |st| st.on = false,
+            |st| st.user_hidden = true,
+            |st| st.capture = true,
+            |st| st.video = true,
+            |st| st.owner_here = false,
+            |st| st.asleep = true,
+            |st| st.hidden_at = Some(Instant::now()),
+        ];
+        for (i, f) in off.iter().enumerate() {
+            let mut st = shown();
+            f(&mut st);
+            assert_eq!(backdrop_cells(&st, true, at), None, "{i}");
+        }
+        assert_eq!(backdrop_cells(&shown(), true, [-300.0, 0.0, 180.0, 144.0]), None, "다 밖");
+        assert_eq!(backdrop_cells(&shown(), true, [100.0, 100.0, 0.0, 144.0]), None, "빈 자리");
+        // 옆 모니터에선 그 모니터 원점 기준 몫
+        let mut st = shown();
+        st.at = Some(st.screens[1].rect);
+        let (read, frac) = backdrop_cells(&st, true, at).unwrap();
+        assert_eq!(read, [1810.0, st.screens[1].rect[1] + 900.0, 180.0, 144.0]);
+        assert_eq!(frac, [0.0, 0.0, 1.0, 1.0]);
     }
 
     #[test]

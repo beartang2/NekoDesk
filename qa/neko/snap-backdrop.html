@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>마당 사진 뒤 화면 색</title>
+<!--
+  마당 사진(engine snap)에 깔리는 뒤 화면 색 격자의 모습: 가짜 바탕화면(창·어두운/밝은 배경)을 8×5 칸 평균 색으로만 줄여(Rust colors_below 와 같은 식) 넘기면
+  어떻게 번져 깔리는지 본다. 왼쪽부터: 가짜 바탕화면 · 8×5 칸 색 · 사진(옅은 포인트 색 — 격자 없음) · 사진(번진 배경). 개발 서버가 켜져 있으면:
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --user-data-dir=/tmp/snap-chrome --hide-scrollbars \
+      --force-device-scale-factor=2 --window-size=1100,560 --virtual-time-budget=20000 --screenshot=/tmp/snap.png "http://localhost:1420/qa/neko/snap-backdrop.html"
+-->
+<style>body { margin: 0; background: #777; font: 11px system-ui, sans-serif; color: #fff } canvas { display: block } #eng { position: fixed; left: -9999px }</style>
+</head>
+<body>
+<canvas id="sheet"></canvas>
+<canvas id="eng"></canvas>
+<script type="module">
+import { createNeko } from "/src/neko/engine/neko-engine.js";
+const W = 900, H = 330, COLS = 8, ROWS = 5;
+Object.defineProperty(window, "innerWidth", { value: W, configurable: true });
+Object.defineProperty(window, "innerHeight", { value: H, configurable: true });
+const DPR = window.devicePixelRatio || 1;
+
+/** 가짜 바탕화면: 어두운 배경 + 창 둘(밝은 문서 · 푸른 코드 창) + 흰 글자 줄 */
+function desktop(dark) {
+  const c = document.createElement("canvas"); c.width = 360; c.height = 220; const g = c.getContext("2d");
+  g.fillStyle = dark ? "#1d2230" : "#d9d2c5"; g.fillRect(0, 0, 360, 220);
+  g.fillStyle = dark ? "#2f6fb0" : "#f4f0e8"; g.fillRect(20, 20, 150, 120);
+  g.fillStyle = dark ? "#e8e6f0" : "#37507a"; for (let i = 0; i < 9; i++) g.fillRect(30, 32 + i * 12, 100 + (i % 3) * 12, 4); // 글자 줄
+  g.fillStyle = dark ? "#c9a227" : "#8a2f2f"; g.fillRect(190, 70, 150, 120);
+  return c;
+}
+/** Rust cell_means 와 같은 식: 칸마다 평균 */
+function cells(src) {
+  const g = src.getContext("2d"), { width: w, height: h } = src, d = g.getImageData(0, 0, w, h).data, out = [];
+  for (let cy = 0; cy < ROWS; cy++) for (let cx = 0; cx < COLS; cx++) {
+    const x0 = Math.floor(cx * w / COLS), x1 = Math.floor((cx + 1) * w / COLS), y0 = Math.floor(cy * h / ROWS), y1 = Math.floor((cy + 1) * h / ROWS);
+    let s = [0, 0, 0], n = 0;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * w + x) * 4; s[0] += d[i]; s[1] += d[i + 1]; s[2] += d[i + 2]; n++; }
+    out.push(...s.map((v) => Math.round(v / n)));
+  }
+  return out;
+}
+const sheet = document.getElementById("sheet"), CW = 270, CH = 230;
+sheet.width = CW * 4 * DPR; sheet.height = CH * 2 * DPR * 1; sheet.style.width = CW * 4 + "px"; sheet.style.height = CH * 2 + "px";
+const s = sheet.getContext("2d"); s.scale(DPR, DPR); s.fillStyle = "#777"; s.fillRect(0, 0, CW * 4, CH * 2);
+
+const eng = document.getElementById("eng");
+const n = createNeko(eng, { transparent: true, world: true, scale: 1, dark: false });
+n.setGround(306); n.setWander(false); n.setChase(false); n.step(240); // pause 면 snap 이 안 찍는다
+n.setTheme({ dark: false, accent: "#6a4fd3" });
+n.on("moment", (m) => { last = m.png; });
+let last = "";
+const photo = (bg) => new Promise((res) => { last = ""; n.step(1); n.draw(); n.snap("t", bg); const im = new Image(); im.onload = () => res(im); im.src = last; });
+
+for (const [row, dark] of [[0, true], [1, false]]) {
+  const desk = desktop(dark), grid = cells(desk), y0 = row * CH;
+  s.drawImage(desk, 5, y0 + 20, CW - 10, (CW - 10) * 220 / 360);
+  // 8×5 칸 색(번지지 않은 그대로)
+  for (let i = 0; i < COLS * ROWS; i++) { s.fillStyle = `rgb(${grid[i * 3]},${grid[i * 3 + 1]},${grid[i * 3 + 2]})`; s.fillRect(CW + 5 + (i % COLS) * 31, y0 + 20 + Math.floor(i / COLS) * 31, 31, 31); }
+  const none = await photo(null), blur = await photo({ cols: COLS, rows: ROWS, rgb: grid, frac: [0, 0, 1, 1] });
+  s.drawImage(none, CW * 2 + 5, y0 + 20, CW - 10, (CW - 10) * none.height / none.width);
+  s.drawImage(blur, CW * 3 + 5, y0 + 20, CW - 10, (CW - 10) * blur.height / blur.width);
+  s.fillStyle = "#fff"; s.font = "11px system-ui";
+  ["가짜 바탕화면", "8×5 칸 평균 색(Rust 가 돌려주는 것)", "사진 — 격자 없음(옅은 포인트 색)", "사진 — 번진 배경"].forEach((t, i) => s.fillText(`${dark ? "어두운" : "밝은"} ${t}`, i * CW + 6, y0 + 14));
+}
+document.title = "done"; document.body.dataset.done = "1";
+</script>
+</body>
+</html>

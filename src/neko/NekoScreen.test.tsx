@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { describe, afterEach, beforeEach, expect, test, vi } from "vitest";
 import { act, cleanup, render } from "@testing-library/react";
 import type { NekoController } from "./engine/neko-engine";
 
@@ -416,4 +416,60 @@ test("다른 모니터로 옮겨진 창은 새 자리 그림이 올라온 뒤(�
   expect(revealed()).toBe(false); // 한 프레임 뒤엔 아직
   tick();
   expect(revealed()).toBe(true);
+});
+
+/**
+ * 사진 뒤 화면 색(사용자 결정 2026-12-17): 메인 창의 snap 명령이 오면 화면 창이 사진 자리(snapRect)로 Rust 에 8×5 칸 색을 한 번만 묻고,
+ * 받은 격자와 함께 엔진 snap 을 부른다. 못 받으면(권한 없음·오류·시간 초과) 격자 없이 — 사진은 늘 찍힌다. 상시 읽기가 아니다
+ */
+describe("사진 배경 색 읽기", () => {
+  const GRID = { cols: 8, rows: 5, rgb: Array.from({ length: 120 }, (_, i) => (i * 7) % 256), frac: [0, 0, 1, 1] };
+  const setup = (reply: () => Promise<unknown>) => {
+    h.invoke.mockClear();
+    const y = new Yard(A);
+    const base = h.invoke.getMockImplementation()!;
+    h.invoke.mockImplementation(async (cmd: string, a?: unknown) => (cmd === "neko_screen_backdrop_colors" ? reply() : cmd === "neko_screen_follow" ? "away" : base(cmd, a as never)));
+    const snap = vi.spyOn(y.eng, "snap").mockReturnValue(true);
+    const colors = () => h.invoke.mock.calls.filter(([c]) => c === "neko_screen_backdrop_colors");
+    return { y, snap, colors };
+  };
+
+  test("찍는 순간 한 번: 사진 자리(snapRect)를 Rust 에 묻고 받은 격자를 snap 에 넘긴다 — 그 전에는 안 읽는다", async () => {
+    const { y, snap, colors } = setup(async () => GRID);
+    await y.run(3000);
+    expect(colors()).toHaveLength(0); // 상시 읽기 없음
+    const rect = y.eng.snapRect()!;
+    act(() => h.handlers.get("neko-cmd")!({ payload: { m: "snap", args: ["세수"] } }));
+    await y.run(100);
+    expect(colors()).toHaveLength(1);
+    expect((colors()[0][1] as { at: number[] }).at).toEqual([rect.x, rect.y, rect.w, rect.h]);
+    expect(snap).toHaveBeenCalledTimes(1);
+    expect(snap).toHaveBeenCalledWith("세수", GRID);
+    await y.run(3000);
+    expect(colors()).toHaveLength(1); // 한 번 찍고 더 안 읽는다
+  });
+
+  const REPLIES: [string, () => Promise<unknown>][] = [
+    ["못 읽음(null)", async () => null],
+    ["오류", async () => { throw new Error("x"); }],
+    ["시간 초과", () => new Promise<never>(() => {})],
+  ];
+  test.each(REPLIES)("%s: 격자 없이(null) 그래도 찍는다", async (_, reply) => {
+    const { y, snap } = setup(reply);
+    await y.run(500);
+    act(() => h.handlers.get("neko-cmd")!({ payload: { m: "snap", args: ["또"] } }));
+    await y.run(1000);
+    expect(snap).toHaveBeenCalledTimes(1);
+    expect(snap).toHaveBeenCalledWith("또", null);
+  });
+
+  test("못 찍는 때(snapRect 가 null — 산책·멈춤)는 Rust 에 안 묻는다", async () => {
+    const { y, snap, colors } = setup(async () => GRID);
+    await y.run(500);
+    vi.spyOn(y.eng, "snapRect").mockReturnValue(null);
+    act(() => h.handlers.get("neko-cmd")!({ payload: { m: "snap", args: ["안"] } }));
+    await y.run(200);
+    expect(colors()).toHaveLength(0);
+    expect(snap).toHaveBeenCalledWith("안", null);
+  });
 });

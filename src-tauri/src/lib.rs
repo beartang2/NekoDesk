@@ -1514,6 +1514,8 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             commands::yard::neko_screen_backdrop,
             #[cfg(target_os = "macos")]
+            commands::yard::neko_screen_backdrop_colors,
+            #[cfg(target_os = "macos")]
             commands::yard::neko_screen_hide,
             #[cfg(target_os = "macos")]
             commands::yard::neko_screen_screens,

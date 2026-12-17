@@ -27,6 +27,7 @@ import { THROW_BACK_V, RIDES, pickRide, pickLand, shouldOpen, steer, makeRope, s
 import * as WP from "./weather-play.js";
 import { SNOW_R, stackYs } from "./snowman.js";
 import { createDot, dotSize } from "./pixel-render.js";
+import { paintBackdrop } from "./backdrop-grid.js";
 
 export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 strict
   /* ============================================================
@@ -8699,14 +8700,26 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /* ---------- 사진첩: 지금 그림에서 고양이 둘레만 ---------- */
   /** 사진 긴 변(px). 선물 하나가 통째로 동기화되니 작게 */
   const SNAP_PX = 160;
+  /** 사진으로 자를 자리(캔버스 픽셀): 고양이 둘레 180×144·S */
+  function snapCrop() {
+    const w = 180 * S * DPR, h = 144 * S * DPR, sw = Math.min(w, canvas.width), sh = Math.min(h, canvas.height);
+    return { sw, sh, sx: clamp((cat.x - RX) * DPR - sw / 2, 0, canvas.width - sw), sy: clamp((cat.y - 84 * S - RY) * DPR, 0, canvas.height - sh) };
+  }
+  /** 마당: 사진 자리(창 좌표 x·y·w·h) — 호스트가 이 자리 뒤 화면 색을 읽어 snap 의 backdrop 으로 넘긴다. 못 찍으면(산책·멈춤) null */
+  function snapRect() {
+    if (AWAY || paused || !canvas.width || !canvas.height) return null;
+    const { sx, sy, sw, sh } = snapCrop();
+    return { x: RX + sx / DPR, y: RY + sy / DPR, w: sw / DPR, h: sh / DPR };
+  }
   /**
    * 사진첩(사용자 설계 2026-12-17, 호스트 neko/nekoPhotos): 이 캔버스에 그린 것(네코·소품)에서 고양이 둘레를 잘라 작은 PNG 로 —
-   * 화면은 담지 않는다(마당 캔버스는 투명 겹창이라 빈 곳엔 포인트 색을 옅게 깐다). emit("moment", { tag, png }). 산책 중·멈춤이면 false
+   * 화면은 담지 않는다. 마당 캔버스는 투명 겹창이라 빈 곳엔 호스트가 넘긴 뒤 화면 색 격자(backdrop — 8×5 이하 칸의 평균 색, 사용자 결정
+   * 2026-12-17)를 부드럽게 번진 그라데이션으로 깔고, 못 받았으면 포인트 색을 옅게 깐다(방·거실은 무대 배경이 그려져 있어 그대로).
+   * emit("moment", { tag, png }). 산책 중·멈춤이면 false
    */
-  function snap(tag) {
+  function snap(tag, backdrop = null) {
     if (AWAY || paused || !canvas.width || !canvas.height) return false;
-    const w = 180 * S * DPR, h = 144 * S * DPR, sw = Math.min(w, canvas.width), sh = Math.min(h, canvas.height);
-    const sx = clamp((cat.x - RX) * DPR - sw / 2, 0, canvas.width - sw), sy = clamp((cat.y - 84 * S - RY) * DPR, 0, canvas.height - sh);
+    const { sx, sy, sw, sh } = snapCrop();
     const out = document.createElement("canvas"), k = SNAP_PX / Math.max(sw, sh);
     out.width = Math.max(1, Math.round(sw * k)); out.height = Math.max(1, Math.round(sh * k));
     const g = out.getContext("2d");
@@ -8714,6 +8727,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     try {
       g.fillStyle = shadeHex(accentNow(), 0.82);
       g.fillRect(0, 0, out.width, out.height);
+      if (WORLD && backdrop) paintBackdrop(g, out.width, out.height, backdrop); // 못 쓸 격자면 위 포인트 색이 그대로 남는다
       g.drawImage(canvas, sx, sy, sw, sh, 0, 0, out.width, out.height);
       emit("moment", { tag: String(tag), png: out.toDataURL("image/png") });
       return true;
@@ -9974,7 +9988,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     towerWhy,
     devFly,
     devFlyBlock,
-    snap,
+    snap, snapRect,
     /** 타이핑 쉼(다른 앱에서 타이핑을 잠깐 멈춤). 타이핑일 때만 듣고, 활동이 바뀌면 저절로 꺼진다 */
     setRoomWindow,
     setWeather, lightning, setSnowman,

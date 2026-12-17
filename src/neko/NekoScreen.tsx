@@ -5,6 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { mouthApi, type ShelfItem } from "../api/tauri";
 import { createNeko, type NekoController, type NekoEvents, type NekoMood, type NekoPose } from "./engine/neko-engine";
+import type { SnapBackdrop } from "./engine/backdrop-grid";
 import { useTrackpadPet } from "../hooks/useTrackpadPet";
 import { useNekoStore } from "./nekoStore";
 import type { NekoCmd, NekoEvt } from "./remoteNeko";
@@ -68,6 +69,8 @@ const LOCAL_ONLY: ReadonlySet<string> = new Set([
 const UNSEEN_TICK_MS = 100;
 /** 네코 뒤 화면 밝기를 읽는 간격(Rust, 화면 녹화 권한이 있을 때만) */
 const BACKDROP_MS = 1500;
+/** 사진 뒤 화면 색을 기다리는 가장 긴 시간(ms) — 넘으면 옅은 포인트 색 그대로 찍는다 */
+const SNAP_BG_MS = 500;
 /** 고양이 자리를 Rust 에 다시 알리는 움직임(px). 캣타워 '창 근처' 판단용이라 거칠어도 된다 */
 const CAT_AT_STEP = 60;
 const CLOSED = { left: false, right: false } as const;
@@ -425,12 +428,27 @@ export function NekoScreen() {
       }),
     );
 
+    // 사진첩(사용자 결정 2026-12-17): 사진 뒤에 깔 화면 색은 찍는 순간 한 번만 읽는다(상시 읽기 아님 — Rust 가 8×5 칸 평균 색만 돌려주고 그림은
+    // 안 남긴다). 권한 없음·안 보임·시간 초과·오류면 null — 엔진이 옅은 포인트 색을 깐다. 사진은 늘 찍힌다
+    const snapWithBackdrop = async (tag: string) => {
+      const at = ctrl.snapRect();
+      let bg: SnapBackdrop | null = null;
+      if (at) {
+        bg = await Promise.race([
+          invoke<SnapBackdrop | null>("neko_screen_backdrop_colors", { at: [at.x, at.y, at.w, at.h] }).catch(() => null),
+          new Promise<null>((done) => setTimeout(() => done(null), SNAP_BG_MS)),
+        ]);
+      }
+      ctrl.snap(tag, bg);
+    };
+
     // 이 창 앞으로 온 것만 듣는다. 그냥 listen 은 대상이 Any 라 다른 창(다른 모니터 선물 창) 앞 이벤트까지 받는다
     const me = getCurrentWindow();
     const offs = [
       me.listen<NekoCmd>("neko-cmd", ({ payload: { m, args } }) => {
         const fn = (ctrl as unknown as Record<string, unknown>)[m];
         if (LOCAL_ONLY.has(m) || typeof fn !== "function") return;
+        if (m === "snap") { void snapWithBackdrop(String(args[0])); return; } // 사진: 찍는 순간 한 번 뒤 화면 색을 읽어 같이 넘긴다
         (fn as (...a: unknown[]) => unknown).apply(ctrl, args);
         if (m === "setMood") { mood = args[0] as NekoMood; fps(); }
         if (m === "setPose") { pose = args[0] as NekoPose; fps(); }
