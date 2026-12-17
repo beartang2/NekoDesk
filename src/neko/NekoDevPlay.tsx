@@ -34,7 +34,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-export function NekoDevPlay() {
+export function NekoDevPlay({ onClose }: { onClose?: () => void }) {
   const ctrl = useNekoController();
   const yard = useNekoStore((s) => s.stage.placement === "screen");
   const fake = useDevTools((s) => s.fakeWeather);
@@ -58,7 +58,7 @@ export function NekoDevPlay() {
               furnitureUses: furn.flatMap((f) => f.uses ?? []), weather,
             });
             return (
-              <button key={k} type="button" className="settings-btn" disabled={!ctrl || !!why} title={why ?? k} onClick={() => play(k)}>
+              <button key={k} type="button" className="settings-btn" disabled={!ctrl || !!why} title={why ?? k} onClick={() => { play(k); onClose?.(); }}>
                 {ACT_LABEL[k] ?? k}
               </button>
             );
@@ -85,7 +85,7 @@ export function NekoDevPlay() {
                 // 마당은 대리라 devFlyBlock 을 모른다(undefined) — 그땐 엔진이 누를 때 거른다
                 const block = rides[r].yard && !yard ? "마당에서만" : w === "up" && c?.towerOk !== true ? "오를 창 없음" : ctrl?.devFlyBlock?.(r, w) ?? null;
                 return (
-                  <button key={w} type="button" className="settings-btn" disabled={!ctrl || !!block} title={block ?? undefined} onClick={() => ctrl?.devFly(r, w, land || null)}>
+                  <button key={w} type="button" className="settings-btn" disabled={!ctrl || !!block} title={block ?? undefined} onClick={() => { ctrl?.devFly(r, w, land || null); onClose?.(); }}>
                     {WHY_LABEL[w]}
                   </button>
                 );

@@ -48,6 +48,19 @@ afterEach(() => {
 });
 
 describe("애니메이션 바로 보기", () => {
+  it("놀이·날기 버튼은 설정 창을 닫고(흐린 막에 가려 반응이 안 보였다), 착지·날씨·음악 버튼은 안 닫는다", () => {
+    const close = vi.fn();
+    render(<NekoDevPlay onClose={close} />);
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "세수" }));
+    fireEvent.click(btn("낙하산", "내려오기"));
+    expect(close).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole("button", { name: "데굴데굴" }));
+    fireEvent.click(screen.getByRole("button", { name: "눈" }));
+    fireEvent.click(screen.getByRole("button", { name: "스피커" }));
+    expect(close).toHaveBeenCalledTimes(2);
+  });
+
   it("놀이 목록은 엔진의 혼자 놀기를 따라가고(새 놀이도), 누르면 네코가 고른 활동으로 한다", () => {
     render(<NekoDevPlay />);
     open();
