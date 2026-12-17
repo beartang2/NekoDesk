@@ -1,8 +1,8 @@
 // snowman.js 의 타입
-import type { PropMove, SnowProps } from "./weather-play";
+import type { PropMotion, SnowProps } from "./weather-play";
 
 /** 소품이 떨어지는 때(남은 눈 m 이 이보다 낮아지면) */
-export const FALL_AT: { hat: number; nose: number; arm1: number; arm0: number };
+export const FALL_AT: { hat: number; scarf: number; st0: number; nose: number; st1: number; arm1: number; st2: number; arm0: number };
 export const SNOW_R: number[];
 export function stackYs(radii: number[], floorY: number): number[];
 export const meltK: (m: number) => number;
@@ -24,7 +24,7 @@ export interface SnowView {
 }
 export function drawYardSnowman(
   ctx: CanvasRenderingContext2D, balls: Ball[],
-  v: { m: number; accent: string; dark: boolean; sw?: number; deco?: number; props?: SnowProps; pm?: { arm?: PropMove[]; nose?: PropMove; hat?: PropMove }; wet?: number; puddleA?: number; ripples?: { x: number; t: number }[]; glint?: { x: number; y: number; s: number } | null },
+  v: { m: number; accent: string; dark: boolean; sw?: number; deco?: number; props?: SnowProps; pm?: PropMotion; wet?: number; puddleA?: number; ripples?: { x: number; t: number }[]; glint?: { x: number; y: number; s: number } | null },
   g: { floorY: number; S: number },
 ): void;
 export interface SnowLayerOptions { onChange?: () => void; still?: () => boolean; rand?: () => number; manual?: boolean }

@@ -18,7 +18,7 @@ export interface YardSnowman {
   rot?: number[];
   acc?: string;
   base?: string;
-  /** 소품(나뭇가지 팔·당근 코·작은 모자)의 모양 — 없으면 소품 없이 쌓인 눈사람(이 기능 전에 저장된 것: 그대로 소품 없이 선다) */
+  /** 소품(나뭇가지 팔·돌 단추·당근 코·작은 모자·가끔 목도리)의 모양 — 없으면 소품 없이 쌓인 눈사람(이 기능 전에 저장된 것: 그대로 소품 없이 선다). stones 가 없는 것은 예전 꾸밈(포인트 색 단추·목도리) */
   props?: SnowProps;
   /** 남은 눈 1→0 */
   m: number;
@@ -32,7 +32,10 @@ const KEY = "nekodesk:yard-snowman";
 function okProps(p: unknown): SnowProps | undefined {
   const v = p as Partial<SnowProps> | null | undefined;
   if (!v || (v.nose !== 1 && v.nose !== -1) || !Number.isFinite(v.tilt) || !Array.isArray(v.arm) || v.arm.length !== 2 || !v.arm.every((a) => Number.isFinite(a))) return undefined;
-  return { nose: v.nose, tilt: v.tilt as number, arm: [v.arm[0], v.arm[1]] };
+  // 돌 단추(2~3개, 돌마다 정한 수 0~1)와 목도리 여부는 나중에 더해진 것 — 없으면(그 전 저장분) 예전 꾸밈 그대로, 있는데 깨졌으면 소품 전부 버린다
+  if (v.stones !== undefined && (!Array.isArray(v.stones) || v.stones.length < 2 || v.stones.length > 3 || !v.stones.every((x) => Number.isFinite(x)))) return undefined;
+  if (v.scarf !== undefined && typeof v.scarf !== "boolean") return undefined;
+  return { nose: v.nose, tilt: v.tilt as number, arm: [v.arm[0], v.arm[1]], ...(v.stones ? { stones: v.stones.map((x) => Math.min(1, Math.max(0, x))) } : {}), ...(v.scarf !== undefined ? { scarf: v.scarf } : {}) };
 }
 function load(): YardSnowman | null {
   try {
@@ -101,12 +104,12 @@ export function devBuildSnowman(): void {
   forceBuild = true;
   setTimeout(() => { forceBuild = false; }, 180_000);
 }
-/** 개발자 칸 '만들기': 소품(가지 팔·당근·모자)까지 단 눈사람을 지금 네코가 있는 모니터에 바로 세운다(서 있던 것은 치우고). 연출 없이 모습만 본다 */
+/** 개발자 칸 '만들기': 소품(가지 팔·돌 단추·당근·목도리·모자)을 다 단 눈사람을 지금 네코가 있는 모니터에 바로 세운다(서 있던 것은 치우고). 연출 없이 모습만 본다 */
 export function devMakeSnowman(now = Date.now()): void {
   if (!catScreen) return;
   forceBuild = false;
   set(null);
-  buildSnowman(catScreen, { u: 0.5, levels: 3, rot: [0.5, 1.7, 2.6], props: { nose: 1, tilt: 0.06, arm: [0.5, 0.36] } }, now);
+  buildSnowman(catScreen, { u: 0.5, levels: 3, rot: [0.5, 1.7, 2.6], props: { nose: 1, tilt: 0.06, arm: [0.5, 0.36], scarf: true, stones: [0.2, 0.55, 0.83] } }, now);
 }
 /** 개발자 칸: 4분의 1 녹인다(물방울이 보이게 기온은 영상으로) */
 export function devMeltSnowman(): void {

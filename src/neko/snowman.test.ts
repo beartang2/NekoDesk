@@ -122,6 +122,25 @@ describe("남기기", () => {
     expect(yardSnowman()!.props).toBeUndefined();
   });
 
+  it("돌 단추 2~3개(돌마다 0~1 수)와 목도리 여부도 소품 모양에 같이 저장돼 껐다 켜도 그대로. 개수·수가 어긋나면 소품 전부 버린다(소품 없는 눈사람)", async () => {
+    const props = { nose: 1 as const, tilt: 0.02, arm: [0.4, 0.5] as [number, number], scarf: true, stones: [0.2, 0.6, 0.9] };
+    buildSnowman("A", { u: 0.4, levels: 3, props }, T0);
+    expect(yardSnowman()!.props).toEqual(props);
+    const saved = yardSnowman();
+    vi.resetModules();
+    expect((await import("./snowman")).yardSnowman()).toEqual(saved);
+    breakSnowman(saved!.id);
+    for (const bad of [{ ...props, stones: [0.5] }, { ...props, stones: [0.1, 0.2, 0.3, 0.4] }, { ...props, stones: [0.1, "x"] }, { ...props, scarf: "yes" }]) {
+      buildSnowman("A", { u: 0.4, levels: 3, props: bad as never }, T0 + 1);
+      expect(yardSnowman()).not.toBeNull();
+      expect(yardSnowman()!.props).toBeUndefined();
+      breakSnowman(yardSnowman()!.id);
+    }
+    // 돌·목도리 없이 팔·당근·모자만 있던 저장분(바로 앞 모양)은 그대로 산다 — 예전 꾸밈(목도리·포인트 색 단추)으로 그려진다
+    buildSnowman("A", { u: 0.4, levels: 3, props: { nose: 1, tilt: 0, arm: [0.4, 0.5] } }, T0 + 2);
+    expect(yardSnowman()!.props).toEqual({ nose: 1, tilt: 0, arm: [0.4, 0.5] });
+  });
+
   it("소품이 생기기 전에 저장된 눈사람은 그대로 선다(소품 없이) — 저장 형식은 props 가 생겼을 뿐이라 안 깨진다. 깨진 props 는 떼고 나머지는 산다", async () => {
     const old = { id: "s1.0", screen: "A", u: 0.4, levels: 3, rot: [1, 2, 3], acc: "#aabbcc", base: "#112233", m: 0.8, at: T0, temp: 2 }; // 이 기능 전 모양 그대로
     localStorage.setItem("nekodesk:yard-snowman", JSON.stringify(old));
@@ -149,7 +168,7 @@ describe("남기기", () => {
     fresh.noteCatScreen("B");
     fresh.buildSnowman("B", { u: 0.2, levels: 2 }, T0);
     fresh.devMakeSnowman(T0 + 1);
-    expect(fresh.yardSnowman()).toMatchObject({ screen: "B", levels: 3, m: 1, props: { nose: 1, arm: [expect.any(Number), expect.any(Number)] } });
+    expect(fresh.yardSnowman()).toMatchObject({ screen: "B", levels: 3, m: 1, props: { nose: 1, arm: [expect.any(Number), expect.any(Number)], scarf: true, stones: [expect.any(Number), expect.any(Number), expect.any(Number)] } }); // 소품을 다 단 모습(목도리·돌 셋)
     expect(fresh.yardSnowman()!.u).toBeGreaterThan(0);
     expect(fresh.yardSnowman()!.id).not.toBe("");
   });

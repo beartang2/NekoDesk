@@ -103,36 +103,45 @@ export function drawSnowball(g, x, y, r, rot = 0) {
 
 /**
  * 눈사람 꾸밈(k 0→1 = 뿅 나오는 정도): 맨 위 눈덩이에 눈 둘, 그 아래 이음매에 목도리(늘어진 끝 하나), 가운데 눈덩이에 단추.
- * balls = 아래부터 [{ x, y, r }], col = { eye, scarf, scarfLo, button } — 엔진이 포인트 색(ptc)으로 준다
+ * balls = 아래부터 [{ x, y, r }], col = { eye, scarf, scarfLo, button } — 엔진이 포인트 색(ptc)으로 준다.
+ * parts = { scarf, buttons }(기본 둘 다 참): 소품 눈사람(props.stones 가 있는 것)은 목도리·돌 단추를 소품(propParts)으로 따로 달아 눈만 그린다
  */
-export function drawSnowmanDeco(g, balls, k, col, wind = 0) {
+export function drawSnowmanDeco(g, balls, k, col, wind = 0, parts = {}) {
   if (k <= 0.01 || balls.length < 2) return;
   const top = balls[balls.length - 1], mid = balls[balls.length - 2];
   // 목도리: 위 눈덩이 아래 끝에 두른 띠와 한쪽으로 늘어진 끝
   const sy = top.y + top.r * 0.78, sw = top.r * 1.02 * k, sh = top.r * 0.26 * k;
-  // wind(−1~1): 늘어진 끝이 매인 곳(위 끝)을 축으로 살랑 — 0 이면 그대로(엔진이 쌓는 동안 그림과 같다)
-  const tx = top.x + top.r * 0.45, ty = sy + sh * 1.8, ry = sh * 2.2;
-  if (wind) { const ex = tx + Math.sin(-0.25) * ry, ey = ty - Math.cos(-0.25) * ry; g.save(); g.translate(ex, ey); g.rotate(0.3 * wind); g.translate(-ex, -ey); }
-  g.fillStyle = col.scarfLo; g.beginPath(); g.ellipse(tx, ty, sh * 0.9, ry, -0.25, 0, TAU); g.fill();
-  if (wind) g.restore();
-  g.fillStyle = col.scarf; g.beginPath(); g.ellipse(top.x, sy, sw, sh, 0, 0, TAU); g.fill();
+  if (parts.scarf !== false) {
+    // wind(−1~1): 늘어진 끝이 매인 곳(위 끝)을 축으로 살랑 — 0 이면 그대로(엔진이 쌓는 동안 그림과 같다)
+    const tx = top.x + top.r * 0.45, ty = sy + sh * 1.8, ry = sh * 2.2;
+    if (wind) { const ex = tx + Math.sin(-0.25) * ry, ey = ty - Math.cos(-0.25) * ry; g.save(); g.translate(ex, ey); g.rotate(0.3 * wind); g.translate(-ex, -ey); }
+    g.fillStyle = col.scarfLo; g.beginPath(); g.ellipse(tx, ty, sh * 0.9, ry, -0.25, 0, TAU); g.fill();
+    if (wind) g.restore();
+    g.fillStyle = col.scarf; g.beginPath(); g.ellipse(top.x, sy, sw, sh, 0, 0, TAU); g.fill();
+  }
   // 눈
   g.fillStyle = col.eye;
   for (const d of [-1, 1]) { g.beginPath(); g.arc(top.x + d * top.r * 0.33, top.y - top.r * 0.12, Math.max(0.6, top.r * 0.11 * k), 0, TAU); g.fill(); }
   // 단추(가운데 눈덩이 — 둘뿐이면 아래 눈덩이)
+  if (parts.buttons === false) return;
   g.fillStyle = col.button;
   for (const f of [-0.3, 0.15]) { g.beginPath(); g.arc(mid.x, mid.y + f * mid.r, Math.max(0.6, mid.r * 0.1 * k), 0, TAU); g.fill(); }
 }
 
 /* ── 눈사람 소품(사용자 2026-12-17): 나뭇가지 팔 둘·당근 코·작은 모자. 가지·당근은 자연 색이라 제 색, 모자만 포인트 색 ── */
 const TWIG = [132, 96, 62], TWIG_LO = [86, 60, 40], CARROT = [246, 146, 56], CARROT_LO = [204, 96, 30];
+const STONE_HI = [118, 116, 122], STONE_LO = [58, 56, 64]; // 돌 단추: 어두운 돌(돌마다 조금씩 — shade)
+const frac = (v) => v - Math.floor(v);
+/** 돌 단추가 가운데 눈덩이 세로 중심선에서 놓이는 높이(눈덩이 반지름 배, 위는 −) */
+const STONE_AT = { 2: [-0.26, 0.24], 3: [-0.42, 0.02, 0.44] };
 /** 모자 챙 반폭(머리 반지름 배) */
 export const HAT_BRIM = 0.64;
 const rgb = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 
 /**
  * 소품이 눈덩이에 붙는 자리(눈덩이는 아래부터). p = { nose: ±1(당근이 향한 쪽), tilt(모자 기울기), arm: [왼팔·오른팔이 위로 든 각도] }.
- * 팔은 가운데 눈덩이 옆구리(둘뿐이면 아래 눈덩이)에서 바깥 위로, 당근은 머리 가운데에서 옆으로, 모자는 머리 꼭대기에 얹힌다
+ * 팔은 가운데 눈덩이 옆구리(둘뿐이면 아래 눈덩이)에서 바깥 위로, 당근은 머리 가운데에서 옆으로, 모자는 머리 꼭대기에 얹힌다.
+ * 선택: p.scarf(목도리를 둘렀나) · p.stones(돌 단추 2~3개의 수 — 있으면 목도리·단추를 소품으로 달고 눈만 꾸밈으로 그린다)
  */
 export function propSpots(balls, p) {
   const head = balls[balls.length - 1], body = balls[Math.max(0, balls.length - 2)], n = p.nose === -1 ? -1 : 1;
@@ -140,11 +149,16 @@ export function propSpots(balls, p) {
     arm: [-1, 1].map((d, i) => ({ d, x: body.x + d * body.r * 0.94, y: body.y - body.r * 0.2, a: p.arm?.[i] ?? 0.45, len: body.r * 1.5, dep: body.r * 0.27, w: Math.max(1.2, body.r * 0.1) })), // dep: 눈 속에 박힌 길이(보이는 길이 len 말고)
     nose: { n, x: head.x + n * head.r * 0.08, y: head.y + head.r * 0.1, len: head.r * 0.85 },
     hat: { x: head.x, y: head.y - head.r * 0.86, r: head.r, tilt: p.tilt ?? 0 },
+    // 돌 단추: p.stones = 돌마다 정해 둔 수(0~1) — 놓인 옆걸음·크기·짙기·납작한 정도가 거기서 나온다(저장돼 복원돼도 그대로)
+    stone: (p.stones || []).map((sd, i, a) => ({ x: body.x + (frac(sd * 7.3) - 0.5) * body.r * 0.16, y: body.y + (STONE_AT[a.length] || STONE_AT[3])[i % 3] * body.r, r: body.r * (0.1 + 0.035 * frac(sd * 3.7)), sh: frac(sd * 5.1), sq: 0.82 + 0.16 * frac(sd * 9.3) })),
+    // 목도리(p.scarf 일 때만 둘러 준다): 머리와 가운데 눈덩이 사이 목을 감싼 띠
+    scarf: { x: head.x, y: head.y + head.r * 0.78, w: head.r * 1.02, h: head.r * 0.26 },
   };
 }
 
 /**
  * 붙어 있는 소품들의 그림 조각(그리는 차례대로: 팔 → 당근 → 모자). m = 소품마다 더하는 움직임 — 없으면 가만히 선 모습:
+ * m.stone[i] = { lift(떠 있는 정도 — 돌 반지름 배, 눌러 박는 동안), press(눌린 정도 0~1, 기본 1), dy, off } · m.scarf = { wind(−1~1), drape(막 둘러 느슨한 정도 0~1), dx, dy, off }
  * m.arm[i] = { rot(위로 드는 각도 더하기), slide(바깥으로 빠진 정도 — 밀어 넣는 동안, 가지 길이 배), off } · m.nose = { rot(끝이 내려가는 각도), slide, k, off, dx, dy } · m.hat = { rot(시계 방향), k, off, dx, dy }.
  * 팔은 눈 속에 박힌 만큼(dep)까지 한 조각이고 눈덩이 안쪽은 가려서(cut) 꽂힌 것으로 보인다
  */
@@ -158,6 +172,11 @@ export function propParts(balls, p, m = {}) {
     const tot = a.len + a.dep, sl = (q?.slide || 0) * a.len; // 박힌 끝이 안쪽에, 밀어 넣는 동안엔 그만큼 바깥으로
     out.push({ key: "arm" + i, kind: "twig", x: a.x - dx * a.dep + (dx * (tot / 2 + sl)), y: a.y - dy * a.dep + (dy * (tot / 2 + sl)), ang: Math.atan2(dy, dx), len: tot, w: a.w, k: q?.k ?? 1, cut: { x: body.x, y: body.y, r: body.r } });
   });
+  s.stone.forEach((t, i) => {
+    const q = m.stone?.[i];
+    if (!q?.off) out.push({ key: "st" + i, kind: "stone", x: t.x, y: t.y + (q?.dy || 0) - (q?.lift || 0) * t.r, r: t.r, sh: t.sh, sq: t.sq, k: q?.k ?? 1, press: q?.press ?? 1, dent: true });
+  });
+  if (p.scarf && !m.scarf?.off) out.push({ key: "scarf", kind: "scarf", x: s.scarf.x + (m.scarf?.dx || 0), y: s.scarf.y + (m.scarf?.dy || 0), w: s.scarf.w, h: s.scarf.h, wind: m.scarf?.wind || 0, drape: m.scarf?.drape || 0, flat: 0, k: m.scarf?.k ?? 1 });
   const nz = m.nose;
   if (!nz?.off) {
     const ang = s.nose.n > 0 ? 0.12 + (nz?.rot || 0) : Math.PI - 0.12 - (nz?.rot || 0), sl = (nz?.slide || 0) * s.nose.len;
@@ -168,7 +187,31 @@ export function propParts(balls, p, m = {}) {
   return out;
 }
 
-/** 소품 하나. part = propParts 의 조각(떨어진 것·튀는 것도 같은 모양). col = { hat, hatLo, hatHi } */
+/**
+ * 목도리 한 조각(소품). 목에 둘렀을 때(flat 0)는 위 눈덩이 아래 끝을 감싼 띠 + 한쪽으로 늘어진 끝 + 매듭, 막 둘러 느슨할 땐(drape) 띠가 넓고 두툼하고,
+ * 떨어져 바닥에 누우면(flat 1) 납작하게 퍼지고 끝이 옆으로 눕는다. wind: 늘어진 끝이 매인 곳을 축으로 살랑(−1~1)
+ */
+function drawScarfPart(g, p, col) {
+  const k = p.k ?? 1, dr = p.drape || 0, f = p.flat || 0, w = p.w * k * (1 + 0.3 * dr + 0.12 * f), h = p.h * k * (1 + 0.45 * dr), wind = p.wind || 0;
+  const tx = p.x + w * 0.44 + f * w * 0.75, ty = p.y + h * 1.8 * (1 - 0.7 * f), ry = h * 2.2 * (1 - 0.2 * f), a0 = -0.25 + f * 1.25;
+  const ex = tx + Math.sin(a0) * ry, ey = ty - Math.cos(a0) * ry;
+  g.save(); g.translate(ex, ey); g.rotate(0.3 * wind); g.translate(-ex, -ey);
+  g.fillStyle = col.scarfLo; g.beginPath(); g.ellipse(tx, ty, h * 0.9, ry, a0, 0, TAU); g.fill(); // 늘어진 끝
+  g.restore();
+  g.fillStyle = col.scarf; g.beginPath(); g.ellipse(p.x, p.y, w, h * (1 - 0.45 * f), 0, 0, TAU); g.fill(); // 띠(앞)
+  g.save(); g.globalAlpha *= 0.3; g.fillStyle = col.scarfLo; g.beginPath(); g.ellipse(p.x, p.y + h * 0.45, w * 0.97, h * 0.55 * (1 - 0.45 * f), 0, 0, Math.PI); g.fill(); g.restore(); // 띠 아래쪽이 짙다(둥글게 감긴 느낌)
+  g.fillStyle = col.scarfLo; g.beginPath(); g.ellipse(p.x + w * 0.5, p.y + h * 0.15, h * 0.6, h * 0.55 * (1 - 0.3 * f), 0, 0, TAU); g.fill(); // 매듭
+}
+
+/** 목도리 둘러 감긴 뒤쪽 — 눈덩이 뒤에 먼저 그린다(눈덩이가 가려 양 끝만 짙게 비친다). 앞 띠(drawProp scarf)와 한 쌍이라 앞·뒤 겹이 맞는다 */
+export function drawScarfBack(g, balls, p, col, m) {
+  const q = propParts(balls, p, m).find((o) => o.key === "scarf");
+  if (!q) return;
+  const k = q.k ?? 1, w = q.w * k * (1 + 0.3 * (q.drape || 0)), h = q.h * k * (1 + 0.45 * (q.drape || 0));
+  g.fillStyle = col.scarfLo; g.beginPath(); g.ellipse(q.x, q.y - h * 0.3, w * 1.04, h * 1.0, 0, 0, TAU); g.fill();
+}
+
+/** 소품 하나. part = propParts 의 조각(떨어진 것·튀는 것도 같은 모양). col = { hat, hatLo, hatHi, scarf, scarfLo } */
 export function drawProp(g, part, col) {
   const k = part.k ?? 1;
   if (k <= 0.01) return;
@@ -185,6 +228,14 @@ export function drawProp(g, part, col) {
       g.beginPath(); g.moveTo(bx, by + off); g.lineTo(tx, ty + off); g.moveTo(f[0], f[1] + off); g.lineTo(f[2], f[3] + off); g.stroke();
     }
     g.restore();
+  } else if (part.kind === "stone") { // 돌 단추: 눌려 박혀 둘레가 패여 어둡다(dent). 짙기·납작함은 돌마다
+    const r = part.r * k, sq = part.sq ?? 0.88, press = part.dent ? Math.min(1, Math.max(0, part.press ?? 1)) : 0, base = mix(STONE_HI, STONE_LO, part.sh ?? 0.5), y = part.y + r * 0.1 * press;
+    if (part.dent) { g.fillStyle = "rgba(60,70,100,0.3)"; g.beginPath(); g.ellipse(part.x - r * 0.1, part.y - r * 0.05, r * (1.12 + 0.3 * press), r * sq * (1.12 + 0.3 * press), 0, 0, TAU); g.fill(); }
+    const gr = g.createRadialGradient(part.x - r * 0.35, y - r * 0.4, r * 0.1, part.x, y, r * 1.1);
+    gr.addColorStop(0, rgb(mix(base, WHITE, 0.35))); gr.addColorStop(0.6, rgb(base)); gr.addColorStop(1, rgb(mix(base, INK, 0.35)));
+    g.fillStyle = gr; g.beginPath(); g.ellipse(part.x, y, r, r * sq, (part.ang || 0) * 0.3, 0, TAU); g.fill();
+  } else if (part.kind === "scarf") {
+    drawScarfPart(g, part, col);
   } else if (part.kind === "carrot") { // 밑동이 얼굴에 박히고 끝이 뾰족하게 나온다
     const L = part.len * k, hw = part.len * 0.2 * Math.min(1, 0.5 + k / 2);
     g.save(); g.translate(part.x, part.y); g.rotate(part.ang);

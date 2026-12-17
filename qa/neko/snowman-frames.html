@@ -41,7 +41,7 @@ const out = [];
 const log = (s) => out.push(s);
 
 /** 한 칸: 가짜 모니터에서 (cx, FLOOR) 둘레를 cw×ch 로 오려 낸다 */
-const CW = 300, CH = 210;
+const CW = only === "props" ? 400 : 300, CH = 210; // 소품 달기는 눈사람부터 소품 더미까지 넓게
 function cell(ctx, x0, y0, { dark, snow, eng, cx, label }) {
   ctx.save();
   ctx.beginPath(); ctx.rect(x0, y0, CW, CH); ctx.clip();
@@ -105,8 +105,8 @@ if (mode === "break") {
   });
 } else if (mode === "props") {
   // 소품(나뭇가지 팔·당근 코·작은 모자): 서 있는 모습 · 살랑 한 번 · 녹으며 모자가 미끄러져 떨어지고 → 당근 → 팔 → 다 누운 모습 · 부수기
-  const PROPS = { nose: 1, tilt: 0.07, arm: [0.5, 0.32] };
-  const steps = [["서 있다", 1], ["미끄러짐", 0.7], ["모자 떨어짐", 0.56], ["당근·오른팔", 0.38], ["다 떨어짐", 0.26]];
+  const PROPS = { nose: 1, tilt: 0.07, arm: [0.5, 0.32], scarf: true, stones: [0.2, 0.55, 0.83] };
+  const steps = [["서 있다", 1], ["풀림·미끄러짐", 0.66], ["모자·목도리·돌", 0.52], ["당근·팔", 0.4], ["다 떨어짐", 0.26]];
   const cols = 5, rows = accents.length * 3;
   const ctx = makeSheet(cols, rows);
   accents.forEach((accent, ai) => {
@@ -115,8 +115,8 @@ if (mode === "break") {
     { const { c, layer } = newLayer(ai + 1); layer.set(view({ accent, dark, props: PROPS, hold: false }));
       cell(ctx, 0, r0, { dark, snow: c, cx: 450, label: `${accent} 소품` });
       let t = 0, got = 0; while (t < 40 && got < 2) { layer.step(1 / 60); t += 1 / 60; if (Math.abs(layer.peek().sway) > 0.85) { cell(ctx, (1 + got) * CW, r0, { dark, snow: c, cx: 450, label: `살랑 sw=${layer.peek().sway.toFixed(2)}` }); got++; t += 0.2; for (let i = 0; i < 12; i++) layer.step(1 / 60); } }
-      const two = newLayer(ai + 2); two.layer.set(view({ accent, dark, levels: 2, props: { nose: -1, tilt: -0.06, arm: [0.4, 0.55] }, hold: false }));
-      cell(ctx, 3 * CW, r0, { dark, snow: two.c, cx: 450, label: "두 단 · 당근 왼쪽" });
+      const two = newLayer(ai + 2); two.layer.set(view({ accent, dark, levels: 2, props: { nose: -1, tilt: -0.06, arm: [0.4, 0.55], scarf: false, stones: [0.31, 0.77] }, hold: false }));
+      cell(ctx, 3 * CW, r0, { dark, snow: two.c, cx: 450, label: "두 단 · 당근 왼쪽 · 목도리 없음 · 돌 둘" });
     }
     // 2~3줄: 녹는 단계(눈 m 을 줄이며 한 장씩) — 떨어지는 도중·누운 뒤
     steps.forEach(([label, m], i) => {
@@ -189,7 +189,7 @@ if (mode === "break") {
       if (A?.key === "snowman" && A.spot != null) { spot = A.spot; side = A.side; }
       const stage = A ? `${A.stage}${A.k ?? ""}` : "—";
       const pst = A && ["fetch", "take", "carry", "plant"].includes(A.stage);
-      if (A && !handed && (only === "props" ? pst && !(i % 30) : !(i % every))) grab(`${stage}${pst ? " " + (A.carry || "") + (A.stage === "plant" ? " " + A.st.toFixed(2) : "") : ""} ${t.toFixed(1)}s`);
+      if (A && !handed && (only === "props" ? pst && !(i % 36) : !(i % every))) grab(`${stage}${pst ? " " + (A.carry || "") + (A.stage === "plant" ? " " + A.st.toFixed(2) : "") : ""} ${t.toFixed(1)}s`);
       if (A && stage !== lastStage && (A.stage === "deco" || A.stage === "look") && only !== "props") grab(`${stage} ${t.toFixed(1)}s`);
       lastStage = stage;
       if (handed && A && endedAt == null) { beforeEnd = (n.draw(), snapPix(c, eng, n, spot, side)); }
@@ -225,7 +225,7 @@ if (mode === "break") {
     throw new Error("zoom-only");
   }
   const maxShots = Math.max(...frames.map((f) => f.shots.length));
-  const cols = 6, rows = frames.reduce((a, f) => a + Math.ceil(f.shots.length / cols), 0);
+  const cols = only === "props" ? 5 : 6, rows = frames.reduce((a, f) => a + Math.ceil(f.shots.length / cols), 0);
   const ctx = makeSheet(cols, rows, 260);
   let row = 0;
   for (const f of frames) {

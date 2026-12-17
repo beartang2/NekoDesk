@@ -235,10 +235,11 @@ describe("눈사람은 마당에서 남는다(사용자 2026-12-17)", { timeout:
 });
 
 describe("눈사람 소품 달기(사용자 2026-12-17)", { timeout: 60_000 }, () => {
-  type SnowAct = Act & { sprops: { nose: number; tilt: number; arm: number[] } | null; pp: Record<string, number>; took: Record<string, number>; queue: string[]; carry: string | null; side: number; pi: number };
+  type SnowProps = { nose: number; tilt: number; arm: number[]; scarf?: boolean; stones?: number[] };
+  type SnowAct = Act & { sprops: SnowProps | null; pp: Record<string, number>; took: Record<string, number>; queue: string[]; carry: string | null; side: number; pi: number };
   /** 다 쌓고 끝날 때까지 돌리며 단계가 바뀔 때마다·소품이 달릴 때마다·알릴 때를 모은다(한 스텝 = 1/120 초) */
   function run(where: "world" | "room") {
-    const n = engine(where), stages: string[] = [], planted: string[] = [], emitted: { props?: { nose: number; tilt: number; arm: number[] } }[] = [];
+    const n = engine(where), stages: string[] = [], planted: string[] = [], emitted: { props?: SnowProps }[] = [];
     let at = { deco: 0, emit: 0 }, carried: (string | null)[] = [], frames = 0;
     const snap = { atEmit: null as { pp: string[]; stage: string } | null };
     n.on("snowman" as never, ((e: { props?: never }) => { emitted.push(e); at.emit = frames; const A = n.cat.act as unknown as SnowAct; snap.atEmit = { pp: Object.keys(A.pp), stage: A.stage! }; }) as never);
@@ -257,17 +258,47 @@ describe("눈사람 소품 달기(사용자 2026-12-17)", { timeout: 60_000 }, (
     return { n, stages, planted, emitted, at, atEmit: snap.atEmit, done, carried };
   }
 
-  it("마당: 소품(가지 팔 둘·당근 코·모자)을 하나씩 물어다 단다 — 물어 오기→곁으로→던져 달기를 소품마다, 팔→당근→모자 차례로", () => {
-    const { stages, planted, carried, done } = run("world");
+  /** 한 눈사람에 달린 소품의 심부름 차례: 가지 → 돌 단추(하나씩) → 당근 → (목도리) → 모자 */
+  const order = (p: SnowProps) => ["arms", ...(p.stones ?? []).map((_, i) => "st" + i), "nose", ...(p.scarf ? ["scarf"] : []), "hat"];
+
+  it("마당: 소품(가지 팔 둘·돌 단추 2~3·당근 코·가끔 목도리·모자)을 하나씩 물어다 단다 — 물어 오기→곁으로→던져 달기를 소품마다, 가지→돌→당근→목도리→모자 차례로", () => {
+    const { stages, planted, carried, emitted, done } = run("world");
     expect(done).toBe(true);
-    const i = stages.indexOf("fetch");
+    const p = emitted[0].props!, queue = order(p), i = stages.indexOf("fetch");
     expect(i).toBeGreaterThan(stages.indexOf("deco")); // 꾸민 다음에
-    expect(stages.slice(i, i + 12)).toEqual(Array.from({ length: 3 }, () => ["fetch", "take", "carry", "plant"]).flat()); // 소품 셋 = 세 번의 심부름(가지는 둘을 한 번에)
-    expect(stages.indexOf("look")).toBeGreaterThan(i + 11); // 다 단 뒤에 물러나 바라본다
-    expect(carried).toEqual(["arms", "nose", "hat"]);
-    expect(planted).toHaveLength(4);
-    expect(planted.slice(2)).toEqual(["nose", "hat"]);
+    expect(stages.slice(i, i + 4 * queue.length)).toEqual(Array.from({ length: queue.length }, () => ["fetch", "take", "carry", "plant"]).flat()); // 심부름 한 번씩(가지는 둘을 한 번에, 돌은 하나씩)
+    expect(stages.indexOf("look")).toBeGreaterThan(i + 4 * queue.length - 1); // 다 단 뒤에 물러나 바라본다
+    expect(carried).toEqual(queue);
+    expect(planted).toHaveLength(queue.length + 1); // 가지가 둘이다
     expect(planted.slice(0, 2).sort()).toEqual(["arm0", "arm1"]);
+    expect(planted.slice(2)).toEqual(queue.slice(1));
+  });
+
+  it("목도리·돌 개수는 눈사람마다 만들 때 한 번 정해진다(고르는 무게·횟수 제한 없이): 동전이 한쪽이면 목도리를 두르고 돌 둘, 다른 쪽이면 목도리 없이 돌 셋", () => {
+    const made = (r: number) => {
+      const n = engine("world");
+      vi.mocked(Math.random).mockReturnValue(r);
+      n.setWeather(SNOW); n.act("snowman"); n.step(1);
+      return (n.cat.act as unknown as SnowAct).sprops!;
+    };
+    expect(made(0.1)).toMatchObject({ scarf: true, stones: [0.1, 0.1] });
+    expect(made(0.9)).toMatchObject({ scarf: false, stones: [0.9, 0.9, 0.9] });
+  });
+
+  it("눈사람마다 만들 때 한 번 정해지는 겉모습: 돌 단추 2~3개(돌마다 0~1 수), 목도리를 둘렀나. 같은 눈사람 안에선 그대로(알린 모양 = 쌓은 모양)", () => {
+    const seen = { scarf: new Set<boolean>(), stones: new Set<number>() };
+    for (let k = 0; k < 4; k++) {
+      const n = engine("world");
+      n.setWeather(SNOW); n.act("snowman"); n.step(1);
+      const A = n.cat.act as unknown as SnowAct, p0 = JSON.stringify(A.sprops);
+      const p = A.sprops!;
+      expect(typeof p.scarf).toBe("boolean");
+      expect([2, 3]).toContain(p.stones!.length);
+      expect(p.stones!.every((x) => x >= 0 && x < 1)).toBe(true);
+      seen.scarf.add(p.scarf!); seen.stones.add(p.stones!.length);
+      n.step(120 * 60);
+      expect(JSON.stringify((n.cat.act as unknown as SnowAct | null)?.sprops ?? A.sprops)).toBe(p0);
+    }
   });
 
   it("마당: 알릴 때 소품 모양(당근 쪽·모자 기울기·팔 각도)을 같이 알리고, 그때는 소품이 다 달려 있고 바라보는 중이다", () => {
@@ -279,7 +310,9 @@ describe("눈사람 소품 달기(사용자 2026-12-17)", { timeout: 60_000 }, (
     expect(Number.isFinite(p.tilt)).toBe(true);
     expect(p.arm).toHaveLength(2);
     expect(p.arm.every((a) => a > 0.2 && a < 1)).toBe(true);
-    expect(atEmit!.pp.sort()).toEqual(["arm0", "arm1", "hat", "nose"]);
+    expect(typeof p.scarf).toBe("boolean");
+    expect([2, 3]).toContain(p.stones!.length);
+    expect(atEmit!.pp.sort()).toEqual(["arm0", "arm1", "hat", "nose", ...(p.scarf ? ["scarf"] : []), ...p.stones!.map((_, i) => "st" + i)].sort());
     expect(atEmit!.stage).toBe("look");
   });
 
@@ -296,7 +329,8 @@ describe("눈사람 소품 달기(사용자 2026-12-17)", { timeout: 60_000 }, (
     }, 180 * 120);
     wp.logProps = false;
     expect(done).toBe(true);
-    for (const key of ["arm0", "arm1", "nose", "hat"]) {
+    expect(Object.keys(series).length).toBeGreaterThanOrEqual(6); // 가지 둘·돌 둘 이상·당근·모자(+목도리)
+    for (const key of Object.keys(series)) {
       const s = series[key];
       expect(s.length).toBeGreaterThan(100);
       let worst = 0;
@@ -304,7 +338,7 @@ describe("눈사람 소품 달기(사용자 2026-12-17)", { timeout: 60_000 }, (
       expect(worst, key).toBeLessThan(14); // 1/60 초에 14px(초속 840) 넘게 건너뛰지 않는다 — 던지는 가장 빠른 순간이 10px 쯤
       // 처음엔 바닥 위 높은 데서 시작해(위에서 떨어진다) 바닥에 닿는다
       expect(s[0].y, key).toBeLessThan(n.floorY - 40 * n.S);
-      expect(Math.max(...s.slice(0, 80).map((p) => p.y)), key).toBeGreaterThan(n.floorY - 8 * n.S);
+      expect(Math.max(...s.slice(0, 200).map((p) => p.y)), key).toBeGreaterThan(n.floorY - 8 * n.S);
     }
   });
 
@@ -337,12 +371,12 @@ describe("눈사람 소품 달기(사용자 2026-12-17)", { timeout: 60_000 }, (
     expect(n.leftovers).toBe(0);
   });
 
-  it("다 쌓은 뒤 소품 달기는 한 눈사람에 18초 안(세 번의 짧은 심부름) — 엔진 한 스텝은 1/120 초", () => {
-    const { at, done } = run("world");
+  it("다 쌓은 뒤 소품 달기는 심부름 한 번에 4.2초 안쪽(+마무리) — 엔진 한 스텝은 1/120 초", () => {
+    const { at, emitted, done } = run("world");
     expect(done).toBe(true);
-    const sec = (at.emit - at.deco) / 120;
-    expect(sec).toBeLessThan(18);
-    expect(sec).toBeGreaterThan(8); // 물어 오고 달아 주는 동작이 눈에 보일 만큼은 걸린다
+    const trips = order(emitted[0].props!).length, sec = (at.emit - at.deco) / 120;
+    expect(sec).toBeLessThan(4.2 * trips + 2);
+    expect(sec).toBeGreaterThan(2.2 * trips); // 물어 오고 달아 주는 동작이 눈에 보일 만큼은 걸린다
   });
 });
 

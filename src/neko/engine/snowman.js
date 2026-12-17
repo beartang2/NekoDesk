@@ -10,7 +10,7 @@
  * 모자가 미끄러져 먼저 떨어지고 → 당근이 숙이다 툭 → 팔이 처지다 떨어져 바닥에 눕는다(다 녹아 가라앉을 땐 웅덩이와 함께 옅어진다).
  * 부서질 땐 눈 뭉치와 같이 튀어 나간다. 가지·당근은 자연 색, 모자만 포인트 색.
  */
-import { drawDrop, drawFlake, drawProp, drawPuddle, drawRipple, drawSnowball, drawSnowmanDeco, drawSnowmanProps, HAT_BRIM, propParts, propSpots } from "./weather-play.js";
+import { drawDrop, drawFlake, drawProp, drawPuddle, drawRipple, drawSnowball, drawSnowmanDeco, drawScarfBack, drawSnowmanProps, HAT_BRIM, propParts, propSpots } from "./weather-play.js";
 
 /** 눈덩이 반지름(S): 아래부터 — 세 단이면 앉은 고양이 키쯤 */
 export const SNOW_R = [24, 18, 13];
@@ -49,8 +49,12 @@ function ptc(hex, k) {
 }
 const decoCols = (accent) => ({ eye: ptc(accent, -0.65), scarf: ptc(accent, 0), scarfLo: ptc(accent, -0.22), button: ptc(accent, -0.3), hat: ptc(accent, 0), hatLo: ptc(accent, -0.28), hatHi: ptc(accent, 0.5) });
 
-/** 소품이 떨어지는 때(남은 눈 m 이 이보다 낮아지면) — 모자가 미끄러져 먼저, 당근, 오른팔, 왼팔. SLIDE 만큼 앞서 미끄러지고·숙이고·처지기 시작한다 */
-export const FALL_AT = { hat: 0.62, nose: 0.5, arm1: 0.4, arm0: 0.32 };
+/** 소품이 떨어지는 때(남은 눈 m 이 이보다 낮아지면) — 모자가 미끄러져 먼저, 목도리가 풀려, 단추 돌·당근·팔이 번갈아. SLIDE 만큼 앞서 미끄러지고·숙이고·처지기 시작한다 */
+export const FALL_AT = { hat: 0.62, scarf: 0.58, st0: 0.54, nose: 0.5, st1: 0.44, arm1: 0.4, st2: 0.36, arm0: 0.32 };
+/** 이 눈사람에 달린 소품들의 이름(목도리는 두른 것만, 돌 단추는 수만큼) */
+const partKeys = (p) => (p ? ["arm0", "arm1", "nose", "hat", ...(p.scarf ? ["scarf"] : []), ...(p.stones || []).map((_, i) => "st" + i)] : []);
+/** 소품 눈사람(돌 단추가 있는 것)은 목도리·단추를 소품으로 달고 눈만 꾸밈으로 그린다. 그 전 저장분(props 만 있고 stones 없음)·소품 없는 것은 예전 꾸밈 그대로 */
+const newStyle = (p) => Array.isArray(p?.stones);
 const SLIDE = 0.16;
 /** 떨어질 때가 가까운 정도 0(아직 멀다)~1(떨어질 때) */
 const lean = (m, at) => smooth((at + SLIDE - m) / SLIDE);
@@ -83,14 +87,15 @@ export function drawYardSnowman(ctx, balls, v, g) {
   if (v.ripples) for (const r of v.ripples) drawRipple(ctx, r.x, g.floorY + g.S, 18 * g.S, r.t / 0.9, 1);
   ctx.fillStyle = v.dark ? "rgba(0,0,0,0.32)" : "rgba(20,14,24,0.18)";
   ctx.beginPath(); ctx.ellipse(base.x, g.floorY + 0.6 * g.S, base.r * 0.95, 2.2 * g.S, 0, 0, TAU); ctx.fill();
+  if (v.pm && v.props?.scarf && newStyle(v.props)) drawScarfBack(ctx, balls, v.props, decoCols(accent), v.pm); // 목도리 뒤쪽은 눈덩이 뒤
   for (const b of balls) drawSnowball(ctx, b.x, b.y, b.r, b.rot);
-  drawSnowmanDeco(ctx, balls, v.deco ?? 1, decoCols(accent), v.sw ?? 0);
+  drawSnowmanDeco(ctx, balls, v.deco ?? 1, decoCols(accent), v.sw ?? 0, newStyle(v.props) ? { scarf: false, buttons: false } : undefined);
   if (v.props) drawSnowmanProps(ctx, balls, v.props, decoCols(accent), v.pm);
   if (v.glint) drawGlint(ctx, v.glint.x, v.glint.y, v.glint.s, 1);
 }
 
 /** 부서지기: 눈덩이마다 눈 뭉치가 튀고, 가루가 흩날리고, 목도리·단추·눈이 떨어진다 */
-function crumbleBits(balls, S, accent, rand, parts = []) {
+function crumbleBits(balls, S, accent, rand, parts = [], old = true) {
   const bits = [], top = balls[balls.length - 1], mid = balls[Math.max(0, balls.length - 2)], c = decoCols(accent);
   const at = (b, lo, hi) => { const a = rand() * TAU, d = (lo + rand() * (hi - lo)) * b.r; return [b.x + Math.cos(a) * d, b.y + Math.sin(a) * d, Math.cos(a), Math.sin(a)]; };
   for (const b of balls) {
@@ -104,13 +109,15 @@ function crumbleBits(balls, S, accent, rand, parts = []) {
     }
   }
   const fall = (kind, x, y, extra) => bits.push({ kind, x, y, vx: (rand() - 0.5) * 120 * S, vy: -(60 + rand() * 80) * S, t: 0, life: 1.0, rot: rand() * TAU, vr: (rand() - 0.5) * 10, ...extra });
-  fall("scarf", top.x + top.r * 0.45, top.y + top.r * 1.3, { r: top.r * 0.28, col: c.scarf });
-  fall("scarf", top.x, top.y + top.r * 0.8, { r: top.r * 0.3, col: c.scarfLo });
-  for (const f of [-0.3, 0.15]) fall("dot", mid.x, mid.y + f * mid.r, { r: Math.max(1, mid.r * 0.1), col: c.button });
+  if (old) { // 예전 꾸밈(목도리·포인트 색 단추)은 이 조각들로, 소품 눈사람은 목도리·돌 단추도 아래 소품 조각으로
+    fall("scarf", top.x + top.r * 0.45, top.y + top.r * 1.3, { r: top.r * 0.28, col: c.scarf });
+    fall("scarf", top.x, top.y + top.r * 0.8, { r: top.r * 0.3, col: c.scarfLo });
+    for (const f of [-0.3, 0.15]) fall("dot", mid.x, mid.y + f * mid.r, { r: Math.max(1, mid.r * 0.1), col: c.button });
+  }
   for (const d of [-1, 1]) fall("dot", top.x + d * top.r * 0.33, top.y - top.r * 0.12, { r: Math.max(1, top.r * 0.11), col: c.eye });
   for (const q of parts) { // 소품도 조각과 함께 튀어 나간다(붙어 있던 것·떨어져 누운 것 모두)
     const a = Math.atan2(q.y - top.y, q.x - top.x + (rand() - 0.5) * 8), sp = (70 + rand() * 90) * S;
-    bits.push({ kind: "prop", part: { ...q, k: 1, cut: null }, col: c, x: q.x, y: q.y, vx: Math.cos(a) * sp, vy: -(110 + rand() * 90) * S, r: Math.max(2, (q.r || q.len || 8) * 0.25), spin: 0, vr: (rand() - 0.5) * 14, t: 0, life: 1.1 + rand() * 0.3 });
+    bits.push({ kind: "prop", part: { ...q, k: 1, cut: null, dent: false }, col: c, x: q.x, y: q.y, vx: Math.cos(a) * sp, vy: -(110 + rand() * 90) * S, r: Math.max(2, (q.r || q.len || q.w || 8) * 0.25), spin: 0, vr: (rand() - 0.5) * 14, t: 0, life: 1.1 + rand() * 0.3 });
   }
   return bits;
 }
@@ -175,7 +182,10 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
   /** 붙어 있는 소품들의 움직임: 바람에 같이 살랑이고(sw), 떨어질 때가 가까우면 모자는 미끄러지고(당근 반대쪽으로) 팔은 처지고 당근은 숙인다 */
   const motion = (m, sw) => {
     const head = balls[balls.length - 1], hs = -noseDir(), hat = lean(m, FALL_AT.hat), r = head ? head.r : 0;
+    const body = balls[Math.max(0, balls.length - 2)], rb = body ? body.r : 0, sc = lean(m, FALL_AT.scarf);
     return {
+      stone: (view?.props?.stones || []).map((_, i) => ({ dy: rb * 0.3 * lean(m, FALL_AT["st" + i]), off: !!fall["st" + i] })), // 떨어질 때가 가까우면 눈이 녹아 돌이 아래로 흘러내린다
+      scarf: { wind: sw + 0.6 * sc, dy: r * 0.45 * sc, off: !!fall.scarf }, // 풀리며 아래로 처지고 끝이 흔들린다
       arm: [0, 1].map((i) => ({ rot: (i ? -1 : 1) * 0.12 * sw - 0.95 * lean(m, FALL_AT["arm" + i]), off: !!fall["arm" + i] })),
       nose: { rot: 0.7 * lean(m, FALL_AT.nose), off: !!fall.nose },
       hat: hatOnSphere(r, hs * 0.6 * hat + 0.07 * sw, !!fall.hat),
@@ -186,11 +196,13 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
   const rotKey = (q) => (q.kind === "hat" ? "rot" : "ang");
   const toward = (a, b, k) => { let d = (b - a) % TAU; if (d > Math.PI) d -= TAU; else if (d < -Math.PI) d += TAU; return a + d * k; };
   /** 소품이 바닥에 닿는 아랫끝 */
-  const lowest = (q) => (q.kind === "twig" ? q.y + (Math.abs(Math.sin(q.ang)) * q.len) / 2 + q.w / 2 : q.kind === "carrot" ? q.y + Math.abs(Math.sin(q.ang)) * q.len + q.len * 0.1 : q.y + q.r * 0.1);
+  const lowest = (q) => (q.kind === "twig" ? q.y + (Math.abs(Math.sin(q.ang)) * q.len) / 2 + q.w / 2 : q.kind === "carrot" ? q.y + Math.abs(Math.sin(q.ang)) * q.len + q.len * 0.1 : q.kind === "stone" ? q.y + q.r * (q.sq ?? 0.88) : q.kind === "scarf" ? q.y + q.h * (1 - 0.45 * (q.flat || 0)) : q.y + q.r * 0.1);
   /** 눕는 자리(밑 눈덩이 옆, 가까운 쪽부터 당근 · 모자(당근 반대쪽) · 팔) — 지금 눈덩이 크기 기준 */
   function lieAt(key) {
     const sp = propSpots(balls, view.props), base = balls[0], n = noseDir(), S = geo.S, hw = sp.hat.r * HAT_BRIM, edge = { [n]: base.r + sp.nose.len + 4 * S, [-n]: base.r + 2 * hw + 4 * S };
     if (key === "nose") return { x: base.x + n * (base.r + sp.nose.len * 0.5 + 4 * S), to: n > 0 ? 0.07 : Math.PI - 0.07 };
+    if (key === "scarf") return { x: base.x + n * base.r * 0.55, to: 0 }; // 밑 눈덩이 앞(눈 위)에 널브러진다
+    if (key[0] === "s" && key[1] === "t") { const i = +key.slice(2), c = view.props.stones.length; return { x: base.x - n * base.r * 0.35 + (i - (c - 1) / 2) * base.r * 0.5, to: 0 }; } // 돌은 앞쪽 눈 위에 흩어진다
     if (key === "hat") return { x: base.x - n * (base.r + hw + 4 * S), to: -n * 0.22 };
     const d = key === "arm1" ? 1 : -1;
     return { x: base.x + d * (edge[d] + sp.arm[0].len * 0.5 + 3 * S), to: d > 0 ? 0.09 : Math.PI - 0.09 };
@@ -200,19 +212,23 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
     if (fall[key] || !view?.props || balls.length < 2) return;
     const S = geo.S, part = propParts(balls, view.props, motion(shown, 0)).find((q) => q.key === key);
     if (!part) return;
-    const spot = lieAt(key), q = { ...part, k: 1, cut: null }, rk = rotKey(q); // 떨어지면 눈에서 빠진다(cut 없음)
+    const spot = lieAt(key), q = { ...part, k: 1, cut: null, dent: false, ang: part.ang ?? 0 }, rk = rotKey(q); // 떨어지면 눈에서 빠진다(cut·패인 자국 없음)
     const ground = geo.floorY + S;
-    if (settled) { q.x = spot.x; q[rk] = spot.to; q.y = ground - (lowest({ ...q, y: 0 })); fall[key] = { part: q, vx: 0, vy: 0, to: spot.to, lie: true }; return; }
+    if (settled) { q.x = spot.x; q[rk] = spot.to; if (q.kind === "scarf") { q.flat = 1; q.wind = 0; } q.y = ground - (lowest({ ...q, y: 0 })); fall[key] = { part: q, vx: 0, vy: 0, to: spot.to, lie: true }; return; }
     const v0 = 0, h = Math.max(1, ground - lowest(q)), T = (-v0 + Math.sqrt(v0 * v0 + 2 * 620 * S * h)) / (620 * S);
     fall[key] = { part: q, vx: (spot.x - q.x) / (T * 1.1), vy: v0, to: spot.to, lie: false };
   }
   function stepFall(f, dt) {
     const q = f.part, S = geo.S, rk = rotKey(q), ground = geo.floorY + S;
-    f.vy += 620 * S * dt; q.x += f.vx * dt; q.y += f.vy * dt; q[rk] = toward(q[rk], f.to, Math.min(1, dt * 7));
+    f.vy += 620 * S * dt; q.x += f.vx * dt; q.y += f.vy * dt;
+    if (q.kind === "stone") q.ang += (f.vx / Math.max(1, q.r)) * dt; // 돌은 구르며 떨어진다
+    else q[rk] = toward(q[rk], f.to, Math.min(1, dt * 7));
+    if (q.kind === "scarf") { q.flat = Math.min(1, (q.flat || 0) + dt * 2.2); q.wind *= Math.exp(-4 * dt); } // 떨어지며 납작하게 펼쳐진다
     const low = lowest(q);
     if (low < ground || f.vy <= 0) return;
     q.y -= low - ground;
-    if (f.vy > 110 * S) { f.vy = -f.vy * 0.26; f.vx *= 0.5; } else { f.vy = 0; f.vx = 0; f.lie = true; q[rk] = f.to; }
+    const bounce = q.kind === "stone" ? 0.36 : q.kind === "scarf" ? 0.05 : 0.26;
+    if (f.vy > 110 * S && bounce > 0.1) { f.vy = -f.vy * bounce; f.vx *= 0.5; } else { f.vy = 0; f.vx = 0; f.lie = true; if (q.kind === "scarf") q.flat = 1; else if (q.kind !== "stone") q[rk] = f.to; }
   }
   function paint() {
     const ctx = canvas.getContext("2d"), v = view ?? (away && lastView);
@@ -239,7 +255,7 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
       const fade = away ? 1 - smooth((away.t - 1.1) / 0.5) : 1, sink = away ? 2 * geo.S * smooth((away.t - 0.8) / 0.8) : 0; // 가라앉는 웅덩이에 살짝 잠기며 옅어진다
       ctx.save(); ctx.globalAlpha *= fade;
       for (const f of Object.values(fall)) { // 바닥 그림자(떨어지는 동안은 높을수록 옅고 작다)
-        const q = f.part, h = Math.max(0, geo.floorY - lowest(q)), k = 1 - Math.min(1, h / (70 * geo.S)), w = (q.kind === "hat" ? q.r * 0.6 : q.len * (q.kind === "twig" ? 0.42 : 0.4)) * (0.6 + 0.4 * k);
+        const q = f.part, h = Math.max(0, geo.floorY - lowest(q)), k = 1 - Math.min(1, h / (70 * geo.S)), w = (q.kind === "hat" ? q.r * 0.6 : q.kind === "stone" ? q.r * 0.9 : q.kind === "scarf" ? q.w * 0.8 : q.len * (q.kind === "twig" ? 0.42 : 0.4)) * (0.6 + 0.4 * k);
         ctx.fillStyle = v.dark ? `rgba(0,0,0,${0.3 * k})` : `rgba(20,14,24,${0.17 * k})`; ctx.beginPath(); ctx.ellipse(q.x, geo.floorY + 0.8 * geo.S, w, 1.5 * geo.S, 0, 0, TAU); ctx.fill();
       }
       for (const f of Object.values(fall)) drawProp(ctx, sink ? { ...f.part, y: f.part.y + sink } : f.part, cols);
@@ -280,7 +296,7 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
         }
       }
     }
-    if (view?.props && !view.hold && balls.length >= 2) for (const k in FALL_AT) if (!fall[k] && shown <= FALL_AT[k]) dropPart(k, still());
+    if (view?.props && !view.hold && balls.length >= 2) for (const k of partKeys(view.props)) if (!fall[k] && shown <= FALL_AT[k]) dropPart(k, still());
     for (const f of Object.values(fall)) if (!f.lie) stepFall(f, s);
     for (const d of drops) { d.vy += 700 * geo.S * s; d.y += d.vy * s; }
     drops = drops.filter((d) => {
@@ -302,7 +318,7 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
   const crumble = () => {
     if (still() || !balls.length) return;
     const pv = view ?? lastView, parts = pv?.props ? [...(view ? propParts(balls, pv.props, motion(shown, sway())) : []), ...Object.values(fall).map((f) => f.part)] : [];
-    bits.push(...crumbleBits(balls, geo.S, accent(), rand, parts));
+    bits.push(...crumbleBits(balls, geo.S, accent(), rand, parts, !newStyle(pv?.props)));
     fall = {};
     ghost = { balls: balls.map((b) => ({ ...b })), t: 0 };
   };
@@ -343,7 +359,7 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
       if (view) lastView = null;
       if (!geo) return;
       rebuild();
-      if (fresh && view?.props) for (const k in FALL_AT) if (shown <= FALL_AT[k]) dropPart(k, true); // 이미 많이 녹은 눈사람(다시 켰을 때): 떨어진 소품은 누운 채로
+      if (fresh && view?.props) for (const k of partKeys(view.props)) if (shown <= FALL_AT[k]) dropPart(k, true); // 이미 많이 녹은 눈사람(다시 켰을 때): 떨어진 소품은 누운 채로
       paint();
       onChange();
       drive();
