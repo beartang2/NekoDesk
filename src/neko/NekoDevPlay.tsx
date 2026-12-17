@@ -7,6 +7,7 @@ import { useNekoApp } from "./director/stores";
 import { CHOSEN_MS, CHOSEN_ONE_SHOT_MS } from "./nekoAct";
 import { useNekoController } from "./nekoHost";
 import { useNekoStore } from "./nekoStore";
+import { devMakeSnowman, devMeltSnowman, playWeather } from "./snowman";
 import { FAKE_WEATHER, useDevTools, type FakeWeather } from "./devTools";
 import { DEV_SNAP } from "./nekoPhotos";
 import { nekoWeather, weatherNowSnapshot } from "./weatherNow";
@@ -44,7 +45,7 @@ export function NekoDevPlay({ onClose }: { onClose?: () => void }) {
 
   const c = ctrl as unknown as { decorCount?: number; towerOk?: boolean; furniture?: { kind: string; uses?: string[] }[] } | null;
   const furn = c?.furniture ?? [];
-  const weather = fake ? FAKE_WEATHER[fake] : nekoWeather(weatherNowSnapshot());
+  const weather = playWeather(fake ? FAKE_WEATHER[fake] : nekoWeather(weatherNowSnapshot()));
   const play = (k: NekoActivity) => useNekoApp.getState().choose(k, ONE_SHOT.has(k) ? CHOSEN_ONE_SHOT_MS : CHOSEN_MS);
   const rides = rig.RIDES as Record<string, Partial<Record<string, boolean>> & { yard?: boolean }>;
   const lands = (rig as unknown as { LANDS?: readonly string[] }).LANDS;
@@ -105,6 +106,11 @@ export function NekoDevPlay({ onClose }: { onClose?: () => void }) {
             </button>
           ))}
           <button type="button" className="settings-btn" aria-pressed={!fake} onClick={() => useDevTools.setState({ fakeWeather: null })}>실제</button>
+        </div>
+        <div style={row}>
+          <span>눈사람</span>
+          <button type="button" className="settings-btn" disabled={!yard} title={yard ? undefined : "마당에서만"} onClick={() => { devMakeSnowman(); onClose?.(); }}>만들기</button>
+          <button type="button" className="settings-btn" disabled={!yard} title={yard ? undefined : "마당에서만"} onClick={() => { devMeltSnowman(); onClose?.(); }}>녹이기</button>
         </div>
         <div style={row}>
           <span>음악</span>

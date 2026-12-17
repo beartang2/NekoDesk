@@ -25,6 +25,7 @@ import { COATS, EYES, INK, WHITE, coatOf, hex2rgb, mixc } from "./coat-colors.js
 import { HYSTERESIS, isBright, luminance, visibleAccent } from "./tone.js";
 import { THROW_BACK_V, RIDES, pickRide, pickLand, shouldOpen, steer, makeRope, stepRope, pushApart, stepSwing, hookPath, stepHang, lob, HOOK, canopyRest, stepCanopy, stepWing, makeWing, WING_WIDTH, wingFeathers } from "./fly-rig.js";
 import * as WP from "./weather-play.js";
+import { SNOW_R, stackYs } from "./snowman.js";
 
 export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 strict
   /* ============================================================
@@ -2571,6 +2572,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   };
   /** 끝난 활동의 소품: 그 자리에서 쏙 들어간다 */
   function retireProps(A) {
+    if (A.kept) return; // 남는 눈사람: 선물 창이 같은 자리에 그리고 있다
     for (const p of A.props) {
       const fixed = p.anchor();
       leftovers.push({ kind: "prop", layer: p.layer, anchor: p.follow ? p.anchor : () => fixed, draw: p.draw, t: 0, life: 0.36 });
@@ -5567,7 +5569,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
      호스트가 setWeather({ kind, leaves }) 로 지금 날씨를 넘긴다(방·거실·마당·폰 같은 값, 모르면 null). 어느 날씨에 어느 놀이인지는
      weather-play.js 표 하나 — 감독도 그 표로 날씨가 맞을 때만 고른다(무게 없이). 날씨가 바뀌어 안 맞으면 하던 날씨 놀이는 접는다.
      - 눈: 눈송이 잡기(마당은 둘레로 내리는 눈송이를 앞발로 톡, 방·거실은 창 유리에 내려앉는 눈송이를 보며 톡톡) · 눈사람 만들기
-       (눈덩이를 굴려 모아 두세 단으로 쌓고 꾸민 뒤 잠깐 바라보다 끝 — 쏙, 바닥에 안 남는다)
+       (눈덩이를 굴려 모아 두세 단으로 쌓고 꾸민 뒤 잠깐 바라보다 끝 — 방·거실은 쏙, 마당은 그 자리에 남는다(snowman.js))
      - 비: 빗방울 톡톡(방·거실은 창 유리를 흘러내리는 빗방울을 따라가 톡톡, 마당은 바닥 물웅덩이를 찰박) · 나뭇잎 우산(잎 위로 빗방울이 튄다)
      - 가을·바람: 굴러가는 낙엽 쫓아가 덮치기
      - 천둥: 상자에 숨어 빼꼼 — 번쩍이면 쏙 숨었다가 다시 빼꼼(방·거실은 벽 창이 번쩍일 때 호스트가 lightning(), 마당은 머리 위 작은 먹구름)
@@ -5575,7 +5577,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   const LITE = !!options.lite;
   let WEATHER = null;
   function setWeather(w) {
-    WEATHER = w && typeof w.kind === "string" ? { kind: w.kind, leaves: !!w.leaves } : null;
+    WEATHER = w && typeof w.kind === "string" ? { kind: w.kind, leaves: !!w.leaves, xmas: !!w.xmas } : null;
     if (cat.act && !WP.weatherFits(cat.act.key, WEATHER)) endAct();
   }
   /** 입자 수 상한: 폰은 줄이고 움직임 줄이기는 더 줄인다 */
@@ -5888,14 +5890,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     },
   });
 
-  // ── 눈사람: 눈덩이를 하나씩 굴려 와(구르며 커진다) 두세 단으로 쌓고, 단추·목도리를 뿅 달고 잠깐 바라본 뒤 끝(쏙 — 바닥에 안 남는다) ──
-  const SNOW_R = [24, 18, 13]; // 눈덩이 반지름(S): 아래부터 — 세 단이면 앉은 고양이 키쯤
+  // ── 눈사람: 눈덩이를 하나씩 굴려 와(구르며 커진다) 두세 단으로 쌓고, 단추·목도리를 뿅 달고 잠깐 바라본 뒤 끝
+  //    (방·거실은 쏙 — 바닥에 안 남는다. 마당은 남는다: 눈덩이 크기·쌓는 식은 선물 창과 같은 snowman.js) ──
   /** 쌓인 눈덩이 k 의 가운데 높이(아래 눈덩이에 조금 파묻힌다) */
-  function stackY(A, k) {
-    let y = floorY - A.balls[0].r;
-    for (let i = 1; i <= k; i++) y -= (A.balls[i - 1].r + A.balls[i].r) * 0.8;
-    return y;
-  }
+  const stackY = (A, k) => stackYs(A.balls.slice(0, k + 1).map((b) => b.r), floorY)[k];
   /** 이번 눈덩이(A.k)를 굴려 올 길: 다 와서 설 자리(end)·출발 자리(start)·눈덩이가 닿을 곳(dest) */
   function snowPath(A) {
     const R = SNOW_R[A.k] * S, side = A.side, dest = A.k === 0 ? A.spot : A.spot + side * (A.balls[0].r + R + 3 * S);
@@ -5943,7 +5941,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         A.k++; A.st = 0; A.stage = A.k < A.levels ? "go" : "deco";
         if (A.stage === "go") setMode("idle"); else A.deco = A.t;
       }
-    } else if (A.stage === "deco" && A.st > 1.2) { A.stage = "look"; A.st = 0; setMode("idle"); }
+    } else if (A.stage === "deco" && A.st > 1.2) {
+      A.stage = "look"; A.st = 0; setMode("idle");
+      // 마당은 남는다(사용자 2026-12-17): 선물 창이 같은 자리에 이어 그리게 알리고, 끝날 때 쏙 들어가지 않는다(kept)
+      if (WORLD) { A.kept = true; emit("snowman", { u: A.spot / W, levels: A.levels }); }
+    }
     else if (A.stage === "look" && A.st > 3.4) endAct();
   }
   function snowmanPose(A, ramp) {

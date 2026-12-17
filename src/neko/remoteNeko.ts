@@ -9,6 +9,10 @@ import { decorItems, dropSpot, useNekoGifts, yardGeom, type NekoGift, type Scree
 import { listenGiftDrop } from "./giftDrop";
 import { wearOf, type WearCtrl } from "./wearHost";
 import { appEvents } from "../lib/events";
+import { accentHex } from "./furnitureHost";
+import { breakSnowman, buildSnowman, meltSnowman, noteCatScreen, onSnowman, yardSnowman } from "./snowman";
+import { onWeatherNow } from "./weatherNow";
+import type { SnowView } from "./engine/snowman";
 
 /**
  * 메인 창 쪽 '모니터 화면' 자리 연결(docs/neko-screen-mode.md §4).
@@ -144,6 +148,19 @@ function pushDecor(heldOnly = false): void {
     void emitTo(s.decor, "neko-decor-items", { ...frame, items: s.wall ? items.filter((d) => d.surface !== "wall") : items }).catch(() => {});
     if (s.wall) void emitTo(s.wall, "neko-decor-items", { ...frame, items: wall }).catch(() => {});
   }
+  if (!heldOnly) pushSnow();
+}
+
+/** 마당에 남은 눈사람(neko/snowman): 그 모니터 선물 창에만 보내고 다른 선물 창엔 null */
+function pushSnow(): void {
+  if (!screens) return;
+  noteCatScreen(screens.cat ?? screens.main);
+  const v = yardSnowman(), scale = useNekoStore.getState().stage.screenScale, accent = accentHex();
+  for (const s of screens.screens) {
+    const view: SnowView | null = v?.screen === s.id
+      ? { id: v.id, u: v.u, levels: v.levels, m: v.m, W: s.layout.w, H: s.layout.h, floorY: s.layout.ground, scale, accent, dark } : null;
+    void emitTo(s.decor, "neko-snowman", view).catch(() => {});
+  }
 }
 
 /** 마당 엔진에 입은 것을(docs/neko-wear.md §5). 같은 값이면 다시 안 보낸다 — 새로 선 엔진(fresh)은 아무것도 안 입었으니 보낸다 */
@@ -218,6 +235,12 @@ export function link(): void {
   }).catch(() => {});
   void invoke<Screens | null>("neko_screen_screens").then((s) => { if (s && !screens) { screens = s; pushDecor(); } }).catch(() => {});
   void listen("neko-decor-ready", () => pushDecor()).catch(() => {});
+  // 마당에 남는 눈사람: 다 쌓으면 남기고, 누르면 치우고, 기온 따라 녹인다(1분마다·날씨를 새로 받으면)
+  addListener("snowman", (p) => buildSnowman(screens?.cat ?? screens?.main, p as { u: number; levels: number }));
+  void listen<{ id: string }>("neko-snowman-broke", (e) => breakSnowman(e.payload.id)).catch(() => {});
+  onSnowman(pushSnow);
+  setInterval(() => meltSnowman(), 60_000);
+  onWeatherNow(() => meltSnowman());
   void listen<{ id: string; screen: string; x: number; y: number }>("neko-screen-put-on", (e) => putOn(e.payload)).catch(() => {});
   // 선물 창에서 끌어 옮김(그 모니터 안)
   void listen<{ id: string; screen: string } & NekoDecorSpot>("neko-decor-move", (e) => {

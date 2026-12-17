@@ -168,6 +168,65 @@ describe("눈사람", { timeout: 60_000 }, () => {
   });
 });
 
+describe("눈사람은 마당에서 남는다(사용자 2026-12-17)", { timeout: 60_000 }, () => {
+  /** 다 쌓고 끝날 때까지 돌리며 알린 것(snowman)과 쌓은 모습을 모은다 */
+  function build(where: "world" | "room", w: NekoWeather) {
+    const n = engine(where), got: { u: number; levels: number }[] = [], at: { spot: number; r: number[] }[] = [];
+    n.on("snowman" as never, ((e: { u: number; levels: number }) => {
+      got.push(e);
+      const A = n.cat.act as unknown as { spot: number; balls: { r: number }[] };
+      at.push({ spot: A.spot, r: A.balls.map((b) => b.r) });
+    }) as never);
+    n.setWeather(w); n.act("snowman");
+    const done = until(n, () => n.activity === null && n.cat.act === null, 120 * 60);
+    return { n, got, at, done };
+  }
+
+  it("마당: 다 쌓으면 자리(모니터 폭에서)와 단을 한 번 알리고, 끝나도 쏙 안 들어간다(선물 창이 같은 자리에 그린다)", () => {
+    const { n, got, at, done } = build("world", SNOW);
+    expect(done).toBe(true);
+    expect(got).toHaveLength(1);
+    expect([2, 3]).toContain(got[0].levels);
+    expect(got[0].u).toBeCloseTo(at[0].spot / 1400, 6); // 모니터 폭 1400
+    expect(got[0].u).toBeGreaterThan(0);
+    expect(got[0].u).toBeLessThan(1);
+    expect(at[0].r).toEqual([24, 18, 13].slice(0, got[0].levels).map((r) => r * n.S)); // 선물 창이 그릴 크기와 같다
+    expect(n.leftovers).toBe(0); // 끝났는데 쏙 들어가는 소품이 없다
+  });
+
+  it("방·거실: 알리지 않고 끝나면 예전처럼 쏙 들어간다", () => {
+    const { n, got, done } = build("room", SNOW);
+    expect(done).toBe(true);
+    expect(got).toEqual([]);
+    expect(n.leftovers).toBeGreaterThan(0);
+    n.step(120);
+    expect(n.leftovers).toBe(0);
+  });
+
+  it("마당 12/20~25(xmas): 눈이 안 와도 끝까지 만든다. 그 표시가 없으면 맑은 날엔 바로 접는다", () => {
+    const xmas = build("world", { kind: "clear", leaves: false, xmas: true });
+    expect(xmas.done).toBe(true);
+    expect(xmas.got).toHaveLength(1);
+    const n = engine("world");
+    n.setWeather({ kind: "clear", leaves: false }); n.act("snowman"); n.step(240);
+    expect(n.activity).toBeNull();
+    n.setWeather({ kind: "clear", leaves: false, xmas: true }); n.act("snowman"); n.step(240);
+    expect(n.activity).toBe("snowman");
+  });
+
+  it("다 쌓고 바라보는 중에 끊겨도(날씨가 바뀌어도) 이미 알렸으니 남는다", () => {
+    const n = engine("world"), got: unknown[] = [];
+    n.on("snowman" as never, ((e: unknown) => got.push(e)) as never);
+    n.setWeather(SNOW); n.act("snowman");
+    expect(until(n, () => got.length > 0, 120 * 60)).toBe(true);
+    expect(n.activity).toBe("snowman"); // 아직 바라보는 중
+    n.setWeather(RAIN);
+    expect(n.activity).toBeNull();
+    expect(n.leftovers).toBe(0);
+    expect(got).toHaveLength(1);
+  });
+});
+
 describe("천둥에 숨기", { timeout: 30_000 }, () => {
   it("방: 창이 번쩍이면(lightning) 쏙 숨었다가 눈만 빼꼼 → 얼굴을 쑥", () => {
     const n = engine("room");

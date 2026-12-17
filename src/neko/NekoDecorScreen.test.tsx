@@ -198,3 +198,58 @@ describe("마당 선물 창의 물리(0.1.32)", () => {
     expect(sent("neko-decor-move")).toEqual([]);
   });
 });
+
+describe("마당에 남은 눈사람(사용자 2026-12-17)", () => {
+  const view = { id: "s1", u: 0.5, levels: 3, m: 1, W: 1000, H: 600, floorY: 560, scale: 1, accent: "#6a4fd3", dark: false };
+  const snow = (v: unknown) => act(() => h.handlers.get("neko-snowman")!({ payload: v }));
+  /** Rust 에 마지막으로 알린 클릭 칸 */
+  const boxes = () => (h.invoke.mock.calls as unknown as [string, { boxes: number[][] }][]).filter(([c]) => c === "neko_decor_boxes").pop()?.[1].boxes;
+  beforeEach(() => {
+    const ctx = new Proxy({} as Record<string, unknown>, {
+      get: (t, k: string) => (k in t ? t[k] : /Gradient$/.test(k) ? () => ({ addColorStop() {} }) : () => {}),
+      set: (t, k: string, v) => { t[k] = v; return true; },
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as never);
+  });
+
+  it("눈덩이마다 칸을 Rust 에 알려 거기서만 클릭을 받고(나머지는 뒤로), 누르면 부서져 메인 창에 알리고 칸을 거둔다", () => {
+    render(<NekoDecorScreen />);
+    items([]);
+    snow(view);
+    expect(boxes()).toHaveLength(3);
+    pe("pointerdown", 100, 100); // 눈사람 밖
+    pe("pointerup", 100, 100);
+    expect(sent("neko-snowman-broke")).toEqual([]);
+    pe("pointerdown", 500, 536); // 아래 눈덩이
+    pe("pointerup", 500, 536);
+    expect(sent("neko-snowman-broke")).toEqual([{ id: "s1" }]);
+    expect(boxes()).toEqual([]);
+    pe("pointerdown", 500, 536); // 부서진 자리는 다시 안 받는다
+    pe("pointerup", 500, 536);
+    expect(sent("neko-snowman-broke")).toHaveLength(1);
+    snow(view); // 메인 창이 치우기 전에 다시 온 같은 눈사람
+    expect(boxes()).toEqual([]);
+    snow(null);
+    expect(boxes()).toEqual([]);
+  });
+
+  it("선물이 눈사람 위에 겹쳐 있으면 선물이 먼저 잡힌다(눈사람은 안 부서진다)", () => {
+    render(<NekoDecorScreen />);
+    items([{ ...toy, u: 0.5 }]);
+    snow(view);
+    const [b] = decorBoxes([{ ...toy, u: 0.5 }], { W: 1000, floorY: 560, scale: 1 });
+    pe("pointerdown", b.x + b.w / 2, b.y + b.h / 2);
+    pe("pointerup", b.x + b.w / 2, b.y + b.h / 2);
+    expect(sent("neko-snowman-broke")).toEqual([]);
+    expect(boxes()!.length).toBeGreaterThan(3); // 선물 칸 + 눈사람 칸
+  });
+
+  it("눈사람 없이 선 선물 창(다른 모니터)은 아무 칸도 더하지 않는다", () => {
+    render(<NekoDecorScreen />);
+    items([]);
+    snow(null);
+    expect(boxes() ?? []).toEqual([]);
+    pe("pointerdown", 500, 536);
+    expect(sent("neko-snowman-broke")).toEqual([]);
+  });
+});

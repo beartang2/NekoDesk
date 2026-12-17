@@ -5,6 +5,7 @@
  * 날씨는 호스트가 엔진 setWeather({ kind, leaves }) 로 넘긴다(방·거실·마당·폰 같은 값 — neko/weatherNow nekoWeather).
  * kind = 창밖 그림 6가지(weatherWindowDraw weatherKind), leaves = 가을이거나 바람이 셀 때. 모르면 null — 날씨 놀이는 하나도 없다.
  * 고르는 무게는 없다: 날씨가 맞을 때만 후보에 든다(조건이지 확률이 아니다).
+ * 마당은 12/20~25 면 눈이 안 와도 눈사람("xmas" — neko/snowman yardWeather).
  *
  * 그림은 네코 그림체: 선 없이 면과 옅은 그림자, 위가 밝고 아래가 살짝 짙다. 여기 소품은 다 자연 색(눈·비·물·잎·번개)이라 제 색이다
  * — 포인트 색을 따르는 꾸밈(눈사람 목도리·단추·눈)은 엔진이 ptc 로 색을 넘긴다(사용자 2026-12-15).
@@ -13,7 +14,7 @@
 /** 놀이 → 그 놀이를 하는 날씨(kind, 또는 "leaves" = 낙엽 날) */
 export const WEATHER_PLAYS = {
   snowcatch: ["snow"],
-  snowman: ["snow"],
+  snowman: ["snow", "xmas"],
   raindrop: ["rain", "storm"],
   leafbrella: ["rain", "storm"],
   leafchase: ["leaves"],
@@ -24,7 +25,7 @@ export const WEATHER_PLAYS = {
 export function weatherFits(key, w) {
   const need = WEATHER_PLAYS[key];
   if (!need) return true;
-  return !!w && need.some((k) => (k === "leaves" ? !!w.leaves : w.kind === k));
+  return !!w && need.some((k) => (k === "leaves" ? !!w.leaves : k === "xmas" ? !!w.xmas : w.kind === k));
 }
 
 /** 지금 날씨에 할 수 있는 날씨 놀이들 */

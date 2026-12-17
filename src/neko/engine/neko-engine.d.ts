@@ -154,6 +154,8 @@ export interface NekoEvents {
    * 나머지는 선물 창이 그린다 — 선물 창은 이 id 를 빼고 그린다. 빠진 id 는 엔진이 0.3초 더 그려 바꿔 그리는 틈을 메운다
    */
   decorHeld: string[];
+  /** 화면 모드(world)만: 눈사람을 다 쌓았다(u = 모니터 폭에서의 자리, levels = 단). 메인 창이 남겨 선물 창이 그린다 */
+  snowman: { u: number; levels: number };
   /** 가구(docs/neko-furniture.md): 엔진이 지금 그리는(움직이는) 가구 id — 정지 그림 층은 빼고 그린다. 바뀔 때만 */
   furnitureHeld: string[];
   /** 가구를 꾹 누름·우클릭: (x, y) = 그 가구 오른쪽 위(무대 px). 호스트가 '치우기' 버튼을 띄운다 */

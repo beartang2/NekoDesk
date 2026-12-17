@@ -13,6 +13,7 @@ import { FURNITURE_NAME, useNekoFurniture } from "./furniture";
 import { errandNow, startErrand } from "./nekoErrand";
 import { IS_PHONE } from "../lib/platform";
 import { nekoWeather, weatherNowSnapshot } from "./weatherNow";
+import { playWeather } from "./snowman";
 import { josa, roParticle } from "../lib/hangul";
 
 /**
@@ -93,7 +94,7 @@ export function actOptions(): { key: NekoActivity; why: string | null }[] {
   const where = {
     hasGifts: typeof c?.decorCount === "number" && c.decorCount > 0, towerOk: c?.towerOk === true,
     furniture: furn.map((f) => f.kind), furnitureUses: furn.flatMap((f) => f.uses), lampWant: true,
-    weather: nekoWeather(weatherNowSnapshot()), // 날씨 놀이는 그 날씨일 때만
+    weather: playWeather(nekoWeather(weatherNowSnapshot())), // 날씨 놀이는 그 날씨일 때만
   };
   const energy = useNekoNeeds.getState().needs.energy;
   return SOLO_KEYS.map((key) => {

@@ -119,6 +119,7 @@ const NEEDS_FURNITURE: Partial<Record<string, string>> = { lamp: "lamp", cattowe
  */
 export function soloBlock(k: string, o: Pick<SoloWhere, "hasGifts" | "towerOk" | "furniture" | "lampWant" | "furnitureUses" | "weather">): string | null {
   const f = NEEDS_FURNITURE[k], u = NEEDS_USE[k];
+  if (o.weather?.standing?.includes(k)) return "이미 만들어 둔 게 있어";
   if (k in WEATHER_PLAYS && !weatherFits(k, o.weather)) return o.weather ? "지금 날씨엔 못 해" : "날씨를 몰라";
   if (u) return o.furnitureUses?.includes(u) ? null : "그 쓰임새를 내주는 가구가 이 자리에 없어";
   if (f && !o.furniture?.includes(f)) return "그 가구가 이 자리에 없어";

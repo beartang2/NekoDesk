@@ -6,6 +6,7 @@ import { useNekoStore } from "./nekoStore";
 import { getRemoteNeko, onRemoteNeko } from "./remoteNeko";
 import { decorItems, useNekoGifts } from "./gifts";
 import { nekoWeather, onWeatherNow, weatherNowSnapshot } from "./weatherNow";
+import { yardWeather } from "./snowman";
 import { setHolding } from "./holding";
 import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { stageS } from "./engine/stage-scale";
@@ -115,7 +116,7 @@ function pushWeather() {
   const fake = useDevTools.getState().fakeWeather; // 개발자 칸의 날씨 흉내(개발 빌드만 — 끄면 실제 날씨)
   const w = fake ? FAKE_WEATHER[fake] : nekoWeather(weatherNowSnapshot());
   ctrl?.setWeather(w);
-  getRemoteNeko()?.setWeather(w);
+  getRemoteNeko()?.setWeather(yardWeather(w)); // 마당만: 12/20~25 눈사람
 }
 onWeatherNow(pushWeather);
 onRemoteNeko(pushWeather);

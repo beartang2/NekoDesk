@@ -448,6 +448,14 @@ export function NekoFileArch(props: {
     3. 옮긴 뒤 화면 창이 끝을 닫으면(`setEdges`) 기억한 목표까지 마저 걷는다. 못 건넜으면(맞닿은 모니터 없음) 돌아 들어온다.
     4. 주인이 다른 데스크탑에 있으면(`setOwner(false)`) 이 모니터 안에서만 고르고, Rust 도 안 옮긴다 — 모니터마다 데스크탑이 따로라 엉뚱한 데스크탑으로 간다. 창 위·산책·다른 장소로 가는 중도 이 모니터 안. 가다 다른 일로 목표가 바뀌거나 주인이 떠나면 연 끝을 닫고 돌아선다.
     5. 시험: `src/neko/engine/yard-roam.test.ts`, `walking_out_crosses_to_the_touching_monitor_without_the_cursor`.
+  - **마당에 남는 눈사람**(2026-12-17, 사용자): 눈사람 만들기는 마당에선 다 만들어도 쏙 들어가지 않고 그 모니터 그 자리에 남는다.
+    1. 엔진이 다 쌓고 꾸민 순간(바라보기 시작) `snowman { u, levels }`(u = 모니터 폭에서의 자리)를 한 번 보낸다. 마당(`world`)만이다. 끝날 때 소품이 쏙 들어가지 않는다(`A.kept`) — 같은 자리에 선물 창이 이미 그리고 있다. 방·거실·폰은 그대로 쏙 들어간다.
+    2. 메인 창(`remoteNeko`)이 고양이 모니터에 남긴다(`snowman.ts`). 한 번에 하나이고, 서 있는 동안 감독·네코의 고르기는 `soloBlock` 이 막는다(`weather.standing`). 저장은 이 맥 localStorage(`nekodesk:yard-snowman`)다 — 껐다 켜도 남고 선물함·기기 동기화에는 안 든다.
+    3. 그 모니터 선물 창이 `neko-snowman` 으로 받아 선물 아래 캔버스 하나에 그린다(`engine/snowman.js`). 눈은 희고 눈·목도리·단추는 포인트 색이다. 클릭 칸은 눈덩이마다 `neko_decor_boxes` 에 더해 거기서만 받고 나머지는 뒤로 흘린다(Rust 는 그대로). 선물이 겹치면 선물이 먼저 잡힌다.
+    4. 녹는다: 1분마다·날씨를 새로 받을 때 지난 시간만큼 `meltSnowman`. 다 녹는 데 걸리는 시간은 영하·0° 72시간, 영상은 `max(2, 24 / (1 + 기온/2))` 시간(1° 16h·5° 약 7h·10° 4h). 앱이 꺼져 있던 동안도 켤 때 한 번에 지금 기온으로 센다. 기온을 모르면 마지막으로 안 기온으로, 한 번도 몰랐으면 안 녹는다. 녹을수록 작아지고 물웅덩이가 번진다.
+    5. 다 녹거나 누르면 조각으로 부서져 사라진다(움직임 줄이기는 바로). 눌렀으면 선물 창이 `neko-snowman-broke` 를 메인 창에 보낸다.
+    6. 12/20~25 는 마당만 눈이 안 와도(날씨를 몰라도) 만들 수 있다 — 고르는 쪽 날씨에 `xmas` 를 단다(`yardWeather`). 확률·상한은 없다.
+    7. 개발자 칸 › 흉내 › 눈사람: 만들기(바로 세 단), 녹이기(4분의 1씩). 시험: `snowman.test.ts`, `engine/snowman.test.ts`, `remoteNeko.snowman.test.ts`, `weather-play.test.ts`, `NekoDecorScreen.test.tsx`.
 - 창을 옮길 때
   1. Rust 가 창을 숨긴다(alpha 0). 옮긴 자리에 옛 그림이 한 프레임 비치지 않게 하려는 것이다.
   2. `neko-screen-moved` `{ layout, shift, monitors }`(모니터들, 새 창 기준 — 화면 창이 `setMonitors`)를 보내고 바로 창을 옮긴다(같은 main thread 차례, 알림이 먼저 — 위 잡고 끌어 넘기기).

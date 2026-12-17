@@ -28,6 +28,7 @@ import { useNekoStore } from "./nekoStore";
 import { nekoWeather, weatherNowSnapshot } from "./weatherNow";
 import { walkWish } from "../lib/walk";
 import { skyAt } from "./weatherWindowDraw";
+import { playWeather } from "./snowman";
 import { watchMoments } from "./nekoPhotos";
 
 /**
@@ -202,7 +203,7 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
             like: lean?.like, tired: lean?.tired, furniture: furn.map((f) => f.kind), lampWant: !!lamp && dark !== lamp.on,
             furnitureUses: furn.flatMap((f) => f.uses ?? []), // 자유 가구 쓰임새(엔진이 그 자리에서 켠 것)
             confidence: nekoConfidence(), done: habit, // 자신감: 높으면 덜 해 본 놀이, 낮으면 늘 하던 놀이(§2.10)
-            weather: nekoWeather(w), // 날씨 놀이는 그 날씨일 때만(모르면 없다)
+            weather: playWeather(nekoWeather(w)), // 날씨 놀이는 그 날씨일 때만(모르면 없다)
           });
           habit = habitStep(habit, kind);
           try { localStorage.setItem(HABIT_KEY, JSON.stringify(habit)); } catch { /* 이번 실행 동안만 */ }

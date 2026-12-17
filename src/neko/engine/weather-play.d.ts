@@ -4,9 +4,13 @@
 export interface NekoWeather {
   kind: "clear" | "cloud" | "rain" | "snow" | "storm" | "fog";
   leaves: boolean;
+  /** 마당의 12/20~25 — 눈이 안 와도 눈사람 */
+  xmas?: boolean;
+  /** 결과물이 이미 서 있어 새로 고르지 않는 놀이(마당 눈사람 — director/needs soloBlock) */
+  standing?: string[];
 }
 export type WeatherPlay = "snowcatch" | "snowman" | "raindrop" | "leafbrella" | "leafchase" | "thunder";
-export const WEATHER_PLAYS: Record<WeatherPlay, ("rain" | "snow" | "storm" | "leaves")[]>;
+export const WEATHER_PLAYS: Record<WeatherPlay, ("rain" | "snow" | "storm" | "leaves" | "xmas")[]>;
 export function weatherFits(key: string, w: NekoWeather | null | undefined): boolean;
 export function weatherPlays(w: NekoWeather | null | undefined): WeatherPlay[];
 export const LEAF_COLORS: string[];

@@ -4,6 +4,7 @@ import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { decorBoxes, dragDecor, drawDecor, fallStep, glideStep, hangStep, HANG_SLOP, hitDecorAt, isRunner, motionLoop, movingBoxes, normRot, rollStep, runHop, runKick, runRest, spotOf, throwVel, THROW_MAX, THROW_MIN, THROW_STILL, type DecorItem, type HangState } from "./engine/decor-draw";
 import { hasMotion, motionNow, onShapeImage } from "./engine/gift-shape";
+import { snowLayer, type SnowView } from "./engine/snowman";
 import type { NekoDecorSpot } from "./engine/neko-engine";
 import { useKeepInside } from "./keepInside";
 import { useLeaving } from "../components/Fold";
@@ -38,6 +39,7 @@ const PAD = 4;
 export function NekoDecorScreen() {
   const ref = useRef<HTMLCanvasElement>(null);
   const menuRef = useRef<HTMLButtonElement>(null);
+  const snowRef = useRef<HTMLCanvasElement>(null);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [shownMenu, menuLeaving] = useLeaving(menu); // 닫힐 땐 잠깐 붙들어 옅어지며 나간다
   useKeepInside(menuRef, menu); // 화면 가장자리에서 열어도 창 안에 다 보이게
@@ -57,6 +59,8 @@ export function NekoDecorScreen() {
 
   useEffect(() => {
     let f: DecorFrame | null = null;
+    // 남은 눈사람(neko/snowman): 선물 아래 캔버스 하나. 누르면 부서지고 메인 창에 알린다
+    const snow = snowRef.current ? snowLayer(snowRef.current, { onChange: () => send(), still: () => window.matchMedia("(prefers-reduced-motion: reduce)").matches }) : null;
     // 끄는 중: 끄는 물건, 누른 자리와 물건 바닥 가운데의 차이, 지금 그릴 자리, 놓을 자리(움직였을 때만)
     let drag: { item: DecorItem; dx: number; dy: number; x: number; bottom: number; spot: NekoDecorSpot | null; vx: number; vy: number; mt: number; sx: number; sy: number; started: boolean; hang: HangState | null; pid: number } | null = null;
     let hangTick = 0;
@@ -78,6 +82,7 @@ export function NekoDecorScreen() {
       const still = fly ? f.items.filter((d) => d.id !== fly?.id) : f.items; // 움직이는 건 칸이 없다(서면 다시 알린다)
       const boxes: Box[] = decorBoxes(still, geom(f)).map((b) => [b.x - PAD, b.y - PAD, b.w + 2 * PAD, b.h + 2 * PAD]);
       if (menuBox.current) boxes.push(menuBox.current);
+      if (snow) boxes.push(...snow.boxes());
       const key = JSON.stringify(boxes);
       if (key === sent) return;
       sent = key;
@@ -220,7 +225,11 @@ export function NekoDecorScreen() {
       settleFly(); // 다른 걸 잡으면 날던 건 그 자리에 선다(그리는 손이 하나다)
       const b = id === null ? undefined : decorBoxes(f.items, geom(f)).find((o) => o.id === id);
       const item = f.items.find((d) => d.id === id);
-      if (!b || !item) return;
+      if (!b || !item) {
+        const broke = snow?.hit(e.clientX, e.clientY); // 선물이 아니면 눈사람을 눌렀나
+        if (broke) void emitTo("main", "neko-snowman-broke", { id: broke }).catch(() => {});
+        return;
+      }
       const x = b.x + b.w / 2, bottom = b.y + b.h;
       drag = { item, dx: e.clientX - x, dy: e.clientY - bottom, x, bottom, spot: null, vx: 0, vy: 0, mt: performance.now(), sx: e.clientX, sy: e.clientY, started: false, hang: null, pid: e.pointerId };
       // 벽에 걸기(방·거실과 같은 규칙 — decor-draw hangStep): 끌기 시작한 뒤 공중의 한 자리에 가만히 있으면 링이 차고, 다 차면 그 자리에 건다
@@ -322,6 +331,7 @@ export function NekoDecorScreen() {
         tryFallHint();
       }),
       me.listen<{ id: string; x: number; y: number }>("neko-decor-fall", ({ payload }) => { fallHint = { ...payload, at: Date.now() }; tryFallHint(); }),
+      me.listen<SnowView | null>("neko-snowman", ({ payload }) => snow?.set(payload)),
       me.listen("neko-screen-press-out", () => setMenu(null)), // 다른 데를 눌렀다
       me.listen<Elsewhere | null>("neko-screen-elsewhere", ({ payload }) => { elsewhere = payload; }),
     ];
@@ -345,11 +355,13 @@ export function NekoDecorScreen() {
       offs.forEach((p) => void p.then((off) => off()).catch(() => {}));
       mq.removeEventListener("change", draw);
       offImg();
+      snow?.destroy();
     };
   }, []);
 
   return (
     <>
+      <canvas ref={snowRef} className="neko-decor-screen" aria-hidden="true" />
       <canvas ref={ref} className="neko-decor-screen" aria-hidden="true" />
       {shownMenu && (
         <button
