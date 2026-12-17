@@ -440,6 +440,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     else if (m !== "air" && m !== "fall" && m !== "land") c.jumpTo = c.jumpTop = null;
     c.mode = m; c.modeT = 0;
     if (m !== "land") c.landFx = null; // 착지 동작(날다 내려앉음)은 내려앉음 상태 동안만 — 잡히거나 걷거나 활동하면 바로 끝
+    if (m === "grabbed") c.preLand = null;
     if (m !== "crouch") c.ride = null; // 창 타기는 웅크린 채로만(잡힘·떨어짐·멈춤이면 끝)
     if (m !== "walk" && m !== "idle") c.trot = false; // 종종걸음은 들어와 멈출 때까지(돌아서느라 잠깐 서는 건 이어 간다)
     if (m === "walk" || m === "idle" || POSE_MODES.has(m) || m === "act") for (const L of c.legs) { L.off0 = L.off; L.lift0 = L.lift; }
@@ -838,7 +839,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         else {
           // E5: 화면 위쪽에서 놓으면 수백 단위를 떨어진다. 끝없이 빨라지면 한두 프레임 만에 바닥을 뚫고 지나가 보여,
           // 몸을 펴고 떨어지는 고양이처럼 속도 상한을 둔다(이 속도면 착지 반응도 이미 가장 크다)
-          c.vy = Math.min(c.vy + GRAV * S * dt, FALL_VMAX * S); c.x += c.vx * dt; c.y += c.vy * dt;
+          const p = c.preLand && c.preLand.dived && c.preLand.kind === "roll" ? c.preLand : null; // 데굴데굴로 들어오는 중: 옆 빠르기를 지키고 내려오기는 천천히
+          if (p) c.vx = p.dir * p.v0;
+          c.vy = Math.min(c.vy + GRAV * S * dt, (p ? ROLL_VY : FALL_VMAX) * S); c.x += c.vx * dt; c.y += c.vy * dt;
           walls();
           if (c.flyArm && !c.fly) flyArmStep(dt);
         }
@@ -6706,6 +6709,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   const WING_REST = [0.4, 0.25, 0.2]; // 날개 마디 각(몸 위쪽에서 등 쪽으로) — 덜 휘어 날개답게
   const FLY_CLOSE = 0.36, FLY_LABEL = "나는 중";
   const FLY_ROOM = 110; // 내려오며 펼 때 머리 위로 남아야 하는 높이(S)
+  const DROP = { hero: 110, bump: 60, roll: 130 }; // 착지를 맞춰 탈것을 접고 떨어지는 높이(S)
+  const ROLL_V = 420, ROLL_VY = 300; // 데굴데굴로 들어오는 옆 빠르기·내려오는 빠르기 상한(S/초)
+  const PLAN_D = 560, PLAN_H = 260; // 갈 곳까지·바닥까지 이만큼(S) 남으면 착지를 고른다
   let lastRide = null;
   const accentNow = () => theme.accent; // 앱 포인트 색(readTheme 이 덮는다)
   const tint = (hex, k) => "#" + mixc(hex2rgb(hex), [255, 255, 255], k).map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
@@ -7291,6 +7297,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       },
       step: swingStep,
       move: swingMove,
+      busy: (F) => F.rig.mode !== "free", // 줄에 매달려 가는 동안은 착지를 아직 안 고른다
       pose(F) {
         const r = F.rig, c = cat, a = r.mode === "hang" ? swingAnchor(r) : null;
         if (!a) return { tilt: clamp(Math.atan2(c.vy, Math.abs(c.vx) + 80 * S) * 0.6, -0.7, 0.5) * c.face, k: 80, d: 10 };
@@ -7487,7 +7494,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
        크기는 그때 고양이 둘레(catCircle — 몸·머리·귀·다리·꼬리·털)에 맞추고, 막은 놀이 방울과 따로 굽는다(rideBubbleTex — 크게 늘려도 테두리가 가늘게).
        방울이 먼저 바닥에 닿아 톡 터지고(물방울·반짝이 — land) 폴짝 내려앉는다. 누르면 '퐁' 터진다(popRideBubble) */
     bubble: {
-      sink: 62, speed: 190, acc: 520, head: 120,
+      sink: 62, speed: 190, acc: 520, head: 120, own: true, // own: 방울이 바닥에 닿아 톡 터지며 떨어지는 제 도착
       tail: { base: 150, curl: -14, hook: -6, sway: 3, period: 3, flick: null, dyn: { w0: 4, zeta: 0.8, grav: 0.3, inert: 0.6 } }, // 방울 안: 꼬리를 배 쪽으로 만다
       open(F) { rideBubbleTex(); F.rig = { o: 0, ox: 0, oy: 0, R: 0, b: { x: cat.x, y: cat.y, r: 0, t: 0, ph: rand(0, 6) } }; }, // 막은 펼 때 구워 둔다(그리는 중에 굽지 않게)
       step(F, dt) {
@@ -7518,7 +7525,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
        빠르게 난다(마법 부유는 둥실, 별은 슝) — 오를 때·돌아올 때. 별은 밝은 가운데에서 별 색으로 스르르, 뒤로 포인트 색 별가루 꼬리(띠 + 반짝이).
        다 오면 별이 조각·빛가루로 깨지고 톡 튀었다 툭 떨어져 내려앉는다(어설픈 착지). 소품은 그 뒤 제 힘으로 쏙. 움직임 줄이기면 조각·반짝이 없이 사라진다 */
     star: {
-      sink: 110, speed: 430, acc: 1500, head: 80, pawFront: true,
+      sink: 110, speed: 430, acc: 1500, head: 80, pawFront: true, own: true, // own: 별이 깨지며 툭 떨어지는 제 도착(착지를 미리 안 고른다)
       open(F) { F.rig = { o: 0, g: 0, tw: 0, x: cat.x, y: cat.y, rad: 0, rot: 0, sq: 1, lean: 0, pts: [] }; }, // g: 별이 지팡이를 떠난 뒤 시간 · pts: 꼬리 자취(세계를 옮기면 flyWorld 가 같이 옮긴다)
       step(F, dt) {
         const r = F.rig, c = cat, tipR = WAND_STAR * S;
@@ -7633,6 +7640,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (!key || !RIDE_SPECS[key]) return false;
     lastRide = key;
     c.fly = { key, why, t: 0, phase: "open", goal, ax: 0, rig: {} };
+    c.preLand = null;
     emit("fly", { ride: key, why }); // 비행 하나에 한 번(호스트가 네코 기억에 남긴다)
     RIDE_SPECS[key].open(c.fly);
     if (!reduced.matches) { const p = packAt(); burst(p[0], p[1], 6, accentNow()); } // 뿅
@@ -7726,11 +7734,13 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       RIDE_SPECS.chute.open(c.fly);
       if (!reduced.matches) { const p = packAt(); burst(p[0], p[1], 6, accentNow()); }
     } else { r.gone = true; flyClose(); landHint = time; } // 줄은 이미 떨어져 나갔다. 탈것 없이 내려앉으니 어설프다(엉덩방아·데굴데굴)
+    c.preLand = null; // 탈것이 바뀌었거나 그냥 떨어진다: 착지를 다시 고른다
   }
 
   /** 탄 것이 터졌다: 높으면(flyArmStep 과 같은 기준) 낙하산으로 갈아탄다 — 같은 비행이라 fly 는 다시 안 알린다. 낮으면 false(그냥 내려앉는다) */
   function flyToChute() {
     const c = cat;
+    c.preLand = null;
     if (!(c.y - paneBox()[2] > FLY_ROOM * S && shouldOpen({ armed: true, vy: 1, remain: floorY - (c.y + standH() * S), S }))) return false;
     c.fly = { key: "chute", why: "down", t: 0, phase: "open", goal: null, ax: 0, rig: {}, startle: 0.9 };
     RIDE_SPECS.chute.open(c.fly);
@@ -7793,6 +7803,65 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     return [x, floor - (standH() + 22) * S, floor];
   }
   /** 날아갈 때의 몸 움직임('fall' 대신). 내려앉기는 step 의 착지 그대로 */
+  /* ----- 착지를 미리 고르고 맞춰 들어온다(사용자 2026-12-16: 사뿐히 닿고 웅크려 기다렸다가 갑자기 히어로·구르기를 해 어색했다) -----
+     가까워지면(PLAN_D·PLAN_H) 착지를 먼저 고른다. 히어로·엉덩방아는 바닥 조금 위(DROP)에서 탈것을 접고 뚝 떨어져 그 힘으로, 데굴데굴은 접고
+     비스듬히 빠르게(ROLL_V) 들어와 닿자마자 그 속도로. 사뿐히·짠은 지금처럼. 별·비눗방울은 스스로 떨어지는 도착이 있고(own), 털실 줄에
+     매달린 동안(busy)은 아직 안 고른다. 움직임 줄이기면 안 고른다(사뿐히만) */
+  function planLanding(F, G) {
+    const c = cat, spec = RIDE_SPECS[F.key];
+    if (F.planned || c.preLand || reduced.matches || spec.own || (spec.busy && spec.busy(F))) return;
+    if (F.why !== "down" && (!F.goal || !G || (WORLD && (F.goal.x < 0 || F.goal.x > W)))) return; // 모니터를 건너는 중이면 건넌 뒤에
+    const remain = floorY - (c.y + standH() * S);
+    if (G ? Math.hypot(G[0] - c.x, G[1] - c.y) > PLAN_D * S : c.vy <= 0 || remain > PLAN_H * S) return;
+    F.planned = true;
+    const clumsy = time - landHint < 3 || (!G && F.t + remain / Math.max(c.vy, 40 * S) < 0.9); // 펴자마자 닿는다
+    const ok = (k) => !!G || (k !== "roll" || remain >= 0.8 * DROP.roll * S) && (k !== "hero" || remain >= 0.7 * DROP.hero * S); // 내려오는 길은 남은 높이가 있어야
+    const kind = c.devLand || pickLand({ v: Math.hypot(c.vx, c.vy) / S, back: F.why === "back", clumsy }, c.lastLand, Math.random, ok);
+    c.devLand = null; c.lastLand = kind; c.lands = (c.lands || 0) + 1;
+    c.preLand = { kind, t: time, dir: c.face, v0: 0, dived: false };
+    if (kind !== "roll") return;
+    let dir = (G ? Math.sign(G[0] - c.x) : Math.sign(c.vx)) || c.face;
+    if (!G) { // 내려오는 길: 구를 자리가 있는 쪽으로. 모자라면 덜 빠르게
+      const need = ROLL_V * 0.47 * S + TAU * ballFloor(), room = (d) => Math.max(0, (d > 0 ? walkHi() - c.x : c.x - walkLo()) - 24 * S);
+      if (room(dir) < need && room(-dir) > room(dir)) dir = -dir;
+      c.preLand.v0 = clamp((room(dir) - TAU * ballFloor()) / 0.47, 150 * S, ROLL_V * S);
+    } else c.preLand.v0 = ROLL_V * S;
+    c.preLand.dir = dir;
+  }
+  /** 갈 곳에서 데굴데굴이 끝나게: 접고 떨어질 자리 x(닿는 곳·옆 빠르기를 거꾸로). 창 윗변이면 그 폭 안에서 */
+  function rollDiveX(F, G, p) {
+    const t = F.goal && F.goal.top != null ? TOPS.find((o) => o.id === F.goal.top) : null;
+    const lo = t ? t.x0 + 20 * S : EDGE * S, hi = t ? t.x1 - 20 * S : W - EDGE * S, mid = (lo + hi) / 2;
+    const clip = (x) => (lo > hi ? mid : clamp(x, lo, hi));
+    const xEnd = clip(G[0]), touch = clip(xEnd - p.dir * TAU * ballFloor());
+    return clamp(touch - p.dir * p.v0 * 0.47, EDGE * S, W - EDGE * S);
+  }
+  /** 고른 착지에 맞춰 들어온다(이번 스텝의 속도를 정했으면 true). 접는 모습은 탈것 그대로(flyClose) */
+  function arriveMove(F, G, p, dt) {
+    const c = cat, drop = DROP[p.kind] * S;
+    if (!G) { // 내려오는 길
+      const remain = floorY - (c.y + standH() * S);
+      if (remain <= drop) return dive(p);
+      if (p.kind !== "roll" || remain > drop + 100 * S) return false;
+      c.vx = lerp(c.vx, p.dir * p.v0, 1 - Math.exp(-dt * 7)); c.vy = lerp(c.vy, (F.sink ?? RIDE_SPECS[F.key].sink) * S, 1 - Math.exp(-dt * 3));
+      return true;
+    }
+    const tx = p.kind === "roll" ? rollDiveX(F, G, p) : G[0], ty = G[1] - drop, spec = RIDE_SPECS[F.key], pw = F.pow ?? 1;
+    [c.vx, c.vy] = steer(c.x, c.y, c.vx, c.vy, tx, ty, dt, { vmax: (spec.speed || 250) * S * pw, amax: (spec.acc || 800) * S * pw, k: 6 });
+    if (Math.abs(tx - c.x) > 4 * S) c.face = Math.sign(tx - c.x);
+    const near = Math.abs(c.x - tx) < 30 * S && Math.abs(c.y - ty) < 30 * S;
+    const passed = p.kind === "roll" && p.dir * (c.x - tx) > 0 && p.dir * c.vx > 0 && Math.abs(c.y - ty) < 60 * S;
+    return near || passed || time - p.t > 3.5 ? dive(p) : true;
+  }
+  function dive(p) {
+    const c = cat;
+    p.dived = true;
+    flyClose();
+    if (p.kind === "roll") { c.vx = p.dir * p.v0; c.face = p.dir; } else c.vx *= 0.25;
+    c.vy = Math.max(c.vy, 0);
+    return true;
+  }
+
   function flyMove(dt) {
     const c = cat, F = c.fly, spec = RIDE_SPECS[F.key], vx0 = c.vx;
     if (F.phase === "open") {
@@ -7802,7 +7871,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     } else {
       const G = F.why === "down" ? null : flyGoal(F);
       F.to = G; // 지금 향하는 곳(타는 방울이 그 가까이에선 바닥에 닿아도 된다)
-      if (!G) { // 펴고 천천히 내려온다. 모니터 밖(닫힌 끝 너머 — 맞닿은 끝에 걸쳐 던져졌다)이면 내려오며 화면 안으로 흘러 들어온다
+      planLanding(F, G);
+      const p = c.preLand;
+      if (p && DROP[p.kind] && !p.dived && arriveMove(F, G, p, dt)) {
+        // 고른 착지에 맞춰 들어오는 중(arriveMove 가 속도를 정한다)
+      } else if (!G) { // 펴고 천천히 내려온다. 모니터 밖(닫힌 끝 너머 — 맞닿은 끝에 걸쳐 던져졌다)이면 내려오며 화면 안으로 흘러 들어온다
         c.vy = lerp(c.vy, (F.sink ?? spec.sink) * S, 1 - Math.exp(-dt * 3)); c.vx *= Math.exp(-dt * 0.8);
         const side = WORLD && (c.x < 0 ? "left" : c.x > W ? "right" : null);
         if (side && !EDGES[side]) c.vx = lerp(c.vx, (clamp(c.x, EDGE * S, W - EDGE * S) - c.x) * 1.2, 1 - Math.exp(-dt * 3));
@@ -7870,19 +7943,27 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   const LAND_DUR = { roll: 0.6, tada: 1.5, bump: 2.4, hero: 1.8 }; // 데굴데굴은 한 바퀴(BALL_*) 뒤 어질어질한 시간
   let landHint = -1e9;
   function landFxStart(imp, vx) {
-    const c = cat, F = c.fly && c.fly.phase !== "close" ? c.fly : null, clumsy = time - landHint < 3 || (!!F && F.t < 0.9);
+    const c = cat, p = c.preLand, ride = c.fly, F = ride && ride.phase !== "close" ? ride : null, clumsy = time - landHint < 3 || (!!F && F.t < 0.9);
+    c.preLand = null;
     landHint = -1e9;
-    if (!F && !clumsy) return; // 날지 않고 내려앉았다(점프·떨어짐): 늘 하던 대로
-    const v = Math.hypot(imp, vx), kind = (!reduced.matches && c.devLand) || pickLand({ v: v / S, back: !!F && F.why === "back", clumsy, calm: reduced.matches }, c.lastLand);
-    c.devLand = null; // 개발자 칸이 정한 착지(devFly)는 한 번만
-    c.lastLand = kind; c.lands = (c.lands || 0) + 1; // 바로 앞에 쓴 착지(다음엔 빼고 고른다)·고른 수(시험이 본다)
+    if (!p && !F && !clumsy && !(c.devLand && ride)) return; // 날지 않고 내려앉았다(점프·떨어짐): 늘 하던 대로
+    const dropped = !ride || ride.phase === "close" || imp > 250 * S; // 탈것 없이·접고·세게 떨어져 닿았다(살며시 닿으면 사뿐히·짠만)
+    let kind = p && p.kind;
+    if (!p) { // 미리 안 고른 착지(터져서 떨어짐·별·비눗방울·낮아서 못 고름)
+      kind = (!reduced.matches && c.devLand) || pickLand({ v: Math.hypot(imp, vx) / S, back: !!ride && ride.why === "back", clumsy, calm: reduced.matches }, c.lastLand, Math.random, dropped ? undefined : (k) => k === "soft" || k === "tada");
+      c.devLand = null; // 개발자 칸이 정한 착지(devFly)는 한 번만
+      c.lastLand = kind; c.lands = (c.lands || 0) + 1; // 바로 앞에 쓴 착지(다음엔 빼고 고른다)·고른 수(시험이 본다)
+    }
     if (kind === "soft") return;
-    // 데굴데굴: 공 둘레만큼 한 바퀴(돈 각과 나아간 거리가 맞게). 그쪽 끝(벽·발판 끝)까지 모자라면 넓은 쪽으로, 그래도 모자라면 덜 나아간다
+    const now = kind !== "tada" && !!(dropped || (p && p.dived)); // 떨어져 닿은 히어로·구르기·엉덩방아는 접기를 안 기다린다
+    // 데굴데굴: 공 둘레만큼 한 바퀴(돈 각과 나아간 거리가 맞게). 그쪽 끝(벽·발판 끝)까지 모자라면 넓은 쪽으로, 그래도 모자라면 덜 나아간다.
+    // 비스듬히 날아 들어왔으면(p.dived) 그 옆 빠르기로 이어 돈다(m0 = 시작 각속도 × 구르는 시간 — 3바퀴 몫을 안 넘게: 그 넘으면 거꾸로 돈다)
     const need = TAU * ballFloor(), room = (d) => Math.max(0, (d > 0 ? walkHi() - c.x : c.x - walkLo()) - 24 * S);
+    const v0 = kind === "roll" && p && p.dived ? Math.abs(vx) : 0;
     let dir = Math.sign(vx) || c.face;
-    if (room(dir) < need && room(-dir) > room(dir)) dir = -dir;
-    c.landFx = { kind, t: 0, dir, a: 0, rolled: null, x0: c.x, dist: Math.min(need, room(dir)) };
-    if (kind === "roll") { c.face = dir; c.turn.set(dir); c.squash.v = 0; c.crouch.set(0); } // 돌아서는 중·착지 눌림 없이 바로 둥글게
+    if (!v0 && room(dir) < need && room(-dir) > room(dir)) dir = -dir;
+    c.landFx = { kind, t: 0, dir, a: 0, rolled: null, x0: c.x, dist: Math.min(need, room(dir)), now, m0: Math.min(2.8 * TAU, (v0 * BALL_ROLL) / ballFloor()) };
+    if (kind === "roll") { c.face = dir; c.turn.set(dir); c.squash.v = 0; c.crouch.set(0); if (now) c.fly = null; } // 돌아서는 중·착지 눌림 없이 바로 둥글게(남은 탈것은 치운다 — 공을 따라 돌면 안 된다)
   }
   /** 탈것이 다 접힌 뒤 동작을 시작한다(접는 동안 몸을 크게 움직이면 매단 풍선 줄·낙하산 갓이 몸 따라 휘둘린다) */
   function landFxGo(L) {
@@ -7905,12 +7986,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   const rollRot = () => { const L = cat.landFx; return L && L.kind === "roll" && L.rolled == null ? cat.face * L.a : 0; };
   function landFxStep(dt) {
     const c = cat, L = c.landFx;
-    if (c.fly) { c.vx *= Math.exp(-dt * 10); c.x += c.vx * dt; walls(); return; } // 탈것이 접히는 동안은 웅크려 기다린다
+    if (c.fly && !L.now) { c.vx *= Math.exp(-dt * 10); c.x += c.vx * dt; walls(); return; } // 살며시 닿은 '짠': 탈것이 접히는 동안은 웅크려 기다린다
     if (!L.go) landFxGo(L);
     L.t += dt;
     if (L.kind === "roll" && L.rolled == null) { // 말고(BALL_IN) 한 바퀴(BALL_ROLL): 돈 만큼 나아간다
-      const u = clamp((L.t - BALL_IN) / BALL_ROLL, 0, 1);
-      L.a = TAU * smooth(u);
+      const u = clamp((L.t - (L.m0 ? 0 : BALL_IN)) / BALL_ROLL, 0, 1); // 날아 들어온 속도가 있으면 닿자마자 돌며 만다
+      L.a = (u * u * u - 2 * u * u + u) * L.m0 + TAU * smooth(u); // 시작 각속도 m0(속도 0 이면 매끄럽게 출발), 끝은 늘 0
       const x = L.x0 + L.dir * L.dist * (L.a / TAU);
       c.vx = (x - c.x) / dt; c.x = x; walls();
       if (u >= 1) { L.rolled = L.t; c.vx = 0; }
@@ -7920,7 +8001,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   /** 착지 동작의 자세(활동 자세와 같은 모양) */
   function landFxPose() {
-    if (cat.fly) return null; // 탈것이 접히는 동안은 늘 하던 내려앉음
+    if (cat.fly && !(cat.landFx && cat.landFx.now)) return null; // 탈것이 접히는 동안은 늘 하던 내려앉음
     const c = cat, L = c.landFx, u = L.t, out = L.kind === "roll" ? 1 : 1 - smooth((u - LAND_DUR[L.kind] + 0.3) / 0.3);
     if (L.kind === "roll") {
       const q = ballK(), k = ballR() / BALL_R;
@@ -8207,7 +8288,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (on && AWAY && !!o.music !== AWAY.music) { AWAY.music = !!o.music; AWAY.drawn = false; } // 음표만 바뀜: 다시 한 번 그린다
     if (on && !AWAY) {
       AWAY = { x: cat.x, t0: time, drawn: false, music: !!o.music };
-      cat.fly = null; cat.flyArm = null;
+      cat.fly = null; cat.flyArm = null; cat.preLand = null;
       press = null; decorDrag = null; canvas.classList.remove("dragging", "can-grab");
       emit("label", "산책 중");
     } else if (!on && AWAY) {

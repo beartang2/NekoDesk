@@ -13,7 +13,7 @@ export const LANDS: LandKind[];
 export const FAST_LAND: number;
 export interface LandWhen { v?: number; back?: boolean; clumsy?: boolean; calm?: boolean }
 export function landsFor(o?: LandWhen): LandKind[];
-export function pickLand(o: LandWhen, last: string | null, rnd?: () => number): LandKind;
+export function pickLand(o: LandWhen, last: string | null, rnd?: () => number, ok?: (k: LandKind) => boolean): LandKind;
 export function shouldOpen(o: { armed: boolean; vy: number; remain: number; S: number }): boolean;
 export function steer(x: number, y: number, vx: number, vy: number, gx: number, gy: number, dt: number, o: { vmax: number; amax: number; k?: number }): [number, number];
 export type RopePoint = { x: number; y: number; px: number; py: number };

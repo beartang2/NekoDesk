@@ -42,8 +42,8 @@ export function pickRide(why, last, rnd = Math.random, rides = RIDES, ok = null)
    soft 사뿐히 · roll 데굴데굴 구르기 · tada 착지 후 '짠'(꼬리 세우고 뿌듯) · bump 엉덩방아(헛디뎌 쿠당 → 멋쩍게 털 고르기) ·
    hero 히어로 착지(한쪽 무릎·앞발로 쿵, 먼지 고리, 잠깐 멈췄다 고개 듦). 상황으로 후보를 정하고(무게 없이) 그 안에서 바로 앞에 쓴 것을 빼고 고른다 */
 export const LANDS = ["soft", "roll", "tada", "bump", "hero"];
-/** 이보다(S/초) 빠르게 내려앉으면 빠른 착지(데굴데굴·히어로) */
-export const FAST_LAND = 150;
+/** 이보다(S/초) 빠르게 날아오면 빠른 착지(데굴데굴·히어로) — 착지는 닿기 전에 날아오는 빠르기로 고른다(제트팩·로켓 부츠·별) */
+export const FAST_LAND = 330;
 /**
  * 착지 후보. v = 내려앉는 빠르기(S/초), back = 던져졌다가 날아 돌아왔다, clumsy = 어설프다(바닥 가까이서 막 펴거나 갈아탔다·풍선이 다 터졌다),
  * calm = 움직임 줄이기(사뿐히만)
@@ -54,9 +54,9 @@ export function landsFor({ v = 0, back = false, clumsy = false, calm = false } =
   if (v > FAST_LAND) return ["roll", "hero"];
   return back ? ["tada", "hero", "soft"] : ["soft", "tada"];
 }
-/** 후보 중 하나. 바로 앞에 쓴 것(last)은 다른 게 있으면 고르지 않는다(pickRide 와 같다) */
-export function pickLand(o, last, rnd = Math.random) {
-  const all = landsFor(o), pool = all.length > 1 ? all.filter((k) => k !== last) : all;
+/** 후보 중 하나. 바로 앞에 쓴 것(last)은 다른 게 있으면 고르지 않는다(pickRide 와 같다). ok: 지금 되는 것만(하나도 없으면 사뿐히) */
+export function pickLand(o, last, rnd = Math.random, ok = () => true) {
+  const can = landsFor(o).filter(ok), all = can.length ? can : ["soft"], pool = all.length > 1 ? all.filter((k) => k !== last) : all;
   return pool[Math.min(pool.length - 1, Math.floor(rnd() * pool.length))];
 }
 
