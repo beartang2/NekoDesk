@@ -12,6 +12,7 @@ import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { stageS } from "./engine/stage-scale";
 import { startFurnitureHost } from "./furnitureHost";
 import { startWearHost } from "./wearHost";
+import { onSeason, xmasTap } from "./xmasDay";
 import { useNekoApp } from "./director/stores";
 import { IS_PHONE } from "../lib/platform";
 import { watchRoomHidden } from "./roomHidden";
@@ -95,6 +96,8 @@ export function ensureNeko(): NekoController {
     // 무대에서 같이 놀기(던진 장난감·낚싯대): 감독 놀아주기로 넘긴다 — 놀 수 있으면 감독이 chase·wand 를 시킨다
     ctrl.on("play", ({ kind }) => useNekoApp.getState().play(kind));
     useNekoGifts.subscribe((s, prev) => { if (s.gifts !== prev.gifts) decor(); });
+    onSeason(decor); // 크리스마스 트리·상자
+    ctrl.on("decorTap", ({ id }) => xmasTap(id)); // 상자를 눌렀다
     void useNekoGifts.getState().load().then(decor);
     // 방·거실 벽의 날씨 창문: '창밖 구경'이 그 아래로 간다. 날씨가 없으면 커튼이 닫혀 있다(WeatherWindow)
     const roomWin = () => { const p = useNekoStore.getState().stage.placement; ctrl?.setRoomWindow(p === "screen" ? null : p, !!weatherNowSnapshot()); };

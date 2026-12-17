@@ -9,7 +9,8 @@ import { decorItems, dropSpot, useNekoGifts, yardGeom, type NekoGift, type Scree
 import { listenGiftDrop } from "./giftDrop";
 import { wearOf, type WearCtrl } from "./wearHost";
 import { appEvents } from "../lib/events";
-import { accentHex } from "./furnitureHost";
+import { accentHex, onAccent } from "./furnitureHost";
+import { onSeason, xmasTap, xmasWear } from "./xmasDay";
 import { breakSnowman, buildSnowman, meltSnowman, noteCatScreen, onSnowman, yardSnowman } from "./snowman";
 import { onWeatherNow } from "./weatherNow";
 import type { SnowView } from "./engine/snowman";
@@ -142,7 +143,7 @@ function pushDecor(heldOnly = false): void {
     if (heldOnly && s.id !== screens.cat) continue;
     const all = decorItems(gifts, "screen", pickFor(s.id));
     const items = s.id === screens.cat ? all.filter((d) => !held.has(d.id)) : all;
-    const frame = { W: s.layout.w, H: s.layout.h, floorY: s.layout.ground, scale, dark, screen: s.id };
+    const frame = { W: s.layout.w, H: s.layout.h, floorY: s.layout.ground, scale, dark, screen: s.id, accent: accentHex() }; // accent: 크리스마스 꾸밈의 포인트 색
     // 벽에 건 것(액자)은 액자 창(앱 창 아래 층 — 사용자: 액자는 다른 창 뒤로), 나머지는 선물 창. 옛 Rust(액자 창 없음)면 다 선물 창
     const wall = s.wall ? items.filter((d) => d.surface === "wall") : [];
     void emitTo(s.decor, "neko-decor-items", { ...frame, items: s.wall ? items.filter((d) => d.surface !== "wall") : items }).catch(() => {});
@@ -166,7 +167,7 @@ function pushSnow(): void {
 /** 마당 엔진에 입은 것을(docs/neko-wear.md §5). 같은 값이면 다시 안 보낸다 — 새로 선 엔진(fresh)은 아무것도 안 입었으니 보낸다 */
 let wornKey = "";
 function pushWear(fresh = false): void {
-  const w = wearOf(useNekoGifts.getState().gifts), key = JSON.stringify(w);
+  const w = xmasWear(wearOf(useNekoGifts.getState().gifts)), key = JSON.stringify(w);
   if (!remote || (!fresh && key === wornKey)) return;
   wornKey = key;
   (remote as WearCtrl).setWear?.(w);
@@ -260,6 +261,9 @@ export function link(): void {
     if (remote && !awayNow && screens?.cat === e.payload.screen) remote.chaseDecor(e.payload.id, e.payload.from, e.payload.self === true);
   }).catch(() => {});
   void listen<string>("neko-screen-put", (e) => useNekoGifts.getState().place(e.payload, null)).catch(() => {});
+  void listen<string>("neko-decor-tap", (e) => xmasTap(e.payload)).catch(() => {}); // 선물 창에서 눌렀다(크리스마스 상자)
+  onSeason(() => { pushWear(); pushDecor(); }); // 크리스마스 모자·트리·상자(때가 바뀌거나 상자를 여는 중)
+  onAccent(() => pushDecor()); // 포인트 색이 바뀌면 트리·상자·모자 색도
   void listen<boolean>("neko-screen-tower", (e) => { towerOk = e.payload === true; }).catch(() => {});
   // 고양이 메뉴 '숨기기'·다시 보임(Rust). 감독은 숨긴 동안 아무 활동도 안 시킨다
   void listen<boolean>("neko-screen-hidden", (e) => useNekoApp.getState().setScreenHidden(e.payload)).catch(() => {});

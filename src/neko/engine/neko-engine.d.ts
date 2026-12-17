@@ -149,6 +149,8 @@ export interface NekoEvents {
   decorMove: { id: string } & NekoDecorSpot;
   /** 놓아 둔 물건을 우클릭하거나 터치로 꾹 누름: (x, y) = 그 물건 오른쪽 위(무대 px). 호스트가 거기에 '정리' 버튼을 띄운다 */
   decorMenu: { id: string; x: number; y: number };
+  /** 선물함에 없는 물건(크리스마스 트리·상자, id "xmas:…")을 눌렀다 — 옮기지 않고 눌러 보기만 한다 */
+  decorTap: { id: string };
   /**
    * 화면 모드(world)만: 엔진이 지금 그리는 선물 id 전부(입에 묾·뒤에 숨기·굴림·옮김·흔들림·끌기). 바뀔 때만, 처음엔 없음.
    * 나머지는 선물 창이 그린다 — 선물 창은 이 id 를 빼고 그린다. 빠진 id 는 엔진이 0.3초 더 그려 바꿔 그리는 틈을 메운다

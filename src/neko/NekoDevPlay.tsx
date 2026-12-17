@@ -12,6 +12,8 @@ import { FAKE_WEATHER, useDevTools, type FakeWeather } from "./devTools";
 import { DEV_SNAP } from "./nekoPhotos";
 import { nekoWeather, weatherNowSnapshot } from "./weatherNow";
 import { IS_PHONE } from "../lib/platform";
+import { getXmasDev, setXmasDev } from "./xmasClock";
+import type { SeasonDev } from "./xmasDay";
 import type { NekoActivity } from "./engine/neko-engine";
 
 /**
@@ -41,6 +43,8 @@ export function NekoDevPlay({ onClose }: { onClose?: () => void }) {
   const yard = useNekoStore((s) => s.stage.placement === "screen");
   const fake = useDevTools((s) => s.fakeWeather);
   const [land, setLand] = useState("");
+  const [xmas, setXmas] = useState<SeasonDev | null>(getXmasDev);
+  const showXmas = (k: SeasonDev | null) => { setXmasDev(k); setXmas(k); };
   if (!import.meta.env.DEV) return null;
 
   const c = ctrl as unknown as { decorCount?: number; towerOk?: boolean; furniture?: { kind: string; uses?: string[] }[] } | null;
@@ -111,6 +115,12 @@ export function NekoDevPlay({ onClose }: { onClose?: () => void }) {
           <span>눈사람</span>
           <button type="button" className="settings-btn" disabled={!yard} title={yard ? undefined : "마당에서만"} onClick={() => { devMakeSnowman(); onClose?.(); }}>만들기</button>
           <button type="button" className="settings-btn" disabled={!yard} title={yard ? undefined : "마당에서만"} onClick={() => { devMeltSnowman(); onClose?.(); }}>녹이기</button>
+        </div>
+        <div style={row}>
+          <span>크리스마스</span>
+          <button type="button" className="settings-btn" aria-pressed={xmas === "tree"} onClick={() => { showXmas("tree"); onClose?.(); }}>모자·트리</button>
+          <button type="button" className="settings-btn" aria-pressed={xmas === "box"} onClick={() => { showXmas("box"); onClose?.(); }}>상자</button>
+          <button type="button" className="settings-btn" aria-pressed={!xmas} onClick={() => showXmas(null)}>날짜대로</button>
         </div>
         <div style={row}>
           <span>음악</span>

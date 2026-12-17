@@ -47,6 +47,8 @@ export function onShapeImage(fn: () => void): () => void;
 /** 이미 그려 둔 그림(캔버스 등)을 그 data URL 로 넣어 둔다(읽기를 안 기다리게) */
 export function primeShapeImage(src: string, source: CanvasImageSource): void;
 /** 가장자리 그림자 흐림(캔버스 px): 그린 크기(긴 변, 지금 변환의 좌표)에 비례. k = 세기 */
+/** 색 "accent"(.dark·.light)가 쓸 포인트 색(#rrggbb) — 창마다 그리기 전에 넣는다 */
+export function setShapeAccent(hex: string): void;
 export function edgeBlur(ctx: CanvasRenderingContext2D, size: number, k?: number): number;
 /** (x, bottom) 에 그린다. unit = 한 칸의 px. t = 움직임 시각(motionNow) — 없으면 멈춘 그림 */
 export function drawShape(ctx: CanvasRenderingContext2D, shape: GiftShape, x: number, bottom: number, unit: number, edge?: number, t?: number | null): void;

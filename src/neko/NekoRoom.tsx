@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { hasMotion, motionNow, onShapeImage } from "./engine/gift-shape";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { hasMotion, motionNow, onShapeImage, setShapeAccent } from "./engine/gift-shape";
 import { decorBoxes, decorDims, decorK, dragDecor, drawDecor, fallStep, hangStep, hitDecorAt, isRunner, motionLoop, normRot, rollStep, runHop, runKick, runRest, spotOf, throwVel, THROW_MIN, THROW_STILL } from "./engine/decor-draw";
 import { validateShape } from "./engine/gift-shape";
 import { stageS } from "./engine/stage-scale";
@@ -7,6 +7,8 @@ import type { NekoDecorSpot } from "./engine/neko-engine";
 import type { DecorDrag, HangState } from "./engine/decor-draw";
 import { decorItems, useNekoGifts } from "./gifts";
 import { holdTops, useNekoFurniture } from "./furniture";
+import { useAccent } from "./furnitureHost";
+import { isXmasId, onSeason, seasonKey, xmasTap } from "./xmasDay";
 import { WeatherWindow } from "./WeatherWindow";
 import { FloorBand, SkyTint, WallPattern } from "./Wallpaper";
 import { setHolding } from "./holding";
@@ -84,7 +86,8 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
   useEffect(() => onShapeImage(() => setLoaded((n) => n + 1)), []);
   const shown = useShown(); // 다시 보이면 다시 그린다 — iOS 가 뒤에 있는 동안 캔버스를 비울 수 있다
   const seen = useDrawerShown(); // 폰: 대화 목록 장이 닫혀 방이 안 보이면 계속 그리지 않는다(열면 곧바로 지금 모습으로)
-  const items = useMemo(() => decorItems(gifts, "sidebar"), [gifts]);
+  const season = useSyncExternalStore(onSeason, seasonKey), accent = useAccent(); // 크리스마스 트리·상자(때가 바뀌면 다시)
+  const items = useMemo(() => decorItems(gifts, "sidebar"), [gifts, season]);
   // 탁자 위 선물(가구 윗면): 놓인 가구의 물건 얹는 면을 엔진과 같은 자리로
   const furn = useNekoFurniture((s) => s.items);
   const view = useMemo(() => { const { floorY, S } = stageMetrics(w, h); return { W: w, H: h, floorY, scale: S, tops: holdTops(furn, "sidebar", w, floorY, S) }; }, [w, h, furn]);
@@ -111,7 +114,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
     const cv = ref.current, wall = wallRef.current;
     if (!cv || !wall || !w || !h) return;
     const o = { ...view, dpr: Math.min(window.devicePixelRatio || 1, 2), dark: isDark, drag };
-    const paint = (t: number | null) => { drawDecor(wall, items, { ...o, only: "wall", t }); drawDecor(cv, items, { ...o, only: "rest", t }); };
+    const paint = (t: number | null) => { setShapeAccent(accent); drawDecor(wall, items, { ...o, only: "wall", t }); drawDecor(cv, items, { ...o, only: "rest", t }); };
     paint(motionNow());
     // 움직이는 물건이 있으면 계속 그린다(없으면 바뀔 때만 — 프레임 비용 없음). 혼자 달리는 물건(shape.run)은 쉬다가 가끔 달리게 한다
     const moving = items.some((d) => hasMotion(d.shape));
@@ -127,7 +130,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
         else if (b) { runAt.current.set(d.id, now + runRest() * 1000); const x = b.x + b.w / 2; dropToFloor({ id: d.id, x, bottom: view.floorY, vx: runKick(x, { W: view.W, S: view.scale }), vy: 0 }, true, true); return; }
       }
     });
-  }, [items, view, isDark, drag, loaded, shown, seen, ref, w, h]);
+  }, [items, view, isDark, drag, loaded, shown, seen, ref, w, h, accent]);
 
   const pos = (e: React.MouseEvent) => { const r = e.currentTarget.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] as const; };
   const boxOf = (id: string | null) => (id === null ? undefined : decorBoxes(items, view).find((b) => b.id === id));
@@ -138,6 +141,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
     const [x, y] = pos(e), f = fly.current, pad = 3 * view.scale;
     const onFly = !!f && Math.abs(x - f.x) <= f.w / 2 + pad && y >= f.bottom - f.h - pad && y <= f.bottom + pad;
     const hit = onFly ? null : hitDecorAt(items, view, x, y);
+    if (hit !== null && isXmasId(hit)) { e.preventDefault(); xmasTap(hit); return; } // 크리스마스 꾸밈: 옮기지 않고 눌러 보기만(상자 열기)
     const b = onFly ? { id: f.id, x: f.x - f.w / 2, y: f.bottom - f.h, w: f.w, h: f.h } : hit !== null && hit !== f?.id ? boxOf(hit) : undefined;
     if (!b) return;
     // 잡으면 굴림을 멈춘다 — 굴림과 끌기가 같이 자리를 바꿔 버벅였다(사용자). 다른 걸 잡아도 날던 건 그 자리에 선다(그림 자리가 하나다)
@@ -229,7 +233,8 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
   };
   const onContextMenu = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const [x, y] = pos(e);
-    if (menu(hitDecorAt(items, view, x, y))) e.preventDefault();
+    const hit = hitDecorAt(items, view, x, y);
+    if (hit === null || !isXmasId(hit)) if (menu(hit)) e.preventDefault();
   };
   return (<>
     <canvas ref={wallRef} className="neko-room__gifts neko-room__gifts--wall" aria-hidden="true" />

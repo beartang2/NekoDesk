@@ -26,6 +26,8 @@ import { NekoDevPlay } from "./NekoDevPlay";
 import { useNekoApp } from "./director/stores";
 import { useDevTools } from "./devTools";
 import { useNekoStore } from "./nekoStore";
+import { getSeason, setSeason } from "./xmasDay";
+import { getXmasDev, setXmasDev } from "./xmasClock";
 
 const open = () => document.querySelectorAll("details").forEach((d) => d.setAttribute("open", ""));
 const btn = (row: string, name: string) => {
@@ -41,6 +43,8 @@ beforeEach(() => {
   h.lands = true;
   useDevTools.setState({ fakeWeather: null });
   useNekoApp.setState({ chosen: null });
+  setXmasDev(null);
+  setSeason({ hat: false, tree: false, box: false, year: 0 });
 });
 afterEach(() => {
   cleanup();
@@ -155,3 +159,26 @@ describe("애니메이션 바로 보기", () => {
     expect(container.innerHTML).toBe("");
   });
 });
+
+describe("크리스마스 바로 보기", () => {
+  it("날짜와 상관없이 모자·트리 / 상자를 보고(눌러 설정을 닫는다), '날짜대로'로 돌아온다", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-17T03:00:00Z"));
+    const close = vi.fn();
+    render(<NekoDevPlay onClose={close} />);
+    open();
+    fireEvent.click(btn("크리스마스", "모자·트리"));
+    expect(getXmasDev()).toBe("tree");
+    expect(getSeason()).toMatchObject({ hat: true, tree: true, box: false });
+    fireEvent.click(btn("크리스마스", "상자"));
+    expect(getSeason()).toMatchObject({ box: true });
+    expect(btn("크리스마스", "상자").getAttribute("aria-pressed")).toBe("true");
+    expect(close).toHaveBeenCalledTimes(2);
+    fireEvent.click(btn("크리스마스", "날짜대로"));
+    expect(getXmasDev()).toBeNull();
+    expect(getSeason()).toMatchObject({ hat: false, tree: false, box: false }); // 12/17 은 때가 아니다
+    expect(close).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+  });
+});
+

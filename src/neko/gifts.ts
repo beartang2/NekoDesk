@@ -9,6 +9,7 @@ import { cleanShownText } from "../lib/replyTags";
 import { useNekoStore, type NekoPlacement } from "./nekoStore";
 import { giftFeedback } from "./confidence";
 import { GARMENT_SLOTS, WEAR_CUT_SLOTS, isWearCut, type WearCut } from "./wearSlots";
+import { xmasDecor } from "./xmasDay";
 
 /**
  * 선물함: 네코가 산책에서 주워 온 물건(설계 docs/neko-gifts.md §3·§4).
@@ -198,12 +199,13 @@ export const programGifts = (gifts: NekoGift[]): NekoGift[] =>
 
 /** 그 장소에 놓인 것을 엔진 setDecor 모양으로. 마당은 screen 을 주면 그 모니터에 보이는 것만(없으면 모니터를 안 가린다) */
 export function decorItems(gifts: NekoGift[], at: NekoPlacement, screen?: ScreenPick) {
-  return gifts.flatMap((g) => {
+  const own = gifts.flatMap((g) => {
     if (g.placed?.at !== at) return [];
     if (at === "screen" && screen && shownScreen(g.placed, screen) !== screen.id) return [];
     const { at: _at, screen: _scr, ...spot } = g.placed;
     return [{ id: g.id, shape: g.shape, play: g.play, size: g.size, lastPlayed: g.lastPlayed, scale: g.scale, at, ...(g.frame ? { frame: true } : {}), ...spot }];
   });
+  return [...own, ...xmasDecor(gifts, at, screen)]; // 크리스마스 트리·상자(때가 아니면 없다 — xmasDay)
 }
 
 /**

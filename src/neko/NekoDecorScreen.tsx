@@ -3,7 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { decorBoxes, dragDecor, drawDecor, fallStep, glideStep, hangStep, HANG_SLOP, hitDecorAt, isRunner, motionLoop, movingBoxes, normRot, rollStep, runHop, runKick, runRest, spotOf, throwVel, THROW_MAX, THROW_MIN, THROW_STILL, type DecorItem, type HangState } from "./engine/decor-draw";
-import { hasMotion, motionNow, onShapeImage } from "./engine/gift-shape";
+import { hasMotion, motionNow, onShapeImage, setShapeAccent } from "./engine/gift-shape";
+import { isXmasId } from "./xmasDay";
 import { snowLayer, type SnowView } from "./engine/snowman";
 import type { NekoDecorSpot } from "./engine/neko-engine";
 import { useKeepInside } from "./keepInside";
@@ -27,7 +28,7 @@ import "./NekoScreen.css";
  *   그 자리에 걸고, 던지면 중력 없이 미끄러지다(glideStep) 선 자리에 건다 — 떨어지는 건 고양이가 쳤을 때만. 겹치면 나중에 놓은 액자가 위. 선물함·다른 모니터에서 공중에 놓은 것은 메인 창이
  *   바닥 자리로 저장하고 `neko-decor-fall`(놓은 점)을 보낸다 — 여기서 거기부터 떨어지는 모습만 보인다. 창 윗면엔 안 얹는다(창은 움직이고 닫힌다)
  */
-interface DecorFrame { items: DecorItem[]; W: number; H: number; floorY: number; scale: number; dark: boolean; screen: string }
+interface DecorFrame { items: DecorItem[]; W: number; H: number; floorY: number; scale: number; dark: boolean; screen: string; accent?: string }
 interface Elsewhere { screen: string; x: number; y: number }
 type Box = [number, number, number, number];
 
@@ -221,6 +222,7 @@ export function NekoDecorScreen() {
       elsewhere = null;
       if (!f || isRight(e) || e.button !== 0 || (e.target as Element | null)?.closest?.("button")) return;
       const id = hitDecorAt(f.items, geom(f), e.clientX, e.clientY);
+      if (id !== null && isXmasId(id)) { void emitTo("main", "neko-decor-tap", id).catch(() => {}); return; } // 크리스마스 꾸밈: 옮기지 않고 눌러 보기만(상자 열기)
       if (id !== null && id === fly?.id) return; // 날아가는 것의 옛 칸(그림은 이미 떠났다)
       settleFly(); // 다른 걸 잡으면 날던 건 그 자리에 선다(그리는 손이 하나다)
       const b = id === null ? undefined : decorBoxes(f.items, geom(f)).find((o) => o.id === id);
@@ -313,7 +315,7 @@ export function NekoDecorScreen() {
       if (!f || drag) return;
       const id = hitDecorAt(f.items, geom(f), e.clientX, e.clientY);
       const b = id === null ? undefined : decorBoxes(f.items, geom(f)).find((o) => o.id === id);
-      if (b) setMenu({ id: b.id, x: b.x + b.w, y: b.y });
+      if (b && !isXmasId(b.id)) setMenu({ id: b.id, x: b.x + b.w, y: b.y });
     };
     window.addEventListener("pointerdown", onDown);
     window.addEventListener("pointermove", onMove);
@@ -326,6 +328,7 @@ export function NekoDecorScreen() {
     const offs = [
       me.listen<DecorFrame>("neko-decor-items", ({ payload }) => {
         f = payload;
+        if (f.accent) setShapeAccent(f.accent); // 포인트 색을 쓰는 물건(크리스마스 트리·상자)
         setMenu((m) => (m && f?.items.some((d) => d.id === m.id) ? m : null));
         draw();
         tryFallHint();

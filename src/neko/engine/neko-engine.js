@@ -13,7 +13,7 @@
  *  - 숨김·일시정지 때 멈춤, 프레임 제한(setMaxFps), 엔진 예외는 멈추고 "error" 이벤트
  * 설계: docs/neko-v26-integration.md
  */
-import { validateShape, shapeBounds, drawShape, edgeBlur, motionNow, DEFAULT_SHAPE } from "./gift-shape.js";
+import { validateShape, shapeBounds, drawShape, edgeBlur, motionNow, setShapeAccent, DEFAULT_SHAPE } from "./gift-shape.js";
 import { MIX, mixable, mergePose } from "./activity-mix.js";
 import * as DD from "./decor-draw.js";
 import * as FA from "./furniture-art.js";
@@ -2822,7 +2822,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
      부위의 변환 그대로 옮겨 찍기만 한다(drawImage 한 번씩) — 도형을 다시 그리지 않고 흐림(shadowBlur)도 다시 계산하지 않는다.
      입은 것·크기(S)·화면 배율(DPR)이 바뀌거나 iOS 가 그림을 버렸을 때만 다시 만든다. 움직임(mv)이 든 도형은 멈춘 모습으로 */
   const wornTex = {};      // 자리 → { canvas, x0, y0, w, h }(로컬 상자). 옷 자리는 over(몸 밖 자락)·legs·covers 도
-  let wornStale = false, wornS = 0, wornD = 0, wornFurLen = "";
+  let wornStale = false, wornS = 0, wornD = 0, wornFurLen = "", wornAccent = ""; // wornAccent: 포인트 색을 쓴 입은 것(크리스마스 모자)은 색이 바뀌면 다시 굽는다
   let wornFur = null;      // 몸통 외곽 점마다: 옷이 덮어 털 다발을 숨기나(옷을 안 입었으면 null)
   let wornLegs = null;     // 다리마다: 소매·바짓가랑이 { reach, col, cuff } 또는 null(옷을 안 입었으면 null)
   /** 소품(머리·목·꼬리)의 몸 쪽 그늘: 몸에 닿는 쪽을 살짝 어둡게 해 붙어 보이게(사용자 결정 2026-12-11 — 부드러운 음영 덧입히기) */
@@ -2852,7 +2852,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     }
   }
   function buildWear() {
-    wornStale = false; wornS = S; wornD = DPR; wornFurLen = cat.fur;
+    wornStale = false; wornS = S; wornD = DPR; wornFurLen = cat.fur; wornAccent = theme.accent; setShapeAccent(theme.accent);
     const R = clamp(S * DPR * 1.2, 1, 4); // 로컬 1 = 화면 S·DPR px(체형으로 조금 더 커진다)
     const canvasOf = (w, h) => { const cv = document.createElement("canvas"); cv.width = w; cv.height = h; return cv; };
     for (const slot of WEAR_SLOTS) {
@@ -2885,7 +2885,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   /** 이번 프레임에 쓸 입은 것 그림들(바뀐 것이 있으면 다시 만든다). 아무것도 안 입었으면 null — 그릴 일이 하나도 없다 */
   function wearTex() {
-    if (wornStale || wornS !== S || wornD !== DPR || wornFurLen !== cat.fur) buildWear(); // 목 칸은 털 길이를 따른다(wear-frame)
+    if (wornStale || wornS !== S || wornD !== DPR || wornFurLen !== cat.fur || wornAccent !== theme.accent) buildWear(); // 목 칸은 털 길이를 따른다(wear-frame)
     for (const slot of WEAR_SLOTS) if (wornTex[slot]) return wornTex;
     return null;
   }
@@ -2984,6 +2984,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function drawDecorItem(g, d, L) {
     const sc = popIn(time - d.t0).map((k) => k * (L.drag ? 1.08 : 1)); // 들어 올린 느낌
     const rot = L.lie ? (Math.sign(d.rot) || 1) * (Math.PI / 2) : d.rot; // 누운 액자는 떨어지며 돈 쪽으로 90°
+    setShapeAccent(theme.accent); // 포인트 색을 쓰는 물건(크리스마스 트리·상자)
     DD.paintDecor(g, d.shape, L, geomNow(), { shadow: theme.shadow, sc, rot, wob: d.wob.x, edge: L.drag ? DD.LIFT_EDGE : 1, t: motionNow() });
     if (L.drag && decorDrag.hang) DD.paintHangRing(g, L, decorDrag.hang.p, S, themeDark, reduced.matches); // 걸기 링(글자 없이)
   }
@@ -9107,6 +9108,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       el.setPointerCapture(e.pointerId);
       e.preventDefault(); emit("hold", true);
     } else if (hitDecor(x, y)) { // 놓아 둔 물건: 잡고 끌어 옮긴다(고양이 뒤에 있으니 고양이 다음에 본다)
+      if (hitDecor(x, y).startsWith("xmas:")) { emit("decorTap", { id: hitDecor(x, y) }); e.preventDefault(); return; } // 크리스마스 꾸밈: 선물함에 없어 옮기지 않고, 눌러 보기만(상자 열기)
       const d = decor.find((o) => o.id === hitDecor(x, y)), b = d.box;
       stopDecor(d);
       // 기운 물건은 집는 순간 똑바로(사용자, 놓으면 0 으로 저장). 누운 액자는 끌기 시작할 때(누르기만 하면 그대로 누워 있다)
@@ -9218,7 +9220,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   // 자리를 알린다. 그 밖에선 기본 메뉴를 막지 않는다
   const HOLD_MS = 500, HOLD_SLOP = 8;
   function decorMenuOf(d) {
-    if (!d || !d.box) return false;
+    if (!d || !d.box || d.id.startsWith("xmas:")) return false; // 크리스마스 꾸밈은 정리할 물건이 아니다
     emit("decorMenu", { id: d.id, x: d.box.x + d.box.w, y: d.box.y });
     return true;
   }
