@@ -26,6 +26,7 @@ import { HYSTERESIS, isBright, luminance, visibleAccent } from "./tone.js";
 import { THROW_BACK_V, RIDES, pickRide, pickLand, shouldOpen, steer, makeRope, stepRope, pushApart, stepSwing, hookPath, stepHang, lob, HOOK, canopyRest, stepCanopy, stepWing, makeWing, WING_WIDTH, wingFeathers } from "./fly-rig.js";
 import * as WP from "./weather-play.js";
 import { SNOW_R, stackYs } from "./snowman.js";
+import { createDot, dotSize } from "./pixel-render.js";
 
 export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 strict
   /* ============================================================
@@ -33,7 +34,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
      테두리 없는 한 덩어리 그림 + 몸통 외곽 출렁임(2차 운동)을 얹었다.
      좌표는 CSS px. 캐릭터 로컬 좌표는 오른쪽을 보는 기준이고 S 배율 전 단위.
      ============================================================ */
-  const ctx = canvas.getContext("2d");
+  let ctx = canvas.getContext("2d"); // 도트 렌더(setPixel)가 켜져 있으면 그리는 동안만 다른 문맥
+  const ctx0 = ctx;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const NO_ADD = Object.freeze({});
   /** 곁들임이 더하는 차이(활동 겹치기, docs/neko-activity-mix.md §1.6). 엔진이 값을 다 정한 뒤 더한다 */
@@ -149,6 +151,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /* ---------- 무대 ---------- */
   // floorY = 고양이가 선 바닥(창 윗변에 올라앉았으면 그 윗변), BASE_Y = 화면 바닥(마당 선물·화면 끝 벽 타기의 기준)
   let W = 0, H = 0, DPR = 1, S = 1, floorY = 0, BASE_Y = 0, time = 0;
+  let PIX = null, snapX = 0, snapY = 0; // 도트 렌더(setPixel): 꺼져 있으면 null·0
   const theme = {};
   const THEMES = {
     light: { "stage-hi": "#ffffff", "stage-lo": "#ece8e2", floor: "#dfd9d0", accent: "#6a4fd3", fg: "#25222b", rig: "#2f86b8", shadow: "rgba(20, 14, 24, 0.18)" },
@@ -2355,7 +2358,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   };
   const headMatrix = () => affineOf(H2W);
   function drawTex(g, t, m) {
-    g.setTransform(m[0] * DPR, m[1] * DPR, m[2] * DPR, m[3] * DPR, (m[4] - RX) * DPR, (m[5] - RY) * DPR);
+    g.setTransform(m[0] * DPR, m[1] * DPR, m[2] * DPR, m[3] * DPR, (m[4] - RX) * DPR + snapX, (m[5] - RY) * DPR + snapY);
     g.drawImage(t.canvas, t.x0, t.y0, t.w, t.h);
     baseXf();
   }
@@ -8261,7 +8264,16 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     ctx.restore();
   }
 
+  /** 도트 렌더가 켜져 있으면 낮은 해상도 버퍼에 그린 뒤 도트로 바꿔 내보낸다(pixel-render.js). 꺼져 있으면 그대로 */
   function draw() {
+    if (!PIX || AWAY) { snapX = snapY = 0; drawScene(); return; }
+    // 몸 자리를 도트 칸에 맞춘다(옵션): 걸을 때 가장자리 칸이 어른거리지 않고 한 칸씩 움직인다. 영역 원점은 이미 칸 단위라 고양이 좌표만 본다
+    snapX = PIX.snap ? Math.round(cat.x * DPR) - cat.x * DPR : 0; snapY = PIX.snap ? Math.round(cat.y * DPR) - cat.y * DPR : 0;
+    PIX.dev.begin(); ctx = PIX.dev.ctx;
+    try { drawScene(); } finally { ctx = ctx0; }
+    PIX.dev.end();
+  }
+  function drawScene() {
     const c = cat;
     if (AWAY) { drawAway(); return; }
     if (WORLD) placeRegion();
@@ -8412,7 +8424,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
 
   /* ---------- 크기 · 초기화 ---------- */
   /** 세계 좌표 → 캔버스 픽셀. 앱 안에선 원점이 무대 왼쪽 위, 화면 모드에선 그리는 영역 왼쪽 위 */
-  function baseXf() { ctx.setTransform(DPR, 0, 0, DPR, -RX * DPR, -RY * DPR); }
+  function baseXf() { ctx.setTransform(DPR, 0, 0, DPR, -RX * DPR + snapX, -RY * DPR + snapY); }
   /**
    * 화면 모드: 그리는 영역을 고양이 둘레로 다시 잡고(고양이가 영역 아래쪽 70% 에 오게) 캔버스를 그만큼 옮긴다.
    * 그리기와 같은 rAF 안이라 그림과 자리가 어긋나지 않는다. 기기 픽셀에 맞춰 반올림해 옮길 때 번지지 않게.
@@ -8427,7 +8439,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const W0 = W, S0 = S, F0 = floorY, old = { W, S, B: BASE_Y, x: cat.x, perch: cat.perch, target: cat.target };
     if (WORLD) { W = Math.max(1, window.innerWidth); H = Math.max(1, window.innerHeight); }
     else { const r = canvas.getBoundingClientRect(); W = Math.max(1, r.width); H = Math.max(1, r.height); }
-    DPR = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+    if (PIX) { PIX.dot = dotSize(PIX.level, window.devicePixelRatio || 1); DPR = 1 / PIX.dot; } // 도트 한 칸 = 그림 한 픽셀
+    else DPR = Math.min(window.devicePixelRatio || 1, MAX_DPR);
     BASE_Y = WORLD ? (GROUND_Y ?? H - 6) : DESKTOP ? H - 6 : Math.round(H * 0.84);
     floorY = cat.perch ? cat.perch.y : BASE_Y;
     // 앱 패널: 높이로 크기를 정하고(높이 200px → 몸 약 80px), 폭이 좁으면 몸이 무대에 들어오게만 줄인다
@@ -8435,6 +8448,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     S = FIXED_S ?? (SCALE_MODE === "height" ? clamp(Math.min(floorY / 240, W / 250), 0.35, 1.4) : clamp(Math.min(W / 600, floorY / 300), 0.55, 1.4));
     if (WORLD) { // 캔버스는 고양이 둘레만: 크기는 S 를 따르고 자리는 그릴 때마다(placeRegion)
       RW = Math.round(REGION[0] * S); RH = Math.round(REGION[1] * S);
+      if (PIX) { RW = Math.ceil(RW / PIX.dot) * PIX.dot; RH = Math.ceil(RH / PIX.dot) * PIX.dot; } // 정수 칸 — 키울 때 칸 너비가 들쭉날쭉하지 않게
       canvas.style.width = RW + "px"; canvas.style.height = RH + "px";
       setBacking(RW, RH);
     } else {
@@ -8492,6 +8506,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const bw = Math.round(w * DPR), bh = Math.round(h * DPR);
     if (canvas.width !== bw) canvas.width = bw;
     if (canvas.height !== bh) canvas.height = bh;
+    if (PIX) PIX.dev.size(bw, bh);
   }
   /**
    * 무대 크기가 바뀌었을 때(자리 옮김·높이 끌기) 이미 px 로 굳은 것들을 새 배율에 맞춘다. 고양이는 그릴 때마다 S 를
@@ -9608,6 +9623,20 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     setBackdrop,
     /** 프레임 상한(0 이면 화면 주사율). 졸 때 15·잡힐 때 60 은 엔진이 알아서 */
     setMaxFps(fps) { maxFps = Number.isFinite(fps) && fps > 0 ? fps : 0; kick(); },
+    /** 도트 렌더(개발자 스위치). null 이면 끈다 — 꺼진 동안은 추가 버퍼·프레임당 일이 없다. dot: 0..2(작게·보통·크게) */
+    setPixel(o) {
+      if (!o) {
+        if (!PIX) return;
+        PIX = null; ctx = ctx0; snapX = snapY = 0; canvas.style.imageRendering = "";
+        resize();
+        return;
+      }
+      const dev = PIX ? PIX.dev : createDot(canvas, (cost) => emit("pixelCost", cost));
+      PIX = { level: clamp(Math.round(Number(o.dot)) || 0, 0, 2), dot: 1, snap: !!o.snap, dev };
+      dev.set({ tone: o.tone !== false, outline: o.outline !== false });
+      canvas.style.imageRendering = "pixelated";
+      resize();
+    },
     resize,
     /** 그림을 잃었을 수 있다(iOS 메모리 경고): 털 무늬가 비었으면 다시 만들고 다시 그리고 repaint 를 알린다 */
     repaint: () => revive(true),

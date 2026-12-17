@@ -1,0 +1,68 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+
+/**
+ * 개발자 칸의 도트 렌더 스위치(사용자 결정 2026-12-17). 기본 꺼짐, 켜면 크기 3단계·톤·윤곽선·격자 맞춤과 프레임당 비용이 보인다.
+ * 맥만 — 폰엔 칸이 없다
+ */
+const h = vi.hoisted(() => ({
+  handlers: {} as Record<string, (r: unknown) => void>,
+  ctrl: { on: vi.fn((ev: string, fn: (r: unknown) => void) => { h.handlers[ev] = fn; return () => {}; }) },
+  phone: false,
+}));
+vi.mock("./nekoHost", () => ({ useNekoController: () => h.ctrl }));
+vi.mock("../lib/platform", async (orig) => ({ ...(await orig<Record<string, unknown>>()), get IS_PHONE() { return h.phone; } }));
+
+import { NekoDevPixel } from "./NekoDevPixel";
+import { useDevTools } from "./devTools";
+
+beforeEach(() => { useDevTools.setState({ pixel: null }); h.phone = false; });
+afterEach(cleanup);
+
+describe("도트 렌더 스위치(개발자 칸)", () => {
+  it("기본은 꺼짐 — 스위치 하나뿐, 다른 칸·비용 줄이 없다", () => {
+    render(<NekoDevPixel />);
+    expect(screen.getByRole("switch", { name: "도트 렌더" }).getAttribute("aria-checked")).toBe("false");
+    expect(useDevTools.getState().pixel).toBeNull();
+    expect(screen.queryByText("도트 크기")).toBeNull();
+    expect(screen.queryByText("격자 맞춤")).toBeNull();
+  });
+
+  it("켜면 보통 크기·톤·윤곽선 켬·격자 끔으로 시작하고, 칸마다 바꾼다", () => {
+    render(<NekoDevPixel />);
+    fireEvent.click(screen.getByRole("switch", { name: "도트 렌더" }));
+    expect(useDevTools.getState().pixel).toEqual({ dot: 1, tone: true, outline: true, snap: false });
+    fireEvent.click(screen.getByRole("radio", { name: "작게" }));
+    expect(useDevTools.getState().pixel?.dot).toBe(0);
+    fireEvent.click(screen.getByRole("radio", { name: "크게" }));
+    expect(useDevTools.getState().pixel?.dot).toBe(2);
+    fireEvent.click(screen.getByRole("switch", { name: "톤 3단" }));
+    fireEvent.click(screen.getByRole("switch", { name: "윤곽선" }));
+    fireEvent.click(screen.getByRole("switch", { name: "격자 맞춤" }));
+    expect(useDevTools.getState().pixel).toEqual({ dot: 2, tone: false, outline: false, snap: true });
+  });
+
+  it("끄면 null 로 돌아가 칸이 사라진다", () => {
+    render(<NekoDevPixel />);
+    fireEvent.click(screen.getByRole("switch", { name: "도트 렌더" }));
+    fireEvent.click(screen.getByRole("switch", { name: "도트 렌더" }));
+    expect(useDevTools.getState().pixel).toBeNull();
+    expect(screen.queryByText("도트 크기")).toBeNull();
+  });
+
+  it("엔진이 알린 프레임당 비용을 보이고, 끄면 지운다", () => {
+    render(<NekoDevPixel />);
+    fireEvent.click(screen.getByRole("switch", { name: "도트 렌더" }));
+    act(() => h.handlers.pixelCost({ draw: 0.123, pass: 0.456, w: 192, h: 141 }));
+    expect(screen.getByText("프레임당 그리기 0.12ms + 도트 변환 0.46ms · 192×141칸")).toBeTruthy();
+    fireEvent.click(screen.getByRole("switch", { name: "도트 렌더" }));
+    expect(screen.queryByText(/프레임당/)).toBeNull();
+  });
+
+  it("폰엔 아무것도 그리지 않는다", () => {
+    h.phone = true;
+    const { container } = render(<NekoDevPixel />);
+    expect(container.innerHTML).toBe("");
+  });
+});
