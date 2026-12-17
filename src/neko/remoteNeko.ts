@@ -252,6 +252,7 @@ export function link(): void {
   // 엔진 안에서 끌어 옮김(갖고 노느라 잡은 것) = 고양이가 있는 모니터 안. 그 모니터로 적는다(빠진 모니터 것을 주 모니터에서 옮기면 주 모니터 것이 된다)
   addListener("decorMove", (p) => { const { id, ...spot } = p as { id: string } & NekoDecorSpot; useNekoGifts.getState().place(id, spot, undefined, screens?.cat ?? undefined, true); });
   addListener("decorPlayed", (p) => { const { id, at } = p as { id: string; at: number }; useNekoGifts.getState().played(id, at); });
+  addListener("decorTap", (p) => xmasTap((p as { id: string }).id)); // 엔진이 갖고 노는 상자를 눌렀다(화면 창이 이 사건을 넘겨 줄 때)
   // 마당에서 사용자가 던졌다(엔진이 잡은 것 — 엔진이 가까울 때만 알린다): 감독 놀아주기로(방·거실은 nekoHost 가 같은 일)
   addListener("play", (p) => useNekoApp.getState().play((p as { kind: "chase" | "wand" }).kind));
   // 선물 창에서 던진 것이 굴러가다 섰다(그 모니터 바닥 자리는 neko-decor-move 로 먼저 왔다): 고양이가 그 모니터에 있고, 던진 자리나

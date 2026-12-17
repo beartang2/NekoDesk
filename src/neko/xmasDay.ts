@@ -12,10 +12,10 @@ import { BOX, BOX_OPEN, HAT, TREE } from "./xmasShapes";
 export const TREE_ID = "xmas:tree", BOX_ID = "xmas:box";
 /** 크리스마스 꾸밈의 물건 번호("xmas:…"): 선물함에 없는 물건이라 옮기지도 '정리'하지도 않는다 */
 export const isXmasId = (id: string) => id.startsWith("xmas:");
-/** 그해 상자에서 나온 선물의 번호 — 이 선물이 있으면 상자는 이미 열린 것이다(선물은 동기화되니 맥·폰이 한 번만) */
-export const boxGiftId = (year: number) => `xmas-box-${year}`;
+/** 그해 상자에서 나온 선물의 번호 — 이 선물이 있으면 상자는 이미 열린 것이다(선물은 동기화되니 맥·폰이 한 번만). 개발자 칸이 연 것은 따로(진짜 24일 상자를 쓰지 않게) */
+export const boxGiftId = (year: number, dev = false) => (dev ? "xmas-box-dev" : `xmas-box-${year}`);
 
-export interface Season { hat: boolean; tree: boolean; box: boolean; year: number }
+export interface Season { hat: boolean; tree: boolean; box: boolean; year: number; dev?: boolean }
 const OFF: Season = { hat: false, tree: false, box: false, year: 0 };
 
 /** 그날(YYYY-MM-DD)의 꾸밈 */
@@ -26,14 +26,16 @@ export function seasonOf(ymd: string): Season {
 }
 /** 개발자 칸이 정한 보기: 날짜와 상관없이 모자·트리 / 상자까지 */
 export type SeasonDev = "tree" | "box";
-export const devSeason = (dev: SeasonDev, year: number): Season => ({ hat: true, tree: true, box: dev === "box", year });
+export const devSeason = (dev: SeasonDev, year: number): Season => ({ hat: true, tree: true, box: dev === "box", year, dev: true });
+/** 지금 꾸밈의 상자 선물 번호 */
+export const boxIdOf = (s: Season) => boxGiftId(s.year, s.dev);
 
 let season: Season = OFF, opening = false;
 const subs = new Set<() => void>();
-const same = (a: Season, b: Season) => a.hat === b.hat && a.tree === b.tree && a.box === b.box && a.year === b.year;
+const same = (a: Season, b: Season) => a.hat === b.hat && a.tree === b.tree && a.box === b.box && a.year === b.year && !!a.dev === !!b.dev;
 export const getSeason = () => season;
 /** 바뀜 표(React useSyncExternalStore 용): 꾸밈·여는 중이 바뀌면 달라진다 */
-export const seasonKey = () => `${season.hat ? 1 : 0}${season.tree ? 1 : 0}${season.box ? 1 : 0}${season.year}${opening ? 1 : 0}`;
+export const seasonKey = () => `${season.hat ? 1 : 0}${season.tree ? 1 : 0}${season.box ? 1 : 0}${season.year}${season.dev ? 1 : 0}${opening ? 1 : 0}`;
 export const isOpening = () => opening;
 export function setSeason(next: Season): void {
   if (same(season, next)) return;
@@ -53,8 +55,8 @@ export function onSeason(fn: () => void): () => void {
 }
 
 /** 장소별 가로 자리(바닥 비율): 방은 좁아 가운데 쪽, 마당은 오른쪽 끝 가까이 */
-const TREE_U: Record<NekoPlacement, number> = { sidebar: 0.84, dock: 0.9, screen: 0.9 };
-export const BOX_U: Record<NekoPlacement, number> = { sidebar: 0.58, dock: 0.78, screen: 0.84 };
+const TREE_U: Record<NekoPlacement, number> = { sidebar: 0.96, dock: 0.97, screen: 0.92 };
+export const BOX_U: Record<NekoPlacement, number> = { sidebar: 0.52, dock: 0.8, screen: 0.86 };
 
 export interface XmasDecor {
   id: string; shape: GiftShape; play: NekoGiftPlay; size: NekoGiftSize; at: NekoPlacement; surface: "floor"; u: number;
@@ -69,7 +71,7 @@ export function xmasDecor(gifts: { id: string }[], at: NekoPlacement, screen?: {
   if ((!s.tree && !s.box) || (at === "screen" && screen && screen.id !== screen.main)) return [];
   const out: XmasDecor[] = [];
   if (s.tree) out.push({ id: TREE_ID, shape: TREE, play: "bat", size: "medium", at, surface: "floor", u: TREE_U[at] });
-  if (s.box && !gifts.some((g) => g.id === boxGiftId(s.year))) out.push({ id: BOX_ID, shape: opening ? BOX_OPEN : BOX, play: "sniff", size: "small", at, surface: "floor", u: BOX_U[at] });
+  if (s.box && !gifts.some((g) => g.id === boxIdOf(s))) out.push({ id: BOX_ID, shape: opening ? BOX_OPEN : BOX, play: "sniff", size: "small", at, surface: "floor", u: BOX_U[at] });
   return out;
 }
 

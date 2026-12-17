@@ -1,12 +1,13 @@
 import { memoryApi } from "../api/tauri";
 import { drawGift } from "../agent/gift-draw";
-import { loadMind, mindMaterial, recentInterests, think } from "../agent/neko-mind";
+import { clashWith, madeTitles, rememberMade } from "../agent/made-titles";
+import { leaksFact, loadMind, mindMaterial, recentInterests, think } from "../agent/neko-mind";
 import type { Memory } from "../agent/types";
 import { appEvents } from "../lib/events";
 import { useNekoGifts } from "./gifts";
 import { useNekoStore } from "./nekoStore";
 import { todayLine } from "./specialDays";
-import { BOX_U, boxGiftId, getSeason, isOpening, setOpening } from "./xmasDay";
+import { BOX_U, boxIdOf, getSeason, isOpening, setOpening } from "./xmasDay";
 
 /**
  * 크리스마스 24일 상자(사용자 결정 2026-12-17): 누르면 네코가 선물을 골라 선물함에 넣는다(openXmasBox — xmasDay 의 xmasTap 이 부른다).
@@ -26,7 +27,8 @@ async function pick(): Promise<{ title: string; say: string } | null> {
     { say: { type: "string", description: "선물을 건네며 사용자에게 하는 한두 문장. 네 말투로" } },
   );
   const title = t?.pick.slice(0, 30) ?? "";
-  if (!t || !title) return null;
+  // 그림 그리기와 같은 겹 막기(docs/neko-mind.md §4): 사용자 사실을 담은 이름·예전에 만든 것과 같은 이름은 버린다(상자는 닫힌 채 남는다)
+  if (!t || !title || leaksFact(title, all) || clashWith(title, await madeTitles())) return null;
   const say = t.extra?.say;
   return { title, say: typeof say === "string" ? say.trim().slice(0, 200) : "" };
 }
@@ -36,7 +38,7 @@ async function pick(): Promise<{ title: string; say: string } | null> {
  * 사라진다). 못 고르거나 못 그리면 아무것도 넣지 않고 상자가 닫힌 채 남는다(다시 누르면 다시). 이미 여는 중이거나 열렸으면 아무것도 안 한다
  */
 export async function openXmasBox(): Promise<boolean> {
-  const s = getSeason(), id = boxGiftId(s.year);
+  const s = getSeason(), id = boxIdOf(s);
   if (!s.box || isOpening() || useNekoGifts.getState().gifts.some((g) => g.id === id)) return false;
   setOpening(true);
   try {
@@ -47,8 +49,8 @@ export async function openXmasBox(): Promise<boolean> {
     const gifts = useNekoGifts.getState();
     if (gifts.gifts.some((g) => g.id === id)) return false; // 다른 기기가 먼저 열었다
     const at = useNekoStore.getState().stage.placement;
-    gifts.add({ id, title: p.title, body: p.say, shape: drawn.shape, play: drawn.play, size: drawn.size });
-    gifts.place(id, { surface: "floor", u: BOX_U[at] }, at);
+    gifts.add({ id, title: p.title, body: p.say, shape: drawn.shape, play: drawn.play, size: drawn.size, placed: { surface: "floor", u: BOX_U[at], at } }); // 한 번에 넣는다(놓는 자리가 따로 늦지 않게)
+    void rememberMade(p.title);
     if (p.say) appEvents.emit("nekoSays", p.say);
     return true;
   } catch {

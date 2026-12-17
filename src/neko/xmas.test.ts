@@ -8,11 +8,13 @@ vi.mock("../api/tauri", () => ({
   memoryApi: { list: vi.fn(async () => []) },
 }));
 const h = vi.hoisted(() => ({
+  leak: vi.fn((_t: string, _m: unknown) => false),
   think: vi.fn(async (): Promise<{ pick: string; why: string; extra?: Record<string, unknown> } | null> => null),
   draw: vi.fn(async (): Promise<{ shape: unknown; play?: string; size?: string } | null> => null),
 }));
 vi.mock("../agent/neko-mind", () => ({
   think: h.think,
+  leaksFact: h.leak,
   loadMind: vi.fn(async () => ({})),
   mindMaterial: vi.fn(() => ["재료"]),
   recentInterests: vi.fn(async () => []),
@@ -22,7 +24,7 @@ vi.mock("../agent/gift-draw", () => ({ drawGift: h.draw }));
 import { GIFT_COLORS, drawShape, setShapeAccent, validateShape } from "./engine/gift-shape";
 import { decorItems, useNekoGifts, type NekoGift } from "./gifts";
 import { appEvents } from "../lib/events";
-import { BOX_ID, TREE_ID, boxGiftId, getSeason, isOpening, onSeason, seasonOf, setOpening, setSeason, xmasDecor, xmasTap, xmasWear, type Season } from "./xmasDay";
+import { BOX_ID, TREE_ID, boxGiftId, boxIdOf, getSeason, isOpening, onSeason, seasonOf, setOpening, setSeason, xmasDecor, xmasTap, xmasWear, type Season } from "./xmasDay";
 import { refreshXmas, setXmasDev } from "./xmasClock";
 import { openXmasBox } from "./xmasBox";
 import { BOX, BOX_OPEN, HAT, TREE } from "./xmasShapes";
@@ -41,6 +43,7 @@ beforeEach(() => {
   setSeason(OFF);
   setXmasDev(null);
   useNekoGifts.setState({ gifts: [], loaded: false });
+  h.leak.mockReset().mockReturnValue(false);
   h.think.mockReset().mockResolvedValue(null);
   h.draw.mockReset().mockResolvedValue(null);
 });
@@ -231,5 +234,34 @@ describe("24일 상자 열기(모델은 대역)", () => {
     h.draw.mockImplementation(async () => { useNekoGifts.setState({ gifts: [gift(boxGiftId(2026))] }); return { shape: validateShape(pebble), play: "roll", size: "small" }; });
     expect(await openXmasBox()).toBe(false);
     expect(useNekoGifts.getState().gifts).toHaveLength(1);
+  });
+
+  it("사용자 사실을 담은 이름·예전에 만든 이름은 버리고(상자는 남는다), 만든 이름은 기록에 남긴다", async () => {
+    ok();
+    h.leak.mockReturnValue(true);
+    expect(await openXmasBox()).toBe(false);
+    expect(h.leak).toHaveBeenCalledWith("작은 양말", expect.anything());
+    h.leak.mockReturnValue(false);
+    useNekoGifts.setState({ gifts: [gift("작은 양말")] }); // 선물함에 이미 같은 이름이 있다
+    expect(await openXmasBox()).toBe(false);
+    useNekoGifts.setState({ gifts: [] });
+    expect(await openXmasBox()).toBe(true);
+    await vi.waitFor(() => expect(store.get("neko_made_titles") ?? "").toContain("작은 양말"));
+  });
+
+  it("개발자 칸에서 연 것은 따로 적는다 — 진짜 24일 상자는 그대로 남는다", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-24T03:00:00Z"));
+    ok();
+    setXmasDev("box");
+    expect(boxIdOf(getSeason())).toBe("xmas-box-dev");
+    expect(await openXmasBox()).toBe(true);
+    expect(useNekoGifts.getState().gifts.map((g) => g.id)).toEqual(["xmas-box-dev"]);
+    expect(xmasDecor(useNekoGifts.getState().gifts, "dock").map((d) => d.id)).toEqual([TREE_ID]); // 보는 중엔 상자가 사라진다
+    setXmasDev(null); // 날짜대로: 진짜 24일
+    expect(xmasDecor(useNekoGifts.getState().gifts, "dock").map((d) => d.id)).toEqual([TREE_ID, BOX_ID]);
+    h.think.mockResolvedValue({ pick: "구름 모양 쿠션", why: "", extra: { say: "메리 크리스마스" } });
+    expect(await openXmasBox()).toBe(true); // 진짜 상자도 열 수 있다
+    expect(useNekoGifts.getState().gifts.map((g) => g.id)).toEqual(["xmas-box-dev", "xmas-box-2026"]);
   });
 });
