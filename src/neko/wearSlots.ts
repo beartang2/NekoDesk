@@ -19,7 +19,7 @@ export type { WearCut, WearSlot };
  * 입은 것(엔진 setWear 에 주는 꼴): 자리 → 도형(그 자리 좌표계의 gift-shape) 또는 옷 자리의 { shape, cut }. 안 입은 자리는 없거나 null.
  * 전신 옷·치마 달린 옷은 윗옷 자리 하나로 준다(아랫옷 자리는 null — 본이 아랫도리까지 덮는다)
  */
-export type Wear = Partial<Record<WearSlot, GiftShape | { shape: GiftShape; cut?: WearCut } | null>>;
+export type Wear = Partial<Record<WearSlot, GiftShape | { shape: GiftShape; cut?: WearCut; fx?: boolean } | null>>;
 /** 도형이 쓸 수 있는 칸(모든 자리가 같다): 가로 -16~16, 세로 -32~0. 검사·보정에 쓴다 */
 export const WEAR_GRID = { x0: -16, x1: 16, y0: -32, y1: 0, w: 32, h: 32 } as const;
 /** 화면에 보일 자리 이름 */

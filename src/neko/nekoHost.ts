@@ -12,7 +12,7 @@ import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { stageS } from "./engine/stage-scale";
 import { startFurnitureHost } from "./furnitureHost";
 import { startWearHost } from "./wearHost";
-import { onSeason, xmasTap } from "./xmasDay";
+import { isXmasId, onSeason, xmasBringing, xmasTap } from "./xmasDay";
 import { useNekoApp } from "./director/stores";
 import { IS_PHONE } from "../lib/platform";
 import { watchRoomHidden } from "./roomHidden";
@@ -87,11 +87,11 @@ export function ensureNeko(): NekoController {
       if (s.appearance !== prev.appearance) ctrl?.setAppearance(s.appearance);
     });
     // 선물함에서 지금 장소(방·거실)에 놓은 물건(docs/neko-gifts.md). 마당은 화면 창 엔진이 그린다(remoteNeko)
-    const decor = () => ctrl?.setDecor(decorItems(useNekoGifts.getState().gifts, useNekoStore.getState().stage.placement));
+    const decor = () => { const at = useNekoStore.getState().stage.placement, gifts = useNekoGifts.getState().gifts; ctrl?.setDecor([...decorItems(gifts, at), ...xmasBringing(gifts, at)]); }; // 뒤엣것: 아직 안 놓인 크리스마스 물건(네코가 물고 들어온다)
     useNekoStore.subscribe((s, prev) => { if (s.stage.placement !== prev.stage.placement) decor(); });
     // 무대에서 끌어 옮기면 선물함에 적는다(우클릭 '정리'는 자리 쪽 버튼이 한다 — NekoSlot)
     ctrl.on("decorMove", ({ id, ...spot }) => useNekoGifts.getState().place(id, spot, undefined, undefined, true)); // 엔진이 알린 벽 자리 = 걸기 링이 다 찬 것
-    ctrl.on("decorPlayed", ({ id, at }) => useNekoGifts.getState().played(id, at));
+    ctrl.on("decorPlayed", ({ id, at }) => { useNekoGifts.getState().played(id, at); if (isXmasId(id)) void import("./xmasPlay").then((m) => m.onXmasPlayed(id)); });
     ctrl.on("hold", setHolding); // 잡은 동안 폰 가장자리 손짓을 막는다
     // 무대에서 같이 놀기(던진 장난감·낚싯대): 감독 놀아주기로 넘긴다 — 놀 수 있으면 감독이 chase·wand 를 시킨다
     ctrl.on("play", ({ kind }) => useNekoApp.getState().play(kind));
@@ -106,7 +106,6 @@ export function ensureNeko(): NekoController {
     roomWin();
     pushWeather();
     pushMusicOut();
-    pushPixel();
     subs.forEach((fn) => fn());
   }
   return ctrl;
@@ -134,22 +133,6 @@ function pushMusicOut() {
 }
 useNekoApp.subscribe((s, p) => { if (s.outside.musicOut !== p.outside.musicOut) pushMusicOut(); });
 onRemoteNeko(pushMusicOut);
-
-/**
- * 도트 렌더(개발자 칸 스위치 — 맥만): 방·거실 엔진과 마당 대리에 같이 넘긴다. 마당 엔진이 새로 서면(onRemoteNeko) 다시.
- * 꺼짐인 채 한 번도 안 켰으면 아무것도 보내지 않는다 — 꺼진 길은 예전 그대로다
- */
-let pixelSent = false;
-function pushPixel() {
-  if (IS_PHONE) return;
-  const p = useDevTools.getState().pixel;
-  if (!p && !pixelSent) return;
-  pixelSent = !!p;
-  ctrl?.setPixel(p);
-  getRemoteNeko()?.setPixel(p);
-}
-useDevTools.subscribe((s, p) => { if (s.pixel !== p.pixel) pushPixel(); });
-onRemoteNeko(pushPixel);
 
 // 모니터 화면 자리면 엔진은 화면 창에 있다(remoteNeko). 여기 엔진은 쉰다 — 다른 자리로 돌아오면 NekoSlot 이 resume
 useNekoStore.subscribe((s) => { if (s.stage.placement === "screen") ctrl?.pause(); });

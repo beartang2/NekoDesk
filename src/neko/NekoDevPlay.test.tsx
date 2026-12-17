@@ -13,6 +13,8 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null) }));
 vi.mock("./nekoHost", () => ({ useNekoController: () => h.ctrl }));
+const replay = vi.hoisted(() => vi.fn());
+vi.mock("./xmasPlay", () => ({ replayArrival: replay }));
 vi.mock("./director/needs", async (orig) => {
   const m = await orig<typeof import("./director/needs")>();
   return { ...m, SOLO_KEYS: [...m.SOLO_KEYS, "newplay"] };
@@ -188,6 +190,18 @@ describe("크리스마스 바로 보기", () => {
     expect(getSeason()).toMatchObject({ hat: false, tree: false, box: false }); // 12/17 은 때가 아니다
     expect(close).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
+  });
+
+  it("'생기는 연출'은 크리스마스 기간(모자·트리나 상자를 본 뒤)에만 눌리고, 눌러 처음부터 다시 보고 설정을 닫는다", async () => {
+    const close = vi.fn();
+    render(<NekoDevPlay onClose={close} />);
+    open();
+    expect(btn("크리스마스", "생기는 연출").disabled).toBe(true); // 12/17 은 때가 아니다
+    fireEvent.click(btn("크리스마스", "모자·트리"));
+    expect(btn("크리스마스", "생기는 연출").disabled).toBe(false);
+    fireEvent.click(btn("크리스마스", "생기는 연출"));
+    await vi.waitFor(() => expect(replay).toHaveBeenCalledTimes(1));
+    expect(close).toHaveBeenCalledTimes(2); // 모자·트리 + 생기는 연출
   });
 });
 

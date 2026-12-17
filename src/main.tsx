@@ -23,7 +23,7 @@ import { pruneOldSessions } from "./stores/sessionStore";
 import { useSettingsStore } from "./stores/settingsStore";
 import { startMemoryTidy } from "./neko/memoryTidy";
 import { startDayClose } from "./neko/dayClose";
-import { refreshXmas } from "./neko/xmasClock";
+import { startXmas } from "./neko/xmasClock";
 import { startAmbient } from "./neko/ambient";
 import { startSync } from "./lib/sync";
 import { bootStep } from "./lib/bootSplash";
@@ -77,7 +77,7 @@ if (isMain) {
   // 네코 일기(설정 › 일기). 정한 시각에 하루 한 번
   startDayClose();
   // 크리스마스 꾸밈(12/20~25 산타 모자·트리, 24일 상자). 켤 때 한 번, 그 뒤엔 일기 시계가 매분 맞춘다
-  refreshXmas();
+  startXmas();
   // 다른 앱 따라 하기(늘 켜짐)
   startAmbient();
   // 창이 비활성이거나 안 보이면 html[data-idle] — 오로라 CSS 애니메이션(App.css)과 날씨 창문(WeatherWindow)을 멈춘다

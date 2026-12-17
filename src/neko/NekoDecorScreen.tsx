@@ -222,7 +222,6 @@ export function NekoDecorScreen() {
       elsewhere = null;
       if (!f || isRight(e) || e.button !== 0 || (e.target as Element | null)?.closest?.("button")) return;
       const id = hitDecorAt(f.items, geom(f), e.clientX, e.clientY);
-      if (id !== null && isXmasId(id)) { void emitTo("main", "neko-decor-tap", id).catch(() => {}); return; } // 크리스마스 꾸밈: 옮기지 않고 눌러 보기만(상자 열기)
       if (id !== null && id === fly?.id) return; // 날아가는 것의 옛 칸(그림은 이미 떠났다)
       settleFly(); // 다른 걸 잡으면 날던 건 그 자리에 선다(그리는 손이 하나다)
       const b = id === null ? undefined : decorBoxes(f.items, geom(f)).find((o) => o.id === id);
@@ -270,6 +269,13 @@ export function NekoDecorScreen() {
       if (!drag) return;
       const { item: it, item: { id } } = drag, d = drag;
       clearInterval(hangTick);
+      if (isXmasId(id)) { // 크리스마스 꾸밈: 바닥 위로만 놓고 던지지 않는다. 안 끌고 뗐으면 눌러 보기(상자 열기)
+        lift(false); drag = null; elsewhere = null;
+        if (!d.started) void emitTo("main", "neko-decor-tap", id).catch(() => {});
+        else if (d.spot && f && e.type === "pointerup") { const sp = { surface: "floor" as const, u: d.spot.u }; void emitTo("main", "neko-decor-move", { id, screen: f.screen, ...sp }).catch(() => {}); edit(id, sp); }
+        draw();
+        return;
+      }
       // 끌지 않고 뗀 것(걸린 것을 누르기만 한 것 포함)은 옮긴 게 아니다
       const moved = d.started ? d.spot : null;
       lift(false);

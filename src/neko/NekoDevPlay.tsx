@@ -13,7 +13,7 @@ import { DEV_SNAP } from "./nekoPhotos";
 import { nekoWeather, weatherNowSnapshot } from "./weatherNow";
 import { IS_PHONE } from "../lib/platform";
 import { getXmasDev, setXmasDev } from "./xmasClock";
-import type { SeasonDev } from "./xmasDay";
+import { getSeason, type SeasonDev } from "./xmasDay";
 import type { NekoActivity } from "./engine/neko-engine";
 
 /**
@@ -45,6 +45,7 @@ export function NekoDevPlay({ onClose }: { onClose?: () => void }) {
   const [land, setLand] = useState("");
   const [xmas, setXmas] = useState<SeasonDev | null>(getXmasDev);
   const showXmas = (k: SeasonDev | null) => { setXmasDev(k); setXmas(k); };
+  const xmasNow = getSeason().tree;
   const [denied, setDenied] = useState<string | null>(null);
   // 날기는 엔진이 답한다(마당은 다른 창이라 늦게 온다): 날면 설정을 닫아 네코가 보이게 하고, 못 하면 까닭을 그 자리에
   useEffect(() => ctrl?.on?.("devFlyResult", (r) => { if (r.block) setDenied(`${RIDE_LABEL[r.ride] ?? r.ride}: ${r.block}`); else onClose?.(); }), [ctrl, onClose]);
@@ -125,6 +126,7 @@ export function NekoDevPlay({ onClose }: { onClose?: () => void }) {
           <button type="button" className="settings-btn" aria-pressed={xmas === "tree"} onClick={() => { showXmas("tree"); onClose?.(); }}>모자·트리</button>
           <button type="button" className="settings-btn" aria-pressed={xmas === "box"} onClick={() => { showXmas("box"); onClose?.(); }}>상자</button>
           <button type="button" className="settings-btn" aria-pressed={!xmas} onClick={() => showXmas(null)}>날짜대로</button>
+          <button type="button" className="settings-btn" disabled={!xmas && !xmasNow} title={xmas || xmasNow ? "트리·상자·모자가 처음 생기는 연출을 다시" : "크리스마스 기간이 아니다 — 모자·트리나 상자를 먼저"} onClick={() => { void import("./xmasPlay").then((m) => m.replayArrival()); onClose?.(); }}>생기는 연출</button>
         </div>
         <div style={row}>
           <span>음악</span>

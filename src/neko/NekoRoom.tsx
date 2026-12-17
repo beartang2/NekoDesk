@@ -141,7 +141,6 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
     const [x, y] = pos(e), f = fly.current, pad = 3 * view.scale;
     const onFly = !!f && Math.abs(x - f.x) <= f.w / 2 + pad && y >= f.bottom - f.h - pad && y <= f.bottom + pad;
     const hit = onFly ? null : hitDecorAt(items, view, x, y);
-    if (hit !== null && isXmasId(hit)) { e.preventDefault(); xmasTap(hit); return; } // 크리스마스 꾸밈: 옮기지 않고 눌러 보기만(상자 열기)
     const b = onFly ? { id: f.id, x: f.x - f.w / 2, y: f.bottom - f.h, w: f.w, h: f.h } : hit !== null && hit !== f?.id ? boxOf(hit) : undefined;
     if (!b) return;
     // 잡으면 굴림을 멈춘다 — 굴림과 끌기가 같이 자리를 바꿔 버벅였다(사용자). 다른 걸 잡아도 날던 건 그 자리에 선다(그림 자리가 하나다)
@@ -218,6 +217,11 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
     const p = press.current;
     if (!p || e.pointerId !== p.pid) return;
     clearTimeout(p.hold); clearInterval(p.tick); press.current = null; setHolding(false);
+    if (isXmasId(p.id)) { // 크리스마스 꾸밈: 바닥 위로만 놓고 던지지 않는다. 안 끌고 뗐으면 눌러 보기(상자 열기)
+      setDrag(null);
+      if (e.type === "pointerup") { if (!p.started) xmasTap(p.id); else if (p.spot) useNekoGifts.getState().place(p.id, { surface: "floor", u: p.spot.u }); }
+      return;
+    }
     if (performance.now() - p.mt >= THROW_STILL) { p.vx = 0; p.vy = 0; } // 멈춰 있다 놓았다: 던지지 않는다
     const it = items.find((d) => d.id === p.id), up = e.type === "pointerup";
     if (up && p.spot && Math.hypot(p.vx, p.vy) > THROW_MIN * view.scale) { dropToFloor(p, true, false, !!it?.frame); return; } // 던지기(액자는 안 구른다)

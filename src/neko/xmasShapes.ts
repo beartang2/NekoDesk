@@ -3,6 +3,8 @@ import type { GiftShape } from "./engine/gift-shape";
 /**
  * 크리스마스 꾸미기 그림(사용자 결정 2026-12-17): 산타 모자·작은 트리·선물 상자. 선물과 같은 도형 데이터라 방·거실·마당·빈 방 그림이
  * 다 그린다. 색 "accent" = 고른 포인트 색(gift-shape setShapeAccent), 그 밖은 자연색(잎 초록·나무 갈색·흰 털·눈)만.
+ * 움직임(mv — gift-shape: 흔들기 swing·돌기 spin·통통 bob)은 도형 데이터라 방·거실·마당 선물 창이 다 같은 박자로 그리고, 움직임 줄이기면 멈춘다.
+ * 폰은 가볍게 still() 로 움직임을 뺀다(호스트)
  */
 type Parts = GiftShape["parts"];
 const shape = (parts: unknown[]): GiftShape => ({ v: 1, parts: parts as Parts });
@@ -14,6 +16,15 @@ const line = (pts: number[][], w: number, c: string) => ({ t: "line", pts, w, c 
 const star = (x: number, y: number, r: number, c: string) =>
   poly(Array.from({ length: 10 }, (_, i) => { const a = -Math.PI / 2 + (i * Math.PI) / 5, k = i % 2 ? r * 0.5 : r; return [x + Math.cos(a) * k, y + Math.sin(a) * k]; }), c, 0.3);
 
+
+/** 도형 하나에 움직임을 붙인다(같은 축을 적은 도형은 같이 움직인다 — 축이 없으면 돌기는 가운데, 흔들기는 맨 위 가운데) */
+const mv = (p: object, kind: "swing" | "spin" | "bob", ax?: number, ay?: number) => ({ ...p, mv: kind, ...(ax != null ? { ax, ay } : {}) });
+const prune = (p: Record<string, unknown>) => { const { mv: _m, ax: _x, ay: _y, ...rest } = p; return rest; };
+/** 움직임을 뺀 같은 그림(폰·가벼운 곳) */
+export const still = (s: GiftShape): GiftShape => ({ ...s, parts: s.parts.map((p) => prune(p as unknown as Record<string, unknown>)) as unknown as Parts });
+/** 앞의 n 개 도형만(장식을 하나씩 다는 연출 — 도형 차례가 그리는 차례) */
+export const upTo = (s: GiftShape, n: number): GiftShape => ({ ...s, parts: s.parts.slice(0, n) });
+
 /** 산타 모자: 끝이 옆으로 축 처지고 방울이 달랑(머리 칸) */
 export const HAT = shape([
   poly([[-11, -4], [11, -4], [9, -11], [11.5, -13], [12.5, -9], [15, -12], [13, -18], [7, -21.5], [0, -21], [-5, -16]], "accent", 1.8),
@@ -23,8 +34,8 @@ export const HAT = shape([
   circle(12.4, -7.6, 3.2, "white"),
 ]);
 
-/** 작은 트리: 화분에 선 삼단 전나무 — 끝에 별, 장식 방울 */
-export const TREE = shape([
+/** 트리의 몸(화분·줄기·세 단·눈) — 장식을 달기 전 */
+const TREE_BODY = [
   box(0, -3, 12, 6, 1.4, "accent"),
   box(0, -6.2, 14, 2.4, 1.2, "accent.light"),
   box(0, -8, 3, 3, 0.6, "brown"),
@@ -32,29 +43,59 @@ export const TREE = shape([
   poly([[-11, -13.5], [11, -13.5], [0, -24]], "green", 1.8),
   poly([[-8.5, -19], [8.5, -19], [0, -28]], "green.light", 1.5),
   oval(-8, -9.6, 2.4, 1, "white", -0.15), oval(6, -15, 2.2, 0.9, "white", 0.15), oval(-3.2, -21, 1.8, 0.8, "white", -0.2),
-  circle(-6, -11, 1.5, "accent"), circle(5.5, -10.5, 1.5, "accent.light"), circle(0.5, -15.5, 1.4, "white"), circle(-3.5, -17.5, 1.3, "accent"),
-  circle(4, -18.5, 1.3, "accent.dark"), circle(-0.5, -23, 1.2, "accent.light"),
-  star(0, -28.6, 3.4, "accent.light"),
-]);
+];
+/** 매달린 장식 하나: 끈과 방울이 한 축(끈 위쪽)에 매달려 같이 살랑 */
+const hung = (x: number, y: number, r: number, c: string) => {
+  const top = y - r - 1.8;
+  return [mv(line([[x, top], [x, y - r + 0.3]], 0.5, "accent.dark"), "swing", x, top), mv(circle(x, y, r, c), "swing", x, top)];
+};
+/** 장식(차례대로 단다): 방울 일곱 */
+export const TREE_ORNAMENTS = [
+  hung(-7, -10.8, 1.5, "accent"), hung(6, -10.6, 1.5, "accent.light"), hung(0.8, -13.6, 1.3, "white"), hung(-4, -17.2, 1.3, "accent.dark"),
+  hung(4.4, -17.6, 1.3, "accent"), hung(-1.4, -20.4, 1.2, "white"), hung(1.2, -23.6, 1.2, "accent.light"),
+];
+/** 꼭대기 별과 반짝이(돈다) */
+const TREE_TOP = [
+  mv(star(0, -28.6, 3.4, "accent.light"), "spin"),
+  { ...mv(star(-10, -24, 1.7, "white"), "spin"), a: 0.85 }, { ...mv(star(10.5, -18, 1.5, "white"), "spin"), a: 0.85 },
+];
+/** 작은 트리: 화분에 선 삼단 전나무 — 끝에 별(반짝), 장식 방울(살랑) */
+export const TREE = shape([...TREE_BODY, ...TREE_ORNAMENTS.flat(), ...TREE_TOP]);
+/** 장식을 k 개까지 단 모습(k = 0 이면 맨 트리, 장식 수 + 1 이면 별까지 — 완성) */
+export const treeUpTo = (k: number): GiftShape => {
+  const n = TREE_ORNAMENTS.length;
+  return k > n ? TREE : upTo(TREE, TREE_BODY.length + 2 * Math.max(0, k));
+};
 
-/** 선물 상자: 포인트 색 상자에 흰 리본 */
+/** 선물 상자: 포인트 색 상자에 흰 리본(리본이 들썩), 가끔 반짝 */
 const BOX_BODY = [box(0, -9, 22, 18, 2, "accent")];
+const BOW = [oval(-4.6, -24, 4.8, 2.7, "white", -0.45), oval(4.6, -24, 4.8, 2.7, "white", 0.45), oval(-4.6, -24, 2.2, 1.1, "accent.light", -0.45), oval(4.6, -24, 2.2, 1.1, "accent.light", 0.45), circle(0, -22.6, 2, "white")];
 export const BOX = shape([
   ...BOX_BODY,
   box(0, -18.8, 25, 5.4, 1.6, "accent.light"),
   box(0, -9, 4.4, 18, 0.4, "white"),
   box(0, -18.8, 4.4, 5.4, 0.4, "white"),
-  oval(-4.6, -24, 4.8, 2.7, "white", -0.45), oval(4.6, -24, 4.8, 2.7, "white", 0.45),
-  oval(-4.6, -24, 2.2, 1.1, "accent.light", -0.45), oval(4.6, -24, 2.2, 1.1, "accent.light", 0.45),
-  circle(0, -22.6, 2, "white"),
+  ...BOW.map((p) => mv(p, "bob")),
+  { ...mv(star(10, -27, 2, "white"), "spin"), a: 0.9 },
 ]);
 
-/** 열리는 중(선물을 고르는 동안): 뚜껑이 비스듬히 열리고 별이 반짝이며 나온다 */
+/** 누른 순간: 리본이 풀려 늘어지고 매듭이 벌어진다 */
+export const BOX_UNTIE = shape([
+  ...BOX_BODY,
+  box(0, -18.8, 25, 5.4, 1.6, "accent.light"),
+  box(0, -9, 4.4, 18, 0.4, "white"),
+  box(0, -18.8, 4.4, 5.4, 0.4, "white"),
+  oval(-8.4, -22.4, 4.8, 2.2, "white", -0.95), oval(8.4, -22.4, 4.8, 2.2, "white", 0.95),
+  poly([[-2, -21], [-5, -12], [-3.2, -11]], "white", 0.6), poly([[2, -21], [5, -13], [3.2, -12]], "white", 0.6),
+  star(-9, -27, 2.2, "accent.light"), star(9, -28, 1.8, "white"),
+]);
+
+/** 열리는 중(선물을 고르는 동안): 뚜껑이 비스듬히 튕겨 열리고 별이 반짝이며 나온다 */
 export const BOX_OPEN = shape([
   ...BOX_BODY,
   box(0, -17.6, 20, 3, 1, "accent.dark"),
   box(0, -9, 4.4, 14, 0.4, "white"),
   { t: "rrect", x: 8, y: -22, w: 25, h: 5.4, rad: 1.6, rot: 0.7, c: "accent.light" },
   { t: "rrect", x: 8, y: -22, w: 4.4, h: 5.4, rad: 0.4, rot: 0.7, c: "white" },
-  star(-2, -25.5, 3, "white"), star(-9, -27, 2.2, "accent.light"), star(4, -30.5, 2.2, "accent.light"), star(-5, -31, 1.5, "white"),
+  mv(star(-2, -25.5, 3, "white"), "bob"), mv(star(-9, -27, 2.2, "accent.light"), "spin"), mv(star(4, -30.5, 2.2, "accent.light"), "bob"), mv(star(-5, -31, 1.5, "white"), "spin"),
 ]);

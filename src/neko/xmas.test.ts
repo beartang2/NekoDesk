@@ -24,10 +24,10 @@ vi.mock("../agent/gift-draw", () => ({ drawGift: h.draw }));
 import { GIFT_COLORS, drawShape, setShapeAccent, validateShape } from "./engine/gift-shape";
 import { decorItems, useNekoGifts, type NekoGift } from "./gifts";
 import { appEvents } from "../lib/events";
-import { BOX_ID, TREE_ID, boxGiftId, boxIdOf, getSeason, isOpening, onSeason, seasonOf, setOpening, setSeason, xmasDecor, xmasTap, xmasWear, type Season } from "./xmasDay";
+import { BOX_ID, TREE_ID, TREE_STEPS, __resetXmasSpots, arrivalOn, boxGiftId, boxIdOf, clearMade, getSeason, isOpening, markMade, moveXmas, onSeason, pendingIds, seasonOf, setArrival, setOpenStage, setOpening, setSeason, setTreeK, xmasBringing, xmasDecor, xmasTap, xmasU, xmasWear, type Season } from "./xmasDay";
 import { refreshXmas, setXmasDev } from "./xmasClock";
 import { openXmasBox } from "./xmasBox";
-import { BOX, BOX_OPEN, HAT, TREE } from "./xmasShapes";
+import { BOX, BOX_OPEN, BOX_UNTIE, HAT, TREE, TREE_ORNAMENTS, still, treeUpTo } from "./xmasShapes";
 import { useNekoStore } from "./nekoStore";
 
 /**
@@ -39,7 +39,7 @@ const gift = (id: string): NekoGift => ({ id, at: "", title: id, body: "", shape
 
 beforeEach(() => {
   store.clear();
-  setOpening(false);
+  setOpenStage(0); setArrival(false); clearMade(); setTreeK(Infinity); __resetXmasSpots();
   setSeason(OFF);
   setXmasDev(null);
   useNekoGifts.setState({ gifts: [], loaded: false });
@@ -113,13 +113,25 @@ describe("트리·상자(선물 목록에 얹는 가상 물건)", () => {
     expect(xmasDecor([{ id: boxGiftId(2026) }], "dock").map((d) => d.id)).toEqual([TREE_ID]);
   });
 
-  it("여는 중엔 뚜껑이 열린 모습", () => {
+  it("여는 중엔 리본이 풀렸다가(바로) 뚜껑이 열린 모습(고르는 동안). 못 골라도 닫힌 모습으로 돌아온다", async () => {
     setSeason(seasonOf("2026-12-24"));
     expect(xmasDecor([], "dock").find((d) => d.id === BOX_ID)!.shape).toBe(BOX);
-    h.think.mockImplementation(() => new Promise(() => {}));
-    void openXmasBox();
+    let release: () => void = () => {};
+    h.think.mockImplementation(() => new Promise((ok) => { release = () => ok(null); }));
+    const open = openXmasBox();
     expect(isOpening()).toBe(true);
-    expect(xmasDecor([], "dock").find((d) => d.id === BOX_ID)!.shape).toBe(BOX_OPEN);
+    expect(xmasDecor([], "dock").find((d) => d.id === BOX_ID)!.shape).toBe(BOX_UNTIE);
+    await vi.waitFor(() => expect(xmasDecor([], "dock").find((d) => d.id === BOX_ID)!.shape).toBe(BOX_OPEN));
+    release();
+    expect(await open).toBe(false);
+    expect(isOpening()).toBe(false);
+    expect(xmasDecor([], "dock").find((d) => d.id === BOX_ID)!.shape).toBe(BOX);
+  });
+
+  it("누르면 리본이 풀리고(1) 뚜껑이 튕겨 열린다(2)", () => {
+    setSeason(seasonOf("2026-12-24"));
+    const shapeAt = (n: 0 | 1 | 2) => { setOpenStage(n); return xmasDecor([], "dock").find((d) => d.id === BOX_ID)!.shape; };
+    expect([shapeAt(0), shapeAt(1), shapeAt(2)]).toEqual([BOX, BOX_UNTIE, BOX_OPEN]);
   });
 });
 
@@ -129,11 +141,11 @@ describe("산타 모자(입은 것의 머리 칸)", () => {
     expect(xmasWear(worn)).toBe(worn);
     setSeason(seasonOf("2026-12-21"));
     const w = xmasWear(worn);
-    expect(w.head).toBe(HAT);
+    expect(w.head).toEqual({ shape: HAT, fx: true }); // fx: 쓸 때 툭 얹히고 걸음 따라 달랑·벗으면 쏙(엔진)
     expect(w.neck).toBe(worn.neck);
     expect(w.tail).toBeNull();
-    expect(worn.head).not.toBe(HAT); // 선물함의 것은 그대로(26일에 돌아온다)
-    expect(xmasWear({}).head).toBe(HAT);
+    expect(worn.head).not.toEqual({ shape: HAT, fx: true }); // 선물함의 것은 그대로(26일에 돌아온다)
+    expect(xmasWear({}).head).toEqual({ shape: HAT, fx: true });
   });
 });
 
@@ -265,3 +277,83 @@ describe("24일 상자 열기(모델은 대역)", () => {
     expect(useNekoGifts.getState().gifts.map((g) => g.id)).toEqual(["xmas-box-dev", "xmas-box-2026"]);
   });
 });
+
+describe("끌어서 옮기기(선물함에 없는 물건 — 자리를 이 기기에 기억)", () => {
+  beforeEach(() => { setSeason(seasonOf("2026-12-24")); useNekoStore.setState((s) => ({ stage: { ...s.stage, placement: "dock" } })); });
+
+  it("처음 자리에서 끌어 옮기면 그 자리가 장소마다 따로 남고(바닥 위 가로 자리만), 선물함의 place 가 이 물건을 옮긴다", () => {
+    const first = xmasU(TREE_ID, "dock");
+    useNekoGifts.getState().place(TREE_ID, { surface: "wall", u: 0.31, v: 0.5 }); // 벽 자리여도 u 만 쓴다
+    expect(xmasU(TREE_ID, "dock")).toBe(0.31);
+    expect(xmasU(TREE_ID, "sidebar")).not.toBe(0.31); // 장소마다 따로
+    expect(xmasDecor([], "dock").find((d) => d.id === TREE_ID)).toMatchObject({ u: 0.31, surface: "floor" });
+    moveXmas(BOX_ID, "screen", 7); // 범위 밖은 묶는다
+    expect(xmasU(BOX_ID, "screen")).toBe(1);
+    expect(first).not.toBe(0.31);
+    expect(JSON.parse(localStorage.getItem("neko_xmas_spots") ?? "{}")["2026:xmas:tree@dock"]).toBe(0.31);
+    useNekoGifts.getState().place(TREE_ID, null); // '정리' 는 없다 — 아무 일 없다
+    expect(xmasU(TREE_ID, "dock")).toBe(0.31);
+    expect(useNekoGifts.getState().gifts).toEqual([]); // 선물함엔 안 들어간다
+  });
+
+  it("해가 바뀌면 처음 자리부터", () => {
+    moveXmas(TREE_ID, "dock", 0.2);
+    setSeason(seasonOf("2027-12-24"));
+    expect(xmasU(TREE_ID, "dock")).not.toBe(0.2);
+  });
+
+  it("상자 선물은 상자가 있던 자리(옮긴 자리)에 놓인다", async () => {
+    h.think.mockResolvedValue({ pick: "작은 양말", why: "", extra: { say: "메리 크리스마스" } });
+    h.draw.mockResolvedValue({ shape: validateShape(pebble), play: "roll", size: "small" });
+    moveXmas(BOX_ID, "dock", 0.42);
+    expect(await openXmasBox()).toBe(true);
+    expect(useNekoGifts.getState().gifts[0].placed).toMatchObject({ at: "dock", surface: "floor", u: 0.42 });
+  });
+});
+
+describe("생기는 연출(처음 생길 때 네코가 가져와 놓는다)", () => {
+  beforeEach(() => { setSeason(seasonOf("2026-12-24")); });
+
+  it("꺼 둔 곳(기본)에선 처음부터 보이고, 켜면 이 기기에서 만들어졌다고 적히기 전까지 엔진에만 bring 으로 넘어간다(트리 → 상자 차례)", () => {
+    expect(arrivalOn()).toBe(false);
+    expect(xmasDecor([], "dock").map((d) => d.id)).toEqual([TREE_ID, BOX_ID]);
+    expect(xmasBringing([], "dock")).toEqual([]);
+    setArrival(true);
+    expect(xmasDecor([], "dock")).toEqual([]); // 선물 창·빈 방엔 안 보인다
+    const b = xmasBringing([], "dock");
+    expect(b.map((d) => d.id)).toEqual([TREE_ID, BOX_ID]);
+    expect(b.every((d) => d.bring === true)).toBe(true);
+    expect(b[0].shape).toEqual(treeUpTo(0)); // 맨 트리로 놓인 뒤 장식을 단다
+    expect(pendingIds([])).toEqual([TREE_ID, BOX_ID]);
+    markMade(TREE_ID);
+    expect(pendingIds([])).toEqual([BOX_ID]);
+    expect(xmasDecor([], "dock").map((d) => d.id)).toEqual([TREE_ID]);
+    markMade(BOX_ID);
+    expect(pendingIds([])).toEqual([]);
+    expect(xmasBringing([], "dock")).toEqual([]);
+    expect(JSON.parse(localStorage.getItem("neko_xmas_made") ?? "[]")).toEqual(["2026:xmas:tree", "2026:xmas:box"]); // 이 기기에 기억(해마다 한 번)
+    clearMade(); // 개발자 칸 '생기는 연출'
+    expect(pendingIds([])).toEqual([TREE_ID, BOX_ID]);
+  });
+
+  it("그해 상자 선물이 있으면 상자는 안 만든다. 트리는 장식을 하나씩 달아 간다", () => {
+    setArrival(true);
+    expect(pendingIds([{ id: boxGiftId(2026) }])).toEqual([TREE_ID]);
+    markMade(TREE_ID);
+    expect(TREE_STEPS).toBe(TREE_ORNAMENTS.length + 1);
+    const partsAt = (k: number) => { setTreeK(k); return xmasDecor([], "dock").find((d) => d.id === TREE_ID)!.shape.parts.length; };
+    const counts = [0, 1, 3, TREE_ORNAMENTS.length, TREE_STEPS].map(partsAt);
+    for (let i = 1; i < counts.length; i++) expect(counts[i]).toBeGreaterThan(counts[i - 1]);
+    expect(partsAt(Infinity)).toBe(TREE.parts.length); // 다 단 모습
+  });
+
+  it("반짝·살랑은 도형 데이터(mv)다 — 움직임 줄이기·폰은 still() 로 멈춘다", () => {
+    const moving = (s: { parts: object[] }) => s.parts.filter((p) => "mv" in p).length;
+    expect(moving(TREE)).toBeGreaterThan(8); // 매달린 방울(끈+방울)·별·반짝이
+    expect(moving(BOX)).toBeGreaterThan(3);
+    expect(moving(still(TREE))).toBe(0);
+    expect(still(TREE).parts.length).toBe(TREE.parts.length);
+    expect(JSON.stringify(validateShape(TREE))).toContain('"mv":"swing"'); // 도형 검사를 지나도 남는다
+  });
+});
+

@@ -5,12 +5,13 @@ import { setShapeAccent } from "./gift-shape";
 import { BOX, HAT, TREE } from "../xmasShapes";
 
 /**
- * 크리스마스 꾸밈이 엔진에서 하는 일(사용자 결정 2026-12-17): 트리·상자는 선물함에 없는 물건(id "xmas:…")이라 옮기지도 '정리'하지도 않고
- * 눌러 보기만(decorTap — 상자 열기), 트리는 다른 선물처럼 네코가 곁에서 톡 친다. 모자는 머리 칸에 입는다(포인트 색이 바뀌면 다시 굽는다).
+ * 크리스마스 꾸밈이 엔진에서 하는 일(사용자 결정 2026-12-17): 트리·상자는 선물함에 없는 물건(id "xmas:…")이라 '정리'는 없고, 안 끌고 떼면 눌러 보기(decorTap — 상자 열기),
+ * 끌면 바닥 위로만 놓인다(던지지 않는다 — decorMove 의 floor 자리). 트리는 다른 선물처럼 네코가 곁에서 톡 친다. 처음 생길 땐 네코가 물고 들어오거나(bring)
+ * 주머니에서 꺼낸다(bring pocket). 모자는 머리 칸에 입는다(포인트 색이 바뀌면 다시 굽는다 · fx 모자는 툭 얹히고 쏙 들어간다).
  * 그림 자체는 안 본다(jsdom) — 상태와 눌림
  */
 type Engine = NekoController & {
-  step(n: number): void; draw(): void;
+  step(n: number): void; draw(): void; readonly floorY: number; readonly cat: object;
   readonly wear: { head?: { parts: { c: string }[] } };
   debug: { loose(): { decor: { id: string; x: number; bottom: number; moving: boolean }[] } };
 };
@@ -47,12 +48,12 @@ const items = [
   { id: "g", shape: pebble, play: "bat", size: "medium", surface: "floor", u: 0.3, at: "dock" },
 ];
 let cv: HTMLCanvasElement;
-function engine() {
+function engine(withItems = true) {
   cv = document.createElement("canvas");
   cv.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, right: 640, bottom: 320, width: 640, height: 320, toJSON() {} }); // jsdom 엔 배치가 없다
   const n = createNeko(cv, { wander: false }) as Engine;
   n.pause(); n.step(120);
-  n.setDecor(items as never);
+  if (withItems) n.setDecor(items as never);
   n.step(2); n.draw();
   return n;
 }
@@ -60,25 +61,36 @@ const at = (n: Engine, id: string) => { const d = n.debug.loose().decor.find((o)
 const point = (type: string, [x, y]: readonly [number, number]) => cv.dispatchEvent(Object.assign(new MouseEvent(type, { clientX: x, clientY: y, bubbles: true, cancelable: true }), { pointerId: 1, pointerType: "mouse" }));
 
 describe("크리스마스 트리·상자(선물함에 없는 물건)", () => {
-  it("눌러 보기만 한다: 누르는 순간 decorTap, 끌어도 안 움직이고 decorMove 도 없다. 보통 선물은 그대로 끌린다", () => {
+  it("안 끌고 떼면 눌러 보기(decorTap)만 한다. 끌면 바닥 위 자리로만 놓이고(decorMove floor) 던져도 날아가지 않는다. 보통 선물은 decorTap 이 없다", () => {
     const n = engine(), tap = vi.fn(), move = vi.fn();
     n.on("decorTap", tap); n.on("decorMove", move);
     for (const id of ["xmas:box", "xmas:tree"]) {
-      const p = at(n, id), before = n.debug.loose().decor.find((o) => o.id === id)!.x;
-      point("pointerdown", p);
+      const p = at(n, id);
+      point("pointerdown", p); t += 60; point("pointerup", p);
       expect(tap).toHaveBeenLastCalledWith({ id });
-      point("pointermove", [p[0] - 120, p[1] - 30]); point("pointerup", [p[0] - 120, p[1] - 30]);
-      n.step(2); n.draw();
-      expect(n.debug.loose().decor.find((o) => o.id === id)!.x).toBe(before);
     }
     expect(tap).toHaveBeenCalledTimes(2);
-    expect(move).not.toHaveBeenCalled();
-    const g = at(n, "g");
-    point("pointerdown", g); t += 50; point("pointermove", [g[0] + 60, g[1]]); t += 300; point("pointerup", [g[0] + 60, g[1]]); // 멈춰 있다 놓는다(던지지 않는다)
-    n.step(2);
-    expect(tap).toHaveBeenCalledTimes(2); // 보통 선물은 decorTap 이 없다
+    // 끌어 놓기: 멈춰 있다 놓는다
+    const p = at(n, "xmas:tree"), before = n.debug.loose().decor.find((o) => o.id === "xmas:tree")!.x;
+    point("pointerdown", p); t += 50; point("pointermove", [p[0] - 120, p[1] - 90]); t += 300; point("pointerup", [p[0] - 120, p[1] - 90]);
+    n.step(2); n.draw();
+    expect(tap).toHaveBeenCalledTimes(2); // 끌었으니 눌러 보기가 아니다
     expect(move).toHaveBeenCalledTimes(1);
-    expect(move.mock.calls[0][0]).toMatchObject({ id: "g" });
+    expect(move.mock.calls[0][0]).toMatchObject({ id: "xmas:tree", surface: "floor" }); // 높이 들어도 바닥 위로
+    expect(n.debug.loose().decor.find((o) => o.id === "xmas:tree")!.x).toBeLessThan(before - 60);
+    // 세게 던져도 날아가지 않고 그 자리에 놓인다
+    const q = at(n, "xmas:box");
+    point("pointerdown", q); t += 10; point("pointermove", [q[0] - 160, q[1] - 20]); t += 10; point("pointerup", [q[0] - 160, q[1] - 20]);
+    n.step(2);
+    expect(move).toHaveBeenCalledTimes(2);
+    expect(move.mock.calls[1][0]).toMatchObject({ id: "xmas:box", surface: "floor" });
+    expect(n.debug.loose().decor.find((o) => o.id === "xmas:box")!.moving).toBe(false);
+    // 보통 선물은 그대로 끌린다
+    const g = at(n, "g");
+    point("pointerdown", g); t += 50; point("pointermove", [g[0] + 60, g[1]]); t += 300; point("pointerup", [g[0] + 60, g[1]]);
+    n.step(2);
+    expect(tap).toHaveBeenCalledTimes(2);
+    expect(move.mock.calls[2][0]).toMatchObject({ id: "g" });
   });
 
   it("우클릭·꾹 누르기 '정리' 메뉴는 이 물건엔 안 뜬다(선물함에 없다). 보통 선물엔 뜬다", () => {
@@ -105,6 +117,54 @@ describe("크리스마스 트리·상자(선물함에 없는 물건)", () => {
   });
 });
 
+describe("처음 생길 때(bring)", () => {
+  /** 아직 안 놓인 물건 하나만 넣는다 */
+  const fresh = (id: string, shape: object, u: number) => { const n = engine(false); n.setDecor([{ id, shape, play: "bat", size: "medium", surface: "floor", u, at: "dock", bring: true }] as never); n.step(2); n.draw(); return n; };
+  const hitAt = (n: Engine, u: number) => n.hitDecor(16 + u * (640 - 32), n.floorY - 30);
+
+  it("트리: 안 놓인 동안은 안 보이고 눌리지도 않는다. 네코가 물고 들어와 제 자리에 내려놓으면(decorPlayed) 놓인다", () => {
+    const n = fresh("xmas:tree", TREE, 0.8), played = vi.fn(), move = vi.fn();
+    n.on("decorPlayed", played); n.on("decorMove", move);
+    expect(hitAt(n, 0.8)).toBeNull();
+    n.aim({ gift: "xmas:tree", play: "carry", bring: true });
+    n.act("giftplay");
+    let carried = false;
+    for (let i = 0; i < 6000 && !played.mock.calls.length; i++) { n.step(1); if (n.carrying) carried = true; if (i % 8 === 0) n.draw(); }
+    expect(carried).toBe(true); // 입에 물고 왔다
+    expect(played).toHaveBeenCalledWith(expect.objectContaining({ id: "xmas:tree" }));
+    expect(move).toHaveBeenCalledWith(expect.objectContaining({ id: "xmas:tree", surface: "floor" })); // 내려놓은 자리가 알려진다
+    n.step(60); n.draw();
+    expect(n.debug.loose().decor.find((o) => o.id === "xmas:tree")).toBeTruthy();
+    expect(n.carrying).toBe(false);
+  });
+
+  it("상자: 주머니에서 꺼낸다 — 물지 않고 곁에 서서 꺼내면 물건이 놓이고 decorPlayed", () => {
+    const n = fresh("xmas:box", BOX, 0.5), played = vi.fn();
+    n.on("decorPlayed", played);
+    n.aim({ gift: "xmas:box", play: "carry", bring: "pocket" });
+    n.act("giftplay");
+    let carried = false, pulled = false;
+    for (let i = 0; i < 6000 && !played.mock.calls.length; i++) {
+      n.step(1); if (n.carrying) carried = true;
+      if ((n.cat as unknown as { act?: { stage?: string } }).act?.stage === "pull") pulled = true;
+      if (i % 8 === 0) n.draw();
+    }
+    expect(pulled).toBe(true); // 주머니에 고개를 넣는 때가 있었다
+    expect(carried).toBe(false);
+    expect(played).toHaveBeenCalledWith(expect.objectContaining({ id: "xmas:box" }));
+    n.step(40); n.draw();
+    expect(hitAt(n, 0.5)).toBe("xmas:box");
+  });
+
+  it("호스트가 bring 를 빼고 다시 넣으면(연출 없이 그냥 보이게) 바로 보인다", () => {
+    const n = fresh("xmas:tree", TREE, 0.8);
+    expect(hitAt(n, 0.8)).toBeNull();
+    n.setDecor([{ id: "xmas:tree", shape: TREE, play: "bat", size: "medium", surface: "floor", u: 0.8, at: "dock" }] as never);
+    n.step(2); n.draw();
+    expect(hitAt(n, 0.8)).toBe("xmas:tree");
+  });
+});
+
 describe("산타 모자(머리 칸)", () => {
   it("포인트 색 도형이 머리 칸 검사를 지나 입혀진다. 포인트 색이 바뀌어도 그려진다", () => {
     const n = engine();
@@ -115,6 +175,19 @@ describe("산타 모자(머리 칸)", () => {
     n.setTheme({ dark: false, accent: "#4f8ff7" });
     n.step(2); n.draw();
     n.setWear({});
+    expect(n.wear.head).toBeUndefined();
+  });
+
+  it("fx 모자: 켜고 처음 맞출 땐 이미 쓴 채, 그 뒤 새로 쓰면 툭 얹히고(고양이도 움찔) 벗으면 쏙 — 그리는 동안 오류가 없다", () => {
+    const n = engine();
+    n.setWear({ head: { shape: HAT, fx: true } }); // 켜고 처음: 연출 없이
+    n.step(30); n.draw();
+    n.setWear({}); n.step(30);
+    n.setWear({ head: { shape: HAT, fx: true } }); // 새로 쓴다
+    for (let i = 0; i < 60; i++) { n.step(1); n.draw(); }
+    expect(n.wear.head).toBeTruthy();
+    n.setWear({}); // 벗는다
+    for (let i = 0; i < 60; i++) { n.step(1); n.draw(); }
     expect(n.wear.head).toBeUndefined();
   });
 });

@@ -9,7 +9,7 @@ import { cleanShownText } from "../lib/replyTags";
 import { useNekoStore, type NekoPlacement } from "./nekoStore";
 import { giftFeedback } from "./confidence";
 import { GARMENT_SLOTS, WEAR_CUT_SLOTS, isWearCut, type WearCut } from "./wearSlots";
-import { xmasDecor } from "./xmasDay";
+import { isXmasId, moveXmas, xmasDecor } from "./xmasDay";
 
 /**
  * 선물함: 네코가 산책에서 주워 온 물건(설계 docs/neko-gifts.md §3·§4).
@@ -384,6 +384,8 @@ export const useNekoGifts = create<GiftStore>((set, get) => ({
     if (dropped.length) quiet(giftsApi.remove(dropped));
   },
   place(id, spot, at, screen, hang = false) {
+    // 크리스마스 트리·상자는 선물함에 없다: 끌어 옮긴 자리를 따로 기억한다(바닥 위 가로 자리만, '정리'(null)는 없다)
+    if (isXmasId(id)) { if (spot && spot !== "auto") moveXmas(id, at ?? useNekoStore.getState().stage.placement, spot.u); return; }
     const gift = get().gifts.find((g) => g.id === id);
     if (!gift || gift.program || gift.wear) return;
     let placed: GiftPlacement | null = null;
