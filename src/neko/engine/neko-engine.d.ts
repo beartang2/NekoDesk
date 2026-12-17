@@ -157,7 +157,7 @@ export interface NekoEvents {
    */
   decorHeld: string[];
   /** 화면 모드(world)만: 눈사람을 다 쌓았다(u = 모니터 폭에서의 자리, levels = 단). 메인 창이 남겨 선물 창이 그린다 */
-  snowman: { u: number; levels: number };
+  snowman: { u: number; levels: number; rot: number[]; accent: string };
   /** 가구(docs/neko-furniture.md): 엔진이 지금 그리는(움직이는) 가구 id — 정지 그림 층은 빼고 그린다. 바뀔 때만 */
   furnitureHeld: string[];
   /** 가구를 꾹 누름·우클릭: (x, y) = 그 가구 오른쪽 위(무대 px). 호스트가 '치우기' 버튼을 띄운다 */
@@ -410,6 +410,8 @@ export interface NekoController {
   setRoomWindow(place: string | null, open: boolean): void;
   /** 지금 날씨(날씨 놀이 — weather-play.js). 모르면 null: 날씨 놀이는 안 하고, 하던 것도 날씨가 안 맞으면 접는다 */
   setWeather(w: NekoWeather | null): void;
+  /** 마당 눈사람이 이 모니터에 서 있다(u = 모니터 폭에서의 자리). 없으면 null. 한가할 때 가끔 눈동자만 그쪽으로 흘끗 본다 */
+  setSnowman(u: number | null): void;
   /** 방·거실 벽 창이 번쩍였다(천둥 — 천둥에 숨기 중이면 쏙 숨는다) */
   lightning(): void;
   /** 음악이 나오는 곳: 이어폰이면 헤드폰을 끼고 듣고, 스피커면 헤드폰 없이 몸을 흔들며 음표가 퐁퐁(듣는 중이면 그 자리에서 바뀐다). 기본 이어폰 */

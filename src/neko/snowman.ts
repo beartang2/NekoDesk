@@ -14,6 +14,10 @@ export interface YardSnowman {
   u: number;
   /** 두 단·세 단 */
   levels: number;
+  /** 쌓을 때 눈덩이마다 구른 각도(무늬)와 그때 엔진이 쓴 꾸밈 색·앱 포인트 색 — 선물 창이 엔진과 똑같이 이어 그린다(넘겨받을 때 안 튀게) */
+  rot?: number[];
+  acc?: string;
+  base?: string;
   /** 남은 눈 1→0 */
   m: number;
   /** 마지막으로 녹인 때(ms)와 그때 안 기온(°C, 모르면 null) */
@@ -44,10 +48,16 @@ export function onSnowman(f: () => void): () => void {
 const tempNow = () => weatherNowSnapshot()?.temp ?? null;
 
 let seq = 0;
-/** 다 쌓았다. 서 있는 게 있으면 안 바꾼다(한 번에 하나) */
-export function buildSnowman(screen: string | null | undefined, { u, levels }: { u: number; levels: number }, now = Date.now()): void {
+/** 개발자 칸 '만들기'가 켠다: 눈 안 오는 날에도 쌓는 동안 날씨가 맞게(다 쌓거나 3분 지나면 꺼진다) */
+let forceBuild = false;
+/** 다 쌓았다(엔진 "snowman"). 서 있는 게 있으면 안 바꾼다(한 번에 하나) */
+export function buildSnowman(screen: string | null | undefined, { u, levels, rot, accent, base }: { u: number; levels: number; rot?: number[]; accent?: string; base?: string }, now = Date.now()): void {
+  forceBuild = false;
   if (cur || !screen || !Number.isFinite(u)) return;
-  set({ id: `s${now}.${seq++}`, screen, u: Math.min(1, Math.max(0, u)), levels: levels >= 3 ? 3 : 2, m: 1, at: now, temp: tempNow() });
+  set({
+    id: `s${now}.${seq++}`, screen, u: Math.min(1, Math.max(0, u)), levels: levels >= 3 ? 3 : 2, m: 1, at: now, temp: tempNow(),
+    ...(Array.isArray(rot) ? { rot: rot.filter((r) => Number.isFinite(r)).slice(0, 3) } : {}), ...(accent ? { acc: accent } : {}), ...(base ? { base } : {}),
+  });
 }
 /** 눌러서 부쉈다 */
 export function breakSnowman(id: string): void {
@@ -71,19 +81,23 @@ export function meltSnowman(now = Date.now(), temp = tempNow()): void {
 /** 지금 네코가 있는 모니터(remoteNeko 가 알린다) — 개발자 칸 '만들기'가 거기 세운다 */
 let catScreen = "";
 export const noteCatScreen = (id: string): void => { catScreen = id; };
-/** 개발자 칸: 바로 세 단짜리를 세운다(있던 건 부서진다) */
-export function devMakeSnowman(): void {
+/**
+ * 개발자 칸 '만들기': 서 있는 눈사람은 치우고(부서진다), 이번엔 네코가 눈덩이를 굴려 쌓게 날씨를 맞춘다 — 부른 쪽이 마당 엔진에
+ * 날씨(yardWeather)를 다시 넘기고 놀이를 시킨다. 다 쌓으면 마당에 남는다(엔진 "snowman")
+ */
+export function devBuildSnowman(): void {
   set(null);
-  buildSnowman(catScreen, { u: 0.7, levels: 3 });
+  forceBuild = true;
+  setTimeout(() => { forceBuild = false; }, 180_000);
 }
-/** 개발자 칸: 4분의 1 녹인다 */
+/** 개발자 칸: 4분의 1 녹인다(물방울이 보이게 기온은 영상으로) */
 export function devMeltSnowman(): void {
-  if (cur) set(cur.m > 0.25 + GONE ? { ...cur, m: cur.m - 0.25, at: Date.now() } : null);
+  if (cur) set(cur.m > 0.25 + GONE ? { ...cur, m: cur.m - 0.25, at: Date.now(), temp: Math.max(cur.temp ?? 0, 3) } : null);
 }
 
 /** 마당에서 고를 때의 날씨: 12/20~25 는 눈이 안 와도 눈사람을 만들 수 있고, 서 있는 동안엔 새로 안 만든다 */
 export function yardWeather(w: NekoWeather | null, now = new Date()): NekoWeather | null {
-  const xmas = now.getMonth() === 11 && now.getDate() >= 20 && now.getDate() <= 25;
+  const xmas = forceBuild || (now.getMonth() === 11 && now.getDate() >= 20 && now.getDate() <= 25);
   const out: NekoWeather | null = xmas ? { ...(w ?? { kind: "clear", leaves: false }), xmas: true } : w;
   return out && cur ? { ...out, standing: ["snowman"] } : out;
 }

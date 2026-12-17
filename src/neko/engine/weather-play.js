@@ -105,12 +105,16 @@ export function drawSnowball(g, x, y, r, rot = 0) {
  * 눈사람 꾸밈(k 0→1 = 뿅 나오는 정도): 맨 위 눈덩이에 눈 둘, 그 아래 이음매에 목도리(늘어진 끝 하나), 가운데 눈덩이에 단추.
  * balls = 아래부터 [{ x, y, r }], col = { eye, scarf, scarfLo, button } — 엔진이 포인트 색(ptc)으로 준다
  */
-export function drawSnowmanDeco(g, balls, k, col) {
+export function drawSnowmanDeco(g, balls, k, col, wind = 0) {
   if (k <= 0.01 || balls.length < 2) return;
   const top = balls[balls.length - 1], mid = balls[balls.length - 2];
   // 목도리: 위 눈덩이 아래 끝에 두른 띠와 한쪽으로 늘어진 끝
   const sy = top.y + top.r * 0.78, sw = top.r * 1.02 * k, sh = top.r * 0.26 * k;
-  g.fillStyle = col.scarfLo; g.beginPath(); g.ellipse(top.x + top.r * 0.45, sy + sh * 1.8, sh * 0.9, sh * 2.2, -0.25, 0, TAU); g.fill();
+  // wind(−1~1): 늘어진 끝이 매인 곳(위 끝)을 축으로 살랑 — 0 이면 그대로(엔진이 쌓는 동안 그림과 같다)
+  const tx = top.x + top.r * 0.45, ty = sy + sh * 1.8, ry = sh * 2.2;
+  if (wind) { const ex = tx + Math.sin(-0.25) * ry, ey = ty - Math.cos(-0.25) * ry; g.save(); g.translate(ex, ey); g.rotate(0.3 * wind); g.translate(-ex, -ey); }
+  g.fillStyle = col.scarfLo; g.beginPath(); g.ellipse(tx, ty, sh * 0.9, ry, -0.25, 0, TAU); g.fill();
+  if (wind) g.restore();
   g.fillStyle = col.scarf; g.beginPath(); g.ellipse(top.x, sy, sw, sh, 0, 0, TAU); g.fill();
   // 눈
   g.fillStyle = col.eye;

@@ -171,11 +171,11 @@ describe("눈사람", { timeout: 60_000 }, () => {
 describe("눈사람은 마당에서 남는다(사용자 2026-12-17)", { timeout: 60_000 }, () => {
   /** 다 쌓고 끝날 때까지 돌리며 알린 것(snowman)과 쌓은 모습을 모은다 */
   function build(where: "world" | "room", w: NekoWeather) {
-    const n = engine(where), got: { u: number; levels: number }[] = [], at: { spot: number; r: number[] }[] = [];
-    n.on("snowman" as never, ((e: { u: number; levels: number }) => {
+    const n = engine(where), got: { u: number; levels: number; rot: number[]; accent: string }[] = [], at: { spot: number; r: number[]; rot: number[] }[] = [];
+    n.on("snowman" as never, ((e: { u: number; levels: number; rot: number[]; accent: string }) => {
       got.push(e);
-      const A = n.cat.act as unknown as { spot: number; balls: { r: number }[] };
-      at.push({ spot: A.spot, r: A.balls.map((b) => b.r) });
+      const A = n.cat.act as unknown as { spot: number; balls: { r: number; rot: number }[] };
+      at.push({ spot: A.spot, r: A.balls.map((b) => b.r), rot: A.balls.map((b) => b.rot) });
     }) as never);
     n.setWeather(w); n.act("snowman");
     const done = until(n, () => n.activity === null && n.cat.act === null, 120 * 60);
@@ -191,6 +191,10 @@ describe("눈사람은 마당에서 남는다(사용자 2026-12-17)", { timeout:
     expect(got[0].u).toBeGreaterThan(0);
     expect(got[0].u).toBeLessThan(1);
     expect(at[0].r).toEqual([24, 18, 13].slice(0, got[0].levels).map((r) => r * n.S)); // 선물 창이 그릴 크기와 같다
+    expect(got[0].rot).toEqual(at[0].rot); // 눈덩이마다 굴러 온 무늬도 같다 — 넘겨받을 때 반점이 안 튄다
+    expect(got[0].rot).toHaveLength(got[0].levels);
+    expect(got[0].rot.some((r) => r !== 0)).toBe(true); // 굴려 왔으니 0 이 아니다
+    expect(got[0].accent).toMatch(/^#[0-9a-f]{6}$/i); // 꾸밈 색(엔진이 쓴 것)
     expect(n.leftovers).toBe(0); // 끝났는데 쏙 들어가는 소품이 없다
   });
 
@@ -224,6 +228,21 @@ describe("눈사람은 마당에서 남는다(사용자 2026-12-17)", { timeout:
     expect(n.activity).toBeNull();
     expect(n.leftovers).toBe(0);
     expect(got).toHaveLength(1);
+  });
+});
+
+describe("마당 눈사람 흘끗(사용자 2026-12-17)", { timeout: 60_000 }, () => {
+  /** 한가한 고양이의 눈동자가 가장 멀리 간 정도 — 두리번(무작위 ±2.6)보다 멀리 가면 눈사람 쪽을 본 것이다 */
+  function reach(u: number | null) {
+    const n = engine("world"), pupil = (n.cat as unknown as { pupil: { x: number; y: number } }).pupil;
+    if (u != null) n.setSnowman(u);
+    let far = 0;
+    for (let i = 0; i < 6000; i++) { n.step(1); far = Math.max(far, Math.hypot(pupil.x, pupil.y)); }
+    return far;
+  }
+  it("눈사람이 이 모니터에 서 있으면 한가할 때 가끔 눈동자가 그쪽으로 가고, 없으면 두리번만 한다", () => {
+    expect(reach(null)).toBeLessThan(3.2);
+    expect(reach(0.05)).toBeGreaterThan(3.3);
   });
 });
 

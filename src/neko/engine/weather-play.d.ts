@@ -14,3 +14,4 @@ export const WEATHER_PLAYS: Record<WeatherPlay, ("rain" | "snow" | "storm" | "le
 export function weatherFits(key: string, w: NekoWeather | null | undefined): boolean;
 export function weatherPlays(w: NekoWeather | null | undefined): WeatherPlay[];
 export const LEAF_COLORS: string[];
+export function drawSnowmanDeco(g: CanvasRenderingContext2D, balls: { x: number; y: number; r: number }[], k: number, col: { eye: string; scarf: string; scarfLo: string; button: string }, wind?: number): void;

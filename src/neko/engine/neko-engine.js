@@ -1174,6 +1174,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     c.pupilSize.step(ps * feel.pupil, 200, 20, dt);
 
     let tx = 0, ty = 0;
+    if (snowU != null && !c.act) { if (glanceLeft > 0) glanceLeft -= dt; else if ((glanceIn -= dt) < 0) { glanceIn = rand(25, 60); glanceLeft = 1.8; } }
     const tgt = lookTarget();
     if (tgt) { // 커서(또는 활동 중 보는 것: 붓 끝, 나비)를 바라봄
       const e = H2W(FO, 1);
@@ -2659,11 +2660,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const sp = (s.pose && s.pose(A, ramp)) || null, ov = (s.overlay && s.overlay(A, ramp)) || null;
     return mergePose(onKey(), A.key, mainP, sp, ov, declFor);
   }
+  // 마당 눈사람(사용자 2026-12-17): 호스트가 눈사람 자리(모니터 폭에서, 없으면 null)를 알리면 한가할 때 가끔 눈동자만 그쪽으로 흘끗
+  let snowU = null, glanceIn = 30, glanceLeft = 0;
+  function setSnowman(u) { snowU = Number.isFinite(u) ? clamp(u, 0, 1) : null; if (snowU == null) glanceLeft = 0; }
   function lookTarget() {
     const c = cat, A = c.act;
     if (c.actP && c.actP.look) return c.actP.look;
     if (A) { const s = actOf(A.key); if (s.look) { const p = s.look(A); if (p) return p; } }
     if (mouseActive()) return [mouse.x, mouse.y];
+    if (glanceLeft > 0 && snowU != null) return [snowU * W, BASE_Y - 45 * S];
     return null;
   }
   /** 소품·효과 시간 흐름(활동과 상관없이 매 스텝) */
@@ -5945,7 +5950,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     } else if (A.stage === "deco" && A.st > 1.2) {
       A.stage = "look"; A.st = 0; setMode("idle");
       // 마당은 남는다(사용자 2026-12-17): 선물 창이 같은 자리에 이어 그리게 알리고, 끝날 때 쏙 들어가지 않는다(kept)
-      if (WORLD) { A.kept = true; emit("snowman", { u: A.spot / W, levels: A.levels }); }
+      if (WORLD) { A.kept = true; emit("snowman", { u: A.spot / W, levels: A.levels, rot: A.balls.map((b) => b.rot), accent: theme.accent }); } // 눈덩이 무늬·꾸밈 색까지 같게 — 넘겨받을 때 안 튀게
     }
     else if (A.stage === "look" && A.st > 3.4) endAct();
   }
@@ -9592,7 +9597,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     snap,
     /** 타이핑 쉼(다른 앱에서 타이핑을 잠깐 멈춤). 타이핑일 때만 듣고, 활동이 바뀌면 저절로 꺼진다 */
     setRoomWindow,
-    setWeather, lightning,
+    setWeather, lightning, setSnowman,
     setMusicOut,
     setRest(on) { if (cat.act && cat.act.key === "typing") cat.act.rest = !!on; },
     hit: hitCat,

@@ -7,7 +7,7 @@ import { soloBlock } from "./director/needs";
 const w = vi.hoisted(() => ({ temp: null as number | null }));
 vi.mock("./weatherNow", () => ({ weatherNowSnapshot: () => (w.temp == null ? null : { temp: w.temp }) }));
 
-import { breakSnowman, buildSnowman, devMakeSnowman, devMeltSnowman, meltHours, meltSnowman, noteCatScreen, playWeather, yardSnowman, yardWeather } from "./snowman";
+import { breakSnowman, buildSnowman, devBuildSnowman, devMeltSnowman, meltHours, meltSnowman, noteCatScreen, playWeather, yardSnowman, yardWeather } from "./snowman";
 import { useNekoStore } from "./nekoStore";
 
 const H = 3_600_000, T0 = Date.UTC(2026, 11, 17, 12);
@@ -94,15 +94,28 @@ describe("남기기", () => {
     expect(yardSnowman()).not.toBeNull();
   });
 
-  it("개발자 칸: 만들기는 네코 있는 모니터에 세우고(있던 건 갈아 낀다), 녹이기는 4분의 1씩 — 네 번이면 다 녹는다", () => {
+  it("개발자 칸: 만들기는 서 있던 눈사람을 치우고(바로 세우지 않는다) 눈 안 오는 날에도 쌓는 동안 날씨가 맞게 한다 — 다 쌓으면 도로 꺼진다", () => {
     noteCatScreen("B");
-    devMakeSnowman();
-    expect(yardSnowman()).toMatchObject({ screen: "B", levels: 3, m: 1 });
-    const first = yardSnowman()!.id;
-    devMakeSnowman();
-    expect(yardSnowman()!.id).not.toBe(first);
+    buildSnowman("A", { u: 0.3, levels: 2 }, T0);
+    const NO: NekoWeather = { kind: "clear", leaves: false };
+    const day = new Date(2026, 0, 5);
+    expect(weatherFits("snowman", yardWeather(NO, day))).toBe(false);
+    devBuildSnowman();
+    expect(yardSnowman()).toBeNull(); // 연출 없이 세우지 않는다 — 네코가 굴려 쌓는다(NekoDevPlay 가 놀이를 시킨다)
+    expect(weatherFits("snowman", yardWeather(NO, day))).toBe(true);
+    expect(weatherFits("snowman", yardWeather(null, day))).toBe(true);
+    buildSnowman("B", { u: 0.6, levels: 3, rot: [1, 2, 3], accent: "#aabbcc", base: "#112233" }, T0 + 9);
+    expect(yardSnowman()).toMatchObject({ screen: "B", levels: 3, m: 1, rot: [1, 2, 3], acc: "#aabbcc", base: "#112233" }); // 쌓은 모습 그대로
+    expect(weatherFits("snowman", yardWeather(NO, day))).toBe(false); // 다 쌓았으니 도로 평소 날씨
+  });
+
+  it("개발자 칸: 녹이기는 4분의 1씩 — 네 번이면 다 녹고, 물방울이 보이게 영상 기온으로 둔다", () => {
+    w.temp = -3;
+    buildSnowman("A", { u: 0.5, levels: 3 }, T0);
+    expect(yardSnowman()!.temp).toBe(-3);
     devMeltSnowman();
     expect(yardSnowman()!.m).toBeCloseTo(0.75);
+    expect(yardSnowman()!.temp).toBe(3);
     devMeltSnowman(); devMeltSnowman();
     expect(yardSnowman()!.m).toBeCloseTo(0.25);
     devMeltSnowman();

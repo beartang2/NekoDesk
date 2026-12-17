@@ -156,12 +156,26 @@ function pushDecor(heldOnly = false): void {
 function pushSnow(): void {
   if (!screens) return;
   noteCatScreen(screens.cat ?? screens.main);
-  const v = yardSnowman(), scale = useNekoStore.getState().stage.screenScale, accent = accentHex();
+  const v = yardSnowman(), scale = useNekoStore.getState().stage.screenScale, raw = accentHex();
+  // 포인트 색이 그대로면 엔진이 쌓을 때 쓴 색(바탕에 맞춘 것)으로 — 넘겨받을 때 안 튀게. 바꿨으면 새 색으로
+  const accent = v?.acc && v.base === raw ? v.acc : raw;
   for (const s of screens.screens) {
     const view: SnowView | null = v?.screen === s.id
-      ? { id: v.id, u: v.u, levels: v.levels, m: v.m, W: s.layout.w, H: s.layout.h, floorY: s.layout.ground, scale, accent, dark } : null;
+      ? { id: v.id, u: v.u, levels: v.levels, m: v.m, rot: v.rot, melting: (v.temp ?? 0) > 0, hold: snowHold, W: s.layout.w, H: s.layout.h, floorY: s.layout.ground, scale, accent, dark } : null;
     void emitTo(s.decor, "neko-snowman", view).catch(() => {});
   }
+  // 네코가 이 모니터에 있으면 가끔 눈사람 쪽을 흘끗(엔진이 한가할 때 눈동자만). 바뀔 때만·새 엔진엔 다시
+  const u = v && v.screen === (screens.cat ?? screens.main) ? v.u : null;
+  if (remote && (snowTold?.r !== remote || snowTold.u !== u)) { snowTold = { r: remote, u }; remote.setSnowman(u); }
+}
+let snowTold: { r: NekoController; u: number | null } | null = null;
+/** 방금 쌓은 눈사람을 고양이 창(엔진)이 아직 그리는 동안 — 선물 창은 살랑·반짝을 시작하지 않는다. 엔진이 활동을 끝내면(또는 25초 뒤) 걷는다 */
+let snowHold = false, snowHoldT: ReturnType<typeof setTimeout> | undefined;
+function releaseSnow(): void {
+  if (!snowHold) return;
+  snowHold = false;
+  clearTimeout(snowHoldT);
+  pushSnow();
 }
 
 /** 마당 엔진에 입은 것을(docs/neko-wear.md §5). 같은 값이면 다시 안 보낸다 — 새로 선 엔진(fresh)은 아무것도 안 입었으니 보낸다 */
@@ -237,7 +251,14 @@ export function link(): void {
   void invoke<Screens | null>("neko_screen_screens").then((s) => { if (s && !screens) { screens = s; pushDecor(); } }).catch(() => {});
   void listen("neko-decor-ready", () => pushDecor()).catch(() => {});
   // 마당에 남는 눈사람: 다 쌓으면 남기고, 누르면 치우고, 기온 따라 녹인다(1분마다·날씨를 새로 받으면)
-  addListener("snowman", (p) => buildSnowman(screens?.cat ?? screens?.main, p as { u: number; levels: number }));
+  addListener("snowman", (p) => {
+    const before = yardSnowman();
+    snowHold = true; // 이 눈사람이 처음 선물 창에 갈 때부터 hold
+    buildSnowman(screens?.cat ?? screens?.main, { ...(p as { u: number; levels: number; rot?: number[]; accent?: string }), base: accentHex() });
+    if (yardSnowman() === before) snowHold = false;
+    else { clearTimeout(snowHoldT); snowHoldT = setTimeout(releaseSnow, 25_000); }
+  });
+  addListener("activity", (k) => { if (k !== "snowman") releaseSnow(); });
   void listen<{ id: string }>("neko-snowman-broke", (e) => breakSnowman(e.payload.id)).catch(() => {});
   onSnowman(pushSnow);
   setInterval(() => meltSnowman(), 60_000);

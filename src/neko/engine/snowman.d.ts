@@ -1,18 +1,33 @@
 // snowman.js 의 타입
 export const SNOW_R: number[];
 export function stackYs(radii: number[], floorY: number): number[];
-export interface Ball { x: number; y: number; r: number }
+export const meltK: (m: number) => number;
+export interface Ball { x: number; y: number; r: number; rot: number }
 export interface SnowGeom { W: number; floorY: number; S: number }
-export function snowBalls(v: { u: number; levels: number; m: number }, g: SnowGeom): Ball[];
+export function snowBalls(v: { u: number; levels: number; m: number; rot?: number[] }, g: SnowGeom, m?: number, s?: number): Ball[];
 /** 선물 창에 넘기는 남은 눈사람(메인 창 remoteNeko) */
 export interface SnowView {
   id: string; u: number; levels: number; m: number;
+  /** 눈덩이마다 구른 각도(무늬) — 엔진이 쌓을 때 그린 것과 같게 */
+  rot?: number[];
+  /** 녹는 중(영상 기온) — 물방울이 똑 */
+  melting?: boolean;
+  /** 고양이 창(엔진)이 아직 같은 눈사람을 그리는 동안 — 살랑·반짝·물방울을 시작하지 않는다(가려져 있다 걷힐 때 튀어나오지 않게) */
+  hold?: boolean;
   W: number; H: number; floorY: number; scale: number; accent: string; dark: boolean;
 }
-export function drawYardSnowman(ctx: CanvasRenderingContext2D, balls: Ball[], v: { m: number; accent: string; dark: boolean }, g: SnowGeom): void;
-export function snowLayer(canvas: HTMLCanvasElement, o?: { onChange?: () => void; still?: () => boolean }): {
+export function drawYardSnowman(
+  ctx: CanvasRenderingContext2D, balls: Ball[],
+  v: { m: number; accent: string; dark: boolean; sw?: number; deco?: number; wet?: number; puddleA?: number; ripples?: { x: number; t: number }[]; glint?: { x: number; y: number; s: number } | null },
+  g: { floorY: number; S: number },
+): void;
+export interface SnowLayerOptions { onChange?: () => void; still?: () => boolean; rand?: () => number; manual?: boolean }
+export function snowLayer(canvas: HTMLCanvasElement, o?: SnowLayerOptions): {
   set(next: SnowView | null): void;
   boxes(): [number, number, number, number][];
   hit(x: number, y: number): string | null;
+  /** 시간을 dt 초 흘린다(manual 일 때 시험·캡처가 부른다) */
+  step(dt: number): void;
+  peek(): { sway: number; glint: boolean; drops: number; ripples: number; bits: number; ghost: boolean; away: boolean; m: number };
   destroy(): void;
 };
