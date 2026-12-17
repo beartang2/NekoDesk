@@ -2479,7 +2479,6 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     }
     clipped(head, (g) => { base(g); drawTex(g, tex.head, hm); });
     if (wt && wt.head && ballK() < 0.5) { if (hatFx) drawHat(wt.head, hm); else drawTex(ctx, wt.head, hm); } // 머리 위: 머리·귀보다 앞. 눈·코보다 위쪽이라 얼굴은 안 가린다
-    else if (hatLeave && ballK() < 0.5) drawHatLeave(hm);
   }
 
   /* ================= 활동 엔진 =================
@@ -2831,24 +2830,23 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     newHatFx = newHatFx && !!worn.head;
     // 모자(fx): 새로 쓰면 위에서 툭 얹히고, 벗으면 쏙. 켜고 처음 맞출 땐 이미 쓴 채다 — 연출 없이
     if (newHatFx && !hatFx && !first && !reduced.matches) { hatAt = time; hatLanded = false; }
-    if (!newHatFx && oldHat && !first && !reduced.matches) hatLeave = { tex: oldHat, t: time };
+    if (!newHatFx && oldHat && !first && !reduced.matches) hatFall(oldHat, headMatrix().slice());
     hatFx = newHatFx;
     wornStale = true;
     kick();
   }
   /* ----- 모자 연출(사용자 지시 2026-12-17): 새로 쓰면 머리 위에서 툭 떨어져 얹히고(고양이도 움찔) 방울이 달랑, 걸음 따라 모자가 살짝 달랑이고,
      벗으면 쏙 작아져 사라진다. 모자는 한 장으로 구워 둔 그림이라 머리 맞춤 변환에 그 몫만 더한다. 움직임 줄이기면 없다 ----- */
-  let hatFx = false, hatAt = -1e9, hatLanded = true, hatLeave = null, wearSeen = false;
+  let hatFx = false, hatAt = -1e9, hatLanded = true, wearSeen = false;
   const hatSw = { x: 0, v: 0 };
   const HAT_FALL = 0.32;
   function hatStep(dt) {
-    if (!hatFx && !hatLeave) return;
+    if (!hatFx) return;
     const c = cat, target = reduced.matches ? 0 : clamp(-c.vx / (S * 700), -0.32, 0.32) + c.headTilt.x * 0.4; // 걸을 때 반대쪽으로 달랑
     hatSw.v += (90 * (target - hatSw.x) - 9 * hatSw.v) * dt; hatSw.x += hatSw.v * dt;
     if (!hatLanded && time - hatAt >= HAT_FALL) { // 얹혔다
       hatLanded = true; c.squash.v -= 1.8; c.ears.forEach((e) => (e.v -= 3)); hatSw.v += 2.2 * c.face;
     }
-    if (hatLeave && time - hatLeave.t > 0.32) hatLeave = null;
   }
   /** 변환 P 를 머리 맞춤 변환 m 에 이어 건 변환(둘 다 [a, b, c, d, e, f] — drawTex 가 이 값으로 transform 을 통째로 정한다) */
   const afterM = (P, m) => [P[0] * m[0] + P[2] * m[1], P[1] * m[0] + P[3] * m[1], P[0] * m[2] + P[2] * m[3], P[1] * m[2] + P[3] * m[3], P[0] * m[4] + P[2] * m[5] + P[4], P[1] * m[4] + P[3] * m[5] + P[5]];
@@ -2861,9 +2859,38 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const co = Math.cos(hatSw.x), si = Math.sin(hatSw.x);
     drawTex(ctx, tex, afterM([co, si, -si, co, bx - co * bx + si * by, by + dy - si * bx - co * by], hm));
   }
-  function drawHatLeave(hm) {
-    const u = smooth((time - hatLeave.t) / 0.32), [bx, by] = H2W(0, -21), s = 1 - u;
-    drawTex(ctx, hatLeave.tex, afterM([s, 0, 0, s, bx - s * bx, by - u * 16 * S - s * by], hm));
+  /**
+   * 모자를 벗는다(사용자 지시 2026-12-17: 제자리에서 작아져 사라지지 않게 — 예비 → 본 → 여운): 머리 위에서 뒤로 살짝 젖혀 들썩(예비 0.22초) → 벗겨져 포물선으로
+   * 날아올라 → 중력으로 바닥에 떨어져 통통 튀고(반발 0.38 — 구르던 각이 눕는 각으로 잦아든다) → 눕는다 → 한참 뒤 천천히 옅어진다(여운). 머리를 떠난 뒤엔
+   * 벗을 때의 머리 변환을 그대로 쓴다(머리는 움직여도 모자는 안 따라간다)
+   */
+  function hatFall(tex, hm) {
+    const [bx, by] = H2W(0, -21), dir = -cat.face || 1, h = { x: bx, y: by, vx: 0, vy: 0, a: 0, w: 0, went: false, lie: false, n: 0 };
+    leftovers.push({ kind: "hat", t: 0, life: 4.4, fade: 1,
+      step(dt) {
+        if (!h.went) { // 예비: 모자가 뒤로 젖혀지며 살짝 들린다
+          const u = smooth(this.t / 0.22);
+          h.a = -dir * 0.4 * u; h.y = by - 5 * S * u;
+          if (this.t >= 0.22) { h.went = true; h.vx = dir * 95 * S; h.vy = -330 * S; h.w = dir * 6.5; cat.ears.forEach((e) => (e.v += 3.5)); cat.squash.v -= 1.2; }
+        } else if (!h.lie) { // 본: 포물선 → 바닥에서 통통
+          h.vy += 2000 * S * dt; h.x += h.vx * dt; h.y += h.vy * dt; h.a += h.w * dt;
+          if (h.n > 0) h.a = lerp(h.a, dir * 1.5, 1 - Math.exp(-dt * 9)); // 튕긴 뒤엔 누운 각으로
+          const floor = floorY - 5 * S;
+          if (h.y > floor) {
+            h.y = floor;
+            if (Math.abs(h.vy) > 110 * S) { h.vy *= -0.38; h.vx *= 0.55; h.w *= 0.4; h.n++; } else { h.lie = true; h.vx = h.vy = h.w = 0; this.lieAt = this.t; }
+          }
+        } else this.fade = 1 - smooth((this.t - this.lieAt - 1.6) / 0.9); // 여운: 누운 채 한참 있다 옅어진다
+        if (this.fade <= 0) this.t = Math.max(this.t, this.life);
+      },
+      box() { return [h.x - 40 * S, h.y - 42 * S, h.x + 40 * S, h.y + 30 * S]; },
+      alpha() { return this.fade; },
+      drawFront() {
+        const co = Math.cos(h.a), si = Math.sin(h.a);
+        ctx.save(); ctx.globalAlpha *= this.fade;
+        drawTex(ctx, tex, afterM([co, si, -si, co, h.x - co * bx + si * by, h.y - si * bx - co * by], hm));
+        ctx.restore();
+      } });
   }
   /* 입은 것은 자리마다 한 장씩 미리 그려 둔다(그 부위 로컬 좌표의 그림 — 털 무늬 coatTex 와 같은 꼴). 매 프레임에는 그 그림을
      부위의 변환 그대로 옮겨 찍기만 한다(drawImage 한 번씩) — 도형을 다시 그리지 않고 흐림(shadowBlur)도 다시 계산하지 않는다.
@@ -2948,6 +2975,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   let decorDrag = null;    // { id, pointerId, dx, dy, x, bottom, sx, sy, started?, hang?, hold? } 끄는 중(무대 px). hold = 터치 꾹 누르기 재는 중, started = 누른 자리(sx·sy)에서 HOLD_SLOP 넘게 움직였다(끌기 시작), hang = 걸기 링(DD.hangStep)
   let thrownId = null;     // 마지막으로 던진 물건(쫓아가기 chase 가 쫓는다)
+  /** 새로 나온 물건이 놓일 자리 위(물건 높이의 절반)에서 위로 튀어 올랐다 떨어진다(상자에서 선물이 폴짝) */
+  function hopFrom(d, shape, u) {
+    const g = geomNow(), dm = DD.decorDims(shape, DD.decorK(shape, d.size, d.scale, d.at, g).k, S), x = DD.decorAt({ surface: "floor", u: clamp(u, 0, 1) }, dm.h, g, dm.w)[0];
+    return { x, bottom: BASE_Y - dm.h * 0.5, vx: (Math.random() < 0.5 ? -1 : 1) * 55 * S, vy: -400 * S };
+  }
   function setDecor(items) {
     // 갖고 노는 중인 물건(굴러가는 자리·입에 문 상태)은 다시 넣어도 이어 간다
     const prev = new Map(decor.map((d) => [d.id, d]));
@@ -2960,7 +2992,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const keep = o && o.surface === surface && o.u === u && (surface === "floor" || (surface === "wall" ? o.v === v : o.fid === fid && o.fi === fi && o.fu === fu));
       // 가구 윗면 위에 있다가 바닥으로 내려왔는데 그 면이 없어졌다(탁자를 치움 — 호스트가 바닥으로 적는다): 그 자리에서 떨어진다
       const off = o && o.surface === "furniture" && surface === "floor" && o.box && !o.fall && !HOLD_TOPS.some((t) => t.fid === o.fid && t.i === o.fi);
-      const fall = keep && o.fall ? o.fall : off ? { x: o.box.x + o.box.w / 2, bottom: o.box.y + o.box.h, vx: 0, vy: 0 } : null;
+      const fall = keep && o.fall ? o.fall : off ? { x: o.box.x + o.box.w / 2, bottom: o.box.y + o.box.h, vx: 0, vy: 0 } : !o && d.hop && surface === "floor" ? hopFrom(d, shape, u) : null; // hop: 새로 나온 물건(상자에서 나온 선물)은 위로 튀어 올랐다 떨어진다
       // 각도: 움직이는 중(굴러감·떨어짐·미끄러짐·끄는 중)이면 이어 가고, 아니면 저장된 각도(placed.rot — 다른 기기에서 굴린 것도). 벽은 똑바로
       const live = (keep && (o.px || o.fall || o.slide)) || off || (o && decorDrag && decorDrag.id === o.id);
       return {
@@ -2972,7 +3004,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         run: !!(keep && o.run), runT: o ? o.runT : DD.runRest() * 0.4, // 혼자 달리는 물건: 달리는 중인가·다음 달리기까지 남은 시간(처음은 조금 빨리)
         // 새로 놓인 것만 '뿅'. 화면 모드는 안 한다 — 선물 창이 멈춘 그림으로 그린다(모니터를 건너가도 다 뿅 하지 않게)
         t0: o ? o.t0 : WORLD ? -1e9 : time, box: null, showTo: o ? o.showTo : 0,
-        px: keep ? o.px : off ? [fall.x, fall.bottom] : null, vx: keep ? o.vx : 0, slide: keep ? o.slide : null, rot: live ? o.rot : surface === "wall" ? 0 : DD.normRot(d.rot), wob: o ? o.wob : new Spring(0), hidden: d.bring ? (!o || !o.bringing || o.pending ? true : o.hidden) : o ? o.hidden && !o.pending : false, front: o ? o.front : false, // bring: 놓일 때까지 숨겨 둔다(물고 오는 중에 목록을 다시 받아도 그대로) — 안 놓인 채 그냥 보이게 바뀌면(bring 가 빠지면) 보인다
+        px: keep ? o.px : off || (!o && fall) ? [fall.x, fall.bottom] : null, vx: keep ? o.vx : 0, slide: keep ? o.slide : null, rot: live ? o.rot : surface === "wall" ? 0 : DD.normRot(d.rot), wob: o ? o.wob : new Spring(0), hidden: d.bring ? (!o || !o.bringing || o.pending ? true : o.hidden) : o ? (o.bringing ? carrying.some((q) => q.id === "decor:" + o.id) : o.hidden) : false, front: o ? o.front : false, // bring: 놓일 때까지 숨겨 둔다(물고 오는 중에 목록을 다시 받아도 그대로) — 안 놓인 채 그냥 보이게 바뀌면(bring 가 빠지면) 보인다
         // 마지막으로 놀아 준 때(호스트가 decorPlayed 를 저장해 돌려준다). 없으면 한 번도 안 논 것
         lastPlayed: Number.isFinite(d.lastPlayed) ? d.lastPlayed : o ? o.lastPlayed : null,
       };
@@ -3064,12 +3096,19 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     { t: "poly", pts: [[-5, -17], [-8.5, -23], [-2, -18.5]], round: 1, c: "accent.light" }, { t: "poly", pts: [[5, -17], [8.5, -23], [2, -18.5]], round: 1, c: "accent.light" },
     { t: "line", pts: [[-5, -9], [-2, -6], [3, -7]], w: 0.8, c: "accent.light" },
   ] });
+  /** 주머니: 위에서 툭 떨어져 눌렸다 통통 튀고(앉는다), 물건을 꺼내면 빈 자루가 납작하게 주저앉아 누웠다가 천천히 옅어진다 — 제자리에서 작아져 사라지지 않는다 */
   function drawPouch(g, d) {
-    const out = d.pouchOut != null ? time - d.pouchOut : -1;
-    if (out > 0.35) { d.pouchAt = null; return; }
-    const sc = out >= 0 ? popOut(out) : popIn(time - d.pouchAt), L = decorLayout(d), dm = decorDims(POUCH, 0.55);
+    const age = time - d.pouchAt, out = d.pouchOut != null ? time - d.pouchOut : -1;
+    if (out > 1.1) { d.pouchAt = null; return; }
+    let dy = 0, sx = 1, sy = 1, al = 1;
+    if (age < 0.28) dy = -(1 - (age / 0.28) ** 2) * 70 * S; // 위에서 떨어진다
+    else if (age < 0.6) { const u = (age - 0.28) / 0.32; dy = -Math.abs(Math.sin(u * Math.PI * 1.6)) * 7 * S * (1 - u); sy = 1 - 0.2 * Math.sin(Math.min(1, u * 3) * Math.PI) * (1 - u); sx = 2 - sy; } // 눌렸다 통통
+    if (out >= 0) { const u = smooth(out / 0.45); sy *= lerp(1, 0.32, u); sx *= lerp(1, 1.3, u); al = 1 - smooth((out - 0.6) / 0.5); } // 빈 자루가 납작해진다
+    const L = decorLayout(d), dm = decorDims(POUCH, 0.55);
     setShapeAccent(theme.accent);
-    DD.paintDecor(g, POUCH, { ...dm, x: L.x, bottom: L.bottom, onFloor: true }, geomNow(), { shadow: theme.shadow, sc });
+    g.save(); g.globalAlpha *= al;
+    DD.paintDecor(g, POUCH, { ...dm, x: L.x, bottom: L.bottom + dy, onFloor: dy > -2 * S }, geomNow(), { shadow: theme.shadow, sc: [sx, sy] });
+    g.restore();
   }
   function drawDecor(g = ctx, front = false, wall = false) {
     for (const d of decor) {
@@ -4683,9 +4722,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         case "carry":
           if (A.pocket && A.stage === "go" && A.dt > 0.45) { A.stage = "pull"; A.dt = 0; d.pouchAt = time; d.pouchOut = null; } // 주머니가 뿅 나온다
           else if (A.pocket && A.stage === "pull" && A.dt > 1) { // 꺼냈다: 물건이 뿅 나오고 주머니는 쏙 들어간다
-            A.pocket = false; d.hidden = false; d.px = [clamp(p.x, decorM() + p.h / 2, W - decorM() - p.h / 2), floorY]; d.t0 = time; d.pouchOut = time;
+            const hx = clamp(p.x, decorM() + p.h / 2, W - decorM() - p.h / 2);
+            A.pocket = false; d.hidden = false; d.px = [hx, floorY]; d.t0 = time; d.pouchOut = time;
             burst(p.x, floorY - p.h * 0.7, 9, accentNow());
             giftDone(A);
+            d.fall = { x: hx, bottom: floorY - p.h * 0.55, vx: c.face * 60 * S, vy: -430 * S }; d.px = [hx, d.fall.bottom]; // 주머니에서 포물선으로 튀어나와 바닥에서 통통(중력 — 내려앉으면 그 자리가 알려진다)
           }
           if (A.pocket) break;
           if (A.float) magicUse({ hand: true, aim: A.stage === "move" ? 0.7 : 0.1 + 0.5 * smooth(A.dt / 0.5) }); // 지팡이를 들어 올린다 · 내린다
@@ -4749,6 +4790,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       if (A.exited) return; // 물고 다른 장소로 나갔다 — 입에 문 채로(호스트가 옮긴다)
       const i = carrying.findIndex((o) => o.id === "decor:" + d.id);
       if (i >= 0) { carrying.splice(i, 1); d.hidden = false; d.px = [clamp(ahead(26), decorM(), W - decorM()), floorY]; }
+      if (A.pocket) { A.pocket = false; d.hidden = false; d.t0 = time; d.pouchOut = d.pouchAt != null ? time : null; } // 주머니에서 꺼내다 끊겼다: 물건은 제 자리에 나온다
+      if (d.bringing && (i >= 0 || !d.pending)) { d.lastPlayed = Date.now(); emit("decorPlayed", { id: d.id, at: d.lastPlayed }); } // 처음 놓일 물건은 끊겨도 놓였다고 알린다(호스트가 다음 차례로)
       if (d.px && !d.vx && !d.fall) settleDecor(d); // 굴러가는(날아가는) 건 그대로 — 서면 decorStep 이 알린다
     },
   });

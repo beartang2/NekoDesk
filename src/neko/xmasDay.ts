@@ -3,14 +3,14 @@ import type { NekoPlacement } from "./nekoStore";
 import type { GiftShape } from "./engine/gift-shape";
 import type { Wear } from "./wearSlots";
 import { IS_PHONE } from "../lib/platform";
-import { BOX, BOX_OPEN, BOX_UNTIE, HAT, TREE, TREE_ORNAMENTS, still, treeUpTo } from "./xmasShapes";
+import { BOX, BOX_OPEN, BOX_POP, BOX_UNTIE, HAT, TREE, TREE_ORNAMENTS, still, treeUpTo } from "./xmasShapes";
 
 /**
  * 크리스마스 꾸미기의 때와 자리(사용자 결정 2026-12-17): 12/20~25 산타 모자·작은 트리, 12/24 선물 상자. 날짜는 앱 시간대(lib/time nowInZone).
  * 아무것도 저장하지 않는다 — 트리·상자는 선물 목록에 없는 '가상 물건'이라 decorItems 가 때에 맞춰 얹고(방·거실·마당·빈 방 그림이 다 같은 길),
  * 모자는 입은 것(wearOf)에 머리 칸을 덮어 엔진에 넘긴다. 26일이 되면 목록에서 빠질 뿐 치울 것이 없다. 이 파일은 순수(스토어·API 없음)
  */
-export const TREE_ID = "xmas:tree", BOX_ID = "xmas:box";
+export const TREE_ID = "xmas:tree", BOX_ID = "xmas:box", HAT_ID = "xmas:hat";
 /** 크리스마스 꾸밈의 물건 번호("xmas:…"): 선물함에 없는 물건이라 옮기지도 '정리'하지도 않는다 */
 export const isXmasId = (id: string) => id.startsWith("xmas:");
 /** 그해 상자에서 나온 선물의 번호 — 이 선물이 있으면 상자는 이미 열린 것이다(선물은 동기화되니 맥·폰이 한 번만). 개발자 칸이 연 것은 따로(진짜 24일 상자를 쓰지 않게) */
@@ -31,7 +31,7 @@ export const devSeason = (dev: SeasonDev, year: number): Season => ({ hat: true,
 /** 지금 꾸밈의 상자 선물 번호 */
 export const boxIdOf = (s: Season) => boxGiftId(s.year, s.dev);
 
-let season: Season = OFF, openStage: 0 | 1 | 2 = 0;
+let season: Season = OFF, openStage: 0 | 1 | 2 | 3 = 0;
 const subs = new Set<() => void>();
 const same = (a: Season, b: Season) => a.hat === b.hat && a.tree === b.tree && a.box === b.box && a.year === b.year && !!a.dev === !!b.dev;
 export const getSeason = () => season;
@@ -43,13 +43,17 @@ export function setSeason(next: Season): void {
   season = next;
   subs.forEach((f) => f());
 }
-/** 상자를 여는 중: 1 = 리본이 풀린다, 2 = 뚜껑이 열려 선물을 고르는 동안, 0 = 닫힘 */
-export function setOpenStage(n: 0 | 1 | 2): void {
+/** 상자를 여는 중: 1 = 리본이 풀린다, 2 = 뚜껑이 솟는다, 3 = 뚜껑이 비스듬히 열려 선물을 고르는 동안, 0 = 닫힘 */
+export function setOpenStage(n: 0 | 1 | 2 | 3): void {
   if (openStage === n) return;
   openStage = n;
   subs.forEach((f) => f());
 }
-export const setOpening = (on: boolean) => setOpenStage(on ? 2 : 0);
+export const setOpening = (on: boolean) => setOpenStage(on ? 3 : 0);
+/** 방금 상자에서 나온 선물 번호: 그 물건은 위로 튀어 올랐다 떨어지며 나온다(엔진 hop). 잠깐만 */
+let hopId: string | null = null;
+export function hopGift(id: string): void { hopId = id; setTimeout(() => { if (hopId === id) hopId = null; }, 3000); }
+export const isHop = (id: string) => hopId === id;
 /** 바뀌면 알린다(꾸밈·여는 중). 부른 쪽이 목록을 다시 넘긴다 */
 export function onSeason(fn: () => void): () => void {
   subs.add(fn);
@@ -99,14 +103,14 @@ export interface XmasDecor {
 const MADE_KEY = "neko_xmas_made";
 const readMade = (): Set<string> => { try { const v = JSON.parse(localStorage.getItem(MADE_KEY) ?? "[]"); return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []); } catch { return new Set(); } };
 let made = readMade(), arrival = false, treeK = Infinity;
-const madeKey = (id: string) => `${season.year}:${id}`;
+const madeKey = (id: string) => `${season.dev ? "dev:" : ""}${season.year}:${id}`; // 개발자 칸이 본 것은 따로(진짜 연출을 쓰지 않게)
 const saveMade = () => { try { localStorage.setItem(MADE_KEY, JSON.stringify([...made])); } catch { /* 못 적어도 이번 실행에선 만들어진 것 */ } };
 export const setArrival = (on: boolean) => { arrival = on; };
 export const arrivalOn = () => arrival;
 const isMade = (id: string) => !arrival || made.has(madeKey(id));
 export function markMade(id: string): void { made = new Set(made).add(madeKey(id)); saveMade(); subs.forEach((f) => f()); }
 /** 개발자 칸 '생기는 연출 다시': 그해 것을 안 만든 것으로 되돌린다 */
-export function clearMade(): void { made = new Set([...made].filter((k) => !k.startsWith(`${season.year}:`))); saveMade(); treeK = Infinity; subs.forEach((f) => f()); }
+export function clearMade(): void { const pre = `${season.dev ? "dev:" : ""}${season.year}:`; made = new Set([...made].filter((k) => !k.startsWith(pre))); saveMade(); treeK = Infinity; subs.forEach((f) => f()); }
 /** 트리에 장식을 k 개까지 달았다(Infinity = 다 단 모습). 장식 수 + 1 이면 별까지 */
 export function setTreeK(k: number): void { if (treeK === k) return; treeK = k; subs.forEach((f) => f()); }
 export const TREE_STEPS = TREE_ORNAMENTS.length + 1;
@@ -120,7 +124,7 @@ function seasonItems(gifts: { id: string }[], at: NekoPlacement, screen?: { id: 
   const out: XmasDecor[] = [];
   const lite = (x: GiftShape) => (IS_PHONE ? still(x) : x); // 폰은 가볍게: 반짝·살랑 없이
   if (s.tree) out.push({ id: TREE_ID, shape: lite(treeK === Infinity ? TREE : treeUpTo(treeK)), play: "bat", size: "medium", at, surface: "floor", u: xmasU(TREE_ID, at) });
-  if (s.box && !gifts.some((g) => g.id === boxIdOf(s))) out.push({ id: BOX_ID, shape: lite(openStage === 1 ? BOX_UNTIE : openStage === 2 ? BOX_OPEN : BOX), play: "sniff", size: "small", at, surface: "floor", u: xmasU(BOX_ID, at) });
+  if (s.box && !gifts.some((g) => g.id === boxIdOf(s))) out.push({ id: BOX_ID, shape: lite(openStage === 1 ? BOX_UNTIE : openStage === 2 ? BOX_POP : openStage === 3 ? BOX_OPEN : BOX), play: "sniff", size: "small", at, surface: "floor", u: xmasU(BOX_ID, at) });
   return out;
 }
 /** 이 장소에 놓인(이미 만들어진) 물건 — decorItems 가 선물 뒤에 붙인다 */
@@ -129,11 +133,11 @@ export const xmasDecor = (gifts: { id: string }[], at: NekoPlacement, screen?: {
 export const xmasBringing = (gifts: { id: string }[], at: NekoPlacement, screen?: { id: string; main: string }): XmasDecor[] =>
   seasonItems(gifts, at, screen).filter((d) => !isMade(d.id)).map((d) => ({ ...d, bring: true as const, ...(d.id === TREE_ID ? { shape: IS_PHONE ? still(treeUpTo(0)) : treeUpTo(0) } : {}) }));
 /** 아직 안 만들어진 물건 번호(그릴 차례대로: 트리 → 상자) */
-export const pendingIds = (gifts: { id: string }[]): string[] => seasonItems(gifts, "dock").filter((d) => !isMade(d.id)).map((d) => d.id);
+export const pendingIds = (gifts: { id: string }[]): string[] => [...(season.hat && !isMade(HAT_ID) ? [HAT_ID] : []), ...seasonItems(gifts, "dock").filter((d) => !isMade(d.id)).map((d) => d.id)];
 
 /** 입은 것에 산타 모자를 덮는다(그 기간엔 쓰던 머리 물건도 모자로 바뀐다 — 선물함의 것은 그대로, 26일에 돌아온다) */
 export function xmasWear(w: Wear): Wear {
-  return season.hat ? { ...w, head: { shape: HAT, fx: true } } : w; // fx: 쓸 때 툭 얹히고 걸음 따라 달랑·벗으면 쏙(엔진)
+  return season.hat && isMade(HAT_ID) ? { ...w, head: { shape: HAT, fx: true } } : w; // fx: 쓸 때 툭 얹히고 걸음 따라 달랑·벗으면 쏙(엔진)
 }
 
 /** 놓인 물건을 눌렀다(엔진 decorTap·마당 선물 창·빈 방): 상자면 연다. 선물을 고르는 쪽(모델·그림)은 눌렀을 때만 불러온다 */

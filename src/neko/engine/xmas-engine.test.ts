@@ -11,7 +11,7 @@ import { BOX, HAT, TREE } from "../xmasShapes";
  * 그림 자체는 안 본다(jsdom) — 상태와 눌림
  */
 type Engine = NekoController & {
-  step(n: number): void; draw(): void; readonly floorY: number; readonly cat: object;
+  step(n: number): void; draw(): void; readonly floorY: number; readonly cat: object; readonly leftovers: number;
   readonly wear: { head?: { parts: { c: string }[] } };
   debug: { loose(): { decor: { id: string; x: number; bottom: number; moving: boolean }[] } };
 };
@@ -152,8 +152,25 @@ describe("처음 생길 때(bring)", () => {
     expect(pulled).toBe(true); // 주머니에 고개를 넣는 때가 있었다
     expect(carried).toBe(false);
     expect(played).toHaveBeenCalledWith(expect.objectContaining({ id: "xmas:box" }));
-    n.step(40); n.draw();
+    for (let i = 0; i < 200; i++) { n.step(1); if (i % 4 === 0) n.draw(); } // 주머니에서 튀어나와 통통 떨어진 뒤
+    const b = n.debug.loose().decor.find((o) => o.id === "xmas:box")!;
+    expect(b.moving).toBe(false);
+    expect(n.hitDecor(b.x, b.bottom - 10)).toBe("xmas:box");
+  });
+
+  it("주머니에서 꺼내다 끊겨도 물건은 제 자리에 나오고 처음 놓인 걸 알린다(보이지 않은 채 남지 않는다)", () => {
+    const n = fresh("xmas:box", BOX, 0.5), played = vi.fn();
+    n.on("decorPlayed", played);
+    n.aim({ gift: "xmas:box", play: "carry", bring: "pocket" });
+    n.act("giftplay");
+    let pulled = false;
+    for (let i = 0; i < 6000 && !pulled; i++) { n.step(1); if ((n.cat as unknown as { act?: { stage?: string } }).act?.stage === "pull") pulled = true; if (i % 8 === 0) n.draw(); }
+    expect(pulled).toBe(true);
+    n.act(null); // 끊긴다(낮잠·다른 일)
+    n.setDecor([{ id: "xmas:box", shape: BOX, play: "sniff", size: "small", surface: "floor", u: 0.5, at: "dock" }] as never); // 호스트가 연출 없이 그냥 보이게
+    n.step(30); n.draw();
     expect(hitAt(n, 0.5)).toBe("xmas:box");
+    expect(played).toHaveBeenCalledWith(expect.objectContaining({ id: "xmas:box" }));
   });
 
   it("호스트가 bring 를 빼고 다시 넣으면(연출 없이 그냥 보이게) 바로 보인다", () => {
@@ -162,6 +179,21 @@ describe("처음 생길 때(bring)", () => {
     n.setDecor([{ id: "xmas:tree", shape: TREE, play: "bat", size: "medium", surface: "floor", u: 0.8, at: "dock" }] as never);
     n.step(2); n.draw();
     expect(hitAt(n, 0.8)).toBe("xmas:tree");
+  });
+});
+
+describe("상자에서 나온 물건(hop)", () => {
+  it("새로 나온 물건은 위로 튀어 올랐다 중력으로 떨어져 통통 튀고 서면 그 자리를 알린다", () => {
+    const n = engine(false), move = vi.fn();
+    n.on("decorMove", move);
+    n.setDecor([{ id: "g2", shape: pebble, play: "roll", size: "small", surface: "floor", u: 0.7, at: "dock", hop: true }] as never);
+    n.step(2); n.draw();
+    const d0 = n.debug.loose().decor.find((o) => o.id === "g2")!;
+    expect(d0.moving).toBe(true); // 떠 있다
+    const ys: number[] = [];
+    for (let i = 0; i < 400 && !move.mock.calls.length; i++) { n.step(1); ys.push(n.debug.loose().decor.find((o) => o.id === "g2")!.bottom); }
+    expect(Math.min(...ys)).toBeLessThan(ys[ys.length - 1] - 20); // 올라갔다 내려왔다
+    expect(move).toHaveBeenCalledWith(expect.objectContaining({ id: "g2", surface: "floor" }));
   });
 });
 
@@ -178,16 +210,22 @@ describe("산타 모자(머리 칸)", () => {
     expect(n.wear.head).toBeUndefined();
   });
 
-  it("fx 모자: 켜고 처음 맞출 땐 이미 쓴 채, 그 뒤 새로 쓰면 툭 얹히고(고양이도 움찔) 벗으면 쏙 — 그리는 동안 오류가 없다", () => {
+  it("fx 모자: 켜고 처음 맞출 땐 이미 쓴 채(연출 없음). 벗으면 제자리에서 사라지지 않고 벗겨 날아올라 바닥에 떨어져 눕다 옅어진다(leftover). 새로 쓰면 툭 얹힌다", () => {
     const n = engine();
     n.setWear({ head: { shape: HAT, fx: true } }); // 켜고 처음: 연출 없이
     n.step(30); n.draw();
-    n.setWear({}); n.step(30);
+    expect(n.leftovers).toBe(0);
+    n.setWear({}); // 벗는다
+    n.step(1); n.draw();
+    expect(n.leftovers).toBe(1);
+    expect(n.wear.head).toBeUndefined();
+    let max = 0;
+    for (let i = 0; i < 120 * 6; i++) { n.step(1); n.draw(); max = Math.max(max, n.leftovers); }
+    expect(max).toBe(1);
+    expect(n.leftovers).toBe(0); // 한참 누워 있다 옅어지며 치워진다
     n.setWear({ head: { shape: HAT, fx: true } }); // 새로 쓴다
     for (let i = 0; i < 60; i++) { n.step(1); n.draw(); }
     expect(n.wear.head).toBeTruthy();
-    n.setWear({}); // 벗는다
-    for (let i = 0; i < 60; i++) { n.step(1); n.draw(); }
-    expect(n.wear.head).toBeUndefined();
+    expect(n.leftovers).toBe(0);
   });
 });

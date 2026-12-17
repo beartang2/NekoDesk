@@ -1,7 +1,7 @@
 import { actController, CHOSEN_MS } from "./nekoAct";
 import { useNekoApp } from "./director/stores";
 import { useNekoGifts } from "./gifts";
-import { BOX_ID, TREE_ID, TREE_STEPS, clearMade, markMade, pendingIds, setTreeK } from "./xmasDay";
+import { BOX_ID, HAT_ID, TREE_ID, TREE_STEPS, clearMade, markMade, pendingIds, setTreeK } from "./xmasDay";
 
 /**
  * 크리스마스 물건이 생기는 연출(사용자 지시 2026-12-17): 네코가 물고 들어와 내려놓고(엔진 aim bring — 선물 물기·놓기 그대로), 트리는 곧이어 장식을 하나씩 단다
@@ -13,6 +13,7 @@ let driving = false, waiting: string | null = null;
 
 function finish(id: string): void {
   waiting = null; driving = false;
+  if (id === HAT_ID) { markMade(id); setTimeout(driveArrival, 1500); return; } // 모자가 툭 얹힌 뒤(엔진이 입은 것이 바뀐 걸 알아챈다) 다음 차례
   if (id === TREE_ID) { setTreeK(0); markMade(id); decorate(); } else { markMade(id); driveArrival(); }
 }
 /** 트리: 맨 트리가 놓인 뒤 네코가 곁에서 톡톡 치는 동안 장식이 하나씩 달리고 마지막에 별이 켜진다 */
@@ -37,6 +38,7 @@ export function driveArrival(): void {
     if (pendingIds(useNekoGifts.getState().gifts)[0] !== id) { driving = false; driveArrival(); return; } // 다른 길로 만들어졌다·때가 지났다
     const c = actController();
     if (c && !(c as { away?: boolean }).away) {
+      if (id === HAT_ID) { setTimeout(() => finish(id), 700); return; } // 모자는 네코를 시키지 않는다 — 엔진이 입은 것이 바뀌면 툭 얹는다
       c.aim({ gift: id, play: "carry", bring: id === BOX_ID ? "pocket" : true }); // 상자는 주머니에서 꺼낸다, 트리는 물어 온다
       useNekoApp.getState().choose("giftplay", CHOSEN_MS);
       waiting = id;

@@ -64,7 +64,12 @@ export const TREE = shape([...TREE_BODY, ...TREE_ORNAMENTS.flat(), ...TREE_TOP])
 /** 장식을 k 개까지 단 모습(k = 0 이면 맨 트리, 장식 수 + 1 이면 별까지 — 완성) */
 export const treeUpTo = (k: number): GiftShape => {
   const n = TREE_ORNAMENTS.length;
-  return k > n ? TREE : upTo(TREE, TREE_BODY.length + 2 * Math.max(0, k));
+  if (k > n) return TREE;
+  const base = upTo(TREE, TREE_BODY.length + 2 * Math.max(0, k));
+  if (k < 1) return base;
+  // 방금 단 장식 곁에 반짝이 하나(달리는 순간의 빛 — 갑자기 생긴 것처럼 보이지 않게)
+  const last = TREE_ORNAMENTS[k - 1][1] as unknown as { x: number; y: number };
+  return { ...base, parts: [...base.parts, { ...mv(star(last.x + 2.2, last.y - 2.6, 1.7, "white"), "spin"), a: 0.9 }] as unknown as Parts };
 };
 
 /** 선물 상자: 포인트 색 상자에 흰 리본(리본이 들썩), 가끔 반짝 */
@@ -88,6 +93,18 @@ export const BOX_UNTIE = shape([
   oval(-8.4, -22.4, 4.8, 2.2, "white", -0.95), oval(8.4, -22.4, 4.8, 2.2, "white", 0.95),
   poly([[-2, -21], [-5, -12], [-3.2, -11]], "white", 0.6), poly([[2, -21], [5, -13], [3.2, -12]], "white", 0.6),
   star(-9, -27, 2.2, "accent.light"), star(9, -28, 1.8, "white"),
+]);
+
+/** 뚜껑이 튕겨 솟는 순간: 뚜껑이 똑바로 떠 있고 리본 끈이 풀려 늘어진다 */
+export const BOX_POP = shape([
+  ...BOX_BODY,
+  box(0, -17.6, 20, 3, 1, "accent.dark"),
+  box(0, -9, 4.4, 14, 0.4, "white"),
+  { t: "rrect", x: 0, y: -27, w: 25, h: 5.4, rad: 1.6, rot: 0.08, c: "accent.light" },
+  { t: "rrect", x: 0, y: -27, w: 4.4, h: 5.4, rad: 0.4, rot: 0.08, c: "white" },
+  oval(-8, -31.5, 4.2, 2, "white", -0.7), oval(8, -31.5, 4.2, 2, "white", 0.7),
+  poly([[-2, -24.5], [-4, -17], [-2.4, -16.5]], "white", 0.6), poly([[2, -24.5], [4, -17], [2.4, -16.5]], "white", 0.6),
+  star(-9, -25, 2, "white"), star(9, -24, 2, "accent.light"),
 ]);
 
 /** 열리는 중(선물을 고르는 동안): 뚜껑이 비스듬히 튕겨 열리고 별이 반짝이며 나온다 */
