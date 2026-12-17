@@ -6,7 +6,7 @@ import { createNeko, type NekoController } from "./neko-engine";
  * 도트 렌더 스위치(setPixel, 사용자 결정 2026-12-17): 켜면 엔진이 도트 한 칸 = 그림 한 픽셀인 작은 버퍼에 그리고 도트로 바꿔 화면 캔버스에
  * 1:1 로 옮긴다(CSS 가 정수배로 키운다). 끄면 예전 길 그대로 — 추가 버퍼·프레임당 일이 없다
  */
-type Engine = NekoController & { step(n: number): void; draw(): void };
+type Engine = NekoController & { step(n: number): void; draw(): void; cat: { x: number; y: number } };
 
 const put = vi.fn();
 const xf = vi.fn();
