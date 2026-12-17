@@ -57,6 +57,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   let GROUND_Y = null;
   // 그리는 영역(세계 좌표). 앱 안에선 무대 전체, 화면 모드에선 고양이 둘레 600×440 단위
   const REGION = [600, 440];
+  const REGION_FLOOR = 32, REGION_HEAD = 150; // 마당 영역: 아래 끝이 바닥 밑에 남기는 여유(S) · 고양이 위로 항상 남기는 높이(S) — placeRegion
   let RX = 0, RY = 0, RW = 0, RH = 0;
   // 컨트롤러 이벤트: pet · nyang · grab · drop · activity · label · annoyed
   const listeners = new Map();
@@ -5986,8 +5987,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     }
     if (adx > 140 * S && c.modeT > 0.4) walkTo(l.x - dir * 80 * S);
   }
-  /** 바닥에 누운 낙엽: 옆·위 그림판 끝에서만 옅어진다(바닥 = 무대 아래 끝 가까이라 아래로는 안 본다) */
-  const leafAlpha = (l) => { const [a, b, c] = paneBox(); return smooth(Math.min(l.x - l.len * 1.3 - a, b - l.x - l.len * 1.3, l.y - l.len - c) / (14 * S)); };
+  /** 바닥에 누운 낙엽: 옆·위 그림판 끝에서 옅어진다. 마당은 아래 끝에서도(날아올라 영역이 바닥 위로 떠도 잘려 사라지지 않고 천천히 옅어진다 —
+   *  화면 아래 끝이 아니라 영역 아래 끝: 영역은 화면 밖으로 이어지니 바닥이 화면 끝 가까이여도 안 옅어진다). 방은 바닥 = 무대 아래 끝 가까이라 아래로는 안 본다 */
+  const leafAlpha = (l) => {
+    const [a, b, c] = paneBox(), e = Math.min(l.x - l.len * 1.3 - a, b - l.x - l.len * 1.3, l.y - l.len - c) / (14 * S);
+    return smooth(WORLD ? Math.min(e, (RY + RH - l.y - l.len * 0.6) / (24 * S)) : e);
+  };
   defineActivity("leafchase", {
     name: "낙엽 쫓기", label: "낙엽 쫓는 중", roam: true, keepOnGrab: true,
     start(A) {
@@ -8683,7 +8688,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function placeRegion() {
     const c = cat, low = Math.max(...c.legs.map((L) => L.footW[1] + PAW.ry * S), ...c.tail.map((p) => p.y)) + 20 * S; // 들려 늘어진 뒷발·꼬리 끝까지(아래 끝에 걸려 잘렸다)
     RX = Math.round((c.x - RW / 2) * DPR) / DPR;
-    RY = Math.round(Math.max(c.y - RH * 0.7, low - RH) * DPR) / DPR;
+    // 바닥 물건(낙엽·털실·눈사람·선물…)과 바닥 그림자: 뛰어오르면 영역이 고양이를 따라 올라가 아래 끝이 바닥선 위로 떠 잘렸다(깜빡임).
+    // 그래서 날지 않을 땐 아래 끝이 바닥 밑 REGION_FLOOR 를 지킨다 — 고양이 위로 REGION_HEAD(귀·머리 + 여유)가 남는 만큼(더 높이 오르면 고양이를 따라 간다)
+    const keep = c.fly ? -Infinity : Math.min(floorY + REGION_FLOOR * S - RH, c.y - REGION_HEAD * S);
+    RY = Math.round(Math.max(c.y - RH * 0.7, low - RH, keep) * DPR) / DPR;
     canvas.style.transform = `translate(${RX}px, ${RY}px)`;
   }
   function resize() {
