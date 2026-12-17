@@ -22,18 +22,31 @@ describe("도트 크기", () => {
 });
 
 describe("알파 컷", () => {
-  test("반투명 칸이 없다: 진한 건 꽉 채우고, 옅은 건 한 칸 걸러 찍고, 아주 옅은 건 비운다", () => {
+  test("가장자리(평평하지 않은 옅은 칸)는 점선이 되지 않는다: 알파 96 이상은 꽉 채우고, 그 아래·아주 옅은 건 비운다", () => {
     const w = 8, h = 4, d = img(w, h, (x) => [10, 10, 10, [255, 200, 128, 100, 60, 36, 20, 0][x]]);
     dotPass(d, w, h, { tone: false, outline: false });
     for (let i = 3; i < d.length; i += 4) expect([0, 255]).toContain(d[i]);
     expect([0, 1].map((y) => px(d, w, 0, y)[3])).toEqual([255, 255]); // 255
     expect(px(d, w, 2, 1)[3]).toBe(255); // 128 = 컷 위
+    expect(px(d, w, 3, 1)[3]).toBe(255); // 100 = 가장자리 기준(96) 위
+    expect(px(d, w, 4, 1)[3]).toBe(0); // 60
     expect(px(d, w, 7, 1)[3]).toBe(0); // 0
     expect(px(d, w, 6, 1)[3]).toBe(0); // 20 = 너무 옅다
-    // 옅은(36~127) 칸은 체커: 바로 이웃한 두 칸이 둘 다 찍히지 않는다
-    const faint = [[3, 0], [3, 1], [4, 0], [4, 1], [5, 0], [5, 1]].map(([x, y]) => px(d, w, x, y)[3]);
-    expect(faint.filter((a) => a === 255).length).toBe(3);
-    expect(px(d, w, 3, 0)[3] + px(d, w, 3, 1)[3]).toBe(255);
+  });
+
+  test("평평한 옅은 면(그림자·입자 꼬리)은 진짜 알파만큼의 밀도로, 아주 반투명한 점(알파 0.4)으로 — 알파 0.3 은 약 30%, 0.1 미만은 생략", () => {
+    const w = 16, h = 16, cells = (a: number) => { const d = img(w, h, () => [20, 14, 24, a]); dotPass(d, w, h, { tone: false, outline: false }); return d; };
+    const d = cells(77), on = [...d].filter((_, i) => i % 4 === 3 && d[i] > 0);
+    expect(on.length / (w * h)).toBeGreaterThan(0.26); expect(on.length / (w * h)).toBeLessThan(0.34); // 0.3 → 약 30%
+    expect(new Set(on)).toEqual(new Set([102])); // 점은 알파 0.4 로 — 진한 체크무늬가 되지 않는다
+    expect([...cells(25)].filter((_, i) => i % 4 === 3 && cells(25)[i] > 0).length).toBe(0); // 0.1 미만은 비운다
+    const dens = (a: number) => [...cells(a)].filter((v, i) => i % 4 === 3 && v > 0).length;
+    expect(dens(40)).toBeLessThan(dens(77)); expect(dens(77)).toBeLessThan(dens(120)); // 짙을수록 많이
+  });
+
+  test("정지한 반투명은 무늬도 가만히: 같은 알파로 거듭 변환해도 같은 점", () => {
+    const w = 16, h = 16, run = () => { const d = img(w, h, () => [20, 14, 24, 90]); dotPass(d, w, h, { tone: false, outline: false }); return [...d]; };
+    expect(run()).toEqual(run());
   });
 
   test("가는 수염이 한 칸만 살아남은 점은 지운다 — 이웃이 있는 칸·체커는 그대로", () => {

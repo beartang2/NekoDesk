@@ -45,17 +45,13 @@ describe("베이어 4×4 반투명(선명)", () => {
     expect(t.reduce((a, b) => a + b, 0) / 16).toBeCloseTo(0.5, 5);
     expect(bayerAt(5, 9)).toBe(bayerAt(1, 1)); // 4 칸마다 되풀이
   });
-  test("옅은 칸은 알파가 짙을수록 많이 찍힌다. 같은 알파면 어느 프레임이나 같은 자리(가만히 있는 반투명은 무늬도 가만히)", () => {
-    const w = 16, h = 16, count = (a: number) => { const d = img(w, h, () => [20, 20, 20, a]); dotPass(d, w, h, { tone: false, outline: false, sharp: true }); return { d, n: [...d].filter((_, i) => i % 4 === 3 && d[i] === 255).length }; };
+  test("옅은 칸은 알파가 짙을수록 많이 찍힌다(진짜 알파만큼 — 선명이어도 부풀리지 않는다). 같은 알파면 어느 프레임이나 같은 자리", () => {
+    const w = 16, h = 16, count = (a: number) => { const d = img(w, h, () => [20, 20, 20, a]); dotPass(d, w, h, { tone: false, outline: false, sharp: true }); return { d, n: [...d].filter((_, i) => i % 4 === 3 && d[i] > 0).length }; };
     const lo = count(50).n, mid = count(90).n, hi = count(120).n;
     expect(lo).toBeLessThan(mid); expect(mid).toBeLessThan(hi);
+    expect(mid / 256).toBeGreaterThan(0.3); expect(mid / 256).toBeLessThan(0.4); // 알파 90 = 0.35
     expect(count(90).d).toEqual(count(90).d);
     expect(count(20).n).toBe(0); // 아주 옅은 건 비운다
-  });
-  test("선명이 아니면 예전 체커 그대로", () => {
-    const w = 8, h = 8, d = img(w, h, () => [20, 20, 20, 90]);
-    dotPass(d, w, h, { tone: false, outline: false });
-    expect([...d].filter((_, i) => i % 4 === 3 && d[i] === 255).length).toBe(32);
   });
 });
 

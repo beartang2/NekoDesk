@@ -64,8 +64,8 @@ describe("엔진 벽 층의 도트 길", () => {
     n.setPixel({ dot: 1 });
     n.draw();
     expect(wall.style.imageRendering).toBe("pixelated");
-    expect([wall.width, wall.height]).toEqual([cv.width, cv.height]); // 같은 격자
-    expect(cv.width).toBe(Math.round(W * (1 / 3))); // jsdom DPR 1: 보통(2.5)은 기기 픽셀 정수배 3
+    expect([wall.width, wall.height]).toEqual([Math.round(W / 3), Math.round(H / 3)]); // 고양이 도트 그림과 같은 칸 수·같은 격자(jsdom DPR 1: 보통(2.5)은 기기 픽셀 정수배 3)
+    expect([cv.width, cv.height]).toEqual([W, H]); // 화면 캔버스는 기기 해상도
     expect(puts(wall)).toBe(1);
   });
 
@@ -112,10 +112,10 @@ describe("엔진 벽 층의 도트 길", () => {
 describe("선명(sharp) 엔진 길", () => {
   test("화면 캔버스는 칸 수 그대로, 버퍼는 2배로 읽는다", () => {
     const { cv, n } = make();
-    n.setPixel({ dot: 1 }); const cells = [cv.width, cv.height];
+    const cells = [Math.round(W / 3), Math.round(H / 3)];
     n.setPixel({ dot: 1, sharp: true });
-    expect([cv.width, cv.height]).toEqual(cells);
-    get.get(cv)?.mockClear();
+    expect([cv.width, cv.height]).toEqual([W, H]);
+    for (const m of get.values()) m.mockClear();
     n.draw();
     // 화면 캔버스의 문맥이 아니라 버퍼의 문맥이 읽는다 — 읽기 크기는 2배(어느 문맥이든 화면 칸 수의 2배 읽기가 한 번 있다)
     const all = [...get.values()].flatMap((m) => m.mock.calls.map((c) => [c[2], c[3]]));
@@ -143,6 +143,6 @@ describe("마당(WORLD) 엔진도 새 선택지를 그대로 받는다", () => {
     n.draw();
     const m = /translate\(([-0-9.]+)px, *([-0-9.]+)px\)/.exec(cv.style.transform)!;
     expect(Number(m[1]) % 2).toBe(0); expect(Number(m[2]) % 2).toBe(0);
-    expect(cv.width * 2).toBe(n.region.w);
+    expect(cv.width).toBe(n.region.w); // 화면 캔버스는 기기 해상도(jsdom DPR 1)
   });
 });

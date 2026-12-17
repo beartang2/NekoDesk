@@ -9,6 +9,7 @@ export interface DotPalette { snap(d: Uint8ClampedArray, mask: Uint8Array, w: nu
 export function dotPass(d: Uint8ClampedArray, w: number, h: number, o: { tone?: boolean; outline?: boolean; keep?: boolean; sharp?: boolean }, pal?: DotPalette | null, ramp?: DotRamp | null, ownRamp?: boolean): void;
 /** 화면 칸 (x, y) 의 4×4 베이어 디더 임계값(0..1) — 알파가 이보다 크면 찍는다 */
 export function bayerAt(x: number, y: number): number;
+export function bayerAt8(x: number, y: number): number;
 /** 슈퍼샘플 줄이기: 2배 그림(2w×2h)에서 칸마다 가장 많은 색 */
 export function reduceSS(s: Uint8ClampedArray, o: Uint8ClampedArray, w: number, h: number): void;
 /** 엔진 밖 층이 쓴 시간(ms) 누적을 가져가며 비운다 */
@@ -17,9 +18,11 @@ export interface DotCost { draw: number; pass: number; w: number; h: number; /**
 export interface Dot {
   ctx: CanvasRenderingContext2D;
   buf: HTMLCanvasElement;
+  /** blit 일 때 도트 그림이 놓이는 낮은 해상도 캔버스(아니면 null) */
+  low: HTMLCanvasElement | null;
   set(o: DotOpts): void;
   size(w: number, h: number): void;
   begin(keep?: boolean): void;
   end(): void;
 }
-export function createDot(canvas: HTMLCanvasElement, onCost?: ((c: DotCost) => void) | null, o?: { layer?: boolean }): Dot;
+export function createDot(canvas: HTMLCanvasElement, onCost?: ((c: DotCost) => void) | null, o?: { layer?: boolean; blit?: boolean }): Dot;

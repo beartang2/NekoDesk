@@ -24,7 +24,9 @@ export function dotSize(level, dpr) {
 }
 
 const CUT = 128;       // 알파가 이 이상이면 꽉 채우고 아니면 비운다
-const FAINT = 36;      // 옅은 것(그림자·빛)은 한 칸 걸러 찍는다(체커) — 통째로 없어지거나 진한 덩어리가 되지 않게
+const FAINT = 26;      // 옅은 것(그림자·입자 꼬리)의 아래 끝: 알파 0.1 미만은 생략한다
+const EDGE = 96;       // 옅지만 평평하지 않은 칸(실루엣 가장자리): 이 이상이면 꽉 채우고 아니면 비운다 — 가장자리가 점선이 되지 않게
+const DOT_ALPHA = 102; // 옅은 평평한 칸에 찍는 점의 알파(0.4): 점은 아주 반투명하게 — 진한 체크무늬가 되지 않게. 밀도는 진짜 알파(a / 255)
 const TONE_STEP = 0.1; // 톤 한 단계: 밝기의 제곱근(지각 밝기에 가깝다) 0.1 — 한 재질의 명암이 두세 단으로 끊긴다
 const TONE_FLOOR = 0.27; // 가장 어두운 톤: 완전 검정보다 살짝 위 — 검은 털이 윤곽선과 구분된다
 const OUTLINE_K = 0.4; // 윤곽선 = 이웃 부위 색 × 이 값
@@ -34,6 +36,33 @@ const KEEP_MAX = 3;    // 색 보존 톤이 한 번에 곱하는 가장 큰 값(
 const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 /** 화면 칸 (x, y) 의 디더 임계값(0..1 사이, 칸마다 다르다). 알파 a(0..1)가 이보다 크면 찍는다 — 같은 알파면 칸 자리가 같아 가만히 있는 반투명은 무늬도 가만히 있다 */
 export const bayerAt = (x, y) => (BAYER4[((y & 3) << 2) | (x & 3)] + 0.5) / 16;
+/** 8×8 베이어(4×4 를 되풀이해 키운 표준 행렬) — 점 무늬가 덜 규칙적이다. 비교용 */
+const BAYER8 = (() => { const t = new Array(64); for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { const q = BAYER4[((y & 3) << 2) | (x & 3)], r = (y >> 2) * 2 + (x >> 2); t[y * 8 + x] = 4 * q + [0, 2, 3, 1][r]; } return t; })();
+export const bayerAt8 = (x, y) => (BAYER8[((y & 7) << 3) | (x & 7)] + 0.5) / 64;
+/** 옅은 칸에 쓰는 베이어: 4×4 (BAYER_SIZE 8 로 바꾸면 8×8) */
+const BAYER_SIZE = 4;
+const thr = BAYER_SIZE === 8 ? bayerAt8 : bayerAt;
+
+/** 평평한 반투명 칸(옅은 그림자·입자 꼬리): 알파가 0 과 255 사이이고 가로 이웃 하나·세로 이웃 하나가 거의 같은 알파(±FLAT_TOL)다. 실루엣 가장자리(바깥은 0, 안은 짙음)·흐린 가장자리 그림자는 빠진다 */
+const FLAT_TOL = 8;
+let flat = new Uint8Array(0);
+/** 평평한 칸 표를 만들어 돌려준다(원래 알파로 — 알파를 바꾸기 전에 불러야 한다). 평평한 칸이 하나도 없으면 null */
+function flatMask(d, w, h) {
+  const n = w * h;
+  if (flat.length < n) flat = new Uint8Array(n);
+  let any = false;
+  for (let y = 0, p = 0; y < h; y++) {
+    for (let x = 0; x < w; x++, p++) {
+      const a = d[p * 4 + 3];
+      if (a < FAINT || a >= CUT) { flat[p] = 0; continue; }
+      const hs = (x > 0 && Math.abs(d[(p - 1) * 4 + 3] - a) <= FLAT_TOL) || (x < w - 1 && Math.abs(d[(p + 1) * 4 + 3] - a) <= FLAT_TOL);
+      const vs = (y > 0 && Math.abs(d[(p - w) * 4 + 3] - a) <= FLAT_TOL) || (y < h - 1 && Math.abs(d[(p + w) * 4 + 3] - a) <= FLAT_TOL);
+      flat[p] = hs && vs ? 1 : 0;
+      if (hs && vs) any = true;
+    }
+  }
+  return any ? flat : null;
+}
 
 /** 톤을 끊은 목표 밝기(0..255) */
 const toneOf = (y) => { const q = Math.max(TONE_FLOOR, Math.round(Math.sqrt(y / 255) / TONE_STEP) * TONE_STEP); return q * q * 255; };
@@ -52,13 +81,18 @@ let mask = new Uint8Array(0);
 export function dotPass(d, w, h, o, pal, ramp, ownRamp) {
   const n = w * h;
   if (mask.length < n) mask = new Uint8Array(n);
-  // 1) 알파 컷 + 톤. mask: 1 칠함, 0 빔, 2 윤곽선, 3 옅은 체커(이웃을 볼 땐 1 만 센다)
+  const fl = flatMask(d, w, h);
+  // 1) 알파 컷 + 톤. mask: 1 칠함, 0 빔, 2 윤곽선, 3 옅은 평평한 칸에 찍은 반투명 점(이웃을 볼 땐 1 만 센다)
   for (let y = 0, p = 0, i = 0; y < h; y++) {
     for (let x = 0; x < w; x++, p++, i += 4) {
       const a = d[i + 3];
-      // 옅은 칸: 체커(한 칸 걸러) — sharp 는 베이어 표(알파가 짙을수록 많이 찍는다)
-      if (a >= CUT || (a >= FAINT && (o.sharp ? a / CUT > bayerAt(x, y) : ((x + y) & 1) === 0))) {
-        mask[p] = a >= CUT ? 1 : 3; d[i + 3] = 255; // 3: 디더로 찍은 옅은 칸 — 윤곽선은 두르지 않는다
+      // 옅은 칸: 평평한 것(그림자·입자 꼬리)은 진짜 알파(a / 255)만큼의 밀도로 베이어 점을 아주 반투명하게(DOT_ALPHA), 평평하지 않은 것(실루엣 가장자리)은
+      // EDGE 이상이면 꽉 채우고 아니면 비운다 — 가장자리가 점선이 되지 않게
+      let on = 0;
+      if (a >= CUT) on = 255;
+      else if (a >= FAINT) on = fl !== null && fl[p] === 1 ? (a / 255 > thr(x, y) ? DOT_ALPHA : 0) : a >= EDGE ? 255 : 0;
+      if (on) {
+        mask[p] = on === 255 ? 1 : 3; d[i + 3] = on; // 3: 반투명 점 — 윤곽선은 두르지 않는다
         if (o.tone && !o.sharp) {
           const yy = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000 | 0, f = o.keep ? TONE_F[yy] : 0;
           if (f) { d[i] *= f; d[i + 1] *= f; d[i + 2] *= f; } // 색 보존: 곱해서 세 색의 비율을 지킨다(Uint8ClampedArray 가 0..255 로 자른다)
@@ -150,9 +184,12 @@ export function createDot(canvas, onCost, o0 = {}) {
   const g = buf.getContext("2d", { willReadFrequently: true });
   const show = canvas.getContext("2d");
   const layer = !!o0.layer;
+  // blit: 화면 캔버스(canvas)는 기기 해상도로 호스트가 크기를 정하고, 도트 그림은 따로 낮은 해상도 캔버스(low)에 놓은 뒤 정수배로 키워(보간 없이) 화면 캔버스에 얹는다.
+  // 그래서 화면 캔버스 위에 도트가 아닌 것(번지는 빛 — 엔진의 빛 층)을 매끈하게 먼저 깔 수 있다(begin 이 화면 캔버스를 지우고, 그 위에 end 가 도트를 얹는다)
+  const low = o0.blit ? document.createElement("canvas") : null, lowG = low && low.getContext("2d");
   let opt = { tone: true, outline: true }, ss = 1, pal = null, ramp = null, n = 0, tDraw = 0, tPass = 0, t0 = 0;
   return {
-    ctx: g, buf,
+    ctx: g, buf, low,
     set(o) {
       opt = o; ss = o.sharp ? 2 : 1;
       if (o.pal) pal ||= createPalette(); else pal = null;
@@ -161,8 +198,9 @@ export function createDot(canvas, onCost, o0 = {}) {
     },
     /** w×h = 화면 캔버스의 도트 칸 수. 버퍼는 ss 배 — 크기를 바꾸면 그림이 지워진다 */
     size(w, h) {
-      if (canvas.width !== w) canvas.width = w;
-      if (canvas.height !== h) canvas.height = h;
+      const t = low || canvas; // blit 이면 도트 그림(low)의 크기 — 화면 캔버스는 호스트 몫
+      if (t.width !== w) t.width = w;
+      if (t.height !== h) t.height = h;
       if (buf.width !== w * ss) buf.width = w * ss;
       if (buf.height !== h * ss) buf.height = h * ss;
     },
@@ -171,17 +209,22 @@ export function createDot(canvas, onCost, o0 = {}) {
       t0 = performance.now();
       g.setTransform(1, 0, 0, 1, 0, 0);
       if (!keep) g.clearRect(0, 0, buf.width, buf.height);
+      if (low) { show.setTransform(1, 0, 0, 1, 0, 0); show.clearRect(0, 0, canvas.width, canvas.height); } // 빛 층도 새로
     },
     end() {
-      const t1 = performance.now(), w = canvas.width, h = canvas.height;
+      const t1 = performance.now(), w = (low || canvas).width, h = (low || canvas).height;
       if (w && h && buf.width === w * ss && buf.height === h * ss) {
         let img;
         if (ss > 1) { img = show.createImageData(w, h); reduceSS(g.getImageData(0, 0, w * ss, h * ss).data, img.data, w, h); }
         else img = g.getImageData(0, 0, w, h);
         if (ramp && opt.bases) ramp.setBases(opt.bases());
         dotPass(img.data, w, h, opt, pal, ramp, !opt.bases);
-        show.setTransform(1, 0, 0, 1, 0, 0);
-        show.putImageData(img, 0, 0);
+        if (low) { // 도트 그림을 low 에 놓고, 정수배로(보간 없이) 키워 화면 캔버스에 얹는다
+          lowG.putImageData(img, 0, 0);
+          show.setTransform(1, 0, 0, 1, 0, 0); show.imageSmoothingEnabled = false;
+          show.drawImage(low, 0, 0, w, h, 0, 0, canvas.width, canvas.height);
+          show.imageSmoothingEnabled = true;
+        } else { show.setTransform(1, 0, 0, 1, 0, 0); show.putImageData(img, 0, 0); }
       }
       const t2 = performance.now();
       if (layer) { layerMs += t2 - t0; return; }

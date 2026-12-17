@@ -55,22 +55,21 @@ describe("도트 렌더 스위치", () => {
     const w0 = cv.width;
     n.setPixel({ dot: 0 }); // 한 칸 2 CSS px
     const { w, h } = n.region;
-    expect(cv.width).toBe(w / 2);
-    expect(cv.height).toBe(h / 2);
     expect(w % 2).toBe(0); // 영역이 칸의 정수배
-    expect(cv.style.imageRendering).toBe("pixelated");
-    expect(cv.width).toBeLessThan(w0);
+    expect(cv.width).toBe(w0); // 화면 캔버스는 기기 해상도 그대로(빛 층이 매끈하다) — 도트 그림은 낮은 해상도에 놓여 정수배로 키워 얹힌다
+    expect(cv.style.imageRendering).toBe("");
     put.mockClear();
     n.draw(); n.draw();
-    expect(put).toHaveBeenCalledTimes(2);
-    expect(get).toHaveBeenLastCalledWith(0, 0, cv.width, cv.height);
+    expect(put).toHaveBeenCalledTimes(2); // 도트 그림(low)에 놓는다
+    expect(get).toHaveBeenLastCalledWith(0, 0, w / 2, h / 2); // 칸 수: 도트 한 칸 = 한 픽셀
   });
 
   test("크기 단계: 작게 2 · 보통 2.5→기기 픽셀 정수배(1배에선 3) · 크게 3 CSS px", () => {
     const { cv, n } = make();
     for (const [level, css] of [[0, 2], [1, 3], [2, 3]] as const) {
       n.setPixel({ dot: level });
-      expect(cv.width * css).toBe(n.region.w);
+      n.draw();
+      expect(get.mock.calls[get.mock.calls.length - 1][2] * css).toBe(n.region.w);
     }
   });
 
