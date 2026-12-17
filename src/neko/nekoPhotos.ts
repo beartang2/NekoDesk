@@ -1,6 +1,7 @@
 import { validateShape, primeShapeImage, type GiftShape } from "./engine/gift-shape";
 import type { NekoController } from "./engine/neko-engine";
 import { ACT_LABEL, RIDE_LABEL } from "./actLabels";
+import { SOLO_KEYS } from "./director/needs";
 import { PLACE_NAME, useNekoGifts } from "./gifts";
 import { pictureTitle, shrinkPicture } from "./pictureGift";
 import { useNekoStore } from "./nekoStore";
@@ -12,8 +13,9 @@ import { addMoment, type Moment } from "./moments";
  * 선물함에서 열면 보인다. 찍는 때는 정해 두지만 남길지·몇 장·무엇은 네코가 고른다(코드 가중치·하루 상한 없음)
  */
 
-/** 혼자 놀기가 시작되고 이만큼 뒤(자세가 잡힌 때) — 그때도 같은 놀이일 때만 */
+/** 혼자 놀기가 시작되고 이만큼 뒤(자세가 잡힌 때) — 그때도 같은 놀이일 때만. 일(세션 활동)은 안 찍는다 */
 const SNAP_ACT_MS = 3000;
+const SOLO = new Set<string>(SOLO_KEYS);
 /** 날기 시작 뒤(탈것을 다 편 때) */
 const SNAP_FLY_MS = 900;
 /** 개발자 칸 '지금 찍기': 고르지 않고 바로 선물함에 */
@@ -57,7 +59,7 @@ export function watchMoments(ctrl: NekoController): () => void {
     timers.add(t);
   };
   const offs = [
-    ctrl.on("activity", (a) => { if (a) later(SNAP_ACT_MS, ACT_LABEL[a] ?? a, () => ctrl.activity === a); }),
+    ctrl.on("activity", (a) => { if (a && SOLO.has(a)) later(SNAP_ACT_MS, ACT_LABEL[a] ?? a, () => ctrl.activity === a); }),
     ctrl.on("fly", (f) => later(SNAP_FLY_MS, `날기 · ${RIDE_LABEL[f.ride] ?? f.ride}`)),
     ctrl.on("moment", ({ tag, png }) => {
       const m = { at: Date.now(), what: tag, where: PLACE_NAME[useNekoStore.getState().stage.placement], png };

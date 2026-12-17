@@ -57,6 +57,10 @@ describe("찍어 두기", () => {
     c.activity = "yarn"; // 그새 바뀌었다
     vi.advanceTimersByTime(3000);
     expect(c.snap).not.toHaveBeenCalled();
+    c.activity = "typing";
+    c.fire("activity", "typing"); // 일은 안 찍는다
+    vi.advanceTimersByTime(3000);
+    expect(c.snap).not.toHaveBeenCalled();
     c.fire("fly", { ride: "balloons", why: "down" });
     vi.advanceTimersByTime(900);
     expect(c.snap).toHaveBeenLastCalledWith("날기 · 풍선");

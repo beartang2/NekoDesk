@@ -585,7 +585,7 @@ export async function restThink(o: { greet: boolean }, signal?: AbortSignal): Pr
 const photosField = (n: number) => ({
   type: "array",
   items: { type: "object", properties: { n: { type: "integer", enum: Array.from({ length: n }, (_, i) => i + 1) }, back: { type: "string" } }, required: ["n", "back"] },
-  description: "사진으로 남길 순간 번호(n)와 사진 뒷면에 쓸 한 줄(back). 안 남기면 빼",
+  description: `사진으로 남길 순간 번호(n)와 사진 뒷면에 쓸 한 줄(back, ${LINE_ASK}자 안). 안 남기면 빼`,
 });
 /** 고른 사진: 보기 번호 안이고 뒷면 한 줄이 있는 것만, 같은 번호는 한 번 */
 function photoPicks(v: unknown, shots: readonly Moment[]): { m: Moment; back: string }[] {
