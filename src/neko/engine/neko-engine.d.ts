@@ -71,9 +71,10 @@ export type NekoFeeling = "calm" | "content" | "excited" | "lonely" | "sulky" | 
 export type NekoPose = "stand" | "sit" | "loaf" | "lie";
 /**
  * 도트 렌더(개발자 스위치, setPixel): dot 0..2 = 도트 한 칸 2·2.5·3 CSS px(작게·보통·크게). tone 톤 3단 · outline 1칸 윤곽선(기본 켬) ·
- * snap 몸 자리를 도트 칸에 맞춘다(기본 끔)
+ * snap 몸 자리를 도트 칸에 맞춘다(기본 끔). 선명 토글(기본 끔): keep 색 보존 톤(밝기를 곱해 색 비율을 지킨다) ·
+ * pal 팔레트 스냅(많이 쓰인 색으로 섞인 중간색을 모은다) · sharp 선명(pixelfx 방식: 섞지 않고 고르기·램프 스냅·베이어 반투명 — 비용이 크다)
  */
-export interface NekoPixel { dot: 0 | 1 | 2; tone?: boolean; outline?: boolean; snap?: boolean }
+export interface NekoPixel { dot: 0 | 1 | 2; tone?: boolean; outline?: boolean; snap?: boolean; keep?: boolean; pal?: boolean; sharp?: boolean }
 export type NekoActivity =
   | "draw" | "music" | "butterfly" | "snack" | "stretch" | "typing" | "reading"
   | "stamp" | "groom" | "knead" | "yarn" | "box" | "window" | "climb"
@@ -175,7 +176,7 @@ export interface NekoEvents {
   /** 개발자 칸 날기 버튼(devFly)의 답 — 날았으면 block null, 못 했으면 까닭(마당은 다른 창이라 반환값 대신 이 알림) */
   devFlyResult: { ride: string; why: "down" | "up" | "back"; block: string | null };
   /** 도트 렌더가 켜진 동안 120프레임마다: 프레임당 평균 ms — draw 엔진 그리기, pass 도트로 바꾸기(읽기·처리·쓰기), w·h 도트 버퍼 크기 */
-  pixelCost: { draw: number; pass: number; w: number; h: number };
+  pixelCost: { draw: number; pass: number; w: number; h: number; /** 엔진 밖 층(벽·창문·가구…)이 프레임당 쓴 평균 ms */ layers: number };
   /** snap(tag) 이 찍은 사진: 엔진 그림(네코·소품)에서 고양이 둘레만 자른 작은 PNG(data URL). 사진첩 후보(neko/nekoPhotos) */
   moment: { tag: string; png: string };
   /** iOS 가 화면 그림(GPU)을 버린 것을 알아채 고양이를 다시 그렸다. 호스트는 다른 층도 다시 그리게 한다(흰 화면이 남지 않게) */

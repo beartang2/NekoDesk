@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 /**
- * 개발자 칸의 도트 렌더 스위치(사용자 결정 2026-12-17). 기본 꺼짐, 켜면 크기 3단계·톤·윤곽선·격자 맞춤과 프레임당 비용이 보인다.
+ * 개발자 칸의 도트 렌더 스위치(사용자 결정 2026-12-17). 기본 꺼짐, 켜면 크기 3단계·톤·윤곽선·격자 맞춤·선명 토글 셋(색 보존 톤·팔레트 스냅·선명, 기본 꺼짐)과 프레임당 비용(층 합계 포함)이 보인다.
  * 맥만 — 폰엔 칸이 없다
  */
 const h = vi.hoisted(() => ({
@@ -27,6 +27,7 @@ describe("도트 렌더 스위치(개발자 칸)", () => {
     expect(useDevTools.getState().pixel).toBeNull();
     expect(screen.queryByText("도트 크기")).toBeNull();
     expect(screen.queryByText("격자 맞춤")).toBeNull();
+    for (const l of ["색 보존 톤", "팔레트 스냅", "선명"]) expect(screen.queryByText(l)).toBeNull(); // 도트 렌더가 켜졌을 때만 보인다
   });
 
   it("켜면 보통 크기·톤·윤곽선 켬·격자 끔으로 시작하고, 칸마다 바꾼다", () => {
@@ -43,6 +44,18 @@ describe("도트 렌더 스위치(개발자 칸)", () => {
     expect(useDevTools.getState().pixel).toEqual({ dot: 2, tone: false, outline: false, snap: true });
   });
 
+  it("선명 토글 셋은 기본 꺼짐이고, 칸마다 켠다(서로 따로)", () => {
+    render(<NekoDevPixel />);
+    fireEvent.click(screen.getByRole("switch", { name: "도트 렌더" }));
+    for (const l of ["색 보존 톤", "팔레트 스냅", "선명"]) expect(screen.getByRole("switch", { name: l }).getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(screen.getByRole("switch", { name: "팔레트 스냅" }));
+    expect(useDevTools.getState().pixel).toMatchObject({ pal: true });
+    expect(useDevTools.getState().pixel?.keep).toBeFalsy(); expect(useDevTools.getState().pixel?.sharp).toBeFalsy();
+    fireEvent.click(screen.getByRole("switch", { name: "색 보존 톤" }));
+    fireEvent.click(screen.getByRole("switch", { name: "선명" }));
+    expect(useDevTools.getState().pixel).toMatchObject({ keep: true, pal: true, sharp: true });
+  });
+
   it("끄면 null 로 돌아가 칸이 사라진다", () => {
     render(<NekoDevPixel />);
     fireEvent.click(screen.getByRole("switch", { name: "도트 렌더" }));
@@ -54,8 +67,8 @@ describe("도트 렌더 스위치(개발자 칸)", () => {
   it("엔진이 알린 프레임당 비용을 보이고, 끄면 지운다", () => {
     render(<NekoDevPixel />);
     fireEvent.click(screen.getByRole("switch", { name: "도트 렌더" }));
-    act(() => h.handlers.pixelCost({ draw: 0.123, pass: 0.456, w: 192, h: 141 }));
-    expect(screen.getByText("프레임당 그리기 0.12ms + 도트 변환 0.46ms · 192×141칸")).toBeTruthy();
+    act(() => h.handlers.pixelCost({ draw: 0.123, pass: 0.456, w: 192, h: 141, layers: 0.789 }));
+    expect(screen.getByText("프레임당 그리기 0.12ms + 도트 변환 0.46ms · 192×141칸 · 층 합계 0.79ms")).toBeTruthy();
     fireEvent.click(screen.getByRole("switch", { name: "도트 렌더" }));
     expect(screen.queryByText(/프레임당/)).toBeNull();
   });

@@ -317,8 +317,8 @@ const byPlaced = (items) => [...(items || [])].sort((a, b) => (a?.frame ? a.t ||
  * drag = { id, x, bottom, ring }: 사용자가 끄는 물건(물건 가운데 x, 바닥 y). 엔진 끌기와 같게 묶고 들어 올린 모양으로 맨 위에. ring = 걸기 링이 찬 만큼(hangStep p).
  * only = "wall": 벽에 건 것만(끄는 것 빼고) · "rest": 그 밖 — 벽 선물을 가구 밑 캔버스에 따로 그릴 때(빈 방, 사용자: 가구 위에 액자가 걸리지 않게)
  */
-export function drawDecor(canvas, items, { W, H, floorY, scale, tops, dpr = 1, dark = false, drag = null, only = null, t = null, dirty = null }) {
-  const geom = geomOf({ W, floorY, scale, tops }), bw = Math.round(W * dpr), bh = Math.round(H * dpr);
+export function drawDecor(canvas, items, { W, H, floorY, scale, tops, dpr = 1, dark = false, drag = null, only = null, t = null, dirty = null, cells = null }) {
+  const geom = geomOf({ W, floorY, scale, tops }), bw = cells ? cells[0] : Math.round(W * dpr), bh = cells ? cells[1] : Math.round(H * dpr); // cells: 도트 렌더가 정한 캔버스 크기(칸 수 × 슈퍼샘플)
   const part = !!dirty && canvas.width === bw && canvas.height === bh; // 크기가 바뀌면 캔버스가 지워져 다 그린다
   if (!part && (canvas.width !== bw || canvas.height !== bh)) { canvas.width = bw; canvas.height = bh; }
   const g = canvas.getContext("2d");

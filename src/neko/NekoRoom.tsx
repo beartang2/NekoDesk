@@ -13,6 +13,8 @@ import { WeatherWindow } from "./WeatherWindow";
 import { FloorBand, SkyTint, WallPattern } from "./Wallpaper";
 import { setHolding } from "./holding";
 import { useDrawerShown, useShown } from "../lib/useShown";
+import { usePixel } from "./usePixel";
+import { dropLayerDot, layerDot, stageGrid, type LayerSlot } from "./engine/pixel-layer";
 import "./NekoRoom.css";
 
 /**
@@ -81,6 +83,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
   const gifts = useNekoGifts((s) => s.gifts);
   const [ref, { w, h }] = useSize<HTMLCanvasElement>();
   const wallRef = useRef<HTMLCanvasElement>(null);
+  const pixel = usePixel(), slots = useRef<{ wall: LayerSlot; rest: LayerSlot }>({ wall: {}, rest: {} }); // 도트 렌더(개발자 스위치): 정지 그림도 같은 칸 격자로
   // 낙서 그림(shape.img)을 다 읽으면 다시 그린다(처음엔 매트만 보인다)
   const [loaded, setLoaded] = useState(0);
   useEffect(() => onShapeImage(() => setLoaded((n) => n + 1)), []);
@@ -114,7 +117,16 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
     const cv = ref.current, wall = wallRef.current;
     if (!cv || !wall || !w || !h) return;
     const o = { ...view, dpr: Math.min(window.devicePixelRatio || 1, 2), dark: isDark, drag };
-    const paint = (t: number | null) => { setShapeAccent(accent); drawDecor(wall, items, { ...o, only: "wall", t }); drawDecor(cv, items, { ...o, only: "rest", t }); };
+    // 도트 렌더: 낮은 해상도 버퍼에 그려 도트로 바꿔 내보낸다(그리는 때는 예전과 같다 — 바뀔 때·움직이는 물건이 있을 때만)
+    let paint = (t: number | null) => { setShapeAccent(accent); drawDecor(wall, items, { ...o, only: "wall", t }); drawDecor(cv, items, { ...o, only: "rest", t }); };
+    if (pixel) {
+      const gr = stageGrid(w, h, pixel.dot), ss = pixel.p.sharp ? 2 : 1, od = { ...o, dpr: ss / pixel.dot, cells: [gr.nx * ss, gr.ny * ss] as [number, number] };
+      const dw = layerDot(slots.current.wall, wall, pixel.p), dr = layerDot(slots.current.rest, cv, pixel.p);
+      paint = (t) => {
+        setShapeAccent(accent);
+        for (const [dd, only] of [[dw, "wall"], [dr, "rest"]] as const) { dd.size(gr.nx, gr.ny); dd.begin(); drawDecor(dd.buf, items, { ...od, only, t }); dd.end(); }
+      };
+    } else { dropLayerDot(slots.current.wall); dropLayerDot(slots.current.rest); }
     paint(motionNow());
     // 움직이는 물건이 있으면 계속 그린다(없으면 바뀔 때만 — 프레임 비용 없음). 혼자 달리는 물건(shape.run)은 쉬다가 가끔 달리게 한다
     const moving = items.some((d) => hasMotion(d.shape));
@@ -130,7 +142,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
         else if (b) { runAt.current.set(d.id, now + runRest() * 1000); const x = b.x + b.w / 2; dropToFloor({ id: d.id, x, bottom: view.floorY, vx: runKick(x, { W: view.W, S: view.scale }), vy: 0 }, true, true); return; }
       }
     });
-  }, [items, view, isDark, drag, loaded, shown, seen, ref, w, h, accent]);
+  }, [items, view, isDark, drag, loaded, shown, seen, ref, w, h, accent, pixel]);
 
   const pos = (e: React.MouseEvent) => { const r = e.currentTarget.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] as const; };
   const boxOf = (id: string | null) => (id === null ? undefined : decorBoxes(items, view).find((b) => b.id === id));

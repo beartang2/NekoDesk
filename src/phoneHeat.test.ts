@@ -74,7 +74,7 @@ describe("닫힌 서랍 속 방", () => {
   it("움직이는 선물: 장이 안 보이면 계속 그리기를 안 건다(보이기가 바뀌면 다시 정한다)", () => {
     const room = readFileSync("src/neko/NekoRoom.tsx", "utf8") as string;
     expect(room).toContain("if (!seen || (!moving && !items.some(isRunner))) return;");
-    expect(room).toContain("}, [items, view, isDark, drag, loaded, shown, seen, ref, w, h, accent]);"); // accent: 포인트 색이 바뀔 때만 다시 그린다(크리스마스 트리·상자 색) — 보이기(seen)·움직임 조건은 그대로
+    expect(room).toContain("}, [items, view, isDark, drag, loaded, shown, seen, ref, w, h, accent, pixel]);"); // pixel: 도트 렌더 스위치(개발자 칸, 기본 꺼짐)가 바뀔 때만 — 꺼져 있으면 그대로. accent: 포인트 색이 바뀔 때만 다시 그린다(크리스마스 트리·상자 색) — 보이기(seen)·움직임 조건은 그대로
   });
 });
 

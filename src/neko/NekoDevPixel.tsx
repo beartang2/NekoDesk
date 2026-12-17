@@ -18,7 +18,7 @@ export function NekoDevPixel() {
   const ctrl = useNekoController();
   const [cost, setCost] = useState<string | null>(null);
   // 켜진 동안 엔진이 120프레임마다 재는 프레임당 비용(마당은 다른 창이라 알림으로 온다)
-  useEffect(() => ctrl?.on?.("pixelCost", (c) => setCost(`프레임당 그리기 ${c.draw.toFixed(2)}ms + 도트 변환 ${c.pass.toFixed(2)}ms · ${c.w}×${c.h}칸`)), [ctrl]);
+  useEffect(() => ctrl?.on?.("pixelCost", (c) => setCost(`프레임당 그리기 ${c.draw.toFixed(2)}ms + 도트 변환 ${c.pass.toFixed(2)}ms · ${c.w}×${c.h}칸 · 층 합계 ${c.layers.toFixed(2)}ms`)), [ctrl]);
   useEffect(() => { if (!p) setCost(null); }, [p]);
   if (IS_PHONE) return null;
 
@@ -26,7 +26,7 @@ export function NekoDevPixel() {
   return (
     <>
       <SwitchRow label="도트 렌더" checked={!!p} onChange={(on) => useDevTools.setState({ pixel: on ? START : null })} />
-      <p className="settings-section__desc">고양이와 마당 소품의 그림만 도트 아트처럼 바꿔 봅니다. 앱을 다시 켜면 꺼집니다.</p>
+      <p className="settings-section__desc">고양이·소품·벽 선물·창문·가구를 도트 아트처럼 바꿔 봅니다. 앱을 다시 켜면 꺼집니다.</p>
       {p && (
         <>
           <div className="ui-switch-row">
@@ -36,6 +36,9 @@ export function NekoDevPixel() {
           <SwitchRow label="톤 3단" checked={p.tone !== false} onChange={(tone) => set({ tone })} />
           <SwitchRow label="윤곽선" checked={p.outline !== false} onChange={(outline) => set({ outline })} />
           <SwitchRow label="격자 맞춤" checked={!!p.snap} onChange={(snap) => set({ snap })} />
+          <SwitchRow label="색 보존 톤" checked={!!p.keep} onChange={(keep) => set({ keep })} />
+          <SwitchRow label="팔레트 스냅" checked={!!p.pal} onChange={(pal) => set({ pal })} />
+          <SwitchRow label="선명" checked={!!p.sharp} onChange={(sharp) => set({ sharp })} />
           {cost && <p className="settings-section__desc">{cost}</p>}
         </>
       )}

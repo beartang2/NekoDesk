@@ -313,6 +313,13 @@ export function edgeBlur(ctx, size, k = 1) {
 }
 
 /**
+ * 빛무리 받는 곳(도트 렌더 선명, 정지 가구 층): 정하면 도형은 빛무리를 제 캔버스에 안 그리고 sink(변환, 가운데 x·y, 반지름, 'r,g,b')로 돌린다 —
+ * 빛은 도트로 바꾸지 않고 따로 부드러운 캔버스에 얹는다. null 이면 예전처럼 도형 안에 그린다
+ */
+let glowSink = null;
+export function setGlowSink(fn) { glowSink = fn || null; }
+
+/**
  * (x, bottom) 에 모양을 그린다. unit = 한 칸의 px, edge = 가장자리 그림자 흐림(캔버스 px — edgeBlur 로 정한다, 0 이면 없음).
  * 면은 위가 밝고 아래가 살짝 어두운 입체로 — 고양이 털처럼 선 없이 덩어리로 읽히게. 선·점은 고른 색 그대로.
  * t = 움직임 시각(motionNow) — 주면 mv 가 적힌 도형이 움직이고, 없으면 멈춘 그림(썸네일·정지 그림 층)
@@ -324,9 +331,12 @@ export function drawShape(ctx, shape, x, bottom, unit, edge = 0, t = null) {
   // 스스로 빛나는 물건(glow): 둘레에 은은한 빛무리. 빛을 내는 도형이 움직이면 같이 옮겨 간다(glowAt — t 가 없으면 멈춘 자리)
   if (shape.glow) {
     const { x: cx, y: cy, r } = glowAt(shape, t), rgb = mixRgb(rgbFor(shape.glow), WHITE, 0.25);
-    const g = ctx.createRadialGradient(cx, cy, r * 0.15, cx, cy, r);
-    g.addColorStop(0, `rgba(${rgb},0.5)`); g.addColorStop(0.55, `rgba(${rgb},0.2)`); g.addColorStop(1, `rgba(${rgb},0)`);
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+    if (glowSink) glowSink(ctx.getTransform(), cx, cy, r, rgb);
+    else {
+      const g = ctx.createRadialGradient(cx, cy, r * 0.15, cx, cy, r);
+      g.addColorStop(0, `rgba(${rgb},0.5)`); g.addColorStop(0.55, `rgba(${rgb},0.2)`); g.addColorStop(1, `rgba(${rgb},0)`);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+    }
   }
   // 고양이처럼 아주 옅은 그림자로 가장자리만 띄운다(선 없이도 흰 물건이 밝은 바닥에 묻히지 않게).
   // 실루엣을 먼저 한 번 칠해 그림자를 바깥에만 두고, 도형은 그 위에 그림자 없이 칠한다.

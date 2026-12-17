@@ -13,7 +13,7 @@
  *  - 숨김·일시정지 때 멈춤, 프레임 제한(setMaxFps), 엔진 예외는 멈추고 "error" 이벤트
  * 설계: docs/neko-v26-integration.md
  */
-import { validateShape, shapeBounds, drawShape, edgeBlur, motionNow, setShapeAccent, DEFAULT_SHAPE } from "./gift-shape.js";
+import { validateShape, shapeBounds, drawShape, edgeBlur, motionNow, setShapeAccent, onShapeImage, hasMotion, DEFAULT_SHAPE } from "./gift-shape.js";
 import { MIX, mixable, mergePose } from "./activity-mix.js";
 import * as DD from "./decor-draw.js";
 import * as FA from "./furniture-art.js";
@@ -21,12 +21,13 @@ import * as DR from "./dream-art.js";
 import { roomWindows, WINDOW_PAD } from "./room-window.js";
 import { WEAR_SLOTS, GARMENT_SLOTS, WEAR_TAIL_AT, neckLift, wearBox, wearFrame, wearTexBox } from "./wear-frame.js";
 import { composeGarment, cutOf } from "./wear-cut.js";
-import { COATS, EYES, INK, WHITE, coatOf, hex2rgb, mixc } from "./coat-colors.js";
+import { COATS, EYES, INK, WHITE, coatColors, coatOf, hex2rgb, mixc } from "./coat-colors.js";
 import { HYSTERESIS, isBright, luminance, visibleAccent } from "./tone.js";
 import { THROW_BACK_V, RIDES, pickRide, pickLand, shouldOpen, steer, makeRope, stepRope, pushApart, stepSwing, hookPath, stepHang, lob, HOOK, canopyRest, stepCanopy, stepWing, makeWing, WING_WIDTH, wingFeathers } from "./fly-rig.js";
 import * as WP from "./weather-play.js";
 import { SNOW_R, stackYs } from "./snowman.js";
 import { createDot, dotSize } from "./pixel-render.js";
+import { cellsOf, dotOpts } from "./pixel-layer.js";
 import { paintBackdrop } from "./backdrop-grid.js";
 
 export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 strict
@@ -153,7 +154,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /* ---------- 무대 ---------- */
   // floorY = 고양이가 선 바닥(창 윗변에 올라앉았으면 그 윗변), BASE_Y = 화면 바닥(마당 선물·화면 끝 벽 타기의 기준)
   let W = 0, H = 0, DPR = 1, S = 1, floorY = 0, BASE_Y = 0, time = 0;
-  let PIX = null, snapX = 0, snapY = 0; // 도트 렌더(setPixel): 꺼져 있으면 null·0
+  let PIX = null, snapX = 0, snapY = 0, GU = 1; // 도트 렌더(setPixel): 꺼져 있으면 null·0. GU = 화면 캔버스 한 칸 per css px(슈퍼샘플이어도 칸 기준 — 영역 자리·자르기가 쓴다)
   const theme = {};
   const THEMES = {
     light: { "stage-hi": "#ffffff", "stage-lo": "#ece8e2", floor: "#dfd9d0", accent: "#6a4fd3", fg: "#25222b", rig: "#2f86b8", shadow: "rgba(20, 14, 24, 0.18)" },
@@ -3057,13 +3058,53 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   let wallCv = null, wallG = null, wallDrawn = false;
   const onWall = (d) => d.surface === "wall" && !d.front && !d.fall && !(decorDrag && decorDrag.id === d.id);
   function setWallCanvas(cv) {
-    if (wallG && wallCv !== cv) wallG.clearRect(0, 0, wallCv.width, wallCv.height);
+    if (wallG && wallCv !== cv) { wallG.clearRect(0, 0, wallCv.width, wallCv.height); wallCv.style.imageRendering = ""; }
     wallCv = !WORLD && cv ? cv : null; wallG = wallCv && wallCv.getContext("2d"); wallDrawn = true;
+    if (PIX) { PIX.wall = null; PIX.wallKey = null; if (wallCv) wallCv.style.imageRendering = "pixelated"; } // 도트: 새 층 캔버스에 새로 건다
     if (!paused) draw();
+  }
+  /**
+   * 도트 렌더의 벽 층: 벽 선물(액자)을 고양이와 같은 격자·같은 길(pixel-render createDot)로. 이 층은 거의 안 변해서, 그림이 바뀐 때만
+   * 다시 그려 도트로 바꾼다 — 바뀜 표(wallKey): 놓인 자리·크기·각도·흔들림·뿅 배율·움직이는 물건의 20분의 1초. 같으면 지난 그림 그대로
+   */
+  function wallKey() {
+    const mt = motionNow();
+    let k = `${canvas.width}x${canvas.height}|${DPR}|${S}|${W}|${BASE_Y}|${theme.shadow}|${theme.accent}|${themeDark}`;
+    for (const d of decor) {
+      if (!onWall(d)) continue;
+      if (d.hidden) { k += `|h${d.id}`; continue; }
+      const L = decorLayout(d), sc = decorSc(d, L), q = (v) => Math.round(v * 100);
+      k += `|${d.id},${q(L.x)},${q(L.bottom)},${q(L.w)},${q(L.h)},${q(sc[0])},${q(sc[1])},${q(d.rot)},${q(d.wob.x)}${mt != null && hasMotion(d.shape) ? "," + Math.floor(mt * 20) : ""}`;
+    }
+    return k;
+  }
+  /** 선명(pixelfx 방식)의 램프 바탕 색: 털색들(몸·줄·끝·삼색·흰 털)과 포인트색 — 털이나 포인트색이 바뀔 때만 램프가 다시 만들어진다(pixel-palette) */
+  let baseCoat = null, baseList = [];
+  function sharpBases() {
+    if (baseCoat !== cat.coat) { // 털 색 묶음은 외형이 바뀔 때만 새로 만든다
+      baseCoat = cat.coat;
+      const cc = coatColors(appearance), alt = cc.alt;
+      baseList = [cc.body, cc.stripe, cc.tip, alt && alt.body, alt && alt.stripe, alt && alt.tip, cc.white].filter(Boolean).map(hex2rgb);
+    }
+    return /^#[0-9a-f]{6}$/i.test(theme.accent || "") ? [...baseList, hex2rgb(theme.accent)] : baseList;
+  }
+  function drawWallDot(any) {
+    const key = wallKey();
+    if (key === PIX.wallKey) return;
+    PIX.wallKey = key;
+    if (!PIX.wall) { PIX.wall = createDot(wallCv, null, { layer: true }); PIX.wall.set(PIX.opts); wallCv.style.imageRendering = "pixelated"; }
+    PIX.wall.size(canvas.width, canvas.height); // 칸 수는 고양이 캔버스와 같다 — 같은 격자
+    PIX.wall.begin();
+    const g = PIX.wall.ctx;
+    g.setTransform(DPR, 0, 0, DPR, 0, 0);
+    drawDecor(g, false, true);
+    PIX.wall.end();
+    wallDrawn = any;
   }
   function drawWallLayer() {
     const any = decor.some((d) => !d.hidden && onWall(d));
     if (!any && !wallDrawn) return; // 비어 있고 이미 지웠다
+    if (PIX) { drawWallDot(any); return; }
     if (wallCv.width !== canvas.width) wallCv.width = canvas.width;
     if (wallCv.height !== canvas.height) wallCv.height = canvas.height;
     wallG.setTransform(1, 0, 0, 1, 0, 0); wallG.clearRect(0, 0, wallCv.width, wallCv.height);
@@ -3071,10 +3112,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     drawDecor(wallG, false, true);
     wallDrawn = any;
   }
-  function drawDecorItem(g, d, L) {
+  /** 물건의 지금 가로·세로 배율: 뿅 나옴·들어 올린 느낌·바닥에 닿은 눌림 */
+  function decorSc(d, L) {
     let sc = popIn(time - d.t0).map((k) => k * (L.drag ? 1.08 : 1)); // 들어 올린 느낌
     const tl = d.land == null ? 9 : time - d.land; // 바닥에 닿은 지 얼마: 발 밑(바닥)을 축으로 납작해졌다 위로 늘었다 가라앉는다
     if (tl < 0.6) { const e = Math.exp(-tl * 9) * Math.cos(tl * 28) * d.amp; sc = [sc[0] * (1 + 0.13 * e), sc[1] * (1 - 0.2 * e)]; }
+    return sc;
+  }
+  function drawDecorItem(g, d, L) {
+    const sc = decorSc(d, L);
     const rot = L.lie ? (Math.sign(d.rot) || 1) * (Math.PI / 2) : d.rot; // 누운 액자는 떨어지며 돈 쪽으로 90°
     setShapeAccent(theme.accent); // 포인트 색을 쓰는 물건(크리스마스 트리·상자)
     DD.paintDecor(g, d.shape, L, geomNow(), { shadow: theme.shadow, sc, rot, wob: d.wob.x, edge: L.drag ? DD.LIFT_EDGE : 1, t: motionNow(), air: !!(d.drop && d.fall) });
@@ -8710,7 +8756,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function draw() {
     if (!PIX || AWAY) { snapX = snapY = 0; drawScene(); return; }
     // 몸 자리를 도트 칸에 맞춘다(옵션): 걸을 때 가장자리 칸이 어른거리지 않고 한 칸씩 움직인다. 영역 원점은 이미 칸 단위라 고양이 좌표만 본다
-    snapX = PIX.snap ? Math.round(cat.x * DPR) - cat.x * DPR : 0; snapY = PIX.snap ? Math.round(cat.y * DPR) - cat.y * DPR : 0;
+    snapX = PIX.snap ? (Math.round(cat.x * GU) - cat.x * GU) * PIX.ss : 0; snapY = PIX.snap ? (Math.round(cat.y * GU) - cat.y * GU) * PIX.ss : 0;
     PIX.dev.begin(); ctx = PIX.dev.ctx;
     try { drawScene(); } finally { ctx = ctx0; }
     PIX.dev.end();
@@ -8821,7 +8867,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const pop = popIn(time - AWAY.t0);
     if (AWAY.drawn && time - AWAY.t0 > 1.2) return;
     AWAY.drawn = true;
-    if (WORLD) { RX = Math.round((AWAY.x - RW / 2) * DPR) / DPR; RY = Math.round((floorY - RH * 0.85) * DPR) / DPR; canvas.style.transform = `translate(${RX}px, ${RY}px)`; }
+    if (WORLD) { RX = Math.round((AWAY.x - RW / 2) * GU) / GU; RY = Math.round((floorY - RH * 0.85) * GU) / GU; canvas.style.transform = `translate(${RX}px, ${RY}px)`; }
     baseXf();
     ctx.clearRect(RX, RY, RW, RH);
     drawDecor();
@@ -8851,18 +8897,18 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
    * 정수배로 키울 때 칸이 또렷하게
    */
   function snapCrop() {
-    const w = 180 * S * DPR, h = 144 * S * DPR, sw = Math.min(w, canvas.width), sh = Math.min(h, canvas.height);
+    const w = 180 * S * GU, h = 144 * S * GU, sw = Math.min(w, canvas.width), sh = Math.min(h, canvas.height); // GU: 화면 캔버스 한 칸 per css px(슈퍼샘플이어도 칸 기준)
     if (PIX) {
       const iw = Math.max(1, Math.floor(sw)), ih = Math.max(1, Math.floor(sh));
-      return { sw: iw, sh: ih, sx: clamp(Math.round((cat.x - RX) * DPR - iw / 2), 0, canvas.width - iw), sy: clamp(Math.round((cat.y - 84 * S - RY) * DPR), 0, canvas.height - ih) };
+      return { sw: iw, sh: ih, sx: clamp(Math.round((cat.x - RX) * GU - iw / 2), 0, canvas.width - iw), sy: clamp(Math.round((cat.y - 84 * S - RY) * GU), 0, canvas.height - ih) };
     }
-    return { sw, sh, sx: clamp((cat.x - RX) * DPR - sw / 2, 0, canvas.width - sw), sy: clamp((cat.y - 84 * S - RY) * DPR, 0, canvas.height - sh) };
+    return { sw, sh, sx: clamp((cat.x - RX) * GU - sw / 2, 0, canvas.width - sw), sy: clamp((cat.y - 84 * S - RY) * GU, 0, canvas.height - sh) };
   }
   /** 마당: 사진 자리(창 좌표 x·y·w·h) — 호스트가 이 자리 뒤 화면 색을 읽어 snap 의 backdrop 으로 넘긴다. 못 찍으면(산책·멈춤) null */
   function snapRect() {
     if (AWAY || paused || !canvas.width || !canvas.height) return null;
     const { sx, sy, sw, sh } = snapCrop();
-    return { x: RX + sx / DPR, y: RY + sy / DPR, w: sw / DPR, h: sh / DPR };
+    return { x: RX + sx / GU, y: RY + sy / GU, w: sw / GU, h: sh / GU };
   }
   /**
    * 사진첩(사용자 설계 2026-12-17, 호스트 neko/nekoPhotos): 이 캔버스에 그린 것(네코·소품)에서 고양이 둘레를 잘라 작은 PNG 로 —
@@ -8898,19 +8944,19 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
    */
   function placeRegion() {
     const c = cat, low = Math.max(...c.legs.map((L) => L.footW[1] + PAW.ry * S), ...c.tail.map((p) => p.y)) + 20 * S; // 들려 늘어진 뒷발·꼬리 끝까지(아래 끝에 걸려 잘렸다)
-    RX = Math.round((c.x - RW / 2) * DPR) / DPR;
+    RX = Math.round((c.x - RW / 2) * GU) / GU;
     // 바닥 물건(낙엽·털실·눈사람·선물…)과 바닥 그림자: 뛰어오르면 영역이 고양이를 따라 올라가 아래 끝이 바닥선 위로 떠 잘렸다(깜빡임).
     // 그래서 날지 않을 땐 아래 끝이 바닥 밑 REGION_FLOOR 를 지킨다 — 고양이 위로 REGION_HEAD(귀·머리 + 여유)가 남는 만큼(더 높이 오르면 고양이를 따라 간다)
     const keep = c.fly ? -Infinity : Math.min(floorY + REGION_FLOOR * S - RH, c.y - REGION_HEAD * S);
-    RY = Math.round(Math.max(c.y - RH * 0.7, low - RH, keep) * DPR) / DPR;
+    RY = Math.round(Math.max(c.y - RH * 0.7, low - RH, keep) * GU) / GU;
     canvas.style.transform = `translate(${RX}px, ${RY}px)`;
   }
   function resize() {
     const W0 = W, S0 = S, F0 = floorY, old = { W, S, B: BASE_Y, x: cat.x, perch: cat.perch, target: cat.target };
     if (WORLD) { W = Math.max(1, window.innerWidth); H = Math.max(1, window.innerHeight); }
     else { const r = canvas.getBoundingClientRect(); W = Math.max(1, r.width); H = Math.max(1, r.height); }
-    if (PIX) { PIX.dot = dotSize(PIX.level, window.devicePixelRatio || 1); DPR = 1 / PIX.dot; } // 도트 한 칸 = 그림 한 픽셀
-    else DPR = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+    if (PIX) { PIX.dot = dotSize(PIX.level, window.devicePixelRatio || 1); GU = 1 / PIX.dot; DPR = GU * PIX.ss; } // 도트 한 칸 = 그림 한 픽셀(슈퍼샘플이면 2×2)
+    else { DPR = Math.min(window.devicePixelRatio || 1, MAX_DPR); GU = DPR; }
     BASE_Y = WORLD ? (GROUND_Y ?? H - 6) : DESKTOP ? H - 6 : Math.round(H * 0.84);
     floorY = cat.perch ? cat.perch.y : BASE_Y;
     // 앱 패널: 높이로 크기를 정하고(높이 200px → 몸 약 80px), 폭이 좁으면 몸이 무대에 들어오게만 줄인다
@@ -8973,7 +9019,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
 
   /** 캔버스 픽셀 크기. 같으면 건드리지 않는다 — 같은 값을 넣어도 그림이 지워진다 */
   function setBacking(w, h) {
-    const bw = Math.round(w * DPR), bh = Math.round(h * DPR);
+    const bw = PIX ? cellsOf(w, PIX.dot) : Math.round(w * DPR), bh = PIX ? cellsOf(h, PIX.dot) : Math.round(h * DPR); // 도트: 칸 수(층끼리 같은 식 — pixel-layer)
     if (canvas.width !== bw) canvas.width = bw;
     if (canvas.height !== bh) canvas.height = bh;
     if (PIX) PIX.dev.size(bw, bh);
@@ -10099,14 +10145,18 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     setPixel(o) {
       if (!o) {
         if (!PIX) return;
+        PIX.offImg();
         PIX = null; ctx = ctx0; snapX = snapY = 0; canvas.style.imageRendering = "";
+        if (wallCv) { wallCv.style.imageRendering = ""; wallDrawn = true; } // 벽 층은 옛 길이 다시 그려 준다
         resize();
         return;
       }
       const dev = PIX ? PIX.dev : createDot(canvas, (cost) => emit("pixelCost", cost));
-      PIX = { level: clamp(Math.round(Number(o.dot)) || 0, 0, 2), dot: 1, snap: !!o.snap, dev };
-      dev.set({ tone: o.tone !== false, outline: o.outline !== false });
+      const opts = dotOpts(o);
+      PIX = { level: clamp(Math.round(Number(o.dot)) || 0, 0, 2), dot: 1, ss: opts.sharp ? 2 : 1, snap: !!o.snap, dev, opts, wall: PIX ? PIX.wall : null, wallKey: null, offImg: PIX ? PIX.offImg : onShapeImage(() => { if (PIX) PIX.wallKey = null; }) }; // 낙서 그림을 다 읽으면 벽 층도 다시
+      dev.set({ ...opts, bases: sharpBases }); PIX.wall?.set(opts); // 램프(선명)의 바탕 색: 고양이는 털색·포인트색, 벽 층은 그 층의 지배색
       canvas.style.imageRendering = "pixelated";
+      if (wallCv) wallCv.style.imageRendering = "pixelated";
       resize();
     },
     resize,

@@ -53,6 +53,8 @@ export function primeShapeImage(src: string, source: CanvasImageSource): void;
 export function setShapeAccent(hex: string): void;
 export function edgeBlur(ctx: CanvasRenderingContext2D, size: number, k?: number): number;
 /** (x, bottom) 에 그린다. unit = 한 칸의 px. t = 움직임 시각(motionNow) — 없으면 멈춘 그림 */
+/** 빛무리를 도형 안에 안 그리고 이 함수로 돌린다(도트 렌더 선명 — 빛은 따로 부드럽게). null 이면 예전대로 */
+export function setGlowSink(fn: ((m: DOMMatrix, cx: number, cy: number, r: number, rgb: number[] | string) => void) | null): void;
 export function drawShape(ctx: CanvasRenderingContext2D, shape: GiftShape, x: number, bottom: number, unit: number, edge?: number, t?: number | null): void;
 /** 움직임 종류 전부(툴 스키마의 enum) */
 export const MOVES: GiftMove[];
