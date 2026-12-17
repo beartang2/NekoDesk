@@ -9,7 +9,7 @@ import { RIDES } from "./fly-rig.js";
  */
 type Fly = { key: string; phase: string; why: string };
 type LandFx = { kind: string; go?: boolean; rolled: number | null };
-type Cat = { x: number; y: number; vx: number; vy: number; mode: string; fly: Fly | null; landFx?: LandFx | null; preLand?: { kind: string } | null; lastLand?: string };
+type Cat = { x: number; y: number; vx: number; vy: number; mode: string; fly: Fly | null; landFx?: LandFx | null; preLand?: { kind: string } | null; lastLand?: string; perch?: { id: string } | null };
 type Engine = NekoController & {
   step(n: number): void; draw(): void; readonly S: number; readonly floorY: number; readonly cat: Cat; readonly leftovers: number;
   debug: { ball(): { k: number; r: number } };
