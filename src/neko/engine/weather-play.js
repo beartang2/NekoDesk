@@ -124,6 +124,102 @@ export function drawSnowmanDeco(g, balls, k, col, wind = 0) {
   for (const f of [-0.3, 0.15]) { g.beginPath(); g.arc(mid.x, mid.y + f * mid.r, Math.max(0.6, mid.r * 0.1 * k), 0, TAU); g.fill(); }
 }
 
+/* ── 눈사람 소품(사용자 2026-12-17): 나뭇가지 팔 둘·당근 코·작은 모자. 가지·당근은 자연 색이라 제 색, 모자만 포인트 색 ── */
+const TWIG = [132, 96, 62], TWIG_LO = [86, 60, 40], CARROT = [246, 146, 56], CARROT_LO = [204, 96, 30];
+/** 모자 챙 반폭(머리 반지름 배) */
+export const HAT_BRIM = 0.64;
+const rgb = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+
+/**
+ * 소품이 눈덩이에 붙는 자리(눈덩이는 아래부터). p = { nose: ±1(당근이 향한 쪽), tilt(모자 기울기), arm: [왼팔·오른팔이 위로 든 각도] }.
+ * 팔은 가운데 눈덩이 옆구리(둘뿐이면 아래 눈덩이)에서 바깥 위로, 당근은 머리 가운데에서 옆으로, 모자는 머리 꼭대기에 얹힌다
+ */
+export function propSpots(balls, p) {
+  const head = balls[balls.length - 1], body = balls[Math.max(0, balls.length - 2)], n = p.nose === -1 ? -1 : 1;
+  return {
+    arm: [-1, 1].map((d, i) => ({ d, x: body.x + d * body.r * 0.94, y: body.y - body.r * 0.2, a: p.arm?.[i] ?? 0.45, len: body.r * 1.5, dep: body.r * 0.27, w: Math.max(1.2, body.r * 0.1) })), // dep: 눈 속에 박힌 길이(보이는 길이 len 말고)
+    nose: { n, x: head.x + n * head.r * 0.08, y: head.y + head.r * 0.1, len: head.r * 0.85 },
+    hat: { x: head.x, y: head.y - head.r * 0.86, r: head.r, tilt: p.tilt ?? 0 },
+  };
+}
+
+/**
+ * 붙어 있는 소품들의 그림 조각(그리는 차례대로: 팔 → 당근 → 모자). m = 소품마다 더하는 움직임 — 없으면 가만히 선 모습:
+ * m.arm[i] = { rot(위로 드는 각도 더하기), slide(바깥으로 빠진 정도 — 밀어 넣는 동안, 가지 길이 배), off } · m.nose = { rot(끝이 내려가는 각도), slide, k, off, dx, dy } · m.hat = { rot(시계 방향), k, off, dx, dy }.
+ * 팔은 눈 속에 박힌 만큼(dep)까지 한 조각이고 눈덩이 안쪽은 가려서(cut) 꽂힌 것으로 보인다
+ */
+export function propParts(balls, p, m = {}) {
+  if (!p || balls.length < 2) return [];
+  const s = propSpots(balls, p), out = [], body = balls[Math.max(0, balls.length - 2)];
+  s.arm.forEach((a, i) => {
+    const q = m.arm?.[i];
+    if (q?.off) return;
+    const e = a.a + (q?.rot || 0), dx = a.d * Math.cos(e), dy = -Math.sin(e);
+    const tot = a.len + a.dep, sl = (q?.slide || 0) * a.len; // 박힌 끝이 안쪽에, 밀어 넣는 동안엔 그만큼 바깥으로
+    out.push({ key: "arm" + i, kind: "twig", x: a.x - dx * a.dep + (dx * (tot / 2 + sl)), y: a.y - dy * a.dep + (dy * (tot / 2 + sl)), ang: Math.atan2(dy, dx), len: tot, w: a.w, k: q?.k ?? 1, cut: { x: body.x, y: body.y, r: body.r } });
+  });
+  const nz = m.nose;
+  if (!nz?.off) {
+    const ang = s.nose.n > 0 ? 0.12 + (nz?.rot || 0) : Math.PI - 0.12 - (nz?.rot || 0), sl = (nz?.slide || 0) * s.nose.len;
+    out.push({ key: "nose", kind: "carrot", x: s.nose.x + (nz?.dx || 0) + Math.cos(ang) * sl, y: s.nose.y + (nz?.dy || 0) + Math.sin(ang) * sl, ang, len: s.nose.len, k: nz?.k ?? 1 });
+  }
+  const h = m.hat;
+  if (!h?.off) out.push({ key: "hat", kind: "hat", x: s.hat.x + (h?.dx || 0), y: s.hat.y + (h?.dy || 0), rot: s.hat.tilt + (h?.rot || 0), r: s.hat.r, k: h?.k ?? 1 });
+  return out;
+}
+
+/** 소품 하나. part = propParts 의 조각(떨어진 것·튀는 것도 같은 모양). col = { hat, hatLo, hatHi } */
+export function drawProp(g, part, col) {
+  const k = part.k ?? 1;
+  if (k <= 0.01) return;
+  if (part.kind === "twig") { // 가운데·방향·길이 → 붙은 끝을 기준으로 k 만큼 자란다. cut 이 있으면 그 눈덩이 안쪽은 가린다(눈 속에 박힌 부분)
+    const dx = Math.cos(part.ang), dy = Math.sin(part.ang), L = part.len * k, bx = part.x - (dx * part.len) / 2, by = part.y - (dy * part.len) / 2;
+    const tx = bx + dx * L, ty = by + dy * L, w = part.w * Math.min(1, 0.4 + k), up = dx >= 0 ? -1 : 1; // 곁가지는 위쪽으로
+    const fork = (a0) => { const fa = part.ang + up * 0.7, fx = bx + dx * L * a0, fy = by + dy * L * a0, fl = L * 0.36; return [fx, fy, fx + Math.cos(fa) * fl, fy + Math.sin(fa) * fl]; };
+    const f = fork(0.55);
+    g.save();
+    if (part.cut) { g.beginPath(); g.rect(-1e5, -1e5, 2e5, 2e5); g.arc(part.cut.x, part.cut.y, part.cut.r, 0, TAU); g.clip("evenodd"); }
+    g.lineCap = "round";
+    for (const [c, ww, off] of [[TWIG_LO, w, 0], [TWIG, w * 0.5, -w * 0.2]]) {
+      g.strokeStyle = rgb(c); g.lineWidth = ww;
+      g.beginPath(); g.moveTo(bx, by + off); g.lineTo(tx, ty + off); g.moveTo(f[0], f[1] + off); g.lineTo(f[2], f[3] + off); g.stroke();
+    }
+    g.restore();
+  } else if (part.kind === "carrot") { // 밑동이 얼굴에 박히고 끝이 뾰족하게 나온다
+    const L = part.len * k, hw = part.len * 0.2 * Math.min(1, 0.5 + k / 2);
+    g.save(); g.translate(part.x, part.y); g.rotate(part.ang);
+    g.fillStyle = "rgba(60,70,100,0.16)"; g.beginPath(); g.moveTo(0, hw * 0.2); g.lineTo(L * 0.96, hw * 0.45); g.lineTo(0, hw * 1.5); g.closePath(); g.fill(); // 얼굴에 드리운 그늘(떠 있는 게 아니라 박혀 있다)
+    g.fillStyle = rgb(CARROT); g.beginPath(); g.moveTo(0, -hw); g.lineTo(L, 0); g.lineTo(0, hw); g.closePath(); g.fill();
+    g.fillStyle = rgb(CARROT_LO, 0.6); g.beginPath(); g.moveTo(0, hw * 0.05); g.lineTo(L, 0); g.lineTo(0, hw); g.closePath(); g.fill();
+    g.strokeStyle = rgb(CARROT_LO, 0.55); g.lineWidth = Math.max(0.6, hw * 0.22); g.lineCap = "round";
+    for (const u of [0.32, 0.6]) { const hh = hw * (1 - u) * 0.8; g.beginPath(); g.moveTo(L * u, -hh); g.lineTo(L * u, hh * 0.2); g.stroke(); }
+    g.restore();
+  } else if (part.kind === "hat") { // 작은 중절모: 챙·몸통·띠·윗면. 머리 위에 얹힌다
+    const r = part.r, bw = r * HAT_BRIM, cw = r * 0.4, ch = r * 0.62, th = r * 0.11;
+    g.save(); g.translate(part.x, part.y); g.rotate(part.rot); g.scale(k, k);
+    g.fillStyle = "rgba(60,70,100,0.18)"; g.beginPath(); g.ellipse(0, th * 1.15, bw * 0.9, th * 1.3, 0, 0, TAU); g.fill(); // 챙 밑 머리에 드리운 그늘
+    g.fillStyle = col.hatLo; g.beginPath(); g.ellipse(0, 0, bw, th, 0, 0, TAU); g.fill();
+    g.fillStyle = col.hat; g.beginPath(); g.moveTo(-cw, 0); g.lineTo(-cw * 0.94, -ch); g.lineTo(cw * 0.94, -ch); g.lineTo(cw, 0); g.closePath(); g.fill();
+    g.save(); g.globalAlpha *= 0.32; g.fillStyle = col.hatLo; g.beginPath(); g.moveTo(cw * 0.34, 0); g.lineTo(cw * 0.3, -ch); g.lineTo(cw * 0.94, -ch); g.lineTo(cw, 0); g.closePath(); g.fill(); g.restore(); // 오른쪽이 살짝 짙다
+    g.fillStyle = col.hatHi; g.beginPath(); g.rect(-cw * 0.98, -ch * 0.3, cw * 1.96, ch * 0.2); g.fill();
+    g.save(); g.globalAlpha *= 0.8; g.fillStyle = col.hatHi; g.beginPath(); g.ellipse(0, -ch, cw * 0.94, th * 0.8, 0, 0, TAU); g.fill(); g.restore();
+    g.restore();
+  }
+}
+
+/** 소품을 눈사람 위에 그린다(눈덩이·꾸밈 다음). 붙은 자리에 작은 흠(꽂힌 곳)을 먼저 내고 */
+export function drawSnowmanProps(g, balls, p, col, m) {
+  const parts = propParts(balls, p, m);
+  for (const q of parts) {
+    if (q.kind !== "twig" || (q.k ?? 1) <= 0.3 || !q.cut) continue;
+    // 꽂힌 자리(눈덩이 겉면 위): 둘레가 살짝 패여 어둡다. 겉면 = 눈덩이 중심에서 가지 쪽으로 반지름만큼
+    const dx = Math.cos(q.ang), dy = Math.sin(q.ang), ax = q.x - (dx * q.len) / 2, ay = q.y - (dy * q.len) / 2;
+    const bd = Math.hypot(ax - q.cut.x, ay - q.cut.y) || 1, sx = q.cut.x + ((ax - q.cut.x) / bd) * q.cut.r, sy = q.cut.y + ((ay - q.cut.y) / bd) * q.cut.r;
+    g.fillStyle = "rgba(60,70,100,0.24)"; g.beginPath(); g.ellipse(sx, sy, q.w * 1.1, q.w * 0.75, Math.atan2(sy - q.cut.y, sx - q.cut.x) + Math.PI / 2, 0, TAU); g.fill();
+  }
+  for (const q of parts) drawProp(g, q, col);
+}
+
 /**
  * 나뭇잎 우산(사용자 2026-12-16 — 작은 양산 같았다: 개구리가 쓴 큰 잎처럼): 큰 잎이 머리 위로 둥글게 덮이고, 앞(dir 쪽)으로
  * 길게 늘어져 끝이 처진다(물이 떨어지는 끝). w = 잎 길이. 잎 위는 밝고 테두리로 갈수록 짙고, 앞쪽 테두리 밑으로 잎 뒷면이 살짝 보인다.

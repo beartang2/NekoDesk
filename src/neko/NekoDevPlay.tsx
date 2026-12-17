@@ -7,7 +7,7 @@ import { useNekoApp } from "./director/stores";
 import { CHOSEN_MS, CHOSEN_ONE_SHOT_MS } from "./nekoAct";
 import { useNekoController } from "./nekoHost";
 import { useNekoStore } from "./nekoStore";
-import { devBuildSnowman, devMeltSnowman, playWeather } from "./snowman";
+import { devBuildSnowman, devMakeSnowman, devMeltSnowman, playWeather } from "./snowman";
 import { FAKE_WEATHER, useDevTools, type FakeWeather } from "./devTools";
 import { DEV_SNAP } from "./nekoPhotos";
 import { nekoWeather, weatherNowSnapshot } from "./weatherNow";
@@ -118,7 +118,8 @@ export function NekoDevPlay({ onClose }: { onClose?: () => void }) {
         </div>
         <div style={row}>
           <span>눈사람</span>
-          <button type="button" className="settings-btn" disabled={!yard} title={yard ? undefined : "마당에서만"} onClick={() => { devBuildSnowman(); ctrl?.setWeather(playWeather(fake ? FAKE_WEATHER[fake] : nekoWeather(weatherNowSnapshot()))); play("snowman"); onClose?.(); }}>만들기</button>
+          <button type="button" className="settings-btn" disabled={!yard} title={yard ? undefined : "마당에서만"} onClick={() => { devMakeSnowman(); onClose?.(); }}>만들기</button>
+          <button type="button" className="settings-btn" disabled={!yard} title={yard ? undefined : "마당에서만"} onClick={() => { devBuildSnowman(); ctrl?.setWeather(playWeather(fake ? FAKE_WEATHER[fake] : nekoWeather(weatherNowSnapshot()))); play("snowman"); onClose?.(); }}>쌓기 연출</button>
           <button type="button" className="settings-btn" disabled={!yard} title={yard ? undefined : "마당에서만"} onClick={() => { devMeltSnowman(); onClose?.(); }}>녹이기</button>
         </div>
         <div style={row}>

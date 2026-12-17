@@ -109,6 +109,51 @@ describe("남기기", () => {
     expect(weatherFits("snowman", yardWeather(NO, day))).toBe(false); // 다 쌓았으니 도로 평소 날씨
   });
 
+  it("소품(가지 팔·당근·모자) 모양을 같이 남기고 껐다 켜도 그대로. 모양이 깨진 건 버린다(소품 없는 눈사람으로)", async () => {
+    const props = { nose: -1 as const, tilt: 0.05, arm: [0.4, 0.5] as [number, number] };
+    buildSnowman("A", { u: 0.4, levels: 3, props }, T0);
+    expect(yardSnowman()!.props).toEqual(props);
+    const saved = yardSnowman();
+    vi.resetModules();
+    expect((await import("./snowman")).yardSnowman()).toEqual(saved);
+    breakSnowman(saved!.id);
+    buildSnowman("A", { u: 0.4, levels: 3, props: { nose: 2, tilt: 1, arm: [1] } as never }, T0 + 1); // 엔진이 이상한 값을 알려도
+    expect(yardSnowman()).not.toBeNull();
+    expect(yardSnowman()!.props).toBeUndefined();
+  });
+
+  it("소품이 생기기 전에 저장된 눈사람은 그대로 선다(소품 없이) — 저장 형식은 props 가 생겼을 뿐이라 안 깨진다. 깨진 props 는 떼고 나머지는 산다", async () => {
+    const old = { id: "s1.0", screen: "A", u: 0.4, levels: 3, rot: [1, 2, 3], acc: "#aabbcc", base: "#112233", m: 0.8, at: T0, temp: 2 }; // 이 기능 전 모양 그대로
+    localStorage.setItem("nekodesk:yard-snowman", JSON.stringify(old));
+    vi.resetModules();
+    let again = await import("./snowman");
+    expect(again.yardSnowman()).toEqual(old); // 소품이 안 붙고(props 없음) 나머지 그대로
+    expect(again.yardSnowman()).not.toHaveProperty("props");
+    localStorage.setItem("nekodesk:yard-snowman", JSON.stringify({ ...old, props: { nose: 5 } }));
+    vi.resetModules();
+    again = await import("./snowman");
+    expect(again.yardSnowman()).toEqual(old);
+    // 녹여도 소품 모양은 유지(녹기 갱신이 props 를 안 버린다)
+    localStorage.setItem("nekodesk:yard-snowman", JSON.stringify({ ...old, props: { nose: 1, tilt: 0, arm: [0.4, 0.4] } }));
+    vi.resetModules();
+    again = await import("./snowman");
+    again.meltSnowman(T0 + H, 5);
+    expect(again.yardSnowman()!.props).toEqual({ nose: 1, tilt: 0, arm: [0.4, 0.4] });
+  });
+
+  it("개발자 칸: 만들기는 소품까지 단 눈사람을 지금 네코가 있는 모니터에 바로 세운다(서 있던 건 치우고). 모니터를 모르면 아무것도 안 한다", async () => {
+    vi.resetModules();
+    const fresh = await import("./snowman");
+    fresh.devMakeSnowman(T0);
+    expect(fresh.yardSnowman()).toBeNull(); // 네코 모니터를 아직 모른다
+    fresh.noteCatScreen("B");
+    fresh.buildSnowman("B", { u: 0.2, levels: 2 }, T0);
+    fresh.devMakeSnowman(T0 + 1);
+    expect(fresh.yardSnowman()).toMatchObject({ screen: "B", levels: 3, m: 1, props: { nose: 1, arm: [expect.any(Number), expect.any(Number)] } });
+    expect(fresh.yardSnowman()!.u).toBeGreaterThan(0);
+    expect(fresh.yardSnowman()!.id).not.toBe("");
+  });
+
   it("개발자 칸: 녹이기는 4분의 1씩 — 네 번이면 다 녹고, 물방울이 보이게 영상 기온으로 둔다", () => {
     w.temp = -3;
     buildSnowman("A", { u: 0.5, levels: 3 }, T0);

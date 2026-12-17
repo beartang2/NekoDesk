@@ -28,11 +28,14 @@ const SNOW: NekoWeather = { kind: "snow", leaves: false }, RAIN: NekoWeather = {
 const STORM: NekoWeather = { kind: "storm", leaves: false }, LEAVES: NekoWeather = { kind: "clear", leaves: true };
 
 /** 날씨 소품 그림(weather-play.js 의 draw*) 안에서 칠한 것만 본다 — 고양이 몸(벽 가까이에서 뒤로 뻗은 꼬리 등)은 이 시험 몫이 아니다 */
-const wp = vi.hoisted(() => ({ on: false }));
+const wp = vi.hoisted(() => ({ on: false, props: [] as { key: string; x: number; y: number }[], logProps: false }));
 vi.mock("./weather-play.js", async (orig) => {
   const m = await orig<Record<string, unknown>>();
-  const wrap = (f: (...a: unknown[]) => unknown) => (...a: unknown[]) => { wp.on = true; try { return f(...a); } finally { wp.on = false; } };
-  return Object.fromEntries(Object.entries(m).map(([k, v]) => [k, typeof v === "function" && k.startsWith("draw") ? wrap(v as never) : v]));
+  const wrap = (f: (...a: unknown[]) => unknown, k: string) => (...a: unknown[]) => {
+    if (k === "drawProp" && wp.logProps) { const q = a[1] as { key: string; x: number; y: number }; wp.props.push({ key: q.key, x: q.x, y: q.y }); }
+    wp.on = true; try { return f(...a); } finally { wp.on = false; }
+  };
+  return Object.fromEntries(Object.entries(m).map(([k, v]) => [k, typeof v === "function" && k.startsWith("draw") ? wrap(v as never, k) : v]));
 });
 
 let reduce = false, marks: { x: number; y: number; rx: number; ry: number; alpha: number }[] = [];
@@ -228,6 +231,118 @@ describe("눈사람은 마당에서 남는다(사용자 2026-12-17)", { timeout:
     expect(n.activity).toBeNull();
     expect(n.leftovers).toBe(0);
     expect(got).toHaveLength(1);
+  });
+});
+
+describe("눈사람 소품 달기(사용자 2026-12-17)", { timeout: 60_000 }, () => {
+  type SnowAct = Act & { sprops: { nose: number; tilt: number; arm: number[] } | null; pp: Record<string, number>; took: Record<string, number>; queue: string[]; carry: string | null; side: number; pi: number };
+  /** 다 쌓고 끝날 때까지 돌리며 단계가 바뀔 때마다·소품이 달릴 때마다·알릴 때를 모은다(한 스텝 = 1/120 초) */
+  function run(where: "world" | "room") {
+    const n = engine(where), stages: string[] = [], planted: string[] = [], emitted: { props?: { nose: number; tilt: number; arm: number[] } }[] = [];
+    let at = { deco: 0, emit: 0 }, carried: (string | null)[] = [], frames = 0;
+    const snap = { atEmit: null as { pp: string[]; stage: string } | null };
+    n.on("snowman" as never, ((e: { props?: never }) => { emitted.push(e); at.emit = frames; const A = n.cat.act as unknown as SnowAct; snap.atEmit = { pp: Object.keys(A.pp), stage: A.stage! }; }) as never);
+    n.setWeather(SNOW); n.act("snowman");
+    let last = "";
+    const done = until(n, () => {
+      frames++;
+      const A = n.cat.act as unknown as SnowAct | null;
+      if (A?.key === "snowman") {
+        if (A.stage !== last) { stages.push(A.stage!); last = A.stage!; if (A.stage === "fetch" && !at.deco) at.deco = frames; }
+        for (const k of Object.keys(A.pp ?? {})) if (!planted.includes(k)) planted.push(k);
+        if (A.stage === "carry" && !carried.includes(A.carry)) carried.push(A.carry);
+      }
+      return n.activity === null && n.cat.act === null;
+    }, 180 * 60);
+    return { n, stages, planted, emitted, at, atEmit: snap.atEmit, done, carried };
+  }
+
+  it("마당: 소품(가지 팔 둘·당근 코·모자)을 하나씩 물어다 단다 — 물어 오기→곁으로→던져 달기를 소품마다, 팔→당근→모자 차례로", () => {
+    const { stages, planted, carried, done } = run("world");
+    expect(done).toBe(true);
+    const i = stages.indexOf("fetch");
+    expect(i).toBeGreaterThan(stages.indexOf("deco")); // 꾸민 다음에
+    expect(stages.slice(i, i + 12)).toEqual(Array.from({ length: 3 }, () => ["fetch", "take", "carry", "plant"]).flat()); // 소품 셋 = 세 번의 심부름(가지는 둘을 한 번에)
+    expect(stages.indexOf("look")).toBeGreaterThan(i + 11); // 다 단 뒤에 물러나 바라본다
+    expect(carried).toEqual(["arms", "nose", "hat"]);
+    expect(planted).toHaveLength(4);
+    expect(planted.slice(2)).toEqual(["nose", "hat"]);
+    expect(planted.slice(0, 2).sort()).toEqual(["arm0", "arm1"]);
+  });
+
+  it("마당: 알릴 때 소품 모양(당근 쪽·모자 기울기·팔 각도)을 같이 알리고, 그때는 소품이 다 달려 있고 바라보는 중이다", () => {
+    const { emitted, atEmit, done } = run("world");
+    expect(done).toBe(true);
+    expect(emitted).toHaveLength(1);
+    const p = emitted[0].props!;
+    expect([-1, 1]).toContain(p.nose);
+    expect(Number.isFinite(p.tilt)).toBe(true);
+    expect(p.arm).toHaveLength(2);
+    expect(p.arm.every((a) => a > 0.2 && a < 1)).toBe(true);
+    expect(atEmit!.pp.sort()).toEqual(["arm0", "arm1", "hat", "nose"]);
+    expect(atEmit!.stage).toBe("look");
+  });
+
+  it("소품은 갑자기 나타나거나 순간이동하지 않는다: 더미는 위에서 떨어져 닿고, 물면 입으로 옮겨 가고, 던지면 날아가 붙는다 — 모든 소품의 그린 자리가 프레임마다 이어진다", () => {
+    const n = engine("world");
+    n.setWeather(SNOW); n.act("snowman");
+    wp.props = []; wp.logProps = true;
+    const series: Record<string, { x: number; y: number; frame: number; face: number }[]> = {};
+    let frame = 0;
+    const done = until(n, () => {
+      frame++;
+      if (frame % 2 === 0) { wp.props = []; n.draw(); const face = (n.cat as unknown as { face: number }).face; for (const q of wp.props) (series[q.key] ??= []).push({ x: q.x, y: q.y, frame, face }); }
+      return n.activity === null && n.cat.act === null;
+    }, 180 * 120);
+    wp.logProps = false;
+    expect(done).toBe(true);
+    for (const key of ["arm0", "arm1", "nose", "hat"]) {
+      const s = series[key];
+      expect(s.length).toBeGreaterThan(100);
+      let worst = 0;
+      for (let i = 1; i < s.length; i++) if (s[i].frame - s[i - 1].frame === 2 && s[i].face === s[i - 1].face) worst = Math.max(worst, Math.hypot(s[i].x - s[i - 1].x, s[i].y - s[i - 1].y)); // 연속한 그림 사이(고양이가 몸을 돌리는 순간은 머리가 같이 뒤집히니 뺀다)
+      expect(worst, key).toBeLessThan(14); // 1/60 초에 14px(초속 840) 넘게 건너뛰지 않는다 — 던지는 가장 빠른 순간이 10px 쯤
+      // 처음엔 바닥 위 높은 데서 시작해(위에서 떨어진다) 바닥에 닿는다
+      expect(s[0].y, key).toBeLessThan(n.floorY - 40 * n.S);
+      expect(Math.max(...s.slice(0, 80).map((p) => p.y)), key).toBeGreaterThan(n.floorY - 8 * n.S);
+    }
+  });
+
+  it("당근은 네코가 서 있는 쪽을 본다(눈사람이 네코를 바라본다)", () => {
+    const n = engine("world");
+    n.setWeather(SNOW); n.act("snowman");
+    n.step(1);
+    const A = n.cat.act as unknown as SnowAct;
+    expect(A.sprops!.nose).toBe(A.side);
+  });
+
+  it("방·거실: 소품은 안 단다(쏙 들어가 안 남는 눈사람 — 예전 그대로)", () => {
+    const { stages, emitted, done } = run("room");
+    expect(done).toBe(true);
+    expect(emitted).toEqual([]);
+    expect(stages).not.toContain("fetch");
+    expect(stages).not.toContain("plant");
+  });
+
+  it("소품을 다는 중에(알리기 전) 끊기면 남지 않는다 — 예전처럼 쏙 들어가고 마당엔 아무것도 안 알린다", () => {
+    const n = engine("world"), got: unknown[] = [];
+    n.on("snowman" as never, ((e: unknown) => got.push(e)) as never);
+    n.setWeather(SNOW); n.act("snowman");
+    expect(until(n, () => (n.cat.act as unknown as SnowAct | null)?.stage === "plant", 180 * 120)).toBe(true);
+    n.setWeather(RAIN);
+    expect(n.activity).toBeNull();
+    expect(got).toEqual([]);
+    expect(n.leftovers).toBeGreaterThan(0); // 쏙 들어가는 중
+    n.step(240);
+    expect(n.leftovers).toBe(0);
+  });
+
+  it("다 쌓은 뒤 소품 달기는 한 눈사람에 18초 안(세 번의 짧은 심부름) — 엔진 한 스텝은 1/120 초", () => {
+    const { at, done } = run("world");
+    expect(done).toBe(true);
+    const sec = (at.emit - at.deco) / 120;
+    expect(sec).toBeLessThan(18);
+    expect(sec).toBeGreaterThan(8); // 물어 오고 달아 주는 동작이 눈에 보일 만큼은 걸린다
   });
 });
 

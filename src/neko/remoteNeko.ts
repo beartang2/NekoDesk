@@ -14,6 +14,8 @@ import { isXmasId, onSeason, xmasBringing, xmasTap, xmasWear } from "./xmasDay";
 import { breakSnowman, buildSnowman, meltSnowman, noteCatScreen, onSnowman, yardSnowman } from "./snowman";
 import { onWeatherNow } from "./weatherNow";
 import type { SnowView } from "./engine/snowman";
+import type { SnowProps } from "./engine/weather-play";
+import { visibleAccent } from "./engine/tone";
 
 /**
  * 메인 창 쪽 '모니터 화면' 자리 연결(docs/neko-screen-mode.md §4).
@@ -158,10 +160,10 @@ function pushSnow(): void {
   noteCatScreen(screens.cat ?? screens.main);
   const v = yardSnowman(), scale = useNekoStore.getState().stage.screenScale, raw = accentHex();
   // 포인트 색이 그대로면 엔진이 쌓을 때 쓴 색(바탕에 맞춘 것)으로 — 넘겨받을 때 안 튀게. 바꿨으면 새 색으로
-  const accent = v?.acc && v.base === raw ? v.acc : raw;
+  const accent = v?.acc && v.base === raw ? v.acc : /^#[0-9a-f]{6}$/i.test(raw) ? visibleAccent(raw, dark ? 0.15 : 0.93, !dark) : raw; // 새 색: 엔진이 바탕을 모를 때와 같이 앱 바탕에서 묻히지 않게(모자·목도리)
   for (const s of screens.screens) {
     const view: SnowView | null = v?.screen === s.id
-      ? { id: v.id, u: v.u, levels: v.levels, m: v.m, rot: v.rot, melting: (v.temp ?? 0) > 0, hold: snowHold, W: s.layout.w, H: s.layout.h, floorY: s.layout.ground, scale, accent, dark } : null;
+      ? { id: v.id, u: v.u, levels: v.levels, m: v.m, rot: v.rot, props: v.props, melting: (v.temp ?? 0) > 0, hold: snowHold, W: s.layout.w, H: s.layout.h, floorY: s.layout.ground, scale, accent, dark } : null;
     void emitTo(s.decor, "neko-snowman", view).catch(() => {});
   }
   // 네코가 이 모니터에 있으면 가끔 눈사람 쪽을 흘끗(엔진이 한가할 때 눈동자만). 바뀔 때만·새 엔진엔 다시
@@ -254,7 +256,7 @@ export function link(): void {
   addListener("snowman", (p) => {
     const before = yardSnowman();
     snowHold = true; // 이 눈사람이 처음 선물 창에 갈 때부터 hold
-    buildSnowman(screens?.cat ?? screens?.main, { ...(p as { u: number; levels: number; rot?: number[]; accent?: string }), base: accentHex() });
+    buildSnowman(screens?.cat ?? screens?.main, { ...(p as { u: number; levels: number; rot?: number[]; accent?: string; props?: SnowProps }), base: accentHex() });
     if (yardSnowman() === before) snowHold = false;
     else { clearTimeout(snowHoldT); snowHoldT = setTimeout(releaseSnow, 25_000); }
   });

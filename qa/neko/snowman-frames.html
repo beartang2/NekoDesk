@@ -9,7 +9,7 @@
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --user-data-dir=/tmp/snowman-chrome \
       --hide-scrollbars --force-device-scale-factor=2 --window-size=1500,1100 --virtual-time-budget=60000 \
       --screenshot=/tmp/snow.png "http://localhost:1420/qa/neko/snowman-frames.html?mode=break"
-  mode: build(네코가 굴려 쌓고 선물 창이 넘겨받기) · life(살랑·반짝) · melt(녹는 물방울·웅덩이·가라앉기) · break(눌러 부수기)
+  mode: build(네코가 굴려 쌓고 선물 창이 넘겨받기) · props(소품: 서 있기·살랑·녹아 떨어지기·부수기) · life(살랑·반짝) · melt(녹는 물방울·웅덩이·가라앉기) · break(눌러 부수기)
   accents: 쉼표로 포인트 색 여럿(기본 셋 — 줄마다 하나, 줄마다 밝은·어두운 바탕이 번갈아)
 -->
 <style>
@@ -27,6 +27,8 @@ import { snowLayer } from "/src/neko/engine/snowman.js";
 
 const q = new URLSearchParams(location.search);
 const mode = q.get("mode") || "break";
+const HW = 48; // 넘겨받기 차이를 재는 눈사람 반쪽의 폭(가지 팔 끝까지)
+const only = q.get("only"); // build 에서 only=props: 소품 달기 단계(물어 오기·곁으로·던져 달기)만 촘촘히
 const accents = (q.get("accents") || "#6a4fd3,#e8618c,#2f9e6b").split(",");
 const W = 900, H = 330, FLOOR = 306; // 가짜 모니터(마당 크기와 비슷한 비율로 작게)
 const DPR = window.devicePixelRatio || 1;
@@ -101,6 +103,43 @@ if (mode === "break") {
     run(layer, 0.7);
     cell(ctx, 4 * CW, (ai * 2 + 1) * CH, { dark, snow: c, cx: 450, label: `    +0.7s 웅덩이 ${layer.peek().away}` });
   });
+} else if (mode === "props") {
+  // 소품(나뭇가지 팔·당근 코·작은 모자): 서 있는 모습 · 살랑 한 번 · 녹으며 모자가 미끄러져 떨어지고 → 당근 → 팔 → 다 누운 모습 · 부수기
+  const PROPS = { nose: 1, tilt: 0.07, arm: [0.5, 0.32] };
+  const steps = [["서 있다", 1], ["미끄러짐", 0.7], ["모자 떨어짐", 0.56], ["당근·오른팔", 0.38], ["다 떨어짐", 0.26]];
+  const cols = 5, rows = accents.length * 3;
+  const ctx = makeSheet(cols, rows);
+  accents.forEach((accent, ai) => {
+    const dark = ai % 2 === 1, r0 = ai * 3 * CH;
+    // 1줄: 서 있는 모습 · 살랑 둘 (+ 눈이 쌓이지 않은 두 단 눈사람)
+    { const { c, layer } = newLayer(ai + 1); layer.set(view({ accent, dark, props: PROPS, hold: false }));
+      cell(ctx, 0, r0, { dark, snow: c, cx: 450, label: `${accent} 소품` });
+      let t = 0, got = 0; while (t < 40 && got < 2) { layer.step(1 / 60); t += 1 / 60; if (Math.abs(layer.peek().sway) > 0.85) { cell(ctx, (1 + got) * CW, r0, { dark, snow: c, cx: 450, label: `살랑 sw=${layer.peek().sway.toFixed(2)}` }); got++; t += 0.2; for (let i = 0; i < 12; i++) layer.step(1 / 60); } }
+      const two = newLayer(ai + 2); two.layer.set(view({ accent, dark, levels: 2, props: { nose: -1, tilt: -0.06, arm: [0.4, 0.55] }, hold: false }));
+      cell(ctx, 3 * CW, r0, { dark, snow: two.c, cx: 450, label: "두 단 · 당근 왼쪽" });
+    }
+    // 2~3줄: 녹는 단계(눈 m 을 줄이며 한 장씩) — 떨어지는 도중·누운 뒤
+    steps.forEach(([label, m], i) => {
+      const { c, layer } = newLayer(ai * 9 + i);
+      layer.set(view({ accent, dark, props: PROPS, hold: false, m: 1 }));
+      layer.set(view({ accent, dark, props: PROPS, hold: false, m }));
+      for (let k = 0; k < 60 * 6; k++) layer.step(1 / 60);
+      const p = layer.peek();
+      cell(ctx, i * CW, r0 + CH, { dark, snow: c, cx: 450, label: `m=${m} ${label} 누움:${p.fallen.join(",")}` });
+    });
+    // 3줄: 부서지기 중 한 장(소품이 튄다) · 낮은 눈으로 복원(누운 채로)
+    { const { c, layer } = newLayer(ai + 5); layer.set(view({ accent, dark, props: PROPS, hold: false })); layer.hit(450, FLOOR - 24); for (let k = 0; k < 14; k++) layer.step(1 / 60);
+      cell(ctx, 0, r0 + 2 * CH, { dark, snow: c, cx: 450, label: "부수기 +0.23s" });
+      for (let k = 0; k < 16; k++) layer.step(1 / 60);
+      cell(ctx, CW, r0 + 2 * CH, { dark, snow: c, cx: 450, label: "부수기 +0.5s" });
+      for (let k = 0; k < 24; k++) layer.step(1 / 60);
+      cell(ctx, 2 * CW, r0 + 2 * CH, { dark, snow: c, cx: 450, label: "부수기 +0.9s" });
+      const rs = newLayer(ai + 8); rs.layer.set(view({ accent, dark, props: PROPS, hold: false, m: 0.3 }));
+      cell(ctx, 3 * CW, r0 + 2 * CH, { dark, snow: rs.c, cx: 450, label: `복원 m=0.3 누움:${rs.layer.peek().fallen.length}` });
+      const dn = newLayer(ai + 9); dn.layer.set(view({ accent, dark, props: PROPS, hold: false, m: 0.28 })); dn.layer.set(null); for (let k = 0; k < 40; k++) dn.layer.step(1 / 60);
+      cell(ctx, 4 * CW, r0 + 2 * CH, { dark, snow: dn.c, cx: 450, label: "가라앉기" });
+    }
+  });
 } else if (mode === "life") {
   // 살랑: 한 번 불어 가는 동안(6~9.3초)의 여섯 장 + 반짝 둘
   const rows = accents.length * 2, cols = 5;
@@ -122,7 +161,7 @@ if (mode === "break") {
   });
 } else if (mode === "build") {
   // 네코가 굴려 쌓는 연출 → 다 쌓으면 선물 창이 이어 받는다. 줄마다 포인트 색(첫 줄은 전체 흐름, 나머지는 꾸밈~넘겨받기~끝)
-  const STEP = 1 / 60;
+  const STEP = 1 / 120; // 엔진 한 스텝(n.step(1))
   const frames = []; // 줄마다
   const zooms = [];
   const ctxs = [];
@@ -135,48 +174,50 @@ if (mode === "break") {
     n.setWeather({ kind: "snow", leaves: false });
     const { c, layer } = newLayer(ai + 11);
     let handed = null, endedAt = null, t = 0, spot = 450, side = 1;
-    const mk = (e, hold) => view({ id: "s1", u: e.u, levels: e.levels, rot: e.rot, accent: e.accent, dark, hold });
+    const mk = (e, hold) => view({ id: "s1", u: e.u, levels: e.levels, rot: e.rot, accent: e.accent, props: e.props, dark, hold });
     n.on("snowman", (e) => { handed = { ...e, t }; layer.set(mk(e, true)); });
     n.on("activity", (k) => { if (handed && k !== "snowman") layer.set(mk(handed, false)); }); // 호스트가 하는 일: 엔진이 활동을 끝내면 hold 를 걷는다
     n.act("snowman");
     const shots = [];
-    const every = ai === 0 ? 100 : 130;
+    const every = ai === 0 ? 200 : 260;
     let i = 0, lastStage = "";
-    const grab = (label) => shots.push({ label, spot, canvasCopy: (() => { const cc = document.createElement("canvas"); cc.width = W * DPR; cc.height = H * DPR; const x = cc.getContext("2d"); x.drawImage(c, 0, 0); const ec = document.createElement("canvas"); ec.width = eng.width; ec.height = eng.height; ec.getContext("2d").drawImage(eng, 0, 0); return { cc, ec, r: n.region }; })() });
+    const grab = (label) => shots.push({ label, spot, cx: only === "props" ? spot + side * 130 : spot, canvasCopy: (() => { const cc = document.createElement("canvas"); cc.width = W * DPR; cc.height = H * DPR; const x = cc.getContext("2d"); x.drawImage(c, 0, 0); const ec = document.createElement("canvas"); ec.width = eng.width; ec.height = eng.height; ec.getContext("2d").drawImage(eng, 0, 0); return { cc, ec, r: n.region }; })() });
     let beforeEnd = null, afterEnd = null;
-    while (i < 60 * 70) {
+    while (i < 120 * 70) {
       n.step(1); n.draw(); layer.step(STEP); t += STEP; i++;
       const A = n.cat.act;
       if (A?.key === "snowman" && A.spot != null) { spot = A.spot; side = A.side; }
       const stage = A ? `${A.stage}${A.k ?? ""}` : "—";
-      if (A && !(i % every) && !handed) grab(`${stage} ${t.toFixed(1)}s`);
-      if (A && stage !== lastStage && (A.stage === "deco" || A.stage === "look")) grab(`${stage} ${t.toFixed(1)}s`);
+      const pst = A && ["fetch", "take", "carry", "plant"].includes(A.stage);
+      if (A && !handed && (only === "props" ? pst && !(i % 30) : !(i % every))) grab(`${stage}${pst ? " " + (A.carry || "") + (A.stage === "plant" ? " " + A.st.toFixed(2) : "") : ""} ${t.toFixed(1)}s`);
+      if (A && stage !== lastStage && (A.stage === "deco" || A.stage === "look") && only !== "props") grab(`${stage} ${t.toFixed(1)}s`);
       lastStage = stage;
       if (handed && A && endedAt == null) { beforeEnd = (n.draw(), snapPix(c, eng, n, spot, side)); }
       if (handed && !A && endedAt == null) { endedAt = t; afterEnd = snapPix(c, eng, n, spot, side); grab(`engine 끝 ${t.toFixed(1)}s`); }
+      if (only === "props" && handed && t - handed.t > 0.3) break; // 소품 달기만 볼 땐 알린 뒤 바로 끝
       if (endedAt != null && t - endedAt > 8.5) break;
-      if (endedAt != null && !(i % 150)) grab(`그 뒤 ${t.toFixed(1)}s`);
+      if (endedAt != null && !(i % 300)) grab(`그 뒤 ${t.toFixed(1)}s`);
     }
     if (beforeEnd && afterEnd) { const d = diff(beforeEnd.data, afterEnd.data); log(`${accent}: 넘겨받기 전(엔진+선물창)·후(선물창) 눈사람 반쪽 최대 차이 ${d.max.toFixed(0)}/255 평균 ${d.mean.toFixed(2)}`); zooms.push({ accent, dark, a: beforeEnd.canvas, b: afterEnd.canvas }); }
     n.destroy();
     frames.push({ accent, dark, shots, c });
   }
   if (q.get("zoom")) { // 넘겨받는 순간만 크게: 끝 직전(엔진+선물창) | 끝난 직후(선물창) | 차이(×4)
-    const ctx = makeSheet(zooms.length * 2, 1, 0), c = document.getElementById("sheet");
+    const ctx = makeSheet(zooms.length * 2.2, 1, 0), c = document.getElementById("sheet");
     c.height = 360 * DPR; c.style.height = "360px";
     const cx = c.getContext("2d"); cx.scale(DPR, DPR);
     zooms.forEach((z, k) => {
-      const x0 = k * CW * 2;
+      const x0 = k * CW * 2.2;
       cx.fillStyle = z.dark ? BG.dark : BG.light; cx.fillRect(x0, 0, CW * 2, 360);
       cx.imageSmoothingEnabled = false;
-      cx.drawImage(z.a, x0 + 10, 30, 24 * 4, 100 * 4 * 0.85);
-      cx.drawImage(z.b, x0 + 130, 30, 24 * 4, 100 * 4 * 0.85);
+      cx.drawImage(z.a, x0 + 10, 30, HW * 3, 110 * 3);
+      cx.drawImage(z.b, x0 + 160, 30, HW * 3, 110 * 3);
       const da = z.a.getContext("2d").getImageData(0, 0, z.a.width, z.a.height), db = z.b.getContext("2d").getImageData(0, 0, z.b.width, z.b.height);
       const dd = document.createElement("canvas"); dd.width = z.a.width; dd.height = z.a.height;
       const dx = dd.getContext("2d"), im = dx.createImageData(dd.width, dd.height);
       for (let i = 0; i < da.data.length; i += 4) { const d = Math.max(Math.abs(da.data[i] - db.data[i]), Math.abs(da.data[i + 1] - db.data[i + 1]), Math.abs(da.data[i + 2] - db.data[i + 2])); im.data[i] = im.data[i + 1] = im.data[i + 2] = 255 - Math.min(255, d * 4); im.data[i + 3] = 255; }
       dx.putImageData(im, 0, 0);
-      cx.drawImage(dd, x0 + 250, 30, 24 * 4, 100 * 4 * 0.85);
+      cx.drawImage(dd, x0 + 310, 30, HW * 3, 110 * 3);
       cx.fillStyle = z.dark ? "#cfcbd8" : "#444"; cx.font = "11px system-ui"; cx.fillText(`${z.accent} 끝 직전 | 끝난 직후 | 차이×4`, x0 + 6, 14);
     });
     out.forEach((l, k) => { cx.fillStyle = "#fff"; cx.fillText(l, 8, 345 - (out.length - 1 - k) * 12); });
@@ -196,7 +237,7 @@ if (mode === "break") {
       ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, CW, CH); ctx.clip();
       ctx.fillStyle = f.dark ? BG.dark : BG.light; ctx.fillRect(x0, y0, CW, CH);
       ctx.fillStyle = f.dark ? "#2e2b36" : "#e4ded5"; ctx.fillRect(x0, y0 + CH - 24, CW, 24);
-      const cx = s.spot, sx = cx - CW / 2, sy = FLOOR - (CH - 24);
+      const cx = s.cx ?? s.spot, sx = cx - CW / 2, sy = FLOOR - (CH - 24);
       ctx.translate(x0 - sx, y0 - sy);
       ctx.drawImage(snow, 0, 0, W, H);
       ctx.drawImage(s.canvasCopy.ec, r.x, r.y, r.w, r.h);
@@ -209,15 +250,15 @@ if (mode === "break") {
   zooms.forEach((z, k) => {
     const x0 = k * CW, y0 = rows * CH + 50, sc = 1.6;
     ctx.fillStyle = z.dark ? BG.dark : BG.light; ctx.fillRect(x0, y0, CW, 190);
-    ctx.drawImage(z.a, x0 + 20, y0 + 20, 24 * 3, 100 * 1.6 * 1.0);
-    ctx.drawImage(z.b, x0 + 120, y0 + 20, 24 * 3, 100 * 1.6 * 1.0);
+    ctx.drawImage(z.a, x0 + 20, y0 + 20, HW * 2, 110 * 1.6);
+    ctx.drawImage(z.b, x0 + 130, y0 + 20, HW * 2, 110 * 1.6);
     ctx.fillStyle = z.dark ? "#cfcbd8" : "#444"; ctx.font = "11px system-ui"; ctx.fillText("끝 직전 | 끝난 직후 (반쪽 확대)", x0 + 6, y0 + 12);
   });
 }
 
 /** 눈사람 한쪽 절반의 합성 그림(눈사람 층 + 엔진) — 고양이는 눈사람 한쪽 옆에 앉으니 반대쪽 절반만 본다 */
 function snapPix(snow, eng, n, spot, side) {
-  const x0 = side > 0 ? spot - 27 : spot + 3, cw = 24, ch = 100;
+  const x0 = side > 0 ? spot - 3 - HW : spot + 3, cw = HW, ch = 110;
   const cc = document.createElement("canvas"); cc.width = cw * DPR; cc.height = ch * DPR;
   const x = cc.getContext("2d"); x.scale(DPR, DPR);
   x.translate(-x0, ch - FLOOR);

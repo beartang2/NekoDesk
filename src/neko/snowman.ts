@@ -4,7 +4,7 @@
  */
 import { useNekoStore } from "./nekoStore";
 import { weatherNowSnapshot } from "./weatherNow";
-import type { NekoWeather } from "./engine/weather-play";
+import type { NekoWeather, SnowProps } from "./engine/weather-play";
 
 export interface YardSnowman {
   id: string;
@@ -18,6 +18,8 @@ export interface YardSnowman {
   rot?: number[];
   acc?: string;
   base?: string;
+  /** 소품(나뭇가지 팔·당근 코·작은 모자)의 모양 — 없으면 소품 없이 쌓인 눈사람(이 기능 전에 저장된 것: 그대로 소품 없이 선다) */
+  props?: SnowProps;
   /** 남은 눈 1→0 */
   m: number;
   /** 마지막으로 녹인 때(ms)와 그때 안 기온(°C, 모르면 null) */
@@ -26,10 +28,19 @@ export interface YardSnowman {
 }
 
 const KEY = "nekodesk:yard-snowman";
+/** 엔진이 알려 준(저장돼 있던) 소품 모양이 쓸 만하면 그대로, 아니면 없는 것으로 */
+function okProps(p: unknown): SnowProps | undefined {
+  const v = p as Partial<SnowProps> | null | undefined;
+  if (!v || (v.nose !== 1 && v.nose !== -1) || !Number.isFinite(v.tilt) || !Array.isArray(v.arm) || v.arm.length !== 2 || !v.arm.every((a) => Number.isFinite(a))) return undefined;
+  return { nose: v.nose, tilt: v.tilt as number, arm: [v.arm[0], v.arm[1]] };
+}
 function load(): YardSnowman | null {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? "null") as YardSnowman | null;
-    return v && typeof v.screen === "string" && Number.isFinite(v.u) && v.m > 0 ? v : null;
+    if (!v || typeof v.screen !== "string" || !Number.isFinite(v.u) || !(v.m > 0)) return null;
+    const props = okProps(v.props);
+    const { props: _drop, ...rest } = v; // 모양이 깨진 소품은 버리고 소품 없는 눈사람으로
+    return props ? { ...rest, props } : rest;
   } catch { return null; }
 }
 let cur = load();
@@ -51,12 +62,12 @@ let seq = 0;
 /** 개발자 칸 '만들기'가 켠다: 눈 안 오는 날에도 쌓는 동안 날씨가 맞게(다 쌓거나 3분 지나면 꺼진다) */
 let forceBuild = false;
 /** 다 쌓았다(엔진 "snowman"). 서 있는 게 있으면 안 바꾼다(한 번에 하나) */
-export function buildSnowman(screen: string | null | undefined, { u, levels, rot, accent, base }: { u: number; levels: number; rot?: number[]; accent?: string; base?: string }, now = Date.now()): void {
+export function buildSnowman(screen: string | null | undefined, { u, levels, rot, accent, base, props }: { u: number; levels: number; rot?: number[]; accent?: string; base?: string; props?: SnowProps }, now = Date.now()): void {
   forceBuild = false;
   if (cur || !screen || !Number.isFinite(u)) return;
   set({
     id: `s${now}.${seq++}`, screen, u: Math.min(1, Math.max(0, u)), levels: levels >= 3 ? 3 : 2, m: 1, at: now, temp: tempNow(),
-    ...(Array.isArray(rot) ? { rot: rot.filter((r) => Number.isFinite(r)).slice(0, 3) } : {}), ...(accent ? { acc: accent } : {}), ...(base ? { base } : {}),
+    ...(Array.isArray(rot) ? { rot: rot.filter((r) => Number.isFinite(r)).slice(0, 3) } : {}), ...(accent ? { acc: accent } : {}), ...(base ? { base } : {}), ...(okProps(props) ? { props: okProps(props) } : {}),
   });
 }
 /** 눌러서 부쉈다 */
@@ -89,6 +100,13 @@ export function devBuildSnowman(): void {
   set(null);
   forceBuild = true;
   setTimeout(() => { forceBuild = false; }, 180_000);
+}
+/** 개발자 칸 '만들기': 소품(가지 팔·당근·모자)까지 단 눈사람을 지금 네코가 있는 모니터에 바로 세운다(서 있던 것은 치우고). 연출 없이 모습만 본다 */
+export function devMakeSnowman(now = Date.now()): void {
+  if (!catScreen) return;
+  forceBuild = false;
+  set(null);
+  buildSnowman(catScreen, { u: 0.5, levels: 3, rot: [0.5, 1.7, 2.6], props: { nose: 1, tilt: 0.06, arm: [0.5, 0.36] } }, now);
 }
 /** 개발자 칸: 4분의 1 녹인다(물방울이 보이게 기온은 영상으로) */
 export function devMeltSnowman(): void {

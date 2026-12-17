@@ -1,4 +1,8 @@
 // snowman.js 의 타입
+import type { PropMove, SnowProps } from "./weather-play";
+
+/** 소품이 떨어지는 때(남은 눈 m 이 이보다 낮아지면) */
+export const FALL_AT: { hat: number; nose: number; arm1: number; arm0: number };
 export const SNOW_R: number[];
 export function stackYs(radii: number[], floorY: number): number[];
 export const meltK: (m: number) => number;
@@ -10,6 +14,8 @@ export interface SnowView {
   id: string; u: number; levels: number; m: number;
   /** 눈덩이마다 구른 각도(무늬) — 엔진이 쌓을 때 그린 것과 같게 */
   rot?: number[];
+  /** 소품(나뭇가지 팔·당근 코·작은 모자) — 없으면 안 단 눈사람 */
+  props?: SnowProps;
   /** 녹는 중(영상 기온) — 물방울이 똑 */
   melting?: boolean;
   /** 고양이 창(엔진)이 아직 같은 눈사람을 그리는 동안 — 살랑·반짝·물방울을 시작하지 않는다(가려져 있다 걷힐 때 튀어나오지 않게) */
@@ -18,7 +24,7 @@ export interface SnowView {
 }
 export function drawYardSnowman(
   ctx: CanvasRenderingContext2D, balls: Ball[],
-  v: { m: number; accent: string; dark: boolean; sw?: number; deco?: number; wet?: number; puddleA?: number; ripples?: { x: number; t: number }[]; glint?: { x: number; y: number; s: number } | null },
+  v: { m: number; accent: string; dark: boolean; sw?: number; deco?: number; props?: SnowProps; pm?: { arm?: PropMove[]; nose?: PropMove; hat?: PropMove }; wet?: number; puddleA?: number; ripples?: { x: number; t: number }[]; glint?: { x: number; y: number; s: number } | null },
   g: { floorY: number; S: number },
 ): void;
 export interface SnowLayerOptions { onChange?: () => void; still?: () => boolean; rand?: () => number; manual?: boolean }
@@ -28,6 +34,6 @@ export function snowLayer(canvas: HTMLCanvasElement, o?: SnowLayerOptions): {
   hit(x: number, y: number): string | null;
   /** 시간을 dt 초 흘린다(manual 일 때 시험·캡처가 부른다) */
   step(dt: number): void;
-  peek(): { sway: number; glint: boolean; drops: number; ripples: number; bits: number; ghost: boolean; away: boolean; m: number };
+  peek(): { sway: number; fallen: string[]; falling: string[]; lie: Record<string, [number, number]>; glint: boolean; drops: number; ripples: number; bits: number; ghost: boolean; away: boolean; m: number };
   destroy(): void;
 };

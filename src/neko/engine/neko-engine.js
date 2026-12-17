@@ -6022,6 +6022,112 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const end = clamp(dest + side * (36 * S + R), walkLo(), walkHi());
     return { R, dest, end, start: clamp(end + side * 70 * S, walkLo(), walkHi()) };
   }
+  /* 소품 달기(마당 — 사용자 2026-12-17): 다 쌓고 꾸민 뒤 네코가 가지 팔·당근 코·모자를 하나씩 물어다 달아 준다.
+     소품 더미(바닥) → 물어 오기(take) → 입에 문 채 눈사람 곁으로(carry) → 던져 꽂고·박고·얹기(plant) → 다음 소품. 모양은 weather-play propParts */
+  const PIECE = { arms: ["arm0", "arm1"], nose: ["nose"], hat: ["hat"] };
+  const snowCols = () => ({ eye: ptc(-0.65), scarf: ptc(0), scarfLo: ptc(-0.22), button: ptc(-0.3), hat: ptc(0), hatLo: ptc(-0.28), hatHi: ptc(0.5) });
+  const snowPts = (A) => A.balls.map((b, i) => ({ x: A.spot, y: stackY(A, i), r: b.r }));
+  const snowSpots = (A) => WP.propSpots(snowPts(A), A.sprops);
+  /** 소품 더미의 자리(눈사람에서 R0 + 190 쪽 바닥, 소품마다 조금씩 비켜) */
+  const PILE_AT = { arm0: -10, arm1: 6, nose: 20, hat: 38 }, GROUP = { arm0: "arms", arm1: "arms", nose: "nose", hat: "hat" }, PILE_KEYS = ["arm0", "arm1", "nose", "hat"];
+  const pileX = (A, key) => clamp(A.spot + A.side * (A.balls[0].r + 190 * S + PILE_AT[key] * S), 24 * S, W - 24 * S);
+  /** 달 때 서는 자리(눈사람 곁)·물어 올 자리(이번 소품 앞에 입이 닿게) */
+  function propPath(A) {
+    const R0 = A.balls[0].r, d = A.side, key = PIECE[A.queue[0]]?.[0] ?? "hat";
+    return { stand: clamp(A.spot + d * (R0 + 68 * S), walkLo(), walkHi()), take: clamp(pileX(A, key) - d * 52 * S, walkLo(), walkHi()) };
+  }
+  /** 심부름 길: 가까워지면(느려지는 중이라 멈춰 서길 기다리지 않고) 다 온 것으로 */
+  const errandArrive = (x) => { if (Math.abs(cat.x - clamp(x, walkLo(), walkHi())) < 9 * S && cat.mode === "walk") return true; return approachX(x, 6); };
+  /** 소품이 붙는 한 점(고양이가 볼 곳·먼지가 일 곳) */
+  function snowAttach(A, key) {
+    const sp = snowSpots(A);
+    return key === "nose" ? [sp.nose.x + sp.nose.n * sp.nose.len * 0.5, sp.nose.y] : key === "hat" ? [sp.hat.x, sp.hat.y] : [sp.arm[+key.slice(3)].x, sp.arm[+key.slice(3)].y];
+  }
+  /** 붙은 소품의 움직임: 가지·당근은 던져 온 끝이 살짝 빠진 채(SLIDE0)로 닿아 꾹 밀려 들어가 박히고(조금 더 들어갔다 제자리), 모자는 얹힌 뒤 한 번 튀고 흔들리다 가라앉는다 */
+  const SLIDE0 = 0.14;
+  function propMove(A, key) {
+    const at = A.pp[key];
+    if (!(at >= 0)) return { off: true };
+    const t = A.t - at;
+    return key === "hat" ? { dy: -0.16 * A.balls[A.balls.length - 1].r * Math.exp(-8 * t) * Math.abs(Math.sin(13 * t)), rot: 0.1 * Math.exp(-8 * t) * Math.sin(16 * t) } : { slide: SLIDE0 * (1 - smooth(t / 0.12)) - 0.03 * Math.exp(-12 * t) * Math.sin(30 * t) };
+  }
+  /** 붙기 직전 자리(던져 온 끝이 닿는 곳): 가지·당근은 SLIDE0 만큼 빠진 자리 */
+  const approachPart = (A, key) => WP.propParts(snowPts(A), A.sprops, { arm: [{ slide: key === "arm0" ? SLIDE0 : 0 }, { slide: key === "arm1" ? SLIDE0 : 0 }], nose: { slide: key === "nose" ? SLIDE0 : 0 } }).find((q) => q.key === key);
+  /** 바닥에 누운 소품 더미의 한 조각 */
+  function pileRest(A, key) {
+    const sp = snowSpots(A), x = pileX(A, key), y = floorY + 1 * S, d = A.side, len = sp.arm[0].len + sp.arm[0].dep;
+    if (key === "nose") return { key, kind: "carrot", x, y: y - 3 * S, ang: d > 0 ? 0.04 : Math.PI - 0.04, len: sp.nose.len, k: 1 };
+    if (key === "hat") return { key, kind: "hat", x, y: y - 0.1 * sp.hat.r, rot: d * 0.1, r: sp.hat.r, k: 1 };
+    return { key, kind: "twig", x, y: y - 1.5 * S, ang: key === "arm0" ? (d > 0 ? 0.12 : Math.PI - 0.12) : d > 0 ? -0.08 : Math.PI + 0.08, len, w: sp.arm[0].w, k: 1 };
+  }
+  /** 더미가 놓이는 모습(i 번째): 위에서 툭 떨어져(옅게 나타나며) 바닥에 한 번 튕기고 눕는다 — dy 높이(≤0)·a 불투명·hit 처음 닿았다·tumble 구르는 정도 */
+  function pileDrop(A, i) {
+    const t = A.t - A.pile - 0.05 - i * 0.16, g = 620 * S, h0 = 80 * S, tl = Math.sqrt((2 * h0) / g);
+    if (t <= 0) return { dy: -h0, a: 0, hit: false, tumble: 0.9 };
+    if (t < tl) return { dy: -(h0 - 0.5 * g * t * t), a: Math.min(1, t / 0.12), hit: false, tumble: 0.9 * (1 - t / tl) };
+    const tb = t - tl, vb = 0.3 * g * tl;
+    return { dy: tb < (2 * vb) / g ? -(vb * tb - 0.5 * g * tb * tb) : 0, a: 1, hit: true, tumble: 0 };
+  }
+  function pileStep(A) { // 처음 닿는 순간 먼지가 인다
+    if (A.pile == null) return;
+    PILE_KEYS.forEach((k, i) => { if (!A.landed[i] && pileDrop(A, i).hit) { A.landed[i] = true; const q = pileRest(A, k); if (!reduced.matches) burst(q.x, floorY - 2 * S, 3, "#ffffff"); } });
+  }
+  function drawPile(A, cols) {
+    PILE_KEYS.forEach((k, i) => {
+      if (A.took[GROUP[k]]) return;
+      const q = pileRest(A, k), dr = pileDrop(A, i);
+      if (dr.a <= 0) return;
+      const up = Math.min(1, -dr.dy / (80 * S));
+      ctx.save(); ctx.globalAlpha *= dr.a;
+      ctx.save(); ctx.globalAlpha *= 1 - 0.6 * up; ctx.fillStyle = theme.shadow; ctx.beginPath(); ctx.ellipse(q.x, floorY + 0.8 * S, (q.kind === "hat" ? q.r * 0.6 : q.len * 0.42) * (1 - 0.35 * up), 1.5 * S, 0, 0, TAU); ctx.fill(); ctx.restore(); // 바닥 그림자
+      WP.drawProp(ctx, { ...q, y: q.y + dr.dy, ang: (q.ang || 0) + dr.tumble, rot: (q.rot || 0) + dr.tumble }, cols);
+      ctx.restore();
+    });
+  }
+  function drawSnowProps(A, on) {
+    const m = { arm: [propMove(A, "arm0"), propMove(A, "arm1")], nose: propMove(A, "nose"), hat: propMove(A, "hat") }, cols = snowCols();
+    WP.drawSnowmanProps(ctx, on, A.sprops, cols, m);
+    drawPile(A, cols);
+  }
+  /** 물고 있는(또는 던져 날아가는) 소품들 — 고양이 앞에 그린다 */
+  function carriedParts(A) {
+    if (!A.carry) return [];
+    const c = cat, f = c.face, m = mouthPt(), sp = snowSpots(A);
+    const items = PIECE[A.carry].filter((k) => !(A.pp[k] >= 0)), cur = A.stage === "plant" ? plantItem(A) : null;
+    const bob = A.stage === "carry" ? Math.sin(A.t * 11) * 0.05 : 0, tk = (A.t - A.took[A.carry]) / 0.24; // 걸음 따라 살짝 흔들리고, 막 문 것은 더미에서 입으로 옮겨 온다
+    return items.map((k, j) => {
+      if (k === cur && A.st >= 0.22) { // 던져 날아간다(입 → 붙기 직전 자리, 포물선)
+        const fin = approachPart(A, k), e = smooth((A.st - 0.22) / 0.24);
+        return { ...fin, x: lerp(A.mp[0], fin.x, e), y: lerp(A.mp[1], fin.y, e) - Math.sin(Math.PI * e) * 22 * S };
+      }
+      const q = k === "hat" ? { key: k, kind: "hat", x: m[0] + f * 5 * S, y: m[1] + 3 * S, rot: f * 0.8 + bob, r: sp.hat.r, k: 1 }
+        : k === "nose" ? { key: k, kind: "carrot", x: m[0], y: m[1] + S, ang: (f > 0 ? 0.28 : Math.PI - 0.28) + bob, len: sp.nose.len, k: 1 }
+          : { key: k, kind: "twig", x: m[0] + f * (sp.arm[0].len + sp.arm[0].dep) * 0.32, y: m[1] - (2 + 2 * j) * S, ang: (f > 0 ? -0.32 - 0.28 * j : Math.PI + 0.32 + 0.28 * j) + bob, len: sp.arm[0].len + sp.arm[0].dep, w: sp.arm[0].w, k: 1 };
+      if (!(tk < 1)) return q;
+      const r = pileRest(A, k), e = smooth(tk); // 더미 자리 → 입(포물선으로 살짝 들려)
+      return { ...q, x: lerp(r.x, q.x, e), y: lerp(r.y, q.y, e) - Math.sin(Math.PI * e) * 9 * S, ang: lerp(r.ang ?? 0, q.ang ?? 0, e), rot: lerp(r.rot ?? 0, q.rot ?? 0, e) };
+    });
+  }
+  /** 지금 달고 있는 소품(가지는 고양이 쪽 팔부터) */
+  const plantItem = (A) => (A.queue[0] === "arms" ? (A.side > 0 ? ["arm1", "arm0"] : ["arm0", "arm1"])[A.pi] : A.queue[0]);
+  function plantStep(A) {
+    const item = plantItem(A);
+    A.tg = snowAttach(A, item);
+    if (A.st > 0.46 && !(A.pp[item] >= 0)) { A.pp[item] = A.t; burst(A.tg[0], A.tg[1], 4, "#ffffff"); }
+    if (A.st > 0.85) {
+      A.st = 0; A.pi++; A.mp = mouthPt();
+      if (A.pi >= PIECE[A.queue[0]].length) { A.queue.shift(); A.pi = 0; A.carry = null; if (A.queue.length) { A.stage = "fetch"; setMode("idle"); } else toLook(A); }
+    }
+  }
+  /** 다 만들었다: 물러나 바라본다. 마당은 남는다(사용자 2026-12-17) — 선물 창이 같은 자리에 이어 그리게 알리고, 끝날 때 쏙 들어가지 않는다(kept) */
+  function toLook(A) {
+    A.stage = "look"; A.st = 0; setMode("idle");
+    if (WORLD) A.emitIn = A.sprops ? 1 : 0; // 소품이 달린 뒤 통통이 가라앉고서 알린다(선물 창 그림과 겹쳐 출렁여 보이지 않게)
+  }
+  function snowEmit(A) {
+    A.emitIn = null; A.kept = true; // 알린 때부터 남는다(그 전에 끊기면 예전처럼 쏙 들어간다)
+    emit("snowman", { u: A.spot / W, levels: A.levels, rot: A.balls.map((b) => b.rot), accent: theme.accent, ...(A.sprops ? { props: A.sprops } : {}) }); // 눈덩이 무늬·꾸밈 색까지 같게 — 넘겨받을 때 안 튀게
+  }
   function snowmanWander(A) {
     const c = cat, p = A.stage === "go" || A.stage === "push" ? snowPath(A) : null;
     if (A.stage === "go") { // 출발 자리로 가서 눈사람 쪽을 보고, 발 앞에 작은 눈덩이가 뿅
@@ -6033,6 +6139,16 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       return;
     }
     if (A.stage === "push" && approachX(p.end, 4) && A.st > 1.2) { A.stage = "nudge"; A.st = 0; A.from = A.balls[A.k].x; setMode("act"); }
+    if (A.stage === "fetch") { // 소품 더미로 걸어가 그쪽을 본다
+      if (!errandArrive(propPath(A).take)) return;
+      if (c.face !== A.side) { c.face = A.side; setMode("idle"); return; }
+      A.stage = "take"; A.st = 0; c.vx = 0; c.speed = 0; setMode("act"); return;
+    }
+    if (A.stage === "carry") { // 입에 문 채 눈사람 곁으로 가 눈사람을 본다
+      if (!errandArrive(propPath(A).stand)) return;
+      if (c.face !== -A.side) { c.face = -A.side; setMode("idle"); return; }
+      A.stage = "plant"; A.st = 0; A.pi = 0; A.mp = mouthPt(); c.vx = 0; c.speed = 0; setMode("act"); return;
+    }
     if (A.stage === "deco" || A.stage === "look") { // 눈사람을 본다(바라볼 땐 한 걸음 물러나서)
       if (A.stage === "look" && !approachX(clamp(A.spot + A.side * (A.balls[0].r + 96 * S), walkLo(), walkHi()), 8)) return;
       const f = Math.sign(A.spot - c.x) || c.face;
@@ -6064,11 +6180,16 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         if (A.stage === "go") setMode("idle"); else A.deco = A.t;
       }
     } else if (A.stage === "deco" && A.st > 1.2) {
-      A.stage = "look"; A.st = 0; setMode("idle");
-      // 마당은 남는다(사용자 2026-12-17): 선물 창이 같은 자리에 이어 그리게 알리고, 끝날 때 쏙 들어가지 않는다(kept)
-      if (WORLD) { A.kept = true; emit("snowman", { u: A.spot / W, levels: A.levels, rot: A.balls.map((b) => b.rot), accent: theme.accent }); } // 눈덩이 무늬·꾸밈 색까지 같게 — 넘겨받을 때 안 튀게
-    }
-    else if (A.stage === "look" && A.st > 3.4) endAct();
+      if (A.sprops) { A.stage = "fetch"; A.st = 0; A.pile = A.t; setMode("idle"); } // 마당: 소품을 하나씩 물어다 단다
+      else toLook(A);
+    } else if (A.stage === "take") { // 소품 더미에서 하나(가지는 둘) 문다
+      if (A.st > 0.35 && A.took[A.queue[0]] == null) { A.took[A.queue[0]] = A.t; A.carry = A.queue[0]; }
+      if (A.st > 0.75) { A.stage = "carry"; A.st = 0; setMode("idle"); }
+    } else if (A.stage === "plant") plantStep(A);
+    pileStep(A);
+    A.pace = A.stage === "fetch" || A.stage === "carry" ? 1.5 : null; // 심부름은 평소보다 빠른 걸음
+    if (A.stage === "look" && A.emitIn != null && (A.emitIn === 0 || A.st >= A.emitIn)) snowEmit(A);
+    if (A.stage === "look" && A.st > 3.4) endAct();
   }
   function snowmanPose(A, ramp) {
     const c = cat, b = A.balls[A.k] || A.balls[A.balls.length - 1];
@@ -6077,6 +6198,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       return { tilt: -0.2 * w, expr: "curious", ear: 0.05, look: pt, feetW: w, feet: { [NEAR_FRONT]: () => pt, [FAR_FRONT]: () => [pt[0] - c.face * 4 * S, pt[1] + 3 * S] }, reach: { [NEAR_FRONT]: 1.4, [FAR_FRONT]: 1.4 } };
     }
     if (A.stage === "nudge") return { tilt: 0.1, ear: -0.05, expr: "curious", look: b ? [b.x, floorY - b.r] : null };
+    if (A.stage === "take") { // 고개를 낮춰 소품 더미에서 문다
+      const k = smooth(A.st / 0.25) * (1 - smooth((A.st - 0.5) / 0.25));
+      return { tilt: 0.28 * k, dy: 6 * k, tt: 0.3 * k, ear: -0.08, expr: "curious", look: [pileX(A, PIECE[A.queue[0]][0]), floorY - 4 * S] };
+    }
+    if (A.stage === "plant") { // 일어서 앞발을 뻗어 톡 — 물고 온 걸 던져 꽂는다
+      const u = A.st, w = smooth(u / 0.2) * (1 - smooth((u - 0.6) / 0.25)), sw = Math.sin(clamp((u - 0.2) / 0.28, 0, 1) * Math.PI), tg = A.tg || [A.spot, floorY - 40 * S];
+      const m = mouthPt(), pt = [lerp(m[0], tg[0], 0.55 * sw), lerp(m[1] + 6 * S, tg[1], 0.55 * sw)];
+      return { tilt: -0.34 * w, expr: "curious", ear: 0.1, lid: 0, look: tg, feetW: sw * ramp, feet: { [NEAR_FRONT]: () => pt }, reach: { [NEAR_FRONT]: 1.45 } };
+    }
     const top = A.balls[A.balls.length - 1], ty = top ? stackY(A, A.balls.length - 1) : floorY - 30 * S;
     if (A.stage === "deco") { // 앞발로 톡톡 꾸민다
       const k = Math.max(0, Math.sin(A.st * TAU * 1.6)), pt = [A.spot - c.face * (top ? top.r : 8 * S), ty + 4 * S];
@@ -6092,7 +6222,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       if (!b.on || i === 0) { ctx.fillStyle = theme.shadow; ctx.beginPath(); ctx.ellipse(x, floorY + 0.6 * S, b.r * 0.95, 2.2 * S, 0, 0, TAU); ctx.fill(); }
       withPop(x, y + b.r, popIn(A.t - b.born), () => WP.drawSnowball(ctx, x, y, b.r, b.rot));
     });
-    if (A.deco >= 0) WP.drawSnowmanDeco(ctx, pts.filter((_, i) => A.balls[i].on), popIn(A.t - A.deco)[0], { eye: ptc(-0.65), scarf: ptc(0), scarfLo: ptc(-0.22), button: ptc(-0.3) });
+    if (A.deco >= 0) {
+      const on = pts.filter((_, i) => A.balls[i].on);
+      WP.drawSnowmanDeco(ctx, on, popIn(A.t - A.deco)[0], snowCols());
+      if (A.sprops && A.pile != null) drawSnowProps(A, on);
+    }
   }
   defineActivity("snowman", {
     name: "눈사람 만들기", label: "눈사람 만드는 중", roam: true,
@@ -6104,12 +6238,16 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       if (A.side > 0 && hi - need >= m) A.spot = Math.min(A.spot, hi - need);
       else if (A.side < 0 && lo + need <= W - m) A.spot = Math.max(A.spot, lo + need);
       A.levels = Math.random() < 0.5 ? 2 : 3; A.balls = []; A.k = 0; A.stage = "go"; A.st = 0; A.deco = -1;
+      // 마당만 소품을 단다(방·거실은 쏙 들어가 안 남는다): 당근은 네코가 있는 쪽을 보고, 모자 기울기·팔 각도는 눈사람마다 조금씩
+      A.sprops = WORLD ? { nose: A.side, tilt: (Math.random() - 0.5) * 0.16, arm: [0.32 + Math.random() * 0.3, 0.32 + Math.random() * 0.3] } : null;
+      A.pp = {}; A.took = {}; A.queue = ["arms", "nose", "hat"]; A.pi = 0; A.carry = null; A.pile = null; A.emitIn = null; A.landed = [];
       kit.back(() => [A.spot, floorY], () => drawSnowman(A), { follow: true });
     },
     wander: snowmanWander,
     step(A, dt) { if (!offWeather(A)) snowmanStep(A, dt); },
     look(A) { const b = A.balls[A.k]; return b ? [b.x, b.y ?? floorY - b.r] : [A.spot, floorY - 20 * S]; },
     pose: snowmanPose,
+    drawFront(A) { if (A.sprops) { const cols = snowCols(); for (const q of carriedParts(A)) WP.drawProp(ctx, q, cols); } }, // 입에 문(던지는) 소품
   });
 
   // ── 천둥: 상자에 숨어 빼꼼 — 상자 놀이(box)의 상자·자세를 그대로 쓰고 단계만 번쩍임이 정한다 ──

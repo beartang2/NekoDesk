@@ -19,7 +19,7 @@ import { useNekoStore } from "./nekoStore";
 import { breakSnowman, yardSnowman } from "./snowman";
 
 const scr = (cat: string) => ({ main: "A", cat, screens: [["A", 800], ["B", 1200]].map(([id, w]) => ({ id, layout: { w, h: 600, ground: 560 }, decor: `neko-decor-${id}` })) });
-type View = { id: string; u: number; m: number; W: number; floorY: number; rot?: number[]; melting?: boolean; accent: string };
+type View = { id: string; u: number; m: number; W: number; floorY: number; rot?: number[]; melting?: boolean; accent: string; props?: unknown };
 const snowSent = () => Object.fromEntries(tauri.sent.splice(0).filter(([, ev]) => ev === "neko-snowman").map(([to, , p]) => [to, p as View | null]));
 
 describe("마당 눈사람 호스트", () => {
@@ -74,6 +74,27 @@ describe("마당 눈사람 호스트", () => {
     tauri.handlers.get("neko-decor-ready")?.({ payload: undefined });
     v = snowSent()["neko-decor-A"]!;
     expect(v).toMatchObject({ accent: "#445566", rot: [1.5, 2.5, 3.5] });
+  });
+
+  it("소품(가지 팔·당근·모자) 모양을 저장해 선물 창에 그대로 넘긴다. 포인트 색을 바꾸면 모자·목도리 색은 앱 바탕에서 묻히지 않게 옮긴다(엔진이 바탕을 모를 때와 같은 규칙)", () => {
+    link();
+    tauri.handlers.get("neko-screens")?.({ payload: scr("A") });
+    accent.now = "#112233";
+    const props = { nose: -1, tilt: 0.04, arm: [0.45, 0.33] };
+    dispatchEvt({ ev: "snowman", payload: { u: 0.4, levels: 3, rot: [1, 2, 3], accent: "#aabbcc", props } });
+    expect(yardSnowman()!.props).toEqual(props);
+    expect(snowSent()["neko-decor-A"]).toMatchObject({ props, accent: "#aabbcc" }); // 쌓을 때 엔진이 쓴(바탕에 맞춘) 색 그대로
+    accent.now = "#f6f6f6"; // 포인트 색을 거의 흰색으로 — 밝은 앱 바탕에 묻힌다
+    tauri.handlers.get("neko-decor-ready")?.({ payload: undefined });
+    const v = snowSent()["neko-decor-A"]!;
+    expect(v.accent).not.toBe("#f6f6f6");
+    expect(parseInt(v.accent.slice(1, 3), 16)).toBeLessThan(0xf6); // 더 짙게 옮겼다
+    expect(v).toMatchObject({ props });
+    // 소품 없이 쌓인(옛) 눈사람은 props 가 없다
+    breakSnowman(yardSnowman()!.id);
+    snowSent();
+    dispatchEvt({ ev: "snowman", payload: { u: 0.5, levels: 2 } });
+    expect(snowSent()["neko-decor-A"]!.props).toBeUndefined();
   });
 
   it("네코가 그 모니터에 있으면 마당 엔진에 눈사람 자리를 알려 가끔 흘끗 보게 한다 — 다른 모니터면 null, 바뀔 때만, 새 엔진엔 다시", () => {
