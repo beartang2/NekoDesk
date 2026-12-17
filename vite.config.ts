@@ -52,5 +52,7 @@ export default defineConfig(async () => ({
     watch: {
       ignored: ["**/src-tauri/**"],
     },
+    // 여러 세션이 같은 파일을 고치는 동안 문법 오류 창이 앱 화면을 덮지 않게(오류는 터미널·콘솔에만 남는다)
+    hmr: { overlay: false },
   },
 }));
