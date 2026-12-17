@@ -47,7 +47,7 @@ export function NekoDevPlay({ onClose }: { onClose?: () => void }) {
   const showXmas = (k: SeasonDev | null) => { setXmasDev(k); setXmas(k); };
   const [denied, setDenied] = useState<string | null>(null);
   // 날기는 엔진이 답한다(마당은 다른 창이라 늦게 온다): 날면 설정을 닫아 네코가 보이게 하고, 못 하면 까닭을 그 자리에
-  useEffect(() => ctrl?.on("devFlyResult", (r) => { if (r.block) setDenied(`${RIDE_LABEL[r.ride] ?? r.ride}: ${r.block}`); else onClose?.(); }), [ctrl, onClose]);
+  useEffect(() => ctrl?.on?.("devFlyResult", (r) => { if (r.block) setDenied(`${RIDE_LABEL[r.ride] ?? r.ride}: ${r.block}`); else onClose?.(); }), [ctrl, onClose]);
   if (!import.meta.env.DEV) return null;
 
   const c = ctrl as unknown as { decorCount?: number; towerOk?: boolean; furniture?: { kind: string; uses?: string[] }[] } | null;
