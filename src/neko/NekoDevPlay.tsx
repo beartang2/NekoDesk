@@ -8,7 +8,8 @@ import { CHOSEN_MS, CHOSEN_ONE_SHOT_MS } from "./nekoAct";
 import { useNekoController } from "./nekoHost";
 import { useNekoStore } from "./nekoStore";
 import { devBuildSnowman, devMakeSnowman, devMeltSnowman, playWeather } from "./snowman";
-import { FAKE_WEATHER, useDevTools, type FakeWeather } from "./devTools";
+import { FAKE_WEATHER, useDevTools, type FakeMusic, type FakeWeather } from "./devTools";
+import { readMusic } from "./ambient";
 import { DEV_SNAP } from "./nekoPhotos";
 import { nekoWeather, weatherNowSnapshot } from "./weatherNow";
 import { IS_PHONE } from "../lib/platform";
@@ -42,6 +43,7 @@ export function NekoDevPlay({ onClose }: { onClose?: () => void }) {
   const ctrl = useNekoController();
   const yard = useNekoStore((s) => s.stage.placement === "screen");
   const fake = useDevTools((s) => s.fakeWeather);
+  const fm = useDevTools((s) => s.fakeMusic);
   const [land, setLand] = useState("");
   const [xmas, setXmas] = useState<SeasonDev | null>(getXmasDev);
   const showXmas = (k: SeasonDev | null) => { setXmasDev(k); setXmas(k); };
@@ -54,6 +56,13 @@ export function NekoDevPlay({ onClose }: { onClose?: () => void }) {
   const c = ctrl as unknown as { decorCount?: number; towerOk?: boolean; furniture?: { kind: string; uses?: string[] }[] } | null;
   const furn = c?.furniture ?? [];
   const weather = playWeather(fake ? FAKE_WEATHER[fake] : nekoWeather(weatherNowSnapshot()));
+  // 이어폰 연결·해제·노래 시작·끝을 기기 없이: 감독이 읽는 outside 를 흉내로 바꾼다 — 실제와 같은 길(감독 곁들임 → 엔진 헤드폰·까딱)을 탄다. 날씨처럼 "실제"로 되돌린다
+  const music = (patch: Partial<FakeMusic>) => {
+    const o = useNekoApp.getState().outside, next = { ...(useDevTools.getState().fakeMusic ?? { out: o.musicOut ?? "speaker", playing: !!o.music }), ...patch };
+    useDevTools.setState({ fakeMusic: next });
+    useNekoApp.getState().setOutside({ ...o, music: next.playing, musicOut: next.out });
+  };
+  const realMusic = () => { useDevTools.setState({ fakeMusic: null }); void readMusic().then((m) => useNekoApp.getState().setOutside({ ...useNekoApp.getState().outside, ...m })); };
   const play = (k: NekoActivity) => useNekoApp.getState().choose(k, ONE_SHOT.has(k) ? CHOSEN_ONE_SHOT_MS : CHOSEN_MS);
   const rides = rig.RIDES as Record<string, Partial<Record<string, boolean>> & { yard?: boolean }>;
   const lands = (rig as unknown as { LANDS?: readonly string[] }).LANDS;
@@ -131,8 +140,11 @@ export function NekoDevPlay({ onClose }: { onClose?: () => void }) {
         </div>
         <div style={row}>
           <span>음악</span>
-          <button type="button" className="settings-btn" disabled={!ctrl} onClick={() => ctrl?.setMusicOut("speaker")}>스피커</button>
-          <button type="button" className="settings-btn" disabled={!ctrl} onClick={() => ctrl?.setMusicOut("earbuds")}>이어폰</button>
+          <button type="button" className="settings-btn" aria-pressed={fm?.out === "earbuds"} onClick={() => music({ out: "earbuds" })}>이어폰 연결</button>
+          <button type="button" className="settings-btn" aria-pressed={fm?.out === "speaker"} onClick={() => music({ out: "speaker" })}>연결 해제</button>
+          <button type="button" className="settings-btn" aria-pressed={fm?.playing === true} onClick={() => music({ playing: true })}>노래 시작</button>
+          <button type="button" className="settings-btn" aria-pressed={fm?.playing === false} onClick={() => music({ playing: false })}>노래 끝</button>
+          <button type="button" className="settings-btn" aria-pressed={!fm} onClick={realMusic}>실제 기기</button>
         </div>
         <div style={row}>
           <span>사진</span>

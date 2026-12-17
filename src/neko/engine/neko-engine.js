@@ -769,6 +769,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     carryStep(dt);
     magicStep(dt);
     hatStep(dt);
+    hpStep(dt);
     decorStep(dt); furnitureStep(dt); wandStep(dt);
     checkEdges(); // 방·거실은 leave(다른 장소로 가기)로만 열린다
     if (crossGoal != null && (!crossingEdge() || !freeRoam() || c.act)) { // 가다 다른 일로 목표가 바뀌었다: 연 끝을 닫는다
@@ -1127,7 +1128,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     let earT = { idle: 0, walk: -0.06, crouch: 0.18, air: -0.08, land: 0.1, grabbed: 0.5, fall: 0.22, shake: 0, loaf: 0.12, sit: 0.04, lie: 0.3 }[m] ?? 0;
     if (P && P.ear != null) earT = P.ear;
     if (flying()) earT = c.fly.startle > 0 || (c.fly.why === "back" && c.fly.t < 0.5) ? 0.5 : c.fly.why === "down" ? 0.14 : -0.06;
-    earT += addOf("ear") + feel.ear; // 기분: 들뜨면 쫑긋, 삐지거나 소심하면 뒤로
+    earT += addOf("ear") + feel.ear + (hp.on ? 0.07 : 0); // 기분: 들뜨면 쫑긋, 삐지거나 소심하면 뒤로 · 쓴 헤드폰이 귀를 살짝 누른다
     const sg = activeTailSign(); if (sg && m !== "grabbed" && TAIL_SIGNS[sg].ear != null) earT = TAIL_SIGNS[sg].ear; // 꼬리 신호와 같이: 화나면 귀를 젖힌다
     if (c.petSulk > 0 && m !== "grabbed") earT = Math.max(earT, 0.42); // 너무 만져 짜증: 귀를 뒤로 젖힌다
     if (ex === "curious") earT -= 0.14;
@@ -2480,6 +2481,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       ctx.restore();
     }
     clipped(head, (g) => { base(g); drawTex(g, tex.head, hm); });
+    hpDraw("band"); // 헤드폰 띠(가까운 쪽 반쪽): 머리 바로 위, 쓴 모자 밑 — 귀는 띠 앞으로 나온다
     if (wt && wt.head && ballK() < 0.5) { if (hatFx) drawHat(wt.head, hm); else drawTex(ctx, wt.head, hm); } // 머리 위: 머리·귀보다 앞. 눈·코보다 위쪽이라 얼굴은 안 가린다
   }
 
@@ -2497,7 +2499,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
        drawBack(A) / drawFront(A)   소품 말고 따로 그릴 것(고양이 뒤 / 앞) · end(A): 끝날 때 정리
        mix              겹치기 선언(activity-mix.js 의 MIX 와 같은 모양). 없으면 MIX[키], 그것도 없으면 전부 차지함(혼자만)
        overlay(A, ramp) 곁들일 때 더할 차이 { tt, ear, sq, tilt, dy, tail }. 얹는 부위가 있는 활동만
-       kit.wear         몸에 쓰는 소품(헤드폰): 고양이 바로 다음, 앞 소품보다 먼저 그린다 — 상자 앞벽·그릇에 가려진다
+       kit.wear         몸에 쓰는 소품: 고양이 바로 다음, 앞 소품보다 먼저 그린다 — 상자 앞벽·그릇에 가려진다(헤드폰은 활동이 아니라 연결 상태가 정해 hpDraw 가 그린다 — 2026-12-17)
      곁들임(cat.side): 주 활동(없으면 기본 상태) 위에 얹는 활동 하나. 같이 되는지는 activity-mix.js 의 mixable 이 정한다
      pose 키: sit·loaf 바탕 자세 · tilt 몸 기울기(+면 앞이 내려감) · dy 몸 낮추기 · lean 몸을 앞으로 내밀기(발은 그대로) · sq 눌림 · pos 몸 자리(월드)
        feet{다리번호: (L, 엉덩이) → [x, y]} 발 목표 · feetW 섞는 정도 · pawFront 앞발(아래팔)을 얼굴 앞에(true | 다리번호 배열, pawBeans: false 면 젤리 없이)
@@ -2712,13 +2714,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     for (const A of [cat.act, cat.side]) if (A) for (const p of A.props) if (p.layer === layer) { const [x, y] = p.anchor(); withPop(x, y, popIn(A.t - p.delay), p.draw); }
   }
   function drawActBack() {
+    hpDraw("far"); // 헤드폰 먼 쪽 띠 반쪽·컵: 고양이 뒤
     drawProps("back");
     for (const A of [cat.act, cat.side]) if (A) { const s = actOf(A.key); if (s.drawBack) s.drawBack(A); }
     drawOrbit(false); // 별빛 궤도의 뒤 반쪽(마법)
   }
   function drawActFront() {
     const c = cat;
-    drawProps("wear"); // 몸에 쓰는 것(헤드폰): 내민 앞발·앞 소품(상자 앞벽·그릇)에 가려진다
+    hpDraw("cup");     // 헤드폰 가까운 쪽 컵: 얼굴 앞. 내민 앞발·앞 소품(상자 앞벽·그릇)에 가려진다
+    drawProps("wear"); // 몸에 쓰는 것: 내민 앞발·앞 소품(상자 앞벽·그릇)에 가려진다
     drawMagicWear();   // 고깔모자·별 지팡이(마법을 쓰는 동안만)
     const pf = c.actP && c.actP.pawFront; // true 면 가까운 앞발, 배열이면 그 다리들
     if (pf) for (const i of Array.isArray(pf) ? pf : [NEAR_FRONT]) drawLegOnTop(i, c.actP.pawBeans !== false);
@@ -3453,49 +3457,194 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
    * part "far": 먼 쪽 띠 반쪽과 컵 — 고양이 뒤(뒤 소품 층)에, 조금 작게. 머리·귀가 덮고 바깥 가장자리만 보인다.
    * 고개를 돌리는 중(옆폭이 줄어듦)엔 둘이 같아진다.
    */
-  function drawHeadphones(hp, t, part) {
-    const c = cat, w = clamp(Math.abs(c.turn.x), 0, 1), tsx = Math.max(0.15, w), sg = Math.sign(c.turn.x) || 1, r = c.headRot, s = S;
-    const bop = 1 + 0.07 * Math.max(0, Math.sin(t * 1.6 * TAU)); // 고개 까딱과 같은 박자
-    const near = part === "near", side = near ? -1 : 1;
+  /** 헤드폰을 그릴 틀. 머리에 쓴 채(off: 떨어지거나 들썩이는 몫 { dy, rot, sw } — 머리 가운데를 축으로) — to 가 머리 로컬 → 월드 */
+  const HP_PIVOT = -8; // 머리 로컬: 띠(−29.5)와 컵 바닥(+11) 사이 가운데쯤
+  function hpFrame(off) {
+    const c = cat, hs = headSize(), o = off || { dy: 0, rot: 0, sw: 0 }, moved = o.dy || o.rot;
+    const [px, py] = moved ? H2W(0, HP_PIVOT) : [0, 0], co = Math.cos(o.rot), si = Math.sin(o.rot);
+    const to = (lx, ly) => {
+      const q = H2W(lx, ly);
+      if (!moved) return q;
+      const dx = q[0] - px, dy = q[1] - py;
+      return [px + dx * co - dy * si, py + dx * si + dy * co + o.dy];
+    };
+    return { to, r: c.headRot + o.rot, w: clamp(Math.abs(c.turn.x), 0, 1), sg: Math.sign(c.turn.x) || 1, s: S * hs, ears: true, sw: o.sw || 0 };
+  }
+  /** 벗겨져 떨어진 헤드폰의 틀: 벗을 때의 머리 모양(옆폭 tx·크기 k)을 그대로, 자리(x, y)·각(a)만 제 것 */
+  function hpFreeFrame(f) {
+    return { to: (lx, ly) => { const [rx, ry] = rotv(lx * f.k * f.tx * S, (ly - HP_PIVOT) * f.k * S, f.a); return [f.x + rx, f.y + ry]; },
+      r: f.a, w: clamp(Math.abs(f.tx), 0, 1), sg: Math.sign(f.tx) || 1, s: S * f.k, ears: false, sw: f.sw || 0 };
+  }
+  /**
+   * part: "far" 먼 쪽 띠 반쪽+컵(고양이 뒤) · "band" 가까운 쪽 띠 반쪽(머리를 칠한 바로 뒤 — 쓴 모자·귀는 띠 앞이다) · "cup" 가까운 쪽 컵(얼굴 앞) · "all" 벗겨 떨어진 것 통째로.
+   * beat: 고개 까딱의 시간(초) — 박자마다 컵이 통통. 음악이 안 나오면 null
+   */
+  function drawHeadphones(hp, beat, part, f = hpFrame()) {
+    const c = cat, { to, r, w, sg, s } = f, tsx = Math.max(0.15, w);
+    const bop = beat == null ? 1 : 1 + 0.07 * Math.max(0, Math.sin(beat * 1.6 * TAU)); // 고개 까딱과 같은 박자
     // 컵: 가까운 쪽은 가운데 ±35.5 에 1.19배, 먼 쪽은 ±33 에 1배(머리 뒤에서 가장자리가 보이게. 옆폭이 줄면 둘 다 ±34·1.12 로). 띠 끝(±35, -2)은 컵 위쪽 안에 묻힌다
-    const cupX = lerp(34, near ? 35.5 : 33, w), cupK = lerp(1.12, near ? 1.19 : 1, w), BAND_X = 35;
-    const band = (dy, wd, color) => { // 반타원의 반쪽: 꼭대기는 정수리(-27) 살짝 위 -29.5. 가운데서 조금 겹쳐 이음매가 안 보이게
+    const BAND_X = 35;
+    const band = (near, dy, wd, color) => { // 반타원의 반쪽: 꼭대기는 정수리(-27) 살짝 위 -29.5. 가운데서 조금 겹쳐 이음매가 안 보이게
       ctx.strokeStyle = color; ctx.lineWidth = wd; ctx.beginPath();
       const [i0, i1] = near ? [0, 13] : [11, 24];
       for (let i = i0; i <= i1; i++) {
-        const a = Math.PI * (1 + i / 24), p = H2W(BAND_X * Math.cos(a), -2 + dy + 27.5 * Math.sin(a));
+        const a = Math.PI * (1 + i / 24), p = to(BAND_X * Math.cos(a), -2 + dy + 27.5 * Math.sin(a));
         i > i0 ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]);
       }
       ctx.stroke();
     };
-    ctx.save(); ctx.lineCap = ctx.lineJoin = "round";
-    if (near) { // 화면 전체에서 두 귀를 뺀 곳(먼 쪽은 고양이 뒤라 귀가 알아서 덮는다)
-      const clip = new Path2D();
-      clip.rect(-1e5, -1e5, 2e5, 2e5);
-      addEar(clip, -1, earAng(c.ears[0].x)); addEar(clip, 1, earAng(c.ears[1].x));
-      ctx.clip(clip, "evenodd");
-    }
-    band(1.4, 7.2 * s, "rgba(50,32,60,0.13)"); // 털 위에 얹힌 그림자
-    band(0, 6.6 * s, hp.col);
-    band(-1.3, 1.7 * s, "rgba(255,255,255,0.5)"); // 위쪽 반짝
+    const drawBand = (near) => {
+      ctx.save(); ctx.lineCap = ctx.lineJoin = "round";
+      if (near && f.ears) { // 화면 전체에서 두 귀를 뺀 곳(먼 쪽은 고양이 뒤라 귀가 알아서 덮는다)
+        const clip = new Path2D();
+        clip.rect(-1e5, -1e5, 2e5, 2e5);
+        addEar(clip, -1, earAng(c.ears[0].x)); addEar(clip, 1, earAng(c.ears[1].x));
+        ctx.clip(clip, "evenodd");
+      }
+      band(near, 1.4, 7.2 * s, "rgba(50,32,60,0.13)"); // 털 위에 얹힌 그림자
+      band(near, 0, 6.6 * s, hp.col);
+      band(near, -1.3, 1.7 * s, "rgba(255,255,255,0.5)"); // 위쪽 반짝
+      ctx.restore();
+    };
+    const drawCup = (near) => { // 이 좌표계에서 +x 가 머리 바깥쪽
+      const side = near ? -1 : 1, cupX = lerp(34, near ? 35.5 : 33, w), cupK = lerp(1.12, near ? 1.19 : 1, w);
+      const q = to(side * cupX, 3);
+      ctx.save(); ctx.translate(q[0], q[1]); ctx.rotate(r + f.sw * side); ctx.scale(tsx * sg * side * bop * cupK, bop * cupK);
+      const G = 4.8; // 세로로 긴 컵(사용자): 바닥은 그대로, 위로만 이만큼 더 크다
+      ctx.fillStyle = hp.deep; ctx.beginPath(); ctx.ellipse(-3.2 * s, (0.4 - G) * s, 4.4 * s, (7.6 + G) * s, 0, 0, TAU); ctx.fill(); // 머리 쪽 쿠션
+      const g = ctx.createRadialGradient(-0.5 * s, (-3.5 - G * 1.6) * s, 1 * s, 1.4 * s, (0.5 - G) * s, (9 + G) * s); // 위쪽이 밝은 볼륨
+      g.addColorStop(0, hp.light); g.addColorStop(0.45, hp.col); g.addColorStop(1, hp.deep);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(1.4 * s, (0.5 - G) * s, (7.4 + G * 0.15) * s, (8.4 + G) * s, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.translate(0, -G * s);
+      // 무늬는 가까운 쪽만: 먼 쪽 컵은 바깥 면이 안 보여, 그리면 머리 옆으로 잘려 비친다
+      if (near && hp.motif === "star") drawStar(1.8 * s, 1.2 * s, 3.6 * s, ctx.fillStyle);
+      else if (near) { // 발바닥: 큰 젤리 하나 + 발가락 셋
+        ctx.beginPath(); ctx.ellipse(1.8 * s, 2.6 * s, 2.3 * s, 1.8 * s, 0, 0, TAU);
+        for (const [dx, dy] of [[-1.9, -0.9], [0, -1.8], [1.9, -0.9]]) { ctx.moveTo((1.8 + dx + 0.95) * s, (dy + 0.2) * s); ctx.arc((1.8 + dx) * s, (dy + 0.2) * s, 0.95 * s, 0, TAU); }
+        ctx.fill();
+      }
+      ctx.restore();
+    };
+    if (part === "far" || part === "all") { drawBand(false); drawCup(false); }
+    if (part === "band" || part === "all") drawBand(true);
+    if (part === "cup" || part === "all") drawCup(true);
+  }
+
+  /* ----- 헤드폰 착용(사용자 지시 2026-12-17): 이어폰(에어팟)이 연결된 동안은 노래가 안 나와도 헤드폰을 계속 쓰고 있다 — 연결될 때 한 번 쓰고, 해제될 때 한 번 벗는다.
+     노래 시작·끝은 고개 까딱·꼬리 박자·음표만 켜고 끈다(음악 듣기 활동에는 헤드폰 소품이 없다). 호스트(setHeadphones)가 알린다: 맥 = 이어폰이 연결된 동안,
+     폰 = 다른 앱이 실제로 소리를 낼 때만(2026-11-20). 처음 알린 값은 이미 낀 채다(연출 없이 — 마당 엔진이 새로 서도 다시 안 쓴다). 바뀌면 HP_HOLD 동안 그대로여야 움직인다
+     (블루투스가 깜빡여도 쓰고 벗기가 난사되지 않게). 쓰기: 고양이가 귀를 쫑긋 → 위에서 기울어 떨어져 얹히고(움찔·귀가 띠에 눌림·컵이 달랑) 한 번 튕겨 앉는다.
+     벗기: 뒤로 젖혀 들썩(예비) → 벗겨져 포물선으로 날아 바닥에 통통 → 서서 쉬다 한참 뒤 천천히 옅어진다(모자 hatFall 과 같은 결). 누워 자기(깊은 잠)는 벗은 채(사용자 확정) —
+     누울 때 미끄러져 벗겨지고, 깨면 다시 쓴다. 움직임 줄이기면 위치는 그대로 두고 천천히 나타나고 사라진다. 그림은 세 겹: 먼 쪽(고양이 뒤) · 가까운 쪽 띠(머리 바로 위 — 쓴 모자·귀는 띠 앞) · 가까운 쪽 컵(얼굴 앞) ----- */
+  const HP_HOLD = 1.5;  // 연결·해제가 이만큼(초) 그대로여야 쓰고 벗는다
+  const HP_FALL = 0.5;  // 쓰기: 머리 위에서 떨어지는 시간
+  const HP_LIFT = 0.28; // 벗기: 들썩이는 예비 시간
+  const HP_UP = 95;     // 쓰기: 떨어지기 시작하는 머리 위 높이(S)
+  const HP_REST = 21.5; // 띠 가운데(HP_PIVOT)에서 컵 바닥까지(머리 로컬) — 바닥에 선 헤드폰의 높이
+  const hp = { want: false, seen: false, pend: 0, on: false, anim: null, col: null, accent: "", sw: { x: 0, v: 0 } };
+  /** 헤드폰 색: 쓸 때 한 번 고르고(무늬는 그대로), 포인트 색이 바뀌면 색만 다시 */
+  function hpColors() {
+    if (!hp.col) hp.col = phoneColors();
+    else if (hp.accent !== theme.accent) hp.col = { ...phoneColors(), motif: hp.col.motif };
+    hp.accent = theme.accent;
+    return hp.col;
+  }
+  const hpShown = () => hp.on || (!!hp.anim && hp.anim.kind === "don");
+  /** 호스트가 알린다. 처음 값은 이미 낀 채, 뒤로는 HP_HOLD 지나서 따른다(hpStep) */
+  function setHeadphones(on) {
+    hp.want = !!on;
+    if (!hp.seen) { hp.seen = true; hp.on = hp.want; hp.pend = 0; if (hp.on) hpColors(); }
+  }
+  /** 연출 몫(머리 가운데를 축으로): 쓰는 중 = 위에서 기울어 떨어져 수평으로 얹히고 한 번 튕김, 벗는 중 = 뒤로 젖혀 들썩 */
+  function hpOff() {
+    const A = hp.anim, o = { dy: 0, rot: 0, sw: hp.sw.x * 0.6 };
+    if (!A) return o;
+    const dir = -cat.face || 1;
+    if (A.kind === "don") {
+      const k = A.t / HP_FALL;
+      if (k < 1) { o.dy = -(1 - k * k) * HP_UP * S; o.rot = -dir * 0.45 * (1 - k); }
+      else if (k < 1.6) o.dy = -Math.abs(Math.sin((k - 1) * TAU * 1.6)) * 5 * S * (1 - (k - 1) / 0.6);
+    } else if (A.kind === "doff") { const u = smooth(A.t / A.lift), d = A.slip ? -dir : dir; o.dy = -6 * S * u; o.rot = -d * 0.4 * u; } // 누울 땐 고개가 숙여져 앞으로 흘러내린다
+    return o;
+  }
+  const hpAlpha = () => { const A = hp.anim; return !A ? 1 : A.kind === "don" ? smooth(A.t / 0.16) : A.kind === "fade" ? (A.to ? smooth(A.t / 0.3) : 1 - smooth(A.t / 0.3)) : 1; };
+  /** 노래가 나오는 동안(이어폰) 컵이 박자마다 통통 — 음악 듣기 활동의 시간. 아니면 null */
+  function hpBeat() {
+    const A = cat.side && cat.side.key === "music" ? cat.side : cat.act && cat.act.key === "music" ? cat.act : null;
+    return A && !A.spk ? A.t : null;
+  }
+  /** 머리에 쓴 헤드폰의 한 겹: "far"(고양이 뒤) · "band"(머리 바로 위) · "cup"(얼굴 앞) */
+  function hpDraw(part) {
+    if (!hpShown()) return;
+    const a = hpAlpha();
+    if (a <= 0.003) return;
+    ctx.save();
+    if (a < 1) ctx.globalAlpha *= a;
+    drawHeadphones(hpColors(), hpBeat(), part, hpFrame(hpOff()));
     ctx.restore();
-    // 컵: 이 좌표계에서 +x 가 머리 바깥쪽
-    const q = H2W(side * cupX, 3);
-    ctx.save(); ctx.translate(q[0], q[1]); ctx.rotate(r); ctx.scale(tsx * sg * side * bop * cupK, bop * cupK);
-    const G = 4.8; // 세로로 긴 컵(사용자): 바닥은 그대로, 위로만 이만큼 더 크다
-    ctx.fillStyle = hp.deep; ctx.beginPath(); ctx.ellipse(-3.2 * s, (0.4 - G) * s, 4.4 * s, (7.6 + G) * s, 0, 0, TAU); ctx.fill(); // 머리 쪽 쿠션
-    const g = ctx.createRadialGradient(-0.5 * s, (-3.5 - G * 1.6) * s, 1 * s, 1.4 * s, (0.5 - G) * s, (9 + G) * s); // 위쪽이 밝은 볼륨
-    g.addColorStop(0, hp.light); g.addColorStop(0.45, hp.col); g.addColorStop(1, hp.deep);
-    ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(1.4 * s, (0.5 - G) * s, (7.4 + G * 0.15) * s, (8.4 + G) * s, 0, 0, TAU); ctx.fill();
-    ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.translate(0, -G * s);
-    // 무늬는 가까운 쪽만: 먼 쪽 컵은 바깥 면이 안 보여, 그리면 머리 옆으로 잘려 비친다
-    if (near && hp.motif === "star") drawStar(1.8 * s, 1.2 * s, 3.6 * s, ctx.fillStyle);
-    else if (near) { // 발바닥: 큰 젤리 하나 + 발가락 셋
-      ctx.beginPath(); ctx.ellipse(1.8 * s, 2.6 * s, 2.3 * s, 1.8 * s, 0, 0, TAU);
-      for (const [dx, dy] of [[-1.9, -0.9], [0, -1.8], [1.9, -0.9]]) { ctx.moveTo((1.8 + dx + 0.95) * s, (dy + 0.2) * s); ctx.arc((1.8 + dx) * s, (dy + 0.2) * s, 0.95 * s, 0, TAU); }
-      ctx.fill();
+  }
+  /** 쓰고 벗어도 어색하지 않은 때: 서서·앉아·식빵·활동 중. 날거나 구르거나 잡히거나 뛰는 중, 자리를 비운 동안은 기다린다 */
+  const hpCalm = () => { const c = cat; return !AWAY && !c.fly && ballK() < 0.05 && ["idle", "walk", "sit", "loaf", "act"].includes(c.mode); };
+  function hpDon() {
+    hpColors();
+    for (const o of leftovers) if (o.kind === "hp" && !o.hurry) { o.hurry = true; o.hurryAt = o.t; } // 앞서 벗어 둔 것은 얼른 옅어진다 — 두 벌이 되지 않게
+    if (reduced.matches || STILL) { hp.on = true; hp.anim = { kind: "fade", t: 0, to: true }; return; }
+    hp.anim = { kind: "don", t: 0 };
+    cat.ears.forEach((e) => (e.v += 2.5)); // 뭔가 떨어진다: 귀가 쫑긋
+  }
+  function hpDoff(slip) {
+    if (reduced.matches || STILL) { hp.anim = { kind: "fade", t: 0, to: false }; return; }
+    hp.anim = { kind: "doff", t: 0, slip, lift: slip ? 0.1 : HP_LIFT };
+  }
+  /** 벗겨져 머리를 떠난다: 그때의 자리·각·머리 모양 그대로 날아가 떨어지고(중력), 바닥에 통통(반발 0.38) → 서서 쉬다 → 한참 뒤 옅어진다 */
+  function hpDetach(slip) {
+    const c = cat, o = hpOff(), p = hpFrame(o).to(0, HP_PIVOT), dir = (slip ? c.face : -c.face) || 1, hpc = hpColors(), rest = dir * 0.12; // 벗을 땐 뒤로, 누울 땐 숙인 머리에서 앞(코 앞 바닥)으로 흘러내린다
+    const F = { x: p[0], y: p[1], a: o.rot, tx: c.turn.x, k: headSize(), sw: o.sw, vx: dir * (slip ? 175 : 140) * S, vy: -(slip ? 120 : 330) * S, w: dir * (slip ? 3 : 6.5), n: 0, lie: false };
+    hp.on = false; hp.anim = null;
+    c.ears.forEach((e) => (e.v += 3.5)); c.squash.v -= 1.2; // 벗겨지며 귀가 펴진다
+    leftovers.push({ kind: "hp", t: 0, life: 5, fade: 1, hurry: false, hurryAt: 0, lieAt: 0,
+      step(dt) {
+        const h = F;
+        if (!h.lie) {
+          h.vy += 2000 * S * dt; h.x += h.vx * dt; h.y += h.vy * dt; h.a += h.w * dt;
+          if (h.n > 0) h.a = lerp(h.a, rest, 1 - Math.exp(-dt * 9)); // 튕긴 뒤엔 서는 각으로
+          const floor = floorY - HP_REST * S * h.k;
+          if (h.y > floor) {
+            h.y = floor;
+            if (h.n === 0) { const d = h.a - rest; h.a = rest + Math.atan2(Math.sin(d), Math.cos(d)); } // 돌며 감긴 각을 가장 가까운 서는 각으로(거꾸로 풀리지 않게)
+            if (Math.abs(h.vy) > 110 * S) { h.vy *= -0.38; h.vx *= 0.55; h.w *= 0.4; h.n++; } else { h.lie = true; h.vx = h.vy = h.w = 0; this.lieAt = this.t; }
+          }
+        }
+        let f = h.lie ? 1 - smooth((this.t - this.lieAt - 1.6) / 0.9) : 1;
+        if (this.hurry) f = Math.min(f, 1 - smooth((this.t - this.hurryAt) / 0.35));
+        this.fade = f;
+        if (f <= 0) this.t = Math.max(this.t, this.life);
+      },
+      box() { return [F.x - 44 * S, F.y - 34 * S, F.x + 44 * S, F.y + 26 * S]; },
+      alpha() { return this.fade; },
+      drawFront() { ctx.save(); ctx.globalAlpha *= this.fade; drawHeadphones(hpc, null, "all", hpFreeFrame(F)); ctx.restore(); } });
+  }
+  function hpStep(dt) {
+    const c = cat;
+    // 음악이 나오는 곳(스피커·이어폰)도 같은 유예 — 헤드폰은 아직 쓴 채인데 몸을 흔들거나 그 반대가 되지 않게
+    if (outWant !== MUSIC_OUT) { if ((outPend += dt) >= HP_HOLD) { outPend = 0; MUSIC_OUT = outWant; } } else outPend = 0;
+    const swT = !hp.on ? 0 : reduced.matches ? 0 : clamp(-c.vx / (S * 700), -0.32, 0.32) + c.headTilt.x * 0.4; // 걸을 때 컵이 반대쪽으로 달랑
+    hp.sw.v += (90 * (swT - hp.sw.x) - 9 * hp.sw.v) * dt; hp.sw.x += hp.sw.v * dt;
+    const A = hp.anim;
+    if (A) {
+      A.t += dt;
+      if (A.kind === "don") {
+        if (!hp.on && A.t >= HP_FALL) { hp.on = true; c.squash.v -= 1.8; c.ears.forEach((e) => (e.v -= 3)); hp.sw.v += 2.4 * c.face; burst(c.head.x, c.head.y - 30 * S, 4); } // 얹혔다
+        if (A.t >= HP_FALL * 1.6) hp.anim = null;
+      } else if (A.kind === "doff") { if (A.t >= A.lift) hpDetach(A.slip); }
+      else if (A.t >= 0.3) { hp.on = A.to; hp.anim = null; }
+      return;
     }
-    ctx.restore();
+    const lying = c.mode === "lie";
+    if (hp.on && lying) { hpDoff(true); return; } // 누워 잔다: 머리가 눕는 동안 미끄러져 벗겨진다
+    const target = hp.want && !lying;
+    if (target === hp.on) { hp.pend = 0; return; }
+    if ((hp.pend += dt) >= HP_HOLD && hpCalm()) { hp.pend = 0; if (target) hpDon(); else hpDoff(false); }
   }
 
   function drawNote(e) {
@@ -3919,20 +4068,18 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     },
   });
 
-  // 음악 듣기: 주 활동이면 앉아서 듣고, 곁들임이면 헤드폰을 낀 채 다른 일을 한다(걷기·식빵·타이핑…, docs/neko-activity-mix.md).
-  // 곁들일 땐 귀만 정하고(헤드폰이 누른다) 고개 까딱·꼬리 박자·몸 통통은 overlay 로 더한다. 걸을 땐 박자를 걸음에 싣는다
+  // 음악 듣기: 주 활동이면 앉아서 듣고, 곁들임이면 하던 일을 하며 듣는다(걷기·식빵·타이핑…, docs/neko-activity-mix.md).
+  // 헤드폰은 이 활동 몫이 아니다 — 이어폰이 연결된 동안 늘 쓰고 있다(setHeadphones). 노래 시작·끝은 고개 까딱·꼬리 박자·음표만 켜고 끈다.
+  // 곁들일 땐 귀만 정하고(쓴 헤드폰이 누른다) 고개 까딱·꼬리 박자·몸 통통은 overlay 로 더한다. 걸을 땐 박자를 걸음에 싣는다
   const movingNow = () => cat.mode === "walk" || isRoam();
-  /* 음악이 나오는 곳(호스트 setMusicOut — 맥 Core Audio·폰 AVAudioSession 이 가른다, 사용자 결정 2026-12-16): 이어폰이면 헤드폰을 끼고
-     듣고, 스피커면 헤드폰 없이 신나서 몸을 흔들며 둘레로 음표(포인트 색)가 퐁퐁. 듣는 중에 바뀌면 그 자리에서 다시 시작한다
-     (헤드폰이 쏙 들어가거나 뿅 나온다). 호스트가 알리기 전엔 이어폰(예전 모습) */
-  let MUSIC_OUT = "earbuds";
+  /* 음악이 나오는 곳(호스트 setMusicOut — 맥 Core Audio·폰 AVAudioSession 이 가른다, 사용자 결정 2026-12-16): 이어폰이면 차분히 고개를 까딱이며 듣고
+     (헤드폰은 setHeadphones 가 따로 — 연결된 동안 늘), 스피커면 헤드폰 없이 신나서 몸을 흔들며 둘레로 음표(포인트 색)가 퐁퐁. 듣는 중에 바뀌면 HP_HOLD 지나
+     그 자리에서 바뀐다(활동은 안 다시 시작한다). 처음 알린 값은 바로. 호스트가 알리기 전엔 이어폰(예전 모습) */
+  let MUSIC_OUT = "earbuds", outWant = "earbuds", outSeen = false, outPend = 0;
   function setMusicOut(o) {
     const v = o === "speaker" ? "speaker" : "earbuds";
-    if (v === MUSIC_OUT) return;
-    MUSIC_OUT = v;
-    const c = cat;
-    if (c.side && c.side.key === "music") { endSide(false); startSide("music"); }
-    else if (c.act && c.act.key === "music") { endAct(false); startAct("music"); }
+    outWant = v;
+    if (!outSeen) { outSeen = true; MUSIC_OUT = v; outPend = 0; }
   }
   /** 스피커: 머리 둘레 여기저기(양옆·위아래)에서 음표가 퐁 */
   function spawnNoteAround() {
@@ -3940,18 +4087,14 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const c = cat, side = Math.random() < 0.5 ? -1 : 1;
     effects.push({ kind: "note", x: c.head.x + side * rand(22, 52) * S, y: c.head.y - rand(-10, 30) * S, vx: side * rand(4, 14) * S, vy: -rand(20, 34) * S, t: 0, life: 2, ph: Math.random() * 6, two: Math.random() < 0.45 });
   }
-  defineActivity("music", { // 헤드폰을 끼고(스피커면 헤드폰 없이 신나서 몸을 흔들며) 박자(96 BPM)에 맞춰 고개를 까딱, 꼬리도 두 박자에 한 번, 음표가 떠오른다
+  defineActivity("music", { // 박자(96 BPM)에 맞춰 고개를 까딱(스피커면 신나서 몸을 흔들며), 꼬리도 두 박자에 한 번, 음표가 떠오른다
     name: "음악 듣기", label: "음악 듣는 중", keepOnGrab: true,
-    start(A, kit) {
+    start(A) {
       A.noteT = 0.3; A.spk = MUSIC_OUT === "speaker";
-      if (A.spk) { spawnNoteAround(); return; }
-      A.hp = phoneColors();
-      // 3/4 구도: 먼 쪽 반은 고양이 뒤에, 가까운 쪽 반은 앞에(쓰는 소품 층 — 상자 앞벽·그릇에 가려진다)
-      kit.back(() => H2W(0, -26), () => drawHeadphones(A.hp, A.t, "far"), { delay: 0.05, follow: true });
-      kit.wear(() => H2W(0, -26), () => drawHeadphones(A.hp, A.t, "near"), { delay: 0.05, follow: true });
-      burst(cat.head.x, cat.head.y - 30 * S);
+      if (A.spk) spawnNoteAround();
     },
     step(A, dt) {
+      A.spk = MUSIC_OUT === "speaker"; // 듣는 중에 나오는 곳이 바뀌면(유예 뒤) 활동을 다시 시작하지 않고 모습만 바뀐다
       A.noteT -= dt;
       if (A.noteT > 0) return;
       if (A.spk) { A.noteT = (movingNow() ? 0.9 : 0.42) * (reduced.matches ? 3 : 1); spawnNoteAround(); } // 스피커: 자주, 움직임 줄이기면 드문드문
@@ -3975,7 +4118,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         };
       }
       return {
-        sit: true, expr: "happy", ear: 0.22, tt: (0.04 + 0.09 * beat) * ramp, sq: 1 - 0.025 * beat * ramp,
+        sit: true, expr: "happy", ear: hp.on ? 0.22 : 0.08, tt: (0.04 + 0.09 * beat) * ramp, sq: 1 - 0.025 * beat * ramp, // 쓴 헤드폰이 귀를 누른다
         tail: sitTail({ sway: 10, period: 2 / 1.6, still: 0, flick: null }), // 바닥에 둔 꼬리 끝으로 박자를 톡톡
       };
     },
@@ -10005,6 +10148,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     setRoomWindow,
     setWeather, lightning, setSnowman,
     setMusicOut,
+    setHeadphones,
+    get headphones() { return { want: hp.want, on: hp.on, phase: hp.anim ? hp.anim.kind : null }; },
     setRest(on) { if (cat.act && cat.act.key === "typing") cat.act.rest = !!on; },
     hit: hitCat,
     fileDrag,

@@ -44,8 +44,8 @@ beforeEach(() => {
   h.ctrl.setMusicOut.mockClear();
   h.ctrl.towerOk = false;
   h.lands = true;
-  useDevTools.setState({ fakeWeather: null });
-  useNekoApp.setState({ chosen: null });
+  useDevTools.setState({ fakeWeather: null, fakeMusic: null });
+  useNekoApp.setState({ chosen: null, outside: { at: -Infinity, activity: null, music: false, musicOut: "speaker" } });
   setXmasDev(null);
   setSeason({ hat: false, tree: false, box: false, year: 0 });
 });
@@ -72,7 +72,7 @@ describe("애니메이션 바로 보기", () => {
     expect(screen.queryByRole("status")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "데굴데굴" }));
     fireEvent.click(screen.getByRole("button", { name: "눈" }));
-    fireEvent.click(screen.getByRole("button", { name: "스피커" }));
+    fireEvent.click(screen.getByRole("button", { name: "연결 해제" })); // 음악 흉내도 설정 창을 안 닫는다
     expect(close).toHaveBeenCalledTimes(2);
   });
 
@@ -155,13 +155,24 @@ describe("애니메이션 바로 보기", () => {
     expect(h.ctrl.snap).toHaveBeenLastCalledWith("지금 찍기");
   });
 
-  it("음악 소리: 스피커·이어폰을 지금 엔진에 바로 넘긴다", () => {
-    render(<NekoDevPlay />);
+  it("음악 흉내: 이어폰 연결·해제와 노래 시작·끝을 기기 없이(감독이 읽는 outside 를 바꾼다 — 실제와 같은 길). 설정 창은 안 닫고 '실제 기기'로 끈다(사용자 지시 2026-12-17)", () => {
+    const close = vi.fn();
+    render(<NekoDevPlay onClose={close} />);
     open();
-    fireEvent.click(screen.getByRole("button", { name: "이어폰" }));
-    expect(h.ctrl.setMusicOut).toHaveBeenLastCalledWith("earbuds");
-    fireEvent.click(screen.getByRole("button", { name: "스피커" }));
-    expect(h.ctrl.setMusicOut).toHaveBeenLastCalledWith("speaker");
+    const out = () => useNekoApp.getState().outside, press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    press("이어폰 연결");
+    expect(out()).toMatchObject({ musicOut: "earbuds", music: false }); // 노래는 안 나와도 연결
+    expect(useDevTools.getState().fakeMusic).toEqual({ out: "earbuds", playing: false });
+    press("노래 시작");
+    expect(out()).toMatchObject({ musicOut: "earbuds", music: true });
+    press("노래 끝");
+    expect(out()).toMatchObject({ musicOut: "earbuds", music: false });
+    press("연결 해제");
+    expect(out()).toMatchObject({ musicOut: "speaker", music: false });
+    expect(screen.getByRole("button", { name: "연결 해제" }).getAttribute("aria-pressed")).toBe("true");
+    expect(close).not.toHaveBeenCalled();
+    press("실제 기기");
+    expect(useDevTools.getState().fakeMusic).toBeNull();
   });
 
   it("배포 빌드(DEV 아님)에서는 아무것도 안 그린다", () => {

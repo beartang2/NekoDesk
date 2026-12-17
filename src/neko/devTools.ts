@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { SchedulerLogEntry } from "./director/scheduler";
-import type { NekoLayer } from "./director/types";
+import type { MusicOut, NekoLayer } from "./director/types";
 import type { NekoFeeling, NekoPixel, NekoWeather } from "./engine/neko-engine";
 
 /**
@@ -21,7 +21,10 @@ interface DevTools {
   fakeWeather: FakeWeather | null;
   /** 도트 렌더(NekoDevPixel — 맥만). null 이면 꺼짐(기본). 앱을 다시 켜면 꺼진다 */
   pixel: NekoPixel | null;
+  /** 음악 흉내(NekoDevPlay — 이어폰 연결·해제·노래 시작·끝을 기기 없이). null 이면 실제(기본). 감독이 읽는 outside 의 music·musicOut 을 대신한다(ambient withFakeMusic) */
+  fakeMusic: FakeMusic | null;
 }
+export interface FakeMusic { out: MusicOut; playing: boolean }
 
 /** 날씨 흉내 → 엔진에 넘길 날씨(눈·비·낙엽·천둥) */
 export const FAKE_WEATHER = {
@@ -32,4 +35,4 @@ export const FAKE_WEATHER = {
 } satisfies Record<string, NekoWeather>;
 export type FakeWeather = keyof typeof FAKE_WEATHER;
 
-export const useDevTools = create<DevTools>(() => ({ walk: null, director: null, perchDebug: false, forceFeeling: null, fakeWeather: null, pixel: null }));
+export const useDevTools = create<DevTools>(() => ({ walk: null, director: null, perchDebug: false, forceFeeling: null, fakeWeather: null, pixel: null, fakeMusic: null }));

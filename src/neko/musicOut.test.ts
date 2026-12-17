@@ -27,13 +27,13 @@ describe("나오는 곳이 엔진에 넘어간다", () => {
   it("바뀌면 마당 대리에, 마당 엔진이 새로 서도 다시 — 방·거실 엔진도 같은 함수로", async () => {
     vi.resetModules();
     const ready: (() => void)[] = [];
-    const remote = { setWeather: vi.fn(), setMusicOut: vi.fn() };
+    const remote = { setWeather: vi.fn(), setMusicOut: vi.fn(), setHeadphones: vi.fn() };
     vi.doMock("./remoteNeko", async (orig) => ({
       ...(await orig<object>()),
       getRemoteNeko: () => remote,
       onRemoteNeko: (f: () => void) => { ready.push(f); return () => {}; },
     }));
-    await import("./nekoHost");
+    const { wantsHeadphones } = await import("./nekoHost");
     const { useNekoApp } = await import("./director/stores");
     const set = (musicOut: "earbuds" | "speaker") => useNekoApp.getState().setOutside({ ...useNekoApp.getState().outside, music: true, musicOut });
     set("earbuds");
@@ -45,9 +45,27 @@ describe("나오는 곳이 엔진에 넘어간다", () => {
     expect(remote.setMusicOut.mock.calls.length).toBe(n);
     ready.forEach((f) => f()); // 마당 엔진이 새로 섰다
     expect(remote.setMusicOut).toHaveBeenLastCalledWith("speaker");
+    // 헤드폰(사용자 지시 2026-12-17): 맥은 이어폰이 연결된 동안 노래가 안 나와도 쓴다. 노래 시작·끝은 헤드폰 값을 안 바꾸고 다시 보내지도 않는다
+    const put = (o: { musicOut?: "earbuds" | "speaker"; music?: boolean }) => useNekoApp.getState().setOutside({ ...useNekoApp.getState().outside, ...o });
+    put({ musicOut: "earbuds", music: false });
+    expect(remote.setHeadphones).toHaveBeenLastCalledWith(true);
+    const hn = remote.setHeadphones.mock.calls.length, on = remote.setMusicOut.mock.calls.length;
+    put({ music: true }); put({ music: false }); put({ music: true });
+    expect(remote.setHeadphones.mock.calls.length).toBe(hn);
+    expect(remote.setMusicOut.mock.calls.length).toBe(on);
+    put({ musicOut: "speaker" });
+    expect(remote.setHeadphones).toHaveBeenLastCalledWith(false);
+    ready.forEach((f) => f()); // 마당 엔진이 새로 서면 지금 값을 다시(처음 값은 이미 낀 채)
+    expect(remote.setHeadphones).toHaveBeenLastCalledWith(false);
+    // 폰은 다른 앱이 실제로 소리를 낼 때만(2026-11-20 — 그대로)
+    expect(wantsHeadphones({ musicOut: "earbuds", music: false }, true)).toBe(false);
+    expect(wantsHeadphones({ musicOut: "earbuds", music: true }, true)).toBe(true);
+    expect(wantsHeadphones({ musicOut: "speaker", music: true }, true)).toBe(false);
+    expect(wantsHeadphones({ musicOut: "earbuds", music: false }, false)).toBe(true);
+    expect(wantsHeadphones({}, false)).toBe(false); // 모르면 스피커
     vi.doUnmock("./remoteNeko");
     // @ts-expect-error node 타입은 앱 tsconfig 에 없다
     const { readFileSync } = await import("node:fs");
-    expect(readFileSync("src/neko/nekoHost.ts", "utf8")).toMatch(/function pushMusicOut\(\) \{\s+const o = useNekoApp\.getState\(\)\.outside\.musicOut \?\? "speaker";\s+ctrl\?\.setMusicOut\(o\);\s+getRemoteNeko\(\)\?\.setMusicOut\(o\);/);
+    expect(readFileSync("src/neko/nekoHost.ts", "utf8")).toMatch(/function pushMusicOut\(\) \{[\s\S]*?ctrl\?\.setMusicOut\(out\);\s+ctrl\?\.setHeadphones\(hp\);\s+getRemoteNeko\(\)\?\.setMusicOut\(out\);\s+getRemoteNeko\(\)\?\.setHeadphones\(hp\);/);
   });
 });

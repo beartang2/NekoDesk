@@ -429,8 +429,15 @@ export interface NekoController {
   setSnowman(u: number | null): void;
   /** 방·거실 벽 창이 번쩍였다(천둥 — 천둥에 숨기 중이면 쏙 숨는다) */
   lightning(): void;
-  /** 음악이 나오는 곳: 이어폰이면 헤드폰을 끼고 듣고, 스피커면 헤드폰 없이 몸을 흔들며 음표가 퐁퐁(듣는 중이면 그 자리에서 바뀐다). 기본 이어폰 */
+  /** 음악이 나오는 곳: 이어폰이면 차분히 고개를 까딱이며 듣고, 스피커면 신나서 몸을 흔들며 음표가 퐁퐁(듣는 중이면 1.5초 그대로여야 그 자리에서 바뀐다 — 처음 알린 값은 바로). 기본 이어폰 */
   setMusicOut(out: "earbuds" | "speaker"): void;
+  /**
+   * 헤드폰을 쓰고 있어야 하나(호스트가 정한다 — 맥: 이어폰이 연결된 동안 노래가 안 나와도, 폰: 다른 앱이 소리를 낼 때만). 처음 알린 값은 이미 낀 채(연출 없이).
+   * 바뀌면 1.5초 그대로여야 움직인다: 쓸 땐 머리 위에서 떨어져 얹히고, 벗을 땐 들썩이다 벗겨져 바닥에 통통 떨어진다. 노래 시작·끝은 건드리지 않는다. 기본 안 씀
+   */
+  setHeadphones(on: boolean): void;
+  /** 헤드폰 상태(검사용): want = 호스트가 바란 것 · on = 머리에 얹혀 있다 · phase = 쓰는 중(don)·벗는 중(doff)·옅어지는 중(fade — 움직임 줄이기) */
+  readonly headphones: { want: boolean; on: boolean; phase: "don" | "doff" | "fade" | null };
   /** 입에 문다. 같은 id 면 바꾼다. 여럿이면 최대 3장이 겹쳐 보인다 */
   carry(items: NekoCarryItem | NekoCarryItem[]): void;
   /** 입에서 뺀다(id 없으면 전부). 뺀 것을 돌려준다 */

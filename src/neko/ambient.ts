@@ -3,6 +3,7 @@ import { IS_PHONE } from "../lib/platform";
 import type { NekoActivity } from "./engine/neko-engine";
 import { useNekoApp } from "./director/stores";
 import type { MusicOut } from "./director/types";
+import { useDevTools } from "./devTools";
 
 /**
  * 다른 앱 따라 하기(늘 켜짐, macOS). 사용자가 다른 앱에서 하는 일을 고양이가 흉내 낸다(src-tauri/src/ambient.rs).
@@ -28,6 +29,12 @@ const MUSIC_MS = 2_000, PHONE_MUSIC_MS = 15_000;
 export async function readMusic(): Promise<{ music: boolean; musicOut: MusicOut }> {
   const m = await invoke<{ playing?: boolean; out?: string } | null>("ambient_music").catch(() => null);
   return { music: m?.playing === true, musicOut: m?.out === "earbuds" ? "earbuds" : "speaker" };
+}
+
+/** 개발자 칸의 음악 흉내(이어폰 연결·해제·노래 시작·끝을 기기 없이)가 있으면 실제 대신 그 값 — 개발 빌드 밖에선 아무도 안 채운다 */
+export function withFakeMusic(real: { music: boolean; musicOut: MusicOut }): { music: boolean; musicOut: MusicOut } {
+  const f = useDevTools.getState().fakeMusic;
+  return f ? { music: f.playing, musicOut: f.out } : real;
 }
 
 /** 번들 ID(앞부분이 맞으면) → 활동. 위에 있는 게 먼저 */
@@ -88,7 +95,7 @@ function startPhoneAmbient(): void {
     app.getState().setOutside({ ...app.getState().outside, at: performance.now() });
   }, true);
   const music = async () => {
-    const m = await readMusic();
+    const m = withFakeMusic(await readMusic());
     app.getState().setOutside({ ...app.getState().outside, ...m });
   };
   void music();
@@ -122,8 +129,8 @@ export function startAmbient(): void {
       // 마지막 키 누름 시각. 졸림 시계가 여기서 센다(치는 동안은 안 존다)
       at: typing ? now - p.typed_ago * 1000 : cur.at,
       activity: p.own ? null : appActivity(p.app),
-      // 음악은 이 앱을 쓰는 동안에도 같이 듣는다. 주 활동이 아니라 곁들임이다(감독 derive). 나오는 곳은 엔진 모습(nekoHost)
-      ...music,
+      // 음악은 이 앱을 쓰는 동안에도 같이 듣는다. 주 활동이 아니라 곁들임이다(감독 derive). 나오는 곳·헤드폰은 엔진 모습(nekoHost)
+      ...withFakeMusic(music),
     });
   };
   setInterval(() => void tick(), POLL_MS);

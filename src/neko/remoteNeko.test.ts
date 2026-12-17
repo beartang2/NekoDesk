@@ -61,7 +61,7 @@ describe("remoteNeko(대리 컨트롤러)", () => {
     const furn = (neko as { furniture?: { kind: string }[] }).furniture ?? [];
     expect(Array.isArray(furn)).toBe(true);
     expect(furn.find((f) => f.kind === "lamp")).toBeUndefined();
-    for (const k of ["head", "mouth", "perch", "held", "away", "region", "cat", "W", "S", "frames"]) expect((neko as unknown as Record<string, unknown>)[k]).toBeUndefined();
+    for (const k of ["head", "mouth", "perch", "held", "away", "region", "cat", "W", "S", "frames", "headphones"]) expect((neko as unknown as Record<string, unknown>)[k]).toBeUndefined();
     expect(sent).toEqual([]); // 읽기만으로 화면 창에 아무것도 안 간다
     neko.chaseDecor("g", 120); // 메서드는 그대로 넘긴다
     expect(sent).toEqual([{ m: "chaseDecor", args: ["g", 120] }]);

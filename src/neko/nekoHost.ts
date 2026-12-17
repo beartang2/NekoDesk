@@ -126,13 +126,24 @@ onWeatherNow(pushWeather);
 onRemoteNeko(pushWeather);
 useDevTools.subscribe((s, p) => { if (s.fakeWeather !== p.fakeWeather) pushWeather(); });
 
-/** 음악이 나오는 곳(사용자 2026-12-16 — 이어폰이면 헤드폰, 스피커면 몸 흔들기, neko/ambient): 방·거실 엔진과 마당 대리에 같이 */
-function pushMusicOut() {
-  const o = useNekoApp.getState().outside.musicOut ?? "speaker";
-  ctrl?.setMusicOut(o);
-  getRemoteNeko()?.setMusicOut(o);
+/**
+ * 헤드폰을 쓰고 있어야 하나(사용자 지시 2026-12-17): 맥 = 이어폰이 연결된 동안 노래가 안 나와도 계속, 폰 = 다른 앱이 실제로 음악·영상을 틀 때만(2026-11-20 — 그대로).
+ * 노래 시작·끝은 이 값에 안 든다: 맥은 까딱임만 켜고 끄고 헤드폰은 그대로다
+ */
+export function wantsHeadphones(o: { musicOut?: string; music?: boolean }, phone: boolean): boolean {
+  return o.musicOut === "earbuds" && (!phone || o.music === true);
 }
-useNekoApp.subscribe((s, p) => { if (s.outside.musicOut !== p.outside.musicOut) pushMusicOut(); });
+
+/** 음악이 나오는 곳(사용자 2026-12-16 — 이어폰이면 고개 까딱, 스피커면 몸 흔들기)과 헤드폰 착용(2026-12-17): 방·거실 엔진과 마당 대리에 같이 */
+function pushMusicOut() {
+  const o = useNekoApp.getState().outside, out = o.musicOut ?? "speaker", hp = wantsHeadphones(o, IS_PHONE);
+  ctrl?.setMusicOut(out);
+  ctrl?.setHeadphones(hp);
+  getRemoteNeko()?.setMusicOut(out);
+  getRemoteNeko()?.setHeadphones(hp);
+}
+const musicKey = (o: { musicOut?: string; music?: boolean }) => `${o.musicOut ?? "speaker"}|${wantsHeadphones(o, IS_PHONE)}`;
+useNekoApp.subscribe((s, p) => { if (musicKey(s.outside) !== musicKey(p.outside)) pushMusicOut(); });
 onRemoteNeko(pushMusicOut);
 
 /**

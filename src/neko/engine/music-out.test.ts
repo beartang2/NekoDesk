@@ -3,8 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNeko, type NekoController } from "./neko-engine";
 
 /**
- * 음악이 나오는 곳(사용자 결정 2026-12-16): 이어폰이면 헤드폰을 끼고 듣고, 스피커면 헤드폰 없이 몸을 흔들며 둘레로 음표가 퐁퐁.
- * 듣는 중에 바뀌면 그 자리에서 바뀐다. 움직임 줄이기면 흔들기가 작고 음표가 적다. 그림은 안 본다(jsdom) — 소품·효과·자세 값만
+ * 음악이 나오는 곳(사용자 결정 2026-12-16): 이어폰이면 차분히 고개를 까딱이며 듣고, 스피커면 신나서 몸을 흔들며 둘레로 음표가 퐁퐁.
+ * 듣는 중에 바뀌면 1.5초 그대로일 때 모습만 바뀐다(활동은 다시 시작하지 않는다). 움직임 줄이기면 흔들기가 작고 음표가 적다.
+ * 헤드폰은 이 활동 몫이 아니다(2026-12-17 — 이어폰이 연결된 동안 늘 쓴다: headphones-wear.test). 그림은 안 본다(jsdom) — 소품·효과·자세 값만
  */
 type Act = { key: string; spk?: boolean; props: unknown[] };
 type Engine = NekoController & {
@@ -49,13 +50,14 @@ const notes = (n: Engine, secs: number) => {
 };
 
 describe("음악이 나오는 곳", () => {
-  it("기본(호스트가 알리기 전)과 이어폰: 헤드폰을 낀다", () => {
+  it("기본(호스트가 알리기 전)과 이어폰: 차분히 듣는다 — 헤드폰 소품은 활동에 없다(쓰고 벗기는 setHeadphones)", () => {
     const n = engine();
     n.act("music"); n.step(60);
     expect(n.cat.act!.spk).toBe(false);
-    expect(n.cat.act!.props).toHaveLength(2); // 헤드폰 먼 쪽·가까운 쪽
+    expect(n.cat.act!.props).toHaveLength(0);
     n.setMusicOut("earbuds"); n.step(1);
-    expect(n.cat.act!.props).toHaveLength(2);
+    expect(n.cat.act!.spk).toBe(false);
+    expect(n.cat.act!.props).toHaveLength(0);
   });
 
   it("스피커: 헤드폰 없이 몸을 흔들고(고개 까딱·앞뒤 흔들기) 둘레로 음표가 자주 퐁퐁", () => {
@@ -74,19 +76,22 @@ describe("음악이 나오는 곳", () => {
     expect(tt).toBeGreaterThan(0.15);
   });
 
-  it("듣는 중에 바뀌면 그 자리에서 바뀐다: 곁들임이면 헤드폰이 쏙 들어가고 다시 뿅", () => {
+  it("듣는 중에 바뀌면(1.5초 그대로일 때) 모습만 바뀐다: 곁들임이면 몸 흔들기 ↔ 까딱, 헤드폰은 건드리지 않는다", () => {
     const n = engine();
     n.mix("music"); n.step(60);
-    expect(n.cat.side!.props).toHaveLength(2);
-    n.setMusicOut("speaker"); n.step(1);
+    n.setMusicOut("earbuds"); // 처음 알린 값은 바로
+    expect(n.cat.side!.props).toHaveLength(0);
+    n.setMusicOut("speaker"); n.step(60);
+    expect(n.cat.side!.spk).toBe(false); // 유예 중
+    n.step(150);
     expect(n.side).toBe("music");
     expect(n.cat.side!.spk).toBe(true);
     expect(n.cat.side!.props).toHaveLength(0);
     let add = 0;
     for (let i = 0; i < 240; i++) { n.step(1); add = Math.max(add, n.cat.actP?.add?.tt ?? 0); }
     expect(add).toBeGreaterThan(0.1); // 곁들임으로도 크게 까딱
-    n.setMusicOut("earbuds"); n.step(1);
-    expect(n.cat.side!.props).toHaveLength(2);
+    n.setMusicOut("earbuds"); n.step(200);
+    expect(n.cat.side!.spk).toBe(false);
     n.mix(null); n.step(120);
     expect(n.leftovers).toBe(0);
   });

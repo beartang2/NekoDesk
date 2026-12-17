@@ -43,7 +43,7 @@ describe("날씨가 마당·방·폰에 같이 넘어간다", () => {
     vi.setSystemTime(JUNE); // 12/20~25 면 마당만 눈 없이도 눈사람(xmas) — 날짜를 못 박는다
     const subs = { weather: [] as (() => void)[], remote: [] as (() => void)[] };
     let now: WeatherNow | null = null;
-    const remote = { setWeather: vi.fn(), setMusicOut: vi.fn() };
+    const remote = { setWeather: vi.fn(), setMusicOut: vi.fn(), setHeadphones: vi.fn() };
     vi.doMock("./weatherNow", async (orig) => ({
       ...(await orig<object>()),
       weatherNowSnapshot: () => now,

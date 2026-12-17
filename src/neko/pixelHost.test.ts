@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 const host = async (phone = false) => {
   vi.resetModules();
   const ready: (() => void)[] = [];
-  const remote = { setPixel: vi.fn(), setWeather: vi.fn(), setMusicOut: vi.fn() };
+  const remote = { setPixel: vi.fn(), setWeather: vi.fn(), setMusicOut: vi.fn(), setHeadphones: vi.fn() };
   vi.doMock("./remoteNeko", async (orig) => ({
     ...(await orig<object>()),
     getRemoteNeko: () => remote,
