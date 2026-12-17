@@ -90,6 +90,7 @@ describe("엔진 snap 의 뒤 화면 색", () => {
   type Engine = NekoController & { step(n: number): void; draw(): void; readonly cat: { x: number; y: number } };
   type Rec = { c: HTMLCanvasElement; calls: [string, ...unknown[]][] };
   let recs: Rec[] = [];
+  let dataUrl: { mock: { contexts: unknown[] } };
   beforeEach(() => {
     recs = [];
     vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
@@ -106,10 +107,10 @@ describe("엔진 snap 의 뒤 화면 색", () => {
           : /ImageData$/.test(k) ? (...n: number[]) => ({ data: new Uint8ClampedArray(4 * n.slice(-2).reduce((a, b) => a * Math.max(1, b), 1)).fill(255) })
           : /Gradient$/.test(k) ? () => ({ addColorStop() {} })
           : k === "measureText" ? () => ({ width: 10 }) : k === "createPattern" ? () => ({ setTransform() {} }) : (...a: unknown[]) => { r.calls.push([k, ...a]); },
-        set: (t, k: string, v) => { t[k] = v; if (k === "fillStyle") r.calls.push(["fillStyle", v]); return true; },
+        set: (t, k: string, v) => { t[k] = v; if (k === "fillStyle" || k === "imageSmoothingEnabled" || k === "imageSmoothingQuality") r.calls.push([k, v]); return true; },
       }) as never;
     });
-    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/png;base64,AAAA");
+    dataUrl = vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/png;base64,AAAA");
   });
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -119,8 +120,8 @@ describe("엔진 snap 의 뒤 화면 색", () => {
     n.setGround(900); n.step(240); n.draw();
     return n;
   };
-  /** snap 이 만든 사진 캔버스(긴 변 160)와 그 위에 한 일 */
-  const photo = () => recs.find((r) => Math.max(r.c.width, r.c.height) === 160)!;
+  /** snap 이 만든 사진 캔버스(PNG 로 구운 마지막 캔버스)와 그 위에 한 일 */
+  const photo = () => recs.find((r) => r.c === dataUrl.mock.contexts[dataUrl.mock.contexts.length - 1])!;
 
   it("마당: 격자를 받으면 옅은 포인트 색 위에 번진 판을 깔고 그 위에 고양이 그림을 얹는다(바탕 → 번진 판 → 고양이 캔버스 차례)", () => {
     const n = yard(), got: { png: string }[] = [];
@@ -153,6 +154,53 @@ describe("엔진 snap 의 뒤 화면 색", () => {
     n.setWander(false); n.setChase(false); n.step(240); n.draw();
     expect(n.snap("방", ramp())).toBe(true);
     expect(photo().calls.filter(([k]) => k === "drawImage")).toHaveLength(1);
+  });
+
+  /** 사진 캔버스의 마지막 drawImage(고양이 그림) 인자와 그 직전의 부드럽게 줄이기 설정 */
+  const catDraw = () => {
+    const calls = photo().calls, i = calls.map(([k]) => k).lastIndexOf("drawImage");
+    const flag = (k: string) => { for (let j = i - 1; j >= 0; j--) if (calls[j][0] === k) return calls[j][1]; return undefined; };
+    return { args: calls[i].slice(2) as number[], // [sx, sy, sw, sh, dx, dy, dw, dh] — 첫 인자(그리는 캔버스)는 뺀다
+       smooth: flag("imageSmoothingEnabled"), quality: flag("imageSmoothingQuality") };
+  };
+  const setDpr = (v: number) => Object.defineProperty(window, "devicePixelRatio", { value: v, configurable: true });
+  afterEach(() => setDpr(1));
+
+  it("선명하게(사용자 2026-12-17 '네코가 엄청 흐리게 나온다'): 레티나 마당은 원본(고양이 둘레 360×288)을 긴 변 256 으로만 줄이고 부드럽게(high) 줄인다 — 예전 160 이 아니다", () => {
+    setDpr(2);
+    const n = yard();
+    n.snap("선명", null);
+    const p = photo(), d = catDraw();
+    expect([p.c.width, p.c.height]).toEqual([256, 205]);
+    expect(d.args.slice(2, 4)).toEqual([360, 288]); // 원본 360×288 에서
+    expect(d.args.slice(4)).toEqual([0, 0, 256, 205]);
+    expect(d.smooth).toBe(true);
+    expect(d.quality).toBe("high");
+  });
+
+  it("원본보다 키우지 않는다: 1배 화면은 고양이 둘레 180×144 그대로(키우면 흐려질 뿐)", () => {
+    setDpr(1);
+    const n = yard();
+    n.snap("1배", null);
+    expect([photo().c.width, photo().c.height]).toEqual([180, 144]);
+  });
+
+  it("도트 렌더를 켠 채 찍으면 칸 경계(정수)에서 잘라 정수배로 최근접 확대한다 — 칸이 번지지 않는다", () => {
+    setDpr(1);
+    const n = yard();
+    (n as unknown as { setPixel(o: object): void }).setPixel({ dot: 0 }); // 한 칸 2 CSS px → 버퍼는 반
+    n.step(6); n.draw();
+    recs.length = 0;
+    expect(n.snap("도트", null)).toBe(true);
+    const p = photo(), d = catDraw(), [sx, sy, sw, sh, , , dw, dh] = d.args, k = dw / sw;
+    for (const v of [sx, sy, sw, sh]) expect(Number.isInteger(v)).toBe(true); // 칸 경계
+    expect(Number.isInteger(k)).toBe(true);
+    expect(k).toBeGreaterThanOrEqual(2); // 작은 버퍼를 정수배로 키웠다
+    expect(dh / sh).toBe(k);
+    expect(Math.max(dw, dh)).toBeLessThanOrEqual(256);
+    expect(Math.max(dw, dh) + Math.max(sw, sh)).toBeGreaterThan(256); // 한 배 더 키우면 256 을 넘는다(가장 큰 정수배)
+    expect(d.smooth).toBe(false);
+    expect([p.c.width, p.c.height]).toEqual([dw, dh]);
   });
 
   it("snapRect: 마당에서 사진으로 자를 자리(창 좌표)를 알린다 — 고양이 둘레 180×144(S 배), 창 안. 산책 중이면 null", () => {

@@ -8698,11 +8698,21 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
 
   /* ---------- 사진첩: 지금 그림에서 고양이 둘레만 ---------- */
-  /** 사진 긴 변(px). 선물 하나가 통째로 동기화되니 작게 */
-  const SNAP_PX = 160;
-  /** 사진으로 자를 자리(캔버스 픽셀): 고양이 둘레 180×144·S */
+  /**
+   * 사진 긴 변(px)의 상한. 선물함·마당에서 크게 보일 때 흐리지 않게(사용자 2026-12-17 '네코가 엄청 흐리게 나온다') — 레티나 마당에서 고양이 둘레 원본이
+   * 이 안팎이다(예전 160 은 0.55배로 줄여 흐렸다). 원본보다 키우지는 않는다. 선물 하나가 통째로 동기화되니 호스트(pictureGift)가 용량에 맞춰 더 줄이거나 JPEG 로 굽는다
+   */
+  const SNAP_PX = 256;
+  /**
+   * 사진으로 자를 자리(캔버스 픽셀): 고양이 둘레 180×144·S. 도트 렌더(PIX)에선 캔버스가 도트 한 칸 = 픽셀 하나라 칸 경계(정수)에 맞춰 자른다 —
+   * 정수배로 키울 때 칸이 또렷하게
+   */
   function snapCrop() {
     const w = 180 * S * DPR, h = 144 * S * DPR, sw = Math.min(w, canvas.width), sh = Math.min(h, canvas.height);
+    if (PIX) {
+      const iw = Math.max(1, Math.floor(sw)), ih = Math.max(1, Math.floor(sh));
+      return { sw: iw, sh: ih, sx: clamp(Math.round((cat.x - RX) * DPR - iw / 2), 0, canvas.width - iw), sy: clamp(Math.round((cat.y - 84 * S - RY) * DPR), 0, canvas.height - ih) };
+    }
     return { sw, sh, sx: clamp((cat.x - RX) * DPR - sw / 2, 0, canvas.width - sw), sy: clamp((cat.y - 84 * S - RY) * DPR, 0, canvas.height - sh) };
   }
   /** 마당: 사진 자리(창 좌표 x·y·w·h) — 호스트가 이 자리 뒤 화면 색을 읽어 snap 의 backdrop 으로 넘긴다. 못 찍으면(산책·멈춤) null */
@@ -8719,8 +8729,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
    */
   function snap(tag, backdrop = null) {
     if (AWAY || paused || !canvas.width || !canvas.height) return false;
-    const { sx, sy, sw, sh } = snapCrop();
-    const out = document.createElement("canvas"), k = SNAP_PX / Math.max(sw, sh);
+    const { sx, sy, sw, sh } = snapCrop(), long = Math.max(sw, sh);
+    // 원본보다 키우지 않는다(키우면 흐려질 뿐). 도트는 칸이 또렷하게 정수배로(최근접), 그 밖엔 부드럽게 줄인다
+    const out = document.createElement("canvas"), k = PIX ? Math.max(1, Math.floor(SNAP_PX / long)) : Math.min(1, SNAP_PX / long);
     out.width = Math.max(1, Math.round(sw * k)); out.height = Math.max(1, Math.round(sh * k));
     const g = out.getContext("2d");
     if (!g) return false;
@@ -8728,6 +8739,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       g.fillStyle = shadeHex(accentNow(), 0.82);
       g.fillRect(0, 0, out.width, out.height);
       if (WORLD && backdrop) paintBackdrop(g, out.width, out.height, backdrop); // 못 쓸 격자면 위 포인트 색이 그대로 남는다
+      g.imageSmoothingEnabled = !PIX; g.imageSmoothingQuality = "high"; // 줄일 땐 부드럽게(high), 도트를 키울 땐 칸이 번지지 않게
       g.drawImage(canvas, sx, sy, sw, sh, 0, 0, out.width, out.height);
       emit("moment", { tag: String(tag), png: out.toDataURL("image/png") });
       return true;

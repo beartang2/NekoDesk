@@ -25,10 +25,11 @@ beforeEach(() => {
   });
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as never);
 });
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); Object.defineProperty(window, "devicePixelRatio", { value: 1, configurable: true }); });
 
 describe("snap", () => {
-  test("고양이 둘레를 작게(긴 변 160) 잘라 tag 와 함께 알리고, 산책 중이면 안 찍는다", () => {
+  test("고양이 둘레를 잘라(레티나는 긴 변 256 까지) tag 와 함께 알리고, 산책 중이면 안 찍는다", () => {
+    Object.defineProperty(window, "devicePixelRatio", { value: 2, configurable: true });
     const made: HTMLCanvasElement[] = [];
     const make = document.createElement.bind(document);
     vi.spyOn(document, "createElement").mockImplementation(((t: string) => { const el = make(t); if (t === "canvas") made.push(el as HTMLCanvasElement); return el; }) as typeof document.createElement);
@@ -41,7 +42,7 @@ describe("snap", () => {
     expect(n.snap("세수")).toBe(true);
     expect(got).toEqual([{ tag: "세수", png: "data:image/png;base64,AAAA" }]);
     const out = made[made.length - 1];
-    expect(Math.max(out.width, out.height)).toBe(160);
+    expect(Math.max(out.width, out.height)).toBe(256); // 레티나 원본 360×288 을 긴 변 256 으로(예전 160 은 0.55배로 줄여 흐렸다)
     n.setAway(true);
     expect(n.snap("또")).toBe(false);
     expect(got).toHaveLength(1);

@@ -42,8 +42,8 @@ function cells(src) {
   return out;
 }
 const sheet = document.getElementById("sheet"), CW = 270, CH = 230;
-sheet.width = CW * 4 * DPR; sheet.height = CH * 2 * DPR * 1; sheet.style.width = CW * 4 + "px"; sheet.style.height = CH * 2 + "px";
-const s = sheet.getContext("2d"); s.scale(DPR, DPR); s.fillStyle = "#777"; s.fillRect(0, 0, CW * 4, CH * 2);
+sheet.width = CW * 4 * DPR; sheet.height = CH * 3 * DPR; sheet.style.width = CW * 4 + "px"; sheet.style.height = CH * 3 + "px";
+const s = sheet.getContext("2d"); s.scale(DPR, DPR); s.fillStyle = "#777"; s.fillRect(0, 0, CW * 4, CH * 3);
 
 const eng = document.getElementById("eng");
 const n = createNeko(eng, { transparent: true, world: true, scale: 1, dark: false });
@@ -51,7 +51,10 @@ n.setGround(306); n.setWander(false); n.setChase(false); n.step(240); // pause �
 n.setTheme({ dark: false, accent: "#6a4fd3" });
 n.on("moment", (m) => { last = m.png; });
 let last = "";
-const photo = (bg) => new Promise((res) => { last = ""; n.step(1); n.draw(); n.snap("t", bg); const im = new Image(); im.onload = () => res(im); im.src = last; });
+const photo = (bg) => new Promise((res) => { last = ""; n.step(1); n.draw(); n.snap("t", bg); const im = new Image(); im.onload = () => { im.dataUrl = last; res(im); }; im.src = last; });
+/** 같은 그림을 JPEG 로 구웠을 때의 data URL 길이(예산 PICTURE_BUDGET = 60000 과 견준다) */
+const jpegLen = (im, q) => { const c = document.createElement("canvas"); c.width = im.width; c.height = im.height; const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0); return c.toDataURL("image/jpeg", q).length; };
+const report = [];
 
 for (const [row, dark] of [[0, true], [1, false]]) {
   const desk = desktop(dark), grid = cells(desk), y0 = row * CH;
@@ -59,12 +62,24 @@ for (const [row, dark] of [[0, true], [1, false]]) {
   // 8×5 칸 색(번지지 않은 그대로)
   for (let i = 0; i < COLS * ROWS; i++) { s.fillStyle = `rgb(${grid[i * 3]},${grid[i * 3 + 1]},${grid[i * 3 + 2]})`; s.fillRect(CW + 5 + (i % COLS) * 31, y0 + 20 + Math.floor(i / COLS) * 31, 31, 31); }
   const none = await photo(null), blur = await photo({ cols: COLS, rows: ROWS, rgb: grid, frac: [0, 0, 1, 1] });
+  report.push({ dark, dpr: DPR, w: blur.width, h: blur.height, pngNoBg: none.dataUrl.length, pngBg: blur.dataUrl.length, jpg92: jpegLen(blur, 0.92), jpg85: jpegLen(blur, 0.85), jpg78: jpegLen(blur, 0.78) });
   s.drawImage(none, CW * 2 + 5, y0 + 20, CW - 10, (CW - 10) * none.height / none.width);
   s.drawImage(blur, CW * 3 + 5, y0 + 20, CW - 10, (CW - 10) * blur.height / blur.width);
   s.fillStyle = "#fff"; s.font = "11px system-ui";
   ["가짜 바탕화면", "8×5 칸 평균 색(Rust 가 돌려주는 것)", "사진 — 격자 없음(옅은 포인트 색)", "사진 — 번진 배경"].forEach((t, i) => s.fillText(`${dark ? "어두운" : "밝은"} ${t}`, i * CW + 6, y0 + 14));
 }
-document.title = "done"; document.body.dataset.done = "1";
+// 도트 렌더를 켠 채 찍기(사진은 칸이 또렷한 정수배)
+{
+  n.setPixel({ dot: 1, tone: true, outline: true }); n.step(6); n.draw();
+  const grid = cells(desktop(true)), none = await photo(null), blur = await photo({ cols: COLS, rows: ROWS, rgb: grid, frac: [0, 0, 1, 1] }), y0 = CH * 2;
+  report.push({ dot: true, dpr: DPR, w: blur.width, h: blur.height, crop: n.snapRect() && [n.snapRect().w, n.snapRect().h], pngBg: blur.dataUrl.length, pngNoBg: none.dataUrl.length });
+  s.imageSmoothingEnabled = false;
+  s.drawImage(none, CW * 2 + 5, y0 + 20, CW - 10, (CW - 10) * none.height / none.width);
+  s.drawImage(blur, CW * 3 + 5, y0 + 20, CW - 10, (CW - 10) * blur.height / blur.width);
+  s.fillStyle = "#fff"; s.fillText(`도트 켠 사진(${blur.width}×${blur.height}) — 격자 없음 | 번진 배경`, CW * 2 + 6, y0 + 14);
+}
+s.fillStyle = "#fff"; report.forEach((r, i) => s.fillText(r.dot ? `도트 ${r.w}×${r.h} (자른 자리 ${r.crop && r.crop.map((v) => v.toFixed(0)).join("×")}) PNG(배경) ${r.pngBg}` : `${r.dark ? "어두운" : "밝은"} ${r.w}×${r.h} PNG(배경) ${r.pngBg} · PNG(포인트색) ${r.pngNoBg} · JPEG .92 ${r.jpg92} .85 ${r.jpg85} .78 ${r.jpg78}`, 6, CH * 3 - 8 - (2 - i) * 12));
+document.title = "done " + JSON.stringify(report); document.body.dataset.done = "1";
 </script>
 </body>
 </html>

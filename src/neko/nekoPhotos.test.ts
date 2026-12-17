@@ -17,6 +17,7 @@ vi.mock("./pictureGift", () => ({
 }));
 
 import { DEV_SNAP, keepPhotos, polaroidShape, watchMoments } from "./nekoPhotos";
+import { shrinkPicture } from "./pictureGift";
 import { addMoment, dropMoments, moments } from "./moments";
 import { useNekoGifts } from "./gifts";
 import { useNekoStore } from "./nekoStore";
@@ -101,6 +102,14 @@ describe("남기기", () => {
     expect(g).toHaveLength(1);
     expect(g[0]).toMatchObject({ title: "눈송이 잡기", body: "뒷면 글", frame: true });
     expect(g[0].shape.img?.src).toBe(PNG);
+  });
+
+  it("사진은 배경까지 꽉 찬 불투명 그림이라 줄일 때 JPEG 로 굽는 길을 열어 둔다(opaque) — 선명하게(사용자 2026-12-17)", async () => {
+    vi.mocked(shrinkPicture).mockClear();
+    addMoment({ at: 2_000, what: "세수", where: "마당", png: PNG });
+    await keepPhotos([{ m: moments()[moments().length - 1], back: "뒷면" }]);
+    expect(shrinkPicture).toHaveBeenCalledTimes(1);
+    expect(shrinkPicture).toHaveBeenCalledWith(PNG, { opaque: true });
   });
 
   it("폴라로이드 모양: 흰 인화지 하나 + 사진, 사진은 위쪽(아래 여백이 넓다)", () => {

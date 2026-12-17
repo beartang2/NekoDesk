@@ -37,7 +37,7 @@ export function polaroidShape(src: string, w: number, h: number): GiftShape {
 export async function keepPhoto(m: Moment, back: string): Promise<void> {
   const id = `photo-${m.at.toString(36)}`;
   if (useNekoGifts.getState().gifts.some((g) => g.id === id)) return;
-  const pic = await shrinkPicture(m.png);
+  const pic = await shrinkPicture(m.png, { opaque: true }); // 배경까지 꽉 찬 사진: PNG 가 예산을 넘으면 크기를 줄이기 전에 JPEG 로
   primeShapeImage(pic.url, pic.canvas); // 선물함·무대가 읽기를 안 기다리고 바로 그린다
   useNekoGifts.getState().add({
     id, title: pictureTitle(m.what), body: back, shape: polaroidShape(pic.url, pic.w, pic.h), size: "small", frame: true,

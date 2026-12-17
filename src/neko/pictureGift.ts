@@ -13,6 +13,8 @@ import { imagesBlocked } from "../lib/imageBlock";
 
 /** 긴 변(px)을 이 순서로 줄여 보며 BUDGET 안에 들면 쓴다 */
 const SIDES = [256, 224, 192, 160, 128, 96] as const;
+/** 투명한 곳이 없는 사진(opaque)이 PNG 로 예산을 넘을 때 같은 크기에서 JPEG 로 굽는 화질(높은 쪽부터) — 크기를 줄이지 않고 선명하게 둔다 */
+const JPEG_Q = [0.92, 0.85, 0.78] as const;
 /** data URL 길이 상한(약 45KB). 선물 100개 중 그림이 몇 개 섞여도 저장 키가 수 MB 를 넘지 않게 */
 export const PICTURE_BUDGET = Math.min(60_000, IMG_MAX);
 /** 그림이 들어갈 안쪽의 긴 변(칸). 매트는 +4, 나무 액자는 +8 — neko-drawing 의 액자(26×22)와 같은 두께 */
@@ -87,8 +89,12 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-/** 긴 변을 SIDES 순서로 줄여 PNG data URL 이 PICTURE_BUDGET 안에 들 때까지. 원래 더 작으면 키우지 않는다 */
-export async function shrinkPicture(src: string): Promise<{ url: string; w: number; h: number; canvas: HTMLCanvasElement }> {
+/**
+ * 긴 변을 SIDES 순서로 줄여 PNG data URL 이 PICTURE_BUDGET 안에 들 때까지. 원래 더 작으면 키우지 않는다.
+ * opaque(사진첩 폴라로이드 — 배경까지 꽉 찬 사진, 사용자 2026-12-17 '엄청 흐리다'): 같은 크기에서 PNG 가 예산을 넘으면 크기를 줄이기 전에 JPEG(JPEG_Q 순)로
+ * 먼저 굽는다. gift-shape 의 그림 검증(IMG_SRC)이 jpeg 를 받는다. 투명한 곳이 있는 그림(채팅 낙서)에는 쓰지 않는다
+ */
+export async function shrinkPicture(src: string, opts: { opaque?: boolean } = {}): Promise<{ url: string; w: number; h: number; canvas: HTMLCanvasElement }> {
   const im = await loadImage(src);
   const W = im.naturalWidth, H = im.naturalHeight;
   if (!W || !H) throw new Error("빈 그림이야");
@@ -101,9 +107,16 @@ export async function shrinkPicture(src: string): Promise<{ url: string; w: numb
     const g = canvas.getContext("2d");
     if (!g) throw new Error("캔버스를 못 만들었어");
     g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+    if (opts.opaque) { g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); } // JPEG 엔 알파가 없다
     g.drawImage(im, 0, 0, w, h); // 투명한 곳은 투명 그대로(PNG)
     out = { url: canvas.toDataURL("image/png"), w, h, canvas };
     if (out.url.length <= PICTURE_BUDGET) return out;
+    if (opts.opaque) {
+      for (const q of JPEG_Q) {
+        const jpg = canvas.toDataURL("image/jpeg", q);
+        if (jpg.startsWith("data:image/jpeg") && jpg.length <= PICTURE_BUDGET) return { url: jpg, w, h, canvas };
+      }
+    }
   }
   if (!out || out.url.length > IMG_MAX) throw new Error("그림이 너무 커서 못 넣었어");
   return out;
