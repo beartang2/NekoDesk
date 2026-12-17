@@ -78,15 +78,16 @@ describe("devFly", () => {
     expect(got).toHaveLength(3); // 까닭만 물을 땐(devFlyBlock — 방은 그릴 때마다 묻는다) 알리지 않는다
   });
 
-  test("탈것이 지금 못 쓰면(can) 안 펴고 까닭을 알린다 — 걸 창이 없으면 털실 줄은 여느 날기로 날지 않는다. 마당 전용·안 하는 상황도", () => {
+  test("탈것이 지금 못 쓰면 안 펴고 까닭을 알린다. 털실 줄은 마당이면 창이 없어도 건다(화면 위 가장자리에) — 마당 전용·안 하는 상황·오를 윗변이 없는 때만 막힌다", () => {
     const { n } = yard();
-    expect(n.devFlyBlock("swing", "back")).toBe("걸 창 없음");
-    expect(n.devFly("swing", "back")).toBe(false);
-    expect(n.cat.fly).toBeNull();
     expect(n.devFlyBlock("chute", "up")).toBe("이 상황엔 안 탐");
     expect(n.devFlyBlock("jet", "back")).toBeNull();
+    expect(n.devFlyBlock("swing", "up")).toBe("오를 창 없음"); // 오를 윗변이 없다
+    expect(n.devFlyBlock("swing", "back")).toBeNull(); // 창이 없어도 걸 수 있다
     const room = yard({ world: false }).n;
     expect(room.devFlyBlock("swing", "back")).toBe("마당에서만");
     expect(room.devFly("swing", "back")).toBe(false);
+    expect(n.devFly("swing", "back")).toBe(true);
+    expect(n.cat.fly).toMatchObject({ key: "swing", why: "back" });
   });
 });

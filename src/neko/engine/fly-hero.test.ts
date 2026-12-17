@@ -8,7 +8,7 @@ import { HOOK, RIDES, hookPath, lob, pickRide, ridesFor, stepHang } from "./fly-
  * 로켓 부츠 + 망토(히어로 자세로 곧게 난다)
  */
 type Pt = { x: number; y: number };
-type Rig = { o?: number; mode?: string; mt?: number; path?: (Pt & { id: string; end: number })[] | null; i?: number; len?: number; cape?: Pt[]; lit?: boolean };
+type Rig = { o?: number; mode?: string; mt?: number; path?: (Pt & { id: string | null; end: number; far?: boolean; edge?: boolean })[] | null; i?: number; len?: number; cape?: Pt[]; lit?: boolean };
 type Fly = { key: string; why: string; phase: string; t: number; through?: boolean; rig: Rig };
 type Cat = { x: number; y: number; vx: number; vy: number; mode: string; face: number; head: Pt; fly: Fly | null; perch: { id: string } | null; legs: { footW: [number, number]; hip: [number, number] }[] };
 type Edges = { pane: [number, number, number, number]; items: { what: string; box: [number, number, number, number]; alpha: number }[] };
@@ -154,21 +154,103 @@ describe("털실 줄 타기(엔진)", { timeout: 60_000 }, () => {
     } finally { y.restore(); }
   });
 
-  test("걸 창이 없으면 줄 타기를 안 고른다: 세게 던져도 날지 않고, 못 닿는 창엔 날아 오르지 않는다", () => {
+  /** 줄 타기 한 번의 자취: 걸린 데·줄 길이·각, 걸음마다 가장 멀리 튄 거리·빠르기, 가장 낮은 y, x 범위, 그림판 밖으로 나간 줄 */
+  const trace = (y: ReturnType<typeof yard>, steps = 120 * 14) => {
+    const c = y.c, t = { hooks: [] as string[], far: false, edge: false, maxStep: 0, maxV: 0, low: -1e9, minX: 1e9, maxX: -1e9, maxAng: 0, maxLen: 0, outside: 0, nan: false, seen: false, top: "" };
+    let px = c.x, py = c.y, prev = "";
+    y.run(steps, (i) => {
+      if (Number.isNaN(c.x + c.y)) t.nan = true;
+      t.maxStep = Math.max(t.maxStep, Math.hypot(c.x - px, c.y - py)); px = c.x; py = c.y;
+      t.maxV = Math.max(t.maxV, Math.hypot(c.vx, c.vy)); t.low = Math.max(t.low, c.y); t.minX = Math.min(t.minX, c.x); t.maxX = Math.max(t.maxX, c.x);
+      const f = c.fly, r = f?.rig;
+      if (f?.key === "swing" && r?.mode === "hang" && r.path) {
+        const a = r.path[r.i!], k = `${a.id}:${a.end}`;
+        t.seen = true; if (k !== prev) { t.hooks.push(k); prev = k; }
+        t.far ||= !!a.far; t.edge ||= !!a.edge;
+        t.maxLen = Math.max(t.maxLen, r.len!); t.maxAng = Math.max(t.maxAng, Math.abs(Math.atan2(c.x - a.x, c.y - a.y)));
+        if (i % 6 === 0 && inside(y.n, "ride:swing") === false) t.outside++; // 줄은 그림판 안(밖으로 나가는 줄은 끝 앞에서 옅어진다)
+      }
+      if (c.perch?.id) t.top = c.perch.id;
+    });
+    return t;
+  };
+  /** 진자가 터지지 않는다: 한 걸음에 안 튀고, 빠르기·각이 한계 안, 모니터·바닥 안, 줄은 한두 번만 건다 */
+  const steady = (t: ReturnType<typeof trace>, S: number) => {
+    expect(t.nan).toBe(false);
+    expect(t.maxStep).toBeLessThan(25 * S);
+    expect(t.maxV).toBeLessThan(2600 * S);
+    expect(t.maxAng).toBeLessThan(1.5);
+    expect(t.minX).toBeGreaterThan(0);
+    expect(t.maxX).toBeLessThan(1400);
+    expect(t.low).toBeLessThanOrEqual(900);
+    expect(t.outside).toBe(0);
+    expect(t.hooks.length).toBeLessThanOrEqual(2);
+  };
+
+  test("창이 하나도 없어도 건다(사용자 2026-12-17): 세게 던지면 화면 위 가장자리에 걸어 흔들다 놓고, 있던 자리로 내려앉는다", () => {
+    const y = yard("swing");
+    try {
+      const home = y.c.x, flown: unknown[] = [];
+      y.n.on("fly", (f) => flown.push(f));
+      y.fling();
+      const t = trace(y);
+      expect(flown).toEqual([{ ride: "swing", why: "back" }]);
+      expect(t.seen).toBe(true);
+      expect(t.edge).toBe(true); // 화면 위 가장자리(화면 밖)
+      expect(t.hooks).toHaveLength(1);
+      steady(t, y.n.S);
+      expect(Math.abs(y.c.x - home)).toBeLessThan(80);
+      expect(y.c.fly).toBeNull();
+      expect(y.n.leftovers).toBe(0);
+    } finally { y.restore(); }
+  });
+
+  test("창이 하나뿐이고 바닥에서 안 닿는 높이여도: 가장 가까운 모서리에 한 번에 걸어 그 윗변에 오른다", () => {
+    const y = yard("swing");
+    try {
+      const F = y.n.floorY, x = y.c.x;
+      y.n.setPerches({ tops: [{ id: "hi", win: 2, x0: x + 100, x1: x + 400, y: F - 420 }], walls: [] });
+      y.n.act("tower");
+      const t = trace(y);
+      expect(t.hooks).toEqual(["hi:0"]);
+      expect(t.far).toBe(true);
+      steady(t, y.n.S);
+      expect(y.c.perch?.id).toBe("hi");
+      expect(y.c.fly).toBeNull();
+      expect(y.n.leftovers).toBe(0);
+    } finally { y.restore(); }
+  });
+
+  test.each([
+    ["멀고 높은 창", 200, { x0: 1000, x1: 1300, y: -600 }],
+    ["멀고 낮은 창", 150, { x0: 1050, x1: 1350, y: -200 }],
+    ["바로 옆 좁은 창", 600, { x0: 700, x1: 780, y: -330 }],
+  ])("개발 버튼 오르기: %s — 몸 둘레 한계 없이 가장 가까운 모서리에 걸어 오르고, 진자가 안정하다", (_n, cx, w) => {
+    const y = yard("swing");
+    try {
+      y.c.x = cx; y.run(30);
+      const F = y.n.floorY;
+      y.n.setPerches({ tops: [{ id: "w", win: 1, x0: w.x0, x1: w.x1, y: F + w.y }], walls: [] });
+      expect(y.n.devFly("swing", "up")).toBe(true);
+      const t = trace(y);
+      expect(t.seen).toBe(true);
+      expect(t.hooks).toHaveLength(1);
+      steady(t, y.n.S);
+      expect(y.c.perch?.id).toBe("w");
+      expect(y.c.fly).toBeNull();
+    } finally { y.restore(); }
+  });
+
+  test("긴 줄은 처음 거는 한 번뿐: 놓은 뒤 멀리 남아도 다시 걸지 않고 여느 날기로 간다", () => {
     const y = yard("swing");
     try {
       const flown: unknown[] = [];
       y.n.on("fly", (f) => flown.push(f));
-      y.fling();
-      y.run(120 * 6);
-      expect(flown).toEqual([]);
-      expect(y.c.fly).toBeNull();
-
-      const F = y.n.floorY, x = y.c.x;
-      y.n.setPerches({ tops: [{ id: "hi", win: 2, x0: x + 250, x1: x + 550, y: F - 420 }], walls: [] }); // 바닥에서 안 닿는 모서리뿐
-      y.n.act("tower");
-      y.run(120 * 10);
-      expect(flown).toEqual([]);
+      y.c.x = 200; y.run(30);
+      expect(y.n.devFly("swing", "back")).toBe(true);
+      const t = trace(y, 120 * 20);
+      expect(t.hooks.length).toBeLessThanOrEqual(1);
+      expect(flown).toHaveLength(1);
     } finally { y.restore(); }
   });
 });
