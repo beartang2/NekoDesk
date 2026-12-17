@@ -45,6 +45,9 @@ export interface DeriveOut {
   recheckAt: number | null;
 }
 
+/** 뽀모도로 쉬는 시간의 기지개와 놀자고 하기(ms) */
+export const BREAK_STRETCH_MS = 4000, BREAK_INVITE_MS = 8000;
+
 export function deriveNeko(input: DirectorInput, now: number): DeriveOut {
   let recheckAt: number | null = null;
   const at = (t: number) => { if (t > now && (recheckAt === null || t < recheckAt)) recheckAt = t; };
@@ -122,6 +125,17 @@ export function deriveNeko(input: DirectorInput, now: number): DeriveOut {
   if (input.playCue && !input.sulk && now < input.playCue.at + PLAY_MS) {
     at(input.playCue.at + PLAY_MS);
     return out(plan("play", { activity: input.playCue.kind, instance: `play:${input.playCue.at}`, wander: true }));
+  }
+
+  // 4-1) 뽀모도로(사용자 2026-12-17): 집중하는 동안은 곁에서 조용히 읽거나 타이핑(집중마다 번갈아) — 졸거나 배고파 하거나 혼자 놀지 않는다.
+  // 네코에게 말 걸기(답·기다림·네코가 고른 활동·놀아주기)는 위 층이라 평소처럼. 타이머 끝 알림의 반응(게임 감정)은 그대로 나고 계획만 이쪽
+  const pomo = input.pomodoro;
+  if (pomo?.phase === "focus") return out(plan("focus", { pose: "sit", activity: pomo.n % 2 ? "typing" : "reading", dwell: true, instance: `focus:${pomo.since}` }));
+  // 쉴 차례: 기지개를 켜고, 앉아 올려다보며 놀자고(꼬리 물음표). 그 뒤엔 평소대로
+  if (pomo?.phase === "break") {
+    const stretched = pomo.since + BREAK_STRETCH_MS, invited = stretched + BREAK_INVITE_MS;
+    if (now < stretched) { at(stretched); return out(plan("break", { activity: "stretch", oneShot: true, instance: `break:${pomo.since}` })); }
+    if (now < invited) { at(invited); return out(plan("break", { mood: "happy", pose: "sit", activity: "gaze", tailHold: "question", instance: `invite:${pomo.since}` })); }
   }
 
   // 5) 게임(호환): 게임 훅이 준 감정을 표 5.1 로

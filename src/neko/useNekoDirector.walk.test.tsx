@@ -35,7 +35,7 @@ beforeEach(() => {
   localStorage.clear();
   h.pick.mockClear();
   useNekoSessions.setState({ sessions: {} });
-  useNekoApp.setState({ lastActiveAt: performance.now(), feeding: null, game: null, writing: 0, chosen: null, playCue: null });
+  useNekoApp.setState({ lastActiveAt: performance.now(), feeding: null, game: null, writing: 0, chosen: null, playCue: null, pomodoro: null });
 });
 afterEach(() => {
   cleanup();
@@ -77,6 +77,7 @@ describe("산책을 고르는 때", () => {
       () => useNekoSessions.setState({ sessions: { s1: { ...useNekoSessions.getState().get("s1"), phase: "thinking" } } }),
       () => useNekoApp.setState({ chosen: { kind: null, since: performance.now(), until: performance.now() + 10 * 60_000 } }),
       () => useNekoApp.setState({ feeding: { since: performance.now() } }),
+      () => useNekoApp.setState({ pomodoro: { phase: "focus", since: performance.now(), n: 0 } }), // 뽀모도로 집중 중
     ];
     for (const make of busy) {
       useNekoSessions.setState({ sessions: {} });

@@ -20,6 +20,7 @@ import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { APPLE_CAL_CHANGED, APPLE_CAL_SUPPORTED, appleEventsBetween, type AppleEvent } from "../lib/appleCal";
 import { groupOf, remSetDone, withReminders } from "../lib/appleReminders";
 import { FOLD_MS, Swap, useLeaving, useLinger } from "./Fold";
+import { useNekoApp } from "../neko/director/stores";
 import "./RightPanel.css";
 
 // ── 날짜 파싱 유틸 (캘린더·알림 공용) ──────────────────────────────────────
@@ -710,6 +711,11 @@ export function PomodoroCard() {
   const [sessionCount, setSessionCount] = useState(0);
   const [customMinutes, setCustomMinutes] = useState("10");
   const [customSecs, setCustomSecs] = useState(10 * 60);
+  // 네코에게(사용자 2026-12-17): 집중·커스텀 타이머가 돌면 focus, 휴식 타이머가 돌거나 집중이 막 끝나 쉴 차례면 break, 멈춤·초기화면 null
+  const [breakDue, setBreakDue] = useState(false);
+  const pomoPhase = isRunning ? (mode === "focus" || mode === "custom" ? "focus" : "break") : breakDue ? "break" : null;
+  useEffect(() => { useNekoApp.getState().setPomodoro(pomoPhase, sessionCount); }, [pomoPhase, sessionCount]);
+  useEffect(() => () => useNekoApp.getState().setPomodoro(null), []);
   const durationOf = (m: PomodoroMode) => (m === "custom" ? customSecs : POMODORO_DURATIONS[m]);
 
   // 1초마다 하나씩 깎으면 창이 뒤로 가 타이머가 느려질 때 같이 늦는다.
@@ -732,6 +738,7 @@ export function PomodoroCard() {
   }, [isRunning]);
 
   function handleComplete() {
+    setBreakDue(mode === "focus"); // 집중이 끝났다: ▶ 를 누르기 전에도 쉬는 시간
     if (mode === "custom") {
       notifyTimerDone(`⏰ ${customSecs / 60}분 타이머 끝! 시간 다 됐어요.`);
       setSecondsLeft(customSecs);
@@ -752,6 +759,7 @@ export function PomodoroCard() {
 
   function switchTo(next: PomodoroMode, secs = durationOf(next)) {
     setIsRunning(false);
+    setBreakDue(false);
     setMode(next);
     setSecondsLeft(secs);
   }
@@ -819,7 +827,7 @@ export function PomodoroCard() {
             <div className="pomo-mode-label">{modeLabel}</div>
             <div className="pomo-controls">
               <button className="pomo-btn" onClick={() => switchTo(mode)} title="리셋">↺</button>
-              <button className="pomo-btn pomo-btn--primary" onClick={() => setIsRunning((v) => !v)}>
+              <button className="pomo-btn pomo-btn--primary" onClick={() => { setBreakDue(false); setIsRunning((v) => !v); }}>
                 {isRunning ? "⏸" : "▶"}
               </button>
               <button

@@ -2,7 +2,7 @@ import { create } from "zustand";
 import type { CatEmotion } from "../../agent/types";
 import type { NekoActivity } from "../engine/neko-engine";
 import { IDLE_SESSION, reduceSession } from "./session";
-import type { NekoSessionState, NekoSignal, OutsideState, PlayKind, Reaction } from "./types";
+import type { NekoSessionState, NekoSignal, OutsideState, PlayKind, Reaction, Pomodoro } from "./types";
 
 /**
  * 감독 입력을 담는 스토어 두 개(설계 docs/neko-p2-director.md §2).
@@ -62,6 +62,9 @@ interface NekoAppStore {
   /** 다른 앱 따라 하기(neko/ambient.ts). '앱을 쓰는 중'(lastActiveAt)은 건드리지 않는다 */
   outside: OutsideState;
   setOutside: (o: OutsideState) => void;
+  /** 뽀모도로(RightPanel PomodoroCard 가 알린다). 집중을 시작하면 산책 중이던 네코도 돌아온다 */
+  pomodoro: Pomodoro | null;
+  setPomodoro: (phase: Pomodoro["phase"] | null, n?: number) => void;
   /** 마당 고양이를 메뉴로 숨겼다(Rust neko-screen-hidden). 이 앱이 맨 앞으로 오면 풀린다 */
   screenHidden: boolean;
   setScreenHidden: (on: boolean) => void;
@@ -82,6 +85,14 @@ export const useNekoApp = create<NekoAppStore>((set, get) => ({
   pets: 0,
   outside: { at: -Infinity, activity: null, music: false, musicOut: "speaker" },
   screenHidden: false,
+  pomodoro: null,
+  setPomodoro: (phase, n = 0) => {
+    const cur = get().pomodoro;
+    if ((cur?.phase ?? null) === phase) return;
+    const now = performance.now();
+    // 시작·쉴 차례는 '앱을 쓰는 중'이고, 집중을 시작하면 산책 중인 네코를 부른다(calledAt — walkWatch)
+    set(phase ? { pomodoro: { phase, since: now, n }, lastActiveAt: now, ...(phase === "focus" ? { calledAt: now } : {}) } : { pomodoro: null });
+  },
   writing: 0,
   chosen: null,
   choose: (kind, ms) => { const now = performance.now(); set({ chosen: { kind, since: now, until: now + ms } }); },

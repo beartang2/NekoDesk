@@ -144,7 +144,7 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
       return {
         session: useNekoSessions.getState().get(showing()),
         feeding, fedAt: app.fedAt, playCue: app.playCue, game: app.game,
-        needs: needsRef.current, lastActiveAt, outside: app.outside, box, hidden: app.screenHidden, writing: app.writing > 0, chosen: app.chosen,
+        needs: needsRef.current, lastActiveAt, outside: app.outside, box, hidden: app.screenHidden, writing: app.writing > 0, chosen: app.chosen, pomodoro: app.pomodoro,
         sulk: sulk && { since: sulk.since, where: sulk.where },
       };
     };
@@ -162,7 +162,7 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
       const s = useNekoSessions.getState().get(showing());
       const now = performance.now();
       return (s.phase === "idle" || s.phase === "result") && !app.feeding && !app.game && !app.writing && !(app.chosen && now < app.chosen.until)
-        && !(app.playCue && now < app.playCue.at + 6000);
+        && !(app.playCue && now < app.playCue.at + 6000) && app.pomodoro?.phase !== "focus"; // 뽀모도로 집중 중: 혼자 놀기·산책 없이
     };
     /** 산책을 물어보는 중(그사이 혼자 놀기 타이머를 또 걸지 않게) */
     let asking = false;
@@ -225,7 +225,7 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
     const furnNow = () => (ctrl as { furniture?: { kind: string; uses?: string[] }[] }).furniture ?? [];
     /** 혼자 논 시간이 길고 놀이가 낮으면 삐진다: 구석이나 들어갈 가구로(어디로 갈지는 그때그때). 커서도 안 따라오고 혼자 놀지 않는다 */
     const checkSulk = () => {
-      if (sulk || !shouldSulk(alone, needsRef.current.play)) return;
+      if (sulk || useNekoApp.getState().pomodoro?.phase === "focus" || !shouldSulk(alone, needsRef.current.play)) return;
       const furn = furnNow();
       sulk = { since: performance.now(), tries: 0, where: sulkWhere({ box: furn.some((f) => f.kind === "box"), inside: furn.some((f) => f.uses?.includes("inside")) }) };
       ctrl.setSulk(true);
@@ -347,7 +347,7 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
       useNekoNeeds.getState().tick(NEEDS_TICK_MS, how, doing);
       // 혼자 논 시간: 깨어 있는 동안만, 틱 사이 틈(앱이 멈췄다·맥이 잤다)은 틱 하나로만
       const t = performance.now();
-      alone = aloneStep(alone, t - lastTick, NEEDS_TICK_MS, how === "awake");
+      alone = aloneStep(alone, t - lastTick, NEEDS_TICK_MS, how === "awake" && useNekoApp.getState().pomodoro?.phase !== "focus"); // 집중 곁은 혼자가 아니다
       lastTick = t;
       saveAlone(alone);
       checkSulk();

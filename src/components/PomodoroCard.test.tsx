@@ -9,6 +9,7 @@ vi.mock("../api/tauri", () => ({ todosApi: {}, scheduleApi: {} }));
 
 import { PomodoroCard } from "./RightPanel";
 import { appEvents } from "../lib/events";
+import { useNekoApp } from "../neko/director/stores";
 
 afterEach(() => {
   cleanup();
@@ -37,5 +38,26 @@ describe("커스텀 타이머", () => {
     // 다시 시작 전 상태 — 시간 자리가 분 입력으로 돌아온다.
     expect((getByLabelText("타이머 분") as HTMLInputElement).value).toBe("1");
     off();
+  });
+});
+
+describe("네코에게 알린다(사용자 2026-12-17)", () => {
+  it("▶ 면 focus, ⏸·↺ 면 없음, 집중이 끝나면 쉬는 시간, 휴식 ▶ 도 쉬는 시간", () => {
+    vi.useFakeTimers();
+    const phase = () => useNekoApp.getState().pomodoro?.phase ?? null;
+    const { getByText, getByTitle } = render(<PomodoroCard />);
+    expect(phase()).toBeNull();
+    fireEvent.click(getByText("▶"));
+    expect(phase()).toBe("focus");
+    fireEvent.click(getByText("⏸"));
+    expect(phase()).toBeNull();
+    fireEvent.click(getByText("▶"));
+    act(() => vi.advanceTimersByTime(25 * 60_000 + 500));
+    expect(useNekoApp.getState().pomodoro).toMatchObject({ phase: "break", n: 1 });
+    const since = useNekoApp.getState().pomodoro!.since;
+    fireEvent.click(getByText("▶")); // 휴식 시작: 이어지는 쉬는 시간(다시 조르지 않는다)
+    expect(useNekoApp.getState().pomodoro).toMatchObject({ phase: "break", since });
+    fireEvent.click(getByTitle("리셋"));
+    expect(phase()).toBeNull();
   });
 });

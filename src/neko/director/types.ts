@@ -65,7 +65,7 @@ export type Reaction =
 /** 계획을 정한 층(§5.2). 디버그·테스트용이고, 스케줄러는 sleep → 다른 층(깨어남)만 본다 */
 export type NekoLayer =
   | "waiting" | "meal" | "tool" | "think" | "answer" | "result" | "fed"
-  | "chosen" | "play" | "game" | "weak" | "hungry" | "sulk" | "box" | "ambient" | "sleep" | "base" | "hidden";
+  | "chosen" | "play" | "focus" | "break" | "game" | "weak" | "hungry" | "sulk" | "box" | "ambient" | "sleep" | "base" | "hidden";
 
 export interface NekoPlan {
   layer: NekoLayer;
@@ -109,6 +109,8 @@ export interface DirectorInput {
    * 동안은 안 존다. 따라 치지는 않는다), activity: 맨 앞 앱으로 고른 활동, music: 곁들임
    */
   outside: OutsideState;
+  /** 뽀모도로(오른쪽 패널 타이머, 맥) — 집중 중이거나 쉬는 시간. 멈춤·초기화·타이머 없음은 null */
+  pomodoro?: Pomodoro | null;
   /** 네코가 채팅에 글을 남기는 중(산책 일지·브리핑·첫마디 — stores nekoWrites). 답 쓰기처럼 타이핑한다 */
   writing?: boolean;
   /** 네코가 직접 고른 활동(neko.act — neko/nekoAct): until 까지. 하던 일(답 쓰기 등)을 마친 뒤 한다 */
@@ -139,3 +141,6 @@ export interface OutsideState {
 }
 
 export type MusicOut = "earbuds" | "speaker";
+
+/** 뽀모도로: focus = 집중(커스텀 포함) 타이머가 도는 중, break = 집중이 끝나 쉴 차례·휴식 타이머. n = 마친 집중 수(읽기·타이핑을 번갈아) */
+export interface Pomodoro { phase: "focus" | "break"; since: number; n: number }
