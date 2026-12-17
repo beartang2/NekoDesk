@@ -13,6 +13,7 @@ import { recentDoings } from "../neko/selfState";
 import { todayLine } from "../neko/specialDays";
 import { noteSaid } from "../neko/said";
 import { ACT_LABEL } from "../neko/actLabels";
+import { dropMoments, moments, type Moment } from "../neko/moments";
 import { clipLine, heartLines, heartNow, LINE_ASK, LINE_MAX, loadHeart, markTold, unfolded, untoldSecrets } from "./neko-heart";
 import type { NekoActivity } from "../neko/engine/neko-engine";
 import type { Memory, OpenAiToolSchema } from "./types";
@@ -547,18 +548,28 @@ export async function restThink(o: { greet: boolean }, signal?: AbortSignal): Pr
   // 비밀 털어놓기(docs/neko-heart.md §4): 첫마디를 생각할 때만 아직 말 안 한 비밀을 번호와 함께 보인다. 털어놓을지는 네코가 정한다
   // (규칙 없음 — 애정 게이지는 '지금' 재료에 있다). 털어놓으면 첫마디(말풍선)가 그 얘기가 되고 told 가 붙는다
   const secrets = o.greet ? untoldSecrets(heartNow()) : [];
+  // 사진첩(neko/nekoPhotos): 찍어 둔 순간이 있으면 번호와 함께 보인다. 남길지·몇 장·뒷면에 무엇을 쓸지는 네코가 고른다
+  const shots = [...moments()];
   const t = await think(ask, [
     ...mindMaterial(mind, memories, { facts: o.greet }),
     played ? `## 최근 이틀 한 혼자 놀기\n${played}` : "",
     doings ? `## 최근 몇 시간 내가 한 일\n${doings}` : "",
     secrets.length ? `## 아직 사용자에게 말하지 않은 비밀\n${secrets.map((x) => `- ${x.id} ${x.text}`).join("\n")}` : "",
+    shots.length ? `## 찍어 둔 순간\n${shots.map((m, i) => `${i + 1}. ${new Date(m.at).toTimeString().slice(0, 5)} ${m.where} · ${m.what}`).join("\n")}` : "",
   ].filter(Boolean), signal, THINK_MS, {
     like: { type: "array", items: { type: "string", enum: SOLO_KEYS }, description: "요즘 하고 싶은 혼자 놀기 1–3개" },
     tired: { type: "array", items: { type: "string", enum: SOLO_KEYS }, description: "좀 질린 것 0–2개(없으면 빈 배열)" },
     ...(secrets.length ? { tell: { type: "string", enum: secrets.map((x) => x.id), description: "첫마디에서 털어놓을 비밀 번호. 털어놓을 때만(아니면 빼)" } } : {}),
     ...(o.greet ? AFTER_GREET : {}),
+    ...(shots.length ? { photos: photosField(shots.length) } : {}),
   });
   if (!t) return;
+  if (shots.length) {
+    dropMoments(shots.map((m) => m.id));
+    const picks = photoPicks(t.extra?.photos, shots);
+    // 선물함·그림 줄이기를 불러오면 고리가 생긴다(pictureGift → 이 모듈) — 쓸 때 불러온다
+    if (picks.length) void import("../neko/nekoPhotos").then((m) => m.keepPhotos(picks)).catch(() => {});
+  }
   // 첫마디는 노트 한 줄보다 길게 둔다 — 60자에서 문장 가운데가 잘려 말풍선 글이 깨져 보였다(사용자). 길면 말풍선이 줄바꿈·스크롤
   const greet = line(t.extra?.pick, GREET_MAX) || t.pick;
   if (o.greet) await settingsApi.set(GREET_KEY, JSON.stringify({ text: greet, at: Date.now(), askedAt: Date.now(), ...afterGreet(t.extra, memories) })).catch(() => {});
@@ -568,6 +579,23 @@ export async function restThink(o: { greet: boolean }, signal?: AbortSignal): Pr
   if (!like.length && !tired.length) return;
   const why = t.why && !leaksFact(t.why, memories) ? t.why : "";
   await updateMind((m) => ({ ...m, lean: { at: new Date().toISOString(), like, tired, ...(why ? { why } : {}) } }));
+}
+
+/** 사진첩 칸(restThink): 찍어 둔 순간 번호와 뒷면 한 줄 */
+const photosField = (n: number) => ({
+  type: "array",
+  items: { type: "object", properties: { n: { type: "integer", enum: Array.from({ length: n }, (_, i) => i + 1) }, back: { type: "string" } }, required: ["n", "back"] },
+  description: "사진으로 남길 순간 번호(n)와 사진 뒷면에 쓸 한 줄(back). 안 남기면 빼",
+});
+/** 고른 사진: 보기 번호 안이고 뒷면 한 줄이 있는 것만, 같은 번호는 한 번 */
+function photoPicks(v: unknown, shots: readonly Moment[]): { m: Moment; back: string }[] {
+  const seen = new Set<number>();
+  return (Array.isArray(v) ? v : []).flatMap((x) => {
+    const o = (x && typeof x === "object" ? x : {}) as Record<string, unknown>, n = Number(o.n), back = line(o.back);
+    if (!Number.isInteger(n) || n < 1 || n > shots.length || !back || seen.has(n)) return [];
+    seen.add(n);
+    return [{ m: shots[n - 1], back }];
+  });
 }
 
 /**

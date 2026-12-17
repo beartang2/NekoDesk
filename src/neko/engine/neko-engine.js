@@ -8328,6 +8328,30 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     ctx.restore();
   }
 
+  /* ---------- 사진첩: 지금 그림에서 고양이 둘레만 ---------- */
+  /** 사진 긴 변(px). 선물 하나가 통째로 동기화되니 작게 */
+  const SNAP_PX = 160;
+  /**
+   * 사진첩(사용자 설계 2026-12-17, 호스트 neko/nekoPhotos): 이 캔버스에 그린 것(네코·소품)에서 고양이 둘레를 잘라 작은 PNG 로 —
+   * 화면은 담지 않는다(마당 캔버스는 투명 겹창이라 빈 곳엔 포인트 색을 옅게 깐다). emit("moment", { tag, png }). 산책 중·멈춤이면 false
+   */
+  function snap(tag) {
+    if (AWAY || paused || !canvas.width || !canvas.height) return false;
+    const w = 180 * S * DPR, h = 144 * S * DPR, sw = Math.min(w, canvas.width), sh = Math.min(h, canvas.height);
+    const sx = clamp((cat.x - RX) * DPR - sw / 2, 0, canvas.width - sw), sy = clamp((cat.y - 84 * S - RY) * DPR, 0, canvas.height - sh);
+    const out = document.createElement("canvas"), k = SNAP_PX / Math.max(sw, sh);
+    out.width = Math.max(1, Math.round(sw * k)); out.height = Math.max(1, Math.round(sh * k));
+    const g = out.getContext("2d");
+    if (!g) return false;
+    try {
+      g.fillStyle = shadeHex(accentNow(), 0.82);
+      g.fillRect(0, 0, out.width, out.height);
+      g.drawImage(canvas, sx, sy, sw, sh, 0, 0, out.width, out.height);
+      emit("moment", { tag: String(tag), png: out.toDataURL("image/png") });
+      return true;
+    } catch { return false; }
+  }
+
   /* ---------- 크기 · 초기화 ---------- */
   /** 세계 좌표 → 캔버스 픽셀. 앱 안에선 원점이 무대 왼쪽 위, 화면 모드에선 그리는 영역 왼쪽 위 */
   function baseXf() { ctx.setTransform(DPR, 0, 0, DPR, -RX * DPR, -RY * DPR); }
@@ -9559,6 +9583,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     towerWhy,
     devFly,
     devFlyBlock,
+    snap,
     /** 타이핑 쉼(다른 앱에서 타이핑을 잠깐 멈춤). 타이핑일 때만 듣고, 활동이 바뀌면 저절로 꺼진다 */
     setRoomWindow,
     setWeather, lightning,

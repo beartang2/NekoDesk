@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Memory } from "./types";
 
 /** 네코의 마음 1단계(docs/neko-mind.md): 노트 저장, 사용자 사실이 새는지, 생각하기 실패 처리, 산책 주제 */
-const h = vi.hoisted(() => ({ kv: new Map<string, string>(), reply: null as unknown, fail: false, slow: false, mems: [] as unknown[], judge: "", judged: 0, sent: "", tools: "", touched: [] as number[][] }));
+const h = vi.hoisted(() => ({ kv: new Map<string, string>(), reply: null as unknown, fail: false, slow: false, mems: [] as unknown[], judge: "", judged: 0, sent: "", tools: "", touched: [] as number[][], calls: 0 }));
 vi.hoisted(() => {
   const kv = new Map<string, string>();
   globalThis.localStorage = { getItem: (k: string) => kv.get(k) ?? null, setItem: (k: string, v: string) => void kv.set(k, v), removeItem: (k: string) => void kv.delete(k) } as Storage;
@@ -15,6 +15,7 @@ vi.mock("./llm-client", () => ({
   DEFAULT_CHAT_SYSTEM_PROMPT: "기본",
   fetchCompletion: async () => { h.judged++; return h.judge; },
   fetchCompletionMessage: async (_m: unknown, _p: unknown, _u: unknown, signal?: AbortSignal) => {
+    h.calls++;
     h.sent = JSON.stringify(_m);
     h.tools = JSON.stringify(_p);
     if (h.fail) throw new Error("꺼짐");
@@ -26,6 +27,10 @@ vi.mock("./llm-client", () => ({
 // 첫마디 뒤 할 혼자 놀기는 neko.act 와 같은 길로(무대·감독은 따로 시험한다) — 부른 것만 본다
 const acted = vi.hoisted(() => [] as unknown[]);
 vi.mock("../neko/nekoAct", () => ({ nekoAct: (p: unknown) => { acted.push(p); return "고름"; } }));
+// 사진첩: 고른 것을 넘기는 것만 본다(폴라로이드 만들기는 neko/nekoPhotos 시험)
+const kept = vi.hoisted(() => [] as unknown[]);
+vi.mock("../neko/nekoPhotos", () => ({ keepPhotos: async (p: unknown) => void kept.push(p) }));
+import { addMoment, moments } from "../neko/moments";
 
 import { saidLine } from "../neko/said";
 import { chooseAmong, chooseStudyTopic, chooseWalkTopic, takeTopicAsk, dedupeNotes, dreamThink, mayDream, noteDream, DREAM_GAP_MS, forgetNote, leaksFact, loadMind, mindMaterial, noteWonder, parseMind, profileInterests, recentInterests, restThink, takeGreeting, think, currentLean } from "./neko-mind";
@@ -207,6 +212,35 @@ describe("2단계", () => {
     await restThink({ greet: true }); // 2시간 안 — 다시 안 부른다
     expect(await takeGreeting()).toBe("다녀왔어? 창밖에 비 와");
     expect(await takeGreeting()).toBeNull();
+  });
+
+  it("사진첩: 찍어 둔 순간이 있을 때만 번호·뒷면 칸을 보이고, 고른 것만 남긴다(생각하기는 한 번). 보인 순간은 지운다", async () => {
+    kept.length = 0;
+    h.reply = { pick: "기분 한 줄", why: "" };
+    await restThink({ greet: false });
+    expect(h.tools).not.toContain('"photos"');
+    h.kv.clear();
+    addMoment({ at: Date.parse("2026-12-17T05:03:00Z"), what: "세수", where: "방", png: "p1" });
+    addMoment({ at: Date.parse("2026-12-17T05:09:00Z"), what: "날기 · 풍선", where: "마당", png: "p2" });
+    h.calls = 0;
+    h.reply = { pick: "기분 한 줄", why: "", photos: [{ n: 2, back: "하늘에서 본 마당" }, { n: 9, back: "없는 번호" }, { n: 1, back: "" }, { n: 2, back: "같은 번호" }] };
+    await restThink({ greet: false });
+    expect(h.calls).toBe(1);
+    expect(JSON.parse(h.tools).tools[0].function.parameters.properties.photos.items.properties.n.enum).toEqual([1, 2]);
+    expect(h.sent).toContain("마당 · 날기 · 풍선");
+    await vi.waitFor(() => expect(kept).toHaveLength(1));
+    expect(kept[0]).toEqual([{ m: expect.objectContaining({ what: "날기 · 풍선", png: "p2" }), back: "하늘에서 본 마당" }]);
+    expect(moments()).toHaveLength(0);
+  });
+
+  it("사진첩: 안 남기면 아무것도 안 넣고, 보인 순간은 그래도 지운다", async () => {
+    kept.length = 0;
+    addMoment({ at: Date.parse("2026-12-17T05:03:00Z"), what: "세수", where: "방", png: "p1" });
+    h.reply = { pick: "기분 한 줄", why: "" };
+    await restThink({ greet: false });
+    await Promise.resolve();
+    expect(kept).toHaveLength(0);
+    expect(moments()).toHaveLength(0);
   });
 
   it("첫마디와 같이 말한 뒤 할 혼자 놀기·알아보고 싶은 주제를 고르는 칸(greet 일 때만)", async () => {

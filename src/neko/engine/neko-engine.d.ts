@@ -162,6 +162,8 @@ export interface NekoEvents {
   dream: boolean;
   /** 날기 시작(비행 하나에 한 번): 탈것(fly-rig RIDES 키)과 상황 — down 높은 데서 내려옴 · up 못 닿는 창에 오름 · back 던져져 돌아옴 */
   fly: { ride: string; why: "down" | "up" | "back" };
+  /** snap(tag) 이 찍은 사진: 엔진 그림(네코·소품)에서 고양이 둘레만 자른 작은 PNG(data URL). 사진첩 후보(neko/nekoPhotos) */
+  moment: { tag: string; png: string };
   /** iOS 가 화면 그림(GPU)을 버린 것을 알아채 고양이를 다시 그렸다. 호스트는 다른 층도 다시 그리게 한다(흰 화면이 남지 않게) */
   repaint: void;
   /** 네코가 조명을 톡: 켜짐이 바뀌었다(호스트가 이 기기에 기억해 setFurniture 의 on 으로 돌려준다) */
@@ -349,6 +351,8 @@ export interface NekoController {
   devFly(ride: string, why: "down" | "up" | "back", land?: string | null): boolean;
   /** 개발자 칸: 지금 이 탈것·이 상황으로 못 나는 까닭(되면 null). 마당 대리는 답하지 않는다(undefined) */
   devFlyBlock(ride: string, why: "down" | "up" | "back"): string | null;
+  /** 사진첩: 지금 그림에서 고양이 둘레를 찍어 "moment" 로 알린다(tag 를 그대로 돌려준다). 산책 중·멈춤이면 false */
+  snap(tag: string): boolean;
   /**
    * 타이핑 쉼: 다른 앱에서 타이핑을 잠깐 멈췄을 때. 발은 키 위에 멈추고 글자가 안 늘며 화면을 보고 가끔 천천히 깜빡인다.
    * 타이핑일 때만 듣고(다른 활동은 무시) 활동이 바뀌면 저절로 꺼진다

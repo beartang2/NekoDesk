@@ -8,6 +8,7 @@ import { CHOSEN_MS, CHOSEN_ONE_SHOT_MS } from "./nekoAct";
 import { useNekoController } from "./nekoHost";
 import { useNekoStore } from "./nekoStore";
 import { FAKE_WEATHER, useDevTools, type FakeWeather } from "./devTools";
+import { DEV_SNAP } from "./nekoPhotos";
 import { nekoWeather, weatherNowSnapshot } from "./weatherNow";
 import { IS_PHONE } from "../lib/platform";
 import type { NekoActivity } from "./engine/neko-engine";
@@ -109,6 +110,10 @@ export function NekoDevPlay({ onClose }: { onClose?: () => void }) {
           <span>음악</span>
           <button type="button" className="settings-btn" disabled={!ctrl} onClick={() => ctrl?.setMusicOut("speaker")}>스피커</button>
           <button type="button" className="settings-btn" disabled={!ctrl} onClick={() => ctrl?.setMusicOut("earbuds")}>이어폰</button>
+        </div>
+        <div style={row}>
+          <span>사진</span>
+          <button type="button" className="settings-btn" disabled={!ctrl} onClick={() => ctrl?.snap(DEV_SNAP)}>{DEV_SNAP}</button>
         </div>
       </Group>
     </>

@@ -28,6 +28,7 @@ import { useNekoStore } from "./nekoStore";
 import { nekoWeather, weatherNowSnapshot } from "./weatherNow";
 import { walkWish } from "../lib/walk";
 import { skyAt } from "./weatherWindowDraw";
+import { watchMoments } from "./nekoPhotos";
 
 /**
  * 감독을 앱에 연결한다(설계 docs/neko-p2-director.md). 예전 useNekoBridge 와 App 의 displayEmotion·상자·졸림 타이머를 대신한다.
@@ -334,6 +335,8 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
     offs.push(ctrl.on("label", (l) => noteLabel(l)));
     // 날기는 몇 초라 label 로는 안 남는다 — 날 때마다 한 줄(같은 상황이 이어지면 그 줄에 센다). 마당에서 난 것도 같은 길로 온다
     offs.push(ctrl.on("fly", (f) => noteFly(f.ride, f.why)));
+    // 사진첩: 혼자 놀기·날기 순간을 찍어 둔다(남길지는 네코가 쉴 때 고른다 — neko/nekoPhotos)
+    offs.push(watchMoments(ctrl));
     // 다른 기기의 큰 상태가 바뀌면 다시 계획한다
     offs.push(onPresence(() => { syncBox(); sch.update(); }));
     // 기울기는 맥·폰이 같이(neko_mind): 처음 한 번, 다른 기기에서 바뀌면 다시 읽는다

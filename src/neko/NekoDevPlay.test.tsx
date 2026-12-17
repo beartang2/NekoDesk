@@ -7,7 +7,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
  * 엔진 대역에는 새 놀이(newplay)·새 탈것(rocket, 마당 전용 yarnline)을 더해 본다
  */
 const h = vi.hoisted(() => ({
-  ctrl: { devFly: vi.fn(), devFlyBlock: vi.fn((_r: string, _w: string): string | null => null), setMusicOut: vi.fn(), towerOk: false, decorCount: 0, furniture: [] as { kind: string }[] },
+  ctrl: { devFly: vi.fn(), devFlyBlock: vi.fn((_r: string, _w: string): string | null => null), setMusicOut: vi.fn(), snap: vi.fn(), towerOk: false, decorCount: 0, furniture: [] as { kind: string }[] },
   lands: true,
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null) }));
@@ -131,6 +131,13 @@ describe("애니메이션 바로 보기", () => {
     render(<NekoDevPlay />);
     open();
     expect(screen.queryByText("착지")).toBeNull();
+  });
+
+  it("사진: '지금 찍기'는 지금 엔진에 찍기를 넘긴다(바로 선물함에 — neko/nekoPhotos)", () => {
+    render(<NekoDevPlay />);
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "지금 찍기" }));
+    expect(h.ctrl.snap).toHaveBeenLastCalledWith("지금 찍기");
   });
 
   it("음악 소리: 스피커·이어폰을 지금 엔진에 바로 넘긴다", () => {
