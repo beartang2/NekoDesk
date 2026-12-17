@@ -13,7 +13,7 @@ import { BOX, HAT, TREE } from "../xmasShapes";
 type Engine = NekoController & {
   step(n: number): void; draw(): void; readonly floorY: number; readonly cat: object; readonly leftovers: number;
   readonly wear: { head?: { parts: { c: string }[] } };
-  debug: { loose(): { decor: { id: string; x: number; bottom: number; moving: boolean }[] } };
+  debug: { loose(): { decor: { id: string; x: number; bottom: number; h: number; moving: boolean }[] } };
 };
 
 let t = 1000;
@@ -136,6 +136,50 @@ describe("처음 생길 때(bring)", () => {
     n.step(60); n.draw();
     expect(n.debug.loose().decor.find((o) => o.id === "xmas:tree")).toBeTruthy();
     expect(n.carrying).toBe(false);
+  });
+
+  it("트리를 놓을 땐 뿅 없이: 고개를 들어 입에서 놓으면 위로 튀었다 포물선으로 떨어져 바닥에 닿아 통통 튀고 서며, 서고 나서야 놀이가 끝난다(decorPlayed)", () => {
+    const n = fresh("xmas:tree", TREE, 0.8), order: string[] = [];
+    n.on("decorMove", () => order.push("move")); n.on("decorPlayed", () => order.push("played"));
+    n.aim({ gift: "xmas:tree", play: "carry", bring: true });
+    n.act("giftplay");
+    const stages = new Set<string>(), air: number[] = [], sizes = new Set<number>();
+    let moving = true;
+    for (let i = 0; i < 6000 && !order.includes("played"); i++) {
+      n.step(1); if (i % 4 === 0) n.draw();
+      const st = (n.cat as unknown as { act?: { stage?: string } }).act?.stage;
+      if (st) stages.add(st);
+      const d = n.debug.loose().decor.find((o) => o.id === "xmas:tree")!;
+      sizes.add(Math.round(d.h * 100)); moving = d.moving;
+      if (st === "landing") air.push(d.bottom);
+    }
+    expect([...stages]).toEqual(expect.arrayContaining(["lift", "landing"])); // 고개를 든다 → 놓는다(떨어지는 동안)
+    expect(order[0]).toBe("move"); // 내려앉은 자리가 먼저 알려지고, 놀이 끝(decorPlayed)은 그 뒤
+    expect(moving).toBe(false); // 다 섰다
+    expect(sizes.size).toBe(1); // 물었을 때·떨어질 때·놓였을 때 크기가 같다(뿅으로 커지지 않는다)
+    const floor = n.floorY, top = Math.min(...air);
+    expect(top).toBeLessThan(floor - 8); // 입에서 위로 튀었다
+    expect(air[0]).toBeGreaterThan(top + 4); // 튀어 오르는 동안 올라가고
+    const hit = air.findIndex((y) => y >= floor - 0.5);
+    expect(hit).toBeGreaterThan(0); // 바닥에 닿는다
+    expect(air.slice(hit).some((y) => y < floor - 1)).toBe(true); // 닿은 뒤 한 번 더 튕긴다(무게만큼 통통)
+    expect(air[air.length - 1]).toBeCloseTo(floor, 0);
+  });
+
+  it("보통 선물을 물어다 놓는 건 그대로다(크리스마스 꾸밈만 입에서 떨어뜨린다)", () => {
+    const n = engine(false), played = vi.fn(), stages = new Set<string>();
+    n.setDecor([{ id: "g", shape: pebble, play: "carry", size: "small", surface: "floor", u: 0.3, at: "dock" }] as never); n.step(2); n.draw();
+    n.on("decorPlayed", played);
+    n.aim({ gift: "g", play: "carry" });
+    n.act("giftplay");
+    for (let i = 0; i < 6000 && !played.mock.calls.length; i++) {
+      n.step(1); if (i % 8 === 0) n.draw();
+      const st = (n.cat as unknown as { act?: { stage?: string } }).act?.stage; if (st) stages.add(st);
+    }
+    expect(played).toHaveBeenCalledWith(expect.objectContaining({ id: "g" }));
+    expect(stages.has("move")).toBe(true); // 물고 걸어가 놓았다
+    expect(stages.has("lift")).toBe(false);
+    expect(stages.has("landing")).toBe(false);
   });
 
   it("상자: 주머니에서 꺼낸다 — 물지 않고 곁에 서서 꺼내면 물건이 놓이고 decorPlayed", () => {

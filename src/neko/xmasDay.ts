@@ -3,7 +3,7 @@ import type { NekoPlacement } from "./nekoStore";
 import type { GiftShape } from "./engine/gift-shape";
 import type { Wear } from "./wearSlots";
 import { IS_PHONE } from "../lib/platform";
-import { BOX, BOX_OPEN, BOX_POP, BOX_UNTIE, HAT, TREE, TREE_ORNAMENTS, still, treeUpTo } from "./xmasShapes";
+import { BOX, BOX_K, BOX_OPEN, BOX_POP, BOX_UNTIE, HAT, TREE, TREE_ORNAMENTS, still, treeUpTo } from "./xmasShapes";
 
 /**
  * 크리스마스 꾸미기의 때와 자리(사용자 결정 2026-12-17): 12/20~25 산타 모자·작은 트리, 12/24 선물 상자. 날짜는 앱 시간대(lib/time nowInZone).
@@ -124,7 +124,7 @@ function seasonItems(gifts: { id: string }[], at: NekoPlacement, screen?: { id: 
   const out: XmasDecor[] = [];
   const lite = (x: GiftShape) => (IS_PHONE ? still(x) : x); // 폰은 가볍게: 반짝·살랑 없이
   if (s.tree) out.push({ id: TREE_ID, shape: lite(treeK === Infinity ? TREE : treeUpTo(treeK)), play: "bat", size: "medium", at, surface: "floor", u: xmasU(TREE_ID, at) });
-  if (s.box && !gifts.some((g) => g.id === boxIdOf(s))) out.push({ id: BOX_ID, shape: lite(openStage === 1 ? BOX_UNTIE : openStage === 2 ? BOX_POP : openStage === 3 ? BOX_OPEN : BOX), play: "sniff", size: "small", at, surface: "floor", u: xmasU(BOX_ID, at) });
+  if (s.box && !gifts.some((g) => g.id === boxIdOf(s))) out.push({ id: BOX_ID, shape: lite(openStage === 1 ? BOX_UNTIE : openStage === 2 ? BOX_POP : openStage === 3 ? BOX_OPEN : BOX), play: "sniff", size: "small", scale: BOX_K, at, surface: "floor", u: xmasU(BOX_ID, at) }); // scale: 칸 맞춤(fit)으로 넓어진 칸만큼 키워 닫힌 상자는 예전 크기 그대로
   return out;
 }
 /** 이 장소에 놓인(이미 만들어진) 물건 — decorItems 가 선물 뒤에 붙인다 */

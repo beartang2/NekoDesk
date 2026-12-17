@@ -107,6 +107,7 @@ export function validateShape(raw) {
   }
   if (glow) out.glow = glow;
   if (raw && raw.run === true) out.run = true;
+  if (raw && Number.isFinite(raw.fit) && raw.fit < 0 && raw.fit >= -4 * HALF) out.fit = raw.fit;
   return out;
 }
 
@@ -184,6 +185,7 @@ export function shapeBounds(shape) {
   for (const p of shape.parts) { const b = partBox(p); x0 = Math.min(x0, b[0]); x1 = Math.max(x1, b[2]); y0 = Math.min(y0, b[1]); }
   const im = shape.img;
   if (im) { x0 = Math.min(x0, im.x - im.w / 2); x1 = Math.max(x1, im.x + im.w / 2); y0 = Math.min(y0, im.y - im.h / 2); }
+  if (Number.isFinite(shape.fit)) y0 = Math.min(y0, shape.fit); // fit: 단계마다 모양이 바뀌는 그림(크리스마스 트리·상자)이 단계마다 크기가 변하지 않게 칸 높이를 고정
   return { x0, x1, top: Math.min(0, y0), w: Math.max(1, x1 - x0), h: Math.max(1, -Math.min(0, y0)) };
 }
 

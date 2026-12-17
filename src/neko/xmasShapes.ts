@@ -1,4 +1,4 @@
-import type { GiftShape } from "./engine/gift-shape";
+import { shapeBounds, validateShape, type GiftShape } from "./engine/gift-shape";
 
 /**
  * 크리스마스 꾸미기 그림(사용자 결정 2026-12-17): 산타 모자·작은 트리·선물 상자. 선물과 같은 도형 데이터라 방·거실·마당·빈 방 그림이
@@ -60,7 +60,11 @@ const TREE_TOP = [
   { ...mv(star(-10, -24, 1.7, "white"), "spin"), a: 0.85 }, { ...mv(star(10.5, -18, 1.5, "white"), "spin"), a: 0.85 },
 ];
 /** 작은 트리: 화분에 선 삼단 전나무 — 끝에 별(반짝), 장식 방울(살랑) */
-export const TREE = shape([...TREE_BODY, ...TREE_ORNAMENTS.flat(), ...TREE_TOP]);
+/** 칸 맞춤(gift-shape fit): 장식·별이 달리는 단계마다 칸 높이가 달라 크기가 변하던 것(별이 켜질 때 몸이 줄었다)을 막는다 — 맨 위가 가장 높은 완성 모습에 모든 단계를 맞춘다 */
+const topOf = (s: GiftShape) => shapeBounds(validateShape(s)).top as number;
+const TREE_FULL = shape([...TREE_BODY, ...TREE_ORNAMENTS.flat(), ...TREE_TOP]);
+const TREE_FIT = topOf(TREE_FULL);
+export const TREE: GiftShape = { ...TREE_FULL, fit: TREE_FIT };
 /** 장식을 k 개까지 단 모습(k = 0 이면 맨 트리, 장식 수 + 1 이면 별까지 — 완성) */
 export const treeUpTo = (k: number): GiftShape => {
   const n = TREE_ORNAMENTS.length;
@@ -75,7 +79,7 @@ export const treeUpTo = (k: number): GiftShape => {
 /** 선물 상자: 포인트 색 상자에 흰 리본(리본이 들썩), 가끔 반짝 */
 const BOX_BODY = [box(0, -9, 22, 18, 2, "accent")];
 const BOW = [oval(-4.6, -24, 4.8, 2.7, "white", -0.45), oval(4.6, -24, 4.8, 2.7, "white", 0.45), oval(-4.6, -24, 2.2, 1.1, "accent.light", -0.45), oval(4.6, -24, 2.2, 1.1, "accent.light", 0.45), circle(0, -22.6, 2, "white")];
-export const BOX = shape([
+const BOX0 = shape([
   ...BOX_BODY,
   box(0, -18.8, 25, 5.4, 1.6, "accent.light"),
   box(0, -9, 4.4, 18, 0.4, "white"),
@@ -85,7 +89,7 @@ export const BOX = shape([
 ]);
 
 /** 누른 순간: 리본이 풀려 늘어지고 매듭이 벌어진다 */
-export const BOX_UNTIE = shape([
+const BOX_UNTIE0 = shape([
   ...BOX_BODY,
   box(0, -18.8, 25, 5.4, 1.6, "accent.light"),
   box(0, -9, 4.4, 18, 0.4, "white"),
@@ -96,7 +100,7 @@ export const BOX_UNTIE = shape([
 ]);
 
 /** 뚜껑이 튕겨 솟는 순간: 뚜껑이 똑바로 떠 있고 리본 끈이 풀려 늘어진다 */
-export const BOX_POP = shape([
+const BOX_POP0 = shape([
   ...BOX_BODY,
   box(0, -17.6, 20, 3, 1, "accent.dark"),
   box(0, -9, 4.4, 14, 0.4, "white"),
@@ -108,7 +112,7 @@ export const BOX_POP = shape([
 ]);
 
 /** 열리는 중(선물을 고르는 동안): 뚜껑이 비스듬히 튕겨 열리고 별이 반짝이며 나온다 */
-export const BOX_OPEN = shape([
+const BOX_OPEN0 = shape([
   ...BOX_BODY,
   box(0, -17.6, 20, 3, 1, "accent.dark"),
   box(0, -9, 4.4, 14, 0.4, "white"),
@@ -116,3 +120,8 @@ export const BOX_OPEN = shape([
   { t: "rrect", x: 8, y: -22, w: 4.4, h: 5.4, rad: 0.4, rot: 0.7, c: "white" },
   mv(star(-2, -25.5, 3, "white"), "bob"), mv(star(-9, -27, 2.2, "accent.light"), "spin"), mv(star(4, -30.5, 2.2, "accent.light"), "bob"), mv(star(-5, -31, 1.5, "white"), "spin"),
 ]);
+/** 상자도 같게(뚜껑이 솟고 비스듬히 열릴 때 몸이 줄지 않게): 네 단계 가운데 가장 높은 칸에 맞추고, 닫힌 상자는 예전 크기 그대로(BOX_K 배율을 호스트가 준다) */
+const BOX_FIT = Math.min(topOf(BOX0), topOf(BOX_UNTIE0), topOf(BOX_POP0), topOf(BOX_OPEN0));
+const fitBox = (s: GiftShape): GiftShape => ({ ...s, fit: BOX_FIT });
+export const BOX = fitBox(BOX0), BOX_UNTIE = fitBox(BOX_UNTIE0), BOX_POP = fitBox(BOX_POP0), BOX_OPEN = fitBox(BOX_OPEN0);
+export const BOX_K = BOX_FIT / topOf(BOX0);

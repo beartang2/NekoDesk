@@ -29,6 +29,8 @@ export interface GiftShape {
   glow?: GiftColor;
   /** 혼자 달리는 물건: 바닥에 놓여 있으면 가끔 짧게 달리다 선다(벽·가구 위에선 제자리 움직임만) */
   run?: true;
+  /** 칸 높이를 이 y(위가 음수)까지로 고정한다 — 단계마다 모양이 바뀌어도(별이 달림·뚜껑이 솟음) 그림 크기가 변하지 않게. 모델에겐 안 알린다 */
+  fit?: number;
 }
 
 export const GIFT_PALETTE: Record<GiftBase, string>;

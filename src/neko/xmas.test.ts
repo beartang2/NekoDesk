@@ -21,13 +21,13 @@ vi.mock("../agent/neko-mind", () => ({
 }));
 vi.mock("../agent/gift-draw", () => ({ drawGift: h.draw }));
 
-import { GIFT_COLORS, drawShape, setShapeAccent, validateShape } from "./engine/gift-shape";
+import { GIFT_COLORS, drawShape, setShapeAccent, shapeBounds, validateShape } from "./engine/gift-shape";
 import { decorItems, useNekoGifts, type NekoGift } from "./gifts";
 import { appEvents } from "../lib/events";
 import { BOX_ID, HAT_ID, TREE_ID, TREE_STEPS, isHop, __resetXmasSpots, arrivalOn, boxGiftId, boxIdOf, clearMade, getSeason, isOpening, markMade, moveXmas, onSeason, pendingIds, seasonOf, setArrival, setOpenStage, setOpening, setSeason, setTreeK, xmasBringing, xmasDecor, xmasTap, xmasU, xmasWear, type Season } from "./xmasDay";
 import { refreshXmas, setXmasDev } from "./xmasClock";
 import { openXmasBox } from "./xmasBox";
-import { BOX, BOX_OPEN, BOX_POP, BOX_UNTIE, HAT, TREE, TREE_ORNAMENTS, still, treeUpTo } from "./xmasShapes";
+import { BOX, BOX_K, BOX_OPEN, BOX_POP, BOX_UNTIE, HAT, TREE, TREE_ORNAMENTS, still, treeUpTo } from "./xmasShapes";
 import { useNekoStore } from "./nekoStore";
 
 /**
@@ -146,6 +146,25 @@ describe("산타 모자(입은 것의 머리 칸)", () => {
     expect(w.tail).toBeNull();
     expect(worn.head).not.toEqual({ shape: HAT, fx: true }); // 선물함의 것은 그대로(26일에 돌아온다)
     expect(xmasWear({}).head).toEqual({ shape: HAT, fx: true });
+  });
+});
+
+describe("그림 크기는 단계가 바뀌어도 같다(별이 달려도 트리 몸이, 뚜껑이 솟아도 상자 몸이 줄지 않는다)", () => {
+  /** 그릴 배율은 칸의 긴 변에 맞춘다(decorDims) — 이 값이 같으면 몸이 같은 크기로 그려진다 */
+  const side = (s: Parameters<typeof validateShape>[0]) => { const b = shapeBounds(validateShape(s)); return Math.max(b.w, b.h); };
+  it("트리: 맨 트리 → 장식 → 별까지 긴 변이 같다", () => {
+    const all = [treeUpTo(0), ...Array.from({ length: TREE_ORNAMENTS.length + 1 }, (_, k) => treeUpTo(k + 1)), TREE];
+    for (const s of all) expect(side(s)).toBeCloseTo(side(TREE), 6);
+  });
+  it("상자: 닫힘·풀림·뚜껑 솟음·열림이 같고, 닫힌 상자는 칸 맞춤 전 크기(BOX_K 배율)로 돌아온다", () => {
+    for (const s of [BOX, BOX_UNTIE, BOX_POP, BOX_OPEN]) expect(side(s)).toBeCloseTo(side(BOX), 6);
+    expect(BOX_K).toBeGreaterThan(1);
+    const { fit: _f, ...old } = BOX;
+    expect(side(BOX) / BOX_K).toBeCloseTo(side(old as never), 4); // 닫힌 상자가 예전 긴 변과 같은 크기로 그려진다
+  });
+  it("호스트가 상자에 BOX_K 배율을 준다", () => {
+    setSeason(seasonOf("2026-12-24"));
+    expect(decorItems([], "dock").find((d) => d.id === BOX_ID)).toMatchObject({ scale: BOX_K });
   });
 });
 

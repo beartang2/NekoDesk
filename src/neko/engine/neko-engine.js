@@ -2734,6 +2734,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
      아무 물건이나 문다(선물 모양·파일 아이콘). 문 상태는 앱 세션 동안만이고 저장은 호스트 몫이다.
      자리는 매 프레임 머리의 입 기준점에서 구하므로 무대 크기·자리(사이드바·아래 띠·화면 띠)와 무관하다.
      여럿이면 최대 3장을 부채처럼 겹친다 — 숫자 없이 하나인지 여럿인지만 보인다. 설계: docs/neko-gifts.md §6 */
+  const LIFT_T = 0.38; // 크리스마스 꾸밈을 놓기 전 고개를 드는 시간(예비 동작)
+  const carryBottom = (py, h) => Math.min(py + h * 0.85, floorY); // 문 물건의 밑: 입 높이 + 키 0.85 — 바닥보다 키가 크면 바닥 위에 세운 채(바닥 밑으로 안 파고든다)
   const MOUTH = [FO + 9, 23];   // 머리 로컬: 턱 앞
   const CARRY_SIZE = 28;        // 문 물건 한 변(S 단위) — 알아보게, 머리(폭 74)보다는 한참 작게
   const MOUTH_ACTS = new Set(["snack", "meal", "hungry", "groom", "bubbles"]); // 입을 쓰는 활동: 그동안은 앞 바닥에 내려 둔다
@@ -2778,14 +2780,14 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     items.forEach(([, d], i) => {
       const off = (i - (n - 1) / 2) * 5 * S * c.face, w = d[0], h = d[1];
-      const bottom = floor ? py : py + h * 0.85; // 물 땐 윗부분을 이로 문다
+      const bottom = floor ? py : carryBottom(py, h); // 물 땐 윗부분을 이로 문다
       x0 = Math.min(x0, px + off - w / 2); x1 = Math.max(x1, px + off + w / 2); y0 = Math.min(y0, bottom - h); y1 = Math.max(y1, bottom);
     });
     items.forEach(([, d], i) => {
       const off = (i - (n - 1) / 2) * 5 * S * c.face, rot = (i - (n - 1) / 2) * 0.22 * c.face + carrySway.x, h = d[1];
       ctx.save();
       ctx.translate(px, py); ctx.rotate(floor ? (i - (n - 1) / 2) * 0.12 : rot); ctx.translate(-px, -py);
-      d[2](px + off, floor ? py : py + h * 0.85);
+      d[2](px + off, floor ? py : carryBottom(py, h));
       ctx.restore();
     });
     const pad = 3 * S;
@@ -3000,6 +3002,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         id: String(d.id), surface, u, v, fid, fi, fu,
         shape, play: PLAYS.has(d.play) ? d.play : defaultPlay(shape), size: d.size, scale: d.scale, at: d.at, k: 1, frame: !!d.frame,
         fall, // 떨어지는 중(액자 아닌 걸 벽 쪽에 놓음·탁자를 치움)이면 이어서
+        drop: !!(o && o.drop && fall), land: o ? o.land : null, amp: o ? o.amp : 0, // 입에서 놓여 떨어지는 중인가(크리스마스) · 마지막으로 닿은 때와 센 정도(눌림)
         bringing: !!d.bring,
         pending: !!d.bring && (!o || o.pending || !o.bringing), // bring: 아직 안 놓였다 — 네코가 물고 들어와 내려놓을 때까지 안 보인다(aim bring)
         run: !!(keep && o.run), runT: o ? o.runT : DD.runRest() * 0.4, // 혼자 달리는 물건: 달리는 중인가·다음 달리기까지 남은 시간(처음은 조금 빨리)
@@ -3064,10 +3067,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     wallDrawn = any;
   }
   function drawDecorItem(g, d, L) {
-    const sc = popIn(time - d.t0).map((k) => k * (L.drag ? 1.08 : 1)); // 들어 올린 느낌
+    let sc = popIn(time - d.t0).map((k) => k * (L.drag ? 1.08 : 1)); // 들어 올린 느낌
+    const tl = d.land == null ? 9 : time - d.land; // 바닥에 닿은 지 얼마: 발 밑(바닥)을 축으로 납작해졌다 위로 늘었다 가라앉는다
+    if (tl < 0.6) { const e = Math.exp(-tl * 9) * Math.cos(tl * 28) * d.amp; sc = [sc[0] * (1 + 0.13 * e), sc[1] * (1 - 0.2 * e)]; }
     const rot = L.lie ? (Math.sign(d.rot) || 1) * (Math.PI / 2) : d.rot; // 누운 액자는 떨어지며 돈 쪽으로 90°
     setShapeAccent(theme.accent); // 포인트 색을 쓰는 물건(크리스마스 트리·상자)
-    DD.paintDecor(g, d.shape, L, geomNow(), { shadow: theme.shadow, sc, rot, wob: d.wob.x, edge: L.drag ? DD.LIFT_EDGE : 1, t: motionNow() });
+    DD.paintDecor(g, d.shape, L, geomNow(), { shadow: theme.shadow, sc, rot, wob: d.wob.x, edge: L.drag ? DD.LIFT_EDGE : 1, t: motionNow(), air: !!(d.drop && d.fall) });
     if (L.drag && decorDrag.hang) DD.paintHangRing(g, L, decorDrag.hang.p, S, themeDark, reduced.matches); // 걸기 링(글자 없이)
   }
   /**
@@ -3152,9 +3157,14 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       }
       if (d.fall) { // 떨어지는 중: 바닥에 내려앉으면 그 자리를 알린다. 던진 건(roll) 내려앉은 뒤 그 빠르기로 굴러간다
         if (d.frame) d.rot += ((d.fall.vx < 0 ? -1 : 1) * (Math.PI / 2) - d.rot) * (1 - Math.exp(-dt * 7)); // 액자는 떨어지며 옆으로 돈다
-        if (DD.fallStep(d.fall, dt, geomNow())) {
+        const vy0 = d.fall.vy, done = DD.fallStep(d.fall, dt, geomNow());
+        if (d.drop) { // 입에서 놓인 물건: 닿는 순간마다 무게만큼 눌린다(센 만큼 크게) — 세게 떨어진 첫 닿음은 크게, 튕겨 내려온 건 작게. 쥐었던 기울기는 떨어지며 편다
+          d.rot *= Math.exp(-dt * 8);
+          if (done || (d.fall.vy < 0 && vy0 >= 0)) { d.land = time; d.amp = clamp((Math.max(vy0, 0) + DD.FALL_G * S * dt) / (550 * S), 0.35, 1); }
+        }
+        if (done) {
           const roll = d.fall.roll && Math.abs(d.fall.vx) > 8 * S ? d.fall.vx : 0;
-          d.px = [d.fall.x, BASE_Y]; d.fall = null; d.wob.v += 2;
+          d.px = [d.fall.x, BASE_Y]; d.fall = null; d.wob.v += 2; d.drop = false;
           if (roll) d.vx = roll; else settleDecor(d);
         } else d.px = [d.fall.x, d.fall.bottom];
         continue;
@@ -4627,7 +4637,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   function giftWander(A) {
     const c = cat, d = giftOf(A);
-    if (A.stage === "rest" || A.stage === "out") return; // out: 물고 다른 장소로 나가는 중(leave 가 걷는다)
+    if (A.stage === "rest" || A.stage === "out" || A.stage === "landing") return; // out: 물고 다른 장소로 나가는 중(leave 가 걷는다)
     if (!d) { pickGift(A); return; }
     if (A.stage === "rolling" || A.stage === "eye") return; // 굴러가는 동안·노려보는 동안은 눈으로만 쫓는다(step 이 멈추면 다시 간다)
     const want = A.stage === "move" ? A.dest : giftStand(A, d), { x } = giftPos(d);
@@ -4664,6 +4674,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const c = cat, d = giftOf(A);
       if (A.stage === "rest") { if ((A.rest -= dt) <= 0) pickGift(A); return; }
       if (A.stage === "out") return;
+      if (A.stage === "landing") { if (!d || !d.fall) giftDone(A); return; } // 입에서 놓인 물건이 바닥에 내려앉을 때까지(자세는 그대로) — 놀이가 끝났다고 알리는 건 그 뒤
       // 놀던 선물이 목록에서 빠졌다(버리기·치우기·다른 장소로 옮김): 'act' 에선 wander 가 안 돌아 빈 자세로 멈췄다. 쉬었다 다시 고른다
       if (!d) { A.stage = "rest"; A.rest = rand(1, 2); if (c.mode === "act") setMode("idle"); return; }
       if (A.stage === "rolling") {
@@ -4742,9 +4753,20 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
             const m = decorM() + p.h, far = c.x < W / 2 ? [W / 2, W - m] : [m, W / 2];
             A.dest = clamp(rand(far[0], far[1]), EDGE * S, W - EDGE * S); A.stage = "move"; setMode("idle");
           } else if (A.stage === "move" && A.dt > 0.45) { // 내려놓는다
-            const i = carrying.findIndex((o) => o.id === "decor:" + d.id), put = i >= 0 && carrying[i].to; if (i >= 0) carrying.splice(i, 1);
-            d.hidden = false; d.px = put || [clamp(ahead(26), decorM() + p.h / 2, W - decorM() - p.h / 2), floorY]; if (!put) d.t0 = time; // 내려놓으며 '뿅'(띄워 온 건 내려앉은 그대로)
-            giftDone(A);
+            const i = carrying.findIndex((o) => o.id === "decor:" + d.id), put = i >= 0 && carrying[i].to;
+            if (!put && d.id.startsWith("xmas:")) { A.stage = "lift"; A.dt = 0; } // 크리스마스 꾸밈은 뿅 없이: 고개를 들어 입에서 놓는다(아래 lift)
+            else {
+              if (i >= 0) carrying.splice(i, 1);
+              d.hidden = false; d.px = put || [clamp(ahead(26), decorM() + p.h / 2, W - decorM() - p.h / 2), floorY]; if (!put) d.t0 = time; // 내려놓으며 '뿅'(띄워 온 건 내려앉은 그대로)
+              giftDone(A);
+            }
+          } else if (A.stage === "lift" && A.dt > LIFT_T) { // 고개를 든 높이에서 입을 벌려 놓는다: 앞으로 살짝 던져지듯 포물선으로 떨어져 바닥에 닿아 무게만큼 눌렸다 통통 튀며 선다. 다 서면 giftDone(landing)
+            const i = carrying.findIndex((o) => o.id === "decor:" + d.id); if (i >= 0) carrying.splice(i, 1);
+            const m = H2W(MOUTH[0], MOUTH[1]), hx = clamp(m[0], decorM() + p.h / 2, W - decorM() - p.h / 2); // 문 자리 그대로(drawCarry 와 같은 밑)
+            const b0 = carryBottom(m[1], p.h), vy0 = -300 * S, g = DD.FALL_G * S, t1 = (-vy0 + Math.sqrt(vy0 * vy0 + 2 * g * Math.max(0, floorY - b0))) / g; // 첫 내려앉기까지
+            const t2 = (2 * 0.35 * (g * t1 + vy0)) / g, hw = decorDims(d.shape, d.k).w / 2, to = clamp(m[0] + c.face * (hw + 4 * S), decorM() + hw, W - decorM() - hw); // 한 번 튕겨 다시 닿을 때(둘째 닿음에서 선다) · 코 앞(몸·얼굴과 안 겹치는 자리)
+            d.hidden = false; d.front = true; d.fall = { x: hx, bottom: b0, vx: (to - hx) / (t1 + 0.75 * t2), vy: vy0 }; d.px = [hx, b0]; d.rot = carrySway.x; d.drop = true; d.land = null; // front: 입에 물렸던 그대로 고양이 앞에서 떨어진다(닿으면 giftDone 이 뒤로 보낸다)
+            A.stage = "landing";
           }
           break;
       }
@@ -4774,6 +4796,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         const up = A.stage === "move" ? 1 - smooth(A.dt / FLOAT_DOWN) : smooth(A.dt / 0.5);
         return { ear: 0.08, expr: "happy", look, feetW: ramp, feet: { [NEAR_FRONT]: () => [ahead(20), floorY - (20 + 12 * up) * S] }, pawFront: true, pawBeans: false };
       }
+      if (A.play === "carry" && (A.stage === "lift" || A.stage === "landing")) return { tilt: -0.16, tt: -0.75, ear: 0.08, expr: "curious", look: A.stage === "landing" ? look : null }; // 크리스마스 꾸밈: 고개를 들어 입을 벌려 놓고 떨어지는 걸 본다
       if (A.play === "sniff" || A.play === "carry") { // 고개를 낮춰 코를 댄다(물기·내려놓기도 같은 자세)
         const k = ramp; return { tilt: 0.28 * k, dy: 6 * k, tt: 0.3 * k, ear: -0.08, expr: "curious", look };
       }
@@ -10078,7 +10101,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         return { pane: paneBox(), items };
       },
       /** px 로 굳은 것들의 지금 자리: 물건(움직이는 중이면 moving)·낚싯대 줄·마우스 */
-      loose: () => ({ decor: decor.map((d) => { const L = decorLayout(d); return { id: d.id, x: L.x, bottom: L.bottom, vx: d.fall ? d.fall.vx : d.vx || 0, moving: !!d.px }; }), wand: wand && wand.pts.map((p) => [p.x, p.y]), mouse: [mouse.x, mouse.y] }),
+      loose: () => ({ decor: decor.map((d) => { const L = decorLayout(d); return { id: d.id, x: L.x, bottom: L.bottom, h: L.h, vx: d.fall ? d.fall.vx : d.vx || 0, moving: !!d.px }; }), wand: wand && wand.pts.map((p) => [p.x, p.y]), mouse: [mouse.x, mouse.y] }),
     },
   };
 }

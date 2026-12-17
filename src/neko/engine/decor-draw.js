@@ -249,12 +249,15 @@ export function spotOf(x, bottom, h, g) {
  * 물건 하나를 g 에 그린다. L = { bd, u, w, h, x, bottom, onFloor }(decorDims + 자리).
  * o: shadow 색, sc 뿅 배율 [x, y], rot 구르기, wob 흔들림, edge 가장자리 그림자 세기(기본 1, 든 것은 LIFT_EDGE — 흐림은 그린 크기를 따른다: edgeBlur),
  *    t 움직임 시각(motionNow — 움직이는 물건, 없으면 멈춘 그림)
+ *    air 떨어지는 중 — 떠 있는 만큼 그림자가 작고 옅다
  */
 export function paintDecor(g, shape, L, geom, o = {}) {
   const { bd, u, h, x, bottom, onFloor } = L, S = geom.S, sc = o.sc || [1, 1];
   if (onFloor) { // 고양이와 같은 바닥 그림자(가구 윗면 위면 그 면에)
-    g.save(); g.globalAlpha = 0.5; g.fillStyle = o.shadow || "rgba(20, 14, 24, 0.18)";
-    g.beginPath(); g.ellipse(x, (L.shadowY ?? geom.floorY) + 1 * S, L.w * 0.5, 2.6 * S, 0, 0, Math.PI * 2); g.fill(); g.restore();
+    // air: 떨어지는 중이다 — 떠 있는 만큼 그림자가 작고 옅다(닿으면 제 크기)
+    const sh = o.air ? 1 / (1 + Math.max(0, (L.shadowY ?? geom.floorY) - bottom) / (Math.max(h, 1) * 0.9)) : 1;
+    g.save(); g.globalAlpha = 0.5 * sh; g.fillStyle = o.shadow || "rgba(20, 14, 24, 0.18)";
+    g.beginPath(); g.ellipse(x, (L.shadowY ?? geom.floorY) + 1 * S, L.w * 0.5 * (0.55 + 0.45 * sh), 2.6 * S, 0, 0, Math.PI * 2); g.fill(); g.restore();
   }
   if (sc[0] <= 0.002 || sc[1] <= 0.002) return;
   g.save();
