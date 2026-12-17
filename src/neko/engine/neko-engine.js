@@ -2672,14 +2672,17 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       if (e.kind === "crumb") e.vy += 900 * S * dt;
       if (e.kind === "shard") { e.vy += 700 * S * dt; e.vx *= Math.exp(-dt * 2); e.rot += e.vr * dt; } // 터진 풍선 조각
       if (e.kind === "drop") e.vy += 600 * S * dt; // 터진 비눗방울의 물방울
-      if (e.kind === "paper") { e.vy += 520 * S * dt; e.vx *= Math.exp(-dt * 1.5); e.rot += e.vr * dt; }
+      if (e.kind === "paper" && !e.flat) {
+        e.vy += 520 * S * dt; e.vx *= Math.exp(-dt * 1.5); e.rot += e.vr * dt;
+        if (e.vy > 0 && e.y > floorY - 3.5 * S) Object.assign(e, { flat: true, y: floorY - 3.5 * S, vx: 0, vy: 0, rot: 0 }); // 바닥에 닿으면 납작하게 누워 옅어진다
+      }
       if (e.kind === "note") e.x += Math.sin(e.t * 3 + e.ph) * 12 * S * dt;
       if (e.kind === "puff") { e.vx *= Math.exp(-dt * 6); e.vy *= Math.exp(-dt * 6); }
       if (e.kind === "feather") { // 깃털: 공기에 걸려 천천히 떨어지며 좌우로 살랑, 빙글
         e.vy = lerp(e.vy, 45 * S, 1 - Math.exp(-dt * 2.5)); e.vx = lerp(e.vx, Math.sin(e.t * 4 + e.ph) * 35 * S, 1 - Math.exp(-dt * 3));
         e.rot += e.vr * dt + Math.cos(e.t * 4 + e.ph) * 1.5 * dt;
       }
-      if (e.t > e.life || (e.kind === "crumb" && e.y > floorY)) effects.splice(i, 1);
+      if (e.t > e.life || (e.y > floorY && (e.kind === "crumb" || ((e.kind === "drop" || e.kind === "shard") && e.vy > 0)))) effects.splice(i, 1);
     }
     bubbleStep(dt);
     for (let i = leftovers.length - 1; i >= 0; i--) {
@@ -3141,7 +3144,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     }
     else if (e.kind === "paper") { // 상자에서 튀어나온 종이 한 장(글자 대신 회색 줄)
       const u = e.t / e.life, s = S;
-      ctx.save(); ctx.globalAlpha *= Math.min(1, (1 - u) * 3); ctx.translate(e.x, e.y); ctx.rotate(e.rot); ctx.scale(Math.cos(e.t * 5 + e.ph), 1);
+      ctx.save(); ctx.globalAlpha *= Math.min(1, (1 - u) * 3); ctx.translate(e.x, e.y); ctx.rotate(e.rot); if (e.flat) ctx.scale(1, 0.4); else ctx.scale(Math.cos(e.t * 5 + e.ph), 1);
       ctx.fillStyle = "#fbfaf6"; roundRect(ctx, -6 * s, -8 * s, 12 * s, 16 * s, 1.2 * s); ctx.fill();
       ctx.fillStyle = "#cfc9d6"; for (let i = 0; i < 4; i++) ctx.fillRect(-4 * s, (-5 + i * 3) * s, (i === 3 ? 5 : 8) * s, 1 * s);
       ctx.restore();
@@ -4287,7 +4290,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
      청소기가 '뿅' 나오면 폴짝 올라타 앉고(오래 타면 식빵), 1~2분 바닥을 천천히 돌아다닌다. 벽·무대 끝·모니터 끝에 닿으면 살짝 튕겨 멈췄다가
      돌아서고, 가끔(정해진 때마다 — 확률 없이) 제자리에서 빙글 돈다. 네코는 청소기에 실려 가며 몸이 따라 흔들리고 멈출 때 관성으로 쏠린다(스프링).
      다 타면 폴짝 내리고 청소기는 쏙. 잡히면 내려 잡히고 청소기는 쏙. 안 탈 땐 아무것도 없다(상태는 활동 A 에만) */
-  const VAC = { r: 52, h: 13, speed: 46 }; // 반지름·높이·빠르기(S) — 고양이 몸(약 95)만 한 납작한 원통(사용자: 크게, 납작하게, 조금만 더 두껍게)
+  const VAC = { r: 52, h: 13, speed: 46, up: 8.6 }; // 반지름·높이·빠르기(S) — 고양이 몸(약 95)만 한 납작한 원통(사용자: 크게, 납작하게, 조금만 더 두껍게)
+  // up = 바닥선 위로 띄운 만큼: 브러시 끝·그림자가 바닥선에 닿는다. 마당은 바닥선이 화면 맨 아래라 그 밑에 그리면 잘린다(사용자 2026-12-16)
   /** 고양이만(몸에 딸린 점까지) 옆으로 dx 옮긴다 — 청소기에 실려 갈 때. transformWorld 의 고양이 몫만(소품·효과는 그대로) */
   function slideCat(dx) {
     const c = cat, mp = (p) => (p ? [p[0] + dx, p[1]] : p);
@@ -4311,14 +4315,14 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function drawVacuum(v) {
     // 로봇청소기(사용자 2026-12-16 — 사진처럼): 위에서 조금 내려다본 납작한 원통 — 넓은 윗면 타원과 곧은 옆면, 옆면을 두르는 띠, 윗면 뒤쪽의 작은
     // 둥근 탑, 앞쪽 버튼. 원래 흰 물건이라 따뜻한 흰 바탕에 포인트 색은 띠·탑 줄·버튼·브러시(사용자가 고른 시안 D)
-    const s = S, r = VAC.r * s, h = VAC.h * s, x = v.x, yb = BASE_Y - 1.2 * s, yt = yb - h, d = v.dir || 1, ry = 8.5 * s;
+    const s = S, r = VAC.r * s, h = VAC.h * s, x = v.x, yb = BASE_Y - (1.2 + VAC.up) * s, yt = yb - h, d = v.dir || 1, ry = 8.5 * s;
     const base = themeDark ? [226, 222, 214] : [247, 244, 238], rgb = (c, a = 1) => `rgba(${c.map(Math.round).join(",")},${a})`, ink = [52, 46, 60];
     /** 옆면의 앞쪽 띠(위 y0 ~ 아래 y1): 두 앞 반타원 사이 */
     const ring = (y0, y1) => { const p = new Path2D(); p.moveTo(x - r, y0); p.lineTo(x - r, y1); p.ellipse(x, y1, r, ry, 0, Math.PI, 0, true); p.lineTo(x + r, y0); p.ellipse(x, y0, r, ry, 0, 0, Math.PI, false); p.closePath(); return p; };
     ctx.save();
-    ctx.fillStyle = theme.shadow; ctx.beginPath(); ctx.ellipse(x, yb + 1.4 * s, r * 1.06, ry + 2.4 * s, 0, 0, TAU); ctx.fill(); // 바닥 그림자
+    ctx.fillStyle = theme.shadow; ctx.beginPath(); ctx.ellipse(x, BASE_Y - ry - 2.4 * s, r * 1.06, ry + 2.4 * s, 0, 0, TAU); ctx.fill(); // 바닥 그림자(아래 끝이 바닥선)
     for (const p of v.dust || []) { // 앞에서 쓸려 들어가는 먼지(옅은 회색 알갱이 — 브러시 쪽으로 빨려 들며 옅어진다)
-      ctx.fillStyle = `rgba(150, 142, 150, ${(0.55 * (1 - p.t / 0.7)).toFixed(3)})`; ctx.beginPath(); ctx.arc(p.x, p.y + ry * 0.6, p.r, 0, TAU); ctx.fill();
+      ctx.fillStyle = `rgba(150, 142, 150, ${(0.55 * (1 - p.t / 0.7)).toFixed(3)})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, TAU); ctx.fill();
     }
     const side = ctx.createLinearGradient(x - r, 0, x + r, 0); // 옆면: 둥근 몸이라 가운데가 밝고 양 끝으로 어둡게
     side.addColorStop(0, rgb(mixc(base, ink, 0.28))); side.addColorStop(0.45, rgb(mixc(base, ink, 0.04))); side.addColorStop(1, rgb(mixc(base, ink, 0.24)));
@@ -4363,10 +4367,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const vac = (A.vac = { x: clamp(ahead(70), lo, hi), dir: c.face, v: 0, spin: 0 });
       A.stage = "call"; A.st = 0; A.on = false; A.dur = rand(60, 120); A.lean = new Spring(0); A.acc = 0; A.bumps = 0; A.spinAt = 18;
       kit.back(() => [vac.x, BASE_Y], () => drawVacuum(vac));
-      burst(vac.x, BASE_Y - VAC.h * S, 7, accentNow());
+      burst(vac.x, BASE_Y - (VAC.h + VAC.up) * S, 7, accentNow());
     },
     step(A, dt) {
-      const c = cat, v = A.vac, calm = reduced.matches, top = BASE_Y - (VAC.h - 2) * S, [lo, hi] = vacSpan();
+      const c = cat, v = A.vac, calm = reduced.matches, top = BASE_Y - (VAC.h - 2 + VAC.up) * S, [lo, hi] = vacSpan();
       A.st += dt;
       if (A.stage === "hop" || A.stage === "off") { // 폴짝: 바닥 높이를 호로 올리고(내리고) 그만큼 옆으로 — 다리는 디딘 채 몸째 뛴다
         const k = Math.min(1, A.st / 0.42), [y0, y1] = A.stage === "hop" ? [BASE_Y, top] : [top, BASE_Y];
@@ -4404,7 +4408,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       { // 먼지: 가는 동안 앞바닥에서 가끔 생겨 브러시 쪽으로 빨려 든다(정해진 간격 — 움직임 줄이기면 없다)
         const d = v.dir || 1, hx = v.x + d * (VAC.r - 7) * S;
         v.dust = (v.dust || []).filter((p) => (p.t += dt) < 0.7 && (p.x - hx) * d > 0).map((p) => ({ ...p, x: p.x + (hx - p.x) * (1 - Math.exp(-dt * 5)) }));
-        if (!calm && Math.abs(v.v) > 10 * S && (A.dustT = (A.dustT ?? 0) - dt) < 0) { A.dustT = 0.16; const k = v.dust.length; v.dust.push({ x: hx + d * (16 + (A.bumps * 7 + k * 5) % 14) * S, y: BASE_Y - (0.6 + (k % 3) * 0.6) * S, r: (1 + (k % 2) * 0.5) * S, t: 0 }); }
+        if (!calm && Math.abs(v.v) > 10 * S && (A.dustT = (A.dustT ?? 0) - dt) < 0) { A.dustT = 0.16; const k = v.dust.length; v.dust.push({ x: hx + d * (16 + (A.bumps * 7 + k * 5) % 14) * S, y: BASE_Y - (1.6 + (k % 3) * 0.6) * S, r: (1 + (k % 2) * 0.5) * S, t: 0 }); }
       }
       A.lean.step(calm ? 0 : clamp(-A.acc / (260 * S), -1, 1) * 0.12, 55, 6, dt); // 멈추면 앞으로, 떠나면 뒤로 쏠렸다 돌아온다
     },
@@ -4413,7 +4417,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       if (A.stage === "call" && A.t > 0.55) { A.stage = "hop"; A.st = 0; A.hx0 = c.x; A.hx1 = v.x; c.face = v.dir; c.vx = 0; c.speed = 0; setMode("act"); c.squash.v += 2; return; }
       if (A.stage === "ride" && c.modeT > 0.2) setMode("act");
     },
-    look: (A) => (A.stage === "call" ? [A.vac.x, BASE_Y - VAC.h * S] : null),
+    look: (A) => (A.stage === "call" ? [A.vac.x, BASE_Y - (VAC.h + VAC.up) * S] : null),
     pose(A, ramp) { // 느긋·도도: 반쯤 감은 눈, 꼬리는 청소기 옆으로 늘어뜨려 흔든다. 오래 타면 식빵
       const v = A.vac, moving = Math.min(1, Math.abs(v.v) / (VAC.speed * S)), calm = reduced.matches;
       const bob = calm ? 0 : Math.sin(A.t * 11) * 0.5 * S * moving; // 바퀴 진동이 몸에 살짝
@@ -5035,7 +5039,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       }
       return;
     }
-    const hh = bx.h + 6 * s, fl = Math.min(13 * s, bx.h * 0.42); // 앞면 아래쪽은 바닥 쪽으로 조금 더 내려 그린다(배 밑 털이 상자 밑으로 비치지 않게, 바닥에 놓인 느낌)
+    const hh = bx.h, fl = Math.min(13 * s, bx.h * 0.42); // 앞면은 바닥선까지(그 아래는 마당에서 화면 밖이라 잘렸다). 상자 밑 털은 고양이를 바닥선에서 잘라 안 비친다
     ctx.fillStyle = ptc(0.42); roundRect(ctx, x0, top, bx.w, hh, 2 * s); ctx.fill(); // 앞면
     ctx.fillStyle = "rgba(255,255,255,0.3)"; ctx.fillRect(bx.x - 5 * s, top + hh * 0.62, 10 * s, hh * 0.38); // 바닥 이음매 테이프가 앞면으로 올라온 끝
     quad(ptc(0.26), [x0 + s, top + fl - s], [x1 - s, top + fl - s], [x1 - s, top + fl + 1.8 * s], [x0 + s, top + fl + 1.8 * s]); // 앞 날개 밑 그림자
@@ -5707,6 +5711,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
 
   // ── 마당의 물웅덩이: 앞 바닥에 뿅, 빗방울이 떨어져 동그라미가 번진다. 앞발로 찰박 치고, 가끔 젖은 발을 턴다 ──
   const PUDDLE_W = 34, PUDDLE_H = 4.5;
+  const puddleY = () => floorY - PUDDLE_H * S; // 웅덩이 가운데: 아래 끝이 바닥선(마당은 그 밑이 화면 밖)
   function ripple(pd, x, str = 0.6) { if (pd.rip.length < 6) pd.rip.push({ x, t: 0, str }); }
   function puddleStep(A, dt) {
     const pd = A.pd;
@@ -5714,7 +5719,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     for (let i = pd.drops.length - 1; i >= 0; i--) {
       const d = pd.drops[i];
       d.t += dt; d.y += 240 * S * dt;
-      if (d.y >= floorY) { pd.drops.splice(i, 1); ripple(pd, d.x); }
+      if (d.y >= puddleY()) { pd.drops.splice(i, 1); ripple(pd, d.x); }
     }
     for (let i = pd.rip.length - 1; i >= 0; i--) if ((pd.rip[i].t += dt) > 0.9) pd.rip.splice(i, 1);
     if (cat.mode !== "act") return;
@@ -5722,12 +5727,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (A.tap < 0 && A.cool <= 0) { A.tap = 0; A.shake = Math.random() < 0.5; }
     if (A.tap >= 0) {
       const prev = A.tap; A.tap += dt;
-      if (prev < 0.32 && A.tap >= 0.32) { const x = pd.x - cat.face * 8 * S; ripple(pd, x, 1); drip(x, floorY - 2 * S, fxN(5), "#a9cdea"); } // 찰박
+      if (prev < 0.32 && A.tap >= 0.32) { const x = pd.x - cat.face * 8 * S; ripple(pd, x, 1); drip(x, puddleY() - 1.5 * S, fxN(5), "#a9cdea"); } // 찰박
       if (A.tap > (A.shake ? 1.5 : 0.8)) { A.tap = -1; A.cool = rand(0.7, 1.8); }
     }
   }
   function puddlePose(A, ramp) {
-    const c = cat, pd = A.pd, u = A.tap, hit = [pd.x - c.face * 8 * S, floorY - 1 * S], up = [ahead(32), floorY - 20 * S], dry = [up[0] - c.face * 6 * S, up[1] - 6 * S];
+    const c = cat, pd = A.pd, u = A.tap, hit = [pd.x - c.face * 8 * S, puddleY() - 0.5 * S], up = [ahead(32), floorY - 20 * S], dry = [up[0] - c.face * 6 * S, up[1] - 6 * S];
     let pt = null, w = 0;
     if (u >= 0) {
       if (u < 0.22) { pt = up; w = smooth(u / 0.22); }
@@ -5748,7 +5753,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       if (A.glass) return;
       const pd = (A.pd = { x: ahead(58), rip: [], drops: [] });
       A.cool = 0.9;
-      kit.back(() => [pd.x, floorY], () => WP.drawPuddle(ctx, pd.x, floorY - 0.5 * S, PUDDLE_W * S, PUDDLE_H * S));
+      kit.back(() => [pd.x, floorY], () => WP.drawPuddle(ctx, pd.x, puddleY(), PUDDLE_W * S, PUDDLE_H * S));
       burst(pd.x, floorY - 6 * S, 6, "#9cc4e4");
     },
     wander(A) { if (A.glass) glassWander(A); else if (cat.mode !== "act") setMode("act"); },
@@ -5757,7 +5762,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     pose: (A, ramp) => (A.glass ? glassPose(A, ramp) : puddlePose(A, ramp)),
     drawBack(A) {
       if (A.glass) { drawGlass(A); return; }
-      const pd = A.pd, k = popIn(A.t)[1], y = floorY - 0.5 * S;
+      const pd = A.pd, k = popIn(A.t)[1], y = puddleY();
       if (k <= 0.05) return;
       ctx.save(); ctx.beginPath(); ctx.ellipse(pd.x, y, PUDDLE_W * S * k, PUDDLE_H * S * k, 0, 0, TAU); ctx.clip();
       for (const r of pd.rip) WP.drawRipple(ctx, r.x, y, 12 * S * r.str, r.t / 0.9, r.str);
@@ -7977,9 +7982,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function dustRing(x, y) {
     for (let i = 0; i < 10; i++) { const d = i % 2 ? 1 : -1; effects.push({ kind: "puff", x: x + d * rand(4, 14) * S, y: y - rand(1, 4) * S, vx: d * rand(90, 190) * S, vy: -rand(8, 40) * S, t: 0, life: rand(0.5, 0.8), col: "#bba996", r: rand(2.6, 4) }); }
     leftovers.push({ kind: "dust", t: 0, life: 0.6, drawFront(k) {
-      const rx = lerp(10, 58, smooth(k)) * S, ry = rx * 0.22, a = (1 - k) * 0.7 * edgeFade(x - rx, y - ry, x + rx, y + ry, 12 * S);
+      const rx = lerp(10, 58, smooth(k)) * S, ry = rx * 0.22, cy = y - ry, a = (1 - k) * 0.7 * edgeFade(x - rx, cy - ry, x + rx, cy + ry, 12 * S); // 아래 끝이 바닥선
       if (a <= 0.01) return;
-      ctx.fillStyle = `rgba(187,169,150,${a})`; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, TAU); ctx.ellipse(x, y, rx * 0.78, ry * 0.7, 0, 0, TAU); ctx.fill("evenodd");
+      ctx.fillStyle = `rgba(187,169,150,${a})`; ctx.beginPath(); ctx.ellipse(x, cy, rx, ry, 0, 0, TAU); ctx.ellipse(x, cy, rx * 0.78, ry * 0.7, 0, 0, TAU); ctx.fill("evenodd");
     } });
   }
   /** 데굴데굴 구르는 중 몸이 돈 각(다 구르면 0 — 한 바퀴씩이라 모습은 그대로) */
@@ -8246,6 +8251,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       else if (dy > -hr) { const a = Math.asin(dy / hr); ctx.moveTo(c.head.x - Math.cos(a) * hr, c.head.y + dy); ctx.arc(c.head.x, c.head.y, hr, Math.PI - a, TAU + a); ctx.closePath(); }
       ctx.clip();
     }
+    const inBox = !bf && !!c.act?.box && !c.act.fbox; // 놀이 상자(뒤지기·천둥 포함): 상자 밑(바닥선 아래)으로 털이 안 비치게
+    if (inBox) { ctx.save(); ctx.beginPath(); ctx.rect(RX, RY, RW, floorY - RY); ctx.clip(); }
     composeCat();
 
     drawFace();
@@ -8253,6 +8260,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     // 입에 문 물건은 고양이와 같은 겹: 상자 앞벽·가구 앞 겹·캣휠 테·내민 앞발·앞에 숨기 물건이 고양이처럼 가린다
     // (맨 앞에 그리면 상자에 들어가 뒤질 때 문 물건만 상자 밖으로 보였다 — 사용자)
     drawCarry();
+    if (inBox) ctx.restore();
     if (wf || bf) ctx.restore();
     drawActFront();
     if (dreamC && dreamV > 0.01) DR.drawDream(ctx, c.head.x, c.head.y, S, { face: c.face, k: dreamV, t: reduced.matches ? 0 : time, dark: themeDark, W, H, content: dreamC });
