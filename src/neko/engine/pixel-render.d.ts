@@ -4,15 +4,16 @@ export const DOT_CSS: readonly number[];
 export function dotSize(level: number, dpr: number): number;
 /** 윤곽선: false 끔 · "in" 안쪽(몸 가장자리 칸을 어둡게) · "mid" 중간(위·왼쪽은 안쪽, 아래·오른쪽은 바깥) · "out"·true 바깥(옛 방식) */
 export type DotOutline = boolean | "in" | "mid" | "out";
-export interface DotOpts { outline?: DotOutline; /** 색 보존 톤: 밝기를 단계로 끊되 곱해서 색 비율을 지킨다(선명이면 램프가 대신) */ keep?: boolean; /** 선명(pixelfx 방식) */ sharp?: boolean; /** 램프 바탕 색(RGB) — 안 주면 층의 지배색 */ bases?: () => number[][] }
-export interface DotRamp { setBases(list: number[][] | null): void; snap(d: Uint8ClampedArray, mask: Uint8Array, w: number, h: number, own?: boolean): void; steps(): number[][] }
+export interface DotOpts { outline?: DotOutline; /** 색 보존 톤: 밝기를 단계로 끊되 곱해서 색 비율을 지킨다 */ keep?: boolean; /** 선명: 경계의 섞인 중간색만 이웃한 두 색 중 하나로 정리 */ sharp?: boolean; /** 고유 색(눈 홍채 RGB)들 — 선명이 번진 눈 고리를 이 색으로 맞출 수 있게 */ anchorsFn?: () => number[][] }
 /** 한 프레임 픽셀(RGBA, 곱해지지 않은 색)을 제자리에서 도트로: 알파 컷(옅은 건 체커) → 톤 → 팔레트 → 홀로 남은 점 지우기 → 윤곽선 */
-export function dotPass(d: Uint8ClampedArray, w: number, h: number, o: { outline?: DotOutline; keep?: boolean; sharp?: boolean }, ramp?: DotRamp | null, ownRamp?: boolean): void;
+export function dotPass(d: Uint8ClampedArray, w: number, h: number, o: { outline?: DotOutline; keep?: boolean; sharp?: boolean; anchors?: number[][] }): void;
 /** 화면 칸 (x, y) 의 4×4 베이어 디더 임계값(0..1) — 알파가 이보다 크면 찍는다 */
 export function bayerAt(x: number, y: number): number;
+/** sRGB(0..255 정수) → Lab. out = [L, a, b] */
+export function labOf(r: number, g: number, b: number, out: number[]): void;
+/** 섞인 중간색 정리(선명) — 정리한 칸 수. mask: 1 칠함·3 반투명 점·0 빔 */
+export function cleanBlend(d: Uint8ClampedArray, mask: Uint8Array, w: number, h: number, anchors?: number[][]): number;
 export function bayerAt8(x: number, y: number): number;
-/** 슈퍼샘플 줄이기: 2배 그림(2w×2h)에서 칸마다 가장 많은 색 */
-export function reduceSS(s: Uint8ClampedArray, o: Uint8ClampedArray, w: number, h: number): void;
 /** 엔진 밖 층이 쓴 시간(ms) 누적을 가져가며 비운다 */
 export function takeLayerMs(): number;
 export interface DotCost { draw: number; pass: number; w: number; h: number; /** 엔진 밖 층(벽·창문·가구…)이 프레임당 쓴 평균 ms */ layers: number }

@@ -120,7 +120,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
     // 도트 렌더: 낮은 해상도 버퍼에 그려 도트로 바꿔 내보낸다(그리는 때는 예전과 같다 — 바뀔 때·움직이는 물건이 있을 때만)
     let paint = (t: number | null) => { setShapeAccent(accent); drawDecor(wall, items, { ...o, only: "wall", t }); drawDecor(cv, items, { ...o, only: "rest", t }); };
     if (pixel) {
-      const gr = stageGrid(w, h, pixel.dot), ss = pixel.p.sharp ? 2 : 1, od = { ...o, dpr: ss / pixel.dot, cells: [gr.nx * ss, gr.ny * ss] as [number, number] };
+      const gr = stageGrid(w, h, pixel.dot), od = { ...o, dpr: 1 / pixel.dot, cells: [gr.nx, gr.ny] as [number, number] };
       const dw = layerDot(slots.current.wall, wall, pixel.p), dr = layerDot(slots.current.rest, cv, pixel.p);
       paint = (t) => {
         setShapeAccent(accent);

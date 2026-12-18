@@ -68,7 +68,7 @@ export function FurnitureLayer({ place, still = false, onMenu }: {
     if (!pixel) dropLayerDot(slot.current);
     const g = dd ? dd.ctx : cv.getContext("2d");
     if (!g) return;
-    const dpr = pixel ? (pixel.p.sharp ? 2 : 1) / pixel.dot : Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = pixel ? 1 / pixel.dot : Math.min(window.devicePixelRatio || 1, 2);
     if (dd) { const gr = stageGrid(w, h, pixel!.dot); dd.size(gr.nx, gr.ny); }
     else if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
     const lcv = lightRef.current, lg = smooth && lcv ? lcv.getContext("2d") : null; // 빛 웅덩이 전용(부드럽게)
@@ -88,7 +88,7 @@ export function FurnitureLayer({ place, still = false, onMenu }: {
         lg.save(); lg.setTransform(ld, 0, 0, ld, 0, 0);
         if (only) { lg.beginPath(); for (const b of only) lg.rect(b.x, b.y, b.w, b.h); lg.clip(); }
         lg.clearRect(0, 0, w, h);
-        const k = pixel!.dot / (pixel!.p.sharp ? 2 : 1) * ld; // 도트 버퍼 px → 빛 캔버스 px
+        const k = pixel!.dot * ld; // 도트 버퍼 px → 빛 캔버스 px
         setGlowSink((m, cx, cy, r, rgb) => {
           lg.save(); lg.setTransform(k * m.a, k * m.b, k * m.c, k * m.d, k * m.e, k * m.f);
           const gr = lg.createRadialGradient(cx, cy, r * 0.15, cx, cy, r);

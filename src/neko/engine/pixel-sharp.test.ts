@@ -1,10 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { bayerAt, dotPass, reduceSS } from "./pixel-render";
-import { createPalette, createRamp, labOf, rgbOfLab } from "./pixel-palette";
+import { bayerAt, cleanBlend, dotPass, labOf } from "./pixel-render";
 import { cellRect, cellsOf, dotOpts, stageGrid } from "./pixel-layer";
 
 /**
- * 토글(사용자 지시 2026-12-17): ① 색 보존 톤(곱하기) ② 선명(pixelfx 방식 — 섞지 않고 고르기·램프 스냅·베이어 반투명).
+ * 선명(사용자 지시 2026-12-18): 섞인 중간색만 정리 — 눈처럼 작고 얇은 부분이 표결에서 지지 않는다. 옅은 칸은 진짜 알파 밀도의 베이어 점.
  * 엔진 밖 층(창문·가구·벽 선물)도 같은 칸 격자를 쓴다(pixel-layer)
  */
 type Px = [number, number, number, number];
@@ -14,9 +13,8 @@ const img = (w: number, h: number, f: (x: number, y: number) => Px) => {
   return d;
 };
 const px = (d: Uint8ClampedArray, w: number, x: number, y: number) => [...d.slice((y * w + x) * 4, (y * w + x) * 4 + 4)];
-const dist = (a: number[], b: number[]) => { const l = [0, 0, 0], m = [0, 0, 0]; labOf(a[0], a[1], a[2], l); labOf(b[0], b[1], b[2], m); return Math.hypot(l[0] - m[0], l[1] - m[1], l[2] - m[2]); };
 
-describe("베이어 4×4 반투명(선명)", () => {
+describe("베이어 4×4 반투명", () => {
   test("임계값 표: 0..1 사이, 4×4 안에서 모두 다르고 평균이 가운데", () => {
     const t = [] as number[];
     for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) t.push(bayerAt(x, y));
@@ -35,94 +33,79 @@ describe("베이어 4×4 반투명(선명)", () => {
   });
 });
 
-describe("슈퍼샘플 최빈색(선명)", () => {
-  const S = (w: number, h: number, f: (x: number, y: number) => Px) => img(w * 2, h * 2, f);
-  test("섞지 않는다: 어느 쪽이든 두 색 중 하나가 그대로 나온다(탁한 올리브가 안 생긴다). 비슷한 채도끼리면 많은 쪽이 이긴다", () => {
-    const Y: Px = [240, 200, 40, 255], K: Px = [20, 18, 22, 255], G: Px = [120, 120, 125, 255], o = new Uint8ClampedArray(4);
-    reduceSS(S(1, 1, (x, y) => (x === 1 && y === 1 ? G : K)), o, 1, 1);
-    expect([...o]).toEqual([20, 18, 22, 255]); // 검정 셋 · 회색 하나 → 검정
-    reduceSS(S(1, 1, (x, y) => (x === 0 && y === 0 ? K : Y)), o, 1, 1);
-    expect([...o]).toEqual([240, 200, 40, 255]); // 노랑 셋 · 검정 하나 → 노랑
+describe("섞인 중간색 정리(선명)", () => {
+  const Y: Px = [235, 200, 60, 255], K: Px = [22, 20, 24, 255], OL: Px = [128, 110, 42, 255]; // 노랑 · 검정 · 둘이 반씩 섞인 올리브
+  const run = (w: number, h: number, f: (x: number, y: number) => Px) => { const d = img(w, h, f), mask = new Uint8Array(w * h).fill(1); const n = cleanBlend(d, mask, w, h); return { d, mask, n }; };
+
+  test("경계 한 칸의 탁한 색(검정|올리브|노랑)은 그 칸만 노랑이나 검정으로 — 더 가까운 쪽, 비슷하면 채도가 높은 쪽(노랑)", () => {
+    const { d, n } = run(9, 5, (x) => (x < 4 ? K : x === 4 ? OL : Y));
+    expect(n).toBeGreaterThan(0);
+    for (let y = 0; y < 5; y++) expect([px(d, 9, 4, y).slice(0, 3)]).toEqual([[235, 200, 60]]); // 올리브 → 노랑(채도 높은 쪽)
+    expect(px(d, 9, 3, 2)).toEqual([22, 20, 24, 255]); expect(px(d, 9, 5, 2)).toEqual([235, 200, 60, 255]); // 이웃 두 색은 그대로
   });
-  test("채도 가중 표: 얇은 눈 고리 노랑 한 샘플이 검정 셋을 이긴다(한 칸 두께의 고리가 끊기지 않는다). 동률이면 밝은 쪽", () => {
-    const Y: Px = [240, 200, 40, 255], K: Px = [20, 18, 22, 255], o = new Uint8ClampedArray(4);
-    reduceSS(S(1, 1, (x, y) => (x === 1 && y === 0 ? Y : K)), o, 1, 1);
-    expect([...o]).toEqual([240, 200, 40, 255]);
-    reduceSS(S(1, 1, (x) => (x === 0 ? K : Y)), o, 1, 1);
-    expect([...o]).toEqual([240, 200, 40, 255]);
-    const A: Px = [100, 100, 100, 255], B: Px = [200, 200, 200, 255];
-    reduceSS(S(1, 1, (x) => (x === 0 ? A : B)), o, 1, 1);
-    expect([...o]).toEqual([200, 200, 200, 255]);
+
+  test("한쪽에 훨씬 가까우면 그쪽으로(탁한 색이 검정에 가까우면 검정)", () => {
+    const dark: Px = [60, 52, 30, 255];
+    const { d } = run(9, 5, (x) => (x < 4 ? K : x === 4 ? dark : Y));
+    expect(px(d, 9, 4, 2).slice(0, 3)).toEqual([22, 20, 24]);
   });
-  test("알파는 따로 표결: 불투명이 둘 이상이면 칠함, 하나뿐이면 옅은 칸(평균 알파)으로 남는다", () => {
-    const A: Px = [100, 100, 100, 255], C: Px = [0, 0, 0, 0], o = new Uint8ClampedArray(4);
-    reduceSS(S(1, 1, (x, y) => (y === 0 ? A : C)), o, 1, 1);
-    expect(o[3]).toBe(255);
-    reduceSS(S(1, 1, (x, y) => (x === 0 && y === 0 ? A : C)), o, 1, 1);
-    expect(o[3]).toBe(64); expect([...o.slice(0, 3)]).toEqual([100, 100, 100]);
-    reduceSS(S(1, 1, () => C), o, 1, 1);
-    expect([...o]).toEqual([0, 0, 0, 0]);
+
+  test("이웃에 비슷한 색이 있으면(평평한 면·완만한 명암) 안 건드린다", () => {
+    const { d, n } = run(9, 5, (x) => [30 + x * 6, 28 + x * 6, 32 + x * 6, 255]); // 천천히 밝아지는 면
+    expect(n).toBe(0);
+    expect(px(d, 9, 4, 2)).toEqual([54, 52, 56, 255]);
+  });
+
+  test("두 색 사이에 놓이지 않은 고유 색(눈 속 하이라이트 흰 점·홀로 선 한 칸)은 안 건드린다 — 눈 구조가 남는다", () => {
+    const W: Px = [250, 250, 250, 255];
+    const { d, n } = run(7, 7, (x, y) => (x === 3 && y === 3 ? W : (x - 3) ** 2 + (y - 3) ** 2 <= 5 ? K : Y)); // 노랑 바탕 가운데 검정 눈동자, 그 속 흰 점
+    expect(px(d, 7, 3, 3)).toEqual([250, 250, 250, 255]);
+    expect(px(d, 7, 3, 2)).toEqual([22, 20, 24, 255]);
+    expect(n).toBe(0);
+  });
+
+  test("반투명 점·빈 칸은 이웃으로도 대상으로도 안 센다", () => {
+    const w = 9, h = 5, d = img(w, h, (x) => (x < 4 ? K : x === 4 ? OL : Y)), mask = new Uint8Array(w * h).fill(1);
+    for (let y = 0; y < h; y++) mask[y * w + 4] = 3; // 올리브 칸이 반투명 점이다
+    expect(cleanBlend(d, mask, w, h)).toBe(0);
+    expect(px(d, w, 4, 2)).toEqual([128, 110, 42, 255]);
+  });
+
+  test("anchor: 한 칸 두께의 눈 고리가 순수한 노랑 칸 없이 모두 번졌어도 anchor(홍채 노랑)로 맞춘다 — 눈 고리가 검정에 먹히지 않는다", () => {
+    const Y: Px = [235, 200, 60, 255], mix: Px = [128, 110, 42, 255];
+    // 검정 바탕 가운데 한 칸 두께의 번진 고리(가로선) — 이웃에 순수한 노랑이 없다
+    const w = 9, h = 5, mk = () => img(w, h, (x, y) => (y === 2 && x >= 1 && x <= 7 ? mix : K)), mask = new Uint8Array(w * h).fill(1);
+    const a = mk(); cleanBlend(a, mask, w, h);
+    expect(px(a, w, 4, 2)).toEqual([128, 110, 42, 255]); // anchor 없이는 그대로
+    const b = mk(); cleanBlend(b, mask, w, h, [[235, 200, 60]]);
+    expect(px(b, w, 4, 2).slice(0, 3)).toEqual([235, 200, 60]); // anchor 로
+    expect(px(b, w, 4, 1)).toEqual([22, 20, 24, 255]); // 바탕은 그대로
+    // 검정과 노랑 선분 위가 아닌 회색 털은 anchor 가 있어도 안 건드린다
+    const g = img(w, h, () => [90, 90, 94, 255]), gm = new Uint8Array(w * h).fill(1);
+    const gb = [...g]; cleanBlend(g, gm, w, h, [[235, 200, 60]]);
+    expect([...g]).toEqual(gb);
+  });
+
+  test("dotPass 에서는 선명일 때만, 윤곽선보다 먼저 — 윤곽색은 정리된 색에서 만든다", () => {
+    const w = 11, h = 7, f = (x: number, y: number): Px => (y < 1 || y > 5 || x < 1 || x > 9 ? [0, 0, 0, 0] : x < 5 ? K : x === 5 ? OL : Y);
+    const off = img(w, h, f), on = img(w, h, f);
+    dotPass(off, w, h, { outline: false }); dotPass(on, w, h, { outline: false, sharp: true });
+    expect(px(off, w, 5, 3)).toEqual([128, 110, 42, 255]); // 끄면 그대로
+    expect(px(on, w, 5, 3).slice(0, 3)).toEqual([235, 200, 60]); // 정리됨
+  });
+
+  test("문턱은 상수 한 곳(경계 번짐 1~2칸): 여러 칸에 걸쳐 완만하게 이어지는 띠의 가운데는 안 건드린다(안정된 색이 없다)", () => {
+    const w = 14, mk = () => img(w, 3, (x) => { const t = Math.min(1, Math.max(0, (x - 3) / 8)); return [Math.round(22 + t * 213), Math.round(20 + t * 180), Math.round(24 + t * 36), 255]; });
+    const d = mk(), before = [...d], mask = new Uint8Array(w * 3).fill(1);
+    cleanBlend(d, mask, w, 3);
+    for (let x = 5; x <= 11; x++) for (let y = 0; y < 3; y++) expect(px(d, w, x, y)).toEqual(before.slice((y * w + x) * 4, (y * w + x) * 4 + 4));
   });
 });
 
-describe("지배색 뽑기(램프용)", () => {
-  const scene = (): { d: Uint8ClampedArray; mask: Uint8Array; w: number; h: number } => {
-    const w = 40, h = 40, K: Px = [22, 20, 24, 255], Y: Px = [235, 200, 60, 255], O: Px = [130, 112, 42, 255], N: Px = [230, 150, 170, 255];
-    const d = img(w, h, (x, y) => (x < 3 && y < 4 ? Y : x >= 3 && x < 5 && y < 4 ? O : x >= 36 && y < 3 ? N : K));
-    return { d, mask: new Uint8Array(w * h).fill(1), w, h };
-  };
-  test("작은 눈 노랑이 큰 검정에 묻혀 사라지지 않는다(채도 가중) — 섞인 올리브는 따로 뽑지 않고 가까운 노랑에 묶인다", () => {
-    const { d, mask, w, h } = scene(), pal = createPalette(3);
-    pal.observe(d, mask, w, h);
-    const cols = pal.colors();
-    expect(cols.some((c) => dist(c, [235, 200, 60]) < 12)).toBe(true);
-    expect(cols.length).toBe(3);
-  });
-  test("같은 장면을 거듭 줘도 뽑은 색이 흔들리지 않는다", () => {
-    const pal = createPalette(4), first = (() => { const s = scene(); pal.observe(s.d, s.mask, s.w, s.h); return JSON.stringify(pal.colors()); })();
-    for (let i = 0; i < 12; i++) { const s = scene(); pal.observe(s.d, s.mask, s.w, s.h); }
-    expect(JSON.stringify(pal.colors())).toBe(first);
-  });
-  test("장면이 통째로 바뀌면 낡은 장부를 버리고 새 색을 뽑는다", () => {
-    const pal = createPalette(4);
-    for (let i = 0; i < 6; i++) { const s = scene(); pal.observe(s.d, s.mask, s.w, s.h); }
-    const w = 30, h = 30, d = img(w, h, (x) => (x < 15 ? [30, 60, 200, 255] : [20, 180, 60, 255])), mask = new Uint8Array(w * h).fill(1);
-    pal.observe(d, mask, w, h);
-    const cols = pal.colors();
-    expect(cols.some((c) => dist(c, [30, 60, 200]) < 14)).toBe(true);
-    expect(cols.some((c) => dist(c, [20, 180, 60]) < 14)).toBe(true);
-  });
-});
-
-describe("램프 스냅(선명)", () => {
-  test("Lab 변환이 왕복한다", () => {
-    const o = [0, 0, 0], l = [0, 0, 0];
-    for (const c of [[10, 20, 30], [200, 100, 50], [250, 250, 250]]) { labOf(c[0], c[1], c[2], l); rgbOfLab(l[0], l[1], l[2], o); expect(dist(o, c)).toBeLessThan(1.5); }
-  });
-  test("털색에서 어두움→밝음 램프를 만들고, 램프 가까이의 색은 가장 가까운 단계로 붙고, 먼 색(눈 노랑)은 그대로 둔다", () => {
-    const r = createRamp(); r.setBases([[226, 152, 74]]);
-    const steps = r.steps(); expect(steps.length).toBeGreaterThanOrEqual(3); expect(steps.length).toBeLessThanOrEqual(5);
-    const ys = steps.map((c) => c[0] * 299 + c[1] * 587 + c[2] * 114); expect(ys).toEqual([...ys].sort((a, b) => a - b)); // 어두운 것 → 밝은 것
-    const w = 4, h = 1, d = img(w, h, (x) => (x === 0 ? [220, 150, 70, 255] : x === 1 ? [200, 135, 60, 255] : x === 2 ? [60, 200, 230, 255] : [0, 0, 0, 0]));
-    r.snap(d, new Uint8Array([1, 1, 1, 0]), w, h, false);
-    expect(steps.some((c) => c[0] === d[0] && c[1] === d[1] && c[2] === d[2])).toBe(true);
-    expect(px(d, w, 2, 0)).toEqual([60, 200, 230, 255]); // 램프에서 먼 색은 그대로
-  });
-  test("바탕 색이 같으면 램프를 다시 만들지 않는다(깜빡임 방지), 바뀌면 만든다", () => {
-    const r = createRamp(); r.setBases([[226, 152, 74]]); const a = JSON.stringify(r.steps());
-    r.setBases([[227, 152, 75]]); expect(JSON.stringify(r.steps())).toBe(a);
-    r.setBases([[60, 120, 200]]); expect(JSON.stringify(r.steps())).not.toBe(a);
-  });
-  test("바탕 색을 안 주면 층의 지배색으로 만든다(창문·액자)", () => {
-    const r = createRamp(), w = 20, h = 20, d = img(w, h, (x) => (x < 10 ? [40, 100, 210, 255] : [230, 180, 60, 255])), mask = new Uint8Array(w * h).fill(1);
-    r.snap(d, mask, w, h);
-    expect(r.steps().length).toBeGreaterThan(4);
-  });
-  test("선명은 톤 단계(더하기) 대신 램프를 쓴다 — 램프 밖 색은 톤도 안 먹는다", () => {
-    const r = createRamp(); r.setBases([[22, 20, 24]]);
-    const w = 3, h = 3, d = img(w, h, () => [60, 200, 230, 255]);
-    dotPass(d, w, h, { outline: false, sharp: true }, r, false);
-    expect(px(d, w, 1, 1)).toEqual([60, 200, 230, 255]);
+describe("Lab", () => {
+  test("흑백은 a·b 가 0 에 가깝고 밝기 L 이 0~100", () => {
+    const o = [0, 0, 0]; labOf(255, 255, 255, o); expect(o[0]).toBeCloseTo(100, 0); expect(Math.abs(o[1])).toBeLessThan(0.6);
+    labOf(0, 0, 0, o); expect(o[0]).toBeCloseTo(0, 0);
   });
 });
 

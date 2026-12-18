@@ -74,14 +74,14 @@ describe("눈 하이라이트(도트)", () => {
     for (const [x, y, w, h] of hl) { expect([w, h]).toEqual([1, 1]); expect(Number.isInteger(x) && Number.isInteger(y)).toBe(true); }
   });
 
-  test("선명(2×2 버퍼)이면 칸 = 2 버퍼 픽셀: 한 칸 정사각형이 칸 경계(2 의 배수)에 선다", () => {
+  test("선명이어도 하이라이트는 한 칸(2×2 슈퍼샘플이 없다)", () => {
     const { cv, n } = make();
     n.setPixel({ dot: 1, sharp: true });
     for (const k of bufferCtxs(cv)) rects.get(k)!.length = 0;
     n.draw();
     const hl = whiteCells(cv);
     expect(hl.length).toBeGreaterThanOrEqual(2);
-    for (const [x, y, w, h] of hl) { expect([w, h]).toEqual([2, 2]); expect(Math.abs(x) % 2).toBe(0); expect(Math.abs(y) % 2).toBe(0); }
+    for (const [, , w, h] of hl) expect([w, h]).toEqual([1, 1]);
   });
 });
 

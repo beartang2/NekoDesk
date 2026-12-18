@@ -110,16 +110,16 @@ describe("엔진 벽 층의 도트 길", () => {
 });
 
 describe("선명(sharp) 엔진 길", () => {
-  test("화면 캔버스는 칸 수 그대로, 버퍼는 2배로 읽는다", () => {
+  test("선명은 버퍼를 늘리지 않는다 — 읽기 크기는 칸 수 그대로(2배 슈퍼샘플 없음)", () => {
     const { cv, n } = make();
     const cells = [Math.round(W / 3), Math.round(H / 3)];
     n.setPixel({ dot: 1, sharp: true });
     expect([cv.width, cv.height]).toEqual([W, H]);
     for (const m of get.values()) m.mockClear();
     n.draw();
-    // 화면 캔버스의 문맥이 아니라 버퍼의 문맥이 읽는다 — 읽기 크기는 2배(어느 문맥이든 화면 칸 수의 2배 읽기가 한 번 있다)
     const all = [...get.values()].flatMap((m) => m.mock.calls.map((c) => [c[2], c[3]]));
-    expect(all.some(([w, h]) => w === cells[0] * 2 && h === cells[1] * 2)).toBe(true);
+    expect(all.some(([w, h]) => w === cells[0] && h === cells[1])).toBe(true);
+    expect(all.some(([w, h]) => w === cells[0] * 2)).toBe(false);
   });
 
   test("비용 알림에 엔진 밖 층의 프레임당 평균(layers)이 실린다", () => {

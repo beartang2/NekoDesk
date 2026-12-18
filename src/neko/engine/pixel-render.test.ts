@@ -78,12 +78,6 @@ describe("색 보존 톤", () => {
     dotPass(d, w, h, { outline: false });
     expect(px(d, w, 1, 1)).toEqual([0, 0, 0, 255]);
   });
-
-  test("선명이 켜지면 램프가 톤을 대신해서 곱하기 톤은 하는 일이 없다", () => {
-    const w = 3, h = 3, d = img(w, h, () => [200, 90, 30, 255]);
-    dotPass(d, w, h, { keep: true, sharp: true, outline: false });
-    expect(px(d, w, 1, 1)).toEqual([200, 90, 30, 255]);
-  });
 });
 
 describe("윤곽선", () => {

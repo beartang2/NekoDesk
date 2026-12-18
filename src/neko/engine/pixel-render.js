@@ -5,12 +5,10 @@
  * → 화면 캔버스에 1:1 로 옮기고, CSS(image-rendering: pixelated)가 정수배로 키운다. 색을 박아 두지 않는다 — 털색·무늬·옷·포인트색은
  * 엔진이 그린 그대로 따라오고, 여기선 픽셀의 밝기·알파·이웃만 본다.
  * 같은 길을 엔진 밖 층(창문·가구·선물 정지 그림·엔진의 벽 층)도 createDot 으로 탄다(pixel-layer).
- * 토글 둘(모두 기본 꺼짐): keep 색 보존 톤(밝기를 세 단계로 끊되 곱해서 색 비율을 지킨다 — 선명일 땐 램프가 대신한다) ·
- * sharp 선명(pixelfx 의 아이디어를 후처리로 — 섞지 않고 고르기: 2배로 그린 뒤 칸마다 가장 많은 색 · 램프 스냅: 털색·포인트색에서 만든
- * 어두움→밝음 램프의 가장 가까운 단계로(톤 단계를 대신한다) · 4×4 베이어 반투명: 옅은 칸을 임계값 표로 찍거나 비운다).
+ * 토글 둘(모두 기본 꺼짐): keep 색 보존 톤(밝기를 세 단계로 끊되 곱해서 색 비율을 지킨다) ·
+ * sharp 선명(섞인 중간색만 정리 — 경계의 1~2칸 번짐이 이웃한 두 색 사이의 탁한 색이면 그 칸만 둘 중 한 색으로. 눈처럼 작고 얇은 부분의 고유 색은 안 건드린다).
  * 꺼져 있으면(setPixel(null)) 이 모듈은 불리지도 않는다 — 버퍼·리스너·프레임당 일 0.
  */
-import { createRamp } from "./pixel-palette.js";
 
 /** 도트 한 칸의 CSS px — 작게·보통·크게. 마당 기본 크기(0.8배)에서 고양이 키가 약 53·43·36 칸 */
 export const DOT_CSS = [2, 2.5, 3];
@@ -69,14 +67,95 @@ const toneOf = (y) => { const q = Math.max(TONE_FLOOR, Math.round(Math.sqrt(y / 
 /** 0..255 밝기 → 곱할 값(색 보존 톤). 거의 검정(밝기 4 미만)은 곱할 수 없어 0 — 바닥 톤까지 올려 준다 */
 const TONE_F = (() => { const t = new Float32Array(256); for (let y = 4; y < 256; y++) t[y] = Math.min(KEEP_MAX, toneOf(y) / y); return t; })();
 
+/* ---------- 지각 균등 색 거리(Lab) ---------- */
+const LIN = (() => { const t = new Float32Array(256); for (let i = 0; i < 256; i++) { const c = i / 255; t[i] = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; } return t; })();
+const LF = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+/** sRGB(0..255 정수) → Lab. out = [L, a, b] */
+export function labOf(r, g, b, out) {
+  const lr = LIN[r], lg = LIN[g], lb = LIN[b];
+  const fx = LF((0.4124 * lr + 0.3576 * lg + 0.1805 * lb) / 0.95047), fy = LF(0.2126 * lr + 0.7152 * lg + 0.0722 * lb), fz = LF((0.0193 * lr + 0.1192 * lg + 0.9505 * lb) / 1.08883);
+  out[0] = 116 * fy - 16; out[1] = 500 * (fx - fy); out[2] = 200 * (fy - fz);
+}
+
+/**
+ * 섞인 중간색 정리(선명): 칠한 칸의 색이 이웃한 두 색 A·B 사이의 중간 값(A–B 선분 위, 둘 다에서 충분히 멂)이면 — 경계 한두 칸의 안티앨리어싱 번짐 — 그 칸만
+ * 둘 중 한 색으로 맞춘다. 더 가까운 쪽, 비슷하면 채도가 높은 쪽(눈 노랑·코 분홍이 검정에 먹히지 않게). A·B 는 '안정된 색'(비슷한 색의 이웃이 하나라도 있는 칸 —
+ * 면·굵은 선의 색)만 센다: 완만하게 이어지는 명암 띠는 칸마다 색이 달라 안정된 색이 없으니 안 건드리고, 경계를 따라 같은 번짐이 이어지는 띠(번짐 칸끼리 비슷)는 잡는다.
+ * 두 색 사이에 놓이지 않은 고유 색(홍채·하이라이트·한 점)도 안 건드린다. 이웃을 읽은 뒤에 한꺼번에 바꿔 번지는 순서가 없다.
+ * anchors: 호스트가 아는 고유 색(눈 홍채 노랑) RGB 들 — 한 칸 두께의 눈 고리는 순수한 노랑 칸이 하나도 없이 모두 번질 수 있어, 안정된 이웃(검정)과 anchor 사이의 중간 값이면 anchor 도
+ * 맞출 색 후보로 센다(눈 고리가 검정에 먹히지 않게). 이웃에 없어도 그 색 선분 위의 번짐 칸만 잡는다.
+ * 처리 순서: 알파 컷·톤 뒤, 홀로 남은 점 지우기·윤곽선 앞 — 반투명 점(mask 3)은 이웃으로도 대상으로도 안 센다. 문턱(ΔE76)은 1~2칸 폭의 번짐만 잡게:
+ */
+const BLEND = { near: 10, span: 30, perp: 12, t0: 0.15, t1: 0.85, tie: 5, chromaGap: 15, chromaBias: 2.8 };
+let labL = new Float32Array(0), labA = new Float32Array(0), labB = new Float32Array(0), stable = new Uint8Array(0), fixAt = new Int32Array(0), fixRGB = new Uint8Array(0);
+const NB8 = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
+const nbBuf = new Int32Array(8), labTmp = [0, 0, 0];
+export function cleanBlend(d, mask, w, h, anchors) {
+  const n = w * h, { near, span, perp, t0, t1, tie, chromaGap, chromaBias } = BLEND;
+  if (labL.length < n) { labL = new Float32Array(n); labA = new Float32Array(n); labB = new Float32Array(n); stable = new Uint8Array(n); fixAt = new Int32Array(n); fixRGB = new Uint8Array(n * 3); }
+  const an = (anchors || []).map((c) => { const l = [0, 0, 0]; labOf(c[0], c[1], c[2], l); return { c, l }; });
+  for (let p = 0; p < n; p++) if (mask[p] === 1) { labOf(d[p * 4], d[p * 4 + 1], d[p * 4 + 2], labTmp); labL[p] = labTmp[0]; labA[p] = labTmp[1]; labB[p] = labTmp[2]; }
+  const dist = (p, q) => Math.hypot(labL[p] - labL[q], labA[p] - labA[q], labB[p] - labB[q]);
+  for (let y = 0, p = 0; y < h; y++) { // 안정된 색: 비슷한 색의 이웃이 하나라도 있다
+    for (let x = 0; x < w; x++, p++) {
+      stable[p] = 0;
+      if (mask[p] !== 1) continue;
+      for (const [dx, dy] of NB8) {
+        const xx = x + dx, yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+        const q = yy * w + xx;
+        if (mask[q] === 1 && dist(p, q) < near) { stable[p] = 1; break; }
+      }
+    }
+  }
+  let nf = 0;
+  for (let y = 0, p = 0; y < h; y++) {
+    for (let x = 0; x < w; x++, p++) {
+      if (mask[p] !== 1) continue;
+      let cnt = 0;
+      for (const [dx, dy] of NB8) {
+        const xx = x + dx, yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+        const q = yy * w + xx;
+        if (mask[q] === 1 && stable[q] === 1 && dist(p, q) >= near) nbBuf[cnt++] = q; // 안정된 색이고 이 칸과 다른 이웃만 A·B 후보
+      }
+      if (cnt < 1) continue;
+      // 후보 끝점: 안정된 이웃 칸들 + anchor 색들. 끝점 둘 사이의 사이값이면 둘 중 하나로
+      let bp = perp, bi = -1, bj = -1, ba = -1; // 이웃 칸 둘(bi, bj) 또는 이웃 칸 하나(bi)와 anchor(ba)
+      const test = (li, ai, bi_, lj, aj, bj_) => {
+        const vx = lj - li, vy = aj - ai, vz = bj_ - bi_, len = Math.hypot(vx, vy, vz);
+        if (len < span) return -1;
+        const t = ((labL[p] - li) * vx + (labA[p] - ai) * vy + (labB[p] - bi_) * vz) / (len * len);
+        if (t < t0 || t > t1) return -1;
+        const e = Math.hypot(labL[p] - (li + t * vx), labA[p] - (ai + t * vy), labB[p] - (bi_ + t * vz));
+        return e < bp ? e : -1;
+      };
+      for (let i = 0; i < cnt; i++) {
+        const qi = nbBuf[i];
+        for (let j = i + 1; j < cnt; j++) { const qj = nbBuf[j], e = test(labL[qi], labA[qi], labB[qi], labL[qj], labA[qj], labB[qj]); if (e >= 0) { bp = e; bi = qi; bj = qj; ba = -1; } }
+        for (let k = 0; k < an.length; k++) { const e = test(labL[qi], labA[qi], labB[qi], an[k].l[0], an[k].l[1], an[k].l[2]); if (e >= 0) { bp = e; bi = qi; bj = -1; ba = k; } }
+      }
+      if (bi < 0) continue; // 두 색 사이에 놓이지 않은 고유 색
+      const li2 = ba >= 0 ? an[ba].l : [labL[bj], labA[bj], labB[bj]], di = dist(p, bi), dj = Math.hypot(labL[p] - li2[0], labA[p] - li2[1], labB[p] - li2[2]);
+      const chI = Math.hypot(labA[bi], labB[bi]), chJ = Math.hypot(li2[1], li2[2]);
+      // 어느 쪽으로: 두 끝의 채도 차이가 뚜렷하면(눈 노랑·코 분홍 대 검정·털) 채도 높은 쪽이 chromaBias 배까지 멀어도 그쪽으로 — 얇은 고리가 끊기지 않는다. 아니면 더 가까운 쪽(비슷하면 채도 높은 쪽)
+      const hiI = chI >= chJ, dHi = hiI ? di : dj, dLo = hiI ? dj : di;
+      const pickI = Math.abs(chI - chJ) > chromaGap && dHi <= chromaBias * dLo ? hiI : Math.abs(di - dj) <= tie ? hiI : di < dj;
+      const src = pickI ? [d[bi * 4], d[bi * 4 + 1], d[bi * 4 + 2]] : ba >= 0 ? an[ba].c : [d[bj * 4], d[bj * 4 + 1], d[bj * 4 + 2]];
+      fixAt[nf] = p; fixRGB[nf * 3] = src[0]; fixRGB[nf * 3 + 1] = src[1]; fixRGB[nf * 3 + 2] = src[2]; nf++;
+    }
+  }
+  for (let k = 0; k < nf; k++) { const i = fixAt[k] * 4; d[i] = fixRGB[k * 3]; d[i + 1] = fixRGB[k * 3 + 1]; d[i + 2] = fixRGB[k * 3 + 2]; }
+  return nf;
+}
+
 let mask = new Uint8Array(0), inner = new Int32Array(0);
 
 /**
  * 한 프레임의 픽셀을 도트로. d: ImageData.data(RGBA, 곱해지지 않은 색), o: { outline, keep, sharp },
- * ramp: createRamp()(sharp 일 때 — 톤 단계 대신), ownRamp: 램프 바탕 색을 층의 지배색으로(엔진은 털색·포인트색을 따로 준다)
- * 이웃을 보는 윤곽선은 톤·램프·팔레트를 거친 색을 쓴다
+ * 이웃을 보는 윤곽선은 톤·섞인 색 정리를 거친 색을 쓴다
  */
-export function dotPass(d, w, h, o, ramp, ownRamp) {
+export function dotPass(d, w, h, o) {
   const n = w * h;
   if (mask.length < n) mask = new Uint8Array(n);
   const fl = flatMask(d, w, h);
@@ -91,7 +170,7 @@ export function dotPass(d, w, h, o, ramp, ownRamp) {
       else if (a >= FAINT) on = fl !== null && fl[p] === 1 ? (a / 255 > thr(x, y) ? DOT_ALPHA : 0) : a >= EDGE ? 255 : 0;
       if (on) {
         mask[p] = on === 255 ? 1 : 3; d[i + 3] = on; // 3: 반투명 점 — 윤곽선은 두르지 않는다
-        if (o.keep && !o.sharp) { // 색 보존 톤: 밝기를 단계로 끊되 곱해서 세 색의 비율을 지킨다(선명일 땐 램프 스냅이 대신한다)
+        if (o.keep) { // 색 보존 톤: 밝기를 단계로 끊되 곱해서 세 색의 비율을 지킨다
           const yy = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000 | 0, f = TONE_F[yy];
           if (f) { d[i] *= f; d[i + 1] *= f; d[i + 2] *= f; } // Uint8ClampedArray 가 0..255 로 자른다
           else { const dy = Math.round(toneOf(yy) - yy); d[i] += dy; d[i + 1] += dy; d[i + 2] += dy; } // 거의 검정: 곱할 수 없다 — 바닥 톤으로 올린다
@@ -99,8 +178,8 @@ export function dotPass(d, w, h, o, ramp, ownRamp) {
       } else { mask[p] = 0; d[i + 3] = 0; }
     }
   }
-  // 2) 램프 스냅(sharp): 톤 단계 대신 — 바탕 색의 램프 단계로
-  if (ramp) ramp.snap(d, mask, w, h, ownRamp);
+  // 2) 섞인 중간색 정리(sharp): 경계 한두 칸의 탁한 색을 이웃한 두 색 중 하나로(윤곽선·반투명 점보다 먼저 — 윤곽선은 정리된 색에서 만든다)
+  if (o.sharp) cleanBlend(d, mask, w, h, o.anchors);
   // 3) 홀로 남은 점 지우기(가는 수염·반짝이가 알파 컷에서 한 칸만 살아남은 것) — 위·아래·왼·오른쪽에 칠한 칸이 하나도 없는 칸
   for (let y = 0, p = 0; y < h; y++) {
     for (let x = 0; x < w; x++, p++) {
@@ -150,45 +229,6 @@ export function dotPass(d, w, h, o, ramp, ownRamp) {
   for (let q = 0; q < ni; q++) { const i = inner[q] * 4; d[i] *= OUTLINE_K; d[i + 1] *= OUTLINE_K; d[i + 2] *= OUTLINE_K; } // 안쪽: 바깥 한 줄의 색을 읽은 뒤에 어둡게(원래 색을 읽도록)
 }
 
-/**
- * 슈퍼샘플 줄이기: 2배로 그린 s(2w×2h)에서 한 칸(2×2 샘플)마다 한 점 — 알파는 따로 표결(불투명 표가 둘 이상이면 칠함), 색은 불투명 샘플을
- * 색 덩이(채널당 4비트)로 묶어 표를 센 가장 센 덩이의 평균(섞지 않고 하나를 고른다 — 탁한 중간색이 안 생긴다).
- * 표는 채도로 가중(VOTE_CHROMA): 눈 고리 노랑·코 분홍 같은 작고 얇은 색이 검은 털에 한 표 차로 지지 않게 — 순수 개수로만 세면 한 칸 두께의
- * 눈 고리가 끊겼다(2026-12-17 측정). 동률이면 밝은 쪽. 2×2 라 '가운데 샘플'은 없다.
- * o: w×h RGBA 에 쓴다
- */
-const VOTE_CHROMA = 64;
-export function reduceSS(s, o, w, h) {
-  const sw = w * 2, q = new Int32Array(4), k4 = new Int32Array(4), bk = new Int32Array(4), wt = new Float32Array(4);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const a0 = (2 * y * sw + 2 * x) * 4, oi = (y * w + x) * 4;
-      k4[0] = a0; k4[1] = a0 + 4; k4[2] = a0 + sw * 4; k4[3] = a0 + sw * 4 + 4;
-      let opq = 0, sa = 0;
-      for (let t = 0; t < 4; t++) { const a = s[k4[t] + 3]; sa += a; if (a >= CUT) opq++; }
-      // 후보 샘플: 불투명이 둘 이상이면 불투명한 것만, 아니면 조금이라도 보이는 것
-      let nq = 0;
-      for (let t = 0; t < 4; t++) if (opq >= 2 ? s[k4[t] + 3] >= CUT : s[k4[t] + 3] > 0) q[nq++] = k4[t];
-      if (!nq) { o[oi] = o[oi + 1] = o[oi + 2] = o[oi + 3] = 0; continue; }
-      for (let a = 0; a < nq; a++) {
-        const k = q[a];
-        bk[a] = ((s[k] >> 4) << 8) | ((s[k + 1] >> 4) << 4) | (s[k + 2] >> 4);
-        wt[a] = 1 + (Math.max(s[k], s[k + 1], s[k + 2]) - Math.min(s[k], s[k + 1], s[k + 2])) / VOTE_CHROMA;
-      }
-      let best = 0, bs = -1, bluma = -1;
-      for (let a = 0; a < nq; a++) {
-        let sc = 0;
-        for (let b = 0; b < nq; b++) if (bk[b] === bk[a]) sc += wt[b];
-        const ka = q[a], luma = s[ka] + s[ka + 1] + s[ka + 2];
-        if (sc > bs + 1e-6 || (Math.abs(sc - bs) <= 1e-6 && luma > bluma)) { best = a; bs = sc; bluma = luma; }
-      }
-      let r = 0, g = 0, b = 0, c = 0;
-      for (let a = 0; a < nq; a++) if (bk[a] === bk[best]) { const k = q[a]; r += s[k]; g += s[k + 1]; b += s[k + 2]; c++; }
-      o[oi] = r / c; o[oi + 1] = g / c; o[oi + 2] = b / c; o[oi + 3] = opq >= 2 ? 255 : sa / 4;
-    }
-  }
-}
-
 /** 엔진 밖 층(createDot 의 layer)이 쓴 시간(ms) 누적 — 엔진이 비용을 알릴 때 한 번에 가져가 층 합계로 보여 준다 */
 let layerMs = 0;
 export const takeLayerMs = () => { const v = layerMs; layerMs = 0; return v; };
@@ -196,8 +236,7 @@ export const takeLayerMs = () => { const v = layerMs; layerMs = 0; return v; };
 /**
  * 그릴 곳과 화면 캔버스 사이. 그리는 쪽은 begin() 이 준 문맥(ctx — 화면 캔버스를 안 건드려 읽기에 알맞은 소프트웨어 캔버스, buf)에 그리고,
  * end() 가 도트로 바꿔 화면 캔버스(canvas)에 1:1 로 옮긴다.
- * o.layer: 엔진 밖 층(비용을 알리지 않고 layerMs 에 더한다). sharp(set)면 버퍼가 화면 캔버스의 2배 크기다(size).
- * set(o).bases: 램프의 바탕 색(RGB 배열)을 돌려주는 함수 — 안 주면 층에서 많이 쓰인 색으로
+ * o.layer: 엔진 밖 층(비용을 알리지 않고 layerMs 에 더한다)
  */
 export function createDot(canvas, onCost, o0 = {}) {
   const buf = document.createElement("canvas");
@@ -207,21 +246,17 @@ export function createDot(canvas, onCost, o0 = {}) {
   // blit: 화면 캔버스(canvas)는 기기 해상도로 호스트가 크기를 정하고, 도트 그림은 따로 낮은 해상도 캔버스(low)에 놓은 뒤 정수배로 키워(보간 없이) 화면 캔버스에 얹는다.
   // 그래서 화면 캔버스 위에 도트가 아닌 것(번지는 빛 — 엔진의 빛 층)을 매끈하게 먼저 깔 수 있다(begin 이 화면 캔버스를 지우고, 그 위에 end 가 도트를 얹는다)
   const low = o0.blit ? document.createElement("canvas") : null, lowG = low && low.getContext("2d");
-  let opt = { outline: "mid" }, ss = 1, ramp = null, n = 0, tDraw = 0, tPass = 0, t0 = 0;
+  let opt = { outline: "mid" }, n = 0, tDraw = 0, tPass = 0, t0 = 0;
   return {
     ctx: g, buf, low,
-    set(o) {
-      opt = o; ss = o.sharp ? 2 : 1;
-      if (o.sharp) ramp ||= createRamp(); else ramp = null;
-      n = tDraw = tPass = 0;
-    },
-    /** w×h = 화면 캔버스의 도트 칸 수. 버퍼는 ss 배 — 크기를 바꾸면 그림이 지워진다 */
+    set(o) { opt = o; n = tDraw = tPass = 0; },
+    /** w×h = 도트 칸 수(버퍼도 같은 크기) — 크기를 바꾸면 그림이 지워진다 */
     size(w, h) {
       const t = low || canvas; // blit 이면 도트 그림(low)의 크기 — 화면 캔버스는 호스트 몫
       if (t.width !== w) t.width = w;
       if (t.height !== h) t.height = h;
-      if (buf.width !== w * ss) buf.width = w * ss;
-      if (buf.height !== h * ss) buf.height = h * ss;
+      if (buf.width !== w) buf.width = w;
+      if (buf.height !== h) buf.height = h;
     },
     /** keep: 지우지 않고 이어 그린다(일부만 다시 그리는 층) */
     begin(keep) {
@@ -232,12 +267,9 @@ export function createDot(canvas, onCost, o0 = {}) {
     },
     end() {
       const t1 = performance.now(), w = (low || canvas).width, h = (low || canvas).height;
-      if (w && h && buf.width === w * ss && buf.height === h * ss) {
-        let img;
-        if (ss > 1) { img = show.createImageData(w, h); reduceSS(g.getImageData(0, 0, w * ss, h * ss).data, img.data, w, h); }
-        else img = g.getImageData(0, 0, w, h);
-        if (ramp && opt.bases) ramp.setBases(opt.bases());
-        dotPass(img.data, w, h, opt, ramp, !opt.bases);
+      if (w && h && buf.width === w && buf.height === h) {
+        const img = g.getImageData(0, 0, w, h);
+        dotPass(img.data, w, h, opt.anchorsFn ? { ...opt, anchors: opt.anchorsFn() } : opt);
         if (low) { // 도트 그림을 low 에 놓고, 정수배로(보간 없이) 키워 화면 캔버스에 얹는다
           lowG.putImageData(img, 0, 0);
           show.setTransform(1, 0, 0, 1, 0, 0); show.imageSmoothingEnabled = false;

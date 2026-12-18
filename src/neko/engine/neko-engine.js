@@ -21,7 +21,7 @@ import * as DR from "./dream-art.js";
 import { roomWindows, WINDOW_PAD } from "./room-window.js";
 import { WEAR_SLOTS, GARMENT_SLOTS, WEAR_TAIL_AT, neckLift, wearBox, wearFrame, wearTexBox } from "./wear-frame.js";
 import { composeGarment, cutOf } from "./wear-cut.js";
-import { COATS, EYES, INK, WHITE, coatColors, coatOf, eyeOf, hex2rgb, mixc } from "./coat-colors.js";
+import { COATS, EYES, INK, WHITE, coatOf, hex2rgb, mixc } from "./coat-colors.js";
 import { HYSTERESIS, isBright, luminance, visibleAccent } from "./tone.js";
 import { THROW_BACK_V, RIDES, pickRide, pickLand, shouldOpen, steer, makeRope, stepRope, pushApart, stepSwing, hookPath, stepHang, lob, HOOK, canopyRest, stepCanopy, stepWing, makeWing, WING_WIDTH, wingFeathers } from "./fly-rig.js";
 import * as WP from "./weather-play.js";
@@ -3080,16 +3080,6 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       k += `|${d.id},${q(L.x)},${q(L.bottom)},${q(L.w)},${q(L.h)},${q(sc[0])},${q(sc[1])},${q(d.rot)},${q(d.wob.x)}${mt != null && hasMotion(d.shape) ? "," + Math.floor(mt * 20) : ""}`;
     }
     return k;
-  }
-  /** 선명(pixelfx 방식)의 램프 바탕 색: 털색들(몸·줄·끝·삼색·흰 털)과 포인트색 — 털이나 포인트색이 바뀔 때만 램프가 다시 만들어진다(pixel-palette) */
-  let baseCoat = null, baseList = [];
-  function sharpBases() {
-    if (baseCoat !== cat.coat) { // 털 색 묶음은 외형이 바뀔 때만 새로 만든다
-      baseCoat = cat.coat;
-      const cc = coatColors(appearance), alt = cc.alt;
-      baseList = [cc.body, cc.stripe, cc.tip, alt && alt.body, alt && alt.stripe, alt && alt.tip, cc.white].filter(Boolean).map(hex2rgb);
-    }
-    return /^#[0-9a-f]{6}$/i.test(theme.accent || "") ? [...baseList, hex2rgb(theme.accent)] : baseList;
   }
   function drawWallDot(any) {
     const key = wallKey();
@@ -8603,10 +8593,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const key = hex + lf.toFixed(2);
     if (eyeEdgeCache[key]) return eyeEdgeCache[key];
     const [h, sat, l] = hueSat(hex);
-    // 아주 어두운 눈 색(직접 고른 색): 명도를 더 낮추면 검은 털에서 눈이 털에 묻혀 안 보이니, 어두울수록 테두리를 밝게 돌려 윤곽이 남게 한다
-    // (색은 그대로, 가장자리만 — 사용자 취향을 안 막는다). 기본 넷은 다 밝아(명도 0.58↑) 그대로
-    const dark = clamp((0.34 - l) / 0.2, 0, 1), le = lerp(l * lf, Math.min(0.62, l + 0.4), dark);
-    return (eyeEdgeCache[key] = `hsl(${Math.round(h)}, ${Math.round(sat * 100)}%, ${Math.round(le * 100)}%)`);
+    return (eyeEdgeCache[key] = `hsl(${Math.round(h)}, ${Math.round(sat * 100)}%, ${Math.round(l * 100 * lf)}%)`);
   }
   /** 도트 렌더일 때 도트 한 칸(CSS px), 아니면 0 — 얼굴의 얇은 부분(눈 고리·하이라이트·수염)이 한 칸보다 가늘어져 사라지지 않게 */
   const dotCss = () => (PIX ? PIX.dot : 0);
@@ -8653,7 +8640,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       ctx.beginPath(); ctx.arc(ppx, ppy, pr, 0, TAU); ctx.fillStyle = INK; ctx.fill();
       const tm = dc && ctx.getTransform && ctx.getTransform();
       if (tm) { // 도트: 하이라이트(생기용 흰 점)를 격자에 딱 맞는 한 칸 정사각형으로 — 원래 자리(눈동자 왼쪽 위)의 칸. 눈꺼풀 클립은 그대로 걸려 눈동자·눈꺼풀을 따라간다
-        const m = tm, hx = ppx - pr * 0.4, hy = ppy - pr * 0.45, u = PIX.ss;
+        const m = tm, hx = ppx - pr * 0.4, hy = ppy - pr * 0.45, u = 1;
         const bx = m.a * hx + m.c * hy + m.e, by = m.b * hx + m.d * hy + m.f;
         ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = "rgba(255,255,255,0.95)"; ctx.fillRect(Math.floor(bx / u) * u, Math.floor(by / u) * u, u, u); ctx.restore();
       } else { ctx.beginPath(); ctx.arc(ppx - pr * 0.4, ppy - pr * 0.45, 1.6 * S, 0, TAU); ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.fill(); }
@@ -9010,7 +8997,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (WORLD) { W = Math.max(1, window.innerWidth); H = Math.max(1, window.innerHeight); }
     else { const r = canvas.getBoundingClientRect(); W = Math.max(1, r.width); H = Math.max(1, r.height); }
     DPRV = Math.min(window.devicePixelRatio || 1, MAX_DPR);
-    if (PIX) { PIX.dot = dotSize(PIX.level, window.devicePixelRatio || 1); GU = 1 / PIX.dot; DPR = GU * PIX.ss; } // 도트 한 칸 = 그림 한 픽셀(슈퍼샘플이면 2×2). 화면 캔버스는 기기 해상도(DPRV) — 도트 그림은 거기에 정수배로 키워 얹힌다
+    if (PIX) { PIX.dot = dotSize(PIX.level, window.devicePixelRatio || 1); GU = 1 / PIX.dot; DPR = GU; } // 도트 한 칸 = 그림 한 픽셀. 화면 캔버스는 기기 해상도(DPRV) — 도트 그림은 거기에 정수배로 키워 얹힌다
     else { DPR = DPRV; GU = DPR; }
     LK = DPRV / DPR; // 빛 층 배율(도트 버퍼 → 화면 캔버스)
     BASE_Y = WORLD ? (GROUND_Y ?? H - 6) : DESKTOP ? H - 6 : Math.round(H * 0.84);
@@ -10001,7 +9988,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function applyAppearance(a, regen) {
     Object.assign(appearance, a);
     cat.coat = coatOf(appearance);
-    cat.eye = eyeOf(appearance); // 기본 넷 또는 직접 고른 색(c 만 읽는다)
+    cat.eye = EYES[appearance.eye] || EYES.yellow;
     cat.patterns = new Set((appearance.patterns || []).filter((k) => PATTERNS[k]));
     cat.fur = FURS[appearance.fur] ? appearance.fur : "short";
     cat.earShape = EAR_SHAPES[appearance.ear] ? appearance.ear : "pointy";
@@ -10209,8 +10196,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       }
       const dev = PIX ? PIX.dev : createDot(canvas, (cost) => emit("pixelCost", cost), { blit: true });
       const opts = dotOpts(o);
-      PIX = { level: clamp(Math.round(Number(o.dot)) || 0, 0, 2), dot: 1, ss: opts.sharp ? 2 : 1, dev, opts, wall: PIX ? PIX.wall : null, wallKey: null, offImg: PIX ? PIX.offImg : onShapeImage(() => { if (PIX) PIX.wallKey = null; }) }; // 낙서 그림을 다 읽으면 벽 층도 다시
-      dev.set({ ...opts, bases: sharpBases }); PIX.wall?.set(opts); // 램프(선명)의 바탕 색: 고양이는 털색·포인트색, 벽 층은 그 층의 지배색
+      PIX = { level: clamp(Math.round(Number(o.dot)) || 0, 0, 2), dot: 1, dev, opts, wall: PIX ? PIX.wall : null, wallKey: null, offImg: PIX ? PIX.offImg : onShapeImage(() => { if (PIX) PIX.wallKey = null; }) }; // 낙서 그림을 다 읽으면 벽 층도 다시
+      dev.set({ ...opts, anchorsFn: () => { if (!(cat.eye && /^#[0-9a-f]{6}$/i.test(cat.eye.c || ""))) return []; const c = hex2rgb(cat.eye.c); return [c, c.map((v) => Math.round(v * 0.78))]; } }); PIX.wall?.set(opts); // 선명: 눈 홍채 색과 그 테두리(명도 0.78배) 색을 고유 색(anchor)으로 — 한 칸 두께의 눈 고리가 모두 번져도 검정에 먹히지 않게
       if (wallCv) wallCv.style.imageRendering = "pixelated"; // 화면 캔버스는 기기 해상도(도트 그림을 정수배로 키워 얹는다 — CSS 로 키우지 않는다)
       resize();
     },
