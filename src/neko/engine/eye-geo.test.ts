@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { eyeGeo } from "./eye-geo";
+import { eyeBox } from "./eye-dot";
 
 /**
  * 도트 눈 크기(사용자 지시 2026-12-18 — 크게 4px 에서 눈): 최소 크기를 지키되 두 눈이 붙지 않게.
@@ -18,9 +19,17 @@ describe("눈 크기·간격(도트)", () => {
     }
   });
 
-  test("들어갈 땐 5칸 눈(반지름 2.5칸)을 지킨다 — 작게(2px)는 원래 눈 크기 그대로, 보통(3px)은 원래 간격 그대로", () => {
-    const small = eyeGeo(2, 0.7); expect(small.R).toBeCloseTo(7); expect(small.half).toBeGreaterThanOrEqual(12.5); expect(small.half).toBeLessThan(12.5 + 2 / 0.7 / 2 + 1e-9); // 칸 정수로 올림: 최대 한 칸
-    const mid = eyeGeo(3, 0.7); expect(mid.half).toBeGreaterThanOrEqual(12.5); expect(mid.half).toBeLessThan(12.5 + 3 / 0.7 / 2 + 1e-9); expect(mid.R).toBeGreaterThanOrEqual(2 * 3);
+  test("들어갈 땐 5칸 눈(반지름 2.5칸)을 지킨다 — 작게(2px)는 원래 눈 크기 그대로, 보통(3px)은 눈 사이가 칸 정수로 한 칸까지 넓어질 수 있다", () => {
+    const small = eyeGeo(2, 0.7); expect(small.R).toBeCloseTo(7); expect(small.half).toBeGreaterThanOrEqual(12.5); expect(small.half).toBeLessThanOrEqual(16);
+    const mid = eyeGeo(3, 0.7); expect(mid.half).toBeGreaterThanOrEqual(12.5); expect(mid.half).toBeLessThanOrEqual(16); expect(mid.R).toBeGreaterThanOrEqual(2 * 3);
+  });
+
+  test("칸으로 옮긴 눈 폭(eye-dot) + 한 칸이 두 눈 사이에 들어간다 — 원보다 넉넉한 6칸 눈이 6칸 간격에 놓여 붙거나, 안 붙게 폭만 줄여 세로로 긴 눈이 되지 않는다", () => {
+    for (const dc of [2, 3, 4]) for (let u = 0.6; u <= 1.4001; u += 0.01) {
+      const { R, half } = eyeGeo(dc, u), w = eyeBox(R / dc, R / dc, 0.5).w, dist = (2 * half * u) / dc;
+      if (half < 16 - 1e-9) expect(dist).toBeGreaterThanOrEqual(w + 1 - 1e-9); // 한계(16 — 얼굴 끝)에 걸리는 크기는 엔진이 눈 폭을 줄여 틈을 지킨다
+    }
+    expect((2 * eyeGeo(3, 0.7).half * 0.7) / 3).toBeCloseTo(7, 6); // 한 칸 3px·배율 0.7: 6칸 눈, 7칸 간격
   });
 
   test("크게(4px)는 눈이 작아지는 대신 두 눈 사이를 벌린다 — 최대 16", () => {
