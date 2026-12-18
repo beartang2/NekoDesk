@@ -8,7 +8,7 @@ vi.mock("../api/tauri", () => ({
   syncApi: { status: async () => ({ device: "mac" }) },
 }));
 
-import { followState, leaderUsedAt, parsePresence, reportBigState, resetPresence, usedAtNow, watchPresence, type Presence } from "./presence";
+import { bigState, followState, leaderUsedAt, parsePresence, reportBigState, resetPresence, setGone, usedAtNow, watchPresence, type Presence } from "./presence";
 import { useNekoApp } from "./director/stores";
 import { appEvents } from "../lib/events";
 
@@ -36,6 +36,20 @@ describe("큰 상태 맞추기", () => {
     expect(followState()).toBeNull();
     expect(parsePresence('{"state":"dance","at":1,"used":1,"device":"x"}')).toBeNull();
     expect(parsePresence("{망가짐")).toBeNull();
+  });
+
+  it("자리에 없으면(이 기기가 걷든 다른 기기가 걷든) 지금 큰 상태는 산책 중 — 따르는 상태·기록은 그대로", () => {
+    resetPresence("mac", { state: "awake", at: Date.now(), used: usedAtNow() + 60_000, device: "phone" });
+    expect(bigState()).toBe("awake");
+    setGone(true);
+    expect(bigState()).toBe("walk");
+    expect(followState()).toBe("awake");
+    expect(db.writes).toBe(0);
+    setGone(false);
+    expect(bigState()).toBe("awake");
+    setGone(true);
+    resetPresence("mac", null); // 시험 초기화는 풀어 준다
+    expect(bigState()).toBe("awake");
   });
 
   it("다른 기기를 따르던 중에 이 기기를 쓰기 시작하면 앞이 되어 한 번 적는다(자던 건 깬 것으로)", async () => {

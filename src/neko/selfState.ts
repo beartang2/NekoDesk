@@ -3,7 +3,7 @@ import { heartLines, heartNow, loadHeart, untoldSecrets } from "../agent/neko-he
 import { timeZone } from "../lib/time";
 import { walkEnd, walkStart, type Walk } from "../lib/walk";
 import { useNekoApp } from "./director/stores";
-import { PLACE_NAME } from "./gifts";
+import { AWAY_PLACE, PLACE_NAME } from "./gifts";
 import { useNekoStore } from "./nekoStore";
 import { FEELING_TEXT, nekoFeeling } from "./feeling";
 import { todayLine } from "./specialDays";
@@ -145,7 +145,11 @@ export async function recentDoings(now = Date.now()): Promise<string> {
     rows.push({ at: walkStart(w), line: `- ${hm(walkStart(w))}–${walkEnd(w) > now ? "" : hm(walkEnd(w))} 산책${w.done ? "" : "(아직 다녀오는 중)"}` });
   }
   for (const d of await dreams(since)) rows.push({ at: d.at, line: `- ${hm(d.at)} 꿈: ${d.text}` });
-  if (cur && now - cur.at >= MIN_MS) rows.push({ at: cur.at, line: `- ${hm(cur.at)}– ${cur.label}(지금)` });
+  if (cur && now - cur.at >= MIN_MS) {
+    // 산책 중엔 엔진이 멈춰 cur 가 묵었다 — '지금'이 아니라 나가기 전에 하던 일(이 기기가 나갔으면 그 시각까지)
+    if (bigState() !== "walk") rows.push({ at: cur.at, line: `- ${hm(cur.at)}– ${cur.label}(지금)` });
+    else rows.push({ at: cur.at, line: `- ${hm(cur.at)}${w && walkStart(w) > cur.at && walkStart(w) <= now ? `–${hm(walkStart(w))}` : ""} ${cur.label}` });
+  }
   return rows.sort((a, b) => a.at - b.at).map((r) => r.line).join("\n");
 }
 
@@ -160,10 +164,12 @@ async function part(make: () => string | Promise<string>, fallback = "알 수 �
 export async function selfStateText(now = Date.now()): Promise<string> {
   const heart = await loadHeart().catch(() => heartNow());
   const untold = await part(() => String(untoldSecrets(heart).length), "0");
+  const away = bigState() === "walk";
   return (await Promise.all([
     part(() => `모습: ${lookText(useNekoStore.getState().appearance)}`, "모습: 알 수 없음"),
-    part(() => `있는 곳: ${PLACE_NAME[useNekoStore.getState().inYard ? "screen" : useNekoStore.getState().stage.placement]}${useNekoApp.getState().screenHidden ? "(사용자가 숨겨 둠)" : ""}`, "있는 곳: 알 수 없음"),
-    part(() => `지금: ${cur?.label ?? "알 수 없음"}`),
+    // 산책 중이면 자리 설정(방·거실·마당)은 지금 있는 곳이 아니다 — 화면도 산책이면 마당이 아니라고 본다(NekoSlot). 엔진은 멈춰서 '지금' 글자는 묵었다
+    part(() => (away ? `있는 곳: ${AWAY_PLACE}` : `있는 곳: ${PLACE_NAME[useNekoStore.getState().inYard ? "screen" : useNekoStore.getState().stage.placement]}${useNekoApp.getState().screenHidden ? "(사용자가 숨겨 둠)" : ""}`), "있는 곳: 알 수 없음"),
+    away ? "" : part(() => `지금: ${cur?.label ?? "알 수 없음"}`),
     part(() => `상태: ${BIG[bigState()]}`, "상태: 알 수 없음"),
     // 지금 기분(neko/feeling — 게이지로 계산, 화면엔 안 보인다). 재료만 — 어떻게 쓸지는 네코가 정한다
     part(() => `기분: ${FEELING_TEXT[nekoFeeling()]}`, "기분: 알 수 없음"),

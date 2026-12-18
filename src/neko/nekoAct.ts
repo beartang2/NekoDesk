@@ -50,9 +50,10 @@ const BIG_WHY = { sleep: "자는 중이라 못 해", walk: "산책 나가 있어
 
 /** 지금 무엇이든 못 하는 까닭(되면 null) */
 function stateBlock(): string | null {
+  const big = bigState();
+  if (big === "walk") return BIG_WHY.walk; // 산책 중엔 자리 설정(마당)이 아니라 산책이 까닭이다 — 화면도 산책이면 마당이 아니라고 본다(NekoSlot)
   if (!ctrlNow) return "지금은 무대에 없어서 못 해";
   if (useNekoStore.getState().inYard) return "마당에 나가 있어서 못 해";
-  const big = bigState();
   if (big !== "awake") return BIG_WHY[big];
   const app = useNekoApp.getState();
   if (app.feeding) return BIG_WHY.eat;

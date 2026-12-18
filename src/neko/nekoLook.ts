@@ -2,7 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { settingsApi } from "../api/tauri";
 import { IS_PHONE } from "../lib/platform";
-import { PLACE_NAME, useNekoGifts } from "./gifts";
+import { AWAY_PLACE, PLACE_NAME, useNekoGifts } from "./gifts";
+import { bigState } from "./presence";
 import { FURNITURE_NAME, useNekoFurniture } from "./furniture";
 import { useNekoStore, type NekoPlacement } from "./nekoStore";
 import { SCREEN_LABEL } from "./remoteNeko";
@@ -146,7 +147,8 @@ export type LookPlace = keyof typeof LOOK_PLACES;
 export async function lookAroundText(place?: string): Promise<string> {
   const here = useNekoStore.getState().stage.placement;
   const at: NekoPlacement = place && Object.prototype.hasOwnProperty.call(LOOK_PLACES, place) ? LOOK_PLACES[place as LookPlace] : here;
-  const lines = [at === here ? `있는 곳: ${PLACE_NAME[at] ?? "알 수 없음"}` : `본 곳: ${PLACE_NAME[at]}(지금 있는 곳: ${PLACE_NAME[here] ?? "알 수 없음"})`];
+  const away = bigState() === "walk"; // 산책 중엔 자리 설정(here)이 지금 있는 곳이 아니다
+  const lines = [at === here && !away ? `있는 곳: ${PLACE_NAME[at] ?? "알 수 없음"}` : `본 곳: ${PLACE_NAME[at]}(지금 있는 곳: ${away ? AWAY_PLACE : PLACE_NAME[here] ?? "알 수 없음"})`];
   // 꾸미기 자료(맞추는 설정)를 먼저 읽는다 — 그 자리 화면을 아직 안 열었어도(폰) 가구·조명·선물이 보이게. 이미 읽었으면 그대로
   await Promise.all([useNekoFurniture.getState().load(), useNekoGifts.getState().load()]).catch(() => {});
   if (at === "screen") {

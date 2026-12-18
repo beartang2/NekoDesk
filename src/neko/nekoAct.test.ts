@@ -56,6 +56,20 @@ describe("고를 수 있는 것", () => {
     setActController(null);
     expect(why("groom")).toBe("지금은 무대에 없어서 못 해");
   });
+  it("산책 중이면 까닭은 산책이다 — 자리 설정이 마당이어도(inYard) 무대가 없어도 '마당에 나가 있어서'가 아니다", () => {
+    h.big = "walk";
+    useNekoStore.setState({ inYard: true });
+    expect(why("groom")).toBe("산책 나가 있어서 못 해");
+    expect(actOptionsText()).toBe("없음(산책 나가 있어서 못 해)"); // 갈 수 있는 곳·선물·가구 줄도 없다
+    expect(nekoAct({ go: "room" })).toBe("못 해 — 산책 나가 있어서 못 해");
+    setActController(null);
+    expect(why("groom")).toBe("산책 나가 있어서 못 해");
+    useNekoStore.setState({ inYard: false });
+    h.big = "awake";
+    setActController(ctrlWith({ furniture: [] }));
+    expect(why("groom")).toBeNull(); // 산책이 아니면 그대로
+    expect(actOptionsText()).toContain("갈 수 있는 곳(go)");
+  });
   it("폰: 맥 화면(마당)에 나가 있으면 아무것도 못 한다(자리엔 메모 — neko/place)", () => {
     useNekoStore.setState({ inYard: true });
     expect(why("groom")).toBe("마당에 나가 있어서 못 해");

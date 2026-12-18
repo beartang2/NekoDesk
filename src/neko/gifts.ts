@@ -33,6 +33,8 @@ export const GIFT_SIZES: NekoGiftSize[] = ["small", "medium", "large"];
 
 /** 장소 = 네코 자리. 사이드바는 방, 채팅 바 아래는 거실, 모니터 화면은 마당 */
 export const PLACE_NAME: Record<NekoPlacement, string> = { sidebar: "방", dock: "거실", screen: "마당" };
+/** 산책 나가 있는 동안 '있는 곳' 글 — 자리 설정(방·거실·마당)은 산책 중에 지금 있는 곳이 아니다(neko.self·neko.look) */
+export const AWAY_PLACE = "산책 나가 있어서 방·거실·마당 어디에도 없음";
 /** 크기로 자리를 막지 않는다(사용자 확정, 0.1.16) — 어디든 놓고, 너무 크면 그 자리 상한(decor-draw capPx)으로 그린다 */
 /** 장소가 생기기 전에 놓인 것(예전 데이터): 그때 규칙대로 그 크기가 들어가던 가장 작은 장소로 */
 const legacyPlace = (size?: NekoGiftSize): NekoPlacement => (size === "small" ? "sidebar" : size === "large" ? "screen" : "dock");

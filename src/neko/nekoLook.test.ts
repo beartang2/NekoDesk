@@ -34,11 +34,13 @@ vi.mock("./weatherNow", () => ({ weatherOnce: async () => h.weather, weatherNowS
 import { ago, lookAroundText, windowBoxes, windowLine1, YARD_KEY } from "./nekoLook";
 import { FURNITURE_KEY } from "./furniture";
 import { useNekoStore } from "./nekoStore";
+import { setGone } from "./presence";
 import { useNekoFurniture } from "./furniture";
 import { useNekoGifts } from "./gifts";
 
 const at = (p: "sidebar" | "dock" | "screen") => useNekoStore.setState({ stage: { ...useNekoStore.getState().stage, placement: p } });
 beforeEach(() => {
+  setGone(false);
   Object.assign(h, { weather: null, perches: null, perchFail: false, reply: null, asked: 0, phone: false });
   h.settings.clear();
   useNekoFurniture.setState({ loaded: true });
@@ -110,6 +112,19 @@ describe("있는 곳이 아니어도(place)", () => {
     // 모르는 값·물려받은 이름은 지금 있는 곳
     expect(await lookAroundText("toString")).toContain("있는 곳: 방");
     expect(await lookAroundText("room")).toContain("있는 곳: 방");
+  });
+
+  it("산책 나가 있으면 자리 설정이 지금 있는 곳이 아니다 — 있는 곳이 아니라 본 곳, 지금 있는 곳은 산책(어느 기기가 걸어도)", async () => {
+    for (const p of ["sidebar", "dock", "screen"] as const) {
+      at(p);
+      setGone(true);
+      for (const arg of [undefined, "room", "living", "yard"]) {
+        const first = (await lookAroundText(arg)).split("\n")[0];
+        expect(first, `${p}/${arg}`).toMatch(/^본 곳: (방|거실|마당)\(지금 있는 곳: 산책 나가 있어서 방·거실·마당 어디에도 없음\)$/);
+      }
+      setGone(false);
+      expect((await lookAroundText()).split("\n")[0]).toBe(`있는 곳: ${{ sidebar: "방", dock: "거실", screen: "마당" }[p]}`); // 산책이 아니면 그대로
+    }
   });
 
   it("방을 한 번도 안 연 기기(폰): 꾸미기 자료를 먼저 읽어 가구·조명이 보인다. 받은 날씨가 없으면 한 번 받아 창밖", async () => {

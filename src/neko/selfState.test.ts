@@ -112,6 +112,66 @@ describe("최근 행동 기록", () => {
   });
 });
 
+describe("산책 중 neko.self", () => {
+  /** 자리 설정이 어디든(마당·방·거실, 폰의 inYard) 산책 중이면 '있는 곳'은 자리가 아니라 나가 있다는 사실 */
+  const lineOf = (text: string, head: string) => text.split("\n").find((l) => l.startsWith(head));
+  it("있는 곳은 방·거실·마당이 아니라 산책 나가 있음이고, 묵은 '지금' 줄과 (지금) 표시가 없다. 산책이 아니면 지금과 똑같다", async () => {
+    const { noteLabel, selfStateText, useNekoStore } = await fresh();
+    const { setGone } = await import("./presence");
+    noteLabel("음악 듣는 중", min(-60));
+    for (const [placement, inYard] of [["sidebar", false], ["dock", false], ["screen", false], ["dock", true], ["screen", true]] as const) {
+      useNekoStore.setState({ inYard, stage: { ...useNekoStore.getState().stage, placement } });
+      setGone(false);
+      const here = await selfStateText(min(0));
+      expect(lineOf(here, "있는 곳:")).toBe(`있는 곳: ${inYard || placement === "screen" ? "마당" : placement === "dock" ? "거실" : "방"}`);
+      expect(lineOf(here, "지금:")).toBe("지금: 음악 듣는 중");
+      expect(lineOf(here, "상태:")).toBe("상태: 깨어 있음");
+      expect(here).toContain("- 13:00– 음악 듣는 중(지금)");
+      setGone(true);
+      const away = await selfStateText(min(0));
+      expect(lineOf(away, "있는 곳:"), `${placement}/${inYard}`).toBe("있는 곳: 산책 나가 있어서 방·거실·마당 어디에도 없음");
+      expect(lineOf(away, "상태:")).toBe("상태: 산책 중");
+      expect(lineOf(away, "지금:")).toBeUndefined();
+      expect(away).not.toContain("(지금)");
+      expect(away).toContain("지금 할 수 있는 행동(neko.act): 없음(산책 나가 있어서 못 해)");
+    }
+  });
+
+  it("다른 기기가 앞이라 그 기기가 '깨어 있음'을 적어 둬도 이 기기가 나가 있으면 산책 중", async () => {
+    const { selfStateText } = await fresh();
+    const { resetPresence, setGone, usedAtNow } = await import("./presence");
+    resetPresence("mac", { state: "awake", at: Date.now(), used: usedAtNow() + 60_000, device: "phone" });
+    setGone(true);
+    const text = await selfStateText(min(0));
+    expect(lineOf(text, "상태:")).toBe("상태: 산책 중");
+    expect(lineOf(text, "있는 곳:")).toContain("산책 나가 있어서");
+  });
+
+  it("폰도 같다 — 맥이 마당이라 inYard 여도, 폰이 걷거나 맥이 걷는 중이면 마당에 있다고 안 한다", async () => {
+    const { noteLabel, selfStateText, useNekoStore } = await fresh(true);
+    const { setGone } = await import("./presence");
+    noteLabel("창밖 새 구경", min(-60));
+    useNekoStore.setState({ inYard: true });
+    expect(lineOf(await selfStateText(min(0)), "있는 곳:")).toBe("있는 곳: 마당");
+    setGone(true);
+    const text = await selfStateText(min(0));
+    expect(lineOf(text, "있는 곳:")).toBe("있는 곳: 산책 나가 있어서 방·거실·마당 어디에도 없음");
+    expect(lineOf(text, "지금:")).toBeUndefined();
+  });
+
+  it("최근 한 일: 묵은 활동은 지금이 아니라 나가기 전에 하던 일 — 이 기기가 나갔으면 나간 시각까지, 다른 기기가 나갔으면 끝 시각 없이", async () => {
+    const { noteLabel, recentDoings } = await fresh();
+    const { setGone } = await import("./presence");
+    noteLabel("음악 듣는 중", min(-60));
+    h.settings.set("neko_walk", JSON.stringify({ home: null, onMap: false, places: [], path: [[0, 0, min(-30)], [0, 0, min(30)]], done: false }));
+    expect(await recentDoings(min(0))).toBe("- 13:00– 음악 듣는 중(지금)\n- 13:30– 산책(아직 다녀오는 중)");
+    setGone(true);
+    expect(await recentDoings(min(0))).toBe("- 13:00–13:30 음악 듣는 중\n- 13:30– 산책(아직 다녀오는 중)");
+    h.settings.clear(); // 이 기기엔 산책 기록이 없다 — 다른 기기가 걷는 중
+    expect(await recentDoings(min(0))).toBe("- 13:00 음악 듣는 중");
+  });
+});
+
 describe("neko.self 결과", () => {
   it("모습(털 색 포함)·자리·지금 하는 일·최근 기록을 사람이 읽는 말로, 게이지는 싣지 않는다", async () => {
     const { noteLabel, selfStateText, useNekoStore } = await fresh();
