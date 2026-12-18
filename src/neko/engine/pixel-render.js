@@ -79,70 +79,82 @@ export function labOf(r, g, b, out) {
 
 /**
  * 섞인 중간색 정리(선명): 칠한 칸의 색이 이웃한 두 색 A·B 사이의 중간 값(A–B 선분 위, 둘 다에서 충분히 멂)이면 — 경계 한두 칸의 안티앨리어싱 번짐 — 그 칸만
- * 둘 중 한 색으로 맞춘다. 더 가까운 쪽, 비슷하면 채도가 높은 쪽(눈 노랑·코 분홍이 검정에 먹히지 않게). A·B 는 '안정된 색'(비슷한 색의 이웃이 하나라도 있는 칸 —
+ * 둘 중 한 색으로 맞춘다. 더 가까운 쪽, 비슷하면 채도가 높은 쪽(코 분홍이 검정에 먹히지 않게). A·B 는 '안정된 색'(비슷한 색의 이웃이 하나라도 있는 칸 —
  * 면·굵은 선의 색)만 센다: 완만하게 이어지는 명암 띠는 칸마다 색이 달라 안정된 색이 없으니 안 건드리고, 경계를 따라 같은 번짐이 이어지는 띠(번짐 칸끼리 비슷)는 잡는다.
- * 두 색 사이에 놓이지 않은 고유 색(홍채·하이라이트·한 점)도 안 건드린다. 이웃을 읽은 뒤에 한꺼번에 바꿔 번지는 순서가 없다.
- * anchors: 호스트가 아는 고유 색(눈 홍채 노랑) RGB 들 — 한 칸 두께의 눈 고리는 순수한 노랑 칸이 하나도 없이 모두 번질 수 있어, 안정된 이웃(검정)과 anchor 사이의 중간 값이면 anchor 도
- * 맞출 색 후보로 센다(눈 고리가 검정에 먹히지 않게). 이웃에 없어도 그 색 선분 위의 번짐 칸만 잡는다.
+ * 두 색 사이에 놓이지 않은 고유 색(하이라이트·한 점)도 안 건드린다. 이웃을 읽은 뒤에 한꺼번에 바꿔 번지는 순서가 없다.
+ * zones: 호스트가 정리에서 뺄 원들([중심 x, 중심 y, 반지름(칸)]) — 눈은 홍채·눈 고리·눈동자가 한두 칸 두께라 번진 띠와 구별이 안 돼, 그린 그대로 둔다.
+ * (눈 홍채색을 고유 색으로 끌어다 맞추던 방식은 털 무늬·눈 고리까지 노랗게 번지게 해 뺐다)
  * 처리 순서: 알파 컷·톤 뒤, 홀로 남은 점 지우기·윤곽선 앞 — 반투명 점(mask 3)은 이웃으로도 대상으로도 안 센다. 문턱(ΔE76)은 1~2칸 폭의 번짐만 잡게:
  */
-const BLEND = { near: 10, span: 40, perp: 10, t0: 0.2, t1: 0.8, tie: 5, chromaGap: 15, chromaBias: 2.8 };
-let labL = new Float32Array(0), labA = new Float32Array(0), labB = new Float32Array(0), stable = new Uint8Array(0), fixAt = new Int32Array(0), fixRGB = new Uint8Array(0);
-const NB8 = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
+const BLEND = { near: 10, span: 40, perp: 10, t0: 0.2, t1: 0.8, tie: 5 };
+let labL = new Float32Array(0), labA = new Float32Array(0), labB = new Float32Array(0), stable = new Uint8Array(0), differs = new Uint8Array(0), fixAt = new Int32Array(0), fixRGB = new Uint8Array(0);
+const NBX = [-1, 0, 1, -1, 1, -1, 0, 1], NBY = [-1, -1, -1, 0, 0, 1, 1, 1], FWX = [1, -1, 0, 1], FWY = [0, 1, 1, 1];
 const nbBuf = new Int32Array(8), labTmp = [0, 0, 0];
-export function cleanBlend(d, mask, w, h, anchors) {
-  const n = w * h, { near, span, perp, t0, t1, tie, chromaGap, chromaBias } = BLEND;
-  if (labL.length < n) { labL = new Float32Array(n); labA = new Float32Array(n); labB = new Float32Array(n); stable = new Uint8Array(n); fixAt = new Int32Array(n); fixRGB = new Uint8Array(n * 3); }
-  const an = (anchors || []).map((c) => { const l = [0, 0, 0]; labOf(c[0], c[1], c[2], l); return { c, l }; });
-  for (let p = 0; p < n; p++) if (mask[p] === 1) { labOf(d[p * 4], d[p * 4 + 1], d[p * 4 + 2], labTmp); labL[p] = labTmp[0]; labA[p] = labTmp[1]; labB[p] = labTmp[2]; }
-  const dist = (p, q) => Math.hypot(labL[p] - labL[q], labA[p] - labA[q], labB[p] - labB[q]);
-  for (let y = 0, p = 0; y < h; y++) { // 안정된 색: 비슷한 색의 이웃이 하나라도 있다
+/** 점 (l,a,b) 가 선분 (li,ai,bi)–(lj,aj,bj) 위(t0..t1 사이)에서 perp 안에 있으면 그 수직 오차, 아니면 -1 (선분이 span 보다 짧아도 -1) */
+function segErr(l, a, b, li, ai, bi, lj, aj, bj, perp) {
+  const vx = lj - li, vy = aj - ai, vz = bj - bi, ll = vx * vx + vy * vy + vz * vz;
+  if (ll < BLEND.span * BLEND.span) return -1;
+  const t = ((l - li) * vx + (a - ai) * vy + (b - bi) * vz) / ll;
+  if (t < BLEND.t0 || t > BLEND.t1) return -1;
+  const ex = l - (li + t * vx), ey = a - (ai + t * vy), ez = b - (bi + t * vz), e = Math.sqrt(ex * ex + ey * ey + ez * ez);
+  return e < perp ? e : -1;
+}
+/** (x, y) 가 zones([중심 x, 중심 y, 반지름]들) 중 한 원 안인가 */
+const inZones = (zones, x, y) => { for (const z of zones) { const dx = x - z[0], dy = y - z[1], r = z[2] + 0.5; if (dx * dx + dy * dy <= r * r) return true; } return false; };
+export function cleanBlend(d, mask, w, h, zones) {
+  const n = w * h, { near, tie } = BLEND, near2 = near * near;
+  if (labL.length < n) { labL = new Float32Array(n); labA = new Float32Array(n); labB = new Float32Array(n); stable = new Uint8Array(n); differs = new Uint8Array(n); fixAt = new Int32Array(n); fixRGB = new Uint8Array(n * 3); }
+    let pr = -1, pg = -1, pb = -1; // 앞 칸과 같은 색이면 Lab 을 다시 안 구한다(면)
+  for (let p = 0; p < n; p++) {
+    if (mask[p] !== 1) continue;
+    const r = d[p * 4], g = d[p * 4 + 1], bl = d[p * 4 + 2];
+    if (r === pr && g === pg && bl === pb) { labL[p] = labTmp[0]; labA[p] = labTmp[1]; labB[p] = labTmp[2]; continue; }
+    labOf(r, g, bl, labTmp); labL[p] = labTmp[0]; labA[p] = labTmp[1]; labB[p] = labTmp[2]; pr = r; pg = g; pb = bl;
+  }
+  // 안정된 색: 비슷한 색의 이웃이 하나라도 있다. differs: 다른 색의 이웃도 있다(없으면 면·완만한 명암 안쪽 — 아래에서 바로 건너뛴다). 이웃 쌍은 앞쪽 네 방향만 한 번씩 보고 양쪽에 적는다
+  stable.fill(0, 0, n); differs.fill(0, 0, n);
+  for (let y = 0, p = 0; y < h; y++) {
     for (let x = 0; x < w; x++, p++) {
-      stable[p] = 0;
       if (mask[p] !== 1) continue;
-      for (const [dx, dy] of NB8) {
-        const xx = x + dx, yy = y + dy;
-        if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+      const l = labL[p], a = labA[p], b = labB[p];
+      for (let k = 0; k < 4; k++) {
+        const xx = x + FWX[k], yy = y + FWY[k];
+        if (xx < 0 || yy >= h || xx >= w) continue;
         const q = yy * w + xx;
-        if (mask[q] === 1 && dist(p, q) < near) { stable[p] = 1; break; }
+        if (mask[q] !== 1) continue;
+        const dl = labL[q] - l, da = labA[q] - a, db = labB[q] - b;
+        if (dl * dl + da * da + db * db < near2) stable[p] = stable[q] = 1; else differs[p] = differs[q] = 1;
       }
     }
   }
   let nf = 0;
   for (let y = 0, p = 0; y < h; y++) {
     for (let x = 0; x < w; x++, p++) {
-      if (mask[p] !== 1) continue;
+      if (!differs[p]) continue; // 모든 이웃이 비슷하거나 칠한 이웃이 없다 — A·B 후보가 없다
+      if (zones && inZones(zones, x + 0.5, y + 0.5)) continue; // 눈 안(zones)은 그린 그대로 — 홍채·눈 고리·눈동자 경계는 얇아도 진짜 색이다
+      const l = labL[p], a = labA[p], b = labB[p];
       let cnt = 0;
-      for (const [dx, dy] of NB8) {
-        const xx = x + dx, yy = y + dy;
+      for (let k = 0; k < 8; k++) {
+        const xx = x + NBX[k], yy = y + NBY[k];
         if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
         const q = yy * w + xx;
-        if (mask[q] === 1 && stable[q] === 1 && dist(p, q) >= near) nbBuf[cnt++] = q; // 안정된 색이고 이 칸과 다른 이웃만 A·B 후보
+        if (mask[q] !== 1 || !stable[q]) continue;
+        const dl = labL[q] - l, da = labA[q] - a, db = labB[q] - b;
+        if (dl * dl + da * da + db * db >= near2) nbBuf[cnt++] = q; // 안정된 색이고 이 칸과 다른 이웃만 A·B 후보
       }
       if (cnt < 1) continue;
-      // 후보 끝점: 안정된 이웃 칸들 + anchor 색들. 끝점 둘 사이의 사이값이면 둘 중 하나로
-      let bp = perp, bi = -1, bj = -1, ba = -1; // 이웃 칸 둘(bi, bj) 또는 이웃 칸 하나(bi)와 anchor(ba)
-      const test = (li, ai, bi_, lj, aj, bj_) => {
-        const vx = lj - li, vy = aj - ai, vz = bj_ - bi_, len = Math.hypot(vx, vy, vz);
-        if (len < span) return -1;
-        const t = ((labL[p] - li) * vx + (labA[p] - ai) * vy + (labB[p] - bi_) * vz) / (len * len);
-        if (t < t0 || t > t1) return -1;
-        const e = Math.hypot(labL[p] - (li + t * vx), labA[p] - (ai + t * vy), labB[p] - (bi_ + t * vz));
-        return e < bp ? e : -1;
-      };
+      // 후보 끝점: 안정된 이웃 칸 둘. 둘 사이의 사이값이면 둘 중 하나로
+      let bp = BLEND.perp, bi = -1, bj = -1; // 끝점 이웃 칸 둘(오차가 가장 작은 쌍)
       for (let i = 0; i < cnt; i++) {
         const qi = nbBuf[i];
-        for (let j = i + 1; j < cnt; j++) { const qj = nbBuf[j], e = test(labL[qi], labA[qi], labB[qi], labL[qj], labA[qj], labB[qj]); if (e >= 0) { bp = e; bi = qi; bj = qj; ba = -1; } }
-        for (let k = 0; k < an.length; k++) { const e = test(labL[qi], labA[qi], labB[qi], an[k].l[0], an[k].l[1], an[k].l[2]); if (e >= 0) { bp = e; bi = qi; bj = -1; ba = k; } }
+        for (let j = i + 1; j < cnt; j++) { const qj = nbBuf[j], e = segErr(l, a, b, labL[qi], labA[qi], labB[qi], labL[qj], labA[qj], labB[qj], bp); if (e >= 0) { bp = e; bi = qi; bj = qj; } }
       }
       if (bi < 0) continue; // 두 색 사이에 놓이지 않은 고유 색
-      const li2 = ba >= 0 ? an[ba].l : [labL[bj], labA[bj], labB[bj]], di = dist(p, bi), dj = Math.hypot(labL[p] - li2[0], labA[p] - li2[1], labB[p] - li2[2]);
-      const chI = Math.hypot(labA[bi], labB[bi]), chJ = Math.hypot(li2[1], li2[2]);
-      // 어느 쪽으로: 끝점이 anchor(눈 홍채색)이고 채도 차이가 뚜렷하면 anchor 가 chromaBias 배까지 멀어도 그쪽으로 — 얇은 눈 고리가 끊기지 않는다. 아니면 더 가까운 쪽(비슷하면 채도 높은 쪽)
-      const hiI = chI >= chJ, dHi = hiI ? di : dj, dLo = hiI ? dj : di;
-      const pickI = ba >= 0 && Math.abs(chI - chJ) > chromaGap && dHi <= chromaBias * dLo ? hiI : Math.abs(di - dj) <= tie ? hiI : di < dj; // 채도 편향은 anchor(눈 홍채색)가 끝점일 때만 — 일반 경계는 더 가까운 쪽이라 색 왜곡이 작다
-      const src = pickI ? [d[bi * 4], d[bi * 4 + 1], d[bi * 4 + 2]] : ba >= 0 ? an[ba].c : [d[bj * 4], d[bj * 4 + 1], d[bj * 4 + 2]];
-      fixAt[nf] = p; fixRGB[nf * 3] = src[0]; fixRGB[nf * 3 + 1] = src[1]; fixRGB[nf * 3 + 2] = src[2]; nf++;
+      // 어느 쪽으로: 더 가까운 쪽, 비슷하면 채도 높은 쪽(경계 한두 칸 번짐이라 색 왜곡이 작다)
+      const di = Math.hypot(l - labL[bi], a - labA[bi], b - labB[bi]), dj = Math.hypot(l - labL[bj], a - labA[bj], b - labB[bj]);
+      const pickI = Math.abs(di - dj) <= tie ? Math.hypot(labA[bi], labB[bi]) >= Math.hypot(labA[bj], labB[bj]) : di < dj;
+      const q = pickI ? bi : bj;
+      fixAt[nf] = p; fixRGB[nf * 3] = d[q * 4]; fixRGB[nf * 3 + 1] = d[q * 4 + 1]; fixRGB[nf * 3 + 2] = d[q * 4 + 2]; nf++;
     }
   }
   for (let k = 0; k < nf; k++) { const i = fixAt[k] * 4; d[i] = fixRGB[k * 3]; d[i + 1] = fixRGB[k * 3 + 1]; d[i + 2] = fixRGB[k * 3 + 2]; }
@@ -179,7 +191,7 @@ export function dotPass(d, w, h, o) {
     }
   }
   // 2) 섞인 중간색 정리(sharp): 경계 한두 칸의 탁한 색을 이웃한 두 색 중 하나로(윤곽선·반투명 점보다 먼저 — 윤곽선은 정리된 색에서 만든다)
-  if (o.sharp) cleanBlend(d, mask, w, h, o.anchors);
+  if (o.sharp) cleanBlend(d, mask, w, h, o.zones);
   // 3) 홀로 남은 점 지우기(가는 수염·반짝이가 알파 컷에서 한 칸만 살아남은 것) — 위·아래·왼·오른쪽에 칠한 칸이 하나도 없는 칸
   for (let y = 0, p = 0; y < h; y++) {
     for (let x = 0; x < w; x++, p++) {
@@ -269,7 +281,7 @@ export function createDot(canvas, onCost, o0 = {}) {
       const t1 = performance.now(), w = (low || canvas).width, h = (low || canvas).height;
       if (w && h && buf.width === w && buf.height === h) {
         const img = g.getImageData(0, 0, w, h);
-        dotPass(img.data, w, h, opt.anchorsFn ? { ...opt, anchors: opt.anchorsFn() } : opt);
+        dotPass(img.data, w, h, opt.zonesFn ? { ...opt, zones: opt.zonesFn() } : opt);
         if (low) { // 도트 그림을 low 에 놓고, 정수배로(보간 없이) 키워 화면 캔버스에 얹는다
           lowG.putImageData(img, 0, 0);
           show.setTransform(1, 0, 0, 1, 0, 0); show.imageSmoothingEnabled = false;

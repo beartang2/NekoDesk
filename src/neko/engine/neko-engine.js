@@ -154,7 +154,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /* ---------- 무대 ---------- */
   // floorY = 고양이가 선 바닥(창 윗변에 올라앉았으면 그 윗변), BASE_Y = 화면 바닥(마당 선물·화면 끝 벽 타기의 기준)
   let W = 0, H = 0, DPR = 1, S = 1, floorY = 0, BASE_Y = 0, time = 0;
-  let PIX = null, GU = 1, DPRV = 1, LK = 1; // DPRV: 화면 캔버스 한 CSS px 당 기기 픽셀(도트일 땐 화면 캔버스가 도트가 아니라 기기 해상도 — 빛 층이 매끈하다) · LK = DPRV / DPR(빛 층 배율). // 도트 렌더(setPixel): 꺼져 있으면 null·0. GU = 화면 캔버스 한 칸 per css px(슈퍼샘플이어도 칸 기준 — 영역 자리·자르기가 쓴다)
+  let PIX = null, GU = 1, DPRV = 1, LK = 1, eyeZ = []; /* eyeZ: 이번 도트 프레임에 그린 눈 원(버퍼 칸 좌표 [중심 x, 중심 y, 반지름]) — 선명이 눈 색 고리를 지킬 자리 */ // DPRV: 화면 캔버스 한 CSS px 당 기기 픽셀(도트일 땐 화면 캔버스가 도트가 아니라 기기 해상도 — 빛 층이 매끈하다) · LK = DPRV / DPR(빛 층 배율). // 도트 렌더(setPixel): 꺼져 있으면 null·0. GU = 화면 캔버스 한 칸 per css px(슈퍼샘플이어도 칸 기준 — 영역 자리·자르기가 쓴다)
   const theme = {};
   const THEMES = {
     light: { "stage-hi": "#ffffff", "stage-lo": "#ece8e2", floor: "#dfd9d0", accent: "#6a4fd3", fg: "#25222b", rig: "#2f86b8", shadow: "rgba(20, 14, 24, 0.18)" },
@@ -8607,6 +8607,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const sx = Math.max(0.15, Math.abs(c.turn.x)) * (Math.sign(c.turn.x) || 1);
     ctx.save(); ctx.translate(e[0], e[1]); ctx.rotate(c.headRot); ctx.scale(sx, 1);
     ctx.lineCap = "round"; ctx.strokeStyle = iris;
+    const m0 = dc0 && ctx.getTransform && ctx.getTransform();
+    if (m0) eyeZ.push([m0.e, m0.f, R * Math.max(Math.hypot(m0.a, m0.b), Math.hypot(m0.c, m0.d))]); // 선명이 건드리지 않을 눈 원(버퍼 칸 좌표)
     if (xp === "dizzy") { // 어질어질 뱅글뱅글
       ctx.lineWidth = 2 * S; ctx.beginPath();
       for (let a = 0; a <= TAU * 2.4; a += 0.25) { const r = R * 0.85 * (a / (TAU * 2.4)), q = a + time * 7; a ? ctx.lineTo(Math.cos(q) * r, Math.sin(q) * r) : ctx.moveTo(0, 0); }
@@ -8799,7 +8801,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /** 도트 렌더가 켜져 있으면 낮은 해상도 버퍼에 그린 뒤 도트로 바꿔 내보낸다(pixel-render.js). 꺼져 있으면 그대로 */
   function draw() {
     if (!PIX || AWAY) { drawScene(); return; }
-    PIX.dev.begin(); ctx = PIX.dev.ctx; // begin: 화면 캔버스(빛 층)도 지운다
+    PIX.dev.begin(); ctx = PIX.dev.ctx; eyeZ.length = 0; // begin: 화면 캔버스(빛 층)도 지운다
     setGlowSink(glowToLight);
     try { drawScene(); } finally { ctx = ctx0; setGlowSink(null); }
     PIX.dev.end();
@@ -10200,7 +10202,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const dev = PIX ? PIX.dev : createDot(canvas, (cost) => emit("pixelCost", cost), { blit: true });
       const opts = dotOpts(o);
       PIX = { level: clamp(Math.round(Number(o.dot)) || 0, 0, 2), dot: 1, dev, opts, wall: PIX ? PIX.wall : null, wallKey: null, offImg: PIX ? PIX.offImg : onShapeImage(() => { if (PIX) PIX.wallKey = null; }) }; // 낙서 그림을 다 읽으면 벽 층도 다시
-      dev.set({ ...opts, anchorsFn: () => { if (!(cat.eye && /^#[0-9a-f]{6}$/i.test(cat.eye.c || ""))) return []; const c = hex2rgb(cat.eye.c); return [c, c.map((v) => Math.round(v * 0.78))]; } }); PIX.wall?.set(opts); // 선명: 눈 홍채 색과 그 테두리(명도 0.78배) 색을 고유 색(anchor)으로 — 한 칸 두께의 눈 고리가 모두 번져도 검정에 먹히지 않게
+      dev.set({ ...opts, zonesFn: () => eyeZ }); PIX.wall?.set(opts); // 선명: 눈 원 안(eyeZ)은 정리에서 빼 — 홍채·눈 고리·눈동자 경계는 얇아도 진짜 색
       if (wallCv) wallCv.style.imageRendering = "pixelated"; // 화면 캔버스는 기기 해상도(도트 그림을 정수배로 키워 얹는다 — CSS 로 키우지 않는다)
       resize();
     },

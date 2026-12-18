@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createNeko, type NekoController } from "./neko-engine";
+
+// createDot 에 걸린 옵션(zonesFn 등)을 엿본다 — 엔진은 그대로 그대로 돌고 set 만 지나가며 본다
+const dotSets: Record<string, unknown>[] = [];
+vi.mock("./pixel-render.js", async (orig) => {
+  const m = await orig<typeof import("./pixel-render.js")>();
+  return { ...m, createDot: (...a: Parameters<typeof m.createDot>) => { const d = m.createDot(...a); const set = d.set; d.set = (o) => { dotSets.push(o as never); set(o); }; return d; } };
+});
 import { validateShape } from "./gift-shape";
 
 /**
@@ -112,6 +119,22 @@ describe("빛 층(도트)", () => {
     Object.defineProperty(ctx, "shadowBlur", { set: (v: number) => { b = v; if (v) blurs.push(v); }, get: () => b, configurable: true });
     n.draw();
     expect(blurs.length).toBeGreaterThan(0);
+  });
+});
+
+describe("선명이 눈을 건드리지 않게(눈 원)", () => {
+  test("도트일 때 엔진은 두 눈의 원(중심·반지름)을 프레임마다 모아 두고 선명에 넘긴다 — 꺼져 있으면 모으지 않는다", () => {
+    const { n } = make();
+    dotSets.length = 0;
+    n.setPixel({ dot: 1, sharp: true }); n.draw();
+    const dev = dotSets.find((o) => typeof o.zonesFn === "function")!;
+    expect(dev).toBeTruthy();
+    const zones = (dev.zonesFn as () => number[][])();
+    expect(zones).toHaveLength(2); // 눈마다 하나
+    for (const [x, y, r] of zones) { expect(Number.isFinite(x) && Number.isFinite(y)).toBe(true); expect(r).toBeGreaterThanOrEqual(2.5); } // 눈은 최소 5칸(반지름 2.5칸)
+    n.draw(); expect((dev.zonesFn as () => number[][])()).toHaveLength(2); // 프레임마다 새로 — 쌓이지 않는다
+    n.setPixel(null); dotSets.length = 0; n.draw();
+    expect(dotSets).toHaveLength(0);
   });
 });
 

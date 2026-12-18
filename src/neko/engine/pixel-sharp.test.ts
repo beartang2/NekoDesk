@@ -71,19 +71,25 @@ describe("섞인 중간색 정리(선명)", () => {
     expect(px(d, w, 4, 2)).toEqual([128, 110, 42, 255]);
   });
 
-  test("anchor: 한 칸 두께의 눈 고리가 순수한 노랑 칸 없이 모두 번졌어도 anchor(홍채 노랑)로 맞춘다 — 눈 고리가 검정에 먹히지 않는다", () => {
+  test("zones: 눈 원 안의 칸은 한 칸 두께의 번진 고리여도 그린 그대로 — 밖은 정리한다", () => {
     const Y: Px = [235, 200, 60, 255], mix: Px = [128, 110, 42, 255];
-    // 검정 바탕 가운데 한 칸 두께의 번진 고리(가로선) — 이웃에 순수한 노랑이 없다
-    const w = 9, h = 5, mk = () => img(w, h, (x, y) => (y === 2 && x >= 1 && x <= 7 ? mix : K)), mask = new Uint8Array(w * h).fill(1);
-    const a = mk(); cleanBlend(a, mask, w, h);
-    expect(px(a, w, 4, 2)).toEqual([128, 110, 42, 255]); // anchor 없이는 그대로
-    const b = mk(); cleanBlend(b, mask, w, h, [[235, 200, 60]]);
-    expect(px(b, w, 4, 2).slice(0, 3)).toEqual([235, 200, 60]); // anchor 로
-    expect(px(b, w, 4, 1)).toEqual([22, 20, 24, 255]); // 바탕은 그대로
-    // 검정과 노랑 선분 위가 아닌 회색 털은 anchor 가 있어도 안 건드린다
-    const g = img(w, h, () => [90, 90, 94, 255]), gm = new Uint8Array(w * h).fill(1);
-    const gb = [...g]; cleanBlend(g, gm, w, h, [[235, 200, 60]]);
-    expect([...g]).toEqual(gb);
+    // 검정 바탕 가운데 노랑 면 · 그 둘레 한 칸 두께의 번진 고리(이웃에 검정과 노랑이 다 있다)
+    const w = 9, h = 7, f = (x: number, y: number): Px => (x === 4 && y === 3 ? mix : x <= 3 ? K : Y), mask = new Uint8Array(w * h).fill(1);
+    const a = img(w, h, f); cleanBlend(a, mask, w, h);
+    expect(px(a, w, 4, 3)).not.toEqual(mix); // 눈 밖이면 정리된다
+    const b = img(w, h, f); cleanBlend(b, mask, w, h, [[4.5, 3.5, 1.5]]); // 이 칸을 덮는 눈 원
+    expect(px(b, w, 4, 3)).toEqual(mix); // 눈 안이면 그대로
+    const c = img(w, h, f); cleanBlend(c, mask, w, h, [[0.5, 0.5, 1]]); // 다른 데 있는 눈 원은 상관없다
+    expect(px(c, w, 4, 3)).toEqual(px(a, w, 4, 3));
+  });
+
+  test("큰 불투명 면(가구·벽 선물 크기 500×300칸)도 한 프레임 안에 끝난다 — 부드러운 명암·줄무늬 모두(옛 구현은 이 크기에서 수백 ms)", () => {
+    const w = 500, h = 300, mask = new Uint8Array(w * h).fill(1);
+    for (const f of [(x: number, y: number): Px => [180 + (x * 40) / w, 150 + (y * 40) / h, 120, 255], (x: number): Px => [(x >> 2) & 1 ? 200 : 170, 150, 120, 255]]) {
+      const d = img(w, h, f), t = performance.now();
+      cleanBlend(d, mask, w, h);
+      expect(performance.now() - t).toBeLessThan(1500); // 보통 10~30ms — 느린 기계·부하에서도 넉넉히
+    }
   });
 
   test("dotPass 에서는 선명일 때만, 윤곽선보다 먼저 — 윤곽색은 정리된 색에서 만든다", () => {
