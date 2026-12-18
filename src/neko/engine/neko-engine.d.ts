@@ -369,6 +369,8 @@ export interface NekoController {
   devFly(ride: string, why: "down" | "up" | "back", land?: string | null): boolean;
   /** 개발자 칸: 지금 이 탈것·이 상황으로 못 나는 까닭(되면 null). 마당 대리는 답하지 않는다(undefined) */
   devFlyBlock(ride: string, why: "down" | "up" | "back"): string | null;
+  /** 개발자 칸(개발 빌드만): 잡았다 놓기 흉내 — light 가볍게 · high 높이(겁) · often 자주(화). 내려앉으면 머쓱한 그루밍. 잡거나 나는 중이면 false */
+  devDrop(kind: "light" | "high" | "often"): boolean;
   /**
    * 사진첩: 지금 그림에서 고양이 둘레를 찍어 "moment" 로 알린다(tag 를 그대로 돌려준다). 산책 중·멈춤이면 false.
    * backdrop(마당만): 사진 뒤에 깔 화면 색 격자(8×5 이하 칸의 평균 색 — 호스트가 찍는 순간 한 번 읽어 넘긴다). 없거나 못 쓰면 포인트 색을 옅게 깐다

@@ -138,7 +138,7 @@ describe("스케줄러 시간표(설계 §8.1)", () => {
     expect(w.ctrl.mood).toBe("idle");
   });
 
-  it("9) 타이핑 중 잡혔다 놓이면 털기 뒤 타이핑을 다시 '뿅'", () => {
+  it("9) 타이핑 중 잡혔다 놓이면 그루밍 뒤 타이핑을 다시 '뿅'", () => {
     const w = world();
     w.sig(0, { type: "run_start" });
     w.sig(0, { type: "answering" });

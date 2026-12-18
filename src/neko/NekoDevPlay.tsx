@@ -115,6 +115,19 @@ export function NekoDevPlay({ onClose }: { onClose?: () => void }) {
         </Group>
       )}
 
+      {!IS_PHONE && (
+        <Group title="놓인 뒤">
+          <div style={row}>
+            <span>잡았다 놓기</span>
+            {([["light", "가볍게"], ["high", "높이"], ["often", "자주"]] as const).map(([k, label]) => (
+              <button key={k} type="button" className="settings-btn" disabled={!ctrl} title="놓이면 머쓱한 그루밍(높이는 겁, 자주는 화)" onClick={() => { ctrl?.devDrop(k); onClose?.(); }}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </Group>
+      )}
+
       <Group title="흉내">
         <div style={row}>
           <span>날씨</span>

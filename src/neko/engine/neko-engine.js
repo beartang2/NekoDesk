@@ -262,7 +262,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   const EDGE = 100;          // 걸어갈 수 있는 무대 가장자리 여백 (머리·수염까지 안에 들어오게)
   const LABEL = {
     idle: "쉬는 중", walk: "걷는 중", crouch: "점프 준비", air: "점프!", land: "착지",
-    grabbed: "목덜미 잡힘", fall: "떨어지는 중", shake: "몸 털기", loaf: "식빵 굽는 중",
+    grabbed: "목덜미 잡힘", fall: "떨어지는 중", shake: "그루밍", loaf: "식빵 굽는 중",
     sit: "앉아 있는 중", lie: "자는 중", act: "활동 중",
   };
   const GROUND = new Set(["idle", "walk", "crouch", "land", "shake", "loaf", "sit", "lie", "act"]);
@@ -342,7 +342,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     legLen: "normal", ll: { ...LEG_LENS.normal }, // 다리 길이도 마찬가지
     act: null, side: null, actP: null, pounce: null,
     perch: null, hopDir: 0, pendingAct: null, ride: null, trot: false, seeking: false, // 캣타워: 올라앉은 창 윗변 · 내려가려고 가는 쪽 · 내려가서 시작할 활동 · 창을 타고 가는 중이면 마지막으로 옮겨진 때 · 주인을 찾아 종종걸음으로 들어오는 중
-    tailEp: null, tailForce: null, annoy: 0, puffHold: 0, dropH: 0, // 꼬리 언어: 사건 신호 · 미리보기 · 짜증 · 꼬리펑 유지 · 떨어진 높이
+    tailEp: null, tailForce: null, annoy: 0, puffHold: 0, dropH: 0, tidy: null, // 놓인 뒤 그루밍 계획(startTidy) · 꼬리 언어: 사건 신호 · 미리보기 · 짜증 · 꼬리펑 유지 · 떨어진 높이
   };
   const NECK_PROBE = jigProbe(NECK[0], NECK[1]);
   const CORE = [-2, 8], CORE_PROBE = jigProbe(CORE[0], CORE[1]); // 몸통 심 아래쪽 끝(배 가운데)
@@ -520,6 +520,43 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     landFxStart(imp, vx); // 날다 내려앉았다: 착지 다섯 가지 중 하나
     if (!c.perch && c.pendingAct) { const k = c.pendingAct; c.pendingAct = null; startAct(k); } // 창에서 내려와 하려던 것
     else if (c.perch && c.pendingAct && !c.hopDir) hopDown(c.x < (c.perch.x0 + c.perch.x1) / 2 ? -1 : 1); // 아래 발판(캣타워 1층)에 내렸다: 바닥까지 마저
+  }
+  /* ---------- 놓인 뒤 머쓱한 그루밍(사용자 결정 2026-12-18: 털기를 빼고 고양이스러운 그루밍) ----------
+     잡혔다 놓여 내려앉으면(land → shake 모드, 키 이름은 그대로) 몸을 털지 않는다: 멈칫(발을 붙이고 몸을 낮추고 귀를 눕히고 눈이 커진다) →
+     딴청(눈을 딴 데로) → 어깨·가슴을 두세 번 빠르게 핥는다(머쓱하면 딴청으로 핥는 습성) → 꼬리 신호(예전과 같다).
+     상황은 이미 있는 값으로: 높이서 떨어졌으면(dropH > 150) 멈칫이 길고 몸을 낮춘 채 한 번만 핥고 꼬리를 내린다, 자주 잡혔으면(annoy ≥ 1)
+     핥지 않고 귀를 젖힌 채 외면하며 꼬리를 세워 부풀린다, 가볍게(dropH 25 아래) 놓았으면 한 번, 조금 높으면 두 번 핥는다.
+     고개는 머리 훅(head)·고개 기울임(tt)으로만 움직인다 — 쓴 헤드폰·모자·목에 건 것은 머리를 그대로 따라간다 */
+  const TIDY = {
+    fear:  { freeze: 0.5, glance: 0.22, lick: 0.26, low: 4.6, ear: 0.55, pupil: 1.35 },
+    angry: { freeze: 0.25, glance: 0.55, lick: 0, low: 1.4, ear: 0.7, pupil: 1.15 },
+    calm:  { freeze: 0.2, glance: 0.34, lick: 0.27, low: 2.4, ear: 0.5, pupil: 1.3 },
+  };
+  function startTidy() {
+    const c = cat, kind = c.dropH > 150 ? "fear" : c.annoy >= 1 ? "angry" : "calm";
+    const T = { ...TIDY[kind], kind, licks: kind === "angry" ? 0 : kind === "fear" ? 1 : c.dropH < 25 ? 1 : c.dropH < 60 ? 2 : 3, ps: 1 };
+    T.total = T.freeze + T.glance + T.licks * T.lick + (kind === "angry" ? 0.25 : 0.2);
+    c.tidy = T; c.vx = 0; c.speed = 0;
+    if (kind !== "calm") startTailEp(kind === "fear" ? "down" : "angry", T.total + 2.6); // 겁·화는 멈칫부터 꼬리로 말하고 끝난 뒤에도 이어 간다
+    setMode("shake");
+  }
+  /** 그루밍 동안의 자세(pose 와 같은 모양 — mainP) */
+  function tidyPose() {
+    const c = cat, T = c.tidy, u = c.modeT, f = T.freeze, g = f + T.glance, e = g + T.licks * T.lick, calm = T.kind !== "angry", mv = reduced.matches ? 0.35 : 1;
+    const lowK = smooth(u / 0.18) * (1 - smooth((u - (T.total - 0.22)) / 0.22)); // 멈칫: 몸이 낮아졌다 끝에서 펴진다
+    const rp = Math.min(0.2, T.licks * T.lick / 2.6), bow = T.licks ? smooth((u - g) / rp) * (1 - smooth((u - e + rp) / rp)) : 0; // 어깨·가슴 쪽으로 숙인 정도(한 번만 핥으면 숙였다 바로 든다)
+    const nod = T.licks && u >= g && u <= e ? 0.5 - 0.5 * Math.cos(TAU * ((u - g) / T.lick)) : 0; // 핥을 때마다 한 번 더 숙인다
+    const away = smooth((u - f) / 0.12) * (1 - smooth((u - (calm ? g + 0.04 : T.total - 0.22)) / (calm ? 0.12 : 0.22))); // 딴청: 눈을 딴 데로
+    T.ps = lerp(T.pupil, 1, smooth((u - g) / 0.4)); // 놀란 눈이 서서히 돌아온다
+    const earK = u < f ? smooth(u / 0.12) : calm ? 1 - 0.65 * smooth((u - f) / 0.25) : 1;
+    const eyes = calm ? [c.x + c.face * 110 * S, c.y - 95 * S] : [c.x - c.face * 200 * S, c.y - 20 * S]; // 시치미: 위쪽 허공 / 화나면 홱 외면
+    return {
+      expr: "idle", ear: 0.05 + (T.ear - 0.05) * earK, lid: Math.min(1, 0.9 * bow + (calm ? 0.12 : 0.22) * away * (1 - bow)),
+      dy: T.low * lowK + 1.4 * nod * bow * mv, tilt: 0.06 * lowK + 0.05 * bow, sq: 1 - 0.03 * lowK,
+      tt: 0.12 + 0.5 * bow + 0.1 * nod * bow * mv - 0.14 * away,
+      head: (anc) => [anc[0] - c.face * 6 * S * bow, anc[1] + (11 + 3.5 * nod * mv) * S * bow - 2 * S * away],
+      look: away > 0.05 ? eyes : null,
+    };
   }
   function grab() {
     const c = cat;
@@ -789,7 +826,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       }
     }
     if (putId && c.x > EDGE * S && c.x < W - EDGE * S && (c.mode === "idle" || c.mode === "sit" || c.mode === "loaf")) putDown(); // 들어와 멈췄다
-    const mainP = c.mode === "act" && c.act ? actPose() : c.landFx && c.mode === "land" ? landFxPose() : null;
+    const mainP = c.mode === "act" && c.act ? actPose() : c.landFx && c.mode === "land" ? landFxPose() : c.mode === "shake" && c.tidy ? tidyPose() : null;
     c.actP = c.side ? sidePose(mainP) : mainP;
     const P = c.actP, AD = (P && P.add) || NO_ADD;
     if ((WORLD || TOPS.length) && (c.mode === "air" || c.mode === "fall")) settleSurface(); // 화면 모드는 창 윗변, 방·거실은 가구 위
@@ -861,18 +898,21 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         if (c.landFx) { landFxStep(dt); break; } // 착지 동작(데굴데굴·짠·엉덩방아·히어로)이 끝날 때까지
         c.vx *= Math.exp(-dt * 10); c.x += c.vx * dt; walls();
         if (c.modeT > (c.hardLand ? 0.5 : 0.3)) {
-          if (c.afterGrab) { c.afterGrab = false; setMode("shake"); }
+          if (c.afterGrab) { c.afterGrab = false; startTidy(); }
           else if (c.jumpFromWalk && c.target != null && Math.abs(c.target - c.x) > 12 * S) { c.speed = WALK * S * 0.6; setMode("walk"); }
           else setMode("idle");
         }
         break;
-      case "shake":
-        if (c.modeT > 0.65) { // 털고 나서 꼬리로 기분을 말한다: 높이서 떨어졌으면 겁(내리기), 자꾸 잡혔으면 화(세워 부풀리기), 아니면 짜증(탁탁)
-          startTailEp(c.dropH > 150 ? "down" : c.annoy >= 1 ? "angry" : "thump", c.dropH > 150 ? 2.6 : 3);
-          setMode("idle");
+      case "shake": { // 머쓱한 그루밍(startTidy)
+        const T = c.tidy; c.vx = 0;
+        if (!T || c.modeT > T.total) { // 끝나고 꼬리로 기분을 말한다: 겁(내리기)·화(세워 부풀리기)는 멈칫부터 이어 왔고, 그냥 머쓱하면 짜증(탁탁)
+          if (!T || T.kind === "calm") startTailEp("thump", 3);
+          c.tidy = null; setMode("idle");
           if (WORLD && returning && (c.x < walkLo() || c.x > walkHi())) walkTo(c.x); // 맞닿은 끝에 걸쳐 놓였다: 안으로 걸어 들어온다
+          if (deferAct !== undefined) { const k = deferAct; deferAct = undefined; if (k) startAct(k); } // 그루밍 동안 감독이 보낸 활동은 끝난 뒤에
         }
         break;
+      }
       case "grabbed": {
         // 약한 스프링: 손을 한 박자 늦게 따라오고 더 크게 데롱거린다
         const vx0 = c.scruff.vx, [tx, ty] = holdTarget(mouse.x, mouse.y);
@@ -923,7 +963,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const up = -c.face * (c.ang.x + c.swing.x), upMax = 1.45;
       if (up > upMax) { c.swing.x = -c.face * upMax - c.ang.x; if (-c.face * c.swing.v > 0) c.swing.v *= -0.25; }
     } else c.swing.step(0, 90, 13, dt);
-    c.shakeRot = m === "shake" ? 0.13 * Math.sin(c.modeT * TAU * 8.5) * Math.max(0, 1 - c.modeT / 0.65) : rollRot();
+    c.shakeRot = rollRot();
     c.rot = c.ang.x + c.swing.x + c.shakeRot;
 
     // 3) 몸 위치 확정
@@ -1123,7 +1163,6 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     tt += 0.2 * lean; // 정수리를 손 쪽으로(화면 기준 회전)
     if (m === "grabbed") tt = -0.2 * c.face + 0.05 * Math.sin(time * 1.4);
     else if (m === "crouch") tt = 0.06 * c.face;
-    else if (m === "shake") tt = 0.16 * Math.sin(c.modeT * TAU * 8.5 + 0.7) * Math.max(0, 1 - c.modeT / 0.65);
     c.headTilt.step(tt, 120, 12, dt);
     c.headRot = c.rot * 0.38 * (1 - sv) + c.headTilt.x + rollRot() * 0.62; // 몸이 기울어도 머리는 덜 기운다(앉으면 머리는 수평). 데굴데굴 구를 땐 몸과 같이 돈다
 
@@ -1138,7 +1177,6 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     c.ears.forEach((e, i) => {
       const side = i === 0 ? -1 : 1;
       e.v += -c.headAy * 0.00009 / S; // 관성으로 귀가 출렁
-      if (m === "shake") e.v += Math.cos(c.modeT * TAU * 8.5) * 0.35;
       // 마우스 쪽으로 두 귀가 같이 돈다 (그리기에서 좌우가 뒤집히므로 side 를 곱해 되돌린다)
       if (ball) e.set(earT); else e.step(earT + side * lx * 0.3 * c.face, 170, 9, dt);
     });
@@ -1155,7 +1193,6 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (m === "grabbed" && c.modeT > 0.45) lidT = 0.52; // 체념한 반쯤 감은 눈
     else if (m === "crouch") lidT = 0.12;
     else if (m === "land" && c.modeT < 0.16) lidT = 0.45;
-    else if (m === "shake") lidT = 1;
     else if (ex === "sleepy") lidT = 1;
     else if (m === "loaf" && ex === "idle") lidT = 0.38; // 식빵 굽는 느긋한 눈
     lidT = Math.max(lidT, feel.lid); // 기분: 편안·외로움·삐짐은 눈을 조금 내리깐다
@@ -1180,6 +1217,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     let ps = 1;
     if (ex === "surprised") ps = 0.55; else if (m === "air") ps = 0.8;
     else if (ex === "curious") ps = 1.12; else if (ex === "dangle") ps = 0.95;
+    if (m === "shake" && c.tidy) ps = c.tidy.ps; // 놓인 뒤 멈칫: 놀라 눈동자가 커졌다 돌아온다
     c.pupilSize.step(ps * feel.pupil, 200, 20, dt);
 
     let tx = 0, ty = 0;
@@ -6922,7 +6960,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
 
   /* ----- 벽 타기 ----- */
   // 가까운 벽까지 걸어가 → 뛰어올라 벽에 붙고 → 앞발을 번갈아 짚으며 자리 높이에 맞춰 기어오른다 → 꼭대기에서 허우적이다
-  // 주르륵 미끄러져 떨어지고 몸을 털며 머쓱(높이 오를수록 미끄러짐·머쓱함이 조금 길다). 높이 올랐을 땐 가끔 성공해서
+  // 주르륵 미끄러져 떨어지고 머쓱하게 그루밍(높이 오를수록 미끄러짐·머쓱함이 조금 길다). 높이 올랐을 땐 가끔 성공해서
   // 두리번거리다 뛰어내린다. 오를 높이는 자리 천장의 70~85%(귀 끝 기준), 화면 모드에선 고양이 키의 4~5배까지
   const CLIMB_LO = 116, CLIMB_HI = 480, CLIMB_EAR = 99, CLIMB_SPEED = 60, CLIMB_STRIDE = 22; // S 단위: 몸 가운데 높이 · 매달렸을 때 귀 끝이 가운데보다 높은 만큼 · 오르는 속도 · 한 번 짚어 오르는 만큼
   const climbWallX = (side) => (side > 0 ? W - 3 * S : 3 * S);
@@ -8229,6 +8267,22 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     return aim;
   }
   /** 개발자 칸: 지금 이 탈것·이 상황으로 못 나는 까닭(되면 null) — 버튼을 흐리고 툴팁에 */
+  /**
+   * 개발자 칸(개발 빌드만): 잡았다 놓기를 흉내 낸다 — 가볍게(바닥 가까이) · 높이(겁낼 만큼) · 자주(짜증이 쌓인 채) 떨어져 내려앉으면 그루밍
+   * (놓인 뒤 몸을 털던 자리). 잡거나 나는 중이면 안 하고 false
+   */
+  function devDrop(kind) {
+    const c = cat;
+    if (c.mode === "grabbed" || c.fly || c.perch || fileAt) return false;
+    const h = kind === "high" ? 240 : kind === "often" ? 50 : 14;
+    if (c.act) endAct();
+    c.hopDir = 0; c.pounce = null; c.vx = 0; c.vy = 0; c.speed = 0;
+    c.afterGrab = true; c.dropH = h; c.annoy = kind === "often" ? 2.2 : 0;
+    c.y = floorY - standH() * S - h * S;
+    c.flyArm = { why: "down", t: 0 };
+    setMode("fall");
+    return true;
+  }
   const devFlyBlock = (ride, why) => devFlyAim(ride, why).block ?? null;
   /** 개발자 칸: 이 탈것·이 상황으로 지금 난다. land = 내려앉을 때 쓸 착지(devLand — 착지를 고를 때 한 번). 못 하면 false */
   function devFly(ride, why, land = null) {
@@ -10150,7 +10204,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     },
     act(key) {
       const next = !key || key === "none" ? null : key, A = cat.act;
-      if (fileAt) { deferAct = next; return; } // 파일을 끄는 동안 감독이 보낸 활동은 끝난 뒤에
+      if (fileAt || (cat.tidy && (cat.mode === "shake" || (cat.mode === "land" && cat.afterGrab)))) { deferAct = next; return; } // 파일을 끄는 동안·놓인 뒤 그루밍 동안 감독이 보낸 활동은 끝난 뒤에
       if (cat.pendingAct && cat.pendingAct !== next) cat.pendingAct = null; // 창에서 내려가 하려던 것 대신 다른 걸
       if (A && A.key === next) return;
       if (A && (A.key === "climb" ? climbHold(A, next) : A.key === "tower" ? towerHold(A, next) : A.key === "vacuum" ? vacuumHold(A, next) : false)) return; // 벽·공중: 내려와 착지한 뒤 넘긴다. 청소기: 다 타고 내린 뒤
@@ -10248,6 +10302,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     towerWhy,
     devFly,
     devFlyBlock,
+    devDrop,
     snap, snapRect,
     /** 타이핑 쉼(다른 앱에서 타이핑을 잠깐 멈춤). 타이핑일 때만 듣고, 활동이 바뀌면 저절로 꺼진다 */
     setRoomWindow,

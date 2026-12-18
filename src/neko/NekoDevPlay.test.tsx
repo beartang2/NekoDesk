@@ -8,7 +8,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
  */
 const h = vi.hoisted(() => ({
   handlers: {} as Record<string, (r: unknown) => void>,
-  ctrl: { on: vi.fn((ev: string, fn: (r: unknown) => void) => { h.handlers[ev] = fn; return () => {}; }), devFly: vi.fn(), devFlyBlock: vi.fn((_r: string, _w: string): string | null => null), setMusicOut: vi.fn(), snap: vi.fn(), towerOk: false, decorCount: 0, furniture: [] as { kind: string }[] },
+  ctrl: { on: vi.fn((ev: string, fn: (r: unknown) => void) => { h.handlers[ev] = fn; return () => {}; }), devFly: vi.fn(), devDrop: vi.fn(), devFlyBlock: vi.fn((_r: string, _w: string): string | null => null), setMusicOut: vi.fn(), snap: vi.fn(), towerOk: false, decorCount: 0, furniture: [] as { kind: string }[] },
   lands: true,
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null) }));
@@ -40,6 +40,7 @@ const btn = (row: string, name: string) => {
 
 beforeEach(() => {
   h.ctrl.devFly.mockClear();
+  h.ctrl.devDrop.mockClear();
   h.ctrl.devFlyBlock.mockImplementation(() => null);
   h.ctrl.setMusicOut.mockClear();
   h.ctrl.towerOk = false;
@@ -139,6 +140,17 @@ describe("애니메이션 바로 보기", () => {
     render(<NekoDevPlay />);
     open();
     expect(btn("rocket", "돌아오기").disabled).toBe(false);
+  });
+
+  it("놓인 뒤: 잡았다 놓기(가볍게·높이·자주) 버튼이 devDrop 을 부르고 설정 창을 닫는다(네코가 보이게)", () => {
+    const close = vi.fn();
+    render(<NekoDevPlay onClose={close} />);
+    open();
+    for (const [name, kind] of [["가볍게", "light"], ["높이", "high"], ["자주", "often"]] as const) {
+      fireEvent.click(btn("잡았다 놓기", name));
+      expect(h.ctrl.devDrop).toHaveBeenLastCalledWith(kind);
+    }
+    expect(close).toHaveBeenCalledTimes(3);
   });
 
   it("착지 목록이 아직 없으면 그 줄은 안 그린다", () => {
