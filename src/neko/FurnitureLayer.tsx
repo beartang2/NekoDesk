@@ -19,7 +19,7 @@ const HOLD_MS = 500, HOLD_SLOP = 8;
  * 창밖 빛이 바뀔 때(1분)만 다시 그린다 — 가만히 있을 땐 프레임 비용이 없다. 활동 중 엔진이 직접 그리는 가구(도는 캣휠 등)는 뺀다.
  * 움직이는 도형(shape 의 mv)이 있는 자유 가구가 놓여 있을 때만 그 가구 칸만 1초 20장쯤 다시 그린다(나머지는 정지 그림 그대로 — 폰 배터리).
  * 움직임 줄이기면 멈춘 그림.
- * 도트 렌더(개발자 스위치, engine/pixel-layer): 가구를 낮은 해상도 버퍼에 그려 도트로 바꿔 내보낸다 — 그림이 바뀔 때만(위와 같은 주기). 선명이면
+ * 도트 렌더(개발자 스위치, engine/pixel-layer): 가구를 낮은 해상도 버퍼에 그려 도트로 바꿔 내보낸다 — 그림이 바뀔 때만(위와 같은 주기).
  * 조명의 빛 웅덩이는 도트로 안 바꾸고 따로 부드러운 캔버스에 깐다(빛은 번져야 하니까 — 몸만 도트).
  * 켜진 조명은 둘레에 따뜻한 빛 웅덩이(밤일수록 진하게, §8).
  * 상자·캣휠도 두 겹 다 그린다(고양이 뒤) — 고양이가 들어가 있을 때만 엔진이 앞 겹을 고양이 위에 한 번 더 그린다.
@@ -33,7 +33,7 @@ export function FurnitureLayer({ place, still = false, onMenu }: {
 }) {
   const ref = useRef<HTMLCanvasElement>(null), lightRef = useRef<HTMLCanvasElement>(null);
   const slot = useRef<LayerSlot>({});
-  const pixel = usePixel(), smooth = !!pixel?.p.sharp; // 선명: 빛 웅덩이는 부드러운 캔버스에 따로
+  const pixel = usePixel(), smooth = !!pixel; // 도트 렌더면 빛 웅덩이는 부드러운 캔버스에 따로(엔진의 빛 층과 같다 — 빛은 도트·반투명 단으로 안 끊는다)
   const [size, setSize] = useState({ w: 0, h: 0 });
   const items = useNekoFurniture((s) => s.items);
   const held = useFurnitureHeld(), sky = useSkyLight(), accent = useAccent();
@@ -82,7 +82,7 @@ export function FurnitureLayer({ place, still = false, onMenu }: {
       g.save();
       if (only) { g.beginPath(); for (const b of only) g.rect(b.x, b.y, b.w, b.h); g.clip(); }
       g.clearRect(0, 0, w, h);
-      // 선명 도트: 빛(웅덩이·스스로 빛나는 가구의 빛무리)은 도트로 안 바꾸고 부드러운 빛 캔버스에 — 일부만 다시 그릴 땐 그 칸만 지우고 다시 얹는다
+      // 도트: 빛(웅덩이·스스로 빛나는 가구의 빛무리)은 도트로 안 바꾸고 부드러운 빛 캔버스에 — 일부만 다시 그릴 땐 그 칸만 지우고 다시 얹는다
       const pool = lg ?? g, ld = Math.min(window.devicePixelRatio || 1, 2);
       if (lg) {
         lg.save(); lg.setTransform(ld, 0, 0, ld, 0, 0);
