@@ -71,6 +71,13 @@ const levelOf = (a, prev) => {
 let mask = new Uint8Array(0), inner = new Int32Array(0), lvl = new Uint8Array(0), pend = new Int32Array(0), pa = new Uint8Array(0);
 const NB4X = [0, -1, 1, 0], NB4Y = [-1, 0, 0, 1]; // 위·왼·오른·아래
 
+/** (x, y) 에서 두 칸 안(5×5)에 불투명 칸이 있나 — 불투명 몸의 번진 가장자리(안티앨리어싱·그림자 번짐의 두 겹까지)를 가는 반투명 띠와 가른다 */
+function nearOpaque(x, y, w, h) {
+  const x0 = x > 2 ? x - 2 : 0, x1 = x < w - 3 ? x + 2 : w - 1, y1 = y < h - 3 ? y + 2 : h - 1;
+  for (let yy = y > 2 ? y - 2 : 0; yy <= y1; yy++) for (let xx = x0, q = yy * w + x0; xx <= x1; xx++, q++) if (kind[q] === K_OPQ) return true;
+  return false;
+}
+
 /**
  * 알파 정리(도트 변환의 앞 단계). d: ImageData.data(RGBA, 곱해지지 않은 색).
  * mem: 지난 프레임의 반투명 단을 기억하는 곳({ lv, w, h } — createDot 이 쥔다). 없으면 매 프레임 알파만 본다.
@@ -87,8 +94,8 @@ export function alphaPass(d, w, h, mem) {
   //  · 평평한 반투명 칸 → 알파를 STEPS 단으로 끊은 면(그림자·페이드 중인 물건 안쪽·입자 꼬리).
   //  · 그 밖의 옅은 칸(실루엣 가장자리): 불투명 칸 곁이면 예전 그대로(EDGE 이상 꽉 채움·아니면 비움 — 불투명한 것의 가장자리는 또렷하게),
   //    아니고 평평한 반투명 면 곁이면 그 면의 단으로 — 칸의 절반 이상이 덮였을 때만(면이 칸 모양으로 또렷하게 끝난다).
-  //    둘 다 아닌 가는 것: 곁에 비슷한 알파의 가는 칸이 이어지고 훨씬 짙은 이웃이 없으면 가는 반투명 띠(물웅덩이·빗줄기·눈송이)라 제 단의 반투명으로 —
-  //    꽉 채우면 어두운 막대가 된다. 홀로 선 칸·알파가 들쭉날쭉한 가는 선·번진 가장자리의 바깥 겹(안쪽에 훨씬 짙은 칸)은 예전 그대로(EDGE 이상 꽉 채움·아니면 비움).
+  //    둘 다 아닌 가는 것: 곁에 비슷한 알파의 가는 칸이 이어지고 불투명 칸에서 두 칸 넘게 떨어져 있으면 가는 반투명 띠(물웅덩이·빗줄기·눈송이)라 제 단의 반투명으로 —
+  //    꽉 채우면 어두운 막대가 된다(두 겹 웅덩이의 옅은 겹도 같이 반투명). 홀로 선 칸·알파가 들쭉날쭉한 가는 선·불투명 몸에서 두 칸 안의 번진 겹은 예전 그대로(EDGE 이상 꽉 채움·아니면 비움).
   let np = 0;
   for (let y = 0, p = 0, i = 0; y < h; y++) {
     for (let x = 0; x < w; x++, p++, i += 4) {
@@ -106,18 +113,18 @@ export function alphaPass(d, w, h, mem) {
   for (let q = 0; q < np; q++) pa[pend[q]] = d[pend[q] * 4 + 3]; // 가장자리 후보의 원래 알파(정하는 순서와 상관없이 이웃을 보게 — 끝나면 지운다)
   for (let q = 0; q < np; q++) {
     const p = pend[q], i = p * 4, a = pa[p], x = p % w, y = (p - x) / w;
-    let nOpq = 0, top = 0, like = 0, hi = 0;
+    let nOpq = 0, top = 0, like = 0;
     for (let m = 0; m < 4; m++) {
       const xx = x + NB4X[m], yy = y + NB4Y[m];
       if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
       const nb = yy * w + xx, kk = kind[nb];
-      if (kk === K_OPQ) nOpq++; else if (kk === K_FLAT) { if (lvl[nb] > top) top = lvl[nb]; } else if (pa[nb]) { if (pa[nb] > a + STRIP_TOL) hi++; else if (a - pa[nb] <= STRIP_TOL) like++; }
+      if (kk === K_OPQ) nOpq++; else if (kk === K_FLAT) { if (lvl[nb] > top) top = lvl[nb]; } else if (pa[nb] && Math.abs(pa[nb] - a) <= STRIP_TOL) like++;
     }
     let l = 0, on = 0;
     if (!nOpq && top) { // 평평한 반투명 면의 가장자리: 그 면의 단으로, 칸의 절반 이상이 덮였을 때만
       const was = prevLv ? prevLv[p] : 0, need = LVA[top] * KEEP_FRAC * (was ? 1 - KEEP_HYST : 1 + KEEP_HYST);
       if (a >= need) { l = top; on = 1; }
-    } else if (!nOpq && like && !hi && a >= FAINT) { l = levelOf(a, prevLv ? prevLv[p] : 0); on = 1; } // 가는 반투명 띠: 제 단의 반투명(가장자리 후보는 다 OPQ 미만이다). 곁에 훨씬 짙은 칸이 있으면(hi) 번진 가장자리의 바깥 겹이라 예전 그대로
+    } else if (!nOpq && like && a >= FAINT && !nearOpaque(x, y, w, h)) { l = levelOf(a, prevLv ? prevLv[p] : 0); on = 1; } // 가는 반투명 띠: 제 단의 반투명(가장자리 후보는 다 OPQ 미만이다). 불투명 칸에서 두 칸 안이면 그 몸의 번진 가장자리(바깥 겹)라 예전 그대로
     else if (a >= EDGE) on = 2; // 불투명 실루엣 가장자리·홀로 선 가는 칸: 꽉 채운다
     if (on === 1) { mask[p] = 3; lvl[p] = l; d[i + 3] = LVA[l]; }
     else if (on === 2) { mask[p] = 1; d[i + 3] = 255; }
