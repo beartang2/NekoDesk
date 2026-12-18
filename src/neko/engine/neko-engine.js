@@ -26,7 +26,7 @@ import { HYSTERESIS, isBright, luminance, visibleAccent } from "./tone.js";
 import { THROW_BACK_V, RIDES, pickRide, pickLand, shouldOpen, steer, makeRope, stepRope, pushApart, stepSwing, hookPath, stepHang, lob, HOOK, canopyRest, stepCanopy, stepWing, makeWing, WING_WIDTH, wingFeathers } from "./fly-rig.js";
 import * as WP from "./weather-play.js";
 import { SNOW_R, stackYs } from "./snowman.js";
-import { createDot, dotSize } from "./pixel-render.js";
+import { createDot, dissolve, dotSize } from "./pixel-render.js";
 import { eyeGeo as eyeGeometry } from "./eye-geo.js";
 import { snapQ } from "./cell-snap.js";
 import { cellsOf, dotOpts } from "./pixel-layer.js";
@@ -8659,6 +8659,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   /** 도트 렌더일 때 도트 한 칸(CSS px), 아니면 0 — 얼굴의 얇은 부분(눈 고리·하이라이트·수염)이 한 칸보다 가늘어져 사라지지 않게 */
   const dotCss = () => (PIX ? PIX.dot : 0);
+  /** 지금 테마 그림자 색(rgba(..., 알파))의 알파 0..1 */
+  const shadowAlpha = () => { const m = /([\d.]+)\s*\)\s*$/.exec(theme.shadow); return m ? Math.min(1, +m[1]) : 0.2; };
   /**
    * 도트 렌더의 칸 고정(사용자 신고 2026-12-18 — 숨 쉴 때마다 눈 하이라이트·몸에 붙은 것이 한 칸씩 옮겨 다니고 얼굴 얼룩이 사라졌다 생긴다):
    * 몸·머리가 칸보다 작게 움직이면(숨쉬기·고개 까딱·미세 흔들림) 칸마다 매 프레임 새로 정해지는 가장자리·무늬·눈 요소가 칸 문턱을 넘나들었다.
@@ -8935,10 +8937,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const onVac = !!(c.act && c.act.key === "vacuum" && c.act.on); // 로봇청소기 위: 그림자는 청소기가 바닥에 드리운다(고양이 발밑 그림자는 허공에 뜬다)
     if (!onWheel && !onVac) { // 바닥 그림자: 그림판 아래 끝에 걸리면 — 마당(들려 올라가 그림판이 바닥 위로 떴다)은 옅어지고, 방(무대 바닥 바로 밑이 끝)은 납작해진다
       const ry0 = 6.5 * S * (0.55 + 0.45 * k), sy = floorY + 1.5 * S, room = paneBox()[3] - sy, ry = WORLD ? ry0 : Math.min(ry0, room), a = WORLD ? k * smooth((room - ry0) / (10 * S)) : k;
-      if (a > 0 && ry > 0) {
+      // 도트 렌더: 반투명은 6단이라 그림자는 1~2단뿐 — 알파가 맨 아래 단 밑으로 내려가면 한꺼번에 사라지지 않고 크기가 졸아들며(알파 0.14→0.075) 사라진다(나올 땐 거꾸로)
+      const dz = PIX ? dissolve(a * shadowAlpha()) : 1;
+      if (a > 0 && ry > 0 && dz > 0) {
         ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = theme.shadow;
         const q = ballK(); // 공: 그림자도 좁게
-        ctx.beginPath(); ctx.ellipse(c.x + c.face * 6 * S * (1 - q), sy, 58 * S * (0.55 + 0.45 * k) * lerp(1, 0.65, q), ry, 0, 0, TAU); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(c.x + c.face * 6 * S * (1 - q), sy, 58 * S * (0.55 + 0.45 * k) * lerp(1, 0.65, q) * dz, ry * dz, 0, 0, TAU); ctx.fill();
         ctx.restore();
       }
     }
