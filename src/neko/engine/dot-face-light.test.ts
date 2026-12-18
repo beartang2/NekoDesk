@@ -113,6 +113,48 @@ describe("눈동자 최소 크기(도트)", () => {
   });
 });
 
+describe("도트 수염 — 얼굴이 향한 쪽에만, 짧은 두 가닥을 한 칸 두께의 칸 선으로(사용자 결정 2026-12-18)", () => {
+  const WH = "#76727e";
+  type Cat = { head: { x: number; y: number }; turn: { x: number } };
+  const cells = (cv: HTMLCanvasElement) => bufferCtxs(cv).flatMap((k) => rects.get(k)!).filter((r) => r[4] === WH);
+  const dotCat = () => { tsc = 1 / 3; const { cv, n } = make(); n.setPixel(true); return { cv, n, cat: (n as unknown as { cat: Cat }).cat }; };
+  const redraw = (cv: HTMLCanvasElement, n: Engine) => { for (const k of bufferCtxs(cv)) rects.get(k)!.length = 0; n.draw(); return cells(cv); };
+
+  test("꺼져 있으면 칸으로 찍지 않는다 — 옛 길(가늘어지는 면) 그대로", () => {
+    const { cv, n } = make(); n.draw();
+    expect((rects.get(cv) ?? []).filter((r) => r[4] === WH)).toHaveLength(0);
+  });
+
+  test("켜면 정수 칸 한 칸짜리 점들: 두 가닥(4~14칸), 모두 머리 가운데에서 얼굴이 향한 쪽", () => {
+    const { cv, n, cat } = dotCat();
+    const c = redraw(cv, n), dir = Math.sign(cat.turn.x) || 1, hx = cat.head.x / 3;
+    expect(c.length).toBeGreaterThanOrEqual(4); expect(c.length).toBeLessThanOrEqual(14);
+    for (const [x, y, w, h] of c) { expect([w, h]).toEqual([1, 1]); expect(Number.isInteger(x) && Number.isInteger(y)).toBe(true); expect((x + 0.5 - hx) * dir).toBeGreaterThan(0); }
+    expect(new Set(c.map((r) => r[1])).size).toBeGreaterThanOrEqual(2); // 위·아래로 갈라진 두 가닥(한 줄에 뭉치지 않는다)
+  });
+
+  test("반대로 돌아서면 반대쪽에 — 옆으로 돌아선 순간(가로가 0 에 가깝다)엔 한 칸도 없다가 다시 자란다(쪽이 바뀔 때 튀지 않는다)", () => {
+    const { cv, n, cat } = dotCat();
+    const hx = () => cat.head.x / 3, count: number[] = [];
+    for (const t of [1, 0.7, 0.4, 0.15, 0.02, -0.02, -0.15, -0.4, -0.7, -1]) {
+      cat.turn.x = t;
+      const c = redraw(cv, n); count.push(c.length);
+      for (const [x] of c) expect((x + 0.5 - hx()) * Math.sign(t)).toBeGreaterThan(-1); // 늘 얼굴이 향한 쪽(끝점을 칸 단위로 끊어 붙잡으니 가운데에서 한 칸 안쪽까지는 남을 수 있다)
+    }
+    expect(count[4]).toBe(0); expect(count[5]).toBe(0); // 옆모습: 없음
+    expect(count[0]).toBeGreaterThanOrEqual(4); expect(count[9]).toBeGreaterThanOrEqual(4);
+    for (let i = 1; i <= 4; i++) expect(count[i]).toBeLessThanOrEqual(count[i - 1]); // 돌아설수록 줄기만 한다
+    for (let i = 6; i <= 9; i++) expect(count[i]).toBeGreaterThanOrEqual(count[i - 1]); // 반대쪽에서 늘기만 한다
+  });
+
+  test("가만히 숨 쉴 때(머리가 칸보다 작게 움직임) 수염 칸은 그대로다", () => {
+    const { cv, n, cat } = dotCat();
+    const a = JSON.stringify(redraw(cv, n));
+    cat.head.x += 0.3; cat.head.y -= 0.3; // 0.1칸
+    expect(JSON.stringify(redraw(cv, n))).toBe(a);
+  });
+});
+
 describe("칸 고정(도트): 숨 쉴 때 몸에 붙은 것이 한 칸씩 옮겨 다니지 않는다", () => {
   /** 눈 한가운데로 옮기는 translate 들(머리 둘레 translate 는 모두 포함 — 어느 하나라도 칸 안에서 흔들리면 달라진다) */
   const tr = (cv: HTMLCanvasElement) => [cv, ...bufferCtxs(cv)].flatMap((k) => translates.get(k) ?? []);

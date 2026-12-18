@@ -8784,11 +8784,43 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     ctx.restore();
   }
 
+  /**
+   * 도트 수염(사용자 결정 2026-12-18): 얼굴이 향한 쪽에만, 볼 밖으로 삐죽 나온 짧은 두 가닥을 한 칸 두께의 칸 선(브레젠험)으로 — 한 색, 섞이지 않게.
+   * 옛 길(굵힌 수염을 곱하기로 칠함)은 얼굴 안에선 털색과 섞인 회색 얼룩, 밖에선 불투명 덩어리 + 윤곽선이 됐다. 반대쪽 수염은 몸 위에 얹혀 긁힌 자국처럼 보여 뺀다.
+   * 고개를 돌리면 머리 좌표가 가로로 줄어(H2W 의 turn) 수염도 같이 짧아지다 0 칸이 되고, 반대쪽에서 다시 자란다(쪽이 바뀌는 순간엔 길이가 0 — 튀지 않는다).
+   * 몸을 공처럼 말 땐(q) 옅어지는 대신 끝이 뿌리 쪽으로 줄어든다. 끝점은 칸 단위로 끊어(히스테리시스) 숨쉬기에 떨지 않는다. 윤곽선은 한 칸 두께라 안 붙는다(pixel-render)
+   */
+  const WHISK_DOT = [[-17, 21, 19, 8.5, -1.5], [15, 21, 19, 13, 2.5]], WHISK_FROM = 0.5; // [각도, 길이, 뿌리 x, 뿌리 y, 휨] 두 가닥 · 그리기 시작하는 자리(길이의 비율 — 볼 밖 절반만)
+  const WH_SNAP = [new Float64Array(4).fill(NaN), new Float64Array(4).fill(NaN)];
+  function whiskersDot(q) {
+    // 끝이 줄어드는 두 까닭: 공으로 말릴 때(q), 고개가 옆으로 돌아 얼굴이 납작해질 때(가로가 0.08 아래면 없음 — 옆모습에 세로 토막이 남지 않게)
+    const c = cat, keep = clamp(1 - q / 0.9, 0, 1) * clamp((Math.abs(c.turn.x) - 0.08) / 0.3, 0, 1);
+    if (keep <= 0) return;
+    const m = ctx.getTransform && ctx.getTransform(); // 월드 → 버퍼 칸
+    if (!m) return;
+    const cell = (p) => [m.a * p[0] + m.c * p[1] + m.e, m.b * p[0] + m.d * p[1] + m.f];
+    const dir = Math.sign(c.turn.x) || 1, side = H2W(FO + 30, 0)[0] - H2W(FO - 30, 0)[0] >= 0 === dir > 0 ? 1 : -1; // 머리 좌표의 어느 쪽(+x·-x)이 얼굴이 향한 쪽인가
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = WHISKER;
+    WHISK_DOT.forEach(([a0, len, rx, ry, bend], k) => {
+      const a = a0 * DEG + c.whisk.x, dx = Math.cos(a) * side, dy = Math.sin(a), ax = FO + side * rx, t1 = WHISK_FROM + (1 - WHISK_FROM) * keep;
+      const p0 = cell(H2W(ax + dx * len * WHISK_FROM, ry + dy * len * WHISK_FROM + bend * WHISK_FROM * WHISK_FROM)), p1 = cell(H2W(ax + dx * len * t1, ry + dy * len * t1 + bend * t1 * t1));
+      const L = WH_SNAP[k];
+      let x0 = (L[0] = snapQ(p0[0] - 0.5, L[0], 1)), y0 = (L[1] = snapQ(p0[1] - 0.5, L[1], 1));
+      const x1 = (L[2] = snapQ(p1[0] - 0.5, L[2], 1)), y1 = (L[3] = snapQ(p1[1] - 0.5, L[3], 1));
+      if (x0 === x1 && y0 === y1) return; // 길이 0(옆으로 돌아선 순간·다 말린 때): 점 하나도 안 남긴다
+      const sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, ddx = Math.abs(x1 - x0), ddy = -Math.abs(y1 - y0);
+      let err = ddx + ddy;
+      for (let n = 0; n < 48; n++) { ctx.fillRect(x0, y0, 1, 1); if (x0 === x1 && y0 === y1) break; const e2 = 2 * err; if (e2 >= ddy) { err += ddy; x0 += sx; } if (e2 <= ddx) { err += ddx; y0 += sy; } }
+    });
+    ctx.restore();
+  }
+
   /** 수염: 한쪽에 세 가닥. 실제 수염처럼 뿌리는 굵고 끝으로 갈수록 가늘어지며(테이퍼) 살짝 휜다.
    *  뿌리를 위아래로 나눠 한 점에 모이지 않게, 색은 털 색과 상관없이 같은 회색(곱하기로 털 색이 살짝 배어든다). */
   function whiskers() {
     const c = cat, N = 8, q = ballK();
     if (q > 0.9) return; // 공: 수염은 접어 넣는다
+    if (dotCss()) { whiskersDot(q); return; }
     ctx.save(); ctx.globalAlpha *= 1 - q; ctx.fillStyle = WHISKER;
     for (const side of [-1, 1]) {
       const path = new Path2D();
@@ -8801,7 +8833,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         for (let i = 0; i <= N; i++) {
           const q0 = P[Math.max(0, i - 1)], q1 = P[Math.min(N, i + 1)];
           let tx = q1[0] - q0[0], ty = q1[1] - q0[1]; const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
-          const w = Math.max(lerp(1.15, 0.12, Math.pow(i / N, 0.85)) * 0.5 * S, dotCss() * 0.5); // 도트: 끝까지 한 칸 두께 아래로 안 가늘어진다
+          const w = lerp(1.15, 0.12, Math.pow(i / N, 0.85)) * 0.5 * S;
           L.push([P[i][0] - ty * w, P[i][1] + tx * w]); R.push([P[i][0] + ty * w, P[i][1] - tx * w]);
         }
         // 한 외곽선으로: 한쪽 가장자리 → 끝 → 반대 가장자리 → 뿌리는 반원으로 둥글게 닫는다
