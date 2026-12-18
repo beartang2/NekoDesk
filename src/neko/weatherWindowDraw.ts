@@ -62,9 +62,28 @@ function rrect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: 
   g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
   g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
 }
-/** 면 칠하기: 위는 밝게, 아래는 INK 쪽으로 살짝(선물 그림과 같은 입체) */
+/**
+ * 도트 렌더(칸 격자가 있을 때): 그라데이션을 매끈하게 잇지 않고 납작한 띠 몇 줄로 끊는다 — 한 띠는 한 색, 띠 하나가 적어도 세 칸 두께. 칸 한 개의 css px(unit) 이고, 0 이면 예전 그대로.
+ * drawWindow 가 그리는 동안만 켠다(scene 을 일기장이 따로 부르는 길은 영향 없다)
+ */
+let CELL = 0;
+const BAND_CELLS = 3;
+/** 색 멈춤점(위치 0..1, 색) 사이 선형 보간 */
+const colorAt = (cs: [number, Rgb][], t: number): Rgb => {
+  if (t <= cs[0][0]) return cs[0][1];
+  for (let i = 1; i < cs.length; i++) if (t <= cs[i][0]) { const [p0, c0] = cs[i - 1], [p1, c1] = cs[i]; return mix(c0, c1, (t - p0) / (p1 - p0)); }
+  return cs[cs.length - 1][1];
+};
+/** 선형 그라데이션 g 를 length(css px) 길이의 납작한 띠로: 띠 수 = 길이 / (세 칸), 1..max */
+function banded(gr: CanvasGradient, cs: [number, Rgb][], length: number, max: number, a: number) {
+  const n = Math.max(1, Math.min(max, Math.round(length / (CELL * BAND_CELLS))));
+  for (let i = 0; i < n; i++) { const c = css(colorAt(cs, (i + 0.5) / n), a); gr.addColorStop(i / n, c); gr.addColorStop((i + 1) / n, c); }
+  return gr;
+}
+/** 면 칠하기: 위는 밝게, 아래는 INK 쪽으로 살짝(선물 그림과 같은 입체). 도트 렌더면 네 띠까지 */
 function shade(g: CanvasRenderingContext2D, rgb: Rgb, y0: number, y1: number, a = 1) {
   const gr = g.createLinearGradient(0, y0, 0, y1);
+  if (CELL) return banded(gr, [[0, mix(rgb, WHITE, 0.3)], [0.45, rgb], [1, mix(rgb, INK, 0.16)]], y1 - y0, 4, a);
   gr.addColorStop(0, css(mix(rgb, WHITE, 0.3), a)); gr.addColorStop(0.45, css(rgb, a)); gr.addColorStop(1, css(mix(rgb, INK, 0.16), a));
   return gr;
 }
@@ -84,7 +103,8 @@ export function scene(g: CanvasRenderingContext2D, pw: number, ph: number, kind:
   const over = OVERCAST[kind], gray: Rgb = mix([150, 156, 168], [64, 66, 82], 1 - light);
   const sky = [0, 1].map((i) => mix(mix(mix(SKY.night[i], SKY.day[i], light), SKY.dusk[i], glow * (1 - over * 0.6)), gray, over));
   const gr = g.createLinearGradient(0, 0, 0, ph);
-  gr.addColorStop(0, css(sky[0])); gr.addColorStop(1, css(sky[1]));
+  if (CELL) banded(gr, [[0, sky[0] as Rgb], [1, sky[1] as Rgb]], ph, 6, 1); // 도트 렌더: 하늘은 여섯 띠까지 납작하게
+  else { gr.addColorStop(0, css(sky[0])); gr.addColorStop(1, css(sky[1])); }
   g.fillStyle = gr; g.fillRect(0, 0, pw, ph);
   const u = Math.min(pw, ph);
 
@@ -199,6 +219,7 @@ export { WINDOW_PAD, WINDOW_SILL };
  */
 export function drawWindow(g: CanvasRenderingContext2D, w: number, h: number, st: WindowState, view?: { x: number; w: number }, grid?: { unit: number; ox: number; oy: number }) {
   const U = grid?.unit ?? 0;
+  CELL = U; // 그라데이션을 납작한 띠로(아래 끝에서 되돌린다)
   const snapX = (x: number) => (U ? Math.round((x + grid!.ox) / U) * U - grid!.ox : Math.round(x)), snapY = (y: number) => (U ? Math.round((y + grid!.oy) / U) * U - grid!.oy : Math.round(y));
   const F = Math.max(4, Math.round(Math.min(w, h) * 0.08)), pw = w - 2 * F, ph = h - 2 * F;
   const frame = st.dark ? mix(P.white, INK, 0.62) : mix(P.white, WHITE, 0.2);
@@ -258,4 +279,5 @@ export function drawWindow(g: CanvasRenderingContext2D, w: number, h: number, st
   g.fillStyle = shade(g, st.dark ? mix(P.brown, INK, 0.3) : P.brown, top - 2, top + 2);
   rrect(g, -WINDOW_PAD + 1, top - 2, w + 2 * WINDOW_PAD - 2, Math.max(3, U), 1.5); g.fill();
   g.restore();
+  CELL = 0;
 }
