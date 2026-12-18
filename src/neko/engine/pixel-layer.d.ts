@@ -5,7 +5,7 @@ export interface StageGrid { nx: number; ny: number; px: number; py: number }
 export function stageGrid(W: number, H: number, dot: number): StageGrid;
 export interface CellRect { left: number; top: number; width: number; height: number; cw: number; ch: number; tx: number; ty: number }
 export function cellRect(grid: StageGrid, dot: number, x: number, y: number, w: number, h: number): CellRect;
-export const dotOpts: (p: { outline?: boolean | "off" | "in" | "mid" | "out"; keep?: boolean; sharp?: boolean }) => DotOpts;
+export const dotOpts: (p: { outline?: boolean; keep?: boolean; sharp?: boolean }) => DotOpts;
 export interface LayerSlot { dot?: Dot | null; cv?: HTMLCanvasElement | null; p?: object | null }
 export function layerDot(slot: LayerSlot, canvas: HTMLCanvasElement, p: object): Dot;
 export function dropLayerDot(slot: LayerSlot): void;

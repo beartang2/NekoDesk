@@ -137,10 +137,8 @@ describe("층 격자", () => {
     }
   });
   test("설정 → 옵션: 기본 꺼짐 토글은 꺼진 채", () => {
-    expect(dotOpts({ dot: 1 } as never)).toEqual({ outline: "mid", keep: false, sharp: false }); // 윤곽선 기본은 중간
-    expect(dotOpts({ outline: false } as never).outline).toBe(false); expect(dotOpts({ outline: "off" } as never).outline).toBe(false);
-    expect(dotOpts({ outline: true } as never).outline).toBe("out"); expect(dotOpts({ outline: "out" } as never).outline).toBe("out");
-    expect(dotOpts({ outline: "in" } as never).outline).toBe("in"); expect(dotOpts({ outline: "mid" } as never).outline).toBe("mid");
+    expect(dotOpts({ dot: 1 } as never)).toEqual({ outline: true, keep: false, sharp: false }); // 윤곽선 기본은 켬(중간 한 가지)
+    expect(dotOpts({ outline: false } as never).outline).toBe(false); expect(dotOpts({ outline: true } as never).outline).toBe(true);
     expect(dotOpts({ keep: true, sharp: true } as never)).toMatchObject({ keep: true, sharp: true });
   });
 });

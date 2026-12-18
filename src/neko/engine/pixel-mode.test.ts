@@ -76,7 +76,7 @@ describe("도트 렌더 스위치", () => {
   test("끄면 예전 크기·CSS 로 돌아오고 다시 처리하지 않는다", () => {
     const { cv, n } = make();
     const w0 = cv.width;
-    n.setPixel({ dot: 1, outline: "out" });
+    n.setPixel({ dot: 1, outline: false });
     n.setPixel(null);
     expect(cv.width).toBe(w0);
     expect(cv.style.imageRendering).toBe("");

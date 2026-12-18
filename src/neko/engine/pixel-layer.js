@@ -28,7 +28,7 @@ export function cellRect(grid, dot, x, y, w, h) {
 }
 
 /** setPixel 로 온 설정 → createDot.set 에 넘길 옵션 */
-export const dotOpts = (p) => ({ outline: p.outline === false || p.outline === "off" ? false : p.outline === true || p.outline === "out" ? "out" : p.outline === "in" ? "in" : "mid", keep: !!p.keep, sharp: !!p.sharp }); // 윤곽선: 기본 중간("mid"), 안쪽("in"), 바깥("out"·true), 끔(false)
+export const dotOpts = (p) => ({ outline: p.outline !== false, keep: !!p.keep, sharp: !!p.sharp }); // 윤곽선: 기본 켬(중간 한 가지), false 만 끔
 
 /**
  * 층 하나(화면 캔버스 하나)의 도트 길을 가져온다. slot 은 호스트가 들고 있는 빈 상자({}) — 처음 쓸 때 만들고,

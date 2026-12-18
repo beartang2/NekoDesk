@@ -26,8 +26,8 @@ describe("도트 렌더가 엔진에 넘어간다", () => {
     expect(remote.setPixel).not.toHaveBeenCalled();
     useDevTools.setState({ pixel: { dot: 1 } });
     expect(remote.setPixel).toHaveBeenLastCalledWith({ dot: 1 });
-    useDevTools.setState({ pixel: { dot: 2, outline: "mid" } });
-    expect(remote.setPixel).toHaveBeenLastCalledWith({ dot: 2, outline: "mid" });
+    useDevTools.setState({ pixel: { dot: 2, outline: true } });
+    expect(remote.setPixel).toHaveBeenLastCalledWith({ dot: 2, outline: true });
     ready.forEach((f) => f()); // 켜진 채 마당 엔진이 새로 섰다
     expect(remote.setPixel).toHaveBeenCalledTimes(3);
     useDevTools.setState({ pixel: null });

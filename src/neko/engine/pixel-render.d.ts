@@ -2,11 +2,10 @@
 export const DOT_CSS: readonly number[];
 /** 도트 한 칸(CSS px) — 기기 픽셀의 정수배로 맞춘다 */
 export function dotSize(level: number, dpr: number): number;
-/** 윤곽선: false 끔 · "in" 안쪽(몸 가장자리 칸을 어둡게) · "mid" 중간(위·왼쪽은 안쪽, 아래·오른쪽은 바깥) · "out"·true 바깥(옛 방식) */
-export type DotOutline = boolean | "in" | "mid" | "out";
-export interface DotOpts { outline?: DotOutline; /** 색 보존 톤: 밝기를 단계로 끊되 곱해서 색 비율을 지킨다 */ keep?: boolean; /** 선명: 경계의 섞인 중간색만 이웃한 두 색 중 하나로 정리 */ sharp?: boolean; /** 선명이 건드리지 않을 원들(눈) [중심 x, 중심 y, 반지름(칸)] — 프레임마다 부른다 */ zonesFn?: () => number[][] }
+/** outline: 윤곽선(켬 = 위·왼쪽은 몸 가장자리 칸을 어둡게, 아래·오른쪽은 빈 칸에 한 줄 덧붙임 — 총 한 칸) */
+export interface DotOpts { outline?: boolean; /** 색 보존 톤: 밝기를 단계로 끊되 곱해서 색 비율을 지킨다 */ keep?: boolean; /** 선명: 경계의 섞인 중간색만 이웃한 두 색 중 하나로 정리 */ sharp?: boolean; /** 선명이 건드리지 않을 원들(눈) [중심 x, 중심 y, 반지름(칸)] — 프레임마다 부른다 */ zonesFn?: () => number[][] }
 /** 한 프레임 픽셀(RGBA, 곱해지지 않은 색)을 제자리에서 도트로: 알파 컷(옅은 건 체커) → 톤 → 팔레트 → 홀로 남은 점 지우기 → 윤곽선 */
-export function dotPass(d: Uint8ClampedArray, w: number, h: number, o: { outline?: DotOutline; keep?: boolean; sharp?: boolean; zones?: number[][] }): void;
+export function dotPass(d: Uint8ClampedArray, w: number, h: number, o: { outline?: boolean; keep?: boolean; sharp?: boolean; zones?: number[][] }): void;
 /** 화면 칸 (x, y) 의 4×4 베이어 디더 임계값(0..1) — 알파가 이보다 크면 찍는다 */
 export function bayerAt(x: number, y: number): number;
 /** sRGB(0..255 정수) → Lab. out = [L, a, b] */

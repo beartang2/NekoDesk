@@ -69,7 +69,7 @@ describe("색 보존 톤", () => {
 
   test("가장 어두운 톤은 완전 검정보다 살짝 위 — 거의 검정은 곱할 수 없어 바닥 톤으로 올린다", () => {
     const w = 5, h = 5, d = img(w, h, (x, y) => (x >= 1 && x <= 3 && y >= 1 && y <= 3 ? [0, 0, 0, 255] : [0, 0, 0, 0]));
-    dotPass(d, w, h, { keep: true, outline: "in" });
+    dotPass(d, w, h, { keep: true, outline: false });
     expect(px(d, w, 2, 2)[0]).toBeGreaterThan(10);
   });
 
@@ -80,29 +80,70 @@ describe("색 보존 톤", () => {
   });
 });
 
-describe("윤곽선", () => {
-  test("빈 칸이 위·아래·왼·오른쪽 중 칠한 칸에 닿으면 그 칸 색을 어둡게 한 색 한 칸 — 대각선은 두르지 않는다", () => {
-    const w = 7, h = 7, d = img(w, h, block);
-    dotPass(d, w, h, { outline: true });
-    const edge = px(d, w, 1, 3); // 왼쪽 가운데 위
-    expect(edge[3]).toBe(255);
-    expect(edge.slice(0, 3)).toEqual([80, 40, 20]); // (200,100,50) × 0.4
-    expect(px(d, w, 1, 1)[3]).toBe(0); // 모서리 대각선
-    expect(px(d, w, 0, 3)[3]).toBe(0); // 한 칸만 두른다
-    expect(px(d, w, 3, 3)).toEqual([200, 100, 50, 255]); // 안은 그대로
+describe("윤곽선(스위치 하나 — 켬 = 위·왼쪽 안쪽, 아래·오른쪽 바깥)", () => {
+  /** 3×3 칸 몸통 하나(200,100,50) — 바깥 7×7 칸 */
+  const body = (w = 7, h = 7) => img(w, h, (x, y) => (x >= 2 && x <= 4 && y >= 2 && y <= 4 ? [200, 100, 50, 255] : [0, 0, 0, 0]));
+  const run = (o: boolean | undefined, w = 7, h = 7) => { const d = body(w, h); dotPass(d, w, h, { outline: o }); return d; };
+  const bbox = (d: Uint8ClampedArray) => { let x0 = 99, x1 = -1, y0 = 99, y1 = -1; for (let y = 0; y < 7; y++) for (let x = 0; x < 7; x++) if (d[(y * 7 + x) * 4 + 3]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return [x0, x1, y0, y1]; };
+
+  test("끄면(false·undefined) 아무 칸도 안 바뀐다", () => {
+    expect([...run(false)]).toEqual([...run(undefined)]);
+    expect(px(run(false), 7, 1, 3)[3]).toBe(0);
+    expect(px(run(false), 7, 2, 3)).toEqual([200, 100, 50, 255]);
   });
 
-  test("서로 다른 색 이웃이면 그 둘의 평균을 어둡게 — 색을 박아 두지 않는다", () => {
-    // (1,1) 은 빈 칸: 왼쪽 빨강·오른쪽 파랑이 닿는다(둘 다 위아래로 두 칸이라 홀로 남은 점이 아니다)
-    const w = 3, h = 2, d = img(w, h, (x) => (x === 0 ? [200, 0, 0, 255] : x === 2 ? [0, 0, 200, 255] : [0, 0, 0, 0]));
+  test("위·왼쪽은 그대로 두고 아래·오른쪽에만 한 줄 — 실루엣이 한쪽만 한 칸 커진다", () => {
+    expect(bbox(run(false))).toEqual([2, 4, 2, 4]);
+    expect(bbox(run(true))).toEqual([2, 5, 2, 5]); // 오른쪽·아래로만 한 칸
+  });
+
+  test("색: 위·왼쪽 가장자리 칠한 칸은 윤곽색(×0.4), 아래·오른쪽 가장자리 칠한 칸은 원래 색, 그 바깥 한 줄은 윤곽색 — 안쪽은 그대로", () => {
+    const d = run(true);
+    expect(px(d, 7, 2, 2).slice(0, 3)).toEqual([80, 40, 20]); // 왼쪽 위 모서리(안쪽 윤곽)
+    expect(px(d, 7, 2, 3).slice(0, 3)).toEqual([80, 40, 20]); // 왼쪽 가장자리
+    expect(px(d, 7, 3, 2).slice(0, 3)).toEqual([80, 40, 20]); // 위쪽 가장자리
+    expect(px(d, 7, 4, 3)).toEqual([200, 100, 50, 255]); // 오른쪽 가장자리(바깥 윤곽이 따로 붙으니 원래 색)
+    expect(px(d, 7, 3, 4)).toEqual([200, 100, 50, 255]); // 아래쪽 가장자리
+    expect(px(d, 7, 3, 3)).toEqual([200, 100, 50, 255]); // 안
+    expect(px(d, 7, 5, 3)).toEqual([80, 40, 20, 255]); // 오른쪽 바깥 한 줄
+    expect(px(d, 7, 3, 5)).toEqual([80, 40, 20, 255]); // 아래 바깥 한 줄
+    expect(px(d, 7, 5, 5)[3]).toBe(0); // 대각선은 두르지 않는다
+    expect(px(d, 7, 1, 3)[3]).toBe(0); expect(px(d, 7, 3, 1)[3]).toBe(0); // 위·왼쪽 바깥은 비어 있다
+  });
+
+  test("바깥 한 줄 색은 위·왼쪽 이웃 칸 색의 평균을 어둡게 — 색을 박아 두지 않는다", () => {
+    // (1,1) 은 빈 칸: 위(1,0) 빨강·왼쪽(0,1) 파랑이 닿는다(각각 아래·오른쪽으로 두 칸이라 홀로 남은 점이 아니다)
+    const w = 3, h = 3, d = img(w, h, (x, y) => (x === 1 && y === 0 ? [200, 0, 0, 255] : x === 0 && y === 1 ? [0, 0, 200, 255] : [0, 0, 0, 0]));
+    d.set([200, 0, 0, 255], (0 * w + 2) * 4); d.set([0, 0, 200, 255], (2 * w + 0) * 4); // 홀로 남지 않게 한 칸씩 더
     dotPass(d, w, h, { outline: true });
     expect(px(d, w, 1, 1).slice(0, 3)).toEqual([40, 0, 40]); // ((200+0)/2, 0, (0+200)/2) × 0.4
   });
 
-  test("꺼 두면 두르지 않는다", () => {
-    const w = 7, h = 7, d = img(w, h, block);
-    dotPass(d, w, h, { outline: false });
-    expect(px(d, w, 1, 3)[3]).toBe(0);
+  test("한 칸 두께의 선·끝은 안쪽 윤곽색이 안 되고 원래 색 그대로(수염·귀 끝이 사라지지 않는다) — 아래·오른쪽에 한 줄만 붙는다", () => {
+    const d = img(9, 9, (x, y) => (y === 3 && x >= 1 && x <= 7 ? [180, 180, 190, 255] : [0, 0, 0, 0]));
+    dotPass(d, 9, 9, { outline: true });
+    for (const x of [1, 3, 5, 7]) expect(px(d, 9, x, 3)).toEqual([180, 180, 190, 255]);
+    expect(px(d, 9, 4, 4)[3]).toBe(255); // 아래 한 줄
+    expect(px(d, 9, 4, 2)[3]).toBe(0); // 위는 비어 있다
+    // 세로 선도 같다
+    const v = img(9, 9, (x, y) => (x === 4 && y >= 1 && y <= 7 ? [180, 180, 190, 255] : [0, 0, 0, 0]));
+    dotPass(v, 9, 9, { outline: true });
+    for (const y of [1, 3, 5, 7]) expect(px(v, 9, 4, y)).toEqual([180, 180, 190, 255]);
+  });
+
+  test("몸 안쪽 경계(눈 같은 다른 색 칸)는 안 건드린다", () => {
+    const d = img(9, 9, (x, y) => (x >= 2 && x <= 6 && y >= 2 && y <= 6 ? (x === 4 && y === 4 ? [250, 220, 60, 255] : [30, 28, 34, 255]) : [0, 0, 0, 0]));
+    dotPass(d, 9, 9, { outline: true });
+    expect(px(d, 9, 4, 4)).toEqual([250, 220, 60, 255]);
+    expect(px(d, 9, 3, 4)).toEqual([30, 28, 34, 255]);
+  });
+
+  test("코트 색과 상관없이 실루엣 크기가 같다(검은 털도 밝은 털도 아래·오른쪽 한 칸)", () => {
+    for (const col of [[12, 10, 14], [200, 100, 50], [240, 235, 225]]) {
+      const d = img(7, 7, (x, y) => (x >= 2 && x <= 4 && y >= 2 && y <= 4 ? [col[0], col[1], col[2], 255] : [0, 0, 0, 0]));
+      dotPass(d, 7, 7, { outline: true });
+      expect([...d].filter((_, i) => i % 4 === 3 && d[i] > 0).length).toBe(9 + 3 + 3); // 몸 3×3 + 아래 3 + 오른쪽 3
+    }
   });
 
   test("옅은 체커 칸(그림자)엔 윤곽선을 두르지 않는다 — 한 겹 두르면 체커가 꽉 찬 덩어리가 된다", () => {
@@ -112,125 +153,28 @@ describe("윤곽선", () => {
   });
 });
 
-describe("안쪽 윤곽선(기본)", () => {
-  /** 3×3 칸 몸통 하나(200,100,50) — 바깥 7×7 칸 */
-  const body = (w = 7, h = 7) => img(w, h, (x, y) => (x >= 2 && x <= 4 && y >= 2 && y <= 4 ? [200, 100, 50, 255] : [0, 0, 0, 0]));
-
-  test("실루엣이 커지지 않는다: 칠한 칸의 자리는 윤곽선을 끈 것과 똑같다(바깥 방식은 한 줄 늘어난다)", () => {
-    const alphas = (o: boolean | "in" | "out") => { const d = body(); dotPass(d, 7, 7, { outline: o }); return Array.from({ length: 49 }, (_, p) => d[p * 4 + 3]); };
-    expect(alphas("in")).toEqual(alphas(false));
-    expect(alphas("out")).not.toEqual(alphas(false));
-    expect(alphas("out").filter((a) => a > 0).length).toBeGreaterThan(alphas("in").filter((a) => a > 0).length);
-  });
-
-  test("가장자리 칸(위·아래·왼·오른쪽 중 빈 칸에 닿는 칠한 칸)이 어두워지고, 안쪽 칸은 그대로 — 코트 색과 상관없이 크기가 같다", () => {
-    for (const col of [[200, 100, 50], [12, 10, 14], [240, 235, 225]]) {
-      const d = img(7, 7, (x, y) => (x >= 2 && x <= 4 && y >= 2 && y <= 4 ? [col[0], col[1], col[2], 255] : [0, 0, 0, 0]));
-      dotPass(d, 7, 7, { outline: "in" });
-      expect(px(d, 7, 3, 3)).toEqual([col[0], col[1], col[2], 255]); // 가운데(안쪽)
-      expect(px(d, 7, 2, 3).slice(0, 3)).toEqual(col.map((v) => Math.round(v * 0.4))); // 왼쪽 가장자리
-      expect(px(d, 7, 2, 2).slice(0, 3)).toEqual(col.map((v) => Math.round(v * 0.4))); // 모서리도
-      expect(px(d, 7, 1, 3)[3]).toBe(0); // 바깥 빈 칸은 그대로 비어 있다
-    }
-  });
-
-  test("한 칸 두께의 선·끝(수염·귀 끝)은 원래 색 그대로 — 통째로 윤곽색이 되어 사라지지 않는다", () => {
-    // 가로로 5칸 긴 한 칸 두께 선 + 한 칸 두께 세로 선
-    const d = img(9, 9, (x, y) => ((y === 3 && x >= 1 && x <= 7) || (x === 4 && y >= 3 && y <= 7) ? [180, 180, 190, 255] : [0, 0, 0, 0]));
-    dotPass(d, 9, 9, { outline: "in" });
-    for (const [x, y] of [[2, 3], [6, 3], [4, 5], [4, 6]]) expect(px(d, 9, x, y)).toEqual([180, 180, 190, 255]); // 선 가운데
-    expect(px(d, 9, 1, 3)).toEqual([180, 180, 190, 255]); // 선 끝(세 쪽이 빔)
-    expect(px(d, 9, 4, 7)).toEqual([180, 180, 190, 255]);
-  });
-
-  test("몸 안쪽 경계(눈 같은 칠한 칸끼리의 경계)는 안 건드린다 — 실루엣 가장자리만", () => {
-    const d = img(7, 7, (x, y) => (x >= 1 && x <= 5 && y >= 1 && y <= 5 ? (x === 3 && y === 3 ? [250, 220, 60, 255] : [30, 28, 34, 255]) : [0, 0, 0, 0]));
-    dotPass(d, 7, 7, { outline: "in" });
-    expect(px(d, 7, 3, 3)).toEqual([250, 220, 60, 255]); // 눈(안쪽 다른 색 칸)
-    expect(px(d, 7, 2, 3)).toEqual([30, 28, 34, 255]); // 눈 옆 칸(안쪽)
-  });
-
-  test("옅은 반투명 점 칸은 윤곽선에 안 섞이고, 끄면(false·undefined) 아무 칸도 안 바뀐다", () => {
-    const d0 = body(), d1 = body();
-    dotPass(d0, 7, 7, {}); dotPass(d1, 7, 7, { outline: false });
-    expect([...d0]).toEqual([...d1]);
-  });
-});
-
-describe("중간 윤곽선(기본)", () => {
-  const body = (w = 7, h = 7) => img(w, h, (x, y) => (x >= 2 && x <= 4 && y >= 2 && y <= 4 ? [200, 100, 50, 255] : [0, 0, 0, 0]));
-  const alphas = (o: boolean | "in" | "mid" | "out", w = 7, h = 7) => { const d = body(w, h); dotPass(d, w, h, { outline: o }); return d; };
-
-  test("위·왼쪽은 그대로 두고 아래·오른쪽에만 한 줄 — 실루엣이 한쪽만 한 칸 커진다(바깥은 양쪽, 안쪽은 안 커진다)", () => {
-    const bbox = (d: Uint8ClampedArray) => { let x0 = 99, x1 = -1, y0 = 99, y1 = -1; for (let y = 0; y < 7; y++) for (let x = 0; x < 7; x++) if (d[(y * 7 + x) * 4 + 3]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return [x0, x1, y0, y1]; };
-    expect(bbox(alphas(false))).toEqual([2, 4, 2, 4]);
-    expect(bbox(alphas("in"))).toEqual([2, 4, 2, 4]);
-    expect(bbox(alphas("mid"))).toEqual([2, 5, 2, 5]); // 오른쪽·아래로만 한 칸
-    expect(bbox(alphas("out"))).toEqual([1, 5, 1, 5]); // 양쪽 한 칸씩
-  });
-
-  test("색: 위·왼쪽 가장자리 칠한 칸은 윤곽색(×0.4), 아래·오른쪽 가장자리 칠한 칸은 원래 색, 그 바깥 한 줄은 윤곽색 — 안쪽은 그대로", () => {
-    const d = alphas("mid");
-    expect(px(d, 7, 2, 2).slice(0, 3)).toEqual([80, 40, 20]); // 왼쪽 위 모서리(안쪽 윤곽)
-    expect(px(d, 7, 2, 3).slice(0, 3)).toEqual([80, 40, 20]); // 왼쪽 가장자리
-    expect(px(d, 7, 3, 2).slice(0, 3)).toEqual([80, 40, 20]); // 위쪽 가장자리
-    expect(px(d, 7, 4, 3)).toEqual([200, 100, 50, 255]); // 오른쪽 가장자리(바깥 윤곽이 따로 붙으니 원래 색)
-    expect(px(d, 7, 3, 4)).toEqual([200, 100, 50, 255]); // 아래쪽 가장자리
-    expect(px(d, 7, 3, 3)).toEqual([200, 100, 50, 255]); // 안
-    expect(px(d, 7, 5, 3)).toEqual([80, 40, 20, 255]); // 오른쪽 바깥 한 줄
-    expect(px(d, 7, 3, 5)).toEqual([80, 40, 20, 255]); // 아래 바깥 한 줄
-    expect(px(d, 7, 1, 3)[3]).toBe(0); expect(px(d, 7, 3, 1)[3]).toBe(0); // 위·왼쪽 바깥은 비어 있다
-  });
-
-  test("한 칸 두께의 선·끝은 안쪽 윤곽색이 안 되고 원래 색 그대로(수염·귀 끝이 사라지지 않는다) — 아래·오른쪽에 한 줄만 붙는다", () => {
-    const d = img(9, 9, (x, y) => (y === 3 && x >= 1 && x <= 7 ? [180, 180, 190, 255] : [0, 0, 0, 0]));
-    dotPass(d, 9, 9, { outline: "mid" });
-    for (const x of [1, 3, 5, 7]) expect(px(d, 9, x, 3)).toEqual([180, 180, 190, 255]);
-    expect(px(d, 9, 4, 4)[3]).toBe(255); // 아래 한 줄
-    expect(px(d, 9, 4, 2)[3]).toBe(0); // 위는 비어 있다
-  });
-
-  test("몸 안쪽 경계(눈 같은 다른 색 칸)는 안 건드린다", () => {
-    const d = img(9, 9, (x, y) => (x >= 2 && x <= 6 && y >= 2 && y <= 6 ? (x === 4 && y === 4 ? [250, 220, 60, 255] : [30, 28, 34, 255]) : [0, 0, 0, 0]));
-    dotPass(d, 9, 9, { outline: "mid" });
-    expect(px(d, 9, 4, 4)).toEqual([250, 220, 60, 255]);
-    expect(px(d, 9, 3, 4)).toEqual([30, 28, 34, 255]);
-  });
-
-  test("코트 색과 상관없이 실루엣 크기가 같다(검은 털도 밝은 털도 아래·오른쪽 한 칸)", () => {
-    for (const col of [[12, 10, 14], [200, 100, 50], [240, 235, 225]]) {
-      const d = img(7, 7, (x, y) => (x >= 2 && x <= 4 && y >= 2 && y <= 4 ? [col[0], col[1], col[2], 255] : [0, 0, 0, 0]));
-      dotPass(d, 7, 7, { outline: "mid" });
-      expect([...d].filter((_, i) => i % 4 === 3 && d[i] > 0).length).toBe(9 + 3 + 3); // 몸 3×3 + 아래 3 + 오른쪽 3
-    }
-  });
-});
-
-describe("고양이처럼 안티앨리어싱된 가장자리에도 윤곽선이 붙는다(네 단계 모두)", () => {
+describe("고양이처럼 안티앨리어싱된 가장자리에도 윤곽선이 붙는다", () => {
   /** 5×5 칸 몸통의 가장자리에 알파가 90·170 인 부분 투명 한 겹이 둘린 실루엣(고양이 가장자리처럼) */
   const cat = (w = 11, h = 11) => img(w, h, (x, y) => {
     const dx = Math.max(2 - x, x - 8, 0), dy = Math.max(2 - y, y - 8, 0), r = Math.max(dx, dy);
     return r === 0 ? [200, 100, 50, 255] : r === 1 ? [200, 100, 50, (x + y) % 2 ? 170 : 90] : [0, 0, 0, 0];
   });
-  const solid = (d: Uint8ClampedArray, w: number) => [...d].filter((_, i) => i % 4 === 3 && d[i] > 0).length;
+  const solid = (d: Uint8ClampedArray) => [...d].filter((_, i) => i % 4 === 3 && d[i] > 0).length;
 
-  test("끔이 아니면 몸의 가장자리가 윤곽색(원래 색 × 0.4)을 띤다 — 안쪽·중간·바깥 모두, 안티앨리어싱 가장자리여도", () => {
-    for (const mode of ["in", "mid", "out"] as const) {
-      const d = cat(); dotPass(d, 11, 11, { outline: mode });
-      const dark = [...Array(121).keys()].filter((p) => d[p * 4 + 3] === 255 && d[p * 4] <= 90 && d[p * 4 + 1] <= 45).length;
-      expect(dark).toBeGreaterThan(8); // 윤곽선 칸이 여럿 있다
-    }
+  test("켜면 몸의 가장자리가 윤곽색(원래 색 × 0.4)을 띤다 — 안티앨리어싱 가장자리여도. 끄면 없다", () => {
+    const d = cat(); dotPass(d, 11, 11, { outline: true });
+    const dark = [...Array(121).keys()].filter((p) => d[p * 4 + 3] === 255 && d[p * 4] <= 90 && d[p * 4 + 1] <= 45).length;
+    expect(dark).toBeGreaterThan(8); // 윤곽선 칸이 여럿 있다
     const off = cat(); dotPass(off, 11, 11, { outline: false });
     expect([...Array(121).keys()].filter((p) => off[p * 4 + 3] === 255 && off[p * 4] <= 90).length).toBe(0);
   });
 
-  test("물건(꽉 찬 칸 실루엣)과 같은 규칙: 두 경우 모두 중간은 아래·오른쪽에 한 줄이 늘고, 안쪽은 몸이 안 커진다", () => {
+  test("물건(꽉 찬 칸 실루엣)과 같은 규칙: 두 경우 모두 아래·오른쪽에 한 줄이 는다", () => {
     const solidBody = () => img(11, 11, (x, y) => (x >= 2 && x <= 8 && y >= 2 && y <= 8 ? [200, 100, 50, 255] : [0, 0, 0, 0]));
     for (const mk of [cat, solidBody]) {
-      const off = mk(), mid = mk(), inn = mk();
-      dotPass(off, 11, 11, { outline: false }); dotPass(mid, 11, 11, { outline: "mid" }); dotPass(inn, 11, 11, { outline: "in" });
-      expect(solid(inn, 11)).toBe(solid(off, 11));
-      expect(solid(mid, 11)).toBeGreaterThan(solid(off, 11));
+      const off = mk(), on = mk();
+      dotPass(off, 11, 11, { outline: false }); dotPass(on, 11, 11, { outline: true });
+      expect(solid(on)).toBeGreaterThan(solid(off));
     }
   });
 });

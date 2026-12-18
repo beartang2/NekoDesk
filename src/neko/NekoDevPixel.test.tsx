@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 /**
- * 개발자 칸의 도트 렌더 스위치(사용자 결정 2026-12-17). 기본 꺼짐, 켜면 크기 3단계·윤곽선 4단계(끔·안쪽·중간·바깥, 기본 중간)·토글 둘(색 보존 톤·선명, 기본 꺼짐)과 프레임당 비용(층 합계 포함)이 보인다.
+ * 개발자 칸의 도트 렌더 스위치(사용자 결정 2026-12-17). 기본 꺼짐, 켜면 크기 3단계·윤곽선 스위치(기본 켬 — 위·왼쪽 안쪽, 아래·오른쪽 바깥)·토글 둘(색 보존 톤·선명, 기본 꺼짐)과 프레임당 비용(층 합계 포함)이 보인다.
  * 맥만 — 폰엔 칸이 없다
  */
 const h = vi.hoisted(() => ({
@@ -30,19 +30,21 @@ describe("도트 렌더 스위치(개발자 칸)", () => {
     for (const l of ["색 보존 톤", "선명"]) expect(screen.queryByText(l)).toBeNull(); // 도트 렌더가 켜졌을 때만 보인다
   });
 
-  it("켜면 보통 크기·윤곽선 중간으로 시작하고, 칸마다 바꾼다 — 톤 3단·격자 맞춤·팔레트 스냅 칸은 없다", () => {
+  it("켜면 보통 크기·윤곽선 켬으로 시작하고, 칸마다 바꾼다 — 윤곽선은 스위치 하나(안쪽·바깥 칸 없음), 톤 3단·격자 맞춤·팔레트 스냅 칸도 없다", () => {
     render(<NekoDevPixel />);
     fireEvent.click(screen.getByRole("switch", { name: "도트 렌더" }));
-    expect(useDevTools.getState().pixel).toEqual({ dot: 1, outline: "mid" }); // 윤곽선 기본은 중간
-    for (const l of ["톤 3단", "격자 맞춤", "팔레트 스냅"]) expect(screen.queryByText(l)).toBeNull();
+    expect(useDevTools.getState().pixel).toEqual({ dot: 1, outline: true }); // 윤곽선 기본은 켬(중간)
+    expect(screen.getByRole("switch", { name: "윤곽선" }).getAttribute("aria-checked")).toBe("true");
+    for (const l of ["안쪽", "바깥", "중간", "톤 3단", "격자 맞춤", "팔레트 스냅"]) expect(screen.queryByText(l)).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "작게" }));
     expect(useDevTools.getState().pixel?.dot).toBe(0);
     fireEvent.click(screen.getByRole("radio", { name: "크게" }));
     expect(useDevTools.getState().pixel?.dot).toBe(2);
-    for (const [label, v] of [["끔", "off"], ["안쪽", "in"], ["바깥", "out"], ["중간", "mid"]] as const) {
-      fireEvent.click(screen.getByRole("radio", { name: label }));
-      expect(useDevTools.getState().pixel?.outline).toBe(v);
-    }
+    fireEvent.click(screen.getByRole("switch", { name: "윤곽선" }));
+    expect(useDevTools.getState().pixel?.outline).toBe(false);
+    expect(screen.getByRole("switch", { name: "윤곽선" }).getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(screen.getByRole("switch", { name: "윤곽선" }));
+    expect(useDevTools.getState().pixel?.outline).toBe(true);
   });
 
   it("토글 둘(색 보존 톤·선명)은 기본 꺼짐이고, 칸마다 켠다(서로 따로)", () => {

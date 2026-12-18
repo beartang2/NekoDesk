@@ -200,42 +200,31 @@ export function dotPass(d, w, h, o) {
       mask[p] = 0; d[p * 4 + 3] = 0;
     }
   }
-  // 4) 윤곽선: 칸 단위로 선명하게(평균·블러 없이).
-  //  "in"(안쪽): 몸 가장자리 칸(위·아래·왼·오른쪽 중 칠하지 않은 칸에 닿는 칠한 칸)의 색을 어둡게 — 실루엣이 커지지 않는다.
-  //  "out"(바깥, 옛 방식): 빈 칸이 칠한 칸에 닿으면 그 이웃들 색의 평균을 어둡게 한 줄을 몸 밖에 붙인다 — 몸이 사방으로 한 칸씩 커진다(검은 털은 윤곽색이 털과 같아 두꺼워지기만 한다).
-  //  "mid"(중간, 기본): 위·왼쪽 가장자리는 안쪽(칠한 칸을 어둡게), 아래·오른쪽은 바깥(빈 칸에 한 줄 덧붙임) — 한쪽만 커져 총 한 칸, 아래·오른쪽이 두꺼워 입체감이 남는다.
+  // 4) 윤곽선(켜면): 칸 단위로 선명하게(평균·블러 없이). 위·왼쪽 가장자리는 안쪽(칠한 칸을 어둡게), 아래·오른쪽은 바깥(빈 칸에 한 줄 덧붙임) —
+  //  한쪽만 커져 총 한 칸이고, 아래·오른쪽이 두꺼워 입체감이 남는다(사용자 결정 2026-12-18: 안쪽·바깥 대신 이 중간 하나로 고정, 켬/끔 스위치만).
   //  한 칸 두께의 선·끝(수염·귀 끝: 마주 보는 두 쪽이 비었거나 세 쪽 이상이 빈 칸)은 안쪽 윤곽색이 되지 않고 원래 색 그대로. 몸 안쪽 경계(눈·무늬)는 안 건드린다.
-  const ol = o.outline === "in" ? 1 : o.outline === "mid" ? 3 : o.outline ? 2 : 0;
-  if (!ol) return;
-  let ni = 0;
-  if (ol !== 2) { // 안쪽으로 어둡게 할 칸 목록 — 바깥 한 줄을 붙이기 전의 칠한 칸 모양으로 정한다
-    if (inner.length < n) inner = new Int32Array(n);
-    for (let y = 0, p = 0; y < h; y++) {
-      for (let x = 0; x < w; x++, p++) {
-        if (mask[p] !== 1) continue;
-        const up = y > 0 && mask[p - w] !== 1, dn = y < h - 1 && mask[p + w] !== 1, lf = x > 0 && mask[p - 1] !== 1, rt = x < w - 1 && mask[p + 1] !== 1;
-        if (ol === 3 ? !(up || lf) : !(up || dn || lf || rt)) continue; // 몸 안쪽(중간이면 위·왼쪽 가장자리만)
-        if ((up && dn) || (lf && rt) || up + dn + lf + rt >= 3) continue; // 한 칸 두께의 선·끝: 원래 색
-        inner[ni++] = p;
-      }
+  if (!o.outline) return;
+  if (inner.length < n) inner = new Int32Array(n);
+  let ni = 0; // 안쪽으로 어둡게 할 칸 목록 — 바깥 한 줄을 붙이기 전의 칠한 칸 모양으로 정한다
+  for (let y = 0, p = 0; y < h; y++) {
+    for (let x = 0; x < w; x++, p++) {
+      if (mask[p] !== 1) continue;
+      const up = y > 0 && mask[p - w] !== 1, dn = y < h - 1 && mask[p + w] !== 1, lf = x > 0 && mask[p - 1] !== 1, rt = x < w - 1 && mask[p + 1] !== 1;
+      if (!(up || lf)) continue; // 몸 안쪽·아래·오른쪽 가장자리는 안쪽 윤곽 대상이 아니다
+      if ((up && dn) || (lf && rt) || up + dn + lf + rt >= 3) continue; // 한 칸 두께의 선·끝: 원래 색
+      inner[ni++] = p;
     }
   }
-  if (ol !== 1) { // 바깥 한 줄: 중간이면 위·왼쪽 이웃만(몸의 아래·오른쪽에 붙는다), 바깥이면 네 이웃 모두
-    for (let y = 0, p = 0; y < h; y++) {
-      for (let x = 0; x < w; x++, p++) {
-        if (mask[p]) continue;
-        let r = 0, g = 0, b = 0, c = 0;
-        if (y > 0 && mask[p - w] === 1) { const j = (p - w) * 4; r += d[j]; g += d[j + 1]; b += d[j + 2]; c++; }
-        if (x > 0 && mask[p - 1] === 1) { const j = (p - 1) * 4; r += d[j]; g += d[j + 1]; b += d[j + 2]; c++; }
-        if (ol === 2) {
-          if (y < h - 1 && mask[p + w] === 1) { const j = (p + w) * 4; r += d[j]; g += d[j + 1]; b += d[j + 2]; c++; }
-          if (x < w - 1 && mask[p + 1] === 1) { const j = (p + 1) * 4; r += d[j]; g += d[j + 1]; b += d[j + 2]; c++; }
-        }
-        if (!c) continue;
-        const k = OUTLINE_K / c, i = p * 4;
-        d[i] = r * k; d[i + 1] = g * k; d[i + 2] = b * k; d[i + 3] = 255;
-        mask[p] = 2;
-      }
+  for (let y = 0, p = 0; y < h; y++) { // 바깥 한 줄: 위·왼쪽 이웃(몸의 아래·오른쪽에 붙는다)의 색을 어둡게
+    for (let x = 0; x < w; x++, p++) {
+      if (mask[p]) continue;
+      let r = 0, g = 0, b = 0, c = 0;
+      if (y > 0 && mask[p - w] === 1) { const j = (p - w) * 4; r += d[j]; g += d[j + 1]; b += d[j + 2]; c++; }
+      if (x > 0 && mask[p - 1] === 1) { const j = (p - 1) * 4; r += d[j]; g += d[j + 1]; b += d[j + 2]; c++; }
+      if (!c) continue;
+      const k = OUTLINE_K / c, i = p * 4;
+      d[i] = r * k; d[i + 1] = g * k; d[i + 2] = b * k; d[i + 3] = 255;
+      mask[p] = 2;
     }
   }
   for (let q = 0; q < ni; q++) { const i = inner[q] * 4; d[i] *= OUTLINE_K; d[i + 1] *= OUTLINE_K; d[i + 2] *= OUTLINE_K; } // 안쪽: 바깥 한 줄의 색을 읽은 뒤에 어둡게(원래 색을 읽도록)
@@ -258,7 +247,7 @@ export function createDot(canvas, onCost, o0 = {}) {
   // blit: 화면 캔버스(canvas)는 기기 해상도로 호스트가 크기를 정하고, 도트 그림은 따로 낮은 해상도 캔버스(low)에 놓은 뒤 정수배로 키워(보간 없이) 화면 캔버스에 얹는다.
   // 그래서 화면 캔버스 위에 도트가 아닌 것(번지는 빛 — 엔진의 빛 층)을 매끈하게 먼저 깔 수 있다(begin 이 화면 캔버스를 지우고, 그 위에 end 가 도트를 얹는다)
   const low = o0.blit ? document.createElement("canvas") : null, lowG = low && low.getContext("2d");
-  let opt = { outline: "mid" }, n = 0, tDraw = 0, tPass = 0, t0 = 0;
+  let opt = { outline: true }, n = 0, tDraw = 0, tPass = 0, t0 = 0;
   return {
     ctx: g, buf, low,
     set(o) { opt = o; n = tDraw = tPass = 0; },
