@@ -28,6 +28,7 @@ import * as WP from "./weather-play.js";
 import { SNOW_R, stackYs } from "./snowman.js";
 import { createDot, dissolve, dotSize } from "./pixel-render.js";
 import { eyeGeo as eyeGeometry } from "./eye-geo.js";
+import { eyeBox, eyeCells, PUPIL, SHINE, LID } from "./eye-dot.js";
 import { snapQ } from "./cell-snap.js";
 import { cellsOf } from "./pixel-layer.js";
 import { paintBackdrop } from "./backdrop-grid.js";
@@ -8689,7 +8690,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     try { fn(); } finally { RX += dx; RY += dy; baseXf(); }
   }
   /** 눈 한 개마다 이전 값: [-, -, 눈동자 x, 눈동자 y, 하이라이트 x, 하이라이트 y] */
-  const EYE_SNAP = [new Float64Array(6).fill(NaN), new Float64Array(6).fill(NaN)];
+  const EYE_SNAP = [new Float64Array(2).fill(NaN), new Float64Array(2).fill(NaN)]; // 눈마다 눈동자 왼쪽 위 칸(가로·세로)의 이전 값
+  const EYE_DARK = [null, null]; // 눈마다 눈꺼풀 끝 색을 눈 색으로 할지(밑의 털이 어둡다) — 감기 시작할 때 한 번 정하고 다 뜰 때까지 지킨다
   const EYE_PAIR = new Float64Array(4).fill(NaN); // 이전 값: 왼쪽 눈 가로 · 두 눈 사이 · 두 눈 세로(왼·오)
   /**
    * 두 눈 한가운데를 칸 모서리에: 왼쪽 눈 자리와 '두 눈 사이'(칸의 정수 — eyeGeo 가 정수 칸으로 올려 둔다)를 따로 끊어, 눈마다 따로 반올림하다 틈이 한 칸 줄어 붙지 않게.
@@ -8716,6 +8718,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       for (let a = 0; a <= TAU * 2.4; a += 0.25) { const r = R * 0.85 * (a / (TAU * 2.4)), q = a + time * 7; a ? ctx.lineTo(Math.cos(q) * r, Math.sin(q) * r) : ctx.moveTo(0, 0); }
       ctx.stroke(); ctx.restore(); return;
     }
+    if (dc0) { dotEye(R, iris, es, ex < FO ? 0 : 1); ctx.restore(); return; } // 도트: 칸 단위로 직접(아래 길은 도트가 꺼졌을 때만)
     // 눈꺼풀: 위 눈꺼풀(감기·졸림·깜빡)은 위에서 내려오고, 아래 눈꺼풀(웃음)은 아래에서 올라온다. 덮지 않고 오려 내기만 해서
     // 가려진 쪽엔 밑의 털·무늬가 그대로 보인다. 눈꺼풀 가장자리는 눈보다 완만한 곡선이라, 끝까지 닫히면 남는 모양이
     // 가운데가 도톰하고 양 끝이 뾰족한 초승달(감은 눈 ‿, 웃는 눈 ^)이 된다 → 뜬 눈에서 닫히며 자연스럽게 바뀐다.
@@ -8735,29 +8738,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     }
     ctx.fillStyle = iris; ctx.fillRect(-R, -R, 2 * R, 2 * R);
     if (Math.max(lid, sm) < 0.98) {
-      let pr = clamp(R * 0.74 * c.pupilSize.x, R * 0.32, R - 1.4 * S);
-      const dc = dc0;
-      if (dc) pr = clamp(pr, dc, Math.max(dc, R - dc)); // 도트: 눈동자는 최소 2×2칸(반지름 1칸), 홍채 노랑은 눈동자 둘레에 한 칸 이상 — 눈동자가 움직이거나 크기가 바뀌어도 이 범위 안에서 이어진다
+      const pr = clamp(R * 0.74 * c.pupilSize.x, R * 0.32, R - 1.4 * S);
       let ppx = c.pupil.x * S, ppy = c.pupil.y * S;
       const reach = R - pr - 0.8 * S, mm = Math.hypot(ppx, ppy);
       if (mm > reach) { ppx *= reach / mm; ppy *= reach / mm; }
       // 웃을 땐 눈동자가 아래 눈꺼풀 뒤로 숨는다: 지워 가며 흐리게 하면 눈 색과 섞여 탁해진다. 감을 땐 제자리에서 눈꺼풀에 덮인다
       // (위로 숨기면 눈꺼풀이 다 오기 전에 눈동자가 먼저 사라져, 0.65~0.85 에 머물면 눈을 까뒤집은 노란 반달이 됐다 — 사용자: 세수할 때 무섭다)
       ppy += smooth((sm - 0.5) / 0.4) * 1.05 * R;
-      const tm = dc && ctx.getTransform && ctx.getTransform();
-      const rc = tm ? pr * Math.hypot(tm.a, tm.b) : 0; // 눈동자 반지름(칸)
-      if (tm && rc <= 1.2) { // 도트: 눈동자가 2×2칸 근처로 작으면 원이 안티앨리어싱으로 번져 검정이 탁해진다 — 격자에 딱 맞는 검은 정사각형(눈동자 중심 기준, 눈꺼풀 클립은 그대로)으로
-        // 눈 한가운데(칸 모서리) + 눈동자까지 칸 수(히스테리시스로 끊음) → 눈동자·하이라이트가 늘 같은 칸 간격
-        const side = Math.max(2, Math.round(2 * rc)), cx = Math.round(tm.e) + tm.a * ppx + tm.c * ppy, cy = Math.round(tm.f) + tm.b * ppx + tm.d * ppy;
-        es[2] = snapQ(cx - side / 2, es[2], 1); es[3] = snapQ(cy - side / 2, es[3], 1);
-        ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = INK; ctx.fillRect(es[2], es[3], side, side); ctx.restore();
-      } else { ctx.beginPath(); ctx.arc(ppx, ppy, pr, 0, TAU); ctx.fillStyle = INK; ctx.fill(); }
-      if (tm) { // 도트: 하이라이트(생기용 흰 점)를 격자에 딱 맞는 한 칸 정사각형으로 — 눈동자 왼쪽 위 칸(눈동자가 2×2칸 정사각형이면 그 왼쪽 위 칸). 눈꺼풀 클립은 그대로 걸려 눈동자·눈꺼풀을 따라간다
-        let hx0, hy0;
-        if (rc <= 1.2) { hx0 = es[2]; hy0 = es[3]; } // 눈동자 정사각형의 왼쪽 위 칸: 눈동자와 늘 같은 간격
-        else { const hx = ppx - pr * 0.4, hy = ppy - pr * 0.45; hx0 = snapQ(Math.floor(tm.a * hx + tm.c * hy + Math.round(tm.e)), es[4], 1); hy0 = snapQ(Math.floor(tm.b * hx + tm.d * hy + Math.round(tm.f)), es[5], 1); es[4] = hx0; es[5] = hy0; }
-        ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = "rgba(255,255,255,0.95)"; ctx.fillRect(hx0, hy0, 1, 1); ctx.restore();
-      } else { ctx.beginPath(); ctx.arc(ppx - pr * 0.4, ppy - pr * 0.45, 1.6 * S, 0, TAU); ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.fill(); }
+      ctx.beginPath(); ctx.arc(ppx, ppy, pr, 0, TAU); ctx.fillStyle = INK; ctx.fill();
+      ctx.beginPath(); ctx.arc(ppx - pr * 0.4, ppy - pr * 0.45, 1.6 * S, 0, TAU); ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.fill();
     }
     // 눈꺼풀 가장자리: 실제 고양이 눈꺼풀 끝은 검다. 닫힐수록 눈꺼풀 끝에 검은 띠가 붙어 같이 움직여서,
     // 다 닫히면 남은 초승달이 검게 된다(눈 색을 검정과 섞지 않으니 중간에 탁해지지 않는다)
@@ -8781,6 +8770,35 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       ctx.beginPath(); ctx.moveTo(-1.05 * R, yD + (RL - Math.sqrt(RL * RL - 1.1025 * R * R))); lidCurve(ctx, yD, -1); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(-1.05 * R, cS); smileTop(ctx); ctx.stroke();
     }
+    ctx.restore();
+  }
+
+  /**
+   * 도트 눈(사용자 결정 2026-12-18): 눈을 칸 단위로 직접 찍는다 — 홍채 원·눈동자 덩어리·하이라이트 한 칸·눈꺼풀(계산은 eye-dot.js).
+   * 옛 길(안티앨리어싱 원)은 홍채와 눈동자 사이 칸이 섞인 탁한 색이 되고, 감은 눈·웃는 눈은 한 칸보다 가는 호라 끊긴 옅은 점만 남았다.
+   * 눈 한가운데는 drawFace 가 칸에 맞춘 자리(eyePair), 크기는 eye-geo 의 R. 눈동자 자리는 시선을 칸 단위로 끊어 붙잡는다(EYE_SNAP — 숨쉬기에 안 떤다).
+   * 눈꺼풀 끝 색: 밑의 털이 밝으면 검정, 어두우면 눈 색(검은 털에서도 감은 눈이 보이게 — 원본도 닫힐수록 눈 색 테두리가 남는다). 감기 시작할 때 버퍼 한 픽셀을
+   * 읽어 한 번 정하고 다 뜰 때까지 지킨다(무늬 위에서 프레임마다 뒤집히지 않게). 어질어질 눈(뱅글뱅글)은 옛 길 그대로
+   */
+  function dotEye(R, iris, es, idx) {
+    const c = cat, tm = ctx.getTransform && ctx.getTransform(); // 눈 좌표 → 버퍼 칸(고개를 돌리면 가로 배율이 준다)
+    if (!tm) return;
+    const kx = Math.hypot(tm.a, tm.b), ky = Math.hypot(tm.c, tm.d), cx = Math.round(tm.e), cy = Math.round(tm.f);
+    const lid = c.lid.x, sm = c.smile.x, ry = R * ky, pup = clamp(0.74 * c.pupilSize.x, 0.32, 1);
+    let rx = R * kx, box = eyeBox(rx, ry, pup);
+    // 두 눈 사이에 늘 한 칸 틈: 고개를 돌려 두 눈이 가까워지는 동안 눈 폭(짝수 칸)이 눈 사이 칸 수 - 1 을 넘지 않게 줄인다(칸으로 옮긴 원은 조금 넉넉해 붙을 수 있다)
+    const gap = Math.round(Math.abs(EYE_PAIR[1]) / dotCss()) - 1, wMax = Math.max(2, gap - (gap % 2));
+    if (box.w > wMax) { rx = wMax / 2 - 0.3; box = eyeBox(rx, ry, pup); }
+    if (!box.w) return;
+    // 눈동자: 가운데 + 시선(칸). 웃을 땐 아래 눈꺼풀 뒤로 내려간다(뜬 눈과 같은 식)
+    const roomX = (box.w - box.pw) / 2, roomY = (box.h - box.ph) / 2;
+    const fx = box.i0 + roomX + clamp(c.pupil.x * S * kx, -roomX, roomX), fy = box.j0 + roomY + clamp(c.pupil.y * S * ky, -roomY, roomY) + smooth((sm - 0.5) / 0.4) * 1.05 * ry;
+    const px = clamp((es[0] = snapQ(cx + fx, es[0], 1)) - cx, box.i0, box.i0 + box.w - box.pw), py = Math.max(box.j0, (es[1] = snapQ(cy + fy, es[1], 1)) - cy);
+    if (lid <= 0.3 && sm <= 0.3) EYE_DARK[idx] = null;
+    else if (EYE_DARK[idx] === null) { const u = ctx.getImageData(cx, cy, 1, 1).data; EYE_DARK[idx] = u[3] > 200 && u[0] * 299 + u[1] * 587 + u[2] * 114 < 90000; }
+    const edge = EYE_DARK[idx] ? iris : INK;
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+    for (const [i, j, k] of eyeCells(rx, ry, box, lid, sm, px, py)) { ctx.fillStyle = k === PUPIL ? INK : k === SHINE ? "rgba(255,255,255,0.95)" : k === LID ? edge : iris; ctx.fillRect(cx + i, cy + j, 1, 1); }
     ctx.restore();
   }
 

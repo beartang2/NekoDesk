@@ -71,6 +71,7 @@ describe("눈 하이라이트(도트)", () => {
   test("켜면 한 칸 크기(도트 한 칸 = 한 픽셀)의 흰 정사각형이 격자에 딱 맞게 — 눈마다 하나씩", () => {
     const { cv, n } = make();
     n.setPixel(true);
+    Object.assign((n as unknown as { cat: { lid: { x: number }; smile: { x: number } } }).cat.lid, { x: 0 }); // 뜬 눈(깜빡이는 중이면 하이라이트가 눈꺼풀에 가려진다)
     for (const k of bufferCtxs(cv)) rects.get(k)!.length = 0;
     n.draw();
     const hl = whiteCells(cv);
@@ -90,26 +91,73 @@ describe("눈동자 최소 크기(도트)", () => {
     expect(r.length).toBeGreaterThanOrEqual(2);
   });
 
-  test("도트(한 칸 3 CSS px)에서 눈동자 반지름이 한 칸 이상 — 2×2칸 아래로 줄지 않는다", () => {
-    const { cv, n } = make();
-    n.setPixel(true);
-    for (const k of bufferCtxs(cv)) pupils.delete(k);
-    n.draw();
-    const r = pupilR(cv);
-    expect(r.length).toBeGreaterThanOrEqual(2);
-    for (const x of r) expect(x).toBeGreaterThanOrEqual(3 - 1e-9);
+  /** 버퍼에 한 칸씩 찍힌 칸들(색별) — 도트 눈은 칸 단위로 직접 찍는다(eye-dot) */
+  const dots = (cv: HTMLCanvasElement, color: string) => bufferCtxs(cv).flatMap((k) => rects.get(k)!).filter((r) => r[4] === color && r[2] === 1 && r[3] === 1);
+  const INK = "#141216";
+  type Cat = { lid: { x: number }; smile: { x: number }; pupilSize: { x: number }; turn: { x: number }; eye: { c: string } };
+  /** 도트 고양이(한 칸 3px), 눈은 다 뜬 채로 시작(쉬는 동안 깜빡임·웃음이 끼지 않게) */
+  const dotCat = (look?: object) => { tsc = 1 / 3; const { cv, n } = make(); if (look) n.setAppearance(look as never); n.setPixel(true); const cat = (n as unknown as { cat: Cat }).cat; cat.lid.x = 0; cat.smile.x = 0; return { cv, n, cat }; };
+  const redraw = (cv: HTMLCanvasElement, n: Engine) => { for (const k of bufferCtxs(cv)) { rects.get(k)!.length = 0; pupils.delete(k); } n.draw(); };
+
+  test("도트 눈은 원(arc)으로 안 그리고 칸으로 찍는다: 눈마다 눈동자 4칸 이상(2×2 아래로 안 준다) + 하이라이트 흰 칸 하나 + 눈 색 칸", () => {
+    const { cv, n, cat } = dotCat();
+    redraw(cv, n);
+    expect(pupilR(cv)).toHaveLength(0); // 안티앨리어싱 원이 없다
+    expect(dots(cv, INK).length).toBeGreaterThanOrEqual(2 * 3); // 눈마다 눈동자(하이라이트 한 칸을 뺀 3칸 이상)
+    expect(whiteCells(cv)).toHaveLength(2); // 눈마다 하나
+    expect(dots(cv, cat.eye.c).length).toBeGreaterThanOrEqual(2 * 8); // 홍채
+    for (const r of [...dots(cv, INK), ...dots(cv, cat.eye.c), ...whiteCells(cv)]) expect(Number.isInteger(r[0]) && Number.isInteger(r[1])).toBe(true);
   });
-  test("눈동자가 2×2칸 근처로 작으면(작은 고양이) 격자에 딱 맞는 검은 2×2칸 정사각형 — 안티앨리어싱 원이 아니다", () => {
-    tsc = 1 / 3; // 버퍼 한 칸 = 화면 3px
-    const { cv, n } = make();
-    (n as unknown as { setScale(s: number): void }).setScale(0.5); // 기본(0.7~0.8)보다 작은 고양이: 눈동자 반지름 약 1칸
-    n.setPixel(true);
-    for (const k of bufferCtxs(cv)) { pupils.delete(k); rects.get(k)!.length = 0; }
-    n.draw();
-    expect(pupilR(cv)).toHaveLength(0); // 원(arc)으로 안 그린다
-    const sq = bufferCtxs(cv).flatMap((k) => rects.get(k)!).filter((r) => r[4] === "#141216");
-    expect(sq).toHaveLength(2); // 눈마다 하나
-    for (const [x, y, w, h] of sq) { expect([w, h]).toEqual([2, 2]); expect(Number.isInteger(x) && Number.isInteger(y)).toBe(true); }
+
+  test("눈동자가 가장 작을 때도 2×2칸 — 하이라이트는 눈동자 왼쪽 위 칸", () => {
+    const { cv, n, cat } = dotCat();
+    cat.pupilSize.x = 0.3; // 놀람처럼 가장 작게
+    redraw(cv, n);
+    const ink = dots(cv, INK), hi = whiteCells(cv);
+    expect(ink.length).toBe(2 * 3); expect(hi).toHaveLength(2); // 2×2 에서 왼쪽 위 한 칸이 하이라이트
+    const x0 = Math.min(...ink.map((r) => r[0]), ...hi.map((r) => r[0])), y0 = Math.min(...ink.map((r) => r[1]), ...hi.map((r) => r[1]));
+    for (const r of hi) expect([r[0], r[1]]).toEqual([x0, y0]); // 목 문맥은 두 눈이 같은 자리에 겹친다
+  });
+
+  test("직접 고른 눈 색도 그 색 그대로(섞인 색 없이): 찍힌 칸의 색은 눈 색·검정·흰색뿐", () => {
+    const { cv, n } = dotCat({ eye: "custom", eyeColor: "#c05ad0" });
+    redraw(cv, n);
+    expect(dots(cv, "#c05ad0").length).toBeGreaterThanOrEqual(2 * 8);
+    for (const col of ["yellow", "white", "green", "blue"]) { const c = dotCat({ eye: col }); redraw(c.cv, c.n); expect(dots(c.cv, c.cat.eye.c).length).toBeGreaterThanOrEqual(2 * 8); }
+  });
+
+  const closedCount = (k: number) => { expect(k).toBeGreaterThanOrEqual(2 * 4); expect(k).toBeLessThanOrEqual(2 * 6); }; // 눈마다 4~6칸의 호
+  test("감은 눈·웃는 눈도 보인다: 다 감으면 눈마다 4~6칸의 호(‿), 다 웃으면(^) — 사라지지 않는다. 밝은 털 위에선 검정으로", () => {
+    const { cv, n, cat } = dotCat();
+    cat.lid.x = 1; redraw(cv, n);
+    closedCount(dots(cv, INK).length); expect(whiteCells(cv)).toHaveLength(0); expect(dots(cv, cat.eye.c)).toHaveLength(0);
+    cat.lid.x = 0; cat.smile.x = 1; redraw(cv, n);
+    closedCount(dots(cv, INK).length); expect(dots(cv, cat.eye.c)).toHaveLength(0);
+  });
+
+  test("감기는 동안 칸 수가 줄기만 한다(한 번에 커지지 않는다) — 0→1 을 50걸음으로", () => {
+    const { cv, n, cat } = dotCat();
+    let prev = Infinity;
+    for (let k = 0; k <= 50; k++) { cat.lid.x = k / 50; redraw(cv, n); const c = dots(cv, INK).length + dots(cv, cat.eye.c).length + whiteCells(cv).length; expect(c).toBeLessThanOrEqual(prev); expect(c).toBeGreaterThan(0); prev = c; }
+  });
+
+  test("밑의 털이 어두우면 눈꺼풀 끝·감은 눈은 눈 색으로(검은 털에서도 보인다) — 감기 시작할 때 한 번 정하고 감은 동안 안 바뀐다", () => {
+    const { cv, n, cat } = dotCat();
+    let dark = true;
+    for (const k of bufferCtxs(cv)) (ctxs.get(k) as { getImageData: unknown }).getImageData = (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(4 * w * h).fill(dark ? 20 : 240).map((v, i) => (i % 4 === 3 ? 255 : v)) });
+    cat.lid.x = 1; redraw(cv, n);
+    closedCount(dots(cv, cat.eye.c).length); expect(dots(cv, INK)).toHaveLength(0); // 어두운 털: 눈 색
+    dark = false; redraw(cv, n); // 감은 채로는 다시 읽지 않는다(무늬 위에서 뒤집히지 않게)
+    closedCount(dots(cv, cat.eye.c).length); expect(dots(cv, INK)).toHaveLength(0);
+    cat.lid.x = 0; redraw(cv, n); cat.lid.x = 1; redraw(cv, n); // 떴다 다시 감으면 그때의 털로
+    closedCount(dots(cv, INK).length); expect(dots(cv, cat.eye.c)).toHaveLength(0);
+  });
+
+  test("돌아서는 동안(가로가 좁아져도) 눈동자는 세로 4칸을 지킨다 — 2×2 로 작아지지 않는다", () => {
+    const { cv, n, cat } = dotCat();
+    cat.turn.x = 0.6; redraw(cv, n);
+    const ink = dots(cv, INK), hi = whiteCells(cv), ys = [...ink, ...hi].map((r) => r[1]);
+    expect(Math.max(...ys) - Math.min(...ys) + 1).toBeGreaterThanOrEqual(4);
   });
 });
 
