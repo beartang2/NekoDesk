@@ -86,7 +86,7 @@ export function labOf(r, g, b, out) {
  * 맞출 색 후보로 센다(눈 고리가 검정에 먹히지 않게). 이웃에 없어도 그 색 선분 위의 번짐 칸만 잡는다.
  * 처리 순서: 알파 컷·톤 뒤, 홀로 남은 점 지우기·윤곽선 앞 — 반투명 점(mask 3)은 이웃으로도 대상으로도 안 센다. 문턱(ΔE76)은 1~2칸 폭의 번짐만 잡게:
  */
-const BLEND = { near: 10, span: 30, perp: 12, t0: 0.15, t1: 0.85, tie: 5, chromaGap: 15, chromaBias: 2.8 };
+const BLEND = { near: 10, span: 40, perp: 10, t0: 0.2, t1: 0.8, tie: 5, chromaGap: 15, chromaBias: 2.8 };
 let labL = new Float32Array(0), labA = new Float32Array(0), labB = new Float32Array(0), stable = new Uint8Array(0), fixAt = new Int32Array(0), fixRGB = new Uint8Array(0);
 const NB8 = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
 const nbBuf = new Int32Array(8), labTmp = [0, 0, 0];
@@ -138,9 +138,9 @@ export function cleanBlend(d, mask, w, h, anchors) {
       if (bi < 0) continue; // 두 색 사이에 놓이지 않은 고유 색
       const li2 = ba >= 0 ? an[ba].l : [labL[bj], labA[bj], labB[bj]], di = dist(p, bi), dj = Math.hypot(labL[p] - li2[0], labA[p] - li2[1], labB[p] - li2[2]);
       const chI = Math.hypot(labA[bi], labB[bi]), chJ = Math.hypot(li2[1], li2[2]);
-      // 어느 쪽으로: 두 끝의 채도 차이가 뚜렷하면(눈 노랑·코 분홍 대 검정·털) 채도 높은 쪽이 chromaBias 배까지 멀어도 그쪽으로 — 얇은 고리가 끊기지 않는다. 아니면 더 가까운 쪽(비슷하면 채도 높은 쪽)
+      // 어느 쪽으로: 끝점이 anchor(눈 홍채색)이고 채도 차이가 뚜렷하면 anchor 가 chromaBias 배까지 멀어도 그쪽으로 — 얇은 눈 고리가 끊기지 않는다. 아니면 더 가까운 쪽(비슷하면 채도 높은 쪽)
       const hiI = chI >= chJ, dHi = hiI ? di : dj, dLo = hiI ? dj : di;
-      const pickI = Math.abs(chI - chJ) > chromaGap && dHi <= chromaBias * dLo ? hiI : Math.abs(di - dj) <= tie ? hiI : di < dj;
+      const pickI = ba >= 0 && Math.abs(chI - chJ) > chromaGap && dHi <= chromaBias * dLo ? hiI : Math.abs(di - dj) <= tie ? hiI : di < dj; // 채도 편향은 anchor(눈 홍채색)가 끝점일 때만 — 일반 경계는 더 가까운 쪽이라 색 왜곡이 작다
       const src = pickI ? [d[bi * 4], d[bi * 4 + 1], d[bi * 4 + 2]] : ba >= 0 ? an[ba].c : [d[bj * 4], d[bj * 4 + 1], d[bj * 4 + 2]];
       fixAt[nf] = p; fixRGB[nf * 3] = src[0]; fixRGB[nf * 3 + 1] = src[1]; fixRGB[nf * 3 + 2] = src[2]; nf++;
     }

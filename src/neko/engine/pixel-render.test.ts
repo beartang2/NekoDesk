@@ -205,3 +205,32 @@ describe("중간 윤곽선(기본)", () => {
     }
   });
 });
+
+describe("고양이처럼 안티앨리어싱된 가장자리에도 윤곽선이 붙는다(네 단계 모두)", () => {
+  /** 5×5 칸 몸통의 가장자리에 알파가 90·170 인 부분 투명 한 겹이 둘린 실루엣(고양이 가장자리처럼) */
+  const cat = (w = 11, h = 11) => img(w, h, (x, y) => {
+    const dx = Math.max(2 - x, x - 8, 0), dy = Math.max(2 - y, y - 8, 0), r = Math.max(dx, dy);
+    return r === 0 ? [200, 100, 50, 255] : r === 1 ? [200, 100, 50, (x + y) % 2 ? 170 : 90] : [0, 0, 0, 0];
+  });
+  const solid = (d: Uint8ClampedArray, w: number) => [...d].filter((_, i) => i % 4 === 3 && d[i] > 0).length;
+
+  test("끔이 아니면 몸의 가장자리가 윤곽색(원래 색 × 0.4)을 띤다 — 안쪽·중간·바깥 모두, 안티앨리어싱 가장자리여도", () => {
+    for (const mode of ["in", "mid", "out"] as const) {
+      const d = cat(); dotPass(d, 11, 11, { outline: mode });
+      const dark = [...Array(121).keys()].filter((p) => d[p * 4 + 3] === 255 && d[p * 4] <= 90 && d[p * 4 + 1] <= 45).length;
+      expect(dark).toBeGreaterThan(8); // 윤곽선 칸이 여럿 있다
+    }
+    const off = cat(); dotPass(off, 11, 11, { outline: false });
+    expect([...Array(121).keys()].filter((p) => off[p * 4 + 3] === 255 && off[p * 4] <= 90).length).toBe(0);
+  });
+
+  test("물건(꽉 찬 칸 실루엣)과 같은 규칙: 두 경우 모두 중간은 아래·오른쪽에 한 줄이 늘고, 안쪽은 몸이 안 커진다", () => {
+    const solidBody = () => img(11, 11, (x, y) => (x >= 2 && x <= 8 && y >= 2 && y <= 8 ? [200, 100, 50, 255] : [0, 0, 0, 0]));
+    for (const mk of [cat, solidBody]) {
+      const off = mk(), mid = mk(), inn = mk();
+      dotPass(off, 11, 11, { outline: false }); dotPass(mid, 11, 11, { outline: "mid" }); dotPass(inn, 11, 11, { outline: "in" });
+      expect(solid(inn, 11)).toBe(solid(off, 11));
+      expect(solid(mid, 11)).toBeGreaterThan(solid(off, 11));
+    }
+  });
+});
