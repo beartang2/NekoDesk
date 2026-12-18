@@ -36,6 +36,7 @@ const OUTLINE_K = 0.4; // 윤곽선 = 이웃 부위 색 × 이 값
  * 불투명 실루엣의 안티앨리어싱 가장자리(한쪽 이웃은 짙고 반대쪽은 빔)는 어느 한 방향에 비슷한 이웃이 없어 평평하지 않다. 불투명 = OPQ 이상
  */
 const FLAT_TOL = 14;
+const STRIP_TOL = 28; // 가는 반투명 띠: 곁의 가는 칸과 알파가 이 안으로 비슷하면 이어진 띠로 본다
 const K_FLAT = 1, K_OPQ = 2;
 let kind = new Uint8Array(0);
 /** 칸 종류 표(kind)를 만든다 — 원래 알파로, 알파를 바꾸기 전에 불러야 한다 */
@@ -67,7 +68,7 @@ const levelOf = (a, prev) => {
   return l < 1 ? 1 : l > STEPS - 1 ? STEPS - 1 : l;
 };
 
-let mask = new Uint8Array(0), inner = new Int32Array(0), lvl = new Uint8Array(0), pend = new Int32Array(0);
+let mask = new Uint8Array(0), inner = new Int32Array(0), lvl = new Uint8Array(0), pend = new Int32Array(0), pa = new Uint8Array(0);
 const NB4X = [0, -1, 1, 0], NB4Y = [-1, 0, 0, 1]; // 위·왼·오른·아래
 
 /**
@@ -77,7 +78,7 @@ const NB4X = [0, -1, 1, 0], NB4Y = [-1, 0, 0, 1]; // 위·왼·오른·아래
  */
 export function alphaPass(d, w, h, mem) {
   const n = w * h;
-  if (mask.length < n) { mask = new Uint8Array(n); lvl = new Uint8Array(n); pend = new Int32Array(n); }
+  if (mask.length < n) { mask = new Uint8Array(n); lvl = new Uint8Array(n); pend = new Int32Array(n); pa = new Uint8Array(n); }
   if (mem && (mem.w !== w || mem.h !== h)) { mem.lv = new Uint8Array(n); mem.w = w; mem.h = h; }
   const prevLv = mem ? mem.lv : null;
   kindMask(d, w, h);
@@ -85,7 +86,9 @@ export function alphaPass(d, w, h, mem) {
   //  · 불투명(OPQ 이상) → 꽉 채움.
   //  · 평평한 반투명 칸 → 알파를 STEPS 단으로 끊은 면(그림자·페이드 중인 물건 안쪽·입자 꼬리).
   //  · 그 밖의 옅은 칸(실루엣 가장자리): 불투명 칸 곁이면 예전 그대로(EDGE 이상 꽉 채움·아니면 비움 — 불투명한 것의 가장자리는 또렷하게),
-  //    아니고 평평한 반투명 면 곁이면 그 면의 단으로 — 칸의 절반 이상이 덮였을 때만(면이 칸 모양으로 또렷하게 끝난다), 둘 다 아니면(가는 선) 예전 그대로.
+  //    아니고 평평한 반투명 면 곁이면 그 면의 단으로 — 칸의 절반 이상이 덮였을 때만(면이 칸 모양으로 또렷하게 끝난다).
+  //    둘 다 아닌 가는 것: 곁에 비슷한 알파의 가는 칸이 이어지고 훨씬 짙은 이웃이 없으면 가는 반투명 띠(물웅덩이·빗줄기·눈송이)라 제 단의 반투명으로 —
+  //    꽉 채우면 어두운 막대가 된다. 홀로 선 칸·알파가 들쭉날쭉한 가는 선·번진 가장자리의 바깥 겹(안쪽에 훨씬 짙은 칸)은 예전 그대로(EDGE 이상 꽉 채움·아니면 비움).
   let np = 0;
   for (let y = 0, p = 0, i = 0; y < h; y++) {
     for (let x = 0; x < w; x++, p++, i += 4) {
@@ -100,25 +103,28 @@ export function alphaPass(d, w, h, mem) {
       mask[p] = 255; pend[np++] = p; // 가장자리 후보 — 이웃 칸이 다 정해진 뒤에 정한다
     }
   }
+  for (let q = 0; q < np; q++) pa[pend[q]] = d[pend[q] * 4 + 3]; // 가장자리 후보의 원래 알파(정하는 순서와 상관없이 이웃을 보게 — 끝나면 지운다)
   for (let q = 0; q < np; q++) {
-    const p = pend[q], i = p * 4, a = d[i + 3], x = p % w, y = (p - x) / w;
-    let nOpq = 0, top = 0;
+    const p = pend[q], i = p * 4, a = pa[p], x = p % w, y = (p - x) / w;
+    let nOpq = 0, top = 0, like = 0, hi = 0;
     for (let m = 0; m < 4; m++) {
       const xx = x + NB4X[m], yy = y + NB4Y[m];
       if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
-      const kk = kind[yy * w + xx];
-      if (kk === K_OPQ) nOpq++; else if (kk === K_FLAT && lvl[yy * w + xx] > top) top = lvl[yy * w + xx];
+      const nb = yy * w + xx, kk = kind[nb];
+      if (kk === K_OPQ) nOpq++; else if (kk === K_FLAT) { if (lvl[nb] > top) top = lvl[nb]; } else if (pa[nb]) { if (pa[nb] > a + STRIP_TOL) hi++; else if (a - pa[nb] <= STRIP_TOL) like++; }
     }
     let l = 0, on = 0;
     if (!nOpq && top) { // 평평한 반투명 면의 가장자리: 그 면의 단으로, 칸의 절반 이상이 덮였을 때만
       const was = prevLv ? prevLv[p] : 0, need = LVA[top] * KEEP_FRAC * (was ? 1 - KEEP_HYST : 1 + KEEP_HYST);
       if (a >= need) { l = top; on = 1; }
-    } else if (a >= EDGE) on = 2; // 불투명 실루엣 가장자리·가는 선: 꽉 채운다
+    } else if (!nOpq && like && !hi && a >= FAINT) { l = levelOf(a, prevLv ? prevLv[p] : 0); on = 1; } // 가는 반투명 띠: 제 단의 반투명(가장자리 후보는 다 OPQ 미만이다). 곁에 훨씬 짙은 칸이 있으면(hi) 번진 가장자리의 바깥 겹이라 예전 그대로
+    else if (a >= EDGE) on = 2; // 불투명 실루엣 가장자리·홀로 선 가는 칸: 꽉 채운다
     if (on === 1) { mask[p] = 3; lvl[p] = l; d[i + 3] = LVA[l]; }
     else if (on === 2) { mask[p] = 1; d[i + 3] = 255; }
     else { mask[p] = 0; d[i + 3] = 0; }
     if (prevLv) prevLv[p] = on === 1 ? l : 0;
   }
+  for (let q = 0; q < np; q++) pa[pend[q]] = 0;
   // 2) 홀로 남은 점 지우기(가는 수염·반짝이가 알파 컷에서 한 칸만 살아남은 것) — 위·아래·왼·오른쪽에 칠한 칸이 하나도 없는 칸
   for (let y = 0, p = 0; y < h; y++) {
     for (let x = 0; x < w; x++, p++) {
@@ -135,18 +141,20 @@ export function alphaPass(d, w, h, mem) {
  *  한 칸 두께의 선·끝(수염·귀 끝: 마주 보는 두 쪽이 비었거나 세 쪽 이상이 빈 칸)은 안쪽 윤곽색이 되지 않고 원래 색 그대로. 몸 안쪽 경계(눈·무늬)는 안 건드린다.
  *  몸 = 불투명 칸 + 반투명 면 중 LV_BODY 단 이상(페이드 중인 물건). 반투명 몸의 윤곽은 단에 비례해 옅다 — 안쪽 어둡기는 단 비율만큼만, 바깥 한 줄은 그 몸의 알파로(끝에 가서 한꺼번에 튀지 않게).
  *  그림자 같은 옅은 면(LV_BODY 미만)엔 윤곽선이 없다. 바깥 한 줄은 빈 칸과 몸보다 옅은 반투명 칸(발밑 그림자) 위에 얹는다
+ *  바깥 한 줄은 두께가 두 칸 이상인 곳만 드리운다: 가로·세로 양쪽에 몸 이웃이 있는 칸만 — 한 칸 두께의 선·작은 입자(수염·눈송이·줄)는 제 크기보다 윤곽선이 커지지 않게 안 붙인다.
  * 알파 정리(alphaPass)가 같은 그림으로 채운 칸 표를 읽는다
  */
 export function outlinePass(d, w, h) {
   const n = w * h;
   if (inner.length < n) inner = new Int32Array(n);
-  const solid = (q) => mask[q] === 1 || (mask[q] === 3 && lvl[q] >= LV_BODY);
-  const strength = (q) => (mask[q] === 1 ? 1 : (lvl[q] - LV_BODY + 1) / (STEPS - LV_BODY));
+  // 몸 칸 표(sol): 불투명 칸 + LV_BODY 단 이상의 반투명 칸. 알파 정리가 쓰던 kind 표를 이어 쓴다(이 뒤엔 안 읽는다)
+  const sol = kind;
+  for (let p = 0; p < n; p++) sol[p] = mask[p] === 1 || (mask[p] === 3 && lvl[p] >= LV_BODY) ? 1 : 0;
   let ni = 0; // 안쪽으로 어둡게 할 칸 목록 — 바깥 한 줄을 붙이기 전의 몸 모양으로 정한다
   for (let y = 0, p = 0; y < h; y++) {
     for (let x = 0; x < w; x++, p++) {
-      if (!solid(p)) continue;
-      const up = y > 0 && !solid(p - w), dn = y < h - 1 && !solid(p + w), lf = x > 0 && !solid(p - 1), rt = x < w - 1 && !solid(p + 1);
+      if (!sol[p]) continue;
+      const up = y > 0 && !sol[p - w], dn = y < h - 1 && !sol[p + w], lf = x > 0 && !sol[p - 1], rt = x < w - 1 && !sol[p + 1];
       if (!(up || lf)) continue; // 몸 안쪽·아래·오른쪽 가장자리는 안쪽 윤곽 대상이 아니다
       if ((up && dn) || (lf && rt) || up + dn + lf + rt >= 3) continue; // 한 칸 두께의 선·끝: 원래 색
       inner[ni++] = p;
@@ -154,13 +162,17 @@ export function outlinePass(d, w, h) {
   }
   for (let y = 0, p = 0; y < h; y++) { // 바깥 한 줄: 위·왼쪽 이웃(몸의 아래·오른쪽에 붙는다)의 색을 어둡게
     for (let x = 0; x < w; x++, p++) {
+      if (sol[p]) continue;
       const m = mask[p];
-      if (m === 1 || m === 2) continue;
-      if (m === 3 && lvl[p] >= LV_BODY) continue;
+      if (m === 2) continue;
+      // 드리우는 쪽은 두께가 두 칸 이상인 몸 칸만: 그 칸의 가로 이웃 하나와 세로 이웃 하나가 몸이다
+      const q1 = p - w, q2 = p - 1;
+      const fromUp = y > 0 && sol[q1] === 1 && (y > 1 && sol[q1 - w] === 1) && ((x > 0 && sol[q1 - 1] === 1) || (x < w - 1 && sol[q1 + 1] === 1));
+      const fromLf = x > 0 && sol[q2] === 1 && (x > 1 && sol[q2 - 1] === 1) && ((y > 0 && sol[q2 - w] === 1) || (y < h - 1 && sol[q2 + w] === 1));
+      if (!fromUp && !fromLf) continue;
       let r = 0, g = 0, b = 0, c = 0, al = 0;
-      if (y > 0 && solid(p - w)) { const j = (p - w) * 4; r += d[j]; g += d[j + 1]; b += d[j + 2]; c++; al = Math.max(al, d[j + 3]); }
-      if (x > 0 && solid(p - 1)) { const j = (p - 1) * 4; r += d[j]; g += d[j + 1]; b += d[j + 2]; c++; al = Math.max(al, d[j + 3]); }
-      if (!c) continue;
+      if (fromUp) { const j = q1 * 4; r += d[j]; g += d[j + 1]; b += d[j + 2]; c++; al = d[j + 3]; }
+      if (fromLf) { const j = q2 * 4; r += d[j]; g += d[j + 1]; b += d[j + 2]; c++; if (d[j + 3] > al) al = d[j + 3]; }
       const i = p * 4;
       if (m === 3 && d[i + 3] >= al) continue; // 이미 이 줄보다 짙은 반투명 칸
       const k = OUTLINE_K / c;
@@ -169,7 +181,7 @@ export function outlinePass(d, w, h) {
     }
   }
   for (let q = 0; q < ni; q++) { // 안쪽: 바깥 한 줄의 색을 읽은 뒤에 어둡게(원래 색을 읽도록). 반투명 몸은 단에 비례해
-    const j = inner[q], i = j * 4, f = 1 - (1 - OUTLINE_K) * strength(j);
+    const j = inner[q], i = j * 4, st = mask[j] === 1 ? 1 : (lvl[j] - LV_BODY + 1) / (STEPS - LV_BODY), f = 1 - (1 - OUTLINE_K) * st;
     d[i] *= f; d[i + 1] *= f; d[i + 2] *= f;
   }
 }
