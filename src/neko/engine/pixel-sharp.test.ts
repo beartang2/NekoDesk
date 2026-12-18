@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { bayerAt, cleanBlend, dotPass, labOf } from "./pixel-render";
+import { cleanBlend, dotPass, labOf } from "./pixel-render";
 import { cellRect, cellsOf, dotOpts, stageGrid } from "./pixel-layer";
 
 /**
- * 선명(사용자 지시 2026-12-18): 섞인 중간색만 정리 — 눈처럼 작고 얇은 부분이 표결에서 지지 않는다. 옅은 칸은 진짜 알파 밀도의 베이어 점.
+ * 선명(사용자 지시 2026-12-18): 섞인 중간색만 정리 — 눈처럼 작고 얇은 부분이 표결에서 지지 않는다. 옅은 면은 선명이어도 같은 납작한 반투명 면(점·디더 없음).
  * 엔진 밖 층(창문·가구·벽 선물)도 같은 칸 격자를 쓴다(pixel-layer)
  */
 type Px = [number, number, number, number];
@@ -14,22 +14,14 @@ const img = (w: number, h: number, f: (x: number, y: number) => Px) => {
 };
 const px = (d: Uint8ClampedArray, w: number, x: number, y: number) => [...d.slice((y * w + x) * 4, (y * w + x) * 4 + 4)];
 
-describe("베이어 4×4 반투명", () => {
-  test("임계값 표: 0..1 사이, 4×4 안에서 모두 다르고 평균이 가운데", () => {
-    const t = [] as number[];
-    for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) t.push(bayerAt(x, y));
-    expect(new Set(t).size).toBe(16);
-    expect(Math.min(...t)).toBeGreaterThan(0); expect(Math.max(...t)).toBeLessThan(1);
-    expect(t.reduce((a, b) => a + b, 0) / 16).toBeCloseTo(0.5, 5);
-    expect(bayerAt(5, 9)).toBe(bayerAt(1, 1)); // 4 칸마다 되풀이
-  });
-  test("옅은 칸은 알파가 짙을수록 많이 찍힌다(진짜 알파만큼 — 선명이어도 부풀리지 않는다). 같은 알파면 어느 프레임이나 같은 자리", () => {
-    const w = 16, h = 16, count = (a: number) => { const d = img(w, h, () => [20, 20, 20, a]); dotPass(d, w, h, { outline: false, sharp: true }); return { d, n: [...d].filter((_, i) => i % 4 === 3 && d[i] > 0).length }; };
-    const lo = count(50).n, mid = count(90).n, hi = count(120).n;
-    expect(lo).toBeLessThan(mid); expect(mid).toBeLessThan(hi);
-    expect(mid / 256).toBeGreaterThan(0.3); expect(mid / 256).toBeLessThan(0.4); // 알파 90 = 0.35
-    expect(count(90).d).toEqual(count(90).d);
-    expect(count(20).n).toBe(0); // 아주 옅은 건 비운다
+describe("반투명 면(선명이어도 같다)", () => {
+  test("옅은 칸은 점이 아니라 면: 같은 알파면 모든 칸이 한 값(알파 90 → 2단 85), 선명을 켜도 안 부풀고 안 흩어진다. 아주 옅은 건 비운다", () => {
+    const w = 16, h = 16, run = (a: number, sharp: boolean) => { const d = img(w, h, () => [20, 20, 20, a]); dotPass(d, w, h, { outline: false, sharp }); return d; };
+    for (const sharp of [false, true]) {
+      expect(new Set([...run(90, sharp)].filter((_, i) => i % 4 === 3))).toEqual(new Set([85]));
+      expect(new Set([...run(20, sharp)].filter((_, i) => i % 4 === 3))).toEqual(new Set([0]));
+    }
+    expect(run(90, true)).toEqual(run(90, false)); // 선명이어도 같은 면
   });
 });
 
@@ -64,9 +56,9 @@ describe("섞인 중간색 정리(선명)", () => {
     expect(n).toBe(0);
   });
 
-  test("반투명 점·빈 칸은 이웃으로도 대상으로도 안 센다", () => {
+  test("반투명 면·빈 칸은 이웃으로도 대상으로도 안 센다", () => {
     const w = 9, h = 5, d = img(w, h, (x) => (x < 4 ? K : x === 4 ? OL : Y)), mask = new Uint8Array(w * h).fill(1);
-    for (let y = 0; y < h; y++) mask[y * w + 4] = 3; // 올리브 칸이 반투명 점이다
+    for (let y = 0; y < h; y++) mask[y * w + 4] = 3; // 올리브 칸이 반투명 면이다
     expect(cleanBlend(d, mask, w, h)).toBe(0);
     expect(px(d, w, 4, 2)).toEqual([128, 110, 42, 255]);
   });

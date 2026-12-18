@@ -1,7 +1,7 @@
 /**
  * 도트 렌더(개발자 스위치, 맥만) — 엔진이 그린 그림은 그대로 두고, 화면에 나가기 직전 래스터만 도트 아트처럼 바꾼다.
  *
- * 길: 엔진이 '도트 한 칸 = 한 픽셀'인 작은 그림(DPR = 1/dot)으로 그린다 → 알파 컷(반투명 없음) → 윤곽선(1칸)
+ * 길: 엔진이 '도트 한 칸 = 한 픽셀'인 작은 그림(DPR = 1/dot)으로 그린다 → 알파 정리(불투명은 컷, 원래 반투명인 면은 6단의 납작한 반투명 면) → 윤곽선(1칸)
  * → 화면 캔버스에 1:1 로 옮기고, CSS(image-rendering: pixelated)가 정수배로 키운다. 색을 박아 두지 않는다 — 털색·무늬·옷·포인트색은
  * 엔진이 그린 그대로 따라오고, 여기선 픽셀의 밝기·알파·이웃만 본다.
  * 같은 길을 엔진 밖 층(창문·가구·선물 정지 그림·엔진의 벽 층)도 createDot 으로 탄다(pixel-layer).
@@ -21,46 +21,55 @@ export function dotSize(level, dpr) {
   return Math.max(1, Math.round(css * r)) / r;
 }
 
-const CUT = 128;       // 알파가 이 이상이면 꽉 채우고 아니면 비운다
-const FAINT = 26;      // 옅은 것(그림자·입자 꼬리)의 아래 끝: 알파 0.1 미만은 생략한다
-const EDGE = 96;       // 옅지만 평평하지 않은 칸(실루엣 가장자리): 이 이상이면 꽉 채우고 아니면 비운다 — 가장자리가 점선이 되지 않게
-const DOT_ALPHA = 102; // 옅은 평평한 칸에 찍는 점의 알파(0.4): 점은 아주 반투명하게 — 진한 체크무늬가 되지 않게. 밀도는 진짜 알파(a / 255)
+export const STEPS = 6;       // 반투명 단계: 비움(0)과 불투명(255) 사이를 6등분 — 알파 1/6..5/6 다섯 단이 반투명 면, 양 끝이 비움·불투명(사용자 결정 2026-12-18)
+export const LVA = Array.from({ length: STEPS + 1 }, (_, k) => Math.round((k * 255) / STEPS)); // 단 → 알파(0..255)
+const OPQ = ((STEPS - 0.5) * 255) / STEPS; // 이 이상은 불투명(맨 위 단과의 가운데)
+const FAINT = 21;      // 옅은 면(그림자·입자 꼬리)의 아래 끝: 맨 아래 단(1/6)의 반 미만(알파 0.08 미만)은 비운다
+const EDGE = 96;       // 반투명 면 곁이 아닌 옅은 가장자리 칸(불투명 실루엣의 안티앨리어싱·가는 선): 이 이상이면 꽉 채우고 아니면 비운다 — 가장자리가 또렷하게
+const LV_HYST = 0.15;  // 단 경계 히스테리시스(단 간격의 비율): 지난 프레임의 단에서 이만큼 더 벗어나야 바뀐다 — 알파가 조금씩 변해도 경계 칸이 오락가락하지 않게
+const KEEP_FRAC = 0.5; // 반투명 면 가장자리 칸을 남기는 기준: 면 알파의 이 비율 이상(= 칸의 절반 이상이 덮임)
+const KEEP_HYST = 0.15; // 위 기준의 히스테리시스(지난 프레임에 남겼으면 기준을 이만큼 낮추고, 안 남겼으면 높인다)
+const LV_BODY = 3;     // 윤곽선을 두르는 반투명 몸의 가장 옅은 단(알파 0.5 이상) — 그보다 옅은 건 그림자·입자 꼬리라 윤곽선이 없다. 윤곽 세기는 단에 비례
 const TONE_STEP = 0.1; // 톤 한 단계: 밝기의 제곱근(지각 밝기에 가깝다) 0.1 — 한 재질의 명암이 두세 단으로 끊긴다(색 보존 톤)
 const TONE_FLOOR = 0.27; // 가장 어두운 톤: 완전 검정보다 살짝 위 — 검은 털이 윤곽선과 구분된다
 const OUTLINE_K = 0.4; // 윤곽선 = 이웃 부위 색 × 이 값
 const KEEP_MAX = 3;    // 색 보존 톤이 한 번에 곱하는 가장 큰 값(아주 어두운 색의 잡티를 키우지 않게)
 
-/** 4×4 베이어(순서 있는 디더) 임계값 표 — 표준 행렬. 도트 변환의 옅은 칸이 쓰고, 이후 페이드·그림자·입자 효과도 같은 함수를 쓸 수 있게 한 곳에 둔다 */
-const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-/** 화면 칸 (x, y) 의 디더 임계값(0..1 사이, 칸마다 다르다). 알파 a(0..1)가 이보다 크면 찍는다 — 같은 알파면 칸 자리가 같아 가만히 있는 반투명은 무늬도 가만히 있다 */
-export const bayerAt = (x, y) => (BAYER4[((y & 3) << 2) | (x & 3)] + 0.5) / 16;
-/** 8×8 베이어(4×4 를 되풀이해 키운 표준 행렬) — 점 무늬가 덜 규칙적이다. 비교용 */
-const BAYER8 = (() => { const t = new Array(64); for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { const q = BAYER4[((y & 3) << 2) | (x & 3)], r = (y >> 2) * 2 + (x >> 2); t[y * 8 + x] = 4 * q + [0, 2, 3, 1][r]; } return t; })();
-export const bayerAt8 = (x, y) => (BAYER8[((y & 7) << 3) | (x & 7)] + 0.5) / 64;
-/** 옅은 칸에 쓰는 베이어: 4×4 (BAYER_SIZE 8 로 바꾸면 8×8) */
-const BAYER_SIZE = 4;
-const thr = BAYER_SIZE === 8 ? bayerAt8 : bayerAt;
-
-/** 평평한 반투명 칸(옅은 그림자·입자 꼬리): 알파가 0 과 255 사이이고 가로 이웃 하나·세로 이웃 하나가 거의 같은 알파(±FLAT_TOL)다. 실루엣 가장자리(바깥은 0, 안은 짙음)·흐린 가장자리 그림자는 빠진다 */
-const FLAT_TOL = 8;
-let flat = new Uint8Array(0);
-/** 평평한 칸 표를 만들어 돌려준다(원래 알파로 — 알파를 바꾸기 전에 불러야 한다). 평평한 칸이 하나도 없으면 null */
-function flatMask(d, w, h) {
+/**
+ * 칸의 종류(알파로만): 평평한 반투명 칸 = 알파가 FAINT~OPQ 사이이고 가로 이웃 하나·세로 이웃 하나가 거의 같은 알파(±FLAT_TOL)다 — 그림자·페이드 중인 물건 안쪽·입자 꼬리의 완만한 띠.
+ * 불투명 실루엣의 안티앨리어싱 가장자리(한쪽 이웃은 짙고 반대쪽은 빔)는 어느 한 방향에 비슷한 이웃이 없어 평평하지 않다. 불투명 = OPQ 이상
+ */
+const FLAT_TOL = 14;
+const K_FLAT = 1, K_OPQ = 2;
+let kind = new Uint8Array(0);
+/** 칸 종류 표(kind)를 만든다 — 원래 알파로, 알파를 바꾸기 전에 불러야 한다 */
+function kindMask(d, w, h) {
   const n = w * h;
-  if (flat.length < n) flat = new Uint8Array(n);
-  let any = false;
+  if (kind.length < n) kind = new Uint8Array(n);
   for (let y = 0, p = 0; y < h; y++) {
     for (let x = 0; x < w; x++, p++) {
       const a = d[p * 4 + 3];
-      if (a < FAINT || a >= CUT) { flat[p] = 0; continue; }
+      if (a >= OPQ) { kind[p] = K_OPQ; continue; }
+      if (a < FAINT) { kind[p] = 0; continue; }
       const hs = (x > 0 && Math.abs(d[(p - 1) * 4 + 3] - a) <= FLAT_TOL) || (x < w - 1 && Math.abs(d[(p + 1) * 4 + 3] - a) <= FLAT_TOL);
       const vs = (y > 0 && Math.abs(d[(p - w) * 4 + 3] - a) <= FLAT_TOL) || (y < h - 1 && Math.abs(d[(p + w) * 4 + 3] - a) <= FLAT_TOL);
-      flat[p] = hs && vs ? 1 : 0;
-      if (hs && vs) any = true;
+      kind[p] = hs && vs ? K_FLAT : 0;
     }
   }
-  return any ? flat : null;
 }
+/**
+ * 반투명 면의 크기 배율 0..1: 실효 알파(0..1)가 맨 아래 단 밑으로 내려가면 면이 한 번에 사라지지 않고 크기가 졸아든다(나올 땐 거꾸로).
+ * 반투명이 6단뿐이라 그림자처럼 옅은 면은 1~2단이고, 단 하나가 사라지는 건 곧 면 전체가 사라지는 것이라서 — 알파 DISSOLVE_ZERO 에서 0, 그보다 DISSOLVE_SPAN 위에서 1
+ */
+const DISSOLVE_ZERO = 0.075, DISSOLVE_SPAN = 0.07; // FAINT(알파 0.082)에서 거의 0 이라 비움 직전엔 한 칸도 안 남는다
+export const dissolve = (alpha) => { const t = Math.min(1, Math.max(0, (alpha - DISSOLVE_ZERO) / DISSOLVE_SPAN)); return t * t * (3 - 2 * t); };
+/** 알파 → 반투명 단(1..STEPS-1). prev: 지난 프레임에 이 칸이 있던 단(0 = 없었다) — 경계에서 LV_HYST 만큼 더 벗어나야 바뀐다 */
+const levelOf = (a, prev) => {
+  const r = (a * STEPS) / 255;
+  if (prev && Math.abs(r - prev) < 0.5 + LV_HYST) return prev;
+  const l = Math.round(r);
+  return l < 1 ? 1 : l > STEPS - 1 ? STEPS - 1 : l;
+};
 
 /** 톤을 끊은 목표 밝기(0..255) */
 const toneOf = (y) => { const q = Math.max(TONE_FLOOR, Math.round(Math.sqrt(y / 255) / TONE_STEP) * TONE_STEP); return q * q * 255; };
@@ -84,7 +93,7 @@ export function labOf(r, g, b, out) {
  * 두 색 사이에 놓이지 않은 고유 색(하이라이트·한 점)도 안 건드린다. 이웃을 읽은 뒤에 한꺼번에 바꿔 번지는 순서가 없다.
  * zones: 호스트가 정리에서 뺄 원들([중심 x, 중심 y, 반지름(칸)]) — 눈은 홍채·눈 고리·눈동자가 한두 칸 두께라 번진 띠와 구별이 안 돼, 그린 그대로 둔다.
  * (눈 홍채색을 고유 색으로 끌어다 맞추던 방식은 털 무늬·눈 고리까지 노랗게 번지게 해 뺐다)
- * 처리 순서: 알파 컷·톤 뒤, 홀로 남은 점 지우기·윤곽선 앞 — 반투명 점(mask 3)은 이웃으로도 대상으로도 안 센다. 문턱(ΔE76)은 1~2칸 폭의 번짐만 잡게:
+ * 처리 순서: 알파 컷·톤 뒤, 홀로 남은 점 지우기·윤곽선 앞 — 반투명 면(mask 3)은 이웃으로도 대상으로도 안 센다. 문턱(ΔE76)은 1~2칸 폭의 번짐만 잡게:
  */
 const BLEND = { near: 10, span: 40, perp: 10, t0: 0.2, t1: 0.8, tie: 5 };
 let labL = new Float32Array(0), labA = new Float32Array(0), labB = new Float32Array(0), stable = new Uint8Array(0), differs = new Uint8Array(0), fixAt = new Int32Array(0), fixRGB = new Uint8Array(0);
@@ -161,36 +170,66 @@ export function cleanBlend(d, mask, w, h, zones) {
   return nf;
 }
 
-let mask = new Uint8Array(0), inner = new Int32Array(0);
+let mask = new Uint8Array(0), inner = new Int32Array(0), lvl = new Uint8Array(0), pend = new Int32Array(0);
+const NB4X = [0, -1, 1, 0], NB4Y = [-1, 0, 0, 1]; // 위·왼·오른·아래
+
+/** 색 보존 톤 한 칸(i = 데이터 인덱스): 밝기를 단계로 끊되 곱해서 세 색의 비율을 지킨다 */
+function toneCell(d, i) {
+  const yy = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000 | 0, f = TONE_F[yy];
+  if (f) { d[i] *= f; d[i + 1] *= f; d[i + 2] *= f; } // Uint8ClampedArray 가 0..255 로 자른다
+  else { const dy = Math.round(toneOf(yy) - yy); d[i] += dy; d[i + 1] += dy; d[i + 2] += dy; } // 거의 검정: 곱할 수 없다 — 바닥 톤으로 올린다
+}
 
 /**
- * 한 프레임의 픽셀을 도트로. d: ImageData.data(RGBA, 곱해지지 않은 색), o: { outline, keep, sharp },
- * 이웃을 보는 윤곽선은 톤·섞인 색 정리를 거친 색을 쓴다
+ * 한 프레임의 픽셀을 도트로. d: ImageData.data(RGBA, 곱해지지 않은 색), o: { outline, keep, sharp, mem },
+ * 이웃을 보는 윤곽선은 톤·섞인 색 정리를 거친 색을 쓴다.
+ * mem: 지난 프레임의 반투명 단을 기억하는 곳({ lv, w, h } — createDot 이 쥔다). 없으면 매 프레임 알파만 본다
  */
 export function dotPass(d, w, h, o) {
-  const n = w * h;
-  if (mask.length < n) mask = new Uint8Array(n);
-  const fl = flatMask(d, w, h);
-  // 1) 알파 컷 + 톤. mask: 1 칠함, 0 빔, 2 윤곽선, 3 옅은 평평한 칸에 찍은 반투명 점(이웃을 볼 땐 1 만 센다)
+  const n = w * h, mem = o.mem;
+  if (mask.length < n) { mask = new Uint8Array(n); lvl = new Uint8Array(n); pend = new Int32Array(n); }
+  if (mem && (mem.w !== w || mem.h !== h)) { mem.lv = new Uint8Array(n); mem.w = w; mem.h = h; }
+  const prevLv = mem ? mem.lv : null;
+  kindMask(d, w, h);
+  // 1) 알파 정리. mask: 1 불투명 · 0 빔 · 2 윤곽선 · 3 반투명 면(칸마다 lvl 단의 알파 한 값 — 점을 찍지 않고 납작하게. 이웃을 볼 땐 1 만 센다)
+  //  · 불투명(OPQ 이상) → 꽉 채움.
+  //  · 평평한 반투명 칸 → 알파를 STEPS 단으로 끊은 면(그림자·페이드 중인 물건 안쪽·입자 꼬리).
+  //  · 그 밖의 옅은 칸(실루엣 가장자리): 불투명 칸 곁이면 예전 그대로(EDGE 이상 꽉 채움·아니면 비움 — 불투명한 것의 가장자리는 또렷하게),
+  //    아니고 평평한 반투명 면 곁이면 그 면의 단으로 — 칸의 절반 이상이 덮였을 때만(면이 칸 모양으로 또렷하게 끝난다), 둘 다 아니면(가는 선) 예전 그대로.
+  let np = 0;
   for (let y = 0, p = 0, i = 0; y < h; y++) {
     for (let x = 0; x < w; x++, p++, i += 4) {
-      const a = d[i + 3];
-      // 옅은 칸: 평평한 것(그림자·입자 꼬리)은 진짜 알파(a / 255)만큼의 밀도로 베이어 점을 아주 반투명하게(DOT_ALPHA), 평평하지 않은 것(실루엣 가장자리)은
-      // EDGE 이상이면 꽉 채우고 아니면 비운다 — 가장자리가 점선이 되지 않게
-      let on = 0;
-      if (a >= CUT) on = 255;
-      else if (a >= FAINT) on = fl !== null && fl[p] === 1 ? (a / 255 > thr(x, y) ? DOT_ALPHA : 0) : a >= EDGE ? 255 : 0;
-      if (on) {
-        mask[p] = on === 255 ? 1 : 3; d[i + 3] = on; // 3: 반투명 점 — 윤곽선은 두르지 않는다
-        if (o.keep) { // 색 보존 톤: 밝기를 단계로 끊되 곱해서 세 색의 비율을 지킨다
-          const yy = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000 | 0, f = TONE_F[yy];
-          if (f) { d[i] *= f; d[i + 1] *= f; d[i + 2] *= f; } // Uint8ClampedArray 가 0..255 로 자른다
-          else { const dy = Math.round(toneOf(yy) - yy); d[i] += dy; d[i + 1] += dy; d[i + 2] += dy; } // 거의 검정: 곱할 수 없다 — 바닥 톤으로 올린다
-        }
-      } else { mask[p] = 0; d[i + 3] = 0; }
+      const a = d[i + 3], k = kind[p];
+      lvl[p] = 0;
+      if (k === K_OPQ) { mask[p] = 1; d[i + 3] = 255; if (o.keep) toneCell(d, i); if (prevLv) prevLv[p] = 0; continue; }
+      if (k === K_FLAT) {
+        const l = levelOf(a, prevLv ? prevLv[p] : 0);
+        mask[p] = 3; lvl[p] = l; d[i + 3] = LVA[l]; if (o.keep) toneCell(d, i); if (prevLv) prevLv[p] = l; continue;
+      }
+      if (a < 8) { mask[p] = 0; d[i + 3] = 0; if (prevLv) prevLv[p] = 0; continue; }
+      mask[p] = 255; pend[np++] = p; // 가장자리 후보 — 이웃 칸이 다 정해진 뒤에 정한다
     }
   }
-  // 2) 섞인 중간색 정리(sharp): 경계 한두 칸의 탁한 색을 이웃한 두 색 중 하나로(윤곽선·반투명 점보다 먼저 — 윤곽선은 정리된 색에서 만든다)
+  for (let q = 0; q < np; q++) {
+    const p = pend[q], i = p * 4, a = d[i + 3], x = p % w, y = (p - x) / w;
+    let nOpq = 0, top = 0;
+    for (let m = 0; m < 4; m++) {
+      const xx = x + NB4X[m], yy = y + NB4Y[m];
+      if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+      const kk = kind[yy * w + xx];
+      if (kk === K_OPQ) nOpq++; else if (kk === K_FLAT && lvl[yy * w + xx] > top) top = lvl[yy * w + xx];
+    }
+    let l = 0, on = 0;
+    if (!nOpq && top) { // 평평한 반투명 면의 가장자리: 그 면의 단으로, 칸의 절반 이상이 덮였을 때만
+      const was = prevLv ? prevLv[p] : 0, need = LVA[top] * KEEP_FRAC * (was ? 1 - KEEP_HYST : 1 + KEEP_HYST);
+      if (a >= need) { l = top; on = 1; }
+    } else if (a >= EDGE) on = 2; // 불투명 실루엣 가장자리·가는 선: 꽉 채운다
+    if (on === 1) { mask[p] = 3; lvl[p] = l; d[i + 3] = LVA[l]; if (o.keep) toneCell(d, i); }
+    else if (on === 2) { mask[p] = 1; d[i + 3] = 255; if (o.keep) toneCell(d, i); }
+    else { mask[p] = 0; d[i + 3] = 0; }
+    if (prevLv) prevLv[p] = on === 1 ? l : 0;
+  }
+  // 2) 섞인 중간색 정리(sharp): 경계 한두 칸의 탁한 색을 이웃한 두 색 중 하나로(윤곽선·반투명 면보다 먼저 — 윤곽선은 정리된 색에서 만든다)
   if (o.sharp) cleanBlend(d, mask, w, h, o.zones);
   // 3) 홀로 남은 점 지우기(가는 수염·반짝이가 알파 컷에서 한 칸만 살아남은 것) — 위·아래·왼·오른쪽에 칠한 칸이 하나도 없는 칸
   for (let y = 0, p = 0; y < h; y++) {
@@ -203,13 +242,17 @@ export function dotPass(d, w, h, o) {
   // 4) 윤곽선(켜면): 칸 단위로 선명하게(평균·블러 없이). 위·왼쪽 가장자리는 안쪽(칠한 칸을 어둡게), 아래·오른쪽은 바깥(빈 칸에 한 줄 덧붙임) —
   //  한쪽만 커져 총 한 칸이고, 아래·오른쪽이 두꺼워 입체감이 남는다(사용자 결정 2026-12-18: 안쪽·바깥 대신 이 중간 하나로 고정, 켬/끔 스위치만).
   //  한 칸 두께의 선·끝(수염·귀 끝: 마주 보는 두 쪽이 비었거나 세 쪽 이상이 빈 칸)은 안쪽 윤곽색이 되지 않고 원래 색 그대로. 몸 안쪽 경계(눈·무늬)는 안 건드린다.
+  //  몸 = 불투명 칸 + 반투명 면 중 LV_BODY 단 이상(페이드 중인 물건). 반투명 몸의 윤곽은 단에 비례해 옅다 — 안쪽 어둡기는 단 비율만큼만, 바깥 한 줄은 그 몸의 알파로(끝에 가서 한꺼번에 튀지 않게).
+  //  그림자 같은 옅은 면(LV_BODY 미만)엔 윤곽선이 없다. 바깥 한 줄은 빈 칸과 몸보다 옅은 반투명 칸(발밑 그림자) 위에 얹는다
   if (!o.outline) return;
   if (inner.length < n) inner = new Int32Array(n);
-  let ni = 0; // 안쪽으로 어둡게 할 칸 목록 — 바깥 한 줄을 붙이기 전의 칠한 칸 모양으로 정한다
+  const solid = (q) => mask[q] === 1 || (mask[q] === 3 && lvl[q] >= LV_BODY);
+  const strength = (q) => (mask[q] === 1 ? 1 : (lvl[q] - LV_BODY + 1) / (STEPS - LV_BODY));
+  let ni = 0; // 안쪽으로 어둡게 할 칸 목록 — 바깥 한 줄을 붙이기 전의 몸 모양으로 정한다
   for (let y = 0, p = 0; y < h; y++) {
     for (let x = 0; x < w; x++, p++) {
-      if (mask[p] !== 1) continue;
-      const up = y > 0 && mask[p - w] !== 1, dn = y < h - 1 && mask[p + w] !== 1, lf = x > 0 && mask[p - 1] !== 1, rt = x < w - 1 && mask[p + 1] !== 1;
+      if (!solid(p)) continue;
+      const up = y > 0 && !solid(p - w), dn = y < h - 1 && !solid(p + w), lf = x > 0 && !solid(p - 1), rt = x < w - 1 && !solid(p + 1);
       if (!(up || lf)) continue; // 몸 안쪽·아래·오른쪽 가장자리는 안쪽 윤곽 대상이 아니다
       if ((up && dn) || (lf && rt) || up + dn + lf + rt >= 3) continue; // 한 칸 두께의 선·끝: 원래 색
       inner[ni++] = p;
@@ -217,17 +260,24 @@ export function dotPass(d, w, h, o) {
   }
   for (let y = 0, p = 0; y < h; y++) { // 바깥 한 줄: 위·왼쪽 이웃(몸의 아래·오른쪽에 붙는다)의 색을 어둡게
     for (let x = 0; x < w; x++, p++) {
-      if (mask[p]) continue;
-      let r = 0, g = 0, b = 0, c = 0;
-      if (y > 0 && mask[p - w] === 1) { const j = (p - w) * 4; r += d[j]; g += d[j + 1]; b += d[j + 2]; c++; }
-      if (x > 0 && mask[p - 1] === 1) { const j = (p - 1) * 4; r += d[j]; g += d[j + 1]; b += d[j + 2]; c++; }
+      const m = mask[p];
+      if (m === 1 || m === 2) continue;
+      if (m === 3 && lvl[p] >= LV_BODY) continue;
+      let r = 0, g = 0, b = 0, c = 0, al = 0;
+      if (y > 0 && solid(p - w)) { const j = (p - w) * 4; r += d[j]; g += d[j + 1]; b += d[j + 2]; c++; al = Math.max(al, d[j + 3]); }
+      if (x > 0 && solid(p - 1)) { const j = (p - 1) * 4; r += d[j]; g += d[j + 1]; b += d[j + 2]; c++; al = Math.max(al, d[j + 3]); }
       if (!c) continue;
-      const k = OUTLINE_K / c, i = p * 4;
-      d[i] = r * k; d[i + 1] = g * k; d[i + 2] = b * k; d[i + 3] = 255;
-      mask[p] = 2;
+      const i = p * 4;
+      if (m === 3 && d[i + 3] >= al) continue; // 이미 이 줄보다 짙은 반투명 칸
+      const k = OUTLINE_K / c;
+      d[i] = r * k; d[i + 1] = g * k; d[i + 2] = b * k; d[i + 3] = al;
+      mask[p] = 2; lvl[p] = 0;
     }
   }
-  for (let q = 0; q < ni; q++) { const i = inner[q] * 4; d[i] *= OUTLINE_K; d[i + 1] *= OUTLINE_K; d[i + 2] *= OUTLINE_K; } // 안쪽: 바깥 한 줄의 색을 읽은 뒤에 어둡게(원래 색을 읽도록)
+  for (let q = 0; q < ni; q++) { // 안쪽: 바깥 한 줄의 색을 읽은 뒤에 어둡게(원래 색을 읽도록). 반투명 몸은 단에 비례해
+    const j = inner[q], i = j * 4, f = 1 - (1 - OUTLINE_K) * strength(j);
+    d[i] *= f; d[i + 1] *= f; d[i + 2] *= f;
+  }
 }
 
 /**
@@ -287,6 +337,7 @@ export function createDot(canvas, onCost, o0 = {}) {
   // 그래서 화면 캔버스 위에 도트가 아닌 것(번지는 빛 — 엔진의 빛 층)을 매끈하게 먼저 깔 수 있다(begin 이 화면 캔버스를 지우고, 그 위에 end 가 도트를 얹는다)
   const low = o0.blit ? document.createElement("canvas") : null, lowG = low && low.getContext("2d");
   let opt = { outline: true }, n = 0, tDraw = 0, tPass = 0, t0 = 0;
+  const mem = { lv: null, w: 0, h: 0 }; // 지난 프레임의 반투명 단(dotPass 가 채운다) — 단 경계에서 칸이 오락가락하지 않게
   const pics = []; // 이번 프레임에 받은 그림(picture) — end 가 도트 칸을 비우고 기기 해상도로 얹는다(blit 만)
   return {
     ctx: g, buf, low,
@@ -316,7 +367,7 @@ export function createDot(canvas, onCost, o0 = {}) {
       const t1 = performance.now(), w = (low || canvas).width, h = (low || canvas).height;
       if (w && h && buf.width === w && buf.height === h) {
         const img = g.getImageData(0, 0, w, h);
-        dotPass(img.data, w, h, opt.zonesFn ? { ...opt, zones: opt.zonesFn() } : opt);
+        dotPass(img.data, w, h, opt.zonesFn ? { ...opt, mem, zones: opt.zonesFn() } : { ...opt, mem });
         if (low) { // 도트 그림을 low 에 놓고, 정수배로(보간 없이) 키워 화면 캔버스에 얹는다
           if (pics.length) placePictures(img.data, w, h, pics, show, canvas.width / w, canvas.height / h); // 그림 자리는 도트를 비우고 그 밑에 그림을 기기 해상도로
           lowG.putImageData(img, 0, 0);
