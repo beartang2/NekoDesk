@@ -68,18 +68,19 @@ function run(n: Engine) {
 const at = (r: ReturnType<typeof run>, t: number) => r.poses.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a)).p;
 
 describe("놓인 뒤 그루밍", () => {
-  it("가볍게 놓으면: 멈칫(귀 눕고 눈 큼) → 딴청 → 한 번 핥고(눈 감김·고개 숙임) → 꼬리 탁탁. 몸을 털지 않는다(회전 없음)·발은 그 자리", () => {
+  it("가볍게 놓으면: 멈칫(귀 눕고 눈 큼) → 곧바로 한 번 핥고(눈 감김·고개 숙임, 눈을 딴 데로 돌리지 않는다) → 꼬리 탁탁. 몸을 털지 않는다(회전 없음)·발은 그 자리", () => {
     const n = dropped("light"), T = n.cat.tidy!;
     expect(T).toMatchObject({ kind: "calm", licks: 1 });
     const r = run(n);
     expect(n.cat.mode).not.toBe("shake");
     expect(r.rots.every((v) => v === 0)).toBe(true); // 몸 전체를 흔들던 털기 회전은 없다
     expect(r.moved).toBeLessThan(1); // 발을 붙인 채
-    const freeze = at(r, 0.1), glance = at(r, T.freeze + 0.2), bow = at(r, T.freeze + T.glance + T.licks * 0.27 * 0.5);
+    const freeze = at(r, 0.1), bow = at(r, T.freeze + T.licks * 0.27 * 0.5);
+    expect(T.glance).toBe(0); // 멈칫 다음이 바로 핥기(사용자 지시 2026-12-18)
     expect(freeze.ear!).toBeGreaterThan(0.25); // 귀가 눕는다
     expect(freeze.lid!).toBeLessThan(0.05); // 눈이 크다
     expect(freeze.dy!).toBeGreaterThan(0.3); // 몸을 낮춘다
-    expect(glance.look).toBeTruthy(); // 딴청: 눈을 딴 데로
+    expect(r.poses.every((s) => !s.p.look)).toBe(true); // 눈을 딴 데로 돌리는 사이 동작이 없다
     expect(bow.lid!).toBeGreaterThan(0.6); // 핥는 동안 눈이 감긴다
     expect(bow.tt!).toBeGreaterThan(0.4); // 고개를 어깨·가슴 쪽으로 숙인다
     expect(n.cat.tailEp?.key).toBe("thump");

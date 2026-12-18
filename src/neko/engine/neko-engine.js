@@ -524,14 +524,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   /* ---------- 놓인 뒤 머쓱한 그루밍(사용자 결정 2026-12-18: 털기를 빼고 고양이스러운 그루밍) ----------
      잡혔다 놓여 내려앉으면(land → shake 모드, 키 이름은 그대로) 몸을 털지 않는다: 멈칫(발을 붙이고 몸을 낮추고 귀를 눕히고 눈이 커진다) →
-     딴청(눈을 딴 데로) → 어깨·가슴을 두세 번 빠르게 핥는다(머쓱하면 딴청으로 핥는 습성) → 꼬리 신호(예전과 같다).
+     곧바로 어깨·가슴을 두세 번 빠르게 핥는다(머쓱하면 딴청으로 핥는 습성 — 눈을 딴 데로 돌리는 사이 동작은 뺐다, 사용자 지시 2026-12-18;
+     glance 는 핥지 않는 화난 외면에만 남는다) → 꼬리 신호(예전과 같다).
      상황은 이미 있는 값으로: 높이서 떨어졌으면(dropH > 150) 멈칫이 길고 몸을 낮춘 채 한 번만 핥고 꼬리를 내린다, 자주 잡혔으면(annoy ≥ 1)
      핥지 않고 귀를 젖힌 채 외면하며 꼬리를 세워 부풀린다, 가볍게(dropH 25 아래) 놓았으면 한 번, 조금 높으면 두 번 핥는다.
      고개는 머리 훅(head)·고개 기울임(tt)으로만 움직인다 — 쓴 헤드폰·모자·목에 건 것은 머리를 그대로 따라간다 */
   const TIDY = {
-    fear:  { freeze: 0.5, glance: 0.22, lick: 0.26, low: 4.6, ear: 0.55, pupil: 1.35 },
+    fear:  { freeze: 0.5, glance: 0, lick: 0.26, low: 4.6, ear: 0.55, pupil: 1.35 },
     angry: { freeze: 0.25, glance: 0.55, lick: 0, low: 1.4, ear: 0.7, pupil: 1.15 },
-    calm:  { freeze: 0.2, glance: 0.34, lick: 0.27, low: 2.4, ear: 0.5, pupil: 1.3 },
+    calm:  { freeze: 0.2, glance: 0, lick: 0.27, low: 2.4, ear: 0.5, pupil: 1.3 },
   };
   function startTidy() {
     const c = cat, kind = c.dropH > 150 ? "fear" : c.annoy >= 1 ? "angry" : "calm";
@@ -547,7 +548,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const lowK = smooth(u / 0.18) * (1 - smooth((u - (T.total - 0.22)) / 0.22)); // 멈칫: 몸이 낮아졌다 끝에서 펴진다
     const rp = Math.min(0.2, T.licks * T.lick / 2.6), bow = T.licks ? smooth((u - g) / rp) * (1 - smooth((u - e + rp) / rp)) : 0; // 어깨·가슴 쪽으로 숙인 정도(한 번만 핥으면 숙였다 바로 든다)
     const nod = T.licks && u >= g && u <= e ? 0.5 - 0.5 * Math.cos(TAU * ((u - g) / T.lick)) : 0; // 핥을 때마다 한 번 더 숙인다
-    const away = smooth((u - f) / 0.12) * (1 - smooth((u - (calm ? g + 0.04 : T.total - 0.22)) / (calm ? 0.12 : 0.22))); // 딴청: 눈을 딴 데로
+    const away = !T.glance ? 0 : smooth((u - f) / 0.12) * (1 - smooth((u - (calm ? g + 0.04 : T.total - 0.22)) / (calm ? 0.12 : 0.22))); // 딴청: 눈을 딴 데로
     T.ps = lerp(T.pupil, 1, smooth((u - g) / 0.4)); // 놀란 눈이 서서히 돌아온다
     const earK = u < f ? smooth(u / 0.12) : calm ? 1 - 0.65 * smooth((u - f) / 0.25) : 1;
     const eyes = calm ? [c.x + c.face * 110 * S, c.y - 95 * S] : [c.x - c.face * 200 * S, c.y - 20 * S]; // 시치미: 위쪽 허공 / 화나면 홱 외면
