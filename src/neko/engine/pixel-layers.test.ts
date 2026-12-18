@@ -134,12 +134,12 @@ describe("선명(sharp) 엔진 길", () => {
 });
 
 describe("마당(WORLD) 엔진도 새 선택지를 그대로 받는다", () => {
-  test("선명·색 보존·팔레트를 켜도 영역 자리가 도트 칸의 정수배다", () => {
+  test("선명·색 보존을 켜도 영역 자리가 도트 칸의 정수배다", () => {
     Object.assign(window, { innerWidth: 1400, innerHeight: 900 });
     const cv = document.createElement("canvas");
     const n = createNeko(cv, { transparent: true, world: true, scale: 0.8 }) as Engine;
     n.pause(); n.setGround(800); n.step(240);
-    n.setPixel({ dot: 0, sharp: true, keep: true, pal: true });
+    n.setPixel({ dot: 0, sharp: true, keep: true });
     n.draw();
     const m = /translate\(([-0-9.]+)px, *([-0-9.]+)px\)/.exec(cv.style.transform)!;
     expect(Number(m[1]) % 2).toBe(0); expect(Number(m[2]) % 2).toBe(0);

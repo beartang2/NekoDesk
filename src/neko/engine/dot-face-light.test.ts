@@ -14,6 +14,7 @@ const rects = new Map<HTMLCanvasElement, Rect[]>(), grads = new Map<HTMLCanvasEl
 function ctxFor(cv: HTMLCanvasElement) {
   let c = ctxs.get(cv);
   if (!c) {
+    let last = 0;
     const list: Rect[] = [], rg = vi.fn(() => ({ addColorStop() {} })), st = { fillStyle: "" } as Record<string, unknown>;
     rects.set(cv, list); grads.set(cv, rg);
     const base: Record<string, unknown> = {
@@ -21,6 +22,8 @@ function ctxFor(cv: HTMLCanvasElement) {
       createRadialGradient: rg, getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
       getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(4 * w * h).fill(255) }),
       putImageData: () => {}, drawImage: () => {},
+      arc: (_x: number, _y: number, r: number) => { last = r; },
+      fill: () => { if (String(st.fillStyle) === "#141216") (pupils.get(cv) ?? pupils.set(cv, []).get(cv)!).push(last); },
     };
     c = new Proxy(base, {
       get: (t, k: string) => k in t ? t[k] : k === "fillStyle" ? st.fillStyle : k === "createImageData" ? (w: number, h: number) => ({ data: new Uint8ClampedArray(4 * w * h).fill(255) })
@@ -32,7 +35,7 @@ function ctxFor(cv: HTMLCanvasElement) {
   return c;
 }
 beforeEach(() => {
-  rects.clear(); grads.clear(); ctxs.clear();
+  rects.clear(); grads.clear(); ctxs.clear(); pupils.clear();
   vi.spyOn(performance, "now").mockReturnValue(1000);
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
@@ -50,6 +53,7 @@ function make(glowOn = false) {
   n.pause(); n.setDecor([glow(glowOn)] as never); n.step(300); n.draw();
   return { cv, n };
 }
+const pupils = new Map<HTMLCanvasElement, number[]>();
 const bufferCtxs = (cv: HTMLCanvasElement) => [...grads.keys()].filter((k) => k !== cv);
 const whiteCells = (cv: HTMLCanvasElement) => bufferCtxs(cv).flatMap((k) => rects.get(k)!).filter((r) => r[4] === "rgba(255,255,255,0.95)");
 
@@ -108,5 +112,28 @@ describe("빛 층(도트)", () => {
     Object.defineProperty(ctx, "shadowBlur", { set: (v: number) => { b = v; if (v) blurs.push(v); }, get: () => b, configurable: true });
     n.draw();
     expect(blurs.length).toBeGreaterThan(0);
+  });
+});
+
+describe("눈동자 최소 크기(도트)", () => {
+  const pupilR = (cv: HTMLCanvasElement) => bufferCtxs(cv).flatMap((k) => pupils.get(k) ?? []).filter((r) => r > 0 && r < 30);
+
+  test("꺼져 있으면 예전 크기(눈 반지름의 약 0.74배)", () => {
+    const { cv, n } = make();
+    n.draw();
+    const r = [...(pupils.get(cv) ?? [])].filter((x) => x > 0 && x < 30);
+    expect(r.length).toBeGreaterThanOrEqual(2);
+  });
+
+  test("도트 크기(작게·보통·크게) 모두에서 눈동자 반지름이 한 칸(CSS px) 이상 — 2×2칸 아래로 줄지 않는다", () => {
+    for (const [level, css] of [[0, 2], [1, 3], [2, 3]] as const) { // jsdom DPR 1 에서 한 칸: 2 · 2.5→3 · 3
+      const { cv, n } = make();
+      n.setPixel({ dot: level });
+      for (const k of bufferCtxs(cv)) pupils.delete(k);
+      n.draw();
+      const r = pupilR(cv);
+      expect(r.length).toBeGreaterThanOrEqual(2);
+      for (const x of r) expect(x).toBeGreaterThanOrEqual(css - 1e-9);
+    }
   });
 });

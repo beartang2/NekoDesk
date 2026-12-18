@@ -6,7 +6,8 @@ import { useNekoController } from "./nekoHost";
 import type { NekoPixel } from "./engine/neko-engine";
 
 const DOT_OPTIONS = [{ value: "0", label: "작게" }, { value: "1", label: "보통" }, { value: "2", label: "크게" }] as const;
-const START: NekoPixel = { dot: 1, tone: true, outline: true, snap: false };
+const OUTLINE_OPTIONS = [{ value: "off", label: "끔" }, { value: "in", label: "안쪽" }, { value: "mid", label: "중간" }, { value: "out", label: "바깥" }] as const;
+const START: NekoPixel = { dot: 1, outline: "mid" };
 
 /**
  * 개발자 칸의 도트 렌더 스위치(사용자 결정 2026-12-17 — 손으로 그린 도트 대신 렌더 방식만 바꿔 본다). 엔진이 그린 고양이·소품을
@@ -33,11 +34,11 @@ export function NekoDevPixel() {
             <span>도트 크기</span>
             <Segmented value={String(p.dot) as "0" | "1" | "2"} onChange={(v) => set({ dot: Number(v) as 0 | 1 | 2 })} options={[...DOT_OPTIONS]} />
           </div>
-          <SwitchRow label="톤 3단" checked={p.tone !== false} onChange={(tone) => set({ tone })} />
-          <SwitchRow label="윤곽선" checked={p.outline !== false} onChange={(outline) => set({ outline })} />
-          <SwitchRow label="격자 맞춤" checked={!!p.snap} onChange={(snap) => set({ snap })} />
+          <div className="ui-switch-row">
+            <span>윤곽선</span>
+            <Segmented value={p.outline === false || p.outline === "off" ? "off" : p.outline === true || p.outline === "out" ? "out" : p.outline === "in" ? "in" : "mid"} onChange={(outline) => set({ outline })} options={[...OUTLINE_OPTIONS]} />
+          </div>
           <SwitchRow label="색 보존 톤" checked={!!p.keep} onChange={(keep) => set({ keep })} />
-          <SwitchRow label="팔레트 스냅" checked={!!p.pal} onChange={(pal) => set({ pal })} />
           <SwitchRow label="선명" checked={!!p.sharp} onChange={(sharp) => set({ sharp })} />
           {cost && <p className="settings-section__desc">{cost}</p>}
         </>

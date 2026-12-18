@@ -1,16 +1,16 @@
 /**
  * 도트 렌더(개발자 스위치, 맥만) — 엔진이 그린 그림은 그대로 두고, 화면에 나가기 직전 래스터만 도트 아트처럼 바꾼다.
  *
- * 길: 엔진이 '도트 한 칸 = 한 픽셀'인 작은 그림(DPR = 1/dot)으로 그린다 → 알파 컷(반투명 없음) → 톤 단계 → 1px 윤곽선
+ * 길: 엔진이 '도트 한 칸 = 한 픽셀'인 작은 그림(DPR = 1/dot)으로 그린다 → 알파 컷(반투명 없음) → 윤곽선(1칸)
  * → 화면 캔버스에 1:1 로 옮기고, CSS(image-rendering: pixelated)가 정수배로 키운다. 색을 박아 두지 않는다 — 털색·무늬·옷·포인트색은
  * 엔진이 그린 그대로 따라오고, 여기선 픽셀의 밝기·알파·이웃만 본다.
  * 같은 길을 엔진 밖 층(창문·가구·선물 정지 그림·엔진의 벽 층)도 createDot 으로 탄다(pixel-layer).
- * 선명 토글 셋(모두 기본 꺼짐): keep 색 보존 톤(밝기를 더하지 않고 곱해 색 비율을 지킨다) · pal 팔레트 스냅(pixel-palette) ·
+ * 토글 둘(모두 기본 꺼짐): keep 색 보존 톤(밝기를 세 단계로 끊되 곱해서 색 비율을 지킨다 — 선명일 땐 램프가 대신한다) ·
  * sharp 선명(pixelfx 의 아이디어를 후처리로 — 섞지 않고 고르기: 2배로 그린 뒤 칸마다 가장 많은 색 · 램프 스냅: 털색·포인트색에서 만든
  * 어두움→밝음 램프의 가장 가까운 단계로(톤 단계를 대신한다) · 4×4 베이어 반투명: 옅은 칸을 임계값 표로 찍거나 비운다).
  * 꺼져 있으면(setPixel(null)) 이 모듈은 불리지도 않는다 — 버퍼·리스너·프레임당 일 0.
  */
-import { createPalette, createRamp } from "./pixel-palette.js";
+import { createRamp } from "./pixel-palette.js";
 
 /** 도트 한 칸의 CSS px — 작게·보통·크게. 마당 기본 크기(0.8배)에서 고양이 키가 약 53·43·36 칸 */
 export const DOT_CSS = [2, 2.5, 3];
@@ -27,7 +27,7 @@ const CUT = 128;       // 알파가 이 이상이면 꽉 채우고 아니면 비
 const FAINT = 26;      // 옅은 것(그림자·입자 꼬리)의 아래 끝: 알파 0.1 미만은 생략한다
 const EDGE = 96;       // 옅지만 평평하지 않은 칸(실루엣 가장자리): 이 이상이면 꽉 채우고 아니면 비운다 — 가장자리가 점선이 되지 않게
 const DOT_ALPHA = 102; // 옅은 평평한 칸에 찍는 점의 알파(0.4): 점은 아주 반투명하게 — 진한 체크무늬가 되지 않게. 밀도는 진짜 알파(a / 255)
-const TONE_STEP = 0.1; // 톤 한 단계: 밝기의 제곱근(지각 밝기에 가깝다) 0.1 — 한 재질의 명암이 두세 단으로 끊긴다
+const TONE_STEP = 0.1; // 톤 한 단계: 밝기의 제곱근(지각 밝기에 가깝다) 0.1 — 한 재질의 명암이 두세 단으로 끊긴다(색 보존 톤)
 const TONE_FLOOR = 0.27; // 가장 어두운 톤: 완전 검정보다 살짝 위 — 검은 털이 윤곽선과 구분된다
 const OUTLINE_K = 0.4; // 윤곽선 = 이웃 부위 색 × 이 값
 const KEEP_MAX = 3;    // 색 보존 톤이 한 번에 곱하는 가장 큰 값(아주 어두운 색의 잡티를 키우지 않게)
@@ -66,19 +66,17 @@ function flatMask(d, w, h) {
 
 /** 톤을 끊은 목표 밝기(0..255) */
 const toneOf = (y) => { const q = Math.max(TONE_FLOOR, Math.round(Math.sqrt(y / 255) / TONE_STEP) * TONE_STEP); return q * q * 255; };
-/** 0..255 밝기 → 톤을 끊었을 때 더할 양(색은 그대로, 밝기만 옮긴다) */
-const TONE_DY = (() => { const t = new Int16Array(256); for (let y = 0; y < 256; y++) t[y] = Math.round(toneOf(y) - y); return t; })();
-/** 0..255 밝기 → 곱할 값(색 보존 톤). 거의 검정(밝기 4 미만)은 곱할 수 없어 0 — 더하는 길로 */
+/** 0..255 밝기 → 곱할 값(색 보존 톤). 거의 검정(밝기 4 미만)은 곱할 수 없어 0 — 바닥 톤까지 올려 준다 */
 const TONE_F = (() => { const t = new Float32Array(256); for (let y = 4; y < 256; y++) t[y] = Math.min(KEEP_MAX, toneOf(y) / y); return t; })();
 
-let mask = new Uint8Array(0);
+let mask = new Uint8Array(0), inner = new Int32Array(0);
 
 /**
- * 한 프레임의 픽셀을 도트로. d: ImageData.data(RGBA, 곱해지지 않은 색), o: { tone, outline, keep, sharp }, pal: createPalette() 또는 null,
+ * 한 프레임의 픽셀을 도트로. d: ImageData.data(RGBA, 곱해지지 않은 색), o: { outline, keep, sharp },
  * ramp: createRamp()(sharp 일 때 — 톤 단계 대신), ownRamp: 램프 바탕 색을 층의 지배색으로(엔진은 털색·포인트색을 따로 준다)
  * 이웃을 보는 윤곽선은 톤·램프·팔레트를 거친 색을 쓴다
  */
-export function dotPass(d, w, h, o, pal, ramp, ownRamp) {
+export function dotPass(d, w, h, o, ramp, ownRamp) {
   const n = w * h;
   if (mask.length < n) mask = new Uint8Array(n);
   const fl = flatMask(d, w, h);
@@ -93,17 +91,16 @@ export function dotPass(d, w, h, o, pal, ramp, ownRamp) {
       else if (a >= FAINT) on = fl !== null && fl[p] === 1 ? (a / 255 > thr(x, y) ? DOT_ALPHA : 0) : a >= EDGE ? 255 : 0;
       if (on) {
         mask[p] = on === 255 ? 1 : 3; d[i + 3] = on; // 3: 반투명 점 — 윤곽선은 두르지 않는다
-        if (o.tone && !o.sharp) {
-          const yy = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000 | 0, f = o.keep ? TONE_F[yy] : 0;
-          if (f) { d[i] *= f; d[i + 1] *= f; d[i + 2] *= f; } // 색 보존: 곱해서 세 색의 비율을 지킨다(Uint8ClampedArray 가 0..255 로 자른다)
-          else { const dy = TONE_DY[yy]; d[i] += dy; d[i + 1] += dy; d[i + 2] += dy; }
+        if (o.keep && !o.sharp) { // 색 보존 톤: 밝기를 단계로 끊되 곱해서 세 색의 비율을 지킨다(선명일 땐 램프 스냅이 대신한다)
+          const yy = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000 | 0, f = TONE_F[yy];
+          if (f) { d[i] *= f; d[i + 1] *= f; d[i + 2] *= f; } // Uint8ClampedArray 가 0..255 로 자른다
+          else { const dy = Math.round(toneOf(yy) - yy); d[i] += dy; d[i + 1] += dy; d[i + 2] += dy; } // 거의 검정: 곱할 수 없다 — 바닥 톤으로 올린다
         }
       } else { mask[p] = 0; d[i + 3] = 0; }
     }
   }
-  // 2) 램프 스냅(sharp): 톤 단계 대신 — 바탕 색의 램프 단계로. 팔레트 스냅(옵션): 섞여 탁해진 중간색을 많이 쓰인 색으로
+  // 2) 램프 스냅(sharp): 톤 단계 대신 — 바탕 색의 램프 단계로
   if (ramp) ramp.snap(d, mask, w, h, ownRamp);
-  if (pal) pal.snap(d, mask, w, h);
   // 3) 홀로 남은 점 지우기(가는 수염·반짝이가 알파 컷에서 한 칸만 살아남은 것) — 위·아래·왼·오른쪽에 칠한 칸이 하나도 없는 칸
   for (let y = 0, p = 0; y < h; y++) {
     for (let x = 0; x < w; x++, p++) {
@@ -112,22 +109,45 @@ export function dotPass(d, w, h, o, pal, ramp, ownRamp) {
       mask[p] = 0; d[p * 4 + 3] = 0;
     }
   }
-  // 4) 윤곽선: 빈 칸이 위·아래·왼·오른쪽 중 칠한 칸에 닿으면, 그 이웃들 색의 평균을 어둡게
-  if (!o.outline) return;
-  for (let y = 0, p = 0; y < h; y++) {
-    for (let x = 0; x < w; x++, p++) {
-      if (mask[p]) continue;
-      let r = 0, g = 0, b = 0, c = 0;
-      if (y > 0 && mask[p - w] === 1) { const j = (p - w) * 4; r += d[j]; g += d[j + 1]; b += d[j + 2]; c++; }
-      if (y < h - 1 && mask[p + w] === 1) { const j = (p + w) * 4; r += d[j]; g += d[j + 1]; b += d[j + 2]; c++; }
-      if (x > 0 && mask[p - 1] === 1) { const j = (p - 1) * 4; r += d[j]; g += d[j + 1]; b += d[j + 2]; c++; }
-      if (x < w - 1 && mask[p + 1] === 1) { const j = (p + 1) * 4; r += d[j]; g += d[j + 1]; b += d[j + 2]; c++; }
-      if (!c) continue;
-      const k = OUTLINE_K / c, i = p * 4;
-      d[i] = r * k; d[i + 1] = g * k; d[i + 2] = b * k; d[i + 3] = 255;
-      mask[p] = 2;
+  // 4) 윤곽선: 칸 단위로 선명하게(평균·블러 없이).
+  //  "in"(안쪽): 몸 가장자리 칸(위·아래·왼·오른쪽 중 칠하지 않은 칸에 닿는 칠한 칸)의 색을 어둡게 — 실루엣이 커지지 않는다.
+  //  "out"(바깥, 옛 방식): 빈 칸이 칠한 칸에 닿으면 그 이웃들 색의 평균을 어둡게 한 줄을 몸 밖에 붙인다 — 몸이 사방으로 한 칸씩 커진다(검은 털은 윤곽색이 털과 같아 두꺼워지기만 한다).
+  //  "mid"(중간, 기본): 위·왼쪽 가장자리는 안쪽(칠한 칸을 어둡게), 아래·오른쪽은 바깥(빈 칸에 한 줄 덧붙임) — 한쪽만 커져 총 한 칸, 아래·오른쪽이 두꺼워 입체감이 남는다.
+  //  한 칸 두께의 선·끝(수염·귀 끝: 마주 보는 두 쪽이 비었거나 세 쪽 이상이 빈 칸)은 안쪽 윤곽색이 되지 않고 원래 색 그대로. 몸 안쪽 경계(눈·무늬)는 안 건드린다.
+  const ol = o.outline === "in" ? 1 : o.outline === "mid" ? 3 : o.outline ? 2 : 0;
+  if (!ol) return;
+  let ni = 0;
+  if (ol !== 2) { // 안쪽으로 어둡게 할 칸 목록 — 바깥 한 줄을 붙이기 전의 칠한 칸 모양으로 정한다
+    if (inner.length < n) inner = new Int32Array(n);
+    for (let y = 0, p = 0; y < h; y++) {
+      for (let x = 0; x < w; x++, p++) {
+        if (mask[p] !== 1) continue;
+        const up = y > 0 && mask[p - w] !== 1, dn = y < h - 1 && mask[p + w] !== 1, lf = x > 0 && mask[p - 1] !== 1, rt = x < w - 1 && mask[p + 1] !== 1;
+        if (ol === 3 ? !(up || lf) : !(up || dn || lf || rt)) continue; // 몸 안쪽(중간이면 위·왼쪽 가장자리만)
+        if ((up && dn) || (lf && rt) || up + dn + lf + rt >= 3) continue; // 한 칸 두께의 선·끝: 원래 색
+        inner[ni++] = p;
+      }
     }
   }
+  if (ol !== 1) { // 바깥 한 줄: 중간이면 위·왼쪽 이웃만(몸의 아래·오른쪽에 붙는다), 바깥이면 네 이웃 모두
+    for (let y = 0, p = 0; y < h; y++) {
+      for (let x = 0; x < w; x++, p++) {
+        if (mask[p]) continue;
+        let r = 0, g = 0, b = 0, c = 0;
+        if (y > 0 && mask[p - w] === 1) { const j = (p - w) * 4; r += d[j]; g += d[j + 1]; b += d[j + 2]; c++; }
+        if (x > 0 && mask[p - 1] === 1) { const j = (p - 1) * 4; r += d[j]; g += d[j + 1]; b += d[j + 2]; c++; }
+        if (ol === 2) {
+          if (y < h - 1 && mask[p + w] === 1) { const j = (p + w) * 4; r += d[j]; g += d[j + 1]; b += d[j + 2]; c++; }
+          if (x < w - 1 && mask[p + 1] === 1) { const j = (p + 1) * 4; r += d[j]; g += d[j + 1]; b += d[j + 2]; c++; }
+        }
+        if (!c) continue;
+        const k = OUTLINE_K / c, i = p * 4;
+        d[i] = r * k; d[i + 1] = g * k; d[i + 2] = b * k; d[i + 3] = 255;
+        mask[p] = 2;
+      }
+    }
+  }
+  for (let q = 0; q < ni; q++) { const i = inner[q] * 4; d[i] *= OUTLINE_K; d[i + 1] *= OUTLINE_K; d[i + 2] *= OUTLINE_K; } // 안쪽: 바깥 한 줄의 색을 읽은 뒤에 어둡게(원래 색을 읽도록)
 }
 
 /**
@@ -187,12 +207,11 @@ export function createDot(canvas, onCost, o0 = {}) {
   // blit: 화면 캔버스(canvas)는 기기 해상도로 호스트가 크기를 정하고, 도트 그림은 따로 낮은 해상도 캔버스(low)에 놓은 뒤 정수배로 키워(보간 없이) 화면 캔버스에 얹는다.
   // 그래서 화면 캔버스 위에 도트가 아닌 것(번지는 빛 — 엔진의 빛 층)을 매끈하게 먼저 깔 수 있다(begin 이 화면 캔버스를 지우고, 그 위에 end 가 도트를 얹는다)
   const low = o0.blit ? document.createElement("canvas") : null, lowG = low && low.getContext("2d");
-  let opt = { tone: true, outline: true }, ss = 1, pal = null, ramp = null, n = 0, tDraw = 0, tPass = 0, t0 = 0;
+  let opt = { outline: "mid" }, ss = 1, ramp = null, n = 0, tDraw = 0, tPass = 0, t0 = 0;
   return {
     ctx: g, buf, low,
     set(o) {
       opt = o; ss = o.sharp ? 2 : 1;
-      if (o.pal) pal ||= createPalette(); else pal = null;
       if (o.sharp) ramp ||= createRamp(); else ramp = null;
       n = tDraw = tPass = 0;
     },
@@ -218,7 +237,7 @@ export function createDot(canvas, onCost, o0 = {}) {
         if (ss > 1) { img = show.createImageData(w, h); reduceSS(g.getImageData(0, 0, w * ss, h * ss).data, img.data, w, h); }
         else img = g.getImageData(0, 0, w, h);
         if (ramp && opt.bases) ramp.setBases(opt.bases());
-        dotPass(img.data, w, h, opt, pal, ramp, !opt.bases);
+        dotPass(img.data, w, h, opt, ramp, !opt.bases);
         if (low) { // 도트 그림을 low 에 놓고, 정수배로(보간 없이) 키워 화면 캔버스에 얹는다
           lowG.putImageData(img, 0, 0);
           show.setTransform(1, 0, 0, 1, 0, 0); show.imageSmoothingEnabled = false;

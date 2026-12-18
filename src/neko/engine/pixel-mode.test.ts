@@ -76,7 +76,7 @@ describe("도트 렌더 스위치", () => {
   test("끄면 예전 크기·CSS 로 돌아오고 다시 처리하지 않는다", () => {
     const { cv, n } = make();
     const w0 = cv.width;
-    n.setPixel({ dot: 1, snap: true });
+    n.setPixel({ dot: 1, outline: "out" });
     n.setPixel(null);
     expect(cv.width).toBe(w0);
     expect(cv.style.imageRendering).toBe("");
@@ -103,21 +103,5 @@ describe("도트 렌더 스위치", () => {
     expect(got).toHaveLength(1);
     expect(got[0].w).toBeGreaterThan(0);
     expect(got[0].pass).toBeGreaterThanOrEqual(0);
-  });
-
-  test("격자 맞춤: 고양이 자리가 도트 칸 경계에 오도록 그림을 반 칸 안쪽으로 옮겨 그린다(꺼 두면 그대로)", () => {
-    const { n } = make();
-    // 고양이를 칸 한가운데 걸리는 자리로: 한 칸 = 그림 0.5 CSS px⁻¹
-    const where = (snap: boolean) => {
-      n.setPixel({ dot: 0, snap });
-      n.shiftWorld(0.37 - (n.cat.x * 0.5 % 1) * 2, 0); // 칸의 몇 분의 몇에 걸리게
-      xf.mockClear();
-      n.draw();
-      const base = xf.mock.calls.filter((c) => c[0] === 0.5 && c[1] === 0 && c[2] === 0 && c[3] === 0.5).pop()!; // 마지막 기본 변환
-      return (((n.cat.x * 0.5 + base[4]) % 1) + 1) % 1; // 고양이 자리가 도트 칸 안 어디쯤인가(0 = 경계)
-    };
-    const off = where(false), on = where(true);
-    expect(Math.min(off, 1 - off)).toBeGreaterThan(0.05);
-    expect(Math.min(on, 1 - on)).toBeLessThan(1e-6);
   });
 });
