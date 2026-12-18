@@ -19,8 +19,8 @@ describe("눈 크기·간격(도트)", () => {
   });
 
   test("들어갈 땐 5칸 눈(반지름 2.5칸)을 지킨다 — 작게(2px)는 원래 눈 크기 그대로, 보통(3px)은 원래 간격 그대로", () => {
-    const small = eyeGeo(2, 0.7); expect(small.R).toBeCloseTo(7); expect(small.half).toBe(12.5);
-    const mid = eyeGeo(3, 0.7); expect(mid.half).toBe(12.5); expect(mid.R).toBeGreaterThanOrEqual(2 * 3);
+    const small = eyeGeo(2, 0.7); expect(small.R).toBeCloseTo(7); expect(small.half).toBeGreaterThanOrEqual(12.5); expect(small.half).toBeLessThan(12.5 + 2 / 0.7 / 2 + 1e-9); // 칸 정수로 올림: 최대 한 칸
+    const mid = eyeGeo(3, 0.7); expect(mid.half).toBeGreaterThanOrEqual(12.5); expect(mid.half).toBeLessThan(12.5 + 3 / 0.7 / 2 + 1e-9); expect(mid.R).toBeGreaterThanOrEqual(2 * 3);
   });
 
   test("크게(4px)는 눈이 작아지는 대신 두 눈 사이를 벌린다 — 최대 16", () => {
@@ -29,6 +29,14 @@ describe("눈 크기·간격(도트)", () => {
   });
 
   test("눈이 커질수록(배율) 원래 간격으로 돌아온다", () => {
-    expect(eyeGeo(4, 1.4).half).toBe(12.5);
+    expect(eyeGeo(4, 1.4).half).toBeCloseTo(12.5, 0); // 칸 정수로 올림 — 4px 칸 반쪽(2px/배율) 안
+    expect(eyeGeo(4, 1.4).half).toBeLessThan(12.5 + 4 / 1.4 / 2 + 1e-9);
+  });
+
+  test("두 눈 사이(중심 거리)는 칸의 정수 — 눈마다 칸에 맞춰 반올림해도 한 칸 틈이 줄지 않는다(한계 16 에 걸리지 않는 크기)", () => {
+    for (const u of [0.7, 0.8, 0.9, 1, 1.2]) for (const dc of DOT_CSS) {
+      const { half } = eyeGeo(dc, u), cells = (2 * half * u) / dc;
+      if (half < 16 - 1e-9) expect(Math.abs(cells - Math.round(cells))).toBeLessThan(1e-9);
+    }
   });
 });

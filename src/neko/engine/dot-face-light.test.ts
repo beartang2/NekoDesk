@@ -18,6 +18,7 @@ type Engine = NekoController & { step(n: number): void; draw(): void };
 const W = 330, H = 230;
 type Rect = [number, number, number, number, string];
 let tsc = 1; // 목 문맥 getTransform 의 배율(1 = 화면 px 그대로, 1/4 = 4px 도트 칸 단위)
+const translates = new Map<HTMLCanvasElement, number[][]>();
 const rects = new Map<HTMLCanvasElement, Rect[]>(), grads = new Map<HTMLCanvasElement, ReturnType<typeof vi.fn>>(), ctxs = new Map<HTMLCanvasElement, unknown>();
 function ctxFor(cv: HTMLCanvasElement) {
   let c = ctxs.get(cv);
@@ -27,6 +28,7 @@ function ctxFor(cv: HTMLCanvasElement) {
     rects.set(cv, list); grads.set(cv, rg);
     const base: Record<string, unknown> = {
       fillRect: (x: number, y: number, w: number, h: number) => { list.push([x, y, w, h, String(st.fillStyle)]); },
+      translate: (x: number, y: number) => { (translates.get(cv) ?? translates.set(cv, []).get(cv)!).push([x, y]); },
       createRadialGradient: rg, getTransform: () => ({ a: tsc, b: 0, c: 0, d: tsc, e: 0, f: 0 }),
       getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(4 * w * h).fill(255) }),
       putImageData: () => {}, drawImage: () => {},
@@ -43,7 +45,7 @@ function ctxFor(cv: HTMLCanvasElement) {
   return c;
 }
 beforeEach(() => {
-  rects.clear(); grads.clear(); ctxs.clear(); pupils.clear(); tsc = 1;
+  rects.clear(); grads.clear(); ctxs.clear(); pupils.clear(); translates.clear(); tsc = 1;
   vi.spyOn(performance, "now").mockReturnValue(1000);
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
@@ -171,5 +173,58 @@ describe("눈동자 최소 크기(도트)", () => {
     const sq = bufferCtxs(cv).flatMap((k) => rects.get(k)!).filter((r) => r[4] === "#141216");
     expect(sq).toHaveLength(2); // 눈마다 하나
     for (const [x, y, w, h] of sq) { expect([w, h]).toEqual([2, 2]); expect(Number.isInteger(x) && Number.isInteger(y)).toBe(true); }
+  });
+});
+
+describe("칸 고정(도트): 숨 쉴 때 몸에 붙은 것이 한 칸씩 옮겨 다니지 않는다", () => {
+  /** 눈 한가운데로 옮기는 translate 들(머리 둘레 translate 는 모두 포함 — 어느 하나라도 칸 안에서 흔들리면 달라진다) */
+  const tr = (cv: HTMLCanvasElement) => [cv, ...bufferCtxs(cv)].flatMap((k) => translates.get(k) ?? []);
+  const drawAfter = (n: Engine, cv: HTMLCanvasElement, dx: number, dy: number, rot = 0) => {
+    const c = (n as unknown as { cat: { head: { x: number; y: number }; headRot: number } }).cat;
+    const hx = c.head.x, hy = c.head.y, hr = c.headRot;
+    c.head.x += dx; c.head.y += dy; c.headRot += rot;
+    for (const k of [cv, ...bufferCtxs(cv)]) translates.delete(k);
+    n.draw();
+    const out = tr(cv).map((p) => [...p]);
+    c.head.x = hx; c.head.y = hy; c.headRot = hr;
+    return out;
+  };
+
+  test("도트가 꺼져 있으면 머리가 조금만 움직여도 눈 자리가 따라 움직인다(예전 길 그대로)", () => {
+    const { cv, n } = make(); n.setPixel({ dot: 1 }); n.setPixel(null);
+    const a = drawAfter(n, cv, 0, 0), b = drawAfter(n, cv, 0.4, 0.3);
+    expect(a.length).toBeGreaterThan(0); expect(b).not.toEqual(a);
+  });
+
+  test("켜면 머리가 아주 조금(0.1칸·기울기 0.003) 움직여도 눈 자리·하이라이트·눈동자가 그대로", () => {
+    const { cv, n } = make();
+    n.setPixel({ dot: 1 }); // 한 칸 3px
+    const cell = 3;
+    const base = drawAfter(n, cv, 0, 0); expect(base.length).toBeGreaterThan(0);
+    for (const [dx, dy, rot] of [[0.1 * cell, 0, 0], [0, 0.1 * cell, 0], [-0.1 * cell, 0.1 * cell, 0], [-0.05, 0.05, 0.003], [0, 0, -0.003]] as const) expect(drawAfter(n, cv, dx, dy, rot)).toEqual(base);
+  });
+
+  test("숨 쉬듯 오가도(폭 0.4칸) 칸 문턱에서 왔다 갔다 하지 않는다 — 한 번도 안 바뀐다(히스테리시스)", () => {
+    const { cv, n } = make();
+    n.setPixel({ dot: 1 });
+    const cell = 3; drawAfter(n, cv, 0, 0);
+    let prev = JSON.stringify(drawAfter(n, cv, 0, 0)), changes = 0;
+    for (let i = 0; i < 60; i++) {
+      const w = Math.sin(i * 0.9) * 0.2 * cell; // 한 칸의 0.2배(폭 0.4칸 — 숨쉬기 머리 움직임쯤) 안에서 오르내림
+      const cur = JSON.stringify(drawAfter(n, cv, w, w * 0.6, 0));
+      if (cur !== prev) changes++;
+      prev = cur;
+    }
+    expect(changes).toBe(0); // 폭 0.4칸 오르내림은 칸 문턱(히스테리시스 폭 0.5칸) 안 — 칸이 안 바뀐다
+  });
+
+  test("한 칸 넘게 움직이면 눈도 칸 단위로 따라간다(칸의 정수배만큼)", () => {
+    const { cv, n } = make();
+    n.setPixel({ dot: 1 });
+    const base = drawAfter(n, cv, 0, 0), moved = drawAfter(n, cv, 2 * 3, 0);
+    expect(moved).not.toEqual(base);
+    const eyes = moved.map((p, i) => [p[0] - base[i][0], p[1] - base[i][1]]).filter((d) => d[0] !== 0 || d[1] !== 0);
+    expect(eyes.length).toBeGreaterThan(0);
+    for (const [dx] of eyes) expect(Math.abs(dx) % 3).toBeCloseTo(0, 5); // 한 칸(3px)의 정수배
   });
 });

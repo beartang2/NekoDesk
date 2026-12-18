@@ -28,6 +28,7 @@ import * as WP from "./weather-play.js";
 import { SNOW_R, stackYs } from "./snowman.js";
 import { createDot, dotSize } from "./pixel-render.js";
 import { eyeGeo as eyeGeometry } from "./eye-geo.js";
+import { snapQ } from "./cell-snap.js";
 import { cellsOf, dotOpts } from "./pixel-layer.js";
 import { paintBackdrop } from "./backdrop-grid.js";
 
@@ -8658,9 +8659,49 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   /** 도트 렌더일 때 도트 한 칸(CSS px), 아니면 0 — 얼굴의 얇은 부분(눈 고리·하이라이트·수염)이 한 칸보다 가늘어져 사라지지 않게 */
   const dotCss = () => (PIX ? PIX.dot : 0);
+  /**
+   * 도트 렌더의 칸 고정(사용자 신고 2026-12-18 — 숨 쉴 때마다 눈 하이라이트·몸에 붙은 것이 한 칸씩 옮겨 다니고 얼굴 얼룩이 사라졌다 생긴다):
+   * 몸·머리가 칸보다 작게 움직이면(숨쉬기·고개 까딱·미세 흔들림) 칸마다 매 프레임 새로 정해지는 가장자리·무늬·눈 요소가 칸 문턱을 넘나들었다.
+   * 그리는 동안만 몸 전체 자리(고양이 한 덩어리: 몸·다리·꼬리·머리가 같이 칸째 움직인다)·머리 자리·머리 기울기·눌림을 칸 단위로 끊는다 — 무늬·눈·수염이 머리에 붙어 간다.
+   * 히스테리시스: 문턱 근처에서 왔다 갔다 하지 않게 이전 값을 두고, 반 칸보다 넉넉히(0.75칸) 움직여야 바뀐다(오르내림 폭 0.5칸 아래면 안 바뀐다). 걷거나 뛰어 한 칸 넘게 움직이면 그대로 따라간다.
+   * 물리·상태는 안 건드린다(그린 뒤 되돌린다). 칸 맞춤 값은 격자(영역 좌표 RX·RY 도 칸의 정수배) 위 월드 좌표다
+   */
+  const SNAP = { x: NaN, hx: NaN, hy: NaN, hr: NaN, sq: NaN }, SNAP_SAVE = [0, 0, 0, 0], SHIFT = [0, 0]; // SHIFT: 몸 자리를 칸에 맞추려고 고양이 한 덩어리를 옮기는 양(월드, [가로, 세로 — 세로는 늘 0], 반 칸 남짓)
+  function snapPose() {
+    const c = cat, d = PIX.dot, rs = (0.5 * d) / (30 * S), ss = (0.5 * d) / (70 * S); // 고개 기울기: 얼굴 끝(반지름 30)이 반 칸 움직이는 각 · 눌림: 몸 끝(70)이 반 칸 움직이는 비율
+    SNAP_SAVE[0] = c.head.x; SNAP_SAVE[1] = c.head.y; SNAP_SAVE[2] = c.headRot; SNAP_SAVE[3] = c.squash.x;
+    SHIFT[0] = (SNAP.x = snapQ(c.x, SNAP.x, d)) - c.x; // 몸 한 덩어리를 가로로 칸에(아래 inGroup 이 그릴 때 옮긴다). 세로는 안 옮긴다 — 발이 바닥선·그림자에서 뜨거나 박히지 않게
+    // 머리: 옮겨진 자리(+SHIFT)가 칸에 오게
+    c.head.x = (SNAP.hx = snapQ(c.head.x + SHIFT[0], SNAP.hx, d)) - SHIFT[0]; c.head.y = (SNAP.hy = snapQ(c.head.y, SNAP.hy, d));
+    c.headRot = SNAP.hr = snapQ(c.headRot, SNAP.hr, rs); c.squash.x = SNAP.sq = snapQ(c.squash.x, SNAP.sq, ss);
+  }
+  function unsnapPose() {
+    const c = cat; c.head.x = SNAP_SAVE[0]; c.head.y = SNAP_SAVE[1]; c.headRot = SNAP_SAVE[2]; c.squash.x = SNAP_SAVE[3]; SHIFT[0] = SHIFT[1] = 0;
+  }
+  /** 고양이 한 덩어리(몸·다리·꼬리·머리·옷)를 그리는 동안 그림 자리를 SHIFT 만큼 옮긴다 — 영역 기준(RX·RY)을 옮기니 그 안의 모든 그리기가 같이 옮겨지고, 가구·선물은 그대로 */
+  function inGroup(fn) {
+    if (!PIX || (!SHIFT[0] && !SHIFT[1])) { fn(); return; }
+    const dx = SHIFT[0], dy = SHIFT[1];
+    RX -= dx; RY -= dy; baseXf();
+    try { fn(); } finally { RX += dx; RY += dy; baseXf(); }
+  }
+  /** 눈 한 개마다 이전 값: [-, -, 눈동자 x, 눈동자 y, 하이라이트 x, 하이라이트 y] */
+  const EYE_SNAP = [new Float64Array(6).fill(NaN), new Float64Array(6).fill(NaN)];
+  const EYE_PAIR = new Float64Array(4).fill(NaN); // 이전 값: 왼쪽 눈 가로 · 두 눈 사이 · 두 눈 세로(왼·오)
+  /**
+   * 두 눈 한가운데를 칸 모서리에: 왼쪽 눈 자리와 '두 눈 사이'(칸의 정수 — eyeGeo 가 정수 칸으로 올려 둔다)를 따로 끊어, 눈마다 따로 반올림하다 틈이 한 칸 줄어 붙지 않게.
+   * 돌려주는 값은 그릴 월드 좌표(SHIFT 를 뺀 값 — inGroup 안에서 칸에 온다)
+   */
+  function eyePair(half) {
+    const d = dotCss(), L = H2W(-half + FO, 0), R = H2W(half + FO, 0);
+    const lx = (EYE_PAIR[0] = snapQ(L[0] + SHIFT[0], EYE_PAIR[0], d)), dist = (EYE_PAIR[1] = snapQ(R[0] - L[0], EYE_PAIR[1], d));
+    const ly = (EYE_PAIR[2] = snapQ(L[1] + SHIFT[1], EYE_PAIR[2], d)), ry = (EYE_PAIR[3] = snapQ(R[1] + SHIFT[1], EYE_PAIR[3], d));
+    return [[lx - SHIFT[0], ly - SHIFT[1]], [lx + dist - SHIFT[0], ry - SHIFT[1]]];
+  }
   const eyeGeo = () => eyeGeometry(dotCss(), S * headSize()); // 눈 반지름(화면 px)·두 눈 사이 반쪽 거리(머리 좌표) — eye-geo.js
-  function drawEye(ex, ey) {
-    const c = cat, e = H2W(ex, ey), dc0 = dotCss(), hs = headSize(), xp = expression(), iris = c.eye.c;
+  function drawEye(ex, ey, at) { // at: 도트일 때 drawFace 가 칸에 맞춘 눈 한가운데(월드)
+    const c = cat, dc0 = dotCss(), hs = headSize(), xp = expression(), iris = c.eye.c;
+    const es = dc0 ? EYE_SNAP[ex < FO ? 0 : 1] : null, e = at || H2W(ex, ey);
     const R = eyeGeo().R; // 도트일 땐 눈 최소 크기를 지킨다(아래 eyeGeo)
     const sx = Math.max(0.15, Math.abs(c.turn.x)) * (Math.sign(c.turn.x) || 1);
     ctx.save(); ctx.translate(e[0], e[1]); ctx.rotate(c.headRot); ctx.scale(sx, 1);
@@ -8703,13 +8744,16 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const tm = dc && ctx.getTransform && ctx.getTransform();
       const rc = tm ? pr * Math.hypot(tm.a, tm.b) : 0; // 눈동자 반지름(칸)
       if (tm && rc <= 1.2) { // 도트: 눈동자가 2×2칸 근처로 작으면 원이 안티앨리어싱으로 번져 검정이 탁해진다 — 격자에 딱 맞는 검은 정사각형(눈동자 중심 기준, 눈꺼풀 클립은 그대로)으로
-        const side = Math.max(2, Math.round(2 * rc)), cx = tm.a * ppx + tm.c * ppy + tm.e, cy = tm.b * ppx + tm.d * ppy + tm.f;
-        ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = INK; ctx.fillRect(Math.round(cx - side / 2), Math.round(cy - side / 2), side, side); ctx.restore();
+        // 눈 한가운데(칸 모서리) + 눈동자까지 칸 수(히스테리시스로 끊음) → 눈동자·하이라이트가 늘 같은 칸 간격
+        const side = Math.max(2, Math.round(2 * rc)), cx = Math.round(tm.e) + tm.a * ppx + tm.c * ppy, cy = Math.round(tm.f) + tm.b * ppx + tm.d * ppy;
+        es[2] = snapQ(cx - side / 2, es[2], 1); es[3] = snapQ(cy - side / 2, es[3], 1);
+        ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = INK; ctx.fillRect(es[2], es[3], side, side); ctx.restore();
       } else { ctx.beginPath(); ctx.arc(ppx, ppy, pr, 0, TAU); ctx.fillStyle = INK; ctx.fill(); }
-      if (tm) { // 도트: 하이라이트(생기용 흰 점)를 격자에 딱 맞는 한 칸 정사각형으로 — 원래 자리(눈동자 왼쪽 위)의 칸. 눈꺼풀 클립은 그대로 걸려 눈동자·눈꺼풀을 따라간다
-        const m = tm, hx = ppx - pr * 0.4, hy = ppy - pr * 0.45, u = 1;
-        const bx = m.a * hx + m.c * hy + m.e, by = m.b * hx + m.d * hy + m.f;
-        ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = "rgba(255,255,255,0.95)"; ctx.fillRect(Math.floor(bx / u) * u, Math.floor(by / u) * u, u, u); ctx.restore();
+      if (tm) { // 도트: 하이라이트(생기용 흰 점)를 격자에 딱 맞는 한 칸 정사각형으로 — 눈동자 왼쪽 위 칸(눈동자가 2×2칸 정사각형이면 그 왼쪽 위 칸). 눈꺼풀 클립은 그대로 걸려 눈동자·눈꺼풀을 따라간다
+        let hx0, hy0;
+        if (rc <= 1.2) { hx0 = es[2]; hy0 = es[3]; } // 눈동자 정사각형의 왼쪽 위 칸: 눈동자와 늘 같은 간격
+        else { const hx = ppx - pr * 0.4, hy = ppy - pr * 0.45; hx0 = snapQ(Math.floor(tm.a * hx + tm.c * hy + Math.round(tm.e)), es[4], 1); hy0 = snapQ(Math.floor(tm.b * hx + tm.d * hy + Math.round(tm.f)), es[5], 1); es[4] = hx0; es[5] = hy0; }
+        ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = "rgba(255,255,255,0.95)"; ctx.fillRect(hx0, hy0, 1, 1); ctx.restore();
       } else { ctx.beginPath(); ctx.arc(ppx - pr * 0.4, ppy - pr * 0.45, 1.6 * S, 0, TAU); ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.fill(); }
     }
     // 눈꺼풀 가장자리: 실제 고양이 눈꺼풀 끝은 검다. 닫힐수록 눈꺼풀 끝에 검은 띠가 붙어 같이 움직여서,
@@ -8793,7 +8837,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       }
     }
 
-    const half = eyeGeo().half; drawEye(-half + FO, 0); drawEye(half + FO, 0);
+    const half = eyeGeo().half;
+    if (dotCss()) { const [a, b] = eyePair(half); drawEye(-half + FO, 0, a); drawEye(half + FO, 0, b); } // 도트: 눈 자리를 칸에(눈 모양·간격이 프레임마다 같다)
+    else { drawEye(-half + FO, 0); drawEye(half + FO, 0); }
 
     // 입은 그리지 않는다: 네코는 눈과 꼬리(꼬리 언어)·귀로만 감정을 보여 준다. 예외 둘 — 파일을 물려줄 때 '와앙'(§7, 사용자),
     // 캣휠에서 달리다 숨 고를 때 헥헥(활동 자세 pant, 사용자)
@@ -8864,8 +8910,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function draw() {
     if (!PIX || AWAY) { drawScene(); return; }
     PIX.dev.begin(); ctx = PIX.dev.ctx; eyeZ.length = 0; // begin: 화면 캔버스(빛 층)도 지운다
-    setGlowSink(glowToLight);
-    try { drawScene(); } finally { ctx = ctx0; setGlowSink(null); }
+    setGlowSink(glowToLight); snapPose();
+    try { drawScene(); } finally { ctx = ctx0; setGlowSink(null); unsnapPose(); }
     PIX.dev.end();
   }
   function drawScene() {
@@ -8918,13 +8964,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     }
     const inBox = !bf && !!c.act?.box && !c.act.fbox; // 놀이 상자(뒤지기·천둥 포함): 상자 밑(바닥선 아래)으로 털이 안 비치게
     if (inBox) { ctx.save(); ctx.beginPath(); ctx.rect(RX, RY, RW, floorY - RY); ctx.clip(); }
-    composeCat();
-
-    drawFace();
+    inGroup(() => { composeCat(); drawFace(); });
     drawFly("front"); // 앞발로 쥔 풍선: 얼굴 다음
     // 입에 문 물건은 고양이와 같은 겹: 상자 앞벽·가구 앞 겹·캣휠 테·내민 앞발·앞에 숨기 물건이 고양이처럼 가린다
     // (맨 앞에 그리면 상자에 들어가 뒤질 때 문 물건만 상자 밖으로 보였다 — 사용자)
-    drawCarry();
+    inGroup(drawCarry); // 입에 문 물건은 머리를 따라 같이 옮겨진다
     if (inBox) ctx.restore();
     if (wf || bf) ctx.restore();
     drawActFront();
