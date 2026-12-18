@@ -72,7 +72,7 @@ export type NekoMood = "idle" | "happy" | "sleepy" | "curious";
 export type NekoFeeling = "calm" | "content" | "excited" | "lonely" | "sulky" | "timid";
 export type NekoPose = "stand" | "sit" | "loaf" | "lie";
 /**
- * 도트 렌더(개발자 스위치, setPixel): dot 0..2 = 도트 한 칸 2·2.5·3 CSS px(작게·보통·크게). outline 윤곽선: 기본 켬(위·왼쪽은 몸 가장자리 칸을 어둡게, 아래·오른쪽은 빈 칸에 한 줄 덧붙임: 총 한 칸), false 면 끔. 토글(기본 끔): keep 색 보존 톤(밝기를 단계로 끊되 곱해 색 비율을 지킨다 —
+ * 도트 렌더(개발자 스위치, setPixel): dot 0..2 = 도트 한 칸 2·3·4 CSS px(작게·보통·크게). outline 윤곽선: 기본 켬(위·왼쪽은 몸 가장자리 칸을 어둡게, 아래·오른쪽은 빈 칸에 한 줄 덧붙임: 총 한 칸), false 면 끔. 토글(기본 끔): keep 색 보존 톤(밝기를 단계로 끊되 곱해 색 비율을 지킨다 —
  * 선명이면 램프가 대신한다) · sharp 선명(pixelfx 방식: 섞지 않고 고르기·램프 스냅·베이어 반투명 — 비용이 크다)
  */
 export interface NekoPixel { dot: 0 | 1 | 2; outline?: boolean; keep?: boolean; sharp?: boolean }

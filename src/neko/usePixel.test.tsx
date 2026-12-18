@@ -18,7 +18,7 @@ describe("usePixel", () => {
     useDevTools.setState({ pixel: { dot: 1, sharp: true } });
     const { result } = renderHook(() => usePixel());
     expect(result.current?.p).toMatchObject({ dot: 1, sharp: true });
-    expect(result.current?.dot).toBe(2.5);
+    expect(result.current?.dot).toBe(3); // 보통 3 CSS px = 레티나 6 기기 픽셀
   });
 
   it("스위치를 끄고 켜면 따라 바뀐다", () => {
@@ -36,9 +36,9 @@ describe("usePixel", () => {
     vi.stubGlobal("devicePixelRatio", 2);
     useDevTools.setState({ pixel: { dot: 1 } });
     const { result } = renderHook(() => usePixel());
-    expect(result.current?.dot).toBe(2.5);
-    vi.stubGlobal("devicePixelRatio", 1);
+    expect(result.current?.dot).toBe(3);
+    vi.stubGlobal("devicePixelRatio", 1.5);
     act(() => listeners[listeners.length - 1]?.());
-    expect(result.current?.dot).toBe(3); // 1배에선 2.5 → 정수배 3
+    expect(result.current?.dot).toBeCloseTo(10 / 3); // 1.5배에선 3 → 4.5 기기 픽셀을 5 로 올려 정수배(5/1.5)
   });
 });

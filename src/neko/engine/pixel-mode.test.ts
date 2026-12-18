@@ -64,9 +64,9 @@ describe("도트 렌더 스위치", () => {
     expect(get).toHaveBeenLastCalledWith(0, 0, w / 2, h / 2); // 칸 수: 도트 한 칸 = 한 픽셀
   });
 
-  test("크기 단계: 작게 2 · 보통 2.5→기기 픽셀 정수배(1배에선 3) · 크게 3 CSS px", () => {
+  test("크기 단계: 작게 2 · 보통 3 · 크게 4 CSS px — 세 단계가 서로 다르다", () => {
     const { cv, n } = make();
-    for (const [level, css] of [[0, 2], [1, 3], [2, 3]] as const) {
+    for (const [level, css] of [[0, 2], [1, 3], [2, 4]] as const) {
       n.setPixel({ dot: level });
       n.draw();
       expect(get.mock.calls[get.mock.calls.length - 1][2] * css).toBe(n.region.w);

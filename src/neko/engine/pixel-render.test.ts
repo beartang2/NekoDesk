@@ -16,7 +16,9 @@ const block = (x: number, y: number) => (x >= 2 && x <= 4 && y >= 2 && y <= 4 ? 
 describe("도트 크기", () => {
   test("한 칸은 늘 기기 픽셀의 정수배(레티나 2배·3배·1배) — 반 칸 어긋나면 칸 너비가 들쭉날쭉하다", () => {
     for (const dpr of [1, 2, 3]) for (let l = 0; l < DOT_CSS.length; l++) expect(Number.isInteger(dotSize(l, dpr) * dpr)).toBe(true);
-    expect([0, 1, 2].map((l) => dotSize(l, 2) * 2)).toEqual([4, 5, 6]);
+    expect([0, 1, 2].map((l) => dotSize(l, 2) * 2)).toEqual([4, 6, 8]); // 레티나
+    expect([0, 1, 2].map((l) => dotSize(l, 1))).toEqual([2, 3, 4]); // 1배 — 보통과 크게가 같아 보이지 않는다(옛 2.5 는 3 으로 올림돼 같았다)
+    expect(new Set([0, 1, 2].map((l) => dotSize(l, 1))).size).toBe(3); expect(new Set([0, 1, 2].map((l) => dotSize(l, 2))).size).toBe(3);
     expect(dotSize(9, 2)).toBe(dotSize(1, 2)); // 모르는 단계는 보통
   });
 });

@@ -17,6 +17,7 @@ import { validateShape } from "./gift-shape";
 type Engine = NekoController & { step(n: number): void; draw(): void };
 const W = 330, H = 230;
 type Rect = [number, number, number, number, string];
+let tsc = 1; // 목 문맥 getTransform 의 배율(1 = 화면 px 그대로, 1/4 = 4px 도트 칸 단위)
 const rects = new Map<HTMLCanvasElement, Rect[]>(), grads = new Map<HTMLCanvasElement, ReturnType<typeof vi.fn>>(), ctxs = new Map<HTMLCanvasElement, unknown>();
 function ctxFor(cv: HTMLCanvasElement) {
   let c = ctxs.get(cv);
@@ -26,7 +27,7 @@ function ctxFor(cv: HTMLCanvasElement) {
     rects.set(cv, list); grads.set(cv, rg);
     const base: Record<string, unknown> = {
       fillRect: (x: number, y: number, w: number, h: number) => { list.push([x, y, w, h, String(st.fillStyle)]); },
-      createRadialGradient: rg, getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
+      createRadialGradient: rg, getTransform: () => ({ a: tsc, b: 0, c: 0, d: tsc, e: 0, f: 0 }),
       getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(4 * w * h).fill(255) }),
       putImageData: () => {}, drawImage: () => {},
       arc: (_x: number, _y: number, r: number) => { last = r; },
@@ -42,7 +43,7 @@ function ctxFor(cv: HTMLCanvasElement) {
   return c;
 }
 beforeEach(() => {
-  rects.clear(); grads.clear(); ctxs.clear(); pupils.clear();
+  rects.clear(); grads.clear(); ctxs.clear(); pupils.clear(); tsc = 1;
   vi.spyOn(performance, "now").mockReturnValue(1000);
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
@@ -149,7 +150,7 @@ describe("눈동자 최소 크기(도트)", () => {
   });
 
   test("도트 크기(작게·보통·크게) 모두에서 눈동자 반지름이 한 칸(CSS px) 이상 — 2×2칸 아래로 줄지 않는다", () => {
-    for (const [level, css] of [[0, 2], [1, 3], [2, 3]] as const) { // jsdom DPR 1 에서 한 칸: 2 · 2.5→3 · 3
+    for (const [level, css] of [[0, 2], [1, 3], [2, 4]] as const) { // 한 칸(CSS px): 2 · 3 · 4
       const { cv, n } = make();
       n.setPixel({ dot: level });
       for (const k of bufferCtxs(cv)) pupils.delete(k);
@@ -158,5 +159,17 @@ describe("눈동자 최소 크기(도트)", () => {
       expect(r.length).toBeGreaterThanOrEqual(2);
       for (const x of r) expect(x).toBeGreaterThanOrEqual(css - 1e-9);
     }
+  });
+  test("눈동자가 2×2칸 근처로 작으면(크게 4px) 격자에 딱 맞는 검은 2×2칸 정사각형 — 안티앨리어싱 원이 아니다", () => {
+    tsc = 1 / 4; // 버퍼 한 칸 = 화면 4px: 눈동자 반지름 약 1칸
+    const { cv, n } = make();
+    (n as unknown as { setScale(s: number): void }).setScale(0.7); // 마당·방 기본 크기쯤
+    n.setPixel({ dot: 2 });
+    for (const k of bufferCtxs(cv)) { pupils.delete(k); rects.get(k)!.length = 0; }
+    n.draw();
+    expect(pupilR(cv)).toHaveLength(0); // 원(arc)으로 안 그린다
+    const sq = bufferCtxs(cv).flatMap((k) => rects.get(k)!).filter((r) => r[4] === "#141216");
+    expect(sq).toHaveLength(2); // 눈마다 하나
+    for (const [x, y, w, h] of sq) { expect([w, h]).toEqual([2, 2]); expect(Number.isInteger(x) && Number.isInteger(y)).toBe(true); }
   });
 });

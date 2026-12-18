@@ -64,7 +64,7 @@ describe("엔진 벽 층의 도트 길", () => {
     n.setPixel({ dot: 1 });
     n.draw();
     expect(wall.style.imageRendering).toBe("pixelated");
-    expect([wall.width, wall.height]).toEqual([Math.round(W / 3), Math.round(H / 3)]); // 고양이 도트 그림과 같은 칸 수·같은 격자(jsdom DPR 1: 보통(2.5)은 기기 픽셀 정수배 3)
+    expect([wall.width, wall.height]).toEqual([Math.round(W / 3), Math.round(H / 3)]); // 고양이 도트 그림과 같은 칸 수·같은 격자(jsdom DPR 1: 보통 3 CSS px)
     expect([cv.width, cv.height]).toEqual([W, H]); // 화면 캔버스는 기기 해상도
     expect(puts(wall)).toBe(1);
   });

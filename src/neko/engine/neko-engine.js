@@ -27,6 +27,7 @@ import { THROW_BACK_V, RIDES, pickRide, pickLand, shouldOpen, steer, makeRope, s
 import * as WP from "./weather-play.js";
 import { SNOW_R, stackYs } from "./snowman.js";
 import { createDot, dotSize } from "./pixel-render.js";
+import { eyeGeo as eyeGeometry } from "./eye-geo.js";
 import { cellsOf, dotOpts } from "./pixel-layer.js";
 import { paintBackdrop } from "./backdrop-grid.js";
 
@@ -8600,10 +8601,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   /** 도트 렌더일 때 도트 한 칸(CSS px), 아니면 0 — 얼굴의 얇은 부분(눈 고리·하이라이트·수염)이 한 칸보다 가늘어져 사라지지 않게 */
   const dotCss = () => (PIX ? PIX.dot : 0);
+  const eyeGeo = () => eyeGeometry(dotCss(), S * headSize()); // 눈 반지름(화면 px)·두 눈 사이 반쪽 거리(머리 좌표) — eye-geo.js
   function drawEye(ex, ey) {
     const c = cat, e = H2W(ex, ey), dc0 = dotCss(), hs = headSize(), xp = expression(), iris = c.eye.c;
-    // 도트: 눈 전체를 최소 5칸(반지름 2.5칸)으로 — 단 두 눈이 맞닿지 않게 눈 사이(25·S·머리 크기)의 0.46 배까지만
-    const R = dc0 ? Math.min(Math.max(10 * S * hs, 2.5 * dc0), 11.5 * S * hs) : 10 * S * hs;
+    const R = eyeGeo().R; // 도트일 땐 눈 최소 크기를 지킨다(아래 eyeGeo)
     const sx = Math.max(0.15, Math.abs(c.turn.x)) * (Math.sign(c.turn.x) || 1);
     ctx.save(); ctx.translate(e[0], e[1]); ctx.rotate(c.headRot); ctx.scale(sx, 1);
     ctx.lineCap = "round"; ctx.strokeStyle = iris;
@@ -8642,8 +8643,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       // 웃을 땐 눈동자가 아래 눈꺼풀 뒤로 숨는다: 지워 가며 흐리게 하면 눈 색과 섞여 탁해진다. 감을 땐 제자리에서 눈꺼풀에 덮인다
       // (위로 숨기면 눈꺼풀이 다 오기 전에 눈동자가 먼저 사라져, 0.65~0.85 에 머물면 눈을 까뒤집은 노란 반달이 됐다 — 사용자: 세수할 때 무섭다)
       ppy += smooth((sm - 0.5) / 0.4) * 1.05 * R;
-      ctx.beginPath(); ctx.arc(ppx, ppy, pr, 0, TAU); ctx.fillStyle = INK; ctx.fill();
       const tm = dc && ctx.getTransform && ctx.getTransform();
+      const rc = tm ? pr * Math.hypot(tm.a, tm.b) : 0; // 눈동자 반지름(칸)
+      if (tm && rc <= 1.2) { // 도트: 눈동자가 2×2칸 근처로 작으면 원이 안티앨리어싱으로 번져 검정이 탁해진다 — 격자에 딱 맞는 검은 정사각형(눈동자 중심 기준, 눈꺼풀 클립은 그대로)으로
+        const side = Math.max(2, Math.round(2 * rc)), cx = tm.a * ppx + tm.c * ppy + tm.e, cy = tm.b * ppx + tm.d * ppy + tm.f;
+        ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = INK; ctx.fillRect(Math.round(cx - side / 2), Math.round(cy - side / 2), side, side); ctx.restore();
+      } else { ctx.beginPath(); ctx.arc(ppx, ppy, pr, 0, TAU); ctx.fillStyle = INK; ctx.fill(); }
       if (tm) { // 도트: 하이라이트(생기용 흰 점)를 격자에 딱 맞는 한 칸 정사각형으로 — 원래 자리(눈동자 왼쪽 위)의 칸. 눈꺼풀 클립은 그대로 걸려 눈동자·눈꺼풀을 따라간다
         const m = tm, hx = ppx - pr * 0.4, hy = ppy - pr * 0.45, u = 1;
         const bx = m.a * hx + m.c * hy + m.e, by = m.b * hx + m.d * hy + m.f;
@@ -8731,7 +8736,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       }
     }
 
-    drawEye(-12.5 + FO, 0); drawEye(12.5 + FO, 0);
+    const half = eyeGeo().half; drawEye(-half + FO, 0); drawEye(half + FO, 0);
 
     // 입은 그리지 않는다: 네코는 눈과 꼬리(꼬리 언어)·귀로만 감정을 보여 준다. 예외 둘 — 파일을 물려줄 때 '와앙'(§7, 사용자),
     // 캣휠에서 달리다 숨 고를 때 헥헥(활동 자세 pant, 사용자)
