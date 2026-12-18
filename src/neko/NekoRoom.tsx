@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { hasMotion, motionNow, onShapeImage, setShapeAccent } from "./engine/gift-shape";
+import { hasMotion, motionNow, onShapeImage, setImageSink, setShapeAccent } from "./engine/gift-shape";
 import { decorBoxes, decorDims, decorK, dragDecor, drawDecor, fallStep, hangStep, hitDecorAt, isRunner, motionLoop, normRot, rollStep, runHop, runKick, runRest, spotOf, throwVel, THROW_MIN, THROW_STILL } from "./engine/decor-draw";
 import { validateShape } from "./engine/gift-shape";
 import { stageS } from "./engine/stage-scale";
@@ -121,10 +121,18 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
     let paint = (t: number | null) => { setShapeAccent(accent); drawDecor(wall, items, { ...o, only: "wall", t }); drawDecor(cv, items, { ...o, only: "rest", t }); };
     if (pixel) {
       const gr = stageGrid(w, h, pixel.dot), od = { ...o, dpr: 1 / pixel.dot, cells: [gr.nx, gr.ny] as [number, number] };
-      const dw = layerDot(slots.current.wall, wall, pixel.p), dr = layerDot(slots.current.rest, cv, pixel.p);
+      const dw = layerDot(slots.current.wall, wall, pixel.p, true), dr = layerDot(slots.current.rest, cv, pixel.p); // 벽 층은 기기 해상도(blit) — 액자 안의 그림을 그 밑에 매끈하게
       paint = (t) => {
         setShapeAccent(accent);
-        for (const [dd, only] of [[dw, "wall"], [dr, "rest"]] as const) { dd.size(gr.nx, gr.ny); dd.begin(); drawDecor(dd.buf, items, { ...od, only, t }); dd.end(); }
+        const dv = o.dpr, pw = Math.round(w * dv), ph = Math.round(h * dv);
+        if (wall.width !== pw) wall.width = pw;
+        if (wall.height !== ph) wall.height = ph;
+        for (const [dd, only] of [[dw, "wall"], [dr, "rest"]] as const) {
+          dd.size(gr.nx, gr.ny); dd.begin();
+          if (only === "wall") setImageSink((m, im, x, y, iw, ih) => dw.picture(m, im, x, y, iw, ih)); // 틀·몸체만 도트, 그림은 도트로 안 바꾼다
+          try { drawDecor(dd.buf, items, { ...od, only, t }); } finally { setImageSink(null); }
+          dd.end();
+        }
       };
     } else { dropLayerDot(slots.current.wall); dropLayerDot(slots.current.rest); }
     paint(motionNow());

@@ -320,6 +320,14 @@ let glowSink = null;
 export function setGlowSink(fn) { glowSink = fn || null; }
 
 /**
+ * 그림 받는 곳(도트 렌더, 벽에 건 선물 층): 정하면 도형 안의 그림(img — 그림 선물·폴라로이드 사진)은 도트 버퍼에 안 그리고
+ * sink(변환, 그림, 가운데 x·y, 폭·높이 — 도형 좌표)로 돌린다 — 틀·몸체만 도트로 바꾸고 그림은 기기 해상도로 틀 안에 얹는다.
+ * null 이면 예전처럼 도형 안에 그린다
+ */
+let imageSink = null;
+export function setImageSink(fn) { imageSink = fn || null; }
+
+/**
  * (x, bottom) 에 모양을 그린다. unit = 한 칸의 px, edge = 가장자리 그림자 흐림(캔버스 px — edgeBlur 로 정한다, 0 이면 없음).
  * 면은 위가 밝고 아래가 살짝 어두운 입체로 — 고양이 털처럼 선 없이 덩어리로 읽히게. 선·점은 고른 색 그대로.
  * t = 움직임 시각(motionNow) — 주면 mv 가 적힌 도형이 움직이고, 없으면 멈춘 그림(썸네일·정지 그림 층)
@@ -358,8 +366,12 @@ export function drawShape(ctx, shape, x, bottom, unit, edge = 0, t = null) {
   const p = shape.img, im = p && imageOf(p.src), iw = im && (im.naturalWidth || im.width), ih = im && (im.naturalHeight || im.height);
   if (iw && ih) { // 칸 안에 비율 그대로, 가운데
     const k = Math.min(p.w / iw, p.h / ih);
-    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(im, p.x - (iw * k) / 2, p.y - (ih * k) / 2, iw * k, ih * k);
+    const mi = imageSink && ctx.getTransform && ctx.getTransform();
+    if (mi) imageSink(mi, im, p.x, p.y, iw * k, ih * k);
+    else {
+      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(im, p.x - (iw * k) / 2, p.y - (ih * k) / 2, iw * k, ih * k);
+    }
   }
   ctx.restore();
 }

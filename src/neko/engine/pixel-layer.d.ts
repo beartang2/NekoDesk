@@ -7,5 +7,5 @@ export interface CellRect { left: number; top: number; width: number; height: nu
 export function cellRect(grid: StageGrid, dot: number, x: number, y: number, w: number, h: number): CellRect;
 export const dotOpts: (p: { outline?: boolean; keep?: boolean; sharp?: boolean }) => DotOpts;
 export interface LayerSlot { dot?: Dot | null; cv?: HTMLCanvasElement | null; p?: object | null }
-export function layerDot(slot: LayerSlot, canvas: HTMLCanvasElement, p: object): Dot;
+export function layerDot(slot: LayerSlot, canvas: HTMLCanvasElement, p: object, blit?: boolean): Dot;
 export function dropLayerDot(slot: LayerSlot): void;

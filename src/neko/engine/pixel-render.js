@@ -230,6 +230,45 @@ export function dotPass(d, w, h, o) {
   for (let q = 0; q < ni; q++) { const i = inner[q] * 4; d[i] *= OUTLINE_K; d[i + 1] *= OUTLINE_K; d[i + 2] *= OUTLINE_K; } // 안쪽: 바깥 한 줄의 색을 읽은 뒤에 어둡게(원래 색을 읽도록)
 }
 
+/**
+ * 받아 둔 그림들의 자리를 정한다: 버퍼 좌표의 사각형(변환 m 을 거친 네 꼭짓점)에 가운데가 드는 칸을 비우고(알파 0) 그림을 기기 해상도로 그 칸에 얹는다.
+ * 안 돌아간 사각형(보통)은 칸 경계로 어림해 그 칸 사각형 그대로(틈·겹침 없이 — 그림이 반 칸 안쪽에서 늘거나 줄 뿐), 돌아가거나 기울었으면(흔들림) 칸 가운데가
+ * 사각형 안인 칸들로 오려 낸다
+ */
+function placePictures(data, w, h, pics, show, sx, sy) {
+  for (const p of pics) {
+    const { m } = p, hw = p.w / 2, hh = p.h / 2, pt = (u, v) => [m.a * u + m.c * v + m.e, m.b * u + m.d * v + m.f];
+    const q = [pt(p.x - hw, p.y - hh), pt(p.x + hw, p.y - hh), pt(p.x + hw, p.y + hh), pt(p.x - hw, p.y + hh)];
+    const xs = q.map((c) => c[0]), ys = q.map((c) => c[1]);
+    const flat = Math.abs(m.b) < 1e-4 && Math.abs(m.c) < 1e-4;
+    if (flat) { // 칸 경계로 어림: 가장 가까운 칸 경계
+      const x0 = Math.max(0, Math.round(Math.min(...xs))), x1 = Math.min(w, Math.round(Math.max(...xs))), y0 = Math.max(0, Math.round(Math.min(...ys))), y1 = Math.min(h, Math.round(Math.max(...ys)));
+      if (x1 <= x0 || y1 <= y0) continue;
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) data[(y * w + x) * 4 + 3] = 0;
+      show.save(); show.setTransform(sx, 0, 0, sy, 0, 0); show.imageSmoothingEnabled = true; show.imageSmoothingQuality = "high";
+      show.drawImage(p.im, x0, y0, x1 - x0, y1 - y0); show.restore();
+      continue;
+    }
+    const cx0 = Math.max(0, Math.floor(Math.min(...xs)) - 1), cx1 = Math.min(w, Math.ceil(Math.max(...xs)) + 1), cy0 = Math.max(0, Math.floor(Math.min(...ys)) - 1), cy1 = Math.min(h, Math.ceil(Math.max(...ys)) + 1);
+    // 기울었다: 가운데가 사각형 안인 칸만 비우고, 그 칸들의 줄 구간으로 오려 낸 안에 그림을 변환 그대로(반 칸 키워) 얹는다
+    const inside = (cx, cy) => { let s = 0; for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4], c = (b[0] - a[0]) * (cy - a[1]) - (b[1] - a[1]) * (cx - a[0]); if (c !== 0) { if (s && s !== Math.sign(c)) return false; s = Math.sign(c); } } return true; };
+    show.save(); show.setTransform(sx, 0, 0, sy, 0, 0); show.beginPath();
+    for (let y = cy0; y < cy1; y++) {
+      let x = cx0;
+      while (x < cx1) {
+        if (!inside(x + 0.5, y + 0.5)) { x++; continue; }
+        const x0 = x; while (x < cx1 && inside(x + 0.5, y + 0.5)) { data[(y * w + x) * 4 + 3] = 0; x++; }
+        show.rect(x0, y, x - x0, 1);
+      }
+    }
+    show.clip(); show.imageSmoothingEnabled = true; show.imageSmoothingQuality = "high";
+    show.setTransform(sx * m.a, sy * m.b, sx * m.c, sy * m.d, sx * m.e, sy * m.f);
+    const e = 0.75 / Math.hypot(m.a, m.b); // 칸 가장자리까지 덮도록 반 칸 남짓 키운다
+    show.drawImage(p.im, p.x - hw - e, p.y - hh - e, p.w + 2 * e, p.h + 2 * e);
+    show.restore();
+  }
+}
+
 /** 엔진 밖 층(createDot 의 layer)이 쓴 시간(ms) 누적 — 엔진이 비용을 알릴 때 한 번에 가져가 층 합계로 보여 준다 */
 let layerMs = 0;
 export const takeLayerMs = () => { const v = layerMs; layerMs = 0; return v; };
@@ -248,6 +287,7 @@ export function createDot(canvas, onCost, o0 = {}) {
   // 그래서 화면 캔버스 위에 도트가 아닌 것(번지는 빛 — 엔진의 빛 층)을 매끈하게 먼저 깔 수 있다(begin 이 화면 캔버스를 지우고, 그 위에 end 가 도트를 얹는다)
   const low = o0.blit ? document.createElement("canvas") : null, lowG = low && low.getContext("2d");
   let opt = { outline: true }, n = 0, tDraw = 0, tPass = 0, t0 = 0;
+  const pics = []; // 이번 프레임에 받은 그림(picture) — end 가 도트 칸을 비우고 기기 해상도로 얹는다(blit 만)
   return {
     ctx: g, buf, low,
     set(o) { opt = o; n = tDraw = tPass = 0; },
@@ -259,11 +299,17 @@ export function createDot(canvas, onCost, o0 = {}) {
       if (buf.width !== w) buf.width = w;
       if (buf.height !== h) buf.height = h;
     },
+    /**
+     * 그림(액자 안의 그림·폴라로이드 사진)은 도트로 안 바꾼다: 그리는 쪽이 (그리는 때의 변환 m, 그림, 가운데 x·y, 폭·높이 — 버퍼 좌표)를 넘기면
+     * end 가 그 자리의 도트 칸을 비우고(칸 경계에 맞춰, 틈·겹침 없이) 그 밑 화면 캔버스에 그림을 기기 해상도로 부드럽게 얹는다. blit 일 때만
+     */
+    picture(m, im, x, y, w, h) { if (low) pics.push({ m: { a: m.a, b: m.b, c: m.c, d: m.d, e: m.e, f: m.f }, im, x, y, w, h }); },
     /** keep: 지우지 않고 이어 그린다(일부만 다시 그리는 층) */
     begin(keep) {
       t0 = performance.now();
       g.setTransform(1, 0, 0, 1, 0, 0);
       if (!keep) g.clearRect(0, 0, buf.width, buf.height);
+      pics.length = 0;
       if (low) { show.setTransform(1, 0, 0, 1, 0, 0); show.clearRect(0, 0, canvas.width, canvas.height); } // 빛 층도 새로
     },
     end() {
@@ -272,6 +318,7 @@ export function createDot(canvas, onCost, o0 = {}) {
         const img = g.getImageData(0, 0, w, h);
         dotPass(img.data, w, h, opt.zonesFn ? { ...opt, zones: opt.zonesFn() } : opt);
         if (low) { // 도트 그림을 low 에 놓고, 정수배로(보간 없이) 키워 화면 캔버스에 얹는다
+          if (pics.length) placePictures(img.data, w, h, pics, show, canvas.width / w, canvas.height / h); // 그림 자리는 도트를 비우고 그 밑에 그림을 기기 해상도로
           lowG.putImageData(img, 0, 0);
           show.setTransform(1, 0, 0, 1, 0, 0); show.imageSmoothingEnabled = false;
           show.drawImage(low, 0, 0, w, h, 0, 0, canvas.width, canvas.height);

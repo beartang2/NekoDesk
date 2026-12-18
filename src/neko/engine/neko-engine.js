@@ -13,7 +13,7 @@
  *  - 숨김·일시정지 때 멈춤, 프레임 제한(setMaxFps), 엔진 예외는 멈추고 "error" 이벤트
  * 설계: docs/neko-v26-integration.md
  */
-import { validateShape, shapeBounds, drawShape, edgeBlur, motionNow, setShapeAccent, onShapeImage, hasMotion, setGlowSink, DEFAULT_SHAPE } from "./gift-shape.js";
+import { validateShape, shapeBounds, drawShape, edgeBlur, motionNow, setShapeAccent, onShapeImage, hasMotion, setGlowSink, setImageSink, DEFAULT_SHAPE } from "./gift-shape.js";
 import { MIX, mixable, mergePose } from "./activity-mix.js";
 import * as DD from "./decor-draw.js";
 import * as FA from "./furniture-art.js";
@@ -3064,7 +3064,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function setWallCanvas(cv) {
     if (wallG && wallCv !== cv) { wallG.clearRect(0, 0, wallCv.width, wallCv.height); wallCv.style.imageRendering = ""; }
     wallCv = !WORLD && cv ? cv : null; wallG = wallCv && wallCv.getContext("2d"); wallDrawn = true;
-    if (PIX) { PIX.wall = null; PIX.wallKey = null; if (wallCv) wallCv.style.imageRendering = "pixelated"; } // 도트: 새 층 캔버스에 새로 건다
+    if (PIX) { PIX.wall = null; PIX.wallKey = null; if (wallCv) wallCv.style.imageRendering = ""; } // 도트: 새 층 캔버스에 새로 건다
     if (!paused) draw();
   }
   /**
@@ -3086,12 +3086,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const key = wallKey();
     if (key === PIX.wallKey) return;
     PIX.wallKey = key;
-    if (!PIX.wall) { PIX.wall = createDot(wallCv, null, { layer: true }); PIX.wall.set(PIX.opts); wallCv.style.imageRendering = "pixelated"; }
+    if (!PIX.wall) { PIX.wall = createDot(wallCv, null, { layer: true, blit: true }); PIX.wall.set(PIX.opts); wallCv.style.imageRendering = ""; } // blit: 층 캔버스는 기기 해상도(고양이 캔버스와 같다) — 도트는 정수배로 얹고 그림은 그 밑에 매끈하게
+    if (wallCv.width !== canvas.width) wallCv.width = canvas.width;
+    if (wallCv.height !== canvas.height) wallCv.height = canvas.height;
     PIX.wall.size(PIX.cw, PIX.ch); // 칸 수는 고양이 도트 그림과 같다 — 같은 격자
     PIX.wall.begin();
     const g = PIX.wall.ctx;
     g.setTransform(DPR, 0, 0, DPR, 0, 0);
-    drawDecor(g, false, true);
+    setImageSink((m, im, x, y, w, h) => PIX.wall.picture(m, im, x, y, w, h)); // 액자 안의 그림·사진은 도트로 안 바꾼다(틀·몸체만)
+    try { drawDecor(g, false, true); } finally { setImageSink(null); }
     PIX.wall.end();
     wallDrawn = any;
   }
@@ -10208,7 +10211,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const opts = dotOpts(o);
       PIX = { level: clamp(Math.round(Number(o.dot)) || 0, 0, 2), dot: 1, dev, opts, wall: PIX ? PIX.wall : null, wallKey: null, offImg: PIX ? PIX.offImg : onShapeImage(() => { if (PIX) PIX.wallKey = null; }) }; // 낙서 그림을 다 읽으면 벽 층도 다시
       dev.set({ ...opts, zonesFn: () => eyeZ }); PIX.wall?.set(opts); // 선명: 눈 원 안(eyeZ)은 정리에서 빼 — 홍채·눈 고리·눈동자 경계는 얇아도 진짜 색
-      if (wallCv) wallCv.style.imageRendering = "pixelated"; // 화면 캔버스는 기기 해상도(도트 그림을 정수배로 키워 얹는다 — CSS 로 키우지 않는다)
+      if (wallCv) wallCv.style.imageRendering = ""; // 화면 캔버스는 기기 해상도(도트 그림을 정수배로 키워 얹는다 — CSS 로 키우지 않는다)
       resize();
     },
     resize,

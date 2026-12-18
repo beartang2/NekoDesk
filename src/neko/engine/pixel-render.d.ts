@@ -22,6 +22,8 @@ export interface Dot {
   /** blit 일 때 도트 그림이 놓이는 낮은 해상도 캔버스(아니면 null) */
   low: HTMLCanvasElement | null;
   set(o: DotOpts): void;
+  /** 그림(액자 안의 그림·사진)은 도트로 안 바꾼다 — end 가 그 자리의 칸을 비우고 기기 해상도로 얹는다(blit 일 때만) */
+  picture(m: DOMMatrix | { a: number; b: number; c: number; d: number; e: number; f: number }, im: CanvasImageSource, x: number, y: number, w: number, h: number): void;
   size(w: number, h: number): void;
   begin(keep?: boolean): void;
   end(): void;
