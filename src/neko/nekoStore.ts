@@ -41,6 +41,7 @@ export const DEFAULT_APPEARANCE: NekoAppearance = {
   patterns: [],
   seed: 7,
   eye: "yellow",
+  eyeColor: "#f2cd3a",
   fur: "short",
   ear: "pointy",
   tail: "long",
@@ -93,7 +94,9 @@ export function normalizeAppearance(raw: unknown): NekoAppearance {
       ? [...new Set(a.patterns.filter((p): p is NekoPattern => ["white", "calico", "tabby", "point"].includes(p as string)))]
       : [],
     seed: Number.isFinite(a.seed) ? (a.seed as number) >>> 0 : d.seed,
-    eye: pick(a.eye, ["yellow", "white", "green", "blue"] as const, d.eye),
+    // 눈: 기본 넷 또는 직접 고른 색(털 색 custom 과 같은 구조 — eyeColor 는 #rrggbb 검증, 아니면 기본). 모르는 값은 노랑
+    eye: pick(a.eye, ["yellow", "white", "green", "blue", "custom"] as const, d.eye),
+    eyeColor: hex(a.eyeColor, d.eyeColor!),
     fur: pick(a.fur, ["short", "medium", "long"] as const, d.fur),
     ear: pick(a.ear, ["pointy", "round", "fold"] as const, d.ear),
     tail: pick(a.tail, ["long", "fluffy", "bob"] as const, d.tail),

@@ -34,7 +34,7 @@ export type NekoDecorSpot = { surface: "floor"; u: number; rot?: number } | { su
 
 export type NekoCoat = "black" | "cheese" | "gray" | "cream" | "white" | "custom";
 export type NekoPattern = "white" | "calico" | "tabby" | "point";
-export type NekoEye = "yellow" | "white" | "green" | "blue";
+export type NekoEye = "yellow" | "white" | "green" | "blue" | "custom";
 export type NekoFur = "short" | "medium" | "long";
 export type NekoEar = "pointy" | "round" | "fold";
 export type NekoTail = "long" | "fluffy" | "bob";
@@ -53,6 +53,8 @@ export interface NekoAppearance {
   /** 무늬 씨앗(같은 씨앗이면 같은 무늬) */
   seed: number;
   eye: NekoEye;
+  /** eye 가 "custom" 일 때 쓰는 눈(홍채) 색(#rrggbb) */
+  eyeColor?: string;
   fur: NekoFur;
   ear: NekoEar;
   tail: NekoTail;

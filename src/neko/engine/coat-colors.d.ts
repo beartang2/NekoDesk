@@ -11,7 +11,9 @@ export interface CoatColors extends FurColors {
   pupil: string;
 }
 /** 이 외형을 그릴 때 엔진이 쓰는 색(#rrggbb) */
-export function coatColors(a: Pick<NekoAppearance, "coat" | "color" | "patterns" | "eye" | "alt" | "altColor">): CoatColors;
+export function coatColors(a: Pick<NekoAppearance, "coat" | "color" | "patterns" | "eye" | "eyeColor" | "alt" | "altColor">): CoatColors;
+/** 이 외형의 눈 색 묶음(c = 홍채 #rrggbb). eye 가 "custom" 이면 eyeColor, 모르는 값·망가진 색은 노랑 */
+export function eyeOf(a: Pick<NekoAppearance, "eye" | "eyeColor">): { name: string; c: string };
 /** 삼색의 다른 한 색(무늬 없는 몸 색, #rrggbb) */
 export function altBody(a: Pick<NekoAppearance, "coat" | "color" | "alt" | "altColor">): string;
 export function hex2rgb(hex: string): [number, number, number];

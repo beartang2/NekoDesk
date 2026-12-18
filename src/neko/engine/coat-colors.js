@@ -29,6 +29,11 @@ export const EYES = {
   green: { name: "연두", c: "#c1dc62" },
   blue: { name: "파랑", c: "#8ec5ec" },
 };
+/**
+ * 이 외형의 눈(홍채) 색 묶음(사용자 지시 2026-12-18: 눈 색도 기본 넷 + 직접 고르기). eye === "custom" 이고 eyeColor 가 #rrggbb 면 그 색, 아니면 기본 넷 중 하나,
+ * 모르는 값·망가진 색은 노랑(기본). 엔진(cat.eye)·coatColors·칩 미리보기가 다 이 하나로 읽는다 — 홍채색은 .c 로만
+ */
+export const eyeOf = (a) => (a.eye === "custom" && /^#[0-9a-f]{6}$/i.test(a.eyeColor || "") ? { name: "직접", c: a.eyeColor.toLowerCase() } : EYES[a.eye] || EYES.yellow);
 
 /**
  * 직접 고른 털 색(RGB 한 가지)으로 털 색 묶음을 만든다: 줄무늬 바탕은 조금 밝게·줄은 진하게,
@@ -67,6 +72,6 @@ export function coatColors(a) {
     ...fur(co, tab, pnt),
     ...(cal ? { alt: fur(co.altCoat, tab, pnt) } : {}),
     ...(cal || P.has("white") ? { white: toHex(WHITE) } : {}),
-    eye: (EYES[a.eye] || EYES.yellow).c, pupil: INK,
+    eye: eyeOf(a).c, pupil: INK,
   };
 }

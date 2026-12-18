@@ -19,6 +19,16 @@ describe("nekoStore 정리 함수", () => {
     expect(normalizeAppearance({ coat: "custom", color: "red" }).color).toBe("#c8a27a");
   });
 
+  it("눈 색(사용자 2026-12-18): 기본 넷 + 직접 고른 색. eyeColor 는 #rrggbb 만, 처음·옛 외형(eyeColor 없음)·모르는 값은 노랑", () => {
+    expect(DEFAULT_APPEARANCE).toMatchObject({ eye: "yellow", eyeColor: "#f2cd3a" });
+    for (const k of ["yellow", "white", "green", "blue"]) expect(normalizeAppearance({ eye: k }).eye).toBe(k);
+    expect(normalizeAppearance({ eye: "custom", eyeColor: "#A1B2C3" })).toMatchObject({ eye: "custom", eyeColor: "#a1b2c3" });
+    expect(normalizeAppearance({ eye: "custom", eyeColor: "red" })).toMatchObject({ eye: "custom", eyeColor: "#f2cd3a" }); // 망가진 색은 기본(노랑)
+    expect(normalizeAppearance({ coat: "cheese", eye: "green" })).toMatchObject({ eye: "green", eyeColor: "#f2cd3a" }); // 옛 외형: 마이그레이션 없이 읽힌다
+    expect(normalizeAppearance({ eye: "rainbow" }).eye).toBe("yellow");
+    expect(normalizeAppearance({ eye: "blue", eyeColor: "#336699" })).toMatchObject({ eye: "blue", eyeColor: "#336699" }); // 기본 넷일 때도 고른 색은 남는다(다시 직접 고르기를 누르면 이어서)
+  });
+
   it("삼색 추가 색: 처음·옛 외형·모르는 값은 자동, 고른 털·직접 고른 색(#rrggbb 만)은 그대로", () => {
     expect(DEFAULT_APPEARANCE.alt).toBe("auto");
     expect(normalizeAppearance({ coat: "cheese", patterns: ["calico"] }).alt).toBe("auto");

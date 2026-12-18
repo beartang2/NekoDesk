@@ -21,7 +21,7 @@ import * as DR from "./dream-art.js";
 import { roomWindows, WINDOW_PAD } from "./room-window.js";
 import { WEAR_SLOTS, GARMENT_SLOTS, WEAR_TAIL_AT, neckLift, wearBox, wearFrame, wearTexBox } from "./wear-frame.js";
 import { composeGarment, cutOf } from "./wear-cut.js";
-import { COATS, EYES, INK, WHITE, coatColors, coatOf, hex2rgb, mixc } from "./coat-colors.js";
+import { COATS, EYES, INK, WHITE, coatColors, coatOf, eyeOf, hex2rgb, mixc } from "./coat-colors.js";
 import { HYSTERESIS, isBright, luminance, visibleAccent } from "./tone.js";
 import { THROW_BACK_V, RIDES, pickRide, pickLand, shouldOpen, steer, makeRope, stepRope, pushApart, stepSwing, hookPath, stepHang, lob, HOOK, canopyRest, stepCanopy, stepWing, makeWing, WING_WIDTH, wingFeathers } from "./fly-rig.js";
 import * as WP from "./weather-play.js";
@@ -8603,7 +8603,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const key = hex + lf.toFixed(2);
     if (eyeEdgeCache[key]) return eyeEdgeCache[key];
     const [h, sat, l] = hueSat(hex);
-    return (eyeEdgeCache[key] = `hsl(${Math.round(h)}, ${Math.round(sat * 100)}%, ${Math.round(l * 100 * lf)}%)`);
+    // 아주 어두운 눈 색(직접 고른 색): 명도를 더 낮추면 검은 털에서 눈이 털에 묻혀 안 보이니, 어두울수록 테두리를 밝게 돌려 윤곽이 남게 한다
+    // (색은 그대로, 가장자리만 — 사용자 취향을 안 막는다). 기본 넷은 다 밝아(명도 0.58↑) 그대로
+    const dark = clamp((0.34 - l) / 0.2, 0, 1), le = lerp(l * lf, Math.min(0.62, l + 0.4), dark);
+    return (eyeEdgeCache[key] = `hsl(${Math.round(h)}, ${Math.round(sat * 100)}%, ${Math.round(le * 100)}%)`);
   }
   /** 도트 렌더일 때 도트 한 칸(CSS px), 아니면 0 — 얼굴의 얇은 부분(눈 고리·하이라이트·수염)이 한 칸보다 가늘어져 사라지지 않게 */
   const dotCss = () => (PIX ? PIX.dot : 0);
@@ -9998,7 +10001,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function applyAppearance(a, regen) {
     Object.assign(appearance, a);
     cat.coat = coatOf(appearance);
-    cat.eye = EYES[appearance.eye] || EYES.yellow;
+    cat.eye = eyeOf(appearance); // 기본 넷 또는 직접 고른 색(c 만 읽는다)
     cat.patterns = new Set((appearance.patterns || []).filter((k) => PATTERNS[k]));
     cat.fur = FURS[appearance.fur] ? appearance.fur : "short";
     cat.earShape = EAR_SHAPES[appearance.ear] ? appearance.ear : "pointy";
