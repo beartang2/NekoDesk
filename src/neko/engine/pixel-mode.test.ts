@@ -53,31 +53,31 @@ describe("도트 렌더 스위치", () => {
   test("켜면 버퍼가 도트 한 칸 = 한 픽셀로 줄고 CSS 가 정수배로 키운다, 그릴 때마다 도트 처리한다", () => {
     const { cv, n } = make();
     const w0 = cv.width;
-    n.setPixel({ dot: 0 }); // 한 칸 2 CSS px
+    n.setPixel(true); // 한 칸 3 CSS px
     const { w, h } = n.region;
-    expect(w % 2).toBe(0); // 영역이 칸의 정수배
+    expect(w % 3).toBe(0); // 영역이 칸의 정수배
     expect(cv.width).toBe(w0); // 화면 캔버스는 기기 해상도 그대로(빛 층이 매끈하다) — 도트 그림은 낮은 해상도에 놓여 정수배로 키워 얹힌다
     expect(cv.style.imageRendering).toBe("");
     put.mockClear();
     n.draw(); n.draw();
     expect(put).toHaveBeenCalledTimes(2); // 도트 그림(low)에 놓는다
-    expect(get).toHaveBeenLastCalledWith(0, 0, w / 2, h / 2); // 칸 수: 도트 한 칸 = 한 픽셀
+    expect(get).toHaveBeenLastCalledWith(0, 0, w / 3, h / 3); // 칸 수: 도트 한 칸 = 한 픽셀
   });
 
-  test("크기 단계: 작게 2 · 보통 3 · 크게 4 CSS px — 세 단계가 서로 다르다", () => {
-    const { cv, n } = make();
-    for (const [level, css] of [[0, 2], [1, 3], [2, 4]] as const) {
-      n.setPixel({ dot: level });
+  test("크기는 한 가지: 한 칸 3 CSS px(설정은 켜기/끄기뿐 — 켠 채 또 켜도 같다)", () => {
+    const { n } = make();
+    for (let i = 0; i < 2; i++) {
+      n.setPixel(true);
       n.draw();
-      expect(get.mock.calls[get.mock.calls.length - 1][2] * css).toBe(n.region.w);
+      expect(get.mock.calls[get.mock.calls.length - 1][2] * 3).toBe(n.region.w);
     }
   });
 
   test("끄면 예전 크기·CSS 로 돌아오고 다시 처리하지 않는다", () => {
     const { cv, n } = make();
     const w0 = cv.width;
-    n.setPixel({ dot: 1, outline: false });
-    n.setPixel(null);
+    n.setPixel(true);
+    n.setPixel(false);
     expect(cv.width).toBe(w0);
     expect(cv.style.imageRendering).toBe("");
     put.mockClear();
@@ -88,7 +88,7 @@ describe("도트 렌더 스위치", () => {
   test("꺼진 채 또 끄는 건 아무 일도 안 한다", () => {
     const { cv, n } = make();
     const w0 = cv.width;
-    n.setPixel(null);
+    n.setPixel(false);
     expect(cv.width).toBe(w0);
   });
 
@@ -96,7 +96,7 @@ describe("도트 렌더 스위치", () => {
     const { n } = make();
     const got: { draw: number; pass: number; w: number; h: number }[] = [];
     n.on("pixelCost", (c) => got.push(c));
-    n.setPixel({ dot: 1 });
+    n.setPixel(true);
     for (let i = 0; i < 60; i++) n.draw();
     expect(got).toHaveLength(0);
     for (let i = 0; i < 120; i++) n.draw();

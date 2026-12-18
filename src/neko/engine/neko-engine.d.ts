@@ -71,11 +71,6 @@ export type NekoMood = "idle" | "happy" | "sleepy" | "curious";
  */
 export type NekoFeeling = "calm" | "content" | "excited" | "lonely" | "sulky" | "timid";
 export type NekoPose = "stand" | "sit" | "loaf" | "lie";
-/**
- * 도트 렌더(개발자 스위치, setPixel): dot 0..2 = 도트 한 칸 2·3·4 CSS px(작게·보통·크게). outline 윤곽선: 기본 켬(위·왼쪽은 몸 가장자리 칸을 어둡게, 아래·오른쪽은 빈 칸에 한 줄 덧붙임: 총 한 칸), false 면 끔. 토글(기본 끔): keep 색 보존 톤(밝기를 단계로 끊되 곱해 색 비율을 지킨다 —
- * 선명이면 램프가 대신한다) · sharp 선명(경계의 섞인 중간색만 이웃한 두 색 중 하나로 정리 — 비용이 있다). 반투명(그림자·페이드·입자 꼬리)은 늘 6등분 알파의 납작한 면
- */
-export interface NekoPixel { dot: 0 | 1 | 2; outline?: boolean; keep?: boolean; sharp?: boolean }
 export type NekoActivity =
   | "draw" | "music" | "butterfly" | "snack" | "stretch" | "typing" | "reading"
   | "stamp" | "groom" | "knead" | "yarn" | "box" | "window" | "climb"
@@ -268,8 +263,8 @@ export interface NekoController {
   /** 0 이면 제한 없음 */
   /** 프레임 상한(0 이면 화면 주사율). 졸 때 15·잡힐 때 60 은 엔진이 알아서 바꾼다 — 호스트는 사용자 설정값만 넘긴다 */
   setMaxFps(fps: number): void;
-  /** 도트 렌더(개발자 스위치, 맥만): 엔진이 그린 래스터를 화면에 내기 직전에만 도트 아트로 바꾼다. null 이면 끈다(꺼진 동안 추가 버퍼·프레임당 일 0) */
-  setPixel(o: NekoPixel | null): void;
+  /** 도트 렌더(개발자 스위치, 맥만) 켜기/끄기: 엔진이 그린 래스터를 화면에 내기 직전에만 도트 아트로 바꾼다(한 칸 3 CSS px, 윤곽선은 늘 — 설정은 이것 하나). 꺼진 동안 추가 버퍼·프레임당 일 0 */
+  setPixel(on: boolean): void;
   resize(): void;
   /** 그림을 잃었을 수 있다(iOS 메모리 경고): 다시 그리고 repaint 를 알린다 */
   repaint(): void;

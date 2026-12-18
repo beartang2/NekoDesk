@@ -27,22 +27,18 @@ export function cellRect(grid, dot, x, y, w, h) {
   return { left: cx0 * grid.px, top: cy0 * grid.py, width: (cx1 - cx0) * grid.px, height: (cy1 - cy0) * grid.py, cw: cx1 - cx0, ch: cy1 - cy0, tx: x / dot - cx0, ty: y / dot - cy0 };
 }
 
-/** setPixel 로 온 설정 → createDot.set 에 넘길 옵션 */
-export const dotOpts = (p) => ({ outline: p.outline !== false, keep: !!p.keep, sharp: !!p.sharp }); // 윤곽선: 기본 켬(중간 한 가지), false 만 끔
-
 /**
- * 층 하나(화면 캔버스 하나)의 도트 길을 가져온다. slot 은 호스트가 들고 있는 빈 상자({}) — 처음 쓸 때 만들고,
- * 설정 객체(p)가 바뀌면 set 을 다시 부른다. 반환값으로 size·begin·ctx·end 를 쓴다
+ * 층 하나(화면 캔버스 하나)의 도트 길을 가져온다. slot 은 호스트가 들고 있는 빈 상자({}) — 처음 쓸 때 만든다.
+ * 반환값으로 size·begin·ctx·end 를 쓴다
  */
-export function layerDot(slot, canvas, p, blit = false) {
+export function layerDot(slot, canvas, blit = false) {
   // blit: 화면 캔버스는 호스트가 기기 해상도로 정하고, 도트는 정수배로 얹으며 그 밑에 그림(dot.picture)을 매끈하게 둘 수 있다. 아니면 칸 수 캔버스를 CSS 로 키운다(pixelated)
-  if (slot.cv !== canvas) { slot.dot = createDot(canvas, null, { layer: true, blit }); slot.cv = canvas; slot.p = null; canvas.style.imageRendering = blit ? "" : "pixelated"; }
-  if (slot.p !== p) { slot.dot.set(dotOpts(p)); slot.p = p; }
+  if (slot.cv !== canvas) { slot.dot = createDot(canvas, null, { layer: true, blit }); slot.cv = canvas; canvas.style.imageRendering = blit ? "" : "pixelated"; }
   return slot.dot;
 }
 
 /** 꺼졌다: 도트 길을 놓고 캔버스를 원래대로(호스트가 크기·그림을 다시 정한다) */
 export function dropLayerDot(slot) {
   if (slot.cv) slot.cv.style.imageRendering = "";
-  slot.dot = slot.cv = slot.p = null;
+  slot.dot = slot.cv = null;
 }

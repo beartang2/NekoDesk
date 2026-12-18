@@ -188,7 +188,7 @@ describe("엔진 snap 의 뒤 화면 색", () => {
   it("도트 렌더를 켠 채 찍으면 칸 경계(정수)에서 잘라 정수배로 최근접 확대한다 — 칸이 번지지 않는다", () => {
     setDpr(1);
     const n = yard();
-    (n as unknown as { setPixel(o: object): void }).setPixel({ dot: 0 }); // 한 칸 2 CSS px → 버퍼는 반
+    n.setPixel(true); // 한 칸 3 CSS px → 버퍼는 3분의 1
     n.step(6); n.draw();
     recs.length = 0;
     expect(n.snap("도트", null)).toBe(true);

@@ -64,7 +64,7 @@ export function FurnitureLayer({ place, still = false, onMenu }: {
     const cv = ref.current;
     if (!cv || !w || !h) return;
     // 도트 렌더면 그리는 곳은 낮은 해상도 버퍼(dd.ctx)이고 칸 수는 무대와 같다. 아니면 예전 그대로
-    const dd = pixel ? layerDot(slot.current, cv, pixel.p) : null;
+    const dd = pixel ? layerDot(slot.current, cv) : null;
     if (!pixel) dropLayerDot(slot.current);
     const g = dd ? dd.ctx : cv.getContext("2d");
     if (!g) return;

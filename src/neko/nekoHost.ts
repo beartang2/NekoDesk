@@ -153,11 +153,11 @@ onRemoteNeko(pushMusicOut);
 let pixelSent = false;
 function pushPixel() {
   if (IS_PHONE) return;
-  const p = useDevTools.getState().pixel;
-  if (!p && !pixelSent) return;
-  pixelSent = !!p;
-  ctrl?.setPixel(p);
-  getRemoteNeko()?.setPixel(p);
+  const on = useDevTools.getState().pixel;
+  if (!on && !pixelSent) return;
+  pixelSent = on;
+  ctrl?.setPixel(on);
+  getRemoteNeko()?.setPixel(on);
 }
 useDevTools.subscribe((s, p) => { if (s.pixel !== p.pixel) pushPixel(); });
 onRemoteNeko(pushPixel);

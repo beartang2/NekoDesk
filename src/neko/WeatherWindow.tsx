@@ -155,7 +155,7 @@ export function WeatherWindow({ place }: { place: "sidebar" | "dock" }) {
       rs.forEach((r, i) => {
         if (px && cvs[i] && L.size.w > 0 && L.size.h > 0) { // 도트 렌더: 낮은 해상도 버퍼에 그려 도트로 바꿔 내보낸다. 날씨 움직임 주기(위 loop)에만 불린다
           const cr = cellRect(stageGrid(L.size.w, L.size.h, px.dot), px.dot, r.x - WINDOW_PAD, r.y - WINDOW_PAD, r.w + 2 * WINDOW_PAD, r.h + 2 * WINDOW_PAD + WINDOW_SILL);
-          const dd = layerDot(L.slots[i], cvs[i], px.p), s = 1 / px.dot;
+          const dd = layerDot(L.slots[i], cvs[i]), s = 1 / px.dot;
           dd.size(cr.cw, cr.ch);
           dd.begin();
           dd.ctx.setTransform(s, 0, 0, s, cr.tx, cr.ty);

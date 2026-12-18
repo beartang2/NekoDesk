@@ -24,22 +24,22 @@ describe("도트 렌더가 엔진에 넘어간다", () => {
     const { remote, ready, useDevTools } = await host();
     ready.forEach((f) => f()); // 꺼짐인 채 한 번도 안 켰다
     expect(remote.setPixel).not.toHaveBeenCalled();
-    useDevTools.setState({ pixel: { dot: 1 } });
-    expect(remote.setPixel).toHaveBeenLastCalledWith({ dot: 1 });
-    useDevTools.setState({ pixel: { dot: 2, outline: true } });
-    expect(remote.setPixel).toHaveBeenLastCalledWith({ dot: 2, outline: true });
+    useDevTools.setState({ pixel: true });
+    expect(remote.setPixel).toHaveBeenLastCalledWith(true);
+    expect(remote.setPixel).toHaveBeenCalledTimes(1);
     ready.forEach((f) => f()); // 켜진 채 마당 엔진이 새로 섰다
-    expect(remote.setPixel).toHaveBeenCalledTimes(3);
-    useDevTools.setState({ pixel: null });
-    expect(remote.setPixel).toHaveBeenLastCalledWith(null);
+    expect(remote.setPixel).toHaveBeenCalledTimes(2);
+    expect(remote.setPixel).toHaveBeenLastCalledWith(true);
+    useDevTools.setState({ pixel: false });
+    expect(remote.setPixel).toHaveBeenLastCalledWith(false);
     ready.forEach((f) => f()); // 껐다 — 더는 안 보낸다
-    expect(remote.setPixel).toHaveBeenCalledTimes(4);
+    expect(remote.setPixel).toHaveBeenCalledTimes(3);
     vi.doUnmock("./remoteNeko"); vi.doUnmock("../lib/platform");
   }, 30_000);
 
   it("폰에선 켜도 아무것도 안 넘긴다", async () => {
     const { remote, useDevTools } = await host(true);
-    useDevTools.setState({ pixel: { dot: 1 } });
+    useDevTools.setState({ pixel: true });
     expect(remote.setPixel).not.toHaveBeenCalled();
     vi.doUnmock("./remoteNeko"); vi.doUnmock("../lib/platform");
   }, 30_000);

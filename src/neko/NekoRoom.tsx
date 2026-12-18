@@ -121,7 +121,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
     let paint = (t: number | null) => { setShapeAccent(accent); drawDecor(wall, items, { ...o, only: "wall", t }); drawDecor(cv, items, { ...o, only: "rest", t }); };
     if (pixel) {
       const gr = stageGrid(w, h, pixel.dot), od = { ...o, dpr: 1 / pixel.dot, cells: [gr.nx, gr.ny] as [number, number] };
-      const dw = layerDot(slots.current.wall, wall, pixel.p, true), dr = layerDot(slots.current.rest, cv, pixel.p); // 벽 층은 기기 해상도(blit) — 액자 안의 그림을 그 밑에 매끈하게
+      const dw = layerDot(slots.current.wall, wall, true), dr = layerDot(slots.current.rest, cv); // 벽 층은 기기 해상도(blit) — 액자 안의 그림을 그 밑에 매끈하게
       paint = (t) => {
         setShapeAccent(accent);
         const dv = o.dpr, pw = Math.round(w * dv), ph = Math.round(h * dv);

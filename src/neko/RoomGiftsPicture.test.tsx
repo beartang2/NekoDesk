@@ -43,11 +43,11 @@ beforeAll(() => {
     }) as never;
   });
 });
-afterEach(() => { cleanup(); h.sinks.length = 0; h.wallDraws.length = 0; draws.clear(); useDevTools.setState({ pixel: null }); });
+afterEach(() => { cleanup(); h.sinks.length = 0; h.wallDraws.length = 0; draws.clear(); useDevTools.setState({ pixel: false }); });
 
 describe("RoomGifts 도트 렌더의 벽 선물 층", () => {
   it("켜면 벽 층 캔버스는 기기 해상도이고, 그림은 그 밑에 한 번 얹히며(도트 그림이 그 위), 나머지 층엔 그림 받는 곳이 안 걸린다", () => {
-    useDevTools.setState({ pixel: { dot: 1 } });
+    useDevTools.setState({ pixel: true });
     const { container } = render(<RoomGifts isDark={false} />);
     const [wall, rest] = [...container.querySelectorAll("canvas")] as HTMLCanvasElement[];
     expect([wall.width, wall.height]).toEqual([280, 200]); // 기기 해상도(jsdom DPR 1)

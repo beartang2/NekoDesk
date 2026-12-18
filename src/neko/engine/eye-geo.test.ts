@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vitest";
 import { eyeGeo } from "./eye-geo";
-import { DOT_CSS } from "./pixel-render";
 
 /**
- * 도트 눈 크기(사용자 지시 2026-12-18 — 크게 4px 에서 눈): 최소 크기를 지키되 두 눈이 붙지 않게
+ * 도트 눈 크기(사용자 지시 2026-12-18 — 크게 4px 에서 눈): 최소 크기를 지키되 두 눈이 붙지 않게.
+ * 지금 도트 한 칸은 3px 고정이지만(pixel-render DOT_CSS) 계산은 칸 크기를 가리지 않는다 — 2·3·4px 모두 지킨다
  */
 describe("눈 크기·간격(도트)", () => {
   test("꺼져 있으면 예전 그대로", () => {
@@ -11,7 +11,7 @@ describe("눈 크기·간격(도트)", () => {
   });
 
   test("세 크기 모두: 눈은 반지름 2칸(눈동자 2×2 + 홍채 한 칸 고리) 이상이고, 두 눈 사이에 한 칸 이상 틈이 남는다(마당·방 기본 배율 0.7 이상 — 그보다 작은 고양이는 얼굴 끝에 안 닿게 벌리는 한계 16 에 걸린다)", () => {
-    for (const u of [0.7, 0.8, 1]) for (const dc of DOT_CSS) {
+    for (const u of [0.7, 0.8, 1]) for (const dc of [2, 3, 4]) {
       const { R, half } = eyeGeo(dc, u);
       expect(R).toBeGreaterThanOrEqual(2 * dc - 1e-9);
       expect(2 * half * u - 2 * R).toBeGreaterThanOrEqual(dc - 1e-9); // 정면에서 두 눈 사이 한 칸 이상
@@ -34,7 +34,7 @@ describe("눈 크기·간격(도트)", () => {
   });
 
   test("두 눈 사이(중심 거리)는 칸의 정수 — 눈마다 칸에 맞춰 반올림해도 한 칸 틈이 줄지 않는다(한계 16 에 걸리지 않는 크기)", () => {
-    for (const u of [0.7, 0.8, 0.9, 1, 1.2]) for (const dc of DOT_CSS) {
+    for (const u of [0.7, 0.8, 0.9, 1, 1.2]) for (const dc of [2, 3, 4]) {
       const { half } = eyeGeo(dc, u), cells = (2 * half * u) / dc;
       if (half < 16 - 1e-9) expect(Math.abs(cells - Math.round(cells))).toBeLessThan(1e-9);
     }
