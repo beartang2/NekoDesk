@@ -1,15 +1,18 @@
 #!/usr/bin/env node
-// 유르미(네코)를 앱의 엔진으로 그려 도트 스프라이트(PNG)로 뽑는다. NekoDesk 저장소 뿌리에서 돌린다.
-//   node .claude/skills/yurumi-pixel/scripts/sprite.mjs --out <폴더> [--dots 44] [--look yurumi] [--shots stand,walk,sit]
-// 도트로 줄이는 방식은 앱의 픽셀 모드와 같다(src/neko/engine/pixelate.js, 설계: docs/neko-pixel-mode.md).
+// 유르미(네코)를 네코 엔진으로 그려 도트 스프라이트(PNG)로 뽑는다.
+//   node <스킬 폴더>/scripts/sprite.mjs --out <폴더> [--dots 44] [--look yurumi] [--shots stand,walk,sit]
+// 엔진은 스킬에 묶어 둔 것(assets/engine.js)을 쓴다 — 어느 폴더에서 돌려도 된다. 묶음이 없으면(NekoDesk 저장소 안의 원본)
+// 저장소의 엔진을 바로 쓴다(그땐 저장소 뿌리에서). 도트로 줄이는 방식은 앱의 픽셀 모드와 같다(pixelate.js).
 import { createRequire } from "node:module";
 import { execSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const args = Object.fromEntries(process.argv.slice(2).join(" ").split(/\s*--/).filter(Boolean).map((a) => { const [k, ...v] = a.trim().split(/\s+/); return [k, v.join(" ") || "true"]; }));
-const root = process.cwd();
-if (!existsSync(join(root, "src/neko/engine/neko-engine.js"))) { console.error("NekoDesk 저장소 뿌리에서 돌려 주세요(src/neko/engine 이 안 보입니다)."); process.exit(2); }
+const root = process.cwd(), here = dirname(fileURLToPath(import.meta.url));
+const bundled = existsSync(join(here, "../assets/engine.js")); // 스킬에 묶어 둔 엔진
+if (!bundled && !existsSync(join(root, "src/neko/engine/neko-engine.js"))) { console.error("묶어 둔 엔진(assets/engine.js)이 없습니다. NekoDesk 저장소 뿌리에서 돌리거나, 저장소에서 scripts/build.mjs 로 묶음을 만들어 주세요."); process.exit(2); }
 const out = resolve(args.out || "yurumi-sprites");
 const fps = Number(args.fps) || 12, frames = Number(args.frames) || 8, preview = Number(args.preview) || 6;
 const dotsList = String(args.dots || "44").split(",").map(Number).filter((d) => d >= 12 && d <= 120);
@@ -24,30 +27,32 @@ const LOOKS = {
 const lookArg = args.look || "yurumi";
 const look = { ...(LOOKS[lookArg] || JSON.parse(readFileSync(lookArg, "utf8"))), ...(args.set ? JSON.parse(args.set) : {}), pixel: false };
 
-// Playwright: 저장소에 없으면 전역 것을 찾는다
+// Playwright: 지금 폴더 → 스킬 폴더 → 전역 차례로 찾는다
 function loadPlaywright() {
-  for (const base of [join(root, "package.json"), (() => { try { return join(execSync("npm root -g", { encoding: "utf8" }).trim(), "x.js"); } catch { return null; } })()].filter(Boolean)) {
+  for (const base of [join(root, "package.json"), join(here, "package.json"), (() => { try { return join(execSync("npm root -g", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(), "x.js"); } catch { return null; } })()].filter(Boolean)) {
     try { return createRequire(base)("playwright"); } catch { /* 다음 */ }
   }
-  console.error("Playwright 가 필요합니다: npm i -D playwright && npx playwright install chromium"); process.exit(2);
+  console.error("Playwright 가 필요합니다. 한 번만: npm i -g playwright && npx playwright install chromium"); process.exit(2);
 }
 const { chromium } = loadPlaywright();
-const { createServer } = await import(join(root, "node_modules/vite/dist/node/index.js"));
-const server = await createServer({ root, server: { port: 0 }, logLevel: "error" });
-await server.listen();
-const base = server.resolvedUrls.local[0].replace(/\/$/, "");
+let server = null, url = pathToFileURL(join(here, "../assets/stage.html")).href;
+if (!bundled) { // 저장소 안: 엔진을 vite 로 바로 읽는다
+  const { createServer } = await import(join(root, "node_modules/vite/dist/node/index.js"));
+  server = await createServer({ root, server: { port: 0 }, logLevel: "error" });
+  await server.listen();
+  url = `${server.resolvedUrls.local[0].replace(/\/$/, "")}/qa/neko/harness.html?transparent=1`;
+}
 const exe = process.env.CHROMIUM_PATH || (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
 const browser = await chromium.launch(exe ? { executablePath: exe } : {});
 const page = await browser.newPage({ viewport: { width: 900, height: 700 }, deviceScaleFactor: 2 });
 const errors = []; page.on("pageerror", (e) => errors.push(String(e)));
-await page.goto(`${base}/qa/neko/harness.html?transparent=1`);
-await page.waitForFunction(() => window.__nekoReady === true);
+await page.goto(url);
+await page.waitForFunction(() => window.__nekoReady === true || !!window.NekoEngine);
 
 const result = await page.evaluate(async ({ look, dotsList, shots, fps, frames, preview }) => {
-  window.__neko.pause();
-  const { createNeko } = await import("/src/neko/engine/neko-engine.js");
-  const { pixelate } = await import("/src/neko/engine/pixelate.js");
-  const { coatColors, hex2rgb } = await import("/src/neko/engine/coat-colors.js");
+  if (window.__neko) window.__neko.pause();
+  const E = window.NekoEngine || { ...(await import("/src/neko/engine/neko-engine.js")), ...(await import("/src/neko/engine/pixelate.js")), ...(await import("/src/neko/engine/coat-colors.js")) };
+  const { createNeko, pixelate, coatColors, hex2rgb } = E;
   const SCALE = 1.3, DPR = 2, REF = 128, W = 640, H = 440;
   const cv = document.createElement("canvas"); Object.assign(cv.style, { width: W + "px", height: H + "px", position: "fixed", left: "0", top: "0" }); document.body.append(cv);
   const n = createNeko(cv, { transparent: true, scale: SCALE, maxDpr: DPR, maxFps: 0, wander: false, whiskers: false, appearance: look });
@@ -122,4 +127,4 @@ for (const [dots, r] of Object.entries(result)) {
   console.log(`키 ${dots}칸 → ${dir} (색 ${r.colors}가지, preview.png 로 한눈에 보기)`);
 }
 if (errors.length) console.log("엔진 오류:", errors.slice(0, 3).join(" | "));
-await browser.close(); await server.close();
+await browser.close(); if (server) await server.close();
