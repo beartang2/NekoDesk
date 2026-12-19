@@ -6,7 +6,7 @@
  * 벽: u 와 v = 바닥 위 쓸 수 있는 높이 비율(0~1).
  */
 import { validateShape, shapeBounds, shapeTop, drawShape, edgeBlur, hasMotion, motionNow, glowBox, setShapePixel } from "./gift-shape.js";
-import { pixelCell } from "./pixelate.js";
+import { pixelCell, pixelFine } from "./pixelate.js";
 import { roomWindows, windowBox } from "./room-window.js";
 
 export const DECOR_SIZE = 96;  // 한 변(S 단위). 32 → 64 → 96: 사용자가 두 번 키웠다(아직 작다). 배율 0.5~3 은 이 기준
@@ -322,7 +322,7 @@ export function drawDecor(canvas, items, { W, H, floorY, scale, tops, dpr = 1, d
   if (!part && (canvas.width !== bw || canvas.height !== bh)) { canvas.width = bw; canvas.height = bh; }
   const g = canvas.getContext("2d");
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  setShapePixel(g, pixel ? pixelCell(geom.S, dpr, pixel) : 0); // 픽셀 모드(도트 크기 이름): 네코와 같은 크기의 도트로
+  setShapePixel(g, pixel ? pixelCell(geom.S, dpr, pixel) : 0, pixel ? pixelFine(geom.S, dpr, pixel) : 1); // 픽셀 모드(도트 크기 이름): 네코와 같은 크기의 도트로, 속은 같은 가늘기로
   g.save();
   if (part) { g.beginPath(); for (const [x, y, w, h] of dirty) g.rect(x, y, w, h); g.clip(); }
   g.clearRect(0, 0, W + 1, H + 1);

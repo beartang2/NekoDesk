@@ -22,7 +22,7 @@ import { roomWindows } from "./room-window.js";
 import { WEAR_SLOTS, GARMENT_SLOTS, WEAR_TAIL_AT, neckLift, wearBox, wearFrame, wearTexBox } from "./wear-frame.js";
 import { composeGarment, cutOf } from "./wear-cut.js";
 import { COATS, EYES, INK, WHITE, coatOf, coatColors, hex2rgb, mixc } from "./coat-colors.js";
-import { pixelate, pixelCell, PIXEL_DOTS } from "./pixelate.js";
+import { pixelate, pixelCell, pixelFine, PIXEL_DOTS } from "./pixelate.js";
 
 export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 strict
   /* ============================================================
@@ -2804,7 +2804,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (wallCv.height !== canvas.height) wallCv.height = canvas.height;
     wallG.setTransform(1, 0, 0, 1, 0, 0); wallG.clearRect(0, 0, wallCv.width, wallCv.height);
     wallG.setTransform(DPR, 0, 0, DPR, 0, 0);
-    setShapePixel(wallG, pixNow ? pixelCell(S, DPR, pixNow.size) : 0);
+    setShapePixel(wallG, pixNow ? pixNow.base : 0, pixNow ? pixNow.fine : 1);
     drawDecor(wallG, false, true);
     wallDrawn = any;
   }
@@ -5391,7 +5391,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (WORLD) placeRegion();
     baseXf();
     const PG = (pixNow = pixelGrid()); // 픽셀 모드면 이번 프레임의 도트 격자(아니면 null)
-    setShapePixel(ctx, PG ? pixelCell(S, DPR, PG.size) : 0); // 선물·액자·가구·꿈 속 물건도 같은 크기의 도트로(gift-shape)
+    setShapePixel(ctx, PG ? PG.base : 0, PG ? PG.fine : 1); // 선물·액자·가구·꿈 속 물건도 같은 크기의 도트로(gift-shape)
     if (DESKTOP) ctx.clearRect(RX, RY, RW, RH);
     else {
       const g = ctx.createRadialGradient(W / 2, floorY - 80 * S, 20, W / 2, floorY - 80 * S, Math.max(W, H) * 0.75);
@@ -5417,7 +5417,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     drawFurnitureBack();
     drawDecor();
     // 픽셀 모드: 활동 소품도 도트로 — 격자는 세계에 붙인다(고양이가 걸어도 소품은 제자리). 그릴 게 없으면 겹을 만들지 않는다
-    const PW = PG && { ...PG, prop: true, cell: pixelCell(S, DPR, PG.size), ax: Math.round(-RX * DPR) };
+    const PW = PG && { ...PG, prop: true, cell: PG.base, ax: Math.round(-RX * DPR) };
     if (!PW || !hasActBack() || !pixelLayer(pixLayers.back, PW, stagePoints, drawActBack, false)) drawActBack();
     if (wf) { const wc = FA.wheelCircle(S, wf.slotW); ctx.save(); ctx.beginPath(); ctx.arc(wf.x, BASE_Y + wc.dy, wc.r * (1 + 2.5 * (1 - wf.inV)), 0, TAU); ctx.clip(); }
     // 상자 안(상자 놀이): 테두리 아래는 상자 앞벽 폭(바닥까지), 그 위는 머리 둘레만 보인다 — 상자는 칸에 맞춰 크기가 정해져 몸·털이
@@ -5546,7 +5546,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function drawPixelSparkle(G) {
     const u = time - pixFx.t0;
     if (u >= PIXEL_FX_LEN) { pixFx = null; return; }
-    const cell = pixelCell(S, DPR, G.size), c = cat;
+    const cell = G.base, c = cat;
     ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
     for (const st of pixFx.stars) {
       const k = (u - st.at) / 0.5; if (k <= 0 || k >= 1) continue;
@@ -5563,12 +5563,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const size = PIXEL_DOTS[appearance.pixelSize] ? appearance.pixelSize : "normal";
     // 켠 직후(pixFx): 굵은 모자이크에서 제 크기로 또렷해진다(뾰로롱) — 그동안은 매 프레임 새로 만든다
     const fx = pixFx && !reduced.matches ? (time - pixFx.t0) / PIXEL_FX_IN : 1;
-    const cell = pixelCell(S, DPR, size) * (fx < 0.34 ? 3 : fx < 0.67 ? 2 : 1);
+    // base = 도트 한 칸(기기 px), fine = 눈·수염을 몇 배 가늘게 그리나(도트가 굵으면 2 — 사용자 2026-12-19: "2배가 역시 낫네")
+    const base = pixelCell(S, DPR, size), fine = pixelFine(S, DPR, size);
+    const cell = base * (fx < 0.34 ? 3 : fx < 0.67 ? 2 : 1);
     const K = pixLayers.cat.kept;
     // fresh: 이번 프레임에 새로 만든다. 아니면 만들어 둔 것을 다시 찍는다
     const fresh = fx < 1 || !(K && K.cell === cell && !PIXEL_LIVE.has(cat.mode) && !press && time >= K.at && time - K.at < PIXEL_HOLD - 1e-4);
     // stamp: 이번에 찍는 그림을 만든 때. 겹마다 이 값이 같은 것만 다시 쓴다(고양이와 소품이 따로 놀지 않게)
-    return { size, cell, fresh, stamp: fresh ? time : K.at, q: Math.max(1, 4 / cell), ax: Math.round((cat.x - RX) * DPR), ay: Math.round((floorY - RY) * DPR) };
+    // q: 숨은 캔버스를 키워 그리는 배율 — 잔 칸 하나에 찍어 볼 점이 3px 은 되게
+    return { size, cell, base, fine, fresh, stamp: fresh ? time : K.at, q: Math.max(1, (fine > 1 ? 3 * fine : 4) / cell), ax: Math.round((cat.x - RX) * DPR), ay: Math.round((floorY - RY) * DPR) };
   }
   /** 둘레 상자(캔버스 기기 px, 격자에 맞춘 것): points 가 알려 준 뼈대 점들을 감싸고 털·귀·입은 것만큼 여유를 둔다 */
   function pixelBox(G, points) {
@@ -5652,8 +5655,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (!G.fresh && K && K.cell === G.cell && K.at === G.stamp) { pixelBlit(L, G); return true; }
     const B = pixelBox(G, points);
     if (!B) { L.kept = null; return false; }
-    // 소품 겹(G.prop)은 무대 전체라 넓다: 키워 그리지 않는다
-    const q0 = G.prop ? 1 : G.q, q = B.w * B.h * q0 * q0 > 3.2e6 ? 1 : q0, w = Math.ceil(B.w * q), h = Math.ceil(B.h * q);
+    // 소품 겹(G.prop)은 무대 전체라 넓다: 속을 잔 칸으로 그릴 때만 잔 칸 하나가 3px 이 되게 키운다
+    const q0 = G.prop ? Math.max(1, (G.fine > 1 ? 3 * G.fine : 0) / G.cell) : G.q, q = B.w * B.h * q0 * q0 > 3.2e6 ? 1 : q0, w = Math.ceil(B.w * q), h = Math.ceil(B.h * q);
     if (!pixCv) { pixCv = document.createElement("canvas"); pixG = pixCv.getContext("2d", { willReadFrequently: true }); }
     if (!L.out) { L.out = document.createElement("canvas"); L.g = L.out.getContext("2d"); }
     if (!pixG || !L.g) { L.kept = null; return false; }
@@ -5680,18 +5683,23 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const r = pixelate(pixG.getImageData(rx, ry, rw, rh), {
       cell, ox: 0, oy: 0, samples: clamp(Math.round(cell), 2, 5), outline: "out", lineColor: "shade", detail: 0.38,
       palette: G.prop ? pixelPropPalette() : pixelPalette(PIXEL_TOL[G.size]), eyes: eyes ? pixelEyes(B, q) : null,
+      // 고양이 겹: 몸과 바깥 윤곽선은 큰 칸 그대로, 눈만 잔 칸으로 얹고 수염은 잔 칸 한 줄(pixelate 의 fine·lines)
+      // 소품 겹: 바깥 모양과 윤곽선은 큰 칸 그대로, 속만 잔 칸으로(inner)
+      fine: isCat || G.prop ? G.fine : 1, inner: !!G.prop && G.fine > 1,
+      lines: isCat && G.fine > 1 && WHISKERS ? whiskerLines().map((pts) => pts.map(([x, y]) => [(x - RX) * DPR * q - B.x * q, (y - RY) * DPR * q - B.y * q])) : null,
     });
+    const skip = r.fine || 1; // 결과의 한 칸 = 큰 칸의 1/skip. 첫 skip 칸·줄은 격자 앞 자투리(비어 있다)
     if (isCat) {
-      pixLast = { size: G.size, cell: G.cell, q, cols: r.cols - 1, rows: r.rows - 1, box: r.box };
+      pixLast = { size: G.size, cell: G.cell, fine: skip, q, cols: (r.cols - skip) / skip, rows: (r.rows - skip) / skip, box: r.box && { x: r.box.x / skip, y: r.box.y / skip, w: r.box.w / skip, h: r.box.h / skip } };
       // 상자 끝(캔버스 끝 말고)에 몸이 닿았다 = 여유가 모자라 잘렸다: 다음부터 더 넓게
       const b = r.box;
-      if (b && pixPad < 3 && ((b.x <= 1 && !B.edge[0]) || (b.y <= 1 && !B.edge[1]) || (b.x + b.w >= r.cols && !B.edge[2]) || (b.y + b.h >= r.rows && !B.edge[3]))) pixPad = Math.min(3, pixPad * 1.5);
+      if (b && pixPad < 3 && ((b.x <= skip && !B.edge[0]) || (b.y <= skip && !B.edge[1]) || (b.x + b.w >= r.cols && !B.edge[2]) || (b.y + b.h >= r.rows && !B.edge[3]))) pixPad = Math.min(3, pixPad * 1.5);
     }
     if (L.out.width < r.cols || L.out.height < r.rows) { L.out.width = Math.max(L.out.width, r.cols); L.out.height = Math.max(L.out.height, r.rows); }
     L.g.clearRect(0, 0, r.cols, r.rows);
     L.g.putImageData(new ImageData(r.data, r.cols, r.rows), 0, 0);
-    // 첫 칸·첫 줄은 격자 앞 자투리(비어 있다): 빼고 찍는다
-    L.kept = { at: G.stamp, cell: G.cell, x: B.x + rx / q, y: B.y + ry / q, ax: G.ax, ay: G.ay, cols: r.cols - 1, rows: r.rows - 1 };
+    // 자투리는 빼고 찍는다. px = 결과 한 칸의 기기 px
+    L.kept = { at: G.stamp, cell: G.cell, x: B.x + rx / q, y: B.y + ry / q, ax: G.ax, ay: G.ay, cols: r.cols - skip, rows: r.rows - skip, skip, px: G.cell / skip };
     pixelBlit(L, G);
     return true;
   }
@@ -5701,7 +5709,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (K.empty) return;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(L.out, 1, 1, K.cols, K.rows, K.x + G.ax - K.ax, K.y + G.ay - K.ay, K.cols * K.cell, K.rows * K.cell);
+    ctx.drawImage(L.out, K.skip, K.skip, K.cols, K.rows, K.x + G.ax - K.ax, K.y + G.ay - K.ay, K.cols * K.px, K.rows * K.px);
     ctx.restore();
   }
   /** 바닥 그림자를 같은 격자의 도트로(반투명 타원 → 칸 가운데가 타원 안인 칸만) */

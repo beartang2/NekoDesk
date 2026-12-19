@@ -13,8 +13,16 @@
 export const PIXEL_DOTS = { small: 80, normal: 44, large: 30 };
 /** 서 있는 네코의 키(S 단위) */
 export const PIXEL_REF = 128;
-/** 도트 한 칸의 캔버스 px(정수 — 고르게 찍힌다). S = 네코 배율, dpr = 캔버스 배율. 네코·선물·가구가 같은 값을 쓴다 */
-export const pixelCell = (S, dpr, size) => Math.max(2, Math.round((PIXEL_REF * S * dpr) / (PIXEL_DOTS[size] || PIXEL_DOTS.normal)));
+const rawCell = (S, dpr, size) => (PIXEL_REF * S * dpr) / (PIXEL_DOTS[size] || PIXEL_DOTS.normal);
+/**
+ * 눈·수염을 몇 배 가늘게 그리나(사용자 2026-12-19: 2배가 낫다). 도트가 굵을 때만 2 — 칸이 3.5px 보다 작으면(작게) 반으로 나눌 것이 없어 1
+ */
+export const pixelFine = (S, dpr, size) => (rawCell(S, dpr, size) >= 3.5 ? 2 : 1);
+/**
+ * 도트 한 칸의 캔버스 px(정수 — 고르게 찍힌다). S = 네코 배율, dpr = 캔버스 배율. 네코·선물·가구가 같은 값을 쓴다.
+ * 눈을 2배 가늘게 그리는 크기에선 짝수로 맞춘다(반 칸도 정수 px 가 되게)
+ */
+export const pixelCell = (S, dpr, size) => { const raw = rawCell(S, dpr, size); return raw >= 3.5 ? Math.max(4, Math.round(raw / 2) * 2) : Math.max(2, Math.round(raw)); };
 
 const BK = 8; // 한 칸에서 따로 세는 색 묶음 수
 const K_FILL = 1, K_LINE = 2, K_SHADOW = 3;
@@ -43,6 +51,8 @@ export const PIXEL_DEFAULTS = {
   eyeRing: true,    // 눈 테두리(눈 색) 한 칸을 끊기지 않게
   glint: true,      // 눈 반짝임 한 칸
   lines: null,      // fine 일 때만: [[[x, y]…]…] 가는 선(수염)의 가운데 선(원본 px). 잔 칸 한 줄로 긋는다
+  eyeLine: 0.68,    // fine 일 때만: 눈 윤곽선의 밝기(눈 색에 곱한다. 작을수록 진하다 — 0.5 는 밝은 털에서 너무 진했다, 사용자 2026-12-19)
+  inner: false,     // fine 일 때만: 속(큰 칸으로 정한 몸 안쪽)의 색을 잔 칸으로 줄인 것으로 채운다 — 소품(책의 글줄·화면). 바깥 모양과 윤곽선은 큰 칸 그대로
   fine: 1,          // 2·3 이면 몸은 큰 칸 그대로 두고 눈과 윤곽선만 그 배수만큼 잔 칸으로 그린다(결과는 잔 칸 단위, pixelateFine)
 };
 
@@ -280,7 +290,7 @@ export function pixelate(src, opts) {
  */
 function pixelateFine(src, o) {
   const k = Math.max(2, Math.min(4, Math.round(o.fine))), cf = o.cell / k;
-  const big = pixelate(src, { ...o, fine: 1, maskEyes: true, glint: false, lines: null });
+  const big = pixelate(src, { ...o, fine: 1, inner: false, maskEyes: true, glint: false, lines: null });
   const cols = big.cols * k, rows = big.rows * k, out = new Uint8ClampedArray(cols * rows * 4), body = new Uint8Array(cols * rows);
   for (let j = 0; j < big.rows; j++) for (let i = 0; i < big.cols; i++) {
     const cb = j * big.cols + i, p = cb * 4; if (!big.data[p + 3]) continue;
@@ -290,10 +300,22 @@ function pixelateFine(src, o) {
       out[q] = big.data[p]; out[q + 1] = big.data[p + 1]; out[q + 2] = big.data[p + 2]; out[q + 3] = big.data[p + 3]; if (fill) body[c] = 1; // 윤곽선 칸은 몸이 아니다(눈이 덮지 않는다)
     }
   }
+  // 속을 잔 칸으로(inner, 사용자 2026-12-19: "소품들도 유르미처럼 바깥 테두리는 기본 도트 크기로 하고 내부는 2배 가늘기로"):
+  // 큰 칸으로 정한 몸 안쪽 칸마다, 잔 칸으로 줄인 그림에서 그 칸이 덮여 있으면 그 색을 쓴다(안 덮였으면 큰 칸 색 그대로 — 바깥 모양은 안 바뀐다)
+  if (o.inner) {
+    const det = pixelate(src, { ...o, fine: 1, inner: false, cell: cf, ox: big.x0, oy: big.y0, samples: Math.max(2, Math.min(4, Math.round(cf))), outline: "none", eyes: null, lines: null, maskEyes: false });
+    const di = Math.round((big.x0 - det.x0) / cf), dj = Math.round((big.y0 - det.y0) / cf);
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      const c = j * cols + i; if (!body[c]) continue;
+      const si = i + di, sj = j + dj; if (si < 0 || sj < 0 || si >= det.cols || sj >= det.rows) continue;
+      const sp = (sj * det.cols + si) * 4; if (det.data[sp + 3] < 255) continue;
+      out[c * 4] = det.data[sp]; out[c * 4 + 1] = det.data[sp + 1]; out[c * 4 + 2] = det.data[sp + 2];
+    }
+  }
   // 눈: 잔 칸으로 따로 줄인 것에서 눈(격자에 맞춘 타원) 안만 가져온다. 타원 밖의 털은 큰 칸 그대로 — 잔 칸 털까지 가져오면
   // 번지는 무늬가 눈 둘레에서 칸마다 달라 일렁인다. 감은 눈·웃는 눈은 선(눈 색·검정)인 칸만 가져온다
   if ((o.eyes || []).length) {
-    const det = pixelate(src, { ...o, fine: 1, cell: cf, ox: big.x0, oy: big.y0, samples: Math.max(2, Math.min(4, Math.round(cf))), outline: "none", lines: null });
+    const det = pixelate(src, { ...o, fine: 1, inner: false, cell: cf, ox: big.x0, oy: big.y0, samples: Math.max(2, Math.min(4, Math.round(cf))), outline: "none", lines: null });
     const di = Math.round((big.x0 - det.x0) / cf), dj = Math.round((big.y0 - det.y0) / cf); // 잔 칸 번호의 어긋남
     for (const e of det.eyes) {
       const shut = e.closed >= 0.6, reach = e.r + cf * 2;
@@ -321,7 +343,7 @@ function pixelateFine(src, o) {
         const c = j * cols + i; if (!body[c] || inEye[c]) continue;
         if (inEye[c - 1] === 2 || inEye[c + 1] === 2 || inEye[c - cols] === 2 || inEye[c + cols] === 2) ring.push(c);
       }
-      for (const c of ring) { out[c * 4] = e.iris[0] * 0.5; out[c * 4 + 1] = e.iris[1] * 0.5; out[c * 4 + 2] = e.iris[2] * 0.55; }
+      for (const c of ring) { out[c * 4] = e.iris[0] * o.eyeLine; out[c * 4 + 1] = e.iris[1] * o.eyeLine; out[c * 4 + 2] = e.iris[2] * Math.min(1, o.eyeLine * 1.08); }
     }
   }
   // 가는 선(수염): 가운데 선을 잔 칸 한 줄로 잇는다. 어두운 털 위에선 밝은 회색, 그 밖엔 짙은 회색 — 어느 털에서도 보이게

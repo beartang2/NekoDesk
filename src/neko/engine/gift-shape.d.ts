@@ -50,7 +50,9 @@ export function primeShapeImage(src: string, source: CanvasImageSource): void;
 export function edgeBlur(ctx: CanvasRenderingContext2D, size: number, k?: number): number;
 /** (x, bottom) 에 그린다. unit = 한 칸의 px. t = 움직임 시각(motionNow) — 없으면 멈춘 그림 */
 /** 픽셀 모드: 이 문맥에 그리는 모양을 도트로(cell = 도트 한 칸의 캔버스 px, 0·null 이면 원래대로). 그림(img)은 그대로 */
-export function setShapePixel(ctx: CanvasRenderingContext2D | null | undefined, cell: number | null | undefined): void;
+export function setShapePixel(ctx: CanvasRenderingContext2D | null | undefined, cell: number | null | undefined, fine?: number, glow?: "soft" | "steps" | "mix" | "dither"): void;
+/** 픽셀 모드에서 빛무리를 그리는 기본 방식 */
+export const PIXEL_GLOW: "soft" | "steps" | "mix" | "dither";
 export function drawShape(ctx: CanvasRenderingContext2D, shape: GiftShape, x: number, bottom: number, unit: number, edge?: number, t?: number | null): void;
 /** 움직임 종류 전부(툴 스키마의 enum) */
 export const MOVES: GiftMove[];

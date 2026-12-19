@@ -4,7 +4,7 @@ import { furnitureSlots, hitDecorAt, motionLoop } from "./engine/decor-draw";
 import { hasMotion, motionNow } from "./engine/gift-shape";
 import { stageS } from "./engine/stage-scale";
 import { setShapePixel } from "./engine/gift-shape";
-import { pixelCell } from "./engine/pixelate";
+import { pixelCell, pixelFine } from "./engine/pixelate";
 import { pixelOf, useNekoStore } from "./nekoStore";
 import { holdTops, placedAt, useNekoFurniture } from "./furniture";
 import { decorItems, useNekoGifts } from "./gifts";
@@ -62,7 +62,7 @@ export function FurnitureLayer({ place, still = false, onMenu }: {
     const cv = ref.current, g = cv?.getContext("2d");
     if (!cv || !g || !w || !h) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    setShapePixel(g, pixel ? pixelCell(S, dpr, pixel) : 0); // 픽셀 모드: 가구도 네코와 같은 크기의 도트로
+    setShapePixel(g, pixel ? pixelCell(S, dpr, pixel) : 0, pixel ? pixelFine(S, dpr, pixel) : 1); // 픽셀 모드: 가구도 네코와 같은 크기의 도트로, 속은 같은 가늘기로
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
     const dark = !document.documentElement.classList.contains("light");
     /** 다 그린다. only = 그 칸들만 지우고 다시 그린다(움직이는 가구 — 겹친 이웃·빛 웅덩이도 그 칸 안에서 같이) */
