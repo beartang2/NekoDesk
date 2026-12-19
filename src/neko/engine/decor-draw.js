@@ -5,7 +5,8 @@
  * geom = { W, floorY, S }: 무대 폭(px)·바닥 y(px)·배율. 자리는 비율이다 — 바닥: u = 양끝 여백을 뺀 폭 비율,
  * 벽: u 와 v = 바닥 위 쓸 수 있는 높이 비율(0~1).
  */
-import { validateShape, shapeBounds, shapeTop, drawShape, edgeBlur, hasMotion, motionNow, glowBox } from "./gift-shape.js";
+import { validateShape, shapeBounds, shapeTop, drawShape, edgeBlur, hasMotion, motionNow, glowBox, setShapePixel } from "./gift-shape.js";
+import { pixelCell } from "./pixelate.js";
 import { roomWindows, windowBox } from "./room-window.js";
 
 export const DECOR_SIZE = 96;  // 한 변(S 단위). 32 → 64 → 96: 사용자가 두 번 키웠다(아직 작다). 배율 0.5~3 은 이 기준
@@ -312,14 +313,16 @@ const byPlaced = (items) => [...(items || [])].sort((a, b) => (a?.frame ? a.t ||
  * t = 움직임 시각(motionNow): 움직이는 물건(shape 의 mv)이 그 시각 모습으로. 계속 돌릴 땐 motionLoop 로, dirty = [[x, y, w, h]](css px,
  * movingBoxes)를 주면 그 칸만 지우고 다시 그린다 — 모니터를 덮는 마당 선물 창이 작은 물건 하나 때문에 통째로 다시 그려지지 않게.
  * drag = { id, x, bottom, ring }: 사용자가 끄는 물건(물건 가운데 x, 바닥 y). 엔진 끌기와 같게 묶고 들어 올린 모양으로 맨 위에. ring = 걸기 링이 찬 만큼(hangStep p).
+ * pixel = 픽셀 모드의 도트 크기 이름("small"·"normal"·"large", 끄면 null — docs/neko-pixel-mode.md)
  * only = "wall": 벽에 건 것만(끄는 것 빼고) · "rest": 그 밖 — 벽 선물을 가구 밑 캔버스에 따로 그릴 때(빈 방, 사용자: 가구 위에 액자가 걸리지 않게)
  */
-export function drawDecor(canvas, items, { W, H, floorY, scale, tops, dpr = 1, dark = false, drag = null, only = null, t = null, dirty = null }) {
+export function drawDecor(canvas, items, { W, H, floorY, scale, tops, dpr = 1, dark = false, drag = null, only = null, t = null, dirty = null, pixel = null }) {
   const geom = geomOf({ W, floorY, scale, tops }), bw = Math.round(W * dpr), bh = Math.round(H * dpr);
   const part = !!dirty && canvas.width === bw && canvas.height === bh; // 크기가 바뀌면 캔버스가 지워져 다 그린다
   if (!part && (canvas.width !== bw || canvas.height !== bh)) { canvas.width = bw; canvas.height = bh; }
   const g = canvas.getContext("2d");
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  setShapePixel(g, pixel ? pixelCell(geom.S, dpr, pixel) : 0); // 픽셀 모드(도트 크기 이름): 네코와 같은 크기의 도트로
   g.save();
   if (part) { g.beginPath(); for (const [x, y, w, h] of dirty) g.rect(x, y, w, h); g.clip(); }
   g.clearRect(0, 0, W + 1, H + 1);

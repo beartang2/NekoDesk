@@ -3,6 +3,9 @@ import { drawFurniture, furnitureBox, furnitureDirty } from "./engine/furniture-
 import { furnitureSlots, hitDecorAt, motionLoop } from "./engine/decor-draw";
 import { hasMotion, motionNow } from "./engine/gift-shape";
 import { stageS } from "./engine/stage-scale";
+import { setShapePixel } from "./engine/gift-shape";
+import { pixelCell } from "./engine/pixelate";
+import { pixelOf, useNekoStore } from "./nekoStore";
 import { holdTops, placedAt, useNekoFurniture } from "./furniture";
 import { decorItems, useNekoGifts } from "./gifts";
 import { useAccent, useFurnitureHeld } from "./furnitureHost";
@@ -43,6 +46,7 @@ export function FurnitureLayer({ place, still = false, onMenu }: {
     return () => ro.disconnect();
   }, []);
 
+  const pixel = useNekoStore((st) => pixelOf(st.appearance));
   // 그린 자리(칸 가운데·바닥, 칸 맞춤 크기). 누르기 판정과 '치우기' 버튼 자리에도 쓴다
   const { w, h } = size, floorY = h - 6, S = w && h ? stageS(w, floorY, place) : 1;
   const slots = furnitureSlots(place, w);
@@ -58,6 +62,7 @@ export function FurnitureLayer({ place, still = false, onMenu }: {
     const cv = ref.current, g = cv?.getContext("2d");
     if (!cv || !g || !w || !h) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    setShapePixel(g, pixel ? pixelCell(S, dpr, pixel) : 0); // 픽셀 모드: 가구도 네코와 같은 크기의 도트로
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
     const dark = !document.documentElement.classList.contains("light");
     /** 다 그린다. only = 그 칸들만 지우고 다시 그린다(움직이는 가구 — 겹친 이웃·빛 웅덩이도 그 칸 안에서 같이) */

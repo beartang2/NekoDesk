@@ -2623,6 +2623,47 @@ try {
     await p.close();
   }
 
+  // 17) 픽셀 모드(docs/neko-pixel-mode.md, 사용자 2026-12-19): 고양이가 도트로 나오고(반투명 가장자리 없이·칸마다 한 색), 도트 한 칸은
+  //     기기 px 정수이고 작게 < 기본 < 크게 순서다. 활동을 돌려도 값이 안 깨지고, 선물은 같은 도트가 되되 액자 안 그림은 그대로다
+  {
+    const p = await open("?transparent=1&scale=height&w=520&h=240", { width: 760, height: 900 }, 2);
+    const r = await p.evaluate(async (ACTS) => {
+      const n = window.__neko, c = n.cat, cv = document.getElementById("stage"), g = cv.getContext("2d");
+      n.setAppearance({ coat: "cheese", patterns: ["tabby", "white"], pixel: false }); n.step(240); n.draw();
+      /** 고양이 둘레(그림자 위)에서 불투명도 어중간한 px 의 몫과, 도트 격자 한 칸 안의 색 수(가장 많은 칸) */
+      const look = (cell) => {
+        const x0 = Math.round((c.x - 110 * n.S) * 2), y0 = Math.round((c.y - 110 * n.S) * 2), w = Math.round(220 * n.S * 2), h = Math.round((n.floorY - 4 - (c.y - 110 * n.S)) * 2);
+        const d = g.getImageData(x0, y0, w, h).data; let mid = 0, solid = 0;
+        for (let i = 3; i < d.length; i += 4) { if (d[i] > 250) solid++; else if (d[i] > 70) mid++; } // 바닥 그림자(불투명도 46 아래)는 뺀다
+        return { mid: mid / Math.max(1, solid), solid };
+      };
+      const off = look();
+      const cells = {}, boxes = {};
+      for (const size of ["small", "normal", "large"]) { n.setAppearance({ pixel: true, pixelSize: size }); n.step(120); n.draw(); const d = n.debug.pixel(); cells[size] = d && d.cell; boxes[size] = d && d.box && d.box.h; }
+      n.setAppearance({ pixel: true, pixelSize: "normal" }); n.step(120); n.draw();
+      const on = look();
+      // 활동 전부를 잠깐씩: 값이 깨지지 않고 그림이 비지 않는다
+      const bad = [];
+      for (const k of ACTS) { n.act(k); for (let s = 0; s < 40; s++) { n.step(12); n.draw(); } const d = n.debug.pixel(); if (!d || !d.box || ![c.x, c.y, c.head.x].every(Number.isFinite)) bad.push(k); n.act(null); n.step(120); }
+      // 액자: 테두리는 도트(색이 몇 가지), 안의 그림은 그대로(색이 많다)
+      const pic = document.createElement("canvas"); pic.width = 64; pic.height = 48; const pg = pic.getContext("2d");
+      for (let x = 0; x < 64; x++) for (let y = 0; y < 48; y++) { pg.fillStyle = `rgb(${x * 4},${y * 5},${255 - x * 3})`; pg.fillRect(x, y, 1, 1); }
+      const frame = { parts: [{ t: "rrect", x: 0, y: -14, w: 30, h: 26, rad: 2, rot: 0, c: "brown" }], img: { x: 0, y: -14, w: 22, h: 18, src: pic.toDataURL("image/png") } };
+      n.setDecor([{ id: "f", surface: "wall", u: 0.1, v: 0.6, frame: true, shape: frame }]);
+      await new Promise((res) => setTimeout(res, 300)); n.step(240); n.draw();
+      const all = g.getImageData(0, 0, Math.round(cv.width * 0.3), cv.height).data, seen = new Set();
+      for (let i = 0; i < all.length; i += 4) if (all[i + 3] > 250) seen.add((all[i] << 16) | (all[i + 1] << 8) | all[i + 2]);
+      n.setDecor([]); n.setAppearance({ pixel: false });
+      return { off, on, cells, boxes, bad, colors: seen.size };
+    }, ACTS);
+    check("픽셀 모드: 반투명 가장자리가 없다", `어중간한 px 켬 ${(r.on.mid * 100).toFixed(1)}% · 끔 ${(r.off.mid * 100).toFixed(1)}%`, r.on.mid < 0.002 && r.off.mid > 0.01);
+    check("픽셀 모드: 도트 한 칸은 정수 px, 작게 ≤ 기본 ≤ 크게", `${r.cells.small}·${r.cells.normal}·${r.cells.large}px, 키 ${r.boxes.small}·${r.boxes.normal}·${r.boxes.large}칸`,
+      [r.cells.small, r.cells.normal, r.cells.large].every(Number.isInteger) && r.cells.small <= r.cells.normal && r.cells.normal < r.cells.large && r.boxes.small > r.boxes.normal && r.boxes.normal > r.boxes.large);
+    check(`픽셀 모드: 활동 ${ACTS.length}개가 도트로 그려진다`, r.bad.length ? r.bad.join(",") : "모두 정상", r.bad.length === 0);
+    check("픽셀 모드: 액자 안 그림은 그대로(색이 많다)", `${r.colors}가지`, r.colors > 300);
+    await p.close();
+  }
+
   check("실행 오류", errors.length ? errors.slice(0, 3).join(" | ") : 0, errors.length === 0);
 } finally {
   await browser.close();

@@ -95,7 +95,7 @@ export function glideStep(f: { x: number; bottom: number; vx: number; vy: number
 /** 던지는 속도 [vx, vy]: 최고 속도로 묶고, 위로는 물건 꼭대기가 무대 위를 안 넘을 만큼만 */
 export function throwVel(vx: number, vy: number, bottom: number, h: number, g: { W: number; floorY: number; S: number }): [number, number];
 export function drawDecor(canvas: HTMLCanvasElement, items: DecorItem[],
-  o: { W: number; H: number; floorY: number; scale: number; tops?: DecorTop[]; dpr?: number; dark?: boolean; drag?: DecorDrag | null; only?: "wall" | "rest" | null; t?: number | null; dirty?: [number, number, number, number][] | null }): void;
+  o: { W: number; H: number; floorY: number; scale: number; tops?: DecorTop[]; dpr?: number; dark?: boolean; drag?: DecorDrag | null; only?: "wall" | "rest" | null; t?: number | null; dirty?: [number, number, number, number][] | null; pixel?: string | null }): void;
 /** 움직이는 물건이 그려지는 칸들(css px, 넉넉히) — drawDecor 의 dirty */
 export function movingBoxes(items: DecorItem[], view: DecorView): [number, number, number, number][];
 /** 움직이는 물건을 계속 그린다(1초 20장쯤, 움직임 줄이기면 안 부른다). 끄는 함수를 돌려준다 */

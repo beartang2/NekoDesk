@@ -29,5 +29,8 @@ const EAR = { pointy: "뾰족한 귀", round: "동그란 귀", fold: "접힌 귀
 const TAIL = { long: "평범한 꼬리", fluffy: "복슬 꼬리", bob: "짧은 꼬리" } as const;
 const LEGS = { short: "짧은 다리", normal: "평범한 다리", long: "긴 다리" } as const;
 /** 글로 쓴 모습(그림을 못 볼 때): 꾸미기에서 고른 것 전부와 색값 */
+const PIXEL_SIZE = { small: "작은 도트", normal: "기본 크기 도트", large: "큰 도트" } as const;
+/** 픽셀 모드가 켜져 있으면 그 사실 한 마디(네코가 제 모습을 알게 — 사용자 2026-12-19). 꺼져 있으면 빈 글 */
+export const pixelText = (a: NekoAppearance) => (a.pixel ? `지금은 픽셀 모드라 도트 그림으로 보인다(${PIXEL_SIZE[a.pixelSize ?? "normal"]})` : "");
 export const lookText = (a: NekoAppearance) =>
-  `${summarizeAppearance(a)} · ${EAR[a.ear]} · ${TAIL[a.tail]} · ${LEGS[a.legs]} · 말랑함 ${Math.round(a.soft * 100)}/100 · 색값: ${colorsText(a)}`;
+  [`${summarizeAppearance(a)} · ${EAR[a.ear]} · ${TAIL[a.tail]} · ${LEGS[a.legs]} · 말랑함 ${Math.round(a.soft * 100)}/100`, pixelText(a), `색값: ${colorsText(a)}`].filter(Boolean).join(" · ");

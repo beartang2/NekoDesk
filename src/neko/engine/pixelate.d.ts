@@ -1,0 +1,65 @@
+/** 네코 도트화 타입. 구현은 pixelate.js (설계: docs/neko-pixel-mode.md) */
+
+/** 눈 하나(원본 px): 가운데·반지름(rx = 고개를 돌려 좁아진 가로 반지름)·눈 색·감긴 정도·반짝임 자리 */
+export interface PixelEye {
+  x: number;
+  y: number;
+  r: number;
+  rx?: number;
+  iris?: [number, number, number] | null;
+  /** 0 뜬 눈 … 1 감은 눈(웃는 눈 포함). 0.6 넘으면 한 칸 굵기 선으로 그린다 */
+  closed?: number;
+  glint?: { x: number; y: number } | null;
+}
+
+export interface PixelOptions {
+  /** 도트 한 칸의 원본 px(소수 가능) */
+  cell: number;
+  /** 격자 시작 자리(원본 px) */
+  ox: number;
+  oy: number;
+  /** 칸마다 가로·세로로 찍는 수 */
+  samples: number;
+  /** 칸 색: mode(가장 많은 색) · avg(평균) · center(가운데 한 점) */
+  pick: "mode" | "avg" | "center";
+  blend: number;
+  keep: number;
+  fill: number;
+  outline: "none" | "out" | "mid" | "in";
+  diag: boolean;
+  lineColor: "ink" | "shade" | "light";
+  shadeAmt: number;
+  /** 0.5 면 끔. 작을수록 가늘고 어두운 무늬가 잘 남는다 */
+  detail: number;
+  soft: number;
+  softEdge: number;
+  shadow: boolean;
+  floorY: number | null;
+  /** 가까운 색 묶기. colors 는 부르는 쪽이 프레임 사이에 이어 쓴다(새 색이 붙는다) */
+  palette: { tol: number; colors: number[][] } | null;
+  eyes: PixelEye[] | null;
+  eyeSnap: boolean;
+  eyeRing: boolean;
+  glint: boolean;
+}
+
+export interface PixelResult {
+  /** 칸 수. 첫 칸·첫 줄은 격자 시작 자리 앞의 자투리다 */
+  cols: number;
+  rows: number;
+  /** cols×rows 칸의 RGBA */
+  data: Uint8ClampedArray;
+  ox: number;
+  oy: number;
+  cell: number;
+  /** 몸(속·윤곽선)이 있는 칸의 둘레. 하나도 없으면 null */
+  box: { x: number; y: number; w: number; h: number } | null;
+}
+
+export const PIXEL_DEFAULTS: PixelOptions;
+export function pixelate(src: { data: Uint8ClampedArray | Uint8Array; width: number; height: number }, opts?: Partial<PixelOptions>): PixelResult;
+
+export const PIXEL_DOTS: { small: number; normal: number; large: number };
+export const PIXEL_REF: number;
+/** 도트 한 칸의 캔버스 px. S = 네코 배율, dpr = 캔버스 배율 */
+export function pixelCell(S: number, dpr: number, size?: string | null): number;

@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import type { NekoActivity, NekoController, NekoDecorSpot, NekoEvents } from "./engine/neko-engine";
 import { useNekoApp } from "./director/stores";
-import { useNekoStore } from "./nekoStore";
+import { pixelOf, useNekoStore } from "./nekoStore";
 import { decorItems, dropSpot, useNekoGifts, yardGeom, type NekoGift, type ScreenPick } from "./gifts";
 import { listenGiftDrop } from "./giftDrop";
 import { wearOf, type WearCtrl } from "./wearHost";
@@ -136,7 +136,7 @@ function pushDecor(heldOnly = false): void {
     if (heldOnly && s.id !== screens.cat) continue;
     const all = decorItems(gifts, "screen", pickFor(s.id));
     const items = s.id === screens.cat ? all.filter((d) => !held.has(d.id)) : all;
-    const frame = { W: s.layout.w, H: s.layout.h, floorY: s.layout.ground, scale, dark, screen: s.id };
+    const frame = { W: s.layout.w, H: s.layout.h, floorY: s.layout.ground, scale, dark, screen: s.id, pixel: pixelOf(useNekoStore.getState().appearance) };
     // 벽에 건 것(액자)은 액자 창(앱 창 아래 층 — 사용자: 액자는 다른 창 뒤로), 나머지는 선물 창. 옛 Rust(액자 창 없음)면 다 선물 창
     const wall = s.wall ? items.filter((d) => d.surface === "wall") : [];
     void emitTo(s.decor, "neko-decor-items", { ...frame, items: s.wall ? items.filter((d) => d.surface !== "wall") : items }).catch(() => {});
@@ -240,7 +240,8 @@ export function link(): void {
   void listen<boolean>("neko-screen-hidden", (e) => useNekoApp.getState().setScreenHidden(e.payload)).catch(() => {});
   useNekoStore.subscribe((s, p) => {
     if (s.appearance !== p.appearance) remote?.setAppearance(s.appearance);
-    if (s.stage.screenScale !== p.stage.screenScale) pushDecor();
+    if (s.stage.screenScale !== p.stage.screenScale || pixelOf(s.appearance) !== pixelOf(p.appearance)) pushDecor(); // 픽셀 모드: 마당 선물도 같은 도트로
+
     if (s.stage.placement !== p.stage.placement) {
       if (s.stage.placement !== "screen") remote = null;
       // 다른 자리에 갔다 돌아왔다: 화면 창은 숨겨 둔 채 살아 있어서 준비 신호를 다시 보내지 않는다.

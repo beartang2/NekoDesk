@@ -36,6 +36,8 @@ export type NekoEar = "pointy" | "round" | "fold";
 export type NekoTail = "long" | "fluffy" | "bob";
 export type NekoBuild = "slim" | "normal" | "chubby";
 export type NekoLegs = "short" | "normal" | "long";
+/** 픽셀 모드의 도트 크기: 서 있을 때 키가 작게 80칸 · 기본 44칸 · 크게 30칸(docs/neko-pixel-mode.md) */
+export type NekoPixelSize = "small" | "normal" | "large";
 
 export interface NekoAppearance {
   coat: NekoCoat;
@@ -52,6 +54,13 @@ export interface NekoAppearance {
   legs: NekoLegs;
   /** 말랑함 0..1 */
   soft: number;
+  /**
+   * 픽셀 모드: 고양이(몸·얼굴·입은 것·입에 문 것)를 도트 그림으로 그린다. 없으면 끔.
+   * 정지 그림을 찍는 엔진(still)은 켜도 원래대로 그린다
+   */
+  pixel?: boolean;
+  /** 픽셀 모드의 도트 크기. 없으면 "normal" */
+  pixelSize?: NekoPixelSize;
 }
 
 export type NekoMood = "idle" | "happy" | "sleepy" | "curious";

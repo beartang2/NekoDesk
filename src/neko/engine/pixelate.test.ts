@@ -1,0 +1,120 @@
+import { describe, expect, it } from "vitest";
+import { pixelate, pixelCell, PIXEL_DOTS } from "./pixelate";
+
+/** w×h 투명 그림에 칠하는 도구 */
+function canvas(w: number, h: number) {
+  const data = new Uint8ClampedArray(w * h * 4);
+  const set = (x: number, y: number, c: [number, number, number], a = 255) => { if (x < 0 || y < 0 || x >= w || y >= h) return; const p = (y * w + x) * 4; data[p] = c[0]; data[p + 1] = c[1]; data[p + 2] = c[2]; data[p + 3] = a; };
+  const rect = (x0: number, y0: number, x1: number, y1: number, c: [number, number, number], a = 255) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) set(x, y, c, a); };
+  const disc = (cx: number, cy: number, r: number, c: [number, number, number]) => { for (let y = Math.floor(cy - r); y <= cy + r; y++) for (let x = Math.floor(cx - r); x <= cx + r; x++) if ((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2 <= r * r) set(x, y, c); };
+  return { data, width: w, height: h, set, rect, disc };
+}
+const RED: [number, number, number] = [220, 40, 40], BLUE: [number, number, number] = [40, 60, 220], FUR: [number, number, number] = [230, 220, 245], IRIS: [number, number, number] = [142, 197, 236], INK: [number, number, number] = [20, 18, 22];
+/** 칸 (i, j)의 색 [r, g, b, a] */
+const at = (r: ReturnType<typeof pixelate>, i: number, j: number) => Array.from(r.data.slice((j * r.cols + i) * 4, (j * r.cols + i) * 4 + 4));
+
+describe("pixelate: 칸 색 고르기", () => {
+  it("칸에 두 색이 걸치면 넓은 쪽 색을 그대로 쓴다(평균은 섞여 탁해진다)", () => {
+    const c = canvas(16, 8); c.rect(0, 0, 16, 8, RED); c.rect(5, 0, 16, 8, BLUE); // 첫 칸(0~8px)은 빨강 5 : 파랑 3
+    const mode = pixelate(c, { cell: 8, samples: 4 }), avg = pixelate(c, { cell: 8, samples: 4, pick: "avg" });
+    expect(at(mode, 1, 1)).toEqual([...RED, 255]);
+    expect(at(mode, 2, 1)).toEqual([...BLUE, 255]);
+    const a = at(avg, 1, 1);
+    expect(a[0]).toBeLessThan(RED[0] - 30); // 파랑이 섞였다
+    expect(a[2]).toBeGreaterThan(RED[2] + 30);
+  });
+
+  it("절반 넘게 덮인 칸만 몸이 된다 — 반투명 가장자리 없이 또렷하다", () => {
+    const c = canvas(24, 8); c.rect(0, 0, 13, 8, RED); // 둘째 칸(8~16px)은 5/8 덮임, 셋째 칸은 빔
+    const r = pixelate(c, { cell: 8, samples: 4 });
+    expect(at(r, 2, 1)[3]).toBe(255);
+    expect(at(r, 3, 1)[3]).toBe(0);
+    expect(new Set(Array.from({ length: r.cols * r.rows }, (_, k) => r.data[k * 4 + 3]))).toEqual(new Set([0, 255]));
+  });
+
+  it("가까운 색 묶기: 번지는 색이 몇 가지 띠로 줄어든다", () => {
+    const c = canvas(128, 8); for (let x = 0; x < 128; x++) c.rect(x, 0, x + 1, 8, [100 + x, 80, 160]); // 옆으로 번지는 색
+    const count = (r: ReturnType<typeof pixelate>) => new Set(Array.from({ length: r.cols - 1 }, (_, i) => at(r, i + 1, 1).slice(0, 3).join(","))).size;
+    const free = pixelate(c, { cell: 8, samples: 4 }), tied = pixelate(c, { cell: 8, samples: 4, palette: { tol: 40, colors: [] } });
+    expect(count(free)).toBe(16);
+    expect(count(tied)).toBeLessThanOrEqual(6);
+  });
+});
+
+describe("pixelate: 윤곽선", () => {
+  it("바깥(out): 몸 둘레의 빈 칸 한 줄이 옆 털색을 어둡게 한 선이 되고 몸은 그대로다", () => {
+    const c = canvas(40, 40); c.rect(16, 16, 24, 24, FUR); // 가운데 한 칸
+    const r = pixelate(c, { cell: 8, samples: 4, outline: "out", shadeAmt: 0.4 });
+    expect(at(r, 3, 3)).toEqual([...FUR, 255]);
+    for (const [i, j] of [[2, 3], [4, 3], [3, 2], [3, 4]]) { const k = at(r, i, j); expect(k[3]).toBe(255); expect(k[0]).toBeLessThan(FUR[0] * 0.7); }
+    expect(at(r, 2, 2)[3]).toBe(0); // 대각선 칸은 비운다
+    expect(r.box).toEqual({ x: 2, y: 2, w: 3, h: 3 });
+  });
+});
+
+describe("pixelate: 눈", () => {
+  /** 털 위에 눈 둘(눈 색 원 + 검은 눈동자). 두 눈은 px 로는 똑같이 그려지고(소수 자리가 같다) 칸에는 서로 다른 자리에 걸친다 */
+  function face(dx: number) {
+    const c = canvas(160, 64); c.rect(0, 0, 160, 64, FUR);
+    const eyes = [{ x: 40.5, y: 31.5 }, { x: 104.5 + dx, y: 33.5 }].map((e) => { c.disc(e.x, e.y, 14, IRIS); c.disc(e.x, e.y, 10, INK); return { ...e, r: 14, iris: IRIS, closed: 0, glint: null }; });
+    return { c, eyes };
+  }
+  /** 눈 하나의 모양(가운데 둘레 9×9 칸의 색 무늬) */
+  const shapeOf = (r: ReturnType<typeof pixelate>, kind: (k: number[]) => string) => {
+    const cells = Array.from({ length: r.cols * r.rows }, (_, k) => kind(at(r, k % r.cols, Math.floor(k / r.cols))));
+    const rowsOf = (from: number, to: number) => Array.from({ length: r.rows }, (_, j) => cells.slice(j * r.cols + from, j * r.cols + to).join("")).filter((s) => /[io]/.test(s)).map((s) => s.replace(/^[ f]+|[ f]+$/g, ""));
+    const half = Math.floor(r.cols / 2);
+    return [rowsOf(0, half), rowsOf(half, r.cols)];
+  };
+  const kind = (k: number[]) => (k[3] === 0 ? " " : k[0] < 60 ? "o" : Math.abs(k[0] - IRIS[0]) < 30 && Math.abs(k[2] - IRIS[2]) < 30 ? "i" : "f");
+
+  it("격자에 맞추면 두 눈이 같은 모양이다 — 안 맞추면 걸친 자리에 따라 달라진다", () => {
+    const { c, eyes } = face(3);
+    const [a, b] = shapeOf(pixelate(c, { cell: 4, samples: 4, eyes }), kind);
+    expect(a.length).toBeGreaterThan(4);
+    expect(b).toEqual(a);
+    const [a2, b2] = shapeOf(pixelate(c, { cell: 4, samples: 4, eyes, eyeSnap: false, eyeRing: false }), kind);
+    expect(b2).not.toEqual(a2);
+  });
+
+  it("눈 색 테두리는 끊기지 않고 한 바퀴 돈다", () => {
+    const c = canvas(64, 64); c.rect(0, 0, 64, 64, FUR); c.disc(31.3, 32.6, 14, IRIS); c.disc(33.5, 31, 12.2, INK); // 눈동자가 한쪽으로 쏠려 테두리가 아주 가늘다
+    const r = pixelate(c, { cell: 4, samples: 4, eyes: [{ x: 31.3, y: 32.6, r: 14, iris: IRIS, closed: 0, glint: null }] });
+    // 눈 색 칸들의 가로·세로 끝이 눈 지름(7칸)만큼 벌어져 있고, 그 사이 줄마다 눈 색 칸이 있다
+    const hit: [number, number][] = []; for (let j = 0; j < r.rows; j++) for (let i = 0; i < r.cols; i++) if (kind(at(r, i, j)) === "i") hit.push([i, j]);
+    const ys = [...new Set(hit.map((h) => h[1]))].sort((p, q) => p - q), xs = [...new Set(hit.map((h) => h[0]))].sort((p, q) => p - q);
+    expect(ys[ys.length - 1] - ys[0]).toBe(6);
+    expect(xs[xs.length - 1] - xs[0]).toBe(6);
+    expect(ys.length).toBe(7);
+    expect(xs.length).toBe(7);
+  });
+
+  it("감은 눈은 세로 줄마다 한 칸씩인 선으로 남는다(밝은 털이면 검은 선)", () => {
+    const c = canvas(64, 64); c.rect(0, 0, 64, 64, FUR);
+    for (let x = 20; x < 44; x++) { const y = 32 + Math.round(((x - 32) / 12) ** 2 * -3); c.rect(x, y, x + 1, y + 2, INK); } // 2px 굵기의 웃는 눈 선(칸의 절반)
+    const r = pixelate(c, { cell: 4, samples: 4, eyes: [{ x: 32, y: 31, r: 13, iris: IRIS, closed: 1, glint: null }] });
+    const dark = (i: number) => Array.from({ length: r.rows }, (_, j) => at(r, i, j)).filter((k) => k[3] === 255 && k[0] < 60).length;
+    const cols = Array.from({ length: r.cols }, (_, i) => dark(i));
+    expect(cols.filter((n) => n === 1).length).toBeGreaterThanOrEqual(5); // 이어진 선
+    expect(Math.max(...cols)).toBe(1); // 두 칸 굵기로 번지지 않는다
+  });
+
+  it("반짝임은 그 자리의 한 칸만 흰색이다", () => {
+    const { c, eyes } = face(0);
+    const r = pixelate(c, { cell: 4, samples: 4, eyes: [{ ...eyes[0], glint: { x: eyes[0].x - 4, y: eyes[0].y - 4 } }, eyes[1]] });
+    const white = Array.from({ length: r.cols * r.rows }, (_, k) => r.data.slice(k * 4, k * 4 + 3).join(",")).filter((s) => s === "255,255,255").length;
+    expect(white).toBe(1);
+  });
+});
+
+describe("pixelCell", () => {
+  it("도트 한 칸은 기기 px 정수이고, 작게 < 기본 < 크게 순서로 굵어진다", () => {
+    for (const [S, dpr] of [[0.6, 2], [0.8, 2], [1.2, 2], [0.8, 1]] as const) {
+      const [s, n, l] = (["small", "normal", "large"] as const).map((k) => pixelCell(S, dpr, k));
+      for (const v of [s, n, l]) { expect(Number.isInteger(v)).toBe(true); expect(v).toBeGreaterThanOrEqual(2); }
+      expect(s).toBeLessThanOrEqual(n); expect(n).toBeLessThanOrEqual(l);
+    }
+    expect(pixelCell(0.8, 2, "normal")).toBe(Math.round((128 * 0.8 * 2) / PIXEL_DOTS.normal));
+    expect(pixelCell(0.8, 2, "모르는 값")).toBe(pixelCell(0.8, 2, "normal"));
+  });
+});

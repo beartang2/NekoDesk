@@ -1,0 +1,248 @@
+// @ts-nocheck
+/**
+ * 네코 도트화(픽셀 모드, docs/neko-pixel-mode.md): 큰 해상도로 그린 고양이 한 장(투명 배경)을 도트 격자로 줄인다.
+ * 한 칸(도트)마다 원본을 n×n 번 찍어 보고 그 칸의 색·불투명·윤곽선을 정한다. 엔진(neko-engine.js)이 프레임마다 부른다.
+ *
+ * 그냥 줄이면(평균·한 점 찍기) 예쁠 때와 못생길 때가 갈렸다(사용자 2026-12-19). 까닭과 여기서 하는 일:
+ *  - 색: 평균은 탁해지고 한 점은 거칠다 → 칸에서 가장 넓은 색을 고른다(mode). 번지는 무늬는 가까운 색끼리만 평균(blend)
+ *  - 눈: 눈 색 테두리가 한 칸 굵기쯤이라 격자가 걸리는 자리에 따라 두 눈이 다른 모양이 되고 끊겼다 → 눈마다 격자에 맞춰
+ *    찍고(eyeSnap) 테두리 한 칸을 잇는다(eyeRing). 감은 눈·웃는 눈은 한 칸 굵기 선으로
+ *  - 윤곽선: 원본엔 선이 없다 → 몸 바깥 한 칸에 옆 털색을 어둡게 한 선을 두른다(out·shade)
+ */
+/** 도트 크기: 서 있을 때 키가 몇 칸인가(사용자 2026-12-19 — 작게 80 · 기본 44 · 크게 30) */
+export const PIXEL_DOTS = { small: 80, normal: 44, large: 30 };
+/** 서 있는 네코의 키(S 단위) */
+export const PIXEL_REF = 128;
+/** 도트 한 칸의 캔버스 px(정수 — 고르게 찍힌다). S = 네코 배율, dpr = 캔버스 배율. 네코·선물·가구가 같은 값을 쓴다 */
+export const pixelCell = (S, dpr, size) => Math.max(2, Math.round((PIXEL_REF * S * dpr) / (PIXEL_DOTS[size] || PIXEL_DOTS.normal)));
+
+const BK = 8; // 한 칸에서 따로 세는 색 묶음 수
+const K_FILL = 1, K_LINE = 2, K_SHADOW = 3;
+const INK = [20, 18, 22], LIGHT = [247, 243, 236];
+
+export const PIXEL_DEFAULTS = {
+  cell: 8,          // 도트 한 칸의 원본 px(소수 가능)
+  ox: 0, oy: 0,     // 격자 시작 자리(원본 px) — 캐릭터에 격자를 붙일 때
+  samples: 5,       // 칸마다 가로·세로로 찍는 수
+  pick: "mode",     // 칸 색: mode(가장 많은 색) · avg(평균) · center(가운데 한 점)
+  blend: 40,        // mode 일 때 가장 많은 색과 이만큼 가까운 색은 같이 평균(번지는 무늬가 얼룩지지 않게)
+  keep: 0.5,        // 이만큼 덮인 칸부터 몸으로 본다
+  fill: 0.8,        // outline 이 mid 일 때 이만큼 덮인 칸부터 속(털색)으로 칠한다
+  outline: "none",  // none · out(바깥) · mid(가운데) · in(안쪽)
+  diag: false,      // 윤곽선을 대각선 칸까지(8방) 두른다
+  lineColor: "shade", // ink(진한 한 색) · shade(옆 털색을 어둡게) · light(밝은 한 색)
+  shadeAmt: 0.42,   // shade 일 때 어둡게 하는 정도
+  detail: 0.5,      // 가장 많은 색보다 뚜렷이 어두운 색(줄무늬처럼 가는 것)이 이기는 최소 몫. 0.5 면 끔
+  soft: 0,          // 0 또렷 … 1 평균(부드러움): 칸 안 색 섞기
+  softEdge: 0,      // 가장자리 반투명(윤곽선이 없을 때만)
+  shadow: false,    // 바닥 그림자를 도트로 남긴다
+  floorY: null,     // 바닥 높이(원본 px) — 그림자는 이 둘레에서만
+  palette: null,    // { tol, colors: [[r,g,b]…] } 가까운 색을 한 색으로 묶는다(색 띠가 또렷해진다). colors 는 프레임 사이에 이어 쓴다
+  eyes: null,       // [{ x, y, r, rx, iris: [r,g,b], glint: {x,y}|null }] 눈 가운데·반지름(원본 px)
+  eyeSnap: true,    // 눈을 격자에 맞춰 찍는다(두 눈이 같은 모양, 움직여도 모양이 안 흔들림)
+  eyeRing: true,    // 눈 테두리(눈 색) 한 칸을 끊기지 않게
+  glint: true,      // 눈 반짝임 한 칸
+};
+
+/** src: { data, width, height }(ImageData 꼴). 돌려주는 data 는 cols×rows 칸의 RGBA, box 는 몸(속·윤곽선)이 있는 칸의 둘레 */
+export function pixelate(src, opts) {
+  const o = Object.assign({}, PIXEL_DEFAULTS, opts);
+  const W = src.width, H = src.height, D = src.data;
+  const cell = Math.max(1, o.cell), n = Math.max(1, o.samples | 0), nn = n * n;
+  const ox = ((o.ox % cell) + cell) % cell, oy = ((o.oy % cell) + cell) % cell;
+  // 첫 칸은 격자 시작 자리 왼쪽·위의 자투리. 칸 i 는 [ox + (i-1)·cell, ox + i·cell)
+  const cols = Math.ceil((W - ox) / cell) + 1, rows = Math.ceil((H - oy) / cell) + 1;
+  const N = cols * rows;
+  const cov = new Float32Array(N), maxA = new Uint8Array(N);
+  const col = new Uint8ClampedArray(N * 3), avg = new Uint8ClampedArray(N * 3);
+  const keys = new Int32Array(BK), cnt = new Int32Array(BK), sr = new Float64Array(BK), sg = new Float64Array(BK), sb = new Float64Array(BK);
+  const sx = new Int32Array(n), sy = new Int32Array(n), sy0 = new Int32Array(n);
+  const eyeScore = new Float32Array(N), eyeInk = new Uint8Array(N);
+
+  // 눈: 지름이 짝수 칸이면 격자 선에, 홀수 칸이면 칸 가운데에 눈 가운데를 맞춘다. 그 둘레 칸은 그만큼 밀어서 찍는다
+  const eyes = (o.eyes || []).map((e) => {
+    const even = Math.round((2 * e.r) / cell) % 2 === 0;
+    const snap = (v, off) => (even ? off + Math.round((v - off) / cell) * cell : off + (Math.floor((v - off) / cell) + 0.5) * cell);
+    const tx = o.eyeSnap ? snap(e.x, ox) : e.x, ty = o.eyeSnap ? snap(e.y, oy) : e.y;
+    return { tx, ty, dx: e.x - tx, dy: e.y - ty, r: e.r, rx: Math.max(cell * 0.5, e.rx || e.r), reach: e.r + cell * 0.9, iris: e.iris || null, glint: e.glint || null, dots: (2 * e.r) / cell, closed: e.closed || 0, cells: [] };
+  });
+
+  for (let j = 0; j < rows; j++) {
+    const y0 = oy + (j - 1) * cell;
+    for (let b = 0; b < n; b++) sy0[b] = Math.floor(y0 + ((b + 0.5) / n) * cell);
+    for (let i = 0; i < cols; i++) {
+      let x0 = ox + (i - 1) * cell, eye = null; const c = j * cols + i, cx = x0 + cell / 2, cy = y0 + cell / 2;
+      for (const e of eyes) { const ux = cx - e.tx, uy = cy - e.ty; if (ux * ux + uy * uy <= e.reach * e.reach) { eye = e; break; } }
+      if (eye) { x0 += eye.dx; for (let b = 0; b < n; b++) sy[b] = Math.floor(y0 + eye.dy + ((b + 0.5) / n) * cell); }
+      else for (let b = 0; b < n; b++) sy[b] = sy0[b];
+      for (let a = 0; a < n; a++) sx[a] = Math.floor(x0 + ((a + 0.5) / n) * cell);
+      const iris = eye && eye.iris;
+      // 빈 칸은 바로 넘긴다(상자의 절반 넘게 비어 있다): 가운데와 네 귀퉁이 쪽이 모두 투명하면 덮인 정도 0 으로 둔다.
+      // 그런 칸이 조금 덮여 있어도 속 칸이 못 되고(절반 미만), 윤곽선은 옆 칸을 보고 정하니 결과가 같다
+      if (!eye) {
+        const xa = sx[0], xb = sx[n - 1], xm = sx[n >> 1], ya = sy[0], yb = sy[n - 1], ym = sy[n >> 1];
+        const al = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? 0 : D[(y * W + x) * 4 + 3]);
+        if (!al(xm, ym) && !al(xa, ya) && !al(xb, ya) && !al(xa, yb) && !al(xb, yb)) continue;
+      }
+      let used = 0, sumA = 0, mA = 0, ar = 0, ag = 0, ab = 0, aw = 0, opaque = 0, nIris = 0, nInk = 0;
+      const ii2 = iris ? iris[0] * iris[0] + iris[1] * iris[1] + iris[2] * iris[2] : 1;
+      for (let b = 0; b < n; b++) {
+        const y = sy[b]; if (y < 0 || y >= H) continue;
+        for (let a = 0; a < n; a++) {
+          const x = sx[a]; if (x < 0 || x >= W) continue;
+          const p = (y * W + x) * 4, A = D[p + 3];
+          if (!A) continue;
+          sumA += A; if (A > mA) mA = A;
+          const r = D[p], g = D[p + 1], bl = D[p + 2];
+          ar += r * A; ag += g * A; ab += bl * A; aw += A;
+          if (A < 128) continue;
+          opaque++;
+          if (iris) {
+            const t = (r * iris[0] + g * iris[1] + bl * iris[2]) / ii2, dr = r - t * iris[0], dg = g - t * iris[1], db = bl - t * iris[2];
+            if (t >= 0.45 && t <= 1.1 && dr * dr + dg * dg + db * db < 1600) nIris++;
+            else if (r + g + bl < 110) nInk++;
+          }
+          const k = ((r >> 3) << 10) | ((g >> 3) << 5) | (bl >> 3);
+          let q = 0; for (; q < used; q++) if (keys[q] === k) break;
+          if (q === used) { if (used === BK) continue; keys[q] = k; cnt[q] = 0; sr[q] = sg[q] = sb[q] = 0; used++; }
+          cnt[q]++; sr[q] += r; sg[q] += g; sb[q] += bl;
+        }
+      }
+      cov[c] = sumA / (255 * nn); maxA[c] = mA;
+      if (aw > 0) { avg[c * 3] = ar / aw; avg[c * 3 + 1] = ag / aw; avg[c * 3 + 2] = ab / aw; }
+      const c3 = c * 3;
+      if (!used) { col[c3] = avg[c3]; col[c3 + 1] = avg[c3 + 1]; col[c3 + 2] = avg[c3 + 2]; continue; }
+      // 눈 테두리: 눈 가장자리 한 칸 띠에 눈 색이 조금이라도 걸치면 눈 색으로
+      if (iris) { eyeScore[c] = nIris / opaque; eyeInk[c] = Math.min(255, Math.round((nInk / opaque) * 255)); eye.cells.push(c); }
+      if (iris && o.eyeRing && eye.closed < 0.6 && nIris / opaque >= 0.05) {
+        const ux = (cx - eye.tx) / eye.rx, uy = (cy - eye.ty) / eye.r, q = Math.sqrt(ux * ux + uy * uy), band = cell / Math.min(eye.rx, eye.r);
+        if (q >= 1 - 0.8 * band && q <= 1.02) { col[c3] = iris[0]; col[c3 + 1] = iris[1]; col[c3 + 2] = iris[2]; continue; }
+      }
+      if (o.pick === "avg") { col[c3] = avg[c3]; col[c3 + 1] = avg[c3 + 1]; col[c3 + 2] = avg[c3 + 2]; continue; }
+      if (o.pick === "center") {
+        const y = sy[n >> 1], x = sx[n >> 1];
+        if (x >= 0 && x < W && y >= 0 && y < H && D[(y * W + x) * 4 + 3] >= 128) { const p = (y * W + x) * 4; col[c3] = D[p]; col[c3 + 1] = D[p + 1]; col[c3 + 2] = D[p + 2]; continue; }
+      }
+      let best = 0; for (let q = 1; q < used; q++) if (cnt[q] > cnt[best]) best = q;
+      // 가는 무늬 살리기: 가장 많은 색보다 뚜렷이 어두운 색이 몫을 det 넘게 차지하면 그 색을 고른다(줄무늬·입처럼 가는 어두운 것).
+      // '적은 쪽'을 고르면 두 색의 경계 칸마다 뒤집혀 톱니가 생긴다 — 늘 어두운 쪽으로만 기운다. 눈 안은 눈 규칙이 맡는다
+      if (!eye && o.detail < 0.5 && used > 1) {
+        const bl0 = (sr[best] * 0.3 + sg[best] * 0.59 + sb[best] * 0.11) / cnt[best];
+        let pickQ = -1, pickL = bl0 - 36;
+        for (let q = 0; q < used; q++) {
+          if (q === best || cnt[q] / opaque < o.detail) continue;
+          const l = (sr[q] * 0.3 + sg[q] * 0.59 + sb[q] * 0.11) / cnt[q];
+          if (l < pickL) { pickL = l; pickQ = q; }
+        }
+        if (pickQ >= 0) best = pickQ;
+      }
+      // 가까운 색은 같이 평균(번지는 색이 칸마다 튀지 않게). 뚜렷이 다른 색은 섞지 않는다
+      let wr = sr[best], wg = sg[best], wb = sb[best], wn = cnt[best];
+      if (o.blend > 0) {
+        const br = sr[best] / cnt[best], bg = sg[best] / cnt[best], bb = sb[best] / cnt[best], lim = o.blend * o.blend;
+        for (let q = 0; q < used; q++) {
+          if (q === best) continue;
+          const dr = sr[q] / cnt[q] - br, dg = sg[q] / cnt[q] - bg, db = sb[q] / cnt[q] - bb;
+          if (dr * dr + dg * dg + db * db <= lim) { wr += sr[q]; wg += sg[q]; wb += sb[q]; wn += cnt[q]; }
+        }
+      }
+      col[c3] = wr / wn; col[c3 + 1] = wg / wn; col[c3 + 2] = wb / wn;
+    }
+  }
+
+  // 감은 눈·웃는 눈(가는 곡선): 세로로 이어진 후보 가운데 가장 많이 걸친 칸 하나씩만 골라 한 칸 굵기의 선으로 남긴다.
+  // 밝은 털이면 눈꺼풀의 검은 띠를, 어두운 털이면 눈 색 가장자리를 선 색으로 쓴다
+  if (o.eyeRing) for (const e of eyes) {
+    if (e.closed < 0.6 || !e.iris || !e.cells.length) continue;
+    let inky = 0; for (const c of e.cells) if (eyeInk[c] > 230) inky++;
+    const dark = inky / e.cells.length > 0.4; // 털이 어둡다: 검은 띠는 안 보이니 눈 색 가장자리만 센다
+    const set = new Set(e.cells), raw = (c) => (set.has(c) ? eyeScore[c] + (dark ? 0 : eyeInk[c] / 255) : 0);
+    const k = dark ? e.iris : INK, bestOf = new Map(); // 열 → [점수, 칸]
+    for (const c of e.cells) {
+      const s0 = raw(c); if (s0 < 0.04) continue;
+      const sm = s0 + 0.5 * (raw(c - cols) + raw(c + cols)), i = c % cols, cur = bestOf.get(i);
+      if (sm >= 0.1 && (!cur || sm > cur[0])) bestOf.set(i, [sm, c]);
+    }
+    for (const [, c] of bestOf.values()) { col[c * 3] = k[0]; col[c * 3 + 1] = k[1]; col[c * 3 + 2] = k[2]; }
+  }
+
+  // 칸 종류
+  const kind = new Uint8Array(N);
+  const keep = o.keep, mid = o.outline === "mid", fillT = mid ? Math.max(o.fill, keep) : keep;
+  for (let c = 0; c < N; c++) if (cov[c] >= fillT) kind[c] = K_FILL;
+  if (o.outline !== "none") {
+    const isFill = (i, j) => i >= 0 && j >= 0 && i < cols && j < rows && kind[j * cols + i] === K_FILL;
+    const line = new Uint8Array(N), inner = o.outline === "in";
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      const c = j * cols + i, f = kind[c] === K_FILL;
+      if (inner) { // 몸 가장자리 칸을 선으로(모양이 한 칸도 안 커진다)
+        if (!f) continue;
+        const edge = !isFill(i - 1, j) || !isFill(i + 1, j) || !isFill(i, j - 1) || !isFill(i, j + 1) ||
+          (o.diag && (!isFill(i - 1, j - 1) || !isFill(i + 1, j - 1) || !isFill(i - 1, j + 1) || !isFill(i + 1, j + 1)));
+        if (edge) line[c] = 1;
+      } else {
+        if (f) continue;
+        const adj = isFill(i - 1, j) || isFill(i + 1, j) || isFill(i, j - 1) || isFill(i, j + 1) ||
+          (o.diag && (isFill(i - 1, j - 1) || isFill(i + 1, j - 1) || isFill(i - 1, j + 1) || isFill(i + 1, j + 1)));
+        // 속 칸에 붙은 칸은 윤곽선. 속이 못 된 가는 부위(꼬리 끝)도 몸이면 선으로 남긴다
+        if (adj || (mid && cov[c] >= keep)) line[c] = 1;
+      }
+    }
+    for (let c = 0; c < N; c++) if (line[c]) kind[c] = K_LINE;
+  }
+  if (o.shadow) for (let j = 0; j < rows; j++) {
+    if (o.floorY != null && oy + j * cell < o.floorY - cell * 1.5) continue;
+    for (let i = 0; i < cols; i++) { const c = j * cols + i; if (!kind[c] && cov[c] >= 0.06 && maxA[c] < 110) kind[c] = K_SHADOW; }
+  }
+
+  // 색 묶기: 가까운 색을 먼저 본 색 하나로
+  const pal = o.palette && o.palette.tol > 0 ? o.palette : null;
+  const quant = (r, g, b, out, p) => {
+    if (!pal) { out[p] = r; out[p + 1] = g; out[p + 2] = b; return; }
+    const cs = pal.colors; let bi = -1, bd = Infinity;
+    for (let q = 0; q < cs.length; q++) { const dr = cs[q][0] - r, dg = cs[q][1] - g, db = cs[q][2] - b, d = dr * dr * 0.3 + dg * dg * 0.59 + db * db * 0.11; if (d < bd) { bd = d; bi = q; } }
+    if (bi < 0 || (bd > pal.tol * pal.tol * 0.33 && cs.length < 96)) { cs.push([r, g, b]); bi = cs.length - 1; }
+    out[p] = cs[bi][0]; out[p + 1] = cs[bi][1]; out[p + 2] = cs[bi][2];
+  };
+
+  // 색 내기
+  const out = new Uint8ClampedArray(N * 4);
+  let bx0 = cols, by0 = rows, bx1 = -1, by1 = -1;
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    const c = j * cols + i, k = kind[c], p = c * 4, c3 = c * 3;
+    if (k === K_FILL) {
+      const s = o.soft;
+      quant(col[c3] + (avg[c3] - col[c3]) * s, col[c3 + 1] + (avg[c3 + 1] - col[c3 + 1]) * s, col[c3 + 2] + (avg[c3 + 2] - col[c3 + 2]) * s, out, p);
+      out[p + 3] = 255;
+    } else if (k === K_LINE) {
+      let r = INK[0], g = INK[1], b = INK[2];
+      if (o.lineColor === "light") { r = LIGHT[0]; g = LIGHT[1]; b = LIGHT[2]; }
+      else if (o.lineColor === "shade") {
+        let n2 = 0, rr = 0, gg = 0, bb = 0;
+        if (o.outline === "in") { rr = col[c3]; gg = col[c3 + 1]; bb = col[c3 + 2]; n2 = 1; }
+        else for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+          const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= cols || jj >= rows) continue;
+          const cc = jj * cols + ii; if (kind[cc] !== K_FILL) continue;
+          rr += col[cc * 3]; gg += col[cc * 3 + 1]; bb += col[cc * 3 + 2]; n2++;
+        }
+        if (!n2 && cov[c] >= keep) { rr = col[c3]; gg = col[c3 + 1]; bb = col[c3 + 2]; n2 = 1; }
+        if (n2) { const m = 1 - o.shadeAmt; r = (rr / n2) * m * 0.98; g = (gg / n2) * m * 0.94; b = (bb / n2) * m * 1.04; }
+      }
+      quant(r, g, b, out, p); out[p + 3] = 255;
+    } else if (k === K_SHADOW) {
+      out[p] = 20; out[p + 1] = 14; out[p + 2] = 24; out[p + 3] = 46;
+    } else if (o.softEdge > 0 && o.outline === "none" && cov[c] > 0.03 && maxA[c] >= 128) {
+      out[p] = col[c3]; out[p + 1] = col[c3 + 1]; out[p + 2] = col[c3 + 2]; out[p + 3] = 255 * cov[c] * o.softEdge;
+    }
+    if (k === K_FILL || k === K_LINE) { if (i < bx0) bx0 = i; if (i > bx1) bx1 = i; if (j < by0) by0 = j; if (j > by1) by1 = j; }
+  }
+  if (o.softEdge > 0 && o.outline === "none") for (let c = 0; c < N; c++) if (kind[c] === K_FILL && cov[c] < 0.98) out[c * 4 + 3] = 255 * (1 - (1 - cov[c]) * o.softEdge);
+  // 눈 반짝임: 눈이 네 칸보다 크면 한 칸
+  if (o.glint) for (const e of eyes) {
+    if (!e.glint || e.dots < 4) continue;
+    const i = Math.floor((e.glint.x - e.dx - ox) / cell) + 1, j = Math.floor((e.glint.y - e.dy - oy) / cell) + 1;
+    if (i < 0 || j < 0 || i >= cols || j >= rows || kind[j * cols + i] !== K_FILL) continue;
+    const p = (j * cols + i) * 4; out[p] = 255; out[p + 1] = 255; out[p + 2] = 255;
+  }
+  return { cols, rows, data: out, ox, oy, cell, box: bx1 < 0 ? null : { x: bx0, y: by0, w: bx1 - bx0 + 1, h: by1 - by0 + 1 } };
+}

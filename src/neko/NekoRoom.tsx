@@ -10,6 +10,7 @@ import { holdTops, useNekoFurniture } from "./furniture";
 import { WeatherWindow } from "./WeatherWindow";
 import { FloorBand, SkyTint, WallPattern } from "./Wallpaper";
 import { setHolding } from "./holding";
+import { pixelOf, useNekoStore } from "./nekoStore";
 import { useDrawerShown, useShown } from "../lib/useShown";
 import "./NekoRoom.css";
 
@@ -90,6 +91,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
   const view = useMemo(() => { const { floorY, S } = stageMetrics(w, h); return { W: w, H: h, floorY, scale: S, tops: holdTops(furn, "sidebar", w, floorY, S) }; }, [w, h, furn]);
   // 끄는 중인 물건(물건 가운데 x, 바닥 y). 그리기가 무대 안으로 묶고 들어 올린 모양으로 맨 위에 그린다
   const [drag, setDrag] = useState<DecorDrag | null>(null);
+  const pixel = useNekoStore((s) => pixelOf(s.appearance)); // 픽셀 모드: 선물도 네코와 같은 도트로
   const press = useRef<{ id: string; pid: number; dx: number; dy: number; x0: number; y0: number; hold: number; spot: NekoDecorSpot | null; vx: number; vy: number; mt: number; x: number; bottom: number; started: boolean; hang: HangState | null; tick: number } | null>(null);
   const fallRaf = useRef(0);
   const runAt = useRef(new Map<string, number>()); // 혼자 달리는 물건: 다음에 달릴 때(performance.now)
@@ -110,7 +112,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
   useEffect(() => {
     const cv = ref.current, wall = wallRef.current;
     if (!cv || !wall || !w || !h) return;
-    const o = { ...view, dpr: Math.min(window.devicePixelRatio || 1, 2), dark: isDark, drag };
+    const o = { ...view, dpr: Math.min(window.devicePixelRatio || 1, 2), dark: isDark, drag, pixel };
     const paint = (t: number | null) => { drawDecor(wall, items, { ...o, only: "wall", t }); drawDecor(cv, items, { ...o, only: "rest", t }); };
     paint(motionNow());
     // 움직이는 물건이 있으면 계속 그린다(없으면 바뀔 때만 — 프레임 비용 없음). 혼자 달리는 물건(shape.run)은 쉬다가 가끔 달리게 한다
@@ -127,7 +129,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
         else if (b) { runAt.current.set(d.id, now + runRest() * 1000); const x = b.x + b.w / 2; dropToFloor({ id: d.id, x, bottom: view.floorY, vx: runKick(x, { W: view.W, S: view.scale }), vy: 0 }, true, true); return; }
       }
     });
-  }, [items, view, isDark, drag, loaded, shown, seen, ref, w, h]);
+  }, [items, view, isDark, drag, loaded, shown, seen, ref, w, h, pixel]);
 
   const pos = (e: React.MouseEvent) => { const r = e.currentTarget.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] as const; };
   const boxOf = (id: string | null) => (id === null ? undefined : decorBoxes(items, view).find((b) => b.id === id));

@@ -74,7 +74,7 @@ describe("닫힌 서랍 속 방", () => {
   it("움직이는 선물: 장이 안 보이면 계속 그리기를 안 건다(보이기가 바뀌면 다시 정한다)", () => {
     const room = readFileSync("src/neko/NekoRoom.tsx", "utf8") as string;
     expect(room).toContain("if (!seen || (!moving && !items.some(isRunner))) return;");
-    expect(room).toContain("}, [items, view, isDark, drag, loaded, shown, seen, ref, w, h]);");
+    expect(room).toContain("}, [items, view, isDark, drag, loaded, shown, seen, ref, w, h, pixel]);");
   });
 });
 

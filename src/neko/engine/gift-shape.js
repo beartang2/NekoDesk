@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { pixelate } from "./pixelate.js";
 /**
  * 선물 모양: 모델이 적은 도형 목록(데이터)을 검사하고, 네코와 같은 그림체로 그린다. 설계: docs/neko-gifts.md §2.
  *
@@ -304,6 +305,72 @@ export function edgeBlur(ctx, size, k = 1) {
   return k * Math.min(5, Math.max(1, 0.03 * size)) * (m ? Math.hypot(m.a, m.b) : 1);
 }
 
+/** 도형들을 칠한다: 면은 위가 밝고 아래가 살짝 어두운 입체로, 선·점은 고른 색 그대로 */
+function paintParts(ctx, shape, min, t) {
+  for (const p of shape.parts) {
+    const rgb = rgbFor(p.c);
+    if (p.t === "line" || p.t === "dot") { paintPart(ctx, p, css(rgb), min, t); continue; }
+    const [, y0, , y1] = rawBox(p), g = ctx.createLinearGradient(0, y0, 0, y1);
+    g.addColorStop(0, css(mixRgb(rgb, WHITE, 0.3)));
+    g.addColorStop(0.45, css(rgb));
+    g.addColorStop(1, css(mixRgb(rgb, INK, 0.16)));
+    paintPart(ctx, p, g, 0, t);
+  }
+}
+
+/* ---------- 픽셀 모드(docs/neko-pixel-mode.md §4) ----------
+   문맥에 표시해 두면(setShapePixel) 그 문맥에 그리는 모양(선물·액자·가구·꿈 속 물건)이 네코와 같은 크기의 도트로 나온다.
+   도형만 도트로 바꾸고 그림(img — 액자 안 그림)은 그 위에 원래대로 그린다(사용자 2026-12-19: 액자는 테두리만 도트).
+   도트 그림은 모양·크기마다 한 번 만들어 두고 다시 쓴다. 움직이는 도형(mv)이 있으면 1초에 12장으로 끊어 새로 만든다. */
+const PIXEL_CTX = new WeakMap();
+/** 이 캔버스 문맥에 그리는 모양을 도트로. cell = 도트 한 칸의 캔버스 px(0·null 이면 원래대로) */
+export function setShapePixel(ctx, cell) { if (ctx) { if (cell > 0) PIXEL_CTX.set(ctx, cell); else PIXEL_CTX.delete(ctx); } }
+const SPRITE_Q = 5, SPRITE_PAD = 3, SPRITE_MAX = 240; // 도트 한 칸을 찍어 보는 px · 둘레 여유(단위) · 간직하는 그림 수
+const sprites = new Map(); // 열쇠(모양·크기) → { cv, cols, rows, x0, y0, du }
+const moving = new WeakMap(); // 움직이는 모양(parts 배열) → 마지막에 만든 것 하나
+let spriteCv = null, spriteG = null;
+function spriteOf(shape, dpu, t) {
+  const live = t != null && shape.parts.some((p) => p.mv), tq = live ? Math.round(t * 12) / 12 : null;
+  let key = null;
+  if (live) { const k = moving.get(shape.parts); if (k && k.tq === tq && k.dpu === dpu) return k.sp; }
+  else { key = dpu + "|" + JSON.stringify(shape.parts); const hit = sprites.get(key); if (hit) return hit; }
+  const b = shapeBounds(shape), du = 1 / dpu, sc = dpu * SPRITE_Q;
+  // 바닥(y = 0)과 가운데(x = 0)가 도트 경계에 오게 상자를 잡는다
+  const x0 = -Math.ceil((SPRITE_PAD - b.x0) * dpu) * du, y0 = -Math.ceil((SPRITE_PAD - b.top) * dpu) * du;
+  const w = Math.ceil((b.x1 + SPRITE_PAD - x0) * dpu) * SPRITE_Q, h = Math.ceil((SPRITE_PAD - y0) * dpu) * SPRITE_Q;
+  if (!(w > 0 && h > 0) || w * h > 4e6) return null;
+  if (!spriteCv) { spriteCv = document.createElement("canvas"); spriteG = spriteCv.getContext("2d", { willReadFrequently: true }); }
+  if (!spriteG) return null;
+  if (spriteCv.width < w || spriteCv.height < h) { spriteCv.width = Math.max(spriteCv.width, w); spriteCv.height = Math.max(spriteCv.height, h); }
+  spriteG.setTransform(1, 0, 0, 1, 0, 0); spriteG.clearRect(0, 0, w, h);
+  spriteG.setTransform(sc, 0, 0, sc, -x0 * sc, -y0 * sc);
+  paintParts(spriteG, shape, 1 / sc, tq);
+  const r = pixelate(spriteG.getImageData(0, 0, w, h), { cell: SPRITE_Q, ox: 0, oy: 0, samples: SPRITE_Q, outline: "out", lineColor: "shade", detail: 0.38, palette: { tol: 14, colors: [] }, eyes: null });
+  const cv = document.createElement("canvas"); cv.width = r.cols; cv.height = r.rows;
+  cv.getContext("2d").putImageData(new ImageData(r.data, r.cols, r.rows), 0, 0);
+  const sp = { cv, cols: r.cols - 1, rows: r.rows - 1, x0, y0, du }; // 첫 칸·첫 줄은 자투리(비어 있다)
+  if (live) moving.set(shape.parts, { tq, dpu, sp });
+  else { if (sprites.size >= SPRITE_MAX) sprites.delete(sprites.keys().next().value); sprites.set(key, sp); }
+  return sp;
+}
+/** 도트 그림을 지금 변환 자리에 찍는다. 돌리지 않은 그림은 기기 px 에 맞춰 칸마다 고르게, 돌린 것(구르는 중)은 변환 그대로 */
+function paintPixel(ctx, shape, m, cell, t) {
+  const unitDev = Math.hypot(m.a, m.b);
+  if (!(unitDev > 0)) return false;
+  const dpu = Math.max(1 / 16, Math.round((unitDev / cell) * 16) / 16);
+  const sp = spriteOf(shape, dpu, t);
+  if (!sp) return false;
+  const smooth = ctx.imageSmoothingEnabled;
+  ctx.imageSmoothingEnabled = false;
+  if (Math.abs(m.b) < 1e-4 && Math.abs(m.c) < 1e-4 && m.a > 0 && m.d > 0 && Math.abs(m.d - m.a) < 1e-3 * m.a) {
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(sp.cv, 1, 1, sp.cols, sp.rows, Math.round(m.e + m.a * sp.x0), Math.round(m.f + m.d * sp.y0), sp.cols * cell, sp.rows * cell);
+    ctx.restore();
+  } else ctx.drawImage(sp.cv, 1, 1, sp.cols, sp.rows, sp.x0, sp.y0, sp.cols * sp.du, sp.rows * sp.du);
+  ctx.imageSmoothingEnabled = smooth;
+  return true;
+}
+
 /**
  * (x, bottom) 에 모양을 그린다. unit = 한 칸의 px, edge = 가장자리 그림자 흐림(캔버스 px — edgeBlur 로 정한다, 0 이면 없음).
  * 면은 위가 밝고 아래가 살짝 어두운 입체로 — 고양이 털처럼 선 없이 덩어리로 읽히게. 선·점은 고른 색 그대로.
@@ -313,6 +380,7 @@ export function drawShape(ctx, shape, x, bottom, unit, edge = 0, t = null) {
   ctx.save();
   ctx.translate(x, bottom); ctx.scale(unit, unit);
   const m = ctx.getTransform ? ctx.getTransform() : null, min = m ? 1 / (Math.hypot(m.a, m.b) || 1) : 0;
+  const cell = m ? PIXEL_CTX.get(ctx) : 0; // 픽셀 모드: 이 문맥의 도트 한 칸(캔버스 px)
   // 스스로 빛나는 물건(glow): 둘레에 은은한 빛무리. 빛을 내는 도형이 움직이면 같이 옮겨 간다(glowAt — t 가 없으면 멈춘 자리)
   if (shape.glow) {
     const { x: cx, y: cy, r } = glowAt(shape, t), rgb = mixRgb(rgbFor(shape.glow), WHITE, 0.25);
@@ -323,19 +391,15 @@ export function drawShape(ctx, shape, x, bottom, unit, edge = 0, t = null) {
   // 고양이처럼 아주 옅은 그림자로 가장자리만 띄운다(선 없이도 흰 물건이 밝은 바닥에 묻히지 않게).
   // 실루엣을 먼저 한 번 칠해 그림자를 바깥에만 두고, 도형은 그 위에 그림자 없이 칠한다.
   // 비치는 도형은 실루엣을 안 깐다 — 깔면 회색 밑칠과 그림자가 비쳐 탁해진다(가장자리 그림자는 안 비치는 도형에만)
-  if (edge > 0) {
-    ctx.save(); ctx.shadowColor = "rgba(40, 28, 48, 0.32)"; ctx.shadowBlur = edge;
-    for (const p of shape.parts) if (!(p.a < 1)) paintPart(ctx, p, GIFT_PALETTE.gray, min, t);
-    ctx.restore();
-  }
-  for (const p of shape.parts) {
-    const rgb = rgbFor(p.c);
-    if (p.t === "line" || p.t === "dot") { paintPart(ctx, p, css(rgb), min, t); continue; }
-    const [, y0, , y1] = rawBox(p), g = ctx.createLinearGradient(0, y0, 0, y1);
-    g.addColorStop(0, css(mixRgb(rgb, WHITE, 0.3)));
-    g.addColorStop(0.45, css(rgb));
-    g.addColorStop(1, css(mixRgb(rgb, INK, 0.16)));
-    paintPart(ctx, p, g, 0, t);
+  // 픽셀 모드에선 도형을 도트 그림으로 바꿔 찍는다(가장자리 그림자 대신 윤곽선). 빛무리(위)와 그림(아래 — 액자 안 그림)은 그대로
+  if (cell > 0 && paintPixel(ctx, shape, m, cell, t)) { /* 찍었다 */ }
+  else {
+    if (edge > 0) {
+      ctx.save(); ctx.shadowColor = "rgba(40, 28, 48, 0.32)"; ctx.shadowBlur = edge;
+      for (const p of shape.parts) if (!(p.a < 1)) paintPart(ctx, p, GIFT_PALETTE.gray, min, t);
+      ctx.restore();
+    }
+    paintParts(ctx, shape, min, t);
   }
   const p = shape.img, im = p && imageOf(p.src), iw = im && (im.naturalWidth || im.width), ih = im && (im.naturalHeight || im.height);
   if (iw && ih) { // 칸 안에 비율 그대로, 가운데
