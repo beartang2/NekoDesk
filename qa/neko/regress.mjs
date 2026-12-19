@@ -2653,14 +2653,20 @@ try {
       await new Promise((res) => setTimeout(res, 300)); n.step(240); n.draw();
       const all = g.getImageData(0, 0, Math.round(cv.width * 0.3), cv.height).data, seen = new Set();
       for (let i = 0; i < all.length; i += 4) if (all[i + 3] > 250) seen.add((all[i] << 16) | (all[i + 1] << 8) | all[i + 2]);
-      n.setDecor([]); n.setAppearance({ pixel: false });
-      return { off, on, cells, boxes, bad, colors: seen.size };
+      n.setDecor([]);
+      // 활동 소품(책): 무대 전체에서 어중간한 px 를 센다 — 켜면 소품도 도트라 거의 없다
+      const whole = () => { const d = g.getImageData(0, 0, cv.width, Math.round((n.floorY - 4) * 2)).data; let mid = 0, solid = 0; for (let i = 3; i < d.length; i += 4) { if (d[i] > 250) solid++; else if (d[i] > 70) mid++; } return mid / Math.max(1, solid); };
+      n.act("reading"); n.step(700); n.draw(); const propOn = whole();
+      n.setAppearance({ pixel: false }); n.step(60); n.draw(); const propOff = whole();
+      n.act(null);
+      return { off, on, cells, boxes, bad, colors: seen.size, propOn, propOff };
     }, ACTS);
     check("픽셀 모드: 반투명 가장자리가 없다", `어중간한 px 켬 ${(r.on.mid * 100).toFixed(1)}% · 끔 ${(r.off.mid * 100).toFixed(1)}%`, r.on.mid < 0.002 && r.off.mid > 0.01);
     check("픽셀 모드: 도트 한 칸은 정수 px, 작게 ≤ 기본 ≤ 크게", `${r.cells.small}·${r.cells.normal}·${r.cells.large}px, 키 ${r.boxes.small}·${r.boxes.normal}·${r.boxes.large}칸`,
       [r.cells.small, r.cells.normal, r.cells.large].every(Number.isInteger) && r.cells.small <= r.cells.normal && r.cells.normal < r.cells.large && r.boxes.small > r.boxes.normal && r.boxes.normal > r.boxes.large);
     check(`픽셀 모드: 활동 ${ACTS.length}개가 도트로 그려진다`, r.bad.length ? r.bad.join(",") : "모두 정상", r.bad.length === 0);
     check("픽셀 모드: 액자 안 그림은 그대로(색이 많다)", `${r.colors}가지`, r.colors > 300);
+    check("픽셀 모드: 활동 소품(책)도 도트", `어중간한 px 켬 ${(r.propOn * 100).toFixed(1)}% · 끔 ${(r.propOff * 100).toFixed(1)}%`, r.propOn < 0.003 && r.propOff > 0.01);
     await p.close();
   }
 

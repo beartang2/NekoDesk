@@ -2540,7 +2540,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const ids = Array.isArray(pf) ? pf : [NEAR_FRONT], beans = c.actP.pawBeans !== false, paint = () => { for (const i of ids) drawLegOnTop(i, beans); };
       // 픽셀 모드: 내민 발도 도트로(고양이와 같은 격자). 따로 찍으니 발 둘레에 윤곽선이 생겨 얼굴 앞에 있는 게 보인다
       const points = (add) => { for (const i of ids) { const L = c.legs[i]; add(L.knee[0], L.knee[1], 14 * S); add(L.footW[0], L.footW[1], 14 * S); } };
-      if (!pixNow || !pixelLayer(pixLayers.paw, pixNow, points, paint, false)) paint();
+      // 앞 소품 겹(front)을 그리는 중이면(PIXDRAW) 그 겹에 같이 그린다
+      if (PIXDRAW || !pixNow || !pixelLayer(pixLayers.paw, pixNow, points, paint, false)) paint();
     }
     drawProps("front");
     drawFurnitureFront(); // 상자·캣휠의 앞 겹: 들어간 고양이를 가린다
@@ -5405,7 +5406,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
 
     drawFurnitureBack();
     drawDecor();
-    drawActBack();
+    // 픽셀 모드: 활동 소품도 도트로 — 격자는 세계에 붙인다(고양이가 걸어도 소품은 제자리). 그릴 게 없으면 겹을 만들지 않는다
+    const PW = PG && { ...PG, prop: true, cell: pixelCell(S, DPR, PG.size), ax: Math.round(-RX * DPR) };
+    if (!PW || !hasActBack() || !pixelLayer(pixLayers.back, PW, stagePoints, drawActBack, false)) drawActBack();
     if (wf) { const wc = FA.wheelCircle(S, wf.slotW); ctx.save(); ctx.beginPath(); ctx.arc(wf.x, BASE_Y + wc.dy, wc.r * (1 + 2.5 * (1 - wf.inV)), 0, TAU); ctx.clip(); }
     // 상자 안(상자 놀이): 테두리 아래는 상자 앞벽 폭(바닥까지), 그 위는 머리 둘레만 보인다 — 상자는 칸에 맞춰 크기가 정해져 몸·털이
     // 옆·바닥 밑으로 비쳤다(사용자: 몸통이 밖으로 빠져나옴). 상자 밖에서 솟은 꼬리·등도 안 보인다(테두리·상자 끝에서 잘린 꼬리가 떠 보였다).
@@ -5426,14 +5429,18 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     // 픽셀 모드: 이 셋(고양이·얼굴·문 것)만 따로 그려 도트로 줄여 찍는다 — 위의 오려 내기(캣휠·상자)는 찍을 때 그대로 먹는다
     if (!PG || !pixelLayer(pixLayers.cat, PG, catPoints, paintCat, true)) paintCat();
     if (wf || bf) ctx.restore();
-    drawActFront();
-    if (dreamC && dreamV > 0.01) DR.drawDream(ctx, c.head.x, c.head.y, S, { face: c.face, k: dreamV, t: reduced.matches ? 0 : time, dark: themeDark, W, H, content: dreamC });
+    const dreaming = !!dreamC && dreamV > 0.01;
+    const paintFront = () => {
+      drawActFront();
+      if (dreaming) DR.drawDream(ctx, c.head.x, c.head.y, S, { face: c.face, k: dreamV, t: reduced.matches ? 0 : time, dark: themeDark, W, H, content: dreamC });
+    };
+    if (!PW || !hasActFront(dreaming) || !pixelLayer(pixLayers.front, PW, stagePoints, paintFront, false)) paintFront();
     drawDecor(ctx, true); // 뒤에 숨기: 고양이 앞에 오는 물건
     drawEffects();
     // 낚싯대 바구니·막대·실·장난감은 맨 위(사용자: 캣휠 뒤로 막대가 박혀 보였다) — 가구(정지 층·엔진 가구 앞 겹)·선물·고양이보다 앞.
     // 꽂혀 있을 땐 막대 아래가 바구니 앞면 뒤로 들어가고, 잡았거나 돌아가는 중엔 바구니보다도 앞. 물고 있으면 장난감이 입 앞에
-    drawBasket();
-    if (wand && wandOn() && (wand.held || wand.back > 0)) drawWand();
+    const paintToys = () => { drawBasket(); if (wand && wandOn() && (wand.held || wand.back > 0)) drawWand(); };
+    if (!PW || !wandOn() || !pixelLayer(pixLayers.toys, PW, stagePoints, paintToys, false)) paintToys();
     if (PG && pixFx) drawPixelSparkle(PG);
     if (showRig) drawRigOverlay();
   }
@@ -5508,7 +5515,13 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   let pixCv = null, pixG = null, pixPal = null, pixPad = 1, pixLast = null;
   // 겹마다 만들어 둔 도트 그림: out = 그림(칸 하나가 1px), kept = { at, cell, x, y, ax, ay, cols, rows }.
   // 고양이(몸·얼굴·입은 것·입에 문 것)와 얼굴 앞에 내민 발 — 발은 헤드폰보다 앞이라 따로 찍는다(drawActFront)
-  const pixLayers = { cat: { out: null, g: null, kept: null }, paw: { out: null, g: null, kept: null } };
+  // 활동 소품(엔진이 직접 그리는 책·그릇·털실·헤드폰·효과·꿈 말풍선·낚싯대)은 무대 전체를 겹으로: 고양이 뒤(back)·앞(front)·맨 위 장난감(toys)
+  const layer = () => ({ out: null, g: null, kept: null });
+  const pixLayers = { cat: layer(), paw: layer(), back: layer(), front: layer(), toys: layer() };
+  let pixPropPal = null; // 소품의 색 묶음(고양이 것과 따로 — 소품 색이 털색 띠를 흔들지 않게)
+  const stagePoints = (add) => { add(RX, RY, 0); add(RX + RW, RY + RH, 0); };
+  const hasActBack = () => leftovers.some((o) => o.kind === "prop" && o.layer === "back") || [cat.act, cat.side].some((A) => A && (A.props.some((p) => p.layer === "back") || actOf(A.key).drawBack));
+  const hasActFront = (dreaming) => dreaming || effects.length > 0 || leftovers.length > 0 || !!cat.act || !!cat.side || !!(cat.actP && cat.actP.pawFront) || furniture.some((f) => f.inV > 0);
   let pixNow = null; // 이번 프레임의 격자(draw 가 둔다). 끄면 null
   // 켜는 순간의 연출(사용자 2026-12-19: 켜면 뾰로롱): 모자이크가 또렷해지고(PIXEL_FX_IN) 몸 둘레에 도트 별이 반짝인다(PIXEL_FX_LEN)
   const PIXEL_FX_IN = 0.45, PIXEL_FX_LEN = 1.1;
@@ -5544,7 +5557,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const K = pixLayers.cat.kept;
     // fresh: 이번 프레임에 새로 만든다. 아니면 만들어 둔 것을 다시 찍는다
     const fresh = fx < 1 || !(K && K.cell === cell && !PIXEL_LIVE.has(cat.mode) && !press && time >= K.at && time - K.at < PIXEL_HOLD - 1e-4);
-    return { size, cell, fresh, q: Math.max(1, 4 / cell), ax: Math.round((cat.x - RX) * DPR), ay: Math.round((floorY - RY) * DPR) };
+    // stamp: 이번에 찍는 그림을 만든 때. 겹마다 이 값이 같은 것만 다시 쓴다(고양이와 소품이 따로 놀지 않게)
+    return { size, cell, fresh, stamp: fresh ? time : K.at, q: Math.max(1, 4 / cell), ax: Math.round((cat.x - RX) * DPR), ay: Math.round((floorY - RY) * DPR) };
   }
   /** 둘레 상자(캔버스 기기 px, 격자에 맞춘 것): points 가 알려 준 뼈대 점들을 감싸고 털·귀·입은 것만큼 여유를 둔다 */
   function pixelBox(G, points) {
@@ -5599,16 +5613,37 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     pixPal.tol = tol;
     return pixPal;
   }
+  /** 숨은 캔버스 (0, 0, w, h)에 그려진 것의 둘레 [x0, y0, x1, y1](px, 조금 넉넉히). 비었으면 null — 1/4 로 줄인 그림에서 찾는다 */
+  let pixProbe = null, pixProbeG = null;
+  function pixelExtent(w, h) {
+    const P = 4, pw = Math.ceil(w / P), ph = Math.ceil(h / P);
+    if (!pixProbe) { pixProbe = document.createElement("canvas"); pixProbeG = pixProbe.getContext("2d", { willReadFrequently: true }); }
+    if (!pixProbeG) return [0, 0, w, h];
+    if (pixProbe.width < pw || pixProbe.height < ph) { pixProbe.width = Math.max(pixProbe.width, pw); pixProbe.height = Math.max(pixProbe.height, ph); }
+    pixProbeG.setTransform(1, 0, 0, 1, 0, 0); pixProbeG.clearRect(0, 0, pw, ph);
+    pixProbeG.imageSmoothingEnabled = true; pixProbeG.imageSmoothingQuality = "high";
+    pixProbeG.drawImage(pixCv, 0, 0, w, h, 0, 0, w / P, h / P);
+    const d = pixProbeG.getImageData(0, 0, pw, ph).data;
+    let x0 = pw, y0 = ph, x1 = -1, y1 = -1;
+    for (let y = 0, i = 3; y < ph; y++) for (let x = 0; x < pw; x++, i += 4) if (d[i]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < 0) return null;
+    return [Math.max(0, (x0 - 1) * P), Math.max(0, (y0 - 1) * P), Math.min(w, (x1 + 2) * P), Math.min(h, (y1 + 2) * P)];
+  }
+  function pixelPropPalette() {
+    if (!pixPropPal || pixPropPal.colors.length > 120) pixPropPal = { tol: 14, colors: [] };
+    return pixPropPal;
+  }
   /**
    * 한 겹을 숨은 캔버스에 그려(paint) 도트로 줄이고, 지금 문맥(오려 내기 그대로)에 찍는다. 못 하면 false — 부른 쪽이 원래대로 그린다.
-   * 새로 만들 때가 아니면(G.fresh 아님) 만들어 둔 것을 다시 찍는다. 발 겹은 고양이 겹과 같은 때 만든 것만 다시 쓴다(몸과 발이 따로 놀지 않게)
+   * 새로 만들 때가 아니면(G.fresh 아님) 같은 때(G.stamp) 만들어 둔 것을 다시 찍는다 — 고양이와 발·소품이 따로 놀지 않게
    */
   function pixelLayer(L, G, points, paint, eyes) {
-    const K = L.kept, C = pixLayers.cat.kept, isCat = L === pixLayers.cat;
-    if (!G.fresh && K && K.cell === G.cell && (isCat || (C && K.at === C.at))) { pixelBlit(L, G); return true; }
+    const K = L.kept, isCat = L === pixLayers.cat;
+    if (!G.fresh && K && K.cell === G.cell && K.at === G.stamp) { pixelBlit(L, G); return true; }
     const B = pixelBox(G, points);
     if (!B) { L.kept = null; return false; }
-    const q = B.w * B.h * G.q * G.q > 3.2e6 ? 1 : G.q, w = Math.ceil(B.w * q), h = Math.ceil(B.h * q);
+    // 소품 겹(G.prop)은 무대 전체라 넓다: 키워 그리지 않는다
+    const q0 = G.prop ? 1 : G.q, q = B.w * B.h * q0 * q0 > 3.2e6 ? 1 : q0, w = Math.ceil(B.w * q), h = Math.ceil(B.h * q);
     if (!pixCv) { pixCv = document.createElement("canvas"); pixG = pixCv.getContext("2d", { willReadFrequently: true }); }
     if (!L.out) { L.out = document.createElement("canvas"); L.g = L.out.getContext("2d"); }
     if (!pixG || !L.g) { L.kept = null; return false; }
@@ -5623,9 +5658,18 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       ctx.restore();
     } finally { ctx = main; PQ = 1; PXO[0] = PXO[1] = 0; PIXDRAW = false; }
     const cell = G.cell * q;
-    const r = pixelate(pixG.getImageData(0, 0, w, h), {
+    // 소품 겹: 무대 전체에서 실제로 그려진 둘레만 읽어 줄인다(넓은 거실·마당에서 빈 데까지 읽고 훑으면 프레임마다 몇 배가 든다).
+    // 그린 게 없으면 빈 겹으로 적어 두고 끝낸다
+    let rx = 0, ry = 0, rw = w, rh = h;
+    if (G.prop) {
+      const e = pixelExtent(w, h);
+      if (!e) { L.kept = { at: G.stamp, cell: G.cell, empty: true }; return true; }
+      rx = Math.floor(e[0] / cell) * cell; ry = Math.floor(e[1] / cell) * cell;
+      rw = Math.min(w, Math.ceil(e[2] / cell) * cell) - rx; rh = Math.min(h, Math.ceil(e[3] / cell) * cell) - ry;
+    }
+    const r = pixelate(pixG.getImageData(rx, ry, rw, rh), {
       cell, ox: 0, oy: 0, samples: clamp(Math.round(cell), 2, 5), outline: "out", lineColor: "shade", detail: 0.38,
-      palette: pixelPalette(PIXEL_TOL[G.size]), eyes: eyes ? pixelEyes(B, q) : null,
+      palette: G.prop ? pixelPropPalette() : pixelPalette(PIXEL_TOL[G.size]), eyes: eyes ? pixelEyes(B, q) : null,
     });
     if (isCat) {
       pixLast = { size: G.size, cell: G.cell, q, cols: r.cols - 1, rows: r.rows - 1, box: r.box };
@@ -5637,13 +5681,14 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     L.g.clearRect(0, 0, r.cols, r.rows);
     L.g.putImageData(new ImageData(r.data, r.cols, r.rows), 0, 0);
     // 첫 칸·첫 줄은 격자 앞 자투리(비어 있다): 빼고 찍는다
-    L.kept = { at: isCat || !C ? time : C.at, cell: G.cell, x: B.x, y: B.y, ax: G.ax, ay: G.ay, cols: r.cols - 1, rows: r.rows - 1 };
+    L.kept = { at: G.stamp, cell: G.cell, x: B.x + rx / q, y: B.y + ry / q, ax: G.ax, ay: G.ay, cols: r.cols - 1, rows: r.rows - 1 };
     pixelBlit(L, G);
     return true;
   }
   /** 만들어 둔 도트 그림을 지금 격자 자리에 찍는다(만든 뒤 고양이가 옮겨 간 만큼 같이 옮긴다) */
   function pixelBlit(L, G) {
     const K = L.kept;
+    if (K.empty) return;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = false;
     ctx.drawImage(L.out, 1, 1, K.cols, K.rows, K.x + G.ax - K.ax, K.y + G.ay - K.ay, K.cols * K.cell, K.rows * K.cell);
@@ -6639,7 +6684,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const wasPixel = appearance.pixel === true;
     Object.assign(appearance, a);
     if (pixBoot && !STILL && !wasPixel && appearance.pixel === true) pixelSparkle();
-    pixPal = null; pixLayers.cat.kept = pixLayers.paw.kept = null; // 픽셀 모드의 색 묶음·만들어 둔 그림: 생김새가 바뀌면 새로
+    pixPal = null; for (const L of Object.values(pixLayers)) L.kept = null; // 픽셀 모드의 색 묶음·만들어 둔 그림: 생김새가 바뀌면 새로
     cat.coat = coatOf(appearance);
     cat.eye = EYES[appearance.eye] || EYES.yellow;
     cat.patterns = new Set((appearance.patterns || []).filter((k) => PATTERNS[k]));
