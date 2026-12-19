@@ -85,3 +85,5 @@ export const PIXEL_REF: number;
 export function pixelCell(S: number, dpr: number, size?: string | null): number;
 /** 눈·수염을 몇 배 가늘게 그리나: 도트가 굵으면 2, 잘면 1 */
 export function pixelFine(S: number, dpr: number, size?: string | null): number;
+/** 앱이 쓰는 도트 그림의 기본값(윤곽선·눈·색) */
+export const PIXEL_LOOK: Readonly<Partial<PixelOptions>>;

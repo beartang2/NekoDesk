@@ -52,7 +52,7 @@ await page.waitForFunction(() => window.__nekoReady === true || !!window.NekoEng
 const result = await page.evaluate(async ({ look, dotsList, shots, fps, frames, preview }) => {
   if (window.__neko) window.__neko.pause();
   const E = window.NekoEngine || { ...(await import("/src/neko/engine/neko-engine.js")), ...(await import("/src/neko/engine/pixelate.js")), ...(await import("/src/neko/engine/coat-colors.js")) };
-  const { createNeko, pixelate, coatColors, hex2rgb } = E;
+  const { createNeko, pixelate, hex2rgb, PIXEL_LOOK } = E;
   const SCALE = 1.3, DPR = 2, REF = 128, W = 640, H = 440;
   const cv = document.createElement("canvas"); Object.assign(cv.style, { width: W + "px", height: H + "px", position: "fixed", left: "0", top: "0" }); document.body.append(cv);
   const n = createNeko(cv, { transparent: true, scale: SCALE, maxDpr: DPR, maxFps: 0, wander: false, whiskers: false, flatLids: true, appearance: look });
@@ -68,24 +68,23 @@ const result = await page.evaluate(async ({ look, dotsList, shots, fps, frames, 
     const shown = Math.max(lid, sm) < 0.98 && gy > yU + 1.2 * S && gy < yD - 1.2 * S, cs = Math.cos(c.headRot), sn = Math.sin(c.headRot);
     return [-9.5, 15.5].map((lx) => { const e = n.debug.H2W(lx, 0); return { x: e[0] * DPR, y: e[1] * DPR, r: R * DPR, rx: R * sx * DPR, iris, closed: Math.max(lid, sm), rot: c.headRot, top: yU * DPR, bottom: yD * DPR, glint: shown ? { x: (e[0] + gx * cs - gy * sn) * DPR, y: (e[1] + gx * sn + gy * cs) * DPR } : null }; });
   };
-  const seeds = []; (function walk(o) { for (const v of Object.values(o)) { if (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v)) seeds.push(hex2rgb(v)); else if (v && typeof v === "object") walk(v); } })(coatColors(look));
   /**
    * 지금 모습 한 장을 도트로: { cols, rows, data, ax, ay(몸 가운데·바닥의 칸 번호), box }.
    * 앱의 픽셀 모드와 같게: 도트가 굵으면(fine 2) 몸과 바깥 윤곽선은 큰 도트 그대로, 눈과 수염만 반 칸으로 — 그땐 결과의 한 칸이 반 도트다
    */
   const fineOf = (dots) => (dots <= 60 ? 2 : 1);
-  const shoot = (dots, palette) => {
+  const shoot = (dots) => {
     n.draw();
     const cell = (REF * SCALE * DPR) / dots, ox = n.cat.x * DPR, oy = n.floorY * DPR, fine = fineOf(dots);
     const lines = fine > 1 ? n.debug.whiskerLines().map((pts) => pts.map(([x, y]) => [x * DPR, y * DPR])) : null;
-    const r = pixelate(g.getImageData(0, 0, cv.width, cv.height), { cell, ox, oy, samples: clamp(Math.round(cell), 3, 6), outline: "out", lineColor: "shade", detail: 0.38, palette, eyes: eyes(), fine, lines });
+    const r = pixelate(g.getImageData(0, 0, cv.width, cv.height), { ...PIXEL_LOOK, cell, ox, oy, samples: clamp(Math.round(cell), 3, 6), eyes: eyes(), fine, lines });
     return { ...r, ax: Math.round((ox - r.x0) / r.cell), ay: Math.round((oy - r.y0) / r.cell) };
   };
   const MOODS = ["happy", "sleepy", "curious"], POSES = ["stand", "sit", "loaf", "lie"];
   const reset = () => { n.act(null); n.setMood("idle"); n.setPose("stand"); n.cat.x = W / 2; n.step(360); };
   const out = {};
   for (const dots of dotsList) {
-    const palette = { tol: dots <= 32 ? 10 : 20, colors: seeds.map((c) => [...c]) }, list = [];
+    const list = [], seen = new Set();
     for (const shot of shots) {
       reset();
       let count = 1, gap = Math.round(120 / fps);
@@ -95,7 +94,8 @@ const result = await page.evaluate(async ({ look, dotsList, shots, fps, frames, 
       else if (shot === "idle") { count = frames; gap = Math.round(120 / Math.min(fps, 6)); } // 숨쉬기·꼬리·눈 깜빡임
       else if (shot === "jump") { n.jump(); n.step(6); count = frames; }
       else { if (!n.activities.includes(shot)) { list.push({ name: shot, error: "모르는 동작" }); continue; } n.act(shot); n.step(720); count = frames; }
-      const fr = []; for (let i = 0; i < count; i++) { if (i) n.step(gap); fr.push(shoot(dots, palette)); }
+      const fr = []; for (let i = 0; i < count; i++) { if (i) n.step(gap); fr.push(shoot(dots)); }
+      for (const f of fr) for (let q = 0; q < f.data.length; q += 4) if (f.data[q + 3] === 255) seen.add((f.data[q] << 16) | (f.data[q + 1] << 8) | f.data[q + 2]);
       // 프레임마다 같은 크기로: 몸 가운데·바닥(ax, ay)을 기준으로 모든 프레임의 둘레를 합친다
       let l = 0, t = 0, rgt = 0, btm = 0;
       for (const f of fr) if (f.box) { l = Math.max(l, f.ax - f.box.x); rgt = Math.max(rgt, f.box.x + f.box.w - f.ax); t = Math.max(t, f.ay - f.box.y); btm = Math.max(btm, f.box.y + f.box.h - f.ay); }
@@ -111,7 +111,7 @@ const result = await page.evaluate(async ({ look, dotsList, shots, fps, frames, 
     pg.fillStyle = "#e7e4ee"; pg.fillRect(0, 0, pw, ph); pg.imageSmoothingEnabled = false; pg.font = "13px sans-serif";
     let y = 8;
     for (const s of ok) { const im = new Image(); im.src = s.png; await im.decode(); pg.fillStyle = "#333"; pg.fillText(`${s.name} · ${s.frames}장 · ${s.w}x${s.h}`, 8, y + 12); pg.drawImage(im, 8, y + 18, im.width * pvk, im.height * pvk); y += s.h * pvk + 26; }
-    out[dots] = { list, preview: pv.toDataURL("image/png"), colors: palette.colors.length, fine: fineOf(dots) };
+    out[dots] = { list, preview: pv.toDataURL("image/png"), colors: seen.size, fine: fineOf(dots) };
   }
   return out;
 }, { look, dotsList, shots, fps, frames, preview });

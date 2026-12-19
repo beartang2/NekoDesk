@@ -21,8 +21,8 @@ import * as DR from "./dream-art.js";
 import { roomWindows } from "./room-window.js";
 import { WEAR_SLOTS, GARMENT_SLOTS, WEAR_TAIL_AT, neckLift, wearBox, wearFrame, wearTexBox } from "./wear-frame.js";
 import { composeGarment, cutOf } from "./wear-cut.js";
-import { COATS, EYES, INK, WHITE, coatOf, coatColors, hex2rgb, mixc } from "./coat-colors.js";
-import { pixelate, pixelCell, pixelFine, PIXEL_DOTS } from "./pixelate.js";
+import { COATS, EYES, INK, WHITE, coatOf, hex2rgb, mixc } from "./coat-colors.js";
+import { pixelate, pixelCell, pixelFine, PIXEL_DOTS, PIXEL_LOOK } from "./pixelate.js";
 
 export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 strict
   /* ============================================================
@@ -5528,16 +5528,14 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
      - 바닥에 있는 동안 도트 그림은 1초에 15번만 새로 만들고 그 사이 프레임은 만들어 둔 것을 지금 자리에 다시 찍는다: 자리는
        매 프레임 부드럽게 옮겨지고 몸짓만 15번 — 도트 그림다운 움직임이고(사용자가 고른 중간 값이 1초 12장), 새로 만드는 일(그려서
        읽고 줄이기)이 프레임마다 몇 ms 든다. 뛰거나 떨어지거나 잡혀 있을 땐 매 프레임 새로 만든다(세로로 빨리 움직인다) */
-  const PIXEL_TOL = { small: 20, normal: 20, large: 10 }; // 가까운 색 묶기(크게는 사용자가 맞춘 값)
-  const PIXEL_HOLD = 1 / 15; // 도트 그림을 다시 만드는 간격(초, 엔진 시간)
+  const PIXEL_HOLD = 1 / 30; // 도트 그림을 다시 만드는 간격(초, 엔진 시간). 사용자 결정 2026-12-19: 1초 30장(전엔 15)
   const PIXEL_LIVE = new Set(["air", "fall", "grabbed", "crouch", "land"]); // 매 프레임 새로 만드는 상태
-  let pixCv = null, pixG = null, pixPal = null, pixPad = 1, pixLast = null;
+  let pixCv = null, pixG = null, pixPad = 1, pixLast = null;
   // 겹마다 만들어 둔 도트 그림: out = 그림(칸 하나가 1px), kept = { at, cell, x, y, ax, ay, cols, rows }.
   // 고양이(몸·얼굴·입은 것·입에 문 것)와 얼굴 앞에 내민 발 — 발은 헤드폰보다 앞이라 따로 찍는다(drawActFront)
   // 활동 소품(엔진이 직접 그리는 책·그릇·털실·헤드폰·효과·꿈 말풍선·낚싯대)은 무대 전체를 겹으로: 고양이 뒤(back)·앞(front)·맨 위 장난감(toys)
   const layer = () => ({ out: null, g: null, kept: null });
   const pixLayers = { cat: layer(), paw: layer(), back: layer(), front: layer(), toys: layer(), fx: layer() };
-  let pixPropPal = null; // 소품의 색 묶음(고양이 것과 따로 — 소품 색이 털색 띠를 흔들지 않게)
   const stagePoints = (add) => { add(RX, RY, 0); add(RX + RW, RY + RH, 0); };
   const hasActBack = () => leftovers.some((o) => o.kind === "prop" && o.layer === "back") || [cat.act, cat.side].some((A) => A && (A.props.some((p) => p.layer === "back") || actOf(A.key).drawBack));
   const hasActFront = (dreaming) => dreaming || effects.length > 0 || leftovers.length > 0 || !!cat.act || !!cat.side || !!(cat.actP && cat.actP.pawFront) || furniture.some((f) => f.inV > 0);
@@ -5625,16 +5623,6 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       return { ...at(e[0], e[1]), r: R * k, rx: R * sx * k, iris, closed: Math.max(lid, sm), rot: c.headRot, top: yU * k, bottom: yD * k, glint: shown ? at(e[0] + gx * cs - gy * sn, e[1] + gx * sn + gy * cs) : null };
     });
   }
-  function pixelPalette(tol) {
-    // 털·눈 색을 씨앗으로: 번지는 색이 이 색들 둘레로 묶인다. 색이 너무 늘면(문 물건·입은 것이 자꾸 바뀜) 처음부터 다시 모은다
-    if (!pixPal || pixPal.colors.length > 80) {
-      const seeds = [], walk = (o) => { for (const v of Object.values(o)) { if (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v)) seeds.push(hex2rgb(v)); else if (v && typeof v === "object") walk(v); } };
-      try { walk(coatColors(appearance)); } catch { /* 씨앗 없이 */ }
-      pixPal = { tol, colors: seeds };
-    }
-    pixPal.tol = tol;
-    return pixPal;
-  }
   /** 숨은 캔버스 (0, 0, w, h)에 그려진 것의 둘레 [x0, y0, x1, y1](px, 조금 넉넉히). 비었으면 null — 1/4 로 줄인 그림에서 찾는다 */
   let pixProbe = null, pixProbeG = null;
   function pixelExtent(w, h) {
@@ -5650,10 +5638,6 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     for (let y = 0, i = 3; y < ph; y++) for (let x = 0; x < pw; x++, i += 4) if (d[i]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
     if (x1 < 0) return null;
     return [Math.max(0, (x0 - 1) * P), Math.max(0, (y0 - 1) * P), Math.min(w, (x1 + 2) * P), Math.min(h, (y1 + 2) * P)];
-  }
-  function pixelPropPalette() {
-    if (!pixPropPal || pixPropPal.colors.length > 120) pixPropPal = { tol: 14, colors: [] };
-    return pixPropPal;
   }
   /**
    * 한 겹을 숨은 캔버스에 그려(paint) 도트로 줄이고, 지금 문맥(오려 내기 그대로)에 찍는다. 못 하면 false — 부른 쪽이 원래대로 그린다.
@@ -5690,8 +5674,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       rw = Math.min(w, Math.ceil(e[2] / cell) * cell) - rx; rh = Math.min(h, Math.ceil(e[3] / cell) * cell) - ry;
     }
     const r = pixelate(pixG.getImageData(rx, ry, rw, rh), {
-      cell, ox: 0, oy: 0, samples: clamp(Math.round(cell), 2, 5), outline: "out", lineColor: "shade", detail: 0.38,
-      palette: G.prop ? pixelPropPalette() : pixelPalette(PIXEL_TOL[G.size]), eyes: eyes ? pixelEyes(B, q) : null,
+      ...PIXEL_LOOK, cell, ox: 0, oy: 0, samples: clamp(Math.round(cell), 2, 5), eyes: eyes ? pixelEyes(B, q) : null,
       // 고양이 겹: 몸과 바깥 윤곽선은 큰 칸 그대로, 눈만 잔 칸으로 얹고 수염은 잔 칸 한 줄(pixelate 의 fine·lines)
       // 소품 겹: 바깥 모양과 윤곽선은 큰 칸 그대로, 속만 잔 칸으로(inner)
       fine: isCat || G.prop ? G.fine : 1, inner: !!G.prop && G.fine > 1,
@@ -6713,7 +6696,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const wasPixel = appearance.pixel === true;
     Object.assign(appearance, a);
     if (pixBoot && !STILL && !wasPixel && appearance.pixel === true) pixelSparkle();
-    pixPal = null; for (const L of Object.values(pixLayers)) L.kept = null; // 픽셀 모드의 색 묶음·만들어 둔 그림: 생김새가 바뀌면 새로
+    for (const L of Object.values(pixLayers)) L.kept = null; // 픽셀 모드로 만들어 둔 그림: 생김새가 바뀌면 새로
     cat.coat = coatOf(appearance);
     cat.eye = EYES[appearance.eye] || EYES.yellow;
     cat.patterns = new Set((appearance.patterns || []).filter((k) => PATTERNS[k]));

@@ -13,6 +13,13 @@
 export const PIXEL_DOTS = { small: 80, normal: 44, large: 30 };
 /** 서 있는 네코의 키(S 단위) */
 export const PIXEL_REF = 128;
+/**
+ * 앱이 쓰는 도트 그림의 기본값(사용자가 도트 실험실에서 맞춰 정했다, 2026-12-19): 윤곽선은 바깥 한 칸에 털색을 30% 어둡게,
+ * 눈은 격자에 맞추지 않고(2배 가늘게 그리면 안 맞춰도 고르다) 테두리·반짝임은 살리고, 가까운 색 묶기는 끄고, 가는 무늬 살리기 85%.
+ * 네코·소품·선물·가구와 스프라이트 뽑기(스킬)가 같이 쓴다
+ */
+export const PIXEL_LOOK = Object.freeze({ pick: "mode", soft: 0, outline: "out", diag: false, lineColor: "shade", shadeAmt: 0.3, eyeSnap: false, eyeRing: true, glint: true, palette: null, detail: 0.5 - 0.85 * 0.3 });
+
 const rawCell = (S, dpr, size) => (PIXEL_REF * S * dpr) / (PIXEL_DOTS[size] || PIXEL_DOTS.normal);
 /**
  * 눈·수염을 몇 배 가늘게 그리나(사용자 2026-12-19: 2배가 낫다). 도트가 굵을 때만 2 — 칸이 3.5px 보다 작으면(작게) 반으로 나눌 것이 없어 1

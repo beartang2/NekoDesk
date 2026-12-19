@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { pixelate } from "./pixelate.js";
+import { pixelate, PIXEL_LOOK } from "./pixelate.js";
 /**
  * 선물 모양: 모델이 적은 도형 목록(데이터)을 검사하고, 네코와 같은 그림체로 그린다. 설계: docs/neko-gifts.md §2.
  *
@@ -377,7 +377,7 @@ function spriteOf(shape, dpu, t, fine) {
   spriteG.setTransform(1, 0, 0, 1, 0, 0); spriteG.clearRect(0, 0, w, h);
   spriteG.setTransform(sc, 0, 0, sc, -x0 * sc, -y0 * sc);
   paintParts(spriteG, shape, 1 / sc, tq);
-  const r = pixelate(spriteG.getImageData(0, 0, w, h), { cell: SPRITE_Q, ox: 0, oy: 0, samples: Math.min(5, SPRITE_Q), outline: "out", lineColor: "shade", detail: 0.38, palette: { tol: 14, colors: [] }, eyes: null, fine, inner: fine > 1 });
+  const r = pixelate(spriteG.getImageData(0, 0, w, h), { ...PIXEL_LOOK, cell: SPRITE_Q, ox: 0, oy: 0, samples: Math.min(5, SPRITE_Q), eyes: null, fine, inner: fine > 1 });
   const cv = document.createElement("canvas"); cv.width = r.cols; cv.height = r.rows;
   cv.getContext("2d").putImageData(new ImageData(r.data, r.cols, r.rows), 0, 0);
   const skip = r.fine || 1; // 결과의 한 칸 = 큰 칸의 1/skip. 첫 skip 칸·줄은 자투리(비어 있다)
