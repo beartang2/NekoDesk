@@ -41,6 +41,8 @@ export interface PixelOptions {
   eyeSnap: boolean;
   eyeRing: boolean;
   glint: boolean;
+  /** 실험: 2·3 이면 몸은 큰 칸 그대로 두고 눈과 윤곽선만 그 배수만큼 잔 칸으로 그린다(결과는 잔 칸 단위). 기본 1 — 앱은 아직 안 쓴다 */
+  fine: number;
 }
 
 export interface PixelResult {
@@ -52,6 +54,11 @@ export interface PixelResult {
   ox: number;
   oy: number;
   cell: number;
+  /** 첫 칸의 왼쪽 위(원본 px): 원본 자리 x 는 칸 floor((x - x0) / cell) */
+  x0: number;
+  y0: number;
+  /** 잔 칸 배수(fine). 1 이면 섞지 않은 것 */
+  fine: number;
   /** 몸(속·윤곽선)이 있는 칸의 둘레. 하나도 없으면 null */
   box: { x: number; y: number; w: number; h: number } | null;
 }

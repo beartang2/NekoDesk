@@ -42,11 +42,13 @@ export const PIXEL_DEFAULTS = {
   eyeSnap: true,    // 눈을 격자에 맞춰 찍는다(두 눈이 같은 모양, 움직여도 모양이 안 흔들림)
   eyeRing: true,    // 눈 테두리(눈 색) 한 칸을 끊기지 않게
   glint: true,      // 눈 반짝임 한 칸
+  fine: 1,          // 2·3 이면 몸은 큰 칸 그대로 두고 눈과 윤곽선만 그 배수만큼 잔 칸으로 그린다(결과는 잔 칸 단위, pixelateFine)
 };
 
 /** src: { data, width, height }(ImageData 꼴). 돌려주는 data 는 cols×rows 칸의 RGBA, box 는 몸(속·윤곽선)이 있는 칸의 둘레 */
 export function pixelate(src, opts) {
   const o = Object.assign({}, PIXEL_DEFAULTS, opts);
+  if (o.fine > 1) return pixelateFine(src, o);
   const W = src.width, H = src.height, D = src.data;
   const cell = Math.max(1, o.cell), n = Math.max(1, o.samples | 0), nn = n * n;
   const ox = ((o.ox % cell) + cell) % cell, oy = ((o.oy % cell) + cell) % cell;
@@ -244,5 +246,73 @@ export function pixelate(src, opts) {
     if (i < 0 || j < 0 || i >= cols || j >= rows || kind[j * cols + i] !== K_FILL) continue;
     const p = (j * cols + i) * 4; out[p] = 255; out[p + 1] = 255; out[p + 2] = 255;
   }
-  return { cols, rows, data: out, ox, oy, cell, box: bx1 < 0 ? null : { x: bx0, y: by0, w: bx1 - bx0 + 1, h: by1 - by0 + 1 } };
+  // x0·y0 = 첫 칸의 왼쪽 위(원본 px): 원본 자리 x 는 칸 floor((x - x0) / cell)
+  return { cols, rows, data: out, ox, oy, cell, x0: ox - cell, y0: oy - cell, fine: 1, box: bx1 < 0 ? null : { x: bx0, y: by0, w: bx1 - bx0 + 1, h: by1 - by0 + 1 } };
+}
+
+/**
+ * 큰 칸과 잔 칸 섞기(실험, 사용자 2026-12-19: "픽셀 크기는 작은데 큰 것처럼 보이게 찍고, 디테일 필요한 부분은 얇게").
+ * 몸·털 무늬는 큰 칸(o.cell)으로 정해 k×k 잔 칸 덩어리로 찍고, 눈은 잔 칸(o.cell / k)으로 따로 줄여 얹고,
+ * 윤곽선은 큰 칸 덩어리의 계단 모양을 따라 잔 칸 한 줄로 두른다. 결과는 잔 칸 단위다(cell = 잔 칸의 원본 px)
+ */
+function pixelateFine(src, o) {
+  const k = Math.max(2, Math.min(4, Math.round(o.fine))), cf = o.cell / k;
+  const big = pixelate(src, { ...o, fine: 1, eyes: null, outline: "none", glint: false });
+  const cols = big.cols * k, rows = big.rows * k, out = new Uint8ClampedArray(cols * rows * 4), body = new Uint8Array(cols * rows);
+  for (let j = 0; j < big.rows; j++) for (let i = 0; i < big.cols; i++) {
+    const p = (j * big.cols + i) * 4; if (big.data[p + 3] < 255) continue;
+    for (let b = 0; b < k; b++) for (let a = 0; a < k; a++) {
+      const c = (j * k + b) * cols + i * k + a, q = c * 4;
+      out[q] = big.data[p]; out[q + 1] = big.data[p + 1]; out[q + 2] = big.data[p + 2]; out[q + 3] = 255; body[c] = 1;
+    }
+  }
+  // 눈: 잔 칸으로 따로 줄인 것에서 눈 둘레만 가져온다(몸 안에 있는 칸만 — 몸 밖으로 삐져나오지 않게)
+  const eyes = o.eyes || [];
+  if (eyes.length) {
+    const det = pixelate(src, { ...o, fine: 1, cell: cf, ox: big.x0, oy: big.y0, samples: Math.max(2, Math.min(4, Math.round(cf))), outline: "none" });
+    const di = Math.round((big.x0 - det.x0) / cf), dj = Math.round((big.y0 - det.y0) / cf); // 잔 칸 번호의 어긋남
+    for (const e of eyes) {
+      const reach = e.r + cf * 0.6, i0 = Math.floor((e.x - reach - big.x0) / cf) - 1, i1 = Math.ceil((e.x + reach - big.x0) / cf) + 1;
+      const j0 = Math.floor((e.y - reach - big.y0) / cf) - 1, j1 = Math.ceil((e.y + reach - big.y0) / cf) + 1;
+      for (let j = Math.max(0, j0); j <= Math.min(rows - 1, j1); j++) for (let i = Math.max(0, i0); i <= Math.min(cols - 1, i1); i++) {
+        const ux = big.x0 + (i + 0.5) * cf - e.x, uy = big.y0 + (j + 0.5) * cf - e.y; if (ux * ux + uy * uy > reach * reach) continue;
+        const si = i + di, sj = j + dj; if (si < 0 || sj < 0 || si >= det.cols || sj >= det.rows) continue;
+        const c = j * cols + i, sp = (sj * det.cols + si) * 4; if (!body[c] || det.data[sp + 3] < 255) continue;
+        out[c * 4] = det.data[sp]; out[c * 4 + 1] = det.data[sp + 1]; out[c * 4 + 2] = det.data[sp + 2];
+      }
+      // 눈 윤곽선(사용자: 눈 같은 건 윤곽선이 있어야): 뜬 눈이면 눈 색 테두리 바로 바깥의 털 칸 한 줄을 눈 색을 어둡게 한 색으로.
+      // 감은 눈·웃는 눈은 선 하나라 두르지 않는다(두르면 굵어진다)
+      if (!e.iris || (e.closed || 0) >= 0.6) continue;
+      const like = (c) => { const q = c * 4, dr = out[q] - e.iris[0], dg = out[q + 1] - e.iris[1], db = out[q + 2] - e.iris[2]; return dr * dr + dg * dg + db * db < 2500; };
+      const ring = [];
+      for (let j = Math.max(1, j0); j <= Math.min(rows - 2, j1); j++) for (let i = Math.max(1, i0); i <= Math.min(cols - 2, i1); i++) {
+        const c = j * cols + i; if (!body[c] || like(c)) continue;
+        const ux = big.x0 + (i + 0.5) * cf - e.x, uy = big.y0 + (j + 0.5) * cf - e.y; if (ux * ux + uy * uy < (e.r - cf * 0.3) * (e.r - cf * 0.3)) continue; // 눈 안(눈동자)은 그대로
+        if (like(c - 1) || like(c + 1) || like(c - cols) || like(c + cols)) ring.push(c);
+      }
+      for (const c of ring) { out[c * 4] = e.iris[0] * 0.5; out[c * 4 + 1] = e.iris[1] * 0.5; out[c * 4 + 2] = e.iris[2] * 0.55; }
+    }
+  }
+  // 윤곽선: 큰 칸 덩어리 바깥의 잔 칸 한 줄. 색은 붙어 있는 몸 칸들의 색을 어둡게(큰 칸 윤곽선과 같은 식)
+  let bx0 = cols, by0 = rows, bx1 = -1, by1 = -1;
+  const mark = (i, j) => { if (i < bx0) bx0 = i; if (i > bx1) bx1 = i; if (j < by0) by0 = j; if (j > by1) by1 = j; };
+  if (o.outline !== "none") {
+    const line = [];
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      const c = j * cols + i; if (body[c]) continue;
+      let n = 0, r = 0, g = 0, b = 0;
+      for (const [x, y] of [[i - 1, j], [i + 1, j], [i, j - 1], [i, j + 1]]) { if (x < 0 || y < 0 || x >= cols || y >= rows || !body[y * cols + x]) continue; const q = (y * cols + x) * 4; r += out[q]; g += out[q + 1]; b += out[q + 2]; n++; }
+      if (n) line.push([c, r / n, g / n, b / n]);
+    }
+    const m = 1 - o.shadeAmt;
+    for (const [c, r, g, b] of line) {
+      const q = c * 4;
+      if (o.lineColor === "ink") { out[q] = INK[0]; out[q + 1] = INK[1]; out[q + 2] = INK[2]; }
+      else if (o.lineColor === "light") { out[q] = LIGHT[0]; out[q + 1] = LIGHT[1]; out[q + 2] = LIGHT[2]; }
+      else { out[q] = r * m * 0.98; out[q + 1] = g * m * 0.94; out[q + 2] = b * m * 1.04; }
+      out[q + 3] = 255;
+    }
+  }
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) if (out[(j * cols + i) * 4 + 3] === 255) mark(i, j);
+  return { cols, rows, data: out, ox: big.ox, oy: big.oy, cell: cf, x0: big.x0, y0: big.y0, fine: k, box: bx1 < 0 ? null : { x: bx0, y: by0, w: bx1 - bx0 + 1, h: by1 - by0 + 1 } };
 }
