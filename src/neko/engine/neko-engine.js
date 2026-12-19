@@ -5282,6 +5282,16 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
 
   /** 수염: 한쪽에 세 가닥. 실제 수염처럼 뿌리는 굵고 끝으로 갈수록 가늘어지며(테이퍼) 살짝 휜다.
    *  뿌리를 위아래로 나눠 한 점에 모이지 않게, 색은 털 색과 상관없이 같은 회색(곱하기로 털 색이 살짝 배어든다). */
+  /** 수염 가닥마다의 가운데 선(세계 좌표, 뿌리→끝): 그림과 같은 자리. 도트로 줄일 때 가는 선으로 따로 긋는 데 쓴다(pixelate 의 lines) */
+  function whiskerLines() {
+    const c = cat, N = 8, out = [];
+    for (const side of [-1, 1]) for (const [a0, len, rx, ry, bend] of [[-14, 21, 18.5, 8.5, -1.5], [1, 23, 19.5, 11, 1.5], [14, 20, 18.5, 13.5, 3]]) {
+      const a = a0 * DEG + c.whisk.x, dx = Math.cos(a) * side, dy = Math.sin(a), ax = FO + side * rx, ay = ry, P = [];
+      for (let i = 0; i <= N; i++) { const t = i / N; P.push(H2W(ax + dx * len * t, ay + dy * len * t + bend * t * t)); }
+      out.push(P);
+    }
+    return out;
+  }
   function whiskers() {
     const c = cat, N = 8;
     ctx.save(); ctx.fillStyle = WHISKER;
@@ -6965,7 +6975,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     debug: { // 회귀 검사용(qa/neko)
       /** 옷이 덮어 숨긴 털(몸통 외곽 점마다)과 다리마다의 소매·바짓가랑이 — 이번 그림 기준 */
       wearCover: () => { wearTex(); return { fur: wornFur && [...wornFur], legs: wornLegs && [...wornLegs] }; },
-      bodyWorld, legSamples, tailSamples, L2W, H2W, furReach, pawFor, hipWorld,
+      bodyWorld, legSamples, tailSamples, L2W, H2W, furReach, pawFor, hipWorld, whiskerLines,
       /** 픽셀 모드로 마지막에 찍은 것: 크기 이름·한 칸의 기기 px·칸 수·몸이 있는 칸의 둘레(안 켰으면 null) */
       pixel: () => (pixelGrid() ? pixLast : null),
       /** px 로 굳은 것들의 지금 자리: 물건(움직이는 중이면 moving)·낚싯대 줄·마우스 */

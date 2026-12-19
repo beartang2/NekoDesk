@@ -41,7 +41,9 @@ export interface PixelOptions {
   eyeSnap: boolean;
   eyeRing: boolean;
   glint: boolean;
-  /** 실험: 2·3 이면 몸은 큰 칸 그대로 두고 눈과 윤곽선만 그 배수만큼 잔 칸으로 그린다(결과는 잔 칸 단위). 기본 1 — 앱은 아직 안 쓴다 */
+  /** fine 일 때만: 가는 선(수염)의 가운데 선들(원본 px). 잔 칸 한 줄로 긋는다 */
+  lines: number[][][] | null;
+  /** 실험: 2·3 이면 몸과 바깥 윤곽선은 큰 칸 그대로 두고 눈만 그 배수만큼 잔 칸으로 그린다(눈 둘레에 가는 윤곽선, 결과는 잔 칸 단위). 기본 1 — 앱은 아직 안 쓴다 */
   fine: number;
 }
 
