@@ -69,12 +69,17 @@ const result = await page.evaluate(async ({ look, dotsList, shots, fps, frames, 
     return [-9.5, 15.5].map((lx) => { const e = n.debug.H2W(lx, 0); return { x: e[0] * DPR, y: e[1] * DPR, r: R * DPR, rx: R * sx * DPR, iris, closed: Math.max(lid, sm), glint: shown ? { x: (e[0] + gx * cs - gy * sn) * DPR, y: (e[1] + gx * sn + gy * cs) * DPR } : null }; });
   };
   const seeds = []; (function walk(o) { for (const v of Object.values(o)) { if (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v)) seeds.push(hex2rgb(v)); else if (v && typeof v === "object") walk(v); } })(coatColors(look));
-  /** 지금 모습 한 장을 도트로: { cols, rows, data, ax, ay(몸 가운데·바닥의 칸 번호), box } */
+  /**
+   * 지금 모습 한 장을 도트로: { cols, rows, data, ax, ay(몸 가운데·바닥의 칸 번호), box }.
+   * 앱의 픽셀 모드와 같게: 도트가 굵으면(fine 2) 몸과 바깥 윤곽선은 큰 도트 그대로, 눈과 수염만 반 칸으로 — 그땐 결과의 한 칸이 반 도트다
+   */
+  const fineOf = (dots) => (dots <= 60 ? 2 : 1);
   const shoot = (dots, palette) => {
     n.draw();
-    const cell = (REF * SCALE * DPR) / dots, ox = n.cat.x * DPR, oy = n.floorY * DPR;
-    const r = pixelate(g.getImageData(0, 0, cv.width, cv.height), { cell, ox, oy, samples: clamp(Math.round(cell), 3, 6), outline: "out", lineColor: "shade", detail: 0.38, palette, eyes: eyes() });
-    return { ...r, ax: Math.round((ox - r.ox) / cell) + 1, ay: Math.round((oy - r.oy) / cell) + 1 };
+    const cell = (REF * SCALE * DPR) / dots, ox = n.cat.x * DPR, oy = n.floorY * DPR, fine = fineOf(dots);
+    const lines = fine > 1 ? n.debug.whiskerLines().map((pts) => pts.map(([x, y]) => [x * DPR, y * DPR])) : null;
+    const r = pixelate(g.getImageData(0, 0, cv.width, cv.height), { cell, ox, oy, samples: clamp(Math.round(cell), 3, 6), outline: "out", lineColor: "shade", detail: 0.38, palette, eyes: eyes(), fine, lines });
+    return { ...r, ax: Math.round((ox - r.x0) / r.cell), ay: Math.round((oy - r.y0) / r.cell) };
   };
   const MOODS = ["happy", "sleepy", "curious"], POSES = ["stand", "sit", "loaf", "lie"];
   const reset = () => { n.act(null); n.setMood("idle"); n.setPose("stand"); n.cat.x = W / 2; n.step(360); };
@@ -94,19 +99,19 @@ const result = await page.evaluate(async ({ look, dotsList, shots, fps, frames, 
       // 프레임마다 같은 크기로: 몸 가운데·바닥(ax, ay)을 기준으로 모든 프레임의 둘레를 합친다
       let l = 0, t = 0, rgt = 0, btm = 0;
       for (const f of fr) if (f.box) { l = Math.max(l, f.ax - f.box.x); rgt = Math.max(rgt, f.box.x + f.box.w - f.ax); t = Math.max(t, f.ay - f.box.y); btm = Math.max(btm, f.box.y + f.box.h - f.ay); }
-      l += 1; rgt += 1; t += 1; btm += 1; // 한 칸 여유
+      const pad = fineOf(dots); l += pad; rgt += pad; t += pad; btm += pad; // 큰 도트 한 칸 여유
       const fw = l + rgt, fh = t + btm, sheet = document.createElement("canvas"); sheet.width = fw * fr.length; sheet.height = fh;
       const sg = sheet.getContext("2d");
       fr.forEach((f, i) => { const c2 = document.createElement("canvas"); c2.width = f.cols; c2.height = f.rows; c2.getContext("2d").putImageData(new ImageData(f.data, f.cols, f.rows), 0, 0); sg.drawImage(c2, f.ax - l, f.ay - t, fw, fh, i * fw, 0, fw, fh); });
       list.push({ name: shot, frames: fr.length, w: fw, h: fh, anchor: { x: l, y: t }, fps: fr.length > 1 ? (shot === "idle" ? Math.min(fps, 6) : fps) : 0, png: sheet.toDataURL("image/png") });
     }
     // 한눈에 보기: 모든 동작을 preview 배로 키워 한 장에
-    const ok = list.filter((s) => s.png), pw = Math.max(...ok.map((s) => s.w * s.frames)) * preview + 16, ph = ok.reduce((a, s) => a + s.h * preview + 26, 8);
+    const pvk = Math.max(1, Math.round(preview / fineOf(dots))), ok = list.filter((s) => s.png), pw = Math.max(...ok.map((s) => s.w * s.frames)) * pvk + 16, ph = ok.reduce((a, s) => a + s.h * pvk + 26, 8);
     const pv = document.createElement("canvas"); pv.width = pw; pv.height = ph; const pg = pv.getContext("2d");
     pg.fillStyle = "#e7e4ee"; pg.fillRect(0, 0, pw, ph); pg.imageSmoothingEnabled = false; pg.font = "13px sans-serif";
     let y = 8;
-    for (const s of ok) { const im = new Image(); im.src = s.png; await im.decode(); pg.fillStyle = "#333"; pg.fillText(`${s.name} · ${s.frames}장 · ${s.w}x${s.h}`, 8, y + 12); pg.drawImage(im, 8, y + 18, im.width * preview, im.height * preview); y += s.h * preview + 26; }
-    out[dots] = { list, preview: pv.toDataURL("image/png"), colors: palette.colors.length };
+    for (const s of ok) { const im = new Image(); im.src = s.png; await im.decode(); pg.fillStyle = "#333"; pg.fillText(`${s.name} · ${s.frames}장 · ${s.w}x${s.h}`, 8, y + 12); pg.drawImage(im, 8, y + 18, im.width * pvk, im.height * pvk); y += s.h * pvk + 26; }
+    out[dots] = { list, preview: pv.toDataURL("image/png"), colors: palette.colors.length, fine: fineOf(dots) };
   }
   return out;
 }, { look, dotsList, shots, fps, frames, preview });
@@ -115,16 +120,16 @@ const b64 = (url) => Buffer.from(url.split(",")[1], "base64");
 for (const [dots, r] of Object.entries(result)) {
   const dir = dotsList.length > 1 ? join(out, `dots-${dots}`) : out;
   mkdirSync(dir, { recursive: true });
-  const meta = { dots: Number(dots), look, note: "PNG 의 1px 이 도트 한 칸. anchor = 프레임 안에서 몸 가운데(x)·바닥(y)의 칸. 여러 장이면 가로로 이어 붙인 시트(w×h 가 한 프레임).", sprites: {} };
+  const meta = { dots: Number(dots), px: r.fine, look, note: `PNG 의 ${r.fine}px 이 도트 한 칸(px 가 2 면 눈과 수염만 반 칸으로 가늘게 그린 것 — 1px = 반 도트). anchor = 프레임 안에서 몸 가운데(x)·바닥(y)의 px. 여러 장이면 가로로 이어 붙인 시트(w×h 가 한 프레임, px 단위).`, sprites: {} };
   for (const s of r.list) {
     if (!s.png) { console.log(`  ✗ ${s.name}: ${s.error}`); continue; }
     writeFileSync(join(dir, `${s.name}.png`), b64(s.png));
     meta.sprites[s.name] = { file: `${s.name}.png`, frames: s.frames, w: s.w, h: s.h, anchor: s.anchor, fps: s.fps };
-    console.log(`  ✓ ${s.name}: ${s.frames}장 · 한 프레임 ${s.w}x${s.h}칸`);
+    console.log(`  ✓ ${s.name}: ${s.frames}장 · 한 프레임 ${s.w}x${s.h}px`);
   }
   writeFileSync(join(dir, "sprites.json"), JSON.stringify(meta, null, 2));
   writeFileSync(join(dir, "preview.png"), b64(r.preview));
-  console.log(`키 ${dots}칸 → ${dir} (색 ${r.colors}가지, preview.png 로 한눈에 보기)`);
+  console.log(`키 ${dots}칸 → ${dir} (도트 한 칸 = ${r.fine}px, 색 ${r.colors}가지, preview.png 로 한눈에 보기)`);
 }
 if (errors.length) console.log("엔진 오류:", errors.slice(0, 3).join(" | "));
 await browser.close(); if (server) await server.close();

@@ -25,7 +25,7 @@ export const pixelFine = (S, dpr, size) => (rawCell(S, dpr, size) >= 3.5 ? 2 : 1
 export const pixelCell = (S, dpr, size) => { const raw = rawCell(S, dpr, size); return raw >= 3.5 ? Math.max(4, Math.round(raw / 2) * 2) : Math.max(2, Math.round(raw)); };
 
 const BK = 8; // 한 칸에서 따로 세는 색 묶음 수
-const K_FILL = 1, K_LINE = 2, K_SHADOW = 3;
+const K_FILL = 1, K_LINE = 2, K_SHADOW = 3, K_GHOST = 4;
 const INK = [20, 18, 22], LIGHT = [247, 243, 236];
 
 export const PIXEL_DEFAULTS = {
@@ -51,7 +51,8 @@ export const PIXEL_DEFAULTS = {
   eyeRing: true,    // 눈 테두리(눈 색) 한 칸을 끊기지 않게
   glint: true,      // 눈 반짝임 한 칸
   lines: null,      // fine 일 때만: [[[x, y]…]…] 가는 선(수염)의 가운데 선(원본 px). 잔 칸 한 줄로 긋는다
-  eyeLine: 0.68,    // fine 일 때만: 눈 윤곽선의 밝기(눈 색에 곱한다. 작을수록 진하다 — 0.5 는 밝은 털에서 너무 진했다, 사용자 2026-12-19)
+  eyeLine: 0.8,     // fine 일 때만: 눈 윤곽선의 밝기(눈 색에 곱한다. 작을수록 진하다 — 0.5·0.68 을 보고 사용자가 80% 로 정했다, 2026-12-19)
+  ghost: false,     // 반투명한 것(서서히 사라지는 효과·옅은 빛)을 면으로 된 반투명 도트로 남긴다(불투명도는 다섯 단계). 끄면 절반 넘게 덮인 칸만 남는다
   inner: false,     // fine 일 때만: 속(큰 칸으로 정한 몸 안쪽)의 색을 잔 칸으로 줄인 것으로 채운다 — 소품(책의 글줄·화면). 바깥 모양과 윤곽선은 큰 칸 그대로
   fine: 1,          // 2·3 이면 몸은 큰 칸 그대로 두고 눈과 윤곽선만 그 배수만큼 잔 칸으로 그린다(결과는 잔 칸 단위, pixelateFine)
 };
@@ -229,6 +230,9 @@ export function pixelate(src, opts) {
     for (let i = 0; i < cols; i++) { const c = j * cols + i; if (!kind[c] && cov[c] >= 0.06 && maxA[c] < 110) kind[c] = K_SHADOW; }
   }
 
+  // 반투명 도트: 몸도 선도 아닌 칸 가운데, 불투명한 것의 가장자리가 아니라(가장 진한 점도 반투명) 옅게 덮인 칸
+  if (o.ghost) for (let c = 0; c < N; c++) if (!kind[c] && maxA[c] < 235 && cov[c] >= 0.1) kind[c] = K_GHOST;
+
   // 색 묶기: 가까운 색을 먼저 본 색 하나로
   const pal = o.palette && o.palette.tol > 0 ? o.palette : null;
   const quant = (r, g, b, out, p) => {
@@ -263,6 +267,8 @@ export function pixelate(src, opts) {
         if (n2) { const m = 1 - o.shadeAmt; r = (rr / n2) * m * 0.98; g = (gg / n2) * m * 0.94; b = (bb / n2) * m * 1.04; }
       }
       quant(r, g, b, out, p); out[p + 3] = 255;
+    } else if (k === K_GHOST) {
+      out[p] = avg[c3]; out[p + 1] = avg[c3 + 1]; out[p + 2] = avg[c3 + 2]; out[p + 3] = (Math.max(1, Math.round(cov[c] * 5)) / 5) * 255;
     } else if (k === K_SHADOW) {
       out[p] = 20; out[p + 1] = 14; out[p + 2] = 24; out[p + 3] = 46;
     } else if (o.softEdge > 0 && o.outline === "none" && cov[c] > 0.03 && maxA[c] >= 128) {
@@ -338,12 +344,14 @@ function pixelateFine(src, o) {
       // 눈 윤곽선(사용자: 눈 같은 건 윤곽선이 있어야): 뜬 눈이면 보이는 눈 바로 바깥의 털 칸 한 줄을 눈 색을 어둡게 한 색으로.
       // 감은 눈·웃는 눈은 선 하나라 두르지 않는다(두르면 굵어진다)
       if (!e.iris || shut) continue;
+      // 눈꺼풀이 조금 내려온 눈(찡그림·졸림): 눈꺼풀에 가린 자리는 털색이라 선이 없으면 눈알 한쪽을 파먹은 것처럼 보였다(사용자 2026-12-19).
+      // 보이는 눈과 맞닿은 눈꺼풀 칸에도 선을 긋는다 — 눈꺼풀 선은 조금 더 진하게(속눈썹처럼 읽히게)
       const ring = [];
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-        const c = j * cols + i; if (!body[c] || inEye[c]) continue;
-        if (inEye[c - 1] === 2 || inEye[c + 1] === 2 || inEye[c - cols] === 2 || inEye[c + cols] === 2) ring.push(c);
+        const c = j * cols + i; if (!body[c] || inEye[c] === 2) continue;
+        if (inEye[c - 1] === 2 || inEye[c + 1] === 2 || inEye[c - cols] === 2 || inEye[c + cols] === 2) ring.push([c, inEye[c] === 1 ? o.eyeLine * 0.62 : o.eyeLine]);
       }
-      for (const c of ring) { out[c * 4] = e.iris[0] * o.eyeLine; out[c * 4 + 1] = e.iris[1] * o.eyeLine; out[c * 4 + 2] = e.iris[2] * Math.min(1, o.eyeLine * 1.08); }
+      for (const [c, k2] of ring) { out[c * 4] = e.iris[0] * k2; out[c * 4 + 1] = e.iris[1] * k2; out[c * 4 + 2] = e.iris[2] * Math.min(1, k2 * 1.08); }
     }
   }
   // 가는 선(수염): 가운데 선을 잔 칸 한 줄로 잇는다. 어두운 털 위에선 밝은 회색, 그 밖엔 짙은 회색 — 어느 털에서도 보이게

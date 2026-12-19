@@ -43,6 +43,8 @@ export interface PixelOptions {
   glint: boolean;
   /** fine 일 때만: 가는 선(수염)의 가운데 선들(원본 px). 잔 칸 한 줄로 긋는다 */
   lines: number[][][] | null;
+  /** 반투명한 것을 면으로 된 반투명 도트로 남긴다(불투명도 다섯 단계) */
+  ghost: boolean;
   /** fine 일 때만: 눈 윤곽선의 밝기(눈 색에 곱한다, 작을수록 진하다) */
   eyeLine: number;
   /** fine 일 때만: 속의 색을 잔 칸으로 줄인 것으로 채운다(소품). 바깥 모양과 윤곽선은 큰 칸 그대로 */

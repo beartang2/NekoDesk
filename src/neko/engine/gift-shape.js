@@ -333,8 +333,19 @@ export function setShapePixel(ctx, cell, fine = 1, glow = PIXEL_GLOW) { if (ctx)
  *   soft 부드러운 빛 그대로 · steps 반투명 도트 띠 셋 · mix 부드러운 빛(옅게) 위에 도트 띠 · dither 도트 띠 + 바깥은 바둑판으로 흩어짐
  */
 export const PIXEL_GLOW = "mix";
-function paintGlowDots(ctx, m, cell, cx, cy, r, rgb, style) {
-  const X = m.e + m.a * cx + m.c * cy, Y = m.f + m.b * cx + m.d * cy, R = r * Math.hypot(m.a, m.b), k = style === "mix" ? 0.62 : 1;
+/**
+ * 픽셀 모드의 빛(모양의 빛무리 말고 따로 그리는 빛 — 조명의 빛 웅덩이): 이 문맥이 픽셀 모드면 (cx, cy) 둘레 r 에 반투명 도트 띠를 얹고
+ * 부드러운 빛에 곱할 세기를 돌려준다(③ 섞기: 부드러운 빛은 옅게 + 도트 띠). 픽셀 모드가 아니면 아무것도 안 그리고 1.
+ * 부르는 쪽은 돌려받은 세기로 부드러운 빛을 그린다. rgb = "r,g,b", peak = 가운데 불투명도
+ */
+export function pixelGlow(ctx, cx, cy, r, rgb, peak) {
+  const pix = ctx && ctx.getTransform ? PIXEL_CTX.get(ctx) : null;
+  if (!pix || pix.glow === "soft") return 1;
+  paintGlowDots(ctx, ctx.getTransform(), pix.cell, cx, cy, r, rgb, pix.glow, peak);
+  return pix.glow === "mix" ? 0.55 : 0;
+}
+function paintGlowDots(ctx, m, cell, cx, cy, r, rgb, style, peak = 0.36) {
+  const X = m.e + m.a * cx + m.c * cy, Y = m.f + m.b * cx + m.d * cy, R = r * Math.hypot(m.a, m.b), k = (style === "mix" ? 0.62 : 1) * (peak / 0.36);
   const ax = Math.round(m.e), ay = Math.round(m.f); // 모양의 기준점(바닥 가운데)이 도트 경계
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
   for (let j = Math.floor((Y - R - ay) / cell); j <= Math.ceil((Y + R - ay) / cell); j++) for (let i = Math.floor((X - R - ax) / cell); i <= Math.ceil((X + R - ax) / cell); i++) {

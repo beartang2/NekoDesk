@@ -3,7 +3,7 @@ import { drawFurniture, furnitureBox, furnitureDirty } from "./engine/furniture-
 import { furnitureSlots, hitDecorAt, motionLoop } from "./engine/decor-draw";
 import { hasMotion, motionNow } from "./engine/gift-shape";
 import { stageS } from "./engine/stage-scale";
-import { setShapePixel } from "./engine/gift-shape";
+import { pixelGlow, setShapePixel } from "./engine/gift-shape";
 import { pixelCell, pixelFine } from "./engine/pixelate";
 import { pixelOf, useNekoStore } from "./nekoStore";
 import { holdTops, placedAt, useNekoFurniture } from "./furniture";
@@ -75,8 +75,10 @@ export function FurnitureLayer({ place, still = false, onMenu }: {
       for (const p of placed) {
         if (p.f.kind !== "lamp" || !p.f.lamp || held.has(p.f.id)) continue;
         const a = Math.min(0.32, 0.06 + (1 - sky.light) * 0.26 + sky.glow * 0.14), r = 160 * S, cy = floorY - 140 * S;
+        // 픽셀 모드: 부드러운 빛은 옅게 깔고 반투명 도트 띠를 얹는다(사용자 2026-12-19, 빛무리 시안 ③)
+        const soft = a * pixelGlow(g, p.x, cy, r, "255,217,143", a);
         const gr = g.createRadialGradient(p.x, cy, 0, p.x, cy, r);
-        gr.addColorStop(0, `rgba(255,217,143,${a})`); gr.addColorStop(1, "rgba(255,217,143,0)");
+        gr.addColorStop(0, `rgba(255,217,143,${soft})`); gr.addColorStop(1, "rgba(255,217,143,0)");
         g.fillStyle = gr; g.fillRect(p.x - r, cy - r, r * 2, r * 2);
       }
       for (const p of placed) {

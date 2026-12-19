@@ -2532,7 +2532,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     drawProps("back");
     for (const A of [cat.act, cat.side]) if (A) { const s = actOf(A.key); if (s.drawBack) s.drawBack(A); }
   }
-  function drawActFront() {
+  function drawActFront(skipFx = false) {
     const c = cat;
     drawProps("wear"); // 몸에 쓰는 것(헤드폰): 내민 앞발·앞 소품(상자 앞벽·그릇)에 가려진다
     const pf = c.actP && c.actP.pawFront; // true 면 가까운 앞발, 배열이면 그 다리들
@@ -2547,8 +2547,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     drawFurnitureFront(); // 상자·캣휠의 앞 겹: 들어간 고양이를 가린다
     for (const o of leftovers) if (o.drawFront) o.drawFront(o.t / o.life);
     for (const A of [c.act, c.side]) if (A) { const s = actOf(A.key); if (s.drawFront) s.drawFront(A); }
-    for (const e of effects) drawEffect(e);
+    if (!skipFx) drawEffects2();
   }
+  /** 떠오르는 효과(음표·하트·부스러기·반짝이). 픽셀 모드에선 앞 소품 겹과 따로 그린다(draw 의 fx 겹) */
+  function drawEffects2() { for (const e of effects) drawEffect(e); }
   /* ---------- 입에 물기 ----------
      아무 물건이나 문다(선물 모양·파일 아이콘). 문 상태는 앱 세션 동안만이고 저장은 호스트 몫이다.
      자리는 매 프레임 머리의 입 기준점에서 구하므로 무대 크기·자리(사이드바·아래 띠·화면 띠)와 무관하다.
@@ -5440,11 +5442,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (!PG || !pixelLayer(pixLayers.cat, PG, catPoints, paintCat, true)) paintCat();
     if (wf || bf) ctx.restore();
     const dreaming = !!dreamC && dreamV > 0.01;
+    // 효과(음표·하트)는 따로: 큰 도트로 줄이면 가는 기둥·꼬리가 먹혀 끊겨 보이고, 1초 15번만 갱신하면 떠오르는 움직임이 뚝뚝 끊긴다
+    // (사용자 2026-12-19: 음표랑 하트 끊겨 보인다). 잔 칸으로, 매 프레임 새로 줄인다 — 작아서 싸다
+    const fxApart = !!PW && effects.length > 0;
     const paintFront = () => {
-      drawActFront();
+      drawActFront(fxApart);
       if (dreaming) DR.drawDream(ctx, c.head.x, c.head.y, S, { face: c.face, k: dreamV, t: reduced.matches ? 0 : time, dark: themeDark, W, H, content: dreamC });
     };
     if (!PW || !hasActFront(dreaming) || !pixelLayer(pixLayers.front, PW, stagePoints, paintFront, false)) paintFront();
+    if (fxApart && !pixelLayer(pixLayers.fx, { ...PW, cell: PG.base / PG.fine, fine: 1, thin: true, fresh: true }, stagePoints, drawEffects2, false)) drawEffects2();
     drawDecor(ctx, true); // 뒤에 숨기: 고양이 앞에 오는 물건
     drawEffects();
     // 낚싯대 바구니·막대·실·장난감은 맨 위(사용자: 캣휠 뒤로 막대가 박혀 보였다) — 가구(정지 층·엔진 가구 앞 겹)·선물·고양이보다 앞.
@@ -5527,7 +5533,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   // 고양이(몸·얼굴·입은 것·입에 문 것)와 얼굴 앞에 내민 발 — 발은 헤드폰보다 앞이라 따로 찍는다(drawActFront)
   // 활동 소품(엔진이 직접 그리는 책·그릇·털실·헤드폰·효과·꿈 말풍선·낚싯대)은 무대 전체를 겹으로: 고양이 뒤(back)·앞(front)·맨 위 장난감(toys)
   const layer = () => ({ out: null, g: null, kept: null });
-  const pixLayers = { cat: layer(), paw: layer(), back: layer(), front: layer(), toys: layer() };
+  const pixLayers = { cat: layer(), paw: layer(), back: layer(), front: layer(), toys: layer(), fx: layer() };
   let pixPropPal = null; // 소품의 색 묶음(고양이 것과 따로 — 소품 색이 털색 띠를 흔들지 않게)
   const stagePoints = (add) => { add(RX, RY, 0); add(RX + RW, RY + RH, 0); };
   const hasActBack = () => leftovers.some((o) => o.kind === "prop" && o.layer === "back") || [cat.act, cat.side].some((A) => A && (A.props.some((p) => p.layer === "back") || actOf(A.key).drawBack));
@@ -5656,7 +5662,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const B = pixelBox(G, points);
     if (!B) { L.kept = null; return false; }
     // 소품 겹(G.prop)은 무대 전체라 넓다: 속을 잔 칸으로 그릴 때만 잔 칸 하나가 3px 이 되게 키운다
-    const q0 = G.prop ? Math.max(1, (G.fine > 1 ? 3 * G.fine : 0) / G.cell) : G.q, q = B.w * B.h * q0 * q0 > 3.2e6 ? 1 : q0, w = Math.ceil(B.w * q), h = Math.ceil(B.h * q);
+    const q0 = G.prop ? Math.max(1, (G.fine > 1 ? 3 * G.fine : G.thin ? 3 : 0) / G.cell) : G.q, q = B.w * B.h * q0 * q0 > 3.2e6 ? 1 : q0, w = Math.ceil(B.w * q), h = Math.ceil(B.h * q);
     if (!pixCv) { pixCv = document.createElement("canvas"); pixG = pixCv.getContext("2d", { willReadFrequently: true }); }
     if (!L.out) { L.out = document.createElement("canvas"); L.g = L.out.getContext("2d"); }
     if (!pixG || !L.g) { L.kept = null; return false; }
@@ -5686,6 +5692,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       // 고양이 겹: 몸과 바깥 윤곽선은 큰 칸 그대로, 눈만 잔 칸으로 얹고 수염은 잔 칸 한 줄(pixelate 의 fine·lines)
       // 소품 겹: 바깥 모양과 윤곽선은 큰 칸 그대로, 속만 잔 칸으로(inner)
       fine: isCat || G.prop ? G.fine : 1, inner: !!G.prop && G.fine > 1,
+      ghost: !!G.prop, // 서서히 사라지는 효과·옅은 빛은 반투명 도트로(뚝 사라지지 않게)
+      keep: G.thin ? 0.3 : 0.5, // 효과 겹: 가는 것(음표 기둥)이 끊기지 않게 조금만 덮여도 남긴다
       lines: isCat && G.fine > 1 && WHISKERS ? whiskerLines().map((pts) => pts.map(([x, y]) => [(x - RX) * DPR * q - B.x * q, (y - RY) * DPR * q - B.y * q])) : null,
     });
     const skip = r.fine || 1; // 결과의 한 칸 = 큰 칸의 1/skip. 첫 skip 칸·줄은 격자 앞 자투리(비어 있다)
