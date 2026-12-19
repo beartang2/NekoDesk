@@ -82,7 +82,11 @@ export function pixelate(src, opts) {
     const even = Math.round((2 * e.r) / cell) % 2 === 0;
     const snap = (v, off) => (even ? off + Math.round((v - off) / cell) * cell : off + (Math.floor((v - off) / cell) + 0.5) * cell);
     const tx = o.eyeSnap ? snap(e.x, ox) : e.x, ty = o.eyeSnap ? snap(e.y, oy) : e.y;
-    return { tx, ty, dx: e.x - tx, dy: e.y - ty, r: e.r, rx: Math.max(cell * 0.5, e.rx || e.r), reach: e.r + cell * 0.9, iris: e.iris || null, glint: e.glint || null, dots: (2 * e.r) / cell, closed: e.closed || 0, cells: [] };
+    return { tx, ty, dx: e.x - tx, dy: e.y - ty, r: e.r, rx: Math.max(cell * 0.5, e.rx || e.r), reach: e.r + cell * 0.9, iris: e.iris || null, glint: e.glint || null, dots: (2 * e.r) / cell, closed: e.closed || 0, cells: [],
+      // rot = 고개 기울기(눈 타원이 그만큼 돈다). top·bottom = 눈꺼풀 선(눈 가운데에서 잰 높이, 원본 px, 눈의 위아래 방향으로):
+      // top 위·bottom 아래는 눈꺼풀에 가렸다. 없으면 다 뜬 눈
+      cs: Math.cos(e.rot || 0), sn: Math.sin(e.rot || 0), rot: e.rot || 0,
+      top: Number.isFinite(e.top) ? e.top : -Infinity, bottom: Number.isFinite(e.bottom) ? e.bottom : Infinity };
   });
 
   for (let j = 0; j < rows; j++) {
@@ -134,9 +138,10 @@ export function pixelate(src, opts) {
       if (!used) { col[c3] = avg[c3]; col[c3 + 1] = avg[c3 + 1]; col[c3 + 2] = avg[c3 + 2]; if (mask && opaque) holes.push(c); continue; }
       // 눈 테두리: 눈 가장자리 한 칸 띠에 눈 색이 조금이라도 걸치면 눈 색으로
       if (iris) { eyeScore[c] = nIris / opaque; eyeInk[c] = Math.min(255, Math.round((nInk / opaque) * 255)); eye.cells.push(c); }
-      if (iris && o.eyeRing && eye.closed < 0.6 && nIris / opaque >= 0.05) {
-        const ux = (cx - eye.tx) / eye.rx, uy = (cy - eye.ty) / eye.r, q = Math.sqrt(ux * ux + uy * uy), band = cell / Math.min(eye.rx, eye.r);
-        if (q >= 1 - 0.8 * band && q <= 1.02) { col[c3] = iris[0]; col[c3 + 1] = iris[1]; col[c3 + 2] = iris[2]; continue; }
+      if (iris && o.eyeRing && eye.closed < 0.85 && nIris / opaque >= 0.05) {
+        const dx0 = cx - eye.tx, dy0 = cy - eye.ty, lv = -dx0 * eye.sn + dy0 * eye.cs; // 눈의 방향으로 돌린 자리
+        const ux = (dx0 * eye.cs + dy0 * eye.sn) / eye.rx, uy = lv / eye.r, q = Math.sqrt(ux * ux + uy * uy), band = cell / Math.min(eye.rx, eye.r);
+        if (q >= 1 - 0.8 * band && q <= 1.02 && lv > eye.top && lv < eye.bottom) { col[c3] = iris[0]; col[c3 + 1] = iris[1]; col[c3 + 2] = iris[2]; continue; }
       }
       if (o.pick === "avg") { col[c3] = avg[c3]; col[c3 + 1] = avg[c3 + 1]; col[c3 + 2] = avg[c3 + 2]; continue; }
       if (o.pick === "center") {
@@ -188,7 +193,7 @@ export function pixelate(src, opts) {
   // 감은 눈·웃는 눈(가는 곡선): 세로로 이어진 후보 가운데 가장 많이 걸친 칸 하나씩만 골라 한 칸 굵기의 선으로 남긴다.
   // 밝은 털이면 눈꺼풀의 검은 띠를, 어두운 털이면 눈 색 가장자리를 선 색으로 쓴다
   if (o.eyeRing) for (const e of eyes) {
-    if (e.closed < 0.6 || !e.iris || !e.cells.length) continue;
+    if (e.closed < 0.85 || !e.iris || !e.cells.length) continue;
     let inky = 0; for (const c of e.cells) if (eyeInk[c] > 230) inky++;
     const dark = inky / e.cells.length > 0.4; // 털이 어둡다: 검은 띠는 안 보이니 눈 색 가장자리만 센다
     const set = new Set(e.cells), raw = (c) => (set.has(c) ? eyeScore[c] + (dark ? 0 : eyeInk[c] / 255) : 0);
@@ -285,7 +290,7 @@ export function pixelate(src, opts) {
     const p = (j * cols + i) * 4; out[p] = 255; out[p + 1] = 255; out[p + 2] = 255;
   }
   // x0·y0 = 첫 칸의 왼쪽 위(원본 px): 원본 자리 x 는 칸 floor((x - x0) / cell)
-  return { cols, rows, data: out, kind, eyes: eyes.map((e) => ({ x: e.tx, y: e.ty, r: e.r, rx: e.rx, closed: e.closed, iris: e.iris })), ox, oy, cell, x0: ox - cell, y0: oy - cell, fine: 1, box: bx1 < 0 ? null : { x: bx0, y: by0, w: bx1 - bx0 + 1, h: by1 - by0 + 1 } };
+  return { cols, rows, data: out, kind, eyes: eyes.map((e) => ({ x: e.tx, y: e.ty, r: e.r, rx: e.rx, closed: e.closed, iris: e.iris, top: e.top, bottom: e.bottom, cs: e.cs, sn: e.sn })), ox, oy, cell, x0: ox - cell, y0: oy - cell, fine: 1, box: bx1 < 0 ? null : { x: bx0, y: by0, w: bx1 - bx0 + 1, h: by1 - by0 + 1 } };
 }
 
 /**
@@ -324,7 +329,7 @@ function pixelateFine(src, o) {
     const det = pixelate(src, { ...o, fine: 1, inner: false, cell: cf, ox: big.x0, oy: big.y0, samples: Math.max(2, Math.min(4, Math.round(cf))), outline: "none", lines: null });
     const di = Math.round((big.x0 - det.x0) / cf), dj = Math.round((big.y0 - det.y0) / cf); // 잔 칸 번호의 어긋남
     for (const e of det.eyes) {
-      const shut = e.closed >= 0.6, reach = e.r + cf * 2;
+      const shut = e.closed >= 0.85, reach = e.r + cf * 2;
       const i0 = Math.max(1, Math.floor((e.x - reach - big.x0) / cf)), i1 = Math.min(cols - 2, Math.ceil((e.x + reach - big.x0) / cf));
       const j0 = Math.max(1, Math.floor((e.y - reach - big.y0) / cf)), j1 = Math.min(rows - 2, Math.ceil((e.y + reach - big.y0) / cf));
       const eyeish = (r, g, b) => { // 눈 색·눈동자(검정)·반짝임
@@ -332,9 +337,15 @@ function pixelateFine(src, o) {
         if (!e.iris) return false;
         const dr = r - e.iris[0], dg = g - e.iris[1], db = b - e.iris[2]; return dr * dr + dg * dg + db * db < 2500;
       };
-      const inEye = new Uint8Array(cols * rows); // 1 = 눈으로 가져온 칸, 2 = 그 가운데 보이는 눈(눈 색·눈동자)
+      const inEye = new Uint8Array(cols * rows); // 1 = 눈 안이지만 눈꺼풀에 가린 칸, 2 = 보이는 눈(눈 색·눈동자)
+      // 눈꺼풀 선은 잔 칸 줄에 맞춘 곧은 선으로 자른다: 찍어 본 색으로 정하면 선이 걸친 줄이 칸마다 달라 윗선이 들쭉날쭉했다
+      // (사용자 2026-12-19: 신문 읽는 눈 찡그린 부분이 이상하다)
+      // (눈 타원은 고개 기울기만큼 돌려서 본다 — 안 돌리면 고개를 숙인 눈의 윗선이 한쪽만 솟는다)
+      const top = Number.isFinite(e.top) ? Math.round(e.top / cf) * cf : -Infinity, bottom = Number.isFinite(e.bottom) ? Math.round(e.bottom / cf) * cf : Infinity;
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-        const ux = (big.x0 + (i + 0.5) * cf - e.x) / e.rx, uy = (big.y0 + (j + 0.5) * cf - e.y) / e.r; if (ux * ux + uy * uy > 1.04) continue;
+        const dx0 = big.x0 + (i + 0.5) * cf - e.x, dy0 = big.y0 + (j + 0.5) * cf - e.y, lv = -dx0 * e.sn + dy0 * e.cs;
+        const ux = (dx0 * e.cs + dy0 * e.sn) / e.rx, uy = lv / e.r; if (ux * ux + uy * uy > 1.04) continue;
+        if (!shut && (lv < top || lv > bottom)) { if (body[j * cols + i]) inEye[j * cols + i] = 1; continue; } // 가린 칸: 큰 칸 털색 그대로
         const si = i + di, sj = j + dj; if (si < 0 || sj < 0 || si >= det.cols || sj >= det.rows) continue;
         const c = j * cols + i, sp = (sj * det.cols + si) * 4; if (!body[c] || det.data[sp + 3] < 255) continue;
         const r = det.data[sp], g = det.data[sp + 1], b = det.data[sp + 2], vis = eyeish(r, g, b);

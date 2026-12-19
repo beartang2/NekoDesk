@@ -188,6 +188,8 @@ export interface NekoOptions {
   /** 기본 true. false 면 수염을 안 그린다(실루엣을 뜰 때 — NekoPortrait nekoShape) */
   whiskers?: boolean;
   appearance?: Partial<NekoAppearance>;
+  /** 눈꺼풀 선을 완만하게 그린다(픽셀 모드가 그릴 때와 같게). 그림을 밖에서 도트로 줄일 때 쓴다 */
+  flatLids?: boolean;
 }
 
 export interface NekoController {

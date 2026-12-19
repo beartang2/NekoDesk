@@ -55,7 +55,7 @@ const result = await page.evaluate(async ({ look, dotsList, shots, fps, frames, 
   const { createNeko, pixelate, coatColors, hex2rgb } = E;
   const SCALE = 1.3, DPR = 2, REF = 128, W = 640, H = 440;
   const cv = document.createElement("canvas"); Object.assign(cv.style, { width: W + "px", height: H + "px", position: "fixed", left: "0", top: "0" }); document.body.append(cv);
-  const n = createNeko(cv, { transparent: true, scale: SCALE, maxDpr: DPR, maxFps: 0, wander: false, whiskers: false, appearance: look });
+  const n = createNeko(cv, { transparent: true, scale: SCALE, maxDpr: DPR, maxFps: 0, wander: false, whiskers: false, flatLids: true, appearance: look });
   n.pause();
   const g = cv.getContext("2d"), clamp = (v, a, b) => (v < a ? a : v > b ? b : v), smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
   /** 두 눈의 자리(엔진 drawEye 와 같은 식) — 눈을 격자에 맞춰 찍는 데 쓴다 */
@@ -66,7 +66,7 @@ const result = await page.evaluate(async ({ look, dotsList, shots, fps, frames, 
     py += smooth((sm - 0.5) / 0.4) * 1.05 * R;
     const gx = (px - pr * 0.4) * sx * sgn, gy = py - pr * 0.45, yU = -1.08 * R + (R - T + 1.08 * R) * lid, yD = 1.08 * R + (-0.14 * R + T - 1.08 * R) * sm;
     const shown = Math.max(lid, sm) < 0.98 && gy > yU + 1.2 * S && gy < yD - 1.2 * S, cs = Math.cos(c.headRot), sn = Math.sin(c.headRot);
-    return [-9.5, 15.5].map((lx) => { const e = n.debug.H2W(lx, 0); return { x: e[0] * DPR, y: e[1] * DPR, r: R * DPR, rx: R * sx * DPR, iris, closed: Math.max(lid, sm), glint: shown ? { x: (e[0] + gx * cs - gy * sn) * DPR, y: (e[1] + gx * sn + gy * cs) * DPR } : null }; });
+    return [-9.5, 15.5].map((lx) => { const e = n.debug.H2W(lx, 0); return { x: e[0] * DPR, y: e[1] * DPR, r: R * DPR, rx: R * sx * DPR, iris, closed: Math.max(lid, sm), rot: c.headRot, top: yU * DPR, bottom: yD * DPR, glint: shown ? { x: (e[0] + gx * cs - gy * sn) * DPR, y: (e[1] + gx * sn + gy * cs) * DPR } : null }; });
   };
   const seeds = []; (function walk(o) { for (const v of Object.values(o)) { if (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v)) seeds.push(hex2rgb(v)); else if (v && typeof v === "object") walk(v); } })(coatColors(look));
   /**

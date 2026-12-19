@@ -10,6 +10,11 @@ export interface PixelEye {
   /** 0 뜬 눈 … 1 감은 눈(웃는 눈 포함). 0.6 넘으면 한 칸 굵기 선으로 그린다 */
   closed?: number;
   glint?: { x: number; y: number } | null;
+  /** 고개 기울기(라디안): 눈 타원이 그만큼 돈다 */
+  rot?: number;
+  /** 눈꺼풀 선(눈 가운데에서 잰 높이, 원본 px, 눈의 위아래 방향): top 위·bottom 아래는 가렸다. 없으면 다 뜬 눈 */
+  top?: number;
+  bottom?: number;
 }
 
 export interface PixelOptions {

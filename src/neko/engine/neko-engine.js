@@ -43,6 +43,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   // 앱 안의 네코(사이드바·채팅 바 아래)는 이 옵션 없이 예전 그대로다.
   const WORLD = !!options.world;
   const STILL = !!options.still; // 정지 그림을 찍는 엔진: 떠다니는 음표를 안 띄운다(잘라 낼 때 그림에 섞인다)
+  const FLAT_LIDS = !!options.flatLids; // 눈꺼풀 선을 완만하게: 그림을 밖에서 도트로 줄일 때(스프라이트 뽑기) — 픽셀 모드가 그릴 때와 같은 눈
   const WHISKERS = options.whiskers !== false; // 실루엣을 뜨는 엔진(머릿속 그림)은 수염을 뺀다 — 가는 선이 모양에 점점이 낀다
   const DESKTOP = WORLD || options.transparent !== false;
   // 크기: "height" 면 무대 높이로(앱 패널), "stage" 면 시안 공식(폭·높이 중 작은 쪽)
@@ -5232,7 +5233,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     // 가려진 쪽엔 밑의 털·무늬가 그대로 보인다. 눈꺼풀 가장자리는 눈보다 완만한 곡선이라, 끝까지 닫히면 남는 모양이
     // 가운데가 도톰하고 양 끝이 뾰족한 초승달(감은 눈 ‿, 웃는 눈 ^)이 된다 → 뜬 눈에서 닫히며 자연스럽게 바뀐다.
     // 픽셀 모드: 눈꺼풀 선을 더 완만하게(사용자 2026-12-19: 찡그리는 각도가 조금 더 완만하면) — 가파른 곡선은 잔 칸에서 계단이 져 눈알을 파먹은 것처럼 보였다
-    const lid = c.lid.x, sm = c.smile.x, T = 0.27 * R, RL = (PIXDRAW ? 2.2 : 1.35) * R, N = 16;
+    const lid = c.lid.x, sm = c.smile.x, T = 0.27 * R, RL = (PIXDRAW || FLAT_LIDS ? 5 : 1.35) * R, N = 16;
     // 웃을 땐 아래 눈꺼풀이 올라오는 동시에 위 눈꺼풀도 눈 윗선 모양 그대로 내려와서, 둘이 가운데서 만나 아치(^)가 눈 한가운데 남는다
     const cS = lerp(0, 0.86 * R, sm), yU = lerp(-1.08 * R, R - T, lid), yD = lerp(1.08 * R, -0.14 * R + T, sm);
     const smileTop = (p) => { for (let i = 0; i <= N; i++) { const x = -1.05 * R + (2.1 * R * i) / N; p.lineTo(x, cS - Math.sqrt(Math.max(0, R * R - x * x))); } };
@@ -5262,7 +5263,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     // 다 닫히면 남은 초승달이 검게 된다(눈 색을 검정과 섞지 않으니 중간에 탁해지지 않는다)
     const kU = smooth((lid - 0.35) / 0.65), kD = smooth((sm - 0.35) / 0.65);
     const band = (y0, dir, k) => {
-      const bt = T * 1.08 * k, p = new Path2D();
+      // 픽셀 모드·완만한 눈꺼풀: 검은 띠를 얇게 — 반쯤 감은 눈이 도트에서 검은 쐐기처럼 뭉치지 않고 눈 색이 보이게(사용자 2026-12-19: 신문 읽는 눈이 이상하다)
+      const bt = T * 1.08 * k * (PIXDRAW || FLAT_LIDS ? 0.4 : 1), p = new Path2D();
       for (let i = 0; i <= N; i++) { const x = -1.05 * R + (2.1 * R * i) / N; p.lineTo(x, y0 - dir * (RL - Math.sqrt(RL * RL - x * x))); }
       for (let i = N; i >= 0; i--) { const x = -1.05 * R + (2.1 * R * i) / N; p.lineTo(x, y0 + dir * bt - dir * (RL - Math.sqrt(RL * RL - x * x))); }
       p.closePath(); ctx.fillStyle = INK; ctx.fill(p);
@@ -5620,7 +5622,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const at = (x, y) => ({ x: (x - RX) * k - B.x * q, y: (y - RY) * k - B.y * q });
     return [-12.5 + FO, 12.5 + FO].map((lx) => {
       const e = H2W(lx, 0);
-      return { ...at(e[0], e[1]), r: R * k, rx: R * sx * k, iris, closed: Math.max(lid, sm), glint: shown ? at(e[0] + gx * cs - gy * sn, e[1] + gx * sn + gy * cs) : null };
+      return { ...at(e[0], e[1]), r: R * k, rx: R * sx * k, iris, closed: Math.max(lid, sm), rot: c.headRot, top: yU * k, bottom: yD * k, glint: shown ? at(e[0] + gx * cs - gy * sn, e[1] + gx * sn + gy * cs) : null };
     });
   }
   function pixelPalette(tol) {
