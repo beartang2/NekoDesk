@@ -20,6 +20,36 @@ type Slot = ChipFile & { id: number; sig: string };
 
 let seq = 0;
 
+/**
+ * 문서는 한 번에 하나씩 읽는다(사진은 같이). 큰 PDF 둘을 한꺼번에 붙이면 폰이 두 문서를 동시에 열어 메모리를 넘겨 iOS 가 앱을 껐다
+ * (88MB·38MB 문제집 PDF, 2026-12-09). 칩은 받는 순간 다 생기고 읽기만 차례로 — 차례가 오기 전에 ✕ 하면 읽지 않는다.
+ * 비어 있으면 바로 시작한다. 입력창마다 따로다(한쪽에서 오래 읽어도 다른 입력창은 안 막는다)
+ */
+export function docQueue() {
+  let busy = false;
+  const waiting: (() => void)[] = [];
+  return function inTurn<T>(job: () => Promise<T>): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const run = () => {
+        busy = true;
+        let p: Promise<T>;
+        try {
+          p = job();
+        } catch (e) {
+          p = Promise.reject(e); // 바로 던져도 다음 차례는 간다
+        }
+        void p.then(resolve, reject).finally(() => {
+          const next = waiting.shift();
+          if (next) next();
+          else busy = false;
+        });
+      };
+      if (busy) waiting.push(run);
+      else run();
+    });
+  };
+}
+
 /** 파일 하나를 보낼 첨부로 읽는다. 못 읽으면 docError(칩 '못 읽음 · 까닭', 네코에게도 이름과 까닭 한 줄). warning 은 읽었지만 알릴 것 */
 export async function readAttachment(file: File, onProgress: (done: number) => void): Promise<{ got: AttachedFile; warning?: string }> {
   const base = { name: file.name, content: "", size: file.size, type: file.type };
@@ -51,6 +81,9 @@ export function useAttach({ onNote, onReady }: {
   const [armed, setArmed] = useState(false);
   // 입력창에 있는 칩(id → sig). 렌더를 기다리지 않고 바로 본다 — 끌어 놓기 처리기는 예전 렌더의 add 를 쥐고 있고, 연달아 놓은 것도 걸러야 한다
   const live = useRef(new Map<number, string>());
+  const turn = useRef<ReturnType<typeof docQueue> | null>(null);
+  if (!turn.current) turn.current = docQueue();
+  const inTurn = turn.current;
   const noteRef = useRef(onNote);
   noteRef.current = onNote;
   const readyRef = useRef(onReady);
@@ -70,8 +103,13 @@ export function useAttach({ onNote, onReady }: {
       added = true;
       setFiles((prev) => [...prev, { id, sig, name: file.name, content: "", size: file.size, type: file.type, reading: true }]);
       // 진행 이벤트는 결과보다 늦게 올 수 있다 — 다 읽은 칩은 그대로
-      void readAttachment(file, (p) => patch(id, (f) => (f.reading === undefined ? f : { ...f, reading: p }))).then(({ got, warning }) => {
-        if (!live.current.has(id)) return; // 그새 ✕
+      const onProgress = (p: number) => patch(id, (f) => (f.reading === undefined ? f : { ...f, reading: p }));
+      const read = docKindOf(file.name)
+        ? inTurn(() => (live.current.has(id) ? readAttachment(file, onProgress) : Promise.resolve(null)))
+        : readAttachment(file, onProgress);
+      void read.then((r) => {
+        if (!r || !live.current.has(id)) return; // 그새 ✕
+        const { got, warning } = r;
         patch(id, () => ({ ...got, id, sig }));
         const note = warning ?? (got.doc ? takeDocNotice() : null) ?? (got.dataUrl ? takePhotoNotice() : null);
         if (note) noteRef.current(note);
