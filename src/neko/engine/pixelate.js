@@ -345,11 +345,11 @@ function pixelateFine(src, o) {
       // 감은 눈·웃는 눈은 선 하나라 두르지 않는다(두르면 굵어진다)
       if (!e.iris || shut) continue;
       // 눈꺼풀이 조금 내려온 눈(찡그림·졸림): 눈꺼풀에 가린 자리는 털색이라 선이 없으면 눈알 한쪽을 파먹은 것처럼 보였다(사용자 2026-12-19).
-      // 보이는 눈과 맞닿은 눈꺼풀 칸에도 선을 긋는다 — 눈꺼풀 선은 조금 더 진하게(속눈썹처럼 읽히게)
+      // 보이는 눈과 맞닿은 눈꺼풀 칸에도 선을 긋는다 — 눈 윤곽선과 같은 색으로(색을 하나 더 쓰지 않는다, 사용자)
       const ring = [];
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
         const c = j * cols + i; if (!body[c] || inEye[c] === 2) continue;
-        if (inEye[c - 1] === 2 || inEye[c + 1] === 2 || inEye[c - cols] === 2 || inEye[c + cols] === 2) ring.push([c, inEye[c] === 1 ? o.eyeLine * 0.62 : o.eyeLine]);
+        if (inEye[c - 1] === 2 || inEye[c + 1] === 2 || inEye[c - cols] === 2 || inEye[c + cols] === 2) ring.push([c, o.eyeLine]);
       }
       for (const [c, k2] of ring) { out[c * 4] = e.iris[0] * k2; out[c * 4 + 1] = e.iris[1] * k2; out[c * 4 + 2] = e.iris[2] * Math.min(1, k2 * 1.08); }
     }
