@@ -40,8 +40,8 @@ const gift = (id: string): NekoGift => ({ id, at: "", title: id, body: "", shape
 beforeEach(() => {
   store.clear();
   setOpenStage(0); setArrival(false); clearMade(); setTreeK(Infinity); __resetXmasSpots();
-  setSeason(OFF);
-  setXmasDev(null);
+  setXmasDev(null); // 먼저: 실제 날짜로 다시 본다(refreshXmas) — 12/20~25 에 돌리면 때가 켜진다
+  setSeason(OFF); // 그 뒤에 끈다(시험은 오늘 날짜와 상관없이 '때가 아님'에서 시작한다)
   useNekoGifts.setState({ gifts: [], loaded: false });
   h.leak.mockReset().mockReturnValue(false);
   h.think.mockReset().mockResolvedValue(null);
