@@ -282,7 +282,7 @@ describe("털실 줄 타기(엔진)", { timeout: 60_000 }, () => {
   };
   /** 줄 타기 자취: 줄마다 걸린 자리(종류·자리)·걸린 때 몸 자리·줄이 선 각의 폭·최고 빠르기·놓는 걸음의 속도 변화, 걸린 자리가 그림판 밖(안 보임)이던 걸음 수, 당겨 솟구친 수 */
   const ropes = (y: ReturnType<typeof yard>, steps = 120 * 14) => {
-    const c = y.c, list: { kind: string; ax: number; ay: number; x: number; y: number; lo: number; hi: number; vmax: number; jump: number }[] = [];
+    const c = y.c, list: { kind: string; ax: number; ay: number; x: number; y: number; lo: number; hi: number; vmax: number; jump: number; dur: number; slow: number }[] = [];
     let prev = "", pv = [0, 0], cur: (typeof list)[number] | null = null, unseen = 0, yanks = 0, yanking = false, maxStep = 0, maxV = 0, px = c.x, py = c.y, spun = 0, nan = false;
     y.run(steps, (i) => {
       const f = c.fly, r = f?.key === "swing" ? f.rig : null, mode = r?.mode ?? "", a = r?.path ? r.path[r.i!] : null;
@@ -291,7 +291,8 @@ describe("털실 줄 타기(엔진)", { timeout: 60_000 }, () => {
       px = c.x; py = c.y;
       if (mode === "hang" && a) {
         const ang = Math.atan2(c.x - a.x, c.y - a.y);
-        if (prev !== "hang") { cur = { kind: a.kind ?? "top", ax: a.x, ay: a.y, x: c.x, y: c.y, lo: ang, hi: ang, vmax: 0, jump: 0 }; list.push(cur); }
+        if (prev !== "hang") { cur = { kind: a.kind ?? "top", ax: a.x, ay: a.y, x: c.x, y: c.y, lo: ang, hi: ang, vmax: 0, jump: 0, dur: 0, slow: 1e9 }; list.push(cur); }
+        cur!.dur += 1 / 120; if (r!.mt! > 0.15) cur!.slow = Math.min(cur!.slow, Math.hypot(c.vx, c.vy)); // 매달린 시간 · 걸린 뒤 가장 느렸던 때(끝까지 올라 멈췄다 되돌아오면 0 가까이)
         cur!.lo = Math.min(cur!.lo, ang); cur!.hi = Math.max(cur!.hi, ang); cur!.vmax = Math.max(cur!.vmax, Math.hypot(c.vx, c.vy));
         if (r!.yank != null && !yanking) yanks++;
         yanking = r!.yank != null;
@@ -324,6 +325,8 @@ describe("털실 줄 타기(엔진)", { timeout: 60_000 }, () => {
         for (const o of t.list) {
           expect(o.hi - o.lo).toBeGreaterThan(1.2); // 줄마다 70° 넘게 흔든다
           expect(o.jump).toBeLessThan(150 * S); // 놓는 걸음에 속도가 안 끊긴다
+          expect(o.dur).toBeLessThan(0.8); // 한 번 흔들고 놓는다(끝까지 올라 멈췄다 한 번 더 왕복하지 않는다)
+          expect(o.slow).toBeGreaterThan(200 * S); // 매달린 채 멈춰 서지 않는다
           expect(Math.hypot(o.ax - o.x, o.ay - o.y)).toBeLessThan(300 * S); // 걸 때 줄이 그림판 안에 드는 길이
         }
         for (let i = 1; i < t.list.length; i++) expect(t.list[i].y).toBeLessThan(t.list[i - 1].y); // 걸 때마다 더 높이
