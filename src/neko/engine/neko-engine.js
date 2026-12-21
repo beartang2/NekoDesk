@@ -332,6 +332,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     pupil: new Spring2(), pupilSize: new Spring(1), lid: new Spring(0), smile: new Spring(0), blinkFast: 0,
     mode: "idle", modeT: 0, gait: 0, target: null, speed: 0,
     resume: false, jumpFromWalk: false, afterGrab: false,
+    calm: 0, calmK: 1, // 닿은 뒤 멈칫(land → calmLand): 남은 시간 · 눌림 스프링 세기 배율. 그 동안은 되튐 없이(임계 감쇠) 낮았다가 일어난다
     legs: LEG_DEFS.map((d, idx) => ({ ...d, idx, def: d, r: d.r.slice(), probe: jigProbe(d.hip[0], d.hip[1] + 8), foot: new Spring2(), off: 0, lift: 0, off0: 0, lift0: 0, hipW: [0, 0], knee: [0, 0], footW: [0, 0], pt: [0, 0], ptMode: "" })),
     tail: Array.from({ length: TAIL_N }, () => ({ x: 0, y: 0, px: 0, py: 0 })),
     // 꼬리: tailA = 마디 각도·각속도, tailS = 지금 자세(목표로 천천히 따라감), tailFlick = 끝 까딱, tailRoot = 뿌리 속도·가속도
@@ -456,6 +457,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     c.mode = m; c.modeT = 0;
     if (m !== "land") c.landFx = null; // 착지 동작(날다 내려앉음)은 내려앉음 상태 동안만 — 잡히거나 걷거나 활동하면 바로 끝
     if (m === "grabbed") c.preLand = null;
+    if (m === "grabbed" || m === "air" || m === "fall" || m === "crouch") c.calm = 0; // 멈칫은 닿은 뒤에만 — 다시 뛰거나 잡히면 원래 말랑한 스프링으로
     if (m !== "crouch") c.ride = null; // 창 타기는 웅크린 채로만(잡힘·떨어짐·멈춤이면 끝)
     if (m !== "walk" && m !== "idle") c.trot = false; // 종종걸음은 들어와 멈출 때까지(돌아서느라 잠깐 서는 건 이어 간다)
     if (m === "walk" || m === "idle" || POSE_MODES.has(m) || m === "act") for (const L of c.legs) { L.off0 = L.off; L.lift0 = L.lift; }
@@ -525,8 +527,22 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     setMode("land");
     for (const L of c.legs) { L.off0 = L.off; L.lift0 = 0; }
     landFxStart(imp, vx); // 날다 내려앉았다: 착지 다섯 가지 중 하나
+    if (!c.landFx && !c.afterGrab) calmLand(imp); // 사뿐히·점프·떨어짐: 멈칫만(고개 까딱·털기 없이). 구르기·짠·엉덩방아·히어로와 잡혔다 놓인 뒤 그루밍은 그대로
     if (!c.perch && c.pendingAct) { const k = c.pendingAct; c.pendingAct = null; startAct(k); } // 창에서 내려와 하려던 것
     else if (c.perch && c.pendingAct && !c.hopDir) hopDown(c.x < (c.perch.x0 + c.perch.x1) / 2 ? -1 : 1); // 아래 발판(캣타워 1층)에 내렸다: 바닥까지 마저
+  }
+  /* ---------- 닿은 뒤 멈칫(사용자 결정 2026-12-21: 착지 때 고개를 까딱이며 터는 모션을 빼고 멈칫만) ----------
+     사뿐히·점프·떨어짐으로 닿으면 놀란 듯 몸을 살짝 낮췄다가 되튐 없이 곧바로 일어난다. 눌림·웅크림·귀 스프링을 임계 감쇠로 풀어(말랑해도 몸이 위아래로
+     출렁이거나 귀가 털리지 않게) 몸은 한 번 낮아졌다 돌아오기만 하고, 표정은 눈·귀로만 — 눈동자가 조금 커지고 귀를 살짝 눕혔다 푼다(눈을 찡그리거나
+     귀를 터는 일 없이). 세게 닿으면(hardLand) 더 낮고 느리게 일어나 무게가 남는다. 되튐이 가라앉는 동안(CALM)만 이 길이고, 구르기·짠·엉덩방아·히어로와
+     잡혔다 놓인 뒤 그루밍은 이 길을 안 탄다(land) */
+  const CALM = 0.7, CALM_HARD = 0.95;
+  const squashK = () => lerp(330, 165, cat.soft); // 눌림 스프링 세기(말랑할수록 약하다)
+  function calmLand(imp) {
+    const c = cat, depth = lerp(0.028, 0.16, clamp((imp / S - 100) / 1200, 0, 1)); // 가장 낮을 때 눌린 비율(닿는 세기에 따라)
+    c.calm = c.hardLand ? CALM_HARD : CALM; c.calmK = c.hardLand ? 0.6 : 1;
+    c.squash.v = -depth * Math.sqrt(squashK() * c.calmK) * Math.E; // 임계 감쇠가 depth 만큼 낮아졌다 돌아오게 하는 처음 속도(바닥 1/ω 에서 v/(ωe))
+    c.ears.forEach((e) => (e.v = 0)); // 날아 들어온 귀 속도도 털지 않는다
   }
   /* ---------- 놓인 뒤 머쓱한 그루밍(사용자 결정 2026-12-18: 털기를 빼고 고양이스러운 그루밍) ----------
      잡혔다 놓여 내려앉으면(land → shake 모드, 키 이름은 그대로) 몸을 털지 않는다: 멈칫(발을 붙이고 몸을 낮추고 귀를 눕히고 눈이 커진다) →
@@ -949,9 +965,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     else if (m === "air") sq = 1 + clamp(Math.abs(c.vy) / (2600 * S), 0, 0.15);
     sq += AD.sq || 0;
     sq -= 0.12 * turning;
-    c.squash.step(sq, lerp(330, 165, c.soft), lerp(17, 6.5, c.soft), dt); // 말랑할수록 눌렸다 튀는 게 크고 오래간다
+    if (c.calm > 0) c.calm = Math.max(0, c.calm - dt);
+    const sqk = squashK() * (c.calm > 0 ? c.calmK : 1);
+    c.squash.step(sq, sqk, c.calm > 0 ? 2 * Math.sqrt(sqk) : lerp(17, 6.5, c.soft), dt); // 말랑할수록 눌렸다 튀는 게 크고 오래간다(닿은 직후 멈칫 동안만 되튐 없이)
     if (m === "grabbed") c.stretch.step(lerp(1.08, 1.3, c.soft), 105, 5.5, dt); else c.stretch.step(1, 170, 14, dt);
-    c.crouch.step(m === "crouch" ? 9 : (m === "idle" || m === "walk") && feelShows() ? feel.low : 0, m === "land" ? 160 : 230, m === "land" ? 13 : 18, dt);
+    const ck = (m === "land" ? 160 : 230) * (c.calm > 0 ? c.calmK : 1);
+    c.crouch.step(m === "crouch" ? 9 : (m === "idle" || m === "walk") && feelShows() ? feel.low : 0, ck, c.calm > 0 ? 2 * Math.sqrt(ck) : m === "land" ? 13 : 18, dt);
 
     let at = -SIT_TILT * c.face * clamp(c.sit.x, 0, 1), k = 140, d = 16; // 앉기: 엉덩이를 내리고 앞을 든다
     if (P && P.tilt) at += P.tilt * c.face;
@@ -1176,6 +1195,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
 
     let earT = { idle: 0, walk: -0.06, crouch: 0.18, air: -0.08, land: 0.1, grabbed: 0.5, fall: 0.22, shake: 0, loaf: 0.12, sit: 0.04, lie: 0.3 }[m] ?? 0;
     if (P && P.ear != null) earT = P.ear;
+    if (m === "land" && c.calm > 0) earT = c.hardLand ? 0.28 : 0.2; // 놀라 귀를 살짝 눕힌다(터는 게 아니라 눕혔다 푼다)
     if (flying()) earT = c.fly.startle > 0 || (c.fly.why === "back" && c.fly.t < 0.5) ? 0.5 : c.fly.why === "down" ? 0.14 : -0.06;
     earT += addOf("ear") + feel.ear + (hp.on ? 0.07 : 0); // 기분: 들뜨면 쫑긋, 삐지거나 소심하면 뒤로 · 쓴 헤드폰이 귀를 살짝 누른다
     const sg = activeTailSign(); if (sg && m !== "grabbed" && TAIL_SIGNS[sg].ear != null) earT = TAIL_SIGNS[sg].ear; // 꼬리 신호와 같이: 화나면 귀를 젖힌다
@@ -1186,7 +1206,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const side = i === 0 ? -1 : 1;
       e.v += -c.headAy * 0.00009 / S; // 관성으로 귀가 출렁
       // 마우스 쪽으로 두 귀가 같이 돈다 (그리기에서 좌우가 뒤집히므로 side 를 곱해 되돌린다)
-      if (ball) e.set(earT); else e.step(earT + side * lx * 0.3 * c.face, 170, 9, dt);
+      if (ball) e.set(earT); else e.step(earT + side * lx * 0.3 * c.face, 170, c.calm > 0 ? 26 : 9, dt); // 닿은 직후 멈칫 동안은 되튐 없이
     });
     c.twitchT -= dt;
     if (c.twitchT < 0 && ex !== "sleepy") { c.twitchT = rand(2.2, 6); c.ears[Math.random() < 0.5 ? 0 : 1].v += rand(4, 6) * (Math.random() < 0.5 ? 1 : -1); }
@@ -1200,7 +1220,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     let lidT = 0;
     if (m === "grabbed" && c.modeT > 0.45) lidT = 0.52; // 체념한 반쯤 감은 눈
     else if (m === "crouch") lidT = 0.12;
-    else if (m === "land" && c.modeT < 0.16) lidT = 0.45;
+    else if (m === "land" && c.modeT < 0.16 && !(c.calm > 0)) lidT = 0.45; // 멈칫(calmLand)은 눈을 찡그리지 않고 크게 뜬다
     else if (ex === "sleepy") lidT = 1;
     else if (m === "loaf" && ex === "idle") lidT = 0.38; // 식빵 굽는 느긋한 눈
     lidT = Math.max(lidT, feel.lid); // 기분: 편안·외로움·삐짐은 눈을 조금 내리깐다
@@ -1226,6 +1246,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (ex === "surprised") ps = 0.55; else if (m === "air") ps = 0.8;
     else if (ex === "curious") ps = 1.12; else if (ex === "dangle") ps = 0.95;
     if (m === "shake" && c.tidy) ps = c.tidy.ps; // 놓인 뒤 멈칫: 놀라 눈동자가 커졌다 돌아온다
+    if (m === "land" && c.calm > 0) ps = c.hardLand ? 1.3 : 1.18; // 닿은 멈칫: 눈동자가 조금 커졌다 돌아온다
     c.pupilSize.step(ps * feel.pupil, 200, 20, dt);
 
     let tx = 0, ty = 0;
