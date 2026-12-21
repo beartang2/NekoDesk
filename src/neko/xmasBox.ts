@@ -7,7 +7,7 @@ import { appEvents } from "../lib/events";
 import { useNekoGifts } from "./gifts";
 import { useNekoStore } from "./nekoStore";
 import { todayLine } from "./specialDays";
-import { BOX_ID, boxIdOf, getSeason, hopGift, isOpening, setOpenStage, xmasU } from "./xmasDay";
+import { BOX_ID, boxIdOf, getSeason, hopGift, isOpening, setOpenStage, xmasHome, xmasU } from "./xmasDay";
 
 /**
  * 크리스마스 24일 상자(사용자 결정 2026-12-17): 누르면 네코가 선물을 골라 선물함에 넣는다(openXmasBox — xmasDay 의 xmasTap 이 부른다).
@@ -55,8 +55,9 @@ export async function openXmasBox(): Promise<boolean> {
     const gifts = useNekoGifts.getState();
     if (gifts.gifts.some((g) => g.id === id)) return false; // 다른 기기가 먼저 열었다
     const at = useNekoStore.getState().stage.placement;
+    const home = at === "screen" ? xmasHome(BOX_ID) : undefined; // 마당: 상자를 옮겨 놓았으면 그 모니터에서 선물이 나온다(모니터가 빠져 있으면 선물처럼 주 모니터에 보인다)
     hopGift(id); // 선물은 상자에서 위로 튀어 올랐다 떨어지며 나온다(엔진 hop)
-    gifts.add({ id, title: p.title, body: p.say, shape: drawn.shape, play: drawn.play, size: drawn.size, placed: { surface: "floor", u: xmasU(BOX_ID, at), at } }); // 한 번에 넣는다(놓는 자리가 따로 늦지 않게)
+    gifts.add({ id, title: p.title, body: p.say, shape: drawn.shape, play: drawn.play, size: drawn.size, placed: { surface: "floor", u: xmasU(BOX_ID, at, home ? { id: home, main: "" } : undefined), at, ...(home ? { screen: home } : {}) } }); // 한 번에 넣는다(놓는 자리가 따로 늦지 않게)
     void rememberMade(p.title);
     if (p.say) appEvents.emit("nekoSays", p.say);
     return true;

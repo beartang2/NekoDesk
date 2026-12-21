@@ -199,6 +199,149 @@ describe("마당 선물 창의 물리(0.1.32)", () => {
   });
 });
 
+describe("크리스마스 트리 끌기 — 선물처럼 모니터에 붙는다(사용자 2026-12-21)", () => {
+  const tree: DecorItem = { id: "xmas:tree", shape, size: "medium", surface: "floor", u: 0.92, at: "screen" };
+  const boxes = () => (h.invoke.mock.calls as unknown as [string, { boxes: number[][] }][]).filter(([c]) => c === "neko_decor_boxes").pop()?.[1].boxes;
+  const elsewhere = (v: { screen: string; x: number; y: number } | null) => act(() => h.handlers.get("neko-screen-elsewhere")!({ payload: v }));
+
+  it("같은 모니터 안: 바닥에서 옆으로 끌어 놓으면 그 자리를 바로 저장한다(던지지도 걸지도 않는다)", () => {
+    render(<NekoDecorScreen />);
+    items([tree]);
+    drag(tree, -400, 0, 4, 40);
+    const [m] = sent("neko-decor-move");
+    expect(m).toMatchObject({ id: "xmas:tree", screen: "M", surface: "floor" });
+    expect(m.u as number).toBeGreaterThan(0.3); expect(m.u as number).toBeLessThan(0.6); // 92% 에서 왼쪽으로 400px
+    expect(sent("neko-decor-thrown")).toEqual([]);
+    expect(sent("neko-decor-tap")).toEqual([]);
+  });
+
+  it("공중에서 놓으면 내려앉는다 — 순간이동 없이: 떨어지는 동안은 저장하지 않고(칸도 없다), 선 뒤에 그 자리를 저장한다. 빨리 놓아도 던지지 않는다", () => {
+    render(<NekoDecorScreen />);
+    items([tree]);
+    drag(tree, -300, -200, 4, 16); // 빨리 놓는다
+    expect(sent("neko-decor-move")).toEqual([]);
+    run(50);
+    expect(boxes()).toEqual([]); // 떨어지는 동안 칸이 없다(선 뒤에 다시 알린다)
+    run(4000);
+    const moves = sent("neko-decor-move");
+    expect(moves).toHaveLength(1);
+    expect(moves[0]).toMatchObject({ id: "xmas:tree", screen: "M", surface: "floor" });
+    expect(Math.abs((moves[0].u as number) - 0.62)).toBeLessThan(0.06); // 놓은 자리 바로 아래(옆으로 흐르지 않는다)
+    expect(sent("neko-decor-thrown")).toEqual([]);
+    expect(boxes()).toHaveLength(1);
+  });
+
+  it("공중에 가만히 들고 있어도 벽에 걸리지 않는다(걸기 링이 안 찬다) — 놓을 때까지 든 채", () => {
+    render(<NekoDecorScreen />);
+    items([tree]);
+    hold(tree, -100, -250);
+    run(2000); // 링이 찰 시간
+    expect(sent("neko-decor-move")).toEqual([]);
+    pe("pointerup", 0, 0);
+    run(4000);
+    expect(sent("neko-decor-move")).toHaveLength(1);
+  });
+
+  it("다른 모니터 위에서 놓으면(Rust 가 알린 elsewhere) 그 모니터로 옮긴다: 저장은 메인 창이 하게 neko-screen-put-on 만 보내고 이 창에선 치운다", () => {
+    render(<NekoDecorScreen />);
+    items([tree]);
+    const [b] = decorBoxes([tree], { W: 1000, floorY: 560, scale: 1 }), x = b.x + b.w / 2, y = b.y + b.h / 2;
+    pe("pointerdown", x, y);
+    for (let k = 1; k <= 4; k++) { clock += 40; pe("pointermove", x - 50 * k, y - 25 * k); }
+    elsewhere({ screen: "N", x: 120, y: 300 }); // 끄는 중 커서가 다른 모니터로(Rust)
+    clock += 40; pe("pointermove", x - 250, y - 125);
+    pe("pointerup", x - 250, y - 125);
+    expect(sent("neko-screen-put-on")).toEqual([{ id: "xmas:tree", screen: "N", x: 120, y: 300 }]);
+    expect(sent("neko-decor-move")).toEqual([]);
+    expect(boxes()).toEqual([]); // 이 창에선 사라졌다(메인 창이 다음 목록에서 뺀다)
+  });
+
+  it("안 끌고 뗐으면 눌러 보기(상자 열기) 그대로", () => {
+    render(<NekoDecorScreen />);
+    items([tree]);
+    drag(tree, 0, 0, 1, 16);
+    expect(sent("neko-decor-tap")).toEqual(["xmas:tree"] as never);
+    expect(sent("neko-decor-move")).toEqual([]);
+  });
+
+  it("다른 모니터에서 끌려 온 트리(neko-decor-fall)는 놓은 높이에서 내려앉는다 — 떨어지는 동안은 칸이 없고 다시 저장하지 않는다", () => {
+    render(<NekoDecorScreen />);
+    act(() => h.handlers.get("neko-decor-fall")!({ payload: { id: "xmas:tree", x: 300, y: 100 } }));
+    items([tree]);
+    run(50);
+    expect(boxes()).toEqual([]);
+    run(4000);
+    expect(boxes()).toHaveLength(1);
+    expect(sent("neko-decor-move")).toEqual([]);
+  });
+});
+
+describe("마당 눈사람 끌기 — 선물처럼 옮긴다(사용자 2026-12-21)", () => {
+  const view = { id: "s1", u: 0.5, levels: 3, m: 1, W: 1000, H: 600, floorY: 560, scale: 1, accent: "#6a4fd3", dark: false };
+  const snow = (v: unknown) => act(() => h.handlers.get("neko-snowman")!({ payload: v }));
+  const boxes = () => (h.invoke.mock.calls as unknown as [string, { boxes: number[][] }][]).filter(([c]) => c === "neko_decor_boxes").pop()?.[1].boxes;
+  const elsewhere = (v: { screen: string; x: number; y: number } | null) => act(() => h.handlers.get("neko-screen-elsewhere")!({ payload: v }));
+  beforeEach(() => {
+    const ctx = new Proxy({} as Record<string, unknown>, {
+      get: (t, k: string) => (k in t ? t[k] : /Gradient$/.test(k) ? () => ({ addColorStop() {} }) : () => {}),
+      set: (t, k: string, v) => { t[k] = v; return true; },
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as never);
+  });
+  const dragSnow = (dx: number, dy: number, n = 6) => {
+    pe("pointerdown", 500, 536);
+    for (let k = 1; k <= n; k++) { clock += 30; pe("pointermove", 500 + (dx * k) / n, 536 + (dy * k) / n); }
+    pe("pointerup", 500 + dx, 536 + dy);
+  };
+
+  it("안 끌고 떼면(8px 이하) 예전처럼 눌러서 부순다 — 눌렀을 때가 아니라 뗄 때", () => {
+    render(<NekoDecorScreen />);
+    items([]); snow(view);
+    pe("pointerdown", 500, 536);
+    expect(sent("neko-snowman-broke")).toEqual([]);
+    pe("pointermove", 504, 538);
+    pe("pointerup", 504, 538);
+    expect(sent("neko-snowman-broke")).toEqual([{ id: "s1" }]);
+  });
+
+  it("끌면 부수지 않고 옮긴다: 놓은 자리(u)를 이 모니터 이름과 함께 메인 창에 알린다(저장은 메인 창)", () => {
+    render(<NekoDecorScreen />);
+    items([]); snow(view);
+    dragSnow(250, -80);
+    expect(sent("neko-snowman-broke")).toEqual([]);
+    const [m] = sent("neko-snowman-move");
+    expect(m).toMatchObject({ id: "s1", screen: "M" });
+    expect(m.u as number).toBeGreaterThan(0.6); expect(m.u as number).toBeLessThan(0.8); // 500 → 750 쯤(몸이 손을 조금 늦게 따라온다)
+    expect(sent("neko-screen-put-on")).toEqual([]);
+  });
+
+  it("다른 모니터 위에서 놓으면 그 모니터로 옮긴다: 잡은 점과 함께 neko-screen-put-on, 이 창에선 부서지지 않고 사라진다", () => {
+    render(<NekoDecorScreen />);
+    items([]); snow(view);
+    pe("pointerdown", 500, 536);
+    for (let k = 1; k <= 3; k++) { clock += 30; pe("pointermove", 500 + 100 * k, 536 - 33 * k); }
+    elsewhere({ screen: "N", x: 640, y: 200 }); // 끄는 중 커서가 다른 모니터로(Rust)
+    clock += 30; pe("pointermove", 820, 420);
+    pe("pointerup", 820, 420);
+    const [p] = sent("neko-screen-put-on");
+    expect(p).toMatchObject({ id: "s1", screen: "N", x: 640, y: 200 });
+    expect(typeof p.gx).toBe("number"); expect(typeof p.gy).toBe("number");
+    expect(sent("neko-snowman-move")).toEqual([]);
+    expect(sent("neko-snowman-broke")).toEqual([]);
+    expect(boxes()).toEqual([]);
+  });
+
+  it("눈사람 밖을 누르면 아무 일 없다(끌어도 옮겨지지 않는다)", () => {
+    render(<NekoDecorScreen />);
+    items([]); snow(view);
+    pe("pointerdown", 100, 100);
+    pe("pointermove", 300, 100);
+    pe("pointerup", 300, 100);
+    expect(sent("neko-snowman-move")).toEqual([]);
+    expect(sent("neko-snowman-broke")).toEqual([]);
+  });
+});
+
 describe("마당에 남은 눈사람(사용자 2026-12-17)", () => {
   const view = { id: "s1", u: 0.5, levels: 3, m: 1, W: 1000, H: 600, floorY: 560, scale: 1, accent: "#6a4fd3", dark: false };
   const snow = (v: unknown) => act(() => h.handlers.get("neko-snowman")!({ payload: v }));

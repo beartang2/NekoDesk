@@ -17,6 +17,7 @@ vi.mock("./furnitureHost", async (orig) => ({ ...(await orig<object>()), accentH
 import { dispatchEvt, link } from "./remoteNeko";
 import { useNekoStore } from "./nekoStore";
 import { breakSnowman, yardSnowman } from "./snowman";
+import { TREE_ID, __resetXmasSpots, devSeason, setSeason, xmasU } from "./xmasDay";
 
 const scr = (cat: string) => ({ main: "A", cat, screens: [["A", 800], ["B", 1200]].map(([id, w]) => ({ id, layout: { w, h: 600, ground: 560 }, decor: `neko-decor-${id}` })) });
 type View = { id: string; u: number; m: number; W: number; floorY: number; rot?: number[]; melting?: boolean; accent: string; props?: unknown };
@@ -114,6 +115,74 @@ describe("마당 눈사람 호스트", () => {
     const off = snowSent();
     expect(off["neko-decor-A"]).toMatchObject({ pixel: null });
     expect(off["neko-decor-B"]).toBeNull(); // 다른 모니터엔 눈사람이 없다(null 만)
+  });
+
+  it("끌어서 같은 모니터 안에서 옮기면(neko-snowman-move) 그 자리를 저장하고 그 모니터 선물 창에 다시 보낸다 — 다른 눈사람 id·범위 밖 값은 묶거나 무시", () => {
+    link();
+    tauri.handlers.get("neko-screens")?.({ payload: scr("A") });
+    dispatchEvt({ ev: "snowman", payload: { u: 0.4, levels: 3 } });
+    const id = yardSnowman()!.id;
+    snowSent();
+    tauri.handlers.get("neko-snowman-move")?.({ payload: { id: "other", u: 0.9, screen: "A" } });
+    expect(yardSnowman()).toMatchObject({ u: 0.4 });
+    tauri.handlers.get("neko-snowman-move")?.({ payload: { id, u: 0.75, screen: "A" } });
+    expect(yardSnowman()).toMatchObject({ u: 0.75, screen: "A" });
+    expect(snowSent()["neko-decor-A"]).toMatchObject({ id, u: 0.75 });
+    tauri.handlers.get("neko-snowman-move")?.({ payload: { id, u: 7, screen: "A" } });
+    expect(yardSnowman()!.u).toBe(1);
+    expect(JSON.parse(localStorage.getItem("nekodesk:yard-snowman") ?? "{}")).toMatchObject({ id, u: 1 }); // 저장
+  });
+
+  it("다른 모니터 위에서 놓으면(neko-screen-put-on) 눈사람이 그 모니터로 옮겨 간다: 잡은 점을 뺀 몸 바닥 자리에서 내려앉게 그 모니터 선물 창에 먼저 알리고, 원래 모니터엔 null", () => {
+    link();
+    tauri.handlers.get("neko-screens")?.({ payload: scr("A") });
+    dispatchEvt({ ev: "snowman", payload: { u: 0.4, levels: 3 } });
+    const id = yardSnowman()!.id;
+    tauri.sent.length = 0;
+    // B 모니터(폭 1200, 바닥 560): 커서 (700, 300), 잡은 점은 몸 바닥 가운데에서 (20, -40) → 몸 바닥은 (680, 340), 바닥에서 220 위
+    tauri.handlers.get("neko-screen-put-on")?.({ payload: { id, screen: "B", x: 700, y: 300, gx: 20, gy: -40 } });
+    expect(yardSnowman()).toMatchObject({ screen: "B" });
+    expect(yardSnowman()!.u).toBeCloseTo(680 / 1200, 5);
+    const order = tauri.sent.filter(([to]) => to === "neko-decor-B").map(([, ev]) => ev);
+    expect(order).toEqual(["neko-snowman-drop", "neko-snowman"]); // 떨어질 자리가 눈사람보다 먼저
+    const drop = tauri.sent.find(([, ev]) => ev === "neko-snowman-drop")![2] as { id: string; x: number; lift: number };
+    expect(drop).toMatchObject({ id });
+    expect(drop.x).toBeCloseTo(680); expect(drop.lift).toBeCloseTo(220);
+    const got = snowSent();
+    expect(got["neko-decor-A"]).toBeNull();
+    expect(got["neko-decor-B"]).toMatchObject({ id, W: 1200 });
+  });
+
+  it("끌던 크리스마스 트리를 다른 모니터에 놓으면(neko-screen-put-on) 그 모니터로 옮겨 가고 그 모니터 선물 창에서 놓은 높이부터 떨어지게 알린다. 방·거실 자리는 그대로", () => {
+    setSeason(devSeason("tree", 2026));
+    link();
+    tauri.handlers.get("neko-screens")?.({ payload: scr("A") });
+    const treeOn = (to: string) => (tauri.sent.filter(([t, ev]) => t === to && ev === "neko-decor-items").slice(-1)[0]?.[2] as { items: { id: string; u: number }[] } | undefined)?.items.find((d) => d.id === TREE_ID);
+    tauri.handlers.get("neko-decor-ready")?.({ payload: undefined });
+    expect(treeOn("neko-decor-A")).toMatchObject({ u: 0.92 });
+    expect(treeOn("neko-decor-B")).toBeUndefined();
+    const before = xmasU(TREE_ID, "dock");
+    tauri.sent.length = 0;
+    tauri.handlers.get("neko-screen-put-on")?.({ payload: { id: TREE_ID, screen: "B", x: 300, y: 100 } });
+    expect(treeOn("neko-decor-B")).toMatchObject({ u: expect.closeTo(0.24, 1) }); // 1200 폭의 300 쯤
+    expect(treeOn("neko-decor-A")).toBeUndefined(); // 주 모니터에선 사라졌다
+    expect(tauri.sent.find(([to, ev]) => to === "neko-decor-B" && ev === "neko-decor-fall")?.[2]).toEqual({ id: TREE_ID, x: 300, y: 100 });
+    expect(xmasU(TREE_ID, "dock")).toBe(before);
+    // 새 목록이 그 모니터 선물 창으로 갔다(주 모니터 것도 갱신: 트리가 빠진 목록)
+    expect(tauri.sent.some(([to, ev]) => to === "neko-decor-A" && ev === "neko-decor-items")).toBe(true);
+    __resetXmasSpots();
+  });
+
+  it("처음 놓인 눈사람(방금 쌓은 것)은 hold 로 가서 선물 창이 쌓이듯 자라며 나타나고, 모니터를 옮기는 건 hold 가 아니다(떨어져 내려앉는다)", () => {
+    link();
+    tauri.handlers.get("neko-screens")?.({ payload: scr("A") });
+    dispatchEvt({ ev: "snowman", payload: { u: 0.4, levels: 3 } });
+    expect((snowSent()["neko-decor-A"] as { hold?: boolean }).hold).toBe(true);
+    const id = yardSnowman()!.id;
+    dispatchEvt({ ev: "activity", payload: null }); // 엔진이 끝냈다
+    snowSent();
+    tauri.handlers.get("neko-screen-put-on")?.({ payload: { id, screen: "B", x: 500, y: 300, gx: 0, gy: -24 } });
+    expect((snowSent()["neko-decor-B"] as { hold?: boolean }).hold).toBe(false);
   });
 
   it("네코가 그 모니터에 있으면 마당 엔진에 눈사람 자리를 알려 가끔 흘끗 보게 한다 — 다른 모니터면 null, 바뀔 때만, 새 엔진엔 다시", () => {

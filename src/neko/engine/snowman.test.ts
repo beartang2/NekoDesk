@@ -392,3 +392,158 @@ describe("픽셀 모드 — 남은 눈사람도 도트", () => {
     expect(names(cv, "ellipse").length).toBe(0);
   });
 });
+
+/**
+ * 끌어 옮기기·등장(사용자 2026-12-21: 트리·눈사람을 선물처럼 모니터에 붙이고 끌어서 옮긴다 · 안 보던 데스크탑에 눈사람이 갑자기 생기지 않게):
+ * 눌러서 안 끌고 떼면 예전처럼 부서지고(호스트가 hit), 끌면 집어 들어 손을 따라오고, 놓으면 바닥으로 내려앉는다
+ */
+describe("끌어 옮기기와 등장", () => {
+  const make = (o: Parameters<typeof snowLayer>[1] = {}) => {
+    const onChange = vi.fn();
+    return { onChange, layer: snowLayer(document.createElement("canvas"), { onChange, manual: true, rand: () => 0.5, ...o }) };
+  };
+  const run = (layer: ReturnType<typeof snowLayer>, sec: number, dt = 1 / 60) => { for (let t = 0; t < sec - 1e-9; t += dt) layer.step(dt); };
+  const down = (layer: ReturnType<typeof snowLayer>) => expect(layer.grab(500, 536)).toBe(true); // 아래 눈덩이 가운데
+
+  it("눌렀다 안 끌고 떼면(release) 아무 일 없다 — 부수는 건 호스트가 hit 로. 눈사람 밖은 못 잡는다", () => {
+    const { layer } = make();
+    layer.set(V);
+    expect(layer.grab(100, 100)).toBe(false);
+    down(layer);
+    expect(layer.peek().held).toBe(false);
+    expect(layer.release()).toBeNull();
+    expect(layer.boxes()).toHaveLength(3);
+  });
+
+  it("끌면 집어 올려 손을 따라온다: 바닥에서 뜨고(그림자는 바닥에), 가는 쪽 반대로 기울고, 손을 따라 x 가 바뀐다. 잡은 점은 그대로(튀지 않는다)", () => {
+    const { layer } = make();
+    layer.set(V);
+    down(layer);
+    layer.move(505, 536); // 잡은 점 그대로 조금 — 집어 올린다
+    expect(layer.peek()).toMatchObject({ held: true });
+    run(layer, 0.4);
+    const p0 = layer.peek();
+    expect(p0.lift).toBeGreaterThan(5); // 바닥에서 조금 떴다
+    expect(p0.x).toBeGreaterThan(499); expect(p0.x).toBeLessThan(510);
+    for (let i = 0; i < 24; i++) { layer.move(505 + i * 14, 536 - i * 6); layer.step(1 / 60); } // 오른쪽 위로 끌어 간다
+    const p1 = layer.peek();
+    expect(p1.x).toBeGreaterThan(700);
+    expect(p1.lift).toBeGreaterThan(80);
+    expect(p1.tilt).toBeLessThan(-0.02); // 가는 쪽 반대로 기운다(위쪽이 뒤처진다)
+    expect(layer.boxes()).toEqual([]); // 들고 있는 동안은 클릭 칸이 없다(Rust 가 놓을 때까지 받는다)
+    run(layer, 1);
+    expect(Math.abs(layer.peek().tilt)).toBeLessThan(0.02); // 멈추면 바로 선다
+  });
+
+  it("놓으면 그 자리 u 를 돌려주고 바닥으로 내려앉는다: 중력으로 떨어지고(lift 감소), 닿으면 납작해졌다 돌아오고 가루가 튀며, 다 서면 클릭 칸을 다시 알린다", () => {
+    const { layer, onChange } = make();
+    layer.set(V);
+    down(layer);
+    for (let i = 0; i < 10; i++) { layer.move(500 + i * 30, 536 - i * 20); run(layer, 0.03); }
+    run(layer, 0.2);
+    const r = layer.release()!;
+    expect(r.id).toBe("a");
+    expect(r.u).toBeCloseTo(layer.peek().x! / 1000, 1); // 손을 놓은 자리 그대로
+    expect(layer.peek()).toMatchObject({ held: false, dropping: true });
+    onChange.mockClear();
+    const lifts: number[] = [];
+    let squashed = 0, bits = 0;
+    for (let i = 0; i < 120 && layer.peek().dropping; i++) { layer.step(1 / 60); const p = layer.peek(); lifts.push(p.lift); squashed = Math.max(squashed, p.squash); bits = Math.max(bits, p.bits); }
+    expect(lifts[0]).toBeGreaterThan(lifts[5]); // 내려온다
+    expect(lifts[lifts.length - 1]).toBe(0);
+    expect(squashed).toBeGreaterThan(0.03); // 닿는 순간 눈이 납작해진다
+    expect(bits).toBeGreaterThan(3); // 가루가 튄다
+    expect(layer.peek()).toMatchObject({ dropping: false, squash: 0, lift: 0 });
+    expect(onChange).toHaveBeenCalled(); // 선 자리로 클릭 칸을 다시 알린다
+    const [b0] = layer.boxes();
+    expect(b0[0] + b0[2] / 2).toBeCloseTo(r.u * 1000); // 칸이 선 자리에
+  });
+
+  it("놓은 자리는 메인 창이 저장한 값이 올 때까지 그대로 서 있는다(옛 자리로 튀지 않는다) — 같은 u 가 오면 넘겨받고, 안 오면 2.5초 뒤 저장된 자리로", () => {
+    const { layer } = make();
+    layer.set(V);
+    down(layer); layer.move(600, 536); run(layer, 0.3);
+    const r = layer.release()!;
+    run(layer, 1.5);
+    const x = layer.peek().x!;
+    layer.set(V); // 호스트가 옛 자리 그대로 한 번 더 보냈다(아직 저장 전)
+    expect(layer.peek().x).toBeCloseTo(x, 3);
+    layer.set({ ...V, u: r.u }); // 저장됐다
+    expect(layer.peek().x).toBeCloseTo(r.u * 1000, 1);
+    // 안 오면
+    const b = make().layer;
+    b.set(V); b.grab(500, 536); b.move(600, 536); run(b, 0.3); b.release(); run(b, 3);
+    expect(b.peek().x).toBeCloseTo(500, 1);
+  });
+
+  it("움직임 줄이기면 집어 들어도 뜨지 않고 놓으면 바로 선다(순간이동은 아니고 그 자리에 선다)", () => {
+    const { layer } = make({ still: () => true });
+    layer.set(V);
+    down(layer); layer.move(640, 480);
+    expect(layer.peek().lift).toBeGreaterThan(0); // 손을 따라(움직임 줄이기라도 끄는 건 사용자가 한다)
+    layer.release();
+    run(layer, 0.2);
+    expect(layer.peek()).toMatchObject({ dropping: false, lift: 0 });
+    expect(layer.peek().x).toBeCloseTo(640, 0);
+  });
+
+  it("다른 모니터로 건너가면(leave) 부서지지 않고 조용히 사라진다. 메인 창이 치우기 전에 같은 눈사람이 다시 와도 안 그리고, null 이 오면 다시 그린다", () => {
+    const { layer } = make();
+    layer.set(V);
+    down(layer); layer.move(700, 500); run(layer, 0.2);
+    layer.leave();
+    expect(layer.peek().bits).toBe(0);
+    expect(layer.peek().ghost).toBe(false);
+    expect(layer.boxes()).toEqual([]);
+    layer.set(V); // 옛 자리로 한 번 더(메인 창이 아직 모른다)
+    expect(layer.boxes()).toEqual([]);
+    layer.set(null); // 메인 창이 알아챘다
+    layer.set(V); // 나중에 이 모니터로 다시 돌아왔다
+    expect(layer.boxes()).toHaveLength(3);
+  });
+
+  it("다른 모니터에서 끌려 온 눈사람(hint)은 놓은 높이에서 내려앉는다 — 눈사람이 먼저 와도, 알림이 먼저 와도. 한참 지난 알림은 버린다", () => {
+    for (const hintFirst of [true, false]) {
+      const { layer } = make();
+      layer.set(null);
+      if (hintFirst) layer.hint({ id: "a", x: 300, lift: 200 });
+      layer.set({ ...V, u: 0.3 });
+      if (!hintFirst) layer.hint({ id: "a", x: 300, lift: 200 });
+      expect(layer.peek()).toMatchObject({ dropping: true, growing: false });
+      expect(layer.peek().lift).toBeGreaterThan(150);
+      expect(layer.peek().x).toBeCloseTo(300, 0);
+      run(layer, 2);
+      expect(layer.peek()).toMatchObject({ dropping: false, lift: 0 });
+    }
+    const { layer } = make();
+    vi.spyOn(performance, "now").mockReturnValue(0);
+    layer.hint({ id: "a", x: 300, lift: 200 });
+    vi.spyOn(performance, "now").mockReturnValue(10_000); // 3초가 넘었다
+    layer.set({ ...V, u: 0.3 });
+    expect(layer.peek().dropping).toBe(false);
+  });
+
+  it("방금 쌓은(hold) 눈사람이 처음 나타날 때는 눈덩이가 아래부터 차례로 자라고 꾸밈이 나온다(고양이 창이 안 보이는 데스크탑에서 갑자기 생기지 않게). 창이 새로 떠서 서 있던 것·움직임 줄이기·같은 눈사람의 갱신은 그냥 선다", () => {
+    const { layer } = make();
+    layer.set({ ...V, hold: true });
+    expect(layer.peek().growing).toBe(true);
+    const w = () => layer.boxes().map((b) => b[2]); // 눈덩이마다 지름
+    expect(w()[0]).toBeLessThan(10); // 처음엔 아주 작다
+    run(layer, 0.3);
+    const mid = w();
+    expect(mid[0]).toBeGreaterThan(30); // 아래 눈덩이가 먼저 자란다
+    expect(mid[2]).toBeLessThan(mid[0] * 0.3); // 위 눈덩이는 아직
+    expect(layer.peek().bits).toBeGreaterThan(0); // 눈 가루가 내려앉는다
+    run(layer, 1.6);
+    expect(layer.peek().growing).toBe(false);
+    expect(w()).toEqual([48, 36, 26]); // 다 자랐다
+    layer.set({ ...V, hold: true, m: 0.9 }); // 같은 눈사람의 갱신
+    expect(layer.peek().growing).toBe(false);
+    for (const [view, o] of [[V, {}], [{ ...V, hold: true }, { still: () => true }]] as [SnowView, Parameters<typeof snowLayer>[1]][]) {
+      const m = make(o).layer;
+      m.set(view);
+      expect(m.peek().growing).toBe(false);
+      expect(m.boxes().map((b) => b[2])).toEqual([48, 36, 26]);
+    }
+  });
+});

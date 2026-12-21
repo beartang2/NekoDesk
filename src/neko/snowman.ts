@@ -8,7 +8,7 @@ import type { NekoWeather, SnowProps } from "./engine/weather-play";
 
 export interface YardSnowman {
   id: string;
-  /** 모니터 UUID */
+  /** 모니터 UUID — 선물처럼 모니터에 붙는다(끌어서 다른 모니터로 옮기면 바뀐다) */
   screen: string;
   /** 모니터 폭에서의 자리(0~1) */
   u: number;
@@ -76,6 +76,15 @@ export function buildSnowman(screen: string | null | undefined, { u, levels, rot
 /** 눌러서 부쉈다 */
 export function breakSnowman(id: string): void {
   if (cur?.id === id) set(null);
+}
+/**
+ * 끌어서 옮겼다(사용자 2026-12-21: 선물처럼 모니터에 붙고 끌어서 옮긴다): 그 모니터 안의 자리(u)나 다른 모니터로. screen 을 안 주면 지금 모니터.
+ * 폭 안(0~1)으로 묶는다. 바뀐 게 없으면 다시 안 알린다
+ */
+export function moveSnowman(id: string, u: number, screen?: string): void {
+  if (!cur || cur.id !== id || !Number.isFinite(u)) return;
+  const next = { ...cur, u: Math.min(1, Math.max(0, u)), screen: screen || cur.screen };
+  if (next.u !== cur.u || next.screen !== cur.screen) set(next);
 }
 
 /** 다 녹는 데 걸리는 시간(h): 영하·0° 는 사흘, 영상은 따뜻할수록 빨리(1° 16h · 5° 7h · 10° 4h, 적어도 2h) */

@@ -330,6 +330,76 @@ describe("끌어서 옮기기(선물함에 없는 물건 — 자리를 이 기�
   });
 });
 
+describe("마당의 모니터 — 선물처럼 모니터에 붙고 모니터별로 자리를 기억한다(사용자 2026-12-21)", () => {
+  const scr = (id: string, known = ["m1", "m2"]) => ({ id, main: "m1", known });
+  beforeEach(() => { setSeason(seasonOf("2026-12-24")); __resetXmasSpots(); useNekoStore.setState((s) => ({ stage: { ...s.stage, placement: "screen" } })); });
+  afterEach(() => { __resetXmasSpots(); });
+  const at = (id: string, pick: ReturnType<typeof scr>) => xmasDecor([], "screen", pick).find((d) => d.id === id);
+
+  it("한 번도 안 옮겼으면 지금처럼 주 모니터의 기본 자리에만 보인다", () => {
+    expect(at(TREE_ID, scr("m1"))).toMatchObject({ u: 0.92, at: "screen" });
+    expect(at(TREE_ID, scr("m2"))).toBeUndefined();
+    expect(at(BOX_ID, scr("m2"))).toBeUndefined();
+  });
+
+  it("끌어서 다른 모니터에 놓으면 거기서 보이고(주 모니터에선 사라진다), 놓은 자리(u)가 그 모니터 것으로 남는다. 물건마다 따로", () => {
+    useNekoGifts.getState().place(TREE_ID, { surface: "floor", u: 0.3 }, "screen", "m2");
+    expect(at(TREE_ID, scr("m2"))).toMatchObject({ u: 0.3 });
+    expect(at(TREE_ID, scr("m1"))).toBeUndefined();
+    expect(at(BOX_ID, scr("m1"))).toBeDefined(); // 상자는 안 옮겼다
+    expect(JSON.parse(localStorage.getItem("neko_xmas_spots") ?? "{}")["2026:xmas:tree@screen:m2"]).toBe(0.3);
+    expect(JSON.parse(localStorage.getItem("neko_xmas_home") ?? "{}")["2026:xmas:tree"]).toBe("m2");
+    // 같은 모니터 안에서 다시 옮기면 그 모니터의 자리만 바뀐다
+    useNekoGifts.getState().place(TREE_ID, { surface: "wall", u: 0.6, v: 0.5 }, "screen", "m2");
+    expect(at(TREE_ID, scr("m2"))).toMatchObject({ u: 0.6 });
+    // 주 모니터로 되돌리면 주 모니터 기본 자리(옮긴 적 없다)에, m2 의 자리는 기억해 둔다
+    useNekoGifts.getState().place(TREE_ID, { surface: "floor", u: 0.45 }, "screen", "m1");
+    expect(at(TREE_ID, scr("m1"))).toMatchObject({ u: 0.45 });
+    expect(at(TREE_ID, scr("m2"))).toBeUndefined();
+    expect(xmasU(TREE_ID, "screen", { id: "m2", main: "m1" })).toBe(0.6);
+  });
+
+  it("예전 저장값(모니터를 안 가리던 `…@screen`)은 주 모니터 자리로 읽어 이어 쓴다 — 옮긴 적 있는 사용자 자리가 사라지지 않는다. 다른 모니터엔 안 쓴다", () => {
+    moveXmas(TREE_ID, "screen", 0.4); // 모니터를 안 주면 예전 키
+    expect(JSON.parse(localStorage.getItem("neko_xmas_spots") ?? "{}")["2026:xmas:tree@screen"]).toBe(0.4);
+    expect(at(TREE_ID, scr("m1"))).toMatchObject({ u: 0.4 });
+    expect(xmasU(TREE_ID, "screen", { id: "m2", main: "m1" })).toBe(0.92);
+    moveXmas(TREE_ID, "screen", 0.1, "m1"); // 새 키가 이긴다
+    expect(at(TREE_ID, scr("m1"))).toMatchObject({ u: 0.1 });
+  });
+
+  it("놓인 모니터가 빠져 있으면 주 모니터에 보이고(자리는 그 모니터 것 그대로 두지 않고 주 모니터 자리), 다시 꽂으면 제자리로 돌아간다 — 선물과 같다", () => {
+    moveXmas(TREE_ID, "screen", 0.3, "m2");
+    expect(at(TREE_ID, scr("m1", ["m1"]))).toMatchObject({ u: 0.92 });
+    expect(at(TREE_ID, scr("m2", ["m1"]))).toBeUndefined();
+    expect(at(TREE_ID, scr("m2"))).toMatchObject({ u: 0.3 });
+    expect(at(TREE_ID, scr("m1"))).toBeUndefined();
+  });
+
+  it("모니터를 모르면(화면 목록 전) 예전처럼 모니터를 안 가린다. 방·거실은 모니터 얘기가 없다", () => {
+    expect(xmasDecor([], "screen").map((d) => d.id)).toEqual([TREE_ID, BOX_ID]);
+    moveXmas(TREE_ID, "dock", 0.2, "m2"); // 방·거실에 모니터를 줘도 안 본다
+    expect(xmasU(TREE_ID, "dock")).toBe(0.2);
+    expect(JSON.parse(localStorage.getItem("neko_xmas_home") ?? "{}")["2026:xmas:tree"]).toBeUndefined();
+  });
+
+  it("옮기면 보는 쪽에 알린다(바뀜 표가 달라지고 구독이 불린다)", () => {
+    const f = vi.fn();
+    const off = onSeason(f);
+    moveXmas(BOX_ID, "screen", 0.5, "m2");
+    expect(f).toHaveBeenCalledTimes(1);
+    off();
+  });
+
+  it("상자 선물은 상자가 옮겨 놓인 모니터에서 나온다(안 옮겼으면 모니터를 안 적는다 — 주 모니터)", async () => {
+    h.think.mockResolvedValue({ pick: "작은 양말", why: "", extra: { say: "메리 크리스마스" } });
+    h.draw.mockResolvedValue({ shape: validateShape(pebble), play: "roll", size: "small" });
+    moveXmas(BOX_ID, "screen", 0.42, "m2");
+    expect(await openXmasBox()).toBe(true);
+    expect(useNekoGifts.getState().gifts[0].placed).toMatchObject({ at: "screen", surface: "floor", u: 0.42, screen: "m2" });
+  });
+});
+
 describe("생기는 연출(처음 생길 때 네코가 가져와 놓는다)", () => {
   beforeEach(() => { setSeason(seasonOf("2026-12-24")); });
 

@@ -11,7 +11,8 @@ import { wearOf, type WearCtrl } from "./wearHost";
 import { appEvents } from "../lib/events";
 import { accentHex, onAccent } from "./furnitureHost";
 import { isXmasId, onSeason, xmasBringing, xmasTap, xmasWear } from "./xmasDay";
-import { breakSnowman, buildSnowman, meltSnowman, noteCatScreen, onSnowman, yardSnowman } from "./snowman";
+import { breakSnowman, buildSnowman, meltSnowman, moveSnowman, noteCatScreen, onSnowman, yardSnowman } from "./snowman";
+import { spotOf } from "./engine/decor-draw";
 import { onWeatherNow } from "./weatherNow";
 import type { SnowView } from "./engine/snowman";
 import type { SnowProps } from "./engine/weather-play";
@@ -195,6 +196,12 @@ function pushWear(fresh = false): void {
  * 거기서부터 떨어지는 모습을 보이게 알린다(neko-decor-fall — 선물 창이 받은 바닥 자리까지 fallStep). 액자·바닥 근처면 그대로 놓기만
  */
 export function placeInYard(id: string, screen: string, x: number, y: number, w: number, ground: number): void {
+  if (isXmasId(id)) { // 크리스마스 트리·상자: 선물함에 없다 — 놓인 모니터와 바닥 위 가로 자리만 적고(옮겨 가고), 그 모니터 선물 창이 놓은 높이부터 떨어지는 모습을 보인다
+    useNekoGifts.getState().place(id, { surface: "floor", u: spotOf(x, ground, 0, yardGeom(w, ground)).u }, "screen", screen);
+    const to = screens?.screens.find((o) => o.id === screen)?.decor;
+    if (to) void emitTo(to, "neko-decor-fall", { id, x, y }).catch(() => {});
+    return;
+  }
   const g = useNekoGifts.getState().gifts.find((o) => o.id === id);
   if (!g) return;
   const spot = dropSpot(g, "screen", x, y, yardGeom(w, ground));
@@ -204,9 +211,21 @@ export function placeInYard(id: string, screen: string, x: number, y: number, w:
 }
 
 /** 화면 창·선물 창에서 끌던 선물을 다른 모니터 위에서 놓았다: 그 모니터 자리(x, y 는 그 모니터 왼쪽 위 기준)로 옮긴다 */
-function putOn({ id, screen, x, y }: { id: string; screen: string; x: number; y: number }): void {
+function putOn({ id, screen, x, y, gx, gy }: { id: string; screen: string; x: number; y: number; gx?: number; gy?: number }): void {
   const s = screens?.screens.find((o) => o.id === screen);
-  if (s) placeInYard(id, screen, x, y, s.layout.w, s.layout.ground);
+  if (!s) return;
+  const snow = yardSnowman();
+  if (snow && snow.id === id) { putSnowOn(snow.id, screen, s, x - (gx ?? 0), y - (gy ?? 0)); return; }
+  placeInYard(id, screen, x, y, s.layout.w, s.layout.ground);
+}
+/**
+ * 끌던 눈사람을 다른 모니터 위에서 놓았다: 그 모니터로 옮기고(저장), 그 모니터 선물 창이 놓은 높이부터 내려앉게 알린다.
+ * x, y = 그 모니터에서 몸 바닥 가운데가 있던 자리(커서에서 잡은 점을 뺀 것) — 먼저 알려야 눈사람이 오기 전에 자리를 안다
+ */
+function putSnowOn(id: string, screen: string, s: ScreenInfo, baseX: number, baseY: number): void {
+  const S = yardGeom(s.layout.w, s.layout.ground).S, m = Math.min(s.layout.w / 2, 70 * S), x = Math.min(s.layout.w - m, Math.max(m, baseX));
+  void emitTo(s.decor, "neko-snowman-drop", { id, x, lift: Math.max(0, s.layout.ground - baseY) }).catch(() => {});
+  moveSnowman(id, x / s.layout.w, screen);
 }
 
 let linked = false;
@@ -263,6 +282,7 @@ export function link(): void {
   });
   addListener("activity", (k) => { if (k !== "snowman") releaseSnow(); });
   void listen<{ id: string }>("neko-snowman-broke", (e) => breakSnowman(e.payload.id)).catch(() => {});
+  void listen<{ id: string; u: number; screen?: string }>("neko-snowman-move", (e) => moveSnowman(e.payload.id, e.payload.u, e.payload.screen)).catch(() => {}); // 끌어서 같은 모니터 안에서 옮겼다
   onSnowman(pushSnow);
   setInterval(() => meltSnowman(), 60_000);
   onWeatherNow(() => meltSnowman());

@@ -10,7 +10,7 @@
       --hide-scrollbars --force-device-scale-factor=2 --window-size=1500,1100 --virtual-time-budget=60000 \
       --screenshot=/tmp/snow.png "http://localhost:1420/qa/neko/snowman-frames.html?mode=break"
   pixel: small | normal | large — 픽셀 모드(엔진·눈사람 층 모두 같은 도트 크기). 없으면 끔. snow=before 면 고치기 전 눈사람 층
-  mode: build(네코가 굴려 쌓고 선물 창이 넘겨받기) · props(소품: 서 있기·살랑·녹아 떨어지기·부수기) · life(살랑·반짝) · melt(녹는 물방울·웅덩이·가라앉기) · break(눌러 부수기)
+  mode: grow(처음 나타날 때 쌓이듯 자라며) · drag(집어 들어 옮기고 놓으면 내려앉기 — 줄마다 도착 hint 도) · build(네코가 굴려 쌓고 선물 창이 넘겨받기) · props(소품: 서 있기·살랑·녹아 떨어지기·부수기) · life(살랑·반짝) · melt(녹는 물방울·웅덩이·가라앉기) · break(눌러 부수기)
   accents: 쉼표로 포인트 색 여럿(기본 셋 — 줄마다 하나, 줄마다 밝은·어두운 바탕이 번갈아)
 -->
 <style>
@@ -42,7 +42,7 @@ const out = [];
 const log = (s) => out.push(s);
 
 /** 한 칸: 가짜 모니터에서 (cx, FLOOR) 둘레를 cw×ch 로 오려 낸다 */
-const CW = only === "props" ? 400 : 300, CH = 210; // 소품 달기는 눈사람부터 소품 더미까지 넓게
+const CW = only === "props" ? 400 : 300, CH = mode === "drag" ? 300 : 210; // 소품 달기는 눈사람부터 소품 더미까지 넓게 · 끌기는 들린 높이까지
 function cell(ctx, x0, y0, { dark, snow, eng, cx, label }) {
   ctx.save();
   ctx.beginPath(); ctx.rect(x0, y0, CW, CH); ctx.clip();
@@ -141,6 +141,50 @@ if (mode === "break") {
       const dn = newLayer(ai + 9); dn.layer.set(view({ accent, dark, props: PROPS, hold: false, m: 0.28 })); dn.layer.set(null); for (let k = 0; k < 40; k++) dn.layer.step(1 / 60);
       cell(ctx, 4 * CW, r0 + 2 * CH, { dark, snow: dn.c, cx: 450, label: "가라앉기" });
     }
+  });
+} else if (mode === "grow") {
+  // 처음 나타나는 눈사람(고양이 창이 안 보이는 데스크탑): 눈덩이가 아래부터 자라고 눈 가루가 내리고 꾸밈·소품이 나온다. 줄마다 포인트 색(소품 있음·없음 번갈아)
+  const ts = [0, 0.12, 0.25, 0.4, 0.55, 0.7, 0.85, 1.0, 1.2, 1.5], cols = 5, rows = accents.length * 2;
+  const PROPS = { nose: 1, tilt: 0.07, arm: [0.5, 0.32], scarf: true, stones: [0.2, 0.55, 0.83] };
+  const ctx = makeSheet(cols, rows);
+  accents.forEach((accent, ai) => {
+    const dark = ai % 2 === 1, { c, layer } = newLayer(ai + 21);
+    layer.set(view({ accent, dark, hold: true, props: ai % 2 ? undefined : PROPS }));
+    let now = 0;
+    ts.forEach((t, i) => { run(layer, t - now); now = t; cell(ctx, (i % cols) * CW, (ai * 2 + Math.floor(i / cols)) * CH, { dark, snow: c, cx: 450, label: `나타남 ${accent} +${t.toFixed(2)}s ${layer.peek().growing ? "자라는 중" : "다 자람"}` }); });
+  });
+} else if (mode === "drag") {
+  // 집어 들어 옮기고(몸이 손을 따라 뜨고·가는 쪽 반대로 기울고·그림자는 바닥에 옅게) 놓으면 내려앉는다(떨어지다 납작해졌다 돌아온다). 맨 아래 줄: 다른 모니터에서 끌려 와 떨어지는 모습
+  const PROPS = { nose: 1, tilt: 0.07, arm: [0.5, 0.32], scarf: true, stones: [0.2, 0.55, 0.83] };
+  const carry = [0, 0.1, 0.22, 0.4, 0.6], fall = [0.04, 0.12, 0.2, 0.3, 0.5], arrive = [0, 0.1, 0.2, 0.3, 0.55], cols = 5, rows = accents.length * 3;
+  const ctx = makeSheet(cols, rows);
+  accents.forEach((accent, ai) => {
+    const dark = ai % 2 === 1, { c, layer } = newLayer(ai + 31);
+    layer.set(view({ accent, dark, props: PROPS }));
+    const X0 = 450, Y0 = FLOOR - 24, path = (t) => [X0 + 260 * Math.min(1, t / 0.7), Y0 - 130 * Math.min(1, t / 0.7)]; // 오른쪽 위로 끈다
+    layer.grab(X0, Y0);
+    let now = 0;
+    carry.forEach((t, i) => {
+      for (; now < t - 1e-9; now += 1 / 60) { const [x, y] = path(now); layer.move(x, y); layer.step(1 / 60); }
+      const p = layer.peek();
+      cell(ctx, i * CW, ai * 3 * CH, { dark, snow: c, cx: p.x ?? X0, label: `끌기 ${accent} +${t.toFixed(2)}s 뜸 ${p.lift.toFixed(0)} 기움 ${p.tilt.toFixed(2)}` });
+    });
+    for (let k = 0; k < 20; k++) { const [x, y] = path(now); layer.move(x, y); layer.step(1 / 60); now += 1 / 60; }
+    layer.release();
+    let tt = 0;
+    fall.forEach((t, i) => {
+      for (; tt < t - 1e-9; tt += 1 / 120) layer.step(1 / 120);
+      const p = layer.peek();
+      cell(ctx, i * CW, (ai * 3 + 1) * CH, { dark, snow: c, cx: p.x ?? X0, label: `놓음 +${t.toFixed(2)}s 뜸 ${p.lift.toFixed(0)} 납작 ${p.squash.toFixed(2)}` });
+    });
+    const a = newLayer(ai + 41);
+    a.layer.set(null); a.layer.hint({ id: "s1", x: 560, lift: 150 }); a.layer.set(view({ accent, dark, props: PROPS, u: 560 / W }));
+    tt = 0;
+    arrive.forEach((t, i) => {
+      for (; tt < t - 1e-9; tt += 1 / 120) a.layer.step(1 / 120);
+      const p = a.layer.peek();
+      cell(ctx, i * CW, (ai * 3 + 2) * CH, { dark, snow: a.c, cx: 560, label: `다른 모니터에서 +${t.toFixed(2)}s 뜸 ${p.lift.toFixed(0)} 납작 ${p.squash.toFixed(2)}` });
+    });
   });
 } else if (mode === "life") {
   // 살랑: 한 번 불어 가는 동안(6~9.3초)의 여섯 장 + 반짝 둘

@@ -75,7 +75,8 @@ function drawGlint(g, x, y, s, a) {
 
 /**
  * 한 장: 물웅덩이 → 그림자 → 눈덩이 → 목도리·눈·단추 → 반짝.
- * v = { m, accent, dark, sw(목도리 살랑 −1~1), deco(꾸밈 크기 0~1), props(소품 모양)·pm(소품 움직임 — propParts), wet(웅덩이 0~1), puddleA(웅덩이 투명도), glint }, g = { floorY, S }
+ * v = { m, accent, dark, sw(목도리 살랑 −1~1), deco(꾸밈 크기 0~1), props(소품 모양)·pm(소품 움직임 — propParts), wet(웅덩이 0~1), puddleA(웅덩이 투명도), glint,
+ *       lift(들린 높이 px — 몸만 뜨고 그림자는 바닥에 남아 옅고 작아진다), tilt(바닥 닿은 점을 축으로 기운 각도), squash(내려앉을 때 납작해진 정도, 음수면 길쭉), propA(소품 등장 투명도) }, g = { floorY, S }
  */
 export function drawYardSnowman(ctx, balls, v, g) {
   const base = balls[0], accent = okHex(v.accent) ? v.accent : v.dark ? "#a78bfa" : "#6a4fd3";
@@ -86,13 +87,27 @@ export function drawYardSnowman(ctx, balls, v, g) {
     ctx.restore();
   }
   if (v.ripples) for (const r of v.ripples) drawRipple(ctx, r.x, g.floorY + g.S, 18 * g.S, r.t / 0.9, 1);
+  const lift = v.lift || 0, hi = clamp01(lift / (90 * g.S)), tilt = v.tilt || 0, sq = v.squash || 0, moved = lift > 0 || tilt !== 0 || sq !== 0;
+  ctx.save(); ctx.globalAlpha *= 1 - 0.3 * hi; // 들리면 그림자는 바닥에 남아 작고 조금 옅어진다(도트에선 이보다 옅으면 칸이 사라져 뚝 없어진다)
   ctx.fillStyle = v.dark ? "rgba(0,0,0,0.32)" : "rgba(20,14,24,0.18)";
-  ctx.beginPath(); ctx.ellipse(base.x, g.floorY + 0.6 * g.S, base.r * 0.95, 2.2 * g.S, 0, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(base.x, g.floorY + 0.6 * g.S, base.r * 0.95 * (1 - 0.35 * hi), 2.2 * g.S * (1 - 0.25 * hi), 0, 0, TAU); ctx.fill();
+  ctx.restore();
+  if (moved) { // 몸 전체: 바닥에 닿는 점을 축으로 기울고 납작해지고, 들린 만큼 뜬다
+    ctx.save(); ctx.translate(base.x, g.floorY - lift); ctx.rotate(tilt); ctx.scale(1 + 0.6 * sq, 1 - sq); ctx.translate(-base.x, -g.floorY);
+  }
+  const pa = v.propA ?? 1;
+  if (pa < 1) { ctx.save(); ctx.globalAlpha *= pa; }
   if (v.pm && v.props?.scarf && newStyle(v.props)) drawScarfBack(ctx, balls, v.props, decoCols(accent), v.pm); // 목도리 뒤쪽은 눈덩이 뒤
+  if (pa < 1) ctx.restore();
   for (const b of balls) drawSnowball(ctx, b.x, b.y, b.r, b.rot);
   drawSnowmanDeco(ctx, balls, v.deco ?? 1, decoCols(accent), v.sw ?? 0, newStyle(v.props) ? { scarf: false, buttons: false } : undefined);
-  if (v.props) drawSnowmanProps(ctx, balls, v.props, decoCols(accent), v.pm);
+  if (v.props) {
+    if (pa < 1) { ctx.save(); ctx.globalAlpha *= pa; }
+    drawSnowmanProps(ctx, balls, v.props, decoCols(accent), v.pm);
+    if (pa < 1) ctx.restore();
+  }
   if (v.glint) drawGlint(ctx, v.glint.x, v.glint.y, v.glint.s, 1);
+  if (moved) ctx.restore();
 }
 
 /** 부서지기: 눈덩이마다 눈 뭉치가 튀고, 가루가 흩날리고, 목도리·단추·눈이 떨어진다 */
@@ -155,6 +170,11 @@ function drawBits(ctx, bits) {
 
 const GUST_LEN = 3.2;
 const GHOST = 0.14;
+/** 끌어 옮기기(사용자 2026-12-21): 집어 들면 바닥에서 이만큼(S) 뜬다 · 놓으면 떨어지는 중력(px/s², S 배) */
+const PICK_LIFT = 7, DROP_G = 1900;
+/** 처음 나타날 때(쌓는 걸 이 창이 못 봤다): 눈덩이가 아래부터 차례로 자라고(눈덩이마다 GROW_GAP 늦게 시작해 GROW_LEN 동안) 꾸밈·소품이 따라 나온다 */
+const GROW_GAP = 0.2, GROW_LEN = 0.5, GROW_DECO = 0.4;
+const easeOut = (x) => 1 - (1 - clamp01(x)) ** 3;
 
 /**
  * 픽셀 모드(docs/neko-pixel-mode.md, 사용자 2026-12-21: 눈사람은 만들 땐 도트인데 완성되면 혼자 원래 그림) — 남은 눈사람도 엔진이
@@ -190,6 +210,9 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
   let raf = 0, timer = 0, wall = 0;
   // 픽셀 모드(사용자 2026-12-21): pix = 도트 크기 이름(끄면 null) · 숨은 캔버스(그려서 읽는다)·도트 그림 · 만들어 둔 도트 그림(kept) · 지난번 그린 방식
   let pix = null, hid = null, hidG = null, outC = null, outG = null, kept = null, lastMode = null;
+  // 끌어 옮기기·등장: pend = 눌렀지만 아직 안 끌었다 · hold = 들고 있다 · drop = 놓아서(또는 다른 모니터에서 와서) 내려앉는 중 · override = 옮긴 자리(메인 창이 저장한 값이 올 때까지) ·
+  // grow = 처음 나타나는 중 · hint = 다른 모니터에서 떨어져 올 자리 · leftId = 다른 모니터로 건너가 이 창에서 치운 눈사람 · squash = 내려앉아 찌그러진 정도(스프링)
+  let pend = null, hold = null, drop = null, override = null, grow = null, hint = null, leftId = null, squash = 0, squashV = 0, lastLift = 0, freshWall = 0;
 
   const accent = () => (view ?? lastView)?.accent;
   /** 살랑·반짝·물방울을 시작할 때를 잡는다. 고양이 창이 같은 눈사람을 아직 그리는 동안(hold)은 가만히 — 가려 보이지 않을 움직임이 걷힐 때 튀어나오지 않게 */
@@ -198,11 +221,23 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
     gust = { at: at + rand() * 4, left: 0 }; glint = { at: at + 1.5 + rand() * 5, left: 0, x: 0, y: 0, s: 0 }; dripAt = at;
   };
   const sway = () => (gust.left > 0 ? Math.sin(Math.PI * (1 - gust.left / GUST_LEN)) * Math.sin((GUST_LEN - gust.left) * 8) : 0);
+  /** 눈사람 가운데 x: 들고 있으면 손을 따라, 내려앉는 중·막 옮겼으면 놓은 자리, 아니면 저장된 자리 */
+  const posX = () => { if (hold) return hold.x; if (drop) return drop.x; if (override) return override.x; const v = view ?? lastView; return v ? v.u * geo.W : null; };
+  const clampX = (x) => { const m = Math.min(geo.W / 2, 70 * geo.S); return Math.min(geo.W - m, Math.max(m, x)); };
+  const growEnd = (n) => (n - 1) * GROW_GAP + GROW_LEN;
+  /** 나타나는 중: 눈덩이가 바닥(아래 눈덩이 꼭대기)에 닿은 점을 고정한 채 아래부터 차례로 자란다 */
+  const growBalls = (bs) => bs.map((b, i) => { const k = easeOut((grow.t - i * GROW_GAP) / GROW_LEN); return { ...b, r: b.r * k, y: b.y + b.r * (1 - k) }; });
+  const growDeco = () => (grow ? smooth((grow.t - (growEnd(balls.length || 2) - 0.1)) / GROW_DECO) : 1);
   const rebuild = () => {
-    if (view) balls = snowBalls(view, geo, shown);
-    else if (away && lastView) balls = snowBalls(lastView, geo, lastView.m, 1 - smooth(away.t / 1.1));
-    else balls = [];
+    let bs;
+    if (view) bs = snowBalls(view, geo, shown);
+    else if (away && lastView) bs = snowBalls(lastView, geo, lastView.m, 1 - smooth(away.t / 1.1));
+    else bs = [];
+    const x = posX();
+    if (bs.length && x != null) bs = bs.map((b) => ({ ...b, x }));
+    balls = bs.length && grow ? growBalls(bs) : bs;
   };
+  const holdSw = () => (hold ? Math.max(-1, Math.min(1, -hold.vx / 700)) : 0);
   const noseDir = () => ((view ?? lastView)?.props?.nose === -1 ? -1 : 1);
   /** 붙어 있는 소품들의 움직임: 바람에 같이 살랑이고(sw), 떨어질 때가 가까우면 모자는 미끄러지고(당근 반대쪽으로) 팔은 처지고 당근은 숙인다 */
   const motion = (m, sw) => {
@@ -255,14 +290,16 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
     const bounce = q.kind === "stone" ? 0.36 : q.kind === "scarf" ? 0.05 : 0.26;
     if (f.vy > 110 * S && bounce > 0.1) { f.vy = -f.vy * bounce; f.vx *= 0.5; } else { f.vy = 0; f.vx = 0; f.lie = true; if (q.kind === "scarf") q.flat = 1; else if (q.kind !== "stone") q[rk] = f.to; }
   }
+  const liftNow = () => (hold ? hold.lift : drop ? Math.max(0, drop.lift) : 0);
   /** 눈사람 한 장면(물웅덩이 → 그림자 → 눈덩이 → 꾸밈·소품 → 반짝 → 떨어진 소품 → 부서지는 조각). 그리는 곳(ctx)만 다르다: 화면 캔버스, 또는 도트로 줄일 숨은 캔버스 */
   function scene(ctx, v) {
     if (balls.length && v) {
-      const f = away ? 1 - smooth(away.t / 1.1) : 1;
+      const f = away ? 1 - smooth(away.t / 1.1) : growDeco(), sw = sway() + holdSw();
       drawYardSnowman(ctx, balls, {
-        m: away ? v.m : shown, accent: v.accent, dark: v.dark, sw: sway(), deco: f, ripples, props: v.props, pm: view && v.props ? motion(shown, sway()) : undefined,
+        m: away ? v.m : shown, accent: v.accent, dark: v.dark, sw, deco: f, ripples, props: v.props, pm: view && v.props ? motion(shown, sw) : undefined,
         puddleA: away ? 1 - smooth((away.t - 1.1) / 0.5) : 1, wet: away ? clamp01((1 - v.m) * 5) : undefined,
         glint: glint.left > 0 ? { x: glint.x, y: glint.y, s: glint.s * Math.sin(Math.PI * (1 - glint.left / 0.7)) } : null,
+        lift: liftNow(), tilt: hold ? hold.tilt : drop ? drop.tilt : 0, squash, propA: grow ? f : 1,
       }, geo);
     }
     if (balls.length && v?.props) { // 떨어졌거나 누운 소품(다 녹아 가라앉을 땐 웅덩이와 같이 옅어진다)
@@ -327,17 +364,18 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
     const dpr = window.devicePixelRatio || 1, w = Math.round(geo.W * dpr), h = Math.round(geo.H * dpr);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; painted = null; kept = null; }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (v) anchor = v.u * geo.W;
-    // 눈사람 둘레(조각·반짝·물방울이 닿는 곳)만 다시 칠한다 — 자리가 바뀌거나 그리는 방식(도트 ↔ 원래)이 바뀌면 처음부터
-    const S = geo.S, reg = [anchor - 220 * S, geo.floorY - 300 * S, 440 * S, 330 * S], mode = pix ? "pixel" : "plain";
-    if (painted != null && (painted !== anchor || lastMode !== mode)) { ctx.clearRect(0, 0, geo.W, geo.H); kept = null; }
-    painted = anchor; lastMode = mode;
+    const px = posX();
+    if (px != null) anchor = px;
+    // 눈사람 둘레(조각·반짝·물방울이 닿는 곳)만 다시 칠한다 — 자리가 바뀌거나 그리는 방식(도트 ↔ 원래)이 바뀌거나 들려 있으면(둘레가 위로 늘어난다) 처음부터
+    const S = geo.S, lift = liftNow(), wide = hold || drop ? 130 : 220, reg = [anchor - wide * S, geo.floorY - 300 * S - lift, 2 * wide * S, 330 * S + lift], mode = pix ? "pixel" : "plain";
+    if (painted != null && (painted !== anchor || lastMode !== mode || lift > 0 || lastLift > 0)) { ctx.clearRect(0, 0, geo.W, geo.H); kept = null; }
+    painted = anchor; lastMode = mode; lastLift = lift;
     if (pix) { paintPixel(ctx, v, reg, dpr); return; }
     ctx.save(); ctx.beginPath(); ctx.rect(...reg); ctx.clip(); ctx.clearRect(...reg);
     scene(ctx, v);
     ctx.restore();
   }
-  const active = () => bits.length || ghost || drops.length || Object.values(fall).some((f) => !f.lie) || ripples.length || away || gust.left > 0 || glint.left > 0 || (view && Math.abs(view.m - shown) > 0.0005);
+  const active = () => bits.length || ghost || drops.length || hold || drop || grow || Object.values(fall).some((f) => !f.lie) || ripples.length || away || gust.left > 0 || glint.left > 0 || (view && Math.abs(view.m - shown) > 0.0005);
   const quiet = () => (still() ? Infinity : Math.min(gust.at, glint.at, view?.melting && shown < 0.97 ? dripAt : Infinity));
 
   /** 시간을 dt 초 흘린다(스스로 돌 때는 화면 갱신 틈에, 시험·캡처는 직접) */
@@ -375,10 +413,61 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
     ripples = ripples.filter((r) => r.t < 0.9);
     if (away && (away.t += dt) > 1.6) { away = null; lastView = null; fall = {}; }
     if (ghost && (ghost.t += dt) > GHOST) ghost = null;
+    let landed = false;
+    if (hold) stepHold(s);
+    if (drop) landed = stepDrop(s);
+    else if (!hold) { squashV += (-squash * 900 - squashV * 26) * s; squash += squashV * s; if (Math.abs(squash) < 0.002 && Math.abs(squashV) < 0.05) squash = squashV = 0; }
+    if (grow) stepGrow(dt);
+    if (override && !drop && !hold && t - override.t0 > 2.5) override = null; // 메인 창이 저장한 자리가 안 오면(거절) 저장된 자리로
     bits = stepBits(bits, s, geo.floorY, geo.S);
     rebuild();
     paint();
-    if (sized) onChange(); // 클릭 칸이 눈사람 크기를 따라간다
+    if (sized || landed) onChange(); // 클릭 칸이 눈사람 크기·자리를 따라간다
+  }
+  /** 들고 있다: 손을 부드럽게 따라가고(조금 늦게), 움직임 반대로 몸이 기울고 소품이 휘날린다 */
+  function stepHold(s) {
+    const px = hold.x;
+    hold.x += (hold.tx - hold.x) * (1 - Math.exp(-s * 28));
+    hold.lift += (Math.max(hold.tl, PICK_LIFT * geo.S) - hold.lift) * (1 - Math.exp(-s * 22));
+    if (s > 0) hold.vx += ((hold.x - px) / s - hold.vx) * Math.min(1, s * 20);
+    hold.tiltV += ((Math.max(-0.18, Math.min(0.18, -hold.vx / 4000)) - hold.tilt) * 220 - hold.tiltV * 16) * s;
+    hold.tilt += hold.tiltV * s;
+  }
+  /** 내려앉는 중: 중력으로 떨어지며 기울기가 가라앉고, 닿으면 눈이 납작해졌다 돌아오고 가루가 튄다. 다 서면 true */
+  function stepDrop(s) {
+    const S = geo.S;
+    drop.x += (drop.tx - drop.x) * (1 - Math.exp(-s * 28));
+    drop.tiltV += (-drop.tilt * 220 - drop.tiltV * 16) * s; drop.tilt += drop.tiltV * s;
+    if (!drop.landed) {
+      drop.vy += DROP_G * S * s; drop.lift -= drop.vy * s;
+      if (drop.lift > 0) return false;
+      drop.landed = true; drop.lift = 0;
+      const v = drop.vy;
+      squash = Math.min(0.14, v / 9000); squashV = 0;
+      if (v > 260 * S && !still()) { // 닿는 순간 가루가 옆으로 튄다
+        const b0 = balls[0];
+        for (let i = 0; i < 8; i++) { const side = i % 2 ? 1 : -1; bits.push({ kind: "dust", x: drop.x + side * (b0 ? b0.r : 24 * S) * (0.7 + rand() * 0.4), y: geo.floorY - 2 * S, vx: side * (25 + rand() * 55) * S, vy: -(15 + rand() * 30) * S, r: (1.1 + rand() * 1.2) * S, t: 0, life: 0.45 + rand() * 0.3 }); }
+      }
+    } else { squashV += (-squash * 900 - squashV * 26) * s; squash += squashV * s; }
+    if (drop.landed && Math.abs(squash) < 0.002 && Math.abs(squashV) < 0.05 && Math.abs(drop.tilt) < 0.003 && Math.abs(drop.x - drop.tx) < 0.3) { squash = squashV = 0; drop = null; return true; }
+    return false;
+  }
+  /** 나타나는 중: 눈덩이가 다 자라고 꾸밈이 나올 때까지. 그동안 위에서 눈 가루가 내려앉는다 */
+  function stepGrow(dt) {
+    const n = balls.length || 2, top = balls[balls.length - 1];
+    if ((grow.t += dt) >= growEnd(n) + GROW_DECO) { grow = null; return; }
+    if (top && (grow.sp = (grow.sp ?? 0) - dt) <= 0) {
+      grow.sp = 0.09;
+      const b0 = balls[0], S = geo.S;
+      for (let i = 0; i < 2; i++) bits.push({ kind: "dust", x: b0.x + (rand() - 0.5) * b0.r * 1.6, y: top.y - top.r - (14 + rand() * 26) * S, vx: (rand() - 0.5) * 10 * S, vy: 20 * S, r: (1 + rand() * 1.2) * S, t: 0, life: 0.5 + rand() * 0.4 });
+    }
+  }
+  /** 막 떨어져 나타난다(다른 모니터에서 끌어 놓았다): x·높이(px)에서 내려앉는다. 움직임 줄이기면 바로 바닥에 선다 */
+  function startArrival(h) {
+    const x = clampX(h.x);
+    override = { x, t0: t };
+    drop = { x, tx: x, lift: still() ? 0 : Math.max(0, h.lift), vy: 0, tilt: 0, tiltV: 0, landed: false };
+    grow = null;
   }
 
   /** 지금 모습 그대로 부순다(조각이 튄다). 움직임 줄이기면 바로 사라진다 */
@@ -399,7 +488,8 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
   const frame = (now) => {
     raf = 0;
     // 가만한 움직임은 1초 20장쯤, 조각이 튀는 동안은 매 프레임(도트로는 1초 30장 — 도트 그림을 새로 만드는 값, 엔진 PIXEL_HOLD 와 같다)
-    if ((bits.length && !pix) || now - wall >= (bits.length ? 33 : 45)) tick(); else raf = requestAnimationFrame(frame);
+    const fast = bits.length || hold || drop || grow;
+    if ((fast && !pix) || now - wall >= (fast ? 33 : 45)) tick(); else raf = requestAnimationFrame(frame);
   };
   /** 다음에 언제 깰지 정한다: 움직이는 중이면 곧바로 다음 장, 아니면 다음 일(살랑·반짝·물방울)까지 잔다 */
   function drive() {
@@ -415,25 +505,72 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
   return {
     set(next) {
       if (next) { geo = { W: next.W, H: next.H, floorY: next.floorY, S: Math.min(1.4, Math.max(0.35, next.scale || 1)) }; pix = next.pixel || null; }
-      const to = next && next.id !== broken ? next : null;
+      const to = next && next.id !== broken && next.id !== leftId ? next : null;
+      if (leftId && next?.id !== leftId) leftId = null; // 메인 창이 알아챘다(이 모니터엔 이제 없다): 나중에 다시 오면 그린다
       if (view && view.id !== to?.id) { // 보이던 눈사람이 없어졌다
         if (shown < 0.3) { away = { t: 0 }; lastView = { ...view, m: shown }; } // 거의 다 녹았다: 가라앉는다
         else { crumble(); lastView = { ...view }; }
       }
       const fresh = !!to && to.id !== view?.id, held = !!view?.hold;
-      if (fresh) { shown = to.m; t = 0; away = null; fall = {}; }
+      if (fresh) { shown = to.m; t = 0; away = null; fall = {}; pend = hold = drop = override = grow = null; squash = squashV = 0; freshWall = performance.now(); }
+      if (override && to && Math.abs(to.u * geo.W - override.x) < 1.5) override = null; // 메인 창이 옮긴 자리를 저장했다
       view = to;
       if (view && (fresh || (held && !view.hold))) arm(); // 새 눈사람이거나 고양이 창의 그림이 걷혔다: 조금 있다 움직이기 시작
       if (view) lastView = null;
       if (!geo) return;
+      if (fresh && view) { // 처음 보이는 눈사람: 다른 모니터에서 끌려 왔으면 떨어져 내려앉고, 방금 쌓은 것(고양이 창이 그리는 중)이면 쌓이듯 자라며 나온다(고양이 창이 안 보이는 데스크탑에서 갑자기 생기지 않게). 창이 새로 떴을 뿐이면 그냥 서 있는다
+        if (hint && hint.id === view.id && performance.now() - hint.at < 3000) { startArrival(hint); hint = null; }
+        else if (view.hold && !still()) grow = { t: 0 };
+      }
       rebuild();
       if (fresh && view?.props) for (const k of partKeys(view.props)) if (shown <= FALL_AT[k]) dropPart(k, true); // 이미 많이 녹은 눈사람(다시 켰을 때): 떨어진 소품은 누운 채로
       paint();
       onChange();
       drive();
     },
-    boxes: () => snowBoxes(away ? [] : balls),
+    boxes: () => snowBoxes(away || hold ? [] : balls),
+    /**
+     * 끌어 옮기기(사용자 2026-12-21): grab 은 눈사람을 눌렀나(눌렀으면 아직 아무 일 없다 — 안 끌고 떼면 호스트가 hit 로 부순다),
+     * move 는 끌기 시작·손을 따라감(처음 부르면 집어 올린다), release 는 놓는다(그 자리 u 를 돌려주고 바닥으로 내려앉는다), leave 는 다른 모니터로 건너가 이 창에서 치운다
+     */
+    grab(x, y) {
+      if (!view || !geo || away || ghost || drop || grow || !hitSnowman(balls, x, y)) return false;
+      pend = { gx: x - balls[0].x, gy: y - geo.floorY }; // 잡은 점이 몸 바닥 가운데에서 얼마 떨어졌나(들고 있는 동안 그대로)
+      return true;
+    },
+    move(x, y) {
+      if (!pend && !hold) return;
+      if (!hold) { hold = { gx: pend.gx, gy: pend.gy, x: balls[0].x, lift: 0, vx: 0, tilt: 0, tiltV: 0, tx: 0, tl: 0 }; pend = null; override = null; }
+      hold.tx = clampX(x - hold.gx); hold.tl = Math.max(0, geo.floorY - (y - hold.gy));
+      if (still()) { hold.x = hold.tx; hold.lift = hold.tl; }
+      rebuild(); paint(); drive();
+    },
+    release() {
+      if (pend) { pend = null; return null; } // 안 끌고 뗐다
+      if (!hold || !view) return null;
+      const tx = hold.tx;
+      override = { x: tx, t0: t };
+      drop = { x: hold.x, tx, lift: still() ? 0 : hold.lift, vy: 0, tilt: still() ? 0 : hold.tilt, tiltV: hold.tiltV, landed: false };
+      hold = null;
+      rebuild(); paint(); drive();
+      return { id: view.id, u: tx / geo.W };
+    },
+    /** 들고 있는 눈사람(없으면 null): 다른 모니터에 놓을 때 잡은 점을 알린다 */
+    holding: () => (hold && view ? { id: view.id, gx: hold.gx, gy: hold.gy } : null),
+    leave() {
+      if (!view) return;
+      leftId = view.id;
+      pend = hold = drop = override = grow = null; squash = squashV = 0;
+      view = null; balls = [];
+      paint(); onChange(); drive();
+    },
+    /** 다른 모니터에서 끌려 온 눈사람이 떨어질 자리(그 모니터 선물 창 x, 바닥 위 높이 px) — 눈사람이 오면 거기서부터 내려앉는다 */
+    hint(h) {
+      hint = { ...h, at: performance.now() };
+      if (view && hint.id === view.id && performance.now() - freshWall < 1500) { startArrival(hint); hint = null; rebuild(); paint(); drive(); }
+    },
     hit(x, y) {
+      pend = null;
       if (!view || !hitSnowman(balls, x, y)) return null;
       broken = view.id;
       crumble();
@@ -446,7 +583,7 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
     },
     step,
     /** 지금 보이는 움직임(시험·캡처) */
-    peek: () => ({ sway: sway(), fallen: Object.keys(fall).filter((k) => fall[k].lie), falling: Object.keys(fall).filter((k) => !fall[k].lie), lie: Object.fromEntries(Object.entries(fall).filter(([, f]) => f.lie).map(([k, f]) => [k, [f.part.x, f.part.y]])), glint: glint.left > 0, drops: drops.length, ripples: ripples.length, bits: bits.length, ghost: !!ghost, away: !!away, m: shown }),
+    peek: () => ({ sway: sway(), fallen: Object.keys(fall).filter((k) => fall[k].lie), falling: Object.keys(fall).filter((k) => !fall[k].lie), lie: Object.fromEntries(Object.entries(fall).filter(([, f]) => f.lie).map(([k, f]) => [k, [f.part.x, f.part.y]])), glint: glint.left > 0, drops: drops.length, ripples: ripples.length, bits: bits.length, ghost: !!ghost, away: !!away, m: shown, held: !!hold, dropping: !!drop, growing: !!grow, lift: liftNow(), tilt: hold ? hold.tilt : drop ? drop.tilt : 0, squash, x: posX() }),
     destroy() { cancelAnimationFrame(raf); clearTimeout(timer); },
   };
 }

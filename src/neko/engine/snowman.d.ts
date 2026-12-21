@@ -28,16 +28,25 @@ export interface SnowView {
 export function pixelBox(g: SnowGeom & { H: number }, reg: [number, number, number, number], dpr: number, size: "small" | "normal" | "large"): { x0: number; y0: number; w: number; h: number; cell: number; fine: number; gd: number; k: number } | null;
 export function drawYardSnowman(
   ctx: CanvasRenderingContext2D, balls: Ball[],
-  v: { m: number; accent: string; dark: boolean; sw?: number; deco?: number; props?: SnowProps; pm?: PropMotion; wet?: number; puddleA?: number; ripples?: { x: number; t: number }[]; glint?: { x: number; y: number; s: number } | null },
+  v: { m: number; accent: string; dark: boolean; sw?: number; deco?: number; props?: SnowProps; pm?: PropMotion; wet?: number; puddleA?: number; ripples?: { x: number; t: number }[]; glint?: { x: number; y: number; s: number } | null; lift?: number; tilt?: number; squash?: number; propA?: number },
   g: { floorY: number; S: number },
 ): void;
 export interface SnowLayerOptions { onChange?: () => void; still?: () => boolean; rand?: () => number; manual?: boolean }
 export function snowLayer(canvas: HTMLCanvasElement, o?: SnowLayerOptions): {
   set(next: SnowView | null): void;
   boxes(): [number, number, number, number][];
+  /** 눈사람을 눌렀나(눌렀으면 아직 아무 일 없다 — 안 끌고 떼면 호스트가 hit 로 부순다). 끌기: move(처음이면 집어 올린다) → release(놓는다: 그 자리 u 를 돌려주고 바닥으로 내려앉는다) 또는 leave(다른 모니터로 건너가 이 창에서 치운다) */
+  grab(x: number, y: number): boolean;
+  move(x: number, y: number): void;
+  release(): { id: string; u: number } | null;
+  leave(): void;
+  /** 들고 있는 눈사람(없으면 null) — 다른 모니터에 놓을 때 잡은 점(몸 바닥 가운데에서의 차이)을 알린다 */
+  holding(): { id: string; gx: number; gy: number } | null;
+  /** 다른 모니터에서 끌려 올 눈사람이 떨어질 자리(이 창 x, 바닥 위 높이 px) */
+  hint(h: { id: string; x: number; lift: number }): void;
   hit(x: number, y: number): string | null;
   /** 시간을 dt 초 흘린다(manual 일 때 시험·캡처가 부른다) */
   step(dt: number): void;
-  peek(): { sway: number; fallen: string[]; falling: string[]; lie: Record<string, [number, number]>; glint: boolean; drops: number; ripples: number; bits: number; ghost: boolean; away: boolean; m: number };
+  peek(): { sway: number; fallen: string[]; falling: string[]; lie: Record<string, [number, number]>; glint: boolean; drops: number; ripples: number; bits: number; ghost: boolean; away: boolean; m: number; held: boolean; dropping: boolean; growing: boolean; lift: number; tilt: number; squash: number; x: number | null };
   destroy(): void;
 };

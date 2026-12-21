@@ -387,7 +387,7 @@ export const useNekoGifts = create<GiftStore>((set, get) => ({
   },
   place(id, spot, at, screen, hang = false) {
     // 크리스마스 트리·상자는 선물함에 없다: 끌어 옮긴 자리를 따로 기억한다(바닥 위 가로 자리만, '정리'(null)는 없다)
-    if (isXmasId(id)) { if (spot && spot !== "auto") moveXmas(id, at ?? useNekoStore.getState().stage.placement, spot.u); return; }
+    if (isXmasId(id)) { if (spot && spot !== "auto") moveXmas(id, at ?? useNekoStore.getState().stage.placement, spot.u, screen); return; }
     const gift = get().gifts.find((g) => g.id === id);
     if (!gift || gift.program || gift.wear) return;
     let placed: GiftPlacement | null = null;

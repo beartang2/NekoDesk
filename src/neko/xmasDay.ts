@@ -68,27 +68,48 @@ const DEFAULT_U: Record<string, Record<NekoPlacement, number>> = {
   [TREE_ID]: { sidebar: 0.96, dock: 0.97, screen: 0.92 },
   [BOX_ID]: { sidebar: 0.52, dock: 0.8, screen: 0.86 },
 };
-const SPOTS_KEY = "neko_xmas_spots";
-const readSpots = (): Record<string, number> => {
-  try { const v = JSON.parse(localStorage.getItem(SPOTS_KEY) ?? "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; }
+const SPOTS_KEY = "neko_xmas_spots", HOME_KEY = "neko_xmas_home";
+const readMap = <T,>(key: string): Record<string, T> => {
+  try { const v = JSON.parse(localStorage.getItem(key) ?? "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; }
 };
-let spots = readSpots(), spotsRev = 0;
-const spotKey = (id: string, at: NekoPlacement, year: number) => `${year}:${id}@${at}`;
-/** 그 물건의 지금 가로 자리(바닥 비율) */
-export function xmasU(id: string, at: NekoPlacement): number {
-  const u = spots[spotKey(id, at, season.year)];
-  return typeof u === "number" && Number.isFinite(u) ? Math.min(1, Math.max(0, u)) : DEFAULT_U[id]?.[at] ?? 0.5;
+let spots = readMap<number>(SPOTS_KEY), homes = readMap<string>(HOME_KEY), spotsRev = 0;
+const spotKey = (id: string, at: string, year: number) => `${year}:${id}@${at}`;
+/**
+ * 마당의 모니터(사용자 2026-12-21: 트리·눈사람도 선물처럼 모니터에 붙고 끌어서 옮긴다): 모니터마다 자리를 따로 기억하고(`…@screen:<모니터 id>`),
+ * 어느 모니터에 놓였나(homes)도 적는다. 한 번도 안 옮겼으면 주 모니터. 예전 저장값(`…@screen`, 모니터를 안 가리던 때)은 주 모니터 자리로 읽어 이어 쓴다
+ */
+export interface XmasScreen { id: string; main: string; known?: readonly string[] }
+const homeKey = (id: string, year: number) => `${year}:${id}`;
+/** 마당에서 그 물건이 놓인 모니터: 적은 곳(꽂혀 있을 때만), 아니면 주 모니터 */
+export function xmasScreen(id: string, screen: Pick<XmasScreen, "main" | "known">): string {
+  const h = homes[homeKey(id, season.year)];
+  return typeof h === "string" && (!screen.known || screen.known.includes(h)) ? h : screen.main;
 }
-/** 끌어 옮겼다: 바닥 위 그 자리로(면이 벽이든 어디든 u 만 쓴다) */
-export function moveXmas(id: string, at: NekoPlacement, u: number): void {
+/** 적어 둔 모니터(꽂혀 있는지는 안 본다 — 선물의 placed.screen 처럼 쓰면 빠진 모니터는 주 모니터에 보인다). 안 옮겼으면 undefined */
+export const xmasHome = (id: string): string | undefined => (typeof homes[homeKey(id, season.year)] === "string" ? homes[homeKey(id, season.year)] : undefined);
+const clampU = (u: unknown): number | undefined => (typeof u === "number" && Number.isFinite(u) ? Math.min(1, Math.max(0, u)) : undefined);
+/** 그 물건의 지금 가로 자리(바닥 비율). 마당이면 screen(그 모니터 + 주 모니터)을 줘서 그 모니터의 자리를 읽는다 */
+export function xmasU(id: string, at: NekoPlacement, screen?: Pick<XmasScreen, "id" | "main">): number {
+  const u = at === "screen" && screen
+    ? clampU(spots[spotKey(id, `screen:${screen.id}`, season.year)]) ?? (screen.id === screen.main ? clampU(spots[spotKey(id, at, season.year)]) : undefined)
+    : clampU(spots[spotKey(id, at, season.year)]);
+  return u ?? DEFAULT_U[id]?.[at] ?? 0.5;
+}
+/** 끌어 옮겼다: 바닥 위 그 자리로(면이 벽이든 어디든 u 만 쓴다). 마당이면 screen = 놓인 모니터 — 그 모니터로 옮겨 가고 거기서 보인다 */
+export function moveXmas(id: string, at: NekoPlacement, u: number, screen?: string): void {
   if (!isXmasId(id) || !Number.isFinite(u)) return;
-  spots = { ...spots, [spotKey(id, at, season.year)]: Math.min(1, Math.max(0, u)) };
+  const c = Math.min(1, Math.max(0, u));
+  if (at === "screen" && screen) {
+    spots = { ...spots, [spotKey(id, `screen:${screen}`, season.year)]: c };
+    homes = { ...homes, [homeKey(id, season.year)]: screen };
+    try { localStorage.setItem(HOME_KEY, JSON.stringify(homes)); } catch { /* 저장 못 해도 이번엔 옮겨진다 */ }
+  } else spots = { ...spots, [spotKey(id, at, season.year)]: c };
   spotsRev++;
   try { localStorage.setItem(SPOTS_KEY, JSON.stringify(spots)); } catch { /* 저장 못 해도 이번엔 옮겨진다 */ }
   subs.forEach((f) => f());
 }
 /** 시험 전용 */
-export function __resetXmasSpots(): void { spots = {}; spotsRev = 0; try { localStorage.removeItem(SPOTS_KEY); } catch { /* */ } }
+export function __resetXmasSpots(): void { spots = {}; homes = {}; spotsRev = 0; try { localStorage.removeItem(SPOTS_KEY); localStorage.removeItem(HOME_KEY); } catch { /* */ } }
 
 export interface XmasDecor {
   id: string; shape: GiftShape; play: NekoGiftPlay; size: NekoGiftSize; at: NekoPlacement; surface: "floor"; u: number;
@@ -115,22 +136,25 @@ export function clearMade(): void { const pre = `${season.dev ? "dev:" : ""}${se
 export function setTreeK(k: number): void { if (treeK === k) return; treeK = k; subs.forEach((f) => f()); }
 export const TREE_STEPS = TREE_ORNAMENTS.length + 1;
 /**
- * 그 장소에 놓일 가상 물건(decorItems 가 선물 뒤에 붙인다). 마당은 주 모니터에만. 상자는 그해 선물이 나왔으면 없다.
+ * 그 장소에 놓일 가상 물건(decorItems 가 선물 뒤에 붙인다). 마당은 물건이 놓인 모니터에만(안 옮겼으면 주 모니터). 상자는 그해 선물이 나왔으면 없다.
  * 트리는 '톡'(bat) — 네코가 곁에서 장식을 친다. 새 규칙은 없다(고르는 건 평소 놀이 그대로)
  */
-function seasonItems(gifts: { id: string }[], at: NekoPlacement, screen?: { id: string; main: string }): XmasDecor[] {
+function seasonItems(gifts: { id: string }[], at: NekoPlacement, screen?: XmasScreen): XmasDecor[] {
   const s = season;
-  if ((!s.tree && !s.box) || (at === "screen" && screen && screen.id !== screen.main)) return [];
+  if (!s.tree && !s.box) return [];
+  // 마당: 물건마다 놓인 모니터(선물처럼)에서만 보인다 — 한 번도 안 옮겼으면 주 모니터(예전처럼)
+  const here = (id: string) => at !== "screen" || !screen || xmasScreen(id, screen) === screen.id;
+  const spot = (id: string) => xmasU(id, at, at === "screen" ? screen : undefined);
   const out: XmasDecor[] = [];
   const lite = (x: GiftShape) => (IS_PHONE ? still(x) : x); // 폰은 가볍게: 반짝·살랑 없이
-  if (s.tree) out.push({ id: TREE_ID, shape: lite(treeK === Infinity ? TREE : treeUpTo(treeK)), play: "bat", size: "medium", at, surface: "floor", u: xmasU(TREE_ID, at) });
-  if (s.box && !gifts.some((g) => g.id === boxIdOf(s))) out.push({ id: BOX_ID, shape: lite(openStage === 1 ? BOX_UNTIE : openStage === 2 ? BOX_POP : openStage === 3 ? BOX_OPEN : BOX), play: "sniff", size: "small", scale: BOX_K, at, surface: "floor", u: xmasU(BOX_ID, at) }); // scale: 칸 맞춤(fit)으로 넓어진 칸만큼 키워 닫힌 상자는 예전 크기 그대로
+  if (s.tree && here(TREE_ID)) out.push({ id: TREE_ID, shape: lite(treeK === Infinity ? TREE : treeUpTo(treeK)), play: "bat", size: "medium", at, surface: "floor", u: spot(TREE_ID) });
+  if (s.box && !gifts.some((g) => g.id === boxIdOf(s)) && here(BOX_ID)) out.push({ id: BOX_ID, shape: lite(openStage === 1 ? BOX_UNTIE : openStage === 2 ? BOX_POP : openStage === 3 ? BOX_OPEN : BOX), play: "sniff", size: "small", scale: BOX_K, at, surface: "floor", u: spot(BOX_ID) }); // scale: 칸 맞춤(fit)으로 넓어진 칸만큼 키워 닫힌 상자는 예전 크기 그대로
   return out;
 }
 /** 이 장소에 놓인(이미 만들어진) 물건 — decorItems 가 선물 뒤에 붙인다 */
-export const xmasDecor = (gifts: { id: string }[], at: NekoPlacement, screen?: { id: string; main: string }): XmasDecor[] => seasonItems(gifts, at, screen).filter((d) => isMade(d.id));
+export const xmasDecor = (gifts: { id: string }[], at: NekoPlacement, screen?: XmasScreen): XmasDecor[] => seasonItems(gifts, at, screen).filter((d) => isMade(d.id));
 /** 아직 안 만들어진 물건(엔진에만 — 네코가 물고 들어와 내려놓는다). 맨 트리 모양으로 */
-export const xmasBringing = (gifts: { id: string }[], at: NekoPlacement, screen?: { id: string; main: string }): XmasDecor[] =>
+export const xmasBringing = (gifts: { id: string }[], at: NekoPlacement, screen?: XmasScreen): XmasDecor[] =>
   seasonItems(gifts, at, screen).filter((d) => !isMade(d.id)).map((d) => ({ ...d, bring: true as const, ...(d.id === TREE_ID ? { shape: IS_PHONE ? still(treeUpTo(0)) : treeUpTo(0) } : {}) }));
 /** 아직 안 만들어진 물건 번호(그릴 차례대로: 트리 → 상자) */
 export const pendingIds = (gifts: { id: string }[]): string[] => [...(season.hat && !isMade(HAT_ID) ? [HAT_ID] : []), ...seasonItems(gifts, "dock").filter((d) => !isMade(d.id)).map((d) => d.id)];

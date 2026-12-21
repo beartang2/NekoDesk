@@ -65,6 +65,8 @@ export function NekoDecorScreen() {
     // 끄는 중: 끄는 물건, 누른 자리와 물건 바닥 가운데의 차이, 지금 그릴 자리, 놓을 자리(움직였을 때만)
     let drag: { item: DecorItem; dx: number; dy: number; x: number; bottom: number; spot: NekoDecorSpot | null; vx: number; vy: number; mt: number; sx: number; sy: number; started: boolean; hang: HangState | null; pid: number } | null = null;
     let hangTick = 0;
+    // 눈사람 끌기(사용자 2026-12-21): 눌렀다(started 전) → 8px 넘게 끌면 집어 들고(started) 손을 따라온다. 안 끌고 떼면 예전처럼 부서진다
+    let sdrag: { pid: number; sx: number; sy: number; started: boolean } | null = null;
     // 떨어지거나 굴러가는 중인 것(이 창이 그린다): 지금 자리·각도, 다 서면 끝(done)
     let fly: { id: string; x: number; bottom: number; rot: number; done: () => void } | null = null, flyRaf = 0;
     // 메인 창이 알린 '여기서 떨어진다'(neko-decor-fall) — 그 선물이 이 창 목록에 오면 보인다
@@ -79,7 +81,7 @@ export function NekoDecorScreen() {
     const shown = (fr: DecorFrame) => (drag && !fr.items.some((d) => d.id === drag?.item.id) ? [...fr.items, drag.item] : fr.items);
 
     const send = () => {
-      if (!f || drag) return; // 끄는 동안은 Rust 가 놓을 때까지 받는다
+      if (!f || drag || sdrag?.started) return; // 끄는 동안은 Rust 가 놓을 때까지 받는다
       const still = fly ? f.items.filter((d) => d.id !== fly?.id) : f.items; // 움직이는 건 칸이 없다(서면 다시 알린다)
       const boxes: Box[] = decorBoxes(still, geom(f)).map((b) => [b.x - PAD, b.y - PAD, b.w + 2 * PAD, b.h + 2 * PAD]);
       if (menuBox.current) boxes.push(menuBox.current);
@@ -227,8 +229,12 @@ export function NekoDecorScreen() {
       const b = id === null ? undefined : decorBoxes(f.items, geom(f)).find((o) => o.id === id);
       const item = f.items.find((d) => d.id === id);
       if (!b || !item) {
-        const broke = snow?.hit(e.clientX, e.clientY); // 선물이 아니면 눈사람을 눌렀나
-        if (broke) void emitTo("main", "neko-snowman-broke", { id: broke }).catch(() => {});
+        // 선물이 아니면 눈사람을 눌렀나: 안 끌고 떼면 부서지고(onUp), 끌면 집어 들어 옮긴다(이 모니터 안이나 다른 모니터로 — 선물과 같다)
+        if (snow?.grab(e.clientX, e.clientY)) {
+          sdrag = { pid: e.pointerId, sx: e.clientX, sy: e.clientY, started: false };
+          setMenu(null);
+          try { ref.current?.setPointerCapture(e.pointerId); } catch { /* 없어도 Rust 가 놓을 때까지 받는다 */ }
+        }
         return;
       }
       const x = b.x + b.w / 2, bottom = b.y + b.h;
@@ -240,7 +246,7 @@ export function NekoDecorScreen() {
         const d = drag;
         if (!d || !f) { clearInterval(hangTick); return; }
         const was = d.hang?.p ?? 0;
-        d.hang = hangStep(d.hang, { x: d.x, bottom: d.bottom, wall: !elsewhere && d.spot?.surface === "wall", started: d.started }, performance.now());
+        d.hang = hangStep(d.hang, { x: d.x, bottom: d.bottom, wall: !elsewhere && !isXmasId(d.item.id) && d.spot?.surface === "wall", started: d.started }, performance.now()); // 크리스마스 꾸밈은 안 건다(바닥에만 선다)
         const ring = d.hang?.p ?? 0;
         if (ring >= 1 && d.spot) {
           clearInterval(hangTick); drag = null; lift(false);
@@ -256,6 +262,11 @@ export function NekoDecorScreen() {
       draw();
     };
     const onMove = (e: PointerEvent) => {
+      if (sdrag && snow) {
+        if (!sdrag.started && Math.hypot(e.clientX - sdrag.sx, e.clientY - sdrag.sy) > HANG_SLOP) sdrag.started = true;
+        if (sdrag.started) snow.move(e.clientX, e.clientY);
+        return;
+      }
       if (!drag || !f) return;
       if (!drag.started && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > HANG_SLOP) drag.started = true; // 끌기 시작
       const r = dragDecor(shown(f), geom(f), drag.item.id, e.clientX - drag.dx, e.clientY - drag.dy);
@@ -266,14 +277,39 @@ export function NekoDecorScreen() {
       draw();
     };
     const onUp = (e: PointerEvent) => {
+      if (sdrag) { // 눈사람을 눌렀다 뗐다
+        const sd = sdrag;
+        sdrag = null;
+        try { ref.current?.releasePointerCapture(sd.pid); } catch { /* 이미 끝난 포인터 */ }
+        if (!sd.started) { // 안 끌었다: 눌러서 부순다
+          const broke = snow?.hit(sd.sx, sd.sy);
+          if (broke) void emitTo("main", "neko-snowman-broke", { id: broke }).catch(() => {});
+        } else {
+          const held = snow?.holding();
+          if (elsewhere && held) { // 다른 모니터 위에서 놓았다: 그 모니터로 옮긴다(잡은 점도 알려 놓은 높이부터 떨어지게)
+            void emitTo("main", "neko-screen-put-on", { id: held.id, ...elsewhere, gx: held.gx, gy: held.gy }).catch(() => {});
+            snow?.leave();
+          } else {
+            const r = snow?.release(); // 이 모니터 안: 바닥으로 내려앉고 그 자리를 저장한다
+            if (r) void emitTo("main", "neko-snowman-move", { id: r.id, u: r.u, ...(f ? { screen: f.screen } : {}) }).catch(() => {});
+          }
+        }
+        elsewhere = null;
+        send();
+        return;
+      }
       if (!drag) return;
       const { item: it, item: { id } } = drag, d = drag;
       clearInterval(hangTick);
-      if (isXmasId(id)) { // 크리스마스 꾸밈: 바닥 위로만 놓고 던지지 않는다. 안 끌고 뗐으면 눌러 보기(상자 열기)
-        lift(false); drag = null; elsewhere = null;
-        if (!d.started) void emitTo("main", "neko-decor-tap", id).catch(() => {});
-        else if (d.spot && f && e.type === "pointerup") { const sp = { surface: "floor" as const, u: d.spot.u }; void emitTo("main", "neko-decor-move", { id, screen: f.screen, ...sp }).catch(() => {}); edit(id, sp); }
-        draw();
+      if (isXmasId(id)) { // 크리스마스 꾸밈: 선물처럼 모니터에 붙는다(사용자 2026-12-21) — 끌어서 이 모니터 안이나 다른 모니터로 옮긴다. 던지지 않고 바닥에 내려앉는다. 안 끌고 뗐으면 눌러 보기(상자 열기)
+        lift(false); drag = null;
+        if (!d.started) { elsewhere = null; void emitTo("main", "neko-decor-tap", id).catch(() => {}); draw(); return; }
+        if (elsewhere && f) { void emitTo("main", "neko-screen-put-on", { id, ...elsewhere }).catch(() => {}); edit(id, null); elsewhere = null; draw(); return; }
+        elsewhere = null;
+        if (d.spot && f) {
+          if (f.floorY - d.bottom > 1) fall(it, d.x, d.bottom, 0, 0, false, true); // 공중에서 놓았다: 내려앉아 선 자리를 저장한다
+          else { const sp = { surface: "floor" as const, u: d.spot.u }; void emitTo("main", "neko-decor-move", { id, screen: f.screen, ...sp }).catch(() => {}); edit(id, sp); draw(); }
+        } else draw();
         return;
       }
       // 끌지 않고 뗀 것(걸린 것을 누르기만 한 것 포함)은 옮긴 게 아니다
@@ -341,6 +377,7 @@ export function NekoDecorScreen() {
       }),
       me.listen<{ id: string; x: number; y: number }>("neko-decor-fall", ({ payload }) => { fallHint = { ...payload, at: Date.now() }; tryFallHint(); }),
       me.listen<SnowView | null>("neko-snowman", ({ payload }) => snow?.set(payload)),
+      me.listen<{ id: string; x: number; lift: number }>("neko-snowman-drop", ({ payload }) => snow?.hint(payload)), // 다른 모니터에서 끌려 온 눈사람이 떨어질 자리
       me.listen("neko-screen-press-out", () => setMenu(null)), // 다른 데를 눌렀다
       me.listen<Elsewhere | null>("neko-screen-elsewhere", ({ payload }) => { elsewhere = payload; }),
     ];
