@@ -9364,6 +9364,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     for (const q of r.pts || []) add(q.x, q.y, 24 * S);
     for (const b2 of r.bs || []) for (const q of b2.rope) add(q.x, q.y, (b2.r || 30 * S) * 3.2);
     if (r.C) add(r.C[0], r.C[1], (r.R || 60 * S) * 1.3);
+    for (const q of r.path || []) add(q.x, q.y, 12 * S); // 털실 줄: 걸 모서리·지난 자리·감아 들이는 끝(flyWorld 가 옮기는 점과 같은 목록)
+    if (r.p) add(r.p[0], r.p[1], 12 * S);
+    if (r.reel) add(r.reel.x, r.reel.y, 12 * S);
   };
   const hasActBack = () => leftovers.some((o) => o.kind === "prop" && o.layer === "back") || [cat.act, cat.side].some((A) => A && (A.props.some((p) => p.layer === "back") || actOf(A.key).drawBack));
   const hasActFront = (dreaming) => dreaming || effects.length > 0 || leftovers.length > 0 || !!cat.act || !!cat.side || !!(cat.actP && cat.actP.pawFront) || furniture.some((f) => f.inV > 0);

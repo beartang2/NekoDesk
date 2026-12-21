@@ -395,7 +395,7 @@ export function pixelate(src, opts) {
     const p = (j * cols + i) * 4; out[p] = 255; out[p + 1] = 255; out[p + 2] = 255;
   }
   // x0·y0 = 첫 칸의 왼쪽 위(원본 px): 원본 자리 x 는 칸 floor((x - x0) / cell)
-  return { cols, rows, data: out, kind, eyes: eyes.map((e) => ({ x: e.tx, y: e.ty, r: e.r, rx: e.rx, closed: e.closed, iris: e.iris, top: e.top, bottom: e.bottom, bottomR: e.bottomR, topDrop: e.topDrop, cs: e.cs, sn: e.sn })), ox, oy, cell, x0: ox - cell, y0: oy - cell, fine: 1, box: bx1 < 0 ? null : { x: bx0, y: by0, w: bx1 - bx0 + 1, h: by1 - by0 + 1 } };
+  return { cols, rows, data: out, kind, maxA, eyes: eyes.map((e) => ({ x: e.tx, y: e.ty, r: e.r, rx: e.rx, closed: e.closed, iris: e.iris, top: e.top, bottom: e.bottom, bottomR: e.bottomR, topDrop: e.topDrop, cs: e.cs, sn: e.sn })), ox, oy, cell, x0: ox - cell, y0: oy - cell, fine: 1, box: bx1 < 0 ? null : { x: bx0, y: by0, w: bx1 - bx0 + 1, h: by1 - by0 + 1 } };
 }
 
 /**
@@ -439,11 +439,20 @@ function pixelateFine(src, o) {
         if (Math.min(run(i, j, 1, 0), run(i, j, 0, 1)) <= 2) add.push(i, j);
       }
       // 그 줄이 큰 칸에 남긴 옅은 반투명 도트는 지운다(넓고 흐린 띠가 줄 옆에 같이 남는다) — 그 자리에 잔 칸의 줄만 긋는다
+      // (색이 그 줄과 비슷한 칸만 — 줄 뒤에 깔린 다른 빛은 남긴다)
       for (let n = 0; n < add.length; n += 2) {
-        const bi = Math.floor(add[n] / k) * k, bj = Math.floor(add[n + 1] / k) * k;
-        for (let b2 = 0; b2 < k; b2++) for (let a2 = 0; a2 < k; a2++) { const q = ((bj + b2) * cols + bi + a2) * 4; if (out[q + 3] < 255) out[q + 3] = 0; }
+        const bi = Math.floor(add[n] / k) * k, bj = Math.floor(add[n + 1] / k) * k, sp = at(add[n], add[n + 1]);
+        for (let b2 = 0; b2 < k; b2++) for (let a2 = 0; a2 < k; a2++) {
+          const q = ((bj + b2) * cols + bi + a2) * 4; if (!out[q + 3] || out[q + 3] === 255) continue;
+          const dr = out[q] - det.data[sp], dg = out[q + 1] - det.data[sp + 1], db = out[q + 2] - det.data[sp + 2];
+          if (dr * dr + dg * dg + db * db < 3600) out[q + 3] = 0;
+        }
       }
-      for (let n = 0; n < add.length; n += 2) { const c = (add[n + 1] * cols + add[n]) * 4, sp = at(add[n], add[n + 1]); out[c] = det.data[sp]; out[c + 1] = det.data[sp + 1]; out[c + 2] = det.data[sp + 2]; out[c + 3] = 255; }
+      // 반투명한 줄(풍선 줄은 60%)은 반투명하게 남긴다(다섯 단계): 불투명하게 찍으면 원래보다 짙고, 서서히 사라질 때 끝까지 진하다가 뚝 끊긴다
+      for (let n = 0; n < add.length; n += 2) {
+        const c = (add[n + 1] * cols + add[n]) * 4, sp = at(add[n], add[n + 1]), a = det.maxA[sp >> 2];
+        out[c] = det.data[sp]; out[c + 1] = det.data[sp + 1]; out[c + 2] = det.data[sp + 2]; out[c + 3] = a >= 235 ? 255 : (Math.max(1, Math.round((a / 255) * 5)) / 5) * 255;
+      }
     }
   }
   // 눈: 잔 칸으로 따로 줄인 것에서 눈(격자에 맞춘 타원) 안만 가져온다. 타원 밖의 털은 큰 칸 그대로 — 잔 칸 털까지 가져오면
