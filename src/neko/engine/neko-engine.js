@@ -2812,7 +2812,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     for (const o of leftovers) if (o.drawFront) o.drawFront(o.t / o.life);
     for (const A of [c.act, c.side]) if (A) { const s = actOf(A.key); if (s.drawFront) s.drawFront(A); }
     if (!skipFx) drawEffects2();
-    for (const b of bubbles) drawBubble(b); // 비눗방울: 맨 앞에 떠다닌다
+    if (!bubblesApart) for (const b of bubbles) drawBubble(b); // 비눗방울: 맨 앞에 떠다닌다(픽셀 모드에선 따로 찍는다 — draw 의 bubbles 겹)
   }
   /** 떠오르는 효과(음표·하트·부스러기·반짝이). 픽셀 모드에선 앞 소품 겹과 따로 그린다(draw 의 fx 겹) */
   function drawEffects2() { for (const e of effects) drawEffect(e); }
@@ -5371,14 +5371,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
    * 절반 넘게 덮이면 불투명 칸이 되니 불투명도는 그 아래로). 테두리·반짝임은 원래 그림(막의 가장자리와 껍질)이 그린다
    */
   const BUBBLE_IN = 0.8; // 안쪽 면의 반지름(방울 반지름의 몫). 그 밖은 원래 테두리
-  function drawBubblePix(b, a, faceA = 0.4, front = null) {
+  function drawBubblePix(b, a, faceA = 0.4) {
     const r = b.r * BUBBLE_IN, ac = hex2rgb(theme.accent), css = (c, al) => `rgba(${c.map(Math.round).join(",")},${al})`;
     // 둘째 빛깔: 막의 빛깔(분홍·노랑·하늘·보라) 가운데 포인트 색과 가장 다른 것 — 포인트 색이 무엇이든 두 면이 갈린다
     const other = [[255, 130, 195], [255, 222, 110], [110, 200, 255], [178, 135, 255]].reduce((m, c) => (Math.hypot(c[0] - ac[0], c[1] - ac[1], c[2] - ac[2]) > Math.hypot(m[0] - ac[0], m[1] - ac[1], m[2] - ac[2]) ? c : m));
-    ctx.save(); ctx.globalAlpha *= a;
-    // 앞에 있는 방울과 겹치는 자리는 이 방울의 면을 그리지 않는다: 반투명이 겹쳐 쌓이면 절반을 넘어 불투명한 덩어리가 된다
-    if (front && front.length) { const out = new Path2D(); out.rect(b.x - 4 * b.r, b.y - 4 * b.r, 8 * b.r, 8 * b.r); for (const f of front) out.arc(f.x, f.y, f.r, 0, TAU); ctx.clip(out, "evenodd"); }
-    ctx.translate(b.x, b.y);
+    ctx.save(); ctx.globalAlpha *= a; ctx.translate(b.x, b.y);
     const disc = new Path2D(); disc.arc(0, 0, r, 0, TAU); ctx.clip(disc);
     ctx.save(); const lit = new Path2D(); lit.arc(-r * 0.2, -r * 0.24, r * 0.9, 0, TAU); ctx.clip(lit); // 빛 받는 쪽(왼쪽 위)의 면
     ctx.fillStyle = css(mixc(ac, WHITE, 0.45), faceA); ctx.fillRect(-r, -r, 2 * r, 2 * r); ctx.restore();
@@ -5391,13 +5388,25 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function drawBubble(b) {
     const a = edgeFade(...bubbleBox(b)) * Math.min(1, b.t / 0.12), r = b.r;
     if (a <= 0 || r < 0.5) return;
-    if (PIXDRAW) drawBubblePix(b, a, 0.4, bubbles.slice(bubbles.indexOf(b) + 1)); // 픽셀 모드: 안쪽 면을 반투명 색으로 먼저(테두리·반짝임은 아래 그대로)
     const calm = reduced.matches, wob = calm ? 0 : Math.sin(b.t * 5 + b.ph) * 0.05, T = bubbleTex(), q = bubbleGlint(b);
+    if (PIXDRAW) { // 픽셀 모드(사용자 2026-12-21: 네코가 부는 방울이 덩어리로 깨져 보인다)
+      // 방울 원 안만 그린다 — 둘레로 번지는 옅은 빛은 도트에서 네모난 반투명 칸이 돼 방울이 각져 보였다. 앞 방울에 가린 자리도 뺀다 — 테두리가 겹쳐 한 덩어리가 됐다
+      const cellW = pixNow ? pixNow.base / DPR : 2 * S, small = r < 3.5 * cellW, front = bubbles.slice(bubbles.indexOf(b) + 1);
+      ctx.save();
+      const own = new Path2D(); own.arc(b.x, b.y, r, 0, TAU); ctx.clip(own);
+      if (front.length) { const out = new Path2D(); out.rect(b.x - 2 * r, b.y - 2 * r, 4 * r, 4 * r); for (const f of front) out.arc(f.x, f.y, f.r, 0, TAU); ctx.clip(out, "evenodd"); }
+      drawBubblePix(b, a, 0.4); // 안쪽 면을 반투명 색으로 먼저(테두리는 아래 그대로)
+      ctx.save(); ctx.globalAlpha *= a; ctx.translate(b.x, b.y);
+      bubbleRimOnly(r); ctx.save(); ctx.rotate(bubbleSpin(b)); ctx.drawImage(T.film, -r, -r, 2 * r, 2 * r); ctx.restore(); ctx.restore();
+      // 작은 방울(지름 일곱 칸 아래)은 껍질의 반짝임들이 저마다 한 칸씩 찍혀 흰 점투성이가 된다 — 반짝임 한 칸만
+      if (small) { if (r > 1.5 * cellW) { ctx.fillStyle = "#ffffff"; ctx.fillRect(-r * 0.42 - cellW / 2, -r * 0.46 - cellW / 2, cellW, cellW); } }
+      else { ctx.drawImage(T.shell, -r * 1.2, -r * 1.2, 2.4 * r, 2.4 * r); if (q > 0) drawStar(-r * 0.3, -r * 0.52, r * 0.54 * q, "#ffffff"); }
+      ctx.restore(); ctx.restore();
+      return;
+    }
     ctx.save(); ctx.globalAlpha *= a; ctx.translate(b.x, b.y); ctx.scale(1 + wob, 1 - wob);
-    if (PIXDRAW) bubbleRimOnly(r);
     ctx.save(); ctx.rotate(bubbleSpin(b)); ctx.drawImage(T.film, -r, -r, 2 * r, 2 * r); ctx.restore();
     if (!calm) { ctx.save(); ctx.globalAlpha *= 0.55; ctx.rotate(-b.ph - b.t * 0.8); ctx.scale(-1, 1); ctx.drawImage(T.film, -r, -r, 2 * r, 2 * r); ctx.restore(); }
-    if (PIXDRAW) ctx.restore();
     ctx.drawImage(T.shell, -r * 1.2, -r * 1.2, 2.4 * r, 2.4 * r);
     if (q > 0) drawStar(-r * 0.3, -r * 0.52, r * 0.54 * q, "#ffffff");
     ctx.restore();
@@ -9251,7 +9260,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     try { if (!PG || !pixelLayer(pixLayers.cat, PG, catPoints, paintCat, true)) paintCat(); } finally { rideBubbleApart = false; }
     if (inBox) ctx.restore();
     if (wf || bf) ctx.restore();
-    if (rb) { const one = () => drawRideBubble(rb); if (!pixelLayer(pixLayers.bubble, { ...PG, prop: true, cell: PG.base }, (add) => add(rb.x, rb.y, rb.r * 1.3), one, false)) one(); }
+    if (rb) { const one = () => drawRideBubble(rb); if (!pixelLayer(pixLayers.bubble, { ...PG, prop: true, cell: PG.base, noLine: true }, (add) => add(rb.x, rb.y, rb.r * 1.3), one, false)) one(); }
     const dreaming = !!dreamC && dreamV > 0.01;
     // 효과(음표·하트)는 따로: 큰 도트로 줄이면 가는 기둥·꼬리가 먹혀 끊겨 보이고, 1초 15번만 갱신하면 떠오르는 움직임이 뚝뚝 끊긴다
     // (사용자 2026-12-19: 음표랑 하트 끊겨 보인다). 잔 칸으로, 매 프레임 새로 줄인다 — 작아서 싸다
@@ -9260,7 +9269,14 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       drawActFront(fxApart);
       if (dreaming) DR.drawDream(ctx, c.head.x, c.head.y, S, { face: c.face, k: dreamV, t: reduced.matches ? 0 : time, dark: themeDark, W, H, content: dreamC });
     };
-    if (!PW || !hasActFront(dreaming) || !pixelLayer(pixLayers.front, PW, stagePoints, paintFront, false)) paintFront();
+    // 픽셀 모드의 비눗방울: 앞 소품 겹에서 빼고 겹 하나로 따로 찍는다 — 윤곽선 없이(작은 방울은 테두리 안팎에 짙은 윤곽선이 붙어 면이 다 먹히고 덩어리가 된다).
+    // 놀이가 끝나고 떠다니는 방울도 늘 이 겹을 탄다(전엔 앞 소품 겹을 만들 까닭이 없으면 본 캔버스에 매끈하게 그려졌다 — 도트가 됐다 안 됐다 했다)
+    bubblesApart = !!PW && bubbles.length > 0;
+    try { if (!PW || !hasActFront(dreaming) || !pixelLayer(pixLayers.front, PW, stagePoints, paintFront, false)) paintFront(); } finally { bubblesApart = false; }
+    if (PW && bubbles.length) {
+      const paintBubbles = () => { for (const b of bubbles) drawBubble(b); };
+      if (!pixelLayer(pixLayers.bubbles, { ...PW, noLine: true }, (add) => { for (const b of bubbles) add(b.x, b.y, b.r * 1.3); }, paintBubbles, false)) paintBubbles();
+    }
     if (fxApart && !pixelLayer(pixLayers.fx, { ...PW, cell: PG.base / PG.fine, fine: 1, thin: true, fresh: true }, stagePoints, drawEffects2, false)) drawEffects2();
     drawDecor(ctx, true); // 뒤에 숨기: 고양이 앞에 오는 물건
     drawEffects();
@@ -9394,7 +9410,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   // 고양이(몸·얼굴·입은 것·입에 문 것)와 얼굴 앞에 내민 발 — 발은 헤드폰보다 앞이라 따로 찍는다(drawActFront)
   // 활동 소품(엔진이 직접 그리는 책·그릇·털실·헤드폰·효과·꿈 말풍선·낚싯대)은 무대 전체를 겹으로: 고양이 뒤(back)·앞(front)·맨 위 장난감(toys)
   const layer = () => ({ out: null, g: null, kept: null });
-  const pixLayers = { cat: layer(), paw: layer(), back: layer(), ride: layer(), bubble: layer(), front: layer(), toys: layer(), fx: layer() };
+  const pixLayers = { cat: layer(), paw: layer(), back: layer(), ride: layer(), bubble: layer(), bubbles: layer(), front: layer(), toys: layer(), fx: layer() };
   const stagePoints = (add) => { add(RX, RY, 0); add(RX + RW, RY + RH, 0); };
   /** 탈것의 고양이 뒤 부분이 닿는 둘레: 고양이 둘레에 리그의 점(낙하산 갓과 줄, 풍선과 줄)을 더한다 — 무대 전체를 읽으면 나는 동안 프레임마다 몇 배가 든다 */
   const ridePoints = (add) => {
@@ -9412,6 +9428,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   const hasActFront = (dreaming) => dreaming || effects.length > 0 || leftovers.length > 0 || !!cat.act || !!cat.side || !!(cat.actP && cat.actP.pawFront) || furniture.some((f) => f.inV > 0);
   let pixNow = null; // 이번 프레임의 격자(draw 가 둔다). 끄면 null
   let rideBubbleApart = false; // 고양이 겹을 그리는 동안: 타는 비눗방울은 그리지 않는다(따로 찍는다)
+  let bubblesApart = false; // 앞 소품 겹을 그리는 동안: 놀이의 비눗방울은 그리지 않는다(따로 찍는다)
   // 켜는 순간의 연출(사용자 2026-12-19: 켜면 뾰로롱): 모자이크가 또렷해지고(PIXEL_FX_IN) 몸 둘레에 도트 별이 반짝인다(PIXEL_FX_LEN)
   const PIXEL_FX_IN = 0.45, PIXEL_FX_LEN = 1.1;
   let pixFx = null, pixBoot = false; // { t0, stars: [{ dx, dy, at, big }] } · 처음 만들 때(pixBoot 전)는 연출 없이
@@ -9552,6 +9569,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     }
     const r = pixelate(pixG.getImageData(rx, ry, rw, rh), {
       ...PIXEL_LOOK, cell, ox: 0, oy: 0, samples: clamp(Math.round(cell), 2, 5), eyes: eyes ? pixelEyes(B, q) : null,
+      ...(G.noLine ? { outline: "none" } : null), // 비눗방울 겹: 윤곽선 없이
       // 고양이 겹: 몸과 바깥 윤곽선은 큰 칸 그대로, 눈만 잔 칸으로 얹고 수염은 잔 칸 한 줄(pixelate 의 fine·lines)
       // 소품 겹: 바깥 모양과 윤곽선은 큰 칸 그대로, 속만 잔 칸으로(inner)
       fine: isCat || G.prop ? G.fine : 1, inner: !!G.prop && G.fine > 1, thin: !!G.prop && G.fine > 1, // thin: 칸보다 가는 줄·막대는 잔 칸으로 남긴다
