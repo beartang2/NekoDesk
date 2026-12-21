@@ -7729,6 +7729,20 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
      above = 몸 위로 이만큼 넘는 모서리만(S) · gap = 호 맨 아래와 바닥 사이(S) · zip = 당겨 들이는 시간 하한(초) · zipV = 당겨 들이는 빠르기(S/초 — 멀리 걸 때 몸이 튀지 않게) · let = 휘두르는 시간 상한(초) · angle = 최대 각(라디안)
      · fling = 놓을 때 한 번에 던지는 거리 상한(S — 나머지는 여느 날기가 마저 간다. 길이 없어 던져 올릴 때만) */
   const FARHOOK = { above: 60, gap: 20, zip: 0.35, zipV: 800, let: 2.4, angle: 1.15, fling: 480, min: 60, near: 320 }; // near = 이 길이(S) 안의 긴 줄만 모서리 밑까지 당겨 들여 겨눠 놓는다
+  /* 지그재그로 오르기(사용자 2026-12-21: 한 번만 당기고 갑자기 날아간다 → 줄을 여러 번 던져 좌우 좌우로 휘릭휘릭 올라간다): 계단형 길이 없고 높이 올라야 하면(min 넘게)
+     긴 줄 한 가닥 대신 화면 위 가장자리(화면 밖 — 줄은 그림판 끝에서 옅어진다)에 좌우를 번갈아 걸며 오른다. 한 번마다 줄을 hop 만큼 pull 초에 걸쳐 점점 세게 당겨
+     비스듬히 솟구치고(오던 옆 빠르기는 줄이 잡는다 — drag), 놓으며 재주를 돌고, air 초 뒤 반대쪽에 쏜 실이 닿는다. 남은 높이가 fin 안이면 마지막 한 번 — 당기다 갈 곳으로 휙(yank).
+     lean = 줄이 좌우로 기운 정도(옆/위) · rise = 한 번에 오르는 높이 어림(S — 남은 횟수를 센다) · span = 줄을 이만큼(S/횟수) 더 기울이면 한 번에 그만큼 옆으로 더 간다(갈 곳이 옆으로
+     멀면 그쪽으로 갈 땐 더 눕히고 반대쪽으로 갈 땐 세운다 — bias 까지) · most = 줄 수 상한(넘으면 마지막 한 번으로) · side = 갈 곳이 옆으로 이보다(S, 또는 오를 높이의 0.7배보다) 멀면 지그재그 대신 긴 줄 */
+  const ZIG = { min: 320, side: 420, hop: 136, pull: 0.34, air: 0.42, lean: 0.34, drag: 6, fin: 260, rise: 200, span: 416, bias: 0.4, most: 8 };
+  /** 지그재그의 다음 걸 자리: from([x, y] 몸 가운데)에서 side(±1) 쪽 화면 위 가장자리. 남은 높이가 한 번에 닿을 만하면(또는 last) 마지막(fin — 갈 곳 쪽으로) */
+  function zigHook(G, from, side, last = false) {
+    const top = Math.min(-20 * S, from[1] - 80 * S), V = from[1] - top, dxg = G[0] - from[0], dy = from[1] - G[1];
+    const fin = last || dy <= ZIG.fin * S, s = fin ? Math.sign(dxg) || side : side;
+    // 마지막 줄은 갈 곳 바로 위에(당겨 오르며 갈 곳 쪽으로 다가간다 — 좌우로 더 벌리면 갈 곳을 지나쳤다 되돌아온다). 너무 눕지는 않게
+    const lean = fin ? clamp(dxg / V, -0.7, 0.7) : s * ZIG.lean + clamp(dxg / Math.max(1, Math.ceil(dy / (ZIG.rise * S))) / (ZIG.span * S), -ZIG.bias, ZIG.bias);
+    return { x: clamp(from[0] + lean * V, EDGE * S, W - EDGE * S), y: top, id: null, end: 0, far: true, edge: true, zig: true, fin, side: s };
+  }
   /** 걸 수 있는 모서리: 이 모니터 창 윗변 양끝(캣휠 레일 빼고, 모니터 끝·위 끝에 붙은 것 빼고) */
   const hookCorners = () => TOPS.filter((t) => !t.wheel).flatMap((t) => [{ x: t.x0, y: t.y, id: t.id, end: 0 }, { x: t.x1, y: t.y, id: t.id, end: 1 }])
     .filter((a) => a.x > 8 * S && a.x < W - 8 * S && a.y > 40 * S);
@@ -7739,14 +7753,17 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   /** 긴 줄 한 가닥: 몸 위로 above 넘게 높은 모서리 가운데 가장 가까운 것, 없으면 화면 위 가장자리 위(화면 밖 — 줄은 그림판 끝에서 옅어진다).
    *  이 모니터 안에서만(갈 곳이 다른 모니터면 안 건다 — 건너는 길은 그대로) */
-  function farHook(G, from) {
+  function farHook(G, from, up = false) {
     if (!WORLD || G[0] < 0 || G[0] > W) return null;
+    // 높이 오른다(갈 곳이 주로 위쪽): 좌우로 번갈아 걸며(첫 줄은 갈 곳 쪽). 옆으로 훨씬 먼 곳은 긴 줄로 크게 쓸어 간다 — 지그재그는 옆으로 느려, 다 오른 뒤에도 한참 남는다
+    const up0 = from[1] - G[1];
+    if (up && up0 > ZIG.min * S && Math.abs(G[0] - from[0]) <= Math.max(ZIG.side * S, 0.7 * up0)) return [zigHook(G, from, Math.sign(G[0] - from[0]) || cat.face)];
     const near = hookCorners().filter((a) => from[1] - a.y >= FARHOOK.above * S).sort((a, b) => Math.hypot(a.x - from[0], a.y - from[1]) - Math.hypot(b.x - from[0], b.y - from[1]))[0];
     if (near) return [{ ...near, far: true }];
     return [{ x: clamp(from[0] + (G[0] - from[0]) * 0.4, EDGE * S, W - EDGE * S), y: Math.min(-20 * S, from[1] - 80 * S), id: null, end: 0, far: true, edge: true }];
   }
   /** far = true 면 계단형 길이 없을 때 긴 줄로(처음 거는 때만 — 다시 거는 건 늘 엄격한 길) */
-  const swingPlan = (G, from = [cat.x, cat.y], far = false) => hookPath(from, G, hookCorners(), S) || (far ? farHook(G, from) : null);
+  const swingPlan = (G, from = [cat.x, cat.y], far = false, up = false) => hookPath(from, G, hookCorners(), S) || (far ? farHook(G, from, up) : null);
   const swingHand = () => cat.legs[NEAR_FRONT].footW;
   const swingAnchor = (r) => (r.path ? r.path[r.i] : null);
   /** 그림판 안(실이 잘리지 않게 끝에서 m 띄워) */
@@ -7840,7 +7857,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     // 줄이 이미 짧을 때만(FARHOOK.near 안): 멀리서 당겨 들이면 바닥을 끌려 너무 빨라지고, 모서리 반대쪽으로 넘어갔다 한 번 되돌아와야 해 오래 걸렸다
     r.plan = r.far && (G[1] >= a.y + 60 * S || r.len0 > FARHOOK.near * S) ? null : swingAimFor(F, G, a, swingDir(r, G, a), r.len0);
     r.lenTo = r.plan ? r.plan.L : r.far ? Math.max(FARHOOK.min * S, Math.min(r.len0, clear)) : Math.max(Math.min(SWING.min * S, r.len0), Math.min(r.len0, clear, 140 * S));
-    r.zip = Math.max(r.far ? FARHOOK.zip : SWING.zip, (r.len0 - r.lenTo) / ((r.far ? (r.plan ? 600 : FARHOOK.zipV) : SWING.zipV) * S)); // 멀수록 오래(빠르기 상한 — 모서리 밑까지 당겨 오를 땐 더 천천히: 빨리 당기면 반대쪽으로 넘어가 헛돈다)
+    if (a.zig) { r.plan = null; r.lenTo = Math.max(40 * S, r.len0 - ZIG.hop * S); }
+    r.zip = a.zig ? ZIG.pull : Math.max(r.far ? FARHOOK.zip : SWING.zip, (r.len0 - r.lenTo) / ((r.far ? (r.plan ? 600 : FARHOOK.zipV) : SWING.zipV) * S)); // 멀수록 오래(빠르기 상한 — 모서리 밑까지 당겨 오를 땐 더 천천히: 빨리 당기면 반대쪽으로 넘어가 헛돈다)
     r.ang0 = Math.abs(Math.atan2(c.x - a.x, c.y - a.y)); // 처음 각(옆으로 멀리 걸면 큰 각에서 시작)
     if (!r.p) r.p = [c.x - c.vx * dt, c.y - c.vy * dt];
     r.give = Math.max(0, (c.vx * (c.x - a.x) + c.vy * (c.y - a.y)) / (d || 1)); // 모서리에서 멀어지던 빠르기: 털실이 그만큼 늘어나며 받아 준다(한 걸음에 뚝 서지 않게)
@@ -7856,12 +7874,18 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     r.mt += dt;
     if (r.p && r.mode !== "hang") { const vx = (c.x - r.p[0]) / dt, vy = (c.y - r.p[1]) / dt + g * dt; r.p = [c.x, c.y]; c.vx = vx; c.vy = vy; if (r.face) c.face = r.face; }
     const a = swingAnchor(r);
-    if (r.mode === "air") { if (r.mt >= r.shotAt) swingThrow(r); return; } // 놓고 나는 중: 재주가 끝날 즈음(몸을 펴며) 다음 모서리에 실을 쏜다
+    if (r.mode === "air") {
+      if (a && a.zig && r.mt > r.shotAt * 0.45) c.face = r.face = a.side; // 지그재그: 다음 줄 쪽으로는 재주 도중에 돌아선다(몸을 비틀며 — 걸린 뒤에 돌면 당겨지는 몸이 납작하게 뒤집혀 보였다)
+      if (r.mt < r.shotAt) return;
+      if (a && a.wait) r.path[r.i] = zigHook(G, [c.x, c.y], a.side, (r.zn || 1) >= ZIG.most); // 지그재그: 지금 자리에서 반대쪽 위로
+      swingThrow(r);
+      return;
+    } // 놓고 나는 중: 재주가 끝날 즈음(몸을 펴며) 다음 모서리에 실을 쏜다
     if (r.mode === "aim" || r.mode === "throw") {
       if (r.mode === "aim") { if (F.t < (F.why === "back" ? 0.24 : SWING.aimT)) return; swingThrow(r); }
       if (!r.p && !r.far && !inPane(a.x, a.y)) { r.mt = 0; if ((r.wait += dt) > 1.2) swingFree(F); return; } // 첫 줄의 모서리가 그림판 밖: 실은 손에 쥔 채 다가간다(날면서 쏘는 줄·긴 줄은 밖에 걸어도 된다 — 그림판 끝 앞에서 옅어진다)
       if (r.mt < SWING.throwT) return;
-      if (!swingCheck(a)) { const p = swingPlan(G, undefined, r.far); if (p) { r.path = p; r.far = !!p[0].far; r.i = 0; swingThrow(r); } else swingFree(F); return; }
+      if (!swingCheck(a)) { const p = swingPlan(G, undefined, r.far, F.why === "up"); if (p) { r.path = p; r.far = !!p[0].far; r.i = 0; swingThrow(r); } else swingFree(F); return; }
       swingHook(F, G, a, dt);
       return;
     }
@@ -7878,6 +7902,20 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         return;
       }
       const yank = () => { r.yank = 0; r.yv = [c.vx, c.vy]; c.stretch.v += 1.6; }; // 당기는 순간 몸이 쭉(yv = 당기기 시작할 때의 속도)
+      if (a.zig) { // 지그재그로 오르기: 줄을 점점 세게 당겨(가속이 고르다) 비스듬히 솟구치고, 다 당기면 놓아 반대쪽에 다시 쏜다 — 마지막이면 갈 곳으로 휙
+        if (r.mt >= r.zip) {
+          if (a.fin) { yank(); return; }
+          r.path.push({ zig: true, wait: true, side: -a.side, far: true, edge: true, x: a.x, y: a.y }); // 다음 걸 자리는 쏠 때 정한다(그사이 더 오른다)
+          swingRelease(F, G, { v: Math.min(sp, SWING.vcap * S), T: ZIG.air });
+          r.path = r.path.slice(r.i); r.i = 0; r.zn = (r.zn || 1) + 1; // 지난 걸 자리는 버린다(멀리 화면 밖 점들이 쌓이면 픽셀 모드가 읽는 둘레가 커진다) · 몇 번째 줄인지는 따로 센다
+          return;
+        }
+        if (r.give > 1) { r.len0 += r.give * dt; r.lenTo += r.give * dt; r.give *= Math.exp(-dt / SWING.give); }
+        r.len = r.len0 - (r.len0 - r.lenTo) * (r.mt / r.zip) ** 2;
+        const [zx, zy] = stepHang(c.x, c.y, r.p[0], r.p[1], a.x, a.y, r.len, dt, g, 0, ZIG.drag); // 오던 옆 빠르기는 줄이 잡아 준다(안 그러면 한 번은 옆으로, 한 번은 곧장 위로 — 좌우가 고르지 않다)
+        r.p = [c.x, c.y]; r.want = zx; c.vx = (zx - c.x) / dt; c.vy = (Math.min(zy, BASE_Y - (standH() + 4) * S) - c.y) / dt; c.face = a.side;
+        return;
+      }
       if (r.want != null && Math.abs(c.x - r.want) > 1.5 * S) r.bump = (r.bump || 0) + 1; // 가려던 자리에 못 갔다(모니터 끝 벽)
       if (r.plan && (r.bump > 2 || r.mt > r.zip + 1.5)) r.plan = null; // 벽에 막혀 힘이 안 모인다·너무 오래 못 놓는다: 겨누기를 그만두고 차오를 때 당겨 솟구친다
       const P = r.plan, lim = r.far && !P ? Math.min(1.45, Math.max(FARHOOK.angle, r.ang0 + 0.15)) : 1.4;
@@ -8031,10 +8069,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     // 털실 줄 타기: 창 윗변 모서리에 걸고 흔들어 건너간다(마당 — 걸 길이 있을 때만)
     swing: {
       sink: 110, speed: 300, acc: 900, head: 30,
-      can(why, goal, from) { return WORLD && !!goal && !!swingPlan(goalAt(goal), from, true); }, // from: 떠날 자리(개발자 칸이 미리 볼 때). 마당이면 늘(창이 없어도 화면 위에)
+      can(why, goal, from) { return WORLD && !!goal && !!swingPlan(goalAt(goal), from, true, why === "up"); }, // from: 떠날 자리(개발자 칸이 미리 볼 때). 마당이면 늘(창이 없어도 화면 위에)
       cant: "걸 줄 없음",
       open(F) {
-        const path = WORLD && F.goal ? swingPlan(goalAt(F.goal), undefined, true) : null; // 강제로 골랐어도(개발자 칸) 걸 길이 없으면 여느 날기로
+        const path = WORLD && F.goal ? swingPlan(goalAt(F.goal), undefined, true, F.why === "up") : null; // 강제로 골랐어도(개발자 칸) 걸 길이 없으면 여느 날기로
         F.rig = { o: 0, mode: path ? "aim" : "free", mt: 0, wait: 0, path, i: 0, goal: F.goal, p: null, len: 0, reel: null, replan: 0, far: !!path?.[0].far };
         F.through = !!path;
       },

@@ -8,7 +8,7 @@ import { HOOK, RIDES, aimShot, hookPath, lob, pickRide, ridesFor, stepHang } fro
  * 로켓 부츠 + 망토(히어로 자세로 곧게 난다)
  */
 type Pt = { x: number; y: number };
-type Rig = { o?: number; mode?: string; mt?: number; path?: (Pt & { id: string | null; end: number; far?: boolean; edge?: boolean })[] | null; i?: number; len?: number; cape?: Pt[]; lit?: boolean; flip?: { t: number; T: number } | null; yank?: number | null };
+type Rig = { o?: number; mode?: string; mt?: number; path?: (Pt & { id: string | null; end: number; far?: boolean; edge?: boolean; zig?: boolean; fin?: boolean; wait?: boolean; side?: number })[] | null; i?: number; len?: number; cape?: Pt[]; lit?: boolean; flip?: { t: number; T: number } | null; yank?: number | null };
 type Fly = { key: string; why: string; phase: string; t: number; through?: boolean; rig: Rig };
 type Cat = { x: number; y: number; vx: number; vy: number; mode: string; face: number; rot: number; shakeRot: number; head: Pt; fly: Fly | null; perch: { id: string } | null; legs: { footW: [number, number]; hip: [number, number] }[] };
 type Edges = { pane: [number, number, number, number]; items: { what: string; box: [number, number, number, number]; alpha: number }[] };
@@ -324,20 +324,85 @@ describe("털실 줄 타기(엔진)", { timeout: 60_000 }, () => {
     } finally { y.restore(); }
   });
 
-  test("창이 하나뿐이고 바닥에서 안 닿는 높이여도: 가장 가까운 모서리에 한 번에 걸어 그 윗변에 오른다", () => {
+  /** 지그재그로 오르는 자취: 줄마다 걸린 쪽·걸린 때의 자리·매달린 시간·최고 빠르기, 놓고 다음 줄이 팽팽해지기까지, 놓는 걸음의 속도 변화, 재주 */
+  const zigzag = (y: ReturnType<typeof yard>, steps = 120 * 12) => {
+    const c = y.c, hops: { side: number; fin: boolean; x: number; y: number; dur: number; vmax: number; jump: number; spun: number }[] = [], gaps: number[] = [];
+    let prev = "", pv = [0, 0], since = -1, cur: (typeof hops)[number] | null = null, outside = 0, done = -1, real = 0;
+    y.run(steps, (i) => {
+      const f = c.fly, r = f?.key === "swing" ? f.rig : null, mode = r?.mode ?? "", a = r?.path ? r.path[r.i!] : null, sp = Math.hypot(c.vx, c.vy);
+      if (mode === "hang" && a) {
+        if (prev !== "hang") { cur = { side: a.side ?? 0, fin: !!a.fin, x: c.x, y: c.y, dur: 0, vmax: 0, jump: 0, spun: 0 }; hops.push(cur); if (!a.zig) real++; if (since >= 0) { gaps.push((i - since) / 120); since = -1; } }
+        cur!.dur += 1 / 120; cur!.vmax = Math.max(cur!.vmax, sp);
+        if (i % 6 === 0 && inside(y.n, "ride:swing") === false) outside++;
+      } else if (prev === "hang" && cur) { cur.jump = Math.hypot(c.vx - pv[0], c.vy - pv[1]); since = i; }
+      if (cur && mode !== "hang") cur.spun = Math.max(cur.spun, Math.abs(c.shakeRot));
+      if (mode === "throw" && r!.mt! > 0 && i % 3 === 0 && inside(y.n, "ride:swing") === false) outside++;
+      if (done < 0 && hops.length && !f) done = i; // 탈것을 접었다(내려앉기 시작 — 착지 동작은 고르는 것마다 길이가 다르다)
+      prev = mode; pv = [c.vx, c.vy];
+    });
+    return { hops, gaps, outside, real, time: done / 120 };
+  };
+
+  test("높이 오를 땐 줄을 여러 번 걸어 좌우를 번갈아 오른다(사용자 2026-12-21): 걸 때마다 더 높고, 박자가 고르고, 마지막 한 번만 갈 곳으로 휙", () => {
+    const y = yard("swing");
+    try {
+      const F = y.n.floorY, S = y.n.S;
+      y.c.x = 700; y.run(30);
+      y.n.setPerches({ tops: [{ id: "w", win: 1, x0: 560, x1: 860, y: F - 700 }], walls: [] }); // 몸 위로 700 — 한 번엔 못 닿는다
+      expect(y.n.devFly("swing", "up")).toBe(true);
+      const z = zigzag(y), n = z.hops.length;
+      expect(n).toBeGreaterThanOrEqual(4); // 줄 넷 넘게
+      expect(z.real).toBe(0); // 창 모서리가 아니라 화면 위 가장자리에(창이 하나뿐이라 계단형 길이 없다)
+      for (let i = 1; i < n; i++) {
+        expect(z.hops[i].side).toBe(-z.hops[i - 1].side); // 좌우 번갈아
+        expect(z.hops[i].y).toBeLessThan(z.hops[i - 1].y - 80 * S); // 걸 때마다 더 높이(한 번에 80 넘게)
+      }
+      const moves = z.hops.slice(1).map((h, i) => Math.sign(h.x - z.hops[i].x));
+      for (let i = 1; i < moves.length; i++) expect(moves[i]).toBe(-moves[i - 1]); // 몸도 좌우로 오간다
+      expect(z.hops.map((h) => h.fin)).toEqual([...Array(n - 1).fill(false), true]); // 마지막 한 번만 갈 곳으로
+      const mid = z.hops.slice(0, -1);
+      for (const h of mid) {
+        expect(h.dur).toBeGreaterThan(0.28); expect(h.dur).toBeLessThan(0.4); // 당기는 박자가 고르다
+        expect(h.vmax).toBeGreaterThan(650 * S); expect(h.vmax).toBeLessThan(1000 * S);
+        expect(h.jump).toBeLessThan(120 * S); // 놓는 걸음에 속도가 안 끊긴다
+        expect(h.spun).toBeGreaterThan(Math.PI * 2 * 0.97); // 놓을 때마다 재주 한 바퀴
+      }
+      for (const g of z.gaps) { expect(g).toBeGreaterThan(0.36); expect(g).toBeLessThan(0.5); } // 놓고 다음 줄이 팽팽해지기까지
+      expect(z.outside).toBe(0);
+      expect(y.c.perch?.id).toBe("w");
+      expect(y.c.fly).toBeNull();
+      expect(z.time).toBeGreaterThan(0); expect(z.time).toBeLessThan(5); // 떠서 내려앉기까지 오래 끌지 않는다
+    } finally { y.restore(); }
+  });
+
+  test("창이 하나뿐이고 바닥에서 안 닿는 높이여도 그 윗변에 오른다 — 높이 오르는 길이라 화면 위에 좌우로 번갈아 걸며(2026-12-21, 예전엔 가장 가까운 모서리에 한 번)", () => {
     const y = yard("swing");
     try {
       const F = y.n.floorY, x = y.c.x;
       y.n.setPerches({ tops: [{ id: "hi", win: 2, x0: x + 100, x1: x + 400, y: F - 420 }], walls: [] });
       y.n.act("tower");
       const t = trace(y);
-      expect(t.hooks).toEqual(["hi:0"]);
+      expect(t.hooks).toEqual(["null:0"]); // 창 모서리에는 안 건다(화면 위 가장자리)
       expect(t.far).toBe(true);
+      expect(t.edge).toBe(true);
       steady(t, y.n.S);
-      expect(t.slow).toBeGreaterThan(150 * y.n.S); // 매달린 채 멈춰 서지 않는다(한 번 쓸고 차오를 때 바로 솟구친다)
       expect(y.c.perch?.id).toBe("hi");
       expect(y.c.fly).toBeNull();
       expect(y.n.leftovers).toBe(0);
+    } finally { y.restore(); }
+  });
+
+  test("가까우면(한 번에 닿는 높이) 지그재그 없이 지금처럼 한 번에: 가장 가까운 모서리에 걸어 오른다", () => {
+    const y = yard("swing");
+    try {
+      const F = y.n.floorY, x = y.c.x;
+      y.n.setPerches({ tops: [{ id: "lo", win: 2, x0: x + 320, x1: x + 620, y: F - 240 }], walls: [] }); // 걸 모서리가 옆으로 멀어 계단형 길은 없다(긴 줄)
+      expect(y.n.devFly("swing", "up")).toBe(true);
+      const z = zigzag(y);
+      expect(z.hops).toHaveLength(1);
+      expect(z.real).toBe(1); // 창 모서리에 한 번
+      expect(y.c.perch?.id).toBe("lo");
+      expect(y.c.fly).toBeNull();
     } finally { y.restore(); }
   });
 
