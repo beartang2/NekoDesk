@@ -57,7 +57,7 @@ const pupils = new Map<HTMLCanvasElement, number[]>();
  * 픽셀 모드(docs/neko-pixel-mode.md) 연기 시험: 크기 셋 모두에서 켜고 활동 18개·탈것 여덟 가지·빛나는 선물을 돌리며 그려도
  * 예외가 없고(debug.pixel 이 켜져 있다고 답한다), 끄면 꺼진다. 숨은 캔버스·겹·찍기 길의 미정의 변수 같은 것을 잡는다(엔진은 JS 라 tsc 가 못 본다)
  */
-describe("픽셀 모드 연기", () => {
+describe("픽셀 모드 연기", { timeout: 30_000 }, () => { // 활동 18개·탈것 10가지를 세 크기로: 다른 시험과 같이 돌면 5초를 넘긴다
   for (const size of ["small", "normal", "large"] as const) {
     test(`픽셀 모드 ${size}: 활동을 돌리며 그려도 예외가 없다`, () => {
       vi.stubGlobal("ImageData", class { data: unknown; width: number; height: number; constructor(d: unknown, w: number, h: number) { this.data = d; this.width = w; this.height = h; } });
@@ -70,8 +70,8 @@ describe("픽셀 모드 연기", () => {
       const dbg = (n as unknown as { debug: { pixel: () => unknown } }).debug;
       expect(dbg.pixel()).not.toBeNull();
       for (const a of ACTS) { n.act(a as never); n.step(90); n.draw(); n.step(30); n.draw(); }
-      for (const ride of ["balloons", "chute", "jet", "bubble", "star", "swing", "boots", "wings"]) {
-        const ok = (n as unknown as { devFly: (k: string, w: string) => boolean }).devFly(ride, "down");
+      for (const ride of ["balloons", "chute", "jet", "bubble", "star", "swing", "boots", "wings", "magic", "plane"]) { // 탈것의 고양이 뒤 부분(풍선·낙하산 갓·먼 날개)도 도트 겹을 탄다
+        const dev = n as unknown as { devFly: (k: string, w: string) => boolean }, ok = ["down", "up", "back"].some((w) => dev.devFly(ride, w));
         if (ok) for (let i = 0; i < 6; i++) { n.step(40); n.draw(); }
       }
       n.act(null as never); n.setAppearance({ pixel: false } as never); n.step(30); n.draw();

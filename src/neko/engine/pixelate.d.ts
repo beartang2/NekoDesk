@@ -62,6 +62,8 @@ export interface PixelOptions {
   shutLine: number;
   /** fine 일 때만: 속의 색을 잔 칸으로 줄인 것으로 채운다(소품). 바깥 모양과 윤곽선은 큰 칸 그대로 */
   inner: boolean;
+  /** fine 일 때만: 큰 칸으로 줄이면 사라지는 가는 것(줄·막대 — 굵기가 잔 칸 둘까지)을 잔 칸으로 남긴다 */
+  thin: boolean;
   /** 2·3 이면 몸과 바깥 윤곽선은 큰 칸 그대로 두고 눈만 그 배수만큼 잔 칸으로 그린다(눈 둘레에 가는 윤곽선, 결과는 잔 칸 단위). 기본 1 — 앱은 아직 안 쓴다 */
   fine: number;
 }

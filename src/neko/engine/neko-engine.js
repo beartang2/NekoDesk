@@ -3197,7 +3197,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const sc = decorSc(d, L);
     const rot = L.lie ? (Math.sign(d.rot) || 1) * (Math.PI / 2) : d.rot; // 누운 액자는 떨어지며 돈 쪽으로 90°
     setShapeAccent(theme.accent); // 포인트 색을 쓰는 물건(크리스마스 트리·상자)
-    DD.paintDecor(g, d.shape, L, geomNow(), { shadow: theme.shadow, sc, rot, wob: d.wob.x, edge: L.drag ? DD.LIFT_EDGE : 1, t: motionNow(), air: !!(d.drop && d.fall) });
+    DD.paintDecor(g, d.shape, L, geomNow(), { shadow: theme.shadow, sc, rot, wob: d.wob.x, edge: L.drag ? DD.LIFT_EDGE : 1, t: motionNow(), air: !!(d.drop && d.fall), frame: !!d.frame });
     if (L.drag && decorDrag.hang) DD.paintHangRing(g, L, decorDrag.hang.p, S, themeDark, reduced.matches); // 걸기 링(글자 없이)
   }
   /**
@@ -9185,7 +9185,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     // 픽셀 모드: 활동 소품도 도트로 — 격자는 세계에 붙인다(고양이가 걸어도 소품은 제자리). 그릴 게 없으면 겹을 만들지 않는다
     const PW = PG && { ...PG, prop: true, cell: PG.base, ax: Math.round(-RX * DPR) };
     if (!PW || !hasActBack() || !pixelLayer(pixLayers.back, PW, stagePoints, drawActBack, false)) drawActBack();
-    drawFly("back"); // 낙하산 갓·줄, 먼 날개, 풍선과 줄: 고양이 뒤
+    // 탈것의 고양이 뒤 부분(낙하산 갓·줄, 먼 날개, 풍선과 줄, 종이비행기): 픽셀 모드에선 이것도 도트로 — 전엔 본 캔버스에 바로 그려, 등에 멘 것·가까운 날개
+    // (고양이 겹)는 도트인데 이쪽만 매끈했다(사용자 2026-12-21: 풍선 도트 적용 안됐다). 격자는 고양이와 같다(탈것은 고양이를 따라다닌다 — 세계에 붙이면 날 때마다 일렁인다)
+    const flyBack = () => drawFly("back");
+    if (!PG || !c.fly || !pixelLayer(pixLayers.ride, { ...PG, prop: true, cell: PG.base }, ridePoints, flyBack, false)) flyBack();
     if (wf) { const wc = FA.wheelCircle(S, wf.slotW); ctx.save(); ctx.beginPath(); ctx.arc(wf.x, BASE_Y + wc.dy, wc.r * (1 + 2.5 * (1 - wf.inV)), 0, TAU); ctx.clip(); }
     // 상자 안(상자 놀이): 테두리 아래는 상자 앞벽 폭(바닥까지), 그 위는 머리 둘레만 보인다 — 상자는 칸에 맞춰 크기가 정해져 몸·털이
     // 옆·바닥 밑으로 비쳤다(사용자: 몸통이 밖으로 빠져나옴). 상자 밖에서 솟은 꼬리·등도 안 보인다(테두리·상자 끝에서 잘린 꼬리가 떠 보였다).
@@ -9351,8 +9354,17 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   // 고양이(몸·얼굴·입은 것·입에 문 것)와 얼굴 앞에 내민 발 — 발은 헤드폰보다 앞이라 따로 찍는다(drawActFront)
   // 활동 소품(엔진이 직접 그리는 책·그릇·털실·헤드폰·효과·꿈 말풍선·낚싯대)은 무대 전체를 겹으로: 고양이 뒤(back)·앞(front)·맨 위 장난감(toys)
   const layer = () => ({ out: null, g: null, kept: null });
-  const pixLayers = { cat: layer(), paw: layer(), back: layer(), front: layer(), toys: layer(), fx: layer() };
+  const pixLayers = { cat: layer(), paw: layer(), back: layer(), ride: layer(), front: layer(), toys: layer(), fx: layer() };
   const stagePoints = (add) => { add(RX, RY, 0); add(RX + RW, RY + RH, 0); };
+  /** 탈것의 고양이 뒤 부분이 닿는 둘레: 고양이 둘레에 리그의 점(낙하산 갓과 줄, 풍선과 줄)을 더한다 — 무대 전체를 읽으면 나는 동안 프레임마다 몇 배가 든다 */
+  const ridePoints = (add) => {
+    const c = cat, r = c.fly && c.fly.rig;
+    add(c.x, c.y, 180 * S);
+    if (!r) return;
+    for (const q of r.pts || []) add(q.x, q.y, 24 * S);
+    for (const b2 of r.bs || []) for (const q of b2.rope) add(q.x, q.y, (b2.r || 30 * S) * 3.2);
+    if (r.C) add(r.C[0], r.C[1], (r.R || 60 * S) * 1.3);
+  };
   const hasActBack = () => leftovers.some((o) => o.kind === "prop" && o.layer === "back") || [cat.act, cat.side].some((A) => A && (A.props.some((p) => p.layer === "back") || actOf(A.key).drawBack));
   const hasActFront = (dreaming) => dreaming || effects.length > 0 || leftovers.length > 0 || !!cat.act || !!cat.side || !!(cat.actP && cat.actP.pawFront) || furniture.some((f) => f.inV > 0);
   let pixNow = null; // 이번 프레임의 격자(draw 가 둔다). 끄면 null
@@ -9498,7 +9510,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       ...PIXEL_LOOK, cell, ox: 0, oy: 0, samples: clamp(Math.round(cell), 2, 5), eyes: eyes ? pixelEyes(B, q) : null,
       // 고양이 겹: 몸과 바깥 윤곽선은 큰 칸 그대로, 눈만 잔 칸으로 얹고 수염은 잔 칸 한 줄(pixelate 의 fine·lines)
       // 소품 겹: 바깥 모양과 윤곽선은 큰 칸 그대로, 속만 잔 칸으로(inner)
-      fine: isCat || G.prop ? G.fine : 1, inner: !!G.prop && G.fine > 1,
+      fine: isCat || G.prop ? G.fine : 1, inner: !!G.prop && G.fine > 1, thin: !!G.prop && G.fine > 1, // thin: 칸보다 가는 줄·막대는 잔 칸으로 남긴다
       ghost: !!G.prop, // 서서히 사라지는 효과·옅은 빛은 반투명 도트로(뚝 사라지지 않게)
       keep: G.thin ? 0.3 : 0.5, // 효과 겹: 가는 것(음표 기둥)이 끊기지 않게 조금만 덮여도 남긴다
       lines: isCat && G.fine > 1 && WHISKERS ? whiskerLines().map((pts) => pts.map(([x, y]) => [(x - RX) * DPR * q - B.x * q, (y - RY) * DPR * q - B.y * q])) : null,

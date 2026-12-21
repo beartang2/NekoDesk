@@ -226,3 +226,19 @@ describe("감은 눈·웃는 눈: 엔진이 알려 준 가운데 선을 긋는�
     expect(arch.high[0]).toBeGreaterThan(arch.high[1]); // 윗선도 눈 원을 따라 옆이 낮다
   });
 });
+
+describe("가는 것 살리기(thin): 큰 칸에서 사라지는 줄을 잔 칸으로 남긴다", () => {
+  /** 큰 네모 하나와 거기서 떨어진 가는 세로 줄(2px — 큰 칸 8px 의 1/4) */
+  const scene = () => { const c = canvas(96, 64); c.rect(8, 16, 40, 48, RED); c.rect(66, 4, 68, 60, INK); return c; };
+  const filled = (r: ReturnType<typeof pixelate>, i0: number, i1: number) => { let n = 0; for (let j = 0; j < r.rows; j++) for (let i = i0; i < i1; i++) if (at(r, i, j)[3] === 255) n++; return n; };
+
+  it("칸보다 가는 줄은 그냥 줄이면 사라지고, thin 이면 잔 칸 한두 줄로 남는다 — 큰 모양의 가장자리는 그대로", () => {
+    const off = pixelate(scene(), { ...PIXEL_LOOK, cell: 8, samples: 4, fine: 2, inner: true }), on = pixelate(scene(), { ...PIXEL_LOOK, cell: 8, samples: 4, fine: 2, inner: true, thin: true });
+    const split = Math.round((56 - on.x0) / on.cell); // 네모와 줄 사이(원본 56px)의 잔 칸 번호
+    expect(filled(off, split, off.cols)).toBe(0); // 줄이 없다
+    const line = Array.from({ length: on.rows }, (_, j) => Array.from({ length: on.cols - split }, (_, k) => at(on, split + k, j)).filter((k) => k[3] === 255).length);
+    expect(line.filter((n) => n > 0).length).toBeGreaterThanOrEqual(12); // 세로로 이어진다(56px ÷ 잔 칸 4px)
+    expect(Math.max(...line)).toBeLessThanOrEqual(2); // 굵기는 잔 칸 둘까지
+    expect(filled(on, 0, split)).toBe(filled(off, 0, split)); // 큰 네모와 그 윤곽선은 한 칸도 안 달라진다
+  });
+});

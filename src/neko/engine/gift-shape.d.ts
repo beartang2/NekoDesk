@@ -63,7 +63,8 @@ export function setShapePixel(ctx: CanvasRenderingContext2D | null | undefined, 
 export function pixelGlow(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, rgb: string, peak: number): number;
 /** 픽셀 모드에서 빛무리를 그리는 기본 방식 */
 export const PIXEL_GLOW: "soft" | "steps" | "mix" | "dither";
-export function drawShape(ctx: CanvasRenderingContext2D, shape: GiftShape, x: number, bottom: number, unit: number, edge?: number, t?: number | null): void;
+/** frame = 액자 선물인가: 픽셀 모드에서 틀·속지만 도트로 바꾸고 안의 그림은 원래대로 */
+export function drawShape(ctx: CanvasRenderingContext2D, shape: GiftShape, x: number, bottom: number, unit: number, edge?: number, t?: number | null, frame?: boolean): void;
 /** 움직임 종류 전부(툴 스키마의 enum) */
 export const MOVES: GiftMove[];
 /** 움직이는 도형이 하나라도 있나 */
@@ -78,3 +79,6 @@ export function glowAt(shape: GiftShape, t?: number | null): { x: number; y: num
 export function glowBox(shape: GiftShape): [number, number, number, number] | null;
 /** 움직임 시각(초, 벽시계 — 창이 달라도 같은 박자). 움직임 줄이기면 null */
 export function motionNow(): number | null;
+
+/** 액자에 넣은 그림(앞의 두 도형이 틀·속지, 뒤가 그림)을 틀과 그림으로 가른다. 액자 모양이 아니거나 그림이 사진(img)이면 null */
+export function framedOf(shape: GiftShape): { frame: GiftShape; picture: GiftShape } | null;

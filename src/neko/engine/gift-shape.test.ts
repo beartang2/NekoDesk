@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { DEFAULT_SHAPE, drawShape, edgeBlur, hasMotion, shapeBounds, shapeTop, validateShape } from "./gift-shape.js";
+import { DEFAULT_SHAPE, drawShape, edgeBlur, framedOf, hasMotion, shapeBounds, shapeTop, validateShape } from "./gift-shape.js";
 
 describe("validateShape", () => {
   it("멀쩡한 모양은 그대로 둔다", () => {
@@ -311,5 +311,19 @@ describe("비침(a)", () => {
     fills.length = 0;
     drawShape(ctx, validateShape({ parts: [ball({ c: "brown" }), ball()] }), 0, 0, 1, 3);
     expect(fills.map((f) => [f.shadow, f.alpha])).toEqual([[true, 0.5], [true, 0.5], [false, 0.5], [false, 0.5]]); // 옛 값은 예전 그대로
+  });
+});
+
+describe("액자에 넣은 그림 가르기(framedOf — 픽셀 모드에서 틀만 도트로)", () => {
+  const frame = { t: "rrect", x: 0, y: -11, w: 26, h: 22, rad: 1.2, rot: 0, c: "brown" }, mat = { t: "rrect", x: 0, y: -11, w: 22, h: 18, rad: 0.4, rot: 0, c: "white" }, sun = { t: "circle", x: -3, y: -12, r: 4, c: "yellow" };
+  it("네코가 그린 그림 액자: 앞의 두 도형이 틀·속지, 뒤가 그림", () => {
+    const f = framedOf(validateShape({ v: 1, parts: [frame, mat, sun] }));
+    expect(f?.frame.parts.length).toBe(2);
+    expect(f?.picture.parts.map((p) => p.t)).toEqual(["circle"]);
+  });
+  it("사진·낙서 액자(img)와 액자 모양이 아닌 것은 가르지 않는다", () => {
+    expect(framedOf(validateShape({ v: 1, parts: [frame, mat], img: { x: 0, y: -11, w: 18, h: 14, src: "data:image/png;base64,AAAA" } }))).toBeNull();
+    expect(framedOf(validateShape({ v: 1, parts: [sun, frame, mat] }))).toBeNull();
+    expect(framedOf(validateShape({ v: 1, parts: [frame, { ...mat, x: 3 }, sun] }))).toBeNull();
   });
 });

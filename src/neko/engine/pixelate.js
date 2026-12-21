@@ -84,6 +84,7 @@ export const PIXEL_DEFAULTS = {
   shutLine: 0.6,    // 감은 눈·웃는 눈의 선(eyes[].line): 밝은 털 위에선 눈 색에 이만큼 곱해 진하게(검정 말고 자연스러운 색으로 — 사용자 2026-12-21). 어두운 털 위에선 눈 색 그대로
   ghost: false,     // 반투명한 것(서서히 사라지는 효과·옅은 빛)을 면으로 된 반투명 도트로 남긴다(불투명도는 다섯 단계). 끄면 절반 넘게 덮인 칸만 남는다
   inner: false,     // fine 일 때만: 속(큰 칸으로 정한 몸 안쪽)의 색을 잔 칸으로 줄인 것으로 채운다 — 소품(책의 글줄·화면). 바깥 모양과 윤곽선은 큰 칸 그대로
+  thin: false,      // fine 일 때만: 큰 칸으로 줄이면 사라지는 가는 것(풍선 줄·낙하산 줄·막대 — 굵기가 잔 칸 둘까지)을 잔 칸으로 남긴다. 바깥 모양의 가장자리는 건드리지 않는다
   fine: 1,          // 2·3 이면 몸은 큰 칸 그대로 두고 눈과 윤곽선만 그 배수만큼 잔 칸으로 그린다(결과는 잔 칸 단위, pixelateFine)
 };
 
@@ -417,14 +418,32 @@ function pixelateFine(src, o) {
   }
   // 속을 잔 칸으로(inner, 사용자 2026-12-19: "소품들도 유르미처럼 바깥 테두리는 기본 도트 크기로 하고 내부는 2배 가늘기로"):
   // 큰 칸으로 정한 몸 안쪽 칸마다, 잔 칸으로 줄인 그림에서 그 칸이 덮여 있으면 그 색을 쓴다(안 덮였으면 큰 칸 색 그대로 — 바깥 모양은 안 바뀐다)
-  if (o.inner) {
-    const det = pixelate(src, { ...o, fine: 1, inner: false, cell: cf, ox: big.x0, oy: big.y0, samples: Math.max(2, Math.min(4, Math.round(cf))), outline: "none", eyes: null, lines: null, maskEyes: false });
+  if (o.inner || o.thin) {
+    // 가는 것 살리기(thin)엔 조금만 덮인 잔 칸도 센다: 칸보다 가는 줄은 잔 칸의 절반도 못 덮는다. 속 채우기(inner)는 몸 안쪽 칸의 색만 가져가니 달라지지 않는다
+    const det = pixelate(src, { ...o, fine: 1, inner: false, thin: false, cell: cf, ox: big.x0, oy: big.y0, samples: Math.max(2, Math.min(4, Math.round(cf))), outline: "none", eyes: null, lines: null, maskEyes: false, ghost: false, keep: o.thin ? Math.min(o.keep, 0.12) : o.keep });
     const di = Math.round((big.x0 - det.x0) / cf), dj = Math.round((big.y0 - det.y0) / cf);
-    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    const at = (i, j) => { const si = i + di, sj = j + dj; return si < 0 || sj < 0 || si >= det.cols || sj >= det.rows ? -1 : (sj * det.cols + si) * 4; }; // 잔 칸 (i, j)의 det 자리. 밖이면 -1
+    if (o.inner) for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
       const c = j * cols + i; if (!body[c]) continue;
-      const si = i + di, sj = j + dj; if (si < 0 || sj < 0 || si >= det.cols || sj >= det.rows) continue;
-      const sp = (sj * det.cols + si) * 4; if (det.data[sp + 3] < 255) continue;
+      const sp = at(i, j); if (sp < 0 || det.data[sp + 3] < 255) continue;
       out[c * 4] = det.data[sp]; out[c * 4 + 1] = det.data[sp + 1]; out[c * 4 + 2] = det.data[sp + 2];
+    }
+    // 가는 것 살리기(사용자 2026-12-21: 그냥 줄이면 뭉개질 디테일은 세밀 2배로 그 부분만 살리기): 큰 칸에선 비었는데 잔 칸에선 덮인 칸 가운데,
+    // 가로나 세로로 이어진 굵기가 잔 칸 둘까지인 것만 남긴다 — 큰 모양의 가장자리(잔 칸으로 보면 큰 덩어리의 끝이라 양쪽으로 길게 이어진다)는 큰 칸 그대로 둔다
+    if (o.thin) {
+      const on = (i, j) => { const sp = at(i, j); return sp >= 0 && det.data[sp + 3] === 255; };
+      const run = (i, j, di2, dj2) => { let n = 1; for (const d of [1, -1]) for (let k = 1; k <= 2 && on(i + di2 * k * d, j + dj2 * k * d); k++) n++; return n; };
+      const add = [];
+      for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+        const c = j * cols + i; if (out[c * 4 + 3] === 255 || !on(i, j)) continue; // 빈 칸과 반투명 도트(가는 반투명 줄이 큰 칸 통째로 옅게 번진 것)만
+        if (Math.min(run(i, j, 1, 0), run(i, j, 0, 1)) <= 2) add.push(i, j);
+      }
+      // 그 줄이 큰 칸에 남긴 옅은 반투명 도트는 지운다(넓고 흐린 띠가 줄 옆에 같이 남는다) — 그 자리에 잔 칸의 줄만 긋는다
+      for (let n = 0; n < add.length; n += 2) {
+        const bi = Math.floor(add[n] / k) * k, bj = Math.floor(add[n + 1] / k) * k;
+        for (let b2 = 0; b2 < k; b2++) for (let a2 = 0; a2 < k; a2++) { const q = ((bj + b2) * cols + bi + a2) * 4; if (out[q + 3] < 255) out[q + 3] = 0; }
+      }
+      for (let n = 0; n < add.length; n += 2) { const c = (add[n + 1] * cols + add[n]) * 4, sp = at(add[n], add[n + 1]); out[c] = det.data[sp]; out[c + 1] = det.data[sp + 1]; out[c + 2] = det.data[sp + 2]; out[c + 3] = 255; }
     }
   }
   // 눈: 잔 칸으로 따로 줄인 것에서 눈(격자에 맞춘 타원) 안만 가져온다. 타원 밖의 털은 큰 칸 그대로 — 잔 칸 털까지 가져오면
