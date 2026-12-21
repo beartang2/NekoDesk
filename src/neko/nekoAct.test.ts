@@ -56,6 +56,20 @@ describe("고를 수 있는 것", () => {
     setActController(null);
     expect(why("groom")).toBe("지금은 무대에 없어서 못 해");
   });
+  it("산책 중이면 까닭은 산책이다 — 자리 설정이 마당이어도(inYard) 무대가 없어도 '마당에 나가 있어서'가 아니다", () => {
+    h.big = "walk";
+    useNekoStore.setState({ inYard: true });
+    expect(why("groom")).toBe("산책 나가 있어서 못 해");
+    expect(actOptionsText()).toBe("없음(산책 나가 있어서 못 해)"); // 갈 수 있는 곳·선물·가구 줄도 없다
+    expect(nekoAct({ go: "room" })).toBe("못 해 — 산책 나가 있어서 못 해");
+    setActController(null);
+    expect(why("groom")).toBe("산책 나가 있어서 못 해");
+    useNekoStore.setState({ inYard: false });
+    h.big = "awake";
+    setActController(ctrlWith({ furniture: [] }));
+    expect(why("groom")).toBeNull(); // 산책이 아니면 그대로
+    expect(actOptionsText()).toContain("갈 수 있는 곳(go)");
+  });
   it("폰: 맥 화면(마당)에 나가 있으면 아무것도 못 한다(자리엔 메모 — neko/place)", () => {
     useNekoStore.setState({ inYard: true });
     expect(why("groom")).toBe("마당에 나가 있어서 못 해");
@@ -151,6 +165,22 @@ describe("neko.act 시키는 일", () => {
     await settle();
     expect(e.calls.find(([m]) => m === "aim")?.[1]).toEqual([{ gift: "g2", fetch: true }]);
     expect(useNekoStore.getState().stage.placement).toBe("sidebar");
+    expect(useNekoGifts.getState().gifts.find((g) => g.id === "g2")?.placed).toMatchObject({ at: "sidebar", u: 0.4 });
+  });
+
+  it("마법으로(magic): 옮기기는 물지 않고 띄워서(엔진 aim magic·carry float), 물기는 이 자리에서 띄워 옮기기 — 안 주면 지금처럼 문다", async () => {
+    const e = fakeEngine({ decorCount: 1 });
+    setActController(e.c);
+    expect(nekoAct({ gift: "g2", how: "bite", magic: true })).toMatch(/^고름: '솔방울' 별 지팡이로 띄워 옮기기/);
+    expect(e.calls.find(([m]) => m === "aim")?.[1]).toEqual([{ gift: "g2", play: "carry", magic: true }]);
+    e.calls.length = 0;
+    expect(nekoAct({ gift: "g2", how: "sniff", magic: true })).toMatch(/^고름: '솔방울' 냄새 맡기/); // 옮기는 것이 아니면 그대로
+    expect(e.calls.find(([m]) => m === "aim")?.[1]).toEqual([{ gift: "g2", play: "sniff" }]);
+    e.calls.length = 0;
+    expect(nekoAct({ gift: "g2", how: "bring", to: "room", magic: true })).toMatch(/^한다: '솔방울'을 별 지팡이로 띄워 방으로 옮긴다/);
+    await settle();
+    expect(e.calls.find(([m]) => m === "aim")?.[1]).toEqual([{ gift: "g2", fetch: true, magic: true }]);
+    expect((e.calls.find(([m]) => m === "carry")?.[1] as { float?: boolean }[])[0].float).toBe(true);
     expect(useNekoGifts.getState().gifts.find((g) => g.id === "g2")?.placed).toMatchObject({ at: "sidebar", u: 0.4 });
   });
 

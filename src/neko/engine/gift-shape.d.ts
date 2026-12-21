@@ -29,6 +29,8 @@ export interface GiftShape {
   glow?: GiftColor;
   /** 혼자 달리는 물건: 바닥에 놓여 있으면 가끔 짧게 달리다 선다(벽·가구 위에선 제자리 움직임만) */
   run?: true;
+  /** 칸 높이를 이 y(위가 음수)까지로 고정한다 — 단계마다 모양이 바뀌어도(별이 달림·뚜껑이 솟음) 그림 크기가 변하지 않게. 모델에겐 안 알린다 */
+  fit?: number;
 }
 
 export const GIFT_PALETTE: Record<GiftBase, string>;
@@ -47,8 +49,14 @@ export function onShapeImage(fn: () => void): () => void;
 /** 이미 그려 둔 그림(캔버스 등)을 그 data URL 로 넣어 둔다(읽기를 안 기다리게) */
 export function primeShapeImage(src: string, source: CanvasImageSource): void;
 /** 가장자리 그림자 흐림(캔버스 px): 그린 크기(긴 변, 지금 변환의 좌표)에 비례. k = 세기 */
+/** 색 "accent"(.dark·.light)가 쓸 포인트 색(#rrggbb) — 창마다 그리기 전에 넣는다 */
+export function setShapeAccent(hex: string): void;
 export function edgeBlur(ctx: CanvasRenderingContext2D, size: number, k?: number): number;
 /** (x, bottom) 에 그린다. unit = 한 칸의 px. t = 움직임 시각(motionNow) — 없으면 멈춘 그림 */
+/** 빛무리를 도형 안에 안 그리고 이 함수로 돌린다(도트 렌더 — 빛은 따로 부드럽게). null 이면 예전대로 */
+export function setGlowSink(fn: ((m: DOMMatrix, cx: number, cy: number, r: number, rgb: number[] | string) => void) | null): void;
+/** 도형 안의 그림(img)을 받는 곳 — 정하면 도형은 그림을 제 캔버스에 안 그리고 (변환, 그림, 가운데 x·y, 폭·높이)로 돌린다. null 이면 예전처럼 */
+export function setImageSink(fn: ((m: DOMMatrix, im: CanvasImageSource, x: number, y: number, w: number, h: number) => void) | null): void;
 /** 픽셀 모드: 이 문맥에 그리는 모양을 도트로(cell = 도트 한 칸의 캔버스 px, 0·null 이면 원래대로). 그림(img)은 그대로 */
 export function setShapePixel(ctx: CanvasRenderingContext2D | null | undefined, cell: number | null | undefined, fine?: number, glow?: "soft" | "steps" | "mix" | "dither"): void;
 /** 픽셀 모드의 빛(조명의 빛 웅덩이): 도트 띠를 얹고, 부드러운 빛에 곱할 세기를 돌려준다(픽셀 모드가 아니면 1) */

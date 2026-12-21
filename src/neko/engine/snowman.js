@@ -1,0 +1,384 @@
+/**
+ * 마당에 남는 눈사람(사용자 2026-12-17): 눈덩이 자리(엔진이 쌓는 그림과 같은 식 — 넘겨받을 때 안 움직이게), 녹는 모습, 살랑·반짝,
+ * 부서지기. 남은 눈사람은 모니터 선물 창(NekoDecorScreen)이 고양이 창 아래 캔버스 하나에 그린다.
+ * 눈은 희고(weather-play drawSnowball), 눈·목도리·단추는 포인트 색 — 엔진 ptc 와 같은 섞기. 물·반짝은 자연색.
+ *
+ * 움직임은 일이 있을 때만 돈다: 목도리가 바람결에 한 번 살랑이고(몇 초) 가만히 있다가, 가끔 반짝, 녹는 중이면 물방울이 똑.
+ * 아무 일도 없는 동안엔 다시 안 그린다(선물 창은 배경 쓰로틀링을 껐다). 움직임 줄이기면 다 끄고 멈춘 그림만.
+ *
+ * 소품(사용자 2026-12-17: 나뭇가지 팔·당근 코·작은 모자): 눈덩이에 붙어 몸 따라 줄고, 바람에 같이 살랑이고, 녹아 몸이 낮아지면
+ * 모자가 미끄러져 먼저 떨어지고 → 당근이 숙이다 툭 → 팔이 처지다 떨어져 바닥에 눕는다(다 녹아 가라앉을 땐 웅덩이와 함께 옅어진다).
+ * 부서질 땐 눈 뭉치와 같이 튀어 나간다. 가지·당근은 자연 색, 모자만 포인트 색.
+ */
+import { drawDrop, drawFlake, drawProp, drawPuddle, drawRipple, drawSnowball, drawSnowmanDeco, drawScarfBack, drawSnowmanProps, HAT_BRIM, propParts, propSpots } from "./weather-play.js";
+
+/** 눈덩이 반지름(S): 아래부터 — 세 단이면 앉은 고양이 키쯤 */
+export const SNOW_R = [24, 18, 13];
+
+/** 아래부터 쌓은 눈덩이 가운데 높이(위 눈덩이는 아래 눈덩이에 조금 파묻힌다) */
+export function stackYs(radii, floorY) {
+  const ys = [floorY - radii[0]];
+  for (let i = 1; i < radii.length; i++) ys.push(ys[i - 1] - (radii[i - 1] + radii[i]) * 0.8);
+  return ys;
+}
+
+const TAU = Math.PI * 2;
+const clamp01 = (v) => Math.min(1, Math.max(0, v));
+const smooth = (t) => { t = clamp01(t); return t * t * (3 - 2 * t); };
+/** 녹은 크기: 다 쌓은 모습(m=1)은 1배, 다 녹기 직전(m=0)은 0.3배 */
+export const meltK = (m) => 0.3 + 0.7 * m;
+
+/**
+ * 남은 눈사람의 눈덩이들. v = { u(모니터 폭에서), levels, m(남은 눈 1→0), rot(눈덩이마다 구른 각도) }, g = { W, floorY, S }.
+ * 녹을수록 작아진다. s 는 다 녹아 가라앉는 중의 배율
+ */
+export function snowBalls(v, g, m = v.m, s = 1) {
+  const k = meltK(m) * s, r = SNOW_R.slice(0, v.levels).map((x) => x * g.S * k), ys = stackYs(r, g.floorY);
+  return r.map((r, i) => ({ x: v.u * g.W, y: ys[i], r, rot: v.rot?.[i] ?? 0 }));
+}
+
+const hitSnowman = (balls, x, y) => balls.some((b) => Math.hypot(x - b.x, y - b.y) <= b.r);
+/** 클릭을 받을 칸: 눈덩이마다(칸 밖은 뒤로 흘린다) */
+const snowBoxes = (balls) => balls.map((b) => [b.x - b.r, b.y - b.r, 2 * b.r, 2 * b.r]);
+
+const INK = [40, 30, 50], WHITE = [255, 255, 255], ICE = [190, 202, 224];
+const okHex = (c) => /^#[0-9a-f]{6}$/i.test(c || "");
+function ptc(hex, k) {
+  const to = k >= 0 ? WHITE : INK, n = parseInt(hex.slice(1), 16);
+  return `rgb(${[n >> 16, (n >> 8) & 255, n & 255].map((v, i) => Math.round(v + (to[i] - v) * Math.abs(k))).join(",")})`;
+}
+const decoCols = (accent) => ({ eye: ptc(accent, -0.65), scarf: ptc(accent, 0), scarfLo: ptc(accent, -0.22), button: ptc(accent, -0.3), hat: ptc(accent, 0), hatLo: ptc(accent, -0.28), hatHi: ptc(accent, 0.5) });
+
+/** 소품이 떨어지는 때(남은 눈 m 이 이보다 낮아지면) — 모자가 미끄러져 먼저, 목도리가 풀려, 단추 돌·당근·팔이 번갈아. SLIDE 만큼 앞서 미끄러지고·숙이고·처지기 시작한다 */
+export const FALL_AT = { hat: 0.62, scarf: 0.58, st0: 0.54, nose: 0.5, st1: 0.44, arm1: 0.4, st2: 0.36, arm0: 0.32 };
+/** 이 눈사람에 달린 소품들의 이름(목도리는 두른 것만, 돌 단추는 수만큼) */
+const partKeys = (p) => (p ? ["arm0", "arm1", "nose", "hat", ...(p.scarf ? ["scarf"] : []), ...(p.stones || []).map((_, i) => "st" + i)] : []);
+/** 소품 눈사람(돌 단추가 있는 것)은 목도리·단추를 소품으로 달고 눈만 꾸밈으로 그린다. 그 전 저장분(props 만 있고 stones 없음)·소품 없는 것은 예전 꾸밈 그대로 */
+const newStyle = (p) => Array.isArray(p?.stones);
+const SLIDE = 0.16;
+/** 떨어질 때가 가까운 정도 0(아직 멀다)~1(떨어질 때) */
+const lean = (m, at) => smooth((at + SLIDE - m) / SLIDE);
+
+/** 네 갈래 반짝(별): 가운데 옅은 푸른 무리 위에 흰 별 — 흰 바탕에서도 보인다 */
+function drawGlint(g, x, y, s, a) {
+  if (a <= 0.01 || s <= 0.3) return;
+  g.save(); g.globalAlpha *= a;
+  g.fillStyle = `rgba(${ICE[0]},${ICE[1]},${ICE[2]},0.55)`; g.beginPath(); g.arc(x, y, s * 0.8, 0, TAU); g.fill();
+  g.fillStyle = "#fff"; g.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const ang = (i * Math.PI) / 4 - Math.PI / 2, rr = i % 2 ? s * 0.22 : s;
+    g[i ? "lineTo" : "moveTo"](x + Math.cos(ang) * rr, y + Math.sin(ang) * rr);
+  }
+  g.closePath(); g.fill(); g.restore();
+}
+
+/**
+ * 한 장: 물웅덩이 → 그림자 → 눈덩이 → 목도리·눈·단추 → 반짝.
+ * v = { m, accent, dark, sw(목도리 살랑 −1~1), deco(꾸밈 크기 0~1), props(소품 모양)·pm(소품 움직임 — propParts), wet(웅덩이 0~1), puddleA(웅덩이 투명도), glint }, g = { floorY, S }
+ */
+export function drawYardSnowman(ctx, balls, v, g) {
+  const base = balls[0], accent = okHex(v.accent) ? v.accent : v.dark ? "#a78bfa" : "#6a4fd3";
+  const wet = v.wet ?? clamp01((1 - v.m) * 5);
+  if (wet > 0.02) {
+    ctx.save(); ctx.globalAlpha *= v.puddleA ?? 1;
+    drawPuddle(ctx, base.x, g.floorY, SNOW_R[0] * g.S * (0.6 + 1.5 * (1 - v.m)) * wet, g.S * (1.5 + 4 * (1 - v.m)) * wet);
+    ctx.restore();
+  }
+  if (v.ripples) for (const r of v.ripples) drawRipple(ctx, r.x, g.floorY + g.S, 18 * g.S, r.t / 0.9, 1);
+  ctx.fillStyle = v.dark ? "rgba(0,0,0,0.32)" : "rgba(20,14,24,0.18)";
+  ctx.beginPath(); ctx.ellipse(base.x, g.floorY + 0.6 * g.S, base.r * 0.95, 2.2 * g.S, 0, 0, TAU); ctx.fill();
+  if (v.pm && v.props?.scarf && newStyle(v.props)) drawScarfBack(ctx, balls, v.props, decoCols(accent), v.pm); // 목도리 뒤쪽은 눈덩이 뒤
+  for (const b of balls) drawSnowball(ctx, b.x, b.y, b.r, b.rot);
+  drawSnowmanDeco(ctx, balls, v.deco ?? 1, decoCols(accent), v.sw ?? 0, newStyle(v.props) ? { scarf: false, buttons: false } : undefined);
+  if (v.props) drawSnowmanProps(ctx, balls, v.props, decoCols(accent), v.pm);
+  if (v.glint) drawGlint(ctx, v.glint.x, v.glint.y, v.glint.s, 1);
+}
+
+/** 부서지기: 눈덩이마다 눈 뭉치가 튀고, 가루가 흩날리고, 목도리·단추·눈이 떨어진다 */
+function crumbleBits(balls, S, accent, rand, parts = [], old = true) {
+  const bits = [], top = balls[balls.length - 1], mid = balls[Math.max(0, balls.length - 2)], c = decoCols(accent);
+  const at = (b, lo, hi) => { const a = rand() * TAU, d = (lo + rand() * (hi - lo)) * b.r; return [b.x + Math.cos(a) * d, b.y + Math.sin(a) * d, Math.cos(a), Math.sin(a)]; };
+  for (const b of balls) {
+    for (let i = 0; i < 8; i++) {
+      const [x, y, dx, dy] = at(b, 0.2, 0.85), sp = (80 + rand() * 110) * S;
+      bits.push({ kind: "chunk", x, y, vx: dx * sp, vy: dy * sp - (70 + rand() * 90) * S, r: b.r * (0.2 + rand() * 0.22), rot: rand() * TAU, vr: (rand() - 0.5) * 12, t: 0, life: 0.85 + rand() * 0.35 });
+    }
+    for (let i = 0; i < 9; i++) {
+      const [x, y, dx, dy] = at(b, 0.1, 1), sp = (25 + rand() * 60) * S;
+      bits.push({ kind: "dust", x, y, vx: dx * sp, vy: dy * sp - 30 * S, r: (1 + rand() * 1.2) * S, t: 0, life: 0.55 + rand() * 0.4 });
+    }
+  }
+  const fall = (kind, x, y, extra) => bits.push({ kind, x, y, vx: (rand() - 0.5) * 120 * S, vy: -(60 + rand() * 80) * S, t: 0, life: 1.0, rot: rand() * TAU, vr: (rand() - 0.5) * 10, ...extra });
+  if (old) { // 예전 꾸밈(목도리·포인트 색 단추)은 이 조각들로, 소품 눈사람은 목도리·돌 단추도 아래 소품 조각으로
+    fall("scarf", top.x + top.r * 0.45, top.y + top.r * 1.3, { r: top.r * 0.28, col: c.scarf });
+    fall("scarf", top.x, top.y + top.r * 0.8, { r: top.r * 0.3, col: c.scarfLo });
+    for (const f of [-0.3, 0.15]) fall("dot", mid.x, mid.y + f * mid.r, { r: Math.max(1, mid.r * 0.1), col: c.button });
+  }
+  for (const d of [-1, 1]) fall("dot", top.x + d * top.r * 0.33, top.y - top.r * 0.12, { r: Math.max(1, top.r * 0.11), col: c.eye });
+  for (const q of parts) { // 소품도 조각과 함께 튀어 나간다(붙어 있던 것·떨어져 누운 것 모두)
+    const a = Math.atan2(q.y - top.y, q.x - top.x + (rand() - 0.5) * 8), sp = (70 + rand() * 90) * S;
+    bits.push({ kind: "prop", part: { ...q, k: 1, cut: null, dent: false }, col: c, x: q.x, y: q.y, vx: Math.cos(a) * sp, vy: -(110 + rand() * 90) * S, r: Math.max(2, (q.r || q.len || q.w || 8) * 0.25), spin: 0, vr: (rand() - 0.5) * 14, t: 0, life: 1.1 + rand() * 0.3 });
+  }
+  return bits;
+}
+
+function stepBits(bits, dt, floorY, S) {
+  for (const b of bits) {
+    b.t += dt;
+    if (b.kind === "dust") { b.vy += 70 * S * dt; b.vx *= Math.exp(-3 * dt); b.vy *= Math.exp(-1.5 * dt); }
+    else {
+      b.vy += 620 * S * dt; b.rot += (b.vr || 0) * dt; if (b.kind === "prop") b.spin += b.vr * dt;
+      if (b.y + b.r > floorY && b.vy > 0) { b.y = floorY - b.r; b.vy = Math.abs(b.vy) > 90 * S ? -b.vy * 0.28 : 0; b.vx *= 0.6; b.vr = (b.vr || 0) * 0.5; }
+    }
+    b.x += b.vx * dt; b.y += b.vy * dt;
+  }
+  return bits.filter((b) => b.t < b.life);
+}
+
+function drawBits(ctx, bits) {
+  for (const b of bits) {
+    const a = Math.min(1, (b.life - b.t) / 0.3);
+    if (a <= 0.01) continue;
+    ctx.save(); ctx.globalAlpha *= a;
+    if (b.kind === "dust") drawFlake(ctx, b.x, b.y, b.r, 1);
+    else if (b.kind === "chunk") drawSnowball(ctx, b.x, b.y, b.r, b.rot);
+    else if (b.kind === "prop") drawProp(ctx, { ...b.part, x: b.x, y: b.y, ang: (b.part.ang || 0) + b.spin, rot: (b.part.rot || 0) + b.spin }, b.col);
+    else {
+      ctx.fillStyle = b.col; ctx.beginPath();
+      if (b.kind === "dot") ctx.arc(b.x, b.y, b.r, 0, TAU); else ctx.ellipse(b.x, b.y, b.r * 1.7, b.r, b.rot, 0, TAU);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
+const GUST_LEN = 3.2;
+const GHOST = 0.14;
+/**
+ * 선물 창의 눈사람 층. set(남은 눈사람 | null)마다 다시 그리고, 보이던 눈사람이 없어지면 — 거의 다 녹은 것은 가라앉아 웅덩이로,
+ * 그 밖엔(치움·바뀜) 부서진다. hit(x, y) 로 누르면 부서지고 그 id 를 준다 — 메인 창이 치우기 전에 다시 온 같은 것은 안 그린다.
+ * next = { id, u, levels, m, rot, melting(녹는 중 — 물방울), hold(고양이 창이 아직 같은 눈사람을 그린다), W, H, floorY, scale, accent, dark }.
+ * onChange: 클릭 칸이 바뀌었다. still: 움직임 줄이기. manual: 스스로 안 돌고 step(초) 로만(시험·QA 캡처). rand: 흩어짐
+ */
+export function snowLayer(canvas, { onChange = () => {}, still = () => false, rand = Math.random, manual = false } = {}) {
+  let view = null, geo = null, balls = [], anchor = null, painted = null, shown = 1, lastView = null;
+  let t = 0, broken = "", gust = { at: 0, left: 0 }, glint = { at: 0, left: 0, x: 0, y: 0, s: 0 }, dripAt = 0;
+  let bits = [], drops = [], ripples = [], away = null, ghost = null, fall = {}; // fall: 몸에서 떨어졌거나 누운 소품(key → { part, vx, vy, to, lie })
+  let raf = 0, timer = 0, wall = 0;
+
+  const accent = () => (view ?? lastView)?.accent;
+  /** 살랑·반짝·물방울을 시작할 때를 잡는다. 고양이 창이 같은 눈사람을 아직 그리는 동안(hold)은 가만히 — 가려 보이지 않을 움직임이 걷힐 때 튀어나오지 않게 */
+  const arm = () => {
+    const at = view.hold ? Infinity : t + 1.5;
+    gust = { at: at + rand() * 4, left: 0 }; glint = { at: at + 1.5 + rand() * 5, left: 0, x: 0, y: 0, s: 0 }; dripAt = at;
+  };
+  const sway = () => (gust.left > 0 ? Math.sin(Math.PI * (1 - gust.left / GUST_LEN)) * Math.sin((GUST_LEN - gust.left) * 8) : 0);
+  const rebuild = () => {
+    if (view) balls = snowBalls(view, geo, shown);
+    else if (away && lastView) balls = snowBalls(lastView, geo, lastView.m, 1 - smooth(away.t / 1.1));
+    else balls = [];
+  };
+  const noseDir = () => ((view ?? lastView)?.props?.nose === -1 ? -1 : 1);
+  /** 붙어 있는 소품들의 움직임: 바람에 같이 살랑이고(sw), 떨어질 때가 가까우면 모자는 미끄러지고(당근 반대쪽으로) 팔은 처지고 당근은 숙인다 */
+  const motion = (m, sw) => {
+    const head = balls[balls.length - 1], hs = -noseDir(), hat = lean(m, FALL_AT.hat), r = head ? head.r : 0;
+    const body = balls[Math.max(0, balls.length - 2)], rb = body ? body.r : 0, sc = lean(m, FALL_AT.scarf);
+    return {
+      stone: (view?.props?.stones || []).map((_, i) => ({ dy: rb * 0.3 * lean(m, FALL_AT["st" + i]), off: !!fall["st" + i] })), // 떨어질 때가 가까우면 눈이 녹아 돌이 아래로 흘러내린다
+      scarf: { wind: sw + 0.6 * sc, dy: r * 0.45 * sc, off: !!fall.scarf }, // 풀리며 아래로 처지고 끝이 흔들린다
+      arm: [0, 1].map((i) => ({ rot: (i ? -1 : 1) * 0.12 * sw - 0.95 * lean(m, FALL_AT["arm" + i]), off: !!fall["arm" + i] })),
+      nose: { rot: 0.7 * lean(m, FALL_AT.nose), off: !!fall.nose },
+      hat: hatOnSphere(r, hs * 0.6 * hat + 0.07 * sw, !!fall.hat),
+    };
+  };
+  /** 모자는 머리 곡면에 얹혀 있다: 기울면(phi) 곡면을 따라 미끄러지며 접한 면 방향으로 돈다(꼭대기 접점 = 머리 반지름의 0.86) */
+  const hatOnSphere = (r, phi, off) => ({ rot: phi, dx: 0.86 * r * Math.sin(phi), dy: 0.86 * r * (1 - Math.cos(phi)), off });
+  const rotKey = (q) => (q.kind === "hat" ? "rot" : "ang");
+  const toward = (a, b, k) => { let d = (b - a) % TAU; if (d > Math.PI) d -= TAU; else if (d < -Math.PI) d += TAU; return a + d * k; };
+  /** 소품이 바닥에 닿는 아랫끝 */
+  const lowest = (q) => (q.kind === "twig" ? q.y + (Math.abs(Math.sin(q.ang)) * q.len) / 2 + q.w / 2 : q.kind === "carrot" ? q.y + Math.abs(Math.sin(q.ang)) * q.len + q.len * 0.1 : q.kind === "stone" ? q.y + q.r * (q.sq ?? 0.88) : q.kind === "scarf" ? q.y + q.h * (1 - 0.45 * (q.flat || 0)) : q.y + q.r * 0.1);
+  /** 눕는 자리(밑 눈덩이 옆, 가까운 쪽부터 당근 · 모자(당근 반대쪽) · 팔) — 지금 눈덩이 크기 기준 */
+  function lieAt(key) {
+    const sp = propSpots(balls, view.props), base = balls[0], n = noseDir(), S = geo.S, hw = sp.hat.r * HAT_BRIM, edge = { [n]: base.r + sp.nose.len + 4 * S, [-n]: base.r + 2 * hw + 4 * S };
+    if (key === "nose") return { x: base.x + n * (base.r + sp.nose.len * 0.5 + 4 * S), to: n > 0 ? 0.07 : Math.PI - 0.07 };
+    if (key === "scarf") return { x: base.x + n * base.r * 0.55, to: 0 }; // 밑 눈덩이 앞(눈 위)에 널브러진다
+    if (key[0] === "s" && key[1] === "t") { const i = +key.slice(2), c = view.props.stones.length; return { x: base.x - n * base.r * 0.35 + (i - (c - 1) / 2) * base.r * 0.5, to: 0 }; } // 돌은 앞쪽 눈 위에 흩어진다
+    if (key === "hat") return { x: base.x - n * (base.r + hw + 4 * S), to: -n * 0.22 };
+    const d = key === "arm1" ? 1 : -1;
+    return { x: base.x + d * (edge[d] + sp.arm[0].len * 0.5 + 3 * S), to: d > 0 ? 0.09 : Math.PI - 0.09 };
+  }
+  /** 소품 하나가 몸에서 떨어진다. settled: 이미 떨어져 누운 채로(낮은 눈으로 복원할 때·움직임 줄이기) */
+  function dropPart(key, settled) {
+    if (fall[key] || !view?.props || balls.length < 2) return;
+    const S = geo.S, part = propParts(balls, view.props, motion(shown, 0)).find((q) => q.key === key);
+    if (!part) return;
+    const spot = lieAt(key), q = { ...part, k: 1, cut: null, dent: false, ang: part.ang ?? 0 }, rk = rotKey(q); // 떨어지면 눈에서 빠진다(cut·패인 자국 없음)
+    const ground = geo.floorY + S;
+    if (settled) { q.x = spot.x; q[rk] = spot.to; if (q.kind === "scarf") { q.flat = 1; q.wind = 0; } q.y = ground - (lowest({ ...q, y: 0 })); fall[key] = { part: q, vx: 0, vy: 0, to: spot.to, lie: true }; return; }
+    const v0 = 0, h = Math.max(1, ground - lowest(q)), T = (-v0 + Math.sqrt(v0 * v0 + 2 * 620 * S * h)) / (620 * S);
+    fall[key] = { part: q, vx: (spot.x - q.x) / (T * 1.1), vy: v0, to: spot.to, lie: false };
+  }
+  function stepFall(f, dt) {
+    const q = f.part, S = geo.S, rk = rotKey(q), ground = geo.floorY + S;
+    f.vy += 620 * S * dt; q.x += f.vx * dt; q.y += f.vy * dt;
+    if (q.kind === "stone") q.ang += (f.vx / Math.max(1, q.r)) * dt; // 돌은 구르며 떨어진다
+    else q[rk] = toward(q[rk], f.to, Math.min(1, dt * 7));
+    if (q.kind === "scarf") { q.flat = Math.min(1, (q.flat || 0) + dt * 2.2); q.wind *= Math.exp(-4 * dt); } // 떨어지며 납작하게 펼쳐진다
+    const low = lowest(q);
+    if (low < ground || f.vy <= 0) return;
+    q.y -= low - ground;
+    const bounce = q.kind === "stone" ? 0.36 : q.kind === "scarf" ? 0.05 : 0.26;
+    if (f.vy > 110 * S && bounce > 0.1) { f.vy = -f.vy * bounce; f.vx *= 0.5; } else { f.vy = 0; f.vx = 0; f.lie = true; if (q.kind === "scarf") q.flat = 1; else if (q.kind !== "stone") q[rk] = f.to; }
+  }
+  function paint() {
+    const ctx = canvas.getContext("2d"), v = view ?? (away && lastView);
+    if (!ctx || !geo || (anchor == null && !v)) return;
+    const dpr = window.devicePixelRatio || 1, w = Math.round(geo.W * dpr), h = Math.round(geo.H * dpr);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; painted = null; }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (v) anchor = v.u * geo.W;
+    // 눈사람 둘레(조각·반짝·물방울이 닿는 곳)만 다시 칠한다 — 자리가 바뀌면 처음부터
+    const S = geo.S, reg = [anchor - 220 * S, geo.floorY - 300 * S, 440 * S, 330 * S];
+    if (painted != null && painted !== anchor) ctx.clearRect(0, 0, geo.W, geo.H);
+    painted = anchor;
+    ctx.save(); ctx.beginPath(); ctx.rect(...reg); ctx.clip(); ctx.clearRect(...reg);
+    if (balls.length && v) {
+      const f = away ? 1 - smooth(away.t / 1.1) : 1;
+      drawYardSnowman(ctx, balls, {
+        m: away ? v.m : shown, accent: v.accent, dark: v.dark, sw: sway(), deco: f, ripples, props: v.props, pm: view && v.props ? motion(shown, sway()) : undefined,
+        puddleA: away ? 1 - smooth((away.t - 1.1) / 0.5) : 1, wet: away ? clamp01((1 - v.m) * 5) : undefined,
+        glint: glint.left > 0 ? { x: glint.x, y: glint.y, s: glint.s * Math.sin(Math.PI * (1 - glint.left / 0.7)) } : null,
+      }, geo);
+    }
+    if (balls.length && v?.props) { // 떨어졌거나 누운 소품(다 녹아 가라앉을 땐 웅덩이와 같이 옅어진다)
+      const cols = decoCols(okHex(v.accent) ? v.accent : v.dark ? "#a78bfa" : "#6a4fd3");
+      const fade = away ? 1 - smooth((away.t - 1.1) / 0.5) : 1, sink = away ? 2 * geo.S * smooth((away.t - 0.8) / 0.8) : 0; // 가라앉는 웅덩이에 살짝 잠기며 옅어진다
+      ctx.save(); ctx.globalAlpha *= fade;
+      for (const f of Object.values(fall)) { // 바닥 그림자(떨어지는 동안은 높을수록 옅고 작다)
+        const q = f.part, h = Math.max(0, geo.floorY - lowest(q)), k = 1 - Math.min(1, h / (70 * geo.S)), w = (q.kind === "hat" ? q.r * 0.6 : q.kind === "stone" ? q.r * 0.9 : q.kind === "scarf" ? q.w * 0.8 : q.len * (q.kind === "twig" ? 0.42 : 0.4)) * (0.6 + 0.4 * k);
+        ctx.fillStyle = v.dark ? `rgba(0,0,0,${0.3 * k})` : `rgba(20,14,24,${0.17 * k})`; ctx.beginPath(); ctx.ellipse(q.x, geo.floorY + 0.8 * geo.S, w, 1.5 * geo.S, 0, 0, TAU); ctx.fill();
+      }
+      for (const f of Object.values(fall)) drawProp(ctx, sink ? { ...f.part, y: f.part.y + sink } : f.part, cols);
+      ctx.restore();
+    }
+    if (ghost) { // 부서지는 순간 몸이 바로 사라지지 않고 조각으로 나뉘며 옅어진다
+      ctx.save(); ctx.globalAlpha *= 1 - ghost.t / GHOST;
+      for (const b of ghost.balls) drawSnowball(ctx, b.x, b.y, b.r * (1 + 0.1 * ghost.t / GHOST), b.rot);
+      ctx.restore();
+    }
+    for (const d of drops) drawDrop(ctx, d.x, d.y, d.r, d.vy * 0.02, 1);
+    drawBits(ctx, bits);
+    ctx.restore();
+  }
+  const active = () => bits.length || ghost || drops.length || Object.values(fall).some((f) => !f.lie) || ripples.length || away || gust.left > 0 || glint.left > 0 || (view && Math.abs(view.m - shown) > 0.0005);
+  const quiet = () => (still() ? Infinity : Math.min(gust.at, glint.at, view?.melting && shown < 0.97 ? dripAt : Infinity));
+
+  /** 시간을 dt 초 흘린다(스스로 돌 때는 화면 갱신 틈에, 시험·캡처는 직접) */
+  function step(dt) {
+    t += dt;
+    if (!geo) return; // 아직 눈사람이 한 번도 안 왔다
+    const s = Math.min(dt, 0.05);
+    let sized = false;
+    if (view) {
+      if (Math.abs(view.m - shown) > 0.0005) { shown += (view.m - shown) * Math.min(1, dt * 2.5); sized = true; } else shown = view.m; // 한 번에 줄지 않고 녹아내린다
+      if (!still()) {
+        if (gust.left <= 0 && t >= gust.at) gust.left = GUST_LEN;
+        if (gust.left > 0 && (gust.left -= dt) <= 0) { gust.left = 0; gust.at = t + 8 + rand() * 8; }
+        if (glint.left <= 0 && t >= glint.at && balls.length) {
+          const top = balls[balls.length - 1];
+          glint = { at: 0, left: 0.7, x: top.x + top.r * (0.55 + rand() * 0.45), y: top.y - top.r * (0.45 + rand() * 0.45), s: (6.5 + rand() * 3) * geo.S };
+        }
+        if (glint.left > 0 && (glint.left -= dt) <= 0) { glint.left = 0; glint.at = t + 6 + rand() * 8; }
+        if (view.melting && shown < 0.97 && t >= dripAt && balls.length) { // 녹는 중: 눈덩이 아래 가장자리에서 물방울이 똑
+          const b = balls[Math.floor(rand() * balls.length)];
+          drops.push({ x: b.x + (rand() - 0.5) * b.r * 1.3, y: b.y + b.r * 0.8, vy: 0, r: (2.1 + rand() * 1) * geo.S });
+          dripAt = t + (3 - 2.1 * clamp01((1 - shown) * 1.5)) * (0.6 + rand() * 0.8);
+        }
+      }
+    }
+    if (view?.props && !view.hold && balls.length >= 2) for (const k of partKeys(view.props)) if (!fall[k] && shown <= FALL_AT[k]) dropPart(k, still());
+    for (const f of Object.values(fall)) if (!f.lie) stepFall(f, s);
+    for (const d of drops) { d.vy += 700 * geo.S * s; d.y += d.vy * s; }
+    drops = drops.filter((d) => {
+      if (d.y < geo.floorY - 1) return true;
+      ripples.push({ x: d.x, t: 0 });
+      return false;
+    });
+    for (const r of ripples) r.t += dt;
+    ripples = ripples.filter((r) => r.t < 0.9);
+    if (away && (away.t += dt) > 1.6) { away = null; lastView = null; fall = {}; }
+    if (ghost && (ghost.t += dt) > GHOST) ghost = null;
+    bits = stepBits(bits, s, geo.floorY, geo.S);
+    rebuild();
+    paint();
+    if (sized) onChange(); // 클릭 칸이 눈사람 크기를 따라간다
+  }
+
+  /** 지금 모습 그대로 부순다(조각이 튄다). 움직임 줄이기면 바로 사라진다 */
+  const crumble = () => {
+    if (still() || !balls.length) return;
+    const pv = view ?? lastView, parts = pv?.props ? [...(view ? propParts(balls, pv.props, motion(shown, sway())) : []), ...Object.values(fall).map((f) => f.part)] : [];
+    bits.push(...crumbleBits(balls, geo.S, accent(), rand, parts, !newStyle(pv?.props)));
+    fall = {};
+    ghost = { balls: balls.map((b) => ({ ...b })), t: 0 };
+  };
+
+  const tick = () => {
+    const now = performance.now(), dt = (now - wall) / 1000;
+    wall = now; raf = 0; timer = 0;
+    step(dt);
+    drive();
+  };
+  const frame = (now) => {
+    raf = 0;
+    if (bits.length || now - wall >= 45) tick(); else raf = requestAnimationFrame(frame); // 가만한 움직임은 1초 20장쯤, 조각이 튀는 동안은 매 프레임
+  };
+  /** 다음에 언제 깰지 정한다: 움직이는 중이면 곧바로 다음 장, 아니면 다음 일(살랑·반짝·물방울)까지 잔다 */
+  function drive() {
+    if (manual) return;
+    const now = performance.now();
+    if (timer) t += (now - wall) / 1000; // 자는 동안 흐른 시간(깬 적이 없어 step 이 못 센 것)
+    cancelAnimationFrame(raf); clearTimeout(timer); raf = 0; timer = 0;
+    wall = now;
+    if (active()) raf = requestAnimationFrame(frame);
+    else { const next = quiet(); if (Number.isFinite(next)) timer = setTimeout(tick, Math.max(50, (next - t) * 1000)); }
+  }
+
+  return {
+    set(next) {
+      if (next) geo = { W: next.W, H: next.H, floorY: next.floorY, S: Math.min(1.4, Math.max(0.35, next.scale || 1)) };
+      const to = next && next.id !== broken ? next : null;
+      if (view && view.id !== to?.id) { // 보이던 눈사람이 없어졌다
+        if (shown < 0.3) { away = { t: 0 }; lastView = { ...view, m: shown }; } // 거의 다 녹았다: 가라앉는다
+        else { crumble(); lastView = { ...view }; }
+      }
+      const fresh = !!to && to.id !== view?.id, held = !!view?.hold;
+      if (fresh) { shown = to.m; t = 0; away = null; fall = {}; }
+      view = to;
+      if (view && (fresh || (held && !view.hold))) arm(); // 새 눈사람이거나 고양이 창의 그림이 걷혔다: 조금 있다 움직이기 시작
+      if (view) lastView = null;
+      if (!geo) return;
+      rebuild();
+      if (fresh && view?.props) for (const k of partKeys(view.props)) if (shown <= FALL_AT[k]) dropPart(k, true); // 이미 많이 녹은 눈사람(다시 켰을 때): 떨어진 소품은 누운 채로
+      paint();
+      onChange();
+      drive();
+    },
+    boxes: () => snowBoxes(away ? [] : balls),
+    hit(x, y) {
+      if (!view || !hitSnowman(balls, x, y)) return null;
+      broken = view.id;
+      crumble();
+      view = null;
+      balls = [];
+      paint();
+      onChange();
+      drive();
+      return broken;
+    },
+    step,
+    /** 지금 보이는 움직임(시험·캡처) */
+    peek: () => ({ sway: sway(), fallen: Object.keys(fall).filter((k) => fall[k].lie), falling: Object.keys(fall).filter((k) => !fall[k].lie), lie: Object.fromEntries(Object.entries(fall).filter(([, f]) => f.lie).map(([k, f]) => [k, [f.part.x, f.part.y]])), glint: glint.left > 0, drops: drops.length, ripples: ripples.length, bits: bits.length, ghost: !!ghost, away: !!away, m: shown }),
+    destroy() { cancelAnimationFrame(raf); clearTimeout(timer); },
+  };
+}

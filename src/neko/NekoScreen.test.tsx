@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { describe, afterEach, beforeEach, expect, test, vi } from "vitest";
 import { act, cleanup, render } from "@testing-library/react";
 import type { NekoController } from "./engine/neko-engine";
 
@@ -154,6 +154,31 @@ test("창 위에 있었으면 내려와서 건너간다", async () => {
   expect(y.crossed).toEqual([C]);
 });
 
+test("엔진이 창에서 떨어뜨리면 그 까닭을 Rust 에 같이 알린다(로그) — 한 번만", async () => {
+  const y = new Yard(A);
+  y.eng.setPerches({ tops: [{ id: "7:top", win: 7, x0: 500, x1: 1200, y: 700 }], walls: [] });
+  y.eng.enterFrom("left");
+  Object.assign(y.eng.cat, { x: 850, y: 400, vy: 0, mode: "fall" });
+  await y.run(1500);
+  expect(y.eng.cat.perch).not.toBeNull();
+  const cats = () => h.invoke.mock.calls.filter(([c]) => c === "neko_screen_cat").map(([, a]) => a as { perch: number | null; why: string | null });
+  const before = cats();
+  expect(before[before.length - 1]).toMatchObject({ perch: 7, why: null });
+  y.eng.setPerches({ tops: [], walls: [] }); // 그 창 윗변이 사라졌다(닫힘·가림)
+  await y.run(1500);
+  expect(cats().filter((c) => c.why)).toEqual([expect.objectContaining({ perch: null, why: "윗변 없음" })]);
+  // 다시 올라갔다가 제 발로 내려오면(엔진이 떨어뜨린 게 아니다) 까닭이 없다 — 지난 까닭이 다시 붙지 않는다
+  y.eng.setPerches({ tops: [{ id: "7:top", win: 7, x0: 500, x1: 1200, y: 700 }], walls: [] });
+  Object.assign(y.eng.cat, { x: 850, y: 400, vy: 0, mode: "fall" });
+  await y.run(1500);
+  expect(y.eng.cat.perch).not.toBeNull();
+  Object.assign(y.eng.cat, { x: 300, perch: null, mode: "fall" });
+  await y.run(1500);
+  const after = cats();
+  expect(after[after.length - 1]).toMatchObject({ perch: null, why: null });
+  expect(after.filter((c) => c.why)).toHaveLength(1);
+});
+
 test("데스크탑(Spaces)을 넘기면 제 데스크탑에서 하던 걸 끝내고 알아채 찾으러 온다 — Rust 가 창을 옮기면 가까운 끝에서 걸어 들어온다", async () => {
   const y = new Yard(A);
   const follow = vi.fn(async () => "moved");
@@ -186,6 +211,22 @@ test.each([["right", 1400], ["left", 300]] as const)("찾아올 땐 가까운 �
   y.space(false);
   await y.run(8000, () => y.eng.cat.x < 0 || y.eng.cat.x > A.rect[2]);
   expect(side === "right" ? y.eng.cat.x > A.rect[2] : y.eng.cat.x < 0).toBe(true);
+});
+
+/** 사용자 2026-12-16 '가운데 데스크탑 창 위에 있었는데 오른쪽 전체화면 앱으로 갔더니 오른쪽에서 걸어 들어옴': Rust 가 떠날 때 본 미끄럼
+ *  쪽("left"·"right")을 주면 가까운 끝이 아니라 그쪽 끝에서 들어와 넘기 전 자리까지 걷는다 */
+test.each([["left", 1400], ["right", 300]] as const)("떠날 때 본 미끄럼 쪽(%s) 끝에서 들어온다 — 가까운 끝이 반대여도", async (side, x0) => {
+  const y = new Yard(A);
+  const base = h.invoke.getMockImplementation()!;
+  h.invoke.mockImplementation(async (cmd: string, a?: unknown) => (cmd === "neko_screen_follow" ? side : base(cmd, a as never)));
+  Object.assign(y.eng.cat, { x: x0 });
+  await y.run(500);
+  y.space(false);
+  await y.run(8000, () => y.eng.cat.x < 0 || y.eng.cat.x > A.rect[2]);
+  expect(side === "left" ? y.eng.cat.x < 0 : y.eng.cat.x > A.rect[2]).toBe(true);
+  await y.run(15000, () => Math.abs(y.eng.cat.x - x0) < 30);
+  expect(Math.abs(y.eng.cat.x - x0)).toBeLessThan(30);
+  expect(y.crossed).toEqual([]);
 });
 
 /**
@@ -243,6 +284,42 @@ test("주인이 먼저 돌아오면(이미 같은 데스크탑) 찾으러 가다
   y.space(false);
   await y.run(8000);
   expect(Math.abs(y.eng.cat.x - 600)).toBeLessThan(5);
+});
+
+test("네코 뒤 밝기: 둘레를 읽어 엔진에 넘기고, 못 읽으면 null, 마당이 안 보이면 안 읽는다", async () => {
+  const y = new Yard(A);
+  const base = h.invoke.getMockImplementation()!;
+  let read: () => Promise<number | null> = async () => 0.7;
+  h.invoke.mockImplementation(async (cmd: string, a?: unknown) =>
+    cmd === "neko_screen_backdrop" ? read() : cmd === "neko_screen_follow" ? "away" : base(cmd, a as never));
+  const set = vi.fn();
+  Object.assign(y.eng, { setBackdrop: set });
+  const reads = () => h.invoke.mock.calls.filter(([c]) => c === "neko_screen_backdrop");
+  await y.run(1600);
+  expect(set.mock.calls).toEqual([[0.7]]);
+  const [x, , w, hh] = (reads()[0][1] as { at: number[] }).at, head = y.eng.head;
+  expect([w, hh]).toEqual([4 * head.r, 4 * head.r]); // 네코만 한 작은 칸
+  expect(Math.abs(x + w / 2 - head.x)).toBeLessThan(head.r);
+  read = async () => null; // 권한 없음·못 읽음
+  await y.run(1500);
+  expect(set).toHaveBeenLastCalledWith(null);
+  read = async () => { throw new Error("x"); };
+  set.mockClear();
+  await y.run(1500);
+  expect(set.mock.calls).toEqual([[null]]);
+
+  const quiet = async () => { const n = reads().length; await y.run(4000); return reads().length - n; };
+  const active = (on: boolean) => act(() => h.handlers.get("neko-screen-active")!({ payload: on }));
+  active(false); // 잠금·숨김
+  expect(await quiet()).toBe(0);
+  active(true);
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  expect(await quiet()).toBe(0);
+  hidden.mockReturnValue(false);
+  y.space(false); // 주인이 다른 데스크탑
+  expect(await quiet()).toBe(0);
+  y.space(true);
+  expect(await quiet()).toBeGreaterThan(0);
 });
 
 test("파일을 끌지 않으면 활동 중엔 안 간다", async () => {
@@ -322,4 +399,77 @@ test("입은 마당 네코 입만 읽는다 — 보관함이 바뀌어도(shelf-
   expect(h.handlers.has("shelf-changed")).toBe(false);
   await act(async () => h.handlers.get("mouth-changed")!({ payload: null }));
   expect(h.mouthList).toHaveBeenCalledTimes(2);
+});
+
+test("다른 모니터로 옮겨진 창은 새 자리 그림이 올라온 뒤(두 프레임 뒤)에 보인다 — 한 프레임 뒤면 옛 그림이 반대쪽 끝에 한 번 비쳤다", () => {
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => { frames.push(cb); return frames.length; });
+  h.invoke.mockImplementation(async () => null);
+  Object.assign(window, { innerWidth: A.rect[2], innerHeight: A.rect[3] });
+  render(<NekoScreen />);
+  const tick = () => { const now = frames.splice(0); for (const f of now) f(0); };
+  tick(); tick(); // 첫 화면 보이기까지 흘려보낸다
+  h.invoke.mockClear();
+  act(() => h.handlers.get("neko-screen-moved")!({ payload: { layout: { w: B.rect[2], h: B.rect[3], ground: B.ground }, shift: [-A.rect[2], A.rect[1] - B.rect[1]], monitors: [] } }));
+  const revealed = () => h.invoke.mock.calls.some(([cmd]) => cmd === "neko_screen_reveal");
+  tick();
+  expect(revealed()).toBe(false); // 한 프레임 뒤엔 아직
+  tick();
+  expect(revealed()).toBe(true);
+});
+
+/**
+ * 사진 뒤 화면 색(사용자 결정 2026-12-17): 메인 창의 snap 명령이 오면 화면 창이 사진 자리(snapRect)로 Rust 에 8×5 칸 색을 한 번만 묻고,
+ * 받은 격자와 함께 엔진 snap 을 부른다. 못 받으면(권한 없음·오류·시간 초과) 격자 없이 — 사진은 늘 찍힌다. 상시 읽기가 아니다
+ */
+describe("사진 배경 색 읽기", () => {
+  const GRID = { cols: 8, rows: 5, rgb: Array.from({ length: 120 }, (_, i) => (i * 7) % 256), frac: [0, 0, 1, 1] };
+  const setup = (reply: () => Promise<unknown>) => {
+    h.invoke.mockClear();
+    const y = new Yard(A);
+    const base = h.invoke.getMockImplementation()!;
+    h.invoke.mockImplementation(async (cmd: string, a?: unknown) => (cmd === "neko_screen_backdrop_colors" ? reply() : cmd === "neko_screen_follow" ? "away" : base(cmd, a as never)));
+    const snap = vi.spyOn(y.eng, "snap").mockReturnValue(true);
+    const colors = () => h.invoke.mock.calls.filter(([c]) => c === "neko_screen_backdrop_colors");
+    return { y, snap, colors };
+  };
+
+  test("찍는 순간 한 번: 사진 자리(snapRect)를 Rust 에 묻고 받은 격자를 snap 에 넘긴다 — 그 전에는 안 읽는다", async () => {
+    const { y, snap, colors } = setup(async () => GRID);
+    await y.run(3000);
+    expect(colors()).toHaveLength(0); // 상시 읽기 없음
+    const rect = y.eng.snapRect()!;
+    act(() => h.handlers.get("neko-cmd")!({ payload: { m: "snap", args: ["세수"] } }));
+    await y.run(100);
+    expect(colors()).toHaveLength(1);
+    expect((colors()[0][1] as { at: number[] }).at).toEqual([rect.x, rect.y, rect.w, rect.h]);
+    expect(snap).toHaveBeenCalledTimes(1);
+    expect(snap).toHaveBeenCalledWith("세수", GRID);
+    await y.run(3000);
+    expect(colors()).toHaveLength(1); // 한 번 찍고 더 안 읽는다
+  });
+
+  const REPLIES: [string, () => Promise<unknown>][] = [
+    ["못 읽음(null)", async () => null],
+    ["오류", async () => { throw new Error("x"); }],
+    ["시간 초과", () => new Promise<never>(() => {})],
+  ];
+  test.each(REPLIES)("%s: 격자 없이(null) 그래도 찍는다", async (_, reply) => {
+    const { y, snap } = setup(reply);
+    await y.run(500);
+    act(() => h.handlers.get("neko-cmd")!({ payload: { m: "snap", args: ["또"] } }));
+    await y.run(1000);
+    expect(snap).toHaveBeenCalledTimes(1);
+    expect(snap).toHaveBeenCalledWith("또", null);
+  });
+
+  test("못 찍는 때(snapRect 가 null — 산책·멈춤)는 Rust 에 안 묻는다", async () => {
+    const { y, snap, colors } = setup(async () => GRID);
+    await y.run(500);
+    vi.spyOn(y.eng, "snapRect").mockReturnValue(null);
+    act(() => h.handlers.get("neko-cmd")!({ payload: { m: "snap", args: ["안"] } }));
+    await y.run(200);
+    expect(colors()).toHaveLength(0);
+    expect(snap).toHaveBeenCalledWith("안", null);
+  });
 });

@@ -97,6 +97,44 @@ pub struct Targets {
     pub start: Option<[f64; 2]>,
 }
 
+/// 뒤 화면 색 격자(사진 배경, 사용자 결정 2026-12-17): 가로·세로 이 칸 수 이하로만 읽는다 — 글자·형체가 읽히면 안 되고 원본 그림은 어디에도 남기지 않는다.
+#[cfg(any(target_os = "macos", test))]
+pub const BACKDROP_COLS: usize = 8;
+#[cfg(any(target_os = "macos", test))]
+pub const BACKDROP_ROWS: usize = 5;
+/// 칸 하나를 이 칸 수의 한 변으로 줄여 그린 뒤 평균은 우리가 낸다(그리는 쪽의 보간에 맡기지 않는다).
+#[cfg(any(target_os = "macos", test))]
+const CELL_SUB: usize = 8;
+
+/// RGBA(행 우선, w×h)를 cols×rows 칸으로 나눠 칸마다 평균 R·G·B 를 낸다(길이 cols·rows·3, 첫 칸이 왼쪽 위). 크기가 안 맞거나 칸보다 작으면 빈 벡터.
+/// 칸에 안 떨어지는 나머지 픽셀은 몫을 나눈 경계로 마지막 칸들이 받는다.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn cell_means(rgba: &[u8], w: usize, h: usize, cols: usize, rows: usize) -> Vec<u8> {
+    if cols == 0 || rows == 0 || w < cols || h < rows || rgba.len() < w * h * 4 {
+        return Vec::new();
+    }
+    let mut out = Vec::with_capacity(cols * rows * 3);
+    for cy in 0..rows {
+        let (y0, y1) = (cy * h / rows, (cy + 1) * h / rows);
+        for cx in 0..cols {
+            let (x0, x1) = (cx * w / cols, (cx + 1) * w / cols);
+            let (mut sum, mut n) = ([0u64; 3], 0u64);
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let i = (y * w + x) * 4;
+                    sum[0] += u64::from(rgba[i]);
+                    sum[1] += u64::from(rgba[i + 1]);
+                    sum[2] += u64::from(rgba[i + 2]);
+                    n += 1;
+                }
+            }
+            let n = n.max(1);
+            out.extend(sum.iter().map(|s| ((s + n / 2) / n) as u8));
+        }
+    }
+    out
+}
+
 /// 밝기 지도: 화면을 흑백 LUM_W 칸 너비로 줄인 것. 한 칸 1바이트(0 검정 ~ 255 흰색), base64.
 #[derive(Clone, Serialize)]
 pub struct Lum {
@@ -458,6 +496,7 @@ pub(crate) mod macos {
         fn CGImageGetHeight(image: *const c_void) -> usize;
         fn CGImageRelease(image: *const c_void);
         fn CGColorSpaceCreateDeviceGray() -> *const c_void;
+        fn CGColorSpaceCreateDeviceRGB() -> *const c_void;
         fn CGColorSpaceRelease(space: *const c_void);
         fn CGBitmapContextCreate(
             data: *mut c_void,
@@ -470,6 +509,7 @@ pub(crate) mod macos {
         ) -> *const c_void;
         fn CGContextDrawImage(ctx: *const c_void, rect: CGRectC, image: *const c_void);
         fn CGContextRelease(ctx: *const c_void);
+        fn CGPreflightScreenCaptureAccess() -> bool;
     }
 
     const BELOW_WINDOW: u32 = 1 << 2;
@@ -480,6 +520,49 @@ pub(crate) mod macos {
     /// 화면 녹화 권한이 없으면 바탕화면만 보이거나 None. 어느 thread 에서나.
     pub unsafe fn lum(rect: Rect, below: Option<u32>) -> Option<super::Lum> {
         use base64::{engine::general_purpose, Engine as _};
+        let (h, data) = gray(rect, below, super::LUM_W)?;
+        Some(super::Lum { w: super::LUM_W, h, data: general_purpose::STANDARD.encode(&data) })
+    }
+
+    /// 창 `below` 아래 그 영역을 BACKDROP_COLS×BACKDROP_ROWS 칸으로 나눈 칸별 평균 색(R·G·B 바이트, 첫 칸이 왼쪽 위). 사진 배경용.
+    /// 읽는 API 는 brightness_below 와 같다(CGWindowListCreateImage · 공개 API · 이 창 아래만). 화면 그림은 작은 판(8배 칸)에 줄여 그린 뒤
+    /// 평균만 내고 바로 지운다 — 어디에도 안 남기고 안 보낸다. 권한은 부르는 쪽이 `may_record` 로 먼저 본다. 어느 thread 에서나.
+    pub unsafe fn colors_below(rect: Rect, below: u32) -> Option<Vec<u8>> {
+        let bounds = CGRectC { x: rect.x, y: rect.y, w: rect.w, h: rect.h };
+        let image = CGWindowListCreateImage(bounds, BELOW_WINDOW, below, NOMINAL_RESOLUTION);
+        if image.is_null() {
+            return None;
+        }
+        let (w, h) = (super::BACKDROP_COLS * super::CELL_SUB, super::BACKDROP_ROWS * super::CELL_SUB);
+        let mut data = vec![0u8; w * h * 4];
+        let space = CGColorSpaceCreateDeviceRGB();
+        // 8비트 RGB + 건너뛰는 알파(kCGImageAlphaNoneSkipLast). 첫 줄이 맨 위
+        let ctx = CGBitmapContextCreate(data.as_mut_ptr().cast(), w, h, 8, w * 4, space, 5);
+        if !ctx.is_null() {
+            CGContextDrawImage(ctx, CGRectC { x: 0.0, y: 0.0, w: w as f64, h: h as f64 }, image);
+            CGContextRelease(ctx);
+        }
+        CGColorSpaceRelease(space);
+        CGImageRelease(image);
+        let out = (!ctx.is_null()).then(|| super::cell_means(&data, w, h, super::BACKDROP_COLS, super::BACKDROP_ROWS));
+        data.fill(0); // 원본은 여기서 버린다
+        out.filter(|v| !v.is_empty())
+    }
+
+    /// 창 `below` 아래 그 영역의 평균 밝기 0~1. 화면 그림은 여기서 버린다(숫자 하나만 나간다).
+    /// 권한은 부르는 쪽이 `may_record` 로 먼저 본다 — 없는데 찍으면 macOS 가 권한을 묻는다. 어느 thread 에서나.
+    pub unsafe fn brightness_below(rect: Rect, below: u32) -> Option<f64> {
+        let (_, data) = gray(rect, Some(below), 16)?;
+        Some(data.iter().map(|&b| f64::from(b)).sum::<f64>() / (255.0 * data.len() as f64))
+    }
+
+    /// 화면 녹화 권한이 있나. 묻지 않는다(CGRequestScreenCaptureAccess 는 안 쓴다).
+    pub unsafe fn may_record() -> bool {
+        CGPreflightScreenCaptureAccess()
+    }
+
+    /// 그 영역을 `w` 칸 너비 흑백으로 줄인 것(높이, 칸마다 0~255).
+    unsafe fn gray(rect: Rect, below: Option<u32>, w: usize) -> Option<(usize, Vec<u8>)> {
         let bounds = CGRectC { x: rect.x, y: rect.y, w: rect.w, h: rect.h };
         let (option, window) = match below {
             Some(n) => (BELOW_WINDOW, n),
@@ -490,7 +573,6 @@ pub(crate) mod macos {
             return None;
         }
         let (iw, ih) = (CGImageGetWidth(image), CGImageGetHeight(image));
-        let w = super::LUM_W;
         let h = ((w as f64) * ih as f64 / iw.max(1) as f64).round().max(1.0) as usize;
         let mut data = vec![0u8; w * h];
         let gray = CGColorSpaceCreateDeviceGray();
@@ -502,7 +584,7 @@ pub(crate) mod macos {
         }
         CGColorSpaceRelease(gray);
         CGImageRelease(image);
-        (!ctx.is_null()).then(|| super::Lum { w, h, data: general_purpose::STANDARD.encode(&data) })
+        (!ctx.is_null()).then_some((h, data))
     }
 
     /// 커서 자리, 전체 화면 기준(주 모니터 왼쪽 위가 0,0). main thread 전용.
@@ -730,6 +812,51 @@ pub(crate) mod macos {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 칸마다 서로 다른 단색인 w×h RGBA(칸 (cx, cy) 의 색 = [10·cx, 20·cy, 100 + cx + cy])
+    fn cells_image(w: usize, h: usize, cols: usize, rows: usize) -> Vec<u8> {
+        let mut px = vec![0u8; w * h * 4];
+        for y in 0..h {
+            for x in 0..w {
+                let (cx, cy) = (x * cols / w, y * rows / h);
+                let i = (y * w + x) * 4;
+                px[i..i + 4].copy_from_slice(&[(10 * cx) as u8, (20 * cy) as u8, (100 + cx + cy) as u8, 255]);
+            }
+        }
+        px
+    }
+
+    #[test]
+    fn cell_means_average_each_cell_and_keep_the_top_left_first() {
+        // 8×5 칸을 64×40 으로(칸마다 8×8 픽셀): 칸 평균이 그 칸 색이고, 순서는 왼쪽 위부터 오른쪽으로, 위에서 아래로
+        let px = cells_image(64, 40, BACKDROP_COLS, BACKDROP_ROWS);
+        let out = cell_means(&px, 64, 40, BACKDROP_COLS, BACKDROP_ROWS);
+        assert_eq!(out.len(), BACKDROP_COLS * BACKDROP_ROWS * 3);
+        assert_eq!(&out[0..3], &[0, 0, 100]);
+        assert_eq!(&out[3..6], &[10, 0, 101], "둘째 칸 = 오른쪽 옆");
+        let last = (BACKDROP_COLS * BACKDROP_ROWS - 1) * 3;
+        assert_eq!(&out[last..last + 3], &[70, 80, 111], "마지막 칸 = 오른쪽 아래");
+        // 한 칸 안에서 반반 섞이면 평균(검정 반·흰색 반 = 회색)
+        let mut mix = vec![0u8; 8 * 4];
+        for (i, px) in mix.chunks_mut(4).enumerate() {
+            let v = if i % 2 == 0 { 0 } else { 255 };
+            px.copy_from_slice(&[v, v, v, 255]);
+        }
+        assert_eq!(cell_means(&mix, 8, 1, 1, 1), vec![128, 128, 128]);
+    }
+
+    #[test]
+    fn cell_means_never_read_past_the_image_or_make_a_finer_grid_than_asked() {
+        let px = cells_image(64, 40, 8, 5);
+        assert!(cell_means(&px, 64, 40, 0, 5).is_empty(), "칸 수 0");
+        assert!(cell_means(&px, 4, 40, 8, 5).is_empty(), "칸보다 좁은 그림");
+        assert!(cell_means(&px[..100], 64, 40, 8, 5).is_empty(), "모자란 바이트");
+        // 칸에 안 떨어지는 크기(10×7 을 8×5 로)도 칸마다 하나씩 내고 넘치지 않는다
+        let odd = cells_image(10, 7, 8, 5);
+        assert_eq!(cell_means(&odd, 10, 7, 8, 5).len(), 8 * 5 * 3);
+        // 격자는 늘 8×5 이하(글자·형체가 읽히는 크기가 아니다)
+        assert!(BACKDROP_COLS <= 8 && BACKDROP_ROWS <= 5);
+    }
 
     #[test]
     fn overlay_labels_map_back_to_screens() {

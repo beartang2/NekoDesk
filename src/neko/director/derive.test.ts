@@ -2,7 +2,7 @@
 // 도구 표가 tool-registry(→ settingsStore 가 localStorage 를 읽는다)를 불러온다
 
 import { describe, expect, it } from "vitest";
-import { DEEP_SLEEP_MS, deriveNeko, FED_MS, PLAY_MS, SLEEPY_MS, THINK_DELAY_MS, THINK_GRACE_MS, WRITE_FINISH_MS } from "./derive";
+import { BREAK_INVITE_MS, BREAK_STRETCH_MS, DEEP_SLEEP_MS, deriveNeko, FED_MS, PLAY_MS, SLEEPY_MS, THINK_DELAY_MS, THINK_GRACE_MS, WRITE_FINISH_MS } from "./derive";
 import type { NekoActivity } from "../engine/neko-engine";
 import { IDLE_SESSION, reduceSession } from "./session";
 import type { DirectorInput, NekoSessionState, NekoSignal } from "./types";
@@ -202,5 +202,30 @@ describe("네코가 직접 고른 활동(neko.act, 0.1.32)", () => {
     expect(layer(input({ chosen }), 61_000)).toBe("base");
     // 혼자 놀기·심심함보다 먼저
     expect(layer(input({ chosen, box: { since: 0, kind: "yarn" }, needs: { hunger: 100, play: 5 } }), 2000)).toBe("chosen");
+  });
+});
+
+describe("뽀모도로(사용자 2026-12-17)", () => {
+  const focus = (n = 0) => ({ phase: "focus" as const, since: 1000, n });
+  it("집중 중엔 곁에서 읽거나 타이핑(집중마다 번갈아) — 졸지도, 배고파 하지도, 혼자 놀지도 않는다", () => {
+    const busy = { needs: { hunger: 5, play: 0 }, box: { since: 0 }, sulk: { since: 0, where: "sulk" as const }, outside: { at: -Infinity, activity: "window" as const, music: false } };
+    expect(deriveNeko(input({ ...busy, pomodoro: focus(0) }), DEEP_SLEEP_MS * 2).plan).toMatchObject({ layer: "focus", activity: "reading", pose: "sit", wander: false });
+    expect(deriveNeko(input({ ...busy, pomodoro: focus(1) }), 2000).plan).toMatchObject({ layer: "focus", activity: "typing" });
+  });
+
+  it("집중 중에도 말 걸기(답)·놀아주기·네코가 고른 활동은 평소처럼", () => {
+    const s = sess([0, { type: "run_start" }], [10, { type: "answering" }]);
+    expect(layer(input({ session: s, pomodoro: focus() }))).toBe("answer");
+    expect(layer(input({ playCue: { at: 900, kind: "yarn" }, pomodoro: focus() }))).toBe("play");
+    expect(layer(input({ chosen: { kind: "draw", since: 900, until: 5000 }, pomodoro: focus() }))).toBe("chosen");
+    expect(layer(input({ game: { emotion: "happy", until: 7000 }, pomodoro: focus() }))).toBe("focus");
+  });
+
+  it("쉬는 시간: 기지개 → 올려다보며 놀자고(물음표 꼬리) → 평소대로", () => {
+    const i = input({ pomodoro: { phase: "break", since: 1000, n: 1 }, lastActiveAt: 1000 });
+    expect(deriveNeko(i, 1000).plan).toMatchObject({ layer: "break", activity: "stretch", oneShot: true });
+    expect(deriveNeko(i, 1000).recheckAt).toBe(1000 + BREAK_STRETCH_MS);
+    expect(deriveNeko(i, 1000 + BREAK_STRETCH_MS).plan).toMatchObject({ layer: "break", activity: "gaze", tailHold: "question" });
+    expect(deriveNeko(i, 1000 + BREAK_STRETCH_MS + BREAK_INVITE_MS).plan.layer).toBe("base");
   });
 });

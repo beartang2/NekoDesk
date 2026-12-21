@@ -1,4 +1,5 @@
 import { MIX, type NekoFills } from "../engine/activity-mix";
+import { WEATHER_PLAYS, weatherFits, type NekoWeather } from "../engine/weather-play";
 import type { NekoActivity } from "../engine/neko-engine";
 
 /**
@@ -105,6 +106,8 @@ export interface SoloWhere {
   confidence?: number;
   /** 요즘 고른 셈(habitStep, 오래된 건 옅어진다) */
   done?: Record<string, number>;
+  /** 지금 날씨(neko/weatherNow nekoWeather). 날씨 놀이는 그 날씨일 때만(engine/weather-play.js), 모르면(null·없음) 날씨 놀이는 없다 */
+  weather?: NekoWeather | null;
 }
 /** 자유 가구 쓰임새 놀이 → 있어야 하는 쓰임새 */
 const NEEDS_USE: Partial<Record<string, string>> = { fperch: "perch", fhide: "inside", fscratch: "scratch", fbat: "bat" };
@@ -112,10 +115,12 @@ const NEEDS_USE: Partial<Record<string, string>> = { fperch: "perch", fhide: "in
 const NEEDS_FURNITURE: Partial<Record<string, string>> = { lamp: "lamp", cattower: "cattower", wheel: "wheel", sofa: "sofa", box: "box", table: "table" };
 /**
  * 이 자리에서 그 혼자 놀기를 못 하는 까닭(되면 null). 감독의 후보 고르기(soloOdds)와 네코가 직접 고르는 도구(neko/nekoAct)가 같이 쓴다:
- * 가구 놀이는 그 가구가, 자유 가구 쓰임새 놀이는 그 쓰임새가, 선물 놀이는 놓인 선물이, 창 탐험은 갈 창이 있을 때만. 조명은 lampWant 일 때만
+ * 가구 놀이는 그 가구가, 자유 가구 쓰임새 놀이는 그 쓰임새가, 선물 놀이는 놓인 선물이, 창 탐험은 갈 창이 있을 때만. 조명은 lampWant 일 때만. 날씨 놀이는 그 날씨일 때만
  */
-export function soloBlock(k: string, o: Pick<SoloWhere, "hasGifts" | "towerOk" | "furniture" | "lampWant" | "furnitureUses">): string | null {
+export function soloBlock(k: string, o: Pick<SoloWhere, "hasGifts" | "towerOk" | "furniture" | "lampWant" | "furnitureUses" | "weather">): string | null {
   const f = NEEDS_FURNITURE[k], u = NEEDS_USE[k];
+  if (o.weather?.standing?.includes(k)) return "이미 만들어 둔 게 있어";
+  if (k in WEATHER_PLAYS && !weatherFits(k, o.weather)) return o.weather ? "지금 날씨엔 못 해" : "날씨를 몰라";
   if (u) return o.furnitureUses?.includes(u) ? null : "그 쓰임새를 내주는 가구가 이 자리에 없어";
   if (f && !o.furniture?.includes(f)) return "그 가구가 이 자리에 없어";
   if (k === "lamp" && !o.lampWant) return "조명을 켜고 끌 까닭이 없어";

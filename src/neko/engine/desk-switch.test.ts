@@ -170,6 +170,7 @@ test("앉아 있었으면 찾아와 멈춘 뒤 다시 앉는다", () => {
 });
 
 test("안 보이는 동안(그리기가 멈춤) advance 로 시간이 흐른다 — 그리는 중이면 아무것도 안 한다", () => {
+  vi.spyOn(Date, "now").mockImplementation(() => now); // 마당은 벽시계로 지난 만큼 흐른다(yard-roam.test)
   const n = yard(500);
   n.setOwner(false);
   let seek = false;

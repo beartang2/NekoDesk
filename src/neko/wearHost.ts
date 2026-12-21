@@ -1,6 +1,7 @@
 import type { NekoController } from "./engine/neko-engine";
 import { useNekoGifts, type NekoGift } from "./gifts";
 import { wornBySlot } from "./wear";
+import { onSeason, xmasWear } from "./xmasDay";
 import { GARMENT_SLOTS, WEAR_SLOTS, type Wear } from "./wearSlots";
 
 /**
@@ -26,7 +27,7 @@ export function wearOf(gifts: NekoGift[]): Wear {
 /** 엔진을 만든 뒤 한 번(nekoHost) */
 export function startWearHost(ctrl: NekoController) {
   let last = "";
-  const now = () => wearOf(useNekoGifts.getState().gifts);
+  const now = () => xmasWear(wearOf(useNekoGifts.getState().gifts)); // 크리스마스 기간엔 머리에 산타 모자
   const send = (force = false) => {
     const w = now(), key = JSON.stringify(w);
     if (!force && key === last) return;
@@ -34,6 +35,7 @@ export function startWearHost(ctrl: NekoController) {
     (ctrl as WearCtrl).setWear?.(w);
   };
   useNekoGifts.subscribe((s, p) => { if (s.gifts !== p.gifts) send(); });
+  onSeason(() => send());
   // 다른 창·다른 기기가 바꾸면 선물 스토어가 다시 읽는다(sync-changed) — 그때도 위 구독이 보낸다
   void useNekoGifts.getState().load().then(() => send(true)).catch(() => {});
 }

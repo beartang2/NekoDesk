@@ -58,11 +58,12 @@ pub fn neko_wall_lift(app: tauri::AppHandle, window: tauri::Window, on: bool) ->
     crate::neko_screen::wall_lift(&app, window.label(), on)
 }
 
-/// 화면 창: 고양이 자리(창 좌표, 크게 움직였을 때만)와 올라탄 창 번호(캣타워 — 그 창만 30Hz 로 따라 읽는다).
+/// 화면 창: 고양이 자리(창 좌표, 크게 움직였을 때만)와 올라탄 창 번호(캣타워 — 그 창만 30Hz 로 따라 읽는다). why: 엔진이 떨어뜨려
+/// 창에서 내려왔으면 그 까닭(로그에만).
 #[cfg(target_os = "macos")]
 #[tauri::command]
-pub fn neko_screen_cat(at: Option<[f64; 2]>, perch: Option<u32>) -> Result<(), AppError> {
-    crate::neko_screen::set_cat(at, perch)
+pub fn neko_screen_cat(at: Option<[f64; 2]>, perch: Option<u32>, why: Option<String>) -> Result<(), AppError> {
+    crate::neko_screen::set_cat(at, perch, why.as_deref())
 }
 
 /// 개발 빌드 '개발자' 칸: 캣타워 표시 켜기·끄기(배포 빌드에선 늘 꺼짐).
@@ -107,11 +108,12 @@ pub fn neko_screen_layout() -> Option<crate::neko_screen::Layout> {
     crate::neko_screen::layout()
 }
 
-/// 화면 창: 고양이가 그쪽 끝을 넘어갔다 — 커서가 있는 모니터로 창을 옮긴다. 안 옮겼으면 false.
+/// 화면 창: 고양이가 그쪽 끝을 넘어갔다 — 커서가 있는 모니터로 창을 옮긴다. fly 면(날아 잡혔던 모니터로 돌아가는 중) 커서와 상관없이
+/// 그쪽에 맞닿은 모니터로. 안 옮겼으면 false.
 #[cfg(target_os = "macos")]
 #[tauri::command(async)]
-pub fn neko_screen_cross(app: tauri::AppHandle, side: crate::neko_screen::Side) -> Result<bool, AppError> {
-    crate::neko_screen::cross(&app, side)
+pub fn neko_screen_cross(app: tauri::AppHandle, side: crate::neko_screen::Side, fly: Option<bool>) -> Result<bool, AppError> {
+    crate::neko_screen::cross(&app, side, fly.unwrap_or(false))
 }
 
 /// 화면 창: 고양이가 주인이 다른 데스크탑으로 간 걸 알아채 찾으러 간다 — 고양이 창을 지금 데스크탑으로(숨긴 채). 반환: "moved"·"here"(그새 돌아옴)·"away"(못 옮김).
@@ -119,6 +121,20 @@ pub fn neko_screen_cross(app: tauri::AppHandle, side: crate::neko_screen::Side) 
 #[tauri::command(async)]
 pub fn neko_screen_follow(app: tauri::AppHandle) -> Result<&'static str, AppError> {
     crate::neko_screen::follow_owner(&app)
+}
+
+/// 마당 창: 네코 둘레(창 좌표 x·y·w·h) 뒤 화면의 평균 밝기 0~1. 못 읽으면(권한 없음·안 보임) null. 그림은 나가지 않는다.
+#[cfg(target_os = "macos")]
+#[tauri::command(async)]
+pub fn neko_screen_backdrop(app: tauri::AppHandle, at: [f64; 4]) -> Option<f64> {
+    crate::neko_screen::backdrop(&app, at)
+}
+
+/// 마당 창: 사진을 찍는 순간 한 번 — 네코 둘레(창 좌표 x·y·w·h) 뒤 화면을 8×5 칸 평균 색으로(사진 배경). 못 읽으면(권한 없음·안 보임) null — 그림은 나가지 않는다.
+#[cfg(target_os = "macos")]
+#[tauri::command(async)]
+pub fn neko_screen_backdrop_colors(app: tauri::AppHandle, at: [f64; 4]) -> Option<crate::neko_screen::BackdropColors> {
+    crate::neko_screen::backdrop_colors(&app, at)
 }
 
 /// 마당 창(고양이 창·선물 창): 첫 화면을 그렸다, 또는 옮긴 모니터에서 다시 그렸다 — 숨겼던(투명도 0) 창을 보인다.

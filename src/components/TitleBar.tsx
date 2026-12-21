@@ -50,6 +50,8 @@ export function useTheme() {
 
   useEffect(() => {
     if (IS_PHONE) return;
+    // 다음 부팅에 창을 보이기 전 바탕·틀을 이 설정으로 칠하도록 적어 둔다(Rust window_theme) — 지금 창 바탕도 같이 맞춘다
+    if (getCurrentWindow().label === "main") void invoke("save_window_theme", { pref }).catch(() => {});
     const w = getCurrentWindow();
     w.setTheme(windowTheme(pref))
       .then(() => (pref === "system" ? w.theme() : null))

@@ -47,6 +47,12 @@ export const MIX = {
     notWith: ["base:lie"],            // 누워 깊이 잘 때는 벗는다
     ...solo(fill(8, 5)),
   },
+  // 마법 놀이: 고깔모자(머리 자리)·별 지팡이. 숨은 게이지를 안 바꾼다 — 고르는 무게가 없다(사용자 결정 2026-12-15: 네코가 자유롭게)
+  magic: act("body paws head tail", "sit", "head", solo(fill())),
+  // 로봇청소기 타기: 청소기에 앉아(오래 타면 식빵) 실려 다닌다. 마법 놀이처럼 채움이 0 — 고르는 무게가 없다(사용자 결정 2026-12-15: 네코가 정한다)
+  vacuum: act("body move paws head tail", "sit", "floor", solo(fill())),
+  // 비눗방울: 막대를 입 앞에 들고 불고, 떠다니는 방울을 앞발로 톡. 마법 놀이처럼 채움이 0 — 고르는 무게가 없다(사용자 결정 2026-12-15)
+  bubbles: act("body paws head mouth tail", "sit", "air", solo(fill())),
   butterfly: act("body move paws head tail", "move", "air", solo(fill(-25, 10))),
   snack: act("body head mouth", "stand", "floor", { ...solo(fill(5, 0, -10)), ...maxMs(9500) }),
   stretch: act("body paws head tail", "stand", "", { ...solo(fill(10)), ...maxMs(3500) }),
@@ -74,6 +80,14 @@ export const MIX = {
   fscratch: act("body move paws head tail", "move", "", solo(fill(-10, 0, 5))),
   fbat: act("body move paws head tail", "move", "", solo(fill(-10, 10))),
   window: act("body head tail", "sit", "wall", solo(fill(3, 25))),
+  // 날씨 놀이(사용자 결정 2026-12-15): 그 날씨일 때만 혼자 놀기 후보(weather-play.js — 조건이지 무게가 아니다). 채움이 0 — 고르는 무게가 없다.
+  // 방·거실의 빗방울·눈송이는 창 아래로 걸어가고, 눈사람·낙엽·물웅덩이는 바닥에서 한다(창 위에선 내려와서)
+  snowcatch: act("body move paws head tail", "move", "air", solo(fill())),
+  snowman: act("body move paws head tail", "move", "floor", { ...solo(fill()), ...maxMs(60000) }), // 두세 단 쌓고 바라보다 스스로 끝(한 번짜리)
+  raindrop: act("body move paws head tail", "move", "floor", solo(fill())),
+  leafbrella: act("body paws head tail", "sit", "air", solo(fill())), // 잎은 머리 위 높이 — 헤드폰(머리 자리)과 같이 쓸 수 있다
+  leafchase: act("body move paws head tail", "move", "floor", solo(fill())),
+  thunder: act("body paws head tail", "loaf", "floor", solo(fill())),
   think: act("body paws head tail", "sit", "", { fills: fill(0, 3) }),
   wait: act("body paws head tail", "sit"),
   meal: act("body head mouth", "stand", "floor", { fills: fill(5, 0, -10) }),

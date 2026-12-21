@@ -10,6 +10,8 @@ export const FURNITURE_ART: Record<FurnitureKind, { size: number; by: "h" | "w";
 /** 한 칸 px(u)와 그린 크기(px). slotW 를 주면 폭이 칸의 90% 를 넘지 않게(fit < 1) */
 /** 포인트 색 → 같은 계열의 가구 색(채도 상한 sMax, 밝기 l). 없으면 "" */
 export function accentTone(hex: string | undefined, sMax: number, l: number): string;
+/** 상자 가구의 색: 포인트 색이 있으면 그 계열(#rrggbb), 없으면 골판지 색(팔레트 이름) */
+export function boxTones(accent: string | undefined): { wall: string; back: string; inside: string; side: string; flap: string; shade: string; tape: string };
 /** 캣휠 바퀴 원(px): 바닥에서 가운데까지 dy(위가 음수)·테 바깥 반지름 r */
 /** 상자 입구(px, 가운데·바닥 기준): 앞벽 끝 x0·x1, 테두리 높이 rim(위가 음수) — 안에 든 고양이를 테두리 아래에선 이 폭으로 자른다 */
 export function boxOpening(S: number, slotW?: number): { x0: number; x1: number; rim: number };

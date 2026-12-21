@@ -6,13 +6,17 @@
 import type { GiftShape } from "./gift-shape";
 import type { WearSlot } from "./wear-frame";
 import type { WearCut } from "./wear-cut";
+import type { NekoWeather, SnowProps } from "./weather-play";
+import type { SnapBackdrop } from "./backdrop-grid";
+export type { NekoWeather } from "./weather-play";
 
 /** 입에 무는 물건(docs/neko-gifts.md §6). 이미지는 호스트가 다 불러온 것을 넘긴다 */
 /** 물건의 실제 크기(그리는 크기 배율). 없으면 medium */
 export type NekoGiftSize = "small" | "medium" | "large";
 
 export type NekoCarryItem =
-  | { id: string; kind: "shape"; shape: unknown; size?: NekoGiftSize }
+  /** float: 물지 않고 별 지팡이로 띄워 데려간다(마법) */
+  | { id: string; kind: "shape"; shape: unknown; size?: NekoGiftSize; float?: boolean }
   | { id: string; kind: "image"; image: ImageBitmap | HTMLImageElement };
 /** 엔진이 들고 있는 꼴(모양은 검사를 거친 것) */
 export type NekoCarried =
@@ -30,7 +34,7 @@ export type NekoDecorSpot = { surface: "floor"; u: number; rot?: number } | { su
 
 export type NekoCoat = "black" | "cheese" | "gray" | "cream" | "white" | "custom";
 export type NekoPattern = "white" | "calico" | "tabby" | "point";
-export type NekoEye = "yellow" | "white" | "green" | "blue";
+export type NekoEye = "yellow" | "white" | "green" | "blue" | "custom";
 export type NekoFur = "short" | "medium" | "long";
 export type NekoEar = "pointy" | "round" | "fold";
 export type NekoTail = "long" | "fluffy" | "bob";
@@ -43,10 +47,16 @@ export interface NekoAppearance {
   coat: NekoCoat;
   /** coat 가 "custom" 일 때 쓰는 털 색(#rrggbb) */
   color: string;
+  /** 삼색의 다른 한 색: "auto"(없음과 같다 — 털 색마다 정한 짝) · 기본 털 · "custom"(altColor) */
+  alt?: "auto" | NekoCoat;
+  /** alt 가 "custom" 일 때 쓰는 색(#rrggbb) */
+  altColor?: string;
   patterns: NekoPattern[];
   /** 무늬 씨앗(같은 씨앗이면 같은 무늬) */
   seed: number;
   eye: NekoEye;
+  /** eye 가 "custom" 일 때 쓰는 눈(홍채) 색(#rrggbb) */
+  eyeColor?: string;
   fur: NekoFur;
   ear: NekoEar;
   tail: NekoTail;
@@ -80,6 +90,12 @@ export type NekoActivity =
   // 사용자와 놀기: 던진 장난감 쫓기·낚싯대(감독 놀아주기, 엔진 play 사건)
   | "chase"
   | "wand"
+  // 비눗방울: 막대 고리에 후 불고, 떠다니는 방울을 앞발로 톡(사용자도 눌러 터트린다)
+  | "bubbles"
+  // 마법 놀이: 고깔모자를 쓰고 별 지팡이를 휘두른다(소품은 쓰는 동안만)
+  | "magic"
+  // 로봇청소기 타기: 청소기를 불러 올라타 한참 실려 다닌다
+  | "vacuum"
   | "lamp"
   | "cattower"
   | "wheel"
@@ -92,7 +108,9 @@ export type NekoActivity =
   // 쳐다보기: 애정이 낮을 때(docs/neko-activity-mix.md §2.3)
   | "gaze"
   // 삐짐: 구석으로 가서 벽 보고 엎드리기(감독, docs/neko-activity-mix.md §2.9)
-  | "sulk";
+  | "sulk"
+  // 날씨 놀이(weather-play.js — 그 날씨일 때만): 눈송이 잡기·눈사람·빗방울 톡톡·나뭇잎 우산·낙엽 쫓기·천둥에 숨기
+  | "snowcatch" | "snowman" | "raindrop" | "leafbrella" | "leafchase" | "thunder";
 
 /** 선물 노는 방식. 없으면 엔진이 모양으로 짐작한다 */
 export type NekoGiftPlay = "roll" | "bat" | "sniff" | "sit_on" | "carry"
@@ -143,17 +161,29 @@ export interface NekoEvents {
   decorMove: { id: string } & NekoDecorSpot;
   /** 놓아 둔 물건을 우클릭하거나 터치로 꾹 누름: (x, y) = 그 물건 오른쪽 위(무대 px). 호스트가 거기에 '정리' 버튼을 띄운다 */
   decorMenu: { id: string; x: number; y: number };
+  /** 선물함에 없는 물건(크리스마스 트리·상자, id "xmas:…")을 눌렀다 — 옮기지 않고 눌러 보기만 한다 */
+  decorTap: { id: string };
   /**
    * 화면 모드(world)만: 엔진이 지금 그리는 선물 id 전부(입에 묾·뒤에 숨기·굴림·옮김·흔들림·끌기). 바뀔 때만, 처음엔 없음.
    * 나머지는 선물 창이 그린다 — 선물 창은 이 id 를 빼고 그린다. 빠진 id 는 엔진이 0.3초 더 그려 바꿔 그리는 틈을 메운다
    */
   decorHeld: string[];
+  /** 화면 모드(world)만: 눈사람을 다 쌓았다(u = 모니터 폭에서의 자리, levels = 단). 메인 창이 남겨 선물 창이 그린다 */
+  snowman: { u: number; levels: number; rot: number[]; accent: string; props?: SnowProps };
   /** 가구(docs/neko-furniture.md): 엔진이 지금 그리는(움직이는) 가구 id — 정지 그림 층은 빼고 그린다. 바뀔 때만 */
   furnitureHeld: string[];
   /** 가구를 꾹 누름·우클릭: (x, y) = 그 가구 오른쪽 위(무대 px). 호스트가 '치우기' 버튼을 띄운다 */
   furnitureMenu: { id: string; x: number; y: number };
   /** 꿈 말풍선이 떴다(true)·접혔다(false) */
   dream: boolean;
+  /** 날기 시작(비행 하나에 한 번): 탈것(fly-rig RIDES 키)과 상황 — down 높은 데서 내려옴 · up 못 닿는 창에 오름 · back 던져져 돌아옴 */
+  fly: { ride: string; why: "down" | "up" | "back" };
+  /** 개발자 칸 날기 버튼(devFly)의 답 — 날았으면 block null, 못 했으면 까닭(마당은 다른 창이라 반환값 대신 이 알림) */
+  devFlyResult: { ride: string; why: "down" | "up" | "back"; block: string | null };
+  /** 도트 렌더가 켜진 동안 120프레임마다: 프레임당 평균 ms — draw 엔진 그리기, pass 도트로 바꾸기(읽기·처리·쓰기), w·h 도트 버퍼 크기 */
+  pixelCost: { draw: number; pass: number; w: number; h: number; /** 엔진 밖 층(벽·창문·가구…)이 프레임당 쓴 평균 ms */ layers: number };
+  /** snap(tag) 이 찍은 사진: 엔진 그림(네코·소품)에서 고양이 둘레만 자른 작은 PNG(data URL). 사진첩 후보(neko/nekoPhotos) */
+  moment: { tag: string; png: string };
   /** iOS 가 화면 그림(GPU)을 버린 것을 알아채 고양이를 다시 그렸다. 호스트는 다른 층도 다시 그리게 한다(흰 화면이 남지 않게) */
   repaint: void;
   /** 네코가 조명을 톡: 켜짐이 바뀌었다(호스트가 이 기기에 기억해 setFurniture 의 on 으로 돌려준다) */
@@ -187,6 +217,10 @@ export interface NekoOptions {
   still?: boolean;
   /** 기본 true. false 면 수염을 안 그린다(실루엣을 뜰 때 — NekoPortrait nekoShape) */
   whiskers?: boolean;
+  /** 기본 true. false 면 날지 않는다(폰 — 높은 데서 놓아도·세게 던져도 탈것 없이 날기 전 그대로) */
+  fly?: boolean;
+  /** 폰: 날씨 놀이 입자(눈송이·빗방울·낙엽)를 줄인다 */
+  lite?: boolean;
   appearance?: Partial<NekoAppearance>;
   /** 눈꺼풀 선을 완만하게 그린다(픽셀 모드가 그릴 때와 같게). 그림을 밖에서 도트로 줄일 때 쓴다 */
   flatLids?: boolean;
@@ -228,10 +262,20 @@ export interface NekoController {
   setWander(on: boolean): void;
   setRig(on: boolean): void;
 
-  setTheme(t: { dark: boolean }): void;
+  /** accent: 앱 포인트 색(#rrggbb) — 탈것(날개·제트팩·낙하산)이 따른다 */
+  setTheme(t: { dark: boolean; accent?: string }): void;
+  /** 아우라 세기(0..1, 방·거실·폰 — 벽과의 대비로 잰다): 고양이 둘레 아주 옅은 포인트 색 빛. 마당은 늘 아주 옅게라 무시한다 */
+  setAura(k: number): void;
+  /**
+   * 네코 뒤 바탕 밝기 0~1(capture.rs 의 화면 흑백 잣대 — sRGB 로 눌린 회색). null = 모름(앱 테마). 소품 포인트 색은 고른 색이 그 바탕과
+   * 안 갈릴 때만 살짝 옮기고, 아우라는 바탕의 반대 톤. 0.4초에 걸쳐 물든다. 마당 대리(remoteNeko)는 안 넘긴다 — 화면 창이 직접 읽는다
+   */
+  setBackdrop(brightness: number | null): void;
   /** 0 이면 제한 없음 */
   /** 프레임 상한(0 이면 화면 주사율). 졸 때 15·잡힐 때 60 은 엔진이 알아서 바꾼다 — 호스트는 사용자 설정값만 넘긴다 */
   setMaxFps(fps: number): void;
+  /** 도트 렌더(개발자 스위치, 맥만) 켜기/끄기: 엔진이 그린 래스터를 화면에 내기 직전에만 도트 아트로 바꾼다(한 칸 3 CSS px, 윤곽선은 늘 — 설정은 이것 하나). 꺼진 동안 추가 버퍼·프레임당 일 0 */
+  setPixel(on: boolean): void;
   resize(): void;
   /** 그림을 잃었을 수 있다(iOS 메모리 경고): 다시 그리고 repaint 를 알린다 */
   repaint(): void;
@@ -270,11 +314,14 @@ export interface NekoController {
   setOwner(here: boolean): void;
   /** 주인이 불렀다(빠른 질문): 한가하면 기다리지 않고 알아챈다(자는 중·활동 중·토라짐이면 그대로) */
   call(): void;
-  /** "seek" 뒤 호스트가 창을 지금 데스크탑으로 옮겼다(숨긴 채): 가까운 좌우 끝 밖에서 지금 자리 근처까지 종종걸음으로 들어온다 */
-  arrive(): void;
+  /** "seek" 뒤 호스트가 창을 지금 데스크탑으로 옮겼다(숨긴 채): from 끝(주인이 간 쪽의 반대 — 모르면 가까운 좌우 끝) 밖에서 지금 자리 근처까지 종종걸음으로 들어온다 */
+  arrive(from?: "left" | "right"): void;
   /** "seek" 뒤 창을 못 옮겼다: 두리번을 접고 한가해지면 다시 알아챈다 */
   seekFailed(): void;
-  /** 그리지 않고 시간만 흘린다(최대 0.5초). 창이 안 보여 그리기가 멈춘 동안(다른 데스크탑) 호스트가 타이머로 부른다. 그리는 중이면 아무것도 안 한다 */
+  /**
+   * 그리지 않고 시간만 흘린다. 창이 안 보여 그리기가 멈춘 동안 호스트가 타이머로 부른다. 그리는 중이면 아무것도 안 한다.
+   * 마당(world)은 sec 대신 벽시계로 지난 만큼(늦게 불려도 그동안을 한 번에 — 3초 넘는 몫은 하던 놀이를 끝낸 셈으로 넘긴다), 거실은 sec 만큼(최대 0.5초)
+   */
   advance(sec: number): void;
   /** 그릴 자리가 보이나. false 면 그리지 않고 rAF·타이머도 안 건다(시간은 호스트가 advance 로 흘린다). true 로 돌아오면 바로 한 번 그린다 */
   setShown(on: boolean): void;
@@ -282,7 +329,9 @@ export interface NekoController {
    * 사용자가 시킨 대상(neko.act): 다음에 시작하는 선물 놀이(giftplay)는 그 선물 하나와 한 판(play 가 있으면 그 방식 — 크기·기운이
    * 안 맞으면 엔진이 맞는 것으로), fetch 면 물고 가까운 끝으로 나간다(leave → "exit"). 자유 가구 놀이는 fid 그 가구에서. 한 번 쓰면 지운다
    */
-  aim(w: { gift?: string; play?: NekoGiftPlay; fetch?: boolean; fid?: string } | null): void;
+  aim(w: { gift?: string; play?: NekoGiftPlay; fetch?: boolean; fid?: string; magic?: boolean; bring?: boolean | "pocket" } | null): void;
+  /** 마법 소품(고깔모자·별 지팡이)이 나와 있으면 그 상태, 없으면 null. hat = 모자를 그리나(머리 옷을 쓰면 생략) */
+  readonly magic: { hat: boolean; out: boolean; hand: boolean; orbit: boolean } | null;
   /**
    * 산책 중(화면 모드 마당): 고양이를 감추고 그 자리 바닥에 나무 팻말(발자국·화살표)을 꽂는다. 그동안 고양이는 움직이지
    * 않고 hit·hitCarry 는 거짓이라 클릭은 뒤로 지나간다(마당 선물은 그대로). false 면 팻말을 거두고 그 자리에서 다시 보인다
@@ -311,10 +360,30 @@ export interface NekoController {
   }): void;
   /** 올라앉아 있는 윗변 id(없으면 null). 호스트가 바뀔 때 Rust 에 알려 그 창을 따라 읽게 한다 */
   readonly perch: string | null;
+  /** 마지막으로 발판에서 떨어뜨린 까닭과 번호(n 이 바뀌면 새로 떨어졌다). 호스트가 Rust 로그에 남긴다 */
+  readonly dropped: { n: number; why: string };
   /** 지금 창 탐험(tower)을 할 만한가: 화면 모드에서 바로 갈 수 있는 옆면·윗변이 있거나 이미 창 위. 감독이 고르기 전에 본다 */
   readonly towerOk: boolean;
+  /** 날아 잡혔던 모니터로 돌아가며 연 모니터 끝. 그 끝을 넘은 edge 는 커서와 상관없이 그쪽 모니터로 건넌다(호스트) */
+  readonly flyCross: "left" | "right" | null;
   /** 개발 빌드 표시용: 창마다 창 탐험으로 갈 수 있나, 못 가면 까닭(지금 고양이 자리 기준) */
   towerWhy(): { win: number; why: string; ok: boolean }[];
+  /**
+   * 개발자 칸(개발 빌드만): 이 탈것(fly-rig RIDES 키)·이 상황으로 지금 난다. up 은 오를 창 윗변이 있어야(마당). land = 내려앉을 때 쓸 착지
+   * (fly-rig LANDS — 착지를 고를 때 한 번). 못 하면 false
+   */
+  devFly(ride: string, why: "down" | "up" | "back", land?: string | null): boolean;
+  /** 개발자 칸: 지금 이 탈것·이 상황으로 못 나는 까닭(되면 null). 마당 대리는 답하지 않는다(undefined) */
+  devFlyBlock(ride: string, why: "down" | "up" | "back"): string | null;
+  /** 개발자 칸(개발 빌드만): 잡았다 놓기 흉내 — light 가볍게 · high 높이(겁) · often 자주(화). 내려앉으면 머쓱한 그루밍. 잡거나 나는 중이면 false */
+  devDrop(kind: "light" | "high" | "often"): boolean;
+  /**
+   * 사진첩: 지금 그림에서 고양이 둘레를 찍어 "moment" 로 알린다(tag 를 그대로 돌려준다). 산책 중·멈춤이면 false.
+   * backdrop(마당만): 사진 뒤에 깔 화면 색 격자(8×5 이하 칸의 평균 색 — 호스트가 찍는 순간 한 번 읽어 넘긴다). 없거나 못 쓰면 포인트 색을 옅게 깐다
+   */
+  snap(tag: string, backdrop?: SnapBackdrop | null): boolean;
+  /** 마당: 사진 자리(창 좌표 x·y·w·h) — 호스트가 이 뒤 화면 색을 읽을 자리. 못 찍으면(산책·멈춤) null */
+  snapRect(): { x: number; y: number; w: number; h: number } | null;
   /**
    * 타이핑 쉼: 다른 앱에서 타이핑을 잠깐 멈췄을 때. 발은 키 위에 멈추고 글자가 안 늘며 화면을 보고 가끔 천천히 깜빡인다.
    * 타이핑일 때만 듣고(다른 활동은 무시) 활동이 바뀌면 저절로 꺼진다
@@ -364,6 +433,21 @@ export interface NekoController {
    * 창이 있으면 '창밖 구경'은 창 아래로 걸어가 올려다보고, 닫혀 있으면 앞발로 커튼 쪽을 톡톡. 없으면(마당) 고양이 앞에 창을 그린다
    */
   setRoomWindow(place: string | null, open: boolean): void;
+  /** 지금 날씨(날씨 놀이 — weather-play.js). 모르면 null: 날씨 놀이는 안 하고, 하던 것도 날씨가 안 맞으면 접는다 */
+  setWeather(w: NekoWeather | null): void;
+  /** 마당 눈사람이 이 모니터에 서 있다(u = 모니터 폭에서의 자리). 없으면 null. 한가할 때 가끔 눈동자만 그쪽으로 흘끗 본다 */
+  setSnowman(u: number | null): void;
+  /** 방·거실 벽 창이 번쩍였다(천둥 — 천둥에 숨기 중이면 쏙 숨는다) */
+  lightning(): void;
+  /** 음악이 나오는 곳: 이어폰이면 차분히 고개를 까딱이며 듣고, 스피커면 신나서 몸을 흔들며 음표가 퐁퐁(듣는 중이면 1.5초 그대로여야 그 자리에서 바뀐다 — 처음 알린 값은 바로). 기본 이어폰 */
+  setMusicOut(out: "earbuds" | "speaker"): void;
+  /**
+   * 헤드폰을 쓰고 있어야 하나(호스트가 정한다 — 맥: 이어폰이 연결된 동안 노래가 안 나와도, 폰: 다른 앱이 소리를 낼 때만). 처음 알린 값은 이미 낀 채(연출 없이).
+   * 바뀌면 1.5초 그대로여야 움직인다: 쓸 땐 머리 위에서 떨어져 얹히고, 벗을 땐 들썩이다 벗겨져 바닥에 통통 떨어진다. 노래 시작·끝은 건드리지 않는다. 기본 안 씀
+   */
+  setHeadphones(on: boolean): void;
+  /** 헤드폰 상태(검사용): want = 호스트가 바란 것 · on = 머리에 얹혀 있다 · phase = 쓰는 중(don)·벗는 중(doff)·옅어지는 중(fade — 움직임 줄이기) */
+  readonly headphones: { want: boolean; on: boolean; phase: "don" | "doff" | "fade" | null };
   /** 입에 문다. 같은 id 면 바꾼다. 여럿이면 최대 3장이 겹쳐 보인다 */
   carry(items: NekoCarryItem | NekoCarryItem[]): void;
   /** 입에서 뺀다(id 없으면 전부). 뺀 것을 돌려준다 */
@@ -389,6 +473,7 @@ export interface NekoController {
   /** 입은 옷의 본(옷 자리 → 본) */
   readonly wearCuts: Partial<Record<"top" | "bottom", WearCut>>;
   /** 이 점(무대 px)이 놓아 둔 물건 위면 그 id */
+  /** 탄 풍선 위면 "fly:balloon", 타는 비눗방울 위면 "fly:bubble", 비눗방울 위면 "play:bubble"(선물 id 가 아니다 — 누르면 터진다): 마당 창이 그 자리에서도 클릭을 받게 */
   hitDecor(x: number, y: number): string | null;
   readonly carrying: boolean;
   /** 이 점(무대 px, hit 와 같은 좌표)이 문 물건 위면 "bundle" */

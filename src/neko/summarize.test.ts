@@ -12,6 +12,13 @@ describe("summarizeAppearance", () => {
     expect(coatSwatch(a)).toBe("#5b8fd9");
     expect(coatSwatch(DEFAULT_APPEARANCE)).toBe("#ead2ac");
   });
+  it("삼색 추가 색을 골랐으면 무늬 이름에 붙인다(자동이면 그대로)", () => {
+    const cal = { ...DEFAULT_APPEARANCE, patterns: ["calico" as const] };
+    expect(summarizeAppearance(cal)).toBe("크림 · 삼색 · 노란 눈 · 단모 · 보통 체형");
+    expect(summarizeAppearance({ ...cal, alt: "black" })).toBe("크림 · 삼색(까망) · 노란 눈 · 단모 · 보통 체형");
+    expect(summarizeAppearance({ ...cal, alt: "custom", altColor: "#3366cc" })).toContain("삼색(고른 색)");
+    expect(colorsText({ ...cal, alt: "custom", altColor: "#3366cc" })).toContain("다른 얼룩 #3366cc");
+  });
 });
 
 // 엔진이 구운 그림에서 가장 넓은 색과 같은 값(2026-12-04, 크롬에서 구워 세어 봄)

@@ -15,14 +15,21 @@ import { useNekoNeeds } from "./director/needsStore";
 import { createScheduler, realClock, type Scheduler } from "./director/scheduler";
 import { onNekoSignal, useNekoApp, useNekoSessions } from "./director/stores";
 import { shownSession } from "./director/shown";
-import { noteLabel } from "./selfState";
+import { noteFly, noteLabel } from "./selfState";
 import { setActController } from "./nekoAct";
 import type { DirectorInput } from "./director/types";
 import { emotionPlan } from "./emotionMap";
 import { useNekoController } from "./nekoHost";
-import { weatherNowSnapshot } from "./weatherNow";
+import { useAccent } from "./furnitureHost";
+import { coatColors } from "./engine/coat-colors";
+import { auraStrength, wallLuminance } from "./nekoRim";
+import { toGray } from "./engine/tone.js";
+import { useNekoStore } from "./nekoStore";
+import { nekoWeather, weatherNowSnapshot } from "./weatherNow";
 import { walkWish } from "../lib/walk";
 import { skyAt } from "./weatherWindowDraw";
+import { playWeather } from "./snowman";
+import { watchMoments } from "./nekoPhotos";
 
 /**
  * 감독을 앱에 연결한다(설계 docs/neko-p2-director.md). 예전 useNekoBridge 와 App 의 displayEmotion·상자·졸림 타이머를 대신한다.
@@ -76,7 +83,22 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
   const schRef = useRef<Scheduler | null>(null);
   const syncBoxRef = useRef<() => void>(() => {});
 
-  useEffect(() => { ctrl?.setTheme({ dark: isDark }); }, [ctrl, isDark]);
+  // 포인트 색(설정 › 포인트 색상)도: 날개·제트팩·낙하산이 그 색을 따른다(마당 엔진엔 remoteNeko 가 그대로 넘긴다)
+  const accent = useAccent();
+  useEffect(() => { ctrl?.setTheme({ dark: isDark, accent }); }, [ctrl, isDark, accent]);
+  // 아우라: 털이 벽과 비슷해 경계가 묻히는 만큼만 둘레에 아주 옅은 포인트 색 빛(사용자 2026-12-15). 잘 보이는 털이면 0 — filter 를 안 건다(폰 발열).
+  // 테마 class·벽 칠이 바뀐 뒤 재게 한 프레임 미룬다. 마당 엔진은 늘 아주 옅게라 이 값을 무시한다
+  // 바탕 밝기(setBackdrop): 방·거실·폰은 네코 뒤가 벽이다. 마당 대리(remoteNeko)는 안 넘긴다 — 마당은 화면 창이 화면 밝기를 읽는다
+  const appearance = useNekoStore((s) => s.appearance);
+  useEffect(() => {
+    if (!ctrl) return;
+    const id = requestAnimationFrame(() => {
+      const wall = wallLuminance();
+      ctrl.setAura(auraStrength(coatColors(appearance), wall));
+      ctrl.setBackdrop(toGray(wall));
+    });
+    return () => cancelAnimationFrame(id);
+  }, [ctrl, isDark, accent, appearance]);
 
   // 기운(숨은 게이지)도 엔진에: 선물 놀이가 지치면 곁에서 냄새 맡기·기대기로(10 단위로만 다시 넘긴다)
   const energy = useNekoNeeds((s) => Math.round(s.needs.energy / 10) * 10);
@@ -124,7 +146,7 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
       return {
         session: useNekoSessions.getState().get(showing()),
         feeding, fedAt: app.fedAt, playCue: app.playCue, game: app.game,
-        needs: needsRef.current, lastActiveAt, outside: app.outside, box, hidden: app.screenHidden, writing: app.writing > 0, chosen: app.chosen,
+        needs: needsRef.current, lastActiveAt, outside: app.outside, box, hidden: app.screenHidden, writing: app.writing > 0, chosen: app.chosen, pomodoro: app.pomodoro,
         sulk: sulk && { since: sulk.since, where: sulk.where },
       };
     };
@@ -142,7 +164,7 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
       const s = useNekoSessions.getState().get(showing());
       const now = performance.now();
       return (s.phase === "idle" || s.phase === "result") && !app.feeding && !app.game && !app.writing && !(app.chosen && now < app.chosen.until)
-        && !(app.playCue && now < app.playCue.at + 6000);
+        && !(app.playCue && now < app.playCue.at + 6000) && app.pomodoro?.phase !== "focus"; // 뽀모도로 집중 중: 혼자 놀기·산책 없이
     };
     /** 산책을 물어보는 중(그사이 혼자 놀기 타이머를 또 걸지 않게) */
     let asking = false;
@@ -181,6 +203,7 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
             like: lean?.like, tired: lean?.tired, furniture: furn.map((f) => f.kind), lampWant: !!lamp && dark !== lamp.on,
             furnitureUses: furn.flatMap((f) => f.uses ?? []), // 자유 가구 쓰임새(엔진이 그 자리에서 켠 것)
             confidence: nekoConfidence(), done: habit, // 자신감: 높으면 덜 해 본 놀이, 낮으면 늘 하던 놀이(§2.10)
+            weather: playWeather(nekoWeather(w)), // 날씨 놀이는 그 날씨일 때만(모르면 없다)
           });
           habit = habitStep(habit, kind);
           try { localStorage.setItem(HABIT_KEY, JSON.stringify(habit)); } catch { /* 이번 실행 동안만 */ }
@@ -204,7 +227,7 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
     const furnNow = () => (ctrl as { furniture?: { kind: string; uses?: string[] }[] }).furniture ?? [];
     /** 혼자 논 시간이 길고 놀이가 낮으면 삐진다: 구석이나 들어갈 가구로(어디로 갈지는 그때그때). 커서도 안 따라오고 혼자 놀지 않는다 */
     const checkSulk = () => {
-      if (sulk || !shouldSulk(alone, needsRef.current.play)) return;
+      if (sulk || useNekoApp.getState().pomodoro?.phase === "focus" || !shouldSulk(alone, needsRef.current.play)) return;
       const furn = furnNow();
       sulk = { since: performance.now(), tries: 0, where: sulkWhere({ box: furn.some((f) => f.kind === "box"), inside: furn.some((f) => f.uses?.includes("inside")) }) };
       ctrl.setSulk(true);
@@ -311,6 +334,10 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
     }));
     // 최근 행동 기록(네코 제 상태 보기·첫마디 재료, neko/selfState). 화면 자리면 화면 창 엔진이 neko-evt 로 넘긴다
     offs.push(ctrl.on("label", (l) => noteLabel(l)));
+    // 날기는 몇 초라 label 로는 안 남는다 — 날 때마다 한 줄(같은 상황이 이어지면 그 줄에 센다). 마당에서 난 것도 같은 길로 온다
+    offs.push(ctrl.on("fly", (f) => noteFly(f.ride, f.why)));
+    // 사진첩: 혼자 놀기·날기 순간을 찍어 둔다(남길지는 네코가 쉴 때 고른다 — neko/nekoPhotos)
+    offs.push(watchMoments(ctrl));
     // 다른 기기의 큰 상태가 바뀌면 다시 계획한다
     offs.push(onPresence(() => { syncBox(); sch.update(); }));
     // 기울기는 맥·폰이 같이(neko_mind): 처음 한 번, 다른 기기에서 바뀌면 다시 읽는다
@@ -324,7 +351,7 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
       useNekoNeeds.getState().tick(NEEDS_TICK_MS, how, doing);
       // 혼자 논 시간: 깨어 있는 동안만, 틱 사이 틈(앱이 멈췄다·맥이 잤다)은 틱 하나로만
       const t = performance.now();
-      alone = aloneStep(alone, t - lastTick, NEEDS_TICK_MS, how === "awake");
+      alone = aloneStep(alone, t - lastTick, NEEDS_TICK_MS, how === "awake" && useNekoApp.getState().pomodoro?.phase !== "focus"); // 집중 곁은 혼자가 아니다
       lastTick = t;
       saveAlone(alone);
       checkSulk();

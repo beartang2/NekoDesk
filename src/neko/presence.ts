@@ -75,8 +75,14 @@ export function reportBigState(state: BigState): void {
 export function followState(): BigState | null {
   return otherLeads() ? shared!.state : null;
 }
-/** 지금 큰 상태: 다른 기기가 앞이면 그 기기 것, 아니면 이 기기 것(네코 제 상태 보기 — neko/selfState) */
-export const bigState = (): BigState => followState() ?? local;
+let gone = false;
+/**
+ * 이 기기의 네코가 자리에 없다(App 이 알린다: 화면이 쓰는 gone — 이 기기가 산책 중이거나 다른 기기에서 산책 중). 다른 기기가 앞인 동안
+ * 이 기기가 나가거나 다른 기기만 나가 있어도 산책 중으로 맞추려고 따로 둔다 — 큰 상태 기록(local·shared)은 건드리지 않는다
+ */
+export function setGone(on: boolean): void { gone = on; }
+/** 지금 큰 상태: 자리에 없으면 산책 중, 아니면 다른 기기가 앞이면 그 기기 것, 아니면 이 기기 것(네코 제 상태 보기 — neko/selfState) */
+export const bigState = (): BigState => (gone ? "walk" : followState() ?? local);
 /** 따르는 중이면 앞 기기가 마지막으로 쓰인 때와 지금 상태를 적은 때(epoch) */
 export const leaderUsedAt = (): number | null => (otherLeads() ? shared!.used : null);
 export const leaderStateAt = (): number | null => (otherLeads() ? shared!.at : null);
@@ -103,4 +109,4 @@ export function watchPresence(): () => void {
 }
 
 /** 시험용 */
-export function resetPresence(device = "", value: Presence | null = null): void { me = device; shared = value; local = "awake"; setFollowing(otherLeads()); }
+export function resetPresence(device = "", value: Presence | null = null): void { me = device; shared = value; local = "awake"; gone = false; setFollowing(otherLeads()); }

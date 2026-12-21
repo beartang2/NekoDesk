@@ -82,5 +82,56 @@ describe("새 말풍선", () => {
     expect(seen[seen.length - 1]).toBeGreaterThanOrEqual(399); // 결국 바닥(6개 × 100 - 200)
     raf.mockRestore();
   });
-});
 
+  // 사용자 2026-12-15: 필요할 때만 움직이게 — 움직일 때마다 한 번씩 더 움직이는 느낌이었다
+  it("대화를 열어 늦게 읽은 말·다시 읽어 id 가 바뀐 같은 말은 떠오르지 않고, 답이 흘러나오며 다시 그려져도 같은 말풍선 그대로다", { timeout: 60000 }, async () => {
+    const { ChatMessages } = await import("./App");
+    const cls = (sel: string) => document.querySelectorAll(sel).length;
+    const { rerender } = render(<ChatMessages messages={[] as never} isRunning={false} />);
+    rerender(<ChatMessages messages={talk(4) as never} isRunning={false} />); // DB 에서 늦게 읽었다
+    expect([cls(".message"), cls(".message--fresh"), cls(".message--still")]).toEqual([4, 0, 0]);
+
+    // 질문과 답 칸이 붙고, 토큰마다 답이 새 객체로 바뀐다: 떠오르는 건 처음 한 번 — 같은 요소·같은 클래스 그대로
+    const ask = [...talk(4), { id: "q", role: "user", content: "질문", time: "" }, { id: "a", role: "assistant", content: "", time: "", isStreaming: true, steps: [] }];
+    rerender(<ChatMessages messages={ask as never} isRunning />);
+    const bubble = () => { const all = document.querySelectorAll(".message"); return all[all.length - 1]; };
+    const first = bubble(), name = first.className;
+    expect(name).toContain("message--fresh");
+    const grow = (patch: object) => rerender(<ChatMessages messages={[...ask.slice(0, 5), { ...ask[5], ...patch }] as never} isRunning />);
+    grow({ content: "답 한 줄" });
+    grow({ content: "답 한 줄\n\n둘째 줄", steps: [{ id: "s", tool: "calc", status: "done", label: "계산" }] }); // 도구 단계가 붙는다
+    grow({ content: "답 끝", images: ["data:image/png;base64,AAAA"], isStreaming: false });                        // 그림이 붙고 끝난다
+    expect(bubble()).toBe(first);
+    expect(bubble().className).toBe(name);
+    expect(cls(".message--fresh")).toBe(2);
+
+    // 다른 기기 동기화로 다시 읽으면 id 가 새로 매겨져 다 다시 그려진다 — 움직임 없이
+    rerender(<ChatMessages messages={talk(6).map((m) => ({ ...m, id: `again-${m.id}` })) as never} isRunning={false} />);
+    expect([cls(".message"), cls(".message--fresh"), cls(".message--still")]).toEqual([6, 0, 6]);
+  });
+
+  it("빈 대화의 첫 질문은 떠오르고, 이미 넘쳐 굴리는 목록에 붙은 말은 목록이 실어 올린다(제 힘으로는 안 떠오른다). 출렁임은 없다", { timeout: 60000 }, async () => {
+    const { ChatMessages, arrive } = await import("./components/ChatMessages");
+    const m = (id: string, isStreaming = false) => ({ id, role: "user", content: id, time: "", isStreaming }) as never;
+    expect([...arrive(new Set(), [m("q"), m("a", true)], false)]).toEqual([["q", "fresh"], ["a", "fresh"]]);
+    expect([...arrive(new Set(), [m("x"), m("y")], false)]).toEqual([]);                    // 연 순간 읽은 것
+    expect([...arrive(new Set(["x"]), [m("x"), m("y")], true)]).toEqual([["y", "carried"]]); // 미끄러지는 목록
+    expect([...arrive(new Set(["x"]), [m("p"), m("q")], false)]).toEqual([["p", "still"], ["q", "still"]]);
+    expect([...arrive(new Set(["x"]), [m("x")], false)]).toEqual([]);
+
+    const { rerender } = render(<ChatMessages messages={talk(4) as never} isRunning={false} />);
+    const list = document.querySelector(".chat-messages") as HTMLElement;
+    Object.defineProperty(list, "clientHeight", { configurable: true, value: 1000 }); // 안 넘친다
+    rerender(<ChatMessages messages={talk(5) as never} isRunning={false} />);
+    expect(document.querySelectorAll(".message--carried")).toHaveLength(0);
+    Object.defineProperty(list, "clientHeight", { configurable: true, value: 200 });  // 넘친다
+    rerender(<ChatMessages messages={talk(6) as never} isRunning={false} />);
+    expect([...document.querySelectorAll(".message--carried")].map((e) => e.textContent)).toEqual([expect.stringContaining("말 5")]);
+
+    // @ts-expect-error node 타입은 앱 tsconfig 에 없다
+    const css: string = (await import("node:fs")).readFileSync("src/App.css", "utf8");
+    const rule = css.slice(css.indexOf(".message--fresh {"), css.indexOf("@keyframes msg-rise"));
+    expect(rule).toMatch(/animation: msg-rise \d+ms var\(--ease-standard\)/); // 넘쳤다 돌아오는 --ease-chewy 가 아니다
+    expect(css).toMatch(/\.message--still \{\s*animation: none;/);
+  });
+});

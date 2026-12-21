@@ -4,6 +4,8 @@ import { createNeko, type NekoAppearance, type NekoController, type NekoPattern,
 import { useNekoStore } from "./nekoStore";
 import { CatGlyph, EyeGlyph, FurGlyph, PatternGlyph, PoseGlyph } from "./NekoGlyph";
 import { coatSwatch, summarizeAppearance } from "./summarize";
+import { altBody } from "./engine/coat-colors";
+import { Fold } from "../components/Fold";
 import { useNekoGifts } from "./gifts";
 import { useWorn } from "./wear";
 import { WEAR_SLOTS } from "./wearSlots";
@@ -17,14 +19,15 @@ import "./NekoCustomizeModal.css";
 
 type Opt<K extends string> = { key: K; name: string; swatch?: string };
 
-const COATS: Opt<Exclude<NekoAppearance["coat"], "custom">>[] = [
+type CoatKey = Exclude<NekoAppearance["coat"], "custom">;
+const COATS: Opt<CoatKey>[] = [
   { key: "black", name: "까망", swatch: "#161418" },
   { key: "cheese", name: "치즈", swatch: "#e2984a" },
   { key: "gray", name: "회색", swatch: "#8f8b98" },
   { key: "cream", name: "크림", swatch: "#ead2ac" },
   { key: "white", name: "하양", swatch: "#f2efe9" },
 ];
-const EYES: Opt<NekoAppearance["eye"]>[] = [
+const EYES: Opt<Exclude<NekoAppearance["eye"], "custom">>[] = [
   { key: "yellow", name: "노랑", swatch: "#f2cd3a" },
   { key: "white", name: "하양", swatch: "#f4f0e8" },
   { key: "green", name: "연두", swatch: "#c1dc62" },
@@ -46,7 +49,7 @@ const isDarkNow = () => !document.documentElement.classList.contains("light");
 const STEPS = [
   { key: "coat", icon: Palette, title: "털 색", desc: "기본 색을 고르거나 '직접 고르기'로 RGB 색을 골라요. 줄무늬·포인트 색은 고른 색에서 알아서 만들어요." },
   { key: "pattern", icon: Waves, title: "무늬", desc: "겹쳐서 골라도 돼요(줄무늬 + 흰 반점 = 고등어 턱시도). 모양이 마음에 들 때까지 다시 뽑아요." },
-  { key: "eye", icon: Eye, title: "눈 색", desc: "눈 색을 골라요." },
+  { key: "eye", icon: Eye, title: "눈 색", desc: "기본 색을 고르거나 '직접 고르기'로 RGB 색을 골라요." },
   { key: "body", icon: null, title: "체형·다리", desc: "몸통 크기와 다리 길이를 골라요. 미리보기 자세를 바꿔 앉은 모습도 봐요." },
   { key: "fur", icon: Feather, title: "털·귀·꼬리", desc: "털 길이, 귀 모양, 꼬리를 골라요." },
   { key: "wear", icon: Shirt, title: "옷장", desc: "네코가 산책에서 물어 온 입을 것이에요. 누르면 입고, 입은 것을 다시 누르면 벗어요. 자리마다 하나만 입어요." },
@@ -79,6 +82,61 @@ function Chips<K extends string>({ name, opts, value, onPick, glyph, tile }: {
   );
 }
 
+/**
+ * 색 고르기: ('자동') · 기본 칩 · 직접 고르기(시스템 RGB 창) — 직접이면 hex 칸. 털 색 단계와 삼색의 다른 한 색, 눈 색 단계가 같이 쓴다.
+ * value = 고른 칩("auto"·기본 칩·"custom"), color = 직접 고른 색(직접이 아니면 창이 열릴 때 시작할 색). opts 를 안 주면 기본 털 칩.
+ * glyph 를 주면 칩이 색 동그라미 대신 그 그림(눈 모양 — 직접 고른 뒤엔 그 색으로)이다
+ */
+function ColorPick<K extends string = CoatKey>({ name, value, color, auto, opts, glyph, onPick, onColor }: {
+  name: string; value: string; color: string; auto?: boolean; opts?: Opt<K>[]; glyph?: (k: K | "custom", color?: string) => ReactNode;
+  onPick: (k: K | "auto") => void; onColor: (hex: string) => void;
+}) {
+  const list = (opts ?? COATS) as Opt<K>[];
+  const [hex, setHex] = useState(color);
+  useEffect(() => { setHex(color); }, [color]);
+  const apply = (v: string) => {
+    const t = v.trim().startsWith("#") ? v.trim() : `#${v.trim()}`;
+    if (/^#[0-9a-f]{6}$/i.test(t)) onColor(t.toLowerCase());
+    else setHex(color);
+  };
+  return (
+    <>
+      <div className="neko-cz__chips" role="radiogroup" aria-label={name}>
+        {auto && (
+          <button type="button" role="radio" aria-checked={value === "auto"} className="neko-cz__chip" onClick={() => onPick("auto")}>자동</button>
+        )}
+        {list.map((o) => (
+          <button key={o.key} type="button" role="radio" aria-checked={value === o.key}
+            className={`neko-cz__chip ${glyph ? "neko-cz__chip--glyph" : "neko-cz__chip--swatch"}`} onClick={() => onPick(o.key)}>
+            {glyph ? glyph(o.key) : <i className="neko-cz__swatch" style={{ background: o.swatch }} />}{o.name}
+          </button>
+        ))}
+        {/* 직접 고르기: 시스템 색 고르기 창(RGB)을 연다 */}
+        <label className={`neko-cz__chip ${glyph ? "neko-cz__chip--glyph" : "neko-cz__chip--swatch"} neko-cz__chip--picker${value === "custom" ? " is-selected" : ""}`}>
+          <input type="color" value={color} onChange={(e) => onColor(e.target.value)} aria-label={`${name} 직접 고르기(RGB)`} />
+          {glyph && value === "custom" ? glyph("custom", color) : <i className="neko-cz__swatch neko-cz__swatch--rainbow" style={{ background: value === "custom" ? color : undefined }} />}
+          직접 고르기
+        </label>
+      </div>
+      {value === "custom" && (
+        <div className="neko-cz__hexrow">
+          <span>RGB</span>
+          <input
+            className="neko-cz__hex"
+            value={hex}
+            onChange={(e) => setHex(e.target.value)}
+            onBlur={(e) => apply(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") apply((e.target as HTMLInputElement).value); }}
+            spellCheck={false}
+            aria-label={`${name} RGB 값(#rrggbb)`}
+          />
+          <span className="neko-cz__rgb">{[1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16)).join(" · ")}</span>
+        </div>
+      )}
+    </>
+  );
+}
+
 function Field({ legend, hint, children }: { legend: string; hint?: string; children: ReactNode }) {
   return (
     <fieldset className="neko-cz__field">
@@ -97,7 +155,6 @@ export function NekoCustomize({ onClose }: { onClose: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [preview, setPreview] = useState<NekoController | null>(null);
   const [pose, setPose] = useState<NekoPose>("stand");
-  const [hex, setHex] = useState(a.color);
   const [step, setStep] = useState(0);
   const last = step === STEPS.length - 1;
 
@@ -115,7 +172,6 @@ export function NekoCustomize({ onClose }: { onClose: () => void }) {
   const worn = useWorn();
   useEffect(() => { void useNekoGifts.getState().load(); }, []);
   useEffect(() => { preview?.setWear(Object.fromEntries(WEAR_SLOTS.map((s) => [s, worn[s]?.shape ?? null]))); }, [preview, worn]);
-  useEffect(() => { setHex(a.color); }, [a.color]);
 
 
   const cat = (patch: Partial<NekoAppearance>) => <CatGlyph className="neko-cz__glyph" shape={{ ...a, ...patch }} />;
@@ -124,11 +180,6 @@ export function NekoCustomize({ onClose }: { onClose: () => void }) {
     const cur = new Set(a.patterns);
     if (cur.has(p)) cur.delete(p); else cur.add(p);
     setAppearance({ patterns: [...cur] });
-  };
-  const applyHex = (v: string) => {
-    const t = v.trim().startsWith("#") ? v.trim() : `#${v.trim()}`;
-    if (/^#[0-9a-f]{6}$/i.test(t)) setAppearance({ coat: "custom", color: t.toLowerCase() });
-    else setHex(a.color);
   };
 
   return (
@@ -178,57 +229,38 @@ export function NekoCustomize({ onClose }: { onClose: () => void }) {
             <p className="neko-cz__panel-desc">{STEPS[step].desc}</p>
 
             {STEPS[step].key === "coat" && (
-              <>
-                <div className="neko-cz__chips" role="radiogroup" aria-label="털 색">
-                  {COATS.map((o) => (
-                    <button key={o.key} type="button" role="radio" aria-checked={a.coat === o.key}
-                      className="neko-cz__chip neko-cz__chip--swatch" onClick={() => setAppearance({ coat: o.key })}>
-                      <i className="neko-cz__swatch" style={{ background: o.swatch }} />{o.name}
-                    </button>
-                  ))}
-                  {/* 직접 고르기: 시스템 색 고르기 창(RGB)을 연다 */}
-                  <label className={`neko-cz__chip neko-cz__chip--swatch neko-cz__chip--picker${a.coat === "custom" ? " is-selected" : ""}`}>
-                    <input
-                      type="color"
-                      value={a.color}
-                      onChange={(e) => setAppearance({ coat: "custom", color: e.target.value })}
-                      aria-label="털 색 직접 고르기(RGB)"
-                    />
-                    <i className="neko-cz__swatch neko-cz__swatch--rainbow" style={{ background: a.coat === "custom" ? a.color : undefined }} />
-                    직접 고르기
-                  </label>
-                </div>
-                {a.coat === "custom" && (
-                  <div className="neko-cz__hexrow">
-                    <span>RGB</span>
-                    <input
-                      className="neko-cz__hex"
-                      value={hex}
-                      onChange={(e) => setHex(e.target.value)}
-                      onBlur={(e) => applyHex(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === "Enter") applyHex((e.target as HTMLInputElement).value); }}
-                      spellCheck={false}
-                      aria-label="털 색 RGB 값(#rrggbb)"
-                    />
-                    <span className="neko-cz__rgb">{[1, 3, 5].map((i) => parseInt(a.color.slice(i, i + 2), 16)).join(" · ")}</span>
-                  </div>
-                )}
-              </>
+              <ColorPick name="털 색" value={a.coat} color={a.color}
+                onPick={(k) => setAppearance({ coat: k as CoatKey })} onColor={(c) => setAppearance({ coat: "custom", color: c })} />
             )}
 
             {STEPS[step].key === "pattern" && (
-              <div className="neko-cz__chips" role="group" aria-label="무늬">
-                {PATTERNS.map((p) => (
-                  <button key={p.key} type="button" aria-pressed={a.patterns.includes(p.key)} className="neko-cz__chip neko-cz__chip--swatch" onClick={() => togglePattern(p.key)}>
-                    <PatternGlyph className="neko-cz__swatch-glyph" pattern={p.key} base={coatSwatch(a)} />
-                    {p.name}
-                  </button>
-                ))}
-                <button type="button" className="neko-cz__btn" onClick={reroll}>무늬 다시 뽑기</button>
+              <div>
+                <div className="neko-cz__chips" role="group" aria-label="무늬">
+                  {PATTERNS.map((p) => (
+                    <button key={p.key} type="button" aria-pressed={a.patterns.includes(p.key)} className="neko-cz__chip neko-cz__chip--swatch" onClick={() => togglePattern(p.key)}>
+                      <PatternGlyph className="neko-cz__swatch-glyph" pattern={p.key} base={coatSwatch(a)} alt={altBody(a)} />
+                      {p.name}
+                    </button>
+                  ))}
+                  <button type="button" className="neko-cz__btn" onClick={reroll}>무늬 다시 뽑기</button>
+                </div>
+                {/* 삼색의 다른 한 색: 삼색일 때만(접히면 자리도 안 남는다 — 위 칸과의 틈은 안쪽 여백) */}
+                <Fold open={a.patterns.includes("calico")}>
+                  <div className="neko-cz__sub">
+                    <Field legend="삼색 추가 색">
+                      <ColorPick name="삼색 추가 색" value={a.alt ?? "auto"} color={a.altColor ?? a.color} auto
+                        onPick={(k) => setAppearance({ alt: k })} onColor={(c) => setAppearance({ alt: "custom", altColor: c })} />
+                    </Field>
+                  </div>
+                </Fold>
               </div>
             )}
 
-            {STEPS[step].key === "eye" && <Chips name="눈 색" opts={EYES} value={a.eye} onPick={set("eye")} glyph={(k) => <EyeGlyph className="neko-cz__glyph neko-cz__glyph--eye" color={EYES.find((e) => e.key === k)!.swatch!} />} />}
+            {STEPS[step].key === "eye" && (
+              <ColorPick name="눈 색" value={a.eye} color={a.eye === "custom" ? a.eyeColor ?? "#f2cd3a" : EYES.find((e) => e.key === a.eye)!.swatch!} opts={EYES}
+                glyph={(k, c) => <EyeGlyph className="neko-cz__glyph neko-cz__glyph--eye" color={c ?? EYES.find((e) => e.key === k)!.swatch!} />}
+                onPick={(k) => setAppearance({ eye: k as NekoAppearance["eye"] })} onColor={(c) => setAppearance({ eye: "custom", eyeColor: c })} />
+            )}
 
             {STEPS[step].key === "body" && (
               <div className="neko-cz__pickers">

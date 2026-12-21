@@ -62,7 +62,7 @@ describe("엔진 프레임 상한", () => {
   it("호스트: 폰이면 20·20 을 주고, 맥이면 아무것도 안 준다(엔진 기본)", () => {
     const host = readFileSync("src/neko/nekoHost.ts", "utf8") as string;
     expect(host).toContain("export const nekoFps = (phone: boolean): { maxFps?: number; sleepFps?: number } => (phone ? { maxFps: 20, sleepFps: 20 } : {});");
-    expect(host).toContain("createNeko(nekoCanvas(), { appearance: useNekoStore.getState().appearance, ...nekoFps(IS_PHONE) })");
+    expect(host).toContain("createNeko(nekoCanvas(), { appearance: useNekoStore.getState().appearance, ...nekoFps(IS_PHONE), fly: !IS_PHONE, lite: IS_PHONE })"); // 폰은 날지도 않는다(fly.test)
     expect(host).not.toMatch(/setMaxFps/); // 다른 데서 상한을 덮지 않는다
   });
 });

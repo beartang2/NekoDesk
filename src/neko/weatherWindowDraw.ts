@@ -18,6 +18,9 @@ export function weatherKind(code: number): WeatherKind {
   return "cloud";
 }
 
+/** 천둥 창이 번쩍이는 간격(초, 날씨 시계 t 기준). 시계가 이 배수를 넘을 때 번쩍인다 — 엔진 천둥 놀이(THUNDER_EVERY)도 같은 간격 */
+export const STORM_FLASH_S = 6.5;
+
 /** 해 뜨고 지는 앞뒤 이만큼(초) 동안 하늘이 바뀐다 */
 const TWILIGHT_S = 45 * 60;
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -59,9 +62,28 @@ function rrect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: 
   g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
   g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
 }
-/** 면 칠하기: 위는 밝게, 아래는 INK 쪽으로 살짝(선물 그림과 같은 입체) */
+/**
+ * 도트 렌더(칸 격자가 있을 때): 그라데이션을 매끈하게 잇지 않고 납작한 띠 몇 줄로 끊는다 — 한 띠는 한 색, 띠 하나가 적어도 세 칸 두께. 칸 한 개의 css px(unit) 이고, 0 이면 예전 그대로.
+ * drawWindow 가 그리는 동안만 켠다(scene 을 일기장이 따로 부르는 길은 영향 없다)
+ */
+let CELL = 0;
+const BAND_CELLS = 3;
+/** 색 멈춤점(위치 0..1, 색) 사이 선형 보간 */
+const colorAt = (cs: [number, Rgb][], t: number): Rgb => {
+  if (t <= cs[0][0]) return cs[0][1];
+  for (let i = 1; i < cs.length; i++) if (t <= cs[i][0]) { const [p0, c0] = cs[i - 1], [p1, c1] = cs[i]; return mix(c0, c1, (t - p0) / (p1 - p0)); }
+  return cs[cs.length - 1][1];
+};
+/** 선형 그라데이션 g 를 length(css px) 길이의 납작한 띠로: 띠 수 = 길이 / (세 칸), 1..max */
+function banded(gr: CanvasGradient, cs: [number, Rgb][], length: number, max: number, a: number) {
+  const n = Math.max(1, Math.min(max, Math.round(length / (CELL * BAND_CELLS))));
+  for (let i = 0; i < n; i++) { const c = css(colorAt(cs, (i + 0.5) / n), a); gr.addColorStop(i / n, c); gr.addColorStop((i + 1) / n, c); }
+  return gr;
+}
+/** 면 칠하기: 위는 밝게, 아래는 INK 쪽으로 살짝(선물 그림과 같은 입체). 도트 렌더면 네 띠까지 */
 function shade(g: CanvasRenderingContext2D, rgb: Rgb, y0: number, y1: number, a = 1) {
   const gr = g.createLinearGradient(0, y0, 0, y1);
+  if (CELL) return banded(gr, [[0, mix(rgb, WHITE, 0.3)], [0.45, rgb], [1, mix(rgb, INK, 0.16)]], y1 - y0, 4, a);
   gr.addColorStop(0, css(mix(rgb, WHITE, 0.3), a)); gr.addColorStop(0.45, css(rgb, a)); gr.addColorStop(1, css(mix(rgb, INK, 0.16), a));
   return gr;
 }
@@ -77,11 +99,12 @@ function cloud(g: CanvasRenderingContext2D, x: number, y: number, s: number, rgb
 }
 
 /** 창밖 한 장면(유리 안쪽, 0,0~pw,ph). t = 날씨 움직임 시계(초). 일기 쪽의 날씨 그림도 이 장면을 멈춘 채로 쓴다(DiaryPage) */
-export function scene(g: CanvasRenderingContext2D, pw: number, ph: number, kind: WeatherKind, light: number, glow: number, t: number) {
+export function scene(g: CanvasRenderingContext2D, pw: number, ph: number, kind: WeatherKind, light: number, glow: number, t: number, unit = 0) {
   const over = OVERCAST[kind], gray: Rgb = mix([150, 156, 168], [64, 66, 82], 1 - light);
   const sky = [0, 1].map((i) => mix(mix(mix(SKY.night[i], SKY.day[i], light), SKY.dusk[i], glow * (1 - over * 0.6)), gray, over));
   const gr = g.createLinearGradient(0, 0, 0, ph);
-  gr.addColorStop(0, css(sky[0])); gr.addColorStop(1, css(sky[1]));
+  if (CELL) banded(gr, [[0, sky[0] as Rgb], [1, sky[1] as Rgb]], ph, 6, 1); // 도트 렌더: 하늘은 여섯 띠까지 납작하게
+  else { gr.addColorStop(0, css(sky[0])); gr.addColorStop(1, css(sky[1])); }
   g.fillStyle = gr; g.fillRect(0, 0, pw, ph);
   const u = Math.min(pw, ph);
 
@@ -91,7 +114,7 @@ export function scene(g: CanvasRenderingContext2D, pw: number, ph: number, kind:
     for (let i = 0; i < 14; i++) {
       const tw = 0.55 + 0.45 * Math.sin(t * (1.3 + rnd(i, 3)) + i);
       g.fillStyle = css(P.white, a * tw * 0.9);
-      g.beginPath(); g.arc(rnd(i, 1) * pw, rnd(i, 2) * ph * 0.7, 0.5 + rnd(i, 4) * 0.7, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(rnd(i, 1) * pw, rnd(i, 2) * ph * 0.7, Math.max(0.5 + rnd(i, 4) * 0.7, unit * 0.6), 0, Math.PI * 2); g.fill();
     }
     const mx = pw * 0.7, my = ph * 0.24, mr = u * 0.12;
     g.fillStyle = css(mix(P.yellow, WHITE, 0.55), a);
@@ -128,7 +151,7 @@ export function scene(g: CanvasRenderingContext2D, pw: number, ph: number, kind:
   // 비·천둥: 비스듬한 빗줄기
   if (kind === "rain" || kind === "storm") {
     const drops = Math.round((pw * ph) / (kind === "storm" ? 90 : 130)), len = Math.max(3, ph * 0.07);
-    g.strokeStyle = css(mix(P.blue, WHITE, light * 0.4), 0.75); g.lineWidth = 1; g.lineCap = "round";
+    g.strokeStyle = css(mix(P.blue, WHITE, light * 0.4), 0.75); g.lineWidth = Math.max(1, unit); g.lineCap = "round"; // 도트 렌더: 빗줄기가 한 칸보다 가늘면 사라진다 — 최소 한 칸
     g.beginPath();
     for (let i = 0; i < drops; i++) {
       const y = (rnd(i, 9) * (ph + len) + t * ph * (0.9 + rnd(i, 10) * 0.4)) % (ph + len) - len, x = rnd(i, 11) * (pw + 8) - y * 0.18;
@@ -143,15 +166,15 @@ export function scene(g: CanvasRenderingContext2D, pw: number, ph: number, kind:
     for (let i = 0; i < flakes; i++) {
       const y = (rnd(i, 12) * (ph + 4) + t * ph * (0.12 + rnd(i, 13) * 0.08)) % (ph + 4) - 2;
       const x = rnd(i, 14) * pw + Math.sin(t * (0.8 + rnd(i, 15)) + i) * 2.5;
-      g.beginPath(); g.arc(x, y, 0.8 + rnd(i, 16) * 0.9, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(x, y, Math.max(0.8 + rnd(i, 16) * 0.9, unit * 0.6), 0, Math.PI * 2); g.fill();
     }
   }
-  // 천둥: 몇 초에 한 번 번쩍 + 번개
+  // 천둥: 몇 초에 한 번 번쩍 + 번개(STORM_FLASH_S 마다 — 고양이가 같은 때 놀란다, WeatherWindow)
   if (kind === "storm") {
-    const k = (t % 6.5) / 6.5, flash = k < 0.03 ? 1 - k / 0.03 : 0;
+    const k = (t % STORM_FLASH_S) / STORM_FLASH_S, flash = k < 0.03 ? 1 - k / 0.03 : 0;
     if (flash > 0) {
       g.fillStyle = css(WHITE, 0.45 * flash); g.fillRect(0, 0, pw, ph);
-      const bx = pw * (0.3 + rnd(Math.floor(t / 6.5), 17) * 0.4);
+      const bx = pw * (0.3 + rnd(Math.floor(t / STORM_FLASH_S), 17) * 0.4);
       g.fillStyle = css(P.yellow, flash);
       g.beginPath();
       g.moveTo(bx, ph * 0.28); g.lineTo(bx - u * 0.08, ph * 0.56); g.lineTo(bx, ph * 0.54); g.lineTo(bx - u * 0.05, ph * 0.8);
@@ -191,8 +214,13 @@ export { WINDOW_PAD, WINDOW_SILL };
 /**
  * 창 하나를 그린다. (0,0) = 창 칸 왼쪽 위에서 PAD 만큼 바깥, 창 칸은 (PAD,PAD) 에서 w×h.
  * view: 창 여럿이 한 풍경을 나눠 볼 때 이 창이 보는 자리(풍경 왼쪽에서 x, 풍경 폭 w). 없으면 이 창이 풍경 전부
+ * grid: 도트 렌더일 때(없으면 그대로) — unit = 도트 한 칸(css px), ox·oy = 창 칸 왼쪽 위의 무대 좌표. 창살은 칸 경계에 붙이고 한 칸보다 가늘지 않게,
+ * 빗줄기·눈송이·별·커튼 봉도 한 칸 아래로 안 내려간다(저해상도에서 사라지는 가는 선 지킴)
  */
-export function drawWindow(g: CanvasRenderingContext2D, w: number, h: number, st: WindowState, view?: { x: number; w: number }) {
+export function drawWindow(g: CanvasRenderingContext2D, w: number, h: number, st: WindowState, view?: { x: number; w: number }, grid?: { unit: number; ox: number; oy: number }) {
+  const U = grid?.unit ?? 0;
+  CELL = U; // 그라데이션을 납작한 띠로(아래 끝에서 되돌린다)
+  const snapX = (x: number) => (U ? Math.round((x + grid!.ox) / U) * U - grid!.ox : Math.round(x)), snapY = (y: number) => (U ? Math.round((y + grid!.oy) / U) * U - grid!.oy : Math.round(y));
   const F = Math.max(4, Math.round(Math.min(w, h) * 0.08)), pw = w - 2 * F, ph = h - 2 * F;
   const frame = st.dark ? mix(P.white, INK, 0.62) : mix(P.white, WHITE, 0.2);
   g.save();
@@ -208,24 +236,24 @@ export function drawWindow(g: CanvasRenderingContext2D, w: number, h: number, st
   rrect(g, F, F, pw, ph, F * 0.35); g.clip(); g.translate(F, F);
   const vw = view ? view.w : pw;
   g.save(); if (view) g.translate(-view.x, 0);
-  if (st.prev && st.fade < 1) scene(g, vw, ph, st.prev, st.light, st.glow, st.t);
+  if (st.prev && st.fade < 1) scene(g, vw, ph, st.prev, st.light, st.glow, st.t, U);
   if (st.prev && st.fade < 1) g.globalAlpha = st.fade;
-  scene(g, vw, ph, st.kind, st.light, st.glow, st.t);
+  scene(g, vw, ph, st.kind, st.light, st.glow, st.t, U);
   g.globalAlpha = 1;
   g.restore();
   // 다크 테마에선 창밖을 살짝 눌러 밝은 낮 하늘이 눈을 찌르지 않게
   if (st.dark) { g.fillStyle = css(INK, 0.18); g.fillRect(0, 0, pw, ph); }
   // 유리 반짝임(왼쪽 위 짧게)
   const gl = Math.min(pw, ph) * 0.22;
-  g.strokeStyle = css(WHITE, 0.22); g.lineWidth = Math.max(1.5, F * 0.35); g.lineCap = "round";
+  g.strokeStyle = css(WHITE, 0.22); g.lineWidth = Math.max(1.5, F * 0.35, U); g.lineCap = "round";
   g.beginPath(); g.moveTo(gl * 0.4, gl * 1.3); g.lineTo(gl * 1.3, gl * 0.4); g.stroke();
   g.restore();
 
   // 창살: 세로 창은 십자, 가로 창은 세 칸
-  const bar = Math.max(2, Math.round(F * 0.5));
+  const bar0 = Math.max(2, Math.round(F * 0.5)), bar = U ? Math.max(1, Math.round(bar0 / U)) * U : bar0; // 도트: 칸의 정수배(최소 한 칸)
   g.fillStyle = shade(g, frame, 0, h);
-  if (st.wide) g.fillRect(Math.round(w / 2 - bar / 2), F, bar, ph);
-  else { g.fillRect(Math.round(w / 2 - bar / 2), F, bar, ph); g.fillRect(F, Math.round(F + ph * 0.42 - bar / 2), pw, bar); }
+  if (st.wide) g.fillRect(snapX(w / 2 - bar / 2), F, bar, ph);
+  else { g.fillRect(snapX(w / 2 - bar / 2), F, bar, ph); g.fillRect(F, snapY(F + ph * 0.42 - bar / 2), pw, bar); }
 
   // 창턱
   g.fillStyle = shade(g, mix(frame, INK, 0.08), h - F * 0.4, h + WINDOW_SILL);
@@ -249,6 +277,7 @@ export function drawWindow(g: CanvasRenderingContext2D, w: number, h: number, st
   }
   // 커튼 봉
   g.fillStyle = shade(g, st.dark ? mix(P.brown, INK, 0.3) : P.brown, top - 2, top + 2);
-  rrect(g, -WINDOW_PAD + 1, top - 2, w + 2 * WINDOW_PAD - 2, 3, 1.5); g.fill();
+  rrect(g, -WINDOW_PAD + 1, top - 2, w + 2 * WINDOW_PAD - 2, Math.max(3, U), 1.5); g.fill();
   g.restore();
+  CELL = 0;
 }

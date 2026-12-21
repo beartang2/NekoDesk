@@ -163,6 +163,7 @@
   - 메모(2026-12-14): 맥이 마당으로 정하면 네코가 쓴 글·종이를 같은 값에 `note: {text, paper}` 로 붙여 한 번 더 적는다(`at`·`device` 그대로). 모델 답은 자리를 적은 뒤에 오므로, 그 나들이가 그대로일 때만 붙인다 — 그사이 받은 더 새 이동(폰에서 다시 부름)은 안 덮는다. 폰은 보여 주기만 한다. `note` 가 없으면 기본 메모. 옛 버전은 `note` 를 읽지 않는다. 한계: 폰이 부른 것을 맥이 아직 못 받은 몇 초 사이에 메모가 적히면 나중에 적은 맥 값이 이긴다(자리 옮기기와 같은 규칙).
   - 처음: 아직 아무도 안 적었으면 이 기기에 저장해 둔 자리(`neko_stage`)만 적는다. 정한 적 없는 기본값은 안 적는다.
   - 34 전 버전은 모르는 키를 버렸다 — 업데이트하면 한 번 처음부터 다시 받는다(since 0).
+- 마이그레이션 36(날기 기억, 2026-12-15 사용자 결정): `neko_flights`(`{lines: [{at, label}]}` — 맥에서 난 6시간 안 날기 줄 최대 8개, src/neko/selfState.ts). 폰은 날지 않고(엔진 `fly: false`) 이 줄을 최근 한 일에 '맥에서 …'로 붙인다. 34 이상은 모르는 키를 따로 두었다 다시 적용하므로 처음부터 다시 받지 않는다.
 
 맞추지 않는 것
 
@@ -810,6 +811,7 @@ cron 이 10분마다 깬다. 아래가 다 맞을 때만 나간다.
   - **Xcode 로그인이 풀리는 까닭**: 못 찾았다. 기록 줄마다 macOS 버전(빌드 번호)을 적으니, `xcode` 줄이 나온 날을 OS 업데이트 날(`softwareupdate --history`)과 견주면 된다. 앱은 계정·키체인을 읽지 않는다.
   - 등록이 만드는 것(내장 디스크): `~/Library/LaunchAgents/com.nekodesk.ios-reinstall.plist`, `~/Library/Application Support/NekoDesk/` 아래 `ios-reinstall-agent.sh`(PATH 를 적어 둔 실행 파일, 외장 디스크를 못 부르면 까닭을 가른다)·`ios-reinstall-note.sh`(기록·알림)·`NekoDeskPhoneReinstall.app`(그걸 부르는 작은 앱, 번들 ID `com.nekodesk.ios-reinstall`)·`ios-expiry`(만료 시각)·`ios-reinstall-told`(오늘 알린 것).
   - launchd 가 `/bin/sh` 로 외장 디스크의 스크립트를 바로 부르면 macOS 가 묻지도 않고 막는다(이동식 볼륨 권한, exit 126 `Operation not permitted`). 그래서 작은 앱으로 감싼다 — 처음 디스크를 읽을 때 "NekoDeskPhoneReinstall 이(가) 이동식 볼륨의 파일에 접근하려고 합니다"를 묻고, 허용하면 그 뒤로 된다. `install` 을 다시 하면 앱이 새로 서명돼 다시 묻는다. 거부했으면 시스템 설정 › 개인정보 보호 및 보안 › 파일 및 폴더에서 켠다.
+  - **끝 코드는 실행 앱 앞에서 버린다**(2026-12-18, 사용자: "The command exited with a non-zero status" 창이 계속 뜬다): 못 했을 땐 `ios-reinstall.sh --auto` 가 기록·알림을 하고 1 로 끝나는데, 실행 앱의 `do shell script` 가 그걸 오류로 보고 macOS 가 오류 창(Edit·OK)을 디스크가 붙을 때와 3시간마다 띄웠다. 그래서 감싸는 스크립트가 `--auto` 의 끝 코드를 버리고 0 으로 끝나며, 실행 앱도 `try` 로 감싼다(알리는 건 `note` 한 곳). 이미 등록한 맥은 `ios-reinstall-agent.sh`(내장 디스크)만 같은 줄로 고치면 창이 멎는다 — 다시 install 하면 앱이 새로 서명돼 이동식 볼륨 허용을 또 묻는다.
   - 손으로 풀기: `launchctl bootout gui/$(id -u)/com.nekodesk.ios-reinstall`. 다시 걸기: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.nekodesk.ios-reinstall.plist`.
   - 폰은 맥과 같은 Wi-Fi 에 있거나 케이블로 연결돼 있어야 하고 잠금이 풀려 있어야 한다. 기기가 개발자 팀에 등록돼 있어야 서명을 받는다(Xcode 에서 사용자가 한다).
 - Xcode 27 에서 걸린 것: swift-rs 1.0.9 이상(iOS 교차 빌드), `rustup component add llvm-tools`(없으면 릴리스 링크가 Undefined symbols), 지난 산출물이 남으면 tauri 가 옮기다 실패 — 스크립트가 처리한다.

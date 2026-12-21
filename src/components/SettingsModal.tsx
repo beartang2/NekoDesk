@@ -237,7 +237,7 @@ const NEKO_PAGES: { id: NekoPageId; label: (name: string) => string; Icon: Lucid
  * "{이름} 설정" 페이지: 네코 프로필(이름·성격 글), 고양이(생김새·자리·벽지), 하루 마무리, 개발자(개발 빌드만).
  * 맥은 설정 장 안의 하위 페이지, 폰은 전체 화면 한 장(PhonePanel)이 이것을 그린다
  */
-export function NekoSettingsPage() {
+export function NekoSettingsPage({ onClose }: { onClose?: () => void }) {
   // 이름은 칠 때마다 저장해서 화면 곳곳이 바로 따라 바뀐다.
   const nekoNameRaw = useSettingsStore((s) => s.nekoName);
   const setNekoName = useSettingsStore((s) => s.setNekoName);
@@ -360,7 +360,7 @@ export function SettingsModal({ onClose, isDark, asTab, tab = "general", after }
                 </button>
                 <h2 className="settings-subpage__title">{NEKO_PAGES.find((p) => p.id === sub)!.label(nekoName)}</h2>
               </div>
-              {sub === "about" ? <NekoAboutPage /> : sub === "diary" ? <DiaryPage /> : sub === "walks" ? <WalkLogPage isDark={isDark} /> : <NekoSettingsPage />}
+              {sub === "about" ? <NekoAboutPage /> : sub === "diary" ? <DiaryPage /> : sub === "walks" ? <WalkLogPage isDark={isDark} /> : <NekoSettingsPage onClose={onClose} />}
             </>
           )}
           {/* 묶음은 docs/neko-menu.md §3: 일반(앱 기본) / 네코 / 시스템(모델·도구·연동·권한). 머리와 탭은 MenuModal 이 그린다 */}

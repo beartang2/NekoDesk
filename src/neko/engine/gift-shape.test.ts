@@ -87,6 +87,14 @@ describe("빛(glow)", () => {
 });
 
 describe("shapeTop(벽 압정 자리)", () => {
+  it("fit: 칸 높이를 그 y 까지로 고정한다(범위 밖·숫자 아님은 버린다)", () => {
+    const base = { v: 1, parts: [{ t: "circle", x: 0, y: -8, r: 6, c: "red" }] };
+    const top = shapeBounds(validateShape(base)).top;
+    expect(shapeBounds(validateShape({ ...base, fit: top - 10 })).top).toBeCloseTo(top - 10, 6);
+    expect(shapeBounds(validateShape({ ...base, fit: top + 4 })).top).toBeCloseTo(top, 6); // 도형이 더 높으면 도형
+    for (const bad of [5, 0, -999, "x", NaN]) expect(validateShape({ ...base, fit: bad })).not.toHaveProperty("fit");
+  });
+
   it("칠한 맨 위 — 회전한 네모·타원을 둘레 원으로 잡는 칸보다 낮다", () => {
     // 기본 모양: 타원(가로 9, 세로 6, y -6) → 맨 위 -12. 칸은 -15
     expect(shapeTop(DEFAULT_SHAPE)).toBeCloseTo(-12, 6);

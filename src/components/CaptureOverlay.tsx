@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { isBright } from "../neko/engine/tone.js";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { followWindowTheme, syncWindowTheme } from "../lib/window-theme";
 import { HANDOFF_MS, SIDES, TRAIL, blobs, edgePoint, flowEdges, hideEdges, type Point } from "./edge-flow";
@@ -40,12 +41,6 @@ const DOM_FRESH_MS = 150;
 const FLASH_MS = 140;
 /** 막이 화면을 덮는 정도. CSS 의 --cap-dim(검정 36%)과 같아야 밝기 계산이 맞는다. */
 const DIM = 0.36;
-/**
- * 발바닥·발자국·가장자리 빛이 어두운 쪽으로 바뀌는 밑바탕 밝기(0~1, 막이 덮은 만큼 어둡게 친 값).
- * 0.55 였을 땐 막 아래에서 원래 밝기 0.86 은 넘어야 해 거의 흰 화면에서만 바뀌었고, 적당히
- * 밝은 화면에선 밝은 발바닥이 묻혔다. 0.42 면 막 아래 원래 밝기 0.66 쯤부터 어둡게 간다.
- */
-const BRIGHT = 0.42;
 /** 커서 옆 발바닥의 자리(커서에서 떨어진 거리)와 크기. CSS 와 같게. */
 const PAW_OFFSET = 12;
 const PAW_SIZE = 18;
@@ -115,17 +110,12 @@ export function regionBrightness(lum: Lum, x0: number, y0: number, x1: number, y
 
 type Tone = "light" | "dark";
 /**
- * 밝기 기준 둘레의 여유 폭. 지금 색조를 바꾸려면 기준을 이만큼 넘어야 한다 — 기준 언저리
- * 밑바탕에선 밝기 지도가 올 때마다(2초) 밝은 빛·어두운 빛이 번갈아 바뀌어 깜빡였다.
+ * 막이 덮은 밑바탕 밝기로 정한 색조. 어두운 곳엔 밝게, 밝은 곳엔 어둡게 — 커서 발바닥과 같은 기준(tone.js BRIGHT·HYSTERESIS: 막 아래 원래 밝기
+ * 0.66 쯤부터 어둡게 가고, 기준 언저리에선 밝기 지도가 올 때마다 깜빡이지 않게 여유 폭을 둔다).
  */
-const HYSTERESIS = 0.04;
-
-/** 막이 덮은 밑바탕 밝기로 정한 색조. 어두운 곳엔 밝게, 밝은 곳엔 어둡게 — 커서 발바닥과 같은 기준. */
 export function toneOver(raw: number, covered = true, prev?: Tone): Tone {
   const seen = covered ? raw * (1 - DIM) : raw;
-  if (prev === "dark") return seen > BRIGHT - HYSTERESIS ? "dark" : "light";
-  if (prev === "light") return seen > BRIGHT + HYSTERESIS ? "dark" : "light";
-  return seen > BRIGHT ? "dark" : "light";
+  return isBright(seen, prev === undefined ? undefined : prev === "dark") ? "dark" : "light";
 }
 
 /** 가장자리 빛 띠의 두께(0~1, 화면 대비). 밑바탕을 이만큼 안쪽까지 본다. */

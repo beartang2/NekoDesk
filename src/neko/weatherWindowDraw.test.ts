@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { skyAt, weatherKind } from "./weatherWindowDraw";
+import { drawWindow, scene, skyAt, weatherKind, type WindowState } from "./weatherWindowDraw";
 import { roomWindows } from "./engine/room-window";
 import { PHONE_K, setStageK } from "./engine/stage-scale";
 
@@ -46,5 +46,36 @@ describe("날씨 창문", () => {
     expect(roomWindows("dock", 1000, 170)[0]).toMatchObject({ h: 68, w: 177 });
     expect(roomWindows("dock", 375, 120)[0]).toMatchObject({ h: 48 });
     expect(roomWindows("sidebar", 0, 0)).toEqual([]);
+  });
+});
+
+/** 그라데이션 멈춤점을 엿보는 목 문맥 — 하늘(맨 처음 만든 선형 그라데이션)의 멈춤점을 모은다 */
+function spy() {
+  const grads: { stops: [number, string][] }[] = [];
+  const ctx = new Proxy({} as Record<string, unknown>, {
+    get: (t, k: string) => k === "createLinearGradient" ? () => { const gr = { stops: [] as [number, string][], addColorStop(o: number, c: string) { gr.stops.push([o, c]); } }; grads.push(gr); return gr; } : k in t ? t[k] : () => ({ addColorStop() {} }),
+    set: (t, k: string, v) => { t[k] = v; return true; },
+  }) as unknown as CanvasRenderingContext2D;
+  return { ctx, grads };
+}
+const st = (o: Partial<WindowState> = {}): WindowState => ({ kind: "clear", prev: null, fade: 1, light: 1, glow: 0, t: 0, open: 1, dark: false, wide: false, ...o });
+
+describe("날씨창 도트 렌더: 그라데이션은 납작한 띠", () => {
+  it("도트 격자가 없으면 하늘은 예전 그대로 매끈한 두 멈춤점", () => {
+    const { ctx, grads } = spy(); scene(ctx, 100, 120, "clear", 1, 0, 0);
+    expect(grads[0].stops.length).toBe(2);
+  });
+  it("도트 격자가 있으면 하늘은 한 띠 = 한 색(같은 위치에 멈춤점 둘), 띠는 한 칸이 3px 인 세로 118px 유리에서 여섯 줄, 위에서 아래로 색이 단조롭게 바뀐다", () => {
+    const { ctx, grads } = spy(); drawWindow(ctx, 160, 140, st(), undefined, { unit: 3, ox: 0, oy: 0 });
+    const sky = grads.find((g) => g.stops.length === 12)!; expect(sky).toBeTruthy(); // 6 띠 × 멈춤점 2
+    const bands = [0, 2, 4, 6, 8, 10].map((i) => sky.stops[i]);
+    sky.stops.forEach((s, i) => { if (i % 2 === 0) expect(s[0]).toBeCloseTo(i / 2 / 6, 6); else expect(s[0]).toBeCloseTo((i + 1) / 2 / 6, 6); }); // [띠 시작, 띠 끝] 짝
+    for (let i = 0; i < 12; i += 2) expect(sky.stops[i][1]).toBe(sky.stops[i + 1][1]); // 한 띠는 한 색
+    expect(new Set(bands.map((b) => b[1])).size).toBe(6); // 띠마다 다른 색
+  });
+  it("그리고 나면 격자 상태를 되돌린다 — 일기장의 scene 은 다음에도 매끈하다", () => {
+    const a = spy(); drawWindow(a.ctx, 160, 140, st(), undefined, { unit: 3, ox: 0, oy: 0 });
+    const b = spy(); scene(b.ctx, 100, 120, "clear", 1, 0, 0);
+    expect(b.grads[0].stops.length).toBe(2);
   });
 });

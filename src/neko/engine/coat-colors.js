@@ -29,6 +29,11 @@ export const EYES = {
   green: { name: "연두", c: "#c1dc62" },
   blue: { name: "파랑", c: "#8ec5ec" },
 };
+/**
+ * 이 외형의 눈(홍채) 색 묶음(사용자 지시 2026-12-18: 눈 색도 기본 넷 + 직접 고르기). eye === "custom" 이고 eyeColor 가 #rrggbb 면 그 색, 아니면 기본 넷 중 하나,
+ * 모르는 값·망가진 색은 노랑(기본). 엔진(cat.eye)·coatColors·칩 미리보기가 다 이 하나로 읽는다 — 홍채색은 .c 로만
+ */
+export const eyeOf = (a) => (a.eye === "custom" && /^#[0-9a-f]{6}$/i.test(a.eyeColor || "") ? { name: "직접", c: a.eyeColor.toLowerCase() } : EYES[a.eye] || EYES.yellow);
 
 /**
  * 직접 고른 털 색(RGB 한 가지)으로 털 색 묶음을 만든다: 줄무늬 바탕은 조금 밝게·줄은 진하게,
@@ -44,8 +49,16 @@ export function customCoat(hex) {
     point: { body: toHex(mixc(b, [250, 246, 240], 0.8)), pt: toHex(mixc(b, K, 0.12)) },
   };
 }
-/** 외형의 털 색 묶음 */
-export const coatOf = (a) => (a.coat === "custom" ? customCoat(a.color) : COATS[a.coat] || COATS.black);
+/**
+ * 외형의 털 색 묶음. altCoat = 삼색의 다른 한 색 묶음: 고른 기본 털(alt) · 직접 고른 색(alt "custom" + altColor — 줄무늬·포인트도 그
+ * 색에서 만든다) · 자동("auto"·없음·모르는 값 — 털 색마다 정한 짝 co.alt)
+ */
+export const coatOf = (a) => {
+  const co = a.coat === "custom" ? customCoat(a.color) : COATS[a.coat] || COATS.black;
+  return { ...co, altCoat: a.alt === "custom" ? customCoat(a.altColor) : COATS[a.alt] || COATS[co.alt] };
+};
+/** 삼색의 다른 한 색(무늬 없는 몸 색) — 무늬 아이콘 */
+export const altBody = (a) => coatOf(a).altCoat.body;
 
 /** 한 클론의 색(엔진 generateCoat 의 one 과 같은 규칙): 몸 바탕, 줄무늬의 줄, 포인트의 끝(귀·얼굴·발·꼬리)과 그 줄 */
 function fur(co, tab, pnt) {
@@ -57,8 +70,8 @@ export function coatColors(a) {
   const P = new Set(a.patterns || []), tab = P.has("tabby"), pnt = P.has("point"), cal = P.has("calico"), co = coatOf(a);
   return {
     ...fur(co, tab, pnt),
-    ...(cal ? { alt: fur(COATS[co.alt], tab, pnt) } : {}),
+    ...(cal ? { alt: fur(co.altCoat, tab, pnt) } : {}),
     ...(cal || P.has("white") ? { white: toHex(WHITE) } : {}),
-    eye: (EYES[a.eye] || EYES.yellow).c, pupil: INK,
+    eye: eyeOf(a).c, pupil: INK,
   };
 }

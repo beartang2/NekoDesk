@@ -24,7 +24,7 @@ vi.mock("../lib/imageBlock", () => ({ imagesBlocked: () => mind.blocked }));
 
 import { IMG_MAX, shapeBounds, validateShape } from "./engine/gift-shape";
 import { useNekoGifts } from "./gifts";
-import { addPictureGift, drawnHow, framePicture, pictureShape, pictureTitle } from "./pictureGift";
+import { addPictureGift, drawnHow, framePicture, PICTURE_BUDGET, pictureShape, pictureTitle, shrinkPicture } from "./pictureGift";
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
@@ -80,6 +80,67 @@ describe("채팅 낙서 선물", () => {
     expect(g.shape.img?.src).toBe(PNG);
     useNekoGifts.getState().place("pic-1", "auto", "sidebar"); // 걸기: 다른 액자와 같게 벽에
     expect(useNekoGifts.getState().gifts[0].placed).toMatchObject({ surface: "wall", at: "sidebar" });
+  });
+});
+
+describe("그림 줄이기(shrinkPicture) — 사진첩 폴라로이드는 선명하게", () => {
+  const JPG = "data:image/jpeg;base64,/9j/4AAQ";
+  const big = (n: number) => `data:image/png;base64,${"A".repeat(n)}`;
+  /** 굽기를 흉내: PNG 는 sizes 가 가리키는 길이로(큰 것부터 차례로), JPEG 는 화질별 길이로 */
+  function stubBake(png: number[], jpeg: Record<string, number> = {}) {
+    const calls: { type: string; q?: number; w: number }[] = [], fills: string[] = [];
+    vi.stubGlobal("Image", class { onload?: () => void; naturalWidth = 400; naturalHeight = 300; set src(_v: string) { queueMicrotask(() => this.onload?.()); } });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
+      return new Proxy({} as Record<string, unknown>, { get: () => () => {}, set: (t, k: string, v) => { if (k === "fillStyle") fills.push(String(v)); t[k] = v; return true; } }) as never;
+    });
+    let nth = 0;
+    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockImplementation(function (this: HTMLCanvasElement, type?: string, q?: number) {
+      calls.push({ type: type ?? "", q, w: this.width });
+      if (type === "image/jpeg") return `data:image/jpeg;base64,${"J".repeat(jpeg[String(q)] ?? 999_999)}`;
+      return big(png[Math.min(nth++, png.length - 1)]);
+    });
+    return { calls, fills };
+  }
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  it("사진(opaque): PNG 가 예산 안이면 그대로 PNG — 크기도 줄이지 않는다(긴 변 256)", async () => {
+    const { calls } = stubBake([PICTURE_BUDGET - 200]);
+    const r = await shrinkPicture(PNG, { opaque: true });
+    expect(r.url.startsWith("data:image/png")).toBe(true);
+    expect([r.w, r.h]).toEqual([256, 192]);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("사진(opaque): PNG 가 예산을 넘으면 크기를 줄이기 전에 같은 크기에서 JPEG 를 화질 높은 쪽부터 굽는다", async () => {
+    const { calls, fills } = stubBake([PICTURE_BUDGET + 5000, PICTURE_BUDGET + 5000], { "0.92": PICTURE_BUDGET + 1, "0.85": PICTURE_BUDGET - 1000 });
+    const r = await shrinkPicture(PNG, { opaque: true });
+    expect(r.url.startsWith("data:image/jpeg")).toBe(true);
+    expect([r.w, r.h]).toEqual([256, 192]); // 크기는 그대로(흐려지지 않는다)
+    expect(calls.map((c) => c.type)).toEqual(["image/png", "image/jpeg", "image/jpeg"]);
+    expect(calls.filter((c) => c.type === "image/jpeg").map((c) => c.q)).toEqual([0.92, 0.85]);
+    expect(calls.every((c) => c.w === 256)).toBe(true);
+    expect(fills).toContain("#fff"); // JPEG 엔 알파가 없다 — 흰 바탕을 먼저
+  });
+
+  it("사진(opaque): JPEG 도 다 예산을 넘으면 그제야 한 단계 작은 크기로", async () => {
+    const { calls } = stubBake([PICTURE_BUDGET + 5000, PICTURE_BUDGET + 5000], { "0.92": PICTURE_BUDGET + 1, "0.85": PICTURE_BUDGET + 1, "0.78": PICTURE_BUDGET + 1 });
+    const r = await shrinkPicture(PNG, { opaque: true });
+    expect(r.w).toBeLessThan(256); // 224 단계에서 다시
+    expect(calls.filter((c) => c.w === 256 && c.type === "image/jpeg")).toHaveLength(3);
+  });
+
+  it("투명한 곳이 있는 그림(채팅 낙서)은 JPEG 로 안 굽는다(알파를 잃는다) — 예전처럼 PNG 로만 줄인다", async () => {
+    const { calls, fills } = stubBake([PICTURE_BUDGET + 5000, PICTURE_BUDGET - 10]);
+    const r = await shrinkPicture(PNG);
+    expect(r.url.startsWith("data:image/png")).toBe(true);
+    expect(calls.some((c) => c.type === "image/jpeg")).toBe(false);
+    expect(fills).not.toContain("#fff"); // 투명한 곳은 투명 그대로
+    expect(r.w).toBeLessThan(256);
+  });
+
+  it("JPEG 사진은 선물 모양의 그림 검사를 통과한다(gift-shape IMG_SRC 가 jpeg 를 받는다)", () => {
+    const shape = validateShape({ parts: [{ t: "rrect", x: 0, y: -10, w: 20, h: 20, rad: 1, rot: 0, c: "white" }], img: { x: 0, y: -10, w: 10, h: 10, src: JPG } });
+    expect(shape.img?.src).toBe(JPG);
   });
 });
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { coatColors, hex2rgb } from "./engine/coat-colors";
 import { createNeko, type NekoAppearance } from "./engine/neko-engine";
 import { useNekoStore } from "./nekoStore";
+import { useNekoRim } from "./nekoRim";
 
 /**
  * 사이드바 밖에서 네코를 보여 주는 두 가지.
@@ -158,6 +159,7 @@ function shape(cv: HTMLCanvasElement, head: NekoShape["head"], k: number): strin
 /** 지금 외형의 네코 그림. 그리는 동안(외형별 처음 한 번, 1초 안)은 빈 자리. */
 export function NekoPortrait({ size, className }: { size: number; className?: string }) {
   const appearance = useNekoStore((s) => s.appearance);
+  const rim = useNekoRim(appearance, size); // 바탕에 묻히는 털 색(다크 + 까망 등)이면 옅은 테두리
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
@@ -165,7 +167,7 @@ export function NekoPortrait({ size, className }: { size: number; className?: st
     return () => { alive = false; };
   }, [appearance]);
   return src
-    ? <img className={className} src={src} width={size} height={size} alt="" aria-hidden="true" draggable={false} />
+    ? <img className={className} src={src} width={size} height={size} alt="" aria-hidden="true" draggable={false} style={rim ? { filter: rim } : undefined} />
     : <span className={className} style={{ display: "inline-block", width: size, height: size }} aria-hidden="true" />;
 }
 
@@ -175,6 +177,7 @@ export function NekoPortrait({ size, className }: { size: number; className?: st
  */
 export function NekoBootCat({ size, durationMs, onDone }: { size: number; durationMs: number; onDone?: () => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const rim = useNekoRim(useNekoStore((s) => s.appearance), size); // 다크 모드 + 까망·라이트 + 하양이면 옅은 테두리(바탕은 모드 그대로)
   const done = useRef(onDone);
   done.current = onDone;
   useEffect(() => {
@@ -197,5 +200,5 @@ export function NekoBootCat({ size, durationMs, onDone }: { size: number; durati
       neko?.destroy();
     };
   }, [durationMs]);
-  return <canvas ref={ref} style={{ width: size * 1.4, height: size }} aria-hidden="true" />;
+  return <canvas ref={ref} style={{ width: size * 1.4, height: size, ...(rim ? { filter: rim } : {}) }} aria-hidden="true" />;
 }

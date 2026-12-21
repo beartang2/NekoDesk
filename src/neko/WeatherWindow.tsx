@@ -9,7 +9,9 @@ import { useNekoStore } from "./nekoStore";
 import { decorItems, useNekoGifts } from "./gifts";
 import { holdTops, useNekoFurniture } from "./furniture";
 import { drawerShown } from "../lib/useShown";
-import { WINDOW_PAD, WINDOW_SILL, drawWindow, skyAt, weatherKind, type WeatherKind, type WindowState } from "./weatherWindowDraw";
+import { STORM_FLASH_S, WINDOW_PAD, WINDOW_SILL, drawWindow, skyAt, weatherKind, type WeatherKind, type WindowState } from "./weatherWindowDraw";
+import { usePixel, type PixelState } from "./usePixel";
+import { cellRect, dropLayerDot, layerDot, stageGrid, type LayerSlot } from "./engine/pixel-layer";
 import "./WeatherWindow.css";
 
 /** 날씨 움직임 프레임 간격(약 15fps) */
@@ -43,6 +45,9 @@ export function WeatherWindow({ place }: { place: "sidebar" | "dock" }) {
   const [size, setSize] = useState({ w: 0, h: 0 });
   const weather = useWeatherNow();
   const rects = roomWindows(place, size.w, size.h);
+  // 도트 렌더(개발자 스위치): 창 캔버스를 무대 칸 격자의 칸 경계에 얹는다(engine/pixel-layer). 꺼져 있으면 null — 아래 모든 길이 예전 그대로
+  const pixel = usePixel();
+  const dotCv = pixel && size.w > 0 && size.h > 0 ? rects.map((r) => cellRect(stageGrid(size.w, size.h, pixel.dot), pixel.dot, r.x - WINDOW_PAD, r.y - WINDOW_PAD, r.w + 2 * WINDOW_PAD, r.h + 2 * WINDOW_PAD + WINDOW_SILL)) : null;
   const rect = rects[0];
   const ctrl = useNekoController();
   const catHere = useNekoStore((s) => s.stage.placement === place);
@@ -63,9 +68,11 @@ export function WeatherWindow({ place }: { place: "sidebar" | "dock" }) {
   }, []);
 
   // 그리기 상태는 ref 로(매 프레임 React 를 거치지 않는다)
-  const live = useRef({ kind: "clear" as WeatherKind, prev: null as WeatherKind | null, fadeAt: 0, open: 0, t: 0, weather, rects, wake: () => {} });
+  const live = useRef({ kind: "clear" as WeatherKind, prev: null as WeatherKind | null, fadeAt: 0, open: 0, t: 0, weather, rects, size, pixel: null as PixelState | null, slots: [{}, {}] as LayerSlot[], wake: () => {} });
   live.current.weather = weather;
   live.current.rects = rects;
+  live.current.size = size;
+  live.current.pixel = pixel;
 
   // 날씨가 바뀌면 겹쳐 바꾼다(처음 받은 날씨는 그냥 — 커튼이 열리며 보인다)
   const kind = weather ? weatherKind(weather.code) : null;
@@ -76,7 +83,7 @@ export function WeatherWindow({ place }: { place: "sidebar" | "dock" }) {
       L.kind = kind;
     }
     L.wake();
-  }, [kind, weather, rect?.x, rect?.w, rect?.h]);
+  }, [kind, weather, rect?.x, rect?.w, rect?.h, pixel]);
 
   // 창문 누르기(맥 클릭·폰 탭). 창문은 고양이 무대·선물 그림 밑이라 직접 못 받는다 — 화면 전체의 눌림 중
   // 이 창 위에서 거의 움직이지 않고 짧게 뗀 것만 고른다. 고양이·선물 위면 그쪽 몫, 위에 뜬 버튼·창이면 그쪽 몫
@@ -127,7 +134,13 @@ export function WeatherWindow({ place }: { place: "sidebar" | "dock" }) {
       // 멈춰 있으면 커튼·겹침은 바로 끝으로, 날씨 시계는 그대로
       if (!run) { L.open = target; L.prev = null; }
       else if (L.open !== target) L.open = target ? Math.min(1, L.open + dt / CURTAIN_S) : Math.max(0, L.open - dt / CURTAIN_S);
-      else if (L.open === 1) L.t += dt; // 다 열린 뒤에만 창밖이 움직인다
+      else if (L.open === 1) {
+        const t0 = L.t;
+        L.t += dt; // 다 열린 뒤에만 창밖이 움직인다
+        // 천둥이 번쩍였다: 고양이가 이 방에 있으면 엔진에 알린다(천둥에 숨기 — 같은 때 쏙 숨는다)
+        const { ctrl: c, catHere: here } = hitRef.current;
+        if (L.kind === "storm" && here && Math.floor(L.t / STORM_FLASH_S) > Math.floor(t0 / STORM_FLASH_S)) c?.lightning?.();
+      }
       const fade = L.prev ? Math.min(1, (now - L.fadeAt) / 1000 / FADE_S) : 1;
       if (fade >= 1) L.prev = null;
 
@@ -137,14 +150,26 @@ export function WeatherWindow({ place }: { place: "sidebar" | "dock" }) {
       // 창이 여럿이면 한 풍경을 나눠 본다(같은 구름이 두 번 보이지 않게). 사이 벽은 건너뛰고 창끼리 붙인 풍경 —
       // 벽 뒤로 해가 숨지 않게
       const span = rs.reduce((a, r) => a + r.w, 0);
+      const px = L.pixel, view = (i: number) => (rs.length > 1 ? { x: rs.slice(0, i).reduce((a, q) => a + q.w, 0), w: span } : undefined);
+      if (!px) L.slots.forEach(dropLayerDot); // 꺼졌다: 도트 버퍼를 놓는다(캔버스 크기·그림은 아래 옛 길이 다시 정한다)
       rs.forEach((r, i) => {
+        if (px && cvs[i] && L.size.w > 0 && L.size.h > 0) { // 도트 렌더: 낮은 해상도 버퍼에 그려 도트로 바꿔 내보낸다. 날씨 움직임 주기(위 loop)에만 불린다
+          const cr = cellRect(stageGrid(L.size.w, L.size.h, px.dot), px.dot, r.x - WINDOW_PAD, r.y - WINDOW_PAD, r.w + 2 * WINDOW_PAD, r.h + 2 * WINDOW_PAD + WINDOW_SILL);
+          const dd = layerDot(L.slots[i], cvs[i]), s = 1 / px.dot;
+          dd.size(cr.cw, cr.ch);
+          dd.begin();
+          dd.ctx.setTransform(s, 0, 0, s, cr.tx, cr.ty);
+          drawWindow(dd.ctx, r.w, r.h, st, view(i), { unit: px.dot, ox: r.x, oy: r.y });
+          dd.end();
+          return;
+        }
         const cv = cvs[i], g = cv?.getContext("2d");
         if (!cv || !g) return;
         const W = r.w + 2 * WINDOW_PAD, H = r.h + 2 * WINDOW_PAD + WINDOW_SILL;
         if (cv.width !== Math.round(W * d) || cv.height !== Math.round(H * d)) { cv.width = Math.round(W * d); cv.height = Math.round(H * d); }
         g.setTransform(d, 0, 0, d, 0, 0);
         g.clearRect(0, 0, W, H);
-        drawWindow(g, r.w, r.h, st, rs.length > 1 ? { x: rs.slice(0, i).reduce((a, q) => a + q.w, 0), w: span } : undefined);
+        drawWindow(g, r.w, r.h, st, view(i));
       });
     };
     const loop = () => {
@@ -181,7 +206,7 @@ export function WeatherWindow({ place }: { place: "sidebar" | "dock" }) {
             ref={ref}
             className="weather-window__cv"
             style={r
-              ? { left: r.x - WINDOW_PAD, top: r.y - WINDOW_PAD, width: r.w + 2 * WINDOW_PAD, height: r.h + 2 * WINDOW_PAD + WINDOW_SILL }
+              ? (dotCv?.[i] ? { left: dotCv[i].left, top: dotCv[i].top, width: dotCv[i].width, height: dotCv[i].height } : { left: r.x - WINDOW_PAD, top: r.y - WINDOW_PAD, width: r.w + 2 * WINDOW_PAD, height: r.h + 2 * WINDOW_PAD + WINDOW_SILL })
               : { display: "none" }}
           />
         );

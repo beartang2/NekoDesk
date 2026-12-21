@@ -9,18 +9,19 @@ pub fn ambient_probe(app: tauri::AppHandle) -> Result<crate::ambient::Probe, App
     crate::ambient::probe(&app)
 }
 
-/// 다른 앱 따라 하기: 켜져 있는 음악 앱이 재생 중인가(처음 한 번 '자동화' 권한 창).
+/// 다른 앱 따라 하기: 음악을 듣는 중인가와 소리가 나오는 곳(이어폰이면 헤드폰, 스피커면 몸 흔들기 — 사용자 결정 2026-12-16).
+/// macOS 14.4+ 는 Core Audio(권한 창 없음), 그 전은 켜져 있는 음악 앱에 묻는다(처음 한 번 '자동화' 권한 창)
 #[cfg(target_os = "macos")]
 #[tauri::command(async)]
-pub fn ambient_music(app: tauri::AppHandle) -> Result<bool, AppError> {
+pub fn ambient_music(app: tauri::AppHandle) -> Result<crate::audio_out::Music, AppError> {
     crate::ambient::music(&app)
 }
 
-/// 폰: 다른 앱에서 소리가 나오는 중인가(네코가 헤드폰을 낀다).
+/// 폰: 다른 앱에서 소리가 나오는 중인가와 소리가 나오는 곳(AVAudioSession — 권한 없음)
 #[cfg(target_os = "ios")]
 #[tauri::command(async)]
-pub fn ambient_music() -> bool {
-    crate::ios_other_audio_playing()
+pub fn ambient_music() -> crate::audio_out::Music {
+    crate::audio_out::Music { playing: crate::ios_other_audio_playing(), out: crate::ios_audio_out() }
 }
 
 /// 폰: 음악 앱 다루기(도구 music.control). action = play·pause·next·previous·now·search

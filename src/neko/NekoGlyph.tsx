@@ -143,8 +143,8 @@ export function PoseGlyph({ pose, ear, className }: { pose: NekoPose; ear: Shape
   );
 }
 
-/** 털 색 동그라미 위 무늬 */
-export function PatternGlyph({ pattern, base, className }: { pattern: NekoPattern; base: string; className?: string }) {
+/** 털 색 동그라미 위 무늬. 삼색은 흰 바탕에 털 색(base)과 다른 한 색(alt) 얼룩 */
+export function PatternGlyph({ pattern, base, alt = "#2a2426", className }: { pattern: NekoPattern; base: string; alt?: string; className?: string }) {
   const id = useId().replace(/:/g, "");
   return (
     <svg className={className} viewBox="0 0 20 20" aria-hidden="true">
@@ -161,8 +161,8 @@ export function PatternGlyph({ pattern, base, className }: { pattern: NekoPatter
         {pattern === "calico" && (
           <>
             <rect width={20} height={20} fill="#fbf8f2" />
-            <path d="M-1 3 Q5 -1 9 4 Q8 9 2 9 Q-1 7 -1 3 Z" fill="#e2984a" />
-            <path d="M11 9 Q17 7 21 11 V18 Q15 19 12 15 Q10 12 11 9 Z" fill="#2a2426" />
+            <path d="M-1 3 Q5 -1 9 4 Q8 9 2 9 Q-1 7 -1 3 Z" fill={base} />
+            <path d="M11 9 Q17 7 21 11 V18 Q15 19 12 15 Q10 12 11 9 Z" fill={alt} />
           </>
         )}
         {pattern === "tabby" && (

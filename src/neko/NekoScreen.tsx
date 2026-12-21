@@ -5,6 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { mouthApi, type ShelfItem } from "../api/tauri";
 import { createNeko, type NekoController, type NekoEvents, type NekoMood, type NekoPose } from "./engine/neko-engine";
+import type { SnapBackdrop } from "./engine/backdrop-grid";
 import { useTrackpadPet } from "../hooks/useTrackpadPet";
 import { useNekoStore } from "./nekoStore";
 import type { NekoCmd, NekoEvt } from "./remoteNeko";
@@ -21,8 +22,9 @@ import "./NekoScreen.css";
  * - 클릭은 평소 뒤로 지나간다. Rust 가 커서를 보내 주면(`neko-screen-cursor`) 여기서 hit 로 고양이
  *   위인지 보고 `neko_screen_catch` 로 알린다. 클릭 통과를 켜고 끄는 건 Rust 만 한다.
  * - 쓰다듬기(문지르기)도 그 커서로 센다 — 키 창이 아닌 창이라 웹뷰가 mousemove 를 못 받을 수 있다.
- * - 여러 모니터: 커서가 다른 모니터에 한동안 있으면(`neko-screen-away`) 그쪽으로 걸어 나간다. 끝을 넘으면
- *   Rust 가 창을 그 모니터로 옮기고(`neko-screen-moved`, 잡고 끌 때도) 여기서 세계를 옮긴다.
+ * - 여러 모니터: 커서가 다른 모니터에 한동안 있으면(`neko-screen-away`) 그쪽으로 걸어 나간다. 혼자 걷다가도 맞닿은 옆 모니터로
+ *   건너간다(엔진 chooseWander — 주인이 다른 데스크탑이면 안 건넌다). 끝을 넘으면 Rust 가 창을 그 모니터로 옮기고(`neko-screen-moved`,
+ *   잡고 끌 때도) 여기서 세계를 옮긴다.
  * - 마당 선물은 모니터마다 선물 창(NekoDecorScreen)이 그린다. 여기 엔진은 갖고 노느라 잡은 것만 그리고 `decorHeld` 로 알린다.
  * - 파일 물려주기(§7): 입은 앱 보관함과 따로다 — 네코에게 놓은 것만, 최근 3개를 문다. 파일을 끌면(Rust `neko-screen-file-drag`) 커서 쪽으로 오고,
  *   몸·입에 놓으면 Rust 가 놓기 이벤트의 경로로 입에 넣는다. 커서가 얼굴 안에 가만히(ARCH_HOLD_MS) 있으면 머리 위 아치
@@ -60,16 +62,21 @@ const HELD_EVERY_MS = 16;
 /** 화면 창이 스스로 다루는 것. 메인 창 명령으로는 부르지 않는다 */
 const LOCAL_ONLY: ReadonlySet<string> = new Set([
   "pause", "resume", "resize", "destroy", "setMaxFps", "setScale", "setGround", "on", "shiftWorld", "setMonitors", "setEdges", "walkOut", "setPerches",
-  "setOwner", "call", "arrive", "seekFailed", "advance",
+  "setOwner", "call", "arrive", "seekFailed", "advance", "setBackdrop",
 ]);
-/** 주인이 다른 데스크탑에 가 고양이 창이 안 보이는 동안(그리기가 멈춘다) 시간을 흘리는 간격 */
-const OWNER_TICK_MS = 100;
+/** 안 그리는 동안(주인이 다른 데스크탑·가려짐 — 그리기가 멈춘다) 시간을 흘려 달라고 엔진을 부르는 간격. 그리는 중엔 엔진이 그냥 돌아간다.
+ *  안 보이는 창의 타이머는 1초 넘게 늦춰져도 엔진이 벽시계로 지난 만큼을 따라잡는다 */
+const UNSEEN_TICK_MS = 100;
+/** 네코 뒤 화면 밝기를 읽는 간격(Rust, 화면 녹화 권한이 있을 때만) */
+const BACKDROP_MS = 1500;
+/** 사진 뒤 화면 색을 기다리는 가장 긴 시간(ms) — 넘으면 옅은 포인트 색 그대로 찍는다 */
+const SNAP_BG_MS = 500;
 /** 고양이 자리를 Rust 에 다시 알리는 움직임(px). 캣타워 '창 근처' 판단용이라 거칠어도 된다 */
 const CAT_AT_STEP = 60;
 const CLOSED = { left: false, right: false } as const;
 /** 다른 모니터로 걸어 나가라고 다시 이르는 간격(하던 활동이 끝나 한가해졌을 때 이어 가게) */
 const WALK_OUT_EVERY_MS = 1000;
-const FORWARD: (keyof NekoEvents)[] = ["pet", "nyang", "annoyed", "sulkPet", "grab", "drop", "activity", "label", "error", "decorMove", "decorPlayed", "decorHeld", "play", "wandBite", "exit", "put"];
+const FORWARD: (keyof NekoEvents)[] = ["snowman", "pet", "nyang", "annoyed", "sulkPet", "grab", "drop", "activity", "label", "error", "decorMove", "decorTap", "decorPlayed", "decorHeld", "play", "wandBite", "exit", "put", "fly", "devFlyResult", "moment", "pixelCost"];
 /** 엔진이 파일 물려주기(§7)에 더하는 것(집사). 엔진이 아직 없으면 건너뛴다 */
 interface FileDragApi {
   fileDrag(at: [number, number] | null): void;
@@ -259,15 +266,19 @@ export function NekoScreen() {
     // 캣타워(neko_perch.rs): 고양이 자리(크게 움직였을 때만)와 올라탄 창 번호를 Rust 에 — 근처면 창을 자주 읽고, 올라탄 창은 따라 읽어 움직이면 같이 태운다
     let catSent: [number, number] | null = null;
     let perchSent: number | null = null;
+    let droppedSeen = 0;
     const reportCat = () => {
       const r = ctrl.region, at: [number, number] = [r.x + r.w / 2, r.y + r.h * 0.7];
       const win = ctrl.perch ? Number(ctrl.perch.split(":")[0]) : null, perch = Number.isFinite(win) ? win : null;
       const moved = !catSent || Math.hypot(at[0] - catSent[0], at[1] - catSent[1]) > CAT_AT_STEP;
       if (!moved && perch === perchSent) return;
       if (perch !== perchSent) wake(); // 창에 올라타거나 떨어짐
+      // 엔진이 떨어뜨려 창에서 내려왔으면 그 까닭을 같이(Rust 가 로그에) — 제 발로 내려오거나 잡혔으면 없다
+      const d = ctrl.dropped, why = perch === null && perchSent !== null && d.n !== droppedSeen ? d.why : null;
+      droppedSeen = d.n;
       if (moved) catSent = at;
       perchSent = perch;
-      void invoke("neko_screen_cat", { at: moved ? at : null, perch }).catch(() => {});
+      void invoke("neko_screen_cat", { at: moved ? at : null, perch, why }).catch(() => {});
     };
     // 창 탐험(tower)을 할 만한가를 메인 창(감독이 혼자 놀 거리를 고를 때)에 — 바뀔 때만
     let towerSent: boolean | null = null;
@@ -362,27 +373,38 @@ export function NekoScreen() {
     window.addEventListener("pointerup", onRelease, true);
     window.addEventListener("pointercancel", onRelease, true);
     // 데스크탑(Spaces): 고양이 창은 한 데스크탑에만 있다. 주인이 넘겨 떠나면(false) 고양이는 그 자리에서 제 할 일을 하다 상태대로
-    // 알아채고 두리번 뒤 찾으러 온다(seek → Rust 가 창을 지금 데스크탑으로 → arrive). 안 보이는 동안은 타이머로 시간을 흘린다
-    let ownerTimer: ReturnType<typeof setInterval> | undefined;
-    const setOwner = (here: boolean) => {
-      ctrl.setOwner(here);
-      clearInterval(ownerTimer);
-      ownerTimer = here ? undefined : setInterval(() => ctrl.advance(OWNER_TICK_MS / 1000), OWNER_TICK_MS);
-    };
+    // 알아채고 두리번 뒤 찾으러 온다(seek → Rust 가 창을 지금 데스크탑으로 → arrive). 안 보이는 동안(다른 데스크탑·가려짐)은 타이머로
+    // 시간을 흘린다 — 그리는 동안엔 엔진이 아무것도 안 한다
+    const unseenTimer = setInterval(() => ctrl.advance(UNSEEN_TICK_MS / 1000), UNSEEN_TICK_MS);
+    // 네코 뒤 화면 밝기(0~1, 못 읽으면 null) → 엔진이 그 뒤에 맞춰 색을 바꾼다(setBackdrop). 마당이 안 보이면(잠금·숨김·
+    // 다른 데스크탑) 안 읽는다. Rust 도 같은 걸 거른다
+    let ownerHere = true;
+    let reading = false;
+    const setBackdrop = (v: number | null) => (ctrl as NekoController & { setBackdrop?(b: number | null): void }).setBackdrop?.(v);
+    const backdropTimer = setInterval(() => {
+      if (reading || !active || !ownerHere || document.hidden) return;
+      reading = true;
+      const { x, y, r } = ctrl.head;
+      void invoke<number | null>("neko_screen_backdrop", { at: [x - 2 * r, y - 1.5 * r, 4 * r, 4 * r] })
+        .then(setBackdrop, () => setBackdrop(null))
+        .finally(() => { reading = false; });
+    }, BACKDROP_MS);
     const offSeek = ctrl.on("seek", () => {
-      void invoke<"moved" | "here" | "away">("neko_screen_follow")
+      // left·right: 옮겼다 — 그쪽 끝에서 들어온다(떠날 때 본 미끄럼), moved: 옮겼다 — 쪽은 모른다(가까운 끝)
+      void invoke<"left" | "right" | "moved" | "here" | "away">("neko_screen_follow")
         .then((r) => {
           if (r === "away") { ctrl.seekFailed(); return; }
-          setOwner(true);
-          if (r !== "moved") return; // 그새 주인이 돌아왔다: 그 자리에 그대로
-          ctrl.arrive();
+          ctrl.setOwner(true);
+          ownerHere = true;
+          if (r === "here") return; // 그새 주인이 돌아왔다: 그 자리에 그대로
+          ctrl.arrive(r === "moved" ? undefined : r);
           wake();
-          requestAnimationFrame(() => void invoke("neko_screen_reveal").catch(() => {}));
+          requestAnimationFrame(() => requestAnimationFrame(() => void invoke("neko_screen_reveal").catch(() => {}))); // 새 자리 그림이 올라온 뒤에
         })
         .catch(() => ctrl.seekFailed());
     });
     const offEdge = ctrl.on("edge", (side) => {
-      void invoke<boolean>("neko_screen_cross", { side })
+      void invoke<boolean>("neko_screen_cross", { side, fly: ctrl.flyCross === side }) // 날아 돌아가는 중이면 커서와 상관없이 그쪽 모니터로
         .then((moved) => { if (!moved) { outAt = 0; ctrl.setEdges(CLOSED); } })
         .catch(() => ctrl.setEdges(CLOSED));
     });
@@ -406,12 +428,27 @@ export function NekoScreen() {
       }),
     );
 
+    // 사진첩(사용자 결정 2026-12-17): 사진 뒤에 깔 화면 색은 찍는 순간 한 번만 읽는다(상시 읽기 아님 — Rust 가 8×5 칸 평균 색만 돌려주고 그림은
+    // 안 남긴다). 권한 없음·안 보임·시간 초과·오류면 null — 엔진이 옅은 포인트 색을 깐다. 사진은 늘 찍힌다
+    const snapWithBackdrop = async (tag: string) => {
+      const at = ctrl.snapRect();
+      let bg: SnapBackdrop | null = null;
+      if (at) {
+        bg = await Promise.race([
+          invoke<SnapBackdrop | null>("neko_screen_backdrop_colors", { at: [at.x, at.y, at.w, at.h] }).catch(() => null),
+          new Promise<null>((done) => setTimeout(() => done(null), SNAP_BG_MS)),
+        ]);
+      }
+      ctrl.snap(tag, bg);
+    };
+
     // 이 창 앞으로 온 것만 듣는다. 그냥 listen 은 대상이 Any 라 다른 창(다른 모니터 선물 창) 앞 이벤트까지 받는다
     const me = getCurrentWindow();
     const offs = [
       me.listen<NekoCmd>("neko-cmd", ({ payload: { m, args } }) => {
         const fn = (ctrl as unknown as Record<string, unknown>)[m];
         if (LOCAL_ONLY.has(m) || typeof fn !== "function") return;
+        if (m === "snap") { void snapWithBackdrop(String(args[0])); return; } // 사진: 찍는 순간 한 번 뒤 화면 색을 읽어 같이 넘긴다
         (fn as (...a: unknown[]) => unknown).apply(ctrl, args);
         if (m === "setMood") { mood = args[0] as NekoMood; fps(); }
         if (m === "setPose") { pose = args[0] as NekoPose; fps(); }
@@ -453,7 +490,7 @@ export function NekoScreen() {
       }),
       me.listen<Layout>("neko-screen-layout", ({ payload }) => ctrl.setGround(payload.ground)),
       // 데스크탑(Spaces)을 넘겼다(Rust 가 NSWorkspace 알림으로): 주인이 고양이 데스크탑에 있나
-      me.listen<boolean>("neko-screen-space", ({ payload }) => setOwner(payload)),
+      me.listen<boolean>("neko-screen-space", ({ payload }) => { ownerHere = payload; ctrl.setOwner(payload); }),
       // 빠른 질문으로 네코를 불렀다: 다른 데스크탑에 남아 있으면 들린다
       me.listen("neko-screen-call", () => ctrl.call()),
       me.listen<Side | null>("neko-screen-away", ({ payload }) => {
@@ -470,7 +507,9 @@ export function NekoScreen() {
         outAt = 0;
         cursor = null;
         // 보이기 전에 알린 목덜미는 Rust 가 버린다 — 손이 멈춰 있어도 보인 뒤 한 번 더 알리게
-        requestAnimationFrame(() => void invoke("neko_screen_reveal").then(() => { heldSent = null; }).catch(() => {}));
+        // 두 프레임 뒤에 보인다(첫 화면과 같이): 한 프레임 뒤면 새 자리를 그린 화면이 아직 안 올라와, 옮긴 창에 옛 그림(옛 모니터 끝에 있던 고양이)이
+        // 반대쪽 끝에 한 번 비쳤다(사용자 2026-12-16 — 창 넘어갈 때 반대쪽에서 네코가 튄다)
+        requestAnimationFrame(() => requestAnimationFrame(() => void invoke("neko_screen_reveal").then(() => { heldSent = null; }).catch(() => {})));
       }),
       // 모니터를 꽂거나 뺐다. 창을 옮길 땐 neko-screen-moved 가 준 목록을 쓴다 — 이 알림은 조금 늦게 와 옛 모니터 기준일 수 있다
       me.listen<Screens>("neko-screens", ({ payload }) => setMonitors(payload)),
@@ -514,7 +553,8 @@ export function NekoScreen() {
       clearTimeout(wakeTimer);
       clearInterval(whyTimer);
       clearTimeout(fallTimer);
-      clearInterval(ownerTimer);
+      clearInterval(unseenTimer);
+      clearInterval(backdropTimer);
       offSeek();
       offEdge();
       offMenu();

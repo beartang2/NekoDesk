@@ -1,0 +1,239 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SNOW_R, snowBalls, snowLayer, stackYs, type SnowView } from "./snowman";
+import { drawSnowmanDeco } from "./weather-play";
+
+/** 마당에 남는 눈사람 그림·움직임·클릭(사용자 2026-12-17): 눈덩이 자리는 엔진이 쌓는 식과 같고, 일이 있을 때만 움직이고, 누르면 부서진다 */
+const V: SnowView = { id: "a", u: 0.5, levels: 3, m: 1, rot: [0.4, 1.1, 2], melting: false, W: 1000, H: 600, floorY: 560, scale: 1, accent: "#6a4fd3", dark: false };
+const g = { W: 1000, floorY: 560, S: 1 };
+let raf: ReturnType<typeof vi.fn>, clears = 0, drawn: string[] = [];
+beforeEach(() => {
+  raf = vi.fn(() => 1);
+  clears = 0; drawn = [];
+  vi.stubGlobal("requestAnimationFrame", raf);
+  vi.stubGlobal("cancelAnimationFrame", () => {});
+  const ctx = new Proxy({} as Record<string, unknown>, {
+    get: (t, k: string) => (k in t ? t[k] : /Gradient$/.test(k) ? () => ({ addColorStop() {} }) : k === "clearRect" ? () => { clears++; } : () => { drawn.push(k); }),
+    set: (t, k: string, v) => { t[k] = v; return true; },
+  });
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as never);
+});
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+describe("눈덩이 자리", () => {
+  it("다 쌓은 모습(m=1)은 엔진과 같다: 반지름 24·18·13(S 배), 아래 눈덩이는 바닥에 닿고 위는 0.8 겹쳐 올라앉는다", () => {
+    const b = snowBalls({ u: 0.5, levels: 3, m: 1 }, g);
+    expect(b.map((o) => o.r)).toEqual(SNOW_R);
+    expect(b[0].y).toBe(560 - 24);
+    expect(b[1].y).toBeCloseTo(b[0].y - (24 + 18) * 0.8);
+    expect(b[2].y).toBeCloseTo(b[1].y - (18 + 13) * 0.8);
+    expect(new Set(b.map((o) => o.x))).toEqual(new Set([500]));
+    expect(stackYs([10, 5], 100)).toEqual([90, 90 - 12]);
+    expect(snowBalls({ u: 0.5, levels: 2, m: 1 }, { ...g, S: 2 }).map((o) => o.r)).toEqual([48, 36]);
+  });
+
+  it("눈덩이마다 구른 각도(무늬)를 그대로 넘긴다 — 엔진이 쌓을 때 그린 것과 같게. 모르면 0", () => {
+    expect(snowBalls(V, g).map((o) => o.rot)).toEqual([0.4, 1.1, 2]);
+    expect(snowBalls({ u: 0.5, levels: 2, m: 1 }, g).map((o) => o.rot)).toEqual([0, 0]);
+  });
+
+  it("녹을수록 작아지고 바닥에 붙어 있다. 다 녹아도 점은 아니다(0.3배)", () => {
+    const full = snowBalls({ u: 0.5, levels: 3, m: 1 }, g), half = snowBalls({ u: 0.5, levels: 3, m: 0.5 }, g), low = snowBalls({ u: 0.5, levels: 3, m: 0 }, g);
+    expect(half[0].r).toBeLessThan(full[0].r);
+    expect(low[0].r).toBeCloseTo(24 * 0.3);
+    for (const b of [full, half, low]) expect(b[0].y + b[0].r).toBeCloseTo(560); // 바닥에 닿아 있다
+    expect(half[2].y).toBeGreaterThan(full[2].y); // 키도 낮아진다
+  });
+});
+
+describe("선물 창의 눈사람 층 — 클릭과 부서지기", () => {
+  const make = (o: Parameters<typeof snowLayer>[1] = {}) => {
+    const onChange = vi.fn();
+    return { onChange, layer: snowLayer(document.createElement("canvas"), { onChange, manual: true, rand: () => 0.5, ...o }) };
+  };
+  const run = (layer: ReturnType<typeof snowLayer>, sec: number, dt = 0.05) => { for (let t = 0; t < sec - 1e-9; t += dt) layer.step(dt); };
+
+  it("눈덩이마다 칸을 준다 — 그 밖은 클릭이 뒤로 지나간다. 칸 모서리라도 눈 밖이면 안 받는다", () => {
+    const { layer } = make();
+    expect(layer.boxes()).toEqual([]);
+    layer.set(V);
+    const b = layer.boxes();
+    expect(b).toHaveLength(3);
+    expect(b[0]).toEqual([500 - 24, 560 - 48, 48, 48]);
+    expect(layer.hit(100, 100)).toBeNull();
+    expect(layer.hit(500 - 24 + 1, 560 - 48 + 1)).toBeNull(); // 아래 눈덩이 칸의 왼쪽 위 모서리 — 둥근 눈 밖
+    expect(layer.boxes()).toHaveLength(3);
+  });
+
+  it("누르면 부서진다: 칸이 없어지고(Rust 에 다시 알린다) 눈 뭉치·가루·목도리·단추 조각이 튀었다가 떨어져 사라진다. 치우기 전에 다시 온 같은 눈사람은 안 그린다", () => {
+    const { layer, onChange } = make();
+    layer.set(V);
+    onChange.mockClear();
+    expect(layer.hit(500, 536)).toBe("a");
+    expect(layer.boxes()).toEqual([]);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(layer.peek().ghost).toBe(true); // 몸이 바로 사라지지 않고 조각으로 나뉘며 옅어진다
+    const n0 = layer.peek().bits;
+    expect(n0).toBeGreaterThanOrEqual(3 * (7 + 9) + 6); // 눈덩이 셋 × (뭉치 7 + 가루 9) + 목도리 둘·단추 둘·눈 둘
+    const counts: number[] = [];
+    for (let i = 0; i < 40; i++) { layer.step(0.05); counts.push(layer.peek().bits); }
+    expect(counts[2]).toBe(n0); // 처음엔 다 떠 있다
+    expect(counts[counts.length - 1]).toBe(0); // 2초 안에 다 사라진다
+    expect(layer.peek().ghost).toBe(false);
+    expect(counts).toEqual([...counts].sort((a, b) => b - a)); // 줄기만 한다
+    layer.set(V); // 아직 안 치운 같은 눈사람
+    expect(layer.boxes()).toEqual([]);
+    expect(layer.hit(500, 536)).toBeNull();
+    layer.set({ ...V, id: "b" }); // 새 눈사람은 그린다
+    expect(layer.boxes()).toHaveLength(3);
+  });
+
+  it("눈사람이 한 번도 안 온 층에 시간이 흘러도 깨지지 않는다", () => {
+    const { layer } = make();
+    expect(() => layer.step(1)).not.toThrow();
+    expect(layer.boxes()).toEqual([]);
+  });
+
+  it("움직임 줄이기면 조각 없이 바로 사라진다", () => {
+    const { layer } = make({ still: () => true });
+    layer.set(V);
+    expect(layer.hit(500, 536)).toBe("a");
+    expect(layer.peek().bits).toBe(0);
+  });
+
+  it("보이던 눈사람이 치워지면 부서지고(다 녹은 게 아니니까), 계속 서 있는 건 안 부서진다", () => {
+    const { layer } = make();
+    layer.set(V);
+    layer.set({ ...V, m: 0.8 }); // 녹는 중
+    expect(layer.peek().bits).toBe(0);
+    layer.set(null);
+    expect(layer.peek()).toMatchObject({ away: false });
+    expect(layer.peek().bits).toBeGreaterThan(40);
+    expect(layer.boxes()).toEqual([]);
+  });
+
+  it("거의 다 녹은 눈사람이 없어지면 부서지지 않고 가라앉아 웅덩이로 — 칸은 바로 거둔다", () => {
+    const { layer } = make();
+    layer.set({ ...V, m: 0.2 });
+    layer.set(null);
+    expect(layer.peek()).toMatchObject({ away: true, bits: 0 });
+    expect(layer.boxes()).toEqual([]);
+    run(layer, 2);
+    expect(layer.peek().away).toBe(false);
+  });
+});
+
+describe("살랑·반짝·물방울 — 일이 있을 때만", () => {
+  const make = (o: Parameters<typeof snowLayer>[1] = {}) => snowLayer(document.createElement("canvas"), { manual: true, rand: () => 0.5, ...o });
+  /** dt 초씩 sec 초 돌리며 본 것을 모은다 */
+  function watch(layer: ReturnType<typeof snowLayer>, sec: number, dt = 0.05) {
+    const seen = { sway: 0, glint: false, drops: 0, ripples: 0, first: { sway: 0, glint: 0, drop: 0 } };
+    for (let t = 0; t < sec - 1e-9; t += dt) {
+      layer.step(dt);
+      const p = layer.peek();
+      if (Math.abs(p.sway) > Math.abs(seen.sway)) seen.sway = p.sway;
+      if (Math.abs(p.sway) > 0.2 && !seen.first.sway) seen.first.sway = t;
+      if (p.glint && !seen.glint) { seen.glint = true; seen.first.glint = t; }
+      if (p.drops && !seen.first.drop) seen.first.drop = t;
+      seen.drops = Math.max(seen.drops, p.drops); seen.ripples = Math.max(seen.ripples, p.ripples);
+    }
+    return seen;
+  }
+
+  it("고양이 창이 같은 눈사람을 아직 그리는 동안(hold)은 가만히 있다 — 걷히면 조금 있다 목도리가 한 번 살랑이고 가끔 반짝인다", () => {
+    const layer = make();
+    layer.set({ ...V, hold: true });
+    expect(watch(layer, 60)).toMatchObject({ sway: 0, glint: false, drops: 0 }); // 가려 있는 동안 움직이면 걷힐 때 튀어나온다
+    layer.set({ ...V, hold: false });
+    const seen = watch(layer, 40);
+    expect(seen.first.sway).toBeGreaterThan(1.4);
+    expect(Math.abs(seen.sway)).toBeGreaterThan(0.5);
+    expect(Math.abs(seen.sway)).toBeLessThanOrEqual(1);
+    expect(seen.glint).toBe(true);
+    expect(seen.first.glint).toBeGreaterThan(1.4);
+    expect(seen.drops).toBe(0); // 안 녹는다
+    layer.step(0.05);
+    // 살랑이는 건 몇 초뿐 — 다시 가만히
+    const later = watch(layer, 3);
+    expect(Math.abs(layer.peek().sway)).toBeLessThanOrEqual(1);
+    expect(later.drops).toBe(0);
+  });
+
+  it("움직임 줄이기: 살랑·반짝·물방울 다 끈다(멈춘 그림만)", () => {
+    const layer = make({ still: () => true });
+    layer.set({ ...V, m: 0.6, melting: true });
+    const seen = watch(layer, 40);
+    expect(seen).toMatchObject({ sway: 0, glint: false, drops: 0, ripples: 0 });
+  });
+
+  it("녹는 중(영상 기온)이면 눈덩이 아래에서 물방울이 똑 떨어져 웅덩이에 물결이 인다. 얼어 있거나 안 녹았으면 안 떨어진다", () => {
+    const melting = make();
+    melting.set({ ...V, m: 0.6, melting: true });
+    const seen = watch(melting, 20);
+    expect(seen.drops).toBeGreaterThan(0);
+    expect(seen.ripples).toBeGreaterThan(0);
+    expect(seen.first.drop).toBeGreaterThan(1.4); // 막 보이고 조금 있다
+    const frozen = make();
+    frozen.set({ ...V, m: 0.6, melting: false });
+    expect(watch(frozen, 30)).toMatchObject({ drops: 0, ripples: 0 });
+    const whole = make();
+    whole.set({ ...V, m: 1, melting: true }); // 아직 하나도 안 녹았다
+    expect(watch(whole, 30).drops).toBe(0);
+  });
+
+  it("더 녹을수록 물방울이 자주 떨어진다", () => {
+    const n = (m: number) => { const l = make(); l.set({ ...V, m, melting: true }); let c = 0, was = 0; for (let t = 0; t < 60; t += 0.05) { l.step(0.05); const d = l.peek().drops; if (d > was) c++; was = d; } return c; };
+    expect(n(0.2)).toBeGreaterThan(n(0.9));
+  });
+
+  it("크기가 바뀌면(녹음) 한 번에 줄지 않고 녹아내린다 — 클릭 칸도 따라간다", () => {
+    const layer = make();
+    layer.set(V);
+    const w0 = layer.boxes()[0][2];
+    layer.set({ ...V, m: 0.5 });
+    expect(layer.peek().m).toBe(1); // 바로 안 줄었다
+    layer.step(0.2);
+    const mid = layer.peek().m;
+    expect(mid).toBeLessThan(1);
+    expect(mid).toBeGreaterThan(0.5);
+    expect(layer.boxes()[0][2]).toBeLessThan(w0);
+    for (let i = 0; i < 100; i++) layer.step(0.05);
+    expect(layer.peek().m).toBeCloseTo(0.5, 3);
+  });
+
+  it("스스로 돌 때: 일이 없으면 다시 안 그리고(타이머 하나만 자고 있다), 일이 생기는 때에만 깨어 프레임을 돈다", () => {
+    let clock = 1000;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"] });
+    const layer = snowLayer(document.createElement("canvas"), { rand: () => 0.5 });
+    layer.set(V);
+    const painted = clears;
+    expect(vi.getTimerCount()).toBe(1); // 다음 일(살랑)까지 자는 타이머
+    clock += 3000; vi.advanceTimersByTime(3000); // 살랑이기 전(3.5초 — rand 0.5)
+    expect(clears).toBe(painted);
+    clock += 1000; vi.advanceTimersByTime(1000); // 살랑이기 시작
+    expect(clears).toBeGreaterThan(painted);
+    layer.destroy();
+  });
+});
+
+describe("목도리 살랑(drawSnowmanDeco 의 wind)", () => {
+  const calls = (wind?: number) => {
+    const log: [string, ...unknown[]][] = [];
+    const ctx = new Proxy({} as Record<string, unknown>, { get: (t, k: string) => (k in t ? t[k] : (...a: unknown[]) => { log.push([k, ...a]); }), set: (t, k: string, v) => { t[k] = v; return true; } });
+    const balls = [{ x: 100, y: 80, r: 24 }, { x: 100, y: 46, r: 18 }, { x: 100, y: 22, r: 13 }];
+    drawSnowmanDeco(ctx as never, balls, 1, { eye: "#000", scarf: "#f0f", scarfLo: "#a0a", button: "#000" }, wind);
+    return log;
+  };
+  it("바람이 없으면(0·생략) 변환 없이 예전 그대로 — 엔진이 쌓는 동안 그림이 한 점도 안 바뀐다", () => {
+    for (const w of [undefined, 0]) expect(calls(w).filter(([k]) => ["save", "rotate", "translate", "restore"].includes(k))).toEqual([]);
+  });
+  it("바람이 불면 늘어진 끝이 매인 곳을 축으로 돌린다(방향이 바람 부호를 따른다)", () => {
+    const rot = (w: number) => calls(w).filter(([k]) => k === "rotate").map(([, a]) => a as number);
+    expect(rot(1)).toEqual([0.3]);
+    expect(rot(-0.5)).toEqual([-0.15]);
+    const log = calls(0.5).map(([k]) => k);
+    expect(log.indexOf("save")).toBeLessThan(log.indexOf("rotate"));
+    expect(log.indexOf("restore")).toBeGreaterThan(log.indexOf("rotate"));
+  });
+});

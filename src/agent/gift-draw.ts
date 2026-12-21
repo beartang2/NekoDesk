@@ -1,7 +1,8 @@
 import { fetchCompletionMessage } from "./llm-client";
 import type { OpenAiToolSchema } from "./types";
-import { GIFT_COLORS, MAX_PARTS, MOVES, drawShape, shapeBounds, validateShape, type GiftShape } from "../neko/engine/gift-shape";
+import { DEFAULT_SHAPE, GIFT_COLORS, MAX_PARTS, MOVES, drawShape, shapeBounds, validateShape, type GiftShape } from "../neko/engine/gift-shape";
 import { PLAYS } from "../neko/gifts";
+import { invoke } from "@tauri-apps/api/core";
 
 /**
  * 선물 그리기: 물건 이름을 받아 네코 그림체로 그릴 모양(도형 목록)을 모델에게 받는다. 설계 docs/neko-gifts.md §2.
@@ -171,11 +172,45 @@ async function refineShape(title: string, shape: GiftShape, signal?: AbortSignal
   return p && p.keep !== true && p.gift_shape && typeof p.gift_shape === "object" ? p.gift_shape : null;
 }
 
+/** 조약돌(DEFAULT_SHAPE)이 아닌 그릴 모양인가 */
+const usable = (s: GiftShape | null): s is GiftShape => !!s && s !== DEFAULT_SHAPE && s.parts.length > 0;
+
+/** 모양이 검사에서 조약돌로 떨어진 까닭(로그용 — 모양·물건 내용은 안 담는다) */
+export function shapeWhy(raw: unknown): string {
+  const parts = (raw as { parts?: unknown } | null)?.parts;
+  if (!Array.isArray(parts)) return parts === undefined ? "parts 없음" : `parts 가 ${typeof parts}(배열 아님)`;
+  return parts.length ? `${parts.length}개 중 큰 도형(점·선 아닌 것) 없음` : "parts 빈 배열";
+}
+
+/** 요청이 실패한 까닭(로그용 — 서버 답 글은 안 담는다: 보낸 글이 섞여 올 수 있다) */
+const failWhy = (e: unknown) => (e instanceof Error ? /^LLM error \d+/.exec(e.message)?.[0] ?? e.name : "알 수 없음");
+
+/** 산책 로그 한 줄(NekoDesk.log target walk — 배포 빌드도 남는다, lib/walkPlan walkLog 와 같은 길. 그쪽은 설정 저장소까지 끌고 와 따로) */
+const drawLog = (line: string) => void invoke("walk_log", { line }).catch(() => {});
+
+/** 그리기 시도 수(처음 + 다시 한 번). 첫 시도가 이보다 오래 걸렸으면 다시 안 그린다 — 산책 귀가(보고는 그림을 기다린다)를 오래 막지 않게 */
+export const DRAW_TRIES = 2;
+export const RETRY_WITHIN_MS = 90_000;
+
 /**
- * 물건 하나를 그린다. about 은 그 물건에 붙은 한두 문장(색·생김새 단서). 못 그리면 null.
- * 모델을 두 번 부른다(그리기 + 보고 고치기).
+ * 물건 하나를 그린다. about 은 그 물건에 붙은 한두 문장(색·생김새 단서). 못 그리면 null(부르는 쪽이 조약돌로 둔다).
+ * 한 번에 모델을 두 번 부른다(그리기 + 보고 고치기). 다듬은 그림이 검사에서 떨어지면 첫 그림을 쓴다. 첫 그림부터 못 받았거나
+ * 떨어지면 한 번 더 그린다(DRAW_TRIES·RETRY_WITHIN_MS). 단계마다 떨어진 까닭을 로그에 한 줄(배포 빌드도 — drawLog, 물건 이름·모델 답은 빼고)
  */
 export async function drawGift(title: string, about = "", signal?: AbortSignal): Promise<DrawnGift | null> {
+  const t0 = Date.now();
+  for (let i = 1; ; i++) {
+    const d = await drawOnce(title, about, signal);
+    if (typeof d !== "string") return d;
+    const again = i < DRAW_TRIES && !signal?.aborted && Date.now() - t0 < RETRY_WITHIN_MS;
+    drawLog(`[그림] 선물 그리기 ${i}/${DRAW_TRIES} 실패 — ${d}${again ? " — 다시 그린다" : " — 조약돌로 둔다"}`);
+    if (!again) return null;
+  }
+}
+
+/** 한 번 그리기(그리기 + 고치기). 못 그렸으면 그 까닭 */
+async function drawOnce(title: string, about: string, signal?: AbortSignal): Promise<DrawnGift | string> {
+  let failed = "";
   const turn = await fetchCompletionMessage(
     [
       { role: "system", content: "너는 물건을 도형 몇 개로 그리는 화가야. gift_draw 툴로 답해." },
@@ -188,17 +223,23 @@ export async function drawGift(title: string, about = "", signal?: AbortSignal):
     { tools: [DRAW_TOOL], max_tokens: DRAW_TOKENS },
     undefined,
     signal
-  ).catch(() => null);
-  const p = turn?.toolCalls.find((c) => c.name === "gift_draw")?.params;
-  if (!p?.gift_shape || typeof p.gift_shape !== "object") return null;
+  ).catch((e: unknown) => { failed = failWhy(e); return null; });
+  if (!turn) return `요청 실패(${failed})`;
+  const p = turn.toolCalls.find((c) => c.name === "gift_draw")?.params;
+  if (!p) return turn.toolCalls.length ? "gift_draw 아닌 도구 호출" : "도구 호출 없음";
+  if (!p.gift_shape || typeof p.gift_shape !== "object") return p.gift_shape === undefined ? "gift_shape 없음(인자가 잘렸거나 깨짐)" : `gift_shape 가 ${typeof p.gift_shape}`;
   // 빛(glow)·혼자 달리기(run)는 모양 칸에 붙인다. 고치기(gift_shape_fix)는 도형만 다시 내니 고친 모양에도 다시 붙인다
   const glow = p.gift_glow, run = p.gift_run === true;
   const first = validateShape({ ...p.gift_shape, glow, run });
-  const fixed = signal?.aborted ? null : await refineShape(title, first, signal);
+  if (!usable(first)) return `검사 탈락(${shapeWhy(p.gift_shape)})`;
+  const fixedRaw = signal?.aborted ? null : await refineShape(title, first, signal);
+  const fixed = fixedRaw ? validateShape({ ...fixedRaw, glow, run }) : null;
+  if (fixedRaw && !usable(fixed)) drawLog(`[그림] 선물 다듬기 검사 탈락(${shapeWhy(fixedRaw)}) — 첫 그림을 쓴다`);
+  const shape = usable(fixed) ? fixed : first;
   return {
     first,
-    shape: fixed ? validateShape({ ...fixed, glow, run }) : first,
-    cut: partsCut(`선물 '${title}'`, fixed ?? p.gift_shape),
+    shape,
+    cut: partsCut(`선물 '${title}'`, shape === fixed ? fixedRaw : p.gift_shape),
     ...(typeof p.gift_size === "string" ? { size: p.gift_size } : {}),
     ...(typeof p.gift_play === "string" ? { play: p.gift_play } : {}),
   };

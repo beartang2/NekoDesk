@@ -37,6 +37,23 @@ describe("remoteNeko(대리 컨트롤러)", () => {
     expect((neko as unknown as { then?: unknown }).then).toBeUndefined();
   });
 
+  it("화면 창 엔진의 devFly 답(devFlyResult)이 대리의 on(...) 구독자에게 온다 — 마당은 반환값이 다른 창이라 안 닿는다", () => {
+    const neko = createRemoteNeko(() => {});
+    const got: unknown[] = [];
+    const off = neko.on("devFlyResult", (r) => got.push(r));
+    dispatchEvt({ ev: "devFlyResult", payload: { ride: "swing", why: "up", block: "걸 창 없음" } });
+    expect(got).toEqual([{ ride: "swing", why: "up", block: "걸 창 없음" }]);
+    off();
+  });
+
+  it("바탕 밝기(setBackdrop)는 안 넘긴다 — 마당은 화면 창이 화면 밝기를 읽는다(방 벽 값이 덮으면 안 된다)", () => {
+    const sent: NekoCmd[] = [];
+    const neko = createRemoteNeko((c) => sent.push(c));
+    neko.setBackdrop(0.9);
+    neko.setAura(0.5);
+    expect(sent).toEqual([{ m: "setAura", args: [0.5] }]);
+  });
+
   it("값 읽기는 값으로 답한다(명령 함수가 아니다) — 마당엔 가구가 없다(사용자: 마당에선 혼자 물건 툭툭 치기를 전혀 안 한다)", () => {
     const sent: NekoCmd[] = [];
     const neko = createRemoteNeko((c) => sent.push(c));
@@ -44,7 +61,7 @@ describe("remoteNeko(대리 컨트롤러)", () => {
     const furn = (neko as { furniture?: { kind: string }[] }).furniture ?? [];
     expect(Array.isArray(furn)).toBe(true);
     expect(furn.find((f) => f.kind === "lamp")).toBeUndefined();
-    for (const k of ["head", "mouth", "perch", "held", "away", "region", "cat", "W", "S", "frames"]) expect((neko as unknown as Record<string, unknown>)[k]).toBeUndefined();
+    for (const k of ["head", "mouth", "perch", "held", "away", "region", "cat", "W", "S", "frames", "headphones"]) expect((neko as unknown as Record<string, unknown>)[k]).toBeUndefined();
     expect(sent).toEqual([]); // 읽기만으로 화면 창에 아무것도 안 간다
     neko.chaseDecor("g", 120); // 메서드는 그대로 넘긴다
     expect(sent).toEqual([{ m: "chaseDecor", args: ["g", 120] }]);

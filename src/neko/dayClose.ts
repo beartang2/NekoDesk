@@ -8,6 +8,7 @@ import { isClaudeActive, nekoNameOf, useSettingsStore } from "../stores/settings
 import { nekoWrites, useNekoApp } from "./director/stores";
 import { saveDiary, type DiaryPage } from "./nekoDiary";
 import { leaderUsedAt } from "./presence";
+import { refreshXmas } from "./xmasClock";
 
 /**
  * 네코 일기의 때(docs/neko-day-close.md §3·§4). 매분 한 번 본다: 설정한 시각(기본 20:00)이 지났고 그날(새벽 4시 경계) 아직 안 썼으면
@@ -129,6 +130,6 @@ export function startDayClose(): void {
   started = true;
   setTimeout(() => {
     void checkDayClose();
-    setInterval(() => void checkDayClose(), TICK_MS);
+    setInterval(() => { void checkDayClose(); refreshXmas(); }, TICK_MS); // 매분: 크리스마스 꾸밈도 날짜에 맞춘다(자정을 넘기면 모자·트리가 나온다)
   }, FIRST_CHECK_MS);
 }

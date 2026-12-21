@@ -23,12 +23,14 @@ pub struct WeatherNow {
     /// 오늘 해 뜨고 지는 때(유닉스 초). 창밖 하늘색이 따른다. 극지방처럼 없으면 None
     pub sunrise: Option<i64>,
     pub sunset: Option<i64>,
+    /// 지금 바람(km/h). 네코의 날씨 놀이가 바람 센 날 낙엽을 굴린다(neko/weatherNow nekoWeather). 모르면 0
+    pub wind: f64,
 }
 
 pub async fn now(location: &str) -> Result<WeatherNow, AppError> {
     let (lat, lon, place) = geocode(location).await?;
     let url = format!(
-        "https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m,weather_code,is_day&daily=sunrise,sunset&forecast_days=1&timeformat=unixtime&timezone=auto"
+        "https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m,weather_code,is_day,wind_speed_10m&daily=sunrise,sunset&forecast_days=1&timeformat=unixtime&timezone=auto"
     );
     let w: serde_json::Value = client().get(&url).send().await?.json().await?;
     let cur = &w["current"];
@@ -47,6 +49,7 @@ pub async fn now(location: &str) -> Result<WeatherNow, AppError> {
         is_day: !night,
         sunrise: w["daily"]["sunrise"][0].as_i64(),
         sunset: w["daily"]["sunset"][0].as_i64(),
+        wind: cur["wind_speed_10m"].as_f64().unwrap_or(0.0),
     })
 }
 

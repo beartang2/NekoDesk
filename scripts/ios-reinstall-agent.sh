@@ -32,7 +32,9 @@ case "${1:-}" in
       printf "export PATH='%s'\nROOT='%s'\nVOL='%s'\n" "$PATH" "$ROOT" "$VOL"
       cat <<'EOF'
 SCRIPT="$ROOT/scripts/ios-reinstall.sh"
-[ -x "$SCRIPT" ] && exec nice -n 15 "$SCRIPT" --auto
+# 끝 코드는 버린다: 못 했으면 ios-reinstall.sh 가 기록하고 알린다(note). 실행 앱의 do shell script 는 0 이 아닌 끝 코드를 오류로 보고
+# macOS 가 "The command exited with a non-zero status" 창을 매번(디스크가 붙을 때·3시간마다) 띄웠다 — Xcode 로그인이 풀린 며칠 내내(2026-12-18)
+if [ -x "$SCRIPT" ]; then nice -n 15 "$SCRIPT" --auto || true; exit 0; fi
 # 외장 디스크의 스크립트를 못 부른다: 남은 날이 3일 안이면 까닭을 갈라 기록하고 알린다
 end=$(cat "$HOME/Library/Application Support/NekoDesk/ios-expiry" 2>/dev/null || echo 0)
 left=$(( (end - $(date +%s)) / 86400 ))
@@ -45,12 +47,14 @@ elif ! ls "$ROOT" >/dev/null 2>&1; then
 else
   note missing "$left" "폰 앱 재설치 스크립트를 못 찾았어요. 저장소를 옮겼으면 scripts/ios-reinstall-agent.sh install 을 다시 해 주세요." alert
 fi
+exit 0
 EOF
     } > "$RUNNER"
     chmod +x "$RUNNER"
     # 실행 앱: 위 파일을 부르기만 한다. 화면·Dock 에 안 나오게(LSUIElement) 하고, Info.plist 를 고쳤으니 다시 서명한다
     rm -rf "$APP"
-    osacompile -o "$APP" -e "do shell script \"/bin/sh \" & quoted form of \"$RUNNER\""
+    # try: 어떤 까닭으로 실패해도 오류 창이 뜨지 않게(기록·알림은 위 파일이 한다)
+    osacompile -o "$APP" -e "try" -e "do shell script \"/bin/sh \" & quoted form of \"$RUNNER\"" -e "end try"
     /usr/libexec/PlistBuddy -c "Add :LSUIElement bool true" "$APP/Contents/Info.plist"
     # macOS 가 허용을 이 이름으로 기억한다(없으면 경로로만 알아본다)
     /usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string $LABEL" "$APP/Contents/Info.plist"

@@ -2,6 +2,9 @@
 
 exports[`activity-mix > 모든 쌍의 가능·불가 표(활동이나 선언이 바뀌면 스냅샷 차이로 드러난다) 1`] = `
 "draw + music: 가능
+magic + music: 불가(소품 자리: head)
+vacuum + music: 가능
+bubbles + music: 가능
 butterfly + music: 가능
 snack + music: 가능
 stretch + music: 가능
@@ -25,6 +28,12 @@ fhide + music: 가능
 fscratch + music: 가능
 fbat + music: 가능
 window + music: 가능
+snowcatch + music: 가능
+snowman + music: 가능
+raindrop + music: 가능
+leafbrella + music: 가능
+leafchase + music: 가능
+thunder + music: 가능
 think + music: 가능
 wait + music: 가능
 meal + music: 가능

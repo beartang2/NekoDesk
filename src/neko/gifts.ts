@@ -9,6 +9,7 @@ import { cleanShownText } from "../lib/replyTags";
 import { useNekoStore, type NekoPlacement } from "./nekoStore";
 import { giftFeedback } from "./confidence";
 import { GARMENT_SLOTS, WEAR_CUT_SLOTS, isWearCut, type WearCut } from "./wearSlots";
+import { isHop, isXmasId, moveXmas, xmasDecor } from "./xmasDay";
 
 /**
  * 선물함: 네코가 산책에서 주워 온 물건(설계 docs/neko-gifts.md §3·§4).
@@ -32,6 +33,8 @@ export const GIFT_SIZES: NekoGiftSize[] = ["small", "medium", "large"];
 
 /** 장소 = 네코 자리. 사이드바는 방, 채팅 바 아래는 거실, 모니터 화면은 마당 */
 export const PLACE_NAME: Record<NekoPlacement, string> = { sidebar: "방", dock: "거실", screen: "마당" };
+/** 산책 나가 있는 동안 '있는 곳' 글 — 자리 설정(방·거실·마당)은 산책 중에 지금 있는 곳이 아니다(neko.self·neko.look) */
+export const AWAY_PLACE = "산책 나가 있어서 방·거실·마당 어디에도 없음";
 /** 크기로 자리를 막지 않는다(사용자 확정, 0.1.16) — 어디든 놓고, 너무 크면 그 자리 상한(decor-draw capPx)으로 그린다 */
 /** 장소가 생기기 전에 놓인 것(예전 데이터): 그때 규칙대로 그 크기가 들어가던 가장 작은 장소로 */
 const legacyPlace = (size?: NekoGiftSize): NekoPlacement => (size === "small" ? "sidebar" : size === "large" ? "screen" : "dock");
@@ -198,12 +201,13 @@ export const programGifts = (gifts: NekoGift[]): NekoGift[] =>
 
 /** 그 장소에 놓인 것을 엔진 setDecor 모양으로. 마당은 screen 을 주면 그 모니터에 보이는 것만(없으면 모니터를 안 가린다) */
 export function decorItems(gifts: NekoGift[], at: NekoPlacement, screen?: ScreenPick) {
-  return gifts.flatMap((g) => {
+  const own = gifts.flatMap((g) => {
     if (g.placed?.at !== at) return [];
     if (at === "screen" && screen && shownScreen(g.placed, screen) !== screen.id) return [];
     const { at: _at, screen: _scr, ...spot } = g.placed;
-    return [{ id: g.id, shape: g.shape, play: g.play, size: g.size, lastPlayed: g.lastPlayed, scale: g.scale, at, ...(g.frame ? { frame: true } : {}), ...spot }];
+    return [{ id: g.id, shape: g.shape, play: g.play, size: g.size, lastPlayed: g.lastPlayed, scale: g.scale, at, ...(g.frame ? { frame: true } : {}), ...(isHop(g.id) ? { hop: true } : {}), ...spot }];
   });
+  return [...own, ...xmasDecor(gifts, at, screen)]; // 크리스마스 트리·상자(때가 아니면 없다 — xmasDay)
 }
 
 /**
@@ -382,6 +386,8 @@ export const useNekoGifts = create<GiftStore>((set, get) => ({
     if (dropped.length) quiet(giftsApi.remove(dropped));
   },
   place(id, spot, at, screen, hang = false) {
+    // 크리스마스 트리·상자는 선물함에 없다: 끌어 옮긴 자리를 따로 기억한다(바닥 위 가로 자리만, '정리'(null)는 없다)
+    if (isXmasId(id)) { if (spot && spot !== "auto") moveXmas(id, at ?? useNekoStore.getState().stage.placement, spot.u); return; }
     const gift = get().gifts.find((g) => g.id === id);
     if (!gift || gift.program || gift.wear) return;
     let placed: GiftPlacement | null = null;

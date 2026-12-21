@@ -51,7 +51,7 @@ const num = (v, lo, hi, dflt) => (typeof v === "number" && Number.isFinite(v) ? 
 function color(c) {
   if (typeof c !== "string") return "gray";
   const [base, tone, extra] = c.split(".");
-  if (extra !== undefined || !Object.hasOwn(GIFT_PALETTE, base)) return "gray";
+  if (extra !== undefined || (base !== "accent" && !Object.hasOwn(GIFT_PALETTE, base))) return "gray";
   return tone === "dark" || tone === "light" ? `${base}.${tone}` : base;
 }
 /** 빛 색(glow): 팔레트 이름만. 아니면 빛 없음(undefined) — 색 칸처럼 회색으로 바꾸지 않는다 */
@@ -108,6 +108,7 @@ export function validateShape(raw) {
   }
   if (glow) out.glow = glow;
   if (raw && raw.run === true) out.run = true;
+  if (raw && Number.isFinite(raw.fit) && raw.fit < 0 && raw.fit >= -4 * HALF) out.fit = raw.fit;
   return out;
 }
 
@@ -185,6 +186,7 @@ export function shapeBounds(shape) {
   for (const p of shape.parts) { const b = partBox(p); x0 = Math.min(x0, b[0]); x1 = Math.max(x1, b[2]); y0 = Math.min(y0, b[1]); }
   const im = shape.img;
   if (im) { x0 = Math.min(x0, im.x - im.w / 2); x1 = Math.max(x1, im.x + im.w / 2); y0 = Math.min(y0, im.y - im.h / 2); }
+  if (Number.isFinite(shape.fit)) y0 = Math.min(y0, shape.fit); // fit: 단계마다 모양이 바뀌는 그림(크리스마스 트리·상자)이 단계마다 크기가 변하지 않게 칸 높이를 고정
   return { x0, x1, top: Math.min(0, y0), w: Math.max(1, x1 - x0), h: Math.max(1, -Math.min(0, y0)) };
 }
 
@@ -224,6 +226,12 @@ export function glowBox(shape) {
   return [g.x - g.r - d, g.y - g.r - d, g.x + g.r + d, g.y + g.r + d];
 }
 
+/**
+ * 색 "accent"(.dark·.light) = 고른 포인트 색 — 크기가 아니라 색을 따르는 꾸밈(크리스마스 트리·상자·산타 모자, neko/xmasShapes). 모델의 색
+ * 목록(GIFT_COLORS)엔 없다. 창마다 하나: 엔진은 readTheme·물들이기 때, 마당 선물 창·빈 방 그림은 그리기 전에 넣는다
+ */
+let shapeAccent = "#e8618c";
+export function setShapeAccent(hex) { if (/^#[0-9a-f]{6}$/i.test(hex || "")) shapeAccent = hex; }
 const rgbOf = (hex) => { const n = parseInt(hex.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
 const mixRgb = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
 const css = ([r, g, b]) => `rgb(${r},${g},${b})`;
@@ -231,7 +239,7 @@ const INK = [58, 44, 52]; // 그늘은 검정이 아니라 고양이 그림자�
 const WHITE = [255, 255, 255];
 /** 칠할 색. .dark 는 그늘 쪽, .light 는 밝은 쪽. "#rrggbb" 도 받는다(가구 그림의 포인트 색 — 모델 모양은 validateShape 가 팔레트 이름으로만 둔다) */
 function rgbFor(c) {
-  const [base, tone] = c.split("."), rgb = rgbOf(base[0] === "#" ? base : GIFT_PALETTE[base]);
+  const [base, tone] = c.split("."), rgb = rgbOf(base === "accent" ? shapeAccent : base[0] === "#" ? base : GIFT_PALETTE[base]);
   return tone === "dark" ? mixRgb(rgb, INK, 0.32) : tone === "light" ? mixRgb(rgb, WHITE, 0.45) : rgb;
 }
 
@@ -304,6 +312,21 @@ export function edgeBlur(ctx, size, k = 1) {
   const m = ctx.getTransform ? ctx.getTransform() : null;
   return k * Math.min(5, Math.max(1, 0.03 * size)) * (m ? Math.hypot(m.a, m.b) : 1);
 }
+
+/**
+ * 빛무리 받는 곳(도트 렌더, 정지 가구 층): 정하면 도형은 빛무리를 제 캔버스에 안 그리고 sink(변환, 가운데 x·y, 반지름, 'r,g,b')로 돌린다 —
+ * 빛은 도트로 바꾸지 않고 따로 부드러운 캔버스에 얹는다. null 이면 예전처럼 도형 안에 그린다
+ */
+let glowSink = null;
+export function setGlowSink(fn) { glowSink = fn || null; }
+
+/**
+ * 그림 받는 곳(도트 렌더, 벽에 건 선물 층): 정하면 도형 안의 그림(img — 그림 선물·폴라로이드 사진)은 도트 버퍼에 안 그리고
+ * sink(변환, 그림, 가운데 x·y, 폭·높이 — 도형 좌표)로 돌린다 — 틀·몸체만 도트로 바꾸고 그림은 기기 해상도로 틀 안에 얹는다.
+ * null 이면 예전처럼 도형 안에 그린다
+ */
+let imageSink = null;
+export function setImageSink(fn) { imageSink = fn || null; }
 
 /** 도형들을 칠한다: 면은 위가 밝고 아래가 살짝 어두운 입체로, 선·점은 고른 색 그대로 */
 function paintParts(ctx, shape, min, t) {
@@ -441,8 +464,12 @@ export function drawShape(ctx, shape, x, bottom, unit, edge = 0, t = null) {
   const p = shape.img, im = p && imageOf(p.src), iw = im && (im.naturalWidth || im.width), ih = im && (im.naturalHeight || im.height);
   if (iw && ih) { // 칸 안에 비율 그대로, 가운데
     const k = Math.min(p.w / iw, p.h / ih);
-    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(im, p.x - (iw * k) / 2, p.y - (ih * k) / 2, iw * k, ih * k);
+    const mi = imageSink && ctx.getTransform && ctx.getTransform();
+    if (mi) imageSink(mi, im, p.x, p.y, iw * k, ih * k);
+    else {
+      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(im, p.x - (iw * k) / 2, p.y - (ih * k) / 2, iw * k, ih * k);
+    }
   }
   ctx.restore();
 }

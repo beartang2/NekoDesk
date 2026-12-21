@@ -158,7 +158,7 @@ export function createScheduler(ctrl: SchedulerCtrl, clock: Clock, getPlan: (now
     ctrl.on("grab", () => { grabbed = true; log("잡힘"); }),
     ctrl.on("drop", () => {
       grabbed = false;
-      settleUntil = clock.now() + DROP_SETTLE_MS; // 털기가 끝날 때쯤 다시
+      settleUntil = clock.now() + DROP_SETTLE_MS; // 그루밍이 끝날 때쯤 다시(엔진은 그루밍 동안 받은 활동을 끝난 뒤에 한다)
       log("놓임");
       schedule(settleUntil);
     }),

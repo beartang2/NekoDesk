@@ -7,7 +7,7 @@ const h = vi.hoisted(() => {
   return { kv, settings: new Map<string, string>(), notes: [] as { at: string; kind: string; text: string }[] };
 });
 vi.mock("../api/tauri", () => ({
-  settingsApi: { get: async (k: string) => h.settings.get(k) ?? null, set: async () => {} },
+  settingsApi: { get: async (k: string) => h.settings.get(k) ?? null, set: async (k: string, v: string) => void h.settings.set(k, v) },
   syncApi: { status: async () => ({}) },
   giftsApi: {},
 }));
@@ -15,8 +15,12 @@ vi.mock("../agent/neko-mind", () => ({ loadMind: async () => ({ v: 1, notes: h.n
 
 const T = Date.parse("2026-11-23T05:00:00Z"); // 14:00 KST
 const min = (n: number) => T + n * 60_000;
-/** 지금 상태(모듈 안)를 테스트마다 새로 */
-const fresh = async () => { vi.resetModules(); return { ...(await import("./selfState")), ...(await import("./nekoStore")) }; };
+/** 지금 상태(모듈 안)를 테스트마다 새로. phone 이면 폰 빌드(IS_PHONE) */
+const fresh = async (phone = false) => {
+  vi.resetModules();
+  vi.doMock("../lib/platform", async (orig) => ({ ...(await orig<typeof import("../lib/platform")>()), IS_PHONE: phone }));
+  return { ...(await import("./selfState")), ...(await import("./nekoStore")) };
+};
 
 // 시각 글자는 앱 시간대(날씨 위치, lib/time)로 찍는다 — 테스트는 그 시간대를 서울로 박아 어느 기계(CI 는 UTC)에서나 같게
 beforeEach(() => { h.kv.clear(); h.kv.set("nekodesk_weather_tz", "Asia/Seoul"); h.settings.clear(); h.notes = []; });
@@ -44,6 +48,58 @@ describe("최근 행동 기록", () => {
     expect(lastDoing(min(5) + 3000)).toBe("창밖 새 구경");
   });
 
+  it("날기(몇 초짜리)도 한 줄: 탈것·상황. 같은 상황이 1분 안에 이어지면 그 줄에 탈것을 더하고 센다", async () => {
+    const { noteFly, noteLabel, recentDoings, lastDoing } = await fresh();
+    noteLabel("창밖 새 구경", min(0));
+    noteFly("chute", "down", min(1));
+    noteFly("balloons", "back", min(2));
+    noteFly("wings", "back", min(2) + 20_000);
+    noteFly("balloons", "back", min(2) + 50_000); // 탄 것은 겹치지 않게, 횟수만
+    noteFly("magic", "up", min(3));
+    noteFly("jet", "up", min(5)); // 1분 넘게 지나 새 줄
+    noteFly("chute", "sideways", min(6)); // 모르는 상황은 안 남긴다
+    expect(await recentDoings(min(6))).toBe([
+      "- 14:00– 창밖 새 구경(지금)",
+      "- 14:01 날기: 높은 데서 떨어지다 펴고 내려옴(낙하산)",
+      "- 14:02 날기: 세게 던져졌다가 날아 돌아옴(풍선·날개) 3번",
+      "- 14:03 날기: 못 닿는 높은 창 위로 날아 오름(마법)",
+      "- 14:05 날기: 못 닿는 높은 창 위로 날아 오름(제트팩)",
+    ].join("\n"));
+    noteLabel("걷는 중", min(7));
+    expect(lastDoing(min(7) + 3000)).toBe("창밖 새 구경"); // 날기는 '하던 일'이 아니다
+  });
+
+  it("맥에서 난 날기 줄은 맞추는 설정(neko_flights)을 거쳐 폰의 최근 한 일에 '맥에서'로 — 6시간 넘은 것은 빠진다", async () => {
+    const mac = await fresh();
+    mac.noteFly("chute", "down", min(-400)); // 6시간 40분 전
+    mac.noteFly("balloons", "back", min(1));
+    mac.noteFly("wings", "back", min(1) + 20_000);
+    const shared = JSON.parse(h.settings.get("neko_flights")!);
+    expect(shared.lines.map((l: { label: string }) => l.label)).toEqual(["날기: 세게 던져졌다가 날아 돌아옴(풍선·날개) 2번"]); // 6시간 넘은 줄은 안 싣는다
+    expect(await mac.recentDoings(min(2))).not.toContain("맥에서"); // 맥은 제 기록 그대로
+
+    h.kv.delete("neko_self_log"); // 다른 기기(폰): 제 기록은 없다
+    h.settings.set("neko_flights", JSON.stringify({ lines: [{ at: min(-400), label: "날기: 높은 데서 떨어지다 펴고 내려옴(낙하산)" }, ...shared.lines, { at: min(1), label: "날기 아닌 줄" }, { label: "날기: 시각 없음" }] }));
+    const phone = await fresh(true);
+    expect(await phone.recentDoings(min(2))).toBe("- 14:01 맥에서 날기: 세게 던져졌다가 날아 돌아옴(풍선·날개) 2번");
+  });
+
+  it("폰 neko.self: 날기는 맥에서만 저절로 — 폰에서는 안 난다", async () => {
+    const { selfStateText } = await fresh(true);
+    const line = (await selfStateText(min(1))).split("\n").find((l) => l.startsWith("저절로 하는 것:"));
+    expect(line).toBe("저절로 하는 것: 날기 — 맥에서는 높은 데서 떨어질 때, 세게 던져졌을 때, 마당에서 못 닿는 높은 창 위로 갈 때 탈것(낙하산·날개·제트팩·풍선·마법·털실 줄 타기·로켓 부츠·비눗방울·별·종이비행기) 하나를 펴고 난다. 폰에서는 안 난다. neko.act 로는 못 한다");
+  });
+
+  it("neko.self: 저절로 하는 것(날기)은 사실만 한 줄 — 언제·탈것. neko.act 의 할 수 있는 행동엔 없다", async () => {
+    const { selfStateText } = await fresh();
+    const text = await selfStateText(min(1));
+    const line = text.split("\n").find((l) => l.startsWith("저절로 하는 것:"));
+    expect(line).toBe("저절로 하는 것: 날기 — 높은 데서 떨어질 때, 세게 던져졌을 때, 마당에서 못 닿는 높은 창 위로 갈 때 탈것(낙하산·날개·제트팩·풍선·마법·털실 줄 타기·로켓 부츠·비눗방울·별·종이비행기) 하나를 펴고 난다. neko.act 로는 못 한다");
+    const { actOptions, actOptionsText } = await import("./nekoAct");
+    expect(actOptions().map((o) => o.key as string)).not.toContain("fly");
+    expect(actOptionsText()).not.toMatch(/날기|낙하산|제트팩/);
+  });
+
   it("산책 기록과 꿈 노트를 시각 순으로 이어 붙이고, 6시간 넘은 것은 뺀다", async () => {
     const { recentDoings } = await fresh();
     h.settings.set("neko_walk", JSON.stringify({ home: null, onMap: false, places: [], path: [[0, 0, min(-60)], [0, 0, min(-30)]], done: true }));
@@ -53,6 +109,66 @@ describe("최근 행동 기록", () => {
       { at: new Date(min(-10)).toISOString(), kind: "wonder", text: "궁금" },
     ];
     expect(await recentDoings(min(0))).toBe("- 13:00–13:30 산책\n- 13:40 꿈: 소파가 구름이 되는 꿈");
+  });
+});
+
+describe("산책 중 neko.self", () => {
+  /** 자리 설정이 어디든(마당·방·거실, 폰의 inYard) 산책 중이면 '있는 곳'은 자리가 아니라 나가 있다는 사실 */
+  const lineOf = (text: string, head: string) => text.split("\n").find((l) => l.startsWith(head));
+  it("있는 곳은 방·거실·마당이 아니라 산책 나가 있음이고, 묵은 '지금' 줄과 (지금) 표시가 없다. 산책이 아니면 지금과 똑같다", async () => {
+    const { noteLabel, selfStateText, useNekoStore } = await fresh();
+    const { setGone } = await import("./presence");
+    noteLabel("음악 듣는 중", min(-60));
+    for (const [placement, inYard] of [["sidebar", false], ["dock", false], ["screen", false], ["dock", true], ["screen", true]] as const) {
+      useNekoStore.setState({ inYard, stage: { ...useNekoStore.getState().stage, placement } });
+      setGone(false);
+      const here = await selfStateText(min(0));
+      expect(lineOf(here, "있는 곳:")).toBe(`있는 곳: ${inYard || placement === "screen" ? "마당" : placement === "dock" ? "거실" : "방"}`);
+      expect(lineOf(here, "지금:")).toBe("지금: 음악 듣는 중");
+      expect(lineOf(here, "상태:")).toBe("상태: 깨어 있음");
+      expect(here).toContain("- 13:00– 음악 듣는 중(지금)");
+      setGone(true);
+      const away = await selfStateText(min(0));
+      expect(lineOf(away, "있는 곳:"), `${placement}/${inYard}`).toBe("있는 곳: 산책 나가 있어서 방·거실·마당 어디에도 없음");
+      expect(lineOf(away, "상태:")).toBe("상태: 산책 중");
+      expect(lineOf(away, "지금:")).toBeUndefined();
+      expect(away).not.toContain("(지금)");
+      expect(away).toContain("지금 할 수 있는 행동(neko.act): 없음(산책 나가 있어서 못 해)");
+    }
+  });
+
+  it("다른 기기가 앞이라 그 기기가 '깨어 있음'을 적어 둬도 이 기기가 나가 있으면 산책 중", async () => {
+    const { selfStateText } = await fresh();
+    const { resetPresence, setGone, usedAtNow } = await import("./presence");
+    resetPresence("mac", { state: "awake", at: Date.now(), used: usedAtNow() + 60_000, device: "phone" });
+    setGone(true);
+    const text = await selfStateText(min(0));
+    expect(lineOf(text, "상태:")).toBe("상태: 산책 중");
+    expect(lineOf(text, "있는 곳:")).toContain("산책 나가 있어서");
+  });
+
+  it("폰도 같다 — 맥이 마당이라 inYard 여도, 폰이 걷거나 맥이 걷는 중이면 마당에 있다고 안 한다", async () => {
+    const { noteLabel, selfStateText, useNekoStore } = await fresh(true);
+    const { setGone } = await import("./presence");
+    noteLabel("창밖 새 구경", min(-60));
+    useNekoStore.setState({ inYard: true });
+    expect(lineOf(await selfStateText(min(0)), "있는 곳:")).toBe("있는 곳: 마당");
+    setGone(true);
+    const text = await selfStateText(min(0));
+    expect(lineOf(text, "있는 곳:")).toBe("있는 곳: 산책 나가 있어서 방·거실·마당 어디에도 없음");
+    expect(lineOf(text, "지금:")).toBeUndefined();
+  });
+
+  it("최근 한 일: 묵은 활동은 지금이 아니라 나가기 전에 하던 일 — 이 기기가 나갔으면 나간 시각까지, 다른 기기가 나갔으면 끝 시각 없이", async () => {
+    const { noteLabel, recentDoings } = await fresh();
+    const { setGone } = await import("./presence");
+    noteLabel("음악 듣는 중", min(-60));
+    h.settings.set("neko_walk", JSON.stringify({ home: null, onMap: false, places: [], path: [[0, 0, min(-30)], [0, 0, min(30)]], done: false }));
+    expect(await recentDoings(min(0))).toBe("- 13:00– 음악 듣는 중(지금)\n- 13:30– 산책(아직 다녀오는 중)");
+    setGone(true);
+    expect(await recentDoings(min(0))).toBe("- 13:00–13:30 음악 듣는 중\n- 13:30– 산책(아직 다녀오는 중)");
+    h.settings.clear(); // 이 기기엔 산책 기록이 없다 — 다른 기기가 걷는 중
+    expect(await recentDoings(min(0))).toBe("- 13:00 음악 듣는 중");
   });
 });
 

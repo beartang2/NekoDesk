@@ -88,14 +88,14 @@ const MessageItem = React.memo(function MessageItem({
   running,
   expanded,
   onToggle,
-  fresh,
+  enter,
 }: {
   m: ChatMessage;
   running: boolean;
   expanded: boolean;
   onToggle: (id: string) => void;
-  /** 대화를 연 뒤에 새로 붙은 말 — 쫀득하게 떠오른다(연 순간 있던 말들은 안 튄다) */
-  fresh?: boolean;
+  /** 등장 움직임(한 번 정하면 안 바뀐다 — arrive): fresh 떠오른다 · carried 목록이 실어 올려 나타나기만 · still 움직임 없음 */
+  enter?: Enter;
 }) {
   const nekoName = useSettingsStore(nekoNameOf);
   // 사용자 말 더보기·접기: 짧은 글 ↔ 전문이 바뀔 때 높이를 잇는다
@@ -112,7 +112,7 @@ const MessageItem = React.memo(function MessageItem({
     );
   }
   return (
-    <div className={`message message--${m.role}${fresh ? " message--fresh" : ""}`}>
+    <div className={`message message--${m.role}${enter === "still" ? " message--still" : enter ? ` message--fresh${enter === "carried" ? " message--carried" : ""}` : ""}`}>
       {m.role === "assistant" && <PlanChecklist steps={m.plan ?? []} open={!!m.isStreaming} />}
 
       {m.role === "assistant" && m.steps && m.steps.length > 0 && (
@@ -201,6 +201,22 @@ const MessageItem = React.memo(function MessageItem({
   );
 });
 
+export type Enter = "fresh" | "carried" | "still";
+/**
+ * 새로 보이는 말들의 등장 움직임(사용자 2026-12-15 — 필요할 때만 움직이게). prev: 바로 앞에 그린 말들의 id.
+ * - 앞 말이 남아 있는데 붙었거나, 빈 대화에 답을 쓰는 중인 말이 왔다 = 지금 막 생긴 말: fresh(목록이 미끄러져 실어 올릴 땐 carried — 두 번 안 움직인다)
+ * - 빈 목록에 한꺼번에 들어왔다 = 대화를 열어 DB 에서 읽은 것: 따로 없음(여는 순간의 옅은 나타남만)
+ * - 앞 말이 하나도 안 남고 통째로 바뀌었다 = 다른 기기 동기화 등으로 다시 읽은 것(id 가 새로 매겨진다): still — 같은 말이 다시 움직이지 않는다
+ */
+export function arrive(prev: ReadonlySet<string>, messages: readonly ChatMessage[], glides: boolean): Map<string, Enter> {
+  const out = new Map<string, Enter>(), added = messages.filter((m) => !prev.has(m.id));
+  if (!added.length) return out;
+  const kept = added.length < messages.length;
+  const how: Enter | null = kept || (!prev.size && added.some((m) => m.isStreaming)) ? (glides ? "carried" : "fresh") : prev.size ? "still" : null;
+  if (how) for (const m of added) out.set(m.id, how);
+  return out;
+}
+
 /**
  * 폰 가로 화면 동안 메시지 목록을 내려놓았다(lib/standby) 다시 그릴 때 보던 자리. 위로 올려 읽던 세션만(바닥이면 바닥으로 간다).
  * 가로 동안엔 목록이 가려져(display:none) 내려놓는 순간 위치를 못 읽으니, 굴릴 때마다 적어 둔 값을 쓴다
@@ -230,9 +246,10 @@ export function ChatMessages({
       return next;
     }), []);
   const containerRef = useRef<HTMLDivElement>(null);
-  // 대화를 연 순간(이 목록은 세션마다 새로 그린다 — App 의 key) 있던 말. 그 뒤에 붙은 말만 떠오르는 움직임을 탄다
-  const initialIds = useRef<ReadonlySet<string> | null>(null);
-  const initial = (initialIds.current ??= new Set(messages.map((x) => x.id)));
+  // 등장 움직임은 말이 처음 보일 때 한 번만 정하고 그대로 둔다(arrive) — 다시 그려도 클래스가 안 바뀌어 애니메이션이 다시 돌지 않는다.
+  // 이 목록은 세션마다 새로 그린다(App 의 key): 연 순간 있던 말은 움직임이 없다
+  const seenIds = useRef<ReadonlySet<string> | null>(null);
+  const enters = useRef(new Map<string, Enter>());
 
   // 긴 대화는 최근 것만 그리고, 맨 위에 닿으면 앞을 더 붙인다. 수백 개를 한 번에 그리면
   // 세션을 열 때 마크다운 해석만으로 멈칫한다. `from` 이 null 이면 "끝에서 PAGE 개" 를 따라간다.
@@ -267,6 +284,12 @@ export function ChatMessages({
     el.scrollTop = p.top + (el.scrollHeight - p.height);
   }, [start]);
   const isUserScrolledUp = useRef(false);
+  if (seenIds.current && messages.some((x) => !seenIds.current!.has(x.id))) {
+    // 따라가는 중이고 이미 넘쳐 굴리는 목록이면 새 말은 목록이 미끄러지며 실어 올린다(아래 바닥 따라가기)
+    const c = containerRef.current, glides = !!c && !isUserScrolledUp.current && c.scrollHeight > c.clientHeight + 1;
+    for (const [id, how] of arrive(seenIds.current, messages, glides)) enters.current.set(id, how);
+  }
+  if (!seenIds.current || seenIds.current.size !== messages.length || messages.some((x) => !seenIds.current!.has(x.id))) seenIds.current = new Set(messages.map((x) => x.id));
   // 맨 아래로 버튼 보이기(ScrollBottomButton 이 건다). 상태로 두지 않는다 — 바뀔 때 목록·앱이 다시 그려져 스크롤이 버벅였다
   const showBtn = useRef<(show: boolean) => void>(() => {});
   // 보던 자리 지키기(keptScroll): 그릴 때 되찾고, 내려놓을 때 적는다
@@ -407,7 +430,7 @@ export function ChatMessages({
             running={isRunning && !!m.isStreaming}
             expanded={expanded.has(m.id)}
             onToggle={toggleExpanded}
-            fresh={!initial.has(m.id)}
+            enter={enters.current.get(m.id)}
           />
         </React.Fragment>
       ))}

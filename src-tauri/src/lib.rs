@@ -39,12 +39,17 @@ mod security;
 mod procs;
 #[cfg(desktop)]
 mod glow;
+#[cfg(desktop)]
+mod window_theme;
 #[cfg(target_os = "macos")]
 mod neko_screen;
 #[cfg(target_os = "macos")]
 mod neko_perch;
 #[cfg(target_os = "macos")]
 mod ambient;
+// 음악 듣기·소리가 나오는 곳(이어폰·스피커) 판단 — 맥 ambient·폰이 같이 쓴다
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // 폰은 분류만 쓴다(듣는 중 셈·맥 전송 방식은 맥 몫)
+mod audio_out;
 // 폰의 음악 조작(도구 music.control)
 #[cfg(target_os = "ios")]
 mod music_ios;
@@ -876,6 +881,39 @@ fn ios_other_audio_playing() -> bool {
     }
 }
 
+/// 폰: 소리가 나오는 곳(AVAudioSession currentRoute 의 첫 출력 포트 종류·이름) → 이어폰·스피커(audio_out — 애매하면 스피커).
+/// 권한이 필요 없다
+#[cfg(target_os = "ios")]
+fn ios_audio_out() -> crate::audio_out::Out {
+    use crate::audio_out::{ios_via, out_of, Out};
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject};
+    unsafe fn text(s: *mut AnyObject) -> String {
+        if s.is_null() {
+            return String::new();
+        }
+        let utf8: *const std::ffi::c_char = msg_send![s, UTF8String];
+        if utf8.is_null() { String::new() } else { std::ffi::CStr::from_ptr(utf8).to_string_lossy().into_owned() }
+    }
+    unsafe {
+        let Some(cls) = AnyClass::get(c"AVAudioSession") else { return Out::Speaker };
+        let session: *mut AnyObject = msg_send![cls, sharedInstance];
+        if session.is_null() {
+            return Out::Speaker;
+        }
+        let route: *mut AnyObject = msg_send![session, currentRoute];
+        let outputs: *mut AnyObject = if route.is_null() { std::ptr::null_mut() } else { msg_send![route, outputs] };
+        let port: *mut AnyObject = if outputs.is_null() { std::ptr::null_mut() } else { msg_send![outputs, firstObject] };
+        if port.is_null() {
+            return Out::Speaker;
+        }
+        let kind: *mut AnyObject = msg_send![port, portType];
+        let name: *mut AnyObject = msg_send![port, portName];
+        let name = text(name);
+        out_of(ios_via(&text(kind)), &name)
+    }
+}
+
 /// 켤 때 단계 하나의 걸린 시간(ms) — 부팅 로그 한 줄로 모은다(boot_stages)
 type Stage = (&'static str, u128);
 
@@ -1148,6 +1186,8 @@ pub fn run() {
                 // 먼저 보이면 AppKit 이 그 모니터에 부팅 크기를 적어 둘 수 있다(keep_size_across_screens)
                 if let Some(win) = app.get_webview_window("main") {
                     place::center(&win, place::Screen::Cursor, false);
+                    // 보이기 전에 앱 테마 설정(지난번에 적어 둔 값)으로 칠한다 — 라이트 모드로 켤 때 다크 바탕이 한순간 비치지 않게
+                    window_theme::apply_saved(app.handle(), &win);
                     let _ = win.show();
                     // 페이지가 다 뜨면 창을 키운다(boot_page_load). 끝내 안 뜨면 여기서 대신 기본 크기로 키운다 —
                     // 안 그러면 창이 부팅 크기로 남는다. 이미 키웠으면 다시 키우지 않는다(boot_finish)
@@ -1196,6 +1236,8 @@ pub fn run() {
             commands::todo::schedule_delete,
             #[cfg(desktop)]
             commands::code::code_exec,
+            #[cfg(desktop)]
+            window_theme::save_window_theme,
             commands::web::web_search,
             commands::web::web_scrape,
             commands::web::web_image,
@@ -1470,6 +1512,10 @@ pub fn run() {
             commands::yard::neko_screen_reveal,
             #[cfg(target_os = "macos")]
             commands::yard::neko_screen_follow,
+            #[cfg(target_os = "macos")]
+            commands::yard::neko_screen_backdrop,
+            #[cfg(target_os = "macos")]
+            commands::yard::neko_screen_backdrop_colors,
             #[cfg(target_os = "macos")]
             commands::yard::neko_screen_hide,
             #[cfg(target_os = "macos")]

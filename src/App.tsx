@@ -16,7 +16,7 @@ import { useNekoDirector } from "./neko/useNekoDirector";
 import { nekoWrites, useNekoApp, useNekoSessions } from "./neko/director/stores";
 import { watchWalkIdle } from "./neko/walkWatch";
 import { restThink, takeGreeting } from "./agent/neko-mind";
-import { reportBigState, watchPresence } from "./neko/presence";
+import { reportBigState, setGone, watchPresence } from "./neko/presence";
 import { watchPlace } from "./neko/place";
 import { watchDreams } from "./neko/dream";
 import { useNekoNeeds } from "./neko/director/needsStore";
@@ -966,6 +966,8 @@ export default function App() {
   const eating = useNekoApp((s) => !!s.feeding);
   // 이 기기의 큰 상태. 이 기기가 가장 최근에 쓰였으면 다른 기기가 따른다(바뀔 때만 적는다)
   useEffect(() => { reportBigState(away ? "walk" : eating ? "eat" : idle ? "sleep" : "awake"); }, [away, eating, idle]);
+  // 자리에 없다(gone)는 것을 네코가 제 상태를 말할 때도 쓰게 알린다(neko.self·neko.act·neko.look — 화면과 같은 조건)
+  useEffect(() => { setGone(gone); }, [gone]);
 
   // 산책 중에 사용자가 부르면(채팅 보내기 — 0.1.24 부터 이것뿐) 남은 길을 버리고 1–2분 안에 곧장 온다.
   // 머리도 그때까지 알아낸 것으로 정리한다. 다른 기기에서 나간 산책은 이 기기에 away 가 없어 그대로 둔다.
