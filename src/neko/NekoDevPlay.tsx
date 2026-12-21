@@ -39,7 +39,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-export function NekoDevPlay({ onClose }: { onClose?: () => void }) {
+export function NekoDevPlay() {
   const ctrl = useNekoController();
   const yard = useNekoStore((s) => s.stage.placement === "screen");
   const fake = useDevTools((s) => s.fakeWeather);
@@ -50,7 +50,7 @@ export function NekoDevPlay({ onClose }: { onClose?: () => void }) {
   const xmasNow = getSeason().tree;
   const [denied, setDenied] = useState<string | null>(null);
   // 날기는 엔진이 답한다(마당은 다른 창이라 늦게 온다): 날면 설정을 닫아 네코가 보이게 하고, 못 하면 까닭을 그 자리에
-  useEffect(() => ctrl?.on?.("devFlyResult", (r) => { if (r.block) setDenied(`${RIDE_LABEL[r.ride] ?? r.ride}: ${r.block}`); else onClose?.(); }), [ctrl, onClose]);
+  useEffect(() => ctrl?.on?.("devFlyResult", (r) => { if (r.block) setDenied(`${RIDE_LABEL[r.ride] ?? r.ride}: ${r.block}`); }), [ctrl]);
   if (!import.meta.env.DEV) return null;
 
   const c = ctrl as unknown as { decorCount?: number; towerOk?: boolean; furniture?: { kind: string; uses?: string[] }[] } | null;
@@ -77,7 +77,7 @@ export function NekoDevPlay({ onClose }: { onClose?: () => void }) {
               furnitureUses: furn.flatMap((f) => f.uses ?? []), weather,
             });
             return (
-              <button key={k} type="button" className="settings-btn" disabled={!ctrl || !!why} title={why ?? k} onClick={() => { play(k); onClose?.(); }}>
+              <button key={k} type="button" className="settings-btn" disabled={!ctrl || !!why} title={why ?? k} onClick={() => { play(k); }}>
                 {ACT_LABEL[k] ?? k}
               </button>
             );
@@ -120,7 +120,7 @@ export function NekoDevPlay({ onClose }: { onClose?: () => void }) {
           <div style={row}>
             <span>잡았다 놓기</span>
             {([["light", "가볍게"], ["high", "높이"], ["often", "자주"]] as const).map(([k, label]) => (
-              <button key={k} type="button" className="settings-btn" disabled={!ctrl} title="놓이면 머쓱한 그루밍(높이는 겁, 자주는 화)" onClick={() => { ctrl?.devDrop(k); onClose?.(); }}>
+              <button key={k} type="button" className="settings-btn" disabled={!ctrl} title="놓이면 머쓱한 그루밍(높이는 겁, 자주는 화)" onClick={() => { ctrl?.devDrop(k); }}>
                 {label}
               </button>
             ))}
@@ -140,16 +140,16 @@ export function NekoDevPlay({ onClose }: { onClose?: () => void }) {
         </div>
         <div style={row}>
           <span>눈사람</span>
-          <button type="button" className="settings-btn" disabled={!yard} title={yard ? undefined : "마당에서만"} onClick={() => { devMakeSnowman(); onClose?.(); }}>만들기</button>
-          <button type="button" className="settings-btn" disabled={!yard} title={yard ? undefined : "마당에서만"} onClick={() => { devBuildSnowman(); ctrl?.setWeather(playWeather(fake ? FAKE_WEATHER[fake] : nekoWeather(weatherNowSnapshot()))); play("snowman"); onClose?.(); }}>쌓기 연출</button>
-          <button type="button" className="settings-btn" disabled={!yard} title={yard ? undefined : "마당에서만"} onClick={() => { devMeltSnowman(); onClose?.(); }}>녹이기</button>
+          <button type="button" className="settings-btn" disabled={!yard} title={yard ? undefined : "마당에서만"} onClick={() => { devMakeSnowman(); }}>만들기</button>
+          <button type="button" className="settings-btn" disabled={!yard} title={yard ? undefined : "마당에서만"} onClick={() => { devBuildSnowman(); ctrl?.setWeather(playWeather(fake ? FAKE_WEATHER[fake] : nekoWeather(weatherNowSnapshot()))); play("snowman") }}>쌓기 연출</button>
+          <button type="button" className="settings-btn" disabled={!yard} title={yard ? undefined : "마당에서만"} onClick={() => { devMeltSnowman(); }}>녹이기</button>
         </div>
         <div style={row}>
           <span>크리스마스</span>
-          <button type="button" className="settings-btn" aria-pressed={xmas === "tree"} onClick={() => { showXmas("tree"); onClose?.(); }}>모자·트리</button>
-          <button type="button" className="settings-btn" aria-pressed={xmas === "box"} onClick={() => { showXmas("box"); onClose?.(); }}>상자</button>
+          <button type="button" className="settings-btn" aria-pressed={xmas === "tree"} onClick={() => { showXmas("tree"); }}>모자·트리</button>
+          <button type="button" className="settings-btn" aria-pressed={xmas === "box"} onClick={() => { showXmas("box"); }}>상자</button>
           <button type="button" className="settings-btn" aria-pressed={!xmas} onClick={() => showXmas(null)}>날짜대로</button>
-          <button type="button" className="settings-btn" disabled={!xmas && !xmasNow} title={xmas || xmasNow ? "트리·상자·모자가 처음 생기는 연출을 다시" : "크리스마스 기간이 아니다 — 모자·트리나 상자를 먼저"} onClick={() => { void import("./xmasPlay").then((m) => m.replayArrival()); onClose?.(); }}>생기는 연출</button>
+          <button type="button" className="settings-btn" disabled={!xmas && !xmasNow} title={xmas || xmasNow ? "트리·상자·모자가 처음 생기는 연출을 다시" : "크리스마스 기간이 아니다 — 모자·트리나 상자를 먼저"} onClick={() => { void import("./xmasPlay").then((m) => m.replayArrival()) }}>생기는 연출</button>
         </div>
         <div style={row}>
           <span>음악</span>

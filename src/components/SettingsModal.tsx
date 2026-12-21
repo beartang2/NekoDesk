@@ -267,7 +267,7 @@ export function NekoSettingsPage({ onClose }: { onClose?: () => void }) {
               <DayCloseSetting />
 
               {/* ── 개발자(개발 빌드에서만 — 배포 빌드엔 칸이 없다) ──────── */}
-              {import.meta.env.DEV && <NekoDevSection onClose={onClose} />}
+              {import.meta.env.DEV && <NekoDevSection />}
     </>
   );
 }

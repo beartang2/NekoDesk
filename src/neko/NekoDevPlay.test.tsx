@@ -56,25 +56,19 @@ afterEach(() => {
 });
 
 describe("애니메이션 바로 보기", () => {
-  it("놀이 버튼은 바로 설정 창을 닫고, 날기 버튼은 엔진이 날았다고 알려야(devFlyResult) 닫는다. 못 한다고 하면 까닭을 한 줄 보이고 안 닫는다. 착지·날씨·음악은 안 닫는다", () => {
-    const close = vi.fn();
-    render(<NekoDevPlay onClose={close} />);
+  it("개발자 칸 버튼은 설정 창을 닫지 않는다(사용자 2026-12-21). 날기가 못 한다고 하면(devFlyResult) 까닭을 한 줄 보이고, 다음 누름에서 지운다", () => {
+    render(<NekoDevPlay />);
     open();
     fireEvent.click(screen.getByRole("button", { name: "세수" }));
-    expect(close).toHaveBeenCalledTimes(1);
     fireEvent.click(btn("낙하산", "내려오기"));
-    expect(close).toHaveBeenCalledTimes(1); // 엔진의 답을 기다린다(마당은 다른 창)
     act(() => h.handlers.devFlyResult({ ride: "chute", why: "down", block: null }));
-    expect(close).toHaveBeenCalledTimes(2);
     act(() => h.handlers.devFlyResult({ ride: "swing", why: "up", block: "걸 창 없음" }));
-    expect(close).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("status").textContent).toBe("털실 줄 타기: 걸 창 없음");
     fireEvent.click(btn("날개", "내려오기")); // 다음 누름에서 지운다
     expect(screen.queryByRole("status")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "데굴데굴" }));
     fireEvent.click(screen.getByRole("button", { name: "눈" }));
     fireEvent.click(screen.getByRole("button", { name: "연결 해제" })); // 음악 흉내도 설정 창을 안 닫는다
-    expect(close).toHaveBeenCalledTimes(2);
   });
 
   it("놀이 목록은 엔진의 혼자 놀기를 따라가고(새 놀이도), 누르면 네코가 고른 활동으로 한다", () => {
@@ -142,15 +136,13 @@ describe("애니메이션 바로 보기", () => {
     expect(btn("rocket", "돌아오기").disabled).toBe(false);
   });
 
-  it("놓인 뒤: 잡았다 놓기(가볍게·높이·자주) 버튼이 devDrop 을 부르고 설정 창을 닫는다(네코가 보이게)", () => {
-    const close = vi.fn();
-    render(<NekoDevPlay onClose={close} />);
+  it("놓인 뒤: 잡았다 놓기(가볍게·높이·자주) 버튼이 devDrop 을 부른다", () => {
+    render(<NekoDevPlay />);
     open();
     for (const [name, kind] of [["가볍게", "light"], ["높이", "high"], ["자주", "often"]] as const) {
       fireEvent.click(btn("잡았다 놓기", name));
       expect(h.ctrl.devDrop).toHaveBeenLastCalledWith(kind);
     }
-    expect(close).toHaveBeenCalledTimes(3);
   });
 
   it("착지 목록이 아직 없으면 그 줄은 안 그린다", () => {
@@ -167,9 +159,8 @@ describe("애니메이션 바로 보기", () => {
     expect(h.ctrl.snap).toHaveBeenLastCalledWith("지금 찍기");
   });
 
-  it("음악 흉내: 이어폰 연결·해제와 노래 시작·끝을 기기 없이(감독이 읽는 outside 를 바꾼다 — 실제와 같은 길). 설정 창은 안 닫고 '실제 기기'로 끈다(사용자 지시 2026-12-17)", () => {
-    const close = vi.fn();
-    render(<NekoDevPlay onClose={close} />);
+  it("음악 흉내: 이어폰 연결·해제와 노래 시작·끝을 기기 없이(감독이 읽는 outside 를 바꾼다 — 실제와 같은 길). '실제 기기'로 끈다(사용자 지시 2026-12-17)", () => {
+    render(<NekoDevPlay />);
     open();
     const out = () => useNekoApp.getState().outside, press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
     press("이어폰 연결");
@@ -182,7 +173,6 @@ describe("애니메이션 바로 보기", () => {
     press("연결 해제");
     expect(out()).toMatchObject({ musicOut: "speaker", music: false });
     expect(screen.getByRole("button", { name: "연결 해제" }).getAttribute("aria-pressed")).toBe("true");
-    expect(close).not.toHaveBeenCalled();
     press("실제 기기");
     expect(useDevTools.getState().fakeMusic).toBeNull();
   });
@@ -195,11 +185,10 @@ describe("애니메이션 바로 보기", () => {
 });
 
 describe("크리스마스 바로 보기", () => {
-  it("날짜와 상관없이 모자·트리 / 상자를 보고(눌러 설정을 닫는다), '날짜대로'로 돌아온다", () => {
+  it("날짜와 상관없이 모자·트리 / 상자를 보고, '날짜대로'로 돌아온다", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-17T03:00:00Z"));
-    const close = vi.fn();
-    render(<NekoDevPlay onClose={close} />);
+    render(<NekoDevPlay />);
     open();
     fireEvent.click(btn("크리스마스", "모자·트리"));
     expect(getXmasDev()).toBe("tree");
@@ -207,24 +196,20 @@ describe("크리스마스 바로 보기", () => {
     fireEvent.click(btn("크리스마스", "상자"));
     expect(getSeason()).toMatchObject({ box: true });
     expect(btn("크리스마스", "상자").getAttribute("aria-pressed")).toBe("true");
-    expect(close).toHaveBeenCalledTimes(2);
     fireEvent.click(btn("크리스마스", "날짜대로"));
     expect(getXmasDev()).toBeNull();
     expect(getSeason()).toMatchObject({ hat: false, tree: false, box: false }); // 12/17 은 때가 아니다
-    expect(close).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
   });
 
-  it("'생기는 연출'은 크리스마스 기간(모자·트리나 상자를 본 뒤)에만 눌리고, 눌러 처음부터 다시 보고 설정을 닫는다", async () => {
-    const close = vi.fn();
-    render(<NekoDevPlay onClose={close} />);
+  it("'생기는 연출'은 크리스마스 기간(모자·트리나 상자를 본 뒤)에만 눌리고, 눌러 처음부터 다시 본다", async () => {
+    render(<NekoDevPlay />);
     open();
     expect(btn("크리스마스", "생기는 연출").disabled).toBe(true); // 12/17 은 때가 아니다
     fireEvent.click(btn("크리스마스", "모자·트리"));
     expect(btn("크리스마스", "생기는 연출").disabled).toBe(false);
     fireEvent.click(btn("크리스마스", "생기는 연출"));
     await vi.waitFor(() => expect(replay).toHaveBeenCalledTimes(1));
-    expect(close).toHaveBeenCalledTimes(2); // 모자·트리 + 생기는 연출
   });
 });
 

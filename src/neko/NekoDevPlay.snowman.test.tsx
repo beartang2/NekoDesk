@@ -21,40 +21,34 @@ describe("개발자 칸 눈사람", () => {
     useNekoStore.getState().setPlacement("screen");
     noteCatScreen("M");
     buildSnowman("M", { u: 0.3, levels: 2 });
-    const close = vi.fn();
-    render(<NekoDevPlay onClose={close} />);
+    render(<NekoDevPlay />);
     open();
     fireEvent.click(screen.getByRole("button", { name: "만들기" }));
     expect(yardSnowman()).toMatchObject({ screen: "M", levels: 3, m: 1, props: { nose: 1 } });
     expect(yardSnowman()!.u).toBe(0.5); // 있던 것(0.3)은 치웠다
     expect(useNekoApp.getState().chosen).toBeNull();
     expect(ctrl.setWeather).not.toHaveBeenCalled();
-    expect(close).toHaveBeenCalledTimes(1);
   });
 
   it("마당: 쌓기 연출은 서 있던 눈사람을 치우고 마당 엔진에 눈사람이 되는 날씨를 넘긴 뒤 눈사람 만들기 놀이를 시킨다 — 바로 세우지 않는다(소품 달기까지 네코가 한다)", () => {
     useNekoStore.getState().setPlacement("screen");
     buildSnowman("M", { u: 0.3, levels: 2 });
-    const close = vi.fn();
-    render(<NekoDevPlay onClose={close} />);
+    render(<NekoDevPlay />);
     open();
     fireEvent.click(screen.getByRole("button", { name: "쌓기 연출" }));
     expect(yardSnowman()).toBeNull(); // 있던 건 치웠고 새로는 안 세운다
     expect(ctrl.setWeather).toHaveBeenCalledTimes(1);
     expect(weatherFits("snowman", ctrl.setWeather.mock.calls[0][0])).toBe(true); // 눈이 안 오는 날에도 쌓는 동안 안 접힌다
     expect(useNekoApp.getState().chosen?.kind).toBe("snowman");
-    expect(close).toHaveBeenCalledTimes(1);
   });
 
-  it("마당: 녹이기는 4분의 1씩 녹인다 — 누르면 설정 창을 닫는다", () => {
+  it("마당: 녹이기는 4분의 1씩 녹인다", () => {
     useNekoStore.getState().setPlacement("screen");
     buildSnowman("M", { u: 0.3, levels: 3 });
-    const close = vi.fn();
-    render(<NekoDevPlay onClose={close} />);
+    render(<NekoDevPlay />);
     open();
     fireEvent.click(screen.getByRole("button", { name: "녹이기" }));
     expect(yardSnowman()!.m).toBeCloseTo(0.75);
-    expect(close).toHaveBeenCalledTimes(1);
   });
 
   it("마당이 아니면 세 버튼 다 못 누른다(까닭을 단다)", () => {

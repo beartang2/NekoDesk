@@ -14,7 +14,7 @@ const FEELING_OPTIONS = [{ value: "", label: "끔(게이지로 계산)" }, ...Ob
  * 설정 › 고양이 맨 아래 '개발자' 칸. 개발 빌드(import.meta.env.DEV)에서만 그린다 — 배포 빌드엔 칸 자체가 없다.
  * 콘솔로 다루던 개발용 훅을 여기 스위치·버튼으로 옮겼다. 표시는 모두 기본 꺼짐.
  */
-export function NekoDevSection({ onClose }: { onClose?: () => void }) {
+export function NekoDevSection() {
   const perchDebug = useDevTools((s) => s.perchDebug);
   const walk = useDevTools((s) => s.walk);
   const director = useDevTools((s) => s.director);
@@ -85,7 +85,7 @@ export function NekoDevSection({ onClose }: { onClose?: () => void }) {
       {probe && <pre className="settings-section__desc" style={{ whiteSpace: "pre-wrap", margin: 0, userSelect: "text", WebkitUserSelect: "text" }}>{probe}</pre>}
 
       <NekoNeedsDev />
-      <NekoDevPlay onClose={onClose} />
+      <NekoDevPlay />
     </section>
   );
 }
