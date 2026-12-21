@@ -29,6 +29,8 @@ export function hookPath<T extends { x: number; y: number }>(from: [number, numb
 export function stepHang(x: number, y: number, px: number, py: number, ax: number, ay: number, len: number, dt: number, g: number, push?: number, drag?: number): [number, number];
 /** 포물선 첫 속도와 걸리는 시간 [vx, vy, T] */
 export function lob(x0: number, y0: number, x1: number, y1: number, g: number, h: number): [number, number, number];
+/** (px, py)에서 방향 (ux, uy)로 쏘아 (tx, ty)를 지나는 빠르기·시간. 그 방향으로 못 닿으면 null */
+export function aimShot(px: number, py: number, ux: number, uy: number, tx: number, ty: number, g: number): [number, number] | null;
 export function canopyRest(n: number, cx: number, cy: number, th: number, R: number, open: number, t: number, ripple: number): [number, number][];
 export function stepCanopy(pts: { x: number; y: number; vx: number; vy: number }[], rest: [number, number][], dt: number, o: { k?: number; d?: number; mix?: number; maxDev?: number }): void;
 export type Wing = { ph: number; a: [number, number, number]; v: [number, number, number] };

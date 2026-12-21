@@ -170,6 +170,20 @@ export function lob(x0, y0, x1, y1, g, h) {
   return [(x1 - x0) / T, vy, T];
 }
 
+/**
+ * (px, py)에서 방향 (ux, uy)(단위 벡터, 화면 y 는 아래가 +)로 쏘아 중력 g 아래 (tx, ty)를 지나게 하는 빠르기와 걸리는 시간 [v, T].
+ * 그 방향으로는 못 닿으면 null — 과녁이 뒤쪽이거나(가로로 멀어진다), 쏘는 직선보다 위에 있다(아무리 빨라도 그 밑으로 지난다).
+ * 줄 타기에서 놓을 때: 진자가 달리던 방향 그대로, 빠르기만 이 값이면 겨눈 자리에 닿는다
+ */
+export function aimShot(px, py, ux, uy, tx, ty, g) {
+  const dx = tx - px, dy = ty - py;
+  if (Math.abs(ux) < 1e-3 || dx / ux <= 0) return null;
+  const k = dy - (uy * dx) / ux; // 직선에서 과녁까지 떨어지는 높이 = g·T²/2
+  if (k <= 0) return null;
+  const T = Math.sqrt((2 * k) / g);
+  return [dx / (ux * T), T];
+}
+
 /* ---------- 천(낙하산 갓) ---------- */
 /**
  * 갓의 테두리 점들: 가운데(cx, cy)를 중심으로 up 방향(th 각) 반원 위에 놓일 자리로 스프링, 이웃끼리 살짝 평균(덩어리째 출렁),
