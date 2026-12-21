@@ -5233,12 +5233,16 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     // 가려진 쪽엔 밑의 털·무늬가 그대로 보인다. 눈꺼풀 가장자리는 눈보다 완만한 곡선이라, 끝까지 닫히면 남는 모양이
     // 가운데가 도톰하고 양 끝이 뾰족한 초승달(감은 눈 ‿, 웃는 눈 ^)이 된다 → 뜬 눈에서 닫히며 자연스럽게 바뀐다.
     // 픽셀 모드: 눈꺼풀 선을 더 완만하게(사용자 2026-12-19: 찡그리는 각도가 조금 더 완만하면) — 가파른 곡선은 잔 칸에서 계단이 져 눈알을 파먹은 것처럼 보였다
-    const lid = c.lid.x, sm = c.smile.x, T = 0.27 * R, RL = (PIXDRAW || FLAT_LIDS ? 5 : 1.35) * R, N = 16;
+    const lid = c.lid.x, sm = c.smile.x, T = 0.27 * R, RL = 1.35 * R, N = 16;
+    // 위 눈꺼풀만 거의 곧게(RLU). 아래 눈꺼풀(웃는 눈)까지 곧게 하면 ^ 모양이 반달 덩어리가 된다 — 웃는 눈의 아치는 이 곡선에서 나온다
+    // (사용자 2026-12-21: 픽셀 모드에서 눈웃음이 이상하다)
+    const RLU = (PIXDRAW || FLAT_LIDS ? 5 : 1.35) * R, rlOf = (dir) => (dir > 0 ? RLU : RL);
     // 웃을 땐 아래 눈꺼풀이 올라오는 동시에 위 눈꺼풀도 눈 윗선 모양 그대로 내려와서, 둘이 가운데서 만나 아치(^)가 눈 한가운데 남는다
     const cS = lerp(0, 0.86 * R, sm), yU = lerp(-1.08 * R, R - T, lid), yD = lerp(1.08 * R, -0.14 * R + T, sm);
     const smileTop = (p) => { for (let i = 0; i <= N; i++) { const x = -1.05 * R + (2.1 * R * i) / N; p.lineTo(x, cS - Math.sqrt(Math.max(0, R * R - x * x))); } };
     const lidCurve = (p, y0, dir) => { // dir +1: 위 눈꺼풀(가운데가 처짐), -1: 아래 눈꺼풀(가운데가 솟음)
-      for (let i = 0; i <= N; i++) { const x = -1.05 * R + (2.1 * R * i) / N; p.lineTo(x, y0 - dir * (RL - Math.sqrt(RL * RL - x * x))); }
+      const rl = rlOf(dir);
+      for (let i = 0; i <= N; i++) { const x = -1.05 * R + (2.1 * R * i) / N; p.lineTo(x, y0 - dir * (rl - Math.sqrt(rl * rl - x * x))); }
     };
     const region = new Path2D(); region.arc(0, 0, R, 0, TAU);
     ctx.clip(region);
@@ -5264,9 +5268,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const kU = smooth((lid - 0.35) / 0.65), kD = smooth((sm - 0.35) / 0.65);
     const band = (y0, dir, k) => {
       // 픽셀 모드·완만한 눈꺼풀: 검은 띠를 얇게 — 반쯤 감은 눈이 도트에서 검은 쐐기처럼 뭉치지 않고 눈 색이 보이게(사용자 2026-12-19: 신문 읽는 눈이 이상하다)
-      const bt = T * 1.08 * k * (PIXDRAW || FLAT_LIDS ? 0.4 : 1), p = new Path2D();
-      for (let i = 0; i <= N; i++) { const x = -1.05 * R + (2.1 * R * i) / N; p.lineTo(x, y0 - dir * (RL - Math.sqrt(RL * RL - x * x))); }
-      for (let i = N; i >= 0; i--) { const x = -1.05 * R + (2.1 * R * i) / N; p.lineTo(x, y0 + dir * bt - dir * (RL - Math.sqrt(RL * RL - x * x))); }
+      const rl = rlOf(dir), bt = T * 1.08 * k * (dir > 0 && (PIXDRAW || FLAT_LIDS) ? 0.4 : 1), p = new Path2D();
+      for (let i = 0; i <= N; i++) { const x = -1.05 * R + (2.1 * R * i) / N; p.lineTo(x, y0 - dir * (rl - Math.sqrt(rl * rl - x * x))); }
+      for (let i = N; i >= 0; i--) { const x = -1.05 * R + (2.1 * R * i) / N; p.lineTo(x, y0 + dir * bt - dir * (rl - Math.sqrt(rl * rl - x * x))); }
       p.closePath(); ctx.fillStyle = INK; ctx.fill(p);
     };
     if (kU > 0.001) band(yU, 1, kU);
@@ -5277,7 +5281,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const kS = Math.max(kU, kD), ew = lerp(0.32, 0.62, kS) * S;
     ctx.strokeStyle = eyeEdge(iris, lerp(0.78, 1, kS)); ctx.lineWidth = 2 * ew;
     ctx.stroke(region);
-    if (lid > 0.001) { ctx.beginPath(); ctx.moveTo(-1.05 * R, yU - (RL - Math.sqrt(RL * RL - 1.1025 * R * R))); lidCurve(ctx, yU, 1); ctx.stroke(); }
+    if (lid > 0.001) { ctx.beginPath(); ctx.moveTo(-1.05 * R, yU - (RLU - Math.sqrt(RLU * RLU - 1.1025 * R * R))); lidCurve(ctx, yU, 1); ctx.stroke(); }
     if (sm > 0.001) {
       ctx.beginPath(); ctx.moveTo(-1.05 * R, yD + (RL - Math.sqrt(RL * RL - 1.1025 * R * R))); lidCurve(ctx, yD, -1); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(-1.05 * R, cS); smileTop(ctx); ctx.stroke();
@@ -5604,6 +5608,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (carryBox) { add(carryBox.x, carryBox.y, 0); add(carryBox.x + carryBox.w, carryBox.y + carryBox.h, 0); }
   };
   const paintCat = () => { composeCat(); drawFace(); drawCarry(); };
+  /** 도트로 그릴 때의 감긴 정도: 웃는 눈(sm)은 절반만 웃어도 아치 선으로 그리고(1), 위 눈꺼풀(lid)은 0.85 까지 뜬 눈으로 그린다 */
+  const shutOf = (lid, sm) => (sm >= 0.5 ? 1 : Math.max(lid, sm));
   /** 두 눈의 가운데·반지름·눈 색·반짝임 자리(숨은 캔버스 px). drawEye 와 같은 식 — 도트로 줄일 때 눈을 격자에 맞추는 데 쓴다 */
   function pixelEyes(B, q) {
     const c = cat, R = 10 * S, k = DPR * q, iris = hex2rgb(c.eye.c);
@@ -5620,7 +5626,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const at = (x, y) => ({ x: (x - RX) * k - B.x * q, y: (y - RY) * k - B.y * q });
     return [-12.5 + FO, 12.5 + FO].map((lx) => {
       const e = H2W(lx, 0);
-      return { ...at(e[0], e[1]), r: R * k, rx: R * sx * k, iris, closed: Math.max(lid, sm), rot: c.headRot, top: yU * k, bottom: yD * k, glint: shown ? at(e[0] + gx * cs - gy * sn, e[1] + gx * sn + gy * cs) : null };
+      return { ...at(e[0], e[1]), r: R * k, rx: R * sx * k, iris, closed: shutOf(lid, sm), rot: c.headRot, top: yU * k, bottom: yD * k, glint: shown ? at(e[0] + gx * cs - gy * sn, e[1] + gx * sn + gy * cs) : null };
     });
   }
   /** 숨은 캔버스 (0, 0, w, h)에 그려진 것의 둘레 [x0, y0, x1, y1](px, 조금 넉넉히). 비었으면 null — 1/4 로 줄인 그림에서 찾는다 */

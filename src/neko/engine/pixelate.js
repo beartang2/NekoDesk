@@ -21,15 +21,21 @@ export const PIXEL_REF = 128;
 export const PIXEL_LOOK = Object.freeze({ pick: "mode", soft: 0, outline: "out", diag: false, lineColor: "shade", shadeAmt: 0.3, eyeSnap: false, eyeRing: true, glint: true, palette: null, detail: 0.5 - 0.85 * 0.3 });
 
 const rawCell = (S, dpr, size) => (PIXEL_REF * S * dpr) / (PIXEL_DOTS[size] || PIXEL_DOTS.normal);
-/**
- * 눈·수염을 몇 배 가늘게 그리나(사용자 2026-12-19: 2배가 낫다). 도트가 굵을 때만 2 — 칸이 3.5px 보다 작으면(작게) 반으로 나눌 것이 없어 1
- */
-export const pixelFine = (S, dpr, size) => (rawCell(S, dpr, size) >= 3.5 ? 2 : 1);
+const cellOf = (raw) => (raw >= 3.5 ? Math.max(4, Math.round(raw / 2) * 2) : Math.max(2, Math.round(raw)));
 /**
  * 도트 한 칸의 캔버스 px(정수 — 고르게 찍힌다). S = 네코 배율, dpr = 캔버스 배율. 네코·선물·가구가 같은 값을 쓴다.
- * 눈을 2배 가늘게 그리는 크기에선 짝수로 맞춘다(반 칸도 정수 px 가 되게)
+ * 눈을 2배 가늘게 그리는 굵기(3.5px 부터)에선 짝수로 맞춘다(반 칸도 정수 px 가 되게).
+ * 세 크기는 늘 서로 2px(기본이 3px 이면 1px) 넘게 벌린다: 짝수로 맞추다 보니 방 크기에서 작게 3px·기본 4px 로 붙어
+ * 같은 크기로 보였다(사용자 2026-12-21)
  */
-export const pixelCell = (S, dpr, size) => { const raw = rawCell(S, dpr, size); return raw >= 3.5 ? Math.max(4, Math.round(raw / 2) * 2) : Math.max(2, Math.round(raw)); };
+export const pixelCell = (S, dpr, size) => {
+  const n = cellOf(rawCell(S, dpr, "normal"));
+  if (size === "small") return Math.max(2, Math.min(cellOf(rawCell(S, dpr, "small")), n - (n >= 4 ? 2 : 1)));
+  if (size === "large") return Math.max(cellOf(rawCell(S, dpr, "large")), n + 2);
+  return n;
+};
+/** 눈·수염을 몇 배 가늘게 그리나(사용자 2026-12-19: 2배가 낫다). 도트가 굵을 때만 2 — 4px 보다 작으면 반으로 나눌 것이 없어 1 */
+export const pixelFine = (S, dpr, size) => { const c = pixelCell(S, dpr, size); return c >= 4 && c % 2 === 0 ? 2 : 1; };
 
 const BK = 8; // 한 칸에서 따로 세는 색 묶음 수
 const K_FILL = 1, K_LINE = 2, K_SHADOW = 3, K_GHOST = 4;

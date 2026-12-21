@@ -117,9 +117,17 @@ describe("pixelCell · pixelFine", () => {
     expect(pixelCell(0.8, 2, "모르는 값")).toBe(pixelCell(0.8, 2, "normal"));
   });
 
+  it("세 크기는 겹치지 않는다(방·거실·마당 크기 어디서나 작게 < 기본 < 크게)", () => {
+    for (const S of [0.45, 0.6, 0.7, 0.8, 0.81, 1, 1.2, 1.4]) for (const dpr of [1, 2]) {
+      const [s, n, l] = (["small", "normal", "large"] as const).map((k) => pixelCell(S, dpr, k));
+      if (n > 2) expect(s).toBeLessThan(n);
+      expect(n).toBeLessThan(l);
+    }
+  });
+
   it("도트가 굵으면 눈·수염을 2배 가늘게 그리고, 그땐 한 칸이 짝수 px 다(반 칸도 정수)", () => {
-    expect(pixelFine(0.8, 2, "small")).toBe(1); // 2.56px: 나눌 것이 없다
-    expect(pixelCell(0.8, 2, "small")).toBe(3);
+    expect(pixelFine(0.8, 2, "small")).toBe(1); // 나눌 것이 없다
+    expect(pixelCell(0.8, 2, "small")).toBe(2); // 2.56 → 3 이지만 기본(4)과 붙지 않게 2
     for (const size of ["normal", "large"] as const) for (const S of [0.7, 0.8, 1.2]) {
       expect(pixelFine(S, 2, size)).toBe(2);
       expect(pixelCell(S, 2, size) % 2).toBe(0);
