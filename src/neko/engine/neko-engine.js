@@ -5365,39 +5365,39 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   /** 방울: 구운 막 두 겹(둘째는 뒤집어 반대로 돈다 — 무늬가 흐르는 것처럼) 위에 테두리 빛·반사광, 큰 반사광 자리에 가끔 별 */
   /**
-   * 픽셀 모드의 비눗방울(놀이의 방울·타는 방울): 무지갯빛 막은 옅은 그라데이션이라 도트로 줄이면 거의 사라져 테두리 동그라미만 남았다
-   * (사용자 2026-12-21: 면으로 반투명 색 채워서 그냥 동그라미로 보이지 않게). 반투명한 면 둘(막의 두 빛깔 — 포인트 색과 분홍)과 테두리, 반짝임으로 그린다.
-   * 도트로 줄이면 면으로 된 반투명 칸이 된다(ghost — 절반 넘게 덮이면 불투명 칸이 되니 불투명도는 그 아래로 둔다)
+   * 픽셀 모드의 비눗방울(놀이의 방울·타는 방울)의 안쪽 면: 무지갯빛 막은 옅은 그라데이션이라 도트로 줄이면 안쪽이 거의 사라져 테두리 동그라미만 남았다
+   * (사용자 2026-12-21: 면으로 반투명 색 채워서 그냥 동그라미로 보이지 않게 — 테두리는 원래 그대로, 반투명은 안쪽 면). 테두리 안쪽(BUBBLE_IN)을
+   * 반투명한 면 둘(막의 두 빛깔 — 포인트 색과, 포인트 색과 가장 다른 것)로 채운다. 도트로 줄이면 면으로 된 반투명 칸이 된다(ghost —
+   * 절반 넘게 덮이면 불투명 칸이 되니 불투명도는 그 아래로). 테두리·반짝임은 원래 그림(막의 가장자리와 껍질)이 그린다
    */
-  function drawBubblePix(b, a, glint, faceA = 0.4, front = null) {
-    const r = b.r, dk = darkBehind(), ac = hex2rgb(theme.accent), css = (c, al) => `rgba(${c.map(Math.round).join(",")},${al})`;
-    const cellW = pixNow ? pixNow.base / DPR : 2 * S, rim = Math.min(cellW, r * 0.22); // 도트 한 칸(세계 px) · 테두리 굵기(작은 방울은 가늘게 — 테두리가 면을 다 먹지 않게)
+  const BUBBLE_IN = 0.8; // 안쪽 면의 반지름(방울 반지름의 몫). 그 밖은 원래 테두리
+  function drawBubblePix(b, a, faceA = 0.4, front = null) {
+    const r = b.r * BUBBLE_IN, ac = hex2rgb(theme.accent), css = (c, al) => `rgba(${c.map(Math.round).join(",")},${al})`;
     // 둘째 빛깔: 막의 빛깔(분홍·노랑·하늘·보라) 가운데 포인트 색과 가장 다른 것 — 포인트 색이 무엇이든 두 면이 갈린다
     const other = [[255, 130, 195], [255, 222, 110], [110, 200, 255], [178, 135, 255]].reduce((m, c) => (Math.hypot(c[0] - ac[0], c[1] - ac[1], c[2] - ac[2]) > Math.hypot(m[0] - ac[0], m[1] - ac[1], m[2] - ac[2]) ? c : m));
     ctx.save(); ctx.globalAlpha *= a;
-    // 앞에 있는 방울과 겹치는 자리는 이 방울을 그리지 않는다: 반투명이 겹쳐 쌓이면 절반을 넘어 불투명한 덩어리가 된다
-    if (front && front.length) { const out = new Path2D(); out.rect(b.x - 4 * r, b.y - 4 * r, 8 * r, 8 * r); for (const f of front) out.arc(f.x, f.y, f.r, 0, TAU); ctx.clip(out, "evenodd"); }
+    // 앞에 있는 방울과 겹치는 자리는 이 방울의 면을 그리지 않는다: 반투명이 겹쳐 쌓이면 절반을 넘어 불투명한 덩어리가 된다
+    if (front && front.length) { const out = new Path2D(); out.rect(b.x - 4 * b.r, b.y - 4 * b.r, 8 * b.r, 8 * b.r); for (const f of front) out.arc(f.x, f.y, f.r, 0, TAU); ctx.clip(out, "evenodd"); }
     ctx.translate(b.x, b.y);
-    const disc = new Path2D(); disc.arc(0, 0, r - rim, 0, TAU);
-    ctx.save(); ctx.clip(disc);
+    const disc = new Path2D(); disc.arc(0, 0, r, 0, TAU); ctx.clip(disc);
     ctx.save(); const lit = new Path2D(); lit.arc(-r * 0.2, -r * 0.24, r * 0.9, 0, TAU); ctx.clip(lit); // 빛 받는 쪽(왼쪽 위)의 면
     ctx.fillStyle = css(mixc(ac, WHITE, 0.45), faceA); ctx.fillRect(-r, -r, 2 * r, 2 * r); ctx.restore();
     const moon = new Path2D(); moon.rect(-r, -r, 2 * r, 2 * r); moon.arc(-r * 0.2, -r * 0.24, r * 0.9, 0, TAU); // 그 밖(오른쪽 아래 초승달)은 다른 빛깔 — 두 면은 겹치지 않는다
     ctx.fillStyle = css(mixc(other, WHITE, 0.3), faceA); ctx.fill(moon, "evenodd");
     ctx.restore();
-    ctx.strokeStyle = css(dk ? WHITE : ac, 0.46); ctx.lineWidth = rim; ctx.beginPath(); ctx.arc(0, 0, r - rim / 2, 0, TAU); ctx.stroke(); // 테두리 한 칸(면 바깥 — 면과 겹치면 불투명해진다)
-    if (r > 3 * cellW) { ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.ellipse(-r * 0.36, -r * 0.46, Math.max(cellW * 0.8, r * 0.2), Math.max(cellW * 0.6, r * 0.11), -0.5, 0, TAU); ctx.fill(); } // 반짝임(작은 방울엔 없다 — 한 칸이 방울을 다 덮는다)
-    if (glint > 0) drawStar(-r * 0.3, -r * 0.52, r * 0.54 * glint, "#ffffff");
-    ctx.restore();
   }
+  /** 픽셀 모드: 막(옅은 무지갯빛)은 테두리 쪽만 그린다 — 안쪽은 drawBubblePix 의 면이 맡는다(겹치면 불투명해진다). 뒤에 ctx.restore() 로 푼다 */
+  function bubbleRimOnly(r) { const ring = new Path2D(); ring.rect(-2 * r, -2 * r, 4 * r, 4 * r); ring.arc(0, 0, r * BUBBLE_IN, 0, TAU); ctx.save(); ctx.clip(ring, "evenodd"); }
   function drawBubble(b) {
     const a = edgeFade(...bubbleBox(b)) * Math.min(1, b.t / 0.12), r = b.r;
     if (a <= 0 || r < 0.5) return;
-    if (PIXDRAW) { drawBubblePix(b, a, bubbleGlint(b), 0.4, bubbles.slice(bubbles.indexOf(b) + 1)); return; }
+    if (PIXDRAW) drawBubblePix(b, a, 0.4, bubbles.slice(bubbles.indexOf(b) + 1)); // 픽셀 모드: 안쪽 면을 반투명 색으로 먼저(테두리·반짝임은 아래 그대로)
     const calm = reduced.matches, wob = calm ? 0 : Math.sin(b.t * 5 + b.ph) * 0.05, T = bubbleTex(), q = bubbleGlint(b);
     ctx.save(); ctx.globalAlpha *= a; ctx.translate(b.x, b.y); ctx.scale(1 + wob, 1 - wob);
+    if (PIXDRAW) bubbleRimOnly(r);
     ctx.save(); ctx.rotate(bubbleSpin(b)); ctx.drawImage(T.film, -r, -r, 2 * r, 2 * r); ctx.restore();
     if (!calm) { ctx.save(); ctx.globalAlpha *= 0.55; ctx.rotate(-b.ph - b.t * 0.8); ctx.scale(-1, 1); ctx.drawImage(T.film, -r, -r, 2 * r, 2 * r); ctx.restore(); }
+    if (PIXDRAW) ctx.restore();
     ctx.drawImage(T.shell, -r * 1.2, -r * 1.2, 2.4 * r, 2.4 * r);
     if (q > 0) drawStar(-r * 0.3, -r * 0.52, r * 0.54 * q, "#ffffff");
     ctx.restore();
@@ -7730,11 +7730,13 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function drawRideBubble(b) {
     const a = edgeFade(...bubbleBox(b)) * Math.min(1, b.t / 0.12), r = b.r;
     if (a <= 0 || r < 0.5) return;
-    if (PIXDRAW) { drawBubblePix(b, a, bubbleGlint(b), 0.26); return; } // 큰 방울은 고양이를 덮으니 한 단계 옅게
+    if (PIXDRAW) drawBubblePix(b, a, 0.26); // 픽셀 모드: 안쪽 면을 반투명 색으로 먼저 — 큰 방울은 고양이를 덮으니 한 단계 옅게
     const calm = reduced.matches, wob = calm ? 0 : Math.sin(b.t * 5 + b.ph) * 0.02, T = rideBubbleTex(), q = bubbleGlint(b);
     ctx.save(); ctx.globalAlpha *= a; ctx.translate(b.x, b.y); ctx.scale(1 + wob, 1 - wob);
+    if (PIXDRAW) bubbleRimOnly(r);
     ctx.save(); ctx.globalAlpha *= 0.85; ctx.rotate(bubbleSpin(b)); ctx.drawImage(T.film, -r, -r, 2 * r, 2 * r); ctx.restore();
     if (!calm) { ctx.save(); ctx.globalAlpha *= 0.4; ctx.rotate(-b.ph - b.t * 0.8); ctx.scale(-1, 1); ctx.drawImage(T.film, -r, -r, 2 * r, 2 * r); ctx.restore(); }
+    if (PIXDRAW) ctx.restore();
     ctx.drawImage(T.shell, -r * T.pad, -r * T.pad, 2 * T.pad * r, 2 * T.pad * r);
     if (q > 0) drawStar(-r * 0.34, -r * 0.6, 13 * S * q, "#ffffff");
     ctx.restore();
