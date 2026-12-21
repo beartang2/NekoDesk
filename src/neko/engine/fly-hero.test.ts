@@ -8,13 +8,13 @@ import { HOOK, RIDES, aimShot, hookPath, lob, pickRide, ridesFor, stepHang } fro
  * 로켓 부츠 + 망토(히어로 자세로 곧게 난다)
  */
 type Pt = { x: number; y: number };
-type Rig = { o?: number; mode?: string; mt?: number; path?: (Pt & { id: string | null; end: number; far?: boolean; edge?: boolean; zig?: boolean; fin?: boolean; wait?: boolean; side?: number })[] | null; i?: number; len?: number; cape?: Pt[]; lit?: boolean; flip?: { t: number; T: number } | null; yank?: number | null };
+type Rig = { o?: number; mode?: string; mt?: number; path?: (Pt & { id: string | null; end: number; kind?: string })[] | null; i?: number; len?: number; cape?: Pt[]; lit?: boolean; flip?: { t: number; T: number } | null; yank?: number | null };
 type Fly = { key: string; why: string; phase: string; t: number; through?: boolean; rig: Rig };
 type Cat = { x: number; y: number; vx: number; vy: number; mode: string; face: number; rot: number; shakeRot: number; head: Pt; fly: Fly | null; perch: { id: string } | null; legs: { footW: [number, number]; hip: [number, number] }[] };
 type Edges = { pane: [number, number, number, number]; items: { what: string; box: [number, number, number, number]; alpha: number }[] };
 type Engine = NekoController & {
   step(n: number): void; draw(): void; readonly cat: Cat; readonly S: number; readonly floorY: number; readonly leftovers: number;
-  debug: { edges(): Edges; hipWorld(L: unknown): [number, number] };
+  debug: { edges(): Edges; hipWorld(L: unknown): [number, number]; hooks(): (Pt & { id: string; kind: string })[] };
 };
 const DT_MS = 1000 / 120;
 
@@ -253,7 +253,7 @@ describe("털실 줄 타기(엔진)", { timeout: 60_000 }, () => {
     } finally { y.restore(); }
   });
 
-  test("다음 모서리가 거의 바로 위면(진자로 못 닿는다) 줄을 당겨 솟구친다 — 속도를 한 걸음에 갈아 끼우지 않고 넘겨 준다", () => {
+  test("다음 모서리가 거의 바로 위여도 이어 오른다 — 한 걸음에 속도를 갈아 끼우지 않는다(그 선을 넘어가 걸리거나, 안 되면 줄을 당겨 솟구친다)", () => {
     const y = yard("swing");
     try {
       const F = y.n.floorY, X = y.c.x + 400;
@@ -271,172 +271,108 @@ describe("털실 줄 타기(엔진)", { timeout: 60_000 }, () => {
     } finally { y.restore(); }
   });
 
-  /** 줄 타기 한 번의 자취: 걸린 데·줄 길이·각, 걸음마다 가장 멀리 튄 거리·빠르기, 가장 낮은 y, x 범위, 그림판 밖으로 나간 줄 */
-  const trace = (y: ReturnType<typeof yard>, steps = 120 * 14) => {
-    const c = y.c, t = { hooks: [] as string[], far: false, edge: false, maxStep: 0, maxV: 0, low: -1e9, minX: 1e9, maxX: -1e9, maxAng: 0, maxLen: 0, outside: 0, nan: false, seen: false, top: "", slow: 1e9 };
-    let px = c.x, py = c.y, prev = "";
-    y.run(steps, (i) => {
-      if (Number.isNaN(c.x + c.y)) t.nan = true;
-      t.maxStep = Math.max(t.maxStep, Math.hypot(c.x - px, c.y - py)); px = c.x; py = c.y;
-      t.maxV = Math.max(t.maxV, Math.hypot(c.vx, c.vy)); t.low = Math.max(t.low, c.y); t.minX = Math.min(t.minX, c.x); t.maxX = Math.max(t.maxX, c.x);
-      const f = c.fly, r = f?.rig;
-      if (f?.key === "swing" && r?.mode === "hang" && r.path) {
-        const a = r.path[r.i!], k = `${a.id}:${a.end}`;
-        t.seen = true; if (k !== prev) { t.hooks.push(k); prev = k; }
-        t.far ||= !!a.far; t.edge ||= !!a.edge;
-        t.maxLen = Math.max(t.maxLen, r.len!);
-        if (r.yank == null) t.maxAng = Math.max(t.maxAng, Math.abs(Math.atan2(c.x - a.x, c.y - a.y))); // 진자로 흔드는 동안의 각(줄을 당겨 솟구치는 동안은 모서리 위로 올라간다)
-        if (r.mt! > 0.6) t.slow = Math.min(t.slow, Math.hypot(c.vx, c.vy)); // 매달려 가장 느렸던 때(걸고 당겨 들인 뒤 — 쓸 호가 없으면 그 안에 당겨 솟구친다)
-        if (i % 6 === 0 && inside(y.n, "ride:swing") === false) t.outside++; // 줄은 그림판 안(밖으로 나가는 줄은 끝 앞에서 옅어진다)
-      }
-      if (c.perch?.id) t.top = c.perch.id;
+  /** 창 하나(네모)를 세운다: 윗변·두 옆면(다 보인다). bots = "host" 면 아래쪽 면도 호스트가 준 것처럼, "none" 이면 호스트가 '보이는 아래쪽 면 없음'으로, 안 주면 엔진이 옆면에서 어림 */
+  const windowAt = (y: ReturnType<typeof yard>, r: { x0: number; x1: number; top: number; bot: number }, bots?: "host" | "none") => {
+    const F = y.n.floorY;
+    y.n.setPerches({
+      tops: [{ id: "w", win: 1, x0: r.x0, x1: r.x1, y: F - r.top }],
+      walls: [{ id: "w:l", win: 1, x: r.x0, y0: F - r.top, y1: F - r.bot, face: "left" }, { id: "w:r", win: 1, x: r.x1, y0: F - r.top, y1: F - r.bot, face: "right" }],
+      ...(bots ? { bottoms: bots === "host" ? [{ id: "w:b", win: 1, x0: r.x0, x1: r.x1, y: F - r.bot }] : [] } : {}),
     });
-    return t;
   };
-  /** 진자가 터지지 않는다: 한 걸음에 안 튀고, 빠르기·각이 한계 안, 모니터·바닥 안, 줄은 한두 번만 건다 */
-  const steady = (t: ReturnType<typeof trace>, S: number) => {
-    expect(t.nan).toBe(false);
-    expect(t.maxStep).toBeLessThan(25 * S);
-    expect(t.maxV).toBeLessThan(2600 * S);
-    expect(t.maxAng).toBeLessThan(1.5);
-    expect(t.minX).toBeGreaterThan(0);
-    expect(t.maxX).toBeLessThan(1400);
-    expect(t.low).toBeLessThanOrEqual(900);
-    expect(t.outside).toBe(0);
-    expect(t.hooks.length).toBeLessThanOrEqual(2);
-  };
-
-  test("창이 하나도 없어도 건다(사용자 2026-12-17): 세게 던지면 화면 위 가장자리에 걸어 흔들다 놓고, 있던 자리로 내려앉는다", () => {
-    const y = yard("swing");
-    try {
-      const home = y.c.x, flown: unknown[] = [];
-      y.n.on("fly", (f) => flown.push(f));
-      y.fling();
-      const t = trace(y);
-      expect(flown).toEqual([{ ride: "swing", why: "back" }]);
-      expect(t.seen).toBe(true);
-      expect(t.edge).toBe(true); // 화면 위 가장자리(화면 밖)
-      expect(t.hooks).toHaveLength(1);
-      steady(t, y.n.S);
-      expect(Math.abs(y.c.x - home)).toBeLessThan(80);
-      expect(y.c.fly).toBeNull();
-      expect(y.n.leftovers).toBe(0);
-    } finally { y.restore(); }
-  });
-
-  /** 지그재그로 오르는 자취: 줄마다 걸린 쪽·걸린 때의 자리·매달린 시간·최고 빠르기, 놓고 다음 줄이 팽팽해지기까지, 놓는 걸음의 속도 변화, 재주 */
-  const zigzag = (y: ReturnType<typeof yard>, steps = 120 * 12) => {
-    const c = y.c, hops: { side: number; fin: boolean; x: number; y: number; dur: number; vmax: number; jump: number; spun: number }[] = [], gaps: number[] = [];
-    let prev = "", pv = [0, 0], since = -1, cur: (typeof hops)[number] | null = null, outside = 0, done = -1, real = 0;
+  /** 줄 타기 자취: 줄마다 걸린 자리(종류·자리)·걸린 때 몸 자리·줄이 선 각의 폭·최고 빠르기·놓는 걸음의 속도 변화, 걸린 자리가 그림판 밖(안 보임)이던 걸음 수, 당겨 솟구친 수 */
+  const ropes = (y: ReturnType<typeof yard>, steps = 120 * 14) => {
+    const c = y.c, list: { kind: string; ax: number; ay: number; x: number; y: number; lo: number; hi: number; vmax: number; jump: number }[] = [];
+    let prev = "", pv = [0, 0], cur: (typeof list)[number] | null = null, unseen = 0, yanks = 0, yanking = false, maxStep = 0, maxV = 0, px = c.x, py = c.y, spun = 0, nan = false;
     y.run(steps, (i) => {
-      const f = c.fly, r = f?.key === "swing" ? f.rig : null, mode = r?.mode ?? "", a = r?.path ? r.path[r.i!] : null, sp = Math.hypot(c.vx, c.vy);
+      const f = c.fly, r = f?.key === "swing" ? f.rig : null, mode = r?.mode ?? "", a = r?.path ? r.path[r.i!] : null;
+      if (Number.isNaN(c.x + c.y)) nan = true;
+      if (f) { maxStep = Math.max(maxStep, Math.hypot(c.x - px, c.y - py)); maxV = Math.max(maxV, Math.hypot(c.vx, c.vy)); spun = Math.max(spun, Math.abs(c.shakeRot)); }
+      px = c.x; py = c.y;
       if (mode === "hang" && a) {
-        if (prev !== "hang") { cur = { side: a.side ?? 0, fin: !!a.fin, x: c.x, y: c.y, dur: 0, vmax: 0, jump: 0, spun: 0 }; hops.push(cur); if (!a.zig) real++; if (since >= 0) { gaps.push((i - since) / 120); since = -1; } }
-        cur!.dur += 1 / 120; cur!.vmax = Math.max(cur!.vmax, sp);
-        if (i % 6 === 0 && inside(y.n, "ride:swing") === false) outside++;
-      } else if (prev === "hang" && cur) { cur.jump = Math.hypot(c.vx - pv[0], c.vy - pv[1]); since = i; }
-      if (cur && mode !== "hang") cur.spun = Math.max(cur.spun, Math.abs(c.shakeRot));
-      if (mode === "throw" && r!.mt! > 0 && i % 3 === 0 && inside(y.n, "ride:swing") === false) outside++;
-      if (done < 0 && hops.length && !f) done = i; // 탈것을 접었다(내려앉기 시작 — 착지 동작은 고르는 것마다 길이가 다르다)
+        const ang = Math.atan2(c.x - a.x, c.y - a.y);
+        if (prev !== "hang") { cur = { kind: a.kind ?? "top", ax: a.x, ay: a.y, x: c.x, y: c.y, lo: ang, hi: ang, vmax: 0, jump: 0 }; list.push(cur); }
+        cur!.lo = Math.min(cur!.lo, ang); cur!.hi = Math.max(cur!.hi, ang); cur!.vmax = Math.max(cur!.vmax, Math.hypot(c.vx, c.vy));
+        if (r!.yank != null && !yanking) yanks++;
+        yanking = r!.yank != null;
+      } else if (prev === "hang" && cur) cur.jump = Math.hypot(c.vx - pv[0], c.vy - pv[1]);
+      if (a && (mode === "hang" || (mode === "throw" && r!.mt! > 0)) && i % 3 === 0) { // 걸린·걸 자리가 지금 그림판 안에 보이나(줄 끝이 허공에서 옅어지지 않는다)
+        y.n.draw();
+        const [x0, x1, y0, y1] = y.n.debug.edges().pane;
+        if (!(a.x > x0 + 2 && a.x < x1 - 2 && a.y > y0 + 2 && a.y < y1 - 2)) unseen++;
+      }
       prev = mode; pv = [c.vx, c.vy];
     });
-    return { hops, gaps, outside, real, time: done / 120 };
+    return { list, unseen, yanks, maxStep, maxV, spun, nan };
   };
 
-  test("높이 오를 땐 줄을 여러 번 걸어 좌우를 번갈아 오른다(사용자 2026-12-21): 걸 때마다 더 높고, 박자가 고르고, 마지막 한 번만 갈 곳으로 휙", () => {
+  test.each([["엔진이 옆면에서 어림한 아래쪽 면", undefined], ["호스트가 준 아래쪽 면", "host" as const]])(
+    "허공에 안 건다(사용자 2026-12-21): 높은 창은 아래쪽 면에 걸고 → 옆면을 좌우로 넘나들며 → 윗모서리에서 창 위로. 걸린 자리는 늘 보이고 줄마다 크게 흔든다 — %s", (_n, bots) => {
+      const y = yard("swing");
+      try {
+        const S = y.n.S;
+        y.c.x = 700; y.run(30);
+        windowAt(y, { x0: 520, x1: 880, top: 620, bot: 240 }, bots); // 윗변은 몸 위로 560 — 모서리엔 바로 못 건다
+        expect(y.n.devFly("swing", "up")).toBe(true);
+        const t = ropes(y), kinds = t.list.map((o) => o.kind);
+        expect(kinds.length).toBeGreaterThanOrEqual(3);
+        expect(kinds[0]).toBe("bot"); // 먼저 창 아래쪽 면
+        expect(kinds).toContain("side"); // 옆면을 타고
+        expect(kinds[kinds.length - 1]).toBe("top"); // 마지막은 윗모서리
+        expect(t.unseen).toBe(0); // 걸린 자리가 그림판 밖인 적이 없다
+        expect(t.yanks).toBe(0); // 곧장 당겨 오르지 않는다
+        for (const o of t.list) {
+          expect(o.hi - o.lo).toBeGreaterThan(1.2); // 줄마다 70° 넘게 흔든다
+          expect(o.jump).toBeLessThan(150 * S); // 놓는 걸음에 속도가 안 끊긴다
+          expect(Math.hypot(o.ax - o.x, o.ay - o.y)).toBeLessThan(300 * S); // 걸 때 줄이 그림판 안에 드는 길이
+        }
+        for (let i = 1; i < t.list.length; i++) expect(t.list[i].y).toBeLessThan(t.list[i - 1].y); // 걸 때마다 더 높이
+        const side = t.list.filter((o) => o.kind !== "bot").map((o) => Math.sign(o.x - o.ax)); // 걸릴 때 몸이 있는 쪽
+        for (let i = 1; i < side.length; i++) expect(side[i]).toBe(-side[i - 1]); // 그 선을 좌우로 넘나든다
+        expect(t.spun).toBeGreaterThan(Math.PI * 2 * 0.97); // 놓으며 재주
+        expect(t.nan).toBe(false);
+        expect(t.maxStep).toBeLessThan(25 * S);
+        expect(t.maxV).toBeLessThan(2600 * S);
+        expect(y.c.perch?.id).toBe("w");
+        expect(y.c.fly).toBeNull();
+        expect(y.n.leftovers).toBe(0);
+      } finally { y.restore(); }
+    });
+
+  test("걸 자리는 창 윗모서리·아래쪽 면·옆면·모니터 천장뿐 — 모니터 옆 끝·허공엔 없다. 아래쪽 면은 호스트가 주면 그것만", () => {
     const y = yard("swing");
     try {
       const F = y.n.floorY, S = y.n.S;
+      windowAt(y, { x0: 520, x1: 880, top: 620, bot: 240 });
+      const hooks = y.n.debug.hooks(), kinds = new Set(hooks.map((h) => h.kind));
+      expect([...kinds].sort()).toEqual(["bot", "ceil", "side", "top"]);
+      for (const h of hooks) {
+        expect(h.x).toBeGreaterThan(8 * S); expect(h.x).toBeLessThan(1400 - 8 * S); // 모니터 옆 끝엔 안 건다
+        if (h.kind === "top") { expect(h.y).toBe(F - 620); expect([520, 880]).toContain(h.x); }
+        if (h.kind === "bot") { expect(h.y).toBe(F - 240); expect(h.x).toBeGreaterThanOrEqual(520); expect(h.x).toBeLessThanOrEqual(880); }
+        if (h.kind === "side") { expect([520, 880]).toContain(h.x); expect(h.y).toBeGreaterThan(F - 620); expect(h.y).toBeLessThanOrEqual(F - 240); }
+        if (h.kind === "ceil") expect(h.y).toBeLessThan(20 * S); // 천장(그림판 위 끝 안쪽)
+      }
+      expect(hooks.filter((h) => h.kind === "bot").length).toBeGreaterThan(3); // 아래쪽 면 어디든(점을 여럿 찍는다)
+      windowAt(y, { x0: 520, x1: 880, top: 620, bot: 240 }, "none"); // 호스트: 보이는 아래쪽 면이 없다(다른 창에 가렸다)
+      expect(y.n.debug.hooks().some((h) => h.kind === "bot")).toBe(false);
+    } finally { y.restore(); }
+  });
+
+  test("걸 데가 가까이(그림판 안) 없으면 줄 타기를 안 고른다 — 창이 없을 때, 창 아래쪽 면도 너무 높을 때(다른 탈것으로 간다)", () => {
+    const y = yard("swing");
+    try {
+      expect(y.n.devFlyBlock("swing", "back")).toBe("걸 데 없음"); // 창이 하나도 없다(2026-12-17 엔 화면 위 가장자리에 걸었다 — 허공이라 뺐다)
+      expect(y.n.devFly("swing", "back")).toBe(false);
       y.c.x = 700; y.run(30);
-      y.n.setPerches({ tops: [{ id: "w", win: 1, x0: 560, x1: 860, y: F - 700 }], walls: [] }); // 몸 위로 700 — 한 번엔 못 닿는다
-      expect(y.n.devFly("swing", "up")).toBe(true);
-      const z = zigzag(y), n = z.hops.length;
-      expect(n).toBeGreaterThanOrEqual(4); // 줄 넷 넘게
-      expect(z.real).toBe(0); // 창 모서리가 아니라 화면 위 가장자리에(창이 하나뿐이라 계단형 길이 없다)
-      for (let i = 1; i < n; i++) {
-        expect(z.hops[i].side).toBe(-z.hops[i - 1].side); // 좌우 번갈아
-        expect(z.hops[i].y).toBeLessThan(z.hops[i - 1].y - 80 * S); // 걸 때마다 더 높이(한 번에 80 넘게)
-      }
-      const moves = z.hops.slice(1).map((h, i) => Math.sign(h.x - z.hops[i].x));
-      for (let i = 1; i < moves.length; i++) expect(moves[i]).toBe(-moves[i - 1]); // 몸도 좌우로 오간다
-      expect(z.hops.map((h) => h.fin)).toEqual([...Array(n - 1).fill(false), true]); // 마지막 한 번만 갈 곳으로
-      const mid = z.hops.slice(0, -1);
-      for (const h of mid) {
-        expect(h.dur).toBeGreaterThan(0.28); expect(h.dur).toBeLessThan(0.4); // 당기는 박자가 고르다
-        expect(h.vmax).toBeGreaterThan(650 * S); expect(h.vmax).toBeLessThan(1000 * S);
-        expect(h.jump).toBeLessThan(120 * S); // 놓는 걸음에 속도가 안 끊긴다
-        expect(h.spun).toBeGreaterThan(Math.PI * 2 * 0.97); // 놓을 때마다 재주 한 바퀴
-      }
-      for (const g of z.gaps) { expect(g).toBeGreaterThan(0.36); expect(g).toBeLessThan(0.5); } // 놓고 다음 줄이 팽팽해지기까지
-      expect(z.outside).toBe(0);
-      expect(y.c.perch?.id).toBe("w");
+      windowAt(y, { x0: 520, x1: 880, top: 700, bot: 420 }); // 아래쪽 면이 몸 위로 360
+      expect(y.n.devFlyBlock("swing", "up")).toBe("걸 데 없음");
+      const F = y.n.floorY; // 닿는 높이의 창이지만 아래쪽이 다른 창에 가렸다: 아래쪽 면이 없고 옆면도 위쪽만 보인다
+      y.n.setPerches({ tops: [{ id: "w", win: 1, x0: 520, x1: 880, y: F - 620 }], walls: [{ id: "w:l", win: 1, x: 520, y0: F - 620, y1: F - 400, face: "left" }, { id: "w:r", win: 1, x: 880, y0: F - 620, y1: F - 400, face: "right" }], bottoms: [] });
+      expect(y.n.devFlyBlock("swing", "up")).toBe("걸 데 없음");
+      windowAt(y, { x0: 520, x1: 880, top: 620, bot: 240 });
+      expect(y.n.devFlyBlock("swing", "up")).toBeNull();
       expect(y.c.fly).toBeNull();
-      expect(z.time).toBeGreaterThan(0); expect(z.time).toBeLessThan(5); // 떠서 내려앉기까지 오래 끌지 않는다
-    } finally { y.restore(); }
-  });
-
-  test("창이 하나뿐이고 바닥에서 안 닿는 높이여도 그 윗변에 오른다 — 높이 오르는 길이라 화면 위에 좌우로 번갈아 걸며(2026-12-21, 예전엔 가장 가까운 모서리에 한 번)", () => {
-    const y = yard("swing");
-    try {
-      const F = y.n.floorY, x = y.c.x;
-      y.n.setPerches({ tops: [{ id: "hi", win: 2, x0: x + 100, x1: x + 400, y: F - 420 }], walls: [] });
-      y.n.act("tower");
-      const t = trace(y);
-      expect(t.hooks).toEqual(["null:0"]); // 창 모서리에는 안 건다(화면 위 가장자리)
-      expect(t.far).toBe(true);
-      expect(t.edge).toBe(true);
-      steady(t, y.n.S);
-      expect(y.c.perch?.id).toBe("hi");
-      expect(y.c.fly).toBeNull();
-      expect(y.n.leftovers).toBe(0);
-    } finally { y.restore(); }
-  });
-
-  test("가까우면(한 번에 닿는 높이) 지그재그 없이 지금처럼 한 번에: 가장 가까운 모서리에 걸어 오른다", () => {
-    const y = yard("swing");
-    try {
-      const F = y.n.floorY, x = y.c.x;
-      y.n.setPerches({ tops: [{ id: "lo", win: 2, x0: x + 320, x1: x + 620, y: F - 240 }], walls: [] }); // 걸 모서리가 옆으로 멀어 계단형 길은 없다(긴 줄)
-      expect(y.n.devFly("swing", "up")).toBe(true);
-      const z = zigzag(y);
-      expect(z.hops).toHaveLength(1);
-      expect(z.real).toBe(1); // 창 모서리에 한 번
-      expect(y.c.perch?.id).toBe("lo");
-      expect(y.c.fly).toBeNull();
-    } finally { y.restore(); }
-  });
-
-  test.each([
-    ["멀고 높은 창", 200, { x0: 1000, x1: 1300, y: -600 }],
-    ["멀고 낮은 창", 150, { x0: 1050, x1: 1350, y: -200 }],
-    ["바로 옆 좁은 창", 600, { x0: 700, x1: 780, y: -330 }],
-  ])("개발 버튼 오르기: %s — 몸 둘레 한계 없이 가장 가까운 모서리에 걸어 오르고, 진자가 안정하다", (_n, cx, w) => {
-    const y = yard("swing");
-    try {
-      y.c.x = cx; y.run(30);
-      const F = y.n.floorY;
-      y.n.setPerches({ tops: [{ id: "w", win: 1, x0: w.x0, x1: w.x1, y: F + w.y }], walls: [] });
-      expect(y.n.devFly("swing", "up")).toBe(true);
-      const t = trace(y);
-      expect(t.seen).toBe(true);
-      expect(t.hooks).toHaveLength(1);
-      steady(t, y.n.S);
-      expect(t.slow).toBeGreaterThan(150 * y.n.S); // 매달린 채 멈춰 서지 않는다
-      expect(y.c.perch?.id).toBe("w");
-      expect(y.c.fly).toBeNull();
-    } finally { y.restore(); }
-  });
-
-  test("긴 줄은 처음 거는 한 번뿐: 놓은 뒤 멀리 남아도 다시 걸지 않고 여느 날기로 간다", () => {
-    const y = yard("swing");
-    try {
-      const flown: unknown[] = [];
-      y.n.on("fly", (f) => flown.push(f));
-      y.c.x = 200; y.run(30);
-      expect(y.n.devFly("swing", "back")).toBe(true);
-      const t = trace(y, 120 * 20);
-      expect(t.hooks.length).toBeLessThanOrEqual(1);
-      expect(flown).toHaveLength(1);
     } finally { y.restore(); }
   });
 });

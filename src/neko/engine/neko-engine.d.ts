@@ -355,6 +355,8 @@ export interface NekoController {
   setPerches(p: {
     tops: { id: string; win: number; x0: number; x1: number; y: number }[];
     walls: { id: string; win: number; x: number; y0: number; y1: number; face: "left" | "right" }[];
+    /** 창 아래쪽 면의 보이는 구간(윗변과 같은 꼴) — 털실 줄을 건다. 안 주면 엔진이 옆면에서 어림한다 */
+    bottoms?: { id: string; win: number; x0: number; x1: number; y: number }[];
     partial?: number;
     ride?: { win: number; dx: number; dy: number };
   }): void;

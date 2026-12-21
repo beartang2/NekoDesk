@@ -24,7 +24,7 @@ export function stepSwing(sw: { th: number; w: number }, ax: number, dt: number,
 /** 털실 줄 타기: 걸기 길이(S) */
 export const HOOK: { hang: number; reach: number; rise: number; finish: number; climb: number };
 /** 걸 모서리를 잇는 가장 적게 거는 길(없으면 null) */
-export function hookPath<T extends { x: number; y: number }>(from: [number, number], goal: [number, number], corners: T[], S?: number): T[] | null;
+export function hookPath<T extends { x: number; y: number }>(from: [number, number], goal: [number, number], corners: T[], S?: number, most?: number, span?: [number, number] | null): T[] | null;
 /** 줄에 매달린 몸 한 스텝(베를레): 새 자리 [x, y] */
 export function stepHang(x: number, y: number, px: number, py: number, ax: number, ay: number, len: number, dt: number, g: number, push?: number, drag?: number): [number, number];
 /** 포물선 첫 속도와 걸리는 시간 [vx, vy, T] */
