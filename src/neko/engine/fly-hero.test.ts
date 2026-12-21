@@ -8,7 +8,7 @@ import { HOOK, RIDES, aimShot, hookPath, lob, pickRide, ridesFor, stepHang } fro
  * 로켓 부츠 + 망토(히어로 자세로 곧게 난다)
  */
 type Pt = { x: number; y: number };
-type Rig = { o?: number; mode?: string; mt?: number; path?: (Pt & { id: string | null; end: number; far?: boolean; edge?: boolean })[] | null; i?: number; len?: number; cape?: Pt[]; lit?: boolean; flip?: { t: number; T: number } | null };
+type Rig = { o?: number; mode?: string; mt?: number; path?: (Pt & { id: string | null; end: number; far?: boolean; edge?: boolean })[] | null; i?: number; len?: number; cape?: Pt[]; lit?: boolean; flip?: { t: number; T: number } | null; yank?: number | null };
 type Fly = { key: string; why: string; phase: string; t: number; through?: boolean; rig: Rig };
 type Cat = { x: number; y: number; vx: number; vy: number; mode: string; face: number; rot: number; shakeRot: number; head: Pt; fly: Fly | null; perch: { id: string } | null; legs: { footW: [number, number]; hip: [number, number] }[] };
 type Edges = { pane: [number, number, number, number]; items: { what: string; box: [number, number, number, number]; alpha: number }[] };
@@ -273,7 +273,7 @@ describe("털실 줄 타기(엔진)", { timeout: 60_000 }, () => {
 
   /** 줄 타기 한 번의 자취: 걸린 데·줄 길이·각, 걸음마다 가장 멀리 튄 거리·빠르기, 가장 낮은 y, x 범위, 그림판 밖으로 나간 줄 */
   const trace = (y: ReturnType<typeof yard>, steps = 120 * 14) => {
-    const c = y.c, t = { hooks: [] as string[], far: false, edge: false, maxStep: 0, maxV: 0, low: -1e9, minX: 1e9, maxX: -1e9, maxAng: 0, maxLen: 0, outside: 0, nan: false, seen: false, top: "" };
+    const c = y.c, t = { hooks: [] as string[], far: false, edge: false, maxStep: 0, maxV: 0, low: -1e9, minX: 1e9, maxX: -1e9, maxAng: 0, maxLen: 0, outside: 0, nan: false, seen: false, top: "", slow: 1e9 };
     let px = c.x, py = c.y, prev = "";
     y.run(steps, (i) => {
       if (Number.isNaN(c.x + c.y)) t.nan = true;
@@ -284,7 +284,9 @@ describe("털실 줄 타기(엔진)", { timeout: 60_000 }, () => {
         const a = r.path[r.i!], k = `${a.id}:${a.end}`;
         t.seen = true; if (k !== prev) { t.hooks.push(k); prev = k; }
         t.far ||= !!a.far; t.edge ||= !!a.edge;
-        t.maxLen = Math.max(t.maxLen, r.len!); t.maxAng = Math.max(t.maxAng, Math.abs(Math.atan2(c.x - a.x, c.y - a.y)));
+        t.maxLen = Math.max(t.maxLen, r.len!);
+        if (r.yank == null) t.maxAng = Math.max(t.maxAng, Math.abs(Math.atan2(c.x - a.x, c.y - a.y))); // 진자로 흔드는 동안의 각(줄을 당겨 솟구치는 동안은 모서리 위로 올라간다)
+        if (r.mt! > 0.6) t.slow = Math.min(t.slow, Math.hypot(c.vx, c.vy)); // 매달려 가장 느렸던 때(걸고 당겨 들인 뒤 — 쓸 호가 없으면 그 안에 당겨 솟구친다)
         if (i % 6 === 0 && inside(y.n, "ride:swing") === false) t.outside++; // 줄은 그림판 안(밖으로 나가는 줄은 끝 앞에서 옅어진다)
       }
       if (c.perch?.id) t.top = c.perch.id;
@@ -332,6 +334,7 @@ describe("털실 줄 타기(엔진)", { timeout: 60_000 }, () => {
       expect(t.hooks).toEqual(["hi:0"]);
       expect(t.far).toBe(true);
       steady(t, y.n.S);
+      expect(t.slow).toBeGreaterThan(150 * y.n.S); // 매달린 채 멈춰 서지 않는다(한 번 쓸고 차오를 때 바로 솟구친다)
       expect(y.c.perch?.id).toBe("hi");
       expect(y.c.fly).toBeNull();
       expect(y.n.leftovers).toBe(0);
@@ -353,6 +356,7 @@ describe("털실 줄 타기(엔진)", { timeout: 60_000 }, () => {
       expect(t.seen).toBe(true);
       expect(t.hooks).toHaveLength(1);
       steady(t, y.n.S);
+      expect(t.slow).toBeGreaterThan(150 * y.n.S); // 매달린 채 멈춰 서지 않는다
       expect(y.c.perch?.id).toBe("w");
       expect(y.c.fly).toBeNull();
     } finally { y.restore(); }

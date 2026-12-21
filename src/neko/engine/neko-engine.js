@@ -7728,7 +7728,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /* 계단형 길이 없을 때(사용자 2026-12-17 — 창이 하나뿐·멀거나 높다·창이 없다): 한 번에 거는 긴 줄. 줄이 바닥에 안 닿게 당겨 들이고(zip) 크게 휘두르다 놓는다.
      above = 몸 위로 이만큼 넘는 모서리만(S) · gap = 호 맨 아래와 바닥 사이(S) · zip = 당겨 들이는 시간 하한(초) · zipV = 당겨 들이는 빠르기(S/초 — 멀리 걸 때 몸이 튀지 않게) · let = 휘두르는 시간 상한(초) · angle = 최대 각(라디안)
      · fling = 놓을 때 한 번에 던지는 거리 상한(S — 나머지는 여느 날기가 마저 간다. 길이 없어 던져 올릴 때만) */
-  const FARHOOK = { above: 60, gap: 20, zip: 0.35, zipV: 800, let: 2.4, angle: 1.15, fling: 480, min: 60 };
+  const FARHOOK = { above: 60, gap: 20, zip: 0.35, zipV: 800, let: 2.4, angle: 1.15, fling: 480, min: 60, near: 320 }; // near = 이 길이(S) 안의 긴 줄만 모서리 밑까지 당겨 들여 겨눠 놓는다
   /** 걸 수 있는 모서리: 이 모니터 창 윗변 양끝(캣휠 레일 빼고, 모니터 끝·위 끝에 붙은 것 빼고) */
   const hookCorners = () => TOPS.filter((t) => !t.wheel).flatMap((t) => [{ x: t.x0, y: t.y, id: t.id, end: 0 }, { x: t.x1, y: t.y, id: t.id, end: 1 }])
     .filter((a) => a.x > 8 * S && a.x < W - 8 * S && a.y > 40 * S);
@@ -7836,8 +7836,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const r = F.rig, c = cat, d = Math.hypot(c.x - a.x, c.y - a.y);
     r.len = r.len0 = Math.max(d, 20 * S);
     const clear = BASE_Y - (standH() + 4) * S - a.y - FARHOOK.gap * S; // 호 맨 아래가 바닥 위에 오는 길이
-    // 긴 줄: 갈 곳이 걸린 모서리 높이쯤이거나 그 위면(걸린 창 위로 오른다) 모서리 밑까지 당겨 들여 거기서 놓아 보낸다. 바닥으로 돌아가는 길은 긴 줄 그대로 휘두른다
-    r.plan = r.far && G[1] >= a.y + 60 * S ? null : swingAimFor(F, G, a, swingDir(r, G, a), r.len0);
+    // 긴 줄은 겨누지 않는다 — 긴 줄 그대로 크게 쓸고 차오를 때 당겨 솟구치거나(걸린 창 위로), 그대로 휘둘러 놓는다(바닥으로). 모서리 밑까지 당겨 들여 겨눠 놓는 건
+    // 줄이 이미 짧을 때만(FARHOOK.near 안): 멀리서 당겨 들이면 바닥을 끌려 너무 빨라지고, 모서리 반대쪽으로 넘어갔다 한 번 되돌아와야 해 오래 걸렸다
+    r.plan = r.far && (G[1] >= a.y + 60 * S || r.len0 > FARHOOK.near * S) ? null : swingAimFor(F, G, a, swingDir(r, G, a), r.len0);
     r.lenTo = r.plan ? r.plan.L : r.far ? Math.max(FARHOOK.min * S, Math.min(r.len0, clear)) : Math.max(Math.min(SWING.min * S, r.len0), Math.min(r.len0, clear, 140 * S));
     r.zip = Math.max(r.far ? FARHOOK.zip : SWING.zip, (r.len0 - r.lenTo) / ((r.far ? (r.plan ? 600 : FARHOOK.zipV) : SWING.zipV) * S)); // 멀수록 오래(빠르기 상한 — 모서리 밑까지 당겨 오를 땐 더 천천히: 빨리 당기면 반대쪽으로 넘어가 헛돈다)
     r.ang0 = Math.abs(Math.atan2(c.x - a.x, c.y - a.y)); // 처음 각(옆으로 멀리 걸면 큰 각에서 시작)
@@ -7886,8 +7887,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
           const s = aimShot(c.x, c.y, c.vx / sp, c.vy / sp, P.tgt[0], P.tgt[1], g);
           if (s && Math.abs(s[0] / sp - 1) < 0.12 && s[1] >= P.tmin * 0.9 && s[1] < 1.3) { swingRelease(F, G, { v: s[0], T: s[1] }); return; }
         } else if (!P && r.far && low && !down && (ang > Math.min(lim - 0.12, clamp(r.ang0 * 0.7, 0.45, 0.9)) || (ang > 0.25 && sp < 260 * S))) { swingRelease(F, G); return; } // 긴 줄로 멀리(바닥 쪽으로): 앞으로 차오르며 아직 빠를 때 놓는다(힘이 모자라면 꼭대기에서)
-        else if (!P && r.far && !low && r.mt > r.zip + 0.2 && dx * dir > -12 * S) { yank(); return; } // 긴 줄인데 진자로 닿을 길이 없다(걸린 창 위가 거의 바로 위): 크게 쓸어 차오를 때 줄을 당겨 솟구친다
+        else if (!P && r.far && !low && r.mt > r.zip * 0.75 && dx * dir > -12 * S) { yank(); return; } // 긴 줄인데 진자로 닿을 길이 없다(걸린 창 위가 거의 바로 위): 크게 쓸어 차오를 때 줄을 당겨 솟구친다
       }
+      if (!P && r.far && !low && r.mt > r.zip + 0.1 && sp < 220 * S) { yank(); return; } // 긴 줄을 거의 바로 밑에서 걸었다(쓸 호가 없다): 매달려 느릿느릿 흔들지 않고 바로 당겨 솟구친다
       if (!P && !r.far && r.mt > Math.max(r.zip, SWING.hold)) { yank(); return; } // 진자로 닿을 길이 없다(다음 모서리가 거의 바로 위): 흔들며 기다리지 않고 조금 당겨 오른 뒤 바로 솟구친다
       if (down && r.mt > r.zip && gx < 24 * S) { swingRelease(F, G); return; } // 긴 줄로 내려오는 길: 갈 곳 위에 왔다 — 놓고 내려앉는다
       if (r.mt > (r.far ? r.zip + FARHOOK.let : SWING.let)) { yank(); return; } // 오래 걸리면 그냥 당겨 솟구친다
