@@ -7,7 +7,7 @@ export interface PixelEye {
   r: number;
   rx?: number;
   iris?: [number, number, number] | null;
-  /** 0 뜬 눈 … 1 감은 눈(웃는 눈 포함). 0.6 넘으면 한 칸 굵기 선으로 그린다 */
+  /** 0 뜬 눈 … 1 감은 눈(웃는 눈 포함). 0.85 부터 한 칸 굵기 선으로 그린다 */
   closed?: number;
   glint?: { x: number; y: number } | null;
   /** 고개 기울기(라디안): 눈 타원이 그만큼 돈다 */
@@ -15,6 +15,12 @@ export interface PixelEye {
   /** 눈꺼풀 선(눈 가운데에서 잰 높이, 원본 px, 눈의 위아래 방향): top 위·bottom 아래는 가렸다. 없으면 다 뜬 눈 */
   top?: number;
   bottom?: number;
+  /** 웃는 눈: 아래 눈꺼풀 곡선의 반지름(옆으로 갈수록 처진다)·눈 윗선이 내려온 만큼. 뜬 눈으로 그리는 동안 이 곡선대로 자른다. 없으면 곧은 선 */
+  bottomR?: number;
+  topDrop?: number;
+  /** 감은 눈·웃는 눈: 눈꺼풀 사이 틈의 가운데 선(원본 px)과 틈의 두께 절반 — 이 선을 한 칸 굵기로 긋는다(eyeSliver). 없으면 색을 보고 선을 고른다(옛 방식) */
+  line?: number[][] | null;
+  lineW?: number;
 }
 
 export interface PixelOptions {
@@ -52,6 +58,8 @@ export interface PixelOptions {
   ghost: boolean;
   /** fine 일 때만: 눈 윤곽선의 밝기(눈 색에 곱한다, 작을수록 진하다) */
   eyeLine: number;
+  /** 감은 눈·웃는 눈의 선(eyes[].line): 밝은 털 위에선 눈 색에 이만큼 곱해 진하게, 어두운 털 위에선 눈 색 그대로 */
+  shutLine: number;
   /** fine 일 때만: 속의 색을 잔 칸으로 줄인 것으로 채운다(소품). 바깥 모양과 윤곽선은 큰 칸 그대로 */
   inner: boolean;
   /** 2·3 이면 몸과 바깥 윤곽선은 큰 칸 그대로 두고 눈만 그 배수만큼 잔 칸으로 그린다(눈 둘레에 가는 윤곽선, 결과는 잔 칸 단위). 기본 1 — 앱은 아직 안 쓴다 */
@@ -78,6 +86,12 @@ export interface PixelResult {
 
 export const PIXEL_DEFAULTS: PixelOptions;
 export function pixelate(src: { data: Uint8ClampedArray | Uint8Array; width: number; height: number }, opts?: Partial<PixelOptions>): PixelResult;
+
+/**
+ * 눈꺼풀 사이로 보이는 틈의 가운데 선(눈 가운데 기준, 아래가 +). R 눈 반지름 · yU 위 눈꺼풀 · yD 아래 눈꺼풀 · cS 눈 윗선이 내려온 만큼 · rlU·rlD 눈꺼풀 곡선의 반지름.
+ * half = 틈이 가장 두꺼운 곳의 절반. 보이는 틈이 없으면 null
+ */
+export function eyeSliver(R: number, yU: number, yD: number, cS: number, rlU: number, rlD: number, n?: number): { pts: [number, number][]; half: number } | null;
 
 export const PIXEL_DOTS: { small: number; normal: number; large: number };
 export const PIXEL_REF: number;

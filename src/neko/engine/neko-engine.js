@@ -32,7 +32,7 @@ import { eyeBox, eyeCells, PUPIL, SHINE, LID } from "./eye-dot.js";
 import { snapQ } from "./cell-snap.js";
 import { cellsOf } from "./pixel-layer.js";
 import { paintBackdrop } from "./backdrop-grid.js";
-import { pixelate, pixelCell, pixelFine, PIXEL_DOTS, PIXEL_LOOK } from "./pixelate.js";
+import { pixelate, pixelCell, pixelFine, eyeSliver, PIXEL_DOTS, PIXEL_LOOK } from "./pixelate.js";
 
 export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 strict
   /* ============================================================
@@ -9292,11 +9292,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (carryBox) { add(carryBox.x, carryBox.y, 0); add(carryBox.x + carryBox.w, carryBox.y + carryBox.h, 0); }
   };
   const paintCat = () => { composeCat(); drawFace(); drawFly("front"); drawCarry(); }; // drawFly: 앞발로 쥔 풍선은 얼굴 다음
-  /** 도트로 그릴 때의 감긴 정도: 웃는 눈(sm)은 절반만 웃어도 아치 선으로 그리고(1), 위 눈꺼풀(lid)은 0.85 까지 뜬 눈으로 그린다 */
-  const shutOf = (lid, sm) => (sm >= 0.5 ? 1 : Math.max(lid, sm));
   /** 두 눈의 가운데·반지름·눈 색·반짝임 자리(숨은 캔버스 px). drawEye 와 같은 식 — 도트로 줄일 때 눈을 격자에 맞추는 데 쓴다 */
   function pixelEyes(B, q) {
-    const c = cat, R = 10 * S, k = DPR * q, iris = hex2rgb(c.eye.c);
+    const c = cat, R = 10 * S * headSize(), k = DPR * q, iris = hex2rgb(c.eye.c); // R: drawEye 와 같은 값(공처럼 말면 머리가 커진다)
     const sx = Math.max(0.15, Math.abs(c.turn.x)), sgn = Math.sign(c.turn.x) || 1, lid = c.lid.x, sm = c.smile.x, T = 0.27 * R;
     const pr = clamp(R * 0.74 * c.pupilSize.x, R * 0.32, R - 1.4 * S);
     let ppx = c.pupil.x * S, ppy = c.pupil.y * S;
@@ -9308,9 +9306,14 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const shown = expression() !== "dizzy" && Math.max(lid, sm) < 0.98 && gy > yU + 1.2 * S && gy < yD - 1.2 * S;
     const cs = Math.cos(c.headRot), sn = Math.sin(c.headRot);
     const at = (x, y) => ({ x: (x - RX) * k - B.x * q, y: (y - RY) * k - B.y * q });
+    // 감은 눈·웃는 눈(0.85 부터): 눈꺼풀 사이 틈의 가운데 선을 알려 준다 — 도트에선 그 선을 한 줄로 긋는다(pixelate.js eyeSliver. 색으로 눈 선을 찾으면
+    // 털색이 눈 색과 비슷한 고양이에서 엉뚱한 칸이 찍혔다 — 사용자 2026-12-21). 그 전까지(웃음이 번지는 동안)는 뜬 눈처럼 그리고 아래 눈꺼풀을 제 곡선(bottomR)대로 자른다:
+    // 절반 웃음부터 선으로 바꾸면 아직 눈동자가 보이는 눈이 조각났다. 눈꺼풀 곡선은 drawEye 와 같은 값(픽셀 모드: 위 5R · 아래 1.35R)
+    const sliver = Math.max(lid, sm) >= 0.85 && expression() !== "dizzy" ? eyeSliver(R, yU, yD, 0.86 * R * sm, 5 * R, 1.35 * R) : null;
     return [-12.5 + FO, 12.5 + FO].map((lx) => {
-      const e = H2W(lx, 0);
-      return { ...at(e[0], e[1]), r: R * k, rx: R * sx * k, iris, closed: shutOf(lid, sm), rot: c.headRot, top: yU * k, bottom: yD * k, glint: shown ? at(e[0] + gx * cs - gy * sn, e[1] + gx * sn + gy * cs) : null };
+      const e = H2W(lx, 0), on = (x, y) => { const p = at(e[0] + x * sx * sgn * cs - y * sn, e[1] + x * sx * sgn * sn + y * cs); return [p.x, p.y]; }; // 눈 좌표 → 숨은 캔버스 px
+      return { ...at(e[0], e[1]), r: R * k, rx: R * sx * k, iris, closed: Math.max(lid, sm), rot: c.headRot, top: yU * k, bottom: yD * k, bottomR: 1.35 * R * k, topDrop: 0.86 * R * sm * k,
+        line: sliver && sliver.pts.map(([x, y]) => on(x, y)), lineW: sliver ? sliver.half * k : 0, glint: shown ? at(e[0] + gx * cs - gy * sn, e[1] + gx * sn + gy * cs) : null };
     });
   }
   /** 숨은 캔버스 (0, 0, w, h)에 그려진 것의 둘레 [x0, y0, x1, y1](px, 조금 넉넉히). 비었으면 null — 1/4 로 줄인 그림에서 찾는다 */

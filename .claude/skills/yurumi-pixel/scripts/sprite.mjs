@@ -66,7 +66,7 @@ const result = await page.evaluate(async ({ look, dotsList, shots, fps, frames, 
     py += smooth((sm - 0.5) / 0.4) * 1.05 * R;
     const gx = (px - pr * 0.4) * sx * sgn, gy = py - pr * 0.45, yU = -1.08 * R + (R - T + 1.08 * R) * lid, yD = 1.08 * R + (-0.14 * R + T - 1.08 * R) * sm;
     const shown = Math.max(lid, sm) < 0.98 && gy > yU + 1.2 * S && gy < yD - 1.2 * S, cs = Math.cos(c.headRot), sn = Math.sin(c.headRot);
-    return [-9.5, 15.5].map((lx) => { const e = n.debug.H2W(lx, 0); return { x: e[0] * DPR, y: e[1] * DPR, r: R * DPR, rx: R * sx * DPR, iris, closed: sm >= 0.5 ? 1 : Math.max(lid, sm), rot: c.headRot, top: yU * DPR, bottom: yD * DPR, glint: shown ? { x: (e[0] + gx * cs - gy * sn) * DPR, y: (e[1] + gx * sn + gy * cs) * DPR } : null }; });
+    return [-9.5, 15.5].map((lx) => { const e = n.debug.H2W(lx, 0); return { x: e[0] * DPR, y: e[1] * DPR, r: R * DPR, rx: R * sx * DPR, iris, closed: Math.max(lid, sm), rot: c.headRot, top: yU * DPR, bottom: yD * DPR, glint: shown ? { x: (e[0] + gx * cs - gy * sn) * DPR, y: (e[1] + gx * sn + gy * cs) * DPR } : null }; });
   };
   /**
    * 지금 모습 한 장을 도트로: { cols, rows, data, ax, ay(몸 가운데·바닥의 칸 번호), box }.

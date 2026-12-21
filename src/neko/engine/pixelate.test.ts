@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pixelate, pixelCell, pixelFine } from "./pixelate";
+import { eyeSliver, pixelate, pixelCell, pixelFine, PIXEL_LOOK } from "./pixelate";
 
 /** w×h 투명 그림에 칠하는 도구 */
 function canvas(w: number, h: number) {
@@ -135,5 +135,74 @@ describe("pixelCell · pixelFine", () => {
     }
     expect(pixelCell(0.8, 2, "normal")).toBe(4); // 4.65 → 4
     expect(pixelCell(0.8, 2, "large")).toBe(6); // 6.83 → 6
+  });
+});
+
+describe("감은 눈·웃는 눈: 엔진이 알려 준 가운데 선을 긋는다", () => {
+  type RGB = [number, number, number];
+  const BLACK: RGB = [24, 22, 28], DEEP = IRIS.map((v) => Math.round(v * 0.6)) as RGB; // DEEP = 진한 눈 색(shutLine 0.6)
+  /** 엔진 drawEye·pixelEyes 와 같은 식: 눈 반지름 R, 위 눈꺼풀 lid·웃음 sm(0..1)일 때 눈꺼풀 사이 틈 */
+  const sliver = (R: number, lid: number, sm: number) => eyeSliver(R, -1.08 * R + 1.81 * R * lid, 1.08 * R - 0.95 * R * sm, 0.86 * R * sm, 5 * R, 1.35 * R)!;
+  /** 털 위에 그 틈(검은 띠)을 그린 그림과 눈 정보. R·가운데는 px */
+  function closedEye(fur: RGB, R: number, lid: number, sm: number, x = 60.5, y = 40.5) {
+    const c = canvas(120, 80), s = sliver(R, lid, sm); c.rect(0, 0, 120, 80, fur);
+    const line = s.pts.map(([px, py]) => [x + px, y + py]);
+    for (let i = 1; i < line.length; i++) for (let t = 0; t <= 1; t += 0.05) { const px = line[i - 1][0] + (line[i][0] - line[i - 1][0]) * t, py = line[i - 1][1] + (line[i][1] - line[i - 1][1]) * t; c.rect(Math.floor(px), Math.floor(py - 1), Math.floor(px) + 1, Math.floor(py + 2), INK); }
+    return { c, eye: { x, y, r: R, rx: R, iris: IRIS, glint: null, closed: 1, top: (-1.08 * R + 1.81 * R * lid), bottom: 1.08 * R - 0.95 * R * sm, line, lineW: 1.5 } };
+  }
+  const same = (k: number[], rgb: RGB) => Math.abs(k[0] - rgb[0]) + Math.abs(k[1] - rgb[1]) + Math.abs(k[2] - rgb[2]) < 12;
+  /** 색이 rgb 인 칸을 가로 줄마다 모은다: [가로 칸, 세로 칸들] */
+  const columns = (r: ReturnType<typeof pixelate>, rgb: RGB) => Array.from({ length: r.cols }, (_, i) => [i, Array.from({ length: r.rows }, (_, j) => j).filter((j) => same(at(r, i, j), rgb))] as [number, number[]]).filter(([, js]) => js.length);
+
+  it("틈의 가운데 선: 웃는 눈은 ^(양 끝이 처진다), 감은 눈은 얕은 ‿", () => {
+    const R = 20, up = sliver(R, 0, 1).pts, down = sliver(R, 1, 0).pts, mid = (p: number[][]) => p[p.length >> 1][1], end = (p: number[][]) => (p[0][1] + p[p.length - 1][1]) / 2;
+    expect(end(up) - mid(up)).toBeGreaterThan(0.25 * R);
+    expect(up[up.length - 1][0] - up[0][0]).toBeGreaterThan(1.5 * R); // 눈 너비의 3/4 넘게
+    expect(mid(down) - end(down)).toBeGreaterThan(0.05 * R);
+    expect(down[down.length - 1][0] - down[0][0]).toBeGreaterThan(1.2 * R);
+  });
+
+  it("털색이 눈 색과 같아도(치즈 고양이의 노란 눈) 선 하나만 남는다 — 색으로 고르면 털 칸이 눈 선으로 뽑혔다", () => {
+    for (const [lid, sm] of [[0, 1], [1, 0]]) {
+      const { c, eye } = closedEye(IRIS, 20, lid, sm);
+      c.rect(34, 18, 60, 21, [196, 110, 44]); // 눈 위를 지나는 줄무늬
+      const r = pixelate(c, { ...PIXEL_LOOK, cell: 4, samples: 4, eyes: [eye] }), cols = columns(r, DEEP);
+      expect(cols.length).toBeGreaterThanOrEqual(6);
+      expect(Math.max(...cols.map(([, js]) => js.length))).toBeLessThanOrEqual(2); // 한 칸 굵기(가파른 끝만 두 칸)
+      for (let k = 1; k < cols.length; k++) { expect(cols[k][0] - cols[k - 1][0]).toBe(1); expect(Math.abs(cols[k][1][0] - cols[k - 1][1][0])).toBeLessThanOrEqual(2); } // 끊기지 않고 이어진다
+      expect(columns(r, INK).length).toBe(0); // 틈에 그려진 검은 띠는 털색으로 메웠다
+    }
+  });
+
+  it("선 색: 어두운 털 위에선 눈 색, 밝은 털 위에선 진한 눈 색 — 검정으로 찍지 않는다", () => {
+    for (const fine of [1, 2]) {
+      const dark = closedEye(BLACK, 20, 0, 1), light = closedEye(FUR, 20, 0, 1);
+      const rd = pixelate(dark.c, { ...PIXEL_LOOK, cell: 4, samples: 4, fine, eyes: [dark.eye] }), rl = pixelate(light.c, { ...PIXEL_LOOK, cell: 4, samples: 4, fine, eyes: [light.eye] });
+      expect(columns(rd, IRIS).length).toBeGreaterThanOrEqual(6 * fine);
+      expect(columns(rl, DEEP).length).toBeGreaterThanOrEqual(6 * fine);
+      expect(columns(rl, INK).length).toBe(0);
+      expect(Math.max(...columns(rl, DEEP).map(([, js]) => js.length))).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it("세 크기 모두 웃는 눈이 ^ 모양이다(일자로 찢어지지 않는다 — 사용자 2026-12-21: 하회탈처럼 웃는다)", () => {
+    const S = 0.8, dpr = 2, R = 10 * S * dpr;
+    for (const size of ["small", "normal", "large"] as const) for (const [dx, dy] of [[0, 0], [1.3, 0.7], [2.6, 2.1], [0.4, 3.3]]) { // 눈이 격자에 걸치는 자리를 바꿔 가며
+      const { c, eye } = closedEye(FUR, R, 0, 1, 60.5 + dx, 40.5 + dy), cell = pixelCell(S, dpr, size);
+      const cols = columns(pixelate(c, { ...PIXEL_LOOK, cell, samples: Math.min(5, cell), fine: pixelFine(S, dpr, size), eyes: [eye] }), DEEP);
+      const tops = cols.map(([, js]) => js[0]), rise = Math.min(tops[0], tops[tops.length - 1]) - Math.min(...tops);
+      expect(rise, `${size} ${dx},${dy}`).toBeGreaterThanOrEqual(size === "large" ? 1 : 2);
+    }
+  });
+
+  it("웃음이 번지는 동안(뜬 눈으로 그린다)엔 아래 눈꺼풀 곡선과 내려온 눈 윗선대로 잘라 초승달이 된다 — 곧게 자르면 밑이 평평한 반달", () => {
+    const R = 20, sm = 0.7, c = canvas(120, 80); c.rect(0, 0, 120, 80, FUR); c.disc(60.5, 40.5, R, IRIS);
+    const eye = { x: 60.5, y: 40.5, r: R, rx: R, iris: IRIS, glint: null, closed: sm, bottom: 1.08 * R - 0.95 * R * sm };
+    const last = (js: number[]) => js[js.length - 1];
+    const shape = (e: typeof eye & { bottomR?: number; topDrop?: number }) => { const cols = columns(pixelate(c, { ...PIXEL_LOOK, cell: 4, samples: 4, fine: 2, eyes: [e] }), IRIS), m = cols.length >> 1; return { low: [last(cols[2][1]), last(cols[m][1])], high: [cols[2][1][0], cols[m][1][0]] }; };
+    const flat = shape(eye), arch = shape({ ...eye, bottomR: 1.35 * R, topDrop: 0.86 * R * sm });
+    expect(flat.low[0]).toBe(flat.low[1]); // 곧게 자르면 밑이 평평하다
+    expect(arch.low[0]).toBeGreaterThan(arch.low[1]); // 곡선대로: 옆이 가운데보다 처진다
+    expect(arch.high[0]).toBeGreaterThan(arch.high[1]); // 윗선도 눈 원을 따라 옆이 낮다
   });
 });
