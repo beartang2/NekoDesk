@@ -1621,10 +1621,7 @@ fn perch_tick(app: &AppHandle) {
     w.rect = rect;
     let mut p = perches(&st.wins, cur.rect, ground, Some(win));
     if let Some(sent) = st.perches_sent.as_mut() {
-        sent.tops.retain(|t| t.win != win);
-        sent.walls.retain(|t| t.win != win);
-        sent.tops.extend(p.tops.iter().cloned());
-        sent.walls.extend(p.walls.iter().cloned());
+        sent.replace_win(win, &p); // 윗변·옆면·아래쪽 면 모두 그 창 것만
     }
     p.ride = ride;
     drop(st);

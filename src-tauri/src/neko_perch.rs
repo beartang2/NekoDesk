@@ -1,10 +1,11 @@
 //! 마당 캣타워(docs/neko-screen-mode.md §8 2단계 '창 위에 올라앉기'): 다른 앱의 보통 창 윗변을 발판(tops), 옆면을
-//! 벽(walls)으로 만들어 화면 창 엔진에 넘긴다(`setPerches`). 창 위치·크기만 쓴다 — 이름·내용은 안 읽어 새 권한이 없다.
+//! 벽(walls), 아래쪽 면을 매달릴 곳(bottoms — 털실 줄을 거는 면)으로 만들어 화면 창 엔진에 넘긴다(`setPerches`). 창 위치·크기만 쓴다 —
+//! 이름·내용은 안 읽어 새 권한이 없다.
 //!
 //! - 창 목록은 앞에서부터(CGWindowListCopyWindowInfo, 화면에 있는 보통 창 layer 0 과 떠 있는 창 layer 3). 최소화·다른
 //!   Space 창은 목록에 없다. 이 앱의 투명 창(화면 창·선물 창·빠른 질문·글로우·캡처 막 — 모두 layer 0 이 아니다)은 빼고,
 //!   이 앱 메인 창·설정 창은 발판이다(사용자).
-//! - 발판·벽은 앞 창에 가리지 않은 구간만. 전체화면 창·아주 작은 창은 발판이 아니다(앞 창으로 가리기는 한다).
+//! - 발판·벽·아래쪽 면은 앞 창에 가리지 않은 구간만. 전체화면 창·아주 작은 창은 발판이 아니다(앞 창으로 가리기는 한다).
 //! - 좌표는 고양이가 있는 모니터(화면 창) 왼쪽 위 기준 포인트 = 엔진 세계 좌표.
 //!
 //! 순수 계산(`perches`·`ride`)만 여기 있고, 언제 읽고 보낼지는 neko_screen.rs 폴러가 정한다. 올라탄 창이 움직이면 고양이도 같이
@@ -41,16 +42,42 @@ pub struct Wall {
     pub face: &'static str,
 }
 
+/// 창 아래쪽 면 중 보이는 구간. id = "<창 번호>:b<k>"(윗변 ':t'·옆면 ':l'·':r' 과 안 겹친다). y = 창 아래 끝 높이(모니터 위 끝이 0).
+/// 바닥까지 닿은 창(아래 끝이 바닥 이상)은 없다 — 엔진이 이걸 받으면(`bottoms` 키) 옆면에서 어림하던 것을 완전히 버리고 이것만 쓴다
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Bottom {
+    pub id: String,
+    pub win: u32,
+    pub x0: f64,
+    pub x1: f64,
+    pub y: f64,
+}
+
 /// 엔진 `setPerches` 에 그대로. partial: 그 창(번호) 항목만 갈아 끼운다(올라탄 창이 움직일 때). 없으면 전체 교체.
+/// bottoms 는 빈 배열이어도 늘 보낸다(키가 있어야 엔진이 어림을 버린다 — 어떤 때는 보내고 어떤 때는 안 보내면 어림과 진짜가 번갈아 나온다).
 /// ride: 올라탄 창이 움직였고 고양이가 버틸 만하면 그 창이 옮겨 간 만큼 — 엔진이 고양이를 같이 옮긴다. 없는데 움직였으면 떨어진다
 #[derive(Serialize, Clone, Debug, PartialEq, Default)]
 pub struct Perches {
     pub tops: Vec<Top>,
     pub walls: Vec<Wall>,
+    pub bottoms: Vec<Bottom>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub partial: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ride: Option<Ride>,
+}
+
+impl Perches {
+    /// 올라탄 창(win)이 움직였다: 지난번 보낸 값에서 그 창 것(윗변·옆면·아래쪽 면)만 새 값으로 갈아 끼운다(엔진 `partial` 과 같은 규칙) —
+    /// 지난번 값이 바뀐 걸 알아채는 비교(`perches_sent`)가 엔진이 가진 값과 같게 남도록
+    pub fn replace_win(&mut self, win: u32, new: &Perches) {
+        self.tops.retain(|t| t.win != win);
+        self.walls.retain(|t| t.win != win);
+        self.bottoms.retain(|t| t.win != win);
+        self.tops.extend(new.tops.iter().cloned());
+        self.walls.extend(new.walls.iter().cloned());
+        self.bottoms.extend(new.bottoms.iter().cloned());
+    }
 }
 
 /// 올라탄 창(win)이 옮겨 간 만큼(pt). 고양이도 그만큼 옮겨 타고 간다
@@ -77,7 +104,8 @@ pub fn ride(win: u32, old: [f64; 4], new: [f64; 4], dt: f64, prev: Option<f64>) 
     ((speed <= RIDE_MAX).then_some(Ride { win, dx, dy }), speed)
 }
 
-/// 이보다 짧은 발판·벽 조각은 버린다. 엔진은 폭 44(S)부터 올라선다(배율 0.35 면 15px) — 그보다 넉넉히 낮게 두고 엔진이 거른다
+/// 이보다 짧은 발판·벽 조각은 버린다. 엔진은 폭 44(S)부터 올라선다(배율 0.35 면 15px) — 그보다 넉넉히 낮게 두고 엔진이 거른다.
+/// 아래쪽 면도 같은 값(엔진이 줄을 거는 자리를 구간을 따라 고르니, 짧은 조각은 걸 자리가 없어 엔진이 거른다)
 const MIN_TOP: f64 = 15.0;
 const MIN_WALL: f64 = 40.0;
 /// 이보다 작은 창은 발판이 아니다(툴팁 따위). 설 수 있는지는 엔진이 몸 크기로 본다 — 작은 스티커 메모도 넘긴다
@@ -113,7 +141,7 @@ pub fn perches(wins: &[Win], mon: [f64; 4], ground: f64, only: Option<u32>) -> P
     explain(wins, mon, ground, only).0
 }
 
-/// `perches` 와 함께 창마다 발판·벽이 하나도 없는 까닭(있으면 None). 개발 빌드 표시용
+/// `perches` 와 함께 창마다 발판·벽·아래쪽 면이 하나도 없는 까닭(있으면 None). 개발 빌드 표시용
 pub fn explain(wins: &[Win], mon: [f64; 4], ground: f64, only: Option<u32>) -> (Perches, Vec<Option<&'static str>>) {
     let [mx, my, mw, mh] = mon;
     let mut p = Perches { partial: only, ..Default::default() };
@@ -135,7 +163,7 @@ pub fn explain(wins: &[Win], mon: [f64; 4], ground: f64, only: Option<u32>) -> (
             why.push(skip);
             continue;
         }
-        let n = (p.tops.len(), p.walls.len());
+        let n = (p.tops.len(), p.walls.len(), p.bottoms.len());
         let front = &wins[..i];
         // 윗변: 그 높이를 앞 창이 덮는 구간을 빼고, 모니터 폭 안으로
         let (top, bottom) = (y - my, ground);
@@ -143,6 +171,14 @@ pub fn explain(wins: &[Win], mon: [f64; 4], ground: f64, only: Option<u32>) -> (
             let covers = front.iter().filter(|o| o.rect[1] <= y && o.rect[1] + o.rect[3] > y).map(|o| (o.rect[0], o.rect[0] + o.rect[2]));
             for (k, (a, b)) in visible(x.max(mx), (x + ww).min(mx + mw), covers).into_iter().filter(|(a, b)| b - a >= MIN_TOP).enumerate() {
                 p.tops.push(Top { id: format!("{}:t{k}", w.id), win: w.id, x0: a - mx, x1: b - mx, y: top });
+            }
+        }
+        // 아래쪽 면: 아래 끝 높이를 앞 창이 덮는 구간을 빼고, 모니터 폭 안으로. 아래 끝이 모니터 위 끝 위이거나 바닥 이상이면(바닥까지 닿은 창) 없다
+        let (edge_y, bot) = (y + h, y + h - my);
+        if bot > 0.0 && bot < ground {
+            let covers = front.iter().filter(|o| o.rect[1] <= edge_y && o.rect[1] + o.rect[3] > edge_y).map(|o| (o.rect[0], o.rect[0] + o.rect[2]));
+            for (k, (a, b)) in visible(x.max(mx), (x + ww).min(mx + mw), covers).into_iter().filter(|(a, b)| b - a >= MIN_TOP).enumerate() {
+                p.bottoms.push(Bottom { id: format!("{}:b{k}", w.id), win: w.id, x0: a - mx, x1: b - mx, y: bot });
             }
         }
         // 옆면: 그 x 를 앞 창이 덮는 높이를 빼고, 모니터 위 끝 ~ 바닥 사이로
@@ -157,7 +193,7 @@ pub fn explain(wins: &[Win], mon: [f64; 4], ground: f64, only: Option<u32>) -> (
                 p.walls.push(Wall { id: format!("{}:{tag}{k}", w.id), win: w.id, x: ex - mx, y0: s - my, y1: e - my, face });
             }
         }
-        let none = (p.tops.len(), p.walls.len()) == n;
+        let none = (p.tops.len(), p.walls.len(), p.bottoms.len()) == n;
         why.push(none.then_some(if y - my >= ground { "바닥 아래" } else { "앞 창에 가림" }));
     }
     (p, why)
@@ -330,6 +366,137 @@ mod tests {
         let p = perches(&[W(7, [100.0, 700.0, 300.0, 400.0])], MON, 912.0, None);
         assert_eq!(p.walls[0].y1, 912.0);
         assert!(perches(&[W(8, [100.0, 950.0, 300.0, 200.0])], MON, 912.0, None).tops.is_empty());
+    }
+
+    /// 아래쪽 면(털실 줄을 거는 면): (창 번호, 구간 x0~x1, 높이 y) 목록
+    fn bots(p: &Perches) -> Vec<(u32, f64, f64, f64)> {
+        p.bottoms.iter().map(|b| (b.win, b.x0, b.x1, b.y)).collect()
+    }
+
+    #[test]
+    fn a_lone_window_gives_its_whole_bottom_face() {
+        let p = perches(&[W(7, [100.0, 300.0, 600.0, 400.0])], MON, 912.0, None);
+        assert_eq!(p.bottoms, [Bottom { id: "7:b0".into(), win: 7, x0: 100.0, x1: 700.0, y: 700.0 }]);
+        // 윗변·옆면과 번호가 안 겹친다
+        let ids: Vec<&str> = p.tops.iter().map(|t| t.id.as_str()).chain(p.walls.iter().map(|w| w.id.as_str())).chain(p.bottoms.iter().map(|b| b.id.as_str())).collect();
+        assert_eq!(ids.len(), ids.iter().collect::<std::collections::HashSet<_>>().len());
+    }
+
+    #[test]
+    fn a_front_window_cuts_the_bottom_face_where_it_covers_that_height() {
+        // 앞 창(9)이 뒤 창(7) 아래 끝(700) 높이의 300~800 을 덮는다 → 100~300 만 보인다
+        let front = W(9, [300.0, 500.0, 500.0, 300.0]);
+        let back = W(7, [100.0, 300.0, 600.0, 400.0]);
+        let p = perches(&[front, back], MON, 912.0, None);
+        assert_eq!(bots(&p).into_iter().filter(|b| b.0 == 7).collect::<Vec<_>>(), [(7, 100.0, 300.0, 700.0)]);
+        // 앞 창 자신의 아래쪽 면(800)은 다 보인다
+        assert_eq!(bots(&p).into_iter().filter(|b| b.0 == 9).collect::<Vec<_>>(), [(9, 300.0, 800.0, 800.0)]);
+        // 가운데를 덮으면 양쪽 두 조각(id 번호가 이어진다)
+        let mid = W(9, [300.0, 500.0, 200.0, 300.0]);
+        let p = perches(&[mid, back], MON, 912.0, None);
+        let ids: Vec<_> = p.bottoms.iter().filter(|b| b.win == 7).map(|b| (b.id.as_str(), b.x0, b.x1)).collect();
+        assert_eq!(ids, [("7:b0", 100.0, 300.0), ("7:b1", 500.0, 700.0)]);
+    }
+
+    #[test]
+    fn a_front_window_covering_it_all_hides_the_bottom_face() {
+        let front = W(9, [0.0, 100.0, 1000.0, 800.0]);
+        let hidden = W(7, [100.0, 300.0, 600.0, 400.0]);
+        assert!(bots(&perches(&[front, hidden], MON, 912.0, None)).iter().all(|b| b.0 == 9));
+        // 앞 창이 그 높이를 지나지 않으면(아래 끝 높이에서 끝나거나 그 아래에서 시작) 안 가린다
+        let ends_at = W(9, [300.0, 400.0, 400.0, 300.0]); // 400~700: 아래 끝 700 은 안 덮는다(끝점 제외)
+        let starts_below = W(8, [300.0, 710.0, 400.0, 100.0]);
+        let p = perches(&[ends_at, starts_below, hidden], MON, 912.0, None);
+        assert_eq!(bots(&p).into_iter().filter(|b| b.0 == 7).collect::<Vec<_>>(), [(7, 100.0, 700.0, 700.0)]);
+    }
+
+    #[test]
+    fn a_window_reaching_the_floor_has_no_bottom_face() {
+        assert!(perches(&[W(7, [100.0, 700.0, 300.0, 400.0])], MON, 912.0, None).bottoms.is_empty()); // 아래 끝 1100: 바닥 밑
+        assert!(perches(&[W(7, [100.0, 512.0, 300.0, 400.0])], MON, 912.0, None).bottoms.is_empty()); // 아래 끝이 바닥과 같다
+        assert_eq!(perches(&[W(7, [100.0, 511.0, 300.0, 400.0])], MON, 912.0, None).bottoms.len(), 1); // 바닥 위 1pt
+    }
+
+    #[test]
+    fn own_full_tiny_and_other_monitor_windows_give_no_bottom_face() {
+        let own = Win { id: 1, rect: [100.0, 300.0, 600.0, 400.0], perch: false };
+        let full = W(2, MON);
+        let tiny = W(3, [10.0, 10.0, 30.0, 20.0]);
+        let elsewhere = W(4, [1600.0, 300.0, 600.0, 400.0]); // 모니터 오른쪽 밖
+        assert!(perches(&[own, full, tiny, elsewhere], MON, 912.0, None).bottoms.is_empty());
+        // 이 앱 창(발판 아님)은 뒤 창의 아래쪽 면을 가리기는 한다(그 높이를 지나는 창)
+        let cover = Win { id: 1, rect: [100.0, 500.0, 600.0, 400.0], perch: false };
+        let back = W(5, [50.0, 300.0, 800.0, 400.0]);
+        assert_eq!(bots(&perches(&[cover, back], MON, 912.0, None)), [(5, 50.0, 100.0, 700.0), (5, 700.0, 850.0, 700.0)]);
+        // 다른 모니터에 걸친 창은 이 모니터 안 부분만, 좌표는 모니터 기준
+        let wide = W(6, [1300.0, 300.0, 800.0, 400.0]);
+        assert_eq!(bots(&perches(&[wide], MON, 912.0, None)), [(6, 1300.0, 1512.0, 700.0)]);
+        // 너무 짧은 조각(MIN_TOP 미만)은 버린다
+        let sliver = W(7, [1500.0, 300.0, 600.0, 400.0]);
+        assert!(perches(&[sliver], MON, 912.0, None).bottoms.is_empty());
+    }
+
+    #[test]
+    fn a_window_poking_above_the_monitor_still_gives_its_bottom_face() {
+        let p = perches(&[W(7, [100.0, -100.0, 400.0, 500.0])], MON, 912.0, None);
+        assert!(p.tops.is_empty());
+        assert_eq!(bots(&p), [(7, 100.0, 500.0, 400.0)]);
+        // 아래 끝도 모니터 위 끝 위면 없다
+        assert!(perches(&[W(8, [100.0, -600.0, 400.0, 500.0])], MON, 912.0, None).bottoms.is_empty());
+    }
+
+    #[test]
+    fn partial_gives_only_that_windows_bottom_face_but_others_still_cover() {
+        let a = W(7, [100.0, 300.0, 600.0, 400.0]);
+        let b = W(8, [300.0, 500.0, 500.0, 300.0]); // 7 의 아래 끝 높이를 덮는다
+        let p = perches(&[b, a], MON, 912.0, Some(7));
+        assert_eq!(p.partial, Some(7));
+        assert_eq!(bots(&p), [(7, 100.0, 300.0, 700.0)]);
+        let p = perches(&[b, a], MON, 912.0, Some(8));
+        assert_eq!(bots(&p), [(8, 300.0, 800.0, 800.0)]);
+        // 없는 창 번호면 빈 목록(그래도 키는 보낸다)
+        assert!(perches(&[b, a], MON, 912.0, Some(99)).bottoms.is_empty());
+    }
+
+    #[test]
+    fn the_bottoms_key_is_always_sent_even_when_empty_and_a_window_with_only_a_bottom_is_not_hidden() {
+        // 키가 있어야 엔진이 옆면 어림을 버린다 — 빈 값도 늘 보낸다(윗변·옆면과 달리 건너뛰지 않는다)
+        let v = serde_json::to_value(Perches::default()).unwrap();
+        assert_eq!(v["bottoms"], serde_json::json!([]));
+        assert!(v.get("partial").is_none() && v.get("ride").is_none());
+        let p = perches(&[W(7, [100.0, 300.0, 600.0, 400.0])], MON, 912.0, None);
+        let v = serde_json::to_value(&p).unwrap();
+        assert_eq!(v["bottoms"][0], serde_json::json!({ "id": "7:b0", "win": 7, "x0": 100.0, "x1": 700.0, "y": 700.0 }));
+        // 윗변·옆면이 다 가려도 아래쪽 면이 보이면 "앞 창에 가림" 이 아니다
+        let front = W(9, [0.0, 250.0, 1000.0, 300.0]); // 250~550: 7 의 윗변(300)·옆면 위쪽을 덮는다
+        let back = W(7, [100.0, 300.0, 600.0, 250.0]); // 아래 끝 550 — 앞 창 아래 끝과 같아 안 덮인다
+        let (p, why) = explain(&[front, back], MON, 912.0, None);
+        assert!(p.bottoms.iter().any(|b| b.win == 7));
+        assert_eq!(why[1], None);
+    }
+
+    #[test]
+    fn a_change_only_in_the_bottom_face_is_still_a_change_and_replace_win_keeps_the_sent_copy_like_the_engine() {
+        // 앞 창이 뒤 창 아래 끝 높이의 한가운데만 덮는다(윗변·옆면은 그대로) — 아래쪽 면만 달라져도 다시 보내야 한다
+        let back = W(7, [100.0, 300.0, 600.0, 400.0]);
+        let (alone, covered) = (perches(&[back], MON, 912.0, None), perches(&[W(9, [350.0, 650.0, 100.0, 100.0]), back], MON, 912.0, None));
+        let seven = |p: &Perches| Perches { tops: p.tops.iter().filter(|t| t.win == 7).cloned().collect(), walls: p.walls.iter().filter(|t| t.win == 7).cloned().collect(), ..Default::default() };
+        assert_eq!(seven(&alone), seven(&covered)); // 7 의 윗변·옆면은 같다
+        assert_ne!(alone.bottoms, covered.bottoms);
+        assert_ne!(alone, covered);
+        // 올라탄 창(7)이 움직이면 지난번 값에서 7 것만 갈아 끼운다(다른 창 것은 그대로)
+        let other = W(8, [800.0, 200.0, 300.0, 200.0]);
+        let mut sent = perches(&[other, back], MON, 912.0, None);
+        let moved = W(7, [120.0, 340.0, 600.0, 400.0]);
+        let part = perches(&[other, moved], MON, 912.0, Some(7));
+        sent.replace_win(7, &part);
+        assert_eq!(bots(&sent).into_iter().filter(|b| b.0 == 8).count(), 1);
+        assert_eq!(bots(&sent).into_iter().filter(|b| b.0 == 7).collect::<Vec<_>>(), [(7, 120.0, 720.0, 740.0)]);
+        assert_eq!(sent.tops.iter().filter(|t| t.win == 7).map(|t| (t.x0, t.y)).collect::<Vec<_>>(), [(120.0, 340.0)]);
+        // 전체를 다시 읽은 값과 같다(보낸 값 비교가 어긋나지 않는다)
+        let full = perches(&[other, moved], MON, 912.0, None);
+        let key = |p: &Perches| (p.tops.iter().map(|t| t.id.clone()).collect::<std::collections::BTreeSet<_>>(), p.walls.iter().map(|t| t.id.clone()).collect::<std::collections::BTreeSet<_>>(), p.bottoms.iter().map(|t| (t.id.clone(), t.x0 as i64, t.x1 as i64, t.y as i64)).collect::<std::collections::BTreeSet<_>>());
+        assert_eq!(key(&sent), key(&full));
     }
 
     #[test]

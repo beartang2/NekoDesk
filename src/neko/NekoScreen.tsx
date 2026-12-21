@@ -39,7 +39,7 @@ interface Moved { layout: Layout; shift: [number, number]; monitors: Monitors }
 /** 모니터 목록(neko-screens)에서 여기서 쓰는 것: 전역 자리·바닥과 고양이가 있는 모니터 */
 interface Screens { screens: { id: string; rect: [number, number, number, number]; layout: Layout }[]; cat: string | null }
 type Perches = Parameters<NekoController["setPerches"]>[0];
-/** 개발 빌드 캣타워 표시(설정 › 개발자, 기본 꺼짐): 창마다 자리·앱·층·발판이 없는 까닭과 그때 발판·벽(Rust neko-screen-perch-debug) */
+/** 개발 빌드 캣타워 표시(설정 › 개발자, 기본 꺼짐): 창마다 자리·앱·층·발판이 없는 까닭과 그때 발판(초록)·벽(파랑)·아래쪽 면(주황)(Rust neko-screen-perch-debug) */
 interface PerchDebug { win: number; owner: string; layer: number; rect: [number, number, number, number]; why: string | null }
 interface PerchDebugFrame { wins: PerchDebug[]; perches: Perches }
 
@@ -585,6 +585,7 @@ export function NekoScreen() {
           ))}
           {debug.p.tops.map((t) => <line key={t.id} x1={t.x0} x2={t.x1} y1={t.y} y2={t.y} stroke="#30a46c" strokeWidth="3" />)}
           {debug.p.walls.map((w) => <line key={w.id} x1={w.x} x2={w.x} y1={w.y0} y2={w.y1} stroke="#0090ff" strokeWidth="3" />)}
+          {debug.p.bottoms?.map((b) => <line key={b.id} x1={b.x0} x2={b.x1} y1={b.y} y2={b.y} stroke="#f76b15" strokeWidth="3" />)}
         </svg>
       )}
       <canvas ref={canvasRef} className="neko-screen__canvas" tabIndex={-1} aria-hidden="true" />
