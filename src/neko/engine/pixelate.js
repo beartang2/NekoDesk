@@ -22,21 +22,36 @@ export const PIXEL_LOOK = Object.freeze({ pick: "mode", soft: 0, outline: "out",
 
 const rawCell = (S, dpr, size) => (PIXEL_REF * S * dpr) / (PIXEL_DOTS[size] || PIXEL_DOTS.normal);
 const cellOf = (raw) => (raw >= 3.5 ? Math.max(4, Math.round(raw / 2) * 2) : Math.max(2, Math.round(raw)));
+/** 기준 화면: 도트 크기는 배율 2 화면에서 정하고(REF_DPR), 다른 배율의 화면에선 같은 실제 크기가 되게 px 수만 바꾼다 */
+const REF_DPR = 2;
 /**
- * 도트 한 칸의 캔버스 px(정수 — 고르게 찍힌다). S = 네코 배율, dpr = 캔버스 배율. 네코·선물·가구가 같은 값을 쓴다.
- * 눈을 2배 가늘게 그리는 굵기(3.5px 부터)에선 짝수로 맞춘다(반 칸도 정수 px 가 되게).
- * 세 크기는 늘 서로 2px 넘게 벌린다(작게 → 기본 → 크게): 짝수로 맞추다 보니 방 크기에서 작게 3px·기본 4px 로 붙어 같은 크기로 보였고,
- * 배율 1 모니터에선 작게·기본이 둘 다 최소 2px 에 눌려 같아지면서 기본에 세밀 얼굴(눈·수염의 반 칸)이 빠졌다(사용자 2026-12-21).
- * 그래서 기본은 어느 화면에서나 4px 부터(짝수) — 기본·크게는 늘 눈·수염을 반 칸으로 그린다
+ * 기준 화면(배율 2)에서의 도트 한 칸(px). 눈을 2배 가늘게 그리는 굵기(3.5px 부터)에선 짝수로 맞춘다(반 칸도 정수 px 가 되게).
+ * 세 크기는 늘 서로 2px 넘게 벌린다(작게 → 기본 → 크게): 짝수로 맞추다 보니 방 크기에서 작게 3px·기본 4px 로 붙어 같은 크기로 보였다(사용자 2026-12-21).
+ * 기본은 4px 부터(짝수) — 기본·크게는 늘 눈·수염을 가늘게 그린다
  */
-export const pixelCell = (S, dpr, size) => {
-  const n0 = cellOf(rawCell(S, dpr, "normal")), s = Math.max(2, Math.min(cellOf(rawCell(S, dpr, "small")), n0 - (n0 >= 4 ? 2 : 1)));
+const refCell = (S, size) => {
+  const n0 = cellOf(rawCell(S, REF_DPR, "normal")), s = Math.max(2, Math.min(cellOf(rawCell(S, REF_DPR, "small")), n0 - (n0 >= 4 ? 2 : 1)));
   if (size === "small") return s;
   const n = Math.max(n0, s + 2);
-  return size === "large" ? Math.max(cellOf(rawCell(S, dpr, "large")), n + 2) : n;
+  return size === "large" ? Math.max(cellOf(rawCell(S, REF_DPR, "large")), n + 2) : n;
 };
-/** 눈·수염을 몇 배 가늘게 그리나(사용자 2026-12-19: 2배가 낫다). 도트가 굵을 때만 2 — 4px 보다 작으면 반으로 나눌 것이 없어 1 */
-export const pixelFine = (S, dpr, size) => { const c = pixelCell(S, dpr, size); return c >= 4 && c % 2 === 0 ? 2 : 1; };
+/**
+ * 도트 한 칸의 캔버스 px(정수 — 고르게 찍힌다). S = 네코 배율, dpr = 캔버스 배율. 네코·선물·가구가 같은 값을 쓴다.
+ * 도트의 실제 크기는 화면이 달라도 같다(사용자 2026-12-21: "모니터마다 다르게 보이는데 절대적인 크기로 맞춰줬으면"): 기준 화면의 칸을 그 화면의 px 로 옮긴다 —
+ * 마당 기본 배율에서 배율 2 화면은 2·4·6px, 배율 1 모니터는 1·2·3px(같은 고양이에 같은 칸 수). 전엔 화면 px 로 따로 세어 배율 1 모니터에서
+ * 작게·기본이 둘 다 최소 2px 에 눌려 같아지고 기본에 세밀 얼굴이 빠졌다
+ */
+export const pixelCell = (S, dpr, size) => Math.max(1, Math.round((refCell(S, size) * dpr) / REF_DPR));
+/**
+ * 눈·수염을 몇 배 가늘게 그리나(사용자 2026-12-19: 2배가 낫다). 도트가 굵은 크기(기준 화면에서 4px 부터)만 — 그보다 잘면 나눌 것이 없어 1.
+ * 칸이 짝수 px 면 2. 홀수 px 면(배율 1 모니터의 3px) 반으로 못 나눠 가장 작은 약수(3)로 — 잔 칸이 정수 px 여야 고르게 찍힌다
+ */
+export const pixelFine = (S, dpr, size) => {
+  const r = refCell(S, size), c = pixelCell(S, dpr, size);
+  if (r < 4 || c < 2) return 1;
+  for (const k of [2, 3, 5, 7]) if (c % k === 0) return k;
+  return 1;
+};
 
 const BK = 8; // 한 칸에서 따로 세는 색 묶음 수
 const K_FILL = 1, K_LINE = 2, K_SHADOW = 3, K_GHOST = 4;
@@ -389,7 +404,7 @@ export function pixelate(src, opts) {
  * (눈 둘레에는 잔 칸 한 줄의 윤곽선). 결과는 잔 칸 단위다(cell = 잔 칸의 원본 px)
  */
 function pixelateFine(src, o) {
-  const k = Math.max(2, Math.min(4, Math.round(o.fine))), cf = o.cell / k;
+  const k = Math.max(2, Math.min(7, Math.round(o.fine))), cf = o.cell / k;
   const big = pixelate(src, { ...o, fine: 1, inner: false, maskEyes: true, glint: false, lines: null });
   const cols = big.cols * k, rows = big.rows * k, out = new Uint8ClampedArray(cols * rows * 4), body = new Uint8Array(cols * rows);
   for (let j = 0; j < big.rows; j++) for (let i = 0; i < big.cols; i++) {

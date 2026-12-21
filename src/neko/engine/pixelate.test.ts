@@ -111,8 +111,8 @@ describe("pixelCell · pixelFine", () => {
   it("도트 한 칸은 기기 px 정수이고, 작게 < 기본 < 크게 순서로 굵어진다", () => {
     for (const [S, dpr] of [[0.6, 2], [0.8, 2], [1.2, 2], [0.8, 1]] as const) {
       const [s, n, l] = (["small", "normal", "large"] as const).map((k) => pixelCell(S, dpr, k));
-      for (const v of [s, n, l]) { expect(Number.isInteger(v)).toBe(true); expect(v).toBeGreaterThanOrEqual(2); }
-      expect(s).toBeLessThanOrEqual(n); expect(n).toBeLessThanOrEqual(l);
+      for (const v of [s, n, l]) { expect(Number.isInteger(v)).toBe(true); expect(v).toBeGreaterThanOrEqual(dpr); } // 기준 화면(배율 2)에서 2px 부터 — 배율 1 모니터는 그 절반
+      expect(s).toBeLessThan(n); expect(n).toBeLessThan(l);
     }
     expect(pixelCell(0.8, 2, "모르는 값")).toBe(pixelCell(0.8, 2, "normal"));
   });
@@ -120,8 +120,8 @@ describe("pixelCell · pixelFine", () => {
   it("세 크기는 겹치지 않는다(방·거실·마당 크기 어디서나 작게 < 기본 < 크게)", () => {
     for (const S of [0.45, 0.6, 0.7, 0.8, 0.81, 1, 1.2, 1.4]) for (const dpr of [1, 2]) {
       const [s, n, l] = (["small", "normal", "large"] as const).map((k) => pixelCell(S, dpr, k));
-      expect(n - s, `${S} ${dpr}`).toBeGreaterThanOrEqual(2);
-      expect(l - n, `${S} ${dpr}`).toBeGreaterThanOrEqual(2);
+      expect(n - s, `${S} ${dpr}`).toBeGreaterThanOrEqual(dpr); // 기준 화면에서 2px 넘게 — 다른 화면에선 같은 실제 크기만큼
+      expect(l - n, `${S} ${dpr}`).toBeGreaterThanOrEqual(dpr);
     }
   });
 
@@ -137,9 +137,24 @@ describe("pixelCell · pixelFine", () => {
     expect(pixelCell(0.8, 2, "large")).toBe(6); // 6.83 → 6
   });
 
-  it("어느 화면에서나 기본·크게는 눈·수염을 반 칸으로 그린다 — 배율 1 모니터에서 기본이 작게와 같은 2px 로 눌려 세밀 얼굴이 빠졌다(사용자 2026-12-21)", () => {
-    for (const dpr of [1, 1.5, 2]) for (const S of [0.55, 0.6, 0.7, 0.8, 1, 1.2, 1.4]) for (const size of ["normal", "large"] as const) expect(pixelFine(S, dpr, size), `${S} ${dpr} ${size}`).toBe(2);
-    expect((["small", "normal", "large"] as const).map((k) => pixelCell(0.8, 1, k))).toEqual([2, 4, 6]); // 마당 기본 배율, 배율 1 모니터(전엔 2·2·4)
+  it("도트의 실제 크기는 화면 배율이 달라도 같다 — 배율 1 모니터는 배율 2 화면의 절반 px(사용자 2026-12-21: 절대적인 크기로 맞춰줬으면)", () => {
+    expect((["small", "normal", "large"] as const).map((k) => pixelCell(0.8, 2, k))).toEqual([2, 4, 6]); // 마당 기본 배율
+    expect((["small", "normal", "large"] as const).map((k) => pixelCell(0.8, 1, k))).toEqual([1, 2, 3]); // 같은 고양이에 같은 칸 수(전엔 2·2·4)
+    for (const S of [0.55, 0.6, 0.7, 0.8, 1, 1.2, 1.4]) for (const size of ["small", "normal", "large"] as const) {
+      const hi = pixelCell(S, 2, size), lo = pixelCell(S, 1, size);
+      expect(Math.abs(lo * 2 - hi), `${S} ${size}`).toBeLessThanOrEqual(1); // 홀수 px 는 반올림만큼만 어긋난다
+    }
+  });
+
+  it("어느 화면에서나 기본·크게엔 세밀 얼굴이 붙고(잔 칸은 정수 px), 작게엔 안 붙는다 — 배율 1 모니터의 기본에 세밀 얼굴이 빠졌다(사용자 2026-12-21)", () => {
+    for (const dpr of [1, 1.5, 2]) for (const S of [0.55, 0.6, 0.7, 0.8, 1, 1.2, 1.4]) {
+      for (const size of ["normal", "large"] as const) {
+        const f = pixelFine(S, dpr, size), c = pixelCell(S, dpr, size);
+        expect(f, `${S} ${dpr} ${size}`).toBeGreaterThanOrEqual(2);
+        expect(c % f, `${S} ${dpr} ${size}`).toBe(0);
+      }
+      if (S <= 0.8) expect(pixelFine(S, dpr, "small"), `${S} ${dpr}`).toBe(1);
+    }
   });
 });
 
