@@ -25,14 +25,15 @@ const cellOf = (raw) => (raw >= 3.5 ? Math.max(4, Math.round(raw / 2) * 2) : Mat
 /**
  * 도트 한 칸의 캔버스 px(정수 — 고르게 찍힌다). S = 네코 배율, dpr = 캔버스 배율. 네코·선물·가구가 같은 값을 쓴다.
  * 눈을 2배 가늘게 그리는 굵기(3.5px 부터)에선 짝수로 맞춘다(반 칸도 정수 px 가 되게).
- * 세 크기는 늘 서로 2px(기본이 3px 이면 1px) 넘게 벌린다: 짝수로 맞추다 보니 방 크기에서 작게 3px·기본 4px 로 붙어
- * 같은 크기로 보였다(사용자 2026-12-21)
+ * 세 크기는 늘 서로 2px 넘게 벌린다(작게 → 기본 → 크게): 짝수로 맞추다 보니 방 크기에서 작게 3px·기본 4px 로 붙어 같은 크기로 보였고,
+ * 배율 1 모니터에선 작게·기본이 둘 다 최소 2px 에 눌려 같아지면서 기본에 세밀 얼굴(눈·수염의 반 칸)이 빠졌다(사용자 2026-12-21).
+ * 그래서 기본은 어느 화면에서나 4px 부터(짝수) — 기본·크게는 늘 눈·수염을 반 칸으로 그린다
  */
 export const pixelCell = (S, dpr, size) => {
-  const n = cellOf(rawCell(S, dpr, "normal"));
-  if (size === "small") return Math.max(2, Math.min(cellOf(rawCell(S, dpr, "small")), n - (n >= 4 ? 2 : 1)));
-  if (size === "large") return Math.max(cellOf(rawCell(S, dpr, "large")), n + 2);
-  return n;
+  const n0 = cellOf(rawCell(S, dpr, "normal")), s = Math.max(2, Math.min(cellOf(rawCell(S, dpr, "small")), n0 - (n0 >= 4 ? 2 : 1)));
+  if (size === "small") return s;
+  const n = Math.max(n0, s + 2);
+  return size === "large" ? Math.max(cellOf(rawCell(S, dpr, "large")), n + 2) : n;
 };
 /** 눈·수염을 몇 배 가늘게 그리나(사용자 2026-12-19: 2배가 낫다). 도트가 굵을 때만 2 — 4px 보다 작으면 반으로 나눌 것이 없어 1 */
 export const pixelFine = (S, dpr, size) => { const c = pixelCell(S, dpr, size); return c >= 4 && c % 2 === 0 ? 2 : 1; };
