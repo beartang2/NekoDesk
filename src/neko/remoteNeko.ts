@@ -159,11 +159,12 @@ function pushSnow(): void {
   if (!screens) return;
   noteCatScreen(screens.cat ?? screens.main);
   const v = yardSnowman(), scale = useNekoStore.getState().stage.screenScale, raw = accentHex();
+  const pixel = pixelOf(useNekoStore.getState().appearance); // 픽셀 모드 도트 크기(끄면 null) — 완성돼 남은 눈사람도 만드는 동안(엔진)과 같은 도트로
   // 포인트 색이 그대로면 엔진이 쌓을 때 쓴 색(바탕에 맞춘 것)으로 — 넘겨받을 때 안 튀게. 바꿨으면 새 색으로
   const accent = v?.acc && v.base === raw ? v.acc : /^#[0-9a-f]{6}$/i.test(raw) ? visibleAccent(raw, dark ? 0.15 : 0.93, !dark) : raw; // 새 색: 엔진이 바탕을 모를 때와 같이 앱 바탕에서 묻히지 않게(모자·목도리)
   for (const s of screens.screens) {
     const view: SnowView | null = v?.screen === s.id
-      ? { id: v.id, u: v.u, levels: v.levels, m: v.m, rot: v.rot, props: v.props, melting: (v.temp ?? 0) > 0, hold: snowHold, W: s.layout.w, H: s.layout.h, floorY: s.layout.ground, scale, accent, dark } : null;
+      ? { id: v.id, u: v.u, levels: v.levels, m: v.m, rot: v.rot, props: v.props, melting: (v.temp ?? 0) > 0, hold: snowHold, W: s.layout.w, H: s.layout.h, floorY: s.layout.ground, scale, accent, dark, pixel } : null;
     void emitTo(s.decor, "neko-snowman", view).catch(() => {});
   }
   // 네코가 이 모니터에 있으면 가끔 눈사람 쪽을 흘끗(엔진이 한가할 때 눈동자만). 바뀔 때만·새 엔진엔 다시

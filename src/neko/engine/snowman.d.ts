@@ -21,7 +21,11 @@ export interface SnowView {
   /** 고양이 창(엔진)이 아직 같은 눈사람을 그리는 동안 — 살랑·반짝·물방울을 시작하지 않는다(가려져 있다 걷힐 때 튀어나오지 않게) */
   hold?: boolean;
   W: number; H: number; floorY: number; scale: number; accent: string; dark: boolean;
+  /** 픽셀 모드의 도트 크기 이름(끄면 없거나 null) — 엔진이 쌓는 동안 그린 것과 같은 도트·격자로 그린다(docs/neko-pixel-mode.md) */
+  pixel?: "small" | "normal" | "large" | null;
 }
+/** 눈사람 둘레를 엔진 소품 겹과 같은 도트 격자에 맞춘 상자(격자 배율 px). 캔버스 밖이면 null */
+export function pixelBox(g: SnowGeom & { H: number }, reg: [number, number, number, number], dpr: number, size: "small" | "normal" | "large"): { x0: number; y0: number; w: number; h: number; cell: number; fine: number; gd: number; k: number } | null;
 export function drawYardSnowman(
   ctx: CanvasRenderingContext2D, balls: Ball[],
   v: { m: number; accent: string; dark: boolean; sw?: number; deco?: number; props?: SnowProps; pm?: PropMotion; wet?: number; puddleA?: number; ripples?: { x: number; t: number }[]; glint?: { x: number; y: number; s: number } | null },

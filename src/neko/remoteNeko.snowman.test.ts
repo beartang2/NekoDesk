@@ -97,6 +97,25 @@ describe("마당 눈사람 호스트", () => {
     expect(snowSent()["neko-decor-A"]!.props).toBeUndefined();
   });
 
+  it("픽셀 모드(사용자 2026-12-21: 눈사람은 완성 뒤 혼자 원래 그림) — 완성돼 남은 눈사람을 보낼 때도 도트 크기 이름을 같이 넘기고(끄면 null), 모드를 바꾸면 서 있는 눈사람에 바로 다시 보낸다", () => {
+    const set = (a: object) => useNekoStore.setState((s) => ({ appearance: { ...s.appearance, ...a } }));
+    set({ pixel: false });
+    link();
+    tauri.handlers.get("neko-screens")?.({ payload: scr("A") });
+    dispatchEvt({ ev: "snowman", payload: { u: 0.4, levels: 3 } });
+    expect(snowSent()["neko-decor-A"]).toMatchObject({ u: 0.4, pixel: null }); // 꺼져 있으면 예전 그대로
+    set({ pixel: true, pixelSize: "large" }); // 설정에서 켰다 — 눈사람 층이 도트로 다시 그리게
+    expect(snowSent()["neko-decor-A"]).toMatchObject({ u: 0.4, pixel: "large" });
+    tauri.handlers.get("neko-decor-ready")?.({ payload: undefined }); // 선물 창이 새로 떠도
+    expect(snowSent()["neko-decor-A"]).toMatchObject({ pixel: "large" });
+    set({ pixelSize: "small" });
+    expect(snowSent()["neko-decor-A"]).toMatchObject({ pixel: "small" });
+    set({ pixel: false });
+    const off = snowSent();
+    expect(off["neko-decor-A"]).toMatchObject({ pixel: null });
+    expect(off["neko-decor-B"]).toBeNull(); // 다른 모니터엔 눈사람이 없다(null 만)
+  });
+
   it("네코가 그 모니터에 있으면 마당 엔진에 눈사람 자리를 알려 가끔 흘끗 보게 한다 — 다른 모니터면 null, 바뀔 때만, 새 엔진엔 다시", () => {
     useNekoStore.setState((s) => ({ stage: { ...s.stage, placement: "screen" } }));
     link();

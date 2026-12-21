@@ -28,7 +28,7 @@ import "./NekoScreen.css";
  *   그 자리에 걸고, 던지면 중력 없이 미끄러지다(glideStep) 선 자리에 건다 — 떨어지는 건 고양이가 쳤을 때만. 겹치면 나중에 놓은 액자가 위. 선물함·다른 모니터에서 공중에 놓은 것은 메인 창이
  *   바닥 자리로 저장하고 `neko-decor-fall`(놓은 점)을 보낸다 — 여기서 거기부터 떨어지는 모습만 보인다. 창 윗면엔 안 얹는다(창은 움직이고 닫힌다)
  */
-interface DecorFrame { items: DecorItem[]; W: number; H: number; floorY: number; scale: number; dark: boolean; screen: string; accent?: string }
+interface DecorFrame { items: DecorItem[]; W: number; H: number; floorY: number; scale: number; dark: boolean; screen: string; accent?: string; pixel?: "small" | "normal" | "large" | null }
 interface Elsewhere { screen: string; x: number; y: number }
 type Box = [number, number, number, number];
 

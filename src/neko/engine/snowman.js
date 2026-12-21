@@ -11,6 +11,7 @@
  * 부서질 땐 눈 뭉치와 같이 튀어 나간다. 가지·당근은 자연 색, 모자만 포인트 색.
  */
 import { drawDrop, drawFlake, drawProp, drawPuddle, drawRipple, drawSnowball, drawSnowmanDeco, drawScarfBack, drawSnowmanProps, HAT_BRIM, propParts, propSpots } from "./weather-play.js";
+import { pixelate, pixelCell, pixelFine, PIXEL_LOOK } from "./pixelate.js";
 
 /** 눈덩이 반지름(S): 아래부터 — 세 단이면 앉은 고양이 키쯤 */
 export const SNOW_R = [24, 18, 13];
@@ -154,6 +155,28 @@ function drawBits(ctx, bits) {
 
 const GUST_LEN = 3.2;
 const GHOST = 0.14;
+
+/**
+ * 픽셀 모드(docs/neko-pixel-mode.md, 사용자 2026-12-21: 눈사람은 만들 땐 도트인데 완성되면 혼자 원래 그림) — 남은 눈사람도 엔진이
+ * 만드는 동안 그린 것과 같은 도트로 그린다. 엔진은 활동 소품(눈사람)을 무대 전체를 한 겹으로 줄여(neko-engine pixelLayer, 격자는 세계에 붙인다:
+ * 가로는 모니터 왼쪽 끝에서, 세로는 바닥선에서 칸 단위) 찍는다 — 넘겨받는 순간 같은 칸에 같은 색이 나오려면 격자·칸 크기·줄이는 값이 같아야 한다.
+ * 칸은 엔진의 DPR(기기 배율, 최대 2)로 센다 — 엔진 캔버스는 그 배율로 만들어 CSS 로 늘어나니, 이 창도 그 격자에 그려 기기 배율만큼 키워 얹는다
+ */
+const GRID_DPR = 2;
+/**
+ * 눈사람 둘레 reg([x, y, w, h] css px)를 도트 격자에 맞춘 상자. 격자 배율(gd)의 px 로: x0·y0 = 왼쪽 위(칸 선), w·h = 크기(칸의 배수),
+ * cell = 도트 한 칸, fine = 속을 몇 배 가늘게 그리나, k = 이 창 캔버스 px / 격자 px. 캔버스 밖이면 null
+ */
+export function pixelBox(g, reg, dpr, size) {
+  const gd = Math.min(dpr, GRID_DPR), cell = pixelCell(g.S, gd, size), fine = pixelFine(g.S, gd, size);
+  const floor = Math.round(g.floorY * gd), cw = Math.round(g.W * gd), ch = Math.round(g.H * gd);
+  const lo = (v, o) => o + Math.floor((v - o) / cell) * cell, hi = (v, o) => o + Math.ceil((v - o) / cell) * cell;
+  const x0 = Math.max(0, lo(reg[0] * gd, 0)), x1 = Math.min(hi(cw, 0), hi((reg[0] + reg[2]) * gd, 0));
+  const y0 = Math.max(hi(0, floor), lo(reg[1] * gd, floor)), y1 = Math.min(hi(ch, floor), hi((reg[1] + reg[3]) * gd, floor));
+  if (x1 <= x0 || y1 <= y0) return null;
+  return { x0, y0, w: x1 - x0, h: y1 - y0, cell, fine, gd, k: dpr / gd };
+}
+
 /**
  * 선물 창의 눈사람 층. set(남은 눈사람 | null)마다 다시 그리고, 보이던 눈사람이 없어지면 — 거의 다 녹은 것은 가라앉아 웅덩이로,
  * 그 밖엔(치움·바뀜) 부서진다. hit(x, y) 로 누르면 부서지고 그 id 를 준다 — 메인 창이 치우기 전에 다시 온 같은 것은 안 그린다.
@@ -165,6 +188,8 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
   let t = 0, broken = "", gust = { at: 0, left: 0 }, glint = { at: 0, left: 0, x: 0, y: 0, s: 0 }, dripAt = 0;
   let bits = [], drops = [], ripples = [], away = null, ghost = null, fall = {}; // fall: 몸에서 떨어졌거나 누운 소품(key → { part, vx, vy, to, lie })
   let raf = 0, timer = 0, wall = 0;
+  // 픽셀 모드(사용자 2026-12-21): pix = 도트 크기 이름(끄면 null) · 숨은 캔버스(그려서 읽는다)·도트 그림 · 만들어 둔 도트 그림(kept) · 지난번 그린 방식
+  let pix = null, hid = null, hidG = null, outC = null, outG = null, kept = null, lastMode = null;
 
   const accent = () => (view ?? lastView)?.accent;
   /** 살랑·반짝·물방울을 시작할 때를 잡는다. 고양이 창이 같은 눈사람을 아직 그리는 동안(hold)은 가만히 — 가려 보이지 않을 움직임이 걷힐 때 튀어나오지 않게 */
@@ -230,18 +255,8 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
     const bounce = q.kind === "stone" ? 0.36 : q.kind === "scarf" ? 0.05 : 0.26;
     if (f.vy > 110 * S && bounce > 0.1) { f.vy = -f.vy * bounce; f.vx *= 0.5; } else { f.vy = 0; f.vx = 0; f.lie = true; if (q.kind === "scarf") q.flat = 1; else if (q.kind !== "stone") q[rk] = f.to; }
   }
-  function paint() {
-    const ctx = canvas.getContext("2d"), v = view ?? (away && lastView);
-    if (!ctx || !geo || (anchor == null && !v)) return;
-    const dpr = window.devicePixelRatio || 1, w = Math.round(geo.W * dpr), h = Math.round(geo.H * dpr);
-    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; painted = null; }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (v) anchor = v.u * geo.W;
-    // 눈사람 둘레(조각·반짝·물방울이 닿는 곳)만 다시 칠한다 — 자리가 바뀌면 처음부터
-    const S = geo.S, reg = [anchor - 220 * S, geo.floorY - 300 * S, 440 * S, 330 * S];
-    if (painted != null && painted !== anchor) ctx.clearRect(0, 0, geo.W, geo.H);
-    painted = anchor;
-    ctx.save(); ctx.beginPath(); ctx.rect(...reg); ctx.clip(); ctx.clearRect(...reg);
+  /** 눈사람 한 장면(물웅덩이 → 그림자 → 눈덩이 → 꾸밈·소품 → 반짝 → 떨어진 소품 → 부서지는 조각). 그리는 곳(ctx)만 다르다: 화면 캔버스, 또는 도트로 줄일 숨은 캔버스 */
+  function scene(ctx, v) {
     if (balls.length && v) {
       const f = away ? 1 - smooth(away.t / 1.1) : 1;
       drawYardSnowman(ctx, balls, {
@@ -268,6 +283,58 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
     }
     for (const d of drops) drawDrop(ctx, d.x, d.y, d.r, d.vy * 0.02, 1);
     drawBits(ctx, bits);
+  }
+  /**
+   * 픽셀 모드: 장면을 숨은 캔버스에 격자 상자만큼 그려(엔진 소품 겹과 같은 격자·배율) 도트로 줄이고 화면에 칸 크기로 키워 찍는다.
+   * 줄이는 값은 엔진의 소품 겹(neko-engine pixelLayer 의 G.prop)과 같다: 윤곽선·가장 넓은 색·속은 2배 가늘게(inner)·반투명은 반투명 도트(ghost).
+   * 그린 것이 안 바뀌었으면(움직이는 중이 아니고 같은 모습) 만들어 둔 도트 그림을 다시 찍기만 한다
+   */
+  function paintPixel(ctx, v, reg, dpr) {
+    const B = pixelBox(geo, reg, dpr, pix);
+    if (!B) return;
+    const sig = active() ? null : JSON.stringify([view, shown, geo, pix, dpr, sway(), Object.values(fall).map((f) => f.part)]);
+    if (!sig || !kept || kept.sig !== sig) {
+      // 숨은 캔버스를 키워 그리는 배율: 속을 잔 칸으로 그릴 때 잔 칸 하나가 3px 은 되게(엔진과 같은 식). 상자가 크면 안 키운다
+      const q0 = Math.max(1, (B.fine > 1 ? 3 * B.fine : 0) / B.cell), q = B.w * B.h * q0 * q0 > 3.2e6 ? 1 : q0, w = Math.ceil(B.w * q), h = Math.ceil(B.h * q);
+      if (!hid) { hid = document.createElement("canvas"); hidG = hid.getContext("2d", { willReadFrequently: true }); }
+      if (!outC) { outC = document.createElement("canvas"); outG = outC.getContext("2d"); }
+      if (!hidG || !outG) return;
+      if (hid.width < w || hid.height < h) { hid.width = Math.max(hid.width, w); hid.height = Math.max(hid.height, h); }
+      hidG.save();
+      hidG.setTransform(1, 0, 0, 1, 0, 0); hidG.clearRect(0, 0, hid.width, hid.height);
+      hidG.setTransform(B.gd * q, 0, 0, B.gd * q, -B.x0 * q, -B.y0 * q); // 격자 상자의 왼쪽 위가 숨은 캔버스 (0, 0)
+      hidG.beginPath(); hidG.rect(...reg); hidG.clip(); // 원래 그림과 같은 둘레만
+      scene(hidG, v);
+      hidG.restore();
+      const cell = B.cell * q;
+      const r = pixelate(hidG.getImageData(0, 0, w, h), { ...PIXEL_LOOK, cell, ox: 0, oy: 0, samples: Math.min(5, Math.max(2, Math.round(cell))), eyes: null, fine: B.fine, inner: B.fine > 1, ghost: true, keep: 0.5, lines: null });
+      const skip = r.fine || 1; // 결과의 한 칸 = 큰 칸의 1/skip. 첫 skip 칸·줄은 격자 앞 자투리(비어 있다)
+      if (outC.width < r.cols || outC.height < r.rows) { outC.width = Math.max(outC.width, r.cols); outC.height = Math.max(outC.height, r.rows); }
+      outG.clearRect(0, 0, outC.width, outC.height);
+      outG.putImageData(new ImageData(r.data, r.cols, r.rows), 0, 0);
+      kept = { sig, skip, cols: r.cols - skip, rows: r.rows - skip, px: B.cell / skip };
+    }
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(B.x0 * B.k, B.y0 * B.k, B.w * B.k, B.h * B.k);
+    ctx.imageSmoothingEnabled = false; // 칸이 또렷하게
+    ctx.drawImage(outC, kept.skip, kept.skip, kept.cols, kept.rows, B.x0 * B.k, B.y0 * B.k, kept.cols * kept.px * B.k, kept.rows * kept.px * B.k);
+    ctx.restore();
+  }
+  function paint() {
+    const ctx = canvas.getContext("2d"), v = view ?? (away && lastView);
+    if (!ctx || !geo || (anchor == null && !v)) return;
+    const dpr = window.devicePixelRatio || 1, w = Math.round(geo.W * dpr), h = Math.round(geo.H * dpr);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; painted = null; kept = null; }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (v) anchor = v.u * geo.W;
+    // 눈사람 둘레(조각·반짝·물방울이 닿는 곳)만 다시 칠한다 — 자리가 바뀌거나 그리는 방식(도트 ↔ 원래)이 바뀌면 처음부터
+    const S = geo.S, reg = [anchor - 220 * S, geo.floorY - 300 * S, 440 * S, 330 * S], mode = pix ? "pixel" : "plain";
+    if (painted != null && (painted !== anchor || lastMode !== mode)) { ctx.clearRect(0, 0, geo.W, geo.H); kept = null; }
+    painted = anchor; lastMode = mode;
+    if (pix) { paintPixel(ctx, v, reg, dpr); return; }
+    ctx.save(); ctx.beginPath(); ctx.rect(...reg); ctx.clip(); ctx.clearRect(...reg);
+    scene(ctx, v);
     ctx.restore();
   }
   const active = () => bits.length || ghost || drops.length || Object.values(fall).some((f) => !f.lie) || ripples.length || away || gust.left > 0 || glint.left > 0 || (view && Math.abs(view.m - shown) > 0.0005);
@@ -331,7 +398,8 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
   };
   const frame = (now) => {
     raf = 0;
-    if (bits.length || now - wall >= 45) tick(); else raf = requestAnimationFrame(frame); // 가만한 움직임은 1초 20장쯤, 조각이 튀는 동안은 매 프레임
+    // 가만한 움직임은 1초 20장쯤, 조각이 튀는 동안은 매 프레임(도트로는 1초 30장 — 도트 그림을 새로 만드는 값, 엔진 PIXEL_HOLD 와 같다)
+    if ((bits.length && !pix) || now - wall >= (bits.length ? 33 : 45)) tick(); else raf = requestAnimationFrame(frame);
   };
   /** 다음에 언제 깰지 정한다: 움직이는 중이면 곧바로 다음 장, 아니면 다음 일(살랑·반짝·물방울)까지 잔다 */
   function drive() {
@@ -346,7 +414,7 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
 
   return {
     set(next) {
-      if (next) geo = { W: next.W, H: next.H, floorY: next.floorY, S: Math.min(1.4, Math.max(0.35, next.scale || 1)) };
+      if (next) { geo = { W: next.W, H: next.H, floorY: next.floorY, S: Math.min(1.4, Math.max(0.35, next.scale || 1)) }; pix = next.pixel || null; }
       const to = next && next.id !== broken ? next : null;
       if (view && view.id !== to?.id) { // 보이던 눈사람이 없어졌다
         if (shown < 0.3) { away = { t: 0 }; lastView = { ...view, m: shown }; } // 거의 다 녹았다: 가라앉는다

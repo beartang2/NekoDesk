@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SNOW_R, snowBalls, snowLayer, stackYs, type SnowView } from "./snowman";
+import { SNOW_R, pixelBox, snowBalls, snowLayer, stackYs, type SnowView } from "./snowman";
+import { pixelCell, pixelFine } from "./pixelate";
 import { drawSnowmanDeco } from "./weather-play";
 
 /** 마당에 남는 눈사람 그림·움직임·클릭(사용자 2026-12-17): 눈덩이 자리는 엔진이 쌓는 식과 같고, 일이 있을 때만 움직이고, 누르면 부서진다 */
@@ -235,5 +236,159 @@ describe("목도리 살랑(drawSnowmanDeco 의 wind)", () => {
     const log = calls(0.5).map(([k]) => k);
     expect(log.indexOf("save")).toBeLessThan(log.indexOf("rotate"));
     expect(log.indexOf("restore")).toBeGreaterThan(log.indexOf("rotate"));
+  });
+});
+
+/**
+ * 픽셀 모드(사용자 2026-12-21: "눈사람은 픽셀로 보였다가 완성 후에는 픽셀 모드가 혼자만 꺼지네"): 완성돼 남은 눈사람도 엔진이 쌓는 동안
+ * 그린 것과 같은 도트·같은 격자로 그린다 — 엔진 소품 겹(neko-engine pixelLayer, PW)은 가로를 모니터 왼쪽 끝에서, 세로를 바닥선에서 칸 단위로 센다
+ */
+describe("픽셀 모드 — 남은 눈사람도 도트", () => {
+  const reg = (S: number, anchor: number, floorY: number): [number, number, number, number] => [anchor - 220 * S, floorY - 300 * S, 440 * S, 330 * S];
+  const geo = { W: 1000, H: 600, floorY: 560, S: 1 };
+  const mod = (a: number, n: number) => ((a % n) + n) % n; // -0 도 0
+
+  it("상자는 엔진과 같은 격자에 놓인다: 가로는 모니터 왼쪽 끝에서·세로는 바닥선에서 칸의 배수, 눈사람 둘레를 다 덮는다", () => {
+    for (const [dpr, size, S, anchor] of [[2, "normal", 1, 500], [2, "large", 0.7, 333.3], [1, "small", 1.4, 80], [2, "small", 1, 990]] as const) {
+      const g = { ...geo, S, floorY: 543.7 }, r = reg(S, anchor, g.floorY), b = pixelBox(g, r, dpr, size)!;
+      expect(b.cell).toBe(pixelCell(S, dpr, size)); // 엔진(pixelCell)과 같은 한 칸
+      expect(b.fine).toBe(pixelFine(S, dpr, size));
+      expect(mod(b.x0, b.cell)).toBe(0);
+      expect(mod(b.y0 - Math.round(g.floorY * dpr), b.cell)).toBe(0);
+      expect(mod(b.w, b.cell)).toBe(0);
+      expect(mod(b.h, b.cell)).toBe(0);
+      expect(b.x0).toBeGreaterThanOrEqual(0);
+      expect(b.y0).toBeGreaterThanOrEqual(0);
+      expect(b.x0).toBeLessThanOrEqual(Math.max(0, r[0] * dpr) + 1e-9);
+      expect(b.x0 + b.w).toBeGreaterThanOrEqual(Math.min(g.W * dpr, (r[0] + r[2]) * dpr) - 1e-9);
+      expect(b.y0 + b.h).toBeGreaterThanOrEqual(Math.min(g.H * dpr, (r[1] + r[3]) * dpr) - 1e-9);
+    }
+  });
+
+  it("기기 배율이 2 를 넘으면 엔진처럼 2 배율로 센다(엔진 캔버스는 최대 2배로 만들어 CSS 로 늘어난다) — 이 창 캔버스에는 그만큼 키워 얹는다", () => {
+    const b = pixelBox(geo, reg(1, 500, 560), 3, "normal")!;
+    expect(b.gd).toBe(2);
+    expect(b.k).toBe(1.5);
+    expect(b.cell).toBe(pixelCell(1, 2, "normal"));
+  });
+
+  it("모니터 밖이면 null", () => {
+    expect(pixelBox(geo, [5000, 100, 400, 300], 2, "normal")).toBeNull();
+  });
+
+  // 캔버스마다 그림 기록을 따로 갖는 가짜 문맥: 숨은 캔버스에는 눈사람 자리에 불투명한 덩어리가 있다고 돌려준다
+  type Log = { name: string; args: unknown[] }[];
+  const logs = new Map<HTMLCanvasElement, Log>();
+  const smoothing = new Map<HTMLCanvasElement, boolean[]>();
+  function fakeContext(this: HTMLCanvasElement) {
+    const cv = this, log: Log = [], sm: boolean[] = [];
+    logs.set(cv, log); smoothing.set(cv, sm);
+    const state: Record<string, unknown> = { canvas: cv };
+    return new Proxy(state, {
+      get: (t, k: string) => {
+        if (k in t) return t[k];
+        if (/Gradient$/.test(k)) return () => ({ addColorStop() {} });
+        if (k === "getImageData") return (x: number, y: number, w: number, h: number) => {
+          log.push({ name: k, args: [x, y, w, h] });
+          const data = new Uint8ClampedArray(w * h * 4);
+          for (let j = Math.floor(h * 0.3); j < Math.floor(h * 0.9); j++) for (let i = Math.floor(w * 0.4); i < Math.floor(w * 0.6); i++) { const q = (j * w + i) * 4; data[q] = data[q + 1] = data[q + 2] = 240; data[q + 3] = 255; }
+          return { data, width: w, height: h };
+        };
+        if (k === "putImageData") return (...a: unknown[]) => { log.push({ name: k, args: a }); };
+        return (...a: unknown[]) => { log.push({ name: k, args: a }); };
+      },
+      set: (t, k: string, v) => { if (k === "imageSmoothingEnabled") sm.push(v as boolean); t[k] = v; return true; },
+    });
+  }
+  const names = (c: HTMLCanvasElement, n: string) => (logs.get(c) ?? []).filter((e) => e.name === n);
+  const hiddenOf = (display: HTMLCanvasElement) => [...logs.keys()].find((c) => c !== display && names(c, "getImageData").length) ?? null;
+  beforeEach(() => {
+    logs.clear(); smoothing.clear();
+    vi.stubGlobal("ImageData", class { constructor(public data: Uint8ClampedArray, public width: number, public height: number) {} });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) { return (logs.has(this) ? (this as unknown as { __c: never }).__c : ((this as unknown as { __c: unknown }).__c = fakeContext.call(this))) as never; });
+  });
+  afterEach(() => { Object.defineProperty(window, "devicePixelRatio", { value: 1, configurable: true }); });
+  const dpr = (v: number) => Object.defineProperty(window, "devicePixelRatio", { value: v, configurable: true });
+  const mk = (cv: HTMLCanvasElement) => snowLayer(cv, { manual: true, rand: () => 0.5 });
+  const P: SnowView = { ...V, pixel: "normal" };
+
+  it("도트로: 숨은 캔버스에 그려 줄이고, 화면에는 칸이 또렷하게(보간 끔) 격자 칸 선에 맞춰 찍는다 — 원래 그림은 안 그린다", () => {
+    dpr(2);
+    const cv = document.createElement("canvas"), layer = mk(cv);
+    layer.set(P);
+    const hid = hiddenOf(cv)!;
+    expect(hid).not.toBeNull();
+    expect(names(hid, "getImageData")).toHaveLength(1);
+    const blits = names(cv, "drawImage");
+    expect(blits).toHaveLength(1); // 화면에 찍은 건 도트 그림 한 장뿐
+    const [src, , , , , dx, dy, dw, dh] = blits[0].args as [HTMLCanvasElement, number, number, number, number, number, number, number, number];
+    expect(src).not.toBe(cv);
+    const cell = pixelCell(1, 2, "normal");
+    expect(mod(dx, cell)).toBe(0); // 가로는 모니터 왼쪽 끝에서 칸의 배수
+    expect(mod(dy - Math.round(560 * 2), cell)).toBe(0); // 세로는 바닥선에서 칸의 배수
+    expect(dw).toBeGreaterThan(0);
+    expect(dh).toBeGreaterThan(0);
+    expect(smoothing.get(cv)).toContain(false);
+    expect(names(cv, "fill").length + names(cv, "ellipse").length).toBe(0); // 화면 캔버스에 눈사람을 직접 그리지 않았다
+    expect(names(hid, "ellipse").length).toBeGreaterThan(5); // 눈덩이·그림자는 숨은 캔버스에
+  });
+
+  it("끄면(pixel 없음·null) 예전 그대로: 숨은 캔버스도 도트 줄이기도 없이 화면에 직접 그린다", () => {
+    dpr(2);
+    for (const view of [V, { ...V, pixel: null }]) {
+      logs.clear();
+      const cv = document.createElement("canvas"), layer = mk(cv);
+      layer.set(view);
+      expect(hiddenOf(cv)).toBeNull();
+      expect(names(cv, "getImageData")).toHaveLength(0);
+      expect(names(cv, "ellipse").length).toBeGreaterThan(5);
+    }
+  });
+
+  it("움직이는 중이 아니고 같은 모습이면 만들어 둔 도트 그림을 다시 찍기만 한다 — 새로 줄이지 않는다", () => {
+    dpr(2);
+    const cv = document.createElement("canvas"), layer = mk(cv);
+    layer.set(P);
+    const hid = hiddenOf(cv)!;
+    expect(names(hid, "getImageData")).toHaveLength(1);
+    layer.set({ ...P }); // 호스트가 같은 눈사람을 또 보냈다(선물이 바뀌는 때마다)
+    layer.set({ ...P });
+    expect(names(hid, "getImageData")).toHaveLength(1);
+    expect(names(cv, "drawImage")).toHaveLength(3); // 찍기는 매번
+    layer.set({ ...P, m: 0.9 }); // 녹기 시작하면 다시 만든다
+    expect(names(hid, "getImageData")).toHaveLength(2);
+  });
+
+  it("움직이는 동안은 매 장 새로 만든다(살랑이는 목도리가 도트로도 움직인다)", () => {
+    dpr(2);
+    const cv = document.createElement("canvas"), layer = mk(cv);
+    layer.set({ ...P, props: { nose: 1, tilt: 0, arm: [0.4, 0.4], scarf: true, stones: [0.3, 0.6] } });
+    const hid = hiddenOf(cv)!;
+    const before = names(hid, "getImageData").length;
+    for (let i = 0; i < 160; i++) layer.step(0.05); // 8초: 3.5초쯤 살랑이기 시작(rand 0.5)
+    expect(names(hid, "getImageData").length).toBeGreaterThan(before + 3); // 살랑·반짝이 있었던 만큼
+  }, 20_000);
+
+  it("켰다 끄면 격자 둘레에 남은 도트가 지워진다(전체를 지우고 원래 길로)", () => {
+    dpr(2);
+    const cv = document.createElement("canvas"), layer = mk(cv);
+    layer.set(P);
+    const clears0 = names(cv, "clearRect").length;
+    layer.set(V);
+    const full = names(cv, "clearRect").slice(clears0).some((c) => (c.args as number[]).join() === [0, 0, 1000, 600].join());
+    expect(full).toBe(true);
+    expect(names(cv, "ellipse").length).toBeGreaterThan(5);
+  });
+
+  it("부서질 때도 도트: 조각이 튀는 동안 도트 그림을 계속 새로 만든다(눈사람이 치워져도 크기 이름을 기억한다)", () => {
+    dpr(2);
+    const cv = document.createElement("canvas"), layer = mk(cv);
+    layer.set(P);
+    const hid = hiddenOf(cv)!, n0 = names(hid, "getImageData").length;
+    expect(layer.hit(500, 536)).toBe("a");
+    expect(names(hid, "getImageData").length).toBe(n0 + 1);
+    for (let i = 0; i < 10; i++) layer.step(0.05);
+    expect(names(hid, "getImageData").length).toBeGreaterThan(n0 + 5);
+    expect(names(cv, "ellipse").length).toBe(0);
   });
 });

@@ -233,6 +233,31 @@ describe("마당에 남은 눈사람(사용자 2026-12-17)", () => {
     expect(boxes()).toEqual([]);
   });
 
+  it("픽셀 모드 눈사람(pixel 이 넘어온다)도 같은 칸을 알리고 누르면 부서진다 — 완성 뒤에도 도트로 그리고, 끄면 원래 그림으로 돌아온다", () => {
+    const drawn: string[] = [];
+    vi.stubGlobal("ImageData", class { constructor(public data: Uint8ClampedArray, public width: number, public height: number) {} });
+    const ctx = new Proxy({} as Record<string, unknown>, {
+      get: (t, k: string) => (k in t ? t[k] : /Gradient$/.test(k) ? () => ({ addColorStop() {} }) : k === "getImageData" ? (_x: number, _y: number, w: number, h: number) => { drawn.push("pixelate"); return { data: new Uint8ClampedArray(w * h * 4), width: w, height: h }; } : () => {}),
+      set: (t, k: string, v) => { t[k] = v; return true; },
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as never);
+    try {
+      render(<NekoDecorScreen />);
+      items([]);
+      snow({ ...view, pixel: "normal" });
+      expect(drawn).toContain("pixelate"); // 눈사람 층이 도트로 줄였다(원래 그림이면 숨은 캔버스를 안 읽는다)
+      expect(boxes()).toHaveLength(3);
+      drawn.length = 0;
+      snow({ ...view, pixel: null }); // 설정에서 껐다
+      expect(drawn).toEqual([]);
+      snow({ ...view, pixel: "large" });
+      pe("pointerdown", 500, 536);
+      pe("pointerup", 500, 536);
+      expect(sent("neko-snowman-broke")).toEqual([{ id: "s1" }]);
+      expect(boxes()).toEqual([]);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("선물이 눈사람 위에 겹쳐 있으면 선물이 먼저 잡힌다(눈사람은 안 부서진다)", () => {
     render(<NekoDecorScreen />);
     items([{ ...toy, u: 0.5 }]);

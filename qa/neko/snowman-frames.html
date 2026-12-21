@@ -9,6 +9,7 @@
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --user-data-dir=/tmp/snowman-chrome \
       --hide-scrollbars --force-device-scale-factor=2 --window-size=1500,1100 --virtual-time-budget=60000 \
       --screenshot=/tmp/snow.png "http://localhost:1420/qa/neko/snowman-frames.html?mode=break"
+  pixel: small | normal | large — 픽셀 모드(엔진·눈사람 층 모두 같은 도트 크기). 없으면 끔. snow=before 면 고치기 전 눈사람 층
   mode: build(네코가 굴려 쌓고 선물 창이 넘겨받기) · props(소품: 서 있기·살랑·녹아 떨어지기·부수기) · life(살랑·반짝) · melt(녹는 물방울·웅덩이·가라앉기) · break(눌러 부수기)
   accents: 쉼표로 포인트 색 여럿(기본 셋 — 줄마다 하나, 줄마다 밝은·어두운 바탕이 번갈아)
 -->
@@ -23,9 +24,9 @@
 <canvas id="eng"></canvas>
 <script type="module">
 import { createNeko } from "/src/neko/engine/neko-engine.js";
-import { snowLayer } from "/src/neko/engine/snowman.js";
-
 const q = new URLSearchParams(location.search);
+// snow=before: 고치기 전 눈사람 층(픽셀 모드를 모른다)으로 — 전·후 비교용(qa/neko/_snowman-before.js 는 비교할 때만 만든다)
+const { snowLayer } = await import(q.get("snow") === "before" ? "/qa/neko/_snowman-before.js" : "/src/neko/engine/snowman.js");
 const mode = q.get("mode") || "break";
 const HW = 48; // 넘겨받기 차이를 재는 눈사람 반쪽의 폭(가지 팔 끝까지)
 const only = q.get("only"); // build 에서 only=props: 소품 달기 단계(물어 오기·곁으로·던져 달기)만 촘촘히
@@ -60,7 +61,8 @@ const makeSheet = (cols, rows, extra = 0) => {
   const ctx = c.getContext("2d"); ctx.scale(DPR, DPR); ctx.fillStyle = "#777"; ctx.fillRect(0, 0, cols * CW, rows * CH + extra);
   return ctx;
 };
-const view = (o = {}) => ({ id: "s1", u: 0.5, levels: 3, m: 1, rot: [0.5, 1.7, 2.6], melting: false, W, H, floorY: FLOOR, scale: 1, accent: "#6a4fd3", dark: false, ...o });
+const pixel = ["small", "normal", "large"].includes(q.get("pixel")) ? q.get("pixel") : null;
+const view = (o = {}) => ({ id: "s1", u: 0.5, levels: 3, m: 1, rot: [0.5, 1.7, 2.6], melting: false, W, H, floorY: FLOOR, scale: 1, accent: "#6a4fd3", dark: false, pixel, ...o });
 const newLayer = (seed = 5) => { const c = document.createElement("canvas"); return { c, layer: snowLayer(c, { manual: true, rand: seeded(seed) }) }; };
 const run = (layer, sec, dt = 1 / 60) => { for (let t = 0; t < sec - 1e-9; t += dt) layer.step(dt); };
 
@@ -170,6 +172,7 @@ if (mode === "break") {
     const eng = document.getElementById("eng");
     const n = createNeko(eng, { transparent: true, world: true, scale: 1, dark });
     n.setGround(FLOOR); n.setWander(false); n.setChase(false); n.pause(); n.step(240);
+    if (pixel) { n.setAppearance({ pixel: true, pixelSize: pixel }); n.step(240); } // 픽셀 모드: 켜는 연출(뾰로롱)이 끝나게 한참 흘린다
     n.setTheme({ dark, accent });
     n.setWeather({ kind: "snow", leaves: false });
     const { c, layer } = newLayer(ai + 11);
