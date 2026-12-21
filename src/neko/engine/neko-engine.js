@@ -7879,8 +7879,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     r.face = c.face; // 나는 동안 보는 쪽(갈 곳 위를 지나쳐도 재주 도중에 돌아서지 않게)
     const room = last ? tt * 0.7 : tt - SWING.throwT + 0.03; // 재주를 돌 시간(다음 실은 몸을 펴며 쏜다)
     r.flip = !reduced.matches && room >= SWING.flipMin ? { t: 0, T: Math.min(SWING.flip, room), s: -(Math.sign(c.vx) || c.face) } : null;
-    if (last) { r.mode = "fling"; r.mt = 0; }
-    else { r.i++; r.mode = "air"; r.mt = 0; r.shotAt = Math.max(tt - SWING.throwT, r.flip ? r.flip.T * 0.8 : 0); }
+    if (last) { r.mode = "fling"; r.mt = 0; return; }
+    // 다음 줄에서 흔들 쪽(swingHook 과 같은 셈 — 걸릴 자리는 겨눈 자리로 미리 안다): 그쪽으로는 재주 도중에 돌아선다(걸린 뒤에 돌면 당겨지는 몸이 납작하게 뒤집혀 보인다)
+    const n = r.path[r.i + 1], nn = r.path[r.i + 2], tx = nn ? nn.x : G[0];
+    r.turn = Math.abs(tx - n.x) > 60 * S ? Math.sign(tx - n.x) : shot.tgt ? Math.sign(n.x - shot.tgt[0]) : 0;
+    r.i++; r.mode = "air"; r.mt = 0; r.shotAt = Math.max(tt - SWING.throwT, r.flip ? r.flip.T * 0.8 : 0);
   }
   /** 실이 걸 자리에 닿았다: 지금 거리가 줄 길이(그대로 팽팽해진다 — 자르지 않는다). 바닥에 안 닿게, 놓아 보낼 계획이 있으면 그 길이로 당겨 들인다 */
   function swingHook(F, G, a, dt) {
@@ -7906,7 +7909,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     r.mt += dt;
     if (r.p && r.mode !== "hang") { const vx = (c.x - r.p[0]) / dt, vy = (c.y - r.p[1]) / dt + g * dt; r.p = [c.x, c.y]; c.vx = vx; c.vy = vy; if (r.face) c.face = r.face; }
     const a = swingAnchor(r);
-    if (r.mode === "air") { if (r.mt >= r.shotAt) swingThrow(r); return; } // 놓고 나는 중: 재주가 끝날 즈음(몸을 펴며) 다음 자리에 실을 쏜다
+    if (r.mode === "air") { // 놓고 나는 중: 재주 도중에 다음 줄 쪽으로 돌아서고, 재주가 끝날 즈음(몸을 펴며) 다음 자리에 실을 쏜다
+      if (r.turn && r.mt > r.shotAt * 0.45) c.face = r.face = r.turn;
+      if (r.mt >= r.shotAt) swingThrow(r);
+      return;
+    }
     if (r.mode === "aim" || r.mode === "throw") {
       if (r.mode === "aim") { if (F.t < (F.why === "back" ? 0.24 : SWING.aimT)) return; swingThrow(r); }
       // 걸 자리가 아직 안 보인다(그림판 밖): 실은 손에 쥔 채 다가간다 — 허공으로는 안 쏜다. 첫 줄은 좀 기다리고, 날면서 쏘는 줄은 잠깐만 보고 여느 날기로
@@ -7937,7 +7944,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       if (P && (r.mt > r.zip + 0.05 || r.len <= r.lenTo + S) && vt * dir > 0 && c.vy < 0 && ang > 0.3 && sp > 120 * S) {
         const s = aimShot(c.x, c.y, c.vx / sp, c.vy / sp, P.tgt[0], P.tgt[1], g);
         if (s && s[1] >= P.tmin * 0.9 && s[1] < 1.3) aim = s;
-        if (aim && Math.abs(aim[0] / sp - 1) < 0.12) { swingRelease(F, G, { v: aim[0], T: aim[1] }); return; } // 놓는다: 달리던 그대로(빠르기는 12% 안에서만 맞춘다)
+        if (aim && Math.abs(aim[0] / sp - 1) < 0.12) { swingRelease(F, G, { v: aim[0], T: aim[1], tgt: P.tgt }); return; } // 놓는다: 달리던 그대로(빠르기는 12% 안에서만 맞춘다)
       }
       if (!P && r.mt > Math.max(r.zip, SWING.hold)) { yank(); return; } // 진자로 닿을 길이 없다: 흔들며 기다리지 않고 조금 당겨 오른 뒤 솟구친다
       if (r.mt > SWING.let) { yank(); return; } // 오래 걸리면 그냥 당겨 솟구친다
