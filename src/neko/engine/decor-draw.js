@@ -5,7 +5,7 @@
  * geom = { W, floorY, S }: 무대 폭(px)·바닥 y(px)·배율. 자리는 비율이다 — 바닥: u = 양끝 여백을 뺀 폭 비율,
  * 벽: u 와 v = 바닥 위 쓸 수 있는 높이 비율(0~1).
  */
-import { validateShape, shapeBounds, shapeTop, drawShape, edgeBlur, hasMotion, motionNow, glowBox, setShapePixel } from "./gift-shape.js";
+import { validateShape, shapeBounds, shapeTop, drawShape, edgeBlur, hasMotion, motionNow, glowBox, setShapePixel, pixelEllipse } from "./gift-shape.js";
 import { pixelCell, pixelFine } from "./pixelate.js";
 import { roomWindows, windowBox } from "./room-window.js";
 
@@ -259,7 +259,9 @@ export function paintDecor(g, shape, L, geom, o = {}) {
     // air: 떨어지는 중이다 — 떠 있는 만큼 그림자가 작고 옅다(닿으면 제 크기)
     const sh = o.air ? 1 / (1 + Math.max(0, (L.shadowY ?? geom.floorY) - bottom) / (Math.max(h, 1) * 0.9)) : 1;
     g.save(); g.globalAlpha = 0.5 * sh; g.fillStyle = o.shadow || "rgba(20, 14, 24, 0.18)";
-    g.beginPath(); g.ellipse(x, (L.shadowY ?? geom.floorY) + 1 * S, L.w * 0.5 * (0.55 + 0.45 * sh), 2.6 * S, 0, 0, Math.PI * 2); g.fill(); g.restore();
+    const sy = (L.shadowY ?? geom.floorY) + 1 * S, srx = L.w * 0.5 * (0.55 + 0.45 * sh);
+    if (!pixelEllipse(g, x, sy, srx, 2.6 * S)) { g.beginPath(); g.ellipse(x, sy, srx, 2.6 * S, 0, 0, Math.PI * 2); g.fill(); } // 픽셀 모드: 같은 도트 칸의 타원
+    g.restore();
   }
   if (sc[0] <= 0.002 || sc[1] <= 0.002) return;
   g.save();
@@ -275,8 +277,11 @@ export function paintDecor(g, shape, L, geom, o = {}) {
   // pin false = 벽 높이로 들었지만 걸리지 않는 것(방·거실의 액자 아닌 물건 — 놓으면 떨어진다, 0.1.24)
   if (!onFloor && L.pin !== false) {
     const top = bottom + shapeTop(shape) * u;
-    g.fillStyle = "#8f8a86"; g.beginPath(); g.arc(x, top + 1.5 * S, 1.8 * S, 0, Math.PI * 2); g.fill();
-    g.fillStyle = "rgba(255,255,255,0.6)"; g.beginPath(); g.arc(x - 0.5 * S, top + 1 * S, 0.7 * S, 0, Math.PI * 2); g.fill();
+    g.fillStyle = "#8f8a86";
+    if (!pixelEllipse(g, x, top + 1.5 * S, 1.8 * S, 1.8 * S)) { // 픽셀 모드: 도트 한두 칸(반짝임은 칸보다 작아 뺀다)
+      g.beginPath(); g.arc(x, top + 1.5 * S, 1.8 * S, 0, Math.PI * 2); g.fill();
+      g.fillStyle = "rgba(255,255,255,0.6)"; g.beginPath(); g.arc(x - 0.5 * S, top + 1 * S, 0.7 * S, 0, Math.PI * 2); g.fill();
+    }
   }
   g.restore();
 }

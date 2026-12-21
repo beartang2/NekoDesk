@@ -3,7 +3,7 @@
  * 그림체는 선물과 같다(gift-shape drawShape: 선 없이 면, 위 밝게·아래 INK, 옅은 가장자리 그림자). 모양 좌표는 바닥 가운데가 (0,0),
  * 위가 음수인 칸 단위이고, 기준 키(고양이 키 100·S 단위)에 맞춰 키운다. 크기는 고양이를 따라 S 로 줄고 는다(폰 70% 도 그대로).
  */
-import { drawShape, edgeBlur, glowBox } from "./gift-shape.js";
+import { drawShape, edgeBlur, glowBox, pixelEllipse } from "./gift-shape.js";
 
 /** 고양이 키(S 단위) — decor-draw CAT_H 와 같다 */
 const CAT = 100;
@@ -243,7 +243,8 @@ export function drawFurniture(g, kind, x, bottom, S, o = {}) {
   const back = layer !== "front", front = layer !== "back";
   if (back && o.shadow !== null) { // 고양이와 같은 바닥 그림자
     g.save(); g.globalAlpha = 0.5; g.fillStyle = o.shadow || "rgba(20, 14, 24, 0.18)";
-    g.beginPath(); g.ellipse(x, bottom + S, w * 0.48, 2.6 * S, 0, 0, Math.PI * 2); g.fill(); g.restore();
+    if (!pixelEllipse(g, x, bottom + S, w * 0.48, 2.6 * S)) { g.beginPath(); g.ellipse(x, bottom + S, w * 0.48, 2.6 * S, 0, 0, Math.PI * 2); g.fill(); } // 픽셀 모드: 같은 도트 칸의 타원
+    g.restore();
   }
   if (kind === "free") { // 자유 가구: 그림 전체가 뒤 겹, 앞 겹은 숨기 입구 앞에 다시 그릴 도형(o.front 번호)만
     // 비치는 앞 겹 도형: 앞 겹을 고양이 위에 또 그리는 동안(o.inV 0~1)은 뒤 겹에서 그만큼 뺀다 — 두 번 칠하면 고양이가 없는 데가 덜 비친다

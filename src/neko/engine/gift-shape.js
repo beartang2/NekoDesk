@@ -379,6 +379,25 @@ function paintGlowDots(ctx, m, cell, cx, cy, r, rgb, style, peak = 0.36) {
   }
   ctx.restore();
 }
+/**
+ * 픽셀 모드의 작은 타원(선물·가구의 바닥 그림자, 벽에 건 것의 압정): 문맥에 도트 표시(setShapePixel)가 있으면 타원 (cx, cy, rx, ry)을 그 도트 칸으로 채우고 true.
+ * 색·불투명도는 부르는 쪽이 정해 둔 fillStyle·globalAlpha 그대로다. 표시가 없으면 아무것도 안 그리고 false(부르는 쪽이 원래대로 그린다).
+ * 가로는 가운데가 칸 경계에(모양의 기준점과 같다). 세로는 높이가 짝수 칸이면 칸 경계에, 홀수 칸이면 칸 한가운데에 — 납작한 그림자가 위아래 고른 줄로 남는다
+ */
+export function pixelEllipse(ctx, cx, cy, rx, ry) {
+  const pix = ctx && ctx.getTransform ? PIXEL_CTX.get(ctx) : null;
+  if (!pix) return false;
+  const m = ctx.getTransform(), cell = pix.cell, X = m.a * cx + m.c * cy + m.e, Y = m.b * cx + m.d * cy + m.f;
+  const RX = Math.max(cell, rx * Math.hypot(m.a, m.b)), RY = Math.max(cell * 0.5, ry * Math.hypot(m.c, m.d)), ax = Math.round(X);
+  const half = Math.max(1, Math.round((2 * RY) / cell)) % 2 ? 0 : 0.5, ay = Math.round(Y - (half ? 0 : cell / 2)); // half: 짝수 칸 높이 — 줄의 가운데가 타원 가운데에서 반 칸씩
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  for (let j = -Math.ceil(RY / cell) - 1; j <= Math.ceil(RY / cell); j++) for (let i = -Math.ceil(RX / cell); i < Math.ceil(RX / cell); i++) {
+    const ux = ((i + 0.5) * cell) / RX, uy = ((j + half) * cell) / RY;
+    if (ux * ux + uy * uy <= 1) ctx.fillRect(ax + i * cell, ay + j * cell, cell, cell);
+  }
+  ctx.restore();
+  return true;
+}
 const SPRITE_PAD = 3, SPRITE_MAX = 240; // 둘레 여유(단위) · 간직하는 그림 수
 const sprites = new Map(); // 열쇠(모양·크기) → { cv, cols, rows, x0, y0, du }
 const moving = new WeakMap(); // 움직이는 모양(parts 배열) → 마지막에 만든 것 하나
