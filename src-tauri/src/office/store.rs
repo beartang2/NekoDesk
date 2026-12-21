@@ -31,14 +31,25 @@ pub fn hash_of(bytes: &[u8]) -> String {
 
 /// 원본을 넣는다(같은 내용이면 그대로 둔다). 해시를 돌려준다
 pub fn put(dir: &Path, kind: Kind, bytes: &[u8]) -> Result<String, AppError> {
+    put_new(dir, kind, bytes).map(|(hash, _)| hash)
+}
+
+/// put 과 같고, 이번에 새로 넣었는지도 — 넣은 뒤 읽다 실패하면 새로 넣은 것만 지운다(doc_attach 의 PDF)
+pub fn put_new(dir: &Path, kind: Kind, bytes: &[u8]) -> Result<(String, bool), AppError> {
     let hash = hash_of(bytes);
-    let path = dir.join(format!("{hash}.{}", kind.ext()));
-    if !path.exists() {
+    let path = path_of(dir, &hash, kind);
+    let created = !path.exists();
+    if created {
         std::fs::write(&path, bytes)?;
         prune(dir, MAX_TOTAL);
     }
     touch(&path);
-    Ok(hash)
+    Ok((hash, created))
+}
+
+/// 원본 파일 자리(있는지는 안 본다)
+pub fn path_of(dir: &Path, hash: &str, kind: Kind) -> PathBuf {
+    dir.join(format!("{hash}.{}", kind.ext()))
 }
 
 pub fn put_text(dir: &Path, hash: &str, text: &str) -> Result<(), AppError> {
@@ -111,8 +122,16 @@ mod tests {
         let h = put(&dir, Kind::Docx, b"hello").unwrap();
         assert!(valid_hash(&h));
         assert_eq!(put(&dir, Kind::Docx, b"hello").unwrap(), h);
+        // 같은 내용을 또 넣으면 새로 넣은 게 아니다(읽다 실패해도 지우면 안 되는 것)
+        assert_eq!(put_new(&dir, Kind::Docx, b"hello").unwrap(), (h.clone(), false));
+        let (w, created) = put_new(&dir, Kind::Docx, b"world").unwrap();
+        assert!(created);
+        assert_eq!(path_of(&dir, &h, Kind::Docx), dir.join(format!("{h}.docx")));
+        std::fs::remove_file(path_of(&dir, &w, Kind::Docx)).unwrap(); // 아래 지우는 순서 시험에 끼지 않게
         assert_eq!(find(&dir, &h).map(|f| f.1), Some(Kind::Docx));
         assert!(find(&dir, "../etc").is_none());
+        // find 가 찍은 시각(정밀)과 글 파일을 쓴 시각(파일 시스템이 거칠게 찍는다)이 뒤집히지 않게 띄운다
+        std::thread::sleep(std::time::Duration::from_millis(20));
         put_text(&dir, &h, "글").unwrap();
         assert_eq!(text(&dir, &h).as_deref(), Some("글"));
         std::thread::sleep(std::time::Duration::from_millis(20));

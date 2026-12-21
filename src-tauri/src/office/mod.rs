@@ -67,13 +67,30 @@ impl Kind {
         }
     }
     /// 받는 파일 크기 상한. PDF 는 원본을 이 기기에 두고 Claude 에는 쪽 묶음으로 떼어 보내므로(요청 32MB 와 따로) 크게 받는다 —
-    /// 이 기기 보관함 총량(store MAX_TOTAL 500MB)에 서넛은 들어가고, 폰이 붙일 때 메모리(파일 + 복사본)도 견디는 값
+    /// 이 기기 보관함 총량(store MAX_TOTAL 500MB)에 서넛은 들어간다. 폰 메모리는 파일을 매핑해 열고 앞쪽만 읽어 맞춘다(attach_pages)
     pub fn max_bytes(self) -> usize {
         if self == Kind::Pdf { PDF_MAX_BYTES } else { 20 << 20 }
     }
 }
 
 pub const PDF_MAX_BYTES: usize = 150 << 20;
+
+/// 폰에서 큰 PDF 를 붙일 때 글로 읽어 두는 앞쪽 수 — 20MB 넘는 파일은 40쪽, 그보다 작아도 100쪽까지.
+/// 나머지 쪽은 doc.read 가 쪽 범위로 원본에서 읽는다(commands::doc_pdf_text). 쪽을 읽을수록 PDFKit 이 붙잡는 메모리가 늘어,
+/// 수백 쪽을 한 번에 읽다 iOS 가 앱을 껐다(88MB·38MB 문제집 PDF 두 개, 2026-12-09). 맥은 다 읽는다
+pub fn attach_pages(size: usize) -> u32 {
+    if !cfg!(target_os = "ios") {
+        u32::MAX
+    } else if size > 20 << 20 {
+        40
+    } else {
+        100
+    }
+}
+
+pub fn too_big(kind: Kind) -> String {
+    format!("파일이 너무 커({}MB 까지 읽어).", kind.max_bytes() >> 20)
+}
 
 /// 저장 글 상한(글자). 넘으면 자르고 truncated. 모델에 얼마나 싣는지는 화면이 정한다
 pub const MAX_TEXT_CHARS: usize = 2_000_000;
@@ -96,25 +113,11 @@ pub fn extract(kind: Kind, bytes: &[u8]) -> Result<Extracted, String> {
 /// extract 에 진행 알림을 단 것 — PDF 만 쪽마다 `on_page(읽은 쪽, 전체 쪽)`(붙이는 칩의 진행 막대). 다른 형식은 금방 끝나 안 부른다
 pub fn extract_with(kind: Kind, bytes: &[u8], on_page: &mut dyn FnMut(u32, u32)) -> Result<Extracted, String> {
     if bytes.len() > kind.max_bytes() {
-        return Err(format!("파일이 너무 커({}MB 까지 읽어).", kind.max_bytes() >> 20));
+        return Err(too_big(kind));
     }
     let mut warnings = Vec::new();
     let (text, parts) = match kind {
-        Kind::Pdf => {
-            let r = pdf::read(bytes, on_page)?;
-            if r.pages.iter().all(|p| p.trim().is_empty()) {
-                warnings.push("PDF 에 글이 없어(스캔한 그림 PDF 같아). 글로는 못 읽었어.".into());
-            }
-            // 목차가 있으면 맨 앞에(쪽 머리 앞 — doc.read 가 범위 없이 읽을 때와 큰 PDF 의 안내에 실린다)
-            let toc = (!r.outline.is_empty()).then(|| {
-                let lines = r.outline.iter().map(|(d, label, page)| {
-                    format!("{}- {label}{}", "  ".repeat(*d as usize), if *page > 0 { format!(" (쪽 {page})") } else { String::new() })
-                });
-                format!("## 목차\n{}", lines.collect::<Vec<_>>().join("\n"))
-            });
-            let pages = r.pages.iter().enumerate().map(|(i, p)| format!("## 쪽 {}\n{}", i + 1, p.trim()));
-            (toc.into_iter().chain(pages).collect::<Vec<_>>().join("\n\n"), r.count)
-        }
+        Kind::Pdf => pdf_text(pdf::read(pdf::Src::Bytes(bytes), u32::MAX, on_page)?, &mut warnings),
         Kind::Hwp => hwp::read(bytes)?,
         Kind::Xlsx => {
             unpacked_ok(bytes).ok_or_else(|| "엑셀 파일을 읽지 못했어(깨졌거나 풀면 너무 커).".to_string())?;
@@ -132,11 +135,45 @@ pub fn extract_with(kind: Kind, bytes: &[u8], on_page: &mut dyn FnMut(u32, u32))
             got.ok_or_else(|| not_readable(kind))?
         }
     };
+    Ok(finish(kind, text, parts, warnings))
+}
+
+/// 보관한 PDF 원본 파일을 글로(붙일 때 — commands::doc_attach). PDFKit 이 파일을 매핑해 열고, 폰은 앞쪽만 읽는다(attach_pages)
+pub fn extract_pdf_file(path: &std::path::Path, size: usize, on_page: &mut dyn FnMut(u32, u32)) -> Result<Extracted, String> {
+    if size > Kind::Pdf.max_bytes() {
+        return Err(too_big(Kind::Pdf));
+    }
+    let mut warnings = Vec::new();
+    let (text, parts) = pdf_text(pdf::read(pdf::Src::File(path), attach_pages(size), on_page)?, &mut warnings);
+    Ok(finish(Kind::Pdf, text, parts, warnings))
+}
+
+/// PDF 쪽 글 → 마크다운: 목차(있으면), 앞쪽만 읽었으면 그 안내 한 줄, "## 쪽 n" 마다 글
+fn pdf_text(r: pdf::Read, warnings: &mut Vec<String>) -> (String, u32) {
+    if r.pages.iter().all(|p| p.trim().is_empty()) {
+        warnings.push("PDF 에 글이 없어(스캔한 그림 PDF 같아). 글로는 못 읽었어.".into());
+    }
+    // 목차가 있으면 맨 앞에(쪽 머리 앞 — doc.read 가 범위 없이 읽을 때와 큰 PDF 의 안내에 실린다)
+    let toc = (!r.outline.is_empty()).then(|| {
+        let lines = r.outline.iter().map(|(d, label, page)| {
+            format!("{}- {label}{}", "  ".repeat(*d as usize), if *page > 0 { format!(" (쪽 {page})") } else { String::new() })
+        });
+        format!("## 목차\n{}", lines.collect::<Vec<_>>().join("\n"))
+    });
+    // 폰이 앞쪽만 읽었으면 쪽 머리 앞에 적는다(모델이 없는 쪽을 없는 줄 알지 않게)
+    let read = r.pages.len() as u32;
+    let rest = (read < r.count).then(|| format!("(붙일 때 앞 {read}쪽만 글로 읽어 뒀다 — 전체 {}쪽. 다른 쪽은 doc.read 에 쪽 범위로)", r.count));
+    let pages = r.pages.iter().enumerate().map(|(i, p)| format!("## 쪽 {}\n{}", i + 1, p.trim()));
+    (toc.into_iter().chain(rest).chain(pages).collect::<Vec<_>>().join("\n\n"), r.count)
+}
+
+/// 글자 수 상한으로 자르고, 글이 없는 문서(PDF 말고)는 알린다
+fn finish(kind: Kind, text: String, parts: u32, mut warnings: Vec<String>) -> Extracted {
     let (text, truncated) = cap(text, MAX_TEXT_CHARS);
     if text.trim().is_empty() && kind != Kind::Pdf {
         warnings.push("문서에 읽을 글이 없어.".into());
     }
-    Ok(Extracted { text, parts, truncated, warnings })
+    Extracted { text, parts, truncated, warnings }
 }
 
 /// 묶음(zip)을 풀었을 때의 크기: 파일 하나 64MB, 합 256MB, 파일 수 1만 개까지. 넘으면 None(압축 폭탄으로 메모리가 차지 않게).

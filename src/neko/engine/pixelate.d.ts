@@ -1,0 +1,89 @@
+/** 네코 도트화 타입. 구현은 pixelate.js (설계: docs/neko-pixel-mode.md) */
+
+/** 눈 하나(원본 px): 가운데·반지름(rx = 고개를 돌려 좁아진 가로 반지름)·눈 색·감긴 정도·반짝임 자리 */
+export interface PixelEye {
+  x: number;
+  y: number;
+  r: number;
+  rx?: number;
+  iris?: [number, number, number] | null;
+  /** 0 뜬 눈 … 1 감은 눈(웃는 눈 포함). 0.6 넘으면 한 칸 굵기 선으로 그린다 */
+  closed?: number;
+  glint?: { x: number; y: number } | null;
+  /** 고개 기울기(라디안): 눈 타원이 그만큼 돈다 */
+  rot?: number;
+  /** 눈꺼풀 선(눈 가운데에서 잰 높이, 원본 px, 눈의 위아래 방향): top 위·bottom 아래는 가렸다. 없으면 다 뜬 눈 */
+  top?: number;
+  bottom?: number;
+}
+
+export interface PixelOptions {
+  /** 도트 한 칸의 원본 px(소수 가능) */
+  cell: number;
+  /** 격자 시작 자리(원본 px) */
+  ox: number;
+  oy: number;
+  /** 칸마다 가로·세로로 찍는 수 */
+  samples: number;
+  /** 칸 색: mode(가장 많은 색) · avg(평균) · center(가운데 한 점) */
+  pick: "mode" | "avg" | "center";
+  blend: number;
+  keep: number;
+  fill: number;
+  outline: "none" | "out" | "mid" | "in";
+  diag: boolean;
+  lineColor: "ink" | "shade" | "light";
+  shadeAmt: number;
+  /** 0.5 면 끔. 작을수록 가늘고 어두운 무늬가 잘 남는다 */
+  detail: number;
+  soft: number;
+  softEdge: number;
+  shadow: boolean;
+  floorY: number | null;
+  /** 가까운 색 묶기. colors 는 부르는 쪽이 프레임 사이에 이어 쓴다(새 색이 붙는다) */
+  palette: { tol: number; colors: number[][] } | null;
+  eyes: PixelEye[] | null;
+  eyeSnap: boolean;
+  eyeRing: boolean;
+  glint: boolean;
+  /** fine 일 때만: 가는 선(수염)의 가운데 선들(원본 px). 잔 칸 한 줄로 긋는다 */
+  lines: number[][][] | null;
+  /** 반투명한 것을 면으로 된 반투명 도트로 남긴다(불투명도 다섯 단계) */
+  ghost: boolean;
+  /** fine 일 때만: 눈 윤곽선의 밝기(눈 색에 곱한다, 작을수록 진하다) */
+  eyeLine: number;
+  /** fine 일 때만: 속의 색을 잔 칸으로 줄인 것으로 채운다(소품). 바깥 모양과 윤곽선은 큰 칸 그대로 */
+  inner: boolean;
+  /** 2·3 이면 몸과 바깥 윤곽선은 큰 칸 그대로 두고 눈만 그 배수만큼 잔 칸으로 그린다(눈 둘레에 가는 윤곽선, 결과는 잔 칸 단위). 기본 1 — 앱은 아직 안 쓴다 */
+  fine: number;
+}
+
+export interface PixelResult {
+  /** 칸 수. 첫 칸·첫 줄은 격자 시작 자리 앞의 자투리다 */
+  cols: number;
+  rows: number;
+  /** cols×rows 칸의 RGBA */
+  data: Uint8ClampedArray;
+  ox: number;
+  oy: number;
+  cell: number;
+  /** 첫 칸의 왼쪽 위(원본 px): 원본 자리 x 는 칸 floor((x - x0) / cell) */
+  x0: number;
+  y0: number;
+  /** 잔 칸 배수(fine). 1 이면 섞지 않은 것 */
+  fine: number;
+  /** 몸(속·윤곽선)이 있는 칸의 둘레. 하나도 없으면 null */
+  box: { x: number; y: number; w: number; h: number } | null;
+}
+
+export const PIXEL_DEFAULTS: PixelOptions;
+export function pixelate(src: { data: Uint8ClampedArray | Uint8Array; width: number; height: number }, opts?: Partial<PixelOptions>): PixelResult;
+
+export const PIXEL_DOTS: { small: number; normal: number; large: number };
+export const PIXEL_REF: number;
+/** 도트 한 칸의 캔버스 px. S = 네코 배율, dpr = 캔버스 배율 */
+export function pixelCell(S: number, dpr: number, size?: string | null): number;
+/** 눈·수염을 몇 배 가늘게 그리나: 도트가 굵으면 2, 잘면 1 */
+export function pixelFine(S: number, dpr: number, size?: string | null): number;
+/** 앱이 쓰는 도트 그림의 기본값(윤곽선·눈·색) */
+export const PIXEL_LOOK: Readonly<Partial<PixelOptions>>;

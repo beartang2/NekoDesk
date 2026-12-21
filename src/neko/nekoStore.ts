@@ -6,7 +6,7 @@ import type { NekoAppearance, NekoPattern } from "./engine/neko-engine";
 /**
  * 네코 외형·자리 스토어. 예전 catStore(스프라이트 variantId 하나)를 대신한다.
  *
- * - 외형: 털 색·무늬(+씨앗)·눈·털 길이·귀·꼬리·체형·다리·말랑함
+ * - 외형: 털 색·무늬(+씨앗)·눈·털 길이·귀·꼬리·체형·다리·말랑함, 픽셀 모드(도트로 그리기)와 그 도트 크기
  * - 자리: 사이드바 패널(기본) / 채팅 바 아래 띠 / 모니터 화면(docs/neko-screen-mode.md), 각 자리의 높이·크기
  *
  * 저장은 RPG 처럼 Tauri settings DB(`neko_appearance`, `neko_stage`). 브라우저 개발 모드처럼
@@ -48,6 +48,8 @@ export const DEFAULT_APPEARANCE: NekoAppearance = {
   build: "normal",
   legs: "normal",
   soft: 0.6,
+  pixel: false,
+  pixelSize: "normal",
 };
 
 const APPEARANCE_KEY = "neko_appearance";
@@ -103,6 +105,9 @@ export function normalizeAppearance(raw: unknown): NekoAppearance {
     build: pick(a.build, ["slim", "normal", "chubby"] as const, d.build),
     legs: pick(a.legs, ["short", "normal", "long"] as const, d.legs),
     soft: Number.isFinite(a.soft) ? Math.min(1, Math.max(0, a.soft as number)) : d.soft,
+    // 픽셀 모드(docs/neko-pixel-mode.md): 외형과 같이 저장돼 맥·폰이 같이 쓰고, 마당 창·꾸미기 미리보기까지 따로 잇지 않아도 따라온다
+    pixel: a.pixel === true,
+    pixelSize: pick(a.pixelSize, ["small", "normal", "large"] as const, "normal"),
   };
 }
 
@@ -121,6 +126,9 @@ export function normalizeStage(raw: unknown): NekoStageSettings {
     screenFps: s.screenFps === 60 ? 60 : 30,
   };
 }
+
+/** 픽셀 모드의 도트 크기 이름(끄면 null). 선물·가구를 그리는 쪽이 네코와 같은 도트 크기를 쓰려고 읽는다 */
+export const pixelOf = (a: NekoAppearance): "small" | "normal" | "large" | null => (a.pixel ? a.pixelSize ?? "normal" : null);
 
 const clampScale = (v: number) => Math.round(Math.min(SCREEN_SCALE.max, Math.max(SCREEN_SCALE.min, v)) * 100) / 100;
 

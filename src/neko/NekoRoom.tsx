@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { hasMotion, motionNow, onShapeImage, setImageSink, setShapeAccent } from "./engine/gift-shape";
+import { hasMotion, motionNow, onShapeImage, setShapeAccent } from "./engine/gift-shape";
 import { decorBoxes, decorDims, decorK, dragDecor, drawDecor, fallStep, hangStep, hitDecorAt, isRunner, motionLoop, normRot, rollStep, runHop, runKick, runRest, spotOf, throwVel, THROW_MIN, THROW_STILL } from "./engine/decor-draw";
 import { validateShape } from "./engine/gift-shape";
 import { stageS } from "./engine/stage-scale";
@@ -12,9 +12,8 @@ import { isXmasId, onSeason, seasonKey, xmasTap } from "./xmasDay";
 import { WeatherWindow } from "./WeatherWindow";
 import { FloorBand, SkyTint, WallPattern } from "./Wallpaper";
 import { setHolding } from "./holding";
+import { pixelOf, useNekoStore } from "./nekoStore";
 import { useDrawerShown, useShown } from "../lib/useShown";
-import { usePixel } from "./usePixel";
-import { dropLayerDot, layerDot, stageGrid, type LayerSlot } from "./engine/pixel-layer";
 import "./NekoRoom.css";
 
 /**
@@ -83,7 +82,6 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
   const gifts = useNekoGifts((s) => s.gifts);
   const [ref, { w, h }] = useSize<HTMLCanvasElement>();
   const wallRef = useRef<HTMLCanvasElement>(null);
-  const pixel = usePixel(), slots = useRef<{ wall: LayerSlot; rest: LayerSlot }>({ wall: {}, rest: {} }); // 도트 렌더(개발자 스위치): 정지 그림도 같은 칸 격자로
   // 낙서 그림(shape.img)을 다 읽으면 다시 그린다(처음엔 매트만 보인다)
   const [loaded, setLoaded] = useState(0);
   useEffect(() => onShapeImage(() => setLoaded((n) => n + 1)), []);
@@ -96,6 +94,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
   const view = useMemo(() => { const { floorY, S } = stageMetrics(w, h); return { W: w, H: h, floorY, scale: S, tops: holdTops(furn, "sidebar", w, floorY, S) }; }, [w, h, furn]);
   // 끄는 중인 물건(물건 가운데 x, 바닥 y). 그리기가 무대 안으로 묶고 들어 올린 모양으로 맨 위에 그린다
   const [drag, setDrag] = useState<DecorDrag | null>(null);
+  const pixel = useNekoStore((s) => pixelOf(s.appearance)); // 픽셀 모드: 선물도 네코와 같은 도트로
   const press = useRef<{ id: string; pid: number; dx: number; dy: number; x0: number; y0: number; hold: number; spot: NekoDecorSpot | null; vx: number; vy: number; mt: number; x: number; bottom: number; started: boolean; hang: HangState | null; tick: number } | null>(null);
   const fallRaf = useRef(0);
   const runAt = useRef(new Map<string, number>()); // 혼자 달리는 물건: 다음에 달릴 때(performance.now)
@@ -116,25 +115,8 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
   useEffect(() => {
     const cv = ref.current, wall = wallRef.current;
     if (!cv || !wall || !w || !h) return;
-    const o = { ...view, dpr: Math.min(window.devicePixelRatio || 1, 2), dark: isDark, drag };
-    // 도트 렌더: 낮은 해상도 버퍼에 그려 도트로 바꿔 내보낸다(그리는 때는 예전과 같다 — 바뀔 때·움직이는 물건이 있을 때만)
-    let paint = (t: number | null) => { setShapeAccent(accent); drawDecor(wall, items, { ...o, only: "wall", t }); drawDecor(cv, items, { ...o, only: "rest", t }); };
-    if (pixel) {
-      const gr = stageGrid(w, h, pixel.dot), od = { ...o, dpr: 1 / pixel.dot, cells: [gr.nx, gr.ny] as [number, number] };
-      const dw = layerDot(slots.current.wall, wall, true), dr = layerDot(slots.current.rest, cv); // 벽 층은 기기 해상도(blit) — 액자 안의 그림을 그 밑에 매끈하게
-      paint = (t) => {
-        setShapeAccent(accent);
-        const dv = o.dpr, pw = Math.round(w * dv), ph = Math.round(h * dv);
-        if (wall.width !== pw) wall.width = pw;
-        if (wall.height !== ph) wall.height = ph;
-        for (const [dd, only] of [[dw, "wall"], [dr, "rest"]] as const) {
-          dd.size(gr.nx, gr.ny); dd.begin();
-          if (only === "wall") setImageSink((m, im, x, y, iw, ih) => dw.picture(m, im, x, y, iw, ih)); // 틀·몸체만 도트, 그림은 도트로 안 바꾼다
-          try { drawDecor(dd.buf, items, { ...od, only, t }); } finally { setImageSink(null); }
-          dd.end();
-        }
-      };
-    } else { dropLayerDot(slots.current.wall); dropLayerDot(slots.current.rest); }
+    const o = { ...view, dpr: Math.min(window.devicePixelRatio || 1, 2), dark: isDark, drag, pixel };
+    const paint = (t: number | null) => { setShapeAccent(accent); drawDecor(wall, items, { ...o, only: "wall", t }); drawDecor(cv, items, { ...o, only: "rest", t }); };
     paint(motionNow());
     // 움직이는 물건이 있으면 계속 그린다(없으면 바뀔 때만 — 프레임 비용 없음). 혼자 달리는 물건(shape.run)은 쉬다가 가끔 달리게 한다
     const moving = items.some((d) => hasMotion(d.shape));

@@ -9,6 +9,7 @@ import { isClaudeActive } from "../stores/settingsStore";
  * 결과는 자료라 맨 앞에 자료 표시(DOC_DATA_NOTE)를 단다.
  * Claude 의 PDF(원본이 이 기기에 있을 때)는 그 쪽 묶음의 원본을 결과에 싣는다(pdf_pages — 한 번에 PDF_CHUNK_PAGES 쪽, 8MB 까지.
  * agent-loop·agent-context 를 거쳐 전송 계층이 문서 블록으로 바꾼다). 큰 PDF 를 쪽을 넘겨 가며 읽는 길이다(docs/neko-office-docs.md §1.4).
+ * 폰은 큰 PDF 를 붙일 때 앞쪽만 글로 읽어 둔다(Rust attach_pages — 메모리) — 저장된 글에 없는 쪽은 원본에서 읽는다(docApi.pdfText).
  */
 
 /** 한 번에 돌려주는 글 상한(글자) */
@@ -86,12 +87,38 @@ export async function readDoc(name: string, range = ""): Promise<string | PdfRea
   const text = await docApi.text(ref.hash).catch(() => found.content);
   const pdf = ref.kind === "pdf" && isClaudeActive() ? await pdfChunk(name, ref, text, range) : null;
   if (pdf) return pdf;
-  if (!text) throw new Error(`"${name}" 의 글이 이 기기에 없어(글이 없는 문서이거나 다른 기기에서 온 대화)`);
-  const s = sliceDoc(text, ref.kind, range);
+  const rest = ref.kind === "pdf" ? await unreadPages(ref, text, range) : null;
+  if (!text && !rest) throw new Error(`"${name}" 의 글이 이 기기에 없어(글이 없는 문서이거나 다른 기기에서 온 대화)`);
+  const s = rest ?? sliceDoc(text, ref.kind, range);
   const unit = UNIT[ref.kind];
-  if (!s.body) throw new Error(`"${name}" 에 ${unit} ${range} 가 없어 — ${ref.kind === "xlsx" ? "시트 이름이나 번호" : `${unit} 1–${s.total}`}로`);
+  // PDF 의 전체 쪽 수는 원본에서 센 것(앞쪽만 읽어 둔 글은 쪽 머리가 모자라다)
+  const total = ref.kind === "pdf" && ref.parts ? Math.max(ref.parts, s.total) : s.total;
+  if (!s.body) throw new Error(`"${name}" 에 ${unit} ${range} 가 없어 — ${ref.kind === "xlsx" ? "시트 이름이나 번호" : `${unit} 1–${total}`}로`);
   const body = s.body.length > READ_MAX ? `${s.body.slice(0, READ_MAX)}\n…(더 있다 — 범위를 좁혀 다시 읽어)` : s.body;
-  return `${DOC_DATA_NOTE}\n**${name}**${s.picked ? ` · ${s.picked}` : ""} (${unit} ${s.total}개 중)\n${body}`;
+  return `${DOC_DATA_NOTE}\n**${name}**${s.picked ? ` · ${s.picked}` : ""} (${unit} ${total}개 중)\n${body}${rest?.more ?? ""}`;
+}
+
+/** 저장된 글에 든 마지막 쪽 번호("## 쪽 n" 머리) */
+function lastPage(text: string): number {
+  let last = 0;
+  for (const m of text.matchAll(/^## 쪽 (\d+)/gm)) last = Math.max(last, Number(m[1]));
+  return last;
+}
+
+/**
+ * 붙일 때 안 읽어 둔 쪽(폰의 큰 PDF)을 원본에서: 범위 끝이 저장된 글의 마지막 쪽을 넘고 원본이 이 기기에 있을 때만. 한 번에 20쪽 —
+ * 끊었으면 다음은 어디부터인지. 아니면 null(저장된 글에서 자른다 — 문서 밖이면 거기서 까닭이 나간다)
+ */
+async function unreadPages(ref: DocRef, text: string, range: string): Promise<{ body: string; picked: string; total: number; more: string } | null> {
+  const sp = range.trim() ? span(range) : null;
+  const read = lastPage(text);
+  if (!sp || sp[1] <= read || (ref.parts > 0 && read >= ref.parts)) return null;
+  if (!(await docApi.has(ref.hash).catch(() => false))) return null;
+  const got = await docApi.pdfText(ref.hash, sp[0], sp[1]).catch(() => null);
+  if (!got || !got.text) return null;
+  const end = Math.min(sp[1], got.count);
+  const more = got.to < end ? `\n…(한 번에 ${got.to - got.from + 1}쪽까지라 ${got.to}쪽에서 끊었다. 다음은 ${got.to + 1}쪽부터)` : "";
+  return { body: got.text, picked: got.from === got.to ? `쪽 ${got.from}` : `쪽 ${got.from}-${got.to}`, total: got.count, more };
 }
 
 /**

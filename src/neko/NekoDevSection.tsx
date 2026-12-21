@@ -3,7 +3,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { Select, SwitchRow } from "../components/ui";
 import { NekoNeedsDev } from "./NekoNeedsDev";
 import { NekoDevPlay } from "./NekoDevPlay";
-import { NekoDevPixel } from "./NekoDevPixel";
 import { IS_PHONE } from "../lib/platform";
 import { useDevTools } from "./devTools";
 import { FEELING_TEXT } from "./feeling";
@@ -85,7 +84,6 @@ export function NekoDevSection({ onClose }: { onClose?: () => void }) {
       )}
       {probe && <pre className="settings-section__desc" style={{ whiteSpace: "pre-wrap", margin: 0, userSelect: "text", WebkitUserSelect: "text" }}>{probe}</pre>}
 
-      <NekoDevPixel />
       <NekoNeedsDev />
       <NekoDevPlay onClose={onClose} />
     </section>
