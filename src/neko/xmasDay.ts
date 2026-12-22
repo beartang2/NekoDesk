@@ -61,12 +61,13 @@ export function onSeason(fn: () => void): () => void {
 }
 
 /**
- * 장소별 처음 가로 자리(바닥 비율): 방은 좁아 가운데 쪽, 마당은 오른쪽 끝 가까이. 사용자가 끌어 옮기면(moveXmas) 그 자리를 이 기기에 기억한다 —
+ * 장소별 처음 가로 자리(바닥 비율). 방·거실 오른쪽 구석은 장난감 바구니와 거기서 안쪽으로 기운 낚싯대 자리(폭 80·S — 엔진 basketAt·restTip)라 비워 둔다:
+ * 방은 좁아 트리를 왼쪽 벽 쪽에, 거실은 바구니 왼쪽에 — 가장 좁은 폭(방 160, 폰 거실 375)에서도 트리·상자·바구니가 안 겹친다. 마당은 바구니가 없어 오른쪽 끝 가까이. 사용자가 끌어 옮기면(moveXmas) 그 자리를 이 기기에 기억한다 —
  * 선물함에 없는 물건이라 선물의 place() 가 아니라 여기에 적는다. 그해 것만(26일이 지나 내년엔 처음 자리부터)
  */
 const DEFAULT_U: Record<string, Record<NekoPlacement, number>> = {
-  [TREE_ID]: { sidebar: 0.96, dock: 0.97, screen: 0.92 },
-  [BOX_ID]: { sidebar: 0.52, dock: 0.8, screen: 0.86 },
+  [TREE_ID]: { sidebar: 0.1, dock: 0.72, screen: 0.92 },
+  [BOX_ID]: { sidebar: 0.52, dock: 0.5, screen: 0.86 },
 };
 const SPOTS_KEY = "neko_xmas_spots", HOME_KEY = "neko_xmas_home";
 const readMap = <T,>(key: string): Record<string, T> => {

@@ -29,6 +29,8 @@ import { refreshXmas, setXmasDev } from "./xmasClock";
 import { openXmasBox } from "./xmasBox";
 import { BOX, BOX_K, BOX_OPEN, BOX_POP, BOX_UNTIE, HAT, TREE, TREE_ORNAMENTS, still, treeUpTo } from "./xmasShapes";
 import { useNekoStore } from "./nekoStore";
+import { decorAt, decorDims, decorK } from "./engine/decor-draw";
+import { setStageK, stageS } from "./engine/stage-scale";
 
 /**
  * 크리스마스 꾸미기(사용자 결정 2026-12-17): 12/20~25 산타 모자·작은 트리, 12/24 선물 상자(누르면 네코가 고른 선물). 아무것도 저장하지 않는다
@@ -294,6 +296,26 @@ describe("24일 상자 열기(모델은 대역)", () => {
     h.think.mockResolvedValue({ pick: "구름 모양 쿠션", why: "", extra: { say: "메리 크리스마스" } });
     expect(await openXmasBox()).toBe(true); // 진짜 상자도 열 수 있다
     expect(useNekoGifts.getState().gifts.map((g) => g.id)).toEqual(["xmas-box-dev", "xmas-box-2026"]);
+  });
+});
+
+describe("처음 자리", () => {
+  afterEach(() => setStageK(1));
+  it("방·거실 어느 폭에서나 트리·24일 상자·장난감 바구니(낚싯대까지)가 서로 안 겹치고 무대 안에 있다", () => {
+    setSeason(seasonOf("2026-12-24"));
+    for (const [k, at, W, H] of [[1, "sidebar", 160, 200], [1, "sidebar", 220, 200], [1, "sidebar", 300, 240], [0.7, "sidebar", 320, 200], [1, "dock", 400, 170], [1, "dock", 800, 120], [1, "dock", 1200, 240], [0.7, "dock", 375, 300], [0.7, "dock", 800, 375]] as const) {
+      setStageK(k);
+      const S = stageS(W, H - 6, at), g = { W, floorY: H - 6, S };
+      const spans = xmasDecor([], at).map((d) => {
+        const shape = validateShape(d.shape), { w, h } = decorDims(shape, decorK(shape, d.size, d.scale, at, g).k, S), x = decorAt({ surface: "floor", u: d.u, at }, h, g, w)[0];
+        return [x - w / 2, x + w / 2];
+      });
+      spans.push([W - 80 * S, W]); // 바구니(가운데 W − 46·S)와 왼쪽으로 기운 막대·깃털
+      spans.sort((a, b) => a[0] - b[0]);
+      expect(spans).toHaveLength(3);
+      expect(spans[0][0], `${at} ${W}`).toBeGreaterThanOrEqual(0);
+      for (let i = 1; i < 3; i++) expect(spans[i][0], `${at} ${W} ${i}`).toBeGreaterThanOrEqual(spans[i - 1][1]);
+    }
   });
 });
 
