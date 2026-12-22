@@ -5,13 +5,12 @@ import { stageS } from "./engine/stage-scale";
 import { hitDecorAt } from "./engine/decor-draw";
 import { useWeatherNow } from "./weatherNow";
 import { useNekoController } from "./nekoHost";
-import { useNekoStore } from "./nekoStore";
+import { pixelOf, useNekoStore } from "./nekoStore";
 import { decorItems, useNekoGifts } from "./gifts";
 import { holdTops, useNekoFurniture } from "./furniture";
 import { drawerShown } from "../lib/useShown";
 import { STORM_FLASH_S, WINDOW_PAD, WINDOW_SILL, drawWindow, skyAt, weatherKind, type WeatherKind, type WindowState } from "./weatherWindowDraw";
-import { usePixel, type PixelState } from "./usePixel";
-import { cellRect, dropLayerDot, layerDot, stageGrid, type LayerSlot } from "./engine/pixel-layer";
+import { paintPixelWindow, pixelState, pixelWindow } from "./weatherWindowPixel";
 import "./WeatherWindow.css";
 
 /** 날씨 움직임 프레임 간격(약 15fps) */
@@ -45,9 +44,10 @@ export function WeatherWindow({ place }: { place: "sidebar" | "dock" }) {
   const [size, setSize] = useState({ w: 0, h: 0 });
   const weather = useWeatherNow();
   const rects = roomWindows(place, size.w, size.h);
-  // 도트 렌더(개발자 스위치): 창 캔버스를 무대 칸 격자의 칸 경계에 얹는다(engine/pixel-layer). 꺼져 있으면 null — 아래 모든 길이 예전 그대로
-  const pixel = usePixel();
-  const dotCv = pixel && size.w > 0 && size.h > 0 ? rects.map((r) => cellRect(stageGrid(size.w, size.h, pixel.dot), pixel.dot, r.x - WINDOW_PAD, r.y - WINDOW_PAD, r.w + 2 * WINDOW_PAD, r.h + 2 * WINDOW_PAD + WINDOW_SILL)) : null;
+  // 픽셀 모드: 창도 네코·가구와 같은 도트로(weatherWindowPixel). 끄면 null — 원래 그림 그대로
+  const pixel = useNekoStore((s) => pixelOf(s.appearance));
+  const dpr = Math.min(window.devicePixelRatio || 1, 2), floorY = size.h - 6;
+  const dots = pixel ? rects.map((r) => pixelWindow(r, stageS(size.w, floorY, place), dpr, pixel, floorY)) : null;
   const rect = rects[0];
   const ctrl = useNekoController();
   const catHere = useNekoStore((s) => s.stage.placement === place);
@@ -68,7 +68,7 @@ export function WeatherWindow({ place }: { place: "sidebar" | "dock" }) {
   }, []);
 
   // 그리기 상태는 ref 로(매 프레임 React 를 거치지 않는다)
-  const live = useRef({ kind: "clear" as WeatherKind, prev: null as WeatherKind | null, fadeAt: 0, open: 0, t: 0, weather, rects, size, pixel: null as PixelState | null, slots: [{}, {}] as LayerSlot[], wake: () => {} });
+  const live = useRef({ kind: "clear" as WeatherKind, prev: null as WeatherKind | null, fadeAt: 0, open: 0, t: 0, weather, rects, size, pixel: null as string | null, drawn: "", wake: () => {} });
   live.current.weather = weather;
   live.current.rects = rects;
   live.current.size = size;
@@ -151,18 +151,14 @@ export function WeatherWindow({ place }: { place: "sidebar" | "dock" }) {
       // 벽 뒤로 해가 숨지 않게
       const span = rs.reduce((a, r) => a + r.w, 0);
       const px = L.pixel, view = (i: number) => (rs.length > 1 ? { x: rs.slice(0, i).reduce((a, q) => a + q.w, 0), w: span } : undefined);
-      if (!px) L.slots.forEach(dropLayerDot); // 꺼졌다: 도트 버퍼를 놓는다(캔버스 크기·그림은 아래 옛 길이 다시 정한다)
+      if (px) { // 도트로: 모습이 바뀌었을 때만 다시 만든다(그대로면 지난번 그림이 남아 있다)
+        const floorY = L.size.h - 6, S = stageS(L.size.w, floorY, place), p = pixelState(st), key = `${p.key}|${px}|${d}|${JSON.stringify(rs)}`;
+        if (key === L.drawn) return;
+        L.drawn = key;
+        rs.forEach((r, i) => { if (cvs[i]) paintPixelWindow(cvs[i], r, pixelWindow(r, S, d, px, floorY), d, floorY, p.st, view(i)); });
+        return;
+      }
       rs.forEach((r, i) => {
-        if (px && cvs[i] && L.size.w > 0 && L.size.h > 0) { // 도트 렌더: 낮은 해상도 버퍼에 그려 도트로 바꿔 내보낸다. 날씨 움직임 주기(위 loop)에만 불린다
-          const cr = cellRect(stageGrid(L.size.w, L.size.h, px.dot), px.dot, r.x - WINDOW_PAD, r.y - WINDOW_PAD, r.w + 2 * WINDOW_PAD, r.h + 2 * WINDOW_PAD + WINDOW_SILL);
-          const dd = layerDot(L.slots[i], cvs[i]), s = 1 / px.dot;
-          dd.size(cr.cw, cr.ch);
-          dd.begin();
-          dd.ctx.setTransform(s, 0, 0, s, cr.tx, cr.ty);
-          drawWindow(dd.ctx, r.w, r.h, st, view(i), { unit: px.dot, ox: r.x, oy: r.y });
-          dd.end();
-          return;
-        }
         const cv = cvs[i], g = cv?.getContext("2d");
         if (!cv || !g) return;
         const W = r.w + 2 * WINDOW_PAD, H = r.h + 2 * WINDOW_PAD + WINDOW_SILL;
@@ -180,7 +176,7 @@ export function WeatherWindow({ place }: { place: "sidebar" | "dock" }) {
       const moving = running() && L.rects.length > 0 && (L.open !== (L.weather ? 1 : 0) || L.prev || L.open === 1);
       timer = window.setTimeout(loop, moving ? FRAME_MS : 60_000);
     };
-    const wake = () => { if (timer) clearTimeout(timer); last = performance.now(); loop(); };
+    const wake = () => { if (timer) clearTimeout(timer); last = performance.now(); L.drawn = ""; loop(); };
     L.wake = wake;
     loop();
     // 창이 비활성 → 활성, 테마 바뀜, 동작 줄이기 바뀜, 대화 목록 장 여닫힘: 다시 그리고 흐름을 다시 정한다
@@ -206,7 +202,7 @@ export function WeatherWindow({ place }: { place: "sidebar" | "dock" }) {
             ref={ref}
             className="weather-window__cv"
             style={r
-              ? (dotCv?.[i] ? { left: dotCv[i].left, top: dotCv[i].top, width: dotCv[i].width, height: dotCv[i].height } : { left: r.x - WINDOW_PAD, top: r.y - WINDOW_PAD, width: r.w + 2 * WINDOW_PAD, height: r.h + 2 * WINDOW_PAD + WINDOW_SILL })
+              ? (dots?.[i] ? { left: dots[i].left, top: dots[i].top, width: dots[i].width, height: dots[i].height } : { left: r.x - WINDOW_PAD, top: r.y - WINDOW_PAD, width: r.w + 2 * WINDOW_PAD, height: r.h + 2 * WINDOW_PAD + WINDOW_SILL })
               : { display: "none" }}
           />
         );

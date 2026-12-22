@@ -6,10 +6,11 @@ import { act, cleanup, render } from "@testing-library/react";
  * 날씨 창문의 그리기 흐름(폰 발열 측정 2026-12-10): 폰의 방(sidebar)은 대화 목록 장 안이라, 장이 닫혀 안 보이는 동안은
  * 그리지도 타이머를 걸지도 않는다. 열거나 끌기 시작하면 곧바로 그린다. 거실(dock)과 맥은 그대로
  */
-const h = vi.hoisted(() => ({ draws: 0 }));
+const h = vi.hoisted(() => ({ draws: 0, dots: 0, pixel: null as string | null }));
 vi.mock("./weatherNow", () => ({ useWeatherNow: () => ({ place: "", label: "", emoji: "", temp: 3, timezone: "", code: 0, is_day: true, sunrise: null, sunset: null }) }));
 vi.mock("./nekoHost", () => ({ useNekoController: () => null }));
-vi.mock("./nekoStore", () => ({ useNekoStore: (sel: (s: unknown) => unknown) => sel({ stage: { placement: "dock" } }) }));
+vi.mock("./nekoStore", () => ({ useNekoStore: (sel: (s: unknown) => unknown) => sel({ stage: { placement: "dock" }, appearance: {} }), pixelOf: () => h.pixel }));
+vi.mock("./weatherWindowPixel", async (orig) => ({ ...(await orig<object>()), paintPixelWindow: () => { h.dots++; } }));
 vi.mock("./gifts", () => ({ useNekoGifts: { getState: () => ({ gifts: [] }) }, decorItems: () => [] }));
 vi.mock("./furniture", () => ({ useNekoFurniture: { getState: () => ({ items: [] }) }, holdTops: () => [] }));
 vi.mock("./weatherWindowDraw", async (orig) => ({ ...(await orig<object>()), drawWindow: () => { h.draws++; } }));
@@ -21,7 +22,7 @@ const root = document.documentElement;
 const flush = () => act(async () => { await Promise.resolve(); });
 
 beforeEach(() => {
-  h.draws = 0;
+  h.draws = 0; h.dots = 0; h.pixel = null;
   vi.useFakeTimers();
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 280 });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 200 });
@@ -86,5 +87,27 @@ describe("날씨 창문 — 닫힌 대화 목록 장 속에서는 안 돈다", (
     expect(first).toBeGreaterThan(0);
     act(() => { vi.advanceTimersByTime(660); });
     expect(h.draws).toBeGreaterThan(first + 5);
+  });
+});
+
+describe("픽셀 모드의 창문(사용자 2026-12-22)", () => {
+  it("도트 그림은 모습이 바뀔 때만 다시 만든다(맑은 날 1초 네 장 — 원래 길은 약 15장). 끄면 도트 길을 타지 않는다", async () => {
+    h.pixel = "normal";
+    const { unmount } = render(<WeatherWindow place="sidebar" />);
+    await flush();
+    expect(h.draws).toBe(0);
+    expect(h.dots).toBeGreaterThan(0);
+    act(() => { vi.advanceTimersByTime(3000); }); // 커튼이 다 열린 뒤
+    const first = h.dots;
+    act(() => { vi.advanceTimersByTime(2000); });
+    expect(h.dots - first).toBeGreaterThanOrEqual(6); // 구름은 계속 흐른다
+    expect(h.dots - first).toBeLessThanOrEqual(9);
+    unmount();
+    h.pixel = null; h.dots = 0;
+    render(<WeatherWindow place="sidebar" />);
+    await flush();
+    act(() => { vi.advanceTimersByTime(660); });
+    expect(h.dots).toBe(0);
+    expect(h.draws).toBeGreaterThan(5);
   });
 });
