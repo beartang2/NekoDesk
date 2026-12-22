@@ -140,7 +140,9 @@ function GiftScale({ g, at }: { g: NekoGift; at: NekoPlacement }) {
         max={1}
         step={0.025}
         value={t}
-        onPointerDown={() => window.addEventListener("pointerup", () => { if (dirty.current) commit(); }, { once: true })}
+        // 놓을 때 한 번 저장. 누름이 취소돼도(pointercancel — 폰에서 스크롤로 넘어감 등) 그때 값으로 저장한다 — 안 그러면 메모리에만 남아 되돌아갔다
+        onPointerDown={() => { const end = () => { window.removeEventListener("pointerup", end); window.removeEventListener("pointercancel", end); if (dirty.current) commit(); }; window.addEventListener("pointerup", end); window.addEventListener("pointercancel", end); }}
+        onBlur={() => { if (dirty.current) commit(); }}
         onKeyUp={() => { if (dirty.current) commit(); }}
         onChange={(e) => live(Math.round(toScale(Number(e.target.value)) * 100) / 100)}
         style={{ "--fill": `${((t + 1) / 2) * 100}%` } as CSSProperties}

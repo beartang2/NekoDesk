@@ -132,3 +132,21 @@ describe("선물 탭 쪽 넘기기", () => {
     expect(await screen.findByText("어디에 놓을까요?")).toBeTruthy();
   }, 20_000); // 확인 창 둘을 띄운다 — 다른 세션이 빌드 중이면 5초를 넘긴다
 });
+
+describe("크기 슬라이더 저장(사용자 2026-12-22: 바꾼 크기가 되돌아갔다)", () => {
+  it("끄는 동안은 메모리만, 누름이 끝나면(pointerup) 한 번 저장 — 누름이 취소돼도(pointercancel) 그때 값으로 저장한다", () => {
+    const placed = { ...gifts(1)[0], placed: { surface: "floor" as const, u: 0.5, at: "dock" as const } };
+    useNekoGifts.setState({ gifts: [placed] });
+    const spy = vi.spyOn(useNekoGifts.getState(), "resize");
+    render(<NekoGiftPanel />);
+    for (const end of ["pointerup", "pointercancel"]) {
+      spy.mockClear();
+      const slider = screen.getByRole("slider", { name: "선물1 크기" });
+      fireEvent.pointerDown(slider);
+      fireEvent.change(slider, { target: { value: end === "pointerup" ? "0.5" : "-0.5" } });
+      expect(spy.mock.calls.every(([, , save]) => save === false)).toBe(true);
+      act(() => { window.dispatchEvent(new Event(end)); });
+      expect(spy.mock.calls.filter(([, , save]) => save === true)).toHaveLength(1);
+    }
+  });
+});

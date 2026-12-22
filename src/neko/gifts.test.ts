@@ -448,3 +448,78 @@ describe("프로그램 선물(docs/neko-program-gift.md §7)", () => {
     expect(dbGifts()[0].placed).toEqual({ surface: "floor", u: 0.5, at: "dock" });
   });
 });
+
+describe("다시 읽기가 방금 바꾼 칸을 덮지 않는다(사용자 2026-12-22: 놓은 뒤 바꾼 크기가 되돌아갔다)", () => {
+  /** 읽기(settingsApi.get)를 붙들어 두었다가 원하는 값으로 늦게 돌려준다 */
+  const slowRead = async () => {
+    const { settingsApi } = await import("../api/tauri");
+    let give: (v: string) => void = () => {};
+    (settingsApi.get as unknown as { mockImplementationOnce(f: () => Promise<string>): void }).mockImplementationOnce(() => new Promise<string>((r) => { give = r; }));
+    return (v: string) => give(v);
+  };
+  let now = Date.now() + 1e9; // 앞 시험들이 실제 시각으로 적은 칸보다 뒤
+  beforeEach(() => { now += 100_000; vi.spyOn(Date, "now").mockImplementation(() => now); });
+
+  it("저장 전에 읽은 옛 목록이 늦게 와도 방금 바꾼 크기가 남는다", async () => {
+    saveDb([gift("a", 0.3) as never]);
+    await useNekoGifts.getState().load();
+    const old = store.get("neko_gifts")!, give = await slowRead();
+    const p = useNekoGifts.getState().reload();
+    useNekoGifts.getState().resize("a", 2, true);
+    give(old); await p;
+    expect(useNekoGifts.getState().gifts[0].scale).toBe(2);
+  });
+
+  it("끄는 중(저장 전)인 크기는 오래 걸려도 읽은 목록이 안 덮고, 놓은 뒤 한참 지나면 다른 기기에서 온 값을 따른다", async () => {
+    saveDb([gift("a", 0.3) as never]);
+    await useNekoGifts.getState().load();
+    useNekoGifts.getState().resize("a", 1.5, false);
+    now += 60_000;
+    await useNekoGifts.getState().reload();
+    expect(useNekoGifts.getState().gifts[0].scale).toBe(1.5);
+    useNekoGifts.getState().resize("a", 1.5, true);
+    await Promise.resolve();
+    now += 60_000;
+    const l = dbGifts(); l[0].scale = 3; saveDb(l); // 다른 기기에서 바꿔 온 값
+    await useNekoGifts.getState().reload();
+    expect(useNekoGifts.getState().gifts[0].scale).toBe(3);
+  });
+
+  it("다른 칸의 진짜 변경은 반영한다: 크기를 바꾸는 중에 다른 기기가 옮긴 자리는 들어온다", async () => {
+    saveDb([gift("a", 0.3) as never]);
+    await useNekoGifts.getState().load();
+    useNekoGifts.getState().resize("a", 2, true);
+    const l = dbGifts(); (l[0].placed as { u: number }).u = 0.8; saveDb(l);
+    await useNekoGifts.getState().reload();
+    const g = useNekoGifts.getState().gifts[0];
+    expect(g.scale).toBe(2);
+    expect(g.placed!.u).toBe(0.8);
+  });
+
+  it("방금 뺀 것은 되살아나지 않고 방금 넣은(아직 DB 에 없는) 것은 남는다. 오래전 일이면 DB 대로", async () => {
+    saveDb([gift("a", 0.3), gift("b", 0.6)] as never);
+    await useNekoGifts.getState().load();
+    const old = store.get("neko_gifts")!, give = await slowRead();
+    const p = useNekoGifts.getState().reload();
+    useNekoGifts.getState().remove("b");
+    useNekoGifts.getState().add({ id: "c", title: "c", body: "", shape: dot });
+    give(old); await p;
+    expect(useNekoGifts.getState().gifts.map((g) => g.id)).toEqual(["a", "c"]);
+    now += 60_000;
+    saveDb([gift("a", 0.3), gift("d", 0.1)] as never); // 그 사이 다른 기기에서 c 를 빼고 d 를 넣었다
+    await useNekoGifts.getState().reload();
+    expect(useNekoGifts.getState().gifts.map((g) => g.id)).toEqual(["a", "d"]);
+  });
+
+  it("안 바뀐 선물은 같은 객체 그대로 — 창 사이에 바뀐 것만 오간다", async () => {
+    saveDb([gift("a", 0.3), gift("b", 0.6)] as never);
+    await useNekoGifts.getState().load();
+    const [a0] = useNekoGifts.getState().gifts;
+    const l = dbGifts(); (l[1].placed as { u: number }).u = 0.9; saveDb(l);
+    now += 60_000;
+    await useNekoGifts.getState().reload();
+    const [a1, b1] = useNekoGifts.getState().gifts;
+    expect(a1).toBe(a0);
+    expect(b1.placed!.u).toBe(0.9);
+  });
+});

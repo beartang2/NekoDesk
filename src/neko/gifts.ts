@@ -234,7 +234,7 @@ interface GiftStore {
   gifts: NekoGift[];
   loaded: boolean;
   load: () => Promise<void>;
-  /** DB 를 다시 읽어 그대로 바꾼다(다른 기기에서 선물이 오거나 빠졌을 때, sync-changed) */
+  /** DB 를 다시 읽어 바꾼다(다른 기기에서 선물이 오거나 빠졌을 때, sync-changed). 이 창에서 방금 바꾼 칸·끄는 중인 크기는 지금 값(mergeLoaded) */
   reload: () => Promise<void>;
   /** 모양은 받은 그대로 넘겨도 된다(여기서 검사한다) */
   /** program 을 주면 프로그램 선물(검사해서 안 맞으면 넣지 않는다). 모양·놀이·크기·자리는 버린다 */
@@ -331,6 +331,61 @@ function parseGifts(raw: string | null): NekoGift[] {
 
 const quiet = (p: Promise<unknown>) => void p.catch(() => {});
 
+/**
+ * 이 창에서 바꾼 칸(사용자 2026-12-22: 놓은 뒤 바꾼 크기가 종종 되돌아갔다). reload 가 저장보다 먼저 읽은 옛 목록으로 덮지 않게 칸마다(id + 칸
+ * 이름 — 넣기·빼기는 id 만) 바꾼 때와 저장이 끝난 때를 적는다. 읽기를 시작한 뒤에 바꿨거나, 읽기를 시작할 때 저장이 아직 안 끝났으면 지금 값.
+ * 크기 슬라이더를 끄는 중(저장 전)인 칸은 held 로 놓을 때까지. 다른 창에서 받은 칸(windowSync — 저장은 그 창이 한다)은 저장이 언제 끝나는지
+ * 모르니 받은 뒤 FRESH_MS 동안. 그 밖엔 DB 값(다른 기기에서 온 진짜 변경)을 따른다
+ */
+const FRESH_MS = 3000;
+/** 일의 차례(바꿈·저장 끝·읽기 시작). 같은 ms 안에서도 앞뒤가 갈린다 */
+let seq = 0;
+const tick = () => ++seq;
+type Touch = { n: number; t: number; saved: number | null; remote: boolean };
+const touched = new Map<string, Touch>();
+const held = new Set<string>();
+const fieldKey = (id: string, k: string) => `${id}\n${k}`;
+/** 바꾼 칸. keys 가 없으면 선물을 넣거나 뺀 것. save = 그 저장(끝나면 적는다). 없으면 다른 창에서 받은 것 */
+export function touchGift(id: string, keys?: string[], save?: Promise<unknown>) {
+  const e: Touch = { n: tick(), t: Date.now(), saved: null, remote: !save };
+  for (const k of keys ? keys.map((k) => fieldKey(id, k)) : [id]) touched.set(k, e);
+  void save?.then(() => { e.saved = tick(); }, () => { e.saved = tick(); });
+}
+/** 읽기 시작: 차례와 시각 */
+export type ReadStart = { n: number; t: number };
+const readStart = (): ReadStart => ({ n: tick(), t: Date.now() });
+const fresh = (k: string, start: ReadStart) => {
+  if (held.has(k)) return true;
+  const e = touched.get(k);
+  if (!e) return false;
+  if (e.n > start.n) return true;
+  return e.remote ? e.t >= start.t - FRESH_MS : e.saved === null || e.saved > start.n;
+};
+/** 저장하면서 그 칸을 바꾼 칸으로 적는다 */
+const saving = <T>(id: string, keys: string[] | undefined, p: Promise<T>): Promise<T> => { touchGift(id, keys, p); return p; };
+const sameGift = (a: NekoGift, b: NekoGift) => a === b || JSON.stringify(a) === JSON.stringify(b);
+/**
+ * DB 에서 읽은 목록(loaded, start 에 읽기 시작)에 이 창에서 방금 바꾼 것을 얹는다: 방금 바꾼 칸은 지금 값, 방금 뺀 것은 빼고, 방금 넣었는데
+ * 아직 DB 에 없는 것은 뒤에 붙인다. 내용이 같은 선물은 지금 객체 그대로(창 사이에 바뀐 것만 오가게 — windowSync)
+ */
+export function mergeLoaded(local: NekoGift[], loaded: NekoGift[], start: ReadStart): NekoGift[] {
+  const mine = new Map(local.map((g) => [g.id, g])), seen = new Set<string>(), out: NekoGift[] = [];
+  for (const g of loaded) {
+    seen.add(g.id);
+    const l = mine.get(g.id);
+    if (!l) { if (!fresh(g.id, start)) out.push(g); continue; } // 없으면: 방금 뺀 것이 아니면 다른 기기에서 온 것
+    const m: Record<string, unknown> = { ...g }, lr = l as unknown as Record<string, unknown>;
+    for (const k of new Set([...Object.keys(g), ...Object.keys(l)])) {
+      if (!fresh(fieldKey(g.id, k), start)) continue;
+      if (k in lr) m[k] = lr[k]; else delete m[k];
+    }
+    const merged = m as unknown as NekoGift;
+    out.push(sameGift(merged, l) ? l : merged);
+  }
+  for (const l of local) if (!seen.has(l.id) && fresh(l.id, start)) out.push(l);
+  return out;
+}
+
 export const useNekoGifts = create<GiftStore>((set, get) => ({
   gifts: [],
   loaded: false,
@@ -341,9 +396,10 @@ export const useNekoGifts = create<GiftStore>((set, get) => ({
     set((s) => ({ gifts: capGifts([...list, ...s.gifts.filter((g) => !list.some((o) => o.id === g.id))]), loaded: true }));
   },
   async reload() {
+    const start = readStart(); // 이 뒤에 바꿨거나 이때 저장이 안 끝난 칸은 읽은 값이 덮지 않는다(읽기가 저장보다 늦게 도착할 수 있다)
     const raw = await settingsApi.get(KEY).catch(() => undefined);
     if (raw === undefined) return;
-    set({ gifts: capGifts(settle(raw)), loaded: true });
+    set((s) => ({ gifts: capGifts(mergeLoaded(s.gifts, settle(raw), start)), loaded: true }));
   },
   add(g) {
     if (g.program !== undefined) {
@@ -355,7 +411,7 @@ export const useNekoGifts = create<GiftStore>((set, get) => ({
       };
       set({ gifts: [...get().gifts, gift] });
       const { shape: _s, ...stored } = gift; // 모양은 저장하지 않는다(읽을 때 기본 모양이 채워진다)
-      quiet(giftsApi.add(stored));
+      quiet(saving(gift.id, undefined, giftsApi.add(stored)));
       return;
     }
     const wear = g.wear !== undefined ? parseWear(g.wear) : null;
@@ -366,7 +422,7 @@ export const useNekoGifts = create<GiftStore>((set, get) => ({
       };
       const all = [...get().gifts, gift], gifts = capGifts(all);
       set({ gifts });
-      quiet(giftsApi.add(gift));
+      quiet(saving(gift.id, undefined, giftsApi.add(gift)));
       const dropped = all.filter((x) => !gifts.includes(x)).map((x) => x.id);
       if (dropped.length) quiet(giftsApi.remove(dropped));
       return;
@@ -380,7 +436,7 @@ export const useNekoGifts = create<GiftStore>((set, get) => ({
     const all = [...get().gifts, gift];
     const gifts = capGifts(all);
     set({ gifts });
-    quiet(giftsApi.add(gift.placed ? { ...gift, placed: storedPlaced(gift, gift.placed) as GiftPlacement } : gift));
+    quiet(saving(gift.id, undefined, giftsApi.add(gift.placed ? { ...gift, placed: storedPlaced(gift, gift.placed) as GiftPlacement } : gift)));
     // 넘쳐서 빠진 것(놓이지 않은 오래된 것)
     const dropped = all.filter((g) => !gifts.includes(g)).map((g) => g.id);
     if (dropped.length) quiet(giftsApi.remove(dropped));
@@ -417,7 +473,7 @@ export const useNekoGifts = create<GiftStore>((set, get) => ({
       return { ...g, placed };
     });
     set({ gifts });
-    quiet(giftsApi.patch(id, { placed: storedPlaced(gift, placed) }));
+    quiet(saving(id, ["placed"], giftsApi.patch(id, { placed: storedPlaced(gift, placed) })));
     // 선물함에서 처음 꺼내 놓으면 반응 하나(옮기기는 안 센다 — docs/neko-gifts.md §0)
     if (placed && !gift.placed) giftFeedback(1);
   },
@@ -427,7 +483,7 @@ export const useNekoGifts = create<GiftStore>((set, get) => ({
     const gifts = get().gifts.filter((g) => g.id !== id);
     if (gifts.length < get().gifts.length) giftFeedback(-1);
     set({ gifts });
-    quiet(giftsApi.remove([id]));
+    quiet(saving(id, undefined, giftsApi.remove([id])));
   },
   resize(id, scale, save) {
     const k = clampScale(scale);
@@ -437,16 +493,18 @@ export const useNekoGifts = create<GiftStore>((set, get) => ({
       if (k === 1) { const { scale: _drop, ...rest } = g; return rest; }
       return { ...g, scale: k };
     });
+    // 끄는 동안(save false)은 놓을 때까지 읽은 목록이 덮지 않게 붙들고, 놓으면 적은 때부터 FRESH_MS
+    if (save) held.delete(fieldKey(id, "scale")); else held.add(fieldKey(id, "scale"));
     set({ gifts });
     // 놓을 때 한 번만 올린다(끄는 동안 기록이 쏟아지지 않게). 1 배면 칸을 뺀다
-    if (save) quiet(giftsApi.patch(id, { scale: k === 1 ? null : k }));
+    if (save) quiet(saving(id, ["scale"], giftsApi.patch(id, { scale: k === 1 ? null : k })));
   },
   setWorn(id, wornAt) {
     const was = get().gifts.find((g) => g.id === id);
     if (!was?.wear) return;
     const wear: GiftWear = { slot: was.wear.slot, ...(was.wear.cut ? { cut: was.wear.cut } : {}), ...(wornAt ? { wornAt } : {}) };
     set({ gifts: get().gifts.map((g) => (g.id === id ? { ...g, wear } : g)) });
-    quiet(giftsApi.patch(id, { wear }));
+    quiet(saving(id, ["wear"], giftsApi.patch(id, { wear })));
   },
   played(id, at) {
     const was = get().gifts.find((g) => g.id === id);
@@ -455,6 +513,6 @@ export const useNekoGifts = create<GiftStore>((set, get) => ({
     if (!was.lastPlayed || at - was.lastPlayed > PLAY_FEEDBACK_MS) giftFeedback(1);
     const gifts = get().gifts.map((g) => (g.id === id ? { ...g, lastPlayed: at } : g));
     set({ gifts });
-    quiet(giftsApi.patch(id, { lastPlayed: at }));
+    quiet(saving(id, ["lastPlayed"], giftsApi.patch(id, { lastPlayed: at })));
   },
 }));
