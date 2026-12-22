@@ -104,6 +104,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
 
   /* ---------- 생김새 선택지 ---------- */
+  const WHISKER_LIGHT = "#a5a0ad"; // 어두운 얼굴 위의 수염: 검은 털 위에서도, 밝은·어두운 배경에서도 읽히는 조금 밝은 회색
   const WHISKER = "#76727e"; // 수염: 털 색과 상관없이 같은 회색(밝은 털·어두운 털·밝은/어두운 배경 어디서나 보이는 중간 회색)
   // 무늬는 실제 고양이처럼 겹칠 수 있다 (예: 줄무늬 + 흰 반점 = 고등어 턱시도)
   const PATTERNS = { white: "흰 반점", calico: "삼색", tabby: "줄무늬", point: "포인트" };
@@ -132,12 +133,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
    * 삐짐(sulky)은 평소 몸짓만 — 구석에 가기·숨기·고개 돌리기는 감독의 삐짐(setSulk)이 한다
    */
   const FEELINGS = {
-    calm:    { tail: 0,   curl: 0,  sway: 1,    quick: 1,   ear: 0,     lid: 0,    pupil: 1,    tilt: 0,     low: 0,   walk: 1,    near: 1,    jump: 0.2,  roam: 0.7,  rest: 1 },
-    content: { tail: 8,   curl: 1,  sway: 0.8,  quick: 0.7, ear: 0.04,  lid: 0.24, pupil: 1,    tilt: 0,     low: 0,   walk: 0.88, near: 1,    jump: 0.08, roam: 0.5,  rest: 1.5 },
-    excited: { tail: 52,  curl: -1, sway: 1.5,  quick: 2,   ear: -0.13, lid: 0,    pupil: 1.12, tilt: -0.06, low: 0,   walk: 1.3,  near: 0.85, jump: 0.42, roam: 0.55, rest: 0.55 },
-    lonely:  { tail: -30, curl: -2, sway: 0.45, quick: 0.6, ear: 0.17,  lid: 0.2,  pupil: 1,    tilt: 0.11,  low: 1.5, walk: 0.8,  near: 0.65, jump: 0.04, roam: 0.8,  rest: 0.9 },
-    sulky:   { tail: -16, curl: 0,  sway: 1.6,  quick: 2.3, ear: 0.3,   lid: 0.34, pupil: 0.92, tilt: -0.07, low: 0,   walk: 0.85, near: 2.2,  jump: 0.02, roam: 0.3,  rest: 1.8 },
-    timid:   { tail: -60, curl: -6, sway: 0.15, quick: 1,   ear: 0.36,  lid: 0,    pupil: 1.15, tilt: 0.12,  low: 3.5, walk: 0.75, near: 1.9,  jump: 0.03, roam: 0.35, rest: 1.5 },
+    calm:    { tail: 0,   curl: 0,  sway: 1,    quick: 1,   ear: 0,     lid: 0,    pupil: 1,    tilt: 0,     low: 0,   walk: 1,    near: 1,    jump: 0.2,  roam: 0.7,  rest: 1, cross: 0 },
+    content: { tail: 8,   curl: 1,  sway: 0.8,  quick: 0.7, ear: 0.04,  lid: 0.24, pupil: 1,    tilt: 0,     low: 0,   walk: 0.88, near: 1,    jump: 0.08, roam: 0.5,  rest: 1.5, cross: 0 },
+    excited: { tail: 52,  curl: -1, sway: 1.5,  quick: 2,   ear: -0.13, lid: 0,    pupil: 1.12, tilt: -0.06, low: 0,   walk: 1.3,  near: 0.85, jump: 0.42, roam: 0.55, rest: 0.55, cross: 0 },
+    lonely:  { tail: -30, curl: -2, sway: 0.45, quick: 0.6, ear: 0.17,  lid: 0.2,  pupil: 1,    tilt: 0.11,  low: 1.5, walk: 0.8,  near: 0.65, jump: 0.04, roam: 0.8,  rest: 0.9, cross: 0 },
+    sulky:   { tail: -16, curl: 0,  sway: 1.6,  quick: 2.3, ear: 0.3,   lid: 0.34, pupil: 0.92, tilt: -0.07, low: 0,   walk: 0.85, near: 2.2,  jump: 0.02, roam: 0.3,  rest: 1.8, cross: 1 },
+    timid:   { tail: -60, curl: -6, sway: 0.15, quick: 1,   ear: 0.36,  lid: 0,    pupil: 1.15, tilt: 0.12,  low: 3.5, walk: 0.75, near: 1.9,  jump: 0.03, roam: 0.35, rest: 1.5, cross: 0 },
   };
   let feeling = "calm";
   /** 지금 몸에 드러난 기분(FEELINGS 값 사이를 천천히 옮겨 간다 — 기분이 바뀌어도 표정·꼬리가 툭 바뀌지 않게) */
@@ -329,7 +330,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     headPress: new Spring(0), petLean: 0, petAt: null,
     fly: null, flyArm: null, home: null, // 날기: 지금 탄 것 · 높은 데서 떨어지는 중이면 펼 준비(무장) · 잡혔던 자리(던지면 돌아올 곳)
     ears: [new Spring(0), new Spring(0)], whisk: new Spring(0),
-    pupil: new Spring2(), pupilSize: new Spring(1), lid: new Spring(0), smile: new Spring(0), blinkFast: 0,
+    pupil: new Spring2(), pupilSize: new Spring(1), lid: new Spring(0), smile: new Spring(0), lidCross: new Spring(0), blinkFast: 0,
     mode: "idle", modeT: 0, gait: 0, target: null, speed: 0,
     resume: false, jumpFromWalk: false, afterGrab: false,
     calm: 0, calmK: 1, // 닿은 뒤 멈칫(land → calmLand): 남은 시간 · 눌림 스프링 세기 배율. 그 동안은 되튐 없이(임계 감쇠) 낮았다가 일어난다
@@ -1235,6 +1236,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     c.blinkFast = Math.max(0, c.blinkFast - dt);
     const fast = c.blinkFast > 0 || ballK() > 0.5; // 공으로 말 땐 눈을 바로 꼭 감는다
     c.lid.step(lidT, fast ? 900 : 230, fast ? 55 : 28, dt);
+    c.lidCross.step(m !== "grabbed" && (c.petSulk > 0 || sg === "thump") ? 1 : feelShows() ? feel.cross : 0, 120, 22, dt); // 시큰둥한 눈(삐짐·짜증)만 윗눈꺼풀이 곧다
     // 웃는 눈: 아래 눈꺼풀이 올라와 위쪽 초승달(^)만 남는다
     c.smile.step((ex === "happy" || ex === "nyang") && !(c.petSulk > 0) ? 1 : 0, 170, 24, dt); c.smile.x = clamp(c.smile.x, 0, 1); // 짜증 중엔 웃지 않는다
     // 웃는 눈이 이긴다: 아래 눈꺼풀이 올라온 만큼 위 눈꺼풀은 물러난다. 자세(세수·기지개 …)가 감긴 눈을 쥐고 있을 때 쓰다듬으면
@@ -1552,6 +1554,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     for (const [a, b, d] of HEAD_SEGS) bez(p, P(a[0], a[1]), P(b[0], b[1]), P(d[0], d[1]));
     p.closePath();
   }
+  /** 몸이 바닥 밑으로 내려갈 수 있는 끝(y). 거실·방 무대는 바닥 밑에 6px 뿐이라, 엎드린 다리·바닥에 끌리는 털이 바닥을 뚫으면 캔버스 끝에서 일자로 잘렸다(사용자 2026-12-22).
+   *  창 위(perch)에선 꼬리·발이 모서리 밑으로 늘어질 수 있어 두지 않는다 */
+  const floorLim = () => (cat.perch ? Infinity : floorY + 1.5 * S);
   function legSamples(L) {
     const out = [], stepLen = 1.6 * S;
     const seg = (a, b, r0, r1) => {
@@ -1562,7 +1567,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     seg(L.hipW, L.knee, L.r[0] * 1.35, L.r[1] * 1.1);
     seg(L.knee, L.footW, L.r[1] * 1.1, L.r[2]);
     const q = ballK();
-    return q > 0 ? out.map(([x, y, r]) => [...tuck(x, y, 0.55, q), r * lerp(1, 0.75, q)]) : out; // 공: 다리를 원 안으로
+    return q > 0 ? out.map(([x, y, r]) => [...tuck(x, y, 0.55, q), r * lerp(1, 0.75, q)]) : out.map(([x, y, r]) => [x, Math.min(y, floorLim() - r), r]); // 공: 다리를 원 안으로. 아니면 바닥 위에 얹는다
   }
   /** 다리 실루엣(동그라미 + 발 타원). 모두 시계 방향이라 겹쳐도 합쳐지고, 그대로 오려 내기(clip)에 쓸 수 있다. */
   function legsPath(far) {
@@ -1572,7 +1577,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       for (const [x, y, r] of legSamples(L)) { p.moveTo(x + r, y); p.arc(x, y, r, 0, TAU); }
       const onGround = GROUND.has(c.mode) && L.lift < 1;
       const pa = onGround ? 0 : (Math.atan2(L.footW[1] - L.knee[1], L.footW[0] - L.knee[0]) - Math.PI / 2) * 0.7;
-      const q = ballK(), [px, py] = tuck(L.footW[0] + c.face * 1.6 * S, L.footW[1], 0.55, q), pk = lerp(1, 0.65, L.fold || 0) * lerp(1, 0.75, q); // 식빵: 발바닥도 접어 작게
+      const q = ballK(), pk = lerp(1, 0.65, L.fold || 0) * lerp(1, 0.75, q), [px, py] = tuck(L.footW[0] + c.face * 1.6 * S, Math.min(L.footW[1], floorLim() - PAW.ry * S * pk), 0.55, q); // 식빵: 발바닥도 접어 작게
       p.moveTo(px + PAW.rx * S * pk, py);
       p.ellipse(px, py, PAW.rx * S * pk, PAW.ry * S * pk, pa, 0, TAU);
       if (c.fur === "long" && q < 0.5) longFurLeg(p, L);
@@ -1614,7 +1619,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const r = S * lerp(sh.r0, sh.r1, t) * fluff, root = Math.min(1 + 0.3 * Math.max(0, 1 - t / 0.12), Math.max(1, (8.3 * S) / r));
       const tip = 1 - sh.taper * smooth((t - 0.7) / 0.3); // 끝은 뭉툭하게 끊기지 않고 둥글게 모인다
       const puff = 1 + 0.75 * c.tailS.puff * smooth(t / 0.18); // 꼬리펑: 뿌리만 빼고 굵게
-      out.push([pts[i][0], pts[i][1], r * root * tip * puff * lerp(1, 0.75, ballK())]); // 공: 꼬리도 조금 가늘게(원 안에)
+      const R = r * root * tip * puff * lerp(1, 0.75, ballK());
+      out.push([pts[i][0], Math.min(pts[i][1], floorLim() - R), R]); // 굵은 꼬리도 바닥 위에 얹힌다. 공: 꼬리도 조금 가늘게(원 안에)
     }
     return out;
   }
@@ -1671,13 +1677,28 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   function addNeck(p) {
     const q = ballK(), k = lerp(1, 0.6, q), pull = (xy) => tuck(xy[0], xy[1], 0.5, q); // 공: 목·몸통 심도 원 안으로
-    const a = pull(jigged(NECK[0], NECK[1], NECK_PROBE));
-    addCapsule(p, a, H2W(2, 9), 14 * S * cat.bd.neck * k);
+    // 고개를 숙인 만큼(0..1): 목 뿌리를 등선 안으로 내리고(목 굵기가 등 위로 혹처럼 솟았다), 등과 머리 뒤를 곧게 이어 목덜미를 채운다
+    const low = smooth(((cat.head.y - L2W(HEAD_ANCHOR[0], HEAD_ANCHOR[1])[1]) / S - 3) / 22) * (1 - q), B = cat.bd;
+    const sink = low * Math.max(0, TOP(NECK[0]) + (14 * B.neck) / B.by - NECK[1]);
+    const a = pull(jigged(NECK[0], NECK[1] + sink, NECK_PROBE));
+    addCapsule(p, a, H2W(2, 9), 14 * S * B.neck * k);
+    if (low > 0.001) addNape(p, a, low);
     // 몸통 심: 목에서 배 가운데까지. 옆에서 볼 땐 몸 안에 숨어 있고, 정면으로 돌아 몸통이 납작해지는 순간엔
     // 몸통 두께가 되어 머리와 다리가 끊어져 보이지 않게 한다
     addCapsule(p, a, pull(jigged(CORE[0], CORE[1], CORE_PROBE)), 12 * S * cat.bd.neck * k);
   }
   /** grow > 0 이면 외곽을 바깥으로 그만큼 부풀린 경로(옷이 몸보다 살짝 크게 덮인다) */
+  /** 목덜미: 등선과 머리 뒤쪽을 함께 감싸는 볼록 껍질 — 두 곡선에 닿는 선이라 이음매가 꺾이지 않는다. low 0 이면 머리 쪽 점이 목 안에 모여 아무것도 안 보인다 */
+  function addNape(p, a, low) {
+    const pts = [a], bw = bodyWorld();
+    BODY_PTS.forEach(([x, y], i) => { if (x > -14 && x < 40 && y < -18) pts.push(bw[i]); });
+    for (const [x, y] of HEAD_PTS) if (x <= 4 && y < 0) { const h = H2W(x, y); pts.push([lerp(a[0], h[0], low), lerp(a[1], h[1], low)]); }
+    pts.sort((u, v) => u[0] - v[0] || u[1] - v[1]);
+    const half = (L) => { const o = []; for (const q of L) { while (o.length > 1 && (o[o.length - 1][0] - o[o.length - 2][0]) * (q[1] - o[o.length - 2][1]) - (o[o.length - 1][1] - o[o.length - 2][1]) * (q[0] - o[o.length - 2][0]) <= 0) o.pop(); o.push(q); } o.pop(); return o; };
+    let hull = [...half(pts), ...half(pts.slice().reverse())];
+    if (ccw(hull)) hull.reverse(); // 감는 방향을 몸통·머리와 같게(다르면 겹친 곳이 지워진다)
+    hull.forEach((q, i) => (i ? p.lineTo(q[0], q[1]) : p.moveTo(q[0], q[1]))); p.closePath();
+  }
   function addBody(p, grow = 0) {
     let pts = bodyWorld();
     if (grow) { const s = Math.sign(cat.turn.x) || 1, src = pts; pts = src.map((q, i) => { const o = outward(src, i, s); return [q[0] + o[2] * grow, q[1] + o[3] * grow]; }); }
@@ -1876,7 +1897,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       if (skip && skip[i]) continue; // 옷이 덮은 자리: 털이 옷 밖으로 삐져나오지 않는다
       const [tx, ty, nx, ny] = outward(pts, i, s), q = pts[i];
       const L = lenBase * (0.6 + 0.6 * hash(i)) * S;
-      const r = L * 0.55, cx = q[0] + nx * L * 0.18, cy = q[1] + ny * L * 0.18;
+      const r = L * 0.55, cx = q[0] + nx * L * 0.18, cy = Math.min(q[1] + ny * L * 0.18, floorLim() - r);
       p.moveTo(cx + r, cy); p.arc(cx, cy, r, 0, TAU);
       if (i % 2 === 0) { // 두 점마다 뒤로 빗긴 듯한 털 한 가닥, 몸이 출렁인 쪽 반대로 살짝 눕는다
         const lean = (jig ? -(jig[i].vx * tx + jig[i].vy * ty) * 0.003 : 0) - 0.45 * s;
@@ -1895,10 +1916,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function lockPath(p, x, y, dx, dy, L, w, bend) {
     const px = dy, py = -dx, b = bend * L; // 이 수직 방향이면 캔버스 arc 와 같은 시계 방향
     const tx = x + dx * L + px * b, ty = y + dy * L + py * b, r = w * 0.28;
-    p.moveTo(x + px * w, y + py * w);
-    p.quadraticCurveTo(x + dx * L * 0.5 + px * (w * 0.95 + b * 0.5), y + dy * L * 0.5 + py * (w * 0.95 + b * 0.5), tx + px * r, ty + py * r);
-    p.quadraticCurveTo(tx + dx * r * 1.7, ty + dy * r * 1.7, tx - px * r, ty - py * r);
-    p.quadraticCurveTo(x + dx * L * 0.5 + px * (b * 0.5 - w * 0.95), y + dy * L * 0.5 + py * (b * 0.5 - w * 0.95), x - px * w, y - py * w);
+    const lim = floorLim(), at = (v) => Math.min(v, lim); // 조절점까지 바닥 위에 두면 곡선도 바닥을 안 뚫는다(바닥에 닿은 털은 눕는다)
+    p.moveTo(x + px * w, at(y + py * w));
+    p.quadraticCurveTo(x + dx * L * 0.5 + px * (w * 0.95 + b * 0.5), at(y + dy * L * 0.5 + py * (w * 0.95 + b * 0.5)), tx + px * r, at(ty + py * r));
+    p.quadraticCurveTo(tx + dx * r * 1.7, at(ty + dy * r * 1.7), tx - px * r, at(ty - py * r));
+    p.quadraticCurveTo(x + dx * L * 0.5 + px * (b * 0.5 - w * 0.95), at(y + dy * L * 0.5 + py * (b * 0.5 - w * 0.95)), x - px * w, at(y - py * w));
     p.closePath();
   }
   /** 외곽 점 i 의 접선(tx,ty)과 바깥쪽 법선(nx,ny). 외곽은 오른쪽을 볼 때 시계 방향이다. */
@@ -1980,7 +2002,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const drop = Math.max(chest * 0.5, belly * 0.85, rear * 0.7) * (1 - ballK()); // 얼마나 아래로 처지는지(공은 바깥으로만)
       const [tx, ty, nx, ny] = outward(pts, i, s), q = pts[i], j = c.jig[i];
       const L = L0 * S * (1 - 0.65 * ballK()), r = L * 0.4; // 공: 짧게(긴 다발이 바닥 밑으로 처졌다)
-      const vx = q[0] + nx * L * 0.1, vy = q[1] + ny * L * 0.1;
+      const vx = q[0] + nx * L * 0.1, vy = Math.min(q[1] + ny * L * 0.1, floorLim() - r);
       vol.moveTo(vx + r, vy); vol.arc(vx, vy, r, 0, TAU);
       // 한 자리에 길고 짧은 다발 두 개: 바깥과 아래 사이로, 뒤(꼬리 쪽)로 흐르고,
       // 몸이 출렁이면 반대쪽으로 눕고, 아주 천천히 살랑인다
@@ -2033,7 +2055,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       let dy = lerp(ny, 1, drop) - c.head.vy * 0.001;
       const dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
       const L = L0 * (0.85 + 0.3 * hash(i * 4.3 + 1)) * S * lerp(1, 0.55, ballK()), r = L * 0.42 + 1.5 * S;
-      const vx = q[0] + nx * L * 0.12, vy = q[1] + ny * L * 0.12;
+      const vx = q[0] + nx * L * 0.12, vy = Math.min(q[1] + ny * L * 0.12, floorLim() - r);
       vol.moveTo(vx + r, vy); vol.arc(vx, vy, r, 0, TAU);
       const by = q[1] - ny * L * 0.3;
       let Lk;
@@ -2289,7 +2311,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     let ref = 0, cnt = 0;
     for (const [x, y] of BODY_PTS) if (y > 24 && x > -30 && x < 26) { ref += sampleGrid(GB, TB, x, y); cnt++; }
     ref = ref / Math.max(1, cnt) || 1;
-    const TnB = TB.map((v) => v / ref);
+    // 턱 바로 밑 가슴은 늘 턱과 같이 희다(앞가슴 가운데는 배처럼 맨 나중에 닿는 자리) — 사이에 검은 띠가 남으면 턱의 흰 털이 따로 떠 입처럼 보인다
+    const TnB = TB.map((v, i) => { const [x, y] = cellXY(GB, i); return v / ref + (hasW ? 0.9 * gauss(x, y, 44, 4, 12) * sstep(-14, -3, y) : 0); });
 
     const spH = new Float32Array(GH.n), srcH = [];
     for (let i = 0; i < GH.n; i++) {
@@ -2300,7 +2323,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     }
     const TH = colonize(GH, spH, srcH).T, refH = sampleGrid(GH, TH, FO, 25) || 1;
     // 머리 아래쪽(턱·목)은 겹쳐 보이는 몸통 가슴과 늦게 닿는 정도를 맞춘다 → 흰 가슴 위에 검은 목도리가 생기지 않게
-    const TnH = TH.map((v, i) => { const [x, y] = cellXY(GH, i); return v / refH + 0.3 * sstep(6, 26, y) * (1 - 0.5 * sstep(20, 34, Math.abs(x - FO))) + 0.35 * sstep(18, 40, y); });
+    // 볼 쪽(가운데에서 멀수록)은 거꾸로 늦춘다: 흰 털이 주둥이에서 턱 가운데로 좁게 내려와 가슴으로 이어진다 — 턱선을 따라 옆으로 퍼지면 씩 웃는 입처럼 보였다(사용자 2026-12-22).
+    // 반 넘게 흰 고양이는 볼까지 희니 늦추지 않는다
+    const jaw = 0.5 * (1 - sstep(0.66, 0.86, grade));
+    const TnH = TH.map((v, i) => { const [x, y] = cellXY(GH, i), side = sstep(9, 24, Math.abs(x - FO)); return v / refH + (0.3 * sstep(6, 26, y) + 0.35 * sstep(18, 40, y)) * (1 - side) - jaw * side * sstep(2, 18, y); });
 
     // 2) 삼색: 클론 몇 개를 등 쪽·머리 위에 두고 서로 경쟁하며 퍼지게
     let indB = null, indH = null, tailRoot = 0;
@@ -2410,8 +2436,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       tail.push(css(resolve(ca, st, pg, t > whiteTip ? 1 : 0)));
     }
 
+    // 수염이 놓이는 얼굴 털이 얼마나 어두운가(왼·오, 0..1): 어두우면 수염을 밝은 회색으로 덧칠한다(whiskers)
+    const whiskDark = [-1, 1].map((side) => { let m = 0; for (let i = 0; i < 12; i++) { const [r, g, b] = headFn(FO + side * (19 + (i % 4) * 3.5), 8 + (i >> 2) * 3); m += 1 - sstep(50, 95, r * 0.3 + g * 0.59 + b * 0.11); } return m / 12; });
+
     c.coatTex = {
-      body, head, legs, tail, grade,
+      whiskDark, body, head, legs, tail, grade,
       base: css(resolve(0, 0, pnt ? dens * 0.1 : 0, 0)),
     };
   }
@@ -9017,10 +9046,14 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const RLU = (PIXDRAW || FLAT_LIDS ? 5 : 1.35) * R, rlOf = (dir) => (dir > 0 ? RLU : RL);
     // 웃을 땐 아래 눈꺼풀이 올라오는 동시에 위 눈꺼풀도 눈 윗선 모양 그대로 내려와서, 둘이 가운데서 만나 아치(^)가 눈 한가운데 남는다
     const cS = lerp(0, 0.86 * R, sm), yU = lerp(-1.08 * R, R - T, lid), yD = lerp(1.08 * R, -0.14 * R + T, sm);
+    // 위 눈꺼풀이 휜 정도: 뜬 쪽에선 눈 윗선처럼 둥글게 덮고(음수: 옆이 처진다 — 나른한 눈), 반 넘게 내려오면 곧아졌다가 감으면 아래로 처진 ‿(+1).
+    // 늘 처진 곡선이면 조금 내려온 단계에서 가운데만 눈을 파먹어 윗선이 물결쳤고, 반쯤 감으면 안쪽·바깥쪽이 솟아 화난 눈이 됐다(사용자 2026-12-22).
+    // 시큰둥할 땐(lidCross) 둥근 만큼만 편다. 픽셀 모드는 곧은 선 그대로
+    const bend = PIXDRAW || FLAT_LIDS ? 1 : ((k) => (k < 0 ? k * (1 - clamp(c.lidCross.x, 0, 1)) : k))(lerp(-1.4, 1, smooth((lid - 0.45) / 0.45)));
+    const sagAt = (dir, x) => { const rl = rlOf(dir); return dir * (dir > 0 ? bend : 1) * (rl - Math.sqrt(rl * rl - x * x)) + (dir > 0 && bend < 0 ? -0.16 * R * bend : 0); }; // 둥글게 덮는 만큼 가운데를 올려 덮이는 넓이는 그대로
     const smileTop = (p) => { for (let i = 0; i <= N; i++) { const x = -1.05 * R + (2.1 * R * i) / N; p.lineTo(x, cS - Math.sqrt(Math.max(0, R * R - x * x))); } };
     const lidCurve = (p, y0, dir) => { // dir +1: 위 눈꺼풀(가운데가 처짐), -1: 아래 눈꺼풀(가운데가 솟음)
-      const rl = rlOf(dir);
-      for (let i = 0; i <= N; i++) { const x = -1.05 * R + (2.1 * R * i) / N; p.lineTo(x, y0 - dir * (rl - Math.sqrt(rl * rl - x * x))); }
+      for (let i = 0; i <= N; i++) { const x = -1.05 * R + (2.1 * R * i) / N; p.lineTo(x, y0 - sagAt(dir, x)); }
     };
     const region = new Path2D(); region.arc(0, 0, R, 0, TAU);
     ctx.clip(region);
@@ -9039,16 +9072,18 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       // (위로 숨기면 눈꺼풀이 다 오기 전에 눈동자가 먼저 사라져, 0.65~0.85 에 머물면 눈을 까뒤집은 노란 반달이 됐다 — 사용자: 세수할 때 무섭다)
       ppy += smooth((sm - 0.5) / 0.4) * 1.05 * R;
       ctx.beginPath(); ctx.arc(ppx, ppy, pr, 0, TAU); ctx.fillStyle = INK; ctx.fill();
-      ctx.beginPath(); ctx.arc(ppx - pr * 0.4, ppy - pr * 0.45, 1.6 * S, 0, TAU); ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.fill();
+      // 반짝임은 내려오는 눈꺼풀 바로 밑으로 밀려 내려간다(반으로 잘린 점이 남지 않게). 눈동자 가운데까지만 — 그다음엔 덮인다
+      const gx = ppx - pr * 0.4, gy = ppy - pr * 0.45, under = PIXDRAW || FLAT_LIDS || lid <= 0.001 ? gy : clamp(yU - sagAt(1, clamp(gx, -R, R)) + 2.6 * S, gy, Math.max(gy, ppy));
+      ctx.beginPath(); ctx.arc(gx, under, 1.6 * S, 0, TAU); ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.fill();
     }
     // 눈꺼풀 가장자리: 실제 고양이 눈꺼풀 끝은 검다. 닫힐수록 눈꺼풀 끝에 검은 띠가 붙어 같이 움직여서,
     // 다 닫히면 남은 초승달이 검게 된다(눈 색을 검정과 섞지 않으니 중간에 탁해지지 않는다)
     const kU = smooth((lid - 0.35) / 0.65), kD = smooth((sm - 0.35) / 0.65);
     const band = (y0, dir, k) => {
       // 픽셀 모드·완만한 눈꺼풀: 검은 띠를 얇게 — 반쯤 감은 눈이 도트에서 검은 쐐기처럼 뭉치지 않고 눈 색이 보이게(사용자 2026-12-19: 신문 읽는 눈이 이상하다)
-      const rl = rlOf(dir), bt = T * 1.08 * k * (dir > 0 && (PIXDRAW || FLAT_LIDS) ? 0.4 : 1), p = new Path2D();
-      for (let i = 0; i <= N; i++) { const x = -1.05 * R + (2.1 * R * i) / N; p.lineTo(x, y0 - dir * (rl - Math.sqrt(rl * rl - x * x))); }
-      for (let i = N; i >= 0; i--) { const x = -1.05 * R + (2.1 * R * i) / N; p.lineTo(x, y0 + dir * bt - dir * (rl - Math.sqrt(rl * rl - x * x))); }
+      const bt = T * 1.08 * k * (dir > 0 && (PIXDRAW || FLAT_LIDS) ? 0.4 : 1), p = new Path2D();
+      for (let i = 0; i <= N; i++) { const x = -1.05 * R + (2.1 * R * i) / N; p.lineTo(x, y0 - sagAt(dir, x)); }
+      for (let i = N; i >= 0; i--) { const x = -1.05 * R + (2.1 * R * i) / N; p.lineTo(x, y0 + dir * bt - sagAt(dir, x)); }
       p.closePath(); ctx.fillStyle = INK; ctx.fill(p);
     };
     if (kU > 0.001) band(yU, 1, kU);
@@ -9059,7 +9094,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const kS = Math.max(kU, kD), ew = lerp(0.32, 0.62, kS) * S;
     ctx.strokeStyle = eyeEdge(iris, lerp(0.78, 1, kS)); ctx.lineWidth = 2 * ew;
     ctx.stroke(region);
-    if (lid > 0.001) { ctx.beginPath(); ctx.moveTo(-1.05 * R, yU - (RLU - Math.sqrt(RLU * RLU - 1.1025 * R * R))); lidCurve(ctx, yU, 1); ctx.stroke(); }
+    if (lid > 0.001) { ctx.beginPath(); ctx.moveTo(-1.05 * R, yU - sagAt(1, 1.05 * R)); lidCurve(ctx, yU, 1); ctx.stroke(); }
     if (sm > 0.001) {
       ctx.beginPath(); ctx.moveTo(-1.05 * R, yD + (RL - Math.sqrt(RL * RL - 1.1025 * R * R))); lidCurve(ctx, yD, -1); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(-1.05 * R, cS); smileTop(ctx); ctx.stroke();
@@ -9169,8 +9204,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       }
       // 회색을 곱하기로 깔아 밑의 털 색이 살짝 배어들게 하고(밝은 털에선 따뜻한 회색, 배경에선 회색),
       // 같은 회색을 옅게 한 번 더 얹어 검은 털 위에서도 묻히지 않게
-      ctx.globalCompositeOperation = "multiply"; ctx.globalAlpha = 0.9; ctx.fill(path);
-      ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = 0.3; ctx.fill(path);
+      const A = 1 - q, dk = c.coatTex.whiskDark[side < 0 ? 0 : 1];
+      ctx.globalCompositeOperation = "multiply"; ctx.globalAlpha = 0.9 * A * (1 - dk); ctx.fill(path);
+      ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = 0.3 * A * (1 - dk); ctx.fill(path);
+      if (dk > 0.01) { ctx.fillStyle = WHISKER_LIGHT; ctx.globalAlpha = 0.72 * A * dk; ctx.fill(path); ctx.fillStyle = WHISKER; }
     }
     ctx.restore();
   }

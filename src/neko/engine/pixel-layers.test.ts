@@ -59,8 +59,10 @@ function make() {
   put.get(cv)?.mockClear(); put.get(wall)?.mockClear(); draws.get(wall)?.mockClear();
   return { cv, wall, n };
 }
+/** 도트 그림(low)인가: 칸을 putImageData 로 채운 캔버스. 도형을 구워 둔 그림(gift-shape bakeOf)은 도트 처리가 아니라 세지 않는다 */
+const isLow = (img: unknown) => (put.get(img as HTMLCanvasElement)?.mock.calls.length ?? 0) > 0;
 /** 벽 층이 도트 그림을 내보낸 횟수 — 벽 층은 기기 해상도 캔버스에 도트 그림(low)을 한 번 얹는다(drawImage) */
-const puts = (cv: HTMLCanvasElement) => draws.get(cv)?.mock.calls.length ?? 0;
+const puts = (cv: HTMLCanvasElement) => draws.get(cv)?.mock.calls.filter((c) => isLow(c[0])).length ?? 0;
 
 describe("엔진 벽 층의 도트 길", () => {
   test("꺼져 있으면 예전 길 그대로: 벽 캔버스에 읽기·쓰기(도트 처리)가 없고 CSS 는 그대로", () => {
@@ -168,7 +170,7 @@ describe("액자 안의 그림(도트 렌더) — 틀·몸체만 도트, 그림�
     n.pause(); n.setWallCanvas(wall); n.setDecor([dec] as never); n.step(300);
     if (pixel) n.setPixel(true);
     n.draw();
-    const calls = draws.get(wall)!.mock.calls, pic = calls.filter((c) => c[0] === PIC), blit = calls.filter((c) => c[0] !== PIC);
+    const calls = draws.get(wall)!.mock.calls, pic = calls.filter((c) => c[0] === PIC), blit = calls.filter((c) => isLow(c[0]));
     const holes: number[][] = [];
     for (const [k, m] of put) if (k !== cv && k !== wall) for (const c of m.mock.calls) { const d = c[0].data as Uint8ClampedArray, w = c[0].width ?? Math.round(W / 3); for (let p = 0; p < d.length / 4; p++) if (d[p * 4 + 3] === 0) holes.push([p % w, Math.floor(p / w)]); }
     return { n, wall, cv, calls, pic, blit, holes };
@@ -202,6 +204,6 @@ describe("액자 안의 그림(도트 렌더) — 틀·몸체만 도트, 그림�
       get: (t, k: string) => (k in t ? t[k] : /Gradient$/.test(k) ? () => ({ addColorStop() {} }) : () => {}), set: () => true,
     }) as unknown as CanvasRenderingContext2D;
     drawShape(ctx, pictureFrame().shape, 50, 100, 1);
-    expect(drawn).toHaveBeenCalledTimes(1);
+    expect(drawn.mock.calls.filter((c) => c[0] === PIC)).toHaveLength(1);
   });
 });

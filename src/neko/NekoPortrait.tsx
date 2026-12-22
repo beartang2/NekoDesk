@@ -19,7 +19,7 @@ const CACHE_PREFIX = "neko_portrait:";
 /** 헤드폰을 낀 그림(음악을 듣다 산책 나감). 따로 두어 서로 지우지 않게 */
 const MUSIC_PREFIX = "neko_portrait_music:";
 /** 엔진 그림이 바뀌면 올린다: 외형이 같아도 다시 그린다(옛 것은 cached 가 지운다) */
-const ART = "2:";
+const ART = "3:";
 /** 그릴 때 무대 크기(css px). 이 높이로 고양이 크기가 정해진다(scaleMode "height"). */
 const STAGE = { w: 240, h: 200 };
 /** 첫 프레임들이 그려질 시간. 자세는 바꾸지 않는다 — 앉는 동작 중간이 찍히면 어정쩡하다. */
