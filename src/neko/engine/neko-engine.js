@@ -529,6 +529,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     for (const L of c.legs) { L.off0 = L.off; L.lift0 = 0; }
     landFxStart(imp, vx); // 날다 내려앉았다: 착지 다섯 가지 중 하나
     if (!c.landFx && !c.afterGrab) calmLand(imp); // 사뿐히·점프·떨어짐: 멈칫만(고개 까딱·털기 없이). 구르기·짠·엉덩방아·히어로와 잡혔다 놓인 뒤 그루밍은 그대로
+    const A = c.act, floorPlay = A && c.perch && c.perch.win !== "furniture" && A.key !== "climb" && actOf(A.key).roam && !actOf(A.key).perchOk;
+    if (floorPlay && !actOf(A.key).keepOnGrab) startAct(A.key); // 바닥 놀이를 하다 뛰어 창 위에 내렸다: 소품을 거두고 내려가서 다시
+    else if (floorPlay && !c.hopDir) hopDown(c.x < (c.perch.x0 + c.perch.x1) / 2 ? -1 : 1); // 잡아도 이어 가는 놀이(공·나비…)를 하다 창 위에 놓였다: 내려가서 잇는다
+    if (c.afterGrab && c.pendingAct) return; // 그루밍이 끝난 뒤에(idle)
     if (!c.perch && c.pendingAct) { const k = c.pendingAct; c.pendingAct = null; startAct(k); } // 창에서 내려와 하려던 것
     else if (c.perch && c.pendingAct && !c.hopDir) hopDown(c.x < (c.perch.x0 + c.perch.x1) / 2 ? -1 : 1); // 아래 발판(캣타워 1층)에 내렸다: 바닥까지 마저
   }
@@ -864,6 +868,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         if (c.seeking) break; // 두리번: 그 자리에 서서 돌아보기만(ownerStep)
         if (c.hopDir && hopStep()) break;
         if (fileAt) { fileApproach(); break; } // 파일을 끄는 중: 커서 쪽으로(앉기·눕기로 넘어가지 않는다)
+        if (c.pendingAct && !c.hopDir) { const k = c.pendingAct; c.pendingAct = null; startAct(k); break; } // 잡힌 채·공중에서 받아 둔 놀이: 내려앉아 그루밍까지 마쳤다(창 위면 여기서 내려가러 간다)
         if (c.resume && c.act && !isRoam()) c.resume = false; // 소품을 놓는 활동 중엔 하던 걸음을 잇지 않는다(소품에서 멀어진다)
         if (c.resume && c.modeT > 0.2) { c.resume = false; setMode("walk"); break; }
         if (isRoam()) { if (!c.resume) roam(); break; }
@@ -878,7 +883,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         if (wanderOn && !c.resume && c.mood !== "sleepy" && c.modeT > c.wanderT) chooseWander();
         break;
       case "walk": {
-        if (fileAt) fileApproach(); else if (isRoam()) roam(); else if (!crossingEdge()) chaseMouse();
+        if (fileAt) fileApproach(); else if (isRoam()) { if (!(c.hopDir && c.perch && c.perch.win !== "furniture")) roam(); } /* 창에서 내려가러 가는 중엔 바닥 놀이가 걸음을 안 돌린다 */ else if (!crossingEdge()) chaseMouse();
         if (c.mode !== "walk") break; // 마우스가 반대편으로 가서 돌아서는 중
         if (c.treadmill) { // 캣휠 안에서 달린다: 발은 걷고 몸은 제자리, 바퀴가 돈다
           c.speed = lerp(c.speed, WALK * S * 1.4, 1 - Math.exp(-dt * 4)); c.vx = 0;
@@ -2736,9 +2741,14 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       leftovers.push({ kind: "prop", layer: p.layer, anchor: p.follow ? p.anchor : () => fixed, draw: p.draw, t: 0, life: 0.36 });
     }
   }
+  /** 발을 디뎠고, 잡혔다 놓인 뒤의 그루밍까지 끝났나 */
+  const settled = () => GROUND.has(cat.mode) && cat.mode !== "shake" && !(cat.mode === "land" && cat.afterGrab);
   function startAct(key) {
     const c = cat;
     const spec = actOf(key);
+    // 잡혀 있거나 공중(던져짐·떨어짐·점프·날기)이거나 놓인 뒤 그루밍을 마치기 전이면 돌아다니는 놀이는 아직 안 편다 — 내려앉은 뒤(land·idle) 시작한다.
+    // 안 그러면 소품이 바닥에 먼저 나오고, 창 위에 내려앉은 몸이 그 소품으로 순간이동했다(로봇청소기, 사용자 2026-12-22)
+    if (spec && spec.roam && !settled() && !(c.side && c.side.key === key)) { if (c.act) endAct(); c.pendingAct = key; return; }
     // 돌아다니는 놀이(공·나비·벽 타기…)는 바닥에서: 먼저 내려온다. 가구 위(소파·캣타워)에선 소품을 펴는 활동도 내려와서 한다
     if (spec && (spec.roam || (c.perch && c.perch.win === "furniture")) && !spec.perchOk && c.perch && !(c.side && c.side.key === key)) {
       if (c.act) endAct();
@@ -10046,7 +10056,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function dropOff(vx = 0, why = "") {
     const c = cat;
     dropped = { n: dropped.n + 1, why };
-    c.perch = null; c.hopDir = 0; c.pendingAct = null; floorY = BASE_Y;
+    c.perch = null; c.hopDir = 0; floorY = BASE_Y; // 내려가서 하려던 것(pendingAct)은 그대로 — 떨어져 내려앉은 뒤 한다
     if (c.act) endAct();
     if (GROUND.has(c.mode)) { c.vx = vx; c.vy = 0; c.afterGrab = true; c.dropH = 0; c.flyArm = { why: "down", t: 0 }; setMode("fall"); }
   }
@@ -10904,7 +10914,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     },
     act(key) {
       const next = !key || key === "none" ? null : key, A = cat.act;
-      if (fileAt || (cat.tidy && (cat.mode === "shake" || (cat.mode === "land" && cat.afterGrab)))) { deferAct = next; return; } // 파일을 끄는 동안·놓인 뒤 그루밍 동안 감독이 보낸 활동은 끝난 뒤에
+      if (fileAt || (cat.tidy && (cat.mode === "shake" || (cat.mode === "land" && cat.afterGrab)))) { deferAct = next; cat.pendingAct = null; return; } // 파일을 끄는 동안·놓인 뒤 그루밍 동안 감독이 보낸 활동은 끝난 뒤에
+      deferAct = undefined; // 받아 둔 것이 있어도 마지막에 온 것만
       if (cat.pendingAct && cat.pendingAct !== next) cat.pendingAct = null; // 창에서 내려가 하려던 것 대신 다른 걸
       if (A && A.key === next) return;
       if (A && (A.key === "climb" ? climbHold(A, next) : A.key === "tower" ? towerHold(A, next) : A.key === "vacuum" ? vacuumHold(A, next) : false)) return; // 벽·공중: 내려와 착지한 뒤 넘긴다. 청소기: 다 타고 내린 뒤

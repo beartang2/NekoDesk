@@ -151,6 +151,7 @@ export function createScheduler(ctrl: SchedulerCtrl, clock: Clock, getPlan: (now
         if (cur.oneShot) oneShotEndedAt = cur.endedAt;
         log(`끝남 ${cur.activity}`);
       }
+      else if (!inUpdate && cur && cur.endedAt === null && a === cur.activity) cur.startedAt = clock.now(); // 엔진이 받아 뒀다가(잡힘·공중) 이제 시작했다: 머무름·한 번짜리 상한은 여기서부터
       if (inUpdate) dirty = true; else update();
     }),
     // 엔진이 곁들임을 끝냄(또는 거절). 적어만 둔다 — 다음 계획 적용 때 맞춘다(여기서 다시 보내면 거절과 핑퐁)
@@ -293,8 +294,9 @@ export function createScheduler(ctrl: SchedulerCtrl, clock: Clock, getPlan: (now
     if (!hold) {
       const engineAct = ctrl.activity;
       if (p.activity === null) {
+        const waiting = !!cur && cur.endedAt === null; // 보냈는데 엔진이 아직 안 연 것(잡힘·공중·창에서 내려가는 중이라 받아 둠)도 거둔다
         cur = null; // 먼저 비워서 엔진의 '끝남' 알림을 우리가 끝낸 것으로 본다
-        if (engineAct !== null) { ctrl.act(null); log("활동 끝냄"); }
+        if (engineAct !== null || waiting) { ctrl.act(null); log("활동 끝냄"); }
       } else if (engineAct === p.activity) {
         // 2) 같은 활동이면 이어 간다(소품을 다시 뽑지 않음)
         if (cur && cur.activity === p.activity) { cur.instance = p.instance; cur.dwell = p.dwell; cur.dwellMs = Math.max(cur.dwellMs, dwellMsOf(p)); cur.layer = p.layer; cur.finishFrom = null; }

@@ -407,3 +407,30 @@ describe("네코가 직접 고른 활동(neko.act)", () => {
     expect(acts[acts.length - 1]).toMatch(/^61\.0 act:null$/);
   });
 });
+
+describe("엔진이 받아 둔 활동(잡힘·공중·창에서 내려가는 중)", () => {
+  /** act 를 바로 안 열고 받아 두는 엔진. open() 이 내려앉은 때 */
+  function deferred() {
+    const clock = new FakeClock(), calls: string[] = [], fns: ((a: string | null) => void)[] = [];
+    let activity: string | null = null, pending: string | null = null, plan: string | null = "vacuum";
+    const ctrl = {
+      setMood() {}, setPose() {}, tail() {}, react: () => true, setWander() {}, mix: () => true, setRest() {},
+      act(k: string | null) { calls.push(String(k)); pending = k; if (!k && activity) { activity = null; fns.forEach((f) => f(null)); } },
+      get activity() { return activity; },
+      on(ev: string, fn: (a: string | null) => void) { if (ev === "activity") fns.push(fn); return () => {}; },
+    };
+    const sch = createScheduler(ctrl as never, clock, () => ({ plan: { layer: "solo", mood: "idle", pose: "stand", wander: false, activity: plan, side: null, oneShot: false, dwell: true, repeat: false, instance: "i", tailHold: null }, recheckAt: null }) as never);
+    sch.update();
+    return { calls, sch, clock, set: (p: string | null) => { plan = p; sch.update(); }, open: () => { activity = pending; pending = null; if (activity) fns.forEach((f) => f(activity)); } };
+  }
+  it("기다리는 동안 계획이 '없음'이 되면 받아 둔 것도 거둔다 — 내려앉은 뒤 혼자 시작하지 않는다", () => {
+    const w = deferred(); w.set(null); w.open();
+    expect(w.calls).toEqual(["vacuum", "null"]);
+  });
+  it("내려앉아 시작하면 다시 보내지 않고, 머무름은 시작한 때부터 센다", () => {
+    const w = deferred(); w.clock.advanceTo(5000); w.open();
+    expect(w.calls).toEqual(["vacuum"]);
+    w.clock.advanceTo(5500); w.set(null); expect(w.calls).toEqual(["vacuum"]); // 막 시작했다: 최소 머무름 안
+    w.clock.advanceTo(7000); expect(w.calls).toEqual(["vacuum", "null"]);
+  });
+});
