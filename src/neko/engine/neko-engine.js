@@ -2475,6 +2475,25 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
    * 고양이 합성: 부위마다 실루엣 경로를 만들고, 본 화면에 그 경로로 오려 내(clip) 무늬를 칠한다.
    * 중간 캔버스를 거치지 않아 가볍고, 가장자리 안티에일리어싱도 한 번만 일어난다.
    */
+  /**
+   * 까만 고양이(무늬 없음)만: 온몸이 한 가지 검정이라 겹치면 한 덩어리로 보였다. 몸 색은 그대로 두고, 바깥 부위가 겹칠 때 뒤쪽에만 앞 부위의 그늘을 더 검게
+   * 드리운다 — 머리↔몸, 앞으로 감은 꼬리↔몸, 가까운 다리↔먼 다리, 몸 앞으로 든 발. 엉덩이·어깨 같은 안쪽 관절은 나누지 않는다(사용자 2026-12-22: 나누니 옷 입은 것
+   * 같고, 털을 밝히니 회색이 됐다). 앞 부위를 몇 겹 부풀려 옅게 겹치니 가장자리에서 짙고 밖으로 옅어진다. 다른 털 색·무늬는 이 길을 안 탄다
+   */
+  const inkCat = () => cat.coat.body === COATS.black.body && !cat.patterns.size;
+  /** 그늘 겹들의 폭(세계 px). 픽셀 모드는 도트 칸에 맞춰 두 겹 */
+  const inkRings = () => (PIXDRAW && pixNow ? [2.4, 1.3].map((k) => (k * pixNow.base) / DPR) : [6, 5, 4, 3, 2, 1.1].map((k) => k * S));
+  const inkShade = (behind, grown) => {
+    ctx.save(); ctx.clip(behind); ctx.fillStyle = ctx.strokeStyle = PIXDRAW ? "rgba(0, 0, 0, 0.45)" : "rgba(0, 0, 0, 0.2)";
+    for (const g of inkRings()) grown(g);
+    ctx.restore();
+  };
+  /** 동그라미로 이은 부위(다리·꼬리)의 그늘. list = [x, y, 반지름, 부풀리는 정도 0..1] — 뿌리 쪽을 0 으로 두면 몸에 스며든다 */
+  const inkCircles = (behind, list) => inkShade(behind, (g) => {
+    const q = new Path2D();
+    for (const [x, y, rr, k = 1] of list) { const R = rr + g * k; q.moveTo(x + R, y); q.arc(x, y, R, 0, TAU); }
+    ctx.fill(q);
+  });
   function composeCat() {
     const c = cat, tex = c.coatTex;
     // 입은 것(자리마다 미리 그린 그림). 경로를 만들기 전에 챙긴다 — 옷이 덮은 곳의 털 다발을 경로에서 뺀다(wornFur·wornLegs)
@@ -2526,6 +2545,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     // 몸통·머리: 로컬 좌표에 그려 둔 무늬를 뼈대 변환 그대로 입힌다.
     // 정면으로 돌아 옆폭이 거의 0이 되는 순간엔 무늬 그림도 가로로 납작해져서, 실제 크기로 그리는 목·몸통 심·털을
     // 다 덮지 못한다(그 자리가 비어 머리와 몸이 끊겨 보였다). 그때만 바탕색을 먼저 깐다.
+    const ink = inkCat(), bare = ink && !wornLegs; // 옷을 입었으면 옷이 부위를 가른다 — 옷 위에는 그늘을 안 드리운다
+    if (bare) inkCircles(farLegs, c.legs.filter((L) => !L.far).flatMap(legSamples));
     const flat = Math.abs(c.turn.x) < 0.3;
     const base = (g) => { if (flat) { g.fillStyle = tex.base; g.fillRect(0, 0, W, H); } };
     const bm = bodyMatrix();
@@ -2537,7 +2558,16 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (garments.length) { const torso = new Path2D(); addBody(torso, 1.6 * S); clipped(torso, (g) => { for (const t of garments) drawTex(g, t, bm); }); }
     if (c.fly && c.fly.rig.straps) clipped(body, () => drawStraps(c.fly)); // 날기: 꾸러미·제트팩 멜빵 — 몸·옷 위, 가까운 다리 밑
     if (c.fly) drawFly("pack"); // 날기: 등에 멘 것·가까운 날개 — 몸 위, 머리 밑(구도상 얼굴 앞으로 못 온다)
+    const dressed = garments.length > 0;
+    if (bare && !dressed && !legsUnder) { // 몸 앞으로 들어 올린 발: 무릎에서 0, 발끝에서 다
+      const low = Math.max(...bodyWorld().map((q) => q[1]));
+      for (const L of c.legs) {
+        const lift = L.far ? 0 : clamp((low - L.footW[1]) / (10 * S), 0, 1);
+        if (lift > 0) { const sm = legSamples(L), n = sm.length, h = n >> 1; inkCircles(body, sm.slice(h).map(([x, y, q], i) => [x, y, q, lift * smooth(i / (n - h))])); }
+      }
+    }
     if (!legsUnder) clipped(nearLegs, (g) => { paintLegs(g, false); paintSleeves(g, false); });
+    if (ink && !dressed && c.tailFront) { const all = new Path2D(); for (const q of [body, nearLegs, farLegs]) all.addPath(q); inkCircles(all, tail.ts.slice(4).map(([x, y, q], i) => [x, y, q, Math.min(1, i / 8)])); }
     if (c.tailFront) paintTail(); // 앉아서 앞으로 감은 꼬리
     // 몸 밖으로 늘어지는 자락(자켓 밑단·망토 자락·치마): 오려 내지 않고 다리 위에. 엎드리면 바닥 밑으로 내려가지 않게 바닥에서 자른다
     if (garments.some((t) => t.over)) {
@@ -2552,6 +2582,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       ctx.save(); ctx.beginPath(); ctx.rect(RX, RY, RW, Math.max(0, floorY + 1.5 * S - RY)); ctx.clip();
       drawTex(ctx, wt.neck, hm);
       ctx.restore();
+    }
+    if (ink && !dressed && !(wt && wt.neck)) { // 머리가 몸에 드리우는 그늘: 조금 아래로 — 목덜미 쪽은 옅다. 공으로 말면 사라진다
+      const on = new Path2D(), k = 1 - ballK(); on.addPath(body); on.addPath(nearLegs);
+      if (k > 0.01) inkShade(on, (g) => { ctx.save(); ctx.translate(-c.face * 0.1 * g, 0.45 * g); ctx.lineJoin = "round"; ctx.lineWidth = 2 * g * k; ctx.stroke(head); ctx.restore(); });
     }
     clipped(head, (g) => { base(g); drawTex(g, tex.head, hm); });
     hpDraw("band"); // 헤드폰 띠(가까운 쪽 반쪽): 머리 바로 위, 쓴 모자 밑 — 귀는 띠 앞으로 나온다
@@ -3426,6 +3460,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     p.moveTo(px + PAW.rx * S, py); p.ellipse(px, py, PAW.rx * S, PAW.ry * S, 0, 0, TAU);
     const items = sm.map(([x, y, r], k) => [x, y, r + 3 * S, 0.5 + (0.5 * k) / n]);
     items.push([px, py, (PAW.rx + 3) * S, 1]);
+    if (!PIXDRAW && inkCat() && !wornLegs) { const hp = new Path2D(); addHead(hp); inkCircles(hp, sm.map(([x, y, q], k) => [x, y, q, smooth((k / n - 0.35) / 0.3)]).concat([[px, py, PAW.rx * 0.8 * S]])); } // 까만 고양이: 발끝 쪽이 얼굴에 그늘
     // 얼굴과 같은 털색이라 선 없이는 묻힌다: 고양이 외곽과 같은 옅은 그림자를 둘러 앞에 있는 게 보이게
     if (!PIXDRAW) { // 픽셀 모드에선 윤곽선이 이 일을 한다
       ctx.save(); ctx.translate(-5000, 0); ctx.shadowColor = "rgba(40, 28, 48, 0.4)"; ctx.shadowBlur = 4 * DPR; ctx.shadowOffsetX = 5000 * DPR;
