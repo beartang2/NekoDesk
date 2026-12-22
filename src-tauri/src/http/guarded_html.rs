@@ -35,6 +35,14 @@ impl Counting {
         self.nodes.set(self.nodes.get() + 1);
         id
     }
+    /// 속성을 세고(자르기 전 수로) 담을 만큼만 남긴다. 자른 뒤 버퍼도 줄인다 — 안 줄이면 수천 개 자리가 노드마다 남는다.
+    /// 이미 상한을 넘었으면 하나도 안 담는다(이번 덩이가 끝나야 그만두므로)
+    fn few(&self, mut attrs: Vec<Attribute>) -> Vec<Attribute> {
+        self.nodes.set(self.nodes.get() + attrs.len());
+        attrs.truncate(if self.nodes.get() > MAX_NODES { 0 } else { MAX_ATTRS });
+        attrs.shrink_to_fit();
+        attrs
+    }
     fn at(&self, id: &Id) -> u32 {
         self.depth.borrow().get(id).copied().unwrap_or(0)
     }
@@ -66,9 +74,8 @@ impl TreeSink for Counting {
     fn elem_name<'a>(&'a self, target: &'a Id) -> Self::ElemName<'a> {
         self.sink.elem_name(target)
     }
-    fn create_element(&self, name: QualName, mut attrs: Vec<Attribute>, flags: ElementFlags) -> Id {
-        self.nodes.set(self.nodes.get() + attrs.len()); // 자르기 전 수로 센다
-        attrs.truncate(MAX_ATTRS);
+    fn create_element(&self, name: QualName, attrs: Vec<Attribute>, flags: ElementFlags) -> Id {
+        let attrs = self.few(attrs);
         self.made(self.sink.create_element(name, attrs, flags))
     }
     fn create_comment(&self, text: StrTendril) -> Id {
@@ -107,9 +114,8 @@ impl TreeSink for Counting {
     fn set_quirks_mode(&self, mode: QuirksMode) {
         self.sink.set_quirks_mode(mode)
     }
-    fn add_attrs_if_missing(&self, target: &Id, mut attrs: Vec<Attribute>) {
-        self.nodes.set(self.nodes.get() + attrs.len());
-        attrs.truncate(MAX_ATTRS); // <html>·<body> 를 되풀이해도 한 번에 이만큼만 붙는다
+    fn add_attrs_if_missing(&self, target: &Id, attrs: Vec<Attribute>) {
+        let attrs = self.few(attrs); // <html>·<body> 를 되풀이해도 한 번에 이만큼만 붙는다
         self.sink.add_attrs_if_missing(target, attrs)
     }
     fn remove_from_parent(&self, target: &Id) {
@@ -152,6 +158,17 @@ mod tests {
     }
 
     #[test]
+    fn kept_attributes_take_no_more_room_than_their_count() {
+        let c = Counting { sink: HtmlTreeSink::new(Html::new_document()), depth: Default::default(), nodes: Cell::new(0), deepest: Cell::new(0) };
+        let one = || Attribute { name: QualName::new(None, "".into(), "a".into()), value: StrTendril::new() };
+        let kept = c.few((0..3900).map(|_| one()).collect());
+        assert_eq!((kept.len(), c.nodes.get()), (MAX_ATTRS, 3900));
+        assert!(kept.capacity() < MAX_ATTRS * 2, "{}", kept.capacity());
+        c.nodes.set(MAX_NODES);
+        assert_eq!(c.few(vec![one()]).capacity(), 0);
+    }
+
+    #[test]
     fn pages_built_to_blow_up_are_refused_quickly() {
         let t = Instant::now();
         let attrs: String = (0..5000).map(|i| format!(" a{i}=1")).collect();
@@ -162,6 +179,7 @@ mod tests {
             format!("{fonts}{}", "<p>a".repeat(200_000)), // 안 닫은 꾸밈 태그를 문단마다 다시 만든다
             (0..400).map(|i| format!("<b x={i}>")).chain((0..200_000).map(|_| "<p>a".to_string())).collect(),
             format!("<p><b{attrs}>{}", "<p>a".repeat(20_000)), // 속성이 많은 꾸밈 태그
+            format!("<p>{}{}", format!("<b{attrs}>").repeat(70), "<p>a".repeat(20_000)),
             "<svg><p>".repeat(100_000) + &"<br>a".repeat(400_000),
         ] {
             assert!(parse(&h).is_none(), "{}", &h[..40]);
