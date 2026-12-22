@@ -89,7 +89,7 @@ export function validateShape(raw) {
     else if (p.t === "dot") parts.push({ t: "dot", x, y, r: num(p.r, 0.3, 2, 1.2), c }); // 반짝임은 크게, 결·알갱이는 작게
     else if (p.t === "poly") {
       const pts = points(p.pts, 24);
-      if (pts.length >= 3) parts.push({ t: "poly", pts, round: num(p.round, 0, 6, 1.2), c, ...(p.curve === true ? { curve: true } : {}) });
+      if (pts.length >= 3 && pts.some((q) => q[0] !== pts[0][0] || q[1] !== pts[0][1])) parts.push({ t: "poly", pts, round: num(p.round, 0, 6, 1.2), c, ...(p.curve === true ? { curve: true } : {}) });
     } else if (p.t === "line") {
       const pts = points(p.pts, 12);
       if (pts.length >= 2) parts.push({ t: "line", pts, w: num(p.w, 0.3, 4, 0.8), c });
@@ -366,6 +366,7 @@ function paintSolid(ctx, shape, min, t) {
     const rgb = rgbFor(p.c), mv = p.mv && t != null, line = p.t === "line" || p.t === "dot";
     ctx.save(); if (mv) applyMove(ctx, p, t);
     const m0 = ctx.getTransform(), sc = Math.hypot(m0.a, m0.b), grp = groups.get(p), [x0, y0, x1, y1] = grp ? grp.box : tightBox(p), w = x1 - x0, h = y1 - y0, sz = Math.min(w, h);
+    if (!line && !(w > 0 || h > 0)) { ctx.restore(); continue; } // 넓이가 없는 도형: 칠할 것이 없다(그라디언트가 NaN 이면 그리기가 통째로 멈춘다)
     const shadeIt = !first && !(p.a < 1) && !(grp && grp.first !== p);
     if (shadeIt && (!line || p.w > 1 || p.r > 1)) { // 앞선 도형 위에 드리우는 그늘
       ctx.save(); ctx.globalCompositeOperation = "source-atop"; const d = line ? 0.35 : Math.min(1, 0.35 + sz * 0.05);
@@ -430,7 +431,7 @@ function mergeGroups(parts) {
   return out;
 }
 /** 도형이 실제로 차지하는 칸(rawBox 는 돌린 네모·타원을 둘레 원으로 넉넉히 잡는다) */
-function tightBox(p) { if (p.t === "line" || p.t === "dot") return rawBox(p); const q = outlineOf(p, 1), xs = q.map((a) => a[0]), ys = q.map((a) => a[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; }
+function tightBox(p) { if (p.t === "line" || p.t === "dot") return rawBox(p); let q = outlineOf(p, 1); if (!q.length) q = p.pts || [[p.x, p.y]]; /* 한 점에 뭉친 도형 */ const xs = q.map((a) => a[0]), ys = q.map((a) => a[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; }
 /** 안쪽 가장자리 띠: 도형에서 (dir·d) 만큼 옮긴 자신을 뺀 나머지(evenodd) — 부르는 쪽이 도형으로 오려 뒀다 */
 function edge(ctx, p, dir, d, col) {
   ctx.save(); ctx.fillStyle = col; const P = new Path2D(), [x0, y0, x1, y1] = rawBox(p); P.rect(x0 - 3, y0 - 3, x1 - x0 + 6, y1 - y0 + 6);

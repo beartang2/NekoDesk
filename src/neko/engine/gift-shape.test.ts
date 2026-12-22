@@ -67,6 +67,14 @@ describe("재질(m)과 곡선(curve)", () => {
     expect(got[1]).not.toHaveProperty("m"); expect(got[1]).not.toHaveProperty("curve");
     expect(got[2]).toMatchObject({ m: "glass" }); expect(got[2]).not.toHaveProperty("curve");
   });
+  it("모든 점이 한자리인 다각형은 버린다(칸 밖을 자른 뒤 뭉친 것도). 이미 저장된 것이 들어와도 칸은 유한하다", () => {
+    const ok = { t: "circle", x: 0, y: -4, r: 4, c: "red" };
+    for (const pts of [[[1, -1], [1, -1], [1, -1]], [[90, 5], [99, 9], [70, 1]]]) {
+      expect(validateShape({ parts: [ok, { ...poly, pts, curve: true }] }).parts).toHaveLength(1);
+      const b = shapeBounds({ v: 1, parts: [{ ...poly, pts, curve: true, round: 1 }] } as never);
+      expect(Object.values(b).every(Number.isFinite)).toBe(true);
+    }
+  });
   it("곡선의 칸은 적은 점을 모두 품는다", () => {
     const b = shapeBounds(validateShape({ parts: [{ ...poly, curve: true }] }));
     expect(b.x0).toBeLessThanOrEqual(-6); expect(b.x1).toBeGreaterThanOrEqual(6); expect(b.top).toBeLessThanOrEqual(-12);
