@@ -74,6 +74,17 @@ export const DEFAULT_SHAPE = Object.freeze({
   ],
 });
 
+/** 옷의 장식(네코가 고른다 — 안 고르면 없다): 목·밑단·여밈·주머니·길이. c = 장식 색(팔레트 이름) */
+export const DECO = { neck: ["rib", "collar", "lace", "hood"], hem: ["rib", "wave", "lace", "trim"], close: ["buttons", "bow", "clasp"], pocket: ["patch", "flap"], len: ["short"] };
+/** 받은 장식에서 아는 값만. 남는 것이 없으면 null */
+export function validDeco(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const out = {};
+  for (const k of Object.keys(DECO)) if (DECO[k].includes(raw[k])) out[k] = raw[k];
+  if (!Object.keys(out).length) return null;
+  if (GIFT_COLORS.includes(raw.c)) out.c = raw.c;
+  return out;
+}
 /** 받은 모양을 그릴 수 있는 꼴로 바꾼다. 쓸 만한 도형이 없으면 DEFAULT_SHAPE. */
 export function validateShape(raw) {
   const list = raw && Array.isArray(raw.parts) ? raw.parts : [];
@@ -114,6 +125,7 @@ export function validateShape(raw) {
   }
   if (glow) out.glow = glow;
   if (raw && raw.run === true) out.run = true;
+  const deco = validDeco(raw && raw.deco); if (deco) out.deco = deco;
   if (raw && Number.isFinite(raw.fit) && raw.fit < 0 && raw.fit >= -4 * HALF) out.fit = raw.fit;
   return out;
 }
@@ -247,7 +259,7 @@ const css = ([r, g, b]) => `rgb(${r},${g},${b})`;
 const INK = [58, 44, 52]; // 그늘은 검정이 아니라 고양이 그림자와 같은 보랏빛 갈색 쪽으로
 const WHITE = [255, 255, 255];
 /** 칠할 색. .dark 는 그늘 쪽, .light 는 밝은 쪽. "#rrggbb" 도 받는다(가구 그림의 포인트 색 — 모델 모양은 validateShape 가 팔레트 이름으로만 둔다) */
-function rgbFor(c) {
+export function rgbFor(c) {
   const [base, tone] = c.split("."), rgb = rgbOf(base === "accent" ? shapeAccent : base === "santa" ? SANTA : base[0] === "#" ? base : GIFT_PALETTE[base]);
   return tone === "dark" ? mixRgb(rgb, INK, 0.32) : tone === "light" ? mixRgb(rgb, WHITE, 0.45) : rgb;
 }

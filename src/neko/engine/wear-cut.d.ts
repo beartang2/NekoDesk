@@ -17,8 +17,11 @@ export interface Garment {
   over: HTMLCanvasElement | null;
   box: { x0: number; y0: number; w: number; h: number };
   /** 다리마다(먼 뒷발·먼 앞발·가까운 뒷발·가까운 앞발) 소매·바짓가랑이의 길이(0~1)와 색. 안 덮으면 null */
-  legs: ({ reach: number; col: string; cuff: string } | null)[];
+  legs: ({ reach: number; col: string; cuff: string; rib: boolean } | null)[];
   /** 그 몸통 로컬 점을 옷이 덮나 */
   covers(x: number, y: number): boolean;
 }
-export function composeGarment(shape: GiftShape, cut: unknown, R: number, makeCanvas: (w: number, h: number) => HTMLCanvasElement): Garment | null;
+/** 본마다 달 수 있는 장식 칸 */
+export const DECO_FOR: Record<WearCut, ("neck" | "hem" | "close" | "pocket" | "len")[]>;
+/** pix = 픽셀 모드로 볼 그림인가(리본처럼 잔 장식을 크고 단순하게) */
+export function composeGarment(shape: GiftShape, cut: unknown, R: number, makeCanvas: (w: number, h: number) => HTMLCanvasElement, pix?: boolean): Garment | null;

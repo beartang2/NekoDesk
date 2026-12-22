@@ -81,6 +81,16 @@ describe("재질(m)과 곡선(curve)", () => {
   });
 });
 
+describe("옷의 장식(deco)", () => {
+  it("아는 값만 남긴다. 장식이 하나도 없으면(색만 있어도) 칸을 두지 않는다", () => {
+    const parts = [{ t: "circle", x: 0, y: -4, r: 4, c: "red" }];
+    expect(validateShape({ parts, deco: { neck: "hood", hem: "constructor", len: 3, c: "neon", x: 1 } }).deco).toEqual({ neck: "hood" });
+    for (const deco of [null, "hood", [], { c: "gold" }, { neck: "toString" }]) expect(validateShape({ parts, deco })).not.toHaveProperty("deco");
+    const once = validateShape({ parts, deco: { close: "bow", c: "gold" } });
+    expect(validateShape(JSON.parse(JSON.stringify(once)))).toEqual(once); // 저장했다 읽어도 그대로
+  });
+});
+
 describe("빛(glow)", () => {
   const lamp = { parts: [{ t: "rrect", x: 0, y: -8, w: 10, h: 14, rad: 2, rot: 0, c: "orange" }] };
 

@@ -87,6 +87,24 @@ describe("그리기", () => {
     expect(JSON.stringify(h.completion.mock.calls[1][1])).not.toContain("wear_cut");
   });
 
+  it("장식(wear_deco)은 골라도 되고 안 골라도 된다 — 아는 값만 모양의 deco 에 남고, 고치기에서 다시 고르면 그것. 그 자리의 본에 달 수 있는 칸만 보여 준다", async () => {
+    withCanvas();
+    h.completion.mockResolvedValueOnce(call("wear_draw", { wear_shape: SHAPE, wear_cut: "cape", wear_deco: { neck: "hood", hem: "zigzag", c: "gold" } }));
+    h.completion.mockResolvedValueOnce(call("wear_fix", { keep: true, wear_deco: { neck: "lace" } }));
+    expect((await drawWear("망토", "top"))!.shape).toEqual({ ...validateShape(SHAPE), deco: { neck: "hood", c: "gold" } }); // 그대로 두기면 처음 것
+    expect(JSON.stringify(h.completion.mock.calls[1][0])).toContain("지금 장식");
+    h.completion.mockResolvedValueOnce(call("wear_draw", { wear_shape: SHAPE, wear_cut: "pants", wear_deco: { hem: "rib" } }));
+    h.completion.mockResolvedValueOnce(call("wear_fix", { wear_deco: { pocket: "flap" } }));
+    expect((await drawWear("바지", "bottom"))!.shape.deco).toEqual({ pocket: "flap" });
+    h.completion.mockResolvedValueOnce(call("wear_draw", { wear_shape: SHAPE, wear_cut: "top" }));
+    h.completion.mockResolvedValueOnce(call("wear_fix", { keep: true }));
+    expect((await drawWear("옷", "top"))!.shape).not.toHaveProperty("deco");
+    const props = (h.completion.mock.calls[0][1] as { tools: { function: { parameters: { required: string[]; properties: { wear_deco: { properties: object } } } } }[] }).tools[0].function.parameters;
+    expect(Object.keys(props.properties.wear_deco.properties)).toEqual(["neck", "hem", "close", "pocket", "len", "c"]);
+    expect(props.required).not.toContain("wear_deco");
+    expect(JSON.stringify(props)).not.toMatch(/예:|예시|예\)/);
+  });
+
   it("본이 없거나 자리에 안 맞으면 검사가 고칠 거리로 알리고, 고치기에서 고른 본을 따른다 — 못 고르면 그 자리의 기본 본. 두 자리 본이면 윗옷 자리에 놓인다", async () => {
     withCanvas();
     h.completion.mockResolvedValueOnce(call("wear_draw", { wear_shape: SHAPE, wear_cut: "jacket" })); // 아랫옷 자리에 자켓

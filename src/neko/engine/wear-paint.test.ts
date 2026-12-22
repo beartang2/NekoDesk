@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNeko, type NekoController } from "./neko-engine";
 import { WEAR_FRAME, WEAR_NECK_FUR, WEAR_SLOTS, WEAR_TAIL_AT, neckLift, wearBox, wearFrame, wearTexBox } from "./wear-frame";
 import { GARMENT_BOX, WEAR_CUTS } from "./wear-cut";
+import { DECO } from "./gift-shape";
 
 /**
  * 입은 것 그리기(docs/neko-wear-look.md): 자리마다 미리 그린 그림을 그 부위의 변환 그대로 찍는다 — 머리 것은 머리 좌표, 옷·목 것은
@@ -44,7 +45,8 @@ beforeEach(() => {
       : (...a: unknown[]) => { if (k === "setTransform") xf = a as number[]; log.push({ k, a, xf: [...xf] }); },
     set: (t, k: string, v) => { sets.push(k); t[k] = v; return true; },
   });
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as never);
+  // 도형을 구워 두는 그림(gift-shape bakeOf — 모양마다 한 번, 여러 자리가 나눠 쓴다)은 자리의 그림으로 세지 않는다
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement, _t: string, o?: { willReadFrequently?: boolean }) { if (o?.willReadFrequently) made = made.filter((c) => c !== this); return ctx; } as never);
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -85,6 +87,7 @@ describe("소품(머리·목·꼬리): 자리마다 한 장", () => {
     for (const slot of ["head", "neck", "tail"] as const) expect(prop(slot)).toBeTruthy();
     const one = engine({ head: shape("red") });
     expect(one.tex).toHaveLength(1);
+    log = []; one.n.draw();
     expect(images().length).toBe(bareImages + 1);
   });
 
@@ -257,6 +260,17 @@ describe("옷(윗옷·아랫옷): 본대로 구운 그림", () => {
     expect(engine(null).n.debug.wearCover()).toEqual({ fur: null, legs: null });
   });
 
+  it("장식: 모자를 고르면 몸 밖 그림이 생기고(자락 없는 본도), 본에 안 맞는 장식은 빠진다. 골지 단이면 소매 끝도 골지", () => {
+    const wear = (cut: string, deco: object) => ({ top: { shape: { ...shape("teal"), deco }, cut } });
+    expect(engine(wear("top", { neck: "hood" })).tex).toHaveLength(3); // 옷감 · 몸 위 · 모자
+    expect(engine(wear("pants", { neck: "hood" })).tex).toHaveLength(2);
+    const cuffs = (deco: object) => (engine(wear("full", deco)).n.debug.wearCover().legs as unknown as { rib: boolean }[]).map((l) => l.rib);
+    expect(cuffs({ hem: "rib" })).toEqual([true, true, true, true]);
+    expect(cuffs({})).toEqual([false, false, false, false]);
+    const { n } = engine();
+    for (const [k, vs] of Object.entries(DECO)) for (const v of vs) for (const cut of WEAR_CUTS) expect(() => { n.setWear(wear(cut, { [k]: v, c: "gold" }) as never); n.draw(); }).not.toThrow();
+  });
+
   it("본은 일곱 가지 다 구워진다", () => {
     for (const cut of WEAR_CUTS) expect(drawn(GBOX).length + engine({ top: garment(cut) }).tex.length).toBeGreaterThan(1);
   });
@@ -265,9 +279,9 @@ describe("옷(윗옷·아랫옷): 본대로 구운 그림", () => {
 describe("긴 털", () => {
   it("옷이 덮은 곳의 털 다발은 경로에 넣지 않는다 — 옷 밖으로 털이 삐져나오지 않는다(중모·장모)", () => {
     for (const fur of ["medium", "long"]) {
-      const ops = (wear: Record<string, unknown> | null) => { const { n } = engine(wear, { fur }); pathOps = 0; n.draw(); return pathOps; };
-      const bare = ops(null), clothed = ops({ top: garment("full") });
-      expect(clothed).toBeLessThan(bare - 60); // 몸통 털 다발 경로가 빠졌다(옷을 오려 내는 경로가 하나 늘어도)
+      const ops = (wear: Record<string, unknown> | null, f: string) => { const { n } = engine(wear, { fur: f }); pathOps = 0; n.draw(); return pathOps; };
+      const added = (f: string) => ops({ top: garment("full") }, f) - ops(null, f); // 옷·소매가 더하는 경로
+      expect(added(fur)).toBeLessThan(added("short") - 60); // 털 다발이 없는 단모보다 그만큼 덜 는다 = 몸통 털 다발 경로가 빠졌다
       const cover = engine({ top: garment("full") }, { fur }).n.debug.wearCover();
       expect(cover.fur!.every(Boolean)).toBe(true);
     }
@@ -292,11 +306,11 @@ describe("매 프레임 비용", () => {
     expect(blur(worn.n)).toBe(bareBlur);
   });
 
-  it("프레임마다 더하는 것: 찍기는 소품 셋 + 옷 그림(자켓 + 바지는 몸 위 둘, 망토는 몸 위·자락), 오려 내기는 옷 하나(자락이 있으면 하나 더)와 목 것 하나", () => {
+  it("프레임마다 더하는 것: 찍기는 소품 셋 + 옷 그림(자켓 + 바지는 몸 위 둘, 망토는 몸 위·자락), 오려 내기는 옷 하나(자락이 있으면 하나 더)와 목 것 하나, 소매마다 둘", () => {
     const count = (n: Engine) => { log = []; n.draw(); return { images: images().length, clips: log.filter((c) => c.k === "clip").length }; };
     const bare = count(engine(null).n), worn = count(engine(ALL).n), cape = count(engine({ top: garment("cape") }).n);
     expect(worn.images - bare.images).toBe(5);
-    expect(worn.clips - bare.clips).toBe(2); // 옷 하나 + 목 것(바닥에서 자르는 네모)
+    expect(worn.clips - bare.clips).toBe(2 + 4 * 2); // 옷 하나 + 목 것(바닥에서 자르는 네모) + 소매 넷(끝동 밑·끊는 선)
     expect(cape.images - bare.images).toBe(2);
     expect(cape.clips - bare.clips).toBe(2);
   });

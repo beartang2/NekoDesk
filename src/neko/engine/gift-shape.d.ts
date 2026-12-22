@@ -34,7 +34,23 @@ export interface GiftShape {
   run?: true;
   /** 칸 높이를 이 y(위가 음수)까지로 고정한다 — 단계마다 모양이 바뀌어도(별이 달림·뚜껑이 솟음) 그림 크기가 변하지 않게. 모델에겐 안 알린다 */
   fit?: number;
+  /** 옷의 장식(윗옷·아랫옷 자리의 것만). 없으면 장식 없는 옷 */
+  deco?: WearDeco;
 }
+/** 옷의 장식: 네코가 고른 것만 있다. 본에 안 맞는 것은 그릴 때 빠진다(wear-cut DECO_FOR) */
+export interface WearDeco {
+  neck?: "rib" | "collar" | "lace" | "hood";
+  hem?: "rib" | "wave" | "lace" | "trim";
+  close?: "buttons" | "bow" | "clasp";
+  pocket?: "patch" | "flap";
+  len?: "short";
+  /** 장식 색 */
+  c?: GiftColor;
+}
+export const DECO: { neck: string[]; hem: string[]; close: string[]; pocket: string[]; len: string[] };
+/** 아는 값만 남긴다. 남는 것이 없으면 null */
+export function validDeco(raw: unknown): WearDeco | null;
+export function rgbFor(c: string): [number, number, number];
 
 export const GIFT_PALETTE: Record<GiftBase, string>;
 /** 툴 스키마에 줄 색 이름 전부(이름 · 이름.dark · 이름.light) */

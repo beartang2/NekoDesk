@@ -1,7 +1,8 @@
 import { fetchCompletionMessage } from "./llm-client";
 import type { OpenAiToolSchema } from "./types";
-import { DEFAULT_SHAPE, MAX_PARTS, drawShape, shapeBounds, validateShape, type GiftShape } from "../neko/engine/gift-shape";
+import { DECO, DEFAULT_SHAPE, GIFT_COLORS, MAX_PARTS, drawShape, shapeBounds, validDeco, validateShape, type GiftShape } from "../neko/engine/gift-shape";
 import { GARMENT_SLOTS, WEAR_CUTS, WEAR_CUT_GUIDE, WEAR_CUT_LABEL, WEAR_CUT_SLOTS, WEAR_GRID, WEAR_GUIDE, WEAR_LABEL, cutOf, type WearCut, type WearSlot } from "../neko/wearSlots";
+import { DECO_FOR } from "../neko/engine/wear-cut";
 import { DRAW_TOKENS, GIFT_SHAPE_SCHEMA, drawingHow, partsCut } from "./gift-draw";
 
 /**
@@ -14,6 +15,7 @@ import { DRAW_TOKENS, GIFT_SHAPE_SCHEMA, drawingHow, partsCut } from "./gift-dra
  * 윗옷·아랫옷 자리면 옷 본(wear_cut — 그 자리에 놓이거나 그 자리를 차지하는 본만, 설명은 wearSlots WEAR_CUT_GUIDE 의 구조 말)도 같이 고른다.
  * 그린 도형은 옷감이 되고 본이 모양을 정한다(사용자 결정 2026-12-11). 본이 없거나 자리에 안 맞으면 검사가 고칠 거리로 알리고, 고치기에서도
  * 못 고르면 그 자리의 기본 본. 두 자리를 차지하는 본이면 놓이는 자리는 본을 따른다(DrawnWear.slot).
+ * 장식(wear_deco — 목·밑단·여밈·주머니·길이·색)은 고르고 싶을 때만 고른다(사용자 결정 2026-12-22: 장식은 네코가 고르게). 모양의 deco 에 실려 저장된다.
  */
 
 const SHAPE = {
@@ -37,13 +39,34 @@ const cutField = (slot: WearSlot, more = "") => {
   };
 };
 
+const DECO_TEXT: Record<keyof typeof DECO, string> = {
+  neck: "목둘레. rib 골지 단·collar 접힌 깃·lace 레이스·hood 등 뒤로 접힌 모자",
+  hem: "밑단. rib 골지 단·wave 물결·lace 레이스·trim 색 테두리",
+  close: "여밈. buttons 단추·bow 리본·clasp 쇠 장식",
+  pocket: "주머니. patch 덧댄 것·flap 뚜껑 달린 것",
+  len: "길이. short 짧게",
+};
+/** 장식 칸: 그 자리의 본에 달 수 있는 것만. 어느 본에 달 수 있는지는 코드가 아는 대로 적는다. 고르지 않아도 된다 */
+const decoField = (slot: WearSlot, more = "") => {
+  const cuts = cutsFor(slot).filter((c) => DECO_FOR[c].length);
+  const keys = (Object.keys(DECO) as (keyof typeof DECO)[]).map((k) => [k, cuts.filter((c) => DECO_FOR[c].includes(k))] as const).filter(([, on]) => on.length);
+  return {
+    type: "object",
+    description: `옷에 다는 장식${more}. 달고 싶은 칸만 적는다. 안 적은 것은 달리지 않는다`,
+    properties: {
+      ...Object.fromEntries(keys.map(([k, on]) => [k, { type: "string", enum: DECO[k], description: DECO_TEXT[k] + (on.length < cuts.length ? ` (본이 ${on.join("·")} 일 때만)` : "") }])),
+      c: { type: "string", enum: GIFT_COLORS, description: "장식 색. 안 적으면 옷감 색을 따른다" },
+    },
+  };
+};
+
 const drawTool = (slot: WearSlot) => ({
   type: "function",
   function: {
     name: "wear_draw",
     description: "입을 것을 그 자리의 칸에 그린다",
     parameters: garment(slot)
-      ? { type: "object", properties: { wear_shape: SHAPE, wear_cut: cutField(slot) }, required: ["wear_shape", "wear_cut"] }
+      ? { type: "object", properties: { wear_shape: SHAPE, wear_cut: cutField(slot), wear_deco: decoField(slot) }, required: ["wear_shape", "wear_cut"] }
       : { type: "object", properties: { wear_shape: SHAPE }, required: ["wear_shape"] },
   },
 }) as OpenAiToolSchema;
@@ -58,7 +81,7 @@ const fixTool = (slot: WearSlot) => ({
       properties: {
         keep: { type: "boolean", description: "고칠 데가 없으면 true 만 낸다. 이때 wear_shape 는 적지 않는다" },
         wear_shape: SHAPE,
-        ...(garment(slot) ? { wear_cut: cutField(slot, ". 바꿀 때만 적는다") } : {}),
+        ...(garment(slot) ? { wear_cut: cutField(slot, ". 바꿀 때만 적는다"), wear_deco: decoField(slot, "(바꿀 때만, 남길 것까지 다 적는다)") } : {}),
       },
     },
   },
@@ -145,7 +168,7 @@ export async function drawWear(title: string, slot: WearSlot, about = "", signal
   const cuts = cutsFor(slot), okCut = (v: unknown): v is WearCut => (cuts as unknown[]).includes(v);
   const first = validateShape(raw), problems = wearProblems(raw, first);
   if (cuts.length && !okCut(drawn?.wear_cut)) problems.push(`본(wear_cut)이 없거나 ${WEAR_LABEL[slot]} 자리에 안 맞는다 — ${cuts.join("·")} 중 하나`);
-  let fixedCut: unknown;
+  let fixedCut: unknown, deco = cuts.length ? validDeco(drawn?.wear_deco) : null;
   let fixedRaw: unknown = null;
   const url = signal?.aborted ? null : renderInGrid(first);
   if (url) {
@@ -159,7 +182,7 @@ export async function drawWear(title: string, slot: WearSlot, about = "", signal
               `네가 '${title}'(으)로 ${WEAR_LABEL[slot]} 자리에 그린 그림이야. 점선이 그 자리의 칸이다. 그 자리에 입었을 때 바로 '${title}'인 걸 ` +
               "알아볼까? 알아보기 어렵거나 자리 설명과 안 맞는 데가 있으면 고쳐 wear_shape 를 다시 내. 이미 잘 맞으면 keep 만 true 로 내.\n\n" +
               (problems.length ? `앱이 검사하다 고친 것:\n${problems.map((p) => `- ${p}`).join("\n")}\n\n` : "") +
-              `지금 모양: ${JSON.stringify({ parts: first.parts })}${okCut(drawn?.wear_cut) ? `\n지금 본: ${drawn!.wear_cut}` : ""}\n\n${guide}` },
+              `지금 모양: ${JSON.stringify({ parts: first.parts })}${okCut(drawn?.wear_cut) ? `\n지금 본: ${drawn!.wear_cut}` : ""}${deco ? `\n지금 장식(그림에는 안 보인다): ${JSON.stringify(deco)}` : ""}\n\n${guide}` },
             { type: "image_url", image_url: { url } },
           ],
         },
@@ -171,16 +194,18 @@ export async function drawWear(title: string, slot: WearSlot, about = "", signal
     const f = fix?.toolCalls.find((c) => c.name === "wear_fix")?.params;
     if (f && f.keep !== true && f.wear_shape && typeof f.wear_shape === "object") fixedRaw = f.wear_shape;
     fixedCut = f?.wear_cut;
+    if (cuts.length && f && f.keep !== true && f.wear_deco && typeof f.wear_deco === "object") deco = validDeco(f.wear_deco);
   }
   // 고친 것이 쓸 만하면 그것, 아니면 처음 것. 둘 다 쓸 만한 도형이 없으면 못 그린 것
   const fixed = fixedRaw ? validateShape(fixedRaw) : null;
   const usable = (s: GiftShape | null) => !!s && s !== DEFAULT_SHAPE && s.parts.length > 0;
-  const shape = usable(fixed) ? fixed! : usable(first) ? first : null;
-  if (!shape) return null;
+  const base = usable(fixed) ? fixed! : usable(first) ? first : null;
+  if (!base) return null;
+  const shape = deco ? { ...base, deco } : base;
   // 본: 고치기에서 고른 것 → 처음 것 → 그 자리의 기본 본. 놓이는 자리는 본을 따른다
   const cut = cuts.length ? (okCut(fixedCut) ? fixedCut : okCut(drawn?.wear_cut) ? drawn.wear_cut : (cutOf(undefined, slot) as WearCut)) : undefined;
   return {
-    shape, first, problems, cut: partsCut(`입을 것 '${title}'`, shape === fixed ? fixedRaw : raw),
+    shape, first, problems, cut: partsCut(`입을 것 '${title}'`, base === fixed ? fixedRaw : raw),
     slot: cut ? (WEAR_CUT_SLOTS[cut][0] as WearSlot) : slot, ...(cut ? { wearCut: cut } : {}),
   };
 }

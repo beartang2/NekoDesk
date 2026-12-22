@@ -2465,10 +2465,23 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     c.legs.forEach((L, li) => {
       const sl = wornLegs[li];
       if (L.far !== far || !sl) return;
-      const sm = legSamples(L), end = Math.max(1, Math.round((sm.length - 1) * sl.reach)), cuff = Math.max(0, end - 2);
-      const dots = (i0, i1, col) => { g.fillStyle = col; g.beginPath(); for (let i = i0; i <= i1; i++) { const [x, y, r] = sm[i], q = r * legK + 3 * S; g.moveTo(x + q, y); g.arc(x, y, q, 0, TAU); } g.fill(); };
-      dots(cuff, end, sl.cuff); // 끝동을 먼저, 그 위에 소매를 덮어 끝의 띠만 남긴다
-      if (cuff > 0) dots(0, cuff - 1, sl.col);
+      const sm = legSamples(L), end = Math.max(1, Math.round((sm.length - 1) * sl.reach));
+      // 다리와 직각으로 곧게 끊고 끝에 단을 두른다(골지 단이면 골도)
+      const [ex, ey, er] = sm[end], b = sm[Math.max(0, end - 3)], L0 = Math.hypot(ex - b[0], ey - b[1]) || 1, ux = (ex - b[0]) / L0, uy = (ey - b[1]) / L0, R = er * legK + 4 * S, cw = 4.6 * S;
+      const quad = (a0, a1) => { g.beginPath(); g.moveTo(ex + ux * a0 - uy * R, ey + uy * a0 + ux * R); g.lineTo(ex + ux * a1 - uy * R, ey + uy * a1 + ux * R); g.lineTo(ex + ux * a1 + uy * R, ey + uy * a1 - ux * R); g.lineTo(ex + ux * a0 + uy * R, ey + uy * a0 - ux * R); g.closePath(); };
+      const free = new Path2D(), tipDots = new Path2D(); // 끝 가까운 동그라미만 끊는 선으로 오린다(접힌 다리의 넓적다리는 그대로 덮는다)
+      for (let i = 0; i <= Math.min(sm.length - 1, end + 4); i++) { const [x, y, r] = sm[i], q = r * legK + 3 * S, near = i > end - Math.ceil((er * legK + 4 * S) / (1.6 * S)) - 1, P = near ? tipDots : free; P.moveTo(x + q, y); P.arc(x, y, q, 0, TAU); }
+      g.save(); // 편 다리: 끝동 바로 아래는 비운다(접힌 다리의 넓적다리는 그대로 덮는다)
+      const h0 = sm[0], hm = sm[Math.min(sm.length - 1, Math.round(end * 0.5))], hl = Math.hypot(hm[0] - h0[0], hm[1] - h0[1]) || 1;
+      if (((hm[0] - h0[0]) * ux + (hm[1] - h0[1]) * uy) / hl > 0.1) { const cut = new Path2D(); cut.rect(ex - 900, ey - 900, 1800, 1800); cut.moveTo(ex - uy * R, ey + ux * R); cut.lineTo(ex + ux * 9 * S - uy * R, ey + uy * 9 * S + ux * R); cut.lineTo(ex + ux * 9 * S + uy * R, ey + uy * 9 * S - ux * R); cut.lineTo(ex + uy * R, ey - ux * R); cut.closePath(); g.clip(cut, "evenodd"); }
+      g.fillStyle = sl.col; g.fill(free); g.restore(); g.fillStyle = sl.col;
+      g.save(); const half = new Path2D(); half.moveTo(ex - uy * 60 * S, ey + ux * 60 * S); half.lineTo(ex + uy * 60 * S, ey - ux * 60 * S); half.lineTo(ex + uy * 60 * S - ux * 90 * S, ey - ux * 60 * S - uy * 90 * S); half.lineTo(ex - uy * 60 * S - ux * 90 * S, ey + ux * 60 * S - uy * 90 * S); half.closePath();
+      g.clip(half); g.fill(tipDots);
+      g.strokeStyle = "rgba(58, 44, 52, 0.08)"; g.lineWidth = 3 * S; const m = sm[Math.max(0, end - 9)]; g.beginPath(); g.moveTo(m[0] - uy * R, m[1] + ux * R); g.quadraticCurveTo(m[0] + ux * 3 * S, m[1] + uy * 3 * S, m[0] + uy * R, m[1] - ux * R); g.stroke();
+      quad(-cw, 0); g.fillStyle = sl.cuff; g.fill();
+      if (sl.rib && !PIXDRAW) { g.strokeStyle = "rgba(58, 44, 52, 0.2)"; g.lineWidth = 0.6 * S; for (let k = -R; k <= R; k += 1.9 * S) { g.beginPath(); g.moveTo(ex - ux * cw - uy * k, ey - uy * cw + ux * k); g.lineTo(ex - uy * k, ey + ux * k); g.stroke(); } }
+      g.strokeStyle = "rgba(58, 44, 52, 0.28)"; g.lineWidth = 0.8 * S; g.beginPath(); g.moveTo(ex - ux * cw - uy * R, ey - uy * cw + ux * R); g.lineTo(ex - ux * cw + uy * R, ey - uy * cw - ux * R); g.stroke();
+      g.restore();
     });
   }
   /**
@@ -3019,7 +3032,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
      부위의 변환 그대로 옮겨 찍기만 한다(drawImage 한 번씩) — 도형을 다시 그리지 않고 흐림(shadowBlur)도 다시 계산하지 않는다.
      입은 것·크기(S)·화면 배율(DPR)이 바뀌거나 iOS 가 그림을 버렸을 때만 다시 만든다. 움직임(mv)이 든 도형은 멈춘 모습으로 */
   const wornTex = {};      // 자리 → { canvas, x0, y0, w, h }(로컬 상자). 옷 자리는 over(몸 밖 자락)·legs·covers 도
-  let wornStale = false, wornS = 0, wornD = 0, wornFurLen = "", wornAccent = ""; // wornAccent: 포인트 색을 쓴 입은 것(크리스마스 모자)은 색이 바뀌면 다시 굽는다
+  let wornStale = false, wornS = 0, wornD = 0, wornFurLen = "", wornAccent = "", wornPix = false; // wornAccent: 포인트 색을 쓴 입은 것(크리스마스 모자)은 색이 바뀌면 다시 굽는다
   let wornFur = null;      // 몸통 외곽 점마다: 옷이 덮어 털 다발을 숨기나(옷을 안 입었으면 null)
   let wornLegs = null;     // 다리마다: 소매·바짓가랑이 { reach, col, cuff } 또는 null(옷을 안 입었으면 null)
   /** 소품(머리·목·꼬리)의 몸 쪽 그늘: 몸에 닿는 쪽을 살짝 어둡게 해 붙어 보이게(사용자 결정 2026-12-11 — 부드러운 음영 덧입히기) */
@@ -3049,7 +3062,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     }
   }
   function buildWear() {
-    wornStale = false; wornS = S; wornD = DPR; wornFurLen = cat.fur; wornAccent = theme.accent; setShapeAccent(theme.accent);
+    wornStale = false; wornS = S; wornD = DPR; wornFurLen = cat.fur; wornAccent = theme.accent; wornPix = appearance.pixel === true; setShapeAccent(theme.accent);
     const R = clamp(S * DPR * 1.2, 1, 4); // 로컬 1 = 화면 S·DPR px(체형으로 조금 더 커진다)
     const canvasOf = (w, h) => { const cv = document.createElement("canvas"); cv.width = w; cv.height = h; return cv; };
     for (const slot of WEAR_SLOTS) {
@@ -3057,7 +3070,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       delete wornTex[slot];
       if (!shape) continue;
       if (GARMENT_SLOTS.includes(slot)) { // 옷: 본대로 구운 두 장(몸 위·몸 밖 자락)
-        const G = composeGarment(shape, wornCut[slot], R, canvasOf);
+        const G = composeGarment(shape, wornCut[slot], R, canvasOf, wornPix);
         if (G) wornTex[slot] = { canvas: G.on, ...G.box, over: G.over && { canvas: G.over, ...G.box }, legs: G.legs, covers: G.covers };
         continue;
       }
@@ -3082,7 +3095,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   /** 이번 프레임에 쓸 입은 것 그림들(바뀐 것이 있으면 다시 만든다). 아무것도 안 입었으면 null — 그릴 일이 하나도 없다 */
   function wearTex() {
-    if (wornStale || wornS !== S || wornD !== DPR || wornFurLen !== cat.fur || wornAccent !== theme.accent) buildWear(); // 목 칸은 털 길이를 따른다(wear-frame)
+    if (wornStale || wornS !== S || wornD !== DPR || wornFurLen !== cat.fur || wornAccent !== theme.accent || wornPix !== (appearance.pixel === true)) buildWear(); // 목 칸은 털 길이를 따른다(wear-frame)
     for (const slot of WEAR_SLOTS) if (wornTex[slot]) return wornTex;
     return null;
   }
