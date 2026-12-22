@@ -2,10 +2,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNeko, type NekoController } from "./neko-engine";
 import { blurGrid, gridMean, gridOk, paintBackdrop, type SnapBackdrop } from "./backdrop-grid";
+import { roomWindows } from "./room-window";
 
 /**
  * 사진 뒤 화면 색(사용자 결정 2026-12-17): 마당 사진은 호스트가 찍는 순간 넘긴 8×5 이하 칸의 평균 색을 부드럽게 번진 그라데이션으로 깔고
- * 그 위에 고양이 그림을 얹는다(글자·형체는 안 읽힌다). 못 받으면 예전처럼 옅은 포인트 색. 방·거실은 그대로
+ * 그 위에 고양이 그림을 얹는다(글자·형체는 안 읽힌다). 못 받으면 예전처럼 옅은 포인트 색. 방·거실은 앱이 그린 층(setSnapScene, 2026-12-22)
  */
 const grid = (rgb: number[], cols = 8, rows = 5, frac: SnapBackdrop["frac"] = [0, 0, 1, 1]): SnapBackdrop => ({ cols, rows, rgb, frac });
 const flat = (r: number, g: number, b: number, cols = 8, rows = 5) => grid(Array.from({ length: cols * rows }, () => [r, g, b]).flat(), cols, rows);
@@ -147,13 +148,66 @@ describe("엔진 snap 의 뒤 화면 색", () => {
     }
   });
 
-  it("방·거실은 그대로: 격자를 넘겨도 쓰지 않는다(무대 배경이 이미 그려져 있다)", () => {
+  const room = () => {
     const cv = document.createElement("canvas");
     cv.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, right: 420, bottom: 300, width: 420, height: 300, toJSON() {} });
     const n = createNeko(cv, { wander: false }) as Engine;
     n.setWander(false); n.setChase(false); n.step(240); n.draw();
-    expect(n.snap("방", ramp())).toBe(true);
+    return n;
+  };
+
+  it("방·거실은 화면 색 격자를 안 쓴다(마당 겹창 몫) — 앱 그림(setSnapScene)이 없으면 옅은 포인트 색 위에 고양이뿐", () => {
+    expect(room().snap("방", ramp())).toBe(true);
     expect(photo().calls.filter(([k]) => k === "drawImage")).toHaveLength(1);
+  });
+
+  it("방·거실(사용자 2026-12-22 — 방 사진이 옅은 포인트 색 한 가지였다): 앱이 그린 층을 합친 그림을 포인트 색 위에 사진 전체로 깔고 그 위에 고양이. 그림은 snap 이 자르는 무대 자리(css px)로 받는다", () => {
+    const n = room(), scene = document.createElement("canvas"), asked: { x: number; y: number; w: number; h: number }[] = [];
+    n.setSnapScene((r) => { asked.push(r); return scene; });
+    expect(n.snap("방")).toBe(true);
+    const p = photo(), draws = p.calls.filter(([k]) => k === "drawImage");
+    expect(draws).toHaveLength(2);
+    const [bg, cat] = draws;
+    expect(bg[1]).toBe(scene);
+    expect(bg.slice(2)).toEqual([0, 0, p.c.width, p.c.height]);
+    expect(p.calls.findIndex(([k]) => k === "fillRect")).toBeLessThan(p.calls.indexOf(bg));
+    expect(p.calls.indexOf(bg)).toBeLessThan(p.calls.indexOf(cat));
+    expect(asked).toEqual([{ x: cat[2], y: cat[3], w: cat[4], h: cat[5] }]); // 1배 화면: 캔버스 픽셀 = css px
+  });
+
+  it("방·거실: 그림을 못 받았거나(null·오류) 그 그림 때문에 PNG 를 못 만들면(오염) 옅은 포인트 색으로 — 사진은 그래도 찍힌다", () => {
+    for (const fn of [() => null, () => { throw new Error("x"); }]) {
+      recs.length = 0;
+      const n = room(), got: unknown[] = [];
+      n.on("moment", (m) => got.push(m));
+      n.setSnapScene(fn);
+      expect(n.snap("방")).toBe(true);
+      expect(got).toHaveLength(1);
+      expect(photo().calls.filter(([k]) => k === "drawImage")).toHaveLength(1);
+    }
+    const n = room(), got: unknown[] = [], scene = document.createElement("canvas");
+    n.on("moment", (m) => got.push(m));
+    n.setSnapScene(() => scene);
+    (dataUrl as unknown as { mockImplementationOnce(f: () => never): void }).mockImplementationOnce(() => { throw new DOMException("tainted", "SecurityError"); });
+    expect(n.snap("방")).toBe(true);
+    expect(got).toHaveLength(1);
+    const p = photo();
+    expect(p.calls.filter(([k]) => k === "drawImage")).toHaveLength(1); // 새 캔버스에 배경 없이
+    expect(p.calls.some(([k, im]) => k === "drawImage" && im === scene)).toBe(false);
+  });
+
+  it("창밖 구경(방·거실): 사진 자리를 벽의 창까지 넓힌다 — 창 전체와 고양이 발(바닥)이 같이 든다. 다른 때는 고양이 둘레만", () => {
+    const n = room();
+    n.setRoomWindow("sidebar", true);
+    const plain = n.snapRect()!, win = roomWindows("sidebar", 420, 300)[0];
+    expect(plain.y).toBeGreaterThan(win.y); // 평소 자리엔 창 위쪽이 안 든다
+    n.act("window"); n.step(600); n.draw();
+    const r = n.snapRect()!;
+    expect(r.y).toBeLessThanOrEqual(win.y);
+    expect(r.x).toBeLessThanOrEqual(win.x);
+    expect(r.x + r.w).toBeGreaterThanOrEqual(win.x + win.w);
+    expect(r.y + r.h).toBeGreaterThanOrEqual(n.cat.y + 40); // 고양이 아래(발)까지
+    expect(r.y + r.h).toBeLessThanOrEqual(300);
   });
 
   /** 사진 캔버스의 마지막 drawImage(고양이 그림) 인자와 그 직전의 부드럽게 줄이기 설정 */

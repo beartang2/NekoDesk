@@ -17,6 +17,7 @@ import { useNekoApp } from "./director/stores";
 import { IS_PHONE } from "../lib/platform";
 import { watchRoomHidden } from "./roomHidden";
 import { FAKE_WEATHER, useDevTools } from "./devTools";
+import { roomScene } from "./roomScene";
 
 /**
  * 엔진의 프레임 상한. 폰은 늘 20 — 평소도, 졸거나 누워 있을 때도(폰 발열 측정 2026-12-10: 가만히 둔 채팅 화면이 5분 안에 뜨거워졌다.
@@ -64,6 +65,7 @@ export function ensureNeko(): NekoController {
     // 폰은 날지 않는다(사용자 2026-12-15 — 날 만한 공간이 안 나오고 무겁기만 하다. 맥에서 난 기억만 본다 — neko/selfState). 날씨 놀이 입자도 줄인다(lite)
     ctrl = createNeko(nekoCanvas(), { appearance: useNekoStore.getState().appearance, ...nekoFps(IS_PHONE), fly: !IS_PHONE, lite: IS_PHONE });
     ctrl.setWallCanvas(nekoWallCanvas());
+    ctrl.setSnapScene((r) => roomScene(nekoCanvas(), r)); // 방·거실 사진 배경: 벽·바닥·창문·벽 선물·가구를 같은 자리로(roomScene)
     ctrl.setToys(true); // 낚싯대 바구니(같이 놀기)
     // 폰: 방에 있는 네코가 닫힌 대화 목록 장 속이면 그리지 않고 시간만 흘린다(roomHidden)
     if (IS_PHONE) watchRoomHidden(ctrl);

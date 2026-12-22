@@ -381,9 +381,15 @@ export interface NekoController {
   devDrop(kind: "light" | "high" | "often"): boolean;
   /**
    * 사진첩: 지금 그림에서 고양이 둘레를 찍어 "moment" 로 알린다(tag 를 그대로 돌려준다). 산책 중·멈춤이면 false.
-   * backdrop(마당만): 사진 뒤에 깔 화면 색 격자(8×5 이하 칸의 평균 색 — 호스트가 찍는 순간 한 번 읽어 넘긴다). 없거나 못 쓰면 포인트 색을 옅게 깐다
+   * backdrop(마당만): 사진 뒤에 깔 화면 색 격자(8×5 이하 칸의 평균 색 — 호스트가 찍는 순간 한 번 읽어 넘긴다). 방·거실은 setSnapScene 의 그림.
+   * 둘 다 없거나 못 쓰면 포인트 색을 옅게 깐다
    */
   snap(tag: string, backdrop?: SnapBackdrop | null): boolean;
+  /**
+   * 방·거실 사진 배경: snap 이 자를 무대 자리(css px)를 넘기면 그 자리의 앱 그림(벽·바닥·창문·벽 선물·가구)을 합친 캔버스를 돌려준다.
+   * 무대 자리 전체를 늘려 깐다. null·오류면 포인트 색. 마당에선 안 부른다
+   */
+  setSnapScene(fn: ((r: { x: number; y: number; w: number; h: number }) => CanvasImageSource | null) | null): void;
   /** 마당: 사진 자리(창 좌표 x·y·w·h) — 호스트가 이 뒤 화면 색을 읽을 자리. 못 찍으면(산책·멈춤) null */
   snapRect(): { x: number; y: number; w: number; h: number } | null;
   /**

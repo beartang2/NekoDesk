@@ -9537,16 +9537,21 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   const SNAP_PX = 256;
   /**
    * 사진으로 자를 자리(캔버스 픽셀): 고양이 둘레 180×144·S. 도트 렌더(PIX)에선 캔버스가 도트 한 칸 = 픽셀 하나라 칸 경계(정수)에 맞춰 자른다 —
-   * 정수배로 키울 때 칸이 또렷하게
+   * 정수배로 키울 때 칸이 또렷하게. 방·거실의 창밖 구경은 벽의 창(roomWin)까지 상자를 넓힌다 — 고양이 둘레는 그대로 안에 두고 창틀 둘레 8·S 여유
+   * (사용자 2026-12-22: 창밖 구경 사진에 창이 안 보였다). 무대보다 커지면 무대 전체
    */
   function snapCrop() {
     const cw = PIX ? PIX.cw : canvas.width, ch = PIX ? PIX.ch : canvas.height; // 도트: 칸 수(화면 캔버스는 기기 해상도라 칸 그림은 PIX.dev.low 에 있다)
-    const w = 180 * S * GU, h = 144 * S * GU, sw = Math.min(w, cw), sh = Math.min(h, ch); // GU: 화면 캔버스 한 칸 per css px(슈퍼샘플이어도 칸 기준)
+    let x0 = cat.x - 90 * S, x1 = cat.x + 90 * S, y0 = cat.y - 84 * S; // 무대 css px
+    const win = cat.act && cat.act.key === "window" ? roomWin(cat.act) : null; // 마당은 창이 없다(null) — 엔진이 고양이 앞에 그린 창이 둘레 안에 든다
+    if (win) { const p = 8 * S; x0 = Math.min(x0, win.x - p); x1 = Math.max(x1, win.x + win.w + p); y0 = Math.min(y0, win.y - p); }
+    const w = (x1 - x0) * GU, h = (cat.y + 60 * S - y0) * GU, sw = Math.min(w, cw), sh = Math.min(h, ch); // GU: 화면 캔버스 한 칸 per css px(슈퍼샘플이어도 칸 기준)
+    const lx = (x0 - RX) * GU + (w - sw) / 2, ty = (y0 - RY) * GU;
     if (PIX) {
       const iw = Math.max(1, Math.floor(sw)), ih = Math.max(1, Math.floor(sh));
-      return { sw: iw, sh: ih, sx: clamp(Math.round((cat.x - RX) * GU - iw / 2), 0, cw - iw), sy: clamp(Math.round((cat.y - 84 * S - RY) * GU), 0, ch - ih) };
+      return { sw: iw, sh: ih, sx: clamp(Math.round(lx + (sw - iw) / 2), 0, cw - iw), sy: clamp(Math.round(ty), 0, ch - ih) };
     }
-    return { sw, sh, sx: clamp((cat.x - RX) * GU - sw / 2, 0, cw - sw), sy: clamp((cat.y - 84 * S - RY) * GU, 0, ch - sh) };
+    return { sw, sh, sx: clamp(lx, 0, cw - sw), sy: clamp(ty, 0, ch - sh) };
   }
   /** 마당: 사진 자리(창 좌표 x·y·w·h) — 호스트가 이 자리 뒤 화면 색을 읽어 snap 의 backdrop 으로 넘긴다. 못 찍으면(산책·멈춤) null */
   function snapRect() {
@@ -9554,29 +9559,43 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const { sx, sy, sw, sh } = snapCrop();
     return { x: RX + sx / GU, y: RY + sy / GU, w: sw / GU, h: sh / GU };
   }
+  /** 방·거실 사진 배경(setSnapScene): 호스트가 무대 자리(css px x·y·w·h)에 앱이 그린 벽·바닥·창문·벽 선물·가구를 합쳐 준 캔버스. 없거나 못 그리면 null */
+  let snapScene = null;
+  function setSnapScene(fn) { snapScene = typeof fn === "function" ? fn : null; }
   /**
-   * 사진첩(사용자 설계 2026-12-17, 호스트 neko/nekoPhotos): 이 캔버스에 그린 것(네코·소품)에서 고양이 둘레를 잘라 작은 PNG 로 —
-   * 화면은 담지 않는다. 마당 캔버스는 투명 겹창이라 빈 곳엔 호스트가 넘긴 뒤 화면 색 격자(backdrop — 8×5 이하 칸의 평균 색, 사용자 결정
-   * 2026-12-17)를 부드럽게 번진 그라데이션으로 깔고, 못 받았으면 포인트 색을 옅게 깐다(방·거실은 무대 배경이 그려져 있어 그대로).
+   * 사진첩(사용자 설계 2026-12-17, 호스트 neko/nekoPhotos): 이 캔버스에 그린 것(네코·소품)에서 고양이 둘레를 잘라 작은 PNG 로 — 화면은 담지 않는다.
+   * 이 캔버스는 투명하다(방·거실의 벽·바닥·창문·가구·벽 선물은 앱이 다른 층에 그린다). 그래서 배경을 먼저 깔고 그 위에 얹는다:
+   * - 마당(투명 겹창): 호스트가 넘긴 뒤 화면 색 격자(backdrop — 8×5 이하 칸의 평균 색, 사용자 결정 2026-12-17)를 부드럽게 번진 그라데이션으로
+   * - 방·거실: 호스트(setSnapScene)가 앱이 그린 층을 같은 자리·크기로 합쳐 준 그림(사용자 2026-12-22: 방 사진이 옅은 포인트 색 한 가지였다)
+   * - 못 받았거나 못 그리면(오염된 그림으로 PNG 를 못 만들면 포함) 옅은 포인트 색 — 사진은 늘 찍힌다.
    * emit("moment", { tag, png }). 산책 중·멈춤이면 false
    */
   function snap(tag, backdrop = null) {
     if (AWAY || paused || !canvas.width || !canvas.height) return false;
     const { sx, sy, sw, sh } = snapCrop(), long = Math.max(sw, sh);
     // 원본보다 키우지 않는다(키우면 흐려질 뿐). 도트는 칸이 또렷하게 정수배로(최근접), 그 밖엔 부드럽게 줄인다
-    const out = document.createElement("canvas"), k = PIX ? Math.max(1, Math.floor(SNAP_PX / long)) : Math.min(1, SNAP_PX / long);
-    out.width = Math.max(1, Math.round(sw * k)); out.height = Math.max(1, Math.round(sh * k));
-    const g = out.getContext("2d");
-    if (!g) return false;
-    try {
+    const k = PIX ? Math.max(1, Math.floor(SNAP_PX / long)) : Math.min(1, SNAP_PX / long);
+    const shot = (scene) => {
+      const out = document.createElement("canvas");
+      out.width = Math.max(1, Math.round(sw * k)); out.height = Math.max(1, Math.round(sh * k));
+      const g = out.getContext("2d");
+      if (!g) return null;
       g.fillStyle = shadeHex(accentNow(), 0.82);
       g.fillRect(0, 0, out.width, out.height);
       if (WORLD && backdrop) paintBackdrop(g, out.width, out.height, backdrop); // 못 쓸 격자면 위 포인트 색이 그대로 남는다
+      if (scene) { g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high"; g.drawImage(scene, 0, 0, out.width, out.height); }
       g.imageSmoothingEnabled = !PIX; g.imageSmoothingQuality = "high"; // 줄일 땐 부드럽게(high), 도트를 키울 땐 칸이 번지지 않게
       g.drawImage(PIX ? PIX.dev.low : canvas, sx, sy, sw, sh, 0, 0, out.width, out.height); // 도트: 칸 그림(low)에서 — 화면 캔버스엔 빛 층이 섞여 있다
-      emit("moment", { tag: String(tag), png: out.toDataURL("image/png") });
-      return true;
-    } catch { return false; }
+      return out.toDataURL("image/png");
+    };
+    let scene = null;
+    if (!WORLD && snapScene) { try { scene = snapScene({ x: RX + sx / GU, y: RY + sy / GU, w: sw / GU, h: sh / GU }) || null; } catch { scene = null; } }
+    let png = null;
+    try { png = shot(scene); } catch { png = null; }
+    if (!png && scene) { try { png = shot(null); } catch { png = null; } } // 배경 때문에 못 만들었으면(오염 등) 새 캔버스에 배경 없이 한 번 더
+    if (!png) return false;
+    emit("moment", { tag: String(tag), png });
+    return true;
   }
 
   /* ---------- 픽셀 모드(docs/neko-pixel-mode.md) ----------
@@ -11069,7 +11088,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     devFly,
     devFlyBlock,
     devDrop,
-    snap, snapRect,
+    snap, snapRect, setSnapScene,
     /** 타이핑 쉼(다른 앱에서 타이핑을 잠깐 멈춤). 타이핑일 때만 듣고, 활동이 바뀌면 저절로 꺼진다 */
     setRoomWindow,
     setWeather, lightning, setSnowman,
