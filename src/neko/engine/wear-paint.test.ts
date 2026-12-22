@@ -287,6 +287,13 @@ describe("긴 털", () => {
     }
   });
 
+  it("털이 없는 자리: 중모는 얼굴·등이 매끈하고 앞다리에 털이 없다, 장모는 볼까지 — 중모가 장모보다 다발이 적다", () => {
+    const ops = (fur: string) => { const { n } = engine(null, { fur }); pathOps = 0; n.draw(); return pathOps; };
+    const [s, m, l] = ["short", "medium", "long"].map(ops);
+    expect(m).toBeGreaterThan(s + 60); // 갈기·바지 털·꼬리
+    expect(l).toBeGreaterThan(m + 60); // 볼 갈기·배털·앞다리까지
+  });
+
   it("단모는 털 다발이 없어 달라지지 않는다", () => {
     const ops = (wear: Record<string, unknown> | null) => { const { n } = engine(wear, { fur: "short" }); pathOps = 0; n.draw(); return pathOps; };
     expect(ops({ head: shape("red") })).toBe(ops(null));

@@ -1585,7 +1585,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const q = ballK(), pk = lerp(1, 0.65, L.fold || 0) * lerp(1, 0.75, q), [px, py] = tuck(L.footW[0] + c.face * 1.6 * S, Math.min(L.footW[1], floorLim() - PAW.ry * S * pk), 0.55, q); // 식빵: 발바닥도 접어 작게
       p.moveTo(px + PAW.rx * S * pk, py);
       p.ellipse(px, py, PAW.rx * S * pk, PAW.ry * S * pk, pa, 0, TAU);
-      if (c.fur === "long" && q < 0.5) longFurLeg(p, L);
+      if (furryLeg(L) && q < 0.5) longFurLeg(p, L);
     }
     return p;
   }
@@ -1624,7 +1624,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const r = S * lerp(sh.r0, sh.r1, t) * fluff, root = Math.min(1 + 0.3 * Math.max(0, 1 - t / 0.12), Math.max(1, (8.3 * S) / r));
       const tip = 1 - sh.taper * smooth((t - 0.7) / 0.3); // 끝은 뭉툭하게 끊기지 않고 둥글게 모인다
       const puff = 1 + 0.75 * c.tailS.puff * smooth(t / 0.18); // 꼬리펑: 뿌리만 빼고 굵게
-      const R = r * root * tip * puff * lerp(1, 0.75, ballK());
+      const R = r * root * tip * puff * (c.fur === "short" ? 1 : lerp(0.66, 1.1, smooth(t / 0.5))) * lerp(1, 0.75, ballK()); // 중모·장모: 뿌리는 가늘고 가운데부터 부푼다
       out.push([pts[i][0], Math.min(pts[i][1], floorLim() - R), R]); // 굵은 꼬리도 바닥 위에 얹힌다. 공: 꼬리도 조금 가늘게(원 안에)
     }
     return out;
@@ -1633,7 +1633,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function tailPath() {
     const ts = tailSamples(), p = new Path2D();
     for (const [x, y, r] of ts) { p.moveTo(x + r, y); p.arc(x, y, r, 0, TAU); }
-    if (cat.fur === "long" && ballK() < 0.5) longFurTail(p, ts);
+    if (cat.fur !== "short" && ballK() < 0.5) longFurTail(p, ts);
     if (cat.tailS.puff > 0.05 && ballK() < 0.5) puffTail(p, ts, cat.tailS.puff);
     return { path: p, ts };
   }
@@ -1891,26 +1891,22 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
 
   /* ---------- 털 길이 ---------- */
-  const FUR_FLUFF = { short: 1, medium: 1.22, long: 1.5 }; // 꼬리 굵기 배율
-  /**
-   * 중모: 외곽 바로 바깥에 작은 둥근 털뭉치를 촘촘히 붙여 보송한 가장자리를 만들고,
-   * 두 점마다 끝이 둥근 털 한 가닥을 뒤로 빗긴 듯 얹는다. 몸이 출렁인 쪽 반대로 살짝 눕는다.
-   */
-  function furTufts(p, pts, lenBase, jig, skip = null) {
-    const n = pts.length, s = Math.sign(cat.turn.x) || 1;
-    for (let i = 0; i < n; i++) {
-      if (skip && skip[i]) continue; // 옷이 덮은 자리: 털이 옷 밖으로 삐져나오지 않는다
-      const [tx, ty, nx, ny] = outward(pts, i, s), q = pts[i];
-      const L = lenBase * (0.6 + 0.6 * hash(i)) * S;
-      const r = L * 0.55, cx = q[0] + nx * L * 0.18, cy = Math.min(q[1] + ny * L * 0.18, floorLim() - r);
-      p.moveTo(cx + r, cy); p.arc(cx, cy, r, 0, TAU);
-      if (i % 2 === 0) { // 두 점마다 뒤로 빗긴 듯한 털 한 가닥, 몸이 출렁인 쪽 반대로 살짝 눕는다
-        const lean = (jig ? -(jig[i].vx * tx + jig[i].vy * ty) * 0.003 : 0) - 0.45 * s;
-        let dx = nx + tx * lean, dy = ny + ty * lean;
-        const dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
-        lockPath(p, q[0], q[1], dx, dy, L * 1.25, 2.6 * S, 0);
-      }
-    }
+  const FUR_FLUFF = { short: 1, medium: 1.7, long: 2.05 }; // 꼬리 굵기 배율
+  /** 털이 길어지는 곳(S). 중모는 소말리처럼(사용자 사진 2026-12-22): 얼굴·등·배는 단모처럼 매끈하고, 목·가슴 갈기와 뒷다리 바지 털, 여우 꼬리만 풍성하다.
+   *  장모는 시베리안처럼(같은 날 사진): 볼·목 갈기가 가슴까지 이어지고 배털이 늘어지고 꼬리가 깃털처럼 굵다. mane = 턱 밑 갈기 길이 */
+  const FUR_LONG = { medium: { chest: 9, belly: 0, rear: 10, leg: 1.05, mane: 19 }, long: { chest: 11, belly: 11, rear: 12, leg: 1.3, mane: 22 } };
+  /** 턱 밑 갈기: 머리 뒤(몸 쪽)에 그려 얼굴 윤곽은 그대로 두고, 턱 밑에서 가슴으로 흘러내린다 */
+  function neckMane(p) {
+    const c = cat, sway = reduced.matches ? 0 : 1, q = ballK();
+    if (q > 0.5 || (wornFur && wornFur.some((v, i) => v && BODY_PTS[i][0] > 40))) return; // 공·가슴을 덮은 옷
+    HEAD_PTS.forEach(([lx, ly], i) => {
+      if (ly < 13 || lx > 20) return; // 앞쪽 턱선(+x = 보는 쪽)은 비운다 — 턱 밖으로 끝만 점점이 나왔다
+      const w = 1 - 0.55 * sstep(8, 30, Math.abs(lx)), h = hash(i * 3.7), [x, y] = H2W(lx * 0.9, ly - 5);
+      let dx = (lx / 60) * (Math.sign(c.turn.x) || 1) - c.face * 0.12 - c.head.vx * 0.0012 + Math.sin(time * 1.3 + i) * 0.05 * sway, dy = 1, L = FUR_LONG[c.fur].mane * (0.8 + 0.5 * h) * w * S * (1 - 2 * q);
+      const dl = Math.hypot(dx, dy); dx /= dl; dy /= dl;
+      [dx, dy, L] = floorLock(y, dx, dy, L, -c.face);
+      if (L > 2 * S) lockPath(p, x, y, dx, dy, L, 5 * S * w, (h - 0.5) * 0.4);
+    });
   }
 
   /**
@@ -1947,13 +1943,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
     return [dx, dy, dy > 0 ? Math.min(L, Math.max(0, lim - by) / dy) : L];
   }
-  /** 털 경로(중모 털뭉치·장모 갈기): 몸·머리. 그리기(composeCat)와 이젤 자리 재기(furReach)가 같이 쓴다 */
+  /** 털 경로(중모·장모의 갈기와 바지 털): 몸·머리. 그리기(composeCat)와 이젤 자리 재기(furReach)가 같이 쓴다 */
   function addBodyFur(p) {
-    if (cat.fur === "medium") furTufts(p, bodyWorld(), 5.4 * (1 - 0.35 * ballK()), cat.jig, wornFur);
-    if (cat.fur === "long") longFurBody(p);
+    if (cat.fur !== "short") longFurBody(p);
+    if (cat.fur !== "short") neckMane(p);
   }
   function addHeadFur(p) {
-    if (cat.fur === "medium") furTufts(p, HEAD_PTS.filter(([, y]) => y > -6).map(([x, y]) => H2W(x, y)), 6.2, null);
     if (cat.fur === "long") longFurHead(p);
   }
   /**
@@ -1986,7 +1981,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       arc: (x, y, r) => see(x, y, r),
     };
     addBodyFur(rec); addHeadFur(rec);
-    if (c.fur === "long") { for (const L of c.legs) longFurLeg(rec, L); longFurTail(rec, ts); }
+    if (c.fur !== "short") { for (const L of c.legs) if (furryLeg(L)) longFurLeg(rec, L); longFurTail(rec, ts); }
     if (fur === -Infinity) return 0;
     return Math.max(0, fur - (bare === -Infinity ? bareAll : bare));
   }
@@ -1994,20 +1989,21 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /** 장모 몸통: 등은 매끈하게 두고, 가슴 갈기·배 아래 술·엉덩이 바지털을 길게, 아래로 처지며 뒤로 흐르게. */
   function longFurBody(p) {
     const c = cat, pts = bodyWorld(), n = pts.length, s = Math.sign(c.turn.x) || 1, sway = reduced.matches ? 0 : 1;
-    const back = -c.face; // 꼬리 쪽
+    const back = -c.face, F = FUR_LONG[c.fur]; // 꼬리 쪽
     const vol = p, locks = p;
     for (let i = 0; i < n; i++) {
       if (wornFur && wornFur[i]) continue; // 옷이 덮은 자리: 털 다발이 옷 밖으로 삐져나오지 않는다(사용자: 고슴도치처럼 보였다)
       const [lx, ly] = BODY_PTS[i];
-      const chest = sstep(24, 40, lx) * sstep(-26, -8, ly);
+      const chest = sstep(24, 40, lx) * sstep(-26, -8, ly) * (1 - 0.6 * sstep(8, 24, ly)); // 갈기는 가슴 위쪽이 가장 길고 앞다리 위에서 짧아진다
       const belly = sstep(14, 28, ly);
       const rear = sstep(-34, -44, lx) * sstep(-8, 10, ly);
-      const L0 = 3.5 + 12 * chest + 9 * belly + 8 * rear;
+      const L0 = 3.5 + F.chest * chest + F.belly * belly + F.rear * rear;
       if (L0 < 6) continue; // 등은 매끈하게
-      const drop = Math.max(chest * 0.5, belly * 0.85, rear * 0.7) * (1 - ballK()); // 얼마나 아래로 처지는지(공은 바깥으로만)
+      const drop = Math.max(chest * 0.85, belly * 0.85, rear * 0.7) * (1 - ballK()); // 얼마나 아래로 처지는지(공은 바깥으로만)
       const [tx, ty, nx, ny] = outward(pts, i, s), q = pts[i], j = c.jig[i];
       const L = L0 * S * (1 - 0.65 * ballK()), r = L * 0.4; // 공: 짧게(긴 다발이 바닥 밑으로 처졌다)
-      const vx = q[0] + nx * L * 0.1, vy = Math.min(q[1] + ny * L * 0.1, floorLim() - r);
+      const out = lerp(0.1, 0.25, belly * (1 - ballK())); // 배털은 바탕부터 부풀린다(가닥만 길면 앙상하다). 가슴은 턱보다 앞으로 튀어나오지 않게 아래로만 흐른다(사용자 2026-12-22)
+      const vx = q[0] + nx * L * out, vy = Math.min(q[1] + ny * L * out, floorLim() - r);
       vol.moveTo(vx + r, vy); vol.arc(vx, vy, r, 0, TAU);
       // 한 자리에 길고 짧은 다발 두 개: 바깥과 아래 사이로, 뒤(꼬리 쪽)로 흐르고,
       // 몸이 출렁이면 반대쪽으로 눕고, 아주 천천히 살랑인다
@@ -2016,26 +2012,30 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         let dy = lerp(ny, 1, drop) - j.vy * 0.0012;
         const dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
         let Lk = L * k * (0.65 + 0.6 * hash(i * h + 0.5));
-        const bx = q[0] + tx * o * 5 * S - nx * Lk * 0.3, by = q[1] + ty * o * 5 * S - ny * Lk * 0.3;
+        const bx = q[0] + tx * o * 5 * S + nx * (L * (out - 0.1) - Lk * 0.3), by = q[1] + ty * o * 5 * S + ny * (L * (out - 0.1) - Lk * 0.3);
         [dx, dy, Lk] = floorLock(by, dx, dy, Lk, back);
         if (Lk < 2 * S) continue;
-        lockPath(locks, bx, by, dx, dy, Lk, clamp(L0 * 0.36, 2.8, 5.4) * S, (hash(i * h + 2) - 0.5) * 0.4);
+        lockPath(locks, bx, by, dx, dy, Lk, clamp(L0 * 0.36, 2.8, 6.4) * S, (hash(i * h + 2) - 0.5) * 0.4);
       }
     }
   }
   /** 장모 다리: 넓적다리·정강이를 덮는 털 다발이 바깥·아래·뒤로 처진다. 발로 갈수록 짧아져 발목 아래는 매끈. */
+  const furryLeg = (L) => cat.fur === "long" || (cat.fur === "medium" && !L.front);
   function longFurLeg(p, L) {
     const c = cat, sm = legSamples(L), n = sm.length, back = -c.face, sway = reduced.matches ? 0 : 1;
     for (let i = 1; i < n - 1; i += 2) {
       const t = i / (n - 1);
       if (t > 0.72) break;
+      if (c.fur === "medium" && t < 0.2) continue; // 넓적다리 위쪽은 매끈하게
       if (wornLegs && wornLegs[L.idx] && t <= wornLegs[L.idx].reach + 0.06) continue; // 소매·바짓가랑이가 덮은 데는 다리 털도 안 나온다
       const [x, y, r] = sm[i], a = sm[i - 1], b = sm[i + 1];
       let tx = b[0] - a[0], ty = b[1] - a[1];
       const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
-      const Lk0 = lerp(9, 3, t / 0.72) * S;
+      const Lk0 = lerp(9, 3, t / 0.72) * S * FUR_LONG[c.fur].leg;
       for (const side of [-1, 1]) {
-        const nx = -ty * side, ny = tx * side, h = hash(L.idx * 7.1 + i * 1.7 + side);
+        const nx = -ty * side, ny = tx * side;
+        if (c.fur === "medium" && nx * back < 0) continue; // 바지 털은 다리 뒤쪽에만
+        const h = hash(L.idx * 7.1 + i * 1.7 + side);
         let dx = nx * 0.5 + back * 0.35 + Math.sin(time * 1.5 + i + L.idx) * 0.05 * sway, dy = ny * 0.5 + 0.8;
         const dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
         let Lk = Lk0 * (0.7 + 0.5 * h);
@@ -2486,7 +2486,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     c.legs.forEach((L, li) => {
       if (L.far !== far) return;
       const sm = legSamples(L), n = sm.length;
-      const legK = c.fur === "long" ? 2.3 : 1; // 장모 다리 털 다발까지 칠한다
+      const legK = furryLeg(L) ? 2.3 : 1; // 장모 다리 털 다발까지 칠한다
       const items = sm.map(([x, y, r], i) => [x, y, r * legK + 3 * S, i / (n - 1)]);
       items.push([L.footW[0] + c.face * 1.6 * S, L.footW[1], (PAW.rx + 3) * S, 1]);
       stamp(g, items, legs[li]);
@@ -2495,16 +2495,16 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /** 소매·바짓가랑이: 다리 뿌리에서 reach 까지를 옷 색으로 덮고 끝동은 조금 어둡게. 다리 실루엣으로 오려 낸 안에서 부른다 */
   function paintSleeves(g, far) {
     if (!wornLegs) return;
-    const c = cat, legK = c.fur === "long" ? 2.3 : 1;
-    c.legs.forEach((L, li) => {
+    // 소매 밑에는 다리 털이 없다(longFurLeg 가 건너뛴다) — 털 폭으로 칠하면 발까지 번졌다
+    cat.legs.forEach((L, li) => {
       const sl = wornLegs[li];
       if (L.far !== far || !sl) return;
       const sm = legSamples(L), end = Math.max(1, Math.round((sm.length - 1) * sl.reach));
       // 다리와 직각으로 곧게 끊고 끝에 단을 두른다(골지 단이면 골도)
-      const [ex, ey, er] = sm[end], b = sm[Math.max(0, end - 3)], L0 = Math.hypot(ex - b[0], ey - b[1]) || 1, ux = (ex - b[0]) / L0, uy = (ey - b[1]) / L0, R = er * legK + 4 * S, cw = 4.6 * S;
+      const [ex, ey, er] = sm[end], b = sm[Math.max(0, end - 3)], L0 = Math.hypot(ex - b[0], ey - b[1]) || 1, ux = (ex - b[0]) / L0, uy = (ey - b[1]) / L0, R = er + 4 * S, cw = 4.6 * S;
       const quad = (a0, a1) => { g.beginPath(); g.moveTo(ex + ux * a0 - uy * R, ey + uy * a0 + ux * R); g.lineTo(ex + ux * a1 - uy * R, ey + uy * a1 + ux * R); g.lineTo(ex + ux * a1 + uy * R, ey + uy * a1 - ux * R); g.lineTo(ex + ux * a0 + uy * R, ey + uy * a0 - ux * R); g.closePath(); };
       const free = new Path2D(), tipDots = new Path2D(); // 끝 가까운 동그라미만 끊는 선으로 오린다(접힌 다리의 넓적다리는 그대로 덮는다)
-      for (let i = 0; i <= Math.min(sm.length - 1, end + 4); i++) { const [x, y, r] = sm[i], q = r * legK + 3 * S, near = i > end - Math.ceil((er * legK + 4 * S) / (1.6 * S)) - 1, P = near ? tipDots : free; P.moveTo(x + q, y); P.arc(x, y, q, 0, TAU); }
+      for (let i = 0; i <= Math.min(sm.length - 1, end + 4); i++) { const [x, y, r] = sm[i], q = r + 3 * S, near = i > end - Math.ceil((er + 4 * S) / (1.6 * S)) - 1, P = near ? tipDots : free; P.moveTo(x + q, y); P.arc(x, y, q, 0, TAU); }
       g.save(); // 편 다리: 끝동 바로 아래는 비운다(접힌 다리의 넓적다리는 그대로 덮는다)
       const h0 = sm[0], hm = sm[Math.min(sm.length - 1, Math.round(end * 0.5))], hl = Math.hypot(hm[0] - h0[0], hm[1] - h0[1]) || 1;
       if (((hm[0] - h0[0]) * ux + (hm[1] - h0[1]) * uy) / hl > 0.1) { const cut = new Path2D(); cut.rect(ex - 900, ey - 900, 1800, 1800); cut.moveTo(ex - uy * R, ey + ux * R); cut.lineTo(ex + ux * 9 * S - uy * R, ey + uy * 9 * S + ux * R); cut.lineTo(ex + ux * 9 * S + uy * R, ey + uy * 9 * S - ux * R); cut.lineTo(ex + uy * R, ey - ux * R); cut.closePath(); g.clip(cut, "evenodd"); }
@@ -2576,7 +2576,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     }
 
     const clipped = (path, paint) => { ctx.save(); ctx.clip(path); paint(ctx); ctx.restore(); };
-    const tailK = c.fur === "long" ? 2.4 : 1.2, nT = tail.ts.length;
+    const tailK = c.fur !== "short" ? 1.8 : 1.2, nT = tail.ts.length;
     // 꼬리·다리: 뿌리→끝 색 띠를 찍는다(찍는 동그라미가 실루엣보다 커서 빈틈이 없다)
     // 꼬리 것은 꼬리 바로 위에, 옷은 몸통 실루엣에 맞춰, 목 것은 머리 밑에, 머리 것은 머리 위에
     const paintTail = () => {
@@ -7804,7 +7804,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const at = (x, y) => { see(x, y); px = x; py = y; };
       const rec = { moveTo: at, lineTo: at, closePath() {}, quadraticCurveTo: (a, b, x, y) => { const u = 0.5; see(u * u * px + 2 * u * u * a + u * u * x, u * u * py + 2 * u * u * b + u * u * y); at(x, y); }, arc: (x, y, r) => see(x, y, r) };
       addBodyFur(rec); addHeadFur(rec);
-      if (c.fur === "long") { for (const L of c.legs) longFurLeg(rec, L); longFurTail(rec, ts); }
+      if (c.fur !== "short") { for (const L of c.legs) if (furryLeg(L)) longFurLeg(rec, L); longFurTail(rec, ts); }
     }
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     for (const [x, y, r] of pts) { x0 = Math.min(x0, x - r); x1 = Math.max(x1, x + r); y0 = Math.min(y0, y - r); y1 = Math.max(y1, y + r); }
