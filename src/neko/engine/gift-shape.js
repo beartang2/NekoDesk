@@ -51,7 +51,7 @@ const num = (v, lo, hi, dflt) => (typeof v === "number" && Number.isFinite(v) ? 
 function color(c) {
   if (typeof c !== "string") return "gray";
   const [base, tone, extra] = c.split(".");
-  if (extra !== undefined || (base !== "accent" && !Object.hasOwn(GIFT_PALETTE, base))) return "gray";
+  if (extra !== undefined || (base !== "accent" && base !== "santa" && !Object.hasOwn(GIFT_PALETTE, base))) return "gray";
   return tone === "dark" || tone === "light" ? `${base}.${tone}` : base;
 }
 /** 빛 색(glow): 팔레트 이름만. 아니면 빛 없음(undefined) — 색 칸처럼 회색으로 바꾸지 않는다 */
@@ -227,10 +227,12 @@ export function glowBox(shape) {
 }
 
 /**
- * 색 "accent"(.dark·.light) = 고른 포인트 색 — 크기가 아니라 색을 따르는 꾸밈(크리스마스 트리·상자·산타 모자, neko/xmasShapes). 모델의 색
+ * 색 "accent"(.dark·.light) = 고른 포인트 색 — 크기가 아니라 색을 따르는 꾸밈(크리스마스 트리·상자, neko/xmasShapes). 모델의 색
  * 목록(GIFT_COLORS)엔 없다. 창마다 하나: 엔진은 readTheme·물들이기 때, 마당 선물 창·빈 방 그림은 그리기 전에 넣는다
  */
 let shapeAccent = "#e8618c";
+/** 색 "santa"(.dark·.light) = 산타 모자의 빨강. 팔레트의 red 는 산호색에 가까워 모자만 따로 둔다. 모델의 색 목록(GIFT_COLORS)엔 없다 */
+const SANTA = "#cc2230";
 export function setShapeAccent(hex) { if (/^#[0-9a-f]{6}$/i.test(hex || "")) shapeAccent = hex; }
 const rgbOf = (hex) => { const n = parseInt(hex.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
 const mixRgb = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
@@ -239,7 +241,7 @@ const INK = [58, 44, 52]; // 그늘은 검정이 아니라 고양이 그림자�
 const WHITE = [255, 255, 255];
 /** 칠할 색. .dark 는 그늘 쪽, .light 는 밝은 쪽. "#rrggbb" 도 받는다(가구 그림의 포인트 색 — 모델 모양은 validateShape 가 팔레트 이름으로만 둔다) */
 function rgbFor(c) {
-  const [base, tone] = c.split("."), rgb = rgbOf(base === "accent" ? shapeAccent : base[0] === "#" ? base : GIFT_PALETTE[base]);
+  const [base, tone] = c.split("."), rgb = rgbOf(base === "accent" ? shapeAccent : base === "santa" ? SANTA : base[0] === "#" ? base : GIFT_PALETTE[base]);
   return tone === "dark" ? mixRgb(rgb, INK, 0.32) : tone === "light" ? mixRgb(rgb, WHITE, 0.45) : rgb;
 }
 

@@ -242,11 +242,11 @@ describe("상자에서 나온 물건(hop)", () => {
 });
 
 describe("산타 모자(머리 칸)", () => {
-  it("포인트 색 도형이 머리 칸 검사를 지나 입혀진다. 포인트 색이 바뀌어도 그려진다", () => {
+  it("산타 빨강 도형이 머리 칸 검사를 지나 입혀진다(회색으로 안 떨어진다). 포인트 색이 바뀌어도 그려진다", () => {
     const n = engine();
     setShapeAccent("#e86a92");
     n.setWear({ head: HAT });
-    expect(n.wear.head!.parts.some((p) => p.c.startsWith("accent"))).toBe(true);
+    expect(n.wear.head!.parts.some((p) => (p.c as string) === "santa")).toBe(true);
     n.step(2); n.draw();
     n.setTheme({ dark: false, accent: "#4f8ff7" });
     n.step(2); n.draw();

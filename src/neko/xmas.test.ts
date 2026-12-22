@@ -173,7 +173,7 @@ describe("그림 크기는 단계가 바뀌어도 같다(별이 달려도 트리
 describe("포인트 색 \"accent\"", () => {
   it("도형 검사를 지나가고(모델 색 목록엔 없다), 그릴 때 지금 포인트 색으로 칠한다", () => {
     expect(GIFT_COLORS).not.toContain("accent");
-    for (const s of [HAT, TREE, BOX, BOX_OPEN]) {
+    for (const s of [TREE, BOX, BOX_OPEN]) {
       const v = validateShape(s);
       expect(v.parts.length).toBe(s.parts.length);
       expect(JSON.stringify(v)).toContain("accent");
@@ -190,6 +190,24 @@ describe("포인트 색 \"accent\"", () => {
     setShapeAccent("#e86a92");
     drawShape(ctx, validateShape({ v: 1, parts: [{ t: "rrect", x: 0, y: -8, w: 10, h: 10, rad: 1, rot: 0, c: "accent" }] }), 0, 0, 1, 0);
     expect(stops).toContain("rgb(232,106,146)");
+  });
+
+  it("산타 모자는 포인트 색을 바꿔도 늘 같은 빨강이다(사용자 2026-12-22) — 트리는 따라 바뀐다", () => {
+    const paints = (s: typeof HAT, accent: string) => {
+      const out: string[] = [];
+      const ctx = new Proxy({} as Record<string, unknown>, {
+        get: (t, k: string) => k in t ? t[k] : /Gradient$/.test(k) ? () => ({ addColorStop: (_: number, c: string) => void out.push(c) }) : () => ({}),
+        set: (t, k: string, v) => { if (typeof v === "string") out.push(v); t[k] = v; return true; },
+      }) as unknown as CanvasRenderingContext2D;
+      setShapeAccent(accent);
+      drawShape(ctx, validateShape(s), 0, 0, 1, 0);
+      return out.join("|");
+    };
+    const accents = ["#5b9bd5", "#7fbf6a", "#8b5cf6"], hats = accents.map((a) => paints(HAT, a));
+    expect(new Set(hats).size).toBe(1);
+    expect(hats[0]).toContain("rgb(204,34,48)"); // 검사(validateShape)에서 회색으로 떨어지지 않는다
+    expect(GIFT_COLORS).not.toContain("santa");
+    expect(new Set(accents.map((a) => paints(TREE, a))).size).toBe(3);
   });
 
   it("색 형식이 아닌 값은 무시한다", () => {
