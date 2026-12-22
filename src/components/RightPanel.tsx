@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { IS_PHONE } from "../lib/platform";
-import { Archive, ChevronDown, FileText, Folder, Pencil, RotateCcw, StickyNote, Trash2, X } from "lucide-react";
+import { Archive, CalendarDays, Check, ChevronDown, FileText, Folder, Pencil, RotateCcw, StickyNote, Timer, Trash2, X } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { startDrag } from "@crabnebula/tauri-plugin-drag";
 import { todosApi, scheduleApi, settingsApi, shelfApi, type ShelfItem } from "../api/tauri";
@@ -379,7 +379,7 @@ export function TodoCard() {
   return (
     <div className="panel-card panel-card--todo">
       <div className="panel-card__header">
-        ✓ TODO List
+        <span className="draw-header-title"><Check size={10} strokeWidth={2} /> 할 일</span>
         <button
           className="todo-done-toggle"
           onClick={() => setShowDone((v) => !v)}
@@ -450,7 +450,6 @@ const CAL_COLLAPSED_KEY = "nekodesk_calendar_collapsed";
 const SWIPE_THRESHOLD = 40;
 /** wheel 이 이만큼 끊기면 손을 뗀 것으로 본다(관성 포함). */
 const SWIPE_IDLE_MS = 200;
-const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAY_LABELS = ["일", "월", "화", "수", "목", "금", "토"];
 
 function CalendarCard() {
@@ -579,10 +578,10 @@ function CalendarCard() {
   return (
     <div className="panel-card panel-card--calendar" onWheel={onWheel}>
       <div className="panel-card__header cal-header">
-        <span>📅 캘린더</span>
+        <span className="draw-header-title"><CalendarDays size={10} strokeWidth={2} /> 캘린더</span>
         <div className="cal-nav">
           <button className="cal-nav__btn" onClick={prevMonth}>‹</button>
-          <span className="cal-nav__label">{MONTH_NAMES[month]} {year}</span>
+          <span className="cal-nav__label">{year}년 {month + 1}월</span>
           <button className="cal-nav__btn" onClick={nextMonth}>›</button>
           <button
             className="cal-nav__btn"
@@ -785,7 +784,7 @@ export function PomodoroCard() {
   return (
     <div className="panel-card">
       <button className="panel-card__header pomo-header" onClick={() => setOpen((v) => !v)}>
-        <span>⏱ 포모도로</span>
+        <span className="draw-header-title"><Timer size={10} strokeWidth={2} /> 포모도로</span>
         <span className="pomo-header-right">
           {/* 접혀 있을 때만 보이는 남은 시간: 몸통이 움직이는 동안 같이 옅어지며 들고 난다 */}
           <span className={`pomo-header-time ${open ? "pomo-header-time--off" : ""}`} aria-hidden={open || undefined}>{formatTime(secondsLeft)}</span>

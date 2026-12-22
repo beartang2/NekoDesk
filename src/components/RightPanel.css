@@ -582,8 +582,9 @@
 .cal-nav__label {
   font-size: 10px;
   color: var(--text-secondary);
-  min-width: 52px;
+  min-width: 60px; /* "2026년 12월" — 달이 한 자리든 두 자리든 ‹ › 가 안 밀린다 */
   text-align: center;
+  white-space: nowrap;
 }
 
 .cal-grid {
