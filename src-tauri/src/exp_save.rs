@@ -80,11 +80,15 @@ fn matches_kind(ext: &str, b: &[u8]) -> bool {
     }
 }
 
-/// svg 에 있어도 되는 태그(소문자). fe… 필터는 따로 본다. foreignObject(안에 HTML 이 든다)와 모르는 태그는 거절
-const SVG_TAGS: [&str; 34] = [
+/// svg 에 있어도 되는 태그(소문자). foreignObject(안에 HTML 이 든다)와 모르는 태그는 거절
+const SVG_TAGS: [&str; 59] = [
     "svg", "g", "defs", "symbol", "use", "title", "desc", "metadata", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text",
     "tspan", "textpath", "image", "a", "marker", "mask", "clippath", "pattern", "lineargradient", "radialgradient", "stop", "filter", "switch",
     "style", "animate", "animatemotion", "animatetransform", "set",
+    // 필터
+    "feblend", "fecolormatrix", "fecomponenttransfer", "fecomposite", "feconvolvematrix", "fediffuselighting", "fedisplacementmap",
+    "fedistantlight", "fedropshadow", "feflood", "fefunca", "fefuncb", "fefuncg", "fefuncr", "fegaussianblur", "feimage", "femerge",
+    "femergenode", "femorphology", "feoffset", "fepointlight", "fespecularlighting", "fespotlight", "fetile", "feturbulence",
 ];
 
 /// 그림만 든 svg 인가 — svg 는 브라우저로 열리는 문서라, 스크립트나 바깥 주소가 있으면 격리 밖에서 돌거나 바깥으로 알린다
@@ -100,7 +104,7 @@ fn plain_svg(s: &str) -> bool {
                 let (Event::Start(e) | Event::Empty(e)) = ev else { return false };
                 let tag = e.name().as_ref().to_ascii_lowercase();
                 let tag = tag.strip_prefix("svg:").unwrap_or(&tag);
-                if style.is_some() || !root && tag != "svg" || !SVG_TAGS.contains(&tag) && !tag.starts_with("fe") || !plain_attrs(&e) {
+                if style.is_some() || !root && tag != "svg" || !SVG_TAGS.contains(&tag) || !plain_attrs(&e) {
                     return false;
                 }
                 root = true;
@@ -148,8 +152,8 @@ fn plain_attrs(e: &quick_xml::events::BytesStart) -> bool {
         if key == "xmlns" || key == "xmlns:svg" {
             return v == "http://www.w3.org/2000/svg"; // 다른 이름공간이면 svg 태그가 아니다
         }
-        // 글일 뿐인 것
-        if key.starts_with("xmlns:") || key.starts_with("data-") || key.starts_with("aria-") {
+        // 글일 뿐인 것(data-x:href 처럼 이름공간 접두로 쓴 것은 아니다)
+        if key.starts_with("xmlns:") || !key.contains(':') && (key.starts_with("data-") || key.starts_with("aria-")) {
             return true;
         }
         let local = key.rsplit(':').next().unwrap_or("");
@@ -157,7 +161,11 @@ fn plain_attrs(e: &quick_xml::events::BytesStart) -> bool {
             "href" | "src" => inner_ref(&squeeze(&v)),
             "base" | "ping" => false,
             // 움직임으로 주소를 바꿔 넣는 길
-            "attributename" => !matches!(squeeze(&v).rsplit(':').next(), Some("href" | "src")),
+            "attributename" => {
+                let v = squeeze(&v);
+                let to = v.rsplit(':').next().unwrap_or("");
+                !matches!(to, "href" | "src") && !to.starts_with("on")
+            }
             _ => !local.starts_with("on") && plain_css(&v),
         }
     })
@@ -247,10 +255,12 @@ mod tests {
     #[test]
     fn svg_with_scripts_is_refused() {
         for s in ["<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"x\"><svg/>", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><!-- a --><svg><text>on javascript</text></svg>",
-            "<svg><defs><linearGradient id=\"a\"/></defs><style>g > a { fill: url(#a) }</style><style><![CDATA[@font-face{src:url('data:font/woff2;base64,AA//')}]]></style><rect fill=\"url(#a)\" style=\"fill:url('#a')\" data-x=\"C:\\\\a\"/><use xlink:href=\"#a\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"/><image href=\"data:image/png;base64,AA//\"/></svg>",
+            "<svg><defs><linearGradient id=\"a\"/></defs><style>g > a { fill: url(#a) }</style><style><![CDATA[@font-face{src:url('data:font/woff2;base64,AA//')}]]></style><rect fill=\"url(#a)\" style=\"fill:url('#a')\" data-x=\"C:\\\\a\"/><use xlink:href=\"#a\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"/><image href=\"data:image/png;base64,AA//\"/><filter><feGaussianBlur stdDeviation=\"2\"/></filter></svg>",
+            "<svg:svg xmlns:svg=\"http://www.w3.org/2000/svg\"><svg:g/></svg:svg>",
         ] {
             assert!(plain_svg(s), "{s}");
         }
+        let mut passed = Vec::new();
         for s in [
             "<svg><script>1</script></svg>",
             "<svg><x:SCRIPT xmlns:x=\"http://www.w3.org/2000/svg\"/></svg>",
@@ -280,9 +290,24 @@ mod tests {
             "<svg><g xmlns=\"http://www.w3.org/1999/xhtml\"/></svg>",
             "<svg><h:a xmlns:h=\"http://www.w3.org/1999/xhtml\"/></svg>",
             "<svg><link/></svg>",
+            "<svg><SVG:a xmlns:SVG=\"http://www.w3.org/1999/xhtml\"/></svg>",
+            "<svg xmlns:svg=\"http://www.w3.org/2000/svg\"><svg:g><svg:a xmlns:svg=\"http://www.w3.org/1999/xhtml\"/></svg:g></svg>",
+            "<svg><SVG:script xmlns:SVG=\"http://www.w3.org/2000/svg\"/></svg>",
+            "<svg xmlns:e=\"http://www.w3.org/2000/svg\" e:onload=\"x()\"/>",
+            "<svg><a xmlns:l=\"http://www.w3.org/1999/xlink\"><animate attributeName=\"l:href\" values=\"#a;https://example.com\"/></a></svg>",
+            "<svg><set attributeName=\"onclick\" to=\"x()\"/></svg>",
+            "<svg><animate attributeName=\"fill\" values=\"red;url(https://example.com/#a)\"/></svg>",
+            "<svg><filter><feImage href=\"https://example.com/a.png\"/></filter></svg>",
+            "<svg><fe:script xmlns:fe=\"http://www.w3.org/2000/svg\">1</fe:script></svg>",
+            "<svg><fe:script xmlns:fe=\"http://www.w3.org/1999/xhtml\">1</fe:script></svg>",
+            "<svg><fe:blend xmlns:fe=\"http://www.w3.org/2000/svg\"/></svg>",
+            "<svg><image data-x:href=\"https://example.com\" xmlns:data-x=\"http://www.w3.org/1999/xlink\"/></svg>",
         ] {
-            assert!(!plain_svg(s), "{s}");
+            if plain_svg(s) {
+                passed.push(s);
+            }
         }
+        assert!(passed.is_empty(), "{passed:#?}");
     }
 
     #[test]
