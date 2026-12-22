@@ -142,3 +142,6 @@ dist
 .yarn/build-state.yml
 .yarn/install-state.gz
 .pnp.*
+
+# 네코 시안·확인용 그림(로컬 보관)
+/neko-work/
