@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import * as rig from "./engine/fly-rig";
 import { ACT_LABEL, RIDE_LABEL } from "./actLabels";
 import { SOLO_KEYS, soloBlock } from "./director/needs";
@@ -48,9 +48,9 @@ export function NekoDevPlay() {
   const [xmas, setXmas] = useState<SeasonDev | null>(getXmasDev);
   const showXmas = (k: SeasonDev | null) => { setXmasDev(k); setXmas(k); };
   const xmasNow = getSeason().tree;
-  const [denied, setDenied] = useState<string | null>(null);
+  const [denied, setDenied] = useState<{ ride: string; block: string } | null>(null);
   // 날기는 엔진이 답한다(마당은 다른 창이라 늦게 온다): 날면 설정을 닫아 네코가 보이게 하고, 못 하면 까닭을 그 자리에
-  useEffect(() => ctrl?.on?.("devFlyResult", (r) => { if (r.block) setDenied(`${RIDE_LABEL[r.ride] ?? r.ride}: ${r.block}`); }), [ctrl]);
+  useEffect(() => ctrl?.on?.("devFlyResult", (r) => { if (r.block) setDenied({ ride: r.ride, block: r.block }); }), [ctrl]);
   if (!import.meta.env.DEV) return null;
 
   const c = ctrl as unknown as { decorCount?: number; towerOk?: boolean; furniture?: { kind: string; uses?: string[] }[] } | null;
@@ -98,7 +98,8 @@ export function NekoDevPlay() {
             </div>
           )}
           {Object.keys(rides).map((r) => (
-            <div key={r} style={row}>
+            <Fragment key={r}>
+            <div style={row}>
               <span>{RIDE_LABEL[r] ?? r}</span>
               {WHYS.filter((w) => rides[r][w]).map((w) => {
                 // 마당은 대리라 devFlyBlock 을 모른다(undefined) — 그땐 엔진이 누를 때 거른다
@@ -110,8 +111,10 @@ export function NekoDevPlay() {
                 );
               })}
             </div>
+            {/* 까닭은 누른 줄 바로 밑에 — 목록 끝에 두면 스크롤 밖이라 아무것도 안 한 것처럼 보였다(사용자 2026-12-21) */}
+            {denied?.ride === r && <div className="settings-section__desc" role="status">{`${RIDE_LABEL[r] ?? r}: ${denied.block}`}</div>}
+            </Fragment>
           ))}
-          {denied && <div className="settings-section__desc" role="status">{denied}</div>}
         </Group>
       )}
 

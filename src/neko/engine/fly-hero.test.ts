@@ -342,13 +342,13 @@ describe("털실 줄 타기(엔진)", { timeout: 60_000 }, () => {
       } finally { y.restore(); }
     });
 
-  test("걸 자리는 창 윗모서리·아래쪽 면·옆면·모니터 천장뿐 — 모니터 옆 끝·허공엔 없다. 아래쪽 면은 호스트가 주면 그것만", () => {
+  test("걸 자리는 창 윗모서리·아래쪽 면·옆면·모니터 천장·좌우 벽뿐 — 허공엔 없다. 옆 모니터와 맞닿은 쪽은 벽이 아니다. 아래쪽 면은 호스트가 주면 그것만", () => {
     const y = yard("swing");
     try {
       const F = y.n.floorY, S = y.n.S;
       windowAt(y, { x0: 520, x1: 880, top: 620, bot: 240 });
       const hooks = y.n.debug.hooks(), kinds = new Set(hooks.map((h) => h.kind));
-      expect([...kinds].sort()).toEqual(["bot", "ceil", "side", "top"]);
+      expect([...kinds].sort()).toEqual(["bot", "ceil", "side", "top", "wall"]);
       for (const h of hooks) {
         expect(h.x).toBeGreaterThan(8 * S); expect(h.x).toBeLessThan(1400 - 8 * S); // 모니터 옆 끝엔 안 건다
         if (h.kind === "top") { expect(h.y).toBe(F - 620); expect([520, 880]).toContain(h.x); }
@@ -356,9 +356,63 @@ describe("털실 줄 타기(엔진)", { timeout: 60_000 }, () => {
         if (h.kind === "side") { expect([520, 880]).toContain(h.x); expect(h.y).toBeGreaterThan(F - 620); expect(h.y).toBeLessThanOrEqual(F - 240); }
         if (h.kind === "ceil") expect(h.y).toBeLessThan(20 * S); // 천장(그림판 위 끝 안쪽)
       }
+      const wallX = () => new Set(y.n.debug.hooks().filter((h) => h.kind === "wall").map((h) => h.x));
+      expect([...wallX()]).toEqual([12 * S, 1400 - 12 * S]);
+      y.n.setMonitors([[0, 0, 1400, 900, F], [1400, 0, 1400, 900, F]]); // 오른쪽에 모니터가 맞닿았다
+      expect([...wallX()]).toEqual([12 * S]);
+      y.n.setMonitors([]);
       expect(hooks.filter((h) => h.kind === "bot").length).toBeGreaterThan(3); // 아래쪽 면 어디든(점을 여럿 찍는다)
       windowAt(y, { x0: 520, x1: 880, top: 620, bot: 240 }, "none"); // 호스트: 보이는 아래쪽 면이 없다(다른 창에 가렸다)
       expect(y.n.debug.hooks().some((h) => h.kind === "bot")).toBe(false);
+    } finally { y.restore(); }
+  });
+
+  type Win = { id: number; x0: number; x1: number; top: number; bot: number };
+  /** 창 여럿(먼저 온 것이 앞): 뒤 창의 면은 앞 창이 가린 구간을 뺀다(Rust 가 보내는 것처럼) */
+  const windows = (y: ReturnType<typeof yard>, list: Win[]) => {
+    const F = y.n.floorY, tops: object[] = [], walls: object[] = [], bottoms: object[] = [];
+    const cut = (a: number, b: number, holes: [number, number][]) => holes.reduce((segs, [h0, h1]) => segs.flatMap(([p, q]) => (h1 <= p || h0 >= q ? [[p, q]] : [[p, Math.min(q, h0)], [Math.max(p, h1), q]].filter(([u, v]) => v - u >= 15))), [[a, b]]);
+    list.forEach((w, i) => {
+      const front = list.slice(0, i), at = (h: number) => front.filter((f) => f.top > h && f.bot < h).map((f): [number, number] => [f.x0, f.x1]);
+      cut(w.x0, w.x1, at(w.top)).forEach(([x0, x1], k) => tops.push({ id: `${w.id}:t${k}`, win: w.id, x0, x1, y: F - w.top }));
+      if (w.bot > 2) cut(w.x0, w.x1, at(w.bot)).forEach(([x0, x1], k) => bottoms.push({ id: `${w.id}:b${k}`, win: w.id, x0, x1, y: F - w.bot }));
+      for (const [x, face] of [[w.x0, "left"], [w.x1, "right"]] as const) cut(F - w.top, F - w.bot, front.filter((f) => f.x0 < x && f.x1 > x).map((f): [number, number] => [F - f.top, F - f.bot]))
+        .forEach(([y0, y1], k) => walls.push({ id: `${w.id}:${face}${k}`, win: w.id, x, y0, y1, face }));
+    });
+    y.n.setPerches({ tops, walls, bottoms } as never);
+  };
+  test.each<[string, number, Win[], string, string]>([
+    ["겹친 창: 앞 창 아래쪽 면에서 뒤 창으로 옮겨 탄다", 420, [{ id: 2, x0: 620, x1: 1200, top: 680, bot: 300 }, { id: 1, x0: 200, x1: 760, top: 420, bot: 120 }], "2:t0", "windows"],
+    ["거의 전체 폭 창: 벽을 차며 오른다", 420, [{ id: 1, x0: 60, x1: 1340, top: 700, bot: 260 }], "1:t0", "wall"],
+    ["창에서 먼 자리: 모니터 벽으로 오른다", 1250, [{ id: 1, x0: 520, x1: 880, top: 620, bot: 240 }], "1:t0", "wall"],
+    ["가장 높은 창은 천장에 붙어 못 서면 그다음 높은 창으로", 420, [{ id: 1, x0: 420, x1: 900, top: 400, bot: 200 }, { id: 2, x0: 300, x1: 780, top: 580, bot: 300 }, { id: 3, x0: 520, x1: 1050, top: 800, bot: 460 }], "2:t0", ""],
+  ])("오르기(사용자 2026-12-21: 창 아래부터 창 벽면·모니터를 타고타고, 겹친 창끼리도) — %s", (_n, x, list, goal, via) => {
+    const y = yard("swing");
+    try {
+      const S = y.n.S;
+      y.c.x = x; y.run(30); windows(y, list);
+      expect(y.n.devFlyBlock("swing", "up")).toBeNull();
+      expect(y.n.devFly("swing", "up")).toBe(true);
+      const ids: string[] = []; let faced = 0, at = 0;
+      let pv: number[] | null = null, dv = 0;
+      y.run(120 * 14, () => {
+        const f = y.c.fly, r = f?.key === "swing" ? f.rig : null, a = r?.path?.[r.i!] as { id?: string; kind?: string; x: number } | undefined;
+        if (r?.mode === "hang" && a) { const id = String(a.id); if (ids[ids.length - 1] !== id) ids.push(id); if (a.kind === "wall") { at++; if (y.c.face === Math.sign(a.x - 700)) faced++; } }
+        if (r && r.mode !== "aim" && y.c.mode !== "land") { if (pv && r.mode === "hang") dv = Math.max(dv, Math.hypot(y.c.vx - pv[0], y.c.vy - pv[1])); pv = [y.c.vx, y.c.vy]; } else pv = null;
+      });
+      expect(y.c.perch?.id).toBe(goal);
+      expect(dv).toBeLessThan(450 * S); // 매달린 동안 한 걸음에 뚝 서거나 튀지 않는다
+      const wins = ids.map((i) => i.split(":")[0]).filter((w) => w !== "wall" && w !== "ceil");
+      if (via === "windows") { expect(new Set(wins).size).toBe(2); expect(ids.some((i) => i.startsWith("wall"))).toBe(false); } // 창으로 이어지면 모니터 벽은 안 쓴다
+      if (via === "wall") { expect(ids.some((i) => i.startsWith("wall"))).toBe(true); expect(faced).toBe(at); } // 벽을 본 채 찬다(줄마다 돌아서지 않는다)
+    } finally { y.restore(); }
+  });
+
+  test("설 자리가 있는 창이 없으면 까닭을 알린다", () => {
+    const y = yard("swing");
+    try {
+      windows(y, [{ id: 1, x0: 0, x1: 700, top: 800, bot: 0 }]);
+      expect(y.n.devFlyBlock("swing", "up")).toBe("창 위에 설 자리 없음");
     } finally { y.restore(); }
   });
 

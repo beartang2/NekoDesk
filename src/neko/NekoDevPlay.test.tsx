@@ -64,6 +64,7 @@ describe("애니메이션 바로 보기", () => {
     act(() => h.handlers.devFlyResult({ ride: "chute", why: "down", block: null }));
     act(() => h.handlers.devFlyResult({ ride: "swing", why: "up", block: "걸 창 없음" }));
     expect(screen.getByRole("status").textContent).toBe("털실 줄 타기: 걸 창 없음");
+    expect(screen.getByRole("status").previousElementSibling).toBe(btn("털실 줄 타기", "오르기").parentElement); // 누른 줄 바로 밑(목록 끝이면 스크롤 밖이라 안 보인다)
     fireEvent.click(btn("날개", "내려오기")); // 다음 누름에서 지운다
     expect(screen.queryByRole("status")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "데굴데굴" }));

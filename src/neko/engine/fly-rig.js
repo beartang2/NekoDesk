@@ -139,15 +139,15 @@ export const HOOK = { hang: 90, reach: 240, rise: 250, finish: 260, climb: 200 }
  * goal 에 가로로 가까운 것. 하나는 꼭 건다(줄 타기니까). 길이 없으면 null
  */
 export function hookPath(from, goal, corners, S = 1, most = 8, span = null) {
-  const H = HOOK, hangOf = (a) => [a.x, a.y + H.hang * S];
+  const H = HOOK, hangOf = (a) => a.at ?? [a.x, a.y + H.hang * S]; // at: 이 줄을 타고 나서 있을 자리가 걸린 자리 바로 밑이 아닐 때(모니터 벽에 건 줄 — 벽을 차고 나온 안쪽)
   const can = (p, a) => Math.abs(a.x - p[0]) <= H.reach * S && p[1] - a.y >= 40 * S && p[1] - a.y <= H.rise * S;
   // 갈 곳까지 남은 가로 거리: span([x0, x1] — 내려설 수 있는 폭, 넓은 창 위)이 있으면 그 폭까지
   const gap = (x) => (span ? Math.max(0, span[0] - x, x - span[1]) : Math.abs(goal[0] - x));
-  const done = (p) => gap(p[0]) <= H.finish * S && p[1] - goal[1] <= H.climb * S;
+  const done = (p, a) => gap(p[0]) <= (a.fin ?? H.finish * S) && p[1] - goal[1] <= H.climb * S;
   const seen = new Set(), off = (p) => Math.abs(hangOf(p[p.length - 1])[0] - goal[0]);
   let paths = corners.filter((a) => can(from, a)).map((a) => (seen.add(a), [a]));
   for (let n = 0; paths.length && n < most; n++) {
-    const end = paths.filter((p) => done(hangOf(p[p.length - 1])));
+    const end = paths.filter((p) => done(hangOf(p[p.length - 1]), p[p.length - 1]));
     if (end.length) return end.reduce((b, p) => (off(p) < off(b) ? p : b));
     const next = [];
     for (const p of paths) for (const a of corners) if (!seen.has(a) && can(hangOf(p[p.length - 1]), a)) { seen.add(a); next.push([...p, a]); }
