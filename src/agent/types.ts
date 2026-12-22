@@ -238,6 +238,8 @@ export interface ScrapResult {
   content: string;
   /** 페이지 대표 이미지 주소(최대 3개). */
   images?: string[];
+  /** 본문 속 링크(다른 사이트·첨부 문서 먼저, 최대 15개) — 원문으로 따라갈 때. */
+  links?: { text: string; url: string }[];
   /** images: true 로 불렀을 때 받아 온 이미지(data URL). 모델에게만 보이고 저장하지 않는다. */
   page_images?: string[];
 }

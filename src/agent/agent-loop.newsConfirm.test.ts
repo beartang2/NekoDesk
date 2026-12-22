@@ -55,7 +55,7 @@ const B = "https://b.example.org/report";
 const TEXT = `## 소제목\n본문은 출처에 있는 사실만 담는다. 자세한 건 [원문](${A}) 참고.`;
 const THUMB = `<svg viewBox="0 0 1200 630"><rect width="600" height="300" fill="#345"/></svg>`;
 const DIAGRAM = `<svg viewBox="0 0 1200 600"><rect x="40" y="40" width="300" height="120"/><text x="60" y="110" font-size="40">그림 속 낱말</text></svg>`;
-const article = (extra: Record<string, unknown> = {}) => ({ title: "기사 제목", summary: "요약 문장", body: TEXT, sources: [A, B].map((url) => ({ title: "출처", url })), ...extra });
+const article = (extra: Record<string, unknown> = {}) => ({ title: "기사 제목", summary: "요약 문장", body: TEXT, sources: [A, B].map((url) => ({ title: "출처", url })), primary: A, ...extra });
 
 let n = 0;
 const turn = (...calls: Array<[string, Record<string, unknown>]>): AgentTurn => ({ text: "", toolCalls: calls.map(([name, params]) => ({ id: `c${n++}`, name, params })) });

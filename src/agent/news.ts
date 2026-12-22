@@ -108,7 +108,7 @@ export function pagesRead(steps: AgentStep[]): ReadPages {
   for (const s of steps) {
     const r = s.result as Partial<ScrapResult> | null;
     const url = s.params["url"];
-    if (s.tool !== "web.scrape" || s.status !== "done" || typeof url !== "string" || typeof r?.content !== "string") continue;
+    if (s.tool !== "web.scrape" || s.status !== "done" || typeof url !== "string" || typeof r?.content !== "string" || !r.content.trim()) continue;
     pages.set(urlKey(url), { url, title: r.title ?? "", content: r.content });
   }
   return pages;
@@ -185,6 +185,19 @@ function linksIn(body: string, code = false): string[] {
     const closed = !code && ((/(^|[^\\])\[(?!\^)[^[\]\\\n]*\]\($/.test(before) && tail.startsWith(")")) || (/(^|[^\\])<$/.test(before) && tail.startsWith(">")));
     return closed || /^["'`)\]>}*_~.,;:!?]*$/.test(tail) ? url : url + tail;
   });
+}
+
+/** primary 에 이 말이면 원문 없이 쓴 글이다 — 사용자가 그래도 쓰라고 했을 때만. 확인 창에 그대로 보인다 */
+export const NO_PRIMARY = "없음";
+
+/**
+ * 핵심 원문을 읽고 쓴 글인가(사용자 결정 2026-12-22: 기사 하나를 정리한 글이 올라갔다). 어느 것이 원문인지는 모델이 고르고,
+ * 앱은 그것이 sources 에 있는지만 본다(sources 를 실제로 읽었는지는 checkSources 가 본다)
+ */
+export function checkPrimary(article: Article, primary: unknown): string[] {
+  if (primary === NO_PRIMARY) return [];
+  if (typeof primary === "string" && article.sources.some((s) => urlKey(s.url) === urlKey(primary))) return [];
+  return [`primary 가 sources 에 있는 주소가 아니다. 핵심 원문을 web.scrape 로 읽고 sources 와 primary 에 넣는다. 원문을 읽을 수 없으면 올리지 말고 사용자에게 말해`];
 }
 
 /** 코드 검사(모델 호출 없음, §8-1). 문제 목록 — 비었으면 통과 */
@@ -374,7 +387,7 @@ export async function vetNews(p: Record<string, unknown>, pages: ReadPages, revi
   }
   const article = articleOf(p);
   if (figures) figures.vetted = undefined;
-  const problems = checkSources(article, pages, figures, p["thumbnail"]);
+  const problems = [...checkPrimary(article, p["primary"]), ...checkSources(article, pages, figures, p["thumbnail"])];
   if (problems.length) throw new Error(`올리지 않았다(앱 검사):\n- ${problems.join("\n- ")}`);
 
   // 검사를 넘었으면 그림 줄은 코드 밖에만 있다 — 본문 그대로 읽어도 같다
@@ -401,10 +414,10 @@ export async function vetNews(p: Record<string, unknown>, pages: ReadPages, revi
   return signed;
 }
 
-/** 확인 창에 보일 글: 공개될 칸 전부 */
-export function articlePreview(a: Article): string {
+/** 확인 창에 보일 글: 공개될 칸 전부, 끝에 핵심 원문(공개되지 않는다 — 원문 없이 쓴 글인지 사용자가 보고 정하게) */
+export function articlePreview(a: Article, primary: unknown): string {
   const tags = a.tags?.length ? [`태그: ${a.tags.join(", ")}`] : [];
-  return [a.title, a.summary, a.body, ...tags, a.sources.map((s) => `- ${s.title} ${s.url}`).join("\n")].join("\n\n");
+  return [a.title, a.summary, a.body, ...tags, a.sources.map((s) => `- ${s.title} ${s.url}`).join("\n"), `핵심 원문: ${primary}`].join("\n\n");
 }
 
 /**

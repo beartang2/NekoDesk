@@ -73,6 +73,7 @@ const article = (sources: string[], extra: Record<string, unknown> = {}) => ({
   summary: "요약 문장",
   body: BODY,
   sources: sources.map((url) => ({ title: "출처", url })),
+  primary: sources[0],
   ...extra,
 });
 
@@ -283,6 +284,48 @@ describe("news.publish 검증(§8)", () => {
     const s = summaries(events, "news.publish")[0];
     expect(s).toContain("id=2026-11-29-x");
     expect(s).toContain("이미 올라가 있던 글이다");
+  });
+});
+
+describe("핵심 원문(primary) — 기사 하나를 정리한 글을 거른다(사용자 결정 2026-12-22)", () => {
+  const C = "https://agency.example.net/notice";
+  const post = (extra: Record<string, unknown>) => run([turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B], extra)])]);
+
+  it("원문을 안 적거나 sources 에 없는 주소면 검토·확인 전에 돌려보낸다", async () => {
+    for (const primary of [undefined, "", C]) {
+      const events = await post({ primary });
+      expect(summaries(events, "news.publish")[0]).toContain("primary 가 sources 에 있는 주소가 아니다");
+      expect(events.some((e) => e.type === "confirm_needed")).toBe(false);
+    }
+    expect(h.review).not.toHaveBeenCalled();
+    expect(sent("news_publish")).toHaveLength(0);
+  });
+
+  it("원문을 sources 에 넣어도 읽지 않았거나 읽은 글이 비었으면 못 올린다", async () => {
+    let events = await run([turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B, C], { primary: C })])]);
+    expect(summaries(events, "news.publish")[0]).toContain(`읽지 않은 출처: ${C}`);
+    h.pages[C] = "  ";
+    events = await run([turn(scrape(A), scrape(B), scrape(C)), turn(["news.publish", article([A, B, C], { primary: C })])]);
+    expect(summaries(events, "news.publish")[0]).toContain(`읽지 않은 출처: ${C}`);
+  });
+
+  it("확인 창 끝에 핵심 원문이 보이고(없음도 그대로) 서버로는 안 간다", async () => {
+    for (const primary of [B, "없음"]) {
+      h.invoked.length = 0;
+      const c = (await post({ primary })).find((e) => e.type === "confirm_needed") as Extract<LoopEvent, { type: "confirm_needed" }>;
+      expect(c.code.endsWith(`핵심 원문: ${primary}`)).toBe(true);
+      expect(sent("news_publish")[0].args.article).not.toHaveProperty("primary");
+    }
+  });
+});
+
+describe("web.scrape 요약", () => {
+  it("본문 링크를 본문 뒤에 붙인다 — 읽은 페이지의 본문(출처 대조)에는 안 섞인다", () => {
+    useSettingsStore.setState({} as never);
+    const r = { url: A, title: "제목", content: "본문", links: [{ text: "권고문", url: B }] };
+    const s = getTool("web.scrape")!.summarize!(r);
+    expect(s).toContain(`- 권고문 ${B}`);
+    expect(s.indexOf("본문")).toBeLessThan(s.indexOf(B));
   });
 });
 

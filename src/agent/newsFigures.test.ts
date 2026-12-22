@@ -68,6 +68,7 @@ const article = (extra: Record<string, unknown> = {}) => ({
   summary: "요약 문장",
   body: TEXT,
   sources: [A, B].map((url) => ({ title: "출처", url })),
+  primary: A,
   ...extra,
 });
 

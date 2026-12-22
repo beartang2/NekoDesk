@@ -356,7 +356,7 @@ async function buildGate(call: ToolCall, extra?: Record<string, unknown>): Promi
   if (call.name === "news.publish") {
     return {
       language: "기사 올리기",
-      preview: articlePreview(extra?.["__article"] as Article),
+      preview: articlePreview(extra?.["__article"] as Article, call.params["primary"]),
       isDangerous: true,
       dangerReason: "사이트에 공개한다",
       ruleKey: "news.publish",

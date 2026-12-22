@@ -981,6 +981,15 @@ pub struct ScrapResult {
     /// 페이지 대표 이미지 주소(최대 3개). 모델이 보고 싶을 때 web_image 로 받는다.
     #[serde(default)]
     pub images: Vec<String>,
+    /// 본문 속 링크(다른 사이트·첨부 문서 먼저). 소식을 전한 글에서 원문으로 따라갈 때 쓴다.
+    #[serde(default)]
+    pub links: Vec<PageLink>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+pub struct PageLink {
+    pub text: String,
+    pub url: String,
 }
 
 #[cfg(desktop)]
