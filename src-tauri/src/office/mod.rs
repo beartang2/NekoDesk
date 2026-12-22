@@ -138,6 +138,20 @@ pub fn extract_with(kind: Kind, bytes: &[u8], on_page: &mut dyn FnMut(u32, u32))
     Ok(finish(kind, text, parts, warnings))
 }
 
+/// 웹에서 받은 문서의 앞부분(http/scrape). PDF 는 WEB_PDF_PAGES 쪽까지만 연다 — 앞 2만 자만 쓰는데 수백 쪽을 다 읽으면 메모리만 찬다
+/// (attach_pages 참고). 글이 없으면(스캔 PDF·빈 문서) None
+pub fn extract_web(kind: Kind, bytes: &[u8]) -> Result<Option<String>, String> {
+    const WEB_PDF_PAGES: u32 = 40;
+    if kind != Kind::Pdf {
+        return Ok(Some(extract(kind, bytes)?.text).filter(|t| !t.trim().is_empty()));
+    }
+    let r = pdf::read(pdf::Src::Bytes(bytes), WEB_PDF_PAGES, &mut |_, _| {})?;
+    if r.pages.iter().all(|p| p.trim().is_empty()) {
+        return Ok(None);
+    }
+    Ok(Some(r.pages.iter().enumerate().map(|(i, p)| format!("## 쪽 {}\n{}", i + 1, p.trim())).collect::<Vec<_>>().join("\n\n")))
+}
+
 /// 보관한 PDF 원본 파일을 글로(붙일 때 — commands::doc_attach). PDFKit 이 파일을 매핑해 열고, 폰은 앞쪽만 읽는다(attach_pages)
 pub fn extract_pdf_file(path: &std::path::Path, size: usize, on_page: &mut dyn FnMut(u32, u32)) -> Result<Extracted, String> {
     if size > Kind::Pdf.max_bytes() {

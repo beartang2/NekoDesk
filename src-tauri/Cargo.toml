@@ -30,6 +30,8 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 scraper = "0.22"
 # 읽은 페이지의 글자 인코딩 풀기(EUC-KR 등, http/scrape.rs). 이미 의존성 트리에 있던 것
 encoding_rs = "0.8"
+# scraper 가 쓰는 트리 — 페이지를 한 번만 훑으려고(traverse) 그 판을 그대로 쓴다(http/scrape.rs)
+ego-tree = "0.10"
 dirs = "5"
 base64 = "0.22"
 # 뉴스 그림 이름(바이트의 SHA-256 앞 16자, docs/neko-news.md §12.5). 이미 의존성 트리에 있던 것

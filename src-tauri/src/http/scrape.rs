@@ -50,6 +50,7 @@ pub async fn run(url: &str) -> Result<ScrapResult, AppError> {
                 .map_err(|e| AppError::msg(e.to_string()))?;
         }
     }
+    bytes.truncate(MAX_HTML_BYTES);
     let html = decode(&bytes, &mime);
     // 봇 차단·오류 페이지를 본문인 양 넘기면 모델이 "Just a moment…" 를 읽고 헤맨다.
     // 뚫으려 하지 않고, 다른 출처로 가라고 알린다.
@@ -60,7 +61,13 @@ pub async fn run(url: &str) -> Result<ScrapResult, AppError> {
         return Err(AppError::msg(format!("페이지를 못 가져왔어({}).", status.as_u16())));
     }
 
-    let page = extract_readable(url, &at, &html);
+    if too_deep(&html) {
+        return Err(AppError::msg("페이지 구조가 너무 복잡해서 못 읽어. 다른 출처를 찾아."));
+    }
+    let from = url.to_string();
+    let page = tauri::async_runtime::spawn_blocking(move || extract_readable(&from, &at, &html))
+        .await
+        .map_err(|e| AppError::msg(e.to_string()))?;
     // 스크립트로만 그리는 페이지: 빈 본문을 읽은 것으로 넘기지 않는다
     if page.content.trim().is_empty() && page.links.is_empty() && page.images.is_empty() {
         return Err(AppError::msg("페이지에 읽을 글이 없어(스크립트로 그리는 페이지 같아). 같은 내용의 다른 주소나 첨부 문서를 찾아."));
@@ -68,8 +75,44 @@ pub async fn run(url: &str) -> Result<ScrapResult, AppError> {
     Ok(page)
 }
 
+/// 태그가 비정상으로 깊게 겹쳤나. HTML 파서는 여는 태그마다 열린 태그를 거슬러 봐서, 수만 겹이면 몇 분씩 멈춘다(보통 페이지는 100겹 안팎).
+/// 파싱 전에 여닫는 태그 수만 센다 — 닫는 태그를 생략해도 되는 것·혼자 쓰는 것과 script·style·주석 속 글은 세지 않는다
+fn too_deep(html: &str) -> bool {
+    const MAX_DEPTH: usize = 1500;
+    const LONE: [&str; 24] = [
+        "p", "li", "dt", "dd", "td", "th", "tr", "tbody", "thead", "tfoot", "option", "br", "hr", "img", "input", "meta", "link", "source", "area", "base",
+        "col", "embed", "wbr", "track",
+    ];
+    let low = html.to_ascii_lowercase();
+    let (mut at, mut depth) = (0, 0usize);
+    while let Some(i) = low[at..].find('<') {
+        at += i + 1;
+        let rest = &low[at..];
+        let past = |end: &str| rest.find(end).map_or(rest.len(), |j| j + end.len());
+        if rest.starts_with("!--") {
+            at += past("-->");
+        } else if let Some(name) = rest.strip_prefix('/') {
+            let name = name.split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap_or_default();
+            depth = depth.saturating_sub(usize::from(!name.is_empty() && !LONE.contains(&name)));
+        } else if rest.starts_with(|c: char| c.is_ascii_lowercase()) {
+            let name = rest.split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap_or_default();
+            if name == "script" || name == "style" {
+                at += past(if name == "script" { "</script" } else { "</style" });
+            } else if !LONE.contains(&name) {
+                depth += 1;
+                if depth > MAX_DEPTH {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 /// 받는 페이지·문서 크기 상한
 const MAX_PAGE_BYTES: usize = 20 << 20;
+/// HTML 은 앞 이만큼만 훑는다(문서와 달리 이보다 큰 페이지는 글이 아니라 스크립트·데이터다)
+const MAX_HTML_BYTES: usize = 5 << 20;
 
 /// 문서 파일이면 그 종류. PDF 는 앞머리로 알아본다(내려받기 주소는 확장자가 없는 일이 많다). HTML 이라고 온 것은 문서로 안 본다.
 fn doc_kind(bytes: &[u8], mime: &str, disposition: &str, path: &str) -> Option<Kind> {
@@ -90,16 +133,14 @@ fn doc_kind(bytes: &[u8], mime: &str, disposition: &str, path: &str) -> Option<K
 }
 
 fn read_doc(url: &str, kind: Kind, bytes: &[u8]) -> Result<ScrapResult, AppError> {
-    let got = office::extract(kind, bytes).map_err(AppError::msg)?;
-    // 글 없는 문서(스캔 PDF)는 쪽 머리만 남는다 — 읽은 것으로 치지 않는다
-    if got.text.lines().all(|l| l.trim().is_empty() || l.starts_with("## 쪽 ")) {
+    let Some(text) = office::extract_web(kind, bytes).map_err(AppError::msg)? else {
         return Err(AppError::msg("문서에 읽을 글이 없어(스캔한 그림 같아). 다른 출처를 찾아."));
-    }
+    };
     let name = url.split(['?', '#']).next().unwrap_or(url).rsplit('/').next().unwrap_or_default();
     Ok(ScrapResult {
         url: url.to_string(),
         title: format!("{name} ({} 문서)", kind.ext()),
-        content: got.text.chars().take(MAX_CHARS).collect(),
+        content: text.chars().take(MAX_CHARS).collect(),
         images: Vec::new(),
         links: Vec::new(),
     })
@@ -142,31 +183,98 @@ fn extract_readable(url: &str, base: &reqwest::Url, html: &str) -> ScrapResult {
         .map(|n| n.text().collect::<String>().trim().to_string())
         .unwrap_or_default();
 
-    // nav/footer/script/style 은 건너뛰고(SKIP) 본문 태그의 읽을 만한 텍스트만. 게시판·공공기관 글은 div 에 바로 쓰기도 한다
-    let content_sel =
-        scraper::Selector::parse("article, main, section, div, p, h1, h2, h3, h4, h5, h6, li, dt, dd, td, th, blockquote, pre, figcaption")
-            .unwrap();
-    let content: String = document
-        .select(&content_sel)
-        .map(|n| own_text(n, &content_sel).trim().to_string())
-        .filter(|s| s.len() > 15)
-        .collect::<Vec<_>>()
-        .join("\n")
-        .chars()
+    let (blocks, anchors) = walk(&document);
+    let content: String = blocks
+        .iter()
+        .map(|b| b.trim())
+        .filter(|b| b.len() > 15)
+        .flat_map(|b| b.chars().chain(std::iter::once('\n')))
         .take(MAX_CHARS)
-        .collect();
+        .collect::<String>()
+        .trim_end()
+        .to_string();
 
     let images = page_images(base, &document);
-    let links = page_links(base, &document, html);
+    let links = page_links(base, &blocks, &anchors, html);
     ScrapResult { url: url.to_string(), title, content, images, links }
 }
 
 /// 글이 아닌 자리: 이 안의 글·링크는 본문으로 안 친다
 const SKIP: [&str; 8] = ["script", "style", "noscript", "template", "nav", "footer", "button", "select"];
 
-fn skip(e: &scraper::ElementRef) -> bool {
-    SKIP.contains(&e.value().name())
+/// 글을 담는 자리. 게시판·공공기관 글은 div 에 바로 쓰기도 한다
+const BLOCKS: [&str; 19] = [
+    "article", "main", "section", "div", "p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "dt", "dd", "td", "th", "blockquote", "pre", "figcaption",
+];
+
+struct Anchor {
+    href: String,
+    onclick: String,
+    text: String,
+    /// 품은 글 자리(walk 의 blocks 번호)
+    block: Option<usize>,
+    /// article·main 안인가
+    inside: bool,
 }
+
+/// 페이지를 한 번만 훑어 글 자리마다의 글과 링크를 모은다. 글은 가장 가까운 자리에 한 번만 담긴다(article 이 통째로, 그 안의 p 가 또
+/// 담아 두 번 들어가지 않게). 남이 만든 페이지라 태그마다 위아래를 다시 훑지 않는다 — 깊게 겹친 태그·수많은 링크로 일이 불어난다
+fn walk(doc: &scraper::Html) -> (Vec<String>, Vec<Anchor>) {
+    use ego_tree::iter::Edge;
+    use scraper::Node;
+    let (mut blocks, mut anchors): (Vec<String>, Vec<Anchor>) = (Vec::new(), Vec::new());
+    let (mut at, mut open_a, mut skip, mut inside) = (Vec::<usize>::new(), None::<usize>, 0usize, 0usize);
+    let is_main = |e: &scraper::node::Element| matches!(e.name(), "article" | "main") || e.attr("role") == Some("main");
+    for edge in doc.tree.root().traverse() {
+        match edge {
+            Edge::Open(n) => match n.value() {
+                Node::Element(e) => {
+                    skip += usize::from(SKIP.contains(&e.name()));
+                    inside += usize::from(is_main(e));
+                    if BLOCKS.contains(&e.name()) {
+                        at.push(blocks.len());
+                        blocks.push(String::new());
+                    } else if e.name() == "br" && skip == 0 {
+                        if let Some(&b) = at.last() {
+                            blocks[b].push('\n');
+                        }
+                    } else if e.name() == "a" && skip == 0 && anchors.len() < MAX_ANCHORS {
+                        if let Some(href) = e.attr("href") {
+                            open_a = Some(anchors.len());
+                            let onclick = e.attr("onclick").unwrap_or_default().to_string();
+                            anchors.push(Anchor { href: href.trim().to_string(), onclick, text: String::new(), block: at.last().copied(), inside: inside > 0 });
+                        }
+                    }
+                }
+                Node::Text(t) if skip == 0 => {
+                    if let Some(&b) = at.last() {
+                        blocks[b].push_str(t);
+                    }
+                    if let Some(a) = open_a {
+                        anchors[a].text.push_str(t);
+                    }
+                }
+                _ => {}
+            },
+            Edge::Close(n) => {
+                if let Node::Element(e) = n.value() {
+                    skip -= usize::from(SKIP.contains(&e.name()));
+                    inside -= usize::from(is_main(e));
+                    if BLOCKS.contains(&e.name()) {
+                        at.pop();
+                    } else if e.name() == "a" {
+                        open_a = None;
+                    }
+                }
+            }
+        }
+    }
+    (blocks, anchors)
+}
+
+/// 살펴볼 링크 수·스크립트 첨부 수 상한(첨부 하나마다 페이지에서 함수를 찾는다)
+const MAX_ANCHORS: usize = 2000;
+const MAX_SCRIPT_FILES: usize = 10;
 
 /// 첨부를 스크립트로만 거는 게시판(국내 기관에 흔하다): `fileDown('a','1')` 과 페이지 안 `function fileDown(id,sn){ … "/x?id="+id+"&sn="+sn … }`
 /// 를 맞춰 내려받기 주소를 만든다. 이 사이트 안 주소(`/` 로 시작)만. 스크립트를 돌리지 않는다 — 이 꼴이 아니면 None.
@@ -193,20 +301,23 @@ const MAX_LINKS: usize = 15;
 
 /// 본문 속 링크: article·main 이 있으면 그 안에서만. 원문은 대개 다른 사이트나 첨부 문서라 그것을 앞에 둔다.
 /// 이름만 짧게 늘어선 메뉴 링크는 맨 뒤로 — 문장 속 링크·첨부·글 제목이 먼저다(메뉴를 태그로 가리지 않은 사이트가 많다).
-fn page_links(base: &reqwest::Url, doc: &scraper::Html, html: &str) -> Vec<PageLink> {
-    let a = scraper::Selector::parse("a[href]").unwrap();
-    let body = scraper::Selector::parse("article, main, [role=main]").unwrap();
-    let all: Vec<_> = doc.select(&a).filter(|e| !e.ancestors().filter_map(scraper::ElementRef::wrap).any(|p| skip(&p))).collect();
-    let inside: Vec<_> = all.iter().copied().filter(|e| e.ancestors().filter_map(scraper::ElementRef::wrap).any(|p| body.matches(&p))).collect();
+fn page_links(base: &reqwest::Url, blocks: &[String], anchors: &[Anchor], html: &str) -> Vec<PageLink> {
+    let letters = |s: &str| s.chars().filter(|c| !c.is_whitespace()).count();
+    let sizes: Vec<usize> = blocks.iter().map(|b| letters(b)).collect();
+    let any_inside = anchors.iter().any(|a| a.inside);
+    let (mut seen, mut scripts) = (std::collections::HashSet::new(), 0);
     let host = |u: &reqwest::Url| u.host_str().unwrap_or_default().trim_start_matches("www.").to_string();
     let home = host(base);
-    let block = scraper::Selector::parse("p, li, td, dd, div, blockquote, h1, h2, h3, h4").unwrap();
     let mut out: Vec<(u8, PageLink)> = Vec::new();
-    for e in if inside.is_empty() { all } else { inside } {
-        let text = e.text().collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
-        let href = e.value().attr("href").unwrap_or_default().trim();
-        let script = Kind::of(&text).and_then(|_| script_file(html, e.value().attr("onclick").unwrap_or(href)));
-        let Ok(mut u) = base.join(script.as_deref().unwrap_or(href)) else { continue };
+    for a in anchors.iter().filter(|a| a.inside || !any_inside) {
+        let text = a.text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let named = Kind::of(&text).is_some();
+        let mut script = None;
+        if named && scripts < MAX_SCRIPT_FILES && (!a.onclick.is_empty() || a.href.starts_with("javascript:")) {
+            scripts += 1;
+            script = script_file(html, if a.onclick.is_empty() { &a.href } else { &a.onclick });
+        }
+        let Ok(mut u) = base.join(script.as_deref().unwrap_or(&a.href)) else { continue };
         u.set_fragment(None);
         let away = host(&u) != home;
         if text.chars().count() < 2
@@ -215,41 +326,19 @@ fn page_links(base: &reqwest::Url, doc: &scraper::Html, html: &str) -> Vec<PageL
             || u.path() == "/" && !away
             || u == *base
             || away && !home.is_empty() && u.query().is_some_and(|q| q.contains(&home)) // 이 페이지 주소를 실어 나르는 공유 단추
-            || out.iter().any(|(_, l)| l.url == u.as_str())
+            || !seen.insert(u.to_string())
         {
             continue;
         }
-        let file = Kind::of(u.path()).is_some() || Kind::of(&text).is_some();
+        let file = Kind::of(u.path()).is_some() || named;
         // 링크를 감싼 덩이에 링크 말고도 글이 있으면 문장 속이다
-        let prose = e.ancestors().filter_map(scraper::ElementRef::wrap).find(|p| block.matches(p)).is_some_and(|p| {
-            own_text(p, &block).split_whitespace().map(|w| w.chars().count()).sum::<usize>() > text.chars().count() * 3 / 2 + 10
-        });
+        let prose = a.block.is_some_and(|b| sizes[b] > text.chars().count() * 3 / 2 + 10);
         let menu = !file && !prose && text.chars().count() < 12;
         let rank = if menu { 2 } else { u8::from(!(away || file)) };
         out.push((rank, PageLink { text: text.chars().take(80).collect(), url: u.to_string() }));
     }
     out.sort_by_key(|(rank, _)| *rank); // 같은 순위끼리는 페이지에 나온 차례 그대로
     out.into_iter().take(MAX_LINKS).map(|(_, l)| l).collect()
-}
-
-/// 이 태그가 직접 품은 글만 — 안에 든 다른 본문 태그(article 안의 p 등)의 글은 그 태그 몫이다.
-/// 통째로 모으면 article 이 본문 전체를 한 번, 그 안의 p 가 또 한 번 담아 같은 글이 두 번 들어갔다.
-fn own_text(n: scraper::ElementRef, sel: &scraper::Selector) -> String {
-    n.descendants()
-        .filter_map(|d| match d.value() {
-            scraper::Node::Text(t) => Some((d, &**t)),
-            scraper::Node::Element(e) if e.name() == "br" => Some((d, "\n")),
-            _ => None,
-        })
-        .filter(|(d, _)| {
-            !d.ancestors().filter_map(scraper::ElementRef::wrap).any(|p| skip(&p))
-                && d.ancestors()
-                .filter_map(scraper::ElementRef::wrap)
-                .find(|a| sel.matches(a))
-                .is_some_and(|a| a.id() == n.id())
-        })
-        .map(|(_, t)| t)
-        .collect()
 }
 
 /// 대표 이미지 주소: og:image·twitter:image 먼저, 그다음 본문 img. 아이콘·로고·SVG·작은 그림은 뺀다.
@@ -495,6 +584,19 @@ mod tests {
             <a href="javascript:void(0)" onclick="other('1')">보고서.hwp</a> <a href="javascript:void(0)" onclick="fileDown('1','1','1')">미리보기</a></p>"#;
         let r = page("https://agency.example/view", html);
         assert_eq!(r.links, [PageLink { text: "권고문.pdf".into(), url: "https://agency.example/cmm/FileDown.do?id=aB1%2F&sn=2".into() }]);
+    }
+
+    #[test]
+    fn a_hostile_page_does_not_blow_up_the_work() {
+        assert!(too_deep(&"<div>".repeat(5000)));
+        assert!(!too_deep(&"<div><p>a<li>b</div><br><script>for(;i<n;){}</script><!-- <div> -->".repeat(5000)));
+        // 수많은 링크·스크립트 첨부, 허용하는 만큼 깊은 겹침. 태그마다 위아래를 다시 훑으면 분 단위가 된다
+        let deep = format!("{}<p>Deep text long enough to keep</p>", "<div>".repeat(1400));
+        let many: String = (0..5000).map(|i| format!("<a href='/view/{i}' onclick=\"f('{i}')\">report {i}.pdf</a> ")).collect();
+        let t = std::time::Instant::now();
+        assert!(page("https://a.example/", &deep).content.contains("Deep text"));
+        assert_eq!(page("https://a.example/", &format!("<div>{many}</div>")).links.len(), MAX_LINKS);
+        assert!(t.elapsed().as_secs() < 20, "{:?}", t.elapsed());
     }
 
     #[test]

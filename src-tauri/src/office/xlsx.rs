@@ -13,7 +13,12 @@ pub fn read(bytes: &[u8]) -> Result<(String, u32), String> {
     let mut wb: Xlsx<_> = Xlsx::new(Cursor::new(bytes)).map_err(|e| why(&e.to_string()))?;
     let sheets = wb.sheets_metadata().to_vec();
     let mut blocks = Vec::new();
+    let mut size = 0;
     for s in &sheets {
+        // 저장 글 상한을 이미 넘었으면 더 읽어도 잘린다(글자마다 많아야 4바이트)
+        if size > super::MAX_TEXT_CHARS * 4 {
+            break;
+        }
         if s.visible != SheetVisible::Visible {
             blocks.push(format!("## 시트: {} (숨김)", s.name));
             continue;
@@ -58,6 +63,7 @@ pub fn read(bytes: &[u8]) -> Result<(String, u32), String> {
         if total > MAX_ROWS {
             b.push_str(&format!("\n…{}행 더", total - MAX_ROWS));
         }
+        size += b.len();
         blocks.push(b);
     }
     // 차트: 시트와의 연결(그림 층)은 따라가지 않고 묶음 안 차트를 순서대로
