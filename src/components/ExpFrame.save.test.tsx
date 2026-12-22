@@ -22,6 +22,8 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const bytes = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0)).buffer as ArrayBuffer;
 const good = () => ({ kind: "neko-exp-save", name: "a.svg", mime: "image/svg+xml", size: 2, bytes: bytes("hi") });
 const frameWindow = () => document.querySelector("iframe")!.contentWindow;
+/** 실험을 띄운 뒤에 틀 안을 누른 셈 */
+function open(ui: React.ReactElement) { active.isActive = false; render(ui); active.isActive = true; }
 async function post(data: unknown, source: Window | null = frameWindow()) {
   await act(async () => {
     window.dispatchEvent(new MessageEvent("message", { data, source }));
@@ -31,7 +33,7 @@ async function post(data: unknown, source: Window | null = frameWindow()) {
 
 describe("앱 쪽 확인", () => {
   it("맥: 누른 저장은 다운로드 폴더로, 자리를 알린다", async () => {
-    render(<ExpFrame token="t" name="빛.html" />);
+    open(<ExpFrame token="t" name="빛.html" />);
     await post(good());
     expect(h.invoke).toHaveBeenCalledWith("exp_save", { name: "a.svg", mime: "image/svg+xml", data: "aGk=" });
     expect(screen.getByRole("status").textContent).toContain("다운로드 폴더에 저장됨");
@@ -41,13 +43,13 @@ describe("앱 쪽 확인", () => {
 
   it("폰: 공유 창", async () => {
     h.phone = true;
-    render(<ExpFrame token="t" name="빛" />);
+    open(<ExpFrame token="t" name="빛" />);
     await post(good());
     expect(h.invoke.mock.calls.map((c) => c[0])).toEqual(["exp_share"]);
   });
 
   it("다른 창에서 온 것은 버린다", async () => {
-    render(<><ExpFrame token="t" name="빛" /><iframe title="딴 틀" /></>);
+    open(<><ExpFrame token="t" name="빛" /><iframe title="딴 틀" /></>);
     await post(good(), window);
     await post(good(), document.querySelectorAll("iframe")[1].contentWindow);
     await post(good(), null);
@@ -56,15 +58,28 @@ describe("앱 쪽 확인", () => {
   });
 
   it("누르지 않은 저장은 틀이 뭐라고 하든 막고 알린다", async () => {
+    open(<ExpFrame token="t" name="빛" />);
     active.isActive = false;
-    render(<ExpFrame token="t" name="빛" />);
     await post({ ...good(), isActive: true, clicked: true });
     expect(h.invoke).not.toHaveBeenCalled();
     expect(screen.getByRole("status").textContent).toContain("누르지 않은 저장");
   });
 
+  it("앱 쪽을 누른 것(실험 열기·앱 버튼)으로는 저장하지 못한다", async () => {
+    render(<ExpFrame token="t" name="빛" />); // 방금 눌러 열었다(폰은 같은 문서)
+    await post(good());
+    expect(h.invoke).not.toHaveBeenCalled();
+    now += 5600;
+    window.dispatchEvent(new Event("pointerup"));
+    await post(good());
+    expect(h.invoke).not.toHaveBeenCalled();
+    now += 5600;
+    await post(good());
+    expect(h.invoke).toHaveBeenCalledTimes(1);
+  });
+
   it("연달아 오면 하나만, 한 번 누른 것이 풀린 뒤에 다시 된다", async () => {
-    render(<ExpFrame token="t" name="빛" />);
+    open(<ExpFrame token="t" name="빛" />);
     await act(async () => { for (let i = 0; i < 5; i++) window.dispatchEvent(new MessageEvent("message", { data: good(), source: frameWindow() })); });
     await post(good());
     now += 5000;
@@ -78,7 +93,7 @@ describe("앱 쪽 확인", () => {
   });
 
   it("너무 큰 것·본문 없는 것은 안 보내고, Rust 가 거절하면 까닭을 알린다", async () => {
-    render(<ExpFrame token="t" name="빛" />);
+    open(<ExpFrame token="t" name="빛" />);
     await post({ ...good(), size: 21 * 1024 * 1024, bytes: undefined });
     expect(screen.getByRole("status").textContent).toContain("20MB");
     await post({ ...good(), size: 1, bytes: new ArrayBuffer(20 * 1024 * 1024 + 1) }); // 크기를 속여도
@@ -90,7 +105,7 @@ describe("앱 쪽 확인", () => {
   });
 
   it("이름을 안 적으면 실험 이름으로", async () => {
-    render(<ExpFrame token="t" name="빛 1.2.html" />);
+    open(<ExpFrame token="t" name="빛 1.2.html" />);
     await post({ ...good(), name: "" });
     expect(h.invoke).toHaveBeenCalledWith("exp_save", expect.objectContaining({ name: "빛 1-2" }));
   });

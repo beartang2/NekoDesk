@@ -12,6 +12,8 @@ const SAVE_MAX = 20 * 1024 * 1024;
  * 한 번 누른 것으로 두 개가 저장되지 않게 한다
  */
 const SAVE_REST_MS = 5500;
+/** 웹뷰가 눌렀다고 치는 이벤트 */
+const OWN_INPUT = ["pointerdown", "pointerup", "touchend", "click", "keydown"] as const;
 const NOTICE_MS = 6000;
 const SAVED = "다운로드 폴더에 저장됨";
 
@@ -44,14 +46,17 @@ export function ExpFrame({ token, name, className }: { token: string; name: stri
   }, [notice]);
 
   useEffect(() => {
-    let last = -Infinity;
+    // 쉬기 시작한 때: 앞 저장, 또는 앱 화면을 누른 때 — 앱 쪽을 누른 것(실험 열기, 'Finder에서 보기')도 userActivation 을 켜서,
+    // 그것으로 실험이 저장하지 못하게 한다. 틀 안을 누른 것은 이 문서에 이벤트로 오지 않는다
+    let last = navigator.userActivation?.isActive ? performance.now() : -Infinity;
+    const own = () => { last = performance.now(); };
     let busy = false;
     let more = false; // 저장하는 사이에 또 왔다
     // 같은 글이면 그대로 둔다 — 틀이 끝없이 보내도 다시 그리지 않는다
     const say = (text: string) => setNotice((n) => (n?.text === text ? n : { text }));
     // 저장된 자리를 보여 주는 중이면 그 링크는 남긴다
     const wait = () => setNotice((n) => {
-      const text = n?.path ? `${SAVED}. 다음 저장은 5초 뒤에 할 수 있습니다.` : "연달아 저장할 수 없습니다. 5초 뒤에 다시 눌러 주세요.";
+      const text = n?.path ? `${SAVED}. 다음 저장은 5초 뒤에 할 수 있습니다.` : "지금은 저장할 수 없습니다. 5초 뒤에 다시 눌러 주세요.";
       return n?.text === text ? n : { ...n, text };
     });
     const onMessage = (e: MessageEvent) => {
@@ -69,9 +74,9 @@ export function ExpFrame({ token, name, className }: { token: string; name: stri
       busy = true;
       more = false;
       // 이름을 안 적은 저장은 실험 이름으로(확장자는 Rust 가 mime 으로)
-      const own = typeof m.name === "string" ? m.name.slice(-1000) : "";
+      const given = typeof m.name === "string" ? m.name.slice(-1000) : "";
       const args = {
-        name: own.trim() ? own : name.replace(/\.html?$/i, "").replace(/[./\\]/g, "-"),
+        name: given.trim() ? given : name.replace(/\.html?$/i, "").replace(/[./\\]/g, "-"),
         mime: typeof m.mime === "string" ? m.mime.slice(0, 200) : "",
       };
       void (async () => {
@@ -88,7 +93,11 @@ export function ExpFrame({ token, name, className }: { token: string; name: stri
       })();
     };
     window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
+    for (const t of OWN_INPUT) window.addEventListener(t, own, true);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      for (const t of OWN_INPUT) window.removeEventListener(t, own, true);
+    };
   }, [name]);
 
   return (

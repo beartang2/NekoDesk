@@ -117,8 +117,9 @@
   - 다리는 `<a download>` 의 click(화면에 안 붙인 것, `dispatchEvent` 포함)을 받아 `blob:`·`data:` 본문을 앱에 보낸다. 실험과 같은 자리의 코드라 다리의 검사는 믿지 않는다.
 - 앱(`ExpFrame`)이 보는 것: 보낸 창이 그 틀인지, 방금 눌렀는지(`navigator.userActivation` — 웹뷰가 부모 문서에 적어 틀이 못 꾸민다), 앞 저장에서 5.5초가 지났는지, 크기.
   - 웹뷰는 한 번 누른 것을 5초 동안 친다. 그보다 길게 쉬어 한 번 누른 것으로 두 개가 저장되지 않는다.
+  - 앱 화면을 누른 것(실험 열기, 알림의 버튼)도 같은 신호를 켠다. 그 뒤 5.5초도 쉰다.
   - 한계: 저장 버튼을 눌렀는지, 실험의 다른 곳을 눌렀는지는 가르지 못한다.
-- Rust(`exp_save`)가 보는 것: 20MB, 형식(svg·png·jpg·gif·webp·txt·csv·json·md)과 본문이 맞는지, svg 에 스크립트가 없는지, 이름(폴더·숨김 점·제어 문자·글 방향 문자·길이). 새 파일로만 쓰고 같은 이름은 번호를 붙인다.
+- Rust(`exp_save`)가 보는 것: 20MB, 형식(svg·png·jpg·gif·webp·txt·csv·json·md)과 본문이 맞는지, svg 에 그리는 태그만 있고 스크립트·바깥 주소·`foreignObject` 가 없는지, 이름(폴더·숨김 점·제어 문자·글 방향 문자·길이). 새 파일로만 쓰고 같은 이름은 번호를 붙인다.
 - 맥은 `exp_save` 로 `~/Downloads`, 폰은 `exp_share` 로 공유 창(그림판과 같은 길). 결과와 거절은 틀 위에 한 줄로 알린다.
 - 시험: Rust `exp_save::tests`, `src/components/ExpFrame.save.test.tsx`(앱 쪽 확인과 다리).
 

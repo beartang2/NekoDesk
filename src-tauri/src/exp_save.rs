@@ -42,7 +42,7 @@ pub fn save(dir: &Path, name: &str, mime: &str, data: &str) -> Result<PathBuf, A
         return Err("20MB가 넘습니다.".into());
     }
     if !matches_kind(ext, &bytes) {
-        return Err(AppError::msg(format!("{ext} 파일이 아니거나 스크립트가 들어 있습니다.")));
+        return Err(AppError::msg(format!("{ext} 파일로 저장할 수 없는 내용입니다.")));
     }
     write_new(dir, &format!("{stem}.{ext}"), &bytes)
 }
@@ -80,37 +80,103 @@ fn matches_kind(ext: &str, b: &[u8]) -> bool {
     }
 }
 
-/// 스크립트 없는 svg 인가 — svg 는 브라우저로 열리는 문서라, 스크립트가 있으면 격리 밖에서 도는 HTML 과 같다
+/// svg 에 있어도 되는 태그(소문자). fe… 필터는 따로 본다. foreignObject(안에 HTML 이 든다)와 모르는 태그는 거절
+const SVG_TAGS: [&str; 34] = [
+    "svg", "g", "defs", "symbol", "use", "title", "desc", "metadata", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text",
+    "tspan", "textpath", "image", "a", "marker", "mask", "clippath", "pattern", "lineargradient", "radialgradient", "stop", "filter", "switch",
+    "style", "animate", "animatemotion", "animatetransform", "set",
+];
+
+/// 그림만 든 svg 인가 — svg 는 브라우저로 열리는 문서라, 스크립트나 바깥 주소가 있으면 격리 밖에서 돌거나 바깥으로 알린다
 fn plain_svg(s: &str) -> bool {
     use quick_xml::events::Event;
     let mut r = quick_xml::Reader::from_str(s.trim_start_matches('\u{feff}'));
     let mut root = false;
+    let mut style: Option<String> = None; // <style> 안의 글(주석·CDATA 로 쪼개도 이어 붙여 본다)
     loop {
         match r.read_event() {
-            Ok(Event::Start(e) | Event::Empty(e)) => {
-                let tag = e.local_name().as_ref().to_ascii_lowercase();
-                if !root && tag != "svg" || matches!(tag.as_str(), "script" | "handler" | "listener" | "iframe" | "object" | "embed" | "meta") {
+            Ok(ev @ (Event::Start(_) | Event::Empty(_))) => {
+                let open = matches!(ev, Event::Start(_));
+                let (Event::Start(e) | Event::Empty(e)) = ev else { return false };
+                let tag = e.name().as_ref().to_ascii_lowercase();
+                let tag = tag.strip_prefix("svg:").unwrap_or(&tag);
+                if style.is_some() || !root && tag != "svg" || !SVG_TAGS.contains(&tag) && !tag.starts_with("fe") || !plain_attrs(&e) {
                     return false;
                 }
                 root = true;
-                for a in e.attributes() {
-                    let Ok(a) = a else { return false };
-                    let Ok(v) = a.normalized_value(quick_xml::XmlVersion::Implicit1_0) else { return false };
-                    let v: String = v.chars().filter(|c| !c.is_whitespace() && !c.is_control()).collect();
-                    if a.key.local_name().as_ref().to_ascii_lowercase().starts_with("on") || v.to_ascii_lowercase().contains("javascript:") {
-                        return false;
-                    }
+                if open && tag == "style" {
+                    style = Some(String::new());
+                }
+            }
+            Ok(Event::End(_)) => {
+                if style.take().is_some_and(|css| !plain_css(&css)) {
+                    return false;
+                }
+            }
+            Ok(Event::Text(t)) => {
+                if let Some(css) = &mut style {
+                    css.push_str(&t.xml10_content());
+                }
+            }
+            Ok(Event::CData(t)) => {
+                if let Some(css) = &mut style {
+                    css.push_str(&t.xml10_content());
+                }
+            }
+            Ok(Event::GeneralRef(e)) => {
+                if let Some(css) = &mut style {
+                    let Some(c) = quick_xml::escape::resolve_predefined_entity(&e) else { return false };
+                    css.push_str(c);
                 }
             }
             // 엔티티 정의로 태그를 숨기거나, 스타일시트 지시로 다른 문서로 바꾸는 길
             Ok(Event::DocType(d)) if d.contains('[') => return false,
             Ok(Event::PI(_)) => return false,
             Ok(Event::Decl(d)) if d.encoding().is_some_and(|e| !e.is_ok_and(|e| e.eq_ignore_ascii_case("utf-8"))) => return false,
-            Ok(Event::Eof) => return root,
+            Ok(Event::Eof) => return root && style.is_none(),
             Ok(_) => {}
             Err(_) => return false,
         }
     }
+}
+
+fn plain_attrs(e: &quick_xml::events::BytesStart) -> bool {
+    e.attributes().all(|a| {
+        let Ok(a) = a else { return false };
+        let Ok(v) = a.normalized_value(quick_xml::XmlVersion::Implicit1_0) else { return false };
+        let key = a.key.as_ref().to_ascii_lowercase();
+        if key == "xmlns" || key == "xmlns:svg" {
+            return v == "http://www.w3.org/2000/svg"; // 다른 이름공간이면 svg 태그가 아니다
+        }
+        // 글일 뿐인 것
+        if key.starts_with("xmlns:") || key.starts_with("data-") || key.starts_with("aria-") {
+            return true;
+        }
+        let local = key.rsplit(':').next().unwrap_or("");
+        match local {
+            "href" | "src" => inner_ref(&squeeze(&v)),
+            "base" | "ping" => false,
+            // 움직임으로 주소를 바꿔 넣는 길
+            "attributename" => !matches!(squeeze(&v).rsplit(':').next(), Some("href" | "src")),
+            _ => !local.starts_with("on") && plain_css(&v),
+        }
+    })
+}
+
+fn squeeze(s: &str) -> String {
+    s.chars().filter(|c| !c.is_whitespace() && !c.is_control()).collect::<String>().to_ascii_lowercase()
+}
+
+/// 이 문서 안(#…)이나 품고 있는 그림·글꼴인가(squeeze 한 것)
+fn inner_ref(v: &str) -> bool {
+    v.starts_with('#') || ["png", "jpeg", "jpg", "gif", "webp"].iter().any(|k| v.starts_with(&format!("data:image/{k};"))) || v.starts_with("data:font/")
+}
+
+/// 바깥을 부르지 않는 CSS 인가. `\75rl(` 처럼 숨기는 길이라 \ 도 거절한다
+fn plain_css(css: &str) -> bool {
+    let css = squeeze(css);
+    !["\\", "@import", "image-set(", "src(", "javascript:"].iter().any(|bad| css.contains(bad))
+        && css.split("url(").skip(1).all(|u| inner_ref(u.trim_start_matches(['"', '\''])))
 }
 
 /// 새 파일로만 쓴다(create_new) — 이름을 고르는 사이 생긴 파일을 덮어쓰거나 끊긴 링크를 따라 밖에 쓰지 않는다
@@ -180,7 +246,9 @@ mod tests {
 
     #[test]
     fn svg_with_scripts_is_refused() {
-        for s in ["<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"x\"><svg/>", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><!-- a --><svg><text>on javascript</text></svg>"] {
+        for s in ["<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"x\"><svg/>", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><!-- a --><svg><text>on javascript</text></svg>",
+            "<svg><defs><linearGradient id=\"a\"/></defs><style>g > a { fill: url(#a) }</style><style><![CDATA[@font-face{src:url('data:font/woff2;base64,AA//')}]]></style><rect fill=\"url(#a)\" style=\"fill:url('#a')\" data-x=\"C:\\\\a\"/><use xlink:href=\"#a\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"/><image href=\"data:image/png;base64,AA//\"/></svg>",
+        ] {
             assert!(plain_svg(s), "{s}");
         }
         for s in [
@@ -194,6 +262,24 @@ mod tests {
             "<?xml version=\"1.0\" encoding=\"UTF-7\"?><svg/>",
             "<html/>",
             "글",
+            // 바깥 주소
+            "<svg><image href=\"https://example.com/?a\"/></svg>",
+            "<svg><image xlink:href=\"//example.com/a\"/></svg>",
+            "<svg><image href=\"data:image/svg+xml;base64,AA\"/></svg>",
+            "<svg><rect fill=\"url(https://example.com/#a)\"/></svg>",
+            "<svg><rect style=\"fill:\\75rl(https://example.com)\"/></svg>",
+            "<svg><style>@import 'https://example.com'</style></svg>",
+            "<svg><style>a{fill:u<!-- -->rl(https://example.com)}</style></svg>",
+            "<svg><style>a{fill:&#117;rl(https://example.com)}</style></svg>",
+            "<svg><style><![CDATA[a{background:url( 'https://example.com')}]]></style></svg>",
+            "<svg><image><set attributeName=\"href\" to=\"https://example.com\"/></image></svg>",
+            "<svg xml:base=\"https://example.com\"/>",
+            "<svg><a href=\"#a\" ping=\"https://example.com\"/></svg>",
+            // 다른 이름공간·모르는 태그
+            "<svg><foreignObject/></svg>",
+            "<svg><g xmlns=\"http://www.w3.org/1999/xhtml\"/></svg>",
+            "<svg><h:a xmlns:h=\"http://www.w3.org/1999/xhtml\"/></svg>",
+            "<svg><link/></svg>",
         ] {
             assert!(!plain_svg(s), "{s}");
         }
