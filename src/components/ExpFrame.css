@@ -1,0 +1,45 @@
+/* 실험 틀 위의 한 줄 알림(저장됨·거절). 틀 아래 가운데에 떠오르고, 좁으면 줄을 바꾼다 */
+.exp-notice {
+  position: fixed;
+  left: 50%;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  z-index: 1;
+  translate: -50% 0;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-raised);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-md);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  animation: exp-notice-in var(--dur-sheet) var(--ease-standard);
+}
+.exp-notice--out {
+  animation: exp-notice-out 0.18s ease-in forwards;
+  pointer-events: none;
+}
+.exp-notice button {
+  margin-left: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+@keyframes exp-notice-in {
+  from { opacity: 0; translate: -50% 8px; }
+}
+@keyframes exp-notice-out {
+  to { opacity: 0; translate: -50% 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  @keyframes exp-notice-in { from { opacity: 0; } }
+  @keyframes exp-notice-out { to { opacity: 0; } }
+}

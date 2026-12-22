@@ -99,6 +99,14 @@ pub fn save_download(name: String, data_url: Option<String>, text: Option<String
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// HTML 실험의 저장 버튼(components/ExpFrame): 확인을 거친 것만 ~/Downloads 에 쓰고 경로를 돌려준다. 폰은 share::exp_share
+#[cfg(desktop)]
+#[tauri::command(async)]
+pub fn exp_save(name: String, mime: String, data: String) -> Result<String, AppError> {
+    let dir = dirs::download_dir().ok_or("다운로드 폴더를 찾을 수 없어.")?;
+    Ok(crate::exp_save::save(&dir, &name, &mime, &data)?.to_string_lossy().into_owned())
+}
+
 /// Finder 에서 그 파일을 골라 보여준다.
 #[cfg(desktop)]
 #[tauri::command(async)]

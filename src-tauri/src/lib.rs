@@ -67,6 +67,8 @@ mod sync;
 mod office;
 // 네코가 만든 HTML 실험을 격리해 띄우는 주소 체계 nekoexp://(docs/neko-chat-files.md §2.3). 맥·폰 같은 코드
 mod exp_view;
+// 그 실험의 저장 버튼: 형식·이름·본문 확인
+mod exp_save;
 // 통합 테스트(tests/mcp_stdio.rs)가 실제 프로세스를 띄워 확인하므로 공개한다.
 #[cfg(desktop)]
 pub mod mcp;
@@ -685,7 +687,6 @@ pub struct ViewerState(Mutex<Option<ViewerItem>>);
 
 /// dir 안에서 name 을 쓸 경로. 같은 이름이 있으면 "이름 (2).확장자" 처럼 번호를 붙인다.
 /// name 은 화면에서 온 값이라 디렉터리 부분은 버리고 파일 이름만 쓴다.
-#[cfg(desktop)]
 fn unique_download_path(dir: &std::path::Path, name: &str) -> PathBuf {
     let base = std::path::Path::new(name)
         .file_name()
@@ -1403,6 +1404,8 @@ pub fn run() {
             commands::viewer::viewer_item,
             #[cfg(desktop)]
             commands::viewer::save_download,
+            #[cfg(desktop)]
+            commands::viewer::exp_save,
             // 오피스 문서(docs/neko-office-docs.md): 맥·폰
             office::commands::doc_attach,
             office::commands::doc_text,
@@ -1515,6 +1518,8 @@ pub fn run() {
             commands::phone::phone_edge_guard,
             #[cfg(target_os = "ios")]
             commands::share::share_image,
+            #[cfg(target_os = "ios")]
+            commands::share::exp_share,
             #[cfg(target_os = "macos")]
             commands::yard::neko_screen_cross,
             #[cfg(target_os = "macos")]

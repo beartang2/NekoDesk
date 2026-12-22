@@ -21,14 +21,28 @@ pub fn save_canvas_image(data_url: String) -> Result<String, AppError> {
 #[tauri::command(async)]
 pub fn share_image(window: tauri::WebviewWindow, data_url: String) -> Result<bool, AppError> {
     use base64::Engine;
-    use objc2::msg_send;
-    use objc2::runtime::{AnyClass, AnyObject, Bool};
     let b64 = data_url.split(',').nth(1).ok_or("invalid data URL")?;
     let bytes = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| e.to_string())?;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
     // 파일로 건네야 이름(…png)이 붙고 '파일에 저장'이 뜬다. 공유 창이 닫히면 지운다
     let path = std::env::temp_dir().join(format!("nekodesk_{now}.png"));
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    share_file(&window, &path)
+}
+
+/// 폰: HTML 실험의 저장 버튼(components/ExpFrame) — 확인을 거친 것만 공유 창으로. 맥은 viewer::exp_save
+#[cfg(target_os = "ios")]
+#[tauri::command(async)]
+pub fn exp_share(window: tauri::WebviewWindow, name: String, mime: String, data: String) -> Result<bool, AppError> {
+    let path = crate::exp_save::save(&std::env::temp_dir(), &name, &mime, &data)?;
+    share_file(&window, &path)
+}
+
+/// 파일 하나를 공유 창으로 내보내고, 닫히면 지운다. 내보냈으면 true
+#[cfg(target_os = "ios")]
+fn share_file(window: &tauri::WebviewWindow, path: &std::path::Path) -> Result<bool, AppError> {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject, Bool};
     let c_path = std::ffi::CString::new(path.to_string_lossy().as_bytes()).map_err(|e| AppError::msg(e.to_string()))?;
     let (tx, rx) = std::sync::mpsc::channel::<bool>();
     window.with_webview(move |webview| unsafe {
@@ -65,7 +79,7 @@ pub fn share_image(window: tauri::WebviewWindow, data_url: String) -> Result<boo
         let _: () = msg_send![sheet, release];
     })?;
     let shared = rx.recv().unwrap_or(false);
-    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(path);
     Ok(shared)
 }
 

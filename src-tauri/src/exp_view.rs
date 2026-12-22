@@ -11,6 +11,7 @@
 //!   문서를 창의 맨 위 문서로는 띄우지 않는다(그러면 열쇠가 심긴다) — 늘 앱 쪽 화면 안의 틀로만.
 //! - 틀이 스스로 바깥 주소로 옮겨 가는 것(`location.href = …`)은 앱 CSP 의 frame-src 로 안 막혔다(실기 2026-12-10). 웹뷰의 이동 판정은
 //!   맨 위 문서·틀 모두 앱에 묻는다(wry decidePolicyForNavigationAction) — 문지기 플러그인(`nav_guard`)이 바깥 http(s) 이동을 거절한다.
+//! - 저장 버튼(`<a download>`): 틀에 다운로드 허락을 주지 않고, 본문 앞에 다리(exp_save.js)를 심어 앱에 부탁하게 한다(exp_save).
 //! - 본문은 메모리에만 잠깐(최근 KEEP 개). 실험 탭의 본문은 맞추는 설정 `proghtml:<선물 id>` 에 있고 화면이 읽어 맡긴다.
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -49,12 +50,38 @@ pub fn stage(html: String) -> Result<String, AppError> {
     Ok(token)
 }
 
+/// 저장 다리. 내보낼 때 심어서 이미 저장된 실험에도 듣는다(맡긴 본문은 그대로)
+const BRIDGE: &str = concat!("<script>", include_str!("exp_save.js"), "</script>");
+
+/// 다리를 심을 자리: doctype 바로 뒤(앞에 두면 쿼크 모드가 된다), 없으면 맨 앞
+fn bridge_at(html: &[u8]) -> usize {
+    let start = if html.starts_with(b"\xEF\xBB\xBF") { 3 } else { 0 };
+    let mut at = start;
+    loop {
+        at += html[at..].iter().take_while(|b| b.is_ascii_whitespace()).count();
+        let rest = &html[at..];
+        if rest.starts_with(b"<!--") {
+            match rest.windows(3).position(|w| w == b"-->") {
+                Some(end) => at += end + 3,
+                None => return start,
+            }
+        } else if rest.len() >= 9 && rest[..9].eq_ignore_ascii_case(b"<!doctype") {
+            return rest.iter().position(|b| *b == b'>').map_or(start, |end| at + end + 1);
+        } else {
+            return start;
+        }
+    }
+}
+
 /// `nekoexp://localhost/<표>` 요청에 답한다. 모르는 표면 다시 열라는 짧은 글(같은 CSP)
 pub fn respond(req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     let token = req.uri().path().trim_start_matches('/');
     let body = STAGED.lock().ok().and_then(|s| s.iter().find(|(t, _)| t == token).map(|(_, b)| b.clone()));
     let (status, body) = match body {
-        Some(b) => (200, b.to_vec()),
+        Some(b) => {
+            let (head, rest) = b.split_at(bridge_at(&b));
+            (200, [head, BRIDGE.as_bytes(), rest].concat())
+        }
         None => (404, "<!doctype html><meta charset=utf-8><p style=\"font:14px system-ui;color:#888\">실험을 다시 열어 주세요.</p>".as_bytes().to_vec()),
     };
     Response::builder()
@@ -115,13 +142,29 @@ mod tests {
         respond(&Request::builder().uri(format!("{SCHEME}://localhost/{token}")).body(Vec::new()).unwrap())
     }
 
+    #[test]
+    fn the_save_bridge_goes_right_after_the_doctype() {
+        for (html, want) in [
+            ("<!doctype html><html>", 15),
+            ("\u{feff}\n<!-- 가 --><!DOCTYPE html>\n<p>", 31),
+            ("<p>글", 0),
+            ("\u{feff}<p>", 3),
+            ("<!-- 안 닫힘", 0),
+            ("<!doctype html", 0),
+            ("", 0),
+        ] {
+            assert_eq!(bridge_at(html.as_bytes()), want, "{html}");
+        }
+        assert_eq!(BRIDGE.matches("</script").count(), 1); // 다리 안에서 태그가 일찍 닫히지 않는다
+    }
+
     // 표 목록이 하나라 한 시험 안에서 차례로 본다(시험이 나란히 돌면 서로의 표를 밀어낸다)
     #[test]
     fn serves_staged_pages_with_their_own_locked_down_csp() {
         let t = stage("<script>document.body.textContent = 1</script>".into()).unwrap();
         let r = get(&t);
         assert_eq!(r.status(), 200);
-        assert_eq!(r.body(), b"<script>document.body.textContent = 1</script>");
+        assert_eq!(r.body(), format!("{BRIDGE}<script>document.body.textContent = 1</script>").as_bytes());
         let csp = r.headers()["Content-Security-Policy"].to_str().unwrap();
         // 스크립트는 돌고, 바깥 연결·바깥 스크립트·폼·틀은 없고, 출처는 비운다
         for want in ["script-src 'unsafe-inline'", "connect-src 'none'", "default-src 'none'", "form-action 'none'", "frame-src 'none'", "sandbox allow-scripts"] {
