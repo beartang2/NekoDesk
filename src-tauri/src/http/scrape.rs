@@ -61,52 +61,16 @@ pub async fn run(url: &str) -> Result<ScrapResult, AppError> {
         return Err(AppError::msg(format!("페이지를 못 가져왔어({}).", status.as_u16())));
     }
 
-    if too_deep(&html) {
-        return Err(AppError::msg("페이지 구조가 너무 복잡해서 못 읽어. 다른 출처를 찾아."));
-    }
     let from = url.to_string();
     let page = tauri::async_runtime::spawn_blocking(move || extract_readable(&from, &at, &html))
         .await
-        .map_err(|e| AppError::msg(e.to_string()))?;
+        .map_err(|e| AppError::msg(e.to_string()))?
+        .ok_or_else(|| AppError::msg("페이지 구조가 너무 복잡해서 못 읽어. 다른 출처를 찾아."))?;
     // 스크립트로만 그리는 페이지: 빈 본문을 읽은 것으로 넘기지 않는다
     if page.content.trim().is_empty() && page.links.is_empty() && page.images.is_empty() {
         return Err(AppError::msg("페이지에 읽을 글이 없어(스크립트로 그리는 페이지 같아). 같은 내용의 다른 주소나 첨부 문서를 찾아."));
     }
     Ok(page)
-}
-
-/// 태그가 비정상으로 깊게 겹쳤나. HTML 파서는 여는 태그마다 열린 태그를 거슬러 봐서, 수만 겹이면 몇 분씩 멈춘다(보통 페이지는 100겹 안팎).
-/// 파싱 전에 여닫는 태그 수만 센다 — 닫는 태그를 생략해도 되는 것·혼자 쓰는 것과 script·style·주석 속 글은 세지 않는다
-fn too_deep(html: &str) -> bool {
-    const MAX_DEPTH: usize = 1500;
-    const LONE: [&str; 24] = [
-        "p", "li", "dt", "dd", "td", "th", "tr", "tbody", "thead", "tfoot", "option", "br", "hr", "img", "input", "meta", "link", "source", "area", "base",
-        "col", "embed", "wbr", "track",
-    ];
-    let low = html.to_ascii_lowercase();
-    let (mut at, mut depth) = (0, 0usize);
-    while let Some(i) = low[at..].find('<') {
-        at += i + 1;
-        let rest = &low[at..];
-        let past = |end: &str| rest.find(end).map_or(rest.len(), |j| j + end.len());
-        if rest.starts_with("!--") {
-            at += past("-->");
-        } else if let Some(name) = rest.strip_prefix('/') {
-            let name = name.split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap_or_default();
-            depth = depth.saturating_sub(usize::from(!name.is_empty() && !LONE.contains(&name)));
-        } else if rest.starts_with(|c: char| c.is_ascii_lowercase()) {
-            let name = rest.split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap_or_default();
-            if name == "script" || name == "style" {
-                at += past(if name == "script" { "</script" } else { "</style" });
-            } else if !LONE.contains(&name) {
-                depth += 1;
-                if depth > MAX_DEPTH {
-                    return true;
-                }
-            }
-        }
-    }
-    false
 }
 
 /// 받는 페이지·문서 크기 상한
@@ -173,8 +137,9 @@ const MAX_CHARS: usize = 20_000;
 const MAX_IMAGES: usize = 3;
 
 /// scraper::Html 은 여기 동기 함수 안에서만 산다(await 없음) → 미래가 Send 유지.
-fn extract_readable(url: &str, base: &reqwest::Url, html: &str) -> ScrapResult {
-    let document = scraper::Html::parse_document(html);
+/// 페이지가 상한을 넘게 복잡하면 None(guarded_html).
+fn extract_readable(url: &str, base: &reqwest::Url, html: &str) -> Option<ScrapResult> {
+    let document = super::guarded_html::parse(html)?;
 
     let title_sel = scraper::Selector::parse("title").unwrap();
     let title = document
@@ -196,7 +161,7 @@ fn extract_readable(url: &str, base: &reqwest::Url, html: &str) -> ScrapResult {
 
     let images = page_images(base, &document);
     let links = page_links(base, &blocks, &anchors, html);
-    ScrapResult { url: url.to_string(), title, content, images, links }
+    Some(ScrapResult { url: url.to_string(), title, content, images, links })
 }
 
 /// 글이 아닌 자리: 이 안의 글·링크는 본문으로 안 친다
@@ -542,7 +507,7 @@ mod tests {
     use super::*;
 
     fn page(url: &str, html: &str) -> ScrapResult {
-        extract_readable(url, &reqwest::Url::parse(url).unwrap(), html)
+        extract_readable(url, &reqwest::Url::parse(url).unwrap(), html).unwrap()
     }
 
     #[test]
@@ -588,10 +553,8 @@ mod tests {
 
     #[test]
     fn a_hostile_page_does_not_blow_up_the_work() {
-        assert!(too_deep(&"<div>".repeat(5000)));
-        assert!(!too_deep(&"<div><p>a<li>b</div><br><script>for(;i<n;){}</script><!-- <div> -->".repeat(5000)));
         // 수많은 링크·스크립트 첨부, 허용하는 만큼 깊은 겹침. 태그마다 위아래를 다시 훑으면 분 단위가 된다
-        let deep = format!("{}<p>Deep text long enough to keep</p>", "<div>".repeat(1400));
+        let deep = format!("{}<p>Deep text long enough to keep</p>", "<div>".repeat(450));
         let many: String = (0..5000).map(|i| format!("<a href='/view/{i}' onclick=\"f('{i}')\">report {i}.pdf</a> ")).collect();
         let t = std::time::Instant::now();
         assert!(page("https://a.example/", &deep).content.contains("Deep text"));

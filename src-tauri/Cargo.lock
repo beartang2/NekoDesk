@@ -2746,6 +2746,7 @@ dependencies = [
  "encoding_rs",
  "flate2",
  "globset",
+ "html5ever 0.29.1",
  "ignore",
  "log",
  "objc2",

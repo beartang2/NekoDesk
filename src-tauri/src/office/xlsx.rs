@@ -1,12 +1,16 @@
 //! Excel(xlsx) → 시트마다 마크다운 표. 값은 calamine 이 읽는다(공유 문자열·날짜·서식). 수식은 계산해 둔 값이다.
 //! 차트는 묶음의 xl/charts/ 에 남은 값으로 끝에 붙인다.
 
-use calamine::{Data, Reader, SheetVisible, Xlsx};
+use calamine::{Data, DataRef, Reader, SheetVisible, Xlsx};
 use std::io::Cursor;
 
 /// 시트마다 이만큼 줄까지만 싣는다. 넘으면 몇 줄 더 있는지 적는다(doc.read 는 저장 글에서 자르므로 전체가 저장된다 — 여기 상한은 저장 글 크기)
 pub const MAX_ROWS: usize = 5000;
 const MAX_COLS: usize = 60;
+/// 엑셀이 한 칸에 담는 글자 수. 더 긴 것은 만들어 낸 파일이다 — 같은 긴 글을 수많은 칸이 가리켜 부풀지 않게 자른다
+const MAX_CELL: usize = 32_767;
+/// 모으는 글 상한. 이만큼이면 저장 글 상한(글자마다 많아야 4바이트)을 이미 넘어 더 읽어도 잘린다
+const MAX_SIZE: usize = super::MAX_TEXT_CHARS * 4;
 
 /// (글, 시트 수)
 pub fn read(bytes: &[u8]) -> Result<(String, u32), String> {
@@ -15,8 +19,7 @@ pub fn read(bytes: &[u8]) -> Result<(String, u32), String> {
     let mut blocks = Vec::new();
     let mut size = 0;
     for s in &sheets {
-        // 저장 글 상한을 이미 넘었으면 더 읽어도 잘린다(글자마다 많아야 4바이트)
-        if size > super::MAX_TEXT_CHARS * 4 {
+        if size > MAX_SIZE {
             break;
         }
         if s.visible != SheetVisible::Visible {
@@ -39,7 +42,15 @@ pub fn read(bytes: &[u8]) -> Result<(String, u32), String> {
             if r >= MAX_ROWS || k >= MAX_COLS {
                 continue;
             }
-            let v = cell(&Data::from(c.get_value().clone()));
+            // 담기 전에 센다 — 시트 하나로도 넘칠 수 있다
+            if size > MAX_SIZE {
+                break;
+            }
+            let v = match c.get_value() {
+                DataRef::SharedString(s) => s.chars().take(MAX_CELL).collect(),
+                v => cell(&Data::from(v.clone())),
+            };
+            size += v.len();
             if v.is_empty() {
                 continue;
             }
@@ -63,7 +74,7 @@ pub fn read(bytes: &[u8]) -> Result<(String, u32), String> {
         if total > MAX_ROWS {
             b.push_str(&format!("\n…{}행 더", total - MAX_ROWS));
         }
-        size += b.len();
+        size += 100; // 머리 줄(빈 시트 수만 개)
         blocks.push(b);
     }
     // 차트: 시트와의 연결(그림 층)은 따라가지 않고 묶음 안 차트를 순서대로
@@ -71,7 +82,11 @@ pub fn read(bytes: &[u8]) -> Result<(String, u32), String> {
         let mut charts: Vec<String> = z.file_names().filter_map(|n| n.ok()).filter(|n| n.starts_with("xl/charts/chart") && n.ends_with(".xml")).map(|n| n.into_owned()).collect();
         charts.sort_by_key(|n| n.trim_start_matches("xl/charts/chart").trim_end_matches(".xml").parse::<u32>().unwrap_or(u32::MAX));
         for c in charts {
+            if size > MAX_SIZE {
+                break;
+            }
             if let Some(t) = super::ooxml::entry(&mut z, &c).and_then(|x| super::chart::table(&x)) {
+                size += t.len();
                 blocks.push(t);
             }
         }
