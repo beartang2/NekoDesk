@@ -241,7 +241,7 @@ test.each<[string, Monitor, number[], Monitor]>([
   ["바닥 끝(아래 모니터와 맞닿음)", A, [1000, 1105], A],
   ["아래로 걸친 채", A, [1000, 1140], A],
   ["아래 모니터 위쪽", C, [1000, 1175], C],
-])("맞닿은 끝에 걸쳐 놓아도 순간이동하지 않고 그 모니터 안에 선다: %s", (_name, from, at, home) => {
+])("맞닿은 끝에 걸쳐 놓아도 순간이동하지 않고 그 모니터 안에 선다: %s", { repeats: 7 }, (_name, from, at, home) => {
   const r = ride(from, () => at, 300);
   const d = r.drop();
   expect(d.step).toBeLessThan(14); // 떨어지는 가장 빠른 속도(1500·1.05)가 스텝에 13.1. 옛 벽은 놓는 순간 48 당겼다

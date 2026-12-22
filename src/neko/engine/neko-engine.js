@@ -477,6 +477,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (w) label = `${w} ${label}`;
     if (label !== lastLabel) { lastLabel = label; emit("label", label); }
   }
+  /** 맞닿은 끝에 걸쳐 놓였다: 내려앉은 뒤(그루밍·착지 동작 어느 쪽으로 끝나든) 안으로 걸어 들어온다 */
+  function walkIn() { if (WORLD && returning && (cat.x < walkLo() || cat.x > walkHi())) walkTo(cat.x); }
   function walkTo(x) {
     const c = cat;
     c.target = clamp(x, walkLo(), walkHi());
@@ -938,7 +940,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         if (!T || c.modeT > T.total) { // 끝나고 꼬리로 기분을 말한다: 겁(내리기)·화(세워 부풀리기)는 멈칫부터 이어 왔고, 그냥 머쓱하면 짜증(탁탁)
           if (!T || T.kind === "calm") startTailEp("thump", 3);
           c.tidy = null; setMode("idle");
-          if (WORLD && returning && (c.x < walkLo() || c.x > walkHi())) walkTo(c.x); // 맞닿은 끝에 걸쳐 놓였다: 안으로 걸어 들어온다
+          walkIn();
           if (deferAct !== undefined) { const k = deferAct; deferAct = undefined; if (k) startAct(k); } // 그루밍 동안 감독이 보낸 활동은 끝난 뒤에
         }
         break;
@@ -8996,7 +8998,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       if (u >= 1) { L.rolled = L.t; c.vx = 0; }
     } else { c.vx *= Math.exp(-dt * 10); c.x += c.vx * dt; walls(); }
     const end = L.kind === "roll" ? (L.rolled != null && L.t - L.rolled > LAND_DUR.roll) : L.t > LAND_DUR[L.kind];
-    if (end) setMode("idle"); // landFx 도 비운다(setMode)
+    if (end) { setMode("idle"); walkIn(); } // landFx 도 비운다(setMode)
   }
   /** 착지 동작의 자세(활동 자세와 같은 모양) */
   function landFxPose() {
