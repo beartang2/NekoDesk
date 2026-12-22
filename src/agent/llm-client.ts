@@ -54,9 +54,11 @@ ws     ::= [ \\t\\n]*`;
  * 서버가 멈추면 고양이가 영원히 'working' 상태로 굳는다.
  */
 const LLM_TIMEOUT_MS = 180_000;
+/** Claude 는 생각이 길면 3분을 넘긴다. 끊긴 연결은 전송 쪽이 따로 가르니(llm-transport 의 CLAUDE_IDLE_MS) 전체는 Rust 상한(10분)까지 둔다 */
+const CLAUDE_TIMEOUT_MS = 600_000;
 
 /** 호출자의 취소 신호와 타임아웃을 합친다. 둘 중 먼저 오는 쪽이 이긴다. */
-function abortAfterTimeout(signal?: AbortSignal, ms = LLM_TIMEOUT_MS): AbortSignal {
+function abortAfterTimeout(signal?: AbortSignal, ms = claudeModelOf(useSettingsStore.getState().llmUrl) ? CLAUDE_TIMEOUT_MS : LLM_TIMEOUT_MS): AbortSignal {
   const timeout = AbortSignal.timeout(ms);
   if (!signal) return timeout;
   return AbortSignal.any([signal, timeout]);

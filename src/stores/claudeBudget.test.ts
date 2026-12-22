@@ -36,6 +36,6 @@ describe("비용 계산", () => {
     expect(estimateCostUsd("claude-haiku-5-5", 100_001, 0)).toBeCloseTo(100_001 * 0.5 / 1_000_000);
   });
   it("모르는 모델은 가장 비싼 값으로 친다", () => {
-    expect(estimateCostUsd("claude-unknown", 1_000_000, 0)).toBeCloseTo(4, 6);
+    expect(estimateCostUsd("claude-unknown", 1_000_000, 0)).toBeCloseTo(10, 6);
   });
 });

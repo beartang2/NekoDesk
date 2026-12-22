@@ -16,6 +16,7 @@ vi.mock("@tauri-apps/api/core", () => {
   return { invoke, Channel };
 });
 
+import { setDiscoveredModels } from "../lib/claude-models";
 import { claudeBrief, claudeCompact, claudeJson, claudeToolNames, claudeWebSearch, explainClaudeError, isPlainHttp, llmFetch } from "./llm-transport";
 import { CACHE } from "./claude-messages";
 import { useSettingsStore } from "../stores/settingsStore";
@@ -330,6 +331,22 @@ describe("llmFetch (Claude 프로필)", () => {
     expect(invoke).toHaveBeenCalledWith("claude_cancel", expect.objectContaining({ id: expect.any(String) }));
   });
 
+  it("2분 동안 아무 사건도 안 오면 끊는다 — 사건이 오는 동안은 오래 생각해도 안 끊는다", async () => {
+    vi.useFakeTimers();
+    try {
+      script.events = [{ event: "head", data: { status: 200, headers: [["content-type", "text/event-stream"]] } }];
+      const res = await llmFetch("/v1/chat/completions", { method: "POST", body: '{"stream":true}' });
+      const reading = expect(res.text()).rejects.toThrow(/끊겼어/);
+      await vi.advanceTimersByTimeAsync(119_000);
+      expect(invoke).not.toHaveBeenCalledWith("claude_cancel", expect.anything());
+      await vi.advanceTimersByTimeAsync(2_000);
+      await reading;
+      expect(invoke).toHaveBeenCalledWith("claude_cancel", expect.anything());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("모델 목록은 키가 있을 때만 살아 있다고 답한다 — 연결 표시가 이걸로 켜진다", async () => {
     const ok = await llmFetch("/v1/models");
     expect((await ok.json()).data[0].id).toBe("claude-haiku-5-5");
@@ -561,6 +578,20 @@ describe("생각 깊이(effort, lib/effort) — 대화에만, 고른 적이 있�
     expect(once.output_config).toBeUndefined();
     expect(news.output_config).toBeUndefined();
     expect(review.output_config).toEqual({ format: { type: "json_schema", schema: { type: "object" } } });
+  });
+
+  it("모델이 안 받는 단계를 골라 두었으면 안 싣는다(400 이 난다)", async () => {
+    setDiscoveredModels([{ id: "claude-haiku-5-5", name: "Claude Haiku 5.5", line: "haiku", createdAt: "", maxInput: 1_000_000, maxOutput: 128_000, efforts: ["low", "medium", "high"] }]);
+    localStorage.setItem("nekodesk_effort", "xhigh");
+    await chat("chat");
+    localStorage.setItem("nekodesk_effort", "low");
+    await chat("chat");
+    expect(sent().map((b) => b.output_config)).toEqual([undefined, { effort: "low" }]);
+  });
+
+  it("스키마에 끝내 못 맞춘 답(schema_enforcement_failed)은 읽지 않고 던진다", async () => {
+    script.events = jsonReply().map((e) => (e.event === "chunk" ? { ...e, data: { text: (e.data as { text: string }).text.replace("end_turn", "schema_enforcement_failed") } } : e));
+    await expect(claudeJson("claude-opus-5-6", "검토해", "초안", { type: "object" })).rejects.toThrow(/정해진 꼴/);
   });
 
   it("모르는 값이 적혀 있으면 안 고른 것으로 친다", async () => {

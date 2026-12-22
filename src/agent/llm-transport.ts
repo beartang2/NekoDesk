@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { Stream } from "@anthropic-ai/sdk/core/streaming";
 import { invoke } from "@tauri-apps/api/core";
 import { abortError, claudeClient } from "./claude-sdk";
-import { WEB_SEARCH_MODEL, WEB_SEARCH_USD, claudeModelOf, findClaudeModel } from "../lib/claude-models";
+import { EFFORTS, WEB_SEARCH_MODEL, WEB_SEARCH_USD, claudeModelOf, findClaudeModel } from "../lib/claude-models";
 import { CACHE, createMessagesStreamAdapter, toMessagesRequest, type CacheMode, type MessagesUsage } from "./claude-messages";
 import { chatShape, noteCache } from "./cacheStats";
 import { docApi } from "../api/tauri";
@@ -214,6 +214,9 @@ export async function withPdfBlocks(messages: Json[], load: PdfLoad, note: strin
 
 const PDF_LOAD: PdfLoad = { whole: (hash) => docApi.base64(hash), pages: (hash, from, to) => docApi.pdfPages(hash, from, to, true) };
 
+/** 이만큼 아무 사건도 안 오면 끊긴 것으로 본다 */
+const CLAUDE_IDLE_MS = 120_000;
+
 async function claudeChat(model: string, init: RequestInit, kind?: string): Promise<Response> {
   const blocked = budgetBlockReason();
   if (blocked) throw new Error(blocked);
@@ -225,14 +228,23 @@ async function claudeChat(model: string, init: RequestInit, kind?: string): Prom
   const names = claudeToolNames(raw);
   const body = toMessagesRequest(raw, model, names, cacheModeOf(kind));
   // 생각 깊이는 대화에만, 고른 적이 있을 때만(lib/effort). 안 고르면 안 실어 모델 기본값이다
+  // 그 모델이 안 받는 단계면 역시 안 싣는다(400 이 난다)
   const effort = kind === "chat" ? savedEffort() : null;
-  if (effort) body.output_config = { ...(body.output_config as Json | undefined), effort };
+  if (effort && (findClaudeModel(model)?.efforts ?? EFFORTS).includes(effort)) body.output_config = { ...(body.output_config as Json | undefined), effort };
   const label = kindOf(kind, body);
   // Anthropic 쪽은 늘 스트림으로 받는다. 부른 쪽이 스트림을 안 원하면 끝에 JSON 한 덩이로 모아 준다.
   const stream = raw.stream === true;
   // 요청을 보내는 때부터 시계를 잡는다(생성 속도 — 사건이 몰려오면 이때부터 잰다)
   const adapter = createMessagesStreamAdapter(new Map([...names].map(([orig, enc]) => [enc, orig])), { sentAt: performance.now() });
-  const signal = init.signal ?? undefined;
+  // 생각이 길면 답까지 몇 분이 걸린다. 그동안 살아 있다는 사건이 1초쯤마다 오므로, 전체 시간 대신 아무것도 안 오는 시간으로 끊긴 연결을 가른다
+  const idle = new AbortController();
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  const alive = () => {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => idle.abort(new Error("Claude 응답이 끊겼어. 다시 보내 줘.")), CLAUDE_IDLE_MS);
+  };
+  const signal = init.signal ? AbortSignal.any([init.signal, idle.signal]) : idle.signal;
+  alive();
 
   // 본문은 우리가 만든 Messages 모양 그대로다(block_binding 처럼 SDK 타입에 아직 없는 칸도 있다).
   const params = { ...body, stream: true, betas: [CHAT_BETA] } as unknown as Anthropic.Beta.Messages.MessageCreateParamsStreaming;
@@ -240,7 +252,8 @@ async function claudeChat(model: string, init: RequestInit, kind?: string): Prom
   try {
     events = await claudeClient().beta.messages.create(params, { signal });
   } catch (e) {
-    if (signal?.aborted) throw abortError(signal);
+    clearTimeout(idleTimer);
+    if (signal.aborted) throw abortError(signal);
     // HTTP 오류는 지금까지처럼 상태코드가 붙은 응답으로 돌려준다 — llm-client 가 그걸 읽어 안내한다.
     if (e instanceof Anthropic.APIError && e.status) return new Response(explainClaudeError(e.status, errorText(e)), { status: e.status });
     throw e;
@@ -258,11 +271,12 @@ async function claudeChat(model: string, init: RequestInit, kind?: string): Prom
     async start(ctrl) {
       try {
         for await (const ev of events) {
+          alive();
           const chunk = adapter.event(ev);
           if (stream && chunk) ctrl.enqueue(encoder.encode(chunk));
         }
         // SDK 스트림은 멈추면 오류 없이 그냥 끝난다. 읽는 쪽은 멈춘 걸 알아야 한다.
-        if (signal?.aborted) throw abortError(signal);
+        if (signal.aborted) throw abortError(signal);
         record();
         if (import.meta.env.DEV && adapter.transformations.length) {
           // 생각 블록이 버려졌다 — 앞쪽 기록이 바뀌었다는 뜻이다(agent-context 의 appendOnly).
@@ -274,7 +288,9 @@ async function claudeChat(model: string, init: RequestInit, kind?: string): Prom
       } catch (e) {
         // 멈췄거나 중간에 끊겨도 받은 만큼은 청구된다. 장부부터 적는다.
         record();
-        ctrl.error(signal?.aborted ? abortError(signal) : e);
+        ctrl.error(signal.aborted ? abortError(signal) : e);
+      } finally {
+        clearTimeout(idleTimer);
       }
     },
     // 소비자가 중간에 그만 읽으면(멈춤 버튼, generator return) 서버 쪽 생성도 끊는다.
@@ -368,8 +384,8 @@ export async function claudeCompact(model: string, messages: LlmMessage[]): Prom
   const converted = toMessagesRequest(raw, model).messages;
   const res = await claudeClient().beta.messages.create({
     model,
-    // 요약 앞의 생각까지 이 안에서 쓴다. 넉넉히.
-    max_tokens: 8192,
+    // 요약 앞의 생각까지 이 안에서 쓴다. 5.6 은 요약이 길어서 모자라면 오류 없이 비거나 잘린다(문서 권장 16,000 이상)
+    max_tokens: 16_000,
     betas: [COMPACT_BETA],
     messages: converted,
     compaction: { type: "summarize" },
@@ -425,6 +441,8 @@ export async function claudeJson(model: string, system: string, text: string, sc
   recordUsage(model, usageOf(res.usage));
   noteCache("review", model, usageOf(res.usage));
   if (res.stop_reason === "refusal") throw new Error("검토 요청이 거절됐다.");
+  // 5.6 부터: 끝내 스키마에 못 맞추면 200 에 이 까닭으로 끝난다. 받은 글은 잘린 JSON 이라 읽지 않는다
+  if ((res.stop_reason as string) === "schema_enforcement_failed") throw new Error("답이 정해진 꼴에 맞지 않았다. 다시 부르면 될 수 있다.");
   const out = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
   try {
     return JSON.parse(out);
