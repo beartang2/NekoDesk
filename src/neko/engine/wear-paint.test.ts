@@ -294,6 +294,15 @@ describe("긴 털", () => {
     expect(l).toBeGreaterThan(m + 60); // 볼 갈기·배털·앞다리까지
   });
 
+  it("꼬리펑: 이미 부푼 중모·장모 꼬리는 조금만 더 굵어진다 — 단모만큼 곱하면 몸통만 해진다", () => {
+    const thick = (fur: string, puff: number) => { const { n } = engine(null, { fur }); (n.cat as unknown as { tailS: { puff: number } }).tailS.puff = puff; const q = n.debug.tailSamples(); return q[q.length - 1][2]; }; // 끝 굵기(뿌리는 펑에 안 굵어진다)
+    expect(thick("short", 1) / thick("short", 0)).toBeGreaterThan(1.6);
+    for (const fur of ["medium", "long"]) {
+      expect(thick(fur, 1)).toBeGreaterThan(thick(fur, 0) * 1.15); // 그래도 펑은 보인다
+      expect(thick(fur, 1)).toBeLessThan(thick("short", 0) * 3);
+    }
+  });
+
   it("단모는 털 다발이 없어 달라지지 않는다", () => {
     const ops = (wear: Record<string, unknown> | null) => { const { n } = engine(wear, { fur: "short" }); pathOps = 0; n.draw(); return pathOps; };
     expect(ops({ head: shape("red") })).toBe(ops(null));

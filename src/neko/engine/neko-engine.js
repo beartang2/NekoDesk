@@ -1625,7 +1625,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       // (복슬 꼬리·장모는 이미 굵어서 더 키우면 엉덩이 뒤로 혹처럼 튀어나온다)
       const r = S * lerp(sh.r0, sh.r1, t) * fluff, root = Math.min(1 + 0.3 * Math.max(0, 1 - t / 0.12), Math.max(1, (8.3 * S) / r));
       const tip = 1 - sh.taper * smooth((t - 0.7) / 0.3); // 끝은 뭉툭하게 끊기지 않고 둥글게 모인다
-      const puff = 1 + 0.75 * c.tailS.puff * smooth(t / 0.18); // 꼬리펑: 뿌리만 빼고 굵게
+      const puff = 1 + PUFF_UP[c.fur] * c.tailS.puff * smooth(t / 0.18); // 꼬리펑: 뿌리만 빼고 굵게
       const R = r * root * tip * puff * (c.fur === "short" ? 1 : lerp(0.66, 1.1, smooth(t / 0.5))) * lerp(1, 0.75, ballK()); // 중모·장모: 뿌리는 가늘고 가운데부터 부푼다
       out.push([pts[i][0], Math.min(pts[i][1], floorLim() - R), R]); // 굵은 꼬리도 바닥 위에 얹힌다. 공: 꼬리도 조금 가늘게(원 안에)
     }
@@ -1894,6 +1894,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
 
   /* ---------- 털 길이 ---------- */
   const FUR_FLUFF = { short: 1, medium: 1.7, long: 2.05 }; // 꼬리 굵기 배율
+  const PUFF_UP = { short: 0.75, medium: 0.3, long: 0.25 }; // 꼬리펑으로 더 굵어지는 비율: 이미 부푼 털은 조금만 더 선다(그대로 곱하면 몸통만 해졌다 — 사용자 2026-12-22)
   /** 털이 길어지는 곳(S). 중모는 소말리처럼(사용자 사진 2026-12-22): 얼굴·등·배는 단모처럼 매끈하고, 목·가슴 갈기와 뒷다리 바지 털, 여우 꼬리만 풍성하다.
    *  장모는 시베리안처럼(같은 날 사진): 볼·목 갈기가 가슴까지 이어지고 배털이 늘어지고 꼬리가 깃털처럼 굵다. mane = 턱 밑 갈기 길이 */
   const FUR_LONG = { medium: { chest: 9, belly: 0, rear: 10, leg: 1.05, mane: 19 }, long: { chest: 11, belly: 11, rear: 12, leg: 1.3, mane: 22 } };
