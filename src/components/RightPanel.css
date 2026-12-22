@@ -553,10 +553,12 @@
 
 
 .cal-header {
+  flex-wrap: wrap; /* 패널을 가장 좁게 줄이면 달 넘기기가 아랫줄로 내려간다(가로로 넘치지 않게) */
   gap: 6px;
 }
 
 .cal-nav {
+  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 4px;
