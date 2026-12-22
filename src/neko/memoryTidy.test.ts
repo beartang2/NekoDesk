@@ -11,7 +11,7 @@ vi.mock("../api/tauri", () => ({
 vi.mock("../agent/memory-tidy", () => ({ tidyMemories: () => step("tidy")() }));
 vi.mock("../agent/heart-fold", () => ({ foldHeart: () => step("fold")() }));
 vi.mock("../agent/neko-brain", () => ({ groupBrain: (_s?: unknown, o?: { first?: boolean }) => step(o?.first ? "first" : "brain")() }));
-vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null }));
+vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null, autoBlockReason: () => null }));
 
 import { firstBrain, tidyBlock, tidyNow } from "./memoryTidy";
 import { useNekoApp } from "./director/stores";

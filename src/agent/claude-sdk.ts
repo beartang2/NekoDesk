@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { clearSpendPause, isSpendLimit, noteSpendLimit } from "../stores/claudeBudget";
 
 /**
  * 공식 TypeScript SDK 클라이언트. 요청을 만들고 스트림·오류·재시도를 다루는 건 SDK 이고,
@@ -92,8 +93,28 @@ export function proxyFetch(input: string | URL | Request, init: RequestInit = {}
   });
 }
 
+/**
+ * 모든 Claude 호출이 지나는 자리(대화 스트림·요약·검토·웹 검색·문서 만들기). 월 지출 한도 오류(429 + enforced_spend_limit_reached)를
+ * 받으면 풀리는 때까지 자동 호출 멈춤을 적고(stores/claudeBudget), SDK 가 같은 요청을 되풀이하지 않게 한다(x-should-retry —
+ * 분당 한도와 달리 기다려도 안 풀린다). 성공한 응답이 하나라도 오면 멈춤을 바로 푼다(그사이 한도를 올렸다).
+ */
+export async function watchedFetch(input: string | URL | Request, init: RequestInit = {}, send = proxyFetch): Promise<Response> {
+  const res = await send(input, init);
+  if (res.ok) {
+    clearSpendPause();
+    return res;
+  }
+  if (res.status !== 429) return res;
+  const text = await res.clone().text().catch(() => "");
+  if (!isSpendLimit(text)) return res;
+  noteSpendLimit(text);
+  const headers = new Headers(res.headers);
+  headers.set("x-should-retry", "false");
+  return new Response(text, { status: res.status, statusText: res.statusText, headers });
+}
+
 let client: Anthropic | null = null;
 
 export function claudeClient(): Anthropic {
-  return (client ??= new Anthropic({ apiKey: "set-by-rust-proxy", dangerouslyAllowBrowser: true, fetch: proxyFetch }));
+  return (client ??= new Anthropic({ apiKey: "set-by-rust-proxy", dangerouslyAllowBrowser: true, fetch: (input, init) => watchedFetch(input, init) }));
 }

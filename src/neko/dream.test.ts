@@ -17,7 +17,7 @@ vi.mock("../agent/neko-mind", () => ({
 vi.mock("../agent/gift-draw", () => ({ drawGift: async (t: string) => { h.drawAsked.push(t); return h.drawn; } }));
 vi.mock("./furnitureHost", () => ({ accentHex: () => "#aa66cc" }));
 vi.mock("../stores/settingsStore", () => ({ isClaudeActive: () => false }));
-vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null }));
+vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null, autoBlockReason: () => null }));
 
 import { dreamOnce, dreamPictures } from "./dream";
 import { useNekoGifts } from "./gifts";

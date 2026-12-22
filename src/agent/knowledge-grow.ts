@@ -3,7 +3,7 @@ import { WEB_SEARCH_MODEL } from "../lib/claude-models";
 import { timeZone } from "../lib/time";
 import { followState } from "../neko/presence";
 import { findUrls, httpSources, listWalkLog, type WalkRecord } from "../neko/walkLog";
-import { budgetBlockReason } from "../stores/claudeBudget";
+import { autoBlockReason } from "../stores/claudeBudget";
 import { isClaudeActive } from "../stores/settingsStore";
 import { growNote, listKnowledge, saveNote, type KnowNote } from "./knowledge-notes";
 import { claudeJson } from "./llm-transport";
@@ -65,7 +65,7 @@ const STRUCT_SCHEMA = {
  * 궁금한 것 한 줄만 — 기억·성격 글 없음)로 조사해 노트에 넣고 목록에서 뺀다. Claude·예산·이 기기가 앞일 때만. 했으면 노트, 아니면 null
  */
 export async function researchWonder(signal?: AbortSignal, now = new Date()): Promise<KnowNote | null> {
-  if (!isClaudeActive() || budgetBlockReason() || followState() !== null) return null;
+  if (!isClaudeActive() || autoBlockReason() || followState() !== null) return null;
   const day = ymd(now);
   if ((await settingsApi.get(DAY_KEY).catch(() => null)) === day) return null;
   const mind = await loadMind();
@@ -117,7 +117,7 @@ const SEED_SCHEMA = {
  * 켠 뒤 동기화를 기다렸다가 부른다(다른 기기가 이미 만들었으면 노트가 있다). 만든 장 수
  */
 export async function seedFromWalks(signal?: AbortSignal, now = new Date()): Promise<number> {
-  if (!isClaudeActive() || budgetBlockReason()) return 0;
+  if (!isClaudeActive() || autoBlockReason()) return 0;
   if ((await listKnowledge()).length) return 0;
   const recs = (await listWalkLog()).filter((r) => r.learned.length).slice(0, 30);
   if (!recs.length) return 0;

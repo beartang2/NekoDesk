@@ -13,7 +13,7 @@ vi.mock("../api/tauri", () => ({
 }));
 vi.mock("./llm-transport", () => ({ claudeJson: async (_m: string, _s: string, text: string) => { h.asked.push(text); if (h.ops instanceof Error) throw h.ops; return h.ops; } }));
 vi.mock("../stores/settingsStore", async (orig) => ({ ...(await orig<typeof import("../stores/settingsStore")>()), isClaudeActive: () => h.claude }));
-vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null }));
+vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null, autoBlockReason: () => null }));
 
 import { applyOps, findNote, growNote, KNOW_MAX, knowText, listKnowledge, opsInput, parseNote, saveNote, type KnowNote } from "./knowledge-notes";
 

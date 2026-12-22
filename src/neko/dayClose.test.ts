@@ -15,7 +15,7 @@ vi.mock("../api/tauri", () => ({
 }));
 vi.mock("../agent/day-close", async (orig) => ({ ...(await orig<typeof import("../agent/day-close")>()), writeDiary: h.write }));
 vi.mock("../lib/notify", () => ({ notifyIfAway: h.notify }));
-vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null }));
+vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null, autoBlockReason: () => null }));
 vi.mock("../stores/settingsStore", async (orig) => ({ ...(await orig<typeof import("../stores/settingsStore")>()), isClaudeActive: () => h.claude }));
 vi.mock("./presence", () => ({ leaderUsedAt: () => h.leader }));
 vi.mock("./director/stores", () => ({ nekoWrites: (p: Promise<unknown>) => p, useNekoApp: { getState: () => ({ lastActiveAt: -1e9 }) } }));

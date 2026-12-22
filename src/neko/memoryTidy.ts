@@ -5,7 +5,7 @@ import { groupBrain } from "../agent/neko-brain";
 import { researchWonder, seedFromWalks } from "../agent/knowledge-grow";
 import { appEvents } from "../lib/events";
 import { walkEnd, type Walk } from "../lib/walk";
-import { budgetBlockReason } from "../stores/claudeBudget";
+import { autoBlockReason } from "../stores/claudeBudget";
 import { isClaudeActive, useSettingsStore } from "../stores/settingsStore";
 import { SLEEPY_MS } from "./director/derive";
 import { useNekoApp } from "./director/stores";
@@ -32,7 +32,7 @@ const today = () => new Date().toDateString();
 /** 모델을 부르는 쉴 때 일(기억 정리·묶기)을 해도 되는가. 안 되면 그 이유 */
 export async function restBlock(): Promise<string | null> {
   if (!isClaudeActive()) return "Claude 프로필이 아님";
-  if (budgetBlockReason()) return "예산을 다 씀";
+  if (autoBlockReason()) return "예산을 쉬는 중";
   if (useNekoApp.getState().feeding) return "밥 먹는 중";
   const raw = await settingsApi.get(WALK_KEY).catch(() => null);
   const w = raw ? (JSON.parse(raw) as Walk) : null;

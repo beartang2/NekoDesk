@@ -1,7 +1,7 @@
 import { memoryApi, settingsApi } from "../api/tauri";
 import { timeZone } from "../lib/time";
 import { followState } from "../neko/presence";
-import { budgetBlockReason } from "../stores/claudeBudget";
+import { autoBlockReason } from "../stores/claudeBudget";
 import { isClaudeActive, nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { loadFoldLog } from "./heart-fold";
 import { fetchCompletionMessage } from "./llm-client";
@@ -255,7 +255,7 @@ const KIND_NAME: Record<MindNote["kind"], string> = { wonder: "궁금", want: "�
  */
 export async function groupBrain(signal?: AbortSignal, o: { first?: boolean } = {}): Promise<StoredBrain | null> {
   const day = ymd(new Date());
-  if (!isClaudeActive() || budgetBlockReason()) return null;
+  if (!isClaudeActive() || autoBlockReason()) return null;
   const prev = await loadStored();
   if (prev && (o.first || followState() !== null)) return null;
   if (prev?.day === day || (await settingsApi.get(DAY_KEY).catch(() => null)) === day) return null;

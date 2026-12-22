@@ -41,7 +41,7 @@ import { todosApi, scheduleApi, settingsApi, conversationApi, migrateLegacySecre
 import { appEvents, resolveWordchainFirstWord } from "./lib/events";
 import { relistSessions, removeSession, useSessionStore, makeSession } from "./stores/sessionStore";
 import { isClaudeActive, nekoNameOf, refreshNews, useSettingsStore } from "./stores/settingsStore";
-import { budgetBlockReason } from "./stores/claudeBudget";
+import { autoBlockReason } from "./stores/claudeBudget";
 import { startWalkBrain, type WalkBefore, type WalkBrain } from "./agent/walk";
 import { useNekoController } from "./neko/nekoHost";
 import { buildPath, fallbackLegs, hurryHome, lastWalkWith, walkingElsewhere, walkGate, walkWish, positionAt, toLatLon, toMeters, walkEnd, walkStart, WALK_MS, type SharedWalk, type Walk } from "./lib/walk";
@@ -906,7 +906,8 @@ export default function App() {
     // 밥 먹는 중(대화 요약·쉴 때 기억 정리): 다 먹고 나서 나간다(아래 효과가 feeding 이 풀리면 다시 잰다)
     if (useNekoApp.getState().feeding) return "밥 먹는 중";
     if (!isClaudeActive()) return "Claude 프로필이 아님";
-    const blocked = budgetBlockReason();
+    // 산책은 네코가 스스로 나가는 일이다 — 월 지출 한도 멈춤·예산 85% 에서 새로 나가지 않는다(나간 산책은 끝까지 간다)
+    const blocked = autoBlockReason();
     if (blocked) return blocked;
     if (walk && !walk.done) return "지난 산책 보고를 기다리는 중";
     // 낮 7–21시·오늘 남은 횟수(맥·폰 합쳐서)·지난 산책 끝나고 1시간(lib/walk walkGate)
@@ -945,7 +946,7 @@ export default function App() {
   // 감독이 깨어 있고 할 게 없을 때 묻는다(lib/walk walkWish): 나갈 수 있으면 남은 횟수·남은 낮으로 잰 확률로 산책을 고르고 출발을 건다
   const wishRef = useRef(async (): Promise<boolean> => false);
   wishRef.current = async () => {
-    if (away || elsewhere || eating || (walk && !walk.done) || !isClaudeActive() || budgetBlockReason()) return false;
+    if (away || elsewhere || eating || (walk && !walk.done) || !isClaudeActive() || autoBlockReason()) return false;
     const gate = await walkGateNow();
     if (!gate.ok || Math.random() >= gate.chance) return false;
     void departRef.current();

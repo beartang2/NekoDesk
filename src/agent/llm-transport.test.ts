@@ -55,6 +55,11 @@ describe("explainClaudeError", () => {
     const raw = '{"error":{"message":"Your credit balance is too low to access the Anthropic API."}}';
     expect(explainClaudeError(400, raw)).toMatch(/크레딧이 바닥났어/);
   });
+  it("월 지출 한도(429 + enforced_spend_limit_reached)는 분당 한도와 다른 안내다", () => {
+    const raw = '{"type":"rate_limit_error","message":"You have reached your specified API usage limits.","details":{"error_code":"enforced_spend_limit_reached"}}';
+    expect(explainClaudeError(429, raw)).toMatch(/월 지출 한도/);
+    expect(explainClaudeError(429, '{"type":"rate_limit_error","message":"per-minute rate limit"}')).toMatch(/너무 잦아서/);
+  });
   it("401 은 키 문제다", () => {
     expect(explainClaudeError(401, "invalid x-api-key")).toMatch(/키가 맞지 않아/);
   });

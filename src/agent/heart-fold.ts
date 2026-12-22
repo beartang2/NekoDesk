@@ -3,7 +3,7 @@ import { walkEnd, type Walk } from "../lib/walk";
 import { timeZone } from "../lib/time";
 import { useNekoApp } from "../neko/director/stores";
 import { followState } from "../neko/presence";
-import { budgetBlockReason } from "../stores/claudeBudget";
+import { autoBlockReason } from "../stores/claudeBudget";
 import { isClaudeActive, nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { fetchCompletionMessage } from "./llm-client";
 import { nekoPersona } from "./neko-persona";
@@ -135,7 +135,7 @@ export function applyFold(h: NekoHeart, raw: Record<string, unknown> | undefined
 
 /** 지금 굳혀도 되나. 안 되면 까닭 */
 export async function foldBlock(today: string): Promise<string | null> {
-  if (isClaudeActive() && budgetBlockReason()) return "예산을 다 씀";
+  if (isClaudeActive() && autoBlockReason()) return "예산을 쉬는 중";
   if (useNekoApp.getState().feeding) return "밥 먹는 중";
   if (followState() !== null) return "다른 기기가 앞";
   if ((await loadHeart()).day === today) return "오늘 이미 함";

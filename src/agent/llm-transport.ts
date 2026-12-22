@@ -10,7 +10,7 @@ import { DOC_DATA_NOTE, PDF_CHUNK_PAGES, PDF_REQUEST_BYTES, PDF_REQUEST_PAGES, P
 import { redactSecrets } from "./outbound-guard";
 import { maskHome } from "../lib/home";
 import type { LlmMessage, NativeSearchResult } from "./types";
-import { budgetBlockReason, useClaudeBudget } from "../stores/claudeBudget";
+import { budgetBlockReason, isSpendLimit, spendLimitMessage, useClaudeBudget } from "../stores/claudeBudget";
 import { claudeContextFor, useSettingsStore } from "../stores/settingsStore";
 import { savedEffort } from "../lib/effort";
 import { plainHttpAllowed } from "../stores/modelProfiles";
@@ -72,6 +72,8 @@ export function explainClaudeError(status: number, raw: string): string {
   const head =
     status === 401 || status === 403
       ? "Claude API 키가 맞지 않아. 메뉴 → 시스템 → 모델 프로필에서 다시 넣어줘."
+      : status === 429 && isSpendLimit(raw)
+      ? spendLimitMessage(raw)
       : /credit balance is too low/i.test(raw)
       ? "Claude API 크레딧이 바닥났어. 다음 결제일에 크레딧이 다시 들어오면 쓸 수 있어. Console 에서 auto-reload 를 안 켰다면 요금은 안 나가."
       : status === 429

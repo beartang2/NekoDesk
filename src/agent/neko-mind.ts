@@ -5,7 +5,7 @@ import { useSessionStore } from "../stores/sessionStore";
 import { isArchived } from "../stores/sessionOrg";
 import { weatherNowSnapshot } from "../neko/weatherNow";
 import { isClaudeActive, nekoNameOf, useSettingsStore } from "../stores/settingsStore";
-import { budgetBlockReason } from "../stores/claudeBudget";
+import { autoBlockReason, budgetBlockReason } from "../stores/claudeBudget";
 import { timeZone } from "../lib/time";
 import { useNekoNeeds } from "../neko/director/needsStore";
 import { SOLO_KEYS } from "../neko/director/needs";
@@ -536,6 +536,8 @@ export async function activityText(): Promise<string> {
  * 첫마디를 생각할 땐 사용자 사실도 본다 — 그래서 함께 나온 까닭 글은 사실 조각이 있으면 노트에 안 남긴다
  */
 export async function restThink(o: { greet: boolean }, signal?: AbortSignal): Promise<void> {
+  // 쉴 때 생각은 네코가 스스로 하는 일 — 쉬는 동안엔 2시간 표시도 안 남긴다(풀리면 다음 낮잠에 한다. 찍어 둔 순간도 그대로 남는다)
+  if (isClaudeActive() && autoBlockReason()) return;
   const prev = await readGreet();
   if (prev && Date.now() - prev.askedAt < GREET_EVERY_MS) return;
   await settingsApi.set(GREET_KEY, JSON.stringify({ ...(prev ?? { text: "", at: 0 }), askedAt: Date.now() })).catch(() => {});

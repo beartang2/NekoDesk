@@ -5,7 +5,7 @@ import { leaksFact, loadMind, mindMaterial, recentInterests, think } from "./nek
 import { clashWith, madeTitles, rememberMade } from "./made-titles";
 import { shapeBounds, validateShape, type GiftPart, type GiftShape } from "../neko/engine/gift-shape";
 import { useNekoGifts } from "../neko/gifts";
-import { budgetBlockReason } from "../stores/claudeBudget";
+import { autoBlockReason } from "../stores/claudeBudget";
 import { isClaudeActive } from "../stores/settingsStore";
 
 /**
@@ -86,7 +86,7 @@ let busy = false;
  * 감독이 혼자 놀기로 '그리기'를 골랐을 때 부른다(useNekoDirector).
  */
 export async function maybeDraw(): Promise<string | null> {
-  if (busy || !isClaudeActive() || budgetBlockReason()) return null;
+  if (busy || !isClaudeActive() || autoBlockReason()) return null;
   const count = await drawnToday();
   // ponytail: 두 기기가 선물함이 동기화되기 전에 함께 그리면 상한을 한 장 넘을 수 있다 — 드물어서 막지 않는다
   if (count >= PER_DAY || framedOn(useNekoGifts.getState().gifts, today()) >= DAY_CAP) return null;

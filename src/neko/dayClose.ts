@@ -2,7 +2,7 @@ import { settingsApi } from "../api/tauri";
 import { dayStart, DAY_START_HOUR, localYmd, writeDiary } from "../agent/day-close";
 import { appEvents } from "../lib/events";
 import { notifyIfAway } from "../lib/notify";
-import { budgetBlockReason } from "../stores/claudeBudget";
+import { autoBlockReason } from "../stores/claudeBudget";
 import { useMessageStore } from "../stores/messageStore";
 import { isClaudeActive, nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { nekoWrites, useNekoApp } from "./director/stores";
@@ -100,7 +100,7 @@ export async function checkDayClose(now = new Date()): Promise<DiaryPage | null>
   const [setting, done] = await Promise.all([loadDayClose(), settingsApi.get(DONE_KEY).catch(() => null)]);
   const go = decide({
     now, setting, done, running: running(), idleMs: performance.now() - useNekoApp.getState().lastActiveAt,
-    claude: isClaudeActive(), budgetBlocked: !!budgetBlockReason(), leaderUsedAt: leaderUsedAt(),
+    claude: isClaudeActive(), budgetBlocked: !!autoBlockReason(), leaderUsedAt: leaderUsedAt(),
   });
   if (go !== "run") return null;
   busy = true;

@@ -19,7 +19,7 @@ vi.mock("../api/tauri", () => ({
   giftsApi: { add: async () => {}, patch: async () => {}, remove: async () => {} },
 }));
 vi.mock("../stores/settingsStore", async (orig) => ({ ...(await orig<typeof import("../stores/settingsStore")>()), isClaudeActive: () => true }));
-vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null }));
+vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null, autoBlockReason: () => null }));
 
 import { DAY_CAP, framedOn, maybeDraw } from "./neko-drawing";
 import { useNekoGifts } from "../neko/gifts";

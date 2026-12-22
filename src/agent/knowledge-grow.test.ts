@@ -18,7 +18,7 @@ vi.mock("./llm-transport", () => ({ claudeJson: async () => h.json.shift() ?? nu
 vi.mock("./subagent", () => ({ runSubagent: h.sub }));
 vi.mock("../neko/presence", () => ({ followState: () => h.follow }));
 vi.mock("../stores/settingsStore", async (orig) => ({ ...(await orig<typeof import("../stores/settingsStore")>()), isClaudeActive: () => h.claude }));
-vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null }));
+vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null, autoBlockReason: () => null }));
 vi.mock("./neko-mind", () => ({
   leaksFact: (t: string) => t.includes("김하린"),
   loadMind: async () => h.mind,

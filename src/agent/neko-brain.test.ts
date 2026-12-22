@@ -20,7 +20,7 @@ vi.mock("./llm-client", () => ({
   fetchCompletion: async () => "",
   fetchCompletionMessage: async (m: unknown) => { h.calls++; h.sent = JSON.stringify(m); return h.reply; },
 }));
-vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null }));
+vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null, autoBlockReason: () => null }));
 vi.mock("../neko/presence", () => ({ followState: () => h.follow, bigState: () => "idle" }));
 
 import { buildBrain, checkGroups, groupBrain, loadBrain, loadThinkLog, NEW_NAME, OTHER_NAME, parseBrain, type StoredBrain } from "./neko-brain";

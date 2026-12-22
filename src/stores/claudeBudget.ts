@@ -147,6 +147,100 @@ export const useClaudeBudget = create<ClaudeBudgetStore>((set, get) => ({
   },
 }));
 
+// ── 월 지출 한도 멈춤과 자동 호출 쉬기 ─────────────────────────────────────────
+//
+// Console 의 조직 월 지출 한도에 닿으면 API 가 429(rate_limit_error, error.details.error_code
+// = "enforced_spend_limit_reached")로 막는다. 풀리는 때까지 네코가 스스로 하는 호출을 멈춘다(사용자 말은 늘 보내 본다 —
+// 그사이 한도를 올렸을 수 있다). 호출이 하나라도 되면 바로 푼다(agent/claude-sdk 의 전송 자리 한 곳에서 적고 푼다).
+
+const PAUSE_KEY = "nekodesk_claude_spend_pause";
+/** 앱 예산의 이만큼을 쓰면 네코가 스스로 하는 호출만 쉰다(사용자가 시킨 일은 100% 까지) */
+export const AUTO_SHARE = 0.85;
+/** 읽은 날짜·적어 둔 값이 이보다 멀면 믿지 않는다(잘못 읽어 오래 막히지 않게) */
+const PAUSE_MAX_MS = 40 * 86_400_000;
+const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+
+/** 월 지출 한도 오류인가(본문 JSON 이나 메시지). 일시적인 429(분당 한도)와 가른다 */
+export function isSpendLimit(text: string): boolean {
+  return /enforced_spend_limit_reached|specified API usage limits/i.test(text);
+}
+
+/** 다음 달 1일 00:00 UTC — 월 지출 한도가 새로 시작하는 때. 오류에서 날짜를 못 읽으면 이때까지로 본다 */
+export function nextMonthUtc(now: number): number {
+  const d = new Date(now);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
+}
+
+/**
+ * 오류 글에서 다시 쓸 수 있는 때(ms)를 읽는다. 문구가 정해진 게 아니라(공식 문서에 없다) 흔한 두 꼴만 본다:
+ * `2027-01-01T00:00:00Z`·`2027-01-01 at 00:00 UTC` 와 `January 1, 2027 at 12:00 AM UTC`. 시간대가 없으면 UTC 로 본다. 못 읽으면 null
+ */
+export function resumeAtOf(text: string, now: number): number | null {
+  let t = NaN;
+  const iso = /(\d{4}-\d{2}-\d{2})(?:(?:T|\s+(?:at\s+)?)(\d{1,2}:\d{2}(?::\d{2})?))?\s*(Z|UTC|GMT|[+-]\d{2}:?\d{2})?/i.exec(text);
+  if (iso) {
+    const [, day, time = "00:00", zone = "Z"] = iso;
+    const z = /^[+-]/.test(zone) ? zone.replace(/^([+-]\d{2}):?(\d{2})$/, "$1:$2") : "Z";
+    t = Date.parse(`${day}T${time.length === 4 ? `0${time}` : time}${z}`);
+  } else {
+    const m = new RegExp(`(${MONTHS.join("|")})\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(\\d{4})(?:,?\\s+(?:at\\s+)?(\\d{1,2}):(\\d{2})\\s*(am|pm)?)?`, "i").exec(text);
+    if (m) {
+      let h = Number(m[4] ?? 0);
+      if (m[6]) h = (h % 12) + (m[6].toLowerCase() === "pm" ? 12 : 0);
+      t = Date.UTC(Number(m[3]), MONTHS.indexOf(m[1].toLowerCase()), Number(m[2]), h, Number(m[5] ?? 0));
+    }
+  }
+  return Number.isFinite(t) && t - now <= PAUSE_MAX_MS ? t : null;
+}
+
+/** 월 지출 한도 오류를 받았다: 풀리는 때까지 멈춤을 적는다(앱을 다시 켜도 남는다). 적은 때를 돌려준다 */
+export function noteSpendLimit(text: string, now = Date.now()): number {
+  const until = resumeAtOf(text, now) ?? nextMonthUtc(now);
+  try { localStorage.setItem(PAUSE_KEY, String(until)); } catch { /* 이번 실행 동안만 모른다 */ }
+  return until;
+}
+
+/** Claude 호출이 됐다: 멈춤을 푼다 */
+export function clearSpendPause(): void {
+  try { localStorage.removeItem(PAUSE_KEY); } catch { /* 없음 */ }
+}
+
+/** 멈춤이 걸려 있으면 풀리는 때(ms), 아니면 null. 지났거나 이상한 값이면 없는 것으로 본다 */
+export function spendPauseUntil(now = Date.now()): number | null {
+  let v = NaN;
+  try { v = Number(localStorage.getItem(PAUSE_KEY) ?? NaN); } catch { /* 없음 */ }
+  return Number.isFinite(v) && v > now && v - now <= PAUSE_MAX_MS ? v : null;
+}
+
+/** 사용자의 현지 시각으로(예: 1월 1일 (금) 오전 9:00) */
+function whenText(at: number): string {
+  return new Date(at).toLocaleString("ko-KR", { month: "long", day: "numeric", weekday: "short", hour: "numeric", minute: "2-digit" });
+}
+
+/** 월 지출 한도 오류를 사용자에게 알리는 말. 날짜를 못 읽었으면 한도가 새로 시작하는 때(다음 달 1일 0시 UTC)로 어림한다 */
+export function spendLimitMessage(text: string, now = Date.now()): string {
+  const read = resumeAtOf(text, now);
+  const when = whenText(read ?? nextMonthUtc(now));
+  return `Claude 월 지출 한도(Console 의 조직 한도)에 닿아 막혔어. ${read ? `${when}에` : `한도가 새로 시작하는 ${when}쯤`} 다시 풀려. ` +
+    "Console 의 Limits 에서 한도를 올리면 바로 다시 쓸 수 있어. 그때까지 네코가 스스로 하는 일은 쉬고, 말을 걸면 그때마다 다시 보내 볼게.";
+}
+
+/**
+ * 네코가 스스로 하는 호출(산책·생각·그림·쉴 때 정리·일기·꿈)을 새로 시작해도 되나. 안 되면 까닭, 되면 null.
+ * 월 지출 한도로 멈췄거나, 앱 예산의 85% 를 썼으면 쉰다. 사용자가 시킨 일은 이걸 보지 않는다(budgetBlockReason — 100%).
+ * 이미 시작한 일은 끊지 않는다 — 시작할 때만 부른다.
+ */
+export function autoBlockReason(now = Date.now()): string | null {
+  const until = spendPauseUntil(now);
+  if (until) return `Claude 월 지출 한도로 ${whenText(until)}까지 쉬는 중`;
+  useClaudeBudget.getState().refresh();
+  const { settings, usage } = useClaudeBudget.getState();
+  if (settings.budgetUsd > 0 && usage.spentUsd >= settings.budgetUsd * AUTO_SHARE) {
+    return `이번 주기 Claude 예산의 ${Math.round(AUTO_SHARE * 100)}% 를 써서 스스로 하는 일은 쉬는 중`;
+  }
+  return null;
+}
+
 /** 예산을 다 썼으면 그 이유를 담은 메시지, 아니면 null. 요청을 보내기 직전에 부른다. */
 export function budgetBlockReason(): string | null {
   const store = useClaudeBudget.getState();

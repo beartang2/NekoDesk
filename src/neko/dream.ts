@@ -1,6 +1,6 @@
 import { drawGift } from "../agent/gift-draw";
 import { DREAM_GAP_MS, dreamThink, loadMind, mayDream, noteDream } from "../agent/neko-mind";
-import { budgetBlockReason } from "../stores/claudeBudget";
+import { autoBlockReason, budgetBlockReason } from "../stores/claudeBudget";
 import { isClaudeActive } from "../stores/settingsStore";
 import { DEEP_SLEEP_MS } from "./director/derive";
 import { useNekoApp } from "./director/stores";
@@ -37,6 +37,8 @@ const idleFor = () => { const a = useNekoApp.getState(); return performance.now(
 
 /** 한 번 꿔 본다. 꿨으면 true */
 export async function dreamOnce(ctrl: NekoController, signal?: AbortSignal): Promise<boolean> {
+  // 꿈은 네코가 스스로 꾸는 일 — 새로 시작할 때만 쉰다(꾸던 꿈의 그림은 아래 100% 검사 그대로)
+  if (isClaudeActive() && autoBlockReason()) return false;
   if (!mayDream(await loadMind())) return false;
   const asked = useNekoApp.getState().lastActiveAt;
   const pics = dreamPictures();
