@@ -57,6 +57,22 @@ describe("validateShape", () => {
   });
 });
 
+describe("재질(m)과 곡선(curve)", () => {
+  const poly = { t: "poly", pts: [[-6, 0], [6, 0], [0, -12]], c: "red" };
+  it("아는 재질과 다각형의 곡선만 남기고, 모르는 값은 칸을 두지 않는다", () => {
+    const got = validateShape({ parts: [
+      { ...poly, m: "wood", curve: true }, { ...poly, m: "constructor", curve: "yes" }, { t: "circle", x: 0, y: -4, r: 4, c: "red", m: "glass", curve: true },
+    ] }).parts;
+    expect(got[0]).toMatchObject({ m: "wood", curve: true });
+    expect(got[1]).not.toHaveProperty("m"); expect(got[1]).not.toHaveProperty("curve");
+    expect(got[2]).toMatchObject({ m: "glass" }); expect(got[2]).not.toHaveProperty("curve");
+  });
+  it("곡선의 칸은 적은 점을 모두 품는다", () => {
+    const b = shapeBounds(validateShape({ parts: [{ ...poly, curve: true }] }));
+    expect(b.x0).toBeLessThanOrEqual(-6); expect(b.x1).toBeGreaterThanOrEqual(6); expect(b.top).toBeLessThanOrEqual(-12);
+  });
+});
+
 describe("빛(glow)", () => {
   const lamp = { parts: [{ t: "rrect", x: 0, y: -8, w: 10, h: 14, rad: 2, rot: 0, c: "orange" }] };
 

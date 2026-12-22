@@ -1,6 +1,6 @@
 import { fetchCompletionMessage } from "./llm-client";
 import type { OpenAiToolSchema } from "./types";
-import { DEFAULT_SHAPE, GIFT_COLORS, MAX_PARTS, MOVES, drawShape, shapeBounds, validateShape, type GiftShape } from "../neko/engine/gift-shape";
+import { DEFAULT_SHAPE, GIFT_COLORS, MATERIALS, MAX_PARTS, MOVES, drawShape, shapeBounds, validateShape, type GiftShape } from "../neko/engine/gift-shape";
 import { PLAYS } from "../neko/gifts";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -36,7 +36,9 @@ export const GIFT_SHAPE_SCHEMA = {
           rad: { type: "number" }, rot: { type: "number", description: "라디안" },
           pts: { type: "array", items: { type: "array", items: { type: "number" } }, description: "poly(3~24)·line(2~12) 점 [x,y]" },
           round: { type: "number", description: "poly 꼭짓점 둥글기. 0 이면 뾰족(기본 1.2)" },
+          curve: { type: "boolean", description: "poly 에만. true 면 점을 모두 지나는 매끈한 곡선(둥근 실루엣)" },
           c: { type: "string", enum: GIFT_COLORS },
+          m: { type: "string", enum: MATERIALS, description: "재질. shiny 윤기·glass 유리(비친다)·metal 쇠·cloth 천·wood 나무·fur 털. 재질이 뚜렷한 면에만 적는다" },
           a: { type: "number", description: "비치는 도형에만 적는다. 0.2(많이 비친다)~0.9. 뒤에 있는 도형과 배경이 비쳐 보인다" },
           mv: { type: "string", enum: MOVES, description: "움직이는 도형에만 적는다. spin 축 둘레로 계속 돈다·swing 축에 매달려 좌우로 흔들린다·bob 위아래로 살짝 움직인다. 같은 축의 도형은 같이 움직인다" },
           ax: { type: "number", description: "spin·swing 의 축 x" }, ay: { type: "number", description: "축 y" },

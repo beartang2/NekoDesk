@@ -100,11 +100,11 @@ export function composeGarment(shape, cut, R, makeCanvas) {
   if (!fg) return null;
   local(fg);
   // 자유 본은 바탕을 깔지 않는다: 그린 것만 옷이다(가장자리 그림자도 선물처럼)
-  if (!spec.free) drawShape(fg, { parts: [{ t: "rrect", x: 0, y: -16, w: 32, h: 32, rad: 0, rot: 0, c: baseColor(shape) }] }, box.x0 + box.w / 2, box.y0 + box.h + 14, (box.w + 28) / 32, 0);
+  if (!spec.free) drawShape(fg, { parts: [{ t: "rrect", x: 0, y: -16, w: 32, h: 32, rad: 0, rot: 0, c: baseColor(shape) }] }, box.x0 + box.w / 2, box.y0 + box.h + 14, (box.w + 28) / 32, 0, null, false, true);
   // 소매·바짓가랑이의 색은 바탕색에서(무늬 위에서 집으면 물방울 하나의 색이 소매 전체가 된다): 무늬를 얹기 전에 다리 뿌리 자리를 읽어 둔다
   const pix = (x, y) => { try { return fg.getImageData(Math.round((x - box.x0) * R), Math.round((y - box.y0) * R), 1, 1).data; } catch { return null; } };
   const hipRgb = HIPS.map(([x, y]) => pix(x, y));
-  drawShape(fg, shape, f.ox, f.oy, f.u, 0);
+  drawShape(fg, shape, f.ox, f.oy, f.u, 0, null, false, !spec.free); // 옷감 무늬는 납작하게(자유 옷은 물건처럼 입체로)
   /** 본의 한 조각: 경로 안에만 옷감을 옮기고, 그 위에 단(가장자리 띠)과 그늘을 얹는다 */
   const piece = (path, scoop, shade) => {
     const cv = makeCanvas(W, H), g = cv.getContext("2d");

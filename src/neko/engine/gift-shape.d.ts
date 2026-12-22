@@ -11,11 +11,14 @@ export type GiftMove = "spin" | "swing" | "bob";
 type Moving = { mv?: GiftMove; ax?: number; ay?: number };
 /** 비침(선택): 0.2~0.9, 그만큼만 칠해 뒤가 비쳐 보인다. 없으면 안 비친다 */
 type Sheer = { a?: number };
-export type GiftPart = Moving & Sheer & (
+/** 재질(선택). 없으면 재질 없는 면 */
+export type GiftMaterial = "shiny" | "glass" | "metal" | "cloth" | "wood" | "fur";
+export const MATERIALS: GiftMaterial[];
+export type GiftPart = Moving & Sheer & { m?: GiftMaterial } & (
   | { t: "circle"; x: number; y: number; r: number; c: GiftColor }
   | { t: "ellipse"; x: number; y: number; rx: number; ry: number; rot: number; c: GiftColor }
   | { t: "rrect"; x: number; y: number; w: number; h: number; rad: number; rot: number; c: GiftColor }
-  | { t: "poly"; pts: [number, number][]; round: number; c: GiftColor }
+  | { t: "poly"; pts: [number, number][]; round: number; c: GiftColor; /** 점을 모두 지나는 매끈한 닫힌 곡선 */ curve?: true }
   | { t: "line"; pts: [number, number][]; w: number; c: GiftColor }
   | { t: "dot"; x: number; y: number; r: number; c: GiftColor });
 
@@ -64,7 +67,7 @@ export function pixelGlow(ctx: CanvasRenderingContext2D, cx: number, cy: number,
 /** 픽셀 모드에서 빛무리를 그리는 기본 방식 */
 export const PIXEL_GLOW: "soft" | "steps" | "mix" | "dither";
 /** frame = 액자 선물인가: 픽셀 모드에서 틀·속지만 도트로 바꾸고 안의 그림은 원래대로 */
-export function drawShape(ctx: CanvasRenderingContext2D, shape: GiftShape, x: number, bottom: number, unit: number, edge?: number, t?: number | null, frame?: boolean): void;
+export function drawShape(ctx: CanvasRenderingContext2D, shape: GiftShape, x: number, bottom: number, unit: number, edge?: number, t?: number | null, frame?: boolean, flat?: boolean): void;
 /** 움직임 종류 전부(툴 스키마의 enum) */
 export const MOVES: GiftMove[];
 /** 움직이는 도형이 하나라도 있나 */

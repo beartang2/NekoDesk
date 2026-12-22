@@ -262,16 +262,16 @@ export function drawFurniture(g, kind, x, bottom, S, o = {}) {
   if (kind === "wheel") {
     const cy = bottom + WHEEL_CY * u;
     if (back) {
-      drawShape(g, { v: 1, parts: WHEEL_STILL }, x, bottom, u, edge);
+      drawShape(g, { v: 1, parts: WHEEL_STILL }, x, bottom, u, edge, null, false, true); // 납작한 원판이라 둥근 음영을 안 입힌다
       g.save(); g.translate(x, cy); g.rotate(o.spin || 0);
-      drawShape(g, { v: 1, parts: WHEEL_SPIN(toneOf(o.accent, "paw", "white")) }, 0, 0, u, 0);
+      drawShape(g, { v: 1, parts: WHEEL_SPIN(toneOf(o.accent, "paw", "white")) }, 0, 0, u, 0, null, false, true);
       g.restore();
     }
     if (front) {
       ring(g, x, cy, WHEEL_RIM[0] * u, WHEEL_RIM[1] * u, BROWN);
       ring(g, x, cy, WHEEL_RAIL[0] * u, WHEEL_RAIL[1] * u, RAIL);
       g.save(); g.translate(x, cy); g.rotate(o.spin || 0);
-      drawShape(g, { v: 1, parts: WHEEL_MARKS }, 0, 0, u, 0);
+      drawShape(g, { v: 1, parts: WHEEL_MARKS }, 0, 0, u, 0, null, false, true);
       g.restore();
     }
     return;
