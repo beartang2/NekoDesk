@@ -108,6 +108,33 @@ fn xlsx_sheets_values_dates_and_hidden() {
     assert_eq!(x.text, "## 시트: 가계\n| 항목 | 금액 |\n| --- | --- |\n| 커피 | 4500 |\n| 합계 | 4500.5 |\n\n## 시트: 숨김 (숨김)");
 }
 
+/// 시트 여럿이 같은 파일을 가리키는 엑셀(작은 파일로 큰 글을 만들려는 꼴)
+fn many_sheets(n: usize, rows: &str, shared: &str) -> Vec<u8> {
+    let ns = "http://schemas.openxmlformats.org";
+    let sheets: String = (1..=n).map(|i| format!(r#"<sheet name="s{i}" sheetId="{i}" r:id="rId{i}"/>"#)).collect();
+    let rels: String = (1..=n).map(|i| format!(r#"<Relationship Id="rId{i}" Type="{ns}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>"#)).collect();
+    zip_of(&[
+        ("_rels/.rels", &format!(r#"<Relationships xmlns="{ns}/package/2006/relationships"><Relationship Id="rId1" Type="{ns}/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#)),
+        ("xl/workbook.xml", &format!(r#"<workbook xmlns="{ns}/spreadsheetml/2006/main" xmlns:r="{ns}/officeDocument/2006/relationships"><sheets>{sheets}</sheets></workbook>"#)),
+        ("xl/_rels/workbook.xml.rels", &format!(r#"<Relationships xmlns="{ns}/package/2006/relationships">{rels}</Relationships>"#)),
+        ("xl/sharedStrings.xml", &format!(r#"<sst xmlns="{ns}/spreadsheetml/2006/main"><si><t>{shared}</t></si></sst>"#)),
+        ("xl/worksheets/sheet1.xml", &format!(r#"<worksheet xmlns="{ns}/spreadsheetml/2006/main"><sheetData>{rows}</sheetData></worksheet>"#)),
+    ])
+}
+
+#[test]
+fn xlsx_built_to_swell_stops_at_the_cap() {
+    let cap = MAX_TEXT_CHARS * 4;
+    // 긴 공유 글 하나를 많은 칸이 가리킨다
+    let rows: String = (1..=2000).map(|r| format!(r#"<row r="{r}"><c r="A{r}" t="s"><v>0</v></c></row>"#)).collect();
+    let (t, _) = xlsx::read(&many_sheets(1, &rows, &"x".repeat(100_000))).unwrap();
+    assert!(t.len() > cap / 2 && t.len() < cap + 100_000, "{}", t.len());
+    // 줄마다 60번째 칸에 한 글자: 빈칸 구분자가 글보다 훨씬 많다
+    let rows: String = (1..=3000).map(|r| format!(r#"<row r="{r}"><c r="A{r}"><v>1</v></c><c r="BH{r}"><v>1</v></c></row>"#)).collect();
+    let (t, _) = xlsx::read(&many_sheets(40, &rows, "")).unwrap();
+    assert!(t.len() > cap / 2 && t.len() < cap * 5 / 4, "{}", t.len());
+}
+
 #[test]
 fn broken_and_oversized_files_say_why() {
     assert!(extract(Kind::Docx, b"not a zip").unwrap_err().contains("워드"));

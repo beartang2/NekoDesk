@@ -59,6 +59,7 @@ pub fn read(bytes: &[u8]) -> Result<(String, u32), String> {
             }
             let line = &mut shown[r];
             if line.len() <= k {
+                size += 3 * (k + 1 - line.len()); // 빈칸도 표에서 " | " 로 자리를 차지한다
                 line.resize(k + 1, String::new());
             }
             line[k] = v;

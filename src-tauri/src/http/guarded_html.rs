@@ -14,7 +14,10 @@ type Id = <HtmlTreeSink as TreeSink>::Handle;
 
 /// 브라우저도 이쯤에서 더 겹치지 않는다(보통 페이지는 100겹 안팎)
 const MAX_DEPTH: u32 = 512;
+/// 노드와 속성을 같이 센다(안 닫은 꾸밈 태그는 속성째 다시 만들어진다)
 const MAX_NODES: usize = 400_000;
+/// 한 태그에서 남기는 속성 수. 보통 열 개 안팎이다
+const MAX_ATTRS: usize = 64;
 const MAX_TIME: Duration = Duration::from_secs(10);
 /// 한 번에 먹이는 양. 상한을 넘고도 더 만드는 것은 이 한 덩이만큼뿐이다
 const CHUNK: usize = 1024;
@@ -63,7 +66,9 @@ impl TreeSink for Counting {
     fn elem_name<'a>(&'a self, target: &'a Id) -> Self::ElemName<'a> {
         self.sink.elem_name(target)
     }
-    fn create_element(&self, name: QualName, attrs: Vec<Attribute>, flags: ElementFlags) -> Id {
+    fn create_element(&self, name: QualName, mut attrs: Vec<Attribute>, flags: ElementFlags) -> Id {
+        self.nodes.set(self.nodes.get() + attrs.len()); // 자르기 전 수로 센다
+        attrs.truncate(MAX_ATTRS);
         self.made(self.sink.create_element(name, attrs, flags))
     }
     fn create_comment(&self, text: StrTendril) -> Id {
@@ -102,7 +107,9 @@ impl TreeSink for Counting {
     fn set_quirks_mode(&self, mode: QuirksMode) {
         self.sink.set_quirks_mode(mode)
     }
-    fn add_attrs_if_missing(&self, target: &Id, attrs: Vec<Attribute>) {
+    fn add_attrs_if_missing(&self, target: &Id, mut attrs: Vec<Attribute>) {
+        self.nodes.set(self.nodes.get() + attrs.len());
+        attrs.truncate(MAX_ATTRS); // <html>·<body> 를 되풀이해도 한 번에 이만큼만 붙는다
         self.sink.add_attrs_if_missing(target, attrs)
     }
     fn remove_from_parent(&self, target: &Id) {
@@ -147,12 +154,14 @@ mod tests {
     #[test]
     fn pages_built_to_blow_up_are_refused_quickly() {
         let t = Instant::now();
+        let attrs: String = (0..5000).map(|i| format!(" a{i}=1")).collect();
         let fonts: String = (0..3000).map(|i| format!("<b x={i}>")).collect();
         for h in [
             "<div>".repeat(200_000),
             "<div></x>".repeat(100_000), // 짝이 안 맞는 닫는 태그로 어림을 속이던 꼴
             format!("{fonts}{}", "<p>a".repeat(200_000)), // 안 닫은 꾸밈 태그를 문단마다 다시 만든다
             (0..400).map(|i| format!("<b x={i}>")).chain((0..200_000).map(|_| "<p>a".to_string())).collect(),
+            format!("<p><b{attrs}>{}", "<p>a".repeat(20_000)), // 속성이 많은 꾸밈 태그
             "<svg><p>".repeat(100_000) + &"<br>a".repeat(400_000),
         ] {
             assert!(parse(&h).is_none(), "{}", &h[..40]);
