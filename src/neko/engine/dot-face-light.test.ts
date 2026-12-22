@@ -252,6 +252,6 @@ describe("칸 고정(도트): 숨 쉴 때 몸에 붙은 것이 한 칸씩 옮겨
     expect(moved).not.toEqual(base);
     const eyes = moved.map((p, i) => [p[0] - base[i][0], p[1] - base[i][1]]).filter((d) => d[0] !== 0 || d[1] !== 0);
     expect(eyes.length).toBeGreaterThan(0);
-    for (const [dx] of eyes) expect(Math.abs(dx) % 3).toBeCloseTo(0, 5); // 한 칸(3px)의 정수배
+    for (const [dx] of eyes) expect(dx / 3 - Math.round(dx / 3)).toBeCloseTo(0, 5); // 한 칸(3px)의 정수배(나머지로 재면 2.9999… 가 틀린 것이 된다)
   });
 });
