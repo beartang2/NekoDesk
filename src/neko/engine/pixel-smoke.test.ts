@@ -51,7 +51,7 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 
-const ACTS = ["draw","music","butterfly","snack","stretch","typing","reading","stamp","groom","knead","yarn","box","window","climb","think","wait","sleep","loaf"] as const;
+const ACTS = ["bubbles","draw","music","butterfly","snack","stretch","typing","reading","stamp","groom","knead","yarn","box","window","climb","think","wait","sleep","loaf"] as const;
 const pupils = new Map<HTMLCanvasElement, number[]>();
 /**
  * 픽셀 모드(docs/neko-pixel-mode.md) 연기 시험: 크기 셋 모두에서 켜고 활동 18개·탈것 여덟 가지·빛나는 선물을 돌리며 그려도
@@ -76,6 +76,16 @@ describe("픽셀 모드 연기", { timeout: 30_000 }, () => { // 활동 18개·�
       }
       n.act(null as never); n.setAppearance({ pixel: false } as never); n.step(30); n.draw();
       expect((n as unknown as { debug: { pixel: () => unknown } }).debug.pixel()).toBeNull();
+    });
+    test(`픽셀 모드 ${size}: 비눗방울 막대의 고리 구멍이 메워지지 않고 테두리에 빙 둘러싸인다(사용자 2026-12-22)`, () => {
+      vi.stubGlobal("ImageData", class { constructor(public data: unknown, public width: number, public height: number) {} });
+      const cv = document.createElement("canvas"), n = createNeko(cv, { transparent: true, scaleMode: "height" }) as Engine;
+      n.pause(); n.setAppearance({ pixel: true, pixelSize: size } as never);
+      n.act("bubbles" as never); n.step(150); rects.get(cv)!.length = 0; n.draw();
+      const all = rects.get(cv)!, hole = all.filter((r) => r[4] === "rgba(170,215,255,0.4)");
+      expect(hole.length).toBeGreaterThan(0);
+      const [, , w, h] = hole[0], key = (x: number, y: number) => `${Math.round(x)},${Math.round(y)}`, wand = new Set(all.filter((r) => r[3] === h).flatMap((r) => Array.from({ length: Math.round(r[2] / w) }, (_, i) => key(r[0] + i * w, r[1]))));
+      for (const [x, y] of hole) for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) expect(wand.has(key(x + i * w, y + j * h))).toBe(true); // 구멍의 네 옆은 구멍이거나 고리다
     });
   }
 });

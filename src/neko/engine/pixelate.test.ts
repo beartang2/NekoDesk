@@ -126,7 +126,7 @@ describe("pixelCell · pixelFine", () => {
   });
 
   it("도트가 굵으면 눈·수염을 2배 가늘게 그리고, 그땐 한 칸이 짝수 px 다(반 칸도 정수)", () => {
-    expect(pixelFine(0.8, 2, "small")).toBe(1); // 나눌 것이 없다
+    expect(pixelFine(0.8, 2, "small")).toBe(2); // 작게도 켠다(사용자 2026-12-22)
     expect(pixelCell(0.8, 2, "small")).toBe(2); // 2.56 → 3 이지만 기본(4)과 붙지 않게 2
     for (const size of ["normal", "large"] as const) for (const S of [0.7, 0.8, 1.2]) {
       expect(pixelFine(S, 2, size)).toBe(2);
@@ -146,14 +146,30 @@ describe("pixelCell · pixelFine", () => {
     }
   });
 
-  it("어느 화면에서나 기본·크게엔 세밀 얼굴이 붙고(잔 칸은 정수 px), 작게엔 안 붙는다 — 배율 1 모니터의 기본에 세밀 얼굴이 빠졌다(사용자 2026-12-21)", () => {
+  it("어느 화면·네코 크기에서나 세 크기 모두 세밀 얼굴이 붙는다(잔 칸은 정수 px) — 작게는 네코 크기에 따라 켜졌다 꺼졌다 했다(사용자 2026-12-22). 한 칸이 1px 이면 못 나눠 1", () => {
     for (const dpr of [1, 1.5, 2]) for (const S of [0.55, 0.6, 0.7, 0.8, 1, 1.2, 1.4]) {
-      for (const size of ["normal", "large"] as const) {
+      for (const size of ["small", "normal", "large"] as const) {
         const f = pixelFine(S, dpr, size), c = pixelCell(S, dpr, size);
-        expect(f, `${S} ${dpr} ${size}`).toBeGreaterThanOrEqual(2);
+        expect(f, `${S} ${dpr} ${size}`).toBeGreaterThanOrEqual(c === 1 ? 1 : 2);
         expect(c % f, `${S} ${dpr} ${size}`).toBe(0);
       }
-      if (S <= 0.8) expect(pixelFine(S, dpr, "small"), `${S} ${dpr}`).toBe(1);
+    }
+  });
+
+  it("작게: 검은 고양이의 뜬 눈·반쯤 감은 눈 테두리가 네코 크기·화면·격자 자리와 상관없이 끊김 없이 이어진다(사용자 2026-12-22)", () => {
+    const BLACK: [number, number, number] = [22, 20, 26], GOLD: [number, number, number] = [242, 206, 56];
+    for (const dpr of [1, 2]) for (const S of [0.5, 0.65, 0.8, 0.95, 1.1, 1.4]) for (const lid of [0, 0.45]) for (const [dx, dy] of [[0, 0], [0.4, 0.7], [1.3, 1.6]]) {
+      const cell = pixelCell(S, dpr, "small"), fine = pixelFine(S, dpr, "small"), q = Math.ceil((2 * fine) / cell), R = 10 * S * dpr * q, m = Math.ceil(R * 2.6);
+      const c = canvas(m, m), x = m / 2 + dx, y = m / 2 + dy, top = lid ? -1.08 * R + lid * 1.81 * R : -Infinity;
+      c.rect(0, 0, m, m, BLACK); c.disc(x, y, R, GOLD); c.disc(x, y, R * 0.86, BLACK); // 눈 색은 가는 고리로만 보인다(눈동자가 크게 열린 눈)
+      if (lid) c.rect(0, 0, m, Math.round(y + top), BLACK);
+      const r = pixelate(c, { ...PIXEL_LOOK, cell: cell * q, samples: 3, fine, crisp: true, eyes: [{ x, y, r: R, rx: R, iris: GOLD, glint: null, closed: lid, top }] });
+      // 바깥에서 눈 색 아닌 칸만 밟고(네 방향) 눈 안에 들어갈 수 있으면 끊긴 것이다
+      const gold = (k: number) => r.data[k * 4] > 120 && r.data[k * 4 + 2] < 90, cf = (cell * q) / fine, ci = Math.floor((x - r.x0) / cf), cj = Math.floor((y + (lid ? 0.4 * R : 0) - r.y0) / cf), goal = cj * r.cols + ci;
+      const seen = new Set([0]), todo = [0];
+      while (todo.length) { const k = todo.pop()!, i = k % r.cols; for (const n of [i ? k - 1 : -1, i < r.cols - 1 ? k + 1 : -1, k - r.cols, k + r.cols]) if (n >= 0 && n < r.cols * r.rows && !seen.has(n) && !gold(n)) { seen.add(n); todo.push(n); } }
+      expect(gold(goal), `${dpr} ${S} ${lid}`).toBe(false);
+      expect(seen.has(goal), `배율 ${dpr} · 네코 ${S} · 눈꺼풀 ${lid} · ${dx},${dy}`).toBe(false);
     }
   });
 });
@@ -203,6 +219,15 @@ describe("감은 눈·웃는 눈: 엔진이 알려 준 가운데 선을 긋는�
       expect(columns(rl, INK).length).toBe(0);
       expect(Math.max(...columns(rl, DEEP).map(([, js]) => js.length))).toBeLessThanOrEqual(2);
     }
+  });
+
+  it("도트가 잘아 눈이 열두 칸을 넘어도 웃는 눈 자리에 눈 색이 뭉쳐 남지 않는다(선 한 줄만)", () => {
+    const { c, eye } = closedEye(INK, 40, 0, 1, 60.5, 60.5);
+    for (const [x, y] of eye.line) c.rect(Math.floor(x) - 4, Math.floor(y) - 4, Math.floor(x) + 4, Math.floor(y) + 4, IRIS); // 눈꺼풀 사이로 눈 색이 두껍게 비친다
+    const r = pixelate(c, { ...PIXEL_LOOK, cell: 2, samples: 2, fine: 2, crisp: true, eyes: [eye] });
+    const tinted = Array.from({ length: r.cols }, (_, i) => Array.from({ length: r.rows }, (_, j) => at(r, i, j)).filter((p) => p[3] === 255 && p[2] - p[0] > 25).length);
+    expect(Math.max(...tinted)).toBeLessThanOrEqual(2);
+    expect(Math.max(...tinted)).toBeGreaterThan(0);
   });
 
   it("세 크기 모두 웃는 눈이 ^ 모양이다(일자로 찢어지지 않는다 — 사용자 2026-12-21: 하회탈처럼 웃는다)", () => {

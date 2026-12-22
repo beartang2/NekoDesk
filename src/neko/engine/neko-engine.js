@@ -2718,9 +2718,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const s = 1.12 * (1 - smooth((t - 0.09) / 0.26));
     return [s * 0.9, s * 1.15];
   }
+  let popK = 1; // withPop 안에서 그리는 동안의 크기(칸에 맞춰 직접 찍는 것이 쓴다)
   function withPop(ax, ay, sc, fn) { // (ax, ay) 를 기준으로 sc 만큼 키워서 그린다
     if (sc[0] <= 0.002 || sc[1] <= 0.002) return;
-    ctx.save(); ctx.translate(ax, ay); ctx.scale(sc[0], sc[1]); ctx.translate(-ax, -ay); fn(); ctx.restore();
+    ctx.save(); ctx.translate(ax, ay); ctx.scale(sc[0], sc[1]); ctx.translate(-ax, -ay); popK = sc[0]; fn(); popK = 1; ctx.restore();
   }
   function burst(x, y, n = 7, col = null) { // 뿅 하고 나올 때 둘레로 퍼지는 반짝이
     for (let i = 0; i < n; i++) {
@@ -5476,47 +5477,68 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       else if (b.t > 0.4 && edgeFade(...bubbleBox(b)) <= 0) bubbles.splice(i, 1); // 그림판 밖에 남았다(고양이가 떠났다): 이미 안 보인다
     }
   }
-  /** 방울: 구운 막 두 겹(둘째는 뒤집어 반대로 돈다 — 무늬가 흐르는 것처럼) 위에 테두리 빛·반사광, 큰 반사광 자리에 가끔 별 */
   /**
-   * 픽셀 모드의 비눗방울(놀이의 방울·타는 방울)의 안쪽 면: 무지갯빛 막은 옅은 그라데이션이라 도트로 줄이면 안쪽이 거의 사라져 테두리 동그라미만 남았다
-   * (사용자 2026-12-21: 면으로 반투명 색 채워서 그냥 동그라미로 보이지 않게 — 테두리는 원래 그대로, 반투명은 안쪽 면). 테두리 안쪽(BUBBLE_IN)을
-   * 반투명한 면 둘(막의 두 빛깔 — 포인트 색과, 포인트 색과 가장 다른 것)로 채운다. 도트로 줄이면 면으로 된 반투명 칸이 된다(ghost —
-   * 절반 넘게 덮이면 불투명 칸이 되니 불투명도는 그 아래로). 테두리·반짝임은 원래 그림(막의 가장자리와 껍질)이 그린다
+   * 픽셀 모드의 비눗방울(놀이의 방울·타는 방울): 칸에 맞춘 동그라미를 직접 찍는다. 매끈한 그림을 도트로 줄이면 방울이 격자 위를 지나갈 때마다
+   * 가는 테두리가 칸을 반쯤만 덮어 끊기고 깜빡였다(사용자 2026-12-22). 가운데와 지름을 칸에 맞추니 떠다녀도 모양이 그대로고, 테두리 한 칸은 늘 이어진다.
+   * 색은 원래 그림에서 읽는다: 테두리 쪽(BUBBLE_IN 밖)은 도는 막(film)과 껍질(shell)의 빛, 안쪽은 반투명한 면 둘(포인트 색과, 막의 빛깔 가운데
+   * 포인트 색과 가장 다른 것 — 사용자 2026-12-21: 면으로 반투명 색 채워서 그냥 동그라미로 보이지 않게)
    */
   const BUBBLE_IN = 0.8; // 안쪽 면의 반지름(방울 반지름의 몫). 그 밖은 원래 테두리
-  function drawBubblePix(b, a, faceA = 0.4) {
-    const r = b.r * BUBBLE_IN, ac = hex2rgb(theme.accent), css = (c, al) => `rgba(${c.map(Math.round).join(",")},${al})`;
-    // 둘째 빛깔: 막의 빛깔(분홍·노랑·하늘·보라) 가운데 포인트 색과 가장 다른 것 — 포인트 색이 무엇이든 두 면이 갈린다
-    const other = [[255, 130, 195], [255, 222, 110], [110, 200, 255], [178, 135, 255]].reduce((m, c) => (Math.hypot(c[0] - ac[0], c[1] - ac[1], c[2] - ac[2]) > Math.hypot(m[0] - ac[0], m[1] - ac[1], m[2] - ac[2]) ? c : m));
-    ctx.save(); ctx.globalAlpha *= a; ctx.translate(b.x, b.y);
-    const disc = new Path2D(); disc.arc(0, 0, r, 0, TAU); ctx.clip(disc);
-    ctx.save(); const lit = new Path2D(); lit.arc(-r * 0.2, -r * 0.24, r * 0.9, 0, TAU); ctx.clip(lit); // 빛 받는 쪽(왼쪽 위)의 면
-    ctx.fillStyle = css(mixc(ac, WHITE, 0.45), faceA); ctx.fillRect(-r, -r, 2 * r, 2 * r); ctx.restore();
-    const moon = new Path2D(); moon.rect(-r, -r, 2 * r, 2 * r); moon.arc(-r * 0.2, -r * 0.24, r * 0.9, 0, TAU); // 그 밖(오른쪽 아래 초승달)은 다른 빛깔 — 두 면은 겹치지 않는다
-    ctx.fillStyle = css(mixc(other, WHITE, 0.3), faceA); ctx.fill(moon, "evenodd");
+  /** 방울을 G 격자의 칸으로: 지름 d(칸), 왼쪽 위 칸 (i, j) */
+  function bubbleSnap(G, b) {
+    const c = G.cell, d = Math.max(3, Math.round((2 * b.r * DPR) / c)), at = (v) => (d % 2 ? Math.floor(v) + 0.5 : Math.round(v)) - d / 2;
+    return { d, i: at(((b.x - RX) * DPR - G.ax) / c), j: at(((b.y - RY) * DPR - G.ay) / c) };
+  }
+  /** T = 구운 막·껍질(pad = 껍질 그림의 절반이 반지름의 몇 배인가), face = 안쪽 면의 불투명도, rimAt = 테두리가 가장 짙은 자리(반지름의 몫), two = 거꾸로 도는 막도 겹친다, front = 앞에 있는 방울들(겹친 자리는 앞 방울 것) */
+  function drawBubbleCells(G, b, T, { pad = 1.2, face = 0.4, rimAt = 0.93, two = false, front = [] } = {}) {
+    const a = edgeFade(...bubbleBox(b)) * Math.min(1, b.t / 0.12);
+    if (a <= 0 || b.r < 0.5) return;
+    const { d, i, j } = bubbleSnap(G, b), R = d / 2, R2 = (R - 0.2) ** 2, c = G.cell, over = front.map((f) => bubbleSnap(G, f)).filter((f) => f.i < i + d && f.i + f.d > i && f.j < j + d && f.j + f.d > j);
+    const q = bubbleGlint(b), arm = d >= 7 && q > 0.25 ? Math.max(1, Math.round(R * 0.4 * q)) : 0, key = [G.stamp, d, arm, theme.accent, ...over.flatMap((f) => [f.d, f.i - i, f.j - j])].join();
+    const P = (b.pix ??= { cv: document.createElement("canvas"), key: "" });
+    if (P.key !== key) {
+      P.key = key; P.cv.width = P.cv.height = d;
+      const read = (cv) => ({ n: cv.width, d: cv.getContext("2d").getImageData(0, 0, cv.width, cv.width).data }), film = (T.filmPx ??= read(T.film)), shell = (T.shellPx ??= read(T.shell));
+      const sp = bubbleSpin(b), cs = Math.cos(sp), sn = Math.sin(sp), n0 = d > 24 ? 2 : 3, s2 = -b.ph - b.t * 0.8, c2 = Math.cos(s2), n2 = Math.sin(s2), ac = hex2rgb(theme.accent), dist = (k) => Math.hypot(k[0] - ac[0], k[1] - ac[1], k[2] - ac[2]);
+      const lit = mixc(ac, WHITE, 0.45), dim = mixc([[255, 130, 195], [255, 222, 110], [110, 200, 255], [178, 135, 255]].reduce((m, k) => (dist(k) > dist(m) ? k : m)), WHITE, 0.3);
+      const inside = (x, y) => (x + 0.5 - R) ** 2 + (y + 0.5 - R) ** 2 <= R2, img = new ImageData(new Uint8ClampedArray(d * d * 4), d, d), D = img.data, sum = [0, 0, 0, 0];
+      const lay = (px, u, v, al = 1) => { // 구운 그림의 (u, v)(-1..1) 자리를 지금 색 위에 얹는다
+        const x = Math.min(px.n - 1, Math.max(0, ((u + 1) / 2) * px.n | 0)), y = Math.min(px.n - 1, Math.max(0, ((v + 1) / 2) * px.n | 0)), p = (y * px.n + x) * 4, k = (px.d[p + 3] / 255) * al;
+        for (let m = 0; m < 3; m++) cur[m] = cur[m] * (1 - k) + px.d[p + m] * k; cur[3] = cur[3] * (1 - k) + k;
+      }, cur = [0, 0, 0, 0]; // 색은 불투명도를 곱한 값
+      for (let y = 0; y < d; y++) for (let x = 0; x < d; x++) {
+        if (!inside(x, y) || over.some((f) => (x + i - f.i + 0.5 - f.d / 2) ** 2 + (y + j - f.j + 0.5 - f.d / 2) ** 2 <= (f.d / 2 - 0.2) ** 2)) continue;
+        const rim = !inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1), p = (y * d + x) * 4;
+        const n = Math.hypot(x + 0.5 - R, y + 0.5 - R) < (BUBBLE_IN - 0.05) * R && d > 24 ? 1 : n0; // 큰 방울의 안쪽은 고른 면이라 한 번만 본다
+        sum.fill(0);
+        for (let s = 0; s < n * n; s++) {
+          let u = (x + ((s % n) + 0.5) / n - R) / R, v = (y + (((s / n) | 0) + 0.5) / n - R) / R; const l = Math.hypot(u, v);
+          if (rim) { u *= rimAt / l; v *= rimAt / l; } // 테두리 칸: 막이 가장 짙은 자리의 빛깔로
+          cur.fill(0);
+          if (rim || l > BUBBLE_IN) { lay(film, u * cs + v * sn, v * cs - u * sn, two ? 0.85 : 1); if (two) lay(film, -(u * c2 + v * n2), v * c2 - u * n2, 0.4); }
+          else { const f = (u + 0.2) ** 2 + (v + 0.24) ** 2 < 0.81 * BUBBLE_IN ** 2 ? lit : dim; for (let m = 0; m < 3; m++) cur[m] = f[m] * face; cur[3] = face; }
+          if (d >= 7) lay(shell, u / pad, v / pad); // 작은 방울은 껍질의 반짝임들이 저마다 한 칸씩 찍혀 흰 점투성이가 된다
+          for (let m = 0; m < 4; m++) sum[m] += cur[m];
+        }
+        const A = sum[3] / (n * n); if (A <= 0) continue;
+        D[p] = sum[0] / sum[3]; D[p + 1] = sum[1] / sum[3]; D[p + 2] = sum[2] / sum[3];
+        D[p + 3] = rim || A >= 0.5 ? 255 : (Math.max(1, Math.round(A * 5)) / 5) * 255; // 도트의 반투명은 다섯 단계(pixelate 의 ghost 와 같다)
+      }
+      const dot = (x, y) => { if (inside(x, y)) { const p = (y * d + x) * 4; if (D[p + 3]) D[p] = D[p + 1] = D[p + 2] = D[p + 3] = 255; } };
+      if (d >= 5 && d < 7) dot(1 + (d > 5), 1 + (d > 5)); // 작은 방울: 반짝임 한 칸
+      const gx = Math.floor(R - R * 0.3), gy = Math.floor(R - R * 0.52);
+      if (arm) for (let k = -arm; k <= arm; k++) { dot(gx + k, gy); dot(gx, gy + k); }
+      P.cv.getContext("2d").putImageData(img, 0, 0);
+    }
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = false; ctx.globalAlpha *= a;
+    ctx.drawImage(P.cv, 0, 0, d, d, G.ax + i * c, G.ay + j * c, d * c, d * c);
     ctx.restore();
   }
-  /** 픽셀 모드: 막(옅은 무지갯빛)은 테두리 쪽만 그린다 — 안쪽은 drawBubblePix 의 면이 맡는다(겹치면 불투명해진다). 뒤에 ctx.restore() 로 푼다 */
-  function bubbleRimOnly(r) { const ring = new Path2D(); ring.rect(-2 * r, -2 * r, 4 * r, 4 * r); ring.arc(0, 0, r * BUBBLE_IN, 0, TAU); ctx.save(); ctx.clip(ring, "evenodd"); }
+  /** 방울: 구운 막 두 겹(둘째는 뒤집어 반대로 돈다 — 무늬가 흐르는 것처럼) 위에 테두리 빛·반사광, 큰 반사광 자리에 가끔 별 */
   function drawBubble(b) {
     const a = edgeFade(...bubbleBox(b)) * Math.min(1, b.t / 0.12), r = b.r;
     if (a <= 0 || r < 0.5) return;
     const calm = reduced.matches, wob = calm ? 0 : Math.sin(b.t * 5 + b.ph) * 0.05, T = bubbleTex(), q = bubbleGlint(b);
-    if (PIXDRAW) { // 픽셀 모드(사용자 2026-12-21: 네코가 부는 방울이 덩어리로 깨져 보인다)
-      // 방울 원 안만 그린다 — 둘레로 번지는 옅은 빛은 도트에서 네모난 반투명 칸이 돼 방울이 각져 보였다. 앞 방울에 가린 자리도 뺀다 — 테두리가 겹쳐 한 덩어리가 됐다
-      const cellW = pixNow ? pixNow.base / DPR : 2 * S, small = r < 3.5 * cellW, front = bubbles.slice(bubbles.indexOf(b) + 1);
-      ctx.save();
-      const own = new Path2D(); own.arc(b.x, b.y, r, 0, TAU); ctx.clip(own);
-      if (front.length) { const out = new Path2D(); out.rect(b.x - 2 * r, b.y - 2 * r, 4 * r, 4 * r); for (const f of front) out.arc(f.x, f.y, f.r, 0, TAU); ctx.clip(out, "evenodd"); }
-      drawBubblePix(b, a, 0.4); // 안쪽 면을 반투명 색으로 먼저(테두리는 아래 그대로)
-      ctx.save(); ctx.globalAlpha *= a; ctx.translate(b.x, b.y);
-      bubbleRimOnly(r); ctx.save(); ctx.rotate(bubbleSpin(b)); ctx.drawImage(T.film, -r, -r, 2 * r, 2 * r); ctx.restore(); ctx.restore();
-      // 작은 방울(지름 일곱 칸 아래)은 껍질의 반짝임들이 저마다 한 칸씩 찍혀 흰 점투성이가 된다 — 반짝임 한 칸만
-      if (small) { if (r > 1.5 * cellW) { ctx.fillStyle = "#ffffff"; ctx.fillRect(-r * 0.42 - cellW / 2, -r * 0.46 - cellW / 2, cellW, cellW); } }
-      else { ctx.drawImage(T.shell, -r * 1.2, -r * 1.2, 2.4 * r, 2.4 * r); if (q > 0) drawStar(-r * 0.3, -r * 0.52, r * 0.54 * q, "#ffffff"); }
-      ctx.restore(); ctx.restore();
-      return;
-    }
     ctx.save(); ctx.globalAlpha *= a; ctx.translate(b.x, b.y); ctx.scale(1 + wob, 1 - wob);
     ctx.save(); ctx.rotate(bubbleSpin(b)); ctx.drawImage(T.film, -r, -r, 2 * r, 2 * r); ctx.restore();
     if (!calm) { ctx.save(); ctx.globalAlpha *= 0.55; ctx.rotate(-b.ph - b.t * 0.8); ctx.scale(-1, 1); ctx.drawImage(T.film, -r, -r, 2 * r, 2 * r); ctx.restore(); }
@@ -5529,10 +5551,31 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /** 비눗방울 막대: 손잡이(쥔 발 → 고리 밑)와 고리, 고리 안엔 옅은 비눗물 막. 포인트 색 */
   function drawBubbleWand() {
     const p = cat.legs[NEAR_FRONT].footW, [x, y] = bubbleRing(), s = S, f = cat.face;
+    if (PIXDRAW) { wandPix.push({ p: [...p], x, y, f, k: popK }); return; } // 픽셀 모드: 앞 소품 겹 위에 따로 찍는다(draw)
     ctx.save(); ctx.lineCap = "round";
     ctx.strokeStyle = ptc(-0.06); ctx.lineWidth = 2.4 * s; ctx.beginPath(); ctx.moveTo(p[0] - f * 1.5 * s, p[1] + 3 * s); ctx.lineTo(x - f * 1.2 * s, y + 5.6 * s); ctx.stroke();
     ctx.fillStyle = "rgba(170,215,255,0.3)"; ctx.beginPath(); ctx.ellipse(x, y, 3.6 * s, 5.6 * s, f * 0.12, 0, TAU); ctx.fill();
     ctx.strokeStyle = ptc(0.12); ctx.lineWidth = 1.8 * s; ctx.beginPath(); ctx.ellipse(x, y, 3.6 * s, 5.6 * s, f * 0.12, 0, TAU); ctx.stroke();
+    ctx.restore();
+  }
+  /**
+   * 픽셀 모드의 막대: 잔 칸에 맞춰 직접 찍는다 — 앞 소품 겹에선 가는 고리 안팎에 윤곽선이 붙어 구멍이 메워지고 덩어리가 됐다(사용자 2026-12-22).
+   * 고리는 구멍이 늘 남게 적어도 3×5 칸. k = 나올 때·들어갈 때의 크기
+   */
+  function drawWandCells(G, { p, x, y, f, k }) {
+    const c = G.cell, u = (S * DPR * k) / c, col = (v, o) => Math.floor(((v - o) * DPR) / c); if (u <= 0.05) return;
+    const at = (q, m) => p[m] + (q - p[m]) * k, i0 = Math.floor(((at(x, 0) - RX) * DPR - G.ax) / c), j0 = Math.floor(((at(y, 1) - RY) * DPR - G.ay) / c);
+    const a = Math.max(1, Math.round(3.6 * u)), b = Math.max(2, Math.round(5.6 * u)), inside = (i, j) => (i / (a + 0.35)) ** 2 + (j / (b + 0.35)) ** 2 <= 1, t = Math.max(1, Math.min(a - 1, Math.round(1.6 * u)));
+    const put = (i, j, w = 1) => ctx.fillRect(G.ax + (i0 + i) * c, G.ay + (j0 + j) * c, w * c, c);
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+    // 손잡이: 고리 밑에서 쥔 발까지
+    const ex = Math.round((-(x - p[0]) - f * 1.5 * S) * DPR * k / c), ey = Math.max(b + 1, Math.round(((p[1] - y) + 3 * S) * DPR * k / c)), hw = Math.max(1, Math.round(2.2 * u));
+    ctx.fillStyle = ptc(-0.06); for (let j = b; j <= ey; j++) put(Math.round((ex * (j - b)) / (ey - b)) - ((hw / 2) | 0), j, hw);
+    for (let j = -b; j <= b; j++) for (let i = -a; i <= a; i++) {
+      if (!inside(i, j)) continue;
+      const rim = !inside(i - t, j) || !inside(i + t, j) || !inside(i, j - t) || !inside(i, j + t);
+      ctx.fillStyle = rim ? ptc(0.12) : "rgba(170,215,255,0.4)"; put(i, j); // 구멍엔 옅은 비눗물 막
+    }
     ctx.restore();
   }
   const bubbleWandOut = () => leftovers.push({ kind: "prop", layer: "front", anchor: () => cat.legs[NEAR_FRONT].footW, draw: drawBubbleWand, t: 0, life: 0.36 }); // 막대 쏙
@@ -7852,13 +7895,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function drawRideBubble(b) {
     const a = edgeFade(...bubbleBox(b)) * Math.min(1, b.t / 0.12), r = b.r;
     if (a <= 0 || r < 0.5) return;
-    if (PIXDRAW) drawBubblePix(b, a, 0.26); // 픽셀 모드: 안쪽 면을 반투명 색으로 먼저 — 큰 방울은 고양이를 덮으니 한 단계 옅게
     const calm = reduced.matches, wob = calm ? 0 : Math.sin(b.t * 5 + b.ph) * 0.02, T = rideBubbleTex(), q = bubbleGlint(b);
     ctx.save(); ctx.globalAlpha *= a; ctx.translate(b.x, b.y); ctx.scale(1 + wob, 1 - wob);
-    if (PIXDRAW) bubbleRimOnly(r);
     ctx.save(); ctx.globalAlpha *= 0.85; ctx.rotate(bubbleSpin(b)); ctx.drawImage(T.film, -r, -r, 2 * r, 2 * r); ctx.restore();
     if (!calm) { ctx.save(); ctx.globalAlpha *= 0.4; ctx.rotate(-b.ph - b.t * 0.8); ctx.scale(-1, 1); ctx.drawImage(T.film, -r, -r, 2 * r, 2 * r); ctx.restore(); }
-    if (PIXDRAW) ctx.restore();
     ctx.drawImage(T.shell, -r * T.pad, -r * T.pad, 2 * T.pad * r, 2 * T.pad * r);
     if (q > 0) drawStar(-r * 0.34, -r * 0.6, 13 * S * q, "#ffffff");
     ctx.restore();
@@ -9442,22 +9482,24 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     try { if (!PG || !pixelLayer(pixLayers.cat, PG, catPoints, paintCat, true)) paintCat(); } finally { rideBubbleApart = false; }
     if (inBox) ctx.restore();
     if (wf || bf) ctx.restore();
-    if (rb) { const one = () => drawRideBubble(rb); if (!pixelLayer(pixLayers.bubble, { ...PG, prop: true, cell: PG.base, noLine: true }, (add) => add(rb.x, rb.y, rb.r * 1.3), one, false)) one(); }
+    if (rb) { const T = rideBubbleTex(); drawBubbleCells({ ...PG, cell: PG.base }, rb, T, { pad: T.pad, face: 0.26, rimAt: 0.965, two: true }); } // 큰 방울은 고양이를 덮으니 안쪽 면을 한 단계 옅게
     const dreaming = !!dreamC && dreamV > 0.01;
     // 효과(음표·하트)는 따로: 큰 도트로 줄이면 가는 기둥·꼬리가 먹혀 끊겨 보이고, 1초 15번만 갱신하면 떠오르는 움직임이 뚝뚝 끊긴다
     // (사용자 2026-12-19: 음표랑 하트 끊겨 보인다). 잔 칸으로, 매 프레임 새로 줄인다 — 작아서 싸다
     const fxApart = !!PW && effects.length > 0;
     const paintFront = () => {
+      wandPix.length = 0;
       drawActFront(fxApart);
       if (dreaming) DR.drawDream(ctx, c.head.x, c.head.y, S, { face: c.face, k: dreamV, t: reduced.matches ? 0 : time, dark: themeDark, W, H, content: dreamC });
     };
-    // 픽셀 모드의 비눗방울: 앞 소품 겹에서 빼고 겹 하나로 따로 찍는다 — 윤곽선 없이(작은 방울은 테두리 안팎에 짙은 윤곽선이 붙어 면이 다 먹히고 덩어리가 된다).
+    // 픽셀 모드의 비눗방울과 막대: 앞 소품 겹에서 빼고 잔 칸에 맞춰 직접 찍는다(drawBubbleCells·drawWandCells — 줄인 그림은 테두리가 끊기고 고리가 메워졌다).
     // 놀이가 끝나고 떠다니는 방울도 늘 이 겹을 탄다(전엔 앞 소품 겹을 만들 까닭이 없으면 본 캔버스에 매끈하게 그려졌다 — 도트가 됐다 안 됐다 했다)
     bubblesApart = !!PW && bubbles.length > 0;
     try { if (!PW || !hasActFront(dreaming) || !pixelLayer(pixLayers.front, PW, stagePoints, paintFront, false)) paintFront(); } finally { bubblesApart = false; }
-    if (PW && bubbles.length) {
-      const paintBubbles = () => { for (const b of bubbles) drawBubble(b); };
-      if (!pixelLayer(pixLayers.bubbles, { ...PW, noLine: true }, (add) => { for (const b of bubbles) add(b.x, b.y, b.r * 1.3); }, paintBubbles, false)) paintBubbles();
+    if (PW) {
+      const G = { ...PW, cell: PG.base / PG.fine };
+      if (hasActFront(dreaming)) for (const w of wandPix) drawWandCells(G, w);
+      bubbles.forEach((b, i) => drawBubbleCells(G, b, bubbleTex(), { front: bubbles.slice(i + 1) }));
     }
     // 음표는 윤곽선 없는 겹으로 따로: 가는 기둥·꼬리 둘레에 짙은 윤곽선이 붙으면 사이가 메워져 덩어리가 된다. 칸에 맞춰 찍으니 덜 덮인 칸(keep 아래)은 옅은 칸뿐이다 — 들고 날 때 반투명 단계로 옅어진다
     const fxG = fxApart && { ...PW, cell: PG.base / PG.fine, fine: 1, thin: true, fresh: true }, notes = fxApart ? effects.filter((e) => e.kind === "note") : [];
@@ -9615,7 +9657,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   // 고양이(몸·얼굴·입은 것·입에 문 것)와 얼굴 앞에 내민 발 — 발은 헤드폰보다 앞이라 따로 찍는다(drawActFront)
   // 활동 소품(엔진이 직접 그리는 책·그릇·털실·헤드폰·효과·꿈 말풍선·낚싯대)은 무대 전체를 겹으로: 고양이 뒤(back)·앞(front)·맨 위 장난감(toys)
   const layer = () => ({ out: null, g: null, kept: null });
-  const pixLayers = { cat: layer(), paw: layer(), back: layer(), ride: layer(), bubble: layer(), bubbles: layer(), front: layer(), toys: layer(), fx: layer(), notes: layer() };
+  const pixLayers = { cat: layer(), paw: layer(), back: layer(), ride: layer(), front: layer(), toys: layer(), fx: layer(), notes: layer() };
   const stagePoints = (add) => { add(RX, RY, 0); add(RX + RW, RY + RH, 0); };
   /** 탈것의 고양이 뒤 부분이 닿는 둘레: 고양이 둘레에 리그의 점(낙하산 갓과 줄, 풍선과 줄)을 더한다 — 무대 전체를 읽으면 나는 동안 프레임마다 몇 배가 든다 */
   const ridePoints = (add) => {
@@ -9633,6 +9675,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   const hasActFront = (dreaming) => dreaming || effects.length > 0 || leftovers.length > 0 || !!cat.act || !!cat.side || !!(cat.actP && cat.actP.pawFront) || furniture.some((f) => f.inV > 0);
   let pixNow = null; // 이번 프레임의 격자(draw 가 둔다). 끄면 null
   let rideBubbleApart = false; // 고양이 겹을 그리는 동안: 타는 비눗방울은 그리지 않는다(따로 찍는다)
+  const wandPix = []; // 앞 소품 겹을 새로 만들 때 적어 둔 비눗방울 막대(그 겹을 다시 찍는 프레임에도 같은 것을 찍는다)
   let bubblesApart = false; // 앞 소품 겹을 그리는 동안: 놀이의 비눗방울은 그리지 않는다(따로 찍는다)
   // 켜는 순간의 연출(사용자 2026-12-19: 켜면 뾰로롱): 모자이크가 또렷해지고(PIXEL_FX_IN) 몸 둘레에 도트 별이 반짝인다(PIXEL_FX_LEN)
   const PIXEL_FX_IN = 0.45, PIXEL_FX_LEN = 1.1;
@@ -9666,13 +9709,13 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const fx = pixFx && !reduced.matches ? (time - pixFx.t0) / PIXEL_FX_IN : 1;
     // base = 도트 한 칸(기기 px), fine = 눈·수염을 몇 배 가늘게 그리나(도트가 굵으면 2 — 사용자 2026-12-19: "2배가 역시 낫네")
     const base = pixelCell(S, DPR, size), fine = pixelFine(S, DPR, size);
-    const cell = base * (fx < 0.34 ? 3 : fx < 0.67 ? 2 : 1);
+    const cell = base * (fx < 0.34 ? 3 : fx < 0.67 ? 2 : 1), spc = base > fine ? 3 : 2; // spc: 잔 칸 하나에 찍어 볼 점(px). 잔 칸이 1px 이면 둘 — 셋이면 숨은 캔버스가 화면의 아홉 배가 된다
     const K = pixLayers.cat.kept;
     // fresh: 이번 프레임에 새로 만든다. 아니면 만들어 둔 것을 다시 찍는다
     const fresh = fx < 1 || !(K && K.cell === cell && !PIXEL_LIVE.has(cat.mode) && !press && time >= K.at && time - K.at < PIXEL_HOLD - 1e-4);
     // stamp: 이번에 찍는 그림을 만든 때. 겹마다 이 값이 같은 것만 다시 쓴다(고양이와 소품이 따로 놀지 않게)
     // q: 숨은 캔버스를 키워 그리는 배율 — 잔 칸 하나에 찍어 볼 점이 3px 은 되게
-    return { size, cell, base, fine, fresh, stamp: fresh ? time : K.at, q: Math.max(1, (fine > 1 ? 3 * fine : 4) / cell), ax: Math.round((cat.x - RX) * DPR), ay: Math.round((floorY - RY) * DPR) };
+    return { size, cell, base, fine, fresh, stamp: fresh ? time : K.at, q: Math.max(1, (fine > 1 ? spc * fine : 4) / cell), spc, ax: Math.round((cat.x - RX) * DPR), ay: Math.round((floorY - RY) * DPR) };
   }
   /** 둘레 상자(캔버스 기기 px, 격자에 맞춘 것): points 가 알려 준 뼈대 점들을 감싸고 털·귀·입은 것만큼 여유를 둔다 */
   function pixelBox(G, points) {
@@ -9747,8 +9790,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (!G.fresh && K && K.cell === G.cell && K.at === G.stamp) { pixelBlit(L, G); return true; }
     const B = pixelBox(G, points);
     if (!B) { L.kept = null; return false; }
-    // 소품 겹(G.prop)은 무대 전체라 넓다: 속을 잔 칸으로 그릴 때만 잔 칸 하나가 3px 이 되게 키운다
-    const q0 = G.prop ? Math.max(1, (G.fine > 1 ? 3 * G.fine : G.thin ? 3 : 0) / G.cell) : G.q, q = B.w * B.h * q0 * q0 > 3.2e6 ? 1 : q0, w = Math.ceil(B.w * q), h = Math.ceil(B.h * q);
+    // 소품 겹(G.prop)은 무대 전체라 넓다: 잔 칸 하나가 3px(G.spc) 이 되게만 키운다
+    const q0 = G.prop ? Math.max(1, (G.spc * G.fine) / G.cell) : G.q, big = (k) => B.w * B.h * k * k > 3.2e6, q1 = Math.max(1, (2 * G.fine) / G.cell), q = !big(q0) ? q0 : !big(q1) && q1 < q0 ? q1 : 1, w = Math.ceil(B.w * q), h = Math.ceil(B.h * q);
     if (!pixCv) { pixCv = document.createElement("canvas"); pixG = pixCv.getContext("2d", { willReadFrequently: true }); }
     if (!L.out) { L.out = document.createElement("canvas"); L.g = L.out.getContext("2d"); }
     if (!pixG || !L.g) { L.kept = null; return false; }
@@ -9773,14 +9816,14 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       rw = Math.min(w, Math.ceil(e[2] / cell) * cell) - rx; rh = Math.min(h, Math.ceil(e[3] / cell) * cell) - ry;
     }
     const r = pixelate(pixG.getImageData(rx, ry, rw, rh), {
-      ...PIXEL_LOOK, cell, ox: 0, oy: 0, samples: clamp(Math.round(cell), 2, 5), eyes: eyes ? pixelEyes(B, q) : null,
+      ...PIXEL_LOOK, cell, ox: 0, oy: 0, samples: clamp(Math.round(cell), 2, G.size === "small" ? 3 : 5), eyes: eyes ? pixelEyes(B, q) : null,
       ...(G.noLine ? { outline: "none" } : null), // 비눗방울 겹: 윤곽선 없이
       // 고양이 겹: 몸과 바깥 윤곽선은 큰 칸 그대로, 눈만 잔 칸으로 얹고 수염은 잔 칸 한 줄(pixelate 의 fine·lines)
       // 소품 겹: 바깥 모양과 윤곽선은 큰 칸 그대로, 속만 잔 칸으로(inner)
-      fine: isCat || G.prop ? G.fine : 1, inner: !!G.prop && G.fine > 1, thin: !!G.prop && G.fine > 1, // thin: 칸보다 가는 줄·막대는 잔 칸으로 남긴다
+      fine: isCat || G.prop ? G.fine : 1, inner: !!G.prop && G.fine > 1, thin: !!G.prop && !G.noLine, crisp: isCat ? G.size === "small" : !!G.prop && G.fine === 1 && G.cell === G.base, // crisp: '작게'의 눈 테두리를 잇는다. 칸이 1px 이라 더 못 나눠도 수염·가는 줄을 그린다. thin: 칸보다 가는 줄·막대는 잔 칸으로 남긴다
       ghost: !!G.prop, // 서서히 사라지는 효과·옅은 빛은 반투명 도트로(뚝 사라지지 않게)
       keep: G.keep ?? (G.thin ? 0.3 : 0.5), // 효과 겹: 가는 것(음표 기둥)이 끊기지 않게 조금만 덮여도 남긴다
-      lines: isCat && G.fine > 1 && WHISKERS ? whiskerLines().map((pts) => pts.map(([x, y]) => [(x - RX) * DPR * q - B.x * q, (y - RY) * DPR * q - B.y * q])) : null,
+      lines: isCat && WHISKERS ? whiskerLines().map((pts) => pts.map(([x, y]) => [(x - RX) * DPR * q - B.x * q, (y - RY) * DPR * q - B.y * q])) : null,
     });
     const skip = r.fine || 1; // 결과의 한 칸 = 큰 칸의 1/skip. 첫 skip 칸·줄은 격자 앞 자투리(비어 있다)
     if (isCat) {

@@ -52,7 +52,7 @@ export interface PixelOptions {
   eyeSnap: boolean;
   eyeRing: boolean;
   glint: boolean;
-  /** fine 일 때만: 가는 선(수염)의 가운데 선들(원본 px). 잔 칸 한 줄로 긋는다 */
+  /** fine·crisp 일 때만: 가는 선(수염)의 가운데 선들(원본 px). 잔 칸 한 줄로 긋는다 */
   lines: number[][][] | null;
   /** 반투명한 것을 면으로 된 반투명 도트로 남긴다(불투명도 다섯 단계) */
   ghost: boolean;
@@ -62,8 +62,10 @@ export interface PixelOptions {
   shutLine: number;
   /** fine 일 때만: 속의 색을 잔 칸으로 줄인 것으로 채운다(소품). 바깥 모양과 윤곽선은 큰 칸 그대로 */
   inner: boolean;
-  /** fine 일 때만: 큰 칸으로 줄이면 사라지는 가는 것(줄·막대 — 굵기가 잔 칸 둘까지)을 잔 칸으로 남긴다 */
+  /** fine·crisp 일 때만: 큰 칸으로 줄이면 사라지는 가는 것(줄·막대 — 굵기가 잔 칸 둘까지)을 잔 칸으로 남긴다 */
   thin: boolean;
+  /** 도트가 잘 때(작게): 눈 테두리를 눈 모양대로 끊김 없이 잇는다. fine 이 1 이어도(칸이 1px) 눈·수염·가는 줄을 한 칸 굵기로 따로 그린다 */
+  crisp: boolean;
   /** 2·3 이면 몸과 바깥 윤곽선은 큰 칸 그대로 두고 눈만 그 배수만큼 잔 칸으로 그린다(눈 둘레에 가는 윤곽선, 결과는 잔 칸 단위). 기본 1 — 앱은 아직 안 쓴다 */
   fine: number;
 }
@@ -99,7 +101,7 @@ export const PIXEL_DOTS: { small: number; normal: number; large: number };
 export const PIXEL_REF: number;
 /** 도트 한 칸의 캔버스 px. S = 네코 배율, dpr = 캔버스 배율 */
 export function pixelCell(S: number, dpr: number, size?: string | null): number;
-/** 눈·수염을 몇 배 가늘게 그리나: 도트가 굵으면 2, 잘면 1 */
+/** 눈·수염을 몇 배 가늘게 그리나: 한 칸(px)의 가장 작은 약수(짝수면 2, 3px 면 3). 한 칸이 1px 이면 1 */
 export function pixelFine(S: number, dpr: number, size?: string | null): number;
 /** 앱이 쓰는 도트 그림의 기본값(윤곽선·눈·색) */
 export const PIXEL_LOOK: Readonly<Partial<PixelOptions>>;

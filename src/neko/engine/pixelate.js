@@ -43,12 +43,12 @@ const refCell = (S, size) => {
  */
 export const pixelCell = (S, dpr, size) => Math.max(1, Math.round((refCell(S, size) * dpr) / REF_DPR));
 /**
- * 눈·수염을 몇 배 가늘게 그리나(사용자 2026-12-19: 2배가 낫다). 도트가 굵은 크기(기준 화면에서 4px 부터)만 — 그보다 잘면 나눌 것이 없어 1.
- * 칸이 짝수 px 면 2. 홀수 px 면(배율 1 모니터의 3px) 반으로 못 나눠 가장 작은 약수(3)로 — 잔 칸이 정수 px 여야 고르게 찍힌다
+ * 눈·수염을 몇 배 가늘게 그리나(사용자 2026-12-19: 2배가 낫다). '작게'도 켠다(사용자 2026-12-22 — 빼 두니 눈 테두리가 끊기고 수염이 사라졌고, 네코 크기에 따라 켜졌다 꺼졌다 했다).
+ * 칸이 짝수 px 면 2. 홀수 px 면 반으로 못 나눠 가장 작은 약수(3)로 — 잔 칸이 정수 px 여야 고르게 찍힌다.
+ * 한 칸이 1px 이면(배율 1 모니터의 '작게') 더 나눌 수 없어 1 — 이때도 눈·수염은 한 칸 굵기 선으로 이어 그린다(pixelate 의 crisp)
  */
 export const pixelFine = (S, dpr, size) => {
-  const r = refCell(S, size), c = pixelCell(S, dpr, size);
-  if (r < 4 || c < 2) return 1;
+  const c = pixelCell(S, dpr, size);
   for (const k of [2, 3, 5, 7]) if (c % k === 0) return k;
   return 1;
 };
@@ -85,6 +85,7 @@ export const PIXEL_DEFAULTS = {
   ghost: false,     // 반투명한 것(서서히 사라지는 효과·옅은 빛)을 면으로 된 반투명 도트로 남긴다(불투명도는 다섯 단계). 끄면 절반 넘게 덮인 칸만 남는다
   inner: false,     // fine 일 때만: 속(큰 칸으로 정한 몸 안쪽)의 색을 잔 칸으로 줄인 것으로 채운다 — 소품(책의 글줄·화면). 바깥 모양과 윤곽선은 큰 칸 그대로
   thin: false,      // fine 일 때만: 큰 칸으로 줄이면 사라지는 가는 것(풍선 줄·낙하산 줄·막대 — 굵기가 잔 칸 둘까지)을 잔 칸으로 남긴다. 바깥 모양의 가장자리는 건드리지 않는다
+  crisp: false,     // 도트가 잘 때(작게): 눈 테두리를 찍힌 색이 아니라 눈 모양대로 끊김 없이 잇는다. fine 이 1 이어도(칸이 1px 이라 더 못 나눌 때) 눈·수염·가는 줄을 fine 처럼 따로, 한 칸 굵기로 그린다
   fine: 1,          // 2·3 이면 몸은 큰 칸 그대로 두고 눈과 윤곽선만 그 배수만큼 잔 칸으로 그린다(결과는 잔 칸 단위, pixelateFine)
 };
 
@@ -151,7 +152,7 @@ function shutColor(iris, f, r, g, b) {
 /** src: { data, width, height }(ImageData 꼴). 돌려주는 data 는 cols×rows 칸의 RGBA, box 는 몸(속·윤곽선)이 있는 칸의 둘레 */
 export function pixelate(src, opts) {
   const o = Object.assign({}, PIXEL_DEFAULTS, opts);
-  if (o.fine > 1) return pixelateFine(src, o);
+  if (o.fine > 1 || o.crisp) return pixelateFine(src, o);
   const W = src.width, H = src.height, D = src.data;
   const cell = Math.max(1, o.cell), n = Math.max(1, o.samples | 0), nn = n * n;
   const ox = ((o.ox % cell) + cell) % cell, oy = ((o.oy % cell) + cell) % cell;
@@ -277,7 +278,7 @@ export function pixelate(src, opts) {
   // 눈 안에 통째로 든 칸(holes)은 옆 칸의 털색으로 메운다(바깥에서 안으로 번져 들어간다)
   if (holes.length) {
     const open = new Set(holes);
-    for (let pass = 0; pass < 6 && open.size; pass++) {
+    while (open.size) { // 다 메울 때까지(깊이를 정해 두면 도트가 잘 때 눈 한가운데에 눈 색이 남는다). 번질 옆 칸이 없으면 아래에서 멈춘다
       const done = [];
       for (const c of open) {
         let nn = 0, r = 0, g = 0, b = 0;
@@ -398,6 +399,21 @@ export function pixelate(src, opts) {
   return { cols, rows, data: out, kind, maxA, eyes: eyes.map((e) => ({ x: e.tx, y: e.ty, r: e.r, rx: e.rx, closed: e.closed, iris: e.iris, top: e.top, bottom: e.bottom, bottomR: e.bottomR, topDrop: e.topDrop, cs: e.cs, sn: e.sn })), ox, oy, cell, x0: ox - cell, y0: oy - cell, fine: 1, box: bx1 < 0 ? null : { x: bx0, y: by0, w: bx1 - bx0 + 1, h: by1 - by0 + 1 } };
 }
 
+/** 눈들의 둘레만 잘라 낸 그림(눈 자리도 그만큼 옮긴다). 자르는 자리(x, y)는 (x0, y0)에서 시작하는 cf 칸의 경계에 맞춘다 */
+function cropEyes(src, eyes, cf, x0, y0) {
+  const m = cf * 4, lo = (v, o) => Math.max(0, Math.ceil(-o / cf), Math.floor((v - o) / cf)) * cf + o;
+  let ax = Infinity, ay = Infinity, bx = -Infinity, by = -Infinity;
+  for (const e of eyes) { ax = Math.min(ax, e.x - e.r - m); ay = Math.min(ay, e.y - e.r - m); bx = Math.max(bx, e.x + e.r + m); by = Math.max(by, e.y + e.r + m); }
+  const x = lo(ax, x0), y = lo(ay, y0), ix = Math.round(x), iy = Math.round(y);
+  const w = Math.max(1, Math.min(src.width, Math.ceil(bx)) - ix), h = Math.max(1, Math.min(src.height, Math.ceil(by)) - iy);
+  // 칸 경계가 정수 px 이 아니면(숨은 캔버스 배율이 소수) 자르지 않는다 — 반 px 어긋나면 눈 색이 흔들린다
+  if (Math.abs(x - ix) + Math.abs(y - iy) > 1e-6 || ix < 0 || iy < 0 || ix >= src.width || iy >= src.height) return { data: src.data, width: src.width, height: src.height, eyes: eyes.map((e) => ({ ...e })), x: 0, y: 0 };
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let j = 0; j < h; j++) { const p = ((iy + j) * src.width + ix) * 4; data.set(src.data.subarray(p, p + w * 4), j * w * 4); }
+  const mv = (p) => p && { ...p, x: p.x - ix, y: p.y - iy };
+  return { data, width: w, height: h, x: ix, y: iy, eyes: eyes.map((e) => ({ ...mv(e), glint: mv(e.glint), line: e.line && e.line.map(([a, b]) => [a - ix, b - iy]) })) };
+}
+
 /**
  * 큰 칸과 잔 칸 섞기(실험, 사용자 2026-12-19: "픽셀 크기는 작은데 큰 것처럼 보이게 찍고, 디테일 필요한 부분은 얇게" →
  * "완전 외곽 테두리는 기존 윤곽선으로, 디테일이 필요한 소품이나 네코 눈 같은 테두리는 세밀 2배나 3배로").
@@ -405,8 +421,8 @@ export function pixelate(src, opts) {
  * (눈 둘레에는 잔 칸 한 줄의 윤곽선). 결과는 잔 칸 단위다(cell = 잔 칸의 원본 px)
  */
 function pixelateFine(src, o) {
-  const k = Math.max(2, Math.min(7, Math.round(o.fine))), cf = o.cell / k;
-  const big = pixelate(src, { ...o, fine: 1, inner: false, maskEyes: true, glint: false, lines: null });
+  const k = Math.max(1, Math.min(7, Math.round(o.fine))), cf = o.cell / k;
+  const big = pixelate(src, { ...o, fine: 1, crisp: false, inner: false, maskEyes: true, glint: false, lines: null });
   const cols = big.cols * k, rows = big.rows * k, out = new Uint8ClampedArray(cols * rows * 4), body = new Uint8Array(cols * rows);
   for (let j = 0; j < big.rows; j++) for (let i = 0; i < big.cols; i++) {
     const cb = j * big.cols + i, p = cb * 4; if (!big.data[p + 3]) continue;
@@ -420,7 +436,7 @@ function pixelateFine(src, o) {
   // 큰 칸으로 정한 몸 안쪽 칸마다, 잔 칸으로 줄인 그림에서 그 칸이 덮여 있으면 그 색을 쓴다(안 덮였으면 큰 칸 색 그대로 — 바깥 모양은 안 바뀐다)
   if (o.inner || o.thin) {
     // 가는 것 살리기(thin)엔 조금만 덮인 잔 칸도 센다: 칸보다 가는 줄은 잔 칸의 절반도 못 덮는다. 속 채우기(inner)는 몸 안쪽 칸의 색만 가져가니 달라지지 않는다
-    const det = pixelate(src, { ...o, fine: 1, inner: false, thin: false, cell: cf, ox: big.x0, oy: big.y0, samples: Math.max(2, Math.min(4, Math.round(cf))), outline: "none", eyes: null, lines: null, maskEyes: false, ghost: false, keep: o.thin ? Math.min(o.keep, 0.12) : o.keep });
+    const det = pixelate(src, { ...o, fine: 1, crisp: false, inner: false, thin: false, cell: cf, ox: big.x0, oy: big.y0, samples: Math.max(2, Math.min(4, Math.round(cf))), outline: "none", eyes: null, lines: null, maskEyes: false, ghost: false, keep: o.thin ? Math.min(o.keep, 0.12) : o.keep });
     const di = Math.round((big.x0 - det.x0) / cf), dj = Math.round((big.y0 - det.y0) / cf);
     const at = (i, j) => { const si = i + di, sj = j + dj; return si < 0 || sj < 0 || si >= det.cols || sj >= det.rows ? -1 : (sj * det.cols + si) * 4; }; // 잔 칸 (i, j)의 det 자리. 밖이면 -1
     if (o.inner) for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
@@ -458,7 +474,10 @@ function pixelateFine(src, o) {
   // 눈: 잔 칸으로 따로 줄인 것에서 눈(격자에 맞춘 타원) 안만 가져온다. 타원 밖의 털은 큰 칸 그대로 — 잔 칸 털까지 가져오면
   // 번지는 무늬가 눈 둘레에서 칸마다 달라 일렁인다. 감은 눈·웃는 눈은 선(눈 색·검정)인 칸만 가져온다
   if ((o.eyes || []).some((e) => !isLineEye(e))) {
-    const det = pixelate(src, { ...o, fine: 1, inner: false, cell: cf, ox: big.x0, oy: big.y0, samples: Math.max(2, Math.min(4, Math.round(cf))), outline: "none", lines: null });
+    // 눈 둘레만 잘라 줄인다: 그림 전체를 잔 칸으로 훑으면 몸까지 네 배(3배면 아홉 배) 더 찍는다
+    const part = cropEyes(src, o.eyes, cf, big.x0, big.y0);
+    const det = pixelate(part, { ...o, fine: 1, crisp: false, inner: false, cell: cf, ox: 0, oy: 0, eyes: part.eyes, samples: Math.max(2, Math.min(4, Math.round(cf))), outline: "none", lines: null });
+    det.x0 += part.x; det.y0 += part.y; for (const e of det.eyes) { e.x += part.x; e.y += part.y; }
     const di = Math.round((big.x0 - det.x0) / cf), dj = Math.round((big.y0 - det.y0) / cf); // 잔 칸 번호의 어긋남
     for (const e of det.eyes) {
       const shut = e.closed >= 0.85, reach = e.r + cf * 2;
@@ -486,7 +505,7 @@ function pixelateFine(src, o) {
         const c = j * cols + i, sp = (sj * det.cols + si) * 4; if (!body[c] || det.data[sp + 3] < 255) continue;
         const r = det.data[sp], g = det.data[sp + 1], b = det.data[sp + 2], vis = eyeish(r, g, b);
         if (shut && !vis) continue;
-        out[c * 4] = r; out[c * 4 + 1] = g; out[c * 4 + 2] = b; inEye[c] = vis ? 2 : 1;
+        out[c * 4] = r; out[c * 4 + 1] = g; out[c * 4 + 2] = b; inEye[c] = vis || o.crisp ? 2 : 1; // (crisp: 반짝임 둘레의 섞인 색도 눈 안이다 — 거기에 테두리를 긋지 않게)
       }
       // 눈 윤곽선(사용자: 눈 같은 건 윤곽선이 있어야): 뜬 눈이면 보이는 눈 바로 바깥의 털 칸 한 줄을 눈 색을 어둡게 한 색으로.
       // 감은 눈·웃는 눈은 선 하나라 두르지 않는다(두르면 굵어진다)
@@ -495,7 +514,11 @@ function pixelateFine(src, o) {
       // 보이는 눈과 맞닿은 눈꺼풀 칸에도 선을 긋는다 — 눈 윤곽선과 같은 색으로(색을 하나 더 쓰지 않는다, 사용자)
       const ring = [];
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-        const c = j * cols + i; if (!body[c] || inEye[c] === 2) continue;
+        const c = j * cols + i; if (!body[c]) continue;
+        // crisp: 보이는 눈의 가장자리 칸은 찍힌 색과 상관없이 눈 색 — 눈꺼풀 밑의 검은 띠가 한두 칸씩 비쳐 윗선에 점이 남지 않게
+        if (o.crisp && inEye[c] === 2 && (inEye[c - 1] !== 2 || inEye[c + 1] !== 2 || inEye[c - cols] !== 2 || inEye[c + cols] !== 2)) ring.push([c, 1]);
+        if (k === 1) continue; // 더 못 나누는 칸: 바깥에 한 줄 더 두르면 두 눈이 안경처럼 붙는다
+        if (inEye[c] === 2) continue;
         if (inEye[c - 1] === 2 || inEye[c + 1] === 2 || inEye[c - cols] === 2 || inEye[c + cols] === 2) ring.push([c, o.eyeLine]);
       }
       for (const [c, k2] of ring) { out[c * 4] = e.iris[0] * k2; out[c * 4 + 1] = e.iris[1] * k2; out[c * 4 + 2] = e.iris[2] * Math.min(1, k2 * 1.08); }
