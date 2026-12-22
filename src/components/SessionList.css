@@ -116,6 +116,26 @@
   color: var(--text-primary);
 }
 
+/* 맥의 대화 줄: ⋯ 는 줄 폭을 차지하지 않고 날짜 자리에 겹쳐 있다가, 마우스를 올리거나 키보드로 오면 날짜와 서로 바뀌며 나타난다.
+   날짜는 자리를 지킨 채 옅어지기만 해서 줄이 안 흔들린다. 폰은 올려 둘 마우스가 없어 날짜 옆에 늘 보인다(아래 html.phone) */
+.session-item__date {
+  flex-shrink: 0;
+  min-width: 20px; /* ⋯ 폭 — 날짜가 비어도 제목 위에 겹치지 않는다 */
+  text-align: right;
+  white-space: nowrap;
+  transition: opacity 0.15s 0.3s;
+}
+html:not(.phone) .session-item > .session-item__more {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  bottom: 0;
+}
+html:not(.phone) .session-item:hover > .session-item__date,
+html:not(.phone) .session-item:has(> .session-item__more:focus-visible) > .session-item__date {
+  opacity: 0;
+}
+
 .session-item__rename {
   flex: 1;
   min-width: 0;

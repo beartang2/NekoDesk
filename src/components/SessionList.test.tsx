@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+// @ts-expect-error node 타입은 앱 tsconfig 에 없다(vitest 는 node 에서 돈다)
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
@@ -358,5 +360,29 @@ describe("끌어 놓아 차례 바꾸기", () => {
     expect(slide(0)).toBe(false);
     fireEvent.click(rowEl("지난주 대화")); // 평소 누르기는 연다
     expect(useSessionStore.getState().activeId).toBe("d");
+  });
+});
+
+describe("날짜와 ⋯ 의 자리", () => {
+  const styled = (phone: boolean) => {
+    const style = document.createElement("style");
+    style.textContent = readFileSync("src/components/SessionList.css", "utf8");
+    document.head.append(style);
+    document.documentElement.classList.toggle("phone", phone);
+    const row = document.createElement("div");
+    row.className = "session-item";
+    row.innerHTML = '<span class="session-item__date">12. 22.</span><button class="session-item__more">⋯</button>';
+    document.body.append(row);
+    const more = getComputedStyle(row.querySelector("button")!), out = { position: more.position, opacity: more.opacity, events: more.pointerEvents };
+    style.remove(); row.remove(); document.documentElement.classList.remove("phone");
+    return out;
+  };
+  it("맥: ⋯ 는 줄 폭을 차지하지 않는다(날짜가 오른쪽 끝, 제목이 일찍 안 잘린다)", () => {
+    expect(styled(false)).toEqual({ position: "absolute", opacity: "0", events: "none" });
+  });
+  it("폰: 올려 둘 마우스가 없어 ⋯ 가 날짜 옆에 늘 보이고 눌린다", () => {
+    const s = styled(true);
+    expect(s.position).not.toBe("absolute");
+    expect(s).toMatchObject({ opacity: "1", events: "auto" });
   });
 });

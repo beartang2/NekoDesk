@@ -465,6 +465,7 @@ html.phone .session-search__hit { min-height: 44px; }
   padding: 5px 8px;
   border-radius: var(--r-sm);
   gap: 8px;
+  position: relative; /* ⋯ 가 날짜 자리에 겹쳐 앉는다(SessionList.css) */
   -webkit-app-region: no-drag;
 }
 
