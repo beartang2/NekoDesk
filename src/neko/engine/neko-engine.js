@@ -3769,8 +3769,31 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if ((hp.pend += dt) >= HP_HOLD && hpCalm()) { hp.pend = 0; if (target) hpDon(); else hpDoff(false); }
   }
 
+  /**
+   * 픽셀 모드의 음표: 기울인 그림을 칸으로 줄이면 머리·기둥·꼬리가 한 덩어리로 뭉갠다(사용자 2026-12-22) — 잔 칸에 맞춘 음표를 칸으로 직접 찍는다.
+   * 크기는 원래 음표와 같고(칸 수로 옮긴다), 아주 작아도 머리·기둥·꼬리가 갈리는 만큼은 지킨다. 기울이는 대신 자리가 좌우로 흔들리며 오른다(effects 의 움직임 그대로)
+   */
+  function drawNotePix(e, a, s) {
+    const c = pixNow.base / pixNow.fine, ax = Math.round(-RX * DPR), u = (s * DPR) / c; // c: 잔 칸(기기 px), u: 원래 그림 1 단위가 몇 칸인가
+    const i0 = Math.round(((e.x - RX) * DPR - ax) / c), j0 = Math.round(((e.y - RY) * DPR - pixNow.ay) / c);
+    const put = (i, j, w, h) => ctx.fillRect(RX + (ax + (i0 + i) * c) / DPR, RY + (pixNow.ay + (j0 + j) * c) / DPR, (w * c) / DPR, (h * c) / DPR);
+    const hw = Math.max(3, Math.round(5.6 * u)), hh = Math.max(2, Math.round(4 * u)), H = Math.max(hh + 4, Math.round(13 * u)), t = Math.max(1, Math.round(1.5 * u));
+    /** 머리(네 귀를 깎은 타원)와 오른쪽 기둥. (i, j) = 머리의 왼쪽 아래 칸 */
+    const one = (i, j) => { if (hh > 2) { put(i + 1, j - hh + 1, hw - 1, 1); put(i, j - hh + 2, hw, hh - 2); put(i, j, hw - 1, 1); } else { put(i, j - 1, hw, 1); put(i, j, hw - 1, 1); } put(i + hw - t, j - H + 1, t, H - hh + 1); };
+    ctx.save(); ctx.globalAlpha *= a; ctx.fillStyle = theme.accent;
+    if (e.two) { // 이은 음표: 기둥 둘 사이가 세 칸은 비게, 가로대는 오른쪽이 한 칸 높다
+      const gap = Math.max(hw + 3, Math.round(9 * u)), l = -Math.round((gap + hw) / 2), bar = Math.max(2, Math.round(2.4 * u)), x0 = l + hw - t, half = Math.ceil((gap + t) / 2);
+      one(l, 1); one(l + gap, 0);
+      put(x0, 1 - H + 1, half, bar); put(x0 + half, -H + 1, gap + t - half, bar);
+    } else { // 홑음표: 기둥 끝에서 꼬리가 오른쪽 아래로 두 번 꺾인다
+      const l = -Math.round(hw / 2), x = l + hw, f = Math.max(1, Math.round(1.8 * u)), top = -H + 2;
+      one(l, 1); put(x, top + 1, f, f + 1); put(x + f, top + 1 + f, f, f + 1);
+    }
+    ctx.restore();
+  }
   function drawNote(e) {
     const a = Math.sin(Math.min(1, e.t / e.life) * Math.PI), s = S * 1.05;
+    if (PIXDRAW && pixNow) { drawNotePix(e, a, s); return; }
     ctx.save(); ctx.globalAlpha *= a; ctx.translate(e.x, e.y); ctx.rotate(Math.sin(e.t * 2 + e.ph) * 0.15);
     ctx.fillStyle = ctx.strokeStyle = theme.accent; ctx.lineWidth = 1.6 * s; ctx.lineCap = "round";
     const heads = e.two ? [[-4 * s, 2 * s], [5 * s, 0]] : [[0, 2 * s]];
@@ -9284,7 +9307,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const paintBubbles = () => { for (const b of bubbles) drawBubble(b); };
       if (!pixelLayer(pixLayers.bubbles, { ...PW, noLine: true }, (add) => { for (const b of bubbles) add(b.x, b.y, b.r * 1.3); }, paintBubbles, false)) paintBubbles();
     }
-    if (fxApart && !pixelLayer(pixLayers.fx, { ...PW, cell: PG.base / PG.fine, fine: 1, thin: true, fresh: true }, stagePoints, drawEffects2, false)) drawEffects2();
+    // 음표는 윤곽선 없는 겹으로 따로: 가는 기둥·꼬리 둘레에 짙은 윤곽선이 붙으면 사이가 메워져 덩어리가 된다. 칸에 맞춰 찍으니 덜 덮인 칸(keep 아래)은 옅은 칸뿐이다 — 들고 날 때 반투명 단계로 옅어진다
+    const fxG = fxApart && { ...PW, cell: PG.base / PG.fine, fine: 1, thin: true, fresh: true }, notes = fxApart ? effects.filter((e) => e.kind === "note") : [];
+    const paintFx = () => { for (const e of effects) if (e.kind !== "note") drawEffect(e); }, paintNotes = () => { for (const e of notes) drawEffect(e); };
+    if (fxApart && notes.length < effects.length && !pixelLayer(pixLayers.fx, fxG, stagePoints, paintFx, false)) paintFx();
+    if (notes.length && !pixelLayer(pixLayers.notes, { ...fxG, noLine: true, keep: 0.9 }, (add) => { for (const e of notes) add(e.x, e.y, effectR(e) * 1.2); }, paintNotes, false)) paintNotes();
     drawDecor(ctx, true); // 뒤에 숨기: 고양이 앞에 오는 물건
     drawEffects();
     // 낚싯대 바구니·막대·실·장난감은 맨 위(사용자: 캣휠 뒤로 막대가 박혀 보였다) — 가구(정지 층·엔진 가구 앞 겹)·선물·고양이보다 앞.
@@ -9417,7 +9444,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   // 고양이(몸·얼굴·입은 것·입에 문 것)와 얼굴 앞에 내민 발 — 발은 헤드폰보다 앞이라 따로 찍는다(drawActFront)
   // 활동 소품(엔진이 직접 그리는 책·그릇·털실·헤드폰·효과·꿈 말풍선·낚싯대)은 무대 전체를 겹으로: 고양이 뒤(back)·앞(front)·맨 위 장난감(toys)
   const layer = () => ({ out: null, g: null, kept: null });
-  const pixLayers = { cat: layer(), paw: layer(), back: layer(), ride: layer(), bubble: layer(), bubbles: layer(), front: layer(), toys: layer(), fx: layer() };
+  const pixLayers = { cat: layer(), paw: layer(), back: layer(), ride: layer(), bubble: layer(), bubbles: layer(), front: layer(), toys: layer(), fx: layer(), notes: layer() };
   const stagePoints = (add) => { add(RX, RY, 0); add(RX + RW, RY + RH, 0); };
   /** 탈것의 고양이 뒤 부분이 닿는 둘레: 고양이 둘레에 리그의 점(낙하산 갓과 줄, 풍선과 줄)을 더한다 — 무대 전체를 읽으면 나는 동안 프레임마다 몇 배가 든다 */
   const ridePoints = (add) => {
@@ -9581,7 +9608,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       // 소품 겹: 바깥 모양과 윤곽선은 큰 칸 그대로, 속만 잔 칸으로(inner)
       fine: isCat || G.prop ? G.fine : 1, inner: !!G.prop && G.fine > 1, thin: !!G.prop && G.fine > 1, // thin: 칸보다 가는 줄·막대는 잔 칸으로 남긴다
       ghost: !!G.prop, // 서서히 사라지는 효과·옅은 빛은 반투명 도트로(뚝 사라지지 않게)
-      keep: G.thin ? 0.3 : 0.5, // 효과 겹: 가는 것(음표 기둥)이 끊기지 않게 조금만 덮여도 남긴다
+      keep: G.keep ?? (G.thin ? 0.3 : 0.5), // 효과 겹: 가는 것(음표 기둥)이 끊기지 않게 조금만 덮여도 남긴다
       lines: isCat && G.fine > 1 && WHISKERS ? whiskerLines().map((pts) => pts.map(([x, y]) => [(x - RX) * DPR * q - B.x * q, (y - RY) * DPR * q - B.y * q])) : null,
     });
     const skip = r.fine || 1; // 결과의 한 칸 = 큰 칸의 1/skip. 첫 skip 칸·줄은 격자 앞 자투리(비어 있다)
