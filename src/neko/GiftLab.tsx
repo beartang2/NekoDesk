@@ -51,7 +51,7 @@ export function GiftLab() {
           className="settings-input" value={name} onChange={(e) => setName(e.target.value)}
           placeholder="그려 볼 물건" aria-label="그려 볼 물건"
         />
-        <label className="settings-section__desc"><input type="checkbox" checked={asFurniture} onChange={(e) => setAsFurniture(e.target.checked)} /> 가구로</label>
+        <label className="settings-section__desc gift-lab__as"><input type="checkbox" checked={asFurniture} onChange={(e) => setAsFurniture(e.target.checked)} /> 가구로</label>
         <button type="submit" className="settings-btn" disabled={busy || !name.trim()}>{busy ? "그리는 중" : "그려 보기"}</button>
       </form>
       {out && !d && <p className="settings-section__desc">'{out.title}'을(를) 못 그렸어. 모델이 도형을 내지 않았거나 가구라기엔 너무 낮아(프로필·예산을 확인해 줘).</p>}

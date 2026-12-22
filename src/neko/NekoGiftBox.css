@@ -157,7 +157,10 @@
   border-bottom: 1px dashed var(--border);
 }
 .gift-lab__form { display: flex; gap: 6px; }
-.gift-lab__form input { flex: 1; min-width: 0; }
+.gift-lab__form .settings-input { flex: 1; min-width: 0; }
+/* '가구로': 옆 입력칸·버튼과 세로 가운데를 맞춘다(설명 글의 위로 당긴 여백과 체크박스 기본 여백을 뺀다) */
+.gift-lab__form .gift-lab__as { display: flex; flex-shrink: 0; align-items: center; gap: 4px; margin: 0; white-space: nowrap; }
+.gift-lab__as input { flex-shrink: 0; margin: 0; }
 .gift-lab__row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; }
 .gift-lab__fig { margin: 0; font-size: 11px; color: var(--text-muted); }
 .gift-lab__tiles { display: flex; gap: 4px; margin-bottom: 4px; }
