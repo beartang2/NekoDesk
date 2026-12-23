@@ -16,7 +16,7 @@ vi.mock("./llm-transport", () => ({
 }));
 
 import { askJson } from "./ask-json";
-import { __promptsForTest, fetchCompletionMessage, fetchLoadedModel } from "./llm-client";
+import { __promptsForTest, agentMaxTokens, fetchCompletionMessage, fetchLoadedModel } from "./llm-client";
 import { noteImagesRefused } from "../lib/imageBlock";
 import { BIG_MODEL_PARAMS, canSeeImages, isBigModel, useSettingsStore } from "../stores/settingsStore";
 
@@ -80,6 +80,19 @@ it("규칙: 큰 로컬 모델도 작은 모델과 같은 규칙을 받는다. �
   useSettingsStore.setState({ llmUrl: "claude://claude-haiku-5-5", modelParams: null });
   expect(__promptsForTest.system(true)).toContain("일하는 방식:");
   expect(small).not.toContain("일하는 방식:");
+});
+
+it("채팅의 응답 한도: 큰 로컬 모델은 서버의 컨텍스트 크기, 작은 모델·Claude 는 설정값. 저장된 설정은 그대로", async () => {
+  const saved = useSettingsStore.getState().genParams;
+  await judge({ n_params: 35e9 }, { default_generation_settings: { n_ctx: 131_072 } });
+  expect(agentMaxTokens()).toBe(131_072);
+  await judge({ n_params: 27e9 }, { default_generation_settings: { n_ctx: 32_768 } });
+  expect(agentMaxTokens()).toBe(32_768);
+  await judge({ n_params: 4e9 }, { default_generation_settings: { n_ctx: 32_768 } });
+  expect(agentMaxTokens()).toBe(saved.max_tokens_agent);
+  useSettingsStore.setState({ llmUrl: "claude://claude-haiku-5-5", modelParams: null });
+  expect(agentMaxTokens()).toBe(saved.max_tokens_agent);
+  expect(useSettingsStore.getState().genParams).toEqual(saved);
 });
 
 it("혼자 하는 호출의 한도: 큰 로컬 모델이 생각할 때만 16384 까지 올린다", async () => {

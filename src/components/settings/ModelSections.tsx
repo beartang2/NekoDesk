@@ -5,7 +5,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { Pencil, Trash2, Plus, RefreshCw, Loader2 } from "lucide-react";
 import { AnimatePresence, Reorder, useDragControls } from "motion/react";
 import { Collapse, IconButton, Segmented, Select, SwitchRow, listItem } from "../ui";
-import { useSettingsStore, type ToolMode } from "../../stores/settingsStore";
+import { isBigModel, useSettingsStore, type ToolMode } from "../../stores/settingsStore";
+import { agentMaxTokens } from "../../agent/llm-client";
 import { DEFAULT_LLAMA_CONFIG, activateProfile, isClaudeProfile, loadProfiles, modelLabel, newClaudeProfile, newId, probe, profileUrl, saveProfiles, type LlamaConfig, type ModelProfile, type ProfileState } from "../../stores/modelProfiles";
 import { CLAUDE_MODELS, claudeContextCap, claudeLabel, claudeModelOf, claudeUrl, findClaudeModel, fullRequestUsd, maxOutputTokensFor } from "../../lib/claude-models";
 import { CLAUDE_KEY, PLAIN_HTTP_HINT, isPlainHttp } from "../../agent/llm-transport";
@@ -552,6 +553,8 @@ export function GenParamsSection() {
   const llmUrl = useSettingsStore((s) => s.llmUrl);
   const cap = maxOutputTokensFor(llmUrl);
   const claude = claudeModelOf(llmUrl);
+  useSettingsStore((s) => s.modelParams); // 서버가 모델을 알려 주면 다시 그린다
+  const auto = isBigModel() && !claude; // 큰 로컬 모델은 서버의 컨텍스트 크기를 따른다 — 보내는 값을 보이고 고치지 않는다
 
   return (
     <section className="settings-section">
@@ -570,7 +573,8 @@ export function GenParamsSection() {
             step="128"
             min="64"
             max={cap ?? undefined}
-            value={params.max_tokens_agent}
+            disabled={auto}
+            value={auto ? agentMaxTokens() : params.max_tokens_agent}
             onChange={(e) => setParams({ ...params, max_tokens_agent: parseInt(e.target.value, 10) || 2048 })}
           />
         </label>

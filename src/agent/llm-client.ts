@@ -372,11 +372,10 @@ async function completionMessage(
   onUsage?: UsageCallback,
   signal?: AbortSignal
 ): Promise<LlmCompletion> {
-  const p = loadGenParams();
   const res = await llmFetch("/v1/chat/completions", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(buildRequestBody(messages, params, p.max_tokens_agent, false)),
+    body: JSON.stringify(buildRequestBody(messages, params, agentMaxTokens(), false)),
     signal: abortAfterTimeout(signal, params.timeoutMs),
   }, undefined, params.kind);
 
@@ -865,7 +864,6 @@ export async function* agentStepStream(
   signal?: AbortSignal
 ): AsyncGenerator<AgentStepEvent> {
   const allMessages = buildAgentMessages(messages, userInput, false, memories);
-  const p = loadGenParams();
   // JSON 에서 thought 가 finalAnswer 보다 먼저 나온다. 둘 다 도착하는 대로 흘려
   // thought 는 "생각 중" 표시로, finalAnswer 는 답변으로 스트리밍한다.
   const thoughtStreamer = createJsonStringFieldStreamer("thought");
@@ -880,7 +878,7 @@ export async function* agentStepStream(
   try {
     for await (const chunk of fetchStream(
       allMessages,
-      { max_tokens: p.max_tokens_agent, grammar: AGENT_JSON_GRAMMAR },
+      { max_tokens: agentMaxTokens(), grammar: AGENT_JSON_GRAMMAR },
       onUsage,
       signal
     )) {
@@ -1021,7 +1019,6 @@ async function* nativeTurnStream(
   signal?: AbortSignal
 ): AsyncGenerator<AgentTurnEvent> {
   const allMessages = buildAgentMessages(messages, userInput, true, memories);
-  const p = loadGenParams();
   const accumulator = new ToolCallAccumulator();
   let text = "";
   let raw: unknown[] | undefined;
@@ -1031,7 +1028,7 @@ async function* nativeTurnStream(
   try {
     for await (const chunk of fetchStream(
       allMessages,
-      { max_tokens: p.max_tokens_agent, tools: buildToolSchemas(), kind: "chat" },
+      { max_tokens: agentMaxTokens(), tools: buildToolSchemas(), kind: "chat" },
       onUsage,
       signal
     )) {
@@ -1230,6 +1227,15 @@ export function getModelContextLength(): number {
   const claude = claudeModelOf(useSettingsStore.getState().llmUrl);
   if (claude) return claudeContextFor(claude);
   return cachedContextLength ?? DEFAULT_CONTEXT_LENGTH;
+}
+
+/**
+ * 에이전트 채팅의 응답 한도. 큰 로컬 모델이면 서버가 알려 준 컨텍스트 크기를 따른다(사용자 결정 2026-12-23 — 2048 에서는 생각만 하다
+ * 잘렸다). 저장된 설정값은 그대로 두고, 작은 모델·Claude·크기를 모르는 서버에서는 그 값을 쓴다. 설정 칸도 이 값을 보인다
+ */
+export function agentMaxTokens(): number {
+  const auto = isBigModel() && !isClaudeActive() ? cachedContextLength : null;
+  return auto ?? loadGenParams().max_tokens_agent;
 }
 
 export async function fetchLoadedModel(): Promise<LlmModelInfo | null> {
