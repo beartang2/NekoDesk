@@ -92,6 +92,9 @@ export interface SubagentOpts {
   /** web.scrape 로 본문을 실제로 읽어 왔을 때 */
   onRead?: (page: { url: string; title: string }) => void;
 }
+/** 도구를 뺀 마지막 단계에서 모델이 글로 쓴 도구 호출(2026-12-23: 이 글이 그대로 공부 노트가 됐다) */
+const WRITTEN_CALL = /<tool_call>[\s\S]*?(?:<\/tool_call>|$)/g;
+const NOTHING = "조사했지만 쓸 만한 결과가 없었어.";
 const READ_CAP = "읽기 상한에 닿았어. 더 읽지 말고 지금까지 읽은 것으로 정리해.";
 
 /**
@@ -118,7 +121,8 @@ export async function runSubagent(task: string, signal?: AbortSignal, only?: rea
     );
 
     if (turn.toolCalls.length === 0) {
-      return turn.text.trim() || "조사했지만 쓸 만한 결과가 없었어.";
+      const onlyCalls = !turn.text.replace(WRITTEN_CALL, "").trim();
+      return onlyCalls ? NOTHING : turn.text.trim();
     }
 
     messages.push({

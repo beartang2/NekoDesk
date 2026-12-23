@@ -39,7 +39,7 @@ export const RESEARCH_OVER = 5;
 const RETRY_MS = 7 * 86_400_000;
 /** 이 기기에서 마지막으로 조사해 본 날(맞추지 않는다 — 실패해도 그날은 다시 안 한다) */
 const DAY_KEY = "neko_research_day";
-/** 궁금한 것 → 마지막으로 조사해 본 때(ms, 이 기기) */
+/** 궁금한 것 → 마지막으로 조사해 답을 받은 때(ms, 이 기기). 알게 된 게 없다는 답도 답이다 */
 const TRIED_KEY = "neko_research_tried";
 /** 하위 에이전트 도구: 웹 검색만(기억·파일·주소 열기 없음) */
 const RESEARCH_TOOLS: ToolName[] = ["web.search"];
@@ -77,15 +77,16 @@ export async function researchWonder(signal?: AbortSignal, now = new Date()): Pr
   if (!ask) return null;
   // 부르기 전에 적는다 — 실패해도 그날은 다시 안 한다
   await settingsApi.set(DAY_KEY, day).catch(() => {});
-  const keep = Object.fromEntries(Object.entries({ ...tried, [ask]: now.getTime() }).filter(([, t]) => now.getTime() - t < RETRY_MS));
-  await settingsApi.set(TRIED_KEY, JSON.stringify(keep)).catch(() => {});
   const findings = await runSubagent(`이 궁금증을 검색해 알아보고, 알게 된 사실을 출처와 함께 짧게 알려줘.\n궁금한 것: ${ask}`, signal, RESEARCH_TOOLS).catch(() => "");
   if (!findings || signal?.aborted) return null;
   // 조사 글에서 알게 된 사실 줄만 뽑는다(askJson 구조 답). 조사 글은 노트에 안 남긴다
   const r = (await askJson("조사 글에서 알게 된 사실을 한 문장씩 뽑는다. 정해진 JSON 꼴로만 답한다.",
     `## 궁금한 것\n${ask}\n\n## 조사 글\n${findings.slice(0, 4000)}\n\n## 할 것\n조사 글이 궁금한 것에 답한 사실만 한 문장씩, 나중에 따로 읽어도 뜻이 통하게. 답이 없으면 빈 배열.`,
     STRUCT_SCHEMA, signal).catch(() => null)) as { learned?: unknown } | null;
-  const learned = Array.isArray(r?.learned) ? r.learned.filter((x): x is string => typeof x === "string" && !!x.trim()) : [];
+  if (!r) return null; // 답을 못 얻었으면 이레 표시 없이 — 다음 날 다시 고를 수 있다
+  const keep = Object.fromEntries(Object.entries({ ...tried, [ask]: now.getTime() }).filter(([, t]) => now.getTime() - t < RETRY_MS));
+  await settingsApi.set(TRIED_KEY, JSON.stringify(keep)).catch(() => {});
+  const learned = Array.isArray(r.learned) ? r.learned.filter((x): x is string => typeof x === "string" && !!x.trim()) : [];
   if (!learned.length) return null;
   const note = await growNote({ topic: ask, learned, sources: findUrls(findings), asked: ask, leaks }, signal, now);
   if (note) await resolveWonder(ask).catch(() => {});

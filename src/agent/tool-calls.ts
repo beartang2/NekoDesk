@@ -51,6 +51,12 @@ export class ToolCallAccumulator {
   }
 }
 
+/**
+ * 비운 인자가 닫는 태그와 다음 인자의 여는 태그부터 담겨 온 꼴(생각을 켠 llama.cpp + Qwen, 2026-12-23): 빈 가구 이름이
+ * `</parameter>\n<parameter=gift_body>…` 로 와서 그 글이 이름인 가구가 저장됐다. 빈 값이다 — 맨 앞에서 시작할 때만 본다(코드·문서 속 글은 그대로)
+ */
+const LEAKED_EMPTY = /^\s*<\/parameter>\s*<parameter=/;
+
 /** `arguments` 문자열 → 객체. 빈 문자열·깨진 JSON 은 빈 객체. */
 export function parseArguments(raw: string): Record<string, unknown> {
   const trimmed = raw.trim();
@@ -58,7 +64,7 @@ export function parseArguments(raw: string): Record<string, unknown> {
   try {
     const parsed = JSON.parse(trimmed) as unknown;
     return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
+      ? Object.fromEntries(Object.entries(parsed).map(([k, v]) => [k, typeof v === "string" && LEAKED_EMPTY.test(v) ? "" : v]))
       : {};
   } catch {
     return {};

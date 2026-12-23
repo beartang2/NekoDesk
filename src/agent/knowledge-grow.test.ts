@@ -86,6 +86,13 @@ describe("낮잠 조사(§6) — 궁금한 것이 다섯 개를 넘을 때만, �
     expect(await researchWonder(undefined, NOW)).toBeNull();
     expect(h.mind.notes).toHaveLength(6);
     expect(h.sub).toHaveBeenCalledTimes(1);
+    expect(h.db.get("neko_research_tried")).toContain("궁금 1");
+    // 답을 못 받으면(null) 이레 표시가 없다 — 그날은 다시 안 하고 다음 날 같은 것을 고른다
+    h.db.clear();
+    expect(await researchWonder(undefined, NOW)).toBeNull();
+    expect(h.db.has("neko_research_tried")).toBe(false);
+    expect(await researchWonder(undefined, NOW)).toBeNull();
+    expect(h.sub).toHaveBeenCalledTimes(2);
     h.db.clear();
     h.mind.notes = h.mind.notes.slice(0, RESEARCH_OVER);
     expect(await researchWonder(undefined, NOW)).toBeNull();

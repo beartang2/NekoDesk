@@ -91,6 +91,13 @@ describe("parseArguments", () => {
     expect(parseArguments("42")).toEqual({});
   });
 
+  it("비운 인자에 도구 호출 태그가 담겨 오면 빈 값으로 본다. 글 중간의 태그는 그대로", () => {
+    expect(parseArguments(JSON.stringify({ gift_title: "</parameter>\n<parameter=gift_body>\n못 봤어", gift_body: "못 봤어" })))
+      .toEqual({ gift_title: "", gift_body: "못 봤어" });
+    const code = { code: "const s = '</parameter>\\n<parameter=x>'", old_string: "</parameter>\n</tool>" };
+    expect(parseArguments(JSON.stringify(code))).toEqual(code);
+  });
+
   it("이스케이프된 따옴표를 포함한 코드도 파싱한다", () => {
     const args = JSON.stringify({
       code: 'tell application "Music" to play',

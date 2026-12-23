@@ -102,6 +102,14 @@ describe("조사 하위 에이전트", () => {
     expect(out).toContain("상한");
   });
 
+  it("도구 호출 문법만 쓴 글은 요약으로 돌려주지 않는다", async () => {
+    const written = "<tool_call>\n<function=web.scrape>\n<parameter=url>\nhttps://a.test\n</parameter>\n</function>\n</tool_call>";
+    completion.mockResolvedValueOnce(turn(written + written));
+    expect(await runSubagent("공부해")).toBe("조사했지만 쓸 만한 결과가 없었어.");
+    completion.mockResolvedValueOnce(turn(`요약: 하나 찾음\n${written}`));
+    expect(await runSubagent("공부해")).toContain("요약: 하나 찾음");
+  });
+
   it("툴이 던져도 하위 에이전트는 계속 돈다", async () => {
     const { invoke } = await import("@tauri-apps/api/core");
     vi.mocked(invoke).mockRejectedValueOnce(new Error("네트워크 끊김"));
