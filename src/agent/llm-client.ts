@@ -278,6 +278,8 @@ export interface LlmCompletion {
   reasoning: string;
   toolCalls: ToolCall[];
   raw?: unknown[];
+  /** 길이 한도에서 잘렸다(AgentTurn.cut) */
+  cut?: boolean;
 }
 
 /** 서버가 속도를 안 줄 때 앱이 잰 생성량: 출력 토큰 수와, 첫 조각부터 마지막 조각까지 걸린 시간(ms) */
@@ -389,6 +391,7 @@ async function completionMessage(
     text: message?.content ?? "",
     reasoning: message?.reasoning_content ?? "",
     toolCalls: fromWireToolCalls(message?.tool_calls),
+    ...(data.choices[0]?.finish_reason === "length" ? { cut: true } : {}),
     ...(data.anthropic_content ? { raw: data.anthropic_content } : {}),
   };
 }
@@ -976,7 +979,7 @@ async function nativeTurn(
   const allMessages = buildAgentMessages(messages, userInput, true, memories);
   const params: LlmParams = { tools: buildToolSchemas(), kind: "chat" };
 
-  const toTurn = ({ text, toolCalls, raw }: LlmCompletion): AgentTurn => ({ text, toolCalls, ...(raw ? { raw } : {}) });
+  const toTurn = ({ text, toolCalls, raw, cut }: LlmCompletion): AgentTurn => ({ text, toolCalls, ...(raw ? { raw } : {}), ...(cut ? { cut } : {}) });
 
   try {
     return toTurn(await completionMessage(allMessages, params, onUsage, signal));
@@ -1008,6 +1011,7 @@ async function* nativeTurnStream(
   const accumulator = new ToolCallAccumulator();
   let text = "";
   let raw: unknown[] | undefined;
+  let cut = false;
   let emitted = 0;
 
   try {
@@ -1023,6 +1027,7 @@ async function* nativeTurnStream(
       }
       if (chunk.toolCalls) accumulator.push(chunk.toolCalls);
       if (chunk.raw) raw = chunk.raw;
+      if (chunk.finishReason === "length") cut = true;
       if (chunk.content) {
         text += chunk.content;
         emitted++;
@@ -1037,7 +1042,7 @@ async function* nativeTurnStream(
     return;
   }
 
-  yield { type: "turn", turn: { text: text.trim(), toolCalls: accumulator.finish(), ...(raw ? { raw } : {}) } };
+  yield { type: "turn", turn: { text: text.trim(), toolCalls: accumulator.finish(), ...(raw ? { raw } : {}), ...(cut ? { cut } : {}) } };
 }
 
 /**

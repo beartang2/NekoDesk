@@ -12,7 +12,7 @@ export async function askJson(system: string, text: string, schema: Record<strin
   if (isClaudeActive()) return claudeJson(WEB_SEARCH_MODEL, system, text, schema, signal);
   const tool = { type: "function", function: { name: "answer", description: "답을 낸다", parameters: schema } } as unknown as OpenAiToolSchema;
   const turn = await fetchCompletionMessage([{ role: "system", content: system }, { role: "user", content: text }], { tools: [tool] }, undefined, signal);
-  return turn.toolCalls.find((c) => c.name === "answer")?.params ?? jsonIn(turn.text, schema);
+  return (turn.cut ? null : turn.toolCalls.find((c) => c.name === "answer")?.params) ?? jsonIn(turn.text, schema);
 }
 
 /** 툴 대신 본문에 쓴 JSON(생각을 켠 로컬 모델이 26번 중 3번 — 2026-12-23). 객체이고 필수 칸이 다 있을 때만, 아니면 null */

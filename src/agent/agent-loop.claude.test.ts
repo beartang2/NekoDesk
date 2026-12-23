@@ -148,6 +148,21 @@ describe("큰 로컬 모델 루프(isBigModel)", () => {
     }
   });
 
+  it("길이 한도에서 잘린 호출은 실행도 확인도 안 하고 잘렸다고 돌려준다. 앞의 온전한 호출은 실행한다. 답이 잘리면 알림이 붙는다", async () => {
+    const { todosApi } = await import("../api/tauri");
+    vi.mocked(todosApi.list).mockResolvedValueOnce([] as never);
+    local(35e9);
+    nextTurn = (i) => (i === 0
+      ? { text: "", cut: true, toolCalls: [{ id: "a", name: "todo.list", params: {} }, { id: "b", name: "code.exec", params: {} }] }
+      : { text: "여기까지 그", toolCalls: [], cut: true });
+    const events = await run();
+    expect(events.some((e) => e.type === "confirm_needed")).toBe(false);
+    expect(events.filter((e) => e.type === "step_done").map((e) => e.type === "step_done" && e.step.tool)).toEqual(["todo.list"]);
+    const result = sent[1].find((m) => m.role === "tool" && m.tool_call_id === "b");
+    expect(asText(result!)).toContain("길이 한도에서 잘려");
+    expect(events.find((e) => e.type === "done")).toMatchObject({ answer: "여기까지 그", notice: "길이 한도에 닿아 여기서 잘렸어" });
+  });
+
   it("안전장치는 큰 로컬 모델에도 남는다: 되풀이 실패와 같은 스킬 되읽기를 끊는다", async () => {
     local(35e9);
     for (const again of [(i: number) => call(i, "todo.list"), (i: number) => call(i, "skill.read", { name: "AppleScript/Music" })]) {

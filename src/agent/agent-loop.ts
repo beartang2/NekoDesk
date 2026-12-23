@@ -729,7 +729,8 @@ export async function* runAgentLoop(
       if (answer.startsWith(streamedAnswer) && answer.length > streamedAnswer.length) {
         yield { type: "streaming_token", token: answer.slice(streamedAnswer.length) };
       }
-      yield { type: "done", answer, steps: context.steps, promptTokens: latestPromptTokens, tokensPerSecond: tpsNow() };
+      const notice = turn.cut && !claude ? "길이 한도에 닿아 여기서 잘렸어" : undefined;
+      yield { type: "done", answer, ...(notice ? { notice } : {}), steps: context.steps, promptTokens: latestPromptTokens, tokensPerSecond: tpsNow() };
       return;
     }
 
@@ -741,7 +742,16 @@ export async function* runAgentLoop(
     const repeated: ExecutedCall[] = [];
     // 반복 실패로 잠긴 툴은 실행하지 않는다. 조용히 무시하면 모델은 아무 일도
     // 안 일어난 줄 알고 또 부르므로, 잠갔다는 사실을 결과로 돌려준다.
+    // 길이 한도에서 잘린 턴의 마지막 호출은 인자가 덜 왔다(깨진 인자는 {} 로 풀린다) — 실행도 확인 창도 없이 잘렸다고 돌려준다
+    const cutCall = turn.cut && !claude ? turn.toolCalls[turn.toolCalls.length - 1] : null;
     const calls = turn.toolCalls.filter((c) => {
+      if (c === cutCall) {
+        const step = newStep(++stepId, c, turn!.text);
+        step.status = "error";
+        step.summary = "오류: 응답이 길이 한도에서 잘려 이 호출의 인자가 다 오지 않았어. 실행하지 않았어.";
+        lockedSteps.push({ call: c, step });
+        return false;
+      }
       if (seenCalls.has(callKey(c))) {
         const step = newStep(++stepId, c, turn!.text);
         step.status = "done";

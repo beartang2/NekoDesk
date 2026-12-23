@@ -189,6 +189,8 @@ export interface AgentTurn {
   toolCalls: ToolCall[];
   /** Claude 응답의 블록 원본. 다음 요청에 이 턴을 그대로 돌려보낼 때 쓴다. */
   raw?: unknown[];
+  /** 응답이 길이 한도(max_tokens)에서 잘렸다. 툴 호출이 있으면 마지막 것의 인자가 덜 왔다. */
+  cut?: boolean;
 }
 
 // ── DB records ────────────────────────────────────────────────────────────────
