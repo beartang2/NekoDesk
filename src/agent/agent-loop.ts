@@ -606,7 +606,8 @@ export async function* runAgentLoop(
       : withPrefix(question, agentContextPrefix(userInput, memories)),
     native,
     getModelContextLength(),
-    claude
+    claude,
+    big && !claude
   );
   const failures = new FailureTracker();
   const plan = new Plan();

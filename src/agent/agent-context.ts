@@ -138,6 +138,11 @@ export class AgentContext {
   private readonly appendOnly: boolean;
   /** appendOnly 일 때 처음 정한 대화 이력. 요청 내내 같은 것을 싣는다. */
   private fixedHistory?: LlmMessage[];
+  private readonly wholeResults: boolean;
+  /** wholeResults 일 때 줄여 싣기로 한 턴. 늘기만 한다 — 한 번 줄인 결과는 요청이 끝날 때까지 같은 글이다. */
+  private readonly shortened = new Set<number>();
+  /** wholeResults 일 때 첫 호출에 실은 대화 이력의 크기. */
+  private firstHistoryCost?: number;
 
   constructor(
     chatHistory: LlmMessage[],
@@ -148,15 +153,21 @@ export class AgentContext {
      * Claude 모드. 이전에 보낸 메시지를 한 글자도 바꾸지 않고 뒤에 덧붙이기만 한다 —
      * 줄이지도 접지도 않고, 대화 이력은 처음 정한 만큼만 싣는다. Claude 의 생각 블록과
      * 프롬프트 캐시는 앞쪽이 바뀌면 깨진다. 예산은 그 이력을 고를 때만 쓴다.
-     * 끄면(로컬 모델) 오래된 툴 결과를 줄이고, 넘치면 오래된 턴부터 접는다.
+     * 끄면(로컬 모델) 오래된 툴 결과를 줄이고(wholeResults 면 넘칠 때만), 넘치면 오래된 턴부터 접는다.
      */
-    appendOnly = false
+    appendOnly = false,
+    /**
+     * 큰 로컬 모델. 이번 요청의 툴 결과를 예산 안에서는 전문으로 싣는다 — 세 턴 만에 줄이면 창이 남아도는데도
+     * 처음 본 결과를 "잘려서 안 보인다" 고 하고, 앞쪽이 바뀌어 서버가 호출마다 턴 전체를 다시 읽는다(실측 2026-12-23).
+     */
+    wholeResults = false
   ) {
     this.userContent = userContent;
     this.chatHistory = chatHistory;
     this.native = native;
     this.budget = historyBudget(contextLength, appendOnly);
     this.appendOnly = appendOnly;
+    this.wholeResults = wholeResults;
   }
 
   addTurn(turn: ContextTurn): void {
@@ -204,8 +215,17 @@ export class AgentContext {
     // 덧붙인 말은 이번 요청의 일부다. 턴이 예산에 밀려 접혀도 이것만은 남긴다.
     remaining -= estimateMessagesTokens(this.turns.flatMap(followUpsOf));
 
+    const recent = (i: number) => this.turns.length - 1 - i < VERBATIM_TURNS;
     const blockOf = (i: number) =>
-      this.turnMessages(this.turns[i], this.turns.length - 1 - i < VERBATIM_TURNS);
+      this.turnMessages(this.turns[i], this.wholeResults ? !this.shortened.has(i) : recent(i));
+
+    if (this.wholeResults) {
+      // 첫 호출에 실은 대화 이력까지 함께 안 들어갈 때만 줄인다 — 턴만 재면 결과가 쌓일 때마다 이력이 앞에서 밀려
+      // 요청 전체를 다시 읽는다. 최근 턴 말고는 한꺼번에 줄인다: 하나씩 줄이면 그 뒤로 호출마다 앞쪽이 바뀐다.
+      this.firstHistoryCost ??= estimateMessagesTokens(this.fitHistory(remaining));
+      const cost = this.turns.reduce((sum, t, i) => sum + (t.calls.length ? estimateMessagesTokens(blockOf(i)) : 0), 0);
+      if (cost > remaining - this.firstHistoryCost) this.turns.forEach((_, i) => { if (!recent(i)) this.shortened.add(i); });
+    }
 
     // 0) 스킬 문서를 읽은 턴은 먼저 자리를 잡는다. 오래된 것부터 접으면 처음에 읽은 스킬이
     // 가장 먼저 사라지고, 모델은 "생략됨" 만 보고 같은 스킬을 또 읽는다(실제로 13번).

@@ -120,6 +120,60 @@ describe("AgentContext 예산", () => {
     expect(before.filter((m) => String(m.content).endsWith("[계획]\n1. 할 일")).length).toBe(4);
   });
 
+  describe("큰 로컬 모델(wholeResults)", () => {
+    const long = Array.from({ length: 40 }, (_, i) => `줄 ${i} ${"내용".repeat(10)}`).join("\n");
+    const big = (past: LlmMessage[], length: number) => new AgentContext(past, "질문", true, length, false, true);
+    const tools = (m: LlmMessage[]) => m.filter((x) => x.role === "tool").map((x) => String(x.content));
+
+    it("예산 안에서는 오래된 결과도 전문이고, 보낸 앞쪽이 바뀌지 않는다", () => {
+      const ctx = big(history(6), 32768);
+      let before = ctx.toMessages();
+      for (let i = 0; i < 6; i++) {
+        ctx.addTurn(turn("code.exec", long, `c${i}`));
+        const after = ctx.toMessages();
+        expect(after.slice(0, before.length)).toEqual(before);
+        before = after;
+      }
+      expect(tools(before)).toHaveLength(6);
+      expect(tools(before).every((t) => t.includes("줄 20"))).toBe(true);
+    });
+
+    it("예산을 넘으면 오래된 것부터 줄이고, 한 번 줄인 결과는 다시 바꾸지 않는다", () => {
+      const ctx = big([], 16_000);
+      const short = new Map<number, string>();
+      let changed = 0;
+      let before = ctx.toMessages();
+      for (let i = 0; i < 14; i++) {
+        ctx.addTurn(turn("code.exec", long, `c${i}`));
+        const after = ctx.toMessages();
+        expect(estimateMessagesTokens(after)).toBeLessThanOrEqual(Math.floor(16_000 * 0.35));
+        if (JSON.stringify(after.slice(0, before.length)) !== JSON.stringify(before)) changed++;
+        before = after;
+        const sent = tools(after);
+        expect(sent).toHaveLength(i + 1);
+        expect(sent.slice(-3).every((t) => t.includes("줄 20"))).toBe(true);
+        sent.forEach((t, k) => {
+          if (short.has(k)) expect(t).toBe(short.get(k));
+          else if (!t.includes("줄 20")) short.set(k, t);
+        });
+      }
+      expect(short.size).toBeGreaterThan(0);
+      expect(short.has(0)).toBe(true);
+      // 넘친 뒤에도 호출마다 앞쪽을 바꾸지 않는다(한꺼번에 줄인다)
+      expect(changed).toBeLessThan(short.size);
+    });
+
+    it("최근 결과 셋과 대화 이력이 함께 들어가면 이력은 밀리지 않는다 — 오래된 결과를 먼저 줄인다", () => {
+      const ctx = big(history(40), 16_000);
+      const head = ctx.toMessages()[0];
+      for (let i = 0; i < 8; i++) {
+        ctx.addTurn(turn("code.exec", long, `c${i}`));
+        expect(ctx.toMessages()[0]).toEqual(head);
+      }
+      expect(tools(ctx.toMessages())[0]).not.toContain("줄 20"); // 이력이 아니라 결과가 줄었다
+    });
+  });
+
   it("턴이 잘리면 생략됐다고 알린다 — 조용히 사라지면 모델이 헷갈린다", () => {
     const ctx = new AgentContext([], "질문", true, 2048);
     for (let i = 0; i < 30; i++) ctx.addTurn(turn("web.search", "결과 ".repeat(300), `c${i}`));

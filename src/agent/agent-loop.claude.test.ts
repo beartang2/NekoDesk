@@ -132,6 +132,22 @@ describe("큰 로컬 모델 루프(isBigModel)", () => {
     expect(JSON.stringify(sent)).not.toContain("cachePoint"); // Anthropic 캐시 표시는 Claude 만
   });
 
+  it("이번 요청의 도구 결과는 오래돼도 전문이고 보낸 앞쪽이 그대로다. 작은 모델은 세 턴 지나면 줄인다", async () => {
+    const { todosApi } = await import("../api/tauri");
+    const todos = Array.from({ length: 30 }, (_, i) => ({ id: i, content: `할 일 ${i} ${"내용".repeat(8)}`, completed: false, created_at: "2026-11-05 00:00:00" }));
+    for (const n of [35e9, 4e9]) {
+      turnIndex = 0; sent = [];
+      local(n);
+      vi.mocked(todosApi.list).mockResolvedValue(todos as never);
+      nextTurn = (i) => (i < 6 ? call(i, "todo.list") : { text: "끝", toolCalls: [] });
+      await run().finally(() => vi.mocked(todosApi.list).mockImplementation(async () => { throw new Error("DB 잠김"); }));
+      expect(sent).toHaveLength(7);
+      const first = asText(sent[6].find((m) => m.role === "tool")!);
+      const stable = sent.slice(1).every((m, i) => JSON.stringify(m.slice(0, sent[i].length)) === JSON.stringify(sent[i]));
+      expect([first.includes("할 일 15"), stable]).toEqual(n === 35e9 ? [true, true] : [false, false]);
+    }
+  });
+
   it("안전장치는 큰 로컬 모델에도 남는다: 되풀이 실패와 같은 스킬 되읽기를 끊는다", async () => {
     local(35e9);
     for (const again of [(i: number) => call(i, "todo.list"), (i: number) => call(i, "skill.read", { name: "AppleScript/Music" })]) {
