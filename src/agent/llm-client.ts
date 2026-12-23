@@ -313,10 +313,13 @@ const MEASURE_MAX_TPS = 1000;
  */
 export type UsageCallback = (promptTokens: number, tokensPerSecond?: number, measured?: GenMeasure) => void;
 
-/** 툴 인자 안의 글(산책 일지·노트·선물 이름 등)에서 감정 태그를 뗀다. 생각 태그는 안 건드린다(만든 프로그램 코드도 인자로 온다) */
+/**
+ * 툴 인자 안의 글(산책 일지·노트·선물 이름 등)에서 감정 태그를 뗀다. 생각 태그는 안 건드린다(만든 프로그램 코드도 인자로 온다).
+ * 머리글 없는 태그(`[[happy]]`)는 글 끝에 붙은 것만 — 코드 속 배열을 건드리지 않게(lib/replyTags)
+ */
 function untagParams(v: unknown): unknown {
   if (typeof v === "string") {
-    const s = stripPetState(v);
+    const s = stripPetState(v, "end");
     return s === v ? v : s.trim();
   }
   if (Array.isArray(v)) return v.map(untagParams);

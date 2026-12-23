@@ -38,6 +38,33 @@ describe("모델 답 태그 떼기(채팅·선물·가구 같은 함수)", () =>
     expect(stripPetState("배열 [[1, 2]")).toBe("배열 [[1, 2]");
   });
 
+  it("머리글이 빠진 감정 태그([[happy]])도 감정으로 읽고 뗀다 — 감정 이름일 때만", () => {
+    expect(petStateOf("찾아볼게 [[curious]]")).toBe("curious");
+    expect(petStateOf("다 했어 [[ Happy ]]")).toBe("happy");
+    expect(cleanShownText("찾아볼게 [[curious]]")).toBe("찾아볼게");
+    expect(cleanShownText("첫 문단 [[happy]]\n\n둘째 문단\n[[proud]]\n")).toBe("첫 문단\n\n둘째 문단");
+    // 머리글 있는 태그가 먼저다
+    expect(petStateOf("[[happy]] 끝 [[PET_STATE:proud]]")).toBe("proud");
+    // 감정 이름이 아니거나 괄호가 하나면 글이다
+    for (const text of ["링크 [[문서]]", "배열 [[1, 2]]", "위키 [[happiness]]", "표시 [happy]", "[[happy] 반쪽"]) {
+      expect(stripPetState(text), text).toBe(text);
+      expect(petStateOf(text), text).toBeNull();
+    }
+  });
+
+  it("머리글 없는 태그도 흘러나오는 중 앞머리를 숨긴다", () => {
+    for (const cut of ["[[h", "[[hap", "[[happy", "[[happy]", "[[ happy ]"]) expect(stripPetState(`알아왔어\n${cut}`).trim(), cut).toBe("알아왔어");
+    // 감정 이름의 앞머리가 아니면 그대로
+    for (const cut of ["[[hat", "[[happyx", "[[hap ", "[[문"]) expect(stripPetState(`알아왔어 ${cut}`), cut).toBe(`알아왔어 ${cut}`);
+  });
+
+  it("툴 인자(end): 머리글 없는 태그는 글 끝의 것만 뗀다 — 코드 속 배열은 그대로", () => {
+    expect(stripPetState("오늘은 강가를 걸었어 [[proud]]\n", "end")).toBe("오늘은 강가를 걸었어");
+    expect(stripPetState("const m = [[error]];\nreturn m;", "end")).toBe("const m = [[error]];\nreturn m;");
+    expect(stripPetState("끝에 걸린 [[hap", "end")).toBe("끝에 걸린 [[hap");
+    expect(stripPetState("일지 [[PET_STATE:proud]] 뒤", "end")).toBe("일지  뒤");
+  });
+
   it("생각: 템플릿이 미리 열어 둬 닫는 태그만 온 앞머리도 뗀다", () => {
     expect(stripThink("일지를 짧게 써야지\n</think>\n\n알아왔어")).toBe("알아왔어");
     expect(stripThink("<think>a</think>답 </think> 뒤")).toBe("답 </think> 뒤");
