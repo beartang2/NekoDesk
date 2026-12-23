@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { nextResetFor, useClaudeBudget } from "../stores/claudeBudget";
+import { cacheHitRate, nextResetFor, useClaudeBudget } from "../stores/claudeBudget";
 import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { josa } from "../lib/hangul";
 import { cacheReport } from "../agent/cacheStats";
@@ -16,6 +16,8 @@ export function ClaudeUsageMeter() {
   const limit = settings.budgetUsd > 0 ? settings.budgetUsd : null;
   const ratio = limit ? Math.min(1, usage.spentUsd / limit) : 0;
   const level = ratio >= 1 ? "over" : ratio >= 0.8 ? "warn" : "ok";
+  const hit = cacheHitRate(usage);
+  const saved = usage.savedUsd ?? 0;
 
   return (
     <div className="claude-meter">
@@ -33,7 +35,7 @@ export function ClaudeUsageMeter() {
       )}
       {/* 누르면 캐시 측정 표(호출 종류별 토큰 수 — 내용은 없다)가 클립보드에 복사된다. 화면에 글자를 더하지 않으려고 이 줄에 뒀다 */}
       <div className="claude-meter__sub" onClick={() => void navigator.clipboard?.writeText(cacheReport()).catch(() => {})}>
-        요청 {usage.requests.toLocaleString()}회 · {nextResetFor(new Date(), settings.resetDay)} 에 0 으로
+        요청 {usage.requests.toLocaleString()}회{hit !== null && ` · 캐시 ${Math.round(hit * 100)}%`}{saved >= 0.005 && ` · $${saved.toFixed(2)} 아낌`} · {nextResetFor(new Date(), settings.resetDay)} 에 0 으로
       </div>
     </div>
   );

@@ -1,6 +1,16 @@
 import { it, expect, describe } from "vitest";
-import { clampResetDay, nextResetFor, periodStartFor, rollover } from "./claudeBudget";
+import { cacheHitRate, clampResetDay, nextResetFor, periodStartFor, rollover } from "./claudeBudget";
 import { estimateCostUsd } from "../lib/claude-models";
+
+describe("캐시 적중률", () => {
+  const ledger = { periodStart: "2026-12-01", spentUsd: 3, inputTokens: 9000, outputTokens: 10, requests: 4 };
+  it("캐시를 세기 전에 시작한 장부는 적중률이 없다(화면에 안 보인다)", () => {
+    expect(cacheHitRate(ledger)).toBeNull();
+  });
+  it("캐시에서 읽은 토큰 / 센 프롬프트 토큰", () => {
+    expect(cacheHitRate({ ...ledger, cachePromptTokens: 2000, cacheReadTokens: 1500 })).toBe(0.75);
+  });
+});
 
 describe("주기 계산 — 크레딧은 결제일에 들어온다", () => {
   it("갱신일 당일부터 새 주기다", () => {

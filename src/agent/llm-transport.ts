@@ -142,8 +142,9 @@ const cacheModeOf = (kind: string | undefined): CacheMode => (CACHE.on && kind =
 const autoCache = (): { cache_control?: { type: "ephemeral" } } => (CACHE.on ? { cache_control: { type: "ephemeral" } } : {});
 
 /** SDK 응답의 usage → 측정에 쓰는 네 칸. 따로 가는 한 번짜리 요청(문서 만들기 등)도 이것으로 noteCache 에 적는다 */
-export function usageOf(u: { input_tokens?: number | null; output_tokens?: number | null; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null }): MessagesUsage {
-  return { input: u.input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0, output: u.output_tokens ?? 0 };
+export function usageOf(u: { input_tokens?: number | null; output_tokens?: number | null; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null; cache_creation?: { ephemeral_1h_input_tokens?: number | null } | null }): MessagesUsage {
+  const hour = u.cache_creation?.ephemeral_1h_input_tokens ?? 0;
+  return { input: u.input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0, output: u.output_tokens ?? 0, ...(hour ? { cacheWrite1h: hour } : {}) };
 }
 
 /** 원본 그대로 보내는 PDF 의 쪽수 상한(docs/neko-office-docs.md §1.4). 넘으면 앞 쪽 묶음을 보낸다 */
@@ -288,15 +289,17 @@ async function claudeChat(model: string, init: RequestInit, kind?: string): Prom
 /**
  * 쓴 만큼 장부에 적는다. 캐시 쓰기는 입력값의 1.25배(1시간 수명은 2배), 캐시 읽기는 모델마다 0.1배 또는 0.05배
  * (claude-models 의 cacheRead)라 그 차이를 더하고 뺀다. 모르는 모델은 보정하지 않는다(가장 비싼 값으로 치는 estimateCostUsd 그대로).
+ * 그 차이의 부호를 뒤집은 것이 캐시로 아낀 금액이라, 읽은 토큰 수와 함께 장부에 넘긴다(설정의 사용량 줄).
  */
-function recordUsage(model: string, u: MessagesUsage, extraUsd = 0): void {
+export function recordUsage(model: string, u: MessagesUsage, extraUsd = 0): void {
   const prompt = u.input + u.cacheWrite + u.cacheRead;
   if (prompt === 0 && u.output === 0 && extraUsd === 0) return;
   const p = findClaudeModel(model)?.price;
   const long = p?.longThreshold !== undefined && prompt > p.longThreshold;
   const rate = p ? (long ? p.longInput ?? p.input : p.input) / 1_000_000 : 0;
   const hour = Math.min(u.cacheWrite1h ?? 0, u.cacheWrite);
-  useClaudeBudget.getState().record(model, prompt, u.output, extraUsd + rate * ((u.cacheWrite - hour) * 0.25 + hour - u.cacheRead * (1 - (p?.cacheRead ?? 0.1))));
+  const cacheUsd = rate * ((u.cacheWrite - hour) * 0.25 + hour - u.cacheRead * (1 - (p?.cacheRead ?? 0.1)));
+  useClaudeBudget.getState().record(model, prompt, u.output, extraUsd + cacheUsd, { read: u.cacheRead, savedUsd: -cacheUsd });
 }
 
 /**
@@ -377,8 +380,10 @@ export async function claudeCompact(model: string, messages: LlmMessage[]): Prom
   // 요약 호출의 사용량은 usage.iterations 의 compaction 칸에 온다(맨 위 칸은 0).
   const iterations = (((res.usage as unknown as Json).iterations ?? []) as Json[]);
   const sum = (k: string) => iterations.reduce((n, it) => n + Number(it[k] ?? 0), 0);
-  useClaudeBudget.getState().record(model, sum("input_tokens"), sum("output_tokens"), 0);
-  noteCache("compact", model, usageOf({ input_tokens: sum("input_tokens"), output_tokens: sum("output_tokens"), cache_creation_input_tokens: sum("cache_creation_input_tokens"), cache_read_input_tokens: sum("cache_read_input_tokens") }));
+  const hour = iterations.reduce((n, it) => n + Number(((it.cache_creation ?? {}) as Json).ephemeral_1h_input_tokens ?? 0), 0);
+  const used = usageOf({ input_tokens: sum("input_tokens"), output_tokens: sum("output_tokens"), cache_creation_input_tokens: sum("cache_creation_input_tokens"), cache_read_input_tokens: sum("cache_read_input_tokens"), cache_creation: { ephemeral_1h_input_tokens: hour } });
+  recordUsage(model, used);
+  noteCache("compact", model, used);
   if ((res.stop_reason as string) !== "compaction") return null;
   const block = (res.content as unknown as Json[]).find((b) => b.type === "compaction");
   const text = typeof block?.content === "string" ? block.content.trim() : "";

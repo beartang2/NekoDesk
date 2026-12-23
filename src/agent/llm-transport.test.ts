@@ -19,7 +19,7 @@ vi.mock("@tauri-apps/api/core", () => {
 import { claudeBrief, claudeCompact, claudeJson, claudeToolNames, claudeWebSearch, explainClaudeError, isPlainHttp, llmFetch } from "./llm-transport";
 import { CACHE } from "./claude-messages";
 import { useSettingsStore } from "../stores/settingsStore";
-import { useClaudeBudget } from "../stores/claudeBudget";
+import { cacheHitRate, useClaudeBudget } from "../stores/claudeBudget";
 
 beforeEach(() => {
   localStorage.clear();
@@ -39,7 +39,7 @@ beforeEach(() => {
   });
   useSettingsStore.getState().setLlmUrl("claude://claude-haiku-5-5");
   useClaudeBudget.getState().setSettings({ budgetUsd: 80, resetDay: 1 });
-  useClaudeBudget.setState((s) => ({ usage: { ...s.usage, spentUsd: 0, requests: 0, inputTokens: 0, outputTokens: 0 } }));
+  useClaudeBudget.setState((s) => ({ usage: { ...s.usage, spentUsd: 0, requests: 0, inputTokens: 0, outputTokens: 0, cachePromptTokens: 0, cacheReadTokens: 0, savedUsd: 0 } }));
 });
 
 describe("claudeToolNames", () => {
@@ -212,6 +212,11 @@ describe("llmFetch (Claude 프로필)", () => {
     await (await llmFetch("/v1/chat/completions", { method: "POST", body: JSON.stringify({ messages: [{ role: "user", content: "hi" }] }) }, undefined, "chat")).text();
     // $2/MTok: 입력 1K 0.002 + 5분 쓰기 2K×1.25 0.005 + 1시간 쓰기 8K×2 0.032 + 읽기 100K×0.05 0.010
     expect(useClaudeBudget.getState().usage.spentUsd).toBeCloseTo(0.049, 6);
+    // 장부의 캐시 칸: 프롬프트 111K 가운데 100K 를 읽었고, 읽기로 0.190 덜 내고 쓰기에 0.001+0.016 더 냈다
+    const u = useClaudeBudget.getState().usage;
+    expect([u.cachePromptTokens, u.cacheReadTokens]).toEqual([111_000, 100_000]);
+    expect(cacheHitRate(u)).toBeCloseTo(100 / 111, 6);
+    expect(u.savedUsd).toBeCloseTo(0.173, 6);
   });
 
   it("스트림을 원하지 않은 호출엔 끝난 응답을 OpenAI JSON 한 덩이로 준다", async () => {
@@ -347,7 +352,7 @@ describe("llmFetch (Claude 프로필)", () => {
       id: "m", type: "message", role: "assistant", model: "claude-haiku-5-5",
       content: [{ type: "compaction", content: "요약: 고양이 얘기", signature: "sig" }],
       stop_reason: "compaction",
-      usage: { input_tokens: 0, output_tokens: 0, iterations: [{ type: "compaction", input_tokens: 2000, output_tokens: 300 }] },
+      usage: { input_tokens: 0, output_tokens: 0, iterations: [{ type: "compaction", input_tokens: 2000, output_tokens: 300, cache_read_input_tokens: 10_000 }] },
     });
     const summary = await claudeCompact("claude-haiku-5-5", [
       { role: "user", content: "키는 sk-ant-api03-abcdefghijklmnopqrstuvwxyz" },
@@ -360,7 +365,9 @@ describe("llmFetch (Claude 프로필)", () => {
     expect(args.headers["anthropic-beta"]).toContain("compact-2026-09-04");
     expect(args.body).not.toContain("abcdefghij");
     expect(useClaudeBudget.getState().usage.requests).toBe(1);
-    expect(useClaudeBudget.getState().usage.inputTokens).toBe(2000);
+    // 요약 호출이 캐시에서 읽은 것도 센다: 프롬프트 2K+10K, Haiku 5.5 값(입력 $0.10·읽기 0.1배·출력 $0.50)
+    expect(useClaudeBudget.getState().usage.inputTokens).toBe(12_000);
+    expect(useClaudeBudget.getState().usage.spentUsd).toBeCloseTo(0.0002 + 0.0001 + 0.00015, 7);
 
     script.events = json({
       id: "m", type: "message", role: "assistant", model: "claude-haiku-5-5", content: [], stop_reason: "refusal",

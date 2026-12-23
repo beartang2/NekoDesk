@@ -22,7 +22,16 @@ export interface ClaudeUsage {
   inputTokens: number;
   outputTokens: number;
   requests: number;
+  /** 캐시를 세기 시작한 뒤 보낸 프롬프트 토큰(적중률의 분모). 그 전에 시작한 주기의 장부엔 없다 */
+  cachePromptTokens?: number;
+  /** 그 가운데 캐시에서 읽은 토큰 */
+  cacheReadTokens?: number;
+  /** 캐시로 아낀 금액: 읽기로 덜 낸 값 − 쓰기에 더 낸 값. 쓰기만 하고 못 읽으면 음수다 */
+  savedUsd?: number;
 }
+
+/** 이번 주기의 캐시 적중률(0~1): 캐시에서 읽은 토큰 / 보낸 프롬프트 토큰. 센 것이 없으면 null */
+export const cacheHitRate = (u: ClaudeUsage): number | null => (u.cachePromptTokens ? (u.cacheReadTokens ?? 0) / u.cachePromptTokens : null);
 
 export interface ClaudeBudgetSettings {
   /** 이번 주기에 네코가 쓸 수 있는 금액. 0 이하면 제한 없음. */
@@ -100,8 +109,11 @@ interface ClaudeBudgetStore {
   settings: ClaudeBudgetSettings;
   usage: ClaudeUsage;
   setSettings: (s: Partial<ClaudeBudgetSettings>) => void;
-  /** 응답 하나가 끝날 때 부른다. extraUsd 는 토큰 밖의 요금(웹 검색 횟수값). */
-  record: (model: string, promptTokens: number, completionTokens: number, extraUsd?: number) => void;
+  /**
+   * 응답 하나가 끝날 때 부른다. extraUsd 는 토큰 밖의 요금(웹 검색 횟수값)과 캐시 쓰기·읽기의 값 차이.
+   * cache: 그 응답이 캐시에서 읽은 토큰과 캐시로 아낀 금액(agent/llm-transport recordUsage 가 넘긴다).
+   */
+  record: (model: string, promptTokens: number, completionTokens: number, extraUsd?: number, cache?: { read: number; savedUsd: number }) => void;
   /** 화면을 다시 그리기 전에 주기가 바뀌었는지 확인한다(앱을 며칠 켜둔 경우). */
   refresh: () => void;
 }
@@ -125,7 +137,7 @@ export const useClaudeBudget = create<ClaudeBudgetStore>((set, get) => ({
     set({ settings, usage });
   },
 
-  record: (model, promptTokens, completionTokens, extraUsd = 0) => {
+  record: (model, promptTokens, completionTokens, extraUsd = 0, cache) => {
     const base = rollover(get().usage, new Date(), get().settings.resetDay);
     const usage: ClaudeUsage = {
       ...base,
@@ -133,6 +145,13 @@ export const useClaudeBudget = create<ClaudeBudgetStore>((set, get) => ({
       inputTokens: base.inputTokens + promptTokens,
       outputTokens: base.outputTokens + completionTokens,
       requests: base.requests + 1,
+      ...(cache
+        ? {
+            cachePromptTokens: (base.cachePromptTokens ?? 0) + promptTokens,
+            cacheReadTokens: (base.cacheReadTokens ?? 0) + cache.read,
+            savedUsd: (base.savedUsd ?? 0) + cache.savedUsd,
+          }
+        : {}),
     };
     localStorage.setItem(USAGE_KEY, JSON.stringify(usage));
     set({ usage });

@@ -10,9 +10,9 @@ import Anthropic from "@anthropic-ai/sdk";
 import { claudeFilesApi } from "../api/tauri";
 import { docByName, rememberDoc, type DocFile, type DocKind } from "../lib/docs";
 import { isClaudeActive } from "../stores/settingsStore";
-import { budgetBlockReason, useClaudeBudget } from "../stores/claudeBudget";
+import { budgetBlockReason } from "../stores/claudeBudget";
 import { claudeClient } from "./claude-sdk";
-import { usageOf } from "./llm-transport";
+import { recordUsage, usageOf } from "./llm-transport";
 import { noteCache } from "./cacheStats";
 
 export const DOC_MAKE_MODEL = "claude-sonnet-5-5";
@@ -112,7 +112,7 @@ export async function docMake(p: DocMakeParams): Promise<DocMakeResult> {
   const uploaded: string[] = [];
   const made: string[] = [];
   let inTok = 0, outTok = 0;
-  const usage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+  const usage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, cache_creation: { ephemeral_1h_input_tokens: 0 } };
   try {
     for (const s of sources) uploaded.push(await claudeFilesApi.upload(s.ref.hash, s.name, hangul(s.ref.kind)));
     const skills: Anthropic.SkillParams[] = [{ type: "anthropic", skill_id: p.format, version: "latest" }];
@@ -140,6 +140,7 @@ export async function docMake(p: DocMakeParams): Promise<DocMakeResult> {
       usage.output_tokens += res.usage.output_tokens;
       usage.cache_creation_input_tokens += res.usage.cache_creation_input_tokens ?? 0;
       usage.cache_read_input_tokens += res.usage.cache_read_input_tokens ?? 0;
+      usage.cache_creation.ephemeral_1h_input_tokens += res.usage.cache_creation?.ephemeral_1h_input_tokens ?? 0;
       containerId = res.container?.id ?? containerId;
       for (const id of outputFileIds(res.content)) {
         if (made.includes(id)) continue;
@@ -168,8 +169,7 @@ export async function docMake(p: DocMakeParams): Promise<DocMakeResult> {
     // 다 쓴 파일은 서버에서 지운다. 실패한 것은 Rust 의 지울 목록에 남아 다음 doc.make 때 다시 지운다
     await Promise.all([...uploaded, ...made].map((id) => claudeFilesApi.remove(id).catch(() => {})));
     if (inTok || outTok) {
-      // ponytail: 캐시 쓰기·읽기도 입력값으로 친다(조금 넉넉히). 정확히 하려면 장부가 네 칸을 받아야 한다
-      useClaudeBudget.getState().record(DOC_MAKE_MODEL, inTok + usage.cache_creation_input_tokens + usage.cache_read_input_tokens, outTok, CONTAINER_USD);
+      recordUsage(DOC_MAKE_MODEL, usageOf(usage), CONTAINER_USD);
       noteCache("doc-make", DOC_MAKE_MODEL, usageOf(usage));
     }
   }
