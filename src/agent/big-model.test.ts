@@ -16,7 +16,7 @@ vi.mock("./llm-transport", () => ({
 }));
 
 import { askJson } from "./ask-json";
-import { __promptsForTest, fetchLoadedModel } from "./llm-client";
+import { __promptsForTest, fetchCompletionMessage, fetchLoadedModel } from "./llm-client";
 import { noteImagesRefused } from "../lib/imageBlock";
 import { BIG_MODEL_PARAMS, canSeeImages, isBigModel, useSettingsStore } from "../stores/settingsStore";
 
@@ -80,6 +80,21 @@ it("규칙: 큰 로컬 모델도 작은 모델과 같은 규칙을 받는다. �
   useSettingsStore.setState({ llmUrl: "claude://claude-haiku-5-5", modelParams: null });
   expect(__promptsForTest.system(true)).toContain("일하는 방식:");
   expect(small).not.toContain("일하는 방식:");
+});
+
+it("혼자 하는 호출의 한도: 큰 로컬 모델이 생각할 때만 16384 까지 올린다", async () => {
+  srv.answer = { content: "답" };
+  const limit = async (params: object) => { await fetchCompletionMessage([{ role: "user", content: "글" }], params); return srv.sent[srv.sent.length - 1].max_tokens; };
+  await judge({ n_params: 35e9 }, { default_generation_settings: { n_ctx: 131_072 } });
+  expect(await limit({})).toBe(16_384);
+  expect(await limit({ max_tokens: 6000 })).toBe(16_384);
+  expect(await limit({ max_tokens: 24_000 })).toBe(24_000);
+  expect(await limit({ max_tokens: 60, thinking: false })).toBe(60);
+  expect(await limit({ max_tokens: 8, grammar: "root ::= \"a\"" })).toBe(8);
+  useSettingsStore.setState({ modelParams: 4e9 });
+  expect(await limit({ max_tokens: 6000 })).toBe(6000);
+  useSettingsStore.setState({ llmUrl: "claude://claude-haiku-5-5", modelParams: null });
+  expect(await limit({ max_tokens: 6000 })).toBe(6000);
 });
 
 describe("askJson(지식 노트의 하위 요청)", () => {

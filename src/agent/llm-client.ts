@@ -16,6 +16,7 @@ import { buildKnowledgeSection, buildSkillIndex } from "./knowledge";
 import { createJsonStringFieldStreamer } from "./json-stream";
 import {
   claudeContextFor,
+  isBigModel,
   isClaudeActive,
   nekoNameOf,
   shouldUseNativeTools,
@@ -331,6 +332,19 @@ function untagParams(v: unknown): unknown {
 }
 
 /**
+ * 큰 로컬 모델이 혼자 하는 호출의 한도 바닥. llama.cpp 는 생각도 max_tokens 에서 나간다 — 그림 6000 에서 37번 중 9번, 2048 에서도
+ * 생각만 하다 끝났고, 16384 에서는 빈 호출이 9번 중 0번이었다(실측 2026-12-23). 초당 150토큰쯤이면 시간 한도(180초) 안이다.
+ */
+const BIG_LOCAL_MIN_TOKENS = 16_384;
+
+/** 생각을 하는 호출만 바닥을 올린다. 부르는 쪽이 준 값이 더 크면 그대로 */
+function withThinkingRoom(params: LlmParams): LlmParams {
+  if (!isBigModel() || isClaudeActive() || params.grammar || params.thinking === false) return params;
+  const floor = Math.min(BIG_LOCAL_MIN_TOKENS, Math.floor(getModelContextLength() / 2)); // 창이 작은 서버에선 절반까지만
+  return { ...params, max_tokens: Math.max(params.max_tokens ?? loadGenParams().max_tokens_agent, floor) };
+}
+
+/**
  * 비스트리밍 호출. 텍스트·사고 과정·툴 호출을 함께 돌려준다.
  *
  * 혼자 하는 호출(산책 일지·생각하기·선물 그림·기억 정리 등)이 쓰는 출구라 답 글의 생각·감정 태그와 툴 인자 글의 감정 태그를
@@ -343,7 +357,7 @@ export async function fetchCompletionMessage(
   onUsage?: UsageCallback,
   signal?: AbortSignal
 ): Promise<LlmCompletion> {
-  const c = await completionMessage(messages, params, onUsage, signal);
+  const c = await completionMessage(messages, withThinkingRoom(params), onUsage, signal);
   return {
     ...c,
     text: stripPetState(stripThink(c.text)).trim(),
