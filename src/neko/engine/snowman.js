@@ -416,13 +416,20 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
     let landed = false;
     if (hold) stepHold(s);
     if (drop) landed = stepDrop(s);
-    else if (!hold) { squashV += (-squash * 900 - squashV * 26) * s; squash += squashV * s; if (Math.abs(squash) < 0.002 && Math.abs(squashV) < 0.05) squash = squashV = 0; }
+    else if (!hold) { springSquash(s); if (Math.abs(squash) < 0.002 && Math.abs(squashV) < 0.05) squash = squashV = 0; }
     if (grow) stepGrow(dt);
     if (override && !drop && !hold && t - override.t0 > 2.5) override = null; // 메인 창이 저장한 자리가 안 오면(거절) 저장된 자리로
     bits = stepBits(bits, s, geo.floorY, geo.S);
     rebuild();
     paint();
     if (sized || landed) onChange(); // 클릭 칸이 눈사람 크기·자리를 따라간다
+  }
+  /**
+   * 납작해진 눈이 스프링으로 돌아온다. 잘게(1/120초) 나눠 흘린다 — 이 식은 한 걸음이 44ms 를 넘으면 줄지 않고 커진다: 화면이 늦게 그려질 때
+   * (도트 모드는 33ms 마다 그려 한 장만 밀려도 50ms, 맥이 바쁠 때) 옮겨 놓은 눈사람이 점점 크게 출렁이다 그림이 깨졌다(사용자 2026-12-23)
+   */
+  function springSquash(s) {
+    for (let left = s; left > 1e-6; left -= 1 / 120) { const h = Math.min(left, 1 / 120); squashV += (-squash * 900 - squashV * 26) * h; squash += squashV * h; }
   }
   /** 들고 있다: 손을 부드럽게 따라가고(조금 늦게), 움직임 반대로 몸이 기울고 소품이 휘날린다 */
   function stepHold(s) {
@@ -448,7 +455,7 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
         const b0 = balls[0];
         for (let i = 0; i < 8; i++) { const side = i % 2 ? 1 : -1; bits.push({ kind: "dust", x: drop.x + side * (b0 ? b0.r : 24 * S) * (0.7 + rand() * 0.4), y: geo.floorY - 2 * S, vx: side * (25 + rand() * 55) * S, vy: -(15 + rand() * 30) * S, r: (1.1 + rand() * 1.2) * S, t: 0, life: 0.45 + rand() * 0.3 }); }
       }
-    } else { squashV += (-squash * 900 - squashV * 26) * s; squash += squashV * s; }
+    } else springSquash(s);
     if (drop.landed && Math.abs(squash) < 0.002 && Math.abs(squashV) < 0.05 && Math.abs(drop.tilt) < 0.003 && Math.abs(drop.x - drop.tx) < 0.3) { squash = squashV = 0; drop = null; return true; }
     return false;
   }

@@ -459,6 +459,20 @@ describe("끌어 옮기기와 등장", () => {
     expect(b0[0] + b0[2] / 2).toBeCloseTo(r.u * 1000); // 칸이 선 자리에
   });
 
+  it("화면이 늦게 그려져도(한 걸음 45~50ms — 도트 모드·바쁜 맥) 내려앉은 눈사람이 점점 크게 출렁이지 않고 선다(사용자 2026-12-23: 옮기니 출렁이며 커지다 깨졌다)", () => {
+    for (const dt of [0.045, 0.05, 0.2]) {
+      const { layer } = make();
+      layer.set(V);
+      down(layer);
+      for (let i = 0; i < 10; i++) { layer.move(500 + i * 30, 536 - i * 20); run(layer, 0.03); }
+      layer.release();
+      let peak = 0;
+      for (let i = 0; i < 80 && layer.peek().dropping; i++) { layer.step(dt); peak = Math.max(peak, Math.abs(layer.peek().squash)); }
+      expect(peak, `한 걸음 ${dt}s`).toBeLessThanOrEqual(0.14); // 닿는 순간의 납작함보다 커지지 않는다
+      expect(layer.peek(), `한 걸음 ${dt}s`).toMatchObject({ dropping: false, squash: 0, lift: 0 });
+    }
+  });
+
   it("놓은 자리는 메인 창이 저장한 값이 올 때까지 그대로 서 있는다(옛 자리로 튀지 않는다) — 같은 u 가 오면 넘겨받고, 안 오면 2.5초 뒤 저장된 자리로", () => {
     const { layer } = make();
     layer.set(V);
