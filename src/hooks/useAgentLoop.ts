@@ -222,7 +222,11 @@ const STORE_WHOLE = new Set(["web.search"]);
  * 있던 Drupal 기사를 "목록에 없다"며 제 말을 두 번 뒤집었다(2026-12-08). 넘으면 줄 단위로 자르고 몇 줄이 빠졌는지 적는다
  */
 const LIST_MAX = 8000;
-const LIST_TOOLS = new Set(["news.list", "todo.list", "schedule.list", "memory.search", "chat.search"]);
+/**
+ * 프로세스·보안 점검·파일 찾기도 줄 수로 묶인 목록이다(30~50줄, 2천~6천 자). 프로세스 목록(4,473자)이 2000자에서 잘려 다음 요청엔 CPU 목록이
+ * 안 보였고, 유르미가 앞서 맞게 말한 CPU 수치를 "근거 없이 지어냈다"며 거뒀다(사용자 2026-12-23 — Claude·로컬 둘 다)
+ */
+const LIST_TOOLS = new Set(["news.list", "todo.list", "schedule.list", "memory.search", "chat.search", "process.list", "security.check", "fs.list", "fs.glob", "fs.grep"]);
 const storeMax = (tool: string) => (STORE_WHOLE.has(tool) ? Infinity : LIST_TOOLS.has(tool) ? LIST_MAX : MAX_STORED_FIELD);
 
 /**
@@ -634,13 +638,14 @@ function withDigest(s: AgentStep): { digest?: string } {
  */
 function pastClip(summary: string): string {
   // 무엇이 빠졌는지 숫자로 — "그때 결과엔 있었다" 만으로는 잘린 목록의 끝을 목록의 끝으로 읽었다(2026-12-08)
+  // "그때는 다 보였다" 를 같이 적는다 — "안 보인다" 만으로는 그때도 잘려 있었다고 읽고, 맞게 한 답을 지어낸 말이라며 거뒀다(2026-12-23)
   const lines = /\n… \(뒤 (\d+)줄·\d+자 생략\)$/.exec(summary);
   if (lines) {
     const kept = summary.slice(0, lines.index).split("\n").length;
     const all = kept + Number(lines[1]);
-    return `${summary.slice(0, lines.index)}\n[이 결과 ${all}줄 가운데 앞 ${kept}줄만 실렸다 — 뒤 ${lines[1]}줄은 저장되지 않아 안 보인다. 그 줄들에 무엇이 있었는지는 이 기록으로 알 수 없다(다시 보려면 그 도구를 다시 부른다)]`;
+    return `${summary.slice(0, lines.index)}\n[이 결과 ${all}줄 가운데 앞 ${kept}줄만 실렸다 — 그때는 ${all}줄이 다 보였다. 뒤 ${lines[1]}줄은 저장되지 않아 지금 안 보이고, 무엇이 있었는지는 이 기록으로 알 수 없다(다시 보려면 그 도구를 다시 부른다)]`;
   }
-  return summary.replace(/… \((\d+)자 생략\)$/, (_, n: string) => `…\n[뒤쪽 ${n}자는 저장되지 않아 안 보인다 — 거기에 무엇이 있었는지는 이 기록으로 알 수 없다(다시 보려면 그 도구를 다시 부른다)]`);
+  return summary.replace(/… \((\d+)자 생략\)$/, (_, n: string) => `…\n[그때는 끝까지 보였다 — 뒤쪽 ${n}자는 저장되지 않아 지금 안 보이고, 무엇이 있었는지는 이 기록으로 알 수 없다(다시 보려면 그 도구를 다시 부른다)]`);
 }
 
 /**

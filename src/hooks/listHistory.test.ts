@@ -40,12 +40,23 @@ describe("지난 목록 결과", () => {
     expect(seen).not.toContain("생략");
   });
 
+  it("프로세스 목록(4천 자 남짓)도 끝까지 실린다 — 뒤쪽 CPU·메모리 목록이 보인다(2026-12-23)", () => {
+    const ports = Array.from({ length: 30 }, (_, i) => `- :${3000 + i} node (PID ${4000 + i}) 이 맥에서만 — /usr/local/bin/node /Users/me/work/project-${i}/server.js`).join("\n");
+    const procs = Array.from({ length: 10 }, (_, i) => `- proc${i} (PID ${100 + i}, me) CPU ${90 - i}% · 메모리 ${400 - i}MB`).join("\n");
+    const list = `열린 포트:\n${ports}\n\nCPU 많이 쓰는 순:\n${procs}\n\n메모리 많이 쓰는 순:\n${procs}`;
+    expect(list.length).toBeGreaterThan(2000);
+    const seen = pastResult({ ...step(list), tool: "process.list" });
+    expect(seen).toContain("메모리 많이 쓰는 순:\n- proc0 (PID 100, me) CPU 90%");
+    expect(seen).not.toContain("생략");
+    expect(seen).not.toContain("안 보이고");
+  });
+
   it("넘치면 줄 단위로 자르고, 몇 줄 가운데 몇 줄만 실렸는지와 '알 수 없다' 를 적는다 — 반쯤 잘린 줄이 없다", () => {
     const lines = Array.from({ length: 80 }, (_, i) => `- 항목 ${i} ${"나".repeat(150)}`).join("\n");
     const seen = pastResult(step(lines));
     const body = seen.split("\n").filter((l) => l.startsWith("- 항목"));
     expect(body.every((l) => l.length === `- 항목 ${l.split(" ")[2]} `.length + 150)).toBe(true);
-    expect(seen).toMatch(new RegExp(`\\[이 결과 80줄 가운데 앞 ${body.length}줄만 실렸다 — 뒤 ${80 - body.length}줄은 저장되지 않아 안 보인다\\. 그 줄들에 무엇이 있었는지는 이 기록으로 알 수 없다`));
+    expect(seen).toMatch(new RegExp(`\\[이 결과 80줄 가운데 앞 ${body.length}줄만 실렸다 — 그때는 80줄이 다 보였다\\. 뒤 ${80 - body.length}줄은 저장되지 않아 지금 안 보이고, 무엇이 있었는지는 이 기록으로 알 수 없다`));
     // 다시 열어 다시 저장해도 같은 글(표시가 두 번 붙거나 숫자가 바뀌지 않는다 — 캐시)
     const again = parseMeta(serializeMeta({ steps: parseMeta(serializeMeta({ steps: [step(lines)] })).steps }));
     expect(again.steps?.[0].summary).toBe(parseMeta(serializeMeta({ steps: [step(lines)] })).steps?.[0].summary);
