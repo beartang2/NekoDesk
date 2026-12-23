@@ -6,7 +6,7 @@ import { clashWith, madeTitles, rememberMade } from "./made-titles";
 import { shapeBounds, validateShape, type GiftPart, type GiftShape } from "../neko/engine/gift-shape";
 import { useNekoGifts } from "../neko/gifts";
 import { autoBlockReason } from "../stores/claudeBudget";
-import { isClaudeActive } from "../stores/settingsStore";
+import { isBigModel, isClaudeActive } from "../stores/settingsStore";
 
 /**
  * 네코의 그림: 혼자 놀다 그리기(draw)를 고르면 그리고 싶은 걸 스스로 골라 정말 그리고, 액자에 넣어 선물함에
@@ -16,7 +16,7 @@ import { isClaudeActive } from "../stores/settingsStore";
  * 겹치면(made-titles) 고르기를 한 번 더 — 또 겹치면 그날은 안 그린다(그리기 두 번은 안 쓴다).
  * 혼자 놀기에서 그리기가 골라져도 정말 그릴지는 네코가 정한다: 고르기에서 '지금은 안 그림'(now false)을 고르면 안 그린다 — 모델
  * 호출을 늘리지 않고 같은 고르기 안에서(사용자 2026-12-08: 제한만 하고 나머지는 유르미가).
- * Claude 프로필일 때만, 예산이 남았을 때만, 맥·폰 합쳐 하루 2장까지(DAY_CAP — 상한이지 할당이 아니다).
+ * 큰 모델일 때만(isBigModel), Claude 면 예산이 남았을 때만, 맥·폰 합쳐 하루 2장까지(DAY_CAP — 상한이지 할당이 아니다).
  */
 
 /**
@@ -86,7 +86,7 @@ let busy = false;
  * 감독이 혼자 놀기로 '그리기'를 골랐을 때 부른다(useNekoDirector).
  */
 export async function maybeDraw(): Promise<string | null> {
-  if (busy || !isClaudeActive() || autoBlockReason()) return null;
+  if (busy || !isBigModel() || (isClaudeActive() && autoBlockReason())) return null;
   const count = await drawnToday();
   // ponytail: 두 기기가 선물함이 동기화되기 전에 함께 그리면 상한을 한 장 넘을 수 있다 — 드물어서 막지 않는다
   if (count >= PER_DAY || framedOn(useNekoGifts.getState().gifts, today()) >= DAY_CAP) return null;

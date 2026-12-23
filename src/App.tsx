@@ -40,7 +40,7 @@ import { useCatRpg } from "./hooks/useCatRpg";
 import { todosApi, scheduleApi, settingsApi, conversationApi, migrateLegacySecrets, securityApi, mapApi, SYNC_CHANGED, type SyncChanged, syncApi } from "./api/tauri";
 import { appEvents, resolveWordchainFirstWord } from "./lib/events";
 import { relistSessions, removeSession, useSessionStore, makeSession } from "./stores/sessionStore";
-import { isClaudeActive, nekoNameOf, refreshNews, useSettingsStore } from "./stores/settingsStore";
+import { isBigModel, isClaudeActive, nekoNameOf, refreshNews, useSettingsStore } from "./stores/settingsStore";
 import { autoBlockReason } from "./stores/claudeBudget";
 import { startWalkBrain, type WalkBefore, type WalkBrain } from "./agent/walk";
 import { useNekoController } from "./neko/nekoHost";
@@ -526,9 +526,9 @@ export default function App() {
     const midGame =
       (game.phase !== "idle" && game.phase !== "done") ||
       (wordChain.phase !== "idle" && wordChain.phase !== "done");
-    // Claude 는 말의 겉모양으로 가르지 않는다 — 하자는 건지 묻는 건지 스스로 보고 game.start 를 부른다.
+    // 큰 모델은 말의 겉모양으로 가르지 않는다 — 하자는 건지 묻는 건지 스스로 보고 game.start 를 부른다.
     // 키워드 표는 작은 모델이 게임을 채팅으로 흉내내서 생긴 보조 바퀴다.
-    if (!midGame && !isClaudeActive()) {
+    if (!midGame && !isBigModel()) {
       const intent = detectGameIntent(text);
       if (intent) {
         injectMessage("user", text.trim());
@@ -800,7 +800,7 @@ export default function App() {
   }, []);
 
   // ── 산책 ──────────────────────────────────────────────────────────────────
-  // 오래 자리를 비우면 네코가 동네를 한 바퀴 돌고 와서 본 것을 들려준다(Claude 프로필에서만).
+  // 오래 자리를 비우면 네코가 동네를 한 바퀴 돌고 와서 본 것을 들려준다(큰 모델에서만 — isBigModel).
   // 경로는 떠날 때 다 정해 저장한다 — 자리는 시각만으로 나와서 껐다 켜도 이어 걷는다(lib/walk).
   const [walk, setWalk] = useState<Walk | null>(null);
   const [away, setAway] = useState(false);
@@ -905,9 +905,9 @@ export default function App() {
     if (midGame) return "게임 중";
     // 밥 먹는 중(대화 요약·쉴 때 기억 정리): 다 먹고 나서 나간다(아래 효과가 feeding 이 풀리면 다시 잰다)
     if (useNekoApp.getState().feeding) return "밥 먹는 중";
-    if (!isClaudeActive()) return "Claude 프로필이 아님";
+    if (!isBigModel()) return "큰 모델이 아님";
     // 산책은 네코가 스스로 나가는 일이다 — 월 지출 한도 멈춤·예산 85% 에서 새로 나가지 않는다(나간 산책은 끝까지 간다)
-    const blocked = autoBlockReason();
+    const blocked = isClaudeActive() ? autoBlockReason() : null;
     if (blocked) return blocked;
     if (walk && !walk.done) return "지난 산책 보고를 기다리는 중";
     // 낮 7–21시·오늘 남은 횟수(맥·폰 합쳐서)·지난 산책 끝나고 1시간(lib/walk walkGate)
@@ -946,7 +946,7 @@ export default function App() {
   // 감독이 깨어 있고 할 게 없을 때 묻는다(lib/walk walkWish): 나갈 수 있으면 남은 횟수·남은 낮으로 잰 확률로 산책을 고르고 출발을 건다
   const wishRef = useRef(async (): Promise<boolean> => false);
   wishRef.current = async () => {
-    if (away || elsewhere || eating || (walk && !walk.done) || !isClaudeActive() || autoBlockReason()) return false;
+    if (away || elsewhere || eating || (walk && !walk.done) || !isBigModel() || (isClaudeActive() && autoBlockReason())) return false;
     const gate = await walkGateNow();
     if (!gate.ok || Math.random() >= gate.chance) return false;
     void departRef.current();

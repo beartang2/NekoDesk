@@ -60,7 +60,7 @@
 
 ## 2. 실험 탭에 넣기 — `program.add`
 
-- Claude 프로필일 때만 보인다(맥·폰). 넣을지는 모델이 정한다 — 빈도·비중·규칙 없음, 버튼 없음.
+- 큰 모델(Claude, 또는 서버가 알려 준 파라미터 수가 20B 이상 — `isBigModel`)일 때만 보인다(맥·폰). 넣을지는 모델이 정한다 — 빈도·비중·규칙 없음, 버튼 없음.
 - 인자: `title`, `about`, `how`, `file`(이번 대화에서 만든 HTML 파일 이름), 맥만 `code`.
   - 폰은 설명·칸에서 `code` 를 뺀다(상자는 맥에서만 — §11 의 11 그대로). 폰 설명은 맥보다 짧고, 맥 설명은 그대로다. 시스템 프롬프트·예시 없음.
 - 둘 다 실험 탭이 꽉 찼으면(30개, `PROGRAM_MAX`) 알리고 안 넣는다.
@@ -134,7 +134,7 @@
   - 폰 워커 목록 검사.
 - **폰:** `src/components/madeOpen.phone.test.tsx` — HTML 은 nekoexp:// sandbox 틀(srcdoc 없음, 따로 뜨는 창 없음), 나머지는 훑어보기.
 - **격리 보기:** `src/lib/expView.test.tsx` — 틀 속성, 맥 보기 창(맡기기·띄우기·알림·바꿔 달기·망가진 알림), HTML 실험 칸·열기·본문 없음·버리면 본문 지움. `src/lib/csp.test.ts` — 앱 frame-src 는 nekoexp: 만.
-- **실험 넣기:** `src/agent/program-add.test.ts` — 쓰는 법, 넣음, 확인 실패, 꽉 참, Claude 만(맥·폰), HTML 파일(맥·폰·이번 답·없음·본문 빠짐·너무 큼·꽉 참·폰은 code 안 받음).
+- **실험 넣기:** `src/agent/program-add.test.ts` — 쓰는 법, 넣음, 확인 실패, 꽉 참, 큰 모델만(맥·폰), HTML 파일(맥·폰·이번 답·없음·본문 빠짐·너무 큼·꽉 참·폰은 code 안 받음).
 - **실험 탭:** `src/neko/ProgramTab.test.tsx` — 폰의 HTML 실험은 실행과 조작 글이 있다.
 
 ## 4. 확인 못 한 것

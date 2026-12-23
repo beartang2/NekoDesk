@@ -25,7 +25,7 @@ import { estimateMessagesTokens, estimateTokens } from "../agent/token-estimate"
 import { historyBudget, stripLlmHints } from "../agent/agent-context";
 import { getModelContextLength, summarizeConversation } from "../agent/llm-client";
 import { digestAndKeep, digestFor, loadDigests, resultKey } from "../agent/result-digest";
-import { isClaudeActive, nekoNameOf, useSettingsStore } from "../stores/settingsStore";
+import { canSeeImages, isClaudeActive, nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { josa } from "../lib/hangul";
 import { activeModelName } from "../stores/modelProfiles";
 import { CANCEL_MESSAGE } from "../neko/director/session";
@@ -460,8 +460,8 @@ export function buildLlmContent(text: string, files: AttachedFile[], past = fals
   if (text) parts.push({ type: "text", text });
   for (const f of rest) {
     if (f.dataUrl) {
-      // 세로로 긴 캡처는 Claude 에 조각들로(작은 모델은 지금처럼 한 장 — 그 모델의 그림 한도·컨텍스트가 작다)
-      const urls = claude && f.pieces?.length ? f.pieces : [f.dataUrl];
+      // 세로로 긴 캡처는 그림을 보는 큰 모델에 조각들로(작은 모델은 지금처럼 한 장 — 그 모델의 그림 한도·컨텍스트가 작다)
+      const urls = canSeeImages() && f.pieces?.length ? f.pieces : [f.dataUrl];
       for (const url of urls) parts.push({ type: "image_url", image_url: { url } });
       parts.push({ type: "text", text: urls.length > 1 ? `(파일명: ${f.name} — 세로로 긴 그림을 위에서부터 ${urls.length}조각으로 나눴다. 이웃 조각은 경계가 조금 겹친다)` : `(파일명: ${f.name})` });
     } else if (f.data !== undefined) {
@@ -607,9 +607,9 @@ function pastCalls(id: string, steps: AgentStep[]): NonNullable<LlmMessage["ran"
   const base = id.replace(/[^a-zA-Z0-9_-]/g, "");
   return steps.map((s, i) => ({
     call: { id: `past_${base}_${i}`, name: s.tool, params: s.params ?? {} },
-    // 그림은 볼 수 있는 Claude 에게만: 대화 중 작은 모델로 바꿨으면 지난 그림(페이지·네 모습)을 뺀다
+    // 그림은 볼 수 있는 모델에게만: 대화 중 작은 모델로 바꿨으면 지난 그림(페이지·네 모습)을 뺀다
     // PDF 쪽 묶음(doc.read)은 그 요청에만 — 지난 차례엔 다시 싣지 않는다(다시 보려면 doc.read)
-    step: { ...s, pdfPages: undefined, ...(isClaudeActive() ? {} : { pageImages: undefined }), summary: pastClip(String(clipForStore(stripLlmHints(s.summary || s.errorMessage || ""), storeMax(s.tool)) ?? "")), ...withDigest(s) },
+    step: { ...s, pdfPages: undefined, ...(canSeeImages() ? {} : { pageImages: undefined }), summary: pastClip(String(clipForStore(stripLlmHints(s.summary || s.errorMessage || ""), storeMax(s.tool)) ?? "")), ...withDigest(s) },
   }));
 }
 

@@ -2,7 +2,7 @@ import { memoryApi, settingsApi } from "../api/tauri";
 import { timeZone } from "../lib/time";
 import { followState } from "../neko/presence";
 import { autoBlockReason } from "../stores/claudeBudget";
-import { isClaudeActive, nekoNameOf, useSettingsStore } from "../stores/settingsStore";
+import { isBigModel, isClaudeActive, nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { loadFoldLog } from "./heart-fold";
 import { fetchCompletionMessage } from "./llm-client";
 import { nekoPersona } from "./neko-persona";
@@ -16,7 +16,7 @@ import type { Memory, OpenAiToolSchema } from "./types";
  * 네코의 머릿속(docs/neko-about-page.md §3). 산책 탐구 주제(neko_mind.topics)와 최근 노트를 큰 주제 영역으로 나눠 설정의
  * "{이름}에 대해" 페이지 그림에 넘긴다.
  *
- * - 묶기는 쉴 때 생각 정리(neko/memoryTidy.ts)의 마지막 차례, Claude 프로필일 때 하루 한 번. 굳히기(heart_fold)와 따로 부른다 —
+ * - 묶기는 쉴 때 생각 정리(neko/memoryTidy.ts)의 마지막 차례, 큰 모델일 때 하루 한 번. 굳히기(heart_fold)와 따로 부른다 —
  *   굳히기는 로컬 프로필에서도, 새 노트가 있을 때만 돌고, 하나가 실패해도 나머지는 돌아야 한다. 재료와 할 것만 준다(예시 없음).
  * - 묶은 것은 맞추는 설정 키 neko_brain(마이그레이션 18)에 둔다. neko_mind·neko_heart2 에 칸을 더하지 않은 까닭: 0.1.35 는 그 값을
  *   아는 칸만으로 다시 써(산책·굳히기 때마다) 모르는 칸이 사라진다. 옛 버전은 모르는 키를 받으면 버린다.
@@ -188,7 +188,7 @@ export async function loadBrain(now = new Date()): Promise<Brain> {
   return buildBrain(mind, stored, now, know);
 }
 
-// ── 묶기(쉴 때, Claude 프로필) ────────────────────────────────────────────────
+// ── 묶기(쉴 때, 큰 모델) ────────────────────────────────────────────────
 
 const GROUP_TOOL = {
   type: "function",
@@ -221,7 +221,7 @@ const GROUP_TOOL = {
 
 /**
  * 모델이 낸 영역을 검사한다(순수 함수): 이름이 비었거나 사용자 사실 조각이면 그 영역을 버리고, 한 줄이 사실 조각이면 한 줄만 버린다.
- * 목록에 없는 주제 글·없는 노트 번호는 버리고(주제·노트마다 한 영역), 주제가 하나도 안 남은 영역·같은 이름은 버린다. 여섯 개까지
+ * 목록 줄의 갈래까지 옮긴 주제("주제 [갈래]")는 갈래를 떼고 본다. 목록에 없는 주제 글·없는 노트 번호는 버리고(주제·노트마다 한 영역), 주제가 하나도 안 남은 영역·같은 이름은 버린다. 여섯 개까지
  */
 export function checkGroups(raw: unknown, mind: NekoMind, memories: Memory[], know: KnowNote[] = []): BrainGroup[] {
   const topics = new Set(mind.topics.map((t) => t.topic));
@@ -231,7 +231,7 @@ export function checkGroups(raw: unknown, mind: NekoMind, memories: Memory[], kn
     const r = (item ?? {}) as Record<string, unknown>;
     const name = clipLine(r.name, NAME_MAX);
     if (!name || leaksFact(name, memories) || out.some((g) => g.name === name)) continue;
-    const mine = [...new Set(strs(r.topics).map((t) => t.trim()))].filter((t) => topics.has(t) && !used.has(t));
+    const mine = [...new Set(strs(r.topics).map((t) => t.trim()).map((t) => (topics.has(t) ? t : t.replace(/\s*\[[^\]]*\]$/, ""))))].filter((t) => topics.has(t) && !used.has(t));
     const kn = [...new Set((Array.isArray(r.know) ? r.know : []).map(Number))].filter((i) => Number.isInteger(i) && i >= 1 && i <= know.length && !usedKnow.has(i));
     if (!mine.length && !kn.length) continue;
     mine.forEach((t) => used.add(t));
@@ -255,7 +255,7 @@ const KIND_NAME: Record<MindNote["kind"], string> = { wonder: "궁금", want: "�
  */
 export async function groupBrain(signal?: AbortSignal, o: { first?: boolean } = {}): Promise<StoredBrain | null> {
   const day = ymd(new Date());
-  if (!isClaudeActive() || autoBlockReason()) return null;
+  if (!isBigModel() || (isClaudeActive() && autoBlockReason())) return null;
   const prev = await loadStored();
   if (prev && (o.first || followState() !== null)) return null;
   if (prev?.day === day || (await settingsApi.get(DAY_KEY).catch(() => null)) === day) return null;

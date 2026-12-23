@@ -41,6 +41,11 @@ export function noteImagesRefused(url: string): void {
   try { localStorage.setItem(KEY, JSON.stringify([...list, u].slice(-KEEP))); } catch { /* 못 적으면 다음에 한 번 더 보내 보고 뺀다 */ }
 }
 
+/** 그림을 본다고 서버가 알려 줬고 거절당한 적도 없는가(Claude 는 부르는 쪽이 가른다) */
+export function serverSeesImages(url: string): boolean {
+  return reported.get(norm(url)) === true && !imagesBlocked(url);
+}
+
 /** 이 주소엔 사진을 빼고 보내는가 */
 export function imagesBlocked(url: string | null = read(URL_KEY)): boolean {
   if (!url?.trim() || isClaudeUrl(url)) return false;

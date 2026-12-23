@@ -212,7 +212,7 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
           // 뛰노는 놀이(기운을 쓰는 것)면 놀이 게이지가 조금 오른다 — 50 까지, 혼자 논 시간이 길수록 적게(useCatRpg 가 보상으로 넣는다)
           const gain = (fillsOf(kind)?.energy ?? 0) < 0 ? soloGain(needsRef.current.play, alone) : 0;
           if (gain > 0) appEvents.emit("nekoSoloPlay", gain);
-          // 그리기면 정말 그린다(하루 두 장, Claude 일 때만). 다 그려 액자를 선물함에 넣으면 꼬리 세우기
+          // 그리기면 정말 그린다(하루 두 장, 큰 모델일 때만). 다 그려 액자를 선물함에 넣으면 꼬리 세우기
           if (kind === "draw") void maybeDraw().then((title) => { if (title) sch.react([{ type: "react", kind: "proud" }]); });
           boxPetBase = useNekoApp.getState().pets;
           const stay = ONE_SHOT.has(kind) ? BOX_STAY_ONE_SHOT_MS : BOX_STAY_MS[0] + Math.random() * (BOX_STAY_MS[1] - BOX_STAY_MS[0]);

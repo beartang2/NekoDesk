@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const settings = vi.hoisted(() => new Map<string, string>());
+const budget = vi.hoisted(() => ({ why: null as string | null }));
 const order = vi.hoisted(() => ({ ran: [] as string[], fail: new Set<string>() }));
 const step = (name: string) => async () => { order.ran.push(name); if (order.fail.has(name)) throw new Error(name); return null; };
 vi.mock("../api/tauri", () => ({
@@ -11,15 +12,16 @@ vi.mock("../api/tauri", () => ({
 vi.mock("../agent/memory-tidy", () => ({ tidyMemories: () => step("tidy")() }));
 vi.mock("../agent/heart-fold", () => ({ foldHeart: () => step("fold")() }));
 vi.mock("../agent/neko-brain", () => ({ groupBrain: (_s?: unknown, o?: { first?: boolean }) => step(o?.first ? "first" : "brain")() }));
-vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null, autoBlockReason: () => null }));
+vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null, autoBlockReason: () => budget.why }));
 
-import { firstBrain, tidyBlock, tidyNow } from "./memoryTidy";
+import { firstBrain, restBlock, tidyBlock, tidyNow } from "./memoryTidy";
 import { useNekoApp } from "./director/stores";
 import { useSettingsStore } from "../stores/settingsStore";
 
 beforeEach(() => {
   settings.clear();
-  useSettingsStore.setState({ llmUrl: "claude://claude-sonnet-5-5" });
+  budget.why = null;
+  useSettingsStore.setState({ llmUrl: "claude://claude-sonnet-5-5", modelParams: null });
   useNekoApp.setState({ feeding: null });
   order.ran = []; order.fail.clear();
 });
@@ -42,6 +44,19 @@ describe("쉴 때 기억 정리의 때", () => {
 
     settings.set("neko_memory_tidy_day", new Date().toDateString());
     expect(await tidyBlock()).toBe("오늘 이미 함");
+  });
+
+  it("큰 로컬 모델: 기억 정리는 안 하고(원본을 지운다) 머릿속 묶기만 한다. Claude 예산이 막혀 있어도 로컬은 안 막힌다", async () => {
+    budget.why = "예산을 다 씀";
+    expect(await restBlock()).toBe("예산을 쉬는 중");
+    useSettingsStore.setState({ llmUrl: "http://localhost:8080", modelParams: 35e9 });
+    expect(await restBlock()).toBeNull();
+    expect(await tidyBlock()).toBe("Claude 프로필이 아님");
+    await tidyNow();
+    expect(order.ran).toEqual(["fold", "brain"]);
+    expect(settings.has("neko_memory_tidy_day")).toBe(false);
+    useSettingsStore.setState({ modelParams: 4e9 });
+    expect(await restBlock()).toBe("큰 모델이 아님");
   });
 
   it("기억 정리 → 속마음 굳히기 → 머릿속 묶기 차례로, 하나가 실패해도 나머지는 돈다. 기억 정리는 하루 한 번", async () => {

@@ -62,6 +62,11 @@ describe("묶기 검사(checkGroups)", () => {
     const many = mind(Array.from({ length: 9 }, (_, i) => topic(`주제 ${i}`, ["2026-11-28"])));
     expect(checkGroups(many.topics.map((t, i) => ({ name: `영역 ${i}`, topics: [t.topic] })), many, [])).toHaveLength(6);
   });
+
+  it("목록 줄의 갈래까지 옮겨 적은 주제도 알아본다. 이름에 대괄호가 든 주제는 그대로", () => {
+    const m = mind([topic("고래의 잠", ["2026-11-20"], "동물"), topic("별 [2]", ["2026-11-21"])]);
+    expect(checkGroups([{ name: "바다", topics: ["고래의 잠 [동물]"] }, { name: "하늘", topics: ["별 [2]"] }], m, []).map((g) => g.topics)).toEqual([["고래의 잠"], ["별 [2]"]]);
+  });
 });
 
 describe("비중과 새로 생긴 것(buildBrain)", () => {

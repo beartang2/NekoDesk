@@ -22,7 +22,7 @@ import { ACT_LABEL, chooseAmong, chooseStudyTopic, chooseWalkTopic, currentLean,
 import { useNekoFurniture } from "../neko/furniture";
 import { todayLine } from "../neko/specialDays";
 import { IS_PHONE } from "../lib/platform";
-import { isClaudeActive } from "../stores/settingsStore";
+import { isBigModel } from "../stores/settingsStore";
 
 /** 산책에서 가져올 수 있는 선물 종류. 날씨 쪽지는 뺐다(사용자 2026-12-10) — 옛 선물 기록에 "weather" 가 남아 있을 수 있다 */
 export type GiftKind = "trinket" | "place" | "link" | "memory" | "drawing" | "game" | "furniture" | "program" | "wear";
@@ -217,11 +217,11 @@ interface GiftHistory {
 }
 
 /**
- * 만든 프로그램을 줄 수 있나(docs/neko-program-gift.md §2): 맥(폰은 보기만 — 사용자 2026-12-02)·Claude 프로필·실험 탭 상한(30) 아래·
+ * 만든 프로그램을 줄 수 있나(docs/neko-program-gift.md §2): 맥(폰은 보기만 — 사용자 2026-12-02)·큰 모델·실험 탭 상한(30) 아래·
  * 워커와 OffscreenCanvas 가 있음. 하루 하나 상한은 없앴다(사용자 2026-12-08) — 예산 막기(budgetBlockReason)와 30개 상한이 비용을 묶는다
  */
 export function programReady(programs: number): boolean {
-  return !IS_PHONE && isClaudeActive() && programs < PROGRAM_MAX
+  return !IS_PHONE && isBigModel() && programs < PROGRAM_MAX
     && typeof Worker !== "undefined" && typeof OffscreenCanvas !== "undefined";
 }
 

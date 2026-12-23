@@ -10,7 +10,7 @@ import messagesKnowledge     from "./applescript/messages.md?raw";
 import drawingKnowledge      from "./drawing.md?raw";
 import drawingProKnowledge   from "./drawing-pro.md?raw";
 import newsKnowledge         from "./news.md?raw";
-import { isClaudeActive, isNewsReady } from "../../stores/settingsStore";
+import { canSeeImages, isBigModel, isNewsReady } from "../../stores/settingsStore";
 import { IS_PHONE } from "../../lib/platform";
 import { appleCalLinked } from "../../lib/appleCal";
 import { useNekoStore } from "../../neko/nekoStore";
@@ -22,14 +22,14 @@ interface KnowledgeEntry {
   description: string;
   content: string;
   /**
-   * Claude 처럼 큰 모델이 읽을 본문. 없으면 content.
+   * 큰 모델(isBigModel)이 읽을 본문. 없으면 content.
    * 작은 모델용 본문은 실패에서 배운 제약(필터·마스크 금지, 짧은 path)이라 큰 모델에겐 족쇄다.
    */
   strongContent?: string;
 }
 
 function bodyOf(e: KnowledgeEntry): string {
-  let text = fillNekoLook((isClaudeActive() && e.strongContent) || e.content);
+  let text = fillNekoLook((isBigModel() && e.strongContent) || e.content);
   // 애플 캘린더를 연결했으면 AppleScript 캘린더 길은 빼고 준다 — 일정 도구(고른 캘린더만, 고치기·지우기는 확인)를 건너뛰지 않게
   // (docs/neko-apple-calendar.md §1.4). Mail·Messages 는 그대로
   if (appleCalLinked && e.content === mailCalendarKnowledge) text = withoutCalendar(text);
@@ -38,13 +38,13 @@ function bodyOf(e: KnowledgeEntry): string {
 }
 
 /**
- * `{{NEKO_LOOK}}` 를 네코가 제 모습을 아는 길로 바꾼다. 그림을 볼 수 있는 Claude 는 제 모습 그림을 보러 가고(neko.self portrait —
+ * `{{NEKO_LOOK}}` 를 네코가 제 모습을 아는 길로 바꾼다. 그림을 볼 수 있는 모델(canSeeImages)은 제 모습 그림을 보러 가고(neko.self portrait —
  * 제 모습을 그릴 때만 부르니 다른 그림엔 그림 토큰이 안 든다), 그 밖엔 글로 쓴 지금 모습(nekoStore, 꾸미기 창에서 고른 것)이다.
  * 읽을 때마다 바꿔서 꾸미기에서 바꾸면 다음 그림부터 따른다. 시스템 프롬프트가 아니라 이 지식을 읽을 때만 실린다.
  */
 export function fillNekoLook(text: string): string {
   if (!text.includes("{{NEKO_LOOK}}")) return text;
-  const look = isClaudeActive()
+  const look = canSeeImages()
     ? "그리기 전에 `neko.self` 를 `portrait: true` 로 불러 네 모습 그림을 보고, 같이 온 색값을 쓴다."
     : `지금 모습은 ${lookText(useNekoStore.getState().appearance)}.`;
   return text.split("{{NEKO_LOOK}}").join(`${look} 외곽선은 #212121.`);

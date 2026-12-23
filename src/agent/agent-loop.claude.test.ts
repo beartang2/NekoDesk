@@ -24,11 +24,13 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => ({})) }));
 let nextTurn: (i: number) => AgentTurn = () => ({ text: "끝", toolCalls: [] });
 let turnIndex = 0;
 let sent: LlmMessage[][] = [];
+let given: unknown[] = [];
 vi.mock("./llm-client", () => ({
   getModelContextLength: () => 64_000,
   agentContextPrefix: () => "[현재 날짜/시각: 고정]\n\n",
-  agentTurnStream: async function* (messages: LlmMessage[]) {
+  agentTurnStream: async function* (messages: LlmMessage[], _input?: string, _seq?: number, memories?: string | null) {
     sent.push(messages);
+    given.push(memories);
     yield { type: "turn" as const, turn: nextTurn(turnIndex++) };
   },
   chatStream: async function* () {
@@ -51,7 +53,8 @@ const call = (i: number, name: string, params: Record<string, unknown> = {}): Ag
 beforeEach(() => {
   turnIndex = 0;
   sent = [];
-  useSettingsStore.setState({ llmUrl: "claude://claude-haiku-5-5" });
+  given = [];
+  useSettingsStore.setState({ llmUrl: "claude://claude-haiku-5-5", modelParams: null });
 });
 
 describe("Claude 프로필 루프", () => {
@@ -112,6 +115,45 @@ describe("Claude 프로필 루프", () => {
     const events = await run();
     expect(turnIndex).toBe(100);
     expect(events.find((e) => e.type === "done")).toMatchObject({ answer: "상한에 걸려 정리했어" });
+  });
+});
+
+describe("큰 로컬 모델 루프(isBigModel)", () => {
+  const local = (modelParams: number | null) => useSettingsStore.setState({ llmUrl: "http://localhost:8080", modelParams });
+  const asText = (m: LlmMessage) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content));
+
+  it("시각·기억은 질문에 한 번만 붙고 호출마다 다시 안 붙는다. 캐시 표시는 없다", async () => {
+    local(35e9);
+    nextTurn = (i) => (i < 4 ? call(i, "skill.read", { name: `스킬 ${i}` }) : { text: "끝", toolCalls: [] });
+    await run();
+    expect(sent.length).toBeGreaterThan(1);
+    for (const m of sent) expect(m.filter((x) => asText(x).includes("[현재 날짜/시각"))).toHaveLength(1);
+    expect(given.every((x) => x === null)).toBe(true);
+    expect(JSON.stringify(sent)).not.toContain("cachePoint"); // Anthropic 캐시 표시는 Claude 만
+  });
+
+  it("안전장치는 큰 로컬 모델에도 남는다: 되풀이 실패와 같은 스킬 되읽기를 끊는다", async () => {
+    local(35e9);
+    for (const again of [(i: number) => call(i, "todo.list"), (i: number) => call(i, "skill.read", { name: "AppleScript/Music" })]) {
+      turnIndex = 0;
+      nextTurn = again;
+      await run();
+      expect(turnIndex).toBeLessThan(20);
+    }
+  });
+
+  it("작은 모델(모르는 서버 포함)은 지금 그대로: 힌트를 붙이고 되풀이 실패를 끊고, 접두는 호출마다 llm-client 가 붙인다", async () => {
+    for (const n of [4e9, null]) {
+      turnIndex = 0; sent = []; given = [];
+      local(n);
+      nextTurn = (i) => call(i, "todo.list"); // 끝없이 되풀이 — 루프가 끊어야 한다
+      const events = await run();
+      const errors = events.filter((e) => e.type === "step_error");
+      expect(turnIndex).toBeLessThan(20);
+      expect(errors.some((e) => e.type === "step_error" && /자동 힌트|반복 실패|잠겼어/.test(e.step.summary ?? ""))).toBe(true);
+      expect(sent.flat().some((x) => asText(x).includes("[현재 날짜/시각"))).toBe(false);
+      expect(given.every((x) => typeof x === "string")).toBe(true);
+    }
   });
 });
 

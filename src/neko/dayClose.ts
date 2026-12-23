@@ -4,7 +4,7 @@ import { appEvents } from "../lib/events";
 import { notifyIfAway } from "../lib/notify";
 import { autoBlockReason } from "../stores/claudeBudget";
 import { useMessageStore } from "../stores/messageStore";
-import { isClaudeActive, nekoNameOf, useSettingsStore } from "../stores/settingsStore";
+import { isBigModel, isClaudeActive, nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { nekoWrites, useNekoApp } from "./director/stores";
 import { saveDiary, type DiaryPage } from "./nekoDiary";
 import { leaderUsedAt } from "./presence";
@@ -72,7 +72,8 @@ export interface Moment {
   running: boolean;
   /** 마지막으로 앱을 만진 뒤 지난 시간 */
   idleMs: number;
-  claude: boolean;
+  /** 큰 모델인가(isBigModel) */
+  big: boolean;
   budgetBlocked: boolean;
   /** 다른 기기가 앞이면 그 기기를 마지막으로 쓴 때(ms), 아니면 null */
   leaderUsedAt: number | null;
@@ -80,7 +81,7 @@ export interface Moment {
 
 /** 지금 할까: run = 한다, wait = 조금 뒤 다시 본다(답하는 중·방금 만짐), no = 안 한다(때가 아님·이미 함·막힘·다른 기기 차례) */
 export function decide(m: Moment): "run" | "wait" | "no" {
-  if (!m.setting.on || !m.claude || m.budgetBlocked) return "no";
+  if (!m.setting.on || !m.big || m.budgetBlocked) return "no";
   const day = dayStart(m.now), due = dueAt(day, m.setting.at);
   if (m.now < due || m.done === localYmd(day)) return "no";
   if (m.leaderUsedAt !== null && m.now.getTime() - m.leaderUsedAt < LEADER_STALE_MS) return "no";
@@ -100,7 +101,7 @@ export async function checkDayClose(now = new Date()): Promise<DiaryPage | null>
   const [setting, done] = await Promise.all([loadDayClose(), settingsApi.get(DONE_KEY).catch(() => null)]);
   const go = decide({
     now, setting, done, running: running(), idleMs: performance.now() - useNekoApp.getState().lastActiveAt,
-    claude: isClaudeActive(), budgetBlocked: !!autoBlockReason(), leaderUsedAt: leaderUsedAt(),
+    big: isBigModel(), budgetBlocked: isClaudeActive() && !!autoBlockReason(), leaderUsedAt: leaderUsedAt(),
   });
   if (go !== "run") return null;
   busy = true;

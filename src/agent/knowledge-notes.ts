@@ -1,8 +1,7 @@
 import { knowledgeApi, settingsApi } from "../api/tauri";
-import { WEB_SEARCH_MODEL } from "../lib/claude-models";
 import { budgetBlockReason } from "../stores/claudeBudget";
-import { isClaudeActive } from "../stores/settingsStore";
-import { claudeJson } from "./llm-transport";
+import { isBigModel, isClaudeActive } from "../stores/settingsStore";
+import { askJson } from "./ask-json";
 import { similarity } from "./neko-persona";
 import { httpSources } from "../neko/walkLog";
 
@@ -135,11 +134,11 @@ export function opsInput(note: KnowNote | null, learned: string[], topic: string
   ].filter(Boolean).join("\n\n");
 }
 
-/** 고치기 답: Claude 면 Haiku 하위 요청(구조 답), 작은 모델·예산을 다 썼거나 실패하면 모델 없이 add 만 */
+/** 고치기 답: 큰 모델이면 구조 답(askJson), 작은 모델·예산을 다 썼거나 실패하면 모델 없이 add 만 */
 async function askOps(note: KnowNote | null, learned: string[], topic: string, signal?: AbortSignal): Promise<KnowOps & { topic?: string; field?: string }> {
-  if (isClaudeActive() && !budgetBlockReason()) {
+  if (isBigModel() && !(isClaudeActive() && budgetBlockReason())) {
     try {
-      const r = (await claudeJson(WEB_SEARCH_MODEL, OPS_SYSTEM, opsInput(note, learned, topic), OPS_SCHEMA, signal)) as Partial<KnowOps & { topic: string; field: string }> | null;
+      const r = (await askJson(OPS_SYSTEM, opsInput(note, learned, topic), OPS_SCHEMA, signal)) as Partial<KnowOps & { topic: string; field: string }> | null;
       if (r && Array.isArray(r.add) && Array.isArray(r.fix)) return { add: strs(r.add), fix: r.fix.filter((f) => f && Number.isFinite(f.n)), topic: clip(r.topic, TOPIC_MAX), field: clip(r.field, FIELD_MAX) };
     } catch { /* 모델 없이 */ }
   }

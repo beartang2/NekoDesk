@@ -113,7 +113,8 @@ const BEHAVIOR_RULES = `규칙:
  * BEHAVIOR_RULES 는 4B 로컬 모델의 보조 바퀴다 — "너가·추천해줘 는 이런 뜻", "날씨는 명시적으로
  * 물을 때만", "검색어는 영어 우선" 처럼 말의 겉모양마다 정답을 박아 뒀다. Claude 는 그걸 스스로
  * 판단하고, 박힌 규칙은 오히려 판단을 좁힌다. 그래서 원칙만 남겼다(BEHAVIOR_RULES 보다 짧다).
- * 바뀌지 않는 건 안전·게임처럼 앱이 책임지는 선뿐이다.
+ * 바뀌지 않는 건 안전·게임처럼 앱이 책임지는 선뿐이다. 큰 로컬 모델은 BEHAVIOR_RULES 를 쓴다 — 같은 요청으로 견줘 이쪽이
+ * 더 낫지만은 않았다(35B, 2026-12-23).
  */
 const CLAUDE_RULES = `일하는 방식:
 1. 요청의 겉말(특정 단어)이 아니라 사용자가 실제로 원하는 결과를 스스로 판단해서, 툴이 필요한지와 무엇을 할지 정해. 할 수 있는 일은 방법만 말하지 말고 끝까지 직접 해.
@@ -758,7 +759,7 @@ function imagesRefused(err: unknown): void {
  *  지금 시각은 다시 싣는다(2026-12-02, 0.1.32 결정을 거둠 — 사용자: time.now 를 안 불러 오전에 '야근 중'이라 했다). 재료 한 줄씩만,
  *  지시·예시 없이. 기분은 평소(calm)가 아닐 때만(neko/feeling — 안 부르면 neko.self 를 안 불러 제 기분을 몰랐다). 방금 먼저 건넨
  *  첫마디도 30분 동안(neko/said — 첫마디는 채팅 기록에 없어 되물으면 몰랐다). 대화 기록엔 안 남는다 —
- *  Claude 는 요청 첫 질문에 한 번(agent-loop), 로컬은 호출마다 마지막 user 메시지 사본에 붙이고, 지난 질문은 접두 없이 다시 싣는다. */
+ *  큰 모델은 요청 첫 질문에 한 번(agent-loop), 작은 모델은 호출마다 마지막 user 메시지 사본에 붙이고, 지난 질문은 접두 없이 다시 싣는다. */
 function buildAgentContextPrefix(
   userInput: string,
   recentContext: string,
@@ -781,7 +782,7 @@ function buildAgentContextPrefix(
 }
 
 /**
- * Claude 용. 지식·기억을 요청 시작 때 한 번 만들어 현재 질문에 붙인다(agent-loop).
+ * 큰 모델용. 지식·기억을 요청 시작 때 한 번 만들어 현재 질문에 붙인다(agent-loop).
  * 매 턴 "마지막 user 메시지" 에 붙이면 시각이 바뀌고 붙는 자리도 옮겨 가서(그림 검토
  * 메시지가 생기면 그쪽으로), 앞쪽이 바뀌어 생각 블록·프롬프트 캐시가 깨진다.
  */
@@ -806,7 +807,8 @@ function buildAgentMessages(
   messages: LlmMessage[],
   userInput: string,
   native: boolean,
-  memories: string
+  /** 떠올린 기억. null 이면 시각·지식·기억을 부르는 쪽이 질문에 이미 붙였다 */
+  memories: string | null
 ): LlmMessage[] {
   // 최근 5개 user 메시지 텍스트를 context로 추출해 knowledge 주입에 활용
   const recentUserContext = messages
@@ -819,8 +821,8 @@ function buildAgentMessages(
     role: "system",
     content: buildAgentSystemPrompt(native),
   };
-  // Claude 는 agent-loop 가 현재 질문에 이미 붙였다(agentContextPrefix).
-  if (isClaudeActive()) return [systemMessage, ...messages];
+  // 큰 모델은 agent-loop 가 현재 질문에 이미 붙였다(agentContextPrefix — memories 가 null).
+  if (memories === null || isClaudeActive()) return [systemMessage, ...messages];
   const prefix = buildAgentContextPrefix(userInput, recentUserContext, memories);
   return [systemMessage, ...(prefix ? injectContextIntoLastUser(messages, prefix) : messages)];
 }
@@ -841,7 +843,7 @@ export type AgentStepEvent =
 export async function* agentStepStream(
   messages: LlmMessage[],
   userInput = "",
-  memories = "",
+  memories: string | null = "",
   onUsage?: UsageCallback,
   signal?: AbortSignal
 ): AsyncGenerator<AgentStepEvent> {
@@ -893,7 +895,7 @@ export async function* agentStepStream(
 export async function agentStep(
   messages: LlmMessage[],
   userInput = "",
-  memories = "",
+  memories: string | null = "",
   onUsage?: UsageCallback,
   signal?: AbortSignal
 ): Promise<ParsedAgentStep> {
@@ -967,7 +969,7 @@ function stepToTurn(parsed: ParsedAgentStep, seq: number): AgentTurn {
 async function nativeTurn(
   messages: LlmMessage[],
   userInput: string,
-  memories: string,
+  memories: string | null,
   onUsage?: UsageCallback,
   signal?: AbortSignal
 ): Promise<AgentTurn> {
@@ -997,7 +999,7 @@ async function nativeTurn(
 async function* nativeTurnStream(
   messages: LlmMessage[],
   userInput: string,
-  memories: string,
+  memories: string | null,
   onUsage?: UsageCallback,
   signal?: AbortSignal
 ): AsyncGenerator<AgentTurnEvent> {
@@ -1049,7 +1051,7 @@ export async function* agentTurnStream(
   messages: LlmMessage[],
   userInput = "",
   turnSeq = 0,
-  memories = "",
+  memories: string | null = "",
   onUsage?: UsageCallback,
   signal?: AbortSignal
 ): AsyncGenerator<AgentTurnEvent> {
@@ -1212,12 +1214,16 @@ export function getModelContextLength(): number {
 }
 
 export async function fetchLoadedModel(): Promise<LlmModelInfo | null> {
+  const url = useSettingsStore.getState().llmUrl;
+  let context: number | undefined;
   try {
     const res = await llmFetch("/v1/models", { signal: AbortSignal.timeout(3000) });
     if (!res.ok) return null;
-    const data = await res.json() as { data?: Array<{ id: string }> };
+    const data = await res.json() as { data?: Array<{ id: string; meta?: { n_params?: unknown } | null }> };
     const first = data.data?.[0];
     if (!first) return null;
+    const count = (v: unknown) => (typeof v === "number" && v > 0 ? v : undefined);
+    let params = count(first.meta?.n_params);
     // Try to get extra info from /props (llama.cpp specific)
     try {
       const propsRes = await llmFetch("/props", { signal: AbortSignal.timeout(2000) });
@@ -1231,17 +1237,17 @@ export async function fetchLoadedModel(): Promise<LlmModelInfo | null> {
           : undefined;
         if (nCtx) cachedContextLength = nCtx;
         // 서버가 그림을 보는지(llama.cpp modalities). 바깥 서버만 적는다 — 못 보면 사진을 처음부터 뺀다(lib/imageBlock)
-        const url = useSettingsStore.getState().llmUrl;
         const vision = (props.modalities as { vision?: unknown } | undefined)?.vision;
         if (outsideServer(url)) noteServerVision(url, typeof vision === "boolean" ? vision : undefined);
-        return {
-          id: first.id,
-          context_length: nCtx,
-          n_params: typeof props.total_params === "number" ? props.total_params : undefined,
-        };
+        params ??= count(props.total_params);
+        context = nCtx;
       }
     } catch { /* props optional */ }
-    return { id: first.id };
+    // 큰 모델인가(isBigModel). 묻는 사이 주소가 바뀌었으면 딴 서버의 값이다
+    if (useSettingsStore.getState().llmUrl === url && useSettingsStore.getState().modelParams !== (params ?? null)) {
+      useSettingsStore.setState({ modelParams: params ?? null });
+    }
+    return { id: first.id, context_length: context, n_params: params };
   } catch {
     return null;
   }

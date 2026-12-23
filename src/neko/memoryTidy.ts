@@ -6,14 +6,14 @@ import { researchWonder, seedFromWalks } from "../agent/knowledge-grow";
 import { appEvents } from "../lib/events";
 import { walkEnd, type Walk } from "../lib/walk";
 import { autoBlockReason } from "../stores/claudeBudget";
-import { isClaudeActive, useSettingsStore } from "../stores/settingsStore";
+import { isBigModel, isClaudeActive, useSettingsStore } from "../stores/settingsStore";
 import { SLEEPY_MS } from "./director/derive";
 import { useNekoApp } from "./director/stores";
 
 /**
  * 쉴 때 생각 정리의 때(docs/neko-about-page.md §4). 네코가 졸기 시작하고(SLEEPY_MS) 조금 더 지나면 차례로 돈다:
  * 기억 정리(agent/memory-tidy.ts) → 속마음 굳히기(agent/heart-fold.ts) → 머릿속 묶기(agent/neko-brain.ts). 하나가 실패해도
- * 나머지는 돌고, 저마다 하루 한 번이다. 기억 정리·묶기는 Claude 프로필이고 예산이 남았고 밥 먹는 중·산책 중(보고를 기다리는 중
+ * 나머지는 돌고, 저마다 하루 한 번이다. 기억 정리는 Claude 만, 묶기는 큰 모델이고(Claude 면 예산이 남았고) 밥 먹는 중·산책 중(보고를 기다리는 중
  * 포함)이 아닐 때만(굳히기는 제 조건 — foldBlock). 켜고 끄는 설정은 없다(사용자 결정, 0.1.36). 기억 정리 동안 네코는 밥을 먹는다 —
  * 깨우지 않고(앱을 쓰는 중으로 치지 않는다). App.tsx 밖에 둔다 — 산책 출발 조건과 따로 고칠 수 있게.
  */
@@ -31,8 +31,8 @@ const today = () => new Date().toDateString();
 
 /** 모델을 부르는 쉴 때 일(기억 정리·묶기)을 해도 되는가. 안 되면 그 이유 */
 export async function restBlock(): Promise<string | null> {
-  if (!isClaudeActive()) return "Claude 프로필이 아님";
-  if (autoBlockReason()) return "예산을 쉬는 중";
+  if (!isBigModel()) return "큰 모델이 아님";
+  if (isClaudeActive() && autoBlockReason()) return "예산을 쉬는 중";
   if (useNekoApp.getState().feeding) return "밥 먹는 중";
   const raw = await settingsApi.get(WALK_KEY).catch(() => null);
   const w = raw ? (JSON.parse(raw) as Walk) : null;
@@ -42,6 +42,7 @@ export async function restBlock(): Promise<string | null> {
 
 /** 지금 기억 정리를 해도 되는가. 안 되면 그 이유. 예전 "쉴 때 정리하기" 꺼 둠 값(memory_tidy)은 보지 않는다 */
 export async function tidyBlock(): Promise<string | null> {
+  if (!isClaudeActive()) return "Claude 프로필이 아님"; // 기억을 합치고 원본을 지우는 일이라 로컬 큰 모델엔 안 연다(사용자 결정 2026-12-23)
   if ((await settingsApi.get(DAY_KEY).catch(() => null)) === today()) return "오늘 이미 함";
   return restBlock();
 }
@@ -77,7 +78,7 @@ export async function tidyNow(): Promise<void> {
 
 /**
  * 아직 한 번도 안 묶었으면(업데이트 뒤) 쉴 때를 기다리지 않고 묶는다 — 폰은 켜 둔 채 졸 일이 드물고, 갈래 그림은 잘게 쪼개진다.
- * 막는 조건(Claude 프로필·예산·밥·산책)은 쉴 때와 같고, 기기마다 하루 한 번만 해 본다(groupBrain). 한 번 묶이면 다시 안 한다
+ * 막는 조건(큰 모델·예산·밥·산책)은 쉴 때와 같고, 기기마다 하루 한 번만 해 본다(groupBrain). 한 번 묶이면 다시 안 한다
  */
 export async function firstBrain(): Promise<void> {
   if (running) return;

@@ -26,7 +26,7 @@ import { findDangerReason, findExternalSendReason, isSafeReadOnly } from "./dang
 import { outboundConcern } from "./outbound-guard";
 import { docMakePreview } from "./doc-make";
 import type { DocFile } from "../lib/docs";
-import { isClaudeActive, shouldUseNativeTools, useSettingsStore } from "../stores/settingsStore";
+import { canSeeImages, isBigModel, isClaudeActive, shouldUseNativeTools, useSettingsStore } from "../stores/settingsStore";
 import { rasterizeForLlm } from "../lib/image";
 import type {
   AgentStep,
@@ -58,7 +58,7 @@ const LIMITS = {
 /**
  * Claude 프로필의 상한. Claude Code(Agent SDK)의 루프는 모델이 툴 없이 답할 때까지 돌고,
  * 턴 수·시간 상한이 기본으로 없다 — 끝없이 돌면 사용자가 멈춘다. 여기선 턴 100 만 둔다.
- * 돈은 claudeBudget 의 월 예산이 따로 막는다.
+ * 돈은 claudeBudget 의 월 예산이 따로 막는다. 로컬은 그런 선이 없어 큰 모델이어도 LIMITS 를 쓴다(사용자 결정 2026-12-23).
  */
 const CLAUDE_LIMITS = {
   iterations: 100,
@@ -103,8 +103,8 @@ function injectErrorSearchHint(
   result: CodeExecResult,
   language?: string
 ): string {
-  // Claude 는 오류를 보고 스스로 고친다. 힌트를 붙이면 판단을 좁힌다(claude-rules 와 같은 이유).
-  if (!result.exit_code || isClaudeActive()) return summary;
+  // 큰 모델은 오류를 보고 스스로 고친다. 힌트를 붙이면 판단을 좁힌다(claude-rules 와 같은 이유).
+  if (!result.exit_code || isBigModel()) return summary;
   const rawErr = (result.stderr ?? result.stdout ?? "").trim().slice(0, 400);
   const hint = language === "applescript" ? APPLESCRIPT_ERROR_HINT : ERROR_SEARCH_HINT;
   return `${summary}${hint}\n오류 요약: ${sanitize(rawErr) || `exit_code=${result.exit_code}`}`;
@@ -301,7 +301,7 @@ async function runCall(
     const errMsg = err instanceof Error ? err.message : String(err);
     step.errorMessage = errMsg;
     step.status = "error";
-    step.summary = `오류: ${sanitize(errMsg)}${isClaudeActive() ? "" : ERROR_SEARCH_HINT}`;
+    step.summary = `오류: ${sanitize(errMsg)}${isBigModel() ? "" : ERROR_SEARCH_HINT}`;
     return step;
   }
 }
@@ -531,7 +531,7 @@ async function imagesToReview(executed: ExecutedCall[]): Promise<ContentPart[] |
 /**
  * web.scrape 가 받은 페이지 이미지를 모델이 받는 PNG 로 굽는다. 이 이미지는 남의 페이지에서 온
  * 것이라 user 메시지(사용자의 말)가 아니라 그 툴 결과(tool_result) 안에 실린다(agent-context).
- * 볼 수 없는 경로(Claude native 가 아님)면 버린다.
+ * 볼 수 없는 경로(canSeeImages 가 아니거나 json 모드)면 버린다.
  */
 async function preparePageImages(executed: ExecutedCall[], canSee: boolean, sent: () => LlmMessage[]): Promise<void> {
   for (const { step } of executed) {
@@ -588,8 +588,9 @@ export async function* runAgentLoop(
   // 메시지 형식과 어긋나므로, 강등은 다음 사용자 메시지부터 반영된다.
   const native = shouldUseNativeTools();
   // Claude 는 Claude Code 처럼 돈다: 툴 오류는 그대로 돌려주고, 실패 사다리(힌트·잠금·중단)와
-  // 반복 끊기 없이 모델이 끝낼 때까지 간다. 이 장치들은 같은 실수를 되풀이하는 작은 모델용이다.
-  const claude = isClaudeActive();
+  // 반복 끊기 없이 모델이 끝낼 때까지 간다. 이 장치들은 로컬 모델용이다 — 큰 로컬 모델에도 둔다(사용자 결정 2026-12-23).
+  const big = isBigModel();
+  const claude = isClaudeActive(); // 캐시에 맞춘 메시지 모양·기기 밖 개인정보 확인은 Claude 만
   const limits = claude ? CLAUDE_LIMITS : LIMITS;
   // 관련 기억은 요청 시작 때 한 번만 떠올린다. 사용자 입력은 요청 안에서 안 바뀌므로
   // 턴마다 다시 검색할 이유가 없다(턴당 IPC 왕복 하나를 아낀다).
@@ -598,10 +599,10 @@ export async function* runAgentLoop(
   const question = userContent ?? userInput;
   const context = new AgentContext(
     chatHistory,
-    // Claude 는 시각·기억을 여기서 한 번 붙여 요청 내내 같은 글을 보낸다(agentContextPrefix). 자리는 질문 뒤 — 질문 조각이 다음
+    // 큰 모델은 시각·기억을 여기서 한 번 붙여 요청 내내 같은 글을 보낸다(agentContextPrefix). Claude 의 자리는 질문 뒤 — 질문 조각이 다음
     // 질문의 대화 기록과 글자가 같아야 캐시가 이어진다(claude-messages 의 CACHE.questionMark, 끄면 예전처럼 질문 앞)
-    !claude ? question
-      : CACHE.on && CACHE.questionMark ? questionWithContext(question, agentContextPrefix(userInput, memories))
+    !big ? question
+      : claude && CACHE.on && CACHE.questionMark ? questionWithContext(question, agentContextPrefix(userInput, memories))
       : withPrefix(question, agentContextPrefix(userInput, memories)),
     native,
     getModelContextLength(),
@@ -657,7 +658,7 @@ export async function* runAgentLoop(
     let cut: "interjected" | "repetition" | "thinking-loop" | null = null;
     let streamedThinking = "";
     try {
-      for await (const ev of agentTurnStream(claude ? context.toMessages() : withPlan(context.toMessages(), plan), userInput, i, memories, trackUsage, signal)) {
+      for await (const ev of agentTurnStream(claude ? context.toMessages() : withPlan(context.toMessages(), plan), userInput, i, big ? null : memories, trackUsage, signal)) {
         if (ev.type === "thinking") {
           streamedThinking += ev.text;
           yield { type: "thinking_token", token: ev.text };
@@ -992,8 +993,9 @@ export async function* runAgentLoop(
     }
 
     // native 모드는 tool_call 마다 결과 메시지가 짝으로 있어야 하므로 반복분도 싣는다.
-    const review = native && claude ? await imagesToReview(executed) : null;
-    await preparePageImages(executed, native && claude, () => context.toMessages());
+    const see = native && canSeeImages();
+    const review = see ? await imagesToReview(executed) : null;
+    await preparePageImages(executed, see, () => context.toMessages());
     context.addTurn({
       text: turn.text,
       calls: [...executed, ...repeated],

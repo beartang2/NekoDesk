@@ -1,12 +1,11 @@
 import { memoryApi, settingsApi } from "../api/tauri";
-import { WEB_SEARCH_MODEL } from "../lib/claude-models";
 import { timeZone } from "../lib/time";
 import { followState } from "../neko/presence";
 import { findUrls, httpSources, listWalkLog, type WalkRecord } from "../neko/walkLog";
 import { autoBlockReason } from "../stores/claudeBudget";
-import { isClaudeActive } from "../stores/settingsStore";
+import { isBigModel, isClaudeActive } from "../stores/settingsStore";
 import { growNote, listKnowledge, saveNote, type KnowNote } from "./knowledge-notes";
-import { claudeJson } from "./llm-transport";
+import { askJson } from "./ask-json";
 import { leaksFact, loadMind, updateMind } from "./neko-mind";
 import { runSubagent } from "./subagent";
 import type { Memory, ToolName } from "./types";
@@ -62,10 +61,10 @@ const STRUCT_SCHEMA = {
 
 /**
  * 낮잠 때 하루 한 번(neko/memoryTidy — 묶기 다음): 못 푼 궁금한 것이 다섯 개를 넘으면 가장 오래된 하나를 격리된 하위 에이전트(웹 검색만,
- * 궁금한 것 한 줄만 — 기억·성격 글 없음)로 조사해 노트에 넣고 목록에서 뺀다. Claude·예산·이 기기가 앞일 때만. 했으면 노트, 아니면 null
+ * 궁금한 것 한 줄만 — 기억·성격 글 없음)로 조사해 노트에 넣고 목록에서 뺀다. 큰 모델·(Claude 면)예산·이 기기가 앞일 때만. 했으면 노트, 아니면 null
  */
 export async function researchWonder(signal?: AbortSignal, now = new Date()): Promise<KnowNote | null> {
-  if (!isClaudeActive() || autoBlockReason() || followState() !== null) return null;
+  if (!isBigModel() || (isClaudeActive() && autoBlockReason()) || followState() !== null) return null;
   const day = ymd(now);
   if ((await settingsApi.get(DAY_KEY).catch(() => null)) === day) return null;
   const mind = await loadMind();
@@ -82,8 +81,8 @@ export async function researchWonder(signal?: AbortSignal, now = new Date()): Pr
   await settingsApi.set(TRIED_KEY, JSON.stringify(keep)).catch(() => {});
   const findings = await runSubagent(`이 궁금증을 검색해 알아보고, 알게 된 사실을 출처와 함께 짧게 알려줘.\n궁금한 것: ${ask}`, signal, RESEARCH_TOOLS).catch(() => "");
   if (!findings || signal?.aborted) return null;
-  // 조사 글에서 알게 된 사실 줄만 뽑는다(Haiku 구조 답). 조사 글은 노트에 안 남긴다
-  const r = (await claudeJson(WEB_SEARCH_MODEL, "조사 글에서 알게 된 사실을 한 문장씩 뽑는다. 정해진 JSON 꼴로만 답한다.",
+  // 조사 글에서 알게 된 사실 줄만 뽑는다(askJson 구조 답). 조사 글은 노트에 안 남긴다
+  const r = (await askJson("조사 글에서 알게 된 사실을 한 문장씩 뽑는다. 정해진 JSON 꼴로만 답한다.",
     `## 궁금한 것\n${ask}\n\n## 조사 글\n${findings.slice(0, 4000)}\n\n## 할 것\n조사 글이 궁금한 것에 답한 사실만 한 문장씩, 나중에 따로 읽어도 뜻이 통하게. 답이 없으면 빈 배열.`,
     STRUCT_SCHEMA, signal).catch(() => null)) as { learned?: unknown } | null;
   const learned = Array.isArray(r?.learned) ? r.learned.filter((x): x is string => typeof x === "string" && !!x.trim()) : [];
@@ -113,18 +112,18 @@ const SEED_SCHEMA = {
 };
 
 /**
- * 노트가 한 장도 없으면 쌓인 산책 기록의 알게 된 것으로 첫 노트를 만든다(사용자 결정) — Haiku 한 번으로 주제별로 묶는다. Claude 일 때만.
+ * 노트가 한 장도 없으면 쌓인 산책 기록의 알게 된 것으로 첫 노트를 만든다(사용자 결정) — 모델 한 번(askJson)으로 주제별로 묶는다. 큰 모델일 때만.
  * 켠 뒤 동기화를 기다렸다가 부른다(다른 기기가 이미 만들었으면 노트가 있다). 만든 장 수
  */
 export async function seedFromWalks(signal?: AbortSignal, now = new Date()): Promise<number> {
-  if (!isClaudeActive() || autoBlockReason()) return 0;
+  if (!isBigModel() || (isClaudeActive() && autoBlockReason())) return 0;
   if ((await listKnowledge()).length) return 0;
   const recs = (await listWalkLog()).filter((r) => r.learned.length).slice(0, 30);
   if (!recs.length) return 0;
   const memories = await memoryApi.list().catch((): Memory[] => []);
   const leaks = leaksWith(memories);
   const input = recs.map((r) => `### 산책 ${r.id}\n${r.learned.map((l) => `- ${l}`).join("\n")}`).join("\n\n");
-  const out = (await claudeJson(WEB_SEARCH_MODEL, "산책에서 알게 된 것들을 주제별 지식 노트로 묶는다. 정해진 JSON 꼴로만 답한다.",
+  const out = (await askJson("산책에서 알게 된 것들을 주제별 지식 노트로 묶는다. 정해진 JSON 꼴로만 답한다.",
     `${input}\n\n## 할 것\n같은 주제의 줄을 한 노트로 묶어. 노트마다 짧은 주제 이름(40자 안), 갈래 한두 낱말, 알게 된 것 줄(8개까지, 같은 말은 하나로), 그 줄이 나온 산책 번호.`,
     SEED_SCHEMA, signal).catch(() => null)) as { notes?: { topic: string; field: string; lines: string[]; walks: string[] }[] } | null;
   let made = 0;

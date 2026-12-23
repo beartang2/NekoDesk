@@ -14,7 +14,7 @@ import {
   type ScheduleRange,
 } from "../api/tauri";
 import { appEvents, requestWordchainFirstWord } from "../lib/events";
-import { isClaudeActive, isNewsReady, useSettingsStore } from "../stores/settingsStore";
+import { canSeeImages, isBigModel, isClaudeActive, isNewsReady, useSettingsStore } from "../stores/settingsStore";
 import { getFile, getStoredFileNames } from "./file-store";
 import { drawTraceMap, traceLineArt } from "./line-trace";
 import { useMessageStore } from "../stores/messageStore";
@@ -108,8 +108,8 @@ interface FallbackSearch {
 type WebSearchResult = SearchResult[] | NativeSearchResult | FallbackSearch;
 
 function summarizeWebSearch(r: WebSearchResult): string {
-  // 작은 모델은 컨텍스트가 빠듯해 셋만 본다. Claude 는 받은 걸 다 본다(검색기가 최대 5개를 준다).
-  if (Array.isArray(r)) return summarizeSearch(r.slice(0, isClaudeActive() ? undefined : 3));
+  // 작은 모델은 컨텍스트가 빠듯해 셋만 본다. 큰 모델은 받은 걸 다 본다(검색기가 최대 5개를 준다).
+  if (Array.isArray(r)) return summarizeSearch(r.slice(0, isBigModel() ? undefined : 3));
   if ("fallback" in r) return `[내장 웹 검색 실패 — ${r.fallback}. DuckDuckGo 결과로 대신해]\n${summarizeSearch(r.results)}`;
   const sources = r.sources
     .map((s) => `- ${s.title || s.url} (${s.url})${s.page_age ? ` · ${s.page_age}` : ""}`)
@@ -496,11 +496,11 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
   "neko.self": {
     name: "neko.self",
     description: "네 지금 모습, 있는 곳, 하고 있는 일, 잠·산책 상태, 최근 몇 시간 한 일을 본다",
-    // 그림은 볼 수 있는 Claude 에게만 — 작은 모델의 도구 설명은 늘리지 않는다
-    get params(): JsonSchema { return isClaudeActive() ? SELF_PARAMS : NO_PARAMS; },
+    // 그림은 볼 수 있는 모델에게만(canSeeImages) — 작은 모델의 도구 설명은 늘리지 않는다
+    get params(): JsonSchema { return canSeeImages() ? SELF_PARAMS : NO_PARAMS; },
     readOnly: true,
     // portrait: 제 모습을 그릴 때 보는 그림 한 장(neko/selfPortrait). 그때는 상태 글 대신 그림과 색값만 온다
-    execute: async (p) => (p["portrait"] === true && isClaudeActive() ? (await import("../neko/selfPortrait")).selfPortrait() : selfStateText()),
+    execute: async (p) => (p["portrait"] === true && canSeeImages() ? (await import("../neko/selfPortrait")).selfPortrait() : selfStateText()),
     summarize: (r) => (typeof r === "string" ? r : (r as { text: string }).text),
   },
 
@@ -672,7 +672,7 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     },
   },
 
-  // 채팅에서 만든 프로그램을 선물함 '실험' 탭에(docs/neko-chat-files.md §2). Claude 만. 넣을지는 모델이 정한다. 이번 대화에서 만든 HTML 파일
+  // 채팅에서 만든 프로그램을 선물함 '실험' 탭에(docs/neko-chat-files.md §2). 큰 모델만. 넣을지는 모델이 정한다. 이번 대화에서 만든 HTML 파일
   // (file)은 맥·폰 둘 다, 상자 JS(code)는 맥만 — 폰은 칸·설명에서 code 를 뺀다(설명은 늘리지 않는다)
   "program.add": {
     name: "program.add",
@@ -734,8 +734,8 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     readOnly: true,
     execute: async (p) => {
       const res = await invoke<ScrapResult>("web_scrape", { url: p["url"] as string });
-      // 이미지는 볼 수 있는 Claude 에게만. 못 받은 이미지는 건너뛴다.
-      if (p["images"] !== true || !isClaudeActive() || !res.images?.length) return res;
+      // 이미지는 볼 수 있는 모델에게만. 못 받은 이미지는 건너뛴다.
+      if (p["images"] !== true || !canSeeImages() || !res.images?.length) return res;
       const got = await Promise.allSettled(res.images.map((url) => invoke<string>("web_image", { url })));
       const page_images = got.flatMap((g) => (g.status === "fulfilled" ? [g.value] : []));
       // 붙인 그림의 주소 — 네코가 그 그림을 image.trace 로 밑그림 삼을 때 넘긴다.
@@ -746,7 +746,7 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
       const res = r as ScrapResult;
       // 500자면 기사 첫 문단도 다 못 담는다 — Claude 는 "본문이 잘려서 확인 못 했어" 를 되풀이했다.
       // Rust 는 2만 자까지 준다. 작은 모델만 예전처럼 짧게.
-      if (!isClaudeActive()) return `[${res.title}]\n${res.content.slice(0, 500)}`;
+      if (!isBigModel()) return `[${res.title}]\n${res.content.slice(0, 500)}`;
       const n = res.page_images?.length ?? 0;
       const urls = (r as { page_image_urls?: string[] }).page_image_urls ?? [];
       const note = n
@@ -857,11 +857,11 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     readOnly: false,
     changes: true,
     execute: async (p) => {
-      // 이 도구를 부른 대화: 답을 쓰는 중인 세션이 하나면 그것, 아니면 열린 세션. 색·제목은 사진을 보는 Claude 만 고른다
+      // 이 도구를 부른 대화: 답을 쓰는 중인 세션이 하나면 그것, 아니면 열린 세션. 색·제목은 사진을 보는 모델만 고른다
       const all = useMessageStore.getState().messages;
       const running = Object.keys(all).filter((id) => all[id]?.some((m) => m.isStreaming));
       const sid = running.length === 1 ? running[0] : useSessionStore.getState().activeId;
-      return framePicture(p, all[sid] ?? [], isClaudeActive());
+      return framePicture(p, all[sid] ?? [], canSeeImages());
     },
     summarize: (r) => {
       const v = r as { title: string; added: boolean };
@@ -1580,7 +1580,7 @@ export function getAllTools(): ToolEntry[] {
     .filter((t) => onThisDevice(t.name) && !(imageOff && t.name === "image.generate") && (news || !t.name.startsWith("news.")) && (figures !== "off" || t.name !== "news.figure"))
     .filter((t) => appleCalLinked || t.name !== "schedule.edit") // 애플 캘린더를 연결했을 때만
     .filter((t) => t.name !== "doc.make" || (DOC_MAKE_GATE.on && isClaudeActive())) // 문서 만들기는 Claude 서버 실행 칸이라 Claude 프로필에서만
-    .filter((t) => t.name !== "program.add" || isClaudeActive()) // 실험 넣기는 산책 실험처럼 Claude 프로필에서만(맥·폰)
+    .filter((t) => t.name !== "program.add" || isBigModel()) // 실험 넣기는 산책 실험처럼 큰 모델에서만(맥·폰)
     .map((t) => (figures !== "off" && t.name === "news.publish" ? withFigureParams(t) : t));
 }
 

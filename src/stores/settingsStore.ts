@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { newsApi, secretsApi, settingsApi } from "../api/tauri";
 import { claudeContextCap, isClaudeUrl, maxOutputTokensFor } from "../lib/claude-models";
+import { serverSeesImages } from "../lib/imageBlock";
 
 /**
  * LLM 관련 설정 스토어 (llm_url / gen_params / system_prompt / user_profile).
@@ -181,6 +182,8 @@ interface SettingsStore {
   newsToken: boolean;
   /** auto 모드에서 서버가 `tools` 를 거부해 json 으로 내려앉았다. 영속화하지 않는다. */
   nativeToolsDegraded: boolean;
+  /** 지금 서버가 알려 준 모델 파라미터 수(llm-client fetchLoadedModel). 안 알려 주면 null. 영속화하지 않는다 */
+  modelParams: number | null;
   setLlmUrl: (url: string) => void;
   setGenParams: (p: GenParams) => void;
   /** null 이면 삭제(기본값으로 복귀). */
@@ -224,12 +227,14 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
   newsSite: "",
   newsToken: false,
   nativeToolsDegraded: false,
+  modelParams: null,
 
   setLlmUrl: (url) => {
     localStorage.setItem(K.llmUrl, url);
     const genParams = fitGenParams(get().genParams, url);
     if (genParams !== get().genParams) localStorage.setItem(K.genParams, JSON.stringify(genParams));
-    set({ llmUrl: url, genParams });
+    // 다른 서버면 알려 줄 때까지 작은 모델로 본다
+    set({ llmUrl: url, genParams, ...(url === get().llmUrl ? {} : { modelParams: null }) });
   },
   setGenParams: (p) => {
     const genParams = fitGenParams(p, get().llmUrl);
@@ -393,10 +398,25 @@ export function claudeContextFor(model: string): number {
   return claudeContextCap(model, useSettingsStore.getState().claudeContext[model]);
 }
 
-/** 이번 호출에 native tool calling 을 쓸 것인가. */
-/** 지금 Claude 프로필로 묻고 있는가. 큰 모델에게만 주는 것(원칙 규칙·그림 확인·스킬 본문)을 가를 때 본다. */
+/** 지금 Claude 프로필로 묻고 있는가. Anthropic 에만 있는 것(전송·캐시·예산·내장 검색·문서 만들기)과 기기 밖 개인정보를 가를 때 본다. */
 export function isClaudeActive(): boolean {
   return isClaudeUrl(useSettingsStore.getState().llmUrl);
+}
+
+/** 이만큼부터 큰 모델(파라미터 수). 4B 는 작고 27B·35B 는 크다 */
+export const BIG_MODEL_PARAMS = 20e9;
+
+/**
+ * 스스로 판단하게 둘 큰 모델인가(사용자 결정 2026-12-23): Claude 이거나, 서버가 알려 준 파라미터 수가 기준 이상.
+ * 네코가 혼자 하는 일·말의 겉모양 가르기·검색 결과 자르기를 가를 때 본다(행동 규칙·루프 안전장치·기억 정리는 Claude 만). 이름으로 짐작하지 않는다 — 서버가 안 알려 주면 작은 모델이다.
+ */
+export function isBigModel(): boolean {
+  return isClaudeActive() || (useSettingsStore.getState().modelParams ?? 0) >= BIG_MODEL_PARAMS;
+}
+
+/** 도구가 가져온 그림을 보여 줄 모델인가: Claude 이거나, 그림을 본다고 서버가 알려 준 큰 모델 */
+export function canSeeImages(): boolean {
+  return isClaudeActive() || (isBigModel() && serverSeesImages(useSettingsStore.getState().llmUrl));
 }
 
 /**
@@ -411,6 +431,7 @@ export function isNewsReady(): boolean {
 export const newsReadyOf = (s: Pick<SettingsStore, "llmUrl" | "newsToken" | "newsSite">): boolean =>
   isClaudeUrl(s.llmUrl) && s.newsToken && s.newsSite.trim() !== "";
 
+/** 이번 호출에 native tool calling 을 쓸 것인가. */
 export function shouldUseNativeTools(): boolean {
   const { toolMode, nativeToolsDegraded, llmUrl } = useSettingsStore.getState();
   // json 모드는 llama.cpp 의 GBNF grammar 로 출력을 묶는 방식이라 Claude 에선 성립하지 않는다.

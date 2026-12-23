@@ -40,7 +40,7 @@ vi.mock("./furniture-draw", () => ({ drawFurniture: (...a: unknown[]) => furnish
 vi.mock("./wear-draw", () => ({ drawWear: (...a: unknown[]) => dress(...(a as [])) }));
 // 공부 산책의 만들기·확인(실행 상자)은 program-make.test 가 따로 본다
 vi.mock("./program-make", () => ({ studyTask: (t: string | null) => `공부 과제: ${t}`, NOTES_MAX: 3000, makeProgram: (...a: unknown[]) => make(...a) }));
-vi.mock("../stores/settingsStore", async (orig) => ({ ...(await orig<typeof import("../stores/settingsStore")>()), isClaudeActive: () => claude.on }));
+vi.mock("../stores/settingsStore", async (orig) => ({ ...(await orig<typeof import("../stores/settingsStore")>()), isClaudeActive: () => claude.on, isBigModel: () => claude.on }));
 vi.mock("../api/tauri", () => ({
   memoryApi: { list: vi.fn(async () => []) },
   giftsApi: { add: vi.fn(async () => {}), patch: vi.fn(async () => true), remove: vi.fn(async () => {}) },
@@ -686,7 +686,7 @@ describe("공부 산책 — 만든 프로그램(docs/neko-program-gift.md)", () 
     expect(r.gift?.kind).toBe("trinket");
   });
 
-  it("줄 수 있는 조건: 맥·Claude 프로필·30개 아래·워커와 OffscreenCanvas(하루 상한은 없다)", () => {
+  it("줄 수 있는 조건: 맥·큰 모델·30개 아래·워커와 OffscreenCanvas(하루 상한은 없다)", () => {
     expect(programReady(0)).toBe(true);
     expect(programReady(29)).toBe(true);
     expect(programReady(30)).toBe(false);

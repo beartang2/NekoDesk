@@ -6,7 +6,7 @@ const h = vi.hoisted(() => ({
   settings: new Map<string, string>(),
   write: vi.fn(),
   notify: vi.fn(async () => {}),
-  claude: true,
+  big: true,
   leader: null as number | null,
 }));
 vi.mock("../api/tauri", () => ({
@@ -16,7 +16,7 @@ vi.mock("../api/tauri", () => ({
 vi.mock("../agent/day-close", async (orig) => ({ ...(await orig<typeof import("../agent/day-close")>()), writeDiary: h.write }));
 vi.mock("../lib/notify", () => ({ notifyIfAway: h.notify }));
 vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null, autoBlockReason: () => null }));
-vi.mock("../stores/settingsStore", async (orig) => ({ ...(await orig<typeof import("../stores/settingsStore")>()), isClaudeActive: () => h.claude }));
+vi.mock("../stores/settingsStore", async (orig) => ({ ...(await orig<typeof import("../stores/settingsStore")>()), isClaudeActive: () => h.big, isBigModel: () => h.big }));
 vi.mock("./presence", () => ({ leaderUsedAt: () => h.leader }));
 vi.mock("./director/stores", () => ({ nekoWrites: (p: Promise<unknown>) => p, useNekoApp: { getState: () => ({ lastActiveAt: -1e9 }) } }));
 
@@ -26,13 +26,13 @@ import { appEvents } from "../lib/events";
 import { DOODLE_MAX, diaryWeather, listDiary, parseDiary, saveDiary } from "./nekoDiary";
 
 const at = (d: number, hh: number, mm = 0) => new Date(2026, 11, d, hh, mm);
-const base: Moment = { now: at(5, 20, 0), setting: DEFAULT_SETTING, done: null, running: false, idleMs: 600_000, claude: true, budgetBlocked: false, leaderUsedAt: null };
+const base: Moment = { now: at(5, 20, 0), setting: DEFAULT_SETTING, done: null, running: false, idleMs: 600_000, big: true, budgetBlocked: false, leaderUsedAt: null };
 
 beforeEach(() => {
   h.settings.clear();
   h.write.mockReset();
   h.notify.mockClear();
-  h.claude = true;
+  h.big = true;
   h.leader = null;
   useMessageStore.setState({ messages: {} });
 });
@@ -71,7 +71,7 @@ describe("때", () => {
   });
   it("꺼 둠·작은 모델·예산 다 씀이면 안 한다", () => {
     expect(decide({ ...base, setting: { on: false, at: "20:00" } })).toBe("no");
-    expect(decide({ ...base, claude: false })).toBe("no");
+    expect(decide({ ...base, big: false })).toBe("no");
     expect(decide({ ...base, budgetBlocked: true })).toBe("no");
   });
   it("다른 기기가 앞이면 그 기기에 맡기고, 앞 기기가 1시간 넘게 안 쓰였으면 이 기기가 한다", () => {
