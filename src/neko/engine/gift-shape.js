@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { pixelate, PIXEL_LOOK } from "./pixelate.js";
+import { pixelate, pixelInner, PIXEL_LOOK } from "./pixelate.js";
 /**
  * 선물 모양: 모델이 적은 도형 목록(데이터)을 검사하고, 네코와 같은 그림체로 그린다. 설계: docs/neko-gifts.md §2.
  *
@@ -518,9 +518,10 @@ function stampParts(ctx, shape, m, min, t) {
 const PIXEL_CTX = new WeakMap();
 /**
  * 이 캔버스 문맥에 그리는 모양을 도트로. cell = 도트 한 칸의 캔버스 px(0·null 이면 원래대로),
- * fine = 속을 몇 배 가늘게 그리나(기본 1. 2 면 바깥 모양·윤곽선은 cell 그대로, 속만 반 칸 — pixelate 의 inner)
+ * fine = 속을 몇 배 가늘게 그리나(기본 1. 2 면 바깥 모양·윤곽선은 cell 그대로, 속만 반 칸 — pixelate 의 inner).
+ * 잔 칸이 기기 1px 이 되면 속이 원래 그림과 똑같아 보여 큰 칸으로 그린다(pixelInner)
  */
-export function setShapePixel(ctx, cell, fine = 1, glow = PIXEL_GLOW) { if (ctx) { if (cell > 0) PIXEL_CTX.set(ctx, { cell, fine: fine > 1 ? Math.round(fine) : 1, glow }); else PIXEL_CTX.delete(ctx); } }
+export function setShapePixel(ctx, cell, fine = 1, glow = PIXEL_GLOW) { if (ctx) { if (cell > 0) PIXEL_CTX.set(ctx, { cell, fine: pixelInner(cell, Math.round(fine)) ? Math.round(fine) : 1, glow }); else PIXEL_CTX.delete(ctx); } }
 /**
  * 픽셀 모드에서 빛무리를 그리는 방식(사용자 2026-12-19: 빛나는 물건은 일반 빛과 면으로 된 반투명 픽셀을 섞어서):
  *   soft 부드러운 빛 그대로 · steps 반투명 도트 띠 셋 · mix 부드러운 빛(옅게) 위에 도트 띠 · dither 도트 띠 + 바깥은 바둑판으로 흩어짐

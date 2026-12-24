@@ -1667,6 +1667,13 @@ html.phone .chat-aurora {
   font-weight: 600;
 }
 
+/* 돌릴 폴더: 정해 준 때만. 끝이 잘리면 다른 폴더로 보일 수 있어 줄을 바꿔 다 보인다 */
+.confirm-banner__dir {
+  color: var(--text-secondary);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
 .confirm-banner__code {
   font-family: inherit;
   font-size: 12px;

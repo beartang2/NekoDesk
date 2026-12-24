@@ -103,5 +103,7 @@ export const PIXEL_REF: number;
 export function pixelCell(S: number, dpr: number, size?: string | null): number;
 /** 눈·수염을 몇 배 가늘게 그리나: 한 칸(px)의 가장 작은 약수(짝수면 2, 3px 면 3). 한 칸이 1px 이면 1 */
 export function pixelFine(S: number, dpr: number, size?: string | null): number;
+/** 소품의 속을 잔 칸으로 그려도 되나: 잔 칸이 기기 2px 은 될 때만 */
+export function pixelInner(cell: number, fine: number): boolean;
 /** 앱이 쓰는 도트 그림의 기본값(윤곽선·눈·색) */
 export const PIXEL_LOOK: Readonly<Partial<PixelOptions>>;
