@@ -1,0 +1,95 @@
+/** 복셀을 화면에 그리는 WebGL2. 라이브러리를 안 쓴다: 셰이더 하나로 블록·그림자·빛무리를 다 그린다 */
+import { STRIDE, type MeshData } from "./voxel-mesh";
+
+/** 열 우선 4×4 */
+export type Mat4 = Float32Array;
+export const ident = (): Mat4 => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+export function mul(a: Mat4, b: Mat4): Mat4 { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k]; return o; }
+/** 옮기고 → 돌리고(y·x·z) → 키운다 */
+export function place(x: number, y: number, z: number, ry = 0, rx = 0, rz = 0, s: number | readonly [number, number, number] = 1): Mat4 {
+  const [a, b] = [Math.cos(ry), Math.sin(ry)], [c, d] = [Math.cos(rx), Math.sin(rx)], [e, f] = [Math.cos(rz), Math.sin(rz)], [sx, sy, sz] = typeof s === "number" ? [s, s, s] : s;
+  return new Float32Array([(a * e + b * d * f) * sx, c * f * sx, (a * d * f - b * e) * sx, 0, (b * d * e - a * f) * sy, c * e * sy, (b * f + a * d * e) * sy, 0, b * c * sz, -d * sz, a * c * sz, 0, x, y, z, 1]);
+}
+/** at 을 축으로 돌린다 */
+export const around = (at: readonly [number, number, number], m: Mat4): Mat4 => mul(mul(place(at[0], at[1], at[2]), m), place(-at[0], -at[1], -at[2]));
+
+/** half 가 있으면 멀고 가까움이 없는 카메라(화면 반 높이), 없으면 fov 로 원근 */
+export interface Camera { yaw: number; pitch: number; at: readonly [number, number, number]; dist: number; half?: number; fov?: number; aspect: number }
+export function viewOf(c: Camera): { m: Mat4; /** 카메라를 마주 보는 판(빛무리) */ face: (x: number, y: number, z: number, r: number) => Mat4 } {
+  const ex = c.at[0] + Math.sin(c.yaw) * Math.cos(c.pitch) * c.dist, ey = c.at[1] + Math.sin(c.pitch) * c.dist, ez = c.at[2] + Math.cos(c.yaw) * Math.cos(c.pitch) * c.dist;
+  // place 의 회전은 직교라 뒤집은 것이 역변환이다
+  const r = place(0, 0, 0, c.yaw, -c.pitch), back = new Float32Array([r[0], r[4], r[8], 0, r[1], r[5], r[9], 0, r[2], r[6], r[10], 0, 0, 0, 0, 1]), v = mul(back, place(-ex, -ey, -ez)), n = Math.max(1, c.dist * 0.05), f = c.dist * 4;
+  const p = new Float32Array(16);
+  if (c.half) { p[0] = 1 / (c.half * c.aspect); p[5] = 1 / c.half; p[10] = -2 / (f - n); p[14] = -(f + n) / (f - n); p[15] = 1; }
+  else { const t = 1 / Math.tan((c.fov ?? 0.44) / 2); p[0] = t / c.aspect; p[5] = t; p[10] = (f + n) / (n - f); p[11] = -1; p[14] = (2 * f * n) / (n - f); }
+  return { m: mul(p, v), face: (x, y, z, s) => place(x, y, z, c.yaw, -c.pitch, 0, s) };
+}
+
+export interface GpuMesh { readonly data: MeshData; readonly tris: number }
+export interface Draw { mesh: GpuMesh; m: Mat4 }
+export interface VoxelView {
+  upload(d: MeshData): GpuMesh;
+  free(m: GpuMesh): void;
+  /** 안 비치는 것 먼저, 비치는 것은 준 순서대로 */
+  draw(cam: Mat4, list: readonly Draw[], tone?: Tone): void;
+  resize(w: number, h: number, dpr?: number): void;
+  destroy(): void;
+}
+/** 빛: 물건마다 다르게 두지 않고 장면에 하나 — 네코·가구·선물이 한 그림으로 보이게 하는 첫째 규칙 */
+export interface Tone { /** 햇빛이 오는 쪽 */ sun?: readonly [number, number, number]; /** 그늘이 물드는 색(0~1) */ shade?: readonly [number, number, number]; /** 그늘 세기 */ deep?: number }
+
+const VS = `#version 300 es
+in vec3 p;in vec3 n;in vec4 c;in float l;uniform mat4 cam,m;out vec3 N;out vec4 C;out float L;
+void main(){N=mat3(m)*n;C=c;L=l;gl_Position=cam*m*vec4(p,1.);}`;
+// 그늘은 검정이 아니라 보랏빛 갈색 쪽으로(2D 그림의 그늘과 같은 규칙, gift-shape INK)
+const FS = `#version 300 es
+precision mediump float;in vec3 N;in vec4 C;in float L;uniform vec3 sun,shade;uniform float deep;out vec4 o;
+void main(){vec3 c=C.rgb;if(L<1.5){vec3 n=normalize(N);float d=clamp(dot(n,sun)*.5+.5,0.,1.);float k=clamp((1.-d)*deep+(1.-L)*.9,0.,1.);c=mix(c,c*shade,k);c+=max(0.,n.y)*.035;}
+o=vec4(c*C.a,C.a);}`;
+
+/** 못 열면(WebGL2 없음) null — 부르는 쪽이 2D 로 돌아간다 */
+export function createVoxelView(canvas: HTMLCanvasElement): VoxelView | null {
+  const gl = canvas.getContext("webgl2", { alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: "low-power" });
+  if (!gl) return null;
+  type Kept = GpuMesh & { vao: WebGLVertexArrayObject | null; bufs: (WebGLBuffer | null)[] };
+  const kept = new Set<Kept>();
+  let prog: WebGLProgram | null = null, U: Record<string, WebGLUniformLocation | null> = {};
+  const setup = () => {
+    prog = gl.createProgram()!;
+    for (const [type, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]] as const) { const s = gl.createShader(type)!; gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(prog, s); gl.deleteShader(s); }
+    ["p", "n", "c", "l"].forEach((a, i) => gl.bindAttribLocation(prog!, i, a));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error("복셀 셰이더: " + gl.getProgramInfoLog(prog));
+    U = Object.fromEntries(["cam", "m", "sun", "shade", "deep"].map((u) => [u, gl.getUniformLocation(prog!, u)]));
+    gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  };
+  const send = (k: Kept) => {
+    k.vao = gl.createVertexArray(); gl.bindVertexArray(k.vao);
+    k.bufs = [gl.createBuffer(), gl.createBuffer()];
+    gl.bindBuffer(gl.ARRAY_BUFFER, k.bufs[0]); gl.bufferData(gl.ARRAY_BUFFER, k.data.v, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, k.bufs[1]); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, k.data.i, gl.STATIC_DRAW);
+    let off = 0; [3, 3, 4, 1].forEach((n, i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, STRIDE * 4, off); off += n * 4; });
+    gl.bindVertexArray(null);
+  };
+  setup();
+  // 폰은 앱이 뒤로 가면 GPU 를 뺏길 수 있다: 돌려받으면 다시 올린다
+  const lost = (e: Event) => e.preventDefault(), back = () => { setup(); kept.forEach(send); };
+  canvas.addEventListener("webglcontextlost", lost); canvas.addEventListener("webglcontextrestored", back);
+  return {
+    upload(data) { const k: Kept = { data, tris: data.i.length / 3, vao: null, bufs: [] }; kept.add(k); send(k); return k; },
+    free(m) { const k = m as Kept; if (!kept.delete(k)) return; gl.deleteVertexArray(k.vao); k.bufs.forEach((b) => gl.deleteBuffer(b)); },
+    draw(cam, list, tone = {}) {
+      if (gl.isContextLost()) return;
+      gl.viewport(0, 0, canvas.width, canvas.height); gl.clearColor(0, 0, 0, 0); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.useProgram(prog); gl.uniformMatrix4fv(U["cam"], false, cam);
+      const s = tone.sun ?? [0.45, 0.75, 0.5], l = Math.hypot(s[0], s[1], s[2]) || 1, sh = tone.shade ?? [0.68, 0.58, 0.7];
+      gl.uniform3f(U["sun"], s[0] / l, s[1] / l, s[2] / l); gl.uniform3f(U["shade"], sh[0], sh[1], sh[2]); gl.uniform1f(U["deep"], tone.deep ?? 0.78);
+      const put = (d: Draw) => { const k = d.mesh as Kept; gl.uniformMatrix4fv(U["m"], false, d.m); gl.bindVertexArray(k.vao); gl.drawElements(gl.TRIANGLES, k.data.i.length, gl.UNSIGNED_INT, 0); };
+      gl.disable(gl.BLEND); for (const d of list) if (!d.mesh.data.sheer) put(d);
+      gl.enable(gl.BLEND); gl.depthMask(false); for (const d of list) if (d.mesh.data.sheer) put(d);
+      gl.depthMask(true); gl.bindVertexArray(null);
+    },
+    resize(w, h, dpr = 1) { const W = Math.max(1, Math.round(w * dpr)), H = Math.max(1, Math.round(h * dpr)); if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; } },
+    destroy() { canvas.removeEventListener("webglcontextlost", lost); canvas.removeEventListener("webglcontextrestored", back); kept.forEach((k) => { gl.deleteVertexArray(k.vao); k.bufs.forEach((b) => gl.deleteBuffer(b)); }); kept.clear(); gl.deleteProgram(prog); },
+  };
+}
