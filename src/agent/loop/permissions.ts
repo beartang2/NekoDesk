@@ -93,52 +93,74 @@ export function setAutoApprove(on: boolean): void {
 /**
  * code.exec 의 규칙 키.
  *
- * 코드 전체가 아니라 **무엇을 실행하는지**로 묶는다. `git status` 를 승인했다고
+ * 단순한 코드는 **무엇을 실행하는지**로 묶는다. `git status` 를 승인했다고
  * `git push --force` 까지 열리면 안 되므로 shell 은 첫 두 토큰까지 본다
  * (`git status`, `brew install`). AppleScript 는 어느 앱을 조종하는지가 핵심이다.
+ *
+ * 이름 하나로 하는 일을 다 말할 수 없는 코드는 **코드 전체**에 묶는다(`…:exact:<코드>`).
+ * 그 승인은 똑같은 코드에만 통한다. 애매하면 이쪽이다.
  */
 export function execRuleKey(code: string, language: string): string {
   const lang = language.toLowerCase();
+  const src = code.trim();
   if (lang === "applescript" || lang === "osascript") {
-    const app = code.match(/tell\s+application\s+"([^"]+)"/i)?.[1];
+    if (!src) return "code.exec:applescript";
+    const app = soleApp(src);
+    if (app === null) return `code.exec:applescript${EXACT}${src}`;
     return app ? `code.exec:applescript:${app}` : "code.exec:applescript";
   }
   if (lang === "shell" || lang === "sh" || lang === "bash") {
-    const first = firstCommand(code);
-    return first ? `code.exec:shell:${first}` : "code.exec:shell";
+    if (!src) return "code.exec:shell";
+    return `code.exec:shell${simpleCommand(src) ?? `${EXACT}${src}`}`;
   }
   return `code.exec:${lang}`;
 }
 
-/**
- * 셸 코드에서 실제로 실행되는 첫 명령을 뽑는다.
- *
- * 환경변수 대입(`FOO=1 git ...`)을 건너뛰고, 파이프·리다이렉트·`&&` 앞까지만 본다.
- * 서브명령이 있는 도구(git, brew, npm, docker)는 두 토큰을 묶어야 의미가 산다.
- */
+const EXACT = ":exact:";
+
+/** 규칙 키에서 사람이 읽을 부분. `code.exec:shell:git status` → `git status`, 코드 전체 키는 그 코드. */
+export function ruleLabel(ruleKey: string): string {
+  const exact = /^code\.exec:(?:shell|applescript):exact:/.exec(ruleKey);
+  if (exact) return ruleKey.slice(exact[0].length);
+  return ruleKey.split(":").pop() || ruleKey;
+}
+
+/** 서브명령이 있는 도구는 두 토큰을 묶어야 의미가 산다. */
 const SUBCOMMAND_TOOLS = new Set([
   "git", "brew", "npm", "npx", "pnpm", "yarn", "cargo", "docker", "kubectl", "gh", "pip", "pip3",
 ]);
 
-function firstCommand(code: string): string | null {
-  const line = code.trim().split("\n").find((l) => l.trim() && !l.trim().startsWith("#"));
-  if (!line) return null;
+/** 뒤에 받은 것을 대신 실행하는 명령. 이름만으로는 무엇이 도는지 알 수 없다. */
+const RUNS_ANOTHER =
+  /^(?:env|command|builtin|exec|eval|source|\.|time|timeout|nohup|nice|caffeinate|arch|xargs|script|ssh|sh|bash|zsh|dash|ksh|csh|tcsh|fish|osascript|swift|node|deno|bun|php|tclsh|expect|(?:python|perl|ruby|lua)[\d.]*)$/;
 
-  const tokens = line
-    .trim()
-    .split(/[|;&]|\s+/)
-    .filter(Boolean)
-    // 앞에 붙는 환경변수 대입은 명령이 아니다.
-    .filter((t, i, arr) => !(i < arr.length - 1 && /^[A-Za-z_][A-Za-z0-9_]*=/.test(t)));
+/** 단순한 한 줄 명령이면 `:<명령>`, 아니면 null. */
+function simpleCommand(src: string): string | null {
+  // 줄바꿈(스페이스·탭이 아닌 공백 전부), 잇기, 리다이렉트, 치환, 묶음
+  if (/[^\S \t]|[;&|<>`$(){}]/.test(src)) return null;
 
+  const tokens = src.split(/[ \t]+/);
   const head = tokens[0];
-  if (!head) return null;
-  // 경로로 부른 경우 basename 만 (`/usr/bin/git` → `git`)
-  const name = head.split("/").pop() ?? head;
-  if (SUBCOMMAND_TOOLS.has(name) && tokens[1] && !tokens[1].startsWith("-")) {
-    return `${name} ${tokens[1]}`;
-  }
-  return name;
+  // 이름이 글자 그대로가 아닌 것 — 대입, 경로, 따옴표, 이스케이프, 주석. 대문자도(맥은 이름의 대소문자를 안 가린다)
+  if (!/^[a-z0-9_.+-]+$/.test(head) || RUNS_ANOTHER.test(head)) return null;
+  if (head === "find" && /\s-(?:exec|ok|delete)/.test(src)) return null;
+  if (!SUBCOMMAND_TOOLS.has(head) || tokens.length === 1) return `:${head}`;
+
+  const sub = tokens[1];
+  // 플래그가 앞서면 진짜 서브명령이 뒤에 숨는다. 플래그 하나뿐(`npm --version`)일 때만 이름으로 묶는다.
+  if (sub.startsWith("-")) return tokens.length === 2 ? `:${head}` : null;
+  return `:${head} ${sub}`;
+}
+
+/** 조종하는 앱이 하나면 그 이름, 앱을 안 부르면 "", 하나로 말할 수 없으면 null. */
+function soleApp(src: string): string | null {
+  // 다른 코드를 돌리거나 파일에 쓰는 말, 다른 앱을 대신 조종하는 앱, 낱말을 쪼개거나 가리는 표기
+  if (/\b(?:script|javascript|write)\b|System Events|[¬«]|\(\*/i.test(src)) return null;
+
+  const refs = src.match(/\b(?:application|app)\b/gi) ?? [];
+  const names = [...src.matchAll(/\b(?:application|app)\s+"([^"\\\r\n]+)"/gi)].map((m) => m[1]);
+  if (refs.length !== names.length || new Set(names).size > 1) return null;
+  return names[0] ?? "";
 }
 
 /**

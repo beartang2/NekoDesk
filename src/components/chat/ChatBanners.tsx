@@ -5,14 +5,9 @@ import { ConfirmPreview } from "./ConfirmPreview";
 import { stripThink } from "../../lib/replyTags";
 import type { PendingConfirm, PendingClarify } from "../../hooks/useAgentLoop";
 import type { PermissionDecision } from "../../agent/types";
+import { ruleLabel } from "../../agent/loop/permissions";
 import { ChevronDown } from "lucide-react";
 import { Fold } from "../Fold";
-
-/** 규칙 키에서 사람이 읽을 부분만 꺼낸다. `code.exec:shell:git status` → `git status`. */
-function ruleLabel(ruleKey: string): string {
-  const parts = ruleKey.split(":");
-  return parts[parts.length - 1] || ruleKey;
-}
 
 export function ConfirmBanner({
   confirm,

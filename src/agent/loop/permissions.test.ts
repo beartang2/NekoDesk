@@ -6,6 +6,7 @@ vi.mock("../../api/tauri", () => ({
 
 import {
   execRuleKey,
+  ruleLabel,
   parentDir,
   writeRuleKey,
   isAllowed,
@@ -26,19 +27,39 @@ describe("execRuleKey", () => {
 
   it("서브명령이 없는 도구는 이름만", () => {
     expect(execRuleKey("ls -la /tmp", "shell")).toBe("code.exec:shell:ls");
-    expect(execRuleKey("/usr/bin/curl https://x", "shell")).toBe("code.exec:shell:curl");
+    expect(execRuleKey("  ls\t-la \n", "bash")).toBe("code.exec:shell:ls");
   });
 
-  it("앞에 붙은 환경변수 대입을 명령으로 오해하지 않는다", () => {
-    expect(execRuleKey("FOO=1 BAR=2 npm run build", "shell")).toBe("code.exec:shell:npm run");
+  it.each([
+    ["잇기 ;", "ls; pwd"],
+    ["잇기 &&", "ls && pwd"],
+    ["파이프", "cat a.txt | grep x"],
+    ["뒤로 돌리기", "ls & pwd"],
+    ["리다이렉트", "ls > a.txt"],
+    ["입력 리다이렉트", "cat < a.txt"],
+    ["여러 줄", "ls\npwd"],
+    ["CR 로 나눈 줄", "ls\rpwd"],
+    ["주석 뒤 명령", "# 설명\n\nls -la"],
+    ["치환 $( )", "ls $(pwd)"],
+    ["치환 백틱", "ls `pwd`"],
+    ["변수", "ls $HOME"],
+    ["묶음", "{ ls }"],
+    ["대입", "FOO=1 BAR=2 npm run build"],
+    ["경로", "/usr/bin/curl https://x"],
+    ["상대 경로", "./ls"],
+    ["따옴표 친 이름", "'ls' a"],
+    ["이스케이프한 이름", "l\\s a"],
+    ["다른 명령을 돌리는 명령", "env ls"],
+    ["대문자 이름", "ENV ls"],
+    ["인터프리터", "python3.12 a.py"],
+    ["find 의 실행", "find . -name a -exec ls +"],
+    ["서브명령 앞 플래그", "git -C x status"],
+  ])("셸 %s — 코드 전체에 묶는다", (_, code) => {
+    expect(execRuleKey(code, "shell")).toBe(`code.exec:shell:exact:${code}`);
   });
 
-  it("파이프 뒤는 보지 않는다 — 첫 명령이 규칙을 정한다", () => {
-    expect(execRuleKey("cat a.txt | grep x", "shell")).toBe("code.exec:shell:cat");
-  });
-
-  it("주석과 빈 줄을 건너뛴다", () => {
-    expect(execRuleKey("# 설명\n\nls -la", "shell")).toBe("code.exec:shell:ls");
+  it("코드 전체 키는 글자 하나만 달라도 다른 키다", () => {
+    expect(execRuleKey("ls && pwd", "shell")).not.toBe(execRuleKey("ls && pwd x", "shell"));
   });
 
   it("플래그가 오는 서브명령 자리는 묶지 않는다", () => {
@@ -54,8 +75,43 @@ describe("execRuleKey", () => {
     );
   });
 
+  it("AppleScript 는 여러 줄이어도 앱이 하나면 그 앱이다", () => {
+    expect(
+      execRuleKey('tell application "Music"\n  play\nend tell\ntell app "Music" to pause', "osascript")
+    ).toBe("code.exec:applescript:Music");
+  });
+
+  it.each([
+    ["앱이 둘", 'tell application "Music" to play\ntell application "Notes" to activate'],
+    ["줄여 쓴 둘째 앱", 'tell application "Music" to play\ntell app "Notes" to activate'],
+    ["글자 그대로가 아닌 앱", 'set x to "Notes"\ntell application x to activate'],
+    ["id 로 부른 앱", 'tell application id "com.apple.Notes" to activate'],
+    ["셸", 'tell application "Music" to play\ndo shell script "date"'],
+    ["띄어 쓴 셸", 'do  shell\tscript "date"'],
+    ["다른 스크립트", 'tell application "Music" to play\nrun script "1"'],
+    ["앱 안의 JavaScript", 'tell application "Safari" to do JavaScript "1" in document 1'],
+    ["System Events", 'tell application "System Events" to get name of every process'],
+    ["줄 잇기", 'do ¬\nshell ¬\nscript "date"'],
+  ])("AppleScript %s — 코드 전체에 묶는다", (_, code) => {
+    expect(execRuleKey(code, "applescript")).toBe(`code.exec:applescript:exact:${code}`);
+  });
+
+  it("빈 코드도 키가 있다", () => {
+    expect(execRuleKey(" ", "shell")).toBe("code.exec:shell");
+    expect(execRuleKey(" ", "applescript")).toBe("code.exec:applescript");
+  });
+
   it("Python 은 코드가 매번 달라 언어 단위로만 묶는다", () => {
     expect(execRuleKey("print(1)", "python")).toBe("code.exec:python");
+  });
+});
+
+describe("ruleLabel", () => {
+  it("마지막 조각을, 코드 전체 키는 코드를 처음부터 보인다", () => {
+    expect(ruleLabel("code.exec:shell:git status")).toBe("git status");
+    expect(ruleLabel("fs.write:/tmp/neko")).toBe("/tmp/neko");
+    expect(ruleLabel("code.exec:python")).toBe("python");
+    expect(ruleLabel(execRuleKey("ls a:b && pwd", "shell"))).toBe("ls a:b && pwd");
   });
 });
 
