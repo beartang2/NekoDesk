@@ -9,6 +9,7 @@ import { Grid } from "../../src/neko/voxel/voxel-grid";
 import { meshOf } from "../../src/neko/voxel/voxel-mesh";
 import { Chain, GRAVITY, VoxelWorld, bodyOf, type Body, type V3 } from "../../src/neko/voxel/voxel-physics";
 import { SCALE, glowDisc, propMatrices, propOf, shadowAt, shadowDisc, type PropKind } from "../../src/neko/voxel/voxel-prop";
+import { clothOf, type Cloth } from "../../src/neko/voxel/voxel-wear";
 import { validateVoxel } from "../../src/neko/voxel/voxel-shape";
 
 type About = { title: string; body?: string };
@@ -37,6 +38,15 @@ const FLATS: Record<string, [About, unknown]> = {
 };
 const ROOMS: Record<string, FurnitureKind[]> = { a: ["cattower", "sofa", "lamp"], b: ["wheel", "table", "box"] };
 
+// 지금 앱의 옷 형식(옷감 + 옷 본). 복셀 네코가 그대로 입는다
+const plain = (c: string) => ({ t: "rrect", x: 0, y: -16, w: 32, h: 32, rad: 0, c }), CLOTHES: [string, unknown][][] = [
+  [["cape", { parts: [plain("red"), ...[-10, 0, 10].map((x) => ({ t: "circle", x, y: -17, r: 2.4, c: "gold" }))] }]],
+  [["top", { parts: [plain("blue"), ...[-12, -4, 4, 12].map((x) => ({ t: "rrect", x, y: -16, w: 3.4, h: 32, rad: 0, c: "white" }))] }]],
+  [["pants", { parts: [plain("blue.dark")] }], ["top", { parts: [plain("green")] }]],
+  [["dress", { parts: [plain("pink"), ...[-10, 0, 10].map((x) => ({ t: "rrect", x, y: -16, w: 3, h: 32, rad: 0, c: "white" }))] }]],
+  [["jacket", { parts: [plain("purple"), { t: "circle", x: 2, y: -18, r: 4, c: "gold" }] }]],
+  [["full", { parts: [plain("teal"), ...[-12, -5, 2, 9].flatMap((x, q) => [-22, -14].map((y) => ({ t: "circle", x: x + (q % 2), y, r: 1.7, c: "white" })))] }]],
+];
 type Item = { draw: (t: number, now: number | null, out: Draw[], face: (x: number, y: number, z: number, r: number) => Mat4) => void };
 let held: GpuMesh[] = [], items: Item[] = [], blocks = 0;
 let world = new VoxelWorld(BLOCK / 2), things: { b: Body; name: string }[] = [], hero: Hero | null = null;
@@ -62,8 +72,8 @@ function addProp(raw: unknown, kind: PropKind, x: number, y: number, z: number, 
 type Act = "idle" | "sit" | "nap" | "run" | "walk";
 /** 스스로 돌아다니는 네코가 지금 어떤지 */
 interface Hero { b: Body; dir: number; act: Act; pose: CatPose; think: (dt: number, t: number) => void; mood: CatMood; look: [number, number] | null }
-function addCat(look: Partial<NekoAppearance>, x: number, y: number, z: number, dir: number, act: Act, mood: CatMood = "basic", phase = 0, free?: Hero) {
-  const a = { ...BASE, ...look }, m = catMeshes(a), g = { body: up(m.body), head: up(m.head), tail: m.tail.map(up), legs: m.legs.map(up) }, faces = new Map<string, GpuMesh>();
+function addCat(look: Partial<NekoAppearance>, x: number, y: number, z: number, dir: number, act: Act, mood: CatMood = "basic", phase = 0, free?: Hero, wear?: readonly Cloth[]) {
+  const a = { ...BASE, ...look }, m = catMeshes(a, wear), cape = m.drape && up(m.drape.mesh), g = { body: up(m.body), head: up(m.head), tail: m.tail.map(up), legs: m.legs.map(up) }, faces = new Map<string, GpuMesh>();
   const face = (md: CatMood, gz: [number, number]) => { const k = md + gz; let f = faces.get(k); if (!f) faces.set(k, (f = up(catFace(a, md, gz)))); return f; };
   let chain: Chain | null = null, last = 0; if (!free) world.bodies.push(bodyOf([x, y, z], { hx: 8, hz: 9, h: act === "nap" ? 16 : 26 }, { mass: 12, pinned: true }));
   items.push({ draw: (t0, _n, out) => {
@@ -74,6 +84,7 @@ function addCat(look: Partial<NekoAppearance>, x: number, y: number, z: number, 
     const asleep = (pose.nap ?? 0) > 0.6, blink = t % 4.2 < 0.13 && !calm, md = asleep ? "sleep" : free ? (free.mood === "basic" && blink ? "sleep" : free.mood) : mood === "basic" && blink ? "sleep" : mood;
     const f = face(md, asleep || go ? [0, 0] : free?.look ? [Math.round(free.look[0] * 2), Math.round(free.look[1])] : [Math.round(look1 * 2), 0]), tm = tailMatrices(chain.p, M.hip);
     out.push({ mesh: g.body, m: M.body }, { mesh: g.head, m: M.head }, { mesh: f, m: M.head }, ...g.tail.map((q, i) => ({ mesh: q, m: tm[i] })), ...g.legs.map((l, i) => ({ mesh: l, m: M.legs[i] })));
+    if (cape && M.drape) out.push({ mesh: cape, m: M.drape });
     const gy = free ? world.groundBelow(at0[0], at0[1] + 1, at0[2]) : y; shade(out, at0[0], at0[2] - 2, 11, 15, gy);
   } });
 }
@@ -152,16 +163,17 @@ function build() {
     addProp(GIFTS["공"], "gift", X(0.02), 20, d - 22, { loose: true, round: true }); addProp(FLATS["사과"][1], "gift", X(-0.3), 12, d - 14, { loose: true, round: true, flat: FLATS["사과"][0] });
     if (where === "dock" && !tight) { addProp(GIFTS["컵케이크"], "gift", X(0.29), 7.9 * K, 22, { loose: true }); addProp(GIFTS["선인장"], "gift", X(-0.32), 2, 24, { loose: true }); addProp(FLATS["물고기"][1], "gift", X(0.22), 10, d - 16, { loose: true, flat: FLATS["물고기"][0] }); }
   } else if (tab === "cat") { names.forEach((n, i) => addCat(CATS[n], (i % 3) * 44 - 44, 0, i < 3 ? -26 : 26, 0.15, i === pick ? "walk" : i === 4 ? "sit" : "idle", (["basic", "basic", "happy", "wow", "sulk", "sleepy"] as const)[i], i * 1.7)); at = [0, 14, 0]; half = 50; wide = 70; }
+  else if (tab === "wear") { names.forEach((n, i) => addCat(CATS[n], (i % 3) * 46 - 46, 0, i < 3 ? -26 : 26, -0.95, i === pick ? "walk" : i === 3 ? "sit" : "idle", "basic", i * 1.7, undefined, CLOTHES[i].map(([cut, s]) => clothOf(validateShape(s), cut)).filter((c): c is Cloth => !!c))); at = [0, 13, 0]; half = 50; wide = 74; }
   else if (tab === "furn") { [...ROOMS["a"], ...ROOMS["b"]].forEach((n, i) => addProp(voxelFurniture(n, i > 2 ? "teal" : "purple"), "furniture", (i % 3) * 64 - 64, 0, i < 3 ? -34 : 38)); addCat(me, 0 - 64, 2.6 * K, 38, Math.PI / 2, "run"); at = [0, 20, 0]; half = 70; wide = 104; }
   else if (tab === "gift") { Object.values(GIFTS).forEach((g, i) => addProp(g, "gift", i * 25 - 50, 0, 0)); addCat(me, 0, 0, -30, 0.1, "sit", "happy"); at = [0, 12, -8]; half = 34; wide = 66; }
   else { Object.values(FLATS).forEach(([a, g], i) => addProp(g, "gift", (i % 4) * 26 - 39, 0, i < 4 ? 0 : 30, { flat: a })); at = [0, 9, 0]; half = 20; wide = 54; }
   $("stat").textContent = `삼각형 ${held.reduce((n, m) => n + m.tris, 0).toLocaleString()}개`;
 }
-const NOTE: Record<string, string> = { shot: "앱의 방과 거실 크기 그대로입니다. 방과 거실, 구도를 바꿔 가며 보세요. 방은 오른쪽 위 카메라 버튼으로 돌립니다. 물건은 여기서도 던져집니다.", room: "물건을 잡아 던져 보세요. 톡 치면 튀어 오르고, 네코도 지나가다 물건을 밉니다. 빈 곳을 끌면 돌아갑니다.", cat: "앱의 꾸미기 값을 그대로 넣은 여섯 마리입니다. 고양이를 고르고 귀를 바꿔 보세요.", furn: "기본 가구 여섯 개를 새 형식으로 적은 것입니다. 색은 포인트 색을 따라갑니다.", gift: "모델이 적어 올 입체 형식의 선물입니다. 비행기 프로펠러는 돌고 버섯은 빛납니다.", flat: "위는 지금 앱의 2D 선물, 아래는 이름과 설명을 보고 입체로 바꾼 것입니다. 끌어서 위와 뒤도 보세요." };
-const TABS = [["room", "한 방에"], ["shot", "방·거실 구도"], ["cat", "네코"], ["furn", "가구"], ["gift", "선물"], ["flat", "2D 선물 바꾸기"]];
+const NOTE: Record<string, string> = { shot: "앱의 방과 거실 크기 그대로입니다. 방과 거실, 구도를 바꿔 가며 보세요. 방은 오른쪽 위 카메라 버튼으로 돌립니다. 물건은 여기서도 던져집니다.", room: "물건을 잡아 던져 보세요. 톡 치면 튀어 오르고, 네코도 지나가다 물건을 밉니다. 빈 곳을 끌면 돌아갑니다.", cat: "앱의 꾸미기 값을 그대로 넣은 여섯 마리입니다. 고양이를 고르고 귀를 바꿔 보세요.", wear: "지금 앱의 옷 그림을 그대로 입혔습니다. 망토와 치마만 입체 본이 따로 있습니다. 고양이를 고르면 걷습니다.", furn: "기본 가구 여섯 개를 새 형식으로 적은 것입니다. 색은 포인트 색을 따라갑니다.", gift: "모델이 적어 올 입체 형식의 선물입니다. 비행기 프로펠러는 돌고 버섯은 빛납니다.", flat: "위는 지금 앱의 2D 선물, 아래는 이름과 설명을 보고 입체로 바꾼 것입니다. 끌어서 위와 뒤도 보세요." };
+const TABS = [["room", "한 방에"], ["shot", "방·거실 구도"], ["cat", "네코"], ["wear", "옷"], ["furn", "가구"], ["gift", "선물"], ["flat", "2D 선물 바꾸기"]];
 const bar = (id: string, list: string[], get: () => number, set: (i: number) => void) => { const bs = list.map((t, i) => { const b = document.createElement("button"); b.type = "button"; b.textContent = t; b.id = `${id}-${i}`; b.onclick = () => { set(i); sync(); }; $(id).append(b); return b; }); return () => bs.forEach((b, i) => b.setAttribute("aria-pressed", String(get() === i))); };
 const EARS = ["pointy", "round", "fold"] as const;
-const bars = [bar("tabs", TABS.map((t) => t[1]), () => TABS.findIndex((t) => t[0] === tab), (i) => { tab = TABS[i][0]; yaw = tab === "room" ? 0.6 : tab === "flat" ? 0.35 : 0.4; pitch = tab === "flat" ? 0.42 : tab === "furn" || tab === "cat" ? 0.42 : 0.3; }), bar("cats", names, () => pick, (i) => { pick = i; }),
+const bars = [bar("tabs", TABS.map((t) => t[1]), () => TABS.findIndex((t) => t[0] === tab), (i) => { tab = TABS[i][0]; yaw = tab === "room" ? 0.6 : tab === "flat" ? 0.35 : 0.4; pitch = tab === "flat" ? 0.42 : tab === "furn" || tab === "cat" || tab === "wear" ? 0.42 : 0.3; }), bar("cats", names, () => pick, (i) => { pick = i; }),
   bar("ears", ["뾰족 귀", "짧은 귀", "접힌 귀"], () => EARS.indexOf(CATS[names[pick]].ear ?? "pointy"), (i) => { CATS[names[pick]].ear = EARS[i]; }),
   bar("where", ["방", "거실"], () => +(where === "dock"), (i) => { where = i ? "dock" : "room"; shotAt = 0; }), bar("twice", ["두 배로"], () => (twice ? 0 : -1), () => { twice = !twice; })];
 const shotBtns = [0, 1, 2].map((i) => { const b = document.createElement("button"); b.type = "button"; b.id = `shot-${i}`; b.onclick = () => { shotAt = i; sync(); }; $("shots").append(b); return b; });
