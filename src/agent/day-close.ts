@@ -7,7 +7,7 @@ import { loadMind } from "./neko-mind";
 import { ACT_LABEL } from "../neko/actLabels";
 import { DEFAULT_SHAPE } from "../neko/engine/gift-shape";
 import { useNekoGifts } from "../neko/gifts";
-import { DOODLE_MAX, diaryWeather, type DiaryPage } from "../neko/nekoDiary";
+import { DOODLE_MAX, diaryWeather, type DiaryPage } from "../neko/diary/nekoDiary";
 import { weatherNowSnapshot } from "../neko/weatherNow";
 import { todayLine } from "../neko/specialDays";
 import { listWalkLog } from "../neko/walk/walkLog";

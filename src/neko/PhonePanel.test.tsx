@@ -7,14 +7,14 @@ vi.mock("./NekoGiftBox", () => ({ NekoGiftPanel: () => <div data-testid="gifts" 
 vi.mock("../components/settings/SettingsModal", () => ({ NekoAboutPage: () => null, NekoSettingsPage: () => null }));
 vi.mock("./walk/WalkLogPage", () => ({ WalkLogPage: () => null }));
 vi.mock("../components/Ledger", () => ({ LedgerPage: () => <main className="ledger" data-testid="ledger" /> }));
-vi.mock("./DiaryPage", async () => {
+vi.mock("./diary/DiaryPage", async () => {
   const { create } = await import("zustand");
   return { DiaryPage: () => null, useDiaryPage: create<{ day: string | null }>(() => ({ day: null })) };
 });
 
 import { PhonePanel } from "./PhonePanel";
 import { openPhonePanel, usePhonePanel } from "./panel";
-import { useDiaryPage } from "./DiaryPage";
+import { useDiaryPage } from "./diary/DiaryPage";
 import { bindPanels } from "../lib/phone";
 
 afterEach(() => {

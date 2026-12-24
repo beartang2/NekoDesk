@@ -6,7 +6,7 @@ const h = vi.hoisted(() => ({ raw: [] as string[] }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: async (cmd: string) => (cmd === "diary_list" ? h.raw : null) }));
 
 import { diaryText, diaryTitle, type DiaryPage } from "./nekoDiary";
-import { getTool } from "../agent/tool-registry";
+import { getTool } from "../../agent/tool-registry";
 
 const page = (day: string, extra: Partial<DiaryPage> = {}): DiaryPage => ({ day, title: "", text: "## 비 오는 날\n창가에서 오래 있었다.", at: `${day}T22:00:00`, ...extra });
 

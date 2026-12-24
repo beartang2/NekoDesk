@@ -32,7 +32,7 @@ vi.mock("./llm-client", () => ({
 }));
 
 import { CHAT_MAX, dayPrompt, dayStart, gatherDay, writeDiary } from "./day-close";
-import { DOODLE_MAX } from "../neko/nekoDiary";
+import { DOODLE_MAX } from "../neko/diary/nekoDiary";
 import { useNekoGifts } from "../neko/gifts";
 import { useSettingsStore } from "../stores/settingsStore";
 

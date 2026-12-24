@@ -10,7 +10,7 @@ import { openPhonePanel } from "../../neko/panel";
 import { Collapse, IconButton, SavedLabel, Segmented, listItem } from "../ui";
 import { DayCloseSetting } from "./DayCloseSetting";
 import { WalkLogPage } from "../../neko/walk/WalkLogPage";
-import { DiaryPage, useDiaryPage } from "../../neko/DiaryPage";
+import { DiaryPage, useDiaryPage } from "../../neko/diary/DiaryPage";
 import { openWalkLog, useWalkLogPage } from "../../neko/walk/walkLogOpen";
 import { SyncedText } from "./SyncedText";
 import { DEFAULT_CHAT_SYSTEM_PROMPT } from "../../agent/llm-client";

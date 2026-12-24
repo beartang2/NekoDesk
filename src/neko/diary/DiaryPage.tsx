@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import ReactMarkdown, { type Components } from "react-markdown";
-import { MD_PLUGINS } from "../lib/chat/markdown";
-import { appEvents } from "../lib/events";
-import { IS_PHONE } from "../lib/platform";
-import { GiftThumb } from "./NekoGiftBox";
+import { MD_PLUGINS } from "../../lib/chat/markdown";
+import { appEvents } from "../../lib/events";
+import { IS_PHONE } from "../../lib/platform";
+import { GiftThumb } from "../NekoGiftBox";
 import { listDiary, type DiaryPage as Entry, type DiaryWeather } from "./nekoDiary";
-import { scene, weatherKind, type WeatherKind } from "./weatherWindowDraw";
-import { Pager, usePaged } from "./Paged";
-import "../components/Fold.css";
+import { scene, weatherKind, type WeatherKind } from "../weatherWindowDraw";
+import { Pager, usePaged } from "../Paged";
+import "../../components/Fold.css";
 import "./DiaryPage.css";
 
 /**

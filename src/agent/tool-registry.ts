@@ -527,7 +527,7 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     },
     readOnly: true,
     execute: async (p) => {
-      const { diaryText, listDiary } = await import("../neko/nekoDiary");
+      const { diaryText, listDiary } = await import("../neko/diary/nekoDiary");
       return diaryText(await listDiary(), typeof p["day"] === "string" && p["day"].trim() ? p["day"] : undefined);
     },
     summarize: (r) => r as string,

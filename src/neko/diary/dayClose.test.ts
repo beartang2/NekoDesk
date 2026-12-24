@@ -9,20 +9,20 @@ const h = vi.hoisted(() => ({
   big: true,
   leader: null as number | null,
 }));
-vi.mock("../api/tauri", () => ({
+vi.mock("../../api/tauri", () => ({
   settingsApi: { get: async (k: string) => h.settings.get(k) ?? null, set: async (k: string, v: string) => void h.settings.set(k, v) },
   diaryApi: { list: async () => [...h.settings].filter(([k]) => k.startsWith("diary:")).map(([, v]) => v) },
 }));
-vi.mock("../agent/day-close", async (orig) => ({ ...(await orig<typeof import("../agent/day-close")>()), writeDiary: h.write }));
-vi.mock("../lib/notify", () => ({ notifyIfAway: h.notify }));
-vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null, autoBlockReason: () => null }));
-vi.mock("../stores/settingsStore", async (orig) => ({ ...(await orig<typeof import("../stores/settingsStore")>()), isClaudeActive: () => h.big, isBigModel: () => h.big }));
-vi.mock("./presence", () => ({ leaderUsedAt: () => h.leader }));
-vi.mock("./director/stores", () => ({ nekoWrites: (p: Promise<unknown>) => p, useNekoApp: { getState: () => ({ lastActiveAt: -1e9 }) } }));
+vi.mock("../../agent/day-close", async (orig) => ({ ...(await orig<typeof import("../../agent/day-close")>()), writeDiary: h.write }));
+vi.mock("../../lib/notify", () => ({ notifyIfAway: h.notify }));
+vi.mock("../../stores/claudeBudget", () => ({ budgetBlockReason: () => null, autoBlockReason: () => null }));
+vi.mock("../../stores/settingsStore", async (orig) => ({ ...(await orig<typeof import("../../stores/settingsStore")>()), isClaudeActive: () => h.big, isBigModel: () => h.big }));
+vi.mock("../presence", () => ({ leaderUsedAt: () => h.leader }));
+vi.mock("../director/stores", () => ({ nekoWrites: (p: Promise<unknown>) => p, useNekoApp: { getState: () => ({ lastActiveAt: -1e9 }) } }));
 
 import { checkDayClose, decide, DEFAULT_SETTING, dueAt, NOTICE, parseSetting, type Moment } from "./dayClose";
-import { useMessageStore } from "../stores/messageStore";
-import { appEvents } from "../lib/events";
+import { useMessageStore } from "../../stores/messageStore";
+import { appEvents } from "../../lib/events";
 import { DOODLE_MAX, diaryWeather, listDiary, parseDiary, saveDiary } from "./nekoDiary";
 
 const at = (d: number, hh: number, mm = 0) => new Date(2026, 11, d, hh, mm);

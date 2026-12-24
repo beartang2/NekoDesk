@@ -1,14 +1,14 @@
-import { settingsApi } from "../api/tauri";
-import { dayStart, DAY_START_HOUR, localYmd, writeDiary } from "../agent/day-close";
-import { appEvents } from "../lib/events";
-import { notifyIfAway } from "../lib/notify";
-import { autoBlockReason } from "../stores/claudeBudget";
-import { useMessageStore } from "../stores/messageStore";
-import { isBigModel, isClaudeActive, nekoNameOf, useSettingsStore } from "../stores/settingsStore";
-import { nekoWrites, useNekoApp } from "./director/stores";
+import { settingsApi } from "../../api/tauri";
+import { dayStart, DAY_START_HOUR, localYmd, writeDiary } from "../../agent/day-close";
+import { appEvents } from "../../lib/events";
+import { notifyIfAway } from "../../lib/notify";
+import { autoBlockReason } from "../../stores/claudeBudget";
+import { useMessageStore } from "../../stores/messageStore";
+import { isBigModel, isClaudeActive, nekoNameOf, useSettingsStore } from "../../stores/settingsStore";
+import { nekoWrites, useNekoApp } from "../director/stores";
 import { saveDiary, type DiaryPage } from "./nekoDiary";
-import { leaderUsedAt } from "./presence";
-import { refreshXmas } from "./xmasClock";
+import { leaderUsedAt } from "../presence";
+import { refreshXmas } from "../xmasClock";
 
 /**
  * 네코 일기의 때(docs/neko-day-close.md §3·§4). 매분 한 번 본다: 설정한 시각(기본 20:00)이 지났고 그날(새벽 4시 경계) 아직 안 썼으면

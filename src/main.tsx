@@ -22,7 +22,7 @@ import { loadHome } from "./lib/home";
 import { pruneOldSessions } from "./stores/sessionStore";
 import { useSettingsStore } from "./stores/settingsStore";
 import { startMemoryTidy } from "./neko/memoryTidy";
-import { startDayClose } from "./neko/dayClose";
+import { startDayClose } from "./neko/diary/dayClose";
 import { startXmas } from "./neko/xmasClock";
 import { startAmbient } from "./neko/ambient";
 import { startSync } from "./lib/sync";

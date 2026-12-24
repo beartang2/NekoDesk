@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { appEvents } from "../../lib/events";
-import { DEFAULT_SETTING, loadDayClose, saveDayClose, type DayCloseSetting as Setting } from "../../neko/dayClose";
+import { DEFAULT_SETTING, loadDayClose, saveDayClose, type DayCloseSetting as Setting } from "../../neko/diary/dayClose";
 import { Segmented } from "../ui";
 
 /**

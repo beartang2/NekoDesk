@@ -10,7 +10,7 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}), e
 import { DiaryPage, bodyOf, dayLabel, headline, plainLine, tapeOf, tiltOf, useDiaryPage } from "./DiaryPage";
 // @ts-expect-error node 타입은 앱 tsconfig 에 없다(글꼴 파일·CSS 를 읽어 본다)
 import { readFileSync } from "node:fs";
-import { appEvents } from "../lib/events";
+import { appEvents } from "../../lib/events";
 
 const page = (day: string, title: string, text = `${day} 의 글\n둘째 줄`) => JSON.stringify({ day, title, text, at: `${day}T13:00:00Z` });
 const put = (...rows: string[]) => { h.rows = rows; };
@@ -144,7 +144,7 @@ describe("일기 페이지", () => {
   });
 
   it("줄 맞춤: 글의 모든 덩이는 여백이 0 이거나 줄 하나(--rule)다 — 글씨 크기가 달라도 줄 높이는 종이 줄 그대로", () => {
-    const css = readFileSync("src/neko/DiaryPage.css", "utf8");
+    const css = readFileSync("src/neko/diary/DiaryPage.css", "utf8");
     const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /\.diary__(text|h|title)\b/.test(m[1]));
     const decl = (name: string) => rules.flatMap((m) => [...m[2].matchAll(new RegExp(`(?:^|;|\\s)${name}:\\s*([^;]+)`, "g"))].map((d) => d[1].trim()));
     // 세로 여백·높이는 0 아니면 var(--rule) 뿐
@@ -246,7 +246,7 @@ describe("일기 페이지", () => {
   });
 
   it("날씨 그림·낙서 줄도 종이 줄에 맞는다: 자리 높이는 줄 셋, 위 여백은 줄 하나", () => {
-    const css = readFileSync("src/neko/DiaryPage.css", "utf8");
+    const css = readFileSync("src/neko/diary/DiaryPage.css", "utf8");
     expect(css).toMatch(/\.diary__weather \{[^}]*height: calc\(var\(--rule\) \* 3\);/);
     expect(css).toMatch(/\.diary__doodles > span \{[^}]*height: calc\(var\(--rule\) \* 3\);/);
     expect(css).toMatch(/\.diary__doodles \{[^}]*clear: both;[^}]*flex-wrap: wrap;[^}]*margin-top: var\(--rule\);/);
@@ -275,7 +275,7 @@ describe("일기 손글씨 글꼴", () => {
     expect(font.subarray(0, 4).toString("latin1")).toBe("wOF2");
     expect(font.length).toBeLessThan(1_000_000); // 앱 크기가 느는 만큼(약 0.9MB)
     expect(readFileSync("public/fonts/GamjaFlower-OFL.txt", "utf8")).toContain("SIL Open Font License, Version 1.1");
-    const css = readFileSync("src/neko/DiaryPage.css", "utf8");
+    const css = readFileSync("src/neko/diary/DiaryPage.css", "utf8");
     expect(css).toContain('url("/fonts/GamjaFlower-Regular.woff2")');
     expect(css).toMatch(/font-display:\s*swap/);
     expect(css.match(/"Neko Diary"/g)).toHaveLength(2); // 정의 한 번 + 일기 종이 한 곳
