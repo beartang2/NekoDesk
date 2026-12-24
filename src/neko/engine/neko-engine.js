@@ -32,7 +32,7 @@ import { eyeBox, eyeCells, PUPIL, SHINE, LID } from "./eye-dot.js";
 import { snapQ } from "./cell-snap.js";
 import { cellsOf } from "./pixel-layer.js";
 import { paintBackdrop } from "./backdrop-grid.js";
-import { pixelate, pixelCell, pixelFine, eyeSliver, PIXEL_DOTS, PIXEL_LOOK } from "./pixelate.js";
+import { pixelate, pixelCell, pixelFine, pixelInner, eyeSliver, PIXEL_DOTS, PIXEL_LOOK } from "./pixelate.js";
 
 export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 strict
   /* ============================================================
@@ -9820,8 +9820,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       ...PIXEL_LOOK, cell, ox: 0, oy: 0, samples: clamp(Math.round(cell), 2, G.size === "small" ? 3 : 5), eyes: eyes ? pixelEyes(B, q) : null,
       ...(G.noLine ? { outline: "none" } : null), // 비눗방울 겹: 윤곽선 없이
       // 고양이 겹: 몸과 바깥 윤곽선은 큰 칸 그대로, 눈만 잔 칸으로 얹고 수염은 잔 칸 한 줄(pixelate 의 fine·lines)
-      // 소품 겹: 바깥 모양과 윤곽선은 큰 칸 그대로, 속만 잔 칸으로(inner)
-      fine: isCat || G.prop ? G.fine : 1, inner: !!G.prop && G.fine > 1, thin: !!G.prop && !G.noLine, crisp: isCat ? G.size === "small" : !!G.prop && G.fine === 1 && G.cell === G.base, // crisp: '작게'의 눈 테두리를 잇는다. 칸이 1px 이라 더 못 나눠도 수염·가는 줄을 그린다. thin: 칸보다 가는 줄·막대는 잔 칸으로 남긴다
+      // 소품 겹: 바깥 모양과 윤곽선은 큰 칸 그대로, 속만 잔 칸으로(inner). 잔 칸이 기기 1px 이면 속이 원래 그림과 똑같아져 속도 큰 칸으로(pixelInner)
+      fine: isCat || G.prop ? G.fine : 1, inner: !!G.prop && pixelInner(G.cell, G.fine), thin: !!G.prop && !G.noLine, crisp: isCat ? G.size === "small" : !!G.prop && G.fine === 1 && G.cell === G.base, // crisp: '작게'의 눈 테두리를 잇는다. 칸이 1px 이라 더 못 나눠도 수염·가는 줄을 그린다. thin: 칸보다 가는 줄·막대는 잔 칸으로 남긴다
       ghost: !!G.prop, // 서서히 사라지는 효과·옅은 빛은 반투명 도트로(뚝 사라지지 않게)
       keep: G.keep ?? (G.thin ? 0.3 : 0.5), // 효과 겹: 가는 것(음표 기둥)이 끊기지 않게 조금만 덮여도 남긴다
       lines: isCat && WHISKERS ? whiskerLines().map((pts) => pts.map(([x, y]) => [(x - RX) * DPR * q - B.x * q, (y - RY) * DPR * q - B.y * q])) : null,
