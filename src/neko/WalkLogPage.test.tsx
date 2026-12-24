@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 
 /** 산책 기록 페이지(docs/neko-menu.md §5): 한 쪽 = 산책 한 번, 여는 길(openWalkLog), 새 기록 표시 */
 const h = vi.hoisted(() => {
-  process.env.TZ = "UTC"; // 기대값이 UTC 기준이다 — 돌리는 기기의 시간대를 타지 않게
+  vi.stubEnv("TZ", "UTC"); // 기대값이 UTC 기준이다 — 돌리는 기기의 시간대를 타지 않게
   return { rows: [] as string[], invoked: [] as { cmd: string; args?: Record<string, unknown> }[] };
 });
 vi.mock("@tauri-apps/api/core", () => ({
