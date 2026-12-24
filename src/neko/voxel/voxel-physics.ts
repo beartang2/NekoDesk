@@ -109,28 +109,45 @@ function settle(m: Mat4, dt: number): Mat4 {
   const l = Math.hypot(x, z) || 1; return roll(m, -z / l, x / l, l < 1e-4 ? tilt : Math.min(tilt, dt * 9));
 }
 
-/** 꼬리 같은 줄. 첫 점은 몸에 붙고, 나머지는 가고 싶은 자리(rest)로 당겨지면서 관성·중력·벽에 휜다 */
+/** 방향 d 를 ref 에서 max(라디안) 안으로 끌어온다 */
+function within(d: V3, ref: V3, max: number): V3 {
+  const c = d[0] * ref[0] + d[1] * ref[1] + d[2] * ref[2]; if (c >= Math.cos(max)) return d;
+  let q: V3 = [d[0] - ref[0] * c, d[1] - ref[1] * c, d[2] - ref[2] * c], l = Math.hypot(...q); if (l < 1e-5) { q = Math.abs(ref[1]) < 0.9 ? [-ref[2], 0, ref[0]] : [1, 0, 0]; l = Math.hypot(...q); }
+  return [0, 1, 2].map((a) => ref[a] * Math.cos(max) + (q[a] / l) * Math.sin(max)) as V3;
+}
+/** 관절 하나가 쉬는 모양보다 더 꺾일 수 있는 각, 쉬는 방향에서 벗어날 수 있는 각(뿌리 → 끝에서 넓어진다). 제한이 없으면 꼬리가 빙글빙글 감긴다 */
+const BEND = 0.3, SWAY = 0.35, SWAY_TIP = 0.55;
+const unit = (v: V3): V3 => { const l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+
+/**
+ * 꼬리. 마디마다 '방향'이 가고 싶은 방향(rest)을 용수철로 따라간다 — 끝일수록 늦게 따라와 낭창하다. 몸이 움직이면 반대로 조금 눕는다. 점을 줄로
+ * 당기는 방식은 관절 제한에 부딪힐 때마다 튕겨 덜덜 떨었다(사용자 2026-12-24). 자리는 방향에서 차례로 쌓으니 길이가 늘 같고, 벽과 바닥에서 휜다
+ */
 export class Chain {
-  readonly p: V3[]; private last: V3[];
+  readonly p: V3[]; private d: V3[] = []; private v: V3[] = [];
   /** r = 마디 굵기(벽에서 이만큼 떨어진다) */
-  constructor(rest: readonly V3[], readonly r: readonly number[]) { this.p = rest.map((q) => [...q]); this.last = rest.map((q) => [...q]); }
+  constructor(rest: readonly V3[], readonly r: readonly number[]) { this.p = rest.map((q) => [...q]); this.reset(rest); }
   /** 멀리 옮겨졌을 때(방을 바꿈) 그 자리로 바로 */
-  reset(rest: readonly V3[]) { rest.forEach((q, i) => { this.p[i] = [...q]; this.last[i] = [...q]; }); }
-  step(dt: number, rest: readonly V3[], world?: VoxelWorld, stiff = 60) {
-    if (Math.hypot(rest[0][0] - this.p[0][0], rest[0][1] - this.p[0][1], rest[0][2] - this.p[0][2]) > 40) this.reset(rest);
-    const n = Math.max(1, Math.ceil(dt * 120)), h = dt / n, keep = Math.exp(-7 * h), from: V3 = [...this.p[0]];
+  reset(rest: readonly V3[]) { rest.forEach((q, i) => { this.p[i] = [...q]; }); this.d = rest.slice(1).map((q, i) => unit([q[0] - rest[i][0], q[1] - rest[i][1], q[2] - rest[i][2]])); this.v = this.d.map(() => [0, 0, 0]); }
+  step(dt: number, rest: readonly V3[], world?: VoxelWorld) {
+    const root = this.p[0], go: V3 = [rest[0][0] - root[0], rest[0][1] - root[1], rest[0][2] - root[2]]; if (Math.hypot(...go) > 40) { this.reset(rest); return; }
+    const n = Math.max(1, Math.ceil(dt * 120)), h = dt / n, m = this.d.length, drag = dt > 0 ? 0.006 / dt : 0, from: V3 = [...root], R = this.d.map((_, i): V3 => [rest[i + 1][0] - rest[i][0], rest[i + 1][1] - rest[i][1], rest[i + 1][2] - rest[i][2]]), len = R.map((q) => Math.hypot(...q)), want = R.map(unit);
     for (let s = 1; s <= n; s++) {
-      for (let a = 0; a < 3; a++) { this.p[0][a] = from[a] + (rest[0][a] - from[a]) * (s / n); this.last[0][a] = this.p[0][a]; }
-      for (let i = 1; i < this.p.length; i++) {
-        const p = this.p[i], l = this.last[i], k = stiff * (1 - (0.55 * i) / this.p.length); // 끝으로 갈수록 낭창하게
-        for (let a = 0; a < 3; a++) { const v = (p[a] - l[a]) * keep; l[a] = p[a]; p[a] += v + (k * (rest[i][a] - p[a]) - (a === 1 ? 20 : 0)) * h * h; }
-      }
-      for (let q = 0; q < 4; q++) {
-        for (let i = 1; i < this.p.length; i++) {
-          const a = this.p[i - 1], b = this.p[i], d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = Math.hypot(...d) || 1, want = Math.hypot(rest[i][0] - rest[i - 1][0], rest[i][1] - rest[i - 1][1], rest[i][2] - rest[i - 1][2]), k = (L - want) / L;
-          for (let c = 0; c < 3; c++) { if (i > 1) { a[c] += d[c] * k * 0.35; b[c] -= d[c] * k * 0.65; } else b[c] -= d[c] * k; }
+      for (let a = 0; a < 3; a++) root[a] = from[a] + go[a] * (s / n);
+      for (let i = 0; i < m; i++) {
+        const t = i / Math.max(1, m - 1), k = 260 - 170 * t, c = 2 * 0.62 * Math.sqrt(k), to = unit([0, 1, 2].map((a) => want[i][a] - go[a] * drag * (0.4 + t)) as V3), d = this.d[i], v = this.v[i];
+        for (let a = 0; a < 3; a++) { v[a] += (k * (to[a] - d[a]) - c * v[a]) * h; }
+        const next = unit([d[0] + v[0] * h, d[1] + v[1] * h, d[2] + v[2] * h]);
+        let q = within(next, want[i], SWAY + SWAY_TIP * t);
+        if (i) q = within(q, this.d[i - 1], Math.acos(Math.max(-1, Math.min(1, want[i][0] * want[i - 1][0] + want[i][1] * want[i - 1][1] + want[i][2] * want[i - 1][2]))) + BEND);
+        if (q !== next) for (let a = 0; a < 3; a++) v[a] = (q[a] - d[a]) / h * 0.2; // 제한에 닿으면 튕기지 않고 멎는다
+        const at = this.p[i], b = this.p[i + 1], lay = () => { for (let a = 0; a < 3; a++) b[a] = at[a] + q[a] * len[i]; };
+        lay();
+        if (world || b[1] < this.r[i + 1]) {
+          const was: V3 = [...b]; if (world) free(b, this.r[i + 1], world); else b[1] = this.r[i + 1];
+          if (Math.hypot(b[0] - was[0], b[1] - was[1], b[2] - was[2]) > 1e-6) { q = unit([b[0] - at[0], b[1] - at[1], b[2] - at[2]]); this.v[i] = [0, 0, 0]; }
         }
-        if (world) for (let i = 1; i < this.p.length; i++) free(this.p[i], this.r[i], world); else for (let i = 1; i < this.p.length; i++) this.p[i][1] = Math.max(this.r[i], this.p[i][1]);
+        this.d[i] = q;
       }
     }
   }

@@ -111,6 +111,27 @@ describe("면 만들기", () => {
   });
 });
 
+describe("꼬리 관절", () => {
+  const dir = (a: readonly number[], b: readonly number[]) => { const d = [0, 1, 2].map((q) => b[q] - a[q]), l = Math.hypot(...d); return d.map((v) => v / l); };
+  const angle = (a: number[], b: number[]) => Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])));
+  /** 몸을 이리저리 홱 돌리며 걷는다 */
+  const thrash = (see: (c: Chain, rest: [number, number, number][], m: Float32Array[], first: boolean) => void) => {
+    const n = 6; let c: Chain | null = null;
+    for (let f = 0; f < 240; f++) { const t = f / 30, root = place(Math.sin(t * 3) * 20, 0, Math.cos(t * 2) * 20, Math.sin(t * 2.6) * 3.1), pose = { t, walk: 1 - Math.min(1, Math.max(0, f - 170) / 10), gait: t * 9, sit: Math.min(1, Math.max(0, f - 180) / 12) }, M = catPose(pose, 0, root), rest = tailRest(pose, M.hip, n); const first = !c; c ??= new Chain(rest, [0, 2, 2, 2, 2, 2, 2]); c.step(1 / 30, rest); see(c, rest, tailMatrices(c.p, M.hip), first); }
+  };
+  it("홱 돌아도 관절이 정한 만큼만 꺾이고, 가고 싶은 쪽에서 크게 벗어나지 않는다", () => {
+    let bend = 0, off = 0; thrash((c, rest) => { for (let i = 1; i < c.p.length; i++) { const d = dir(c.p[i - 1], c.p[i]); off = Math.max(off, angle(d, dir(rest[i - 1], rest[i]))); if (i > 1) bend = Math.max(bend, angle(d, dir(c.p[i - 2], c.p[i - 1]))); } });
+    expect(bend).toBeLessThan(1); expect(off).toBeLessThan(1.35);
+  });
+  it("마디가 제 축으로 팽이처럼 돌지 않고, 제한에 부딪혀 덜덜 떨지 않는다", () => {
+    const up = (lean: number, turn: number): [number, number, number][] => Array.from({ length: 7 }, (_, i) => [Math.sin(turn) * lean * i, 3.3 * i, Math.cos(turn) * lean * i]);
+    let was: Float32Array[] | null = null, most = 0; for (let q = 0; q < 60; q++) { const m = tailMatrices(up(0.05, (q / 60) * Math.PI * 2), ident()); if (was) m.forEach((v, i) => { most = Math.max(most, angle([...v.subarray(0, 3)], [...was![i].subarray(0, 3)])); }); was = m; }
+    expect(most).toBeLessThan(0.05);
+    let last: Float32Array[] | null = null, spin = 0; thrash((_c, _r, m) => { if (last) for (let i = 1; i < m.length; i++) { const rel = (M: Float32Array[]) => [0, 1, 2].map((a) => M[i][0] * M[i - 1][a * 4] + M[i][1] * M[i - 1][a * 4 + 1] + M[i][2] * M[i - 1][a * 4 + 2]); spin = Math.max(spin, angle(rel(m), rel(last))); } last = m; });
+    expect(spin).toBeLessThan(0.25);
+  });
+});
+
 describe("네코와 가구", () => {
   const headPts = (ear: NekoAppearance["ear"]) => { const v = catMeshes({ ...LOOK, ear, fur: "short", patterns: [] }).head.v, o: number[][] = []; for (let i = 0; i < v.length; i += STRIDE) o.push([v[i], v[i + 1], v[i + 2]]); return o; };
   it("뒤통수는 뒤로 갈수록 좁아지고, 귀는 뒤가 볼록하다", () => {
@@ -168,7 +189,7 @@ describe("겹친 면(z 파이팅)", () => {
   it.each([["유르미", {}], ["삼색", { coat: "cheese", patterns: ["calico"], ear: "fold", tail: "long", fur: "short" }], ["치즈", { coat: "cheese", patterns: ["tabby", "white"], ear: "pointy", tail: "long", fur: "short", build: "chubby" }], ["날씬", { coat: "cream", patterns: ["point"], ear: "fold", tail: "long", fur: "medium", build: "slim", legs: "long" }]] as [string, Partial<NekoAppearance>][])("%s: 서고 앉고 자고 걸어도 부위끼리 같은 면이 안 겹친다", (_n, o) => {
     const a = { ...LOOK, ...o }, m = catMeshes(a);
     for (const pose of [{ t: 0, still: true }, { t: 0, still: true, sit: 1 }, { t: 0.8 }, { t: 2.2 }, { t: 0, still: true, nap: 1 }, { t: 1, walk: 1, gait: 0.8 }]) {
-      const M = catPose(pose, m.lift, ident()), tm = tailMatrices(tailRest(pose, M.hip, m.tail.length)), parts: [string, Q[]][] = [["body", quads(m.body, M.body)], ["head", quads(m.head, M.head)], ["face", quads(catFace(a, "basic"), M.head)], ...m.legs.map((l, i) => ["leg" + i, quads(l, M.legs[i])] as [string, Q[]]), ...m.tail.map((l, i) => ["tail" + i, quads(l, tm[i])] as [string, Q[]])];
+      const M = catPose(pose, m.lift, ident()), tm = tailMatrices(tailRest(pose, M.hip, m.tail.length), M.hip), parts: [string, Q[]][] = [["body", quads(m.body, M.body)], ["head", quads(m.head, M.head)], ["face", quads(catFace(a, "basic"), M.head)], ...m.legs.map((l, i) => ["leg" + i, quads(l, M.legs[i])] as [string, Q[]]), ...m.tail.map((l, i) => ["tail" + i, quads(l, tm[i])] as [string, Q[]])];
       const bad: string[] = []; for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) { const k = fights(parts[i][1], parts[j][1]); if (k) bad.push(`${parts[i][0]}-${parts[j][0]}:${k}`); }
       expect(bad).toEqual([]);
     }

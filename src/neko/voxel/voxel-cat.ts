@@ -181,7 +181,15 @@ export function tailRest(p: CatPose, hip: Mat4, joints: number): [number, number
   }
   return out;
 }
-/** 꼬리 점들 → 마디마다의 변환 */
-export function tailMatrices(p: readonly (readonly [number, number, number])[]): Mat4[] {
-  return p.slice(1).map((b, i) => { const a = p[i], d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d) || 1; return place(a[0], a[1], a[2], Math.atan2(-d[0], -d[2]), Math.asin(Math.max(-1, Math.min(1, d[1] / l)))); });
+/**
+ * 꼬리 점들 → 마디마다의 변환. 뿌리(hip)의 방향에서 시작해 마디마다 꺾인 만큼만 돌린다. 방위각과 올려본 각으로 정하면 꼬리가 곧게 설 때 방위각이
+ * 휙 바뀌어 마디가 제 축으로 팽이처럼 돌았다(사용자 2026-12-24)
+ */
+export function tailMatrices(p: readonly (readonly [number, number, number])[], hip: Mat4): Mat4[] {
+  let F = [0, 4, 8].map((c) => [hip[c], hip[c + 1], hip[c + 2]]);
+  return p.slice(1).map((b, i) => {
+    const a = p[i], d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d) || 1, to = d.map((v) => -v / l), z = F[2], ax = [z[1] * to[2] - z[2] * to[1], z[2] * to[0] - z[0] * to[2], z[0] * to[1] - z[1] * to[0]], c = z[0] * to[0] + z[1] * to[1] + z[2] * to[2];
+    if (c > -0.999) F = F.map((v) => { const k = (ax[0] * v[0] + ax[1] * v[1] + ax[2] * v[2]) / (1 + c); return [v[0] * c + ax[1] * v[2] - ax[2] * v[1] + ax[0] * k, v[1] * c + ax[2] * v[0] - ax[0] * v[2] + ax[1] * k, v[2] * c + ax[0] * v[1] - ax[1] * v[0] + ax[2] * k]; });
+    return new Float32Array([...F[0], 0, ...F[1], 0, ...F[2], 0, a[0], a[1], a[2], 1]);
+  });
 }

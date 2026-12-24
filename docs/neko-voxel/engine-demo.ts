@@ -72,7 +72,7 @@ function addCat(look: Partial<NekoAppearance>, x: number, y: number, z: number, 
     const at0: V3 = free ? free.b.p : [x, y, z], root = place(at0[0], at0[1], at0[2], free ? free.dir : dir), M = catPose(pose, m.lift, root), rest = tailRest(pose, M.hip, m.tail.length);
     if (!chain) { chain = new Chain(rest, [0, ...m.tailR.map((r) => r * 0.9)]); for (let q = 0; q < 30; q++) chain.step(1 / 30, rest, world); } else chain.step(dt, rest, world);
     const asleep = (pose.nap ?? 0) > 0.6, blink = t % 4.2 < 0.13 && !calm, md = asleep ? "sleep" : free ? (free.mood === "basic" && blink ? "sleep" : free.mood) : mood === "basic" && blink ? "sleep" : mood;
-    const f = face(md, asleep || go ? [0, 0] : free?.look ? [Math.round(free.look[0] * 2), Math.round(free.look[1])] : [Math.round(look1 * 2), 0]), tm = tailMatrices(chain.p);
+    const f = face(md, asleep || go ? [0, 0] : free?.look ? [Math.round(free.look[0] * 2), Math.round(free.look[1])] : [Math.round(look1 * 2), 0]), tm = tailMatrices(chain.p, M.hip);
     out.push({ mesh: g.body, m: M.body }, { mesh: g.head, m: M.head }, { mesh: f, m: M.head }, ...g.tail.map((q, i) => ({ mesh: q, m: tm[i] })), ...g.legs.map((l, i) => ({ mesh: l, m: M.legs[i] })));
     const gy = free ? world.groundBelow(at0[0], at0[1] + 1, at0[2]) : y; shade(out, at0[0], at0[2] - 2, 11, 15, gy);
   } });
