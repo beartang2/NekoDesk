@@ -96,16 +96,21 @@ export function catMeshes(a: NekoAppearance): CatMeshes {
   const H = S / 2, ears = new Grid(H);
   // 귀는 셋 다 같은 삼각형이다(2D 의 EAR_SHAPES 와 같은 뜻): 바깥 선은 머리 옆면에서 곧게, 안쪽 선은 정수리에서 비스듬히. 다른 건 높이와 끝뿐 —
   // 뾰족은 길고 날카롭게, 짧은 귀(round)는 짧고 끝이 넓게(곰 귀가 아니다), 접힌 귀는 낮은 삼각형의 끝이 앞으로 꺾인다. 앞은 오목해 분홍 속이 보이고 뒤는 볼록하다
-  const E = { pointy: { top: 32, tip: 1.1, bend: 1.18 }, round: { top: 29.7, tip: 2.3, bend: 1.5 }, fold: { top: 28.7, tip: 4.4, bend: 1.2 } }[a.ear] ?? { top: 32, tip: 1.1, bend: 1.18 };
-  const EAR_Z = 10.4, FOOT = 24.2, edge = (y: number): [number, number] => { const t = Math.max(0, (y - FOOT) / (E.top - FOOT)), out = 8.8 - Math.max(0, t - 0.5) * 1.6; return [1.6 + (8 - E.tip - 1.6) * t ** E.bend, out]; };
-  // 짧은 귀는 작아서 식으로 깎으면 자투리 블록이 남는다: 줄(y)마다 [안쪽 칸, 바깥 칸, 분홍 처음, 분홍 끝]을 정해 놓는다. 분홍 둘레엔 늘 털 한 칸
-  const SHORT: Record<number, [number, number, number, number]> = { 24: [3, 7, 4, 6], 25: [4, 7, 5, 6], 26: [5, 6, 9, 9] };
-  ears.fill([-12, 12, 21, 36, 3, 12], (x, y, z) => {
-    const ax = Math.abs(x), row = a.ear === "round" ? SHORT[Math.floor(y / H)] ?? [3, 7, 9, 9] : null, col = Math.floor(ax / H), [inn, out] = row ? [row[0] * H, (row[1] + 1) * H] : a.ear === "fold" ? [2 * H, 8 * H] : edge(y); if (y > E.top || ax < inn || ax > out || head.get(Math.floor(x / S), Math.floor(y / S), Math.floor(z / S))) return null; // 머리와 겹친 데는 안 놓는다(겉면이 겹치면 색이 비친다)
-    const t = Math.max(0, (y - FOOT) / (E.top - FOOT)), u = (ax - (inn + out) / 2) / ((out - inn) / 2 + 0.6), back = row ? (col > inn / H + 0.5 && col < out / H - 1.5 && y < 28.6 ? 5 : 6) * H : EAR_Z - 1.3 - 4.2 * Math.sqrt(1 - u * u) * (a.ear === "fold" ? 1.25 : 1 - t * 0.72);
-    if (a.ear === "fold" && y > 25.8 + (z - 4.2) * 0.62) return null; // 뒤는 정수리에서 완만히 올라온다
-    const dent = row ? (col >= row[2] && col <= row[3] ? 1.2 : 0) : a.ear !== "fold" && y > FOOT + 0.6 && y < E.top - 1.6 && ax > inn + 1 && ax < out - 0.9 ? 1.2 : 0; if (z < back || z > EAR_Z - dent) return null;
-    const c = fur("ear", x, y, z); return cell(dent && z > EAR_Z - 2.4 ? pink(c) : c);
+  // 작은 모양이라 식으로 깎으면 자투리 블록이 남거나 하나씩 빠진다: 줄(y 칸)마다 [안쪽 칸, 바깥 칸, 분홍 처음, 분홍 끝]을 정해 놓는다. 분홍 둘레와 뒤에는
+  // 늘 털 한 겹이 있다(뒤에서 분홍이 비치지 않게)
+  const NONE = 99, EAR: Record<NekoAppearance["ear"], Record<number, [number, number, number, number]>> = {
+    pointy: { 24: [2, 7, 3, 6], 25: [3, 7, 4, 6], 26: [4, 7, 5, 6], 27: [5, 7, 6, 6], 28: [6, 6, NONE, NONE] },
+    round: { 24: [3, 7, 4, 6], 25: [4, 7, 5, 6], 26: [5, 6, NONE, NONE] },
+    fold: { 24: [2, 7, NONE, NONE], 25: [2, 7, NONE, NONE] },
+  };
+  const rows = EAR[a.ear] ?? EAR.pointy, base = Math.min(...Object.keys(rows).map(Number)), topRow = Math.max(...Object.keys(rows).map(Number)), EAR_Z = 8; // 앞면이 든 칸
+  ears.fill([-9 * H, 9 * H, 21 * H, (topRow + 1) * H, 3 * H, (EAR_Z + 1) * H], (x, y, z, _i, j, k) => {
+    if (head.get(Math.floor(x / S), Math.floor(y / S), Math.floor(z / S))) return null; // 머리와 겹친 데는 안 놓는다(겉면이 겹치면 색이 비친다)
+    const [c0, c1, p0, p1] = rows[j] ?? [rows[base][0], rows[base][1], NONE, NONE], c = Math.floor(Math.abs(x) / H); if (c < c0 || c > c1) return null;
+    // 접힌 귀의 뒤는 정수리에서 완만히 올라오고, 선 귀의 뒤는 가운데가 볼록하다(위로 갈수록 얇다)
+    const inner = c > c0 && c < c1, back = a.ear === "fold" ? (y > 25.8 + (z - 4.2) * 0.62 ? NONE : 4) : inner ? Math.min(6, 4 + Math.max(0, j - base)) : 6; if (k < back) return null;
+    const hollow = c >= p0 && c <= p1; if (hollow && k === EAR_Z) return null;
+    const f = fur("ear", x, y, z); return cell(hollow && k === EAR_Z - 1 ? pink(f) : f);
   });
   // 꺾인 끝: 이마 위로 내려앉으며 좁아지는 두 단. 앞뒤 칸(z)마다 [안쪽 칸, 바깥 칸, 맨 윗줄]을 정해 자투리 블록이 없게 한다. 밑은 머리까지
   // 채워 옆에서 봐도 떠 있지 않고, 앞 단은 정수리 위에만 둬 이마 모서리로 흘러내리지 않는다. 색은 귀와 같다(그늘을 따로 칠하지 않는다 — 사용자 2026-12-24)

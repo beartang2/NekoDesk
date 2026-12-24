@@ -141,6 +141,13 @@ describe("네코와 가구", () => {
       expect(wide(-3, 0.5)).toBeLessThan(wide(8, 12)); const e = pts.filter((p) => p[1] > 26.6).map((p) => p[2]); expect(Math.max(...e) - Math.min(...e)).toBeGreaterThan(3);
     }
   });
+  it("귀의 분홍 속은 앞에서만 보인다(뒤로 비치지 않는다)", () => {
+    for (const ear of ["pointy", "round"] as const) {
+      const v = catMeshes({ ...LOOK, coat: "black", patterns: [], ear, fur: "short" }).head.v, seen = { front: 0, back: 0 };
+      for (let i = 0; i < v.length; i += STRIDE) if (v[i + 1] > 23 && v[i + 6] - v[i + 7] > 0.05) { if (v[i + 5] > 0.5) seen.front++; else if (v[i + 5] < -0.5) seen.back++; }
+      expect(seen.front).toBeGreaterThan(0); expect(seen.back, ear).toBe(0);
+    }
+  });
   it("귀는 셋 다 위로 갈수록 좁아지는 삼각형이고, 뾰족 > 짧은 귀 > 접힘 순으로 높고, 짧은 귀는 끝이 넓다", () => {
     const top = (p: number[][]) => Math.max(...p.map((q) => q[1])), wide = (p: number[][], y: number) => { const x = p.filter((q) => q[0] > 0 && q[2] < 10.5 && Math.abs(q[1] - y) < 0.1).map((q) => q[0]); return Math.max(...x) - Math.min(...x); };
     const [P, R, F] = (["pointy", "round", "fold"] as const).map(headPts), [a, b, c] = [P, R, F].map(top);
