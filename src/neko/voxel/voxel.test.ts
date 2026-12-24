@@ -112,12 +112,18 @@ describe("면 만들기", () => {
 });
 
 describe("네코와 가구", () => {
-  it("뒤통수는 뒤로 갈수록 좁아지고, 귀는 뒤가 볼록하고 앞이 오목하다", () => {
+  const headPts = (ear: NekoAppearance["ear"]) => { const v = catMeshes({ ...LOOK, ear, fur: "short", patterns: [] }).head.v, o: number[][] = []; for (let i = 0; i < v.length; i += STRIDE) o.push([v[i], v[i + 1], v[i + 2]]); return o; };
+  it("뒤통수는 뒤로 갈수록 좁아지고, 귀는 뒤가 볼록하다", () => {
     for (const ear of ["round", "pointy"] as const) {
-      const v = catMeshes({ ...LOOK, ear, fur: "short", patterns: [] }).head.v, pts: number[][] = []; for (let i = 0; i < v.length; i += STRIDE) pts.push([v[i], v[i + 1], v[i + 2]]);
-      const wide = (a: number, b: number) => Math.max(...pts.filter((p) => p[2] >= a && p[2] < b && p[1] < 24).map((p) => Math.abs(p[0])));
+      const pts = headPts(ear), wide = (a: number, b: number) => Math.max(...pts.filter((p) => p[2] >= a && p[2] < b && p[1] < 24).map((p) => Math.abs(p[0])));
       expect(wide(-3, 0.5)).toBeLessThan(wide(8, 12)); const e = pts.filter((p) => p[1] > 26.6).map((p) => p[2]); expect(Math.max(...e) - Math.min(...e)).toBeGreaterThan(3);
     }
+  });
+  it("귀는 셋 다 위로 갈수록 좁아지는 삼각형이고, 뾰족 > 동글 > 접힘 순으로 높고, 동글은 끝이 뭉툭하다", () => {
+    const top = (p: number[][]) => Math.max(...p.map((q) => q[1])), wide = (p: number[][], y: number) => { const x = p.filter((q) => q[0] > 0 && q[2] < 10.5 && Math.abs(q[1] - y) < 0.1).map((q) => q[0]); return Math.max(...x) - Math.min(...x); };
+    const [P, R, F] = (["pointy", "round", "fold"] as const).map(headPts), [a, b, c] = [P, R, F].map(top);
+    expect(a).toBeGreaterThan(b); expect(b).toBeGreaterThan(c);
+    expect(wide(P, a)).toBeLessThan(wide(P, 27.5)); expect(wide(R, b)).toBeLessThan(wide(R, 27.5)); expect(wide(R, b)).toBeGreaterThan(wide(P, a));
   });
   it("꾸미기 값마다 만들어지고, 삼각형이 폰에 부담스럽지 않다", () => {
     for (const o of [{}, { ear: "fold", tail: "bob", build: "chubby", legs: "short", fur: "short" }, { coat: "cheese", patterns: ["calico"], ear: "pointy", legs: "long", build: "slim" }] as Partial<NekoAppearance>[]) {
