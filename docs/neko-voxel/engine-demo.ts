@@ -17,8 +17,8 @@ const canvas = $("gl") as HTMLCanvasElement, view = createVoxelView(canvas)!, st
 if (!view) $("note").textContent = "이 기기에서는 3D 화면을 열 수 없습니다.";
 const BASE: NekoAppearance = { coat: "cream", color: "#8b5cf6", patterns: [], seed: 3, eye: "yellow", fur: "short", ear: "pointy", tail: "long", build: "normal", legs: "normal", soft: 0.6 };
 const CATS: Record<string, Partial<NekoAppearance>> = {
-  유르미: { coat: "custom", patterns: ["point", "tabby"], eye: "blue", fur: "long", ear: "round", tail: "fluffy" }, 까망: { coat: "black", nose: "dark" }, 치즈: { coat: "cheese", patterns: ["tabby", "white"], build: "chubby" },
-  삼색: { coat: "cheese", patterns: ["calico"], eye: "green", tail: "bob" }, 샴: { nose: "dark", patterns: ["point"], eye: "blue", build: "slim", legs: "long" }, 폴드: { nose: "dark", coat: "gray", ear: "fold", build: "chubby", legs: "short" },
+  유르미: { coat: "custom", patterns: ["point", "tabby"], eye: "blue", fur: "long", ear: "round", tail: "fluffy" }, 까망: { coat: "black" }, 치즈: { coat: "cheese", patterns: ["tabby", "white"], build: "chubby" },
+  삼색: { coat: "cheese", patterns: ["calico"], eye: "green", tail: "bob" }, 샴: { patterns: ["point"], eye: "blue", build: "slim", legs: "long" }, 폴드: { coat: "gray", ear: "fold", build: "chubby", legs: "short" },
 };
 // 모델이 적어 올 법한 선물(입체 형식)
 const GIFTS: Record<string, unknown> = {
@@ -130,16 +130,13 @@ function build() {
   else { Object.values(FLATS).forEach(([a, g], i) => addProp(g, "gift", (i % 4) * 26 - 39, 0, i < 4 ? 0 : 30, { flat: a })); at = [0, 9, 0]; half = 20; wide = 54; }
   $("stat").textContent = `삼각형 ${held.reduce((n, m) => n + m.tris, 0).toLocaleString()}개`;
 }
-const NOTE: Record<string, string> = { room: "물건을 잡아 던져 보세요. 톡 치면 튀어 오르고, 네코도 지나가다 물건을 밉니다. 빈 곳을 끌면 돌아갑니다.", cat: "앱의 꾸미기 값을 그대로 넣은 여섯 마리입니다. 고양이를 고르고 귀와 코를 바꿔 보세요.", furn: "기본 가구 여섯 개를 새 형식으로 적은 것입니다. 색은 포인트 색을 따라갑니다.", gift: "모델이 적어 올 입체 형식의 선물입니다. 비행기 프로펠러는 돌고 버섯은 빛납니다.", flat: "위는 지금 앱의 2D 선물, 아래는 이름과 설명을 보고 입체로 바꾼 것입니다. 끌어서 위와 뒤도 보세요." };
+const NOTE: Record<string, string> = { room: "물건을 잡아 던져 보세요. 톡 치면 튀어 오르고, 네코도 지나가다 물건을 밉니다. 빈 곳을 끌면 돌아갑니다.", cat: "앱의 꾸미기 값을 그대로 넣은 여섯 마리입니다. 고양이를 고르고 귀를 바꿔 보세요.", furn: "기본 가구 여섯 개를 새 형식으로 적은 것입니다. 색은 포인트 색을 따라갑니다.", gift: "모델이 적어 올 입체 형식의 선물입니다. 비행기 프로펠러는 돌고 버섯은 빛납니다.", flat: "위는 지금 앱의 2D 선물, 아래는 이름과 설명을 보고 입체로 바꾼 것입니다. 끌어서 위와 뒤도 보세요." };
 const TABS = [["room", "한 방에"], ["cat", "네코"], ["furn", "가구"], ["gift", "선물"], ["flat", "2D 선물 바꾸기"]];
 const bar = (id: string, list: string[], get: () => number, set: (i: number) => void) => { const bs = list.map((t, i) => { const b = document.createElement("button"); b.type = "button"; b.textContent = t; b.id = `${id}-${i}`; b.onclick = () => { set(i); sync(); }; $(id).append(b); return b; }); return () => bs.forEach((b, i) => b.setAttribute("aria-pressed", String(get() === i))); };
-const EARS = ["pointy", "round", "fold"] as const, NOSES = ["pink", "dark", "fur"] as const;
+const EARS = ["pointy", "round", "fold"] as const;
 const bars = [bar("tabs", TABS.map((t) => t[1]), () => TABS.findIndex((t) => t[0] === tab), (i) => { tab = TABS[i][0]; yaw = tab === "room" ? 0.6 : tab === "flat" ? 0.35 : 0.4; pitch = tab === "flat" ? 0.42 : tab === "furn" || tab === "cat" ? 0.42 : 0.3; }), bar("cats", names, () => pick, (i) => { pick = i; }),
-  bar("ears", ["뾰족 귀", "짧은 귀", "접힌 귀"], () => EARS.indexOf(CATS[names[pick]].ear ?? "pointy"), (i) => { CATS[names[pick]].ear = EARS[i]; }),
-  bar("noses", ["분홍 코", "갈색 코", "털색 코"], () => NOSES.indexOf((CATS[names[pick]].nose ?? "pink") as never), (i) => { CATS[names[pick]].nose = NOSES[i]; })];
-const own = document.createElement("label"), paint = document.createElement("input"); paint.type = "color"; own.append(paint, "직접 고르기"); $("noses").append(own);
-paint.oninput = () => { Object.assign(CATS[names[pick]], { nose: "custom", noseColor: paint.value }); sync(); };
-function sync() { bars.forEach((f) => f()); $("cats").hidden = tab === "flat"; $("ears").hidden = $("noses").hidden = tab !== "cat"; paint.value = CATS[names[pick]].noseColor ?? "#ec849e"; own.classList.toggle("on", CATS[names[pick]].nose === "custom"); $("note").textContent = NOTE[tab]; build(); }
+  bar("ears", ["뾰족 귀", "짧은 귀", "접힌 귀"], () => EARS.indexOf(CATS[names[pick]].ear ?? "pointy"), (i) => { CATS[names[pick]].ear = EARS[i]; })];
+function sync() { bars.forEach((f) => f()); $("cats").hidden = tab === "flat"; $("ears").hidden = tab !== "cat"; $("note").textContent = NOTE[tab]; build(); }
 Object.values(FLATS).forEach(([, g]) => { const c = document.createElement("canvas"); c.width = c.height = 180; $("flats").append(c); drawShape(c.getContext("2d")!, validateShape(g), 90, 166, 4.7, 5); });
 let drag: [number, number] | null = null, grab: { b: Body; deep: number; to: V3; from: [number, number]; t: number; moved: boolean } | null = null;
 /** 화면 자리 → 그 자리를 지나는 선(시작점·방향) */

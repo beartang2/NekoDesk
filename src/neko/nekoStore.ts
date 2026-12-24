@@ -42,8 +42,6 @@ export const DEFAULT_APPEARANCE: NekoAppearance = {
   seed: 7,
   eye: "yellow",
   eyeColor: "#f2cd3a",
-  nose: "pink",
-  noseColor: "#ec849e",
   fur: "short",
   ear: "pointy",
   tail: "long",
@@ -101,9 +99,6 @@ export function normalizeAppearance(raw: unknown): NekoAppearance {
     // 눈: 기본 넷 또는 직접 고른 색(털 색 custom 과 같은 구조 — eyeColor 는 #rrggbb 검증, 아니면 기본). 모르는 값은 노랑
     eye: pick(a.eye, ["yellow", "white", "green", "blue", "custom"] as const, d.eye),
     eyeColor: hex(a.eyeColor, d.eyeColor!),
-    // 코 색: 복셀 네코만 그린다. 꾸미기 창에는 복셀이 앱에 들어올 때 고르는 칸을 둔다(2D 네코에는 코가 없어 눌러도 안 바뀐다)
-    nose: pick(a.nose, ["fur", "pink", "dark", "custom"] as const, "pink"),
-    noseColor: hex(a.noseColor, d.noseColor!),
     fur: pick(a.fur, ["short", "medium", "long"] as const, d.fur),
     ear: pick(a.ear, ["pointy", "round", "fold"] as const, d.ear),
     tail: pick(a.tail, ["long", "fluffy", "bob"] as const, d.tail),

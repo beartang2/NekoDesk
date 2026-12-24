@@ -148,16 +148,13 @@ describe("네코와 가구", () => {
       expect(seen.front).toBeGreaterThan(0); expect(seen.back, ear).toBe(0);
     }
   });
-  it("얼굴에서 코만 한 칸 튀어나온다", () => {
-    const out = headPts("pointy").filter((q) => q[2] > 15.6); expect(Math.max(...out.map((q) => q[2]))).toBeCloseTo(16.5); for (const [x, y] of out) { expect(Math.abs(x)).toBeLessThan(1.2); expect(y).toBeGreaterThan(16.4); expect(y).toBeLessThan(17.7); }
-  });
-  it("코 색을 고를 수 있다: 없거나 모르는 값은 분홍, 직접 고른 색은 그대로", () => {
-    const nose = (o: object) => { const v = catMeshes({ ...LOOK, ...o }).head.v; for (let i = 0; i < v.length; i += STRIDE) if (v[i + 2] > 16.4 && v[i + 5] > 0.5) return [v[i + 6], v[i + 7], v[i + 8]].map((c) => Math.round(c * 255)); return []; };
-    const pink = nose({}); expect(nose({ nose: "pink" })).toEqual(pink); expect(nose({ nose: "rainbow" })).toEqual(pink); expect(nose({ nose: "custom", noseColor: "red" })).toEqual(pink);
-    expect(new Set([pink, nose({ nose: "fur" }), nose({ nose: "dark" })].map(String)).size).toBe(3); nose({ nose: "custom", noseColor: "#3366cc" }).forEach((c, i) => expect(Math.abs(c - [51, 102, 204][i])).toBeLessThan(6)); // 블록마다 밝기를 아주 조금 흔든다
+  it("얼굴에서 튀어나오는 건 한 칸짜리 코와 수염뿐이고, 수염은 앞으로 뻗고 볼 밖으로 조금만 나간다", () => {
+    const out = headPts("pointy").filter((q) => q[2] > 15.6), nose = out.filter((q) => Math.abs(q[0]) < 3), hair = out.filter((q) => Math.abs(q[0]) >= 3);
+    expect(Math.max(...nose.map((q) => q[2]))).toBeCloseTo(16.5); for (const [x, y] of nose) { expect(Math.abs(x)).toBeLessThan(1.2); expect(y).toBeGreaterThan(16.4); expect(y).toBeLessThan(17.7); }
+    const reach = hair.map((q) => Math.abs(q[0])); expect(Math.max(...reach)).toBeGreaterThan(8.8); expect(Math.max(...reach)).toBeLessThan(9.6); for (const [, y] of hair) { expect(y).toBeGreaterThan(13); expect(y).toBeLessThan(16.4); }
   });
   it("코가 눈(외곽선까지)을 가리지 않는다", () => {
-    const nose = headPts("pointy").filter((q) => q[2] > 15.6), v = catFace(LOOK, "basic").v; let low = Infinity, inner = Infinity;
+    const nose = headPts("pointy").filter((q) => q[2] > 15.6 && Math.abs(q[0]) < 3), v = catFace(LOOK, "basic").v; let low = Infinity, inner = Infinity;
     for (let i = 0; i < v.length; i += STRIDE) { low = Math.min(low, v[i + 1]); if (v[i] > 0 && v[i + 1] < 17.5) inner = Math.min(inner, v[i]); }
     for (const [x, y] of nose) expect(y <= low + 0.3 || Math.abs(x) <= inner + 0.3, `${x},${y}`).toBe(true);
   });

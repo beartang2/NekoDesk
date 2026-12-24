@@ -76,12 +76,6 @@ function tailRadii(a: NekoAppearance): number[] {
   return Array.from({ length: n }, (_, i) => { const t = (i + 0.5) / n; return a.tail === "fluffy" ? 2.7 + 3.1 * Math.sin(Math.min(1, t * 1.05) * Math.PI * 0.6) * (i === n - 1 ? 0.82 : 1) : a.tail === "bob" ? 3 : 2 + (a.fur === "long" ? 0.8 : 0); });
 }
 
-/** 코 색: 분홍·갈색은 털색에 섞어 고양이마다 조금씩 다르다. 모르는 값·망가진 색은 분홍 */
-function noseOf(a: NekoAppearance, fur: RGB): RGB {
-  if (a.nose === "custom" && /^#[0-9a-f]{6}$/i.test(a.noseColor ?? "")) return hex2rgb(a.noseColor!);
-  return a.nose === "fur" ? fur : a.nose === "dark" ? mix(fur, [62, 40, 44], 0.75) : mix(fur, [236, 132, 158], 0.4);
-}
-
 /** 이 생김새의 몸. 생김새가 바뀔 때만 다시 만든다 */
 export function catMeshes(a: NekoAppearance): CatMeshes {
   const S = BLOCK, fur = furOf(a), cell = (c: RGB): Cell => ({ c, a: 1, e: false }), long = a.fur === "long";
@@ -151,11 +145,12 @@ export function catMeshes(a: NekoAppearance): CatMeshes {
       slab([nx, 2, nx + 1], [-w * 0.95, -SOLE, -w * 0.9], [w * 0.95, SOLE * 0.9, w + 1.2], () => fur("foot", x, 1, lz)),
     ];
   });
-  // 코: 두 눈 밑 사이에 한 칸 튀어나온다. 입 주변과 콧등도 내밀어 봤지만 지저분해 보여 코만 남겼다. 색은 고양이마다 어울리는 게 달라 고른다(사용자 2026-12-24)
-  for (const i of [-1, 0]) ears.set(i, 15, Math.round(15.4 / H), cell(noseOf(a, fur("muzzle", (i + 0.5) * H, 15.5 * H, 16))));
+  // 코: 두 눈 밑 사이에 한 칸 튀어나온 분홍(털색에 조금 섞는다). 입 주변과 콧등도 내밀어 봤지만 지저분해 보여 코만 남겼다(사용자 2026-12-24)
+  for (const i of [-1, 0]) ears.set(i, 15, Math.round(15.4 / H), cell(mix(fur("muzzle", (i + 0.5) * H, 15.5 * H, 16), [236, 132, 158], 0.4)));
   const h = new MeshBuilder().grid(head).grid(ears); if (a.ear === "fold") seam(h, ears, head);
   const wc = lum(fur("head", 0, 20, 5)) < 0.3 ? [181, 174, 189] : [91, 81, 104];
-  for (const k of [-1, 1]) for (const [y, d] of [[16.4, 1.1], [15, 0], [13.6, -1.1]]) h.rod([k * 8, y, 15], [k * 14.6, y + d, 13.6], 0.24, wc);
+  // 수염: 짧은 두 가닥을 코 쪽에 모아 앞으로 뻗는다. 볼 밖으로 길게 퍼지면 허공에 뜬 것처럼 보인다(사용자 2026-12-24)
+  for (const k of [-1, 1]) for (const [y, d] of [[15.6, 0.45], [14.2, -0.45]]) h.rod([k * 6, y, 15.3], [k * 9.2, y + d, 17], 0.24, wc);
   // 몸통을 아주 조금 작게: 목덜미와 뒤통수, 엉덩이와 꼬리가 같은 격자라 겉면이 똑같은 자리에 겹쳐 얼룩졌다. 고개가 살짝 기울어도(0.025) 안 닿을 만큼 띄운다(목덜미는 조금 더)
   return { body: warp(meshOf(body), (x, y, z) => [x * (y > 13.3 ? 0.9 : 0.93), y * 0.985, z + 0.12]), head: h.done(), tail, tailR: R, legs, lift, stance };
 }

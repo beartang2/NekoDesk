@@ -29,14 +29,6 @@ describe("nekoStore 정리 함수", () => {
     expect(normalizeAppearance({ eye: "blue", eyeColor: "#336699" })).toMatchObject({ eye: "blue", eyeColor: "#336699" }); // 기본 넷일 때도 고른 색은 남는다(다시 직접 고르기를 누르면 이어서)
   });
 
-  it("코 색(사용자 2026-12-24): 처음·옛 외형·모르는 값은 분홍, 직접 고른 색은 #rrggbb 만", () => {
-    expect(DEFAULT_APPEARANCE).toMatchObject({ nose: "pink", noseColor: "#ec849e" });
-    for (const k of ["fur", "pink", "dark"]) expect(normalizeAppearance({ nose: k }).nose).toBe(k);
-    expect(normalizeAppearance({ coat: "cheese" }).nose).toBe("pink"); expect(normalizeAppearance({ nose: "rainbow" }).nose).toBe("pink");
-    expect(normalizeAppearance({ nose: "custom", noseColor: "#A1B2C3" })).toMatchObject({ nose: "custom", noseColor: "#a1b2c3" });
-    expect(normalizeAppearance({ nose: "custom", noseColor: "red" }).noseColor).toBe("#ec849e");
-  });
-
   it("삼색 추가 색: 처음·옛 외형·모르는 값은 자동, 고른 털·직접 고른 색(#rrggbb 만)은 그대로", () => {
     expect(DEFAULT_APPEARANCE.alt).toBe("auto");
     expect(normalizeAppearance({ coat: "cheese", patterns: ["calico"] }).alt).toBe("auto");
