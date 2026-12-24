@@ -52,4 +52,10 @@ export class MeshBuilder {
   }
   done(): MeshData { return { v: new Float32Array(this.v), i: new Uint32Array(this.i), sheer: this.sheer }; }
 }
+/** 덩어리 여럿을 하나로 */
+export function joined(list: readonly MeshData[]): MeshData {
+  const v = new Float32Array(list.reduce((n, m) => n + m.v.length, 0)), i = new Uint32Array(list.reduce((n, m) => n + m.i.length, 0)); let a = 0, b = 0;
+  for (const m of list) { v.set(m.v, a); m.i.forEach((q, n) => { i[b + n] = q + a / STRIDE; }); a += m.v.length; b += m.i.length; }
+  return { v, i, sheer: list.some((m) => m.sheer) };
+}
 export const meshOf = (g: Grid): MeshData => new MeshBuilder().grid(g).done();

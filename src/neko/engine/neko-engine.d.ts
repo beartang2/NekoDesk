@@ -226,7 +226,22 @@ export interface NekoOptions {
   flatLids?: boolean;
 }
 
+/** 복셀 무대(neko/voxel)가 매 프레임 읽는 지금 모습. 자리는 무대 px, lift = 바닥에서 발까지 높이 */
+export interface NekoStage {
+  W: number; H: number; S: number; floorY: number;
+  cat: {
+    x: number; lift: number; /** 왼쪽 -1 ~ 오른쪽 1(도는 동안 사이 값) */ turn: number; mode: string; sit: number; loaf: number; lie: number; /** 걸음(1 = 한 바퀴) */ gait: number; rot: number;
+    expr: string; lid: number; smile: number; look: [number, number]; activity: NekoActivity | null;
+    /** 올라앉은(뛰어오르는 중이면 내릴) 가구 면 */ on: { fid: string; i: number } | null; /** 들어가 있는 가구 */ inside: string | null;
+  };
+  gifts: { id: string; shape: import("./gift-shape").GiftShape; x: number; bottom: number; w: number; h: number; /** 도형 한 칸의 px */ u: number; rot: number; hidden: boolean; drag: boolean; wall: boolean; lie: boolean; on: { fid: string; i: number } | null }[];
+  furniture: { id: string; x: number; slotW: number; lamp: boolean; spin: number }[];
+}
+
 export interface NekoController {
+  readonly stage: NekoStage;
+  /** 화면에서 누른 자리(캔버스 px)를 무대 자리로 바꾼다. 복셀 무대가 카메라에 맞춰 준다. null 이면 그대로 */
+  setPointMap(fn: ((x: number, y: number) => [number, number]) | null): void;
   setAppearance(a: Partial<NekoAppearance>): void;
   getAppearance(): NekoAppearance;
   /** 무늬를 다시 뽑고 새 씨앗을 돌려준다 */

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTrackpadPet } from "../../hooks/useTrackpadPet";
 import { ensureNeko, nekoCanvas, nekoWallCanvas, useNekoController } from "../nekoHost";
@@ -25,7 +25,11 @@ import { useLeaving } from "../../components/Fold";
 import { callBack, NOTE_DEFAULT, useYardNote } from "../place";
 import { josa } from "../../lib/hangul";
 import { nekoNameOf, useSettingsStore } from "../../stores/settingsStore";
+import { useVoxelRoom, voxelMap } from "./voxelRoomOn";
 import "./NekoSlot.css";
+
+/** 복셀 화면(개발자 칸 스위치): 켤 때만 불러온다 */
+const VoxelRoom = lazy(() => import("./VoxelRoom"));
 
 /**
  * 네코가 들어가는 자리. 앱엔 사이드바 패널 자리와 채팅 바 아래 자리 두 개가 있고,
@@ -53,6 +57,9 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
   const setStageHeight = useNekoStore((s) => s.setStageHeight);
   const stageRef = useRef<HTMLDivElement | null>(null), wallRef = useRef<HTMLDivElement | null>(null);
   const ctrl = useNekoController();
+  const voxel = useVoxelRoom();
+  /** 엔진이 아는 자리(2D 무대) → 복셀 화면에서 보이는 자리 */
+  const seen = <T extends { x: number; y: number }>(p: T): T => { const m = voxelMap(placement); if (!m) return p; const [x, y] = m.toScreen(p.x, p.y); return { ...p, x, y }; };
   // 아직 안 본 산책 기록이 있으면 지도 버튼에 점(산책이 끝날 때 다시 본다)
   const walkUnread = useWalkUnread(walk?.done);
 
@@ -82,10 +89,10 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
   // 닫힐 땐(다른 데 누름·Esc·누른 뒤) 잠깐 붙들어 옅어지며 나간다
   const [shownMenu, menuLeaving] = useLeaving(decorMenu);
   useKeepInside(tidyRef, shownMenu);
-  useEffect(() => (ctrl && active ? ctrl.on("decorMenu", setDecorMenu) : undefined), [ctrl, active]);
+  useEffect(() => (ctrl && active ? ctrl.on("decorMenu", (m) => setDecorMenu(seen(m))) : undefined), [ctrl, active]);
   useEffect(() => {
     const fc = ctrl as FurnitureCtrl | null;
-    return fc?.setFurniture && active ? fc.on("furnitureMenu", (m) => setDecorMenu({ ...m, furniture: true })) : undefined;
+    return fc?.setFurniture && active ? fc.on("furnitureMenu", (m) => setDecorMenu({ ...seen(m), furniture: true })) : undefined;
   }, [ctrl, active]);
   const furnitureMenu = useCallback((m: { id: string; x: number; y: number }) => setDecorMenu({ ...m, furniture: true }), []);
   const furniturePlace = placement === "sidebar" || placement === "dock" ? placement : null;
@@ -116,10 +123,10 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
   const onMove = useCallback((e: React.MouseEvent) => {
     if (!ctrl) return;
     if (e.buttons) { onBodyLeave(); return; } // 누른 채 움직이면 잡기·선물 끌기(엔진) — 쓰다듬기 아님, 놓으면 결을 처음부터
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top, [x, y] = voxelMap(placement)?.toStage(px, py) ?? [px, py];
     if (ctrl.hit(x, y)) onBodyMove(e.movementX, e.movementY, [x, y]);
     else onBodyLeave();
-  }, [ctrl, onBodyMove, onBodyLeave]);
+  }, [ctrl, onBodyMove, onBodyLeave, placement]);
 
   // 높이 손잡이: 위쪽 가장자리를 끌면 그만큼 키가 바뀐다(손을 뗄 때 저장)
   const onHandleDown = useCallback((e: React.PointerEvent) => {
@@ -160,7 +167,7 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
   // 사이드바 방은 네코가 거실·마당에 가 있어도 같은 높이로 남는다(빈 방: 배경·방에 놓인 선물만). 거실 자리는 그때 없앤다
   if (!active && placement !== "sidebar") return null;
   return (
-    <div className={`neko-slot neko-slot--${placement}`} style={{ height }}>
+    <div className={`neko-slot neko-slot--${placement}${voxel ? " neko-slot--voxel" : ""}`} style={{ height }}>
       <div
         className="neko-slot__handle"
         onPointerDown={onHandleDown}
@@ -173,6 +180,7 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
           지도를 못 받으면 방에선 '산책 중' 그림을 방 바닥에 내려놓는다(NekoAway room) */}
       {!active || (inYard && placement === "sidebar") ? (
         <>
+          {voxel && furniturePlace && <Suspense fallback={null}><VoxelRoom at={furniturePlace} ctrl={null} /></Suspense>}
           {/* 빈 방: 벽 선물 → 가구 → 바닥 선물. 가구는 꾹 누르기·우클릭으로 치운다 */}
           <RoomGifts isDark={isDark} onMenu={setDecorMenu}>
             <FurnitureLayer place="sidebar" still onMenu={furnitureMenu} />
@@ -190,11 +198,13 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
       ) : (
         <>
           {/* 거실: 벽 대신 띠 바탕에 가로로 긴 날씨 창문(고양이 뒤) */}
-          {placement === "dock" && <><DockWall /><WeatherWindow place="dock" /></>}
+          {placement === "dock" && !voxel && <><DockWall /><WeatherWindow place="dock" /></>}
           {/* 벽에 건 선물(액자 등): 가구 밑(사용자: 가구 위에 액자가 걸리지 않게). 엔진이 그린다(nekoWallCanvas) */}
           <div ref={wallRef} className="neko-slot__wall" aria-hidden="true" />
           {/* 놓인 가구의 정지 그림(고양이 무대 밑). 활동 중엔 엔진이 직접 그린 것을 뺀다 */}
-          {furniturePlace && <FurnitureLayer place={furniturePlace} still={inYard} />}
+          {furniturePlace && !voxel && <FurnitureLayer place={furniturePlace} still={inYard} />}
+          {/* 복셀: 벽부터 네코까지 이 화면 하나가 그린다. 누르기는 위의 투명한 무대가 받는다 */}
+          {furniturePlace && voxel && (inYard || ctrl) && <Suspense fallback={null}><VoxelRoom at={furniturePlace} ctrl={inYard ? null : ctrl} /></Suspense>}
           {!inYard && (
             <div
               ref={stageRef}
@@ -214,7 +224,7 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
           </span>
         </button>
       )}
-      {shownSays && (chat ? createPortal(<NekoSays text={shownSays} leaving={saysLeaving} mode="top" />, chat) : <NekoSays text={shownSays} leaving={saysLeaving} mode="stage" head={() => ctrl?.head} />)}
+      {shownSays && (chat ? createPortal(<NekoSays text={shownSays} leaving={saysLeaving} mode="top" />, chat) : <NekoSays text={shownSays} leaving={saysLeaving} mode="stage" head={() => { const h = ctrl?.head; return h && seen(h); }} />)}
       {active && !away && walk && (
         <button type="button" className={`neko-slot__map-btn${walkUnread ? " neko-slot__map-btn--new" : ""}`} onClick={() => void openWalkLog()} title="산책 기록" aria-label={walkUnread ? "산책 기록(새 기록)" : "산책 기록"}>
           <MapIcon size={13} strokeWidth={2} />

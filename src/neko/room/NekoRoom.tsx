@@ -14,6 +14,7 @@ import { FloorBand, SkyTint, WallPattern } from "../weather/Wallpaper";
 import { setHolding } from "../holding";
 import { pixelOf, useNekoStore } from "../nekoStore";
 import { useDrawerShown, useShown } from "../../lib/useShown";
+import { useVoxelRoom } from "./voxelRoomOn";
 import "./NekoRoom.css";
 
 /**
@@ -48,13 +49,14 @@ function useSize<T extends Element>() {
 
 /** 방 배경. 방(.cat-room = 사이드바 네코 자리 높이)을 채운다. 창문은 벽 위, 네코 자리 아래 */
 export function RoomBackdrop() {
+  const voxel = useVoxelRoom();
   const [ref, { w, h }] = useSize<HTMLDivElement>();
   const { floorY, S } = stageMetrics(w, h);
   const seam = seamOf(floorY, S);
 
   return (
     <div ref={ref} className="neko-room">
-      {w > 0 && h > 0 && (
+      {w > 0 && h > 0 && !voxel && (
         <svg width={w} height={h} aria-hidden="true">
           <rect className="neko-room__wall" x={0} y={0} width={w} height={seam} />
           <WallPattern place="sidebar" w={w} wallH={seam} />
@@ -63,7 +65,7 @@ export function RoomBackdrop() {
           <SkyTint w={w} h={h} />
         </svg>
       )}
-      <WeatherWindow place="sidebar" />
+      {!voxel && <WeatherWindow place="sidebar" />}
     </div>
   );
 }
