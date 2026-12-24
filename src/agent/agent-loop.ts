@@ -27,7 +27,7 @@ import { outboundConcern } from "./outbound-guard";
 import { docMakePreview } from "./doc-make";
 import type { DocFile } from "../lib/docs";
 import { canSeeImages, isBigModel, isClaudeActive, shouldUseNativeTools, useSettingsStore } from "../stores/settingsStore";
-import { rasterizeForLlm } from "../lib/image";
+import { rasterizeForLlm } from "../lib/image/image";
 import type {
   AgentStep,
   AgentTurn,

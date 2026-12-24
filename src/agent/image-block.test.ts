@@ -18,7 +18,7 @@ vi.mock("./llm-transport", () => ({
 }));
 
 import { agentStep, fetchLoadedModel } from "./llm-client";
-import { imagesBlocked, noteImagesRefused } from "../lib/imageBlock";
+import { imagesBlocked, noteImagesRefused } from "../lib/image/imageBlock";
 import { useSettingsStore } from "../stores/settingsStore";
 
 const OUT = "https://llm.example.com/v1", HERE = "http://127.0.0.1:8803";

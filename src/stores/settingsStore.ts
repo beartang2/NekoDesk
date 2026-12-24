@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { newsApi, secretsApi, settingsApi } from "../api/tauri";
 import { claudeContextCap, isClaudeUrl, maxOutputTokensFor } from "../lib/claude-models";
-import { serverSeesImages } from "../lib/imageBlock";
+import { serverSeesImages } from "../lib/image/imageBlock";
 
 /**
  * LLM 관련 설정 스토어 (llm_url / gen_params / system_prompt / user_profile).

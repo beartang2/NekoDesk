@@ -32,7 +32,7 @@ import { CANCEL_MESSAGE } from "../neko/director/session";
 import { useNekoSessions } from "../neko/director/stores";
 import type { NekoSignal } from "../neko/director/types";
 import { petStateOf, stripPetState } from "../lib/replyTags";
-import { imagesBlocked } from "../lib/imageBlock";
+import { imagesBlocked } from "../lib/image/imageBlock";
 import { CONFIDENCE, nudgeConfidence } from "../neko/confidence";
 import { DOC_DATA_NOTE, PDF_WHOLE_BYTES, PDF_WHOLE_PARTS, rememberDoc, type DocFile, type DocKind, type DocRef } from "../lib/docs";
 

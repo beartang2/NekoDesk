@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { AttachedFile } from "./useAgentLoop";
 import type { ChipFile } from "../components/Attachments";
 import { storeFile, removeFile } from "../agent/file-store";
-import { resizeImageForLlm, splitTall } from "../lib/image";
+import { resizeImageForLlm, splitTall } from "../lib/image/image";
 import { docApi } from "../api/tauri";
 import { docKindOf } from "../lib/docs";
-import { takeDocNotice, takePhotoNotice } from "../lib/photoNotice";
+import { takeDocNotice, takePhotoNotice } from "../lib/image/photoNotice";
 import { appEvents } from "../lib/events";
 
 /**

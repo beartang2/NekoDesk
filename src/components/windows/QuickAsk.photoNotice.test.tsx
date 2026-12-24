@@ -12,7 +12,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ hide: vi.fn(async () => {}) }) }));
 vi.mock("../../lib/window-theme", () => ({ syncWindowTheme: () => {}, followWindowTheme: () => () => {} }));
 vi.mock("../../neko/NekoPortrait", () => ({ NekoPortrait: () => null }));
-vi.mock("../../lib/image", () => ({ resizeImageForLlm: vi.fn(async () => "data:image/jpeg;base64,SHOT") }));
+vi.mock("../../lib/image/image", () => ({ resizeImageForLlm: vi.fn(async () => "data:image/jpeg;base64,SHOT") }));
 
 import { QuickAsk } from "./QuickAsk";
 

@@ -32,8 +32,8 @@ import { FEELING_TEXT, nekoFeeling } from "../neko/feeling";
 import { todayLine } from "../neko/specialDays";
 import { saidLine } from "../neko/said";
 import { stripPetState, stripThink } from "../lib/replyTags";
-import { imagesBlocked, noteImagesRefused, noteServerVision } from "../lib/imageBlock";
-import { outsideServer } from "../lib/photoNotice";
+import { imagesBlocked, noteImagesRefused, noteServerVision } from "../lib/image/imageBlock";
+import { outsideServer } from "../lib/image/photoNotice";
 
 
 /**

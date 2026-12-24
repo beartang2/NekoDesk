@@ -1,7 +1,7 @@
 import { GIFT_PALETTE, primeShapeImage, validateShape, IMG_MAX, type GiftShape } from "./engine/gift-shape";
 import { useNekoGifts } from "./gifts";
 import { think } from "../agent/neko-mind";
-import { imagesBlocked } from "../lib/imageBlock";
+import { imagesBlocked } from "../lib/image/imageBlock";
 
 /**
  * 채팅 낙서를 선물함에(채팅 그림 아래 '선물함에 넣기'). 코드 실행 + neko_draw 로 그린 PNG(data URL)를 작게 줄여(긴 변 256px,

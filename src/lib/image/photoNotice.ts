@@ -1,4 +1,4 @@
-import { isClaudeUrl } from "./claude-models";
+import { isClaudeUrl } from "../claude-models";
 import { imagesBlocked } from "./imageBlock";
 
 /**

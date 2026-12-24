@@ -16,11 +16,11 @@ vi.mock("../api/tauri", () => ({
     has: async () => true,
   },
 }));
-vi.mock("../lib/image", () => ({
+vi.mock("../lib/image/image", () => ({
   resizeImageForLlm: (f: File) => new Promise<string>((res) => h.image.set(f.name, res)),
   splitTall: async () => null,
 }));
-vi.mock("../lib/photoNotice", () => ({
+vi.mock("../lib/image/photoNotice", () => ({
   takeDocNotice: () => { const n = h.docNotice; h.docNotice = ""; return n || null; },
   takePhotoNotice: () => null,
 }));

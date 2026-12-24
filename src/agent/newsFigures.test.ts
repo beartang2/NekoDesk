@@ -4,7 +4,7 @@ import type { AgentTurn, LoopEvent } from "./types";
 
 /**
  * 뉴스 그림(docs/neko-news.md §12.11 의 5·6·10~14, 화면 쪽). 서버·검토 모델·굽기(캔버스)는 전부 가짜다 — 실제 요청이 나가지 않는다.
- * 허용 목록·크기는 src/lib/newsFigure.test.ts, 이름·미리 확인·bad_image 는 src-tauri/src/http/news.rs 의 테스트가 본다.
+ * 허용 목록·크기는 src/lib/image/newsFigure.test.ts, 이름·미리 확인·bad_image 는 src-tauri/src/http/news.rs 의 테스트가 본다.
  */
 const POSTED = { id: "2026-12-04-x", url: "https://example.com/news/2026-12-04-x" };
 const PNG = (seed: string) => `data:image/png;base64,${btoa(`png-${seed}`)}`;
@@ -35,8 +35,8 @@ vi.mock("../api/tauri", () => ({
   fsApi: { check: vi.fn() },
 }));
 vi.mock("./llm-transport", async (orig) => ({ ...(await orig<typeof import("./llm-transport")>()), claudeJson: h.review }));
-vi.mock("../lib/newsFigure", async (orig) => ({ ...(await orig<typeof import("../lib/newsFigure")>()), bakeFigure: h.bake }));
-vi.mock("../lib/image", () => ({ rasterizeForLlm: vi.fn(async (url: string) => url), resizeImageForLlm: vi.fn() }));
+vi.mock("../lib/image/newsFigure", async (orig) => ({ ...(await orig<typeof import("../lib/image/newsFigure")>()), bakeFigure: h.bake }));
+vi.mock("../lib/image/image", () => ({ rasterizeForLlm: vi.fn(async (url: string) => url), resizeImageForLlm: vi.fn() }));
 vi.mock("../lib/events", () => ({ appEvents: { emit: vi.fn() }, requestWordchainFirstWord: vi.fn() }));
 vi.mock("./file-store", () => ({ getFile: vi.fn(), getStoredFileNames: vi.fn(() => []) }));
 

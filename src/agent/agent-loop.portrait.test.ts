@@ -13,7 +13,7 @@ vi.mock("../lib/events", () => ({ appEvents: { emit: vi.fn() }, requestWordchain
 vi.mock("./file-store", () => ({ getFile: vi.fn(), getStoredFileNames: vi.fn(() => []) }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => ({})) }));
 const h = vi.hoisted(() => ({ image: "data:image/png;base64,A", raster: (u: string): string | null => u }));
-vi.mock("../lib/image", () => ({ rasterizeForLlm: async (u: string) => h.raster(u) }));
+vi.mock("../lib/image/image", () => ({ rasterizeForLlm: async (u: string) => h.raster(u) }));
 vi.mock("../neko/selfState", () => ({ selfStateText: async () => "모습: 글\n지금: 쉬는 중" }));
 vi.mock("../neko/selfPortrait", () => ({ selfPortrait: async () => ({ text: "네 모습 그림 1장. 색값: 몸 #111111", look: "모습: 글로 쓴 모습", page_images: [h.image] }) }));
 

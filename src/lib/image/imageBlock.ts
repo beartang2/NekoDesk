@@ -1,4 +1,4 @@
-import { isClaudeUrl } from "./claude-models";
+import { isClaudeUrl } from "../claude-models";
 
 /**
  * 그림을 못 받는 것으로 이미 아는 모델 서버엔 사진을 처음부터 빼고 보낸다(사용자: 사진 속 카드·계좌 번호가 바깥으로 나가는 게 걱정 —
