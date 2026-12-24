@@ -73,7 +73,7 @@ type Act = "idle" | "sit" | "nap" | "run" | "walk";
 /** 스스로 돌아다니는 네코가 지금 어떤지 */
 interface Hero { b: Body; dir: number; act: Act; pose: CatPose; think: (dt: number, t: number) => void; mood: CatMood; look: [number, number] | null }
 function addCat(look: Partial<NekoAppearance>, x: number, y: number, z: number, dir: number, act: Act, mood: CatMood = "basic", phase = 0, free?: Hero, wear?: readonly Cloth[]) {
-  const a = { ...BASE, ...look }, m = catMeshes(a, wear), cape = m.drape && up(m.drape.mesh), g = { body: up(m.body), head: up(m.head), tail: m.tail.map(up), legs: m.legs.map(up) }, faces = new Map<string, GpuMesh>();
+  const a = { ...BASE, ...look }, m = catMeshes(a, wear), cape = (m.drape?.rows ?? []).map(up), g = { body: up(m.body), head: up(m.head), tail: m.tail.map(up), legs: m.legs.map(up) }, faces = new Map<string, GpuMesh>();
   const face = (md: CatMood, gz: [number, number]) => { const k = md + gz; let f = faces.get(k); if (!f) faces.set(k, (f = up(catFace(a, md, gz)))); return f; };
   let chain: Chain | null = null, last = 0; if (!free) world.bodies.push(bodyOf([x, y, z], { hx: 8, hz: 9, h: act === "nap" ? 16 : 26 }, { mass: 12, pinned: true }));
   items.push({ draw: (t0, _n, out) => {
@@ -84,7 +84,7 @@ function addCat(look: Partial<NekoAppearance>, x: number, y: number, z: number, 
     const asleep = (pose.nap ?? 0) > 0.6, blink = t % 4.2 < 0.13 && !calm, md = asleep ? "sleep" : free ? (free.mood === "basic" && blink ? "sleep" : free.mood) : mood === "basic" && blink ? "sleep" : mood;
     const f = face(md, asleep || go ? [0, 0] : free?.look ? [Math.round(free.look[0] * 2), Math.round(free.look[1])] : [Math.round(look1 * 2), 0]), tm = tailMatrices(chain.p, M.hip);
     out.push({ mesh: g.body, m: M.body }, { mesh: g.head, m: M.head }, { mesh: f, m: M.head }, ...g.tail.map((q, i) => ({ mesh: q, m: tm[i] })), ...g.legs.map((l, i) => ({ mesh: l, m: M.legs[i] })));
-    if (cape && M.drape) out.push({ mesh: cape, m: M.drape });
+    cape.forEach((q, i) => out.push({ mesh: q, m: M.drape[i] }));
     const gy = free ? world.groundBelow(at0[0], at0[1] + 1, at0[2]) : y; shade(out, at0[0], at0[2] - 2, 11, 15, gy);
   } });
 }

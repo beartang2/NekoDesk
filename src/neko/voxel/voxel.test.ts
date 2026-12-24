@@ -278,12 +278,20 @@ describe("옷(옷 그림을 몸 겉에 입힌다)", () => {
     expect(red(m.legs[0].v) + red(m.legs[1].v)).toBeGreaterThan(0); expect(red(m.legs[2].v)).toBe(0); expect(red(m.legs[6].v) + red(m.legs[7].v)).toBe(0);
     let cuff = 0; for (const l of m.legs.slice(0, 2)) for (let i = 0; i < l.v.length; i += STRIDE) if (l.v[i + 8] > 0.75 && l.v[i + 6] < 0.2) cuff++; expect(cuff).toBeGreaterThan(0);
   });
-  it("망토 자락과 치마는 어느 자세에서도 바닥을 안 뚫고, 짧은 망토에는 자락이 없다", () => {
+  it("망토와 치마는 어느 자세에서도 바닥을 안 뚫는다", () => {
     for (const legs of ["short", "normal", "long"] as const) for (const build of ["slim", "normal", "chubby"] as const) for (const pose of [{ t: 0.7 }, { t: 0, sit: 1 }, { t: 0, sit: 0.5 }, { t: 0, nap: 1 }, { t: 1, walk: 1, gait: 2 }]) {
       const a = { ...LOOK, legs, build }, floor = 0, cape = catMeshes(a, [cloth("cape")]), M = catPose(pose, cape, ident()), skirt = catMeshes(a, [cloth("dress")]);
-      expect(lowest(cape.drape!.mesh.v, M.drape!), `${legs} ${build} ${JSON.stringify(pose)}`).toBeGreaterThan(floor - 0.6);
+      cape.drape!.rows.forEach((g, i) => expect(lowest(g.v, M.drape[i]), `${legs} ${build} ${JSON.stringify(pose)} ${i}`).toBeGreaterThan(floor - 1.3));
       expect(lowest(skirt.body.v, catPose(pose, skirt, ident()).body), `치마 ${legs} ${build} ${JSON.stringify(pose)}`).toBeGreaterThan(Math.min(floor, lowest(catMeshes(a).body.v, catPose(pose, skirt, ident()).body)) - 1.3);
     }
-    expect(catMeshes(LOOK, [cloth("cape", { short: true })]).drape).toBeUndefined(); expect(catPose({ t: 0 }, FLAT, ident()).drape).toBeNull();
+    expect(catMeshes(LOOK, [cloth("cape", { short: true })]).drape!.rows.length).toBeLessThan(catMeshes(LOOK, [cloth("cape")]).drape!.rows.length); expect(catPose({ t: 0 }, FLAT, ident()).drape).toEqual([]);
+  });
+  it("망토는 목에 매여 있다: 걸으면 목은 가만있고 끝으로 갈수록 크게 나부끼며, 띠가 끊기지 않고 등을 파고들지 않는다", () => {
+    const m = catMeshes(LOOK, [cloth("cape")]), n = m.drape!.rows.length, at = (gait: number) => catPose({ t: 0, still: true, walk: 1, gait }, m, ident()), swing = (i: number) => { const y = Array.from({ length: 24 }, (_, g) => at((g / 24) * Math.PI * 2)).map((M) => M.drape[i][13] - M.body[13]); return Math.max(...y) - Math.min(...y); };
+    expect(m.drape!.z).toBeGreaterThan(2); expect(swing(0)).toBeLessThan(0.05); expect(swing(n - 1)).toBeGreaterThan(swing(Math.floor(n / 2)) + 0.3);
+    for (const pose of [{ t: 0 }, { t: 0, sit: 1 }, { t: 0, walk: 1, gait: 1 }, { t: 0, nap: 1 }]) {
+      const M = catPose(pose, m, ident()); for (let i = 1; i < n; i++) { const a = M.drape[i - 1], b = M.drape[i], L = m.drape!.step; expect(Math.hypot(a[13] - a[9] * L - b[13], a[14] - a[10] * L - b[14])).toBeLessThan(0.01); }
+      const I = M.body; for (const d of M.drape) { const y = (d[13] - I[13]) * I[5] + (d[14] - I[14]) * I[6], z = (d[13] - I[13]) * I[9] + (d[14] - I[14]) * I[10]; if (z > m.drape!.back) expect(y).toBeGreaterThan(m.drape!.y - 0.2); }
+    }
   });
 });

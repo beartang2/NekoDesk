@@ -38,7 +38,7 @@ function furOf(a: NekoAppearance) {
 }
 
 export type CatMood = "basic" | "happy" | "sleep" | "sleepy" | "sulk" | "wow";
-export interface CatMeshes { body: MeshData; head: MeshData; /** 꼬리 마디(뿌리부터). 마디마다 제 -z 쪽으로 뻗는다 */ tail: MeshData[]; /** 마디 굵기(반지름) */ tailR: number[]; /** 앞 왼·앞 오·뒤 왼·뒤 오, 다리마다 [윗마디, 아랫마디, 발] 차례로 열둘 */ legs: MeshData[]; /** 다리 길이만큼 몸이 뜬다 */ lift: number; /** 다리가 가운데에서 벌어진 거리(체형마다) */ stance: number; /** 망토 자락(뒤로 늘어지는 옷을 입었을 때만) */ drape?: { mesh: MeshData; y: number; z: number; len: number } }
+export interface CatMeshes { body: MeshData; head: MeshData; /** 꼬리 마디(뿌리부터). 마디마다 제 -z 쪽으로 뻗는다 */ tail: MeshData[]; /** 마디 굵기(반지름) */ tailR: number[]; /** 앞 왼·앞 오·뒤 왼·뒤 오, 다리마다 [윗마디, 아랫마디, 발] 차례로 열둘 */ legs: MeshData[]; /** 다리 길이만큼 몸이 뜬다 */ lift: number; /** 다리가 가운데에서 벌어진 거리(체형마다) */ stance: number; /** 망토의 가로 띠들(입었을 때만). 목부터 차례로 */ drape?: { rows: MeshData[]; step: number; y: number; z: number; back: number } }
 /** 다리 자리의 앞뒤(앞다리, 뒷다리)와 좌우 부호 */
 const LEGS: readonly [number, number][] = [[-1, 3.5], [1, 3.5], [-1, -9.5], [1, -9.5]];
 /** 2D 네코(LEG_DEFS·LEG_LENS)와 같은 걸음: 왼뒤 → 왼앞 → 오뒤 → 오앞 차례로 딛고, 한 걸음의 62% 는 발이 바닥에 붙어 있다 */
@@ -161,7 +161,7 @@ export function catMeshes(a: NekoAppearance, wear: readonly Cloth[] = []): CatMe
   // 수염: 짧은 두 가닥을 코 쪽에 모아 앞으로 뻗는다. 볼 밖으로 길게 퍼지면 허공에 뜬 것처럼 보인다(사용자 2026-12-24)
   for (const k of [-1, 1]) for (const [y, d] of [[15.6, 0.45], [14.2, -0.45]]) h.rod([k * 6, y, 15.3], [k * 9.2, y + d, 17], 0.24, wc);
   // 몸통을 아주 조금 작게: 목덜미와 뒤통수, 엉덩이와 꼬리가 같은 격자라 겉면이 똑같은 자리에 겹쳐 얼룩졌다. 고개가 살짝 기울어도(0.025) 안 닿을 만큼 띄운다(목덜미는 조금 더)
-  return { body: warp(new MeshBuilder().grid(body).grid(coat).done(), (x, y, z) => [x * (y > 13.3 ? 0.9 : 0.93), y * 0.985, z + 0.12]), head: h.done(), tail, tailR: R, legs, lift, stance, ...(drape ? { drape: { mesh: meshOf((drape as Drape).grid), y: (drape as Drape).y, z: (drape as Drape).z, len: (drape as Drape).len } } : {}) };
+  return { body: warp(new MeshBuilder().grid(body).grid(coat).done(), (x, y, z) => [x * (y > 13.3 ? 0.9 : 0.93), y * 0.985, z + 0.12]), head: h.done(), tail, tailR: R, legs, lift, stance, ...(drape ? { drape: { ...(drape as Drape), rows: (drape as Drape).rows.map((g, q) => warp(meshOf(g), (x, y, z) => [x * (q % 2 ? 0.99 : 1), y * (q % 2 ? 0.985 : 1) - (q % 2 ? 0.04 : 0), z * 1.12])) } } : {}) };
 }
 
 /**
@@ -202,22 +202,30 @@ export function catFace(a: NekoAppearance, mood: CatMood, gaze: readonly [number
 }
 
 /** 0~1 로 섞는 자세. head = 고개(라디안) */
-export interface CatPose { /** 숨쉬기·꼬리에 쓰는 시각(초) */ t: number; walk?: number; /** 걸음 위상 */ gait?: number; sit?: number; nap?: number; air?: number; yaw?: number; pitch?: number; still?: boolean }
-export interface CatMatrices { body: Mat4; head: Mat4; legs: Mat4[]; /** 꼬리 뿌리가 붙은 틀(tailRest 에 준다) */ hip: Mat4; /** 망토 자락(없으면 null) */ drape: Mat4 | null }
+export interface CatPose { /** 숨쉬기·꼬리에 쓰는 시각(초) */ t: number; walk?: number; /** 걸음 위상 */ gait?: number; sit?: number; nap?: number; /** 식빵: 몸은 자는 자세처럼 낮추고 고개는 든다 */ loaf?: number; air?: number; yaw?: number; pitch?: number; still?: boolean }
+export interface CatMatrices { body: Mat4; head: Mat4; legs: Mat4[]; /** 꼬리 뿌리가 붙은 틀(tailRest 에 준다) */ hip: Mat4; /** 망토 띠마다(안 입었으면 빈 목록) */ drape: Mat4[] }
 /** 자세 → 부위마다의 변환. shape = catMeshes 가 준 다리 길이·간격, root = 서 있는 자리·보는 쪽 */
 export function catPose(p: CatPose, { lift, stance, drape }: Pick<CatMeshes, "lift" | "stance" | "drape">, root: Mat4): CatMatrices {
-  const walk = p.walk ?? 0, sit = p.sit ?? 0, nap = p.nap ?? 0, air = p.air ?? 0, w = p.gait ?? 0, c = p.still ? 0 : 1, br = c * Math.sin(p.t * (2 - nap)), step = (0.5 + 0.5 * Math.cos(w * 2)) * walk, hi = Math.max(0, lift);
-  const up = mul(root, place(0, lift * (1 - nap), 0)), awake = 1 - nap;
+  const walk = p.walk ?? 0, sit = p.sit ?? 0, doze = p.nap ?? 0, nap = Math.max(doze, p.loaf ?? 0), air = p.air ?? 0, w = p.gait ?? 0, c = p.still ? 0 : 1, br = c * Math.sin(p.t * (2 - doze)), step = (0.5 + 0.5 * Math.cos(w * 2)) * walk, hi = Math.max(0, lift);
+  const up = mul(root, place(0, lift * (1 - nap), 0)), awake = 1 - doze;
   const put = (x: number, y: number, z: number, ry: number, rx: number, rz: number) => mul(up, place(x, y, z, ry, rx, rz));
   const torso = mul(place(0, 8 + br * 0.12 + step * 0.35 - 4.2 * nap, 4, 0, -(0.27 + hi * 0.055) * sit - 0.12 * air, 0), place(0, -8, -4));
-  const hang = () => {
-    // 자락은 늘 아래로 처지되 걸으면 뒤로 날리고, 바닥에 닿으면 그만큼 뒤로 누워 바닥에 깔린다
-    const [y, z] = [1, 2].map((q) => torso[4 + q] * drape!.y + torso[8 + q] * drape!.z + torso[12 + q]), room = y + lift * (1 - nap) - 0.7, sway = 0.34 + 0.05 * br + walk * (0.2 + 0.1 * Math.sin(w * 2)) + air * 0.9;
-    return put(0, y, z, 0, Math.max(sway, room < drape!.len ? Math.acos(Math.max(0, room) / drape!.len) : 0), 0);
+  // 망토: 목에서 시작해 띠를 하나씩 잇는다. 등 위에서는 등을 따라가고(파고들지 않는다) 등이 끝나면 아래로 휘어 떨어진다. 걸으면 바람을 타는데,
+  // 목은 가만히 있고 끝으로 갈수록 크게 나부낀다. 바닥에 닿으면 바닥에 깔린다
+  const flow = ({ rows, step: len, y, z, back }: NonNullable<CatMeshes["drape"]>) => {
+    const at = (py: number, pz: number) => [1, 2].map((q) => torso[4 + q] * py + torso[8 + q] * pz + torso[12 + q]), floor = -lift * (1 - nap) + 0.9, lean = Math.atan2(torso[9], torso[10]), wind = walk + air * 1.6; // lean = 등의 기울기
+    let [cy, cz] = at(y, z), bend = lean, along = z; const out: Mat4[] = [];
+    for (let i = 0; i < rows.length; i++) {
+      const t = i / rows.length, wave = Math.sin(w * 2 - i * 0.75 + p.t * 0.9 * c) * (0.03 * c + 0.13 * wind) * t; along -= len;
+      let a = along > back ? lean - Math.max(0, wind * 0.1 * t + wave) : Math.min(bend + 0.38, 1.42 - 0.5 * wind) + wave;
+      if (cy - Math.sin(a) * len < floor) a = Math.asin(Math.max(-1, Math.min(1, (cy - floor) / len)));
+      out.push(put(0, cy, cz, 0, -a, 0)); cy -= Math.sin(a) * len; cz -= Math.cos(a) * len; bend = a;
+    }
+    return out;
   };
   return {
-    body: mul(up, torso), drape: drape ? hang() : null,
-    head: mul(mul(up, place(0, br * 0.18 + step * 0.5 + 0.6 * sit - 10 * nap, 1.2 * nap)), around([0, 12, 5], place(0, 0, 0, (p.yaw ?? 0) * awake, 0.02 * br - (p.pitch ?? 0) * awake, c * Math.sin(p.t * 0.7) * 0.025 * awake))),
+    body: mul(up, torso), drape: drape ? flow(drape) : [],
+    head: mul(mul(up, place(0, br * 0.18 + step * 0.5 + 0.6 * sit - 10 * doze - 4.4 * (nap - doze), 1.2 * doze)), around([0, 12, 5], place(0, 0, 0, (p.yaw ?? 0) * awake, 0.02 * br - (p.pitch ?? 0) * awake, c * Math.sin(p.t * 0.7) * 0.025 * awake))),
     hip: put(0, 12.4 - (3.6 + hi * 0.7) * sit - 6.4 * nap + br * 0.1 + step * 0.3, -12 - 0.6 * sit, 0, 0, 0),
     legs: LEGS.flatMap(([side, z0], i) => {
       // 발 자리를 먼저 정하고 관절이 따라간다(2D 의 ik2). 관절은 늘 뒤로 꺾인다 — 고양이는 발끝으로 서서, 보이는 가운데 관절이 뒤꿈치·팔꿈치다
@@ -239,7 +247,7 @@ export function catPose(p: CatPose, { lift, stance, drape }: Pick<CatMeshes, "li
 
 /** 꼬리가 가고 싶은 자리(세상 좌표, 마디 수 + 1 개). 서면 뒤로 들어 살랑이고, 앉거나 자면 바닥에 내려 몸 옆으로 감는다 — 의자 등받이나 벽을 뚫지 않게 */
 export function tailRest(p: CatPose, hip: Mat4, joints: number): [number, number, number][] {
-  const sit = p.sit ?? 0, nap = p.nap ?? 0, walk = p.walk ?? 0, curl = Math.max(sit, nap), c = p.still ? 0 : 1, at: [number, number, number] = [0, 0, 0], out: [number, number, number][] = [];
+  const sit = p.sit ?? 0, nap = Math.max(p.nap ?? 0, p.loaf ?? 0), walk = p.walk ?? 0, curl = Math.max(sit, nap), c = p.still ? 0 : 1, at: [number, number, number] = [0, 0, 0], out: [number, number, number][] = [];
   const world = (q: readonly number[]): [number, number, number] => [0, 1, 2].map((a) => hip[a] * q[0] + hip[4 + a] * q[1] + hip[8 + a] * q[2] + hip[12 + a]) as [number, number, number];
   out.push(world(at));
   for (let i = 0; i < joints; i++) {

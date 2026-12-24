@@ -20,7 +20,7 @@ export function VoxelStage({ shape, kind = "gift", wear, cat, label }: { shape?:
     const at = place(x0, 0, prop ? 0 : 3, prop ? 0.35 : -0.9), M = catPose(pose, me, at), tail = tailMatrices(tailRest(pose, M.hip, me.tail.length), M.hip), disc = view.upload(shadowDisc()), still: Draw[] = [
       { mesh: view.upload(me.body), m: M.body }, { mesh: view.upload(me.head), m: M.head }, { mesh: view.upload(catFace(cat, "basic")), m: M.head },
       ...me.tail.map((t, i) => ({ mesh: view.upload(t), m: tail[i] })), ...me.legs.map((l, i) => ({ mesh: view.upload(l), m: M.legs[i] })),
-      ...(me.drape && M.drape ? [{ mesh: view.upload(me.drape.mesh), m: M.drape }] : []),
+      ...(me.drape?.rows ?? []).map((g, i) => ({ mesh: view.upload(g), m: M.drape[i] })),
       { mesh: disc, m: shadowAt(x0, 0, 0, prop ? 11 : 15, 14) }, ...(prop ? [{ mesh: disc, m: shadowAt(x1, 0, 0, wide * 0.62, deep * 0.7) }] : []),
     ], parts = prop?.parts.map((p) => view.upload(p.mesh)) ?? [], g = prop?.glow, halo = g && view.upload(glowDisc(g.rgb));
     const calm = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches, moving = !calm && !!prop?.parts.some((p) => p.mv);

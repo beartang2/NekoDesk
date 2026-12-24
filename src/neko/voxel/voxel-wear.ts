@@ -41,29 +41,36 @@ const Z0 = -3, HALF = 10.5; // 몸통의 앞뒤 가운데와 반길이. 2D 몸�
 const toX = (z: number) => 2 + ((z - Z0) / HALF) * 48;
 const SIDES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const;
 
-/** 몸 뒤로 늘어지는 자락: 몸의 (y, z)에 매달려 아래로 len 만큼 뻗는다. catPose 가 흔들고, 바닥에 닿으면 눕힌다 */
-export interface Drape { grid: Grid; y: number; z: number; len: number }
+/**
+ * 망토: 목에 매달린 천 한 장(사용자 2026-12-24 — 엉덩이에서 파닥거리지 않게). 목부터 끝까지 가로 띠(rows)로 나눠, catPose 가 등을 타고 흘러
+ * 엉덩이 뒤로 떨어지게 잇는다. 띠 하나는 제 앞 끝(z 0)에서 뒤(-z)로 step 만큼이다. (y, z) = 목에 매인 자리(몸통 좌표), back = 등이 끝나는 z
+ */
+export interface Drape { rows: Grid[]; step: number; y: number; z: number; back: number }
 /** 옷 한 벌을 coat(몸 격자의 반 칸짜리)에 쌓는다. 나중에 부른 옷이 위에 온다 */
 export function dress(body: Grid, coat: Grid, t: Torso, w: Cloth): Drape | null {
   const H = coat.s, inside = (i: number, j: number, k: number) => !!body.get(Math.floor(i / 2), Math.floor(j / 2), Math.floor(k / 2)), clampY = (y: number) => Math.max(-30, Math.min(30, y));
   const toY = (y: number) => ((t.cy - y) * 31) / t.ry, mid = (n: number) => (n + 0.5) * H, put = (i: number, j: number, k: number, c: RGB | null) => { if (c && !inside(i, j, k)) coat.set(i, j, k, { c, a: 1, e: false }); };
   const X = Math.ceil((t.rx + 2) / H) + 1, top = Math.ceil((t.cy + t.ry + 3) / H);
-  for (let i = -X; i < X; i++) for (let j = 1; j < top; j++) for (let k = -16; k < 11; k++) if (!inside(i, j, k) && SIDES.some(([a, b, c]) => inside(i + a, j + b, k + c))) put(i, j, k, w.at(false, toX(mid(k)), clampY(toY(mid(j)))));
-  if (w.cut === "cape") {
-    // 망토: 등을 덮고 옆구리로 조금 내려온다. 엉덩이 뒤로 늘어지는 자락은 따로 움직이는 덩어리다(몸에 붙여 두면 앉을 때 바닥을 뚫는다)
-    const ridge = t.cy + t.ry + H * 0.5, end = w.short ? -8 : -12, flare = (z: number) => t.rx * 0.86 + (5 * H - z) * 0.064, col = (z: number, y: number) => w.at(true, toX(z), clampY(toY(y))) ?? w.at(true, toX(z), -24) ?? w.at(true, -40, 0) ?? w.at(false, 0, -20);
-    for (let k = 5; k >= end; k--) {
-      const z = mid(k), half = flare(z), drop = Math.max(0, -11.5 - z) * 0.6;
-      for (let i = -X; i < X; i++) {
-        const ax = Math.abs(mid(i)); if (ax > half) continue;
-        const y = ridge - drop - Math.max(0, ax - t.rx * 0.55) ** 1.5 * 0.7, thick = ax > half - H ? t.ry * 0.7 : H;
-        for (let j = Math.floor((y - thick) / H); j <= Math.floor(y / H); j++) put(i, j, k, col(z, mid(j)));
+  const cape = w.cut === "cape", NECK = 3 * H; // 망토는 목둘레의 깃만 몸에 붙는다
+  // 깃은 목덜미에서 가슴 앞으로 비스듬히 내려와 가슴에서 여민다(배를 두르지 않는다)
+  const collar = (j: number, k: number) => mid(j) > t.cy - t.ry * 0.3 && mid(k) > NECK - H + (t.cy + t.ry - mid(j)) * 0.42;
+  for (let i = -X; i < X; i++) for (let j = 1; j < top; j++) for (let k = cape ? 1 : -16; k < 11; k++) if ((!cape || collar(j, k)) && !inside(i, j, k) && SIDES.some(([a, b, c]) => inside(i + a, j + b, k + c))) put(i, j, k, cape ? w.at(true, toX(mid(k)), -20) ?? w.at(false, 20, -10) : w.at(false, toX(mid(k)), clampY(toY(mid(j)))));
+  if (cape) {
+    const step = 2 * H, back = -10.4, n = w.short ? 6 : 12, rows: Grid[] = [];
+    const peak = t.cy + t.ry + H * 1.15, q = (x: number, y: number, o: number) => (Math.abs(x) / (t.rx + o)) ** 2.8 + (Math.abs(y - t.cy) / (t.ry + o)) ** 2.8 <= 1;
+    for (let s = 0; s < n; s++) {
+      // 등 위에서는 몸 둘레를 따라 옆구리 가운데까지 감싸고(몸이 비치지 않게 몸보다 조금 크게), 엉덩이 뒤로 갈수록 한 장으로 펴진다
+      const g = new Grid(H), z = NECK - s * step, over = Math.max(0, back - z), hug = Math.max(0, 1 - over / 8), half = t.rx + 1.3 + s * 0.1, last = s === n - 1, hem = t.cy - t.ry * 0.12 + Math.max(0, 2 - s) * 1.6;
+      for (let k = -1; k >= -2; k--) for (let i = -X - 3; i < X + 3; i++) {
+        const x = mid(i), ax = Math.abs(x); if (ax > half || (last && k === -2 && ax > half - H * 1.5)) continue; const zz = z + k * H;
+        const col = (over ? w.at(true, -52 - Math.min(11, over), -4 + over * 2.4) ?? w.at(true, -44, 0) : w.at(true, toX(zz), -24) ?? w.at(false, toX(zz), -20)) ?? w.at(true, -40, 0) ?? w.at(false, 0, -20); if (!col) continue;
+        const cloth = (j: number) => g.set(i, j, k, { c: col, a: 1, e: false });
+        if (over < 2) { for (let j = Math.floor((hem - peak) / H); j < 1; j++) { const y = peak + mid(j); if (y > hem && q(x, y, 1.75) && !q(x, y, 0.55)) cloth(j); } continue; }
+        const y = -(Math.max(0, ax - t.rx * 0.5) ** 1.5) * 0.7 * hug, low = Math.floor((y - (ax > half - H ? t.ry * 0.8 * hug : 0)) / H); for (let j = low; j <= Math.floor(y / H); j++) cloth(j);
       }
+      rows.push(g);
     }
-    if (w.short) return null;
-    const grid = new Grid(H), n = 11, wide = flare(-14);
-    for (let j = 0; j < n; j++) { const half = wide + j * 0.16; for (let i = -X - 2; i < X + 2; i++) { const ax = Math.abs(mid(i)); if (ax > half || (j === n - 1 && ax > half - H * 1.5)) continue; const c = w.at(true, -52 - j, -4 + (j / n) * 30) ?? col(-14, t.cy); if (c) grid.set(i, -1 - j, -1, { c, a: 1, e: false }); } }
-    return { grid, y: ridge - 1, z: (end + 0.4) * H, len: n * H };
+    return { rows, step, y: peak, z: NECK, back };
   }
   if (w.cut === "dress") {
     // 치마: 허리에서 엉덩이 쪽으로 몸 둘레보다 크게 퍼지는 고리. 위와 옆으로 퍼지고 배 밑으로는 거의 안 내려온다(앉으면 바닥에 파묻힌다)
