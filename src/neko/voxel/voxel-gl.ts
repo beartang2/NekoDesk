@@ -18,7 +18,7 @@ export interface Camera { yaw: number; pitch: number; at: readonly [number, numb
 export function viewOf(c: Camera): { m: Mat4; /** 카메라를 마주 보는 판(빛무리) */ face: (x: number, y: number, z: number, r: number) => Mat4 } {
   const ex = c.at[0] + Math.sin(c.yaw) * Math.cos(c.pitch) * c.dist, ey = c.at[1] + Math.sin(c.pitch) * c.dist, ez = c.at[2] + Math.cos(c.yaw) * Math.cos(c.pitch) * c.dist;
   // place 의 회전은 직교라 뒤집은 것이 역변환이다
-  const r = place(0, 0, 0, c.yaw, -c.pitch), back = new Float32Array([r[0], r[4], r[8], 0, r[1], r[5], r[9], 0, r[2], r[6], r[10], 0, 0, 0, 0, 1]), v = mul(back, place(-ex, -ey, -ez)), n = Math.max(1, c.dist * 0.05), f = c.dist * 4;
+  const r = place(0, 0, 0, c.yaw, -c.pitch), back = new Float32Array([r[0], r[4], r[8], 0, r[1], r[5], r[9], 0, r[2], r[6], r[10], 0, 0, 0, 0, 1]), v = mul(back, place(-ex, -ey, -ez)), n = Math.max(1, c.dist * 0.2), f = c.dist * 2.2; // 깊이 눈금을 아낀다: 멀고 가까운 끝이 넓으면 붙은 면끼리 앞뒤가 뒤섞인다
   const p = new Float32Array(16);
   if (c.half) { p[0] = 1 / (c.half * c.aspect); p[5] = 1 / c.half; p[10] = -2 / (f - n); p[14] = -(f + n) / (f - n); p[15] = 1; }
   else { const t = 1 / Math.tan((c.fov ?? 0.44) / 2); p[0] = t / c.aspect; p[5] = t; p[10] = (f + n) / (n - f); p[11] = -1; p[14] = (2 * f * n) / (n - f); }

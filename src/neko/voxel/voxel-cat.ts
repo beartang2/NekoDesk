@@ -2,7 +2,7 @@
 import { coatColors, hex2rgb } from "../engine/coat-colors";
 import type { NekoAppearance } from "../engine/neko-engine";
 import { Grid, type Cell } from "./voxel-grid";
-import { MeshBuilder, meshOf, type MeshData } from "./voxel-mesh";
+import { MeshBuilder, STRIDE, meshOf, type MeshData } from "./voxel-mesh";
 import { around, mul, place, type Mat4 } from "./voxel-gl";
 
 /** 고양이 블록 한 변. 방 안의 모든 것이 이 크기(또는 절반)의 블록이다 — 한 그림으로 보이게 하는 둘째 규칙 */
@@ -38,7 +38,7 @@ function furOf(a: NekoAppearance) {
 
 export type CatMood = "basic" | "happy" | "sleep" | "sleepy" | "sulk" | "wow";
 export interface CatMeshes { body: MeshData; head: MeshData; /** 꼬리 마디(뿌리부터). 마디마다 제 -z 쪽으로 뻗는다 */ tail: MeshData[]; /** 마디 굵기(반지름) */ tailR: number[]; /** 앞 왼·앞 오·뒤 왼·뒤 오 */ legs: MeshData[]; /** 다리 길이만큼 몸이 뜬다 */ lift: number }
-const LEGS: readonly [number, number][] = [[-4, 3.5], [4, 3.5], [-4, -9.5], [4, -9.5]];
+const LEGS: readonly [number, number][] = [[-3.8, 3.5], [3.8, 3.5], [-3.8, -9.5], [3.8, -9.5]];
 
 /**
  * 접힌 귀가 얼굴에 닿는 밑선에 가는 선을 긋는다 — 앞과 접힌 자리까지의 옆(사용자 2026-12-24): 귀와 얼굴이 같은 색이면 어디까지가 귀인지 안 보인다. 접힌 끝과 귀
@@ -50,13 +50,15 @@ function seam(b: MeshBuilder, ears: Grid, head: Grid) {
   const H = ears.s, n = Math.round(head.s / H), W = 0.3, at = (i: number, j: number, k: number) => head.get(Math.floor(i / n), Math.floor(j / n), Math.floor(k / n));
   for (const [key, { c }] of ears.cells) {
     const [i, j, k] = Grid.at(key), skin = at(i, j - 1, k); if (k < CREASE || !skin || ears.get(i, j - 1, k) || Math.hypot(...skin.c.map((v, q) => v - c[q])) > 60) continue;
-    const l = lum(c), ink = l < 0.3 ? mix(c, [255, 255, 255], 0.26) : (c.map((v) => l * 188 + (v * 0.74 - l * 188) * 1.25) as RGB), x0 = i * H, x1 = x0 + H, y0 = j * H, y1 = y0 + W, z0 = k * H, z1 = z0 + H, o = 0.03;
+    const l = lum(c), ink = l < 0.3 ? mix(c, [255, 255, 255], 0.26) : (c.map((v) => l * 188 + (v * 0.74 - l * 188) * 1.25) as RGB), x0 = i * H, x1 = x0 + H, y0 = j * H, y1 = y0 + W, z0 = k * H, z1 = z0 + H, o = 0.06;
     const open = (a: number, q: number) => !ears.get(a, j, q) && !at(a, j, q);
     if (open(i, k + 1)) b.quad([[x0, y0, z1 + o], [x1, y0, z1 + o], [x1, y1, z1 + o], [x0, y1, z1 + o]], [0, 0, 1], ink);
     if (open(i + 1, k)) b.quad([[x1 + o, y0, z1], [x1 + o, y0, z0], [x1 + o, y1, z0], [x1 + o, y1, z1]], [1, 0, 0], ink);
     if (open(i - 1, k)) b.quad([[x0 - o, y0, z0], [x0 - o, y0, z1], [x0 - o, y1, z1], [x0 - o, y1, z0]], [-1, 0, 0], ink);
   }
 }
+/** 꼭짓점을 옮긴다(블록을 쌓은 뒤 모양을 조금 바꿀 때) */
+function warp(m: MeshData, f: (x: number, y: number, z: number) => [number, number, number]): MeshData { for (let i = 0; i < m.v.length; i += STRIDE) m.v.set(f(m.v[i], m.v[i + 1], m.v[i + 2]), i); return m; }
 /** 꼬리 마디 하나의 길이 */
 export const TAIL_STEP = 3.3;
 /** 마디마다의 굵기. 복슬 꼬리는 끝으로 갈수록 굵은 붓 모양 */
@@ -109,25 +111,25 @@ export function catMeshes(a: NekoAppearance): CatMeshes {
     const k = Math.floor(z / H), c = Math.floor(Math.abs(x) / H), [c0, c1, top] = FOLD[k]; if (c < c0 || c > c1 || y > (top + 1) * H || head.get(Math.floor(x / S), Math.floor(y / S), Math.floor(z / S))) return null;
     return cell(fur("ear", x, y, z));
   });
+  // 꼬리 마디: 두 칸 길이의 토막 + 앞 마디 속에 끼우는 가는 꽂이. 토막끼리 겉면이 겹치면 화면이 얼룩지고(z 파이팅), 꽂이가 없으면 휠 때 틈이 난다.
+  // 셋이 돌아가며 조금씩 가늘게 해 휜 안쪽에서 옆면이 겹치지 않게 한다
   const R = tailRadii(a), n = R.length, tail = R.map((w, i) => {
-    // 마디는 앞 마디와 겹쳐, 휘어도 틈이 안 보인다. 줄무늬는 마디마다 번갈아
-    const over = i ? w * 0.55 : 1, tip = i === n - 1, stripe = i % 2 === 0 || i >= n - 2;
-    return meshOf(new Grid(S).fill([-8, 8, -8, 8, -TAIL_STEP - 5, 5], (x, y, z) => {
-      const zz = -z, e = zz < 0 ? -zz / over : zz > TAIL_STEP ? (zz - TAIL_STEP) / (tip ? w * 0.9 : w * 0.55) : 0; if (e > 1) return null;
-      return Math.max(Math.abs(x), Math.abs(y)) < S * 0.6 || Math.hypot(x, y) <= w * Math.sqrt(1 - e * e * 0.8) ? cell(fur("tail", 0, 6 + i * 1.6, -i * 2.2, stripe)) : null;
-    }));
+    const tip = i === n - 1, stripe = i % 2 === 0 || i >= n - 2;
+    const seg = new Grid(S).fill([-8, 8, -8, 8, -S * (tip ? 3 : 2), S], (x, y, z) => { const r = z < -S * 2 ? w * 0.72 : w; return Math.max(Math.abs(x), Math.abs(y)) < S * 0.6 || Math.hypot(x, y) <= r ? cell(fur("tail", 0, 6 + i * 1.6, -i * 2.2, stripe)) : null; });
+    return warp(meshOf(seg), (x, y, z) => { const k = (z > 0.01 ? 0.84 : 1) * [1, 0.965, 0.93][i % 3]; return [x * k, y * k, (z * TAIL_STEP) / (S * 2)]; });
   });
   const legs = LEGS.map(([lx, lz]) => meshOf(new Grid(S).fill([-4, 4, -13, 1, -4, 5], (x, y0, z) => { const y = y0 + 7 + lift; return y <= 0 || y > 7.5 + lift || !sup(x, 0, z - (y < 2.4 ? 0.7 : 0), 2.3, 1, y < 2.4 ? 3 : 2.3, 3) ? null : cell(fur(y < 2.4 ? "foot" : "leg", lx + x, y, lz + z, y > 4 && y < 5.4)); })));
   const h = new MeshBuilder().grid(head).grid(ears); if (a.ear === "fold") seam(h, ears, head);
   const wc = lum(fur("head", 0, 20, 5)) < 0.3 ? [181, 174, 189] : [91, 81, 104];
   for (const k of [-1, 1]) for (const [y, d] of [[16.4, 1.1], [15, 0], [13.6, -1.1]]) h.rod([k * 8, y, 15], [k * 14.6, y + d, 13.6], 0.24, wc);
-  return { body: meshOf(body), head: h.done(), tail, tailR: R, legs, lift };
+  // 몸통을 아주 조금 작게: 목덜미와 뒤통수, 엉덩이와 꼬리가 같은 격자라 겉면이 똑같은 자리에 겹쳐 얼룩졌다. 고개가 살짝 기울어도(0.025) 안 닿을 만큼 띄운다(목덜미는 조금 더)
+  return { body: warp(meshOf(body), (x, y, z) => [x * (y > 13.3 ? 0.9 : 0.93), y * 0.985, z + 0.12]), head: h.done(), tail, tailR: R, legs, lift };
 }
 
 /** 얼굴에 붙이는 도트 눈(블록의 1/4 칸). 윗변이 평평한 눈 — 사용자가 고른 모양. gaze = 눈동자가 옮겨 간 칸 */
 export function catFace(a: NekoAppearance, mood: CatMood, gaze: readonly [number, number] = [0, 0]): MeshData {
   const b = new MeshBuilder(), D = 0.55, iris = hex2rgb(coatColors(a).eye), line = mix(iris, [0, 0, 0], 0.2), ink: RGB = [23, 19, 28];
-  const px = (x: number, y: number, c: RGB, w = 1, h = 1) => { const X = (x - 16) * D, Y = 22.55 - y * D, Z = 15.46; b.quad([[X, Y - h * D, Z], [X + w * D, Y - h * D, Z], [X + w * D, Y, Z], [X, Y, Z]], [0, 0, 1], c); };
+  const px = (x: number, y: number, c: RGB, w = 1, h = 1) => { const X = (x - 16) * D, Y = 22.55 - y * D, Z = 15.5; b.quad([[X, Y - h * D, Z], [X + w * D, Y - h * D, Z], [X + w * D, Y, Z], [X, Y, Z]], [0, 0, 1], c); };
   const dark = lum(furOf(a)("head", 5, 19, 14)) < 0.25, near = (x: number, y: number, rx: number, ry: number, p: number) => Math.abs(x / rx) ** p + Math.abs(y / ry) ** p <= 1;
   for (const side of [0, 1]) {
     const cx = side ? 24.5 : 6.5, cy = 6.5, m = side ? -1 : 1;

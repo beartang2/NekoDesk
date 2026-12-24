@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { GiftShape } from "../engine/gift-shape";
 import { validateShape } from "../engine/gift-shape";
 import type { NekoAppearance } from "../engine/neko-engine";
-import { BLOCK, catFace, catMeshes, catPose } from "./voxel-cat";
+import { BLOCK, catFace, catMeshes, catPose, tailMatrices, tailRest } from "./voxel-cat";
 import { FURNITURE_SPOTS, voxelFurniture } from "./voxel-furniture";
 import { ident, mul, place, viewOf } from "./voxel-gl";
 import { formOf, gridOfFlat } from "./voxel-form";
@@ -126,7 +126,7 @@ describe("네코와 가구", () => {
     expect(wide(P, a)).toBeLessThan(wide(P, 27.5)); expect(wide(R, b)).toBeLessThan(wide(R, 27.5)); expect(wide(R, b)).toBeGreaterThan(wide(P, a));
   });
   it("접힌 귀가 얼굴과 같은 색이면 닿는 밑선이 있고, 색이 다르거나 선 귀면 없다", () => {
-    // 선은 블록 면에서 0.03 띄운 띠라, 블록 격자에 안 맞는 앞면(z)으로 찾는다
+    // 선은 블록 면에서 0.06 띄운 띠라, 블록 격자에 안 맞는 앞면(z)으로 찾는다
     const lines = (o: Partial<NekoAppearance>) => { const v = catMeshes({ ...LOOK, fur: "short", ...o }).head.v; let n = 0; for (let i = 0; i < v.length; i += STRIDE) if (v[i + 5] === 1 && v[i + 1] > 20 && Math.abs(v[i + 2] / 1.1 - Math.round(v[i + 2] / 1.1)) > 0.01) n++; return n; };
     expect(lines({ ear: "fold", coat: "black", patterns: [] })).toBeGreaterThan(0);
     expect(lines({ ear: "fold", coat: "cream", patterns: ["point"] })).toBe(0); expect(lines({ ear: "pointy", coat: "black", patterns: [] })).toBe(0);
@@ -150,6 +150,31 @@ describe("네코와 가구", () => {
       for (const q of FURNITURE_SPOTS[kind]) { let top = Math.floor(q.y / s + 0.6); while (top > 0 && !g.get(Math.floor(q.x / s), top - 1, Math.floor(q.z / s))) top--; expect(Math.abs(top * s - q.y), kind).toBeLessThan(0.8); }
     }
     expect(propOf(voxelFurniture("lamp"), "furniture").glow).toBeTruthy();
+  });
+});
+
+describe("겹친 면(z 파이팅)", () => {
+  type Q = { n: number[]; d: number; c: string; p: number[][] };
+  const quads = (m: { v: Float32Array; i: Uint32Array }, M: Float32Array): Q[] => {
+    const out: Q[] = [], at = (i: number) => { const x = m.v[i * STRIDE], y = m.v[i * STRIDE + 1], z = m.v[i * STRIDE + 2]; return [0, 1, 2].map((a) => M[a] * x + M[4 + a] * y + M[8 + a] * z + M[12 + a]); };
+    for (let q = 0; q < m.i.length; q += 6) { const id = [...new Set(m.i.subarray(q, q + 6))].sort((a, b) => a - b), p = id.map(at), u = p[1].map((v, a) => v - p[0][a]), w = p[3].map((v, a) => v - p[0][a]), n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n), N = n.map((v) => v / l), o = id[0] * STRIDE + 6; out.push({ n: N, d: N[0] * p[0][0] + N[1] * p[0][1] + N[2] * p[0][2], c: [...m.v.subarray(o, o + 3)].map((v) => Math.round(v * 12)).join(), p }); }
+    return out;
+  };
+  /** 다른 부위의 두 면이 같은 쪽을 보며 거의 같은 자리에 겹치고(0.01 안쪽 — 깊이 눈금의 백 배 넘는 여유. 고개가 흔들리며 스쳐 지나가는 면은 선 하나로 만날 뿐 얼룩지지 않는다) 색이 다르면 화면이 얼룩진다. 밑면은 카메라가 바닥 아래로 안 가서 안 보인다 */
+  const fights = (A: Q[], B: Q[]) => { let k = 0; for (const a of A) for (const b of B) {
+    if (a.c === b.c || a.n[1] < -0.7 || a.n[0] * b.n[0] + a.n[1] * b.n[1] + a.n[2] * b.n[2] < 0.999 || Math.abs(a.d - b.d) > 0.01) continue;
+    const ax = a.n.map(Math.abs), skip = ax.indexOf(Math.max(...ax)), over = [0, 1, 2].filter((q) => q !== skip).every((q) => Math.min(Math.max(...a.p.map((v) => v[q])), Math.max(...b.p.map((v) => v[q]))) - Math.max(Math.min(...a.p.map((v) => v[q])), Math.min(...b.p.map((v) => v[q]))) > 0.05);
+    if (over) k++; } return k; };
+  it.each([["유르미", {}], ["삼색", { coat: "cheese", patterns: ["calico"], ear: "fold", tail: "long", fur: "short" }], ["치즈", { coat: "cheese", patterns: ["tabby", "white"], ear: "pointy", tail: "long", fur: "short", build: "chubby" }], ["날씬", { coat: "cream", patterns: ["point"], ear: "fold", tail: "long", fur: "medium", build: "slim", legs: "long" }]] as [string, Partial<NekoAppearance>][])("%s: 서고 앉고 자고 걸어도 부위끼리 같은 면이 안 겹친다", (_n, o) => {
+    const a = { ...LOOK, ...o }, m = catMeshes(a);
+    for (const pose of [{ t: 0, still: true }, { t: 0, still: true, sit: 1 }, { t: 0.8 }, { t: 2.2 }, { t: 0, still: true, nap: 1 }, { t: 1, walk: 1, gait: 0.8 }]) {
+      const M = catPose(pose, m.lift, ident()), tm = tailMatrices(tailRest(pose, M.hip, m.tail.length)), parts: [string, Q[]][] = [["body", quads(m.body, M.body)], ["head", quads(m.head, M.head)], ["face", quads(catFace(a, "basic"), M.head)], ...m.legs.map((l, i) => ["leg" + i, quads(l, M.legs[i])] as [string, Q[]]), ...m.tail.map((l, i) => ["tail" + i, quads(l, tm[i])] as [string, Q[]])];
+      const bad: string[] = []; for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) { const k = fights(parts[i][1], parts[j][1]); if (k) bad.push(`${parts[i][0]}-${parts[j][0]}:${k}`); }
+      expect(bad).toEqual([]);
+    }
+  });
+  it("꼬리 마디는 앞 마디 속에 끼운 데가 더 가늘다(휘어도 겉면끼리 안 겹친다)", () => {
+    for (const tail of ["fluffy", "long"] as const) for (const seg of catMeshes({ ...LOOK, tail }).tail.slice(1)) { let plug = 0, rest = 0; for (let i = 0; i < seg.v.length; i += STRIDE) { const w = Math.max(Math.abs(seg.v[i]), Math.abs(seg.v[i + 1])); if (seg.v[i + 2] > 0.01) plug = Math.max(plug, w); else rest = Math.max(rest, w); } expect(plug).toBeLessThan(rest * 0.92); }
   });
 });
 
