@@ -35,6 +35,8 @@ export type NekoDecorSpot = { surface: "floor"; u: number; rot?: number } | { su
 export type NekoCoat = "black" | "cheese" | "gray" | "cream" | "white" | "custom";
 export type NekoPattern = "white" | "calico" | "tabby" | "point";
 export type NekoEye = "yellow" | "white" | "green" | "blue" | "custom";
+/** 코 색: 털색 그대로 · 분홍(털색에 은은하게) · 짙은 갈색 · 직접 고른 색 */
+export type NekoNose = "fur" | "pink" | "dark" | "custom";
 export type NekoFur = "short" | "medium" | "long";
 export type NekoEar = "pointy" | "round" | "fold";
 export type NekoTail = "long" | "fluffy" | "bob";
@@ -57,6 +59,10 @@ export interface NekoAppearance {
   eye: NekoEye;
   /** eye 가 "custom" 일 때 쓰는 눈(홍채) 색(#rrggbb) */
   eyeColor?: string;
+  /** 코 색. 없으면 "pink". 복셀 네코만 그린다(2D 네코에는 코가 없다) */
+  nose?: NekoNose;
+  /** nose 가 "custom" 일 때 쓰는 색(#rrggbb) */
+  noseColor?: string;
   fur: NekoFur;
   ear: NekoEar;
   tail: NekoTail;
