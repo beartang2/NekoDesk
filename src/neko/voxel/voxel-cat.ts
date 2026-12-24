@@ -126,7 +126,7 @@ export function catMeshes(a: NekoAppearance): CatMeshes {
   return { body: warp(meshOf(body), (x, y, z) => [x * (y > 13.3 ? 0.9 : 0.93), y * 0.985, z + 0.12]), head: h.done(), tail, tailR: R, legs, lift };
 }
 
-/** 얼굴에 붙이는 도트 눈(블록의 1/4 칸). 윗변이 평평한 눈 — 사용자가 고른 모양. gaze = 눈동자가 옮겨 간 칸 */
+/** 얼굴에 붙이는 도트 눈(블록의 1/4 칸). 윗변이 평평하고 모서리가 둥근 눈 — 사용자가 고른 모양. gaze = 눈동자가 옮겨 간 칸 */
 export function catFace(a: NekoAppearance, mood: CatMood, gaze: readonly [number, number] = [0, 0]): MeshData {
   const b = new MeshBuilder(), D = 0.55, iris = hex2rgb(coatColors(a).eye), line = mix(iris, [0, 0, 0], 0.2), ink: RGB = [23, 19, 28];
   const px = (x: number, y: number, c: RGB, w = 1, h = 1) => { const X = (x - 16) * D, Y = 22.55 - y * D, Z = 15.5; b.quad([[X, Y - h * D, Z], [X + w * D, Y - h * D, Z], [X + w * D, Y, Z], [X, Y, Z]], [0, 0, 1], c); };
@@ -139,7 +139,7 @@ export function catFace(a: NekoAppearance, mood: CatMood, gaze: readonly [number
       continue;
     }
     const lid = (dx: number) => (mood === "sleepy" ? 0.5 : mood === "sulk" ? -1.7 + dx * m * 0.2 : -4.6), small = mood === "wow" ? 0.62 : 1;
-    const inside = (x: number, y: number) => y - cy >= lid(x - cx) && near(x - cx, y - cy, 6.1, 6.1, 2.7);
+    const inside = (x: number, y: number) => y - cy >= lid(x - cx) && near(x - cx, y - cy, 6.1, 6.1, 2.2);
     // 반짝임은 눈꺼풀 바로 아래에
     const gx = cx - 2.5 + gaze[0], gy = cy + Math.max(-3, Math.ceil(lid(0)) + 1) + Math.max(0, gaze[1]) + 0.5, gw = mood === "wow" ? 1 : 2, gh = mood === "sleepy" ? 1 : 2;
     for (let y = 0; y < 14; y++) for (let x = side * 16; x < side * 16 + 16; x++) {
