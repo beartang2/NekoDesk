@@ -119,8 +119,9 @@ export function execRuleKey(code: string, language: string, workDir?: string | n
 
 /** 규칙 키에서 사람이 읽을 부분. `code.exec:shell:git status` → `git status`, 코드 전체 키는 그 코드. */
 export function ruleLabel(ruleKey: string): string {
-  const exact = /^code\.exec:(?:shell|applescript):exact(?:@"(?:[^"\\]|\\.)*")?:/.exec(ruleKey);
-  if (exact) return ruleKey.slice(exact[0].length);
+  // 이름에도 `:` 가 들 수 있으니 앞머리만 뗀다
+  const head = /^code\.exec:(?:shell|applescript):(?:exact(?:@"(?:[^"\\]|\\.)*")?:)?/.exec(ruleKey);
+  if (head) return ruleKey.slice(head[0].length);
   return ruleKey.split(":").pop() || ruleKey;
 }
 

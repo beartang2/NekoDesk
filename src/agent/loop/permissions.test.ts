@@ -135,8 +135,23 @@ describe("ruleLabel", () => {
   it("마지막 조각을, 코드 전체 키는 코드를 처음부터 보인다", () => {
     expect(ruleLabel("code.exec:shell:git status")).toBe("git status");
     expect(ruleLabel("fs.write:/tmp/neko")).toBe("/tmp/neko");
+    expect(ruleLabel("ledger.recurring:add:a")).toBe("a");
+    expect(ruleLabel("code.exec:applescript")).toBe("applescript");
     expect(ruleLabel("code.exec:python")).toBe("python");
     expect(ruleLabel(execRuleKey("ls a:b && pwd", "shell"))).toBe("ls a:b && pwd");
+  });
+});
+
+describe("ruleLabel — 이름을 자르지 않는다", () => {
+  it.each([
+    ["npx foo:bar x", "shell", undefined, "npx foo:bar"],
+    ["npm run build:prod", "shell", undefined, "npm run"],
+    ["yarn build:prod", "shell", undefined, "yarn build:prod"],
+    ['tell application "Music" to play', "applescript", undefined, "Music"],
+    ["ls a:b && pwd", "shell", undefined, "ls a:b && pwd"],
+    ["ls a:b && pwd", "shell", "/a:b", "ls a:b && pwd"],
+  ])("%s (%s, %s)", (code, lang, dir, label) => {
+    expect(ruleLabel(execRuleKey(code, lang, dir))).toBe(label);
   });
 });
 
