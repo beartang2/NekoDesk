@@ -5,8 +5,8 @@ import { ensureNeko, nekoCanvas, nekoWallCanvas, useNekoController } from "../ne
 import { useNekoStore, type NekoPlacement } from "../nekoStore";
 import { NekoAway } from "../walk/NekoAway";
 import { RoomGifts } from "./NekoRoom";
-import { WeatherWindow } from "../WeatherWindow";
-import { DockWall } from "../Wallpaper";
+import { WeatherWindow } from "../weather/WeatherWindow";
+import { DockWall } from "../weather/Wallpaper";
 import { FurnitureLayer } from "../furniture/FurnitureLayer";
 import { useNekoFurniture } from "../furniture/furniture";
 import type { FurnitureCtrl } from "../furniture/furnitureHost";

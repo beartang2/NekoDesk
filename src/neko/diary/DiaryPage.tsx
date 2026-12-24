@@ -6,7 +6,7 @@ import { appEvents } from "../../lib/events";
 import { IS_PHONE } from "../../lib/platform";
 import { GiftThumb } from "../NekoGiftBox";
 import { listDiary, type DiaryPage as Entry, type DiaryWeather } from "./nekoDiary";
-import { scene, weatherKind, type WeatherKind } from "../weatherWindowDraw";
+import { scene, weatherKind, type WeatherKind } from "../weather/weatherWindowDraw";
 import { Pager, usePaged } from "../Paged";
 import "../../components/Fold.css";
 import "./DiaryPage.css";

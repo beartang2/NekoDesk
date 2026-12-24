@@ -8,7 +8,7 @@ import { ACT_LABEL } from "../neko/actLabels";
 import { DEFAULT_SHAPE } from "../neko/engine/gift-shape";
 import { useNekoGifts } from "../neko/gifts";
 import { DOODLE_MAX, diaryWeather, type DiaryPage } from "../neko/diary/nekoDiary";
-import { weatherNowSnapshot } from "../neko/weatherNow";
+import { weatherNowSnapshot } from "../neko/weather/weatherNow";
 import { todayLine } from "../neko/specialDays";
 import { listWalkLog } from "../neko/walk/walkLog";
 import { cleanShownText } from "../lib/replyTags";

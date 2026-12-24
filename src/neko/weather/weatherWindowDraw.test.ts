@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { drawWindow, scene, skyAt, weatherKind, type WindowState } from "./weatherWindowDraw";
-import { roomWindows } from "./engine/room-window";
-import { PHONE_K, setStageK } from "./engine/stage-scale";
+import { roomWindows } from "../engine/room-window";
+import { PHONE_K, setStageK } from "../engine/stage-scale";
 
 describe("날씨 창문", () => {
   it("WMO 코드를 여섯 가지로 나눈다", () => {

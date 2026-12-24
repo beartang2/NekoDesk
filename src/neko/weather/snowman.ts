@@ -2,9 +2,9 @@
  * 마당에 서 있는 눈사람 하나(사용자 2026-12-17) — 메인 창이 가진다: 다 쌓으면 남기고(엔진 "snowman"), 기온 따라 녹이고, 누르면 치운다.
  * 저장은 이 맥 localStorage(마당은 이 맥에만 있다 — 기기 동기화 안 함). 그리기는 모니터 선물 창(engine/snowman.js).
  */
-import { useNekoStore } from "./nekoStore";
+import { useNekoStore } from "../nekoStore";
 import { weatherNowSnapshot } from "./weatherNow";
-import type { NekoWeather, SnowProps } from "./engine/weather-play";
+import type { NekoWeather, SnowProps } from "../engine/weather-play";
 
 export interface YardSnowman {
   id: string;

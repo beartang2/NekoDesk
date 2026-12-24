@@ -14,7 +14,7 @@ vi.mock("../gifts", () => ({
   useNekoGifts: Object.assign((sel: (s: unknown) => unknown) => sel({ gifts: h.gifts }), { getState: () => ({ place: h.place }) }),
   decorItems: (gs: typeof h.gifts, at: string) => gs.filter((g) => g.placed.at === at).map((g) => ({ ...g.placed, id: g.id, shape: g.shape, size: g.size, at, ...((g as { frame?: true }).frame ? { frame: true } : {}) })),
 }));
-vi.mock("../WeatherWindow", () => ({ WeatherWindow: () => null }));
+vi.mock("../weather/WeatherWindow", () => ({ WeatherWindow: () => null }));
 vi.mock("../engine/decor-draw", async (orig) => ({ ...(await orig<object>()), drawDecor: (_c: unknown, _i: unknown, o: { drag: typeof h.drag }) => { h.drag = o.drag; } })); // jsdom 엔 캔버스 그리기가 없다
 
 import { RoomGifts } from "./NekoRoom";

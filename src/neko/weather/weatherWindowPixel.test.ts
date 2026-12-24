@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { pixelState, pixelWindow } from "./weatherWindowPixel";
-import { pixelCell } from "./engine/pixelate";
-import { roomWindows } from "./engine/room-window";
-import { stageS } from "./engine/stage-scale";
+import { pixelCell } from "../engine/pixelate";
+import { roomWindows } from "../engine/room-window";
+import { stageS } from "../engine/stage-scale";
 import type { WindowState } from "./weatherWindowDraw";
 
 describe("픽셀 모드의 날씨 창문", () => {

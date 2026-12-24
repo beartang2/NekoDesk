@@ -1,8 +1,8 @@
 import { diaryApi, settingsApi } from "../../api/tauri";
 import { appEvents } from "../../lib/events";
 import { DEFAULT_SHAPE, validateShape, type GiftShape } from "../engine/gift-shape";
-import { skyAt } from "../weatherWindowDraw";
-import type { WeatherNow } from "../weatherNow";
+import { skyAt } from "../weather/weatherWindowDraw";
+import type { WeatherNow } from "../weather/weatherNow";
 
 /**
  * 네코 일기(docs/neko-day-close.md): 하루 한 쪽 = 맞추는 설정 키 하나 `diary:YYYY-MM-DD`(마이그레이션 26 — 맥·폰이 같은 일기).

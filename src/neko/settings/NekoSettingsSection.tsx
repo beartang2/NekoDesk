@@ -7,7 +7,7 @@ import { SCREEN_SCALE, useNekoStore, type NekoPlacement } from "../nekoStore";
 import { nekoNameOf, useSettingsStore } from "../../stores/settingsStore";
 import { josa } from "../../lib/hangul";
 import { coatSwatch, summarizeAppearance } from "../summarize";
-import { WALLPAPERS } from "../Wallpaper";
+import { WALLPAPERS } from "../weather/Wallpaper";
 import type { NekoPixelSize } from "../engine/neko-engine";
 
 /**

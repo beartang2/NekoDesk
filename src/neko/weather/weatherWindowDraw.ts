@@ -1,5 +1,5 @@
-import { GIFT_PALETTE } from "./engine/gift-shape";
-import { WINDOW_PAD, WINDOW_SILL } from "./engine/room-window";
+import { GIFT_PALETTE } from "../engine/gift-shape";
+import { WINDOW_PAD, WINDOW_SILL } from "../engine/room-window";
 
 /**
  * 방·거실 창문 그림(WeatherWindow). 네코 그림체를 따른다 — 선 없이 면만, 위가 밝고 아래가 살짝 어두운 덩어리,

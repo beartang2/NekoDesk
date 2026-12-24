@@ -10,13 +10,13 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: async (ev: string, fn: (e: { payload: unknown }) => void) => { tauri.handlers.set(ev, fn); return () => {}; },
   emitTo: async (to: string, ev: string, payload?: unknown) => { tauri.sent.push([to, ev, payload]); },
 }));
-vi.mock("./weatherNow", () => ({ weatherNowSnapshot: () => ({ temp: 3 }), onWeatherNow: () => () => {} }));
+vi.mock("./weather/weatherNow", () => ({ weatherNowSnapshot: () => ({ temp: 3 }), onWeatherNow: () => () => {} }));
 const accent = vi.hoisted(() => ({ now: "#112233" }));
 vi.mock("./furniture/furnitureHost", async (orig) => ({ ...(await orig<object>()), accentHex: () => accent.now }));
 
 import { dispatchEvt, link } from "./remoteNeko";
 import { useNekoStore } from "./nekoStore";
-import { breakSnowman, yardSnowman } from "./snowman";
+import { breakSnowman, yardSnowman } from "./weather/snowman";
 import { TREE_ID, __resetXmasSpots, devSeason, setSeason, xmasU } from "./xmasDay";
 
 const scr = (cat: string) => ({ main: "A", cat, screens: [["A", 800], ["B", 1200]].map(([id, w]) => ({ id, layout: { w, h: 600, ground: 560 }, decor: `neko-decor-${id}` })) });

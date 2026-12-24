@@ -9,7 +9,7 @@ import { pixelOf, useNekoStore } from "../nekoStore";
 import { holdTops, placedAt, useNekoFurniture } from "./furniture";
 import { decorItems, useNekoGifts } from "../gifts";
 import { useAccent, useFurnitureHeld } from "./furnitureHost";
-import { useSkyLight } from "../Wallpaper";
+import { useSkyLight } from "../weather/Wallpaper";
 import { useDrawerShown, useShown } from "../../lib/useShown";
 
 /** 꾹 누르기('치우기' 메뉴): 이만큼(ms) 이 거리(px) 안에서 누르고 있으면. 선물 '정리'와 같다 */

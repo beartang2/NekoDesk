@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { useSettingsStore, type NekoWallpaper } from "../stores/settingsStore";
+import { useSettingsStore, type NekoWallpaper } from "../../stores/settingsStore";
 import { useWeatherNow } from "./weatherNow";
 import { skyAt } from "./weatherWindowDraw";
-import { stageS } from "./engine/stage-scale";
+import { stageS } from "../engine/stage-scale";
 import "./Wallpaper.css";
 
 /**

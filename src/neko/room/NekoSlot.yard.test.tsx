@@ -24,8 +24,8 @@ vi.mock("../../stores/settingsStore", () => ({
   useSettingsStore: (sel: (s: object) => unknown) => sel({ nekoName: h.name }),
 }));
 vi.mock("./NekoRoom", () => ({ RoomGifts: () => <div data-testid="room" /> }));
-vi.mock("../WeatherWindow", () => ({ WeatherWindow: () => null }));
-vi.mock("../Wallpaper", () => ({ DockWall: () => <div data-testid="dockwall" /> }));
+vi.mock("../weather/WeatherWindow", () => ({ WeatherWindow: () => null }));
+vi.mock("../weather/Wallpaper", () => ({ DockWall: () => <div data-testid="dockwall" /> }));
 vi.mock("../furniture/FurnitureLayer", () => ({ FurnitureLayer: ({ still }: { still?: boolean }) => <div data-testid={still ? "furniture-still" : "furniture"} /> }));
 vi.mock("../gifts", () => ({ useNekoGifts: { getState: () => ({ place: () => {} }) } }));
 vi.mock("../walk/NekoAway", () => ({ NekoAway: () => <div data-testid="away" /> }));

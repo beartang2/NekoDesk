@@ -8,11 +8,11 @@ import { act, cleanup, render } from "@testing-library/react";
  */
 const h = vi.hoisted(() => ({ draws: 0, dots: 0, pixel: null as string | null }));
 vi.mock("./weatherNow", () => ({ useWeatherNow: () => ({ place: "", label: "", emoji: "", temp: 3, timezone: "", code: 0, is_day: true, sunrise: null, sunset: null }) }));
-vi.mock("./nekoHost", () => ({ useNekoController: () => null }));
-vi.mock("./nekoStore", () => ({ useNekoStore: (sel: (s: unknown) => unknown) => sel({ stage: { placement: "dock" }, appearance: {} }), pixelOf: () => h.pixel }));
+vi.mock("../nekoHost", () => ({ useNekoController: () => null }));
+vi.mock("../nekoStore", () => ({ useNekoStore: (sel: (s: unknown) => unknown) => sel({ stage: { placement: "dock" }, appearance: {} }), pixelOf: () => h.pixel }));
 vi.mock("./weatherWindowPixel", async (orig) => ({ ...(await orig<object>()), paintPixelWindow: () => { h.dots++; } }));
-vi.mock("./gifts", () => ({ useNekoGifts: { getState: () => ({ gifts: [] }) }, decorItems: () => [] }));
-vi.mock("./furniture/furniture", () => ({ useNekoFurniture: { getState: () => ({ items: [] }) }, holdTops: () => [] }));
+vi.mock("../gifts", () => ({ useNekoGifts: { getState: () => ({ gifts: [] }) }, decorItems: () => [] }));
+vi.mock("../furniture/furniture", () => ({ useNekoFurniture: { getState: () => ({ items: [] }) }, holdTops: () => [] }));
 vi.mock("./weatherWindowDraw", async (orig) => ({ ...(await orig<object>()), drawWindow: () => { h.draws++; } }));
 
 import { WeatherWindow } from "./WeatherWindow";

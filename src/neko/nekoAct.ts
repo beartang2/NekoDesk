@@ -12,8 +12,8 @@ import { useNekoStore, type NekoPlacement } from "./nekoStore";
 import { FURNITURE_NAME, useNekoFurniture } from "./furniture/furniture";
 import { errandNow, startErrand } from "./nekoErrand";
 import { IS_PHONE } from "../lib/platform";
-import { nekoWeather, weatherNowSnapshot } from "./weatherNow";
-import { playWeather } from "./snowman";
+import { nekoWeather, weatherNowSnapshot } from "./weather/weatherNow";
+import { playWeather } from "./weather/snowman";
 import { josa, roParticle } from "../lib/hangul";
 
 /**

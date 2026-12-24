@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { weatherFits, weatherPlays, type NekoWeather } from "./engine/weather-play";
-import { soloBlock } from "./director/needs";
+import { weatherFits, weatherPlays, type NekoWeather } from "../engine/weather-play";
+import { soloBlock } from "../director/needs";
 
 /** 마당에 남는 눈사람(사용자 2026-12-17): 하나만, 기온 따라 녹고(영하는 오래·영상은 몇 시간), 껐다 켜도 남고, 12/20~25 는 눈 없이도 만들 수 있다 */
 const w = vi.hoisted(() => ({ temp: null as number | null }));
 vi.mock("./weatherNow", () => ({ weatherNowSnapshot: () => (w.temp == null ? null : { temp: w.temp }) }));
 
 import { breakSnowman, buildSnowman, devBuildSnowman, devMeltSnowman, meltHours, meltSnowman, noteCatScreen, playWeather, yardSnowman, yardWeather } from "./snowman";
-import { useNekoStore } from "./nekoStore";
+import { useNekoStore } from "../nekoStore";
 
 const H = 3_600_000, T0 = Date.UTC(2026, 11, 17, 12);
 const clear = () => { const s = yardSnowman(); if (s) breakSnowman(s.id); };

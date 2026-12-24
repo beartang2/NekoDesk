@@ -29,7 +29,7 @@ describe("엔진에 넘기는 날씨", () => {
 
 describe("날씨가 마당·방·폰에 같이 넘어간다", () => {
   it("마당: 대리 컨트롤러가 setWeather·lightning 을 화면 창(neko-cmd)으로 그대로 넘긴다", async () => {
-    const { createRemoteNeko } = await import("./remoteNeko");
+    const { createRemoteNeko } = await import("../remoteNeko");
     const sent: unknown[] = [];
     const r = createRemoteNeko((c) => sent.push(c));
     r.setWeather({ kind: "snow", leaves: false });
@@ -49,12 +49,12 @@ describe("날씨가 마당·방·폰에 같이 넘어간다", () => {
       weatherNowSnapshot: () => now,
       onWeatherNow: (f: () => void) => { subs.weather.push(f); return () => {}; },
     }));
-    vi.doMock("./remoteNeko", async (orig) => ({
+    vi.doMock("../remoteNeko", async (orig) => ({
       ...(await orig<object>()),
       getRemoteNeko: () => remote,
       onRemoteNeko: (f: () => void) => { subs.remote.push(f); return () => {}; },
     }));
-    await import("./nekoHost");
+    await import("../nekoHost");
     now = w({ code: 71 });
     subs.weather.forEach((f) => f());
     expect(remote.setWeather).toHaveBeenLastCalledWith({ kind: "snow", leaves: expect.any(Boolean) });
@@ -65,7 +65,7 @@ describe("날씨가 마당·방·폰에 같이 넘어간다", () => {
     subs.remote.forEach((f) => f());
     expect(remote.setWeather).toHaveBeenLastCalledWith({ kind: "clear", leaves: false, xmas: true });
     vi.useRealTimers();
-    vi.doUnmock("./weatherNow"); vi.doUnmock("./remoteNeko");
+    vi.doUnmock("./weatherNow"); vi.doUnmock("../remoteNeko");
     // 방·거실 엔진(폰도 이것 하나): 만들 때 lite(폰 입자 줄이기)와 함께, 같은 pushWeather 가 ctrl 에도 넘긴다
     const host = readFileSync("src/neko/nekoHost.ts", "utf8");
     // 개발자 칸의 날씨 흉내(개발 빌드만, 기본 null)가 있으면 그것을 — 아니면 실제 날씨를
@@ -74,7 +74,7 @@ describe("날씨가 마당·방·폰에 같이 넘어간다", () => {
   });
 
   it("방·거실 창: 천둥이 번쩍일 때 고양이가 그 방에 있으면 엔진에 lightning() — 창과 엔진이 같은 간격", async () => {
-    const src = readFileSync("src/neko/WeatherWindow.tsx", "utf8");
+    const src = readFileSync("src/neko/weather/WeatherWindow.tsx", "utf8");
     expect(src).toMatch(/L\.kind === "storm" && here && Math\.floor\(L\.t \/ STORM_FLASH_S\) > Math\.floor\(t0 \/ STORM_FLASH_S\)\) c\?\.lightning\?\.\(\)/);
     const { STORM_FLASH_S } = await import("./weatherWindowDraw");
     expect(readFileSync("src/neko/engine/neko-engine.js", "utf8")).toContain(`const THUNDER_EVERY = ${STORM_FLASH_S};`);

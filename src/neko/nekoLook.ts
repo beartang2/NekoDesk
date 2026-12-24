@@ -7,8 +7,8 @@ import { bigState } from "./presence";
 import { FURNITURE_NAME, useNekoFurniture } from "./furniture/furniture";
 import { useNekoStore, type NekoPlacement } from "./nekoStore";
 import { SCREEN_LABEL } from "./remoteNeko";
-import { weatherOnce } from "./weatherNow";
-import { skyAt } from "./weatherWindowDraw";
+import { weatherOnce } from "./weather/weatherNow";
+import { skyAt } from "./weather/weatherWindowDraw";
 
 /**
  * 네코가 지금 있는 곳을 살핀다(내부 도구 neko.look, 0.1.33 — 사용자: 조명 상태를 neko.self 에 넣지 말고 주변을 살피는 도구를 따로,

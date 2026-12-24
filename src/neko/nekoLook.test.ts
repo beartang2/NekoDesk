@@ -29,7 +29,7 @@ vi.mock("@tauri-apps/api/event", () => {
     emit: async () => {},
   };
 });
-vi.mock("./weatherNow", () => ({ weatherOnce: async () => h.weather, weatherNowSnapshot: () => h.weather }));
+vi.mock("./weather/weatherNow", () => ({ weatherOnce: async () => h.weather, weatherNowSnapshot: () => h.weather }));
 
 import { ago, lookAroundText, windowBoxes, windowLine1, YARD_KEY } from "./nekoLook";
 import { FURNITURE_KEY } from "./furniture/furniture";

@@ -24,7 +24,7 @@ vi.mock("../api/tauri", () => ({
   giftsApi: { add: async () => {}, patch: async () => true, remove: async () => {} },
 }));
 vi.mock("./gift-draw", () => ({ drawGift: h.draw }));
-vi.mock("../neko/weatherNow", () => ({ weatherNowSnapshot: () => h.weather }));
+vi.mock("../neko/weather/weatherNow", () => ({ weatherNowSnapshot: () => h.weather }));
 vi.mock("./neko-mind", () => ({ loadMind: async () => ({ notes: h.dreams, topics: [] }) }));
 vi.mock("./llm-client", () => ({
   DEFAULT_CHAT_SYSTEM_PROMPT: "기본",

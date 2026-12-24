@@ -11,7 +11,7 @@ import { NekoDevPlay } from "./NekoDevPlay";
 import { useNekoStore } from "../nekoStore";
 import { useNekoApp } from "../director/stores";
 import { weatherFits } from "../engine/weather-play";
-import { breakSnowman, buildSnowman, noteCatScreen, yardSnowman } from "../snowman";
+import { breakSnowman, buildSnowman, noteCatScreen, yardSnowman } from "../weather/snowman";
 
 const open = () => document.querySelectorAll("details").forEach((d) => d.setAttribute("open", ""));
 afterEach(() => { cleanup(); const s = yardSnowman(); if (s) breakSnowman(s.id); useNekoStore.getState().setPlacement("sidebar"); useNekoApp.setState({ chosen: null }); ctrl.setWeather.mockClear(); });

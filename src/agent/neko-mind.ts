@@ -3,7 +3,7 @@ import { fetchCompletion, fetchCompletionMessage } from "./llm-client";
 import { nekoPersona } from "./neko-persona";
 import { useSessionStore } from "../stores/sessionStore";
 import { isArchived } from "../stores/sessionOrg";
-import { weatherNowSnapshot } from "../neko/weatherNow";
+import { weatherNowSnapshot } from "../neko/weather/weatherNow";
 import { isClaudeActive, nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { autoBlockReason, budgetBlockReason } from "../stores/claudeBudget";
 import { timeZone } from "../lib/time";

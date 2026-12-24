@@ -25,10 +25,10 @@ import { coatColors } from "./engine/coat-colors";
 import { auraStrength, wallLuminance } from "./nekoRim";
 import { toGray } from "./engine/tone.js";
 import { useNekoStore } from "./nekoStore";
-import { nekoWeather, weatherNowSnapshot } from "./weatherNow";
+import { nekoWeather, weatherNowSnapshot } from "./weather/weatherNow";
 import { walkWish } from "../lib/walk/walk";
-import { skyAt } from "./weatherWindowDraw";
-import { playWeather } from "./snowman";
+import { skyAt } from "./weather/weatherWindowDraw";
+import { playWeather } from "./weather/snowman";
 import { watchMoments } from "./nekoPhotos";
 
 /**

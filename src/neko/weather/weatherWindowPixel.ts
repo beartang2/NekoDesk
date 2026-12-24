@@ -1,4 +1,4 @@
-import { PIXEL_LOOK, pixelCell, pixelFine, pixelate } from "./engine/pixelate";
+import { PIXEL_LOOK, pixelCell, pixelFine, pixelate } from "../engine/pixelate";
 import { WINDOW_PAD, WINDOW_SILL, drawWindow, type WindowState } from "./weatherWindowDraw";
 
 /**

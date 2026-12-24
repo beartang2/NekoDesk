@@ -1,11 +1,11 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { useSettingsStore } from "../stores/settingsStore";
-import { setTimeZone } from "../lib/time";
-import { hereNow, useHere } from "../lib/walk/here";
-import type { LatLon } from "../lib/walk/walk";
+import { useSettingsStore } from "../../stores/settingsStore";
+import { setTimeZone } from "../../lib/time";
+import { hereNow, useHere } from "../../lib/walk/here";
+import type { LatLon } from "../../lib/walk/walk";
 import { weatherKind } from "./weatherWindowDraw";
-import type { NekoWeather } from "./engine/weather-play";
+import type { NekoWeather } from "../engine/weather-play";
 
 /** 지금 날씨(Rust weather_now). 방·거실 창문이 같이 쓴다 */
 export interface WeatherNow {
