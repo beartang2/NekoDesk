@@ -55,10 +55,12 @@ export const catStride = (lift: number) => sweepOf(lift) / DUTY;
  */
 /** 이 앞뒤 칸부터 선을 긋는다: 귀가 접히는 자리(FOLD 의 첫 단) */
 const CREASE = 9;
+/** 귀 격자에서 이 줄(y 칸) 밑은 귀가 아니라 관자놀이다: 들어간 자리를 반 칸으로 메운 머리털 */
+const TEMPLE = 22;
 function seam(b: MeshBuilder, ears: Grid, head: Grid) {
   const H = ears.s, n = Math.round(head.s / H), W = 0.3, at = (i: number, j: number, k: number) => head.get(Math.floor(i / n), Math.floor(j / n), Math.floor(k / n));
   for (const [key, { c }] of ears.cells) {
-    const [i, j, k] = Grid.at(key), skin = at(i, j - 1, k); if (k < CREASE || !skin || ears.get(i, j - 1, k) || Math.hypot(...skin.c.map((v, q) => v - c[q])) > 60) continue;
+    const [i, j, k] = Grid.at(key), under = ears.get(i, j - 1, k), skin = at(i, j - 1, k) ?? (j === TEMPLE ? under : undefined); if (k < CREASE || j < TEMPLE || !skin || (under && j > TEMPLE) || Math.hypot(...skin.c.map((v, q) => v - c[q])) > 60) continue;
     const l = lum(c), ink = l < 0.3 ? mix(c, [255, 255, 255], 0.26) : (c.map((v) => l * 188 + (v * 0.74 - l * 188) * 1.25) as RGB), x0 = i * H, x1 = x0 + H, y0 = j * H, y1 = y0 + W, z0 = k * H, z1 = z0 + H, o = 0.06;
     const open = (a: number, q: number) => !ears.get(a, j, q) && !at(a, j, q);
     if (open(i, k + 1)) b.quad([[x0, y0, z1 + o], [x1, y0, z1 + o], [x1, y1, z1 + o], [x0, y1, z1 + o]], [0, 0, 1], ink);
@@ -95,35 +97,37 @@ export function catMeshes(a: NekoAppearance): CatMeshes {
   const skull = (x: number, y: number, z: number) => { if (z >= 8.4) return sup(x, y - 19, z - 9, 9.6, 7.6, 7.2, 3); const t = (8.4 - z) / 10.4, k = Math.sqrt(Math.max(0, 1 - t * t)); return t < 1 && sup(x, y - 19 + 2.6 * t * t, 0, 9.5 * k ** 0.9, 7.6 * k, 1, 2.5); };
   const head = new Grid(S).fill([-13, 13, 9, 29, -3, 19], (x, y, z, _i, j, k) => {
     const ax = Math.abs(x), w = 1.5 * hash(j, k + 7), ruff = long ? sup(x, y - 15.6, z - 8, 10.2 + w, 5 + w * 0.5, 5.6, 2.4) : a.fur === "medium" && sup(x, y - 15.6, z - 8, 10.1, 4, 5, 2.6);
-    if (!skull(x, y, z) && !ruff) return null;
+    // 정면이 네모나 보이지 않게(사용자 2026-12-24): 볼이 가장 넓고, 관자놀이와 턱(두 단)은 한 칸씩 들어간다. 볼털은 그대로 둔다
+    const narrow = ax > S * (y < S * 6 ? 2 : y < S * 7 || y > S * 10 ? 3 : 4);
+    if ((!skull(x, y, z) || narrow) && !ruff) return null;
     if (z > 9 && (x / 3.9) ** 2 + ((y - 15) / 2.9) ** 2 <= 1) return cell(fur("muzzle", x, y, z));
     return cell(fur("head", x, y, z, (a.ear !== "fold" && y > 21.8 && ax > 2.2 && ax < 4.4) || (ax > 7 && y > 17.6 && y < 19.8 && z < 13)));
   });
   const H = S / 2, ears = new Grid(H);
-  // 귀는 셋 다 같은 삼각형이다(2D 의 EAR_SHAPES 와 같은 뜻): 바깥 선은 머리 옆면에서 곧게, 안쪽 선은 정수리에서 비스듬히. 다른 건 높이와 끝뿐 —
+  // 귀는 셋 다 같은 삼각형이다(2D 의 EAR_SHAPES 와 같은 뜻): 바깥 선은 볼보다 반 칸 안쪽에서 곧게, 안쪽 선은 정수리에서 비스듬히. 다른 건 높이와 끝뿐 —
   // 뾰족은 길고 날카롭게, 짧은 귀(round)는 짧고 끝이 넓게(곰 귀가 아니다), 접힌 귀는 낮은 삼각형의 끝이 앞으로 꺾인다. 앞은 오목해 분홍 속이 보이고 뒤는 볼록하다
   // 작은 모양이라 식으로 깎으면 자투리 블록이 남거나 하나씩 빠진다: 줄(y 칸)마다 [안쪽 칸, 바깥 칸, 분홍 처음, 분홍 끝]을 정해 놓는다. 분홍 둘레와 뒤에는
   // 늘 털 한 겹이 있다(뒤에서 분홍이 비치지 않게)
   const NONE = 99, EAR: Record<NekoAppearance["ear"], Record<number, [number, number, number, number]>> = {
-    pointy: { 24: [2, 7, 3, 6], 25: [3, 7, 4, 6], 26: [4, 7, 5, 6], 27: [5, 7, 6, 6], 28: [6, 6, NONE, NONE] },
-    round: { 24: [3, 7, 4, 6], 25: [4, 7, 5, 6], 26: [5, 6, NONE, NONE] },
-    fold: { 24: [2, 7, NONE, NONE], 25: [2, 7, NONE, NONE] },
+    pointy: { 24: [1, 6, 2, 5], 25: [2, 6, 3, 5], 26: [3, 6, 4, 5], 27: [4, 6, 5, 5], 28: [5, 5, NONE, NONE] },
+    round: { 24: [2, 6, 3, 5], 25: [3, 6, 4, 5], 26: [4, 5, NONE, NONE] },
+    fold: { 24: [2, 6, NONE, NONE], 25: [2, 6, NONE, NONE] },
   };
   const rows = EAR[a.ear] ?? EAR.pointy, base = Math.min(...Object.keys(rows).map(Number)), topRow = Math.max(...Object.keys(rows).map(Number)), EAR_Z = 8; // 앞면이 든 칸
-  ears.fill([-9 * H, 9 * H, 21 * H, (topRow + 1) * H, 3 * H, (EAR_Z + 1) * H], (x, y, z, _i, j, k) => {
+  ears.fill([-9 * H, 9 * H, (TEMPLE - 2) * H, (topRow + 1) * H, 3 * H, (EAR_Z + 1) * H], (x, y, z, _i, j, k) => {
     if (head.get(Math.floor(x / S), Math.floor(y / S), Math.floor(z / S))) return null; // 머리와 겹친 데는 안 놓는다(겉면이 겹치면 색이 비친다)
     const [c0, c1, p0, p1] = rows[j] ?? [rows[base][0], rows[base][1], NONE, NONE], c = Math.floor(Math.abs(x) / H); if (c < c0 || c > c1) return null;
     // 접힌 귀의 뒤는 정수리에서 완만히 올라오고, 선 귀의 뒤는 가운데가 볼록하다(위로 갈수록 얇다)
     const inner = c > c0 && c < c1, back = a.ear === "fold" ? (y > 25.8 + (z - 4.2) * 0.62 ? NONE : 4) : inner ? Math.min(6, 4 + Math.max(0, j - base)) : 6; if (k < back) return null;
     const hollow = c >= p0 && c <= p1; if (hollow && k === EAR_Z) return null;
-    const f = fur("ear", x, y, z); return cell(hollow && k === EAR_Z - 1 ? pink(f) : f);
+    const f = fur(j < TEMPLE ? "head" : "ear", x, y, z); return cell(hollow && k === EAR_Z - 1 ? pink(f) : f);
   });
   // 꺾인 끝: 이마 위로 내려앉으며 좁아지는 두 단. 앞뒤 칸(z)마다 [안쪽 칸, 바깥 칸, 맨 윗줄]을 정해 자투리 블록이 없게 한다. 밑은 머리까지
   // 채워 옆에서 봐도 떠 있지 않고, 앞 단은 정수리 위에만 둬 이마 모서리로 흘러내리지 않는다. 색은 귀와 같다(그늘을 따로 칠하지 않는다 — 사용자 2026-12-24)
-  const FOLD: Record<number, [number, number, number]> = { 9: [2, 7, 25], 10: [2, 7, 25], 11: [2, 7, 25], 12: [3, 5, 24], 13: [3, 5, 24] };
+  const FOLD: Record<number, [number, number, number]> = { 9: [2, 6, 25], 10: [2, 6, 25], 11: [2, 6, 25], 12: [3, 5, 24], 13: [3, 5, 24] };
   if (a.ear === "fold") ears.fill([-9, 9, 22, 30, 9 * H, 14 * H], (x, y, z) => {
     const k = Math.floor(z / H), c = Math.floor(Math.abs(x) / H), [c0, c1, top] = FOLD[k]; if (c < c0 || c > c1 || y > (top + 1) * H || head.get(Math.floor(x / S), Math.floor(y / S), Math.floor(z / S))) return null;
-    return cell(fur("ear", x, y, z));
+    return cell(fur(y < TEMPLE * H ? "head" : "ear", x, y, z));
   });
   // 꼬리 마디: 두 칸 길이의 토막 + 앞 마디 속에 끼우는 가는 꽂이. 토막끼리 겉면이 겹치면 화면이 얼룩지고(z 파이팅), 꽂이가 없으면 휠 때 틈이 난다.
   // 셋이 돌아가며 조금씩 가늘게 해 휜 안쪽에서 옆면이 겹치지 않게 한다

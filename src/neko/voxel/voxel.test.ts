@@ -148,6 +148,13 @@ describe("네코와 가구", () => {
       expect(seen.front).toBeGreaterThan(0); expect(seen.back, ear).toBe(0);
     }
   });
+  it("정면 윤곽이 네모가 아니다: 볼이 가장 넓고 턱은 두 단으로, 귀와 관자놀이는 볼보다 안쪽", () => {
+    for (const ear of ["pointy", "round", "fold"] as const) {
+      const p = headPts(ear).filter((q) => q[2] < 15.5), wide = (lo: number, hi: number) => Math.max(...p.filter((q) => q[1] > lo - 0.01 && q[1] < hi + 0.01).map((q) => Math.abs(q[0])));
+      const [chin, jaw, cheek, temple, top] = [wide(11, 13), wide(13.3, 15.3), wide(15.5, 21.9), wide(22.1, 24.1), wide(24.3, 40)];
+      expect(cheek, ear).toBeCloseTo(8.8); expect(jaw).toBeLessThan(cheek - 1); expect(chin).toBeLessThan(jaw - 1); expect(temple).toBeLessThan(cheek - 1); expect(top).toBeLessThan(cheek - 1);
+    }
+  });
   it("얼굴에서 튀어나오는 건 한 칸짜리 코와 수염뿐이고, 수염은 앞으로 뻗고 볼 밖으로 조금만 나간다", () => {
     const out = headPts("pointy").filter((q) => q[2] > 15.6), nose = out.filter((q) => Math.abs(q[0]) < 3), hair = out.filter((q) => Math.abs(q[0]) >= 3);
     expect(Math.max(...nose.map((q) => q[2]))).toBeCloseTo(16.5); for (const [x, y] of nose) { expect(Math.abs(x)).toBeLessThan(1.2); expect(y).toBeGreaterThan(16.4); expect(y).toBeLessThan(17.7); }
