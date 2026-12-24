@@ -1,7 +1,7 @@
 import { knowledgeApi, settingsApi } from "../api/tauri";
 import { budgetBlockReason } from "../stores/claudeBudget";
 import { isBigModel, isClaudeActive } from "../stores/settingsStore";
-import { askJson } from "./ask-json";
+import { askJson } from "./llm/ask-json";
 import { similarity } from "./neko-persona";
 import { httpSources } from "../neko/walk/walkLog";
 

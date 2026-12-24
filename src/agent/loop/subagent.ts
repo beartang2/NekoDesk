@@ -1,9 +1,9 @@
 import { fetchCompletionMessage } from "../llm-client";
 import { buildToolSchemas } from "../tool-schemas";
 import { getTool, isStaticTool } from "../tool-registry";
-import { toWireToolCalls } from "../tool-calls";
+import { toWireToolCalls } from "../llm/tool-calls";
 import type { LlmMessage, ToolCall, ToolName } from "../types";
-import { outboundConcern } from "../outbound-guard";
+import { outboundConcern } from "../llm/outbound-guard";
 import { isClaudeActive } from "../../stores/settingsStore";
 
 /**

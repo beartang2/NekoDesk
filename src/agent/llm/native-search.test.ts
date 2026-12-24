@@ -5,12 +5,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke, Channel: class { onmessage: (e: unknown) => void = () => {}; } }));
 
-import { getTool, searchFoundNothing } from "./tool-registry";
+import { getTool, searchFoundNothing } from "../tool-registry";
 import { absorbSearch } from "./llm-transport";
-import { useSettingsStore } from "../stores/settingsStore";
-import { useClaudeBudget } from "../stores/claudeBudget";
-import { claudeUrl } from "../lib/claude-models";
-import type { NativeSearchResult } from "./types";
+import { useSettingsStore } from "../../stores/settingsStore";
+import { useClaudeBudget } from "../../stores/claudeBudget";
+import { claudeUrl } from "../../lib/claude-models";
+import type { NativeSearchResult } from "../types";
 
 const ddg = [{ title: "DDG", url: "https://ddg.example", snippet: "s" }];
 const native: NativeSearchResult = {

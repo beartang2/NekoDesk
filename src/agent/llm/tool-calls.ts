@@ -1,4 +1,4 @@
-import type { RawToolCallDelta, ToolCall, WireToolCall } from "./types";
+import type { RawToolCallDelta, ToolCall, WireToolCall } from "../types";
 
 /**
  * 스트리밍 tool_calls 조립기.

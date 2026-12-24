@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { AgentTurn, LlmMessage, LoopEvent } from "./types";
 import { useSettingsStore } from "../stores/settingsStore";
-import { CACHE } from "./claude-messages";
+import { CACHE } from "./llm/claude-messages";
 
 /**
  * Claude 프로필의 루프는 Claude Code 처럼 돈다: 모델이 툴 없이 답할 때까지 이어 가고,

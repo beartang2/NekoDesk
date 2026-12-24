@@ -17,9 +17,9 @@ vi.mock("./llm-transport", () => ({
   claudeCompact: async () => null,
 }));
 
-import { agentStep, fetchLoadedModel } from "./llm-client";
-import { imagesBlocked, noteImagesRefused } from "../lib/image/imageBlock";
-import { useSettingsStore } from "../stores/settingsStore";
+import { agentStep, fetchLoadedModel } from "../llm-client";
+import { imagesBlocked, noteImagesRefused } from "../../lib/image/imageBlock";
+import { useSettingsStore } from "../../stores/settingsStore";
 
 const OUT = "https://llm.example.com/v1", HERE = "http://127.0.0.1:8803";
 const photo = [{ role: "user" as const, content: [{ type: "text" as const, text: "이거 봐" }, { type: "image_url" as const, image_url: { url: "data:image/png;base64,AAAA" } }] }];

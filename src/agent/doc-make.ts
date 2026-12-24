@@ -11,9 +11,9 @@ import { claudeFilesApi } from "../api/tauri";
 import { docByName, rememberDoc, type DocFile, type DocKind } from "../lib/docs";
 import { isClaudeActive } from "../stores/settingsStore";
 import { budgetBlockReason } from "../stores/claudeBudget";
-import { claudeClient } from "./claude-sdk";
-import { recordUsage, usageOf } from "./llm-transport";
-import { noteCache } from "./cacheStats";
+import { claudeClient } from "./llm/claude-sdk";
+import { recordUsage, usageOf } from "./llm/llm-transport";
+import { noteCache } from "./llm/cacheStats";
 
 export const DOC_MAKE_MODEL = "claude-sonnet-5-5";
 /** 만들 수 있는 형식(문서 스킬 skill_id 와 같다). 한글은 스킬이 없어 Word 로 만든다 */

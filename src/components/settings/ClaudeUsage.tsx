@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { cacheHitRate, nextResetFor, useClaudeBudget } from "../../stores/claudeBudget";
 import { nekoNameOf, useSettingsStore } from "../../stores/settingsStore";
 import { josa } from "../../lib/hangul";
-import { cacheReport } from "../../agent/cacheStats";
+import { cacheReport } from "../../agent/llm/cacheStats";
 import "./ClaudeUsage.css";
 
 /** 이번 주기 사용액 / 예산. */

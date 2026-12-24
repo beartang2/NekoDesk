@@ -1,7 +1,7 @@
 import { settingsApi } from "../../api/tauri";
 import { stripLlmHints } from "./agent-context";
 import { fetchCompletion } from "../llm-client";
-import { claudeBrief } from "../llm-transport";
+import { claudeBrief } from "../llm/llm-transport";
 import type { AgentStep } from "../types";
 
 /**

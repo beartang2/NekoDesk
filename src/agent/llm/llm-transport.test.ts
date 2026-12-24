@@ -7,7 +7,7 @@ type Ev = { event: string; data?: unknown };
 const script = vi.hoisted(() => ({ events: [] as Ev[], hasKey: true }));
 const invoke = vi.hoisted(() => vi.fn());
 const platform = vi.hoisted(() => ({ phone: false }));
-vi.mock("../lib/platform", async (orig) => ({ ...(await orig<object>()), get IS_PHONE() { return platform.phone; } }));
+vi.mock("../../lib/platform", async (orig) => ({ ...(await orig<object>()), get IS_PHONE() { return platform.phone; } }));
 
 vi.mock("@tauri-apps/api/core", () => {
   class Channel<T> {
@@ -16,11 +16,11 @@ vi.mock("@tauri-apps/api/core", () => {
   return { invoke, Channel };
 });
 
-import { setDiscoveredModels } from "../lib/claude-models";
+import { setDiscoveredModels } from "../../lib/claude-models";
 import { claudeBrief, claudeCompact, claudeJson, claudeToolNames, claudeWebSearch, explainClaudeError, isPlainHttp, llmFetch } from "./llm-transport";
 import { CACHE } from "./claude-messages";
-import { useSettingsStore } from "../stores/settingsStore";
-import { cacheHitRate, useClaudeBudget } from "../stores/claudeBudget";
+import { useSettingsStore } from "../../stores/settingsStore";
+import { cacheHitRate, useClaudeBudget } from "../../stores/claudeBudget";
 
 beforeEach(() => {
   localStorage.clear();

@@ -28,7 +28,7 @@ vi.mock("../api/tauri", () => ({
   newsApi: { site: vi.fn(async () => "https://example.com"), setSite: vi.fn() },
   fsApi: { check: vi.fn() },
 }));
-vi.mock("./llm-transport", async (orig) => ({ ...(await orig<typeof import("./llm-transport")>()), claudeJson: h.review }));
+vi.mock("./llm/llm-transport", async (orig) => ({ ...(await orig<typeof import("./llm/llm-transport")>()), claudeJson: h.review }));
 vi.mock("../lib/image/newsFigure", async (orig) => ({ ...(await orig<typeof import("../lib/image/newsFigure")>()), bakeFigure: h.bake }));
 vi.mock("../lib/image/image", () => ({ rasterizeForLlm: vi.fn(async (url: string) => url), resizeImageForLlm: vi.fn() }));
 vi.mock("../lib/events", () => ({ appEvents: { emit: vi.fn() }, requestWordchainFirstWord: vi.fn() }));

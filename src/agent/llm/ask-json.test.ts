@@ -1,9 +1,9 @@
 import { expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ turn: { text: "", toolCalls: [] as unknown[], cut: false } }));
-vi.mock("./llm-client", () => ({ fetchCompletionMessage: async () => h.turn }));
+vi.mock("../llm-client", () => ({ fetchCompletionMessage: async () => h.turn }));
 vi.mock("./llm-transport", () => ({ claudeJson: async () => null }));
-vi.mock("../stores/settingsStore", () => ({ isClaudeActive: () => false }));
+vi.mock("../../stores/settingsStore", () => ({ isClaudeActive: () => false }));
 
 import { askJson } from "./ask-json";
 

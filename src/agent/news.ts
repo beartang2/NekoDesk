@@ -2,8 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { claudeModelOf } from "../lib/claude-models";
 import { josa } from "../lib/hangul";
 import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
-import { claudeJson } from "./llm-transport";
-import { CACHE } from "./claude-messages";
+import { claudeJson } from "./llm/llm-transport";
+import { CACHE } from "./llm/claude-messages";
 import { checkFigureRefs, figureBlocks, figureImages, payloadOf, pickFigures, withFigureReview, type NewsFigures, type PickedFigure } from "./newsFigures";
 import type { AgentStep, ScrapResult } from "./types";
 

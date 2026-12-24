@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** 혼자 하는 호출의 출구(fetchCompletionMessage)에서 생각·감정 태그를 뗀다. 서버는 가짜 — 모델을 부르지 않는다 */
 const wire = vi.hoisted(() => ({ message: {} as Record<string, unknown> }));
-vi.mock("./llm-transport", () => ({
+vi.mock("./llm/llm-transport", () => ({
   llmFetch: async () => new Response(JSON.stringify({ choices: [{ message: wire.message, finish_reason: "stop" }] })),
   claudeCompact: async () => null,
 }));

@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { DOC_DATA_NOTE } from "../../lib/docs";
 import { AgentContext, type ContextTurn } from "./agent-context";
 import { estimateMessagesTokens } from "./token-estimate";
-import { toMessagesRequest } from "../claude-messages";
+import { toMessagesRequest } from "../llm/claude-messages";
 import type { AgentStep, LlmMessage } from "../types";
 
 function step(tool: string, summary: string): AgentStep {

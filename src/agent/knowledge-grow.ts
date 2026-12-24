@@ -5,7 +5,7 @@ import { findUrls, httpSources, listWalkLog, type WalkRecord } from "../neko/wal
 import { autoBlockReason } from "../stores/claudeBudget";
 import { isBigModel, isClaudeActive } from "../stores/settingsStore";
 import { growNote, listKnowledge, saveNote, type KnowNote } from "./knowledge-notes";
-import { askJson } from "./ask-json";
+import { askJson } from "./llm/ask-json";
 import { leaksFact, loadMind, updateMind } from "./neko-mind";
 import { runSubagent } from "./loop/subagent";
 import type { Memory, ToolName } from "./types";

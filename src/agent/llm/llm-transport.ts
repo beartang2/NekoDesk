@@ -2,18 +2,18 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { Stream } from "@anthropic-ai/sdk/core/streaming";
 import { invoke } from "@tauri-apps/api/core";
 import { abortError, claudeClient } from "./claude-sdk";
-import { EFFORTS, WEB_SEARCH_MODEL, WEB_SEARCH_USD, claudeModelOf, findClaudeModel } from "../lib/claude-models";
+import { EFFORTS, WEB_SEARCH_MODEL, WEB_SEARCH_USD, claudeModelOf, findClaudeModel } from "../../lib/claude-models";
 import { CACHE, createMessagesStreamAdapter, toMessagesRequest, type CacheMode, type MessagesUsage } from "./claude-messages";
 import { chatShape, noteCache } from "./cacheStats";
-import { docApi } from "../api/tauri";
-import { DOC_DATA_NOTE, PDF_CHUNK_PAGES, PDF_REQUEST_BYTES, PDF_REQUEST_PAGES, PDF_WHOLE_PARTS } from "../lib/docs";
+import { docApi } from "../../api/tauri";
+import { DOC_DATA_NOTE, PDF_CHUNK_PAGES, PDF_REQUEST_BYTES, PDF_REQUEST_PAGES, PDF_WHOLE_PARTS } from "../../lib/docs";
 import { redactSecrets } from "./outbound-guard";
-import { maskHome } from "../lib/home";
-import type { LlmMessage, NativeSearchResult } from "./types";
-import { budgetBlockReason, isSpendLimit, spendLimitMessage, useClaudeBudget } from "../stores/claudeBudget";
-import { claudeContextFor, useSettingsStore } from "../stores/settingsStore";
-import { savedEffort } from "../lib/effort";
-import { plainHttpAllowed } from "../stores/modelProfiles";
+import { maskHome } from "../../lib/home";
+import type { LlmMessage, NativeSearchResult } from "../types";
+import { budgetBlockReason, isSpendLimit, spendLimitMessage, useClaudeBudget } from "../../stores/claudeBudget";
+import { claudeContextFor, useSettingsStore } from "../../stores/settingsStore";
+import { savedEffort } from "../../lib/effort";
+import { plainHttpAllowed } from "../../stores/modelProfiles";
 
 /**
  * LLM 요청이 나가는 단 하나의 문.

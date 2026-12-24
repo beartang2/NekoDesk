@@ -5,7 +5,7 @@ import {
   parseArguments,
   toWireToolCalls,
 } from "./tool-calls";
-import type { RawToolCallDelta } from "./types";
+import type { RawToolCallDelta } from "../types";
 
 /**
  * 실제 llama-server(b9630, Qwen3.5 + --jinja)가 보낸 델타 시퀀스.

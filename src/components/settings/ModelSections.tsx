@@ -9,8 +9,8 @@ import { isBigModel, useSettingsStore, type ToolMode } from "../../stores/settin
 import { agentMaxTokens } from "../../agent/llm-client";
 import { DEFAULT_LLAMA_CONFIG, activateProfile, isClaudeProfile, loadProfiles, modelLabel, newClaudeProfile, newId, probe, profileUrl, saveProfiles, type LlamaConfig, type ModelProfile, type ProfileState } from "../../stores/modelProfiles";
 import { DEFAULT_CLAUDE_MODEL, claudeContextCap, claudeLabel, claudeModelOf, claudeUrl, findClaudeModel, fullRequestUsd, maxOutputTokensFor } from "../../lib/claude-models";
-import { CLAUDE_KEY, PLAIN_HTTP_HINT, isPlainHttp } from "../../agent/llm-transport";
-import { refreshClaudeModels, useClaudeModels } from "../../agent/claudeCatalog";
+import { CLAUDE_KEY, PLAIN_HTTP_HINT, isPlainHttp } from "../../agent/llm/llm-transport";
+import { refreshClaudeModels, useClaudeModels } from "../../agent/llm/claudeCatalog";
 import { ClaudeBudgetFields, ClaudeUsageMeter } from "./ClaudeUsage";
 import { SecretInput } from "./SecretInput";
 

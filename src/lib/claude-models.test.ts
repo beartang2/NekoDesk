@@ -9,8 +9,8 @@ const model = (id: string, name: string, line: string | null, o: Partial<{ adapt
   capabilities: { thinking: { supported: true, types: { adaptive: o.adaptive === false ? no : yes } }, effort: { supported: true, low: yes, medium: yes, high: yes, xhigh: o.xhigh === false ? null : yes, max: yes } },
 }) as unknown as Anthropic.ModelInfo;
 
-let lib: typeof import("./claude-models"), cat: typeof import("../agent/claudeCatalog");
-const load = async () => { vi.resetModules(); lib = await import("./claude-models"); cat = await import("../agent/claudeCatalog"); };
+let lib: typeof import("./claude-models"), cat: typeof import("../agent/llm/claudeCatalog");
+const load = async () => { vi.resetModules(); lib = await import("./claude-models"); cat = await import("../agent/llm/claudeCatalog"); };
 beforeEach(async () => { localStorage.clear(); await load(); });
 
 describe("API 에서 받은 모델 목록", () => {

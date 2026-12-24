@@ -11,7 +11,7 @@ vi.mock("../api/tauri", () => ({
   },
   walkLogApi: { list: async () => [], remove: async () => {} },
 }));
-vi.mock("./llm-transport", () => ({ claudeJson: async (_m: string, _s: string, text: string) => { h.asked.push(text); if (h.ops instanceof Error) throw h.ops; return h.ops; } }));
+vi.mock("./llm/llm-transport", () => ({ claudeJson: async (_m: string, _s: string, text: string) => { h.asked.push(text); if (h.ops instanceof Error) throw h.ops; return h.ops; } }));
 vi.mock("../stores/settingsStore", async (orig) => ({ ...(await orig<typeof import("../stores/settingsStore")>()), isClaudeActive: () => h.claude, isBigModel: () => h.claude }));
 vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null, autoBlockReason: () => null }));
 

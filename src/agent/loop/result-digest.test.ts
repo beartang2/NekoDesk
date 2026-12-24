@@ -12,7 +12,7 @@ vi.mock("../../api/tauri", () => ({
     set: async (k: string, v: string) => void m.store.set(k, v),
   },
 }));
-vi.mock("../llm-transport", () => ({ claudeBrief: m.brief }));
+vi.mock("../llm/llm-transport", () => ({ claudeBrief: m.brief }));
 vi.mock("../llm-client", () => ({ fetchCompletion: m.complete }));
 
 import { DIGEST_LIMIT, __resetDigests, digestAndKeep, digestFor, digestSteps, needsDigest, resultKey } from "./result-digest";

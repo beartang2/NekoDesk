@@ -14,7 +14,7 @@ vi.mock("../api/tauri", () => ({
   knowledgeApi: { list: async () => [...h.db.keys()].filter((k) => k.startsWith("know:")).map((k) => h.db.get(k)!), remove: async (k: string) => void h.db.delete(k) },
   walkLogApi: { list: async () => h.walks, remove: async () => {} },
 }));
-vi.mock("./llm-transport", () => ({ claudeJson: async () => h.json.shift() ?? null }));
+vi.mock("./llm/llm-transport", () => ({ claudeJson: async () => h.json.shift() ?? null }));
 vi.mock("./loop/subagent", () => ({ runSubagent: h.sub }));
 vi.mock("../neko/presence", () => ({ followState: () => h.follow }));
 vi.mock("../stores/settingsStore", async (orig) => ({ ...(await orig<typeof import("../stores/settingsStore")>()), isClaudeActive: () => h.claude, isBigModel: () => h.claude }));

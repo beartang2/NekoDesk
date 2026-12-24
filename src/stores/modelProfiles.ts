@@ -19,7 +19,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { IS_PHONE } from "../lib/platform";
 import { useSettingsStore, DEFAULT_LLM_URL } from "./settingsStore";
 import { claudeLabel, claudeModelOf, claudeUrl, DEFAULT_CLAUDE_MODEL, isClaudeUrl } from "../lib/claude-models";
-import { llmFetch } from "../agent/llm-transport";
+import { llmFetch } from "../agent/llm/llm-transport";
 
 export interface LlamaConfig {
   model: string;

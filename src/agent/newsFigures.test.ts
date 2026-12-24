@@ -34,7 +34,7 @@ vi.mock("../api/tauri", () => ({
   newsApi: { site: vi.fn(async () => "https://example.com"), setSite: vi.fn() },
   fsApi: { check: vi.fn() },
 }));
-vi.mock("./llm-transport", async (orig) => ({ ...(await orig<typeof import("./llm-transport")>()), claudeJson: h.review }));
+vi.mock("./llm/llm-transport", async (orig) => ({ ...(await orig<typeof import("./llm/llm-transport")>()), claudeJson: h.review }));
 vi.mock("../lib/image/newsFigure", async (orig) => ({ ...(await orig<typeof import("../lib/image/newsFigure")>()), bakeFigure: h.bake }));
 vi.mock("../lib/image/image", () => ({ rasterizeForLlm: vi.fn(async (url: string) => url), resizeImageForLlm: vi.fn() }));
 vi.mock("../lib/events", () => ({ appEvents: { emit: vi.fn() }, requestWordchainFirstWord: vi.fn() }));
@@ -126,7 +126,7 @@ it("스위치는 켜져 있다(사용자 결정 2026-12-04) — 썸네일과 본
 });
 
 it("캐시를 고친 꼴(CACHE.on): 검토에 출처를 앞에 따로 넘긴다 — 다시 검토할 때 캐시에서 읽게. 꺼져 있으면 지금까지와 같은 호출이다", async () => {
-  const { CACHE } = await import("./claude-messages");
+  const { CACHE } = await import("./llm/claude-messages");
   const shipped = CACHE.on;
   try {
     CACHE.on = false;

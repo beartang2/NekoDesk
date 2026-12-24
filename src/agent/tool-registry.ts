@@ -21,7 +21,7 @@ import { useMessageStore } from "../stores/messageStore";
 import { liveMessages } from "../stores/sessionOrg";
 import { buildSkillIndex, readKnowledge } from "./knowledge";
 import { noteCreated, saveMemory, type SaveResult } from "./memory-merge";
-import { claudeWebSearch } from "./llm-transport";
+import { claudeWebSearch } from "./llm/llm-transport";
 import { NO_PRIMARY, sendNews, summarizeList, summarizePublish } from "./news";
 import { FIGURE_GATE, drawFigure, figureScope, summarizeFigure } from "./newsFigures";
 import { CHAT_SEARCH_HITS, summarizeChatHits, type ChatHit } from "./chatSearch";

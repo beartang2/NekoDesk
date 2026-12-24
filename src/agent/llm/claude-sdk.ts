@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { Channel, invoke } from "@tauri-apps/api/core";
-import { clearSpendPause, isSpendLimit, noteSpendLimit } from "../stores/claudeBudget";
+import { clearSpendPause, isSpendLimit, noteSpendLimit } from "../../stores/claudeBudget";
 
 /**
  * 공식 TypeScript SDK 클라이언트. 요청을 만들고 스트림·오류·재시도를 다루는 건 SDK 이고,

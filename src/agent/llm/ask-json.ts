@@ -1,8 +1,8 @@
-import { WEB_SEARCH_MODEL } from "../lib/claude-models";
-import { isClaudeActive } from "../stores/settingsStore";
-import { fetchCompletionMessage } from "./llm-client";
+import { WEB_SEARCH_MODEL } from "../../lib/claude-models";
+import { isClaudeActive } from "../../stores/settingsStore";
+import { fetchCompletionMessage } from "../llm-client";
 import { claudeJson } from "./llm-transport";
-import type { OpenAiToolSchema } from "./types";
+import type { OpenAiToolSchema } from "../types";
 
 /**
  * 대화와 따로 가는 하위 요청 하나를 정해진 모양으로 받는다(지식 노트). Claude 면 Haiku 구조 답(claudeJson), 로컬 큰 모델이면 같은

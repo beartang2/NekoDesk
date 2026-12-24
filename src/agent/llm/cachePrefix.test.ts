@@ -3,11 +3,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CACHE, toMessagesRequest, type CacheMode } from "./claude-messages";
 import { PDF_MAX_PARTS, withPdfBlocks } from "./llm-transport";
 import { chatShape, resetChatShapes } from "./cacheStats";
-import { AgentContext, historyBudget, prefixContent, questionWithContext } from "./loop/agent-context";
-import { estimateMessagesTokens } from "./loop/token-estimate";
-import { buildHistory, parseMeta, serializeMeta, type ChatMessage } from "../hooks/useAgentLoop";
-import { articleOf, reviewInput, reviewParts, type ReadPages } from "./news";
-import type { AgentStep, LlmMessage } from "./types";
+import { AgentContext, historyBudget, prefixContent, questionWithContext } from "../loop/agent-context";
+import { estimateMessagesTokens } from "../loop/token-estimate";
+import { buildHistory, parseMeta, serializeMeta, type ChatMessage } from "../../hooks/useAgentLoop";
+import { articleOf, reviewInput, reviewParts, type ReadPages } from "../news";
+import type { AgentStep, LlmMessage } from "../types";
 
 /**
  * 프롬프트 캐시의 고정 규칙(docs/claude-cache.md §5.5). 캐시는 앞 요청과 글자가 같은 데까지만 읽힌다 — 요청을 조립하는 코드가

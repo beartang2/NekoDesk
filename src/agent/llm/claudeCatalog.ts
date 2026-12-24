@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type Anthropic from "@anthropic-ai/sdk";
-import { EFFORTS, availableModels, onModelsChanged, setDiscoveredModels, type ClaudeModel, type DiscoveredModel } from "../lib/claude-models";
+import { EFFORTS, availableModels, onModelsChanged, setDiscoveredModels, type ClaudeModel, type DiscoveredModel } from "../../lib/claude-models";
 import { claudeClient } from "./claude-sdk";
 
 /**

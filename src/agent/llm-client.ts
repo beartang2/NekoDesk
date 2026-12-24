@@ -11,9 +11,9 @@ import type {
 import { getMcpTools } from "./mcp-registry";
 import { buildToolSchemas, describeToolsForPrompt } from "./tool-schemas";
 import { isStaticTool } from "./tool-registry";
-import { ToolCallAccumulator, fromWireToolCalls } from "./tool-calls";
+import { ToolCallAccumulator, fromWireToolCalls } from "./llm/tool-calls";
 import { buildKnowledgeSection, buildSkillIndex } from "./knowledge";
-import { createJsonStringFieldStreamer } from "./json-stream";
+import { createJsonStringFieldStreamer } from "./llm/json-stream";
 import {
   claudeContextFor,
   isBigModel,
@@ -24,7 +24,7 @@ import {
   type GenParams,
 } from "../stores/settingsStore";
 import { josa } from "../lib/hangul";
-import { claudeCompact, llmFetch } from "./llm-transport";
+import { claudeCompact, llmFetch } from "./llm/llm-transport";
 import { claudeModelOf } from "../lib/claude-models";
 import { prefixContent } from "./loop/agent-context";
 import { nowInZone } from "../lib/time";

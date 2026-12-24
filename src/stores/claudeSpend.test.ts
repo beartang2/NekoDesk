@@ -4,7 +4,7 @@ import {
   AUTO_SHARE, autoBlockReason, budgetBlockReason, clearSpendPause, isSpendLimit, nextMonthUtc, noteSpendLimit,
   resumeAtOf, spendLimitMessage, spendPauseUntil, useClaudeBudget,
 } from "./claudeBudget";
-import { watchedFetch } from "../agent/claude-sdk";
+import { watchedFetch } from "../agent/llm/claude-sdk";
 
 // 월 지출 한도 오류 본문. 실제 문구는 공식 문서에 없다 — error.details.error_code 만 확실하다(429 rate_limit_error)
 const body = (message: string) => JSON.stringify({

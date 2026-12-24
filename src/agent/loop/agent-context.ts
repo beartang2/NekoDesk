@@ -1,6 +1,6 @@
-import { toWireToolCalls } from "../tool-calls";
+import { toWireToolCalls } from "../llm/tool-calls";
 import { estimateMessagesTokens, estimateTokens } from "./token-estimate";
-import { CACHE } from "../claude-messages";
+import { CACHE } from "../llm/claude-messages";
 import type { AgentStep, ContentPart, LlmMessage, ToolCall } from "../types";
 import { DOC_DATA_NOTE } from "../../lib/docs";
 

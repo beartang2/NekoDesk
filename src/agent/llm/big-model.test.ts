@@ -16,9 +16,9 @@ vi.mock("./llm-transport", () => ({
 }));
 
 import { askJson } from "./ask-json";
-import { __promptsForTest, agentMaxTokens, fetchCompletionMessage, fetchLoadedModel } from "./llm-client";
-import { noteImagesRefused } from "../lib/image/imageBlock";
-import { BIG_MODEL_PARAMS, canSeeImages, isBigModel, useSettingsStore } from "../stores/settingsStore";
+import { __promptsForTest, agentMaxTokens, fetchCompletionMessage, fetchLoadedModel } from "../llm-client";
+import { noteImagesRefused } from "../../lib/image/imageBlock";
+import { BIG_MODEL_PARAMS, canSeeImages, isBigModel, useSettingsStore } from "../../stores/settingsStore";
 
 const OUT = "https://llm.example.com/v1";
 const judge = async (meta: unknown, props: Record<string, unknown> | null = {}) => { srv.meta = meta; srv.props = props; await fetchLoadedModel(); return isBigModel(); };
