@@ -7,7 +7,7 @@ vi.hoisted(() => {
 });
 vi.mock("../api/tauri", () => ({ settingsApi: { get: async () => null, set: async () => {} }, syncApi: { status: async () => ({}) } }));
 const h = vi.hoisted(() => ({ onThink: null as null | (() => void), dream: null as unknown, may: true, drawn: null as unknown, noted: [] as unknown[], drawAsked: [] as string[] }));
-vi.mock("../agent/neko-mind", () => ({
+vi.mock("../agent/mind/neko-mind", () => ({
   DREAM_GAP_MS: 3 * 3_600_000,
   loadMind: async () => ({ v: 1, notes: [], topics: [] }),
   mayDream: () => h.may,

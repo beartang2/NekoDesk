@@ -1,8 +1,8 @@
 import { memoryApi, settingsApi } from "../api/tauri";
-import { tidyMemories } from "../agent/memory-tidy";
-import { foldHeart } from "../agent/heart-fold";
-import { groupBrain } from "../agent/neko-brain";
-import { researchWonder, seedFromWalks } from "../agent/knowledge-grow";
+import { tidyMemories } from "../agent/mind/memory-tidy";
+import { foldHeart } from "../agent/mind/heart-fold";
+import { groupBrain } from "../agent/mind/neko-brain";
+import { researchWonder, seedFromWalks } from "../agent/mind/knowledge-grow";
 import { appEvents } from "../lib/events";
 import { walkEnd, type Walk } from "../lib/walk/walk";
 import { autoBlockReason } from "../stores/claudeBudget";

@@ -9,9 +9,9 @@ vi.mock("../api/tauri", () => ({
   settingsApi: { get: async (k: string) => settings.get(k) ?? null, set: async (k: string, v: string) => void settings.set(k, v) },
   memoryApi: { forget: async () => ({ forgot: 0, purged: 0 }) },
 }));
-vi.mock("../agent/memory-tidy", () => ({ tidyMemories: () => step("tidy")() }));
-vi.mock("../agent/heart-fold", () => ({ foldHeart: () => step("fold")() }));
-vi.mock("../agent/neko-brain", () => ({ groupBrain: (_s?: unknown, o?: { first?: boolean }) => step(o?.first ? "first" : "brain")() }));
+vi.mock("../agent/mind/memory-tidy", () => ({ tidyMemories: () => step("tidy")() }));
+vi.mock("../agent/mind/heart-fold", () => ({ foldHeart: () => step("fold")() }));
+vi.mock("../agent/mind/neko-brain", () => ({ groupBrain: (_s?: unknown, o?: { first?: boolean }) => step(o?.first ? "first" : "brain")() }));
 vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null, autoBlockReason: () => budget.why }));
 
 import { firstBrain, restBlock, tidyBlock, tidyNow } from "./memoryTidy";

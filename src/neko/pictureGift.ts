@@ -1,6 +1,6 @@
 import { GIFT_PALETTE, primeShapeImage, validateShape, IMG_MAX, type GiftShape } from "./engine/gift-shape";
 import { useNekoGifts } from "./gifts";
-import { think } from "../agent/neko-mind";
+import { think } from "../agent/mind/neko-mind";
 import { imagesBlocked } from "../lib/image/imageBlock";
 
 /**

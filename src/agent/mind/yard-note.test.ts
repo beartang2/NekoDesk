@@ -7,14 +7,14 @@ const h = vi.hoisted(() => ({
   answer: { toolCalls: [] as { name: string; params: unknown }[], text: "" },
   doing: "창밖 새 구경",
 }));
-vi.mock("./llm-client", () => ({
+vi.mock("../llm-client", () => ({
   fetchCompletionMessage: async (messages: { role: string; content: string }[], params: Record<string, unknown>) => { h.calls.push({ messages, params }); return h.answer; },
 }));
 vi.mock("./neko-persona", () => ({ nekoPersona: () => "" }));
-vi.mock("../neko/feeling", () => ({ FEELING_TEXT: { content: "편안" }, nekoFeeling: () => "content" }));
-vi.mock("../neko/selfState", () => ({ lastDoing: () => h.doing }));
-vi.mock("../stores/settingsStore", () => ({ nekoNameOf: () => "콩", useSettingsStore: { getState: () => ({}) } }));
-vi.mock("../api/tauri", () => ({ settingsApi: {}, syncApi: {} }));
+vi.mock("../../neko/feeling", () => ({ FEELING_TEXT: { content: "편안" }, nekoFeeling: () => "content" }));
+vi.mock("../../neko/selfState", () => ({ lastDoing: () => h.doing }));
+vi.mock("../../stores/settingsStore", () => ({ nekoNameOf: () => "콩", useSettingsStore: { getState: () => ({}) } }));
+vi.mock("../../api/tauri", () => ({ settingsApi: {}, syncApi: {} }));
 
 import { writeYardNote } from "./yard-note";
 

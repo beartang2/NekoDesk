@@ -1,15 +1,15 @@
-import { memoryApi, settingsApi } from "../api/tauri";
-import { walkEnd, type Walk } from "../lib/walk/walk";
-import { timeZone } from "../lib/time";
-import { useNekoApp } from "../neko/director/stores";
-import { followState } from "../neko/presence";
-import { autoBlockReason } from "../stores/claudeBudget";
-import { isClaudeActive, nekoNameOf, useSettingsStore } from "../stores/settingsStore";
-import { fetchCompletionMessage } from "./llm-client";
+import { memoryApi, settingsApi } from "../../api/tauri";
+import { walkEnd, type Walk } from "../../lib/walk/walk";
+import { timeZone } from "../../lib/time";
+import { useNekoApp } from "../../neko/director/stores";
+import { followState } from "../../neko/presence";
+import { autoBlockReason } from "../../stores/claudeBudget";
+import { isClaudeActive, nekoNameOf, useSettingsStore } from "../../stores/settingsStore";
+import { fetchCompletionMessage } from "../llm-client";
 import { nekoPersona } from "./neko-persona";
 import { clipLine, heartLines, LINE_ASK, loadHeart, SECRETS_MAX, TRAIT_KINDS, TRAIT_NAME, TRAITS_MAX, updateHeart, unfolded, untoldSecrets, type NekoHeart, type Trait, type TraitKind } from "./neko-heart";
 import { activityText, leaksFact, loadMind, mindMaterial } from "./neko-mind";
-import type { Memory, OpenAiToolSchema } from "./types";
+import type { Memory, OpenAiToolSchema } from "../types";
 
 /**
  * 쉴 때 속마음 굳히기(docs/neko-heart.md §3): 하루 한 번, 굳힌 뒤 쌓인 노트(사건)와 지금 속마음을 보고 네코가 고쳐 쓴다 —

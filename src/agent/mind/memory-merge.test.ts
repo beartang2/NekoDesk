@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import type { Memory } from "./types";
+import type { Memory } from "../types";
 import { similarMemories } from "./memory-merge";
 
 const mem = (id: number, content: string): Memory => ({ id, kind: "fact", content, created_at: "", use_count: 0 });
@@ -28,7 +28,7 @@ const serverUp = await fetch(`${LLM_URL}/health`, { signal: AbortSignal.timeout(
   .catch(() => false);
 
 let store: Memory[] = [];
-vi.mock("../api/tauri", () => ({
+vi.mock("../../api/tauri", () => ({
   memoryApi: {
     list: vi.fn(async () => store),
     save: vi.fn(async (content: string, kind: string) => {

@@ -1,4 +1,4 @@
-import { settingsApi } from "../api/tauri";
+import { settingsApi } from "../../api/tauri";
 
 /**
  * 네코의 속마음(docs/neko-heart.md — 사용자: 최근 관심사·교양·철학·성격·가치관·정체성, 알게 된 사실은 기억으로). 동기화 설정 키

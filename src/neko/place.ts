@@ -85,7 +85,7 @@ function chosen(to: NekoPlacement, from: NekoPlacement): void {
  * (받아 둔 DB 값도 다시 본다). 아직 못 받은 다른 기기의 이동과 겹치면 나중에 적은 쪽이 이기는 것은 자리 옮기기와 같다
  */
 async function leaveNote(trip: SharedPlace): Promise<void> {
-  const note = await import("../agent/yard-note").then((m) => m.writeYardNote()).catch(() => null);
+  const note = await import("../agent/mind/yard-note").then((m) => m.writeYardNote()).catch(() => null);
   if (!note) return;
   const db = parsePlace(await settingsApi.get(PLACE_KEY).catch(() => null));
   const same = shared?.place === "screen" && shared.at === trip.at && shared.device === trip.device;

@@ -1,14 +1,14 @@
-import { memoryApi, settingsApi } from "../api/tauri";
-import { timeZone } from "../lib/time";
-import { followState } from "../neko/presence";
-import { findUrls, httpSources, listWalkLog, type WalkRecord } from "../neko/walk/walkLog";
-import { autoBlockReason } from "../stores/claudeBudget";
-import { isBigModel, isClaudeActive } from "../stores/settingsStore";
+import { memoryApi, settingsApi } from "../../api/tauri";
+import { timeZone } from "../../lib/time";
+import { followState } from "../../neko/presence";
+import { findUrls, httpSources, listWalkLog, type WalkRecord } from "../../neko/walk/walkLog";
+import { autoBlockReason } from "../../stores/claudeBudget";
+import { isBigModel, isClaudeActive } from "../../stores/settingsStore";
 import { growNote, listKnowledge, saveNote, type KnowNote } from "./knowledge-notes";
-import { askJson } from "./llm/ask-json";
+import { askJson } from "../llm/ask-json";
 import { leaksFact, loadMind, updateMind } from "./neko-mind";
-import { runSubagent } from "./loop/subagent";
-import type { Memory, ToolName } from "./types";
+import { runSubagent } from "../loop/subagent";
+import type { Memory, ToolName } from "../types";
 
 /**
  * 지식 노트가 자라는 길(docs/neko-knowledge.md §4·§6·§8): 산책 보고 뒤, 낮잠 조사, 첫 노트. 노트를 고치는 일은 knowledge-notes 가 한다.

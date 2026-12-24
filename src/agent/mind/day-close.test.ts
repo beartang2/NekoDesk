@@ -15,7 +15,7 @@ const h = vi.hoisted(() => ({
   weather: null as unknown,
   draw: vi.fn(async (..._a: unknown[]) => ({ shape: { v: 1, parts: [{ t: "circle", x: 0, y: -4, r: 4, c: "orange" }] } }) as unknown),
 }));
-vi.mock("../api/tauri", () => ({
+vi.mock("../../api/tauri", () => ({
   conversationApi: { between: (...a: unknown[]) => { h.between(...a); return Promise.resolve(h.rows); } },
   walkLogApi: { list: async () => h.walks, remove: async () => {} },
   knowledgeApi: { list: async () => h.notes, remove: async () => {} },
@@ -23,18 +23,18 @@ vi.mock("../api/tauri", () => ({
   memoryApi: { list: h.memories },
   giftsApi: { add: async () => {}, patch: async () => true, remove: async () => {} },
 }));
-vi.mock("./walk/gift-draw", () => ({ drawGift: h.draw }));
-vi.mock("../neko/weather/weatherNow", () => ({ weatherNowSnapshot: () => h.weather }));
+vi.mock("../walk/gift-draw", () => ({ drawGift: h.draw }));
+vi.mock("../../neko/weather/weatherNow", () => ({ weatherNowSnapshot: () => h.weather }));
 vi.mock("./neko-mind", () => ({ loadMind: async () => ({ notes: h.dreams, topics: [] }) }));
-vi.mock("./llm-client", () => ({
+vi.mock("../llm-client", () => ({
   DEFAULT_CHAT_SYSTEM_PROMPT: "기본",
   fetchCompletionMessage: async (m: unknown, p: unknown) => { h.sent.push({ m, p }); return h.reply; },
 }));
 
 import { CHAT_MAX, dayPrompt, dayStart, gatherDay, writeDiary } from "./day-close";
-import { DOODLE_MAX } from "../neko/diary/nekoDiary";
-import { useNekoGifts } from "../neko/gifts";
-import { useSettingsStore } from "../stores/settingsStore";
+import { DOODLE_MAX } from "../../neko/diary/nekoDiary";
+import { useNekoGifts } from "../../neko/gifts";
+import { useSettingsStore } from "../../stores/settingsStore";
 
 // 이 기기 시각 2026-12-05(토) 21:00 — 그날은 새벽 4시부터
 const NOW = new Date(2026, 11, 5, 21, 0);

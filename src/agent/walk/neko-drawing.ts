@@ -1,7 +1,7 @@
 import { memoryApi, settingsApi } from "../../api/tauri";
 import { drawGift } from "./gift-draw";
 import type { Memory } from "../types";
-import { leaksFact, loadMind, mindMaterial, recentInterests, think } from "../neko-mind";
+import { leaksFact, loadMind, mindMaterial, recentInterests, think } from "../mind/neko-mind";
 import { clashWith, madeTitles, rememberMade } from "./made-titles";
 import { shapeBounds, validateShape, type GiftPart, type GiftShape } from "../../neko/engine/gift-shape";
 import { useNekoGifts } from "../../neko/gifts";

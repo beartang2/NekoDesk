@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Memory } from "./types";
+import type { Memory } from "../types";
 
 /** 네코의 마음 1단계(docs/neko-mind.md): 노트 저장, 사용자 사실이 새는지, 생각하기 실패 처리, 산책 주제 */
 const h = vi.hoisted(() => ({ kv: new Map<string, string>(), reply: null as unknown, fail: false, slow: false, mems: [] as unknown[], judge: "", judged: 0, sent: "", tools: "", touched: [] as number[][], calls: 0 }));
@@ -7,11 +7,11 @@ vi.hoisted(() => {
   const kv = new Map<string, string>();
   globalThis.localStorage = { getItem: (k: string) => kv.get(k) ?? null, setItem: (k: string, v: string) => void kv.set(k, v), removeItem: (k: string) => void kv.delete(k) } as Storage;
 });
-vi.mock("../api/tauri", () => ({
+vi.mock("../../api/tauri", () => ({
   memoryApi: { list: async () => h.mems, touch: async (ids: number[]) => void h.touched.push(ids) },
   settingsApi: { get: async (k: string) => h.kv.get(k) ?? null, set: async (k: string, v: string) => void h.kv.set(k, v) },
 }));
-vi.mock("./llm-client", () => ({
+vi.mock("../llm-client", () => ({
   DEFAULT_CHAT_SYSTEM_PROMPT: "기본",
   fetchCompletion: async () => { h.judged++; return h.judge; },
   fetchCompletionMessage: async (_m: unknown, _p: unknown, _u: unknown, signal?: AbortSignal) => {
@@ -26,16 +26,16 @@ vi.mock("./llm-client", () => ({
 
 // 첫마디 뒤 할 혼자 놀기는 neko.act 와 같은 길로(무대·감독은 따로 시험한다) — 부른 것만 본다
 const acted = vi.hoisted(() => [] as unknown[]);
-vi.mock("../neko/nekoAct", () => ({ nekoAct: (p: unknown) => { acted.push(p); return "고름"; } }));
+vi.mock("../../neko/nekoAct", () => ({ nekoAct: (p: unknown) => { acted.push(p); return "고름"; } }));
 // 사진첩: 고른 것을 넘기는 것만 본다(폴라로이드 만들기는 neko/nekoPhotos 시험)
 const kept = vi.hoisted(() => [] as unknown[]);
-vi.mock("../neko/nekoPhotos", () => ({ keepPhotos: async (p: unknown) => void kept.push(p) }));
-import { addMoment, moments } from "../neko/moments";
+vi.mock("../../neko/nekoPhotos", () => ({ keepPhotos: async (p: unknown) => void kept.push(p) }));
+import { addMoment, moments } from "../../neko/moments";
 
-import { saidLine } from "../neko/said";
+import { saidLine } from "../../neko/said";
 import { chooseAmong, chooseStudyTopic, chooseWalkTopic, takeTopicAsk, dedupeNotes, dreamThink, mayDream, noteDream, DREAM_GAP_MS, forgetNote, leaksFact, loadMind, mindMaterial, noteWonder, parseMind, profileInterests, recentInterests, restThink, takeGreeting, think, currentLean } from "./neko-mind";
-import { useSettingsStore } from "../stores/settingsStore";
-import { useSessionStore } from "../stores/sessionStore";
+import { useSettingsStore } from "../../stores/settingsStore";
+import { useSessionStore } from "../../stores/sessionStore";
 
 const mem = (id: number, kind: string, content: string, created_at = "2026-11-01 09:00:00"): Memory => ({ id, kind, content, created_at, use_count: 0 });
 const MEMS = [

@@ -10,23 +10,23 @@ const h = vi.hoisted(() => ({
   calls: 0,
   follow: null as string | null,
 }));
-vi.mock("../api/tauri", () => ({
+vi.mock("../../api/tauri", () => ({
   settingsApi: { get: async (k: string) => h.set.get(k) ?? null, set: async (k: string, v: string) => void h.set.set(k, v) },
   memoryApi: { list: async () => h.mems, touch: async () => {}, save: async () => null },
   syncApi: { status: async () => ({}) },
 }));
-vi.mock("./llm-client", () => ({
+vi.mock("../llm-client", () => ({
   DEFAULT_CHAT_SYSTEM_PROMPT: "기본",
   fetchCompletion: async () => "",
   fetchCompletionMessage: async (m: unknown) => { h.calls++; h.sent = JSON.stringify(m); return h.reply; },
 }));
-vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null, autoBlockReason: () => null }));
-vi.mock("../neko/presence", () => ({ followState: () => h.follow, bigState: () => "idle" }));
+vi.mock("../../stores/claudeBudget", () => ({ budgetBlockReason: () => null, autoBlockReason: () => null }));
+vi.mock("../../neko/presence", () => ({ followState: () => h.follow, bigState: () => "idle" }));
 
 import { buildBrain, checkGroups, groupBrain, loadBrain, loadThinkLog, NEW_NAME, OTHER_NAME, parseBrain, type StoredBrain } from "./neko-brain";
 import { parseMind, type MindNote, type MindTopic } from "./neko-mind";
-import { useSettingsStore } from "../stores/settingsStore";
-import type { Memory } from "./types";
+import { useSettingsStore } from "../../stores/settingsStore";
+import type { Memory } from "../types";
 
 const NOW = new Date("2026-11-29T12:00:00Z");
 const mem = (id: number, kind: string, content: string): Memory => ({ id, kind, content, created_at: "2026-11-20 00:00:00", use_count: 0 });

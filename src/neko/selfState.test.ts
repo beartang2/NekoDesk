@@ -11,7 +11,7 @@ vi.mock("../api/tauri", () => ({
   syncApi: { status: async () => ({}) },
   giftsApi: {},
 }));
-vi.mock("../agent/neko-mind", () => ({ loadMind: async () => ({ v: 1, notes: h.notes, topics: [] }) }));
+vi.mock("../agent/mind/neko-mind", () => ({ loadMind: async () => ({ v: 1, notes: h.notes, topics: [] }) }));
 
 const T = Date.parse("2026-11-23T05:00:00Z"); // 14:00 KST
 const min = (n: number) => T + n * 60_000;

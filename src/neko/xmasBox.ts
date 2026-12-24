@@ -1,7 +1,7 @@
 import { memoryApi } from "../api/tauri";
 import { drawGift } from "../agent/walk/gift-draw";
 import { clashWith, madeTitles, rememberMade } from "../agent/walk/made-titles";
-import { leaksFact, loadMind, mindMaterial, recentInterests, think } from "../agent/neko-mind";
+import { leaksFact, loadMind, mindMaterial, recentInterests, think } from "../agent/mind/neko-mind";
 import type { Memory } from "../agent/types";
 import { appEvents } from "../lib/events";
 import { useNekoGifts } from "./gifts";

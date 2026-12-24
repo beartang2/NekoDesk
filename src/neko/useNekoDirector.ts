@@ -3,7 +3,7 @@ import type { NekoActivity, NekoFeeling } from "./engine/neko-engine";
 import { ONE_SHOT } from "./director/toolActivity";
 import { useDevTools } from "./devTools";
 import { maybeDraw } from "../agent/walk/neko-drawing";
-import { currentLean, loadMind, noteActivity } from "../agent/neko-mind";
+import { currentLean, loadMind, noteActivity } from "../agent/mind/neko-mind";
 import { followState, leaderStateAt, leaderUsedAt, onPresence, perfOf } from "./presence";
 import { appEvents } from "../lib/events";
 import { DEEP_SLEEP_MS, deriveNeko, SLEEPY_MS } from "./director/derive";

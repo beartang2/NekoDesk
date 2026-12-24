@@ -8,17 +8,17 @@ const h = vi.hoisted(() => ({
   claude: true, follow: null as unknown, json: [] as unknown[], sub: vi.fn(async (..._a: unknown[]) => "조사: 새 둥지는 비를 피한다 https://birds.example/n"),
   walks: [] as string[],
 }));
-vi.mock("../api/tauri", () => ({
+vi.mock("../../api/tauri", () => ({
   settingsApi: { get: async (k: string) => h.db.get(k) ?? null, set: async (k: string, v: string) => void h.db.set(k, v) },
   memoryApi: { list: async () => [{ id: 1, kind: "fact", content: "사용자 동생 이름은 김하린", created_at: "", use_count: 0 }] },
   knowledgeApi: { list: async () => [...h.db.keys()].filter((k) => k.startsWith("know:")).map((k) => h.db.get(k)!), remove: async (k: string) => void h.db.delete(k) },
   walkLogApi: { list: async () => h.walks, remove: async () => {} },
 }));
-vi.mock("./llm/llm-transport", () => ({ claudeJson: async () => h.json.shift() ?? null }));
-vi.mock("./loop/subagent", () => ({ runSubagent: h.sub }));
-vi.mock("../neko/presence", () => ({ followState: () => h.follow }));
-vi.mock("../stores/settingsStore", async (orig) => ({ ...(await orig<typeof import("../stores/settingsStore")>()), isClaudeActive: () => h.claude, isBigModel: () => h.claude }));
-vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null, autoBlockReason: () => null }));
+vi.mock("../llm/llm-transport", () => ({ claudeJson: async () => h.json.shift() ?? null }));
+vi.mock("../loop/subagent", () => ({ runSubagent: h.sub }));
+vi.mock("../../neko/presence", () => ({ followState: () => h.follow }));
+vi.mock("../../stores/settingsStore", async (orig) => ({ ...(await orig<typeof import("../../stores/settingsStore")>()), isClaudeActive: () => h.claude, isBigModel: () => h.claude }));
+vi.mock("../../stores/claudeBudget", () => ({ budgetBlockReason: () => null, autoBlockReason: () => null }));
 vi.mock("./neko-mind", () => ({
   leaksFact: (t: string) => t.includes("김하린"),
   loadMind: async () => h.mind,

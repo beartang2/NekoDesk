@@ -5,7 +5,7 @@ const m = vi.hoisted(() => ({
   think: vi.fn(async (..._a: unknown[]) => ({ pick: "머그컵", why: "따뜻해 보여서", extra: { say: "그려 봤어" } })),
   drawGift: vi.fn(async () => ({ shape: { v: 1, parts: [{ t: "circle", x: 0, y: -4, r: 4, c: "red" }] } })),
 }));
-vi.mock("../neko-mind", () => ({
+vi.mock("../mind/neko-mind", () => ({
   think: m.think,
   loadMind: async () => ({ notes: [], topics: [] }),
   mindMaterial: () => ["## 지금\n재료"],

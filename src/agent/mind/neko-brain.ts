@@ -1,16 +1,16 @@
-import { memoryApi, settingsApi } from "../api/tauri";
-import { timeZone } from "../lib/time";
-import { followState } from "../neko/presence";
-import { autoBlockReason } from "../stores/claudeBudget";
-import { isBigModel, isClaudeActive, nekoNameOf, useSettingsStore } from "../stores/settingsStore";
+import { memoryApi, settingsApi } from "../../api/tauri";
+import { timeZone } from "../../lib/time";
+import { followState } from "../../neko/presence";
+import { autoBlockReason } from "../../stores/claudeBudget";
+import { isBigModel, isClaudeActive, nekoNameOf, useSettingsStore } from "../../stores/settingsStore";
 import { loadFoldLog } from "./heart-fold";
-import { fetchCompletionMessage } from "./llm-client";
+import { fetchCompletionMessage } from "../llm-client";
 import { nekoPersona } from "./neko-persona";
 import { loadTidyLog, type TidyMerge } from "./memory-tidy";
 import { clipLine, LINE_ASK } from "./neko-heart";
 import { leaksFact, loadMind, type MindNote, type NekoMind } from "./neko-mind";
 import { listKnowledge, type KnowNote } from "./knowledge-notes";
-import type { Memory, OpenAiToolSchema } from "./types";
+import type { Memory, OpenAiToolSchema } from "../types";
 
 /**
  * 네코의 머릿속(docs/neko-about-page.md §3). 산책 탐구 주제(neko_mind.topics)와 최근 노트를 큰 주제 영역으로 나눠 설정의

@@ -1,5 +1,5 @@
-import { DEFAULT_CHAT_SYSTEM_PROMPT } from "./llm-client";
-import { useSettingsStore } from "../stores/settingsStore";
+import { DEFAULT_CHAT_SYSTEM_PROMPT } from "../llm-client";
+import { useSettingsStore } from "../../stores/settingsStore";
 
 /**
  * 네코 프로필 스스로 고치기(도구 neko.persona, 설정 › 네코 프로필). 사용자가 "앞으로 말랑하게…"처럼 말투·행동을 계속 바꿔 달라고 했는데 기억(memory.save)

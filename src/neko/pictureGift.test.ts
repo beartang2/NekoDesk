@@ -19,7 +19,7 @@ vi.mock("../api/tauri", () => ({
 
 // 이름 짓기(네코 생각하기)와 그림을 받는 서버인지 — 실제 모델은 안 부른다
 const mind = vi.hoisted(() => ({ think: vi.fn(), blocked: false }));
-vi.mock("../agent/neko-mind", () => ({ think: mind.think }));
+vi.mock("../agent/mind/neko-mind", () => ({ think: mind.think }));
 vi.mock("../lib/image/imageBlock", () => ({ imagesBlocked: () => mind.blocked }));
 
 import { IMG_MAX, shapeBounds, validateShape } from "./engine/gift-shape";

@@ -6,12 +6,12 @@ const h = vi.hoisted(() => {
   globalThis.localStorage = { getItem: (k: string) => kv.get(k) ?? null, setItem: (k: string, v: string) => void kv.set(k, v), removeItem: (k: string) => void kv.delete(k) } as Storage;
   return { set: new Map<string, string>(), sent: "" as string, tools: "" as string, reply: null as unknown, mems: [] as unknown[], saved: [] as [string, string][] };
 });
-vi.mock("../api/tauri", () => ({
+vi.mock("../../api/tauri", () => ({
   settingsApi: { get: async (k: string) => h.set.get(k) ?? null, set: async (k: string, v: string) => void h.set.set(k, v) },
   memoryApi: { list: async () => h.mems, touch: async () => {}, save: async (content: string, kind: string) => void h.saved.push([kind, content]) },
   syncApi: { status: async () => ({}) },
 }));
-vi.mock("./llm-client", () => ({
+vi.mock("../llm-client", () => ({
   DEFAULT_CHAT_SYSTEM_PROMPT: "기본",
   fetchCompletion: async () => "",
   fetchCompletionMessage: async (m: unknown, p: unknown) => { h.sent = JSON.stringify(m); h.tools = JSON.stringify(p); return h.reply; },
@@ -19,7 +19,7 @@ vi.mock("./llm-client", () => ({
 
 import { applyFold, foldHeart } from "./heart-fold";
 import { parseHeart } from "./neko-heart";
-import type { Memory } from "./types";
+import type { Memory } from "../types";
 
 const mem = (id: number, kind: string, content: string): Memory => ({ id, kind, content, created_at: "2026-11-20 00:00:00", use_count: 0 });
 const FACTS = [mem(1, "fact", "사용자의 동생 이름은 김하린이다"), mem(2, "preference", "사용자는 비 오는 날을 좋아한다")];

@@ -1,5 +1,5 @@
 import { settingsApi } from "../../api/tauri";
-import { dayStart, DAY_START_HOUR, localYmd, writeDiary } from "../../agent/day-close";
+import { dayStart, DAY_START_HOUR, localYmd, writeDiary } from "../../agent/mind/day-close";
 import { appEvents } from "../../lib/events";
 import { notifyIfAway } from "../../lib/notify";
 import { autoBlockReason } from "../../stores/claudeBudget";

@@ -8,7 +8,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
 // 머릿속 영역·생각 정리 기록은 집사 쪽 계산(agent/neko-brain) — 화면 시험은 정해 둔 값으로
 const brainMock = vi.hoisted(() => ({ brain: { regions: [] } as { at?: string; regions: unknown[] }, days: [] as unknown[] }));
-vi.mock("../../agent/neko-brain", () => ({ loadBrain: async () => brainMock.brain, loadThinkLog: async () => brainMock.days }));
+vi.mock("../../agent/mind/neko-brain", () => ({ loadBrain: async () => brainMock.brain, loadThinkLog: async () => brainMock.days }));
 // 실루엣은 엔진이 그린다(jsdom 엔 캔버스가 없다) — 못 그린 것으로 두면 칸들은 그림 가운데에 놓인다
 vi.mock("../../neko/look/NekoPortrait", async (orig) => ({ ...(await orig<object>()), nekoShape: async () => { throw new Error("캔버스 없음"); } }));
 const openWalk = vi.hoisted(() => vi.fn(async () => {}));

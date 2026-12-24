@@ -6,7 +6,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 const invoke = vi.hoisted(() => vi.fn(async (cmd: string) => (cmd === "memory_list" || cmd === "exec_history_list" || cmd === "mcp_list" ? [] : null)));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}), emit: vi.fn(), emitTo: vi.fn(async () => {}) }));
-vi.mock("../agent/neko-brain", () => ({ loadBrain: async () => ({ regions: [] }), loadThinkLog: async () => [] }));
+vi.mock("../agent/mind/neko-brain", () => ({ loadBrain: async () => ({ regions: [] }), loadThinkLog: async () => [] }));
 vi.mock("../neko/look/NekoPortrait", async (orig) => ({ ...(await orig<object>()), nekoShape: async () => { throw new Error("캔버스 없음"); } }));
 vi.mock("../neko/settings/NekoDevSection", () => ({ NekoDevSection: () => null }));
 const platform = vi.hoisted(() => ({ IS_PHONE: false }));

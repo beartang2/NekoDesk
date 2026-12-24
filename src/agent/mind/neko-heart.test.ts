@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** 네코의 속마음(docs/neko-heart.md §2): 읽기·옛 키 옮겨 오기·상한·재료 글·비밀 숨김·굳힌 노트 빼기 */
 const h = vi.hoisted(() => ({ kv: new Map<string, string>() }));
-vi.mock("../api/tauri", () => ({ settingsApi: { get: async (k: string) => h.kv.get(k) ?? null, set: async (k: string, v: string) => void h.kv.set(k, v) } }));
+vi.mock("../../api/tauri", () => ({ settingsApi: { get: async (k: string) => h.kv.get(k) ?? null, set: async (k: string, v: string) => void h.kv.set(k, v) } }));
 
 import { clipLine, heartLines, LINE_ASK, LINE_MAX, loadHeart, markTold, parseHeart, removeTrait, SECRETS_MAX, TRAITS_MAX, unfolded, untoldSecrets, type Trait } from "./neko-heart";
 

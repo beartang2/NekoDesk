@@ -1,6 +1,6 @@
-import { memoryApi } from "../api/tauri";
-import { fetchCompletion } from "./llm-client";
-import type { Memory } from "./types";
+import { memoryApi } from "../../api/tauri";
+import { fetchCompletion } from "../llm-client";
+import type { Memory } from "../types";
 
 /**
  * 새 기억이 예전 기억을 대신하면 예전 것을 잊는다(숨긴다). 판정이 틀릴 때가 있어 지우지 않는다(사용자 결정 2026-12-23).

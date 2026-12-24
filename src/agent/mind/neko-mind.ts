@@ -1,22 +1,22 @@
-import { memoryApi, settingsApi } from "../api/tauri";
-import { fetchCompletion, fetchCompletionMessage } from "./llm-client";
+import { memoryApi, settingsApi } from "../../api/tauri";
+import { fetchCompletion, fetchCompletionMessage } from "../llm-client";
 import { nekoPersona } from "./neko-persona";
-import { useSessionStore } from "../stores/sessionStore";
-import { isArchived } from "../stores/sessionOrg";
-import { weatherNowSnapshot } from "../neko/weather/weatherNow";
-import { isClaudeActive, nekoNameOf, useSettingsStore } from "../stores/settingsStore";
-import { autoBlockReason, budgetBlockReason } from "../stores/claudeBudget";
-import { timeZone } from "../lib/time";
-import { useNekoNeeds } from "../neko/director/needsStore";
-import { SOLO_KEYS } from "../neko/director/needs";
-import { recentDoings } from "../neko/selfState";
-import { todayLine } from "../neko/specialDays";
-import { noteSaid } from "../neko/said";
-import { ACT_LABEL } from "../neko/actLabels";
-import { dropMoments, moments, type Moment } from "../neko/moments";
+import { useSessionStore } from "../../stores/sessionStore";
+import { isArchived } from "../../stores/sessionOrg";
+import { weatherNowSnapshot } from "../../neko/weather/weatherNow";
+import { isClaudeActive, nekoNameOf, useSettingsStore } from "../../stores/settingsStore";
+import { autoBlockReason, budgetBlockReason } from "../../stores/claudeBudget";
+import { timeZone } from "../../lib/time";
+import { useNekoNeeds } from "../../neko/director/needsStore";
+import { SOLO_KEYS } from "../../neko/director/needs";
+import { recentDoings } from "../../neko/selfState";
+import { todayLine } from "../../neko/specialDays";
+import { noteSaid } from "../../neko/said";
+import { ACT_LABEL } from "../../neko/actLabels";
+import { dropMoments, moments, type Moment } from "../../neko/moments";
 import { clipLine, heartLines, heartNow, LINE_ASK, LINE_MAX, loadHeart, markTold, unfolded, untoldSecrets } from "./neko-heart";
-import type { NekoActivity } from "../neko/engine/neko-engine";
-import type { Memory, OpenAiToolSchema } from "./types";
+import type { NekoActivity } from "../../neko/engine/neko-engine";
+import type { Memory, OpenAiToolSchema } from "../types";
 import { listKnowledge } from "./knowledge-notes";
 
 /**
@@ -505,7 +505,7 @@ const ACT_DAYS_KEY = "neko_activity_days";
 let actDays: Record<string, Record<string, number>> | null = null;
 let actSaveT: ReturnType<typeof setTimeout> | undefined;
 // 혼자 놀기 이름표는 neko/actLabels(네코가 직접 고르는 도구·제 상태 보기도 쓴다 — 여기서 불러오면 고리가 생긴다)
-export { ACT_LABEL } from "../neko/actLabels";
+export { ACT_LABEL } from "../../neko/actLabels";
 async function readActDays(): Promise<Record<string, Record<string, number>>> {
   if (actDays) return actDays;
   try { actDays = JSON.parse((await settingsApi.get(ACT_DAYS_KEY).catch(() => null)) ?? "{}") ?? {}; } catch { actDays = {}; }
@@ -570,7 +570,7 @@ export async function restThink(o: { greet: boolean }, signal?: AbortSignal): Pr
     dropMoments(shots.map((m) => m.id));
     const picks = photoPicks(t.extra?.photos, shots);
     // 선물함·그림 줄이기를 불러오면 고리가 생긴다(pictureGift → 이 모듈) — 쓸 때 불러온다
-    if (picks.length) void import("../neko/nekoPhotos").then((m) => m.keepPhotos(picks)).catch(() => {});
+    if (picks.length) void import("../../neko/nekoPhotos").then((m) => m.keepPhotos(picks)).catch(() => {});
   }
   // 첫마디는 노트 한 줄보다 길게 둔다 — 60자에서 문장 가운데가 잘려 말풍선 글이 깨져 보였다(사용자). 길면 말풍선이 줄바꿈·스크롤
   const greet = line(t.extra?.pick, GREET_MAX) || t.pick;
@@ -627,7 +627,7 @@ export async function takeGreeting(): Promise<string | null> {
   if (g.topic) await updateMind((m) => ({ ...m, next: { topic: g.topic!, at: new Date().toISOString() } })).catch(() => null);
   noteSaid(g.text);
   // 도구 표와 고리가 생기지 않게 쓸 때 불러온다(neko/nekoAct → … → 이 모듈)
-  if (g.act) void import("../neko/nekoAct").then((m) => m.nekoAct({ act: g.act })).catch(() => {});
+  if (g.act) void import("../../neko/nekoAct").then((m) => m.nekoAct({ act: g.act })).catch(() => {});
   return g.text;
 }
 

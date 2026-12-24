@@ -1,9 +1,9 @@
-import { memoryApi, settingsApi } from "../api/tauri";
-import { fetchCompletionMessage } from "./llm-client";
+import { memoryApi, settingsApi } from "../../api/tauri";
+import { fetchCompletionMessage } from "../llm-client";
 import { lookupable } from "./memory-merge";
-import { saveBirthday } from "../neko/specialDays";
-import { useSettingsStore } from "../stores/settingsStore";
-import type { Memory, OpenAiToolSchema } from "./types";
+import { saveBirthday } from "../../neko/specialDays";
+import { useSettingsStore } from "../../stores/settingsStore";
+import type { Memory, OpenAiToolSchema } from "../types";
 
 /**
  * 쉴 때 기억 정리. 네코가 졸 때 하루 한 번 돈다(트리거는 neko/memoryTidy.ts).

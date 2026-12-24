@@ -1,5 +1,5 @@
 import { settingsApi } from "../api/tauri";
-import { heartLines, heartNow, loadHeart, untoldSecrets } from "../agent/neko-heart";
+import { heartLines, heartNow, loadHeart, untoldSecrets } from "../agent/mind/neko-heart";
 import { timeZone } from "../lib/time";
 import { walkEnd, walkStart, type Walk } from "../lib/walk/walk";
 import { useNekoApp } from "./director/stores";
@@ -129,7 +129,7 @@ async function lastWalk(): Promise<Walk | null> {
 
 async function dreams(since: number): Promise<{ at: number; text: string }[]> {
   // neko-mind 는 llm-client 를 거쳐 도구 표를 불러온다 — 도구 표가 이 모듈을 부르니 고리가 안 생기게 쓸 때 불러온다
-  const { loadMind } = await import("../agent/neko-mind");
+  const { loadMind } = await import("../agent/mind/neko-mind");
   const m = await loadMind().catch(() => null);
   return (m?.notes ?? []).filter((n) => n.kind === "dream").map((n) => ({ at: Date.parse(n.at), text: n.text })).filter((d) => d.at >= since);
 }

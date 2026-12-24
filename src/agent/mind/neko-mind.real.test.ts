@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Memory } from "./types";
+import type { Memory } from "../types";
 
 /**
  * 실서버 확인(로컬 모델이 127.0.0.1:8803 에 떠 있을 때만, memory-merge.test 와 같다): 고양이 기록만 잔뜩 있는 마음으로 산책 주제를
@@ -14,7 +14,7 @@ vi.hoisted(() => {
 const serverUp = await fetch(`${LLM_URL}/health`, { signal: AbortSignal.timeout(2000) }).then((r) => r.ok).catch(() => false);
 
 const db = vi.hoisted(() => ({ kv: new Map<string, string>() }));
-vi.mock("../api/tauri", () => ({
+vi.mock("../../api/tauri", () => ({
   memoryApi: { list: async () => [] },
   settingsApi: { get: async (k: string) => db.kv.get(k) ?? null, set: async (k: string, v: string) => void db.kv.set(k, v) },
 }));

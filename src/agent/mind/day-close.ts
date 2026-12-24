@@ -1,20 +1,20 @@
-import { conversationApi, settingsApi } from "../api/tauri";
-import { drawGift } from "./walk/gift-draw";
-import { fetchCompletionMessage } from "./llm-client";
+import { conversationApi, settingsApi } from "../../api/tauri";
+import { drawGift } from "../walk/gift-draw";
+import { fetchCompletionMessage } from "../llm-client";
 import { listKnowledge } from "./knowledge-notes";
 import { nekoPersona } from "./neko-persona";
 import { loadMind } from "./neko-mind";
-import { ACT_LABEL } from "../neko/actLabels";
-import { DEFAULT_SHAPE } from "../neko/engine/gift-shape";
-import { useNekoGifts } from "../neko/gifts";
-import { DOODLE_MAX, diaryWeather, type DiaryPage } from "../neko/diary/nekoDiary";
-import { weatherNowSnapshot } from "../neko/weather/weatherNow";
-import { todayLine } from "../neko/specialDays";
-import { listWalkLog } from "../neko/walk/walkLog";
-import { cleanShownText } from "../lib/replyTags";
-import { timeZone } from "../lib/time";
-import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
-import type { OpenAiToolSchema } from "./types";
+import { ACT_LABEL } from "../../neko/actLabels";
+import { DEFAULT_SHAPE } from "../../neko/engine/gift-shape";
+import { useNekoGifts } from "../../neko/gifts";
+import { DOODLE_MAX, diaryWeather, type DiaryPage } from "../../neko/diary/nekoDiary";
+import { weatherNowSnapshot } from "../../neko/weather/weatherNow";
+import { todayLine } from "../../neko/specialDays";
+import { listWalkLog } from "../../neko/walk/walkLog";
+import { cleanShownText } from "../../lib/replyTags";
+import { timeZone } from "../../lib/time";
+import { nekoNameOf, useSettingsStore } from "../../stores/settingsStore";
+import type { OpenAiToolSchema } from "../types";
 
 /**
  * 네코 일기(docs/neko-day-close.md): 그날 사용자와 나눈 대화와 네코 자신의 하루(놀이·낮잠·산책·선물·알게 된 것·꿈)를 모아 네코가 일기 한 쪽을

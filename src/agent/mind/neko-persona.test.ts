@@ -1,21 +1,21 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { AgentTurn, LoopEvent } from "./types";
+import type { AgentTurn, LoopEvent } from "../types";
 
 /** 네코 프로필 스스로 고치기(agent/neko-persona, 도구 neko.persona). 모델·서버는 가짜다 */
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => ({})) }));
-vi.mock("../api/tauri", () => ({
+vi.mock("../../api/tauri", () => ({
   execHistoryApi: { save: vi.fn(async () => {}) },
   conversationApi: { save: vi.fn() },
   settingsApi: { get: vi.fn(async () => null), set: vi.fn(async () => {}) },
   secretsApi: { has: vi.fn(async () => false) },
   fsApi: { check: vi.fn() },
 }));
-vi.mock("../lib/events", () => ({ appEvents: { emit: vi.fn(), on: vi.fn() }, requestWordchainFirstWord: vi.fn() }));
-vi.mock("./file-store", () => ({ getFile: vi.fn(), getStoredFileNames: vi.fn(() => []) }));
+vi.mock("../../lib/events", () => ({ appEvents: { emit: vi.fn(), on: vi.fn() }, requestWordchainFirstWord: vi.fn() }));
+vi.mock("../file-store", () => ({ getFile: vi.fn(), getStoredFileNames: vi.fn(() => []) }));
 const DEFAULT = "기본 프로필 글\n- 기본 규칙";
 let turns: AgentTurn[] = [];
-vi.mock("./llm-client", () => ({
+vi.mock("../llm-client", () => ({
   DEFAULT_CHAT_SYSTEM_PROMPT: "기본 프로필 글\n- 기본 규칙",
   getModelContextLength: () => 64_000,
   agentContextPrefix: () => "",
@@ -28,9 +28,9 @@ vi.mock("./llm-client", () => ({
 }));
 
 import { PERSONA_MAX, nekoPersona, planPersonaEdit, similarity } from "./neko-persona";
-import { useSettingsStore } from "../stores/settingsStore";
-import { getTool } from "./tool-registry";
-import { setAutoApprove } from "./loop/permissions";
+import { useSettingsStore } from "../../stores/settingsStore";
+import { getTool } from "../tool-registry";
+import { setAutoApprove } from "../loop/permissions";
 
 const MINE = "장난을 좋아한다\n- 사용자를 집사라고 부른다";
 
@@ -81,7 +81,7 @@ describe("도구(루프의 승인 창)", () => {
   const call = (params: Record<string, unknown>): AgentTurn => ({ text: "", toolCalls: [{ id: `c${n++}`, name: "neko.persona", params }] });
   async function run(params: Record<string, unknown>, decision: "deny" | "allow_once" | "allow_always") {
     turns = [call(params)];
-    const { runAgentLoop } = await import("./agent-loop");
+    const { runAgentLoop } = await import("../agent-loop");
     const events: LoopEvent[] = [];
     for await (const ev of runAgentLoop("앞으로 그렇게 말해", [])) {
       events.push(ev);

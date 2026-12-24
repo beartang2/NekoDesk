@@ -1,5 +1,5 @@
 import { drawGift } from "../agent/walk/gift-draw";
-import { DREAM_GAP_MS, dreamThink, loadMind, mayDream, noteDream } from "../agent/neko-mind";
+import { DREAM_GAP_MS, dreamThink, loadMind, mayDream, noteDream } from "../agent/mind/neko-mind";
 import { autoBlockReason, budgetBlockReason } from "../stores/claudeBudget";
 import { isClaudeActive } from "../stores/settingsStore";
 import { DEEP_SLEEP_MS } from "./director/derive";

@@ -20,7 +20,7 @@ vi.mock("./director/scheduler", async (orig) => ({
 const ctrl = new Proxy({ activity: null, on: () => () => {} } as Record<string, unknown>, { get: (t, k) => (k in t ? t[k as string] : () => {}) });
 vi.mock("./nekoHost", () => ({ useNekoController: () => ctrl }));
 vi.mock("../agent/walk/neko-drawing", () => ({ maybeDraw: vi.fn(async () => {}) }));
-vi.mock("../agent/neko-mind", () => ({ currentLean: () => null, loadMind: async () => ({ notes: [] }), noteActivity: vi.fn() }));
+vi.mock("../agent/mind/neko-mind", () => ({ currentLean: () => null, loadMind: async () => ({ notes: [] }), noteActivity: vi.fn() }));
 
 import { useNekoDirector } from "./useNekoDirector";
 import { useNekoSessions } from "./director/stores";

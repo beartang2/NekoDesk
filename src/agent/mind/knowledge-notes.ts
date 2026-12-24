@@ -1,9 +1,9 @@
-import { knowledgeApi, settingsApi } from "../api/tauri";
-import { budgetBlockReason } from "../stores/claudeBudget";
-import { isBigModel, isClaudeActive } from "../stores/settingsStore";
-import { askJson } from "./llm/ask-json";
+import { knowledgeApi, settingsApi } from "../../api/tauri";
+import { budgetBlockReason } from "../../stores/claudeBudget";
+import { isBigModel, isClaudeActive } from "../../stores/settingsStore";
+import { askJson } from "../llm/ask-json";
 import { similarity } from "./neko-persona";
-import { httpSources } from "../neko/walk/walkLog";
+import { httpSources } from "../../neko/walk/walkLog";
 
 /**
  * 지식 노트(docs/neko-knowledge.md): 궁금증을 풀어 굳힌 것을 주제별 한 장으로. 한 장 = 맞추는 설정 키 하나(`know:<id>`) — 맥·폰이

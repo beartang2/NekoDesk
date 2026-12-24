@@ -1,11 +1,11 @@
-import { fetchCompletionMessage } from "./llm-client";
+import { fetchCompletionMessage } from "../llm-client";
 import { nekoPersona } from "./neko-persona";
-import type { OpenAiToolSchema } from "./types";
-import { josa } from "../lib/hangul";
-import { FEELING_TEXT, nekoFeeling } from "../neko/feeling";
-import { NOTE_MAX, PAPERS, parseNote, type YardNote } from "../neko/place";
-import { lastDoing } from "../neko/selfState";
-import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
+import type { OpenAiToolSchema } from "../types";
+import { josa } from "../../lib/hangul";
+import { FEELING_TEXT, nekoFeeling } from "../../neko/feeling";
+import { NOTE_MAX, PAPERS, parseNote, type YardNote } from "../../neko/place";
+import { lastDoing } from "../../neko/selfState";
+import { nekoNameOf, useSettingsStore } from "../../stores/settingsStore";
 
 export const YARD_NOTE_WAIT_MS = 8_000;
 

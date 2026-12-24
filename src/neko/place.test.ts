@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({
   /** 네코가 쓰는 메모(모델 한 번 부르기 — 여기선 목). 기본은 실패(null) */
   note: (async () => null) as () => Promise<unknown>, noteCalls: 0,
 }));
-vi.mock("../agent/yard-note", () => ({ writeYardNote: () => { h.noteCalls++; return h.note(); } }));
+vi.mock("../agent/mind/yard-note", () => ({ writeYardNote: () => { h.noteCalls++; return h.note(); } }));
 vi.mock("../api/tauri", () => ({
   settingsApi: {
     get: async (k: string) => h.kv.get(k) ?? null,

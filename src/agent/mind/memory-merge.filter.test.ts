@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Memory } from "./types";
+import type { Memory } from "../types";
 
 /** 저장할 때 거르기(memory-merge saveMemory). 판정 모델은 가짜: 글에 따라 "저장"/"안함" 또는 실패 */
 const db = vi.hoisted(() => ({ memories: [] as Memory[], judge: (_: string): Promise<string> => Promise.resolve("저장"), asked: [] as string[], merge: "따로", forgot: [] as number[] }));
-vi.mock("../api/tauri", () => ({
+vi.mock("../../api/tauri", () => ({
   memoryApi: {
     list: async () => db.memories.slice(),
     save: async (content: string, kind: string) => {
@@ -15,7 +15,7 @@ vi.mock("../api/tauri", () => ({
     forgetOne: async (id: number) => { db.forgot.push(id); return true; },
   },
 }));
-vi.mock("./llm-client", () => ({
+vi.mock("../llm-client", () => ({
   fetchCompletion: async (messages: { role: string; content: string }[]) => {
     const text = messages[1].content;
     if (messages[0].content.startsWith("기억으로 남길지")) { db.asked.push(text); return db.judge(text); }

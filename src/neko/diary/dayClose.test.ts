@@ -13,7 +13,7 @@ vi.mock("../../api/tauri", () => ({
   settingsApi: { get: async (k: string) => h.settings.get(k) ?? null, set: async (k: string, v: string) => void h.settings.set(k, v) },
   diaryApi: { list: async () => [...h.settings].filter(([k]) => k.startsWith("diary:")).map(([, v]) => v) },
 }));
-vi.mock("../../agent/day-close", async (orig) => ({ ...(await orig<typeof import("../../agent/day-close")>()), writeDiary: h.write }));
+vi.mock("../../agent/mind/day-close", async (orig) => ({ ...(await orig<typeof import("../../agent/mind/day-close")>()), writeDiary: h.write }));
 vi.mock("../../lib/notify", () => ({ notifyIfAway: h.notify }));
 vi.mock("../../stores/claudeBudget", () => ({ budgetBlockReason: () => null, autoBlockReason: () => null }));
 vi.mock("../../stores/settingsStore", async (orig) => ({ ...(await orig<typeof import("../../stores/settingsStore")>()), isClaudeActive: () => h.big, isBigModel: () => h.big }));

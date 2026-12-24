@@ -12,7 +12,7 @@ const h = vi.hoisted(() => ({
   think: vi.fn(async (): Promise<{ pick: string; why: string; extra?: Record<string, unknown> } | null> => null),
   draw: vi.fn(async (): Promise<{ shape: unknown; play?: string; size?: string } | null> => null),
 }));
-vi.mock("../agent/neko-mind", () => ({
+vi.mock("../agent/mind/neko-mind", () => ({
   think: h.think,
   leaksFact: h.leak,
   loadMind: vi.fn(async () => ({})),

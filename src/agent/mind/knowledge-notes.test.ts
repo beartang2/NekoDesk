@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** 지식 노트(docs/neko-knowledge.md §2·§3·§5·§9). DB·Claude 는 가짜 */
 const h = vi.hoisted(() => ({ db: new Map<string, string>(), claude: true, ops: null as unknown, asked: [] as string[] }));
-vi.mock("../api/tauri", () => ({
+vi.mock("../../api/tauri", () => ({
   settingsApi: { get: async (k: string) => h.db.get(k) ?? null, set: async (k: string, v: string) => void h.db.set(k, v) },
   knowledgeApi: {
     list: async () => [...h.db.keys()].filter((k) => k.startsWith("know:")).map((k) => h.db.get(k)!),
@@ -11,9 +11,9 @@ vi.mock("../api/tauri", () => ({
   },
   walkLogApi: { list: async () => [], remove: async () => {} },
 }));
-vi.mock("./llm/llm-transport", () => ({ claudeJson: async (_m: string, _s: string, text: string) => { h.asked.push(text); if (h.ops instanceof Error) throw h.ops; return h.ops; } }));
-vi.mock("../stores/settingsStore", async (orig) => ({ ...(await orig<typeof import("../stores/settingsStore")>()), isClaudeActive: () => h.claude, isBigModel: () => h.claude }));
-vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null, autoBlockReason: () => null }));
+vi.mock("../llm/llm-transport", () => ({ claudeJson: async (_m: string, _s: string, text: string) => { h.asked.push(text); if (h.ops instanceof Error) throw h.ops; return h.ops; } }));
+vi.mock("../../stores/settingsStore", async (orig) => ({ ...(await orig<typeof import("../../stores/settingsStore")>()), isClaudeActive: () => h.claude, isBigModel: () => h.claude }));
+vi.mock("../../stores/claudeBudget", () => ({ budgetBlockReason: () => null, autoBlockReason: () => null }));
 
 import { applyOps, findNote, growNote, KNOW_MAX, knowText, listKnowledge, opsInput, parseNote, saveNote, type KnowNote } from "./knowledge-notes";
 

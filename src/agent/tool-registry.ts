@@ -20,7 +20,7 @@ import { drawTraceMap, traceLineArt } from "./tools/line-trace";
 import { useMessageStore } from "../stores/messageStore";
 import { liveMessages } from "../stores/sessionOrg";
 import { buildSkillIndex, readKnowledge } from "./knowledge";
-import { noteCreated, saveMemory, type SaveResult } from "./memory-merge";
+import { noteCreated, saveMemory, type SaveResult } from "./mind/memory-merge";
 import { claudeWebSearch } from "./llm/llm-transport";
 import { NO_PRIMARY, sendNews, summarizeList, summarizePublish } from "./tools/news";
 import { FIGURE_GATE, drawFigure, figureScope, summarizeFigure } from "./tools/newsFigures";
@@ -33,7 +33,7 @@ import { APPLE_DATA_NOTE, appleAdd, appleCalLinked, appleLineTail, appleRemove, 
 import { selfStateText } from "../neko/selfState";
 import { FRAME_COLORS, framePicture, sameName } from "../neko/pictureGift";
 import { listWalkLog, walkLogText } from "../neko/walk/walkLog";
-import { knowText, listKnowledge } from "./knowledge-notes";
+import { knowText, listKnowledge } from "./mind/knowledge-notes";
 import { useSessionStore } from "../stores/sessionStore";
 import { SOLO_KEYS } from "../neko/director/needs";
 import { GIFT_HOWS, PLACE_KEYS } from "../neko/actLabels";
@@ -911,7 +911,7 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     changes: true,
     execute: async (p) => {
       if (p["__approved"] !== true) throw new Error("neko.persona 는 사용자 확인을 거쳐야 해.");
-      const [{ planPersonaEdit }, { DEFAULT_CHAT_SYSTEM_PROMPT }] = await Promise.all([import("./neko-persona"), import("./llm-client")]);
+      const [{ planPersonaEdit }, { DEFAULT_CHAT_SYSTEM_PROMPT }] = await Promise.all([import("./mind/neko-persona"), import("./llm-client")]);
       const e = planPersonaEdit(useSettingsStore.getState().systemPrompt, DEFAULT_CHAT_SYSTEM_PROMPT, p);
       useSettingsStore.getState().setSystemPrompt(e.next);
       return e;
