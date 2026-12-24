@@ -1,7 +1,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
-import { settingsApi } from "../api/tauri";
-import type { Todo } from "../agent/types";
+import { settingsApi } from "../../api/tauri";
+import type { Todo } from "../../agent/types";
 import { APPLE_CAL_CHANGED, appleCalApi, local, oneLine, parseLocal, type AppleCalendar } from "./appleCal";
 
 /**

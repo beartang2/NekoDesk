@@ -1,7 +1,7 @@
 import { agentContextPrefix, agentTurnStream, chatStream, DEFAULT_CHAT_SYSTEM_PROMPT, getModelContextLength, textTaskStream, type GenMeasure, type UsageCallback } from "./llm-client";
 import { personaPreview, planPersonaEdit } from "./neko-persona";
-import { appleGate } from "../lib/appleCal";
-import { remGate } from "../lib/appleReminders";
+import { appleGate } from "../lib/apple/appleCal";
+import { remGate } from "../lib/apple/appleReminders";
 import { LEDGER_GATED, ledgerDenied, ledgerGate } from "./ledger-tools";
 import { FailureTracker } from "./failure-tracker";
 import { Plan } from "./plan";

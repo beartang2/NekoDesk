@@ -28,8 +28,8 @@ import { CHAT_SEARCH_HITS, summarizeChatHits, type ChatHit } from "./chatSearch"
 import { programAdd, summarizeProgramAdd } from "./program-add";
 import { FIGURE } from "../lib/newsFigure";
 import { dayWithRel, nowInZone, timeZone } from "../lib/time";
-import { REM_DATA_NOTE, appleRemLinked, remAdd, remDelete, remEdit, remLineTail, remSetDone, remSetGroup, withReminders, type AppleTodo } from "../lib/appleReminders";
-import { APPLE_DATA_NOTE, appleAdd, appleCalLinked, appleLineTail, appleRemove, appleUpdate, isAppleId, withAppleEvents, type AppleEvent } from "../lib/appleCal";
+import { REM_DATA_NOTE, appleRemLinked, remAdd, remDelete, remEdit, remLineTail, remSetDone, remSetGroup, withReminders, type AppleTodo } from "../lib/apple/appleReminders";
+import { APPLE_DATA_NOTE, appleAdd, appleCalLinked, appleLineTail, appleRemove, appleUpdate, isAppleId, withAppleEvents, type AppleEvent } from "../lib/apple/appleCal";
 import { selfStateText } from "../neko/selfState";
 import { FRAME_COLORS, framePicture, sameName } from "../neko/pictureGift";
 import { listWalkLog, walkLogText } from "../neko/walkLog";

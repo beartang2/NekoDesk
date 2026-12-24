@@ -20,14 +20,14 @@ vi.mock("@tauri-apps/api/core", () => ({
   },
 }));
 vi.mock("@tauri-apps/api/event", () => ({ emit: async () => {} }));
-vi.mock("../api/tauri", () => ({
+vi.mock("../../api/tauri", () => ({
   settingsApi: { get: async (k: string) => h.db.get(k) ?? null, set: async (k: string, v: string) => void h.db.set(k, v) },
 }));
-vi.mock("./platform", () => ({ IS_PHONE: false }));
+vi.mock("../platform", () => ({ IS_PHONE: false }));
 
 import { appleAdd, appleBySid, appleGate, appleLineTail, appleWindow, fieldsOf, rememberApple, saveAppleCalSettings, shortId, toAppleEvent, withAppleEvents, type AppleEvent } from "./appleCal";
-import { withoutCalendar } from "../agent/knowledge";
-import type { ScheduleEvent } from "../agent/types";
+import { withoutCalendar } from "../../agent/knowledge";
+import type { ScheduleEvent } from "../../agent/types";
 
 const T = Date.UTC(2026, 11, 5, 9, 0); // 2026-12-05 09:00 (TZ=UTC)
 const H = 3_600_000;
@@ -151,7 +151,7 @@ describe("쓰기(2단계)", () => {
 
 describe("도구는 확인받은 표시 없이 애플 일정을 안 바꾼다", () => {
   it("schedule.delete·schedule.edit 를 확인 없이 바로 부르면 거절, 확인받은 표시가 있으면 지운다", async () => {
-    const { getTool } = await import("../agent/tool-registry");
+    const { getTool } = await import("../../agent/tool-registry");
     const e = toAppleEvent(raw("치과", T, T + H) as never, new Map([["c1", { id: "c1", title: "개인", color: "", account: "", writable: true }]]), 0);
     rememberApple([e]);
     await expect(getTool("schedule.delete").execute({ ids: [e.sid] })).rejects.toThrow(/확인/);

@@ -1,6 +1,6 @@
 import { emit } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
-import { scheduleApi, todosApi } from "../api/tauri";
+import { scheduleApi, todosApi } from "../../api/tauri";
 import { APPLE_CAL_CHANGED, appleCalApi, fieldsOf, loadAppleCalSettings, saveAppleCalSettings, type RawEvent } from "./appleCal";
 import { loadAppleRemSettings, remApi, saveAppleRemSettings, type RawReminder } from "./appleReminders";
 

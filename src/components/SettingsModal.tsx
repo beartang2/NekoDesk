@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
 import { IS_PHONE } from "../lib/platform";
-import { APPLE_CAL_SUPPORTED } from "../lib/appleCal";
+import { APPLE_CAL_SUPPORTED } from "../lib/apple/appleCal";
 import { AppleCalendarSection } from "./AppleCalendarSection";
 import { invoke } from "@tauri-apps/api/core";
 import { settingsApi } from "../api/tauri";

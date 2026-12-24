@@ -29,14 +29,14 @@ vi.mock("@tauri-apps/api/core", () => ({
   },
 }));
 vi.mock("@tauri-apps/api/event", () => ({ emit: async () => {} }));
-vi.mock("../api/tauri", async (orig) => ({
+vi.mock("../../api/tauri", async (orig) => ({
   ...(await orig<object>()),
   settingsApi: { get: async (k: string) => h.db.get(k) ?? null, set: async (k: string, v: string) => void h.db.set(k, v) },
 }));
 
 import { appleTodos, groupOf, remAdd, remGate, remId, remLineTail, saveAppleRemSettings, withReminders, type AppleTodo } from "./appleReminders";
 // 맨 위에서 — 테스트 안에서 불러오면 무거운 도구 목록을 읽는 데 부하가 크면 5초를 넘는다
-import { getTool } from "../agent/tool-registry";
+import { getTool } from "../../agent/tool-registry";
 
 const rem = (id: string, extra: Record<string, unknown> = {}) => ({ id, list: "l1", title: id, notes: "", due: null, due_all_day: false, done: false, done_at: null, ...extra });
 

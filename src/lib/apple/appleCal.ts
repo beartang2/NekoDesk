@@ -1,7 +1,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
-import { settingsApi } from "../api/tauri";
-import type { ScheduleEvent } from "../agent/types";
+import { settingsApi } from "../../api/tauri";
+import type { ScheduleEvent } from "../../agent/types";
 
 /**
  * 애플 캘린더 읽기(docs/neko-apple-calendar.md 1단계, 맥). EventKit 은 Rust(apple_cal.rs)가 부른다. 여기는 연결·고른 캘린더

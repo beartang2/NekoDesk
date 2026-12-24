@@ -34,7 +34,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   },
 }));
 vi.mock("@tauri-apps/api/event", () => ({ emit: async () => {} }));
-vi.mock("../api/tauri", async (orig) => ({
+vi.mock("../../api/tauri", async (orig) => ({
   ...(await orig<object>()),
   settingsApi: { get: async (k: string) => h.db.get(k) ?? null, set: async (k: string, v: string) => void h.db.set(k, v) },
 }));

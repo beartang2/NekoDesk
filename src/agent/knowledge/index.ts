@@ -12,7 +12,7 @@ import drawingProKnowledge   from "./drawing-pro.md?raw";
 import newsKnowledge         from "./news.md?raw";
 import { canSeeImages, isBigModel, isNewsReady } from "../../stores/settingsStore";
 import { IS_PHONE } from "../../lib/platform";
-import { appleCalLinked } from "../../lib/appleCal";
+import { appleCalLinked } from "../../lib/apple/appleCal";
 import { useNekoStore } from "../../neko/nekoStore";
 import { lookText } from "../../neko/summarize";
 
