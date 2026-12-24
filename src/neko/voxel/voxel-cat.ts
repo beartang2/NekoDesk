@@ -79,16 +79,18 @@ export function catMeshes(a: NekoAppearance): CatMeshes {
   // 짧은 귀는 작아서 식으로 깎으면 자투리 블록이 남는다: 줄(y)마다 [안쪽 칸, 바깥 칸, 분홍 처음, 분홍 끝]을 정해 놓는다. 분홍 둘레엔 늘 털 한 칸
   const SHORT: Record<number, [number, number, number, number]> = { 24: [3, 7, 4, 6], 25: [4, 7, 5, 6], 26: [5, 6, 9, 9] };
   ears.fill([-12, 12, 21, 36, 3, 12], (x, y, z) => {
-    const ax = Math.abs(x), row = a.ear === "round" ? SHORT[Math.floor(y / H)] ?? [3, 7, 9, 9] : null, col = Math.floor(ax / H), [inn, out] = row ? [row[0] * H, (row[1] + 1) * H] : edge(y); if (y > E.top || ax < inn || ax > out || head.get(Math.floor(x / S), Math.floor(y / S), Math.floor(z / S))) return null; // 머리와 겹친 데는 안 놓는다(겉면이 겹치면 색이 비친다)
+    const ax = Math.abs(x), row = a.ear === "round" ? SHORT[Math.floor(y / H)] ?? [3, 7, 9, 9] : null, col = Math.floor(ax / H), [inn, out] = row ? [row[0] * H, (row[1] + 1) * H] : a.ear === "fold" ? [2 * H, 8 * H] : edge(y); if (y > E.top || ax < inn || ax > out || head.get(Math.floor(x / S), Math.floor(y / S), Math.floor(z / S))) return null; // 머리와 겹친 데는 안 놓는다(겉면이 겹치면 색이 비친다)
     const t = Math.max(0, (y - FOOT) / (E.top - FOOT)), u = (ax - (inn + out) / 2) / ((out - inn) / 2 + 0.6), back = row ? (col > inn / H + 0.5 && col < out / H - 1.5 && y < 28.6 ? 5 : 6) * H : EAR_Z - 1.3 - 4.2 * Math.sqrt(1 - u * u) * (a.ear === "fold" ? 1.25 : 1 - t * 0.72);
     if (a.ear === "fold" && y > 25.8 + (z - 4.2) * 0.62) return null; // 뒤는 정수리에서 완만히 올라온다
     const dent = row ? (col >= row[2] && col <= row[3] ? 1.2 : 0) : a.ear !== "fold" && y > FOOT + 0.6 && y < E.top - 1.6 && ax > inn + 1 && ax < out - 0.9 ? 1.2 : 0; if (z < back || z > EAR_Z - dent) return null;
     const c = fur("ear", x, y, z); return cell(dent && z > EAR_Z - 2.4 ? pink(c) : c);
   });
-  // 꺾인 끝: 이마 위로 내려앉으며 좁아지는 삼각형. 밑을 머리까지 채워 옆에서 봐도 떠 있지 않고, 한 톤 짙어 접힌 줄이 보인다
-  if (a.ear === "fold") ears.fill([-12, 12, 22, 30, 9, 17], (x, y, z) => {
-    const f = (z - EAR_Z) / 5.2, mid = 6 + f * 0.5, half = 3 * (1 - f * 0.7); if (f < 0 || f > 1 || Math.abs(Math.abs(x) - mid) > half || y > E.top - 0.2 - f * f * 2.6 || head.get(Math.floor(x / S), Math.floor(y / S), Math.floor(z / S))) return null;
-    return cell(mix(fur("ear", x, y, z), [58, 44, 52], 0.13));
+  // 꺾인 끝: 이마 위로 내려앉으며 좁아지는 두 단. 앞뒤 칸(z)마다 [안쪽 칸, 바깥 칸, 맨 윗줄]을 정해 자투리 블록이 없게 한다. 밑은 머리까지
+  // 채워 옆에서 봐도 떠 있지 않고, 앞 단은 정수리 위에만 둬 이마 모서리로 흘러내리지 않는다. 한 톤 짙어 접힌 줄이 보인다
+  const FOLD: Record<number, [number, number, number]> = { 9: [2, 7, 25], 10: [2, 7, 25], 11: [2, 7, 25], 12: [3, 5, 24], 13: [3, 5, 24] };
+  if (a.ear === "fold") ears.fill([-9, 9, 22, 30, 9 * H, 14 * H], (x, y, z) => {
+    const k = Math.floor(z / H), c = Math.floor(Math.abs(x) / H), [c0, c1, top] = FOLD[k]; if (c < c0 || c > c1 || y > (top + 1) * H || head.get(Math.floor(x / S), Math.floor(y / S), Math.floor(z / S))) return null;
+    return cell(mix(fur("ear", x, y, z), [58, 44, 52], k > 9 ? 0.14 : 0));
   });
   const R = tailRadii(a), n = R.length, tail = R.map((w, i) => {
     // 마디는 앞 마디와 겹쳐, 휘어도 틈이 안 보인다. 줄무늬는 마디마다 번갈아
