@@ -447,6 +447,8 @@ export type LoopEvent =
        * 위험 패턴에 걸린 건 규칙이 있어도 매번 물으므로 isDangerous 와 무관하다.
        */
       ruleKey: string;
+      /** 코드를 돌릴 폴더. 폴더를 정해 준 실행에만 있다 */
+      workDir?: string;
       /** 기사 올리기(news.publish)의 확인이면, 글과 같이 올라갈 그림. 그림이 없는 글·다른 확인에는 칸이 없다 */
       figures?: ConfirmFigures;
       resolve: (decision: PermissionDecision) => void;

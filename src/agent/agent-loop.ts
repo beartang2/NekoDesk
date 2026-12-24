@@ -320,6 +320,8 @@ interface Gate {
   ruleKey: string;
   /** 파일 쓰기라면 승인 루트로 등록할 디렉토리. */
   writeDir?: string;
+  /** 코드를 돌릴 폴더. 정해 준 때만 확인 창에 보인다. */
+  workDir?: string;
 }
 
 /** 하드 차단된 경로면 던진다 — 확인 창을 띄우는 것 자체가 잘못이다. */
@@ -327,6 +329,7 @@ async function buildGate(call: ToolCall, extra?: Record<string, unknown>): Promi
   if (call.name === "code.exec") {
     const code = (call.params["code"] as string) ?? "";
     const language = (call.params["language"] as string) ?? "python";
+    const workDir = (call.params["work_dir"] as string | undefined)?.trim();
     const dangerReason = findDangerReason(code);
     const isDangerous = dangerReason !== undefined;
     if (!isDangerous && isSafeReadOnly(code, language)) return null;
@@ -335,7 +338,8 @@ async function buildGate(call: ToolCall, extra?: Record<string, unknown>): Promi
       preview: code,
       isDangerous,
       dangerReason: dangerReason ?? "",
-      ruleKey: execRuleKey(code, language, call.params["work_dir"] as string | undefined),
+      ruleKey: execRuleKey(code, language, workDir),
+      ...(workDir ? { workDir } : {}),
     };
   }
 
@@ -930,6 +934,7 @@ export async function* runAgentLoop(
             isDangerous: gate.isDangerous,
             dangerReason: gate.dangerReason,
             ruleKey: gate.ruleKey,
+            ...(gate.workDir ? { workDir: gate.workDir } : {}),
             ...(shown ? { figures: { thumbnail: shown.thumbnail, images: shown.images } } : {}),
             resolve: resolveConfirm,
           };

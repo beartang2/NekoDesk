@@ -27,6 +27,7 @@ export function ConfirmBanner({
           <span className="confirm-banner__warn">⚠ {confirm.dangerReason}</span>
         )}
       </div>
+      {confirm.workDir && <div className="confirm-banner__dir">{confirm.workDir}</div>}
       <ConfirmPreview code={confirm.code} figures={confirm.figures} />
       <div className="confirm-banner__actions">
         <button className="confirm-banner__deny" onClick={() => onResolve("deny")}>

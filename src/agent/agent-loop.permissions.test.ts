@@ -225,6 +225,17 @@ describe("code.exec 승인 게이트", () => {
     expect(reasons[0]).toContain("강제 삭제");
   });
 
+  it.each([["/tmp/neko", "/tmp/neko"], [" ", undefined], [undefined, undefined]])("작업 폴더는 정해 준 때만 확인에 실린다: %s", async (work_dir, shown) => {
+    scriptedTurns = [
+      { text: "", toolCalls: [{ id: "c1", name: "code.exec", params: { code: "make", language: "shell", work_dir } }] },
+      { text: "끝", toolCalls: [] },
+    ];
+
+    const dirs: unknown[] = [];
+    await drain("빌드해줘", (ev) => { dirs.push(ev.workDir); ev.resolve("allow_once"); });
+    expect(dirs).toEqual([shown]);
+  });
+
   it("부작용 없는 조회는 확인 없이 실행된다", async () => {
     scriptedTurns = [
       { text: "", toolCalls: [{ id: "c1", name: "code.exec", params: { code: "date", language: "shell" } }] },

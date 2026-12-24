@@ -46,6 +46,8 @@ export interface PendingConfirm {
   dangerReason: string;
   /** "이 세션 동안"/"항상" 을 고르면 저장될 규칙. 버튼 라벨에도 쓴다. */
   ruleKey: string;
+  /** 코드를 돌릴 폴더. 폴더를 정해 준 실행에만 있다 */
+  workDir?: string;
   /** 기사 올리기 확인이면 글과 같이 올라갈 그림(agent/types ConfirmFigures). 확인이 끝나면 같이 사라진다 */
   figures?: ConfirmFigures;
   resolve: (decision: PermissionDecision) => void;
@@ -1000,6 +1002,7 @@ export function useAgentPool() {
               isDangerous: event.isDangerous,
               dangerReason: event.dangerReason,
               ruleKey: event.ruleKey,
+              ...(event.workDir ? { workDir: event.workDir } : {}),
               ...(event.figures ? { figures: event.figures } : {}),
               resolve: event.resolve,
             } }));
