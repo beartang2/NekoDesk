@@ -1,9 +1,9 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { isBright } from "../neko/engine/tone.js";
+import { isBright } from "../../neko/engine/tone.js";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { followWindowTheme, syncWindowTheme } from "../lib/window-theme";
+import { followWindowTheme, syncWindowTheme } from "../../lib/window-theme";
 import { HANDOFF_MS, SIDES, TRAIL, blobs, edgePoint, flowEdges, hideEdges, type Point } from "./edge-flow";
 import "./CaptureOverlay.css";
 

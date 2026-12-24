@@ -3,13 +3,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ArrowUp, Camera, Clipboard, TextSelect, X } from "lucide-react";
-import { followWindowTheme, syncWindowTheme } from "../lib/window-theme";
-import { resizeImageForLlm } from "../lib/image";
-import { takePhotoNotice } from "../lib/photoNotice";
-import { decode } from "../lib/decode";
-import { NekoPortrait } from "../neko/NekoPortrait";
-import { reloadAppearance } from "../neko/nekoStore";
-import { nekoNameOf, reloadNekoName, useSettingsStore } from "../stores/settingsStore";
+import { followWindowTheme, syncWindowTheme } from "../../lib/window-theme";
+import { resizeImageForLlm } from "../../lib/image";
+import { takePhotoNotice } from "../../lib/photoNotice";
+import { decode } from "../../lib/decode";
+import { NekoPortrait } from "../../neko/NekoPortrait";
+import { reloadAppearance } from "../../neko/nekoStore";
+import { nekoNameOf, reloadNekoName, useSettingsStore } from "../../stores/settingsStore";
 import {
   QUICK_ACTIONS,
   QUICK_ASK_EVENT,
@@ -17,7 +17,7 @@ import {
   type QuickAction,
   type QuickAskPayload,
   type QuickContext,
-} from "../lib/quick-ask";
+} from "../../lib/quick-ask";
 import "./QuickAsk.css";
 
 const EMPTY: QuickContext = { selection: null, clipboard: null, app: null };

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { followWindowTheme, syncWindowTheme } from "../lib/window-theme";
+import { followWindowTheme, syncWindowTheme } from "../../lib/window-theme";
 import { SIDES, TRAIL, blobs, fadeEdges, flowEdges, hideEdges, type Point } from "./edge-flow";
 import "./CaptureOverlay.css";
 

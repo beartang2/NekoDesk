@@ -13,7 +13,7 @@
  * 않는다.
  */
 
-import { auroraTints, wave } from "../lib/aurora";
+import { auroraTints, wave } from "../../lib/aurora";
 
 export type Side = "top" | "right" | "bottom" | "left";
 export type Point = [x: number, y: number];
