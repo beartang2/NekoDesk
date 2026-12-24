@@ -4,7 +4,7 @@ import { settingsApi } from "../api/tauri";
 import { IS_PHONE } from "../lib/platform";
 import { AWAY_PLACE, PLACE_NAME, useNekoGifts } from "./gifts";
 import { bigState } from "./presence";
-import { FURNITURE_NAME, useNekoFurniture } from "./furniture";
+import { FURNITURE_NAME, useNekoFurniture } from "./furniture/furniture";
 import { useNekoStore, type NekoPlacement } from "./nekoStore";
 import { SCREEN_LABEL } from "./remoteNeko";
 import { weatherOnce } from "./weatherNow";

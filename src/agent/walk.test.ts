@@ -178,7 +178,7 @@ describe("산책 머리", () => {
   });
 
   it("가구를 물어오면 선물함이 아니라 가구 탭으로(자유 가구: 그린 모양과 쓰임새), 일주일 제한은 없다", async () => {
-    const { useNekoFurniture } = await import("../neko/furniture");
+    const { useNekoFurniture } = await import("../neko/furniture/furniture");
     const rr = (x: number, y: number, w: number, h: number) => ({ t: "rrect", x, y, w, h, rad: 0, rot: 0, c: "brown" });
     const shape = { v: 1, parts: [rr(0, -10, 24, 2), rr(-10, -4.5, 2, 9), rr(10, -4.5, 2, 9)] };
     furnish.mockResolvedValueOnce({ shape, uses: [{ u: "perch", y: -11, x0: -11.5, x1: 11.5 }], first: shape });
@@ -306,7 +306,7 @@ describe("산책 머리", () => {
   });
 
   it("가구로 정해졌는데 못 봤다고(이름을 비움) 하면 가구를 안 만들고 대신 주운 것을 가져온다 — 가구로는 안 센다", async () => {
-    const { useNekoFurniture } = await import("../neko/furniture");
+    const { useNekoFurniture } = await import("../neko/furniture/furniture");
     const { useNekoGifts } = await import("../neko/gifts");
     const { settingsApi } = await import("../api/tauri");
     const furn = useNekoFurniture.getState().items.length, gifts = useNekoGifts.getState().gifts.length;

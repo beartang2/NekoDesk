@@ -66,7 +66,7 @@ describe("서랍 흐림 막", () => {
 
 describe("닫힌 서랍 속 방", () => {
   it("움직이는 가구: 방(sidebar)은 장이 보일 때만 계속 그린다. 거실(dock)은 늘", () => {
-    const layer = readFileSync("src/neko/FurnitureLayer.tsx", "utf8") as string;
+    const layer = readFileSync("src/neko/furniture/FurnitureLayer.tsx", "utf8") as string;
     expect(layer).toContain('const seen = useDrawerShown() || place !== "sidebar";');
     expect(layer).toContain("if (moving.length && seen) return motionLoop((t) => paint(t, moving));");
   });

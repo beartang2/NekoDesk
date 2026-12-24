@@ -20,7 +20,7 @@ import { setActController } from "./nekoAct";
 import type { DirectorInput } from "./director/types";
 import { emotionPlan } from "./emotionMap";
 import { useNekoController } from "./nekoHost";
-import { useAccent } from "./furnitureHost";
+import { useAccent } from "./furniture/furnitureHost";
 import { coatColors } from "./engine/coat-colors";
 import { auraStrength, wallLuminance } from "./nekoRim";
 import { toGray } from "./engine/tone.js";

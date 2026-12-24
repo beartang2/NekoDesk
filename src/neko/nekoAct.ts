@@ -9,7 +9,7 @@ import { bigState } from "./presence";
 import { noteMoment } from "./selfState";
 import { PLACE_NAME, useNekoGifts, type NekoGift } from "./gifts";
 import { useNekoStore, type NekoPlacement } from "./nekoStore";
-import { FURNITURE_NAME, useNekoFurniture } from "./furniture";
+import { FURNITURE_NAME, useNekoFurniture } from "./furniture/furniture";
 import { errandNow, startErrand } from "./nekoErrand";
 import { IS_PHONE } from "../lib/platform";
 import { nekoWeather, weatherNowSnapshot } from "./weatherNow";

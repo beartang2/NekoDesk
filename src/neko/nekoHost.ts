@@ -10,7 +10,7 @@ import { yardWeather } from "./snowman";
 import { setHolding } from "./holding";
 import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { stageS } from "./engine/stage-scale";
-import { startFurnitureHost } from "./furnitureHost";
+import { startFurnitureHost } from "./furniture/furnitureHost";
 import { startWearHost } from "./wearHost";
 import { isXmasId, onSeason, xmasBringing, xmasTap } from "./xmasDay";
 import { useNekoApp } from "./director/stores";

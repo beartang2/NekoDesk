@@ -5,7 +5,7 @@ import { drawFurniture, furnitureBox } from "./engine/furniture-art";
 import { FURNITURE_SLOTS, furnitureSlots } from "./engine/decor-draw";
 import { stageS } from "./engine/stage-scale";
 import { roomWindows } from "./engine/room-window";
-import { FURNITURE_NAME, isArtKind, useNekoFurniture, type FurnitureItem } from "./furniture";
+import { FURNITURE_NAME, isArtKind, useNekoFurniture, type FurnitureItem } from "./furniture/furniture";
 import { useNekoStore } from "./nekoStore";
 import { FloorBand, WallPattern } from "./Wallpaper";
 import "./NekoRoom.css"; // 벽·바닥 색(방과 같다)
@@ -13,7 +13,7 @@ import { PLACE_NAME } from "./gifts";
 import { IS_PHONE } from "../lib/platform";
 import type { PlaceAsk } from "./PlacePicker";
 import { GiftInfo, GiftThumb } from "./NekoGiftBox";
-import { useAccent } from "./furnitureHost";
+import { useAccent } from "./furniture/furnitureHost";
 
 /** 가구 그림(칸 크기에 맞춰). 기본 가구는 furniture-art, 물어온 가구는 모델이 그린 모양 */
 export function FurnitureThumb({ item, size = 64 }: { item: FurnitureItem; size?: number }) {

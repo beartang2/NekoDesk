@@ -11,7 +11,7 @@ vi.mock("@tauri-apps/api/event", () => ({ emit: vi.fn(async () => {}), listen: v
 
 import { FurnitureTab } from "./FurnitureTab";
 import { PlacePicker, type PlaceAsk } from "./PlacePicker";
-import { useNekoFurniture } from "./furniture";
+import { useNekoFurniture } from "./furniture/furniture";
 import { useNekoStore } from "./nekoStore";
 
 afterEach(cleanup);

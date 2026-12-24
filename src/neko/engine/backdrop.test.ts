@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createNeko, type NekoController } from "./neko-engine";
-import { accentHex } from "../furnitureHost";
+import { accentHex } from "../furniture/furnitureHost";
 import { DARK_CONTRAST, KEEP_MARGIN, LIGHT_CONTRAST, MIN_CONTRAST, contrast, isBright, luminance, toGray, toLinear, visibleAccent } from "./tone.js";
 
 /**

@@ -3,12 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** 가구 저장(docs/neko-furniture.md §4·§6): 기본 다섯은 늘 있고, 칸에만 놓이고, 꽉 차면 거절, 치우면 다시 놓는다 */
 const db = vi.hoisted(() => ({ kv: new Map<string, string>() }));
-vi.mock("../api/tauri", () => ({
+vi.mock("../../api/tauri", () => ({
   settingsApi: { get: async (k: string) => db.kv.get(k) ?? null, set: async (k: string, v: string) => void db.kv.set(k, v) },
 }));
 
 import { BASE_FURNITURE, holdTops, orphansOnFurniture, parseFurniture, useNekoFurniture } from "./furniture";
-import { furnitureSlots } from "./engine/decor-draw";
+import { furnitureSlots } from "../engine/decor-draw";
 
 beforeEach(() => { db.kv.clear(); useNekoFurniture.setState({ items: BASE_FURNITURE, loaded: false }); });
 const s = () => useNekoFurniture.getState();

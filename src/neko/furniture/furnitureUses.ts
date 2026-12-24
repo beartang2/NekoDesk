@@ -1,5 +1,5 @@
-import { DEFAULT_SHAPE, validateShape, type GiftPart, type GiftShape } from "./engine/gift-shape";
-import { FURNITURE_ART } from "./engine/furniture-art";
+import { DEFAULT_SHAPE, validateShape, type GiftPart, type GiftShape } from "../engine/gift-shape";
+import { FURNITURE_ART } from "../engine/furniture-art";
 import type { FurnitureKind } from "./furniture";
 
 /**

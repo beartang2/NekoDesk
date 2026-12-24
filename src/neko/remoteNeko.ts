@@ -9,7 +9,7 @@ import { decorItems, dropSpot, useNekoGifts, yardGeom, type NekoGift, type Scree
 import { listenGiftDrop } from "./giftDrop";
 import { wearOf, type WearCtrl } from "./wearHost";
 import { appEvents } from "../lib/events";
-import { accentHex, onAccent } from "./furnitureHost";
+import { accentHex, onAccent } from "./furniture/furnitureHost";
 import { isXmasId, onSeason, xmasBringing, xmasTap, xmasWear } from "./xmasDay";
 import { breakSnowman, buildSnowman, meltSnowman, moveSnowman, noteCatScreen, onSnowman, yardSnowman } from "./snowman";
 import { spotOf } from "./engine/decor-draw";

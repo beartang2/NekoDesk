@@ -1760,7 +1760,7 @@ try {
   {
     const p = await open(`?w=760&h=170&scale=height&transparent=1`, { width: 900, height: 300 });
     const r = await p.evaluate(async () => {
-      const FU = await import("/src/neko/furnitureUses.ts");
+      const FU = await import("/src/neko/furniture/furnitureUses.ts");
       const n = window.__neko, c = n.cat, out = {};
       n.pause(); n.setWander(false); n.setMood("idle"); n.setScale(0.68); n.step(30);
       const raw = { v: 1, parts: [

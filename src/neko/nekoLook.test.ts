@@ -32,10 +32,10 @@ vi.mock("@tauri-apps/api/event", () => {
 vi.mock("./weatherNow", () => ({ weatherOnce: async () => h.weather, weatherNowSnapshot: () => h.weather }));
 
 import { ago, lookAroundText, windowBoxes, windowLine1, YARD_KEY } from "./nekoLook";
-import { FURNITURE_KEY } from "./furniture";
+import { FURNITURE_KEY } from "./furniture/furniture";
 import { useNekoStore } from "./nekoStore";
 import { setGone } from "./presence";
-import { useNekoFurniture } from "./furniture";
+import { useNekoFurniture } from "./furniture/furniture";
 import { useNekoGifts } from "./gifts";
 
 const at = (p: "sidebar" | "dock" | "screen") => useNekoStore.setState({ stage: { ...useNekoStore.getState().stage, placement: p } });

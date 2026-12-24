@@ -2,7 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { stageS } from "./engine/stage-scale";
 import { dropSpot, useNekoGifts } from "./gifts";
 import { placeInYard } from "./remoteNeko";
-import { holdTops, useNekoFurniture } from "./furniture";
+import { holdTops, useNekoFurniture } from "./furniture/furniture";
 import type { NekoPlacement } from "./nekoStore";
 
 /**

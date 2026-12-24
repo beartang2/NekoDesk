@@ -10,7 +10,7 @@ import { actOptions, actOptionsText, CHOSEN_MS, nekoAct, setActController } from
 import { ERRAND_T } from "./nekoErrand";
 import { useNekoStore } from "./nekoStore";
 import { useNekoGifts } from "./gifts";
-import { useNekoFurniture } from "./furniture";
+import { useNekoFurniture } from "./furniture/furniture";
 import { useNekoApp } from "./director/stores";
 import { useNekoNeeds } from "./director/needsStore";
 import type { NekoController } from "./engine/neko-engine";

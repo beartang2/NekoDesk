@@ -15,13 +15,13 @@ vi.mock("../agent/neko-mind", () => ({
   noteDream: async (d: unknown) => void h.noted.push(d),
 }));
 vi.mock("../agent/gift-draw", () => ({ drawGift: async (t: string) => { h.drawAsked.push(t); return h.drawn; } }));
-vi.mock("./furnitureHost", () => ({ accentHex: () => "#aa66cc" }));
+vi.mock("./furniture/furnitureHost", () => ({ accentHex: () => "#aa66cc" }));
 vi.mock("../stores/settingsStore", () => ({ isClaudeActive: () => false }));
 vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null, autoBlockReason: () => null }));
 
 import { dreamOnce, dreamPictures } from "./dream";
 import { useNekoGifts } from "./gifts";
-import { useNekoFurniture } from "./furniture";
+import { useNekoFurniture } from "./furniture/furniture";
 import { useNekoApp } from "./director/stores";
 import type { NekoController } from "./engine/neko-engine";
 

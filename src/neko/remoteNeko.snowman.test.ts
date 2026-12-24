@@ -12,7 +12,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 vi.mock("./weatherNow", () => ({ weatherNowSnapshot: () => ({ temp: 3 }), onWeatherNow: () => () => {} }));
 const accent = vi.hoisted(() => ({ now: "#112233" }));
-vi.mock("./furnitureHost", async (orig) => ({ ...(await orig<object>()), accentHex: () => accent.now }));
+vi.mock("./furniture/furnitureHost", async (orig) => ({ ...(await orig<object>()), accentHex: () => accent.now }));
 
 import { dispatchEvt, link } from "./remoteNeko";
 import { useNekoStore } from "./nekoStore";

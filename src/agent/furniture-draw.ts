@@ -1,7 +1,7 @@
 import { fetchCompletionMessage } from "./llm-client";
 import type { OpenAiToolSchema } from "./types";
 import { GIFT_COLORS, drawShape, validateShape, type GiftShape } from "../neko/engine/gift-shape";
-import { CAT_U, checkFurniture, scaleFurniture, type FurnUse } from "../neko/furnitureUses";
+import { CAT_U, checkFurniture, scaleFurniture, type FurnUse } from "../neko/furniture/furnitureUses";
 import { DRAW_TOKENS, GIFT_SHAPE_SCHEMA, drawingHow, partsCut } from "./gift-draw";
 
 /**

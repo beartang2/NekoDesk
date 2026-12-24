@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { drawGift, type DrawnGift } from "../agent/gift-draw";
 import { drawFurniture } from "../agent/furniture-draw";
-import { useNekoFurniture } from "./furniture";
-import type { FurnUse } from "./furnitureUses";
+import { useNekoFurniture } from "./furniture/furniture";
+import type { FurnUse } from "./furniture/furnitureUses";
 import { GiftThumb } from "./NekoGiftBox";
 import { useNekoGifts } from "./gifts";
 

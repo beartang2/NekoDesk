@@ -1,11 +1,11 @@
 import { create } from "zustand";
 import { emit, listen } from "@tauri-apps/api/event";
-import { settingsApi } from "../api/tauri";
-import { giftFeedback } from "./confidence";
-import { hasMotion, hasSheer, validateShape, type GiftShape } from "./engine/gift-shape";
-import { FURNITURE_SLOTS, furnitureSlots, type DecorTop } from "./engine/decor-draw";
-import { freeSurfaces, furnitureSurfaces } from "./engine/furniture-art";
-import { cleanShownText } from "../lib/replyTags";
+import { settingsApi } from "../../api/tauri";
+import { giftFeedback } from "../confidence";
+import { hasMotion, hasSheer, validateShape, type GiftShape } from "../engine/gift-shape";
+import { FURNITURE_SLOTS, furnitureSlots, type DecorTop } from "../engine/decor-draw";
+import { freeSurfaces, furnitureSurfaces } from "../engine/furniture-art";
+import { cleanShownText } from "../../lib/replyTags";
 import { checkFurniture, oldFurnitureAsFree, seatIfNone, type FurnUse } from "./furnitureUses";
 
 /**

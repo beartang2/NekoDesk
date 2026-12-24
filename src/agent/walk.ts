@@ -19,7 +19,7 @@ import { WEAR_LABEL, WEAR_SLOTS, isWearSlot, type WearCut, type WearSlot } from 
 import { putOn, slotsOf, wearItems, wornBySlot } from "../neko/wear";
 import { heartLines, heartNow, loadHeart } from "./neko-heart";
 import { ACT_LABEL, chooseAmong, chooseStudyTopic, chooseWalkTopic, currentLean, noteWonder, takeTopicAsk, touchMemories } from "./neko-mind";
-import { useNekoFurniture } from "../neko/furniture";
+import { useNekoFurniture } from "../neko/furniture/furniture";
 import { todayLine } from "../neko/specialDays";
 import { IS_PHONE } from "../lib/platform";
 import { isBigModel } from "../stores/settingsStore";

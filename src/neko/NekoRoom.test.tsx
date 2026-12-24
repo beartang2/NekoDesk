@@ -19,7 +19,7 @@ vi.mock("./engine/decor-draw", async (orig) => ({ ...(await orig<object>()), dra
 
 import { RoomGifts } from "./NekoRoom";
 import { decorM } from "./engine/decor-draw";
-import { holdTops, useNekoFurniture } from "./furniture";
+import { holdTops, useNekoFurniture } from "./furniture/furniture";
 import { stageS } from "./engine/stage-scale";
 
 /** 방 280×200 에서 물건 가운데 x 의 바닥 비율 자리 */

@@ -7,7 +7,7 @@ import { useWeatherNow } from "./weatherNow";
 import { useNekoController } from "./nekoHost";
 import { pixelOf, useNekoStore } from "./nekoStore";
 import { decorItems, useNekoGifts } from "./gifts";
-import { holdTops, useNekoFurniture } from "./furniture";
+import { holdTops, useNekoFurniture } from "./furniture/furniture";
 import { drawerShown } from "../lib/useShown";
 import { STORM_FLASH_S, WINDOW_PAD, WINDOW_SILL, drawWindow, skyAt, weatherKind, type WeatherKind, type WindowState } from "./weatherWindowDraw";
 import { paintPixelWindow, pixelState, pixelWindow } from "./weatherWindowPixel";

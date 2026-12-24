@@ -4,7 +4,7 @@ import { appEvents } from "../../lib/events";
 import type { Walk } from "../../lib/walk/walk";
 import { WalkMap } from "../../components/WalkMap";
 import { FurnitureThumb } from "../FurnitureTab";
-import { useNekoFurniture } from "../furniture";
+import { useNekoFurniture } from "../furniture/furniture";
 import { useNekoGifts } from "../gifts";
 import { GiftThumb, openGiftBoxAt, type GiftTab } from "../NekoGiftBox";
 import { Pager, usePaged } from "../Paged";

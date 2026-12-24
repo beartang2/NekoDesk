@@ -6,8 +6,8 @@ import { DEEP_SLEEP_MS } from "./director/derive";
 import { useNekoApp } from "./director/stores";
 import type { DreamContent } from "./engine/dream-art";
 import type { NekoController } from "./engine/neko-engine";
-import { FURNITURE_NAME, useNekoFurniture } from "./furniture";
-import { accentHex } from "./furnitureHost";
+import { FURNITURE_NAME, useNekoFurniture } from "./furniture/furniture";
+import { accentHex } from "./furniture/furnitureHost";
 import { useNekoGifts } from "./gifts";
 import { followState } from "./presence";
 

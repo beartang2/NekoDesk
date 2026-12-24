@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from "react";
-import type { NekoController } from "./engine/neko-engine";
+import type { NekoController } from "../engine/neko-engine";
 import { orphansOnFurniture, placedAt, useNekoFurniture, type FurnitureItemKind } from "./furniture";
-import { useNekoGifts } from "./gifts";
-import { useNekoStore } from "./nekoStore";
+import { useNekoGifts } from "../gifts";
+import { useNekoStore } from "../nekoStore";
 
 /**
  * 가구의 호스트 쪽(docs/neko-furniture.md §8·§10·§12): 엔진에 놓인 가구를 넘기고(setFurniture — 칸 번호, 엔진이 resize 때 다시 잰다),

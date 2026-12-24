@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { drawFurniture, furnitureBox, furnitureDirty } from "./engine/furniture-art";
-import { furnitureSlots, hitDecorAt, motionLoop } from "./engine/decor-draw";
-import { hasMotion, motionNow } from "./engine/gift-shape";
-import { stageS } from "./engine/stage-scale";
-import { pixelGlow, setShapePixel } from "./engine/gift-shape";
-import { pixelCell, pixelFine } from "./engine/pixelate";
-import { pixelOf, useNekoStore } from "./nekoStore";
+import { drawFurniture, furnitureBox, furnitureDirty } from "../engine/furniture-art";
+import { furnitureSlots, hitDecorAt, motionLoop } from "../engine/decor-draw";
+import { hasMotion, motionNow } from "../engine/gift-shape";
+import { stageS } from "../engine/stage-scale";
+import { pixelGlow, setShapePixel } from "../engine/gift-shape";
+import { pixelCell, pixelFine } from "../engine/pixelate";
+import { pixelOf, useNekoStore } from "../nekoStore";
 import { holdTops, placedAt, useNekoFurniture } from "./furniture";
-import { decorItems, useNekoGifts } from "./gifts";
+import { decorItems, useNekoGifts } from "../gifts";
 import { useAccent, useFurnitureHeld } from "./furnitureHost";
-import { useSkyLight } from "./Wallpaper";
-import { useDrawerShown, useShown } from "../lib/useShown";
+import { useSkyLight } from "../Wallpaper";
+import { useDrawerShown, useShown } from "../../lib/useShown";
 
 /** 꾹 누르기('치우기' 메뉴): 이만큼(ms) 이 거리(px) 안에서 누르고 있으면. 선물 '정리'와 같다 */
 const HOLD_MS = 500, HOLD_SLOP = 8;
