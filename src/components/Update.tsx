@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { IS_PHONE } from "../lib/platform";
 import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
-import { MD_SAFE } from "../lib/markdown";
+import { MD_SAFE } from "../lib/chat/markdown";
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { useBackdropClose } from "../lib/backdrop";

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import ReactMarkdown, { type Components } from "react-markdown";
-import { MD_PLUGINS } from "../lib/markdown";
+import { MD_PLUGINS } from "../lib/chat/markdown";
 import { appEvents } from "../lib/events";
 import { IS_PHONE } from "../lib/platform";
 import { GiftThumb } from "./NekoGiftBox";

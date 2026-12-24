@@ -1,4 +1,4 @@
-import { svgDataUrl } from "./svgBlocks";
+import { svgDataUrl } from "./chat/svgBlocks";
 
 /**
  * 뉴스 그림(docs/neko-news.md §12): 모델이 적은 제한된 SVG 를 검사하고, 앱이 정한 크기·글꼴·바탕으로 맞춰 PNG 로 굽는다.

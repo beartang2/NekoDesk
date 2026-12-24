@@ -1,6 +1,6 @@
 // 대화 창의 띠: 확인·되묻기·오류·요약(App.tsx 에서 옮김)
 import ReactMarkdown from "react-markdown";
-import { MD_PLUGINS, MD_SAFE } from "../lib/markdown";
+import { MD_PLUGINS, MD_SAFE } from "../lib/chat/markdown";
 import { ConfirmPreview } from "./ConfirmPreview";
 import { stripThink } from "../lib/replyTags";
 import type { PendingConfirm, PendingClarify } from "../hooks/useAgentLoop";

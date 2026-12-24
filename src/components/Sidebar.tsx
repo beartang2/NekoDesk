@@ -13,7 +13,7 @@ import { NekoSlot } from "../neko/NekoSlot";
 import { RoomBackdrop } from "../neko/NekoRoom";
 import { CatStatusPanel } from "./CatStatusPanel";
 import { DrawingPadCard } from "./RightPanel";
-import { jumpToMessage } from "../lib/chatJump";
+import { jumpToMessage } from "../lib/chat/chatJump";
 import { SessionSearch } from "./SessionSearch";
 import { SessionList } from "./SessionList";
 import { useDrawingGame } from "../hooks/useDrawingGame";

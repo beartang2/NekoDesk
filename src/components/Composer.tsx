@@ -3,7 +3,7 @@ import React, { useRef, useEffect, useState } from "react";
 import { IS_PHONE } from "../lib/platform";
 import { createPortal } from "react-dom";
 import { Paperclip, ArrowUp, Loader2, Zap, X } from "lucide-react";
-import { historyStep, type HistoryPos } from "../lib/input-history";
+import { historyStep, type HistoryPos } from "../lib/chat/input-history";
 import { Attachments } from "./Attachments";
 import { FoldSlot } from "./ui";
 import { EffortPicker } from "./EffortPicker";
