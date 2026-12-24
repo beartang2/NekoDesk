@@ -2,13 +2,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** 애플 캘린더 읽기(1단계, 맥): EventKit 은 가짜(invoke) — 사용자 캘린더는 읽지 않는다 */
-const h = vi.hoisted(() => ({
-  db: new Map<string, string>(),
-  events: [] as unknown[],
-  cals: [] as unknown[],
-  calls: [] as string[],
-  args: [] as [string, unknown][],
-}));
+const h = vi.hoisted(() => {
+  process.env.TZ = "UTC"; // 기대값이 UTC 기준이다 — 돌리는 기기의 시간대를 타지 않게
+  return {
+    db: new Map<string, string>(),
+    events: [] as unknown[],
+    cals: [] as unknown[],
+    calls: [] as string[],
+    args: [] as [string, unknown][],
+  };
+});
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: async (cmd: string, args?: unknown) => {
     h.calls.push(cmd);
