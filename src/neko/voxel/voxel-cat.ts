@@ -41,23 +41,20 @@ export interface CatMeshes { body: MeshData; head: MeshData; /** 꼬리 마디(�
 const LEGS: readonly [number, number][] = [[-4, 3.5], [4, 3.5], [-4, -9.5], [4, -9.5]];
 
 /**
- * 접힌 귀가 얼굴에 닿는 모서리에 가는 선을 긋는다(사용자 2026-12-24): 귀와 얼굴이 같은 색이면 어디까지가 귀인지 안 보인다. 색이 다른 자리(포인트·
- * 얼룩)에는 안 긋는다. 선은 같은 털색을 진하게 — 어두운 털이면 밝게. 블록을 칠하는 게 아니라 블록보다 가는 띠다
+ * 앞으로 접힌 끝이 이마에 닿는 밑선에만 가는 선을 긋는다(사용자 2026-12-24): 귀와 얼굴이 같은 색이면 어디까지가 귀인지 안 보인다. 접힌 끝과 귀
+ * 몸통은 한 장이라 그 사이엔 안 긋고, 옆과 뒤는 머리에서 이어지는 데라 안 긋는다. 색이 다른 자리(포인트·얼룩)에도 안 긋는다. 선은 같은 털색을 진하게 — 어두운 털이면 밝게. 블록을 칠하는 게 아니라 블록보다 가는 띠다
  */
+/** 이 앞뒤 칸부터가 앞으로 접힌 끝이다(FOLD 의 앞 단) */
+const TONGUE = 12;
 function seam(b: MeshBuilder, ears: Grid, head: Grid) {
-  const H = ears.s, n = Math.round(head.s / H), W = 0.3, at = (i: number, j: number, k: number) => head.get(Math.floor(i / n), Math.floor(j / n), Math.floor(k / n)), D = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+  const H = ears.s, n = Math.round(head.s / H), W = 0.3, at = (i: number, j: number, k: number) => head.get(Math.floor(i / n), Math.floor(j / n), Math.floor(k / n));
   for (const [key, { c }] of ears.cells) {
-    const p = Grid.at(key), l = lum(c), ink = l < 0.3 ? mix(c, [255, 255, 255], 0.26) : (c.map((v) => l * 188 + (v * 0.74 - l * 188) * 1.25) as RGB);
-    for (const d of D) {
-      const q = p.map((v, i) => v + d[i]) as [number, number, number]; if (ears.get(...q) || at(...q)) continue; // 가려진 면
-      for (const e of D) {
-        const x = d.findIndex((v) => v !== 0), y = e.findIndex((v) => v !== 0); if (x === y) continue;
-        const u = p.map((v, i) => v + e[i]) as [number, number, number], skin = at(...u); if (!skin || ears.get(...u) || Math.hypot(...skin.c.map((v, i) => v - c[i])) > 60) continue;
-        const z = 3 - x - y, pt = (s: number, t: number) => { const o = [0, 0, 0]; o[x] = (p[x] + (d[x] > 0 ? 1 : 0)) * H + d[x] * 0.03; o[y] = (p[y] + (e[y] > 0 ? 1 - s * W : s * W)) * H; o[z] = (p[z] + t) * H; return o; };
-        const P = [pt(0, 0), pt(0, 1), pt(1, 1), pt(1, 0)], A = P[1].map((v, i) => v - P[0][i]), B = P[3].map((v, i) => v - P[0][i]), out = d[0] * (A[1] * B[2] - A[2] * B[1]) + d[1] * (A[2] * B[0] - A[0] * B[2]) + d[2] * (A[0] * B[1] - A[1] * B[0]);
-        b.quad(out > 0 ? P : P.reverse(), d, ink);
-      }
-    }
+    const [i, j, k] = Grid.at(key), skin = at(i, j - 1, k); if (k < TONGUE || !skin || ears.get(i, j - 1, k) || Math.hypot(...skin.c.map((v, q) => v - c[q])) > 60) continue;
+    const l = lum(c), ink = l < 0.3 ? mix(c, [255, 255, 255], 0.26) : (c.map((v) => l * 188 + (v * 0.74 - l * 188) * 1.25) as RGB), x0 = i * H, x1 = x0 + H, y0 = j * H, y1 = y0 + W, z0 = k * H, z1 = z0 + H, o = 0.03;
+    const open = (a: number, q: number) => !ears.get(a, j, q) && !at(a, j, q);
+    if (open(i, k + 1)) b.quad([[x0, y0, z1 + o], [x1, y0, z1 + o], [x1, y1, z1 + o], [x0, y1, z1 + o]], [0, 0, 1], ink);
+    if (open(i + 1, k)) b.quad([[x1 + o, y0, z1], [x1 + o, y0, z0], [x1 + o, y1, z0], [x1 + o, y1, z1]], [1, 0, 0], ink);
+    if (open(i - 1, k)) b.quad([[x0 - o, y0, z0], [x0 - o, y0, z1], [x0 - o, y1, z1], [x0 - o, y1, z0]], [-1, 0, 0], ink);
   }
 }
 /** 꼬리 마디 하나의 길이 */
