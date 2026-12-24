@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { framed } from "./neko-drawing";
-import { shapeBounds, type GiftShape } from "../neko/engine/gift-shape";
+import { shapeBounds, type GiftShape } from "../../neko/engine/gift-shape";
 
 describe("네코 그림 액자", () => {
   it("액자·매트를 뒤에 깔고 그림을 줄여 안쪽 가운데에 넣는다", () => {

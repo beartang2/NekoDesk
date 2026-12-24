@@ -19,7 +19,7 @@ vi.mock("./director/scheduler", async (orig) => ({
 // 엔진 조종기: 무엇을 불러도 받아 주는 가짜(on 은 떼는 함수를 돌려준다)
 const ctrl = new Proxy({ activity: null, on: () => () => {} } as Record<string, unknown>, { get: (t, k) => (k in t ? t[k as string] : () => {}) });
 vi.mock("./nekoHost", () => ({ useNekoController: () => ctrl }));
-vi.mock("../agent/neko-drawing", () => ({ maybeDraw: vi.fn(async () => {}) }));
+vi.mock("../agent/walk/neko-drawing", () => ({ maybeDraw: vi.fn(async () => {}) }));
 vi.mock("../agent/neko-mind", () => ({ currentLean: () => null, loadMind: async () => ({ notes: [] }), noteActivity: vi.fn() }));
 
 import { useNekoDirector } from "./useNekoDirector";

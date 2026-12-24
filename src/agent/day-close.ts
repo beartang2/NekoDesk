@@ -1,5 +1,5 @@
 import { conversationApi, settingsApi } from "../api/tauri";
-import { drawGift } from "./gift-draw";
+import { drawGift } from "./walk/gift-draw";
 import { fetchCompletionMessage } from "./llm-client";
 import { listKnowledge } from "./knowledge-notes";
 import { nekoPersona } from "./neko-persona";

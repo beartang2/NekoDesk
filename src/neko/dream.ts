@@ -1,4 +1,4 @@
-import { drawGift } from "../agent/gift-draw";
+import { drawGift } from "../agent/walk/gift-draw";
 import { DREAM_GAP_MS, dreamThink, loadMind, mayDream, noteDream } from "../agent/neko-mind";
 import { autoBlockReason, budgetBlockReason } from "../stores/claudeBudget";
 import { isClaudeActive } from "../stores/settingsStore";

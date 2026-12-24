@@ -1,28 +1,28 @@
-import { memoryApi, settingsApi, shelfApi, type MapPlace } from "../api/tauri";
-import { fetchCompletionMessage, type LlmCompletion } from "./llm-client";
-import { nekoPersona } from "./neko-persona";
+import { memoryApi, settingsApi, shelfApi, type MapPlace } from "../../api/tauri";
+import { fetchCompletionMessage, type LlmCompletion } from "../llm-client";
+import { nekoPersona } from "../neko-persona";
 import { clashWith, madeTitles, rememberMade } from "./made-titles";
-import { findUrls, WALK_LOG_GATE, type WalkRecordPart } from "../neko/walk/walkLog";
-import { runSubagent } from "./loop/subagent";
-import { saveMemory } from "./memory-merge";
-import { getTool } from "./tool-registry";
-import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
-import { josa } from "../lib/hangul";
-import { timeZone } from "../lib/time";
-import type { Memory, OpenAiToolSchema, ToolName } from "./types";
-import { validateShape, type GiftShape } from "../neko/engine/gift-shape";
-import { programGifts, PROGRAM_MAX, useNekoGifts, type GiftProgram } from "../neko/gifts";
+import { findUrls, WALK_LOG_GATE, type WalkRecordPart } from "../../neko/walk/walkLog";
+import { runSubagent } from "../loop/subagent";
+import { saveMemory } from "../memory-merge";
+import { getTool } from "../tool-registry";
+import { nekoNameOf, useSettingsStore } from "../../stores/settingsStore";
+import { josa } from "../../lib/hangul";
+import { timeZone } from "../../lib/time";
+import type { Memory, OpenAiToolSchema, ToolName } from "../types";
+import { validateShape, type GiftShape } from "../../neko/engine/gift-shape";
+import { programGifts, PROGRAM_MAX, useNekoGifts, type GiftProgram } from "../../neko/gifts";
 import { drawGift, type DrawnGift } from "./gift-draw";
 import { drawFurniture, type DrawnFurniture } from "./furniture-draw";
 import { drawWear } from "./wear-draw";
-import { WEAR_LABEL, WEAR_SLOTS, isWearSlot, type WearCut, type WearSlot } from "../neko/look/wearSlots";
-import { putOn, slotsOf, wearItems, wornBySlot } from "../neko/look/wear";
-import { heartLines, heartNow, loadHeart } from "./neko-heart";
-import { ACT_LABEL, chooseAmong, chooseStudyTopic, chooseWalkTopic, currentLean, noteWonder, takeTopicAsk, touchMemories } from "./neko-mind";
-import { useNekoFurniture } from "../neko/furniture/furniture";
-import { todayLine } from "../neko/specialDays";
-import { IS_PHONE } from "../lib/platform";
-import { isBigModel } from "../stores/settingsStore";
+import { WEAR_LABEL, WEAR_SLOTS, isWearSlot, type WearCut, type WearSlot } from "../../neko/look/wearSlots";
+import { putOn, slotsOf, wearItems, wornBySlot } from "../../neko/look/wear";
+import { heartLines, heartNow, loadHeart } from "../neko-heart";
+import { ACT_LABEL, chooseAmong, chooseStudyTopic, chooseWalkTopic, currentLean, noteWonder, takeTopicAsk, touchMemories } from "../neko-mind";
+import { useNekoFurniture } from "../../neko/furniture/furniture";
+import { todayLine } from "../../neko/specialDays";
+import { IS_PHONE } from "../../lib/platform";
+import { isBigModel } from "../../stores/settingsStore";
 
 /** 산책에서 가져올 수 있는 선물 종류. 날씨 쪽지는 뺐다(사용자 2026-12-10) — 옛 선물 기록에 "weather" 가 남아 있을 수 있다 */
 export type GiftKind = "trinket" | "place" | "link" | "memory" | "drawing" | "game" | "furniture" | "program" | "wear";
@@ -317,7 +317,7 @@ interface Gathered {
   /** 공부 산책이 실패해 읽을거리로 줄 때 그 주소(읽어 온 첫 출처) */
   url?: string;
   /** 다 그려진 입을 것(자리·모양·바로 입을지). 못 그렸으면 null — 대신 주운 것(needsPocket) */
-  dressed?: { slot: WearSlot; now: boolean; shape: import("../neko/engine/gift-shape").GiftShape; cut?: WearCut } | null;
+  dressed?: { slot: WearSlot; now: boolean; shape: import("../../neko/engine/gift-shape").GiftShape; cut?: WearCut } | null;
   /** 주운 것·기념품 이름이 다시 골라도 예전 것과 겹쳤다 — 대신 주운 것(pocket)을 가져간다 */
   repeated?: boolean;
   /** 네코가 고른 선물이 안 돼 대신 가져가는 주운 것(POCKET 에서, 예전 것과 안 겹치게) */

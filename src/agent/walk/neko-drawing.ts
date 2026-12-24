@@ -1,12 +1,12 @@
-import { memoryApi, settingsApi } from "../api/tauri";
+import { memoryApi, settingsApi } from "../../api/tauri";
 import { drawGift } from "./gift-draw";
-import type { Memory } from "./types";
-import { leaksFact, loadMind, mindMaterial, recentInterests, think } from "./neko-mind";
+import type { Memory } from "../types";
+import { leaksFact, loadMind, mindMaterial, recentInterests, think } from "../neko-mind";
 import { clashWith, madeTitles, rememberMade } from "./made-titles";
-import { shapeBounds, validateShape, type GiftPart, type GiftShape } from "../neko/engine/gift-shape";
-import { useNekoGifts } from "../neko/gifts";
-import { autoBlockReason } from "../stores/claudeBudget";
-import { isBigModel, isClaudeActive } from "../stores/settingsStore";
+import { shapeBounds, validateShape, type GiftPart, type GiftShape } from "../../neko/engine/gift-shape";
+import { useNekoGifts } from "../../neko/gifts";
+import { autoBlockReason } from "../../stores/claudeBudget";
+import { isBigModel, isClaudeActive } from "../../stores/settingsStore";
 
 /**
  * 네코의 그림: 혼자 놀다 그리기(draw)를 고르면 그리고 싶은 걸 스스로 골라 정말 그리고, 액자에 넣어 선물함에

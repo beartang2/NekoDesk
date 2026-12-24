@@ -3,11 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** 입을 것 그리기(docs/neko-wear.md §3): 그 자리의 칸에 그리고, 코드가 검사·보정한 뒤 한 번 고치게 한다. 모델은 흉내 */
 const h = vi.hoisted(() => ({ completion: vi.fn() }));
-vi.mock("./llm-client", () => ({ fetchCompletionMessage: (...a: unknown[]) => h.completion(...a) }));
+vi.mock("../llm-client", () => ({ fetchCompletionMessage: (...a: unknown[]) => h.completion(...a) }));
 
 import { cutsFor, drawWear, wearProblems } from "./wear-draw";
-import { DEFAULT_SHAPE, MAX_PARTS, validateShape } from "../neko/engine/gift-shape";
-import { WEAR_CUT_GUIDE, WEAR_GUIDE } from "../neko/look/wearSlots";
+import { DEFAULT_SHAPE, MAX_PARTS, validateShape } from "../../neko/engine/gift-shape";
+import { WEAR_CUT_GUIDE, WEAR_GUIDE } from "../../neko/look/wearSlots";
 
 const call = (name: string, params: Record<string, unknown>) => ({ text: "", reasoning: "", toolCalls: [{ id: "x", name, params }] });
 const part = (x: number, y: number) => ({ t: "rrect", x, y, w: 10, h: 4, rad: 1, rot: 0, c: "red" });

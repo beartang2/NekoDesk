@@ -5,7 +5,7 @@ const m = vi.hoisted(() => ({
   think: vi.fn(async (..._a: unknown[]) => ({ pick: "머그컵", why: "따뜻해 보여서", extra: { say: "그려 봤어" } })),
   drawGift: vi.fn(async () => ({ shape: { v: 1, parts: [{ t: "circle", x: 0, y: -4, r: 4, c: "red" }] } })),
 }));
-vi.mock("./neko-mind", () => ({
+vi.mock("../neko-mind", () => ({
   think: m.think,
   loadMind: async () => ({ notes: [], topics: [] }),
   mindMaterial: () => ["## 지금\n재료"],
@@ -13,16 +13,16 @@ vi.mock("./neko-mind", () => ({
   leaksFact: () => false,
 }));
 vi.mock("./gift-draw", () => ({ drawGift: m.drawGift }));
-vi.mock("../api/tauri", () => ({
+vi.mock("../../api/tauri", () => ({
   memoryApi: { list: async () => [] },
   settingsApi: { get: async () => null, set: async () => {} },
   giftsApi: { add: async () => {}, patch: async () => {}, remove: async () => {} },
 }));
-vi.mock("../stores/settingsStore", async (orig) => ({ ...(await orig<typeof import("../stores/settingsStore")>()), isClaudeActive: () => true, isBigModel: () => true }));
-vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null, autoBlockReason: () => null }));
+vi.mock("../../stores/settingsStore", async (orig) => ({ ...(await orig<typeof import("../../stores/settingsStore")>()), isClaudeActive: () => true, isBigModel: () => true }));
+vi.mock("../../stores/claudeBudget", () => ({ budgetBlockReason: () => null, autoBlockReason: () => null }));
 
 import { DAY_CAP, framedOn, maybeDraw } from "./neko-drawing";
-import { useNekoGifts } from "../neko/gifts";
+import { useNekoGifts } from "../../neko/gifts";
 
 describe("그릴 것 고르기(산책 주제와 같은 생각하기)", () => {
   it("갈래를 좁히지 않고 재료와 최근에 그린 것만 준다. 고른 것을 그려 액자로", async () => {

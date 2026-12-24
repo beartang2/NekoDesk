@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 /** 선물 그리기 지시엔 그리는 법만 — 본보기 물건·예시 물건 이름이 없다(0.1.25, 사용자: 편향되는 예시는 싫다) */
 const h = vi.hoisted(() => ({ sent: [] as string[], extra: {} as Record<string, unknown>, fix: undefined as unknown, parts: undefined as unknown, queue: [] as unknown[], logs: [] as string[] }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: async (cmd: string, a: { line: string }) => { if (cmd === "walk_log") h.logs.push(a.line); } }));
-vi.mock("./llm-client", () => ({
+vi.mock("../llm-client", () => ({
   fetchCompletionMessage: async (m: unknown, p: unknown) => {
     h.sent.push(JSON.stringify([m, p]));
     // 고치기 호출(gift_shape_fix): h.fix 가 있으면 그 답, 없으면 못 받은 것
@@ -16,7 +16,7 @@ vi.mock("./llm-client", () => ({
 }));
 
 import { DRAW_TOKENS, GIFT_SHAPE_SCHEMA, RETRY_WITHIN_MS, drawGift, partsCut, shapeWhy } from "./gift-draw";
-import { DEFAULT_SHAPE } from "../neko/engine/gift-shape";
+import { DEFAULT_SHAPE } from "../../neko/engine/gift-shape";
 
 describe("gift_draw 지시", () => {
   it("본보기·예시 물건 없이 그리는 규칙만", async () => {

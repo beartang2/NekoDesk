@@ -15,7 +15,7 @@ vi.mock("./director/scheduler", async (orig) => ({
   ...(await orig<typeof import("./director/scheduler")>()),
   createScheduler: () => h.sch,
 }));
-vi.mock("../agent/neko-drawing", () => ({ maybeDraw: vi.fn(async () => {}) }));
+vi.mock("../agent/walk/neko-drawing", () => ({ maybeDraw: vi.fn(async () => {}) }));
 vi.mock("../agent/neko-mind", () => ({ currentLean: () => null, loadMind: async () => ({ notes: [] }), noteActivity: vi.fn() }));
 // 마당 자리: 감독이 쥔 조종기는 화면 창으로 넘기는 대리(remoteNeko) — 엔진 이벤트는 dispatchEvt 로 들어온다
 const remote = vi.hoisted(() => ({ ctrl: null as unknown }));

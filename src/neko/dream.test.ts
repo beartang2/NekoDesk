@@ -14,7 +14,7 @@ vi.mock("../agent/neko-mind", () => ({
   dreamThink: async () => { h.onThink?.(); return h.dream; },
   noteDream: async (d: unknown) => void h.noted.push(d),
 }));
-vi.mock("../agent/gift-draw", () => ({ drawGift: async (t: string) => { h.drawAsked.push(t); return h.drawn; } }));
+vi.mock("../agent/walk/gift-draw", () => ({ drawGift: async (t: string) => { h.drawAsked.push(t); return h.drawn; } }));
 vi.mock("./furniture/furnitureHost", () => ({ accentHex: () => "#aa66cc" }));
 vi.mock("../stores/settingsStore", () => ({ isClaudeActive: () => false }));
 vi.mock("../stores/claudeBudget", () => ({ budgetBlockReason: () => null, autoBlockReason: () => null }));

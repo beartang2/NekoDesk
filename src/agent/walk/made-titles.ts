@@ -1,6 +1,6 @@
-import { settingsApi } from "../api/tauri";
-import { useNekoGifts } from "../neko/gifts";
-import { similarity, SIMILAR } from "./neko-persona";
+import { settingsApi } from "../../api/tauri";
+import { useNekoGifts } from "../../neko/gifts";
+import { similarity, SIMILAR } from "../neko-persona";
 
 /**
  * 네코가 만든·가져온 것의 이름이 예전 것과 겹치는지(혼자 그린 그림 agent/neko-drawing, 산책의 주운 것·기념품 agent/walk).

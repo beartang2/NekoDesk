@@ -2,13 +2,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = vi.hoisted(() => new Map<string, string>());
-vi.mock("../api/tauri", () => ({
+vi.mock("../../api/tauri", () => ({
   settingsApi: { get: async (k: string) => store.get(k) ?? null, set: async (k: string, v: string) => void store.set(k, v) },
   giftsApi: { add: async () => {}, patch: async () => true, remove: async () => {} },
 }));
 
 import { clashWith, madeTitles, rememberMade, sameKind } from "./made-titles";
-import { useNekoGifts } from "../neko/gifts";
+import { useNekoGifts } from "../../neko/gifts";
 
 beforeEach(() => {
   store.clear();

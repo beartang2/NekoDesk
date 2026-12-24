@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 /** 자유 가구 그리기(docs/neko-furniture-free.md §5): 그리는 법·축척만 준다(예시 물건 없음), 받은 자리는 코드가 검사한다 */
 const h = vi.hoisted(() => ({ sent: [] as string[], reply: null as unknown, fix: undefined as unknown }));
-vi.mock("./llm-client", () => ({
+vi.mock("../llm-client", () => ({
   fetchCompletionMessage: async (m: unknown, p: unknown) => {
     h.sent.push(JSON.stringify([m, p]));
     // 고치기 호출(furniture_fix): h.fix 가 있으면 그 답, 없으면 못 받은 것

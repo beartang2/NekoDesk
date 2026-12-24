@@ -1,7 +1,7 @@
-import { fetchCompletionMessage } from "./llm-client";
-import type { OpenAiToolSchema } from "./types";
-import { DEFAULT_SHAPE, GIFT_COLORS, MATERIALS, MAX_PARTS, MOVES, drawShape, shapeBounds, validateShape, type GiftShape } from "../neko/engine/gift-shape";
-import { PLAYS } from "../neko/gifts";
+import { fetchCompletionMessage } from "../llm-client";
+import type { OpenAiToolSchema } from "../types";
+import { DEFAULT_SHAPE, GIFT_COLORS, MATERIALS, MAX_PARTS, MOVES, drawShape, shapeBounds, validateShape, type GiftShape } from "../../neko/engine/gift-shape";
+import { PLAYS } from "../../neko/gifts";
 import { invoke } from "@tauri-apps/api/core";
 
 /**

@@ -1,8 +1,8 @@
-import { fetchCompletionMessage } from "./llm-client";
-import type { OpenAiToolSchema } from "./types";
-import { DECO, DEFAULT_SHAPE, GIFT_COLORS, MAX_PARTS, drawShape, shapeBounds, validDeco, validateShape, type GiftShape } from "../neko/engine/gift-shape";
-import { GARMENT_SLOTS, WEAR_CUTS, WEAR_CUT_GUIDE, WEAR_CUT_LABEL, WEAR_CUT_SLOTS, WEAR_GRID, WEAR_GUIDE, WEAR_LABEL, cutOf, type WearCut, type WearSlot } from "../neko/look/wearSlots";
-import { DECO_FOR } from "../neko/engine/wear-cut";
+import { fetchCompletionMessage } from "../llm-client";
+import type { OpenAiToolSchema } from "../types";
+import { DECO, DEFAULT_SHAPE, GIFT_COLORS, MAX_PARTS, drawShape, shapeBounds, validDeco, validateShape, type GiftShape } from "../../neko/engine/gift-shape";
+import { GARMENT_SLOTS, WEAR_CUTS, WEAR_CUT_GUIDE, WEAR_CUT_LABEL, WEAR_CUT_SLOTS, WEAR_GRID, WEAR_GUIDE, WEAR_LABEL, cutOf, type WearCut, type WearSlot } from "../../neko/look/wearSlots";
+import { DECO_FOR } from "../../neko/engine/wear-cut";
 import { DRAW_TOKENS, GIFT_SHAPE_SCHEMA, drawingHow, partsCut } from "./gift-draw";
 
 /**

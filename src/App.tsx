@@ -42,7 +42,7 @@ import { appEvents, resolveWordchainFirstWord } from "./lib/events";
 import { relistSessions, removeSession, useSessionStore, makeSession } from "./stores/sessionStore";
 import { isBigModel, isClaudeActive, nekoNameOf, refreshNews, useSettingsStore } from "./stores/settingsStore";
 import { autoBlockReason } from "./stores/claudeBudget";
-import { startWalkBrain, type WalkBefore, type WalkBrain } from "./agent/walk";
+import { startWalkBrain, type WalkBefore, type WalkBrain } from "./agent/walk/walk";
 import { useNekoController } from "./neko/nekoHost";
 import { buildPath, fallbackLegs, hurryHome, lastWalkWith, walkingElsewhere, walkGate, walkWish, positionAt, toLatLon, toMeters, walkEnd, walkStart, WALK_MS, type SharedWalk, type Walk } from "./lib/walk/walk";
 import { watchHere } from "./lib/walk/here";

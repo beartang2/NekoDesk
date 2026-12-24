@@ -1,9 +1,9 @@
-import guide from "./knowledge/program.md?raw";
-import { fetchCompletionMessage } from "./llm-client";
-import { urlKey } from "./tools/news";
-import { checkProgram, checkReport, CODE_MAX, CHECK_KIND_TEXT, type CheckResult } from "../lib/sandbox/progBox";
-import { parseProgram, PROGRAM_LIMIT, type GiftProgram } from "../neko/gifts";
-import type { OpenAiToolSchema } from "./types";
+import guide from "../knowledge/program.md?raw";
+import { fetchCompletionMessage } from "../llm-client";
+import { urlKey } from "../tools/news";
+import { checkProgram, checkReport, CODE_MAX, CHECK_KIND_TEXT, type CheckResult } from "../../lib/sandbox/progBox";
+import { parseProgram, PROGRAM_LIMIT, type GiftProgram } from "../../neko/gifts";
+import type { OpenAiToolSchema } from "../types";
 
 /**
  * 공부 산책의 만들기·확인·고치기(맥 전용 — docs/neko-program-gift.md §3·§5·§6). 실행 상자(lib/progBox)를 부르므로 walk.ts 가

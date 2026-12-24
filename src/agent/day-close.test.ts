@@ -23,7 +23,7 @@ vi.mock("../api/tauri", () => ({
   memoryApi: { list: h.memories },
   giftsApi: { add: async () => {}, patch: async () => true, remove: async () => {} },
 }));
-vi.mock("./gift-draw", () => ({ drawGift: h.draw }));
+vi.mock("./walk/gift-draw", () => ({ drawGift: h.draw }));
 vi.mock("../neko/weather/weatherNow", () => ({ weatherNowSnapshot: () => h.weather }));
 vi.mock("./neko-mind", () => ({ loadMind: async () => ({ notes: h.dreams, topics: [] }) }));
 vi.mock("./llm-client", () => ({

@@ -19,7 +19,7 @@ vi.mock("../agent/neko-mind", () => ({
   mindMaterial: vi.fn(() => ["재료"]),
   recentInterests: vi.fn(async () => []),
 }));
-vi.mock("../agent/gift-draw", () => ({ drawGift: h.draw }));
+vi.mock("../agent/walk/gift-draw", () => ({ drawGift: h.draw }));
 
 import { GIFT_COLORS, drawShape, setShapeAccent, shapeBounds, validateShape } from "./engine/gift-shape";
 import { decorItems, useNekoGifts, type NekoGift } from "./gifts";

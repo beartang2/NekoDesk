@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import type { NekoActivity, NekoFeeling } from "./engine/neko-engine";
 import { ONE_SHOT } from "./director/toolActivity";
 import { useDevTools } from "./devTools";
-import { maybeDraw } from "../agent/neko-drawing";
+import { maybeDraw } from "../agent/walk/neko-drawing";
 import { currentLean, loadMind, noteActivity } from "../agent/neko-mind";
 import { followState, leaderStateAt, leaderUsedAt, onPresence, perfOf } from "./presence";
 import { appEvents } from "../lib/events";
