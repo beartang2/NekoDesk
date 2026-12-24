@@ -23,7 +23,7 @@ vi.mock("../api/tauri", () => ({
 
 import { useCatRpg, resetRpgSync } from "./useCatRpg";
 import { flushPet, resetPetGauge } from "../lib/petGauge";
-import { resetNeedsSync } from "../neko/director/needsStore";
+import { resetNeedsSync, useNekoNeeds } from "../neko/director/needsStore";
 
 const today = () => new Date().toISOString().slice(0, 10);
 beforeEach(() => {
@@ -52,6 +52,14 @@ describe("놀이 게이지(서버 기준)", () => {
     await waitFor(() => expect(h.sent).toHaveLength(1));
     expect((h.sent[0].init as { play: number }).play).toBeCloseTo(64, 0);
     await waitFor(() => expect(result.current.state.play).toBeCloseTo(64, 0));
+  });
+
+  it("쓰던 앱을 켜면 생일이 첫 커밋 날(2026-03-30)로 바뀌고, 맞추는 키(neko_needs)에도 적어 다른 기기에 알린다", async () => {
+    h.legacy = JSON.stringify({ birthday: "2026-11-20", hunger: 50, play: 64, lastTick: new Date().toISOString(), feedCountToday: 0, feedDate: today() });
+    const { result } = renderHook(() => useCatRpg());
+    await waitFor(() => expect(result.current.state.birthday).toBe("2026-03-30"));
+    expect(result.current.dayCount).toBe(Math.max(1, Math.floor((Date.now() - Date.parse("2026-03-30")) / 86_400_000) + 1));
+    await waitFor(() => expect(useNekoNeeds.getState().born).toBe("2026-03-30"));
   });
 
   it("옛 서버면 예전 방식 그대로(이 기기에서 줄이고 cat_rpg_state 에 적는다)", async () => {
