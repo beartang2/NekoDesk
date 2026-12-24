@@ -1,7 +1,7 @@
 import React from "react";
 import { ArrowRight } from "lucide-react";
-import { NekoPortrait } from "../neko/NekoPortrait";
-import { newsReadyOf, useSettingsStore } from "../stores/settingsStore";
+import { NekoPortrait } from "../../neko/NekoPortrait";
+import { newsReadyOf, useSettingsStore } from "../../stores/settingsStore";
 import "./ChatEmptyState.css";
 
 /**

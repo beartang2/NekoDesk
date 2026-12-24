@@ -9,7 +9,7 @@ import { useRef, useState } from "react";
  */
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null) }));
 
-import { CompactSummaryBar } from "./ChatBanners";
+import { CompactSummaryBar } from "./chat/ChatBanners";
 import { CommandPalette } from "./CommandPalette";
 import { showPhoneViewer, PhoneViewer } from "./viewer/PhoneViewer";
 import { Collapse, FoldSlot, smoothToggle, useRowsTween } from "./ui";

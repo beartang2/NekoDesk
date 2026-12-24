@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "motion/react";
-import type { PlanStep } from "../agent/plan";
-import { EASE } from "./ui";
+import type { PlanStep } from "../../agent/plan";
+import { EASE } from "../ui";
 import "./PlanChecklist.css";
 
 /**

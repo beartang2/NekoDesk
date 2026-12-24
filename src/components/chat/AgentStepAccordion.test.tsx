@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 
 const platform = vi.hoisted(() => ({ IS_PHONE: false }));
-vi.mock("../lib/platform", () => platform);
+vi.mock("../../lib/platform", () => platform);
 
 import { AgentStepAccordion } from "./AgentStepAccordion";
-import type { AgentStep } from "../agent/types";
+import type { AgentStep } from "../../agent/types";
 
 const step = (id: number, thought: string, o: Partial<AgentStep> = {}): AgentStep =>
   ({ id, thought, tool: "todo.list", params: {}, result: null, summary: "할 일 없음", status: "done", ...o });

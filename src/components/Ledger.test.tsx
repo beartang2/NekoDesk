@@ -35,7 +35,7 @@ const platform = vi.hoisted(() => ({ IS_PHONE: false }));
 vi.mock("../lib/platform", () => platform);
 
 import { LedgerPage, LedgerWindow, openLedger } from "./Ledger";
-import { AgentStepAccordion } from "./AgentStepAccordion";
+import { AgentStepAccordion } from "./chat/AgentStepAccordion";
 import { usePhonePanel } from "../neko/panel";
 
 const entry = (id: number | null, day: string, title: string, amount: number, over: Partial<LedgerEntry> = {}): LedgerEntry => ({

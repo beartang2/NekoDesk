@@ -18,10 +18,10 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}), e
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
 vi.mock("@crabnebula/tauri-plugin-drag", () => ({ startDrag: h.startDrag }));
 const platform = vi.hoisted(() => ({ IS_PHONE: false }));
-vi.mock("../lib/platform", () => platform);
+vi.mock("../../lib/platform", () => platform);
 
 import { Attachments } from "./Attachments";
-import type { AttachedFile } from "../hooks/useAgentLoop";
+import type { AttachedFile } from "../../hooks/useAgentLoop";
 
 const file = (name: string, kind: "pdf" | "docx" | "xlsx" | "pptx" | "hwpx" = "docx"): AttachedFile =>
   ({ name, content: "", size: 20_480, type: "application/octet-stream", doc: { hash: "abc", kind, parts: 3 } });

@@ -1,12 +1,12 @@
 // 대화 창의 띠: 확인·되묻기·오류·요약(App.tsx 에서 옮김)
 import ReactMarkdown from "react-markdown";
-import { MD_PLUGINS, MD_SAFE } from "../lib/chat/markdown";
+import { MD_PLUGINS, MD_SAFE } from "../../lib/chat/markdown";
 import { ConfirmPreview } from "./ConfirmPreview";
-import { stripThink } from "../lib/replyTags";
-import type { PendingConfirm, PendingClarify } from "../hooks/useAgentLoop";
-import type { PermissionDecision } from "../agent/types";
+import { stripThink } from "../../lib/replyTags";
+import type { PendingConfirm, PendingClarify } from "../../hooks/useAgentLoop";
+import type { PermissionDecision } from "../../agent/types";
 import { ChevronDown } from "lucide-react";
-import { Fold } from "./Fold";
+import { Fold } from "../Fold";
 
 /** 규칙 키에서 사람이 읽을 부분만 꺼낸다. `code.exec:shell:git status` → `git status`. */
 function ruleLabel(ruleKey: string): string {

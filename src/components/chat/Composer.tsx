@@ -1,16 +1,16 @@
 // 입력창(App.tsx 에서 옮김)
 import React, { useRef, useEffect, useState } from "react";
-import { IS_PHONE } from "../lib/platform";
+import { IS_PHONE } from "../../lib/platform";
 import { createPortal } from "react-dom";
 import { Paperclip, ArrowUp, Loader2, Zap, X } from "lucide-react";
-import { historyStep, type HistoryPos } from "../lib/chat/input-history";
+import { historyStep, type HistoryPos } from "../../lib/chat/input-history";
 import { Attachments } from "./Attachments";
-import { FoldSlot } from "./ui";
+import { FoldSlot } from "../ui";
 import { EffortPicker } from "./EffortPicker";
-import { type QueuedMessage } from "../hooks/useAgentLoop";
-import { isAutoApprove, setAutoApprove } from "../agent/permissions";
-import { useAttach } from "../hooks/useAttach";
-import type { AttachedFile } from "../hooks/useAgentLoop";
+import { type QueuedMessage } from "../../hooks/useAgentLoop";
+import { isAutoApprove, setAutoApprove } from "../../agent/permissions";
+import { useAttach } from "../../hooks/useAttach";
+import type { AttachedFile } from "../../hooks/useAgentLoop";
 
 /** 저장해둔 첨부 JSON 을 되살린다. 깨져 있으면 첨부 없이 글만 보여준다. */
 export function parseAttachments(raw: string | null | undefined): AttachedFile[] | undefined {

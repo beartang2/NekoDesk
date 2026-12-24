@@ -6,8 +6,8 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null) }));
 
 import { EffortPicker } from "./EffortPicker";
-import { useEffort } from "../lib/effort";
-import { useSettingsStore } from "../stores/settingsStore";
+import { useEffort } from "../../lib/effort";
+import { useSettingsStore } from "../../stores/settingsStore";
 
 const dots = () => screen.getAllByRole("radio");
 const checked = () => dots().find((d) => d.getAttribute("aria-checked") === "true")?.textContent;

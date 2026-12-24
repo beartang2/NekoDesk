@@ -1,6 +1,6 @@
-import { FIGURE_LINE } from "../agent/newsFigures";
-import type { ConfirmFigures } from "../agent/types";
-import { openViewer } from "./viewer/Viewer";
+import { FIGURE_LINE } from "../../agent/newsFigures";
+import type { ConfirmFigures } from "../../agent/types";
+import { openViewer } from "../viewer/Viewer";
 
 const png = (base64: string) => `data:image/png;base64,${base64}`;
 

@@ -111,7 +111,7 @@ describe("새 말풍선", () => {
   });
 
   it("빈 대화의 첫 질문은 떠오르고, 이미 넘쳐 굴리는 목록에 붙은 말은 목록이 실어 올린다(제 힘으로는 안 떠오른다). 출렁임은 없다", { timeout: 60000 }, async () => {
-    const { ChatMessages, arrive } = await import("./components/ChatMessages");
+    const { ChatMessages, arrive } = await import("./components/chat/ChatMessages");
     const m = (id: string, isStreaming = false) => ({ id, role: "user", content: id, time: "", isStreaming }) as never;
     expect([...arrive(new Set(), [m("q"), m("a", true)], false)]).toEqual([["q", "fresh"], ["a", "fresh"]]);
     expect([...arrive(new Set(), [m("x"), m("y")], false)]).toEqual([]);                    // 연 순간 읽은 것

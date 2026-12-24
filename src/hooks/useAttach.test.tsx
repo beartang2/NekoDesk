@@ -30,7 +30,7 @@ vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
 vi.mock("@crabnebula/tauri-plugin-drag", () => ({ startDrag: vi.fn() }));
 
 import { useAttach } from "./useAttach";
-import { Attachments } from "../components/Attachments";
+import { Attachments } from "../components/chat/Attachments";
 import { getFile } from "../agent/file-store";
 import type { AttachedFile } from "./useAgentLoop";
 

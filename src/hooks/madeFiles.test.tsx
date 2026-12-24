@@ -7,7 +7,7 @@ const h = vi.hoisted(() => ({ invoke: vi.fn(async (cmd: string, ..._a: unknown[]
 vi.mock("@tauri-apps/api/core", () => ({ invoke: h.invoke }));
 
 import { buildHistory, buildLlmContent, madeAttachment, serializeAttachments, serializeMeta, type ChatMessage } from "./useAgentLoop";
-import { Attachments } from "../components/Attachments";
+import { Attachments } from "../components/chat/Attachments";
 import { madeText } from "../components/viewer/docOpen";
 import { madeFiles } from "../lib/sandbox/pyBox";
 

@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { create } from "zustand";
-import { maskHome } from "../lib/home";
-import { stripPetState } from "../lib/replyTags";
+import { maskHome } from "../../lib/home";
+import { stripPetState } from "../../lib/replyTags";
 import {
   Activity,
   BookOpen,
@@ -32,9 +32,9 @@ import {
   Wrench,
   X,
   type LucideIcon, FlaskConical, Music, Newspaper, SlidersHorizontal, Wallet } from "lucide-react";
-import type { AgentStep, ToolName } from "../agent/types";
-import { INTERNAL_TOOLS } from "../agent/agent-context";
-import { openLedger } from "./Ledger";
+import type { AgentStep, ToolName } from "../../agent/types";
+import { INTERNAL_TOOLS } from "../../agent/agent-context";
+import { openLedger } from "../Ledger";
 import "./AgentStepAccordion.css";
 
 // ── Tool presentation ─────────────────────────────────────────────────────────

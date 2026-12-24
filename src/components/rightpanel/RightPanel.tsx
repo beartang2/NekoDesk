@@ -6,7 +6,7 @@ import { listen } from "@tauri-apps/api/event";
 import { startDrag } from "@crabnebula/tauri-plugin-drag";
 import { todosApi, scheduleApi, settingsApi, shelfApi, type ShelfItem } from "../../api/tauri";
 import { shelfPick } from "./shelfPick";
-import { formatBytes } from "../Attachments";
+import { formatBytes } from "../chat/Attachments";
 import { appEvents } from "../../lib/events";
 import { syncCanvasToBox } from "../../lib/canvas";
 import { useRevealChildren, useScrollEdges } from "../../hooks/useScrollReveal";

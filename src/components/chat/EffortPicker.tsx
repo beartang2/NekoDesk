@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Brain } from "lucide-react";
-import { EFFORTS, claudeModelOf, findClaudeModel } from "../lib/claude-models";
-import { useEffort } from "../lib/effort";
-import { useSettingsStore } from "../stores/settingsStore";
-import { useLeaving } from "./Fold";
+import { EFFORTS, claudeModelOf, findClaudeModel } from "../../lib/claude-models";
+import { useEffort } from "../../lib/effort";
+import { useSettingsStore } from "../../stores/settingsStore";
+import { useLeaving } from "../Fold";
 import "./EffortPicker.css";
 
 /**

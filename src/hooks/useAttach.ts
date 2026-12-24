@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AttachedFile } from "./useAgentLoop";
-import type { ChipFile } from "../components/Attachments";
+import type { ChipFile } from "../components/chat/Attachments";
 import { storeFile, removeFile } from "../agent/file-store";
 import { resizeImageForLlm, splitTall } from "../lib/image/image";
 import { docApi } from "../api/tauri";

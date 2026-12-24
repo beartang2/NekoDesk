@@ -66,14 +66,14 @@ import { useDevTools } from "./neko/devTools";
 import { buildQuickPrompt, QUICK_ASK_EVENT, type QuickAskPayload } from "./lib/quick-ask";
 import { clock, parseDbTime } from "./lib/time";
 import "./App.css";
-import { ChatMessages } from "./components/ChatMessages";
-import { ConfirmBanner, ClarifyBanner, ErrorBanner, CompactSummaryBar } from "./components/ChatBanners";
+import { ChatMessages } from "./components/chat/ChatMessages";
+import { ConfirmBanner, ClarifyBanner, ErrorBanner, CompactSummaryBar } from "./components/chat/ChatBanners";
 import { FoldSlot } from "./components/ui";
-import { parseAttachments, Composer } from "./components/Composer";
+import { parseAttachments, Composer } from "./components/chat/Composer";
 import { useTheme, THEME_NEXT, THEME_LABEL, useZoom, TitleBar } from "./components/TitleBar";
 import { BootSplash, Sidebar } from "./components/sidebar/Sidebar";
 
-export { ChatMessages } from "./components/ChatMessages";
+export { ChatMessages } from "./components/chat/ChatMessages";
 
 // ── Session types ─────────────────────────────────────────────────────────────
 

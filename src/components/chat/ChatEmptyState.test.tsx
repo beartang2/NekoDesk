@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import appSource from "../App.tsx?raw";
+import appSource from "../../App.tsx?raw";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null) }));
-vi.mock("../neko/NekoPortrait", () => ({ NekoPortrait: () => null }));
+vi.mock("../../neko/NekoPortrait", () => ({ NekoPortrait: () => null }));
 
 import { ChatEmptyState } from "./ChatEmptyState";
-import { useSettingsStore } from "../stores/settingsStore";
+import { useSettingsStore } from "../../stores/settingsStore";
 
 const NEWS = "뉴스 기사 하나 써 줘";
 const ready = { llmUrl: "claude://claude-sonnet-5-5", newsToken: true, newsSite: "https://example.com" };
