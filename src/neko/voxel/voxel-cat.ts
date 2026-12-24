@@ -15,8 +15,6 @@ const mix = (a: readonly number[], b: readonly number[], t: number): RGB => [0, 
 const lum = (c: readonly number[]) => (c[0] * 0.299 + c[1] * 0.587 + c[2] * 0.114) / 255;
 const sup = (x: number, y: number, z: number, rx: number, ry: number, rz: number, p: number) => Math.abs(x / rx) ** p + Math.abs(y / ry) ** p + Math.abs(z / rz) ** p <= 1;
 const hash = (a: number, b: number) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
-/** 같은 색의 한 톤 짙은 것. 그늘색을 섞으면 주황 털이 때 탄 것처럼 탁해져서, 어둡게 한 만큼 진하게 한다 */
-const deeper = (c: RGB): RGB => { const l = lum(c) * 255 * 0.9; return c.map((v) => Math.max(0, Math.min(255, l + (v * 0.9 - l) * 1.3))) as RGB; };
 type Where = "body" | "head" | "ear" | "muzzle" | "leg" | "foot" | "tail";
 
 /** 자리마다의 털색. stripe = 줄무늬 자리인가 */
@@ -88,11 +86,11 @@ export function catMeshes(a: NekoAppearance): CatMeshes {
     const c = fur("ear", x, y, z); return cell(dent && z > EAR_Z - 2.4 ? pink(c) : c);
   });
   // 꺾인 끝: 이마 위로 내려앉으며 좁아지는 두 단. 앞뒤 칸(z)마다 [안쪽 칸, 바깥 칸, 맨 윗줄]을 정해 자투리 블록이 없게 한다. 밑은 머리까지
-  // 채워 옆에서 봐도 떠 있지 않고, 앞 단은 정수리 위에만 둬 이마 모서리로 흘러내리지 않는다. 한 톤 짙어 접힌 줄이 보인다
+  // 채워 옆에서 봐도 떠 있지 않고, 앞 단은 정수리 위에만 둬 이마 모서리로 흘러내리지 않는다. 색은 귀와 같다(그늘을 따로 칠하지 않는다 — 사용자 2026-12-24)
   const FOLD: Record<number, [number, number, number]> = { 9: [2, 7, 25], 10: [2, 7, 25], 11: [2, 7, 25], 12: [3, 5, 24], 13: [3, 5, 24] };
   if (a.ear === "fold") ears.fill([-9, 9, 22, 30, 9 * H, 14 * H], (x, y, z) => {
     const k = Math.floor(z / H), c = Math.floor(Math.abs(x) / H), [c0, c1, top] = FOLD[k]; if (c < c0 || c > c1 || y > (top + 1) * H || head.get(Math.floor(x / S), Math.floor(y / S), Math.floor(z / S))) return null;
-    const f = fur("ear", x, y, z); return cell(k > 9 ? deeper(f) : f);
+    return cell(fur("ear", x, y, z));
   });
   const R = tailRadii(a), n = R.length, tail = R.map((w, i) => {
     // 마디는 앞 마디와 겹쳐, 휘어도 틈이 안 보인다. 줄무늬는 마디마다 번갈아
