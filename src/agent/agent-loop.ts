@@ -335,7 +335,7 @@ async function buildGate(call: ToolCall, extra?: Record<string, unknown>): Promi
       preview: code,
       isDangerous,
       dangerReason: dangerReason ?? "",
-      ruleKey: execRuleKey(code, language),
+      ruleKey: execRuleKey(code, language, call.params["work_dir"] as string | undefined),
     };
   }
 

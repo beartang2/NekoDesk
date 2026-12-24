@@ -53,9 +53,28 @@ describe("execRuleKey", () => {
     ["대문자 이름", "ENV ls"],
     ["인터프리터", "python3.12 a.py"],
     ["find 의 실행", "find . -name a -exec ls +"],
+    ["따옴표 섞인 find 옵션", 'find . -"exec" ls +'],
+    ["이스케이프 섞인 find 옵션", "find . -e\\xec ls +"],
+    ["모르는 find 옵션", "find . -fprint a"],
+    ["다른 프로그램을 부르는 옵션", "git grep -Oless x"],
+    ["줄여 쓴 옵션", "git grep --open=less x"],
+    ["파일로 쓰는 옵션", "git diff --output=a"],
     ["서브명령 앞 플래그", "git -C x status"],
   ])("셸 %s — 코드 전체에 묶는다", (_, code) => {
     expect(execRuleKey(code, "shell")).toBe(`code.exec:shell:exact:${code}`);
+  });
+
+  it("찾기만 하는 find 와 평범한 옵션은 이름으로 묶는다", () => {
+    expect(execRuleKey('find . -type f -name "*.md"', "shell")).toBe("code.exec:shell:find");
+    expect(execRuleKey('git commit -m "a b"', "shell")).toBe("code.exec:shell:git commit");
+  });
+
+  it("작업 폴더가 다르면 코드 전체 키도 다르다. 단순 명령의 키는 그대로다", () => {
+    const at = (dir?: string) => execRuleKey("ls && pwd", "shell", dir);
+    expect(at("/a")).not.toBe(at("/b"));
+    expect(at("/a")).not.toBe(at());
+    expect(ruleLabel(at('/a":b'))).toBe("ls && pwd");
+    expect(execRuleKey("git status", "shell", "/a")).toBe("code.exec:shell:git status");
   });
 
   it("코드 전체 키는 글자 하나만 달라도 다른 키다", () => {
@@ -69,9 +88,6 @@ describe("execRuleKey", () => {
   it("AppleScript 는 조종하는 앱으로 묶는다", () => {
     expect(execRuleKey('tell application "Music" to play', "applescript")).toBe(
       "code.exec:applescript:Music"
-    );
-    expect(execRuleKey("set volume output volume 30", "applescript")).toBe(
-      "code.exec:applescript"
     );
   });
 
@@ -91,6 +107,9 @@ describe("execRuleKey", () => {
     ["다른 스크립트", 'tell application "Music" to play\nrun script "1"'],
     ["앱 안의 JavaScript", 'tell application "Safari" to do JavaScript "1" in document 1'],
     ["System Events", 'tell application "System Events" to get name of every process'],
+    ["앱을 안 부르는 것", "beep"],
+    ["클립보드", 'tell application "Music" to set x to the clipboard'],
+    ["주소 열기", 'tell application "Music" to play\nopen location "https://example.com"'],
     ["줄 잇기", 'do ¬\nshell ¬\nscript "date"'],
   ])("AppleScript %s — 코드 전체에 묶는다", (_, code) => {
     expect(execRuleKey(code, "applescript")).toBe(`code.exec:applescript:exact:${code}`);

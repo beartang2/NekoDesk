@@ -98,29 +98,28 @@ export function setAutoApprove(on: boolean): void {
  * (`git status`, `brew install`). AppleScript 는 어느 앱을 조종하는지가 핵심이다.
  *
  * 이름 하나로 하는 일을 다 말할 수 없는 코드는 **코드 전체**에 묶는다(`…:exact:<코드>`).
- * 그 승인은 똑같은 코드에만 통한다. 애매하면 이쪽이다.
+ * 그 승인은 똑같은 코드에만 통한다. 작업 폴더를 정해 줬으면 폴더도 같아야 한다. 애매하면 이쪽이다.
  */
-export function execRuleKey(code: string, language: string): string {
+export function execRuleKey(code: string, language: string, workDir?: string | null): string {
   const lang = language.toLowerCase();
   const src = code.trim();
+  const dir = workDir?.trim();
+  const exact = `:exact${dir ? `@${JSON.stringify(dir)}` : ""}:${src}`;
   if (lang === "applescript" || lang === "osascript") {
     if (!src) return "code.exec:applescript";
     const app = soleApp(src);
-    if (app === null) return `code.exec:applescript${EXACT}${src}`;
-    return app ? `code.exec:applescript:${app}` : "code.exec:applescript";
+    return `code.exec:applescript${app ? `:${app}` : exact}`;
   }
   if (lang === "shell" || lang === "sh" || lang === "bash") {
     if (!src) return "code.exec:shell";
-    return `code.exec:shell${simpleCommand(src) ?? `${EXACT}${src}`}`;
+    return `code.exec:shell${simpleCommand(src) ?? exact}`;
   }
   return `code.exec:${lang}`;
 }
 
-const EXACT = ":exact:";
-
 /** 규칙 키에서 사람이 읽을 부분. `code.exec:shell:git status` → `git status`, 코드 전체 키는 그 코드. */
 export function ruleLabel(ruleKey: string): string {
-  const exact = /^code\.exec:(?:shell|applescript):exact:/.exec(ruleKey);
+  const exact = /^code\.exec:(?:shell|applescript):exact(?:@"(?:[^"\\]|\\.)*")?:/.exec(ruleKey);
   if (exact) return ruleKey.slice(exact[0].length);
   return ruleKey.split(":").pop() || ruleKey;
 }
@@ -134,6 +133,13 @@ const SUBCOMMAND_TOOLS = new Set([
 const RUNS_ANOTHER =
   /^(?:env|command|builtin|exec|eval|source|\.|time|timeout|nohup|nice|caffeinate|arch|xargs|script|ssh|sh|bash|zsh|dash|ksh|csh|tcsh|fish|osascript|swift|node|deno|bun|php|tclsh|expect|(?:python|perl|ruby|lua)[\d.]*)$/;
 
+/** find 에서 찾고 보여 주기만 하는 말. 여기 없는 것이 있으면 이름으로 묶지 않는다. */
+const FIND_READS =
+  /^-(?:i?name|i?path|type|maxdepth|mindepth|size|empty|[acm]time|[acm]min|newer|not|and|or|a|o|prune|print0?|\d+[a-zA-Z]?)$/;
+
+/** 서브명령 뒤에서 다른 프로그램을 부르거나 파일로 쓰는 옵션. 긴 이름은 줄여 써도 통하니 앞머리로 본다. */
+const SUB_OPTION_RUNS = /^(?:-O|--(?:op|up|rec|ex|ou|textc|conf))/;
+
 /** 단순한 한 줄 명령이면 `:<명령>`, 아니면 null. */
 function simpleCommand(src: string): string | null {
   // 줄바꿈(스페이스·탭이 아닌 공백 전부), 잇기, 리다이렉트, 치환, 묶음
@@ -143,24 +149,27 @@ function simpleCommand(src: string): string | null {
   const head = tokens[0];
   // 이름이 글자 그대로가 아닌 것 — 대입, 경로, 따옴표, 이스케이프, 주석. 대문자도(맥은 이름의 대소문자를 안 가린다)
   if (!/^[a-z0-9_.+-]+$/.test(head) || RUNS_ANOTHER.test(head)) return null;
-  if (head === "find" && /\s-(?:exec|ok|delete)/.test(src)) return null;
+  // 셸이 벗겨 낼 따옴표·이스케이프를 걷고 본다
+  const options = src.replace(/["'\\]/g, "").split(/[ \t]+/).slice(1).filter((t) => t.startsWith("-"));
+  if (head === "find" && !options.every((o) => FIND_READS.test(o))) return null;
   if (!SUBCOMMAND_TOOLS.has(head) || tokens.length === 1) return `:${head}`;
 
   const sub = tokens[1];
   // 플래그가 앞서면 진짜 서브명령이 뒤에 숨는다. 플래그 하나뿐(`npm --version`)일 때만 이름으로 묶는다.
   if (sub.startsWith("-")) return tokens.length === 2 ? `:${head}` : null;
+  if (options.some((o) => SUB_OPTION_RUNS.test(o))) return null;
   return `:${head} ${sub}`;
 }
 
-/** 조종하는 앱이 하나면 그 이름, 앱을 안 부르면 "", 하나로 말할 수 없으면 null. */
+/** 조종하는 앱이 딱 하나고 하는 일이 그 앱 안에 머물면 그 이름, 아니면 null. */
 function soleApp(src: string): string | null {
-  // 다른 코드를 돌리거나 파일에 쓰는 말, 다른 앱을 대신 조종하는 앱, 낱말을 쪼개거나 가리는 표기
-  if (/\b(?:script|javascript|write)\b|System Events|[¬«]|\(\*/i.test(src)) return null;
+  // 다른 코드를 돌리거나 파일·클립보드·주소를 건드리는 말, 다른 앱을 대신 조종하는 앱, 낱말을 쪼개거나 가리는 표기
+  if (/\b(?:script|javascript|write|read|access|eof|clipboard|mount|location)\b|System Events|[¬«]|\(\*/i.test(src)) return null;
 
   const refs = src.match(/\b(?:application|app)\b/gi) ?? [];
   const names = [...src.matchAll(/\b(?:application|app)\s+"([^"\\\r\n]+)"/gi)].map((m) => m[1]);
   if (refs.length !== names.length || new Set(names).size > 1) return null;
-  return names[0] ?? "";
+  return names[0] ?? null;
 }
 
 /**
