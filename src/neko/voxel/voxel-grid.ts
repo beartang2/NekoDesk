@@ -1,5 +1,5 @@
 /** 도형 → 블록 칸. 화면·캔버스를 안 쓰는 셈만 있다(테스트·워커에서도 돈다) */
-import { rgbFor, type GiftPart, type GiftShape } from "../engine/gift-shape";
+import { rgbFor } from "../engine/gift-shape";
 import type { VoxelMove, VoxelPart, VoxelShape } from "./voxel-shape";
 
 /** 블록 하나: 색(0~255), 비침, 스스로 빛나나 */
@@ -58,7 +58,7 @@ function solid(p: VoxelPart, s: number, flip: boolean): Test {
     in: (a, b, c) => { const t = Math.min(1, Math.max(0, ((a - x) * D[0] + (b - y) * D[1] + (c - z) * D[2]) / L)); return Math.hypot(a - x - D[0] * t, b - y - D[1] * t, c - z - D[2] * t) <= r; } };
 }
 
-const family = (c: string) => c.split(".")[0];
+export const family = (c: string) => c.split(".")[0];
 /** 형식대로 적은 모양 → 블록 덩어리들. s = 블록 한 변 */
 export function gridOf(shape: VoxelShape, s: number): Chunk[] {
   const still: Chunk = { grid: new Grid(s), axis: [0, 0, 0] }, out = [still];
@@ -71,49 +71,6 @@ export function gridOf(shape: VoxelShape, s: number): Chunk[] {
     to.grid.fill([t.box[0], t.box[1], Math.max(0, t.box[2]), t.box[3], t.box[4], t.box[5]], (x, y, z, i, j, k) => { if (!t.in(x, y, z)) return null; hit = true; if (p.cut) { to.grid.set(i, j, k, null); return null; } return cell; });
     // 어느 칸 가운데도 못 덮은 작은 것: 가운데가 든 칸 하나는 놓는다
     if (!hit && !p.cut) to.grid.set(Math.floor(mid(0) / s), Math.max(0, Math.floor(mid(1) / s)), Math.floor(mid(2) / s), cell);
-  }
-  return out;
-}
-
-/* ---------- 이미 있는 2D 그림(GiftShape) → 블록 ----------
-   옆에서 본 그림이라 두께를 지어낸다: 둥근 도형은 공처럼 부풀리고, 각진 도형은 판으로 세운다. 위에 덧그린 도형은 앞뒤 겉을 물들이고(점·선)
-   한 칸 도드라진다(면). */
-type Flat = { x0: number; x1: number; y0: number; y1: number; round: boolean; thin: boolean; in: (x: number, y: number) => boolean };
-const spline = (P: [number, number][]) => { const o: [number, number][] = [], n = P.length; for (let i = 0; i < n; i++) { const [a, b, c, d] = [-1, 0, 1, 2].map((q) => P[(i + q + n) % n]); for (let u = 0; u < 1; u += 0.2) o.push([0, 1].map((q) => 0.5 * (2 * b[q] + (c[q] - a[q]) * u + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * u * u + (3 * b[q] - a[q] - 3 * c[q] + d[q]) * u ** 3)) as [number, number]); } return o; };
-function flat(p: GiftPart, s: number): Flat {
-  if (p.t === "circle" || p.t === "dot" || p.t === "ellipse") {
-    const rx = Math.max(p.t === "ellipse" ? p.rx : p.r, s * 0.55), ry = Math.max(p.t === "ellipse" ? p.ry : p.r, s * 0.55), a = p.t === "ellipse" ? p.rot : 0, R = Math.max(rx, ry), c = Math.cos(a), n = Math.sin(a);
-    return { x0: p.x - R, x1: p.x + R, y0: p.y - R, y1: p.y + R, round: true, thin: p.t === "dot", in: (x, y) => { const u = x - p.x, v = y - p.y; return ((u * c + v * n) / rx) ** 2 + ((v * c - u * n) / ry) ** 2 <= 1; } };
-  }
-  if (p.t === "rrect") {
-    const w = Math.max(p.w, s) / 2, h = Math.max(p.h, s) / 2, r = Math.min(p.rad, w, h), R = Math.hypot(w, h), c = Math.cos(p.rot), n = Math.sin(p.rot);
-    return { x0: p.x - R, x1: p.x + R, y0: p.y - R, y1: p.y + R, round: r >= Math.min(w, h) * 0.9, thin: false, in: (x, y) => { const u = x - p.x, v = y - p.y; return Math.hypot(Math.max(0, Math.abs(u * c + v * n) - w + r), Math.max(0, Math.abs(v * c - u * n) - h + r)) <= r + 1e-6; } };
-  }
-  const pts = p.t === "poly" && p.curve ? spline(p.pts) : p.pts, xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]), pad = p.t === "line" ? Math.max(p.w / 2, s * 0.55) : 0;
-  const box = { x0: Math.min(...xs) - pad, x1: Math.max(...xs) + pad, y0: Math.min(...ys) - pad, y1: Math.max(...ys) + pad };
-  if (p.t === "line") return { ...box, round: true, thin: true, in: (x, y) => pts.some((b, i) => { if (!i) return false; const a = pts[i - 1], dx = b[0] - a[0], dy = b[1] - a[1], t = Math.min(1, Math.max(0, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t) <= pad; }) };
-  return { ...box, round: p.curve === true, thin: false, in: (x, y) => { let on = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [a, b] = pts[i], [c, d] = pts[j]; if (b > y !== d > y && x < ((c - a) * (y - b)) / (d - b) + a) on = !on; } return on; } };
-}
-/** 2D 그림 → 블록 덩어리들. 액자 안의 그림(img)은 블록으로 안 바꾼다(그림은 평면 그대로 건다) */
-export function gridOfFlat(shape: GiftShape, s: number): Chunk[] {
-  const still: Chunk = { grid: new Grid(s), axis: [0, 0, 0] }, out = [still], front = new Map<string, number>(), id = (i: number, j: number) => `${i},${j}`;
-  for (const p of shape.parts) {
-    const f = flat(p, s), at: [number, number][] = [], on = new Set<string>();
-    for (let i = Math.floor(f.x0 / s); i < Math.ceil(f.x1 / s); i++) for (let j = Math.max(0, Math.floor(-f.y1 / s)); j < Math.ceil(-f.y0 / s); j++) if (f.in((i + 0.5) * s, -(j + 0.5) * s)) { at.push([i, j]); on.add(id(i, j)); }
-    if (!at.length) { const i = Math.floor((f.x0 + f.x1) / 2 / s), j = Math.max(0, Math.floor(-(f.y0 + f.y1) / 2 / s)); at.push([i, j]); on.add(id(i, j)); }
-    // 가장자리에서 몇 칸 안쪽인가
-    const deep = new Map<string, number>(); let edge = at, n = 0;
-    while (edge.length) { n++; const left: [number, number][] = [], now: string[] = []; for (const [i, j] of edge) (([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).some(([a, b]) => { const q = id(i + a, j + b); return !on.has(q) || deep.has(q); }) ? now.push(id(i, j)) : left.push([i, j])); if (!now.length) { left.forEach(([i, j]) => deep.set(id(i, j), n)); break; } now.forEach((q) => deep.set(q, n)); edge = left; }
-    const cell: Cell = { c: rgbFor(p.c), a: p.a ?? (p.m === "glass" ? 0.55 : 1), e: !!shape.glow && family(p.c) === family(shape.glow) };
-    const under = at.filter(([i, j]) => front.has(id(i, j))).length / at.length, laid = !p.mv && under > 0.6, plate = Math.max(1, Math.round(n * 0.7));
-    let to = still;
-    if (p.mv) { const cx = (f.x0 + f.x1) / 2, cy = (f.y0 + f.y1) / 2; to = { grid: new Grid(s), mv: p.mv, axis: [p.ax ?? cx, -(p.ay ?? (p.mv === "swing" ? f.y0 : cy)), 0] }; out.push(to); }
-    for (const [i, j] of at) {
-      const q = id(i, j), d = deep.get(q)!, own = f.thin ? 1 : f.round ? Math.max(1, Math.round(Math.sqrt(Math.max(0, n * n - (n - d) ** 2)) * 0.85)) : Math.min(plate, d + 1), was = p.mv ? 0 : front.get(q) ?? 0;
-      const h = laid ? was + (f.thin || n < 2 ? 0 : 1) : Math.max(own, was);
-      for (let k = -h; k < h; k++) if (!laid || k < -was + 1 || k >= was - 1 || !to.grid.get(i, j, k)) to.grid.set(i, j, k, cell);
-      if (!p.mv) front.set(q, h);
-    }
   }
   return out;
 }

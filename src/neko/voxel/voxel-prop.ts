@@ -3,7 +3,8 @@ import { glowAt, rgbFor, type GiftShape } from "../engine/gift-shape";
 import { FREE_U } from "../engine/furniture-art";
 import { BLOCK, CAT_H } from "./voxel-cat";
 import { around, ident, mul, place, type Mat4 } from "./voxel-gl";
-import { Grid, gridOf, gridOfFlat, type Chunk } from "./voxel-grid";
+import { gridOfFlat, type About } from "./voxel-form";
+import { Grid, gridOf, type Chunk } from "./voxel-grid";
 import { MeshBuilder, meshOf, type MeshData } from "./voxel-mesh";
 import type { VoxelShape } from "./voxel-shape";
 
@@ -13,7 +14,7 @@ export const SCALE: Record<PropKind, number> = { furniture: CAT_H / FREE_U, gift
 /** 가구는 고양이와 같은 블록, 작은 선물은 절반 블록 */
 const CELL: Record<PropKind, number> = { furniture: BLOCK, gift: BLOCK / 2 };
 
-export interface PropPart { mesh: MeshData; mv?: Chunk["mv"]; axis: [number, number, number] }
+export interface PropPart { mesh: MeshData; /** 세계 크기의 블록(부딪힘 — voxel-physics) */ grid: Grid; mv?: Chunk["mv"]; axis: [number, number, number] }
 export interface Prop {
   parts: PropPart[];
   /** 세계 크기의 테두리(바닥 그림자·놓을 자리) */
@@ -23,8 +24,9 @@ export interface Prop {
 }
 export const isVoxel = (s: VoxelShape | GiftShape): s is VoxelShape => (s.parts as { t: string }[]).some((p) => ["box", "ball", "tube", "cone", "bar"].includes(p.t));
 
-export function propOf(shape: VoxelShape | GiftShape, kind: PropKind): Prop {
-  const k = SCALE[kind], vox = isVoxel(shape), chunks = (vox ? gridOf(shape, CELL[kind] / k) : gridOfFlat(shape, CELL[kind] / k)).filter((c) => c.grid.cells.size);
+/** about = 이름·설명. 2D 그림을 바꿀 때 무엇인지 알아야 안 보이는 쪽을 제대로 만든다(voxel-form) */
+export function propOf(shape: VoxelShape | GiftShape, kind: PropKind, about?: About): Prop {
+  const k = SCALE[kind], vox = isVoxel(shape), chunks = (vox ? gridOf(shape, CELL[kind] / k) : gridOfFlat(shape, CELL[kind] / k, about)).filter((c) => c.grid.cells.size);
   const min: [number, number, number] = [Infinity, Infinity, Infinity], max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   let blocks = 0, lit: number[] | null = null;
   const parts = chunks.map((c) => {
@@ -32,7 +34,7 @@ export function propOf(shape: VoxelShape | GiftShape, kind: PropKind): Prop {
     const b = g.bounds(); blocks += g.cells.size;
     for (let a = 0; a < 3; a++) { min[a] = Math.min(min[a], b.min[a]); max[a] = Math.max(max[a], b.max[a]); }
     g.cells.forEach((v, q) => { if (!v.e) return; const p = Grid.at(q); lit ??= [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; for (let a = 0; a < 3; a++) { lit[a] = Math.min(lit[a], p[a] * g.s); lit[a + 3] = Math.max(lit[a + 3], (p[a] + 1) * g.s); } });
-    return { mesh: meshOf(g), mv: c.mv, axis: c.axis.map((v) => v * k) as [number, number, number] };
+    return { mesh: meshOf(g), grid: g, mv: c.mv, axis: c.axis.map((v) => v * k) as [number, number, number] };
   });
   const out: Prop = { parts, min, max, blocks };
   if (shape.glow) {
