@@ -28,7 +28,7 @@ vi.mock("./WeatherWindow", () => ({ WeatherWindow: () => null }));
 vi.mock("./Wallpaper", () => ({ DockWall: () => <div data-testid="dockwall" /> }));
 vi.mock("./FurnitureLayer", () => ({ FurnitureLayer: ({ still }: { still?: boolean }) => <div data-testid={still ? "furniture-still" : "furniture"} /> }));
 vi.mock("./gifts", () => ({ useNekoGifts: { getState: () => ({ place: () => {} }) } }));
-vi.mock("./NekoAway", () => ({ NekoAway: () => <div data-testid="away" /> }));
+vi.mock("./walk/NekoAway", () => ({ NekoAway: () => <div data-testid="away" /> }));
 vi.mock("../components/WalkMap", () => ({ WalkMap: () => <div data-testid="map" /> }));
 
 import { NekoSlot } from "./NekoSlot";

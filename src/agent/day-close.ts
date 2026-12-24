@@ -10,7 +10,7 @@ import { useNekoGifts } from "../neko/gifts";
 import { DOODLE_MAX, diaryWeather, type DiaryPage } from "../neko/nekoDiary";
 import { weatherNowSnapshot } from "../neko/weatherNow";
 import { todayLine } from "../neko/specialDays";
-import { listWalkLog } from "../neko/walkLog";
+import { listWalkLog } from "../neko/walk/walkLog";
 import { cleanShownText } from "../lib/replyTags";
 import { timeZone } from "../lib/time";
 import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";

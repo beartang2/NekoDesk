@@ -6,7 +6,7 @@ import { NekoGiftPanel } from "./NekoGiftBox";
 import { usePhonePanel } from "./panel";
 import { closeSheet } from "../lib/phone";
 import { NekoAboutPage, NekoSettingsPage } from "../components/SettingsModal";
-import { WalkLogPage } from "./WalkLogPage";
+import { WalkLogPage } from "./walk/WalkLogPage";
 import { DiaryPage, useDiaryPage } from "./DiaryPage";
 import { LedgerPage } from "../components/Ledger";
 import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";

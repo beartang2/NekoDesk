@@ -1,4 +1,4 @@
-import { useNekoApp } from "./director/stores";
+import { useNekoApp } from "../director/stores";
 
 /**
  * 산책과 '앱을 쓰는 중'(App). 앱을 만지면(lastActiveAt: 입력·클릭·스크롤·밥·놀이) 졸음 타이머만 다시 건다 — 감독이 재우는 때

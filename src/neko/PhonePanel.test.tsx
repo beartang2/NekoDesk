@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render } from "@testing-library/react";
 vi.mock("./NekoCustomizeModal", () => ({ NekoCustomize: () => null }));
 vi.mock("./NekoGiftBox", () => ({ NekoGiftPanel: () => <div data-testid="gifts" /> }));
 vi.mock("../components/SettingsModal", () => ({ NekoAboutPage: () => null, NekoSettingsPage: () => null }));
-vi.mock("./WalkLogPage", () => ({ WalkLogPage: () => null }));
+vi.mock("./walk/WalkLogPage", () => ({ WalkLogPage: () => null }));
 vi.mock("../components/Ledger", () => ({ LedgerPage: () => <main className="ledger" data-testid="ledger" /> }));
 vi.mock("./DiaryPage", async () => {
   const { create } = await import("zustand");

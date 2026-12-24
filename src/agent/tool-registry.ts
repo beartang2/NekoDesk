@@ -32,7 +32,7 @@ import { REM_DATA_NOTE, appleRemLinked, remAdd, remDelete, remEdit, remLineTail,
 import { APPLE_DATA_NOTE, appleAdd, appleCalLinked, appleLineTail, appleRemove, appleUpdate, isAppleId, withAppleEvents, type AppleEvent } from "../lib/apple/appleCal";
 import { selfStateText } from "../neko/selfState";
 import { FRAME_COLORS, framePicture, sameName } from "../neko/pictureGift";
-import { listWalkLog, walkLogText } from "../neko/walkLog";
+import { listWalkLog, walkLogText } from "../neko/walk/walkLog";
 import { knowText, listKnowledge } from "./knowledge-notes";
 import { useSessionStore } from "../stores/sessionStore";
 import { SOLO_KEYS } from "../neko/director/needs";

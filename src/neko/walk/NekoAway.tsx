@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { nekoSnapshot } from "./NekoPortrait";
-import { useNekoStore } from "./nekoStore";
-import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
-import { josa } from "../lib/hangul";
+import { nekoSnapshot } from "../NekoPortrait";
+import { useNekoStore } from "../nekoStore";
+import { nekoNameOf, useSettingsStore } from "../../stores/settingsStore";
+import { josa } from "../../lib/hangul";
 import "./NekoAway.css";
 
 /**

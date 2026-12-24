@@ -14,7 +14,7 @@ vi.mock("./nekoStore", () => {
   const state = { stage: { placement: "dock", dockH: 120, sidebarH: 200 }, setStageHeight: () => {} };
   return { useNekoStore: (sel: (s: typeof state) => unknown) => sel(state) };
 });
-vi.mock("./NekoAway", () => ({ NekoAway: () => <div data-testid="away">산책 중</div> }));
+vi.mock("./walk/NekoAway", () => ({ NekoAway: () => <div data-testid="away">산책 중</div> }));
 vi.mock("../components/WalkMap", () => ({ WalkMap: () => <div data-testid="map" /> }));
 vi.mock("./NekoRoom", () => ({ RoomGifts: () => null }));
 vi.mock("./WeatherWindow", () => ({ WeatherWindow: () => null }));

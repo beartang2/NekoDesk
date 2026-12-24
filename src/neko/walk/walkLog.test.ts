@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** 산책 기록(docs/neko-walk-log.md): 칸·솎기·출처·저장·상한·도구 글. DB 는 가짜 */
 const db = vi.hoisted(() => new Map<string, string>());
-vi.mock("../api/tauri", () => ({
+vi.mock("../../api/tauri", () => ({
   settingsApi: { get: async (k: string) => db.get(k) ?? null, set: async (k: string, v: string) => void db.set(k, v) },
   walkLogApi: {
     list: async () => [...db.keys()].filter((k) => k.startsWith("walk:")).sort().map((k) => db.get(k)!),
@@ -12,7 +12,7 @@ vi.mock("../api/tauri", () => ({
 }));
 
 import { addWalkRecord, BACK_LINE, findUrls, httpSources, listWalkLog, takeWalkOffer, thinPath, WALK_LOG_GATE, WALK_LOG_MAX, walkBubble, walkChat, walkLogText, walkRecord, type WalkRecord } from "./walkLog";
-import type { Walk } from "../lib/walk/walk";
+import type { Walk } from "../../lib/walk/walk";
 
 const T0 = new Date(2026, 11, 5, 18, 10).getTime();
 const walk = (n = 10): Walk => ({

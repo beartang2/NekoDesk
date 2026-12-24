@@ -17,7 +17,7 @@ import { splitMarkdownBlocks } from "../lib/chat/markdownBlocks";
 import { addPictureGift, drawnHow } from "../neko/pictureGift";
 import { watchImageLoads } from "../lib/chat/imageStick";
 import { planJump, useChatJump } from "../lib/chat/chatJump";
-import { WALK_HREF, openWalkLog } from "../neko/walkLogOpen";
+import { WALK_HREF, openWalkLog } from "../neko/walk/walkLogOpen";
 import { modelSwitches } from "../hooks/useAgentLoop";
 import { openViewer, imageName, nowStamp } from "./viewer/Viewer";
 import { splitSvg, svgDataUrl } from "../lib/chat/svgBlocks";

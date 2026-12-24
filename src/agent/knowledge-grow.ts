@@ -1,7 +1,7 @@
 import { memoryApi, settingsApi } from "../api/tauri";
 import { timeZone } from "../lib/time";
 import { followState } from "../neko/presence";
-import { findUrls, httpSources, listWalkLog, type WalkRecord } from "../neko/walkLog";
+import { findUrls, httpSources, listWalkLog, type WalkRecord } from "../neko/walk/walkLog";
 import { autoBlockReason } from "../stores/claudeBudget";
 import { isBigModel, isClaudeActive } from "../stores/settingsStore";
 import { growNote, listKnowledge, saveNote, type KnowNote } from "./knowledge-notes";

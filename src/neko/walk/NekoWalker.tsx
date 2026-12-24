@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { createNeko, type NekoAppearance } from "./engine/neko-engine";
-import { useNekoStore } from "./nekoStore";
-import { NekoPortrait } from "./NekoPortrait";
+import { createNeko, type NekoAppearance } from "../engine/neko-engine";
+import { useNekoStore } from "../nekoStore";
+import { NekoPortrait } from "../NekoPortrait";
 
 /**
  * 산책 지도 위 네코. 걷는 동안은 걸음 프레임을 돌리고, 들른 곳에 머물거나 집에 오면 정지 그림(NekoPortrait).

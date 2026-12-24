@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { create } from "zustand";
-import { appEvents } from "../lib/events";
-import { IS_PHONE } from "../lib/platform";
-import { openPhonePanel } from "./panel";
+import { appEvents } from "../../lib/events";
+import { IS_PHONE } from "../../lib/platform";
+import { openPhonePanel } from "../panel";
 import { listWalkLog } from "./walkLog";
 
 /**

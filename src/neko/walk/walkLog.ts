@@ -1,6 +1,6 @@
-import { settingsApi, walkLogApi, type MapPlace } from "../api/tauri";
-import { walkEnd, walkStart, type LatLon, type TimedPt, type Walk } from "../lib/walk/walk";
-import { roParticle } from "../lib/hangul";
+import { settingsApi, walkLogApi, type MapPlace } from "../../api/tauri";
+import { walkEnd, walkStart, type LatLon, type TimedPt, type Walk } from "../../lib/walk/walk";
+import { roParticle } from "../../lib/hangul";
 
 /**
  * 산책 기록(docs/neko-walk-log.md). 산책 한 번 = 맞추는 설정 키 하나(`walk:<id>`) — 맥·폰이 같이 보고, 서버로는 암호문으로 한 건씩 간다.

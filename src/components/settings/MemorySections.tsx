@@ -14,7 +14,7 @@ import { NekoBrain, regionColor } from "../../neko/NekoBrain";
 import { useNekoStore } from "../../neko/nekoStore";
 import { Collapse, IconButton, listItem, smoothToggle, useRowsTween } from "../ui";
 import { Fold } from "../Fold";
-import { openWalkLog } from "../../neko/walkLogOpen";
+import { openWalkLog } from "../../neko/walk/walkLogOpen";
 import { MEMORY_CAP, nekoNameOf, useSettingsStore } from "../../stores/settingsStore";
 import { josa } from "../../lib/hangul";
 

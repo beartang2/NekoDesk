@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { mapApi, type MapSnapshot } from "../api/tauri";
-import { NekoWalker } from "../neko/NekoWalker";
+import { NekoWalker } from "../neko/walk/NekoWalker";
 import { positionAt, toMeters, walkEnd, walkedAt, type LatLon, type Pt, type Walk } from "../lib/walk/walk";
 import { HERE_RETRY_MS, hereOnce, useHere } from "../lib/walk/here";
 import "./WalkMap.css";

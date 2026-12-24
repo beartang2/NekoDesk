@@ -436,7 +436,7 @@ describe("산책 머리", () => {
   });
 
   it("말풍선 한 마디 칸은 스위치를 켰을 때만 보고 툴에 있다(꺼져 있으면 지금 그대로)", async () => {
-    const { WALK_LOG_GATE } = await import("../neko/walkLog");
+    const { WALK_LOG_GATE } = await import("../neko/walk/walkLog");
     const props = () => JSON.stringify(completion.mock.calls.map((c) => c[1]).filter((p) => JSON.stringify(p).includes("walk_report")).pop());
     const was = WALK_LOG_GATE.chatless; // 지금은 켜져 있다 — 끈 모습부터 본다
     WALK_LOG_GATE.chatless = false;

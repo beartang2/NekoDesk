@@ -15,14 +15,14 @@ vi.mock("@tauri-apps/api/core", () => ({
   }),
 }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}), emit: vi.fn(async () => {}), emitTo: vi.fn(async () => {}) }));
-vi.mock("../components/WalkMap", () => ({ WalkMap: ({ walk }: { walk: { home: unknown; done?: boolean; path: unknown[]; pin?: { name: string } } }) => <div data-testid="map" data-done={String(!!walk.done)} data-home={JSON.stringify(walk.home)} data-pin={walk.pin?.name ?? ""} /> }));
+vi.mock("../../components/WalkMap", () => ({ WalkMap: ({ walk }: { walk: { home: unknown; done?: boolean; path: unknown[]; pin?: { name: string } } }) => <div data-testid="map" data-done={String(!!walk.done)} data-home={JSON.stringify(walk.home)} data-pin={walk.pin?.name ?? ""} /> }));
 const platform = vi.hoisted(() => ({ IS_PHONE: false }));
-vi.mock("../lib/platform", () => platform);
+vi.mock("../../lib/platform", () => platform);
 
 import { WalkLogPage } from "./WalkLogPage";
 import { openWalkLog, useWalkLogPage, useWalkUnread } from "./walkLogOpen";
-import { useNekoGifts } from "./gifts";
-import { usePhonePanel } from "./panel";
+import { useNekoGifts } from "../gifts";
+import { usePhonePanel } from "../panel";
 import type { WalkRecord } from "./walkLog";
 
 const T0 = Date.UTC(2026, 11, 1, 6, 10);
