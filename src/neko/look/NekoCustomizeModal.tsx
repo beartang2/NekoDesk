@@ -39,7 +39,7 @@ const PATTERNS: Opt<NekoPattern>[] = [
 const BUILDS: Opt<NekoAppearance["build"]>[] = [{ key: "slim", name: "날씬" }, { key: "normal", name: "보통" }, { key: "chubby", name: "통통" }];
 const LEGS: Opt<NekoAppearance["legs"]>[] = [{ key: "short", name: "짧게" }, { key: "normal", name: "보통" }, { key: "long", name: "길게" }];
 const FURS: Opt<NekoAppearance["fur"]>[] = [{ key: "short", name: "단모" }, { key: "medium", name: "중모" }, { key: "long", name: "장모" }];
-const EARS: Opt<NekoAppearance["ear"]>[] = [{ key: "pointy", name: "뾰족" }, { key: "round", name: "뭉툭" }, { key: "fold", name: "접힌 귀" }];
+const EARS: Opt<NekoAppearance["ear"]>[] = [{ key: "pointy", name: "뾰족" }, { key: "round", name: "짧은 귀" }, { key: "fold", name: "접힌 귀" }];
 const TAILS: Opt<NekoAppearance["tail"]>[] = [{ key: "long", name: "길쭉" }, { key: "fluffy", name: "복슬" }, { key: "bob", name: "짧은 꼬리" }];
 const POSES: Opt<NekoPose>[] = [{ key: "stand", name: "서기" }, { key: "sit", name: "앉기" }, { key: "loaf", name: "식빵" }, { key: "lie", name: "누워 자기" }];
 

@@ -112,7 +112,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   // 귀: 귀 로컬 좌표(오른쪽 귀 기준) 밑변 두 점·끝점, round = 끝을 얼마나 둥글릴지(작을수록 둥글다)
   const EAR_SHAPES = {
     pointy: { name: "뾰족", b1: [10, -24], tip: [28, -46], b2: [31, -9], round: 0.8 },
-    round: { name: "뭉툭", b1: [9, -24], tip: [27, -40], b2: [31, -9], round: 0.45 },
+    round: { name: "짧은 귀", b1: [9, -24], tip: [27, -40], b2: [31, -9], round: 0.45 },
     fold: { name: "접힌 귀", b1: [12, -24], tip: [29, -31], b2: [30, -14], round: 0.5 },
   };
   // 꼬리: 굵기(뿌리→끝), 보이는 마디 비율, 끝을 얼마나 가늘게 모을지(taper)
