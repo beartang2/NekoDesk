@@ -74,7 +74,7 @@ export async function programAdd(p: Record<string, unknown>): Promise<ProgramAdd
   }
   if (file) return addHtml(title, p, file);
   if (IS_PHONE) throw new Error("폰엔 실험 상자가 없어 — 만든 HTML 파일은 file 로 넣어.");
-  const { checkProgram, checkReport } = await import("../lib/progBox");
+  const { checkProgram, checkReport } = await import("../lib/sandbox/progBox");
   const check = await checkProgram(code);
   if (!check.ok) throw new Error(`실행 상자에서 돌려 보다 오류가 났어 — 고쳐서 다시 불러.\n${checkReport(check, code)}`);
   const program = parseProgram({ code, gl: check.gl, topic: title, about: str(p["about"]), how: str(p["how"]), study: "", sources: [], made: new Date().toISOString() });

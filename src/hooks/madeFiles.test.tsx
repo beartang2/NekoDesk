@@ -9,7 +9,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: h.invoke }));
 import { buildHistory, buildLlmContent, madeAttachment, serializeAttachments, serializeMeta, type ChatMessage } from "./useAgentLoop";
 import { Attachments } from "../components/Attachments";
 import { madeText } from "../components/docOpen";
-import { madeFiles } from "../lib/pyBox";
+import { madeFiles } from "../lib/sandbox/pyBox";
 
 const HTML = "data:text/html;base64,PHA+aGk8L3A+";
 const page = madeAttachment({ name: "page.html", mime: "text/html", size: 9, data: HTML, path: "/out/page.html" });

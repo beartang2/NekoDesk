@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 // @ts-expect-error node 타입은 앱 tsconfig 에 없다(vitest 는 node 에서 돈다)
 import vm from "node:vm";
-import frameJs from "../../public/progframe.js?raw";
+import frameJs from "../../../public/progframe.js?raw";
 import {
   CODE_MAX, FRAME_CSP, PRELUDE_LINES, checkInputs, checkReport, clipText, fitSize, frameHtml, isBlank, modelLine, parseControls, startProgram, toStop, workerSource,
   type Control, type ProgramRun, type Stop,

@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({ check: { ok: true, gl: false } as unknown, checked: 0, phone: false, set: vi.fn(async (..._a: unknown[]) => undefined) }));
 vi.mock("../lib/platform", async (orig) => ({ ...(await orig<object>()), get IS_PHONE() { return h.phone; } }));
 vi.mock("../api/tauri", async (orig) => ({ ...(await orig<object>()), settingsApi: { get: async () => null, set: h.set }, giftsApi: { add: async () => {}, patch: async () => {}, remove: async () => {} } }));
-vi.mock("../lib/progBox", () => ({
+vi.mock("../lib/sandbox/progBox", () => ({
   checkProgram: async () => { h.checked++; return h.check; },
   checkReport: () => "줄 3 에서 멈춤",
 }));

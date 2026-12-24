@@ -1546,7 +1546,7 @@ async function phoneExec(p: Record<string, unknown>): Promise<CodeExecResult> {
   const code = String(p["code"] ?? "");
   if (p["__approved"] !== true) throw new Error("code.exec 는 승인을 거쳐야 해.");
   if (language !== "python") return { stdout: "", stderr: "이 기기에서는 Python 만 실행할 수 있어.", exit_code: 1, truncated: false };
-  const { runPython } = await import("../lib/pyBox");
+  const { runPython } = await import("../lib/sandbox/pyBox");
   const result = await runPython(code);
   appEvents.emit("coderun", result);
   execHistoryApi.save(language, code, result.stdout, result.stderr, result.exit_code).catch(() => {});

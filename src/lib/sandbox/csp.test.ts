@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import conf from "../../src-tauri/tauri.conf.json";
+import conf from "../../../src-tauri/tauri.conf.json";
 import { FRAME_CSP } from "./pyBox";
 
 /**

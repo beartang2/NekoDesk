@@ -26,7 +26,7 @@ export function NekoDevSection() {
   const runProbe = (what: "basic" | "heavy") => {
     if (IS_PHONE) return;
     setProbe("점검 중…");
-    import("../lib/progProbe")
+    import("../lib/sandbox/progProbe")
       .then((m) => m.runProgramProbe(what).then(m.formatReport))
       .then(setProbe, (e) => setProbe(`오류: ${String(e)}`));
   };

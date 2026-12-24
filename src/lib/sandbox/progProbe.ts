@@ -1,4 +1,4 @@
-import { IS_PHONE } from "./platform";
+import { IS_PHONE } from "../platform";
 import { launch, type ProgramTheme, type Stop } from "./progBox";
 import { WORKER_BLOCKED } from "./workerLock";
 

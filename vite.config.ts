@@ -6,7 +6,7 @@ import { createReadStream, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 /**
- * 폰(iOS) 빌드에만 Pyodide(WASM 파이썬) 파일을 앱에 묶는다 — 폰의 code.exec(python)이 쓴다(src/lib/pyBox.ts).
+ * 폰(iOS) 빌드에만 Pyodide(WASM 파이썬) 파일을 앱에 묶는다 — 폰의 code.exec(python)이 쓴다(src/lib/sandbox/pyBox.ts).
  * CDN 에서 받지 않는다(오프라인·사생활). 필요한 다섯 파일만(약 13.5MB), 패키지는 없다. 맥 빌드엔 넣지 않는다.
  */
 const PYODIDE_FILES: Record<string, string> = {

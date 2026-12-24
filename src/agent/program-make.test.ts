@@ -5,7 +5,7 @@ import type { LlmMessage } from "./types";
 /** 공부 산책의 만들기·확인·고치기(모의 모델·모의 확인). 실제 상자는 맥 빌드에서 점검기로 본다 */
 const { completion, check } = vi.hoisted(() => ({ completion: vi.fn(), check: vi.fn() }));
 vi.mock("./llm-client", () => ({ fetchCompletionMessage: (...a: unknown[]) => completion(...a) }));
-vi.mock("../lib/progBox", async (orig) => ({ ...(await orig<typeof import("../lib/progBox")>()), checkProgram: (...a: unknown[]) => check(...a) }));
+vi.mock("../lib/sandbox/progBox", async (orig) => ({ ...(await orig<typeof import("../lib/sandbox/progBox")>()), checkProgram: (...a: unknown[]) => check(...a) }));
 vi.mock("../api/tauri", () => ({ settingsApi: { get: vi.fn(async () => null), set: vi.fn() }, giftsApi: { add: vi.fn(), patch: vi.fn(), remove: vi.fn() } }));
 
 import { makeProgram, pickSources, studyTask } from "./program-make";

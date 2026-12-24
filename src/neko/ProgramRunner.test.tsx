@@ -41,7 +41,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ label: "neko-program", close: h.close, setTitle: h.setTitle }) }));
 vi.mock("../lib/window-theme", () => ({ syncWindowTheme: () => {}, followWindowTheme: () => () => {} }));
 vi.mock("./windowSync", () => ({ startNekoWindowSync: () => {} }));
-vi.mock("../lib/progBox", () => ({
+vi.mock("../lib/sandbox/progBox", () => ({
   startProgram: (code: string, o: (typeof h.starts)[number]["o"]) => {
     h.starts.push({ code, o });
     const r = fakeRun(code);

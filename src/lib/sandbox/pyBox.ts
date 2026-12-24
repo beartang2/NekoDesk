@@ -1,4 +1,4 @@
-import nekoDraw from "../../src-tauri/src/exec/neko_draw.py?raw";
+import nekoDraw from "../../../src-tauri/src/exec/neko_draw.py?raw";
 import { LOCK_GLOBALS_JS } from "./workerLock";
 
 /**
@@ -15,8 +15,8 @@ import { LOCK_GLOBALS_JS } from "./workerLock";
  * - 파이썬에서 JS 로 가는 모듈(js·pyodide_js)을 지우고, 워커의 네트워크·저장소 전역(fetch·WebSocket·indexedDB …)도 지운다.
  * - 30초를 넘으면 iframe 째 없앤다(무한 루프). 2분 안 쓰면 내려놓는다(메모리). 앱이 뒤로 가도 쉬던 상자는 바로 내려놓는다.
  */
-import type { MadeFile } from "../agent/types";
-import { IS_PHONE } from "./platform";
+import type { MadeFile } from "../../agent/types";
+import { IS_PHONE } from "../platform";
 
 export interface PyResult { stdout: string; stderr: string; exit_code: number; truncated: boolean; image_data_url?: string; files?: MadeFile[] }
 

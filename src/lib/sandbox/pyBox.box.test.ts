@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * 틀 속 워커는 jsdom 에서 안 도니 틀 창의 postMessage 를 갈아 끼워 pyframe.js 처럼 답한다
  */
 const h = vi.hoisted(() => ({ phone: true }));
-vi.mock("./platform", () => ({ get IS_PHONE() { return h.phone; } }));
+vi.mock("../platform", () => ({ get IS_PHONE() { return h.phone; } }));
 
 type Box = typeof import("./pyBox");
 let box: Box;

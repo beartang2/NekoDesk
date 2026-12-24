@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import nekoDraw from "../../src-tauri/src/exec/neko_draw.py?raw";
+import nekoDraw from "../../../src-tauri/src/exec/neko_draw.py?raw";
 import { loadPyodide, type PyodideInterface } from "pyodide";
 import { FRAME_CSP, frameHtml, PY_BOOT, WORKER_SOURCE } from "./pyBox";
 

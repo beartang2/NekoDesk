@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { Control, ProgramRun, ProgramTheme, Stop } from "../lib/progBox";
+import type { Control, ProgramRun, ProgramTheme, Stop } from "../lib/sandbox/progBox";
 import { IS_PHONE } from "../lib/platform";
 import { followWindowTheme, syncWindowTheme } from "../lib/window-theme";
 import { useNekoGifts } from "./gifts";
@@ -132,7 +132,7 @@ export function ProgramRunner() {
     setText("");
     setStop(null);
     // 상자는 폰 번들 경로에 안 들어가게 여기서만 불러온다(집사)
-    import("../lib/progBox")
+    import("../lib/sandbox/progBox")
       .then(({ startProgram }) => {
         const el = stage.current;
         if (!alive || !el) return;

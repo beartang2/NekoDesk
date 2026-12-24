@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 /** 폰의 code.exec: Python 만, 격리된 곳(lib/pyBox)에서. 승인은 맥과 같은 길이고 그리는 법(skill.read)도 같이 있다 */
 const h = vi.hoisted(() => ({ run: vi.fn(), invoke: vi.fn(async () => null) }));
 vi.mock("../lib/platform", () => ({ IS_PHONE: true, IS_MAC: false }));
-vi.mock("../lib/pyBox", () => ({ runPython: h.run }));
+vi.mock("../lib/sandbox/pyBox", () => ({ runPython: h.run }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: h.invoke }));
 
 import { getAllTools, getTool } from "./tool-registry";
