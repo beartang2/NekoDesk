@@ -42,12 +42,14 @@ beforeEach(() => { width = 568; phone.on = false; invoke.mockClear(); openProgra
 afterEach(cleanup);
 
 describe("실험 탭", () => {
-  it("탭은 선물 · 가구 · 실험 순서. 프로그램은 실험 탭에만 보이고 선물 탭에서는 빠진다. 고른 탭을 기억한다", () => {
+  it("탭은 선물 · 사진첩 · 가구 · 실험 순서. 프로그램은 실험 탭에만 보이고 선물·사진첩 탭에서는 빠진다. 고른 탭을 기억한다", () => {
     useNekoGifts.setState({ gifts: [gift, ...programs(1)] });
     const first = render(<NekoGiftPanel />);
-    expect(screen.getAllByRole("radio").map((b) => b.textContent)).toEqual(["선물", "가구", "실험"]);
+    expect(screen.getAllByRole("radio").map((b) => b.textContent)).toEqual(["선물", "사진첩", "가구", "실험"]);
     expect([...document.querySelectorAll(".neko-gifts__title")].map((e) => e.textContent)).toEqual(["돌멩이"]);
     expect(screen.getByText(/^선물 1개/)).toBeTruthy(); // 개수도 물건만 센다
+    tab("사진첩");
+    expect([...document.querySelectorAll(".neko-gifts__title, .neko-progs__title")]).toHaveLength(0); // 사진첩에도 안 나온다
     tab("실험");
     expect(titles()).toEqual(["실험1"]);
     expect(screen.queryByText("돌멩이")).toBeNull();
