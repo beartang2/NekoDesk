@@ -14,7 +14,7 @@ import { canSeeImages, isBigModel, isNewsReady } from "../../stores/settingsStor
 import { IS_PHONE } from "../../lib/platform";
 import { appleCalLinked } from "../../lib/apple/appleCal";
 import { useNekoStore } from "../../neko/nekoStore";
-import { lookText } from "../../neko/summarize";
+import { lookText } from "../../neko/look/summarize";
 
 interface KnowledgeEntry {
   name: string;

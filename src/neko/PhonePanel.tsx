@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, X } from "lucide-react";
-import { NekoCustomize } from "./NekoCustomizeModal";
+import { NekoCustomize } from "./look/NekoCustomizeModal";
 import { NekoGiftPanel } from "./NekoGiftBox";
 import { usePhonePanel } from "./panel";
 import { closeSheet } from "../lib/phone";

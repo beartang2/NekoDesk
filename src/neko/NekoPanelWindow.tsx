@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { followWindowTheme, syncWindowTheme } from "../lib/window-theme";
 import { startNekoWindowSync } from "./windowSync";
-import { NekoCustomize } from "./NekoCustomizeModal";
+import { NekoCustomize } from "./look/NekoCustomizeModal";
 import { NekoGiftPanel } from "./NekoGiftBox";
 
 export type NekoPanelKind = "neko-customize" | "neko-gifts";

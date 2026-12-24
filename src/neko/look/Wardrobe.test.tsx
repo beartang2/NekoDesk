@@ -11,11 +11,11 @@ vi.mock("@tauri-apps/api/event", () => ({ emit: vi.fn(async () => {}), listen: v
 
 import { Wardrobe } from "./Wardrobe";
 import { drawWearThumb } from "./WearThumb";
-import { NekoGiftPanel } from "./NekoGiftBox";
-import { useNekoGifts, type NekoGift } from "./gifts";
+import { NekoGiftPanel } from "../NekoGiftBox";
+import { useNekoGifts, type NekoGift } from "../gifts";
 import { wornBySlot } from "./wear";
-import { WEAR_BODY_OUTLINE } from "./engine/wear-frame";
-import { GARMENT_BOX, composeGarment } from "./engine/wear-cut";
+import { WEAR_BODY_OUTLINE } from "../engine/wear-frame";
+import { GARMENT_BOX, composeGarment } from "../engine/wear-cut";
 
 const shape = { v: 1 as const, parts: [{ t: "rrect" as const, x: 0, y: -16, w: 32, h: 32, rad: 0, rot: 0, c: "teal" as const }] };
 const wear = (id: string, title: string, slot: string, wornAt?: number): NekoGift =>
@@ -76,7 +76,7 @@ describe("옷장", () => {
   });
 
   it("넘침 없음: 칸은 옆으로 이어지다 줄을 바꾸고, 긴 이름은 칸 안에서 줄인다(CSS)", () => {
-    const css = readFileSync("src/neko/NekoCustomizeModal.css", "utf8") as string;
+    const css = readFileSync("src/neko/look/NekoCustomizeModal.css", "utf8") as string;
     expect(css).toMatch(/\.neko-cz__chips \{[^}]*flex-wrap: wrap;/);
     expect(css).toMatch(/\.neko-cz__chip--wear \{ max-width: 96px; \}/);
     expect(css).toMatch(/\.neko-cz__chip--wear span \{ max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; \}/);
@@ -88,7 +88,7 @@ describe("옷장", () => {
   });
 
   it("꾸미기 단계에 '옷장'이 있고, 미리보기 고양이도 입은 것을 입는다(자리마다 도형 또는 null 을 통째로)", () => {
-    const cz = readFileSync("src/neko/NekoCustomizeModal.tsx", "utf8") as string;
+    const cz = readFileSync("src/neko/look/NekoCustomizeModal.tsx", "utf8") as string;
     expect(cz).toMatch(/\{ key: "wear", icon: Shirt, title: "옷장", desc: "[^"]+" \},\n  \{ key: "finish"/); // 마지막 단계(확인) 바로 앞
     expect(cz).toContain('{STEPS[step].key === "wear" && <Wardrobe />}');
     expect(cz).toContain("preview?.setWear(Object.fromEntries(WEAR_SLOTS.map((s) => [s, worn[s]?.shape ?? null])));");

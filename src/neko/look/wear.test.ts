@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const store = new Map<string, string>();
 const dbGifts = (): Record<string, unknown>[] => JSON.parse(store.get("neko_gifts") ?? "[]");
 const saveDb = (l: Record<string, unknown>[]) => void store.set("neko_gifts", JSON.stringify(l));
-vi.mock("../api/tauri", () => ({
+vi.mock("../../api/tauri", () => ({
   settingsApi: { get: vi.fn(async (k: string) => store.get(k) ?? null), set: vi.fn(async (k: string, v: string) => void store.set(k, v)) },
   giftsApi: {
     add: vi.fn(async (g: { id: string }) => saveDb([...dbGifts().filter((x) => x.id !== g.id), g])),
@@ -20,7 +20,7 @@ vi.mock("../api/tauri", () => ({
   },
 }));
 
-import { capGifts, parseWear, useNekoGifts, type NekoGift } from "./gifts";
+import { capGifts, parseWear, useNekoGifts, type NekoGift } from "../gifts";
 import { putOn, takeOff, wearItems, wornBySlot } from "./wear";
 
 const SHAPE = { v: 1, parts: [{ t: "circle", x: 0, y: -4, r: 4, c: "red" }] };

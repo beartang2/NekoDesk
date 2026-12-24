@@ -16,11 +16,11 @@ import { Segmented } from "../components/ui";
 import { FurnitureTab, dropFurniture } from "./FurnitureTab";
 import { ProgramTab } from "./ProgramTab";
 import { PAGE_ROWS, Pager, useGridCols, usePaged } from "./Paged";
-import { putOn, takeOff, useWorn } from "./wear";
-import { isWearSlot } from "./wearSlots";
-import { WearThumb } from "./WearThumb";
+import { putOn, takeOff, useWorn } from "./look/wear";
+import { isWearSlot } from "./look/wearSlots";
+import { WearThumb } from "./look/WearThumb";
 import { isPhoto } from "./nekoPhotos";
-import "./NekoCustomizeModal.css";
+import "./look/NekoCustomizeModal.css";
 import "../components/Update.css"; // 확인 창은 새 버전 창과 같은 모양
 import { Swap, useLeaving } from "../components/Fold";
 import "./NekoGiftBox.css";

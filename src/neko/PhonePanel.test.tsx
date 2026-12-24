@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 
-vi.mock("./NekoCustomizeModal", () => ({ NekoCustomize: () => null }));
+vi.mock("./look/NekoCustomizeModal", () => ({ NekoCustomize: () => null }));
 vi.mock("./NekoGiftBox", () => ({ NekoGiftPanel: () => <div data-testid="gifts" /> }));
 vi.mock("../components/settings/SettingsModal", () => ({ NekoAboutPage: () => null, NekoSettingsPage: () => null }));
 vi.mock("./walk/WalkLogPage", () => ({ WalkLogPage: () => null }));

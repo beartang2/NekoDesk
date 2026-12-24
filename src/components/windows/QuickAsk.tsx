@@ -7,7 +7,7 @@ import { followWindowTheme, syncWindowTheme } from "../../lib/window-theme";
 import { resizeImageForLlm } from "../../lib/image/image";
 import { takePhotoNotice } from "../../lib/image/photoNotice";
 import { decode } from "../../lib/decode";
-import { NekoPortrait } from "../../neko/NekoPortrait";
+import { NekoPortrait } from "../../neko/look/NekoPortrait";
 import { reloadAppearance } from "../../neko/nekoStore";
 import { nekoNameOf, reloadNekoName, useSettingsStore } from "../../stores/settingsStore";
 import {

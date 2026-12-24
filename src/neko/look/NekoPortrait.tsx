@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { coatColors, hex2rgb } from "./engine/coat-colors";
-import { createNeko, type NekoAppearance } from "./engine/neko-engine";
-import { useNekoStore } from "./nekoStore";
+import { coatColors, hex2rgb } from "../engine/coat-colors";
+import { createNeko, type NekoAppearance } from "../engine/neko-engine";
+import { useNekoStore } from "../nekoStore";
 import { useNekoRim } from "./nekoRim";
 
 /**

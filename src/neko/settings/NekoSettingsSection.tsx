@@ -6,7 +6,7 @@ import { Collapse, Segmented, SwitchRow, type Option } from "../../components/ui
 import { SCREEN_SCALE, useNekoStore, type NekoPlacement } from "../nekoStore";
 import { nekoNameOf, useSettingsStore } from "../../stores/settingsStore";
 import { josa } from "../../lib/hangul";
-import { coatSwatch, summarizeAppearance } from "../summarize";
+import { coatSwatch, summarizeAppearance } from "../look/summarize";
 import { WALLPAPERS } from "../weather/Wallpaper";
 import type { NekoPixelSize } from "../engine/neko-engine";
 

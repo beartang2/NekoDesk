@@ -1,5 +1,5 @@
 import { useId } from "react";
-import type { NekoAppearance, NekoPattern, NekoPose } from "./engine/neko-engine";
+import type { NekoAppearance, NekoPattern, NekoPose } from "../engine/neko-engine";
 
 /**
  * 꾸미기 칩에 붙는 작은 그림. 글자만 보고 고르지 않게, 고르면 어떤 모양이 되는지 보여 준다.

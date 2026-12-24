@@ -8,7 +8,7 @@ import { stageS } from "./engine/stage-scale";
 import { cleanShownText } from "../lib/replyTags";
 import { useNekoStore, type NekoPlacement } from "./nekoStore";
 import { giftFeedback } from "./confidence";
-import { GARMENT_SLOTS, WEAR_CUT_SLOTS, isWearCut, type WearCut } from "./wearSlots";
+import { GARMENT_SLOTS, WEAR_CUT_SLOTS, isWearCut, type WearCut } from "./look/wearSlots";
 import { isHop, isXmasId, moveXmas, xmasDecor } from "./xmasDay";
 
 /**

@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import { useNekoGifts } from "./gifts";
+import { useNekoGifts } from "../gifts";
 import { putOn, takeOff, useWorn, wearItems } from "./wear";
 import { WEAR_LABEL, WEAR_SLOTS, isWearSlot, type WearSlot } from "./wearSlots";
 import { WearThumb } from "./WearThumb";

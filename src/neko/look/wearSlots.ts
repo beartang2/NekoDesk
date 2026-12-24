@@ -1,6 +1,6 @@
-import type { GiftShape } from "./engine/gift-shape";
-import { GARMENT_SLOTS, WEAR_FRAME, WEAR_SLOTS, WEAR_TAIL_AT, wearBox, type WearSlot } from "./engine/wear-frame";
-import { WEAR_CUTS, WEAR_CUT_SLOTS, cutOf, type WearCut } from "./engine/wear-cut";
+import type { GiftShape } from "../engine/gift-shape";
+import { GARMENT_SLOTS, WEAR_FRAME, WEAR_SLOTS, WEAR_TAIL_AT, wearBox, type WearSlot } from "../engine/wear-frame";
+import { WEAR_CUTS, WEAR_CUT_SLOTS, cutOf, type WearCut } from "../engine/wear-cut";
 
 /**
  * 입을 것(옷·소품)의 자리(docs/neko-wear-look.md). 자리마다 하나 — 머리 위·목·윗옷·아랫옷·꼬리.

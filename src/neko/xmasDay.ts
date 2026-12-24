@@ -1,7 +1,7 @@
 import type { NekoGiftPlay, NekoGiftSize } from "./engine/neko-engine";
 import type { NekoPlacement } from "./nekoStore";
 import type { GiftShape } from "./engine/gift-shape";
-import type { Wear } from "./wearSlots";
+import type { Wear } from "./look/wearSlots";
 import { IS_PHONE } from "../lib/platform";
 import { BOX, BOX_K, BOX_OPEN, BOX_POP, BOX_UNTIE, HAT, TREE, TREE_ORNAMENTS, still, treeUpTo } from "./xmasShapes";
 

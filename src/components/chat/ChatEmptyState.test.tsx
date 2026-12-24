@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import appSource from "../../App.tsx?raw";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null) }));
-vi.mock("../../neko/NekoPortrait", () => ({ NekoPortrait: () => null }));
+vi.mock("../../neko/look/NekoPortrait", () => ({ NekoPortrait: () => null }));
 
 import { ChatEmptyState } from "./ChatEmptyState";
 import { useSettingsStore } from "../../stores/settingsStore";

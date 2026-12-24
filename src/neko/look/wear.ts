@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { useNekoGifts, type NekoGift } from "./gifts";
+import { useNekoGifts, type NekoGift } from "../gifts";
 import { WEAR_CUT_SLOTS } from "./wearSlots";
 
 /**

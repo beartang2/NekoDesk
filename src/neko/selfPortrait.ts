@@ -1,6 +1,6 @@
-import { nekoLookImage } from "./NekoPortrait";
+import { nekoLookImage } from "./look/NekoPortrait";
 import { useNekoStore } from "./nekoStore";
-import { colorsText, lookText } from "./summarize";
+import { colorsText, lookText } from "./look/summarize";
 
 /**
  * 네코가 제 모습을 그릴 때 보는 것(내부 도구 neko.self 의 portrait — 사용자: 꾸미기 값을 글로 주는 대신 제 모습 그림을 보고 그리게).

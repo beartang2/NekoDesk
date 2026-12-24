@@ -7,7 +7,7 @@ vi.mock("./llm-client", () => ({ fetchCompletionMessage: (...a: unknown[]) => h.
 
 import { cutsFor, drawWear, wearProblems } from "./wear-draw";
 import { DEFAULT_SHAPE, MAX_PARTS, validateShape } from "../neko/engine/gift-shape";
-import { WEAR_CUT_GUIDE, WEAR_GUIDE } from "../neko/wearSlots";
+import { WEAR_CUT_GUIDE, WEAR_GUIDE } from "../neko/look/wearSlots";
 
 const call = (name: string, params: Record<string, unknown>) => ({ text: "", reasoning: "", toolCalls: [{ id: "x", name, params }] });
 const part = (x: number, y: number) => ({ t: "rrect", x, y, w: 10, h: 4, rad: 1, rot: 0, c: "red" });

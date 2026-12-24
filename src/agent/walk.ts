@@ -15,8 +15,8 @@ import { programGifts, PROGRAM_MAX, useNekoGifts, type GiftProgram } from "../ne
 import { drawGift, type DrawnGift } from "./gift-draw";
 import { drawFurniture, type DrawnFurniture } from "./furniture-draw";
 import { drawWear } from "./wear-draw";
-import { WEAR_LABEL, WEAR_SLOTS, isWearSlot, type WearCut, type WearSlot } from "../neko/wearSlots";
-import { putOn, slotsOf, wearItems, wornBySlot } from "../neko/wear";
+import { WEAR_LABEL, WEAR_SLOTS, isWearSlot, type WearCut, type WearSlot } from "../neko/look/wearSlots";
+import { putOn, slotsOf, wearItems, wornBySlot } from "../neko/look/wear";
 import { heartLines, heartNow, loadHeart } from "./neko-heart";
 import { ACT_LABEL, chooseAmong, chooseStudyTopic, chooseWalkTopic, currentLean, noteWonder, takeTopicAsk, touchMemories } from "./neko-mind";
 import { useNekoFurniture } from "../neko/furniture/furniture";

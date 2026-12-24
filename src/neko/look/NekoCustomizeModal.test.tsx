@@ -6,12 +6,12 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 const invoke = vi.hoisted(() => vi.fn(async () => null));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ emit: vi.fn(async () => {}), listen: vi.fn(async () => () => {}) }));
-vi.mock("./engine/neko-engine", () => ({
+vi.mock("../engine/neko-engine", () => ({
   createNeko: () => new Proxy({}, { get: () => () => {} }),
 }));
 
 import { NekoCustomize } from "./NekoCustomizeModal";
-import { DEFAULT_APPEARANCE, useNekoStore } from "./nekoStore";
+import { DEFAULT_APPEARANCE, useNekoStore } from "../nekoStore";
 
 beforeEach(() => useNekoStore.setState({ appearance: { ...DEFAULT_APPEARANCE } }));
 afterEach(cleanup);

@@ -1,5 +1,5 @@
-import { coatColors, type FurColors } from "./engine/coat-colors";
-import type { NekoAppearance } from "./engine/neko-engine";
+import { coatColors, type FurColors } from "../engine/coat-colors";
+import type { NekoAppearance } from "../engine/neko-engine";
 
 /** 지금 모습을 한 줄로: "크림 · 줄무늬 · 노란 눈 · 단모 · 보통 체형" */
 const COAT_NAME: Record<NekoAppearance["coat"], string> = { black: "까망", cheese: "치즈", gray: "회색", cream: "크림", white: "하양", custom: "직접 고른 색" };

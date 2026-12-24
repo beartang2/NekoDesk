@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_APPEARANCE, normalizeAppearance, pixelOf } from "./nekoStore";
+import { DEFAULT_APPEARANCE, normalizeAppearance, pixelOf } from "../nekoStore";
 import { lookText, pixelText } from "./summarize";
 
 describe("픽셀 모드 설정(외형과 같이 저장)", () => {

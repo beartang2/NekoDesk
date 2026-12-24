@@ -2,13 +2,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** 입은 것이 바뀌면 방·거실 엔진에 통째로 넘긴다(docs/neko-wear.md §5). 마당 엔진은 remoteNeko 가 넘긴다(remoteNeko.test) */
-vi.mock("../api/tauri", () => ({
+vi.mock("../../api/tauri", () => ({
   settingsApi: { get: async () => null, set: async () => {} },
   giftsApi: { add: async () => {}, patch: async () => true, remove: async () => {} },
 }));
 
-import type { NekoController } from "./engine/neko-engine";
-import { useNekoGifts, type NekoGift } from "./gifts";
+import type { NekoController } from "../engine/neko-engine";
+import { useNekoGifts, type NekoGift } from "../gifts";
 import { putOn, takeOff } from "./wear";
 import { startWearHost, wearOf } from "./wearHost";
 

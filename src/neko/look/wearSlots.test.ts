@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createNeko, type NekoController } from "./engine/neko-engine";
-import { neckLift } from "./engine/wear-frame";
+import { createNeko, type NekoController } from "../engine/neko-engine";
+import { neckLift } from "../engine/wear-frame";
 import { GARMENT_SLOTS, WEAR_CUTS, WEAR_CUT_GUIDE, WEAR_CUT_LABEL, WEAR_CUT_SLOTS, WEAR_FRAME, WEAR_GRID, WEAR_GUIDE, WEAR_LABEL, WEAR_SLOTS, WEAR_TAIL_AT, cutOf, isWearCut, isWearSlot, wearBox, type Wear } from "./wearSlots";
 
 /** 입을 것의 자리와 좌표계(docs/neko-wear-look.md) — 자리마다 하나, 칸이 몸의 어디에 놓이는지, 엔진 setWear 의 꼴 */

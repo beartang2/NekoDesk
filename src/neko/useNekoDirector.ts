@@ -22,7 +22,7 @@ import { emotionPlan } from "./emotionMap";
 import { useNekoController } from "./nekoHost";
 import { useAccent } from "./furniture/furnitureHost";
 import { coatColors } from "./engine/coat-colors";
-import { auraStrength, wallLuminance } from "./nekoRim";
+import { auraStrength, wallLuminance } from "./look/nekoRim";
 import { toGray } from "./engine/tone.js";
 import { useNekoStore } from "./nekoStore";
 import { nekoWeather, weatherNowSnapshot } from "./weather/weatherNow";

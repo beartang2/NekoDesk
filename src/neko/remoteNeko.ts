@@ -7,7 +7,7 @@ import { useNekoApp } from "./director/stores";
 import { pixelOf, useNekoStore } from "./nekoStore";
 import { decorItems, dropSpot, useNekoGifts, yardGeom, type NekoGift, type ScreenPick } from "./gifts";
 import { listenGiftDrop } from "./giftDrop";
-import { wearOf, type WearCtrl } from "./wearHost";
+import { wearOf, type WearCtrl } from "./look/wearHost";
 import { appEvents } from "../lib/events";
 import { accentHex, onAccent } from "./furniture/furnitureHost";
 import { isXmasId, onSeason, xmasBringing, xmasTap, xmasWear } from "./xmasDay";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_APPEARANCE } from "./nekoStore";
+import { DEFAULT_APPEARANCE } from "../nekoStore";
 import { coatSwatch, colorsText, lookText, summarizeAppearance } from "./summarize";
 
 describe("summarizeAppearance", () => {

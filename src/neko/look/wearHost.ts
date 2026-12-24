@@ -1,7 +1,7 @@
-import type { NekoController } from "./engine/neko-engine";
-import { useNekoGifts, type NekoGift } from "./gifts";
+import type { NekoController } from "../engine/neko-engine";
+import { useNekoGifts, type NekoGift } from "../gifts";
 import { wornBySlot } from "./wear";
-import { onSeason, xmasWear } from "./xmasDay";
+import { onSeason, xmasWear } from "../xmasDay";
 import { GARMENT_SLOTS, WEAR_SLOTS, type Wear } from "./wearSlots";
 
 /**

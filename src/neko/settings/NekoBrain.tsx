@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { NekoAppearance } from "../engine/neko-engine";
-import { nekoShape, type NekoShape } from "../NekoPortrait";
-import { coatSwatch } from "../summarize";
+import { nekoShape, type NekoShape } from "../look/NekoPortrait";
+import { coatSwatch } from "../look/summarize";
 import "./NekoBrain.css";
 
 /**

@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { create } = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock("./engine/neko-engine", () => ({ createNeko: create }));
 
-import { nekoLookImage, LOOK_PX } from "./NekoPortrait";
+import { nekoLookImage, LOOK_PX } from "./look/NekoPortrait";
 import { selfPortrait } from "./selfPortrait";
 import { DEFAULT_APPEARANCE, useNekoStore } from "./nekoStore";
 

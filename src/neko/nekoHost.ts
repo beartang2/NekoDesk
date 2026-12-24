@@ -11,7 +11,7 @@ import { setHolding } from "./holding";
 import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { stageS } from "./engine/stage-scale";
 import { startFurnitureHost } from "./furniture/furnitureHost";
-import { startWearHost } from "./wearHost";
+import { startWearHost } from "./look/wearHost";
 import { isXmasId, onSeason, xmasBringing, xmasTap } from "./xmasDay";
 import { useNekoApp } from "./director/stores";
 import { IS_PHONE } from "../lib/platform";

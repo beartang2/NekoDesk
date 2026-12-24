@@ -4,7 +4,7 @@ import { render, fireEvent, cleanup, act } from "@testing-library/react";
 
 // 실루엣은 엔진이 그린다(jsdom 엔 캔버스가 없다) — 정해 둔 모양으로
 const shape = { url: "data:image/png;base64,", w: 400, h: 300, head: { x: 300, y: 90, r: 50 } };
-vi.mock("../NekoPortrait", () => ({ nekoShape: async () => shape }));
+vi.mock("../look/NekoPortrait", () => ({ nekoShape: async () => shape }));
 
 import { BRAIN_VIEW, NekoBrain, brainCells, brainFrame, cellAt, jellyLayout, regionColor, silhouetteColor, type BrainCell, type Pt } from "./NekoBrain";
 import { DEFAULT_APPEARANCE } from "../nekoStore";

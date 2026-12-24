@@ -227,7 +227,7 @@ describe("산책 머리", () => {
     expect(ask).toContain("지금 입은 것: 목: 전에 입던 것");
     expect(ask).toContain("갖고 있는 입을 것(겹치지 않게): 전에 입던 것");
     await vi.waitFor(() => expect(useNekoGifts.getState().gifts.find((g) => g.title === "새 목둘레")?.wear?.wornAt).toBeTruthy());
-    const { wornBySlot } = await import("../neko/wear");
+    const { wornBySlot } = await import("../neko/look/wear");
     expect(wornBySlot(useNekoGifts.getState().gifts).neck.title).toBe("새 목둘레");
     expect(useNekoGifts.getState().gifts.find((g) => g.id === "old")!.wear).toEqual({ slot: "neck" });
   });
@@ -276,7 +276,7 @@ describe("산책 머리", () => {
     expect(r.gift.wear).toEqual({ slot: "top", now: true, cut: "dress" });
     expect(JSON.stringify(completion.mock.calls.find((c) => JSON.stringify(c).includes("walk_report")))).toContain("지금 입은 것: 윗옷: 윗옷 하나, 아랫옷: 바지 하나");
     await vi.waitFor(() => expect(useNekoGifts.getState().gifts.find((g) => g.title === "초록 드레스")?.wear).toMatchObject({ slot: "top", cut: "dress", wornAt: expect.any(Number) }));
-    const { wornBySlot } = await import("../neko/wear");
+    const { wornBySlot } = await import("../neko/look/wear");
     const on = wornBySlot(useNekoGifts.getState().gifts);
     expect([on.top.title, on.bottom.title]).toEqual(["초록 드레스", "초록 드레스"]);
     expect(useNekoGifts.getState().gifts.filter((g) => g.wear?.wornAt).map((g) => g.title)).toEqual(["초록 드레스"]);

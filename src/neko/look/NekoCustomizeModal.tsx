@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Eye, Feather, Palette, Shirt, Sparkles, Waves, type LucideIcon } from "lucide-react";
-import { createNeko, type NekoAppearance, type NekoController, type NekoPattern, type NekoPose } from "./engine/neko-engine";
-import { useNekoStore } from "./nekoStore";
+import { createNeko, type NekoAppearance, type NekoController, type NekoPattern, type NekoPose } from "../engine/neko-engine";
+import { useNekoStore } from "../nekoStore";
 import { CatGlyph, EyeGlyph, FurGlyph, PatternGlyph, PoseGlyph } from "./NekoGlyph";
 import { coatSwatch, summarizeAppearance } from "./summarize";
-import { altBody } from "./engine/coat-colors";
-import { Fold } from "../components/Fold";
-import { useNekoGifts } from "./gifts";
+import { altBody } from "../engine/coat-colors";
+import { Fold } from "../../components/Fold";
+import { useNekoGifts } from "../gifts";
 import { useWorn } from "./wear";
 import { WEAR_SLOTS } from "./wearSlots";
 import { Wardrobe } from "./Wardrobe";

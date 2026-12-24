@@ -8,7 +8,7 @@ import { GameSpeechBubble } from "./GameSpeechBubble";
 import { useLeaving } from "../Fold";
 import { Counter } from "./Counter";
 import LatticeLoader from "../LatticeLoader";
-import { NekoBootCat } from "../../neko/NekoPortrait";
+import { NekoBootCat } from "../../neko/look/NekoPortrait";
 import { NekoSlot } from "../../neko/room/NekoSlot";
 import { RoomBackdrop } from "../../neko/room/NekoRoom";
 import { CatStatusPanel } from "./CatStatusPanel";

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { drawShape, edgeBlur, onShapeImage, shapeBounds, type GiftShape } from "./engine/gift-shape";
-import { GARMENT_SLOTS, WEAR_BODY_OUTLINE, type WearSlot } from "./engine/wear-frame";
-import { GARMENT_BOX, GARMENT_HIPS, composeGarment, cutOf } from "./engine/wear-cut";
+import { drawShape, edgeBlur, onShapeImage, shapeBounds, type GiftShape } from "../engine/gift-shape";
+import { GARMENT_SLOTS, WEAR_BODY_OUTLINE, type WearSlot } from "../engine/wear-frame";
+import { GARMENT_BOX, GARMENT_HIPS, composeGarment, cutOf } from "../engine/wear-cut";
 
 /** 미리보기의 다리 길이(몸통 로컬)와 굵기 — 서 있는 고양이의 어림 */
 const LEG_LEN = 30, LEG_W = 12;

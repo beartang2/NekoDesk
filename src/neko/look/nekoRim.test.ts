@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { coatColors } from "./engine/coat-colors";
+import { coatColors } from "../engine/coat-colors";
 import { auraStrength, contrast, luminance, rimFilter, rimFor } from "./nekoRim";
 
 /** 앱 바탕(App.css --bg-base): 다크 oklch(0.165 …) ≈ #0e0e12, 라이트 oklch(0.958 …) ≈ #f3f1ed */

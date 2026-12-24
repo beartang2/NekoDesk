@@ -8,7 +8,7 @@ import { useNekoStore } from "./nekoStore";
 import { FEELING_TEXT, nekoFeeling } from "./feeling";
 import { todayLine } from "./specialDays";
 import { bigState } from "./presence";
-import { lookText } from "./summarize";
+import { lookText } from "./look/summarize";
 import { FLY_WHY, RIDE_LABEL } from "./actLabels";
 import { IS_PHONE } from "../lib/platform";
 

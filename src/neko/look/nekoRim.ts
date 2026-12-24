@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { coatColors, type CoatColors } from "./engine/coat-colors";
-import { contrast, luminance } from "./engine/tone.js";
-import type { NekoAppearance } from "./engine/neko-engine";
+import { coatColors, type CoatColors } from "../engine/coat-colors";
+import { contrast, luminance } from "../engine/tone.js";
+import type { NekoAppearance } from "../engine/neko-engine";
 
 /**
  * 앱 바탕 위에 투명하게 그린 네코(부팅 화면·초상)가 바탕에 묻히지 않게 하는 옅은 테두리(림 라이트)
