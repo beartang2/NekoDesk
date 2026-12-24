@@ -125,7 +125,7 @@ describe("네코와 가구", () => {
     expect(a).toBeGreaterThan(b); expect(b).toBeGreaterThan(c);
     expect(wide(P, a)).toBeLessThan(wide(P, 27.5)); expect(wide(R, b)).toBeLessThan(wide(R, 27.5)); expect(wide(R, b)).toBeGreaterThan(wide(P, a));
   });
-  it("접힌 귀가 얼굴과 같은 색이면 접힌 끝 밑에 가는 선이 있고, 색이 다르거나 선 귀면 없다", () => {
+  it("접힌 귀가 얼굴과 같은 색이면 닿는 밑선이 있고, 색이 다르거나 선 귀면 없다", () => {
     // 선은 블록 면에서 0.03 띄운 띠라, 블록 격자에 안 맞는 앞면(z)으로 찾는다
     const lines = (o: Partial<NekoAppearance>) => { const v = catMeshes({ ...LOOK, fur: "short", ...o }).head.v; let n = 0; for (let i = 0; i < v.length; i += STRIDE) if (v[i + 5] === 1 && v[i + 1] > 20 && Math.abs(v[i + 2] / 1.1 - Math.round(v[i + 2] / 1.1)) > 0.01) n++; return n; };
     expect(lines({ ear: "fold", coat: "black", patterns: [] })).toBeGreaterThan(0);

@@ -41,15 +41,15 @@ export interface CatMeshes { body: MeshData; head: MeshData; /** 꼬리 마디(�
 const LEGS: readonly [number, number][] = [[-4, 3.5], [4, 3.5], [-4, -9.5], [4, -9.5]];
 
 /**
- * 앞으로 접힌 끝이 이마에 닿는 밑선에만 가는 선을 긋는다(사용자 2026-12-24): 귀와 얼굴이 같은 색이면 어디까지가 귀인지 안 보인다. 접힌 끝과 귀
- * 몸통은 한 장이라 그 사이엔 안 긋고, 옆과 뒤는 머리에서 이어지는 데라 안 긋는다. 색이 다른 자리(포인트·얼룩)에도 안 긋는다. 선은 같은 털색을 진하게 — 어두운 털이면 밝게. 블록을 칠하는 게 아니라 블록보다 가는 띠다
+ * 접힌 귀가 얼굴에 닿는 밑선에 가는 선을 긋는다 — 앞과 접힌 자리까지의 옆(사용자 2026-12-24): 귀와 얼굴이 같은 색이면 어디까지가 귀인지 안 보인다. 접힌 끝과 귀
+ * 몸통은 한 장이라 그 사이(세로)엔 안 긋고, 접힌 자리 뒤는 머리에서 이어지는 데라 안 긋는다. 색이 다른 자리(포인트·얼룩)에도 안 긋는다. 선은 같은 털색을 진하게 — 어두운 털이면 밝게. 블록을 칠하는 게 아니라 블록보다 가는 띠다
  */
-/** 이 앞뒤 칸부터가 앞으로 접힌 끝이다(FOLD 의 앞 단) */
-const TONGUE = 12;
+/** 이 앞뒤 칸부터 선을 긋는다: 귀가 접히는 자리(FOLD 의 첫 단) */
+const CREASE = 9;
 function seam(b: MeshBuilder, ears: Grid, head: Grid) {
   const H = ears.s, n = Math.round(head.s / H), W = 0.3, at = (i: number, j: number, k: number) => head.get(Math.floor(i / n), Math.floor(j / n), Math.floor(k / n));
   for (const [key, { c }] of ears.cells) {
-    const [i, j, k] = Grid.at(key), skin = at(i, j - 1, k); if (k < TONGUE || !skin || ears.get(i, j - 1, k) || Math.hypot(...skin.c.map((v, q) => v - c[q])) > 60) continue;
+    const [i, j, k] = Grid.at(key), skin = at(i, j - 1, k); if (k < CREASE || !skin || ears.get(i, j - 1, k) || Math.hypot(...skin.c.map((v, q) => v - c[q])) > 60) continue;
     const l = lum(c), ink = l < 0.3 ? mix(c, [255, 255, 255], 0.26) : (c.map((v) => l * 188 + (v * 0.74 - l * 188) * 1.25) as RGB), x0 = i * H, x1 = x0 + H, y0 = j * H, y1 = y0 + W, z0 = k * H, z1 = z0 + H, o = 0.03;
     const open = (a: number, q: number) => !ears.get(a, j, q) && !at(a, j, q);
     if (open(i, k + 1)) b.quad([[x0, y0, z1 + o], [x1, y0, z1 + o], [x1, y1, z1 + o], [x0, y1, z1 + o]], [0, 0, 1], ink);
