@@ -3,16 +3,16 @@ import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { mouthApi, type ShelfItem } from "../api/tauri";
-import { createNeko, type NekoController, type NekoEvents, type NekoMood, type NekoPose } from "./engine/neko-engine";
-import type { SnapBackdrop } from "./engine/backdrop-grid";
-import { useTrackpadPet } from "../hooks/useTrackpadPet";
-import { useNekoStore } from "./nekoStore";
-import type { NekoCmd, NekoEvt } from "./remoteNeko";
-import { useKeepInside } from "./keepInside";
+import { mouthApi, type ShelfItem } from "../../api/tauri";
+import { createNeko, type NekoController, type NekoEvents, type NekoMood, type NekoPose } from "../engine/neko-engine";
+import type { SnapBackdrop } from "../engine/backdrop-grid";
+import { useTrackpadPet } from "../../hooks/useTrackpadPet";
+import { useNekoStore } from "../nekoStore";
+import type { NekoCmd, NekoEvt } from "../remoteNeko";
+import { useKeepInside } from "../keepInside";
 import { faceHold, NekoFileArch, type NekoArchItem } from "./NekoFileArch";
-import { NekoSays, saysMs } from "./room/NekoSays";
-import { useLeaving } from "../components/Fold";
+import { NekoSays, saysMs } from "../room/NekoSays";
+import { useLeaving } from "../../components/Fold";
 import "./NekoScreen.css";
 
 /**

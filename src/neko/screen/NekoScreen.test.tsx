@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, afterEach, beforeEach, expect, test, vi } from "vitest";
 import { act, cleanup, render } from "@testing-library/react";
-import type { NekoController } from "./engine/neko-engine";
+import type { NekoController } from "../engine/neko-engine";
 
 /**
  * 마당: 파일을 끌어 다른 모니터에 들고 있으면 하던 것을 멈추고 건너와 커서 앞까지 온다(사용자). 화면 창과 엔진은 진짜고,
@@ -16,9 +16,9 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: h.invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ emitTo: async () => {}, listen: h.listen }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ label: "neko-screen", listen: h.listen, hide: async () => {} }) }));
 vi.mock("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }) }));
-vi.mock("../api/tauri", async (orig) => ({ ...(await orig<object>()), shelfApi: {}, mouthApi: { list: h.mouthList, icon: async () => null } }));
-vi.mock("./engine/neko-engine", async (orig) => {
-  const m = await orig<typeof import("./engine/neko-engine")>();
+vi.mock("../../api/tauri", async (orig) => ({ ...(await orig<object>()), shelfApi: {}, mouthApi: { list: h.mouthList, icon: async () => null } }));
+vi.mock("../engine/neko-engine", async (orig) => {
+  const m = await orig<typeof import("../engine/neko-engine")>();
   return { ...m, createNeko: (...a: Parameters<typeof m.createNeko>) => (h.eng = m.createNeko(...a)) };
 });
 

@@ -9,10 +9,10 @@ vi.mock("@tauri-apps/api/event", () => ({ emitTo: h.emitTo }));
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({ label: h.label, listen: (ev: string, cb: (e: { payload: unknown }) => void) => { h.handlers.set(ev, cb); return Promise.resolve(() => {}); } }),
 }));
-vi.mock("./engine/decor-draw", async (orig) => ({ ...(await orig<object>()), drawDecor: () => {} })); // jsdom 엔 캔버스 그리기가 없다
+vi.mock("../engine/decor-draw", async (orig) => ({ ...(await orig<object>()), drawDecor: () => {} })); // jsdom 엔 캔버스 그리기가 없다
 
 import { NekoDecorScreen } from "./NekoDecorScreen";
-import { decorBoxes, type DecorItem } from "./engine/decor-draw";
+import { decorBoxes, type DecorItem } from "../engine/decor-draw";
 
 const shape = { v: 1, parts: [{ t: "circle", x: 0, y: -8, r: 8, c: "red" }] };
 const frameOf = (items: DecorItem[]) => ({ items, W: 1000, H: 600, floorY: 560, scale: 1, dark: false, screen: "M" });

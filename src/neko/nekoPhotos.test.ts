@@ -122,7 +122,7 @@ describe("남기기", () => {
   });
 
   it("마당 엔진의 사진도 메인 창으로 온다(화면 창 FORWARD 에 moment)", () => {
-    const src = readFileSync("src/neko/NekoScreen.tsx", "utf8") as string;
+    const src = readFileSync("src/neko/screen/NekoScreen.tsx", "utf8") as string;
     expect(src).toMatch(/const FORWARD: \(keyof NekoEvents\)\[\] = \[[^\]]*"moment"[^\]]*\];/);
   });
 });

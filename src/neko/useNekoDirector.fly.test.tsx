@@ -41,7 +41,7 @@ describe("날기를 기억한다", () => {
   });
 
   it("화면 창은 fly 를 메인 창으로 넘긴다", () => {
-    const src = readFileSync("src/neko/NekoScreen.tsx", "utf8") as string;
+    const src = readFileSync("src/neko/screen/NekoScreen.tsx", "utf8") as string;
     expect(src).toMatch(/const FORWARD: \(keyof NekoEvents\)\[\] = \[[^\]]*"fly"[^\]]*\];/);
   });
 });
