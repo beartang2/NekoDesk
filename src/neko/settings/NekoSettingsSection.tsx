@@ -4,6 +4,7 @@ import { PLACE_NAME } from "../gifts";
 import { IS_PHONE } from "../../lib/platform";
 import { Collapse, Segmented, SwitchRow, type Option } from "../../components/ui";
 import { SCREEN_SCALE, useNekoStore, type NekoPlacement } from "../nekoStore";
+import { moveNeko } from "../morph";
 import { nekoNameOf, useSettingsStore } from "../../stores/settingsStore";
 import { josa } from "../../lib/hangul";
 import { coatSwatch, summarizeAppearance } from "../look/summarize";
@@ -41,7 +42,6 @@ const placeDesc = (place: NekoPlacement, name: string): string => IS_PHONE ? ({
 export function NekoSettingsSection() {
   const a = useNekoStore((s) => s.appearance);
   const placement = useNekoStore((s) => s.stage.placement);
-  const setPlacement = useNekoStore((s) => s.setPlacement);
   const onTop = useNekoStore((s) => s.stage.screenOnTop);
   const scale = useNekoStore((s) => s.stage.screenScale);
   const fps = useNekoStore((s) => s.stage.screenFps);
@@ -61,7 +61,7 @@ export function NekoSettingsSection() {
         <button type="button" className="settings-btn" onClick={() => openNekoPanel("neko-customize")}>네코 꾸미기</button>
       </div>
 
-      <Segmented value={placement} onChange={setPlacement} options={PLACES} />
+      <Segmented value={placement} onChange={(p) => void moveNeko(p)} options={PLACES} />
       <p className="settings-section__desc">{placeDesc(placement, name)}</p>
 
       <div className="ui-switch-row">

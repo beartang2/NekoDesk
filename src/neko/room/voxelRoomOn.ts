@@ -8,8 +8,18 @@ import { useDevTools } from "../devTools";
 let failed = false;
 const subs = new Set<() => void>();
 export const voxelFailed = () => { failed = true; subs.forEach((f) => f()); };
-const on = () => !IS_PHONE && !failed && useDevTools.getState().voxel;
-export const useVoxelRoom = (): boolean => useSyncExternalStore((f) => { subs.add(f); const off = useDevTools.subscribe(f); return () => { subs.delete(f); off(); }; }, on);
+export const voxelRoomOn = () => !IS_PHONE && !failed && useDevTools.getState().voxel;
+export const useVoxelRoom = (): boolean => useSyncExternalStore((f) => { subs.add(f); const off = useDevTools.subscribe(f); return () => { subs.delete(f); off(); }; }, voxelRoomOn);
+
+/** 변신(neko/morph): 네코가 있는 복셀 화면이 흩어지기·모이기를 맡는다. 화면이 없으면 null */
+type Burst = (dir: "out" | "in") => Promise<void>;
+let burst: Burst | null = null, gatherAt = -Infinity;
+export const setRoomBurst = (f: Burst | null) => { burst = f; };
+export const roomBurst = (): Burst | null => burst;
+/** 곧 이 방에 네코가 돌아온다: 다음에 뜨는 화면이 모이기부터 시작한다 */
+export const gatherSoon = () => { gatherAt = performance.now(); };
+export const gathers = () => performance.now() - gatherAt < 2500;
+export const gathered = () => { gatherAt = -Infinity; };
 
 /** 지금 복셀 화면의 자리 바꾸기(화면 px ↔ 2D 무대 px). 카메라가 돌면 같이 바뀐다. 복셀이 꺼져 있으면 null */
 export interface VoxelMap { toStage(x: number, y: number): [number, number]; toScreen(x: number, y: number): [number, number] }

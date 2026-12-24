@@ -4,6 +4,9 @@ import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { mouthApi, type ShelfItem } from "../../api/tauri";
+import { yardComing, type YardMorph } from "../morph";
+import { BURST_MS } from "../voxel/voxel-burst";
+import { playYardMorph } from "./yardMorph";
 import { createNeko, type NekoController, type NekoEvents, type NekoMood, type NekoPose } from "../engine/neko-engine";
 import type { SnapBackdrop } from "../engine/backdrop-grid";
 import { useTrackpadPet } from "../../hooks/useTrackpadPet";
@@ -444,7 +447,18 @@ export function NekoScreen() {
 
     // 이 창 앞으로 온 것만 듣는다. 그냥 listen 은 대상이 Any 라 다른 창(다른 모니터 선물 창) 앞 이벤트까지 받는다
     const me = getCurrentWindow();
+    // 변신(neko/morph): 메인 창이 '준비됐다'의 답으로 모일지(in) 바로 보일지(none) 알린다. 창이 이미 떠
+    // 있으면 보이기 전에 arm 이 와서 가려 둔다(다 모인 네코가 번쩍하지 않게)
+    const show = (on: boolean) => { canvas.style.opacity = on ? "1" : "0"; };
+    let late: ReturnType<typeof setTimeout> | undefined;
+    if (yardComing()) { show(false); late = setTimeout(() => show(true), 3000); }
     const offs = [
+      me.listen<YardMorph>("neko-screen-morph", ({ payload }) => {
+        clearTimeout(late);
+        if (payload === "arm") { show(false); late = setTimeout(() => show(true), 3000); return; }
+        if (payload === "none") { show(true); return; }
+        void playYardMorph(canvas, () => ctrl.region, payload, BURST_MS).then(() => { if (payload === "out") void emitTo("main", "neko-screen-morphed").catch(() => {}); });
+      }),
       me.listen<NekoCmd>("neko-cmd", ({ payload: { m, args } }) => {
         const fn = (ctrl as unknown as Record<string, unknown>)[m];
         if (LOCAL_ONLY.has(m) || typeof fn !== "function") return;
@@ -550,6 +564,7 @@ export function NekoScreen() {
 
     return () => {
       clearTimeout(timer);
+      clearTimeout(late);
       clearTimeout(wakeTimer);
       clearInterval(whyTimer);
       clearTimeout(fallTimer);

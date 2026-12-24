@@ -1,0 +1,33 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({ sent: [] as string[], heard: {} as Record<string, () => void> }));
+vi.mock("@tauri-apps/api/event", () => ({ emitTo: vi.fn(async (_to: string, ev: string, p: string) => { h.sent.push(`${ev}:${p}`); }), listen: vi.fn(async (ev: string, f: () => void) => { h.heard[ev] = f; return () => { delete h.heard[ev]; }; }) }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null) }));
+vi.mock("../api/tauri", () => ({ settingsApi: { get: async () => null, set: async () => {} }, syncApi: { status: async () => ({}) } }));
+import { useDevTools } from "./devTools";
+import { moveNeko, yardReady } from "./morph";
+import { useNekoStore } from "./nekoStore";
+import { gathers, setRoomBurst } from "./room/voxelRoomOn";
+
+const at = () => useNekoStore.getState().stage.placement;
+beforeEach(() => { vi.useFakeTimers(); h.sent = []; h.heard = {}; useDevTools.setState({ voxel: true }); useNekoStore.getState().setPlacement("sidebar", false); });
+afterEach(() => { setRoomBurst(null); vi.useRealTimers(); });
+
+it("마당으로: 방에서 다 흩어진 뒤에 자리를 옮기고, 마당이 준비되면 모이라고 한다", async () => {
+  let done: () => void = () => {}; const burst = vi.fn(() => new Promise<void>((ok) => { done = ok; })); setRoomBurst(burst);
+  const go = moveNeko("screen"); await vi.advanceTimersByTimeAsync(500); expect(burst).toHaveBeenCalledWith("out"); expect(at()).toBe("sidebar");
+  done(); await go; expect(at()).toBe("screen"); expect(h.sent).toEqual(["neko-screen-morph:arm"]);
+  yardReady(); yardReady(); await vi.advanceTimersByTimeAsync(1); expect(h.sent.slice(1)).toEqual(["neko-screen-morph:in", "neko-screen-morph:none"]);
+});
+it("돌아올 때: 마당에서 흩어졌다는 답을 받고 옮기며, 방은 모이기로 시작한다", async () => {
+  useNekoStore.getState().setPlacement("screen", false); const go = moveNeko("dock"); await vi.advanceTimersByTimeAsync(300); expect(h.sent).toEqual(["neko-screen-morph:out"]); expect(at()).toBe("screen");
+  h.heard["neko-screen-morphed"](); await vi.advanceTimersByTimeAsync(1); await go; expect(at()).toBe("dock"); expect(gathers()).toBe(true);
+});
+it("답이 없어도 네코가 갇히지 않고, 그사이 다른 데로 옮겨졌으면 덮지 않는다", async () => {
+  setRoomBurst(() => new Promise(() => {})); let go = moveNeko("screen"); await vi.advanceTimersByTimeAsync(2500); await go; expect(at()).toBe("screen");
+  useNekoStore.getState().setPlacement("sidebar", false); go = moveNeko("screen"); await vi.advanceTimersByTimeAsync(300); useNekoStore.getState().setPlacement("dock", false); await vi.advanceTimersByTimeAsync(2500); await go; expect(at()).toBe("dock");
+});
+it("복셀을 껐거나 방과 거실 사이면 전처럼 바로 옮기고 마당에 아무 말도 안 한다", async () => {
+  const burst = vi.fn(async () => {}); setRoomBurst(burst); await moveNeko("dock"); expect(at()).toBe("dock"); useDevTools.setState({ voxel: false }); await moveNeko("screen"); expect(at()).toBe("screen"); yardReady(); expect(burst).not.toHaveBeenCalled(); expect(h.sent).toEqual([]);
+});

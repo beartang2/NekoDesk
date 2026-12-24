@@ -1,5 +1,6 @@
 import type { NekoController, NekoDecorSpot, NekoEvents } from "./engine/neko-engine";
 import { useNekoApp, useNekoSessions } from "./director/stores";
+import { canMorph, moveNeko } from "./morph";
 import { useNekoStore, type NekoPlacement } from "./nekoStore";
 import { useNekoGifts, type NekoGift } from "./gifts";
 import { catScreen, getRemoteNeko } from "./remoteNeko";
@@ -111,6 +112,8 @@ async function run(job: Errand, ctrlOf: () => NekoController | null): Promise<vo
   }
   if (job.kind === "go" || job.kind === "leave") {
     hold();
+    // 복셀 방 ↔ 마당: 걸어 나가지 않고 그 자리에서 블록으로 흩어져 저쪽에서 모인다
+    if (job.kind === "go" && canMorph(useNekoStore.getState().stage.placement, job.to)) { await moveNeko(job.to, job.share); await sleep(ERRAND_T.rest); return; }
     const side = randomSide();
     await walkOut(c, side); // 못 나가도(시간 초과) 간다 — 심부름이 멈춰 있지 않게
     if (job.kind === "leave") return;

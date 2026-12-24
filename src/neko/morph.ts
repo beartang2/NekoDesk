@@ -1,0 +1,38 @@
+import { emitTo, listen } from "@tauri-apps/api/event";
+import { useNekoStore, type NekoPlacement } from "./nekoStore";
+import { gatherSoon, roomBurst, voxelRoomOn } from "./room/voxelRoomOn";
+import { BURST_MS } from "./voxel/voxel-burst";
+
+/**
+ * 네코 자리 옮기기(설정·심부름)와 그 사이의 변신(사용자 2026-12-24). 복셀 방·거실을 켰을 때만: 마당으로 갈 때 방의 네코가 블록으로 흩어지고 마당에
+ * 블록이 모여 2D 나 픽셀 네코(픽셀 모드 설정 그대로)가 된다. 돌아올 때는 반대. 방과 마당은 다른 창이라 반씩 나눠 한다. 방 ↔ 거실은 전처럼 걷는다.
+ * 한쪽 창이 답이 없으면(가려짐·막 뜨는 중) 기다리다 그냥 옮긴다 — 변신 때문에 네코가 갇히지 않게
+ */
+export type YardMorph = "arm" | "in" | "out" | "none";
+const YARD = "neko-screen", LATE = BURST_MS + 700;
+const tell = (what: YardMorph) => emitTo(YARD, "neko-screen-morph", what).catch(() => {});
+let busy = false, arrive = false;
+/** 마당 창이 이번에 처음 만들어지는 길이면 arm 을 받을 창이 아직 없다: 두 창이 같이 보는 곳에 적어 둔다 */
+const COMING = "neko_morph_coming";
+export const yardComing = (): boolean => { try { return Date.now() - Number(localStorage.getItem(COMING)) < 4000; } catch { return false; } };
+export const canMorph = (from: NekoPlacement, to: NekoPlacement): boolean => voxelRoomOn() && (from === "screen") !== (to === "screen") && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+/** 마당 창이 준비됐다(remoteNeko): 변신해 왔으면 모이게 한다. 복셀을 안 쓰면 아무 말도 안 한다 — 마당은 전처럼 바로 보인다 */
+export function yardReady(): void { if (arrive || voxelRoomOn()) void tell(arrive ? "in" : "none"); arrive = false; }
+
+const within = <T,>(p: Promise<T>, ms: number) => Promise.race([p.then(() => {}), new Promise<void>((ok) => setTimeout(ok, ms))]);
+async function yardOut(): Promise<void> {
+  let off: () => void = () => {}; const done = new Promise<void>((ok) => { void listen("neko-screen-morphed", () => ok()).then((f) => { off = f; void tell("out"); }, () => ok()); });
+  await within(done, LATE); off();
+}
+export async function moveNeko(to: NekoPlacement, share = true): Promise<void> {
+  const from = useNekoStore.getState().stage.placement, go = () => useNekoStore.getState().setPlacement(to, share);
+  if (to === from) return;
+  if (busy || !canMorph(from, to)) { arrive = false; go(); return; }
+  busy = true;
+  try {
+    if (to === "screen") await within(roomBurst()?.("out") ?? Promise.resolve(), LATE); else await yardOut();
+    if (useNekoStore.getState().stage.placement !== from) return; // 그사이 다른 데로 옮겨졌다
+    if (to === "screen") { arrive = true; try { localStorage.setItem(COMING, String(Date.now())); } catch { /* 처음 한 번 번쩍일 뿐이다 */ } await tell("arm"); } else { arrive = false; gatherSoon(); }
+    go();
+  } finally { busy = false; }
+}

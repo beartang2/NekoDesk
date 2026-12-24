@@ -24,7 +24,8 @@ import { Chain } from "../voxel/voxel-physics";
 import { SCALE, glowDisc, propMatrices, propOf, shadowAt, shadowDisc, type Prop } from "../voxel/voxel-prop";
 import { camOf, mixCam, roomOf, roomShell, toScreen, toStage, viewIn, wallY, xIn, type Cam, type RGB, type Room, type RoomPlace, type Shot } from "../voxel/voxel-room";
 import { clothOf, type Cloth } from "../voxel/voxel-wear";
-import { setVoxelMap, voxelFailed } from "./voxelRoomOn";
+import { BURST_MS, burstMesh, cubesOf } from "../voxel/voxel-burst";
+import { gathered, gathers, setRoomBurst, setVoxelMap, voxelFailed } from "./voxelRoomOn";
 
 const SHOT_KEY = "neko_room_shot";
 const readShot = (): Shot => { try { return localStorage.getItem(SHOT_KEY) === "corner" ? "corner" : "front"; } catch { return "front"; } };
@@ -102,6 +103,7 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
       const m = catMeshes(a, w); neko = { a, wear: w, m, up: { body: view.upload(m.body), head: view.upload(m.head), drape: (m.drape?.rows ?? []).map((g) => view.upload(g)), tail: m.tail.map((t) => view.upload(t)), legs: m.legs.map((l) => view.upload(l)) }, faces: new Map(), chain: null }; return neko;
     };
     // 누르기: 보이는 물건 위면 2D 에서 그 물건의 같은 자리, 끄는 중이면 물건이 있는 판, 그 밖은 네코가 있는 판에 비춰 읽는다
+    let flying: GpuMesh | null = null; // 날아다니는 블록 덩어리(프레임마다 새로)
     const hang = new Map<string, number>(); let hits: { x0: number; x1: number; y0: number; y1: number; box: { x: number; y: number; w: number; h: number } }[] = [], held = false;
     const point = (px: number, py: number): [number, number] => {
       if (!room || !cam) return [px, py]; const m = viewIn(cam, room.stage.W / room.stage.H).m; if (held) return toStage(room, m, px, py, room.shelf);
@@ -109,6 +111,9 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
       for (let i = hits.length - 1; i >= 0; i--) { const h = hits[i]; if (px >= h.x0 && px <= h.x1 && py >= h.y0 && py <= h.y1) return [h.box.x + ((px - h.x0) / (h.x1 - h.x0)) * h.box.w, h.box.y + ((py - h.y0) / (h.y1 - h.y0)) * h.box.h]; }
       return body;
     };
+    // 변신(neko/morph): t 0 = 네코, 1 = 다 흩어짐. 흩어진 뒤에는 자리를 옮길 때까지 안 보인다
+    let morph: { dir: "out" | "in"; t: number; done: () => void } | null = ctrl && gathers() ? { dir: "in", t: 1, done: gathered } : null, gone = false;
+    if (ctrl) setRoomBurst((dir) => new Promise((ok) => { gone = false; morph = { dir, t: dir === "out" ? 0 : 1, done: ok }; ask(); }));
     let cam: Cam | null = null, glide: { from: Cam; t: number; to: Shot } | null = null, aimed: Shot = shotNow.current, last = 0, owed = 0, raf = 0, timer = 0;
 
     const draw = (ms: number) => {
@@ -161,8 +166,13 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
         const root = c.rot ? mul(place(x, y + 14, q.z, q.dir), mul(place(0, 0, 0, 0, c.rot * 0.8), place(0, -14, 0))) : place(x, y, q.z, q.dir), M = catPose(pose, n.m, root), rest = tailRest(pose, M.hip, n.m.tail.length);
         if (y < 1) { if (!n.chain) n.chain = new Chain(rest, [0, ...n.m.tailR.map((w) => w * 0.9)]); else n.chain.step(Math.min(dt, 0.05), rest); } else n.chain = null; // 가구 위에서는 꼬리가 바닥에 안 걸린다
         const tail = tailMatrices(n.chain ? n.chain.p : rest, M.hip), md = moodOf(c), fk = `${md}|${gx}|${gy}`; let face = n.faces.get(fk); if (!face) n.faces.set(fk, (face = view.upload(catFace(n.a, md, [gx, gy]))));
-        out.push({ mesh: n.up.body, m: M.body }, { mesh: n.up.head, m: M.head }, { mesh: face, m: M.head }, ...n.up.tail.map((m, i) => ({ mesh: m, m: tail[i] })), ...n.up.legs.map((m, i) => ({ mesh: m, m: M.legs[i] }))); n.up.drape.forEach((g, i) => out.push({ mesh: g, m: M.drape[i] }));
-        shade(x, on && !air ? y : 0, q.z - 1, 12, 13); moving = true;
+        const body: (Draw & { top?: boolean })[] = [{ mesh: n.up.body, m: M.body }, { mesh: n.up.head, m: M.head }, { mesh: face, m: M.head, top: true }, ...n.up.tail.map((m, i) => ({ mesh: m, m: tail[i] })), ...n.up.legs.map((m, i) => ({ mesh: m, m: M.legs[i] })), ...n.up.drape.map((g, i) => ({ mesh: g, m: M.drape[i] }))];
+        if (morph) {
+          const go = morph; go.t = Math.max(0, Math.min(1, go.t + ((go.dir === "out" ? 1 : -1) * dt * 1000) / BURST_MS));
+          if (flying) view.free(flying); out.push({ mesh: (flying = view.upload(burstMesh(cubesOf(body.map((b) => ({ data: b.mesh.data, m: b.m, top: b.top }))), go.t))), m: place(0, 0, 0) }); const k = 1 - go.t; if (k > 0.1) shade(x, on && !air ? y : 0, q.z - 1, 12 * k, 13 * k);
+          if (go.t === (go.dir === "out" ? 1 : 0)) { gone = go.dir === "out"; morph = null; go.done(); }
+        } else if (!gone) { out.push(...body); shade(x, on && !air ? y : 0, q.z - 1, 12, 13); }
+        moving = true;
       }
       view.draw(v.m, [...out, ...sheer]);
       const z = st.cat ? now3.z : r.lane; setVoxelMap(at, { toStage: point, toScreen: (px, py) => toScreen(r, v.m, px, py, z) });
@@ -178,7 +188,7 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
     ctrl?.setPointMap(point);
     return () => {
       cancelAnimationFrame(raf); clearTimeout(timer); raf = timer = -1; ro.disconnect(); offs.forEach((f) => f()); document.removeEventListener("visibilitychange", wake); cv.removeEventListener("webglcontextrestored", ask);
-      poke.current = () => {}; setVoxelMap(at, null); ctrl?.setPointMap(null); ctrl?.setShown(true); view.destroy();
+      poke.current = () => {}; if (ctrl) setRoomBurst(null); setVoxelMap(at, null); ctrl?.setPointMap(null); ctrl?.setShown(true); view.destroy();
     };
   }, [at, ctrl]);
 

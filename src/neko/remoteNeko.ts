@@ -5,6 +5,7 @@ import { emitTo, listen } from "@tauri-apps/api/event";
 import type { NekoActivity, NekoController, NekoDecorSpot, NekoEvents } from "./engine/neko-engine";
 import { useNekoApp } from "./director/stores";
 import { pixelOf, useNekoStore } from "./nekoStore";
+import { yardReady } from "./morph";
 import { decorItems, dropSpot, useNekoGifts, yardGeom, type NekoGift, type ScreenPick } from "./gifts";
 import { listenGiftDrop } from "./giftDrop";
 import { wearOf, type WearCtrl } from "./look/wearHost";
@@ -62,7 +63,7 @@ export function dispatchEvt({ ev, payload }: NekoEvt): void {
 }
 
 /** 엔진의 값 읽기(neko-engine.d.ts readonly). 대리는 모르므로 undefined — 명령 보내는 함수로 답하면 값처럼 쓰다 깨진다 */
-const READ_ONLY: ReadonlySet<string> = new Set(["away", "region", "held", "perch", "flyCross", "dreaming", "mouth", "head", "cat", "S", "W", "H", "floorY", "basket", "wandToy", "frames", "activities", "leftovers", "devFlyBlock", "headphones"]);
+const READ_ONLY: ReadonlySet<string> = new Set(["away", "region", "stage", "held", "perch", "flyCross", "dreaming", "mouth", "head", "cat", "S", "W", "H", "floorY", "basket", "wandToy", "frames", "activities", "leftovers", "devFlyBlock", "headphones"]);
 
 /**
  * 대리 컨트롤러. 따로 다루는 것 말고는 무엇을 부르든 그대로 화면 창에 넘긴다(엔진에 메서드가 늘어도
@@ -249,6 +250,7 @@ export function link(): void {
     pushDecor(); // 마당에 놓인 선물(이 모니터 것)
     pushWear(true); // 입은 것
     remote.setAway(awayNow, { music: awayMusic }); // 산책 중이면 팻말(음악을 듣다 나갔으면 음표)
+    yardReady(); // 변신해 왔으면 블록이 모이는 것부터
     notify(); // useNekoController 가 대리를 주고, 감독이 새 스케줄러로 계획을 처음부터 다시 그린다
   }).catch(() => {});
   // 마당 선물: 바뀌면 다시 넘기고, 화면 창에서 끌어 옮기거나 갖고 놀거나 '정리'를 누르면 선물함에 적는다
