@@ -18,12 +18,12 @@ const grain = (i: number, j: number, k: number) => { const v = Math.sin(i * 127.
 /** 여러 덩이를 하나로 합쳐 담는 그릇 */
 export class MeshBuilder {
   private v: number[] = []; private i: number[] = []; private sheer = false;
-  quad(pts: readonly (readonly number[])[], n: readonly number[], c: readonly number[], a = 1, lit: number | readonly number[] = 1) {
-    const at = this.v.length / STRIDE, L = typeof lit === "number" ? [lit, lit, lit, lit] : lit;
-    pts.forEach((p, q) => this.v.push(p[0], p[1], p[2], n[0], n[1], n[2], c[0] / 255, c[1] / 255, c[2] / 255, a, L[q]));
+  quad(pts: readonly (readonly number[])[], n: readonly number[], c: readonly number[], a: number | readonly number[] = 1, lit: number | readonly number[] = 1) {
+    const at = this.v.length / STRIDE, A = typeof a === "number" ? [a, a, a, a] : a, L = typeof lit === "number" ? [lit, lit, lit, lit] : lit;
+    pts.forEach((p, q) => this.v.push(p[0], p[1], p[2], n[0], n[1], n[2], c[0] / 255, c[1] / 255, c[2] / 255, A[q], L[q]));
     // 그늘이 어긋난 대각선으로 접히지 않게 밝은 쪽으로 가른다
     if (L[0] + L[2] >= L[1] + L[3]) this.i.push(at, at + 1, at + 2, at, at + 2, at + 3); else this.i.push(at + 1, at + 2, at + 3, at + 1, at + 3, at);
-    if (a < 1) this.sheer = true;
+    if (A.some((v) => v < 1)) this.sheer = true;
     return this;
   }
   grid(g: Grid, off: readonly [number, number, number] = [0, 0, 0]) {

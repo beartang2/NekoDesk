@@ -2,7 +2,7 @@
 import { coatColors, hex2rgb } from "../engine/coat-colors";
 import type { NekoAppearance } from "../engine/neko-engine";
 import { Grid, type Cell } from "./voxel-grid";
-import { MeshBuilder, meshOf, type MeshData } from "./voxel-mesh";
+import { MeshBuilder, STRIDE, meshOf, type MeshData } from "./voxel-mesh";
 import { around, mul, place, type Mat4 } from "./voxel-gl";
 
 /** 고양이 블록 한 변. 방 안의 모든 것이 이 크기(또는 절반)의 블록이다 — 한 그림으로 보이게 하는 둘째 규칙 */
@@ -37,73 +37,160 @@ function furOf(a: NekoAppearance) {
 }
 
 export type CatMood = "basic" | "happy" | "sleep" | "sleepy" | "sulk" | "wow";
-export interface CatMeshes { body: MeshData; head: MeshData; tail: MeshData; /** 앞 왼·앞 오·뒤 왼·뒤 오 */ legs: MeshData[]; /** 다리 길이만큼 몸이 뜬다 */ lift: number }
-const LEGS: readonly [number, number][] = [[-4, 3.5], [4, 3.5], [-4, -9.5], [4, -9.5]];
+export interface CatMeshes { body: MeshData; head: MeshData; /** 꼬리 마디(뿌리부터). 마디마다 제 -z 쪽으로 뻗는다 */ tail: MeshData[]; /** 마디 굵기(반지름) */ tailR: number[]; /** 앞 왼·앞 오·뒤 왼·뒤 오, 다리마다 [윗마디, 아랫마디, 발] 차례로 열둘 */ legs: MeshData[]; /** 다리 길이만큼 몸이 뜬다 */ lift: number; /** 다리가 가운데에서 벌어진 거리(체형마다) */ stance: number }
+/** 다리 자리의 앞뒤(앞다리, 뒷다리)와 좌우 부호 */
+const LEGS: readonly [number, number][] = [[-1, 3.5], [1, 3.5], [-1, -9.5], [1, -9.5]];
+/** 2D 네코(LEG_DEFS·LEG_LENS)와 같은 걸음: 왼뒤 → 왼앞 → 오뒤 → 오앞 차례로 딛고, 한 걸음의 62% 는 발이 바닥에 붙어 있다 */
+const STEP_AT = [0.25, 0.75, 0, 0.5], DUTY = 0.62, SOLE = 1.1;
+/** 윗마디·아랫마디 길이. 서 있을 때도 살짝 굽어 있게 뿌리에서 발목까지보다 조금 길다. 짧은 다리는 윗마디가, 긴 다리는 아랫마디가 길다(2D 의 몫 그대로) */
+const boneOf = (lift: number, front: boolean): [number, number] => { const all = (7 + lift - SOLE) / 0.86, [h, f] = lift < 0 ? [0.58, 0.44] : lift > 0 ? [0.46, 0.32] : [0.508, 0.357], k = front ? f : h; return [all * k, all * (1 - k)]; };
+/** 발이 바닥에 붙어 뒤로 밀리는 거리 */
+const sweepOf = (lift: number) => 3.2 + 0.55 * (7 + lift - SOLE);
+/** 한 걸음(gait 2π)에 나아가는 거리. 이만큼 움직이면 발이 미끄러지지 않는다 */
+export const catStride = (lift: number) => sweepOf(lift) / DUTY;
+
+/**
+ * 접힌 귀가 얼굴에 닿는 밑선에 가는 선을 긋는다 — 앞과 접힌 자리까지의 옆(사용자 2026-12-24): 귀와 얼굴이 같은 색이면 어디까지가 귀인지 안 보인다. 접힌 끝과 귀
+ * 몸통은 한 장이라 그 사이(세로)엔 안 긋고, 접힌 자리 뒤는 머리에서 이어지는 데라 안 긋는다. 색이 다른 자리(포인트·얼룩)에도 안 긋는다. 선은 같은 털색을 진하게 — 어두운 털이면 밝게. 블록을 칠하는 게 아니라 블록보다 가는 띠다
+ */
+/** 이 앞뒤 칸부터 선을 긋는다: 귀가 접히는 자리(FOLD 의 첫 단) */
+const CREASE = 9;
+/** 귀 격자에서 이 줄(y 칸) 밑은 귀가 아니라 관자놀이다: 들어간 자리를 반 칸으로 메운 머리털 */
+const TEMPLE = 22;
+function seam(b: MeshBuilder, ears: Grid, head: Grid) {
+  const H = ears.s, n = Math.round(head.s / H), W = 0.3, at = (i: number, j: number, k: number) => head.get(Math.floor(i / n), Math.floor(j / n), Math.floor(k / n));
+  for (const [key, { c }] of ears.cells) {
+    const [i, j, k] = Grid.at(key), under = ears.get(i, j - 1, k), skin = at(i, j - 1, k) ?? (j === TEMPLE ? under : undefined); if (k < CREASE || j < TEMPLE || !skin || (under && j > TEMPLE) || Math.hypot(...skin.c.map((v, q) => v - c[q])) > 60) continue;
+    const l = lum(c), ink = l < 0.3 ? mix(c, [255, 255, 255], 0.26) : (c.map((v) => l * 188 + (v * 0.74 - l * 188) * 1.25) as RGB), x0 = i * H, x1 = x0 + H, y0 = j * H, y1 = y0 + W, z0 = k * H, z1 = z0 + H, o = 0.06;
+    const open = (a: number, q: number) => !ears.get(a, j, q) && !at(a, j, q);
+    if (open(i, k + 1)) b.quad([[x0, y0, z1 + o], [x1, y0, z1 + o], [x1, y1, z1 + o], [x0, y1, z1 + o]], [0, 0, 1], ink);
+    if (open(i + 1, k)) b.quad([[x1 + o, y0, z1], [x1 + o, y0, z0], [x1 + o, y1, z0], [x1 + o, y1, z1]], [1, 0, 0], ink);
+    if (open(i - 1, k)) b.quad([[x0 - o, y0, z0], [x0 - o, y0, z1], [x0 - o, y1, z1], [x0 - o, y1, z0]], [-1, 0, 0], ink);
+  }
+}
+/** 꼭짓점을 옮긴다(블록을 쌓은 뒤 모양을 조금 바꿀 때) */
+function warp(m: MeshData, f: (x: number, y: number, z: number) => [number, number, number]): MeshData { for (let i = 0; i < m.v.length; i += STRIDE) m.v.set(f(m.v[i], m.v[i + 1], m.v[i + 2]), i); return m; }
+/** 꼬리 마디 하나의 길이 */
+export const TAIL_STEP = 3.3;
+/** 마디마다의 굵기. 복슬 꼬리는 끝으로 갈수록 굵은 붓 모양 */
+function tailRadii(a: NekoAppearance): number[] {
+  const n = a.tail === "bob" ? 2 : 6;
+  return Array.from({ length: n }, (_, i) => { const t = (i + 0.5) / n; return a.tail === "fluffy" ? 2.7 + 3.1 * Math.sin(Math.min(1, t * 1.05) * Math.PI * 0.6) * (i === n - 1 ? 0.82 : 1) : a.tail === "bob" ? 3 : 2 + (a.fur === "long" ? 0.8 : 0); });
+}
 
 /** 이 생김새의 몸. 생김새가 바뀔 때만 다시 만든다 */
 export function catMeshes(a: NekoAppearance): CatMeshes {
   const S = BLOCK, fur = furOf(a), cell = (c: RGB): Cell => ({ c, a: 1, e: false }), long = a.fur === "long";
   const lift = { short: -2.2, normal: 0, long: 4.4 }[a.legs] ?? 0;
   const rx = { slim: 5.2, normal: 7.4, chubby: 9.2 }[a.build] ?? 7.4, ry = { slim: 5.6, normal: 6.2, chubby: 7 }[a.build] ?? 6.2;
-  const body = new Grid(S).fill([-11, 11, 1, 19, -15, 9], (x, y, z, i, _j, k) => {
+  const body = new Grid(S).fill([-11, 11, 1, 22, -15, 10], (x, y, z, i, _j, k) => {
     const c = () => cell(fur("body", x, y, z, y > 7.4 && Math.sin((z + 3) * 1.05) > 0.45));
     if (sup(x, y - 3.8 - ry, z + 3, rx, ry, 10.5, 2.8)) return c();
+    // 목덜미: 등에서 뒤통수로 이어지는 살. 없으면 옆에서 볼 때 머리가 따로 떠 있다
+    if (sup(x, y - 14.2, z - 2.2, Math.min(rx, 7) * 0.84, 5.6, 6.6, 2.2)) return c();
     if (!long) return null;
     const q = (x / (rx - 0.4)) ** 2 + ((z + 3) / 10) ** 2; // 배 밑으로 늘어진 털
     return q < 1 && q > 0.45 && y > 4.6 - 2.6 * hash(i, k) && y < 8 ? c() : null;
   });
   const pink = (c: RGB) => mix(c, [240, 180, 208], 0.5);
-  const head = new Grid(S).fill([-13, 13, 9, 33, 1, 19], (x, y, z, _i, j, k) => {
-    const ax = Math.abs(x), ex = ax - 6.3, ey = y - 26.4;
-    if (a.ear === "round" && Math.abs(z - 9) <= 1.6 && (ex / 3.3) ** 2 + (ey / 3.7) ** 2 <= 1) { const c = fur("ear", x, y, z); return cell(z > 9 && (ex / 1.9) ** 2 + ((ey + 0.2) / 2.4) ** 2 <= 1 ? pink(c) : c); }
-    const w = 1.5 * hash(j, k + 7), ruff = long ? sup(x, y - 15.6, z - 8, 10.2 + w, 5 + w * 0.5, 5.6, 2.4) : a.fur === "medium" && sup(x, y - 15.6, z - 8, 10.1, 4, 5, 2.6);
-    if (!sup(x, y - 19, z - 9, 9.6, 7.6, 7.2, 3) && !ruff) return null;
+  // 머리: 얼굴(앞)은 도트 눈을 붙이게 평평하고, 뒤로 갈수록 좁아지며 내려가 목덜미에 닿는다
+  const skull = (x: number, y: number, z: number) => { if (z >= 8.4) return sup(x, y - 19, z - 9, 9.6, 7.6, 7.2, 3); const t = (8.4 - z) / 10.4, k = Math.sqrt(Math.max(0, 1 - t * t)); return t < 1 && sup(x, y - 19 + 2.6 * t * t, 0, 9.5 * k ** 0.9, 7.6 * k, 1, 2.5); };
+  const head = new Grid(S).fill([-13, 13, 9, 29, -3, 19], (x, y, z, _i, j, k) => {
+    const ax = Math.abs(x), w = 1.5 * hash(j, k + 7), ruff = long ? sup(x, y - 15.6, z - 8, 10.2 + w, 5 + w * 0.5, 5.6, 2.4) : a.fur === "medium" && sup(x, y - 15.6, z - 8, 10.1, 4, 5, 2.6);
+    // 정면이 네모나 보이지 않게(사용자 2026-12-24): 볼이 가장 넓고, 관자놀이와 턱(두 단)은 한 칸씩 들어간다. 볼털은 그대로 둔다
+    const narrow = ax > S * (y < S * 6 ? 2 : y < S * 7 || y > S * 10 ? 3 : 4);
+    if ((!skull(x, y, z) || narrow) && !ruff) return null;
     if (z > 9 && (x / 3.9) ** 2 + ((y - 15) / 2.9) ** 2 <= 1) return cell(fur("muzzle", x, y, z));
-    return cell(fur("head", x, y, z, (y > 21.8 && ax > 2.2 && ax < 4.4) || (ax > 7 && y > 17.6 && y < 19.8 && z < 13)));
+    return cell(fur("head", x, y, z, (a.ear !== "fold" && y > 21.8 && ax > 2.2 && ax < 4.4) || (ax > 7 && y > 17.6 && y < 19.8 && z < 13)));
   });
   const H = S / 2, ears = new Grid(H);
-  if (a.ear === "pointy") ears.fill([-12, 12, 22, 33, 6, 12], (x, y, z) => { // 바깥 선은 머리 옆면에서 곧게, 안쪽 선은 비스듬히
-    const ax = Math.abs(x), t = (y - 24) / 7, out = 8.8 - Math.max(0, t - 0.45) * 3.4, inn = 2.1 + t * 4.4;
-    if (y > 30.9 || Math.abs(z - 8.8) > 1.7 || ax > out || ax < inn) return null;
-    const c = fur("ear", x, y, z); return cell(z > 9.3 && y > 24.2 && y < 29 && ax < out - 1.1 && ax > inn + 1.1 ? pink(c) : c);
+  // 귀는 셋 다 같은 삼각형이다(2D 의 EAR_SHAPES 와 같은 뜻): 바깥 선은 볼보다 반 칸 안쪽에서 곧게, 안쪽 선은 정수리에서 비스듬히. 다른 건 높이와 끝뿐 —
+  // 뾰족은 길고 날카롭게, 짧은 귀(round)는 짧고 끝이 넓게(곰 귀가 아니다), 접힌 귀는 낮은 삼각형의 끝이 앞으로 꺾인다. 앞은 오목해 분홍 속이 보이고 뒤는 볼록하다
+  // 작은 모양이라 식으로 깎으면 자투리 블록이 남거나 하나씩 빠진다: 줄(y 칸)마다 [안쪽 칸, 바깥 칸, 분홍 처음, 분홍 끝]을 정해 놓는다. 분홍 둘레와 뒤에는
+  // 늘 털 한 겹이 있다(뒤에서 분홍이 비치지 않게)
+  const NONE = 99, EAR: Record<NekoAppearance["ear"], Record<number, [number, number, number, number]>> = {
+    pointy: { 24: [1, 6, 2, 5], 25: [2, 6, 3, 5], 26: [3, 6, 4, 5], 27: [4, 6, 5, 5], 28: [5, 5, NONE, NONE] },
+    round: { 24: [2, 6, 3, 5], 25: [3, 6, 4, 5], 26: [4, 5, NONE, NONE] },
+    fold: { 24: [2, 6, NONE, NONE], 25: [2, 6, NONE, NONE] },
+  };
+  const rows = EAR[a.ear] ?? EAR.pointy, base = Math.min(...Object.keys(rows).map(Number)), topRow = Math.max(...Object.keys(rows).map(Number)), EAR_Z = 8; // 앞면이 든 칸
+  ears.fill([-9 * H, 9 * H, (TEMPLE - 2) * H, (topRow + 1) * H, 3 * H, (EAR_Z + 1) * H], (x, y, z, _i, j, k) => {
+    if (head.get(Math.floor(x / S), Math.floor(y / S), Math.floor(z / S))) return null; // 머리와 겹친 데는 안 놓는다(겉면이 겹치면 색이 비친다)
+    const [c0, c1, p0, p1] = rows[j] ?? [rows[base][0], rows[base][1], NONE, NONE], c = Math.floor(Math.abs(x) / H); if (c < c0 || c > c1) return null;
+    // 접힌 귀의 뒤는 정수리에서 완만히 올라오고, 선 귀의 뒤는 가운데가 볼록하다(위로 갈수록 얇다)
+    const inner = c > c0 && c < c1, back = a.ear === "fold" ? (y > 25.8 + (z - 4.2) * 0.62 ? NONE : 4) : inner ? Math.min(6, 4 + Math.max(0, j - base)) : 6; if (k < back) return null;
+    const hollow = c >= p0 && c <= p1; if (hollow && k === EAR_Z) return null;
+    const f = fur(j < TEMPLE ? "head" : "ear", x, y, z); return cell(hollow && k === EAR_Z - 1 ? pink(f) : f);
   });
-  if (a.ear === "fold") ears.fill([-12, 12, 20, 32, 5, 19], (x, y, z) => { // 접힌 귀: 정수리에서 앞으로 덮인 뚜껑. 머리에 묻히지 않게 한 톤 짙게
-    const e = Math.abs(Math.abs(x) - 6.2), up = y > 25.4 && y < 28.8 && z > 7.6 && z < 17.6, flap = y > 22.4 && y < 28.8 && z >= 16.4 && z < 17.7;
-    if ((!up && !flap) || e > 3.1 - Math.max(0, 25 - y) * 0.75) return null;
-    const c = fur("ear", x, y, z); return cell(mix(c, [58, 44, 52], flap ? 0.24 : 0.12));
+  // 꺾인 끝: 이마 위로 내려앉으며 좁아지는 두 단. 앞뒤 칸(z)마다 [안쪽 칸, 바깥 칸, 맨 윗줄]을 정해 자투리 블록이 없게 한다. 밑은 머리까지
+  // 채워 옆에서 봐도 떠 있지 않고, 앞 단은 정수리 위에만 둬 이마 모서리로 흘러내리지 않는다. 색은 귀와 같다(그늘을 따로 칠하지 않는다 — 사용자 2026-12-24)
+  const FOLD: Record<number, [number, number, number]> = { 9: [2, 6, 25], 10: [2, 6, 25], 11: [2, 6, 25], 12: [3, 5, 24], 13: [3, 5, 24] };
+  if (a.ear === "fold") ears.fill([-9, 9, 22, 30, 9 * H, 14 * H], (x, y, z) => {
+    const k = Math.floor(z / H), c = Math.floor(Math.abs(x) / H), [c0, c1, top] = FOLD[k]; if (c < c0 || c > c1 || y > (top + 1) * H || head.get(Math.floor(x / S), Math.floor(y / S), Math.floor(z / S))) return null;
+    return cell(fur(y < TEMPLE * H ? "head" : "ear", x, y, z));
   });
-  const T: number[][] = [], n = a.tail === "bob" ? 9 : 40;
-  for (let i = 0; i <= n; i++) { const t = i / 40, w = a.tail === "fluffy" ? 2.6 + 3.4 * Math.sin(Math.min(1, t * 1.1) * Math.PI * 0.58) * (t > 0.93 ? 0.8 : 1) : a.tail === "bob" ? 3 : 2.15 + (long ? 0.7 : 0); T.push([12 * t + 3 * t * t, -17 * t, w, t]); }
-  const tail = new Grid(S).fill([-8, 8, -8, 24, -26, 6], (x, y, z) => {
-    let m = 1, b = -1; for (const p of T) { const d = Math.hypot(x, y - p[0], z - p[1]) / p[2]; if (d < m) { m = d; b = p[3]; } }
-    return b < 0 ? null : cell(fur("tail", 0, y * 0.5, z * 0.5, b > 0.7 || Math.floor(b * 9) % 2 === 0));
+  // 꼬리 마디: 두 칸 길이의 토막 + 앞 마디 속에 끼우는 가는 꽂이. 토막끼리 겉면이 겹치면 화면이 얼룩지고(z 파이팅), 꽂이가 없으면 휠 때 틈이 난다.
+  // 셋이 돌아가며 조금씩 가늘게 해 휜 안쪽에서 옆면이 겹치지 않게 한다
+  const R = tailRadii(a), n = R.length, tail = R.map((w, i) => {
+    const tip = i === n - 1, stripe = i % 2 === 0 || i >= n - 2;
+    const seg = new Grid(S).fill([-8, 8, -8, 8, -S * (tip ? 3 : 2), S], (x, y, z) => { const r = z < -S * 2 ? w * 0.72 : w; return Math.max(Math.abs(x), Math.abs(y)) < S * 0.6 || Math.hypot(x, y) <= r ? cell(fur("tail", 0, 6 + i * 1.6, -i * 2.2, stripe)) : null; });
+    return warp(meshOf(seg), (x, y, z) => { const k = (z > 0.01 ? 0.84 : 1) * [1, 0.965, 0.93][i % 3]; return [x * k, y * k, (z * TAIL_STEP) / (S * 2)]; });
   });
-  const legs = LEGS.map(([lx, lz]) => meshOf(new Grid(S).fill([-4, 4, -13, 1, -4, 5], (x, y0, z) => { const y = y0 + 7 + lift; return y <= 0 || y > 7.5 + lift || !sup(x, 0, z - (y < 2.4 ? 0.7 : 0), 2.3, 1, y < 2.4 ? 3 : 2.3, 3) ? null : cell(fur(y < 2.4 ? "foot" : "leg", lx + x, y, lz + z, y > 4 && y < 5.4)); })));
-  const h = new MeshBuilder().grid(head).grid(ears), wc = lum(fur("head", 0, 20, 5)) < 0.3 ? [181, 174, 189] : [91, 81, 104];
-  for (const k of [-1, 1]) for (const [y, d] of [[16.4, 1.1], [15, 0], [13.6, -1.1]]) h.rod([k * 8, y, 15], [k * 14.6, y + d, 13.6], 0.24, wc);
-  return { body: meshOf(body), head: h.done(), tail: meshOf(tail), legs, lift };
+  // 다리: 몸통 겉면보다 조금 안쪽에 오게 체형에 맞춰 벌린다(날씬한 몸에 보통 간격이면 다리가 몸 밖으로 나온다). 날씬하면 다리도 가늘다
+  const slim = a.build === "slim", stance = { slim: 2.3, normal: 3.8, chubby: 5.6 }[a.build] ?? 3.8, wide = slim ? 3.3 : 4.4;
+  // 상자 하나를 n 칸으로 쌓아 정한 크기로 맞춘다(마디 길이가 칸에 안 떨어져도). paint 는 위에서 몇째 줄인가
+  const slab = (n: [number, number, number], lo: [number, number, number], hi: [number, number, number], paint: (row: number, x: number, z: number) => RGB) => warp(meshOf(new Grid(1).fill([0, n[0], 0, n[1], 0, n[2]], (x, y, z) => cell(paint(n[1] - 1 - Math.floor(y), x, z)))), (x, y, z) => [lo[0] + (x / n[0]) * (hi[0] - lo[0]), lo[1] + (y / n[1]) * (hi[1] - lo[1]), lo[2] + (z / n[2]) * (hi[2] - lo[2])]);
+  const legs = LEGS.flatMap(([side, lz], q) => {
+    const [up, down] = boneOf(lift, q < 2), nx = slim ? 3 : 4, w = wide / 2, x = side * stance, rows = (l: number) => Math.max(1, Math.round(l / H));
+    // 마디는 관절을 조금 지나 겹쳐 굽어도 틈이 없다. 폭을 조금씩 달리해 옆면이 겹치지 않는다
+    return [
+      slab([nx, rows(up + 1.2), nx], [-w, -up - 0.8, -w], [w, 0.8, w], () => fur("leg", x, 5.5, lz)),
+      slab([nx, rows(down + 0.8), nx - 1], [-w * 0.9, -down, -w * 0.78], [w * 0.9, 0.8, w * 0.78], (row) => fur("leg", x, 2.8, lz, row < 2)),
+      slab([nx, 2, nx + 1], [-w * 0.95, -SOLE, -w * 0.9], [w * 0.95, SOLE * 0.9, w + 1.2], () => fur("foot", x, 1, lz)),
+    ];
+  });
+  // 코: 두 눈 밑 사이에 한 칸 튀어나온 분홍(털색에 조금 섞는다). 입 주변과 콧등도 내밀어 봤지만 지저분해 보여 코만 남겼다(사용자 2026-12-24)
+  for (const i of [-1, 0]) ears.set(i, 15, Math.round(15.4 / H), cell(mix(fur("muzzle", (i + 0.5) * H, 15.5 * H, 16), [236, 132, 158], 0.4)));
+  const h = new MeshBuilder().grid(head).grid(ears); if (a.ear === "fold") seam(h, ears, head);
+  const wc = lum(fur("head", 0, 20, 5)) < 0.3 ? [181, 174, 189] : [91, 81, 104];
+  // 수염: 짧은 두 가닥을 코 쪽에 모아 앞으로 뻗는다. 볼 밖으로 길게 퍼지면 허공에 뜬 것처럼 보인다(사용자 2026-12-24)
+  for (const k of [-1, 1]) for (const [y, d] of [[15.6, 0.45], [14.2, -0.45]]) h.rod([k * 6, y, 15.3], [k * 9.2, y + d, 17], 0.24, wc);
+  // 몸통을 아주 조금 작게: 목덜미와 뒤통수, 엉덩이와 꼬리가 같은 격자라 겉면이 똑같은 자리에 겹쳐 얼룩졌다. 고개가 살짝 기울어도(0.025) 안 닿을 만큼 띄운다(목덜미는 조금 더)
+  return { body: warp(meshOf(body), (x, y, z) => [x * (y > 13.3 ? 0.9 : 0.93), y * 0.985, z + 0.12]), head: h.done(), tail, tailR: R, legs, lift, stance };
 }
 
-/** 얼굴에 붙이는 도트 눈(블록의 1/4 칸). 윗변이 평평한 눈 — 사용자가 고른 모양. gaze = 눈동자가 옮겨 간 칸 */
+/**
+ * 얼굴에 붙이는 도트 눈(사용자 2026-12-24). 동그란 눈을 잔 도트로 흉내 내지 않고, 귀와 같은 크기의 큰 도트 5×5 칸으로 새로 짰다: 눈 색 바탕,
+ * 3×3 동공, 반짝임 한 칸. 동공이 보는 쪽으로 한 칸 움직여 시선이 읽힌다 — 가장자리에 닿으니, 눈 색보다 조금 짙은 가는 외곽선으로 감싸 눈 밖으로
+ * 나간 것처럼 안 보이게 한다. 웃는 눈과 감은 눈은 같은 눈 색의 선이고, 반 칸씩 어긋나게 이어 얇아도 안 끊긴다.
+ * gaze = 보는 쪽(부호만 쓴다. x 는 화면 오른쪽, y 는 아래가 양수)
+ */
 export function catFace(a: NekoAppearance, mood: CatMood, gaze: readonly [number, number] = [0, 0]): MeshData {
-  const b = new MeshBuilder(), D = 0.55, iris = hex2rgb(coatColors(a).eye), line = mix(iris, [0, 0, 0], 0.2), ink: RGB = [23, 19, 28];
-  const px = (x: number, y: number, c: RGB, w = 1, h = 1) => { const X = (x - 16) * D, Y = 22.55 - y * D, Z = 15.46; b.quad([[X, Y - h * D, Z], [X + w * D, Y - h * D, Z], [X + w * D, Y, Z], [X, Y, Z]], [0, 0, 1], c); };
-  const dark = lum(furOf(a)("head", 5, 19, 14)) < 0.25, near = (x: number, y: number, rx: number, ry: number, p: number) => Math.abs(x / rx) ** p + Math.abs(y / ry) ** p <= 1;
-  for (const side of [0, 1]) {
-    const cx = side ? 24.5 : 6.5, cy = 6.5, m = side ? -1 : 1;
+  const b = new MeshBuilder(), D = BLOCK / 2, N = 5, LINE = 0.25, iris = hex2rgb(coatColors(a).eye), rim = mix([0, 0, 0], iris, 0.8), ink: RGB = [23, 19, 28], white: RGB = [255, 255, 255], blush: RGB = [240, 169, 196];
+  // 얼굴 앞면(15.4)에서 띄운 세 겹: 외곽선·볼 < 눈
+  const rect = (x0: number, y0: number, x1: number, y1: number, z: number, c: RGB) => b.quad([[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]], [0, 0, 1], c), BACK = 15.46, FRONT = 15.5;
+  const gx = Math.sign(Math.round(gaze[0])), gy = Math.sign(Math.round(gaze[1]));
+  for (const side of [-1, 1]) {
+    const left = side > 0 ? D : -(N + 1) * D; // 두 눈 사이는 두 칸
     if (mood === "happy" || mood === "sleep") {
-      for (let q = -5; q <= 5; q++) { const e = Math.abs(q), dy = mood === "happy" ? [-1, -1, -1, 0, 1, 2][e] : [2, 2, 2, 2, 1, 0][e]; px(cx - 0.5 + q, 7 + dy, dark ? iris : ink, 1, 2); }
-      if (mood === "happy") px(side ? 27 : 1, 10, [240, 169, 196], 4, 2);
+      const up = mood === "happy" ? [0, 0.8, 1.2, 0.8, 0] : [0.55, 0, 0, 0, 0.55], y = mood === "happy" ? 18.9 : 18.4, h = 0.85 * D, edge = mix([0, 0, 0], iris, 0.62), box = up.map((e, u): [number, number, number, number] => [left + u * D, y + e * D - h, left + (u + 1) * D, y + e * D]);
+      // 눈 색 선만으로는 비슷한 털(치즈)에 묻힌다: 짙은 테를 두르되, 털 쪽으로 짧게 옅어져 스며들게 한다. 비치는 면은 놓은 차례로 그려져 볼·테·선 순서로 놓는다
+      if (mood === "happy") rect(side > 0 ? 4.4 : -6.6, 16.2, side > 0 ? 6.6 : -4.4, 17.1, BACK - 0.02, blush);
+      const fade = (pts: [number, number][], al: number[]) => b.quad(pts.map(([px, py]) => [px, py, BACK]), [0, 0, 1], edge, al), G = 0.42, T = 0.62;
+      for (const [x0, y0, x1, y1] of box) for (const [X0, X1, l, r] of [[x0 - G, x0, 0, T], [x0, x1, T, T], [x1, x1 + G, T, 0]]) for (const [Y0, Y1, d, t] of [[y0 - G, y0, 0, T], [y0, y1, T, T], [y1, y1 + G, T, 0]]) fade([[X0, Y0], [X1, Y0], [X1, Y1], [X0, Y1]], [Math.min(l, d), Math.min(r, d), Math.min(r, t), Math.min(l, t)]);
+      for (const [x0, y0, x1, y1] of box) rect(x0, y0, x1, y1, FRONT, iris);
       continue;
     }
-    const lid = (dx: number) => (mood === "sleepy" ? 0.5 : mood === "sulk" ? -1.7 + dx * m * 0.2 : -4.6), small = mood === "wow" ? 0.62 : 1;
-    const inside = (x: number, y: number) => y - cy >= lid(x - cx) && near(x - cx, y - cy, 6.1, 6.1, 2.7);
-    // 반짝임은 눈꺼풀 바로 아래에
-    const gx = cx - 2.5 + gaze[0], gy = cy + Math.max(-3, Math.ceil(lid(0)) + 1) + Math.max(0, gaze[1]) + 0.5, gw = mood === "wow" ? 1 : 2, gh = mood === "sleepy" ? 1 : 2;
-    for (let y = 0; y < 14; y++) for (let x = side * 16; x < side * 16 + 16; x++) {
-      if (!inside(x, y)) continue;
-      const edge = !inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1), lit = x >= Math.round(gx) && x < Math.round(gx) + gw && y >= Math.round(gy) && y < Math.round(gy) + gh;
-      px(x, y, lit ? [255, 255, 255] : edge ? line : near((x - cx - gaze[0]) / small, (y - cy - gaze[1]) / small, 4.4, 4.6, 2.6) ? ink : iris);
+    // u 왼→오, v 위→아래(기본 눈의 첫 줄이 0), n 코 쪽에서 센 칸
+    const tall = mood === "wow" ? -1 : 0, corner = (u: number, v: number) => (u === 0 || u === N - 1) && (v === tall || v === N - 1);
+    const lid = (u: number) => { const n = side > 0 ? u : N - 1 - u; return mood === "sleepy" ? 2 : mood === "sulk" ? (n < 2 ? 2 : 1) : tall; };
+    const eye = (u: number, v: number) => u >= 0 && u < N && v >= lid(u) && v < N && !corner(u, v);
+    const px = 1 + gx, py = mood === "sleepy" ? 2 : mood === "sulk" ? 1 : mood === "wow" ? 0 : 1 + gy, ph = mood === "sleepy" ? 2 : mood === "wow" ? 4 : 3;
+    for (let u = 0; u < N; u++) for (let v = tall; v < N; v++) {
+      if (!eye(u, v)) continue;
+      const x = left + u * D, top = 22 - v * D, pupil = u >= px && u < px + 3 && v >= py && v < py + ph, first = Math.max(py, lid(px)), glint = u === px && v >= first && v < first + (mood === "wow" ? 2 : 1);
+      rect(x, top - D, x + D, top, FRONT, glint ? white : pupil ? ink : iris);
+      if (!eye(u - 1, v) || !eye(u + 1, v) || !eye(u, v - 1) || !eye(u, v + 1)) rect(x - LINE, top - D - LINE, x + D + LINE, top + LINE, BACK, rim);
     }
   }
   return b.done();
@@ -111,16 +198,57 @@ export function catFace(a: NekoAppearance, mood: CatMood, gaze: readonly [number
 
 /** 0~1 로 섞는 자세. head = 고개(라디안) */
 export interface CatPose { /** 숨쉬기·꼬리에 쓰는 시각(초) */ t: number; walk?: number; /** 걸음 위상 */ gait?: number; sit?: number; nap?: number; air?: number; yaw?: number; pitch?: number; still?: boolean }
-export interface CatMatrices { body: Mat4; head: Mat4; tail: Mat4; legs: Mat4[] }
-/** 자세 → 부위마다의 변환. root = 서 있는 자리·보는 쪽 */
-export function catPose(p: CatPose, lift: number, root: Mat4): CatMatrices {
-  const walk = p.walk ?? 0, sit = p.sit ?? 0, nap = p.nap ?? 0, air = p.air ?? 0, w = p.gait ?? 0, c = p.still ? 0 : 1, br = c * Math.sin(p.t * (2 - nap)), step = Math.abs(Math.sin(w)) * walk, hi = Math.max(0, lift);
+export interface CatMatrices { body: Mat4; head: Mat4; legs: Mat4[]; /** 꼬리 뿌리가 붙은 틀(tailRest 에 준다) */ hip: Mat4 }
+/** 자세 → 부위마다의 변환. shape = catMeshes 가 준 다리 길이·간격, root = 서 있는 자리·보는 쪽 */
+export function catPose(p: CatPose, { lift, stance }: Pick<CatMeshes, "lift" | "stance">, root: Mat4): CatMatrices {
+  const walk = p.walk ?? 0, sit = p.sit ?? 0, nap = p.nap ?? 0, air = p.air ?? 0, w = p.gait ?? 0, c = p.still ? 0 : 1, br = c * Math.sin(p.t * (2 - nap)), step = (0.5 + 0.5 * Math.cos(w * 2)) * walk, hi = Math.max(0, lift);
   const up = mul(root, place(0, lift * (1 - nap), 0)), awake = 1 - nap;
   const put = (x: number, y: number, z: number, ry: number, rx: number, rz: number) => mul(up, place(x, y, z, ry, rx, rz));
   return {
     body: mul(put(0, 8 + br * 0.12 + step * 0.35 - 4.2 * nap, 4, 0, -(0.27 + hi * 0.055) * sit - 0.12 * air, 0), place(0, -8, -4)),
     head: mul(mul(up, place(0, br * 0.18 + step * 0.5 + 0.6 * sit - 10 * nap, 1.2 * nap)), around([0, 12, 5], place(0, 0, 0, (p.yaw ?? 0) * awake, 0.02 * br - (p.pitch ?? 0) * awake, c * Math.sin(p.t * 0.7) * 0.025 * awake))),
-    tail: put(0, 12 - (3.6 + hi * 0.7) * sit - 6.5 * nap + br * 0.1, -12, c * Math.sin(p.t * (1.6 - nap)) * 0.16 * (1 - 0.6 * nap), 0.35 * nap + c * Math.sin(p.t * 1.1) * 0.05, 0),
-    legs: LEGS.map(([x, z], i) => { const f = i < 2, ph = i === 0 || i === 3 ? 0 : Math.PI; return put(x, 7 - (f ? 0 : 4.6 + lift) * sit - 5 * nap, z + (f ? 2.2 : 1) * sit, 0, Math.sin(w + ph) * 0.5 * walk - (f ? 0.35 : 1.35) * sit - 1.45 * nap + (f ? -0.7 : 0.7) * air, 0); }),
+    hip: put(0, 12.4 - (3.6 + hi * 0.7) * sit - 6.4 * nap + br * 0.1 + step * 0.3, -12 - 0.6 * sit, 0, 0, 0),
+    legs: LEGS.flatMap(([side, z0], i) => {
+      // 발 자리를 먼저 정하고 관절이 따라간다(2D 의 ik2). 관절은 늘 뒤로 꺾인다 — 고양이는 발끝으로 서서, 보이는 가운데 관절이 뒤꿈치·팔꿈치다
+      const front = i < 2, [a, b] = boneOf(lift, front), floor = -lift * (1 - nap), y = 7 - (front ? 0 : 4.6 + lift) * sit - 5 * nap, z = z0 + (front ? 2.2 : 1) * sit, rest = floor + SOLE, sweep = sweepOf(lift);
+      const p = ((((w / (Math.PI * 2) + STEP_AT[i]) % 1) + 1) % 1), t = (p - DUTY) / (1 - DUTY), swing = p >= DUTY, ease = t * t * (3 - 2 * t);
+      let fz = z + walk * (swing ? -sweep / 2 + sweep * ease : sweep / 2 - (sweep * p) / DUTY), raise = walk * (swing ? 1.9 * Math.sin(Math.PI * t) : 0), fy = rest + raise;
+      const go = (tz: number, ty: number, k: number) => { fz += (tz - fz) * k; fy += (ty - fy) * k; };
+      // 앉기: 앞발은 가슴 아래를 짚고, 뒷다리는 뒤꿈치가 엉덩이 뒤 바닥에 닿고 발이 거기서 앞으로 놓인다
+      if (sit) { const heel = z - Math.sqrt(Math.max(0, a * a - (y - floor - 0.9) ** 2)); go(front ? z + 0.7 : heel + b * 0.97, rest, sit); }
+      if (nap) go(z + (a + b) * 0.98, rest, nap); // 앞으로 뻗어 몸 밑에 깐다
+      if (air) { go(z + (front ? 3.6 : -4.2), y - (front ? 3.6 : 4.4), air); raise = Math.max(raise, 2 * air); }
+      let dz = fz - z, dy = fy - y, d = Math.hypot(dz, dy) || 1e-6; const far = Math.min(a + b - 0.02, Math.max(Math.abs(a - b) + 0.2, d)); dz *= far / d; dy *= far / d; d = far;
+      const uz = dz / d, uy = dy / d, along = (a * a - b * b + d * d) / (2 * d), out = Math.sqrt(Math.max(0, a * a - along * along)), kz = uz * along + uy * out, ky = uy * along - uz * out;
+      const lean = (vz: number, vy: number) => Math.atan2(-vz, -vy), shin = lean(dz - kz, dy - ky), x = side * stance;
+      return [put(x, y, z, 0, lean(kz, ky), 0), put(x, y + ky, z + kz, 0, shin, 0), put(x, y + dy, z + dz, 0, shin * 0.7 * Math.min(1, raise / 1.6), 0)]; // 발은 디딜 땐 평평하고, 들면 정강이를 따라 처진다
+    }),
   };
+}
+
+/** 꼬리가 가고 싶은 자리(세상 좌표, 마디 수 + 1 개). 서면 뒤로 들어 살랑이고, 앉거나 자면 바닥에 내려 몸 옆으로 감는다 — 의자 등받이나 벽을 뚫지 않게 */
+export function tailRest(p: CatPose, hip: Mat4, joints: number): [number, number, number][] {
+  const sit = p.sit ?? 0, nap = p.nap ?? 0, walk = p.walk ?? 0, curl = Math.max(sit, nap), c = p.still ? 0 : 1, at: [number, number, number] = [0, 0, 0], out: [number, number, number][] = [];
+  const world = (q: readonly number[]): [number, number, number] => [0, 1, 2].map((a) => hip[a] * q[0] + hip[4 + a] * q[1] + hip[8 + a] * q[2] + hip[12 + a]) as [number, number, number];
+  out.push(world(at));
+  for (let i = 0; i < joints; i++) {
+    const t = (i + 1) / joints, wave = c * Math.sin(p.t * (1.7 + walk * 1.6) - t * 2.2);
+    // 뒤를 0 으로 한 방위각과 올려본 각
+    const up = (0.5 + 0.62 * t - 0.25 * walk * t) * (1 - curl) - curl * (i < 2 ? 0.5 : 0), side = wave * 0.3 * (0.4 + t) * (1 - curl * 0.75) + curl * (0.75 + 2.0 * t);
+    at[0] += Math.sin(side) * Math.cos(up) * TAIL_STEP; at[1] += Math.sin(up) * TAIL_STEP; at[2] -= Math.cos(side) * Math.cos(up) * TAIL_STEP;
+    out.push(world(at));
+  }
+  return out;
+}
+/**
+ * 꼬리 점들 → 마디마다의 변환. 뿌리(hip)의 방향에서 시작해 마디마다 꺾인 만큼만 돌린다. 방위각과 올려본 각으로 정하면 꼬리가 곧게 설 때 방위각이
+ * 휙 바뀌어 마디가 제 축으로 팽이처럼 돌았다(사용자 2026-12-24)
+ */
+export function tailMatrices(p: readonly (readonly [number, number, number])[], hip: Mat4): Mat4[] {
+  let F = [0, 4, 8].map((c) => [hip[c], hip[c + 1], hip[c + 2]]);
+  return p.slice(1).map((b, i) => {
+    const a = p[i], d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d) || 1, to = d.map((v) => -v / l), z = F[2], ax = [z[1] * to[2] - z[2] * to[1], z[2] * to[0] - z[0] * to[2], z[0] * to[1] - z[1] * to[0]], c = z[0] * to[0] + z[1] * to[1] + z[2] * to[2];
+    if (c > -0.999) F = F.map((v) => { const k = (ax[0] * v[0] + ax[1] * v[1] + ax[2] * v[2]) / (1 + c); return [v[0] * c + ax[1] * v[2] - ax[2] * v[1] + ax[0] * k, v[1] * c + ax[2] * v[0] - ax[0] * v[2] + ax[1] * k, v[2] * c + ax[0] * v[1] - ax[1] * v[0] + ax[2] * k]; });
+    return new Float32Array([...F[0], 0, ...F[1], 0, ...F[2], 0, a[0], a[1], a[2], 1]);
+  });
 }
