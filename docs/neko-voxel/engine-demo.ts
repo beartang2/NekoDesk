@@ -2,7 +2,7 @@
 import { drawShape, motionNow, validateShape } from "../../src/neko/engine/gift-shape";
 import type { NekoAppearance } from "../../src/neko/engine/neko-engine";
 import type { FurnitureKind } from "../../src/neko/engine/furniture-art";
-import { BLOCK, catFace, catMeshes, catPose, tailMatrices, tailRest, type CatMood, type CatPose } from "../../src/neko/voxel/voxel-cat";
+import { BLOCK, catFace, catMeshes, catPose, catStride, tailMatrices, tailRest, type CatMood, type CatPose } from "../../src/neko/voxel/voxel-cat";
 import { FURNITURE_SPOTS, voxelFurniture } from "../../src/neko/voxel/voxel-furniture";
 import { createVoxelView, mul, place, viewOf, type Draw, type GpuMesh, type Mat4 } from "../../src/neko/voxel/voxel-gl";
 import { Grid } from "../../src/neko/voxel/voxel-grid";
@@ -68,7 +68,7 @@ function addCat(look: Partial<NekoAppearance>, x: number, y: number, z: number, 
   let chain: Chain | null = null, last = 0; if (!free) world.bodies.push(bodyOf([x, y, z], { hx: 8, hz: 9, h: act === "nap" ? 16 : 26 }, { mass: 12, pinned: true }));
   items.push({ draw: (t0, _n, out) => {
     const t = t0 + phase, dt = Math.min(0.05, Math.max(0, t0 - last)); last = t0; const nap = act === "nap", go = act === "run" || act === "walk", look1 = Math.sin(t * 0.55) * Math.sin(t * 0.23 + 1);
-    const pose: CatPose = free ? { ...free.pose, t } : { t, sit: +(act === "sit"), nap: +nap, walk: +go, gait: t * (act === "run" ? 12 : 8), yaw: go ? 0 : look1 * 0.5, still: calm };
+    const pose: CatPose = free ? { ...free.pose, t } : { t, sit: +(act === "sit"), nap: +nap, walk: +go, gait: t * (act === "run" ? 15 : 10.5), yaw: go ? 0 : look1 * 0.5, still: calm };
     const at0: V3 = free ? free.b.p : [x, y, z], root = place(at0[0], at0[1], at0[2], free ? free.dir : dir), M = catPose(pose, m, root), rest = tailRest(pose, M.hip, m.tail.length);
     if (!chain) { chain = new Chain(rest, [0, ...m.tailR.map((r) => r * 0.9)]); for (let q = 0; q < 30; q++) chain.step(1 / 30, rest, world); } else chain.step(dt, rest, world);
     const asleep = (pose.nap ?? 0) > 0.6, blink = t % 4.2 < 0.13 && !calm, md = asleep ? "sleep" : free ? (free.mood === "basic" && blink ? "sleep" : free.mood) : mood === "basic" && blink ? "sleep" : mood;
@@ -79,7 +79,7 @@ function addCat(look: Partial<NekoAppearance>, x: number, y: number, z: number, 
 }
 /** 돌아다니는 네코: 걷다가 가구로 뛰어오르고, 물건은 밀고 지나간다 */
 function addHero(look: Partial<NekoAppearance>, spots: { p: V3; act: Act }[], room: { w: number; d: number }) {
-  const b = bodyOf([-6, 0, 50], { hx: 8, hz: 8, h: 25 }, { mass: 10, bounce: 0 }), mix = { walk: 0, sit: 0, nap: 0, air: 0 };
+  const b = bodyOf([-6, 0, 50], { hx: 8, hz: 8, h: 25 }, { mass: 10, bounce: 0 }), mix = { walk: 0, sit: 0, nap: 0, air: 0 }, PACE = 19, lift = { short: -2.2, normal: 0, long: 4.4 }[look.legs ?? "normal"];
   let goal: { to: V3; spot?: { p: V3; act: Act } } | null = null, until = 1.5, stuck = 0, fly: { t: number; T: number; from: V3; to: V3; up: number; act: Act } | null = null, gait = 0, yawN = 0, gaze: [number, number] = [0, 0], gazeAt = 0;
   const h: Hero = { b, dir: 0.5, act: "idle", pose: { t: 0 }, mood: "basic", look: null, think(dt, t) {
     const face = (want: number) => { const d = ((((want - h.dir + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) - Math.PI; h.dir += Math.max(-dt * 6, Math.min(dt * 6, d)); return Math.abs(d); };
@@ -92,9 +92,9 @@ function addHero(look: Partial<NekoAppearance>, spots: { p: V3; act: Act }[], ro
     else {
       const dx = goal.to[0] - b.p[0], dz = goal.to[2] - b.p[2], d = Math.hypot(dx, dz);
       if (d < 3 || stuck > 1.2) { const s = d < 9 ? goal.spot : undefined; goal = null; b.v[0] = b.v[2] = 0; if (s) leap([...s.p], s.act); else until = t + 0.8 + Math.random() * 1.8; }
-      else if (face(Math.atan2(dx, dz)) < 0.8) { const was = Math.hypot(b.v[0], b.v[2]); b.v[0] = (dx / d) * 30; b.v[2] = (dz / d) * 30; walking = true; stuck = was < 12 ? stuck + dt : Math.max(0, stuck - dt); }
+      else if (face(Math.atan2(dx, dz)) < 0.8) { const was = Math.hypot(b.v[0], b.v[2]); b.v[0] = (dx / d) * PACE; b.v[2] = (dz / d) * PACE; walking = true; stuck = was < PACE * 0.4 ? stuck + dt : Math.max(0, stuck - dt); }
     }
-    const k = Math.min(1, dt * 8), to = { walk: +walking, sit: +(h.act === "sit" && !fly), nap: +(h.act === "nap" && !fly), air: +!!fly }; for (const q of ["walk", "sit", "nap", "air"] as const) mix[q] += (to[q] - mix[q]) * k; if (walking) gait += dt * 9;
+    const k = Math.min(1, dt * 8), to = { walk: +walking, sit: +(h.act === "sit" && !fly), nap: +(h.act === "nap" && !fly), air: +!!fly }; for (const q of ["walk", "sit", "nap", "air"] as const) mix[q] += (to[q] - mix[q]) * k; if (walking) gait += (dt * Math.hypot(b.v[0], b.v[2]) * Math.PI * 2) / catStride(lift);
     if (t > gazeAt) { gazeAt = t + 1.4 + Math.random() * 2.4; gaze = [(Math.random() - 0.5) * 1.8, (Math.random() - 0.5) * 0.6]; }
     const want = walking || fly ? 0 : Math.max(-1, Math.min(1, gaze[0])) * 0.55; yawN += (want - yawN) * Math.min(1, dt * 5); h.look = walking || fly ? null : [gaze[0], gaze[1]];
     h.pose = { t, walk: mix.walk, sit: mix.sit, nap: mix.nap, air: mix.air, gait, yaw: yawN, still: calm }; h.b.h = h.act === "nap" ? 16 : 25;

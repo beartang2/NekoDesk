@@ -37,11 +37,17 @@ function furOf(a: NekoAppearance) {
 }
 
 export type CatMood = "basic" | "happy" | "sleep" | "sleepy" | "sulk" | "wow";
-export interface CatMeshes { body: MeshData; head: MeshData; /** 꼬리 마디(뿌리부터). 마디마다 제 -z 쪽으로 뻗는다 */ tail: MeshData[]; /** 마디 굵기(반지름) */ tailR: number[]; /** 앞 왼·앞 오·뒤 왼·뒤 오, 다리마다 [윗마디, 아랫마디] 차례로 여덟 */ legs: MeshData[]; /** 다리 길이만큼 몸이 뜬다 */ lift: number; /** 다리가 가운데에서 벌어진 거리(체형마다) */ stance: number }
+export interface CatMeshes { body: MeshData; head: MeshData; /** 꼬리 마디(뿌리부터). 마디마다 제 -z 쪽으로 뻗는다 */ tail: MeshData[]; /** 마디 굵기(반지름) */ tailR: number[]; /** 앞 왼·앞 오·뒤 왼·뒤 오, 다리마다 [윗마디, 아랫마디, 발] 차례로 열둘 */ legs: MeshData[]; /** 다리 길이만큼 몸이 뜬다 */ lift: number; /** 다리가 가운데에서 벌어진 거리(체형마다) */ stance: number }
 /** 다리 자리의 앞뒤(앞다리, 뒷다리)와 좌우 부호 */
 const LEGS: readonly [number, number][] = [[-1, 3.5], [1, 3.5], [-1, -9.5], [1, -9.5]];
-/** 엉덩이에서 무릎까지 = 다리의 절반 */
-const kneeOf = (lift: number) => Math.round((7 + lift) / BLOCK) * (BLOCK / 2);
+/** 2D 네코(LEG_DEFS·LEG_LENS)와 같은 걸음: 왼뒤 → 왼앞 → 오뒤 → 오앞 차례로 딛고, 한 걸음의 62% 는 발이 바닥에 붙어 있다 */
+const STEP_AT = [0.25, 0.75, 0, 0.5], DUTY = 0.62, SOLE = 1.1;
+/** 윗마디·아랫마디 길이. 서 있을 때도 살짝 굽어 있게 뿌리에서 발목까지보다 조금 길다. 짧은 다리는 윗마디가, 긴 다리는 아랫마디가 길다(2D 의 몫 그대로) */
+const boneOf = (lift: number, front: boolean): [number, number] => { const all = (7 + lift - SOLE) / 0.86, [h, f] = lift < 0 ? [0.58, 0.44] : lift > 0 ? [0.46, 0.32] : [0.508, 0.357], k = front ? f : h; return [all * k, all * (1 - k)]; };
+/** 발이 바닥에 붙어 뒤로 밀리는 거리 */
+const sweepOf = (lift: number) => 3.2 + 0.55 * (7 + lift - SOLE);
+/** 한 걸음(gait 2π)에 나아가는 거리. 이만큼 움직이면 발이 미끄러지지 않는다 */
+export const catStride = (lift: number) => sweepOf(lift) / DUTY;
 
 /**
  * 접힌 귀가 얼굴에 닿는 밑선에 가는 선을 긋는다 — 앞과 접힌 자리까지의 옆(사용자 2026-12-24): 귀와 얼굴이 같은 색이면 어디까지가 귀인지 안 보인다. 접힌 끝과 귀
@@ -127,13 +133,20 @@ export function catMeshes(a: NekoAppearance): CatMeshes {
     return warp(meshOf(seg), (x, y, z) => { const k = (z > 0.01 ? 0.84 : 1) * [1, 0.965, 0.93][i % 3]; return [x * k, y * k, (z * TAIL_STEP) / (S * 2)]; });
   });
   // 다리: 몸통 겉면보다 조금 안쪽에 오게 체형에 맞춰 벌린다(날씬한 몸에 보통 간격이면 다리가 몸 밖으로 나온다). 날씬하면 다리도 가늘다
-  const slim = a.build === "slim", half = H * (slim ? 1.5 : 2), stance = { slim: 2.3, normal: 3.8, chubby: 5.6 }[a.build] ?? 3.8, knee = kneeOf(lift), len = Math.round((7 + lift) / S) * S;
-  const legs = LEGS.flatMap(([side, lz]) => {
-    const paint = (x: number, y0: number, z: number) => { const y = y0 + len; return cell(fur(y < 2.4 ? "foot" : "leg", side * stance + x, y, lz + z, y > 3.2 && y < 5.4)); }, off = slim ? H / 2 : 0;
-    const part = (top: number, bottom: number, paw: boolean) => new Grid(H).fill([-half - off, half - off, bottom, top, -half - off, half - off + (paw ? H : 0)], (x, y, z) => (z > half - off && y > bottom + H * 2 ? null : paint(x + off, y, z + off)));
-    // 아랫마디는 조금 가늘고 윗마디 속에 한 칸 끼운다: 무릎이 굽어도 틈이 없고 옆면이 안 겹친다
-    return [warp(meshOf(part(0, -knee, false)), (x, y, z) => [x + off, y, z + off]), warp(meshOf(part(-knee + H, -len, true)), (x, y, z) => [(x + off) * 0.92, y + knee, (z + off) * 0.92])];
+  const slim = a.build === "slim", stance = { slim: 2.3, normal: 3.8, chubby: 5.6 }[a.build] ?? 3.8, wide = slim ? 3.3 : 4.4;
+  // 상자 하나를 n 칸으로 쌓아 정한 크기로 맞춘다(마디 길이가 칸에 안 떨어져도). paint 는 위에서 몇째 줄인가
+  const slab = (n: [number, number, number], lo: [number, number, number], hi: [number, number, number], paint: (row: number, x: number, z: number) => RGB) => warp(meshOf(new Grid(1).fill([0, n[0], 0, n[1], 0, n[2]], (x, y, z) => cell(paint(n[1] - 1 - Math.floor(y), x, z)))), (x, y, z) => [lo[0] + (x / n[0]) * (hi[0] - lo[0]), lo[1] + (y / n[1]) * (hi[1] - lo[1]), lo[2] + (z / n[2]) * (hi[2] - lo[2])]);
+  const legs = LEGS.flatMap(([side, lz], q) => {
+    const [up, down] = boneOf(lift, q < 2), nx = slim ? 3 : 4, w = wide / 2, x = side * stance, rows = (l: number) => Math.max(1, Math.round(l / H));
+    // 마디는 관절을 조금 지나 겹쳐 굽어도 틈이 없다. 폭을 조금씩 달리해 옆면이 겹치지 않는다
+    return [
+      slab([nx, rows(up + 1.2), nx], [-w, -up - 0.8, -w], [w, 0.8, w], () => fur("leg", x, 5.5, lz)),
+      slab([nx, rows(down + 0.8), nx - 1], [-w * 0.9, -down, -w * 0.78], [w * 0.9, 0.8, w * 0.78], (row) => fur("leg", x, 2.8, lz, row < 2)),
+      slab([nx, 2, nx + 1], [-w * 0.95, -SOLE, -w * 0.9], [w * 0.95, SOLE * 0.9, w + 1.2], () => fur("foot", x, 1, lz)),
+    ];
   });
+  // 주둥이: 얼굴 앞으로 한 칸, 코는 거기서 한 칸 더. 눈 바로 밑이라 눈을 안 가린다
+  const M = Math.round(15.4 / H); for (const [j, w, deep] of [[12, 2, 1], [13, 3, 1], [14, 2, 1], [14, 1, 2]]) for (let i = -w; i < w; i++) for (let k = 0; k < deep; k++) ears.set(i, j, M + k, cell(fur("muzzle", (i + 0.5) * H, (j + 0.5) * H, 16)));
   const h = new MeshBuilder().grid(head).grid(ears); if (a.ear === "fold") seam(h, ears, head);
   const wc = lum(fur("head", 0, 20, 5)) < 0.3 ? [181, 174, 189] : [91, 81, 104];
   for (const k of [-1, 1]) for (const [y, d] of [[16.4, 1.1], [15, 0], [13.6, -1.1]]) h.rod([k * 8, y, 15], [k * 14.6, y + d, 13.6], 0.24, wc);
@@ -155,9 +168,12 @@ export function catFace(a: NekoAppearance, mood: CatMood, gaze: readonly [number
   for (const side of [-1, 1]) {
     const left = side > 0 ? D : -(N + 1) * D; // 두 눈 사이는 두 칸
     if (mood === "happy" || mood === "sleep") {
-      const up = mood === "happy" ? [0, 0.8, 1.2, 0.8, 0] : [0.55, 0, 0, 0, 0.55], y = mood === "happy" ? 18.9 : 18.4, h = 0.85 * D, edge = mix([0, 0, 0], iris, 0.5); // 눈 색 선만으로는 비슷한 털(치즈)에 묻힌다: 뜬 눈보다 짙은 외곽선
-      up.forEach((e, u) => { const x = left + u * D, top = y + e * D; rect(x - LINE, top - h - LINE, x + D + LINE, top + LINE, BACK, edge); rect(x, top - h, x + D, top, FRONT, iris); });
+      const up = mood === "happy" ? [0, 0.8, 1.2, 0.8, 0] : [0.55, 0, 0, 0, 0.55], y = mood === "happy" ? 18.9 : 18.4, h = 0.85 * D, edge = mix([0, 0, 0], iris, 0.62), box = up.map((e, u): [number, number, number, number] => [left + u * D, y + e * D - h, left + (u + 1) * D, y + e * D]);
+      // 눈 색 선만으로는 비슷한 털(치즈)에 묻힌다: 짙은 테를 두르되, 털 쪽으로 짧게 옅어져 스며들게 한다. 비치는 면은 놓은 차례로 그려져 볼·테·선 순서로 놓는다
       if (mood === "happy") rect(side > 0 ? 4.4 : -6.6, 16.2, side > 0 ? 6.6 : -4.4, 17.1, BACK - 0.02, blush);
+      const fade = (pts: [number, number][], al: number[]) => b.quad(pts.map(([px, py]) => [px, py, BACK]), [0, 0, 1], edge, al), G = 0.42, T = 0.62;
+      for (const [x0, y0, x1, y1] of box) for (const [X0, X1, l, r] of [[x0 - G, x0, 0, T], [x0, x1, T, T], [x1, x1 + G, T, 0]]) for (const [Y0, Y1, d, t] of [[y0 - G, y0, 0, T], [y0, y1, T, T], [y1, y1 + G, T, 0]]) fade([[X0, Y0], [X1, Y0], [X1, Y1], [X0, Y1]], [Math.min(l, d), Math.min(r, d), Math.min(r, t), Math.min(l, t)]);
+      for (const [x0, y0, x1, y1] of box) rect(x0, y0, x1, y1, FRONT, iris);
       continue;
     }
     // u 왼→오, v 위→아래(기본 눈의 첫 줄이 0), n 코 쪽에서 센 칸
@@ -180,17 +196,27 @@ export interface CatPose { /** 숨쉬기·꼬리에 쓰는 시각(초) */ t: num
 export interface CatMatrices { body: Mat4; head: Mat4; legs: Mat4[]; /** 꼬리 뿌리가 붙은 틀(tailRest 에 준다) */ hip: Mat4 }
 /** 자세 → 부위마다의 변환. shape = catMeshes 가 준 다리 길이·간격, root = 서 있는 자리·보는 쪽 */
 export function catPose(p: CatPose, { lift, stance }: Pick<CatMeshes, "lift" | "stance">, root: Mat4): CatMatrices {
-  const walk = p.walk ?? 0, sit = p.sit ?? 0, nap = p.nap ?? 0, air = p.air ?? 0, w = p.gait ?? 0, c = p.still ? 0 : 1, br = c * Math.sin(p.t * (2 - nap)), step = Math.abs(Math.sin(w)) * walk, hi = Math.max(0, lift);
+  const walk = p.walk ?? 0, sit = p.sit ?? 0, nap = p.nap ?? 0, air = p.air ?? 0, w = p.gait ?? 0, c = p.still ? 0 : 1, br = c * Math.sin(p.t * (2 - nap)), step = (0.5 + 0.5 * Math.cos(w * 2)) * walk, hi = Math.max(0, lift);
   const up = mul(root, place(0, lift * (1 - nap), 0)), awake = 1 - nap;
   const put = (x: number, y: number, z: number, ry: number, rx: number, rz: number) => mul(up, place(x, y, z, ry, rx, rz));
   return {
     body: mul(put(0, 8 + br * 0.12 + step * 0.35 - 4.2 * nap, 4, 0, -(0.27 + hi * 0.055) * sit - 0.12 * air, 0), place(0, -8, -4)),
     head: mul(mul(up, place(0, br * 0.18 + step * 0.5 + 0.6 * sit - 10 * nap, 1.2 * nap)), around([0, 12, 5], place(0, 0, 0, (p.yaw ?? 0) * awake, 0.02 * br - (p.pitch ?? 0) * awake, c * Math.sin(p.t * 0.7) * 0.025 * awake))),
     hip: put(0, 12.4 - (3.6 + hi * 0.7) * sit - 6.4 * nap + br * 0.1 + step * 0.3, -12 - 0.6 * sit, 0, 0, 0),
-    legs: LEGS.flatMap(([side, z], i) => {
-      const f = i < 2, ph = w + (i === 0 || i === 3 ? 0 : Math.PI), top = put(side * stance, 7 - (f ? 0 : 4.6 + lift) * sit - 5 * nap, z + (f ? 2.2 : 1) * sit, 0, Math.sin(ph) * 0.5 * walk - (f ? 0.35 : 1.35) * sit - 1.45 * nap + (f ? -0.9 : 0.5) * air, 0);
-      // 무릎: 앞으로 내딛는 동안 접어 발을 들고, 뛸 때는 오므린다
-      return [top, mul(top, place(0, -kneeOf(lift), 0, 0, Math.max(0, -Math.cos(ph)) * 0.95 * walk + (f ? 0.9 : 0.35) * air))];
+    legs: LEGS.flatMap(([side, z0], i) => {
+      // 발 자리를 먼저 정하고 관절이 따라간다(2D 의 ik2). 관절은 늘 뒤로 꺾인다 — 고양이는 발끝으로 서서, 보이는 가운데 관절이 뒤꿈치·팔꿈치다
+      const front = i < 2, [a, b] = boneOf(lift, front), floor = -lift * (1 - nap), y = 7 - (front ? 0 : 4.6 + lift) * sit - 5 * nap, z = z0 + (front ? 2.2 : 1) * sit, rest = floor + SOLE, sweep = sweepOf(lift);
+      const p = ((((w / (Math.PI * 2) + STEP_AT[i]) % 1) + 1) % 1), t = (p - DUTY) / (1 - DUTY), swing = p >= DUTY, ease = t * t * (3 - 2 * t);
+      let fz = z + walk * (swing ? -sweep / 2 + sweep * ease : sweep / 2 - (sweep * p) / DUTY), raise = walk * (swing ? 1.9 * Math.sin(Math.PI * t) : 0), fy = rest + raise;
+      const go = (tz: number, ty: number, k: number) => { fz += (tz - fz) * k; fy += (ty - fy) * k; };
+      // 앉기: 앞발은 가슴 아래를 짚고, 뒷다리는 뒤꿈치가 엉덩이 뒤 바닥에 닿고 발이 거기서 앞으로 놓인다
+      if (sit) { const heel = z - Math.sqrt(Math.max(0, a * a - (y - floor - 0.9) ** 2)); go(front ? z + 0.7 : heel + b * 0.97, rest, sit); }
+      if (nap) go(z + (a + b) * 0.98, rest, nap); // 앞으로 뻗어 몸 밑에 깐다
+      if (air) { go(z + (front ? 3.6 : -4.2), y - (front ? 3.6 : 4.4), air); raise = Math.max(raise, 2 * air); }
+      let dz = fz - z, dy = fy - y, d = Math.hypot(dz, dy) || 1e-6; const far = Math.min(a + b - 0.02, Math.max(Math.abs(a - b) + 0.2, d)); dz *= far / d; dy *= far / d; d = far;
+      const uz = dz / d, uy = dy / d, along = (a * a - b * b + d * d) / (2 * d), out = Math.sqrt(Math.max(0, a * a - along * along)), kz = uz * along + uy * out, ky = uy * along - uz * out;
+      const lean = (vz: number, vy: number) => Math.atan2(-vz, -vy), shin = lean(dz - kz, dy - ky), x = side * stance;
+      return [put(x, y, z, 0, lean(kz, ky), 0), put(x, y + ky, z + kz, 0, shin, 0), put(x, y + dy, z + dz, 0, shin * 0.7 * Math.min(1, raise / 1.6), 0)]; // 발은 디딜 땐 평평하고, 들면 정강이를 따라 처진다
     }),
   };
 }

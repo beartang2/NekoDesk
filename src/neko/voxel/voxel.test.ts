@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { GiftShape } from "../engine/gift-shape";
 import { validateShape } from "../engine/gift-shape";
 import type { NekoAppearance } from "../engine/neko-engine";
-import { BLOCK, catFace, catMeshes, catPose, tailMatrices, tailRest } from "./voxel-cat";
+import { BLOCK, catFace, catMeshes, catPose, catStride, tailMatrices, tailRest } from "./voxel-cat";
 import { FURNITURE_SPOTS, voxelFurniture } from "./voxel-furniture";
 import { ident, mul, place, viewOf } from "./voxel-gl";
 import { formOf, gridOfFlat } from "./voxel-form";
@@ -163,7 +163,7 @@ describe("네코와 가구", () => {
   it("꾸미기 값마다 만들어지고, 삼각형이 폰에 부담스럽지 않다", () => {
     for (const o of [{}, { ear: "fold", tail: "bob", build: "chubby", legs: "short", fur: "short" }, { coat: "cheese", patterns: ["calico"], ear: "pointy", legs: "long", build: "slim" }] as Partial<NekoAppearance>[]) {
       const m = catMeshes({ ...LOOK, ...o }), tris = [m.body, m.head, ...m.tail, ...m.legs].reduce((n, d) => n + d.i.length / 3, 0);
-      expect(m.legs).toHaveLength(8); expect(tris).toBeGreaterThan(800); expect(tris).toBeLessThan(6000);
+      expect(m.legs).toHaveLength(12); expect(tris).toBeGreaterThan(800); expect(tris).toBeLessThan(6000);
     }
   });
   it("털색은 꾸미기 값을 따르고, 표정마다 눈이 다르다", () => {
@@ -177,13 +177,16 @@ describe("네코와 가구", () => {
     const mid = box([0, 0], true);
     for (const [gx, gy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [2, 1]] as const) { const p = box([gx, gy], true), e = box([gx, gy], false); expect(Math.sign(+(p[0] + p[1] - mid[0] - mid[1]).toFixed(3))).toBe(Math.sign(gx)); expect(Math.sign(+(mid[2] + mid[3] - p[2] - p[3]).toFixed(3))).toBe(Math.sign(gy)); expect(p[0] - e[0]).toBeGreaterThan(0.2); expect(e[1] - p[1]).toBeGreaterThan(0.2); expect(e[3] - p[3]).toBeGreaterThan(0.2); expect(p[2] - e[2]).toBeGreaterThan(0.2); }
   });
-  it("다리는 어느 체형에서도 몸통 폭 안에 있고, 걸을 때 무릎이 접히고, 발이 바닥 밑으로 안 들어간다", () => {
-    const wide = (v: Float32Array, M?: Float32Array) => { let w = 0; for (let i = 0; i < v.length; i += STRIDE) w = Math.max(w, Math.abs(M ? M[0] * v[i] + M[4] * v[i + 1] + M[8] * v[i + 2] + M[12] : v[i])); return w; };
-    for (const build of ["slim", "normal", "chubby"] as const) for (const legs of ["short", "normal", "long"] as const) {
-      const m = catMeshes({ ...LOOK, fur: "short", build, legs }), M = catPose({ t: 0, still: true }, m, ident()); m.legs.forEach((l, i) => expect(wide(l.v, M.legs[i]), build).toBeLessThan(wide(m.body.v)));
-      let bent = 0; for (let g = 0; g < 6.3; g += 0.3) { const W = catPose({ t: 0, still: true, walk: 1, gait: g }, m, ident()); bent = Math.max(bent, Math.abs(W.legs[1][6] - W.legs[0][6])); m.legs.forEach((l, i) => { for (let q = 0; q < l.v.length; q += STRIDE) expect(W.legs[i][1] * l.v[q] + W.legs[i][5] * l.v[q + 1] + W.legs[i][9] * l.v[q + 2] + W.legs[i][13]).toBeGreaterThan(-1.2); }); }
-      expect(bent).toBeGreaterThan(0.3);
-    }
+  describe("다리(2D 네코와 같은 관절)", () => {
+    const each = (f: (m: ReturnType<typeof catMeshes>) => void) => { for (const build of ["slim", "normal", "chubby"] as const) for (const legs of ["short", "normal", "long"] as const) f(catMeshes({ ...LOOK, fur: "short", build, legs })); };
+    /** 다리 하나의 뿌리·관절·발목 자리(앞뒤 z, 높이 y) */
+    const joints = (M: Float32Array[], i: number) => [0, 1, 2].map((q) => [M[i * 3 + q][14], M[i * 3 + q][13]]);
+    it("몸통 폭 안에 있다", () => each((m) => { const wide = (v: Float32Array, M?: Float32Array) => { let w = 0; for (let i = 0; i < v.length; i += STRIDE) w = Math.max(w, Math.abs(v[i] + (M ? M[12] : 0))); return w; }, M = catPose({ t: 0, still: true }, m, ident()); m.legs.forEach((l, i) => expect(wide(l.v, M.legs[i])).toBeLessThan(wide(m.body.v))); }));
+    it("서 있을 때도 걸을 때도 관절이 뒤로 꺾인다(사람 무릎처럼 앞으로 안 꺾인다)", () => each((m) => { for (let g = -0.3; g < 6.3; g += 0.3) { const M = catPose({ t: 0, still: true, walk: g < 0 ? 0 : 1, gait: g }, m, ident()); for (let i = 0; i < 4; i++) { const [h, k, f] = joints(M.legs, i), t = (k[1] - h[1]) / (f[1] - h[1]); expect(k[0]).toBeLessThan(h[0] + (f[0] - h[0]) * t + 0.01); } } }));
+    it("딛는 발은 바닥에 평평하게 붙고, 늘 두 발 넘게 딛고, catStride 만큼 가면 안 미끄러진다", () => each((m) => {
+      const n = 60, step = catStride(m.lift) / n, at = (g: number) => catPose({ t: 0, still: true, walk: 1, gait: (g / n) * Math.PI * 2 }, m, place(0, 0, g * step)).legs;
+      for (let g = 0; g < n; g++) { const A = at(g), B = at(g + 1); let down = 0; for (let i = 0; i < 4; i++) { const f = A[i * 3 + 2], q = B[i * 3 + 2]; expect(f[13]).toBeGreaterThan(1.05); if (f[13] < 1.25 && q[13] < 1.25) { down++; expect(Math.abs(f[9])).toBeLessThan(0.06); if (m.lift >= 0) expect(Math.abs(q[14] - f[14])).toBeLessThan(0.12); } } expect(down).toBeGreaterThanOrEqual(2); }
+    }));
   });
   it("가구는 고양이와 같은 블록이고, 앉는 자리 바로 밑에 받치는 블록이 있다", () => {
     for (const kind of ["lamp", "cattower", "wheel", "sofa", "box", "table"] as const) {
