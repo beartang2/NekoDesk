@@ -40,6 +40,26 @@ export type CatMood = "basic" | "happy" | "sleep" | "sleepy" | "sulk" | "wow";
 export interface CatMeshes { body: MeshData; head: MeshData; /** 꼬리 마디(뿌리부터). 마디마다 제 -z 쪽으로 뻗는다 */ tail: MeshData[]; /** 마디 굵기(반지름) */ tailR: number[]; /** 앞 왼·앞 오·뒤 왼·뒤 오 */ legs: MeshData[]; /** 다리 길이만큼 몸이 뜬다 */ lift: number }
 const LEGS: readonly [number, number][] = [[-4, 3.5], [4, 3.5], [-4, -9.5], [4, -9.5]];
 
+/**
+ * 접힌 귀가 얼굴에 닿는 모서리에 가는 선을 긋는다(사용자 2026-12-24): 귀와 얼굴이 같은 색이면 어디까지가 귀인지 안 보인다. 색이 다른 자리(포인트·
+ * 얼룩)에는 안 긋는다. 선은 같은 털색을 진하게 — 어두운 털이면 밝게. 블록을 칠하는 게 아니라 블록보다 가는 띠다
+ */
+function seam(b: MeshBuilder, ears: Grid, head: Grid) {
+  const H = ears.s, n = Math.round(head.s / H), W = 0.3, at = (i: number, j: number, k: number) => head.get(Math.floor(i / n), Math.floor(j / n), Math.floor(k / n)), D = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+  for (const [key, { c }] of ears.cells) {
+    const p = Grid.at(key), l = lum(c), ink = l < 0.3 ? mix(c, [255, 255, 255], 0.26) : (c.map((v) => l * 188 + (v * 0.74 - l * 188) * 1.25) as RGB);
+    for (const d of D) {
+      const q = p.map((v, i) => v + d[i]) as [number, number, number]; if (ears.get(...q) || at(...q)) continue; // 가려진 면
+      for (const e of D) {
+        const x = d.findIndex((v) => v !== 0), y = e.findIndex((v) => v !== 0); if (x === y) continue;
+        const u = p.map((v, i) => v + e[i]) as [number, number, number], skin = at(...u); if (!skin || ears.get(...u) || Math.hypot(...skin.c.map((v, i) => v - c[i])) > 60) continue;
+        const z = 3 - x - y, pt = (s: number, t: number) => { const o = [0, 0, 0]; o[x] = (p[x] + (d[x] > 0 ? 1 : 0)) * H + d[x] * 0.03; o[y] = (p[y] + (e[y] > 0 ? 1 - s * W : s * W)) * H; o[z] = (p[z] + t) * H; return o; };
+        const P = [pt(0, 0), pt(0, 1), pt(1, 1), pt(1, 0)], A = P[1].map((v, i) => v - P[0][i]), B = P[3].map((v, i) => v - P[0][i]), out = d[0] * (A[1] * B[2] - A[2] * B[1]) + d[1] * (A[2] * B[0] - A[0] * B[2]) + d[2] * (A[0] * B[1] - A[1] * B[0]);
+        b.quad(out > 0 ? P : P.reverse(), d, ink);
+      }
+    }
+  }
+}
 /** 꼬리 마디 하나의 길이 */
 export const TAIL_STEP = 3.3;
 /** 마디마다의 굵기. 복슬 꼬리는 끝으로 갈수록 굵은 붓 모양 */
@@ -101,7 +121,8 @@ export function catMeshes(a: NekoAppearance): CatMeshes {
     }));
   });
   const legs = LEGS.map(([lx, lz]) => meshOf(new Grid(S).fill([-4, 4, -13, 1, -4, 5], (x, y0, z) => { const y = y0 + 7 + lift; return y <= 0 || y > 7.5 + lift || !sup(x, 0, z - (y < 2.4 ? 0.7 : 0), 2.3, 1, y < 2.4 ? 3 : 2.3, 3) ? null : cell(fur(y < 2.4 ? "foot" : "leg", lx + x, y, lz + z, y > 4 && y < 5.4)); })));
-  const h = new MeshBuilder().grid(head).grid(ears), wc = lum(fur("head", 0, 20, 5)) < 0.3 ? [181, 174, 189] : [91, 81, 104];
+  const h = new MeshBuilder().grid(head).grid(ears); if (a.ear === "fold") seam(h, ears, head);
+  const wc = lum(fur("head", 0, 20, 5)) < 0.3 ? [181, 174, 189] : [91, 81, 104];
   for (const k of [-1, 1]) for (const [y, d] of [[16.4, 1.1], [15, 0], [13.6, -1.1]]) h.rod([k * 8, y, 15], [k * 14.6, y + d, 13.6], 0.24, wc);
   return { body: meshOf(body), head: h.done(), tail, tailR: R, legs, lift };
 }
