@@ -6,7 +6,7 @@ import settingsSource from "./SettingsModal.tsx?raw";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null) }));
 
 import { SyncedText, mergeLines } from "./SyncedText";
-import { useSettingsStore } from "../stores/settingsStore";
+import { useSettingsStore } from "../../stores/settingsStore";
 
 const DEFAULT = "기본1\n기본2";
 const store = () => useSettingsStore.getState();

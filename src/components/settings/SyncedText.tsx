@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { SavedLabel } from "./ui";
+import { SavedLabel } from "../ui";
 
 /**
  * 줄 단위 3-way 합치기: 고치기 시작할 때 저장돼 있던 글(base)이 그사이 theirs 로 바뀌었으면(유르미가 고침·다른 기기) 그 바뀐 줄을

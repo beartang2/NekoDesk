@@ -1,12 +1,12 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ChevronRight } from "lucide-react";
-import { Collapse, Switch } from "./ui";
-import { Fold } from "./Fold";
-import { IS_PHONE } from "../lib/platform";
-import { appleCalApi, loadAppleCalSettings, loadAppleTarget, saveAppleCalSettings, saveAppleTarget, type AppleAccess, type AppleCalendar } from "../lib/apple/appleCal";
-import { loadAppleRemSettings, saveAppleRemSettings } from "../lib/apple/appleReminders";
-import { movableCount, movedInfo, moveToApple, NEKO_CAL, undoMove, type MoveKind } from "../lib/apple/appleMove";
+import { Collapse, Switch } from "../ui";
+import { Fold } from "../Fold";
+import { IS_PHONE } from "../../lib/platform";
+import { appleCalApi, loadAppleCalSettings, loadAppleTarget, saveAppleCalSettings, saveAppleTarget, type AppleAccess, type AppleCalendar } from "../../lib/apple/appleCal";
+import { loadAppleRemSettings, saveAppleRemSettings } from "../../lib/apple/appleReminders";
+import { movableCount, movedInfo, moveToApple, NEKO_CAL, undoMove, type MoveKind } from "../../lib/apple/appleMove";
 import "./AppleCalendarSection.css";
 
 /** 계정별 펼침(이 기기에만). 펼친 계정만 든다 — 없는 계정은 접혀 있다. 캘린더·미리 알림 목록마다 하나만 펼친다(사용자 결정 2026-12-11) */

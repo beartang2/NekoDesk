@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { syncApi } from "../api/tauri";
-import { PAIR_SCANNED } from "./PairLink";
+import { syncApi } from "../../api/tauri";
+import { PAIR_SCANNED } from "../PairLink";
 import "./QrScan.css";
 
 /**

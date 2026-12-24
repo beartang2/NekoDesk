@@ -6,10 +6,10 @@ import { render, screen, waitFor, fireEvent, cleanup } from "@testing-library/re
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 const platform = vi.hoisted(() => ({ phone: false }));
-vi.mock("../lib/platform", async (orig) => ({ ...(await orig<object>()), get IS_PHONE() { return platform.phone; } }));
+vi.mock("../../lib/platform", async (orig) => ({ ...(await orig<object>()), get IS_PHONE() { return platform.phone; } }));
 
 import { ModelProfilesSection } from "./SettingsModal";
-import { useSettingsStore } from "../stores/settingsStore";
+import { useSettingsStore } from "../../stores/settingsStore";
 
 afterEach(cleanup);
 

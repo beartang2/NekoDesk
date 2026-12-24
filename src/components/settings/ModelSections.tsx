@@ -11,7 +11,7 @@ import { DEFAULT_LLAMA_CONFIG, activateProfile, isClaudeProfile, loadProfiles, m
 import { DEFAULT_CLAUDE_MODEL, claudeContextCap, claudeLabel, claudeModelOf, claudeUrl, findClaudeModel, fullRequestUsd, maxOutputTokensFor } from "../../lib/claude-models";
 import { CLAUDE_KEY, PLAIN_HTTP_HINT, isPlainHttp } from "../../agent/llm-transport";
 import { refreshClaudeModels, useClaudeModels } from "../../agent/claudeCatalog";
-import { ClaudeBudgetFields, ClaudeUsageMeter } from "../ClaudeUsage";
+import { ClaudeBudgetFields, ClaudeUsageMeter } from "./ClaudeUsage";
 import { SecretInput } from "./SecretInput";
 
 /** 관리형 프로필의 llama-server 실행 인자 편집기. */

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { appEvents } from "../lib/events";
-import { DEFAULT_SETTING, loadDayClose, saveDayClose, type DayCloseSetting as Setting } from "../neko/dayClose";
-import { Segmented } from "./ui";
+import { appEvents } from "../../lib/events";
+import { DEFAULT_SETTING, loadDayClose, saveDayClose, type DayCloseSetting as Setting } from "../../neko/dayClose";
+import { Segmented } from "../ui";
 
 /**
  * 설정 › 네코: 일기(docs/neko-day-close.md §8) — 켬·끔과 시각 하나. 맥·폰이 같은 값(맞추는 키 day_close)이라 다른 기기에서

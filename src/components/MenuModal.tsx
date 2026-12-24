@@ -9,7 +9,7 @@ import { Tabs } from "radix-ui";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { EASE_FAST } from "./ui";
 import { Fold } from "./Fold";
-import { SettingsModal, type SettingsTab } from "./SettingsModal";
+import { SettingsModal, type SettingsTab } from "./settings/SettingsModal";
 import { openLedger } from "./Ledger";
 import { ErrorBoundary } from "./ErrorBoundary";
 import type { ExecHistoryItem } from "../agent/types";

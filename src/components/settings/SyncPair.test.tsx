@@ -14,11 +14,11 @@ const invoke = vi.hoisted(() => vi.fn(async (cmd: string) => {
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}), emit: vi.fn(), emitTo: vi.fn(async () => {}) }));
-vi.mock("../neko/settings/NekoDevSection", () => ({ NekoDevSection: () => null }));
-vi.mock("../lib/platform", () => ({ IS_PHONE: false }));
+vi.mock("../../neko/settings/NekoDevSection", () => ({ NekoDevSection: () => null }));
+vi.mock("../../lib/platform", () => ({ IS_PHONE: false }));
 
 import { SyncSection, pawFade } from "./SettingsModal";
-import { useNekoStore } from "../neko/nekoStore";
+import { useNekoStore } from "../../neko/nekoStore";
 
 const MIN = 60_000;
 const flush = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });

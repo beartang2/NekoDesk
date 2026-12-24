@@ -5,8 +5,8 @@ import { render, screen, fireEvent, cleanup, within } from "@testing-library/rea
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
-vi.mock("../lib/platform", () => ({ IS_PHONE: false }));
-vi.mock("../lib/apple/appleMove", () => ({ NEKO_CAL: "네코", movableCount: async () => 0, movedInfo: async () => ({ n: 0, daysLeft: 0 }), moveToApple: vi.fn(), undoMove: vi.fn() }));
+vi.mock("../../lib/platform", () => ({ IS_PHONE: false }));
+vi.mock("../../lib/apple/appleMove", () => ({ NEKO_CAL: "네코", movableCount: async () => 0, movedInfo: async () => ({ n: 0, daysLeft: 0 }), moveToApple: vi.fn(), undoMove: vi.fn() }));
 
 const h = vi.hoisted(() => ({
   cal: { on: true, ids: ["a1"] as string[] },
@@ -14,7 +14,7 @@ const h = vi.hoisted(() => ({
   saveCal: vi.fn(async (..._a: unknown[]) => {}),
   calendars: [] as { id: string; title: string; color: string; account: string; writable: boolean }[],
 }));
-vi.mock("../lib/apple/appleCal", () => ({
+vi.mock("../../lib/apple/appleCal", () => ({
   appleCalApi: {
     status: async () => h.access,
     request: async () => h.access,
@@ -25,7 +25,7 @@ vi.mock("../lib/apple/appleCal", () => ({
   saveAppleCalSettings: h.saveCal,
   saveAppleTarget: vi.fn(async () => {}),
 }));
-vi.mock("../lib/apple/appleReminders", () => ({
+vi.mock("../../lib/apple/appleReminders", () => ({
   loadAppleRemSettings: async () => ({ on: false, ids: [], target: null }),
   saveAppleRemSettings: vi.fn(async () => {}),
 }));

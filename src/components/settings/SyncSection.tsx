@@ -1,6 +1,6 @@
 // 기기 동기화(SettingsModal 에서 옮김)
 import React, { useState, useEffect, useCallback } from "react";
-import { QrScan } from "../QrScan";
+import { QrScan } from "./QrScan";
 import { IS_PHONE } from "../../lib/platform";
 import { invoke } from "@tauri-apps/api/core";
 import { secretsApi, syncApi, type SyncDevice, type SyncStatus } from "../../api/tauri";
