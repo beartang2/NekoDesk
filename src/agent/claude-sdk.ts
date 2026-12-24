@@ -101,7 +101,8 @@ export function proxyFetch(input: string | URL | Request, init: RequestInit = {}
 export async function watchedFetch(input: string | URL | Request, init: RequestInit = {}, send = proxyFetch): Promise<Response> {
   const res = await send(input, init);
   if (res.ok) {
-    clearSpendPause();
+    // 모델 목록은 값이 안 드는 호출이라 지출 한도에 걸려 있어도 된다 — 멈춤을 푸는 근거가 못 된다
+    if (!/\/v1\/models(\?|$)/.test(typeof input === "string" ? input : input instanceof URL ? input.href : input.url)) clearSpendPause();
     return res;
   }
   if (res.status !== 429) return res;

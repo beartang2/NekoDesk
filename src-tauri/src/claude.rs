@@ -95,8 +95,14 @@ impl Utf8Joiner {
 
 const API_HOST: &str = "https://api.anthropic.com";
 
-/// SDK 가 부를 수 있는 경로. 메시지 생성(베타 포함)과 토큰 세기만 연다.
+/// 쓸 수 있는 모델 목록(설정의 모델 고르기). 이 물음 하나만 GET 이다.
+const MODELS_PATH: &str = "/v1/models?limit=1000";
+
+/// SDK 가 부를 수 있는 경로. 메시지 생성(베타 포함)·토큰 세기·모델 목록만 연다.
 fn allowed_path(path: &str) -> bool {
+    if path == MODELS_PATH {
+        return true;
+    }
     let (base, query) = path.split_once('?').unwrap_or((path, ""));
     matches!(base, "/v1/messages" | "/v1/messages/count_tokens") && matches!(query, "" | "beta=true")
 }
@@ -125,11 +131,16 @@ async fn forward(path: String, headers: HashMap<String, String>, body: String, o
         return Ok(());
     };
 
-    let mut req = client().post(format!("{API_HOST}{path}")).header("x-api-key", key.trim());
+    let url = format!("{API_HOST}{path}");
+    let listing = path == MODELS_PATH;
+    let mut req = if listing { client().get(url) } else { client().post(url) }.header("x-api-key", key.trim());
     for (name, value) in headers.iter().filter(|(n, _)| forwardable(n)) {
         req = req.header(name, value);
     }
-    let mut res = req.body(body).send().await?;
+    if !listing {
+        req = req.body(body);
+    }
+    let mut res = req.send().await?;
 
     let head: Vec<(String, String)> = res
         .headers()
@@ -208,6 +219,8 @@ mod tests {
         assert!(allowed_path("/v1/messages"));
         assert!(allowed_path("/v1/messages?beta=true"));
         assert!(allowed_path("/v1/messages/count_tokens?beta=true"));
+        assert!(allowed_path("/v1/models?limit=1000"));
+        assert!(!allowed_path("/v1/models/claude-opus-5-6"));
         assert!(!allowed_path("/v1/files"));
         assert!(!allowed_path("/v1/messages/batches"));
         assert!(!allowed_path("/v1/messages?beta=true&x=1"));

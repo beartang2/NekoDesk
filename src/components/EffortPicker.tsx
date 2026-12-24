@@ -50,8 +50,11 @@ export function EffortPicker() {
   // 닫혀도 잠깐(옅어지는 동안) 마지막 자리에 그려 둔다
   const [shownAt, leaving] = useLeaving(at);
   if (!model) return null;
-  const now = chosen ?? findClaudeModel(model)?.effort ?? "high";
-  const level = EFFORTS.indexOf(now);
+  const info = findClaudeModel(model);
+  const levels = info?.efforts ?? EFFORTS; // 모델이 받는 단계만
+  if (!levels.length) return null;
+  const now = chosen && levels.includes(chosen) ? chosen : info?.effort ?? "high";
+  const level = levels.indexOf(now);
   const toggle = () => {
     const r = button.current?.getBoundingClientRect();
     setAt(at || !r ? null : { right: Math.max(8, window.innerWidth - r.right), bottom: window.innerHeight - r.top + 6 });
@@ -64,7 +67,7 @@ export function EffortPicker() {
       </button>
       {shownAt && createPortal(
         <div ref={pop} className={`effort${leaving ? " effort--out" : ""}`} role="radiogroup" aria-label="생각 깊이" style={{ right: shownAt.right, bottom: shownAt.bottom }}>
-          {EFFORTS.map((e, i) => (
+          {levels.map((e, i) => (
             <button
               key={e}
               role="radio"

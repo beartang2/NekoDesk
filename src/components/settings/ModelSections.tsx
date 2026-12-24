@@ -8,8 +8,9 @@ import { Collapse, IconButton, Segmented, Select, SwitchRow, listItem } from "..
 import { isBigModel, useSettingsStore, type ToolMode } from "../../stores/settingsStore";
 import { agentMaxTokens } from "../../agent/llm-client";
 import { DEFAULT_LLAMA_CONFIG, activateProfile, isClaudeProfile, loadProfiles, modelLabel, newClaudeProfile, newId, probe, profileUrl, saveProfiles, type LlamaConfig, type ModelProfile, type ProfileState } from "../../stores/modelProfiles";
-import { CLAUDE_MODELS, claudeContextCap, claudeLabel, claudeModelOf, claudeUrl, findClaudeModel, fullRequestUsd, maxOutputTokensFor } from "../../lib/claude-models";
+import { DEFAULT_CLAUDE_MODEL, claudeContextCap, claudeLabel, claudeModelOf, claudeUrl, findClaudeModel, fullRequestUsd, maxOutputTokensFor } from "../../lib/claude-models";
 import { CLAUDE_KEY, PLAIN_HTTP_HINT, isPlainHttp } from "../../agent/llm-transport";
+import { refreshClaudeModels, useClaudeModels } from "../../agent/claudeCatalog";
 import { ClaudeBudgetFields, ClaudeUsageMeter } from "../ClaudeUsage";
 import { SecretInput } from "./SecretInput";
 
@@ -153,7 +154,15 @@ function ClaudeProfileFields({
   onChange: (patch: Partial<ModelProfile>) => void;
   onKeySaved: () => void;
 }) {
-  const model = claudeModelOf(profile.url) ?? CLAUDE_MODELS[0].id;
+  const models = useClaudeModels();
+  const [listing, setListing] = useState<"loading" | "ok" | "failed">("loading");
+  // 열 때마다(키를 새로 넣었을 때도) 이 키로 쓸 수 있는 모델을 새로 받는다. 못 받으면 있던 목록 그대로
+  const refresh = useCallback(() => {
+    setListing("loading");
+    refreshClaudeModels().then(() => setListing("ok"), () => setListing("failed"));
+  }, []);
+  useEffect(refresh, [refresh]);
+  const model = claudeModelOf(profile.url) ?? DEFAULT_CLAUDE_MODEL;
   const info = findClaudeModel(model);
   const chosen = useSettingsStore((s) => s.claudeContext[model]);
   const setClaudeContext = useSettingsStore((s) => s.setClaudeContext);
@@ -169,15 +178,25 @@ function ClaudeProfileFields({
     <>
       <div className="settings-field">
         <span className="settings-field__label">모델</span>
-        <Segmented value={model} onChange={setModel}
-          options={CLAUDE_MODELS.map((m) => ({ value: m.id, label: m.label }))} />
+        <Select value={model} onChange={(v) => v && setModel(v)}
+          options={[
+            ...(models.some((m) => m.id === model) ? [] : [{ value: model, label: `${info?.label ?? model} (목록에 없음)` }]),
+            ...models.map((m) => ({ value: m.id, label: m.label })),
+          ]} />
+        <IconButton label="모델 목록 새로 받기" onClick={refresh} disabled={listing === "loading"}>
+          {listing === "loading" ? <Loader2 size={12} className="ui-spin" /> : <RefreshCw size={12} />}
+        </IconButton>
       </div>
+      {listing === "failed" && (
+        <p className="settings-section__desc">모델 목록을 받지 못해 저장된 목록을 표시합니다. API 키와 인터넷 연결을 확인하십시오.</p>
+      )}
       {info && (
         <p className="settings-section__desc">
           {info.hint} · 100만 토큰당 입력 ${info.price.input} / 출력 ${info.price.output}
           {info.price.longThreshold
             ? ` (${info.price.longThreshold / 1000}K 토큰을 넘는 요청은 $${info.price.longInput} / $${info.price.longOutput})`
             : ""}
+          {info.price.estimated ? " · 앱에 가격 정보가 없는 모델이라 같은 계열의 가장 비싼 값으로 계산합니다" : ""}
         </p>
       )}
       {info && (
@@ -200,7 +219,7 @@ function ClaudeProfileFields({
       )}
       <div className="settings-field">
         <span className="settings-field__label">API 키</span>
-        <SecretInput secretKey={CLAUDE_KEY} placeholder="sk-ant-…" onSaved={onKeySaved} />
+        <SecretInput secretKey={CLAUDE_KEY} placeholder="sk-ant-…" onSaved={() => { onKeySaved(); refresh(); }} />
       </div>
       <p className="settings-section__desc">
         Max 요금제의 월 API 크레딧을 쓰려면 claude.ai 설정 → 결제에서 Console 조직을 연결하고 그 조직의 키를 입력합니다.
