@@ -2,7 +2,7 @@
 import { drawShape, motionNow, validateShape } from "../../src/neko/engine/gift-shape";
 import type { NekoAppearance } from "../../src/neko/engine/neko-engine";
 import type { FurnitureKind } from "../../src/neko/engine/furniture-art";
-import { BLOCK, catFace, catMeshes, catPose, catStride, tailMatrices, tailRest, type CatMood, type CatPose } from "../../src/neko/voxel/voxel-cat";
+import { BLOCK, CAT_H, catFace, catMeshes, catPose, catStride, tailMatrices, tailRest, type CatMood, type CatPose } from "../../src/neko/voxel/voxel-cat";
 import { FURNITURE_SPOTS, voxelFurniture } from "../../src/neko/voxel/voxel-furniture";
 import { createVoxelView, mul, place, viewOf, type Draw, type GpuMesh, type Mat4 } from "../../src/neko/voxel/voxel-gl";
 import { Grid } from "../../src/neko/voxel/voxel-grid";
@@ -79,7 +79,7 @@ function addCat(look: Partial<NekoAppearance>, x: number, y: number, z: number, 
 }
 /** 돌아다니는 네코: 걷다가 가구로 뛰어오르고, 물건은 밀고 지나간다 */
 function addHero(look: Partial<NekoAppearance>, spots: { p: V3; act: Act }[], room: { w: number; d: number }) {
-  const b = bodyOf([-6, 0, 50], { hx: 8, hz: 8, h: 25 }, { mass: 10, bounce: 0 }), mix = { walk: 0, sit: 0, nap: 0, air: 0 }, PACE = 19, lift = { short: -2.2, normal: 0, long: 4.4 }[look.legs ?? "normal"];
+  const b = bodyOf([-6, 0, Math.min(50, room.d - 18)], { hx: 8, hz: 8, h: 25 }, { mass: 10, bounce: 0 }), mix = { walk: 0, sit: 0, nap: 0, air: 0 }, PACE = 19, lift = { short: -2.2, normal: 0, long: 4.4 }[look.legs ?? "normal"];
   let goal: { to: V3; spot?: { p: V3; act: Act } } | null = null, until = 1.5, stuck = 0, fly: { t: number; T: number; from: V3; to: V3; up: number; act: Act } | null = null, gait = 0, yawN = 0, gaze: [number, number] = [0, 0], gazeAt = 0;
   const h: Hero = { b, dir: 0.5, act: "idle", pose: { t: 0 }, mood: "basic", look: null, think(dt, t) {
     const face = (want: number) => { const d = ((((want - h.dir + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) - Math.PI; h.dir += Math.max(-dt * 6, Math.min(dt * 6, d)); return Math.abs(d); };
@@ -102,16 +102,28 @@ function addHero(look: Partial<NekoAppearance>, spots: { p: V3; act: Act }[], ro
   world.bodies.push(b); addCat(look, 0, 0, 0, 0, "idle", "basic", 0, h); hero = h;
 }
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-function addRoom(w: number, d: number, h: number) {
+/** win = 창문의 왼쪽 아래 칸(4.4 짜리 벽돌 [가로, 세로]) */
+function addRoom(w: number, d: number, h: number, [wi, wj]: readonly [number, number] = [-1, 7]) {
   const s = BLOCK * 2, g = new Grid(s), W = Math.round(w / s / 2), D = Math.round(d / s), H = Math.round(h / s), c = (r: number, q: number, b: number) => ({ c: [r, q, b] as const, a: 1, e: false }), fl = [c(230, 205, 169), c(225, 198, 160), c(234, 211, 178)];
-  const win = (i: number, j: number) => i >= -1 && i < 5 && j >= 7 && j < 14;
+  const win = (i: number, j: number) => i >= wi && i < wi + 6 && j >= wj && j < wj + 7;
   for (let i = -W; i < W; i++) for (let k = 0; k < D; k++) g.set(i, -1, k, fl[Math.abs(k * 7 + Math.floor((i + k * 3) / 6) * 5) % 3]);
-  for (let j = 0; j < H; j++) { const wall = (q: number) => (j < 1 ? c(214, 189, 152) : ((q % 4) + 4) % 4 < 2 ? c(246, 239, 230) : c(240, 231, 219)); for (let i = -W; i < W; i++) if (!win(i, j)) g.set(i, j, -1, wall(i)); else g.set(i, j, -2, j < 9 ? c(169, 213, 154) : (i - 3.5) ** 2 + (j - 12) ** 2 < 2 ? c(255, 226, 138) : c(191, 226, 247)); for (let k = -1; k < D; k++) g.set(-W - 1, j, k, wall(k)); }
+  for (let j = 0; j < H; j++) { const wall = (q: number) => (j < 1 ? c(214, 189, 152) : ((q % 4) + 4) % 4 < 2 ? c(246, 239, 230) : c(240, 231, 219)); for (let i = -W; i < W; i++) if (!win(i, j)) g.set(i, j, -1, wall(i)); else g.set(i, j, -2, j < wj + 2 ? c(169, 213, 154) : (i - wi - 4.5) ** 2 + (j - wj - 5) ** 2 < 2 ? c(255, 226, 138) : c(191, 226, 247)); for (let k = -1; k < D; k++) g.set(-W - 1, j, k, wall(k)); }
   const f = new Grid(BLOCK), fr = c(253, 248, 240);
-  for (let i = -3; i < 11; i++) for (let j = 13; j < 29; j++) if (i < -2 || i > 9 || j < 14 || j > 27 || i === 4 || i === 3 || j === 20) for (let k = -2; k < 1; k++) f.set(i, j, k, fr);
+  for (let i = -3; i < 11; i++) for (let j = 13; j < 29; j++) if (i < -2 || i > 9 || j < 14 || j > 27 || i === 4 || i === 3 || j === 20) for (let k = -2; k < 1; k++) f.set(i + (wi + 1) * 2, j + (wj - 7) * 2, k, fr);
   world.addStatic(g, place(0, 0, 0)); for (const [x, z, a, d] of [[w / 2 + 3, 0, 4, 400], [0, D * s + 3, 400, 4]]) world.addStatic(new Grid(4).fill([x - a / 2, x + a / 2, 0, 160, z - d / 2, z + d / 2], () => c(0, 0, 0)), place(0, 0, 0));
   const m = up(meshOf(g)), n = up(meshOf(f)); items.push({ draw: (_t, _n, out) => out.push({ mesh: m, m: place(0, 0, 0) }, { mesh: n, m: place(0, 0, 0) }) });
 }
+/**
+ * 앱의 방·거실 구도(고르는 중). 크기는 앱의 기본 그대로다: 방 228×200(고양이 키가 높이의 33%), 거실 창 너비×170(40%).
+ * turn = 가구를 제자리에서 돌려 놓는 각. 거실은 납작한 띠라 카메라를 돌리면 벽이 화면 밖으로 나간다. 깊이를 옆으로 미는 것도 해 봤지만 공과 네코가 찌그러져
+ * 가구만 돌린다
+ */
+interface Shot { yaw: number; pitch: number; turn: number }
+const SHOTS: Record<"room" | "dock", { h: number; w: number; tall: number; shots: [string, Shot][] }> = {
+  room: { w: 228, h: 200, tall: CAT_H / 0.33, shots: [["정면", { yaw: 0, pitch: 0.24, turn: 0 }], ["모서리에서", { yaw: 0.62, pitch: 0.42, turn: 0 }]] },
+  dock: { w: 1180, h: 170, tall: CAT_H / 0.4, shots: [["정면", { yaw: 0, pitch: 0.24, turn: 0 }], ["비스듬히", { yaw: 0, pitch: 0.4, turn: 0.5 }]] },
+};
+let where: "room" | "dock" = "room", shotAt = 0, twice = false;
 let tab = "room", pick = 0, yaw = 0.6, pitch = 0.32, at: [number, number, number] = [0, 20, 0], half = 60, wide = 80;
 const K = SCALE.furniture, names = Object.keys(CATS);
 function build() {
@@ -124,25 +136,43 @@ function build() {
     addProp(GIFTS["컵케이크"], "gift", 32, 7.9 * K, 66, { loose: true }); addProp(FLATS["머그컵"][1], "gift", 48, 7.9 * K, 70, { loose: true, flat: FLATS["머그컵"][0] });
     addProp(FLATS["사과"][1], "gift", 14, 40, 78, { loose: true, round: true, flat: FLATS["사과"][0] }); addProp(GIFTS["공"], "gift", -28, 60, 74, { loose: true, round: true }); addProp(FLATS["물고기"][1], "gift", -8, 30, 80, { loose: true, flat: FLATS["물고기"][0] });
     at = [-4, 38, 38]; half = 74; wide = 100;
+  } else if (tab === "shot") {
+    const o = SHOTS[where], sh = o.shots[shotAt][1], W = (o.tall * stage.clientWidth) / Math.max(1, stage.clientHeight), corner = sh.yaw !== 0, sp = Math.sin(sh.pitch), cp = Math.cos(sh.pitch);
+    ({ yaw, pitch } = sh); half = o.tall / 2; wide = 0;
+    // 정면·비스듬히는 벽과 바닥이 화면을 채운다. 모서리에서는 방 하나가 통째로 보인다
+    const d = corner ? 64 : where === "room" ? 74 : 66, w = corner ? 79 : W + 20, floor = d * sp, h = corner ? 52 : (o.tall - floor) / cp + 12;
+    addRoom(w, d, h, where === "dock" ? [Math.round(W * 0.005 / 4.4), 5] : corner ? [1, 4] : [2, 8]); at = corner ? [0, 21, 30] : [0, o.tall / 2 / cp, d];
+    const X = (u: number) => u * (corner ? 79 : W), tight = where === "dock" && W < 330, put: [FurnitureKind, number, number][] = where === "room" ? [["cattower", X(-0.27), 18], ["box", X(0.26), corner ? 50 : 46]] : tight ? [["cattower", X(-0.36), 17], ["sofa", X(0.05), 18], ["box", X(0.38), 34]] : [["cattower", X(-0.42), 17], ["sofa", X(-0.2), 18], ["lamp", X(-0.075), 14], ["wheel", X(0.14), 18], ["table", X(0.29), 22], ["box", X(0.42), 34]];
+    for (const [n, x, z] of put) addProp(voxelFurniture(n), "furniture", x, 0, z + (sh.turn ? 5 : 0), { ry: sh.turn * (x > 0 ? -1 : 1) });
+    addHero(me, put.flatMap(([n, x, z]) => FURNITURE_SPOTS[n].map((q) => { const a = sh.turn * (x > 0 ? -1 : 1), c = Math.cos(a), e = Math.sin(a); return { p: [x + (q.x * c + q.z * e) * K, q.y * K + 0.5, z + (sh.turn ? 5 : 0) + (q.z * c - q.x * e) * K] as V3, act: q.act as Act }; })), { w: corner ? 79 : W, d });
+    addProp(GIFTS["공"], "gift", X(0.02), 20, d - 22, { loose: true, round: true }); addProp(FLATS["사과"][1], "gift", X(-0.3), 12, d - 14, { loose: true, round: true, flat: FLATS["사과"][0] });
+    if (where === "dock" && !tight) { addProp(GIFTS["컵케이크"], "gift", X(0.29), 7.9 * K, 22, { loose: true }); addProp(GIFTS["선인장"], "gift", X(-0.32), 2, 24, { loose: true }); addProp(FLATS["물고기"][1], "gift", X(0.22), 10, d - 16, { loose: true, flat: FLATS["물고기"][0] }); }
   } else if (tab === "cat") { names.forEach((n, i) => addCat(CATS[n], (i % 3) * 44 - 44, 0, i < 3 ? -26 : 26, 0.15, i === pick ? "walk" : i === 4 ? "sit" : "idle", (["basic", "basic", "happy", "wow", "sulk", "sleepy"] as const)[i], i * 1.7)); at = [0, 14, 0]; half = 50; wide = 70; }
   else if (tab === "furn") { [...ROOMS["a"], ...ROOMS["b"]].forEach((n, i) => addProp(voxelFurniture(n, i > 2 ? "teal" : "purple"), "furniture", (i % 3) * 64 - 64, 0, i < 3 ? -34 : 38)); addCat(me, 0 - 64, 2.6 * K, 38, Math.PI / 2, "run"); at = [0, 20, 0]; half = 70; wide = 104; }
   else if (tab === "gift") { Object.values(GIFTS).forEach((g, i) => addProp(g, "gift", i * 25 - 50, 0, 0)); addCat(me, 0, 0, -30, 0.1, "sit", "happy"); at = [0, 12, -8]; half = 34; wide = 66; }
   else { Object.values(FLATS).forEach(([a, g], i) => addProp(g, "gift", (i % 4) * 26 - 39, 0, i < 4 ? 0 : 30, { flat: a })); at = [0, 9, 0]; half = 20; wide = 54; }
   $("stat").textContent = `삼각형 ${held.reduce((n, m) => n + m.tris, 0).toLocaleString()}개`;
 }
-const NOTE: Record<string, string> = { room: "물건을 잡아 던져 보세요. 톡 치면 튀어 오르고, 네코도 지나가다 물건을 밉니다. 빈 곳을 끌면 돌아갑니다.", cat: "앱의 꾸미기 값을 그대로 넣은 여섯 마리입니다. 고양이를 고르고 귀를 바꿔 보세요.", furn: "기본 가구 여섯 개를 새 형식으로 적은 것입니다. 색은 포인트 색을 따라갑니다.", gift: "모델이 적어 올 입체 형식의 선물입니다. 비행기 프로펠러는 돌고 버섯은 빛납니다.", flat: "위는 지금 앱의 2D 선물, 아래는 이름과 설명을 보고 입체로 바꾼 것입니다. 끌어서 위와 뒤도 보세요." };
-const TABS = [["room", "한 방에"], ["cat", "네코"], ["furn", "가구"], ["gift", "선물"], ["flat", "2D 선물 바꾸기"]];
+const NOTE: Record<string, string> = { shot: "앱의 방과 거실 크기 그대로입니다. 방과 거실, 구도를 바꿔 가며 보세요. 물건은 여기서도 던져집니다.", room: "물건을 잡아 던져 보세요. 톡 치면 튀어 오르고, 네코도 지나가다 물건을 밉니다. 빈 곳을 끌면 돌아갑니다.", cat: "앱의 꾸미기 값을 그대로 넣은 여섯 마리입니다. 고양이를 고르고 귀를 바꿔 보세요.", furn: "기본 가구 여섯 개를 새 형식으로 적은 것입니다. 색은 포인트 색을 따라갑니다.", gift: "모델이 적어 올 입체 형식의 선물입니다. 비행기 프로펠러는 돌고 버섯은 빛납니다.", flat: "위는 지금 앱의 2D 선물, 아래는 이름과 설명을 보고 입체로 바꾼 것입니다. 끌어서 위와 뒤도 보세요." };
+const TABS = [["room", "한 방에"], ["shot", "방·거실 구도"], ["cat", "네코"], ["furn", "가구"], ["gift", "선물"], ["flat", "2D 선물 바꾸기"]];
 const bar = (id: string, list: string[], get: () => number, set: (i: number) => void) => { const bs = list.map((t, i) => { const b = document.createElement("button"); b.type = "button"; b.textContent = t; b.id = `${id}-${i}`; b.onclick = () => { set(i); sync(); }; $(id).append(b); return b; }); return () => bs.forEach((b, i) => b.setAttribute("aria-pressed", String(get() === i))); };
 const EARS = ["pointy", "round", "fold"] as const;
 const bars = [bar("tabs", TABS.map((t) => t[1]), () => TABS.findIndex((t) => t[0] === tab), (i) => { tab = TABS[i][0]; yaw = tab === "room" ? 0.6 : tab === "flat" ? 0.35 : 0.4; pitch = tab === "flat" ? 0.42 : tab === "furn" || tab === "cat" ? 0.42 : 0.3; }), bar("cats", names, () => pick, (i) => { pick = i; }),
-  bar("ears", ["뾰족 귀", "짧은 귀", "접힌 귀"], () => EARS.indexOf(CATS[names[pick]].ear ?? "pointy"), (i) => { CATS[names[pick]].ear = EARS[i]; })];
-function sync() { bars.forEach((f) => f()); $("cats").hidden = tab === "flat"; $("ears").hidden = tab !== "cat"; $("note").textContent = NOTE[tab]; build(); }
+  bar("ears", ["뾰족 귀", "짧은 귀", "접힌 귀"], () => EARS.indexOf(CATS[names[pick]].ear ?? "pointy"), (i) => { CATS[names[pick]].ear = EARS[i]; }),
+  bar("where", ["방", "거실"], () => +(where === "dock"), (i) => { where = i ? "dock" : "room"; }), bar("twice", ["두 배로"], () => (twice ? 0 : -1), () => { twice = !twice; })];
+const shotBtns = [0, 1].map((i) => { const b = document.createElement("button"); b.type = "button"; b.id = `shot-${i}`; b.onclick = () => { shotAt = i; sync(); }; $("shots").append(b); return b; });
+/** 구도 탭은 무대를 앱의 크기로 줄이고, 나머지 탭은 남는 자리를 다 쓴다 */
+function frame() {
+  const on = tab === "shot", o = SHOTS[where], k = where === "room" && twice ? 2 : 1; stage.classList.toggle("framed", on); stage.style.width = on ? `min(100%, ${o.w * k}px)` : ""; stage.style.height = on ? `${o.h * k}px` : "";
+  for (const id of ["where", "shots"]) $(id).hidden = !on; $("twice").hidden = !on || where !== "room"; shotBtns.forEach((b, i) => { b.textContent = `${i + 1}. ${o.shots[i][0]}`; b.setAttribute("aria-pressed", String(shotAt === i)); });
+}
+function sync() { bars.forEach((f) => f()); $("cats").hidden = tab === "flat"; $("ears").hidden = tab !== "cat"; $("note").textContent = NOTE[tab]; frame(); fit(); build(); }
 Object.values(FLATS).forEach(([, g]) => { const c = document.createElement("canvas"); c.width = c.height = 180; $("flats").append(c); drawShape(c.getContext("2d")!, validateShape(g), 90, 166, 4.7, 5); });
 let drag: [number, number] | null = null, grab: { b: Body; deep: number; to: V3; from: [number, number]; t: number; moved: boolean } | null = null;
 /** 화면 자리 → 그 자리를 지나는 선(시작점·방향) */
 function rayAt(e: PointerEvent): { o: V3; d: V3 } {
   const r = stage.getBoundingClientRect(), a = r.width / r.height, H = Math.max(half, wide / a), x = ((e.clientX - r.left) / r.width * 2 - 1) * H * a, y = (1 - (e.clientY - r.top) / r.height * 2) * H, [sy, cy, sp, cp] = [Math.sin(yaw), Math.cos(yaw), Math.sin(pitch), Math.cos(pitch)];
-  const back: V3 = [sy * cp, sp, cy * cp], right: V3 = [cy, 0, -sy], u: V3 = [-sy * sp, cp, -cy * sp]; return { o: [0, 1, 2].map((q) => at[q] + right[q] * x + u[q] * y + back[q] * 300) as V3, d: back.map((v) => -v) as V3 };
+  const back: V3 = [sy * cp, sp, cy * cp], right: V3 = [cy, 0, -sy], u: V3 = [-sy * sp, cp, -cy * sp]; const o = [0, 1, 2].map((q) => at[q] + right[q] * x + u[q] * y + back[q] * 300) as V3, d = back.map((v) => -v) as V3; return { o, d };
 }
 stage.addEventListener("pointerdown", (e) => {
   stage.setPointerCapture(e.pointerId); const { o, d } = rayAt(e); let best = Infinity, hit: Body | null = null;
@@ -151,7 +181,7 @@ stage.addEventListener("pointerdown", (e) => {
 });
 stage.addEventListener("pointermove", (e) => {
   if (grab) { if (Math.hypot(e.clientX - grab.from[0], e.clientY - grab.from[1]) > 6) grab.moved = true; const { o, d } = rayAt(e); grab.to = [0, 1, 2].map((a) => o[a] + d[a] * grab!.deep) as V3; grab.to[1] -= grab.b.h / 2; return; }
-  if (!drag) return; yaw -= (e.clientX - drag[0]) * 0.009; pitch = Math.max(0.02, Math.min(1.5, pitch + (e.clientY - drag[1]) * 0.007)); if (tab === "room") yaw = Math.max(-0.1, Math.min(1.35, yaw)); drag = [e.clientX, e.clientY];
+  if (!drag || tab === "shot") return; yaw -= (e.clientX - drag[0]) * 0.009; pitch = Math.max(0.02, Math.min(1.5, pitch + (e.clientY - drag[1]) * 0.007)); if (tab === "room") yaw = Math.max(-0.1, Math.min(1.35, yaw)); drag = [e.clientX, e.clientY];
 });
 for (const n of ["pointerup", "pointercancel"]) stage.addEventListener(n, () => { if (grab && !grab.moved) { grab.b.v = [(Math.random() - 0.5) * 60, 105, (Math.random() - 0.5) * 60]; grab.b.rest = 0; } grab = null; drag = null; });
 /** 잡은 물건은 손을 향해 날아가게 한다 — 그래서 벽과 가구에 막히고, 놓으면 그 속도로 던져진다 */
@@ -159,7 +189,8 @@ function live(dt: number, t: number) {
   if (grab?.moved) { const b = grab.b; b.rest = 0; for (let a = 0; a < 3; a++) b.v[a] = Math.max(-190, Math.min(190, (grab.to[a] - b.p[a]) * 11)); b.v[1] += GRAVITY * dt; }
   hero?.think(dt, t); world.step(dt);
 }
-const fit = () => view.resize(stage.clientWidth, stage.clientHeight, Math.min(2, devicePixelRatio || 1)); new ResizeObserver(fit).observe(stage); fit(); sync();
+function fit() { view.resize(stage.clientWidth, stage.clientHeight, Math.min(2, devicePixelRatio || 1)); }
+let wasW = 0; new ResizeObserver(() => { fit(); if (tab === "shot" && where === "dock" && Math.abs(stage.clientWidth - wasW) > 40) build(); wasW = stage.clientWidth; }).observe(stage); sync();
 let last = 0;
 const tick = (ms: number) => { requestAnimationFrame(tick); if (ms - last < 30) return; const dt = (ms - last) / 1000; last = ms; const aspect = stage.clientWidth / Math.max(1, stage.clientHeight), v = viewOf({ yaw, pitch, at, dist: 400, half: Math.max(half, wide / aspect), aspect }), out: Draw[] = []; live(Math.min(0.05, dt), ms / 1000); for (const i of items) i.draw(ms / 1000, motionNow(), out, v.face); view.draw(v.m, out); (window as unknown as Record<string, unknown>)["__frames"] = (((window as unknown as Record<string, number>)["__frames"] ?? 0) + 1); };
 requestAnimationFrame(tick);
