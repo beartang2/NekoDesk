@@ -22,7 +22,7 @@ import { watchDreams } from "./neko/dream";
 import { useNekoNeeds } from "./neko/director/needsStore";
 import { SLEEPY_MS } from "./neko/director/derive";
 import { useNekoStore } from "./neko/nekoStore";
-import { RightPanel, parseEventDate } from "./components/RightPanel";
+import { RightPanel, parseEventDate } from "./components/rightpanel/RightPanel";
 import { MenuModal, type MenuAt, type MenuPick, type SystemTab } from "./components/MenuModal";
 import { openNekoPanel } from "./neko/panel";
 import { openWalkLog, useWalkLogPage } from "./neko/walkLogOpen";

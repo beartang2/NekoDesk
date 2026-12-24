@@ -5,11 +5,11 @@ import { render, fireEvent, act, cleanup } from "@testing-library/react";
 
 const invoke = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
-vi.mock("../api/tauri", () => ({ todosApi: {}, scheduleApi: {} }));
+vi.mock("../../api/tauri", () => ({ todosApi: {}, scheduleApi: {} }));
 
 import { PomodoroCard } from "./RightPanel";
-import { appEvents } from "../lib/events";
-import { useNekoApp } from "../neko/director/stores";
+import { appEvents } from "../../lib/events";
+import { useNekoApp } from "../../neko/director/stores";
 
 afterEach(() => {
   cleanup();

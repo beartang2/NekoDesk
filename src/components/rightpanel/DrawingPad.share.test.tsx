@@ -8,8 +8,8 @@ const h = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: h.invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}), emit: vi.fn() }));
 vi.mock("@crabnebula/tauri-plugin-drag", () => ({ startDrag: vi.fn() }));
-vi.mock("../api/tauri", () => ({ todosApi: {}, scheduleApi: {}, settingsApi: { get: async () => null, set: async () => {} }, shelfApi: {} }));
-vi.mock("../lib/platform", () => ({ IS_PHONE: true, IS_MAC: false }));
+vi.mock("../../api/tauri", () => ({ todosApi: {}, scheduleApi: {}, settingsApi: { get: async () => null, set: async () => {} }, shelfApi: {} }));
+vi.mock("../../lib/platform", () => ({ IS_PHONE: true, IS_MAC: false }));
 
 import { DrawingPadCard } from "./RightPanel";
 

@@ -7,7 +7,7 @@ import { render, fireEvent, cleanup } from "@testing-library/react";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}), emit: vi.fn() }));
 vi.mock("@crabnebula/tauri-plugin-drag", () => ({ startDrag: vi.fn() }));
-vi.mock("../api/tauri", () => ({ todosApi: {}, scheduleApi: {}, settingsApi: { get: async () => null, set: async () => {} }, shelfApi: {} }));
+vi.mock("../../api/tauri", () => ({ todosApi: {}, scheduleApi: {}, settingsApi: { get: async () => null, set: async () => {} }, shelfApi: {} }));
 
 import { DrawingPadCard } from "./RightPanel";
 

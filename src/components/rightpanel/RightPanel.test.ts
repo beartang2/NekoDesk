@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { it, expect } from "vitest";
 import { springAt, todoPatch } from "./RightPanel";
-import type { Todo } from "../agent/types";
+import type { Todo } from "../../agent/types";
 
 it("스프링 체크는 0 에서 출발해 20% 넘쳤다가 1 에 선다 (reactbits bounce 0.2)", () => {
   expect(springAt(0)).toBeCloseTo(0, 5);

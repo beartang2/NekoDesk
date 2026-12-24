@@ -6,7 +6,7 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import type { ScheduleEvent } from "../agent/types";
-import { parseEventDate } from "../components/RightPanel";
+import { parseEventDate } from "../components/rightpanel/RightPanel";
 
 export const LEAD_MS = 15 * 60_000;
 const SENT_KEY = "nekodesk_alerts_sent";

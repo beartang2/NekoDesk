@@ -12,7 +12,7 @@ import { NekoBootCat } from "../../neko/NekoPortrait";
 import { NekoSlot } from "../../neko/NekoSlot";
 import { RoomBackdrop } from "../../neko/NekoRoom";
 import { CatStatusPanel } from "./CatStatusPanel";
-import { DrawingPadCard } from "../RightPanel";
+import { DrawingPadCard } from "../rightpanel/RightPanel";
 import { jumpToMessage } from "../../lib/chat/chatJump";
 import { SessionSearch } from "./SessionSearch";
 import { SessionList } from "./SessionList";
