@@ -7,6 +7,7 @@
 | `cat.html` | 고양이 꾸미기: 앱과 같은 항목(털색·무늬·눈·털 길이·귀·꼬리·체형·다리), 자세·표정·옷 |
 | `home.html` | 화면·방·거실을 돌아다닌다. 화면에서 2D·픽셀과 비교하려면 먼저 `node docs/neko-voxel/build-engine.mjs` |
 | `cat-match.html` | 중간 버전: 지금 복셀 디자인에 꼬리와 눈동자만 2D 를 닮게 |
+| `engine.html` | **복셀 엔진**(`src/neko/voxel`) 확인 페이지: 네코·가구·선물을 엔진 하나로 그린다. 먼저 `node docs/neko-voxel/build-engine.mjs`. 설계는 `engine.md` |
 | `match.png` · `cats.png` · `room.png` | 비교 그림 |
 
 ## 정한 것(사용자)
