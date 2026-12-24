@@ -145,10 +145,8 @@ export function catMeshes(a: NekoAppearance): CatMeshes {
       slab([nx, 2, nx + 1], [-w * 0.95, -SOLE, -w * 0.9], [w * 0.95, SOLE * 0.9, w + 1.2], () => fur("foot", x, 1, lz)),
     ];
   });
-  // 주둥이([줄, 반폭, 깊이]): 턱은 들어가고, 입 주변은 볼록하고, 코는 맨 위에서 두 칸 나온다. 눈 사이까지 콧등을 올려도 봤지만 이마와 안 이어지고
-  // 비스듬히 볼 때 눈을 가려 뺐다(사용자 2026-12-24). 코끝만 털색에 분홍을 조금 섞는다
-  const M = Math.round(15.4 / H), NOSE: RGB = [236, 132, 158];
-  for (const [j, w, deep] of [[12, 2, 1], [13, 3, 1], [14, 3, 1], [14, 2, 2], [15, 1, 2]]) for (let i = -w; i < w; i++) for (let k = 0; k < deep; k++) { const c = fur("muzzle", (i + 0.5) * H, (j + 0.5) * H, 16); ears.set(i, j, M + k, cell(j === 15 && k === 1 ? mix(c, NOSE, 0.4) : c)); }
+  // 코: 두 눈 밑 사이에 한 칸 튀어나온 분홍(털색에 조금 섞는다). 입 주변과 콧등도 내밀어 봤지만 지저분해 보여 코만 남겼다(사용자 2026-12-24)
+  for (const i of [-1, 0]) ears.set(i, 15, Math.round(15.4 / H), cell(mix(fur("muzzle", (i + 0.5) * H, 15.5 * H, 16), [236, 132, 158], 0.4)));
   const h = new MeshBuilder().grid(head).grid(ears); if (a.ear === "fold") seam(h, ears, head);
   const wc = lum(fur("head", 0, 20, 5)) < 0.3 ? [181, 174, 189] : [91, 81, 104];
   for (const k of [-1, 1]) for (const [y, d] of [[16.4, 1.1], [15, 0], [13.6, -1.1]]) h.rod([k * 8, y, 15], [k * 14.6, y + d, 13.6], 0.24, wc);
