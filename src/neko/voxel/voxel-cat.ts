@@ -37,8 +37,11 @@ function furOf(a: NekoAppearance) {
 }
 
 export type CatMood = "basic" | "happy" | "sleep" | "sleepy" | "sulk" | "wow";
-export interface CatMeshes { body: MeshData; head: MeshData; /** 꼬리 마디(뿌리부터). 마디마다 제 -z 쪽으로 뻗는다 */ tail: MeshData[]; /** 마디 굵기(반지름) */ tailR: number[]; /** 앞 왼·앞 오·뒤 왼·뒤 오 */ legs: MeshData[]; /** 다리 길이만큼 몸이 뜬다 */ lift: number }
-const LEGS: readonly [number, number][] = [[-3.8, 3.5], [3.8, 3.5], [-3.8, -9.5], [3.8, -9.5]];
+export interface CatMeshes { body: MeshData; head: MeshData; /** 꼬리 마디(뿌리부터). 마디마다 제 -z 쪽으로 뻗는다 */ tail: MeshData[]; /** 마디 굵기(반지름) */ tailR: number[]; /** 앞 왼·앞 오·뒤 왼·뒤 오, 다리마다 [윗마디, 아랫마디] 차례로 여덟 */ legs: MeshData[]; /** 다리 길이만큼 몸이 뜬다 */ lift: number; /** 다리가 가운데에서 벌어진 거리(체형마다) */ stance: number }
+/** 다리 자리의 앞뒤(앞다리, 뒷다리)와 좌우 부호 */
+const LEGS: readonly [number, number][] = [[-1, 3.5], [1, 3.5], [-1, -9.5], [1, -9.5]];
+/** 엉덩이에서 무릎까지 = 다리의 절반 */
+const kneeOf = (lift: number) => Math.round((7 + lift) / BLOCK) * (BLOCK / 2);
 
 /**
  * 접힌 귀가 얼굴에 닿는 밑선에 가는 선을 긋는다 — 앞과 접힌 자리까지의 옆(사용자 2026-12-24): 귀와 얼굴이 같은 색이면 어디까지가 귀인지 안 보인다. 접힌 끝과 귀
@@ -118,12 +121,19 @@ export function catMeshes(a: NekoAppearance): CatMeshes {
     const seg = new Grid(S).fill([-8, 8, -8, 8, -S * (tip ? 3 : 2), S], (x, y, z) => { const r = z < -S * 2 ? w * 0.72 : w; return Math.max(Math.abs(x), Math.abs(y)) < S * 0.6 || Math.hypot(x, y) <= r ? cell(fur("tail", 0, 6 + i * 1.6, -i * 2.2, stripe)) : null; });
     return warp(meshOf(seg), (x, y, z) => { const k = (z > 0.01 ? 0.84 : 1) * [1, 0.965, 0.93][i % 3]; return [x * k, y * k, (z * TAIL_STEP) / (S * 2)]; });
   });
-  const legs = LEGS.map(([lx, lz]) => meshOf(new Grid(S).fill([-4, 4, -13, 1, -4, 5], (x, y0, z) => { const y = y0 + 7 + lift; return y <= 0 || y > 7.5 + lift || !sup(x, 0, z - (y < 2.4 ? 0.7 : 0), 2.3, 1, y < 2.4 ? 3 : 2.3, 3) ? null : cell(fur(y < 2.4 ? "foot" : "leg", lx + x, y, lz + z, y > 4 && y < 5.4)); })));
+  // 다리: 몸통 겉면보다 조금 안쪽에 오게 체형에 맞춰 벌린다(날씬한 몸에 보통 간격이면 다리가 몸 밖으로 나온다). 날씬하면 다리도 가늘다
+  const slim = a.build === "slim", half = H * (slim ? 1.5 : 2), stance = { slim: 2.3, normal: 3.8, chubby: 5.6 }[a.build] ?? 3.8, knee = kneeOf(lift), len = Math.round((7 + lift) / S) * S;
+  const legs = LEGS.flatMap(([side, lz]) => {
+    const paint = (x: number, y0: number, z: number) => { const y = y0 + len; return cell(fur(y < 2.4 ? "foot" : "leg", side * stance + x, y, lz + z, y > 3.2 && y < 5.4)); }, off = slim ? H / 2 : 0;
+    const part = (top: number, bottom: number, paw: boolean) => new Grid(H).fill([-half - off, half - off, bottom, top, -half - off, half - off + (paw ? H : 0)], (x, y, z) => (z > half - off && y > bottom + H * 2 ? null : paint(x + off, y, z + off)));
+    // 아랫마디는 조금 가늘고 윗마디 속에 한 칸 끼운다: 무릎이 굽어도 틈이 없고 옆면이 안 겹친다
+    return [warp(meshOf(part(0, -knee, false)), (x, y, z) => [x + off, y, z + off]), warp(meshOf(part(-knee + H, -len, true)), (x, y, z) => [(x + off) * 0.92, y + knee, (z + off) * 0.92])];
+  });
   const h = new MeshBuilder().grid(head).grid(ears); if (a.ear === "fold") seam(h, ears, head);
   const wc = lum(fur("head", 0, 20, 5)) < 0.3 ? [181, 174, 189] : [91, 81, 104];
   for (const k of [-1, 1]) for (const [y, d] of [[16.4, 1.1], [15, 0], [13.6, -1.1]]) h.rod([k * 8, y, 15], [k * 14.6, y + d, 13.6], 0.24, wc);
   // 몸통을 아주 조금 작게: 목덜미와 뒤통수, 엉덩이와 꼬리가 같은 격자라 겉면이 똑같은 자리에 겹쳐 얼룩졌다. 고개가 살짝 기울어도(0.025) 안 닿을 만큼 띄운다(목덜미는 조금 더)
-  return { body: warp(meshOf(body), (x, y, z) => [x * (y > 13.3 ? 0.9 : 0.93), y * 0.985, z + 0.12]), head: h.done(), tail, tailR: R, legs, lift };
+  return { body: warp(meshOf(body), (x, y, z) => [x * (y > 13.3 ? 0.9 : 0.93), y * 0.985, z + 0.12]), head: h.done(), tail, tailR: R, legs, lift, stance };
 }
 
 /**
@@ -163,8 +173,8 @@ export function catFace(a: NekoAppearance, mood: CatMood, gaze: readonly [number
 /** 0~1 로 섞는 자세. head = 고개(라디안) */
 export interface CatPose { /** 숨쉬기·꼬리에 쓰는 시각(초) */ t: number; walk?: number; /** 걸음 위상 */ gait?: number; sit?: number; nap?: number; air?: number; yaw?: number; pitch?: number; still?: boolean }
 export interface CatMatrices { body: Mat4; head: Mat4; legs: Mat4[]; /** 꼬리 뿌리가 붙은 틀(tailRest 에 준다) */ hip: Mat4 }
-/** 자세 → 부위마다의 변환. root = 서 있는 자리·보는 쪽 */
-export function catPose(p: CatPose, lift: number, root: Mat4): CatMatrices {
+/** 자세 → 부위마다의 변환. shape = catMeshes 가 준 다리 길이·간격, root = 서 있는 자리·보는 쪽 */
+export function catPose(p: CatPose, { lift, stance }: Pick<CatMeshes, "lift" | "stance">, root: Mat4): CatMatrices {
   const walk = p.walk ?? 0, sit = p.sit ?? 0, nap = p.nap ?? 0, air = p.air ?? 0, w = p.gait ?? 0, c = p.still ? 0 : 1, br = c * Math.sin(p.t * (2 - nap)), step = Math.abs(Math.sin(w)) * walk, hi = Math.max(0, lift);
   const up = mul(root, place(0, lift * (1 - nap), 0)), awake = 1 - nap;
   const put = (x: number, y: number, z: number, ry: number, rx: number, rz: number) => mul(up, place(x, y, z, ry, rx, rz));
@@ -172,7 +182,11 @@ export function catPose(p: CatPose, lift: number, root: Mat4): CatMatrices {
     body: mul(put(0, 8 + br * 0.12 + step * 0.35 - 4.2 * nap, 4, 0, -(0.27 + hi * 0.055) * sit - 0.12 * air, 0), place(0, -8, -4)),
     head: mul(mul(up, place(0, br * 0.18 + step * 0.5 + 0.6 * sit - 10 * nap, 1.2 * nap)), around([0, 12, 5], place(0, 0, 0, (p.yaw ?? 0) * awake, 0.02 * br - (p.pitch ?? 0) * awake, c * Math.sin(p.t * 0.7) * 0.025 * awake))),
     hip: put(0, 12.4 - (3.6 + hi * 0.7) * sit - 6.4 * nap + br * 0.1 + step * 0.3, -12 - 0.6 * sit, 0, 0, 0),
-    legs: LEGS.map(([x, z], i) => { const f = i < 2, ph = i === 0 || i === 3 ? 0 : Math.PI; return put(x, 7 - (f ? 0 : 4.6 + lift) * sit - 5 * nap, z + (f ? 2.2 : 1) * sit, 0, Math.sin(w + ph) * 0.5 * walk - (f ? 0.35 : 1.35) * sit - 1.45 * nap + (f ? -0.7 : 0.7) * air, 0); }),
+    legs: LEGS.flatMap(([side, z], i) => {
+      const f = i < 2, ph = w + (i === 0 || i === 3 ? 0 : Math.PI), top = put(side * stance, 7 - (f ? 0 : 4.6 + lift) * sit - 5 * nap, z + (f ? 2.2 : 1) * sit, 0, Math.sin(ph) * 0.5 * walk - (f ? 0.35 : 1.35) * sit - 1.45 * nap + (f ? -0.9 : 0.5) * air, 0);
+      // 무릎: 앞으로 내딛는 동안 접어 발을 들고, 뛸 때는 오므린다
+      return [top, mul(top, place(0, -kneeOf(lift), 0, 0, Math.max(0, -Math.cos(ph)) * 0.95 * walk + (f ? 0.9 : 0.35) * air))];
+    }),
   };
 }
 

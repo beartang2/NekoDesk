@@ -69,7 +69,7 @@ function addCat(look: Partial<NekoAppearance>, x: number, y: number, z: number, 
   items.push({ draw: (t0, _n, out) => {
     const t = t0 + phase, dt = Math.min(0.05, Math.max(0, t0 - last)); last = t0; const nap = act === "nap", go = act === "run" || act === "walk", look1 = Math.sin(t * 0.55) * Math.sin(t * 0.23 + 1);
     const pose: CatPose = free ? { ...free.pose, t } : { t, sit: +(act === "sit"), nap: +nap, walk: +go, gait: t * (act === "run" ? 12 : 8), yaw: go ? 0 : look1 * 0.5, still: calm };
-    const at0: V3 = free ? free.b.p : [x, y, z], root = place(at0[0], at0[1], at0[2], free ? free.dir : dir), M = catPose(pose, m.lift, root), rest = tailRest(pose, M.hip, m.tail.length);
+    const at0: V3 = free ? free.b.p : [x, y, z], root = place(at0[0], at0[1], at0[2], free ? free.dir : dir), M = catPose(pose, m, root), rest = tailRest(pose, M.hip, m.tail.length);
     if (!chain) { chain = new Chain(rest, [0, ...m.tailR.map((r) => r * 0.9)]); for (let q = 0; q < 30; q++) chain.step(1 / 30, rest, world); } else chain.step(dt, rest, world);
     const asleep = (pose.nap ?? 0) > 0.6, blink = t % 4.2 < 0.13 && !calm, md = asleep ? "sleep" : free ? (free.mood === "basic" && blink ? "sleep" : free.mood) : mood === "basic" && blink ? "sleep" : mood;
     const f = face(md, asleep || go ? [0, 0] : free?.look ? [Math.round(free.look[0] * 2), Math.round(free.look[1])] : [Math.round(look1 * 2), 0]), tm = tailMatrices(chain.p, M.hip);

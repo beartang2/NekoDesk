@@ -14,6 +14,7 @@ import { DEFAULT_VOXEL, MAX_VOXEL_PARTS, validateVoxel } from "./voxel-shape";
 import { sideView } from "./voxel-views";
 
 const LOOK: NekoAppearance = { coat: "custom", color: "#8b5cf6", patterns: ["point", "tabby"], seed: 3, eye: "blue", fur: "long", ear: "round", tail: "fluffy", build: "normal", legs: "normal", soft: 0.6 };
+const FLAT = { lift: 0, stance: 3.8 };
 const cells = (raw: unknown, s = 1) => gridOf(validateVoxel(raw), s);
 const box = (o: object = {}) => ({ t: "box", x: 0, y: 2, z: 0, w: 4, h: 4, d: 4, rad: 0, c: "red", ...o });
 
@@ -117,7 +118,7 @@ describe("꼬리 관절", () => {
   /** 몸을 이리저리 홱 돌리며 걷는다 */
   const thrash = (see: (c: Chain, rest: [number, number, number][], m: Float32Array[], first: boolean) => void) => {
     const n = 6; let c: Chain | null = null;
-    for (let f = 0; f < 240; f++) { const t = f / 30, root = place(Math.sin(t * 3) * 20, 0, Math.cos(t * 2) * 20, Math.sin(t * 2.6) * 3.1), pose = { t, walk: 1 - Math.min(1, Math.max(0, f - 170) / 10), gait: t * 9, sit: Math.min(1, Math.max(0, f - 180) / 12) }, M = catPose(pose, 0, root), rest = tailRest(pose, M.hip, n); const first = !c; c ??= new Chain(rest, [0, 2, 2, 2, 2, 2, 2]); c.step(1 / 30, rest); see(c, rest, tailMatrices(c.p, M.hip), first); }
+    for (let f = 0; f < 240; f++) { const t = f / 30, root = place(Math.sin(t * 3) * 20, 0, Math.cos(t * 2) * 20, Math.sin(t * 2.6) * 3.1), pose = { t, walk: 1 - Math.min(1, Math.max(0, f - 170) / 10), gait: t * 9, sit: Math.min(1, Math.max(0, f - 180) / 12) }, M = catPose(pose, FLAT, root), rest = tailRest(pose, M.hip, n); const first = !c; c ??= new Chain(rest, [0, 2, 2, 2, 2, 2, 2]); c.step(1 / 30, rest); see(c, rest, tailMatrices(c.p, M.hip), first); }
   };
   it("홱 돌아도 관절이 정한 만큼만 꺾이고, 가고 싶은 쪽에서 크게 벗어나지 않는다", () => {
     let bend = 0, off = 0; thrash((c, rest) => { for (let i = 1; i < c.p.length; i++) { const d = dir(c.p[i - 1], c.p[i]); off = Math.max(off, angle(d, dir(rest[i - 1], rest[i]))); if (i > 1) bend = Math.max(bend, angle(d, dir(c.p[i - 2], c.p[i - 1]))); } });
@@ -155,7 +156,7 @@ describe("네코와 가구", () => {
   it("꾸미기 값마다 만들어지고, 삼각형이 폰에 부담스럽지 않다", () => {
     for (const o of [{}, { ear: "fold", tail: "bob", build: "chubby", legs: "short", fur: "short" }, { coat: "cheese", patterns: ["calico"], ear: "pointy", legs: "long", build: "slim" }] as Partial<NekoAppearance>[]) {
       const m = catMeshes({ ...LOOK, ...o }), tris = [m.body, m.head, ...m.tail, ...m.legs].reduce((n, d) => n + d.i.length / 3, 0);
-      expect(m.legs).toHaveLength(4); expect(tris).toBeGreaterThan(800); expect(tris).toBeLessThan(6000);
+      expect(m.legs).toHaveLength(8); expect(tris).toBeGreaterThan(800); expect(tris).toBeLessThan(6000);
     }
   });
   it("털색은 꾸미기 값을 따르고, 표정마다 눈이 다르다", () => {
@@ -168,6 +169,14 @@ describe("네코와 가구", () => {
     const box = (gz: [number, number], dark: boolean) => { const { v } = catFace(LOOK, "basic", gz), o = [Infinity, -Infinity, Infinity, -Infinity]; for (let i = 0; i < v.length; i += STRIDE) { if (v[i] < 0 || (dark && v[i + 6] > 0.15)) continue; o[0] = Math.min(o[0], v[i]); o[1] = Math.max(o[1], v[i]); o[2] = Math.min(o[2], v[i + 1]); o[3] = Math.max(o[3], v[i + 1]); } return o; };
     const mid = box([0, 0], true);
     for (const [gx, gy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [2, 1]] as const) { const p = box([gx, gy], true), e = box([gx, gy], false); expect(Math.sign(+(p[0] + p[1] - mid[0] - mid[1]).toFixed(3))).toBe(Math.sign(gx)); expect(Math.sign(+(mid[2] + mid[3] - p[2] - p[3]).toFixed(3))).toBe(Math.sign(gy)); expect(p[0] - e[0]).toBeGreaterThan(0.2); expect(e[1] - p[1]).toBeGreaterThan(0.2); expect(e[3] - p[3]).toBeGreaterThan(0.2); expect(p[2] - e[2]).toBeGreaterThan(0.2); }
+  });
+  it("다리는 어느 체형에서도 몸통 폭 안에 있고, 걸을 때 무릎이 접히고, 발이 바닥 밑으로 안 들어간다", () => {
+    const wide = (v: Float32Array, M?: Float32Array) => { let w = 0; for (let i = 0; i < v.length; i += STRIDE) w = Math.max(w, Math.abs(M ? M[0] * v[i] + M[4] * v[i + 1] + M[8] * v[i + 2] + M[12] : v[i])); return w; };
+    for (const build of ["slim", "normal", "chubby"] as const) for (const legs of ["short", "normal", "long"] as const) {
+      const m = catMeshes({ ...LOOK, fur: "short", build, legs }), M = catPose({ t: 0, still: true }, m, ident()); m.legs.forEach((l, i) => expect(wide(l.v, M.legs[i]), build).toBeLessThan(wide(m.body.v)));
+      let bent = 0; for (let g = 0; g < 6.3; g += 0.3) { const W = catPose({ t: 0, still: true, walk: 1, gait: g }, m, ident()); bent = Math.max(bent, Math.abs(W.legs[1][6] - W.legs[0][6])); m.legs.forEach((l, i) => { for (let q = 0; q < l.v.length; q += STRIDE) expect(W.legs[i][1] * l.v[q] + W.legs[i][5] * l.v[q + 1] + W.legs[i][9] * l.v[q + 2] + W.legs[i][13]).toBeGreaterThan(-1.2); }); }
+      expect(bent).toBeGreaterThan(0.3);
+    }
   });
   it("가구는 고양이와 같은 블록이고, 앉는 자리 바로 밑에 받치는 블록이 있다", () => {
     for (const kind of ["lamp", "cattower", "wheel", "sofa", "box", "table"] as const) {
@@ -194,7 +203,7 @@ describe("겹친 면(z 파이팅)", () => {
   it.each([["유르미", {}], ["삼색", { coat: "cheese", patterns: ["calico"], ear: "fold", tail: "long", fur: "short" }], ["치즈", { coat: "cheese", patterns: ["tabby", "white"], ear: "pointy", tail: "long", fur: "short", build: "chubby" }], ["날씬", { coat: "cream", patterns: ["point"], ear: "fold", tail: "long", fur: "medium", build: "slim", legs: "long" }]] as [string, Partial<NekoAppearance>][])("%s: 서고 앉고 자고 걸어도 부위끼리 같은 면이 안 겹친다", (_n, o) => {
     const a = { ...LOOK, ...o }, m = catMeshes(a);
     for (const pose of [{ t: 0, still: true }, { t: 0, still: true, sit: 1 }, { t: 0.8 }, { t: 2.2 }, { t: 0, still: true, nap: 1 }, { t: 1, walk: 1, gait: 0.8 }]) {
-      const M = catPose(pose, m.lift, ident()), tm = tailMatrices(tailRest(pose, M.hip, m.tail.length), M.hip), parts: [string, Q[]][] = [["body", quads(m.body, M.body)], ["head", quads(m.head, M.head)], ["face", quads(catFace(a, "basic"), M.head)], ...m.legs.map((l, i) => ["leg" + i, quads(l, M.legs[i])] as [string, Q[]]), ...m.tail.map((l, i) => ["tail" + i, quads(l, tm[i])] as [string, Q[]])];
+      const M = catPose(pose, m, ident()), tm = tailMatrices(tailRest(pose, M.hip, m.tail.length), M.hip), parts: [string, Q[]][] = [["body", quads(m.body, M.body)], ["head", quads(m.head, M.head)], ["face", quads(catFace(a, "basic"), M.head)], ...m.legs.map((l, i) => ["leg" + i, quads(l, M.legs[i])] as [string, Q[]]), ...m.tail.map((l, i) => ["tail" + i, quads(l, tm[i])] as [string, Q[]])];
       const bad: string[] = []; for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) { const k = fights(parts[i][1], parts[j][1]); if (k) bad.push(`${parts[i][0]}-${parts[j][0]}:${k}`); }
       expect(bad).toEqual([]);
     }
@@ -207,7 +216,7 @@ describe("겹친 면(z 파이팅)", () => {
 describe("변환", () => {
   it("움직임 줄이기(null)면 멈추고, 앉으면 몸이 기운다", () => {
     expect([...propMotion({ mesh: meshOf(new Grid(1)), grid: new Grid(1), mv: "spin", axis: [1, 2, 3] }, null)]).toEqual([...ident()]);
-    expect([...catPose({ t: 0, sit: 1 }, 0, ident()).body]).not.toEqual([...catPose({ t: 0 }, 0, ident()).body]);
+    expect([...catPose({ t: 0, sit: 1 }, FLAT, ident()).body]).not.toEqual([...catPose({ t: 0 }, FLAT, ident()).body]);
   });
   it("카메라가 보는 곳은 화면 가운데에 온다", () => {
     for (const half of [undefined, 40]) { const c = viewOf({ yaw: 0.7, pitch: 0.4, at: [3, 9, -2], dist: 120, aspect: 1.5, half }).m, p = mul(c, place(3, 9, -2)); expect(p[12] / p[15]).toBeCloseTo(0); expect(p[13] / p[15]).toBeCloseTo(0); expect(Math.abs(p[14] / p[15])).toBeLessThan(1); }
