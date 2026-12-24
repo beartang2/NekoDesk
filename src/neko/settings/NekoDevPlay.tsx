@@ -1,21 +1,21 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
-import * as rig from "./engine/fly-rig";
-import { ACT_LABEL, RIDE_LABEL } from "./actLabels";
-import { SOLO_KEYS, soloBlock } from "./director/needs";
-import { ONE_SHOT } from "./director/toolActivity";
-import { useNekoApp } from "./director/stores";
-import { CHOSEN_MS, CHOSEN_ONE_SHOT_MS } from "./nekoAct";
-import { useNekoController } from "./nekoHost";
-import { useNekoStore } from "./nekoStore";
-import { devBuildSnowman, devMakeSnowman, devMeltSnowman, playWeather } from "./snowman";
-import { FAKE_WEATHER, useDevTools, type FakeMusic, type FakeWeather } from "./devTools";
-import { readMusic } from "./ambient";
-import { DEV_SNAP } from "./nekoPhotos";
-import { nekoWeather, weatherNowSnapshot } from "./weatherNow";
-import { IS_PHONE } from "../lib/platform";
-import { getXmasDev, setXmasDev } from "./xmasClock";
-import { getSeason, type SeasonDev } from "./xmasDay";
-import type { NekoActivity } from "./engine/neko-engine";
+import * as rig from "../engine/fly-rig";
+import { ACT_LABEL, RIDE_LABEL } from "../actLabels";
+import { SOLO_KEYS, soloBlock } from "../director/needs";
+import { ONE_SHOT } from "../director/toolActivity";
+import { useNekoApp } from "../director/stores";
+import { CHOSEN_MS, CHOSEN_ONE_SHOT_MS } from "../nekoAct";
+import { useNekoController } from "../nekoHost";
+import { useNekoStore } from "../nekoStore";
+import { devBuildSnowman, devMakeSnowman, devMeltSnowman, playWeather } from "../snowman";
+import { FAKE_WEATHER, useDevTools, type FakeMusic, type FakeWeather } from "../devTools";
+import { readMusic } from "../ambient";
+import { DEV_SNAP } from "../nekoPhotos";
+import { nekoWeather, weatherNowSnapshot } from "../weatherNow";
+import { IS_PHONE } from "../../lib/platform";
+import { getXmasDev, setXmasDev } from "../xmasClock";
+import { getSeason, type SeasonDev } from "../xmasDay";
+import type { NekoActivity } from "../engine/neko-engine";
 
 /**
  * 개발자 칸(NekoDevSection)의 애니메이션 바로 보기(사용자 결정 2026-12-16): 혼자 놀기 놀이·날기(탈것 × 상황, 착지)·날씨와 소리 흉내.
@@ -152,7 +152,7 @@ export function NekoDevPlay() {
           <button type="button" className="settings-btn" aria-pressed={xmas === "tree"} onClick={() => { showXmas("tree"); }}>모자·트리</button>
           <button type="button" className="settings-btn" aria-pressed={xmas === "box"} onClick={() => { showXmas("box"); }}>상자</button>
           <button type="button" className="settings-btn" aria-pressed={!xmas} onClick={() => showXmas(null)}>날짜대로</button>
-          <button type="button" className="settings-btn" disabled={!xmas && !xmasNow} title={xmas || xmasNow ? "트리·상자·모자가 처음 생기는 연출을 다시" : "크리스마스 기간이 아니다 — 모자·트리나 상자를 먼저"} onClick={() => { void import("./xmasPlay").then((m) => m.replayArrival()) }}>생기는 연출</button>
+          <button type="button" className="settings-btn" disabled={!xmas && !xmasNow} title={xmas || xmasNow ? "트리·상자·모자가 처음 생기는 연출을 다시" : "크리스마스 기간이 아니다 — 모자·트리나 상자를 먼저"} onClick={() => { void import("../xmasPlay").then((m) => m.replayArrival()) }}>생기는 연출</button>
         </div>
         <div style={row}>
           <span>음악</span>

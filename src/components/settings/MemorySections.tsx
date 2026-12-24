@@ -10,7 +10,7 @@ import { forgetNote, loadMind, type MindNote } from "../../agent/neko-mind";
 import { listKnowledge, type KnowNote } from "../../agent/knowledge-notes";
 import { heartNow, removeTrait, TRAIT_KINDS, TRAIT_NAME, type NekoHeart, type Trait } from "../../agent/neko-heart";
 import { loadBrain, loadThinkLog, type Brain, type ThinkDay } from "../../agent/neko-brain";
-import { NekoBrain, regionColor } from "../../neko/NekoBrain";
+import { NekoBrain, regionColor } from "../../neko/settings/NekoBrain";
 import { useNekoStore } from "../../neko/nekoStore";
 import { Collapse, IconButton, listItem, smoothToggle, useRowsTween } from "../ui";
 import { Fold } from "../Fold";

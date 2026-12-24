@@ -16,7 +16,7 @@ vi.mock("../neko/walk/walkLogOpen", async (orig) => ({ ...(await orig<object>())
 
 import { MemoriesSection, MindNotesSection, NekoAboutPage } from "./SettingsModal";
 import { useSettingsStore } from "../stores/settingsStore";
-import { BRAIN_VIEW, brainCells, brainFrame } from "../neko/NekoBrain";
+import { BRAIN_VIEW, brainCells, brainFrame } from "../neko/settings/NekoBrain";
 
 const memories = Array.from({ length: 7 }, (_, i) => ({ id: i + 1, kind: "fact", content: `기억 ${i + 1} — 아주 긴 내용`, created_at: "2026-11-20", use_count: 0 }));
 const heart = { v: 1, traits: [

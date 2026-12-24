@@ -14,7 +14,7 @@ const invoke = vi.hoisted(() => vi.fn(async (cmd: string) => {
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}), emit: vi.fn(), emitTo: vi.fn(async () => {}) }));
-vi.mock("../neko/NekoDevSection", () => ({ NekoDevSection: () => null }));
+vi.mock("../neko/settings/NekoDevSection", () => ({ NekoDevSection: () => null }));
 vi.mock("../lib/platform", () => ({ IS_PHONE: false }));
 
 import { SyncSection, pawFade } from "./SettingsModal";

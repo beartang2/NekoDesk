@@ -1,5 +1,5 @@
-import { NEED_KEYS, soloOdds, type NeedKey } from "./director/needs";
-import { useNekoNeeds } from "./director/needsStore";
+import { NEED_KEYS, soloOdds, type NeedKey } from "../director/needs";
+import { useNekoNeeds } from "../director/needsStore";
 
 /**
  * 개발 빌드 '개발자' 칸(NekoDevSection): 숨은 게이지 넷과 다음 혼자 놀기 확률 상위 5개(docs/neko-activity-mix.md §2.7).

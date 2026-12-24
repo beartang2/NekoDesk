@@ -5,13 +5,13 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 /** 개발자 칸 '눈사람 만들기·쌓기 연출·녹이기'(사용자 2026-12-17): 마당에서만. 만들기는 소품까지 단 눈사람을 바로 세우고, 쌓기 연출은 네코가 굴려 쌓고 소품을 달게 시키고(다 쌓으면 남는다), 녹이기는 4분의 1씩. 누르면 설정 창을 닫는다 */
 const ctrl = vi.hoisted(() => ({ on: () => () => {}, devFly: vi.fn(), devFlyBlock: () => null, setMusicOut: vi.fn(), snap: vi.fn(), setWeather: vi.fn(), towerOk: false, decorCount: 0, furniture: [] }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null) }));
-vi.mock("./nekoHost", () => ({ useNekoController: () => ctrl }));
+vi.mock("../nekoHost", () => ({ useNekoController: () => ctrl }));
 
 import { NekoDevPlay } from "./NekoDevPlay";
-import { useNekoStore } from "./nekoStore";
-import { useNekoApp } from "./director/stores";
-import { weatherFits } from "./engine/weather-play";
-import { breakSnowman, buildSnowman, noteCatScreen, yardSnowman } from "./snowman";
+import { useNekoStore } from "../nekoStore";
+import { useNekoApp } from "../director/stores";
+import { weatherFits } from "../engine/weather-play";
+import { breakSnowman, buildSnowman, noteCatScreen, yardSnowman } from "../snowman";
 
 const open = () => document.querySelectorAll("details").forEach((d) => d.setAttribute("open", ""));
 afterEach(() => { cleanup(); const s = yardSnowman(); if (s) breakSnowman(s.id); useNekoStore.getState().setPlacement("sidebar"); useNekoApp.setState({ chosen: null }); ctrl.setWeather.mockClear(); });

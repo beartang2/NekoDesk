@@ -1,14 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
-import { openNekoPanel } from "./panel";
-import { PLACE_NAME } from "./gifts";
-import { IS_PHONE } from "../lib/platform";
-import { Collapse, Segmented, SwitchRow, type Option } from "../components/ui";
-import { SCREEN_SCALE, useNekoStore, type NekoPlacement } from "./nekoStore";
-import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
-import { josa } from "../lib/hangul";
-import { coatSwatch, summarizeAppearance } from "./summarize";
-import { WALLPAPERS } from "./Wallpaper";
-import type { NekoPixelSize } from "./engine/neko-engine";
+import { openNekoPanel } from "../panel";
+import { PLACE_NAME } from "../gifts";
+import { IS_PHONE } from "../../lib/platform";
+import { Collapse, Segmented, SwitchRow, type Option } from "../../components/ui";
+import { SCREEN_SCALE, useNekoStore, type NekoPlacement } from "../nekoStore";
+import { nekoNameOf, useSettingsStore } from "../../stores/settingsStore";
+import { josa } from "../../lib/hangul";
+import { coatSwatch, summarizeAppearance } from "../summarize";
+import { WALLPAPERS } from "../Wallpaper";
+import type { NekoPixelSize } from "../engine/neko-engine";
 
 /**
  * 설정창 '고양이' 영역: 자리 고르기(패널·채팅 바 아래·모니터 화면)와 지금 모습 요약,

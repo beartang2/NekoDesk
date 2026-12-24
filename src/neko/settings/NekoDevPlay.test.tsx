@@ -12,25 +12,25 @@ const h = vi.hoisted(() => ({
   lands: true,
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null) }));
-vi.mock("./nekoHost", () => ({ useNekoController: () => h.ctrl }));
+vi.mock("../nekoHost", () => ({ useNekoController: () => h.ctrl }));
 const replay = vi.hoisted(() => vi.fn());
-vi.mock("./xmasPlay", () => ({ replayArrival: replay }));
-vi.mock("./director/needs", async (orig) => {
-  const m = await orig<typeof import("./director/needs")>();
+vi.mock("../xmasPlay", () => ({ replayArrival: replay }));
+vi.mock("../director/needs", async (orig) => {
+  const m = await orig<typeof import("../director/needs")>();
   return { ...m, SOLO_KEYS: [...m.SOLO_KEYS, "newplay"] };
 });
-vi.mock("./engine/fly-rig", async (orig) => {
-  const m = await orig<typeof import("./engine/fly-rig")>();
+vi.mock("../engine/fly-rig", async (orig) => {
+  const m = await orig<typeof import("../engine/fly-rig")>();
   const rides = { ...m.RIDES, rocket: { up: true, back: true }, yarnline: { up: true, yard: true } };
   return { ...m, RIDES: rides, get LANDS() { return h.lands ? ["soft", "roll", "tada", "bump", "hero"] : undefined; } };
 });
 
 import { NekoDevPlay } from "./NekoDevPlay";
-import { useNekoApp } from "./director/stores";
-import { useDevTools } from "./devTools";
-import { useNekoStore } from "./nekoStore";
-import { getSeason, setSeason } from "./xmasDay";
-import { getXmasDev, setXmasDev } from "./xmasClock";
+import { useNekoApp } from "../director/stores";
+import { useDevTools } from "../devTools";
+import { useNekoStore } from "../nekoStore";
+import { getSeason, setSeason } from "../xmasDay";
+import { getXmasDev, setXmasDev } from "../xmasClock";
 
 const open = () => document.querySelectorAll("details").forEach((d) => d.setAttribute("open", ""));
 const btn = (row: string, name: string) => {

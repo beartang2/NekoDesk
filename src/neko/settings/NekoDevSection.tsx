@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Select, SwitchRow } from "../components/ui";
+import { Select, SwitchRow } from "../../components/ui";
 import { NekoNeedsDev } from "./NekoNeedsDev";
 import { NekoDevPlay } from "./NekoDevPlay";
-import { IS_PHONE } from "../lib/platform";
-import { useDevTools } from "./devTools";
-import { FEELING_TEXT } from "./feeling";
-import type { NekoFeeling } from "./engine/neko-engine";
+import { IS_PHONE } from "../../lib/platform";
+import { useDevTools } from "../devTools";
+import { FEELING_TEXT } from "../feeling";
+import type { NekoFeeling } from "../engine/neko-engine";
 
 const FEELING_OPTIONS = [{ value: "", label: "끔(게이지로 계산)" }, ...Object.entries(FEELING_TEXT).map(([value, t]) => ({ value, label: `${value} · ${t}` }))];
 
@@ -26,7 +26,7 @@ export function NekoDevSection() {
   const runProbe = (what: "basic" | "heavy") => {
     if (IS_PHONE) return;
     setProbe("점검 중…");
-    import("../lib/sandbox/progProbe")
+    import("../../lib/sandbox/progProbe")
       .then((m) => m.runProgramProbe(what).then(m.formatReport))
       .then(setProbe, (e) => setProbe(`오류: ${String(e)}`));
   };
