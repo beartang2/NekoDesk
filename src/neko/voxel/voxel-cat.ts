@@ -126,26 +126,35 @@ export function catMeshes(a: NekoAppearance): CatMeshes {
   return { body: warp(meshOf(body), (x, y, z) => [x * (y > 13.3 ? 0.9 : 0.93), y * 0.985, z + 0.12]), head: h.done(), tail, tailR: R, legs, lift };
 }
 
-/** 얼굴에 붙이는 도트 눈(블록의 1/4 칸). 윗변이 평평하고 모서리가 둥근 눈 — 사용자가 고른 모양. gaze = 눈동자가 옮겨 간 칸 */
+/**
+ * 얼굴에 붙이는 도트 눈(사용자 2026-12-24). 동그란 눈을 잔 도트로 흉내 내지 않고, 귀와 같은 크기의 큰 도트 5×5 칸으로 새로 짰다: 눈 색 바탕,
+ * 3×3 동공, 반짝임 한 칸. 동공이 보는 쪽으로 한 칸 움직여 시선이 읽힌다 — 가장자리에 닿으니, 눈 색보다 조금 짙은 가는 외곽선으로 감싸 눈 밖으로
+ * 나간 것처럼 안 보이게 한다. 웃는 눈과 감은 눈은 같은 눈 색의 선이고, 반 칸씩 어긋나게 이어 얇아도 안 끊긴다.
+ * gaze = 보는 쪽(부호만 쓴다. x 는 화면 오른쪽, y 는 아래가 양수)
+ */
 export function catFace(a: NekoAppearance, mood: CatMood, gaze: readonly [number, number] = [0, 0]): MeshData {
-  const b = new MeshBuilder(), D = 0.55, iris = hex2rgb(coatColors(a).eye), line = mix(iris, [0, 0, 0], 0.2), ink: RGB = [23, 19, 28];
-  const px = (x: number, y: number, c: RGB, w = 1, h = 1) => { const X = (x - 16) * D, Y = 22.55 - y * D, Z = 15.5; b.quad([[X, Y - h * D, Z], [X + w * D, Y - h * D, Z], [X + w * D, Y, Z], [X, Y, Z]], [0, 0, 1], c); };
-  const dark = lum(furOf(a)("head", 5, 19, 14)) < 0.25, near = (x: number, y: number, rx: number, ry: number, p: number) => Math.abs(x / rx) ** p + Math.abs(y / ry) ** p <= 1;
-  for (const side of [0, 1]) {
-    const cx = side ? 24.5 : 6.5, cy = 6.5, m = side ? -1 : 1;
+  const b = new MeshBuilder(), D = BLOCK / 2, N = 5, LINE = 0.25, iris = hex2rgb(coatColors(a).eye), rim = mix([0, 0, 0], iris, 0.8), ink: RGB = [23, 19, 28], white: RGB = [255, 255, 255], blush: RGB = [240, 169, 196];
+  // 얼굴 앞면(15.4)에서 띄운 세 겹: 외곽선·볼 < 눈
+  const rect = (x0: number, y0: number, x1: number, y1: number, z: number, c: RGB) => b.quad([[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]], [0, 0, 1], c), BACK = 15.46, FRONT = 15.5;
+  const gx = Math.sign(Math.round(gaze[0])), gy = Math.sign(Math.round(gaze[1]));
+  for (const side of [-1, 1]) {
+    const left = side > 0 ? D : -(N + 1) * D; // 두 눈 사이는 두 칸
     if (mood === "happy" || mood === "sleep") {
-      for (let q = -5; q <= 5; q++) { const e = Math.abs(q), dy = mood === "happy" ? [-1, -1, -1, 0, 1, 2][e] : [2, 2, 2, 2, 1, 0][e]; px(cx - 0.5 + q, 7 + dy, dark ? iris : ink, 1, 2); }
-      if (mood === "happy") px(side ? 27 : 1, 10, [240, 169, 196], 4, 2);
+      const up = mood === "happy" ? [0, 0.8, 1.2, 0.8, 0] : [0.55, 0, 0, 0, 0.55], y = mood === "happy" ? 18.9 : 18.4, h = 0.85 * D, edge = mix([0, 0, 0], iris, 0.5); // 눈 색 선만으로는 비슷한 털(치즈)에 묻힌다: 뜬 눈보다 짙은 외곽선
+      up.forEach((e, u) => { const x = left + u * D, top = y + e * D; rect(x - LINE, top - h - LINE, x + D + LINE, top + LINE, BACK, edge); rect(x, top - h, x + D, top, FRONT, iris); });
+      if (mood === "happy") rect(side > 0 ? 4.4 : -6.6, 16.2, side > 0 ? 6.6 : -4.4, 17.1, BACK - 0.02, blush);
       continue;
     }
-    const lid = (dx: number) => (mood === "sleepy" ? 0.5 : mood === "sulk" ? -1.7 + dx * m * 0.2 : -4.6), small = mood === "wow" ? 0.62 : 1;
-    const inside = (x: number, y: number) => y - cy >= lid(x - cx) && near(x - cx, y - cy, 6.1, 6.1, 2.2);
-    // 반짝임은 눈꺼풀 바로 아래에
-    const gx = cx - 2.5 + gaze[0], gy = cy + Math.max(-3, Math.ceil(lid(0)) + 1) + Math.max(0, gaze[1]) + 0.5, gw = mood === "wow" ? 1 : 2, gh = mood === "sleepy" ? 1 : 2;
-    for (let y = 0; y < 14; y++) for (let x = side * 16; x < side * 16 + 16; x++) {
-      if (!inside(x, y)) continue;
-      const edge = !inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1), lit = x >= Math.round(gx) && x < Math.round(gx) + gw && y >= Math.round(gy) && y < Math.round(gy) + gh;
-      px(x, y, lit ? [255, 255, 255] : edge ? line : near((x - cx - gaze[0]) / small, (y - cy - gaze[1]) / small, 4.4, 4.6, 2.6) ? ink : iris);
+    // u 왼→오, v 위→아래(기본 눈의 첫 줄이 0), n 코 쪽에서 센 칸
+    const tall = mood === "wow" ? -1 : 0, corner = (u: number, v: number) => (u === 0 || u === N - 1) && (v === tall || v === N - 1);
+    const lid = (u: number) => { const n = side > 0 ? u : N - 1 - u; return mood === "sleepy" ? 2 : mood === "sulk" ? (n < 2 ? 2 : 1) : tall; };
+    const eye = (u: number, v: number) => u >= 0 && u < N && v >= lid(u) && v < N && !corner(u, v);
+    const px = 1 + gx, py = mood === "sleepy" ? 2 : mood === "sulk" ? 1 : mood === "wow" ? 0 : 1 + gy, ph = mood === "sleepy" ? 2 : mood === "wow" ? 4 : 3;
+    for (let u = 0; u < N; u++) for (let v = tall; v < N; v++) {
+      if (!eye(u, v)) continue;
+      const x = left + u * D, top = 22 - v * D, pupil = u >= px && u < px + 3 && v >= py && v < py + ph, first = Math.max(py, lid(px)), glint = u === px && v >= first && v < first + (mood === "wow" ? 2 : 1);
+      rect(x, top - D, x + D, top, FRONT, glint ? white : pupil ? ink : iris);
+      if (!eye(u - 1, v) || !eye(u + 1, v) || !eye(u, v - 1) || !eye(u, v + 1)) rect(x - LINE, top - D - LINE, x + D + LINE, top + LINE, BACK, rim);
     }
   }
   return b.done();

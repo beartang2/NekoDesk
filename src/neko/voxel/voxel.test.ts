@@ -164,6 +164,11 @@ describe("네코와 가구", () => {
     const v = (m: Parameters<typeof catFace>[1], g?: [number, number]) => catFace(LOOK, m, g).v.join();
     expect(new Set([v("basic"), v("happy"), v("sleep"), v("sleepy"), v("sulk"), v("wow"), v("basic", [2, 0])]).size).toBe(7);
   });
+  it("동공은 보는 쪽으로 한 칸 움직이고, 어디를 봐도 외곽선 안에 있다", () => {
+    const box = (gz: [number, number], dark: boolean) => { const { v } = catFace(LOOK, "basic", gz), o = [Infinity, -Infinity, Infinity, -Infinity]; for (let i = 0; i < v.length; i += STRIDE) { if (v[i] < 0 || (dark && v[i + 6] > 0.15)) continue; o[0] = Math.min(o[0], v[i]); o[1] = Math.max(o[1], v[i]); o[2] = Math.min(o[2], v[i + 1]); o[3] = Math.max(o[3], v[i + 1]); } return o; };
+    const mid = box([0, 0], true);
+    for (const [gx, gy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [2, 1]] as const) { const p = box([gx, gy], true), e = box([gx, gy], false); expect(Math.sign(+(p[0] + p[1] - mid[0] - mid[1]).toFixed(3))).toBe(Math.sign(gx)); expect(Math.sign(+(mid[2] + mid[3] - p[2] - p[3]).toFixed(3))).toBe(Math.sign(gy)); expect(p[0] - e[0]).toBeGreaterThan(0.2); expect(e[1] - p[1]).toBeGreaterThan(0.2); expect(e[3] - p[3]).toBeGreaterThan(0.2); expect(p[2] - e[2]).toBeGreaterThan(0.2); }
+  });
   it("가구는 고양이와 같은 블록이고, 앉는 자리 바로 밑에 받치는 블록이 있다", () => {
     for (const kind of ["lamp", "cattower", "wheel", "sofa", "box", "table"] as const) {
       const p = propOf(voxelFurniture(kind), "furniture"); expect(p.min[1]).toBeCloseTo(0); expect(p.blocks).toBeGreaterThan(20);
