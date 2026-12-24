@@ -1,4 +1,4 @@
-import { mcpApi } from "../api/tauri";
+import { mcpApi } from "../../api/tauri";
 
 // ── MCP SSE transport client ───────────────────────────────────────────────────
 // Implements the legacy MCP SSE transport:

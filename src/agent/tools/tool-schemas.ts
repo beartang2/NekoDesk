@@ -1,6 +1,6 @@
-import { getAllTools } from "./tool-registry";
+import { getAllTools } from "../tool-registry";
 import { getMcpTools } from "./mcp-registry";
-import type { JsonSchema, JsonSchemaProp, OpenAiToolSchema } from "./types";
+import type { JsonSchema, JsonSchemaProp, OpenAiToolSchema } from "../types";
 
 /**
  * 툴 목록을 **한 소스에서** 두 표현으로 뽑는다.

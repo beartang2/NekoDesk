@@ -1,11 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
-import { claudeModelOf } from "../lib/claude-models";
-import { josa } from "../lib/hangul";
-import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
-import { claudeJson } from "./llm/llm-transport";
-import { CACHE } from "./llm/claude-messages";
+import { claudeModelOf } from "../../lib/claude-models";
+import { josa } from "../../lib/hangul";
+import { nekoNameOf, useSettingsStore } from "../../stores/settingsStore";
+import { claudeJson } from "../llm/llm-transport";
+import { CACHE } from "../llm/claude-messages";
 import { checkFigureRefs, figureBlocks, figureImages, payloadOf, pickFigures, withFigureReview, type NewsFigures, type PickedFigure } from "./newsFigures";
-import type { AgentStep, ScrapResult } from "./types";
+import type { AgentStep, ScrapResult } from "../types";
 
 /**
  * 뉴스 쓰기(docs/neko-news.md). 요청은 Rust 가 보내고(http/news.rs — 토큰·사이트 주소는 거기서만), 여기는 올리기 전

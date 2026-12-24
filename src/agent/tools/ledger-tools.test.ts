@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { AgentTurn, LoopEvent } from "./types";
-import type { Candidate, LedgerCategory, LedgerEntry, LedgerLine, LedgerMonth, Recurring } from "../lib/ledger";
+import type { AgentTurn, LoopEvent } from "../types";
+import type { Candidate, LedgerCategory, LedgerEntry, LedgerLine, LedgerMonth, Recurring } from "../../lib/ledger";
 
 /**
  * 가계부 도구(docs/neko-ledger.md §3). 계산·검사는 Rust 몫이라 명령은 흉내(invoke 가짜)로 — 여기서는 확인 창을 띄우는 조건,
@@ -48,18 +48,18 @@ vi.mock("@tauri-apps/api/core", () => ({
     }
   }),
 }));
-vi.mock("../api/tauri", () => ({
+vi.mock("../../api/tauri", () => ({
   execHistoryApi: { save: vi.fn(async () => {}) },
   conversationApi: { save: vi.fn() },
   settingsApi: { get: vi.fn(async () => null), set: vi.fn(async () => {}) },
   fsApi: { check: vi.fn(async (path: string) => ({ kind: "allow" as const, path })) },
 }));
-vi.mock("../lib/events", () => ({ appEvents: { emit: vi.fn() }, requestWordchainFirstWord: vi.fn() }));
-vi.mock("./file-store", () => ({ getFile: vi.fn(), getStoredFileNames: vi.fn(() => []) }));
+vi.mock("../../lib/events", () => ({ appEvents: { emit: vi.fn() }, requestWordchainFirstWord: vi.fn() }));
+vi.mock("../file-store", () => ({ getFile: vi.fn(), getStoredFileNames: vi.fn(() => []) }));
 
 let nextTurn: (i: number) => AgentTurn = () => ({ text: "끝", toolCalls: [] });
 let turnIndex = 0;
-vi.mock("./llm-client", () => ({
+vi.mock("../llm-client", () => ({
   getModelContextLength: () => 64_000,
   agentContextPrefix: () => "[현재 날짜/시각: 고정]\n\n",
   agentTurnStream: async function* () {
@@ -70,11 +70,11 @@ vi.mock("./llm-client", () => ({
   },
 }));
 
-import { getAllTools, getTool } from "./tool-registry";
+import { getAllTools, getTool } from "../tool-registry";
 import { captureStored, ledgerDenied, ledgerGate, thisMonth } from "./ledger-tools";
-import { setAutoApprove } from "./loop/permissions";
-import { useSettingsStore } from "../stores/settingsStore";
-import { MAPPED_TOOLS } from "../neko/director/toolActivity";
+import { setAutoApprove } from "../loop/permissions";
+import { useSettingsStore } from "../../stores/settingsStore";
+import { MAPPED_TOOLS } from "../../neko/director/toolActivity";
 
 const ln = (title: string, status: LedgerLine["status"], extra: Partial<LedgerLine> = {}): LedgerLine => ({
   day: "2026-12-05", kind: "expense", amount: 9000, title, category: "그 밖", memo: "", status, why: null, unknown_category: null, id: null, fixed: null, etc_hint: false, ...extra,
@@ -318,7 +318,7 @@ describe("도구 목록·단계 칸", () => {
 
 describe("루프", () => {
   async function run(onConfirm: (ev: Extract<LoopEvent, { type: "confirm_needed" }>) => void) {
-    const { runAgentLoop } = await import("./agent-loop");
+    const { runAgentLoop } = await import("../agent-loop");
     const events: LoopEvent[] = [];
     for await (const ev of runAgentLoop("해줘", [])) {
       if (ev.type === "confirm_needed") onConfirm(ev);
@@ -371,7 +371,7 @@ describe("루프", () => {
     h.check = [ln("a", "new")];
     const call = { id: "c0", name: "ledger.add", params: { items: [{ day: "2026-12-05", kind: "expense", amount: 9000, title: "a" }] } };
     nextTurn = (i) => (i === 0 ? { text: "", toolCalls: [call] } : { text: "적었어", toolCalls: [] });
-    const { runAgentLoop } = await import("./agent-loop");
+    const { runAgentLoop } = await import("../agent-loop");
     const asked: string[] = [];
     for await (const ev of runAgentLoop("적어 줘", [], [{ type: "text", text: "적어 줘" }, { type: "image_url", image_url: { url: "data:image/png;base64,AAAA" } }])) {
       if (ev.type === "confirm_needed") { asked.push(ev.language); ev.resolve("allow_once"); }

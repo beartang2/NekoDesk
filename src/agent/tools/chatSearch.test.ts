@@ -5,7 +5,7 @@ const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke, Channel: class {} }));
 
 import { CHAT_DATA_NOTE, CHAT_SEARCH_HITS, summarizeChatHits, type ChatHit } from "./chatSearch";
-import { getAllTools, getTool, isParallelSafe, onThisDevice } from "./tool-registry";
+import { getAllTools, getTool, isParallelSafe, onThisDevice } from "../tool-registry";
 
 /** 세션 간 대화 검색 — 네코 쪽(도구). Rust 의 찾기·조각·자리는 src-tauri/src/db/conversations.rs 의 테스트가 본다 */
 

@@ -6,7 +6,7 @@ import { chatShape, resetChatShapes } from "./cacheStats";
 import { AgentContext, historyBudget, prefixContent, questionWithContext } from "../loop/agent-context";
 import { estimateMessagesTokens } from "../loop/token-estimate";
 import { buildHistory, parseMeta, serializeMeta, type ChatMessage } from "../../hooks/useAgentLoop";
-import { articleOf, reviewInput, reviewParts, type ReadPages } from "../news";
+import { articleOf, reviewInput, reviewParts, type ReadPages } from "../tools/news";
 import type { AgentStep, LlmMessage } from "../types";
 
 /**

@@ -3,19 +3,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** 채팅에서 만든 프로그램을 실험 탭에(docs/neko-chat-files.md §2). 실행 상자(progBox)는 흉내, 모델 호출 없음 */
 const h = vi.hoisted(() => ({ check: { ok: true, gl: false } as unknown, checked: 0, phone: false, set: vi.fn(async (..._a: unknown[]) => undefined) }));
-vi.mock("../lib/platform", async (orig) => ({ ...(await orig<object>()), get IS_PHONE() { return h.phone; } }));
-vi.mock("../api/tauri", async (orig) => ({ ...(await orig<object>()), settingsApi: { get: async () => null, set: h.set }, giftsApi: { add: async () => {}, patch: async () => {}, remove: async () => {} } }));
-vi.mock("../lib/sandbox/progBox", () => ({
+vi.mock("../../lib/platform", async (orig) => ({ ...(await orig<object>()), get IS_PHONE() { return h.phone; } }));
+vi.mock("../../api/tauri", async (orig) => ({ ...(await orig<object>()), settingsApi: { get: async () => null, set: h.set }, giftsApi: { add: async () => {}, patch: async () => {}, remove: async () => {} } }));
+vi.mock("../../lib/sandbox/progBox", () => ({
   checkProgram: async () => { h.checked++; return h.check; },
   checkReport: () => "줄 3 에서 멈춤",
 }));
 
 import { PROGRAM_HOW, programAdd, summarizeProgramAdd } from "./program-add";
-import { getAllTools, getTool, onThisDevice } from "./tool-registry";
-import { PROGRAM_MAX, programGifts, useNekoGifts } from "../neko/gifts";
-import { useSettingsStore } from "../stores/settingsStore";
-import { useMessageStore } from "../stores/messageStore";
-import { useSessionStore } from "../stores/sessionStore";
+import { getAllTools, getTool, onThisDevice } from "../tool-registry";
+import { PROGRAM_MAX, programGifts, useNekoGifts } from "../../neko/gifts";
+import { useSettingsStore } from "../../stores/settingsStore";
+import { useMessageStore } from "../../stores/messageStore";
+import { useSessionStore } from "../../stores/sessionStore";
 
 const CODE = "app.print('보여')";
 const programs = () => programGifts(useNekoGifts.getState().gifts);

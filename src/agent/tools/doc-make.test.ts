@@ -6,11 +6,11 @@ const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke, Channel: class { onmessage: (e: unknown) => void = () => {}; } }));
 
 import { docMake, docMakePreview, outputFileIds, resultName } from "./doc-make";
-import { DOC_MAKE_GATE, getAllTools, getTool } from "./tool-registry";
-import { rememberDoc } from "../lib/docs";
-import { useSettingsStore } from "../stores/settingsStore";
-import { useClaudeBudget } from "../stores/claudeBudget";
-import { claudeUrl } from "../lib/claude-models";
+import { DOC_MAKE_GATE, getAllTools, getTool } from "../tool-registry";
+import { rememberDoc } from "../../lib/docs";
+import { useSettingsStore } from "../../stores/settingsStore";
+import { useClaudeBudget } from "../../stores/claudeBudget";
+import { claudeUrl } from "../../lib/claude-models";
 
 const local = useSettingsStore.getState().llmUrl;
 const HASH = "a".repeat(64);

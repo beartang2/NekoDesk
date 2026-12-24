@@ -1,4 +1,4 @@
-import { FIGURE_LINE } from "../../agent/newsFigures";
+import { FIGURE_LINE } from "../../agent/tools/newsFigures";
 import type { ConfirmFigures } from "../../agent/types";
 import { openViewer } from "../viewer/Viewer";
 

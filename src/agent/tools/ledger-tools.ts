@@ -1,5 +1,5 @@
-import type { JsonSchema } from "./types";
-import { ETC, ledgerApi, won, type AssetKind, type Assets, type Candidate, type LedgerCategory, type LedgerEntry, type LedgerItem, type LedgerKind, type LedgerLine, type LedgerMonth, type LedgerYear, type Recurring } from "../lib/ledger";
+import type { JsonSchema } from "../types";
+import { ETC, ledgerApi, won, type AssetKind, type Assets, type Candidate, type LedgerCategory, type LedgerEntry, type LedgerItem, type LedgerKind, type LedgerLine, type LedgerMonth, type LedgerYear, type Recurring } from "../../lib/ledger";
 
 /**
  * 가계부 도구(docs/neko-ledger.md §3). 숫자는 전부 Rust(db::ledger)가 낸 값을 그대로 싣는다 — 모델이 다시 세지 않게.

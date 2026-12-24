@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AgentTurn, LoopEvent } from "./types";
+import type { AgentTurn, LoopEvent } from "../types";
 
 /**
  * 뉴스 그림(docs/neko-news.md §12.11 의 5·6·10~14, 화면 쪽). 서버·검토 모델·굽기(캔버스)는 전부 가짜다 — 실제 요청이 나가지 않는다.
@@ -26,7 +26,7 @@ vi.mock("@tauri-apps/api/core", () => ({
     return {};
   }),
 }));
-vi.mock("../api/tauri", () => ({
+vi.mock("../../api/tauri", () => ({
   execHistoryApi: { save: vi.fn(async () => {}) },
   conversationApi: { save: vi.fn() },
   settingsApi: { get: vi.fn(async () => null), set: vi.fn(async () => {}) },
@@ -34,14 +34,14 @@ vi.mock("../api/tauri", () => ({
   newsApi: { site: vi.fn(async () => "https://example.com"), setSite: vi.fn() },
   fsApi: { check: vi.fn() },
 }));
-vi.mock("./llm/llm-transport", async (orig) => ({ ...(await orig<typeof import("./llm/llm-transport")>()), claudeJson: h.review }));
-vi.mock("../lib/image/newsFigure", async (orig) => ({ ...(await orig<typeof import("../lib/image/newsFigure")>()), bakeFigure: h.bake }));
-vi.mock("../lib/image/image", () => ({ rasterizeForLlm: vi.fn(async (url: string) => url), resizeImageForLlm: vi.fn() }));
-vi.mock("../lib/events", () => ({ appEvents: { emit: vi.fn() }, requestWordchainFirstWord: vi.fn() }));
-vi.mock("./file-store", () => ({ getFile: vi.fn(), getStoredFileNames: vi.fn(() => []) }));
+vi.mock("../llm/llm-transport", async (orig) => ({ ...(await orig<typeof import("../llm/llm-transport")>()), claudeJson: h.review }));
+vi.mock("../../lib/image/newsFigure", async (orig) => ({ ...(await orig<typeof import("../../lib/image/newsFigure")>()), bakeFigure: h.bake }));
+vi.mock("../../lib/image/image", () => ({ rasterizeForLlm: vi.fn(async (url: string) => url), resizeImageForLlm: vi.fn() }));
+vi.mock("../../lib/events", () => ({ appEvents: { emit: vi.fn() }, requestWordchainFirstWord: vi.fn() }));
+vi.mock("../file-store", () => ({ getFile: vi.fn(), getStoredFileNames: vi.fn(() => []) }));
 
 let turns: AgentTurn[] = [];
-vi.mock("./llm-client", () => ({
+vi.mock("../llm-client", () => ({
   getModelContextLength: () => 64_000,
   agentContextPrefix: () => "",
   agentTurnStream: async function* () {
@@ -52,9 +52,9 @@ vi.mock("./llm-client", () => ({
   },
 }));
 
-import { useSettingsStore } from "../stores/settingsStore";
-import { clearSessionRules, forgetAlwaysRule, setAutoApprove } from "./loop/permissions";
-import { getAllTools, getTool } from "./tool-registry";
+import { useSettingsStore } from "../../stores/settingsStore";
+import { clearSessionRules, forgetAlwaysRule, setAutoApprove } from "../loop/permissions";
+import { getAllTools, getTool } from "../tool-registry";
 import { articleOf, checkSources, type ReadPages } from "./news";
 import { FIGURE_GATE, MAX_BAKES, MAX_BODY_FIGURES, figureScope, newFigures, type NewsFigures } from "./newsFigures";
 
@@ -82,7 +82,7 @@ const figure = (kind: string, svg: string): [string, Record<string, unknown>] =>
 
 async function run(script: AgentTurn[], confirm: "deny" | "allow_once" = "allow_once"): Promise<LoopEvent[]> {
   turns = script;
-  const { runAgentLoop } = await import("./agent-loop");
+  const { runAgentLoop } = await import("../agent-loop");
   const events: LoopEvent[] = [];
   for await (const ev of runAgentLoop("기사 써줘", [{ role: "user", content: "대화에만 있는 이야기" }, { role: "assistant", content: "알았어" }])) {
     events.push(ev);
@@ -112,7 +112,7 @@ afterEach(() => {
 });
 
 it("문법 원칙: 요점·핵심 숫자·주의할 점을 드문드문 눈에 띄게 — 쓰지 말라는 말로 읽히지 않게, 본보기·개수 규칙 없이(폰도 같은 문서다)", async () => {
-  const { readKnowledge } = await import("./knowledge");
+  const { readKnowledge } = await import("../knowledge");
   const doc = readKnowledge("뉴스쓰기")?.content ?? "";
   const rule = doc.slice(doc.indexOf("## 문법")).split("\n")[1];
   for (const must of ["요점", "핵심이 되는 숫자", "주의할 점", "눈에 띄게", "드문드문", "꾸미려고 쓰지 않는다"]) expect(rule).toContain(must);
@@ -126,7 +126,7 @@ it("스위치는 켜져 있다(사용자 결정 2026-12-04) — 썸네일과 본
 });
 
 it("캐시를 고친 꼴(CACHE.on): 검토에 출처를 앞에 따로 넘긴다 — 다시 검토할 때 캐시에서 읽게. 꺼져 있으면 지금까지와 같은 호출이다", async () => {
-  const { CACHE } = await import("./llm/claude-messages");
+  const { CACHE } = await import("../llm/claude-messages");
   const shipped = CACHE.on;
   try {
     CACHE.on = false;
@@ -178,7 +178,7 @@ describe("스위치가 꺼져 있을 때", () => {
     const order: string[] = [];
     h.check = async () => { order.push("check"); return { names: {} }; };
     turns = [read, turn(["news.publish", article()])];
-    const { runAgentLoop } = await import("./agent-loop");
+    const { runAgentLoop } = await import("../agent-loop");
     for await (const ev of runAgentLoop("기사 써줘", [])) {
       if (ev.type === "confirm_needed") { order.push("confirm"); ev.resolve("allow_once"); }
     }
@@ -231,7 +231,7 @@ describe("그림 기능이 열렸을 때", () => {
   });
 
   it("지식 문서에 그림 원칙이 있고 본보기가 없다", async () => {
-    const { readKnowledge } = await import("./knowledge");
+    const { readKnowledge } = await import("../knowledge");
     const doc = readKnowledge("뉴스쓰기")?.content ?? "";
     const part = doc.slice(doc.indexOf("## 그림"), doc.indexOf("## 올린 뒤"));
     for (const must of ["news.figure 도구가 있을 때만", "직접 그린 그림만", "장면이 보이게", "짐작할 수 있게", "가로 72~1128 안", "수치 도표", "읽은 자료에 있는 것만", "옮겨 그리지 않는다", "](#번호)", "썸네일은 글마다", "다시 굽는다"]) expect(part).toContain(must);
@@ -244,7 +244,7 @@ describe("그림 기능이 열렸을 때", () => {
     h.check = async () => { order.push("check"); return { names: { "2": "/news-images/img-0123456789abcdef-1200x600.png" } }; };
     turns = [];
     const events: LoopEvent[] = [];
-    const { runAgentLoop } = await import("./agent-loop");
+    const { runAgentLoop } = await import("../agent-loop");
     turns = [read, turn(figure("thumbnail", THUMB)), turn(figure("body", DIAGRAM)), turn(["news.publish", article({ body, thumbnail: 1 })])];
     for await (const ev of runAgentLoop("기사 써줘", [{ role: "user", content: "대화에만 있는 이야기" }])) {
       events.push(ev);

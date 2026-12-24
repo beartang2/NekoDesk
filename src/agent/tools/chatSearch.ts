@@ -1,5 +1,5 @@
-import { parseDbTime } from "../lib/time";
-import { useSessionStore } from "../stores/sessionStore";
+import { parseDbTime } from "../../lib/time";
+import { useSessionStore } from "../../stores/sessionStore";
 
 /**
  * 세션 간 대화 검색. 세션을 가리지 않고 낱말로 찾는다 — 사용자의 검색 칸과 네코의 대화 찾기 도구(chat.search)가 같은 명령을 쓴다

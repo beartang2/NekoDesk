@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from "vitest";
 import { buildToolSchemas, describeToolsForPrompt } from "./tool-schemas";
-import { clipList, getAllTools, onThisDevice } from "./tool-registry";
-import { DEFAULT_IMAGE_GEN, useSettingsStore } from "../stores/settingsStore";
+import { clipList, getAllTools, onThisDevice } from "../tool-registry";
+import { DEFAULT_IMAGE_GEN, useSettingsStore } from "../../stores/settingsStore";
 
 describe("buildToolSchemas", () => {
   it("이미지 생성을 꺼두면 image.generate 를 싣지 않는다", () => {

@@ -57,7 +57,7 @@ async function renderedTokens(
 describe.skipIf(!serverUp)("프롬프트 크기", () => {
   it("모드별 실제 프롬프트 비용을 기록하고 상한을 지킨다", async () => {
     const { __promptsForTest } = await import("./llm-client");
-    const { buildToolSchemas } = await import("./tool-schemas");
+    const { buildToolSchemas } = await import("./tools/tool-schemas");
     const tools = buildToolSchemas();
 
     const nativeSystem = await countTokens(__promptsForTest.system(true));

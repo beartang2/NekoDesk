@@ -1,7 +1,7 @@
-import { docApi } from "../api/tauri";
-import { DOC_DATA_NOTE, PDF_CHUNK_PAGES, docByName, type DocRef } from "../lib/docs";
-import { liveMessages } from "../stores/sessionOrg";
-import { isClaudeActive } from "../stores/settingsStore";
+import { docApi } from "../../api/tauri";
+import { DOC_DATA_NOTE, PDF_CHUNK_PAGES, docByName, type DocRef } from "../../lib/docs";
+import { liveMessages } from "../../stores/sessionOrg";
+import { isClaudeActive } from "../../stores/settingsStore";
 
 /**
  * 도구 doc.read(docs/neko-office-docs.md §1.5): 대화에 붙은 문서의 바꾼 글(마크다운)에서 범위만 잘라 돌려준다 — 쪽(PDF)·슬라이드(파워포인트)·

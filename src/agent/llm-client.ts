@@ -8,8 +8,8 @@ import type {
   ToolCall,
   WireToolCall,
 } from "./types";
-import { getMcpTools } from "./mcp-registry";
-import { buildToolSchemas, describeToolsForPrompt } from "./tool-schemas";
+import { getMcpTools } from "./tools/mcp-registry";
+import { buildToolSchemas, describeToolsForPrompt } from "./tools/tool-schemas";
 import { isStaticTool } from "./tool-registry";
 import { ToolCallAccumulator, fromWireToolCalls } from "./llm/tool-calls";
 import { buildKnowledgeSection, buildSkillIndex } from "./knowledge";

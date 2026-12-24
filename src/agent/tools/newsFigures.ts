@@ -1,4 +1,4 @@
-import { FIGURE, bakeFigure, checkFigure, pngBytes, type FigureKind } from "../lib/image/newsFigure";
+import { FIGURE, bakeFigure, checkFigure, pngBytes, type FigureKind } from "../../lib/image/newsFigure";
 
 /**
  * 뉴스 그림(docs/neko-news.md §12): news.figure 로 구운 그림을 이번 요청 동안 들고 있다가, news.publish 의 본문·썸네일이

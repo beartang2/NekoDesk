@@ -1,5 +1,5 @@
 import { mcpListTools, mcpCallTool, type McpTarget } from "./mcp-client";
-import { mcpApi, settingsApi } from "../api/tauri";
+import { mcpApi, settingsApi } from "../../api/tauri";
 import type { McpTool } from "./mcp-client";
 
 export type { McpTool };

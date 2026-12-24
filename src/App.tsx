@@ -50,7 +50,7 @@ import { syncAlerts } from "./lib/eventAlerts";
 import { planWalk, prepareWalk } from "./lib/walk/walkPlan";
 import { watchWindowMin } from "./lib/windowMin";
 import { DEFAULT_SIDEBAR_W, useLayout } from "./hooks/useLayout";
-import { initMcpFromStorage } from "./agent/mcp-registry";
+import { initMcpFromStorage } from "./agent/tools/mcp-registry";
 import { loadPermissionRules } from "./agent/loop/permissions";
 import { reloadUserSkills } from "./agent/knowledge";
 import { detectGameIntent } from "./lib/game-intent";

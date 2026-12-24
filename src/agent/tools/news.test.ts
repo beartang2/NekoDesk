@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import type { AgentTurn, LlmMessage, LoopEvent } from "./types";
+import type { AgentTurn, LlmMessage, LoopEvent } from "../types";
 
 /**
  * 뉴스 쓰기(docs/neko-news.md §10 의 1~11, 화면 쪽). 서버·검토 모델은 전부 가짜다 — 실제 요청이 나가지 않는다.
@@ -32,7 +32,7 @@ vi.mock("@tauri-apps/api/core", () => ({
     return {};
   }),
 }));
-vi.mock("../api/tauri", () => ({
+vi.mock("../../api/tauri", () => ({
   execHistoryApi: { save: vi.fn(async () => {}) },
   conversationApi: { save: vi.fn() },
   settingsApi: { get: vi.fn(async () => null), set: vi.fn(async () => {}) },
@@ -40,12 +40,12 @@ vi.mock("../api/tauri", () => ({
   newsApi: { site: vi.fn(async () => "https://example.com"), setSite: vi.fn() },
   fsApi: { check: vi.fn() },
 }));
-vi.mock("./llm/llm-transport", async (orig) => ({ ...(await orig<typeof import("./llm/llm-transport")>()), claudeJson: h.review }));
-vi.mock("../lib/events", () => ({ appEvents: { emit: vi.fn() }, requestWordchainFirstWord: vi.fn() }));
-vi.mock("./file-store", () => ({ getFile: vi.fn(), getStoredFileNames: vi.fn(() => []) }));
+vi.mock("../llm/llm-transport", async (orig) => ({ ...(await orig<typeof import("../llm/llm-transport")>()), claudeJson: h.review }));
+vi.mock("../../lib/events", () => ({ appEvents: { emit: vi.fn() }, requestWordchainFirstWord: vi.fn() }));
+vi.mock("../file-store", () => ({ getFile: vi.fn(), getStoredFileNames: vi.fn(() => []) }));
 
 let turns: AgentTurn[] = [];
-vi.mock("./llm-client", () => ({
+vi.mock("../llm-client", () => ({
   getModelContextLength: () => 64_000,
   agentContextPrefix: () => "",
   agentTurnStream: async function* () {
@@ -56,10 +56,10 @@ vi.mock("./llm-client", () => ({
   },
 }));
 
-import { useSettingsStore } from "../stores/settingsStore";
-import { clearSessionRules, forgetAlwaysRule, remember, setAutoApprove } from "./loop/permissions";
-import { getAllTools, getTool } from "./tool-registry";
-import { buildSkillIndex } from "./knowledge";
+import { useSettingsStore } from "../../stores/settingsStore";
+import { clearSessionRules, forgetAlwaysRule, remember, setAutoApprove } from "../loop/permissions";
+import { getAllTools, getTool } from "../tool-registry";
+import { buildSkillIndex } from "../knowledge";
 import { COPY_LONG, COPY_MIN, SOURCE_CHARS, articleOf, checkSources, copiedPlaces, reviewInput, signature, urlKey } from "./news";
 import { FIGURE_GATE } from "./newsFigures";
 
@@ -86,7 +86,7 @@ const scrape = (url: string): [string, Record<string, unknown>] => ["web.scrape"
 
 async function run(script: AgentTurn[], opts: { history?: LlmMessage[]; confirm?: "deny" | "allow_once" } = {}): Promise<LoopEvent[]> {
   turns = script;
-  const { runAgentLoop } = await import("./agent-loop");
+  const { runAgentLoop } = await import("../agent-loop");
   const events: LoopEvent[] = [];
   for await (const ev of runAgentLoop("기사 써줘", opts.history ?? [])) {
     events.push(ev);
@@ -131,19 +131,19 @@ describe("도구 목록(§10-5)", () => {
   it("도구 설명·지식 문서에 예시 주소가 없다", async () => {
     const text = ["news.list", "news.publish", "news.delete"].map((t) => JSON.stringify(getTool(t as "news.list"))).join("");
     expect(text).not.toMatch(/https?:\/\/|예:|예시/);
-    const { readKnowledge } = await import("./knowledge");
+    const { readKnowledge } = await import("../knowledge");
     expect(readKnowledge("뉴스쓰기")?.content).not.toMatch(/https?:\/\/|예:|예시/);
   });
 
   it("지식 문서가 깊이 다룰 것(원리·근거·한계)과 늘린 길이를 원칙으로 적는다", async () => {
-    const { readKnowledge } = await import("./knowledge");
+    const { readKnowledge } = await import("../knowledge");
     const doc = readKnowledge("뉴스쓰기")?.content ?? "";
     for (const must of ["원리·배경", "근거:", "한계·반론", "1500~4000자", "읽은 자료에 있는 것만"]) expect(doc).toContain(must);
     expect(doc).not.toContain("600~2000자");
   });
 
   it("지식 문서가 받칠 자료 없는 대목의 추측을 조건과 함께 허락한다 — 글 끝으로만 밀어내지 않는다", async () => {
-    const { readKnowledge } = await import("./knowledge");
+    const { readKnowledge } = await import("../knowledge");
     const doc = readKnowledge("뉴스쓰기")?.content ?? "";
     for (const must of ["확인되지 않았다고 먼저 밝힌다", "그 자리에 네 추측을 이어 써도 된다", "단정하지 않는다", "읽은 자료에서 끌어낸 근거", "날짜·숫자·이름·인용은 추측으로 만들지 않는다"]) expect(doc).toContain(must);
     expect(doc).not.toContain("아직 모른다고 쓴다");
@@ -207,7 +207,7 @@ describe("news.publish 검증(§8)", () => {
     const one = system.split("\n").find((l) => l.startsWith("1. ")) ?? "";
     for (const must of ["바로 계산한 값", "단위 환산", "출처에 있는 것으로 본다", "계산이 맞는지 확인한다", "근거 숫자가 출처에 없거나 계산이 틀리면 고칠 곳", "추측·짐작으로 만든 숫자도 고칠 곳"]) expect(one).toContain(must);
     expect(one.slice(2)).not.toMatch(/\d/); // 예시 숫자 없음(편향)
-    const { readKnowledge } = await import("./knowledge");
+    const { readKnowledge } = await import("../knowledge");
     const rule = (readKnowledge("뉴스쓰기")?.content ?? "").split("\n").find((l) => l.includes("바로 계산한 값")) ?? "";
     expect(rule).toContain("출처의 원래 표현을 괄호로 함께 남긴다");
     expect(rule).not.toMatch(/\d/);
@@ -390,7 +390,7 @@ describe("news.delete(§10-7)", () => {
   it("늘 확인 창(위험 표시 — 저장 규칙·오토모드로 안 건너뛴다)에 제목·주소를 보이고, 거부하면 보내지 않는다", async () => {
     let asked: Extract<LoopEvent, { type: "confirm_needed" }> | undefined;
     turns = [turn(["news.delete", { id: "2026-11-29-x" }])];
-    const { runAgentLoop } = await import("./agent-loop");
+    const { runAgentLoop } = await import("../agent-loop");
     for await (const ev of runAgentLoop("내려줘", [])) if (ev.type === "confirm_needed") { asked = ev; ev.resolve("deny"); }
     expect(asked).toMatchObject({ isDangerous: true, language: "글 내리기" });
     expect(asked?.code).toContain("올린 글");
@@ -431,7 +431,7 @@ describe("서명 — 본문 맨 끝, 앱이 붙인다(사용자 결정 2026-11-3
     expect(signature()).toBe("이 글은 AI 네코 보리가 작성했습니다.");
     let asked = "";
     turns = [turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B])])];
-    const { runAgentLoop } = await import("./agent-loop");
+    const { runAgentLoop } = await import("../agent-loop");
     for await (const ev of runAgentLoop("기사 써줘", [])) if (ev.type === "confirm_needed") { asked = ev.code; ev.resolve("allow_once"); }
     expect(asked).toContain(signed(BODY));
     expect(sentBody()).toBe(`${BODY}\n\n---\n\n{작게}이 글은 AI 네코 보리가 작성했습니다.{/}`);
@@ -539,7 +539,7 @@ describe("사이트 문법(2026-12-04)", () => {
   });
 
   it("지식 문서가 문법을 적고, 검토는 문법을 고칠 곳으로 보지 않는다", async () => {
-    const { readKnowledge } = await import("./knowledge");
+    const { readKnowledge } = await import("../knowledge");
     const doc = readKnowledge("뉴스쓰기")?.content ?? "";
     for (const must of ["==형광펜==", "[[키+키]]", "{핵심}", "{긍정}", "{경고}", "{작게}", "{아주크게}", "글^위^", "글~아래~", "[!종류]", "[^번호]", "HTML 태그·이미지는 쓰지 않는다"]) expect(doc).toContain(must);
     await run([turn(scrape(A), scrape(B)), turn(["news.publish", article([A, B])])]);

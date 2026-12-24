@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** 도구 doc.read(docs/neko-office-docs.md §1.5): 범위 자르기, 이 기기 글 → 없으면 첨부 글 */
 const h = vi.hoisted(() => ({ text: new Map<string, string>(), has: false, pages: [] as [number, number][], fit: 99, read: [] as [number, number][] }));
-vi.mock("../api/tauri", () => ({
+vi.mock("../../api/tauri", () => ({
   docApi: {
     text: async (hash: string) => { if (!h.text.has(hash)) throw new Error("없음"); return h.text.get(hash)!; },
     has: async () => h.has,
@@ -25,9 +25,9 @@ vi.mock("../api/tauri", () => ({
 }));
 
 import { readDoc, sliceDoc } from "./doc-read";
-import { DOC_DATA_NOTE } from "../lib/docs";
-import { useMessageStore } from "../stores/messageStore";
-import { useSettingsStore } from "../stores/settingsStore";
+import { DOC_DATA_NOTE } from "../../lib/docs";
+import { useMessageStore } from "../../stores/messageStore";
+import { useSettingsStore } from "../../stores/settingsStore";
 
 const PDF = "출처: 보고서.pdf\n## 쪽 1\n하나\n## 쪽 2\n둘\n## 쪽 3\n셋";
 beforeEach(() => {

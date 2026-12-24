@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { LEDGER_TOOLS } from "./ledger-tools";
+import { LEDGER_TOOLS } from "./tools/ledger-tools";
 import { IS_PHONE } from "../lib/platform";
 import {
   airdropApi,
@@ -16,16 +16,16 @@ import {
 import { appEvents, requestWordchainFirstWord } from "../lib/events";
 import { canSeeImages, isBigModel, isClaudeActive, isNewsReady, useSettingsStore } from "../stores/settingsStore";
 import { getFile, getStoredFileNames } from "./file-store";
-import { drawTraceMap, traceLineArt } from "./line-trace";
+import { drawTraceMap, traceLineArt } from "./tools/line-trace";
 import { useMessageStore } from "../stores/messageStore";
 import { liveMessages } from "../stores/sessionOrg";
 import { buildSkillIndex, readKnowledge } from "./knowledge";
 import { noteCreated, saveMemory, type SaveResult } from "./memory-merge";
 import { claudeWebSearch } from "./llm/llm-transport";
-import { NO_PRIMARY, sendNews, summarizeList, summarizePublish } from "./news";
-import { FIGURE_GATE, drawFigure, figureScope, summarizeFigure } from "./newsFigures";
-import { CHAT_SEARCH_HITS, summarizeChatHits, type ChatHit } from "./chatSearch";
-import { programAdd, summarizeProgramAdd } from "./program-add";
+import { NO_PRIMARY, sendNews, summarizeList, summarizePublish } from "./tools/news";
+import { FIGURE_GATE, drawFigure, figureScope, summarizeFigure } from "./tools/newsFigures";
+import { CHAT_SEARCH_HITS, summarizeChatHits, type ChatHit } from "./tools/chatSearch";
+import { programAdd, summarizeProgramAdd } from "./tools/program-add";
 import { FIGURE } from "../lib/image/newsFigure";
 import { dayWithRel, nowInZone, timeZone } from "../lib/time";
 import { REM_DATA_NOTE, appleRemLinked, remAdd, remDelete, remEdit, remLineTail, remSetDone, remSetGroup, withReminders, type AppleTodo } from "../lib/apple/appleReminders";
@@ -572,7 +572,7 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     },
     readOnly: true,
     execute: async (p) => {
-      const { readDoc } = await import("./doc-read");
+      const { readDoc } = await import("./tools/doc-read");
       return readDoc(String(p["name"] ?? ""), typeof p["range"] === "string" ? p["range"] : "");
     },
     // Claude 의 PDF 쪽 묶음이면 머리 한 줄만 — 원본 쪽은 step.pdfPages 로 따로 실린다(agent-loop)
@@ -600,7 +600,7 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     execute: async (p) => {
       // 확인 창을 거치지 않은 길이면 보내지 않는다(루프가 __approved 를 붙인다)
       if (p["__approved"] !== true) throw new Error("확인받지 않은 문서 만들기라 보내지 않았어.");
-      const { docMake } = await import("./doc-make");
+      const { docMake } = await import("./tools/doc-make");
       return docMake({
         task: String(p["task"] ?? ""),
         files: Array.isArray(p["files"]) ? (p["files"] as unknown[]).filter((x): x is string => typeof x === "string") : [],

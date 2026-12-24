@@ -1,5 +1,5 @@
 import { fetchCompletionMessage } from "../llm-client";
-import { buildToolSchemas } from "../tool-schemas";
+import { buildToolSchemas } from "../tools/tool-schemas";
 import { getTool, isStaticTool } from "../tool-registry";
 import { toWireToolCalls } from "../llm/tool-calls";
 import type { LlmMessage, ToolCall, ToolName } from "../types";

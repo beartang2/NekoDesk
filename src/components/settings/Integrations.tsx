@@ -6,7 +6,7 @@ import { X, Zap, Pencil, Trash2, Plus, Loader2, ChevronRight, Info } from "lucid
 import { Accordion, Popover } from "radix-ui";
 import { AnimatePresence, motion } from "motion/react";
 import { Collapse, EASE, IconButton, Segmented, Switch, listItem } from "../ui";
-import { getMcpTools, loadMcpServers as syncMcpRegistry, readMcpServerConfigs, writeMcpServerConfigs } from "../../agent/mcp-registry";
+import { getMcpTools, loadMcpServers as syncMcpRegistry, readMcpServerConfigs, writeMcpServerConfigs } from "../../agent/tools/mcp-registry";
 import { nekoNameOf, refreshNews, useSettingsStore, type ImageProvider } from "../../stores/settingsStore";
 import { josa } from "../../lib/hangul";
 import { getAllTools, getTool } from "../../agent/tool-registry";

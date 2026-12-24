@@ -1,6 +1,6 @@
 import guide from "./knowledge/program.md?raw";
 import { fetchCompletionMessage } from "./llm-client";
-import { urlKey } from "./news";
+import { urlKey } from "./tools/news";
 import { checkProgram, checkReport, CODE_MAX, CHECK_KIND_TEXT, type CheckResult } from "../lib/sandbox/progBox";
 import { parseProgram, PROGRAM_LIMIT, type GiftProgram } from "../neko/gifts";
 import type { OpenAiToolSchema } from "./types";

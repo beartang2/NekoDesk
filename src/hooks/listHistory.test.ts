@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { buildHistory, parseMeta, serializeMeta, type ChatMessage } from "./useAgentLoop";
 import { AgentContext } from "../agent/loop/agent-context";
-import { summarizeList } from "../agent/news";
+import { summarizeList } from "../agent/tools/news";
 import type { AgentStep } from "../agent/types";
 
 /**

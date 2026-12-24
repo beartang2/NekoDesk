@@ -26,7 +26,7 @@ describe("폰의 뉴스 그림(맥과 같다 — 사용자 결정 2026-12-11)", 
   const WITH_FIGURE = `${TEXT}\n\n![그림 설명](#2)\n\n마무리 글.`;
 
   it("도구가 맥과 같다 — news.figure 는 썸네일·본문 그림, news.publish 는 thumbnail 인자와 본문 그림 줄 설명", async () => {
-    const { figureScope } = await import("./newsFigures");
+    const { figureScope } = await import("./tools/newsFigures");
     expect(figureScope()).toBe("full");
     const before = useSettingsStore.getState();
     useSettingsStore.setState({ llmUrl: claudeUrl("claude-test"), newsSite: "https://example.com", newsToken: true });
@@ -42,8 +42,8 @@ describe("폰의 뉴스 그림(맥과 같다 — 사용자 결정 2026-12-11)", 
   });
 
   it("썸네일과 본문 그림을 굽고, 본문의 그림 줄을 받아 둘 다 올리기로 넘긴다", async () => {
-    const { drawFigure, newFigures, pickFigures, payloadOf } = await import("./newsFigures");
-    const { checkSources, articleOf } = await import("./news");
+    const { drawFigure, newFigures, pickFigures, payloadOf } = await import("./tools/newsFigures");
+    const { checkSources, articleOf } = await import("./tools/news");
     const store = newFigures();
     expect(await drawFigure({ kind: "thumbnail", svg: THUMB, __figures: store }, async () => PNG)).toMatchObject({ n: 1, kind: "thumbnail", width: 1200, height: 630 });
     expect(await drawFigure({ kind: "body", svg: DIAGRAM, __figures: store }, async () => PNG)).toMatchObject({ n: 2, kind: "body" });
@@ -54,8 +54,8 @@ describe("폰의 뉴스 그림(맥과 같다 — 사용자 결정 2026-12-11)", 
   });
 
   it("썸네일을 못 구우면 멈추지 않는다 — 더 굽지 않고, 썸네일 없이 글은 올라간다", async () => {
-    const { drawFigure, newFigures, pickFigures, payloadOf } = await import("./newsFigures");
-    const { checkSources, articleOf } = await import("./news");
+    const { drawFigure, newFigures, pickFigures, payloadOf } = await import("./tools/newsFigures");
+    const { checkSources, articleOf } = await import("./tools/news");
     const store = newFigures();
     const failed = drawFigure({ kind: "thumbnail", svg: THUMB, __figures: store }, async () => "캔버스 오류(SecurityError)");
     await expect(failed).rejects.toThrow("thumbnail 없이 news.publish 로 글을 올린 뒤");
@@ -68,8 +68,8 @@ describe("폰의 뉴스 그림(맥과 같다 — 사용자 결정 2026-12-11)", 
   });
 
   it("본문 그림을 못 구우면 멈춘다 — 더 굽지 않고, 글도 받지 않는다", async () => {
-    const { drawFigure, newFigures } = await import("./newsFigures");
-    const { checkSources, articleOf } = await import("./news");
+    const { drawFigure, newFigures } = await import("./tools/newsFigures");
+    const { checkSources, articleOf } = await import("./tools/news");
     const store = newFigures();
     await drawFigure({ kind: "thumbnail", svg: THUMB, __figures: store }, async () => PNG);
     await expect(drawFigure({ kind: "body", svg: DIAGRAM, __figures: store }, async () => "캔버스 오류")).rejects.toThrow("글을 올리지 않는다");
