@@ -1,4 +1,4 @@
-import type { AgentStep, CodeExecResult } from "./types";
+import type { AgentStep, CodeExecResult } from "../types";
 
 /**
  * 반복 실패를 다루는 사다리.

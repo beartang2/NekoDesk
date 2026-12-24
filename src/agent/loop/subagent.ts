@@ -1,10 +1,10 @@
-import { fetchCompletionMessage } from "./llm-client";
-import { buildToolSchemas } from "./tool-schemas";
-import { getTool, isStaticTool } from "./tool-registry";
-import { toWireToolCalls } from "./tool-calls";
-import type { LlmMessage, ToolCall, ToolName } from "./types";
-import { outboundConcern } from "./outbound-guard";
-import { isClaudeActive } from "../stores/settingsStore";
+import { fetchCompletionMessage } from "../llm-client";
+import { buildToolSchemas } from "../tool-schemas";
+import { getTool, isStaticTool } from "../tool-registry";
+import { toWireToolCalls } from "../tool-calls";
+import type { LlmMessage, ToolCall, ToolName } from "../types";
+import { outboundConcern } from "../outbound-guard";
+import { isClaudeActive } from "../../stores/settingsStore";
 
 /**
  * 조사 전용 하위 에이전트.

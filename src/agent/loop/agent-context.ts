@@ -1,8 +1,8 @@
-import { toWireToolCalls } from "./tool-calls";
+import { toWireToolCalls } from "../tool-calls";
 import { estimateMessagesTokens, estimateTokens } from "./token-estimate";
-import { CACHE } from "./claude-messages";
-import type { AgentStep, ContentPart, LlmMessage, ToolCall } from "./types";
-import { DOC_DATA_NOTE } from "../lib/docs";
+import { CACHE } from "../claude-messages";
+import type { AgentStep, ContentPart, LlmMessage, ToolCall } from "../types";
+import { DOC_DATA_NOTE } from "../../lib/docs";
 
 /**
  * 컨텍스트 중 대화·툴 결과에 쓸 비율.

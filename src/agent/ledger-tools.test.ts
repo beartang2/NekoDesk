@@ -72,7 +72,7 @@ vi.mock("./llm-client", () => ({
 
 import { getAllTools, getTool } from "./tool-registry";
 import { captureStored, ledgerDenied, ledgerGate, thisMonth } from "./ledger-tools";
-import { setAutoApprove } from "./permissions";
+import { setAutoApprove } from "./loop/permissions";
 import { useSettingsStore } from "../stores/settingsStore";
 import { MAPPED_TOOLS } from "../neko/director/toolActivity";
 

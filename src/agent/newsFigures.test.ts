@@ -53,7 +53,7 @@ vi.mock("./llm-client", () => ({
 }));
 
 import { useSettingsStore } from "../stores/settingsStore";
-import { clearSessionRules, forgetAlwaysRule, setAutoApprove } from "./permissions";
+import { clearSessionRules, forgetAlwaysRule, setAutoApprove } from "./loop/permissions";
 import { getAllTools, getTool } from "./tool-registry";
 import { articleOf, checkSources, type ReadPages } from "./news";
 import { FIGURE_GATE, MAX_BAKES, MAX_BODY_FIGURES, figureScope, newFigures, type NewsFigures } from "./newsFigures";

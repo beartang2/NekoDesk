@@ -1,5 +1,5 @@
-import { settingsApi } from "../api/tauri";
-import type { PermissionDecision } from "./types";
+import { settingsApi } from "../../api/tauri";
+import type { PermissionDecision } from "../types";
 
 /**
  * 툴 실행 승인 규칙.

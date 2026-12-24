@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { DOC_DATA_NOTE } from "../lib/docs";
+import { DOC_DATA_NOTE } from "../../lib/docs";
 import { AgentContext, type ContextTurn } from "./agent-context";
 import { estimateMessagesTokens } from "./token-estimate";
-import { toMessagesRequest } from "./claude-messages";
-import type { AgentStep, LlmMessage } from "./types";
+import { toMessagesRequest } from "../claude-messages";
+import type { AgentStep, LlmMessage } from "../types";
 
 function step(tool: string, summary: string): AgentStep {
   return { id: 1, thought: "", tool, params: {}, result: null, summary, status: "done" };

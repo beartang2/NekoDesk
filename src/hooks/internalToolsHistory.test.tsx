@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { render } from "@testing-library/react";
 import { buildHistory, parseMeta, serializeMeta, type ChatMessage } from "./useAgentLoop";
-import { AgentContext } from "../agent/agent-context";
+import { AgentContext } from "../agent/loop/agent-context";
 import { AgentStepAccordion } from "../components/chat/AgentStepAccordion";
 import type { AgentStep } from "../agent/types";
 import { useSettingsStore } from "../stores/settingsStore";

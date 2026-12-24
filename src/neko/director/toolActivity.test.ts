@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import { getAllTools } from "../../agent/tool-registry";
-import { INTERNAL_TOOLS } from "../../agent/agent-context";
+import { INTERNAL_TOOLS } from "../../agent/loop/agent-context";
 import { isMusicScript, MAPPED_TOOLS, toolCue } from "./toolActivity";
 
 describe("도구 → 활동", () => {

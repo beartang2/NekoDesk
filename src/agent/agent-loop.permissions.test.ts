@@ -308,12 +308,12 @@ describe("오토모드", () => {
   });
 
   beforeEach(async () => {
-    const { setAutoApprove } = await import("./permissions");
+    const { setAutoApprove } = await import("./loop/permissions");
     setAutoApprove(true);
   });
 
   afterEach(async () => {
-    const { setAutoApprove } = await import("./permissions");
+    const { setAutoApprove } = await import("./loop/permissions");
     setAutoApprove(false);
   });
 

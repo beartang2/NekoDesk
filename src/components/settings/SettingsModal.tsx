@@ -20,7 +20,7 @@ import { NekoSettingsSection } from "../../neko/settings/NekoSettingsSection";
 import { NekoDevSection } from "../../neko/settings/NekoDevSection";
 import { DEFAULT_NEKO_NAME, nekoNameOf, useSettingsStore } from "../../stores/settingsStore";
 import { josa } from "../../lib/hangul";
-import { forgetAlwaysRule, listAlwaysRules, loadPermissionRules } from "../../agent/permissions";
+import { forgetAlwaysRule, listAlwaysRules, loadPermissionRules } from "../../agent/loop/permissions";
 import { UpdateSection } from "../Update";
 import { useBackdropClose } from "../../lib/backdrop";
 import "./SettingsModal.css";

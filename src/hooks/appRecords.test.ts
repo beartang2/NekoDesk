@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { buildHistory, parseMeta, serializeMeta, WALK_LOG, type ChatMessage } from "./useAgentLoop";
-import { AgentContext } from "../agent/agent-context";
+import { AgentContext } from "../agent/loop/agent-context";
 import { toMessagesRequest } from "../agent/claude-messages";
 import type { AgentStep } from "../agent/types";
 

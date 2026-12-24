@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { buildHistory, parseMeta, serializeMeta, type ChatMessage } from "./useAgentLoop";
-import { AgentContext, historyBudget } from "../agent/agent-context";
-import { estimateMessagesTokens } from "../agent/token-estimate";
+import { AgentContext, historyBudget } from "../agent/loop/agent-context";
+import { estimateMessagesTokens } from "../agent/loop/token-estimate";
 import type { AgentStep } from "../agent/types";
 
 const step = (id: number, tool: string, summary: string): AgentStep =>

@@ -51,7 +51,7 @@ import { planWalk, prepareWalk } from "./lib/walk/walkPlan";
 import { watchWindowMin } from "./lib/windowMin";
 import { DEFAULT_SIDEBAR_W, useLayout } from "./hooks/useLayout";
 import { initMcpFromStorage } from "./agent/mcp-registry";
-import { loadPermissionRules } from "./agent/permissions";
+import { loadPermissionRules } from "./agent/loop/permissions";
 import { reloadUserSkills } from "./agent/knowledge";
 import { detectGameIntent } from "./lib/game-intent";
 import { josa, roParticle } from "./lib/hangul";

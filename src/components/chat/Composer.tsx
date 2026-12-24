@@ -8,7 +8,7 @@ import { Attachments } from "./Attachments";
 import { FoldSlot } from "../ui";
 import { EffortPicker } from "./EffortPicker";
 import { type QueuedMessage } from "../../hooks/useAgentLoop";
-import { isAutoApprove, setAutoApprove } from "../../agent/permissions";
+import { isAutoApprove, setAutoApprove } from "../../agent/loop/permissions";
 import { useAttach } from "../../hooks/useAttach";
 import type { AttachedFile } from "../../hooks/useAgentLoop";
 

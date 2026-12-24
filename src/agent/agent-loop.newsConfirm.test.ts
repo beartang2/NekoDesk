@@ -47,7 +47,7 @@ vi.mock("./llm-client", () => ({
 }));
 
 import { useSettingsStore } from "../stores/settingsStore";
-import { clearSessionRules, forgetAlwaysRule, setAutoApprove } from "./permissions";
+import { clearSessionRules, forgetAlwaysRule, setAutoApprove } from "./loop/permissions";
 import { FIGURE_GATE } from "./newsFigures";
 
 const A = "https://a.example.com/news/1";

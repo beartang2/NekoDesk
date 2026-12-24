@@ -28,7 +28,7 @@ const next = (): AgentTurn => (turn++ === 0
   : { text: "만들었어", toolCalls: [] });
 
 import { getTool } from "./tool-registry";
-import { setAutoApprove } from "./permissions";
+import { setAutoApprove } from "./loop/permissions";
 
 describe("만든 파일", () => {
   it("본문은 step.madeFiles 로(답 카드), 결과·요약에는 이름만 — 너무 큰 것은 경로로 알린다", async () => {

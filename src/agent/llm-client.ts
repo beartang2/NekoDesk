@@ -26,7 +26,7 @@ import {
 import { josa } from "../lib/hangul";
 import { claudeCompact, llmFetch } from "./llm-transport";
 import { claudeModelOf } from "../lib/claude-models";
-import { prefixContent } from "./agent-context";
+import { prefixContent } from "./loop/agent-context";
 import { nowInZone } from "../lib/time";
 import { FEELING_TEXT, nekoFeeling } from "../neko/feeling";
 import { todayLine } from "../neko/specialDays";

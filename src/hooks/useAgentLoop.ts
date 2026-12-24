@@ -18,13 +18,13 @@ import type {
   PermissionDecision,
   ToolName,
 } from "../agent/types";
-import type { PlanStep } from "../agent/plan";
+import type { PlanStep } from "../agent/loop/plan";
 import type { WordchainOffer } from "../lib/wordchainOffer";
 import { clock } from "../lib/time";
-import { estimateMessagesTokens, estimateTokens } from "../agent/token-estimate";
-import { historyBudget, stripLlmHints } from "../agent/agent-context";
+import { estimateMessagesTokens, estimateTokens } from "../agent/loop/token-estimate";
+import { historyBudget, stripLlmHints } from "../agent/loop/agent-context";
 import { getModelContextLength, summarizeConversation } from "../agent/llm-client";
-import { digestAndKeep, digestFor, loadDigests, resultKey } from "../agent/result-digest";
+import { digestAndKeep, digestFor, loadDigests, resultKey } from "../agent/loop/result-digest";
 import { canSeeImages, isClaudeActive, nekoNameOf, useSettingsStore } from "../stores/settingsStore";
 import { josa } from "../lib/hangul";
 import { activeModelName } from "../stores/modelProfiles";

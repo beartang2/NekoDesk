@@ -3,7 +3,7 @@ import { fetchCompletionMessage, type LlmCompletion } from "./llm-client";
 import { nekoPersona } from "./neko-persona";
 import { clashWith, madeTitles, rememberMade } from "./made-titles";
 import { findUrls, WALK_LOG_GATE, type WalkRecordPart } from "../neko/walk/walkLog";
-import { runSubagent } from "./subagent";
+import { runSubagent } from "./loop/subagent";
 import { saveMemory } from "./memory-merge";
 import { getTool } from "./tool-registry";
 import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";

@@ -30,7 +30,7 @@ vi.mock("./llm-client", () => ({
 import { PERSONA_MAX, nekoPersona, planPersonaEdit, similarity } from "./neko-persona";
 import { useSettingsStore } from "../stores/settingsStore";
 import { getTool } from "./tool-registry";
-import { setAutoApprove } from "./permissions";
+import { setAutoApprove } from "./loop/permissions";
 
 const MINE = "장난을 좋아한다\n- 사용자를 집사라고 부른다";
 

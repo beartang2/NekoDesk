@@ -1,8 +1,8 @@
-import { settingsApi } from "../api/tauri";
+import { settingsApi } from "../../api/tauri";
 import { stripLlmHints } from "./agent-context";
-import { fetchCompletion } from "./llm-client";
-import { claudeBrief } from "./llm-transport";
-import type { AgentStep } from "./types";
+import { fetchCompletion } from "../llm-client";
+import { claudeBrief } from "../llm-transport";
+import type { AgentStep } from "../types";
 
 /**
  * 지난 도구 결과 요약(0.1.36). 오래된 결과·예산에 안 들어가는 지난 결과를 첫·끝 줄만 남겨 실으니, 모델이 안 보이는

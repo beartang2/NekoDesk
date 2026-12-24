@@ -57,7 +57,7 @@ vi.mock("./llm-client", () => ({
 }));
 
 import { useSettingsStore } from "../stores/settingsStore";
-import { clearSessionRules, forgetAlwaysRule, remember, setAutoApprove } from "./permissions";
+import { clearSessionRules, forgetAlwaysRule, remember, setAutoApprove } from "./loop/permissions";
 import { getAllTools, getTool } from "./tool-registry";
 import { buildSkillIndex } from "./knowledge";
 import { COPY_LONG, COPY_MIN, SOURCE_CHARS, articleOf, checkSources, copiedPlaces, reviewInput, signature, urlKey } from "./news";

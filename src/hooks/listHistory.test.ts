@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { buildHistory, parseMeta, serializeMeta, type ChatMessage } from "./useAgentLoop";
-import { AgentContext } from "../agent/agent-context";
+import { AgentContext } from "../agent/loop/agent-context";
 import { summarizeList } from "../agent/news";
 import type { AgentStep } from "../agent/types";
 

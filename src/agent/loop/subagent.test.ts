@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import type { AgentTurn, LlmMessage } from "./types";
+import type { AgentTurn, LlmMessage } from "../types";
 
 // vi.mock 은 파일 맨 위로 끌어올려지므로 팩토리 안에서 쓸 값은 vi.hoisted 로 만든다.
 const { completion, todoAdd } = vi.hoisted(() => ({
@@ -8,10 +8,10 @@ const { completion, todoAdd } = vi.hoisted(() => ({
   todoAdd: vi.fn(async () => ({ id: 1 })),
 }));
 
-vi.mock("./llm-client", () => ({
+vi.mock("../llm-client", () => ({
   fetchCompletionMessage: (...a: unknown[]) => completion(...(a as [LlmMessage[], unknown])),
 }));
-vi.mock("../api/tauri", () => ({
+vi.mock("../../api/tauri", () => ({
   todosApi: { list: vi.fn(async () => []), listDone: vi.fn(), add: todoAdd, complete: vi.fn() },
   scheduleApi: { list: vi.fn(async () => []), add: vi.fn(), delete: vi.fn() },
   execHistoryApi: { save: vi.fn() },
@@ -23,8 +23,8 @@ vi.mock("@tauri-apps/api/core", () => ({
     ? { title: `제목 ${a?.url}`, content: a?.url?.includes("empty") ? "" : "본문", images: [] }
     : [{ title: "결과", url: "https://x", snippet: "요약" }]),
 }));
-vi.mock("../lib/events", () => ({ appEvents: { emit: vi.fn() }, requestWordchainFirstWord: vi.fn() }));
-vi.mock("./file-store", () => ({ getFile: vi.fn(), getStoredFileNames: vi.fn(() => []) }));
+vi.mock("../../lib/events", () => ({ appEvents: { emit: vi.fn() }, requestWordchainFirstWord: vi.fn() }));
+vi.mock("../file-store", () => ({ getFile: vi.fn(), getStoredFileNames: vi.fn(() => []) }));
 
 import { runSubagent } from "./subagent";
 
@@ -123,9 +123,9 @@ describe("조사 하위 에이전트", () => {
   });
 
   it("Claude 프로필이면 물을 화면이 없으니 개인정보는 가려서 넘긴다", async () => {
-    const { useSettingsStore } = await import("../stores/settingsStore");
+    const { useSettingsStore } = await import("../../stores/settingsStore");
     useSettingsStore.setState({ llmUrl: "claude://claude-haiku-5-5" });
-    const { todosApi } = await import("../api/tauri");
+    const { todosApi } = await import("../../api/tauri");
     vi.mocked(todosApi.list).mockResolvedValueOnce([
       { id: 1, content: "서류에 900101-1234567 적기", completed: false, created_at: "2026-11-05 00:00:00" },
     ] as never);

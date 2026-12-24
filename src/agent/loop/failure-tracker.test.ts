@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { FailureTracker, failureKey } from "./failure-tracker";
-import type { AgentStep } from "./types";
+import type { AgentStep } from "../types";
 
 function execStep(code: string, exitCode = 1): AgentStep {
   return {

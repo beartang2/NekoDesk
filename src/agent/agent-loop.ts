@@ -3,9 +3,9 @@ import { personaPreview, planPersonaEdit } from "./neko-persona";
 import { appleGate } from "../lib/apple/appleCal";
 import { remGate } from "../lib/apple/appleReminders";
 import { LEDGER_GATED, ledgerDenied, ledgerGate } from "./ledger-tools";
-import { FailureTracker } from "./failure-tracker";
-import { Plan } from "./plan";
-import { runSubagent } from "./subagent";
+import { FailureTracker } from "./loop/failure-tracker";
+import { Plan } from "./loop/plan";
+import { runSubagent } from "./loop/subagent";
 import { getTool, isParallelSafe, isStaticTool, searchFoundNothing } from "./tool-registry";
 import {
   addWriteRoot,
@@ -15,14 +15,14 @@ import {
   parentDir,
   remember,
   writeRuleKey,
-} from "./permissions";
+} from "./loop/permissions";
 import { fsApi, memoryApi } from "../api/tauri";
 import { isMcpTool, executeMcpTool } from "./mcp-registry";
 import { articlePreview, deletePreview, pagesRead, vetNews, type Article, type NewsReviews } from "./news";
 import { newFigures } from "./newsFigures";
-import { AgentContext, INTERNAL_TOOLS, prefixContent, questionWithContext, type ExecutedCall } from "./agent-context";
+import { AgentContext, INTERNAL_TOOLS, prefixContent, questionWithContext, type ExecutedCall } from "./loop/agent-context";
 import { CACHE } from "./claude-messages";
-import { findDangerReason, findExternalSendReason, isSafeReadOnly } from "./danger-patterns";
+import { findDangerReason, findExternalSendReason, isSafeReadOnly } from "./loop/danger-patterns";
 import { outboundConcern } from "./outbound-guard";
 import { docMakePreview } from "./doc-make";
 import type { DocFile } from "../lib/docs";

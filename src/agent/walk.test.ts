@@ -20,7 +20,7 @@ vi.mock("./llm-client", () => ({
   DEFAULT_CHAT_SYSTEM_PROMPT: "기본",
   fetchCompletionMessage: (...a: unknown[]) => completion(...a),
 }));
-vi.mock("./subagent", () => ({ runSubagent: (...a: unknown[]) => subagent(...a) }));
+vi.mock("./loop/subagent", () => ({ runSubagent: (...a: unknown[]) => subagent(...a) }));
 vi.mock("./memory-merge", () => ({ saveMemory: (...a: unknown[]) => save(...(a as [])) }));
 // 생각하기(neko-mind)는 따로 시험한다. 여기선 고른 주제가 하위 에이전트에 어떻게 가는지만
 vi.mock("./neko-mind", () => ({

@@ -6,19 +6,19 @@ const m = vi.hoisted(() => ({
   brief: vi.fn(async (_system: string, text: string) => `요약:${text.length}`),
   complete: vi.fn(async (..._a: unknown[]) => "작은 모델 요약"),
 }));
-vi.mock("../api/tauri", () => ({
+vi.mock("../../api/tauri", () => ({
   settingsApi: {
     get: async (k: string) => m.store.get(k) ?? null,
     set: async (k: string, v: string) => void m.store.set(k, v),
   },
 }));
-vi.mock("./llm-transport", () => ({ claudeBrief: m.brief }));
-vi.mock("./llm-client", () => ({ fetchCompletion: m.complete }));
+vi.mock("../llm-transport", () => ({ claudeBrief: m.brief }));
+vi.mock("../llm-client", () => ({ fetchCompletion: m.complete }));
 
 import { DIGEST_LIMIT, __resetDigests, digestAndKeep, digestFor, digestSteps, needsDigest, resultKey } from "./result-digest";
 import { AgentContext, shortResult } from "./agent-context";
-import { buildHistory, type ChatMessage } from "../hooks/useAgentLoop";
-import type { AgentStep } from "./types";
+import { buildHistory, type ChatMessage } from "../../hooks/useAgentLoop";
+import type { AgentStep } from "../types";
 
 const step = (id: number, tool: string, summary: string, status: AgentStep["status"] = "done"): AgentStep =>
   ({ id, thought: "", tool, params: { path: "a" }, result: null, summary, status });
@@ -98,7 +98,7 @@ describe("지난 도구 결과 요약(0.1.36)", () => {
       { id: "a", role: "assistant", content: "읽었어", time: "", steps: [s] },
     ];
     // 방금 끝난 답(원문)으로 줄여 둔다 — 열쇠는 저장되는 모양(useAgentLoop digestKey)
-    const { serializeMeta, parseMeta } = await import("../hooks/useAgentLoop");
+    const { serializeMeta, parseMeta } = await import("../../hooks/useAgentLoop");
     const stored = parseMeta(serializeMeta({ steps: [done] })).steps![0];
     await digestAndKeep([done], false, (s) => resultKey(s.tool, s === done ? stored.summary : s.summary));
 

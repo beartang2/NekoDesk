@@ -33,7 +33,7 @@ import {
   X,
   type LucideIcon, FlaskConical, Music, Newspaper, SlidersHorizontal, Wallet } from "lucide-react";
 import type { AgentStep, ToolName } from "../../agent/types";
-import { INTERNAL_TOOLS } from "../../agent/agent-context";
+import { INTERNAL_TOOLS } from "../../agent/loop/agent-context";
 import { openLedger } from "../Ledger";
 import "./AgentStepAccordion.css";
 

@@ -364,7 +364,7 @@ export interface ConversationMessage {
   meta?: string | null;
 }
 
-import type { PlanStep } from "./plan";
+import type { PlanStep } from "./loop/plan";
 import type { DocFile } from "../lib/docs";
 
 // ── Permissions ───────────────────────────────────────────────────────────────
