@@ -11,7 +11,7 @@
  * 부서질 땐 눈 뭉치와 같이 튀어 나간다. 가지·당근은 자연 색, 모자만 포인트 색.
  */
 import { drawDrop, drawFlake, drawProp, drawPuddle, drawRipple, drawSnowball, drawSnowmanDeco, drawScarfBack, drawSnowmanProps, HAT_BRIM, propParts, propSpots } from "./weather-play.js";
-import { pixelate, pixelCell, pixelFine, PIXEL_LOOK } from "./pixelate.js";
+import { pixelate, pixelCell, pixelFine, pixelInner, PIXEL_LOOK } from "./pixelate.js";
 
 /** 눈덩이 반지름(S): 아래부터 — 세 단이면 앉은 고양이 키쯤 */
 export const SNOW_R = [24, 18, 13];
@@ -100,7 +100,7 @@ export function drawYardSnowman(ctx, balls, v, g) {
   if (v.pm && v.props?.scarf && newStyle(v.props)) drawScarfBack(ctx, balls, v.props, decoCols(accent), v.pm); // 목도리 뒤쪽은 눈덩이 뒤
   if (pa < 1) ctx.restore();
   for (const b of balls) drawSnowball(ctx, b.x, b.y, b.r, b.rot);
-  drawSnowmanDeco(ctx, balls, v.deco ?? 1, decoCols(accent), v.sw ?? 0, newStyle(v.props) ? { scarf: false, buttons: false } : undefined);
+  drawSnowmanDeco(ctx, balls, v.deco ?? 1, decoCols(accent), v.sw ?? 0, { ...(newStyle(v.props) ? { scarf: false, buttons: false } : null), dot: v.dot });
   if (v.props) {
     if (pa < 1) { ctx.save(); ctx.globalAlpha *= pa; }
     drawSnowmanProps(ctx, balls, v.props, decoCols(accent), v.pm);
@@ -292,14 +292,15 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
   }
   const liftNow = () => (hold ? hold.lift : drop ? Math.max(0, drop.lift) : 0);
   /** 눈사람 한 장면(물웅덩이 → 그림자 → 눈덩이 → 꾸밈·소품 → 반짝 → 떨어진 소품 → 부서지는 조각). 그리는 곳(ctx)만 다르다: 화면 캔버스, 또는 도트로 줄일 숨은 캔버스 */
-  function scene(ctx, v) {
+  /** dot: 속까지 큰 칸으로 줄일 때의 격자(눈을 칸에 맞춘다). 아니면 없다 */
+  function scene(ctx, v, dot = null) {
     if (balls.length && v) {
       const f = away ? 1 - smooth(away.t / 1.1) : growDeco(), sw = sway() + holdSw();
       drawYardSnowman(ctx, balls, {
         m: away ? v.m : shown, accent: v.accent, dark: v.dark, sw, deco: f, ripples, props: v.props, pm: view && v.props ? motion(shown, sw) : undefined,
         puddleA: away ? 1 - smooth((away.t - 1.1) / 0.5) : 1, wet: away ? clamp01((1 - v.m) * 5) : undefined,
         glint: glint.left > 0 ? { x: glint.x, y: glint.y, s: glint.s * Math.sin(Math.PI * (1 - glint.left / 0.7)) } : null,
-        lift: liftNow(), tilt: hold ? hold.tilt : drop ? drop.tilt : 0, squash, propA: grow ? f : 1,
+        lift: liftNow(), tilt: hold ? hold.tilt : drop ? drop.tilt : 0, squash, propA: grow ? f : 1, dot,
       }, geo);
     }
     if (balls.length && v?.props) { // 떨어졌거나 누운 소품(다 녹아 가라앉을 땐 웅덩이와 같이 옅어진다)
@@ -329,10 +330,12 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
   function paintPixel(ctx, v, reg, dpr) {
     const B = pixelBox(geo, reg, dpr, pix);
     if (!B) return;
+    // 속을 잔 칸으로 그려도 되나는 격자 px 로 잰다 — 엔진이 쌓는 동안의 소품 겹과 같은 답이라야 넘겨받을 때 안 튄다
+    const fine = pixelInner(B.cell, B.fine) ? B.fine : 1;
     const sig = active() ? null : JSON.stringify([view, shown, geo, pix, dpr, sway(), Object.values(fall).map((f) => f.part)]);
     if (!sig || !kept || kept.sig !== sig) {
       // 숨은 캔버스를 키워 그리는 배율: 속을 잔 칸으로 그릴 때 잔 칸 하나가 3px 은 되게(엔진과 같은 식). 상자가 크면 안 키운다
-      const q0 = Math.max(1, (B.fine > 1 ? 3 * B.fine : 0) / B.cell), q = B.w * B.h * q0 * q0 > 3.2e6 ? 1 : q0, w = Math.ceil(B.w * q), h = Math.ceil(B.h * q);
+      const q0 = Math.max(1, (fine > 1 ? 3 * fine : 0) / B.cell), q = B.w * B.h * q0 * q0 > 3.2e6 ? 1 : q0, w = Math.ceil(B.w * q), h = Math.ceil(B.h * q);
       if (!hid) { hid = document.createElement("canvas"); hidG = hid.getContext("2d", { willReadFrequently: true }); }
       if (!outC) { outC = document.createElement("canvas"); outG = outC.getContext("2d"); }
       if (!hidG || !outG) return;
@@ -341,10 +344,10 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
       hidG.setTransform(1, 0, 0, 1, 0, 0); hidG.clearRect(0, 0, hid.width, hid.height);
       hidG.setTransform(B.gd * q, 0, 0, B.gd * q, -B.x0 * q, -B.y0 * q); // 격자 상자의 왼쪽 위가 숨은 캔버스 (0, 0)
       hidG.beginPath(); hidG.rect(...reg); hidG.clip(); // 원래 그림과 같은 둘레만
-      scene(hidG, v);
+      scene(hidG, v, fine === 1 ? { c: B.cell / B.gd, floorY: Math.round(geo.floorY * B.gd) / B.gd } : null);
       hidG.restore();
       const cell = B.cell * q;
-      const r = pixelate(hidG.getImageData(0, 0, w, h), { ...PIXEL_LOOK, cell, ox: 0, oy: 0, samples: Math.min(5, Math.max(2, Math.round(cell))), eyes: null, fine: B.fine, inner: B.fine > 1, ghost: true, keep: 0.5, lines: null });
+      const r = pixelate(hidG.getImageData(0, 0, w, h), { ...PIXEL_LOOK, cell, ox: 0, oy: 0, samples: Math.min(5, Math.max(2, Math.round(cell))), eyes: null, fine, inner: fine > 1, ghost: true, keep: 0.5, lines: null });
       const skip = r.fine || 1; // 결과의 한 칸 = 큰 칸의 1/skip. 첫 skip 칸·줄은 격자 앞 자투리(비어 있다)
       if (outC.width < r.cols || outC.height < r.rows) { outC.width = Math.max(outC.width, r.cols); outC.height = Math.max(outC.height, r.rows); }
       outG.clearRect(0, 0, outC.width, outC.height);

@@ -5,7 +5,7 @@
  * geom = { W, floorY, S }: 무대 폭(px)·바닥 y(px)·배율. 자리는 비율이다 — 바닥: u = 양끝 여백을 뺀 폭 비율,
  * 벽: u 와 v = 바닥 위 쓸 수 있는 높이 비율(0~1).
  */
-import { validateShape, shapeBounds, shapeTop, drawShape, edgeBlur, hasMotion, motionNow, glowBox, setShapePixel, pixelEllipse } from "./gift-shape.js";
+import { shapeCell, validateShape, shapeBounds, shapeTop, drawShape, edgeBlur, hasMotion, motionNow, glowBox, setShapePixel, pixelEllipse } from "./gift-shape.js";
 import { pixelCell, pixelFine } from "./pixelate.js";
 import { roomWindows, windowBox } from "./room-window.js";
 
@@ -39,6 +39,16 @@ export function hangStep(st, o, now) {
 export function paintHangRing(g, L, p, S, dark = false, still = false) {
   if (!(p > 0)) return;
   const r = clamp(Math.max(L.w, L.h) / 2 + 6 * S, 16 * S, 90 * S), cy = L.bottom - L.h / 2, ink = dark ? "255, 255, 255" : "58, 44, 52";
+  const cell = g.getTransform ? shapeCell(g) : 0;
+  if (cell > 0) { // 픽셀 모드: 매끈한 원이 도트 위에 얹히지 않게 칸으로 찍는다
+    const m = g.getTransform(), k = m.a || 1, X = L.x * k + m.e, Y = cy * (m.d || 1) + m.f, R = r * k, w = Math.max(cell * 0.62, 1.25 * S * k), n = Math.ceil((R + w) / cell) + 1, i0 = Math.round(X / cell), j0 = Math.round(Y / cell);
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
+    for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) {
+      const dx = i + 0.5, dy = j + 0.5; if (Math.abs(Math.hypot(dx, dy) * cell - R) > w) continue;
+      const turn = (Math.atan2(dx, -dy) / (Math.PI * 2) + 1) % 1; g.fillStyle = `rgba(${ink}, ${!still && turn < p ? 0.8 : 0.22})`; g.fillRect((i0 + i) * cell, (j0 + j) * cell, cell, cell);
+    }
+    g.restore(); return;
+  }
   g.save(); g.lineWidth = 2.5 * S; g.lineCap = "round";
   g.strokeStyle = `rgba(${ink}, 0.22)`; g.beginPath(); g.arc(L.x, cy, r, 0, Math.PI * 2); g.stroke();
   if (!still) { g.strokeStyle = `rgba(${ink}, 0.8)`; g.beginPath(); g.arc(L.x, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p); g.stroke(); }

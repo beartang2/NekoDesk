@@ -521,6 +521,8 @@ const PIXEL_CTX = new WeakMap();
  * fine = 속을 몇 배 가늘게 그리나(기본 1. 2 면 바깥 모양·윤곽선은 cell 그대로, 속만 반 칸 — pixelate 의 inner).
  * 잔 칸이 기기 1px 이 되면 속이 원래 그림과 똑같아 보여 큰 칸으로 그린다(pixelInner)
  */
+/** 이 문맥의 도트 한 칸(캔버스 px). 픽셀 모드가 아니면 0 */
+export const shapeCell = (ctx) => PIXEL_CTX.get(ctx)?.cell ?? 0;
 export function setShapePixel(ctx, cell, fine = 1, glow = PIXEL_GLOW) { if (ctx) { if (cell > 0) PIXEL_CTX.set(ctx, { cell, fine: pixelInner(cell, Math.round(fine)) ? Math.round(fine) : 1, glow }); else PIXEL_CTX.delete(ctx); } }
 /**
  * 픽셀 모드에서 빛무리를 그리는 방식(사용자 2026-12-19: 빛나는 물건은 일반 빛과 면으로 된 반투명 픽셀을 섞어서):

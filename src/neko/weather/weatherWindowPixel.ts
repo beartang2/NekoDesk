@@ -1,4 +1,4 @@
-import { PIXEL_LOOK, pixelCell, pixelFine, pixelate } from "../engine/pixelate";
+import { PIXEL_LOOK, pixelCell, pixelFine, pixelInner, pixelate } from "../engine/pixelate";
 import { WINDOW_PAD, WINDOW_SILL, drawWindow, type WindowState } from "./weatherWindowDraw";
 
 /**
@@ -38,14 +38,15 @@ export function paintPixelWindow(cv: HTMLCanvasElement, r: WindowRect, p: PixelW
   hid ??= document.createElement("canvas"); small ??= document.createElement("canvas");
   const hg = hid.getContext("2d", { willReadFrequently: true }), sg = small.getContext("2d");
   if (!g || !hg || !sg) return;
-  const cf = p.cell / p.fine, q = Math.max(1, Math.ceil(3 / cf)), w = W * q, h = H * q;
+  // 잔 칸이 기기 1px 이면 속이 원래 그림과 똑같아진다: 그땐 속도 큰 칸으로 — 창 그림이 맞추는 칸(unit)도 같이 커진다
+  const fine = pixelInner(p.cell, p.fine) ? p.fine : 1, cf = p.cell / fine, q = Math.max(1, Math.ceil(3 / cf)), w = W * q, h = H * q;
   if (hid.width < w || hid.height < h) { hid.width = Math.max(hid.width, w); hid.height = Math.max(hid.height, h); }
   hg.setTransform(1, 0, 0, 1, 0, 0); hg.clearRect(0, 0, w, h);
   const k = dpr * q;
   hg.setTransform(k, 0, 0, k, (r.x - WINDOW_PAD - p.left) * k, (r.y - WINDOW_PAD - p.top) * k);
   drawWindow(hg, r.w, r.h, st, view, { unit: cf / dpr, ox: r.x, oy: r.y - floorY });
   const cell = p.cell * q;
-  const out = pixelate(hg.getImageData(0, 0, w, h), { ...PIXEL_LOOK, cell, ox: p.ox * q, oy: p.oy * q, samples: Math.min(5, Math.max(2, cell)), eyes: null, fine: p.fine, inner: p.fine > 1 });
+  const out = pixelate(hg.getImageData(0, 0, w, h), { ...PIXEL_LOOK, cell, ox: p.ox * q, oy: p.oy * q, samples: Math.min(5, Math.max(2, cell)), eyes: null, fine, inner: fine > 1 });
   if (small.width < out.cols || small.height < out.rows) { small.width = Math.max(small.width, out.cols); small.height = Math.max(small.height, out.rows); }
   sg.clearRect(0, 0, small.width, small.height);
   sg.putImageData(new ImageData(out.data as Uint8ClampedArray<ArrayBuffer>, out.cols, out.rows), 0, 0);

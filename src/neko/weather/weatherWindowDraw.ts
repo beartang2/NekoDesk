@@ -124,12 +124,16 @@ export function scene(g: CanvasRenderingContext2D, pw: number, ph: number, kind:
   }
   // 해(낮, 맑거나 구름 조금). 해 질 무렵엔 주황으로 낮게
   if (light > 0.3 && (kind === "clear" || kind === "cloud")) {
-    const sx = pw * 0.7, sy = ph * (0.24 + glow * 0.22), sr = u * 0.13, col = mix(P.yellow, P.orange, glow);
+    const even = (v: number) => (unit ? Math.round(v / unit) * unit : v), sx = even(pw * 0.7), sy = even(ph * (0.24 + glow * 0.22)), sr = u * 0.13, // 도트: 해의 가운데를 칸 경계에(좌우·위아래가 같은 모양)
+      col = mix(P.yellow, P.orange, glow);
     const a = Math.min(1, (light - 0.3) * 3);
     g.fillStyle = css(col, a * (0.22 + 0.06 * Math.sin(t * 1.4)));
     g.beginPath(); g.arc(sx, sy, sr * 1.7, 0, Math.PI * 2); g.fill();
     g.fillStyle = shade(g, col, sy - sr, sy + sr, a);
-    g.beginPath(); g.arc(sx, sy, sr, 0, Math.PI * 2); g.fill();
+    g.beginPath();
+    if (unit) { const r0 = sr / unit, R = r0 < 2.55 ? 2.1 : r0, n = Math.ceil(R); for (let j = -n; j < n; j++) for (let i = -n; i < n; i++) if (Math.hypot(i + 0.5, j + 0.5) <= R) g.rect(sx + i * unit, sy + j * unit, unit, unit); } // 도트: 칸으로 둥글게(작을 땐 네 칸에서 모서리만 뺀 모양)
+    else g.arc(sx, sy, sr, 0, Math.PI * 2);
+    g.fill();
   }
 
   // 먼 언덕(눈이면 하얗게)
@@ -221,19 +225,22 @@ export function drawWindow(g: CanvasRenderingContext2D, w: number, h: number, st
   const U = grid?.unit ?? 0;
   CELL = U; // 그라데이션을 납작한 띠로(아래 끝에서 되돌린다)
   const snapX = (x: number) => (U ? Math.round((x + grid!.ox) / U) * U - grid!.ox : Math.round(x)), snapY = (y: number) => (U ? Math.round((y + grid!.oy) / U) * U - grid!.oy : Math.round(y));
-  const F = Math.max(4, Math.round(Math.min(w, h) * 0.08)), pw = w - 2 * F, ph = h - 2 * F;
+  const F = Math.max(4, Math.round(Math.min(w, h) * 0.08));
+  // 도트: 유리·틀·봉·창턱의 곧은 가장자리는 다 칸 경계에 — 칸을 반만 덮는 줄은 색이 갈려 거칠어진다
+  const gx = U ? snapX(F) : F, gy = U ? snapY(F) : F, pw = (U ? snapX(w - F) : w - F) - gx, ph = (U ? snapY(h - F) : h - F) - gy;
+  const box = (x: number, y: number, bw: number, bh: number, r: number) => { if (!U) { rrect(g, x, y, bw, bh, r); return; } const X = snapX(x), Y = snapY(y); rrect(g, X, Y, Math.max(U, snapX(x + bw) - X), Math.max(U, snapY(y + bh) - Y), r); };
   const frame = st.dark ? mix(P.white, INK, 0.62) : mix(P.white, WHITE, 0.2);
   g.save();
   g.translate(WINDOW_PAD, WINDOW_PAD);
 
   // 틀(옅은 그림자로 벽에서 띄운다 — 고양이·선물과 같은 가장자리)
   g.save(); g.shadowColor = st.dark ? "rgba(0,0,0,0.4)" : "rgba(40,28,48,0.28)"; g.shadowBlur = 3; g.shadowOffsetY = 1;
-  g.fillStyle = shade(g, frame, 0, h); rrect(g, 0, 0, w, h, F * 0.7); g.fill();
+  g.fillStyle = shade(g, frame, 0, h); box(0, 0, w, h, F * 0.7); g.fill();
   g.restore();
 
   // 유리 안 풍경
   g.save();
-  rrect(g, F, F, pw, ph, F * 0.35); g.clip(); g.translate(F, F);
+  rrect(g, gx, gy, pw, ph, F * 0.35); g.clip(); g.translate(gx, gy);
   const vw = view ? view.w : pw;
   g.save(); if (view) g.translate(-view.x, 0);
   if (st.prev && st.fade < 1) scene(g, vw, ph, st.prev, st.light, st.glow, st.t, U);
@@ -252,19 +259,20 @@ export function drawWindow(g: CanvasRenderingContext2D, w: number, h: number, st
   // 창살: 세로 창은 십자, 가로 창은 세 칸
   const bar0 = Math.max(2, Math.round(F * 0.5)), bar = U ? Math.max(1, Math.round(bar0 / U)) * U : bar0; // 도트: 칸의 정수배(최소 한 칸)
   g.fillStyle = shade(g, frame, 0, h);
-  if (st.wide) g.fillRect(snapX(w / 2 - bar / 2), F, bar, ph);
-  else { g.fillRect(snapX(w / 2 - bar / 2), F, bar, ph); g.fillRect(F, snapY(F + ph * 0.42 - bar / 2), pw, bar); }
+  if (st.wide) g.fillRect(snapX(w / 2 - bar / 2), gy, bar, ph);
+  else { g.fillRect(snapX(w / 2 - bar / 2), gy, bar, ph); g.fillRect(gx, snapY(gy + ph * 0.42 - bar / 2), pw, bar); }
 
   // 창턱
   g.fillStyle = shade(g, mix(frame, INK, 0.08), h - F * 0.4, h + WINDOW_SILL);
-  rrect(g, -WINDOW_PAD + 2, h - F * 0.4, w + 2 * WINDOW_PAD - 4, WINDOW_SILL + F * 0.4, 2); g.fill();
+  box(-WINDOW_PAD + 2, h - F * 0.4, w + 2 * WINDOW_PAD - 4, WINDOW_SILL + F * 0.4, 2); g.fill();
 
   // 커튼: 봉에서 양쪽으로. 닫히면 창을 다 덮고, 열리면 양 끝에 모인다
   const curtain = st.dark ? mix(P.pink, INK, 0.45) : mix(P.pink, WHITE, 0.25), e = st.open * st.open * (3 - 2 * st.open);
   const half = w / 2 + WINDOW_PAD - 2, gathered = Math.min(half * 0.22, Math.max(8, h * 0.28));
-  const cw = half * (1 - e) + gathered * e, top = -WINDOW_PAD + 4, bottom = h + 1;
+  // 도트: 커튼의 곧은 가장자리도 칸에 맞춘다 — 칸을 반만 덮으면 줄마다 색이 갈려 이가 빠진 것처럼 보인다
+  const cw0 = half * (1 - e) + gathered * e, cw = U ? Math.max(1, Math.round(cw0 / U)) * U : cw0, top = -WINDOW_PAD + 4, bottom = h + 1, edgeX = (x: number) => (U ? snapX(x) : x);
   for (const side of [-1, 1]) {
-    const x0 = side < 0 ? -WINDOW_PAD + 2 : w + WINDOW_PAD - 2 - cw;
+    const x0 = side < 0 ? edgeX(-WINDOW_PAD + 2) : edgeX(w + WINDOW_PAD - 2) - cw;
     // 열린 커튼은 아래가 안쪽으로 묶여 좁다
     const inset = cw * 0.35 * e, folds = Math.max(2, Math.round(cw / 6));
     g.beginPath();
@@ -277,7 +285,7 @@ export function drawWindow(g: CanvasRenderingContext2D, w: number, h: number, st
   }
   // 커튼 봉
   g.fillStyle = shade(g, st.dark ? mix(P.brown, INK, 0.3) : P.brown, top - 2, top + 2);
-  rrect(g, -WINDOW_PAD + 1, top - 2, w + 2 * WINDOW_PAD - 2, Math.max(3, U), 1.5); g.fill();
+  box(-WINDOW_PAD + 1, top - 2, w + 2 * WINDOW_PAD - 2, Math.max(3, U), 1.5); g.fill();
   g.restore();
   CELL = 0;
 }

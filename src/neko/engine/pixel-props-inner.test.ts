@@ -41,3 +41,9 @@ it.each([1, 2].flatMap((dpr) => (["small", "normal", "large"] as const).map((siz
   expect(props.length).toBeGreaterThan(0); expect(props.some((o) => o.inner) || !want).toBe(true); if (!want) for (const o of props) expect(o.inner).toBe(false);
   n.destroy();
 });
+
+it("활동이 없어도 쓴 헤드폰은 소품 겹을 탄다 — 빠지면 도트 네코 위에 원래 그림이 얹힌다", () => {
+  vi.stubGlobal("devicePixelRatio", 2); vi.stubGlobal("ImageData", class { constructor(public data: Uint8ClampedArray, public width: number, public height: number) {} });
+  const layers = (on: boolean) => { const n = createNeko(document.createElement("canvas"), { transparent: true, world: true, scale: 0.8, wander: false, appearance: { pixel: true, pixelSize: "normal" } }) as Engine; n.setGround(800); n.setHeadphones(on); n.step(240); seen.length = 0; n.draw(); n.step(12); n.draw(); const c = seen.filter((o) => o.ghost).length; n.destroy(); return c; };
+  expect(layers(false)).toBe(0); expect(layers(true)).toBeGreaterThanOrEqual(2); // 고양이 뒤(먼 컵)와 앞(가까운 컵)
+});

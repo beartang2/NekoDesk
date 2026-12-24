@@ -77,6 +77,8 @@ export function setGlowSink(fn: ((m: DOMMatrix, cx: number, cy: number, r: numbe
 /** 도형 안의 그림(img)을 받는 곳 — 정하면 도형은 그림을 제 캔버스에 안 그리고 (변환, 그림, 가운데 x·y, 폭·높이)로 돌린다. null 이면 예전처럼 */
 export function setImageSink(fn: ((m: DOMMatrix, im: CanvasImageSource, x: number, y: number, w: number, h: number) => void) | null): void;
 /** 픽셀 모드: 이 문맥에 그리는 모양을 도트로(cell = 도트 한 칸의 캔버스 px, 0·null 이면 원래대로). 그림(img)은 그대로 */
+/** 이 문맥의 도트 한 칸(캔버스 px). 픽셀 모드가 아니면 0 */
+export function shapeCell(ctx: CanvasRenderingContext2D): number;
 export function setShapePixel(ctx: CanvasRenderingContext2D | null | undefined, cell: number | null | undefined, fine?: number, glow?: "soft" | "steps" | "mix" | "dither"): void;
 /** 픽셀 모드의 빛(조명의 빛 웅덩이): 도트 띠를 얹고, 부드러운 빛에 곱할 세기를 돌려준다(픽셀 모드가 아니면 1) */
 export function pixelGlow(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, rgb: string, peak: number): number;

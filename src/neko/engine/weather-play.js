@@ -104,6 +104,7 @@ export function drawSnowball(g, x, y, r, rot = 0) {
 /**
  * 눈사람 꾸밈(k 0→1 = 뿅 나오는 정도): 맨 위 눈덩이에 눈 둘, 그 아래 이음매에 목도리(늘어진 끝 하나), 가운데 눈덩이에 단추.
  * balls = 아래부터 [{ x, y, r }], col = { eye, scarf, scarfLo, button } — 엔진이 포인트 색(ptc)으로 준다.
+ * parts.dot = { c, floorY }: 도트 한 칸(css px)이 눈보다 큰 때 — 눈을 격자(가로는 무대 왼쪽 끝, 세로는 바닥선)의 한 칸에 딱 맞춰 찍는다. 안 그러면 줄이다 사라진다
  * parts = { scarf, buttons }(기본 둘 다 참): 소품 눈사람(props.stones 가 있는 것)은 목도리·돌 단추를 소품(propParts)으로 따로 달아 눈만 그린다
  */
 export function drawSnowmanDeco(g, balls, k, col, wind = 0, parts = {}) {
@@ -121,7 +122,12 @@ export function drawSnowmanDeco(g, balls, k, col, wind = 0, parts = {}) {
   }
   // 눈
   g.fillStyle = col.eye;
-  for (const d of [-1, 1]) { g.beginPath(); g.arc(top.x + d * top.r * 0.33, top.y - top.r * 0.12, Math.max(0.6, top.r * 0.11 * k), 0, TAU); g.fill(); }
+  const eye = Math.max(0.6, top.r * 0.11 * k), dot = parts.dot && parts.dot.c > eye * 1.2 && k > 0.5 ? parts.dot : null;
+  for (const d of [-1, 1]) {
+    const x = top.x + d * top.r * 0.33, y = top.y - top.r * 0.12;
+    if (dot) { g.fillRect(Math.floor(x / dot.c) * dot.c, dot.floorY + Math.floor((y - dot.floorY) / dot.c) * dot.c, dot.c, dot.c); continue; }
+    g.beginPath(); g.arc(x, y, eye, 0, TAU); g.fill();
+  }
   // 단추(가운데 눈덩이 — 둘뿐이면 아래 눈덩이)
   if (parts.buttons === false) return;
   g.fillStyle = col.button;

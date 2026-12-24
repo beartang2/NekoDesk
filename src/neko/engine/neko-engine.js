@@ -6729,7 +6729,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     });
     if (A.deco >= 0) {
       const on = pts.filter((_, i) => A.balls[i].on);
-      WP.drawSnowmanDeco(ctx, on, popIn(A.t - A.deco)[0], snowCols(), 0, A.sprops?.stones ? { scarf: false, buttons: false } : undefined); // 소품 눈사람은 눈만 — 목도리·돌 단추는 네코가 달아 준다
+      WP.drawSnowmanDeco(ctx, on, popIn(A.t - A.deco)[0], snowCols(), 0, { ...(A.sprops?.stones ? { scarf: false, buttons: false } : null), dot: PIXDRAW && pixNow && !pixelInner(pixNow.base, pixNow.fine) ? { c: pixNow.base / DPR, floorY: Math.round(floorY * DPR) / DPR } : null }); // 소품 눈사람은 눈만 — 목도리·돌 단추는 네코가 달아 준다
       if (A.sprops && A.pile != null) drawSnowProps(A, on);
     }
   }
@@ -9534,6 +9534,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     { t: "line", w: 1.1, c: "green.dark", pts: [[5.6, -21.6], [11.6, -21.9]] }, // 가는 쪽 화살표
     { t: "poly", round: 0.3, c: "green.dark", pts: [[11, -24.2], [14.2, -21.9], [11, -19.6]] },
   ] });
+  const NOTE_DOTS = ["..#..", "..##.", "..#.#", "..#.#", "..#..", "###..", "###.."]; // 픽셀 모드의 음표
   const SIGN_H = 70; // 팻말 높이(S) — 앉은 고양이 키쯤
   function setAway(on, o = {}) {
     if (on && AWAY && !!o.music !== AWAY.music) { AWAY.music = !!o.music; AWAY.drawn = false; } // 음표만 바뀜: 다시 한 번 그린다
@@ -9557,16 +9558,23 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     ctx.clearRect(RX, RY, RW, RH);
     drawDecor();
     const bd = shapeBounds(SIGN), u = (SIGN_H * S) / bd.h, x = AWAY.x;
-    ctx.save(); ctx.globalAlpha = 0.5; ctx.fillStyle = theme.shadow; // 바닥 그림자
-    ctx.beginPath(); ctx.ellipse(x, floorY + 1 * S, 9 * S, 2.4 * S, 0, 0, TAU); ctx.fill(); ctx.restore();
+    // 픽셀 모드: 팻말뿐 아니라 그림자와 음표도 같은 도트로
+    const PG = pixelGrid(); setShapePixel(ctx, PG ? PG.base : 0, PG ? PG.fine : 1);
+    if (PG) pixelShadow({ ...PG, cell: PG.base, ax: Math.round((x - RX) * DPR) }, 0.5, { k: 1, x, sy: floorY + 1 * S, rxk: 9 / 58, ry: 2.4 * S });
+    else { ctx.save(); ctx.globalAlpha = 0.5; ctx.fillStyle = theme.shadow; ctx.beginPath(); ctx.ellipse(x, floorY + 1 * S, 9 * S, 2.4 * S, 0, 0, TAU); ctx.fill(); ctx.restore(); }
     if (pop[0] <= 0.002 || pop[1] <= 0.002) return;
     ctx.save(); ctx.translate(x, floorY); ctx.scale(pop[0], pop[1]); ctx.translate(-x, -floorY);
     drawShape(ctx, SIGN, x - ((bd.x0 + bd.x1) / 2) * u, floorY, u, edgeBlur(ctx, Math.max(bd.w, bd.h) * u));
     if (AWAY.music) { // 음악을 듣다 나갔다: 팻말 위에 음표 하나
       const s = S * 1.1, nx = x + 13 * S, ny = floorY - (SIGN_H - 12) * S; // 판자 오른쪽 위에 걸터앉게
       ctx.fillStyle = ctx.strokeStyle = theme.accent; ctx.lineWidth = 1.6 * s; ctx.lineCap = "round";
-      ctx.beginPath(); ctx.ellipse(nx, ny, 3 * s, 2.3 * s, -0.4, 0, TAU); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(nx + 2.6 * s, ny - 0.5 * s); ctx.lineTo(nx + 2.6 * s, ny - 12 * s); ctx.quadraticCurveTo(nx + 7 * s, ny - 10 * s, nx + 6 * s, ny - 5 * s); ctx.stroke();
+      if (PG) { // 줄이면 기둥·꼬리가 뭉개진다: 칸으로 직접 찍는다
+        const u = (pixelInner(PG.base, PG.fine) ? PG.base / PG.fine : PG.base) / DPR, c = Math.max(1, Math.round((14.5 * s) / NOTE_DOTS.length / u)) * u, x0 = Math.round((nx - 3 * s) / u) * u, y1 = Math.round((ny + 2.3 * s) / u) * u;
+        ctx.beginPath(); NOTE_DOTS.forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i] === "#") ctx.rect(x0 + i * c, y1 - (NOTE_DOTS.length - j) * c, c, c); }); ctx.fill();
+      } else {
+        ctx.beginPath(); ctx.ellipse(nx, ny, 3 * s, 2.3 * s, -0.4, 0, TAU); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(nx + 2.6 * s, ny - 0.5 * s); ctx.lineTo(nx + 2.6 * s, ny - 12 * s); ctx.quadraticCurveTo(nx + 7 * s, ny - 10 * s, nx + 6 * s, ny - 5 * s); ctx.stroke();
+      }
     }
     ctx.restore();
   }
@@ -9672,8 +9680,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (r.p) add(r.p[0], r.p[1], 12 * S);
     if (r.reel) add(r.reel.x, r.reel.y, 12 * S);
   };
-  const hasActBack = () => leftovers.some((o) => o.kind === "prop" && o.layer === "back") || [cat.act, cat.side].some((A) => A && (A.props.some((p) => p.layer === "back") || actOf(A.key).drawBack));
-  const hasActFront = (dreaming) => dreaming || effects.length > 0 || leftovers.length > 0 || !!cat.act || !!cat.side || !!(cat.actP && cat.actP.pawFront) || furniture.some((f) => f.inV > 0);
+  // 활동이 없어도 그려지는 것(쓴 헤드폰·마법 모자와 지팡이·탄 채 내민 앞발)도 여기 있어야 한다: 빠지면 도트 네코 위에 원래 그림이 얹힌다(사용자 2026-12-24)
+  const hpOn = () => hpShown() && hpAlpha() > 0.003;
+  const hasActBack = () => hpOn() || !!(magic && magic.orb) || leftovers.some((o) => o.kind === "prop" && o.layer === "back") || [cat.act, cat.side].some((A) => A && (A.props.some((p) => p.layer === "back") || actOf(A.key).drawBack));
+  const hasActFront = (dreaming) => dreaming || hpOn() || !!magic || (flying() && !!RIDE_SPECS[cat.fly.key].pawFront) || effects.length > 0 || leftovers.length > 0 || !!cat.act || !!cat.side || !!(cat.actP && cat.actP.pawFront) || furniture.some((f) => f.inV > 0);
   let pixNow = null; // 이번 프레임의 격자(draw 가 둔다). 끄면 null
   let rideBubbleApart = false; // 고양이 겹을 그리는 동안: 타는 비눗방울은 그리지 않는다(따로 찍는다)
   const wandPix = []; // 앞 소품 겹을 새로 만들 때 적어 둔 비눗방울 막대(그 겹을 다시 찍는 프레임에도 같은 것을 찍는다)
