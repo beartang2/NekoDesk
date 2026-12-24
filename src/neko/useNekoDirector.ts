@@ -26,7 +26,7 @@ import { auraStrength, wallLuminance } from "./nekoRim";
 import { toGray } from "./engine/tone.js";
 import { useNekoStore } from "./nekoStore";
 import { nekoWeather, weatherNowSnapshot } from "./weatherNow";
-import { walkWish } from "../lib/walk";
+import { walkWish } from "../lib/walk/walk";
 import { skyAt } from "./weatherWindowDraw";
 import { playWeather } from "./snowman";
 import { watchMoments } from "./nekoPhotos";

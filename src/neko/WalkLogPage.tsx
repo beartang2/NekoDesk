@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { appEvents } from "../lib/events";
-import type { Walk } from "../lib/walk";
+import type { Walk } from "../lib/walk/walk";
 import { WalkMap } from "../components/WalkMap";
 import { FurnitureThumb } from "./FurnitureTab";
 import { useNekoFurniture } from "./furniture";

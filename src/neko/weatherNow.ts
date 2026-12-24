@@ -2,8 +2,8 @@ import { useEffect, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore } from "../stores/settingsStore";
 import { setTimeZone } from "../lib/time";
-import { hereNow, useHere } from "../lib/here";
-import type { LatLon } from "../lib/walk";
+import { hereNow, useHere } from "../lib/walk/here";
+import type { LatLon } from "../lib/walk/walk";
 import { weatherKind } from "./weatherWindowDraw";
 import type { NekoWeather } from "./engine/weather-play";
 

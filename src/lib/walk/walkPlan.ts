@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { mapApi, type MapPlace } from "../api/tauri";
+import { mapApi, type MapPlace } from "../../api/tauri";
 import { hereFrom, hereOnce } from "./here";
 import { pickPlaces, ringPoints, routeThrough, toMeters, type LatLon, type Pt, type RouteFn } from "./walk";
 

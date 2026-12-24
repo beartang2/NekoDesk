@@ -4,7 +4,7 @@ import { foldHeart } from "../agent/heart-fold";
 import { groupBrain } from "../agent/neko-brain";
 import { researchWonder, seedFromWalks } from "../agent/knowledge-grow";
 import { appEvents } from "../lib/events";
-import { walkEnd, type Walk } from "../lib/walk";
+import { walkEnd, type Walk } from "../lib/walk/walk";
 import { autoBlockReason } from "../stores/claudeBudget";
 import { isBigModel, isClaudeActive, useSettingsStore } from "../stores/settingsStore";
 import { SLEEPY_MS } from "./director/derive";

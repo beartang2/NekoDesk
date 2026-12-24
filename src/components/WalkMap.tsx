@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { mapApi, type MapSnapshot } from "../api/tauri";
 import { NekoWalker } from "../neko/NekoWalker";
-import { positionAt, toMeters, walkEnd, walkedAt, type LatLon, type Pt, type Walk } from "../lib/walk";
-import { HERE_RETRY_MS, hereOnce, useHere } from "../lib/here";
+import { positionAt, toMeters, walkEnd, walkedAt, type LatLon, type Pt, type Walk } from "../lib/walk/walk";
+import { HERE_RETRY_MS, hereOnce, useHere } from "../lib/walk/here";
 import "./WalkMap.css";
 
 /** 이보다 가까이는 당기지 않는다 — 동네가 안 보인다. */

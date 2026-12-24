@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { mapApi, settingsApi, syncApi } from "../api/tauri";
-import { useSettingsStore } from "../stores/settingsStore";
-import { appEvents } from "./events";
+import { mapApi, settingsApi, syncApi } from "../../api/tauri";
+import { useSettingsStore } from "../../stores/settingsStore";
+import { appEvents } from "../events";
 import type { LatLon } from "./walk";
 
 /**

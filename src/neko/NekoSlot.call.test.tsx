@@ -23,7 +23,7 @@ vi.mock("./gifts", () => ({ useNekoGifts: { getState: () => ({ place: () => {} }
 
 import { NekoSlot } from "./NekoSlot";
 import { useNekoApp } from "./director/stores";
-import type { Walk } from "../lib/walk";
+import type { Walk } from "../lib/walk/walk";
 
 afterEach(() => cleanup());
 

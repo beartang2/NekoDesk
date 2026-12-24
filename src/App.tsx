@@ -44,10 +44,10 @@ import { isBigModel, isClaudeActive, nekoNameOf, refreshNews, useSettingsStore }
 import { autoBlockReason } from "./stores/claudeBudget";
 import { startWalkBrain, type WalkBefore, type WalkBrain } from "./agent/walk";
 import { useNekoController } from "./neko/nekoHost";
-import { buildPath, fallbackLegs, hurryHome, lastWalkWith, walkingElsewhere, walkGate, walkWish, positionAt, toLatLon, toMeters, walkEnd, walkStart, WALK_MS, type SharedWalk, type Walk } from "./lib/walk";
-import { watchHere } from "./lib/here";
+import { buildPath, fallbackLegs, hurryHome, lastWalkWith, walkingElsewhere, walkGate, walkWish, positionAt, toLatLon, toMeters, walkEnd, walkStart, WALK_MS, type SharedWalk, type Walk } from "./lib/walk/walk";
+import { watchHere } from "./lib/walk/here";
 import { syncAlerts } from "./lib/eventAlerts";
-import { planWalk, prepareWalk } from "./lib/walkPlan";
+import { planWalk, prepareWalk } from "./lib/walk/walkPlan";
 import { watchWindowMin } from "./lib/windowMin";
 import { DEFAULT_SIDEBAR_W, useLayout } from "./hooks/useLayout";
 import { initMcpFromStorage } from "./agent/mcp-registry";

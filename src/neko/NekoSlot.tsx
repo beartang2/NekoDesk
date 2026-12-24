@@ -14,7 +14,7 @@ import type { NekoTouch } from "./engine/neko-engine";
 import { Map as MapIcon } from "lucide-react";
 import { WalkMap } from "../components/WalkMap";
 import { openWalkLog, useWalkUnread } from "./walkLogOpen";
-import type { Walk } from "../lib/walk";
+import type { Walk } from "../lib/walk/walk";
 import { useNekoGifts } from "./gifts";
 import { useKeepInside } from "./keepInside";
 import { appEvents } from "../lib/events";

@@ -1,7 +1,7 @@
 import { settingsApi } from "../api/tauri";
 import { heartLines, heartNow, loadHeart, untoldSecrets } from "../agent/neko-heart";
 import { timeZone } from "../lib/time";
-import { walkEnd, walkStart, type Walk } from "../lib/walk";
+import { walkEnd, walkStart, type Walk } from "../lib/walk/walk";
 import { useNekoApp } from "./director/stores";
 import { AWAY_PLACE, PLACE_NAME } from "./gifts";
 import { useNekoStore } from "./nekoStore";

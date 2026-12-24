@@ -1,4 +1,4 @@
-import type { MapPlace } from "../api/tauri";
+import type { MapPlace } from "../../api/tauri";
 
 /**
  * 네코 산책 경로. 떠날 때 한 번 다 정해 저장하고, 지금 자리는 시각만으로 구한다(positionAt) —

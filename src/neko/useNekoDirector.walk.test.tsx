@@ -20,7 +20,7 @@ vi.mock("./director/needs", async (orig) => ({ ...(await orig<typeof import("./d
 import { useNekoDirector } from "./useNekoDirector";
 import { useNekoApp, useNekoSessions } from "./director/stores";
 import { SLEEPY_MS } from "./director/derive";
-import { walkWish } from "../lib/walk";
+import { walkWish } from "../lib/walk/walk";
 
 function Host() {
   useNekoDirector({ activeId: "s1", isDark: false, needs: { hunger: 80, play: 80 }, onPet: () => {}, onWandBite: () => {} });

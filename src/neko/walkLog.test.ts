@@ -12,7 +12,7 @@ vi.mock("../api/tauri", () => ({
 }));
 
 import { addWalkRecord, BACK_LINE, findUrls, httpSources, listWalkLog, takeWalkOffer, thinPath, WALK_LOG_GATE, WALK_LOG_MAX, walkBubble, walkChat, walkLogText, walkRecord, type WalkRecord } from "./walkLog";
-import type { Walk } from "../lib/walk";
+import type { Walk } from "../lib/walk/walk";
 
 const T0 = new Date(2026, 11, 5, 18, 10).getTime();
 const walk = (n = 10): Walk => ({

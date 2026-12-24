@@ -19,7 +19,7 @@ import { SessionList } from "./SessionList";
 import { useDrawingGame } from "../hooks/useDrawingGame";
 import { useSessionStore } from "../stores/sessionStore";
 import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
-import { type Walk } from "../lib/walk";
+import { type Walk } from "../lib/walk/walk";
 import { listen } from "@tauri-apps/api/event";
 import { bootStep, waitBootGrown } from "../lib/bootSplash";
 

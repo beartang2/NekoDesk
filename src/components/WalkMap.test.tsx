@@ -4,7 +4,7 @@ import { act, cleanup, render } from "@testing-library/react";
 
 const snapshot = vi.fn();
 vi.mock("../api/tauri", () => ({ mapApi: { snapshot: (p: unknown) => snapshot(p) } }));
-vi.mock("../lib/here", () => ({ HERE_RETRY_MS: 600_000, hereOnce: () => Promise.resolve(null), useHere: () => ({ lat: 37.5, lon: 127 }) }));
+vi.mock("../lib/walk/here", () => ({ HERE_RETRY_MS: 600_000, hereOnce: () => Promise.resolve(null), useHere: () => ({ lat: 37.5, lon: 127 }) }));
 vi.mock("../neko/NekoWalker", () => ({ NekoWalker: () => null }));
 
 import { WalkMap } from "./WalkMap";

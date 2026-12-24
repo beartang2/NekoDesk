@@ -1,5 +1,5 @@
 import { memoryApi, settingsApi } from "../api/tauri";
-import { walkEnd, type Walk } from "../lib/walk";
+import { walkEnd, type Walk } from "../lib/walk/walk";
 import { timeZone } from "../lib/time";
 import { useNekoApp } from "../neko/director/stores";
 import { followState } from "../neko/presence";

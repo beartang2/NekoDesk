@@ -16,7 +16,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async (cmd: string, args?: { line?: string }) => { if (cmd === "walk_log") h.logs.push(args!.line!); }),
 }));
-vi.mock("../api/tauri", () => ({
+vi.mock("../../api/tauri", () => ({
   mapApi: {
     places: async () => { h.placesCalls++; return h.places; },
     walkRoute: async ({ from, to }: { from: [number, number]; to: [number, number] }) => {

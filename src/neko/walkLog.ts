@@ -1,5 +1,5 @@
 import { settingsApi, walkLogApi, type MapPlace } from "../api/tauri";
-import { walkEnd, walkStart, type LatLon, type TimedPt, type Walk } from "../lib/walk";
+import { walkEnd, walkStart, type LatLon, type TimedPt, type Walk } from "../lib/walk/walk";
 import { roParticle } from "../lib/hangul";
 
 /**
