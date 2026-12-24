@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Select, SwitchRow } from "../../components/ui";
 import { NekoNeedsDev } from "./NekoNeedsDev";
 import { NekoDevPlay } from "./NekoDevPlay";
+import { NekoDevVoxel } from "./NekoDevVoxel";
 import { IS_PHONE } from "../../lib/platform";
 import { useDevTools } from "../devTools";
 import { FEELING_TEXT } from "../feeling";
@@ -86,6 +87,7 @@ export function NekoDevSection() {
 
       <NekoNeedsDev />
       <NekoDevPlay />
+      <NekoDevVoxel />
     </section>
   );
 }

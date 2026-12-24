@@ -19,7 +19,9 @@
 | `voxel-gl.ts` | 셰이더 하나짜리 WebGL2 그리기, 카메라, 변환. 라이브러리를 안 쓴다 |
 | `voxel-prop.ts` | 물건 하나를 그릴 것으로(축척·움직임·빛무리·바닥 그림자) |
 | `voxel-cat.ts` | 네코: 꾸미기 값 → 몸, 도트 눈, 자세 |
-| `src/agent/walk/voxel-draw.ts` | 모델이 이름·설명을 읽고 입체로 그린다(아직 안 이었다) |
+| `src/agent/walk/voxel-draw.ts` | 모델이 이름·설명을 읽고 입체로 그린다. 지금은 시험 칸에서만 부른다 |
+| `src/neko/voxel/VoxelStage.tsx` | 물건 하나를 네코 옆에 세워 보여 주는 화면. 움직이는 부분이 없으면 돌릴 때만 그린다 |
+| `src/neko/settings/NekoDevVoxel.tsx` | 설정 › 고양이 › 개발자의 "복셀로 그려 보기"(개발 빌드만). 고치기 전과 뒤를 견주고, 값을 복사해 갈 수 있다 |
 | `voxel-furniture.ts` | 기본 가구 여섯을 같은 형식으로 적은 것과 앉는 자리 |
 
 그리기 전까지(형식·쌓기·면·자세)는 셈뿐이라 화면 없이 테스트한다.
