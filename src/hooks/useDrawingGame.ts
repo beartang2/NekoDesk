@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from "react";
-import { pickPrompts, guessDrawing, type EmojiPrompt } from "../agent/drawing-game";
+import { pickPrompts, guessDrawing, type EmojiPrompt } from "../agent/games/drawing-game";
 import type { CatEmotion } from "../agent/types";
 
 // ── Types ──────────────────────────────────────────────────────────────────────

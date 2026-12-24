@@ -1,4 +1,4 @@
-import { fetchCompletion } from "./llm-client";
+import { fetchCompletion } from "../llm-client";
 
 /**
  * 그림 맞추기 게임 — 제시어 뽑기와 그림 판독.

@@ -1,5 +1,5 @@
-import { fetchCompletion } from "./llm-client";
-import { dueumAlternative, matchesStartChar } from "../lib/hangul";
+import { fetchCompletion } from "../llm-client";
+import { dueumAlternative, matchesStartChar } from "../../lib/hangul";
 
 /**
  * 끝말잇기에서 고양이가 낼 단어를 정한다.

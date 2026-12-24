@@ -9,7 +9,7 @@ import { act, renderHook } from "@testing-library/react";
  * 고양이가 낼 단어는 시나리오마다 정해준다 — 모델을 부르지 않는다.
  */
 const catReply = vi.fn();
-vi.mock("../agent/word-chain", () => ({
+vi.mock("../agent/games/word-chain", () => ({
   wordChainReply: (...args: unknown[]) => catReply(...args),
 }));
 

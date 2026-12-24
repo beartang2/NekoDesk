@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 // wordChainReply 만 LLM 을 쓴다. 순수 선택기를 테스트하려고 설정 스토어(localStorage)를
 // 끌어올 이유가 없다.
-vi.mock("./llm-client", () => ({ fetchCompletion: vi.fn() }));
+vi.mock("../llm-client", () => ({ fetchCompletion: vi.fn() }));
 
 import { chainWordGrammar, pickChainWord } from "./word-chain";
 
