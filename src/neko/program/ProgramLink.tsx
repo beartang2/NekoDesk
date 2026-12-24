@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import { IS_PHONE } from "../lib/platform";
+import { IS_PHONE } from "../../lib/platform";
 import { openProgram } from "./programWindow";
 
 /** 산책 일지 글에서 실행 창을 여는 링크 주소. agent/walk.ts 가 프로그램 선물 줄 아래 '(실험 탭에 넣어 뒀어)' 에 건다 */

@@ -1,9 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
-import { settingsApi } from "../api/tauri";
-import { openHtml } from "../lib/expView";
-import { IS_PHONE } from "../lib/platform";
-import { progHtmlKey, useNekoGifts } from "./gifts";
+import { settingsApi } from "../../api/tauri";
+import { openHtml } from "../../lib/expView";
+import { IS_PHONE } from "../../lib/platform";
+import { progHtmlKey, useNekoGifts } from "../gifts";
 
 /** 프로그램 실행 창 라벨(lib.rs panel_open, main.tsx) */
 export const PROGRAM_WINDOW = "neko-program";
@@ -24,7 +24,7 @@ export function openProgram(id: string): void {
   if (g?.program?.html) {
     void settingsApi.get(progHtmlKey(id)).then(async (html) => {
       if (html) return openHtml(g.title, html);
-      const { openViewer } = await import("../components/Viewer");
+      const { openViewer } = await import("../../components/Viewer");
       openViewer({ name: g.title, text: "이 실험의 본문이 아직 이 기기에 오지 않았습니다. 동기화가 끝나면 다시 열어 주세요." });
     }).catch(() => {});
     return;

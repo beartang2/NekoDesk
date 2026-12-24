@@ -3,7 +3,7 @@ import React, { useRef, useEffect, useLayoutEffect, useState, useCallback, useMe
 import { IS_PHONE } from "../lib/platform";
 import ReactMarkdown from "react-markdown";
 import { ExternalLink, MD_PLUGINS, MD_SAFE } from "../lib/chat/markdown";
-import { PROGRAM_HREF, ProgramLink, ProgramLinkId } from "../neko/ProgramLink";
+import { PROGRAM_HREF, ProgramLink, ProgramLinkId } from "../neko/program/ProgramLink";
 import { tableWheel } from "../lib/chat/tableWheel";
 import { ScrollBottomButton } from "./ScrollBottomButton";
 import { Copy, Check, Gift } from "lucide-react";

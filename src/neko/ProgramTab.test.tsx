@@ -10,7 +10,7 @@ const openProgram = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ emit: vi.fn(async () => {}), listen: vi.fn(async () => () => {}) }));
 vi.mock("../lib/platform", async (orig) => ({ ...(await orig<Record<string, unknown>>()), get IS_PHONE() { return phone.on; } }));
-vi.mock("./programWindow", () => ({ openProgram }));
+vi.mock("./program/programWindow", () => ({ openProgram }));
 
 import { NekoGiftPanel } from "./NekoGiftBox";
 import { useNekoGifts, type GiftProgram, type NekoGift } from "./gifts";

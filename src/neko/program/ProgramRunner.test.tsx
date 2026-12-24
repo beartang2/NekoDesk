@@ -39,9 +39,9 @@ vi.mock("@tauri-apps/api/event", () => ({
   emitTo: h.emitTo,
 }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ label: "neko-program", close: h.close, setTitle: h.setTitle }) }));
-vi.mock("../lib/window-theme", () => ({ syncWindowTheme: () => {}, followWindowTheme: () => () => {} }));
-vi.mock("./windowSync", () => ({ startNekoWindowSync: () => {} }));
-vi.mock("../lib/sandbox/progBox", () => ({
+vi.mock("../../lib/window-theme", () => ({ syncWindowTheme: () => {}, followWindowTheme: () => () => {} }));
+vi.mock("../windowSync", () => ({ startNekoWindowSync: () => {} }));
+vi.mock("../../lib/sandbox/progBox", () => ({
   startProgram: (code: string, o: (typeof h.starts)[number]["o"]) => {
     h.starts.push({ code, o });
     const r = fakeRun(code);
@@ -53,8 +53,8 @@ vi.mock("../lib/sandbox/progBox", () => ({
 import { ProgramRunner } from "./ProgramRunner";
 import { openProgram, PROGRAM_OPEN_EVENT, PROGRAM_OPEN_KEY } from "./programWindow";
 import { ProgramLink, ProgramLinkId } from "./ProgramLink";
-import { useNekoGifts, type NekoGift } from "./gifts";
-import { parseMeta, serializeMeta } from "../hooks/useAgentLoop";
+import { useNekoGifts, type NekoGift } from "../gifts";
+import { parseMeta, serializeMeta } from "../../hooks/useAgentLoop";
 
 const prog = (id: string, code: string, extra: Partial<NekoGift> = {}): NekoGift => ({
   id, at: "2026-12-02T00:00:00.000Z", title: `이름 ${id}`, body: "", shape: null as unknown as NekoGift["shape"],
@@ -113,14 +113,14 @@ describe("openProgram — 실험 탭 실행 버튼·일지 링크가 같이 부�
 
   it("폰에선 아무 일도 안 한다(실행 없음, 사용자 결정)", async () => {
     vi.resetModules();
-    vi.doMock("../lib/platform", () => ({ IS_PHONE: true }));
-    const gifts = await import("./gifts");
+    vi.doMock("../../lib/platform", () => ({ IS_PHONE: true }));
+    const gifts = await import("../gifts");
     gifts.useNekoGifts.setState({ gifts: [prog("p1", "code-1")], loaded: true });
     const { openProgram: phoneOpen } = await import("./programWindow");
     phoneOpen("p1");
     await settle();
     expect(h.invoke).not.toHaveBeenCalled();
-    vi.doUnmock("../lib/platform");
+    vi.doUnmock("../../lib/platform");
   });
 });
 

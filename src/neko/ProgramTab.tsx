@@ -6,7 +6,7 @@ import { IS_PHONE } from "../lib/platform";
 import { programGifts, useNekoGifts, type NekoGift } from "./gifts";
 import { DAY, GiftInfo } from "./NekoGiftBox";
 import { PAGE_ROWS, Pager, useGridCols, usePaged } from "./Paged";
-import { openProgram } from "./programWindow";
+import { openProgram } from "./program/programWindow";
 
 /** 칸의 가장 좁은 폭(px). CSS(.neko-progs)의 minmax 와 같아야 열 수가 맞는다 — 기본 창 3열, 폰 2열 */
 const CELL_MIN = 150;

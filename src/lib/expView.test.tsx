@@ -23,7 +23,7 @@ vi.mock("../components/Viewer", () => ({ openViewer: h.viewer }));
 import { ExpFrame } from "../components/ExpFrame";
 import { ExpWindow } from "../neko/ExpWindow";
 import { EXP_OPEN_KEY, openHtml, parseExpOpen } from "./expView";
-import { openProgram } from "../neko/programWindow";
+import { openProgram } from "../neko/program/programWindow";
 import { parseProgram, useNekoGifts, type NekoGift } from "../neko/gifts";
 
 beforeEach(() => { h.invoke.mockClear(); h.emits = []; h.handlers.clear(); h.body = null; h.viewer.mockClear(); localStorage.clear(); });
