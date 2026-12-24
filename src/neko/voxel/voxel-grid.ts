@@ -32,7 +32,8 @@ type Test = { box: [number, number, number, number, number, number]; in: (x: num
 function solid(p: VoxelPart, s: number, flip: boolean): Test {
   const x = flip ? -p.x : p.x, { y, z } = p, thin = s * 0.72;
   if (p.t === "box") {
-    const snap = (c: number, w: number): [number, number] => { const a = Math.round((c - w / 2) / s), n = Math.max(1, Math.round(w / s)); return [a * s, (a + n) * s]; };
+    // 양 끝을 같은 규칙으로 맞춘다(0 에서 먼 쪽으로 반올림). 한쪽 끝과 폭으로 맞추면 가운데 놓은 네모가 한 칸 쏠려, 속을 판 상자의 벽 하나가 사라진다. 한 칸짜리는 한 칸 그대로
+    const near = (v: number) => Math.sign(v) * Math.round(Math.abs(v) / s + 1e-6), snap = (c: number, w: number): [number, number] => { if (Math.round(w / s) < 2) { const a = Math.round((c - w / 2) / s); return [a * s, (a + 1) * s]; } return [near(c - w / 2) * s, near(c + w / 2) * s]; };
     // 뒤집은 쪽은 바로 놓은 자리를 뒤집어 맞춘다(반올림 때문에 짝이 어긋나지 않게)
     const X = snap(p.x, p.w), [x0, x1] = flip ? [-X[1], -X[0]] : X, [y0, y1] = snap(y, p.h), [z0, z1] = snap(z, p.d), least = Math.min(x1 - x0, y1 - y0, z1 - z0);
     const r = p.rad === undefined ? (least >= 4 * s ? 1.5 * s : 0) : Math.min(p.rad, least / 2), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2;

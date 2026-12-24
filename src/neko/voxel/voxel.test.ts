@@ -251,6 +251,17 @@ describe("변환", () => {
   });
 });
 
+describe("네모를 블록에 맞추기", () => {
+  it("가운데 놓은 네모는 폭이 블록에 안 떨어져도 좌우가 같고, 속을 파도 네 벽이 다 남는다", () => {
+    for (let w = 6; w < 22; w += 0.7) for (const size of [0.6, 0.857, 1, 1.7]) {
+      const g = gridOf(validateVoxel({ parts: [{ t: "box", x: 0, y: 4, z: 0, w, h: 8, d: w, rad: 0, c: "red" }, { t: "box", x: 0, y: 8, z: 0, w: w - 2 * size, h: 12, d: w - 2 * size, rad: 0, c: "red", cut: true }] }), size)[0].grid, b = g.bounds();
+      expect(b.min[0] + b.max[0], `${w}/${size}`).toBeCloseTo(0); const j = Math.floor(5 / size), n = Math.round(b.max[0] / size);
+      for (const [i, k] of [[n - 1, 0], [-n, 0], [0, n - 1], [0, -n]]) expect(g.get(i, j, k), `${w}/${size} 벽 ${i},${k}`).toBeTruthy();
+    }
+  });
+  it("상자 가구는 양옆 벽이 다 있다", () => { const p = propOf(voxelFurniture("box"), "furniture"), g = p.parts[0].grid, b = g.bounds(); for (const x of [b.min[0] + 1, b.max[0] - 1]) expect(g.get(Math.floor(x / g.s), 3, 0)).toBeTruthy(); });
+});
+
 describe("옷(옷 그림을 몸 겉에 입힌다)", () => {
   const RED: [number, number, number] = [220, 30, 30], CUFF: [number, number, number] = [30, 30, 220];
   /** 다 덮는 옷감. 캔버스 없이 본만 바꿔 본다 */
