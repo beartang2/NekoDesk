@@ -71,3 +71,6 @@ export function watchMoments(ctrl: NekoController): () => void {
   ];
   return () => { offs.forEach((off) => off()); timers.forEach(clearTimeout); };
 }
+
+/** 네코가 남긴 폴라로이드인가(keepPhoto 의 id). 선물함의 사진첩 탭에만 보인다 — 저장 꼴은 선물 그대로라 옛 폴라로이드·다른 기기도 같은 기준 */
+export const isPhoto = (g: { id: string }) => g.id.startsWith("photo-");

@@ -19,6 +19,7 @@ import { PAGE_ROWS, Pager, useGridCols, usePaged } from "./Paged";
 import { putOn, takeOff, useWorn } from "./wear";
 import { isWearSlot } from "./wearSlots";
 import { WearThumb } from "./WearThumb";
+import { isPhoto } from "./nekoPhotos";
 import "./NekoCustomizeModal.css";
 import "../components/Update.css"; // 확인 창은 새 버전 창과 같은 모양
 import { Swap, useLeaving } from "../components/Fold";
@@ -191,8 +192,9 @@ function useGiftDrag() {
  * 칸 버튼으로 놓기·옮기기(자리는 PlacePicker 에서 고른다, 네코가 어디 있든)·치우기.
  */
 /** 선물함 탭(선물·가구·실험 — 사용자가 정한 순서, docs/neko-menu.md §3.3). 마지막으로 본 탭은 이 기기에만(이름으로 기억해 순서가 바뀌어도 맞다) */
-export type GiftTab = "gifts" | "programs" | "furniture";
-const TABS: { value: GiftTab; label: string }[] = [{ value: "gifts", label: "선물" }, { value: "furniture", label: "가구" }, { value: "programs", label: "실험" }];
+export type GiftTab = "gifts" | "photos" | "programs" | "furniture";
+/** 사진첩(사용자 2026-12-23): 네코가 남긴 폴라로이드만 모은다 — 선물 탭에서는 빠진다. 놓기·크기·치우기·뒷면 보기는 선물과 같다 */
+const TABS: { value: GiftTab; label: string }[] = [{ value: "gifts", label: "선물" }, { value: "photos", label: "사진첩" }, { value: "furniture", label: "가구" }, { value: "programs", label: "실험" }];
 const TAB_KEY = "nekodesk_giftbox_tab";
 const loadTab = (): GiftTab => { try { return TABS.find((t) => t.value === localStorage.getItem(TAB_KEY))?.value ?? "gifts"; } catch { return "gifts"; } };
 
@@ -212,10 +214,67 @@ function Thumb({ g, size }: { g: NekoGift; size: number }) {
 /** 칸에 올려 두면 뜨는 글 · 폰 설명 카드의 한 줄: 받은 날과 지금 상태(놓여 있음·입고 있음) */
 const metaOf = (g: NekoGift, on: boolean) => `${DAY.format(new Date(g.at))}에 받음${g.placed ? ` · ${PLACE_NAME[g.placed.at]}에 놓여 있음` : ""}${on ? " · 입고 있음" : ""}`;
 
+/** 선물·사진첩 탭의 격자 한 쪽(paged — 쪽은 탭마다 따로, 패널이 들고 있어 탭을 오가도 남는다) */
+function GiftGrid({ list, noun, paged, gridRef, drag, wearing, onAsk, onDrop: askDrop, onInfo }: {
+  list: NekoGift[]; noun: "선물" | "사진"; paged: ReturnType<typeof usePaged<NekoGift>>; gridRef: ReturnType<typeof useGridCols>[0];
+  drag: ReturnType<typeof useGiftDrag>; wearing: (g: NekoGift) => boolean;
+  onAsk: (a: PlaceAsk) => void; onDrop: (g: NekoGift) => void; onInfo: (g: NekoGift) => void;
+}) {
+  return (<>
+        <p className="settings-section__desc">
+          {noun} {list.length}{noun === "사진" ? "장" : "개"}. 놓기를 누르면 놓을 자리를 고릅니다. 놓인 선물은 칸에서 크기를 바꾸고, 그 자리에서 끌어 옮길 수 있습니다.
+          {IS_PHONE ? " 꾹 누르면 치울 수 있습니다." : " 우클릭하면 치울 수 있습니다. 칸을 끌어 방·거실 무대나 앱 창 밖(마당)에 바로 놓을 수도 있습니다."}
+        </p>
+        <ul className="neko-gifts__grid" ref={gridRef}>
+          {paged.shown.map((g) => (
+            <li
+              key={g.id}
+              className={`neko-gifts__item${g.placed || wearing(g) ? " neko-gifts__item--placed" : ""}${IS_PHONE || g.wear ? "" : " neko-gifts__item--drag"}${drag.dragging === g.id ? " neko-gifts__item--dragging" : ""}`}
+              // 입을 것은 무대에 놓는 물건이 아니다: 끌어 놓기가 없고, 단추는 입히기·벗기기 하나다
+              {...(g.wear ? {} : drag.props(g))}
+              title={`${g.body || g.title}\n${metaOf(g, wearing(g))}`}
+            >
+              <button type="button" className="neko-gifts__drop" aria-label={`${g.title} 버리기`} title="버리기" onClick={() => askDrop(g)}>
+                <Trash2 size={12} />
+              </button>
+              {IS_PHONE ? (
+                <button type="button" className="neko-gifts__peek" onClick={() => onInfo(g)} aria-label={`${g.title} 설명 보기`}>
+                  <Thumb g={g} size={64} />
+                  <span className="neko-gifts__title">{g.title}</span>
+                </button>
+              ) : (
+                <>
+                  <Thumb g={g} size={64} />
+                  <span className="neko-gifts__title">{g.title}</span>
+                </>
+              )}
+              {g.placed && <GiftScale g={g} at={g.placed.at} />}
+              <div className="neko-gifts__btns">
+                {g.wear ? (
+                  <button type="button" className="settings-btn neko-gifts__btn" onClick={() => (wearing(g) ? takeOff(g.wear!.slot) : putOn(g.id))}>
+                    {wearing(g) ? "벗기기" : "입히기"}
+                  </button>
+                ) : (
+                  <button type="button" className="settings-btn neko-gifts__btn" onClick={() => onAsk(askPlace(g))}>
+                    {g.placed ? "옮기기" : g.frame ? "걸기" : "놓기"}
+                  </button>
+                )}
+                {g.placed && (
+                  <button type="button" className="settings-btn neko-gifts__btn" onClick={() => useNekoGifts.getState().place(g.id, null)}>치우기</button>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+        <Pager {...paged} />
+  </>);
+}
+
 export function NekoGiftPanel() {
   const all = useNekoGifts((s) => s.gifts);
-  /** 선물 탭의 것: 프로그램은 실험 탭에만 보인다(무대에 놓이지 않는다) */
-  const gifts = useMemo(() => all.filter((g) => !g.program), [all]);
+  /** 선물 탭의 것: 프로그램은 실험 탭에만(무대에 놓이지 않는다), 폴라로이드는 사진첩 탭에만 보인다 */
+  const gifts = useMemo(() => all.filter((g) => !g.program && !isPhoto(g)), [all]);
+  const photos = useMemo(() => all.filter((g) => !g.program && isPhoto(g)), [all]);
   const [ask, setAsk] = useState<PlaceAsk | null>(null);
   /** 지금 입은 것(자리마다 하나 — neko/wear.ts) */
   const worn = useWorn();
@@ -236,10 +295,11 @@ export function NekoGiftPanel() {
   const [info, setInfo] = useState<NekoGift | null>(null);
   const [shownInfo, infoLeaving] = useLeaving(info);
   useEffect(() => { void useNekoGifts.getState().load(); }, []);
-  // 최신순으로 한 쪽씩(격자 열 수 × PAGE_ROWS 줄 — Paged.tsx). 열 수를 재기 전엔 가장 좁은 폭(3열)으로
-  const newest = useMemo(() => [...gifts].reverse(), [gifts]);
+  // 최신순으로 한 쪽씩(격자 열 수 × PAGE_ROWS 줄 — Paged.tsx). 열 수를 재기 전엔 가장 좁은 폭(3열)으로. 쪽은 선물·사진첩 따로
   const [gridRef, cols] = useGridCols();
-  const paged = usePaged(newest, (cols || 3) * PAGE_ROWS);
+  const per = (cols || 3) * PAGE_ROWS;
+  const pagedGifts = usePaged(useMemo(() => [...gifts].reverse(), [gifts]), per);
+  const pagedPhotos = usePaged(useMemo(() => [...photos].reverse(), [photos]), per);
 
   return (
     <div className="neko-cz neko-cz--window">
@@ -254,53 +314,18 @@ export function NekoGiftPanel() {
         ) : tab === "programs" ? (
           <ProgramTab onDrop={askDrop} />
         ) : (<>
-        {import.meta.env.DEV && <GiftLab />}
-        <p className="settings-section__desc">
-          선물 {gifts.length}개. 놓기를 누르면 놓을 자리를 고릅니다. 놓인 선물은 칸에서 크기를 바꾸고, 그 자리에서 끌어 옮길 수 있습니다.
-          {IS_PHONE ? " 꾹 누르면 치울 수 있습니다." : " 우클릭하면 치울 수 있습니다. 칸을 끌어 방·거실 무대나 앱 창 밖(마당)에 바로 놓을 수도 있습니다."}
-        </p>
-        <ul className="neko-gifts__grid" ref={gridRef}>
-          {paged.shown.map((g) => (
-            <li
-              key={g.id}
-              className={`neko-gifts__item${g.placed || wearing(g) ? " neko-gifts__item--placed" : ""}${IS_PHONE || g.wear ? "" : " neko-gifts__item--drag"}${drag.dragging === g.id ? " neko-gifts__item--dragging" : ""}`}
-              // 입을 것은 무대에 놓는 물건이 아니다: 끌어 놓기가 없고, 단추는 입히기·벗기기 하나다
-              {...(g.wear ? {} : drag.props(g))}
-              title={`${g.body || g.title}\n${metaOf(g, wearing(g))}`}
-            >
-              <button type="button" className="neko-gifts__drop" aria-label={`${g.title} 버리기`} title="버리기" onClick={() => askDrop(g)}>
-                <Trash2 size={12} />
-              </button>
-              {IS_PHONE ? (
-                <button type="button" className="neko-gifts__peek" onClick={() => setInfo(g)} aria-label={`${g.title} 설명 보기`}>
-                  <Thumb g={g} size={64} />
-                  <span className="neko-gifts__title">{g.title}</span>
-                </button>
-              ) : (
-                <>
-                  <Thumb g={g} size={64} />
-                  <span className="neko-gifts__title">{g.title}</span>
-                </>
-              )}
-              {g.placed && <GiftScale g={g} at={g.placed.at} />}
-              <div className="neko-gifts__btns">
-                {g.wear ? (
-                  <button type="button" className="settings-btn neko-gifts__btn" onClick={() => (wearing(g) ? takeOff(g.wear!.slot) : putOn(g.id))}>
-                    {wearing(g) ? "벗기기" : "입히기"}
-                  </button>
-                ) : (
-                  <button type="button" className="settings-btn neko-gifts__btn" onClick={() => setAsk(askPlace(g))}>
-                    {g.placed ? "옮기기" : g.frame ? "걸기" : "놓기"}
-                  </button>
-                )}
-                {g.placed && (
-                  <button type="button" className="settings-btn neko-gifts__btn" onClick={() => useNekoGifts.getState().place(g.id, null)}>치우기</button>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
-        <Pager {...paged} />
+        {tab === "gifts" && import.meta.env.DEV && <GiftLab />}
+        <GiftGrid
+          list={tab === "photos" ? photos : gifts}
+          noun={tab === "photos" ? "사진" : "선물"}
+          paged={tab === "photos" ? pagedPhotos : pagedGifts}
+          gridRef={gridRef}
+          drag={drag}
+          wearing={wearing}
+          onAsk={setAsk}
+          onDrop={askDrop}
+          onInfo={setInfo}
+        />
         </>)}
         </Swap>
       </div>

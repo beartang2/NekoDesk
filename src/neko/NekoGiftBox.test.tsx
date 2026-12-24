@@ -150,3 +150,16 @@ describe("크기 슬라이더 저장(사용자 2026-12-22: 바꾼 크기가 되�
     }
   });
 });
+
+describe("사진첩 탭(사용자 2026-12-23)", () => {
+  it("폴라로이드(옛 것 포함 — id 가 photo-)는 사진첩 탭에만, 선물 탭에서는 빠진다. 사진첩에서도 놓기(걸기)는 그대로", () => {
+    const photo = (id: string, title: string): NekoGift => ({ id, at: "2026-12-20T00:00:00Z", title, body: "", shape, frame: true });
+    useNekoGifts.setState({ gifts: [...gifts(2), photo("photo-old1", "사진1"), photo("photo-new2", "사진2")] });
+    render(<NekoGiftPanel />);
+    expect(titles()).toEqual(["선물2", "선물1"]);
+    fireEvent.click(screen.getByRole("radio", { name: "사진첩" }));
+    expect(titles()).toEqual(["사진2", "사진1"]);
+    expect(screen.getAllByRole("button", { name: "걸기" })).toHaveLength(2);
+    expect(localStorage.getItem("nekodesk_giftbox_tab")).toBe("photos");
+  });
+});
