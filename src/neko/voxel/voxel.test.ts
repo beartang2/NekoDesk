@@ -119,7 +119,7 @@ describe("네코와 가구", () => {
       expect(wide(-3, 0.5)).toBeLessThan(wide(8, 12)); const e = pts.filter((p) => p[1] > 26.6).map((p) => p[2]); expect(Math.max(...e) - Math.min(...e)).toBeGreaterThan(3);
     }
   });
-  it("귀는 셋 다 위로 갈수록 좁아지는 삼각형이고, 뾰족 > 동글 > 접힘 순으로 높고, 동글은 끝이 뭉툭하다", () => {
+  it("귀는 셋 다 위로 갈수록 좁아지는 삼각형이고, 뾰족 > 뭉툭 > 접힘 순으로 높고, 뭉툭은 끝이 넓다", () => {
     const top = (p: number[][]) => Math.max(...p.map((q) => q[1])), wide = (p: number[][], y: number) => { const x = p.filter((q) => q[0] > 0 && q[2] < 10.5 && Math.abs(q[1] - y) < 0.1).map((q) => q[0]); return Math.max(...x) - Math.min(...x); };
     const [P, R, F] = (["pointy", "round", "fold"] as const).map(headPts), [a, b, c] = [P, R, F].map(top);
     expect(a).toBeGreaterThan(b); expect(b).toBeGreaterThan(c);

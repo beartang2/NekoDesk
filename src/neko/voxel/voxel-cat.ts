@@ -73,17 +73,19 @@ export function catMeshes(a: NekoAppearance): CatMeshes {
   });
   const H = S / 2, ears = new Grid(H);
   // 귀는 셋 다 같은 삼각형이다(2D 의 EAR_SHAPES 와 같은 뜻): 바깥 선은 머리 옆면에서 곧게, 안쪽 선은 정수리에서 비스듬히. 다른 건 높이와 끝뿐 —
-  // 뾰족은 길고 날카롭게, 동글은 짧고 뭉툭하게(곰 귀가 아니다), 접힌 귀는 낮은 삼각형의 끝이 앞으로 꺾인다. 앞은 오목해 분홍 속이 보이고 뒤는 볼록하다
-  const E = { pointy: { top: 34.6, tip: 1, bend: 1.18 }, round: { top: 31.4, tip: 2.3, bend: 1.5 }, fold: { top: 28.7, tip: 4.4, bend: 1.2 } }[a.ear] ?? { top: 34.6, tip: 1, bend: 1.18 };
+  // 뾰족은 길고 날카롭게, 뭉툭(round)은 짧고 끝이 넓게(곰 귀가 아니다), 접힌 귀는 낮은 삼각형의 끝이 앞으로 꺾인다. 앞은 오목해 분홍 속이 보이고 뒤는 볼록하다
+  const E = { pointy: { top: 32, tip: 1.1, bend: 1.18 }, round: { top: 29.7, tip: 2.3, bend: 1.5 }, fold: { top: 28.7, tip: 4.4, bend: 1.2 } }[a.ear] ?? { top: 32, tip: 1.1, bend: 1.18 };
   const EAR_Z = 10.4, FOOT = 24.2, edge = (y: number): [number, number] => { const t = Math.max(0, (y - FOOT) / (E.top - FOOT)), out = 8.8 - Math.max(0, t - 0.5) * 1.6; return [1.6 + (8 - E.tip - 1.6) * t ** E.bend, out]; };
   ears.fill([-12, 12, 21, 36, 3, 12], (x, y, z) => {
     const ax = Math.abs(x), [inn, out] = edge(y); if (y > E.top || ax < inn || ax > out || head.get(Math.floor(x / S), Math.floor(y / S), Math.floor(z / S))) return null; // 머리와 겹친 데는 안 놓는다(겉면이 겹치면 색이 비친다)
-    const t = Math.max(0, (y - FOOT) / (E.top - FOOT)), u = (ax - (inn + out) / 2) / ((out - inn) / 2 + 0.6), back = EAR_Z - 1.3 - 4.2 * Math.sqrt(1 - u * u) * (1 - t * 0.72);
-    const dent = a.ear !== "fold" && y > FOOT + 0.6 && y < E.top - 2 && ax > inn + 1 && ax < out - 0.9 ? 1.2 : 0; if (z < back || z > EAR_Z - dent) return null;
+    const t = Math.max(0, (y - FOOT) / (E.top - FOOT)), u = (ax - (inn + out) / 2) / ((out - inn) / 2 + 0.6), back = EAR_Z - 1.3 - 4.2 * Math.sqrt(1 - u * u) * (a.ear === "fold" ? 1.25 : 1 - t * 0.72);
+    if (a.ear === "fold" && y > 25.8 + (z - 4.2) * 0.62) return null; // 뒤는 정수리에서 완만히 올라온다
+    const dent = a.ear !== "fold" && y > FOOT + 0.6 && y < E.top - 1.6 && ax > inn + 1 && ax < out - 0.9 ? 1.2 : 0; if (z < back || z > EAR_Z - dent) return null;
     const c = fur("ear", x, y, z); return cell(dent && z > EAR_Z - 2.4 ? pink(c) : c);
   });
-  if (a.ear === "fold") ears.fill([-12, 12, 24, 30, 9, 16], (x, y, z) => { // 꺾인 끝: 이마 위로 내려앉으며 좁아지는 삼각형. 한 톤 짙어 접힌 줄이 보인다
-    const f = (z - EAR_Z) / 4.6, mid = 6 + f * 0.5, half = 3 * (1 - f * 0.72), roof = E.top - f * 2.1; if (f < 0 || f > 1 || Math.abs(Math.abs(x) - mid) > half || y > roof || y < roof - 1.7) return null;
+  // 꺾인 끝: 이마 위로 내려앉으며 좁아지는 삼각형. 밑을 머리까지 채워 옆에서 봐도 떠 있지 않고, 한 톤 짙어 접힌 줄이 보인다
+  if (a.ear === "fold") ears.fill([-12, 12, 22, 30, 9, 17], (x, y, z) => {
+    const f = (z - EAR_Z) / 5.2, mid = 6 + f * 0.5, half = 3 * (1 - f * 0.7); if (f < 0 || f > 1 || Math.abs(Math.abs(x) - mid) > half || y > E.top - 0.2 - f * f * 2.6 || head.get(Math.floor(x / S), Math.floor(y / S), Math.floor(z / S))) return null;
     return cell(mix(fur("ear", x, y, z), [58, 44, 52], 0.13));
   });
   const R = tailRadii(a), n = R.length, tail = R.map((w, i) => {

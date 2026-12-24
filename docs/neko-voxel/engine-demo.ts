@@ -135,7 +135,7 @@ const TABS = [["room", "한 방에"], ["cat", "네코"], ["furn", "가구"], ["g
 const bar = (id: string, list: string[], get: () => number, set: (i: number) => void) => { const bs = list.map((t, i) => { const b = document.createElement("button"); b.type = "button"; b.textContent = t; b.id = `${id}-${i}`; b.onclick = () => { set(i); sync(); }; $(id).append(b); return b; }); return () => bs.forEach((b, i) => b.setAttribute("aria-pressed", String(get() === i))); };
 const EARS = ["pointy", "round", "fold"] as const;
 const bars = [bar("tabs", TABS.map((t) => t[1]), () => TABS.findIndex((t) => t[0] === tab), (i) => { tab = TABS[i][0]; yaw = tab === "room" ? 0.6 : tab === "flat" ? 0.35 : 0.4; pitch = tab === "flat" ? 0.42 : tab === "furn" || tab === "cat" ? 0.42 : 0.3; }), bar("cats", names, () => pick, (i) => { pick = i; }),
-  bar("ears", ["뾰족 귀", "동글 귀", "접힌 귀"], () => EARS.indexOf(CATS[names[pick]].ear ?? "pointy"), (i) => { CATS[names[pick]].ear = EARS[i]; })];
+  bar("ears", ["뾰족 귀", "뭉툭 귀", "접힌 귀"], () => EARS.indexOf(CATS[names[pick]].ear ?? "pointy"), (i) => { CATS[names[pick]].ear = EARS[i]; })];
 function sync() { bars.forEach((f) => f()); $("cats").hidden = tab === "flat"; $("ears").hidden = tab !== "cat"; $("note").textContent = NOTE[tab]; build(); }
 Object.values(FLATS).forEach(([, g]) => { const c = document.createElement("canvas"); c.width = c.height = 180; $("flats").append(c); drawShape(c.getContext("2d")!, validateShape(g), 90, 166, 4.7, 5); });
 let drag: [number, number] | null = null, grab: { b: Body; deep: number; to: V3; from: [number, number]; t: number; moved: boolean } | null = null;

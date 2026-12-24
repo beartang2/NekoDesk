@@ -29,7 +29,7 @@ export function colorsText(a: NekoAppearance): string {
   return [fur(c, "몸"), c.alt && fur(c.alt, "다른 얼룩"), c.white && `흰 털 ${c.white}`, `눈 ${c.eye}`, `눈동자 ${c.pupil}`].filter(Boolean).join(", ");
 }
 
-const EAR = { pointy: "뾰족한 귀", round: "동그란 귀", fold: "접힌 귀" } as const;
+const EAR = { pointy: "뾰족한 귀", round: "짧고 뭉툭한 귀", fold: "접힌 귀" } as const;
 const TAIL = { long: "평범한 꼬리", fluffy: "복슬 꼬리", bob: "짧은 꼬리" } as const;
 const LEGS = { short: "짧은 다리", normal: "평범한 다리", long: "긴 다리" } as const;
 /** 글로 쓴 모습(그림을 못 볼 때): 꾸미기에서 고른 것 전부와 색값 */
