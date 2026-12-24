@@ -1,0 +1,197 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>body{margin:0}[hidden]{display:none!important}</style>
+<title>복셀 고양이 만들기</title>
+<meta name="claude:search" content="고양이를 복셀(네모 블록) 3D 캐릭터로 꾸며 보는 시안. 유르미를 비롯한 여덟 마리에서 시작해 털색, 무늬, 눈, 귀, 꼬리, 체형을 바꾼다. 손가락이나 마우스로 돌려 보고 자세·표정·옷을 바꿔 본다. voxel cat, 3D block character.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600&display=swap">
+<style>
+/* 배치: 화면 전체가 무대, 이름은 왼쪽 위, 조절은 아래 한 줄 */
+:root{--bg:#e4dff0;--ink:#2a2140;--muted:#645a80;--chip:#f6f3fc;--on:#6a3fd0;--on-ink:#fff;--ground:#cfc6e4;--ui:"IBM Plex Sans KR","Apple SD Gothic Neo",system-ui,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1d1829;--ink:#ece6fa;--muted:#a99fc4;--chip:#2e2741;--on:#a98bf5;--on-ink:#1b1328;--ground:#2d2540;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#1d1829;--ink:#ece6fa;--muted:#a99fc4;--chip:#2e2741;--on:#a98bf5;--on-ink:#1b1328;--ground:#2d2540;color-scheme:dark}
+*{box-sizing:border-box}html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font:400 15px/1.5 var(--ui);overflow:hidden}
+.app{height:100%;display:flex;flex-direction:column;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:14px}
+h1{font-size:18px;margin:0}p{margin:0;color:var(--muted);font-size:13px}
+#stage{flex:1;min-height:0;min-width:0;position:relative;touch-action:none;cursor:grab}
+#stage canvas{position:absolute;inset:0;display:block}
+.bar{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:8px}
+button{min-height:36px;padding:4px 11px;border:0;border-radius:8px;background:var(--chip);color:var(--ink);font:600 14px var(--ui);cursor:pointer}
+button[aria-pressed="true"]{background:var(--on);color:var(--on-ink)}
+button:focus-visible{outline:2px solid var(--on);outline-offset:2px}
+.panel{height:216px;overflow-y:auto;display:flex;flex-direction:column;}.panel>div:not([hidden]){margin-top:auto}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;max-width:620px;margin:0 auto}
+.grid label{display:grid;gap:2px;font-size:12px;color:var(--muted);min-width:0}
+select,input[type=color]{width:100%;min-width:0;height:34px;border:0;border-radius:8px;background:var(--chip);color:var(--ink);font:600 13px var(--ui);padding:2px 6px}
+.tabs{border-top:1px solid var(--ground);padding-top:10px}
+</style>
+<div class="app">
+  <h1 id="name">유르미</h1><p id="info">끌어서 돌리고, 화면을 짚으면 그쪽을 봅니다</p>
+  <div id="stage" role="img" aria-label="고양이 복셀 모형"></div>
+  <div class="panel">
+    <div data-p="cats"><div class="bar" id="cats" role="group" aria-label="고양이"></div></div>
+    <div data-p="look" hidden><div class="grid" id="opts"></div><div class="bar" id="pats" role="group" aria-label="무늬"></div></div>
+    <div data-p="act" hidden><div class="bar" id="poses" role="group" aria-label="자세"></div><div class="bar" id="moods" role="group" aria-label="표정"></div></div>
+    <div data-p="wear" hidden><div class="bar" id="wear" role="group" aria-label="옷"></div></div>
+  </div>
+  <div class="bar tabs" id="tabs" role="group" aria-label="무엇을 바꿀까"></div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+const stage=document.getElementById("stage"),info=document.getElementById("info");
+let ren;try{ren=new THREE.WebGLRenderer({antialias:true,alpha:true})}catch(e){info.textContent="이 기기에서는 3D 화면을 열 수 없습니다.";return}
+ren.setPixelRatio(Math.min(devicePixelRatio||1,2));ren.shadowMap.enabled=true;ren.shadowMap.type=THREE.PCFSoftShadowMap;stage.append(ren.domElement);
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(28,1,1,400);
+scene.add(new THREE.HemisphereLight(0xffffff,0xd9cdf2,.86));
+const sun=new THREE.DirectionalLight(0xfff4e2,.3);sun.position.set(26,48,34);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);
+Object.assign(sun.shadow.camera,{left:-32,right:32,top:36,bottom:-20,far:130});sun.shadow.bias=-.0012;sun.shadow.normalBias=.12;scene.add(sun);
+const FUR="#e6dbf7",SOFT="#cdbcee",POINT="#ad91e4",DARK="#7748d6",INK="#17131c",WHITE="#ffffff",EAR="#d3b2ea";
+const sup=(x,y,z,rx,ry,rz,p)=>Math.abs(x/rx)**p+Math.abs(y/ry)**p+Math.abs(z/rz)**p<=1;
+const hash=(a,b)=>{const v=Math.sin(a*127.1+b*311.7)*43758.5453;return v-Math.floor(v)};
+// ── 생김새: 앱의 꾸미기 항목과 같은 이름·같은 색값
+const COATS={black:["까망","#161418","cheese",["#8a7a6c","#2e2624"],["#efe6da","#3e2f2a"]],cheese:["치즈","#e2984a","black",["#eeb06c","#c46e2c"],["#f7eee2","#d98a45"]],gray:["회색","#8f8b98","cream",["#aeaab6","#66626f"],["#ecebf0","#6c7290"]],cream:["크림","#ead2ac","gray",["#f2dfbf","#d2a873"],["#f8f1e6","#d3ab7e"]],white:["하양","#f2efe9","cheese",["#f5f2ec","#cdc4b8"],["#f7f5f1","#b8aea4"]]};
+const IRISES={yellow:["노랑","#f2cd3a"],white:["하양","#f4f0e8"],green:["연두","#c1dc62"],blue:["파랑","#83c3f0"]};
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),hex=a=>"#"+a.map(v=>Math.round(Math.max(0,Math.min(255,v))).toString(16).padStart(2,"0")).join("");
+const mix=(a,b,t)=>{a=rgb(a);b=rgb(b);return hex(a.map((v,i)=>v+(b[i]-v)*t))},lum=h=>{const c=rgb(h);return(c[0]*.299+c[1]*.587+c[2]*.114)/255};
+const coatOf=(k,c)=>k!=="custom"?COATS[k]:["직접",c,lum(c)<.4?"cheese":"black",[mix(c,"#ffffff",.2),mix(c,"#000000",.42)],[mix(c,"#faf6f0",.8),mix(c,"#000000",.12)]];
+const BASE={coat:"cream",color:"#8b5cf6",patterns:[],eye:"yellow",fur:"short",ear:"pointy",tail:"long",build:"normal",legs:"normal",seed:3};
+const CATS={yurumi:["유르미",{coat:"custom",patterns:["point","tabby"],eye:"blue",fur:"long",ear:"round",tail:"fluffy"}],black:["까망",{coat:"black"}],cheese:["치즈",{coat:"cheese",patterns:["tabby","white"],build:"chubby"}],calico:["삼색",{coat:"cheese",patterns:["calico"],eye:"green",tail:"bob"}],
+  siam:["샴",{coat:"cream",patterns:["point"],eye:"blue",build:"slim",legs:"long"}],tux:["턱시도",{coat:"black",patterns:["white"],eye:"green",fur:"medium"}],fold:["폴드",{coat:"gray",ear:"fold",build:"chubby",legs:"short"}],snow:["눈송이",{coat:"white",fur:"long",tail:"fluffy",eye:"blue"}]};
+let L=Object.assign({},BASE,CATS.yurumi[1]),LIFT=0;
+/** 그 자리의 털색. where: body·head·ear·muzzle·leg·foot·tail, stripe = 줄무늬 자리인가 */
+function furAt(where,x,y,z,stripe){const P=L.patterns,tab=P.includes("tabby"),pnt=P.includes("point"),q=L.seed;let co=coatOf(L.coat,L.color);
+  if(P.includes("calico")){const n=Math.sin(x*.34+q)+Math.sin(y*.37+q*2.3)+Math.sin(z*.31+q*1.7);if(n<-.35||where==="foot"||where==="muzzle"||(where==="body"&&y<6))return"#f7f3ec";if(n>.7)co=coatOf(co[2])}
+  if(P.includes("white")&&(where==="foot"||where==="muzzle"||(where==="body"&&(y<7.2||z>5.5))||(where==="head"&&(y<14||(Math.abs(x)<1.2&&z>12))) ))return"#f7f3ec";
+  if(pnt){const[b,p]=co[4];if(where==="body"||where==="head")return tab&&stripe?mix(b,p,.18):b;const tip=tab?mix(b,p,.5):p;return tab&&stripe?p:tip}
+  return tab?(stripe?co[3][1]:co[3][0]):co[1]}
+const bodyF=(x,y,z,s)=>{const rx={slim:5.2,normal:7.4,chubby:9.2}[L.build],ry={slim:5.6,normal:6.2,chubby:7}[L.build],c=()=>furAt("body",x,y,z,y>7.4&&Math.sin((z+3)*1.05)>.45);
+  if(sup(x,y-3.8-ry,z+3,rx,ry,10.5,2.8))return c();
+  if(L.fur!=="long")return null;const q=(x/(rx-.4))**2+((z+3)/10)**2;
+  return q<1&&q>.45&&y>4.6-2.6*hash(Math.round(x/s),Math.round(z/s))&&y<8?c():null};
+const headF=(x,y,z,s)=>{const ax=Math.abs(x),ex=ax-6.3,ey=y-26.4;let ear=null;
+  if(L.ear==="round"&&Math.abs(z-9)<=1.6&&(ex/3.3)**2+(ey/3.7)**2<=1)ear=z>9&&(ex/1.9)**2+((ey+.2)/2.4)**2<=1;
+  if(L.ear==="fold"&&Math.abs(ex)<=2.6&&((y>24&&y<27.5&&z>6.4&&z<13.4)||(y>22&&y<25&&z>13&&z<17.8)))ear=false;
+  if(ear!==null){const e=furAt("ear",x,y,z,false);return ear?mix(e,"#f0b4d0",.5):e}
+  const j=1.5*hash(Math.round(y/s),Math.round(z/s)+7),ruff=L.fur==="long"?sup(x,y-15.6,z-8,10.2+j,5+j*.5,5.6,2.4):L.fur==="medium"&&sup(x,y-15.6,z-8,10.1,4,5,2.6);
+  if(!sup(x,y-19,z-9,9.6,7.6,7.2,3)&&!ruff)return null;
+  if(z>9&&(x/3.9)**2+((y-15)/2.9)**2<=1)return furAt("muzzle",x,y,z,false);
+  return furAt("head",x,y,z,(y>21.8&&ax>2.2&&ax<4.4)||(ax>7&&y>17.6&&y<19.8&&z<13))};
+// 뾰족 귀: 바깥 선은 머리 옆면(8.8)에서 곧게 이어 올라가다 끝만 살짝 안으로, 안쪽 선은 비스듬히
+const pointyF=(x,y,z)=>{const ax=Math.abs(x),t=(y-24)/7,out=8.8-Math.max(0,t-.45)*3.4,inn=2.1+t*4.4;if(y<22||y>30.9||Math.abs(z-8.8)>1.7||ax>out||ax<inn)return null;
+  const c=furAt("ear",x,y,z,false);return z>9.3&&y>24.2&&y<29&&ax<out-1.1&&ax>inn+1.1?mix(c,"#f0b4d0",.5):c};
+function tailF(){const T=[],n=L.tail==="bob"?9:40;for(let i=0;i<=n;i++){const t=i/40,w=L.tail==="fluffy"?2.5+1.9*Math.sin(Math.min(1,t*1.15)*Math.PI*.62)*(t>.93?.7:1):L.tail==="bob"?3:2.15+(L.fur==="long"?.7:0);T.push([0,17*t-1.5*Math.sin(t*Math.PI),-11*Math.sin(t*1.75)*.9,w,t])}
+  return(x,y,z)=>{let b=null,m=1;for(const p of T){const d=Math.hypot(x-p[0],y-p[1],z-p[2])/p[3];if(d<m){m=d;b=p[4]}}
+    if(b===null)return null;const st=b>.7||Math.floor(b*9)%2===0;return L.patterns.includes("white")&&b>.86?"#f7f3ec":furAt("tail",x*2,y*2,z*2,st)}}
+const legF=(x,y,z)=>y<=0||y>7.5+LIFT?null:sup(x,0,z-(y<2.4?.7:0),2.3,1,y<2.4?3:2.3,3)?furAt(y<2.4?"foot":"leg",x,y,z,y>4&&y<5.4):null;
+const S=2.2,H=1.1,cat=new THREE.Group();scene.add(cat);
+const box=new THREE.BoxGeometry(1,1,1),mat=new THREE.MeshLambertMaterial();
+const N6=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]],K=(i,j,k)=>i+","+j+","+k;
+/** 칸 → 색 지도에서 바깥에 드러난 면만 모아 한 덩어리로 만든다(속과 맞닿은 면은 안 그린다) */
+const QUAD=N6.map(d=>{const a=d.findIndex(v=>v),u=(a+1)%3,w=(a+2)%3;return[[0,0],[1,0],[1,1],[0,1]].map(([p,q])=>{const v=[0,0,0];v[a]=d[a]>0?1:0;v[u]=d[a]>0?p:q;v[w]=d[a]>0?q:p;return v})});
+const vmat=new THREE.MeshLambertMaterial({vertexColors:true});
+function blocks(map,s){const P=[],Nn=[],C=[],I=[],c=new THREE.Color();
+  for(const[i,j,k,col]of map.values())N6.forEach((d,f)=>{if(map.has(K(i+d[0],j+d[1],k+d[2])))return;const n=P.length/3;c.set(col);
+    for(const v of QUAD[f]){P.push((i+v[0])*s,(j+v[1])*s,(k+v[2])*s);Nn.push(...d);C.push(c.r,c.g,c.b)}I.push(n,n+1,n+2,n,n+2,n+3)});
+  const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.Float32BufferAttribute(P,3));g.setAttribute("normal",new THREE.Float32BufferAttribute(Nn,3));g.setAttribute("color",new THREE.Float32BufferAttribute(C,3));g.setIndex(I);
+  const mesh=new THREE.Mesh(g,vmat);mesh.castShadow=mesh.receiveShadow=true;return mesh}
+function sample(f,b,s,dy=0){const map=new Map(),r=(a,z)=>[Math.floor(a/s),Math.ceil(z/s)],[ia,ib]=r(b[0],b[1]),[ja,jb]=r(b[2],b[3]),[ka,kb]=r(b[4],b[5]);
+  for(let i=ia;i<ib;i++)for(let j=ja;j<jb;j++)for(let k=ka;k<kb;k++){const col=f((i+.5)*s,(j+.5)*s+dy,(k+.5)*s,s);if(col)map.set(K(i,j,k),[i,j,k,col])}return map}
+const G={legs:[]};let bodyMap;const up=new THREE.Group();cat.add(up);
+const PIV=[0,8,4],mk=(y,z,x=0)=>{const g=new THREE.Group(),skin=new THREE.Group();g.add(skin);g.skin=skin;g.position.set(x,y,z);up.add(g);return g};
+G.body=mk(8,4);G.head=mk(0,0);G.tail=mk(12,-12);[[-4,3.5],[4,3.5],[-4,-9.5],[4,-9.5]].forEach(([x,z])=>G.legs.push(mk(7,z,x)));
+G.body.skin.position.set(0,-8,-4); // 몸은 가슴을 축으로 기운다(앉기)
+const wm=new THREE.MeshLambertMaterial();
+for(const k of[-1,1])[[16.4,.16],[15,0],[13.6,-.16]].forEach(([y,a])=>{const w=new THREE.Mesh(box,wm);w.scale.set(7,.22,.22);w.position.set(k*11.4,y+a*3.5,14.4);w.rotation.z=k*a;w.rotation.y=k*.2;w.castShadow=true;G.head.add(w)});
+const fill=(g,...maps)=>{for(const o of[...g.children]){g.remove(o);o.geometry.dispose()}maps.forEach(([m,s])=>g.add(blocks(m,s)));return g.children};
+// ── 도트 눈: 얼굴 앞면에 붙인 그림(한 칸 = 블록의 1/4)
+const cv=document.createElement("canvas");cv.width=32;cv.height=14;const tex=new THREE.CanvasTexture(cv);tex.magFilter=tex.minFilter=THREE.NearestFilter;tex.generateMipmaps=false;
+const face=new THREE.Mesh(new THREE.PlaneGeometry(17.6,7.7),new THREE.MeshBasicMaterial({map:tex,transparent:true,polygonOffset:true,polygonOffsetFactor:-2}));face.position.set(0,18.7,15.45);G.head.add(face);
+let eye="half";const gaze=[0,0]; // 눈동자가 옮겨 간 칸(도트)
+const sq=(x,y,a,b,p)=>Math.abs(x/a)**p+Math.abs(y/b)**p<=1;
+const EYES={soft:{shape:(x,y)=>sq(x,y,5.9,5.9,4.5),ink:(x,y)=>sq(x,y,3.9,4.2,4)},
+  half:{shape:(x,y)=>y>=-3.6&&sq(x,y,6.2,5.8,3.4),ink:(x,y)=>sq(x,y,3.4,3.9,3.4)},
+  cat:{shape:(x,y,o)=>{const v=y+o*.12;return Math.abs(x)<=6.6&&v>=-4.6*Math.sqrt(Math.max(0,1-(x/7)**2))&&v<=5*Math.sqrt(Math.max(0,1-(x/7)**2))},ink:(x,y)=>sq(x,y,2.9,5.2,2.6)}};
+function drawFace(m){const g=cv.getContext("2d");g.clearRect(0,0,32,14);const px=(x,y,c,w=1,h=1)=>{g.fillStyle=c;g.fillRect(Math.round(x),Math.round(y),w,h)};
+  const IRIS=IRISES[L.eye][1],LINE=mix(IRIS,"#000000",.2),CL=lum(coatOf(L.coat,L.color)[1])<.25&&!L.patterns.includes("point")?IRIS:INK;for(const side of[0,1]){const cx=side?24.5:6.5,cy=6.5,mir=side?-1:1;
+    if(m==="happy"||m==="sleep"){const pts=m==="happy"?[[-5,2],[-4,1],[-3,0],[-2,-1],[-1,-1],[0,-1],[1,-1],[2,-1],[3,0],[4,1],[5,2]]:[[-5,0],[-4,1],[-3,2],[-2,2],[-1,2],[0,2],[1,2],[2,2],[3,2],[4,1],[5,0]];
+      for(const[dx,dy]of pts)px(Math.round(cx-.5)+dx,7+dy,CL,1,2);if(m==="happy")px(side?27:1,10,"#f0a9c4",4,2);continue}
+    const E=EYES[eye],lx=gaze[0],ly=gaze[1],o=dx=>-dx*mir,ey=6.5,cx0=cx;// o = 눈꼬리 쪽
+    const lid=dx=>m==="sleepy"?.5:m==="sulk"?-1.7+dx*mir*.2:m==="read"?-2.4:-99; // 이 위는 눈꺼풀
+    const inside=(x,y)=>{const dx=x-cx0,dy=y-ey;return E.shape(dx,dy,o(dx))&&dy>=lid(dx)},iw=m==="wow"?.62:1;
+    for(let y=0;y<14;y++)for(let x=side?16:0;x<(side?32:16);x++){if(!inside(x,y))continue;
+      const edge=!inside(x-1,y)||!inside(x+1,y)||!inside(x,y-1)||!inside(x,y+1),dx=x-cx0-lx,dy=y-ey-ly;
+      px(x,y,edge?LINE:E.ink(dx/iw,dy/iw)?INK:IRIS)}
+    const top=Math.max(-3,Math.ceil(lid(0))+1);px(cx0-2.5+lx,ey+Math.max(top,Math.min(top+1,top+ly))+.5,WHITE,m==="wow"?1:2,m==="sleepy"?1:2)}
+  tex.needsUpdate=true}
+// ── 옷: 몸 블록에 꼭 맞게 절반 블록 한 겹을 두른다
+const solid=(i,j,k)=>bodyMap.has(K(Math.floor(i/2),Math.floor(j/2),Math.floor(k/2)));
+function shell(layers,test){const map=new Map();for(let i=-12;i<12;i++)for(let j=2;j<18;j++)for(let k=-16;k<10;k++){if(solid(i,j,k))continue;const x=(i+.5)*H,y=(j+.5)*H,z=(k+.5)*H,col=test(x,y,z,i,j,k);if(!col)continue;
+  let hit=false;for(let a=-layers;a<=layers&&!hit;a++)for(let b=-layers;b<=layers&&!hit;b++)for(let c=-layers;c<=layers;c++)if(solid(i+a,j+b,k+c)){hit=true;break}if(hit)map.set(K(i,j,k),[i,j,k,col])}return map}
+const W={vest:new THREE.Group(),scarf:new THREE.Group(),hat:new THREE.Group()};for(const k of["vest","scarf"]){W[k].position.set(0,-8,-4);G.body.add(W[k])}G.head.add(W.hat);
+/** 지금 생김새(L)로 고양이를 다시 쌓는다 */
+function build(){
+LIFT={short:-2.2,normal:0,long:4.4}[L.legs];const F=furAt("body",0,12,0,false);wm.color.set(lum(F)<.3?"#b5aebd":"#5b5168");
+bodyMap=sample(bodyF,[-11,11,1,19,-15,9],S);fill(G.body.skin,[bodyMap,S]);fill(G.head.skin,[sample(headF,[-13,13,9,33,1,19],S),S],...(L.ear==="pointy"?[[sample(pointyF,[-12,12,23,33,6,12],H),H]]:[]));fill(G.tail.skin,[sample(tailF(),[-6,6,-6,23,-18,6],S),S]);
+G.legs.forEach(g=>fill(g.skin,[sample((x,y,z)=>legF(x,y,z),[-4,4,-13,1,-4,5],S,7+LIFT),S]));
+fill(W.vest,[(shell(1,(x,y,z,i,j,k)=>z>-9.9&&z<1.1&&y>4.4?(k===-9||k===0?"#fff3d6":j%4===1&&(i+k)%2===0?"#fff3d6":"#2f9d8c"):null)),H]);
+const sc=shell(2,(x,y,z,i,j,k)=>z>2.2&&z<9.9&&y>(z>6.6?6.6:4.4)?((z>7.7?(i+24)%4<2:k%4<2)?"#e2574c":"#f7e7c4"):null);
+for(let j=2;j<9;j++)for(let i=3;i<6;i++)for(let k=9;k<10;k++)sc.set(K(i,j,k),[i,j,k,j===2?"#f7e7c4":j%4<2?"#e2574c":"#c9453b"]);fill(W.scarf,[sc,H]);
+const hat=sample((x,y,z)=>{if(Math.hypot(x,(y-32.4),z-7.7)<1.9)return"#fff3d6";if(y<26||!sup(x,y-26,z-7.7,4.9,5.6,5.6,2.4))return null;return y<28?"#fff3d6":(Math.floor(y/1.1)%3?"#e9a23b":"#d98a22")},[-7,7,25,35,0,15],H);
+fill(W.hat,[hat,H]);eyeKey=""}
+// ── 소품
+const prop=(f,b)=>{const g=new THREE.Group();g.add(blocks(sample(f,b,H),H));cat.add(g);return g};
+const book=prop((x,y,z)=>{const t=(y-1)*.35,ax=Math.abs(x);if(y<2.2&&ax<3&&z>19&&z<23)return"#a8703c";if(ax>8.8||y<2.2||y>12.2)return null;const d=z-19.2-t+ax*.12;if(d<0||d>2.2)return null;
+  if(d>1.1)return"#7a4fd0";if(ax<.6)return"#cfc4ae";return ax>1.6&&ax<7.6&&y>3.5&&Math.floor(y/1.1)%2===0?(y>9.8?"#5b5168":"#b9b2c6"):"#fffaf0"},[-10,10,0,13,18,26]);
+const lap=prop((x,y,z)=>{const ax=Math.abs(x);if(ax>7.7)return null;if(y<1.1&&z>14.3&&z<22)return ax<6.6&&z>15.4&&z<19.8&&(Math.floor(x/1.1)+Math.floor(z/1.1))%2===0?"#f4f1fa":"#b8b2c8";
+  const d=z-22-(y-1)*.2;if(y>1.1&&y<11&&d>=0&&d<=2.2){if(d>1.1)return Math.abs(x)<1.1&&y>4.4&&y<6.6?"#cdbcee":"#8d86a3";if(ax>6.6||y<2.2||y>9.9)return"#8d86a3";const r=Math.floor(y/1.1);return r%2===0&&x>-5&&x<-5+((r*7)%9)+2?["#7ee0a8","#f2b84b","#7fb8ff","#ff8fb0"][r/2%4]:"#1e1a2b"}return null},[-9,9,0,12,13,27]);
+const ground=new THREE.Mesh(new THREE.CylinderGeometry(24,24,1.6,48),new THREE.MeshLambertMaterial());ground.position.y=-.8;ground.receiveShadow=true;scene.add(ground);
+const theme=()=>ground.material.color.set(getComputedStyle(document.documentElement).getPropertyValue("--ground").trim());theme();
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change",theme);new MutationObserver(theme).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
+let yaw=.62,pitch=.2,drag=null,walking=false,gait=0;const still=matchMedia("(prefers-reduced-motion: reduce)").matches;
+stage.addEventListener("pointerdown",e=>{drag=[e.clientX,e.clientY];stage.setPointerCapture(e.pointerId)});
+stage.addEventListener("pointermove",e=>{if(!drag)return;yaw-=(e.clientX-drag[0])*.009;pitch=Math.max(-.02,Math.min(1.3,pitch+(e.clientY-drag[1])*.007));drag=[e.clientX,e.clientY]});
+for(const n of["pointerup","pointercancel"])stage.addEventListener(n,()=>drag=null);
+let eyeKey="",pose="stand",mood="basic";const on={scarf:true,vest:false,hat:false};
+const bar=(id,items,get,set)=>{const el=document.getElementById(id),bs=items.map(([k,t])=>{const b=document.createElement("button");b.type="button";b.id=id+"-"+k;b.textContent=t;b.onclick=()=>{set(k);sync()};el.append(b);return[k,b]});return()=>bs.forEach(([k,b])=>b.setAttribute("aria-pressed",get(k)))};
+const bars=[bar("poses",[["stand","서기"],["walk","걷기"],["read","책 읽기"],["type","타이핑"],["nap","잠자기"]],k=>pose===k,k=>{pose=k;mood=k==="nap"?"sleep":k==="read"?"read":"basic"}),
+  bar("moods",[["basic","기본"],["happy","웃음"],["sleepy","졸림"],["sulk","찡그림"],["wow","놀람"]],k=>mood===k,k=>{mood=k}),
+  bar("wear",[["scarf","목도리"],["vest","조끼"],["hat","털모자"]],k=>on[k],k=>{on[k]=!on[k]})];
+let who="yurumi",tab="cats";
+const setCat=k=>{who=k;L=Object.assign({},BASE,CATS[k][1],{patterns:[...(CATS[k][1].patterns||[])]});document.getElementById("name").textContent=CATS[k][0]};
+const edit=o=>{Object.assign(L,o);if(who)document.getElementById("name").textContent="나만의 고양이";who=null;build();sync()};
+bars.push(bar("cats",Object.entries(CATS).map(([k,v])=>[k,v[0]]),k=>who===k,k=>{setCat(k);build()}),
+  bar("pats",[["white","흰 반점"],["calico","삼색"],["tabby","줄무늬"],["point","포인트"],["re","무늬 다시 뽑기"]],k=>k!=="re"&&L.patterns.includes(k),k=>k==="re"?edit({seed:Math.random()*99}):edit({patterns:L.patterns.includes(k)?L.patterns.filter(p=>p!==k):[...L.patterns,k]})),
+  bar("tabs",[["cats","고양이"],["look","꾸미기"],["act","자세·표정"],["wear","옷"]],k=>tab===k,k=>{tab=k}));
+const OPT=[["coat","털 색",[...Object.entries(COATS).map(([k,v])=>[k,v[0]]),["custom","직접"]]],["color","직접 고른 색"],["eye","눈 색",Object.entries(IRISES).map(([k,v])=>[k,v[0]])],["fur","털 길이",[["short","단모"],["medium","중모"],["long","장모"]]],["ear","귀",[["pointy","뾰족"],["round","동글"],["fold","접힘"]]],["tail","꼬리",[["long","길쭉"],["fluffy","복슬"],["bob","짧음"]]],["build","체형",[["slim","날씬"],["normal","보통"],["chubby","통통"]]],["legs","다리",[["short","짧게"],["normal","보통"],["long","길게"]]]];
+const inputs=OPT.map(([k,t,o])=>{const l=document.createElement("label"),e=document.createElement(o?"select":"input");e.id="opt-"+k;l.append(t,e);if(o)for(const[v,n]of o)e.append(new Option(n,v));else e.type="color";e.addEventListener(o?"change":"input",()=>edit(o?{[k]:e.value}:{color:e.value,coat:"custom"}));document.getElementById("opts").append(l);return()=>{e.value=L[k]}});
+function sync(){inputs.forEach(f=>f());document.querySelectorAll("[data-p]").forEach(e=>e.hidden=e.dataset.p!==tab);bars.forEach(f=>f());for(const k in W)W[k].visible=on[k];eyeKey="";book.visible=pose==="read";lap.visible=pose==="type";drawFace(mood)}build();sync();
+new ResizeObserver(()=>{const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;ren.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix()}).observe(stage);
+// ── 시선: 손가락·마우스를 보고(3초), 없으면 할 일을 보거나 두리번거리다 이쪽을 본다. 고개가 반쯤 돌고 나머지는 눈동자가 간다
+let look=null,lookAt=-9,idle=[0,0],idleAt=0,yawH=0,pitH=0;const NECK=new THREE.Vector3(0,12,5),EYE=new THREE.Vector3(0,18.7,14),ray=new THREE.Raycaster();
+const seen=e=>{const b=stage.getBoundingClientRect();look=[(e.clientX-b.left)/b.width*2-1,1-(e.clientY-b.top)/b.height*2];lookAt=performance.now()/1000};
+stage.addEventListener("pointermove",seen);stage.addEventListener("pointerdown",seen);
+const angles=p=>{const d=p.clone().sub(EYE);return[Math.atan2(d.x,d.z),Math.atan2(d.y,Math.hypot(d.x,d.z))]};
+function wantGaze(t){
+  if(look&&t-lookAt<3){ray.setFromCamera({x:look[0],y:look[1]},cam);const n=cam.position.clone().sub(EYE),far=n.length();return angles(ray.ray.at(Math.max(20,far-30),new THREE.Vector3()))}
+  if(pose==="read"&&t%9<7.6){const u=t%1.9/1.9;return[(u<.85?-.28+.56*u/.85:.28-.56*(u-.85)/.15),-.5-.06*(Math.floor(t/1.9)%4)]}
+  if(pose==="type"&&t%8<6.4)return[Math.sin(t*1.3)*.16,-.42];
+  if(t>idleAt){idleAt=t+1.6+Math.random()*2.6;idle=Math.random()<.45?null:[(Math.random()-.5)*1.7,(Math.random()-.5)*.5]}
+  return idle||angles(cam.position)}
+const A={walk:0,sit:0,nap:0};let last=0;(function tick(now){requestAnimationFrame(tick);if(now/1000-last<.03)return;const t=now/1000,dt=Math.min(.05,t-last);last=t;
+  const goal={walk:+(pose==="walk"),sit:+(pose==="read"||pose==="type"),nap:+(pose==="nap")};for(const k in A)A[k]+=(goal[k]-A[k])*Math.min(1,dt*7);
+  const w=t*7,c=still?0:1,step=Math.abs(Math.sin(w))*A.walk,br=c*Math.sin(t*(2-A.nap)),blink=!still&&mood==="basic"&&t%4.2<.13;
+  let[gy,gp]=pose==="nap"?[0,0]:wantGaze(t);if(Math.abs(gy)>1.75)gy=gp=0;gy=Math.max(-1.1,Math.min(1.1,gy));gp=Math.max(-.7,Math.min(.7,gp));
+  yawH+=(gy*.5-yawH)*Math.min(1,dt*5);pitH+=(gp*.45-pitH)*Math.min(1,dt*5);
+  gaze[0]=Math.max(-2,Math.min(2,Math.round((gy-yawH)*5)));gaze[1]=Math.max(-1,Math.min(1,Math.round(-(gp-pitH)*4)));
+  const key=(blink?"sleep":mood)+gaze;if(key!==eyeKey){eyeKey=key;drawFace(blink?"sleep":mood)}
+  up.position.y=LIFT*(1-A.nap)+(L.legs==="short"?A.nap*0:0);G.body.rotation.x=-(.27+Math.max(0,LIFT)*.055)*A.sit;G.body.position.y=8+br*.12+step*.35-4.2*A.nap;
+  G.head.position.set(0,br*.18+step*.5+.6*A.sit-10*A.nap,1.2*A.nap);G.head.rotation.set(.02*br-pitH*(1-A.nap),yawH*(1-A.nap),c*Math.sin(t*.7)*.025*(1-A.nap));
+  G.head.position.add(NECK).sub(NECK.clone().applyEuler(G.head.rotation)); // 목을 축으로 돈다
+  G.tail.position.y=12-(3.6+Math.max(0,LIFT)*.7)*A.sit-6.5*A.nap+br*.1;G.tail.rotation.set(-.75*A.nap+c*Math.sin(t*1.1)*.05,0,c*Math.sin(t*(1.6-A.nap))*.16*(1-.6*A.nap));
+  G.legs.forEach((g,i)=>{const front=i<2,p=i===0||i===3?0:Math.PI;g.rotation.x=Math.sin(w+p)*.5*A.walk-(front?.35:1.35)*A.sit-(front?1.45:1.45)*A.nap;
+    g.position.y=7-(front?0:4.6+LIFT)*A.sit-5*A.nap+(front&&pose==="type"?Math.max(0,Math.sin(t*13+i*Math.PI))*1.1*A.sit*c:0);g.position.z=(front?3.5:-9.5)+(front?2.2:1)*A.sit});
+  const d=86*Math.max(1,1.15/cam.aspect);
+  cam.position.set(Math.sin(yaw)*Math.cos(pitch)*d,13+Math.sin(pitch)*d,Math.cos(yaw)*Math.cos(pitch)*d);cam.lookAt(0,13+Math.max(0,LIFT)*.6,-1);ren.render(scene,cam);window.__stats={frames:(window.__stats?window.__stats.frames:0)+1,calls:ren.info.render.calls,tris:ren.info.render.triangles}})(0);
+window.__pick=k=>{setCat(k);build();sync()};window.__view=(y,p)=>{yaw=y;pitch=p};
+})();
+</script>
