@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eyeSliver, pixelate, pixelCell, pixelFine, PIXEL_LOOK } from "./pixelate";
+import { eyeSliver, pixelate, pixelCell, pixelFine, pixelInner, PIXEL_LOOK } from "./pixelate";
 
 /** w×h 투명 그림에 칠하는 도구 */
 function canvas(w: number, h: number) {
@@ -108,6 +108,14 @@ describe("pixelate: 눈", () => {
 });
 
 describe("pixelCell · pixelFine", () => {
+  it("소품의 속은 잔 칸이 기기 2px 은 될 때만 잔 칸으로 그린다(1px 이면 원래 그림과 똑같아 보인다)", () => {
+    // 마당 기본 배율: 배율 1 모니터는 세 크기 모두 잔 칸이 1px, 배율 2 화면은 기본·크게만 2px 넘는다
+    for (const size of ["small", "normal", "large"]) expect(pixelInner(pixelCell(0.8, 1, size), pixelFine(0.8, 1, size))).toBe(false);
+    expect(pixelInner(pixelCell(0.8, 2, "small"), pixelFine(0.8, 2, "small"))).toBe(false);
+    expect(pixelInner(pixelCell(0.8, 2, "normal"), pixelFine(0.8, 2, "normal"))).toBe(true);
+    expect(pixelInner(pixelCell(0.8, 2, "large"), pixelFine(0.8, 2, "large"))).toBe(true);
+    expect(pixelInner(4, 1)).toBe(false);
+  });
   it("도트 한 칸은 기기 px 정수이고, 작게 < 기본 < 크게 순서로 굵어진다", () => {
     for (const [S, dpr] of [[0.6, 2], [0.8, 2], [1.2, 2], [0.8, 1]] as const) {
       const [s, n, l] = (["small", "normal", "large"] as const).map((k) => pixelCell(S, dpr, k));

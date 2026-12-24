@@ -52,6 +52,12 @@ export const pixelFine = (S, dpr, size) => {
   for (const k of [2, 3, 5, 7]) if (c % k === 0) return k;
   return 1;
 };
+/**
+ * 소품의 속을 잔 칸으로 그려도 되나(사용자 2026-12-24: 도트 속에 원래 그림이 그대로 보인다). cell = 도트 한 칸의 기기 px.
+ * 잔 칸이 기기 1px 이면 캔버스의 한 점과 같아 속이 원래 그림과 똑같아진다 — 잔 칸이 2px 은 돼야 도트로 보인다.
+ * 안 되면 속도 큰 칸으로 그린다. 눈·수염의 가늘기(pixelFine)는 그대로다
+ */
+export const pixelInner = (cell, fine) => fine > 1 && cell / fine >= 2;
 
 const BK = 8; // 한 칸에서 따로 세는 색 묶음 수
 const K_FILL = 1, K_LINE = 2, K_SHADOW = 3, K_GHOST = 4;
