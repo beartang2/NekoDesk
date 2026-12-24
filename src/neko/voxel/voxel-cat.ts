@@ -15,6 +15,8 @@ const mix = (a: readonly number[], b: readonly number[], t: number): RGB => [0, 
 const lum = (c: readonly number[]) => (c[0] * 0.299 + c[1] * 0.587 + c[2] * 0.114) / 255;
 const sup = (x: number, y: number, z: number, rx: number, ry: number, rz: number, p: number) => Math.abs(x / rx) ** p + Math.abs(y / ry) ** p + Math.abs(z / rz) ** p <= 1;
 const hash = (a: number, b: number) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
+/** 같은 색의 한 톤 짙은 것. 그늘색을 섞으면 주황 털이 때 탄 것처럼 탁해져서, 어둡게 한 만큼 진하게 한다 */
+const deeper = (c: RGB): RGB => { const l = lum(c) * 255 * 0.9; return c.map((v) => Math.max(0, Math.min(255, l + (v * 0.9 - l) * 1.3))) as RGB; };
 type Where = "body" | "head" | "ear" | "muzzle" | "leg" | "foot" | "tail";
 
 /** 자리마다의 털색. stripe = 줄무늬 자리인가 */
@@ -69,7 +71,7 @@ export function catMeshes(a: NekoAppearance): CatMeshes {
     const ax = Math.abs(x), w = 1.5 * hash(j, k + 7), ruff = long ? sup(x, y - 15.6, z - 8, 10.2 + w, 5 + w * 0.5, 5.6, 2.4) : a.fur === "medium" && sup(x, y - 15.6, z - 8, 10.1, 4, 5, 2.6);
     if (!skull(x, y, z) && !ruff) return null;
     if (z > 9 && (x / 3.9) ** 2 + ((y - 15) / 2.9) ** 2 <= 1) return cell(fur("muzzle", x, y, z));
-    return cell(fur("head", x, y, z, (y > 21.8 && ax > 2.2 && ax < 4.4) || (ax > 7 && y > 17.6 && y < 19.8 && z < 13)));
+    return cell(fur("head", x, y, z, (a.ear !== "fold" && y > 21.8 && ax > 2.2 && ax < 4.4) || (ax > 7 && y > 17.6 && y < 19.8 && z < 13)));
   });
   const H = S / 2, ears = new Grid(H);
   // 귀는 셋 다 같은 삼각형이다(2D 의 EAR_SHAPES 와 같은 뜻): 바깥 선은 머리 옆면에서 곧게, 안쪽 선은 정수리에서 비스듬히. 다른 건 높이와 끝뿐 —
@@ -90,7 +92,7 @@ export function catMeshes(a: NekoAppearance): CatMeshes {
   const FOLD: Record<number, [number, number, number]> = { 9: [2, 7, 25], 10: [2, 7, 25], 11: [2, 7, 25], 12: [3, 5, 24], 13: [3, 5, 24] };
   if (a.ear === "fold") ears.fill([-9, 9, 22, 30, 9 * H, 14 * H], (x, y, z) => {
     const k = Math.floor(z / H), c = Math.floor(Math.abs(x) / H), [c0, c1, top] = FOLD[k]; if (c < c0 || c > c1 || y > (top + 1) * H || head.get(Math.floor(x / S), Math.floor(y / S), Math.floor(z / S))) return null;
-    return cell(mix(fur("ear", x, y, z), [58, 44, 52], k > 9 ? 0.14 : 0));
+    const f = fur("ear", x, y, z); return cell(k > 9 ? deeper(f) : f);
   });
   const R = tailRadii(a), n = R.length, tail = R.map((w, i) => {
     // 마디는 앞 마디와 겹쳐, 휘어도 틈이 안 보인다. 줄무늬는 마디마다 번갈아
