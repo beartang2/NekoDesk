@@ -1,8 +1,8 @@
 # src 폴더 구조 계획
 
-2026-12-24 작성. 같은 날 A 단계 11걸음(파일 94개, 커밋 6f82b441 ~ 4da05546)과 B 단계 10걸음(파일 123개, 커밋 43b59672 ~ 935496d8)을 옮겼다. 걸음마다 한 커밋이다. B10(`neko/xmas`)은 철이 지난 뒤로 미뤘다(사용자 결정). C 단계 가운데 "정해야 할 것" 2번과 상관없는 세 걸음 C1 `agent/loop`·C2 `agent/llm`·C4 `agent/tools`(파일 57개, 커밋 d8b14a9d ~ 2df84649)도 옮겼다. C3 `agent/walk`·C5 `neko/self`·D 단계는 아직 옮기지 않았고, 아래 "정해야 할 것"에 답이 난 뒤 한 세션이 한 걸음씩 한다. 원격의 복셀 작업이 `src/agent/walk/voxel-draw.ts`를 새로 만들었다(C3의 목표 폴더와 같은 자리).
+2026-12-24 작성. 같은 날 A 단계 11걸음(파일 94개, 커밋 6f82b441 ~ 4da05546)과 B 단계 10걸음(파일 123개, 커밋 43b59672 ~ 935496d8)을 옮겼다. 걸음마다 한 커밋이다. B10(`neko/xmas`)은 철이 지난 뒤로 미뤘다(사용자 결정). C1 `agent/loop`·C2 `agent/llm`·C4 `agent/tools`(파일 57개, 커밋 d8b14a9d ~ 2df84649)를 옮겼고, "정해야 할 것" 2번이 "`agent` 밑에 둔다"로 정해져(사용자 결정) C3 `agent/walk`(15개, af44378b)와 D2 `agent/mind`(24개, a37b5440)도 옮겼다. C5 `neko/self`와 D1 `neko/giftbox`는 아직 옮기지 않았다. 원격의 복셀 작업이 `src/agent/walk/voxel-draw.ts`를 새로 만들었다(C3과 같은 폴더). `neko/usePixel`은 지웠다(사용자 결정).
 
-확인한 것: A 단계는 걸음마다 경로 다시 풀기·`tsc`·딸린 테스트, 끝에 전체 테스트와 `vite build`. B 단계는 걸음마다 경로 다시 풀기·`tsc`·전체 테스트(2,914건 통과), 끝에 `vite build`. C1·C2·C4도 걸음마다 경로 다시 풀기·`tsc`·전체 테스트(2,926건 통과), 끝에 `vite build`. `qa/` 안의 `/src/…` 경로 9개는 모두 있는 파일을 가리킨다. `npm run qa:neko`는 Playwright가 깔려 있지 않아 돌리지 못했다. 실제 앱을 띄워 보지는 않았다.
+확인한 것: A 단계는 걸음마다 경로 다시 풀기·`tsc`·딸린 테스트, 끝에 전체 테스트와 `vite build`. B 단계는 걸음마다 경로 다시 풀기·`tsc`·전체 테스트(2,914건 통과), 끝에 `vite build`. C1·C2·C3·C4·D2도 걸음마다 경로 다시 풀기·`tsc`·전체 테스트(2,926건 통과), 끝에 `vite build`. 기기 부하가 클 때 전체 테스트가 돌 때마다 다른 테스트 한두 개씩 떨어져서, C3부터는 `--maxWorkers=4`로 돌렸다. `qa/` 안의 `/src/…` 경로 9개는 모두 있는 파일을 가리킨다. `npm run qa:neko`는 Playwright가 깔려 있지 않아 돌리지 못했다. 실제 앱을 띄워 보지는 않았다.
 
 ## 한 줄 요약
 
@@ -77,7 +77,6 @@
 - 여러 곳이 불러 쓰는 파일: `nekoStore{2}`(67곳), `gifts{2}`(66곳).
 - 돌아가는 뼈대라 자주 고치거나 테스트가 경로로 읽는 파일: `nekoHost.ts`, `remoteNeko`와 그 테스트, `giftDrop.ts`, `useNekoDirector`와 그 테스트, `devTools.ts`, `roomHidden{2}`, `roomScene{2}`, `holding.ts`, `keepInside.ts`, `windowSync{2}`, `presence{2}`, `lead.ts`, `place{2}`, `panel.ts`, `NekoPanelWindow.tsx`, `ambient{2}`, `musicOut.test.ts`, `pixelHost.test.ts`.
 - 쉴 때 일을 시작시키는 작은 파일: `memoryTidy{2}`, `dream{2}`.
-- `usePixel{2}`: 제 테스트 말고는 쓰는 곳이 없다. 옮길 게 아니라 지울 후보다.
 - 2번 표의 결정을 기다리는 것: `PhonePanel{3}`, `ExpWindow`(tsx·css).
 
 `neko/engine/`과 `neko/director/`는 건드리지 않는다.
@@ -270,13 +269,13 @@ Rust 쪽(`src-tauri`)에는 프런트 경로를 빌드 때 읽는 곳이 없었�
 ## 6. 정해야 할 것
 
 1. **불편한 게 평평한 폴더인가, 크고 자주 고치는 파일인가.** `modularization-candidates.md`는 뒤쪽 얘기다. 폴더를 나눠도 `neko-engine.js`나 `tool-registry.ts`는 작아지지 않고, 옮길 때마다 같이 일하는 세션들이 이름 바뀜을 따라와야 한다. 제안: 지금은 "새 파일은 목표 폴더에"와 A 단계만 하고, 나머지는 그 폴더가 한가할 때 한다.
-2. **네코의 속마음은 어디에 두나.** `agent/mind`와 `agent/walk`(39개)는 에이전트 루프보다 `neko`에 더 기댄다. `agent` 밑에 둘지 `neko` 밑으로 보낼지 C 단계 전에 정해야 한 번만 옮긴다.
+2. **(정해짐 2026-12-24: `agent` 밑에 둔다.) 네코의 속마음은 어디에 두나.** `agent/mind`와 `agent/walk`(39개)는 에이전트 루프보다 `neko`에 더 기댄다. `agent` 밑에 둘지 `neko` 밑으로 보낼지 C 단계 전에 정해야 한 번만 옮긴다.
 3. **층 먼저인가 기능 먼저인가.** 이 계획은 층을 지켜서 `agent/walk`, `lib/walk`, `neko/walk`가 따로 생긴다. `src/features/walk` 식이 읽기는 더 깔끔하지만 경로 글자 1,445개를 거의 다 고쳐야 한다. 층 먼저를 권한다.
 4. **2번 표의 자리 옮기기 가운데 무엇을 할지.**
 5. **폴더 이름**: `rightpanel`, `giftbox`, `look`, `self`, `mind`, 그리고 `components`와 `neko` 양쪽에 생기는 `settings`.
 6. **누가 언제 옮기나.** 한 세션이, 한 걸음에 한 커밋으로, 다른 세션이 쉴 때.
 7. **문서와 주석의 옛 경로**(문서 164곳, 코드 주석 337곳쯤, Rust 주석 20곳)를 같은 커밋에서 고칠지, 나중에 할지, 그냥 둘지.
-8. **`neko/usePixel.ts`**는 제 테스트 말고 쓰는 곳이 없다. 지울지.
+8. **(정해짐 2026-12-24: 지웠다.)** `neko/usePixel.ts`는 제 테스트 말고 쓰는 곳이 없었다.
 9. **크리스마스 코드**는 철이 지난 뒤 옮길지, 아예 뺄지.
 
 ## modularization-candidates.md 와 다른 점
