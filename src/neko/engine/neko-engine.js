@@ -9614,6 +9614,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
    */
   function snap(tag, backdrop = null) {
     if (AWAY || paused || !canvas.width || !canvas.height) return false;
+    if (unseen) draw(); // 안 그리는 동안(복셀 무대)에도 사진은 지금 모습으로
     const { sx, sy, sw, sh } = snapCrop(), long = Math.max(sw, sh);
     // 원본보다 키우지 않는다(키우면 흐려질 뿐). 도트는 칸이 또렷하게 정수배로(최근접), 그 밖엔 부드럽게 줄인다
     const k = PIX ? Math.max(1, Math.floor(SNAP_PX / long)) : Math.min(1, SNAP_PX / long);
@@ -10591,7 +10592,29 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   // E4: 화면 모드는 창이 곧 세계라 clientX·clientY 가 그대로 세계 좌표다(캔버스는 움직이는 작은 영역일 뿐)
   function toStage(e) {
     if (WORLD) return [e.clientX, e.clientY];
-    const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top];
+    const r = canvas.getBoundingClientRect(), p = [e.clientX - r.left, e.clientY - r.top]; return pointMap ? pointMap(p[0], p[1]) : p;
+  }
+  let pointMap = null; // 복셀 무대: 화면에서 누른 자리 → 2D 무대 자리(setPointMap)
+  /**
+   * 복셀 무대(neko/voxel, 방·거실)가 매 프레임 읽는 지금 모습. 판단·움직임은 이 엔진이 하고 그리기만 저쪽이 한다. 안 그리는 동안
+   * (setShown(false))에는 그리기가 정하던 물건 누르기 칸(d.box)이 낡으니 여기서 맞춘다
+   */
+  function stageNow() {
+    const c = cat, on = c.perch && c.perch.fid ? c.perch : null, feet = GROUND.has(c.mode) ? floorY : Math.min(BASE_Y, c.y + standH() * S), in01 = (v) => clamp(v, 0, 1), top = c.jumpTop ? TOPS.find((t) => t.id === c.jumpTop) : null;
+    const inside = furniture.find((f) => furnInside(f));
+    return {
+      W, H, S, floorY: BASE_Y,
+      cat: {
+        x: c.x, lift: Math.max(0, BASE_Y - feet), turn: c.turn.x, mode: c.mode, sit: in01(c.sit.x), loaf: in01(c.loaf.x), lie: in01(c.lie.x), gait: c.gait, rot: GROUND.has(c.mode) ? 0 : c.rot * c.face,
+        expr: expression(), lid: c.lid.x, smile: c.smile.x, look: [c.pupil.x, c.pupil.y], activity: c.act ? c.act.key : null,
+        on: on ? { fid: on.fid, i: on.i } : top && top.fid ? { fid: top.fid, i: top.i } : null, inside: inside ? inside.id : null,
+      },
+      gifts: decor.filter((d) => !d.pending).map((d) => {
+        const L = decorLayout(d); d.box = d.hidden ? null : { x: L.x - L.w / 2, y: L.bottom - L.h, w: L.w, h: L.h };
+        return { id: d.id, shape: d.shape, x: L.x, bottom: L.bottom, w: L.w, h: L.h, u: L.u, rot: (d.rot || 0) + (d.wob ? d.wob.x * 0.1 : 0), hidden: !!d.hidden, drag: L.drag, wall: onWall(d) || (L.drag && !L.onFloor), lie: !!L.lie, on: !L.drag && !d.px && d.surface === "furniture" ? { fid: d.fid, i: d.fi } : null };
+      }),
+      furniture: furniture.filter((f) => f.slotW > 0).map((f) => ({ id: f.id, x: f.x, slotW: f.slotW, lamp: !!f.on, spin: f.spin || 0 })),
+    };
   }
   let press = null;
   /**
@@ -11116,6 +11139,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     // 화면 모드(docs/neko-screen-mode.md §9): E2 크기 고정 · E3 바닥
     setScale(v) { FIXED_S = Number.isFinite(v) ? clamp(v, 0.35, 1.4) : null; resize(); },
     setGround(y) { GROUND_Y = Number.isFinite(y) ? y : null; resize(); },
+    get stage() { return stageNow(); },
+    setPointMap(fn) { pointMap = typeof fn === "function" ? fn : null; },
     get region() { return { x: RX, y: RY, w: RW, h: RH }; },
     get held() { return cat.mode === "grabbed" ? [cat.scruff.x, cat.scruff.y] : null; },
     /** 지난 shiftWorld 뒤 새 좌표로 바꾼 옛 창 좌표 알림 수(호스트가 로그에) */

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { GiftShape } from "../engine/gift-shape";
 import { validateShape } from "../engine/gift-shape";
 import type { NekoAppearance } from "../engine/neko-engine";
+import type { Cloth } from "./voxel-wear";
 import { BLOCK, catFace, catMeshes, catPose, catStride, tailMatrices, tailRest } from "./voxel-cat";
 import { FURNITURE_SPOTS, voxelFurniture } from "./voxel-furniture";
 import { ident, mul, place, viewOf } from "./voxel-gl";
@@ -247,5 +248,50 @@ describe("변환", () => {
   });
   it("카메라가 보는 곳은 화면 가운데에 온다", () => {
     for (const half of [undefined, 40]) { const c = viewOf({ yaw: 0.7, pitch: 0.4, at: [3, 9, -2], dist: 120, aspect: 1.5, half }).m, p = mul(c, place(3, 9, -2)); expect(p[12] / p[15]).toBeCloseTo(0); expect(p[13] / p[15]).toBeCloseTo(0); expect(Math.abs(p[14] / p[15])).toBeLessThan(1); }
+  });
+});
+
+describe("네모를 블록에 맞추기", () => {
+  it("가운데 놓은 네모는 폭이 블록에 안 떨어져도 좌우가 같고, 속을 파도 네 벽이 다 남는다", () => {
+    for (let w = 6; w < 22; w += 0.7) for (const size of [0.6, 0.857, 1, 1.7]) {
+      const g = gridOf(validateVoxel({ parts: [{ t: "box", x: 0, y: 4, z: 0, w, h: 8, d: w, rad: 0, c: "red" }, { t: "box", x: 0, y: 8, z: 0, w: w - 2 * size, h: 12, d: w - 2 * size, rad: 0, c: "red", cut: true }] }), size)[0].grid, b = g.bounds();
+      expect(b.min[0] + b.max[0], `${w}/${size}`).toBeCloseTo(0); const j = Math.floor(5 / size), n = Math.round(b.max[0] / size);
+      for (const [i, k] of [[n - 1, 0], [-n, 0], [0, n - 1], [0, -n]]) expect(g.get(i, j, k), `${w}/${size} 벽 ${i},${k}`).toBeTruthy();
+    }
+  });
+  it("상자 가구는 양옆 벽이 다 있다", () => { const p = propOf(voxelFurniture("box"), "furniture"), g = p.parts[0].grid, b = g.bounds(); for (const x of [b.min[0] + 1, b.max[0] - 1]) expect(g.get(Math.floor(x / g.s), 3, 0)).toBeTruthy(); });
+});
+
+describe("옷(옷 그림을 몸 겉에 입힌다)", () => {
+  const RED: [number, number, number] = [220, 30, 30], CUFF: [number, number, number] = [30, 30, 220];
+  /** 다 덮는 옷감. 캔버스 없이 본만 바꿔 본다 */
+  const cloth = (cut: Cloth["cut"], o: Partial<Cloth> = {}): Cloth => ({ cut, short: false, at: (over) => (over && cut !== "cape" && cut !== "dress" ? null : RED), legs: [null, null, null, null], ...o });
+  const red = (v: Float32Array) => { let n = 0; for (let i = 0; i < v.length; i += STRIDE) if (v[i + 6] > 0.75 && v[i + 7] < 0.2 && v[i + 8] < 0.2) n++; return n; };
+  const lowest = (v: Float32Array, M: Float32Array) => { let y = Infinity; for (let i = 0; i < v.length; i += STRIDE) y = Math.min(y, M[1] * v[i] + M[5] * v[i + 1] + M[9] * v[i + 2] + M[13]); return y; };
+  it("덮는 자리만 옷 색이 되고, 나중 옷이 위에 온다", () => {
+    const bare = catMeshes(LOOK), half = catMeshes(LOOK, [cloth("top", { at: (o, x) => (!o && x > 0 ? RED : null) })]);
+    expect(red(bare.body.v)).toBe(0); expect(red(half.body.v)).toBeGreaterThan(100); for (let i = 0; i < half.body.v.length; i += STRIDE) if (half.body.v[i + 6] > 0.75 && half.body.v[i + 7] < 0.2) expect(half.body.v[i + 2]).toBeGreaterThan(-4.5);
+    expect(red(catMeshes(LOOK, [cloth("pants"), cloth("top", { at: (o) => (o ? null : CUFF) })]).body.v)).toBe(0);
+  });
+  it("소매는 다리의 그 몫까지만 덮고 끝동이 있다", () => {
+    const m = catMeshes({ ...LOOK, legs: "long" }, [cloth("top", { legs: [null, { reach: 0.5, col: RED, cuff: CUFF }, null, { reach: 0.5, col: RED, cuff: CUFF }] })]);
+    expect(red(m.legs[0].v) + red(m.legs[1].v)).toBeGreaterThan(0); expect(red(m.legs[2].v)).toBe(0); expect(red(m.legs[6].v) + red(m.legs[7].v)).toBe(0);
+    let cuff = 0; for (const l of m.legs.slice(0, 2)) for (let i = 0; i < l.v.length; i += STRIDE) if (l.v[i + 8] > 0.75 && l.v[i + 6] < 0.2) cuff++; expect(cuff).toBeGreaterThan(0);
+  });
+  it("망토와 치마는 어느 자세에서도 바닥을 안 뚫는다", () => {
+    for (const legs of ["short", "normal", "long"] as const) for (const build of ["slim", "normal", "chubby"] as const) for (const pose of [{ t: 0.7 }, { t: 0, sit: 1 }, { t: 0, sit: 0.5 }, { t: 0, nap: 1 }, { t: 1, walk: 1, gait: 2 }]) {
+      const a = { ...LOOK, legs, build }, floor = 0, cape = catMeshes(a, [cloth("cape")]), M = catPose(pose, cape, ident()), skirt = catMeshes(a, [cloth("dress")]);
+      cape.drape!.rows.forEach((g, i) => expect(lowest(g.v, M.drape[i]), `${legs} ${build} ${JSON.stringify(pose)} ${i}`).toBeGreaterThan(floor - 1.3));
+      expect(lowest(skirt.body.v, catPose(pose, skirt, ident()).body), `치마 ${legs} ${build} ${JSON.stringify(pose)}`).toBeGreaterThan(Math.min(floor, lowest(catMeshes(a).body.v, catPose(pose, skirt, ident()).body)) - 1.3);
+    }
+    expect(catMeshes(LOOK, [cloth("cape", { short: true })]).drape!.rows.length).toBeLessThan(catMeshes(LOOK, [cloth("cape")]).drape!.rows.length); expect(catPose({ t: 0 }, FLAT, ident()).drape).toEqual([]);
+  });
+  it("망토는 목에 매여 있다: 걸으면 목은 가만있고 끝으로 갈수록 크게 나부끼며, 띠가 끊기지 않고 등을 파고들지 않는다", () => {
+    const m = catMeshes(LOOK, [cloth("cape")]), n = m.drape!.rows.length, at = (gait: number) => catPose({ t: 0, still: true, walk: 1, gait }, m, ident()), swing = (i: number) => { const y = Array.from({ length: 24 }, (_, g) => at((g / 24) * Math.PI * 2)).map((M) => M.drape[i][13] - M.body[13]); return Math.max(...y) - Math.min(...y); };
+    expect(m.drape!.z).toBeGreaterThan(2); expect(swing(0)).toBeLessThan(0.05); expect(swing(n - 1)).toBeGreaterThan(swing(Math.floor(n / 2)) + 0.3);
+    for (const pose of [{ t: 0 }, { t: 0, sit: 1 }, { t: 0, walk: 1, gait: 1 }, { t: 0, nap: 1 }]) {
+      const M = catPose(pose, m, ident()); for (let i = 1; i < n; i++) { const a = M.drape[i - 1], b = M.drape[i], L = m.drape!.step; expect(Math.hypot(a[13] - a[9] * L - b[13], a[14] - a[10] * L - b[14])).toBeLessThan(0.01); }
+      const I = M.body; for (const d of M.drape) { const y = (d[13] - I[13]) * I[5] + (d[14] - I[14]) * I[6], z = (d[13] - I[13]) * I[9] + (d[14] - I[14]) * I[10]; if (z > m.drape!.back) expect(y).toBeGreaterThan(m.drape!.y - 0.2); }
+    }
   });
 });

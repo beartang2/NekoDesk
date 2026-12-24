@@ -19,6 +19,7 @@ export function NekoDevSection() {
   const perchDebug = useDevTools((s) => s.perchDebug);
   const walk = useDevTools((s) => s.walk);
   const director = useDevTools((s) => s.director);
+  const voxel = useDevTools((s) => s.voxel);
   const forceFeeling = useDevTools((s) => s.forceFeeling);
   const [walkSays, setWalkSays] = useState<string | null>(null);
   const [log, setLog] = useState<string | null>(null);
@@ -55,6 +56,9 @@ export function NekoDevSection() {
 
       <SwitchRow label="캣타워 표시" checked={perchDebug} onChange={setPerchDebug} />
       <p className="settings-section__desc">마당에서 창마다 발판(초록)·벽(파랑)과 빠진 이유를 화면에 표시합니다.</p>
+
+      {!IS_PHONE && <SwitchRow label="복셀 방·거실" checked={voxel} onChange={(on) => useDevTools.setState({ voxel: on })} />}
+      {!IS_PHONE && <p className="settings-section__desc">방과 거실을 블록으로 그립니다. 활동 소품과 모자·목도리는 아직 안 보입니다.</p>}
 
       <div className="ui-switch-row">
         <span>산책</span>

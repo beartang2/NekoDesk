@@ -27,6 +27,12 @@ const MAX_FEED_PER_DAY = 999;
 // 처음 켠 날이 달라 가장 이른 날로 따로 맞춘다(neko_needs 의 born — 나중에 쓴 기기가 이기는 이 키로는 늦은 날이 이길 수 있다)
 const SETTINGS_KEY = "cat_rpg_state";
 /**
+ * 네코 생일은 프로젝트의 첫 커밋 날이다(사용자 2026-12-24). 이 날까지 이미 쓰던 앱의 네코만 그날로 앞당긴다 — 그 뒤에 새로 깐 앱의 네코는 처음 켠
+ * 날이 생일이다. 다른 기기에는 '더 이른 날' 맞추기로 저절로 간다
+ */
+export const NEKO_BORN = "2026-03-30", BORN_UNTIL = "2026-12-25";
+export const bornOf = (birthday: string): string => (birthday > NEKO_BORN && birthday <= BORN_UNTIL ? NEKO_BORN : birthday);
+/**
  * 1분 틱마다 쓰면 15초 동기화마다 서버 기록이 쌓인다. 밥·놀이가 이만큼 바뀌었거나 SAVE_EVERY_MS 가 지났을 때,
  * 또는 밥 주기·놀아 주기 때만 쓴다. 저장 값은 그 값을 잰 때(lastTick)와 같이 있어 읽는 쪽이 지난 만큼 줄인다
  */
@@ -72,7 +78,8 @@ async function loadState(): Promise<CatRpgState> {
   try {
     const raw = await settingsApi.get(SETTINGS_KEY);
     if (!raw) return makeDefault();
-    return JSON.parse(raw) as CatRpgState;
+    const s = JSON.parse(raw) as CatRpgState;
+    return { ...s, birthday: bornOf(s.birthday) };
   } catch {
     return makeDefault();
   }
