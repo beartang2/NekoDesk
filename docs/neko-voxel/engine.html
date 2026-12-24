@@ -15,13 +15,13 @@ h1{font-size:19px;margin:0}.bar{display:flex;flex-wrap:wrap;gap:6px}
 button{min-height:38px;padding:5px 12px;border:0;border-radius:8px;background:var(--chip);color:var(--ink);font:600 14px var(--ui);cursor:pointer}
 button[aria-pressed="true"]{background:var(--on);color:var(--on-ink)}button:focus-visible{outline:2px solid var(--on);outline-offset:2px}
 #flats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));max-width:720px;width:100%;margin:0 auto}#flats canvas{width:100%;height:auto}
-#stage{flex:1;min-height:0;min-width:0;position:relative;touch-action:none;cursor:grab}#stage.framed{flex:none;margin:auto;border-radius:10px;overflow:hidden;background:var(--chip);cursor:default}#gl{position:absolute;inset:0;width:100%;height:100%;display:block}
+#stage{flex:1;min-height:0;min-width:0;position:relative;touch-action:none;cursor:grab}#stage.framed{flex:none;margin:auto;border-radius:10px;overflow:hidden;background:var(--chip);cursor:default}#cam{position:absolute;top:6px;right:6px;min-height:0;width:30px;height:30px;padding:0;display:grid;place-items:center;border-radius:8px;opacity:.85}#gl{position:absolute;inset:0;width:100%;height:100%;display:block}
 .foot{display:flex;flex-wrap:wrap;gap:2px 16px;color:var(--muted);font-size:13px}.foot p{margin:0}
 </style>
 <div class="app">
   <h1>유르미 복셀 엔진</h1><div class="bar" id="tabs" role="group" aria-label="무엇을 볼까"></div>
   <div class="bar" id="where" role="group" aria-label="방인가 거실인가" hidden></div><div class="bar" id="shots" role="group" aria-label="구도" hidden></div><div class="bar" id="twice" role="group" aria-label="크기" hidden></div>
-  <div id="flats" hidden></div><div id="stage" role="img" aria-label="블록으로 쌓은 네코와 물건"><canvas id="gl"></canvas></div>
+  <div id="flats" hidden></div><div id="stage" role="img" aria-label="블록으로 쌓은 네코와 물건"><canvas id="gl"></canvas><button type="button" id="cam" aria-label="카메라 구도 바꾸기" hidden><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.4"/></svg></button></div>
   <div class="bar" id="cats" role="group" aria-label="고양이"></div><div class="bar" id="ears" role="group" aria-label="귀"></div><div class="foot"><p id="note"></p><p id="stat"></p></div>
 </div>
 <script src="voxel-engine.js"></script>

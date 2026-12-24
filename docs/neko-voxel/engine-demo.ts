@@ -118,11 +118,16 @@ function addRoom(w: number, d: number, h: number, [wi, wj]: readonly [number, nu
  * turn = 가구를 제자리에서 돌려 놓는 각. 거실은 납작한 띠라 카메라를 돌리면 벽이 화면 밖으로 나간다. 깊이를 옆으로 미는 것도 해 봤지만 공과 네코가 찌그러져
  * 가구만 돌린다
  */
-interface Shot { yaw: number; pitch: number; turn: number }
-const SHOTS: Record<"room" | "dock", { h: number; w: number; tall: number; shots: [string, Shot][] }> = {
-  room: { w: 228, h: 200, tall: CAT_H / 0.33, shots: [["정면", { yaw: 0, pitch: 0.24, turn: 0 }], ["모서리에서", { yaw: 0.62, pitch: 0.42, turn: 0 }]] },
-  dock: { w: 1180, h: 170, tall: CAT_H / 0.4, shots: [["정면", { yaw: 0, pitch: 0.24, turn: 0 }], ["비스듬히", { yaw: 0, pitch: 0.4, turn: 0.5 }]] },
+interface Shot { name: string; yaw: number; pitch: number; turn: number; /** 화면 높이(px)와 그만큼에 담기는 세계 높이 */ h: number; tall: number }
+const ROOM = { w: 94, d: 64, h: 66 };
+const SHOTS: Record<"room" | "dock", { w: number; shots: Shot[] }> = {
+  // 방: 같은 방을 카메라 버튼으로 돌려 본다(사용자 2026-12-24)
+  room: { w: 228, shots: [{ name: "정면", yaw: 0, pitch: 0.26, turn: 0, h: 200, tall: (ROOM.w * 200) / 228 - 1 }, { name: "모서리에서", yaw: 0.62, pitch: 0.42, turn: 0, h: 200, tall: 101 }] },
+  dock: { w: 1180, shots: [{ name: "정면", yaw: 0, pitch: 0.24, turn: 0, h: 170, tall: CAT_H / 0.4 }, { name: "비스듬히", yaw: 0, pitch: 0.4, turn: 0.5, h: 170, tall: CAT_H / 0.4 }, { name: "비스듬히, 높이 240", yaw: 0, pitch: 0.4, turn: 0.5, h: 240, tall: CAT_H / 0.283 }] },
 };
+/** 방의 카메라: 정면은 바닥 앞 끝이 화면 아래에 오고, 모서리에서는 방 가운데를 본다 */
+const roomCam = (i: number) => { const c = SHOTS.room.shots[i]; return { yaw: c.yaw, pitch: c.pitch, half: c.tall / 2, at: (i ? [0, 25, 30] : [0, c.tall / 2 / Math.cos(c.pitch), ROOM.d]) as [number, number, number] }; };
+let glide: { t: number; from: ReturnType<typeof roomCam>; to: ReturnType<typeof roomCam> } | null = null;
 let where: "room" | "dock" = "room", shotAt = 0, twice = false;
 let tab = "room", pick = 0, yaw = 0.6, pitch = 0.32, at: [number, number, number] = [0, 20, 0], half = 60, wide = 80;
 const K = SCALE.furniture, names = Object.keys(CATS);
@@ -137,14 +142,13 @@ function build() {
     addProp(FLATS["사과"][1], "gift", 14, 40, 78, { loose: true, round: true, flat: FLATS["사과"][0] }); addProp(GIFTS["공"], "gift", -28, 60, 74, { loose: true, round: true }); addProp(FLATS["물고기"][1], "gift", -8, 30, 80, { loose: true, flat: FLATS["물고기"][0] });
     at = [-4, 38, 38]; half = 74; wide = 100;
   } else if (tab === "shot") {
-    const o = SHOTS[where], sh = o.shots[shotAt][1], W = (o.tall * stage.clientWidth) / Math.max(1, stage.clientHeight), corner = sh.yaw !== 0, sp = Math.sin(sh.pitch), cp = Math.cos(sh.pitch);
-    ({ yaw, pitch } = sh); half = o.tall / 2; wide = 0;
-    // 정면·비스듬히는 벽과 바닥이 화면을 채운다. 모서리에서는 방 하나가 통째로 보인다
-    const d = corner ? 64 : where === "room" ? 74 : 66, w = corner ? 79 : W + 20, floor = d * sp, h = corner ? 52 : (o.tall - floor) / cp + 12;
-    addRoom(w, d, h, where === "dock" ? [Math.round(W * 0.005 / 4.4), 5] : corner ? [1, 4] : [2, 8]); at = corner ? [0, 21, 30] : [0, o.tall / 2 / cp, d];
-    const X = (u: number) => u * (corner ? 79 : W), tight = where === "dock" && W < 330, put: [FurnitureKind, number, number][] = where === "room" ? [["cattower", X(-0.27), 18], ["box", X(0.26), corner ? 50 : 46]] : tight ? [["cattower", X(-0.36), 17], ["sofa", X(0.05), 18], ["box", X(0.38), 34]] : [["cattower", X(-0.42), 17], ["sofa", X(-0.2), 18], ["lamp", X(-0.075), 14], ["wheel", X(0.14), 18], ["table", X(0.29), 22], ["box", X(0.42), 34]];
+    const room = where === "room", sh = SHOTS[where].shots[shotAt], W = room ? ROOM.w : (sh.tall * stage.clientWidth) / Math.max(1, stage.clientHeight), sp = Math.sin(sh.pitch), cp = Math.cos(sh.pitch), d = room ? ROOM.d : sh.h > 200 ? 84 : 66, tight = !room && W < 330;
+    wide = 0; glide = null;
+    if (room) { ({ yaw, pitch, half, at } = roomCam(shotAt)); addRoom(ROOM.w, d, ROOM.h, [0, 6]); }
+    else { yaw = 0; pitch = sh.pitch; half = sh.tall / 2; at = [0, half / cp, d]; addRoom(W + 20, d, (sh.tall - d * sp) / cp + 12, [Math.round((W * 0.005) / 4.4), 5]); }
+    const X = (u: number) => u * W, put: [FurnitureKind, number, number][] = room ? [["cattower", X(-0.27), 18], ["box", X(0.26), 42]] : tight ? [["cattower", X(-0.36), 17], ["sofa", X(0.05), 18], ["box", X(0.38), 34]] : [["cattower", X(-0.42), 17], ["sofa", X(-0.2), 18], ["lamp", X(-0.075), 14], ["wheel", X(0.14), 18], ["table", X(0.29), 22], ["box", X(0.42), 34]];
     for (const [n, x, z] of put) addProp(voxelFurniture(n), "furniture", x, 0, z + (sh.turn ? 5 : 0), { ry: sh.turn * (x > 0 ? -1 : 1) });
-    addHero(me, put.flatMap(([n, x, z]) => FURNITURE_SPOTS[n].map((q) => { const a = sh.turn * (x > 0 ? -1 : 1), c = Math.cos(a), e = Math.sin(a); return { p: [x + (q.x * c + q.z * e) * K, q.y * K + 0.5, z + (sh.turn ? 5 : 0) + (q.z * c - q.x * e) * K] as V3, act: q.act as Act }; })), { w: corner ? 79 : W, d });
+    addHero(me, put.flatMap(([n, x, z]) => FURNITURE_SPOTS[n].map((q) => { const a = sh.turn * (x > 0 ? -1 : 1), c = Math.cos(a), e = Math.sin(a); return { p: [x + (q.x * c + q.z * e) * K, q.y * K + 0.5, z + (sh.turn ? 5 : 0) + (q.z * c - q.x * e) * K] as V3, act: q.act as Act }; })), { w: W, d });
     addProp(GIFTS["공"], "gift", X(0.02), 20, d - 22, { loose: true, round: true }); addProp(FLATS["사과"][1], "gift", X(-0.3), 12, d - 14, { loose: true, round: true, flat: FLATS["사과"][0] });
     if (where === "dock" && !tight) { addProp(GIFTS["컵케이크"], "gift", X(0.29), 7.9 * K, 22, { loose: true }); addProp(GIFTS["선인장"], "gift", X(-0.32), 2, 24, { loose: true }); addProp(FLATS["물고기"][1], "gift", X(0.22), 10, d - 16, { loose: true, flat: FLATS["물고기"][0] }); }
   } else if (tab === "cat") { names.forEach((n, i) => addCat(CATS[n], (i % 3) * 44 - 44, 0, i < 3 ? -26 : 26, 0.15, i === pick ? "walk" : i === 4 ? "sit" : "idle", (["basic", "basic", "happy", "wow", "sulk", "sleepy"] as const)[i], i * 1.7)); at = [0, 14, 0]; half = 50; wide = 70; }
@@ -153,18 +157,19 @@ function build() {
   else { Object.values(FLATS).forEach(([a, g], i) => addProp(g, "gift", (i % 4) * 26 - 39, 0, i < 4 ? 0 : 30, { flat: a })); at = [0, 9, 0]; half = 20; wide = 54; }
   $("stat").textContent = `삼각형 ${held.reduce((n, m) => n + m.tris, 0).toLocaleString()}개`;
 }
-const NOTE: Record<string, string> = { shot: "앱의 방과 거실 크기 그대로입니다. 방과 거실, 구도를 바꿔 가며 보세요. 물건은 여기서도 던져집니다.", room: "물건을 잡아 던져 보세요. 톡 치면 튀어 오르고, 네코도 지나가다 물건을 밉니다. 빈 곳을 끌면 돌아갑니다.", cat: "앱의 꾸미기 값을 그대로 넣은 여섯 마리입니다. 고양이를 고르고 귀를 바꿔 보세요.", furn: "기본 가구 여섯 개를 새 형식으로 적은 것입니다. 색은 포인트 색을 따라갑니다.", gift: "모델이 적어 올 입체 형식의 선물입니다. 비행기 프로펠러는 돌고 버섯은 빛납니다.", flat: "위는 지금 앱의 2D 선물, 아래는 이름과 설명을 보고 입체로 바꾼 것입니다. 끌어서 위와 뒤도 보세요." };
+const NOTE: Record<string, string> = { shot: "앱의 방과 거실 크기 그대로입니다. 방과 거실, 구도를 바꿔 가며 보세요. 방은 오른쪽 위 카메라 버튼으로 돌립니다. 물건은 여기서도 던져집니다.", room: "물건을 잡아 던져 보세요. 톡 치면 튀어 오르고, 네코도 지나가다 물건을 밉니다. 빈 곳을 끌면 돌아갑니다.", cat: "앱의 꾸미기 값을 그대로 넣은 여섯 마리입니다. 고양이를 고르고 귀를 바꿔 보세요.", furn: "기본 가구 여섯 개를 새 형식으로 적은 것입니다. 색은 포인트 색을 따라갑니다.", gift: "모델이 적어 올 입체 형식의 선물입니다. 비행기 프로펠러는 돌고 버섯은 빛납니다.", flat: "위는 지금 앱의 2D 선물, 아래는 이름과 설명을 보고 입체로 바꾼 것입니다. 끌어서 위와 뒤도 보세요." };
 const TABS = [["room", "한 방에"], ["shot", "방·거실 구도"], ["cat", "네코"], ["furn", "가구"], ["gift", "선물"], ["flat", "2D 선물 바꾸기"]];
 const bar = (id: string, list: string[], get: () => number, set: (i: number) => void) => { const bs = list.map((t, i) => { const b = document.createElement("button"); b.type = "button"; b.textContent = t; b.id = `${id}-${i}`; b.onclick = () => { set(i); sync(); }; $(id).append(b); return b; }); return () => bs.forEach((b, i) => b.setAttribute("aria-pressed", String(get() === i))); };
 const EARS = ["pointy", "round", "fold"] as const;
 const bars = [bar("tabs", TABS.map((t) => t[1]), () => TABS.findIndex((t) => t[0] === tab), (i) => { tab = TABS[i][0]; yaw = tab === "room" ? 0.6 : tab === "flat" ? 0.35 : 0.4; pitch = tab === "flat" ? 0.42 : tab === "furn" || tab === "cat" ? 0.42 : 0.3; }), bar("cats", names, () => pick, (i) => { pick = i; }),
   bar("ears", ["뾰족 귀", "짧은 귀", "접힌 귀"], () => EARS.indexOf(CATS[names[pick]].ear ?? "pointy"), (i) => { CATS[names[pick]].ear = EARS[i]; }),
-  bar("where", ["방", "거실"], () => +(where === "dock"), (i) => { where = i ? "dock" : "room"; }), bar("twice", ["두 배로"], () => (twice ? 0 : -1), () => { twice = !twice; })];
-const shotBtns = [0, 1].map((i) => { const b = document.createElement("button"); b.type = "button"; b.id = `shot-${i}`; b.onclick = () => { shotAt = i; sync(); }; $("shots").append(b); return b; });
+  bar("where", ["방", "거실"], () => +(where === "dock"), (i) => { where = i ? "dock" : "room"; shotAt = 0; }), bar("twice", ["두 배로"], () => (twice ? 0 : -1), () => { twice = !twice; })];
+const shotBtns = [0, 1, 2].map((i) => { const b = document.createElement("button"); b.type = "button"; b.id = `shot-${i}`; b.onclick = () => { shotAt = i; sync(); }; $("shots").append(b); return b; });
+$("cam").onclick = () => { const to = 1 - shotAt; shotAt = to; if (calm) { sync(); return; } glide = { t: 0, from: { yaw, pitch, half, at }, to: roomCam(to) }; $("cam").title = SHOTS.room.shots[1 - to].name; };
 /** 구도 탭은 무대를 앱의 크기로 줄이고, 나머지 탭은 남는 자리를 다 쓴다 */
 function frame() {
-  const on = tab === "shot", o = SHOTS[where], k = where === "room" && twice ? 2 : 1; stage.classList.toggle("framed", on); stage.style.width = on ? `min(100%, ${o.w * k}px)` : ""; stage.style.height = on ? `${o.h * k}px` : "";
-  for (const id of ["where", "shots"]) $(id).hidden = !on; $("twice").hidden = !on || where !== "room"; shotBtns.forEach((b, i) => { b.textContent = `${i + 1}. ${o.shots[i][0]}`; b.setAttribute("aria-pressed", String(shotAt === i)); });
+  const on = tab === "shot", o = SHOTS[where], k = where === "room" && twice ? 2 : 1; stage.classList.toggle("framed", on); stage.style.width = on ? `min(100%, ${o.w * k}px)` : ""; stage.style.height = on ? `${o.shots[shotAt].h * k}px` : "";
+  $("where").hidden = !on; $("shots").hidden = !on || where === "room"; $("cam").hidden = !on || where !== "room"; $("twice").hidden = !on || where !== "room"; shotBtns.forEach((b, i) => { b.hidden = !o.shots[i]; b.textContent = `${i + 1}. ${o.shots[i]?.name}`; b.setAttribute("aria-pressed", String(shotAt === i)); });
 }
 function sync() { bars.forEach((f) => f()); $("cats").hidden = tab === "flat"; $("ears").hidden = tab !== "cat"; $("note").textContent = NOTE[tab]; frame(); fit(); build(); }
 Object.values(FLATS).forEach(([, g]) => { const c = document.createElement("canvas"); c.width = c.height = 180; $("flats").append(c); drawShape(c.getContext("2d")!, validateShape(g), 90, 166, 4.7, 5); });
@@ -174,7 +179,7 @@ function rayAt(e: PointerEvent): { o: V3; d: V3 } {
   const r = stage.getBoundingClientRect(), a = r.width / r.height, H = Math.max(half, wide / a), x = ((e.clientX - r.left) / r.width * 2 - 1) * H * a, y = (1 - (e.clientY - r.top) / r.height * 2) * H, [sy, cy, sp, cp] = [Math.sin(yaw), Math.cos(yaw), Math.sin(pitch), Math.cos(pitch)];
   const back: V3 = [sy * cp, sp, cy * cp], right: V3 = [cy, 0, -sy], u: V3 = [-sy * sp, cp, -cy * sp]; const o = [0, 1, 2].map((q) => at[q] + right[q] * x + u[q] * y + back[q] * 300) as V3, d = back.map((v) => -v) as V3; return { o, d };
 }
-stage.addEventListener("pointerdown", (e) => {
+stage.addEventListener("pointerdown", (e) => { if ((e.target as Element).closest("#cam")) return;
   stage.setPointerCapture(e.pointerId); const { o, d } = rayAt(e); let best = Infinity, hit: Body | null = null;
   for (const { b } of things) { let lo = 0, hi = Infinity; const c = [b.p[0], b.p[1] + b.h / 2, b.p[2]], q = [b.hx + 1.5, b.h / 2 + 1.5, b.hz + 1.5]; for (let a = 0; a < 3; a++) { const i = 1 / (d[a] || 1e-9), s = (c[a] - q[a] - o[a]) * i, t = (c[a] + q[a] - o[a]) * i; lo = Math.max(lo, Math.min(s, t)); hi = Math.min(hi, Math.max(s, t)); } if (lo < hi && lo < best) { best = lo; hit = b; } }
   if (hit) grab = { b: hit, deep: best + hit.hx, to: [...hit.p], from: [e.clientX, e.clientY], t: performance.now(), moved: false }; else drag = [e.clientX, e.clientY];
@@ -192,6 +197,6 @@ function live(dt: number, t: number) {
 function fit() { view.resize(stage.clientWidth, stage.clientHeight, Math.min(2, devicePixelRatio || 1)); }
 let wasW = 0; new ResizeObserver(() => { fit(); if (tab === "shot" && where === "dock" && Math.abs(stage.clientWidth - wasW) > 40) build(); wasW = stage.clientWidth; }).observe(stage); sync();
 let last = 0;
-const tick = (ms: number) => { requestAnimationFrame(tick); if (ms - last < 30) return; const dt = (ms - last) / 1000; last = ms; const aspect = stage.clientWidth / Math.max(1, stage.clientHeight), v = viewOf({ yaw, pitch, at, dist: 400, half: Math.max(half, wide / aspect), aspect }), out: Draw[] = []; live(Math.min(0.05, dt), ms / 1000); for (const i of items) i.draw(ms / 1000, motionNow(), out, v.face); view.draw(v.m, out); (window as unknown as Record<string, unknown>)["__frames"] = (((window as unknown as Record<string, number>)["__frames"] ?? 0) + 1); };
+const tick = (ms: number) => { requestAnimationFrame(tick); if (ms - last < 30) return; const dt = (ms - last) / 1000; last = ms; if (glide) { const g = glide; g.t = Math.min(1, g.t + dt / 0.7); const e = g.t * g.t * (3 - 2 * g.t), mix = (a: number, b: number) => a + (b - a) * e; yaw = mix(g.from.yaw, g.to.yaw); pitch = mix(g.from.pitch, g.to.pitch); half = mix(g.from.half, g.to.half); at = [0, 1, 2].map((q) => mix(g.from.at[q], g.to.at[q])) as [number, number, number]; if (g.t >= 1) glide = null; } const aspect = stage.clientWidth / Math.max(1, stage.clientHeight), v = viewOf({ yaw, pitch, at, dist: 400, half: Math.max(half, wide / aspect), aspect }), out: Draw[] = []; live(Math.min(0.05, dt), ms / 1000); for (const i of items) i.draw(ms / 1000, motionNow(), out, v.face); view.draw(v.m, out); (window as unknown as Record<string, unknown>)["__frames"] = (((window as unknown as Record<string, number>)["__frames"] ?? 0) + 1); };
 requestAnimationFrame(tick);
-(window as unknown as Record<string, unknown>)["__demo"] = { view: (y: number, p: number) => { yaw = y; pitch = p; }, things: () => things.map((q) => ({ n: q.name, p: q.b.p, rest: q.b.rest })), hero: () => hero && { p: hero.b.p, act: hero.act } };
+(window as unknown as Record<string, unknown>)["__demo"] = { view: (y: number, p: number) => { yaw = y; pitch = p; }, cam: () => [yaw, pitch, half], things: () => things.map((q) => ({ n: q.name, p: q.b.p, rest: q.b.rest })), hero: () => hero && { p: hero.b.p, act: hero.act } };
