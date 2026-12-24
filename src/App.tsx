@@ -8,7 +8,7 @@ import { IS_PHONE } from "./lib/platform";
 import { useStandby } from "./lib/standby";
 import { useTauriEvent } from "./hooks/useTauriEvent";
 import { invoke } from "@tauri-apps/api/core";
-import { runningElsewhere } from "./components/SessionMark";
+import { runningElsewhere } from "./components/sidebar/SessionMark";
 import { NekoSlot } from "./neko/NekoSlot";
 import { addWalkRecord, listWalkLog, takeWalkOffer, walkBubble, walkChat, walkRecord, WALK_LOG_GATE } from "./neko/walkLog";
 import { growFromWalk } from "./agent/knowledge-grow";
@@ -71,7 +71,7 @@ import { ConfirmBanner, ClarifyBanner, ErrorBanner, CompactSummaryBar } from "./
 import { FoldSlot } from "./components/ui";
 import { parseAttachments, Composer } from "./components/Composer";
 import { useTheme, THEME_NEXT, THEME_LABEL, useZoom, TitleBar } from "./components/TitleBar";
-import { BootSplash, Sidebar } from "./components/Sidebar";
+import { BootSplash, Sidebar } from "./components/sidebar/Sidebar";
 
 export { ChatMessages } from "./components/ChatMessages";
 

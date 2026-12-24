@@ -15,9 +15,9 @@ const invoke = vi.hoisted(() => vi.fn(async (cmd: string, a: Record<string, unkn
 vi.mock("@tauri-apps/api/core", () => ({ invoke, Channel: class {} }));
 
 import { SessionList, dayGroup, listRows } from "./SessionList";
-import { useSessionStore, type Session } from "../stores/sessionStore";
-import { __resetOrgChain, folderMoved, isArchived, liveMessages, parseOrg, placed, placedAt, useSessionOrg } from "../stores/sessionOrg";
-import { useMessageStore } from "../stores/messageStore";
+import { useSessionStore, type Session } from "../../stores/sessionStore";
+import { __resetOrgChain, folderMoved, isArchived, liveMessages, parseOrg, placed, placedAt, useSessionOrg } from "../../stores/sessionOrg";
+import { useMessageStore } from "../../stores/messageStore";
 
 // jsdom 에 없는 것(목록 가장자리 페이드·줄 올라오기가 쓴다)
 class Quiet { observe() {} unobserve() {} disconnect() {} }
@@ -366,7 +366,7 @@ describe("끌어 놓아 차례 바꾸기", () => {
 describe("날짜와 ⋯ 의 자리", () => {
   const styled = (phone: boolean) => {
     const style = document.createElement("style");
-    style.textContent = readFileSync("src/components/SessionList.css", "utf8");
+    style.textContent = readFileSync("src/components/sidebar/SessionList.css", "utf8");
     document.head.append(style);
     document.documentElement.classList.toggle("phone", phone);
     const row = document.createElement("div");

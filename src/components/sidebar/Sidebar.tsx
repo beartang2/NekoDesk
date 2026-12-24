@@ -1,27 +1,27 @@
 // 옆줄과 처음 뜨는 화면(App.tsx 에서 옮김)
 import React, { useEffect, useState, useCallback } from "react";
-import { drawer } from "../lib/phone";
-import { IS_PHONE } from "../lib/platform";
-import { useStandby } from "../lib/standby";
+import { drawer } from "../../lib/phone";
+import { IS_PHONE } from "../../lib/platform";
+import { useStandby } from "../../lib/standby";
 import { invoke } from "@tauri-apps/api/core";
 import { GameSpeechBubble } from "./GameSpeechBubble";
-import { useLeaving } from "./Fold";
+import { useLeaving } from "../Fold";
 import { Counter } from "./Counter";
-import LatticeLoader from "./LatticeLoader";
-import { NekoBootCat } from "../neko/NekoPortrait";
-import { NekoSlot } from "../neko/NekoSlot";
-import { RoomBackdrop } from "../neko/NekoRoom";
+import LatticeLoader from "../LatticeLoader";
+import { NekoBootCat } from "../../neko/NekoPortrait";
+import { NekoSlot } from "../../neko/NekoSlot";
+import { RoomBackdrop } from "../../neko/NekoRoom";
 import { CatStatusPanel } from "./CatStatusPanel";
-import { DrawingPadCard } from "./RightPanel";
-import { jumpToMessage } from "../lib/chat/chatJump";
+import { DrawingPadCard } from "../RightPanel";
+import { jumpToMessage } from "../../lib/chat/chatJump";
 import { SessionSearch } from "./SessionSearch";
 import { SessionList } from "./SessionList";
-import { useDrawingGame } from "../hooks/useDrawingGame";
-import { useSessionStore } from "../stores/sessionStore";
-import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";
-import { type Walk } from "../lib/walk/walk";
+import { useDrawingGame } from "../../hooks/useDrawingGame";
+import { useSessionStore } from "../../stores/sessionStore";
+import { nekoNameOf, useSettingsStore } from "../../stores/settingsStore";
+import { type Walk } from "../../lib/walk/walk";
 import { listen } from "@tauri-apps/api/event";
-import { bootStep, waitBootGrown } from "../lib/bootSplash";
+import { bootStep, waitBootGrown } from "../../lib/bootSplash";
 
 /**
  * 켤 때 잠깐 보이는 부팅 화면. 창은 작게 뜨고(tauri.conf), 네코가 졸다가 기지개를 켠다. 맥은 페이지가 다 뜨면 Rust 가
@@ -96,7 +96,7 @@ export function Sidebar({
   contextTokens: number;
   modelContextLength: number | null;
   gameSpeech?: string | null;
-  gameMode?: import("../hooks/useDrawingGame").DrawingGameState & import("../hooks/useDrawingGame").DrawingGameActions | null;
+  gameMode?: import("../../hooks/useDrawingGame").DrawingGameState & import("../../hooks/useDrawingGame").DrawingGameActions | null;
 }) {
   // 게임 말풍선: 사라질 땐 잠깐 붙들어 옅어지며 나간다
   const [shownSpeech, speechLeaving] = useLeaving(gameSpeech);

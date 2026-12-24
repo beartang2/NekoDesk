@@ -6,7 +6,7 @@ import { useStandby } from "../lib/standby";
 import { Sun, Moon, Monitor, Menu, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
-import { TypingDots } from "./SessionMark";
+import { TypingDots } from "./sidebar/SessionMark";
 import { useMenuGroups, type MenuPick } from "./MenuModal";
 import { systemDarkQuery, useThemePref, windowTheme, type ThemePref } from "../lib/theme";
 import { applyThemeColors } from "../theme-colors";

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { conversationApi } from "../api/tauri";
-import { dayOf, sessionTitle, type ChatHit } from "../agent/chatSearch";
+import { conversationApi } from "../../api/tauri";
+import { dayOf, sessionTitle, type ChatHit } from "../../agent/chatSearch";
 import "./SessionSearch.css";
 
 /** 치는 동안 매 글자마다 찾지 않게 기다리는 시간 */

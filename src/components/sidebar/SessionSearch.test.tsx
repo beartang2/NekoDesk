@@ -6,7 +6,7 @@ const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke, Channel: class {} }));
 
 import { SessionSearch } from "./SessionSearch";
-import { useSessionStore } from "../stores/sessionStore";
+import { useSessionStore } from "../../stores/sessionStore";
 
 /** 세션 목록 위의 대화 검색 칸. 찾기 자체는 Rust(db::conversations 의 테스트)가 한다 — 여기는 화면만 */
 

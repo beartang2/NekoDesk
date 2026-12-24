@@ -2,7 +2,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 import { SessionMark, runningElsewhere } from "./SessionMark";
-import appSource from "../App.tsx?raw";
+import appSource from "../../App.tsx?raw";
 import listSource from "./SessionList.tsx?raw";
 
 afterEach(cleanup);

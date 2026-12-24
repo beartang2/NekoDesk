@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { useSessionStore, type Session } from "../stores/sessionStore";
-import { ARCHIVE_FOLD, useSessionOrg, type Folder, type Org, type Place } from "../stores/sessionOrg";
-import { useRevealChildren, useScrollEdges } from "../hooks/useScrollReveal";
+import { useSessionStore, type Session } from "../../stores/sessionStore";
+import { ARCHIVE_FOLD, useSessionOrg, type Folder, type Org, type Place } from "../../stores/sessionOrg";
+import { useRevealChildren, useScrollEdges } from "../../hooks/useScrollReveal";
 import { SessionMark } from "./SessionMark";
-import { FoldChevron, reducedMotion } from "./ui";
-import { FOLD_MS, Swap, useLeaving } from "./Fold";
+import { FoldChevron, reducedMotion } from "../ui";
+import { FOLD_MS, Swap, useLeaving } from "../Fold";
 import "./SessionList.css";
 
 /**
