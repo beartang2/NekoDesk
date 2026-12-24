@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import { cleanShownText } from "../lib/replyTags";
+import { cleanShownText } from "../../lib/replyTags";
 import "./NekoSays.css";
 
 /**

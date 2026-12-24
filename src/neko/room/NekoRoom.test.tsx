@@ -10,17 +10,17 @@ const h = vi.hoisted(() => ({
 
   gifts: [{ id: "g", title: "", body: "", at: "", size: "medium", shape: { v: 1, parts: [{ t: "circle", x: 0, y: -8, r: 8, c: "gray" }] }, placed: { at: "sidebar", surface: "floor", u: 0.5 } }],
 }));
-vi.mock("./gifts", () => ({
+vi.mock("../gifts", () => ({
   useNekoGifts: Object.assign((sel: (s: unknown) => unknown) => sel({ gifts: h.gifts }), { getState: () => ({ place: h.place }) }),
   decorItems: (gs: typeof h.gifts, at: string) => gs.filter((g) => g.placed.at === at).map((g) => ({ ...g.placed, id: g.id, shape: g.shape, size: g.size, at, ...((g as { frame?: true }).frame ? { frame: true } : {}) })),
 }));
-vi.mock("./WeatherWindow", () => ({ WeatherWindow: () => null }));
-vi.mock("./engine/decor-draw", async (orig) => ({ ...(await orig<object>()), drawDecor: (_c: unknown, _i: unknown, o: { drag: typeof h.drag }) => { h.drag = o.drag; } })); // jsdom 엔 캔버스 그리기가 없다
+vi.mock("../WeatherWindow", () => ({ WeatherWindow: () => null }));
+vi.mock("../engine/decor-draw", async (orig) => ({ ...(await orig<object>()), drawDecor: (_c: unknown, _i: unknown, o: { drag: typeof h.drag }) => { h.drag = o.drag; } })); // jsdom 엔 캔버스 그리기가 없다
 
 import { RoomGifts } from "./NekoRoom";
-import { decorM } from "./engine/decor-draw";
-import { holdTops, useNekoFurniture } from "./furniture/furniture";
-import { stageS } from "./engine/stage-scale";
+import { decorM } from "../engine/decor-draw";
+import { holdTops, useNekoFurniture } from "../furniture/furniture";
+import { stageS } from "../engine/stage-scale";
 
 /** 방 280×200 에서 물건 가운데 x 의 바닥 비율 자리 */
 const uOf = (x: number) => { const m = decorM(stageS(280, 194, "sidebar")); return (x - m) / (280 - 2 * m); };

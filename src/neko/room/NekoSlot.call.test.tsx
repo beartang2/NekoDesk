@@ -4,26 +4,26 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 
 /** 산책 중 부르기(0.1.24, 사용자): 지도·'산책 중' 그림을 눌러도 안 돌아오고, 부르기 버튼도 없다 — 채팅을 보낼 때만 부른다 */
-vi.mock("./nekoHost", () => ({
+vi.mock("../nekoHost", () => ({
   ensureNeko: () => ({ resume: () => {}, pause: () => {}, on: () => () => {} }),
   nekoCanvas: () => document.createElement("canvas"),
   nekoWallCanvas: () => document.createElement("canvas"),
   useNekoController: () => null,
 }));
-vi.mock("./nekoStore", () => {
+vi.mock("../nekoStore", () => {
   const state = { stage: { placement: "dock", dockH: 120, sidebarH: 200 }, setStageHeight: () => {} };
   return { useNekoStore: (sel: (s: typeof state) => unknown) => sel(state) };
 });
-vi.mock("./walk/NekoAway", () => ({ NekoAway: () => <div data-testid="away">산책 중</div> }));
-vi.mock("../components/WalkMap", () => ({ WalkMap: () => <div data-testid="map" /> }));
+vi.mock("../walk/NekoAway", () => ({ NekoAway: () => <div data-testid="away">산책 중</div> }));
+vi.mock("../../components/WalkMap", () => ({ WalkMap: () => <div data-testid="map" /> }));
 vi.mock("./NekoRoom", () => ({ RoomGifts: () => null }));
-vi.mock("./WeatherWindow", () => ({ WeatherWindow: () => null }));
-vi.mock("./Wallpaper", () => ({ DockWall: () => null }));
-vi.mock("./gifts", () => ({ useNekoGifts: { getState: () => ({ place: () => {} }) } }));
+vi.mock("../WeatherWindow", () => ({ WeatherWindow: () => null }));
+vi.mock("../Wallpaper", () => ({ DockWall: () => null }));
+vi.mock("../gifts", () => ({ useNekoGifts: { getState: () => ({ place: () => {} }) } }));
 
 import { NekoSlot } from "./NekoSlot";
-import { useNekoApp } from "./director/stores";
-import type { Walk } from "../lib/walk/walk";
+import { useNekoApp } from "../director/stores";
+import type { Walk } from "../../lib/walk/walk";
 
 afterEach(() => cleanup());
 

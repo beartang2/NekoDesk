@@ -9,7 +9,7 @@ import { useStandby } from "./lib/standby";
 import { useTauriEvent } from "./hooks/useTauriEvent";
 import { invoke } from "@tauri-apps/api/core";
 import { runningElsewhere } from "./components/sidebar/SessionMark";
-import { NekoSlot } from "./neko/NekoSlot";
+import { NekoSlot } from "./neko/room/NekoSlot";
 import { addWalkRecord, listWalkLog, takeWalkOffer, walkBubble, walkChat, walkRecord, WALK_LOG_GATE } from "./neko/walk/walkLog";
 import { growFromWalk } from "./agent/knowledge-grow";
 import { useNekoDirector } from "./neko/useNekoDirector";

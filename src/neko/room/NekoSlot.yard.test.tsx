@@ -5,31 +5,31 @@ import { cleanup, fireEvent, render } from "@testing-library/react";
 
 /** 폰: 네코가 맥 화면(마당)에 나가 있으면 폰의 지금 자리엔 네코 대신 메모 한 장, 누르면 부른다(neko/place) */
 const h = vi.hoisted(() => ({ placement: "dock", inYard: true, called: 0, note: null as { text: string; paper: string } | null, name: "네코" }));
-vi.mock("./nekoHost", () => ({
+vi.mock("../nekoHost", () => ({
   ensureNeko: () => ({ resume: () => {}, pause: () => {}, resize: () => {}, on: () => () => {} }),
   nekoCanvas: () => document.createElement("canvas"),
   nekoWallCanvas: () => document.createElement("canvas"),
   useNekoController: () => null,
 }));
-vi.mock("./nekoStore", () => ({
+vi.mock("../nekoStore", () => ({
   useNekoStore: (sel: (s: object) => unknown) => sel({ stage: { placement: h.placement, dockH: 120, sidebarH: 200 }, inYard: h.inYard, setStageHeight: () => {} }),
 }));
-vi.mock("./place", () => ({
+vi.mock("../place", () => ({
   callBack: () => { h.called++; },
   NOTE_DEFAULT: { text: "마당에 나가 있어", paper: "postit" },
   useYardNote: (sel: (s: object) => unknown) => sel({ note: h.note }),
 }));
-vi.mock("../stores/settingsStore", () => ({
+vi.mock("../../stores/settingsStore", () => ({
   nekoNameOf: (s: { nekoName: string }) => s.nekoName,
   useSettingsStore: (sel: (s: object) => unknown) => sel({ nekoName: h.name }),
 }));
 vi.mock("./NekoRoom", () => ({ RoomGifts: () => <div data-testid="room" /> }));
-vi.mock("./WeatherWindow", () => ({ WeatherWindow: () => null }));
-vi.mock("./Wallpaper", () => ({ DockWall: () => <div data-testid="dockwall" /> }));
-vi.mock("./furniture/FurnitureLayer", () => ({ FurnitureLayer: ({ still }: { still?: boolean }) => <div data-testid={still ? "furniture-still" : "furniture"} /> }));
-vi.mock("./gifts", () => ({ useNekoGifts: { getState: () => ({ place: () => {} }) } }));
-vi.mock("./walk/NekoAway", () => ({ NekoAway: () => <div data-testid="away" /> }));
-vi.mock("../components/WalkMap", () => ({ WalkMap: () => <div data-testid="map" /> }));
+vi.mock("../WeatherWindow", () => ({ WeatherWindow: () => null }));
+vi.mock("../Wallpaper", () => ({ DockWall: () => <div data-testid="dockwall" /> }));
+vi.mock("../furniture/FurnitureLayer", () => ({ FurnitureLayer: ({ still }: { still?: boolean }) => <div data-testid={still ? "furniture-still" : "furniture"} /> }));
+vi.mock("../gifts", () => ({ useNekoGifts: { getState: () => ({ place: () => {} }) } }));
+vi.mock("../walk/NekoAway", () => ({ NekoAway: () => <div data-testid="away" /> }));
+vi.mock("../../components/WalkMap", () => ({ WalkMap: () => <div data-testid="map" /> }));
 
 import { NekoSlot } from "./NekoSlot";
 

@@ -11,7 +11,7 @@ import { useNekoStore } from "./nekoStore";
 import type { NekoCmd, NekoEvt } from "./remoteNeko";
 import { useKeepInside } from "./keepInside";
 import { faceHold, NekoFileArch, type NekoArchItem } from "./NekoFileArch";
-import { NekoSays, saysMs } from "./NekoSays";
+import { NekoSays, saysMs } from "./room/NekoSays";
 import { useLeaving } from "../components/Fold";
 import "./NekoScreen.css";
 

@@ -1,19 +1,19 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { hasMotion, motionNow, onShapeImage, setShapeAccent } from "./engine/gift-shape";
-import { decorBoxes, decorDims, decorK, dragDecor, drawDecor, fallStep, hangStep, hitDecorAt, isRunner, motionLoop, normRot, rollStep, runHop, runKick, runRest, spotOf, throwVel, THROW_MIN, THROW_STILL } from "./engine/decor-draw";
-import { validateShape } from "./engine/gift-shape";
-import { stageS } from "./engine/stage-scale";
-import type { NekoDecorSpot } from "./engine/neko-engine";
-import type { DecorDrag, HangState } from "./engine/decor-draw";
-import { decorItems, useNekoGifts } from "./gifts";
-import { holdTops, useNekoFurniture } from "./furniture/furniture";
-import { useAccent } from "./furniture/furnitureHost";
-import { isXmasId, onSeason, seasonKey, xmasTap } from "./xmasDay";
-import { WeatherWindow } from "./WeatherWindow";
-import { FloorBand, SkyTint, WallPattern } from "./Wallpaper";
-import { setHolding } from "./holding";
-import { pixelOf, useNekoStore } from "./nekoStore";
-import { useDrawerShown, useShown } from "../lib/useShown";
+import { hasMotion, motionNow, onShapeImage, setShapeAccent } from "../engine/gift-shape";
+import { decorBoxes, decorDims, decorK, dragDecor, drawDecor, fallStep, hangStep, hitDecorAt, isRunner, motionLoop, normRot, rollStep, runHop, runKick, runRest, spotOf, throwVel, THROW_MIN, THROW_STILL } from "../engine/decor-draw";
+import { validateShape } from "../engine/gift-shape";
+import { stageS } from "../engine/stage-scale";
+import type { NekoDecorSpot } from "../engine/neko-engine";
+import type { DecorDrag, HangState } from "../engine/decor-draw";
+import { decorItems, useNekoGifts } from "../gifts";
+import { holdTops, useNekoFurniture } from "../furniture/furniture";
+import { useAccent } from "../furniture/furnitureHost";
+import { isXmasId, onSeason, seasonKey, xmasTap } from "../xmasDay";
+import { WeatherWindow } from "../WeatherWindow";
+import { FloorBand, SkyTint, WallPattern } from "../Wallpaper";
+import { setHolding } from "../holding";
+import { pixelOf, useNekoStore } from "../nekoStore";
+import { useDrawerShown, useShown } from "../../lib/useShown";
 import "./NekoRoom.css";
 
 /**

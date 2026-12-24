@@ -8,7 +8,7 @@ import { roomWindows } from "./engine/room-window";
 import { FURNITURE_NAME, isArtKind, useNekoFurniture, type FurnitureItem } from "./furniture/furniture";
 import { useNekoStore } from "./nekoStore";
 import { FloorBand, WallPattern } from "./Wallpaper";
-import "./NekoRoom.css"; // 벽·바닥 색(방과 같다)
+import "./room/NekoRoom.css"; // 벽·바닥 색(방과 같다)
 import { PLACE_NAME } from "./gifts";
 import { IS_PHONE } from "../lib/platform";
 import type { PlaceAsk } from "./PlacePicker";
