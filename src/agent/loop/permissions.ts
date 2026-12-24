@@ -157,19 +157,26 @@ function simpleCommand(src: string): string | null {
   const sub = tokens[1];
   // 플래그가 앞서면 진짜 서브명령이 뒤에 숨는다. 플래그 하나뿐(`npm --version`)일 때만 이름으로 묶는다.
   if (sub.startsWith("-")) return tokens.length === 2 ? `:${head}` : null;
+  // 서브명령도 이름처럼 글자 그대로여야 한다
+  if (!/^[\w@][\w.:@/-]*$/.test(sub)) return null;
   if (options.some((o) => SUB_OPTION_RUNS.test(o))) return null;
   return `:${head} ${sub}`;
 }
 
+/** 다른 앱이나 코드를 대신 돌리는 앱. 이름이 하는 일을 말해 주지 않는다. */
+const PROXY_APPS = /^(?:System Events|Finder|Terminal|iTerm2?|Script Editor|Shortcuts(?: Events)?|Automator)(?:\.app)?$/i;
+
 /** 조종하는 앱이 딱 하나고 하는 일이 그 앱 안에 머물면 그 이름, 아니면 null. */
 function soleApp(src: string): string | null {
   // 다른 코드를 돌리거나 파일·클립보드·주소를 건드리는 말, 다른 앱을 대신 조종하는 앱, 낱말을 쪼개거나 가리는 표기
-  if (/\b(?:script|javascript|write|read|access|eof|clipboard|mount|location)\b|System Events|[¬«]|\(\*/i.test(src)) return null;
+  if (/\b(?:script|javascript|write|read|access|eof|clipboard|mount|location|open|launch|run)\b|System Events|[¬«]|\(\*/i.test(src)) return null;
 
   const refs = src.match(/\b(?:application|app)\b/gi) ?? [];
   const names = [...src.matchAll(/\b(?:application|app)\s+"([^"\\\r\n]+)"/gi)].map((m) => m[1]);
   if (refs.length !== names.length || new Set(names).size > 1) return null;
-  return names[0] ?? null;
+  // 경로·주소로 가리킨 앱은 이름을 견줄 수 없다
+  if (!names[0] || /[/:]/.test(names[0]) || PROXY_APPS.test(names[0])) return null;
+  return names[0];
 }
 
 /**

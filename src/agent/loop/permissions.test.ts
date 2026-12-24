@@ -60,6 +60,9 @@ describe("execRuleKey", () => {
     ["줄여 쓴 옵션", "git grep --open=less x"],
     ["파일로 쓰는 옵션", "git diff --output=a"],
     ["서브명령 앞 플래그", "git -C x status"],
+    ["따옴표 친 플래그", "git '-C' x status"],
+    ["이스케이프한 플래그", "git \\-C x status"],
+    ["따옴표 친 서브명령", 'git "status"'],
   ])("셸 %s — 코드 전체에 묶는다", (_, code) => {
     expect(execRuleKey(code, "shell")).toBe(`code.exec:shell:exact:${code}`);
   });
@@ -108,6 +111,9 @@ describe("execRuleKey", () => {
     ["앱 안의 JavaScript", 'tell application "Safari" to do JavaScript "1" in document 1'],
     ["System Events", 'tell application "System Events" to get name of every process'],
     ["앱을 안 부르는 것", "beep"],
+    ["대신 돌리는 앱", 'tell application "Finder" to activate'],
+    ["여는 말", 'tell application "Music" to open x'],
+    ["경로로 부른 앱", 'tell application "/Applications/Music.app" to play'],
     ["클립보드", 'tell application "Music" to set x to the clipboard'],
     ["주소 열기", 'tell application "Music" to play\nopen location "https://example.com"'],
     ["줄 잇기", 'do ¬\nshell ¬\nscript "date"'],
