@@ -54,6 +54,13 @@ pub fn memory_forget(db: State<'_, DbState>, cap: usize) -> Result<crate::db::me
     crate::db::memories::forget(&conn, cap.max(1), 5)
 }
 
+/// 새 기억이 대신하게 된 예전 기억 하나를 잊는다(지우지 않는다)
+#[tauri::command(async)]
+pub fn memory_forget_one(db: State<'_, DbState>, id: i64) -> Result<bool, AppError> {
+    let conn = db.0.lock()?;
+    crate::db::memories::forget_one(&conn, id)
+}
+
 #[tauri::command(async)]
 pub fn memory_list(db: State<'_, DbState>) -> Result<Vec<crate::db::memories::Memory>, AppError> {
     let conn = db.0.lock()?;

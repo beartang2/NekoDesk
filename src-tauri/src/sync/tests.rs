@@ -1241,6 +1241,20 @@ fn forgetting_and_using_memories_reach_the_other_device_in_any_order() {
 }
 
 #[test]
+fn a_replaced_memory_goes_to_the_other_device_as_forgotten_not_deleted() {
+    let (a, b) = (db(), db());
+    let old = memories::save(&a, "fact", "사용자는 커피를 좋아한다").unwrap().id;
+    apply_all(&b, "B", &push_all(&a, "A"));
+    memories::save(&a, "fact", "사용자는 커피를 싫어한다").unwrap();
+    memories::forget_one(&a, old).unwrap();
+    let recs = push_all(&a, "A");
+    assert!(recs.iter().all(|r| r.blob.is_some()), "삭제 기록이 아니다");
+    apply_all(&b, "B", &recs);
+    assert_eq!(memories::list(&b).unwrap().iter().map(|m| m.content.as_str()).collect::<Vec<_>>(), ["사용자는 커피를 싫어한다"]);
+    assert_eq!(memories::search(&b, &["좋아한다".to_string()], 5, true).unwrap().len(), 1, "숨었을 뿐 있다");
+}
+
+#[test]
 fn an_old_version_memory_record_keeps_the_recency_fields() {
     // 옛 기기(0.1.28 까지)는 쓴 때·잊은 때를 모른다: 내용을 고쳐 올린 기록엔 그 칸이 없다. 받는 쪽은 지금 값을 지킨다
     let (a, b) = (db(), db());

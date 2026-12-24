@@ -1474,6 +1474,7 @@ pub fn run() {
             commands::mem::memory_search,
             commands::mem::memory_touch,
             commands::mem::memory_forget,
+            commands::mem::memory_forget_one,
             commands::mem::memory_list,
             commands::mem::memory_delete,
             #[cfg(desktop)]

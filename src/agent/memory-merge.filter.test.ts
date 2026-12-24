@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Memory } from "./types";
 
 /** 저장할 때 거르기(memory-merge saveMemory). 판정 모델은 가짜: 글에 따라 "저장"/"안함" 또는 실패 */
-const db = vi.hoisted(() => ({ memories: [] as Memory[], judge: (_: string): Promise<string> => Promise.resolve("저장"), asked: [] as string[] }));
+const db = vi.hoisted(() => ({ memories: [] as Memory[], judge: (_: string): Promise<string> => Promise.resolve("저장"), asked: [] as string[], merge: "따로", forgot: [] as number[] }));
 vi.mock("../api/tauri", () => ({
   memoryApi: {
     list: async () => db.memories.slice(),
@@ -11,14 +11,15 @@ vi.mock("../api/tauri", () => ({
       db.memories.push(m);
       return m;
     },
-    delete: async () => true,
+    delete: async () => { throw new Error("지우지 않는다"); },
+    forgetOne: async (id: number) => { db.forgot.push(id); return true; },
   },
 }));
 vi.mock("./llm-client", () => ({
   fetchCompletion: async (messages: { role: string; content: string }[]) => {
     const text = messages[1].content;
     if (messages[0].content.startsWith("기억으로 남길지")) { db.asked.push(text); return db.judge(text); }
-    return "따로"; // 겹침 판정
+    return db.merge; // 겹침 판정
   },
 }));
 
@@ -28,7 +29,15 @@ const LOOKUP = ["치과 예약", "배터리", "보고서.pdf", "다크 모드"];
 beforeEach(() => {
   db.memories = [];
   db.asked = [];
+  db.merge = "따로"; db.forgot = [];
   db.judge = async (t) => (LOOKUP.some((w) => t.includes(w)) ? "안함" : "저장");
+});
+
+it("대신하게 된 예전 기억은 지우지 않고 잊는다", async () => {
+  await saveMemory("사용자는 커피를 좋아한다", "preference");
+  db.merge = "대체";
+  expect(await saveMemory("사용자는 커피를 싫어한다", "preference")).toMatchObject({ replaced: ["사용자는 커피를 좋아한다"] });
+  expect(db.forgot).toEqual([1]);
 });
 
 describe("saveMemory 거르기", () => {

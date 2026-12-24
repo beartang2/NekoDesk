@@ -127,6 +127,8 @@ export const memoryApi = {
   touch: (ids: number[]) => invoke<void>("memory_touch", { ids }),
   /** 쉴 때 잊기: 잊은 지 30일 지난 것을 지우고, 보이는 기억이 cap 을 넘으면 오래 안 쓴 것부터 하루 5개까지 잊는다 */
   forget: (cap: number) => invoke<{ forgot: number; purged: number; visible: number }>("memory_forget", { cap }),
+  /** 새 기억이 대신하게 된 예전 기억 하나를 잊는다 — 지우지 않는다(30일 뒤 쉴 때 잊기가 지운다) */
+  forgetOne: (id: number) => invoke<boolean>("memory_forget_one", { id }),
   delete: (id: number) => invoke<boolean>("memory_delete", { id }),
 };
 

@@ -36,7 +36,7 @@ vi.mock("../api/tauri", () => ({
       store = [...store, m];
       return m;
     }),
-    delete: vi.fn(async (id: number) => {
+    forgetOne: vi.fn(async (id: number) => {
       store = store.filter((m) => m.id !== id);
       return true;
     }),

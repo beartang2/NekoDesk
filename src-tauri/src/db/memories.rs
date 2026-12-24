@@ -217,6 +217,12 @@ pub(crate) fn forget_at(conn: &Connection, cap: usize, per_day: usize, now: i64)
     Ok(ForgetOut { forgot, purged, visible: (visible as usize).saturating_sub(forgot) })
 }
 
+/// 하나를 잊는다 — 새 기억이 대신하게 된 예전 기억(saveMemory). 지우지 않고 쉴 때 잊기와 같은 상태로 둔다. 이미 잊었거나 없으면 false
+pub fn forget_one(conn: &Connection, id: i64) -> AppResult<bool> {
+    let sql = format!("UPDATE memories SET forgot_ms = MAX(?2, {} + 1) WHERE id = ?1 AND {}", used_eff(), remembered());
+    Ok(conn.execute(&sql, params![id, now_ms()])? > 0)
+}
+
 /// 상한(안전선)을 넘으면 잊은 것부터, 그다음 마지막으로 쓴 때가 오래된 것부터 지운다.
 fn prune(conn: &Connection) -> AppResult<()> {
     conn.execute(
@@ -441,6 +447,24 @@ mod tests {
         assert_eq!(shown(&c).len(), 1);
         save(&c, "fact", shown_missing(&c, &["사용자는 참치를 좋아한다", "사용자는 산책을 좋아한다"])).unwrap();
         assert_eq!(shown(&c).len(), 2);
+    }
+    #[test]
+    fn a_replaced_memory_is_hidden_not_deleted_and_can_come_back() {
+        let c = setup();
+        let old = save(&c, "fact", "사용자는 커피를 좋아한다").unwrap().id;
+        save(&c, "fact", "사용자는 커피를 싫어한다").unwrap();
+        mark_used(&c, &[old]).unwrap(); // 방금 쓴 것이어도 잊힌다
+        assert!(forget_one(&c, old).unwrap());
+        assert!(!forget_one(&c, old).unwrap(), "이미 잊은 것은 잊은 때를 다시 찍지 않는다");
+        assert_eq!(shown(&c), ["사용자는 커피를 싫어한다"]);
+        assert!(search(&c, &terms(&["좋아한다"]), 5, false).unwrap().is_empty());
+        assert_eq!(search(&c, &terms(&["좋아한다"]), 5, true).unwrap()[0].id, old);
+        mark_used(&c, &[old]).unwrap();
+        assert_eq!(shown(&c).len(), 2);
+        // 다시 잊으면 30일 뒤 쉴 때 잊기가 지운다
+        assert!(forget_one(&c, old).unwrap());
+        assert_eq!(forget_at(&c, 300, 5, now_ms() + FORGET_KEEP_MS + DAY).unwrap().purged, 1);
+        assert_eq!(shown(&c), ["사용자는 커피를 싫어한다"]);
     }
     fn shown_missing<'a>(c: &Connection, all: &[&'a str]) -> &'a str {
         let s = shown(c);

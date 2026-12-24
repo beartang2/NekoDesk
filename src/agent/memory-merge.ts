@@ -3,7 +3,7 @@ import { fetchCompletion } from "./llm-client";
 import type { Memory } from "./types";
 
 /**
- * 새 기억이 예전 기억을 대신하면 예전 것을 지운다.
+ * 새 기억이 예전 기억을 대신하면 예전 것을 잊는다(숨긴다). 판정이 틀릴 때가 있어 지우지 않는다(사용자 결정 2026-12-23).
  *
  * 똑같은 글은 DB 가 막지만, 모델은 같은 사실을 말만 바꿔 또 저장한다("율리오는 친구" 와
  * "율리오는 AI 친구"). 사실이 바뀌기도 한다("커피를 좋아한다" → "싫어한다"). 둘 다 남으면
@@ -101,7 +101,7 @@ export async function lookupable(text: string): Promise<boolean> {
 export type SaveResult = (Memory & { replaced: string[] }) | { skipped: string; content: string };
 
 /**
- * 저장하고, 새 기억이 대신하게 된 예전 기억은 지운다. 판정이 안 되면 그냥 저장만.
+ * 저장하고, 새 기억이 대신하게 된 예전 기억은 잊는다. 판정이 안 되면 그냥 저장만.
  * 사용자 기억이 도구로 찾아볼 수 있는 거면 저장하지 않고 skipped 를 돌려준다(산책 기억은 거르지 않는다).
  */
 export async function saveMemory(content: string, kind: string): Promise<SaveResult> {
@@ -120,6 +120,7 @@ export async function saveMemory(content: string, kind: string): Promise<SaveRes
     // 모델이 꺼져 있어도 기억은 남아야 한다. 중복은 다음 저장 때 다시 본다.
   }
   const saved = await memoryApi.save(text, kind);
-  for (const m of stale) await memoryApi.delete(m.id).catch(() => false);
-  return { ...saved, replaced: stale.map((m) => m.content) };
+  const replaced: string[] = [];
+  for (const m of stale) if (await memoryApi.forgetOne(m.id).catch(() => false)) replaced.push(m.content);
+  return { ...saved, replaced };
 }
