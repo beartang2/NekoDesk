@@ -11,7 +11,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null) }));
 
 import { CompactSummaryBar } from "./ChatBanners";
 import { CommandPalette } from "./CommandPalette";
-import { showPhoneViewer, PhoneViewer } from "./PhoneViewer";
+import { showPhoneViewer, PhoneViewer } from "./viewer/PhoneViewer";
 import { Collapse, FoldSlot, smoothToggle, useRowsTween } from "./ui";
 
 beforeEach(() => vi.useFakeTimers());

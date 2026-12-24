@@ -18,9 +18,9 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ setTitle: h.title }) }));
 vi.mock("../api/tauri", async (orig) => ({ ...(await orig<object>()), settingsApi: { get: async () => h.body, set: async () => {} }, giftsApi: { add: async () => {}, patch: async () => {}, remove: async () => {} } }));
-vi.mock("../components/Viewer", () => ({ openViewer: h.viewer }));
+vi.mock("../components/viewer/Viewer", () => ({ openViewer: h.viewer }));
 
-import { ExpFrame } from "../components/ExpFrame";
+import { ExpFrame } from "../components/viewer/ExpFrame";
 import { ExpWindow } from "../neko/ExpWindow";
 import { EXP_OPEN_KEY, openHtml, parseExpOpen } from "./expView";
 import { openProgram } from "../neko/program/programWindow";

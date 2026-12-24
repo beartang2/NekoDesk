@@ -6,7 +6,7 @@ import App from "./App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { QuickAsk } from "./components/windows/QuickAsk";
 import { CaptureOverlay } from "./components/windows/CaptureOverlay";
-import { ViewerWindow } from "./components/Viewer";
+import { ViewerWindow } from "./components/viewer/Viewer";
 import { GlowAlert } from "./components/windows/GlowAlert";
 import { NekoScreen } from "./neko/NekoScreen";
 import { NekoDecorScreen } from "./neko/NekoDecorScreen";

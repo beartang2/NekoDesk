@@ -5,7 +5,7 @@ import { act, cleanup, render } from "@testing-library/react";
 /** 폰에서 만든 파일 열기(docs/neko-chat-files.md §1·§2.3): HTML 은 앱 안 장의 격리 보기(nekoexp:// sandbox 틀 — 스크립트는 돌고 바깥 연결·앱 자료·Tauri 통로는 없다), 나머지는 기기 훑어보기 */
 const h = vi.hoisted(() => ({ invoke: vi.fn(async (cmd: string, ..._a: unknown[]) => (cmd === "exp_stage" ? "tok" : null) as unknown) }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: h.invoke }));
-vi.mock("../lib/platform", async (orig) => ({ ...(await orig<object>()), IS_PHONE: true }));
+vi.mock("../../lib/platform", async (orig) => ({ ...(await orig<object>()), IS_PHONE: true }));
 
 import { openMade } from "./docOpen";
 import { PhoneViewer } from "./PhoneViewer";

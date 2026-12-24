@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { EXP_SANDBOX, expUrl } from "../lib/expView";
-import { IS_PHONE } from "../lib/platform";
-import { useLeaving } from "./Fold";
+import { EXP_SANDBOX, expUrl } from "../../lib/expView";
+import { IS_PHONE } from "../../lib/platform";
+import { useLeaving } from "../Fold";
 import "./ExpFrame.css";
 
 /** 저장할 수 있는 크기(Rust exp_save::SAVE_MAX 와 같다) */

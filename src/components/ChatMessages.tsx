@@ -19,7 +19,7 @@ import { watchImageLoads } from "../lib/chat/imageStick";
 import { planJump, useChatJump } from "../lib/chat/chatJump";
 import { WALK_HREF, openWalkLog } from "../neko/walkLogOpen";
 import { modelSwitches } from "../hooks/useAgentLoop";
-import { openViewer, imageName, nowStamp } from "./Viewer";
+import { openViewer, imageName, nowStamp } from "./viewer/Viewer";
 import { splitSvg, svgDataUrl } from "../lib/chat/svgBlocks";
 import { maskHome } from "../lib/home";
 import { nekoNameOf, useSettingsStore } from "../stores/settingsStore";

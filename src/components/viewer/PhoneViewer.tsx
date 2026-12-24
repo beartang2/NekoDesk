@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import type { ViewerItem } from "./Viewer";
 import { ExpFrame } from "./ExpFrame";
-import { useLeaving } from "./Fold";
+import { useLeaving } from "../Fold";
 import "./PhoneViewer.css";
 
 /**

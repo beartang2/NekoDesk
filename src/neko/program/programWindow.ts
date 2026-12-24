@@ -24,7 +24,7 @@ export function openProgram(id: string): void {
   if (g?.program?.html) {
     void settingsApi.get(progHtmlKey(id)).then(async (html) => {
       if (html) return openHtml(g.title, html);
-      const { openViewer } = await import("../../components/Viewer");
+      const { openViewer } = await import("../../components/viewer/Viewer");
       openViewer({ name: g.title, text: "이 실험의 본문이 아직 이 기기에 오지 않았습니다. 동기화가 끝나면 다시 열어 주세요." });
     }).catch(() => {});
     return;

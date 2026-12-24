@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ExpFrame } from "../components/ExpFrame";
+import { ExpFrame } from "../components/viewer/ExpFrame";
 import { EXP_OPEN_EVENT, EXP_OPEN_KEY, parseExpOpen, type ExpOpen } from "../lib/expView";
 import "./ExpWindow.css";
 

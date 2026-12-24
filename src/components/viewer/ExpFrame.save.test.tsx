@@ -5,9 +5,9 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 /** HTML 실험의 저장 버튼(docs/neko-chat-files.md §2.5): 앱 쪽 확인과 틀에 심는 다리. 이름·형식·본문 검사는 Rust exp_save 시험 */
 const h = vi.hoisted(() => ({ invoke: vi.fn(async (_c: string, _a?: unknown): Promise<unknown> => "/d/a.svg"), phone: false }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: h.invoke }));
-vi.mock("../lib/platform", async (orig) => ({ ...(await orig<object>()), get IS_PHONE() { return h.phone; } }));
+vi.mock("../../lib/platform", async (orig) => ({ ...(await orig<object>()), get IS_PHONE() { return h.phone; } }));
 
-import bridge from "../../src-tauri/src/exp_save.js?raw";
+import bridge from "../../../src-tauri/src/exp_save.js?raw";
 import { ExpFrame } from "./ExpFrame";
 
 const active = { isActive: true };

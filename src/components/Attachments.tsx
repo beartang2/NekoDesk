@@ -15,10 +15,10 @@ import {
 } from "lucide-react";
 import type { AttachedFile } from "../hooks/useAgentLoop";
 import "./Attachments.css";
-import { openViewer } from "./Viewer";
+import { openViewer } from "./viewer/Viewer";
 import { docApi } from "../api/tauri";
 import { IS_PHONE } from "../lib/platform";
-import { dragDocOut, openDoc, openMade } from "./docOpen";
+import { dragDocOut, openDoc, openMade } from "./viewer/docOpen";
 
 /**
  * 첨부 파일 표시 — 채팅 말풍선과 입력창이 같은 모양을 쓴다.

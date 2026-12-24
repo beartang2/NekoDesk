@@ -4,8 +4,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Copy, Download, Minus, Plus } from "lucide-react";
-import { followWindowTheme, syncWindowTheme } from "../lib/window-theme";
-import { IS_PHONE } from "../lib/platform";
+import { followWindowTheme, syncWindowTheme } from "../../lib/window-theme";
+import { IS_PHONE } from "../../lib/platform";
 import { showPhoneViewer } from "./PhoneViewer";
 import "./Viewer.css";
 

@@ -35,7 +35,7 @@ import { useAgentPool, makeInitialMessages, contextTokensOf, parseMeta, serializ
 import { useMessageStore } from "./stores/messageStore";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { UpdatePrompt } from "./components/Update";
-import { PhoneViewer } from "./components/PhoneViewer";
+import { PhoneViewer } from "./components/viewer/PhoneViewer";
 import { useCatRpg } from "./hooks/useCatRpg";
 import { todosApi, scheduleApi, settingsApi, conversationApi, migrateLegacySecrets, securityApi, mapApi, SYNC_CHANGED, type SyncChanged, syncApi } from "./api/tauri";
 import { appEvents, resolveWordchainFirstWord } from "./lib/events";

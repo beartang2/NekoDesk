@@ -1,7 +1,7 @@
 import { startDrag } from "@crabnebula/tauri-plugin-drag";
-import { docApi, madeApi } from "../api/tauri";
-import type { DocRef } from "../lib/docs";
-import { openHtml } from "../lib/expView";
+import { docApi, madeApi } from "../../api/tauri";
+import type { DocRef } from "../../lib/docs";
+import { openHtml } from "../../lib/expView";
 import { openViewer } from "./Viewer";
 
 /**

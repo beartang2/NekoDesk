@@ -34,7 +34,7 @@ export function parseExpOpen(v: unknown): ExpOpen | null {
 export async function openHtml(name: string, html: string): Promise<void> {
   const token = await invoke<string>("exp_stage", { html });
   if (IS_PHONE) {
-    (await import("../components/PhoneViewer")).showPhoneViewer({ name, exp: token });
+    (await import("../components/viewer/PhoneViewer")).showPhoneViewer({ name, exp: token });
     return;
   }
   const open: ExpOpen = { token, name };
