@@ -9,6 +9,7 @@ import { autoBlockReason } from "../stores/claudeBudget";
 import { isBigModel, isClaudeActive, useSettingsStore } from "../stores/settingsStore";
 import { SLEEPY_MS } from "./director/derive";
 import { useNekoApp } from "./director/stores";
+import { voxelRoomOn } from "./room/voxelRoomOn";
 
 /**
  * 쉴 때 생각 정리의 때(docs/neko-about-page.md §4). 네코가 졸기 시작하고(SLEEPY_MS) 조금 더 지나면 차례로 돈다:
@@ -71,6 +72,8 @@ export async function tidyNow(): Promise<void> {
     if (!(await restBlock().catch(() => "확인 실패")) && (await groupBrain().catch(() => null))) appEvents.emit("syncChanged", { colls: ["setting"] });
     // 낮잠 조사(docs/neko-knowledge.md §6): 못 푼 궁금한 것이 다섯 개를 넘게 쌓였을 때만, 하루 한 번까지, 이 기기가 앞일 때
     if (!(await restBlock().catch(() => "확인 실패")) && (await researchWonder().catch(() => null))) appEvents.emit("syncChanged", { colls: ["setting"] });
+    // 블록으로 다시 만들기(agent/mind/voxel-redo): 복셀 방을 켠 맥에서만, 아직 쉬는 중이면. 무엇을 몇 개나 할지는 네코가 정한다(하루 최대치만)
+    if (voxelRoomOn() && performance.now() - useNekoApp.getState().lastActiveAt > SLEEPY_MS && !(await restBlock().catch(() => "확인 실패"))) await import("../agent/mind/voxel-redo").then((m) => m.redoInBlocks()).catch(() => 0);
   } finally {
     running = false;
   }

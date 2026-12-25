@@ -9,7 +9,7 @@ import { sideView, type Side } from "../../neko/voxel/voxel-views";
 /**
  * 물건을 입체로 그리기(docs/neko-voxel/engine.md): 이름·설명을 읽고 입체 형식(VoxelShape)으로 적게 한다. 이미 있는 2D 선물이면 그 도형도 보여 줘 색과
  * 특징을 잇는다. 그린 뒤 앞·오른쪽·뒤·위에서 본 그림을 보여 주고 한 번 고치게 한다 — 앞에서만 그럴듯하고 위·뒤가 틀린 것을 여기서 잡는다
- * (사용자 2026-12-24). 예시 물건은 주지 않는다(편향). 부르는 곳은 개발자 칸의 시험(NekoDevVoxel) 하나다.
+ * (사용자 2026-12-24). 예시 물건은 주지 않는다(편향). 부르는 곳은 개발자 칸의 시험(NekoDevVoxel)과 쉴 때 다시 만들기(agent/mind/voxel-redo).
  */
 const how = (kind: PropKind) => [
   "그리는 법:",
