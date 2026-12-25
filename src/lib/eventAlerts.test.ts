@@ -20,7 +20,7 @@ describe("폰 일정 알림 예약", () => {
   it("15분 전 시각으로, 이름 그대로 — 하루짜리·15분 안쪽은 빼고", () => {
     const list = alertsFor([ev(1, "2026-12-11 10:00:00"), ev(2, "2026-12-11", true), ev(3, "2026-12-11 09:10:00")], NOW);
     expect(list).toEqual([
-      { id: 1, at: new Date(2026, 11, 11, 10, 0, 0).getTime() - LEAD_MS, title: "📅 일정1", body: "15분 후 시작해요" },
+      { id: 1, at: new Date(2026, 11, 11, 10, 0, 0).getTime() - LEAD_MS, title: "📅 일정1", body: "15분 후 시작합니다" },
     ]);
   });
 

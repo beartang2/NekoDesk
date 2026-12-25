@@ -1,7 +1,7 @@
 {
   "name": "nekodesk",
   "version": "0.1.0",
-  "description": "ASCII cat pet + AI agent + personal dashboard for macOS",
+  "description": "A cat that lives on your desktop and works as your AI assistant",
   "type": "module",
   "scripts": {
     "dev": "vite",

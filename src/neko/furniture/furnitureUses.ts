@@ -28,7 +28,6 @@ export type FurnUse =
   | { u: "scratch"; side: "left" | "right"; x: number; top: number }
   /** 매달린 것 치기: 그 점 */
   | { u: "bat"; x: number; y: number };
-export const USE_KINDS = ["perch", "inside", "scratch", "bat"] as const;
 const MAX_USES = 4;
 
 // ── 칠해졌나(도형마다) ─────────────────────────────────────────────────────────

@@ -34,7 +34,7 @@ export function CatStatusPanel({ dayCount, hunger, play, canFeed, isCompacting =
           className="cat-meter"
           onClick={onFeed}
           disabled={!canFeed || isCompacting}
-          title={`${isCompacting ? "대화 요약 중..." : "밥 주기 — 대화를 요약해서 컨텍스트를 정리해요"}\n배고픔 ${Math.round(hunger)}/100 — 대화가 길수록 배고파요`}
+          title={`${isCompacting ? "대화 요약 중..." : "밥 주기 — 대화를 요약해서 컨텍스트를 정리합니다"}\n배고픔 ${Math.round(hunger)}/100 — 대화가 길수록 배고파요`}
         >
           <span className="cat-meter__icon" aria-hidden="true">🍚</span>
           <span className="cat-gauge__track">

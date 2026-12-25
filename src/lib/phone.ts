@@ -13,7 +13,6 @@ const KBD_KEY = "nekodesk_phone_kbd_h";
 
 /** 키보드가 올라와 있나(120px 넘게 가렸나) — 이때는 끝에서 미는 손짓을 받지 않는다 */
 let kbdUp = false;
-export const keyboardUp = (): boolean => kbdUp;
 
 const isField = (t: EventTarget | null): boolean =>
   t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && !/^(checkbox|radio|range|button|color|file)$/.test(t.type));

@@ -35,13 +35,13 @@ export function NekoDevVoxel() {
       if (kind === "gift" || kind === "furniture") { const d = await (await import("../../agent/walk/voxel-draw")).drawVoxel(title, about.trim(), { kind, signal, say }); return d && { title, kind, d, sec: sec() }; }
       say("옷을 그리는 중");
       const d = await (await import("../../agent/walk/wear-draw")).drawWear(title, kind, about.trim(), signal);
-      if (!d) say("모델이 옷을 그리지 못했어요. 모델 설정을 확인해 주세요");
+      if (!d) say("모델이 옷을 그리지 못했습니다. 모델 설정을 확인해 주세요");
       return d && { title, kind, d, sec: sec() };
     };
     setBusy(true); setCopied(false);
     const o = await draw().catch((e) => { say(`오류: ${String(e)}`); return null; });
     setBusy(false);
-    if (signal.aborted) { setSaid("그만뒀어요"); return; }
+    if (signal.aborted) { setSaid("중지했습니다"); return; }
     if (!o) return;
     setOut(o); setBefore(false);
     if (last.endsWith("중")) setSaid("");
@@ -70,10 +70,10 @@ export function NekoDevVoxel() {
               : <VoxelStage shape={before ? out.d.first : out.d.shape} kind={out.kind} cat={cat} label={`블록으로 쌓은 ${out.title}, 옆에 네코`} />}
             {isWear(out) && <div style={{ position: "absolute", top: 0, left: 0, pointerEvents: "none" }}><WearThumb slot={out.d.slot} shape={before ? out.d.first : out.d.shape} cut={out.d.wearCut} size={72} /></div>}
           </div>
-          <p className="settings-section__desc">{out.title} · {isWear(out) && out.d.wearCut ? `${WEAR_CUT_LABEL[out.d.wearCut]} · ` : ""}도형 {now.parts.length}개 · {out.sec.toFixed(1)}초 · {fixed ? "보고 고쳤어요" : "처음 그림 그대로예요"}. 끌면 돌아가요.</p>
+          <p className="settings-section__desc">{out.title} · {isWear(out) && out.d.wearCut ? `${WEAR_CUT_LABEL[out.d.wearCut]} · ` : ""}도형 {now.parts.length}개 · {out.sec.toFixed(1)}초 · {fixed ? "보고 고친 그림" : "처음 그린 그림"}. 끌면 돌아갑니다.</p>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
             {fixed && <button type="button" className="settings-btn" aria-pressed={before} onClick={() => setBefore(!before)}>{before ? "고친 뒤 보기" : "고치기 전 보기"}</button>}
-            <button type="button" className="settings-btn" onClick={() => void navigator.clipboard.writeText(JSON.stringify({ title: out.title, kind: out.kind, ...out.d })).then(() => setCopied(true), () => setSaid("복사하지 못했어요"))}>{copied ? "복사했어요" : "값 복사"}</button>
+            <button type="button" className="settings-btn" onClick={() => void navigator.clipboard.writeText(JSON.stringify({ title: out.title, kind: out.kind, ...out.d })).then(() => setCopied(true), () => setSaid("복사하지 못했습니다"))}>{copied ? "복사했습니다" : "값 복사"}</button>
           </div>
         </>
       )}

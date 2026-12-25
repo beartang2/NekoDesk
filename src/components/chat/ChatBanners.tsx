@@ -38,14 +38,14 @@ export function ConfirmBanner({
             <button
               className="confirm-banner__remember"
               onClick={() => onResolve("allow_session")}
-              title={`이 세션 동안 ${confirm.ruleKey} 를 묻지 않아요`}
+              title={`이 세션 동안 ${confirm.ruleKey} 를 묻지 않습니다`}
             >
               세션 동안
             </button>
             <button
               className="confirm-banner__remember"
               onClick={() => onResolve("allow_always")}
-              title={`앞으로 ${confirm.ruleKey} 를 묻지 않아요`}
+              title={`앞으로 ${confirm.ruleKey} 를 묻지 않습니다`}
             >
               항상 ({ruleLabel(confirm.ruleKey)})
             </button>

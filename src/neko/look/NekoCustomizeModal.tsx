@@ -47,13 +47,13 @@ const isDarkNow = () => !document.documentElement.classList.contains("light");
 
 /** 한 번에 다 고르지 않고 단계별로: 색 → 무늬 → 눈 → 몸 → 털·귀·꼬리 → 옷장 → 말랑함·확인 */
 const STEPS = [
-  { key: "coat", icon: Palette, title: "털 색", desc: "기본 색을 고르거나 '직접 고르기'로 RGB 색을 골라요. 줄무늬·포인트 색은 고른 색에서 알아서 만들어요." },
-  { key: "pattern", icon: Waves, title: "무늬", desc: "겹쳐서 골라도 돼요(줄무늬 + 흰 반점 = 고등어 턱시도). 모양이 마음에 들 때까지 다시 뽑아요." },
-  { key: "eye", icon: Eye, title: "눈 색", desc: "기본 색을 고르거나 '직접 고르기'로 RGB 색을 골라요." },
-  { key: "body", icon: null, title: "체형·다리", desc: "몸통 크기와 다리 길이를 골라요. 미리보기 자세를 바꿔 앉은 모습도 봐요." },
-  { key: "fur", icon: Feather, title: "털·귀·꼬리", desc: "털 길이, 귀 모양, 꼬리를 골라요." },
-  { key: "wear", icon: Shirt, title: "옷장", desc: "네코가 산책에서 물어 온 입을 것이에요. 누르면 입고, 입은 것을 다시 누르면 벗어요. 자리마다 하나만 입어요." },
-  { key: "finish", icon: Sparkles, title: "말랑함·확인", desc: "말랑할수록 몸이 크게·오래 출렁이고 배가 살짝 처져요. 값을 바꾸거나 '콕 눌러 보기'를 누르면 미리보기가 눌렸다 출렁여요." },
+  { key: "coat", icon: Palette, title: "털 색", desc: "기본 색을 고르거나 '직접 고르기'로 RGB 색을 고릅니다. 줄무늬·포인트 색은 고른 색에서 만듭니다." },
+  { key: "pattern", icon: Waves, title: "무늬", desc: "겹쳐서 고를 수 있습니다(줄무늬 + 흰 반점 = 고등어 턱시도). 모양이 마음에 들 때까지 다시 뽑습니다." },
+  { key: "eye", icon: Eye, title: "눈 색", desc: "기본 색을 고르거나 '직접 고르기'로 RGB 색을 고릅니다." },
+  { key: "body", icon: null, title: "체형·다리", desc: "몸통 크기와 다리 길이를 고릅니다. 미리보기 자세를 바꿔 앉은 모습도 봅니다." },
+  { key: "fur", icon: Feather, title: "털·귀·꼬리", desc: "털 길이, 귀 모양, 꼬리를 고릅니다." },
+  { key: "wear", icon: Shirt, title: "옷장", desc: "네코가 산책에서 물어 온 입을 것입니다. 누르면 입고, 입은 것을 다시 누르면 벗습니다. 자리마다 하나만 입습니다." },
+  { key: "finish", icon: Sparkles, title: "말랑함·확인", desc: "말랑할수록 몸이 크게·오래 출렁이고 배가 살짝 처집니다. 값을 바꾸거나 '콕 눌러 보기'를 누르면 미리보기가 눌렸다 출렁입니다." },
 ] as const satisfies readonly { key: string; icon: LucideIcon | null; title: string; desc: string }[];
 
 function Chips<K extends string>({ name, opts, value, onPick, glyph, tile }: {
@@ -200,7 +200,7 @@ export function NekoCustomize({ onClose }: { onClose: () => void }) {
           </div>
           <p className="neko-cz__stage-hint">
             <span><b>누르기</b> 쓰다듬기</span><span><b>두 번 누르기</b> 점프</span><span><b>누른 채로 끌기</b> 목덜미 잡기</span>
-            <span>자세는 미리보기에만 써요</span>
+            <span>자세는 미리보기에만 쓰입니다</span>
           </p>
         </section>
 

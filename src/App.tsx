@@ -1,5 +1,7 @@
 // 모델의 `<think>` 블록·감정 태그 떼기는 lib/replyTags 한 곳(선물 설명도 같이 쓴다)
 import React, { useRef, useEffect, useState, useCallback, useMemo, useSyncExternalStore } from "react";
+import { Cat, Cpu, Gift, MapIcon, MessageSquare, Monitor, Moon, PanelRight, Plug, Receipt, ShieldCheck, SlidersHorizontal, SquarePen, Sun, Trash2, Wrench } from "lucide-react";
+import { weatherPlace } from "./neko/weather/weatherNow";
 import { PhonePanel } from "./neko/PhonePanel";
 import { AlertDialog } from "radix-ui";
 import { PairLinkPrompt } from "./components/PairLink";
@@ -248,7 +250,7 @@ export default function App() {
           const diff = start - now;
           if (diff > 0 && diff <= 15 * 60 * 1000) {
             const mins = Math.round(diff / 60000);
-            const msg = mins <= 1 ? `곧 시작돼요!` : `${mins}분 후 시작해요`;
+            const msg = mins <= 1 ? `곧 시작합니다` : `${mins}분 후 시작합니다`;
             // ev.title 은 LLM(schedule_add)이 쓸 수 있는 값이므로 절대 스크립트 소스로 넘기지 않는다.
             await invoke("notify_user", {
               title: `📅 ${ev.title}`,
@@ -284,9 +286,8 @@ export default function App() {
 
     async function runBriefing() {
       try {
-        const location = await settingsApi.get("weather_location").catch(() => "서울");
         const [weatherRaw, todayEvents, openTodos, security] = await Promise.all([
-          invoke<string>("weather_get", { location: location || "서울" }).catch(() => null),
+          invoke<string>("weather_get", { location: weatherPlace() || "서울" }).catch(() => null),
           scheduleApi.list("today").catch(() => [] as ScheduleEvent[]),
           todosApi.list().catch(() => [] as Todo[]),
           securityApi.check(true).catch(() => null),
@@ -1163,40 +1164,40 @@ export default function App() {
   const paletteName = useSettingsStore(nekoNameOf); // 메뉴의 '네코' 줄 이름 = 고양이 이름
   const paletteCommands = useMemo<Command[]>(() => {
     const base: Command[] = [
-      { id: "new", icon: "✍️", label: "새 대화", hint: "⌘N", keywords: "new chat 새대화", run: handleNew },
+      { id: "new", icon: SquarePen, label: "새 대화", hint: "⌘N", keywords: "new chat 새대화", run: handleNew },
       // 설정은 묶음별로(docs/neko-menu.md §2.3). 옮긴 칸을 이름으로 찾으면 그 칸이 든 묶음이 나온다
-      { id: "menu-general", icon: "🎛️", label: "일반", keywords: "settings 설정 환경설정 테마 포인트 색상 사용자 프로필 날씨 위치 오래된 대화 지우기", run: () => openMenu("general") },
-      { id: "menu-neko", icon: "🐈", label: paletteName, keywords: "settings 설정 네코 프로필 이름 성격 꾸미기 자리 방 거실 마당 벽지 하루 마무리 일기 기억 생각 머릿속", run: () => openMenu("neko") },
-      { id: "menu-walks", icon: "🗺️", label: "산책 기록", keywords: "walk 산책 기록 지도 일지 다녀온 곳 알아온 것", run: () => void openWalkLog() },
-      { id: "menu-gifts", icon: "🎁", label: "선물함", keywords: "gift 선물 가구 실험", run: () => openMenu("gifts") },
+      { id: "menu-general", icon: SlidersHorizontal, label: "일반", keywords: "settings 설정 환경설정 테마 포인트 색상 사용자 프로필 날씨 위치 오래된 대화 지우기", run: () => openMenu("general") },
+      { id: "menu-neko", icon: Cat, label: paletteName, keywords: "settings 설정 네코 프로필 이름 성격 꾸미기 자리 방 거실 마당 벽지 하루 마무리 일기 기억 생각 머릿속", run: () => openMenu("neko") },
+      { id: "menu-walks", icon: MapIcon, label: "산책 기록", keywords: "walk 산책 기록 지도 일지 다녀온 곳 알아온 것", run: () => void openWalkLog() },
+      { id: "menu-gifts", icon: Gift, label: "선물함", keywords: "gift 선물 가구 실험", run: () => openMenu("gifts") },
       // 가계부(docs/neko-ledger.md §7·§9): 맥은 창, 폰은 한 장. 메뉴의 '가계부' 줄·가계부 도구 단계 칸도 같은 곳을 연다
-      { id: "ledger", icon: "🧾", label: "가계부", keywords: "ledger 가계부 지출 수입 예산 고정지출 분류 돈", run: openLedger },
-      { id: "menu-model", icon: "⚙️", label: "시스템 › 모델", keywords: "settings 설정 시스템 모델 프로필 claude 최대 응답 토큰 도구 사용 방식 자동 요약", run: () => openMenu("system", "model") },
-      { id: "menu-tools", icon: "⚙️", label: "시스템 › 도구", keywords: "settings 설정 시스템 도구 mcp 서버 항상 허용한 작업 실행 이력", run: () => openMenu("system", "tools") },
-      { id: "menu-connect", icon: "⚙️", label: "시스템 › 연동", keywords: "settings 설정 시스템 연동 이미지 생성 brave 검색 뉴스 캘린더 동기화", run: () => openMenu("system", "connect") },
-      { id: "menu-perm", icon: "⚙️", label: "시스템 › 권한·업데이트", keywords: "settings 설정 시스템 권한 손쉬운 사용 디스크 화면 녹화 위치 업데이트 새 버전", run: () => openMenu("system", "perm") },
+      { id: "ledger", icon: Receipt, label: "가계부", keywords: "ledger 가계부 지출 수입 예산 고정지출 분류 돈", run: openLedger },
+      { id: "menu-model", icon: Cpu, label: "시스템 › 모델", keywords: "settings 설정 시스템 모델 프로필 claude 최대 응답 토큰 도구 사용 방식 자동 요약", run: () => openMenu("system", "model") },
+      { id: "menu-tools", icon: Wrench, label: "시스템 › 도구", keywords: "settings 설정 시스템 도구 mcp 서버 항상 허용한 작업 실행 이력", run: () => openMenu("system", "tools") },
+      { id: "menu-connect", icon: Plug, label: "시스템 › 연동", keywords: "settings 설정 시스템 연동 이미지 생성 brave 검색 뉴스 캘린더 동기화", run: () => openMenu("system", "connect") },
+      { id: "menu-perm", icon: ShieldCheck, label: "시스템 › 권한·업데이트", keywords: "settings 설정 시스템 권한 손쉬운 사용 디스크 화면 녹화 위치 업데이트 새 버전", run: () => openMenu("system", "perm") },
       {
         id: "theme",
-        icon: { light: "☀️", dark: "🌙", system: "🖥️" }[themePref],
+        icon: { light: Sun, dark: Moon, system: Monitor }[themePref],
         label: `테마: ${THEME_LABEL[themePref]} → ${THEME_LABEL[THEME_NEXT[themePref]]}`,
         keywords: "theme dark light system 테마 다크 라이트 시스템",
         run: cycleTheme,
       },
       {
         id: "rightpanel",
-        icon: "🐱",
-        label: rightPanelVisible ? "고양이 패널 숨기기" : "고양이 패널 보기",
-        keywords: "panel 패널 고양이",
+        icon: PanelRight,
+        label: rightPanelVisible ? "오른쪽 패널 숨기기" : "오른쪽 패널 보기",
+        keywords: "panel 패널 오른쪽 할 일 캘린더 메모 고양이",
         run: () => setRightPanelVisible((v) => !v),
       },
-      { id: "delete", icon: "🗑️", label: "현재 대화 삭제", keywords: "delete 삭제 지우기", run: () => setAskDelete(activeId) },
+      { id: "delete", icon: Trash2, label: "현재 대화 삭제", keywords: "delete 삭제 지우기", run: () => setAskDelete(activeId) },
     ];
     const go: Command[] = sessions
       .filter((s) => s.id !== activeId)
       .slice(0, 20)
       .map((s) => ({
         id: `go-${s.id}`,
-        icon: "💬",
+        icon: MessageSquare,
         label: `이동: ${s.title}`,
         hint: s.date,
         keywords: `session 세션 이동 ${s.title}`,

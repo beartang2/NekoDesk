@@ -16,7 +16,7 @@ export function Wardrobe() {
   const worn = useWorn();
   useEffect(() => { void useNekoGifts.getState().load(); }, []);
   const of = (slot: WearSlot) => items.filter((g) => g.wear!.slot === slot);
-  if (!items.some((g) => isWearSlot(g.wear!.slot))) return <p className="neko-cz__panel-desc">아직 입을 것이 없어요.</p>;
+  if (!items.some((g) => isWearSlot(g.wear!.slot))) return <p className="neko-cz__panel-desc">아직 입을 것이 없습니다.</p>;
   return (
     <div className="neko-cz__pickers">
       {WEAR_SLOTS.filter((slot) => of(slot).length > 0).map((slot) => (

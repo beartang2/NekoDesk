@@ -14,17 +14,6 @@
   to   { opacity: 1; transform: translateY(0); }
 }
 
-/* 색 동그라미 대신 고양이 본인. 사이드바의 그 아이가 그대로 앉아 있다. */
-.empty-state__cat {
-  margin-bottom: 10px;
-  animation: cat-settle var(--dur-sheet) var(--ease-playful) backwards;
-}
-
-@keyframes cat-settle {
-  from { opacity: 0; transform: translateY(-6px) scale(0.92); }
-  to   { opacity: 1; transform: translateY(0) scale(1); }
-}
-
 .empty-state__title {
   font-size: 19px;
   font-weight: 600;
@@ -161,9 +150,6 @@
     animation: none;
   }
   .empty-state__chip-label {
-    animation: none;
-  }
-  .empty-state__cat {
     animation: none;
   }
 }

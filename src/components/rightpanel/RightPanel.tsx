@@ -739,7 +739,7 @@ export function PomodoroCard() {
   function handleComplete() {
     setBreakDue(mode === "focus"); // 집중이 끝났다: ▶ 를 누르기 전에도 쉬는 시간
     if (mode === "custom") {
-      notifyTimerDone(`⏰ ${customSecs / 60}분 타이머 끝! 시간 다 됐어요.`);
+      notifyTimerDone(`⏰ ${customSecs / 60}분 타이머가 끝났습니다.`);
       setSecondsLeft(customSecs);
       return;
     }
@@ -748,8 +748,8 @@ export function PomodoroCard() {
       mode === "focus" ? (next % 4 === 0 ? "long-break" : "break") : "focus";
     notifyTimerDone(
       mode === "focus"
-        ? `집중 완료! ${nextMode === "long-break" ? "☕ 긴 휴식 시간이에요." : "🍵 잠깐 쉬어가요."}`
-        : "휴식 끝! 🐱 다시 집중해볼까요?"
+        ? `집중 완료! ${nextMode === "long-break" ? "☕ 긴 휴식 시간입니다." : "🍵 잠깐 쉬는 시간입니다."}`
+        : "휴식 끝! 🐱 다시 집중할 시간입니다."
     );
     setSessionCount(next);
     setMode(nextMode);

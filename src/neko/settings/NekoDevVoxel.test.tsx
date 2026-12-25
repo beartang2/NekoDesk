@@ -31,11 +31,11 @@ it("못 그리면 까닭을 보여 주고, 이름이 없으면 부르지 않는�
 it("그만두면 요청을 끊고 다시 그릴 수 있다", async () => {
   draw.mockImplementationOnce((_t, _a, o: { signal: AbortSignal }) => new Promise((ok) => o.signal.addEventListener("abort", () => ok(null))));
   go("컵"); await waitFor(() => expect(draw).toHaveBeenCalled()); fireEvent.click(screen.getByText("그만두기"));
-  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("그만뒀어요")); expect(screen.getByText("그려 보기")).toBeTruthy();
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("중지했습니다")); expect(screen.getByText("그려 보기")).toBeTruthy();
 });
 it("옷은 산책과 같은 길로 그려 네코에게 입히고, 마당에서 보일 그림을 같이 보여 준다", async () => {
   drawWear.mockResolvedValueOnce({ shape: shape(4), first: shape(4), slot: "top", wearCut: "cape", problems: [], cut: 0 });
   fireEvent.click(screen.getByText("윗옷")); go("망토"); await waitFor(() => expect(screen.getByTestId("stage").textContent).toBe("cape:4"));
   expect(drawWear.mock.calls[0].slice(0, 2)).toEqual(["망토", "top"]); expect(draw).not.toHaveBeenCalled(); expect(screen.getByTestId("thumb").textContent).toBe("cape"); expect(document.body.textContent).toContain("망토 · 망토 · 도형 4개");
-  drawWear.mockResolvedValueOnce(null); go("모름"); await waitFor(() => expect(screen.getByRole("status").textContent).toContain("그리지 못했어요"));
+  drawWear.mockResolvedValueOnce(null); go("모름"); await waitFor(() => expect(screen.getByRole("status").textContent).toContain("그리지 못했습니다"));
 });

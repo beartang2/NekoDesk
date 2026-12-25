@@ -48,7 +48,7 @@ export function SessionSearch({ onPick, children }: { onPick: (sessionId: string
       />
       {!q ? children : (
         <div className="session-search__results" role="list">
-          {hits?.length === 0 && <div className="session-search__none">찾은 대화가 없어요</div>}
+          {hits?.length === 0 && <div className="session-search__none">찾은 대화가 없습니다</div>}
           {hits?.map((h) => (
             <button key={`${h.session_id}:${h.index}`} type="button" role="listitem" className="session-search__hit" onClick={() => onPick(h.session_id, h.index)}>
               <span className="session-search__head">

@@ -54,7 +54,7 @@ describe("대화 검색 칸", () => {
     render(<SessionSearch onPick={() => {}}><div>평소 목록</div></SessionSearch>);
     type("없는말");
     await settle();
-    expect(screen.getByText("찾은 대화가 없어요")).toBeTruthy();
+    expect(screen.getByText("찾은 대화가 없습니다")).toBeTruthy();
     fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" });
     expect(screen.getByText("평소 목록")).toBeTruthy();
     expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("");

@@ -1,23 +1,6 @@
 .neko-gifts {
   margin-top: 14px;
 }
-.neko-gifts__head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  margin-bottom: 8px;
-}
-.neko-gifts__open {
-  margin-left: auto;
-  font-size: 11px;
-  padding: 3px 10px;
-}
-.neko-gifts__count {
-  font-weight: 400;
-  color: var(--text-muted);
-}
 .neko-gifts__grid {
   list-style: none;
   margin: 0;

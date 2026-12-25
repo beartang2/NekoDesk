@@ -245,7 +245,7 @@ function MoveRow({ kind }: { kind: MoveKind }) {
       </Collapse>
       <Collapse open={asking}>
         <div className="settings-row">
-          <span className="settings-section__desc">옮기면 앱 목록에선 숨고, 30일 동안 되돌릴 수 있어요.</span>
+          <span className="settings-section__desc">옮기면 앱 목록에선 숨고, 30일 동안 되돌릴 수 있습니다.</span>
           <button className="settings-btn" disabled={busy} onClick={() => void run(async () => { const r = await moveToApple(kind); return `${r.moved}개 옮겼어요${r.failed ? ` (${r.failed}개 못 옮김)` : ""}.`; })}>옮기기</button>
           <button className="settings-btn settings-btn--ghost" onClick={() => setAsking(false)}>취소</button>
         </div>

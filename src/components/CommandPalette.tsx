@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import type { LucideIcon } from "lucide-react";
 import { useLeaving } from "./Fold";
 import "./CommandPalette.css";
 
@@ -6,7 +7,7 @@ import "./CommandPalette.css";
 export interface Command {
   id: string;
   label: string;
-  icon?: string;
+  icon?: LucideIcon;
   hint?: string; // 우측 보조 텍스트(단축키·날짜 등)
   keywords?: string; // 라벨 외 추가 검색어
   run: () => void;
@@ -123,7 +124,7 @@ export function CommandPalette({
                 onMouseEnter={() => setSel(i)}
                 onClick={() => run(c)}
               >
-                {c.icon && <span className="cmdk__icon">{c.icon}</span>}
+                {c.icon && <span className="cmdk__icon"><c.icon size={15} strokeWidth={1.8} aria-hidden="true" /></span>}
                 <span className="cmdk__label">{c.label}</span>
                 {c.hint && <span className="cmdk__hint">{c.hint}</span>}
               </button>

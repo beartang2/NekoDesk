@@ -52,4 +52,3 @@ export function rememberDoc(name: string, ref: DocRef): void {
   if (known.size > 200) known.delete(known.keys().next().value!);
 }
 export const docByName = (name: string): DocRef | undefined => known.get(name);
-export const knownDocNames = (): string[] => [...known.keys()];

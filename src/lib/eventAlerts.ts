@@ -17,7 +17,7 @@ export function alertsFor(events: ScheduleEvent[], now: number): Alert[] {
   return events.flatMap((ev) => {
     if (ev.all_day) return [];
     const at = parseEventDate(ev.start_at).getTime() - LEAD_MS;
-    return at > now ? [{ id: ev.id, at, title: `📅 ${ev.title}`, body: "15분 후 시작해요" }] : [];
+    return at > now ? [{ id: ev.id, at, title: `📅 ${ev.title}`, body: "15분 후 시작합니다" }] : [];
   });
 }
 

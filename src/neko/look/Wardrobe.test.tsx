@@ -36,7 +36,7 @@ describe("옷장", () => {
   it("입을 것이 없으면 한 줄만", () => {
     useNekoGifts.setState({ gifts: [plain] });
     render(<Wardrobe />);
-    expect(screen.getByText("아직 입을 것이 없어요.")).toBeTruthy();
+    expect(screen.getByText("아직 입을 것이 없습니다.")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
   });
 
