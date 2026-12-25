@@ -1,12 +1,12 @@
-import { describe, it, expect, afterEach } from "vitest";
-import { DOCK_GROW_H, PHONE_K, ROOM_K, setStageK, stageS } from "./stage-scale.js";
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { DOCK_GROW_H, PHONE_K, ROOM_K, SCREEN_K, VOXEL_K, setStageK, setVoxelK, stageS } from "./stage-scale.js";
 import { DOCK_H } from "../nekoStore";
 import { roomWindows } from "./room-window.js";
 import { capPx, decorDims, decorK } from "./decor-draw.js";
 import { validateShape } from "./gift-shape.js";
 
 const shape = validateShape({ v: 1, parts: [{ t: "circle", x: 0, y: -10, r: 10, c: "red" }] });
-afterEach(() => setStageK(1));
+afterEach(() => { setStageK(1); setVoxelK(false); vi.unstubAllGlobals(); });
 
 describe("폰 크기 배율(거실이 넓어 보이게, 사용자 70%)", () => {
   it("맥은 엔진 높이 모드 식 그대로, 폰은 그 70%(0.35 아래로는 안 줄인다)", () => {
@@ -74,5 +74,17 @@ describe("맥 거실을 가장 크게 해도 폰 거실과 같은 비율(사용�
     expect(mac).toBeGreaterThan(landscape - 0.01);
     expect(mac).toBeLessThan(portrait + 0.01);
     expect(stageS(812, 369, "dock")).toBeCloseTo(0.98, 6); // 폰은 그대로
+  });
+});
+
+describe("복셀 방·거실의 크기(모니터가 기준, 사용자 2026-12-25)", () => {
+  it("켜면 네코와 물건이 조금 작아져 자리가 넓고, 마당은 그대로다", () => {
+    const was = [stageS(228, 194, "sidebar"), stageS(1180, 164, "dock"), stageS(1180, 900, "screen")]; setVoxelK(true);
+    expect(stageS(228, 194, "sidebar")).toBeCloseTo(was[0] * VOXEL_K.sidebar, 6); expect(stageS(1180, 164, "dock")).toBeCloseTo(was[1] * VOXEL_K.dock, 6); expect(stageS(1180, 900, "screen")).toBe(was[2]);
+  });
+  it("방을 키워도 네코는 모니터 높이의 몫에서 멈춘다. 큰 모니터에서는 더 커질 수 있다", () => {
+    vi.stubGlobal("screen", { height: 956 }); setVoxelK(true); const top = (956 * SCREEN_K) / 100;
+    expect(stageS(400, 400, "sidebar")).toBeCloseTo(top, 6); expect(stageS(500, 700, "sidebar")).toBeCloseTo(top, 6); expect(stageS(228, 194, "sidebar")).toBeLessThanOrEqual(top);
+    vi.stubGlobal("screen", { height: 1440 }); expect(stageS(500, 700, "sidebar")).toBeGreaterThan(top * 1.4);
   });
 });

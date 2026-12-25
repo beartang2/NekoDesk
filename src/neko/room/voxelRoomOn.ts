@@ -1,14 +1,18 @@
 import { useSyncExternalStore } from "react";
 import { IS_PHONE } from "../../lib/platform";
 import { useDevTools } from "../devTools";
+import { setVoxelK } from "../engine/stage-scale";
 
 /**
  * 복셀 방·거실을 쓰나(개발자 칸 스위치 — 맥만). 3D 를 못 여는 기기면 켜도 지금 2D 그대로다. 폰은 발열을 잰 뒤에 정한다(사용자 2026-12-24)
  */
 let failed = false;
 const subs = new Set<() => void>();
-export const voxelFailed = () => { failed = true; subs.forEach((f) => f()); };
 export const voxelRoomOn = () => !IS_PHONE && !failed && useDevTools.getState().voxel;
+const sized = () => setVoxelK(voxelRoomOn()); sized(); useDevTools.subscribe(sized); // 방 배율(stageS)이 먼저 바뀌고, 듣는 쪽(nekoHost)이 다시 잰다
+export const voxelFailed = () => { failed = true; sized(); subs.forEach((f) => f()); };
+/** 켜고 끌 때마다(배율이 바뀐 뒤) */
+export const onVoxelRoom = (f: () => void): (() => void) => { subs.add(f); const off = useDevTools.subscribe((s, p) => { if (s.voxel !== p.voxel) f(); }); return () => { subs.delete(f); off(); }; };
 export const useVoxelRoom = (): boolean => useSyncExternalStore((f) => { subs.add(f); const off = useDevTools.subscribe(f); return () => { subs.delete(f); off(); }; }, voxelRoomOn);
 
 /** 변신(neko/morph): 네코가 있는 복셀 화면이 흩어지기·모이기를 맡는다. 화면이 없으면 null */

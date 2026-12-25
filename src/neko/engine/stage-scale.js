@@ -14,8 +14,22 @@ export const ROOM_K = 0.82;
 let K = 1;
 /** 기기 배율(폰이면 PHONE_K). 앱이 켤 때 한 번 */
 export function setStageK(k) { K = Number.isFinite(k) && k > 0 ? k : 1; }
-/** 그 장소에 곱하는 배율: 방은 ROOM_K, 나머지(거실·장소 없음)는 기기 배율 */
-export function stageK(place) { return place === "sidebar" ? ROOM_K : K; }
+/**
+ * 복셀 방·거실은 바닥이 앞으로 깊어 네코와 물건이 방에 꽉 차 보였다: 네코·가구·선물·창문을 같이 줄여 다닐 자리를 넓힌다(사용자 2026-12-25 — "자리가 너무 좁지
+ * 않게"). 걷는 거리·누르는 자리도 이 배율로 재니 따로 맞출 것이 없다
+ */
+export const VOXEL_K = { sidebar: 0.76, dock: 0.8 };
+/**
+ * 복셀 방·거실의 기준은 네코가 아니라 모니터다(사용자 2026-12-25 — "네코 크기로 기준을 잡지 말고 모니터 크기로"): 네코 키가 모니터 높이의 이만큼에서 멈춘다.
+ * 창·사이드바·거실 띠를 키우면 네코가 커지지 않고 방이 넓어진다. 작은 무대에서는 무대에 맞춘 크기가 더 작으니 그대로다
+ */
+export const SCREEN_K = 0.054;
+const screenTop = () => { const h = globalThis.screen?.height; return h > 0 ? Math.max(0.35, (h * SCREEN_K) / 100) : Infinity; };
+let voxel = false;
+/** 복셀 방·거실을 켜고 끌 때(room/voxelRoomOn) */
+export function setVoxelK(on) { voxel = !!on; }
+/** 그 장소에 곱하는 배율: 방은 ROOM_K, 나머지(거실·장소 없음)는 기기 배율. 복셀 방·거실이면 VOXEL_K 를 더 곱한다 */
+export function stageK(place) { return (place === "sidebar" ? ROOM_K : K) * (voxel ? VOXEL_K[place] ?? 1 : 1); }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 /**
  * 맥 거실은 이 높이(기본 높이, nekoStore DOCK_H.def)까지만 고양이·창문·선물·가구가 커진다(사용자, 0.1.24). 띠를 더 키우면 벽만 넓어져
@@ -27,5 +41,6 @@ export function sizeH(place, H) { return place === "dock" && K === 1 ? Math.min(
 /** 무대 폭 W·바닥 y(px)·장소 → S. 엔진 setScale 과 같게 0.35 아래로는 안 줄인다 */
 export function stageS(W, floorY, place) {
   const f = sizeH(place, floorY + 6) - 6;
-  return Math.max(0.35, clamp(Math.min(f / 240, W / 250), 0.35, 1.4) * stageK(place));
+  const s = Math.max(0.35, clamp(Math.min(f / 240, W / 250), 0.35, 1.4) * stageK(place));
+  return voxel && VOXEL_K[place] ? Math.min(s, screenTop()) : s;
 }

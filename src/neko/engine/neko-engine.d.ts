@@ -240,6 +240,8 @@ export interface NekoStage {
 
 export interface NekoController {
   readonly stage: NekoStage;
+  /** 활동 소품만 g 에 그린다(복셀 방). k = 무대 1px 이 그림판의 몇 px, ox = 그림판 왼쪽 끝의 무대 x. 그릴 게 없으면 false */
+  paintProps(g: CanvasRenderingContext2D, layer: "back" | "front", k: number, ox?: number): boolean;
   /** 화면에서 누른 자리(캔버스 px)를 무대 자리로 바꾼다. 복셀 무대가 카메라에 맞춰 준다. null 이면 그대로 */
   setPointMap(fn: ((x: number, y: number) => [number, number]) | null): void;
   setAppearance(a: Partial<NekoAppearance>): void;

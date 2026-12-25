@@ -6,6 +6,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { mouthApi, type ShelfItem } from "../../api/tauri";
 import { yardComing, type YardMorph } from "../morph";
 import { BURST_MS } from "../voxel/voxel-burst";
+import { CAST_MS } from "../voxel/voxel-wizard";
 import { playYardMorph } from "./yardMorph";
 import { createNeko, type NekoController, type NekoEvents, type NekoMood, type NekoPose } from "../engine/neko-engine";
 import type { SnapBackdrop } from "../engine/backdrop-grid";
@@ -457,7 +458,9 @@ export function NekoScreen() {
         clearTimeout(late);
         if (payload === "arm") { show(false); late = setTimeout(() => show(true), 3000); return; }
         if (payload === "none") { show(true); return; }
-        void playYardMorph(canvas, () => ctrl.region, payload, BURST_MS).then(() => { if (payload === "out") void emitTo("main", "neko-screen-morphed").catch(() => {}); });
+        // 나갈 때는 여기서도 먼저 마법을 건다: 마법 놀이(고깔모자·별 지팡이)로 앉아 휘두른 다음 흩어진다
+        if (payload === "out") ctrl.act("magic");
+        void new Promise((ok) => setTimeout(ok, payload === "out" ? CAST_MS : 0)).then(() => playYardMorph(canvas, () => ctrl.region, payload, BURST_MS)).then(() => { if (payload !== "out") return; ctrl.act(null); void emitTo("main", "neko-screen-morphed").catch(() => {}); });
       }),
       me.listen<NekoCmd>("neko-cmd", ({ payload: { m, args } }) => {
         const fn = (ctrl as unknown as Record<string, unknown>)[m];

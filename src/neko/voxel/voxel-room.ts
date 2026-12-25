@@ -6,7 +6,7 @@ import { roomWindows } from "../engine/room-window";
 import { CAT_H } from "./voxel-cat";
 import { viewOf, type Mat4 } from "./voxel-gl";
 import { Grid, type Cell } from "./voxel-grid";
-import { STRIDE, joined, meshOf, type MeshData } from "./voxel-mesh";
+import { MeshBuilder, STRIDE, joined, meshOf, type MeshData } from "./voxel-mesh";
 
 export type RoomPlace = "sidebar" | "dock";
 export type V3 = [number, number, number];
@@ -24,8 +24,8 @@ export interface Cam { yaw: number; pitch: number; half: number; at: V3 }
 
 const FRONT = 0.25, CORNER = { yaw: 0.62, pitch: 0.42 }, SLAB = 4.4;
 export function roomOf(place: RoomPlace, stage: Stage): Room {
-  const k = CAT_H / (100 * stage.S), d = 64, tall = stage.H * k, high = (tall - d * Math.sin(FRONT)) / Math.cos(FRONT); // 2D 고양이 키 = 100·S px
-  return { place, stage, k, w: stage.W * k, d, h: high + 10, lane: 52, shelf: 39, wall: high / Math.max(1, stage.floorY - 18 * stage.S) };
+  const k = CAT_H / (100 * stage.S), d = place === "sidebar" ? 80 : 72, tall = stage.H * k, high = (tall - d * Math.sin(FRONT)) / Math.cos(FRONT); // 2D 고양이 키 = 100·S px
+  return { place, stage, k, w: stage.W * k, d, h: high + 10, lane: d - 15, shelf: d - 36, wall: high / Math.max(1, stage.floorY - 18 * stage.S) };
 }
 /** 정면은 벽과 바닥이 화면을 꽉 채운다. 모서리에서는 방 폭이 다 들어오고, 넘치는 벽 위쪽만 화면 밖이다 */
 export function camOf(r: Room, shot: Shot, aspect: number): Cam {
@@ -62,6 +62,28 @@ export interface RoomLook {
 }
 const mix = (a: RGB, b: RGB, t: number): RGB => [0, 1, 2].map((q) => a[q] + (b[q] - a[q]) * t) as RGB;
 const BRICK = 4.4;
+/** 방 가운데 깔개(포인트 색). 네코가 다니는 자리 밑이라 방의 가운데가 어디인지 보인다 */
+export const rugOf = (r: Room) => { const w = Math.min(r.w * 0.62, r.place === "sidebar" ? 92 : 128), d = r.d * 0.42; return { w, d, z: r.d - d / 2 - 7 }; };
+function rug(r: Room, look: RoomLook): MeshData {
+  const { w, d, z } = rugOf(r), s = 2.2, nx = Math.round(w / s / 2), nz = Math.round(d / s / 2), g = new Grid(s), soft: RGB = look.dark ? [84, 78, 98] : [255, 250, 244], main = mix(soft, look.accent, look.dark ? 0.42 : 0.4), edge = mix(soft, look.accent, look.dark ? 0.72 : 0.7), line = mix(soft, look.accent, 0.12);
+  for (let i = -nx; i < nx; i++) for (let k = -nz; k < nz; k++) {
+    const a = i < 0 ? -1 - i : i, b = k < 0 ? -1 - k : k, side = Math.min(nx - 1 - a, nz - 1 - b); if (nx - 1 - a + (nz - 1 - b) < 2) continue; // 모서리를 깎는다
+    g.set(i, 0, k, { c: side < 1 ? edge : side === 2 ? line : main, a: 1, e: false });
+  }
+  const m = meshOf(g); for (let i = 0; i < m.v.length; i += STRIDE) { m.v[i + 1] *= 0.2; m.v[i + 2] += z; } return m;
+}
+/** 벽과 바닥이 만나는 구석의 그늘, 창으로 든 볕(맑은 낮). 비치는 면이라 방 덩어리 다음에 그린다 */
+export function roomLight(r: Room, look: RoomLook): MeshData {
+  const b = new MeshBuilder(), up = [0, 1, 0], ink = look.dark ? [10, 8, 20] : [92, 66, 58], deep = look.dark ? 0.34 : 0.2, W = r.w / 2, floor = 0.06;
+  b.quad([[-W, floor, 0.1], [-W, floor, 15], [W, floor, 15], [W, floor, 0.1]], up, ink, [deep, 0, 0, deep]);
+  b.quad([[-W, 0, 0.12], [W, 0, 0.12], [W, 20, 0.12], [-W, 20, 0.12]], [0, 0, 1], ink, [deep * 0.7, deep * 0.7, 0, 0]);
+  if (r.place === "sidebar") b.quad([[-W + 0.1, floor, 0], [-W + 0.1, floor, r.d], [-W + 14, floor, r.d], [-W + 14, floor, 0]], up, ink, [deep, deep, 0, 0]);
+  const s = look.sky; if (s && s.light > 0.5 && (s.kind === "clear" || s.kind === "cloud")) for (const q of roomWindows(r.place, r.stage.W, r.stage.H)) {
+    const x0 = q.x * r.k - W, x1 = x0 + q.w * r.k, a = (s.kind === "clear" ? 0.34 : 0.16) * Math.min(1, (s.light - 0.5) * 2.4), z0 = 9, z1 = Math.min(r.d - 6, z0 + q.h * r.wall * 0.95), lean = (z1 - z0) * 0.34, warm = mix([255, 246, 214], [255, 190, 130], s.glow), mid = (x0 + x1) / 2;
+    for (const [p, e] of [[x0 + 1, mid - 1], [mid + 1, x1 - 1]]) b.quad([[p, 0.62, z0], [p - lean, 0.62, z1], [e - lean, 0.62, z1], [e, 0.62, z0]], up, warm, [a, a * 0.35, a * 0.35, a], 2);
+  }
+  return b.done();
+}
 /** 벽·바닥·창문. 벽돌 수는 방 크기를 반올림하고 덩어리째 살짝 늘려 끝을 딱 맞춘다 */
 export function roomShell(r: Room, look: RoomLook): MeshData {
   const { dark } = look, wall: RGB = dark ? [70, 65, 80] : [246, 239, 230], line = mix(wall, dark ? [255, 255, 255] : [120, 96, 70], dark ? 0.05 : 0.07), low = mix(wall, look.accent, 0.12), base: RGB = dark ? [92, 78, 68] : [214, 189, 152], wood: RGB[] = dark ? [[104, 88, 76], [98, 82, 71], [110, 93, 80]] : [[230, 205, 169], [225, 198, 160], [234, 211, 178]];
@@ -92,5 +114,6 @@ export function roomShell(r: Room, look: RoomLook): MeshData {
     const x0 = q.x0 * sx - r.w / 2, x1 = x0 + q.w * sx, y0 = q.y0 * BRICK, y1 = y0 + q.h * BRICK, t = 1.6, mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
     bar(x0 - t, x1 + t, y1 - 0.2, y1 + t); bar(x0 - t - 0.8, x1 + t + 0.8, y0 - t, y0 + 0.2); bar(x0 - t, x0 + 0.2, y0, y1); bar(x1 - 0.2, x1 + t, y0, y1); if (sky) { bar(mx - 0.7, mx + 0.7, y0, y1); bar(x0, x1, my - 0.7, my + 0.7); if (q.w * sx > 60) for (const e of [0.25, 0.75]) bar(x0 + (x1 - x0) * e - 0.7, x0 + (x1 - x0) * e + 0.7, y0, y1); }
   }
+  parts.push(rug(r, look));
   return joined(parts);
 }

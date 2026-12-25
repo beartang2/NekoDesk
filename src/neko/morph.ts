@@ -2,14 +2,15 @@ import { emitTo, listen } from "@tauri-apps/api/event";
 import { useNekoStore, type NekoPlacement } from "./nekoStore";
 import { gatherSoon, roomBurst, voxelRoomOn } from "./room/voxelRoomOn";
 import { BURST_MS } from "./voxel/voxel-burst";
+import { CAST_MS } from "./voxel/voxel-wizard";
 
 /**
- * 네코 자리 옮기기(설정·심부름)와 그 사이의 변신(사용자 2026-12-24). 복셀 방·거실을 켰을 때만: 마당으로 갈 때 방의 네코가 블록으로 흩어지고 마당에
+ * 네코 자리 옮기기(설정·심부름)와 그 사이의 변신(사용자 2026-12-24). 복셀 방·거실을 켰을 때만: 마당으로 갈 때 방의 네코가 마법사로 변신해 제 몸에 마법을 걸고(사용자 2026-12-25) 블록으로 흩어지고 마당에
  * 블록이 모여 2D 나 픽셀 네코(픽셀 모드 설정 그대로)가 된다. 돌아올 때는 반대. 방과 마당은 다른 창이라 반씩 나눠 한다. 방 ↔ 거실은 전처럼 걷는다.
  * 한쪽 창이 답이 없으면(가려짐·막 뜨는 중) 기다리다 그냥 옮긴다 — 변신 때문에 네코가 갇히지 않게
  */
 export type YardMorph = "arm" | "in" | "out" | "none";
-const YARD = "neko-screen", LATE = BURST_MS + 700;
+const YARD = "neko-screen", LATE = CAST_MS + BURST_MS + 700;
 const tell = (what: YardMorph) => emitTo(YARD, "neko-screen-morph", what).catch(() => {});
 let busy = false, arrive = false;
 /** 마당 창이 이번에 처음 만들어지는 길이면 arm 을 받을 창이 아직 없다: 두 창이 같이 보는 곳에 적어 둔다 */

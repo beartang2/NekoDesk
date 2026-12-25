@@ -5,6 +5,20 @@
  */
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const hex2rgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+/** [r, g, b] → [색상(0~360°), 채도(0~1), 명도(0~1)] */
+export function hueSatOf(rgb) {
+  const [r, g, b] = rgb.map((v) => v / 255);
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  const sat = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  let h = 0;
+  if (d) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [(h * 60 + 360) % 360, sat, l];
+}
+/** 털색에 맞는 마법 모자의 색(2D·복셀이 같이 쓴다): 털 색상을 보라 쪽으로 돌리고, 밝은 털엔 짙게 어두운 털엔 옅게. 무채색 털은 보라. warm = 노란 털 */
+export function wizardTone(rgb) {
+  const [h, sat, l] = hueSatOf(rgb), toward = ((268 - h + 540) % 360) - 180, plain = sat < 0.12 || l > 0.9 || l < 0.12;
+  return { hue: Math.round(plain ? 268 : (h + Math.max(-100, Math.min(100, toward)) + 360) % 360), light: l > 0.55 ? 52 : 70, warm: sat > 0.3 && h > 28 && h < 72 };
+}
 export const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const toHex = (c) => "#" + c.map((v) => Math.round(clamp(v, 0, 255)).toString(16).padStart(2, "0")).join("");
 

@@ -18,6 +18,7 @@ import { IS_PHONE } from "../lib/platform";
 import { watchRoomHidden } from "./roomHidden";
 import { FAKE_WEATHER, useDevTools } from "./devTools";
 import { roomScene } from "./roomScene";
+import { onVoxelRoom } from "./room/voxelRoomOn";
 
 /**
  * 엔진의 프레임 상한. 폰은 늘 20 — 평소도, 졸거나 누워 있을 때도(폰 발열 측정 2026-12-10: 가만히 둔 채팅 화면이 5분 안에 뜨거워졌다.
@@ -83,6 +84,8 @@ export function ensureNeko(): NekoController {
       const fit = () => { if (cv.clientWidth && cv.clientHeight) ctrl?.setScale(stageS(cv.clientWidth, cv.clientHeight - 6, useNekoStore.getState().stage.placement)); };
       new ResizeObserver(fit).observe(cv);
       useNekoStore.subscribe((s, prev) => { if (s.stage.placement !== prev.stage.placement) fit(); });
+      onVoxelRoom(fit); // 복셀 방은 네코를 조금 작게(다닐 자리)
+      window.addEventListener("focus", fit); // 다른 크기의 모니터로 옮겼다(복셀은 모니터가 기준이다)
     }
     // 외형은 스토어를 따른다(설정에서 바꾸면 바로)
     useNekoStore.subscribe((s, prev) => {

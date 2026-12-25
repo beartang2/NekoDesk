@@ -22,9 +22,11 @@ import { Grid } from "../voxel/voxel-grid";
 import { meshOf } from "../voxel/voxel-mesh";
 import { Chain } from "../voxel/voxel-physics";
 import { SCALE, glowDisc, propMatrices, propOf, shadowAt, shadowDisc, type Prop } from "../voxel/voxel-prop";
-import { camOf, mixCam, roomOf, roomShell, toScreen, toStage, viewIn, wallY, xIn, type Cam, type RGB, type Room, type RoomPlace, type Shot } from "../voxel/voxel-room";
+import { camOf, mixCam, roomLight, roomOf, roomShell, toScreen, toStage, viewIn, wallY, xIn, type Cam, type RGB, type Room, type RoomPlace, type Shot } from "../voxel/voxel-room";
 import { clothOf, type Cloth } from "../voxel/voxel-wear";
 import { BURST_MS, burstMesh, cubesOf } from "../voxel/voxel-burst";
+import { ACT_CELL, inflate } from "../voxel/voxel-act";
+import { CAST_MS, castAt, wizardOf, type Wizard } from "../voxel/voxel-wizard";
 import { gathered, gathers, setRoomBurst, setVoxelMap, voxelFailed } from "./voxelRoomOn";
 
 const SHOT_KEY = "neko_room_shot";
@@ -92,18 +94,29 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
     };
     const drop = (id: string, n: Kept) => { n.meshes.forEach((m) => view.free(m)); if (n.halo) view.free(n.halo); kept.delete(id); };
     // 방: 무대 크기·벽지·하늘이 바뀔 때만 다시 쌓는다
-    let shell: GpuMesh | null = null, shellKey = "", room: Room | null = null;
+    let shell: GpuMesh | null = null, sun: GpuMesh | null = null, shellKey = "", room: Room | null = null;
     // 네코
-    type Cat = { a: NekoAppearance; wear: readonly Cloth[]; m: ReturnType<typeof catMeshes>; up: { body: GpuMesh; head: GpuMesh; drape: GpuMesh[]; tail: GpuMesh[]; legs: GpuMesh[] }; faces: Map<string, GpuMesh>; chain: Chain | null };
+    type Cat = { a: NekoAppearance; wear: readonly Cloth[]; m: ReturnType<typeof catMeshes>; up: { body: GpuMesh; head: GpuMesh; drape: GpuMesh[]; tail: GpuMesh[]; legs: GpuMesh[] }; faces: Map<string, GpuMesh>; chain: Chain | null; magic: { w: Wizard; hat: GpuMesh; staff: GpuMesh; spark: GpuMesh; halo: GpuMesh } | null };
     let neko: Cat | null = null;
     const now3 = { z: 52, rise: 1, dir: 0, walk: 0, air: 0, yaw: 0, gait: 0, x: NaN, g0: NaN, amp: 0.8 };
     const nekoOf = (): Cat => {
       const { cat: a, wear: w } = props.current; if (neko && neko.a === a && neko.wear === w) return neko;
-      if (neko) [neko.up.body, neko.up.head, ...neko.up.drape, ...neko.up.tail, ...neko.up.legs, ...neko.faces.values()].forEach((m) => m && view.free(m));
-      const m = catMeshes(a, w); neko = { a, wear: w, m, up: { body: view.upload(m.body), head: view.upload(m.head), drape: (m.drape?.rows ?? []).map((g) => view.upload(g)), tail: m.tail.map((t) => view.upload(t)), legs: m.legs.map((l) => view.upload(l)) }, faces: new Map(), chain: null }; return neko;
+      if (neko) [neko.up.body, neko.up.head, ...neko.up.drape, ...neko.up.tail, ...neko.up.legs, ...neko.faces.values(), ...(neko.magic ? [neko.magic.hat, neko.magic.staff, neko.magic.spark, neko.magic.halo] : [])].forEach((m) => m && view.free(m));
+      const m = catMeshes(a, w); neko = { a, wear: w, m, up: { body: view.upload(m.body), head: view.upload(m.head), drape: (m.drape?.rows ?? []).map((g) => view.upload(g)), tail: m.tail.map((t) => view.upload(t)), legs: m.legs.map((l) => view.upload(l)) }, faces: new Map(), chain: null, magic: null }; return neko;
     };
     // 누르기: 보이는 물건 위면 2D 에서 그 물건의 같은 자리, 끄는 중이면 물건이 있는 판, 그 밖은 네코가 있는 판에 비춰 읽는다
     let flying: GpuMesh | null = null; // 날아다니는 블록 덩어리(프레임마다 새로)
+    // 활동 소품: 엔진이 그린 그림을 네코 둘레만큼 읽어 블록으로 부풀린다. 1초 15번이면 된다(네코와 자리는 매 프레임 따라간다)
+    const big = document.createElement("canvas"), small = document.createElement("canvas"), bg = big.getContext("2d"), sg = small.getContext("2d", { willReadFrequently: true });
+    const acts = { back: { mesh: null as GpuMesh | null, x: 0 }, front: { mesh: null as GpuMesh | null, x: 0 }, at: -Infinity };
+    const readActs = (ms: number, st: NekoStage, k: number, x: number) => {
+      if (!ctrl || !bg || !sg || ms - acts.at < 62) return; acts.at = ms; const Q = 3, reach = 300 * st.S, ox = Math.max(0, x - reach), wide = Math.min(st.W, x + reach) - ox, w = Math.max(1, Math.round((wide * k) / ACT_CELL)), base = Math.round((st.floorY * k) / ACT_CELL), h = base + 2, per = k / ACT_CELL;
+      for (const layer of ["back", "front"] as const) {
+        const a = acts[layer]; if (a.mesh) { view.free(a.mesh); a.mesh = null; } if (big.width !== w * Q || big.height !== h * Q) { big.width = w * Q; big.height = h * Q; small.width = w; small.height = h; }
+        if (!ctrl.paintProps(bg, layer, per * Q, ox)) continue; sg.clearRect(0, 0, w, h); sg.drawImage(big, 0, 0, w, h);
+        const m = inflate(sg.getImageData(0, 0, w, h).data, w, h, 0, base); if (m) { a.mesh = view.upload(m); a.x = (ox - st.W / 2) * k; }
+      }
+    };
     const hang = new Map<string, number>(); let hits: { x0: number; x1: number; y0: number; y1: number; box: { x: number; y: number; w: number; h: number } }[] = [], held = false;
     const point = (px: number, py: number): [number, number] => {
       if (!room || !cam) return [px, py]; const m = viewIn(cam, room.stage.W / room.stage.H).m; if (held) return toStage(room, m, px, py, room.shelf);
@@ -111,9 +124,9 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
       for (let i = hits.length - 1; i >= 0; i--) { const h = hits[i]; if (px >= h.x0 && px <= h.x1 && py >= h.y0 && py <= h.y1) return [h.box.x + ((px - h.x0) / (h.x1 - h.x0)) * h.box.w, h.box.y + ((py - h.y0) / (h.y1 - h.y0)) * h.box.h]; }
       return body;
     };
-    // 변신(neko/morph): t 0 = 네코, 1 = 다 흩어짐. 흩어진 뒤에는 자리를 옮길 때까지 안 보인다
-    let morph: { dir: "out" | "in"; t: number; done: () => void } | null = ctrl && gathers() ? { dir: "in", t: 1, done: gathered } : null, gone = false;
-    if (ctrl) setRoomBurst((dir) => new Promise((ok) => { gone = false; morph = { dir, t: dir === "out" ? 0 : 1, done: ok }; ask(); }));
+    // 변신(neko/morph): 나갈 때는 먼저 마법사가 되어 제 몸에 마법을 건다(cast 0→1). t 0 = 네코, 1 = 다 흩어짐. 흩어진 뒤에는 자리를 옮길 때까지 안 보인다
+    let morph: { dir: "out" | "in"; t: number; cast: number; done: () => void } | null = ctrl && gathers() ? { dir: "in", t: 1, cast: 1, done: gathered } : null, gone = false;
+    if (ctrl) setRoomBurst((dir) => new Promise((ok) => { gone = false; morph = { dir, t: dir === "out" ? 0 : 1, cast: dir === "out" ? 0 : 1, done: ok }; ask(); }));
     let cam: Cam | null = null, glide: { from: Cam; t: number; to: Shot } | null = null, aimed: Shot = shotNow.current, last = 0, owed = 0, raf = 0, timer = 0;
 
     const draw = (ms: number) => {
@@ -122,11 +135,11 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
       if (ctrl) { owed += dt; const n = Math.floor(owed * 120) / 120; if (n > 0) { ctrl.advance(n); owed -= n; } }
       const live = ctrl?.stage, st = live && live.W > 1 && Math.abs(live.W - W) < 2 && Math.abs(live.H - H) < 2 ? live : { ...emptyStage(at, W, H), ...(live ? { cat: live.cat } : {}) };
       view.resize(W, H, Math.min(2, window.devicePixelRatio || 1)); setShapeAccent(tone);
-      const r = roomOf(at, { W, H, S: st.S, floorY: st.floorY }), key = `${W}|${H}|${r.k}|${textOf(L)}`; if (key !== shellKey) { if (shell) view.free(shell); shell = view.upload(roomShell(r, L)); shellKey = key; } room = r;
+      const r = roomOf(at, { W, H, S: st.S, floorY: st.floorY }), key = `${W}|${H}|${r.k}|${textOf(L)}`; if (key !== shellKey) { if (shell) view.free(shell); if (sun) view.free(sun); shell = view.upload(roomShell(r, L)); sun = view.upload(roomLight(r, L)); shellKey = key; } room = r;
       // 카메라: 버튼을 누르면 0.7초에 걸쳐 돈다. 방 크기가 바뀌면 그 자리에서 맞춘다
       const aspect = W / H, want = shotNow.current; if (want !== aimed) { if (cam && !calm) glide = { from: cam, t: 0, to: want }; aimed = want; }
       if (glide) { glide.t = Math.min(1, glide.t + dt / 0.7); cam = mixCam(glide.from, camOf(r, glide.to, aspect), glide.t); if (glide.t >= 1) glide = null; } else cam = camOf(r, aimed, aspect);
-      const v = viewIn(cam, aspect), out: Draw[] = [{ mesh: shell!, m: place(0, 0, 0) }], sheer: Draw[] = [], still = calm ? null : motionNow(), seen = new Set<string>(); let moving = !!glide;
+      const v = viewIn(cam, aspect), out: Draw[] = [{ mesh: shell!, m: place(0, 0, 0) }], sheer: Draw[] = [{ mesh: sun!, m: place(0, 0, 0) }], still = calm ? null : motionNow(), seen = new Set<string>(); let moving = !!glide;
       const shade = (x: number, y: number, z: number, rx: number, rz: number) => sheer.push({ mesh: disc, m: shadowAt(x, y, z, rx, rz) });
       const put = (n: Kept, root: Mat4) => { propMatrices(n.prop, still, root).forEach((m, i) => out.push({ mesh: n.meshes[i], m })); const g = n.prop.glow; if (n.halo && g) { const c = mul(root, place(g.x, g.y, g.z)), s = Math.hypot(root[0], root[1], root[2]); sheer.push({ mesh: n.halo, m: v.face(c[12], c[13], c[14], g.r * s) }); } if (still != null && n.prop.parts.some((p) => p.mv)) moving = true; };
       // 가구: 벽에 등을 붙인다
@@ -162,12 +175,23 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
         q.z += ((box ? box.z : on ? on.f.z + on.z : r.lane) - q.z) * e(7); q.rise += ((on ? on.y : 1) - q.rise) * e(10); const go = Math.abs(dg) > 1e-4 && Math.abs(dg) < 0.5; q.walk += (+(go && !air) - q.walk) * e(9); q.air += (+air - q.air) * e(10);
         q.gait += Math.abs(step) > 0.01 && Math.abs(step) < 12 ? (Math.abs(step) * TAU) / catStride(n.m.lift) : go ? Math.abs(dg) * TAU : 0; q.amp += ((go || air ? 1.35 : 0.75) - q.amp) * e(6); q.dir = cam.yaw * (1 - q.walk * 0.6) + c.turn * q.amp; q.x = x; q.g0 = c.gait;
         const gx = Math.abs(c.look[0]) > 1.6 ? Math.sign(c.look[0]) : 0, gy = Math.abs(c.look[1]) > 2 ? Math.sign(c.look[1]) : 0; q.yaw += ((go ? 0 : gx * 0.28) - q.yaw) * e(5);
-        const y = c.lift * r.k * q.rise, pose = { t, sit: c.sit, nap: c.lie, loaf: c.loaf, walk: q.walk, gait: q.gait, air: q.air, yaw: q.yaw, still: calm };
+        if (morph && morph.cast < 1) morph.cast = Math.min(1, morph.cast + (dt * 1000) / CAST_MS);
+        const spell = morph?.dir === "out" ? castAt(morph.cast) : null, calmed = spell ? 1 - spell.sit : 1, y = c.lift * r.k * q.rise, pose = { t, sit: Math.max(c.sit * (spell ? 0.85 : 1), spell?.sit ?? 0), nap: c.lie * calmed, loaf: c.loaf * calmed, walk: q.walk * calmed, gait: q.gait, air: q.air, yaw: q.yaw * calmed, pitch: spell?.nod ?? 0, still: calm };
         const root = c.rot ? mul(place(x, y + 14, q.z, q.dir), mul(place(0, 0, 0, 0, c.rot * 0.8), place(0, -14, 0))) : place(x, y, q.z, q.dir), M = catPose(pose, n.m, root), rest = tailRest(pose, M.hip, n.m.tail.length);
         if (y < 1) { if (!n.chain) n.chain = new Chain(rest, [0, ...n.m.tailR.map((w) => w * 0.9)]); else n.chain.step(Math.min(dt, 0.05), rest); } else n.chain = null; // 가구 위에서는 꼬리가 바닥에 안 걸린다
-        const tail = tailMatrices(n.chain ? n.chain.p : rest, M.hip), md = moodOf(c), fk = `${md}|${gx}|${gy}`; let face = n.faces.get(fk); if (!face) n.faces.set(fk, (face = view.upload(catFace(n.a, md, [gx, gy]))));
+        const tail = tailMatrices(n.chain ? n.chain.p : rest, M.hip), md = spell && spell.sit > 0.4 ? spell.mood : moodOf(c), fk = `${md}|${gx}|${gy}`; let face = n.faces.get(fk); if (!face) n.faces.set(fk, (face = view.upload(catFace(n.a, md, [gx, gy]))));
         const body: (Draw & { top?: boolean })[] = [{ mesh: n.up.body, m: M.body }, { mesh: n.up.head, m: M.head }, { mesh: face, m: M.head, top: true }, ...n.up.tail.map((m, i) => ({ mesh: m, m: tail[i] })), ...n.up.legs.map((m, i) => ({ mesh: m, m: M.legs[i] })), ...n.up.drape.map((g, i) => ({ mesh: g, m: M.drape[i] }))];
-        if (morph) {
+        // 마법사: 모자는 머리에, 지팡이와 별빛은 네코 둘레에. 흩어질 때 모자와 지팡이도 같이 블록이 된다
+        if (spell) {
+          if (!n.magic) { const w = wizardOf(n.a, n.m.head); n.magic = { w, hat: view.upload(w.hat), staff: view.upload(w.staff), spark: view.upload(w.spark), halo: view.upload(glowDisc(w.glow)) }; }
+          const g = n.magic, s = spell.staff, [hx, hy, hz] = g.w.at, around = place(x, y, q.z);
+          if (spell.hat > 0) body.push({ mesh: g.hat, m: mul(M.head, place(hx, hy + spell.drop, hz, 0, 0, 0, spell.hat)) });
+          if (s.size > 0) { const m = mul(around, place(s.x, s.y, s.z, 0, 0, s.tilt, s.size)); body.push({ mesh: g.staff, m }); if (morph && morph.t < 0.1) sheer.push({ mesh: g.halo, m: v.face(m[4] * 12 + m[12], m[5] * 12 + m[13], m[6] * 12 + m[14], 9 * s.size) }); }
+          const left = 1 - Math.min(1, (morph?.t ?? 0) * 3); if (left > 0) for (const e of spell.sparks) out.push({ mesh: g.spark, m: mul(around, place(e.x, e.y, e.z, t * 3, 0, 0, e.size * left)) });
+          if (spell.flash * left > 0.02) sheer.push({ mesh: g.halo, m: v.face(x, y + 15, q.z + 12, 34 * spell.flash * (0.6 + 0.4 * left)) });
+        }
+        if (live && !morph && !gone) { readActs(ms, live, r.k, c.x); const dx = q.x - (c.x - st.W / 2) * r.k, dy = y - c.lift * r.k; for (const [a, z] of [[acts.back, q.z - 13], [acts.front, q.z + 11]] as const) if (a.mesh) out.push({ mesh: a.mesh, m: place(a.x + dx, dy, z) }); }
+        if (morph && morph.cast >= 1) {
           const go = morph; go.t = Math.max(0, Math.min(1, go.t + ((go.dir === "out" ? 1 : -1) * dt * 1000) / BURST_MS));
           if (flying) view.free(flying); out.push({ mesh: (flying = view.upload(burstMesh(cubesOf(body.map((b) => ({ data: b.mesh.data, m: b.m, top: b.top }))), go.t))), m: place(0, 0, 0) }); const k = 1 - go.t; if (k > 0.1) shade(x, on && !air ? y : 0, q.z - 1, 12 * k, 13 * k);
           if (go.t === (go.dir === "out" ? 1 : 0)) { gone = go.dir === "out"; morph = null; go.done(); }

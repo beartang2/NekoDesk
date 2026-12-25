@@ -21,7 +21,7 @@ import * as DR from "./dream-art.js";
 import { roomWindows, WINDOW_PAD } from "./room-window.js";
 import { WEAR_SLOTS, GARMENT_SLOTS, WEAR_TAIL_AT, neckLift, wearBox, wearFrame, wearTexBox } from "./wear-frame.js";
 import { composeGarment, cutOf } from "./wear-cut.js";
-import { COATS, EYES, INK, WHITE, coatOf, eyeOf, hex2rgb, mixc } from "./coat-colors.js";
+import { COATS, EYES, INK, WHITE, coatOf, eyeOf, hex2rgb, hueSatOf, mixc, wizardTone } from "./coat-colors.js";
 import { HYSTERESIS, isBright, luminance, visibleAccent } from "./tone.js";
 import { THROW_BACK_V, RIDES, pickRide, pickLand, shouldOpen, steer, makeRope, stepRope, pushApart, stepSwing, hookPath, stepHang, lob, aimShot, HOOK, canopyRest, stepCanopy, stepWing, makeWing, WING_WIDTH, wingFeathers } from "./fly-rig.js";
 import * as WP from "./weather-play.js";
@@ -2100,15 +2100,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
      · 포인트: 온도에 민감한 효소 → 체온이 낮은 끝(얼굴 가운데·귀·발·꼬리)만 진하게
      결과: 몸통·머리는 로컬 좌표 텍스처, 다리·꼬리는 뿌리→끝 색 띠. */
   const css = (c) => `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`;
-  /** "#rrggbb" → [색상(0~360°), 채도(0~1), 명도(0~1)] */
-  function hueSat(hex) {
-    const [r, g, b] = hex2rgb(hex).map((v) => v / 255);
-    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
-    const sat = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
-    let h = 0;
-    if (d) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
-    return [(h * 60 + 360) % 360, sat, l];
-  }
+  const hueSat = (hex) => hueSatOf(hex2rgb(hex));
   const gauss = (x, y, cx, cy, r) => Math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (2 * r * r));
   function mulberry32(a) {
     return () => {
@@ -2906,6 +2898,28 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     for (const A of [c.act, c.side]) if (A) { const s = actOf(A.key); if (s.drawFront) s.drawFront(A); }
     if (!skipFx) drawEffects2();
     if (!bubblesApart) for (const b of bubbles) drawBubble(b); // 비눗방울: 맨 앞에 떠다닌다(픽셀 모드에선 따로 찍는다 — draw 의 bubbles 겹)
+  }
+  /**
+   * 활동 소품만 다른 캔버스에 그린다(복셀 방 — room/VoxelRoom 이 읽어 블록으로 부풀린다). 고양이·선물·가구·머리에 쓴 것·내민 발은 뺀다: 복셀에 제 몸이 있다.
+   * layer = 고양이의 뒤("back")·앞("front"). k = 무대 1px 이 그림판의 몇 px, ox = 그림판 왼쪽 끝의 무대 x. 그릴 게 없으면 false(그림판은 그대로)
+   */
+  function paintProps(g, layer, k, ox = 0) {
+    const back = layer === "back";
+    if (back ? !hasActBack() && !(cat.fly && !cat.fly.rig.gone) : !(carrying.length || wandOn() || bubbles.length || effects.length || leftovers.length || cat.act || cat.side)) return false;
+    const main = ctx, light = LIGHT_OFF; ctx = g; LIGHT_OFF = true;
+    try {
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, g.canvas.width, g.canvas.height); ctx.setTransform(k, 0, 0, k, -ox * k, 0);
+      if (back) { drawProps("back"); for (const A of [cat.act, cat.side]) if (A) { const s = actOf(A.key); if (s.drawBack) s.drawBack(A); } }
+      else {
+        drawCarry(); drawProps("front");
+        for (const o of leftovers) if (o.drawFront) o.drawFront(o.t / o.life);
+        for (const A of [cat.act, cat.side]) if (A) { const s = actOf(A.key); if (s.drawFront) s.drawFront(A); }
+        drawEffects2(); for (const b of bubbles) drawBubble(b);
+        if (wandOn()) { drawBasket(); if (wand && (wand.held || wand.back > 0)) drawWand(); }
+      }
+      ctx.restore();
+    } finally { ctx = main; LIGHT_OFF = light; }
+    return true;
   }
   /** 떠오르는 효과(음표·하트·부스러기·반짝이). 픽셀 모드에선 앞 소품 겹과 따로 그린다(draw 의 fx 겹) */
   function drawEffects2() { for (const e of effects) drawEffect(e); }
@@ -4094,10 +4108,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /** 지팡이 끝 별의 [x, y, 기운 각] */
   const wandStarAt = () => { const [b, , t] = staffPts(), dx = t[0] - b[0], dy = t[1] - b[1], d = Math.hypot(dx, dy) || 1; return [t[0] + (dx / d) * 4 * S, t[1] + (dy / d) * 4 * S, Math.atan2(dx, -dy) * 0.5]; };
   function magicColors() {
-    const [h, sat, l] = hueSat(cat.coat.body), toward = ((268 - h + 540) % 360) - 180;
-    const plain = sat < 0.12 || l > 0.9 || l < 0.12; // 무채색 털(하양·회색·까망)은 보라 그대로
-    const hue = Math.round(plain ? 268 : (h + clamp(toward, -100, 100) + 360) % 360), L = l > 0.55 ? 52 : 70; // 밝은 털엔 짙게, 어두운 털엔 옅게
-    const at = (s, li) => `hsl(${hue}, ${s}%, ${li}%)`, warm = sat > 0.3 && h > 28 && h < 72; // 노란 털: 별을 더 밝게
+    const { hue, light: L, warm } = wizardTone(hex2rgb(cat.coat.body));
+    const at = (s, li) => `hsl(${hue}, ${s}%, ${li}%)`; // warm(노란 털): 별을 더 밝게
     return { light: at(62, L + 15), col: at(54, L), deep: at(48, L - 14), star: warm ? "hsl(48, 100%, 84%)" : "hsl(45, 96%, 66%)", shine: "hsl(52, 100%, 91%)", glow: "hsla(48, 100%, 76%, " };
   }
   /** 이번 스텝에 마법을 쓴다(쓰는 동안 매 스텝). hand: 앞발에 쥔다 · aim: 지팡이 기울기(rad, +면 바라보는 쪽) · orbit: 궤도 { x, y, rx, ry } */
@@ -9389,8 +9401,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
    * setGlowSink — 선물·소품·가구) · 고양이 가장자리 그림자(shadowBlur — 몸 실루엣·다리·발) · 오라(CSS drop-shadow, 처음부터 캔버스 밖). 도트가 꺼져 있으면 모두 예전 길 그대로 */
   const lightOn = () => !!PIX && ctx !== ctx0;
   /** 빛을 그릴 문맥: 도트일 땐 화면 캔버스(ctx0)에 지금 변환을 기기 해상도로 옮겨 준다. 도트가 꺼졌거나 변환을 못 읽으면 그냥 ctx */
+  let LIGHT_OFF = false; // 빛 층을 안 쓴다(paintProps)
   function lightCtx() {
-    if (!lightOn()) return ctx;
+    if (LIGHT_OFF || !lightOn()) return ctx;
     const m = ctx.getTransform && ctx.getTransform();
     if (!m) return ctx;
     ctx0.setTransform(LK * m.a, LK * m.b, LK * m.c, LK * m.d, LK * m.e, LK * m.f);
@@ -11153,6 +11166,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     setScale(v) { FIXED_S = Number.isFinite(v) ? clamp(v, 0.35, 1.4) : null; resize(); },
     setGround(y) { GROUND_Y = Number.isFinite(y) ? y : null; resize(); },
     get stage() { return stageNow(); },
+    paintProps,
     setPointMap(fn) { pointMap = typeof fn === "function" ? fn : null; },
     get region() { return { x: RX, y: RY, w: RW, h: RH }; },
     get held() { return cat.mode === "grabbed" ? [cat.scruff.x, cat.scruff.y] : null; },

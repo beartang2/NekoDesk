@@ -17,3 +17,9 @@ export function eyeOf(a: Pick<NekoAppearance, "eye" | "eyeColor">): { name: stri
 /** 삼색의 다른 한 색(무늬 없는 몸 색, #rrggbb) */
 export function altBody(a: Pick<NekoAppearance, "coat" | "color" | "alt" | "altColor">): string;
 export function hex2rgb(hex: string): [number, number, number];
+/** [r, g, b] → [색상(0~360°), 채도(0~1), 명도(0~1)] */
+export function hueSatOf(rgb: readonly number[]): [number, number, number];
+/** 털색에 맞는 마법 모자의 색상(°)과 밝기(%) */
+export function wizardTone(rgb: readonly number[]): { hue: number; light: number; warm: boolean };
+/** 이 외형의 털 한 벌(body = 몸 바탕 #rrggbb) */
+export function coatOf(a: Pick<NekoAppearance, "coat" | "color" | "alt" | "altColor">): { body: string };
