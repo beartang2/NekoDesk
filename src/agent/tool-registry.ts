@@ -623,7 +623,7 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
       ? "Python 을 실행하고 결과를 반환한다(표준 라이브러리만, 네트워크·기기 파일 없음). " +
         "파일·이미지는 상대 경로로 저장해라. 이미지는 채팅에, 파일은 카드로 뜬다. " +
         "그림을 새로 그릴 때는 .svg 파일로 저장해라 — 그대로 렌더된다."
-      : "Python, Shell, AppleScript 를 로컬에서 실행하고 결과를 반환한다. " +
+      : "Python, Shell, AppleScript 를 로컬에서 실행하고 결과를 반환한다(한 번에 30초까지 — 더 걸리는 일은 나눠서 한다). " +
       'language 가 "applescript" 일 때 code 는 순수 AppleScript 문법만 쓴다 ' +
       '(osascript -e 래퍼 금지. 예: tell application "Music" to get name of current track). ' +
       "파일·이미지는 상대 경로로 저장해라. 이미지는 파일명과 무관하게 채팅에 보이고, 새 파일은 답 밑에 카드로 붙는다 (plt.show() 금지). " +

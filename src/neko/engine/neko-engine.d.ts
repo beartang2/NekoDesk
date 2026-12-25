@@ -336,6 +336,8 @@ export interface NekoController {
   leave(side: "left" | "right"): void;
   /** 그쪽 끝 밖으로 옮겨 놓고 걸어 들어온다(하던 활동은 끝낸다). put = 입에 문 그 id 를 들어와 멈추면 내려놓고 "put" */
   enterFrom(side: "left" | "right", o?: { put?: string }): void;
+  /** 전에 걸어 나간 채 화면 밖이면 가까운 끝 안쪽에 세운다(마당 창이 다시 뜰 때) */
+  comeBack(): void;
   /**
    * 데스크탑(Spaces) — 주인이 고양이 데스크탑에 있나(사용자 결정 2026-12-09). false 면 고양이는 그 자리에서 제 할 일을 하다 상태대로
    * 알아챈다(자는 중이면 깬 뒤, 활동 중이면 끝난 뒤, 토라졌으면 풀린 뒤, 한가하면 3초 뒤 — 난수 없음). 알아채면 두리번 뒤 "seek".

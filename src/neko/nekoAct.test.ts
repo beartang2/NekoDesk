@@ -133,7 +133,7 @@ describe("neko.act 시키는 일", () => {
   });
 
   it("가구 옮기기(부탁받았을 때): 칸은 왼쪽부터 1, 찬 칸이면 바꾼다고 알리고, 지팡이를 휘두른 뒤 옮긴다", async () => {
-    const e = fakeEngine(), move = vi.fn(async () => true), was = useNekoFurniture.getState().move; Object.assign(ERRAND_T, { wave: 1 }); setActController(e.c); const picked: unknown[] = [], off = useNekoApp.subscribe((s) => picked.push(s.chosen?.kind));
+    const e = fakeEngine(), move = vi.fn(async () => true), was = useNekoFurniture.getState().move; Object.assign(ERRAND_T, { begin: 1, wave: 1 }); setActController(e.c); const picked: unknown[] = [], off = useNekoApp.subscribe((s) => picked.push(s.chosen?.kind));
     useNekoFurniture.setState({ move, items: [{ id: "base:sofa", kind: "sofa", place: { at: "dock", slot: 0 } }, { id: "base:table", kind: "table", place: { at: "dock", slot: 2 } }, { id: "base:box", kind: "box", place: { at: "sidebar", slot: 1 } }] as never });
     try {
       const t = actOptionsText(); expect(t).toContain("가구 칸(furniture + spot"); expect(t).toMatch(/- 1: .+ \| id=base:sofa/); expect(t).toMatch(/- 3: .+ \| id=base:table/); expect(t).not.toContain("id=base:box");

@@ -47,6 +47,7 @@ function readOnlySchemas(only?: readonly ToolName[]) {
     (s) =>
       isStaticTool(s.function.name) &&
       getTool(s.function.name).readOnly &&
+      s.function.name !== "neko.act" && // 조회는 아니다: 뒤에서 조사하는 동안 네코가 엉뚱하게 움직이지 않게
       (!only || only.includes(s.function.name))
   );
 }
@@ -56,7 +57,7 @@ async function runReadOnlyTool(call: ToolCall, only?: readonly ToolName[], onRea
     return `조사 단계에서는 쓸 수 없는 툴이야: ${call.name}`;
   }
   const entry = getTool(call.name as ToolName);
-  if (!entry.readOnly) {
+  if (!entry.readOnly || call.name === "neko.act") {
     return `${call.name} 은 조사 단계에서 쓸 수 없어. 조회만 가능해 — 필요하면 알아낸 것만 요약해서 돌려줘.`;
   }
   let text: string;

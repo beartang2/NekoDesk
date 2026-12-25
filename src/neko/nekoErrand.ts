@@ -19,7 +19,7 @@ const other = (s: Side): Side => (s === "left" ? "right" : "left");
 /** 심부름 동안 감독을 붙잡아 두는 시간(끝나면 바로 푼다) */
 const HOLD_MS = 120_000;
 /** 시험이 줄여 쓴다 */
-export const ERRAND_T = { poll: 400, settle: 2500, step: 200, sameEngine: 400, out: 30_000, fetch: 90_000, put: 30_000, away: 1500, rest: 4000, wave: 2200 };
+export const ERRAND_T = { poll: 400, settle: 2500, step: 200, sameEngine: 400, out: 30_000, fetch: 90_000, put: 30_000, away: 1500, rest: 4000, begin: 6000, wave: 1500 };
 const sleep = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
 const randomSide = (): Side => (Math.random() < 0.5 ? "left" : "right");
 
@@ -127,7 +127,7 @@ async function run(job: Errand, ctrlOf: () => NekoController | null): Promise<vo
   const c = ctrlOf();
   if (job.kind === "arrange") {
     // 감독이 고른 활동으로 휘두른다 — 엔진에 바로 시키면 감독이 제 계획(활동 없음)으로 되돌려 바로 멈췄다
-    if (c) { useNekoApp.getState().choose("magic", HOLD_MS); await sleep(ERRAND_T.wave); }
+    if (c) { useNekoApp.getState().choose("magic", HOLD_MS); for (const t0 = Date.now(); c.activity !== "magic" && Date.now() - t0 < ERRAND_T.begin; ) await sleep(Math.min(100, ERRAND_T.begin)); /* 하던 놀이를 마치고 지팡이를 들 때까지 */ await sleep(ERRAND_T.wave); }
     await useNekoFurniture.getState().move(job.id, job.slot);
     if (c) await sleep(ERRAND_T.wave / 2);
     return;

@@ -121,6 +121,8 @@
   height: 100%;
   pointer-events: none;
 }
+/* 방 카드의 둥근 위 모서리를 따른다(2D 벽 .neko-room 과 같다) */
+.neko-slot--sidebar .neko-slot__voxel { border-radius: var(--r-lg) var(--r-lg) 0 0; }
 .neko-slot--voxel .neko-canvas,
 .neko-slot--voxel .neko-furniture,
 .neko-slot--voxel .neko-room__gifts { opacity: 0; }

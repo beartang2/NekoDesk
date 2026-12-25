@@ -251,6 +251,7 @@ export function link(): void {
     pushDecor(); // 마당에 놓인 선물(이 모니터 것)
     pushWear(true); // 입은 것
     remote.setAway(awayNow, { music: awayMusic }); // 산책 중이면 팻말(음악을 듣다 나갔으면 음표)
+    if (useNekoApp.getState().chosen?.kind !== null) remote.comeBack(); // 전에 걸어 나간 채면 화면 안으로(심부름 중이면 심부름이 걸어 들어오게 한다)
     yardReady(); // 변신해 왔으면 블록이 모이는 것부터
     notify(); // useNekoController 가 대리를 주고, 감독이 새 스케줄러로 계획을 처음부터 다시 그린다
   }).catch(() => {});

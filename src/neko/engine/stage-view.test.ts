@@ -45,3 +45,7 @@ it("복셀: 가구를 누르면 끌기가 저쪽(placer)으로 가고, 놓으면
   c.act("cattower"); for (let i = 0; i < 400 && !c.stage.cat!.on; i++) c.advance(0.1); for (let i = 0; i < 20; i++) c.advance(0.1);
   if (c.perch) { const was = c.stage.cat!.x, f0 = c.stage.furniture[0].x; c.setFurniture(one(1) as never); expect(c.stage.cat!.x - was).toBeCloseTo(c.stage.furniture[0].x - f0, 0); expect(c.stage.cat!.lift).toBeGreaterThan(5); } else throw new Error("캣타워에 안 올라갔다");
 });
+it("마당에서 걸어 나간 채 창이 다시 뜨면 화면 안에 선다. 안에 있으면 그대로", () => {
+  const y = document.createElement("canvas"); document.body.append(y); const n = createNeko(y, { world: true, transparent: true, scale: 1, wander: false } as never), x = () => n.stage.cat!.x, W = n.stage.W;
+  const was = x(); n.comeBack(); expect(x()).toBe(was); n.enterFrom("left"); expect(x()).toBeLessThan(0); n.comeBack(); expect(x()).toBeCloseTo(W * 0.12, 0); n.enterFrom("right"); expect(x()).toBeGreaterThan(W); n.comeBack(); expect(x()).toBeCloseTo(W * 0.88, 0);
+});

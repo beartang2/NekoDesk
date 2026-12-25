@@ -688,7 +688,7 @@ export async function* runAgentLoop(
     } catch (err) {
       if (isAbort(err)) return;
       if (isTimeout(err)) {
-        yield { type: "error", message: "LLM 서버가 응답하지 않아. llama.cpp 가 켜져 있는지 확인해줘." };
+        yield { type: "error", message: isClaudeActive() ? "Claude 의 답이 너무 늦어서 멈췄어. 잠시 뒤에 다시 보내줘." : "LLM 서버가 응답하지 않아. llama.cpp 가 켜져 있는지 확인해줘." };
         return;
       }
       const errMsg = err instanceof Error ? err.message : String(err);

@@ -34,7 +34,8 @@ function bodyOf(e: KnowledgeEntry): string {
   // (docs/neko-apple-calendar.md §1.4). Mail·Messages 는 그대로
   if (appleCalLinked && e.content === mailCalendarKnowledge) text = withoutCalendar(text);
   // 폰엔 fs.read 가 없다: 그린 코드(.py)는 같은 파이썬 안에서 연다(lib/pyBox 가 지난 그림·코드를 남겨 둔다)
-  return IS_PHONE ? text.split("fs.read 로 읽어").join("open() 으로 읽어") : text;
+  // 폰엔 image.trace 도 없다: 밑그림은 직접 보고 뜬다
+  return IS_PHONE ? text.split("fs.read 로 읽어").join("open() 으로 읽어").replace(/`image\.trace`/g, "(폰에는 없는 image.trace — 그림을 직접 보고 자세·비율을 잡는다)") : text;
 }
 
 /**

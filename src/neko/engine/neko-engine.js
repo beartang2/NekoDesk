@@ -10516,21 +10516,31 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   /** 그쪽 끝 밖 바닥에 세운다(하던 활동은 끝, 창 위면 내려온 셈, 입에 문 것은 그대로). 닫힌 끝이라도 걸어 들어올 수 있게 */
   function placeOutside(side) {
-    const c = cat, from = side === "left" ? "left" : "right";
+    const from = side === "left" ? "left" : "right";
+    standAt(from === "left" ? -BEYOND * 0.7 * S : W + BEYOND * 0.7 * S, from === "left" ? 1 : -1);
+    EDGES = { left: false, right: false }; returning = true;
+    return from;
+  }
+  /** 마당 창이 다시 떴는데 고양이가 전에 걸어 나간 채 화면 밖이다: 가까운 끝 안쪽에 세운다(안 보이는 동안 옮기는 셈이다). 안에 있으면 그대로 */
+  function comeBack() {
+    if (AWAY || (cat.x >= 0 && cat.x <= W)) return;
+    const left = cat.x < 0;
+    standAt(left ? W * 0.12 : W * 0.88, left ? 1 : -1);
+  }
+  function standAt(x, face) {
+    const c = cat;
     if (c.act) endAct();
     leaving = null; edgeFired = null;
     const dy = c.perch ? BASE_Y - floorY : 0;
     if (c.perch) { c.perch = null; c.hopDir = 0; floorY = BASE_Y; }
-    const dx = (from === "left" ? -BEYOND * 0.7 * S : W + BEYOND * 0.7 * S) - c.x;
+    const dx = x - c.x;
     transformWorld((x) => x + dx, (y) => y + dy, 1);
     c.x += dx; c.y += dy; c.vx = 0; c.target = null;
     for (const j of c.jig) j.init = false;
     c.tailRoot.init = false;
     if (!GROUND.has(c.mode) || c.mode !== "idle") setMode("idle");
     c.y = floorY - standH() * S;
-    c.face = from === "left" ? 1 : -1;
-    EDGES = { left: false, right: false }; returning = true;
-    return from;
+    c.face = face;
   }
 
   /* ----- 데스크탑(Spaces) 넘김: 주인 찾으러 오기(docs/neko-screen-mode.md, 사용자 결정 2026-12-09) -----
@@ -11275,7 +11285,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     carried: () => carrying.slice(),
     // 놓아 둔 물건(선물). 자리는 면 + 비율
     // 화면 모드 여러 모니터(docs/neko-screen-mode.md 3단계)
-    shiftWorld, setEdges, walkOut, leave, enterFrom, setOwner, call, arrive, seekFailed, advance, aim,
+    shiftWorld, setEdges, walkOut, leave, enterFrom, comeBack, setOwner, call, arrive, seekFailed, advance, aim,
     setMonitors(list) { MONITORS = Array.isArray(list) && list.length > 1 ? list : null; },
     setAway,
     get away() { return !!AWAY; },
