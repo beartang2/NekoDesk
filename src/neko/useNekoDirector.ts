@@ -122,6 +122,7 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
     // 혼자 논 시간(이 기기만, director/alone)과 삐짐. 화면에는 안 보인다 — 행동으로만
     let alone = loadAlone();
     let sulk: { since: number; where: NekoActivity; tries: number } | null = null;
+    ctrl.setSulk(false); // 삐진 건 이 엔진에서 새로 센다: 다른 자리에서 화해하고 돌아왔는데 여기 엔진만 삐진 채로 남지 않게
     let approach: ReturnType<typeof setTimeout> | null = null;
     let habit = loadHabit();
     // 기분(neko/feeling) 재료: 마지막으로 같이 논 때. 엔진에 넘긴 기분은 바뀔 때만 다시 넘긴다

@@ -1,4 +1,5 @@
 import { emitTo, listen } from "@tauri-apps/api/event";
+import { useNekoApp } from "./director/stores";
 import { useNekoStore, type NekoPlacement } from "./nekoStore";
 import { gatherSoon, roomBurst, voxelRoomOn } from "./room/voxelRoomOn";
 import { BURST_MS } from "./voxel/voxel-burst";
@@ -12,7 +13,7 @@ import { CAST_MS } from "./voxel/voxel-wizard";
 export type YardMorph = "arm" | "in" | "out" | "none";
 const YARD = "neko-screen", LATE = CAST_MS + BURST_MS + 700;
 const tell = (what: YardMorph) => emitTo(YARD, "neko-screen-morph", what).catch(() => {});
-let busy = false, arrive = false;
+let busy = false, arrive = false, going: { to: NekoPlacement; end: Promise<void> } | null = null;
 /** 마당 창이 이번에 처음 만들어지는 길이면 arm 을 받을 창이 아직 없다: 두 창이 같이 보는 곳에 적어 둔다 */
 const COMING = "neko_morph_coming";
 export const yardComing = (): boolean => { try { return Date.now() - Number(localStorage.getItem(COMING)) < 4000; } catch { return false; } };
@@ -22,8 +23,10 @@ export function yardReady(): void { if (arrive || voxelRoomOn()) void tell(arriv
 
 const within = <T,>(p: Promise<T>, ms: number) => Promise.race([p.then(() => {}), new Promise<void>((ok) => setTimeout(ok, ms))]);
 async function yardOut(): Promise<void> {
+  // 마당에서 휘두르는 동안 감독도 같은 활동을 고른 것으로 둔다 — 안 그러면 감독이 제 계획으로 되돌려 휘두르다 만다
+  const app = useNekoApp.getState(), was = app.chosen; app.choose("magic", LATE); const mine = useNekoApp.getState().chosen;
   let off: () => void = () => {}; const done = new Promise<void>((ok) => { void listen("neko-screen-morphed", () => ok()).then((f) => { off = f; void tell("out"); }, () => ok()); });
-  await within(done, LATE); off();
+  await within(done, LATE); off(); if (useNekoApp.getState().chosen === mine) useNekoApp.setState({ chosen: was });
 }
 /** 네코 우클릭 메뉴에서 고른 것(room/CatMenu). 마당 창에서 골라도 메인 창이 한다(remoteNeko) */
 export function pickCatMenu(p: { go?: NekoPlacement; pixel?: boolean }): void {
@@ -32,13 +35,15 @@ export function pickCatMenu(p: { go?: NekoPlacement; pixel?: boolean }): void {
 }
 export async function moveNeko(to: NekoPlacement, share = true): Promise<void> {
   const from = useNekoStore.getState().stage.placement, go = () => useNekoStore.getState().setPlacement(to, share);
+  // 변신하는 사이 또 골랐다: 같은 곳이면 하던 대로, 다른 곳이면 마친 뒤에 간다(순간이동하지 않게)
+  if (busy && going) { if (going.to === to) return going.end; await going.end; return moveNeko(to, share); }
   if (to === from) return;
   if (busy || !canMorph(from, to)) { arrive = false; go(); return; }
-  busy = true;
+  busy = true; let ended = () => {}; going = { to, end: new Promise<void>((ok) => { ended = ok; }) };
   try {
     if (to === "screen") await within(roomBurst()?.("out") ?? Promise.resolve(), LATE); else await yardOut();
     if (useNekoStore.getState().stage.placement !== from) return; // 그사이 다른 데로 옮겨졌다
     if (to === "screen") { arrive = true; try { localStorage.setItem(COMING, String(Date.now())); } catch { /* 처음 한 번 번쩍일 뿐이다 */ } await tell("arm"); } else { arrive = false; gatherSoon(); }
     go();
-  } finally { busy = false; }
+  } finally { busy = false; going = null; ended(); }
 }

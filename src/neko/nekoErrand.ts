@@ -1,4 +1,4 @@
-import type { NekoController, NekoDecorSpot, NekoEvents } from "./engine/neko-engine";
+import type { NekoActivity, NekoController, NekoDecorSpot, NekoEvents } from "./engine/neko-engine";
 import { useNekoApp, useNekoSessions } from "./director/stores";
 import { canMorph, moveNeko } from "./morph";
 import { useNekoStore, type NekoPlacement } from "./nekoStore";
@@ -42,13 +42,26 @@ export const errandNow = (): string | null => running;
 const BUSY = new Set(["waiting", "tool", "thinking", "answering"]);
 /** 하던 답(이 도구를 부른 턴)·네코 글쓰기를 마칠 때까지 기다린다 */
 async function untilFree(): Promise<void> {
-  const t0 = Date.now();
-  while (Date.now() - t0 < 180_000) {
-    const busy = Object.values(useNekoSessions.getState().sessions).some((s) => BUSY.has(s.phase)) || useNekoApp.getState().writing > 0;
-    if (!busy) break;
-    await sleep(ERRAND_T.poll);
-  }
+  await untilQuiet();
   await sleep(ERRAND_T.settle); // 결과 표정·타이핑 마무리
+}
+const busyNow = () => Object.values(useNekoSessions.getState().sessions).some((s) => BUSY.has(s.phase)) || useNekoApp.getState().writing > 0;
+async function untilQuiet(): Promise<void> {
+  const t0 = Date.now();
+  while (Date.now() - t0 < 180_000 && busyNow()) await sleep(ERRAND_T.poll);
+}
+/** 답을 마치고 타이핑 마무리·결과 표정까지 걸리는 시간(넉넉히) */
+const FINISH_MS = 7_000;
+/**
+ * 감독의 '고른 활동'으로 고른다. 머무는 시간은 하던 답을 마친 때부터 잰다 — 부른 때부터 재면 답이 길 때 한 번짜리(조명 끄기·기지개)가
+ * 시작도 못 하고 지나갔다. since 는 그대로 둔다(감독이 새 활동으로 보고 두 번 하지 않게)
+ */
+export function chooseAfterTalk(kind: NekoActivity, ms: number): void {
+  useNekoApp.getState().choose(kind, ms);
+  const mine = useNekoApp.getState().chosen;
+  if (!mine || !busyNow()) return;
+  useNekoApp.setState({ chosen: { ...mine, until: mine.until + 180_000 } });
+  void untilQuiet().then(() => { const c = useNekoApp.getState().chosen; if (c?.since === mine.since && c.kind === kind) useNekoApp.setState({ chosen: { ...c, until: performance.now() + FINISH_MS + ms } }); });
 }
 
 function once<K extends keyof NekoEvents>(c: NekoController, ev: K, ms: number): Promise<NekoEvents[K] | null> {
@@ -62,7 +75,7 @@ function once<K extends keyof NekoEvents>(c: NekoController, ev: K, ms: number):
 const hold = () => useNekoApp.getState().choose(null, HOLD_MS);
 function release(): void {
   const ch = useNekoApp.getState().chosen;
-  if (ch && (ch.kind === null || ch.kind === "giftplay")) useNekoApp.setState({ chosen: null });
+  if (ch && (ch.kind === null || ch.kind === "giftplay" || ch.kind === "magic")) useNekoApp.setState({ chosen: null });
 }
 
 /** 그쪽 끝으로 걸어 나간다. 창 위·앉은 자세면 먼저 내려오고 다시 일러야 나가서 몇 번 이른다 */
@@ -107,12 +120,16 @@ async function bringIn(c: NekoController, side: Side, g: NekoGift, at: NekoPlace
 }
 
 async function run(job: Errand, ctrlOf: () => NekoController | null): Promise<void> {
+  const from = useNekoStore.getState().stage.placement, moved = () => useNekoStore.getState().stage.placement !== from;
   await untilFree();
+  // 기다리는 사이 사용자가 직접 옮겼다: 그 자리가 이긴다(가구는 옮기던 방에 없으니 그만둔다)
+  if (job.kind !== "leave" && moved()) return;
   const c = ctrlOf();
   if (job.kind === "arrange") {
-    if (c) { hold(); c.act("magic"); await sleep(ERRAND_T.wave); }
+    // 감독이 고른 활동으로 휘두른다 — 엔진에 바로 시키면 감독이 제 계획(활동 없음)으로 되돌려 바로 멈췄다
+    if (c) { useNekoApp.getState().choose("magic", HOLD_MS); await sleep(ERRAND_T.wave); }
     await useNekoFurniture.getState().move(job.id, job.slot);
-    if (c) { await sleep(ERRAND_T.wave / 2); if (c.activity === "magic") c.act(null); }
+    if (c) await sleep(ERRAND_T.wave / 2);
     return;
   }
   if (!c) {
@@ -125,7 +142,7 @@ async function run(job: Errand, ctrlOf: () => NekoController | null): Promise<vo
     if (job.kind === "go" && canMorph(useNekoStore.getState().stage.placement, job.to)) { await moveNeko(job.to, job.share); await sleep(ERRAND_T.rest); return; }
     const side = randomSide();
     await walkOut(c, side); // 못 나가도(시간 초과) 간다 — 심부름이 멈춰 있지 않게
-    if (job.kind === "leave") return;
+    if (job.kind === "leave" || moved()) return;
     (await switchTo(job.to, ctrlOf, job.share))?.enterFrom(other(side));
     await sleep(ERRAND_T.rest);
     return;

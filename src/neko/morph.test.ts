@@ -7,6 +7,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null) }));
 vi.mock("../api/tauri", () => ({ settingsApi: { get: async () => null, set: async () => {} }, syncApi: { status: async () => ({}) } }));
 import { useDevTools } from "./devTools";
 import { moveNeko, yardReady } from "./morph";
+import { useNekoApp } from "./director/stores";
 import { useNekoStore } from "./nekoStore";
 import { gathers, setRoomBurst } from "./room/voxelRoomOn";
 
@@ -30,4 +31,10 @@ it("답이 없어도 네코가 갇히지 않고, 그사이 다른 데로 옮겨�
 });
 it("복셀을 껐거나 방과 거실 사이면 전처럼 바로 옮기고 마당에 아무 말도 안 한다", async () => {
   const burst = vi.fn(async () => {}); setRoomBurst(burst); await moveNeko("dock"); expect(at()).toBe("dock"); useDevTools.setState({ voxel: false }); await moveNeko("screen"); expect(at()).toBe("screen"); yardReady(); expect(burst).not.toHaveBeenCalled(); expect(h.sent).toEqual([]);
+});
+it("변신하는 사이 또 누르면: 같은 곳은 하던 대로 잇고, 다른 곳은 마친 뒤에 간다", async () => {
+  let done: () => void = () => {}; const burst = vi.fn(() => new Promise<void>((ok) => { done = ok; })); setRoomBurst(burst);
+  const a = moveNeko("screen"); await vi.advanceTimersByTimeAsync(100); const b = moveNeko("screen"); await vi.advanceTimersByTimeAsync(100); expect(at()).toBe("sidebar"); expect(burst).toHaveBeenCalledTimes(1);
+  const c = moveNeko("dock"); await vi.advanceTimersByTimeAsync(100); expect(at()).toBe("sidebar"); done(); await a; await b; expect(["screen"]).toContain(at());
+  await vi.advanceTimersByTimeAsync(4300); await c; expect(at()).toBe("dock"); expect(useNekoApp.getState().chosen).toBeNull();
 });

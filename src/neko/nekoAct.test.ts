@@ -11,7 +11,7 @@ import { ERRAND_T } from "./nekoErrand";
 import { useNekoStore } from "./nekoStore";
 import { useNekoGifts } from "./gifts";
 import { useNekoFurniture } from "./furniture/furniture";
-import { useNekoApp } from "./director/stores";
+import { useNekoApp, useNekoSessions } from "./director/stores";
 import { useNekoNeeds } from "./director/needsStore";
 import type { NekoController } from "./engine/neko-engine";
 
@@ -133,13 +133,29 @@ describe("neko.act 시키는 일", () => {
   });
 
   it("가구 옮기기(부탁받았을 때): 칸은 왼쪽부터 1, 찬 칸이면 바꾼다고 알리고, 지팡이를 휘두른 뒤 옮긴다", async () => {
-    const e = fakeEngine(), move = vi.fn(async () => true), was = useNekoFurniture.getState().move; Object.assign(ERRAND_T, { wave: 1 }); setActController(e.c);
+    const e = fakeEngine(), move = vi.fn(async () => true), was = useNekoFurniture.getState().move; Object.assign(ERRAND_T, { wave: 1 }); setActController(e.c); const picked: unknown[] = [], off = useNekoApp.subscribe((s) => picked.push(s.chosen?.kind));
     useNekoFurniture.setState({ move, items: [{ id: "base:sofa", kind: "sofa", place: { at: "dock", slot: 0 } }, { id: "base:table", kind: "table", place: { at: "dock", slot: 2 } }, { id: "base:box", kind: "box", place: { at: "sidebar", slot: 1 } }] as never });
     try {
       const t = actOptionsText(); expect(t).toContain("가구 칸(furniture + spot"); expect(t).toMatch(/- 1: .+ \| id=base:sofa/); expect(t).toMatch(/- 3: .+ \| id=base:table/); expect(t).not.toContain("id=base:box");
       expect(nekoAct({ furniture: "base:sofa", spot: 1 })).toContain("이미 1번 칸"); expect(nekoAct({ furniture: "base:sofa", spot: 5 })).toContain("1~4"); expect(nekoAct({ furniture: "base:box", spot: 1 })).toContain("이 자리(거실)에 없어"); expect(move).not.toHaveBeenCalled();
-      expect(nekoAct({ furniture: "base:sofa", spot: 3 })).toMatch(/3번 칸으로 옮기기\(거기 있던 .+ 바꾼다\)/); await settle(); expect(e.calls).toContainEqual(["act", ["magic"]]); expect(move).toHaveBeenCalledWith("base:sofa", 2);
+      expect(nekoAct({ furniture: "base:sofa", spot: 3 })).toMatch(/3번 칸으로 옮기기\(거기 있던 .+ 바꾼다\)/); await settle(); off(); expect(picked).toContain("magic"); expect(useNekoApp.getState().chosen).toBeNull(); expect(move).toHaveBeenCalledWith("base:sofa", 2);
     } finally { useNekoFurniture.setState({ move: was, items: [] }); }
+  });
+
+  it("가서 할 것까지 한 번에(go + act): 도착한 뒤에 고른다", async () => {
+    const e = fakeEngine(); setActController(e.c); expect(nekoAct({ go: "room", act: "groom" })).toMatch(/도착하면 .+/); expect(useNekoApp.getState().chosen).toBeNull();
+    await settle(); await settle(); expect(useNekoStore.getState().stage.placement).toBe("sidebar"); expect(useNekoApp.getState().chosen?.kind).toBe("groom");
+  });
+
+  it("기다리는 사이 사용자가 직접 옮겼으면 심부름은 그만둔다", async () => {
+    const e = fakeEngine(); setActController(e.c); Object.assign(ERRAND_T, { settle: 12 }); nekoAct({ go: "room" }); useNekoStore.getState().setPlacement("screen");
+    await settle(); expect(useNekoStore.getState().stage.placement).toBe("screen"); expect(e.names()).not.toContain("leave");
+  });
+
+  it("한 번짜리 행동은 답을 마친 때부터 시간을 잰다(답이 길어도 하고 지나가지 않게)", async () => {
+    const e = fakeEngine(); setActController(e.c); const was = useNekoSessions.getState().sessions, busy = { s: { phase: "answering" } } as never;
+    useNekoSessions.setState({ sessions: busy }); nekoAct({ act: "stretch" }); const c0 = useNekoApp.getState().chosen!; expect(c0.until - performance.now()).toBeGreaterThan(100_000);
+    useNekoSessions.setState({ sessions: was }); await settle(); const c1 = useNekoApp.getState().chosen!; expect(c1.since).toBe(c0.since); expect(c1.until - performance.now()).toBeLessThan(25_000); expect(c1.until - performance.now()).toBeGreaterThan(15_000);
   });
 
   it("장소 옮기기: 걸어 나가(leave → exit) 자리를 바꾸고 반대쪽에서 걸어 들어온다(enterFrom). 그동안 감독은 활동 없이 기다린다", async () => {

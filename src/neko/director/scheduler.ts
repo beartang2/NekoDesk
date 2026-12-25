@@ -123,6 +123,7 @@ export function createScheduler(ctrl: SchedulerCtrl, clock: Clock, getPlan: (now
   let applied: { mood?: NekoMood; pose?: NekoPose; wander?: boolean } = {};
   /** 마지막으로 보낸(엔진이 끝내면 엔진이 알린) 곁들임 */
   let sentSide: NekoActivity | null = null;
+  ctrl.mix(null); // 이 엔진이 지난번에 하던 곁들임(음악 듣기)이 남아 있을 수 있다 — 없앤 데서 시작한다
   /** 마지막으로 보낸 쉼. 활동이 바뀌면(엔진이 풀었다) false 로 */
   let sentRest = false;
   let tailHold: { sign: NekoTailSign; nextAt: number } | null = null;

@@ -434,3 +434,8 @@ describe("엔진이 받아 둔 활동(잡힘·공중·창에서 내려가는 중
     w.clock.advanceTo(7000); expect(w.calls).toEqual(["vacuum", "null"]);
   });
 });
+
+it("감독이 새로 붙으면 엔진에 남은 곁들임(음악 듣기)부터 끈다 — 자리를 옮긴 사이 노래가 꺼졌으면 계속 끄덕이지 않게", () => {
+  const clock = new FakeClock(), ctrl = new FakeCtrl(clock); ctrl.mix("music"); expect(ctrl.side).toBe("music");
+  createScheduler(ctrl, clock, (now) => deriveNeko({ session: IDLE_SESSION, feeding: null, fedAt: null, playCue: null, game: null, needs: { hunger: 100, play: 60 }, lastActiveAt: 0, outside: { at: -Infinity, activity: null, music: false }, box: null }, now)).update(); expect(ctrl.side).toBeNull();
+});

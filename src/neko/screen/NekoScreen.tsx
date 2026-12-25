@@ -81,7 +81,7 @@ const CAT_AT_STEP = 60;
 const CLOSED = { left: false, right: false } as const;
 /** 다른 모니터로 걸어 나가라고 다시 이르는 간격(하던 활동이 끝나 한가해졌을 때 이어 가게) */
 const WALK_OUT_EVERY_MS = 1000;
-const FORWARD: (keyof NekoEvents)[] = ["snowman", "pet", "nyang", "annoyed", "sulkPet", "grab", "drop", "activity", "label", "error", "decorMove", "decorTap", "decorPlayed", "decorHeld", "play", "wandBite", "exit", "put", "fly", "devFlyResult", "moment", "pixelCost"];
+const FORWARD: (keyof NekoEvents)[] = ["snowman", "pet", "nyang", "annoyed", "sulkPet", "grab", "drop", "activity", "side", "label", "error", "decorMove", "decorTap", "decorPlayed", "decorHeld", "play", "wandBite", "exit", "put", "fly", "devFlyResult", "moment", "pixelCost"];
 /** 엔진이 파일 물려주기(§7)에 더하는 것(집사). 엔진이 아직 없으면 건너뛴다 */
 interface FileDragApi {
   fileDrag(at: [number, number] | null): void;
@@ -112,7 +112,7 @@ export function NekoScreen() {
   // 우클릭 메뉴 버튼 하나. 마당 선물이면 그 오른쪽 위에 '정리'(NekoSlot 과 같다, 누르면 메인 창이 선물함으로 치운다),
   // 고양이면 누른 자리에 메뉴(갈 곳·픽셀 모드·숨기기 — room/CatMenu. 숨기면 이 앱이 맨 앞으로 오면 다시 보인다). 다른 데 누르거나 몇 초 뒤 닫힌다
   const [menu, setMenu] = useState<{ id?: string; x: number; y: number } | null>(null);
-  const menuRef = useRef<HTMLElement>(null), pixelOn = useNekoStore((s) => !!s.appearance?.pixel);
+  const menuRef = useRef<HTMLElement>(null), pixelOn = !!ctrlRef.current?.getAppearance().pixel; // 이 창의 저장값은 메인 창을 안 따라온다 — 엔진이 지금 그리는 대로 보인다
   useKeepInside(menuRef, menu); // 화면 가장자리에서 열어도 창 안에 다 보이게
   // 개발 빌드 캣타워 표시(켰을 때만): 발판(초록)·벽(파랑)·창마다 빠진 까닭을 화면에 그린다
   const [debug, setDebug] = useState<{ wins: PerchDebug[]; p: Perches } | null>(null);
@@ -461,7 +461,7 @@ export function NekoScreen() {
         if (payload === "none") { show(true); return; }
         // 나갈 때는 여기서도 먼저 마법을 건다: 마법 놀이(고깔모자·별 지팡이)로 앉아 휘두른 다음 흩어진다
         if (payload === "out") ctrl.act("magic");
-        void new Promise((ok) => setTimeout(ok, payload === "out" ? CAST_MS : 0)).then(() => playYardMorph(canvas, () => ctrl.region, payload, BURST_MS)).then(() => { if (payload !== "out") return; ctrl.act(null); void emitTo("main", "neko-screen-morphed").catch(() => {}); });
+        void new Promise((ok) => setTimeout(ok, payload === "out" ? CAST_MS : 0)).then(() => playYardMorph(canvas, () => ctrl.region, payload, BURST_MS)).then(() => { if (payload !== "out") return; clearTimeout(late); late = setTimeout(() => show(true), 3000); /* 창은 숨겨질 뿐이라, 다음에 아무 말 없이 다시 떠도 네코가 보이게 */ ctrl.act(null); void emitTo("main", "neko-screen-morphed").catch(() => {}); });
       }),
       me.listen<NekoCmd>("neko-cmd", ({ payload: { m, args } }) => {
         const fn = (ctrl as unknown as Record<string, unknown>)[m];

@@ -11,7 +11,8 @@ import { PLACE_NAME, useNekoGifts, type NekoGift } from "./gifts";
 import { useNekoStore, type NekoPlacement } from "./nekoStore";
 import { FURNITURE_NAME, placedAt, useNekoFurniture } from "./furniture/furniture";
 import { FURNITURE_SLOTS } from "./engine/decor-draw";
-import { errandNow, startErrand } from "./nekoErrand";
+import { chooseAfterTalk, errandNow, startErrand } from "./nekoErrand";
+import { canMorph } from "./morph";
 import { IS_PHONE } from "../lib/platform";
 import { nekoWeather, weatherNowSnapshot } from "./weather/weatherNow";
 import { playWeather } from "./weather/snowman";
@@ -172,7 +173,7 @@ export function actOptionsText(): string {
 // ── 하기 ─────────────────────────────────────────────────────────────────────
 
 function chooseNow(key: NekoActivity): void {
-  useNekoApp.getState().choose(key, ONE_SHOT.has(key) ? CHOSEN_ONE_SHOT_MS : CHOSEN_MS);
+  chooseAfterTalk(key, ONE_SHOT.has(key) ? CHOSEN_ONE_SHOT_MS : CHOSEN_MS);
 }
 
 /** 조명을 지팡이로: 다음 조명 놀이 한 번에만(엔진 aim) */
@@ -187,15 +188,16 @@ function playAct(key: string, magic = false): string {
   return `고름: ${name(key)}${temp ? " — 이 자리에 가구 상자가 없어 임시 상자를 가져와 들어간다" : lampNote(key)}.${wand} 하던 말을 마치면 그 자리에서 한다`;
 }
 
-function goTo(key: string): string {
+/** then: 도착해서 할 것(go 와 같이 온 act·furniture) */
+function goTo(key: string, then?: { say: string; run: () => string }): string {
   const to = PLACE_OF[key];
   if (!to) return `모르는 곳: ${key}. 갈 수 있는 곳: ${PLACE_KEYS.join(", ")}`;
   if (!placesOk().includes(to)) return `${josa(PLACE_NAME[to], "은/는")} 이 기기에 없어`;
   const from = here();
   if (to === from) return `이미 ${PLACE_NAME[to]}에 있어`;
-  void startErrand({ kind: "go", to }, () => ctrlNow, `${placeTo(to)} 가기`);
+  void startErrand({ kind: "go", to }, () => ctrlNow, `${placeTo(to)} 가기`).then(() => { if (then && here() === to && !errandNow() && !stateBlock()) then.run(); });
   noteMoment(`직접 고름: ${placeTo(to)} 가기`);
-  return `간다: ${PLACE_NAME[from]} → ${PLACE_NAME[to]}. 하던 말을 마치면 걸어 나가 ${placeTo(to)} 걸어 들어간다`;
+  return `간다: ${PLACE_NAME[from]} → ${PLACE_NAME[to]}. 하던 말을 마치면 ${canMorph(from, to) ? "마법으로 흩어졌다가 거기서 다시 모인다" : `걸어 나가 ${placeTo(to)} 걸어 들어간다`}${then ? `. 도착하면 ${then.say}` : ""}`;
 }
 
 function giftDo(id: string, how: string, toKey: string, magic = false): string {
@@ -226,7 +228,7 @@ function giftDo(id: string, how: string, toKey: string, magic = false): string {
   if (at !== cur) return `${giftJ(g, "은/는")} ${PLACE_NAME[at]}에 있어(지금은 ${PLACE_NAME[cur]}). 그리로 가거나(go) 물어 오게(how bring) 해`;
   const float = magic && play === "carry" && g.placed.surface !== "wall"; // 물기를 마법으로: 띄워서 이 자리 다른 데로 옮긴다(크기를 안 가린다)
   ctrlNow!.aim({ gift: g.id, play, ...(float ? { magic: true } : {}) });
-  useNekoApp.getState().choose("giftplay", CHOSEN_MS);
+  chooseAfterTalk("giftplay", CHOSEN_MS);
   noteMoment(`직접 고름: ${nm} ${float ? "별 지팡이로 띄워 옮기기" : HOW_NAME[how]}`);
   if (float) return `고름: ${nm} 별 지팡이로 띄워 옮기기. 하던 말을 마치면 그 선물로 가서 띄워 이 자리 다른 데에 내려놓는다`;
   return `고름: ${nm} ${HOW_NAME[how]}. 하던 말을 마치면 그 선물로 간다(크기·기운이 안 맞으면 맞는 방식으로 논다)`;
@@ -251,11 +253,11 @@ function arrange(id: string, spot: number): string {
   const at = here(), items = at === "screen" ? [] : placedAt(useNekoFurniture.getState().items, at), f = items.find((x) => x.id === id), n = at === "screen" ? 0 : FURNITURE_SLOTS[at];
   if (!f) return `그 가구가 이 자리(${PLACE_NAME[at]})에 없어. 이 자리 가구와 칸은 neko.self 에 나온다`;
   if (!Number.isInteger(spot) || spot < 1 || spot > n) return `칸은 왼쪽부터 1~${n} 중에서 골라`;
-  if (f.place!.slot === spot - 1) return `${furnName(f)}은(는) 이미 ${spot}번 칸에 있어`;
+  if (f.place!.slot === spot - 1) return `${josa(furnName(f), "은/는")} 이미 ${spot}번 칸에 있어`;
   const other = items.find((x) => x.place!.slot === spot - 1);
-  void startErrand({ kind: "arrange", id, slot: spot - 1 }, () => ctrlNow, `${furnName(f)} 옮기기`);
-  noteMoment(`부탁받아 옮김: ${furnName(f)} → ${spot}번 칸`);
-  return `고름: ${furnName(f)}을(를) ${spot}번 칸으로 옮기기${other ? `(거기 있던 ${furnName(other)}과(와) 자리를 바꾼다)` : ""}. 하던 말을 마치면 별 지팡이를 휘둘러 옮긴다`;
+  void startErrand({ kind: "arrange", id, slot: spot - 1 }, () => ctrlNow, `${furnName(f)} 옮기기`)
+    .then(() => { if (useNekoFurniture.getState().items.find((x) => x.id === id)?.place?.slot === spot - 1) noteMoment(`부탁받아 옮김: ${furnName(f)} → ${spot}번 칸`); });
+  return `고름: ${josa(furnName(f), "을/를")} ${spot}번 칸으로 옮기기${other ? `(거기 있던 ${josa(furnName(other), "과/와")} 자리를 바꾼다)` : ""}. 하던 말을 마치면 별 지팡이를 휘둘러 옮긴다`;
 }
 
 /** neko.act: 결과 글(모델이 본다). 옛 부르기(활동 키 글)도 받는다 */
@@ -266,8 +268,12 @@ export function nekoAct(raw: unknown): string {
   if (busy) return `아직 하던 심부름(${busy})을 하는 중이라 못 해`;
   const block = stateBlock();
   if (block && (str("go") || str("gift") || str("furniture"))) return `못 해 — ${block}`;
-  if (str("go")) return goTo(str("go"));
   const magic = p.magic === true;
+  if (str("go")) {
+    const act = str("act"), furn = str("furniture");
+    if (!act && !furn) return goTo(str("go"));
+    return goTo(str("go"), { say: `${furn ? "그 가구에서 " : ""}${act ? name(act) : "놀기"}(거기서 안 되면 안 한다)`, run: () => (furn ? furnitureDo(furn, act, magic) : playAct(act, magic)) });
+  }
   if (str("gift")) return giftDo(str("gift"), str("how"), str("to"), magic);
   if (str("furniture") && p.spot != null) return arrange(str("furniture"), Number(p.spot));
   if (str("furniture")) return furnitureDo(str("furniture"), str("act"), magic);

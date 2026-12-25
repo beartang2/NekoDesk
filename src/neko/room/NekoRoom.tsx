@@ -149,7 +149,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
     if (lay) {
       const [px, py] = pos(e), id = lay.pick(px, py);
       if (!id && lay.grab(px, py)) { e.preventDefault(); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* 이미 끝난 포인터 */ } shoved.current = e.pointerId; setHolding(true); return; }
-      if (!id || isXmasId(id)) return;
+      if (!id) return;
       e.preventDefault(); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* 이미 끝난 포인터 */ }
       lay.start(id, px, py); laid.current = { id, pid: e.pointerId, x0: px, y0: py, spot: null, moved: false }; setHolding(true); return;
     }
@@ -234,7 +234,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
   const onPointerEnd = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const l = laid.current;
     if (shoved.current === e.pointerId) { shoved.current = null; setHolding(false); voxelMap("sidebar")?.placer.settle(e.type === "pointerup"); return; }
-    if (l && e.pointerId === l.pid) { laid.current = null; setHolding(false); if (l.spot && e.type === "pointerup") useNekoGifts.getState().place(l.id, l.spot, undefined, undefined, true); voxelMap("sidebar")?.placer.end(); return; }
+    if (l && e.pointerId === l.pid) { laid.current = null; setHolding(false); if (e.type === "pointerup") { if (!l.moved && isXmasId(l.id)) xmasTap(l.id); else if (l.spot && (!isXmasId(l.id) || l.spot.surface === "floor")) useNekoGifts.getState().place(l.id, l.spot, undefined, undefined, true); } voxelMap("sidebar")?.placer.end(); return; }
     const p = press.current;
     if (!p || e.pointerId !== p.pid) return;
     clearTimeout(p.hold); clearInterval(p.tick); press.current = null; setHolding(false);
