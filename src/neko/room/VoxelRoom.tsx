@@ -15,11 +15,11 @@ import { useSettingsStore } from "../../stores/settingsStore";
 import { useSkyLight } from "../weather/Wallpaper";
 import { useWeatherNow } from "../weather/weatherNow";
 import { weatherKind } from "../weather/weatherWindowDraw";
-import { catFace, catMeshes, catPose, catStride, tailMatrices, tailRest, type CatMood } from "../voxel/voxel-cat";
+import { TAIL_STEP, catFace, catMeshes, catPose, catStride, tailMatrices, tailRest, type CatMood } from "../voxel/voxel-cat";
 import { FURNITURE_SPOTS, voxelFurniture } from "../voxel/voxel-furniture";
 import { createVoxelView, mul, place, type Draw, type GpuMesh, type Mat4 } from "../voxel/voxel-gl";
 import { Grid } from "../voxel/voxel-grid";
-import { MeshBuilder, meshOf } from "../voxel/voxel-mesh";
+import { MeshBuilder, meshOf, type MeshData } from "../voxel/voxel-mesh";
 import { Chain } from "../voxel/voxel-physics";
 import { SCALE, glowDisc, propMatrices, propOf, shadowAt, shadowDisc, type Prop } from "../voxel/voxel-prop";
 import { camOf, mixCam, roomLight, roomOf, roomShell, toScreen, toStage, viewIn, wallY, xIn, type Cam, type RGB, type Room, type RoomPlace, type Shot } from "../voxel/voxel-room";
@@ -28,6 +28,10 @@ import { clothOf, type Cloth } from "../voxel/voxel-wear";
 import { BURST_MS, burstMesh, cubesOf } from "../voxel/voxel-burst";
 import { ACT_CELL, inflate } from "../voxel/voxel-act";
 import { CAST_MS, castAt, wizardOf, type Wizard } from "../voxel/voxel-wizard";
+import { aroundNeck, crownOf, phonesOf, standing } from "../voxel/voxel-gear";
+import { WEAR_TAIL_AT } from "../engine/wear-frame";
+import type { Wear } from "../look/wearSlots";
+import { onSeason, xmasWear } from "../xmasDay";
 import { gathered, gathers, setRoomBurst, setVoxelMap, voxelFailed } from "./voxelRoomOn";
 
 const SHOT_KEY = "neko_room_shot";
@@ -55,7 +59,7 @@ function panelOf(shape: GiftShape): Prop | null {
   const px = s.getImageData(0, 0, w, h).data, grid = new Grid(0.8); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const q = (y * w + x) * 4; if (px[q + 3] > 110) for (let z = 0; z < 2; z++) grid.set(x, h - 1 - y, z, { c: [px[q], px[q + 1], px[q + 2]], a: 1, e: false }); }
   if (!grid.cells.size) return null; const o = grid.bounds(); return { parts: [{ mesh: meshOf(grid), grid, axis: [0, 0, 0] }], min: o.min, max: o.max, blocks: grid.cells.size };
 }
-const moodOf = (c: NonNullable<NekoStage["cat"]>): CatMood => c.expr === "happy" || c.expr === "nyang" || c.smile > 0.5 ? "happy" : c.lid > 0.72 ? "sleep" : c.expr === "surprised" ? "wow" : c.expr === "sleepy" || c.lid > 0.35 ? "sleepy" : "basic";
+const moodOf = (c: NonNullable<NekoStage["cat"]>): CatMood => c.sulk ? "sulk" : c.sign === "puff" || c.sign === "angry" ? "wow" : c.sign === "up" || c.sign === "quiver" || c.expr === "happy" || c.expr === "nyang" || c.smile > 0.5 ? "happy" : c.lid > 0.72 ? "sleep" : c.expr === "surprised" ? "wow" : c.expr === "sleepy" || c.lid > 0.35 ? "sleepy" : "basic";
 /** 가구 윗면이 2D 에서보다 얼마나 높은가. 네코와 물건을 복셀 가구의 윗면에 딱 올리는 배율 */
 const topOf = (f: FurnitureItem | undefined, i: number, S: number, slotW: number, k: number, fit: number) => {
   if (!f || f.kind === "free") return { y: 1, z: 0 };
@@ -76,9 +80,12 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
   const [dark, setDark] = useState(() => !document.documentElement.classList.contains("light"));
   useEffect(() => { const o = new MutationObserver(() => setDark(!document.documentElement.classList.contains("light"))); o.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] }); return () => o.disconnect(); }, []);
   const wear = useMemo(() => (["bottom", "top"] as const).flatMap((s) => { const g = worn[s]; const c = g && g.wear?.slot === s ? clothOf(g.shape, g.wear.cut, s) : null; return c ? [c] : []; }), [worn]);
+  // 머리·목·꼬리에 단 것. 크리스마스 모자도 2D 와 같이(xmasDay)
+  const [season, setSeason] = useState(0); useEffect(() => onSeason(() => setSeason((n) => n + 1)), []);
+  const gear = useMemo(() => { const w = xmasWear({ head: null, ...Object.fromEntries((["head", "neck", "tail"] as const).map((k) => [k, worn[k]?.shape ?? null])) } as Wear), bare = (q: unknown) => (q && typeof q === "object" && "shape" in q ? (q as { shape: GiftShape }).shape : (q as GiftShape | null)) ?? null; return { head: bare(w.head), neck: bare(w.neck), tail: bare(w.tail) }; }, [worn, season]);
   const kind = fake ? FAKE_WEATHER[fake].kind : weather ? weatherKind(weather.code) : null;
   const look = useMemo(() => ({ dark, pattern, accent: rgb(accent), sky: kind ? { kind, light: Math.round(light.light * 8) / 8, glow: Math.round(light.glow * 8) / 8 } : null }), [dark, pattern, accent, kind, light.light, light.glow]);
-  const props = useRef({ cat, wear, accent, look }); props.current = { cat, wear, accent, look };
+  const props = useRef({ cat, wear, gear, accent, look }); props.current = { cat, wear, gear, accent, look };
   const poke = useRef<() => void>(() => {});
   useEffect(() => { poke.current(); }, [cat, wear, accent, look, shot]);
 
@@ -102,14 +109,16 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
     // 방: 무대 크기·벽지·하늘이 바뀔 때만 다시 쌓는다
     let shell: GpuMesh | null = null, sun: GpuMesh | null = null, shellKey = "", room: Room | null = null;
     // 네코
-    type Cat = { a: NekoAppearance; wear: readonly Cloth[]; m: ReturnType<typeof catMeshes>; up: { body: GpuMesh; head: GpuMesh; drape: GpuMesh[]; tail: GpuMesh[]; legs: GpuMesh[] }; faces: Map<string, GpuMesh>; chain: Chain | null; magic: { w: Wizard; hat: GpuMesh; staff: GpuMesh; spark: GpuMesh; halo: GpuMesh } | null };
+    type Cat = { a: NekoAppearance; wear: readonly Cloth[]; gear: typeof gear; tone: string; on: { head?: GpuMesh; neck?: GpuMesh; tail?: GpuMesh; phones?: GpuMesh }; crown: { y: number; z: number }; m: ReturnType<typeof catMeshes>; up: { body: GpuMesh; head: GpuMesh; drape: GpuMesh[]; tail: GpuMesh[]; legs: GpuMesh[] }; faces: Map<string, GpuMesh>; chain: Chain | null; magic: { w: Wizard; hat: GpuMesh; staff: GpuMesh; spark: GpuMesh; halo: GpuMesh } | null };
     let neko: Cat | null = null;
     const now3 = { z: 52, rise: 1, dir: 0, walk: 0, air: 0, yaw: 0, gait: 0, x: NaN, g0: NaN, amp: 0.8 };
+    const say = { up: 0, down: 0, shake: 0, wag: 0, puff: 0 }, wand = { on: 0, tilt: 0 };
     const nekoOf = (): Cat => {
-      const { cat: a, wear: w } = props.current; if (neko && neko.a === a && neko.wear === w) return neko;
-      if (neko) [neko.up.body, neko.up.head, ...neko.up.drape, ...neko.up.tail, ...neko.up.legs, ...neko.faces.values(), ...(neko.magic ? [neko.magic.hat, neko.magic.staff, neko.magic.spark, neko.magic.halo] : [])].forEach((m) => m && view.free(m));
-      const m = catMeshes(a, w); neko = { a, wear: w, m, up: { body: view.upload(m.body), head: view.upload(m.head), drape: (m.drape?.rows ?? []).map((g) => view.upload(g)), tail: m.tail.map((t) => view.upload(t)), legs: m.legs.map((l) => view.upload(l)) }, faces: new Map(), chain: null, magic: null }; return neko;
+      const { cat: a, wear: w, gear: q, accent: tone } = props.current; if (neko && neko.a === a && neko.wear === w && neko.gear === q && neko.tone === tone) return neko;
+      if (neko) [neko.up.body, neko.up.head, ...neko.up.drape, ...neko.up.tail, ...neko.up.legs, ...neko.faces.values(), ...Object.values(neko.on), ...(neko.magic ? [neko.magic.hat, neko.magic.staff, neko.magic.spark, neko.magic.halo] : [])].forEach((m) => m && view.free(m));
+      const m = catMeshes(a, w); const put = (d: MeshData | null | undefined) => (d ? view.upload(d) : undefined); setShapeAccent(tone); neko = { a, wear: w, gear: q, tone, m, crown: crownOf(m.head), on: { head: put(q.head && standing("head", q.head)), neck: put(q.neck && aroundNeck(q.neck)), tail: put(q.tail && standing("tail", q.tail)) }, up: { body: view.upload(m.body), head: view.upload(m.head), drape: (m.drape?.rows ?? []).map((g) => view.upload(g)), tail: m.tail.map((t) => view.upload(t)), legs: m.legs.map((l) => view.upload(l)) }, faces: new Map(), chain: null, magic: null }; return neko;
     };
+    const wizOf = (n: Cat) => { if (!n.magic) { const w = wizardOf(n.a, n.m.head); n.magic = { w, hat: view.upload(w.hat), staff: view.upload(w.staff), spark: view.upload(w.spark), halo: view.upload(glowDisc(w.glow)) }; } return n.magic; };
     // 누르기: 보이는 물건 위면 2D 에서 그 물건의 같은 자리, 끄는 중이면 물건이 있는 판, 그 밖은 네코가 있는 판에 비춰 읽는다
     let flying: GpuMesh | null = null; // 날아다니는 블록 덩어리(프레임마다 새로)
     // 활동 소품: 엔진이 그린 그림을 네코 둘레만큼 읽어 블록으로 부풀린다. 1초 15번이면 된다(네코와 자리는 매 프레임 따라간다)
@@ -167,7 +176,7 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
     const draw = (ms: number) => {
       raf = 0; const W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return;
       const dt = last ? Math.min(0.1, (ms - last) / 1000) : 0, t = ms / 1000, { look: L, accent: tone } = props.current; last = ms;
-      if (ctrl) { owed += dt; const n = Math.floor(owed * 120) / 120; if (n > 0) { ctrl.advance(n); owed -= n; } }
+      if (ctrl) { owed += dt; const n = Math.floor(owed * 120) / 120; if (n > 0) { if (morph?.dir !== "out") ctrl.advance(n); owed -= n; } /* 마법을 거는 동안은 그 자리에 멈춘다(앉은 채 미끄러지지 않게) */ }
       const live = ctrl?.stage, st = live && live.W > 1 && Math.abs(live.W - W) < 2 && Math.abs(live.H - H) < 2 ? live : { ...emptyStage(at, W, H), ...(live ? { cat: live.cat } : {}) };
       now2 = st as NekoStage; view.resize(W, H, Math.min(2, window.devicePixelRatio || 1)); setShapeAccent(tone);
       const r = roomOf(at, { W, H, S: st.S, floorY: st.floorY }), key = `${W}|${H}|${r.k}|${textOf(L)}`; if (key !== shellKey) { if (shell) view.free(shell); if (sun) view.free(sun); shell = view.upload(roomShell(r, L)); sun = view.upload(roomLight(r, L)); shellKey = key; } room = r;
@@ -228,14 +237,22 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
         const gx = Math.abs(c.look[0]) > 1.6 ? Math.sign(c.look[0]) : 0, gy = Math.abs(c.look[1]) > 2 ? Math.sign(c.look[1]) : 0; q.yaw += ((go ? 0 : gx * 0.28) - q.yaw) * e(5);
         if (morph && morph.cast < 1) morph.cast = Math.min(1, morph.cast + (dt * 1000) / CAST_MS);
         const spell = morph?.dir === "out" ? castAt(morph.cast) : null, calmed = spell ? 1 - spell.sit : 1, y = c.lift * r.k * q.rise, pose = { t, sit: Math.max(c.sit * (spell ? 0.85 : 1), spell?.sit ?? 0), nap: c.lie * calmed, loaf: c.loaf * calmed, walk: q.walk * calmed, gait: q.gait, air: q.air, yaw: q.yaw * calmed, pitch: spell?.nod ?? 0, still: calm };
-        const root = c.rot ? mul(place(x, y + 14, q.z, q.dir), mul(place(0, 0, 0, 0, c.rot * 0.8), place(0, -14, 0))) : place(x, y, q.z, q.dir), M = catPose(pose, n.m, root), rest = tailRest(pose, M.hip, n.m.tail.length);
+        // 꼬리로 하는 말: 바뀔 때 휙 튀지 않게 섞는다
+        for (const [k, on] of [["up", c.sign === "up" || c.sign === "quiver" || c.sign === "question" || c.sign === "angry"], ["down", c.sign === "down"], ["shake", c.sign === "quiver"], ["wag", c.sign === "thump"], ["puff", c.sign === "puff" || c.sign === "angry"]] as const) say[k] += (+on - say[k]) * e(k === "puff" ? 12 : 7);
+        const root = c.rot ? mul(place(x, y + 14, q.z, q.dir), mul(place(0, 0, 0, 0, c.rot * 0.8), place(0, -14, 0))) : place(x, y, q.z, q.dir), M = catPose(pose, n.m, root), rest = tailRest(pose, M.hip, n.m.tail.length, say);
         if (y < 1) { if (!n.chain) n.chain = new Chain(rest, [0, ...n.m.tailR.map((w) => w * 0.9)]); else n.chain.step(Math.min(dt, 0.05), rest); } else n.chain = null; // 가구 위에서는 꼬리가 바닥에 안 걸린다
-        const tail = tailMatrices(n.chain ? n.chain.p : rest, M.hip), md = spell && spell.sit > 0.4 ? spell.mood : moodOf(c), fk = `${md}|${gx}|${gy}`; let face = n.faces.get(fk); if (!face) n.faces.set(fk, (face = view.upload(catFace(n.a, md, [gx, gy]))));
+        const tail = tailMatrices(n.chain ? n.chain.p : rest, M.hip); if (say.puff > 0.01) tail.forEach((m, i) => { tail[i] = mul(m, place(0, 0, 0, 0, 0, 0, [1 + say.puff * 0.55, 1 + say.puff * 0.55, 1])); }); const md = spell && spell.sit > 0.4 ? spell.mood : moodOf(c), fk = `${md}|${gx}|${gy}`; let face = n.faces.get(fk); if (!face) n.faces.set(fk, (face = view.upload(catFace(n.a, md, [gx, gy]))));
         const body: (Draw & { top?: boolean })[] = [{ mesh: n.up.body, m: M.body }, { mesh: n.up.head, m: M.head }, { mesh: face, m: M.head, top: true }, ...n.up.tail.map((m, i) => ({ mesh: m, m: tail[i] })), ...n.up.legs.map((m, i) => ({ mesh: m, m: M.legs[i] })), ...n.up.drape.map((g, i) => ({ mesh: g, m: M.drape[i] }))];
+        const hatOff = !!(spell || (c.magic && c.magic.hat)), { on: g3, crown } = n;
+        if (g3.head && !hatOff) body.push({ mesh: g3.head, m: mul(M.head, place(0, crown.y - 6 * 0.308, crown.z)) }); if (g3.neck) body.push({ mesh: g3.neck, m: M.body });
+        if (g3.tail) { const i = Math.min(tail.length - 1, Math.floor(tail.length * WEAR_TAIL_AT)); for (const q of [-1, 1]) body.push({ mesh: g3.tail, m: mul(tail[i], mul(place(q * (n.m.tailR[i] + 0.4), 0, -TAIL_STEP / 2, 0, -Math.PI / 2, 0), place(0, 0, 0, (q * Math.PI) / 2))) }); /* 꼬리 양옆에 하나씩: 어느 쪽에서 봐도 보이게 */ }
+        if (c.phones > 0.01) { if (!g3.phones) g3.phones = view.upload(phonesOf(rgb(tone), crown)); body.push({ mesh: g3.phones, m: mul(M.head, place(0, 6 * (1 - c.phones), 0, 0, 0, 0, 0.85 + 0.15 * c.phones)) }); }
+        // 방에서 부리는 마법(마법 놀이·띄워 옮기기·조명): 변신 때와 같은 모자와 지팡이. 별빛은 소품 그림에 있다
+        wand.on += ((c.magic && !spell ? 1 : 0) - wand.on) * e(9); if (c.magic) wand.tilt += (-0.35 - c.magic.aim * 0.9 - wand.tilt) * e(12);
+        if (wand.on > 0.02 && !spell) { const g = wizOf(n), [hx, hy, hz] = g.w.at, k = wand.on, dir = c.turn < 0 ? -1 : 1; if (!g3.head || c.magic?.hat) body.push({ mesh: g.hat, m: mul(M.head, place(hx, hy + 6 * (1 - k), hz, 0, 0, 0, k)) }); body.push({ mesh: g.staff, m: mul(place(x, y, q.z), place(dir * 14, 17, 9, 0, 0, dir * wand.tilt, k)) }); }
         // 마법사: 모자는 머리에, 지팡이와 별빛은 네코 둘레에. 흩어질 때 모자와 지팡이도 같이 블록이 된다
         if (spell) {
-          if (!n.magic) { const w = wizardOf(n.a, n.m.head); n.magic = { w, hat: view.upload(w.hat), staff: view.upload(w.staff), spark: view.upload(w.spark), halo: view.upload(glowDisc(w.glow)) }; }
-          const g = n.magic, s = spell.staff, [hx, hy, hz] = g.w.at, around = place(x, y, q.z);
+          const g = wizOf(n), s = spell.staff, [hx, hy, hz] = g.w.at, around = place(x, y, q.z);
           if (spell.hat > 0) body.push({ mesh: g.hat, m: mul(M.head, place(hx, hy + spell.drop, hz, 0, 0, 0, spell.hat)) });
           if (s.size > 0) { const m = mul(around, place(s.x, s.y, s.z, 0, 0, s.tilt, s.size)); body.push({ mesh: g.staff, m }); if (morph && morph.t < 0.1) sheer.push({ mesh: g.halo, m: v.face(m[4] * 12 + m[12], m[5] * 12 + m[13], m[6] * 12 + m[14], 9 * s.size) }); }
           const left = 1 - Math.min(1, (morph?.t ?? 0) * 3); if (left > 0) for (const e of spell.sparks) out.push({ mesh: g.spark, m: mul(around, place(e.x, e.y, e.z, t * 3, 0, 0, e.size * left)) });

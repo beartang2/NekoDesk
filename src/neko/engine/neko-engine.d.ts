@@ -239,6 +239,7 @@ export interface NekoStage {
   cat: {
     x: number; lift: number; /** 왼쪽 -1 ~ 오른쪽 1(도는 동안 사이 값) */ turn: number; mode: string; sit: number; loaf: number; lie: number; /** 걸음(1 = 한 바퀴) */ gait: number; rot: number;
     expr: string; lid: number; smile: number; look: [number, number]; activity: NekoActivity | null; /** 지금 갖고 노는 선물 id */ near: string | null;
+    /** 꼬리 신호(반응: up·quiver·down·puff·angry·thump…) */ sign: string | null; /** 삐진 얼굴 */ sulk: boolean; /** 마법 소품을 쓰는 중(aim 지팡이 기울기, hat 고깔모자를 쓰나) */ magic: { aim: number; hat: boolean } | null; /** 헤드폰(0~1) */ phones: number;
     /** 올라앉은(뛰어오르는 중이면 내릴) 가구 면 */ on: { fid: string; i: number } | null; /** 들어가 있는 가구 */ inside: string | null;
   };
   gifts: { id: string; shape: import("./gift-shape").GiftShape; x: number; bottom: number; w: number; h: number; /** 도형 한 칸의 px */ u: number; rot: number; hidden: boolean; drag: boolean; /** 앞뒤 자리(0 뒤 ~ 1 앞, 안 정했으면 null) */ z: number | null; wall: boolean; lie: boolean; on: { fid: string; i: number } | null }[];

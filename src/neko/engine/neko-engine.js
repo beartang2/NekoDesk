@@ -2905,17 +2905,18 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
    */
   function paintProps(g, layer, k, ox = 0) {
     const back = layer === "back", toys = layer === "toys";
-    if (toys ? !wandOn() : back ? !hasActBack() && !(cat.fly && !cat.fly.rig.gone) : !(carrying.length || bubbles.length || effects.length || leftovers.length || cat.act || cat.side)) return false;
+    if (toys ? !wandOn() : back ? !hasActBack() && !(cat.fly && !cat.fly.rig.gone) : !(carrying.length || bubbles.length || effects.length || leftovers.length || cat.act || cat.side || (cat.fly && !cat.fly.rig.gone) || (dreamC && dreamV > 0.01))) return false;
     const main = ctx, light = LIGHT_OFF; ctx = g; LIGHT_OFF = true;
     try {
       ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, g.canvas.width, g.canvas.height); ctx.setTransform(k, 0, 0, k, -ox * k, 0);
       if (toys) { drawBasket(); if (wand && (wand.held || wand.back > 0)) drawWand(); }
-      else if (back) { drawProps("back"); for (const A of [cat.act, cat.side]) if (A) { const s = actOf(A.key); if (s.drawBack) s.drawBack(A); } }
+      else if (back) { drawProps("back"); for (const A of [cat.act, cat.side]) if (A) { const s = actOf(A.key); if (s.drawBack) s.drawBack(A); } drawFly("back"); }
       else {
-        drawCarry(); drawProps("front");
+        drawFly("pack"); drawFly("front"); drawCarry(); drawProps("front");
         for (const o of leftovers) if (o.drawFront) o.drawFront(o.t / o.life);
         for (const A of [cat.act, cat.side]) if (A) { const s = actOf(A.key); if (s.drawFront) s.drawFront(A); }
         drawEffects2(); for (const b of bubbles) drawBubble(b);
+        if (dreamC && dreamV > 0.01) DR.drawDream(ctx, cat.head.x, cat.head.y, S, { face: cat.face, k: dreamV, t: reduced.matches ? 0 : time, dark: themeDark, W, H, content: dreamC });
       }
       ctx.restore();
     } finally { ctx = main; LIGHT_OFF = light; }
@@ -10640,6 +10641,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       cat: {
         x: c.x, lift: Math.max(0, BASE_Y - feet), turn: c.turn.x, mode: c.mode, sit: in01(c.sit.x), loaf: in01(c.loaf.x), lie: in01(c.lie.x), gait: c.gait, rot: GROUND.has(c.mode) ? 0 : c.rot * c.face,
         expr: expression(), lid: c.lid.x, smile: c.smile.x, look: [c.pupil.x, c.pupil.y], activity: c.act ? c.act.key : null, near: c.act && c.act.id != null ? String(c.act.id) : null,
+        sign: activeTailSign(), sulk: (c.petSulk || 0) > 0 || !!c.sulky, magic: magic && magic.off < 0 ? { aim: magic.aim, hat: !worn.head } : null, phones: hpShown() ? hpAlpha() : 0,
         on: on ? { fid: on.fid, i: on.i } : top && top.fid ? { fid: top.fid, i: top.i } : null, inside: inside ? inside.id : null,
       },
       gifts: decor.filter((d) => !d.pending).map((d) => {

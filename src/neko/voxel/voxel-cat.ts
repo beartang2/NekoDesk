@@ -201,6 +201,8 @@ export function catFace(a: NekoAppearance, mood: CatMood, gaze: readonly [number
   return b.done();
 }
 
+/** 꼬리로 하는 말(엔진의 꼬리 신호), 저마다 0~1: 바짝 세움·축 내림·파르르·탁탁 */
+export interface TailSay { up: number; down: number; shake: number; wag: number }
 /** 0~1 로 섞는 자세. head = 고개(라디안) */
 export interface CatPose { /** 숨쉬기·꼬리에 쓰는 시각(초) */ t: number; walk?: number; /** 걸음 위상 */ gait?: number; sit?: number; nap?: number; /** 식빵: 몸은 자는 자세처럼 낮추고 고개는 든다 */ loaf?: number; air?: number; yaw?: number; pitch?: number; still?: boolean }
 export interface CatMatrices { body: Mat4; head: Mat4; legs: Mat4[]; /** 꼬리 뿌리가 붙은 틀(tailRest 에 준다) */ hip: Mat4; /** 망토 띠마다(안 입었으면 빈 목록) */ drape: Mat4[] }
@@ -251,14 +253,16 @@ export function catPose(p: CatPose, { lift, stance, drape }: Pick<CatMeshes, "li
 }
 
 /** 꼬리가 가고 싶은 자리(세상 좌표, 마디 수 + 1 개). 서면 뒤로 들어 살랑이고, 앉거나 자면 바닥에 내려 몸 옆으로 감는다 — 의자 등받이나 벽을 뚫지 않게 */
-export function tailRest(p: CatPose, hip: Mat4, joints: number): [number, number, number][] {
+export function tailRest(p: CatPose, hip: Mat4, joints: number, say?: TailSay): [number, number, number][] {
   const sit = p.sit ?? 0, nap = Math.max(p.nap ?? 0, p.loaf ?? 0), walk = p.walk ?? 0, curl = Math.max(sit, nap), c = p.still ? 0 : 1, at: [number, number, number] = [0, 0, 0], out: [number, number, number][] = [];
   const world = (q: readonly number[]): [number, number, number] => [0, 1, 2].map((a) => hip[a] * q[0] + hip[4 + a] * q[1] + hip[8 + a] * q[2] + hip[12 + a]) as [number, number, number];
   out.push(world(at));
   for (let i = 0; i < joints; i++) {
     const t = (i + 1) / joints, wave = c * Math.sin(p.t * (1.7 + walk * 1.6) - t * 2.2);
     // 뒤를 0 으로 한 방위각과 올려본 각
-    const up = (0.5 + 0.62 * t - 0.25 * walk * t) * (1 - curl) - curl * (i < 2 ? 0.5 : 0), side = wave * 0.3 * (0.4 + t) * (1 - curl * 0.75) + curl * (0.75 + 2.0 * t);
+    const to = (a: number, b: number, k = 0) => a + (b - a) * k * (1 - curl * 0.6);
+    const up = to(to((0.5 + 0.62 * t - 0.25 * walk * t) * (1 - curl) - curl * (i < 2 ? 0.5 : 0), 1.36, say?.up), -0.5, say?.down);
+    const side = wave * 0.3 * (0.4 + t) * (1 - curl * 0.75) + curl * (0.75 + 2.0 * t) + c * (Math.sin(p.t * 40) * 0.13 * (say?.shake ?? 0) + Math.sin(p.t * 9) * 0.55 * (say?.wag ?? 0) * (1 - curl * 0.5)) * t;
     at[0] += Math.sin(side) * Math.cos(up) * TAIL_STEP; at[1] += Math.sin(up) * TAIL_STEP; at[2] -= Math.cos(side) * Math.cos(up) * TAIL_STEP;
     out.push(world(at));
   }

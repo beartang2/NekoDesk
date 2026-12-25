@@ -40,6 +40,6 @@ export function VoxelStage({ shape, kind = "gift", wear, cat, label }: { shape?:
     Object.entries(on).forEach(([k, f]) => cv.addEventListener(k, f as EventListener)); window.addEventListener("resize", ask); cv.addEventListener("webglcontextrestored", ask); ask();
     return () => { cancelAnimationFrame(raf); Object.entries(on).forEach(([k, f]) => cv.removeEventListener(k, f as EventListener)); window.removeEventListener("resize", ask); cv.removeEventListener("webglcontextrestored", ask); view.destroy(); };
   }, [prop, me, cat]);
-  if (dead) return <p className="settings-section__desc">이 기기에서는 3D 화면을 열 수 없어요.</p>;
+  if (dead) return <p className="settings-section__desc">이 기기에서는 3D 화면을 열 수 없습니다.</p>;
   return <canvas ref={ref} role="img" aria-label={label} style={{ display: "block", width: "100%", height: HEIGHT, touchAction: "none", cursor: "grab" }} />;
 }
