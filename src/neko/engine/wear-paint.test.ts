@@ -326,9 +326,10 @@ describe("매 프레임 비용", () => {
     const count = (n: Engine) => { log = []; n.draw(); return { images: images().length, clips: log.filter((c) => c.k === "clip").length }; };
     const bare = count(engine(null).n), worn = count(engine(ALL).n), cape = count(engine({ top: garment("cape") }).n);
     expect(worn.images - bare.images).toBe(5);
-    expect(worn.clips - bare.clips).toBe(2 + 4 * 2); // 옷 하나 + 목 것(바닥에서 자르는 네모) + 소매 넷(끝동 밑·끊는 선)
+    // 맨몸에는 은은한 그늘이 둘(먼 다리·머리 밑) 있고 몸에 옷을 입으면 둘 다 빠진다
+    expect(worn.clips - bare.clips).toBe(2 + 4 * 2 - 2); // 옷 하나 + 목 것(바닥에서 자르는 네모) + 소매 넷(끝동 밑·끊는 선)
     expect(cape.images - bare.images).toBe(2);
-    expect(cape.clips - bare.clips).toBe(2);
+    expect(cape.clips - bare.clips).toBe(2 - 2);
   });
 
   it("입은 것·크기·화면 배율이 바뀔 때와 그림을 잃었을 때만 다시 만든다", () => {

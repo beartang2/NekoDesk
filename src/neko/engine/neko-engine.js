@@ -2450,6 +2450,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     c.coatTex = {
       whiskDark, body, head, legs, tail, grade,
       base: css(resolve(0, 0, pnt ? dens * 0.1 : 0, 0)),
+      shade: css(resolve(0, 0, pnt ? dens * 0.1 : 0, 0).map((v, i) => Math.min(v * 0.7, v * 0.45 + [58, 36, 48][i] * 0.55))), // 겹친 부위의 은은한 그늘(inkShade). 어두운 털에서도 털보다 밝아지지 않게
     };
   }
   function reroll() { cat.seed = (Math.random() * 4294967296) >>> 0; generateCoat(); }
@@ -2528,13 +2529,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /**
    * 까만 고양이(무늬 없음)만: 온몸이 한 가지 검정이라 겹치면 한 덩어리로 보였다. 몸 색은 그대로 두고, 바깥 부위가 겹칠 때 뒤쪽에만 앞 부위의 그늘을 더 검게
    * 드리운다 — 머리↔몸, 앞으로 감은 꼬리↔몸, 가까운 다리↔먼 다리, 몸 앞으로 든 발. 엉덩이·어깨 같은 안쪽 관절은 나누지 않는다(사용자 2026-12-22: 나누니 옷 입은 것
-   * 같고, 털을 밝히니 회색이 됐다). 앞 부위를 몇 겹 부풀려 옅게 겹치니 가장자리에서 짙고 밖으로 옅어진다. 다른 털 색·무늬는 이 길을 안 탄다
+   * 같고, 털을 밝히니 회색이 됐다). 앞 부위를 몇 겹 부풀려 옅게 겹치니 가장자리에서 짙고 밖으로 옅어진다.
+   * 다른 털도 같은 자리에 넣되 훨씬 짧고 옅게(사용자 2026-12-25: "살짝 은은하게 티 안날정도로 짧고 자연스럽게"), 제 털색을 어둡게 한 색으로 — 검정을 얹으면 탁해진다
    */
   const inkCat = () => cat.coat.body === COATS.black.body && !cat.patterns.size;
   /** 그늘 겹들의 폭(세계 px). 픽셀 모드는 도트 칸에 맞춰 두 겹 */
-  const inkRings = () => (PIXDRAW && pixNow ? [2.4, 1.3].map((k) => (k * pixNow.base) / DPR) : [6, 5, 4, 3, 2, 1.1].map((k) => k * S));
+  const inkRings = () => { const dark = inkCat(); return PIXDRAW && pixNow ? (dark ? [2.4, 1.3] : [1.3]).map((k) => (k * pixNow.base) / DPR) : (dark ? [6, 5, 4, 3, 2, 1.1] : [3.8, 3, 2.2, 1.5, 0.8]).map((k) => k * S); };
   const inkShade = (behind, grown) => {
-    ctx.save(); ctx.clip(behind); ctx.fillStyle = ctx.strokeStyle = PIXDRAW ? "rgba(0, 0, 0, 0.45)" : "rgba(0, 0, 0, 0.2)";
+    ctx.save(); ctx.clip(behind); if (inkCat()) ctx.fillStyle = ctx.strokeStyle = PIXDRAW ? "rgba(0, 0, 0, 0.45)" : "rgba(0, 0, 0, 0.2)";
+    else { ctx.fillStyle = ctx.strokeStyle = cat.coatTex.shade; ctx.globalAlpha *= PIXDRAW ? 0.16 : 0.05; }
     for (const g of inkRings()) grown(g);
     ctx.restore();
   };
@@ -2595,7 +2598,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     // 몸통·머리: 로컬 좌표에 그려 둔 무늬를 뼈대 변환 그대로 입힌다.
     // 정면으로 돌아 옆폭이 거의 0이 되는 순간엔 무늬 그림도 가로로 납작해져서, 실제 크기로 그리는 목·몸통 심·털을
     // 다 덮지 못한다(그 자리가 비어 머리와 몸이 끊겨 보였다). 그때만 바탕색을 먼저 깐다.
-    const ink = inkCat(), bare = ink && !wornLegs; // 옷을 입었으면 옷이 부위를 가른다 — 옷 위에는 그늘을 안 드리운다
+    const bare = !wornLegs; // 옷을 입었으면 옷이 부위를 가른다 — 옷 위에는 그늘을 안 드리운다
     if (bare) inkCircles(farLegs, c.legs.filter((L) => !L.far).flatMap(legSamples));
     const flat = Math.abs(c.turn.x) < 0.3;
     const base = (g) => { if (flat) { g.fillStyle = tex.base; g.fillRect(0, 0, W, H); } };
@@ -2617,7 +2620,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       }
     }
     if (!legsUnder) clipped(nearLegs, (g) => { paintLegs(g, false); paintSleeves(g, false); });
-    if (ink && !dressed && c.tailFront) { const all = new Path2D(); for (const q of [body, nearLegs, farLegs]) all.addPath(q); inkCircles(all, tail.ts.slice(4).map(([x, y, q], i) => [x, y, q, Math.min(1, i / 8)])); }
+    if (!dressed && c.tailFront) { const all = new Path2D(); for (const q of [body, nearLegs, farLegs]) all.addPath(q); inkCircles(all, tail.ts.slice(4).map(([x, y, q], i) => [x, y, q, Math.min(1, i / 8)])); }
     if (c.tailFront) paintTail(); // 앉아서 앞으로 감은 꼬리
     // 몸 밖으로 늘어지는 자락(자켓 밑단·망토 자락·치마): 오려 내지 않고 다리 위에. 엎드리면 바닥 밑으로 내려가지 않게 바닥에서 자른다
     if (garments.some((t) => t.over)) {
@@ -2633,7 +2636,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       drawTex(ctx, wt.neck, hm);
       ctx.restore();
     }
-    if (ink && !dressed && !(wt && wt.neck)) { // 머리가 몸에 드리우는 그늘: 조금 아래로 — 목덜미 쪽은 옅다. 공으로 말면 사라진다
+    if (!dressed && !(wt && wt.neck)) { // 머리가 몸에 드리우는 그늘: 조금 아래로 — 목덜미 쪽은 옅다. 공으로 말면 사라진다
       const on = new Path2D(), k = 1 - ballK(); on.addPath(body); on.addPath(nearLegs);
       if (k > 0.01) inkShade(on, (g) => { ctx.save(); ctx.translate(-c.face * 0.1 * g, 0.45 * g); ctx.lineJoin = "round"; ctx.lineWidth = 2 * g * k; ctx.stroke(head); ctx.restore(); });
     }
