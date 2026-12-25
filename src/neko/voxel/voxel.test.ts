@@ -289,12 +289,24 @@ describe("옷(옷 그림을 몸 겉에 입힌다)", () => {
     }
     expect(catMeshes(LOOK, [cloth("cape", { short: true })]).drape!.rows.length).toBeLessThan(catMeshes(LOOK, [cloth("cape")]).drape!.rows.length); expect(catPose({ t: 0 }, FLAT, ident()).drape).toEqual([]);
   });
-  it("망토는 목에 매여 있다: 걸으면 목은 가만있고 끝으로 갈수록 크게 나부끼며, 띠가 끊기지 않고 등을 파고들지 않는다", () => {
-    const m = catMeshes(LOOK, [cloth("cape")]), n = m.drape!.rows.length, at = (gait: number) => catPose({ t: 0, still: true, walk: 1, gait }, m, ident()), swing = (i: number) => { const y = Array.from({ length: 24 }, (_, g) => at((g / 24) * Math.PI * 2)).map((M) => M.drape[i][13] - M.body[13]); return Math.max(...y) - Math.min(...y); };
-    expect(m.drape!.z).toBeGreaterThan(2); expect(swing(0)).toBeLessThan(0.05); expect(swing(n - 1)).toBeGreaterThan(swing(Math.floor(n / 2)) + 0.3);
-    for (const pose of [{ t: 0 }, { t: 0, sit: 1 }, { t: 0, walk: 1, gait: 1 }, { t: 0, nap: 1 }]) {
-      const M = catPose(pose, m, ident()); for (let i = 1; i < n; i++) { const a = M.drape[i - 1], b = M.drape[i], L = m.drape!.step; expect(Math.hypot(a[13] - a[9] * L - b[13], a[14] - a[10] * L - b[14])).toBeLessThan(0.01); }
-      const I = M.body; for (const d of M.drape) { const y = (d[13] - I[13]) * I[5] + (d[14] - I[14]) * I[6], z = (d[13] - I[13]) * I[9] + (d[14] - I[14]) * I[10]; if (z > m.drape!.back) expect(y).toBeGreaterThan(m.drape!.y - 0.2); }
+  it("망토는 목에서만 매여 있다: 가만히 있으면 등에 얹히고, 걸으면 목덜미부터 통째로 떠서 날린다", () => {
+    const m = catMeshes(LOOK, [cloth("cape")]), D = m.drape!, n = D.rows.length / 3, spine = (M: ReturnType<typeof catPose>) => Array.from({ length: n }, (_, i) => M.drape[i * 3]);
+    const local = (M: ReturnType<typeof catPose>, d: Float32Array) => { const I = M.body, a = d[13] - I[13], b = d[14] - I[14]; return { y: a * I[5] + b * I[6], z: a * I[9] + b * I[10] }; };
+    const rest = catPose({ t: 0, still: true }, m, ident()), at = (gait: number) => catPose({ t: 0, still: true, walk: 1, gait }, m, ident()), stride = Array.from({ length: 24 }, (_, g) => at((g / 24) * Math.PI * 2));
+    expect(n).toBe(7); expect(D.z).toBeGreaterThan(2); expect(D.z - n * D.step).toBeGreaterThan(-13); // 꼬리 뿌리 앞에서 끝난다
+    for (const d of spine(rest)) expect(Math.abs(local(rest, d).y - D.y)).toBeLessThan(0.6);
+    for (const M of stride) { const h = spine(M).map((d) => local(M, d).y - D.y); expect(Math.abs(h[0])).toBeLessThan(0.05); expect(h[Math.floor(n / 2)]).toBeGreaterThan(1); expect(h[n - 1]).toBeGreaterThan(1); } // 등 가운데도 떠 있다(끝만 날리지 않는다)
+    const swing = (i: number) => { const y = stride.map((M) => local(M, spine(M)[i]).y); return Math.max(...y) - Math.min(...y); }; expect(swing(n - 1)).toBeGreaterThan(swing(2) + 0.3);
+  });
+  it("망토의 띠는 끊기지 않고, 등을 파고들지 않고, 옆자락이 등 띠에 붙어 있다", () => {
+    const m = catMeshes(LOOK, [cloth("cape")]), D = m.drape!, n = D.rows.length / 3;
+    for (const pose of [{ t: 0 }, { t: 0, sit: 1 }, { t: 0, walk: 1, gait: 1 }, { t: 0, walk: 0.3, gait: 2 }, { t: 0, nap: 1 }, { t: 0, air: 1 }]) {
+      const M = catPose(pose, m, ident()), I = M.body;
+      for (let i = 0; i < n; i++) {
+        const d = M.drape[i * 3], y = (d[13] - I[13]) * I[5] + (d[14] - I[14]) * I[6], z = (d[13] - I[13]) * I[9] + (d[14] - I[14]) * I[10]; if (z > D.back) expect(y).toBeGreaterThan(D.y - 0.2);
+        if (i) { const a = M.drape[i * 3 - 3]; expect(Math.hypot(a[13] - a[9] * D.step - d[13], a[14] - a[10] * D.step - d[14])).toBeLessThan(0.01); }
+        for (const [q, w] of [[-1, M.drape[i * 3 + 1]], [1, M.drape[i * 3 + 2]]] as const) { expect(w[12]).toBeCloseTo(q * D.half); expect(w[13]).toBeCloseTo(d[13]); expect(w[14]).toBeCloseTo(d[14]); expect(q * w[0] * q).toBeGreaterThan(0); }
+      }
     }
   });
 });
