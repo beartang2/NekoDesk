@@ -23,6 +23,7 @@
 }
 
 .empty-state__sub {
+  text-wrap: balance; /* 마지막 낱말 하나만 다음 줄로 떨어지지 않게 */
   font-size: 13px;
   color: var(--text-secondary);
   line-height: 1.6;
