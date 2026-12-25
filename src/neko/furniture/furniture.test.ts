@@ -15,6 +15,14 @@ const s = () => useNekoFurniture.getState();
 const where = (id: string) => s().items.find((f) => f.id === id)?.place;
 
 describe("가구 저장", () => {
+  it("다른 칸으로 옮기기: 빈 칸이면 그리로, 찬 칸이면 둘이 바꾸고, 같은 칸·없는 칸·안 놓인 것은 그대로다. 저장된다", async () => {
+    await s().load(); await s().place("base:sofa", "dock", 0); await s().place("base:table", "dock", 2); await s().place("base:box", "sidebar", 1);
+    expect(await s().move("base:sofa", 1)).toBe(true); expect(where("base:sofa")).toEqual({ at: "dock", slot: 1 });
+    expect(await s().move("base:sofa", 2)).toBe(true); expect([where("base:sofa"), where("base:table"), where("base:box")]).toEqual([{ at: "dock", slot: 2 }, { at: "dock", slot: 1 }, { at: "sidebar", slot: 1 }]);
+    for (const [id, slot] of [["base:sofa", 2], ["base:sofa", 4], ["base:sofa", -1], ["base:sofa", 0.5], ["base:lamp", 0], ["없음", 0]] as const) expect(await s().move(id, slot)).toBe(false);
+    useNekoFurniture.setState({ items: BASE_FURNITURE }); await s().reload(); expect(where("base:sofa")).toEqual({ at: "dock", slot: 2 });
+  });
+
   it("칸: 방 2·거실 4, 무대 폭을 똑같이 나눈 자리. 마당은 없다", () => {
     expect(furnitureSlots("sidebar", 280)).toEqual([{ x: 70, w: 140 }, { x: 210, w: 140 }]);
     expect(furnitureSlots("dock", 1100).map((x) => x.x)).toEqual([137.5, 412.5, 687.5, 962.5]);

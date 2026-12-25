@@ -99,6 +99,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
   const pixel = useNekoStore((s) => pixelOf(s.appearance)); // 픽셀 모드: 선물도 네코와 같은 도트로
   const press = useRef<{ id: string; pid: number; dx: number; dy: number; x0: number; y0: number; hold: number; spot: NekoDecorSpot | null; vx: number; vy: number; mt: number; x: number; bottom: number; started: boolean; hang: HangState | null; tick: number } | null>(null);
   const laid = useRef<{ id: string; pid: number; x0: number; y0: number; spot: NekoDecorSpot | null; moved: boolean } | null>(null); // 복셀 빈 방에서 끄는 것
+  const shoved = useRef<number | null>(null); // 복셀 빈 방에서 끄는 가구의 포인터
   const fallRaf = useRef(0);
   const runAt = useRef(new Map<string, number>()); // 혼자 달리는 물건: 다음에 달릴 때(performance.now)
   // 날아가거나 굴러가는 중인 것(던지기·벽 쪽에 놓아 떨어짐): 지금 그린 자리(가운데 x, 바닥)·칸·각도. 다 서야 저장된다
@@ -146,7 +147,9 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
     // 복셀 빈 방: 네코가 있을 때와 같이 가리킨 자리에 놓는다(room/VoxelRoom 의 placer)
     const lay = voxelMap("sidebar")?.placer;
     if (lay) {
-      const [px, py] = pos(e), id = lay.pick(px, py); if (!id || isXmasId(id)) return;
+      const [px, py] = pos(e), id = lay.pick(px, py);
+      if (!id && lay.grab(px, py)) { e.preventDefault(); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* 이미 끝난 포인터 */ } shoved.current = e.pointerId; setHolding(true); return; }
+      if (!id || isXmasId(id)) return;
       e.preventDefault(); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* 이미 끝난 포인터 */ }
       lay.start(id, px, py); laid.current = { id, pid: e.pointerId, x0: px, y0: py, spot: null, moved: false }; setHolding(true); return;
     }
@@ -182,8 +185,9 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
   };
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const [x, y] = pos(e), p = press.current, l = laid.current, lay = voxelMap("sidebar")?.placer;
+    if (shoved.current === e.pointerId) { lay?.slide(x, y); return; }
     if (l && e.pointerId === l.pid) { if (!l.moved && Math.hypot(x - l.x0, y - l.y0) <= HOLD_SLOP) return; l.moved = true; l.spot = lay?.move(x, y) ?? l.spot; return; }
-    if (lay) { e.currentTarget.classList.toggle("can-grab", lay.pick(x, y) !== null); return; }
+    if (lay) { e.currentTarget.classList.toggle("can-grab", lay.pick(x, y) !== null || lay.furnitureAt(x, y) !== null); return; }
     if (!p || e.pointerId !== p.pid) { e.currentTarget.classList.toggle("can-grab", hitDecorAt(items, view, x, y) !== null); return; }
     if (p.hold && Math.hypot(x - p.x0, y - p.y0) > HOLD_SLOP) { clearTimeout(p.hold); p.hold = 0; } // 움직이면 그냥 끌기
     if (!p.started && Math.hypot(x - p.x0, y - p.y0) > HOLD_SLOP) p.started = true; // 끌기 시작(이 뒤부터 걸기 링이 찰 수 있다 — 꾹 누르기와 안 겹친다)
@@ -229,6 +233,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
   };
   const onPointerEnd = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const l = laid.current;
+    if (shoved.current === e.pointerId) { shoved.current = null; setHolding(false); voxelMap("sidebar")?.placer.settle(e.type === "pointerup"); return; }
     if (l && e.pointerId === l.pid) { laid.current = null; setHolding(false); if (l.spot && e.type === "pointerup") useNekoGifts.getState().place(l.id, l.spot, undefined, undefined, true); voxelMap("sidebar")?.placer.end(); return; }
     const p = press.current;
     if (!p || e.pointerId !== p.pid) return;

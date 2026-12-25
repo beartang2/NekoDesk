@@ -461,7 +461,7 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
   "neko.act": {
     name: "neko.act",
     description:
-      "네 행동을 직접 한다: 혼자 놀기(act), 다른 장소로 가기(go), 놓인 선물 다루기(gift + how, bring 은 to), 이 자리 가구에서 놀기(furniture + act). " +
+      "네 행동을 직접 한다: 혼자 놀기(act), 다른 장소로 가기(go), 놓인 선물 다루기(gift + how, bring 은 to), 이 자리 가구에서 놀기(furniture + act), 사용자가 부탁하면 가구를 다른 칸으로 옮기기(furniture + spot). " +
       `할 수 있는 것과 대상 id 는 neko.self 에 나온다. 하던 말을 마친 뒤 한다. ${ID_NOTE}`,
     params: {
       type: "object",
@@ -472,6 +472,7 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
         how: { type: "string", enum: [...GIFT_HOWS], description: "선물로 할 것: sniff 냄새 맡기 · bat 치기 · roll 굴리기 · sit_on 위에 앉기 · bite 물기 · bring 물어 옮기기" },
         to: { type: "string", enum: [...PLACE_KEYS], description: "bring: 지금 자리 선물을 옮길 곳. 다른 자리 선물은 지금 자리로 물어 온다(빼)" },
         furniture: { type: "string", description: "neko.self 이 자리 가구 목록의 id" },
+        spot: { type: "number", description: "furniture 를 옮길 칸(왼쪽부터 1). 사용자가 옮겨 달라고 할 때만. 찬 칸이면 둘이 자리를 바꾼다" },
         magic: { type: "boolean", description: "별 지팡이 마법으로: 선물 옮기기(bite·bring)는 띄워서, 조명(lamp)은 지팡이로" },
       },
     },

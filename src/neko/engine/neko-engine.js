@@ -10321,7 +10321,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const u = FA.furnitureBox("free", S, f.slotW, f.shape).u, cat1 = 100 * S;
     return f.uses.filter((x) => x.u === "perch" ? FA.perchFits(x.y, u, S, BASE_Y) : x.u === "inside" ? (x.x1 - x.x0) * u >= 0.5 * cat1 : x.u === "bat" ? -x.y * u >= 0.4 * cat1 : true);
   }
-  function layoutFurniture() {
+  /** ride: 가구가 다른 칸으로 옮겨졌다 — 올라앉은 고양이도 같이 실려 간다(무대 크기가 바뀐 때는 고양이 자리를 따로 맞춘다) */
+  function layoutFurniture(ride = false) {
     if (WORLD) return;
     for (const f of furniture) {
       const s = DD.furnitureSlots(f.at, W)[f.slot];
@@ -10344,6 +10345,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     // 올라 있던 면이 옮겨졌다(무대 크기): 자세 높이 그대로 그 차이만큼 통째로(몸에 딸린 점과 같이)
     const fy = floorY;
     c.perch = t; floorY = t.y;
+    if (ride && Math.abs(t.x0 - was.x0) > 0.5) { const dx = t.x0 - was.x0; transformWorld((x) => x + dx, (y) => y, 1); c.x += dx; }
     if (GROUND.has(c.mode) && fy !== floorY) { transformWorld((x) => x, (y) => y + floorY - fy, 1); c.y += floorY - fy; }
   }
   function setFurniture(items) {
@@ -10353,7 +10355,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       .map((f) => ({ id: String(f.id), kind: f.kind, at: f.at, slot: f.slot, on: prev.get(String(f.id))?.on ?? !!f.on, accent: typeof f.accent === "string" ? f.accent : "",
         ...(f.kind === "free" ? { shape: validateShape(f.shape), uses: freeUses(f.uses) } : {}),
         surfaces: Array.isArray(f.surfaces) ? f.surfaces.filter((s) => s && [s.y, s.x0, s.x1].every(Number.isFinite) && s.x1 > s.x0) : undefined, inV: prev.get(String(f.id))?.inV ?? 0, spin: prev.get(String(f.id))?.spin ?? 0, spinV: prev.get(String(f.id))?.spinV ?? 0, x: 0, slotW: 0, box: null }));
-    layoutFurniture();
+    const shoved = furniture.find((f) => { const o = prev.get(f.id); return o && o.at === f.at && o.slot !== f.slot && furnInside(o); }); // 들어가 놀던 가구가 옮겨졌다: 나와서 다시 고른다
+    if (shoved && cat.act) endAct();
+    layoutFurniture(true);
     const bs = actOf("box"); if (bs) bs.roam = !!furnOf("box"); // 상자 가구가 있으면 상자 놀이는 그리로 걸어간다
     if (cat.act && FURN_ACTS.has(cat.act.key) && !furnOf(cat.act.key)) endAct(); // 그 가구를 치웠다
     const FREE_USE = { fperch: "perch", fhide: "inside", fscratch: "scratch", fbat: "bat" };
@@ -10705,6 +10709,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       }
       try { el.setPointerCapture(e.pointerId); } catch { /* 이미 끝난 포인터: 캡처 없이도 끌린다 */ }
       el.classList.add("dragging"); e.preventDefault(); emit("hold", true);
+    } else if (!hitBasket(x, y) && placer && !WORLD && placer.grab(...rawOf(e))) { // 복셀: 가구를 끌어 다른 칸으로(저장은 저쪽이 한다)
+      furnDrag = { id: e.pointerId, el }; try { el.setPointerCapture(e.pointerId); } catch { /* 이미 끝난 포인터 */ }
+      el.classList.add("dragging"); e.preventDefault(); emit("hold", true);
     } else if (hitBasket(x, y)) { // 낚싯대: 바구니를 누르면 막대가 손을 따라온다(바구니에 선물이 겹치면 선물이 먼저)
       grabWand(e, el, x, y);
     } else if (hitFurniture(x, y)) { // 가구: 끌 수 없다. 터치·펜으로 꾹 누르면 '치우기'(마우스는 우클릭)
@@ -10720,6 +10727,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     // 한동안 없던 마우스가 다시 나타나면 꼬리를 세워 반긴다(인사)
     if (!mouseActive() && cat.mood !== "sleepy" && cat.pose === "stand" && !cat.act && cat.mode !== "grabbed" && !cat.tailEp) startTailEp("up", 2.6);
     mouse.x = x; mouse.y = y; mouse.t = time; mouse.seen = true;
+    if (furnDrag && e.pointerId === furnDrag.id) { if (placer) placer.slide(...rawOf(e)); return; }
     if (furnHold && Math.hypot(x - furnHold.x, y - furnHold.y) > HOLD_SLOP) { clearTimeout(furnHold.t); furnHold = null; }
     if (wand && wand.held && e.pointerId === wand.pid) { wand.hand = [clamp(x, 0, W), clamp(y, 0, BASE_Y - 4 * S)]; return; } // 손잡이 끝이 손을 따라온다
     if (decorDrag && e.pointerId === decorDrag.pointerId) { // 바닥 아래로는 안 내려가고 무대 위로도 안 나간다
@@ -10748,8 +10756,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     }
     if (!press) el.classList.toggle("can-grab", hitCat(x, y) || !!hitCarry(x, y) || !!hitDecor(x, y) || hitBasket(x, y) || hitBalloon(x, y) >= 0 || hitRideBubble(x, y) || hitBubble(x, y) >= 0);
   }
+  let furnDrag = null; // 복셀에서 끄는 가구 { id: 포인터, el }
   let furnHold = null; // 가구 꾹 누르기(터치): 움직이거나 떼면 접는다
   function endPress(e) {
+    if (furnDrag && e.pointerId === furnDrag.id) { furnDrag.el.classList.remove("dragging"); furnDrag = null; if (placer) placer.settle(e.type !== "pointercancel"); emit("hold", false); return; }
     if (furnHold) { clearTimeout(furnHold.t); furnHold = null; }
     if (wand && wand.held && e.pointerId === wand.pid) { releaseWand(e.currentTarget); return; } // 놓으면 바구니로
     if (decorDrag && e.pointerId === decorDrag.pointerId) { // 놓은 자리를 면·비율로 바꿔 알린다(저장은 호스트)
@@ -10812,7 +10822,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const [x, y] = toStage(e), id = hitDecor(x, y);
     if (!WORLD && hitCat(x, y)) { emit("catMenu", { x, y }); e.preventDefault(); return; } // 네코: 갈 곳·픽셀 모드 메뉴(호스트가 띄운다). 마당은 창이 따로 받는다(NekoScreen)
     if (decorMenuOf(id && decor.find((o) => o.id === id))) e.preventDefault();
-    else if (!hitCat(x, y) && furnitureMenuOf(hitFurniture(x, y))) e.preventDefault(); // 가구: '치우기'만(옮기기는 없다)
+    else if (!hitCat(x, y) && furnitureMenuOf(placer && !WORLD ? placer.furnitureAt(...rawOf(e)) : hitFurniture(x, y))) e.preventDefault(); // 가구: '치우기'(옮기기는 복셀에서 끈다)
   }
   canvas.addEventListener("pointerdown", onPointerDown);
   canvas.addEventListener("pointermove", onPointerMove);

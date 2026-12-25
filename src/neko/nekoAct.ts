@@ -9,7 +9,8 @@ import { bigState } from "./presence";
 import { noteMoment } from "./selfState";
 import { PLACE_NAME, useNekoGifts, type NekoGift } from "./gifts";
 import { useNekoStore, type NekoPlacement } from "./nekoStore";
-import { FURNITURE_NAME, useNekoFurniture } from "./furniture/furniture";
+import { FURNITURE_NAME, placedAt, useNekoFurniture } from "./furniture/furniture";
+import { FURNITURE_SLOTS } from "./engine/decor-draw";
 import { errandNow, startErrand } from "./nekoErrand";
 import { IS_PHONE } from "../lib/platform";
 import { nekoWeather, weatherNowSnapshot } from "./weather/weatherNow";
@@ -159,6 +160,12 @@ export function actOptionsText(): string {
     lines.push("이 자리 가구(furniture + act):");
     for (const f of furn) lines.push(`- ${furnName(f)} — ${furnActs(f).join("·")} | id=${f.id}`);
   }
+  const at = here(), all = at === "screen" ? [] : placedAt(useNekoFurniture.getState().items, at);
+  if (all.length) {
+    const n = FURNITURE_SLOTS[at as "sidebar" | "dock"];
+    lines.push(`가구 칸(furniture + spot — 사용자가 옮겨 달라고 할 때만): 왼쪽부터 1~${n}`);
+    for (const f of [...all].sort((a, b) => a.place!.slot - b.place!.slot)) lines.push(`- ${f.place!.slot + 1}: ${furnName(f)} | id=${f.id}`);
+  }
   return lines.join("\n");
 }
 
@@ -239,6 +246,18 @@ function furnitureDo(id: string, act: string, magic = false): string {
   return `고름: ${furnName(f)}에서 ${name(key)}${lampNote(key)}.${wand} 하던 말을 마치면 한다`;
 }
 
+/** 가구 옮기기(부탁받았을 때): spot = 왼쪽부터 1. 찬 칸이면 둘이 바꾼다 */
+function arrange(id: string, spot: number): string {
+  const at = here(), items = at === "screen" ? [] : placedAt(useNekoFurniture.getState().items, at), f = items.find((x) => x.id === id), n = at === "screen" ? 0 : FURNITURE_SLOTS[at];
+  if (!f) return `그 가구가 이 자리(${PLACE_NAME[at]})에 없어. 이 자리 가구와 칸은 neko.self 에 나온다`;
+  if (!Number.isInteger(spot) || spot < 1 || spot > n) return `칸은 왼쪽부터 1~${n} 중에서 골라`;
+  if (f.place!.slot === spot - 1) return `${furnName(f)}은(는) 이미 ${spot}번 칸에 있어`;
+  const other = items.find((x) => x.place!.slot === spot - 1);
+  void startErrand({ kind: "arrange", id, slot: spot - 1 }, () => ctrlNow, `${furnName(f)} 옮기기`);
+  noteMoment(`부탁받아 옮김: ${furnName(f)} → ${spot}번 칸`);
+  return `고름: ${furnName(f)}을(를) ${spot}번 칸으로 옮기기${other ? `(거기 있던 ${furnName(other)}과(와) 자리를 바꾼다)` : ""}. 하던 말을 마치면 별 지팡이를 휘둘러 옮긴다`;
+}
+
 /** neko.act: 결과 글(모델이 본다). 옛 부르기(활동 키 글)도 받는다 */
 export function nekoAct(raw: unknown): string {
   const p = (typeof raw === "string" ? { act: raw } : raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
@@ -250,6 +269,7 @@ export function nekoAct(raw: unknown): string {
   if (str("go")) return goTo(str("go"));
   const magic = p.magic === true;
   if (str("gift")) return giftDo(str("gift"), str("how"), str("to"), magic);
+  if (str("furniture") && p.spot != null) return arrange(str("furniture"), Number(p.spot));
   if (str("furniture")) return furnitureDo(str("furniture"), str("act"), magic);
   return playAct(str("act"), magic);
 }

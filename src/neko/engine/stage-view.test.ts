@@ -30,10 +30,18 @@ it("누른 자리를 바꿔 읽고, null 이면 그대로다", () => {
 it("복셀: 끄는 물건은 가리킨 자리(setPlacer)에 놓이고, 던져지거나 링을 기다리지 않는다. 그냥 누르면 안 옮긴다", () => {
   const moved: unknown[] = [], calls: string[] = [], spot = { surface: "floor" as const, u: 0.3, z: 0.75 }; c.on("decorMove", (m) => moved.push(m));
   c.setDecor([{ id: "a", shape: validateShape({ parts: [{ t: "circle", x: 0, y: -10, r: 10, c: "red" }] }), surface: "floor", u: 1 }]); let g = c.stage.gifts[0]; const at = [g.x, g.bottom - g.h / 2];
-  c.setPlacer({ pick: () => null, start: (id) => { calls.push("start " + id); }, move: () => { calls.push("move"); return spot; }, end: () => { calls.push("end"); } });
+  c.setPlacer({ pick: () => null, start: (id) => { calls.push("start " + id); }, move: () => { calls.push("move"); return spot; }, end: () => { calls.push("end"); }, furnitureAt: () => null, grab: () => false, slide() {}, settle() {} });
   const fire = (t: string, x: number, y: number) => cv.dispatchEvent(Object.assign(new MouseEvent(t, { clientX: x, clientY: y, bubbles: true }), { pointerId: 1, pointerType: "mouse" }));
   fire("pointerdown", at[0], at[1]); fire("pointerup", at[0], at[1]); expect(moved).toEqual([]); expect(calls).toEqual(["start a", "end"]);
   fire("pointerdown", at[0], at[1]); fire("pointermove", at[0] - 60, at[1] - 80); expect(c.stage.gifts[0].drag).toBe(true); fire("pointerup", at[0] - 60, at[1] - 80);
   expect(moved).toEqual([{ id: "a", ...spot, rot: 0 }]); g = c.stage.gifts[0]; expect(g).toMatchObject({ drag: false, z: 0.75, wall: false }); expect(g.bottom).toBeCloseTo(194); c.advance(1); expect(moved.length).toBe(1);
   c.setPlacer(null);
+});
+it("복셀: 가구를 누르면 끌기가 저쪽(placer)으로 가고, 놓으면 끝을 알린다. 올라앉은 네코는 옮겨진 가구에 실려 간다", () => {
+  const calls: string[] = [], one = (slot: number) => [{ id: "base:cattower", kind: "cattower", at: "sidebar", slot }]; c.setFurniture(one(0) as never);
+  c.setPlacer({ pick: () => null, start() {}, move: () => null, end() {}, furnitureAt: () => "base:cattower", grab: () => { calls.push("grab"); return true; }, slide: (x) => { calls.push(`slide ${x}`); }, settle: (keep) => { calls.push(`settle ${keep}`); } });
+  const fire = (t: string, x: number, y: number) => cv.dispatchEvent(Object.assign(new MouseEvent(t, { clientX: x, clientY: y, bubbles: true }), { pointerId: 1, pointerType: "mouse" }));
+  fire("pointerdown", 3, 3); fire("pointermove", 60, 5); fire("pointerup", 60, 5); expect(calls).toEqual(["grab", "slide 60", "settle true"]); fire("pointermove", 90, 5); expect(calls.length).toBe(3); c.setPlacer(null);
+  c.act("cattower"); for (let i = 0; i < 400 && !c.stage.cat!.on; i++) c.advance(0.1); for (let i = 0; i < 20; i++) c.advance(0.1);
+  if (c.perch) { const was = c.stage.cat!.x, f0 = c.stage.furniture[0].x; c.setFurniture(one(1) as never); expect(c.stage.cat!.x - was).toBeCloseTo(c.stage.furniture[0].x - f0, 0); expect(c.stage.cat!.lift).toBeGreaterThan(5); } else throw new Error("캣타워에 안 올라갔다");
 });

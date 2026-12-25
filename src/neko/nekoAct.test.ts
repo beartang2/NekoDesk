@@ -110,6 +110,7 @@ function fakeEngine(o: { furniture?: { id: string; kind: string; uses?: string[]
     aim: (...a: unknown[]) => { calls.push(["aim", a]); const w = a[0] as { fetch?: boolean } | null; if (w?.fetch) emit("exit", "right"); },
     carry: (...a: unknown[]) => calls.push(["carry", a]),
     drop: (...a: unknown[]) => { calls.push(["drop", a]); return []; },
+    act: (...a: unknown[]) => { calls.push(["act", a]); },
   };
   return { c: c as unknown as NekoController, calls, names: () => calls.map(([m]) => m) };
 }
@@ -129,6 +130,16 @@ describe("neko.act 시키는 일", () => {
     expect(t).toContain("갈 수 있는 곳(go): 방(room), 마당(yard)");
     expect(t).toMatch(/- '도토리 모자' — 마당 바닥, 11\/20 받음 \| id=g1/);
     expect(t).not.toContain("선물함 것");
+  });
+
+  it("가구 옮기기(부탁받았을 때): 칸은 왼쪽부터 1, 찬 칸이면 바꾼다고 알리고, 지팡이를 휘두른 뒤 옮긴다", async () => {
+    const e = fakeEngine(), move = vi.fn(async () => true), was = useNekoFurniture.getState().move; Object.assign(ERRAND_T, { wave: 1 }); setActController(e.c);
+    useNekoFurniture.setState({ move, items: [{ id: "base:sofa", kind: "sofa", place: { at: "dock", slot: 0 } }, { id: "base:table", kind: "table", place: { at: "dock", slot: 2 } }, { id: "base:box", kind: "box", place: { at: "sidebar", slot: 1 } }] as never });
+    try {
+      const t = actOptionsText(); expect(t).toContain("가구 칸(furniture + spot"); expect(t).toMatch(/- 1: .+ \| id=base:sofa/); expect(t).toMatch(/- 3: .+ \| id=base:table/); expect(t).not.toContain("id=base:box");
+      expect(nekoAct({ furniture: "base:sofa", spot: 1 })).toContain("이미 1번 칸"); expect(nekoAct({ furniture: "base:sofa", spot: 5 })).toContain("1~4"); expect(nekoAct({ furniture: "base:box", spot: 1 })).toContain("이 자리(거실)에 없어"); expect(move).not.toHaveBeenCalled();
+      expect(nekoAct({ furniture: "base:sofa", spot: 3 })).toMatch(/3번 칸으로 옮기기\(거기 있던 .+ 바꾼다\)/); await settle(); expect(e.calls).toContainEqual(["act", ["magic"]]); expect(move).toHaveBeenCalledWith("base:sofa", 2);
+    } finally { useNekoFurniture.setState({ move: was, items: [] }); }
   });
 
   it("장소 옮기기: 걸어 나가(leave → exit) 자리를 바꾸고 반대쪽에서 걸어 들어온다(enterFrom). 그동안 감독은 활동 없이 기다린다", async () => {

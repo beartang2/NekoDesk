@@ -156,6 +156,8 @@ interface FurnitureStore {
   /** 그 장소의 빈 칸에 놓는다(다른 장소에 놓였으면 옮긴다). slot 을 주면 그 칸(선물함에서 고른 칸). 빈 칸이 없거나 그 칸이 찼거나 마당이면 false */
   place: (id: string, at: string, slot?: number) => Promise<boolean>;
   /** 치운다(가구 탭에 남는다) */
+  /** 놓인 가구를 같은 장소의 다른 칸으로(방에서 끌기·네코에게 부탁). 찬 칸이면 둘이 자리를 바꾼다. 안 옮겼으면 false */
+  move: (id: string, slot: number) => Promise<boolean>;
   unplace: (id: string) => Promise<void>;
   /** 조명을 켜고 끈다(엔진이 알린 것). 화면엔 바로, 저장은 그 가구의 at 을 지금으로 — 다른 기기도 같아진다 */
   setLamp: (id: string, on: boolean) => Promise<void>;
@@ -227,6 +229,15 @@ export const useNekoFurniture = create<FurnitureStore>((set, get) => ({
     if (next) set({ items: next });
     // 가구 탭에서 처음 놓으면 반응 하나(옮기기는 안 센다 — docs/neko-gifts.md §0)
     if (next && first) giftFeedback(1);
+    return !!next;
+  },
+  async move(id, slot) {
+    const next = await update((items) => {
+      const f = items.find((x) => x.id === id), p = f?.place;
+      if (!p || !Number.isInteger(slot) || slot < 0 || slot >= FURNITURE_SLOTS[p.at] || slot === p.slot) return null;
+      return items.map((x) => (x.id === id ? { ...x, place: { at: p.at, slot } } : x.place?.at === p.at && x.place.slot === slot ? { ...x, place: { at: p.at, slot: p.slot } } : x));
+    });
+    if (next) set({ items: next });
     return !!next;
   },
   async unplace(id) {

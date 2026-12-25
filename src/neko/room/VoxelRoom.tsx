@@ -97,6 +97,8 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
     // 놓일 자리 표시: 가운데가 빈 네모(한 변 2, 가운데 0). 색이 바뀌면 다시
     let marked: { tone: string; mesh: GpuMesh } | null = null;
     const mark = (tone: string) => { if (marked?.tone === tone) return marked.mesh; if (marked) view.free(marked.mesh); const b = new MeshBuilder(), c = rgb(tone), t = 0.12; b.quad([[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]], [0, 0, 1], c, 0.2, 2); for (const [x0, y0, x1, y1] of [[-1, -1, 1, -1 + t], [-1, 1 - t, 1, 1], [-1, -1, -1 + t, 1], [1 - t, -1, 1, 1]]) b.quad([[x0, y0, 0.05], [x1, y0, 0.05], [x1, y1, 0.05], [x0, y1, 0.05]], [0, 0, 1], c, 0.85, 2); marked = { tone, mesh: view.upload(b.done()) }; return marked.mesh; };
+    let dimmed: { tone: string; mesh: GpuMesh } | null = null;
+    const dim = (tone: string) => { if (dimmed?.tone === tone) return dimmed.mesh; if (dimmed) view.free(dimmed.mesh); const b = new MeshBuilder(); b.quad([[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]], [0, 0, 1], rgb(tone), 0.16, 2); dimmed = { tone, mesh: view.upload(b.done()) }; return dimmed.mesh; };
     // 방: 무대 크기·벽지·하늘이 바뀔 때만 다시 쌓는다
     let shell: GpuMesh | null = null, sun: GpuMesh | null = null, shellKey = "", room: Room | null = null;
     // 네코
@@ -126,6 +128,9 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
     const hang = new Map<string, number>(); let hits: { id: string; x0: number; x1: number; y0: number; y1: number; box: { x: number; y: number; w: number; h: number } }[] = [];
     // 물건 놓기(voxel-place): 가리킨 면을 따라 옮긴다. drag = 지금 든 물건과 잡은 점의 차이, sizes = 물건마다 크기, tops·floorItems·blocks = 얹을 윗면·바닥 물건·가구
     let drag: { id: string; dx: number; dy: number; spot: NekoDecorSpot | null } | null = null, tops: Top[] = [], blocks: Taken[] = [], floorItems: (Taken & { id: string })[] = [], now2: NekoStage | null = null;
+    // 가구 끌기: 가장 가까운 칸에 붙고, 찬 칸이면 둘이 바꾼다. furnX = 지금 그린 가로 자리(칸이 바뀌면 미끄러져 간다), landing = 놓았는데 저장이 아직인 것
+    let push: { id: string; from: number; to: number; x: number; off: number; x0: number; y0: number; moved: boolean } | null = null, landing: { id: string; from: number; to: number } | null = null, furnHits: { id: string; x0: number; x1: number; y0: number; y1: number }[] = [];
+    const furnX = new Map<string, number>(), slotX = (r: Room, i: number) => (furnitureSlots(at, r.stage.W)[i].x - r.stage.W / 2) * r.k, slotNear = (r: Room, x: number) => furnitureSlots(at, r.stage.W).reduce((b, _s, i) => (Math.abs(slotX(r, i) - x) < Math.abs(slotX(r, b) - x) ? i : b), 0);
     const sizes = new Map<string, Size & { h: number; x: number; y: number; z: number }>(), shown = new Map<string, { x: number; y: number; z: number; until: number }>(), mapOf = () => viewIn(cam!, room!.stage.W / room!.stage.H).m;
     const taken = (but: string | null) => [...blocks, ...floorItems.filter((q) => q.id !== but)], NECK = 21;
     /** 네코가 앞뒤로 다닐 수 있는 자리: 가구 앞에서 바닥 끝까지. lane = 지금 가려는 앞뒤 자리 */
@@ -140,6 +145,10 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
         else drag.spot = { surface: "wall", u, v: Math.max(0, Math.min(1, (a.y / r.wall + 18 * g.S) / wallSpan(s.h, g))) };
         ask(); return drag.spot;
       },
+      furnitureAt: (x, y) => { for (let i = furnHits.length - 1; i >= 0; i--) { const h = furnHits[i]; if (x >= h.x0 && x <= h.x1 && y >= h.y0 && y <= h.y1) return h.id; } return null; },
+      grab: (x, y) => { const id = placer.furnitureAt(x, y), f = id ? useNekoFurniture.getState().items.find((q) => q.id === id) : null, at0 = id ? furnX.get(id) : undefined; if (!id || !f?.place || at0 === undefined || !room || !cam) return false; push = { id, from: f.place.slot, to: f.place.slot, x: at0, off: rayAt(room, mapOf(), x, y).x(18) - at0, x0: x, y0: y, moved: false }; return true; },
+      slide: (x, y) => { if (!push || !room || !cam) return; if (!push.moved && Math.hypot(x - push.x0, y - push.y0) < 6) return; push.moved = true; push.x = rayAt(room, mapOf(), x, y).x(18) - push.off; push.to = slotNear(room, push.x); ask(); },
+      settle: (keep) => { const p = push; push = null; if (keep && p?.moved && p.to !== p.from) { landing = { id: p.id, from: p.from, to: p.to }; void useNekoFurniture.getState().move(p.id, p.to).finally(() => { landing = null; ask(); }); } ask(); },
       end: () => { if (drag) { const was = shown.get(drag.id); if (was) was.until = performance.now() + 500; } drag = null; ask(); },
     };
     const point = (px: number, py: number): [number, number] => {
@@ -170,16 +179,21 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
       const put = (n: Kept, root: Mat4) => { propMatrices(n.prop, still, root).forEach((m, i) => out.push({ mesh: n.meshes[i], m })); const g = n.prop.glow; if (n.halo && g) { const c = mul(root, place(g.x, g.y, g.z)), s = Math.hypot(root[0], root[1], root[2]); sheer.push({ mesh: n.halo, m: v.face(c[12], c[13], c[14], g.r * s) }); } if (still != null && n.prop.parts.some((p) => p.mv)) moving = true; };
       // 가구: 벽에 등을 붙인다
       const items = useNekoFurniture.getState().items, spots = new Map<string, { x: number; z: number; item: FurnitureItem; fit: number; slotW: number }>();
-      blocks = []; const boxes = new Map<string, [number, number]>();
+      blocks = []; furnHits = []; const plan = push?.moved ? push : landing, slide = new Map<string, number>(); const boxes = new Map<string, [number, number]>();
       for (const f of st.furniture) {
         const item = items.find((q) => q.id === f.id); if (!item) continue; const fit = furnitureBox(item.kind, st.S, f.slotW, item.shape).fit || 1, lit = item.kind !== "lamp" || f.lamp, id = `f:${f.id}`;
         const n = keep(id, `${item.kind}|${lit}|${tone}|${item.kind === "free" && item.shape ? textOf(item.shape) : ""}`, () => { if (item.kind === "free") return item.shape ? propOf(item.shape, "furniture", { title: item.title ?? "", body: item.body }) : null; const base = voxelFurniture(item.kind, "purple"), s = { ...base, parts: base.parts.map((q) => ({ ...q, c: q.c.replace("purple", "accent") as typeof q.c })) }; return propOf(lit ? s : { ...s, glow: undefined }, "furniture"); }); if (!n) continue; seen.add(id);
-        const { min, max } = n.prop, hw = ((max[0] - min[0]) / 2) * fit, x = xIn(r, f.x, hw), z = 1.6 - min[2] * fit; spots.set(f.id, { x, z, item, fit, slotW: f.slotW }); const deep = ((max[2] - min[2]) / 2) * fit; blocks.push({ x, z: z + ((max[2] + min[2]) / 2) * fit, hw: hw * 0.92, hz: deep }); boxes.set(f.id, [z + min[2] * fit, z + max[2] * fit]);
+        const { min, max } = n.prop, hw = ((max[0] - min[0]) / 2) * fit, base = xIn(r, f.x, hw), mine = push?.moved && push.id === f.id, slot = item.place?.slot ?? -1, goal = mine ? Math.max(hw - r.w / 2, Math.min(r.w / 2 - hw, push!.x)) : plan && slot >= 0 ? (plan.id === f.id ? slotX(r, plan.to) : slot === plan.to ? slotX(r, plan.from) : base) : base;
+        const seenX = furnX.get(f.id), x = seenX === undefined || calm || !dt ? goal : seenX + (goal - seenX) * ease(dt, mine ? 24 : 9), z = 1.6 - min[2] * fit + (mine ? 3 : 0), up0 = mine ? 1.8 : 0; furnX.set(f.id, x); slide.set(f.id, x - base); if (Math.abs(goal - x) > 0.05 || mine) moving = true;
+        { const q = (a: number, b: number, c: number) => { const e = (n: number) => v.m[n] * (x + a * hw) + v.m[4 + n] * b + v.m[8 + n] * c + v.m[12 + n]; return [((e(0) + 1) / 2) * W, ((1 - e(1)) / 2) * H]; }, P = [-1, 1].flatMap((a) => [0, max[1] * fit].flatMap((b) => [z + min[2] * fit, z + max[2] * fit].map((c) => q(a, b, c)))), X = P.map((e) => e[0]), Y = P.map((e) => e[1]); furnHits.push({ id: f.id, x0: Math.min(...X), x1: Math.max(...X), y0: Math.min(...Y), y1: Math.max(...Y) }); } spots.set(f.id, { x, z, item, fit, slotW: f.slotW }); const deep = ((max[2] - min[2]) / 2) * fit; blocks.push({ x, z: z + ((max[2] + min[2]) / 2) * fit, hw: hw * 0.92, hz: deep }); boxes.set(f.id, [z + min[2] * fit, z + max[2] * fit]);
         // 캣휠은 네코가 달릴 때만 돈다(그 밖의 움직이는 부분은 그대로)
-        const root = mul(place(x, 0, z), place(-((max[0] + min[0]) / 2) * fit, 0, 0, 0, 0, 0, fit));
+        const root = mul(place(x, up0, z), place(-((max[0] + min[0]) / 2) * fit, 0, 0, 0, 0, 0, fit));
         if (item.kind === "wheel") n.prop.parts.forEach((p, i) => out.push({ mesh: n.meshes[i], m: p.mv ? mul(root, mul(mul(place(...p.axis), place(0, 0, 0, 0, 0, -f.spin)), place(-p.axis[0], -p.axis[1], -p.axis[2]))) : root })); else put(n, root);
         shade(x, 0, z + ((max[2] + min[2]) / 2) * fit, hw * 1.12, ((max[2] - min[2]) / 2) * fit * 1.15);
       }
+      for (const id of [...furnX.keys()]) if (!st.furniture.some((f) => f.id === id)) furnX.delete(id);
+      // 가구를 끄는 동안: 칸마다 자국을 보이고, 놓일 칸은 진하게
+      if (push?.moved) furnitureSlots(at, W).forEach((s, i) => { const wide = Math.min((s.w * r.k) / 2 - 2, 26), hot = i === push!.to; sheer.push({ mesh: hot ? mark(tone) : dim(tone), m: mul(place(slotX(r, i), 0.7, 14), place(0, 0, 0, 0, -Math.PI / 2, 0, [wide, 13, 1])) }); });
       const surface = (on: { fid: string; i: number } | null) => { const f = on && spots.get(on.fid); return f ? { f, ...topOf(f.item, on.i, st.S, f.slotW, r.k, f.fit) } : null; };
       // 선물: 벽 밖으로 안 나가게 반폭만큼 안쪽으로
       tops = holdTops(items, at, W, st.floorY, st.S).flatMap((t) => { const s = surface({ fid: t.fid, i: t.i }), b = boxes.get(t.fid); return s && b ? [{ fid: t.fid, i: t.i, y: (st.floorY - t.y) * r.k * s.y, x0: (t.x0 - W / 2) * r.k, x1: (t.x1 - W / 2) * r.k, z0: b[0], z1: b[1] }] : []; });
@@ -189,7 +203,7 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
         const spot = drag?.id === d0.id ? drag.spot : null, d = !spot ? d0 : (() => { const at2 = decorAt({ ...spot, at }, d0.lie ? d0.w : d0.h, { W, floorY: st.floorY, S: st.S, tops: holdTops(items, at, W, st.floorY, st.S) }, d0.lie ? d0.h : d0.w); return { ...d0, x: at2[0], bottom: at2[1], wall: spot.surface === "wall", on: spot.surface === "furniture" ? { fid: spot.fid, i: spot.i } : null, z: spot.surface === "floor" ? spot.z ?? null : null, lie: false, rot: 0, w: d0.lie ? d0.h : d0.w, h: d0.lie ? d0.w : d0.h }; })();
         if (d.hidden) continue; const id = `g:${d.id}`, pic = !!(d.shape as { img?: unknown }).img, flat = pic || !!titles.find((q) => q.id === d.id)?.frame || d.wall;
         const n = keep(id, `${tone}|${pic ? pictures : ""}|${flat}|${textOf(d.shape)}`, () => { if (flat) return panelOf(d.shape); const g = titles.find((q) => q.id === d.id); return propOf(d.shape, "gift", { title: g?.title ?? "", body: g?.body }); }); if (!n) continue; seen.add(id);
-        const { min, max } = n.prop, f = flat ? (d.u * shapeBounds(d.shape).w * r.k) / Math.max(0.1, max[0] - min[0]) : (d.u * r.k) / SCALE.gift, wide = ((max[0] - min[0]) / 2) * f, tall = ((max[1] - min[1]) / 2) * f, hw = d.lie ? tall : wide, hh = d.lie ? wide : tall, hz = ((max[2] - min[2]) / 2) * f, x = xIn(r, d.x, hw + 0.6), on = surface(d.on);
+        const { min, max } = n.prop, f = flat ? (d.u * shapeBounds(d.shape).w * r.k) / Math.max(0.1, max[0] - min[0]) : (d.u * r.k) / SCALE.gift, wide = ((max[0] - min[0]) / 2) * f, tall = ((max[1] - min[1]) / 2) * f, hw = d.lie ? tall : wide, hh = d.lie ? wide : tall, hz = ((max[2] - min[2]) / 2) * f, x = xIn(r, d.x, hw + 0.6) + (d.on ? slide.get(d.on.fid) ?? 0 : 0), on = surface(d.on);
         // 벽에 건 것과 바닥에 놓인 것은 앞뒤와 높이 재는 법이 다르다. 걸거나 떼는 순간 튀지 않게 서서히 옮겨 간다. 끄는 동안은 손을 따라 앞쪽 판에 있다
         const hung = +d.wall, at0 = hang.get(id) ?? hung, w = at0 + (hung - at0) * (dt ? ease(dt, 11) : 1); hang.set(id, Math.abs(hung - w) < 0.004 ? hung : w); if (Math.abs(hung - w) > 0.004) moving = true;
         const low = Math.max(0, (st.floorY - d.bottom) * r.k * (on ? on.y : 1)), up = low + (wallY(r, d.bottom) - low) * w, near = on ? on.f.z + on.z : d.z != null ? fromDepth(r, d.z, hz) : Math.min(r.d - hz - 1, r.shelf), z1 = near + (hz + 0.3 - near) * w, lift = drag?.id === d.id && !d.wall ? 1.6 : 0, s0 = shown.get(id), soft = !!s0 && !calm && (drag?.id === d.id || ms < s0.until), e = soft && dt ? ease(dt, 20) : 1, z = s0 && dt && !calm ? s0.z + (z1 - s0.z) * (soft ? e : ease(dt, 12)) : z1, turn = -d.rot - (d.lie ? Math.PI / 2 : 0);
@@ -205,7 +219,7 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
       for (const [id, n] of [...kept]) if (!seen.has(id)) drop(id, n);
       // 네코: 앞뒤 자리·보는 쪽·자세를 부드럽게 옮긴다
       if (st.cat) {
-        const c = st.cat, n = nekoOf(), q = now3, first = Number.isNaN(q.x), on = surface(c.on), box = c.inside ? spots.get(c.inside) : null, x = xIn(r, c.x, 9), air = c.mode === "air" || c.mode === "fall" || c.mode === "grabbed", step = first ? 0 : x - q.x, dg = first ? 0 : c.gait - q.g0, e = (rate: number) => (first ? 1 : ease(dt, rate));
+        const c = st.cat, n = nekoOf(), q = now3, first = Number.isNaN(q.x), on = surface(c.on), box = c.inside ? spots.get(c.inside) : null, x = xIn(r, c.x, 9) + (slide.get(c.on?.fid ?? c.inside ?? "") ?? 0), air = c.mode === "air" || c.mode === "fall" || c.mode === "grabbed", step = first ? 0 : x - q.x, dg = first ? 0 : c.gait - q.g0, e = (rate: number) => (first ? 1 : ease(dt, rate));
         if (Number.isNaN(lane)) lane = r.lane; const Z = lanes(r), toy = c.near ? floorItems.find((g) => g.id === c.near) : null, held = c.mode === "grabbed";
         // 앞뒤 자리: 갖고 노는 물건이 있으면 그 앞으로, 걸을 때는 가끔 다른 줄로, 바닥 물건은 비켜서
         const going = Math.abs(dg) > 1e-4 && Math.abs(dg) < 0.5; if (going && q.walk < 0.05 && !c.near) lane = Z[0] + (Z[1] - Z[0]) * (0.3 + 0.7 * Math.random()); if (toy) lane = Math.min(Z[1], toy.z + toy.hz * 0.4 + 6);

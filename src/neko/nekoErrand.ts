@@ -3,6 +3,7 @@ import { useNekoApp, useNekoSessions } from "./director/stores";
 import { canMorph, moveNeko } from "./morph";
 import { useNekoStore, type NekoPlacement } from "./nekoStore";
 import { useNekoGifts, type NekoGift } from "./gifts";
+import { useNekoFurniture } from "./furniture/furniture";
 import { catScreen, getRemoteNeko } from "./remoteNeko";
 
 /**
@@ -18,13 +19,15 @@ const other = (s: Side): Side => (s === "left" ? "right" : "left");
 /** 심부름 동안 감독을 붙잡아 두는 시간(끝나면 바로 푼다) */
 const HOLD_MS = 120_000;
 /** 시험이 줄여 쓴다 */
-export const ERRAND_T = { poll: 400, settle: 2500, step: 200, sameEngine: 400, out: 30_000, fetch: 90_000, put: 30_000, away: 1500, rest: 4000 };
+export const ERRAND_T = { poll: 400, settle: 2500, step: 200, sameEngine: 400, out: 30_000, fetch: 90_000, put: 30_000, away: 1500, rest: 4000, wave: 2200 };
 const sleep = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
 const randomSide = (): Side => (Math.random() < 0.5 ? "left" : "right");
 
 export type Errand =
   /** share=false: 다른 기기 자리를 따라간다(neko/place) — 옮긴 자리를 다시 적지 않는다 */
   | { kind: "go"; to: NekoPlacement; share?: boolean }
+  /** 이 자리 가구를 다른 칸으로(사용자가 부탁했을 때 — 사용자 2026-12-25): 별 지팡이를 휘둘러 옮긴다 */
+  | { kind: "arrange"; id: string; slot: number }
   /** 걸어 나가기만 한다(폰: 네코가 맥 화면으로 나갔다 — neko/place) */
   | { kind: "leave" }
   /** 지금 자리에 놓인 선물을 물고 to 로 */
@@ -106,6 +109,12 @@ async function bringIn(c: NekoController, side: Side, g: NekoGift, at: NekoPlace
 async function run(job: Errand, ctrlOf: () => NekoController | null): Promise<void> {
   await untilFree();
   const c = ctrlOf();
+  if (job.kind === "arrange") {
+    if (c) { hold(); c.act("magic"); await sleep(ERRAND_T.wave); }
+    await useNekoFurniture.getState().move(job.id, job.slot);
+    if (c) { await sleep(ERRAND_T.wave / 2); if (c.activity === "magic") c.act(null); }
+    return;
+  }
   if (!c) {
     if (job.kind === "go") useNekoStore.getState().setPlacement(job.to, job.share); // 무대가 없으면 걷지 않고 옮긴다
     return;
