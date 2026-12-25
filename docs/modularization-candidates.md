@@ -9,8 +9,8 @@
 1. `src/neko/engine/neko-engine.js` — 10,373줄, 21일 동안 112 커밋(전체 1위). `createNeko` 클로저 하나, 섹션 85개, `defineActivity` 47개.
    분리선(대략): 활동 도우미와 활동 47개 약 3,800줄(3361~7195행) · 날기(날개·낙하산·제트팩·풍선·착지) 약 1,400줄(7195~8589행) ·
    몸 그리기(실루엣·털 길이·털 무늬·꼬리) 약 1,150줄(1203~2352행) · 가구·캣타워·가장자리·다른 장소로 가기 약 1,100줄(9249~10373행) ·
-   한 스텝·상태 전환·합성·옷·물기 약 2,100줄. 이미 분리된 모듈 12개(decor-draw, snowman, weather-play, fly-rig, pixel-render, wear-cut …)가 본보기.
-   어려운 점: 클로저 상태(S·ctx·floorY·cat·effects·PIX)를 환경 객체로 넘겨야 함, 같은 장면 캡처가 픽셀 단위로 같은지 보는 안전망이 먼저 필요, 동시 편집 충돌.
+   한 스텝·상태 전환·합성·옷·물기 약 2,100줄. 이미 분리된 모듈 12개(decor-draw, snowman, weather-play, fly-rig, wear-cut …)가 본보기.
+   어려운 점: 클로저 상태(S·ctx·floorY·cat·effects)를 환경 객체로 넘겨야 함, 같은 장면 캡처가 픽셀 단위로 같은지 보는 안전망이 먼저 필요, 동시 편집 충돌.
 2. `src-tauri/src/lib.rs` — 1,738줄, 52 커밋. `mod` 30여 개 선언 + 상태 구조체 + 앱 조립 사이에 창 부팅·크기 맞춤 코드(boot_*, grow_after, settle_main_window,
    apply_main_min, fit_min_frame, refit_on_screen, keep_size_across_screens …)가 섞여 있다. 분리: 창 부팅·크기 맞춤은 `window_boot.rs`·`window_fit.rs`, lib.rs 는 조립만.
 3. `src/App.tsx` — 1,391줄, 46 커밋. export 2개에 `useState/useEffect` 49개: 거대한 컴포넌트. 분리: 창 부팅·동기화·단축키·모달 라우팅을 훅과 하위 컴포넌트로.

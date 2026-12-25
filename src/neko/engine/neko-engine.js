@@ -13,7 +13,7 @@
  *  - 숨김·일시정지 때 멈춤, 프레임 제한(setMaxFps), 엔진 예외는 멈추고 "error" 이벤트
  * 설계: docs/neko-v26-integration.md
  */
-import { validateShape, shapeBounds, drawShape, edgeBlur, motionNow, setShapeAccent, onShapeImage, hasMotion, setGlowSink, setImageSink, DEFAULT_SHAPE, setShapePixel } from "./gift-shape.js";
+import { validateShape, shapeBounds, drawShape, edgeBlur, motionNow, setShapeAccent, hasMotion, DEFAULT_SHAPE, setShapePixel } from "./gift-shape.js";
 import { MIX, mixable, mergePose } from "./activity-mix.js";
 import * as DD from "./decor-draw.js";
 import * as FA from "./furniture-art.js";
@@ -26,11 +26,6 @@ import { HYSTERESIS, isBright, luminance, visibleAccent } from "./tone.js";
 import { THROW_BACK_V, RIDES, pickRide, pickLand, shouldOpen, steer, makeRope, stepRope, pushApart, stepSwing, hookPath, stepHang, lob, aimShot, HOOK, canopyRest, stepCanopy, stepWing, makeWing, WING_WIDTH, wingFeathers } from "./fly-rig.js";
 import * as WP from "./weather-play.js";
 import { SNOW_R, stackYs } from "./snowman.js";
-import { createDot, dissolve, dotSize } from "./pixel-render.js";
-import { eyeGeo as eyeGeometry } from "./eye-geo.js";
-import { eyeBox, eyeCells, PUPIL, SHINE, LID } from "./eye-dot.js";
-import { snapQ } from "./cell-snap.js";
-import { cellsOf } from "./pixel-layer.js";
 import { paintBackdrop } from "./backdrop-grid.js";
 import { pixelate, pixelCell, pixelFine, pixelInner, eyeSliver, PIXEL_DOTS, PIXEL_LOOK } from "./pixelate.js";
 
@@ -40,8 +35,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
      테두리 없는 한 덩어리 그림 + 몸통 외곽 출렁임(2차 운동)을 얹었다.
      좌표는 CSS px. 캐릭터 로컬 좌표는 오른쪽을 보는 기준이고 S 배율 전 단위.
      ============================================================ */
-  let ctx = canvas.getContext("2d"); // 도트 렌더(setPixel)가 켜져 있으면 그리는 동안만 다른 문맥
-  const ctx0 = ctx;
+  let ctx = canvas.getContext("2d"); // 겹을 숨은 캔버스에 그리는 동안만 다른 문맥
   // 픽셀 모드: 숨은 캔버스에 그리는 동안의 배율(PQ)·밀림(PXO, 기기 px)·표시(PIXDRAW). 평소엔 1·0·false 라 아무것도 안 바뀐다
   let PQ = 1, PIXDRAW = false;
   const PXO = [0, 0];
@@ -163,7 +157,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /* ---------- 무대 ---------- */
   // floorY = 고양이가 선 바닥(창 윗변에 올라앉았으면 그 윗변), BASE_Y = 화면 바닥(마당 선물·화면 끝 벽 타기의 기준)
   let W = 0, H = 0, DPR = 1, S = 1, floorY = 0, BASE_Y = 0, time = 0;
-  let PIX = null, GU = 1, DPRV = 1, LK = 1, eyeZ = []; /* eyeZ: 이번 도트 프레임에 그린 눈 원(버퍼 칸 좌표 [중심 x, 중심 y, 반지름]) — 지금은 읽는 곳이 없다(이걸 쓰던 선명을 지웠다, 2026-12-18) */ // DPRV: 화면 캔버스 한 CSS px 당 기기 픽셀(도트일 땐 화면 캔버스가 도트가 아니라 기기 해상도 — 빛 층이 매끈하다) · LK = DPRV / DPR(빛 층 배율). // 도트 렌더(setPixel): 꺼져 있으면 null·0. GU = 화면 캔버스 한 칸 per css px(슈퍼샘플이어도 칸 기준 — 영역 자리·자르기가 쓴다)
+  let GU = 1; // 화면 캔버스 한 CSS px 당 칸(그림 자리를 칸에 맞출 때)
   const theme = {};
   const THEMES = {
     light: { "stage-hi": "#ffffff", "stage-lo": "#ece8e2", floor: "#dfd9d0", accent: "#6a4fd3", fg: "#25222b", rig: "#2f86b8", shadow: "rgba(20, 14, 24, 0.18)" },
@@ -2906,7 +2900,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function paintProps(g, layer, k, ox = 0) {
     const back = layer === "back", toys = layer === "toys";
     if (toys ? !wandOn() : back ? !hasActBack() && !(cat.fly && !cat.fly.rig.gone) : !(carrying.length || bubbles.length || effects.length || leftovers.length || cat.act || cat.side || (cat.fly && !cat.fly.rig.gone) || (dreamC && dreamV > 0.01))) return false;
-    const main = ctx, light = LIGHT_OFF; ctx = g; LIGHT_OFF = true;
+    const main = ctx; ctx = g;
     try {
       ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, g.canvas.width, g.canvas.height); ctx.setTransform(k, 0, 0, k, -ox * k, 0);
       if (toys) { drawBasket(); if (wand && (wand.held || wand.back > 0)) drawWand(); }
@@ -2919,7 +2913,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         if (dreamC && dreamV > 0.01) DR.drawDream(ctx, cat.head.x, cat.head.y, S, { face: cat.face, k: dreamV, t: reduced.matches ? 0 : time, dark: themeDark, W, H, content: dreamC });
       }
       ctx.restore();
-    } finally { ctx = main; LIGHT_OFF = light; }
+    } finally { ctx = main; }
     return true;
   }
   /** 떠오르는 효과(음표·하트·부스러기·반짝이). 픽셀 모드에선 앞 소품 겹과 따로 그린다(draw 의 fx 겹) */
@@ -3248,44 +3242,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function setWallCanvas(cv) {
     if (wallG && wallCv !== cv) { wallG.clearRect(0, 0, wallCv.width, wallCv.height); wallCv.style.imageRendering = ""; }
     wallCv = !WORLD && cv ? cv : null; wallG = wallCv && wallCv.getContext("2d"); wallDrawn = true;
-    if (PIX) { PIX.wall = null; PIX.wallKey = null; if (wallCv) wallCv.style.imageRendering = ""; } // 도트: 새 층 캔버스에 새로 건다
     if (!paused) draw();
-  }
-  /**
-   * 도트 렌더의 벽 층: 벽 선물(액자)을 고양이와 같은 격자·같은 길(pixel-render createDot)로. 이 층은 거의 안 변해서, 그림이 바뀐 때만
-   * 다시 그려 도트로 바꾼다 — 바뀜 표(wallKey): 놓인 자리·크기·각도·흔들림·뿅 배율·움직이는 물건의 20분의 1초. 같으면 지난 그림 그대로
-   */
-  function wallKey() {
-    const mt = motionNow();
-    let k = `${canvas.width}x${canvas.height}|${DPR}|${S}|${W}|${BASE_Y}|${theme.shadow}|${theme.accent}|${themeDark}`;
-    for (const d of decor) {
-      if (!onWall(d)) continue;
-      if (d.hidden) { k += `|h${d.id}`; continue; }
-      const L = decorLayout(d), sc = decorSc(d, L), q = (v) => Math.round(v * 100);
-      k += `|${d.id},${q(L.x)},${q(L.bottom)},${q(L.w)},${q(L.h)},${q(sc[0])},${q(sc[1])},${q(d.rot)},${q(d.wob.x)}${mt != null && hasMotion(d.shape) ? "," + Math.floor(mt * 20) : ""}`;
-    }
-    return k;
-  }
-  function drawWallDot(any) {
-    const key = wallKey();
-    if (key === PIX.wallKey) return;
-    PIX.wallKey = key;
-    if (!PIX.wall) { PIX.wall = createDot(wallCv, null, { layer: true, blit: true }); wallCv.style.imageRendering = ""; } // blit: 층 캔버스는 기기 해상도(고양이 캔버스와 같다) — 도트는 정수배로 얹고 그림은 그 밑에 매끈하게
-    if (wallCv.width !== canvas.width) wallCv.width = canvas.width;
-    if (wallCv.height !== canvas.height) wallCv.height = canvas.height;
-    PIX.wall.size(PIX.cw, PIX.ch); // 칸 수는 고양이 도트 그림과 같다 — 같은 격자
-    PIX.wall.begin();
-    const g = PIX.wall.ctx;
-    g.setTransform(DPR, 0, 0, DPR, 0, 0);
-    setImageSink((m, im, x, y, w, h) => PIX.wall.picture(m, im, x, y, w, h)); // 액자 안의 그림·사진은 도트로 안 바꾼다(틀·몸체만)
-    try { drawDecor(g, false, true); } finally { setImageSink(null); }
-    PIX.wall.end();
-    wallDrawn = any;
   }
   function drawWallLayer() {
     const any = decor.some((d) => !d.hidden && onWall(d));
     if (!any && !wallDrawn) return; // 비어 있고 이미 지웠다
-    if (PIX) { drawWallDot(any); return; }
     if (wallCv.width !== canvas.width) wallCv.width = canvas.width;
     if (wallCv.height !== canvas.height) wallCv.height = canvas.height;
     wallG.setTransform(1, 0, 0, 1, 0, 0); wallG.clearRect(0, 0, wallCv.width, wallCv.height);
@@ -4151,7 +4112,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /** 통통한 다섯 꼭지 별(모서리는 둥글게 — 같은 색 굵은 선으로 불린다)과 둘레 빛 */
   function drawGlowStar(x, y, r, col, glow = 1, rot = 0) {
     if (glow > 0) {
-      const lg = lightCtx(); lg.save(); // 빛: 도트로 안 바꾸고 매끈하게(빛 층)
+      const lg = ctx; lg.save();
       const gr = lg.createRadialGradient(x, y, r * 0.3, x, y, r * 2.6);
       gr.addColorStop(0, col.glow + 0.5 * glow + ")"); gr.addColorStop(1, col.glow + "0)");
       lg.fillStyle = gr; lg.beginPath(); lg.arc(x, y, r * 2.6, 0, TAU); lg.fill(); lg.restore();
@@ -4250,7 +4211,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const d = carryDims(it);
     if (!d || !it.p || !magic) return;
     const [x, y] = floatSpot(it), r = Math.max(d[0], d[1]) * 0.72 + 4 * S, cy = y - d[1] / 2;
-    const lg = lightCtx(); lg.save(); // 빛 층(도트 렌더일 때 매끈하게)
+    const lg = ctx; lg.save();
     const gr = lg.createRadialGradient(x, cy, r * 0.2, x, cy, r); // 별빛에 감싸인다
     gr.addColorStop(0, magic.col.glow + "0.34)"); gr.addColorStop(1, magic.col.glow + "0)");
     lg.fillStyle = gr; lg.beginPath(); lg.arc(x, cy, r, 0, TAU); lg.fill(); lg.restore();
@@ -7532,13 +7493,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   /** 고양이처럼 칠한다: 선 없이 같은 색 실루엣을 무늬로 채우고(drawTex), 가장자리만 아주 옅은 그림자로 띄운다(composeCat 과 같은 방식) */
   function paintSil(path, tex, m, shade = 0) {
-    if (lightOn()) haloShadow(path, "rgba(40, 28, 48, 0.28)", 4, 0.8); // 도트: 가장자리 그림자는 빛 층
-    else {
     ctx.save();
     ctx.shadowColor = "rgba(40, 28, 48, 0.28)"; ctx.shadowBlur = 4 * DPR; ctx.shadowOffsetX = 5000 * DPR; ctx.shadowOffsetY = 0.8 * DPR;
     ctx.translate(-5000, 0); ctx.fillStyle = "#000"; ctx.fill(path);
     ctx.restore();
-    }
     ctx.save(); ctx.clip(path);
     if (tex.base) { ctx.fillStyle = tex.base; ctx.fill(path); } // 바탕을 먼저: 출렁이거나 펴지며 넘친 가장자리가 비어 잘려 보이지 않게
     drawTex(ctx, tex, m);
@@ -7600,14 +7558,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /** 고양이처럼 칠한 털(날개): 몸 무늬를 몸과 같은 변환으로 — 어깨에서 털 색·무늬가 끊기지 않는다. 몸 위로 겹친 뿌리엔 그림자를 안 드리운다 */
   function paintFur(path, near, shade = 0) {
     const tex = cat.coatTex;
-    if (lightOn()) haloShadow(path, "rgba(40, 28, 48, 0.28)", 4, 0.8); // 도트: 가장자리 그림자는 빛 층
-    else {
     ctx.save();
     if (near) { const out = new Path2D(); out.rect(RX, RY, RW, RH); addBody(out); ctx.clip(out, "evenodd"); }
     ctx.shadowColor = "rgba(40, 28, 48, 0.28)"; ctx.shadowBlur = 4 * DPR; ctx.shadowOffsetX = 5000 * DPR; ctx.shadowOffsetY = 0.8 * DPR;
     ctx.translate(-5000, 0); ctx.fillStyle = "#000"; ctx.fill(path);
     ctx.restore();
-    }
     ctx.save(); ctx.clip(path); ctx.fillStyle = tex.base; ctx.fill(path); drawTex(ctx, tex.body, bodyMatrix());
     if (shade) { ctx.fillStyle = `rgba(40, 28, 48, ${shade})`; ctx.fill(path); }
     ctx.restore();
@@ -8518,7 +8473,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       draw(F, layer) { // 몸을 감싼 별빛(고양이 뒤). 고리·모자·지팡이는 마법 소품 겹이 그린다
         const o = clamp(F.rig.o ?? 0, 0, 1), c = cat;
         if (layer !== "back" || !magic || o < 0.02) return;
-        const [x0, x1, y0, y1] = paneBox(), R = Math.min(78 * S * c.bd.bx, Math.max(24 * S, Math.min(c.x - x0, x1 - c.x, c.y - y0, y1 - c.y))), lg = lightCtx(), g = lg.createRadialGradient(c.x, c.y, R * 0.25, c.x, c.y, R); // 그림판 끝 가까이면 빛을 줄인다(빛 가장자리가 잘리지 않게) · 빛 층
+        const [x0, x1, y0, y1] = paneBox(), R = Math.min(78 * S * c.bd.bx, Math.max(24 * S, Math.min(c.x - x0, x1 - c.x, c.y - y0, y1 - c.y))), lg = ctx, g = lg.createRadialGradient(c.x, c.y, R * 0.25, c.x, c.y, R); // 그림판 끝 가까이면 빛을 줄인다(빛 가장자리가 잘리지 않게) · 빛 층
         lg.save();
         g.addColorStop(0, magic.col.glow + 0.3 * o + ")"); g.addColorStop(1, magic.col.glow + "0)");
         lg.fillStyle = g; lg.beginPath(); lg.arc(c.x, c.y, R, 0, TAU); lg.fill(); lg.restore();
@@ -8629,7 +8584,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         if (r.rad < 0.5) return;
         const gr = 1.7 * r.rad, ga = 0.5 * edgeFade(r.x - gr, r.y - gr * r.sq, r.x + gr, r.y + gr * r.sq, 16 * S); // 둘레 빛: 발밑이라 그림판 아래 끝이 가깝다 — 작게, 끝 가까이에선 옅게(빛 가장자리가 잘리지 않게)
         ctx.save(); ctx.translate(r.x, r.y); ctx.rotate(r.lean); ctx.scale(1, r.sq);
-        if (ga > 0.01) { const lg = lightCtx(); lg.save(); const g = lg.createRadialGradient(0, 0, r.rad * 0.3, 0, 0, gr); g.addColorStop(0, magic.col.glow + ga + ")"); g.addColorStop(1, magic.col.glow + "0)"); lg.fillStyle = g; lg.beginPath(); lg.arc(0, 0, gr, 0, TAU); lg.fill(); lg.restore(); } // 빛 층
+        if (ga > 0.01) { const lg = ctx; lg.save(); const g = lg.createRadialGradient(0, 0, r.rad * 0.3, 0, 0, gr); g.addColorStop(0, magic.col.glow + ga + ")"); g.addColorStop(1, magic.col.glow + "0)"); lg.fillStyle = g; lg.beginPath(); lg.arc(0, 0, gr, 0, TAU); lg.fill(); lg.restore(); } // 빛 층
         { const R = r.rad, sg = ctx.createRadialGradient(-R * 0.08, -R * 0.14, R * 0.05, -R * 0.08, -R * 0.14, R * 0.86); // 밝은 가운데에서 별 색으로 스르르(경계 없이)
           sg.addColorStop(0, magic.col.shine); sg.addColorStop(0.3, magic.col.shine); sg.addColorStop(1, magic.col.star);
           ctx.fillStyle = ctx.strokeStyle = sg; ctx.lineJoin = "round"; ctx.lineWidth = R * 0.4; starPath(ctx, 0, 0, R * 0.8, r.rot); ctx.stroke(); ctx.fill(); }
@@ -9100,66 +9055,19 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const dark = clamp((0.34 - l) / 0.2, 0, 1), le = lerp(l * lf, Math.min(0.62, l + 0.4), dark);
     return (eyeEdgeCache[key] = `hsl(${Math.round(h)}, ${Math.round(sat * 100)}%, ${Math.round(le * 100)}%)`);
   }
-  /** 도트 렌더일 때 도트 한 칸(CSS px), 아니면 0 — 얼굴의 얇은 부분(눈 고리·하이라이트·수염)이 한 칸보다 가늘어져 사라지지 않게 */
-  const dotCss = () => (PIX ? PIX.dot : 0);
   /** 지금 테마 그림자 색(rgba(..., 알파))의 알파 0..1 */
   const shadowAlpha = () => { const m = /([\d.]+)\s*\)\s*$/.exec(theme.shadow); return m ? Math.min(1, +m[1]) : 0.2; };
-  /**
-   * 도트 렌더의 칸 고정(사용자 신고 2026-12-18 — 숨 쉴 때마다 눈 하이라이트·몸에 붙은 것이 한 칸씩 옮겨 다니고 얼굴 얼룩이 사라졌다 생긴다):
-   * 몸·머리가 칸보다 작게 움직이면(숨쉬기·고개 까딱·미세 흔들림) 칸마다 매 프레임 새로 정해지는 가장자리·무늬·눈 요소가 칸 문턱을 넘나들었다.
-   * 그리는 동안만 몸 전체 자리(고양이 한 덩어리: 몸·다리·꼬리·머리가 같이 칸째 움직인다)·머리 자리·머리 기울기·눌림을 칸 단위로 끊는다 — 무늬·눈·수염이 머리에 붙어 간다.
-   * 히스테리시스: 문턱 근처에서 왔다 갔다 하지 않게 이전 값을 두고, 반 칸보다 넉넉히(0.75칸) 움직여야 바뀐다(오르내림 폭 0.5칸 아래면 안 바뀐다). 걷거나 뛰어 한 칸 넘게 움직이면 그대로 따라간다.
-   * 물리·상태는 안 건드린다(그린 뒤 되돌린다). 칸 맞춤 값은 격자(영역 좌표 RX·RY 도 칸의 정수배) 위 월드 좌표다
-   */
-  const SNAP = { x: NaN, hx: NaN, hy: NaN, hr: NaN, sq: NaN }, SNAP_SAVE = [0, 0, 0, 0], SHIFT = [0, 0]; // SHIFT: 몸 자리를 칸에 맞추려고 고양이 한 덩어리를 옮기는 양(월드, [가로, 세로 — 세로는 늘 0], 반 칸 남짓)
-  function snapPose() {
-    const c = cat, d = PIX.dot, rs = (0.5 * d) / (30 * S), ss = (0.5 * d) / (70 * S); // 고개 기울기: 얼굴 끝(반지름 30)이 반 칸 움직이는 각 · 눌림: 몸 끝(70)이 반 칸 움직이는 비율
-    SNAP_SAVE[0] = c.head.x; SNAP_SAVE[1] = c.head.y; SNAP_SAVE[2] = c.headRot; SNAP_SAVE[3] = c.squash.x;
-    SHIFT[0] = (SNAP.x = snapQ(c.x, SNAP.x, d)) - c.x; // 몸 한 덩어리를 가로로 칸에(아래 inGroup 이 그릴 때 옮긴다). 세로는 안 옮긴다 — 발이 바닥선·그림자에서 뜨거나 박히지 않게
-    // 머리: 옮겨진 자리(+SHIFT)가 칸에 오게
-    c.head.x = (SNAP.hx = snapQ(c.head.x + SHIFT[0], SNAP.hx, d)) - SHIFT[0]; c.head.y = (SNAP.hy = snapQ(c.head.y, SNAP.hy, d));
-    c.headRot = SNAP.hr = snapQ(c.headRot, SNAP.hr, rs); c.squash.x = SNAP.sq = snapQ(c.squash.x, SNAP.sq, ss);
-  }
-  function unsnapPose() {
-    const c = cat; c.head.x = SNAP_SAVE[0]; c.head.y = SNAP_SAVE[1]; c.headRot = SNAP_SAVE[2]; c.squash.x = SNAP_SAVE[3]; SHIFT[0] = SHIFT[1] = 0;
-  }
-  /** 고양이 한 덩어리(몸·다리·꼬리·머리·옷)를 그리는 동안 그림 자리를 SHIFT 만큼 옮긴다 — 영역 기준(RX·RY)을 옮기니 그 안의 모든 그리기가 같이 옮겨지고, 가구·선물은 그대로 */
-  function inGroup(fn) {
-    if (!PIX || (!SHIFT[0] && !SHIFT[1])) { fn(); return; }
-    const dx = SHIFT[0], dy = SHIFT[1];
-    RX -= dx; RY -= dy; baseXf();
-    try { fn(); } finally { RX += dx; RY += dy; baseXf(); }
-  }
-  /** 눈 한 개마다 이전 값: [-, -, 눈동자 x, 눈동자 y, 하이라이트 x, 하이라이트 y] */
-  const EYE_SNAP = [new Float64Array(2).fill(NaN), new Float64Array(2).fill(NaN)]; // 눈마다 눈동자 왼쪽 위 칸(가로·세로)의 이전 값
-  const EYE_DARK = [null, null]; // 눈마다 눈꺼풀 끝 색을 눈 색으로 할지(밑의 털이 어둡다) — 감기 시작할 때 한 번 정하고 다 뜰 때까지 지킨다
-  const EYE_PAIR = new Float64Array(4).fill(NaN); // 이전 값: 왼쪽 눈 가로 · 두 눈 사이 · 두 눈 세로(왼·오)
-  /**
-   * 두 눈 한가운데를 칸 모서리에: 왼쪽 눈 자리와 '두 눈 사이'(칸의 정수 — eyeGeo 가 정수 칸으로 올려 둔다)를 따로 끊어, 눈마다 따로 반올림하다 틈이 한 칸 줄어 붙지 않게.
-   * 돌려주는 값은 그릴 월드 좌표(SHIFT 를 뺀 값 — inGroup 안에서 칸에 온다)
-   */
-  function eyePair(half) {
-    const d = dotCss(), L = H2W(-half + FO, 0), R = H2W(half + FO, 0);
-    const lx = (EYE_PAIR[0] = snapQ(L[0] + SHIFT[0], EYE_PAIR[0], d)), dist = (EYE_PAIR[1] = snapQ(R[0] - L[0], EYE_PAIR[1], d));
-    const ly = (EYE_PAIR[2] = snapQ(L[1] + SHIFT[1], EYE_PAIR[2], d)), ry = (EYE_PAIR[3] = snapQ(R[1] + SHIFT[1], EYE_PAIR[3], d));
-    return [[lx - SHIFT[0], ly - SHIFT[1]], [lx + dist - SHIFT[0], ry - SHIFT[1]]];
-  }
-  const eyeGeo = () => eyeGeometry(dotCss(), S * headSize()); // 눈 반지름(화면 px)·두 눈 사이 반쪽 거리(머리 좌표) — eye-geo.js
-  function drawEye(ex, ey, at) { // at: 도트일 때 drawFace 가 칸에 맞춘 눈 한가운데(월드)
-    const c = cat, dc0 = dotCss(), hs = headSize(), xp = expression(), iris = c.eye.c;
-    const es = dc0 ? EYE_SNAP[ex < FO ? 0 : 1] : null, e = at || H2W(ex, ey);
-    const R = eyeGeo().R; // 도트일 땐 눈 최소 크기를 지킨다(아래 eyeGeo)
+  const EYE_HALF = 12.5; // 두 눈 사이 반쪽 거리(머리 좌표)
+  function drawEye(ex, ey) {
+    const c = cat, xp = expression(), iris = c.eye.c, e = H2W(ex, ey), R = 10 * S * headSize();
     const sx = Math.max(0.15, Math.abs(c.turn.x)) * (Math.sign(c.turn.x) || 1);
     ctx.save(); ctx.translate(e[0], e[1]); ctx.rotate(c.headRot); ctx.scale(sx, 1);
     ctx.lineCap = "round"; ctx.strokeStyle = iris;
-    const m0 = dc0 && ctx.getTransform && ctx.getTransform();
-    if (m0) eyeZ.push([m0.e, m0.f, R * Math.max(Math.hypot(m0.a, m0.b), Math.hypot(m0.c, m0.d))]); // 눈 원(버퍼 칸 좌표)
     if (xp === "dizzy") { // 어질어질 뱅글뱅글
       ctx.lineWidth = 2 * S; ctx.beginPath();
       for (let a = 0; a <= TAU * 2.4; a += 0.25) { const r = R * 0.85 * (a / (TAU * 2.4)), q = a + time * 7; a ? ctx.lineTo(Math.cos(q) * r, Math.sin(q) * r) : ctx.moveTo(0, 0); }
       ctx.stroke(); ctx.restore(); return;
     }
-    if (dc0) { dotEye(R, iris, es, ex < FO ? 0 : 1); ctx.restore(); return; } // 도트: 칸 단위로 직접(아래 길은 도트가 꺼졌을 때만)
     // 눈꺼풀: 위 눈꺼풀(감기·졸림·깜빡)은 위에서 내려오고, 아래 눈꺼풀(웃음)은 아래에서 올라온다. 덮지 않고 오려 내기만 해서
     // 가려진 쪽엔 밑의 털·무늬가 그대로 보인다. 눈꺼풀 가장자리는 눈보다 완만한 곡선이라, 끝까지 닫히면 남는 모양이
     // 가운데가 도톰하고 양 끝이 뾰족한 초승달(감은 눈 ‿, 웃는 눈 ^)이 된다 → 뜬 눈에서 닫히며 자연스럽게 바뀐다.
@@ -9226,66 +9134,6 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     ctx.restore();
   }
 
-  /**
-   * 도트 눈(사용자 결정 2026-12-18): 눈을 칸 단위로 직접 찍는다 — 홍채 원·눈동자 덩어리·하이라이트 한 칸·눈꺼풀(계산은 eye-dot.js).
-   * 옛 길(안티앨리어싱 원)은 홍채와 눈동자 사이 칸이 섞인 탁한 색이 되고, 감은 눈·웃는 눈은 한 칸보다 가는 호라 끊긴 옅은 점만 남았다.
-   * 눈 한가운데는 drawFace 가 칸에 맞춘 자리(eyePair), 크기는 eye-geo 의 R. 눈동자 자리는 시선을 칸 단위로 끊어 붙잡는다(EYE_SNAP — 숨쉬기에 안 떤다).
-   * 눈꺼풀 끝 색: 밑의 털이 밝으면 검정, 어두우면 눈 색(검은 털에서도 감은 눈이 보이게 — 원본도 닫힐수록 눈 색 테두리가 남는다). 감기 시작할 때 버퍼 한 픽셀을
-   * 읽어 한 번 정하고 다 뜰 때까지 지킨다(무늬 위에서 프레임마다 뒤집히지 않게). 어질어질 눈(뱅글뱅글)은 옛 길 그대로
-   */
-  function dotEye(R, iris, es, idx) {
-    const c = cat, tm = ctx.getTransform && ctx.getTransform(); // 눈 좌표 → 버퍼 칸(고개를 돌리면 가로 배율이 준다)
-    if (!tm) return;
-    const kx = Math.hypot(tm.a, tm.b), ky = Math.hypot(tm.c, tm.d), cx = Math.round(tm.e), cy = Math.round(tm.f);
-    const lid = c.lid.x, sm = c.smile.x, ry = R * ky, pup = clamp(0.74 * c.pupilSize.x, 0.32, 1);
-    let rx = R * kx, box = eyeBox(rx, ry, pup);
-    // 두 눈 사이에 늘 한 칸 틈: 고개를 돌려 두 눈이 가까워지는 동안 눈 폭(짝수 칸)이 눈 사이 칸 수 - 1 을 넘지 않게 줄인다(칸으로 옮긴 원은 조금 넉넉해 붙을 수 있다)
-    const gap = Math.round(Math.abs(EYE_PAIR[1]) / dotCss()) - 1, wMax = Math.max(2, gap - (gap % 2));
-    if (box.w > wMax) { rx = wMax / 2 - 0.3; box = eyeBox(rx, ry, pup); }
-    if (!box.w) return;
-    // 눈동자: 가운데 + 시선(칸). 웃을 땐 아래 눈꺼풀 뒤로 내려간다(뜬 눈과 같은 식)
-    const roomX = (box.w - box.pw) / 2, roomY = (box.h - box.ph) / 2;
-    const fx = box.i0 + roomX + clamp(c.pupil.x * S * kx, -roomX, roomX), fy = box.j0 + roomY + clamp(c.pupil.y * S * ky, -roomY, roomY) + smooth((sm - 0.5) / 0.4) * 1.05 * ry;
-    const px = clamp((es[0] = snapQ(cx + fx, es[0], 1)) - cx, box.i0, box.i0 + box.w - box.pw), py = Math.max(box.j0, (es[1] = snapQ(cy + fy, es[1], 1)) - cy);
-    if (lid <= 0.3 && sm <= 0.3) EYE_DARK[idx] = null;
-    else if (EYE_DARK[idx] === null) { const u = ctx.getImageData(cx, cy, 1, 1).data; EYE_DARK[idx] = u[3] > 200 && u[0] * 299 + u[1] * 587 + u[2] * 114 < 90000; }
-    const edge = EYE_DARK[idx] ? iris : INK;
-    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
-    for (const [i, j, k] of eyeCells(rx, ry, box, lid, sm, px, py)) { ctx.fillStyle = k === PUPIL ? INK : k === SHINE ? "rgba(255,255,255,0.95)" : k === LID ? edge : iris; ctx.fillRect(cx + i, cy + j, 1, 1); }
-    ctx.restore();
-  }
-
-  /**
-   * 도트 수염(사용자 결정 2026-12-18): 얼굴이 향한 쪽에만, 볼 밖으로 삐죽 나온 짧은 두 가닥을 한 칸 두께의 칸 선(브레젠험)으로 — 한 색, 섞이지 않게.
-   * 옛 길(굵힌 수염을 곱하기로 칠함)은 얼굴 안에선 털색과 섞인 회색 얼룩, 밖에선 불투명 덩어리 + 윤곽선이 됐다. 반대쪽 수염은 몸 위에 얹혀 긁힌 자국처럼 보여 뺀다.
-   * 고개를 돌리면 머리 좌표가 가로로 줄어(H2W 의 turn) 수염도 같이 짧아지다 0 칸이 되고, 반대쪽에서 다시 자란다(쪽이 바뀌는 순간엔 길이가 0 — 튀지 않는다).
-   * 몸을 공처럼 말 땐(q) 옅어지는 대신 끝이 뿌리 쪽으로 줄어든다. 끝점은 칸 단위로 끊어(히스테리시스) 숨쉬기에 떨지 않는다. 윤곽선은 한 칸 두께라 안 붙는다(pixel-render)
-   */
-  const WHISK_DOT = [[-17, 21, 19, 8.5, -1.5], [15, 21, 19, 13, 2.5]], WHISK_FROM = 0.5; // [각도, 길이, 뿌리 x, 뿌리 y, 휨] 두 가닥 · 그리기 시작하는 자리(길이의 비율 — 볼 밖 절반만)
-  const WH_SNAP = [new Float64Array(4).fill(NaN), new Float64Array(4).fill(NaN)];
-  function whiskersDot(q) {
-    // 끝이 줄어드는 두 까닭: 공으로 말릴 때(q), 고개가 옆으로 돌아 얼굴이 납작해질 때(가로가 0.08 아래면 없음 — 옆모습에 세로 토막이 남지 않게)
-    const c = cat, keep = clamp(1 - q / 0.9, 0, 1) * clamp((Math.abs(c.turn.x) - 0.08) / 0.3, 0, 1);
-    if (keep <= 0) return;
-    const m = ctx.getTransform && ctx.getTransform(); // 월드 → 버퍼 칸
-    if (!m) return;
-    const cell = (p) => [m.a * p[0] + m.c * p[1] + m.e, m.b * p[0] + m.d * p[1] + m.f];
-    const dir = Math.sign(c.turn.x) || 1, side = H2W(FO + 30, 0)[0] - H2W(FO - 30, 0)[0] >= 0 === dir > 0 ? 1 : -1; // 머리 좌표의 어느 쪽(+x·-x)이 얼굴이 향한 쪽인가
-    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = WHISKER;
-    WHISK_DOT.forEach(([a0, len, rx, ry, bend], k) => {
-      const a = a0 * DEG + c.whisk.x, dx = Math.cos(a) * side, dy = Math.sin(a), ax = FO + side * rx, t1 = WHISK_FROM + (1 - WHISK_FROM) * keep;
-      const p0 = cell(H2W(ax + dx * len * WHISK_FROM, ry + dy * len * WHISK_FROM + bend * WHISK_FROM * WHISK_FROM)), p1 = cell(H2W(ax + dx * len * t1, ry + dy * len * t1 + bend * t1 * t1));
-      const L = WH_SNAP[k];
-      let x0 = (L[0] = snapQ(p0[0] - 0.5, L[0], 1)), y0 = (L[1] = snapQ(p0[1] - 0.5, L[1], 1));
-      const x1 = (L[2] = snapQ(p1[0] - 0.5, L[2], 1)), y1 = (L[3] = snapQ(p1[1] - 0.5, L[3], 1));
-      if (x0 === x1 && y0 === y1) return; // 길이 0(옆으로 돌아선 순간·다 말린 때): 점 하나도 안 남긴다
-      const sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, ddx = Math.abs(x1 - x0), ddy = -Math.abs(y1 - y0);
-      let err = ddx + ddy;
-      for (let n = 0; n < 48; n++) { ctx.fillRect(x0, y0, 1, 1); if (x0 === x1 && y0 === y1) break; const e2 = 2 * err; if (e2 >= ddy) { err += ddy; x0 += sx; } if (e2 <= ddx) { err += ddx; y0 += sy; } }
-    });
-    ctx.restore();
-  }
-
   /** 수염: 한쪽에 세 가닥. 실제 수염처럼 뿌리는 굵고 끝으로 갈수록 가늘어지며(테이퍼) 살짝 휜다.
    *  뿌리를 위아래로 나눠 한 점에 모이지 않게, 색은 털 색과 상관없이 같은 회색(곱하기로 털 색이 살짝 배어든다). */
   /** 수염 가닥마다의 가운데 선(세계 좌표, 뿌리→끝): 그림과 같은 자리. 도트로 줄일 때 가는 선으로 따로 긋는 데 쓴다(pixelate 의 lines) */
@@ -9301,7 +9149,6 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function whiskers() {
     const c = cat, N = 8, q = ballK();
     if (q > 0.9) return; // 공: 수염은 접어 넣는다
-    if (dotCss()) { whiskersDot(q); return; }
     ctx.save(); ctx.globalAlpha *= 1 - q; ctx.fillStyle = WHISKER;
     for (const side of [-1, 1]) {
       const path = new Path2D();
@@ -9355,9 +9202,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       }
     }
 
-    const half = eyeGeo().half;
-    if (dotCss()) { const [a, b] = eyePair(half); drawEye(-half + FO, 0, a); drawEye(half + FO, 0, b); } // 도트: 눈 자리를 칸에(눈 모양·간격이 프레임마다 같다)
-    else { drawEye(-half + FO, 0); drawEye(half + FO, 0); }
+    drawEye(-EYE_HALF + FO, 0); drawEye(EYE_HALF + FO, 0);
 
     // 입은 그리지 않는다: 네코는 눈과 꼬리(꼬리 언어)·귀로만 감정을 보여 준다. 예외 둘 — 파일을 물려줄 때 '와앙'(§7, 사용자),
     // 캣휠에서 달리다 숨 고를 때 헥헥(활동 자세 pant, 사용자)
@@ -9397,43 +9242,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     ctx.restore();
   }
 
-  /* ---------- 빛 층(도트 렌더) ----------
-   * 도트 렌더일 땐 몸·소품·딱딱한 효과 본체만 낮은 해상도 버퍼(ctx)에 그려 도트로 바꾸고, 번지는 빛은 화면 캔버스(ctx0, 기기 해상도) 위에 매끈하게 먼저 깔아
-   * 도트 그림을 그 위에 얹는다(pixel-render createDot blit). 빛 층에 보내는 것: 발광 방사 그라데이션(별빛·마법 둘레 빛·들어 올린 물건의 별빛) · 도형의 빛무리(gift-shape
-   * setGlowSink — 선물·소품·가구) · 고양이 가장자리 그림자(shadowBlur — 몸 실루엣·다리·발) · 오라(CSS drop-shadow, 처음부터 캔버스 밖). 도트가 꺼져 있으면 모두 예전 길 그대로 */
-  const lightOn = () => !!PIX && ctx !== ctx0;
-  /** 빛을 그릴 문맥: 도트일 땐 화면 캔버스(ctx0)에 지금 변환을 기기 해상도로 옮겨 준다. 도트가 꺼졌거나 변환을 못 읽으면 그냥 ctx */
-  let LIGHT_OFF = false; // 빛 층을 안 쓴다(paintProps)
-  function lightCtx() {
-    if (LIGHT_OFF || !lightOn()) return ctx;
-    const m = ctx.getTransform && ctx.getTransform();
-    if (!m) return ctx;
-    ctx0.setTransform(LK * m.a, LK * m.b, LK * m.c, LK * m.d, LK * m.e, LK * m.f);
-    return ctx0;
-  }
-  /** 가장자리 그림자(번짐): 실루엣을 화면 밖(−5000)에 칠하고 그림자만 제자리에 떨어뜨린다 — 도트일 땐 빛 층에(도트 몸 바로 밑에서 매끈하게 번진다) */
-  function haloShadow(path, color, blur, offY) {
-    const g = lightCtx(), K = g === ctx ? DPR : DPRV;
-    g.save(); g.shadowColor = color; g.shadowBlur = blur * K; g.shadowOffsetX = 5000 * K; g.shadowOffsetY = offY * K;
-    g.translate(-5000, 0); g.fillStyle = "#000"; g.fill(path); g.restore();
-  }
-  /** 도형의 빛무리(gift-shape glow)를 빛 층에: 변환은 도형을 그릴 때의 것 그대로 */
-  function glowToLight(m, cx, cy, r, rgb) {
-    if (!m) return;
-    ctx0.save(); ctx0.setTransform(LK * m.a, LK * m.b, LK * m.c, LK * m.d, LK * m.e, LK * m.f);
-    const gr = ctx0.createRadialGradient(cx, cy, r * 0.15, cx, cy, r);
-    gr.addColorStop(0, `rgba(${rgb},0.5)`); gr.addColorStop(0.55, `rgba(${rgb},0.2)`); gr.addColorStop(1, `rgba(${rgb},0)`);
-    ctx0.fillStyle = gr; ctx0.beginPath(); ctx0.arc(cx, cy, r, 0, TAU); ctx0.fill(); ctx0.restore();
-  }
-  /** 도트 렌더가 켜져 있으면 낮은 해상도 버퍼에 그린 뒤 도트로 바꿔 내보낸다(pixel-render.js). 꺼져 있으면 그대로 */
   function draw() {
-    if (!PIX || AWAY) { drawScene(); return; }
-    PIX.dev.begin(); ctx = PIX.dev.ctx; eyeZ.length = 0; // begin: 화면 캔버스(빛 층)도 지운다
-    setGlowSink(glowToLight); snapPose();
-    try { drawScene(); } finally { ctx = ctx0; setGlowSink(null); unsnapPose(); }
-    PIX.dev.end();
-  }
-  function drawScene() {
     const c = cat;
     if (AWAY) { drawAway(); return; }
     if (WORLD) placeRegion();
@@ -9604,21 +9413,16 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
    */
   const SNAP_PX = 256;
   /**
-   * 사진으로 자를 자리(캔버스 픽셀): 고양이 둘레 180×144·S. 도트 렌더(PIX)에선 캔버스가 도트 한 칸 = 픽셀 하나라 칸 경계(정수)에 맞춰 자른다 —
-   * 정수배로 키울 때 칸이 또렷하게. 방·거실의 창밖 구경은 벽의 창(roomWin)까지 상자를 넓힌다 — 고양이 둘레는 그대로 안에 두고 창틀 둘레 8·S 여유
+   * 사진으로 자를 자리(캔버스 픽셀): 고양이 둘레 180×144·S. 방·거실의 창밖 구경은 벽의 창(roomWin)까지 상자를 넓힌다 — 고양이 둘레는 그대로 안에 두고 창틀 둘레 8·S 여유
    * (사용자 2026-12-22: 창밖 구경 사진에 창이 안 보였다). 무대보다 커지면 무대 전체
    */
   function snapCrop() {
-    const cw = PIX ? PIX.cw : canvas.width, ch = PIX ? PIX.ch : canvas.height; // 도트: 칸 수(화면 캔버스는 기기 해상도라 칸 그림은 PIX.dev.low 에 있다)
+    const cw = canvas.width, ch = canvas.height;
     let x0 = cat.x - 90 * S, x1 = cat.x + 90 * S, y0 = cat.y - 84 * S; // 무대 css px
     const win = cat.act && cat.act.key === "window" ? roomWin(cat.act) : null; // 마당은 창이 없다(null) — 엔진이 고양이 앞에 그린 창이 둘레 안에 든다
     if (win) { const p = 8 * S; x0 = Math.min(x0, win.x - p); x1 = Math.max(x1, win.x + win.w + p); y0 = Math.min(y0, win.y - p); }
     const w = (x1 - x0) * GU, h = (cat.y + 60 * S - y0) * GU, sw = Math.min(w, cw), sh = Math.min(h, ch); // GU: 화면 캔버스 한 칸 per css px(슈퍼샘플이어도 칸 기준)
     const lx = (x0 - RX) * GU + (w - sw) / 2, ty = (y0 - RY) * GU;
-    if (PIX) {
-      const iw = Math.max(1, Math.floor(sw)), ih = Math.max(1, Math.floor(sh));
-      return { sw: iw, sh: ih, sx: clamp(Math.round(lx + (sw - iw) / 2), 0, cw - iw), sy: clamp(Math.round(ty), 0, ch - ih) };
-    }
     return { sw, sh, sx: clamp(lx, 0, cw - sw), sy: clamp(ty, 0, ch - sh) };
   }
   /** 마당: 사진 자리(창 좌표 x·y·w·h) — 호스트가 이 자리 뒤 화면 색을 읽어 snap 의 backdrop 으로 넘긴다. 못 찍으면(산책·멈춤) null */
@@ -9642,8 +9446,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (AWAY || paused || !canvas.width || !canvas.height) return false;
     if (unseen) draw(); // 안 그리는 동안(복셀 무대)에도 사진은 지금 모습으로
     const { sx, sy, sw, sh } = snapCrop(), long = Math.max(sw, sh);
-    // 원본보다 키우지 않는다(키우면 흐려질 뿐). 도트는 칸이 또렷하게 정수배로(최근접), 그 밖엔 부드럽게 줄인다
-    const k = PIX ? Math.max(1, Math.floor(SNAP_PX / long)) : Math.min(1, SNAP_PX / long);
+    // 원본보다 키우지 않는다(키우면 흐려질 뿐). 부드럽게 줄인다
+    const k = Math.min(1, SNAP_PX / long);
     const shot = (scene) => {
       const out = document.createElement("canvas");
       out.width = Math.max(1, Math.round(sw * k)); out.height = Math.max(1, Math.round(sh * k));
@@ -9653,8 +9457,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       g.fillRect(0, 0, out.width, out.height);
       if (WORLD && backdrop) paintBackdrop(g, out.width, out.height, backdrop); // 못 쓸 격자면 위 포인트 색이 그대로 남는다
       if (scene) { g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high"; g.drawImage(scene, 0, 0, out.width, out.height); }
-      g.imageSmoothingEnabled = !PIX; g.imageSmoothingQuality = "high"; // 줄일 땐 부드럽게(high), 도트를 키울 땐 칸이 번지지 않게
-      g.drawImage(PIX ? PIX.dev.low : canvas, sx, sy, sw, sh, 0, 0, out.width, out.height); // 도트: 칸 그림(low)에서 — 화면 캔버스엔 빛 층이 섞여 있다
+      g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+      g.drawImage(canvas, sx, sy, sw, sh, 0, 0, out.width, out.height);
       return out.toDataURL("image/png");
     };
     let scene = null;
@@ -9913,10 +9717,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const W0 = W, S0 = S, F0 = floorY, old = { W, S, B: BASE_Y, x: cat.x, perch: cat.perch, target: cat.target };
     if (WORLD) { W = Math.max(1, window.innerWidth); H = Math.max(1, window.innerHeight); }
     else { const r = canvas.getBoundingClientRect(); W = Math.max(1, r.width); H = Math.max(1, r.height); }
-    DPRV = Math.min(window.devicePixelRatio || 1, MAX_DPR);
-    if (PIX) { PIX.dot = dotSize(window.devicePixelRatio || 1); GU = 1 / PIX.dot; DPR = GU; } // 도트 한 칸 = 그림 한 픽셀. 화면 캔버스는 기기 해상도(DPRV) — 도트 그림은 거기에 정수배로 키워 얹힌다
-    else { DPR = DPRV; GU = DPR; }
-    LK = DPRV / DPR; // 빛 층 배율(도트 버퍼 → 화면 캔버스)
+    DPR = GU = Math.min(window.devicePixelRatio || 1, MAX_DPR);
     BASE_Y = WORLD ? (GROUND_Y ?? H - 6) : DESKTOP ? H - 6 : Math.round(H * 0.84);
     floorY = cat.perch ? cat.perch.y : BASE_Y;
     // 앱 패널: 높이로 크기를 정하고(높이 200px → 몸 약 80px), 폭이 좁으면 몸이 무대에 들어오게만 줄인다
@@ -9924,7 +9725,6 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     S = FIXED_S ?? (SCALE_MODE === "height" ? clamp(Math.min(floorY / 240, W / 250), 0.35, 1.4) : clamp(Math.min(W / 600, floorY / 300), 0.55, 1.4));
     if (WORLD) { // 캔버스는 고양이 둘레만: 크기는 S 를 따르고 자리는 그릴 때마다(placeRegion)
       RW = Math.round(REGION[0] * S); RH = Math.round(REGION[1] * S);
-      if (PIX) { RW = Math.ceil(RW / PIX.dot) * PIX.dot; RH = Math.ceil(RH / PIX.dot) * PIX.dot; } // 정수 칸 — 키울 때 칸 너비가 들쭉날쭉하지 않게
       canvas.style.width = RW + "px"; canvas.style.height = RH + "px";
       setBacking(RW, RH);
     } else {
@@ -9979,10 +9779,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
 
   /** 캔버스 픽셀 크기. 같으면 건드리지 않는다 — 같은 값을 넣어도 그림이 지워진다 */
   function setBacking(w, h) {
-    const bw = Math.round(w * DPRV), bh = Math.round(h * DPRV); // 화면 캔버스: 늘 기기 해상도(도트일 땐 그 위에 도트 그림을 정수배로 키워 얹는다)
+    const bw = Math.round(w * DPR), bh = Math.round(h * DPR);
     if (canvas.width !== bw) canvas.width = bw;
     if (canvas.height !== bh) canvas.height = bh;
-    if (PIX) { PIX.cw = cellsOf(w, PIX.dot); PIX.ch = cellsOf(h, PIX.dot); PIX.dev.size(PIX.cw, PIX.ch); } // 도트 칸 수(층끼리 같은 식 — pixel-layer)
   }
   /**
    * 무대 크기가 바뀌었을 때(자리 옮김·높이 끌기) 이미 px 로 굳은 것들을 새 배율에 맞춘다. 고양이는 그릴 때마다 S 를
@@ -11165,21 +10964,6 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     setBackdrop,
     /** 프레임 상한(0 이면 화면 주사율). 졸 때 15·잡힐 때 60 은 엔진이 알아서 */
     setMaxFps(fps) { maxFps = Number.isFinite(fps) && fps > 0 ? fps : 0; kick(); },
-    /** 도트 렌더(개발자 스위치) 켜기/끄기 — 꺼진 동안은 추가 버퍼·프레임당 일이 없다. 한 칸 3 CSS px, 윤곽선은 늘(설정은 이것 하나) */
-    setPixel(on) {
-      if (!on) {
-        if (!PIX) return;
-        PIX.offImg();
-        PIX = null; ctx = ctx0; canvas.style.imageRendering = "";
-        if (wallCv) { wallCv.style.imageRendering = ""; wallDrawn = true; } // 벽 층은 옛 길이 다시 그려 준다
-        resize();
-        return;
-      }
-      const dev = PIX ? PIX.dev : createDot(canvas, (cost) => emit("pixelCost", cost), { blit: true });
-      PIX = { dot: 1, dev, wall: PIX ? PIX.wall : null, wallKey: null, offImg: PIX ? PIX.offImg : onShapeImage(() => { if (PIX) PIX.wallKey = null; }) }; // 낙서 그림을 다 읽으면 벽 층도 다시
-      if (wallCv) wallCv.style.imageRendering = ""; // 화면 캔버스는 기기 해상도(도트 그림을 정수배로 키워 얹는다 — CSS 로 키우지 않는다)
-      resize();
-    },
     resize,
     /** 그림을 잃었을 수 있다(iOS 메모리 경고): 털 무늬가 비었으면 다시 만들고 다시 그리고 repaint 를 알린다 */
     repaint: () => revive(true),

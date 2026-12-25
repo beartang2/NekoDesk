@@ -239,24 +239,6 @@ describe("엔진 snap 의 뒤 화면 색", () => {
     expect([photo().c.width, photo().c.height]).toEqual([180, 144]);
   });
 
-  it("도트 렌더를 켠 채 찍으면 칸 경계(정수)에서 잘라 정수배로 최근접 확대한다 — 칸이 번지지 않는다", () => {
-    setDpr(1);
-    const n = yard();
-    n.setPixel(true); // 한 칸 3 CSS px → 버퍼는 3분의 1
-    n.step(6); n.draw();
-    recs.length = 0;
-    expect(n.snap("도트", null)).toBe(true);
-    const p = photo(), d = catDraw(), [sx, sy, sw, sh, , , dw, dh] = d.args, k = dw / sw;
-    for (const v of [sx, sy, sw, sh]) expect(Number.isInteger(v)).toBe(true); // 칸 경계
-    expect(Number.isInteger(k)).toBe(true);
-    expect(k).toBeGreaterThanOrEqual(2); // 작은 버퍼를 정수배로 키웠다
-    expect(dh / sh).toBe(k);
-    expect(Math.max(dw, dh)).toBeLessThanOrEqual(256);
-    expect(Math.max(dw, dh) + Math.max(sw, sh)).toBeGreaterThan(256); // 한 배 더 키우면 256 을 넘는다(가장 큰 정수배)
-    expect(d.smooth).toBe(false);
-    expect([p.c.width, p.c.height]).toEqual([dw, dh]);
-  });
-
   it("snapRect: 마당에서 사진으로 자를 자리(창 좌표)를 알린다 — 고양이 둘레 180×144(S 배), 창 안. 산책 중이면 null", () => {
     const n = yard(), r = n.snapRect()!;
     expect(r.w).toBeCloseTo(180 * 1);

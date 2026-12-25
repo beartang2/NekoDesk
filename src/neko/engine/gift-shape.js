@@ -338,21 +338,6 @@ export function edgeBlur(ctx, size, k = 1) {
   return k * Math.min(5, Math.max(1, 0.03 * size)) * (m ? Math.hypot(m.a, m.b) : 1);
 }
 
-/**
- * 빛무리 받는 곳(도트 렌더, 정지 가구 층): 정하면 도형은 빛무리를 제 캔버스에 안 그리고 sink(변환, 가운데 x·y, 반지름, 'r,g,b')로 돌린다 —
- * 빛은 도트로 바꾸지 않고 따로 부드러운 캔버스에 얹는다. null 이면 예전처럼 도형 안에 그린다
- */
-let glowSink = null;
-export function setGlowSink(fn) { glowSink = fn || null; }
-
-/**
- * 그림 받는 곳(도트 렌더, 벽에 건 선물 층): 정하면 도형 안의 그림(img — 그림 선물·폴라로이드 사진)은 도트 버퍼에 안 그리고
- * sink(변환, 그림, 가운데 x·y, 폭·높이 — 도형 좌표)로 돌린다 — 틀·몸체만 도트로 바꾸고 그림은 기기 해상도로 틀 안에 얹는다.
- * null 이면 예전처럼 도형 안에 그린다
- */
-let imageSink = null;
-export function setImageSink(fn) { imageSink = fn || null; }
-
 /** 납작하게 칠한다(액자 속 그림·옷감 무늬·구울 수 없는 곳): 면은 위가 밝고 아래가 살짝 어둡게, 선·점은 고른 색 그대로 */
 function paintParts(ctx, shape, min, t) {
   for (const p of shape.parts) {
@@ -676,12 +661,8 @@ export function drawShape(ctx, shape, x, bottom, unit, edge = 0, t = null, frame
   const p = shape.img, im = p && imageOf(p.src), iw = im && (im.naturalWidth || im.width), ih = im && (im.naturalHeight || im.height);
   if (iw && ih) { // 칸 안에 비율 그대로, 가운데
     const k = Math.min(p.w / iw, p.h / ih);
-    const mi = imageSink && ctx.getTransform && ctx.getTransform();
-    if (mi) imageSink(mi, im, p.x, p.y, iw * k, ih * k);
-    else {
-      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
-      ctx.drawImage(im, p.x - (iw * k) / 2, p.y - (ih * k) / 2, iw * k, ih * k);
-    }
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(im, p.x - (iw * k) / 2, p.y - (ih * k) / 2, iw * k, ih * k);
   }
   ctx.restore();
 }

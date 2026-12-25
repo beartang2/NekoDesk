@@ -113,16 +113,6 @@ describe("닿은 뒤 멈칫", { timeout: 120_000 }, () => {
     expect(rows[rows.length - 1].calm).toBe(0);
   });
 
-  test("픽셀 모드를 켜고 그려도 같다: 예외 없이, 되튐 없이", () => {
-    const n = yard();
-    n.setPixel(true);
-    const rows = landing(n, soft("balloons"));
-    expect(redip(rows)).toBeLessThan(0.5);
-    expect(idleAt(rows)).toBeLessThan(0.36);
-    const fell = landing((() => { const m = yard(); m.setPixel(true); return m; })(), fall(320));
-    expect(redip(fell)).toBeLessThan(0.5);
-  });
-
   test("구르기·짠·엉덩방아·히어로 착지는 그대로: 멈칫 길을 안 탄다", () => {
     reduce = false; // 움직임 줄이기면 다섯 가지가 아니라 사뿐히만이다
     for (const kind of ["hero", "bump", "tada"]) {

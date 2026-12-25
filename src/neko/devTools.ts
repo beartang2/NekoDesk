@@ -19,8 +19,6 @@ interface DevTools {
   forceFeeling: NekoFeeling | null;
   /** 날씨 흉내(NekoDevPlay — 날씨 놀이 보기). null 이면 실제 날씨(기본). 엔진에 넘기는 날씨만 바꾼다(nekoHost pushWeather) */
   fakeWeather: FakeWeather | null;
-  /** 도트 렌더(NekoDevPixel — 맥만) 켜기/끄기. 기본 꺼짐. 앱을 다시 켜면 꺼진다 */
-  pixel: boolean;
   /** 복셀 방·거실(개발자 칸 — 맥만). 기본 꺼짐. 앱을 다시 켜면 꺼진다. 옷·활동 소품·변신이 다 될 때까지는 이 스위치 뒤에만 있다 */
   voxel: boolean;
   /** 음악 흉내(NekoDevPlay — 이어폰 연결·해제·노래 시작·끝을 기기 없이). null 이면 실제(기본). 감독이 읽는 outside 의 music·musicOut 을 대신한다(ambient withFakeMusic) */
@@ -37,4 +35,4 @@ export const FAKE_WEATHER = {
 } satisfies Record<string, NekoWeather>;
 export type FakeWeather = keyof typeof FAKE_WEATHER;
 
-export const useDevTools = create<DevTools>(() => ({ walk: null, director: null, perchDebug: false, forceFeeling: null, fakeWeather: null, pixel: false, voxel: false, fakeMusic: null }));
+export const useDevTools = create<DevTools>(() => ({ walk: null, director: null, perchDebug: false, forceFeeling: null, fakeWeather: null, voxel: false, fakeMusic: null }));

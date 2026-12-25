@@ -111,7 +111,6 @@ export function ensureNeko(): NekoController {
     roomWin();
     pushWeather();
     pushMusicOut();
-    pushPixel();
     subs.forEach((fn) => fn());
   }
   return ctrl;
@@ -150,22 +149,6 @@ function pushMusicOut() {
 const musicKey = (o: { musicOut?: string; music?: boolean }) => `${o.musicOut ?? "speaker"}|${wantsHeadphones(o, IS_PHONE)}`;
 useNekoApp.subscribe((s, p) => { if (musicKey(s.outside) !== musicKey(p.outside)) pushMusicOut(); });
 onRemoteNeko(pushMusicOut);
-
-/**
- * 도트 렌더(개발자 칸 스위치 — 맥만): 방·거실 엔진과 마당 대리에 같이 넘긴다. 마당 엔진이 새로 서면(onRemoteNeko) 다시.
- * 꺼짐인 채 한 번도 안 켰으면 아무것도 보내지 않는다 — 꺼진 길은 예전 그대로다
- */
-let pixelSent = false;
-function pushPixel() {
-  if (IS_PHONE) return;
-  const on = useDevTools.getState().pixel;
-  if (!on && !pixelSent) return;
-  pixelSent = on;
-  ctrl?.setPixel(on);
-  getRemoteNeko()?.setPixel(on);
-}
-useDevTools.subscribe((s, p) => { if (s.pixel !== p.pixel) pushPixel(); });
-onRemoteNeko(pushPixel);
 
 // 모니터 화면 자리면 엔진은 화면 창에 있다(remoteNeko). 여기 엔진은 쉰다 — 다른 자리로 돌아오면 NekoSlot 이 resume
 useNekoStore.subscribe((s) => { if (s.stage.placement === "screen") ctrl?.pause(); });

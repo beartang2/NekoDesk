@@ -187,8 +187,6 @@ export interface NekoEvents {
   fly: { ride: string; why: "down" | "up" | "back" };
   /** 개발자 칸 날기 버튼(devFly)의 답 — 날았으면 block null, 못 했으면 까닭(마당은 다른 창이라 반환값 대신 이 알림) */
   devFlyResult: { ride: string; why: "down" | "up" | "back"; block: string | null };
-  /** 도트 렌더가 켜진 동안 120프레임마다: 프레임당 평균 ms — draw 엔진 그리기, pass 도트로 바꾸기(읽기·처리·쓰기), w·h 도트 버퍼 크기 */
-  pixelCost: { draw: number; pass: number; w: number; h: number; /** 엔진 밖 층(벽·창문·가구…)이 프레임당 쓴 평균 ms */ layers: number };
   /** snap(tag) 이 찍은 사진: 엔진 그림(네코·소품)에서 고양이 둘레만 자른 작은 PNG(data URL). 사진첩 후보(neko/nekoPhotos) */
   moment: { tag: string; png: string };
   /** iOS 가 화면 그림(GPU)을 버린 것을 알아채 고양이를 다시 그렸다. 호스트는 다른 층도 다시 그리게 한다(흰 화면이 남지 않게) */
@@ -304,8 +302,6 @@ export interface NekoController {
   /** 0 이면 제한 없음 */
   /** 프레임 상한(0 이면 화면 주사율). 졸 때 15·잡힐 때 60 은 엔진이 알아서 바꾼다 — 호스트는 사용자 설정값만 넘긴다 */
   setMaxFps(fps: number): void;
-  /** 도트 렌더(개발자 스위치, 맥만) 켜기/끄기: 엔진이 그린 래스터를 화면에 내기 직전에만 도트 아트로 바꾼다(한 칸 3 CSS px, 윤곽선은 늘 — 설정은 이것 하나). 꺼진 동안 추가 버퍼·프레임당 일 0 */
-  setPixel(on: boolean): void;
   resize(): void;
   /** 그림을 잃었을 수 있다(iOS 메모리 경고): 다시 그리고 repaint 를 알린다 */
   repaint(): void;

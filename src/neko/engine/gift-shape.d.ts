@@ -72,10 +72,6 @@ export function primeShapeImage(src: string, source: CanvasImageSource): void;
 export function setShapeAccent(hex: string): void;
 export function edgeBlur(ctx: CanvasRenderingContext2D, size: number, k?: number): number;
 /** (x, bottom) 에 그린다. unit = 한 칸의 px. t = 움직임 시각(motionNow) — 없으면 멈춘 그림 */
-/** 빛무리를 도형 안에 안 그리고 이 함수로 돌린다(도트 렌더 — 빛은 따로 부드럽게). null 이면 예전대로 */
-export function setGlowSink(fn: ((m: DOMMatrix, cx: number, cy: number, r: number, rgb: number[] | string) => void) | null): void;
-/** 도형 안의 그림(img)을 받는 곳 — 정하면 도형은 그림을 제 캔버스에 안 그리고 (변환, 그림, 가운데 x·y, 폭·높이)로 돌린다. null 이면 예전처럼 */
-export function setImageSink(fn: ((m: DOMMatrix, im: CanvasImageSource, x: number, y: number, w: number, h: number) => void) | null): void;
 /** 픽셀 모드: 이 문맥에 그리는 모양을 도트로(cell = 도트 한 칸의 캔버스 px, 0·null 이면 원래대로). 그림(img)은 그대로 */
 /** 이 문맥의 도트 한 칸(캔버스 px). 픽셀 모드가 아니면 0 */
 export function shapeCell(ctx: CanvasRenderingContext2D): number;
