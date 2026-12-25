@@ -7,7 +7,7 @@ description: 유르미(사용자의 고양이 캐릭터, NekoDesk의 네코)를 
 
 유르미를 손으로 도트로 그리거나 큰 그림을 그냥 줄이면 예쁠 때와 못생길 때가 갈린다. 눈 테두리가 도트 한 칸 굵기쯤이라 격자가 걸리는 자리에 따라 두 눈이 다른 모양이 되고, 색을 평균 내면 탁해지고, 걸을 때마다 가장자리가 자글거린다. 이 스킬의 스프라이트는 그 문제를 풀어 둔 방식(앱의 픽셀 모드와 같다)으로 **앱의 진짜 유르미**를 뽑은 것이다. 유르미가 들어가는 픽셀 작업은 이것을 재료로 시작한다.
 
-이 스킬은 저장소 없이 혼자 돈다. 아래 경로는 모두 이 스킬 폴더 기준이다.
+꾸러미로 받은 스킬은 저장소 없이 혼자 돈다. NekoDesk 저장소 안의 원본에는 `assets/engine.js`와 `assets/sprites/`가 없으니(git 에 올리지 않는다) 1번을 건너뛰고, 저장소 뿌리에서 2번의 `sprite.mjs`로 뽑는다. 아래 경로는 모두 이 스킬 폴더 기준이다.
 
 ## 1. 먼저: 미리 뽑아 둔 것을 쓴다
 
@@ -94,7 +94,7 @@ ctx.drawImage(img, f * meta.w, 0, meta.w, meta.h, x - meta.anchor.x, floorY - me
 
 유르미는 연보라 장모에 포인트·줄무늬, 파란 눈, 동글 귀, 복슬 꼬리다(`--look yurumi`, 털 색 `#8b5cf6`). 사진을 보고 맞춘 값이라 다리 길이·체형은 보통으로 두었다. 사용자가 다르다고 하면 `--set '{"legs":"short"}'`처럼 고쳐 다시 뽑는다.
 
-고칠 수 있는 값: `coat`(black·cheese·gray·cream·white·custom) `color`(#rrggbb, custom일 때) `patterns`(white·calico·tabby·point의 배열) `eye`(yellow·white·green·blue) `fur`(short·medium·long) `ear`(pointy·round·fold) `tail`(long·fluffy·bob) `build`(slim·normal·chubby) `legs`(short·normal·long).
+고칠 수 있는 값: `coat`(black·cheese·gray·cream·white·custom) `color`(#rrggbb, custom일 때) `patterns`(white·calico·tabby·point의 배열) `eye`(yellow·white·green·blue·custom) `eyeColor`(#rrggbb, eye 가 custom일 때) `fur`(short·medium·long) `ear`(pointy·round·fold) `tail`(long·fluffy·bob) `build`(slim·normal·chubby) `legs`(short·normal·long).
 
 수염은 `px` 가 2 인 크기에서만 1px 선으로 나온다(도트 한 칸보다 가늘어 큰 도트로는 못 그린다).
 
