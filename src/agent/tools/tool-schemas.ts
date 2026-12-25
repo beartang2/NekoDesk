@@ -36,26 +36,40 @@ export function buildToolSchemas(): OpenAiToolSchema[] {
  * `properties` 가 없거나 type 이 빠진 스키마를 그대로 보내면 llama.cpp 의 문법
  * 컴파일이 실패해 요청 전체가 400 이 된다.
  */
-function normalizeMcpSchema(input: {
-  type?: string;
-  properties?: Record<string, { type?: string; description?: string }>;
-  required?: string[];
-} | undefined): JsonSchema {
-  const properties: Record<string, JsonSchemaProp> = {};
-  for (const [key, value] of Object.entries(input?.properties ?? {})) {
-    properties[key] = {
-      type: isKnownType(value?.type) ? value.type : "string",
-      ...(value?.description ? { description: value.description } : {}),
-    };
-  }
-  const required = (input?.required ?? []).filter((k) => k in properties);
-  return { type: "object", properties, ...(required.length ? { required } : {}) };
+export function normalizeMcpSchema(input: unknown): JsonSchema {
+  const { properties = {}, required } = mcpObject(input, 0);
+  return { type: "object", properties, ...(required ? { required } : {}) };
+}
+
+type RawProp = { type?: unknown; description?: unknown; enum?: unknown; items?: unknown; properties?: unknown; required?: unknown };
+/** 겹친 모양은 이만큼까지만 옮긴다(서버가 준 것이라 끝이 없을 수 있다) */
+const MCP_DEEP = 4;
+
+function mcpObject(input: unknown, depth: number): { properties?: Record<string, JsonSchemaProp>; required?: string[] } {
+  const raw = (input ?? {}) as RawProp, given = raw.properties;
+  if (!given || typeof given !== "object" || depth > MCP_DEEP) return {};
+  const properties = Object.fromEntries(Object.entries(given).map(([k, v]) => [k, mcpProp(v, depth)]));
+  const required = Array.isArray(raw.required) ? raw.required.filter((k): k is string => typeof k === "string" && k in properties) : [];
+  return { properties, ...(required.length ? { required } : {}) };
+}
+
+/** 고를 값(enum)·목록 속 모양(items)·겹친 인자도 옮긴다 — 빠지면 모델이 모양을 몰라 틀린 값을 보낸다 */
+function mcpProp(value: unknown, depth: number): JsonSchemaProp {
+  const v = (value ?? {}) as RawProp, type = isKnownType(v.type) ? v.type : "string";
+  const choices = type === "string" && Array.isArray(v.enum) ? v.enum.filter((x): x is string => typeof x === "string") : [];
+  return {
+    type,
+    ...(typeof v.description === "string" && v.description ? { description: v.description } : {}),
+    ...(choices.length ? { enum: choices } : {}),
+    ...(type === "array" && v.items && depth < MCP_DEEP ? { items: mcpProp(v.items, depth + 1) } : {}),
+    ...(type === "object" ? mcpObject(v, depth + 1) : {}),
+  };
 }
 
 const KNOWN_TYPES = ["string", "number", "boolean", "array", "object"] as const;
 
-function isKnownType(t: string | undefined): t is JsonSchemaProp["type"] {
-  return !!t && (KNOWN_TYPES as readonly string[]).includes(t);
+function isKnownType(t: unknown): t is JsonSchemaProp["type"] {
+  return typeof t === "string" && (KNOWN_TYPES as readonly string[]).includes(t);
 }
 
 /**

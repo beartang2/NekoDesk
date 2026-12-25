@@ -158,8 +158,11 @@ export type ToolName =
 export interface JsonSchemaProp {
   type: "string" | "number" | "boolean" | "array" | "object";
   description?: string;
-  enum?: string[];
-  items?: { type: string };
+  enum?: readonly string[];
+  items?: { type: string; properties?: Record<string, JsonSchemaProp>; items?: { type: string } };
+  /** 연결한 서비스(MCP)의 겹친 인자. 앱의 도구는 안 쓴다 */
+  properties?: Record<string, JsonSchemaProp>;
+  required?: string[];
 }
 
 export interface JsonSchema {

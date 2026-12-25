@@ -479,7 +479,7 @@ interface ToolInfo {
   description: string;
   server?: string;
   params?: {
-    properties?: Record<string, { type?: string; description?: string; enum?: string[]; items?: { type: string } }>;
+    properties?: Record<string, { type?: string; description?: string; enum?: readonly string[]; items?: { type: string } }>;
     required?: string[];
   };
 }

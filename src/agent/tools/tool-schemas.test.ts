@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from "vitest";
-import { buildToolSchemas, describeToolsForPrompt } from "./tool-schemas";
+import { buildToolSchemas, describeToolsForPrompt, normalizeMcpSchema } from "./tool-schemas";
 import { clipList, getAllTools, onThisDevice } from "../tool-registry";
 import { DEFAULT_IMAGE_GEN, useSettingsStore } from "../../stores/settingsStore";
 
@@ -98,4 +98,15 @@ describe("clipList", () => {
     expect(out).toBe("- 1\n- 2\n…외 1개 더 있음");
     expect(clipList([1], 2, (n) => `- ${n}`)).toBe("- 1");
   });
+});
+
+describe("연결한 서비스(MCP)의 인자", () => {
+  it("고를 값·목록 속 모양·겹친 인자를 옮기고, 모르는 꼴은 string 으로 둔다", () => {
+    const s = normalizeMcpSchema({ properties: { state: { type: "string", enum: ["open", "closed"] }, tags: { type: "array", items: { type: "string" } }, who: { type: "object", properties: { id: { type: "number" } }, required: ["id", "없음"] }, odd: { type: ["string", "null"] } }, required: ["state", "없음"] });
+    expect(s).toEqual({ type: "object", required: ["state"], properties: { state: { type: "string", enum: ["open", "closed"] }, tags: { type: "array", items: { type: "string" } }, who: { type: "object", properties: { id: { type: "number" } }, required: ["id"] }, odd: { type: "string" } } });
+    expect(normalizeMcpSchema(undefined)).toEqual({ type: "object", properties: {} });
+  });
+});
+describe("날씨", () => {
+  it("곳을 안 적어도 된다 — 사용자가 있는 곳을 쓴다", () => expect(buildToolSchemas().find((s) => s.function.name === "weather.get")!.function.parameters.required ?? []).toEqual([]));
 });

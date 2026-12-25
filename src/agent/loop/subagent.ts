@@ -61,13 +61,17 @@ async function runReadOnlyTool(call: ToolCall, only?: readonly ToolName[], onRea
   }
   let text: string;
   try {
-    const res = await entry.execute(call.params);
+    // 하위 루프는 그림을 실을 자리가 없다: 청하지 않게 해야 "아래에 붙음" 이라는 거짓말이 안 남는다
+    const res = await entry.execute(call.name === "web.scrape" ? { ...call.params, images: false } : call.params);
     // 실제로 읽어 온 페이지(본문이 있는 것)만 알린다 — 출처는 이것만 쓴다(docs/neko-program-gift.md §3.4)
     const page = res as { title?: unknown; content?: unknown } | null;
     if (onRead && call.name === "web.scrape" && typeof page?.content === "string" && page.content.trim()) {
       onRead({ url: String(call.params["url"] ?? ""), title: typeof page.title === "string" ? page.title : "" });
     }
     text = entry.summarize(res);
+    // PDF 원본 쪽도 못 싣는다: 같이 온 글자를 준다
+    const pdf = (res as { pdf_pages?: { text?: string } } | null)?.pdf_pages?.text;
+    if (pdf) text += `\n[원본 쪽 대신 글자만 싣는다]\n${pdf}`;
   } catch (err) {
     text = `오류: ${err instanceof Error ? err.message : String(err)}`;
   }

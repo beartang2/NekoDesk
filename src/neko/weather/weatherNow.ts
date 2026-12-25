@@ -84,13 +84,16 @@ export function onWeatherNow(f: () => void): () => void {
 /** 날씨를 받을 위치: 동네(소수 둘째 자리, 약 1km — 조금 움직일 때마다 새로 받지 않게), 없으면 날씨 칸에 적은 위치 */
 const locationOf = (here: LatLon | null, typed: string) => (here ? `(${here.lat.toFixed(2)},${here.lon.toFixed(2)})` : typed);
 
+/** 날씨를 볼 곳(없으면 빈 글): 창밖·날씨 도구·아침 브리핑이 같은 곳을 본다 */
+export const weatherPlace = (): string => locationOf(hereNow(), useSettingsStore.getState().weatherLocation.trim());
+
 /**
  * 받은 날씨가 있으면 그것, 없으면(창문이 하나도 안 떠 있다 — 폰에서 방을 안 열었을 때) 지금 한 번 받아 본다. 못 받으면 null.
  * 네코 둘러보기(neko/nekoLook)의 창밖 줄
  */
 export async function weatherOnce(): Promise<WeatherNow | null> {
   if (now) return now;
-  const location = locationOf(hereNow(), useSettingsStore.getState().weatherLocation.trim());
+  const location = weatherPlace();
   return location ? invoke<WeatherNow>("weather_now", { location }).catch(() => null) : null;
 }
 

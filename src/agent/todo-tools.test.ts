@@ -82,3 +82,7 @@ describe("할 일 묶음 도구(docs/neko-todo.md)", () => {
     await expect(t.execute({ group: "집" })).rejects.toThrow("id");
   });
 });
+
+it("todo.complete: 없는 id 면 완료했다고 하지 않는다", () => {
+  const t = getTool("todo.complete"); expect(t.summarize(true)).toBe("완료 처리됨"); expect(t.summarize(false)).toContain("완료 실패");
+});

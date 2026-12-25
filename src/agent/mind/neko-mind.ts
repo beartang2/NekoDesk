@@ -631,12 +631,6 @@ export async function takeGreeting(): Promise<string | null> {
   return g.text;
 }
 
-/** 그림 고르기 재료(neko-drawing pickTopic): 최근 노트 몇 줄 */
-export async function recentNotesText(n = 10): Promise<string> {
-  const m = await loadMind();
-  return m.notes.slice(-n).map((x) => `- ${md(x.at)} ${KIND_NAME[x.kind]}: ${x.text}`).join("\n");
-}
-
 // ── 꿈(0.1.25, 사용자: 중간중간 잘 때 꿈을 꾸게) ─────────────────────────────────
 
 export const DREAMS_PER_DAY = 2;

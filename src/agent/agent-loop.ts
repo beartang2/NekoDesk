@@ -110,22 +110,28 @@ function injectErrorSearchHint(
   return `${summary}${hint}\n오류 요약: ${sanitize(rawErr) || `exit_code=${result.exit_code}`}`;
 }
 
+/** 연결한 서비스의 결과: 큰 모델은 웹 페이지(web.scrape)만큼, 작은 모델은 짧게. 잘랐으면 잘렸다고 알린다 — 모르면 그게 전부인 줄 안다 */
+function clipMcp(text: string): string {
+  const max = isBigModel() ? 20_000 : 500;
+  return text.length > max ? `${text.slice(0, max)}\n[길어서 앞부분만 읽었다 — 전체 ${text.length}자]` : text;
+}
+
 /**
  * Summarize MCP tool results for LLM context.
  * Surfaces status/error fields first so the LLM can detect failures
  * even when the full JSON is long.
  */
-function summarizeMcpResult(text: string): string {
+export function summarizeMcpResult(text: string): string {
   try {
     const parsed = JSON.parse(text) as Record<string, unknown>;
     const lines: string[] = [];
     if ("status" in parsed) lines.push(`status: ${parsed["status"]}`);
     if ("error" in parsed && parsed["error"]) lines.push(`error: ${String(parsed["error"])}`);
     const header = lines.join("\n");
-    const body = text.slice(0, 500);
+    const body = clipMcp(text);
     return header ? `${header}\n\n${body}` : body;
   } catch {
-    return text.slice(0, 500);
+    return clipMcp(text);
   }
 }
 
@@ -783,23 +789,26 @@ export async function* runAgentLoop(
 
     // 부작용 없는 조회는 동시에 돌린다. 나머지는 원래 순서대로 하나씩 —
     // 확인 다이얼로그·사용자 질문이 끼어들고, 앞 호출의 부작용에 의존할 수 있다.
-    const parallelIdx = calls.map((_, idx) => idx).filter((idx) => !innerIdx.includes(idx) && isParallelSafe(calls[idx].name));
-    if (parallelIdx.length > 1) {
-      for (const idx of parallelIdx) yield { type: "tool_start", tool: calls[idx].name, params: calls[idx].params };
-      await Promise.all(parallelIdx.map((idx) => runCall(calls[idx], steps[idx])));
-      for (const idx of parallelIdx) {
-        executed.push({ call: calls[idx], step: steps[idx] });
-        yield steps[idx].status === "error"
-          ? { type: "step_error", step: steps[idx] }
-          : { type: "step_done", step: steps[idx] };
+    // 잇달아 온 조회끼리만 묶는다: "완료하고 목록 보여줘"의 목록이 완료보다 먼저 읽히면 옛 목록이 나온다
+    const outerIdx = calls.map((_, idx) => idx).filter((idx) => !innerIdx.includes(idx));
+
+    for (let at = 0; at < outerIdx.length; at++) {
+      const idx = outerIdx[at];
+      let end = at;
+      while (end < outerIdx.length && isParallelSafe(calls[outerIdx[end]].name)) end++;
+      if (end - at > 1) {
+        const together = outerIdx.slice(at, end);
+        for (const i of together) yield { type: "tool_start", tool: calls[i].name, params: calls[i].params };
+        await Promise.all(together.map((i) => runCall(calls[i], steps[i])));
+        for (const i of together) {
+          executed.push({ call: calls[i], step: steps[i] });
+          yield steps[i].status === "error"
+            ? { type: "step_error", step: steps[i] }
+            : { type: "step_done", step: steps[i] };
+        }
+        at = end - 1;
+        continue;
       }
-    }
-
-    const sequentialIdx = calls
-      .map((_, idx) => idx)
-      .filter((idx) => !innerIdx.includes(idx) && !(parallelIdx.length > 1 && parallelIdx.includes(idx)));
-
-    for (const idx of sequentialIdx) {
       const call = calls[idx];
       const step = steps[idx];
 
@@ -813,9 +822,17 @@ export async function* runAgentLoop(
           step.summary = "오류: 조사할 내용(task)이 비어 있어";
         } else {
           yield { type: "tool_start", tool: call.name, params: call.params };
-          step.summary = await runSubagent(task, signal);
-          step.result = step.summary;
-          step.status = "done";
+          try {
+            step.summary = await runSubagent(task, signal);
+            step.result = step.summary;
+            step.status = "done";
+          } catch (err) {
+            if (isAbort(err)) throw err;
+            // 던지면 채팅 답이 까닭 없이 멈춘다(사용자에게 아무 말도 안 남는다) — 못 했다고 모델에 돌려준다
+            step.status = "error";
+            step.errorMessage = err instanceof Error ? err.message : String(err);
+            step.summary = `오류: 조사를 못 끝냈어 — ${step.errorMessage}`;
+          }
         }
         executed.push({ call, step });
         yield step.status === "error"
@@ -1061,7 +1078,11 @@ export async function* runAgentLoop(
     }
   } catch (err) {
     if (isAbort(err)) return;
-    finalAnswer = "최대 반복 횟수에 도달했어. 수집된 정보를 바탕으로 답할게.";
+    console.warn("[agent] 마지막 답을 못 만들었다:", err);
+  }
+  // 생각만 하다 끝났거나 못 만들었다: 빈 말풍선을 두지 않는다
+  if (!finalAnswer.trim()) {
+    finalAnswer = "여러 번 찾아봤는데 답을 정리하지 못했어. 조금 더 좁혀서 다시 물어봐 줘.";
     yield { type: "streaming_token", token: finalAnswer };
   }
 

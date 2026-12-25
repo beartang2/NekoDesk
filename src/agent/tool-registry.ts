@@ -31,6 +31,7 @@ import { dayWithRel, nowInZone, timeZone } from "../lib/time";
 import { REM_DATA_NOTE, appleRemLinked, remAdd, remDelete, remEdit, remLineTail, remSetDone, remSetGroup, withReminders, type AppleTodo } from "../lib/apple/appleReminders";
 import { APPLE_DATA_NOTE, appleAdd, appleCalLinked, appleLineTail, appleRemove, appleUpdate, isAppleId, withAppleEvents, type AppleEvent } from "../lib/apple/appleCal";
 import { selfStateText } from "../neko/selfState";
+import { weatherPlace } from "../neko/weather/weatherNow";
 import { FRAME_COLORS, framePicture, sameName } from "../neko/pictureGift";
 import { listWalkLog, walkLogText } from "../neko/walk/walkLog";
 import { knowText, listKnowledge } from "./mind/knowledge-notes";
@@ -243,7 +244,7 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     changes: true,
     // 미리 알림(음수 id)도 확인 없이 완료(되돌릴 수 있다)
     execute: async (p) => (Number(p["id"]) < 0 ? remSetDone(Number(p["id"]), true) : todosApi.complete(p["id"] as number)),
-    summarize: () => "완료 처리됨",
+    summarize: (r) => (r === false ? "완료 실패: 그 id 의 할 일이 없어(todo.list 로 다시 확인)" : "완료 처리됨"),
   },
 
   "todo.edit": {
@@ -636,7 +637,7 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
           enum: IS_PHONE ? ["python"] : ["python", "shell", "applescript"],
           description: "코드 언어",
         },
-        ...(IS_PHONE ? {} : { work_dir: { type: "string", description: "작업 디렉토리. 없으면 홈" } }),
+        ...(IS_PHONE ? {} : { work_dir: { type: "string", description: "작업 디렉토리. 없으면 결과물 폴더(~/.nekodesk/output)" } }),
         title: PICTURE_TITLE,
       },
       required: ["code", "language"],
@@ -723,11 +724,11 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
 
   "web.scrape": {
     name: "web.scrape",
-    description: "특정 URL의 페이지나 문서(PDF·워드·엑셀·한글)의 글을 가져온다. web.search 결과나 읽은 페이지의 링크에 나온 URL만 사용할 것",
+    description: "특정 URL의 페이지나 문서(PDF·워드·엑셀·한글)의 글을 가져온다. web.search 결과·읽은 페이지의 링크·사용자가 준 URL만 사용할 것",
     params: {
       type: "object",
       properties: {
-        url: { type: "string", description: "web.search 결과나 읽은 페이지의 링크에서 그대로 복사한 URL" },
+        url: { type: "string", description: "web.search 결과·읽은 페이지의 링크·사용자 말에서 그대로 복사한 URL" },
         images: { type: "boolean", description: "true 면 페이지 대표 이미지(최대 3장)도 직접 본다. 생김새를 확인해야 할 때만" },
       },
       required: ["url"],
@@ -970,11 +971,11 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     description: "현재 날씨와 단기 예보를 가져온다",
     params: {
       type: "object",
-      properties: { location: { type: "string", description: "지역명" } },
-      required: ["location"],
+      properties: { location: { type: "string", description: "지역명. 사용자가 말한 곳이 없으면 비운다 — 사용자가 있는 곳의 날씨를 준다" } },
+      required: [],
     },
     readOnly: true,
-    execute: async (p) => invoke<string>("weather_get", { location: p["location"] as string }),
+    execute: async (p) => invoke<string>("weather_get", { location: String(p["location"] ?? "").trim() || weatherPlace() || "Seoul" }),
     summarize: (r) => r as string,
   },
 

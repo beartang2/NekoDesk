@@ -69,7 +69,6 @@ function abortAfterTimeout(signal?: AbortSignal, ms = claudeModelOf(useSettingsS
 
 export type { GenParams };
 export const loadGenParams = (): GenParams => useSettingsStore.getState().genParams;
-export const saveGenParams = (p: GenParams) => useSettingsStore.getState().setGenParams(p);
 
 // ── Agent system prompt (built dynamically with MCP tools) ────────────────────
 
@@ -95,7 +94,7 @@ const BEHAVIOR_RULES = `규칙:
 8. 툴은 명시적 지시 없이도 자유롭게 써. 계산·자동화가 필요하면 code.exec, 일정이 언급되면 schedule.add 처럼 상황에 맞게 스스로 골라.
 9. 제목·출시일·가격·버전·사양은 전부 실시간 정보다. 네 학습 데이터는 낡았고, 물어본 시점엔 이미 틀려 있다. 추천을 물어봐도 답에 이런 게 들어가면 web.search 로 먼저 확인해라 — 게임·영화·제품 추천이 특히 그렇다. 취향·해석·이유만 묻는 질문(둘 중 뭐가 더 재밌어, 왜 그래)엔 검색하지 말고 바로 답해.
 10. URL·링크는 기억으로 답하지 마. web.search 결과에 나온 URL 만 그대로 옮기고, 없으면 이름만 답해.
-11. web.scrape 는 web.search 결과를 받은 뒤에만 써. 검색 없이 단독으로 호출하지 마.
+11. web.scrape 는 web.search 결과에 나온 URL 이나 사용자가 준 URL 에만 써. URL 을 지어내지 마.
 12. 검색 쿼리는 영어 우선. 영어로 충분한 결과가 없을 것 같을 때만 한국어로 검색해.
 13. weather.get 은 사용자가 날씨를 명시적으로 물어볼 때만. 사용자가 시간과 목적(일정·약속·활동)을 언급하면 schedule.add 를 먼저 실행하고, 날씨는 따로 요청받지 않는 한 자동 조회하지 마.
 14. 기억해둘 만한 것(나중에 할 일, 아이디어, 확인해야 할 것)이 대화에 나오면 지시가 없어도 todo.add 를 호출해. 이미 완료된 일이나 단순 사실 언급은 빼.
@@ -121,7 +120,7 @@ const BEHAVIOR_RULES = `규칙:
  */
 const CLAUDE_RULES = `일하는 방식:
 1. 요청의 겉말(특정 단어)이 아니라 사용자가 실제로 원하는 결과를 스스로 판단해서, 툴이 필요한지와 무엇을 할지 정해. 할 수 있는 일은 방법만 말하지 말고 끝까지 직접 해.
-2. 모르는 건 찾아봐. 바뀔 수 있는 사실(제품·출시·가격·버전·인물·뉴스)이나 앱·API 문법처럼 조금이라도 확신이 없는 건 답하거나 실행하기 전에 web.search 로 확인하고, 필요하면 web.scrape 로 원문을 읽어. 링크는 검색 결과에 나온 것만 써.
+2. 모르는 건 찾아봐. 바뀔 수 있는 사실(제품·출시·가격·버전·인물·뉴스)이나 앱·API 문법처럼 조금이라도 확신이 없는 건 답하거나 실행하기 전에 web.search 로 확인하고, 필요하면 web.scrape 로 원문을 읽어. 링크는 검색 결과에 나온 것이나 사용자가 준 것만 써.
 3. 처음 하는 작업이면 관련 스킬을 skill.read 로 먼저 읽어. 그대로 했는데 실패하면 추측으로 고치지 말고 오류 핵심으로 검색해 맞는 방법을 찾아. 찾아본 방법으로도 안 되면 결과를 보고 원인을 따져 고쳐서 다시 해. 더 해볼 게 없을 때만 멈추고 무엇을 해봤고 어디서 막혔는지 말해. 검색어엔 경로·사용자명·키 같은 개인정보를 넣지 마.
 4. 여러 단계 작업은 plan.set 으로 적고 단계마다 plan.complete 를 불러. 서로 의존하지 않는 툴은 한 번에 함께 부르고, 조사가 길어지면 agent.delegate 에 맡겨.
 5. 끝말잇기·그림 맞추기는 game.start 로 시작해. 채팅으로 흉내내면 규칙과 승패를 앱이 못 챙긴다.
@@ -1115,7 +1114,7 @@ export function chatStream(
     ...messages,
   ];
 
-  return fetchStream(allMessages, { max_tokens: 512, kind: "chat-plain" }, onUsage, signal);
+  return fetchStream(allMessages, withThinkingRoom({ max_tokens: 512, kind: "chat-plain" }), onUsage, signal);
 }
 
 
@@ -1193,17 +1192,6 @@ export async function compactMessages(messages: LlmMessage[], previousSummary?: 
   return fetchCompletion([systemMsg, userMsg], { temperature: 0.3, max_tokens: 1024 });
 }
 
-// ── Health check ──────────────────────────────────────────────────────────────
-
-export async function checkLlmHealth(): Promise<boolean> {
-  try {
-    const res = await llmFetch("/health", { signal: AbortSignal.timeout(3000) });
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
-
 // ── Model info ────────────────────────────────────────────────────────────────
 
 export interface LlmModelInfo {
@@ -1278,29 +1266,5 @@ export async function fetchLoadedModel(): Promise<LlmModelInfo | null> {
     return { id: first.id, context_length: context, n_params: params };
   } catch {
     return null;
-  }
-}
-
-
-// ── Warm-up ───────────────────────────────────────────────────────────────────
-
-/** KV cache 초기화용 빈 요청. 첫 실제 대화 지연 제거. */
-export async function warmUpModel(): Promise<boolean> {
-  // Claude 엔 데울 KV 캐시가 없다. 보내 봐야 돈만 든다.
-  if (isClaudeActive()) return true;
-  try {
-    const res = await llmFetch("/v1/chat/completions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(30000),
-      body: JSON.stringify({
-        messages: [{ role: "user", content: "hi" }],
-        max_tokens: 1,
-        stream: false,
-      }),
-    });
-    return res.ok;
-  } catch {
-    return false;
   }
 }

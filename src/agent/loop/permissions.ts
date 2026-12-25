@@ -34,10 +34,6 @@ export async function loadPermissionRules(): Promise<void> {
   loaded = true;
 }
 
-export function isLoaded(): boolean {
-  return loaded;
-}
-
 /** 이 규칙 키가 이미 승인돼 있는가. */
 export function isAllowed(ruleKey: string): boolean {
   return sessionRules.has(ruleKey) || alwaysRules.has(ruleKey);
