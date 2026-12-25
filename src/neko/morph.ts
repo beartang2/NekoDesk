@@ -25,6 +25,11 @@ async function yardOut(): Promise<void> {
   let off: () => void = () => {}; const done = new Promise<void>((ok) => { void listen("neko-screen-morphed", () => ok()).then((f) => { off = f; void tell("out"); }, () => ok()); });
   await within(done, LATE); off();
 }
+/** 네코 우클릭 메뉴에서 고른 것(room/CatMenu). 마당 창에서 골라도 메인 창이 한다(remoteNeko) */
+export function pickCatMenu(p: { go?: NekoPlacement; pixel?: boolean }): void {
+  if (p.go) void moveNeko(p.go);
+  if (typeof p.pixel === "boolean") useNekoStore.getState().setAppearance({ pixel: p.pixel });
+}
 export async function moveNeko(to: NekoPlacement, share = true): Promise<void> {
   const from = useNekoStore.getState().stage.placement, go = () => useNekoStore.getState().setPlacement(to, share);
   if (to === from) return;

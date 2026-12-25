@@ -5,7 +5,8 @@ import { emitTo, listen } from "@tauri-apps/api/event";
 import type { NekoActivity, NekoController, NekoDecorSpot, NekoEvents } from "./engine/neko-engine";
 import { useNekoApp } from "./director/stores";
 import { pixelOf, useNekoStore } from "./nekoStore";
-import { yardReady } from "./morph";
+import { pickCatMenu, yardReady } from "./morph";
+import type { CatMenuPick } from "./room/CatMenu";
 import { decorItems, dropSpot, useNekoGifts, yardGeom, type NekoGift, type ScreenPick } from "./gifts";
 import { listenGiftDrop } from "./giftDrop";
 import { wearOf, type WearCtrl } from "./look/wearHost";
@@ -307,6 +308,7 @@ export function link(): void {
   void listen<{ id: string; screen: string; from?: number; self?: boolean }>("neko-decor-thrown", (e) => {
     if (remote && !awayNow && screens?.cat === e.payload.screen) remote.chaseDecor(e.payload.id, e.payload.from, e.payload.self === true);
   }).catch(() => {});
+  void listen<CatMenuPick>("neko-cat-menu", (e) => pickCatMenu(e.payload)).catch(() => {}); // 마당에서 네코 우클릭
   void listen<string>("neko-screen-put", (e) => useNekoGifts.getState().place(e.payload, null)).catch(() => {});
   void listen<string>("neko-decor-tap", (e) => xmasTap(e.payload)).catch(() => {}); // 선물 창에서 눌렀다(크리스마스 상자)
   onSeason(() => { pushWear(); pushDecor(); }); // 크리스마스 모자·트리·상자(때가 바뀌거나 상자를 여는 중)

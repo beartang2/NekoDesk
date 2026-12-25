@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { mouthApi, type ShelfItem } from "../../api/tauri";
 import { yardComing, type YardMorph } from "../morph";
+import { CatMenu } from "../room/CatMenu";
 import { BURST_MS } from "../voxel/voxel-burst";
 import { CAST_MS } from "../voxel/voxel-wizard";
 import { playYardMorph } from "./yardMorph";
@@ -109,9 +110,9 @@ export function NekoScreen() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const ctrlRef = useRef<NekoController | null>(null);
   // 우클릭 메뉴 버튼 하나. 마당 선물이면 그 오른쪽 위에 '정리'(NekoSlot 과 같다, 누르면 메인 창이 선물함으로 치운다),
-  // 고양이면 누른 자리에 '숨기기'(마당을 숨긴다 — 이 앱이 맨 앞으로 오면 다시 보인다). 다른 데 누르거나 몇 초 뒤 닫힌다
+  // 고양이면 누른 자리에 메뉴(갈 곳·픽셀 모드·숨기기 — room/CatMenu. 숨기면 이 앱이 맨 앞으로 오면 다시 보인다). 다른 데 누르거나 몇 초 뒤 닫힌다
   const [menu, setMenu] = useState<{ id?: string; x: number; y: number } | null>(null);
-  const menuRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLElement>(null), pixelOn = useNekoStore((s) => !!s.appearance?.pixel);
   useKeepInside(menuRef, menu); // 화면 가장자리에서 열어도 창 안에 다 보이게
   // 개발 빌드 캣타워 표시(켰을 때만): 발판(초록)·벽(파랑)·창마다 빠진 까닭을 화면에 그린다
   const [debug, setDebug] = useState<{ wins: PerchDebug[]; p: Perches } | null>(null);
@@ -617,19 +618,23 @@ export function NekoScreen() {
         />
       )}
       {shownSays && <NekoSays text={shownSays} leaving={saysLeaving} mode="stage" fixed head={() => ctrlRef.current?.head} />}
-      {shownMenu && (
+      {shownMenu && !shownMenu.id && (
+        <CatMenu ref={menuRef as RefObject<HTMLDivElement | null>} at="screen" pixel={pixelOn} leaving={menuLeaving} fixed x={shownMenu.x} y={shownMenu.y}
+          onPick={(p) => { setMenu(null); void emitTo("main", "neko-cat-menu", p).catch(() => {}); }}
+          onHide={() => { setMenu(null); void invoke("neko_screen_hide").catch(() => {}); }} />
+      )}
+      {shownMenu?.id && (
         <button
-          ref={menuRef}
+          ref={menuRef as RefObject<HTMLButtonElement | null>}
           type="button"
           className={`neko-screen__tidy${menuLeaving ? " ui-leaving" : ""}`}
           style={{ left: shownMenu.x + 2, top: Math.max(2, shownMenu.y - 4) }}
           onClick={() => {
-            if (shownMenu.id) void emitTo("main", "neko-screen-put", shownMenu.id).catch(() => {});
-            else void invoke("neko_screen_hide").catch(() => {});
+            void emitTo("main", "neko-screen-put", shownMenu.id).catch(() => {});
             setMenu(null);
           }}
         >
-          {shownMenu.id ? "정리" : "숨기기"}
+          정리
         </button>
       )}
     </>

@@ -29,7 +29,10 @@ export type NekoCarried =
  * 그 가구가 그 장소에 없으면(치움) 바닥 u 로 내린다. 모르는 자리를 바닥으로 읽는 옛 버전도 u 바닥에 둔다.
  * rot = 던지기·굴리기로 멈춘 각도(라디안, 바닥·가구 윗면만, 떨어져 누운 액자는 ±π/2). 없으면 0(똑바로) — 옛 버전은 읽지 않는다
  */
-export type NekoDecorSpot = { surface: "floor"; u: number; rot?: number } | { surface: "wall"; u: number; v: number }
+/** 복셀 방에서 물건을 끄는 동안 놓일 자리를 정한다(room/VoxelRoom). 화면 px 를 받는다 */
+export interface NekoPlacer { /** 화면의 이 점에 있는 물건(네코가 없는 빈 방이 쓴다) */ pick(x: number, y: number): string | null; start(id: string, x: number, y: number): void; move(x: number, y: number): NekoDecorSpot | null; end(): void }
+/** z = 앞뒤 자리(복셀 방만 쓴다. 0 뒤 ~ 1 앞) */
+export type NekoDecorSpot = { surface: "floor"; u: number; z?: number; rot?: number } | { surface: "wall"; u: number; v: number }
   | { surface: "furniture"; u: number; fid: string; i: number; fu: number; rot?: number };
 
 export type NekoCoat = "black" | "cheese" | "gray" | "cream" | "white" | "custom";
@@ -159,6 +162,8 @@ export interface NekoEvents {
   wandBite: void;
   /** 놓아 둔 물건을 끌어 옮김 */
   decorMove: { id: string } & NekoDecorSpot;
+  /** 방·거실에서 네코를 우클릭했다(무대 px) */
+  catMenu: { x: number; y: number };
   /** 놓아 둔 물건을 우클릭하거나 터치로 꾹 누름: (x, y) = 그 물건 오른쪽 위(무대 px). 호스트가 거기에 '정리' 버튼을 띄운다 */
   decorMenu: { id: string; x: number; y: number };
   /** 선물함에 없는 물건(크리스마스 트리·상자, id "xmas:…")을 눌렀다 — 옮기지 않고 눌러 보기만 한다 */
@@ -231,18 +236,23 @@ export interface NekoStage {
   W: number; H: number; S: number; floorY: number;
   cat: {
     x: number; lift: number; /** 왼쪽 -1 ~ 오른쪽 1(도는 동안 사이 값) */ turn: number; mode: string; sit: number; loaf: number; lie: number; /** 걸음(1 = 한 바퀴) */ gait: number; rot: number;
-    expr: string; lid: number; smile: number; look: [number, number]; activity: NekoActivity | null;
+    expr: string; lid: number; smile: number; look: [number, number]; activity: NekoActivity | null; /** 지금 갖고 노는 선물 id */ near: string | null;
     /** 올라앉은(뛰어오르는 중이면 내릴) 가구 면 */ on: { fid: string; i: number } | null; /** 들어가 있는 가구 */ inside: string | null;
   };
-  gifts: { id: string; shape: import("./gift-shape").GiftShape; x: number; bottom: number; w: number; h: number; /** 도형 한 칸의 px */ u: number; rot: number; hidden: boolean; drag: boolean; wall: boolean; lie: boolean; on: { fid: string; i: number } | null }[];
+  gifts: { id: string; shape: import("./gift-shape").GiftShape; x: number; bottom: number; w: number; h: number; /** 도형 한 칸의 px */ u: number; rot: number; hidden: boolean; drag: boolean; /** 앞뒤 자리(0 뒤 ~ 1 앞, 안 정했으면 null) */ z: number | null; wall: boolean; lie: boolean; on: { fid: string; i: number } | null }[];
   furniture: { id: string; x: number; slotW: number; lamp: boolean; spin: number }[];
 }
 
 export interface NekoController {
   readonly stage: NekoStage;
   /** 활동 소품만 g 에 그린다(복셀 방). k = 무대 1px 이 그림판의 몇 px, ox = 그림판 왼쪽 끝의 무대 x. 그릴 게 없으면 false */
-  paintProps(g: CanvasRenderingContext2D, layer: "back" | "front", k: number, ox?: number): boolean;
+  paintProps(g: CanvasRenderingContext2D, layer: "back" | "front" | "toys", k: number, ox?: number): boolean;
   /** 화면에서 누른 자리(캔버스 px)를 무대 자리로 바꾼다. 복셀 무대가 카메라에 맞춰 준다. null 이면 그대로 */
+  /** 낚싯대 바구니 자리(가운데 x·바닥 y). 없으면 null */
+  readonly basket: [number, number] | null;
+  /** 휘두르는 중인 낚싯대의 장난감(없으면 null) */
+  readonly wandToy: { x: number; y: number } | null;
+  setPlacer(p: NekoPlacer | null): void;
   setPointMap(fn: ((x: number, y: number) => [number, number]) | null): void;
   setAppearance(a: Partial<NekoAppearance>): void;
   getAppearance(): NekoAppearance;

@@ -27,3 +27,13 @@ it("누른 자리를 바꿔 읽고, null 이면 그대로다", () => {
   cv.dispatchEvent(new MouseEvent("pointerdown", { clientX: 40, clientY: 50, bubbles: true })); expect(seen).toContainEqual([40, 50]); const n = seen.length;
   c.setPointMap(null); cv.dispatchEvent(new MouseEvent("pointerdown", { clientX: 41, clientY: 50, bubbles: true })); expect(seen.length).toBe(n);
 });
+it("복셀: 끄는 물건은 가리킨 자리(setPlacer)에 놓이고, 던져지거나 링을 기다리지 않는다. 그냥 누르면 안 옮긴다", () => {
+  const moved: unknown[] = [], calls: string[] = [], spot = { surface: "floor" as const, u: 0.3, z: 0.75 }; c.on("decorMove", (m) => moved.push(m));
+  c.setDecor([{ id: "a", shape: validateShape({ parts: [{ t: "circle", x: 0, y: -10, r: 10, c: "red" }] }), surface: "floor", u: 1 }]); let g = c.stage.gifts[0]; const at = [g.x, g.bottom - g.h / 2];
+  c.setPlacer({ pick: () => null, start: (id) => { calls.push("start " + id); }, move: () => { calls.push("move"); return spot; }, end: () => { calls.push("end"); } });
+  const fire = (t: string, x: number, y: number) => cv.dispatchEvent(Object.assign(new MouseEvent(t, { clientX: x, clientY: y, bubbles: true }), { pointerId: 1, pointerType: "mouse" }));
+  fire("pointerdown", at[0], at[1]); fire("pointerup", at[0], at[1]); expect(moved).toEqual([]); expect(calls).toEqual(["start a", "end"]);
+  fire("pointerdown", at[0], at[1]); fire("pointermove", at[0] - 60, at[1] - 80); expect(c.stage.gifts[0].drag).toBe(true); fire("pointerup", at[0] - 60, at[1] - 80);
+  expect(moved).toEqual([{ id: "a", ...spot, rot: 0 }]); g = c.stage.gifts[0]; expect(g).toMatchObject({ drag: false, z: 0.75, wall: false }); expect(g.bottom).toBeCloseTo(194); c.advance(1); expect(moved.length).toBe(1);
+  c.setPlacer(null);
+});

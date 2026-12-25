@@ -26,6 +26,8 @@ import { callBack, NOTE_DEFAULT, useYardNote } from "../place";
 import { josa } from "../../lib/hangul";
 import { nekoNameOf, useSettingsStore } from "../../stores/settingsStore";
 import { useVoxelRoom, voxelMap } from "./voxelRoomOn";
+import { CatMenu } from "./CatMenu";
+import { pickCatMenu } from "../morph";
 import "./NekoSlot.css";
 
 /** 복셀 화면(개발자 칸 스위치): 켤 때만 불러온다 */
@@ -94,6 +96,16 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
     const fc = ctrl as FurnitureCtrl | null;
     return fc?.setFurniture && active ? fc.on("furnitureMenu", (m) => setDecorMenu({ ...seen(m), furniture: true })) : undefined;
   }, [ctrl, active]);
+  // 네코 우클릭: 갈 곳·픽셀 모드(CatMenu)
+  const [catMenu, setCatMenu] = useState<{ x: number; y: number } | null>(null), catRef = useRef<HTMLDivElement>(null), [shownCat, catLeaving] = useLeaving(catMenu), pixelOn = useNekoStore((s) => !!s.appearance?.pixel);
+  useKeepInside(catRef, shownCat, 8); // 커지며 뜨는 동안 재니 넉넉히
+  useEffect(() => (ctrl && active ? ctrl.on("catMenu", (m) => { setDecorMenu(null); setCatMenu(seen(m)); }) : undefined), [ctrl, active]);
+  useEffect(() => {
+    if (!catMenu) return;
+    const close = (e: Event) => { if (e instanceof KeyboardEvent ? e.key === "Escape" : !(e.target as Element)?.closest?.(".neko-cat-menu")) setCatMenu(null); }, t = setTimeout(() => setCatMenu(null), 6000);
+    window.addEventListener("pointerdown", close, true); window.addEventListener("keydown", close);
+    return () => { clearTimeout(t); window.removeEventListener("pointerdown", close, true); window.removeEventListener("keydown", close); };
+  }, [catMenu]);
   const furnitureMenu = useCallback((m: { id: string; x: number; y: number }) => setDecorMenu({ ...m, furniture: true }), []);
   const furniturePlace = placement === "sidebar" || placement === "dock" ? placement : null;
   useEffect(() => {
@@ -230,6 +242,7 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
           <MapIcon size={13} strokeWidth={2} />
         </button>
       )}
+      {shownCat && active && !away && <CatMenu ref={catRef} at={placement} pixel={pixelOn} leaving={catLeaving} x={shownCat.x} y={shownCat.y} onPick={(p) => { setCatMenu(null); pickCatMenu(p); }} />}
       {shownMenu && (!active || !away) && ( /* 빈 방: 정지 그림(RoomGifts)이 알린다 */
         <button
           ref={tidyRef}

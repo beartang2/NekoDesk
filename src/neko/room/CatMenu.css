@@ -1,0 +1,33 @@
+/* 네코 우클릭 메뉴(CatMenu). '정리' 버튼(.neko-slot__tidy)과 같은 결 */
+.neko-cat-menu {
+  position: absolute;
+  z-index: 4;
+  padding: 3px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-primary);
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  white-space: nowrap;
+  animation: ui-pop-in var(--dur-control) var(--ease-standard);
+}
+.neko-cat-menu--fixed { position: fixed; }
+.neko-cat-menu hr { height: 1px; margin: 3px 4px; border: 0; background: var(--border); }
+.neko-cat-menu__row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 2px 10px 2px 4px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.neko-cat-menu__row:hover, .neko-cat-menu__row:focus-visible { background: color-mix(in srgb, var(--accent) 18%, transparent); outline: none; }
+.neko-cat-menu__check { display: inline-flex; width: 12px; color: var(--accent); }
