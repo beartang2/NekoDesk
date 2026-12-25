@@ -64,6 +64,7 @@ const TABLE: Record<Exclude<ToolName, "user.ask" | "neko.self" | "neko.act" | "n
   "plan.complete": "stamp", // 할 일 완료처럼 칸에 꾹
   "memory.save": "knead",
   "memory.search": "think", // 떠올리기
+  "memory.forget": "erase",
   "chat.search": "think", // 지난 대화 떠올리기
   "security.check": "window",
   "process.list": "reading",

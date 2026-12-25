@@ -20,6 +20,7 @@ import { drawTraceMap, traceLineArt } from "./tools/line-trace";
 import { useMessageStore } from "../stores/messageStore";
 import { liveMessages } from "../stores/sessionOrg";
 import { buildSkillIndex, readKnowledge } from "./knowledge";
+import { forgetMemories, noteSeen } from "./mind/memory-drop";
 import { noteCreated, saveMemory, type SaveResult } from "./mind/memory-merge";
 import { claudeWebSearch } from "./llm/llm-transport";
 import { NO_PRIMARY, sendNews, summarizeList, summarizePublish } from "./tools/news";
@@ -1391,11 +1392,30 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     },
     readOnly: true,
     // 잊은 기억도 찾는다 — 찾아 쓰면 되살아난다(사람처럼 떠오른다, 0.1.29). 자동 떠올리기(recallMemories)는 안 찾는다
-    execute: async (p) => memoryApi.search(p["query"] as string, undefined, true),
+    execute: async (p) => memoryApi.search(p["query"] as string, undefined, true).then((found) => { noteSeen(found); return found; }),
     summarize: (r) => {
       const found = r as Memory[];
       if (found.length === 0) return "기억에 없음";
-      return found.map((m) => `- [${m.kind}] ${m.content}`).join("\n");
+      return found.map((m) => `- [${m.kind}] ${m.content} | id=${m.id}`).join("\n");
+    },
+  },
+
+  "memory.forget": {
+    name: "memory.forget",
+    description:
+      "사용자가 잊어 달라고 한 기억을 지운다. 되살릴 수 없어 확인 창이 뜬다. 먼저 memory.search 로 찾아 그 id 를 넣고, 부탁받은 것만 지운다. " +
+      "사실이 바뀐 것이면 지우지 말고 memory.save 로 새로 적는다",
+    params: {
+      type: "object",
+      properties: { ids: { type: "array", items: { type: "number" }, description: "memory.search 결과의 id 들" } },
+      required: ["ids"],
+    },
+    readOnly: false,
+    changes: true,
+    execute: async (p) => forgetMemories(p),
+    summarize: (r) => {
+      const { gone, missing } = r as { gone: string[]; missing: string[] };
+      return [gone.length ? `지웠어: ${gone.join(" / ")}` : "", missing.length ? `이미 없던 것: ${missing.join(" / ")}` : ""].filter(Boolean).join("\n");
     },
   },
 

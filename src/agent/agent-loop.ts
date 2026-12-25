@@ -1,3 +1,4 @@
+import { forgetGate } from "./mind/memory-drop";
 import { agentContextPrefix, agentTurnStream, chatStream, DEFAULT_CHAT_SYSTEM_PROMPT, getModelContextLength, textTaskStream, type GenMeasure, type UsageCallback } from "./llm-client";
 import { personaPreview, planPersonaEdit } from "./mind/neko-persona";
 import { appleGate } from "../lib/apple/appleCal";
@@ -250,7 +251,7 @@ async function runCall(
     // news.figure 는 묻지 않지만 이번 요청의 그림 묶음(__figures)을 루프에게서 받는다 — 같은 길로 붙인다.
     // schedule.edit·schedule.delete 는 애플 캘린더 일정을 고치거나 지울 때 확인받은 표시를 받는다(appleGate)
     // 가계부의 적기·지우기·분류·고정 항목도 확인 절차를 거친 표시를 받는다(ledgerGate)
-    const gated = call.name === "code.exec" || call.name === "news.delete" || call.name === "news.publish" || call.name === "neko.persona" || call.name === "news.figure" || call.name === "schedule.edit" || call.name === "schedule.delete" || call.name === "todo.edit" || call.name === "todo.delete" || call.name === "doc.make" || LEDGER_GATED.has(call.name);
+    const gated = call.name === "code.exec" || call.name === "news.delete" || call.name === "news.publish" || call.name === "neko.persona" || call.name === "news.figure" || call.name === "schedule.edit" || call.name === "schedule.delete" || call.name === "todo.edit" || call.name === "todo.delete" || call.name === "doc.make" || call.name === "memory.forget" || LEDGER_GATED.has(call.name);
     const params = gated
       ? { ...Object.fromEntries(Object.entries(call.params).filter(([k]) => !k.startsWith("__"))), ...extra, __approved: approved }
       : call.params;
@@ -385,6 +386,9 @@ async function buildGate(call: ToolCall, extra?: Record<string, unknown>): Promi
       ruleKey: `neko.persona:${e.after}`,
     };
   }
+
+  // 부탁받아 기억 지우기: 늘 묻는다(되살릴 수 없다). 찾아 본 적 없는 id 는 던져 묻지도 않는다
+  if (call.name === "memory.forget") return forgetGate(call.params);
 
   // 문서 만들기·고치기(docs/neko-office-docs.md §5.3): 파일이 Claude 서버로 간다 — 묻는다(위험 표시는 아니라 '항상'·오토모드 규칙을 따른다)
   if (call.name === "doc.make") {
