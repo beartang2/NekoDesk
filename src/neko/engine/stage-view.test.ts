@@ -49,3 +49,8 @@ it("마당에서 걸어 나간 채 창이 다시 뜨면 화면 안에 선다. �
   const y = document.createElement("canvas"); document.body.append(y); const n = createNeko(y, { world: true, transparent: true, scale: 1, wander: false } as never), x = () => n.stage.cat!.x, W = n.stage.W;
   const was = x(); n.comeBack(); expect(x()).toBe(was); n.enterFrom("left"); expect(x()).toBeLessThan(0); n.comeBack(); expect(x()).toBeCloseTo(W * 0.12, 0); n.enterFrom("right"); expect(x()).toBeGreaterThan(W); n.comeBack(); expect(x()).toBeCloseTo(W * 0.88, 0);
 });
+it("복셀: 물건이 네코보다 앞에 있으면 겹친 데를 눌러도 네코가 아니라 물건 쪽이다", () => {
+  cv.setPointerCapture = () => {}; let hold = 0, front = false; c.on("hold", () => { hold++; }); const cat = c.stage.cat!, at = [cat.x, 150], down = () => cv.dispatchEvent(Object.assign(new MouseEvent("pointerdown", { clientX: at[0], clientY: at[1], bubbles: true }), { pointerId: 2, pointerType: "mouse" })), up = () => cv.dispatchEvent(Object.assign(new MouseEvent("pointerup", { clientX: at[0], clientY: at[1], bubbles: true }), { pointerId: 2, pointerType: "mouse" }));
+  expect(c.hit(at[0], at[1])).toBe(true); const grabs: number[] = []; c.setPlacer({ pick: () => null, front: () => front, start() {}, move: () => null, end() {}, furnitureAt: () => null, grab: () => { grabs.push(1); return false; }, slide() {}, settle() {} });
+  down(); up(); expect(grabs).toEqual([]); expect(hold).toBeGreaterThan(0); front = true; down(); up(); expect(grabs).toEqual([1]);
+});

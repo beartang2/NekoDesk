@@ -139,7 +139,7 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
         const m = inflate(sg.getImageData(0, 0, w, h).data, w, h, 0, base); if (m) { a.mesh = view.upload(m); a.x = (ox - st.W / 2) * k; }
       }
     };
-    const hang = new Map<string, number>(); let hits: { id: string; x0: number; x1: number; y0: number; y1: number; box: { x: number; y: number; w: number; h: number } }[] = [];
+    const hang = new Map<string, number>(); let hits: { z: number; wall: boolean; id: string; x0: number; x1: number; y0: number; y1: number; box: { x: number; y: number; w: number; h: number } }[] = [];
     // 물건 놓기(voxel-place): 가리킨 면을 따라 옮긴다. drag = 지금 든 물건과 잡은 점의 차이, sizes = 물건마다 크기, tops·floorItems·blocks = 얹을 윗면·바닥 물건·가구
     let drag: { id: string; dx: number; dy: number; spot: NekoDecorSpot | null } | null = null, tops: Top[] = [], blocks: Taken[] = [], floorItems: (Taken & { id: string })[] = [], now2: NekoStage | null = null;
     // 가구 끌기: 가장 가까운 칸에 붙고, 찬 칸이면 둘이 바꾼다. furnX = 지금 그린 가로 자리(칸이 바뀌면 미끄러져 간다), landing = 놓았는데 저장이 아직인 것
@@ -150,6 +150,7 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
     /** 네코가 앞뒤로 다닐 수 있는 자리: 가구 앞에서 바닥 끝까지. lane = 지금 가려는 앞뒤 자리 */
     const lanes = (r: Room): [number, number] => [Math.max(30, r.d * 0.42), r.d - 10]; let lane = NaN;
     const placer: NekoPlacer = {
+      front: (x, y) => { const h = [...hits].reverse().find((q) => ((x - (q.x0 + q.x1) / 2) / ((q.x1 - q.x0) / 2 || 1)) ** 2 + ((y - (q.y0 + q.y1) / 2) / ((q.y1 - q.y0) / 2 || 1)) ** 2 <= 1); return !!h && !h.wall && h.z > now3.z + 3; },
       pick: (x, y) => { for (let i = hits.length - 1; i >= 0; i--) { const h = hits[i]; if (x >= h.x0 && x <= h.x1 && y >= h.y0 && y <= h.y1) return h.id; } return null; },
       start: (id, x, y) => { const s = sizes.get(id); if (!room || !cam || !s) return; const [bx, by] = toScreen(room, mapOf(), s.x / room.k + room.stage.W / 2, room.stage.floorY - s.y / room.k, s.z); drag = { id, dx: x - bx, dy: y - by, spot: null }; ask(); },
       move: (x, y) => {
@@ -228,7 +229,7 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
         put(n, mul(place(X1, Y1 + hh, z, 0, 0, turn), mul(place(0, -tall, 0), mul(place(0, 0, 0, 0, 0, 0, f), place(-(max[0] + min[0]) / 2, -min[1], -(max[2] + min[2]) / 2)))));
         if (w < 0.5) { const y = on ? up : 0, far = Math.max(0.45, 1 - (on ? 0 : up) / 90); shade(X1, y, z, hw * 1.2 * far, Math.max(hz, hw * 0.5) * 1.3 * far); }
         const p = [[-hw, 0], [hw, 0], [-hw, 2 * hh], [hw, 2 * hh]].map(([a, b]) => { const q = [X1 + a, Y1 + b, z], c = (e: number) => v.m[e] * q[0] + v.m[4 + e] * q[1] + v.m[8 + e] * q[2] + v.m[12 + e]; return [((c(0) + 1) / 2) * W, ((1 - c(1)) / 2) * H]; }), X = p.map((q) => q[0]), Y = p.map((q) => q[1]);
-        hits.push({ id: d.id, x0: Math.min(...X), x1: Math.max(...X), y0: Math.min(...Y), y1: Math.max(...Y), box: { x: d.x - d.w / 2, y: d.bottom - d.h, w: d.w, h: d.h } });
+        hits.push({ z, wall: d.wall, id: d.id, x0: Math.min(...X), x1: Math.max(...X), y0: Math.min(...Y), y1: Math.max(...Y), box: { x: d.x - d.w / 2, y: d.bottom - d.h, w: d.w, h: d.h } });
       }
       for (const [id, n] of [...kept]) if (!seen.has(id)) drop(id, n);
       // 네코: 앞뒤 자리·보는 쪽·자세를 부드럽게 옮긴다

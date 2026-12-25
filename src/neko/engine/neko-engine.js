@@ -10479,6 +10479,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   // 눌림·움직임·우클릭은 고양이 캔버스와 (화면 모드면) 선물 캔버스에 같이 붙인다 — 마당 선물은 고양이 둘레 밖에 있어
   // 고양이 캔버스에 안 닿는다. 캡처·커서 모양은 이벤트를 받은 캔버스(el)에
+  /** 복셀 방: 이 점의 물건이 네코보다 앞에 있다 — 보이는 대로 물건이 먼저 잡힌다 */
+  const inFront = (e) => !!(placer && !WORLD && placer.front && placer.front(...rawOf(e)));
   function onPointerDown(e) {
     if (fileAt) return; // 파일을 끄는 동안엔 잡기·쓰다듬기 반응을 안 한다(§7)
     const el = e.currentTarget, [x, y] = toStage(e);
@@ -10490,7 +10492,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (hitRideBubble(x, y)) { popRideBubble(); e.preventDefault(); return; } // 타는 비눗방울: 퐁
     // 비눗방울도 누르는 순간 터진다(잡기보다 먼저). 놀던 네코는 그쪽을 본다
     { const ui = hitBubble(x, y); if (ui >= 0) { popBubble(ui); if (cat.act && cat.act.key === "bubbles") cat.act.saw = { x, y, t: 0.7 }; e.preventDefault(); return; } }
-    if (hitCat(x, y)) {
+    if (!inFront(e) && hitCat(x, y)) {
       // 바로 잡지 않는다: 움직이거나 잠깐 누르고 있으면 잡기, 그냥 떼면 '냥'
       press = { id: e.pointerId, x, y, t: performance.now(), grabbing: false, el };
       el.setPointerCapture(e.pointerId);
@@ -10631,7 +10633,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   function onContextMenu(e) {
     const [x, y] = toStage(e), id = hitDecor(x, y);
-    if (!WORLD && hitCat(x, y)) { emit("catMenu", { x, y }); e.preventDefault(); return; } // 네코: 갈 곳·픽셀 모드 메뉴(호스트가 띄운다). 마당은 창이 따로 받는다(NekoScreen)
+    if (!WORLD && !inFront(e) && hitCat(x, y)) { emit("catMenu", { x, y }); e.preventDefault(); return; } // 네코: 갈 곳·픽셀 모드 메뉴(호스트가 띄운다). 마당은 창이 따로 받는다(NekoScreen)
     if (decorMenuOf(id && decor.find((o) => o.id === id))) e.preventDefault();
     else if (!hitCat(x, y) && furnitureMenuOf(placer && !WORLD ? placer.furnitureAt(...rawOf(e)) : hitFurniture(x, y))) e.preventDefault(); // 가구: '치우기'(옮기기는 복셀에서 끈다)
   }

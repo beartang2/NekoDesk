@@ -30,7 +30,7 @@ export type NekoCarried =
  * rot = 던지기·굴리기로 멈춘 각도(라디안, 바닥·가구 윗면만, 떨어져 누운 액자는 ±π/2). 없으면 0(똑바로) — 옛 버전은 읽지 않는다
  */
 /** 복셀 방에서 물건을 끄는 동안 놓일 자리를 정한다(room/VoxelRoom). 화면 px 를 받는다 */
-export interface NekoPlacer { /** 화면의 이 점에 있는 물건(네코가 없는 빈 방이 쓴다) */ pick(x: number, y: number): string | null; start(id: string, x: number, y: number): void; move(x: number, y: number): NekoDecorSpot | null; end(): void;
+export interface NekoPlacer { /** 화면의 이 점에 있는 물건(네코가 없는 빈 방이 쓴다) */ pick(x: number, y: number): string | null; /** 이 점의 물건이 네코보다 앞에 있나 */ front?(x: number, y: number): boolean; start(id: string, x: number, y: number): void; move(x: number, y: number): NekoDecorSpot | null; end(): void;
   /** 가구: 이 점의 가구 id · 끌기 시작(가구가 없으면 false) · 옮기기 · 놓기(keep = false 면 제자리로) */
   furnitureAt(x: number, y: number): string | null; grab(x: number, y: number): boolean; slide(x: number, y: number): void; settle(keep: boolean): void }
 /** z = 앞뒤 자리(복셀 방만 쓴다. 0 뒤 ~ 1 앞) */
