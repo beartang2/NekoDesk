@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { settingsApi } from "../api/tauri";
 import { useNekoNeeds } from "../neko/director/needsStore";
+import { dayOf } from "../neko/specialDays";
 import { appEvents } from "../lib/events";
 import { flushPet, petDo, petGauge, petView, refreshPet, setPetSeed, usePetGauge } from "../lib/petGauge";
 
@@ -173,10 +174,7 @@ export function useCatRpg() {
   }, [setState]);
 
   // 파생값
-  const dayCount = Math.max(
-    1,
-    Math.floor((Date.now() - new Date(state.birthday).getTime()) / 86_400_000) + 1
-  );
+  const dayCount = dayOf(state.birthday); // 자정에 넘어간다(전엔 UTC 로 세어 아침 9시에 넘어갔다)
   const canFeed = true; // compact는 언제든 가능 — 컨텍스트가 자연스러운 제한
 
   // ── Actions ──────────────────────────────────────────────────────────────

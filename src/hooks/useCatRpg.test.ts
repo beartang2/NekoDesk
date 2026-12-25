@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+// 날짜 셈(lib/time)이 localStorage 를 읽는다
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** 밥·놀이도 맥·폰이 한 고양이(cat_rpg_state 동기화): 받은 값은 나중에 잰 것만, 지난 만큼 줄여 읽고, 생일은 이른 날 */

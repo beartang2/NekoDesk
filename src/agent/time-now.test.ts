@@ -6,6 +6,7 @@ import { getTool } from "./tool-registry";
 import { DEFAULT_CHAT_SYSTEM_PROMPT, __promptsForTest, agentContextPrefix, agentStepStream } from "./llm-client";
 import { __resetFeeling, stepFeeling } from "../neko/feeling";
 import { noteSaid, SAID_MS } from "../neko/said";
+import { useNekoNeeds } from "../neko/director/needsStore";
 
 /** 날짜·시각 도구(0.1.32)와 요청 머리말의 지금 시각·기분(2026-12-02, 0.1.32 의 '메시지마다 시각을 붙이지 않음'을 거뒀다) */
 const AT = new Date("2026-11-24T05:30:00Z"); // 서울 14:30(화), 뉴욕 00:30(화)
@@ -42,6 +43,12 @@ describe("요청 머리말: 지금 시각·특별한 날·기분(재료 한 줄�
     stepFeeling(calm);
     expect(agentContextPrefix("안녕", "", AT)).toBe("[지금] 2026-11-24(화) 14:30\n\n");
     expect(agentContextPrefix("안녕", "- [fact] 고양이를 키운다", AT)).toBe("[지금] 2026-11-24(화) 14:30\n\n[예전에 기억해둔 것 — 참고만 해]\n- [fact] 고양이를 키운다\n\n");
+  });
+  it("제 생일을 알면 태어난 날과 Day 수가 한 줄 붙는다(언제 물어도 답하게)", () => {
+    setTimeZone("Asia/Seoul");
+    stepFeeling(calm);
+    useNekoNeeds.setState({ born: "2026-03-30" });
+    try { expect(agentContextPrefix("안녕", "", AT)).toBe("[지금] 2026-11-24(화) 14:30\n네가 태어난 날: 2026-03-30(월), 오늘은 Day 240\n\n"); } finally { useNekoNeeds.setState({ born: null }); }
   });
   it("평소가 아니면 기분 줄, 특별한 날이면 '오늘: …' 줄", () => {
     setTimeZone("Asia/Seoul");

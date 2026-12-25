@@ -1,6 +1,6 @@
 import { settingsApi } from "../api/tauri";
 import { appEvents } from "../lib/events";
-import { nowInZone } from "../lib/time";
+import { nowInZone, weekdayOf } from "../lib/time";
 import { useNekoNeeds } from "./director/needsStore";
 
 /**
@@ -166,6 +166,17 @@ export async function saveBirthday(raw: unknown): Promise<void> {
   birthday = b;
   wrote++;
   await settingsApi.set(BIRTHDAY_KEY, b);
+}
+
+/** 태어난 날을 Day 1 로 센 오늘(앱 시간대의 자정에 넘어간다). born: YYYY-MM-DD */
+export function dayOf(born: string, now = new Date()): number {
+  const d = Math.round((Date.parse(`${nowInZone(now).date}T00:00:00Z`) - Date.parse(`${born.slice(0, 10)}T00:00:00Z`)) / 86_400_000);
+  return Number.isFinite(d) ? Math.max(1, d + 1) : 1;
+}
+/** 네코에게 주는 제 생일과 Day 수 한 줄(사용자 2026-12-25). 셈은 앱이 한다 — 모델은 날짜 셈을 틀린다. 아직 모르면 "" */
+export function bornLine(now = new Date()): string {
+  const born = useNekoNeeds.getState().born;
+  return born && /^\d{4}-\d{2}-\d{2}$/.test(born) ? `네가 태어난 날: ${born}(${weekdayOf(born)}), 오늘은 Day ${dayOf(born, now)}` : "";
 }
 
 /** 네코에게 주는 재료 한 줄. 아무 날도 아니면 "" */

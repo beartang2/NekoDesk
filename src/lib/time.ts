@@ -37,7 +37,7 @@ export function dbDate(s: string): string {
 const WEEKDAY = ["일", "월", "화", "수", "목", "금", "토"];
 const DAY_MS = 86_400_000;
 /** "YYYY-MM-DD" 의 요일(달력 날짜 그대로 — 시간대로 옮기지 않는다) */
-const weekdayOf = (ymd: string) => WEEKDAY[new Date(`${ymd}T00:00:00Z`).getUTCDay()];
+export const weekdayOf = (ymd: string) => WEEKDAY[new Date(`${ymd}T00:00:00Z`).getUTCDay()];
 
 /**
  * 지금 날짜·요일·시각과 시간대(날씨 위치 — 모르면 이 기기). time.now 도구(0.1.32, 사용자: 메시지마다 시각을 붙이지 말고 필요할 때

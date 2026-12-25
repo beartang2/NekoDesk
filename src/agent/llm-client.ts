@@ -29,7 +29,7 @@ import { claudeModelOf } from "../lib/claude-models";
 import { prefixContent } from "./loop/agent-context";
 import { nowInZone } from "../lib/time";
 import { FEELING_TEXT, nekoFeeling } from "../neko/feeling";
-import { todayLine } from "../neko/specialDays";
+import { bornLine, todayLine } from "../neko/specialDays";
 import { saidLine } from "../neko/said";
 import { stripPetState, stripThink } from "../lib/replyTags";
 import { imagesBlocked, noteImagesRefused, noteServerVision } from "../lib/image/imageBlock";
@@ -789,6 +789,7 @@ function buildAgentContextPrefix(
   const here = [
     `[지금] ${at.date}(${at.weekday}) ${at.time}`,
     todayLine(now),
+    bornLine(now),
     feeling === "calm" ? "" : `지금 네 기분: ${FEELING_TEXT[feeling]}`,
     saidLine(now.getTime()), // 방금 말풍선으로 먼저 건넨 첫마디(30분 동안 — neko/said). 첫마디는 채팅 기록에 없다
   ].filter(Boolean).join("\n");

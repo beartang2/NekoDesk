@@ -24,6 +24,7 @@ vi.mock("../api/tauri", () => ({
 import { useCatRpg, resetRpgSync } from "./useCatRpg";
 import { flushPet, resetPetGauge } from "../lib/petGauge";
 import { resetNeedsSync, useNekoNeeds } from "../neko/director/needsStore";
+import { dayOf } from "../neko/specialDays";
 
 const today = () => new Date().toISOString().slice(0, 10);
 beforeEach(() => {
@@ -58,7 +59,7 @@ describe("놀이 게이지(서버 기준)", () => {
     h.legacy = JSON.stringify({ birthday: "2026-11-20", hunger: 50, play: 64, lastTick: new Date().toISOString(), feedCountToday: 0, feedDate: today() });
     const { result } = renderHook(() => useCatRpg());
     await waitFor(() => expect(result.current.state.birthday).toBe("2026-03-30"));
-    expect(result.current.dayCount).toBe(Math.max(1, Math.floor((Date.now() - Date.parse("2026-03-30")) / 86_400_000) + 1));
+    expect(result.current.dayCount).toBe(dayOf("2026-03-30"));
     await waitFor(() => expect(useNekoNeeds.getState().born).toBe("2026-03-30"));
   });
 

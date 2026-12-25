@@ -10,7 +10,7 @@ vi.mock("../api/tauri", () => ({
   settingsApi: { get: async (k: string) => h.set.get(k) ?? null, set: async (k: string, v: string) => void h.set.set(k, v) },
 }));
 
-import { __resetSpecialDays, lunarOf, parseBirthday, saveBirthday, specialDays, todayLine } from "./specialDays";
+import { __resetSpecialDays, bornLine, dayOf, lunarOf, parseBirthday, saveBirthday, specialDays, todayLine } from "./specialDays";
 import { useNekoNeeds } from "./director/needsStore";
 import { setTimeZone } from "../lib/time";
 
@@ -85,6 +85,14 @@ describe("양력 날·생일", () => {
 });
 
 describe("재료 한 줄", () => {
+  it("제 생일과 Day 수: 태어난 날이 Day 1, 앱 시간대의 자정에 넘어간다. 아직 모르면 빈 줄", () => {
+    expect(dayOf("2026-03-30", new Date("2026-03-30T03:00:00Z"))).toBe(1);
+    expect(dayOf("2026-03-30", new Date("2026-12-24T14:59:00Z"))).toBe(270); // 서울 24일 23:59
+    expect(dayOf("2026-03-30", new Date("2026-12-24T15:00:00Z"))).toBe(271); // 서울 25일 00:00
+    expect(dayOf("2027-01-01", new Date("2026-12-24T15:00:00Z"))).toBe(1); expect(dayOf("엉뚱", new Date())).toBe(1);
+    useNekoNeeds.setState({ born: "2026-03-30" }); expect(bornLine(new Date("2026-12-24T15:00:00Z"))).toBe("네가 태어난 날: 2026-03-30(월), 오늘은 Day 271");
+    useNekoNeeds.setState({ born: null }); expect(bornLine()).toBe("");
+  });
   it("앱 시간대의 오늘로, 네코 생일(born)·사용자 생일(맞추는 키)을 함께. 아무 날도 아니면 빈 줄", async () => {
     useNekoNeeds.setState({ born: "2025-12-25" });
     expect(todayLine(new Date("2026-12-24T16:00:00Z"))).toBe("오늘: 크리스마스(공휴일) · 네 생일"); // 서울은 25일 01시
