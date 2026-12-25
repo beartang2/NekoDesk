@@ -24,6 +24,7 @@
 
 .empty-state__sub {
   text-wrap: balance; /* 마지막 낱말 하나만 다음 줄로 떨어지지 않게 */
+  word-break: keep-all; /* 낱말 가운데서 끊지 않는다 */
   font-size: 13px;
   color: var(--text-secondary);
   line-height: 1.6;
