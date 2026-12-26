@@ -13,7 +13,7 @@
  *  - 숨김·일시정지 때 멈춤, 프레임 제한(setMaxFps), 엔진 예외는 멈추고 "error" 이벤트
  * 설계: docs/neko-v26-integration.md
  */
-import { validateShape, shapeBounds, drawShape, edgeBlur, setShapeAccent, hasMotion, DEFAULT_SHAPE, setShapePixel } from "./gift-shape.js";
+import { validateShape, shapeBounds, drawShape, edgeBlur, setShapeAccent, hasMotion, DEFAULT_SHAPE, setShapePixel, setShapeStepped } from "./gift-shape.js";
 import { motionOf, stir } from "./stir.js";
 import { MIX, mixable, mergePose } from "./activity-mix.js";
 import * as DD from "./decor-draw.js";
@@ -9800,7 +9800,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (!B) { L.kept = null; return false; }
     // 소품 겹(G.prop)은 무대 전체라 넓다: 잔 칸 하나가 3px(G.spc) 이 되게만 키운다
     const q0 = G.prop ? Math.max(1, (G.spc * G.fine) / G.cell) : G.q, big = (k) => B.w * B.h * k * k > 3.2e6, q1 = Math.max(1, (2 * G.fine) / G.cell), q = !big(q0) ? q0 : !big(q1) && q1 < q0 ? q1 : 1, w = Math.ceil(B.w * q), h = Math.ceil(B.h * q);
-    if (!pixCv) { pixCv = document.createElement("canvas"); pixG = pixCv.getContext("2d", { willReadFrequently: true }); }
+    if (!pixCv) { pixCv = document.createElement("canvas"); pixG = pixCv.getContext("2d", { willReadFrequently: true }); if (pixG) setShapeStepped(pixG); }
     if (!L.out) { L.out = document.createElement("canvas"); L.g = L.out.getContext("2d"); }
     if (!pixG || !L.g) { L.kept = null; return false; }
     if (pixCv.width < w || pixCv.height < h) { pixCv.width = Math.max(pixCv.width, w); pixCv.height = Math.max(pixCv.height, h); }

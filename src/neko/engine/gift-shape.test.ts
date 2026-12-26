@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { DEFAULT_SHAPE, drawShape, edgeBlur, framedOf, hasMotion, shapeBounds, shapeTop, validateShape } from "./gift-shape.js";
+import { DEFAULT_SHAPE, drawShape, edgeBlur, framedOf, hasMotion, shapeBounds, shapeTop, validateShape, setShapeStepped } from "./gift-shape.js";
 
 describe("validateShape", () => {
   it("멀쩡한 모양은 그대로 둔다", () => {
@@ -359,5 +359,26 @@ describe("액자에 넣은 그림 가르기(framedOf — 틀·속지는 입체�
     expect(framedOf(validateShape({ v: 1, parts: [frame, mat], img: { x: 0, y: -11, w: 18, h: 14, src: "data:image/png;base64,AAAA" } }))).toBeNull();
     expect(framedOf(validateShape({ v: 1, parts: [sun, frame, mat] }))).toBeNull();
     expect(framedOf(validateShape({ v: 1, parts: [frame, { ...mat, x: 3 }, sun] }))).toBeNull();
+  });
+});
+
+describe("도트로 줄일 캔버스의 음영(setShapeStepped)", () => {
+  /** 칠한 그라디언트의 색 자리들(캔버스가 없는 시험이라 납작하게 칠하는 길 — 음영을 나누는 규칙은 같다) */
+  const stopsOf = (stepped: boolean) => {
+    const stops: [number, string][] = [];
+    const grad = { addColorStop: (k: number, c: string) => { stops.push([k, c]); } };
+    const ctx = new Proxy({} as Record<string, unknown>, { get: (_, k: string) => (k === "createLinearGradient" ? () => grad : k === "getTransform" ? undefined : () => {}), set: () => true }) as unknown as CanvasRenderingContext2D;
+    if (stepped) setShapeStepped(ctx);
+    drawShape(ctx, validateShape({ parts: [{ t: "circle", x: 0, y: -10, r: 8, c: "yellow" }] }), 0, 0, 1);
+    return stops;
+  };
+  it("색이 바뀌는 자리마다 뚝 끊긴다 — 두 색 사이로 번지는 구간이 없다(사용자 2026-12-26: 달이 2D 그림으로 보인다)", () => {
+    const s = stopsOf(true);
+    expect(new Set(s.map(([, c]) => c)).size).toBe(3);
+    for (let i = 1; i < s.length; i++) if (s[i][1] !== s[i - 1][1]) expect(s[i][0]).toBe(s[i - 1][0]);
+    expect(s[0][0]).toBeGreaterThan(0); expect(s[s.length - 1][0]).toBe(1);
+  });
+  it("표시하지 않은 캔버스는 예전처럼 번진다", () => {
+    expect(stopsOf(false).map(([k]) => k)).toEqual([0, 0.45, 1]);
   });
 });

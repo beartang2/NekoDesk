@@ -338,15 +338,34 @@ export function edgeBlur(ctx, size, k = 1) {
   return k * Math.min(5, Math.max(1, 0.03 * size)) * (m ? Math.hypot(m.a, m.b) : 1);
 }
 
+/**
+ * 도트로 줄일 그림은 음영을 부드럽게 번지지 않고 단계로 칠한다(사용자 2026-12-26: 달이 도트가 아니라 2D 그림으로 보인다). 번지는 색은 줄여도 칸마다
+ * 조금씩 달라, 도트 테두리 안에 원래 그림이 든 것처럼 보인다. 도트로 줄일 캔버스에 표시해 둔다
+ */
+const STEPPED = new WeakSet();
+export function setShapeStepped(ctx) { STEPPED.add(ctx); }
+/** 그라디언트에 색 자리 [[자리, 색]…]를 넣는다. step 이면 두 자리의 한가운데에서 뚝 바뀌는 색 띠로 */
+function ramp(g, stops, step) {
+  stops.forEach(([k, c], i) => {
+    if (!step) { g.addColorStop(k, c); return; }
+    if (i) g.addColorStop((stops[i - 1][0] + k) / 2, c);
+    g.addColorStop(i < stops.length - 1 ? (k + stops[i + 1][0]) / 2 : 1, c);
+  });
+  return g;
+}
+/** 평평한 면의 위→아래 음영. 단계로 칠할 땐 위 한 줄만 밝고 아래 한 줄만 어둡게 — 넓은 면이 세 토막으로 갈리지 않는다 */
+const faceStops = (rgb, light, dark, step) => {
+  const top = css(mixRgb(rgb, WHITE, light)), mid = css(rgb), low = css(mixRgb(rgb, INK, dark));
+  return step ? [[0, top], [0.2, mid], [0.74, mid], [1, low]] : [[0, top], [0.45, mid], [1, low]];
+};
 /** 납작하게 칠한다(액자 속 그림·옷감 무늬·구울 수 없는 곳): 면은 위가 밝고 아래가 살짝 어둡게, 선·점은 고른 색 그대로 */
 function paintParts(ctx, shape, min, t) {
+  const step = STEPPED.has(ctx);
   for (const p of shape.parts) {
     const rgb = rgbFor(p.c);
     if (p.t === "line" || p.t === "dot") { paintPart(ctx, p, css(rgb), min, t); continue; }
     const [, y0, , y1] = rawBox(p), g = ctx.createLinearGradient(0, y0, 0, y1);
-    g.addColorStop(0, css(mixRgb(rgb, WHITE, 0.3)));
-    g.addColorStop(0.45, css(rgb));
-    g.addColorStop(1, css(mixRgb(rgb, INK, 0.16)));
+    ramp(g, faceStops(rgb, 0.3, 0.16, step), step);
     paintPart(ctx, p, g, 0, t);
   }
 }
@@ -357,7 +376,7 @@ const seeded = (i) => { const x = Math.sin(i * 91.7 + 12.3) * 43758.5; return x 
  * 입체로 칠하기(사용자 결정 2026-12-22, 시안 확정): 빛은 왼쪽 위. 둥근 면은 둥근 음영, 겹친 도형은 앞 도형이 뒤에 그늘을 드리우고, 면마다 안쪽 모서리(두께)와 재질을 입힌다.
  * 모델이 적는 모양은 그대로라 이미 받은 선물·가구도 같이 좋아진다. ctx 는 이 모양만 그리는 캔버스여야 한다 — 그늘을 앞서 칠한 것 위에만(source-atop) 드리운다
  */
-function paintSolid(ctx, shape, min, t) {
+function paintSolid(ctx, shape, min, t, step = false) {
   let first = true; const groups = mergeGroups(shape.parts);
   for (const p of shape.parts) {
     const rgb = rgbFor(p.c), mv = p.mv && t != null, line = p.t === "line" || p.t === "dot";
@@ -366,8 +385,8 @@ function paintSolid(ctx, shape, min, t) {
     if (!line && !(w > 0 || h > 0)) { ctx.restore(); continue; } // 넓이가 없는 도형: 칠할 것이 없다(그라디언트가 NaN 이면 그리기가 통째로 멈춘다)
     const shadeIt = !first && !(p.a < 1) && !(grp && grp.first !== p);
     if (shadeIt && (!line || p.w > 1 || p.r > 1)) { // 앞선 도형 위에 드리우는 그늘
-      ctx.save(); ctx.globalCompositeOperation = "source-atop"; const d = line ? 0.35 : Math.min(1, 0.35 + sz * 0.05);
-      ctx.shadowColor = rgba(INK, line ? 0.3 : 0.42); ctx.shadowBlur = d * 1.7 * sc; ctx.shadowOffsetX = d * 0.45 * sc; ctx.shadowOffsetY = d * 0.8 * sc;
+      ctx.save(); ctx.globalCompositeOperation = "source-atop"; const d = line ? 0.35 : Math.min(1, 0.35 + sz * 0.05), off = step ? 1.8 : 1; // 단계: 옅고 굵은 그늘 하나(진하고 가는 초승달은 도트에서 톱니로 끊긴다)
+      ctx.shadowColor = rgba(INK, line ? 0.3 : step ? 0.2 : 0.42); ctx.shadowBlur = step ? 0 : d * 1.7 * sc; ctx.shadowOffsetX = d * 0.45 * off * sc; ctx.shadowOffsetY = d * 0.8 * off * sc;
       partPath(ctx, p); if (p.t === "line") { ctx.lineWidth = Math.max(p.w, min); ctx.lineCap = ctx.lineJoin = "round"; ctx.strokeStyle = css(rgb); ctx.stroke(); } else { ctx.fillStyle = css(rgb); ctx.fill(); }
       ctx.restore();
     }
@@ -381,28 +400,29 @@ function paintSolid(ctx, shape, min, t) {
     const ga = ctx.globalAlpha; if (p.a < 1) ctx.globalAlpha = ga * p.a;
     // 바탕
     let g;
-    if (m === "metal") { g = h > w * 1.8 ? ctx.createLinearGradient(x0, y0, x1, y0) : w > h * 1.8 ? ctx.createLinearGradient(x0, y0, x0, y1) : ctx.createLinearGradient(x0, y0, x0 + w * 0.94 + h * 0.2, y0 + h * 0.5); [[0, 0.1, 0], [0.2, 0.7, 0], [0.34, 0.08, 0], [0.55, 0, 0.4], [0.72, 0.35, 0], [0.86, 0, 0.12], [1, 0, 0.42]].forEach(([k, l, d]) => g.addColorStop(k, css(l ? mixRgb(rgb, WHITE, l) : mixRgb(rgb, INK, d)))); }
-    else if (round) { const s = m === "cloth" || m === "fur" ? 0.8 : 1; g = ctx.createRadialGradient(cx - w * 0.2, cy - h * 0.26, R * 0.06, cx - w * 0.06, cy - h * 0.08, R * 1.02); g.addColorStop(0, css(mixRgb(rgb, WHITE, 0.36 * s))); g.addColorStop(0.42, css(mixRgb(rgb, WHITE, 0.06))); g.addColorStop(0.78, css(mixRgb(rgb, INK, 0.13 * s))); g.addColorStop(1, css(mixRgb(rgb, INK, 0.3 * s))); }
-    else { const lean = sz * 0.22 * Math.min(1, h / w); g = ctx.createLinearGradient(cx - lean, y0, cx + lean, y1); // 넓적한 면은 위에서 아래로만(좌우로 갈리지 않게)
-      g.addColorStop(0, css(mixRgb(rgb, WHITE, 0.26))); g.addColorStop(0.45, css(rgb)); g.addColorStop(1, css(mixRgb(rgb, INK, 0.22))); }
+    if (step && sz < 3) g = css(rgb); // 도트 몇 칸짜리: 단계를 나누면 얼룩이 된다
+    else if (m === "metal") { g = h > w * 1.8 ? ctx.createLinearGradient(x0, y0, x1, y0) : w > h * 1.8 ? ctx.createLinearGradient(x0, y0, x0, y1) : ctx.createLinearGradient(x0, y0, x0 + w * 0.94 + h * 0.2, y0 + h * 0.5); ramp(g, [[0, 0.1, 0], [0.2, 0.7, 0], [0.34, 0.08, 0], [0.55, 0, 0.4], [0.72, 0.35, 0], [0.86, 0, 0.12], [1, 0, 0.42]].map(([k, l, d]) => [k, css(l ? mixRgb(rgb, WHITE, l) : mixRgb(rgb, INK, d))]), step); }
+    else if (round) { const s = m === "cloth" || m === "fur" ? 0.8 : 1; g = ctx.createRadialGradient(cx - w * 0.2, cy - h * 0.26, R * 0.06, cx - w * 0.06, cy - h * 0.08, R * 1.02); ramp(g, [[0, css(mixRgb(rgb, WHITE, 0.36 * s))], [0.42, css(mixRgb(rgb, WHITE, 0.06))], [0.78, css(mixRgb(rgb, INK, 0.13 * s))], [1, css(mixRgb(rgb, INK, 0.3 * s))]], step); }
+    else { const lean = step ? 0 : sz * 0.22 * Math.min(1, h / w); g = ctx.createLinearGradient(cx - lean, y0, cx + lean, y1); // 넓적한 면은 위에서 아래로만(좌우로 갈리지 않게)
+      ramp(g, faceStops(rgb, 0.26, 0.22, step), step); }
     if (m === "glass") ctx.globalAlpha *= 0.5;
     partPath(ctx, p); ctx.fillStyle = g; ctx.fill();
     if (m === "glass") ctx.globalAlpha = p.a < 1 ? ga * p.a : ga;
     if (m === "fur") { // 털 보풀: 가장자리와 속에 짧은 결
       const q = outlineOf(p, 0.4); ctx.lineCap = "round"; ctx.lineWidth = Math.max(0.5, min);
-      q.forEach(([x, y, nx, ny], i) => { const k = seeded(i), L = 0.25 + k * 0.55, b = y < cy ? mixRgb(rgb, WHITE, 0.22 * k) : mixRgb(rgb, INK, 0.12 + 0.12 * k); ctx.strokeStyle = css(b); ctx.beginPath(); ctx.moveTo(x - nx * 0.8, y - ny * 0.8); ctx.quadraticCurveTo(x + nx * L * 0.5, y + ny * L * 0.5, x + nx * L + (k - 0.5) * 0.6, y + ny * L + 0.35); ctx.stroke(); });
+      q.forEach(([x, y, nx, ny], i) => { const k = step ? Math.round(seeded(i)) : seeded(i), L = 0.25 + k * 0.55, b = y < cy ? mixRgb(rgb, WHITE, 0.22 * k) : mixRgb(rgb, INK, 0.12 + 0.12 * k); ctx.strokeStyle = css(b); ctx.beginPath(); ctx.moveTo(x - nx * 0.8, y - ny * 0.8); ctx.quadraticCurveTo(x + nx * L * 0.5, y + ny * L * 0.5, x + nx * L + (k - 0.5) * 0.6, y + ny * L + 0.35); ctx.stroke(); });
     }
     ctx.save(); partPath(ctx, p); ctx.clip();
     if (m === "wood" && sz > 2.5) { // 나뭇결: 긴 쪽을 따라
       const along = w >= h, n = Math.max(2, Math.round((along ? h : w) / 1.5)); ctx.strokeStyle = rgba(INK, 0.2); ctx.lineWidth = Math.max(0.28, min);
       for (let i = 0; i < n; i++) { const v = (i + 0.3 + seeded(i + p.c.length) * 0.5) / n, a = 0.5 * (seeded(i * 3) - 0.5); ctx.beginPath(); if (along) { ctx.moveTo(x0, y0 + v * h); ctx.bezierCurveTo(x0 + w * 0.3, y0 + v * h + a * 2, x0 + w * 0.6, y0 + v * h - a * 2, x1, y0 + v * h + a); } else { ctx.moveTo(x0 + v * w, y0); ctx.bezierCurveTo(x0 + v * w + a * 2, y0 + h * 0.3, x0 + v * w - a * 2, y0 + h * 0.6, x0 + v * w + a, y1); } ctx.stroke(); }
     }
-    if (m === "cloth" && sz > 2.5) { // 올: 엇갈린 가는 결 + 가장자리 박음질
+    if (m === "cloth" && sz > 2.5 && !step) { // 올: 엇갈린 가는 결 + 가장자리 박음질
       ctx.lineWidth = Math.max(0.16, min * 0.8); const st = 0.85;
       for (const [dx, col] of [[1, rgba(WHITE, 0.13)], [-1, rgba(INK, 0.1)]]) { ctx.strokeStyle = col; ctx.beginPath(); for (let k = -h; k < w + h; k += st) { ctx.moveTo(dx > 0 ? x0 + k : x1 - k, y0); ctx.lineTo((dx > 0 ? x0 + k : x1 - k) + dx * -h, y1); } ctx.stroke(); }
       if (sz > 6) { ctx.save(); ctx.translate(cx, cy); ctx.scale(1 - 1.7 / w, 1 - 1.7 / h); ctx.translate(-cx, -cy); partPath(ctx, p); ctx.restore(); ctx.setLineDash([0.9, 0.7]); ctx.strokeStyle = rgba(mixRgb(rgb, WHITE, 0.7), 0.6); ctx.lineWidth = Math.max(0.28, min); ctx.stroke(); ctx.setLineDash([]); }
     }
-    if (sz > 2.2 && !grp) { // 두께: 왼쪽 위 안쪽 모서리는 밝고, 오른쪽 아래는 어둡다
+    if (sz > 2.2 && !grp && (!step || m === "glass" || m === "metal")) { // 두께: 왼쪽 위 안쪽 모서리는 밝고, 오른쪽 아래는 어둡다
       const e = Math.min(1.5, sz * 0.12), soft = m === "cloth" || m === "fur" ? 0.5 : 1;
       ctx.lineJoin = "round"; ctx.lineWidth = e;
       const hard = m === "glass" || m === "metal", steps = hard ? [1] : [1.5, 1, 0.5]; // 유리·쇠만 또렷한 모서리, 나머지는 세 겹으로 부드럽게
@@ -411,7 +431,7 @@ function paintSolid(ctx, shape, min, t) {
     if ((m === "shiny" || m === "glass" || m === "metal") && sz > 2.5) { // 반짝임
       const G = (x, y, rx, ry, rot, a) => { ctx.fillStyle = rgba(WHITE, a); ctx.beginPath(); ctx.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2); ctx.fill(); };
       if (m === "glass") { ctx.lineCap = "round"; ctx.strokeStyle = rgba(WHITE, 0.8); ctx.lineWidth = Math.min(1.5, w * 0.09); ctx.beginPath(); ctx.moveTo(x0 + w * 0.22, y0 + h * 0.24); ctx.lineTo(x0 + w * 0.2, y0 + h * 0.66); ctx.stroke(); G(x1 - w * 0.2, y1 - h * 0.2, w * 0.05, h * 0.07, 0.3, 0.55); }
-      else if (m === "shiny") { G(cx - w * 0.2, cy - h * 0.25, w * 0.13, h * 0.075, -0.5, 0.75); G(cx - w * 0.31, cy - h * 0.1, w * 0.035, h * 0.035, 0, 0.6); const r = ctx.createRadialGradient(cx + w * 0.18, y1, 0, cx + w * 0.18, y1, sz * 0.4); r.addColorStop(0, rgba(mixRgb(rgb, WHITE, 0.5), 0.45)); r.addColorStop(1, rgba(rgb, 0)); ctx.fillStyle = r; ctx.fillRect(x0, y0, w, h); }
+      else if (m === "shiny") { G(cx - w * 0.2, cy - h * 0.25, w * 0.13, h * 0.075, -0.5, 0.75); G(cx - w * 0.31, cy - h * 0.1, w * 0.035, h * 0.035, 0, 0.6); const r = ctx.createRadialGradient(cx + w * 0.18, y1, 0, cx + w * 0.18, y1, sz * 0.4); ramp(r, [[0, rgba(mixRgb(rgb, WHITE, 0.5), 0.45)], [1, rgba(rgb, 0)]], step); ctx.fillStyle = r; ctx.fillRect(x0, y0, w, h); }
     }
     ctx.restore(); ctx.globalAlpha = ga; ctx.restore();
   }
@@ -453,8 +473,8 @@ function outlineOf(p, step) {
 const BAKE_PAD = 3, BAKE_MAX = 200, baked = new Map(), RUNS = new WeakMap(), JSONS = new WeakMap();
 const accentKey = (parts) => (parts.some((p) => String(p.c).startsWith("accent")) ? shapeAccent : "");
 const jsonOf = (parts) => { let v = JSONS.get(parts); if (!v) JSONS.set(parts, (v = JSON.stringify(parts))); return v; };
-function bakeOf(parts, sc) {
-  const key = `${sc}|${accentKey(parts)}|${jsonOf(parts)}`, hit = baked.get(key);
+function bakeOf(parts, sc, step) {
+  const key = `${sc}|${step ? "step" : ""}|${accentKey(parts)}|${jsonOf(parts)}`, hit = baked.get(key);
   if (hit) { baked.delete(key); baked.set(key, hit); return hit; }
   if (typeof document === "undefined" || typeof Path2D === "undefined") return null;
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -466,7 +486,7 @@ function bakeOf(parts, sc) {
   const g = cv.getContext("2d", { willReadFrequently: true }); if (!g || !g.getTransform) return null; // 도트로 다시 읽는 캔버스에도 찍는다 — GPU 캔버스면 찍을 때마다 되읽느라 느리다
   g.setTransform(sc, 0, 0, sc, -x0 * sc, -y0 * sc);
   if (!Number.isFinite(g.getTransform()?.a)) return null; // 그리는 척만 하는 캔버스(시험)
-  paintSolid(g, { parts }, 1 / sc, null);
+  paintSolid(g, { parts }, 1 / sc, null, step);
   const b = { cv, x0, y0, w, h };
   baked.set(key, b); if (baked.size > BAKE_MAX) baked.delete(baked.keys().next().value);
   return b;
@@ -485,7 +505,7 @@ function runsOf(parts) {
 /** 지금 변환 자리에 모양을 입체로 찍는다(ctx 는 칸 좌표). 구울 수 없는 곳(캔버스가 없는 시험 등)이면 납작하게 */
 function stampParts(ctx, shape, m, min, t) {
   const sc = m ? Math.round(Math.hypot(m.a, m.b) * 50) / 50 : 0, runs = t != null && shape.parts.some((p) => p.mv) ? runsOf(shape.parts) : [{ parts: shape.parts, mv: null }];
-  const bs = sc > 0 ? runs.map((q) => bakeOf(q.parts, sc)) : [null];
+  const bs = sc > 0 ? runs.map((q) => bakeOf(q.parts, sc, STEPPED.has(ctx))) : [null];
   if (bs.some((b) => !b)) { paintParts(ctx, shape, min, t); return; }
   const straight = Math.abs(m.b) < 1e-4 && Math.abs(m.c) < 1e-4 && m.a > 0 && Math.abs(m.d - m.a) < 1e-3 * m.a;
   runs.forEach((q, i) => {
@@ -578,7 +598,7 @@ function spriteOf(shape, dpu, t, fine, flat, frame) {
   const x0 = -Math.ceil((SPRITE_PAD - b.x0) * dpu) * du, y0 = -Math.ceil((SPRITE_PAD - b.top) * dpu) * du;
   const w = Math.ceil((b.x1 + SPRITE_PAD - x0) * dpu) * SPRITE_Q, h = Math.ceil((SPRITE_PAD - y0) * dpu) * SPRITE_Q;
   if (!(w > 0 && h > 0) || w * h > 4e6) return null;
-  if (!spriteCv) { spriteCv = document.createElement("canvas"); spriteG = spriteCv.getContext("2d", { willReadFrequently: true }); }
+  if (!spriteCv) { spriteCv = document.createElement("canvas"); spriteG = spriteCv.getContext("2d", { willReadFrequently: true }); if (spriteG) setShapeStepped(spriteG); }
   if (!spriteG) return null;
   if (spriteCv.width < w || spriteCv.height < h) { spriteCv.width = Math.max(spriteCv.width, w); spriteCv.height = Math.max(spriteCv.height, h); }
   spriteG.setTransform(1, 0, 0, 1, 0, 0); spriteG.clearRect(0, 0, w, h);
