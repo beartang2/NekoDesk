@@ -35,6 +35,8 @@ export function decorM(S: number): number;
 export const FURNITURE_SLOTS: { sidebar: number; dock: number };
 /** 가구 칸 자리(무대 px): 칸 가운데 x 와 칸 폭 w. 마당·모르는 장소는 빈 배열 */
 export function furnitureSlots(at: string, W: number): { x: number; w: number }[];
+/** 놓인 가구의 가로 가운데와 칸 폭(복셀 방에서는 자유 자리 u 를 따른다) */
+export function furnitureX(place: { at: string; slot: number; u?: number }, W: number): { x: number; w: number } | undefined;
 export function wallSpan(h: number, g: DecorGeom): number;
 /** 벽에 건 것(at 이 방·거실, 폭 w 를 줄 때)은 날씨 창문과 겹치면 창턱 아래로 내려 그린다 */
 export function decorAt(d: { surface: "floor" | "wall" | "furniture"; u: number; v?: number; at?: string; fid?: string; i?: number; fu?: number }, h: number, g: DecorGeom, w?: number): [number, number];

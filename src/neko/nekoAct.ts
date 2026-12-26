@@ -253,7 +253,7 @@ function arrange(id: string, spot: number): string {
   const at = here(), items = at === "screen" ? [] : placedAt(useNekoFurniture.getState().items, at), f = items.find((x) => x.id === id), n = at === "screen" ? 0 : FURNITURE_SLOTS[at];
   if (!f) return `그 가구가 이 자리(${PLACE_NAME[at]})에 없어. 이 자리 가구와 칸은 neko.self 에 나온다`;
   if (!Number.isInteger(spot) || spot < 1 || spot > n) return `칸은 왼쪽부터 1~${n} 중에서 골라`;
-  if (f.place!.slot === spot - 1) return `${josa(furnName(f), "은/는")} 이미 ${spot}번 칸에 있어`;
+  if (f.place!.slot === spot - 1 && f.place!.u === undefined) return `${josa(furnName(f), "은/는")} 이미 ${spot}번 칸에 있어`;
   const other = items.find((x) => x.place!.slot === spot - 1);
   void startErrand({ kind: "arrange", id, slot: spot - 1 }, () => ctrlNow, `${furnName(f)} 옮기기`)
     .then(() => { if (useNekoFurniture.getState().items.find((x) => x.id === id)?.place?.slot === spot - 1) noteMoment(`부탁받아 옮김: ${furnName(f)} → ${spot}번 칸`); });

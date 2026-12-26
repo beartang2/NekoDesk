@@ -137,7 +137,7 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
     if (!ctrl) return;
     if (e.buttons) { onBodyLeave(); return; } // 누른 채 움직이면 잡기·선물 끌기(엔진) — 쓰다듬기 아님, 놓으면 결을 처음부터
     const [px, py] = pointIn(e, e.currentTarget as HTMLElement), m = voxelMap(placement), [x, y] = m?.toStage(px, py) ?? [px, py];
-    if (m ? m.placer.cat?.(px, py) : ctrl.hit(x, y)) onBodyMove(e.movementX, e.movementY, [x, y]);
+    if (m ? m.picker.cat(px, py) : ctrl.hit(x, y)) onBodyMove(e.movementX, e.movementY, [x, y]);
     else onBodyLeave();
   }, [ctrl, onBodyMove, onBodyLeave, placement]);
 
@@ -193,7 +193,7 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
           지도를 못 받으면 방에선 '산책 중' 그림을 방 바닥에 내려놓는다(NekoAway room) */}
       {!active || (inYard && placement === "sidebar") ? (
         <>
-          {voxel && furniturePlace && <Suspense fallback={null}><VoxelRoom at={furniturePlace} ctrl={null} /></Suspense>}
+          {voxel && furniturePlace && <Suspense fallback={null}><VoxelRoom at={furniturePlace} ctrl={null} onMenu={setDecorMenu} /></Suspense>}
           {/* 빈 방: 벽 선물 → 가구 → 바닥 선물. 가구는 꾹 누르기·우클릭으로 치운다 */}
           <RoomGifts isDark={isDark} onMenu={setDecorMenu}>
             <FurnitureLayer place="sidebar" still onMenu={furnitureMenu} />
@@ -217,7 +217,7 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
           {/* 놓인 가구의 정지 그림(고양이 무대 밑). 활동 중엔 엔진이 직접 그린 것을 뺀다 */}
           {furniturePlace && !voxel && <FurnitureLayer place={furniturePlace} still={inYard} />}
           {/* 복셀: 벽부터 네코까지 이 화면 하나가 그린다. 누르기는 위의 투명한 무대가 받는다 */}
-          {furniturePlace && voxel && (inYard || ctrl) && <Suspense fallback={null}><VoxelRoom at={furniturePlace} ctrl={inYard ? null : ctrl} /></Suspense>}
+          {furniturePlace && voxel && (inYard || ctrl) && <Suspense fallback={null}><VoxelRoom at={furniturePlace} ctrl={inYard ? null : ctrl} onMenu={setDecorMenu} /></Suspense>}
           {!inYard && (
             <div
               ref={stageRef}

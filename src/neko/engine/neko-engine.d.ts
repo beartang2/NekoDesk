@@ -30,9 +30,22 @@ export type NekoCarried =
  * rot = 던지기·굴리기로 멈춘 각도(라디안, 바닥·가구 윗면만, 떨어져 누운 액자는 ±π/2). 없으면 0(똑바로) — 옛 버전은 읽지 않는다
  */
 /** 복셀 방에서 물건을 끄는 동안 놓일 자리를 정한다(room/VoxelRoom). 화면 px 를 받는다 */
-export interface NekoPlacer { /** 화면의 이 점에 보이는 물건(네코가 앞을 가리면 null) */ pick(x: number, y: number): string | null; /** 이 점에 보이는 것이 네코인가(앞에 물건이 있으면 false) */ cat?(x: number, y: number): boolean; start(id: string, x: number, y: number): void; move(x: number, y: number): NekoDecorSpot | null; end(): void;
-  /** 가구: 이 점의 가구 id · 끌기 시작(가구가 없으면 false) · 옮기기 · 놓기(keep = false 면 제자리로) */
-  furnitureAt(x: number, y: number): string | null; grab(x: number, y: number): boolean; slide(x: number, y: number): void; settle(keep: boolean): void }
+/** 복셀 방에서 화면의 점(px)에 보이는 것 */
+export interface NekoPicker {
+  /** 선물(네코가 앞을 가리면 null) */ pick(x: number, y: number): string | null;
+  /** 네코인가(앞에 물건이 있으면 false) */ cat(x: number, y: number): boolean;
+  /** 가구 */ furnitureAt(x: number, y: number): string | null;
+}
+/** 복셀 방의 입체 몸(setMover). 엔진은 어디로 갈지만 정하고 바닥 위에서 옮기는 것은 이쪽이 한다. 자리와 거리는 모두 무대 px */
+export interface NekoMover {
+  /** 걷기 한 스텝. pace = 걷는 빠르기(px/초), heed = 마우스를 보고 가는 걸음. far = 발이 간 거리 */
+  walk(dt: number, x: number, target: number, pace: number, heed: boolean): { x: number; far: number; done: boolean };
+  /** x 에서 want 까지 남은 거리(앞뒤까지) */ off(x: number, want: number): number;
+  /** 마우스가 가리킨 바닥까지의 거리. 바닥이 아니면 null */ reach(): number | null;
+  /** 혼자 돌아다닐 때 다음에 갈 곳과 머물 시간(초) */ roam(): { x: number; rest: number } | null;
+  /** 뛰어오르는 빠르기를 몸이 향한 쪽으로 나눈 가로 몫 */ leap(v: number): number;
+  /** 지금 이 가구 바로 위인가 */ over(fid: string): boolean;
+}
 /** z = 앞뒤 자리(복셀 방만 쓴다. 0 뒤 ~ 1 앞) */
 export type NekoDecorSpot = { surface: "floor"; u: number; z?: number; rot?: number } | { surface: "wall"; u: number; v: number }
   | { surface: "furniture"; u: number; fid: string; i: number; fu: number; rot?: number };
@@ -239,10 +252,10 @@ export interface NekoStage {
     expr: string; lid: number; smile: number; look: [number, number]; activity: NekoActivity | null; /** 지금 갖고 노는 선물 id */ near: string | null;
     /** 꼬리 신호(반응: up·quiver·down·puff·angry·thump…) */ sign: string | null; /** 삐진 얼굴 */ sulk: boolean; /** 마법 소품을 쓰는 중(aim 지팡이 기울기, hat 고깔모자를 쓰나) */ magic: { aim: number; hat: boolean } | null; /** 헤드폰(0~1) */ phones: number;
     /** 올라앉은(뛰어오르는 중이면 내릴) 가구 면 */ on: { fid: string; i: number } | null; /** 들어가 있는 가구 */ inside: string | null;
-    /** 걸어가는 곳(무대 x). 안 걸으면 null */ to: number | null; /** 마우스를 따라가려는 때인가 */ follow: boolean;
+    /** 손에 들린 목덜미의 용수철(세기·감쇠) */ hold: readonly [number, number];
     /** 보는 것: 무대 자리, 마우스, 외면(짜증), 없으면 null(두리번 — look) */ gaze: readonly [number, number] | "mouse" | "away" | null;
     /** 2D 머리·몸통의 가운데(무대 px): 복셀의 그 부위를 누른 것을 여기로 옮긴다 */ head: [number, number]; body: [number, number];
-    /** 쓰다듬은 횟수(늘면 막 쓰다듬었다)·손에 기대는 중인가·머리가 눌린 정도 */ pats: number; lean: boolean; press: number;
+    /** 쓰다듬은 횟수(늘면 막 쓰다듬었다)·손에 기대는 중인가·머리가 눌린 정도 */ pats: number; lean: boolean; press: number; /** 입에 물고 있다 */ carry: boolean;
   };
   gifts: { id: string; shape: import("./gift-shape").GiftShape; x: number; bottom: number; w: number; h: number; /** 도형 한 칸의 px */ u: number; rot: number; hidden: boolean; drag: boolean; /** 앞뒤 자리(0 뒤 ~ 1 앞, 안 정했으면 null) */ z: number | null; wall: boolean; lie: boolean; on: { fid: string; i: number } | null }[];
   furniture: { id: string; x: number; slotW: number; lamp: boolean; spin: number }[];
@@ -259,7 +272,9 @@ export interface NekoController {
   readonly wandLine: { hand: [number, number]; tip: [number, number]; line: [number, number][]; out: boolean } | null;
   /** 휘두르는 중인 낚싯대의 장난감(없으면 null) */
   readonly wandToy: { x: number; y: number } | null;
-  setPlacer(p: NekoPlacer | null): void;
+  setPicker(p: NekoPicker | null): void;
+  /** 입체 몸(복셀 방). null 이면 엔진이 가로로만 옮긴다 */
+  setMover?(m: NekoMover | null): void;
   setPointMap(fn: ((x: number, y: number) => [number, number]) | null): void;
   /** 마우스가 가만히 있어도 가리키는 무대 자리를 다시 읽는다(복셀: 카메라·네코가 움직인다) */
   repoint?(): void;
@@ -459,7 +474,7 @@ export interface NekoController {
    * 이 장소에 놓인 가구(칸 번호로, docs/neko-furniture.md §4). 자리·크기는 엔진이 무대가 바뀔 때마다 칸과 그림으로 다시 잰다.
    * 캣타워 발판·소파 쿠션은 올라앉는 면이 된다. on = 조명 켜짐(엔진이 바꾸면 lamp 사건)
    */
-  setFurniture(items: { id: string; kind: "lamp" | "cattower" | "wheel" | "sofa" | "box" | "table" | "free"; at: "sidebar" | "dock"; slot: number; on?: boolean; accent?: string;
+  setFurniture(items: { id: string; kind: "lamp" | "cattower" | "wheel" | "sofa" | "box" | "table" | "free"; at: "sidebar" | "dock"; slot: number; /** 복셀 방의 자유 자리(가로 비율) */ u?: number; on?: boolean; accent?: string;
     /** 자유 가구만: 모양(고양이 키 12칸 축척)·쓰임새(검사를 거친 칸 단위, neko/furnitureUses FurnUse) */
     shape?: unknown; uses?: unknown[];
     /** 올라앉는 면 목록(고양이 키 단위, hold = 물건도 얹는다). 없으면 종류 표(furniture-art) */

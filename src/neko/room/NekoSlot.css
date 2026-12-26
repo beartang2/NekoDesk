@@ -126,11 +126,16 @@
 .neko-slot--voxel .neko-canvas,
 .neko-slot--voxel .neko-furniture,
 .neko-slot--voxel .neko-room__gifts { opacity: 0; }
-.neko-slot__cam {
+/* 복셀 방의 버튼(카메라·꾸미기): 오른쪽 위에 나란히 */
+.neko-slot__tools {
   position: absolute;
-  z-index: 3;
+  z-index: 5;
   top: 8px;
   right: 8px;
+  display: flex;
+  gap: 6px;
+}
+.neko-slot__tools button {
   display: grid;
   place-items: center;
   width: 24px;
@@ -142,9 +147,16 @@
   border-radius: 7px;
   cursor: pointer;
 }
-.neko-slot__cam:hover { color: var(--text-primary); border-color: var(--accent); }
-/* 지난 산책 지도 버튼과 나란히 */
-.neko-slot--voxel.neko-slot--sidebar .neko-slot__map-btn { right: 38px; }
+.neko-slot__tools button:hover { color: var(--text-primary); border-color: var(--accent); }
+.neko-slot__tools button[aria-pressed="true"] { color: var(--bg-surface); background: var(--accent); border-color: var(--accent); }
+/* 꾸미기 모드: 이 층이 누르기를 다 받는다(네코와 메뉴는 쉰다) */
+.neko-slot__arrange { position: absolute; inset: 0; z-index: 4; touch-action: none; }
+.neko-slot__arrange.is-over { cursor: grab; }
+.neko-slot__arrange.is-holding { cursor: grabbing; }
+/* 지난 산책 지도 버튼은 그 왼쪽에(거실은 버튼이 하나) */
+.neko-slot--voxel.neko-slot--sidebar .neko-slot__map-btn { right: 68px; }
+.neko-slot--voxel.neko-slot--dock .neko-slot__map-btn { right: 38px; }
+.neko-slot__map-btn { right: 38px; }
 .neko-slot__map-btn {
   position: absolute;
   z-index: 3;

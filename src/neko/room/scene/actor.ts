@@ -1,0 +1,185 @@
+/** 복셀 방의 네코: 엔진이 정한 것(활동·자세·표정)을 입체 몸(voxel-body)으로 옮겨 그린다. 걷고 뛰고 들리는 자리는 여기서 정해 엔진에 돌려준다(mover) */
+import { setShapeAccent, type GiftShape } from "../../engine/gift-shape";
+import type { NekoAppearance, NekoController, NekoMover, NekoStage } from "../../engine/neko-engine";
+import { roomWindows } from "../../engine/room-window";
+import { WEAR_TAIL_AT } from "../../engine/wear-frame";
+import { Bounce } from "../../voxel/voxel-bounce";
+import { Body, gazeTo, standable, wrap, type Gaze, type Pose, type Spot } from "../../voxel/voxel-body";
+import { CAT_H, TAIL_STEP, catFace, catMeshes, catPose, catStride, tailMatrices, tailRest, type CatMatrices, type CatMood, type CatPose } from "../../voxel/voxel-cat";
+import { aroundNeck, crownOf, phonesOf, standing } from "../../voxel/voxel-gear";
+import { around, mul, place, type Draw, type GpuMesh, type Mat4, type VoxelView } from "../../voxel/voxel-gl";
+import type { MeshData } from "../../voxel/voxel-mesh";
+import { Chain } from "../../voxel/voxel-physics";
+import { spread, turnIn } from "../../voxel/voxel-place";
+import { glowDisc } from "../../voxel/voxel-prop";
+import { nextStop, type Stop } from "../../voxel/voxel-roam";
+import { paneH, rugOf, wallY, xIn, type V3 } from "../../voxel/voxel-room";
+import type { Cloth } from "../../voxel/voxel-wear";
+import { wizardOf, type Wizard } from "../../voxel/voxel-wizard";
+import { ActProps, wandZ } from "./acts";
+import { ease, stageAt, worldX, worldY, type Frame } from "./frame";
+import type { Furn, Furnishing, Thing } from "./furnish";
+import type { Morph } from "./morph";
+import type { Figure, Pointer } from "./pointer";
+import type { Shelf } from "./shelf";
+
+/** 머리·목·꼬리에 단 것 */
+export interface Gear { head: GiftShape | null; neck: GiftShape | null; tail: GiftShape | null }
+export interface CatLook { cat: NekoAppearance; wear: readonly Cloth[]; gear: Gear }
+type CatNow = NekoStage["cat"];
+/** 가구로 가는 활동과 그 가구. 자유 가구를 쓰는 것은 free */
+const FURN_ACT: Record<string, string> = { cattower: "cattower", box: "box", wheel: "wheel", table: "table", sofa: "sofa", lamp: "lamp", fperch: "free", fhide: "free", fscratch: "free", fbat: "free" };
+/** 엔진의 한 걸음(고양이 키 100 에 44)을 세계 크기로 */
+const MILL = (44 * CAT_H) / 100;
+/** 마우스 앞에서 멈추는 거리 */
+const BESIDE = 15;
+/** 목덜미(제 틀, 다리 길이는 따로 더한다) */
+const NAPE: V3 = [0, 16, 4];
+
+const moodOf = (c: CatNow): CatMood => c.sulk ? "sulk" : c.sign === "puff" || c.sign === "angry" ? "wow" : c.sign === "up" || c.sign === "quiver" || c.expr === "happy" || c.expr === "nyang" || c.smile > 0.5 ? "happy" : c.lid > 0.72 ? "sleep" : c.expr === "surprised" ? "wow" : c.expr === "sleepy" || c.lid > 0.35 ? "sleepy" : "basic";
+const at3 = (m: Mat4, p: V3): V3 => [0, 1, 2].map((a) => m[a] * p[0] + m[4 + a] * p[1] + m[8 + a] * p[2] + m[12 + a]) as V3;
+
+/** GPU 에 올린 네코 한 마리. 꾸미기·옷·포인트 색이 바뀌면 새로 */
+interface Model {
+  look: CatLook; tone: string; m: ReturnType<typeof catMeshes>; crown: { y: number; z: number };
+  up: { body: GpuMesh; head: GpuMesh; drape: GpuMesh[]; tail: GpuMesh[]; legs: GpuMesh[] }; on: { head?: GpuMesh; neck?: GpuMesh; tail?: GpuMesh; phones?: GpuMesh };
+  faces: Map<string, GpuMesh>; chain: Chain | null; magic: { w: Wizard; hat: GpuMesh; staff: GpuMesh; spark: GpuMesh; halo: GpuMesh } | null;
+}
+type Part = Draw & { top?: boolean; head?: boolean };
+
+export class CatActor implements Figure {
+  parts: { m: Mat4; d: MeshData; head: boolean }[] = []; at: V3 = [0, 0, 0]; head: V3 = [0, 20, 0]; fold = 0;
+  private body = new Body(); private jelly = new Bounce(); private model: Model | null = null; private acts: ActProps; private f: Frame | null = null;
+  private rise = 1; private air = 0; private hang: V3 = [0, 0, 0]; private pet = 0; private pats = -1; private gait0 = NaN; private say = { up: 0, down: 0, shake: 0, wag: 0, puff: 0 }; private wand = { on: 0, tilt: 0 };
+  /** 혼자 고른 다음 볼일, 도착해서 그것을 볼 동안 */ private errand: (Stop & { px: number }) | null = null; private recent: string[] = []; private lookLeft = 0;
+  constructor(private view: VoxelView, private ctrl: NekoController, private furnish: Furnishing, private shelf: Shelf, private pointer: Pointer, private morph: Morph, private calm: boolean) { this.acts = new ActProps(view, ctrl); }
+
+  // ── 바닥 위의 자리 ──
+  readonly mover: NekoMover = {
+    walk: (dt, x, target, pace, heed) => {
+      const f = this.f; if (!f) return { x: target, far: 0, done: true }; const { room: r } = f, b = this.body, bx = worldX(r, x); if (Math.abs(bx - b.x) > 0.5) b.x = bx; const from = { x: b.x, z: b.z };
+      const done = b.step(dt, this.goal(target, heed), pace * r.k); if (done && this.errand) this.lookLeft = 2.5 + Math.random() * 2.5; return { x: stageAt(r, b.x, 0)[0], far: Math.hypot(b.x - from.x, b.z - from.z) / r.k, done };
+    },
+    off: (x, want) => { const f = this.f; if (!f) return Math.abs(x - want); const g = this.goal(want, false); return Math.hypot(worldX(f.room, x) - g.x, this.body.z - g.z) / f.room.k; },
+    reach: () => { const f = this.f, p = this.pointer.foot; return f && p ? Math.hypot(p.x - this.body.x, p.z - this.body.z) / f.room.k : null; },
+    roam: () => {
+      const f = this.f; if (!f) return null; const r = f.room, rug = rugOf(r), things = this.furnish.things.filter((t) => t.grounded).map((t) => ({ id: t.id, x: t.x, z: t.z, hw: t.hw, hz: t.hz, yaw: t.yaw, tall: t.tall }));
+      const windows = roomWindows(f.at, f.W, f.H).map((v) => ({ x: worldX(r, v.x + v.w / 2), y: wallY(r, v.y) - paneH(r, v.h) / 2 })), to = nextStop({ floor: this.body.floor, things, windows, rug: { x: 0, z: rug.z } }, this.body, this.recent);
+      if (!to) return null; this.recent = [...this.recent.slice(-2), to.key]; this.errand = { ...to, px: stageAt(r, to.x, 0)[0] }; return { x: this.errand.px, rest: to.rest };
+    },
+    leap: (v) => { const k = this.f?.room.k ?? 1; return this.body.leap(v * k) / k; },
+    over: (fid) => { const t = this.furnish.furnitureOf(fid); return !!t && Math.abs(turnIn(t, this.body.x, this.body.z)[1]) < t.hz + 4; },
+  };
+  /** 엔진이 정한 가로 자리에 앞뒤를 더한다: 무엇을 하러 가는지에 따라 그 옆·그 앞으로 */
+  private goal(target: number, heed: boolean): Spot {
+    const f = this.f!, r = f.room, b = this.body, foot = this.pointer.foot, x = worldX(r, target), c = f.stage.cat;
+    if (heed && foot) { const d = Math.hypot(foot.x - b.x, foot.z - b.z), k = d > BESIDE ? (d - BESIDE) / d : 0; return standable({ x: b.x + (foot.x - b.x) * k, z: b.z + (foot.z - b.z) * k }, b.floor); }
+    const toy = this.toy(c), furn = this.furnFor(c, x);
+    if (toy) return standable({ x, z: toy.z + 2 }, b.floor, toy.id);
+    if (furn) { const e = spread(furn.hw, furn.hz, furn.yaw), over = Math.abs(x - furn.x) < e.x + 2; return standable({ x, z: over ? furn.z + e.z + 9 : furn.z }, b.floor); } // 가구 옆이면 나란히, 가구에 겹치면 그 앞
+    if (c?.activity === "window") return standable({ x, z: b.floor.back + 14 }, b.floor); if (this.waving(c)) return { x, z: wandZ(r) - 10 };
+    const e = this.errand; if (e && Math.abs(e.px - target) < 50 * f.stage.S) return e; this.errand = null; return standable({ x, z: b.z }, b.floor);
+  }
+  private toy(c: CatNow | null): Thing | null { const t = this.furnish.find(c?.near); return t?.grounded ? t : null; }
+  private waving = (c: CatNow | null) => c?.activity === "wand" && !!this.ctrl.wandLine?.out;
+  private furnFor(c: CatNow | null, x: number): Furn | null { const kind = c?.activity && FURN_ACT[c.activity]; if (!kind) return null; return (this.furnish.things.filter((t) => t.type === "furniture" && (t as Furn).item.kind === kind) as Furn[]).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0] ?? null; }
+
+  // ── 한 장 ──
+  draw(f: Frame, look: CatLook) {
+    this.f = f; const c = f.stage.cat; if (!c) { this.parts = []; return; } const n = this.modelOf(look, f.tone), r = f.room, first = Number.isNaN(this.body.x), e = (rate: number) => (first ? 1 : ease(f.dt, rate)), toy = this.toy(c);
+    this.body.floor = { half: r.w / 2 - 9, back: 10, front: r.d - 8, solids: this.furnish.solids().filter((s) => s.id !== toy?.id) };
+    const spell = this.morph.spell(f.dt), pane = this.paneOf(f, c), top = c.on && this.furnish.onTop(c.on, c.x, f.stage.S, r.k), box = this.furnish.furnitureOf(c.inside), held = c.mode === "grabbed", air = held || c.mode === "air" || c.mode === "fall";
+    const x0 = xIn(r, c.x, 9); if (f.resized) this.body.x = x0; if (toy === null) this.stepOut(f, c, !!(top || box || air));
+    this.body.frame(f.dt, this.poseOf(f, c, { x0, top, box, held, air, pane, toy, stride: catStride(n.m.lift) }));
+    this.rise += ((top ? top.lift : 1) - this.rise) * e(10); this.air += (+air - this.air) * e(10); this.gait0 = c.gait; this.lookLeft = c.mode !== "walk" && c.mode !== "act" ? Math.max(0, this.lookLeft - f.dt) : c.mode === "walk" ? this.lookLeft : 0; this.fold = this.foldOf(f, c, pane !== null, e(10));
+    const [x, y, z] = (this.at = this.stand(f, c, n, e)), root = this.rootAt(c, x, y, z), calmed = spell ? 1 - spell.sit : 1, still = 1 - this.body.walk, pose: CatPose = {
+      t: f.ms / 1000, sit: Math.max(c.sit * still * (spell ? 0.85 : 1), spell?.sit ?? 0), nap: c.lie * calmed, loaf: c.loaf * calmed * still, walk: this.body.walk * calmed, gait: this.body.gait, air: this.air, yaw: this.body.yaw * calmed, pitch: spell?.nod ?? this.body.pitch, still: this.calm,
+    }, M = catPose(pose, n.m, root);
+    this.nuzzle(f, c, M, e(8)); this.head = at3(M.head, [0, 19, 6]);
+    const mood = spell && spell.sit > 0.4 ? spell.mood : moodOf(c); if (!this.calm) this.jelly.step(f.dt, { y, air, held, walk: this.body.walk, gait: this.body.gait, mood });
+    const tail = this.tailOf(f, c, n, pose, M, y, e), parts: Part[] = [...this.figureOf(n, M, tail, mood), ...this.gearOf(n, M, tail, c, !!spell)]; this.magic(f, c, n, M, parts, spell, e);
+    if (this.jelly.alive) { const W = this.jelly.frame(x, y, z); for (const p of parts) p.m = mul(W, p.m); }
+    this.parts = this.morph.busy ? [] : parts.map((p) => ({ m: p.m, d: p.mesh.data, head: !!p.head })); if (!this.morph.busy) this.acts.draw(f, place(x, y - c.lift * r.k, z, this.fold));
+    const shade = this.morph.draw(f, parts); if (shade > 0.1 && c.on && !air) this.shelf.shade(f, x, y, z - 1, 12 * shade, 13 * shade); f.moving = true;
+  }
+  /** 바닥에 있는데 가구 안이면(위에 가구를 놓았다) 걸어 나온다 */
+  private stepOut(f: Frame, c: CatNow, busy: boolean) {
+    if (busy || c.mode !== "idle" || Number.isNaN(this.body.x)) return; const to = standable(this.body, this.body.floor); if (Math.hypot(to.x - this.body.x, to.z - this.body.z) < 2) return;
+    const px = stageAt(f.room, to.x, 0)[0]; this.errand = { ...to, px, look: null, rest: 2, key: "out" }; this.ctrl.walkTo(px);
+  }
+  /** 창밖 구경: 보고 있는 벽 창문의 가운데. 날씨를 몰라 창문을 꺼내 놓고 볼 때는 null */
+  private paneOf(f: Frame, c: CatNow): V3 | null {
+    const g = c.gaze; if (c.activity !== "window" || !Array.isArray(g)) return null; const w = roomWindows(f.at, f.W, f.H).find((v) => g[0] > v.x - 2 && g[0] < v.x + v.w + 2 && g[1] > v.y - 2 && g[1] < v.y + v.h + 2);
+    return w ? [worldX(f.room, w.x + w.w / 2), wallY(f.room, w.y) - paneH(f.room, w.h) / 2, 0] : null;
+  }
+  private poseOf(f: Frame, c: CatNow, s: { x0: number; top: { x: number; z: number } | null; box: Furn | null; held: boolean; air: boolean; pane: V3 | null; toy: Thing | null; stride: number }): Pose {
+    const b = this.body, cam = f.cam.yaw, dg = c.gait - this.gait0, mill = s.box && c.mode === "walk" && dg > 0 && dg < 0.5 ? dg * MILL : 0, seat = s.top ?? s.box, toward = (x: number, z: number) => Math.atan2(x - b.x, z - b.z);
+    const on: Pose["on"] = s.held ? "hand" : seat ? "seat" : s.air ? "air" : c.mode === "walk" ? "walk" : "floor";
+    let face: number | null = null;
+    if (mill && s.box) face = s.box.yaw + (Math.sign(c.turn) * Math.PI) / 2; else if (s.held) face = cam + c.turn * 0.75;
+    else if (c.mode === "act") face = s.pane ? toward(s.pane[0], 0) : s.toy ? toward(s.toy.x, s.toy.z) : this.waving(c) ? cam + c.turn * 1.1 : cam + c.turn * 0.75; else if (on === "seat" && !s.air) face = cam + c.turn * 0.75;
+    return { on, x: s.x0, seat: seat ? { x: seat.x, z: seat.z } : undefined, hand: s.held ? { z: this.pointer.handZ, k: c.hold[0], d: c.hold[1] } : undefined, face, cam, gaze: this.gazeOf(f, c, s.pane, s.toy), mill, stride: s.stride };
+  }
+  /** 보는 것: 엔진이 고른 것을 입체의 자리로 옮긴다. 엔진이 두리번거릴 때는 들른 까닭(물건·창문)을 먼저 본다 */
+  private gazeOf(f: Frame, c: CatNow, pane: V3 | null, toy: Thing | null): Gaze | null {
+    const h = this.head, r = f.room, g = c.gaze, eye = (p: V3 | null) => (p ? gazeTo(h, p) : null); if (pane) return gazeTo(h, pane); if (g === "mouse") return eye(this.pointer.eyeing(h)); if (g === "away") return eye(this.pointer.eyeing(h, true));
+    if (g) { const u = (g[0] - c.x) * r.k, up = this.at[1] + (f.stage.floorY - c.lift - g[1]) * r.k; if (toy) return gazeTo(h, [toy.x, Math.min(up, toy.tall), toy.z]); if (this.waving(c)) return gazeTo(h, [worldX(r, g[0]), up, wandZ(r)]); return gazeTo(h, [this.at[0] + u * Math.cos(this.fold) + 11 * Math.sin(this.fold), up, this.at[2] - u * Math.sin(this.fold) + 11 * Math.cos(this.fold)]); }
+    if (this.lookLeft > 0 && this.errand?.look) return gazeTo(h, this.errand.look); return { yaw: this.body.dir + c.look[0] * 0.3, pitch: -c.look[1] * 0.14 };
+  }
+  /** 소품 판이 선 각: 활동 소품은 카메라를 따라 돌고, 입에 문 것과 걸으며 쓰는 것은 몸이 향한 쪽을 따라간다 */
+  private foldOf(f: Frame, c: CatNow, pane: boolean, k: number): number {
+    if (pane) return 0; const side = c.turn < 0 ? -1 : 1, d = this.body.dir, to = c.carry || (c.activity && c.mode === "walk") ? Math.atan2(-side * Math.cos(d), side * Math.sin(d)) : f.cam.yaw; return wrap(this.fold + wrap(to - this.fold) * k);
+  }
+  private rootAt(c: CatNow, x: number, y: number, z: number): Mat4 { const d = this.body.dir; return c.rot ? mul(place(x, y + 14, z, d), mul(place(0, 0, 0, 0, c.rot * 0.8), place(0, -14, 0))) : place(x, y, z, d); }
+  /** 발밑. 들렸으면 목덜미가 손에 오게 옮기고, 놓으면 그 차이가 금세 사라진다 */
+  private stand(f: Frame, c: CatNow, n: Model, e: (rate: number) => number): V3 {
+    const { room: r } = f, b = this.body, y0 = c.lift * r.k * this.rise, grip = this.ctrl.held, m = this.rootAt(c, b.x, y0, b.z), nape = at3(m, [NAPE[0], NAPE[1] + n.m.lift, NAPE[2]]), to = grip ? [worldX(r, grip[0]) - nape[0], worldY(r, grip[1]) - nape[1], b.z - nape[2]] : [0, 0, 0];
+    this.hang = this.hang.map((v, i) => v + (to[i] - v) * e(grip ? 18 : 9)) as V3; return [b.x + this.hang[0], Math.max(0, y0 + this.hang[1]), b.z + this.hang[2]];
+  }
+  /** 쓰다듬기: 머리가 손 쪽으로 기울고 눌린다. 톡 치면 몸이 출렁인다 */
+  private nuzzle(f: Frame, c: CatNow, M: CatMatrices, k: number) {
+    if (this.pats < 0) this.pats = c.pats; else if (c.pats !== this.pats) { this.pats = c.pats; if (!this.calm) this.jelly.poke(0.4); } this.pet += (+(c.lean && !!this.pointer.px) - this.pet) * k;
+    const side = this.pointer.side(this.head), a = this.body.dir - f.cam.yaw, p = this.calm ? 0 : Math.max(-0.08, Math.min(0.16, c.press * 0.4)); if (this.pet < 0.01 && Math.abs(p) < 0.004) return;
+    M.head = mul(M.head, around([0, 12, 5], place(0, 0, 0, 0, this.pet * (side * Math.sin(a) * 0.2 - 0.1), -this.pet * side * Math.cos(a) * 0.24, [1 + p * 0.5, 1 - p, 1 + p * 0.5])));
+  }
+  /** 꼬리로 하는 말은 바뀔 때 휙 튀지 않게 섞는다. 가구 위에서는 꼬리가 바닥에 안 걸린다 */
+  private tailOf(f: Frame, c: CatNow, n: Model, pose: CatPose, M: CatMatrices, y: number, e: (rate: number) => number): Mat4[] {
+    const s = this.say, sign = c.sign, want = { up: sign === "up" || sign === "quiver" || sign === "question" || sign === "angry", down: sign === "down", shake: sign === "quiver", wag: sign === "thump", puff: sign === "puff" || sign === "angry" };
+    for (const k of Object.keys(want) as (keyof typeof want)[]) s[k] += (+want[k] - s[k]) * e(k === "puff" ? 12 : 7);
+    const rest = tailRest(pose, M.hip, n.m.tail.length, s);
+    if (y >= 1) n.chain = null; else if (!n.chain) n.chain = new Chain(rest, [0, ...n.m.tailR.map((w) => w * 0.9)]); else n.chain.step(Math.min(f.dt, 0.05), rest);
+    const tail = tailMatrices(n.chain ? n.chain.p : rest, M.hip), fat = 1 + s.puff * 0.55; return s.puff > 0.01 ? tail.map((m) => mul(m, place(0, 0, 0, 0, 0, 0, [fat, fat, 1]))) : tail;
+  }
+  private figureOf(n: Model, M: CatMatrices, tail: Mat4[], mood: CatMood): Part[] {
+    const [gx, gy] = this.body.eye, key = `${mood}|${gx}|${gy}`, eye = this.jelly.eye; let face = n.faces.get(key); if (!face) n.faces.set(key, (face = this.view.upload(catFace(n.look.cat, mood, [gx, gy]))));
+    return [{ mesh: n.up.body, m: M.body }, { mesh: n.up.head, m: M.head, head: true }, { mesh: face, head: true, top: true, m: Math.abs(eye - 1) > 0.01 ? mul(M.head, around([0, 19.2, 0], place(0, 0, 0, 0, 0, 0, [1, eye, 1]))) : M.head },
+      ...n.up.tail.map((mesh, i) => ({ mesh, m: tail[i] })), ...n.up.legs.map((mesh, i) => ({ mesh, m: M.legs[i] })), ...n.up.drape.map((mesh, i) => ({ mesh, m: M.drape[i] }))];
+  }
+  private gearOf(n: Model, M: CatMatrices, tail: Mat4[], c: CatNow, spell: boolean): Part[] {
+    const { on, crown } = n, out: Part[] = []; if (on.head && !spell && !c.magic?.hat) out.push({ mesh: on.head, head: true, m: mul(M.head, place(0, crown.y - 6 * 0.308, crown.z)) }); if (on.neck) out.push({ mesh: on.neck, m: M.body });
+    if (on.tail) { const i = Math.min(tail.length - 1, Math.floor(tail.length * WEAR_TAIL_AT)); for (const q of [-1, 1]) out.push({ mesh: on.tail, m: mul(tail[i], mul(place(q * (n.m.tailR[i] + 0.4), 0, -TAIL_STEP / 2, 0, -Math.PI / 2, 0), place(0, 0, 0, (q * Math.PI) / 2))) }); } // 꼬리 양옆에 하나씩: 어느 쪽에서 봐도 보이게
+    if (c.phones > 0.01) { on.phones ??= this.view.upload(phonesOf(this.f!.ink, crown)); out.push({ mesh: on.phones, m: mul(M.head, place(0, 6 * (1 - c.phones), 0, 0, 0, 0, 0.85 + 0.15 * c.phones)) }); } return out;
+  }
+  /** 고깔모자와 지팡이: 방에서 부리는 마법(별빛은 소품 그림에 있다)과 마당으로 나갈 때의 변신 */
+  private magic(f: Frame, c: CatNow, n: Model, M: CatMatrices, parts: Part[], spell: ReturnType<Morph["spell"]>, e: (rate: number) => number) {
+    const w = this.wand, [x, y, z] = this.at, here = place(x, y, z); w.on += ((c.magic && !spell ? 1 : 0) - w.on) * e(9); if (c.magic) w.tilt += (-0.35 - c.magic.aim * 0.9 - w.tilt) * e(12); if (!spell && w.on <= 0.02) return;
+    const g = (n.magic ??= this.wizard(n)), [hx, hy, hz] = g.w.at;
+    if (!spell) { const k = w.on, dir = c.turn < 0 ? -1 : 1; if (!n.on.head || c.magic?.hat) parts.push({ mesh: g.hat, m: mul(M.head, place(hx, hy + 6 * (1 - k), hz, 0, 0, 0, k)) }); parts.push({ mesh: g.staff, m: mul(here, place(dir * 14, 17, 9, 0, 0, dir * w.tilt, k)) }); return; }
+    const s = spell.staff, left = 1 - Math.min(1, this.morph.spread * 3); if (spell.hat > 0) parts.push({ mesh: g.hat, m: mul(M.head, place(hx, hy + spell.drop, hz, 0, 0, 0, spell.hat)) });
+    if (s.size > 0) { const m = mul(here, place(s.x, s.y, s.z, 0, 0, s.tilt, s.size)); parts.push({ mesh: g.staff, m }); if (this.morph.spread < 0.1) f.sheer.push({ mesh: g.halo, m: f.view.face(m[4] * 12 + m[12], m[5] * 12 + m[13], m[6] * 12 + m[14], 9 * s.size) }); }
+    if (left > 0) for (const q of spell.sparks) f.out.push({ mesh: g.spark, m: mul(here, place(q.x, q.y, q.z, (f.ms / 1000) * 3, 0, 0, q.size * left)) });
+    if (spell.flash * left > 0.02) f.sheer.push({ mesh: g.halo, m: f.view.face(x, y + 15, z + 12, 34 * spell.flash * (0.6 + 0.4 * left)) });
+  }
+
+  // ── 덩어리 ──
+  private wizard(n: Model): NonNullable<Model["magic"]> { const w = wizardOf(n.look.cat, n.m.head), up = (d: MeshData) => this.view.upload(d); return { w, hat: up(w.hat), staff: up(w.staff), spark: up(w.spark), halo: up(glowDisc(w.glow)) }; }
+  private modelOf(look: CatLook, tone: string): Model {
+    const old = this.model; if (old && old.look.cat === look.cat && old.look.wear === look.wear && old.look.gear === look.gear && old.tone === tone) return old; if (old) this.free(old);
+    const m = catMeshes(look.cat, look.wear), up = (d: MeshData) => this.view.upload(d), maybe = (d: MeshData | null | undefined | false) => (d ? up(d) : undefined), { gear } = look; setShapeAccent(tone);
+    return (this.model = {
+      look, tone, m, crown: crownOf(m.head), up: { body: up(m.body), head: up(m.head), drape: (m.drape?.rows ?? []).map(up), tail: m.tail.map(up), legs: m.legs.map(up) },
+      on: { head: maybe(gear.head && standing("head", gear.head)), neck: maybe(gear.neck && aroundNeck(gear.neck)), tail: maybe(gear.tail && standing("tail", gear.tail)) }, faces: new Map(), chain: null, magic: null,
+    });
+  }
+  private free(n: Model) { const { up, magic } = n; for (const m of [up.body, up.head, ...up.drape, ...up.tail, ...up.legs, ...n.faces.values(), ...Object.values(n.on), ...(magic ? [magic.hat, magic.staff, magic.spark, magic.halo] : [])]) if (m) this.view.free(m); }
+}

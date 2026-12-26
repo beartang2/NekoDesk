@@ -9,6 +9,7 @@ import { shapeCell, validateShape, shapeBounds, shapeTop, drawShape, edgeBlur, h
 import { motionOf, onStir } from "./stir.js";
 import { pixelCell, pixelFine } from "./pixelate.js";
 import { roomWindows, windowBox } from "./room-window.js";
+import { voxelStage } from "./stage-scale.js";
 
 export const DECOR_SIZE = 96;  // 한 변(S 단위). 32 → 64 → 96: 사용자가 두 번 키웠다(아직 작다). 배율 0.5~3 은 이 기준
 export const WALL_GAP = 18;    // 물건 바닥이 바닥에서 이만큼(S) 넘게 떠 있으면 벽 영역이다(그 아래는 바닥에 놓인다)
@@ -76,8 +77,8 @@ export const ROOM_CAP_CATS = (0.8 * 240) / CAT_H;
 export function capPx(at, g) {
   if (at === "screen") return 3 * CAT_H * g.S;
   // 방: 고양이 키 1.92배(방 배율 0.82 라 S ≤ 0.82·바닥/240 — 맥·폰 모두 방 높이의 66% 쯤, stage-scale ROOM_K). 방 높이의 80% 는 그 위 안전선
-  if (at === "sidebar") return Math.min(0.8 * g.floorY, ROOM_CAP_CATS * CAT_H * g.S);
-  if (at === "dock") return Math.min(g.floorY, ROOM_CAP_CATS * CAT_H * g.S);
+  if (at === "sidebar") return Math.min(Math.max(0, 0.8 * g.floorY), ROOM_CAP_CATS * CAT_H * g.S);
+  if (at === "dock") return Math.min(Math.max(0, g.floorY), ROOM_CAP_CATS * CAT_H * g.S);
   return Infinity;
 }
 /**
@@ -117,6 +118,11 @@ export const FURNITURE_SLOTS = { sidebar: 2, dock: 4 };
 export function furnitureSlots(at, W) {
   const n = FURNITURE_SLOTS[at] ?? 0, w = n ? W / n : 0;
   return Array.from({ length: n }, (_, i) => ({ x: (i + 0.5) * w, w }));
+}
+/** 놓인 가구의 가로 가운데와 칸 폭. 복셀 방에서는 자유 자리(u — 방 폭의 비율)가 있으면 거기, 2D 방은 늘 칸이다. 칸이 없으면 undefined */
+export function furnitureX(place, W) {
+  const s = furnitureSlots(place.at, W)[place.slot];
+  return s && Number.isFinite(place.u) && voxelStage(place.at) ? { x: place.u * W, w: s.w } : s;
 }
 /** 벽 v = 1 이면 물건 위가 무대 위에서 10 아래 */
 export const wallSpan = (h, g) => Math.max(1, g.floorY - h - 10 * g.S);

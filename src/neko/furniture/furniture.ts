@@ -3,7 +3,7 @@ import { emit, listen } from "@tauri-apps/api/event";
 import { settingsApi } from "../../api/tauri";
 import { giftFeedback } from "../confidence";
 import { hasMotion, hasSheer, validateShape, type GiftShape } from "../engine/gift-shape";
-import { FURNITURE_SLOTS, furnitureSlots, type DecorTop } from "../engine/decor-draw";
+import { FURNITURE_SLOTS, furnitureX, type DecorTop } from "../engine/decor-draw";
 import { freeSurfaces, furnitureSurfaces } from "../engine/furniture-art";
 import { cleanShownText } from "../../lib/replyTags";
 import { checkFurniture, oldFurnitureAsFree, seatIfNone, type FurnUse } from "./furnitureUses";
@@ -323,9 +323,8 @@ export function orphansOnFurniture(gifts: { id: string; placed?: { surface: stri
  * 엔진(layoutFurniture)과 같은 칸·면·번호라 빈 방 그림(RoomGifts)·선물함 끌어 놓기(giftDrop)가 엔진과 같은 자리(surface "furniture")를 쓴다
  */
 export function holdTops(items: FurnitureItem[], at: "sidebar" | "dock", W: number, floorY: number, S: number): DecorTop[] {
-  const slots = furnitureSlots(at, W);
   return placedAt(items, at).flatMap((f) => {
-    const slot = slots[f.place!.slot];
+    const slot = furnitureX(f.place!, W);
     if (!slot || (!isArtKind(f) && !f.shape)) return [];
     const list = isArtKind(f) ? undefined : freeSurfaces(f.uses, S, slot.w, f.shape, floorY);
     return furnitureSurfaces(f.kind, S, slot.w, list, f.shape).flatMap((sf, i) => (sf.hold && !sf.off ? [{ fid: f.id, i, x0: slot.x + sf.x0, x1: slot.x + sf.x1, y: floorY - sf.y }] : []));

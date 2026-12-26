@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { createNeko, type NekoController } from "./neko-engine";
+import { createNeko, type NekoController, type NekoPicker } from "./neko-engine";
 import { validateShape } from "./gift-shape";
 
 /** 복셀 무대가 읽는 stage 와 누른 자리 바꾸기(setPointMap). 그리기는 쉬고(setShown false) 시간만 흘린 채로 본다 */
@@ -27,30 +27,24 @@ it("누른 자리를 바꿔 읽고, null 이면 그대로다", () => {
   cv.dispatchEvent(new MouseEvent("pointerdown", { clientX: 40, clientY: 50, bubbles: true })); expect(seen).toContainEqual([40, 50]); const n = seen.length;
   c.setPointMap(null); cv.dispatchEvent(new MouseEvent("pointerdown", { clientX: 41, clientY: 50, bubbles: true })); expect(seen.length).toBe(n);
 });
-it("복셀: 끄는 물건은 가리킨 자리(setPlacer)에 놓이고, 던져지거나 링을 기다리지 않는다. 그냥 누르면 안 옮긴다", () => {
-  const moved: unknown[] = [], calls: string[] = [], spot = { surface: "floor" as const, u: 0.3, z: 0.75 }; c.on("decorMove", (m) => moved.push(m));
-  c.setDecor([{ id: "a", shape: validateShape({ parts: [{ t: "circle", x: 0, y: -10, r: 10, c: "red" }] }), surface: "floor", u: 1 }]); let g = c.stage.gifts[0]; const at = [g.x, g.bottom - g.h / 2];
-  c.setPlacer({ pick: () => "a", cat: () => false, start: (id) => { calls.push("start " + id); }, move: () => { calls.push("move"); return spot; }, end: () => { calls.push("end"); }, furnitureAt: () => null, grab: () => false, slide() {}, settle() {} });
-  const fire = (t: string, x: number, y: number) => cv.dispatchEvent(Object.assign(new MouseEvent(t, { clientX: x, clientY: y, bubbles: true }), { pointerId: 1, pointerType: "mouse" }));
-  fire("pointerdown", at[0], at[1]); fire("pointerup", at[0], at[1]); expect(moved).toEqual([]); expect(calls).toEqual(["start a", "end"]);
-  fire("pointerdown", at[0], at[1]); fire("pointermove", at[0] - 60, at[1] - 80); expect(c.stage.gifts[0].drag).toBe(true); fire("pointerup", at[0] - 60, at[1] - 80);
-  expect(moved).toEqual([{ id: "a", ...spot, rot: 0 }]); g = c.stage.gifts[0]; expect(g).toMatchObject({ drag: false, z: 0.75, wall: false }); expect(g.bottom).toBeCloseTo(194); c.advance(1); expect(moved.length).toBe(1);
-  c.setPlacer(null);
+const picker = (over: Partial<NekoPicker> = {}): NekoPicker => ({ pick: () => null, cat: () => false, furnitureAt: () => null, ...over });
+const press = (t: string, x: number, y: number) => cv.dispatchEvent(Object.assign(new MouseEvent(t, { clientX: x, clientY: y, bubbles: true, cancelable: true }), { pointerId: 1, pointerType: "mouse" }));
+it("복셀: 보이는 물건을 눌러도 옮겨지지 않는다(옮기기는 꾸미기 모드). 네코를 누르면 잡힌다", () => {
+  cv.setPointerCapture = () => {}; const moved: unknown[] = []; let hold = 0; c.on("decorMove", (m) => moved.push(m)); c.on("hold", () => { hold++; });
+  c.setDecor([{ id: "a", shape: validateShape({ parts: [{ t: "circle", x: 0, y: -10, r: 10, c: "red" }] }), surface: "floor", u: 1 }]); const g = c.stage.gifts[0], at = [g.x, g.bottom - g.h / 2] as const;
+  c.setPicker(picker({ pick: () => "a" })); press("pointerdown", ...at); press("pointermove", at[0] - 60, at[1] - 60); press("pointerup", at[0] - 60, at[1] - 60); expect([moved.length, hold]).toEqual([0, 0]); expect(c.stage.gifts[0].x).toBeCloseTo(g.x);
+  c.setPicker(picker({ cat: () => true })); press("pointerdown", 5, 5); expect(hold).toBe(1); press("pointermove", 40, 5); expect(c.stage.cat.mode).toBe("grabbed"); press("pointerup", 40, 5); expect(c.stage.cat.mode).toBe("fall");
 });
-it("복셀: 가구를 누르면 끌기가 저쪽(placer)으로 가고, 놓으면 끝을 알린다. 올라앉은 네코는 옮겨진 가구에 실려 간다", () => {
-  const calls: string[] = [], one = (slot: number) => [{ id: "base:cattower", kind: "cattower", at: "sidebar", slot }]; c.setFurniture(one(0) as never);
-  c.setPlacer({ pick: () => null, start() {}, move: () => null, end() {}, furnitureAt: () => "base:cattower", grab: () => { calls.push("grab"); return true; }, slide: (x) => { calls.push(`slide ${x}`); }, settle: (keep) => { calls.push(`settle ${keep}`); } });
-  const fire = (t: string, x: number, y: number) => cv.dispatchEvent(Object.assign(new MouseEvent(t, { clientX: x, clientY: y, bubbles: true }), { pointerId: 1, pointerType: "mouse" }));
-  fire("pointerdown", 3, 3); fire("pointermove", 60, 5); fire("pointerup", 60, 5); expect(calls).toEqual(["grab", "slide 60", "settle true"]); fire("pointermove", 90, 5); expect(calls.length).toBe(3); c.setPlacer(null);
-  c.act("cattower"); for (let i = 0; i < 400 && !c.stage.cat!.on; i++) c.advance(0.1); for (let i = 0; i < 20; i++) c.advance(0.1);
-  if (c.perch) { const was = c.stage.cat!.x, f0 = c.stage.furniture[0].x; c.setFurniture(one(1) as never); expect(c.stage.cat!.x - was).toBeCloseTo(c.stage.furniture[0].x - f0, 0); expect(c.stage.cat!.lift).toBeGreaterThan(5); } else throw new Error("캣타워에 안 올라갔다");
+it("올라앉은 네코는 옮겨진 가구에 실려 간다", () => {
+  const one = (slot: number) => [{ id: "base:cattower", kind: "cattower", at: "sidebar", slot }]; c.setFurniture(one(0) as never); c.act("cattower"); for (let i = 0; i < 400 && !c.stage.cat!.on; i++) c.advance(0.1); for (let i = 0; i < 20; i++) c.advance(0.1); if (!c.perch) throw new Error("캣타워에 못 올랐다");
+  const was = c.stage.cat!.x, f0 = c.stage.furniture[0].x; c.setFurniture(one(1) as never); expect(c.stage.cat!.x - was).toBeCloseTo(c.stage.furniture[0].x - f0, 0); expect(c.stage.cat!.lift).toBeGreaterThan(5);
+});
+it("입체 몸(setMover)이 있으면 바닥 걸음은 저쪽이 옮기고, 다 왔다고 하면 선다. 어슬렁거릴 곳도 저쪽이 고른다", () => {
+  const seen: number[] = []; let left = 5; c.setMover!({ walk: (_dt, x, target) => { seen.push(target); left--; return { x: x + 1, far: 1, done: left <= 0 }; }, off: (x, want) => Math.abs(x - want) + 500, reach: () => null, roam: () => ({ x: 60, rest: 5 }), leap: (v) => v, over: () => true });
+  const x0 = c.stage.cat.x; c.walkTo(x0 + 40); expect(c.stage.cat.mode).toBe("walk"); c.advance(0.2); expect(c.stage.cat.mode).toBe("idle"); expect(c.stage.cat.x).toBeCloseTo(x0 + 5, 1); expect(seen[0]).toBeCloseTo(x0 + 40, 0);
+  left = 3; c.setWander(true); for (let i = 0; i < 600 && c.stage.cat.mode !== "walk"; i++) c.advance(0.1); expect(c.stage.cat.mode).toBe("walk"); c.setMover!(null);
 });
 it("마당에서 걸어 나간 채 창이 다시 뜨면 화면 안에 선다. 안에 있으면 그대로", () => {
   const y = document.createElement("canvas"); document.body.append(y); const n = createNeko(y, { world: true, transparent: true, scale: 1, wander: false } as never), x = () => n.stage.cat!.x, W = n.stage.W;
   const was = x(); n.comeBack(); expect(x()).toBe(was); n.enterFrom("left"); expect(x()).toBeLessThan(0); n.comeBack(); expect(x()).toBeCloseTo(W * 0.12, 0); n.enterFrom("right"); expect(x()).toBeGreaterThan(W); n.comeBack(); expect(x()).toBeCloseTo(W * 0.88, 0);
-});
-it("복셀: 물건이 네코보다 앞에 있으면 겹친 데를 눌러도 네코가 아니라 물건 쪽이다", () => {
-  cv.setPointerCapture = () => {}; let hold = 0, front = false; c.on("hold", () => { hold++; }); const cat = c.stage.cat!, at = [cat.x, 150], down = () => cv.dispatchEvent(Object.assign(new MouseEvent("pointerdown", { clientX: at[0], clientY: at[1], bubbles: true }), { pointerId: 2, pointerType: "mouse" })), up = () => cv.dispatchEvent(Object.assign(new MouseEvent("pointerup", { clientX: at[0], clientY: at[1], bubbles: true }), { pointerId: 2, pointerType: "mouse" }));
-  expect(c.hit(at[0], at[1])).toBe(true); const grabs: number[] = []; c.setPlacer({ pick: () => null, cat: () => !front, start() {}, move: () => null, end() {}, furnitureAt: () => null, grab: () => { grabs.push(1); return false; }, slide() {}, settle() {} });
-  down(); up(); expect(grabs).toEqual([]); expect(hold).toBeGreaterThan(0); front = true; down(); up(); expect(grabs).toEqual([1]);
 });

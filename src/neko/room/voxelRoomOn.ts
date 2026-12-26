@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import { IS_PHONE } from "../../lib/platform";
 import { useDevTools } from "../devTools";
 import { setVoxelK } from "../engine/stage-scale";
-import type { NekoPlacer } from "../engine/neko-engine";
+import type { NekoPicker } from "../engine/neko-engine";
 
 /**
  * 복셀 방·거실을 쓰나(개발자 칸 스위치 — 맥만). 3D 를 못 여는 기기면 켜도 지금 2D 그대로다. 폰은 발열을 잰 뒤에 정한다(사용자 2026-12-24)
@@ -27,7 +27,7 @@ export const gathers = () => performance.now() - gatherAt < 2500;
 export const gathered = () => { gatherAt = -Infinity; };
 
 /** 지금 복셀 화면의 자리 바꾸기(화면 px ↔ 2D 무대 px). 카메라가 돌면 같이 바뀐다. 복셀이 꺼져 있으면 null */
-export interface VoxelMap { /** 물건 끌어 놓기(네코가 없는 빈 방도 같은 것을 쓴다) */ placer: NekoPlacer; toStage(x: number, y: number): [number, number]; toScreen(x: number, y: number): [number, number];
+export interface VoxelMap { /** 이 점에 보이는 것(네코가 없는 빈 방도 같은 것을 쓴다) */ picker: NekoPicker; toStage(x: number, y: number): [number, number]; toScreen(x: number, y: number): [number, number];
   /** 마지막 마우스의 화면 자리 */ pointer(): [number, number] | null; /** 놓인 물건·가구의 화면 오른쪽 위(메뉴 자리) */ corner(id: string): [number, number] | null; /** 보이는 머리의 화면 자리와 반지름(말풍선) */ head(): { x: number; y: number; r: number } | null }
 const maps: Record<"sidebar" | "dock", VoxelMap | null> = { sidebar: null, dock: null };
 export const setVoxelMap = (at: "sidebar" | "dock", m: VoxelMap | null) => { maps[at] = m; };

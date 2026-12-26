@@ -19,10 +19,11 @@ export interface Room {
   /** 네코가 다니는 앞뒤 자리, 그 뒤의 바닥 물건 자리(2D 처럼 네코가 앞이다) */ lane: number; shelf: number;
   /** 2D 벽(이음매 위) 1px 이 복셀 벽에서 얼마: 바닥이 깊어진 만큼 벽이 낮아져, 창문과 벽에 건 것을 그 높이에 맞춰 줄인다 */ wall: number;
 }
-export type Shot = "front" | "corner";
+/** 정면 · 모서리 · 꾸미기(위에서 비스듬히 내려다본다) */
+export type Shot = "front" | "corner" | "decor";
 export interface Cam { yaw: number; pitch: number; half: number; at: V3 }
 
-const FRONT = 0.25, CORNER = { yaw: 0.62, pitch: 0.42 }, SLAB = 4.4;
+const FRONT = 0.25, CORNER = { yaw: 0.62, pitch: 0.42 }, DECOR = { pitch: 0.78, wall: 46 }, SLAB = 4.4;
 /** 모서리 구도의 배율은 이 폭(기본 사이드바)의 방이 꽉 차는 크기 하나다. 지금 폭에 맞춰 늘이지 않아 창을 넓혀도 네코와 물건의 크기가 그대로다(이보다 좁아 방이 안 들어올 때만 줄인다) */
 const CORNER_W = 228;
 export function roomOf(place: RoomPlace, stage: Stage): Room {
@@ -32,6 +33,9 @@ export function roomOf(place: RoomPlace, stage: Stage): Room {
 /** 정면은 벽과 바닥이 화면을 꽉 채운다. 모서리에서는 방 폭이 다 들어오고, 넘치는 벽 위쪽만 화면 밖이다. 두 구도 모두 1px 이 세계로 얼마인지는 무대 크기와 상관없다 */
 export function camOf(r: Room, shot: Shot, aspect: number): Cam {
   if (shot === "front") { const half = (r.stage.H * r.k) / 2; return { yaw: 0, pitch: FRONT, half, at: [0, half / Math.cos(FRONT), r.d] }; }
+  if (shot === "decor") { // 바닥 전체와 벽 아래쪽이 다 보이게. 들어오면 정면과 같은 배율이다
+    const { pitch, wall } = DECOR, [sp, cp] = [Math.sin(pitch), Math.cos(pitch)], need = r.d * sp + wall * cp + 6, half = Math.max((r.stage.H * r.k) / 2, need / 2), u = half - r.d * sp - 3; return { yaw: 0, pitch, half, at: [0, cp * u, -sp * u] };
+  }
   const { yaw, pitch } = CORNER, [sy, cy, sp, cp] = [Math.sin(yaw), Math.cos(yaw), Math.sin(pitch), Math.cos(pitch)], W = r.w / 2 + SLAB;
   const left = -W * cy - r.d * sy, right = W * cy, half = Math.max(((right - left) / 2 / aspect) * 1.02, (((CORNER_W * r.k + 2 * SLAB) * cy + r.d * sy) * 1.02 * r.stage.H) / 2 / CORNER_W), low = -(W * sy + r.d * cy) * sp - SLAB * cp;
   // 화면 가로 가운데 = 방 가로 가운데, 화면 아래 = 바닥 앞 모서리
@@ -82,6 +86,13 @@ function rug(r: Room, look: RoomLook): MeshData {
     g.set(i, 0, k, { c: side < 1 ? edge : side === 2 ? line : main, a: 1, e: false });
   }
   const m = meshOf(g); for (let i = 0; i < m.v.length; i += STRIDE) { m.v[i + 1] *= 0.2; m.v[i + 2] += z; } return m;
+}
+/** 꾸미기 모드의 바닥 칸: 한 칸은 또렷하게, 반 칸은 옅게. step = 반 칸(세계) */
+export function floorGrid(r: Room, ink: RGB, step: number): MeshData {
+  const b = new MeshBuilder(), up = [0, 1, 0], y = 0.75, W = r.w / 2, line = (x0: number, z0: number, x1: number, z1: number, a: number) => b.quad([[x0, y, z0], [x0, y, z1], [x1, y, z1], [x1, y, z0]], up, ink, a, 2);
+  for (let i = 0; i * step <= W; i++) for (const s of i ? [-1, 1] : [1]) { const t = i % 2 ? 0.16 : 0.26; line(s * i * step - t, 0, s * i * step + t, r.d, i % 2 ? 0.16 : 0.4); }
+  for (let i = 1; i * step <= r.d; i++) { const t = i % 2 ? 0.2 : 0.34; line(-W, i * step - t, W, i * step + t, i % 2 ? 0.16 : 0.4); }
+  return b.done();
 }
 /** 벽과 바닥이 만나는 구석의 그늘, 창으로 든 볕(맑은 낮). 비치는 면이라 방 덩어리 다음에 그린다 */
 export function roomLight(r: Room, look: RoomLook): MeshData {
