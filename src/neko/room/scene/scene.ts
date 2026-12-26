@@ -65,7 +65,7 @@ export class RoomScene {
     const live = ctrl?.stage, stage = live && Math.abs(live.W - W) < 2 && Math.abs(live.H - H) < 2 ? live : { ...emptyStage(at, W, H), cat: live?.cat ?? null }, room = roomOf(at, { W, H, S: stage.S, floorY: stage.floorY });
     view.resize(W, H, Math.min(2, window.devicePixelRatio || 1)); setShapeAccent(look.accent); const cam = this.camera(room, look.shot, W / H, dt), shell = this.shellOf(room, look.room), eye = viewIn(cam, W / H);
     const f: Frame = { at, W, H, ms, dt, calm: this.calm, resized: !!this.last && (this.last.W !== W || this.last.H !== H), tone: look.accent, ink: rgbOf(look.accent), room, cam, view: eye, stage, out: [{ mesh: shell.shell, m: place(0, 0, 0) }], sheer: [{ mesh: shell.sun, m: place(0, 0, 0) }], moving: !!this.glide };
-    this.last = f; if (look.shot === "decor") this.grid(f, shell.grid); ctrl?.repoint?.(); // 마우스는 가만히 있어도 카메라와 네코가 움직인다
+    this.last = f; if (this.arranger.tick(f)) f.moving = true; if (look.shot === "decor") this.grid(f, shell.grid); ctrl?.repoint?.(); // 마우스는 가만히 있어도 카메라와 네코가 움직인다
     this.furnish.draw(f); this.actor?.draw(f, look); this.shelf.sweep(); view.draw(eye.m, [...f.out, ...f.sheer], this.tone(f)); this.publish(f); if (f.moving) this.next(ms, stage.cat?.mode === "lie" ? 15 : 30); else this.was = 0;
   };
   /** 카메라: 구도를 바꾸면 0.7초에 걸쳐 돈다. 방 크기가 바뀌면 그 자리에서 맞춘다 */
@@ -82,6 +82,7 @@ export class RoomScene {
   private grid(f: Frame, mesh: GpuMesh) {
     f.sheer.push({ mesh, m: place(0, 0, 0) }); const c = this.furnish.carry, t = this.furnish.find(c?.id); if (!c || !t) return; const m = this.shelf.mark(c.ok ? f.ink : [226, 92, 86]);
     f.sheer.push({ mesh: m, m: c.on === "wall" ? place(c.x, c.y + t.tall / 2, 0.5, 0, 0, 0, [t.hw + 1.5, t.tall / 2 + 1.5, 1]) : place(c.x, c.y + 0.95, c.z, c.yaw, -Math.PI / 2, 0, [t.hw + 1.2, t.hz + 1.2, 1]) });
+    if (c.hang) { const { x, y, p } = c.hang, q = f.calm ? 1 : p; f.sheer.push({ mesh: this.shelf.mark(f.ink), m: place(x, y + t.tall / 2, 0.5, 0, 0, 0, [(t.hw + 1.5) * q, (t.tall / 2 + 1.5) * q, 1]) }); } // 벽에 걸리는 중: 걸릴 자리가 차오른다
   }
   /** 화면 쪽(메뉴·말풍선·쓰다듬기)이 읽는 자리 */
   private publish(f: Frame) {

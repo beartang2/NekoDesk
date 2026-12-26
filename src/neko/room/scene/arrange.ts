@@ -2,7 +2,7 @@
  * 꾸미기 모드(사용자 2026-12-26 — 동물의숲처럼): 물건과 가구를 끌어 반 칸씩 옮기고, 톡 누르면 45도씩 돌린다. 겹치는 자리에는 못 놓고 제자리로 돌아온다.
  * 그리는 것은 furnish 가 하고(carry), 여기는 끄는 손과 저장만 맡는다
  */
-import { spotOf, wallSpan } from "../../engine/decor-draw";
+import { hangStep, spotOf, wallSpan, type HangState } from "../../engine/decor-draw";
 import { useNekoFurniture } from "../../furniture/furniture";
 import { useNekoGifts } from "../../gifts";
 import type { Spot } from "../../voxel/voxel-body";
@@ -14,12 +14,13 @@ import type { Frame } from "./frame";
 import { TURN, type Furnishing, type Thing } from "./furnish";
 
 /** 들고 있는 것 */
-export interface Carry { id: string; /** 놓일 자리 */ x: number; y: number; z: number; /** 그 위로 떠 있는 높이 */ up: number; /** 45도 몇 번 */ turn: number; yaw: number; on: "floor" | "wall" | "top"; top: { fid: string; i: number } | null; /** 놓을 수 있는 자리인가 */ ok: boolean; /** 끌기 시작했나(누르기만 한 것과 가른다) */ moved: boolean }
+export interface Carry { id: string; /** 놓일 자리 */ x: number; y: number; z: number; /** 그 위로 떠 있는 높이 */ up: number; /** 45도 몇 번 */ turn: number; yaw: number; on: "floor" | "wall" | "top"; top: { fid: string; i: number } | null; /** 놓을 수 있는 자리인가 */ ok: boolean; /** 가만히 들고 있어 벽에 걸리는 중: 걸릴 자리와 찬 만큼(0~1) */ hang: { x: number; y: number; p: number } | null; /** 끌기 시작했나(누르기만 한 것과 가른다) */ moved: boolean }
 /** 이만큼(px) 움직여야 끌기다 */
 const SLOP = 5;
+const BACK: Spot = { x: 0, z: 0 };
 
 export class Arranger {
-  private grip: { thing: Thing; dx: number; dy: number; x0: number; y0: number; fu: number; /** 방금 있던 자리 */ from: Spot } | null = null;
+  private grip: { thing: Thing; dx: number; dy: number; x0: number; y0: number; fu: number; /** 방금 있던 자리 */ from: Spot; /** 마지막 손 자리 */ px: number; py: number; still: HangState | null } | null = null;
   constructor(private furnish: Furnishing, private frame: () => Frame | null, private ask: () => void) {}
   /** 이 점에 보이는 것(가장 앞) */
   at(px: number, py: number): Thing | null {
@@ -29,13 +30,21 @@ export class Arranger {
   get busy() { return !!this.grip; }
   down(px: number, py: number): boolean {
     const f = this.frame(), t = this.at(px, py); if (!f || !t || this.furnish.carry) return false; const foot = this.screenOf(f, t);
-    this.grip = { thing: t, dx: px - foot[0], dy: py - foot[1], x0: px, y0: py, fu: 0, from: { x: t.x, z: t.z } };
-    this.furnish.carry = { id: t.id, x: t.x, y: t.y, z: t.z, up: 0, turn: this.turnOf(t), yaw: this.turnOf(t) * TURN, on: t.wall ? "wall" : t.on ? "top" : "floor", top: t.on, ok: true, moved: false }; this.ask(); return true;
+    this.grip = { thing: t, dx: px - foot[0], dy: py - foot[1], x0: px, y0: py, fu: 0, from: { x: t.x, z: t.z }, px, py, still: null };
+    this.furnish.carry = { id: t.id, x: t.x, y: t.y, z: t.z, up: 0, turn: this.turnOf(t), yaw: this.turnOf(t) * TURN, on: t.wall ? "wall" : t.on ? "top" : "floor", top: t.on, ok: true, hang: null, moved: false }; this.ask(); return true;
   }
   move(px: number, py: number) {
-    const f = this.frame(), g = this.grip, c = this.furnish.carry; if (!f || !g || !c) return; if (!c.moved && Math.hypot(px - g.x0, py - g.y0) < SLOP) return; c.moved = true;
-    const t = g.thing, gift = t.type === "gift", a = aimAt(f.room, f.view.m, px - g.dx, py - g.dy, { hw: t.hw, hz: t.hz, tall: t.tall, yaw: c.yaw }, this.furnish.tops, { wall: gift && !isXmasId(t.id), top: gift && !isXmasId(t.id) && !this.framed(t.id) }, g.from);
-    g.from = a.from; this.put(c, a); if (a.on === "top") g.fu = a.fu; c.ok = this.fits(t, c); this.ask();
+    const f = this.frame(), g = this.grip, c = this.furnish.carry; if (!f || !g || !c) return; if (!c.moved && Math.hypot(px - g.x0, py - g.y0) < SLOP) return; c.moved = true; g.px = px; g.py = py;
+    const a = this.aim(f, g, c, g.from); g.from = a.from; this.put(c, a); if (a.on === "top") g.fu = a.fu; c.ok = this.fits(g.thing, c); this.ask();
+  }
+  private aim(f: Frame, g: NonNullable<Arranger["grip"]>, c: Carry, from: Spot): Aim & Hold {
+    const t = g.thing, free = t.type === "gift" && !isXmasId(t.id); return aimAt(f.room, f.view.m, g.px - g.dx, g.py - g.dy, { hw: t.hw, hz: t.hz, tall: t.tall, yaw: c.yaw }, this.furnish.tops, { wall: free, top: free && !this.framed(t.id) }, from);
+  }
+  /** 화면 한 장마다: 벽 앞에 든 채로 가만히 있으면 가리킨 벽에 걸린다(2D 와 같은 규칙과 시간 — hangStep). 재는 중이면 true */
+  tick(f: Frame): boolean {
+    const g = this.grip, c = this.furnish.carry; if (!g || !c?.moved) return false; const a = c.on === "floor" ? this.aim(f, g, c, BACK) : null, wall = a?.on === "wall" ? a : null;
+    g.still = hangStep(g.still, { x: g.px, bottom: g.py, wall: !!wall, started: true }, f.ms); const p = g.still?.p ?? 0; c.hang = wall && p > 0 && p < 1 ? { x: wall.x, y: wall.y, p } : null;
+    if (p >= 1) { g.from = BACK; g.still = null; this.move(g.px, g.py); } return !!g.still;
   }
   /** 손을 뗐다. 안 끌었으면 45도 돌린다 */
   async up(): Promise<void> {

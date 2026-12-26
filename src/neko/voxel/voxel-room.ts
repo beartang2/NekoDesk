@@ -23,7 +23,7 @@ export interface Room {
 export type Shot = "front" | "corner" | "decor";
 export interface Cam { yaw: number; pitch: number; half: number; at: V3 }
 
-const FRONT = 0.25, CORNER = { yaw: 0.62, pitch: 0.42 }, DECOR = { pitch: 0.78, wall: 46 }, SLAB = 4.4;
+const FRONT = 0.25, CORNER = { yaw: 0.62, pitch: 0.42 }, DECOR = 0.5, SLAB = 4.4;
 /** 모서리 구도의 배율은 이 폭(기본 사이드바)의 방이 꽉 차는 크기 하나다. 지금 폭에 맞춰 늘이지 않아 창을 넓혀도 네코와 물건의 크기가 그대로다(이보다 좁아 방이 안 들어올 때만 줄인다) */
 const CORNER_W = 228;
 export function roomOf(place: RoomPlace, stage: Stage): Room {
@@ -33,8 +33,8 @@ export function roomOf(place: RoomPlace, stage: Stage): Room {
 /** 정면은 벽과 바닥이 화면을 꽉 채운다. 모서리에서는 방 폭이 다 들어오고, 넘치는 벽 위쪽만 화면 밖이다. 두 구도 모두 1px 이 세계로 얼마인지는 무대 크기와 상관없다 */
 export function camOf(r: Room, shot: Shot, aspect: number): Cam {
   if (shot === "front") { const half = (r.stage.H * r.k) / 2; return { yaw: 0, pitch: FRONT, half, at: [0, half / Math.cos(FRONT), r.d] }; }
-  if (shot === "decor") { // 바닥 전체와 벽 아래쪽이 다 보이게. 들어오면 정면과 같은 배율이다
-    const { pitch, wall } = DECOR, [sp, cp] = [Math.sin(pitch), Math.cos(pitch)], need = r.d * sp + wall * cp + 6, half = Math.max((r.stage.H * r.k) / 2, need / 2), u = half - r.d * sp - 3; return { yaw: 0, pitch, half, at: [0, cp * u, -sp * u] };
+  if (shot === "decor") { // 바닥 앞 끝부터 벽 꼭대기까지 다 보이게(사용자 2026-12-26: 벽이 아래쪽만 보여 바닥 말고는 놓기 불편하다)
+    const [sp, cp] = [Math.sin(DECOR), Math.cos(DECOR)], need = r.d * sp + r.h * cp + 6, half = Math.max((r.stage.H * r.k) / 2, need / 2), u = half - r.d * sp - 3; return { yaw: 0, pitch: DECOR, half, at: [0, cp * u, -sp * u] };
   }
   const { yaw, pitch } = CORNER, [sy, cy, sp, cp] = [Math.sin(yaw), Math.cos(yaw), Math.sin(pitch), Math.cos(pitch)], W = r.w / 2 + SLAB;
   const left = -W * cy - r.d * sy, right = W * cy, half = Math.max(((right - left) / 2 / aspect) * 1.02, (((CORNER_W * r.k + 2 * SLAB) * cy + r.d * sy) * 1.02 * r.stage.H) / 2 / CORNER_W), low = -(W * sy + r.d * cy) * sp - SLAB * cp;
