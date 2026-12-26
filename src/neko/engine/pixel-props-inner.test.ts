@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const seen = vi.hoisted(() => [] as { ghost?: boolean; inner?: boolean; fine?: number }[]);
 vi.mock("./pixelate.js", async (orig) => { const m = await orig<typeof import("./pixelate")>(); return { ...m, pixelate: (src: never, o: never) => { seen.push(o); return m.pixelate(src, o); } }; });
 import { createNeko, type NekoController } from "./neko-engine";
+import { drawShape, setShapePixel, validateShape } from "./gift-shape";
 import { pixelCell, pixelFine, pixelInner } from "./pixelate";
 
 type Engine = NekoController & { step(n: number): void; draw(): void };
@@ -46,4 +47,13 @@ it("활동이 없어도 쓴 헤드폰은 소품 겹을 탄다 — 빠지면 도�
   vi.stubGlobal("devicePixelRatio", 2); vi.stubGlobal("ImageData", class { constructor(public data: Uint8ClampedArray, public width: number, public height: number) {} });
   const layers = (on: boolean) => { const n = createNeko(document.createElement("canvas"), { transparent: true, world: true, scale: 0.8, wander: false, appearance: { pixel: true, pixelSize: "normal" } }) as Engine; n.setGround(800); n.setHeadphones(on); n.step(240); seen.length = 0; n.draw(); n.step(12); n.draw(); const c = seen.filter((o) => o.ghost).length; n.destroy(); return c; };
   expect(layers(false)).toBe(0); expect(layers(true)).toBeGreaterThanOrEqual(2); // 고양이 뒤(먼 컵)와 앞(가까운 컵)
+});
+
+it("네코가 그린 그림 액자: 픽셀 모드에선 안의 그림도 도트 그림 한 장으로 찍는다 — 도트 틀 위에 원래 그림을 따로 칠하지 않는다", () => {
+  vi.stubGlobal("ImageData", class { constructor(public data: Uint8ClampedArray, public width: number, public height: number) {} });
+  const calls: string[] = [];
+  const main = new Proxy({} as Record<string, unknown>, { get: (_t, k: string) => (k === "getTransform" ? () => ({ a: 4, b: 0, c: 0, d: 4, e: 0, f: 0 }) : (/^(fill|stroke|drawImage)/.test(k) ? () => { calls.push(k); } : () => {})), set: () => true }) as never;
+  const box = { t: "rrect", x: 0, y: -11, rad: 1, rot: 0 }, shape = validateShape({ v: 1, parts: [{ ...box, w: 26, h: 22, c: "brown" }, { ...box, w: 21, h: 17, c: "white" }, { t: "circle", x: 0, y: -11, r: 4, c: "blue" }] });
+  setShapePixel(main, 4, 2); drawShape(main, shape, 0, 0, 4, 0, null, true);
+  expect(calls).toEqual(["drawImage"]);
 });

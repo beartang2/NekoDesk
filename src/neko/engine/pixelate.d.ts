@@ -42,6 +42,8 @@ export interface PixelOptions {
   shadeAmt: number;
   /** 0.5 면 끔. 작을수록 가늘고 어두운 무늬가 잘 남는다 */
   detail: number;
+  /** 칸 색을 고를 때 가까운 색(blend 안)을 한 무리로 센다 — 음영이 번지는 면의 가장자리에 톱니가 안 생긴다(소품용) */
+  steady: boolean;
   soft: number;
   softEdge: number;
   shadow: boolean;

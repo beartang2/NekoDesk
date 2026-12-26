@@ -348,7 +348,7 @@ describe("비침(a)", () => {
   });
 });
 
-describe("액자에 넣은 그림 가르기(framedOf — 픽셀 모드에서 틀만 도트로)", () => {
+describe("액자에 넣은 그림 가르기(framedOf — 틀·속지는 입체로, 그림은 납작하게)", () => {
   const frame = { t: "rrect", x: 0, y: -11, w: 26, h: 22, rad: 1.2, rot: 0, c: "brown" }, mat = { t: "rrect", x: 0, y: -11, w: 22, h: 18, rad: 0.4, rot: 0, c: "white" }, sun = { t: "circle", x: -3, y: -12, r: 4, c: "yellow" };
   it("네코가 그린 그림 액자: 앞의 두 도형이 틀·속지, 뒤가 그림", () => {
     const f = framedOf(validateShape({ v: 1, parts: [frame, mat, sun] }));

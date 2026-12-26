@@ -24,6 +24,13 @@ describe("pixelate: 칸 색 고르기", () => {
     expect(a[2]).toBeGreaterThan(RED[2] + 30);
   });
 
+  it("steady: 음영이 번지는 면은 가까운 색을 한 무리로 세어 넓은 쪽이 이긴다 — 색이 잘게 갈려도 경계 칸이 안 뒤집힌다(액자 속지의 톱니)", () => {
+    const c = canvas(5, 5); c.rect(0, 0, 2, 5, RED); for (let y = 0; y < 5; y++) c.rect(2, y, 5, y + 1, [246 - y * 9, 246 - y * 9, 246 - y * 9]); // 빨강 10 : 흰 음영 다섯 색 3씩(15)
+    const white = (steady: boolean) => at(pixelate(c, { cell: 5, samples: 5, steady }), 1, 1)[1] > 200;
+    expect(white(false)).toBe(false);
+    expect(white(true)).toBe(true);
+  });
+
   it("절반 넘게 덮인 칸만 몸이 된다 — 반투명 가장자리 없이 또렷하다", () => {
     const c = canvas(24, 8); c.rect(0, 0, 13, 8, RED); // 둘째 칸(8~16px)은 5/8 덮임, 셋째 칸은 빔
     const r = pixelate(c, { cell: 8, samples: 4 });

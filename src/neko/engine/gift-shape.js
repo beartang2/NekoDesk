@@ -498,7 +498,7 @@ function stampParts(ctx, shape, m, min, t) {
 
 /* ---------- 픽셀 모드(docs/neko-pixel-mode.md §4) ----------
    문맥에 표시해 두면(setShapePixel) 그 문맥에 그리는 모양(선물·액자·가구·꿈 속 물건)이 네코와 같은 크기의 도트로 나온다.
-   도형만 도트로 바꾸고 그림(img — 액자 안 그림)은 그 위에 원래대로 그린다(사용자 2026-12-19: 액자는 테두리만 도트).
+   도형은 다 도트로 바꾼다 — 네코가 그린 그림 액자는 안의 그림도(사용자 2026-12-26: 안쪽에 원래 그림이 그대로 보인다). 사진·낙서(img)만 그 위에 원래대로 그린다.
    도트 그림은 모양·크기마다 한 번 만들어 두고 다시 쓴다. 움직이는 도형(mv)이 있으면 1초에 12장으로 끊어 새로 만든다. */
 const PIXEL_CTX = new WeakMap();
 /**
@@ -556,15 +556,22 @@ export function pixelEllipse(ctx, cx, cy, rx, ry) {
   ctx.restore();
   return true;
 }
+/** 모양 전체를 지금 변환 자리에 원래 그림대로: 입체(기본) · 납작하게(flat) · 액자(frame)면 틀·속지만 입체로, 그림은 그 위에 납작하게 */
+function paintWhole(ctx, shape, m, min, t, flat, frame) {
+  const fr = !flat && frame ? framedOf(shape) : null;
+  if (flat) paintParts(ctx, shape, min, t);
+  else if (fr) { stampParts(ctx, fr.frame, m, min, t); paintParts(ctx, fr.picture, min, t); }
+  else stampParts(ctx, shape, m, min, t);
+}
 const SPRITE_PAD = 3, SPRITE_MAX = 240; // 둘레 여유(단위) · 간직하는 그림 수
 const sprites = new Map(); // 열쇠(모양·크기) → { cv, cols, rows, x0, y0, du }
 const moving = new WeakMap(); // 움직이는 모양(parts 배열) → 마지막에 만든 것 하나
 let spriteCv = null, spriteG = null;
-function spriteOf(shape, dpu, t, fine, flat) {
+function spriteOf(shape, dpu, t, fine, flat, frame) {
   const live = t != null && shape.parts.some((p) => p.mv), tq = live ? Math.round(t * 12) / 12 : null;
   let key = null;
   if (live) { const k = moving.get(shape.parts); if (k && k.tq === tq && k.dpu === dpu && k.fine === fine) return k.sp; }
-  else { key = dpu + "|" + fine + "|" + (flat ? "flat" : "") + "|" + accentKey(shape.parts) + "|" + jsonOf(shape.parts); const hit = sprites.get(key); if (hit) return hit; }
+  else { key = dpu + "|" + fine + "|" + (flat ? "flat" : frame ? "frame" : "") + "|" + accentKey(shape.parts) + "|" + jsonOf(shape.parts); const hit = sprites.get(key); if (hit) return hit; }
   const SPRITE_Q = fine > 1 ? 3 * fine : 5; // 도트 한 칸을 찍어 보는 px(잔 칸 하나에 3px)
   const b = shapeBounds(shape), du = 1 / dpu, sc = dpu * SPRITE_Q;
   // 바닥(y = 0)과 가운데(x = 0)가 도트 경계에 오게 상자를 잡는다
@@ -576,8 +583,8 @@ function spriteOf(shape, dpu, t, fine, flat) {
   if (spriteCv.width < w || spriteCv.height < h) { spriteCv.width = Math.max(spriteCv.width, w); spriteCv.height = Math.max(spriteCv.height, h); }
   spriteG.setTransform(1, 0, 0, 1, 0, 0); spriteG.clearRect(0, 0, w, h);
   spriteG.setTransform(sc, 0, 0, sc, -x0 * sc, -y0 * sc);
-  if (flat) paintParts(spriteG, shape, 1 / sc, tq); else stampParts(spriteG, shape, spriteG.getTransform?.() ?? null, 1 / sc, tq);
-  const r = pixelate(spriteG.getImageData(0, 0, w, h), { ...PIXEL_LOOK, cell: SPRITE_Q, ox: 0, oy: 0, samples: Math.min(5, SPRITE_Q), eyes: null, fine, inner: fine > 1 });
+  paintWhole(spriteG, shape, spriteG.getTransform?.() ?? null, 1 / sc, tq, flat, frame);
+  const r = pixelate(spriteG.getImageData(0, 0, w, h), { ...PIXEL_LOOK, cell: SPRITE_Q, ox: 0, oy: 0, samples: Math.min(5, SPRITE_Q), eyes: null, fine, inner: fine > 1, steady: true });
   const cv = document.createElement("canvas"); cv.width = r.cols; cv.height = r.rows;
   cv.getContext("2d").putImageData(new ImageData(r.data, r.cols, r.rows), 0, 0);
   const skip = r.fine || 1; // 결과의 한 칸 = 큰 칸의 1/skip. 첫 skip 칸·줄은 자투리(비어 있다)
@@ -587,11 +594,11 @@ function spriteOf(shape, dpu, t, fine, flat) {
   return sp;
 }
 /** 도트 그림을 지금 변환 자리에 찍는다. 돌리지 않은 그림은 기기 px 에 맞춰 칸마다 고르게, 돌린 것(구르는 중)은 변환 그대로 */
-function paintPixel(ctx, shape, m, cell, fine, t, flat) {
+function paintPixel(ctx, shape, m, cell, fine, t, flat, frame) {
   const unitDev = Math.hypot(m.a, m.b);
   if (!(unitDev > 0)) return false;
   const dpu = Math.max(1 / 16, Math.round((unitDev / cell) * 16) / 16);
-  const sp = spriteOf(shape, dpu, t, fine, flat);
+  const sp = spriteOf(shape, dpu, t, fine, flat, frame);
   if (!sp) return false;
   const smooth = ctx.imageSmoothingEnabled;
   ctx.imageSmoothingEnabled = false;
@@ -621,9 +628,8 @@ export function framedOf(shape) {
 }
 
 /**
- * frame = 액자 선물인가(선물의 frame 표시): 픽셀 모드에서 틀·속지만 도트로 바꾸고 안의 그림(도형)은 원래대로 그린다
+ * frame = 액자 선물인가(선물의 frame 표시): 틀·속지만 입체로, 안의 그림(도형)은 납작하게. 픽셀 모드에선 그림도 틀과 같은 도트로(사용자 2026-12-26)
  * flat = 입체 없이 납작하게(옷감 무늬 — 무늬가 구슬처럼 솟지 않게)
- * (사용자 2026-12-21: 액자의 프레임은 도트화되는 게 좋은데, 안의 그림은 픽셀화 안 되고 원본이 보였으면)
  */
 export function drawShape(ctx, shape, x, bottom, unit, edge = 0, t = null, frame = false, flat = false) {
   ctx.save();
@@ -644,19 +650,14 @@ export function drawShape(ctx, shape, x, bottom, unit, edge = 0, t = null, frame
   // 고양이처럼 아주 옅은 그림자로 가장자리만 띄운다(선 없이도 흰 물건이 밝은 바닥에 묻히지 않게).
   // 실루엣을 먼저 한 번 칠해 그림자를 바깥에만 두고, 도형은 그 위에 그림자 없이 칠한다.
   // 비치는 도형은 실루엣을 안 깐다 — 깔면 회색 밑칠과 그림자가 비쳐 탁해진다(가장자리 그림자는 안 비치는 도형에만)
-  // 픽셀 모드에선 도형을 도트 그림으로 바꿔 찍는다(가장자리 그림자 대신 윤곽선). 빛무리(위)와 그림(아래 — 액자 안 그림)은 그대로
-  const fr = frame ? framedOf(shape) : null; // 액자: 틀·속지만 도트·입체로, 그림은 그 위에 납작하게
-  if (fr && pix && paintPixel(ctx, fr.frame, m, pix.cell, pix.fine, t)) paintParts(ctx, fr.picture, min, t);
-  else if (pix && paintPixel(ctx, shape, m, pix.cell, pix.fine, t, flat)) { /* 찍었다 */ }
-  else {
+  // 픽셀 모드에선 도형을 도트 그림으로 바꿔 찍는다(가장자리 그림자 대신 윤곽선). 빛무리(위)와 사진·낙서(아래 — img)는 그대로
+  if (!(pix && paintPixel(ctx, shape, m, pix.cell, pix.fine, t, flat, frame))) {
     if (edge > 0) {
       ctx.save(); ctx.shadowColor = "rgba(40, 28, 48, 0.32)"; ctx.shadowBlur = edge;
       for (const p of shape.parts) if (!(p.a < 1) && p.m !== "glass") paintPart(ctx, p, GIFT_PALETTE.gray, min, t);
       ctx.restore();
     }
-    if (flat) paintParts(ctx, shape, min, t);
-    else if (fr) { stampParts(ctx, fr.frame, m, min, t); paintParts(ctx, fr.picture, min, t); }
-    else stampParts(ctx, shape, m, min, t);
+    paintWhole(ctx, shape, m, min, t, flat, frame);
   }
   const p = shape.img, im = p && imageOf(p.src), iw = im && (im.naturalWidth || im.width), ih = im && (im.naturalHeight || im.height);
   if (iw && ih) { // 칸 안에 비율 그대로, 가운데

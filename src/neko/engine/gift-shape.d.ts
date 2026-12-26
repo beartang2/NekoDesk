@@ -80,7 +80,7 @@ export function setShapePixel(ctx: CanvasRenderingContext2D | null | undefined, 
 export function pixelGlow(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, rgb: string, peak: number): number;
 /** 픽셀 모드에서 빛무리를 그리는 기본 방식 */
 export const PIXEL_GLOW: "soft" | "steps" | "mix" | "dither";
-/** frame = 액자 선물인가: 픽셀 모드에서 틀·속지만 도트로 바꾸고 안의 그림은 원래대로 */
+/** frame = 액자 선물인가: 틀·속지만 입체로, 안의 그림(도형)은 납작하게. 픽셀 모드에선 그림도 도트로(사진·낙서 img 만 원래대로) */
 export function drawShape(ctx: CanvasRenderingContext2D, shape: GiftShape, x: number, bottom: number, unit: number, edge?: number, t?: number | null, frame?: boolean, flat?: boolean): void;
 /** 움직임 종류 전부(툴 스키마의 enum) */
 export const MOVES: GiftMove[];

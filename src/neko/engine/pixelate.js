@@ -76,6 +76,7 @@ export const PIXEL_DEFAULTS = {
   lineColor: "shade", // ink(진한 한 색) · shade(옆 털색을 어둡게) · light(밝은 한 색)
   shadeAmt: 0.42,   // shade 일 때 어둡게 하는 정도
   detail: 0.5,      // 가장 많은 색보다 뚜렷이 어두운 색(줄무늬처럼 가는 것)이 이기는 최소 몫. 0.5 면 끔
+  steady: false,    // 칸 색을 고를 때 가까운 색(blend 안)을 한 무리로 센다 — 음영이 번지는 면은 색이 잘게 갈려 표를 나눠 갖고, 면의 경계 칸이 줄마다 다른 쪽으로 뒤집혀 톱니가 됐다(액자 속지·책장 가장자리, 사용자 2026-12-26). 소품용: 네코의 털은 정해 둔 모습이라 켜지 않는다
   soft: 0,          // 0 또렷 … 1 평균(부드러움): 칸 안 색 섞기
   softEdge: 0,      // 가장자리 반투명(윤곽선이 없을 때만)
   shadow: false,    // 바닥 그림자를 도트로 남긴다
@@ -167,7 +168,7 @@ export function pixelate(src, opts) {
   const N = cols * rows;
   const cov = new Float32Array(N), maxA = new Uint8Array(N);
   const col = new Uint8ClampedArray(N * 3), avg = new Uint8ClampedArray(N * 3);
-  const keys = new Int32Array(BK), cnt = new Int32Array(BK), sr = new Float64Array(BK), sg = new Float64Array(BK), sb = new Float64Array(BK);
+  const keys = new Int32Array(BK), cnt = new Int32Array(BK), near = new Int32Array(BK), sr = new Float64Array(BK), sg = new Float64Array(BK), sb = new Float64Array(BK);
   const sx = new Int32Array(n), sy = new Int32Array(n), sy0 = new Int32Array(n);
   const eyeScore = new Float32Array(N), eyeInk = new Uint8Array(N);
 
@@ -254,14 +255,25 @@ export function pixelate(src, opts) {
         const y = sy[n >> 1], x = sx[n >> 1];
         if (x >= 0 && x < W && y >= 0 && y < H && D[(y * W + x) * 4 + 3] >= 128) { const p = (y * W + x) * 4; col[c3] = D[p]; col[c3 + 1] = D[p + 1]; col[c3 + 2] = D[p + 2]; continue; }
       }
-      let best = 0; for (let q = 1; q < used; q++) if (cnt[q] > cnt[best]) best = q;
+      let votes = cnt; // 색 묶음마다의 표
+      if (o.steady && used > 2) {
+        votes = near; const lim = o.blend * o.blend;
+        for (let q = 0; q < used; q++) {
+          near[q] = 0;
+          for (let k = 0; k < used; k++) {
+            const dr = sr[k] / cnt[k] - sr[q] / cnt[q], dg = sg[k] / cnt[k] - sg[q] / cnt[q], db = sb[k] / cnt[k] - sb[q] / cnt[q];
+            if (dr * dr + dg * dg + db * db <= lim) near[q] += cnt[k];
+          }
+        }
+      }
+      let best = 0; for (let q = 1; q < used; q++) if (votes[q] > votes[best]) best = q;
       // 가는 무늬 살리기: 가장 많은 색보다 뚜렷이 어두운 색이 몫을 det 넘게 차지하면 그 색을 고른다(줄무늬·입처럼 가는 어두운 것).
       // '적은 쪽'을 고르면 두 색의 경계 칸마다 뒤집혀 톱니가 생긴다 — 늘 어두운 쪽으로만 기운다. 눈 안은 눈 규칙이 맡는다
       if (!eye && o.detail < 0.5 && used > 1) {
         const bl0 = (sr[best] * 0.3 + sg[best] * 0.59 + sb[best] * 0.11) / cnt[best];
         let pickQ = -1, pickL = bl0 - 36;
         for (let q = 0; q < used; q++) {
-          if (q === best || cnt[q] / opaque < o.detail) continue;
+          if (q === best || votes[q] / opaque < o.detail) continue;
           const l = (sr[q] * 0.3 + sg[q] * 0.59 + sb[q] * 0.11) / cnt[q];
           if (l < pickL) { pickL = l; pickQ = q; }
         }
