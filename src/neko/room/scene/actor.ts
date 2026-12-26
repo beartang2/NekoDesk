@@ -72,6 +72,7 @@ export class CatActor implements Figure {
   constructor(private view: VoxelView, private ctrl: NekoController, private furnish: Furnishing, private shelf: Shelf, private pointer: Pointer, private morph: Morph, private calm: boolean) { this.acts = new ActProps(view, ctrl); this.props = new Props(view, calm); this.wandToy = new WandToy(view, ctrl); this.rides = new Rides(view); this.gate = new Gate(view); }
   /** 시선이 닿은 풍선·비눗방울 */
   readonly ride = (ray: Ray) => this.rides.hit(ray);
+  readonly bubble = (ray: Ray, beyond: number) => this.props.bubbleAt(ray, beyond);
 
   // ── 바닥 위의 자리 ──
   readonly mover: NekoMover = {

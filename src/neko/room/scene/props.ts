@@ -11,6 +11,7 @@ import { at3, mul, place, type GpuMesh, type Mat4, type VoxelView } from "../../
 import { MeshBuilder, type MeshData } from "../../voxel/voxel-mesh";
 import { LINT, ROBOT, SCRAP_R, YARN_R, bugMesh, dropMesh, featherMesh, heartMesh, keyMesh, loopMesh, mouseMesh, noteMesh, robotMesh, scrapMesh, shardMesh, sheetMesh, twinkleMesh, wingPair, yarnMesh } from "../../voxel/voxel-playthings";
 import { BUBBLE, STAR, bubbleMesh, starMesh, tint } from "../../voxel/voxel-ride";
+import type { Ray } from "../../voxel/voxel-place";
 import type { RGB, V3 } from "../../voxel/voxel-room";
 import { stick, unitCube } from "../../voxel/voxel-toys";
 import { GOLD, SHINE } from "../../voxel/voxel-wizard";
@@ -35,6 +36,7 @@ const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 export class Props {
   /** 제자리 활동에서 몸이 향할 쪽 */ face: number | null = null; /** 보고 쫓을 놀잇감 */ aim: { at: V3; /** 그것을 하러 설 앞뒤 자리 */ stand: number } | null = null; /** 타고 있는 청소기 */ ride: { z: number; yaw: number; on: boolean } | null = null;
   private items: SolidProp[] = []; private act: string | null = null; private meshes = new Map<string, GpuMesh>(); private tone = "";
+  /** 방금 그린 비눗방울 */ private films: { id: object; at: V3; r: number }[] = [];
   private desks = new WeakMap<object, Desk>(); private born = new WeakMap<object, Born>(); private moving = new WeakMap<object, Roller | Scurry | Flutter | Sweep>(); private thread = new WeakMap<object, V3[]>(); private painting: { mesh: GpuMesh; at: number } | null = null; private easel: { desk: Desk; it: Of<"easel"> } | null = null;
   constructor(private view: VoxelView, private calm: boolean) {}
   private mesh(key: string, make: () => MeshData): GpuMesh { let m = this.meshes.get(key); if (!m) this.meshes.set(key, (m = this.view.upload(make()))); return m; }
@@ -67,10 +69,13 @@ export class Props {
   }
   private boxZ(): number | null { const b = this.items.find((i) => i.kind === "box") as Of<"box"> | undefined, d = b && this.desks.get(b.id); return d ? d.at[2] : null; }
 
+  /** 시선이 닿은 비눗방울 가운데 가장 앞. beyond 보다 뒤에 있으면 가려진 것이다. 둘레를 조금 더 본다 */
+  bubbleAt(ray: Ray, beyond: number): object | null { return this.films.filter(({ at: [x, y, z], r }) => z + r > beyond && Math.hypot(ray.x(z) - x, ray.y(z) - y) < r + 5 * U).sort((a, b) => b.at[2] - a.at[2])[0]?.id ?? null; }
+
   // ── 그리기 ──
   /** foot = 네코의 발밑, dir = 몸이 향한 쪽, paw = 소품을 쥔 앞발 */
   draw(f: Frame, c: CatNow, foot: V3, dir: number, paw: V3) {
-    this.easel = null; if (this.items.length) f.moving = true;
+    this.easel = null; this.films = []; if (this.items.length) f.moving = true;
     const h = (py: number) => foot[1] + (f.stage.floorY - c.lift - py) * f.room.k, side = c.turn < 0 ? -1 : 1;
     for (const it of this.items) {
       const k = Math.min(1.15, it.k); if (k < 0.02) continue;
@@ -151,7 +156,7 @@ export class Props {
   private flown(f: Frame, b: Born, x: number, y: number, off: number, r: number): V3 { const s = (x - b.x0) * f.room.k; return [clamp(b.at[0] + b.fx * s - b.fz * off, r - f.room.w / 2, f.room.w / 2 - r), Math.max(r * 0.6, y), clamp(b.at[2] + b.fz * s + b.fx * off, r + 0.5, f.room.d + 6)]; }
   private bubble(f: Frame, c: CatNow, it: Of<"bubble">, b: Born, y: number) {
     const r = it.r * f.room.k, k = r / BUBBLE; if (k < 0.02) return; const out = clamp((Math.abs(it.x - c.x) / f.stage.S - 48) / 40, 0, 1) * (it.near ? 0 : 1), at = this.flown(f, b, it.x, y, b.drift.at(it.t) * out, r), wob = this.calm ? 0 : Math.sin(it.t * 5 + b.at[0]) * 0.05, m = place(...at, it.t * 0.7 + b.at[2], 0, 0, [k * (1 + wob), k * (1 - wob), k * (1 + wob)]);
-    f.sheer.push({ mesh: this.mesh("film", () => bubbleMesh(f.ink).film), m }, { mesh: this.mesh("rim", () => bubbleMesh(f.ink).rim), m: mul(place(...at, f.cam.yaw, -f.cam.pitch), place(0, 0, 0, 0, 0, this.calm ? 0 : it.t * 0.5, k)) });
+    this.films.push({ id: it.id, at, r }); f.sheer.push({ mesh: this.mesh("film", () => bubbleMesh(f.ink).film), m }, { mesh: this.mesh("rim", () => bubbleMesh(f.ink).rim), m: mul(place(...at, f.cam.yaw, -f.cam.pitch), place(0, 0, 0, 0, 0, this.calm ? 0 : it.t * 0.5, k)) });
   }
   private rise(f: Frame, e: PropFx, b: Born, y: number) {
     const u = clamp(e.t / e.life, 0, 1), S = U * (e.r ?? 1), c = cssRgb(e.col), off = b.drift.at(e.t), put = (mesh: GpuMesh, r: number, m: (at: V3) => Mat4) => f.out.push({ mesh, m: m(this.flown(f, b, e.x, y, off, r)) }), cam = f.cam.yaw;

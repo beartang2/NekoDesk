@@ -12,7 +12,7 @@ import type { Toss } from "./toss";
 import { TUB, nearRod, rodIn, tubAt } from "./wand";
 
 /** 방금 그린 네코(actor 가 준다) */
-export interface Figure { /** 부위마다의 덩어리 */ parts: readonly { m: Mat4; d: MeshData; head: boolean }[]; /** 발밑 */ at: V3; head: V3; /** 활동 소품이 그려진 판의 돌아간 각 */ fold: number; /** 시선이 닿은 풍선·비눗방울의 무대 자리 */ ride(ray: Ray): [number, number] | null }
+export interface Figure { /** 부위마다의 덩어리 */ parts: readonly { m: Mat4; d: MeshData; head: boolean }[]; /** 발밑 */ at: V3; head: V3; /** 활동 소품이 그려진 판의 돌아간 각 */ fold: number; /** 시선이 닿은 풍선·비눗방울의 무대 자리 */ ride(ray: Ray): [number, number] | null; /** 놀이 비눗방울. beyond 보다 앞에 있는 것만 */ bubble(ray: Ray, beyond: number): object | null }
 /** 목덜미가 발에서 얼마나 높은가 */
 const NECK = 21;
 /** 낚싯대를 쥔 손: 가장 낮은 높이(깃털이 바닥을 쓴다), 제자리에서 들리는 만큼(막대 끝이 손보다 한참 높아 절반이면 장난감이 위까지 간다 — 더 올리면 뒤로 간다) */
@@ -42,6 +42,7 @@ export class Pointer {
     cat: (x, y) => !!this.look(x, y)?.part,
     furnitureAt: (x, y) => { const f = this.frame(); if (!f) return null; const ray = rayAt(f.room, f.view.m, x, y); let z = -Infinity, id: string | null = null; for (const t of this.furnish.things) if (t.type === "furniture") { const q = hitBox(ray, t.m, t.b); if (q !== null && q > z) { z = q; id = t.id; } } return id; },
     basket: (x, y) => { const f = this.frame(), at = this.ctrl?.basket, w = this.ctrl?.wandLine; return !!f && !!at && (hitBox(rayAt(f.room, f.view.m, x, y), place(...tubAt(f.room, at)), TUB, 0.6) !== null || (!!w && !w.held && nearRod(rodIn(f.room, w), f, x, y))); },
+    bubble: (x, y) => { const at = this.look(x, y); return (at && this.figure()?.bubble(at.ray, at.z)) ?? null; },
   };
   /**
    * 화면의 점 → 엔진이 아는 2D 무대 자리. 네코를 가리키면 2D 네코의 같은 부위(머리·몸), 소품이면 소품이 그려진 판, 바닥이면 그 자리의 가로, 벽이면 벽의 자리.

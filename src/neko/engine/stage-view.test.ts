@@ -27,7 +27,7 @@ it("누른 자리를 바꿔 읽고, null 이면 그대로다", () => {
   cv.dispatchEvent(new MouseEvent("pointerdown", { clientX: 40, clientY: 50, bubbles: true })); expect(seen).toContainEqual([40, 50]); const n = seen.length;
   c.setPointMap(null); cv.dispatchEvent(new MouseEvent("pointerdown", { clientX: 41, clientY: 50, bubbles: true })); expect(seen.length).toBe(n);
 });
-const picker = (over: Partial<NekoPicker> = {}): NekoPicker => ({ pick: () => null, cat: () => false, furnitureAt: () => null, basket: () => false, ...over });
+const picker = (over: Partial<NekoPicker> = {}): NekoPicker => ({ pick: () => null, cat: () => false, furnitureAt: () => null, basket: () => false, bubble: () => null, ...over });
 const press = (t: string, x: number, y: number) => cv.dispatchEvent(Object.assign(new MouseEvent(t, { clientX: x, clientY: y, bubbles: true, cancelable: true }), { pointerId: 1, pointerType: "mouse" }));
 it("복셀: 액자와 벽에 건 것은 눌러도 옮겨지지 않는다(옮기기는 꾸미기 모드). 네코를 누르면 잡힌다", () => {
   cv.setPointerCapture = () => {}; const moved: unknown[] = []; let hold = 0; c.on("decorMove", (m) => moved.push(m)); c.on("hold", () => { hold++; });
@@ -43,6 +43,11 @@ it("복셀: 물건을 끌면 저쪽 손이 들고, 놓으면 저쪽이 날리고
   far = true; press("pointerdown", 114, 190); press("pointermove", 100, 150); expect(c.stage.gifts[0]).toMatchObject({ drag: true, wall: false }); press("pointerup", 100, 150); expect(play).toEqual([{ kind: "chase", id: "a" }]);
   c.advance(0.05); expect(c.stage.gifts[0].bottom).toBeLessThan(194); expect(moved).toEqual([]); for (let i = 0; i < 20; i++) c.advance(0.1); expect(moved).toHaveLength(1); expect(moved[0]).toMatchObject({ id: "a", surface: "floor", z: 0.25, rot: 0 }); expect(c.stage.gifts[0]).toMatchObject({ z: 0.25, drag: false });
   n = 0; look(); press("pointerdown", 114, 190); press("pointerup", 114, 190); c.setTosser!({ ...hand, step: (_i, _d, m) => { m.x = NaN; return { at: "air" }; } }); for (let i = 0; i < 40; i++) c.advance(0.1); expect(Number.isFinite(c.stage.gifts[0].x)).toBe(true); // 숫자가 아닌 값은 안 받는다
+});
+it("복셀: 비눗방울은 보이는 자리를 눌러야 터진다(2D 자리에는 없다)", () => {
+  c.act("bubbles"); let now: { id: object; x: number; y: number }[] = []; const look = () => (now = c.solidProps().items.flatMap((i) => (i.kind === "bubble" ? [i] : []))); for (let i = 0; i < 80 && look().length < 2; i++) c.advance(0.1); expect(now.length).toBeGreaterThan(1);
+  const [b] = now, has = () => look().some((i) => i.id === b.id); c.setPicker(picker()); press("pointerdown", b.x, b.y); press("pointerup", b.x, b.y); expect(has()).toBe(true);
+  c.setPicker(picker({ bubble: () => b.id })); press("pointerdown", 3, 3); expect(has()).toBe(false);
 });
 it("올라앉은 네코는 옮겨진 가구에 실려 간다", () => {
   const one = (slot: number) => [{ id: "base:cattower", kind: "cattower", at: "sidebar", slot }]; c.setFurniture(one(0) as never); c.act("cattower"); for (let i = 0; i < 400 && !c.stage.cat!.on; i++) c.advance(0.1); for (let i = 0; i < 20; i++) c.advance(0.1); if (!c.perch) throw new Error("캣타워에 못 올랐다");

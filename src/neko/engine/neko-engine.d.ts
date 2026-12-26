@@ -36,6 +36,7 @@ export interface NekoPicker {
   /** 네코인가(앞에 물건이 있으면 false) */ cat(x: number, y: number): boolean;
   /** 가구 */ furnitureAt(x: number, y: number): string | null;
   /** 장난감 바구니나 거기 꽂힌 낚싯대인가 */ basket(x: number, y: number): boolean;
+  /** 떠 있는 비눗방울(SolidProp 의 id). 앞에 다른 것이 가리면 null */ bubble(x: number, y: number): object | null;
 }
 /** 복셀 방에서 물건을 들고 던지는 손(setTosser). 앞뒤까지 있는 자리와 날아가는 셈은 이쪽이 하고, 엔진은 가로와 높이(무대 px)만 받는다 */
 export interface NekoTosser {
@@ -325,7 +326,7 @@ export interface NekoController {
   setPointMap(fn: ((x: number, y: number) => [number, number]) | null): void;
   /** 마우스가 가만히 있어도 가리키는 무대 자리를 다시 읽는다(복셀: 카메라·네코가 움직인다) */
   repoint?(): void;
-  /** 이 점(무대 px)이 문 것·풍선·비눗방울인가 */
+  /** 이 점(무대 px)이 문 것·타는 풍선·타는 비눗방울인가. 놀이 비눗방울은 picker 가 답한다 */
   hitProp?(x: number, y: number): boolean;
   setAppearance(a: Partial<NekoAppearance>): void;
   getAppearance(): NekoAppearance;

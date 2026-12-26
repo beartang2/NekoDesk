@@ -10618,6 +10618,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   const vox = () => !!(picker && !WORLD);
   const catAt = (e, x, y) => (vox() ? !AWAY && !doorway.between && picker.cat(...rawOf(e)) : hitCat(x, y));
   const basketAtPoint = (e, x, y) => (vox() ? wandOn() && picker.basket(...rawOf(e)) : hitBasket(x, y));
+  const bubbleAtPoint = (e, x, y) => (vox() ? bubbles.indexOf(picker.bubble(...rawOf(e))) : hitBubble(x, y));
   const decorAtPoint = (e, x, y) => (vox() ? picker.pick(...rawOf(e)) : hitDecor(x, y));
   let pointMap = null; // 복셀 무대: 화면에서 누른 자리 → 2D 무대 자리(setPointMap)
   let picker = null; // 복셀 무대: 무엇을 가리켰는지 보이는 입체로 답한다(setPicker). 물건을 드는 것은 tosser
@@ -10679,7 +10680,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     { const bi = hitBalloon(x, y); if (bi >= 0) { rideFx(() => popBalloon(bi)); e.preventDefault(); return; } }
     if (hitRideBubble(x, y)) { rideFx(popRideBubble); e.preventDefault(); return; } // 타는 비눗방울: 퐁
     // 비눗방울도 누르는 순간 터진다(잡기보다 먼저). 놀던 네코는 그쪽을 본다
-    { const ui = hitBubble(x, y); if (ui >= 0) { popBubble(ui); if (cat.act && cat.act.key === "bubbles") cat.act.saw = { x, y, t: 0.7 }; e.preventDefault(); return; } }
+    { const ui = bubbleAtPoint(e, x, y); if (ui >= 0) { const b = bubbles[ui]; popBubble(ui); if (cat.act && cat.act.key === "bubbles") cat.act.saw = { x: b.x, y: b.y, t: 0.7 }; e.preventDefault(); return; } }
     const thing = decorAtPoint(e, x, y);
     if (catAt(e, x, y)) {
       // 바로 잡지 않는다: 움직이거나 잠깐 누르고 있으면 잡기, 그냥 떼면 '냥'
@@ -10753,7 +10754,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       press.el.classList.add("dragging");
       grab(); emit("grab");
     }
-    if (!press) el.classList.toggle("can-grab", catAt(e, x, y) || !!hitCarry(x, y) || canHold(e, x, y) || basketAtPoint(e, x, y) || hitBalloon(x, y) >= 0 || hitRideBubble(x, y) || hitBubble(x, y) >= 0);
+    if (!press) el.classList.toggle("can-grab", catAt(e, x, y) || !!hitCarry(x, y) || canHold(e, x, y) || basketAtPoint(e, x, y) || hitBalloon(x, y) >= 0 || hitRideBubble(x, y) || bubbleAtPoint(e, x, y) >= 0);
   }
   /** 복셀 방에서 든 것을 놓는다: 놓은 데서 떨어지거나 던진 쪽으로 날아간다. 들지 않았으면(톡 눌렀다) false */
   function letGo(d) {
@@ -11179,7 +11180,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     /** 입체 몸(복셀 방). null 이면 엔진이 가로로만 옮긴다 */
     setMover(m) { mover = m || null; doorway.settle(false); },
     /** 이 점(무대 px)이 물고 있는 것·풍선·비눗방울인가(고양이 둘레에 그린 소품) */
-    hitProp(x, y) { return !!hitCarry(x, y) || hitBalloon(x, y) >= 0 || hitRideBubble(x, y) || hitBubble(x, y) >= 0; },
+    hitProp(x, y) { return !!hitCarry(x, y) || hitBalloon(x, y) >= 0 || hitRideBubble(x, y); },
     get region() { return { x: RX, y: RY, w: RW, h: RH }; },
     get held() { return cat.mode === "grabbed" ? [cat.scruff.x, cat.scruff.y] : null; },
     /** 지난 shiftWorld 뒤 새 좌표로 바꾼 옛 창 좌표 알림 수(호스트가 로그에) */
