@@ -42,6 +42,8 @@ const rgb = (hex: string): RGB => { const n = parseInt((hex || "#8b5cf6").slice(
 const TAU = Math.PI * 2, K = SCALE.furniture, ease = (dt: number, rate: number) => 1 - Math.exp(-dt * rate);
 
 /** 엔진이 이 방에 없을 때(네코가 다른 자리에 있다) 선물함·가구 스토어에서 읽은 빈 방 */
+/** 방의 빛: 한쪽으로 또렷이 눕는 그림자(사용자가 고른 시안) */
+const sunOf = (r: Room | null) => (r ? { cast: { a: 0.22, w: r.w, d: r.d } } : {});
 export function emptyStage(at: RoomPlace, W: number, H: number): Omit<NekoStage, "cat"> & { cat: null } {
   const floorY = H - 6, S = stageS(W, floorY, at), furn = useNekoFurniture.getState().items, slots = furnitureSlots(at, W), g = { W, floorY, S, tops: holdTops(furn, at, W, floorY, S) };
   return {
@@ -193,7 +195,7 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
       if (glide) { glide.t = Math.min(1, glide.t + dt / 0.7); cam = mixCam(glide.from, camOf(r, glide.to, aspect), glide.t); if (glide.t >= 1) glide = null; } else cam = camOf(r, aimed, aspect);
       const v = viewIn(cam, aspect), out: Draw[] = [{ mesh: shell!, m: place(0, 0, 0) }], sheer: Draw[] = [{ mesh: sun!, m: place(0, 0, 0) }], seen = new Set<string>(); let moving = !!glide;
       const shade = (x: number, y: number, z: number, rx: number, rz: number) => sheer.push({ mesh: disc, m: shadowAt(x, y, z, rx, rz) });
-      const put = (n: Kept, root: Mat4, of: string) => { const still = calm ? null : motionOf(of); propMatrices(n.prop, still, root).forEach((m, i) => out.push({ mesh: n.meshes[i], m })); const g = n.prop.glow; if (n.halo && g) { const c = mul(root, place(g.x, g.y, g.z)), s = Math.hypot(root[0], root[1], root[2]); sheer.push({ mesh: n.halo, m: v.face(c[12], c[13], c[14], g.r * s) }); } if (still != null && n.prop.parts.some((p) => p.mv)) moving = true; };
+      const put = (n: Kept, root: Mat4, of: string) => { const still = calm ? null : motionOf(of); propMatrices(n.prop, still, root).forEach((m, i) => out.push({ mesh: n.meshes[i], m, cast: true })); const g = n.prop.glow; if (n.halo && g) { const c = mul(root, place(g.x, g.y, g.z)), s = Math.hypot(root[0], root[1], root[2]); sheer.push({ mesh: n.halo, m: v.face(c[12], c[13], c[14], g.r * s) }); } if (still != null && n.prop.parts.some((p) => p.mv)) moving = true; };
       // 가구: 벽에 등을 붙인다
       const items = useNekoFurniture.getState().items, made = useVoxelMade.getState().made, spots = new Map<string, { x: number; z: number; item: FurnitureItem; fit: number; slotW: number }>();
       blocks = []; furnHits = []; const plan = push?.moved ? push : landing, slide = new Map<string, number>(); const boxes = new Map<string, [number, number]>();
@@ -205,8 +207,7 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
         { const q = (a: number, b: number, c: number) => { const e = (n: number) => v.m[n] * (x + a * hw) + v.m[4 + n] * b + v.m[8 + n] * c + v.m[12 + n]; return [((e(0) + 1) / 2) * W, ((1 - e(1)) / 2) * H]; }, P = [-1, 1].flatMap((a) => [0, max[1] * fit].flatMap((b) => [z + min[2] * fit, z + max[2] * fit].map((c) => q(a, b, c)))), X = P.map((e) => e[0]), Y = P.map((e) => e[1]); furnHits.push({ id: f.id, x0: Math.min(...X), x1: Math.max(...X), y0: Math.min(...Y), y1: Math.max(...Y) }); } spots.set(f.id, { x, z, item, fit, slotW: f.slotW }); const deep = ((max[2] - min[2]) / 2) * fit; blocks.push({ x, z: z + ((max[2] + min[2]) / 2) * fit, hw: hw * 0.92, hz: deep }); boxes.set(f.id, [z + min[2] * fit, z + max[2] * fit]);
         // 캣휠은 네코가 달릴 때만 돈다(그 밖의 움직이는 부분은 그대로)
         const root = mul(place(x, up0, z), place(-((max[0] + min[0]) / 2) * fit, 0, 0, 0, 0, 0, fit));
-        if (item.kind === "wheel") n.prop.parts.forEach((p, i) => out.push({ mesh: n.meshes[i], m: p.mv ? mul(root, mul(mul(place(...p.axis), place(0, 0, 0, 0, 0, -f.spin)), place(-p.axis[0], -p.axis[1], -p.axis[2]))) : root })); else put(n, root, f.id);
-        shade(x, 0, z + ((max[2] + min[2]) / 2) * fit, hw * 1.12, ((max[2] - min[2]) / 2) * fit * 1.15);
+        if (item.kind === "wheel") n.prop.parts.forEach((p, i) => out.push({ mesh: n.meshes[i], cast: true, m: p.mv ? mul(root, mul(mul(place(...p.axis), place(0, 0, 0, 0, 0, -f.spin)), place(-p.axis[0], -p.axis[1], -p.axis[2]))) : root })); else put(n, root, f.id);
       }
       for (const id of [...furnX.keys()]) if (!st.furniture.some((f) => f.id === id)) furnX.delete(id);
       // 가구를 끄는 동안: 칸마다 자국을 보이고, 놓일 칸은 진하게
@@ -229,7 +230,7 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
         // 놓일 자리: 바닥·탁자·벽에 포인트 색 자국
         if (drag?.id === d.id && drag.spot) sheer.push({ mesh: mark(tone), m: d.wall ? place(x, up + hh, 0.4, 0, 0, 0, [hw + 1.4, hh + 1.4, 1]) : mul(place(x, on ? up + 0.15 : 0.75, z1), place(0, 0, 0, 0, -Math.PI / 2, 0, [hw + 1.4, hz + 1.4, 1])) });
         put(n, mul(place(X1, Y1 + hh, z, 0, 0, turn), mul(place(0, -tall, 0), mul(place(0, 0, 0, 0, 0, 0, f), place(-(max[0] + min[0]) / 2, -min[1], -(max[2] + min[2]) / 2)))), d.id);
-        if (w < 0.5) { const y = on ? up : 0, far = Math.max(0.45, 1 - (on ? 0 : up) / 90); shade(X1, y, z, hw * 1.2 * far, Math.max(hz, hw * 0.5) * 1.3 * far); }
+        if (w < 0.5 && on) shade(X1, up, z, hw * 1.2, Math.max(hz, hw * 0.5) * 1.3); // 가구 위에서는 발밑 그늘만(드리운 그림자는 바닥과 벽에만 앉는다)
         const p = [[-hw, 0], [hw, 0], [-hw, 2 * hh], [hw, 2 * hh]].map(([a, b]) => { const q = [X1 + a, Y1 + b, z], c = (e: number) => v.m[e] * q[0] + v.m[4 + e] * q[1] + v.m[8 + e] * q[2] + v.m[12 + e]; return [((c(0) + 1) / 2) * W, ((1 - c(1)) / 2) * H]; }), X = p.map((q) => q[0]), Y = p.map((q) => q[1]);
         hits.push({ z, wall: d.wall, id: d.id, x0: Math.min(...X), x1: Math.max(...X), y0: Math.min(...Y), y1: Math.max(...Y), box: { x: d.x - d.w / 2, y: d.bottom - d.h, w: d.w, h: d.h } });
       }
@@ -269,12 +270,12 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
         if (live && !morph && !gone) { readActs(ms, live, r.k, c.x); const dx = q.x - (c.x - st.W / 2) * r.k, dy = y - c.lift * r.k; for (const [a, z] of [[acts.back, q.z - 13], [acts.front, q.z + 11]] as const) if (a.mesh) out.push({ mesh: a.mesh, m: place(a.x + dx, dy, z) }); if (acts.toys.mesh) out.push({ mesh: acts.toys.mesh, m: place(acts.toys.x, 0, r.d - 7) }); }
         if (morph && morph.cast >= 1) {
           const go = morph; go.t = Math.max(0, Math.min(1, go.t + ((go.dir === "out" ? 1 : -1) * dt * 1000) / BURST_MS));
-          if (flying) view.free(flying); out.push({ mesh: (flying = view.upload(burstMesh(cubesOf(body.map((b) => ({ data: b.mesh.data, m: b.m, top: b.top }))), go.t))), m: place(0, 0, 0) }); const k = 1 - go.t; if (k > 0.1) shade(x, on && !air ? y : 0, q.z - 1, 12 * k, 13 * k);
+          if (flying) view.free(flying); out.push({ mesh: (flying = view.upload(burstMesh(cubesOf(body.map((b) => ({ data: b.mesh.data, m: b.m, top: b.top }))), go.t))), m: place(0, 0, 0), cast: true }); const k = 1 - go.t; if (k > 0.1 && on && !air) shade(x, y, q.z - 1, 12 * k, 13 * k);
           if (go.t === (go.dir === "out" ? 1 : 0)) { gone = go.dir === "out"; morph = null; go.done(); }
-        } else if (!gone) { out.push(...body); shade(x, on && !air ? y : 0, q.z - 1, 12, 13); }
+        } else if (!gone) { out.push(...body.map((b) => ({ ...b, cast: true }))); if (on && !air) shade(x, y, q.z - 1, 12, 13); }
         moving = true;
       }
-      view.draw(v.m, (seenNow = [...out, ...sheer])); mapNow = v.m;
+      view.draw(v.m, (seenNow = [...out, ...sheer]), sunOf(room)); mapNow = v.m;
       const z = st.cat ? now3.z : r.lane; setVoxelMap(at, { placer, toStage: point, toScreen: (px, py) => toScreen(r, v.m, px, py, z) });
       if (moving) next(ms, st.cat?.mode === "lie" ? 15 : 30); else last = 0;
     };
@@ -287,7 +288,7 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
       const m = mapNow, at = (x: number, y: number) => { const q = (n: number) => m[n] * x + m[4 + n] * y + m[8 + n] * now3.z + m[12 + n], w = q(3) || 1; return [((q(0) / w + 1) / 2) * W, ((1 - q(1) / w) / 2) * H]; };
       const up = c.lift * (room?.k ?? 1) * now3.rise, [px, py] = at(now3.x, up + CAT_H * 0.55), u = Math.abs(at(now3.x, up + CAT_H * 1.55)[1] - py), wide = c.activity === "window" ? 1.6 : 1, w = Math.min(W, 1.9 * u * wide), h = Math.min(H, 1.52 * u * wide), x0 = Math.max(0, Math.min(W - w, px - w / 2)), y0 = Math.max(0, Math.min(H - h, py - h * 0.55));
       const dpr = Math.min(2, window.devicePixelRatio || 1), q = Math.max(dpr, Math.min(5, max / Math.max(w, h))), k = Math.min(1, max / (Math.max(w, h) * q)), shot = document.createElement("canvas"), g = shot.getContext("2d"); if (!g) return null; shot.width = Math.round(w * q * k); shot.height = Math.round(h * q * k);
-      view.resize(W, H, q); view.draw(m, seenNow); g.imageSmoothingQuality = "high"; g.filter = cv.style.filter || "none"; g.drawImage(cv, x0 * q, y0 * q, w * q, h * q, 0, 0, shot.width, shot.height); view.resize(W, H, dpr); view.draw(m, seenNow); return shot.toDataURL("image/png");
+      view.resize(W, H, q); view.draw(m, seenNow, sunOf(room)); g.imageSmoothingQuality = "high"; g.filter = cv.style.filter || "none"; g.drawImage(cv, x0 * q, y0 * q, w * q, h * q, 0, 0, shot.width, shot.height); view.resize(W, H, dpr); view.draw(m, seenNow, sunOf(room)); return shot.toDataURL("image/png");
     };
     // 네코가 있으면 1초 30장(누워 자면 15장), 빈 방은 바뀔 때만
     const next = (ms: number, fps: number) => { if (raf || timer) return; const wait = 1000 / fps - (performance.now() - ms) - 8; if (wait > 8) timer = window.setTimeout(() => { timer = 0; raf = requestAnimationFrame(draw); }, wait); else raf = requestAnimationFrame(draw); };
