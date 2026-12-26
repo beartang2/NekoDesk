@@ -61,7 +61,7 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
   const ctrl = useNekoController();
   const voxel = useVoxelRoom();
   /** 엔진이 아는 자리(2D 무대) → 복셀 화면에서 보이는 자리 */
-  const seen = <T extends { x: number; y: number }>(p: T): T => { const m = voxelMap(placement); if (!m) return p; const [x, y] = m.toScreen(p.x, p.y); return { ...p, x, y }; };
+  const seen = <T extends { x: number; y: number; id?: string }>(p: T): T => { const m = voxelMap(placement); if (!m) return p; const [x, y] = (p.id ? m.corner(p.id) : m.pointer()) ?? m.toScreen(p.x, p.y); return { ...p, x, y }; };
   // 아직 안 본 산책 기록이 있으면 지도 버튼에 점(산책이 끝날 때 다시 본다)
   const walkUnread = useWalkUnread(walk?.done);
 
@@ -135,8 +135,8 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
   const onMove = useCallback((e: React.MouseEvent) => {
     if (!ctrl) return;
     if (e.buttons) { onBodyLeave(); return; } // 누른 채 움직이면 잡기·선물 끌기(엔진) — 쓰다듬기 아님, 놓으면 결을 처음부터
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top, [x, y] = voxelMap(placement)?.toStage(px, py) ?? [px, py];
-    if (ctrl.hit(x, y)) onBodyMove(e.movementX, e.movementY, [x, y]);
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top, m = voxelMap(placement), [x, y] = m?.toStage(px, py) ?? [px, py];
+    if (m ? m.placer.cat?.(px, py) : ctrl.hit(x, y)) onBodyMove(e.movementX, e.movementY, [x, y]);
     else onBodyLeave();
   }, [ctrl, onBodyMove, onBodyLeave, placement]);
 
@@ -236,7 +236,7 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
           </span>
         </button>
       )}
-      {shownSays && (chat ? createPortal(<NekoSays text={shownSays} leaving={saysLeaving} mode="top" />, chat) : <NekoSays text={shownSays} leaving={saysLeaving} mode="stage" head={() => { const h = ctrl?.head; return h && seen(h); }} />)}
+      {shownSays && (chat ? createPortal(<NekoSays text={shownSays} leaving={saysLeaving} mode="top" />, chat) : <NekoSays text={shownSays} leaving={saysLeaving} mode="stage" head={() => voxelMap(placement)?.head() ?? ctrl?.head} />)}
       {active && !away && walk && (
         <button type="button" className={`neko-slot__map-btn${walkUnread ? " neko-slot__map-btn--new" : ""}`} onClick={() => void openWalkLog()} title="산책 기록" aria-label={walkUnread ? "산책 기록(새 기록)" : "산책 기록"}>
           <MapIcon size={13} strokeWidth={2} />

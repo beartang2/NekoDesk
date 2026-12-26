@@ -30,7 +30,7 @@ export type NekoCarried =
  * rot = 던지기·굴리기로 멈춘 각도(라디안, 바닥·가구 윗면만, 떨어져 누운 액자는 ±π/2). 없으면 0(똑바로) — 옛 버전은 읽지 않는다
  */
 /** 복셀 방에서 물건을 끄는 동안 놓일 자리를 정한다(room/VoxelRoom). 화면 px 를 받는다 */
-export interface NekoPlacer { /** 화면의 이 점에 있는 물건(네코가 없는 빈 방이 쓴다) */ pick(x: number, y: number): string | null; /** 이 점의 물건이 네코보다 앞에 있나 */ front?(x: number, y: number): boolean; start(id: string, x: number, y: number): void; move(x: number, y: number): NekoDecorSpot | null; end(): void;
+export interface NekoPlacer { /** 화면의 이 점에 보이는 물건(네코가 앞을 가리면 null) */ pick(x: number, y: number): string | null; /** 이 점에 보이는 것이 네코인가(앞에 물건이 있으면 false) */ cat?(x: number, y: number): boolean; start(id: string, x: number, y: number): void; move(x: number, y: number): NekoDecorSpot | null; end(): void;
   /** 가구: 이 점의 가구 id · 끌기 시작(가구가 없으면 false) · 옮기기 · 놓기(keep = false 면 제자리로) */
   furnitureAt(x: number, y: number): string | null; grab(x: number, y: number): boolean; slide(x: number, y: number): void; settle(keep: boolean): void }
 /** z = 앞뒤 자리(복셀 방만 쓴다. 0 뒤 ~ 1 앞) */
@@ -239,6 +239,10 @@ export interface NekoStage {
     expr: string; lid: number; smile: number; look: [number, number]; activity: NekoActivity | null; /** 지금 갖고 노는 선물 id */ near: string | null;
     /** 꼬리 신호(반응: up·quiver·down·puff·angry·thump…) */ sign: string | null; /** 삐진 얼굴 */ sulk: boolean; /** 마법 소품을 쓰는 중(aim 지팡이 기울기, hat 고깔모자를 쓰나) */ magic: { aim: number; hat: boolean } | null; /** 헤드폰(0~1) */ phones: number;
     /** 올라앉은(뛰어오르는 중이면 내릴) 가구 면 */ on: { fid: string; i: number } | null; /** 들어가 있는 가구 */ inside: string | null;
+    /** 걸어가는 곳(무대 x). 안 걸으면 null */ to: number | null; /** 마우스를 따라가려는 때인가 */ follow: boolean;
+    /** 보는 것: 무대 자리, 마우스, 외면(짜증), 없으면 null(두리번 — look) */ gaze: readonly [number, number] | "mouse" | "away" | null;
+    /** 2D 머리·몸통의 가운데(무대 px): 복셀의 그 부위를 누른 것을 여기로 옮긴다 */ head: [number, number]; body: [number, number];
+    /** 쓰다듬은 횟수(늘면 막 쓰다듬었다)·손에 기대는 중인가·머리가 눌린 정도 */ pats: number; lean: boolean; press: number;
   };
   gifts: { id: string; shape: import("./gift-shape").GiftShape; x: number; bottom: number; w: number; h: number; /** 도형 한 칸의 px */ u: number; rot: number; hidden: boolean; drag: boolean; /** 앞뒤 자리(0 뒤 ~ 1 앞, 안 정했으면 null) */ z: number | null; wall: boolean; lie: boolean; on: { fid: string; i: number } | null }[];
   furniture: { id: string; x: number; slotW: number; lamp: boolean; spin: number }[];
@@ -257,6 +261,10 @@ export interface NekoController {
   readonly wandToy: { x: number; y: number } | null;
   setPlacer(p: NekoPlacer | null): void;
   setPointMap(fn: ((x: number, y: number) => [number, number]) | null): void;
+  /** 마우스가 가만히 있어도 가리키는 무대 자리를 다시 읽는다(복셀: 카메라·네코가 움직인다) */
+  repoint?(): void;
+  /** 이 점(무대 px)이 문 것·풍선·비눗방울인가 */
+  hitProp?(x: number, y: number): boolean;
   setAppearance(a: Partial<NekoAppearance>): void;
   getAppearance(): NekoAppearance;
   /** 무늬를 다시 뽑고 새 씨앗을 돌려준다 */

@@ -130,7 +130,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
 
   const pos = (e: React.MouseEvent) => { const r = e.currentTarget.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] as const; };
   const boxOf = (id: string | null) => (id === null ? undefined : decorBoxes(items, view).find((b) => b.id === id));
-  const menu = (id: string | null) => { const b = boxOf(id), m = voxelMap("sidebar"), [x, y] = b ? m?.toScreen(b.x + b.w, b.y) ?? [b.x + b.w, b.y] : [0, 0]; if (b) onMenu?.({ id: b.id, x, y }); return !!b; };
+  const menu = (id: string | null) => { const b = boxOf(id), m = voxelMap("sidebar"), [x, y] = b ? m?.corner(b.id) ?? [b.x + b.w, b.y] : [0, 0]; if (b) onMenu?.({ id: b.id, x, y }); return !!b; };
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0) return;
     // 날던 것은 지금 그린 자리로 누르고(저장된 자리는 아직 굴리기 전 자리), 그 밖의 것은 저장된 자리로
@@ -255,7 +255,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
   };
   const onContextMenu = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const [x, y] = pos(e);
-    const hit = voxelMap("sidebar")?.placer.pick(x, y) ?? hitDecorAt(items, view, x, y);
+    const m = voxelMap("sidebar"), hit = m ? m.placer.pick(x, y) : hitDecorAt(items, view, x, y);
     if (hit === null || !isXmasId(hit)) if (menu(hit)) e.preventDefault();
   };
   return (<>

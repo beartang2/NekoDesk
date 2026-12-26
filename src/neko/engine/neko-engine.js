@@ -795,10 +795,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     };
   }
 
+  /** 마우스를 따라가려는 때인가. 짜증 중엔 다가오지 않는다 */
+  const following = () => chaseOn && mouseActive() && !reduced.matches && cat.mood !== "sleepy" && cat.pose === "stand" && !cat.act && !(cat.petSulk > 0);
   /** 마우스 쪽으로: 멀면 그 앞까지 걸어가고, 가까우면 그쪽으로 몸만 돌린다. 기분에 따라 다가오는 거리가 다르다(feel.near) */
   function chaseMouse() {
     const c = cat, START = WALK_START * feel.near, STOP = WALK_STOP * feel.near;
-    if (!chaseOn || !mouseActive() || reduced.matches || c.mood === "sleepy" || c.pose !== "stand" || c.act || c.petSulk > 0) return false; // 짜증 중엔 다가오지 않는다
+    if (!following()) return false;
     const dx = mouse.x - c.x;
     if (c.mode === "walk") {
       const want = clamp(mouse.x - Math.sign(dx) * STOP * S, ...roamSpan());
@@ -2824,10 +2826,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   // 마당 눈사람(사용자 2026-12-17): 호스트가 눈사람 자리(모니터 폭에서, 없으면 null)를 알리면 한가할 때 가끔 눈동자만 그쪽으로 흘끗
   let snowU = null, glanceIn = 30, glanceLeft = 0;
   function setSnowman(u) { snowU = Number.isFinite(u) ? clamp(u, 0, 1) : null; if (snowU == null) glanceLeft = 0; }
-  function lookTarget() {
+  /** 활동이 보는 것(붓 끝·나비…). 없으면 null */
+  function actLook() {
     const c = cat, A = c.act;
     if (c.actP && c.actP.look) return c.actP.look;
     if (A) { const s = actOf(A.key); if (s.look) { const p = s.look(A); if (p) return p; } }
+    return null;
+  }
+  function lookTarget() {
+    const p = actLook(); if (p) return p;
     if (mouseActive()) return [mouse.x, mouse.y];
     if (glanceLeft > 0 && snowU != null) return [snowU * W, BASE_Y - 45 * S];
     return null;
@@ -10449,8 +10456,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   // E4: 화면 모드는 창이 곧 세계라 clientX·clientY 가 그대로 세계 좌표다(캔버스는 움직이는 작은 영역일 뿐)
   function toStage(e) {
     if (WORLD) return [e.clientX, e.clientY];
-    const r = canvas.getBoundingClientRect(), p = [e.clientX - r.left, e.clientY - r.top]; return pointMap ? pointMap(p[0], p[1]) : p;
+    const p = rawAt = rawOf(e); return pointMap ? pointMap(p[0], p[1]) : p;
   }
+  let rawAt = null; // 마지막 마우스의 화면 자리(repoint)
+  /** 복셀 무대: 마우스가 가만히 있어도 카메라가 돌거나 네코가 움직이면 가리키는 곳이 달라진다. 저쪽이 매 프레임 부른다 */
+  function repoint() { if (!pointMap || !rawAt || !mouse.seen || WORLD) return; const [x, y] = pointMap(rawAt[0], rawAt[1]); mouse.x = x; mouse.y = y; }
+  /** 이 점이 네코인가·어느 물건인가. 복셀이면 보이는 입체로 저쪽이 답하고(앞에 있는 것이 이긴다), 아니면 2D 자리로 */
+  const vox = () => !!(placer && !WORLD);
+  const catAt = (e, x, y) => (vox() && placer.cat ? !AWAY && placer.cat(...rawOf(e)) : hitCat(x, y));
+  const decorAtPoint = (e, x, y) => (vox() ? placer.pick(...rawOf(e)) : hitDecor(x, y));
   let pointMap = null; // 복셀 무대: 화면에서 누른 자리 → 2D 무대 자리(setPointMap)
   let placer = null; // 복셀 무대: 물건을 끄는 동안 놓일 자리를 저쪽이 정한다(setPlacer) — 던지기·걸기 링 없이 가리킨 자리에 놓는다
   const rawOf = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
@@ -10468,6 +10482,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         expr: expression(), lid: c.lid.x, smile: c.smile.x, look: [c.pupil.x, c.pupil.y], activity: c.act ? c.act.key : null, near: c.act && c.act.id != null ? String(c.act.id) : null,
         sign: activeTailSign(), sulk: (c.petSulk || 0) > 0 || !!c.sulky, magic: magic && magic.off < 0 ? { aim: magic.aim, hat: !worn.head } : null, phones: hpShown() ? hpAlpha() : 0,
         on: on ? { fid: on.fid, i: on.i } : top && top.fid ? { fid: top.fid, i: top.i } : null, inside: inside ? inside.id : null,
+        // 복셀이 앞뒤로도 걷고, 보는 쪽을 입체로 셈하는 데 쓴다
+        to: c.mode === "walk" && !c.treadmill && Number.isFinite(c.target) ? c.target : null, follow: following(),
+        gaze: c.petSulk > 0 && c.mode !== "grabbed" ? "away" : actLook() ?? (mouseActive() ? "mouse" : null),
+        head: [c.head.x, c.head.y], body: [c.x - c.face * 22 * S, c.y + 8 * S], pats: c.pats || 0, lean: leaning(), press: c.headPress.x,
       },
       gifts: decor.filter((d) => !d.pending).map((d) => {
         const L = decorLayout(d); d.box = d.hidden ? null : { x: L.x - L.w / 2, y: L.bottom - L.h, w: L.w, h: L.h };
@@ -10495,8 +10513,6 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   // 눌림·움직임·우클릭은 고양이 캔버스와 (화면 모드면) 선물 캔버스에 같이 붙인다 — 마당 선물은 고양이 둘레 밖에 있어
   // 고양이 캔버스에 안 닿는다. 캡처·커서 모양은 이벤트를 받은 캔버스(el)에
-  /** 복셀 방: 이 점의 물건이 네코보다 앞에 있다 — 보이는 대로 물건이 먼저 잡힌다 */
-  const inFront = (e) => !!(placer && !WORLD && placer.front && placer.front(...rawOf(e)));
   function onPointerDown(e) {
     if (fileAt) return; // 파일을 끄는 동안엔 잡기·쓰다듬기 반응을 안 한다(§7)
     const el = e.currentTarget, [x, y] = toStage(e);
@@ -10508,13 +10524,14 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (hitRideBubble(x, y)) { popRideBubble(); e.preventDefault(); return; } // 타는 비눗방울: 퐁
     // 비눗방울도 누르는 순간 터진다(잡기보다 먼저). 놀던 네코는 그쪽을 본다
     { const ui = hitBubble(x, y); if (ui >= 0) { popBubble(ui); if (cat.act && cat.act.key === "bubbles") cat.act.saw = { x, y, t: 0.7 }; e.preventDefault(); return; } }
-    if (!inFront(e) && hitCat(x, y)) {
+    const thing = decorAtPoint(e, x, y);
+    if (catAt(e, x, y)) {
       // 바로 잡지 않는다: 움직이거나 잠깐 누르고 있으면 잡기, 그냥 떼면 '냥'
       press = { id: e.pointerId, x, y, t: performance.now(), grabbing: false, el };
       el.setPointerCapture(e.pointerId);
       e.preventDefault(); emit("hold", true);
-    } else if (hitDecor(x, y)) { // 놓아 둔 물건: 잡고 끌어 옮긴다(고양이 뒤에 있으니 고양이 다음에 본다)
-      const d = decor.find((o) => o.id === hitDecor(x, y)), b = d.box;
+    } else if (thing && decor.some((o) => o.id === thing && o.box)) { // 놓아 둔 물건: 잡고 끌어 옮긴다(고양이 뒤에 있으니 고양이 다음에 본다)
+      const d = decor.find((o) => o.id === thing), b = d.box;
       stopDecor(d); touched(d);
       // 기운 물건은 집는 순간 똑바로(사용자, 놓으면 0 으로 저장). 누운 액자는 끌기 시작할 때(누르기만 하면 그대로 누워 있다)
       const rot0 = d.rot;
@@ -10584,7 +10601,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       press.el.classList.add("dragging");
       grab(); emit("grab");
     }
-    if (!press) el.classList.toggle("can-grab", hitCat(x, y) || !!hitCarry(x, y) || !!hitDecor(x, y) || hitBasket(x, y) || hitBalloon(x, y) >= 0 || hitRideBubble(x, y) || hitBubble(x, y) >= 0);
+    if (!press) el.classList.toggle("can-grab", catAt(e, x, y) || !!hitCarry(x, y) || !!decorAtPoint(e, x, y) || (vox() && placer.furnitureAt(...rawOf(e)) !== null) || hitBasket(x, y) || hitBalloon(x, y) >= 0 || hitRideBubble(x, y) || hitBubble(x, y) >= 0);
   }
   let furnDrag = null; // 복셀에서 끄는 가구 { id: 포인터, el }
   let furnHold = null; // 가구 꾹 누르기(터치): 움직이거나 떼면 접는다
@@ -10651,10 +10668,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     return true;
   }
   function onContextMenu(e) {
-    const [x, y] = toStage(e), id = hitDecor(x, y);
-    if (!WORLD && !inFront(e) && hitCat(x, y)) { emit("catMenu", { x, y }); e.preventDefault(); return; } // 네코: 갈 곳·픽셀 모드 메뉴(호스트가 띄운다). 마당은 창이 따로 받는다(NekoScreen)
+    const [x, y] = toStage(e), id = decorAtPoint(e, x, y), onCat = catAt(e, x, y);
+    if (!WORLD && onCat) { emit("catMenu", { x, y }); e.preventDefault(); return; } // 네코: 갈 곳·픽셀 모드 메뉴(호스트가 띄운다). 마당은 창이 따로 받는다(NekoScreen)
     if (decorMenuOf(id && decor.find((o) => o.id === id))) e.preventDefault();
-    else if (!hitCat(x, y) && furnitureMenuOf(placer && !WORLD ? placer.furnitureAt(...rawOf(e)) : hitFurniture(x, y))) e.preventDefault(); // 가구: '치우기'(옮기기는 복셀에서 끈다)
+    else if (!onCat && furnitureMenuOf(vox() ? placer.furnitureAt(...rawOf(e)) : hitFurniture(x, y))) e.preventDefault(); // 가구: '치우기'(옮기기는 복셀에서 끈다)
   }
   canvas.addEventListener("pointerdown", onPointerDown);
   canvas.addEventListener("pointermove", onPointerMove);
@@ -10735,7 +10752,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
    */
   function petReact(at) {
     const c = cat;
-    c.annoy += 0.12;
+    c.annoy += 0.12; c.pats = (c.pats || 0) + 1;
     const head = !!at && onHead(at.x, at.y);
     if (!at) boing(0.45);
     else if (head) { pressHead(0.45); boing(0.1); }
@@ -11008,7 +11025,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     get stage() { return stageNow(); },
     paintProps,
     setPlacer(p) { placer = p || null; },
-    setPointMap(fn) { pointMap = typeof fn === "function" ? fn : null; },
+    setPointMap(fn) { pointMap = typeof fn === "function" ? fn : null; if (!pointMap) rawAt = null; },
+    repoint,
+    /** 이 점(무대 px)이 물고 있는 것·풍선·비눗방울인가(고양이 둘레에 그린 소품) */
+    hitProp(x, y) { return !!hitCarry(x, y) || hitBalloon(x, y) >= 0 || hitRideBubble(x, y) || hitBubble(x, y) >= 0; },
     get region() { return { x: RX, y: RY, w: RW, h: RH }; },
     get held() { return cat.mode === "grabbed" ? [cat.scruff.x, cat.scruff.y] : null; },
     /** 지난 shiftWorld 뒤 새 좌표로 바꾼 옛 창 좌표 알림 수(호스트가 로그에) */

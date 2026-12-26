@@ -20,15 +20,18 @@ export function setStageK(k) { K = Number.isFinite(k) && k > 0 ? k : 1; }
  */
 export const VOXEL_K = { sidebar: 0.6, dock: 0.64 };
 /**
- * 복셀 방·거실의 기준은 네코가 아니라 모니터다(사용자 2026-12-25 — "네코 크기로 기준을 잡지 말고 모니터 크기로"): 네코 키가 모니터 높이의 이만큼에서 멈춘다.
- * 창·사이드바·거실 띠를 키우면 네코가 커지지 않고 방이 넓어진다. 작은 무대에서는 무대에 맞춘 크기가 더 작으니 그대로다
+ * 복셀 방·거실의 기준은 네코가 아니라 모니터다(사용자 2026-12-25 — "네코 크기로 기준을 잡지 말고 모니터 크기로"): 네코 키가 모니터 높이의 이만큼이다.
+ * 창·사이드바·거실 띠의 크기는 배율에 들어가지 않는다(사용자 2026-12-26 — "창 크기 커진다고 네코랑 물건들이 커지면 안 된다"): 크기는 그대로이고
+ * 방만 넓어지며, 자리는 방에 대한 비율로 따라간다
  */
 export const SCREEN_K = 0.045;
-const screenTop = () => { const h = globalThis.screen?.height; return h > 0 ? Math.max(0.35, (h * SCREEN_K) / 100) : Infinity; };
+const screenS = () => { const h = globalThis.screen?.height; return h > 0 ? Math.max(0.35, (h * SCREEN_K) / 100) : 0; };
 let voxel = false;
 /** 복셀 방·거실을 켜고 끌 때(room/voxelRoomOn) */
 export function setVoxelK(on) { voxel = !!on; }
 /** 그 장소에 곱하는 배율: 방은 ROOM_K, 나머지(거실·장소 없음)는 기기 배율. 복셀 방·거실이면 VOXEL_K 를 더 곱한다 */
+/** 복셀 방·거실인가: 크기가 무대에서 안 나온다 */
+export const voxelStage = (place) => voxel && !!VOXEL_K[place];
 export function stageK(place) { return (place === "sidebar" ? ROOM_K : K) * (voxel ? VOXEL_K[place] ?? 1 : 1); }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 /**
@@ -40,7 +43,7 @@ export const DOCK_GROW_H = 170;
 export function sizeH(place, H) { return place === "dock" && K === 1 ? Math.min(H, DOCK_GROW_H) : H; }
 /** 무대 폭 W·바닥 y(px)·장소 → S. 엔진 setScale 과 같게 0.35 아래로는 안 줄인다 */
 export function stageS(W, floorY, place) {
+  const fixed = voxel && VOXEL_K[place] ? screenS() : 0; if (fixed) return fixed;
   const f = sizeH(place, floorY + 6) - 6;
-  const s = Math.max(0.35, clamp(Math.min(f / 240, W / 250), 0.35, 1.4) * stageK(place));
-  return voxel && VOXEL_K[place] ? Math.min(s, screenTop()) : s;
+  return Math.max(0.35, clamp(Math.min(f / 240, W / 250), 0.35, 1.4) * stageK(place));
 }

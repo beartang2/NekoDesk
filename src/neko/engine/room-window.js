@@ -1,4 +1,4 @@
-import { sizeH, stageK, stageS } from "./stage-scale.js";
+import { sizeH, stageK, stageS, voxelStage } from "./stage-scale.js";
 
 /**
  * 방·거실 벽의 날씨 창문 자리. 화면(WeatherWindow)과 엔진('창밖 구경' 활동이 창 앞으로 갈 때)이 같이 읽는다.
@@ -21,6 +21,10 @@ export function roomWindows(place, W, H) {
   const floorY = H - 6; // 엔진 resize 와 같다(투명 무대, 바닥은 아래에서 6px)
   const S = stageS(W, floorY, place), K = stageK(place); // 창도 고양이와 같은 배율(방 82%, 폰 거실 70%). 가운데·위 자리는 그대로
   const seam = floorY - 18 * S; // 벽과 바닥이 만나는 줄
+  if (voxelStage(place)) { // 복셀: 창 크기도 네코처럼 그대로고 자리만 비율로
+    const h = Math.round(100 * S), w = Math.round(h * (place === "sidebar" ? 0.62 : 2.4)), y = Math.round(seam * (place === "sidebar" ? 0.14 : 0.12));
+    return (place === "sidebar" ? [0.25] : [0.25, 0.75]).map((q) => ({ x: Math.round(W * q - w / 2), y, w, h }));
+  }
   if (place === "sidebar") {
     const h = Math.round(Math.min(seam * 0.46, 120) * K), w = Math.round(h * 0.62), y = Math.round(seam * 0.14);
     return [{ x: Math.round(W * 0.25 - w / 2), y, w, h }];

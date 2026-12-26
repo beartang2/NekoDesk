@@ -82,9 +82,10 @@ describe("복셀 방·거실의 크기(모니터가 기준, 사용자 2026-12-25
     const was = [stageS(228, 194, "sidebar"), stageS(1180, 164, "dock"), stageS(1180, 900, "screen")]; setVoxelK(true);
     expect(stageS(228, 194, "sidebar")).toBeCloseTo(was[0] * VOXEL_K.sidebar, 6); expect(stageS(1180, 164, "dock")).toBeCloseTo(was[1] * VOXEL_K.dock, 6); expect(stageS(1180, 900, "screen")).toBe(was[2]);
   });
-  it("방을 키워도 네코는 모니터 높이의 몫에서 멈춘다. 큰 모니터에서는 더 커질 수 있다", () => {
-    vi.stubGlobal("screen", { height: 956 }); setVoxelK(true); const top = (956 * SCREEN_K) / 100;
-    expect(stageS(400, 400, "sidebar")).toBeCloseTo(top, 6); expect(stageS(500, 700, "sidebar")).toBeCloseTo(top, 6); expect(stageS(228, 194, "sidebar")).toBeLessThanOrEqual(top);
-    vi.stubGlobal("screen", { height: 1440 }); expect(stageS(500, 700, "sidebar")).toBeGreaterThan(top * 1.4);
+  it("크기는 모니터에서만 나온다: 창·사이드바·거실 띠를 줄이거나 키워도 네코·물건·창문이 그대로이고 자리만 비율로 옮겨진다", () => {
+    vi.stubGlobal("screen", { height: 1112 }); setVoxelK(true); const top = (1112 * SCREEN_K) / 100, g = (W: number, H: number) => ({ W, floorY: H - 6, S: stageS(W, H - 6, "sidebar") });
+    for (const [W, H] of [[180, 150], [228, 200], [500, 320], [900, 700]]) { expect(stageS(W, H - 6, "sidebar")).toBe(top); expect(stageS(W, H - 6, "dock")).toBe(top); expect(decorDims(shape, decorK(shape, "small", 1, "sidebar", g(W, H)).k, top).h).toBeCloseTo(decorDims(shape, decorK(shape, "small", 1, "sidebar", g(228, 200)).k, top).h, 6); }
+    const a = roomWindows("sidebar", 228, 200)[0], c = roomWindows("sidebar", 500, 320)[0]; expect([c.w, c.h]).toEqual([a.w, a.h]); expect((c.x + c.w / 2) / 500).toBeCloseTo((a.x + a.w / 2) / 228, 1);
+    vi.stubGlobal("screen", { height: 1440 }); expect(stageS(228, 194, "sidebar")).toBeGreaterThan(top * 1.2);
   });
 });

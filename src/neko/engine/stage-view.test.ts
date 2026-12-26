@@ -30,7 +30,7 @@ it("누른 자리를 바꿔 읽고, null 이면 그대로다", () => {
 it("복셀: 끄는 물건은 가리킨 자리(setPlacer)에 놓이고, 던져지거나 링을 기다리지 않는다. 그냥 누르면 안 옮긴다", () => {
   const moved: unknown[] = [], calls: string[] = [], spot = { surface: "floor" as const, u: 0.3, z: 0.75 }; c.on("decorMove", (m) => moved.push(m));
   c.setDecor([{ id: "a", shape: validateShape({ parts: [{ t: "circle", x: 0, y: -10, r: 10, c: "red" }] }), surface: "floor", u: 1 }]); let g = c.stage.gifts[0]; const at = [g.x, g.bottom - g.h / 2];
-  c.setPlacer({ pick: () => null, start: (id) => { calls.push("start " + id); }, move: () => { calls.push("move"); return spot; }, end: () => { calls.push("end"); }, furnitureAt: () => null, grab: () => false, slide() {}, settle() {} });
+  c.setPlacer({ pick: () => "a", cat: () => false, start: (id) => { calls.push("start " + id); }, move: () => { calls.push("move"); return spot; }, end: () => { calls.push("end"); }, furnitureAt: () => null, grab: () => false, slide() {}, settle() {} });
   const fire = (t: string, x: number, y: number) => cv.dispatchEvent(Object.assign(new MouseEvent(t, { clientX: x, clientY: y, bubbles: true }), { pointerId: 1, pointerType: "mouse" }));
   fire("pointerdown", at[0], at[1]); fire("pointerup", at[0], at[1]); expect(moved).toEqual([]); expect(calls).toEqual(["start a", "end"]);
   fire("pointerdown", at[0], at[1]); fire("pointermove", at[0] - 60, at[1] - 80); expect(c.stage.gifts[0].drag).toBe(true); fire("pointerup", at[0] - 60, at[1] - 80);
@@ -51,6 +51,6 @@ it("마당에서 걸어 나간 채 창이 다시 뜨면 화면 안에 선다. �
 });
 it("복셀: 물건이 네코보다 앞에 있으면 겹친 데를 눌러도 네코가 아니라 물건 쪽이다", () => {
   cv.setPointerCapture = () => {}; let hold = 0, front = false; c.on("hold", () => { hold++; }); const cat = c.stage.cat!, at = [cat.x, 150], down = () => cv.dispatchEvent(Object.assign(new MouseEvent("pointerdown", { clientX: at[0], clientY: at[1], bubbles: true }), { pointerId: 2, pointerType: "mouse" })), up = () => cv.dispatchEvent(Object.assign(new MouseEvent("pointerup", { clientX: at[0], clientY: at[1], bubbles: true }), { pointerId: 2, pointerType: "mouse" }));
-  expect(c.hit(at[0], at[1])).toBe(true); const grabs: number[] = []; c.setPlacer({ pick: () => null, front: () => front, start() {}, move: () => null, end() {}, furnitureAt: () => null, grab: () => { grabs.push(1); return false; }, slide() {}, settle() {} });
+  expect(c.hit(at[0], at[1])).toBe(true); const grabs: number[] = []; c.setPlacer({ pick: () => null, cat: () => !front, start() {}, move: () => null, end() {}, furnitureAt: () => null, grab: () => { grabs.push(1); return false; }, slide() {}, settle() {} });
   down(); up(); expect(grabs).toEqual([]); expect(hold).toBeGreaterThan(0); front = true; down(); up(); expect(grabs).toEqual([1]);
 });

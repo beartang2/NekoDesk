@@ -23,15 +23,17 @@ export type Shot = "front" | "corner";
 export interface Cam { yaw: number; pitch: number; half: number; at: V3 }
 
 const FRONT = 0.25, CORNER = { yaw: 0.62, pitch: 0.42 }, SLAB = 4.4;
+/** 모서리 구도의 배율은 이 폭(기본 사이드바)의 방이 꽉 차는 크기 하나다. 지금 폭에 맞춰 늘이지 않아 창을 넓혀도 네코와 물건의 크기가 그대로다(이보다 좁아 방이 안 들어올 때만 줄인다) */
+const CORNER_W = 228;
 export function roomOf(place: RoomPlace, stage: Stage): Room {
   const k = CAT_H / (100 * stage.S), d = place === "sidebar" ? 150 : 128, tall = stage.H * k, high = (tall - d * Math.sin(FRONT)) / Math.cos(FRONT); // 2D 고양이 키 = 100·S px
   return { place, stage, k, w: stage.W * k, d, h: high + 10, lane: d * 0.8, shelf: d * 0.56, wall: high / Math.max(1, stage.floorY - 18 * stage.S) };
 }
-/** 정면은 벽과 바닥이 화면을 꽉 채운다. 모서리에서는 방 폭이 다 들어오고, 넘치는 벽 위쪽만 화면 밖이다 */
+/** 정면은 벽과 바닥이 화면을 꽉 채운다. 모서리에서는 방 폭이 다 들어오고, 넘치는 벽 위쪽만 화면 밖이다. 두 구도 모두 1px 이 세계로 얼마인지는 무대 크기와 상관없다 */
 export function camOf(r: Room, shot: Shot, aspect: number): Cam {
   if (shot === "front") { const half = (r.stage.H * r.k) / 2; return { yaw: 0, pitch: FRONT, half, at: [0, half / Math.cos(FRONT), r.d] }; }
   const { yaw, pitch } = CORNER, [sy, cy, sp, cp] = [Math.sin(yaw), Math.cos(yaw), Math.sin(pitch), Math.cos(pitch)], W = r.w / 2 + SLAB;
-  const left = -W * cy - r.d * sy, right = W * cy, half = ((right - left) / 2 / aspect) * 1.02, low = -(W * sy + r.d * cy) * sp - SLAB * cp;
+  const left = -W * cy - r.d * sy, right = W * cy, half = Math.max(((right - left) / 2 / aspect) * 1.02, (((CORNER_W * r.k + 2 * SLAB) * cy + r.d * sy) * 1.02 * r.stage.H) / 2 / CORNER_W), low = -(W * sy + r.d * cy) * sp - SLAB * cp;
   // 화면 가로 가운데 = 방 가로 가운데, 화면 아래 = 바닥 앞 모서리
   const u = low + half * 0.985, x = (left + right) / 2; return { yaw, pitch, half, at: [cy * x - sy * sp * u, cp * u, -sy * x - cy * sp * u] };
 }
@@ -48,6 +50,8 @@ export const wallY = (r: Room, y: number) => Math.max(0, r.stage.floorY - 18 * r
  */
 export const hangY = (r: Room, bottom: number, h: number, tall: number) => Math.max(0, wallY(r, bottom - h) - tall);
 /** 거꾸로: 세계의 밑 높이 → 2D 이음매에서 밑까지(px) */
+/** 창문의 키(세계): 벽이 높아져도 그대로다 */
+export const paneH = (r: Room, h: number) => h * r.k * 0.82;
 export const hangBottom = (r: Room, y: number, h: number, tall: number) => Math.max(0, (y + tall) / r.wall - h);
 /** 무대 자리(px, 깊이 z) → 화면 자리(px) */
 export function toScreen(r: Room, m: Mat4, x: number, y: number, z: number): [number, number] {
@@ -70,7 +74,7 @@ export interface RoomLook {
 const mix = (a: RGB, b: RGB, t: number): RGB => [0, 1, 2].map((q) => a[q] + (b[q] - a[q]) * t) as RGB;
 const BRICK = 4.4;
 /** 방 가운데 깔개(포인트 색). 네코가 다니는 자리 밑이라 방의 가운데가 어디인지 보인다 */
-export const rugOf = (r: Room) => { const w = Math.min(r.w * 0.62, r.place === "sidebar" ? 112 : 156), d = r.d * 0.42; return { w, d, z: r.d * 0.68 }; };
+export const rugOf = (r: Room) => { const w = Math.min(r.w - 24, r.place === "sidebar" ? 100 : 156), d = r.d * 0.42; return { w, d, z: r.d * 0.68 }; };
 function rug(r: Room, look: RoomLook): MeshData {
   const { w, d, z } = rugOf(r), s = 2.2, nx = Math.round(w / s / 2), nz = Math.round(d / s / 2), g = new Grid(s), soft: RGB = look.dark ? [84, 78, 98] : [255, 250, 244], main = mix(soft, look.accent, look.dark ? 0.42 : 0.4), edge = mix(soft, look.accent, look.dark ? 0.72 : 0.7), line = mix(soft, look.accent, 0.12);
   for (let i = -nx; i < nx; i++) for (let k = -nz; k < nz; k++) {
@@ -86,7 +90,7 @@ export function roomLight(r: Room, look: RoomLook): MeshData {
   b.quad([[-W, 0, 0.12], [W, 0, 0.12], [W, 20, 0.12], [-W, 20, 0.12]], [0, 0, 1], ink, [deep * 0.7, deep * 0.7, 0, 0]);
   if (r.place === "sidebar") b.quad([[-W + 0.1, floor, 0], [-W + 0.1, floor, r.d], [-W + 14, floor, r.d], [-W + 14, floor, 0]], up, ink, [deep, deep, 0, 0]);
   const s = look.sky; if (s && s.light > 0.5 && (s.kind === "clear" || s.kind === "cloud")) for (const q of roomWindows(r.place, r.stage.W, r.stage.H)) {
-    const x0 = q.x * r.k - W, x1 = x0 + q.w * r.k, a = (s.kind === "clear" ? 0.34 : 0.16) * Math.min(1, (s.light - 0.5) * 2.4), z0 = 9, z1 = Math.min(r.d - 6, z0 + q.h * r.wall * 0.95), lean = (z1 - z0) * 0.34, warm = mix([255, 246, 214], [255, 190, 130], s.glow), mid = (x0 + x1) / 2;
+    const x0 = q.x * r.k - W, x1 = x0 + q.w * r.k, a = (s.kind === "clear" ? 0.34 : 0.16) * Math.min(1, (s.light - 0.5) * 2.4), z0 = 9, z1 = Math.min(r.d - 6, z0 + paneH(r, q.h) * 0.95), lean = (z1 - z0) * 0.34, warm = mix([255, 246, 214], [255, 190, 130], s.glow), mid = (x0 + x1) / 2;
     for (const [p, e] of [[x0 + 1, mid - 1], [mid + 1, x1 - 1]]) b.quad([[p, 0.62, z0], [p - lean, 0.62, z1], [e - lean, 0.62, z1], [e, 0.62, z0]], up, warm, [a, a * 0.35, a * 0.35, a], 2);
   }
   return b.done();
@@ -95,7 +99,7 @@ export function roomLight(r: Room, look: RoomLook): MeshData {
 export function roomShell(r: Room, look: RoomLook): MeshData {
   const { dark } = look, wall: RGB = dark ? [70, 65, 80] : [246, 239, 230], line = mix(wall, dark ? [255, 255, 255] : [120, 96, 70], dark ? 0.05 : 0.07), low = mix(wall, look.accent, 0.12), base: RGB = dark ? [92, 78, 68] : [214, 189, 152], wood: RGB[] = dark ? [[104, 88, 76], [98, 82, 71], [110, 93, 80]] : [[230, 205, 169], [225, 198, 160], [234, 211, 178]];
   const nx = Math.max(6, Math.round(r.w / BRICK)), nz = Math.round(r.d / BRICK), ny = Math.max(4, Math.ceil(r.h / BRICK)), sx = r.w / nx, sz = r.d / nz, c = (v: RGB): Cell => ({ c: v, a: 1, e: false }), g = new Grid(1);
-  const wins = roomWindows(r.place, r.stage.W, r.stage.H).map((q) => { const x0 = Math.round((q.x * r.k) / sx), w = Math.max(3, Math.round((q.w * r.k) / sx)), y1 = Math.round(wallY(r, q.y) / BRICK), h = Math.max(3, Math.round((q.h * r.wall) / BRICK)); return { x0: Math.max(1, Math.min(nx - w - 1, x0)), w, y0: Math.max(2, y1 - h), h }; });
+  const wins = roomWindows(r.place, r.stage.W, r.stage.H).map((q) => { const x0 = Math.round((q.x * r.k) / sx), w = Math.max(3, Math.round((q.w * r.k) / BRICK)), y1 = Math.round(wallY(r, q.y) / BRICK), h = Math.max(3, Math.round(paneH(r, q.h) / BRICK)); return { x0: Math.max(1, Math.min(nx - w - 1, x0)), w, y0: Math.max(2, y1 - h), h }; });
   const paint = (i: number, j: number): RGB => {
     if (j < 1) return base;
     if (look.pattern === "panel") return ((i % 4) + 4) % 4 < 2 ? wall : line;
