@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 import { EarFold, Flap } from "../engine/cat-door";
 import type { NekoAppearance } from "../engine/neko-engine";
 import { CAT_H, catMeshes, catPose, tailMatrices, tailRest, type CatPose } from "./voxel-cat";
-import { FRAME_OUT, HINGE_Z, WALL_IN, flapSize, openingFor, topAt } from "./voxel-door";
+import { FRAME_OUT, HINGE_Z, WALL_IN, doorBox, doorSpot, flapSize, openingFor, topAt, windowBlocks } from "./voxel-door";
 import { crownOf, phonesOf } from "./voxel-gear";
 import { mul, place } from "./voxel-gl";
 import { STRIDE } from "./voxel-mesh";
+import { roomOf } from "./voxel-room";
 import { Chain } from "./voxel-physics";
 import { bentEars, foldOf, outline, pushOf, type Piece } from "./voxel-squeeze";
 
@@ -36,4 +37,16 @@ function passage(look: NekoAppearance, way: 1 | -1, phones = false) {
 describe("고양이 문: 몸이 틀과 문짝을 안 뚫고, 귀만 접힌다", () => {
   for (const [name, a] of LOOKS) for (const way of [-1, 1] as const) it(`${name} — ${way < 0 ? "나갈 때" : "들어올 때"}`, () => { const r = passage({ ...LOOK, ...a } as NekoAppearance, way); expect(r.over).toBeLessThan(0.35); expect(r.o.high * 2.2).toBeLessThan(CAT_H * 1.45); });
   it("뾰족한 귀는 지나는 동안 눈에 띄게 접히고, 헤드폰을 쓰면 문이 그만큼 높아진다", () => { const bare = passage(LOOK, -1), worn = passage(LOOK, -1, true); expect(bare.most).toBeGreaterThan(0.4); expect(worn.over).toBeLessThan(0.35); expect(worn.o.high).toBeGreaterThanOrEqual(bare.o.high); });
+});
+
+describe("문을 낼 자리", () => {
+  const box = doorBox(openingFor([[10, 32], [-10, 32]]));
+  it.each([["sidebar", 228, 200], ["dock", 800, 170], ["dock", 1400, 170]] as const)("%s %i×%i: 벽 안에서 창문을 비켜, 그쪽 끝 가까이에", (at, W, H) => {
+    const r = roomOf(at, { W, H, S: 0.35, floorY: H - 6 } as never), wins = windowBlocks(r, box.h);
+    for (const side of ["left", "right"] as const) { const x = doorSpot(r, side, box.hw, wins); expect(Math.abs(x) + box.hw).toBeLessThan(r.w / 2); expect(wins.every((b) => x + box.hw <= b.x0 || x - box.hw >= b.x1)).toBe(true); expect(side === "left" ? x < 0 : x > 0).toBe(true); }
+  });
+  it("그쪽 끝을 막은 가구는 비키고, 멀찍이 앞에 선 것은 덜 가리는 데로 비킨다", () => {
+    const r = roomOf("dock", { W: 800, H: 170, S: 0.35, floorY: 163 } as never), end = r.w / 2;
+    for (const hard of [true, false]) { const x = doorSpot(r, "right", box.hw, [{ x0: end - 60, x1: end, hard }]); expect(x + box.hw).toBeLessThanOrEqual(end - 60); expect(x + box.hw).toBeGreaterThan(end - 60 - 12); }
+  });
 });

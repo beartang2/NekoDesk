@@ -504,7 +504,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     ears(b) { const q = EAR_SHAPES[cat.earShape]; return [-1, 1].flatMap((side) => { const at = (p) => { const e = earLocal(side, p, earAng(cat.ears[(side + 1) / 2].x), b); return H2W(e[0], e[1]); }; return [at(q.tip), at([lerp(q.b1[0], q.tip[0], 0.6), lerp(q.b1[1], q.tip[1], 0.6)]), at([lerp(q.b2[0], q.tip[0], 0.6), lerp(q.b2[1], q.tip[1], 0.6)])]; }); },
     left() { if (cat.act && cat.act.out) { cat.act.exited = true; endAct(); } if (cat.mode !== "idle") setMode("idle"); }, // 물고 나가던 선물 놀이(fetch)는 입에 문 채로 끝낸다(호스트가 다음 장소에서 다시 물려 들어온다)
     exit: (side) => emit("exit", side),
-    arrive(side) { setMode("idle"); walkTo(side === "left" ? W * 0.3 : W * 0.7); },
+    arrive(side) { setMode("idle"); walkTo(side === "left" ? W * 0.3 : W * 0.7); }, free: () => startDeferred(),
   });
   /** 머리에 쓴 것의 윤곽 몇 점(머리 로컬): 모자·고깔·헤드폰 띠. 안 썼으면 빈 목록 */
   function hatLine() {
@@ -768,8 +768,20 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       kick();
     } else {
       gapeArmed = true;
-      if (was && deferAct !== undefined) { const k = deferAct; deferAct = undefined; if (k) startAct(k); }
+      if (was) startDeferred();
     }
+  }
+  /** 받아 둔 활동(감독이 마지막에 보낸 것)을 이제 한다 */
+  function startDeferred() { if (deferAct === undefined) return; const k = deferAct; deferAct = undefined; if (k) startAct(k); }
+  /** 감독이 고른 활동(null = 하던 것을 끝낸다). 지금 못 하는 때면 받아 뒀다가 끝난 뒤에 한다: 파일을 끄는 동안 · 놓인 뒤 그루밍 · 고양이 문으로 나설 때부터 다 들어올 때까지 */
+  function chooseAct(key) {
+    const next = !key || key === "none" ? null : key, A = cat.act;
+    if (fileAt || (cat.tidy && (cat.mode === "shake" || (cat.mode === "land" && cat.afterGrab))) || (doorway.away && !(A && A.key === next))) { deferAct = next; cat.pendingAct = null; return; }
+    deferAct = undefined; // 받아 둔 것이 있어도 마지막에 온 것만
+    if (cat.pendingAct && cat.pendingAct !== next) cat.pendingAct = null; // 창에서 내려가 하려던 것 대신 다른 걸
+    if (A && A.key === next) return;
+    if (A && (A.key === "climb" ? climbHold(A, next) : A.key === "tower" ? towerHold(A, next) : A.key === "vacuum" ? vacuumHold(A, next) : false)) return; // 벽·공중: 내려와 착지한 뒤 넘긴다. 청소기: 다 타고 내린 뒤
+    if (!next) endAct(); else startAct(next);
   }
   /* ----- 꿈(0.1.25, 사용자: 중간중간 잘 때 꿈을 꾸게) -----
      호스트가 꿈에 나온 것(dream-art 의 content: 선물 모양 또는 가구)을 주면, 누워 깊이 자는 동안만 머리 위에 꿈 말풍선을 띄운다:
@@ -1000,7 +1012,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
           if (!T || T.kind === "calm") startTailEp("thump", 3);
           c.tidy = null; setMode("idle");
           walkIn();
-          if (deferAct !== undefined) { const k = deferAct; deferAct = undefined; if (k) startAct(k); } // 그루밍 동안 감독이 보낸 활동은 끝난 뒤에
+          startDeferred(); // 그루밍 동안 감독이 보낸 활동은 끝난 뒤에
         }
         break;
       }
@@ -10424,7 +10436,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   let leaving = null, putId = null;
   function leave(side) {
     if (AWAY) return;
-    const to = side === "left" ? "left" : "right"; if (!WORLD) { doorway.leave(to); return; }
+    const to = side === "left" ? "left" : "right"; if (!WORLD) { if (!doorway.away && cat.act && !cat.act.out) chooseAct(null); doorway.leave(to); return; } // 하던 놀이는 접고 나선다(물고 나가는 선물 놀이만 그대로)
     leaving = to; walkOut(to);
   }
   function enterFrom(side, o) {
@@ -11038,15 +11050,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       cat.pose = p; // 지금 보고 있는 방향 그대로 앉거나 눕는다
       if (p !== "stand" && cat.mode === "walk") { cat.vx = 0; cat.speed = 0; setMode("idle"); }
     },
-    act(key) {
-      const next = !key || key === "none" ? null : key, A = cat.act;
-      if (fileAt || (cat.tidy && (cat.mode === "shake" || (cat.mode === "land" && cat.afterGrab)))) { deferAct = next; cat.pendingAct = null; return; } // 파일을 끄는 동안·놓인 뒤 그루밍 동안 감독이 보낸 활동은 끝난 뒤에
-      deferAct = undefined; // 받아 둔 것이 있어도 마지막에 온 것만
-      if (cat.pendingAct && cat.pendingAct !== next) cat.pendingAct = null; // 창에서 내려가 하려던 것 대신 다른 걸
-      if (A && A.key === next) return;
-      if (A && (A.key === "climb" ? climbHold(A, next) : A.key === "tower" ? towerHold(A, next) : A.key === "vacuum" ? vacuumHold(A, next) : false)) return; // 벽·공중: 내려와 착지한 뒤 넘긴다. 청소기: 다 타고 내린 뒤
-      if (!next) endAct(); else startAct(next);
-    },
+    act: chooseAct,
     get activity() { return cat.act ? cat.act.key : null; },
     /** 곁들임(활동 겹치기): 지금 도는 것(주 활동, 없으면 기본 상태)과 안 되면 거절하고 false */
     mix(key) { if (!key || key === "none") { endSide(); return true; } return startSide(key); },

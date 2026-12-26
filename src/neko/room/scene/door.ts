@@ -14,12 +14,10 @@ import type { Thing } from "./furnish";
 
 /** 문 앞에 서는 자리와, 꼬리 끝까지 벽 너머로 사라지는 깊이 */
 const FRONT = 32, DEEP = 60;
-/** 문을 지날 땐 총총 걸음(engine/doorway)보다 천천히 */
-const EASY = 0.75;
 type Part = Draw & { top?: boolean };
 
 export class Gate {
-  private at: { door: CatDoor; x: number; open: Opening; size: FlapSize; stage: string; up: GpuMesh[] } | null = null; private near = false;
+  private at: { door: CatDoor; x: number; open: Opening; size: FlapSize; stage: string; up: GpuMesh[] } | null = null; /** 문 앞에 다 와서 지나는 중 */ near = false;
   private ears = new EarFold(); private bent: GpuMesh | null = null;
   constructor(private view: VoxelView) {}
   /** 문이 서 있는 동안 */
@@ -40,9 +38,9 @@ export class Gate {
   /** 문을 지나는 걸음 한 스텝. 나갈 때는 문 앞까지 가서 벽을 보고 섰다가 열리면 들어간다. 꼬리까지 다 지났으면 true, 이 문을 아직 안 세웠으면 null */
   walk(dt: number, b: Body, door: CatDoor, pace: number): boolean | null {
     const a = this.at; if (a?.door !== door) return null; const { x } = a;
-    if (door.way > 0) { if (!this.near) { this.near = true; b.set(x, -DEEP, 0); } b.cross(dt, x, 1, door.open ? pace * EASY : 0); return b.z >= FRONT + 8; }
+    if (door.way > 0) { if (!this.near) { this.near = true; b.set(x, -DEEP, 0); } b.cross(dt, x, 1, door.open ? pace : 0); return b.z >= FRONT + 8; }
     if (!this.near) { this.near = b.step(dt, { x, z: FRONT }, pace); return false; }
-    b.cross(dt, x, -1, door.open ? pace * EASY : 0); return b.z <= -DEEP;
+    b.cross(dt, x, -1, door.open ? pace : 0); return b.z <= -DEEP;
   }
   /** 몸에 밀린 문짝과 그 밑에서 접힌 귀. head = 제 귀 모양의 머리(접혔으면 그 머리로 바꿔 끼운다) */
   press(f: Frame, parts: Part[], head: MeshData) {

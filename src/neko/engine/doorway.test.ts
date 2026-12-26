@@ -18,7 +18,7 @@ beforeEach(() => {
   Doorway.prototype.step = function (dt) { way = this; return step.call(this, dt); };
 });
 afterEach(() => { Doorway.prototype.step = step; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
-const make = (): NekoController => { cv = document.createElement("canvas"); cv.getBoundingClientRect = () => ({ left: 0, top: 0, width: 420, height: 200, right: 420, bottom: 200, x: 0, y: 0 }) as DOMRect; document.body.append(cv); const c = createNeko(cv, { wander: false }); c.setShown(false); return c; };
+const make = (W = 420): NekoController => { cv = document.createElement("canvas"); cv.getBoundingClientRect = () => ({ left: 0, top: 0, width: W, height: 200, right: W, bottom: 200, x: 0, y: 0 }) as DOMRect; document.body.append(cv); const c = createNeko(cv, { wander: false }); c.setShown(false); return c; };
 const run = (c: NekoController, s: number, each?: () => boolean | void) => { for (let t = 0; t < s; t += 1 / 120) { c.advance(1 / 120); if (each?.()) return t; } return Infinity; };
 
 it("문이 솟고, 지나가고, 문이 닫힌 뒤에 한 번만 exit 를 알린다. 들어올 때는 문 너머에서 기다렸다 지나 들어온다", () => {
@@ -59,4 +59,17 @@ it("누워 있거나 캣타워 위에 있어도: 일어나고 내려와서 문�
     if (pre === "lie") { c.setPose("lie"); run(c, 3); expect(c.stage.cat.mode).toBe("lie"); } else { c.act("cattower"); run(c, 20, () => !!c.stage.cat.on); expect(c.stage.cat.on).toBeTruthy(); run(c, 1); c.act(null); }
     c.leave("right"); expect(run(c, 20, () => { if (way.near) expect(["idle", "walk"]).toContain(c.stage.cat.mode); return c.stage.out; })).toBeLessThan(16); c.destroy();
   }
+});
+it("놀이 중이거나 답을 쓰는 중에 옮겨도 바로 접고 나서고, 그사이 고른 활동은 들어온 뒤에 한다", () => {
+  const c = make(); run(c, 0.5); c.act("typing"); run(c, 2); expect(c.activity).toBe("typing"); c.leave("right"); expect(c.activity).toBeNull();
+  expect(run(c, 15, () => { if (!c.stage.out) c.act("typing"); expect(c.activity).toBeNull(); return c.stage.out; })).toBeLessThan(10); // 감독은 계속 타이핑을 고른다
+  run(c, 3); c.act("reading"); expect(c.activity).toBeNull(); c.enterFrom("left"); expect(run(c, 12, () => c.activity === "reading")).toBeLessThan(6); expect(way.busy).toBe(false); c.destroy();
+});
+it("거실이 아주 넓어도 오래 안 걸린다: 멀면 뛰고, 문 앞에서는 총총 걷는다", () => {
+  const c = make(1800); run(c, 0.5); expect(c.stage.W).toBe(1800); let far = 0, close = 0, x = c.stage.cat.x; c.leave("left");
+  expect(run(c, 25, () => { const v = Math.abs(c.stage.cat.x - x) * 120; x = c.stage.cat.x; if (way.near) close = Math.max(close, v); else far = Math.max(far, v); return c.stage.out; })).toBeLessThan(12); expect(far).toBeGreaterThan(close * 1.6); c.destroy();
+});
+it("복셀: 저쪽 몸이 문 앞에 다 왔을 때부터만 문간이고, 다 지났다고 하면 나간 것이다", () => {
+  const c = make(); let x = 200, n = 0; const mover = { walk: () => ({ x, far: 0, done: true }), pass: () => (n++ < 60 ? { near: false, x: ++x, far: 1, done: false } : { near: true, x, far: 1, done: n > 120 }), off: () => 0, reach: () => null, roam: () => null };
+  c.setMover!(mover as never); run(c, 0.5); c.leave("right"); run(c, 3, () => n > 30); expect(way.between).toBe(false); run(c, 3, () => n > 70); expect(way.between).toBe(true); expect(c.stage.out).toBe(false); run(c, 3, () => c.stage.out); expect(c.stage.out).toBe(true); expect(c.stage.cat.x).toBe(x); c.destroy();
 });

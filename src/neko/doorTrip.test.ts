@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DOOR_MS, doorTrip, setRoomNeko } from "./doorTrip";
-import { useNekoApp } from "./director/stores";
 import type { NekoController } from "./engine/neko-engine";
 
 /** 문까지 가서 나가는 데 ms 가 걸리는 가짜 엔진(null 이면 끝내 못 나간다) */
@@ -13,15 +12,15 @@ function engine(ms: number | null, x = 100, seen = () => true) {
   };
   setRoomNeko({ c: c as unknown as NekoController, seen }); return { did, heard };
 }
-beforeEach(() => { vi.useFakeTimers(); useNekoApp.setState({ chosen: null }); });
+beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { setRoomNeko(null); vi.useRealTimers(); });
 
-it("문으로 다 나간 뒤에 자리를 옮기고 저쪽 문으로 들어온다. 그동안 감독은 기다리고, 끝나면 고르던 것으로 돌아간다", async () => {
-  const e = engine(2500), was = { kind: "yarn", since: 1, until: 9e9 } as never; useNekoApp.setState({ chosen: was });
+it("문으로 다 나간 뒤에 자리를 옮기고 저쪽 문으로 들어온다", async () => {
+  const e = engine(2500);
   const trip = doorTrip("dock", () => void e.did.push("go"), () => true); await vi.advanceTimersByTimeAsync(2000);
-  expect(e.did).not.toContain("go"); expect(useNekoApp.getState().chosen?.kind).toBeNull();
+  expect(e.did).not.toContain("go");
   await vi.advanceTimersByTimeAsync(500 + DOOR_MS.settle); await trip;
-  expect(e.did.filter((d, i) => e.did.indexOf(d) === i)).toEqual(["leave right", "go", "enter left"]); expect(useNekoApp.getState().chosen).toBe(was); expect(e.heard.size).toBe(0);
+  expect(e.did.filter((d, i) => e.did.indexOf(d) === i)).toEqual(["leave right", "go", "enter left"]); expect(e.heard.size).toBe(0);
 });
 it("거실에서 방으로는 가까운 쪽 문으로 나가고 방의 오른쪽 문으로 들어온다", async () => {
   for (const [x, side] of [[100, "left"], [300, "right"]] as const) { const e = engine(10, x), trip = doorTrip("sidebar", () => {}, () => true); await vi.advanceTimersByTimeAsync(10 + DOOR_MS.settle); await trip; expect(e.did).toEqual([`leave ${side}`, "enter right"]); }

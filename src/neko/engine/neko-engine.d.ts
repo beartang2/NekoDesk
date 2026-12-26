@@ -40,7 +40,7 @@ export interface NekoPicker {
 export interface NekoMover {
   /** 걷기 한 스텝. pace = 걷는 빠르기(px/초), heed = 마우스를 보고 가는 걸음. far = 발이 간 거리 */
   walk(dt: number, x: number, target: number, pace: number, heed: boolean): { x: number; far: number; done: boolean };
-  /** 고양이 문(stage.door)을 지나는 한 스텝. done = 꼬리까지 다 지났다. 그 문을 아직 안 세웠으면 null */ pass(dt: number, door: import("./cat-door").CatDoor, pace: number): { x: number; far: number; done: boolean } | null;
+  /** 고양이 문(stage.door)을 지나는 한 스텝. done = 꼬리까지 다 지났다. 그 문을 아직 안 세웠으면 null */ pass(dt: number, door: import("./cat-door").CatDoor, pace: number): { /** 문 앞에 다 왔다 */ near: boolean; x: number; far: number; done: boolean } | null;
   /** x 에서 want 까지 남은 거리(앞뒤까지) */ off(x: number, want: number): number;
   /** 마우스가 가리킨 바닥까지의 거리. 바닥이 아니면 null */ reach(): number | null;
   /** 혼자 돌아다닐 때 다음에 갈 곳과 머물 시간(초) */ roam(): { x: number; rest: number } | null;
