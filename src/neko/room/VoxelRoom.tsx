@@ -18,7 +18,7 @@ import { useWeatherNow } from "../weather/weatherNow";
 import { weatherKind } from "../weather/weatherWindowDraw";
 import { CAT_H, TAIL_STEP, catFace, catMeshes, catPose, catStride, tailMatrices, tailRest, type CatMood } from "../voxel/voxel-cat";
 import { FURNITURE_SPOTS, voxelFurniture } from "../voxel/voxel-furniture";
-import { createVoxelView, mul, place, type Draw, type GpuMesh, type Mat4 } from "../voxel/voxel-gl";
+import { around, createVoxelView, mul, place, type Draw, type GpuMesh, type Mat4 } from "../voxel/voxel-gl";
 import { Grid } from "../voxel/voxel-grid";
 import { MeshBuilder, meshOf, type MeshData } from "../voxel/voxel-mesh";
 import { Chain } from "../voxel/voxel-physics";
@@ -29,6 +29,7 @@ import { clothOf, type Cloth } from "../voxel/voxel-wear";
 import { madeOf, useVoxelMade } from "../voxel/voxelMade";
 import { BURST_MS, burstMesh, cubesOf } from "../voxel/voxel-burst";
 import { ACT_CELL, inflate } from "../voxel/voxel-act";
+import { Bounce } from "../voxel/voxel-bounce";
 import { CAST_MS, castAt, wizardOf, type Wizard } from "../voxel/voxel-wizard";
 import { aroundNeck, crownOf, phonesOf, standing } from "../voxel/voxel-gear";
 import { WEAR_TAIL_AT } from "../engine/wear-frame";
@@ -119,6 +120,7 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
     // 네코
     type Cat = { a: NekoAppearance; wear: readonly Cloth[]; gear: typeof gear; tone: string; on: { head?: GpuMesh; neck?: GpuMesh; tail?: GpuMesh; phones?: GpuMesh }; crown: { y: number; z: number }; m: ReturnType<typeof catMeshes>; up: { body: GpuMesh; head: GpuMesh; drape: GpuMesh[]; tail: GpuMesh[]; legs: GpuMesh[] }; faces: Map<string, GpuMesh>; chain: Chain | null; magic: { w: Wizard; hat: GpuMesh; staff: GpuMesh; spark: GpuMesh; halo: GpuMesh } | null };
     let neko: Cat | null = null;
+    const jelly = new Bounce();
     const now3 = { z: 52, rise: 1, dir: 0, walk: 0, air: 0, yaw: 0, gait: 0, x: NaN, g0: NaN, amp: 0.8 };
     const say = { up: 0, down: 0, shake: 0, wag: 0, puff: 0 }, wand = { on: 0, tilt: 0 };
     const nekoOf = (): Cat => {
@@ -250,8 +252,8 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
         for (const [k, on] of [["up", c.sign === "up" || c.sign === "quiver" || c.sign === "question" || c.sign === "angry"], ["down", c.sign === "down"], ["shake", c.sign === "quiver"], ["wag", c.sign === "thump"], ["puff", c.sign === "puff" || c.sign === "angry"]] as const) say[k] += (+on - say[k]) * e(k === "puff" ? 12 : 7);
         const root = c.rot ? mul(place(x, y + 14, q.z, q.dir), mul(place(0, 0, 0, 0, c.rot * 0.8), place(0, -14, 0))) : place(x, y, q.z, q.dir), M = catPose(pose, n.m, root), rest = tailRest(pose, M.hip, n.m.tail.length, say);
         if (y < 1) { if (!n.chain) n.chain = new Chain(rest, [0, ...n.m.tailR.map((w) => w * 0.9)]); else n.chain.step(Math.min(dt, 0.05), rest); } else n.chain = null; // 가구 위에서는 꼬리가 바닥에 안 걸린다
-        const tail = tailMatrices(n.chain ? n.chain.p : rest, M.hip); if (say.puff > 0.01) tail.forEach((m, i) => { tail[i] = mul(m, place(0, 0, 0, 0, 0, 0, [1 + say.puff * 0.55, 1 + say.puff * 0.55, 1])); }); const md = spell && spell.sit > 0.4 ? spell.mood : moodOf(c), fk = `${md}|${gx}|${gy}`; let face = n.faces.get(fk); if (!face) n.faces.set(fk, (face = view.upload(catFace(n.a, md, [gx, gy]))));
-        const body: (Draw & { top?: boolean })[] = [{ mesh: n.up.body, m: M.body }, { mesh: n.up.head, m: M.head }, { mesh: face, m: M.head, top: true }, ...n.up.tail.map((m, i) => ({ mesh: m, m: tail[i] })), ...n.up.legs.map((m, i) => ({ mesh: m, m: M.legs[i] })), ...n.up.drape.map((g, i) => ({ mesh: g, m: M.drape[i] }))];
+        const tail = tailMatrices(n.chain ? n.chain.p : rest, M.hip); if (say.puff > 0.01) tail.forEach((m, i) => { tail[i] = mul(m, place(0, 0, 0, 0, 0, 0, [1 + say.puff * 0.55, 1 + say.puff * 0.55, 1])); }); const md = spell && spell.sit > 0.4 ? spell.mood : moodOf(c), fk = `${md}|${gx}|${gy}`; if (!calm) jelly.step(dt, { y, air, held, walk: q.walk, gait: q.gait, mood: md }); let face = n.faces.get(fk); if (!face) n.faces.set(fk, (face = view.upload(catFace(n.a, md, [gx, gy]))));
+        const body: (Draw & { top?: boolean })[] = [{ mesh: n.up.body, m: M.body }, { mesh: n.up.head, m: M.head }, { mesh: face, m: Math.abs(jelly.eye - 1) > 0.01 ? mul(M.head, around([0, 19.2, 0], place(0, 0, 0, 0, 0, 0, [1, jelly.eye, 1]))) : M.head, top: true }, ...n.up.tail.map((m, i) => ({ mesh: m, m: tail[i] })), ...n.up.legs.map((m, i) => ({ mesh: m, m: M.legs[i] })), ...n.up.drape.map((g, i) => ({ mesh: g, m: M.drape[i] }))];
         const hatOff = !!(spell || (c.magic && c.magic.hat)), { on: g3, crown } = n;
         if (g3.head && !hatOff) body.push({ mesh: g3.head, m: mul(M.head, place(0, crown.y - 6 * 0.308, crown.z)) }); if (g3.neck) body.push({ mesh: g3.neck, m: M.body });
         if (g3.tail) { const i = Math.min(tail.length - 1, Math.floor(tail.length * WEAR_TAIL_AT)); for (const q of [-1, 1]) body.push({ mesh: g3.tail, m: mul(tail[i], mul(place(q * (n.m.tailR[i] + 0.4), 0, -TAIL_STEP / 2, 0, -Math.PI / 2, 0), place(0, 0, 0, (q * Math.PI) / 2))) }); /* 꼬리 양옆에 하나씩: 어느 쪽에서 봐도 보이게 */ }
@@ -267,6 +269,7 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
           const left = 1 - Math.min(1, (morph?.t ?? 0) * 3); if (left > 0) for (const e of spell.sparks) out.push({ mesh: g.spark, m: mul(around, place(e.x, e.y, e.z, t * 3, 0, 0, e.size * left)) });
           if (spell.flash * left > 0.02) sheer.push({ mesh: g.halo, m: v.face(x, y + 15, q.z + 12, 34 * spell.flash * (0.6 + 0.4 * left)) });
         }
+        if (jelly.alive) { const W3 = jelly.frame(x, y, q.z); for (const b of body) b.m = mul(W3, b.m); }
         if (live && !morph && !gone) { readActs(ms, live, r.k, c.x); const dx = q.x - (c.x - st.W / 2) * r.k, dy = y - c.lift * r.k; for (const [a, z] of [[acts.back, q.z - 13], [acts.front, q.z + 11]] as const) if (a.mesh) out.push({ mesh: a.mesh, m: place(a.x + dx, dy, z) }); if (acts.toys.mesh) out.push({ mesh: acts.toys.mesh, m: place(acts.toys.x, 0, r.d - 7) }); }
         if (morph && morph.cast >= 1) {
           const go = morph; go.t = Math.max(0, Math.min(1, go.t + ((go.dir === "out" ? 1 : -1) * dt * 1000) / BURST_MS));

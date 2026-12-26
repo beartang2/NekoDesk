@@ -102,7 +102,6 @@ export function catMeshes(a: NekoAppearance, wear: readonly Cloth[] = []): CatMe
     // 정면이 네모나 보이지 않게(사용자 2026-12-24): 볼이 가장 넓고, 관자놀이와 턱(두 단)은 한 칸씩 들어간다. 볼털은 그대로 둔다
     const narrow = ax > S * (y < S * 6 ? 2 : y < S * 7 || y > S * 10 ? 3 : 4);
     if ((!skull(x, y, z) || narrow) && !ruff) return null;
-    if (z > 9 && (x / 3.9) ** 2 + ((y - 15) / 2.9) ** 2 <= 1) return cell(fur("muzzle", x, y, z));
     return cell(fur("head", x, y, z, (a.ear !== "fold" && y > 21.8 && ax > 2.2 && ax < 4.4) || (ax > 7 && y > 17.6 && y < 19.8 && z < 13)));
   });
   const H = S / 2, ears = new Grid(H);
@@ -154,8 +153,12 @@ export function catMeshes(a: NekoAppearance, wear: readonly Cloth[] = []): CatMe
       slab([nx, 2, nx + 1], [-w * 0.95, -SOLE, -w * 0.9], [w * 0.95, SOLE * 0.9, w + 1.2], () => fur("foot", x, 1, lz)),
     ];
   });
-  // 코: 두 눈 밑 사이에 한 칸 튀어나온 분홍(털색에 조금 섞는다). 입 주변과 콧등도 내밀어 봤지만 지저분해 보여 코만 남겼다(사용자 2026-12-24)
-  for (const i of [-1, 0]) ears.set(i, 15, Math.round(15.4 / H), cell(mix(fur("muzzle", (i + 0.5) * H, 15.5 * H, 16), [236, 132, 158], 0.4)));
+  // 주둥이: 입가 얼룩이 작은 한 칸 앞으로 나온다(사용자 2026-12-26 — 납작한 네모로 보였다). 아래 두 귀퉁이는 한 칸씩 깎는다 — 뒤에 칠해 두면 깎아도
+  // 네모로 보여, 얼룩은 이 칸들뿐이다. 줄마다 [처음, 끝). 위쪽은 눈 밑까지, 맨 윗줄은 코와 그 양옆 한 칸(눈의 깎인 안쪽 귀퉁이 자리라 눈을 안 가린다)
+  const FACE_K = Math.round(15.4 / H), SNOUT: [number, number, number][] = [[12, -3, 3], [13, -4, 4], [14, -4, 4], [15, -2, 2]];
+  for (const [j, i0, i1] of SNOUT) for (let i = i0; i < i1; i++) ears.set(i, j, FACE_K, cell(fur("muzzle", (i + 0.5) * H, (j + 0.5) * H, 16)));
+  // 코: 두 눈 밑 사이, 주둥이 위에 한 칸 튀어나온 분홍(털색에 조금 섞는다)
+  for (const i of [-1, 0]) ears.set(i, 15, FACE_K + 1, cell(mix(fur("muzzle", (i + 0.5) * H, 15.5 * H, 16), [236, 132, 158], 0.4)));
   const h = new MeshBuilder().grid(head).grid(ears); if (a.ear === "fold") seam(h, ears, head);
   const wc = lum(fur("head", 0, 20, 5)) < 0.3 ? [181, 174, 189] : [91, 81, 104];
   // 수염: 짧은 두 가닥을 코 쪽에 모아 앞으로 뻗는다. 볼 밖으로 길게 퍼지면 허공에 뜬 것처럼 보인다(사용자 2026-12-24)

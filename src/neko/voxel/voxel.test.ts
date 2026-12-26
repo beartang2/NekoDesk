@@ -156,16 +156,18 @@ describe("네코와 가구", () => {
       expect(cheek, ear).toBeCloseTo(8.8); expect(jaw).toBeLessThan(cheek - 1); expect(chin).toBeLessThan(jaw - 1); expect(temple).toBeLessThan(cheek - 1); expect(top).toBeLessThan(cheek - 1);
     }
   });
-  it("얼굴에서 튀어나오는 건 한 칸짜리 코와 수염뿐이고, 수염은 앞으로 뻗고 볼 밖으로 조금만 나간다", () => {
-    const out = headPts("pointy").filter((q) => q[2] > 15.6), nose = out.filter((q) => Math.abs(q[0]) < 3), hair = out.filter((q) => Math.abs(q[0]) >= 3);
-    expect(Math.max(...nose.map((q) => q[2]))).toBeCloseTo(16.5); for (const [x, y] of nose) { expect(Math.abs(x)).toBeLessThan(1.2); expect(y).toBeGreaterThan(16.4); expect(y).toBeLessThan(17.7); }
+  it("얼굴에서 튀어나오는 건 한 칸짜리 주둥이와 그 위의 코, 수염뿐이고, 수염은 앞으로 뻗고 볼 밖으로 조금만 나간다", () => {
+    const out = headPts("pointy").filter((q) => q[2] > 15.6), nose = out.filter((q) => q[2] > 17.55 && Math.abs(q[0]) < 3), snout = out.filter((q) => Math.abs(q[2] - 16.5) < 0.01), hair = out.filter((q) => Math.abs(q[0]) > 5);
+    expect(Math.max(...nose.map((q) => q[2]))).toBeCloseTo(17.6); expect(Math.max(...snout.map((q) => Math.abs(q[0])))).toBeCloseTo(4.4); expect(Math.min(...snout.map((q) => q[1]))).toBeCloseTo(13.2); expect(Math.max(...snout.filter((q) => q[1] < 13.3).map((q) => Math.abs(q[0])))).toBeCloseTo(3.3); expect(Math.max(...snout.filter((q) => Math.abs(q[0]) > 2.3).map((q) => q[1]))).toBeCloseTo(16.5); for (const [x, y] of nose) { expect(Math.abs(x)).toBeLessThan(1.2); expect(y).toBeGreaterThan(16.4); expect(y).toBeLessThan(17.7); }
     const reach = hair.map((q) => Math.abs(q[0])); expect(Math.max(...reach)).toBeGreaterThan(8.8); expect(Math.max(...reach)).toBeLessThan(9.6); for (const [, y] of hair) { expect(y).toBeGreaterThan(13); expect(y).toBeLessThan(16.4); }
   });
-  it("코가 눈(외곽선까지)을 가리지 않는다", () => {
-    const nose = headPts("pointy").filter((q) => q[2] > 15.6 && Math.abs(q[0]) < 3), v = catFace(LOOK, "basic").v; let low = Infinity, inner = Infinity;
-    for (let i = 0; i < v.length; i += STRIDE) { low = Math.min(low, v[i + 1]); if (v[i] > 0 && v[i + 1] < 17.5) inner = Math.min(inner, v[i]); }
-    for (const [x, y] of nose) expect(y <= low + 0.3 || Math.abs(x) <= inner + 0.3, `${x},${y}`).toBe(true);
+  it("코와 주둥이가 어느 표정의 눈도 가리지 않는다(코 양옆 칸은 눈의 깎인 귀퉁이에 들어간다)", () => {
+    // 앞을 보는 면마다 [x0, x1, y0, y1]
+    const fronts = (v: Float32Array, on: (z: number) => boolean) => { const out: number[][] = []; for (let i = 0; i < v.length; i += STRIDE * 4) { if (v[i + 5] < 0.9 || !on(v[i + 2])) continue; const X = [0, 1, 2, 3].map((q) => v[i + q * STRIDE]), Y = [0, 1, 2, 3].map((q) => v[i + q * STRIDE + 1]); out.push([Math.min(...X), Math.max(...X), Math.min(...Y), Math.max(...Y)]); } return out; };
+    const snout = fronts(catMeshes(LOOK).head.v, (z) => z > 16.4 && z < 17.7); expect(snout.length).toBeGreaterThan(20);
+    for (const mood of ["basic", "happy", "sleep", "sleepy", "sulk", "wow"] as const) for (const look of [[0, 0], [2, 3], [-2, 3]] as const) for (const e of fronts(catFace(LOOK, mood, look).v, (z) => Math.abs(z - 15.5) < 0.005)) for (const q of snout) expect(Math.min(e[1], q[1]) - Math.max(e[0], q[0]) > 0.05 && Math.min(e[3], q[3]) - Math.max(e[2], q[2]) > 0.05, `${mood} ${e} / ${q}`).toBe(false);
   });
+
   it("귀는 셋 다 위로 갈수록 좁아지는 삼각형이고, 뾰족 > 짧은 귀 > 접힘 순으로 높고, 짧은 귀는 끝이 넓다", () => {
     const top = (p: number[][]) => Math.max(...p.map((q) => q[1])), wide = (p: number[][], y: number) => { const x = p.filter((q) => q[0] > 0 && q[2] < 10.5 && Math.abs(q[1] - y) < 0.1).map((q) => q[0]); return Math.max(...x) - Math.min(...x); };
     const [P, R, F] = (["pointy", "round", "fold"] as const).map(headPts), [a, b, c] = [P, R, F].map(top);
