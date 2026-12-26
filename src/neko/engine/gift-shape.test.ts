@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { DEFAULT_SHAPE, drawShape, edgeBlur, framedOf, hasMotion, shapeBounds, shapeTop, validateShape, setShapeStepped } from "./gift-shape.js";
+import { DEFAULT_SHAPE, drawShape, edgeBlur, fineParts, framedOf, hasMotion, shapeBounds, shapeTop, validateShape, setShapeStepped } from "./gift-shape.js";
 
 describe("validateShape", () => {
   it("멀쩡한 모양은 그대로 둔다", () => {
@@ -380,5 +380,19 @@ describe("도트로 줄일 캔버스의 음영(setShapeStepped)", () => {
   });
   it("표시하지 않은 캔버스는 예전처럼 번진다", () => {
     expect(stopsOf(false).map(([k]) => k)).toEqual([0, 0.45, 1]);
+  });
+});
+
+describe("픽셀 모드에서 잔 칸으로 그릴 도형(fineParts)", () => {
+  const moon = validateShape({ parts: [{ t: "circle", x: 0, y: -10, r: 10, c: "yellow" }, { t: "circle", x: 0, y: -10, r: 8.6, c: "yellow.light" }, { t: "circle", x: -3, y: -13, r: 2.6, c: "yellow.dark" }, { t: "dot", x: 4, y: -8, r: 0.6, c: "yellow" }] });
+  it("큰 원은 도트가 굵어도 큰 칸이고 구덩이·점만 잔 칸이다(사용자 2026-12-26: 2개 그림 겹쳐둔 거 같다)", () => {
+    for (const dpu of [0.76, 0.5]) expect([...fineParts(moon, dpu)]).toEqual(moon.parts.slice(2)); // 기본·굵은 도트
+    expect([...fineParts(moon, 1.5)]).toEqual([moon.parts[3]]); // 자잘한 도트: 구덩이도 여덟 칸이라 큰 칸으로 충분하다
+    for (const dpu of [0.1, 0.25, 0.5, 1, 2]) for (const big of moon.parts.slice(0, 2)) expect(fineParts(moon, dpu).has(big)).toBe(false);
+  });
+  it("액자는 안의 그림만", () => {
+    const r = (w: number, h: number, c: string) => ({ t: "rrect", x: 0, y: -11, w, h, rad: 0.5, rot: 0, c });
+    const f = validateShape({ parts: [r(26, 22, "brown"), r(21, 17, "white"), r(19, 15, "blue")] });
+    expect([...fineParts(f, 0.76, true)]).toEqual([f.parts[2]]);
   });
 });

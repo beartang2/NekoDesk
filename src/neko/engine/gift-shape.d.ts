@@ -76,6 +76,8 @@ export function edgeBlur(ctx: CanvasRenderingContext2D, size: number, k?: number
 /** 이 문맥의 도트 한 칸(캔버스 px). 픽셀 모드가 아니면 0 */
 export function shapeCell(ctx: CanvasRenderingContext2D): number;
 export function setShapePixel(ctx: CanvasRenderingContext2D | null | undefined, cell: number | null | undefined, fine?: number, glow?: "soft" | "steps" | "mix" | "dither"): void;
+/** 픽셀 모드에서 잔 칸으로 그릴 도형: 물건에 견줘 작은 무늬와 액자 속 그림. dpu = 한 단위의 도트 수 */
+export function fineParts(shape: GiftShape, dpu: number, frame?: boolean): Set<GiftShape["parts"][number]>;
 /** 도트로 줄일 캔버스라고 표시한다(dot = 도트 한 칸의 px, 0 이면 뺀다): 여기에 그리는 모양은 음영을 번지지 않고 단계로 칠한다 */
 export function setShapeStepped(ctx: CanvasRenderingContext2D, dot: number): void;
 /** 픽셀 모드의 빛(조명의 빛 웅덩이): 도트 띠를 얹고, 부드러운 빛에 곱할 세기를 돌려준다(픽셀 모드가 아니면 1) */

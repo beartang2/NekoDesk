@@ -525,7 +525,7 @@ function stampParts(ctx, shape, m, min, t) {
 const PIXEL_CTX = new WeakMap();
 /**
  * 이 캔버스 문맥에 그리는 모양을 도트로. cell = 도트 한 칸의 캔버스 px(0·null 이면 원래대로),
- * fine = 가는 도형(fineParts)과 액자 속 그림을 몇 배 가늘게 그리나(기본 1. 2 면 바깥 모양·윤곽선과 넓은 면은 cell 그대로, 그것들만 반 칸 — pixelate 의 inner·fineAt).
+ * fine = 작은 무늬(fineParts)와 액자 속 그림을 몇 배 가늘게 그리나(기본 1. 2 면 바깥 모양·윤곽선과 큰 도형은 cell 그대로, 그것들만 반 칸 — pixelate 의 inner·fineAt).
  * 잔 칸이 기기 1px 이 되면 속이 원래 그림과 똑같아 보여 큰 칸으로 그린다(pixelInner)
  */
 /** 이 문맥의 도트 한 칸(캔버스 px). 픽셀 모드가 아니면 0 */
@@ -586,12 +586,15 @@ function paintWhole(ctx, shape, m, min, t, flat, frame) {
   else stampParts(ctx, shape, m, min, t);
 }
 /**
- * 속을 잔 칸으로 살릴 도형: 도트 한 칸 반보다 가는 것(글줄·꼭지·눈)과 액자 속 그림. 넓은 도형은 바깥 모양과 같은 큰 칸으로 — 속까지 잔 칸이면
- * 큰 도트 테두리 안에 매끈한 그림이 한 겹 더 든 것처럼 보인다(사용자 2026-12-26: 달). dpu = 한 단위의 도트 수
+ * 잔 칸으로 그릴 도형: 물건에 견줘 작은 무늬(달의 구덩이·눈·글줄·꼭지)와 액자 속 그림. 큰 도형은 그 가장자리도 음영도 바깥 모양과 같은 큰 칸으로 —
+ * 큰 원의 가장자리가 잔 칸이면 큰 계단으로 꺾이는 바깥과 따로 놀아 두 그림을 겹쳐 둔 것 같았다(사용자 2026-12-26: 겉 도트랑 이어지는 그림이 아니라
+ * 2개 그림 겹쳐둔 거 같아서). 네코의 몸(큰 칸)에 눈(잔 칸)이 얹히는 것과 같은 규칙이다. dpu = 한 단위의 도트 수
  */
-function fineParts(shape, dpu, frame) {
+export function fineParts(shape, dpu, frame = false) {
   const picture = frame ? framedOf(shape)?.picture.parts : null;
-  return new Set(picture ?? shape.parts.filter((p) => { const b = tightBox(p); return (p.t === "line" ? p.w : Math.min(b[2] - b[0], b[3] - b[1])) * dpu < 1.5; }));
+  if (picture) return new Set(picture);
+  const b = shapeBounds(shape), most = Math.max(1.5, Math.min(6, 0.4 * Math.min(b.w, b.h) * dpu)); // 여섯 칸까지, 작은 물건에선 물건의 0.4 까지. 한 칸 반보다 가는 것은 늘
+  return new Set(shape.parts.filter((p) => { const q = tightBox(p); return (p.t === "line" ? p.w : Math.min(q[2] - q[0], q[3] - q[1])) * dpu < most; }));
 }
 /** 그 도형들이 보이는 자리만 칠한다(뒤에 그린 넓은 도형에 가린 데는 뺀다) */
 function paintFineParts(ctx, shape, fine, min, t) {
@@ -622,7 +625,7 @@ function spriteOf(shape, dpu, t, fine, flat, frame) {
   if (!spriteG) return null;
   if (spriteCv.width < w || spriteCv.height < h) { spriteCv.width = Math.max(spriteCv.width, w); spriteCv.height = Math.max(spriteCv.height, h); }
   spriteG.setTransform(1, 0, 0, 1, 0, 0); spriteG.clearRect(0, 0, w, h);
-  spriteG.setTransform(sc, 0, 0, sc, -x0 * sc, -y0 * sc); setShapeStepped(spriteG, SPRITE_Q);
+  spriteG.setTransform(sc, 0, 0, sc, -x0 * sc, -y0 * sc); setShapeStepped(spriteG, SPRITE_Q / fine);
   paintWhole(spriteG, shape, spriteG.getTransform?.() ?? null, 1 / sc, tq, flat, frame);
   const src = spriteG.getImageData(0, 0, w, h), small = fine > 1 ? fineParts(shape, dpu, frame) : null;
   if (small?.size) { spriteG.save(); spriteG.setTransform(1, 0, 0, 1, 0, 0); spriteG.clearRect(0, 0, w, h); spriteG.restore(); paintFineParts(spriteG, shape, small, 1 / sc, tq); }
