@@ -16,14 +16,14 @@ let K = 1;
 export function setStageK(k) { K = Number.isFinite(k) && k > 0 ? k : 1; }
 /**
  * 복셀 방·거실은 바닥이 앞으로 깊어 네코와 물건이 방에 꽉 차 보였다: 네코·가구·선물·창문을 같이 줄여 다닐 자리를 넓힌다(사용자 2026-12-25 — "자리가 너무 좁지
- * 않게"). 걷는 거리·누르는 자리도 이 배율로 재니 따로 맞출 것이 없다
+ * 않게", 2026-12-26 에 더 넓게 — "유르미는 넓은 집에서 살아라"). 걷는 거리·누르는 자리도 이 배율로 재니 따로 맞출 것이 없다
  */
-export const VOXEL_K = { sidebar: 0.76, dock: 0.8 };
+export const VOXEL_K = { sidebar: 0.6, dock: 0.64 };
 /**
  * 복셀 방·거실의 기준은 네코가 아니라 모니터다(사용자 2026-12-25 — "네코 크기로 기준을 잡지 말고 모니터 크기로"): 네코 키가 모니터 높이의 이만큼에서 멈춘다.
  * 창·사이드바·거실 띠를 키우면 네코가 커지지 않고 방이 넓어진다. 작은 무대에서는 무대에 맞춘 크기가 더 작으니 그대로다
  */
-export const SCREEN_K = 0.054;
+export const SCREEN_K = 0.045;
 const screenTop = () => { const h = globalThis.screen?.height; return h > 0 ? Math.max(0.35, (h * SCREEN_K) / 100) : Infinity; };
 let voxel = false;
 /** 복셀 방·거실을 켜고 끌 때(room/voxelRoomOn) */

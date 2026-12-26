@@ -24,7 +24,7 @@ export interface Cam { yaw: number; pitch: number; half: number; at: V3 }
 
 const FRONT = 0.25, CORNER = { yaw: 0.62, pitch: 0.42 }, SLAB = 4.4;
 export function roomOf(place: RoomPlace, stage: Stage): Room {
-  const k = CAT_H / (100 * stage.S), d = place === "sidebar" ? 80 : 72, tall = stage.H * k, high = (tall - d * Math.sin(FRONT)) / Math.cos(FRONT); // 2D 고양이 키 = 100·S px
+  const k = CAT_H / (100 * stage.S), d = place === "sidebar" ? 104 : 94, tall = stage.H * k, high = (tall - d * Math.sin(FRONT)) / Math.cos(FRONT); // 2D 고양이 키 = 100·S px
   return { place, stage, k, w: stage.W * k, d, h: high + 10, lane: d - 15, shelf: d - 36, wall: high / Math.max(1, stage.floorY - 18 * stage.S) };
 }
 /** 정면은 벽과 바닥이 화면을 꽉 채운다. 모서리에서는 방 폭이 다 들어오고, 넘치는 벽 위쪽만 화면 밖이다 */
@@ -63,7 +63,7 @@ export interface RoomLook {
 const mix = (a: RGB, b: RGB, t: number): RGB => [0, 1, 2].map((q) => a[q] + (b[q] - a[q]) * t) as RGB;
 const BRICK = 4.4;
 /** 방 가운데 깔개(포인트 색). 네코가 다니는 자리 밑이라 방의 가운데가 어디인지 보인다 */
-export const rugOf = (r: Room) => { const w = Math.min(r.w * 0.62, r.place === "sidebar" ? 92 : 128), d = r.d * 0.42; return { w, d, z: r.d - d / 2 - 7 }; };
+export const rugOf = (r: Room) => { const w = Math.min(r.w * 0.62, r.place === "sidebar" ? 112 : 156), d = r.d * 0.42; return { w, d, z: r.d - d / 2 - 7 }; };
 function rug(r: Room, look: RoomLook): MeshData {
   const { w, d, z } = rugOf(r), s = 2.2, nx = Math.round(w / s / 2), nz = Math.round(d / s / 2), g = new Grid(s), soft: RGB = look.dark ? [84, 78, 98] : [255, 250, 244], main = mix(soft, look.accent, look.dark ? 0.42 : 0.4), edge = mix(soft, look.accent, look.dark ? 0.72 : 0.7), line = mix(soft, look.accent, 0.12);
   for (let i = -nx; i < nx; i++) for (let k = -nz; k < nz; k++) {
