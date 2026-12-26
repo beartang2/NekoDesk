@@ -91,7 +91,7 @@ function drawShapes(g: CanvasRenderingContext2D, svg: SVGSVGElement, parent: Ele
     if (tag === "g") { drawShapes(g, svg, el, depth); continue; }
     if (tag !== "rect" && tag !== "ellipse") continue;
     const cs = getComputedStyle(el);
-    if (cs.display === "none" || cs.visibility === "hidden") continue;
+    if (unseen(cs)) continue;
     const op = parseFloat(cs.opacity || "1");
     if (!(op > 0)) continue;
     g.save();
@@ -104,12 +104,18 @@ function drawShapes(g: CanvasRenderingContext2D, svg: SVGSVGElement, parent: Ele
   }
 }
 
+/**
+ * 방이 통째로 숨어 있나: 폰은 대화 목록 서랍을 닫으면 그 안의 방이 visibility: hidden 이고, 그 값은 모든 층이 물려받는다. 그걸 "안 보이는 층"으로 치면
+ * 벽·창문·가구가 다 빠져 포인트 색 한 장이 됐다(사용자 신고 2026-12-26). 그때는 이 값을 안 본다
+ */
+let curtained = false;
+const unseen = (cs: CSSStyleDeclaration) => cs.display === "none" || (!curtained && cs.visibility === "hidden");
 /** 보이는 층인가(숨김·크기 없음 빼고) */
 function shown(el: Element): boolean {
   const r = el.getBoundingClientRect();
   if (!(r.width > 0 && r.height > 0)) return false;
   const cs = getComputedStyle(el);
-  return cs.display !== "none" && cs.visibility !== "hidden" && parseFloat(cs.opacity || "1") > 0;
+  return !unseen(cs) && parseFloat(cs.opacity || "1") > 0;
 }
 
 /**
@@ -118,6 +124,7 @@ function shown(el: Element): boolean {
 export function roomScene(cv: HTMLCanvasElement, r: Rect): HTMLCanvasElement | null {
   const root = cv.closest(".cat-room") ?? cv.closest(".neko-slot");
   if (!root || !(r.w > 0 && r.h > 0)) return null;
+  curtained = getComputedStyle(root).visibility === "hidden";
   const base = cv.getBoundingClientRect(), q = Math.min(window.devicePixelRatio || 1, 2);
   const out = document.createElement("canvas");
   out.width = Math.max(1, Math.round(r.w * q)); out.height = Math.max(1, Math.round(r.h * q));

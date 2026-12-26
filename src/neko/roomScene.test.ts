@@ -91,6 +91,11 @@ describe("roomScene", () => {
     expect(recs.find((r) => r.c === out2)!.calls.some(([k]) => k === "drawImage")).toBe(false);
   });
 
+  it("폰: 서랍이 닫혀 방이 통째로 숨어 있어도 벽·창문을 담는다(물려받은 hidden 은 안 본다)", () => {
+    const engine = scene(); (document.querySelector(".cat-room") as HTMLElement).style.visibility = "hidden"; const out = roomScene(engine, { x: 20, y: 10, w: 180, h: 144 }), calls = recs.find((r) => r.c === out)!.calls;
+    expect(calls.some(([k, v]) => k === "fillStyle" && v === "rgb(200, 190, 180)")).toBe(true); expect(calls.filter(([k]) => k === "drawImage")).toHaveLength(1);
+  });
+
   it("못 그리면 null — 방·거실 밖 캔버스, 크기 없는 자리, 오염된 결과(다른 곳 그림이 섞임)", () => {
     const loose = at(sized(document.createElement("canvas")), 0, 0, 10, 10) as HTMLCanvasElement;
     document.body.appendChild(loose);
