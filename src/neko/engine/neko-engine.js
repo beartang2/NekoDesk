@@ -3385,7 +3385,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
    */
   function hangStep() {
     const g = decorDrag, d = g && decor.find((o) => o.id === g.id);
-    if (!d || g.placed) return;
+    if (!d || g.placed || g.toss) return; // 복셀 방: 거는 것은 꾸미기 모드에서
     const dm = decorDims(d.shape, d.k), spot = spotOf(g.x, g.bottom, dm.h);
     g.hang = DD.hangStep(g.hang, { x: g.x, bottom: g.bottom, wall: spot.surface === "wall", started: !!g.started }, time * 1000);
     if (!g.hang || g.hang.p < 1) return;
@@ -3459,12 +3459,26 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     d.ran = time; d.px = [x, BASE_Y]; d.vx = DD.runKick(x, geomNow()); d.run = true;
     if (catSees()) { thrownId = d.id; emit("play", { kind: "chase", id: d.id }); }
   }
+  /** 복셀 방에서 들고 던지는 물건인가: 액자와 크리스마스 꾸밈은 아니다 */
+  const loose = (d) => !!tosser && !d.frame && !d.id.startsWith("xmas:");
+  /** 복셀 방: 날고 구르는 것은 앞뒤까지 저쪽이 셈하고, 여기는 가로와 높이만 받아 적는다. 다 서면 그 자리를 알린다. 저쪽이 아직 준비 안 됐으면 false */
+  function tossStep(d, dt) {
+    const m = d.fall ? { ...d.fall } : { x: d.px[0], bottom: d.px[1], vx: d.vx, vy: 0 }, now = tosser.step(d.id, dt, m);
+    if (!now || !Number.isFinite(m.x + m.bottom + m.vx + m.vy)) return false;
+    d.px = [m.x, m.bottom]; d.rot = 0; // 돌아간 모양은 저쪽이 그린다
+    if (now.at === "air") { d.fall = m; d.vx = 0; return true; }
+    d.fall = null; d.drop = false;
+    if (now.at === "roll") { d.vx = m.vx || 1e-3; return true; } // 앞뒤로만 굴러도 구르는 중이다
+    const { u } = spotOf(m.x, BASE_Y, decorDims(d.shape, d.k).h), spot = now.top ? { surface: "furniture", u, ...now.top } : { surface: "floor", u, z: now.z };
+    takeSpot(d, spot); d.px = null; d.vx = 0; emit("decorMove", { id: d.id, ...spot, rot: 0 }); return true;
+  }
   /** 놓아 둔 물건의 움직임: 흔들림이 가라앉고, 굴러가는 건 구르다 선다 */
   function decorStep(dt) {
     hangStep();
     if (WORLD) syncHeld();
     for (const d of decor) {
       d.wob.step(0, 160, 7, dt);
+      if ((d.fall || (d.vx && !d.run)) && loose(d) && !(decorDrag && decorDrag.id === d.id) && tossStep(d, dt)) continue;
       if (d.fall) { // 떨어지는 중: 바닥에 내려앉으면 그 자리를 알린다. 던진 건(roll) 내려앉은 뒤 그 빠르기로 굴러간다
         if (d.frame) d.rot += ((d.fall.vx < 0 ? -1 : 1) * (Math.PI / 2) - d.rot) * (1 - Math.exp(-dt * 7)); // 액자는 떨어지며 옆으로 돈다
         const vy0 = d.fall.vy, done = DD.fallStep(d.fall, dt, geomNow());
@@ -5164,7 +5178,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       // 놀던 선물이 목록에서 빠졌다(버리기·치우기·다른 장소로 옮김): 'act' 에선 wander 가 안 돌아 빈 자세로 멈췄다. 쉬었다 다시 고른다
       if (!d) { A.stage = "rest"; A.rest = rand(1, 2); if (c.mode === "act") setMode("idle"); return; }
       if (A.stage === "rolling") {
-        if (d.vx) return;
+        if (d.vx || (tosser && d.fall)) return; // 복셀 방에서는 가구 위에서 굴러 떨어지기도 한다
         A.stage = A.kicks < (A.kickMax ?? 2) ? "go" : "done";
         if (A.stage === "done") giftDone(A);
         else if (A.key === "chase") { A.stage = "eye"; A.eye = rand(0.35, 0.9); } // 쫓기: 다시 치기 전에 잠깐 노려본다
@@ -5216,7 +5230,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
           if (crossed(0.27) && pawReach(p.x, 26)) { // 툭: 굴러간다. 끝에 붙어 뒤로 못 돌아가면 뻗어서 이쪽으로 끌어낸다(털실과 같다)
             d.px = [p.x, p.bottom]; d.vx = pawReach(p.x, 26) === "pull" ? -c.face * pullSpeed(p.x) * (1.3 / 1.6) : c.face * rand(150, 240) * S; A.kicks++; // 선물은 감쇠 1.6
           }
-          if (A.dt > 0.5) { setMode("idle"); A.stage = d.vx ? "rolling" : "done"; if (A.stage === "done") giftDone(A); }
+          if (A.dt > 0.5) { setMode("idle"); A.stage = d.vx || d.fall ? "rolling" : "done"; if (A.stage === "done") giftDone(A); }
           break;
         case "carry":
           if (A.pocket && A.stage === "go" && A.dt > 0.45) { A.stage = "pull"; A.dt = 0; d.pouchAt = time; d.pouchOut = null; } // 주머니가 뿅 나온다
@@ -9520,7 +9534,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (on && !AWAY) {
       AWAY = { x: cat.x, t0: time, drawn: false, music: !!o.music };
       cat.fly = null; cat.flyArm = null; cat.preLand = null;
-      press = null; decorDrag = null; canvas.classList.remove("dragging", "can-grab");
+      press = null; if (decorDrag && decorDrag.toss) tosser?.drop(); decorDrag = null; canvas.classList.remove("dragging", "can-grab");
       emit("label", "산책 중");
     } else if (!on && AWAY) {
       AWAY = null;
@@ -10606,8 +10620,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   const basketAtPoint = (e, x, y) => (vox() ? wandOn() && picker.basket(...rawOf(e)) : hitBasket(x, y));
   const decorAtPoint = (e, x, y) => (vox() ? picker.pick(...rawOf(e)) : hitDecor(x, y));
   let pointMap = null; // 복셀 무대: 화면에서 누른 자리 → 2D 무대 자리(setPointMap)
-  let picker = null; // 복셀 무대: 무엇을 가리켰는지 보이는 입체로 답한다(setPicker). 물건 옮기기는 저쪽의 꾸미기 모드가 한다
+  let picker = null; // 복셀 무대: 무엇을 가리켰는지 보이는 입체로 답한다(setPicker). 물건을 드는 것은 tosser
   const rawOf = (e) => pointIn(e, canvas);
+  let tosser = null; // 복셀 방: 물건을 앞뒤까지 있는 자리에서 들고 던진다(setTosser — room/scene/toss)
+  const canHold = (e, x, y) => { const id = decorAtPoint(e, x, y), d = id && decor.find((o) => o.id === id); return !!d && (!vox() || (loose(d) && !onWall(d))); };
   /**
    * 복셀 무대(neko/voxel, 방·거실)가 매 프레임 읽는 지금 모습. 판단·움직임은 이 엔진이 하고 그리기만 저쪽이 한다. 안 그리는 동안
    * (setShown(false))에는 그리기가 정하던 물건 누르기 칸(d.box)이 낡으니 여기서 맞춘다
@@ -10629,7 +10645,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       },
       gifts: decor.filter((d) => !d.pending).map((d) => {
         const L = decorLayout(d); d.box = d.hidden ? null : { x: L.x - L.w / 2, y: L.bottom - L.h, w: L.w, h: L.h };
-        return { id: d.id, shape: d.shape, x: L.x, bottom: L.bottom, w: L.w, h: L.h, u: L.u, rot: (d.rot || 0) + (d.wob ? d.wob.x * 0.1 : 0), hidden: !!d.hidden, drag: L.drag, z: d.z, wall: onWall(d) || (L.drag && !L.onFloor), lie: !!L.lie, on: !L.drag && !d.px && d.surface === "furniture" ? { fid: d.fid, i: d.fi } : null };
+        return { id: d.id, shape: d.shape, x: L.x, bottom: L.bottom, w: L.w, h: L.h, u: L.u, rot: (d.rot || 0) + (d.wob ? d.wob.x * 0.1 : 0), hidden: !!d.hidden, drag: L.drag, z: d.z, wall: onWall(d) || (L.drag && !L.onFloor && !decorDrag.toss), lie: !!L.lie, on: !L.drag && !d.px && d.surface === "furniture" ? { fid: d.fid, i: d.fi } : null };
       }),
       furniture: furniture.filter((f) => f.slotW > 0).map((f) => ({ id: f.id, x: f.x, slotW: f.slotW, lamp: !!f.on, spin: f.spin || 0 })),
     };
@@ -10670,26 +10686,28 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       press = { id: e.pointerId, x, y, t: performance.now(), grabbing: false, el };
       el.setPointerCapture(e.pointerId);
       e.preventDefault(); emit("hold", true);
-    } else if (thing && vox()) { // 복셀: 톡 누르면 물건이 움직이고, 크리스마스 꾸밈은 눌러 본다
+    } else if (thing && vox() && !decor.some((o) => o.id === thing && loose(o) && !onWall(o))) { // 복셀: 벽에 건 것은 톡 누르면 움직이기만 하고(옮기기는 꾸미기 모드), 크리스마스 꾸밈은 눌러 본다
       const d = decor.find((o) => o.id === thing); if (!d) return;
       if (thing.startsWith("xmas:")) emit("decorTap", { id: thing }); touched(d, true); e.preventDefault();
     } else if (thing && decor.some((o) => o.id === thing && o.box)) { // 놓아 둔 물건: 잡고 끌어 옮긴다(고양이 뒤에 있으니 고양이 다음에 본다)
       const d = decor.find((o) => o.id === thing), b = d.box;
-      stopDecor(d); touched(d);
+      const toss = vox() ? tosser.grab(d.id, ...rawOf(e)) : null; if (vox() && !toss) return; // 복셀: 날던 것도 그 자리에서 잡힌다
+      const [px, py] = toss ? rawOf(e) : [x, y]; // 움직였는지는 화면에서 잰다(복셀은 앞뒤로만 끌면 무대 자리가 그대로다)
+      if (toss) { d.fall = null; d.slide = null; d.vx = 0; } else stopDecor(d); touched(d);
       // 기운 물건은 집는 순간 똑바로(사용자, 놓으면 0 으로 저장). 누운 액자는 끌기 시작할 때(누르기만 하면 그대로 누워 있다)
       const rot0 = d.rot;
       if (!(d.frame && d.surface === "floor")) d.rot = 0;
       // 네코가 갖고 놀던(쫓던) 그 물건이면 그만둔다 — 잡은 물건을 다시 쳐서 끌기 밑에서 굴리지 않게
       if (cat.act && (cat.act.key === "giftplay" || cat.act.key === "chase") && cat.act.id === d.id) endAct();
-      decorDrag = { id: d.id, pointerId: e.pointerId, dx: x - (b.x + b.w / 2), dy: y - (b.y + b.h), x: b.x + b.w / 2, bottom: b.y + b.h, sx: x, sy: y, el, rot0 };
+      decorDrag = { id: d.id, pointerId: e.pointerId, dx: x - (b.x + b.w / 2), dy: y - (b.y + b.h), x: b.x + b.w / 2, bottom: b.y + b.h, sx: px, sy: py, el, rot0, toss: !!toss };
       // 터치·펜으로 꾹 누르면(HOLD_MS 동안 HOLD_SLOP 안) 끌기를 접고 우클릭처럼 '정리' 메뉴. iOS 웹뷰엔 contextmenu 가
       // 안 온다. 마우스는 우클릭만 — 누른 채 잠깐 있다 끄는 손버릇을 막지 않게
       if (e.pointerType !== "mouse") {
-        const hold = { x, y, t: 0 };
+        const hold = { x: px, y: py, t: 0 };
         hold.t = setTimeout(() => {
           if (!decorDrag || decorDrag.hold !== hold) return;
           const g = decorDrag; decorDrag = null; // 놓지 않고 접는다 — decorMove 없이 제자리로(각도도 — 메뉴만 띄운 건 집은 게 아니다)
-          const o = decor.find((q) => q.id === g.id); if (o) o.rot = g.rot0;
+          const o = decor.find((q) => q.id === g.id); if (o) { o.rot = g.rot0; if (g.toss) letGo(o); }
           g.el.classList.remove("dragging"); emit("hold", false);
           decorMenuOf(decor.find((o) => o.id === g.id));
         }, HOLD_MS);
@@ -10716,10 +10734,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (furnHold && Math.hypot(x - furnHold.x, y - furnHold.y) > HOLD_SLOP) { clearTimeout(furnHold.t); furnHold = null; }
     if (wand && wand.held && e.pointerId === wand.pid) { wand.hand = [clamp(x, 0, W), clamp(y, 0, BASE_Y - 4 * S)]; return; } // 손잡이 끝이 손을 따라온다
     if (decorDrag && e.pointerId === decorDrag.pointerId) { // 바닥 아래로는 안 내려가고 무대 위로도 안 나간다
-      const hold = decorDrag.hold; // 꾹 누르기 중 손가락이 움직이면 그냥 끌기
-      if (hold && Math.hypot(x - hold.x, y - hold.y) > HOLD_SLOP) { clearTimeout(hold.t); decorDrag.hold = null; }
+      const hold = decorDrag.hold, [px, py] = decorDrag.toss ? rawOf(e) : [x, y]; // 꾹 누르기 중 손가락이 움직이면 그냥 끌기
+      if (hold && Math.hypot(px - hold.x, py - hold.y) > HOLD_SLOP) { clearTimeout(hold.t); decorDrag.hold = null; }
       // 끌기 시작: 누른 자리에서 HOLD_SLOP 넘게 움직인 뒤부터 걸기 링이 찰 수 있다 — 안 움직이고 누르고 있는 꾹 누르기(메뉴)와 겹치지 않게
-      if (!decorDrag.started && Math.hypot(x - decorDrag.sx, y - decorDrag.sy) > HOLD_SLOP) decorDrag.started = true;
+      if (!decorDrag.started && Math.hypot(px - decorDrag.sx, py - decorDrag.sy) > HOLD_SLOP) decorDrag.started = true;
+      if (decorDrag.toss) { decorDrag.x = x; decorDrag.bottom = y; return; } // 손을 따라가는 것은 저쪽이 한다(pointMap 이 든 물건의 자리를 준다)
       const d = decor.find((o) => o.id === decorDrag.id), h = d ? decorDims(d.shape, d.k).h : 0;
       const [nx, nb] = DD.clampDrag(h, geomNow(), x - decorDrag.dx, y - decorDrag.dy), now = performance.now();
       const ds = Math.max(0.008, (now - (decorDrag.mt ?? now - 16)) / 1000); // 놓을 때 던지는 속도(액자 아닌 걸 벽 쪽에 놓으면)
@@ -10734,7 +10753,18 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       press.el.classList.add("dragging");
       grab(); emit("grab");
     }
-    if (!press) el.classList.toggle("can-grab", catAt(e, x, y) || !!hitCarry(x, y) || (!vox() && !!hitDecor(x, y)) || basketAtPoint(e, x, y) || hitBalloon(x, y) >= 0 || hitRideBubble(x, y) || hitBubble(x, y) >= 0);
+    if (!press) el.classList.toggle("can-grab", catAt(e, x, y) || !!hitCarry(x, y) || canHold(e, x, y) || basketAtPoint(e, x, y) || hitBalloon(x, y) >= 0 || hitRideBubble(x, y) || hitBubble(x, y) >= 0);
+  }
+  /** 복셀 방에서 든 것을 놓는다: 놓은 데서 떨어지거나 던진 쪽으로 날아간다. 들지 않았으면(톡 눌렀다) false */
+  function letGo(d) {
+    const v = tosser && tosser.drop(); if (!v) return !!d.px && (settleDecor(d), true);
+    d.fall = { x: v.x, bottom: v.bottom, vx: v.vx, vy: v.vy }; d.px = [v.x, v.bottom]; d.vx = 0; if (v.fast) thrown(d); return true;
+  }
+  /** 던졌다: 네코가 쫓아간다. 쫓는 중에 또 던졌으면 새로 쫓는다 */
+  function thrown(d) {
+    thrownId = d.id;
+    if (cat.act && cat.act.key === "chase") { if (cat.mode === "act") setMode("idle"); chaseTarget(cat.act); }
+    emit("play", { kind: "chase", id: d.id });
   }
   let furnHold = null; // 가구 꾹 누르기(터치): 움직이거나 떼면 접는다
   function endPress(e) {
@@ -10742,8 +10772,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (wand && wand.held && e.pointerId === wand.pid) { releaseWand(e.currentTarget); return; } // 놓으면 바구니로
     if (decorDrag && e.pointerId === decorDrag.pointerId) { // 놓은 자리를 면·비율로 바꿔 알린다(저장은 호스트)
       if (decorDrag.hold) clearTimeout(decorDrag.hold.t);
-      const d = decor.find((o) => o.id === decorDrag.id);
-      if (d) {
+      const d = decor.find((o) => o.id === decorDrag.id), toss = decorDrag.toss;
+      if (toss) { if (!d) tosser?.drop(); else if (letGo(d)) decorDrag.moved = true; }
+      else if (d) {
         if (decorDrag.moved) d.rot = 0; // 집어 옮기면 똑바로(던지면 0 에서 굴러간다). 누르고 떼기만 했으면 그 각도 그대로
         // 크리스마스 꾸밈(id "xmas:…" — 선물함에 없다): 바닥 위로만 놓고 던지지 않는다. 안 끌고 뗐으면 눌러 보기(상자 열기, decorTap)
         const xm = d.id.startsWith("xmas:");
@@ -10761,11 +10792,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
           const [vx, vy] = DD.throwVel(tvx, tvy, decorDrag.bottom, dm.h, geomNow());
           d.fall = { x: decorDrag.x, bottom: decorDrag.bottom, vx, vy, roll: !d.frame };
           d.px = [decorDrag.x, decorDrag.bottom]; d.vx = 0;
-          if (!d.frame && chaseNear(decorDrag.x)) {
-            thrownId = d.id;
-            if (cat.act && cat.act.key === "chase") { if (cat.mode === "act") setMode("idle"); chaseTarget(cat.act); } // 쫓는 중에 또 던졌다
-            emit("play", { kind: "chase", id: d.id });
-          }
+          if (!d.frame && chaseNear(decorDrag.x)) thrown(d);
         } else if (spot.surface === "wall") {
           // 벽 높이에서 링이 차기 전에 놓았다: 고양이를 던졌을 때처럼 떨어져 바닥에 놓인다(내려앉으면 settleDecor 가 알린다). 걸린 것을 잡아
           // 든 것도 같다 — 벽에는 걸기 링으로만 건다(hangStep)
@@ -11146,6 +11173,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     paintProps,
     solidProps,
     setPicker(p) { picker = p || null; },
+    setTosser(t) { tosser = t || null; if (decorDrag && decorDrag.toss) { decorDrag.el.classList.remove("dragging"); decorDrag = null; emit("hold", false); } }, // 들고 있는데 방이 바뀌면 놓는다
     setPointMap(fn) { pointMap = typeof fn === "function" ? fn : null; if (!pointMap) rawAt = null; },
     repoint,
     /** 입체 몸(복셀 방). null 이면 엔진이 가로로만 옮긴다 */

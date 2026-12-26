@@ -12,6 +12,7 @@ import { isXmasId, onSeason, seasonKey, xmasTap } from "../xmasDay";
 import { WeatherWindow } from "../weather/WeatherWindow";
 import { FloorBand, SkyTint, WallPattern } from "../weather/Wallpaper";
 import { setHolding } from "../holding";
+import type { EmptyHand } from "./scene/empty-hand";
 import { pixelOf, useNekoStore } from "../nekoStore";
 import { useDrawerShown, useShown } from "../../lib/useShown";
 import { stir } from "../engine/stir";
@@ -101,6 +102,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
   const pixel = useNekoStore((s) => pixelOf(s.appearance)); // 픽셀 모드: 선물도 네코와 같은 도트로
   const press = useRef<{ id: string; pid: number; dx: number; dy: number; x0: number; y0: number; hold: number; spot: NekoDecorSpot | null; vx: number; vy: number; mt: number; x: number; bottom: number; started: boolean; hang: HangState | null; tick: number } | null>(null);
 
+  const carry = useRef<EmptyHand | null>(null); // 복셀 빈 방에서 물건을 들고 있는 손
   const fallRaf = useRef(0);
   const ranAt = useRef(-Infinity); // 혼자 달리는 물건이 마지막으로 달린 때(performance.now)
   // 날아가거나 굴러가는 중인 것(던지기·벽 쪽에 놓아 떨어짐): 지금 그린 자리(가운데 x, 바닥)·칸·각도. 다 서야 저장된다
@@ -116,7 +118,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
     useNekoGifts.getState().place(f.id, { surface: "floor", u: spotOf(f.x, f.geom.floorY, f.h, f.geom).u, rot: f.rot });
     return f;
   };
-  useEffect(() => () => { clearTimeout(press.current?.hold); clearInterval(press.current?.tick); settleFly(); if (press.current) setHolding(false); }, []);
+  useEffect(() => () => { clearTimeout(press.current?.hold); clearInterval(press.current?.tick); settleFly(); if (press.current || carry.current) setHolding(false); }, []);
   useEffect(() => {
     const cv = ref.current, wall = wallRef.current;
     if (!cv || !wall || !w || !h) return;
@@ -135,9 +137,10 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
     if (e.button !== 0) return;
     // 날던 것은 지금 그린 자리로 누르고(저장된 자리는 아직 굴리기 전 자리), 그 밖의 것은 저장된 자리로
     const vox = voxelMap("sidebar");
-    if (vox) { // 복셀 빈 방: 톡 누르면 움직이고, 크리스마스 꾸밈은 눌러 본다. 옮기기는 꾸미기 모드에서(room/VoxelRoom)
+    if (vox) { // 복셀 빈 방: 톡 누르면 움직이고, 끌면 들고 던진다(room/scene/empty-hand). 크리스마스 꾸밈은 눌러 본다. 액자와 벽에 건 것은 꾸미기 모드에서 옮긴다
       const id = vox.picker.pick(...pos(e)); if (!id) return;
-      e.preventDefault(); if (isXmasId(id)) xmasTap(id); else stir(id, { kick: true }); return;
+      e.preventDefault(); if (isXmasId(id)) xmasTap(id); else stir(id, { kick: true });
+      if (vox.hand?.down(id, ...pos(e))) { carry.current = vox.hand; try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* 이미 끝난 포인터 */ } e.currentTarget.classList.add("dragging"); setHolding(true); } return;
     }
     const [x, y] = pos(e), f = fly.current, pad = 3 * view.scale;
     const onFly = !!f && Math.abs(x - f.x) <= f.w / 2 + pad && y >= f.bottom - f.h - pad && y <= f.bottom + pad;
@@ -172,7 +175,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
   };
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const [x, y] = pos(e), p = press.current;
-    if (voxelMap("sidebar")) return;
+    const vox = voxelMap("sidebar"); if (vox) { if (carry.current) carry.current.move(x, y); else e.currentTarget.classList.toggle("can-grab", !!vox.hand?.can(vox.picker.pick(x, y))); return; }
     if (!p || e.pointerId !== p.pid) { e.currentTarget.classList.toggle("can-grab", hitDecorAt(items, view, x, y) !== null); return; }
     if (p.hold && Math.hypot(x - p.x0, y - p.y0) > HOLD_SLOP) { clearTimeout(p.hold); p.hold = 0; } // 움직이면 그냥 끌기
     if (!p.started && Math.hypot(x - p.x0, y - p.y0) > HOLD_SLOP) p.started = true; // 끌기 시작(이 뒤부터 걸기 링이 찰 수 있다 — 꾹 누르기와 안 겹친다)
@@ -218,6 +221,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
   };
   const onPointerEnd = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const p = press.current;
+    if (carry.current) { carry.current.up(); carry.current = null; e.currentTarget.classList.remove("dragging"); setHolding(false); return; }
     if (!p || e.pointerId !== p.pid) return;
     clearTimeout(p.hold); clearInterval(p.tick); press.current = null; setHolding(false);
     if (isXmasId(p.id)) { // 크리스마스 꾸밈: 바닥 위로만 놓고 던지지 않는다. 안 끌고 뗐으면 눌러 보기(상자 열기)

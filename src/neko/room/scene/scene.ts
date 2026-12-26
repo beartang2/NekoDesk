@@ -16,29 +16,32 @@ import { gathered, gathers, setRoomBurst, setVoxelMap } from "../voxelRoomOn";
 import { CatActor, type CatLook } from "./actor";
 import type { Gate } from "./door";
 import { Arranger } from "./arrange";
+import { EmptyHand } from "./empty-hand";
 import { emptyStage, rgbOf, type Frame } from "./frame";
 import { Furnishing } from "./furnish";
 import { Morph } from "./morph";
 import { photoOf } from "./photo";
 import { Pointer } from "./pointer";
 import { Shelf, textOf } from "./shelf";
+import { Toss } from "./toss";
 
 /** 화면이 정하는 것(꾸미기·벽지·날씨·카메라) */
 export interface SceneLook extends CatLook { accent: string; room: RoomLook; shot: Shot }
 
 export class RoomScene {
   readonly arranger: Arranger;
-  private shelf: Shelf; private furnish: Furnishing; private pointer: Pointer; private morph: Morph; private actor: CatActor | null; private calm = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  private shelf: Shelf; private furnish: Furnishing; private pointer: Pointer; private toss: Toss; private hand: EmptyHand | null; private morph: Morph; private actor: CatActor | null; private calm = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   private last: Frame | null = null; private room: { key: string; shell: GpuMesh; sun: GpuMesh; grid: GpuMesh } | null = null;
   private cam: Cam | null = null; private glide: { from: Cam; t: number; to: Shot } | null = null; private shot: Shot;
   private was = 0; private owed = 0; private raf = 0; private timer = 0; private gone = false; private offs: (() => void)[] = [];
 
   constructor(private cv: HTMLCanvasElement, private view: VoxelView, private at: RoomPlace, private ctrl: NekoController | null, private look: () => SceneLook) {
-    this.shot = look().shot; this.shelf = new Shelf(view, this.calm); this.furnish = new Furnishing(this.shelf); this.morph = new Morph(view); this.pointer = new Pointer(ctrl, () => this.last, this.furnish, () => (this.actor?.parts.length ? this.actor : null));
+    this.shot = look().shot; this.shelf = new Shelf(view, this.calm); this.furnish = new Furnishing(this.shelf); this.morph = new Morph(view); this.toss = this.furnish.toss = new Toss(this.furnish, () => this.last, () => this.actor?.at ?? null, this.calm);
+    this.pointer = new Pointer(ctrl, () => this.last, this.furnish, () => (this.actor?.parts.length ? this.actor : null), this.toss); this.hand = ctrl ? null : new EmptyHand(this.toss, this.furnish, () => this.last, this.ask);
     this.actor = ctrl && new CatActor(view, ctrl, this.furnish, this.shelf, this.pointer, this.morph, this.calm); this.arranger = new Arranger(this.furnish, () => this.last, this.ask);
     if (ctrl && this.actor) {
       if (gathers()) this.morph.start("in", gathered); setRoomBurst((dir) => new Promise((ok) => { this.morph.start(dir, ok); this.ask(); }));
-      ctrl.setShown(false); ctrl.setPointMap(this.pointer.toStage); ctrl.setPicker(this.pointer.picker); ctrl.setMover?.(this.actor.mover); ctrl.setSnapWhole((max) => this.photo(max));
+      ctrl.setShown(false); ctrl.setPointMap(this.pointer.toStage); ctrl.setPicker(this.pointer.picker); ctrl.setTosser?.(this.toss); ctrl.setMover?.(this.actor.mover); ctrl.setSnapWhole((max) => this.photo(max));
     }
     // 크기가 바뀌면 그 자리에서 바로 그린다: 다음 장까지 미루면 옛 그림이 새 크기로 늘어나 물건이 커졌다 작아졌다 했다
     const ro = new ResizeObserver(() => { if (this.gone) return; this.halt(); this.draw(performance.now()); }), wake = () => { this.was = 0; this.ask(); }; ro.observe(cv);
@@ -47,8 +50,8 @@ export class RoomScene {
     this.ask();
   }
   destroy() {
-    this.gone = true; this.halt(); this.offs.forEach((f) => f()); setVoxelMap(this.at, null);
-    if (this.ctrl) { const c = this.ctrl; setRoomBurst(null); c.setPointMap(null); c.setPicker(null); c.setMover?.(null); c.setSnapWhole(null); c.setShown(true); } this.view.destroy();
+    this.gone = true; this.halt(); this.hand?.destroy(); this.offs.forEach((f) => f()); setVoxelMap(this.at, null);
+    if (this.ctrl) { const c = this.ctrl; setRoomBurst(null); c.setPointMap(null); c.setPicker(null); c.setTosser?.(null); c.setMover?.(null); c.setSnapWhole(null); c.setShown(true); } this.view.destroy();
   }
   /** 다음 장을 그려 달라 */
   readonly ask = () => { if (!this.gone && !this.raf && !this.timer) this.raf = requestAnimationFrame(this.draw); };
@@ -64,7 +67,7 @@ export class RoomScene {
     this.raf = 0; const { ctrl, at, view } = this, W = this.cv.clientWidth, H = this.cv.clientHeight; if (!W || !H) return; const look = this.look(), dt = this.was ? Math.min(0.1, (ms - this.was) / 1000) : 0; this.was = ms;
     // 창 크기를 끄는 중: 엔진이 새 크기를 아직 모르면 먼저 알린다. 옛 자리를 새 방에 그리면 튄다
     if (ctrl) { const s = ctrl.stage; if (Math.abs(s.W - W) >= 1 || Math.abs(s.H - H) >= 1) ctrl.resize(); }
-    if (ctrl) { this.owed += dt; const n = Math.floor(this.owed * 120) / 120; if (n > 0) { if (!this.morph.leaving) ctrl.advance(n); this.owed -= n; } }
+    this.hand?.tick(dt); if (ctrl) { this.owed += dt; const n = Math.floor(this.owed * 120) / 120; if (n > 0) { if (!this.morph.leaving) ctrl.advance(n); this.owed -= n; } }
     const live = ctrl?.stage, stage = live && Math.abs(live.W - W) < 2 && Math.abs(live.H - H) < 2 ? { ...live, cat: live.out ? null : live.cat } : { ...emptyStage(at, W, H), cat: live && !live.out ? live.cat : null, door: live?.door ?? null }, room = roomOf(at, { W, H, S: stage.S, floorY: stage.floorY });
     view.resize(W, H, Math.min(2, window.devicePixelRatio || 1)); setShapeAccent(look.accent); const cam = this.camera(room, look.shot, W / H, dt), eye = viewIn(cam, W / H);
     const f: Frame = { at, W, H, ms, dt, calm: this.calm, resized: !!this.last && (this.last.W !== W || this.last.H !== H), tone: look.accent, ink: rgbOf(look.accent), room, cam, view: eye, stage, wait: live?.out ? live.cat : null, out: [], sheer: [], moving: !!this.glide || !!live?.out };
@@ -92,7 +95,7 @@ export class RoomScene {
   private publish(f: Frame) {
     const { W, H, room, view: { m } } = f, p = this.pointer, a = this.actor;
     setVoxelMap(this.at, {
-      picker: p.picker, toStage: p.toStage, pointer: () => p.px, toScreen: (x, y) => toScreen(room, m, x, y, a?.at[2] ?? room.shelf),
+      picker: p.picker, hand: this.hand, toStage: p.toStage, pointer: () => p.px, toScreen: (x, y) => toScreen(room, m, x, y, a?.at[2] ?? room.shelf),
       corner: (id) => { const t = this.furnish.find(id); if (!t) return null; const b = screenBox(m, W, H, t.m, t.b); return [b.x1, b.y0]; },
       head: () => { if (!f.stage.cat || !a) return null; const [x, y] = project(m, W, H, a.head); return { x, y, r: (11 * H) / (2 * f.cam.half) }; },
     });

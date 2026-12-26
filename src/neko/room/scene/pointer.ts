@@ -8,6 +8,7 @@ import { carryAt, floorAt, rayAt, type Ray } from "../../voxel/voxel-place";
 import type { V3 } from "../../voxel/voxel-room";
 import { stageAt, type Frame } from "./frame";
 import type { Furnishing } from "./furnish";
+import type { Toss } from "./toss";
 import { TUB, nearRod, rodIn, tubAt } from "./wand";
 
 /** 방금 그린 네코(actor 가 준다) */
@@ -25,7 +26,7 @@ export class Pointer {
   /** 든 네코가 따라올 앞뒤 자리 */ handZ = 60;
   /** 낚싯대를 쥔 손의 앞뒤 자리. 안 쥐었으면 null */ wandZ: number | null = null;
   /** 든 손이 방금 있던 자리. 안 들고 있으면 null */ private hold: Spot | null = null; private rod: Spot | null = null;
-  constructor(private ctrl: NekoController | null, private frame: () => Frame | null, private furnish: Furnishing, private figure: () => Figure | null) {}
+  constructor(private ctrl: NekoController | null, private frame: () => Frame | null, private furnish: Furnishing, private figure: () => Figure | null, private toss: Toss) {}
 
   /** 이 점에 보이는 것 가운데 가장 앞. 작은 물건도 잡히게 둘레를 조금 준다 */
   private look(px: number, py: number): { ray: Ray; z: number; gift: string | null; part: "head" | "body" | null } | null {
@@ -50,7 +51,7 @@ export class Pointer {
     const f = this.frame(); if (!f) return [px, py]; const { room: r, view: { m }, stage: st } = f, c = st.cat, ctrl = this.ctrl, cat = this.figure(); this.px = [px, py]; this.foot = null;
     if (ctrl?.held) { const h = carryAt(r, m, px, py, NECK, [12, r.d - 8], this.hold ?? { x: cat?.at[0] ?? 0, z: cat?.at[2] ?? this.handZ }); this.hold = h.from; this.handZ = h.z; return stageAt(r, h.x, h.y); } this.hold = null;
     if (ctrl?.basket && ctrl.wandLine?.held) { const [x, , z] = tubAt(r, ctrl.basket), h = carryAt(r, m, px, py, GRIP, [6, r.d - 3], this.rod ?? { x, z }, WAND_LIFT); this.rod = h.from; this.wandZ = h.z; return stageAt(r, h.x, h.y); } this.rod = this.wandZ = null; // 네코를 드는 것과 같은 손맛
-    const at = this.look(px, py)!, { ray } = at;
+    const carried = this.toss.hand(px, py); if (carried) return carried; const at = this.look(px, py)!, { ray } = at;
     const ride = cat?.ride(ray); if (ride) return ride; if (c && !c.fly && cat && ctrl) { const p = onPanel(ray, [cat.at[0], cat.at[2]], cat.fold, 11), q: [number, number] = [c.x + p.u / r.k, r.stage.floorY - c.lift - (p.y - cat.at[1]) / r.k]; if (ctrl.hitProp?.(...q)) return q; }
     const tub = ctrl?.basket; if (tub) { const q = hitBox(ray, place(...tubAt(r, tub)), TUB, 0.6); if (q !== null && q > at.z) return [tub[0], tub[1] - 10 * st.S]; }
     if (at.part && c && cat) {

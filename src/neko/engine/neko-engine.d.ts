@@ -37,6 +37,13 @@ export interface NekoPicker {
   /** 가구 */ furnitureAt(x: number, y: number): string | null;
   /** 장난감 바구니나 거기 꽂힌 낚싯대인가 */ basket(x: number, y: number): boolean;
 }
+/** 복셀 방에서 물건을 들고 던지는 손(setTosser). 앞뒤까지 있는 자리와 날아가는 셈은 이쪽이 하고, 엔진은 가로와 높이(무대 px)만 받는다 */
+export interface NekoTosser {
+  /** 화면의 (px, py)를 눌러 잡는다. 그 물건의 밑이 있는 무대 자리(없으면 null). 든 동안 pointMap 이 이 자리를 준다 */ grab(id: string, px: number, py: number): [number, number] | null;
+  /** 놓는다. 톡 누르기만 했으면 null. fast = 던졌다 */ drop(): { x: number; bottom: number; vx: number; vy: number; fast: boolean } | null;
+  /** 날거나 구르는 한 스텝: m 을 고친다. rest = 다 섰다(z 는 앞뒤 자리, top 은 가구 윗면이면) */
+  step(id: string, dt: number, m: { x: number; bottom: number; vx: number; vy: number }): { at: "air" | "roll" } | { at: "rest"; z: number; top: { fid: string; i: number; fu: number } | null } | null;
+}
 /** 복셀 방의 입체 몸(setMover). 엔진은 어디로 갈지만 정하고 바닥 위에서 옮기는 것은 이쪽이 한다. 자리와 거리는 모두 무대 px */
 export interface NekoMover {
   /** 걷기 한 스텝. pace = 걷는 빠르기(px/초), heed = 마우스를 보고 가는 걸음. far = 발이 간 거리 */
@@ -311,6 +318,8 @@ export interface NekoController {
   /** 휘두르는 중인 낚싯대의 장난감(없으면 null) */
   readonly wandToy: { x: number; y: number; z: number; bite: boolean } | null;
   setPicker(p: NekoPicker | null): void;
+  /** 물건을 들고 던지는 손(복셀 방). null 이면 엔진이 가로와 높이로만 던진다 */
+  setTosser?(t: NekoTosser | null): void;
   /** 입체 몸(복셀 방). null 이면 엔진이 가로로만 옮긴다 */
   setMover?(m: NekoMover | null): void;
   setPointMap(fn: ((x: number, y: number) => [number, number]) | null): void;

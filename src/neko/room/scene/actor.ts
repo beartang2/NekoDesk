@@ -106,7 +106,7 @@ export class CatActor implements Figure {
     if (c?.activity === "window") return standable({ x, z: b.floor.back + 14 }, b.floor); const w = this.lure(c); if (w) { const d = Math.hypot(w[0] - b.x, w[2] - b.z), k = d > STALK ? (d - STALK) / d : 0; return standable({ x: b.x + (w[0] - b.x) * k, z: b.z + (w[2] - b.z) * k }, b.floor); }
     const e = this.errand; if (e && Math.abs(e.px - target) < 50 * f.stage.S) return e; this.errand = null; return standable({ x, z: b.z }, b.floor);
   }
-  private toy(c: CatNow | null): Thing | null { const t = this.furnish.find(c?.near); return t?.grounded ? t : null; }
+  private toy(c: CatNow | null): Thing | null { const t = this.furnish.find(c?.near); return t && (t.grounded || t.loose) ? t : null; }
   /** 쫓고 있는 낚싯대 장난감의 자리(세계). 바구니에 꽂혀 있으면 null */
   private lure(c: CatNow | null): V3 | null { const t = c?.activity === "wand" ? this.ctrl.wandToy : null, r = this.f?.room; return t && r ? [worldX(r, t.x), worldY(r, t.y), t.z * r.k] : null; }
   private furnFor(c: CatNow | null, x: number): Furn | null { const kind = c?.activity && FURN_ACT[c.activity]; if (!kind) return null; return (this.furnish.things.filter((t) => t.type === "furniture" && (t as Furn).item.kind === kind) as Furn[]).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0] ?? null; }
@@ -165,7 +165,7 @@ export class CatActor implements Figure {
   /** 보는 것: 엔진이 고른 것을 입체의 자리로 옮긴다. 엔진이 두리번거릴 때는 들른 까닭(물건·창문)을 먼저 본다 */
   private gazeOf(f: Frame, c: CatNow, pane: V3 | null, toy: Thing | null): Gaze | null {
     if (this.gate.on) return { yaw: this.body.dir, pitch: DUCK }; const h = this.head, r = f.room, g = c.gaze; if (c.acting?.wall) return { yaw: this.body.dir + (Array.isArray(g) ? Math.max(-0.8, Math.min(0.8, (c.x - g[0]) / (150 * f.stage.S))) : 0), pitch: 0 }; const eye = (p: V3 | null) => (p ? gazeTo(h, p) : null); if (!g && c.expr === "sleepy") return { yaw: this.body.dir, pitch: NOD }; if (pane) return gazeTo(h, pane); if (this.props.aim && Array.isArray(g)) return gazeTo(h, this.props.aim.at); if (g === "mouse") return eye(this.pointer.eyeing(h)); const lure = g ? this.lure(c) : null; if (lure) return gazeTo(h, lure); if (g === "away") return eye(this.pointer.eyeing(h, true));
-    if (g) { const u = (g[0] - c.x) * r.k, up = this.at[1] + (f.stage.floorY - c.lift - g[1]) * r.k; if (toy) return gazeTo(h, [toy.x, Math.min(up, toy.tall), toy.z]); return this.over(gazeTo(h, [this.at[0] + u * Math.cos(this.fold) + 11 * Math.sin(this.fold), up, this.at[2] - u * Math.sin(this.fold) + 11 * Math.cos(this.fold)])); }
+    if (g) { const u = (g[0] - c.x) * r.k, up = this.at[1] + (f.stage.floorY - c.lift - g[1]) * r.k; if (toy) return gazeTo(h, [toy.x, toy.loose ? toy.y + toy.tall / 2 : Math.min(up, toy.tall), toy.z]); return this.over(gazeTo(h, [this.at[0] + u * Math.cos(this.fold) + 11 * Math.sin(this.fold), up, this.at[2] - u * Math.sin(this.fold) + 11 * Math.cos(this.fold)])); }
     if (this.lookLeft > 0 && this.errand?.look) return gazeTo(h, this.errand.look); return { yaw: this.body.dir + c.look[0] * 0.3, pitch: -c.look[1] * 0.14 };
   }
   /** 소품 판이 선 각: 활동 소품은 카메라를 따라 돌고, 입에 문 것과 걸으며 쓰는 것은 몸이 향한 쪽을 따라간다 */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { stageS } from "../engine/stage-scale";
 import { project } from "./voxel-pick";
-import { HALF, LIFT, aimAt, carryAt, ceiling, floorAt, fromDepth, overlaps, rayAt, snap, spread, toDepth, turnIn, turnOut, type Size, type Top } from "./voxel-place";
+import { HALF, LIFT, aimAt, carryAt, ceiling, floorAt, fromDepth, overlaps, rayAt, snap, spread, toDepth, topAt, turnIn, turnOut, type Size, type Top } from "./voxel-place";
 import { camOf, roomOf, viewIn, type RoomPlace, type Shot } from "./voxel-room";
 
 const SIZE: Size = { hw: 6, hz: 5, tall: 12, yaw: 0 }, ALL = { wall: true, top: true }, MID = { x: 0, z: 60 }, BACK = { x: 0, z: 0 };
@@ -47,4 +47,7 @@ describe("든 네코와 앞뒤 자리", () => {
   it("든 채로 옆으로 옮기면 높이가 그대로다(모서리 카메라)", () => { const { r, m, screen } = setup("sidebar", 228, 200, "corner"), [px, py] = screen(0, 20, 80); let a = aimAt(r, m, px, py, SIZE, [], ALL, { x: 0, z: 80 }); const up = a.up; for (let k = 1; k <= 20; k++) a = aimAt(r, m, px + k, py, SIZE, [], ALL, a.from); expect(up).toBeCloseTo(20, 1); expect(a.up).toBeCloseTo(up, 1); });
   it("든 채로 탁자 위로 가면 그 위에 놓인다", () => { const { r, m, screen } = setup("dock", 1180, 170, "decor"), t: Top = { fid: "t", i: 0, y: 12, x0: -15, x1: 15, hz: 10, z: 0, at: { x: 40, z: 60, yaw: 0 } }, a = aimAt(r, m, ...screen(40, 20, 60), { ...SIZE, tall: 6 }, [t], ALL, { x: 10, z: 60 }); expect(a).toMatchObject({ on: "top", fid: "t", y: 12 }); expect(a.up).toBeCloseTo(8, 1); });
   it("저장한 앞뒤 자리는 방 크기가 바뀌어도 같은 쪽이고, 가리킨 바닥을 읽는다", () => { const { r, m, screen } = setup("sidebar", 228, 200, "front"); for (const d of [0, 0.4, 1]) expect(toDepth(r, fromDepth(r, d, 5), 5)).toBeCloseTo(d); expect(toDepth(r, 999, 5)).toBe(1); const p = floorAt(r, m, ...screen(12, 0, 90))!; expect(p.x).toBeCloseTo(12, 1); expect(p.z).toBeCloseTo(90, 1); expect(floorAt(r, m, ...screen(12, 40, 0))).toBeNull(); });
+});
+it("가리킨 가구 윗면의 자리를 준다. 윗면 밖이면 null", () => {
+  for (const v of VIEWS) { const { r, m, screen } = setup(...v), t: Top = { fid: "t", i: 0, y: 14, x0: -20, x1: 20, hz: 10, z: 0, at: { x: 5, z: 20, yaw: 0 } }, [px, py] = screen(12, 14, 24), hit = topAt(r, m, px, py, [t])!; expect(hit.x).toBeCloseTo(12, 1); expect(hit.z).toBeCloseTo(24, 1); expect(hit.y).toBeCloseTo(14); const up = screen(5, 24, 20) as [number, number]; expect(topAt(r, m, ...up, [{ ...t, hz: 0.5 }])).toBeNull(); expect(topAt(r, m, ...up, [{ ...t, hz: 0.5 }], 20)!.y).toBeCloseTo(24, 0); expect(topAt(r, m, ...(screen(40, 14, 24) as [number, number]), [t])).toBeNull(); }
 });

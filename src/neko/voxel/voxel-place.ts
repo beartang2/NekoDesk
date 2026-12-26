@@ -77,6 +77,10 @@ export function aimAt(r: Room, m: Mat4, px: number, py: number, s: Size, tops: r
   if (to.wall && side === null && z <= e.z + GAP * 1.5 + 0.01 && ray.y(0) > 1.5) return { on: "wall", x: clamp(Math.round(ray.x(0) / HALF) * HALF, -lim, lim), y: clamp(Math.round(ray.y(0) / (HALF / 2)) * (HALF / 2), 0, ceiling(r) - s.tall), up: 0, from: at };
   return { on: "floor", ...snap(r, at, e), up: y, from: at };
 }
+/** 화면의 점이 가리키는 가구 윗면의 자리(가장 앞). 윗면 바로 위(over 까지)를 가리켜도 그 위에 떠 있는 자리다: 정면에서는 윗면이 얇은 줄로만 보인다. 없으면 null */
+export function topAt(r: Room, m: Mat4, px: number, py: number, tops: readonly Top[], over = 0): { x: number; y: number; z: number } | null {
+  const ray = rayAt(r, m, px, py); return tops.flatMap((t) => [ray.z(t.y), turnOut(t.at, (t.x0 + t.x1) / 2, t.z)[1]].map((z) => ({ x: ray.x(z), y: ray.y(z), z, t }))).filter(({ x, y, z, t }) => { const [lx, lz] = turnIn(t.at, x, z); return lx > t.x0 && lx < t.x1 && Math.abs(lz) < t.hz && y > t.y - 0.01 && y <= t.y + over + 0.01; }).map(({ x, y, z }) => ({ x, y, z })).sort((a, b) => b.z - a.z)[0] ?? null;
+}
 /** 든 네코가 따라올 자리. from = 방금 있던 자리. y = 잡은 목덜미의 높이. neck = 목덜미가 발에서 얼마나 높은가(바닥에 섰을 때). lift = 보이는 높이의 이만큼까지는 제자리에서 들리고, 더 올리면 뒤로 간다 */
 export function carryAt(r: Room, m: Mat4, px: number, py: number, neck: number, Z: [number, number], from: Spot, lift = LIFT): { x: number; y: number; z: number; from: Spot } {
   const ray = rayAt(r, m, px, py), lim = r.w / 2 - 10, top = Math.max(neck, ceiling(r) - 3), hold = clamp(holdAt(ray, from, neck, Math.max(neck, lift * seen(r, m, px))), ...Z), z = clamp(sideAt(ray, hold, lim) ?? hold, ...Z);
