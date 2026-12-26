@@ -23,7 +23,7 @@ export function crownOf(head: MeshData): { y: number; z: number } {
 
 /** 두께로 세운 것. 꼭짓점은 이미 제 크기고, 모자는 칸 바닥이 y 0, 꼬리 것은 칸 가운데가 0 */
 export function standing(slot: "head" | "tail", shape: GiftShape): MeshData | null {
-  const p = propOf(shape, "gift"), k = (WEAR_FRAME[slot].u * UNIT) / SCALE.gift, mid = slot === "tail" ? 16 * SCALE.gift : 0, z0 = (p.min[2] + p.max[2]) / 2;
+  const p = propOf(shape, "gift", undefined, true), k = (WEAR_FRAME[slot].u * UNIT) / SCALE.gift, mid = slot === "tail" ? 16 * SCALE.gift : 0, z0 = (p.min[2] + p.max[2]) / 2;
   if (!p.parts.length) return null;
   const out = p.parts.map(({ mesh }) => { const v = Float32Array.from(mesh.v); for (let i = 0; i < v.length; i += STRIDE) { v[i] *= k; v[i + 1] = (v[i + 1] - mid) * k; v[i + 2] = (v[i + 2] - z0) * k; } return { v, i: mesh.i }; });
   return join(out);

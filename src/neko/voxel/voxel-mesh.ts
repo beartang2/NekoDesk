@@ -26,10 +26,11 @@ export class MeshBuilder {
     if (A.some((v) => v < 1)) this.sheer = true;
     return this;
   }
-  grid(g: Grid, off: readonly [number, number, number] = [0, 0, 0]) {
+  /** plain = 칸마다 다른 밝기를 안 섞는다(깔끔한 한 색 — 물건) */
+  grid(g: Grid, off: readonly [number, number, number] = [0, 0, 0], plain = false) {
     const s = g.s, ctor = g.constructor as typeof Grid, hard = (i: number, j: number, k: number) => { const c = g.get(i, j, k); return !!c && c.a === 1; };
     for (const [key, cell] of g.cells) {
-      const [i, j, k] = ctor.at(key), m = grain(i, j, k), c = cell.c.map((v) => Math.min(255, v * m));
+      const [i, j, k] = ctor.at(key), m = plain ? 1 : grain(i, j, k), c = cell.c.map((v) => Math.min(255, v * m));
       for (const f of FACES) {
         const n: Cell | undefined = g.get(i + f.d[0], j + f.d[1], k + f.d[2]);
         if (n && (n.a === 1 || cell.a < 1)) continue;
@@ -58,4 +59,4 @@ export function joined(list: readonly MeshData[]): MeshData {
   for (const m of list) { v.set(m.v, a); m.i.forEach((q, n) => { i[b + n] = q + a / STRIDE; }); a += m.v.length; b += m.i.length; }
   return { v, i, sheer: list.some((m) => m.sheer) };
 }
-export const meshOf = (g: Grid): MeshData => new MeshBuilder().grid(g).done();
+export const meshOf = (g: Grid, plain = false): MeshData => new MeshBuilder().grid(g, undefined, plain).done();

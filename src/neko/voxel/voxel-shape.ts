@@ -4,9 +4,9 @@
  *
  * 자리: 가운데 x = 0(왼쪽이 음수), 바닥 y = 0(위가 양수), 가운데 z = 0(앞이 양수). 칸은 2D 와 같은 32칸.
  */
-import { GIFT_COLORS, MOVES, type GiftColor, type GiftMove } from "../engine/gift-shape";
+import { GIFT_COLORS, MATERIALS, MOVES, type GiftColor, type GiftMaterial, type GiftMove } from "../engine/gift-shape";
 
-type Base = {
+export type VoxelBase = {
   x: number; y: number; z: number; c: GiftColor;
   /** 좌우에 하나 더(x 를 뒤집은 자리) */
   mirror?: true;
@@ -14,12 +14,14 @@ type Base = {
   cut?: true;
   /** 비침 0.2~0.9. 없으면 안 비친다 */
   a?: number;
+  /** 재질(2D 그림과 같은 여섯) */
+  m?: GiftMaterial;
   /** 움직임과 그 축. spin 은 앞에서 볼 때 돌기(축 z), turn 은 위에서 볼 때 돌기(축 y) */
   mv?: VoxelMove; ax?: number; ay?: number; az?: number;
 };
 export type VoxelMove = GiftMove | "turn";
 /** x·y·z = 도형 가운데 */
-export type VoxelPart = Base & (
+export type VoxelPart = VoxelBase & (
   | { t: "box"; w: number; h: number; d: number; /** 모서리 둥글기. 없으면 엔진이 정한다 */ rad?: number }
   | { t: "ball"; rx: number; ry: number; rz: number }
   | { t: "tube"; r: number; len: number; axis: "x" | "y" | "z"; /** 안쪽을 비운 반지름(고리·컵) */ hole?: number }
@@ -46,10 +48,11 @@ export function validateVoxel(raw: unknown): VoxelShape {
     if (parts.length >= MAX_VOXEL_PARTS) break;
     if (!item || typeof item !== "object") continue;
     const p = item as Record<string, unknown>;
-    const at: Base = { x: num(p["x"], -HALF, HALF, 0), y: num(p["y"], 0, TOP, HALF / 2), z: num(p["z"], -HALF, HALF, 0), c: color(p["c"]) };
+    const at: VoxelBase = { x: num(p["x"], -HALF, HALF, 0), y: num(p["y"], 0, TOP, HALF / 2), z: num(p["z"], -HALF, HALF, 0), c: color(p["c"]) };
     if (p["mirror"] === true) at.mirror = true;
     if (p["cut"] === true) at.cut = true;
     if (typeof p["a"] === "number" && p["a"] <= 0.9) at.a = num(p["a"], 0.2, 0.9, 0.9);
+    if (!at.cut && (MATERIALS as unknown[]).includes(p["m"])) at.m = p["m"] as GiftMaterial;
     if (!at.cut && (VOXEL_MOVES as unknown[]).includes(p["mv"])) {
       at.mv = p["mv"] as VoxelMove;
       if (typeof p["ax"] === "number") at.ax = num(p["ax"], -HALF, HALF, 0);
@@ -87,6 +90,7 @@ export const VOXEL_SHAPE_SCHEMA = {
           x2: N("bar 다른 끝"), y2: N("bar 다른 끝"), z2: N("bar 다른 끝"),
           c: { type: "string", enum: GIFT_COLORS, description: "색" },
           mirror: { type: "boolean", description: "좌우에 하나 더" }, cut: { type: "boolean", description: "앞의 도형에서 이만큼 파낸다" }, a: N("비침 0.2~0.9. 비치는 것만"),
+          m: { type: "string", enum: MATERIALS, description: "재질. shiny 윤기·glass 유리(비친다)·metal 쇠·cloth 천·wood 나무·fur 털. 재질이 뚜렷한 도형에만" },
           mv: { type: "string", enum: VOXEL_MOVES, description: "움직이는 도형만. 평소엔 가만히 있다가 건드리면 움직인다. spin 앞에서 볼 때 돌기·turn 위에서 볼 때 돌기·swing 축에 매달려 좌우로 흔들리기·bob 위아래로 살짝" }, ax: N("움직임 축"), ay: N("움직임 축"), az: N("움직임 축"),
         },
         required: ["t", "x", "y", "z", "c"],

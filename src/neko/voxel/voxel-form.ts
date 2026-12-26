@@ -3,7 +3,7 @@
  * 같은 모양을 찍어내지 말고 — 머그컵은 위에서 보면 구멍이 있고, 사과는 둥글고, 눈은 뒤에 없다).
  * 여기는 모델 없이 되는 어림이다. 제대로 된 입체는 모델이 설명을 읽고 입체 형식으로 새로 그린다(agent/walk/voxel-draw).
  */
-import { rgbFor, type GiftPart, type GiftShape } from "../engine/gift-shape";
+import { rgbFor, type GiftPart, type GiftShape, type GiftColor } from "../engine/gift-shape";
 import { Grid, family, type Cell, type Chunk } from "./voxel-grid";
 
 /** vessel 위가 뚫린 그릇, round 돌려 깎은 것, ring 가운데가 뚫린 고리, flat 얇은 판, auto 그림을 보고 */
@@ -27,9 +27,12 @@ export function formOf(about: About = {}): Form {
 /** 그릇에 담긴 것의 색. 설명에 없으면 비어 있다 */
 const FILLS: [RegExp, Parameters<typeof rgbFor>[0]][] = [[/커피|코코아|초코|coffee|cocoa/i, "brown.dark"], [/우유|라떼|크림|milk|cream/i, "white"], [/흙|화분|soil/i, "brown.dark"], [/차가?\s|홍차|녹차|수프|국물|tea|soup/i, "orange"], [/물(이|을|고기)|어항|water/i, "blue.light"]];
 
-type Flat = { x0: number; x1: number; y0: number; y1: number; round: boolean; thin: boolean; in: (x: number, y: number) => boolean; /** 그 자리의 앞뒤 반두께(칸). 없으면 가장자리에서 잰다 */ dep?: (x: number, y: number) => number };
+/** 담긴 것의 색(이름·설명에 적혀 있으면) */
+export const fillOf = (about: About) => FILLS.find(([re]) => re.test(`${about.title ?? ""} ${about.body ?? ""}`))?.[1] as GiftColor | undefined;
+
+export type Flat = { x0: number; x1: number; y0: number; y1: number; round: boolean; thin: boolean; in: (x: number, y: number) => boolean; /** 그 자리의 앞뒤 반두께(칸). 없으면 가장자리에서 잰다 */ dep?: (x: number, y: number) => number };
 const spline = (P: [number, number][]) => { const o: [number, number][] = [], n = P.length; for (let i = 0; i < n; i++) { const [a, b, c, d] = [-1, 0, 1, 2].map((q) => P[(i + q + n) % n]); for (let u = 0; u < 1; u += 0.2) o.push([0, 1].map((q) => 0.5 * (2 * b[q] + (c[q] - a[q]) * u + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * u * u + (3 * b[q] - a[q] - 3 * c[q] + d[q]) * u ** 3)) as [number, number]); } return o; };
-function flat(p: GiftPart, s: number): Flat {
+export function flat(p: GiftPart, s: number): Flat {
   if (p.t === "circle" || p.t === "dot" || p.t === "ellipse") {
     const rx = Math.max(p.t === "ellipse" ? p.rx : p.r, s * 0.55), ry = Math.max(p.t === "ellipse" ? p.ry : p.r, s * 0.55), a = p.t === "ellipse" ? p.rot : 0, R = Math.max(rx, ry), c = Math.cos(a), n = Math.sin(a);
     const q = (x: number, y: number) => { const u = x - p.x, v = y - p.y; return ((u * c + v * n) / rx) ** 2 + ((v * c - u * n) / ry) ** 2; };
@@ -57,11 +60,11 @@ function depths(m: Mask) {
 /** 2D 그림 → 블록 덩어리들. about 이 있으면 그 물건답게. 액자 안의 그림(img)은 안 바꾼다(그림은 평면 그대로 건다) */
 export function gridOfFlat(shape: GiftShape, s: number, about: About = {}): Chunk[] {
   const form = formOf(about), g = new Grid(s), still: Chunk = { grid: g, axis: [0, 0, 0] }, out = [still];
-  const masks = shape.parts.map((p): Mask => {
+  const masks = shape.parts.map((p, q): Mask => {
     const f = flat(p, s), at: [number, number][] = [], on = new Set<string>();
     for (let i = Math.floor(f.x0 / s); i < Math.ceil(f.x1 / s); i++) for (let j = Math.max(0, Math.floor(-f.y1 / s)); j < Math.ceil(-f.y0 / s); j++) if (f.in((i + 0.5) * s, -(j + 0.5) * s)) { at.push([i, j]); on.add(id(i, j)); }
     if (!at.length) { const i = Math.floor((f.x0 + f.x1) / 2 / s), j = Math.max(0, Math.floor(-(f.y0 + f.y1) / 2 / s)); at.push([i, j]); on.add(id(i, j)); }
-    return { p, f, at, on, w: f.x1 - f.x0, h: f.y1 - f.y0, cell: { c: rgbFor(p.c), a: p.a ?? (p.m === "glass" ? 0.55 : 1), e: !!shape.glow && family(p.c) === family(shape.glow) } };
+    return { p, f, at, on, w: f.x1 - f.x0, h: f.y1 - f.y0, cell: { c: rgbFor(p.c), a: p.a ?? (p.m === "glass" ? 0.55 : 1), e: !!shape.glow && family(p.c) === family(shape.glow), q, ...(p.m ? { m: p.m } : {}) } };
   });
   const fixed = masks.filter((m) => !m.p.mv), body = fixed.filter((m) => !m.f.thin).reduce<Mask | null>((a, b) => (!a || b.at.length > a.at.length ? b : a), null);
   // 얼굴: 나란한 두 눈이 있으면 앞을 보는 그림(눈·입은 앞에만), 눈이 하나면 옆모습(양옆에 하나씩)
@@ -112,12 +115,12 @@ export function gridOfFlat(shape: GiftShape, s: number, about: About = {}): Chun
 function spinBody(g: Grid, m: Mask, vessel: About | null) {
   const rows = new Map<number, [number, number]>(); for (const [i, j] of m.at) { const r = rows.get(j); if (r) { r[0] = Math.min(r[0], i); r[1] = Math.max(r[1], i + 1); } else rows.set(j, [i, i + 1]); }
   const js = [...rows.keys()].sort((a, b) => a - b), lo = js[0], hi = js[js.length - 1], mid = js.reduce((n, j) => n + (rows.get(j)![0] + rows.get(j)![1]) / 2, 0) / js.length, axis = Math.round(mid * 2) / 2;
-  const text = `${vessel?.title ?? ""} ${vessel?.body ?? ""}`, fill = vessel ? FILLS.find(([re]) => re.test(text)) : undefined, inner: Cell = { ...m.cell, c: m.cell.c.map((v, q) => v * [0.8, 0.77, 0.82][q]) as [number, number, number] };
+  const fill = vessel ? fillOf(vessel) : undefined, inner: Cell = { ...m.cell, c: m.cell.c.map((v, q) => v * [0.8, 0.77, 0.82][q]) as [number, number, number] };
   for (const j of js) {
     const [a, b] = rows.get(j)!, r = (b - a) / 2, hollow = vessel && j > lo && r > 1.6 ? r - 1.15 : 0, brim = lo + Math.floor((hi - lo) * 0.72);
     for (let i = a; i < b; i++) for (let k = Math.floor(-r); k < Math.ceil(r); k++) {
       const q = Math.hypot(i + 0.5 - axis, k + 0.5); if (q > r + 0.12) continue;
-      if (q < hollow) { if (fill && j <= brim) g.set(i, j, k, { c: rgbFor(fill[1]), a: 1, e: false }); continue; }
+      if (q < hollow) { if (fill && j <= brim) g.set(i, j, k, { c: rgbFor(fill), a: 1, e: false }); continue; }
       const skin = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([u, v]) => Math.hypot(i + 0.5 + u - axis, k + 0.5 + v) > r + 0.12); // 겉에 드러난 칸은 겉색 그대로
       g.set(i, j, k, hollow && !skin && j < hi ? inner : m.cell);
     }

@@ -1,9 +1,9 @@
 /** 도형 → 블록 칸. 화면·캔버스를 안 쓰는 셈만 있다(테스트·워커에서도 돈다) */
-import { rgbFor } from "../engine/gift-shape";
+import { rgbFor, type GiftMaterial } from "../engine/gift-shape";
 import type { VoxelMove, VoxelPart, VoxelShape } from "./voxel-shape";
 
-/** 블록 하나: 색(0~255), 비침, 스스로 빛나나 */
-export interface Cell { c: readonly [number, number, number]; a: number; e: boolean }
+/** 블록 하나: 색(0~255), 비침, 스스로 빛나나. m = 재질, q = 몇 번째 도형인가(재질은 도형마다 따로 칠한다 — voxel-material) */
+export interface Cell { c: readonly [number, number, number]; a: number; e: boolean; m?: GiftMaterial; q?: number }
 /** s = 블록 한 변(도형의 칸 단위). (i, j, k) 블록은 [i·s, (i+1)·s) 를 채운다 */
 export class Grid {
   readonly cells = new Map<number, Cell>();
@@ -63,8 +63,8 @@ export const family = (c: string) => c.split(".")[0];
 /** 형식대로 적은 모양 → 블록 덩어리들. s = 블록 한 변 */
 export function gridOf(shape: VoxelShape, s: number): Chunk[] {
   const still: Chunk = { grid: new Grid(s), axis: [0, 0, 0] }, out = [still];
-  for (const p of shape.parts) for (const flip of p.mirror ? [false, true] : [false]) {
-    const t = solid(p, s, flip), cell: Cell = { c: rgbFor(p.c), a: p.a ?? 1, e: !!shape.glow && family(p.c) === family(shape.glow) };
+  for (const [q, p] of shape.parts.entries()) for (const flip of p.mirror ? [false, true] : [false]) {
+    const t = solid(p, s, flip), cell: Cell = { c: rgbFor(p.c), a: p.a ?? 1, e: !!shape.glow && family(p.c) === family(shape.glow), q, ...(p.m ? { m: p.m } : {}) };
     const mid = (a: number) => (t.box[a * 2] + t.box[a * 2 + 1]) / 2;
     let to = still;
     if (p.mv) { const ax = p.ax === undefined ? mid(0) : flip ? -p.ax : p.ax; to = { grid: new Grid(s), mv: p.mv, axis: [ax, p.ay ?? (p.mv === "swing" ? t.box[3] : mid(1)), p.az ?? mid(2)] }; out.push(to); }

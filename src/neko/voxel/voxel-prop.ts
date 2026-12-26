@@ -4,6 +4,9 @@ import { FREE_U } from "../engine/furniture-art";
 import { BLOCK, CAT_H } from "./voxel-cat";
 import { around, ident, mul, place, type Mat4 } from "./voxel-gl";
 import { gridOfFlat, type About } from "./voxel-form";
+import { dressed } from "./voxel-material";
+import { neatFlat } from "./voxel-flat";
+import { neatOf } from "./voxel-neat";
 import { Grid, gridOf, type Chunk } from "./voxel-grid";
 import { MeshBuilder, meshOf, type MeshData } from "./voxel-mesh";
 import type { VoxelShape } from "./voxel-shape";
@@ -11,8 +14,15 @@ import type { VoxelShape } from "./voxel-shape";
 /** 가구는 고양이 키 12칸 축척(2D 의 자유 가구와 같다), 선물은 32칸이 고양이 키의 0.65배 */
 export type PropKind = "furniture" | "gift";
 export const SCALE: Record<PropKind, number> = { furniture: CAT_H / FREE_U, gift: (CAT_H * 0.65) / 32 };
-/** 가구는 고양이와 같은 블록, 작은 선물은 절반 블록 */
-const CELL: Record<PropKind, number> = { furniture: BLOCK, gift: BLOCK / 2 };
+/**
+ * 가구는 고양이와 같은 블록, 선물은 그보다 조금 작은 블록(사용자가 시안에서 고른 크기 2026-12-26 — 더 잘면 지저분하고, 고양이만큼 크면 눈·손잡이가 붙는다).
+ * 몸에 거는 것은 절반 블록 그대로
+ */
+const CELL: Record<PropKind, number> = { furniture: BLOCK, gift: 1.85 }, WORN = BLOCK / 2;
+/** 블록 한 변이 도형의 몇 칸인가 */
+export const cellOf = (kind: PropKind) => CELL[kind] / SCALE[kind];
+/** 그 물건으로 놓일 블록 덩어리들. 화면과 모델이 보는 네 쪽 그림(voxel-draw)이 같은 것을 쓴다 */
+export const chunksOf = (shape: VoxelShape, kind: PropKind): Chunk[] => (kind === "gift" ? neatOf(shape, cellOf(kind)) : gridOf(shape, cellOf(kind)));
 
 export interface PropPart { mesh: MeshData; /** 세계 크기의 블록(부딪힘 — voxel-physics) */ grid: Grid; mv?: Chunk["mv"]; axis: [number, number, number] }
 export interface Prop {
@@ -24,17 +34,17 @@ export interface Prop {
 }
 export const isVoxel = (s: VoxelShape | GiftShape): s is VoxelShape => (s.parts as { t: string }[]).some((p) => ["box", "ball", "tube", "cone", "bar"].includes(p.t));
 
-/** about = 이름·설명. 2D 그림을 바꿀 때 무엇인지 알아야 안 보이는 쪽을 제대로 만든다(voxel-form) */
-export function propOf(shape: VoxelShape | GiftShape, kind: PropKind, about?: About): Prop {
-  const k = SCALE[kind], vox = isVoxel(shape), chunks = (vox ? gridOf(shape, CELL[kind] / k) : gridOfFlat(shape, CELL[kind] / k, about)).filter((c) => c.grid.cells.size);
+/** worn = 몸에 거는 것(잔 블록 그대로). about = 이름·설명. 2D 그림을 바꿀 때 무엇인지 알아야 안 보이는 쪽을 제대로 만든다(voxel-form) */
+export function propOf(shape: VoxelShape | GiftShape, kind: PropKind, about?: About, worn = false): Prop {
+  const k = SCALE[kind], S = worn ? WORN : CELL[kind], neat = kind === "gift" && !worn, vox = isVoxel(shape), chunks = (vox ? (worn ? gridOf(shape, S / k) : chunksOf(shape, kind)) : neat ? neatOf(neatFlat(shape, S / k, about), S / k) : gridOfFlat(shape, S / k, about)).filter((c) => c.grid.cells.size);
   const min: [number, number, number] = [Infinity, Infinity, Infinity], max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   let blocks = 0, lit: number[] | null = null;
   const parts = chunks.map((c) => {
-    const g = new Grid(CELL[kind]); c.grid.cells.forEach((v, q) => g.cells.set(q, v)); // 칸은 그대로, 한 변만 세계 크기로
+    const g = new Grid(S); c.grid.cells.forEach((v, q) => g.cells.set(q, v)); // 칸은 그대로, 한 변만 세계 크기로
     const b = g.bounds(); blocks += g.cells.size;
     for (let a = 0; a < 3; a++) { min[a] = Math.min(min[a], b.min[a]); max[a] = Math.max(max[a], b.max[a]); }
     g.cells.forEach((v, q) => { if (!v.e) return; const p = Grid.at(q); lit ??= [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; for (let a = 0; a < 3; a++) { lit[a] = Math.min(lit[a], p[a] * g.s); lit[a + 3] = Math.max(lit[a + 3], (p[a] + 1) * g.s); } });
-    return { mesh: meshOf(g), grid: g, mv: c.mv, axis: c.axis.map((v) => v * k) as [number, number, number] };
+    return { mesh: dressed(g, neat), grid: g, mv: c.mv, axis: c.axis.map((v) => v * k) as [number, number, number] };
   });
   const out: Prop = { parts, min, max, blocks };
   if (shape.glow) {

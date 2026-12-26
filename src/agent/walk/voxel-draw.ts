@@ -1,9 +1,8 @@
 import { fetchCompletionMessage } from "../llm-client";
 import type { OpenAiToolSchema } from "../types";
 import type { GiftShape } from "../../neko/engine/gift-shape";
-import { gridOf } from "../../neko/voxel/voxel-grid";
 import { DEFAULT_VOXEL, VOXEL_SHAPE_SCHEMA, validateVoxel, type VoxelShape } from "../../neko/voxel/voxel-shape";
-import type { PropKind } from "../../neko/voxel/voxel-prop";
+import { cellOf, chunksOf, type PropKind } from "../../neko/voxel/voxel-prop";
 import { sideView, type Side } from "../../neko/voxel/voxel-views";
 
 /**
@@ -13,11 +12,13 @@ import { sideView, type Side } from "../../neko/voxel/voxel-views";
  */
 const how = (kind: PropKind) => [
   "그리는 법:",
+  "- 귀엽고 깔끔하게 추상화해. 몸통은 반듯하고 통통한 큰 덩어리 하나로 줄이고, 무엇인지 알아보게 하는 특징만 한두 블록 크기로 얹어. 자잘한 장식은 빼.",
   "- 실제 물건을 손에 들고 돌려 본다고 생각해. 앞·옆·뒤·위가 어떻게 생겼는지 먼저 정해. 그림 한 장을 앞뒤로 찍어낸 판이 되면 안 된다.",
   "- 둥근 물건은 앞뒤로도 둥글게(ball 의 rx 와 rz 를 비슷하게). 납작한 물건만 납작하게.",
   "- 속이 빈 물건은 cut 으로 실제로 파내. 담는 물건은 위에서 보면 뚫려 있고, 구멍이 있는 것은 반대쪽이 보여야 한다. 담긴 것이 있으면 파낸 뒤에 넣어.",
-  "- 얼굴·글씨 자리·문·손잡이처럼 한쪽에만 있는 것은 그쪽에만 붙여(앞이 z 양수). 겉에 붙이는 것은 몸통 겉면에서 1칸쯤 나오게.",
-  `- 큰 덩어리부터 적고 특징을 얹어. 블록 한 변이 약 ${kind === "gift" ? 2 : 1}칸이라 그보다 작은 것은 한 블록이 된다. 색은 두세 가지만.`,
+  "- 얼굴·글씨 자리·문·손잡이처럼 한쪽에만 있는 것은 그쪽에만 붙여(앞이 z 양수). 겉에 붙이는 것은 몸통 겉면에서 한 블록 나오게.",
+  `- 큰 덩어리부터 적고 특징을 얹어. 블록 한 변이 ${Math.round(cellOf(kind) * 10) / 10}칸이라 그보다 작은 것은 한 블록이 된다. 크기와 자리를 그 배수로 맞추고, 벽과 막대는 한 블록, 떨어져 보여야 할 것 사이도 한 블록은 비워. 색은 두세 가지만.`,
+  "- 재질이 뚜렷한 덩어리에는 m 을 적어. 무늬는 앱이 입히니 도형으로 그리지 마.",
   `- ${kind === "gift" ? "긴 쪽이 20~28칸" : "고양이가 쓰는 가구야. 고양이 키가 12칸, 몸길이가 14칸쯤이니 거기에 맞는 크기로(긴 쪽이 대개 8~24칸)"}, 맨 아래가 바닥(y=0)에 닿게. 바닥·배경은 그리지 마.`,
 ].join("\n");
 const SYSTEM = "너는 물건을 블록으로 쌓는 조각가야. voxel_draw 툴로 답해.";
@@ -28,11 +29,11 @@ const TOKENS = 8000;
 
 const SIDES: [Side, string][] = [["front", "앞"], ["right", "오른쪽"], ["back", "뒤"], ["top", "위"]];
 /** 네 쪽에서 본 그림 한 장. 캔버스를 못 쓰는 곳(테스트 등)이면 null */
-export function renderSides(shape: VoxelShape, px = 256): string | null {
+export function renderSides(shape: VoxelShape, kind: PropKind = "gift", px = 256): string | null {
   try {
     const cv = document.createElement("canvas"), g = cv.getContext("2d"); if (!g) return null;
     cv.width = cv.height = px * 2; g.fillStyle = "#f4f1ea"; g.fillRect(0, 0, cv.width, cv.height);
-    const chunks = gridOf(shape, 1);
+    const chunks = chunksOf(shape, kind);
     SIDES.forEach(([side, name], q) => {
       const v = sideView(chunks, side), u = (px * 0.8) / Math.max(1, v.w, v.h), ox = (q % 2) * px + (px - v.w * u) / 2, oy = Math.floor(q / 2) * px + (px - v.h * u) / 2 + 8;
       v.rows.forEach((row, y) => row.forEach((c, x) => { if (!c) return; const k = 1 - c[3] * 0.4; g.fillStyle = `rgb(${c.slice(0, 3).map((n) => Math.round(n * k))})`; g.fillRect(ox + x * u, oy + y * u, u + 0.6, u + 0.6); }));
@@ -52,7 +53,7 @@ export async function drawVoxel(title: string, about = "", { was, kind = "gift",
   const turn = await fetchCompletionMessage([{ role: "system", content: SYSTEM }, { role: "user", content: [`그릴 물건: ${title}`, about && `설명: ${about}`, old, how(kind)].filter(Boolean).join("\n\n") }], { tools: [DRAW], max_tokens: TOKENS }, undefined, signal).catch(failed("모델이 답하지 못했어요"));
   const raw = turn?.toolCalls.find((c) => c.name === "voxel_draw")?.params["voxel_shape"], first = validateVoxel(raw);
   if (first === DEFAULT_VOXEL) { if (turn) say?.(raw ? "모델이 낸 도형 가운데 쓸 수 있는 것이 없어요" : "모델이 도형을 내지 않았어요"); return null; }
-  const url = signal?.aborted ? null : renderSides(first);
+  const url = signal?.aborted ? null : renderSides(first, kind);
   if (!url) return { shape: first, first };
   say?.("네 쪽에서 보고 고치는 중");
   const fix = await fetchCompletionMessage([{ role: "system", content: "너는 물건을 블록으로 쌓는 조각가야. voxel_fix 툴로 답해." }, { role: "user", content: [
