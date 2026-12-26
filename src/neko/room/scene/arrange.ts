@@ -5,20 +5,21 @@
 import { spotOf, wallSpan } from "../../engine/decor-draw";
 import { useNekoFurniture } from "../../furniture/furniture";
 import { useNekoGifts } from "../../gifts";
+import type { Spot } from "../../voxel/voxel-body";
 import { hitBox } from "../../voxel/voxel-pick";
-import { aimAt, overlaps, rayAt, spread, toDepth, type Aim } from "../../voxel/voxel-place";
+import { aimAt, overlaps, rayAt, spread, toDepth, type Aim, type Hold } from "../../voxel/voxel-place";
 import { hangBottom } from "../../voxel/voxel-room";
 import { isXmasId } from "../../xmasDay";
 import type { Frame } from "./frame";
 import { TURN, type Furnishing, type Thing } from "./furnish";
 
 /** 들고 있는 것 */
-export interface Carry { id: string; x: number; y: number; z: number; /** 45도 몇 번 */ turn: number; yaw: number; on: "floor" | "wall" | "top"; top: { fid: string; i: number } | null; /** 놓을 수 있는 자리인가 */ ok: boolean; /** 끌기 시작했나(누르기만 한 것과 가른다) */ moved: boolean }
+export interface Carry { id: string; /** 놓일 자리 */ x: number; y: number; z: number; /** 그 위로 떠 있는 높이 */ up: number; /** 45도 몇 번 */ turn: number; yaw: number; on: "floor" | "wall" | "top"; top: { fid: string; i: number } | null; /** 놓을 수 있는 자리인가 */ ok: boolean; /** 끌기 시작했나(누르기만 한 것과 가른다) */ moved: boolean }
 /** 이만큼(px) 움직여야 끌기다 */
 const SLOP = 5;
 
 export class Arranger {
-  private grip: { thing: Thing; dx: number; dy: number; x0: number; y0: number; fu: number } | null = null;
+  private grip: { thing: Thing; dx: number; dy: number; x0: number; y0: number; fu: number; /** 방금 있던 자리 */ from: Spot } | null = null;
   constructor(private furnish: Furnishing, private frame: () => Frame | null, private ask: () => void) {}
   /** 이 점에 보이는 것(가장 앞) */
   at(px: number, py: number): Thing | null {
@@ -28,13 +29,13 @@ export class Arranger {
   get busy() { return !!this.grip; }
   down(px: number, py: number): boolean {
     const f = this.frame(), t = this.at(px, py); if (!f || !t || this.furnish.carry) return false; const foot = this.screenOf(f, t);
-    this.grip = { thing: t, dx: px - foot[0], dy: py - foot[1], x0: px, y0: py, fu: 0 };
-    this.furnish.carry = { id: t.id, x: t.x, y: t.y, z: t.z, turn: this.turnOf(t), yaw: this.turnOf(t) * TURN, on: t.wall ? "wall" : t.on ? "top" : "floor", top: t.on, ok: true, moved: false }; this.ask(); return true;
+    this.grip = { thing: t, dx: px - foot[0], dy: py - foot[1], x0: px, y0: py, fu: 0, from: { x: t.x, z: t.z } };
+    this.furnish.carry = { id: t.id, x: t.x, y: t.y, z: t.z, up: 0, turn: this.turnOf(t), yaw: this.turnOf(t) * TURN, on: t.wall ? "wall" : t.on ? "top" : "floor", top: t.on, ok: true, moved: false }; this.ask(); return true;
   }
   move(px: number, py: number) {
     const f = this.frame(), g = this.grip, c = this.furnish.carry; if (!f || !g || !c) return; if (!c.moved && Math.hypot(px - g.x0, py - g.y0) < SLOP) return; c.moved = true;
-    const t = g.thing, gift = t.type === "gift", a = aimAt(f.room, f.view.m, px - g.dx, py - g.dy, { hw: t.hw, hz: t.hz, tall: t.tall, yaw: c.yaw }, this.furnish.tops, { wall: gift && !isXmasId(t.id), top: gift && !isXmasId(t.id) && !this.framed(t.id) });
-    this.put(c, a); if (a.on === "top") g.fu = a.fu; c.ok = this.fits(t, c); this.ask();
+    const t = g.thing, gift = t.type === "gift", a = aimAt(f.room, f.view.m, px - g.dx, py - g.dy, { hw: t.hw, hz: t.hz, tall: t.tall, yaw: c.yaw }, this.furnish.tops, { wall: gift && !isXmasId(t.id), top: gift && !isXmasId(t.id) && !this.framed(t.id) }, g.from);
+    g.from = a.from; this.put(c, a); if (a.on === "top") g.fu = a.fu; c.ok = this.fits(t, c); this.ask();
   }
   /** 손을 뗐다. 안 끌었으면 45도 돌린다 */
   async up(): Promise<void> {
@@ -45,7 +46,7 @@ export class Arranger {
   cancel() { this.grip = null; this.drop(); }
 
   private drop() { const id = this.furnish.carry?.id; this.furnish.carry = null; if (id) this.furnish.settle(id); this.ask(); }
-  private put(c: Carry, a: Aim) { c.on = a.on; c.x = a.x; c.y = a.on === "floor" ? 0 : a.y; c.z = a.on === "wall" ? 0 : a.z; c.top = a.on === "top" ? { fid: a.fid, i: a.i } : null; }
+  private put(c: Carry, a: Aim & Hold) { c.on = a.on; c.up = a.up; c.x = a.x; c.y = a.on === "floor" ? 0 : a.y; c.z = a.on === "wall" ? 0 : a.z; c.top = a.on === "top" ? { fid: a.fid, i: a.i } : null; }
   /** 돌려서 벽을 뚫게 되면 안쪽으로 들인다 */
   private keepIn(f: Frame, t: Thing, c: Carry) { const e = spread(t.hw, t.hz, c.yaw), lim = f.room.w / 2 - e.x - 0.8; c.x = Math.max(-lim, Math.min(lim, c.x)); c.z = Math.max(e.z + 1.2, Math.min(f.room.d - e.z - 1.2, c.z)); }
   /** 다른 것과 안 겹치나. 윗면과 벽은 따로 안 가린다 */

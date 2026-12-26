@@ -3,6 +3,7 @@ import type { NekoController, NekoPicker } from "../../engine/neko-engine";
 import { place, type Mat4 } from "../../voxel/voxel-gl";
 import type { MeshData } from "../../voxel/voxel-mesh";
 import { hitBox, hitMesh, onPanel, project } from "../../voxel/voxel-pick";
+import type { Spot } from "../../voxel/voxel-body";
 import { carryAt, floorAt, rayAt, type Ray } from "../../voxel/voxel-place";
 import type { V3 } from "../../voxel/voxel-room";
 import { TUB, tubAt, wandZ } from "./acts";
@@ -20,6 +21,7 @@ export class Pointer {
   /** 마지막 마우스의 화면 자리 */ px: [number, number] | null = null;
   /** 가리킨 바닥(네코·물건·벽을 가리키면 null) */ foot: { x: number; z: number } | null = null;
   /** 든 네코가 따라올 앞뒤 자리 */ handZ = 60;
+  /** 든 손이 방금 있던 자리. 안 들고 있으면 null */ private hold: Spot | null = null;
   constructor(private ctrl: NekoController | null, private frame: () => Frame | null, private furnish: Furnishing, private figure: () => Figure | null) {}
 
   /** 이 점에 보이는 것 가운데 가장 앞. 작은 물건도 잡히게 둘레를 조금 준다 */
@@ -42,7 +44,7 @@ export class Pointer {
    */
   readonly toStage = (px: number, py: number): [number, number] => {
     const f = this.frame(); if (!f) return [px, py]; const { room: r, view: { m }, stage: st } = f, c = st.cat, ctrl = this.ctrl, cat = this.figure(); this.px = [px, py]; this.foot = null;
-    if (ctrl?.held) { const h = carryAt(r, m, px, py, NECK, [12, r.d - 8]); this.handZ = h.z; return stageAt(r, h.x, h.y); }
+    if (ctrl?.held) { const h = carryAt(r, m, px, py, NECK, [12, r.d - 8], this.hold ?? { x: cat?.at[0] ?? 0, z: cat?.at[2] ?? this.handZ }); this.hold = h.from; this.handZ = h.z; return stageAt(r, h.x, h.y); } this.hold = null;
     const at = this.look(px, py)!, { ray } = at; if (ctrl?.wandLine?.out) return stageAt(r, ray.x(wandZ(r)), ray.y(wandZ(r)));
     if (c && cat && ctrl) { const p = onPanel(ray, [cat.at[0], cat.at[2]], cat.fold, 11), q: [number, number] = [c.x + p.u / r.k, r.stage.floorY - c.lift - (p.y - cat.at[1]) / r.k]; if (ctrl.hitProp?.(...q)) return q; }
     const tub = ctrl?.basket; if (tub) { const q = hitBox(ray, place(...tubAt(r, tub)), TUB, 0.6); if (q !== null && q > at.z) return [tub[0], tub[1] - 10 * st.S]; }

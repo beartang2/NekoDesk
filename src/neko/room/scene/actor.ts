@@ -50,7 +50,7 @@ type Part = Draw & { top?: boolean; head?: boolean };
 export class CatActor implements Figure {
   parts: { m: Mat4; d: MeshData; head: boolean }[] = []; at: V3 = [0, 0, 0]; head: V3 = [0, 20, 0]; fold = 0;
   private body = new Body(); private jelly = new Bounce(); private model: Model | null = null; private acts: ActProps; private f: Frame | null = null;
-  private rise = 1; private air = 0; private hang: V3 = [0, 0, 0]; private pet = 0; private pats = -1; private gait0 = NaN; private say = { up: 0, down: 0, shake: 0, wag: 0, puff: 0 }; private wand = { on: 0, tilt: 0 };
+  private rise = 1; /** 앉은 가구를 들어 올린 높이 */ private up = 0; private air = 0; private hang: V3 = [0, 0, 0]; private pet = 0; private pats = -1; private gait0 = NaN; private say = { up: 0, down: 0, shake: 0, wag: 0, puff: 0 }; private wand = { on: 0, tilt: 0 };
   /** 혼자 고른 다음 볼일, 도착해서 그것을 볼 동안 */ private errand: (Stop & { px: number }) | null = null; private recent: string[] = []; private lookLeft = 0;
   constructor(private view: VoxelView, private ctrl: NekoController, private furnish: Furnishing, private shelf: Shelf, private pointer: Pointer, private morph: Morph, private calm: boolean) { this.acts = new ActProps(view, ctrl); }
 
@@ -91,7 +91,7 @@ export class CatActor implements Figure {
     const spell = this.morph.spell(f.dt), pane = this.paneOf(f, c), top = c.on && this.furnish.onTop(c.on, c.x, f.stage.S, r.k), box = this.furnish.furnitureOf(c.inside), held = c.mode === "grabbed", air = held || c.mode === "air" || c.mode === "fall";
     const x0 = xIn(r, c.x, 9); if (f.resized) this.body.x = x0; if (toy === null) this.stepOut(f, c, !!(top || box || air));
     this.body.frame(f.dt, this.poseOf(f, c, { x0, top, box, held, air, pane, toy, stride: catStride(n.m.lift) }));
-    this.rise += ((top ? top.lift : 1) - this.rise) * e(10); this.air += (+air - this.air) * e(10); this.gait0 = c.gait; this.lookLeft = c.mode !== "walk" && c.mode !== "act" ? Math.max(0, this.lookLeft - f.dt) : c.mode === "walk" ? this.lookLeft : 0; this.fold = this.foldOf(f, c, pane !== null, e(10));
+    this.rise += ((top ? top.lift : 1) - this.rise) * e(10); const up = top ? top.up : box?.y ?? 0; this.up += (up - this.up) * (up ? 1 : e(10)); this.air += (+air - this.air) * e(10); this.gait0 = c.gait; this.lookLeft = c.mode !== "walk" && c.mode !== "act" ? Math.max(0, this.lookLeft - f.dt) : c.mode === "walk" ? this.lookLeft : 0; this.fold = this.foldOf(f, c, pane !== null, e(10));
     const [x, y, z] = (this.at = this.stand(f, c, n, e)), root = this.rootAt(c, x, y, z), calmed = spell ? 1 - spell.sit : 1, still = 1 - this.body.walk, pose: CatPose = {
       t: f.ms / 1000, sit: Math.max(c.sit * still * (spell ? 0.85 : 1), spell?.sit ?? 0), nap: c.lie * calmed, loaf: c.loaf * calmed * still, walk: this.body.walk * calmed, gait: this.body.gait, air: this.air, yaw: this.body.yaw * calmed, pitch: spell?.nod ?? this.body.pitch, still: this.calm,
     }, M = catPose(pose, n.m, root);
@@ -133,7 +133,7 @@ export class CatActor implements Figure {
   private rootAt(c: CatNow, x: number, y: number, z: number): Mat4 { const d = this.body.dir; return c.rot ? mul(place(x, y + 14, z, d), mul(place(0, 0, 0, 0, c.rot * 0.8), place(0, -14, 0))) : place(x, y, z, d); }
   /** 발밑. 들렸으면 목덜미가 손에 오게 옮기고, 놓으면 그 차이가 금세 사라진다 */
   private stand(f: Frame, c: CatNow, n: Model, e: (rate: number) => number): V3 {
-    const { room: r } = f, b = this.body, y0 = c.lift * r.k * this.rise, grip = this.ctrl.held, m = this.rootAt(c, b.x, y0, b.z), nape = at3(m, [NAPE[0], NAPE[1] + n.m.lift, NAPE[2]]), to = grip ? [worldX(r, grip[0]) - nape[0], worldY(r, grip[1]) - nape[1], b.z - nape[2]] : [0, 0, 0];
+    const { room: r } = f, b = this.body, y0 = c.lift * r.k * this.rise + this.up, grip = this.ctrl.held, m = this.rootAt(c, b.x, y0, b.z), nape = at3(m, [NAPE[0], NAPE[1] + n.m.lift, NAPE[2]]), to = grip ? [worldX(r, grip[0]) - nape[0], worldY(r, grip[1]) - nape[1], b.z - nape[2]] : [0, 0, 0];
     this.hang = this.hang.map((v, i) => v + (to[i] - v) * e(grip ? 18 : 9)) as V3; return [b.x + this.hang[0], Math.max(0, y0 + this.hang[1]), b.z + this.hang[2]];
   }
   /** 쓰다듬기: 머리가 손 쪽으로 기울고 눌린다. 톡 치면 몸이 출렁인다 */
