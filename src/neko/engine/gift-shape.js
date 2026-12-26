@@ -340,10 +340,11 @@ export function edgeBlur(ctx, size, k = 1) {
 
 /**
  * 도트로 줄일 그림은 음영을 부드럽게 번지지 않고 단계로 칠한다(사용자 2026-12-26: 달이 도트가 아니라 2D 그림으로 보인다). 번지는 색은 줄여도 칸마다
- * 조금씩 달라, 도트 테두리 안에 원래 그림이 든 것처럼 보인다. 도트로 줄일 캔버스에 표시해 둔다
+ * 조금씩 달라, 도트 테두리 안에 원래 그림이 든 것처럼 보인다. 도트로 줄일 캔버스에
+ * 도트 한 칸이 몇 px 인지(dot) 표시해 둔다. 0 이면 표시를 뺀다
  */
-const STEPPED = new WeakSet();
-export function setShapeStepped(ctx) { STEPPED.add(ctx); }
+const STEPPED = new WeakMap();
+export function setShapeStepped(ctx, dot) { STEPPED.set(ctx, dot); }
 /** 그라디언트에 색 자리 [[자리, 색]…]를 넣는다. step 이면 두 자리의 한가운데에서 뚝 바뀌는 색 띠로 */
 function ramp(g, stops, step) {
   stops.forEach(([k, c], i) => {
@@ -360,7 +361,7 @@ const faceStops = (rgb, light, dark, step) => {
 };
 /** 납작하게 칠한다(액자 속 그림·옷감 무늬·구울 수 없는 곳): 면은 위가 밝고 아래가 살짝 어둡게, 선·점은 고른 색 그대로 */
 function paintParts(ctx, shape, min, t) {
-  const step = STEPPED.has(ctx);
+  const step = STEPPED.get(ctx) > 0;
   for (const p of shape.parts) {
     const rgb = rgbFor(p.c);
     if (p.t === "line" || p.t === "dot") { paintPart(ctx, p, css(rgb), min, t); continue; }
@@ -376,14 +377,15 @@ const seeded = (i) => { const x = Math.sin(i * 91.7 + 12.3) * 43758.5; return x 
  * 입체로 칠하기(사용자 결정 2026-12-22, 시안 확정): 빛은 왼쪽 위. 둥근 면은 둥근 음영, 겹친 도형은 앞 도형이 뒤에 그늘을 드리우고, 면마다 안쪽 모서리(두께)와 재질을 입힌다.
  * 모델이 적는 모양은 그대로라 이미 받은 선물·가구도 같이 좋아진다. ctx 는 이 모양만 그리는 캔버스여야 한다 — 그늘을 앞서 칠한 것 위에만(source-atop) 드리운다
  */
-function paintSolid(ctx, shape, min, t, step = false) {
+function paintSolid(ctx, shape, min, t, step = 0) {
   let first = true; const groups = mergeGroups(shape.parts);
   for (const p of shape.parts) {
     const rgb = rgbFor(p.c), mv = p.mv && t != null, line = p.t === "line" || p.t === "dot";
     ctx.save(); if (mv) applyMove(ctx, p, t);
     const m0 = ctx.getTransform(), sc = Math.hypot(m0.a, m0.b), grp = groups.get(p), [x0, y0, x1, y1] = grp ? grp.box : tightBox(p), w = x1 - x0, h = y1 - y0, sz = Math.min(w, h);
     if (!line && !(w > 0 || h > 0)) { ctx.restore(); continue; } // 넓이가 없는 도형: 칠할 것이 없다(그라디언트가 NaN 이면 그리기가 통째로 멈춘다)
-    const shadeIt = !first && !(p.a < 1) && !(grp && grp.first !== p);
+    const tiny = step > 0 && !line && sz * sc < 4.5 * step; // 도트 몇 칸짜리: 음영과 그늘을 나누면 얼룩이 된다 — 한 색으로
+    const shadeIt = !first && !tiny && !(p.a < 1) && !(grp && grp.first !== p);
     if (shadeIt && (!line || p.w > 1 || p.r > 1)) { // 앞선 도형 위에 드리우는 그늘
       ctx.save(); ctx.globalCompositeOperation = "source-atop"; const d = line ? 0.35 : Math.min(1, 0.35 + sz * 0.05), off = step ? 1.8 : 1; // 단계: 옅고 굵은 그늘 하나(진하고 가는 초승달은 도트에서 톱니로 끊긴다)
       ctx.shadowColor = rgba(INK, line ? 0.3 : step ? 0.2 : 0.42); ctx.shadowBlur = step ? 0 : d * 1.7 * sc; ctx.shadowOffsetX = d * 0.45 * off * sc; ctx.shadowOffsetY = d * 0.8 * off * sc;
@@ -400,7 +402,7 @@ function paintSolid(ctx, shape, min, t, step = false) {
     const ga = ctx.globalAlpha; if (p.a < 1) ctx.globalAlpha = ga * p.a;
     // 바탕
     let g;
-    if (step && sz < 3) g = css(rgb); // 도트 몇 칸짜리: 단계를 나누면 얼룩이 된다
+    if (tiny) g = css(rgb);
     else if (m === "metal") { g = h > w * 1.8 ? ctx.createLinearGradient(x0, y0, x1, y0) : w > h * 1.8 ? ctx.createLinearGradient(x0, y0, x0, y1) : ctx.createLinearGradient(x0, y0, x0 + w * 0.94 + h * 0.2, y0 + h * 0.5); ramp(g, [[0, 0.1, 0], [0.2, 0.7, 0], [0.34, 0.08, 0], [0.55, 0, 0.4], [0.72, 0.35, 0], [0.86, 0, 0.12], [1, 0, 0.42]].map(([k, l, d]) => [k, css(l ? mixRgb(rgb, WHITE, l) : mixRgb(rgb, INK, d))]), step); }
     else if (round) { const s = m === "cloth" || m === "fur" ? 0.8 : 1; g = ctx.createRadialGradient(cx - w * 0.2, cy - h * 0.26, R * 0.06, cx - w * 0.06, cy - h * 0.08, R * 1.02); ramp(g, [[0, css(mixRgb(rgb, WHITE, 0.36 * s))], [0.42, css(mixRgb(rgb, WHITE, 0.06))], [0.78, css(mixRgb(rgb, INK, 0.13 * s))], [1, css(mixRgb(rgb, INK, 0.3 * s))]], step); }
     else { const lean = step ? 0 : sz * 0.22 * Math.min(1, h / w); g = ctx.createLinearGradient(cx - lean, y0, cx + lean, y1); // 넓적한 면은 위에서 아래로만(좌우로 갈리지 않게)
@@ -474,7 +476,7 @@ const BAKE_PAD = 3, BAKE_MAX = 200, baked = new Map(), RUNS = new WeakMap(), JSO
 const accentKey = (parts) => (parts.some((p) => String(p.c).startsWith("accent")) ? shapeAccent : "");
 const jsonOf = (parts) => { let v = JSONS.get(parts); if (!v) JSONS.set(parts, (v = JSON.stringify(parts))); return v; };
 function bakeOf(parts, sc, step) {
-  const key = `${sc}|${step ? "step" : ""}|${accentKey(parts)}|${jsonOf(parts)}`, hit = baked.get(key);
+  const key = `${sc}|${step}|${accentKey(parts)}|${jsonOf(parts)}`, hit = baked.get(key);
   if (hit) { baked.delete(key); baked.set(key, hit); return hit; }
   if (typeof document === "undefined" || typeof Path2D === "undefined") return null;
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -505,7 +507,7 @@ function runsOf(parts) {
 /** 지금 변환 자리에 모양을 입체로 찍는다(ctx 는 칸 좌표). 구울 수 없는 곳(캔버스가 없는 시험 등)이면 납작하게 */
 function stampParts(ctx, shape, m, min, t) {
   const sc = m ? Math.round(Math.hypot(m.a, m.b) * 50) / 50 : 0, runs = t != null && shape.parts.some((p) => p.mv) ? runsOf(shape.parts) : [{ parts: shape.parts, mv: null }];
-  const bs = sc > 0 ? runs.map((q) => bakeOf(q.parts, sc, STEPPED.has(ctx))) : [null];
+  const bs = sc > 0 ? runs.map((q) => bakeOf(q.parts, sc, STEPPED.get(ctx) || 0)) : [null];
   if (bs.some((b) => !b)) { paintParts(ctx, shape, min, t); return; }
   const straight = Math.abs(m.b) < 1e-4 && Math.abs(m.c) < 1e-4 && m.a > 0 && Math.abs(m.d - m.a) < 1e-3 * m.a;
   runs.forEach((q, i) => {
@@ -523,7 +525,7 @@ function stampParts(ctx, shape, m, min, t) {
 const PIXEL_CTX = new WeakMap();
 /**
  * 이 캔버스 문맥에 그리는 모양을 도트로. cell = 도트 한 칸의 캔버스 px(0·null 이면 원래대로),
- * fine = 속을 몇 배 가늘게 그리나(기본 1. 2 면 바깥 모양·윤곽선은 cell 그대로, 속만 반 칸 — pixelate 의 inner).
+ * fine = 가는 도형(fineParts)과 액자 속 그림을 몇 배 가늘게 그리나(기본 1. 2 면 바깥 모양·윤곽선과 넓은 면은 cell 그대로, 그것들만 반 칸 — pixelate 의 inner·fineAt).
  * 잔 칸이 기기 1px 이 되면 속이 원래 그림과 똑같아 보여 큰 칸으로 그린다(pixelInner)
  */
 /** 이 문맥의 도트 한 칸(캔버스 px). 픽셀 모드가 아니면 0 */
@@ -583,6 +585,24 @@ function paintWhole(ctx, shape, m, min, t, flat, frame) {
   else if (fr) { stampParts(ctx, fr.frame, m, min, t); paintParts(ctx, fr.picture, min, t); }
   else stampParts(ctx, shape, m, min, t);
 }
+/**
+ * 속을 잔 칸으로 살릴 도형: 도트 한 칸 반보다 가는 것(글줄·꼭지·눈)과 액자 속 그림. 넓은 도형은 바깥 모양과 같은 큰 칸으로 — 속까지 잔 칸이면
+ * 큰 도트 테두리 안에 매끈한 그림이 한 겹 더 든 것처럼 보인다(사용자 2026-12-26: 달). dpu = 한 단위의 도트 수
+ */
+function fineParts(shape, dpu, frame) {
+  const picture = frame ? framedOf(shape)?.picture.parts : null;
+  return new Set(picture ?? shape.parts.filter((p) => { const b = tightBox(p); return (p.t === "line" ? p.w : Math.min(b[2] - b[0], b[3] - b[1])) * dpu < 1.5; }));
+}
+/** 그 도형들이 보이는 자리만 칠한다(뒤에 그린 넓은 도형에 가린 데는 뺀다) */
+function paintFineParts(ctx, shape, fine, min, t) {
+  ctx.save();
+  for (const p of shape.parts) {
+    if (!fine.has(p) && p.a < 1) continue; // 비치는 도형은 가리지 않는다
+    ctx.globalCompositeOperation = fine.has(p) ? "source-over" : "destination-out";
+    paintPart(ctx, { ...p, a: undefined }, "#000", min, t);
+  }
+  ctx.restore();
+}
 const SPRITE_PAD = 3, SPRITE_MAX = 240; // 둘레 여유(단위) · 간직하는 그림 수
 const sprites = new Map(); // 열쇠(모양·크기) → { cv, cols, rows, x0, y0, du }
 const moving = new WeakMap(); // 움직이는 모양(parts 배열) → 마지막에 만든 것 하나
@@ -598,13 +618,15 @@ function spriteOf(shape, dpu, t, fine, flat, frame) {
   const x0 = -Math.ceil((SPRITE_PAD - b.x0) * dpu) * du, y0 = -Math.ceil((SPRITE_PAD - b.top) * dpu) * du;
   const w = Math.ceil((b.x1 + SPRITE_PAD - x0) * dpu) * SPRITE_Q, h = Math.ceil((SPRITE_PAD - y0) * dpu) * SPRITE_Q;
   if (!(w > 0 && h > 0) || w * h > 4e6) return null;
-  if (!spriteCv) { spriteCv = document.createElement("canvas"); spriteG = spriteCv.getContext("2d", { willReadFrequently: true }); if (spriteG) setShapeStepped(spriteG); }
+  if (!spriteCv) { spriteCv = document.createElement("canvas"); spriteG = spriteCv.getContext("2d", { willReadFrequently: true }); }
   if (!spriteG) return null;
   if (spriteCv.width < w || spriteCv.height < h) { spriteCv.width = Math.max(spriteCv.width, w); spriteCv.height = Math.max(spriteCv.height, h); }
   spriteG.setTransform(1, 0, 0, 1, 0, 0); spriteG.clearRect(0, 0, w, h);
-  spriteG.setTransform(sc, 0, 0, sc, -x0 * sc, -y0 * sc);
+  spriteG.setTransform(sc, 0, 0, sc, -x0 * sc, -y0 * sc); setShapeStepped(spriteG, SPRITE_Q);
   paintWhole(spriteG, shape, spriteG.getTransform?.() ?? null, 1 / sc, tq, flat, frame);
-  const r = pixelate(spriteG.getImageData(0, 0, w, h), { ...PIXEL_LOOK, cell: SPRITE_Q, ox: 0, oy: 0, samples: Math.min(5, SPRITE_Q), eyes: null, fine, inner: fine > 1, steady: true });
+  const src = spriteG.getImageData(0, 0, w, h), small = fine > 1 ? fineParts(shape, dpu, frame) : null;
+  if (small?.size) { spriteG.save(); spriteG.setTransform(1, 0, 0, 1, 0, 0); spriteG.clearRect(0, 0, w, h); spriteG.restore(); paintFineParts(spriteG, shape, small, 1 / sc, tq); }
+  const r = pixelate(src, { ...PIXEL_LOOK, cell: SPRITE_Q, ox: 0, oy: 0, samples: Math.min(5, SPRITE_Q), eyes: null, fine, inner: !!small?.size, fineAt: small?.size ? spriteG.getImageData(0, 0, w, h) : null, steady: true });
   const cv = document.createElement("canvas"); cv.width = r.cols; cv.height = r.rows;
   cv.getContext("2d").putImageData(new ImageData(r.data, r.cols, r.rows), 0, 0);
   const skip = r.fine || 1; // 결과의 한 칸 = 큰 칸의 1/skip. 첫 skip 칸·줄은 자투리(비어 있다)

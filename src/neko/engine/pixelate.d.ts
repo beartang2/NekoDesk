@@ -65,6 +65,8 @@ export interface PixelOptions {
   /** fine 일 때만: 속의 색을 잔 칸으로 줄인 것으로 채운다(소품). 바깥 모양과 윤곽선은 큰 칸 그대로 */
   inner: boolean;
   /** fine·crisp 일 때만: 큰 칸으로 줄이면 사라지는 가는 것(줄·막대 — 굵기가 잔 칸 둘까지)을 잔 칸으로 남긴다 */
+  /** inner 일 때만: 이 그림이 칠해진 큰 칸만 속을 잔 칸으로(null 이면 속 전부) */
+  fineAt: { data: Uint8ClampedArray | Uint8Array; width: number; height: number } | null;
   thin: boolean;
   /** 도트가 잘 때(작게): 눈 테두리를 눈 모양대로 끊김 없이 잇는다. fine 이 1 이어도(칸이 1px) 눈·수염·가는 줄을 한 칸 굵기로 따로 그린다 */
   crisp: boolean;

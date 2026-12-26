@@ -368,7 +368,7 @@ describe("도트로 줄일 캔버스의 음영(setShapeStepped)", () => {
     const stops: [number, string][] = [];
     const grad = { addColorStop: (k: number, c: string) => { stops.push([k, c]); } };
     const ctx = new Proxy({} as Record<string, unknown>, { get: (_, k: string) => (k === "createLinearGradient" ? () => grad : k === "getTransform" ? undefined : () => {}), set: () => true }) as unknown as CanvasRenderingContext2D;
-    if (stepped) setShapeStepped(ctx);
+    if (stepped) setShapeStepped(ctx, 1);
     drawShape(ctx, validateShape({ parts: [{ t: "circle", x: 0, y: -10, r: 8, c: "yellow" }] }), 0, 0, 1);
     return stops;
   };

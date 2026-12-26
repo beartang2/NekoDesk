@@ -282,3 +282,14 @@ describe("가는 것 살리기(thin): 큰 칸에서 사라지는 줄을 잔 칸�
     expect(filled(on, 0, split)).toBe(filled(off, 0, split)); // 큰 네모와 그 윤곽선은 한 칸도 안 달라진다
   });
 });
+
+describe("pixelate: 넓은 속은 큰 칸, 가는 것만 잔 칸(fineAt)", () => {
+  it("fineAt 이 칠해진 큰 칸만 잔 칸으로 채우고 나머지 속은 큰 칸 한 색이다(사용자 2026-12-26: 큰 도트 안에 동그란 게 한 겹 더 있는 느낌)", () => {
+    const c = canvas(32, 16); c.rect(0, 0, 32, 16, RED); c.rect(0, 0, 3, 16, BLUE); c.rect(16, 0, 19, 16, BLUE); // 큰 칸(8px) 두 개의 왼쪽 3px 이 파랑
+    const mark = canvas(32, 16); mark.rect(16, 0, 19, 16, BLUE);
+    const all = pixelate(c, { cell: 8, samples: 4, fine: 2, inner: true }), some = pixelate(c, { cell: 8, samples: 4, fine: 2, inner: true, fineAt: mark });
+    const row = (r: ReturnType<typeof pixelate>) => [2, 3, 6, 7].map((i) => at(r, i, 2).slice(0, 3)); // 첫 큰 칸의 잔 칸 둘, 셋째 큰 칸의 잔 칸 둘
+    expect(row(all)).toEqual([BLUE, RED, BLUE, RED]);
+    expect(row(some)).toEqual([RED, RED, BLUE, RED]);
+  });
+});
