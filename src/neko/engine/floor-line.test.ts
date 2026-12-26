@@ -6,7 +6,7 @@ import { createNeko, type NekoController } from "./neko-engine";
  * 바닥선(사용자 2026-12-16 — 로봇청소기 밑이 잘려 안 보였다): 마당은 바닥선이 화면 맨 아래라 그 밑에 그린 것은 잘린다.
  * 놓인 소품(청소기·상자)은 바닥선 위에 그린다
  */
-type Engine = NekoController & { step(n: number): void; draw(): void; readonly floorY: number; readonly S: number; readonly cat: { act: { on?: boolean; ph?: string } | null } };
+type Engine = NekoController & { step(n: number): void; draw(): void; readonly floorY: number; readonly S: number; readonly cat: { x: number; face: number; act: { on?: boolean; ph?: string } | null } };
 const ctx = {} as Record<string, unknown>;
 
 beforeEach(() => {
@@ -58,4 +58,15 @@ describe("바닥선 위에 놓인다(마당은 그 밑이 화면 밖)", { timeou
     expect(low.length).toBeGreaterThan(0);
     expect(Math.max(...low)).toBeLessThanOrEqual(840.01);
   });
+});
+
+test("돌아서도 발밑 그림자가 한 장 만에 튀지 않고 몸을 따라 옮겨 간다(사용자 2026-12-26 — 그림자가 깜빡인다)", { timeout: 60_000 }, () => {
+  const n = yard(), xs: number[] = [];
+  ctx.ellipse = (x: number, _y: number, rx: number) => { if (rx > 40 * n.S) xs.push(x - n.cat.x); };
+  n.step(4); n.draw();
+  n.cat.face = -n.cat.face;
+  for (let i = 0; i < 30; i++) { n.step(4); n.draw(); } // 1초, 30장
+  expect(xs.length).toBe(31);
+  expect(Math.sign(xs[30])).toBe(-Math.sign(xs[0])); // 다 돌면 반대쪽
+  expect(Math.max(...xs.slice(1).map((x, i) => Math.abs(x - xs[i])))).toBeLessThan(6 * n.S); // 전에는 한 장에 12
 });

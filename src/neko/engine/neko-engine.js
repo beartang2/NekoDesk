@@ -9332,10 +9332,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (!onWheel && !onVac) { // 바닥 그림자: 그림판 아래 끝에 걸리면 — 마당(들려 올라가 그림판이 바닥 위로 떴다)은 옅어지고, 방(무대 바닥 바로 밑이 끝)은 납작해진다
       const ry0 = 6.5 * S * (0.55 + 0.45 * k), sy = floorY + 1.5 * S, room = paneBox()[3] - sy, ry = WORLD ? ry0 : Math.min(ry0, room), a = WORLD ? k * smooth((room - ry0) / (10 * S)) : k;
       const q = ballK(); // 공: 그림자도 좁게
-      if (PG) { if (a > 0 && ry > 0) pixelShadow(PG, a, { k, x: c.x + c.face * 6 * S * (1 - q), sy, rxk: lerp(1, 0.65, q), ry }); } // 픽셀 모드: 같은 격자의 도트 타원
+      const sx = c.x + clamp(c.turn.x, -1, 1) * 6 * S * (1 - q); // 몸이 도는 만큼 따라 옮긴다 — 보는 쪽(c.face)을 바로 쓰면 돌아설 때마다 그림자가 한 장 만에 튀었다
+      if (PG) { if (a > 0 && ry > 0) pixelShadow(PG, a, { k, x: sx, sy, rxk: lerp(1, 0.65, q), ry }); } // 픽셀 모드: 같은 격자의 도트 타원
       else if (a > 0 && ry > 0) {
         ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = theme.shadow;
-        ctx.beginPath(); ctx.ellipse(c.x + c.face * 6 * S * (1 - q), sy, 58 * S * (0.55 + 0.45 * k) * lerp(1, 0.65, q), ry, 0, 0, TAU); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(sx, sy, 58 * S * (0.55 + 0.45 * k) * lerp(1, 0.65, q), ry, 0, 0, TAU); ctx.fill();
         ctx.restore();
       }
     }
