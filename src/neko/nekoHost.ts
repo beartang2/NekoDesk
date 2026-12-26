@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { REPAINT } from "../lib/useShown";
+import { drawerShown, REPAINT } from "../lib/useShown";
 import { createNeko, type NekoController } from "./engine/neko-engine";
 import { useNekoStore } from "./nekoStore";
 import { getRemoteNeko, onRemoteNeko } from "./remoteNeko";
@@ -18,6 +18,7 @@ import { IS_PHONE } from "../lib/platform";
 import { watchRoomHidden } from "./roomHidden";
 import { FAKE_WEATHER, useDevTools } from "./devTools";
 import { roomScene } from "./roomScene";
+import { setRoomNeko } from "./doorTrip";
 import { onVoxelRoom } from "./room/voxelRoomOn";
 
 /**
@@ -66,6 +67,7 @@ export function ensureNeko(): NekoController {
     // 폰은 날지 않는다(사용자 2026-12-15 — 날 만한 공간이 안 나오고 무겁기만 하다. 맥에서 난 기억만 본다 — neko/selfState). 날씨 놀이 입자도 줄인다(lite)
     ctrl = createNeko(nekoCanvas(), { appearance: useNekoStore.getState().appearance, ...nekoFps(IS_PHONE), fly: !IS_PHONE, lite: IS_PHONE });
     ctrl.setWallCanvas(nekoWallCanvas());
+    setRoomNeko({ c: ctrl, seen: () => !document.hidden && nekoCanvas().clientWidth > 0 && (useNekoStore.getState().stage.placement !== "sidebar" || drawerShown()) }); // 문서에 안 붙었으면 폭이 0 이다
     ctrl.setSnapScene((r) => roomScene(nekoCanvas(), r)); // 방·거실 사진 배경: 벽·바닥·창문·벽 선물·가구를 같은 자리로(roomScene)
     ctrl.setToys(true); // 낚싯대 바구니(같이 놀기)
     // 폰: 방에 있는 네코가 닫힌 대화 목록 장 속이면 그리지 않고 시간만 흘린다(roomHidden)

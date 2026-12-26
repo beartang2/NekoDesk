@@ -14,6 +14,7 @@ import { camOf, floorGrid, mixCam, roomLight, roomOf, roomShell, toScreen, viewI
 import { useVoxelMade } from "../../voxel/voxelMade";
 import { gathered, gathers, setRoomBurst, setVoxelMap } from "../voxelRoomOn";
 import { CatActor, type CatLook } from "./actor";
+import type { Gate } from "./door";
 import { Arranger } from "./arrange";
 import { emptyStage, rgbOf, type Frame } from "./frame";
 import { Furnishing } from "./furnish";
@@ -54,7 +55,7 @@ export class RoomScene {
   private halt() { cancelAnimationFrame(this.raf); clearTimeout(this.timer); this.raf = this.timer = 0; }
   /** 네코가 있으면 1초 30장(누워 자면 15장), 빈 방은 바뀔 때만 */
   private next(ms: number, fps: number) { if (this.raf || this.timer) return; const wait = 1000 / fps - (performance.now() - ms) - 8; if (wait > 8) this.timer = window.setTimeout(() => { this.timer = 0; this.raf = requestAnimationFrame(this.draw); }, wait); else this.raf = requestAnimationFrame(this.draw); }
-  private tone = (f: Frame) => ({ cast: { a: 0.22, w: f.room.w, d: f.room.d } });
+  private tone = (f: Frame) => ({ cast: { a: 0.22, w: f.room.w, d: f.room.d }, hole: this.actor?.gate.hole(f) });
   private photo(max: number): string | null { const f = this.last, a = this.actor; return f?.stage.cat && a && !this.morph.busy ? photoOf(this.cv, this.view, f, this.tone(f), a.at, max) : null; }
 
   private draw = (ms: number) => {
@@ -62,21 +63,22 @@ export class RoomScene {
     // 창 크기를 끄는 중: 엔진이 새 크기를 아직 모르면 먼저 알린다. 옛 자리를 새 방에 그리면 튄다
     if (ctrl) { const s = ctrl.stage; if (Math.abs(s.W - W) >= 1 || Math.abs(s.H - H) >= 1) ctrl.resize(); }
     if (ctrl) { this.owed += dt; const n = Math.floor(this.owed * 120) / 120; if (n > 0) { if (!this.morph.leaving) ctrl.advance(n); this.owed -= n; } }
-    const live = ctrl?.stage, stage = live && Math.abs(live.W - W) < 2 && Math.abs(live.H - H) < 2 ? live : { ...emptyStage(at, W, H), cat: live?.cat ?? null }, room = roomOf(at, { W, H, S: stage.S, floorY: stage.floorY });
-    view.resize(W, H, Math.min(2, window.devicePixelRatio || 1)); setShapeAccent(look.accent); const cam = this.camera(room, look.shot, W / H, dt), shell = this.shellOf(room, look.room), eye = viewIn(cam, W / H);
-    const f: Frame = { at, W, H, ms, dt, calm: this.calm, resized: !!this.last && (this.last.W !== W || this.last.H !== H), tone: look.accent, ink: rgbOf(look.accent), room, cam, view: eye, stage, out: [{ mesh: shell.shell, m: place(0, 0, 0) }], sheer: [{ mesh: shell.sun, m: place(0, 0, 0) }], moving: !!this.glide };
-    this.last = f; if (this.arranger.tick(f)) f.moving = true; if (look.shot === "decor") this.grid(f, shell.grid); ctrl?.repoint?.(); // 마우스는 가만히 있어도 카메라와 네코가 움직인다
-    this.furnish.draw(f); this.actor?.draw(f, look); this.shelf.sweep(); view.draw(eye.m, [...f.out, ...f.sheer], this.tone(f)); this.publish(f); if (f.moving) this.next(ms, stage.cat?.mode === "lie" ? 15 : 30); else this.was = 0;
+    const live = ctrl?.stage, stage = live && Math.abs(live.W - W) < 2 && Math.abs(live.H - H) < 2 ? { ...live, cat: live.out ? null : live.cat } : { ...emptyStage(at, W, H), cat: live && !live.out ? live.cat : null, door: live?.door ?? null }, room = roomOf(at, { W, H, S: stage.S, floorY: stage.floorY });
+    view.resize(W, H, Math.min(2, window.devicePixelRatio || 1)); setShapeAccent(look.accent); const cam = this.camera(room, look.shot, W / H, dt), eye = viewIn(cam, W / H);
+    const f: Frame = { at, W, H, ms, dt, calm: this.calm, resized: !!this.last && (this.last.W !== W || this.last.H !== H), tone: look.accent, ink: rgbOf(look.accent), room, cam, view: eye, stage, wait: live?.out ? live.cat : null, out: [], sheer: [], moving: !!this.glide || !!live?.out };
+    this.last = f; if (this.arranger.tick(f)) f.moving = true; ctrl?.repoint?.(); // 마우스는 가만히 있어도 카메라와 네코가 움직인다
+    this.furnish.draw(f); this.actor?.draw(f, look); this.shelf.sweep(); const shell = this.shellOf(room, look.room, this.actor?.gate.cut ?? null); f.out.unshift({ mesh: shell.shell, m: place(0, 0, 0) }); f.sheer.unshift({ mesh: shell.sun, m: place(0, 0, 0) }); if (look.shot === "decor") this.grid(f, shell.grid);
+    view.draw(eye.m, [...f.out, ...f.sheer], this.tone(f)); this.publish(f); if (f.moving) this.next(ms, stage.cat?.mode === "lie" ? 15 : 30); else this.was = 0;
   };
   /** 카메라: 구도를 바꾸면 0.7초에 걸쳐 돈다. 방 크기가 바뀌면 그 자리에서 맞춘다 */
   private camera(room: Frame["room"], want: Shot, aspect: number, dt: number): Cam {
     if (want !== this.shot) { if (this.cam && !this.calm) this.glide = { from: this.cam, t: 0, to: want }; this.shot = want; } const g = this.glide; if (!g) return (this.cam = camOf(room, this.shot, aspect));
     g.t = Math.min(1, g.t + dt / 0.7); if (g.t >= 1) this.glide = null; return (this.cam = mixCam(g.from, camOf(room, g.to, aspect), g.t));
   }
-  /** 벽·바닥은 무대 크기·벽지·하늘이 바뀔 때만 다시 쌓는다 */
-  private shellOf(room: Frame["room"], look: RoomLook) {
-    const { W, H } = room.stage, key = `${W}|${H}|${room.k}|${textOf(look)}`, old = this.room; if (old?.key === key) return old; if (old) [old.shell, old.sun, old.grid].forEach((m) => this.view.free(m));
-    return (this.room = { key, shell: this.view.upload(roomShell(room, look)), sun: this.view.upload(roomLight(room, look)), grid: this.view.upload(floorGrid(room, look.accent, HALF)) });
+  /** 벽·바닥은 무대 크기·벽지·하늘·문 구멍이 바뀔 때만 다시 쌓는다 */
+  private shellOf(room: Frame["room"], look: RoomLook, cut: Gate["cut"]) {
+    const { W, H } = room.stage, key = `${W}|${H}|${room.k}|${textOf(look)}|${cut?.key ?? ""}`, old = this.room; if (old?.key === key) return old; if (old) [old.shell, old.sun, old.grid].forEach((m) => this.view.free(m));
+    return (this.room = { key, shell: this.view.upload(roomShell(room, look, cut?.hit)), sun: this.view.upload(roomLight(room, look)), grid: this.view.upload(floorGrid(room, look.accent, HALF)) });
   }
   /** 꾸미기: 바닥의 칸과, 들고 있는 것이 놓일 자리(못 놓으면 붉게) */
   private grid(f: Frame, mesh: GpuMesh) {

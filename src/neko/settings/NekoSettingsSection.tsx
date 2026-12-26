@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openNekoPanel } from "../panel";
 import { PLACE_NAME } from "../gifts";
@@ -42,6 +43,8 @@ const placeDesc = (place: NekoPlacement, name: string): string => IS_PHONE ? ({
 export function NekoSettingsSection() {
   const a = useNekoStore((s) => s.appearance);
   const placement = useNekoStore((s) => s.stage.placement);
+  /** 고른 자리. 네코가 문으로 지나가는 동안에도 고른 것이 바로 보이게 */
+  const [goal, setGoal] = useState<NekoPlacement | null>(null);
   const onTop = useNekoStore((s) => s.stage.screenOnTop);
   const scale = useNekoStore((s) => s.stage.screenScale);
   const fps = useNekoStore((s) => s.stage.screenFps);
@@ -61,7 +64,7 @@ export function NekoSettingsSection() {
         <button type="button" className="settings-btn" onClick={() => openNekoPanel("neko-customize")}>네코 꾸미기</button>
       </div>
 
-      <Segmented value={placement} onChange={(p) => void moveNeko(p)} options={PLACES} />
+      <Segmented value={goal ?? placement} onChange={(p) => { setGoal(p); void moveNeko(p).finally(() => setGoal((g) => (g === p ? null : g))); }} options={PLACES} />
       <p className="settings-section__desc">{placeDesc(placement, name)}</p>
 
       <div className="ui-switch-row">

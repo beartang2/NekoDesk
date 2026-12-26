@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({ big: "awake" as string }));
 vi.mock("./presence", () => ({ bigState: () => h.big }));
 
 import { actOptions, actOptionsText, CHOSEN_MS, nekoAct, setActController } from "./nekoAct";
+import { DOOR_MS, setRoomNeko } from "./doorTrip";
 import { ERRAND_T } from "./nekoErrand";
 import { useNekoStore } from "./nekoStore";
 import { useNekoGifts } from "./gifts";
@@ -103,7 +104,7 @@ function fakeEngine(o: { furniture?: { id: string; kind: string; uses?: string[]
   const ev: Ev = {}, calls: [string, unknown[]][] = [];
   const emit = (k: string, p: unknown) => setTimeout(() => (ev[k] ?? []).slice().forEach((f) => f(p)), 0);
   const c = {
-    furniture: o.furniture ?? [], decorCount: o.decorCount ?? 0, towerOk: false,
+    furniture: o.furniture ?? [], decorCount: o.decorCount ?? 0, towerOk: false, stage: { cat: { x: 100 }, W: 400 },
     on: (k: string, f: (p: unknown) => void) => { (ev[k] ??= []).push(f); return () => { ev[k] = ev[k].filter((x) => x !== f); }; },
     leave: (...a: unknown[]) => { calls.push(["leave", a]); if (!o.noExit) emit("exit", a[0]); },
     enterFrom: (...a: unknown[]) => { calls.push(["enterFrom", a]); const put = (a[1] as { put?: string } | undefined)?.put; if (put) emit("put", { id: put.replace("gift:", ""), surface: "floor", u: 0.4 }); },
@@ -160,7 +161,7 @@ describe("neko.act 시키는 일", () => {
 
   it("장소 옮기기: 걸어 나가(leave → exit) 자리를 바꾸고 반대쪽에서 걸어 들어온다(enterFrom). 그동안 감독은 활동 없이 기다린다", async () => {
     const e = fakeEngine();
-    setActController(e.c);
+    setActController(e.c); setRoomNeko({ c: e.c, seen: () => true }); DOOR_MS.settle = 1; // 방 ↔ 거실은 고양이 문(doorTrip)
     expect(nekoAct({ go: "room" })).toMatch(/^간다: 거실 → 방/);
     expect(useNekoApp.getState().chosen).toBeNull(); // 말을 마친 뒤
     await settle();

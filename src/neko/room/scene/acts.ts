@@ -1,7 +1,7 @@
 /** 활동 소품과 장난감 바구니: 엔진이 그린 2D 소품을 읽어 블록으로 부풀리고, 낚싯대는 입체로 세운다 */
 import type { NekoController } from "../../engine/neko-engine";
 import { ACT_CELL, inflate } from "../../voxel/voxel-act";
-import { mul, place, type GpuMesh, type Mat4, type VoxelView } from "../../voxel/voxel-gl";
+import { mul, place, type Draw, type GpuMesh, type Mat4, type VoxelView } from "../../voxel/voxel-gl";
 import type { Bounds } from "../../voxel/voxel-pick";
 import type { Room, V3 } from "../../voxel/voxel-room";
 import { BASKET, WAND_INK, basketMesh, unitCube, wandParts } from "../../voxel/voxel-toys";
@@ -20,11 +20,10 @@ export class ActProps {
   private meshes: Record<"back" | "front", { mesh: GpuMesh | null; x: number }> = { back: { mesh: null, x: 0 }, front: { mesh: null, x: 0 } }; private readAt = -Infinity;
   private basket: GpuMesh | null = null; private cubes = new Map<string, GpuMesh>();
   constructor(private view: VoxelView, private ctrl: NekoController) {}
-  /** fold = 소품 판이 서 있는 틀(네코 발밑에서 카메라 쪽으로 돌아간다) */
-  draw(f: Frame, fold: Mat4) {
-    const c = f.stage.cat; if (!c) return; this.read(f, c.x);
-    for (const [layer, far] of LAYERS) { const a = this.meshes[layer]; if (a.mesh) f.out.push({ mesh: a.mesh, m: mul(fold, place(a.x - worldX(f.room, c.x), 0, far)) }); }
-    this.toys(f);
+  /** 네코 둘레의 소품 판(물고 있는 것·활동 소품). fold = 판이 서 있는 틀(네코 발밑에서 카메라 쪽으로 돌아간다) */
+  around(f: Frame, fold: Mat4): Draw[] {
+    const c = f.stage.cat; if (!c) return []; this.read(f, c.x);
+    return LAYERS.flatMap(([layer, far]) => { const a = this.meshes[layer]; return a.mesh ? [{ mesh: a.mesh, m: mul(fold, place(a.x - worldX(f.room, c.x), 0, far)) }] : []; });
   }
   /** 네코 둘레만큼 읽어 부풀린다. 1초 15번이면 된다(네코와 자리는 매 장 따라간다) */
   private read(f: Frame, x: number) {
@@ -37,7 +36,8 @@ export class ActProps {
     }
   }
   private cube(c: readonly [number, number, number]): GpuMesh { const k = c.join(); let m = this.cubes.get(k); if (!m) this.cubes.set(k, (m = this.view.upload(unitCube(c)))); return m; }
-  private toys(f: Frame) {
+  /** 장난감 바구니와 낚싯대 */
+  toys(f: Frame) {
     const at = this.ctrl.basket, r = f.room; if (!at) return; this.basket ??= this.view.upload(basketMesh()); const [bx, , z] = tubAt(r, at), w = this.ctrl.wandLine; f.out.push({ mesh: this.basket, m: place(bx, 0, z), cast: true }); if (!w) return;
     // 막대는 바구니 가운데에서 앞으로 기울어, 늘어진 실이 바구니를 뚫지 않고 앞에 걸린다
     const to = (p: readonly [number, number], dz: number): V3 => [worldX(r, p[0]) + (w.out ? 0 : bx - worldX(r, at[0])), Math.max(0.8, worldY(r, p[1])), z + dz], front = BASKET.r + 1.2;

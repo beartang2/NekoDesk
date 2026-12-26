@@ -60,6 +60,8 @@ export const catStride = (lift: number) => sweepOf(lift) / DUTY;
 const CREASE = 9;
 /** 귀 격자에서 이 줄(y 칸) 밑은 귀가 아니라 관자놀이다: 들어간 자리를 반 칸으로 메운 머리털 */
 const TEMPLE = 22;
+/** 귀가 정수리에서 솟는 높이(머리 좌표): 머리 블록의 맨 윗면. 이 위는 다 귀다 */
+export const EAR_ROOT = 12 * BLOCK;
 function seam(b: MeshBuilder, ears: Grid, head: Grid) {
   const H = ears.s, n = Math.round(head.s / H), W = 0.3, at = (i: number, j: number, k: number) => head.get(Math.floor(i / n), Math.floor(j / n), Math.floor(k / n));
   for (const [key, { c }] of ears.cells) {

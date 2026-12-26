@@ -28,7 +28,7 @@ export function viewOf(c: Camera): { m: Mat4; /** 카메라를 마주 보는 판
 }
 
 export interface GpuMesh { readonly data: MeshData; readonly tris: number }
-export interface Draw { mesh: GpuMesh; m: Mat4; /** 바닥과 뒷벽에 그림자를 드리우나 */ cast?: boolean }
+export interface Draw { mesh: GpuMesh; m: Mat4; /** 바닥과 뒷벽에 그림자를 드리우나 */ cast?: boolean; /** 뒷벽 너머로 나간 데는 벽의 구멍(Tone.hole)으로만 보인다 */ behind?: boolean }
 export interface VoxelView {
   upload(d: MeshData): GpuMesh;
   free(m: GpuMesh): void;
@@ -38,7 +38,7 @@ export interface VoxelView {
   destroy(): void;
 }
 /** 빛: 물건마다 다르게 두지 않고 장면에 하나 — 네코·가구·선물이 한 그림으로 보이게 하는 첫째 규칙 */
-export interface Tone { /** 햇빛이 오는 쪽 */ sun?: readonly [number, number, number]; /** 그늘이 물드는 색(0~1) */ shade?: readonly [number, number, number]; /** 그늘 세기 */ deep?: number; /** 드리우는 그림자: 짙기와 방의 폭·깊이(그 밖으로는 안 샌다) */ cast?: { a: number; w: number; d: number } }
+export interface Tone { /** 햇빛이 오는 쪽 */ sun?: readonly [number, number, number]; /** 그늘이 물드는 색(0~1) */ shade?: readonly [number, number, number]; /** 그늘 세기 */ deep?: number; /** 드리우는 그림자: 짙기와 방의 폭·깊이(그 밖으로는 안 샌다) */ cast?: { a: number; w: number; d: number }; /** 뒷벽의 고양이 문: 가운데 x, 반폭, 높이, 위 모서리의 둥글기와 카메라 쪽. 그림자가 이 구멍에는 안 앉는다 */ hole?: { x: number; half: number; high: number; round: number; eye: readonly [number, number, number] } }
 /**
  * 한쪽으로 눕는 블록 그림자(사용자 2026-12-26). 그림자 지도 없이, 같은 도형을 바닥(y)과 뒷벽(z)에 납작하게 눌러 한 번 더 그린다. 눕는 쪽은 장면에 하나.
  * 벽 뒤·바닥 밑·방 밖으로 나간 몫은 셰이더가 버린다. 누르는 면보다 낮은(벽이면 뒤인) 데도 버린다 — 빛이 거꾸로 가 발과 물건 밑 앞쪽에 1px 도 안 되는
@@ -57,8 +57,9 @@ in vec3 p;in vec3 n;in vec4 c;in float l;uniform mat4 cam,m,press;uniform vec3 o
 void main(){N=mat3(m)*n;C=c;L=l;vec4 q=m*vec4(p,1.);T=dot(q.yz,over.xy)-over.z;q=press*q;Q=q.xyz;gl_Position=cam*q;}`;
 // 그늘은 검정이 아니라 보랏빛 갈색 쪽으로(2D 그림의 그늘과 같은 규칙, gift-shape INK)
 const FS = `#version 300 es
-precision highp float;in vec3 N;in vec4 C;in float L;in vec3 Q;in float T;uniform vec3 sun,shade;uniform float deep;uniform vec4 ink;uniform vec2 room;uniform sampler2D pic;uniform float on;out vec4 o;
-void main(){if(ink.a>0.){if(T<0.||(L>1.&&L<1.5)||Q.y<.7||Q.z<.4||Q.z>room.y||abs(Q.x)>room.x*.5)discard;o=vec4(ink.rgb*ink.a,ink.a);return;}vec3 c=C.rgb;if(on>.5){vec4 t=texture(pic,C.rg,-.6);if(t.a<.5)discard;c=t.rgb;}if(L<1.5){vec3 n=normalize(N);float d=clamp(dot(n,sun)*.5+.5,0.,1.);float k=clamp((1.-d)*deep+(1.-min(L,1.))*.9,0.,1.);c=mix(c,c*shade,k);c+=max(0.,n.y)*.035;}
+precision highp float;in vec3 N;in vec4 C;in float L;in vec3 Q;in float T;uniform vec3 sun,shade;uniform float deep;uniform vec4 ink;uniform vec2 room;uniform sampler2D pic;uniform float on,behind;uniform vec4 hole;uniform vec3 eye;out vec4 o;
+bool inHole(vec2 p){vec2 a=vec2(abs(p.x-hole.x)-hole.y,p.y-hole.z)+hole.w;return a.x<hole.w&&a.y<hole.w&&(min(a.x,a.y)<0.||dot(a,a)<hole.w*hole.w);}
+void main(){if(behind>.5&&Q.z<0.&&!inHole(Q.xy-eye.xy*Q.z/eye.z))discard;if(ink.a>0.){if(T<0.||(Q.z<.6&&inHole(Q.xy))||(L>1.&&L<1.5)||Q.y<.7||Q.z<.4||Q.z>room.y||abs(Q.x)>room.x*.5)discard;o=vec4(ink.rgb*ink.a,ink.a);return;}vec3 c=C.rgb;if(on>.5){vec4 t=texture(pic,C.rg,-.6);if(t.a<.5)discard;c=t.rgb;}if(L<1.5){vec3 n=normalize(N);float d=clamp(dot(n,sun)*.5+.5,0.,1.);float k=clamp((1.-d)*deep+(1.-min(L,1.))*.9,0.,1.);c=mix(c,c*shade,k);c+=max(0.,n.y)*.035;}
 o=vec4(c*C.a,C.a);}`;
 
 /** 못 열면(WebGL2 없음) null — 부르는 쪽이 2D 로 돌아간다 */
@@ -74,7 +75,7 @@ export function createVoxelView(canvas: HTMLCanvasElement): VoxelView | null {
     ["p", "n", "c", "l"].forEach((a, i) => gl.bindAttribLocation(prog!, i, a));
     gl.linkProgram(prog);
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error("복셀 셰이더: " + gl.getProgramInfoLog(prog));
-    U = Object.fromEntries(["cam", "m", "press", "over", "sun", "shade", "deep", "ink", "room", "on"].map((u) => [u, gl.getUniformLocation(prog!, u)]));
+    U = Object.fromEntries(["cam", "m", "press", "over", "sun", "shade", "deep", "ink", "room", "on", "behind", "hole", "eye"].map((u) => [u, gl.getUniformLocation(prog!, u)]));
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   };
   const send = (k: Kept) => {
@@ -101,7 +102,8 @@ export function createVoxelView(canvas: HTMLCanvasElement): VoxelView | null {
       gl.useProgram(prog); gl.uniformMatrix4fv(U["cam"], false, cam); gl.uniformMatrix4fv(U["press"], false, AS_IS);
       const s = tone.sun ?? [0.45, 0.75, 0.5], l = Math.hypot(s[0], s[1], s[2]) || 1, sh = tone.shade ?? [0.68, 0.58, 0.7];
       gl.uniform3f(U["sun"], s[0] / l, s[1] / l, s[2] / l); gl.uniform3f(U["shade"], sh[0], sh[1], sh[2]); gl.uniform1f(U["deep"], tone.deep ?? 0.78); gl.uniform4f(U["ink"], 0, 0, 0, 0);
-      const put = (d: Draw) => { const k = d.mesh as Kept; gl.uniform1f(U["on"], k.tex ? 1 : 0); if (k.tex) gl.bindTexture(gl.TEXTURE_2D, k.tex); gl.uniformMatrix4fv(U["m"], false, d.m); gl.bindVertexArray(k.vao); gl.drawElements(gl.TRIANGLES, k.data.i.length, gl.UNSIGNED_INT, 0); };
+      const h = tone.hole; gl.uniform4f(U["hole"], h?.x ?? 0, h?.half ?? 0, h?.high ?? 0, h?.round ?? 0); gl.uniform3f(U["eye"], ...(h?.eye ?? [0, 0, 1] as const));
+      const put = (d: Draw) => { const k = d.mesh as Kept; gl.uniform1f(U["behind"], d.behind ? 1 : 0); gl.uniform1f(U["on"], k.tex ? 1 : 0); if (k.tex) gl.bindTexture(gl.TEXTURE_2D, k.tex); gl.uniformMatrix4fv(U["m"], false, d.m); gl.bindVertexArray(k.vao); gl.drawElements(gl.TRIANGLES, k.data.i.length, gl.UNSIGNED_INT, 0); };
       gl.disable(gl.BLEND); for (const d of list) if (!d.mesh.data.sheer) put(d);
       gl.enable(gl.BLEND); gl.depthMask(false);
       const casts = tone.cast ? list.filter((d) => d.cast) : [];

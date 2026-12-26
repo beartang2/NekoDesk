@@ -1,0 +1,62 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { flapCeil } from "./cat-door";
+import { Doorway, LOST } from "./doorway";
+import { validateShape } from "./gift-shape";
+import { createNeko, type NekoController } from "./neko-engine";
+
+/** 엔진 안의 문(밖에서는 stage.door 만 보인다): 몸이 어디를 지나는지 보려고 붙잡아 둔다 */
+let way: Doorway, calm = false, cv: HTMLCanvasElement;
+const step = Doorway.prototype.step;
+beforeEach(() => {
+  calm = false; vi.stubGlobal("matchMedia", (q: string) => ({ get matches() { return calm && q.includes("reduced-motion"); }, addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("requestAnimationFrame", () => 1);
+  vi.stubGlobal("Path2D", class { constructor() { return new Proxy(this, { get: () => () => {} }); } });
+  const ctx: unknown = new Proxy({} as Record<string, unknown>, { get: (t, k: string) => (k in t ? t[k] : /ImageData$/.test(k) ? (...n: number[]) => ({ data: new Uint8ClampedArray(4 * n.slice(-2).reduce((a, b) => a * Math.max(1, b), 1)) }) : /Gradient$|Pattern$/.test(k) ? () => ({ addColorStop() {} }) : k === "measureText" ? () => ({ width: 1 }) : k === "getTransform" ? () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }) : () => {}), set: (t, k: string, v) => { t[k] = v; return true; } });
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as never);
+  Doorway.prototype.step = function (dt) { way = this; return step.call(this, dt); };
+});
+afterEach(() => { Doorway.prototype.step = step; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+const make = (): NekoController => { cv = document.createElement("canvas"); cv.getBoundingClientRect = () => ({ left: 0, top: 0, width: 420, height: 200, right: 420, bottom: 200, x: 0, y: 0 }) as DOMRect; document.body.append(cv); const c = createNeko(cv, { wander: false }); c.setShown(false); return c; };
+const run = (c: NekoController, s: number, each?: () => boolean | void) => { for (let t = 0; t < s; t += 1 / 120) { c.advance(1 / 120); if (each?.()) return t; } return Infinity; };
+
+it("문이 솟고, 지나가고, 문이 닫힌 뒤에 한 번만 exit 를 알린다. 들어올 때는 문 너머에서 기다렸다 지나 들어온다", () => {
+  const c = make(), out: string[] = []; c.on("exit", (s) => out.push(s)); run(c, 0.5); c.leave("right"); c.leave("right"); run(c, 0.1); expect(c.stage.door).toMatchObject({ side: "right", way: -1, phase: "rise" }); expect(c.stage.out).toBe(false);
+  expect(run(c, 15, () => c.stage.out)).toBeLessThan(12); expect(out).toEqual([]); c.leave("right"); run(c, 3, () => out.length > 0); expect(out).toEqual(["right"]); expect(c.stage.door).toBeNull(); expect(c.stage.out).toBe(true);
+  c.enterFrom("left"); expect(c.stage.door).toMatchObject({ side: "left", way: 1 }); run(c, 0.3); expect(c.stage.out).toBe(true); run(c, 0.5); expect(c.stage.out).toBe(false);
+  expect(run(c, 12, () => !c.stage.door)).toBeLessThan(10); run(c, 3); expect(c.stage.cat.x).toBeGreaterThan(70 * c.stage.S); expect(c.stage.cat.x).toBeLessThan(c.stage.W * 0.7); expect(out).toEqual(["right"]); c.destroy();
+});
+it.each<[string, { wear?: boolean; fur?: string; tail?: string }]>([["맨머리", {}], ["모자", { wear: true }], ["꼬리가 긴 장모", { fur: "long", tail: "fluffy" }]])("%s: 몸은 문짝과 구멍을 안 뚫고, 귀는 접힌다", (_, a) => {
+  const c = make(); if (a.wear) c.setWear({ head: validateShape({ parts: [{ t: "rrect", x: 0, y: -12, w: 18, h: 24, rad: 2, rot: 0, c: "red" }] })! } as never); else c.setAppearance(a as never);
+  let most = 0, worst = 0; const look = () => {
+    if (!way.near || !way.door) return; const d = way.spot(way.side, 1), { S, floorY } = way.eng.view(), dir = -d.out * way.door.way, lean = way.door.flap.a * dir; most = Math.max(most, way.ears.b);
+    for (const [x, y] of [...way.eng.line(), ...way.eng.ears(way.ears.b)]) { const u = ((x - d.x) * dir) / S, h = (floorY - y) / S, top = flapCeil(u, lean, d.size); if (Math.abs(u) < 3) worst = Math.max(worst, h - d.size.H); if (top !== null) worst = Math.max(worst, (h - top) * Math.sin(lean)); } // 문짝에 수직으로 잰 깊이
+  };
+  run(c, 0.5); c.leave("left"); expect(run(c, 15, () => { look(); return c.stage.out; })).toBeLessThan(14); run(c, 3); c.enterFrom("right"); run(c, 8, () => { look(); return !c.stage.door; });
+  expect(worst).toBeLessThan(2); expect(most).toBeGreaterThan(a.wear ? 0.1 : 0.25); run(c, 1.5); expect(Math.abs(way.ears.b)).toBeLessThan(0.05); c.destroy();
+});
+it("문으로 가다 잡히면 문이 도로 닫히고, 놓으면 다시 나선다. 문간에서는 안 잡힌다", () => {
+  const c = make(), out: string[] = []; c.on("exit", (s) => out.push(s)); run(c, 0.5); c.leave("right"); run(c, 0.4); expect(way.passing).toBe(true); cv.setPointerCapture = () => {};
+  const press = (t: string, x: number, y: number) => cv.dispatchEvent(Object.assign(new MouseEvent(t, { clientX: x, clientY: y, bubbles: true, cancelable: true }), { pointerId: 1, pointerType: "mouse" })), at = () => [c.stage.cat.body[0], c.stage.cat.body[1]] as const;
+  press("pointerdown", ...at()); press("pointermove", at()[0], at()[1] - 40); run(c, 0.3); expect(c.stage.cat.mode).toBe("grabbed"); expect(way.passing).toBe(false); press("pointerup", at()[0], at()[1] - 40);
+  run(c, 25, () => way.near); expect(way.near).toBe(true); press("pointerdown", ...at()); press("pointermove", at()[0], at()[1] - 40); expect(c.stage.cat.mode).not.toBe("grabbed"); press("pointerup", ...at()); run(c, 8, () => out.length > 0); expect(out).toEqual(["right"]); c.destroy();
+});
+it("아무도 안 불러들이면 스스로 돌아온다. 방이 바뀌면 서 있던 문은 사라진다", () => {
+  const c = make(); run(c, 0.5); c.leave("right"); run(c, 18, () => c.stage.out && !c.stage.door); run(c, LOST - 0.5); expect(c.stage.out).toBe(true); run(c, 1.6); expect(c.stage.out).toBe(false); run(c, 8, () => !c.stage.door); expect(c.stage.door).toBeNull();
+  c.leave("left"); run(c, 0.3); expect(c.stage.door).not.toBeNull(); c.setRoomWindow("dock", false); expect(c.stage.door).toBeNull(); expect(c.stage.out).toBe(false); c.destroy();
+});
+it("물고 들어오면 문을 다 지나서 내려놓는다", () => {
+  const c = make(); let put: unknown = null; c.on("put", (p) => { put = p; }); c.carry({ id: "gift:a", kind: "shape", shape: validateShape({ parts: [{ t: "circle", x: 0, y: -10, r: 10, c: "red" }] }), size: 1 } as never); c.enterFrom("left", { put: "gift:a" });
+  run(c, 12, () => { if (way.busy) expect(put).toBeNull(); return !!put; }); expect(put).toMatchObject({ surface: "floor" }); c.destroy();
+});
+it("움직임 줄이기: 문이 바로 서고 바로 사라지며, 흔들리지 않는다", () => {
+  calm = true; const c = make(); run(c, 0.5); c.leave("right"); run(c, 0.05); expect(c.stage.door).toMatchObject({ grow: 1, phase: "open" }); run(c, 15, () => c.stage.out); run(c, 0.1); expect(c.stage.door).toBeNull(); expect(c.stage.out).toBe(true); c.destroy();
+});
+it("누워 있거나 캣타워 위에 있어도: 일어나고 내려와서 문으로 나간다", () => {
+  for (const pre of ["lie", "cattower"] as const) {
+    const c = make(); c.setRoomWindow("sidebar", false); c.setFurniture([{ id: "t", kind: "cattower", at: "sidebar", slot: 0 }] as never); run(c, 0.5);
+    if (pre === "lie") { c.setPose("lie"); run(c, 3); expect(c.stage.cat.mode).toBe("lie"); } else { c.act("cattower"); run(c, 20, () => !!c.stage.cat.on); expect(c.stage.cat.on).toBeTruthy(); run(c, 1); c.act(null); }
+    c.leave("right"); expect(run(c, 20, () => { if (way.near) expect(["idle", "walk"]).toContain(c.stage.cat.mode); return c.stage.out; })).toBeLessThan(16); c.destroy();
+  }
+});

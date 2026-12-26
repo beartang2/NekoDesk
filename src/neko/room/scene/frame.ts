@@ -17,6 +17,7 @@ export interface Frame {
   /** 방금 무대 크기가 바뀌었다: 옮겨진 것은 움직인 게 아니다 */ resized: boolean;
   /** 포인트 색 */ tone: string; ink: RGB;
   room: Room; cam: Cam; view: { m: Mat4; face: (x: number, y: number, z: number, r: number) => Mat4 }; stage: StageNow;
+  /** 고양이 문 너머에서 기다리는 네코(안 보인다): 지나올 문의 크기를 재는 데만 쓴다 */ wait: NekoStage["cat"] | null;
   /** 안 비치는 것 · 비치는 것(준 차례대로) */ out: Draw[]; sheer: Draw[];
   /** 아직 움직이는 것이 있다: 다음 장도 그린다 */ moving: boolean;
 }
@@ -38,5 +39,5 @@ export function emptyStage(at: RoomPlace, W: number, H: number): StageNow {
     };
   });
   const furniture = placedAt(items, at).flatMap((f) => { const s = furnitureX(f.place!, W); return s ? [{ id: f.id, x: s.x, slotW: s.w, lamp: !!f.lamp, spin: 0 }] : []; });
-  return { W, H, S, floorY, cat: null, gifts, furniture };
+  return { W, H, S, floorY, cat: null, door: null, out: false, gifts, furniture };
 }

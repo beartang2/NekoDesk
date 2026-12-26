@@ -106,12 +106,17 @@ export class Body {
     this.x = clamp(this.x + ux * go, -this.floor.half, this.floor.half); this.z = clamp(this.z + uz * go, this.floor.back, this.floor.front);
     this.gait += ((go + (last ? 0 : Math.abs(spin) * dt * 3 * (1 - this.speed / Math.max(1, pace)))) * TAU) / this.stride; return false;
   }
+  /** 뒷벽의 고양이 문을 곧게 지난다(벽 너머까지). 문 쪽(way 1 앞·-1 뒤)으로 다 돌아선 뒤에만 나아가고, pace 0 이면 서서 기다린다 */
+  cross(dt: number, x: number, way: 1 | -1, pace: number) {
+    const off = wrap((way > 0 ? 0 : Math.PI) - this.dir), turn = clamp(off * 7, -4.2, 4.2) * dt, spun = Math.abs(turn) > Math.abs(off) ? off : turn; this.dir = wrap(this.dir + spun);
+    this.speed += ((Math.abs(off) < 0.06 ? pace : 0) - this.speed) * ease(dt, 8); const go = this.speed * dt; this.z += way * go; this.x += (x - this.x) * ease(dt, 8); this.gait += ((go + Math.abs(spun) * 3) * TAU) / this.stride;
+  }
   /** 뛰어오른다: 가로·앞뒤로 나눈 빠르기. 가로 몫을 돌려준다 */
   leap(v: number): number { this.vz = Math.cos(this.dir) * v; return Math.sin(this.dir) * v; }
   /** 화면 한 장마다: 걷지 않는 동안의 자리, 몸이 향한 쪽, 고개와 눈 */
   frame(dt: number, p: Pose): void {
     this.stride = p.stride; if (Number.isNaN(this.x)) this.set(p.x, p.seat?.z ?? (this.floor.back + this.floor.front) / 2, p.face ?? p.cam + 0.7); if (!(dt > 0)) return;
-    const moving = p.on === "walk" ? clamp(this.speed / 14, 0.25, 1) : 0; if (p.on !== "walk") { this.speed = 0; this.x = p.x; }
+    const moving = p.on === "walk" && this.speed > 0.4 ? clamp(this.speed / 14, 0.25, 1) : 0; if (p.on !== "walk") { this.speed = 0; this.x = p.x; }
     if (p.on === "hand" && p.hand) this.pull(dt, p.hand);
     else if (p.on === "seat" && p.seat) { this.x = p.seat.x; this.z += (p.seat.z - this.z) * ease(dt, 9); this.vz = 0; }
     else if (p.on === "air") { if (p.glide) this.glide(dt, p.glide === "home"); this.fly(dt); }

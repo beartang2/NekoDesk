@@ -106,11 +106,19 @@ export function roomLight(r: Room, look: RoomLook): MeshData {
   }
   return b.done();
 }
-/** 벽·바닥·창문. 벽돌 수는 방 크기를 반올림하고 덩어리째 살짝 늘려 끝을 딱 맞춘다 */
-export function roomShell(r: Room, look: RoomLook): MeshData {
+/** 벽돌 한 장의 폭: 벽돌 수를 반올림하고 덩어리째 살짝 늘려 끝을 딱 맞춘다 */
+const across = (r: Room) => Math.max(6, Math.round(r.w / BRICK));
+export const brickW = (r: Room) => r.w / across(r);
+/** 창문들이 차지한 벽돌(왼쪽 아래 칸과 폭·높이) */
+export function windowBricks(r: Room): { x0: number; w: number; y0: number; h: number }[] {
+  const nx = across(r), sx = brickW(r);
+  return roomWindows(r.place, r.stage.W, r.stage.H).map((q) => { const x0 = Math.round((q.x * r.k) / sx), w = Math.max(3, Math.round((q.w * r.k) / BRICK)), y1 = Math.round(wallY(r, q.y) / BRICK), h = Math.max(3, Math.round(paneH(r, q.h) / BRICK)); return { x0: Math.max(1, Math.min(nx - w - 1, x0)), w, y0: Math.max(2, y1 - h), h }; });
+}
+/** 벽·바닥·창문. hole = 고양이 문이 뚫은 벽(세계의 네모 x0~x1, y0~y1 이 구멍에 걸치나) */
+export function roomShell(r: Room, look: RoomLook, hole?: (x0: number, x1: number, y0: number, y1: number) => boolean): MeshData {
   const { dark } = look, wall: RGB = dark ? [70, 65, 80] : [246, 239, 230], line = mix(wall, dark ? [255, 255, 255] : [120, 96, 70], dark ? 0.05 : 0.07), low = mix(wall, look.accent, 0.12), base: RGB = dark ? [92, 78, 68] : [214, 189, 152], wood: RGB[] = dark ? [[104, 88, 76], [98, 82, 71], [110, 93, 80]] : [[230, 205, 169], [225, 198, 160], [234, 211, 178]];
-  const nx = Math.max(6, Math.round(r.w / BRICK)), nz = Math.round(r.d / BRICK), ny = Math.max(4, Math.ceil(r.h / BRICK)), sx = r.w / nx, sz = r.d / nz, c = (v: RGB): Cell => ({ c: v, a: 1, e: false }), g = new Grid(1);
-  const wins = roomWindows(r.place, r.stage.W, r.stage.H).map((q) => { const x0 = Math.round((q.x * r.k) / sx), w = Math.max(3, Math.round((q.w * r.k) / BRICK)), y1 = Math.round(wallY(r, q.y) / BRICK), h = Math.max(3, Math.round(paneH(r, q.h) / BRICK)); return { x0: Math.max(1, Math.min(nx - w - 1, x0)), w, y0: Math.max(2, y1 - h), h }; });
+  const nx = across(r), nz = Math.round(r.d / BRICK), ny = Math.max(4, Math.ceil(r.h / BRICK)), sx = r.w / nx, sz = r.d / nz, c = (v: RGB): Cell => ({ c: v, a: 1, e: false }), g = new Grid(1);
+  const wins = windowBricks(r);
   const paint = (i: number, j: number): RGB => {
     if (j < 1) return base;
     if (look.pattern === "panel") return ((i % 4) + 4) % 4 < 2 ? wall : line;
@@ -122,6 +130,7 @@ export function roomShell(r: Room, look: RoomLook): MeshData {
   const sky = look.sky, day: RGB = sky && ["rain", "storm", "snow", "fog", "cloud"].includes(sky.kind) ? [178, 192, 208] : [176, 214, 244], air = mix(mix([38, 42, 82], day, sky?.light ?? 1), [246, 178, 130], (sky?.glow ?? 0) * 0.65), hill = mix([40, 62, 66], sky?.kind === "snow" ? [236, 240, 246] : [160, 204, 146], sky?.light ?? 1), orb: RGB = (sky?.light ?? 1) > 0.5 ? [255, 226, 138] : [240, 236, 214];
   for (let j = 0; j < ny; j++) {
     for (let i = 0; i < nx; i++) {
+      if (hole?.(i * sx - r.w / 2, (i + 1) * sx - r.w / 2, j * BRICK, (j + 1) * BRICK)) continue;
       const q = wins.find((v) => i >= v.x0 && i < v.x0 + v.w && j >= v.y0 && j < v.y0 + v.h);
       if (!q) { g.set(i, j, -1, c(paint(i, j))); continue; }
       const u = (i - q.x0 + 0.5) / q.w, t = (j - q.y0 + 0.5) / q.h; // 커튼이 닫혀 있으면 세로 주름만

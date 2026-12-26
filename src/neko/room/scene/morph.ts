@@ -22,7 +22,7 @@ export class Morph {
   spell(dt: number) { const m = this.now; if (!m) return null; if (m.cast < 1) m.cast = Math.min(1, m.cast + (dt * 1000) / CAST_MS); return m.dir === "out" ? castAt(m.cast) : null; }
   /** 몸을 그린다: 평소에는 그대로, 흩어지는 동안은 날아다니는 블록으로. 발밑 그늘의 짙기를 돌려준다(0 이면 없음) */
   draw(f: Frame, body: readonly (Draw & { top?: boolean })[]): number {
-    const m = this.now; if (!m || m.cast < 1) { if (this.gone) return 0; f.out.push(...body.map((b) => ({ mesh: b.mesh, m: b.m, cast: true }))); return 1; }
+    const m = this.now; if (!m || m.cast < 1) { if (this.gone) return 0; f.out.push(...body.map((b) => ({ mesh: b.mesh, m: b.m, cast: true, behind: b.behind }))); return 1; }
     m.t = Math.max(0, Math.min(1, m.t + ((m.dir === "out" ? 1 : -1) * f.dt * 1000) / BURST_MS)); if (this.flying) this.view.free(this.flying);
     this.flying = this.view.upload(burstMesh(cubesOf(body.map((b) => ({ data: b.mesh.data, m: b.m, top: b.top }))), m.t)); f.out.push({ mesh: this.flying, m: place(0, 0, 0), cast: true }); const left = 1 - m.t;
     if (m.t === (m.dir === "out" ? 1 : 0)) { this.gone = m.dir === "out"; this.now = null; m.done(); } return left;

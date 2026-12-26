@@ -40,6 +40,7 @@ export interface NekoPicker {
 export interface NekoMover {
   /** 걷기 한 스텝. pace = 걷는 빠르기(px/초), heed = 마우스를 보고 가는 걸음. far = 발이 간 거리 */
   walk(dt: number, x: number, target: number, pace: number, heed: boolean): { x: number; far: number; done: boolean };
+  /** 고양이 문(stage.door)을 지나는 한 스텝. done = 꼬리까지 다 지났다. 그 문을 아직 안 세웠으면 null */ pass(dt: number, door: import("./cat-door").CatDoor, pace: number): { x: number; far: number; done: boolean } | null;
   /** x 에서 want 까지 남은 거리(앞뒤까지) */ off(x: number, want: number): number;
   /** 마우스가 가리킨 바닥까지의 거리. 바닥이 아니면 null */ reach(): number | null;
   /** 혼자 돌아다닐 때 다음에 갈 곳과 머물 시간(초) */ roam(): { x: number; rest: number } | null;
@@ -255,6 +256,7 @@ export interface RideNow {
 /** 복셀 무대(neko/voxel)가 매 프레임 읽는 지금 모습. 자리는 무대 px, lift = 바닥에서 발까지 높이 */
 export interface NekoStage {
   W: number; H: number; S: number; floorY: number;
+  /** 서 있는 고양이 문(방 ↔ 거실) */ door: import("./cat-door").CatDoor | null; /** 문 너머에 있다: 들어올 때까지 안 보인다 */ out: boolean;
   cat: {
     x: number; lift: number; /** 왼쪽 -1 ~ 오른쪽 1(도는 동안 사이 값) */ turn: number; mode: string; sit: number; loaf: number; lie: number; /** 걸음(1 = 한 바퀴) */ gait: number; rot: number;
     expr: string; lid: number; smile: number; look: [number, number]; activity: NekoActivity | null; /** 지금 갖고 노는 선물 id */ near: string | null;
