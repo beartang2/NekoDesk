@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { decorBoxes, dragDecor, drawDecor, fallStep, glideStep, hangStep, HANG_SLOP, hitDecorAt, isRunner, motionLoop, movingBoxes, normRot, rollStep, runHop, runKick, runRest, spotOf, throwVel, THROW_MAX, THROW_MIN, THROW_STILL, type DecorItem, type HangState } from "../engine/decor-draw";
-import { hasMotion, motionNow, onShapeImage, setShapeAccent } from "../engine/gift-shape";
+import { decorBoxes, dragDecor, drawDecor, fallStep, glideStep, hangStep, HANG_SLOP, hitDecorAt, isRunner, motionLoop, movingBoxes, normRot, rollStep, runHop, runKick, spotOf, throwVel, RUN_REST, THROW_MAX, THROW_MIN, THROW_STILL, type DecorItem, type HangState } from "../engine/decor-draw";
+import { hasMotion, onShapeImage, setShapeAccent } from "../engine/gift-shape";
+import { onStir, stir } from "../engine/stir";
 import { isXmasId } from "../xmasDay";
 import { snowLayer, type SnowView } from "../engine/snowman";
 import type { NekoDecorSpot } from "../engine/neko-engine";
@@ -75,7 +76,8 @@ export function NekoDecorScreen() {
     let sent = "";
     const geom = (fr: DecorFrame) => ({ W: fr.W, floorY: fr.floorY, scale: fr.scale });
     let stopMotion: (() => void) | null = null;
-    const runAt = new Map<string, number>(); // 혼자 달리는 물건: 다음에 달릴 때(performance.now)
+    let ranAt = -Infinity; // 혼자 달리는 물건이 마지막으로 달린 때(performance.now)
+    let kicked: { id: string; until: number } | null = null; // 톡 건드린 것 — 고양이가 아직 잡고 있으면(목록에서 빠짐) 돌아온 뒤에 달린다
     const sOf = (fr: DecorFrame) => Math.min(1.4, Math.max(0.35, fr.scale)); // decor-draw geomOf 와 같은 묶음
     // 끄는 사이 고양이가 그 선물을 잡아(decorHeld) 목록에서 빠져도 놓을 때까지 손에 둔다
     const shown = (fr: DecorFrame) => (drag && !fr.items.some((d) => d.id === drag?.item.id) ? [...fr.items, drag.item] : fr.items);
@@ -95,26 +97,28 @@ export function NekoDecorScreen() {
     const draw = () => {
       if (!f || !ref.current) return;
       const lift = drag ? { id: drag.item.id, x: drag.x, bottom: drag.bottom, ring: drag.hang?.p ?? 0 } : fly ? { id: fly.id, x: fly.x, bottom: fly.bottom, fly: true, rot: fly.rot } : undefined;
-      drawDecor(ref.current, shown(f), { ...f, dpr: window.devicePixelRatio || 1, drag: lift, t: motionNow() });
+      drawDecor(ref.current, shown(f), { ...f, dpr: window.devicePixelRatio || 1, drag: lift });
       send();
-      // 움직이는 물건이 놓여 있는 동안만 그 칸을 계속 다시 그린다(끄거나 날아가는 동안은 위 그리기가 매 프레임 돈다)
-      if (f.items.some((d) => hasMotion(d.shape) || isRunner(d)) !== !!stopMotion) {
-        if (stopMotion) { stopMotion(); stopMotion = null; }
-        else stopMotion = motionLoop((t) => {
-          if (!f || !ref.current || drag || fly) return;
-          // 혼자 달리는 물건: 쉴 만큼 쉬었으면 하나를 달리게 한다(처음 본 것은 조금 빨리)
-          const now = performance.now();
-          for (const d of f.items) {
-            if (!isRunner(d)) continue;
-            const at = runAt.get(d.id), b = at != null && now >= at ? decorBoxes([d], geom(f))[0] : undefined;
-            if (at == null) runAt.set(d.id, now + runRest() * 400);
-            else if (b) { runAt.set(d.id, now + runRest() * 1000); fall(d, b.x + b.w / 2, f.floorY, runKick(b.x + b.w / 2, { W: f.W, S: sOf(f) }), 0, true, true, true); return; }
-          }
-          const dirty = movingBoxes(f.items, geom(f));
-          if (dirty.length) drawDecor(ref.current, f.items, { ...f, dpr: window.devicePixelRatio || 1, t, dirty });
-        });
-      }
+      // 건드려서 움직이는 물건이 있는 동안만 그 칸을 다시 그린다(engine/stir. 끄거나 날아가는 동안은 위 그리기가 매 프레임 돈다)
+      stopMotion ??= motionLoop(() => (f?.items ?? []).filter((d) => hasMotion(d.shape)).map((d) => d.id), () => {
+        if (!f || !ref.current || drag || fly) return;
+        const dirty = movingBoxes(f.items, geom(f));
+        if (dirty.length) drawDecor(ref.current, f.items, { ...f, dpr: window.devicePixelRatio || 1, dirty });
+      });
+      tryRun();
     };
+    /** 톡 건드린 혼자 달리는 물건(shape.run)을 달리게 한다. 내가 눌렀든 고양이가 쳤든(고양이 창이 알린다 — neko/stirSync) 같다 */
+    const tryRun = () => {
+      const k = kicked, now = performance.now(), d = k && f?.items.find((q) => q.id === k.id);
+      if (!k || now > k.until) { kicked = null; return; }
+      if (!f || !d || drag || fly) return;
+      kicked = null;
+      const b = decorBoxes([d], geom(f))[0];
+      if (!b || !isRunner(d) || now - ranAt < RUN_REST * 1000 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      ranAt = now;
+      fall(d, b.x + b.w / 2, f.floorY, runKick(b.x + b.w / 2, { W: f.W, S: sOf(f) }), 0, true, true, true);
+    };
+    const offStir = onStir((id, { kick }) => { if (kick) { kicked = { id, until: performance.now() + 2000 }; tryRun(); } });
     /** 메인 창이 다시 보내기 전에 바로 그려 둔다(놓은 자리로·치운 건 빼고) */
     const edit = (id: string, spot: NekoDecorSpot | null) => {
       if (!f) return;
@@ -237,6 +241,7 @@ export function NekoDecorScreen() {
         }
         return;
       }
+      stir(item.id); // 움직이는 물건은 건드리면 움직인다
       const x = b.x + b.w / 2, bottom = b.y + b.h;
       drag = { item, dx: e.clientX - x, dy: e.clientY - bottom, x, bottom, spot: null, vx: 0, vy: 0, mt: performance.now(), sx: e.clientX, sy: e.clientY, started: false, hang: null, pid: e.pointerId };
       // 벽에 걸기(방·거실과 같은 규칙 — decor-draw hangStep): 끌기 시작한 뒤 공중의 한 자리에 가만히 있으면 링이 차고, 다 차면 그 자리에 건다
@@ -314,6 +319,7 @@ export function NekoDecorScreen() {
       }
       // 끌지 않고 뗀 것(걸린 것을 누르기만 한 것 포함)은 옮긴 게 아니다
       const moved = d.started ? d.spot : null;
+      if (!d.started && e.type === "pointerup") queueMicrotask(() => stir(id, { kick: true })); // 톡 눌렀다: 혼자 달리는 물건이 달린다(아래가 다 놓은 뒤에)
       lift(false);
       // 기운 물건은 집으면 똑바로(사용자) — 옮기지 않고 떼도 그 자리를 각도 없이 저장한다
       const spot = moved ?? (it.surface === "floor" && it.rot ? { surface: "floor" as const, u: it.u } : null);
@@ -392,7 +398,7 @@ export function NekoDecorScreen() {
     return () => {
       settleFly();
       clearInterval(hangTick);
-      stopMotion?.();
+      stopMotion?.(); offStir();
       window.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);

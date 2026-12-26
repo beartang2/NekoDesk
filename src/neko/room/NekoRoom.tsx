@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { hasMotion, motionNow, onShapeImage, setShapeAccent } from "../engine/gift-shape";
-import { decorBoxes, decorDims, decorK, dragDecor, drawDecor, fallStep, hangStep, hitDecorAt, isRunner, motionLoop, normRot, rollStep, runHop, runKick, runRest, spotOf, throwVel, THROW_MIN, THROW_STILL } from "../engine/decor-draw";
+import { hasMotion, onShapeImage, setShapeAccent } from "../engine/gift-shape";
+import { decorBoxes, decorDims, decorK, dragDecor, drawDecor, fallStep, hangStep, hitDecorAt, isRunner, motionLoop, normRot, rollStep, runHop, runKick, spotOf, throwVel, RUN_REST, THROW_MIN, THROW_STILL } from "../engine/decor-draw";
 import { validateShape } from "../engine/gift-shape";
 import { stageS } from "../engine/stage-scale";
 import type { NekoDecorSpot } from "../engine/neko-engine";
@@ -14,6 +14,7 @@ import { FloorBand, SkyTint, WallPattern } from "../weather/Wallpaper";
 import { setHolding } from "../holding";
 import { pixelOf, useNekoStore } from "../nekoStore";
 import { useDrawerShown, useShown } from "../../lib/useShown";
+import { stir } from "../engine/stir";
 import { useVoxelRoom, voxelMap } from "./voxelRoomOn";
 import "./NekoRoom.css";
 
@@ -101,7 +102,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
   const laid = useRef<{ id: string; pid: number; x0: number; y0: number; spot: NekoDecorSpot | null; moved: boolean } | null>(null); // 복셀 빈 방에서 끄는 것
   const shoved = useRef<number | null>(null); // 복셀 빈 방에서 끄는 가구의 포인터
   const fallRaf = useRef(0);
-  const runAt = useRef(new Map<string, number>()); // 혼자 달리는 물건: 다음에 달릴 때(performance.now)
+  const ranAt = useRef(-Infinity); // 혼자 달리는 물건이 마지막으로 달린 때(performance.now)
   // 날아가거나 굴러가는 중인 것(던지기·벽 쪽에 놓아 떨어짐): 지금 그린 자리(가운데 x, 바닥)·칸·각도. 다 서야 저장된다
   const fly = useRef<{ id: string; x: number; bottom: number; w: number; h: number; rot: number; geom: { W: number; floorY: number; S: number } } | null>(null);
   /**
@@ -120,22 +121,11 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
     const cv = ref.current, wall = wallRef.current;
     if (!cv || !wall || !w || !h) return;
     const o = { ...view, dpr: Math.min(window.devicePixelRatio || 1, 2), dark: isDark, drag, pixel };
-    const paint = (t: number | null) => { setShapeAccent(accent); drawDecor(wall, items, { ...o, only: "wall", t }); drawDecor(cv, items, { ...o, only: "rest", t }); };
-    paint(motionNow());
-    // 움직이는 물건이 있으면 계속 그린다(없으면 바뀔 때만 — 프레임 비용 없음). 혼자 달리는 물건(shape.run)은 쉬다가 가끔 달리게 한다
-    const moving = items.some((d) => hasMotion(d.shape));
-    if (!seen || (!moving && !items.some(isRunner))) return;
-    return motionLoop((t) => {
-      if (moving) paint(t);
-      if (press.current || fly.current) return;
-      const now = performance.now();
-      for (const d of items) {
-        if (!isRunner(d)) continue;
-        const at = runAt.current.get(d.id), b = at != null && now >= at ? decorBoxes([d], view)[0] : undefined;
-        if (at == null) runAt.current.set(d.id, now + runRest() * 400);
-        else if (b) { runAt.current.set(d.id, now + runRest() * 1000); const x = b.x + b.w / 2; dropToFloor({ id: d.id, x, bottom: view.floorY, vx: runKick(x, { W: view.W, S: view.scale }), vy: 0 }, true, true); return; }
-      }
-    });
+    const paint = () => { setShapeAccent(accent); drawDecor(wall, items, { ...o, only: "wall" }); drawDecor(cv, items, { ...o, only: "rest" }); };
+    paint();
+    // 움직이는 물건은 건드린 동안만 다시 그린다(engine/stir — 가만히 있으면 프레임 비용 없음)
+    const moving = items.filter((d) => hasMotion(d.shape)).map((d) => d.id);
+    if (seen && moving.length) return motionLoop(() => moving, paint);
   }, [items, view, isDark, drag, loaded, shown, seen, ref, w, h, accent, pixel]);
 
   const pos = (e: React.MouseEvent) => { const r = e.currentTarget.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] as const; };
@@ -158,6 +148,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
     const hit = onFly ? null : hitDecorAt(items, view, x, y);
     const b = onFly ? { id: f.id, x: f.x - f.w / 2, y: f.bottom - f.h, w: f.w, h: f.h } : hit !== null && hit !== f?.id ? boxOf(hit) : undefined;
     if (!b) return;
+    stir(b.id); // 움직이는 물건은 건드리면 움직인다
     // 잡으면 굴림을 멈춘다 — 굴림과 끌기가 같이 자리를 바꿔 버벅였다(사용자). 다른 걸 잡아도 날던 건 그 자리에 선다(그림 자리가 하나다)
     settleFly();
     e.preventDefault();
@@ -252,6 +243,12 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
     // 끌지 않고 뗐다(걸린 것을 누르기만 한 것 포함): 그 자리 그대로. 기운 물건은 집은 것이라 똑바로(사용자). 누운 액자는 그대로
     if (!p.started || !p.spot || p.spot.surface === "wall") {
       if (it && it.surface !== "wall" && it.rot && !(it.frame && it.surface === "floor")) useNekoGifts.getState().place(p.id, it.surface === "furniture" ? { surface: "furniture", u: it.u, fid: it.fid, i: it.i, fu: it.fu } : { surface: "floor", u: it.u });
+      // 톡 눌렀다: 혼자 달리는 물건(shape.run)이 달린다
+      if (!p.started && it) {
+        stir(p.id, { kick: true });
+        const b = decorBoxes([it], view)[0], now = performance.now();
+        if (b && isRunner(it) && now - ranAt.current > RUN_REST * 1000) { ranAt.current = now; const x = b.x + b.w / 2; dropToFloor({ id: p.id, x, bottom: view.floorY, vx: runKick(x, { W: view.W, S: view.scale }), vy: 0 }, true, true); }
+      }
       return;
     }
     useNekoGifts.getState().place(p.id, p.spot);

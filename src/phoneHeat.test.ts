@@ -68,12 +68,12 @@ describe("닫힌 서랍 속 방", () => {
   it("움직이는 가구: 방(sidebar)은 장이 보일 때만 계속 그린다. 거실(dock)은 늘", () => {
     const layer = readFileSync("src/neko/furniture/FurnitureLayer.tsx", "utf8") as string;
     expect(layer).toContain('const seen = useDrawerShown() || place !== "sidebar";');
-    expect(layer).toContain("if (moving.length && seen) return motionLoop((t) => paint(t, moving));");
+    expect(layer).toContain("if (moving.length && seen) return motionLoop(");
   });
 
   it("움직이는 선물: 장이 안 보이면 계속 그리기를 안 건다(보이기가 바뀌면 다시 정한다)", () => {
     const room = readFileSync("src/neko/room/NekoRoom.tsx", "utf8") as string;
-    expect(room).toContain("if (!seen || (!moving && !items.some(isRunner))) return;");
+    expect(room).toContain("if (seen && moving.length) return motionLoop(");
     expect(room).toContain("}, [items, view, isDark, drag, loaded, shown, seen, ref, w, h, accent, pixel]);"); // pixel: 픽셀 모드(설정 › 고양이)가 바뀔 때만 — 꺼져 있으면 그대로. accent: 포인트 색이 바뀔 때만 다시 그린다(크리스마스 트리·상자 색) — 보이기(seen)·움직임 조건은 그대로
   });
 });

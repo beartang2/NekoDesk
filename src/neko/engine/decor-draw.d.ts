@@ -78,8 +78,8 @@ interface DecorView { W: number; floorY: number; scale: number; tops?: DecorTop[
 export function rollStep(f: { x: number; vx: number; rot?: number }, dt: number, g: { W: number; floorY: number; S: number }, h: number): boolean;
 /** 혼자 달리는 물건(shape.run)인가: 바닥에 놓인 것만(벽·가구 위·액자 아님) */
 export function isRunner(d: { shape?: unknown; frame?: boolean; surface?: string } | null | undefined): boolean;
-/** 다음 달리기까지 쉬는 시간(초) */
-export function runRest(): number;
+/** 한 번 달린 뒤 이만큼(초)은 또 건드려도 안 달린다 */
+export const RUN_REST: number;
 /** 달리기 첫 빠르기(px/초, 부호 = 방향 — 끝 쪽이면 안쪽으로) */
 export function runKick(x: number, g: { W: number; S: number }): number;
 /** 달리는 동안 바닥에서 뜨는 높이(px) */
@@ -99,7 +99,7 @@ export function drawDecor(canvas: HTMLCanvasElement, items: DecorItem[],
 /** 움직이는 물건이 그려지는 칸들(css px, 넉넉히) — drawDecor 의 dirty */
 export function movingBoxes(items: DecorItem[], view: DecorView): [number, number, number, number][];
 /** 움직이는 물건을 계속 그린다(1초 20장쯤, 움직임 줄이기면 안 부른다). 끄는 함수를 돌려준다 */
-export function motionLoop(tick: (t: number) => void): () => void;
+export function motionLoop(ids: () => string[], tick: () => void): () => void;
 /** 놓인 물건마다 그린 칸(css px, 그린 순서). 누르기 판정·'정리' 버튼 자리(엔진은 x + w, y) */
 export function decorBoxes(items: DecorItem[], o: DecorView): { id: string; x: number; y: number; w: number; h: number }[];
 /** 이 점(css px)이 놓인 물건 위면 그 id(위에 그린 것부터). drawDecor 와 같은 자리 */

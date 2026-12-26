@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { stillAll, stir } from "../engine/stir";
 import { describe, it, expect, vi, afterEach, beforeAll, beforeEach } from "vitest";
 import { render, fireEvent, cleanup, act } from "@testing-library/react";
 
@@ -48,13 +49,14 @@ describe("빈 방의 선물(RoomGifts)", () => {
     const { container } = render(<RoomGifts isDark={false}><i data-mid="" /></RoomGifts>);
     expect([...container.children].map((e) => e.getAttribute("class") ?? e.tagName)).toEqual(["neko-room__gifts neko-room__gifts--wall", "I", "neko-room__gifts"]);
   });
-  it("폰: 대화 목록 장이 닫혀 방이 안 보이면 움직이는 선물을 계속 그리지 않는다(rAF 없음). 열면 다시 돈다(폰 발열 2026-12-10). 맥은 늘 돈다", async () => {
+  it("폰: 대화 목록 장이 닫혀 방이 안 보이면 움직이는 선물을 계속 그리지 않는다(rAF 없음). 열면 다시 돈다(폰 발열 2026-12-10). 건드리지 않은 것은 늘 가만히 있다", async () => {
     const still = h.gifts;
     h.gifts = [{ ...still[0], shape: { v: 1, parts: [{ t: "circle", x: 0, y: -8, r: 8, c: "gray", mv: "bob" } as never] } }];
     const root = document.documentElement, raf = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(1);
     vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
     try {
-      root.classList.add("phone");
+      render(<RoomGifts isDark={false} />); expect(raf).not.toHaveBeenCalled(); cleanup(); // 안 건드렸다
+      stir(h.gifts[0].id); root.classList.add("phone");
       render(<RoomGifts isDark={false} />);
       expect(raf).not.toHaveBeenCalled();
       await act(async () => { root.setAttribute("data-drawer", ""); await Promise.resolve(); });
@@ -66,7 +68,7 @@ describe("빈 방의 선물(RoomGifts)", () => {
       root.classList.remove("phone");
       render(<RoomGifts isDark={false} />);
       expect(raf).toHaveBeenCalledTimes(1);
-    } finally { h.gifts = still; root.classList.remove("phone"); root.removeAttribute("data-drawer"); }
+    } finally { stillAll(); h.gifts = still; root.classList.remove("phone"); root.removeAttribute("data-drawer"); }
   });
   it("마우스로 끌어 놓으면 그 자리를 선물함에 적고, 움직이지 않고 떼면 그대로", () => {
     const cv = render(<RoomGifts isDark={false} />).container.querySelector("canvas:not(.neko-room__gifts--wall)")!;

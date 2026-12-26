@@ -17,6 +17,7 @@ import { PROGRAM_WINDOW } from "./neko/program/programWindow";
 import { ExpWindow } from "./neko/ExpWindow";
 import { EXP_WINDOW } from "./lib/expView";
 import { startNekoWindowSync } from "./neko/windowSync";
+import { startStirSync } from "./neko/stirSync";
 import "./App.css";
 import { loadHome } from "./lib/home";
 import { pruneOldSessions } from "./stores/sessionStore";
@@ -64,6 +65,8 @@ if (isCapture || isGlow || isNekoScreen || isNekoDecor) document.documentElement
 if (isViewer) document.documentElement.classList.add("viewer-window");
 
 const isMain = !isQuick && !isCapture && !isViewer && !isGlow && !isNekoScreen && !isNekoDecor && !panel && !isProgram && !isLedger;
+// 건드린 물건을 창끼리 알린다(마당은 고양이 창과 선물 창이 따로다)
+if (isMain || isNekoScreen || isNekoDecor) startStirSync();
 // 오래된 대화 지우기(설정). 메인 창만, 켤 때 한 번
 if (isMain) {
   bootStep("스크립트 시작");

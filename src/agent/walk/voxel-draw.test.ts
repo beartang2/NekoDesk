@@ -27,3 +27,7 @@ it("가구는 고양이 키를 기준으로 크기를 알려 주고, 못 그리�
   ask.mockRejectedValueOnce(new Error("LLM error 500")); await drawVoxel("컵", "", { say }); expect(said[said.length - 1]).toContain("LLM error 500");
   ask.mockResolvedValueOnce({ toolCalls: [] }); await drawVoxel("컵", "", { say }); expect(said[said.length - 1]).toContain("도형을 내지 않았어요");
 });
+it("움직이던 부분이 있으면 새 모양에서도 움직이게 하라고 한다(없으면 그 말이 없다)", async () => {
+  const said = async (mv?: string) => { ask.mockReset(); ask.mockResolvedValueOnce(reply("voxel_draw", { voxel_shape: mug })); await drawVoxel("바람개비", "", { was: validateShape({ parts: [{ t: "ellipse", x: 0, y: -20, rx: 10, ry: 2, c: "red", ...(mv ? { mv } : {}) }] }) }); return (ask.mock.calls[0][0] as { content: string }[])[1].content; };
+  expect(await said("spin")).toContain("계속 움직이게 해"); expect(await said()).not.toContain("계속 움직이게 해");
+});

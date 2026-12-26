@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { drawFurniture, furnitureBox, furnitureDirty } from "../engine/furniture-art";
 import { furnitureSlots, hitDecorAt, motionLoop } from "../engine/decor-draw";
-import { hasMotion, motionNow } from "../engine/gift-shape";
+import { hasMotion } from "../engine/gift-shape";
+import { motionOf, stir } from "../engine/stir";
 import { stageS } from "../engine/stage-scale";
 import { pixelGlow, setShapePixel } from "../engine/gift-shape";
 import { pixelCell, pixelFine } from "../engine/pixelate";
@@ -66,7 +67,7 @@ export function FurnitureLayer({ place, still = false, onMenu }: {
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
     const dark = !document.documentElement.classList.contains("light");
     /** 다 그린다. only = 그 칸들만 지우고 다시 그린다(움직이는 가구 — 겹친 이웃·빛 웅덩이도 그 칸 안에서 같이) */
-    const paint = (t: number | null, only?: { x: number; y: number; w: number; h: number }[]) => {
+    const paint = (only?: { x: number; y: number; w: number; h: number }[]) => {
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.save();
       if (only) { g.beginPath(); for (const b of only) g.rect(b.x, b.y, b.w, b.h); g.clip(); }
@@ -84,16 +85,16 @@ export function FurnitureLayer({ place, still = false, onMenu }: {
       for (const p of placed) {
         if (held.has(p.f.id)) continue;
         drawFurniture(g, p.f.kind, p.x, floorY, S, {
-          slotW: p.slotW, on: !!p.f.lamp, accent, shape: p.f.shape, t,
+          slotW: p.slotW, on: !!p.f.lamp, accent, shape: p.f.shape, t: motionOf(p.f.id),
           layer: "all", shadow: dark ? "rgba(0, 0, 0, 0.32)" : "rgba(20, 14, 24, 0.18)",
         });
       }
       g.restore();
     };
-    paint(motionNow());
-    // 움직이는 가구(엔진이 맡은 것은 엔진이 그린다): 그 칸(흔들림·그림자·움직이는 빛무리 몫만큼 넉넉히)만 계속 다시 그린다
-    const moving = placed.filter((p) => !held.has(p.f.id) && hasMotion(p.f.shape)).map((p) => furnitureDirty(p.box, p.x, floorY, p.u, p.f.shape));
-    if (moving.length && seen) return motionLoop((t) => paint(t, moving));
+    paint();
+    // 건드려서 움직이는 가구(엔진이 맡은 것은 엔진이 그린다): 그 칸(흔들림·그림자·움직이는 빛무리 몫만큼 넉넉히)만 다시 그린다
+    const movable = placed.filter((p) => !held.has(p.f.id) && hasMotion(p.f.shape)), moving = movable.map((p) => furnitureDirty(p.box, p.x, floorY, p.u, p.f.shape));
+    if (moving.length && seen) return motionLoop(() => movable.map((p) => p.f.id), () => paint(moving));
   });
 
   // 빈 방: 가구를 꾹 누르거나 우클릭하면 '치우기'. 선물 그림(RoomGifts)이 위에 있어 화면 전체의 눌림에서 고른다(선물 위면 건너뛴다)

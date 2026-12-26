@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { stir } from "../engine/stir";
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 import { render, cleanup, act } from "@testing-library/react";
 
@@ -173,21 +174,22 @@ describe("마당 선물 창의 물리(0.1.32)", () => {
     expect(sent("neko-decor-move")).toEqual([]);
   });
 
-  it("혼자 달리는 물건(shape.run): 쉬다가 이 모니터 바닥을 짧게 달리다 서고, 선 자리를 저장하고 고양이가 보면 쫓게 알린다(구르지 않는다·모니터를 넘지 않는다)", () => {
-    vi.spyOn(Math, "random").mockReturnValue(0.5); // 쉬는 시간 165초(처음은 66초), 달리기 빠르기 300
+  it("혼자 달리는 물건(shape.run): 건드리면(고양이가 친 것은 다른 창이 알린다) 이 모니터 바닥을 짧게 달리다 서고, 선 자리를 저장하고 고양이가 보면 쫓게 알린다(구르지 않는다·모니터를 넘지 않는다)", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5); // 달리기 빠르기 300
     render(<NekoDecorScreen />);
     const runner: DecorItem = { ...toy, id: "r", u: 0.1, rot: 0.4, shape: { ...shape, run: true } } as DecorItem;
     items([runner, { ...pic, surface: "wall", v: 0.5 } as DecorItem]);
-    run(60_000);
-    expect(sent("neko-decor-move")).toEqual([]); // 아직 쉰다
-    run(12_000);
+    run(200_000);
+    expect(sent("neko-decor-move")).toEqual([]); // 안 건드리면 가만히 있는다
+    act(() => stir("p", { kick: true })); run(3000); expect(sent("neko-decor-move")).toEqual([]); // 달리는 물건이 아니다
+    act(() => stir("r", { kick: true, far: true })); run(6000);
     const [m] = sent("neko-decor-move");
     expect(m).toMatchObject({ id: "r", screen: "M", surface: "floor", rot: 0.4 }); // 각도 그대로(구르지 않는다)
     expect(m.u as number).toBeGreaterThan(0.15); // 왼쪽 끝이라 오른쪽(안쪽)으로 갔다
     expect(m.u as number).toBeLessThan(0.6); // 짧게
     expect(sent("neko-decor-thrown")).toEqual([expect.objectContaining({ id: "r", screen: "M", self: true })]);
-    run(60_000);
-    expect(sent("neko-decor-move")).toHaveLength(1); // 자주는 안 달린다
+    act(() => stir("r", { kick: true, far: true })); run(6000);
+    expect(sent("neko-decor-move")).toHaveLength(1); // 달리고 나서 잠깐은 또 건드려도 안 달린다(쫓아가 친 고양이가 끝없이 달리게 하지 않게)
   });
 
   it("달리지 않는 물건·벽에 건 것·액자는 가만히 있는다", () => {

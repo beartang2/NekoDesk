@@ -47,7 +47,7 @@ export interface DrawOptions { /** 지금 있는 2D 그림 */ was?: GiftShape; /
 /** 못 그리면 null(부르는 쪽이 voxel-form 의 어림으로 둔다) */
 export async function drawVoxel(title: string, about = "", { was, kind = "gift", signal, say }: DrawOptions = {}): Promise<DrawnVoxel | null> {
   const failed = (what: string) => (e: unknown) => { say?.(`${what}: ${e instanceof Error ? e.message : String(e)}`); return null; };
-  const old = was && `전에 옆에서 본 그림으로 그린 것(위가 음수인 평면 도형). 색과 알아보게 하는 특징은 잇고, 안 보이는 쪽은 실제 물건대로 정해:\n${JSON.stringify({ parts: was.parts, ...(was.glow ? { glow: was.glow } : {}) })}`;
+  const old = was && `전에 옆에서 본 그림으로 그린 것(위가 음수인 평면 도형). 색과 알아보게 하는 특징은 잇고, 안 보이는 쪽은 실제 물건대로 정해.${was.parts.some((p) => p.mv) ? " mv 가 적힌 도형은 움직이는 부분이야 — 그 부분은 새 도형에도 mv 와 축을 적어 계속 움직이게 해." : ""}\n${JSON.stringify({ parts: was.parts, ...(was.glow ? { glow: was.glow } : {}) })}`;
   say?.("블록으로 쌓는 중");
   const turn = await fetchCompletionMessage([{ role: "system", content: SYSTEM }, { role: "user", content: [`그릴 물건: ${title}`, about && `설명: ${about}`, old, how(kind)].filter(Boolean).join("\n\n") }], { tools: [DRAW], max_tokens: TOKENS }, undefined, signal).catch(failed("모델이 답하지 못했어요"));
   const raw = turn?.toolCalls.find((c) => c.name === "voxel_draw")?.params["voxel_shape"], first = validateVoxel(raw);

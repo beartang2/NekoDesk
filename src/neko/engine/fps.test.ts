@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNeko, type NekoController } from "./neko-engine";
 import { motionLoop } from "./decor-draw";
+import { stillAll, stir } from "./stir";
 // @ts-expect-error node 타입은 앱 tsconfig 에 없다
 import { readFileSync } from "node:fs";
 
@@ -149,32 +150,21 @@ describe("움직이는 물건 그리기(motionLoop)", () => {
     return { get asked() { return asked; }, get waiting() { return next !== null; }, run(t: number) { const f = next; next = null; f?.(t); } };
   }
 
-  it("평소: rAF 를 이어 걸며 48ms 마다 그린다. 끄면 멈춘다", () => {
-    const raf = frames(), tick = vi.fn();
-    const stop = motionLoop(tick);
-    raf.run(100); raf.run(110); raf.run(200);
-    expect(tick).toHaveBeenCalledTimes(2);
-    expect(raf.waiting).toBe(true);
-    stop();
-    expect(raf.waiting).toBe(false);
+  it("가만히 있으면 rAF 를 안 건다. 건드리면 48ms 마다 그리고, 다 멈추면 멈춘 모습으로 한 번 더 그리고 쉰다. 끄면 멈춘다", () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: 1_000_000 }); stillAll();
+    const raf = frames(), tick = vi.fn(), stop = motionLoop(() => ["a"], tick);
+    expect(raf.asked).toBe(0); stir("b"); expect(raf.asked).toBe(0); // 이 그림에 없는 물건
+    stir("a"); raf.run(100); raf.run(110); raf.run(200); expect(tick).toHaveBeenCalledTimes(2); expect(raf.waiting).toBe(true);
+    vi.setSystemTime(1_000_000 + 16_000); raf.run(300); expect(tick).toHaveBeenCalledTimes(3); expect(raf.waiting).toBe(false);
+    stir("a"); expect(raf.waiting).toBe(true); stop(); expect(raf.waiting).toBe(false); stir("a"); expect(raf.waiting).toBe(false); vi.useRealTimers();
   });
 
-  it("동작 줄이기: rAF 를 아예 안 건다(예전엔 빈 rAF 가 계속 돌았다). 풀리면 다시 돌고, 도는 중에 켜지면 멈춘다", () => {
-    reduced = true;
-    const raf = frames(), tick = vi.fn();
-    const stop = motionLoop(tick);
-    expect(raf.asked).toBe(0);
-    reduced = false; mqSubs.forEach((f) => f());
-    expect(raf.asked).toBe(1);
-    raf.run(100);
-    expect(tick).toHaveBeenCalledTimes(1);
-    expect(raf.waiting).toBe(true);
-    reduced = true;
-    raf.run(200);
-    expect(tick).toHaveBeenCalledTimes(1);
-    expect(raf.waiting).toBe(false); // 다음 것을 안 걸었다
-    stop();
-    reduced = false; mqSubs.forEach((f) => f()); // 끈 뒤에는 다시 안 돈다
-    expect(raf.waiting).toBe(false);
+  it("동작 줄이기: 건드려도 rAF 를 안 건다. 풀리면 돌고, 도는 중에 켜지면 멈춘다", () => {
+    stillAll(); reduced = true;
+    const raf = frames(), tick = vi.fn(), stop = motionLoop(() => ["a"], tick);
+    stir("a"); expect(raf.asked).toBe(0);
+    reduced = false; mqSubs.forEach((f) => f()); expect(raf.asked).toBe(1); raf.run(100); expect(tick).toHaveBeenCalledTimes(1); expect(raf.waiting).toBe(true);
+    reduced = true; raf.run(200); expect(raf.waiting).toBe(false);
+    stop(); reduced = false; mqSubs.forEach((f) => f()); expect(raf.waiting).toBe(false); // 끈 뒤에는 다시 안 돈다
   });
 });

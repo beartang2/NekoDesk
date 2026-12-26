@@ -87,7 +87,7 @@ export const VOXEL_SHAPE_SCHEMA = {
           x2: N("bar 다른 끝"), y2: N("bar 다른 끝"), z2: N("bar 다른 끝"),
           c: { type: "string", enum: GIFT_COLORS, description: "색" },
           mirror: { type: "boolean", description: "좌우에 하나 더" }, cut: { type: "boolean", description: "앞의 도형에서 이만큼 파낸다" }, a: N("비침 0.2~0.9. 비치는 것만"),
-          mv: { type: "string", enum: VOXEL_MOVES, description: "움직이는 도형만" }, ax: N("움직임 축"), ay: N("움직임 축"), az: N("움직임 축"),
+          mv: { type: "string", enum: VOXEL_MOVES, description: "움직이는 도형만. 평소엔 가만히 있다가 건드리면 움직인다. spin 앞에서 볼 때 돌기·turn 위에서 볼 때 돌기·swing 축에 매달려 좌우로 흔들리기·bob 위아래로 살짝" }, ax: N("움직임 축"), ay: N("움직임 축"), az: N("움직임 축"),
         },
         required: ["t", "x", "y", "z", "c"],
       },

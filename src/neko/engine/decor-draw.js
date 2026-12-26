@@ -6,6 +6,7 @@
  * 벽: u 와 v = 바닥 위 쓸 수 있는 높이 비율(0~1).
  */
 import { shapeCell, validateShape, shapeBounds, shapeTop, drawShape, edgeBlur, hasMotion, motionNow, glowBox, setShapePixel, pixelEllipse } from "./gift-shape.js";
+import { motionOf, onStir } from "./stir.js";
 import { pixelCell, pixelFine } from "./pixelate.js";
 import { roomWindows, windowBox } from "./room-window.js";
 
@@ -196,12 +197,12 @@ export function rollStep(f, dt, g, h) {
 }
 /**
  * 혼자 달리는 물건(shape.run, docs/neko-gifts.md §2): 바닥에 놓인 것만 — 벽·가구 윗면 위·액자는 제자리 움직임만.
- * 쉬다가(runRest) 가끔 한쪽으로 차이듯 달려(runKick) 굴리기와 같은 감쇠·끝 튕김(rollStep — 무대·모니터 끝을 넘지 않는다)으로 서고,
+ * 가만히 있다가 톡 건드리면(stir kick) 한쪽으로 차이듯 달려(runKick) 굴리기와 같은 감쇠·끝 튕김(rollStep — 무대·모니터 끝을 넘지 않는다)으로 서고,
  * 구르지 않고(각도 그대로) 통통 뛴다(runHop). 선 자리는 던진 것처럼 저장·동기화된다. 엔진 무대·빈 방 그림·마당 선물 창이 같이 쓴다
  */
 export const isRunner = (d) => !!(d && d.shape && d.shape.run === true) && !d.frame && d.surface !== "wall" && d.surface !== "furniture";
-/** 다음 달리기까지 쉬는 시간(초): 1분 반~4분 — 너무 자주 달리지 않게(달릴 때마다 선 자리가 저장·동기화된다) */
-export const runRest = () => 90 + Math.random() * 150;
+/** 한 번 달린 뒤 이만큼(초)은 또 건드려도 안 달린다 — 쫓아가 친 네코가 끝없이 다시 달리게 하지 않게 */
+export const RUN_REST = 15;
 /** 달리기 첫 빠르기(px/초, 부호 = 방향): 끝 쪽에 있으면 안쪽으로, 아니면 아무 쪽. 감쇠로 140~240·S px 쯤 가다 선다(짧게) */
 export function runKick(x, g) {
   const dir = x < g.W * 0.25 ? 1 : x > g.W * 0.75 ? -1 : Math.random() < 0.5 ? -1 : 1;
@@ -329,13 +330,13 @@ const byPlaced = (items) => [...(items || [])].sort((a, b) => (a?.frame ? a.t ||
 /**
  * 엔진 없이 선물만 그린다(모니터별 선물 창). 캔버스를 W×H(css px) × dpr 로 맞추고 다 지운 뒤 그린다.
  * 멈춘 모양이다(뿅·흔들림·구르기 없음) — 바뀔 때만 부르면 된다. scale 은 엔진 setScale 과 같은 값.
- * t = 움직임 시각(motionNow): 움직이는 물건(shape 의 mv)이 그 시각 모습으로. 계속 돌릴 땐 motionLoop 로, dirty = [[x, y, w, h]](css px,
+ * 움직이는 물건(shape 의 mv)은 건드려서 움직이는 동안만 그 시각 모습으로(stir.js motionOf. t 를 주면 다 그 시각). 계속 그릴 땐 motionLoop 로, dirty = [[x, y, w, h]](css px,
  * movingBoxes)를 주면 그 칸만 지우고 다시 그린다 — 모니터를 덮는 마당 선물 창이 작은 물건 하나 때문에 통째로 다시 그려지지 않게.
  * drag = { id, x, bottom, ring }: 사용자가 끄는 물건(물건 가운데 x, 바닥 y). 엔진 끌기와 같게 묶고 들어 올린 모양으로 맨 위에. ring = 걸기 링이 찬 만큼(hangStep p).
  * pixel = 픽셀 모드의 도트 크기 이름("small"·"normal"·"large", 끄면 null — docs/neko-pixel-mode.md)
  * only = "wall": 벽에 건 것만(끄는 것 빼고) · "rest": 그 밖 — 벽 선물을 가구 밑 캔버스에 따로 그릴 때(빈 방, 사용자: 가구 위에 액자가 걸리지 않게)
  */
-export function drawDecor(canvas, items, { W, H, floorY, scale, tops, dpr = 1, dark = false, drag = null, only = null, t = null, dirty = null, pixel = null }) {
+export function drawDecor(canvas, items, { W, H, floorY, scale, tops, dpr = 1, dark = false, drag = null, only = null, t, dirty = null, pixel = null }) {
   const geom = geomOf({ W, floorY, scale, tops }), bw = Math.round(W * dpr), bh = Math.round(H * dpr);
   const part = !!dirty && canvas.width === bw && canvas.height === bh; // 크기가 바뀌면 캔버스가 지워져 다 그린다
   if (!part && (canvas.width !== bw || canvas.height !== bh)) { canvas.width = bw; canvas.height = bh; }
@@ -349,8 +350,8 @@ export function drawDecor(canvas, items, { W, H, floorY, scale, tops, dpr = 1, d
   const all = layoutAll(items, geom, drag).filter((o) => !only || (!!o.wall && !o.lifted && !o.fly) === (only === "wall"));
   const framed = new Set((items || []).filter((d) => d && d.frame).map((d) => String(d.id))); // 액자 선물: 틀만 도트로
   for (const it of [...all.filter((o) => !o.lifted && !o.fly), ...all.filter((o) => o.lifted || o.fly)]) {
-    const frame = framed.has(it.id);
-    paintDecor(g, it.shape, it.L, geom, it.lifted ? { shadow, sc: [LIFT, LIFT], edge: LIFT_EDGE, t, frame } : { shadow, rot: it.rot, t, frame });
+    const frame = framed.has(it.id), at = t === undefined ? motionOf(it.id) : t;
+    paintDecor(g, it.shape, it.L, geom, it.lifted ? { shadow, sc: [LIFT, LIFT], edge: LIFT_EDGE, t: at, frame } : { shadow, rot: it.rot, t: at, frame });
     if (it.ring) paintHangRing(g, it.L, it.ring, geom.S, dark, motionNow() == null);
   }
   g.restore();
@@ -369,25 +370,25 @@ export function movingBoxes(items, view) {
   });
 }
 /**
- * 움직이는 물건을 계속 그린다: 1초 20장쯤 tick(t)(t = motionNow). 움직임 줄이기면 부르지 않고 rAF 도 걸지 않는다(멈춘 그림 그대로 —
- * 예전엔 빈 rAF 가 계속 돌았다, 폰 발열 측정 2026-12-10). 줄이기가 풀리면 다시 돈다. 화면이 안 보이면 rAF 가 쉰다. 끄는 함수를 돌려준다
+ * 건드려서 움직이는 물건이 있는 동안만 1초 20장쯤 tick() 을 부른다(ids = 이 그림에 있는 움직일 수 있는 물건). 다 멈추면 멈춘 모습으로 한 번 더 부르고
+ * 쉰다 — 가만히 있는 동안은 rAF 도 안 건다. 누가 건드리면(stir) 다시 돈다. 움직임 줄이기면 안 돈다. 끄는 함수를 돌려준다
  */
-export function motionLoop(tick) {
+export function motionLoop(ids, tick) {
   let raf = 0, last = 0;
+  const awake = () => ids().some((id) => motionOf(id) != null);
   const step = (now) => {
     raf = 0;
-    const t = motionNow();
-    if (t == null) return;
+    if (!awake()) { tick(); return; }
     raf = requestAnimationFrame(step);
     if (now - last < 48) return;
     last = now;
-    tick(t);
+    tick();
   };
-  const start = () => { if (!raf && motionNow() != null) raf = requestAnimationFrame(step); };
-  const mq = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
+  const start = () => { if (!raf && awake()) raf = requestAnimationFrame(step); };
+  const mq = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null, off = onStir(start);
   if (mq && mq.addEventListener) mq.addEventListener("change", start);
   start();
-  return () => { cancelAnimationFrame(raf); raf = 0; if (mq && mq.removeEventListener) mq.removeEventListener("change", start); };
+  return () => { off(); cancelAnimationFrame(raf); raf = 0; if (mq && mq.removeEventListener) mq.removeEventListener("change", start); };
 }
 
 /** 놓인 물건마다 그린 칸(css px, 그린 순서). 누르기 판정과 '정리' 버튼 자리(엔진은 칸 오른쪽 위 x + w, y)에 쓴다 */

@@ -417,6 +417,8 @@ export interface NekoController {
    * 방·거실 사진 배경: snap 이 자를 무대 자리(css px)를 넘기면 그 자리의 앱 그림(벽·바닥·창문·벽 선물·가구)을 합친 캔버스를 돌려준다.
    * 무대 자리 전체를 늘려 깐다. null·오류면 포인트 색. 마당에선 안 부른다
    */
+  /** 복셀 방: 사진(PNG data URL, 긴 변 max px)을 통째로 주는 곳 */
+  setSnapWhole(fn: ((max: number) => string | null) | null): void;
   setSnapScene(fn: ((r: { x: number; y: number; w: number; h: number }) => CanvasImageSource | null) | null): void;
   /** 마당: 사진 자리(창 좌표 x·y·w·h) — 호스트가 이 뒤 화면 색을 읽을 자리. 못 찍으면(산책·멈춤) null */
   snapRect(): { x: number; y: number; w: number; h: number } | null;
