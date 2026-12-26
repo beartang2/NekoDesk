@@ -23,6 +23,11 @@ export interface Frame {
 }
 export const ease = (dt: number, rate: number) => 1 - Math.exp(-dt * rate);
 export const rgbOf = (hex: string): RGB => { const n = parseInt((hex || "#8b5cf6").slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
+/** 엔진이 적은 색(#rrggbb · rgb() · hsl()) */
+export function cssRgb(css = "#ffffff"): RGB {
+  if (css[0] === "#") return rgbOf(css); const [a = 255, b = 255, c = 255] = (css.match(/[\d.]+/g) ?? []).map(Number); if (!css.startsWith("hsl")) return [a, b, c];
+  const s = b / 100, l = c / 100, f = (n: number) => { const k = (n + a / 30) % 12; return 255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1))); }; return [f(0), f(8), f(4)];
+}
 /** 무대의 가로 px ↔ 세계, 무대의 세로 px → 세계 높이 */
 export const worldX = (r: Room, px: number) => (px - r.stage.W / 2) * r.k;
 export const worldY = (r: Room, py: number) => (r.stage.floorY - py) * r.k;

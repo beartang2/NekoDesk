@@ -2787,6 +2787,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     return [s * 0.9, s * 1.15];
   }
   let popK = 1; // withPop 안에서 그리는 동안의 크기(칸에 맞춰 직접 찍는 것이 쓴다)
+  /**
+   * 복셀 방(solidProps)이 소품을 모으는 동안: 입체 본이 있는 소품은 그리지 않고 무엇이 어디에 어떤 모습인지만 적는다 — 그림 함수의 첫 줄에서
+   * if (solidly({ kind, … })) return. 자리는 무대 px 그대로, k = 나올 때·들어갈 때의 크기. null 이면 적을 것 없이 안 그리기만 한다(다른 겹에서 이미 적었다)
+   */
+  let solid = null, solids = 0;
+  const solidly = (o) => { if (!solid) return false; solids++; if (o) solid.push({ k: popK, ...o }); return true; };
   function withPop(ax, ay, sc, fn) { // (ax, ay) 를 기준으로 sc 만큼 키워서 그린다
     if (sc[0] <= 0.002 || sc[1] <= 0.002) return;
     ctx.save(); ctx.translate(ax, ay); ctx.scale(sc[0], sc[1]); ctx.translate(-ax, -ay); popK = sc[0]; fn(); popK = 1; ctx.restore();
@@ -2948,9 +2954,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
 
   // ── 그리기: 고양이 뒤(drawActBack) / 얼굴까지 그린 뒤 앞(drawActFront) ──
-  function drawProps(layer) {
-    for (const o of leftovers) if (o.kind === "prop" && o.layer === layer) { const [x, y] = o.anchor(); withPop(x, y, popOut(o.t), o.draw); }
-    for (const A of [cat.act, cat.side]) if (A) for (const p of A.props) if (p.layer === layer) { const [x, y] = p.anchor(); withPop(x, y, popIn(A.t - p.delay), p.draw); }
+  function drawProps(layer, visit = (draw) => draw()) {
+    const pop = ([x, y], sc, draw) => { if (sc[0] > 0.002) visit(() => withPop(x, y, sc, draw)); };
+    for (const o of leftovers) if (o.kind === "prop" && o.layer === layer) pop(o.anchor(), popOut(o.t), o.draw);
+    for (const A of [cat.act, cat.side]) if (A) for (const p of A.props) if (p.layer === layer) pop(p.anchor(), popIn(A.t - p.delay), p.draw);
   }
   function drawActBack() {
     hpDraw("far"); // 헤드폰 먼 쪽 띠 반쪽·컵: 고양이 뒤
@@ -2985,24 +2992,36 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
    * layer = 고양이의 뒤("back")·앞("front"). 낚싯대와 바구니는 뺀다 — wandLine·basket 자리에 입체로 세운다(voxel-toys). k = 무대 1px 이 그림판의 몇 px, ox = 그림판 왼쪽 끝의 무대 x. 그릴 게 없으면 false(그림판은 그대로)
    */
   function paintProps(g, layer, k, ox = 0) {
-    const back = layer === "back";
-    const mine = (o) => !o.ride;
-    if (back ? !hasActBack() : !(carrying.length || bubbles.length || effects.some(mine) || leftovers.some(mine) || cat.act || cat.side || (dreamC && dreamV > 0.01))) return false;
-    const main = ctx; ctx = g;
+    if (!hasPropLayer(layer)) return false;
+    const main = ctx; ctx = g; solid = [];
     try {
       ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, g.canvas.width, g.canvas.height); ctx.setTransform(k, 0, 0, k, -ox * k, 0);
-      if (back) { drawProps("back"); for (const A of [cat.act, cat.side]) if (A) { const s = actOf(A.key); if (s.drawBack) s.drawBack(A); } }
-      else {
-        drawCarry(); drawProps("front");
-        for (const o of leftovers) if (o.drawFront && mine(o)) o.drawFront(o.t / o.life);
-        for (const A of [cat.act, cat.side]) if (A) { const s = actOf(A.key); if (s.drawFront) s.drawFront(A); }
-        for (const e of effects) if (mine(e)) drawEffect(e);
-        for (const b of bubbles) drawBubble(b);
-        if (dreamC && dreamV > 0.01) DR.drawDream(ctx, cat.head.x, cat.head.y, S, { face: cat.face, k: dreamV, t: reduced.matches ? 0 : time, dark: themeDark, W, H, content: dreamC });
-      }
-      ctx.restore();
-    } finally { ctx = main; }
+      tourProps(layer); ctx.restore();
+    } finally { ctx = main; solid = null; }
     return true;
+  }
+  const mine = (o) => !o.ride; // 탈것이 뿌린 것은 뺀다(rideFx)
+  const hasPropLayer = (layer) => (layer === "back" ? hasActBack() : !!(carrying.length || bubbles.length || effects.some(mine) || leftovers.some(mine) || cat.act || cat.side || (dreamC && dreamV > 0.01)));
+  /** 그 겹의 소품을 차례로 그린다. visit = 하나를 그리는 함수를 받아 부른다 */
+  function tourProps(layer, visit = (draw) => draw()) {
+    const acts = [cat.act, cat.side].filter(Boolean);
+    drawProps(layer, visit);
+    if (layer === "back") { for (const A of acts) { const s = actOf(A.key); if (s.drawBack) visit(() => s.drawBack(A)); } return; }
+    if (carrying.length) visit(drawCarry);
+    for (const o of leftovers) if (o.drawFront && mine(o)) visit(() => o.drawFront(o.t / o.life));
+    for (const A of acts) { const s = actOf(A.key); if (s.drawFront) visit(() => s.drawFront(A)); }
+    for (const e of effects) if (mine(e)) visit(() => drawEffect(e));
+    for (const b of bubbles) visit(() => drawBubble(b));
+    if (dreamC && dreamV > 0.01) visit(() => DR.drawDream(ctx, cat.head.x, cat.head.y, S, { face: cat.face, k: dreamV, t: reduced.matches ? 0 : time, dark: themeDark, W, H, content: dreamC }));
+  }
+  /** 복셀 방이 매 프레임 읽는 소품: items = 입체로 세울 것들(무대 px), flat = 입체 본이 없어 아직 그림으로 부풀려야 하는 겹(paintProps) */
+  const blind = document.createElement("canvas").getContext("2d"); // 적지 않고 그려 버리는 것을 받아 버리는 한 칸짜리 판
+  function solidProps() {
+    const items = [], flat = { back: false, front: false }, main = ctx; ctx = blind; solid = items;
+    try {
+      for (const layer of ["back", "front"]) if (hasPropLayer(layer)) tourProps(layer, (draw) => { const n = solids; draw(); if (solids === n) flat[layer] = true; });
+    } finally { ctx = main; solid = null; }
+    return { items, flat };
   }
   /** 떠오르는 효과(음표·하트·부스러기·반짝이). 픽셀 모드에선 앞 소품 겹과 따로 그린다(draw 의 fx 겹) */
   function drawEffects2() { for (const e of effects) drawEffect(e); }
@@ -3530,6 +3549,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   const effectBox = (e) => { const r = effectR(e); return [e.x - r, e.y - r, e.x + r, e.y + r]; };
   /** 떠오르는 음표·하트·반짝이·깃털·연기 등: 고양이가 빨리 움직이면(던져져 날아감·제트팩) 그림판이 따라가 뒤에 남은 게 끝에 걸린다 — 끝 앞에서 옅어진다 */
   function drawEffect(e) {
+    if (e.kind !== "text" && solidly({ kind: "fx", id: e, x: e.x, y: e.y })) return;
     const k = edgeFade(...effectBox(e));
     if (k <= 0) return;
     ctx.save(); ctx.globalAlpha *= k;
@@ -3690,6 +3710,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     }
   }
   function drawEasel(r, paint, alpha) {
+    if (solidly({ kind: "easel", id: paint, x: r.cx, y: r.cy, w: r.w, h: r.h, paint })) return;
     if (alpha <= 0) return;
     ctx.save(); ctx.globalAlpha = alpha; ctx.lineCap = "round";
     const wood = "#c3905f", dark = "#9a6a40";
@@ -3707,6 +3728,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function drawBrush(A) {
     const c = cat, paw = c.legs[NEAR_FRONT].footW, tip = A.tip;
     if (!tip) return;
+    if (solidly({ kind: "brush", id: A.paint, x: tip[0], y: tip[1], col: A.plan[Math.min(A.si, A.plan.length - 1)].color })) return;
     let dx = tip[0] - paw[0], dy = tip[1] - paw[1];
     const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d;
     const a = smooth(A.t / 0.5), col = A.plan[Math.min(A.si, A.plan.length - 1)].color;
@@ -3980,8 +4002,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (A.bowl.left === 0 && A.doneT == null && A.t > A.next - 0.8 + 0.75) A.doneT = A.t;
     if (A.doneT != null && A.t - A.doneT > 2.3) endAct();
   }
-  function drawBowl(x, left, alpha) {
-    if (alpha <= 0) return;
+  function drawBowl(x, left, alpha, id = null, rot = 0) {
+    if (alpha <= 0 || solidly({ kind: "bowl", id, x, left, rot })) return;
     ctx.save(); ctx.globalAlpha = alpha;
     ctx.translate(x, floorY); ctx.scale(1.25, 1.25); ctx.translate(-x, -floorY); // 고양이 얼굴 크기에 맞게 조금 크게
     const top = floorY - 10 * S;
@@ -4110,7 +4132,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   const WING_HIND = [[0.4, 0.2], [-0.2, 5.6], [-3, 9.6], [-7.2, 9.2], [-8.8, 5.2], [-6.8, 1.2], [-2.4, 0]];
   const shadeHex = (hex, k) => { const c = mixc(hex2rgb(hex), k >= 0 ? [255, 255, 255] : [60, 44, 66], Math.abs(k)); return `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`; };
   function drawButterfly(b, alpha) {
-    if (alpha <= 0) return;
+    if (alpha <= 0 || solidly({ kind: "butterfly", id: b, x: b.x, y: b.y, alpha })) return;
     const calm = reduced.matches, k = 0.5 + 0.5 * Math.sin(b.flap * (calm ? 0.35 : 1)), dir = Math.sign(b.vx) || 1, s = S * 1.6;
     const near = calm ? lerp(0.55, 1, k) : lerp(-0.28, 1, k), far = lerp(0.74, 1, k); // 날개 높이(1 = 위로 세움, 0 = 눕힘, 음수 = 우리 쪽으로 내려옴). 움직임 줄이기면 살짝만
     /** 날개 한 장: 뿌리 (hx, 0), 높이 배율 ys, 뿌리에서 rot 만큼 돌린다. 점 사이는 둥글게 잇는다 */
@@ -4205,6 +4227,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   /** 통통한 다섯 꼭지 별(모서리는 둥글게 — 같은 색 굵은 선으로 불린다)과 둘레 빛 */
   function drawGlowStar(x, y, r, col, glow = 1, rot = 0) {
+    if (solidly({ kind: "star", x, y, r, rot })) return;
     if (glow > 0) {
       const lg = ctx; lg.save();
       const gr = lg.createRadialGradient(x, y, r * 0.3, x, y, r * 2.6);
@@ -4455,7 +4478,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     name: "간식 먹기", label: "간식 먹는 중", room: 82,
     start(A, kit) {
       const bowl = (A.bowl = { x: ahead(64), left: 7 }); A.next = 1.05; A.doneT = null;
-      kit.front(() => [bowl.x, floorY], () => drawBowl(bowl.x, bowl.left, 1));
+      kit.front(() => [bowl.x, floorY], () => drawBowl(bowl.x, bowl.left, 1, bowl));
       burst(bowl.x, floorY - 12 * S);
     },
     step: (A) => snackStep(A),
@@ -4493,6 +4516,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /* ----- 노트북 타이핑 ----- */
   const newLine = () => ({ w: 0, max: rand(0.35, 0.85), c: Math.floor(Math.random() * 4), ind: Math.floor(Math.random() * 3) });
   function drawLaptop(lap) {
+    if (solidly({ kind: "laptop", id: lap, x: lap.x, lines: lap.lines, press: lap.press, blink: Math.floor(time * 2.4) % 2 === 0 })) return;
     const f = lap.face, x = lap.x, s = S * PROP, sx = x + f * 9 * s, sw = 32 * s, sh = 23 * s, sb = floorY - 4 * s;
     ctx.fillStyle = ptc(-0.5); roundRect(ctx, sx - sw / 2, sb - sh, sw, sh, 2.5 * s); ctx.fill();               // 화면 테두리: 짙은 포인트 색
     ctx.fillStyle = "#1f2633"; roundRect(ctx, sx - sw / 2 + 2 * s, sb - sh + 2 * s, sw - 4 * s, sh - 5 * s, 1.5 * s); ctx.fill();
@@ -4545,6 +4569,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
 
   /* ----- 신문 읽기 ----- */
   function drawPaper(np) {
+    if (solidly({ kind: "news", id: np, x: np.x, page: np.page, flip: np.flip })) return;
     const s = S * PROP, f = np.face, x = np.x, pw = 21 * s, ph = 30 * s, top = floorY - 34 * s;
     ctx.fillStyle = "#c3905f"; ctx.fillRect(x - 1.2 * s, top + ph - 1 * s, 2.4 * s, floorY - top - ph + 1 * s); // 받침대
     roundRect(ctx, x - 9 * s, floorY - 2.2 * s, 18 * s, 2.2 * s, 1 * s); ctx.fill();
@@ -4599,6 +4624,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     for (const [dx, dy] of [[-2.2, -1.6], [-0.75, -2.6], [0.75, -2.6], [2.2, -1.6]]) { ctx.beginPath(); ctx.arc(x + dx * s, y + dy * s, 0.8 * s, 0, TAU); ctx.fill(); }
   }
   function drawCalendar(cal) {
+    if (solidly({ kind: "calendar", id: cal, x: cal.x, sc: cal.sc || 1, marks: cal.marks.map((m) => ({ col: m.col, row: m.row, k: popIn(time - m.t0)[0] * (1 - (m.fade || 0)) })) })) return;
     const s = S * (cal.sc || 1), w = 34 * s, h = 34 * s, x0 = cal.x - w / 2, top = floorY - 36 * s;
     ctx.fillStyle = "#c3905f"; ctx.fillRect(cal.x - 1.2 * s, top + h - 2 * s, 2.4 * s, floorY - top - h + 2 * s); // 받침
     roundRect(ctx, cal.x - 9 * s, floorY - 2.2 * s, 18 * s, 2.2 * s, 1 * s); ctx.fill();
@@ -4698,6 +4724,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
 
   /* ----- 꾹꾹이 ----- */
   function drawBlanket(bl) {
+    if (solidly({ kind: "blanket", id: bl, x: bl.x, dents: bl.dents })) return;
     const s = S, w = 64 * s, x0 = bl.x - w / 2, th = 7 * s;
     const top = (x) => { let d = 0; bl.px.forEach((px, k) => { d += bl.dents[k] * 2.2 * s * Math.exp(-((x - px) ** 2) / (2 * (5 * s) ** 2)); }); return floorY - th + d; }; // 앞발에 눌려 패인다
     ctx.fillStyle = ptc(0.7); // 담요: 옅은 포인트 색
@@ -4795,6 +4822,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     ctx.restore();
   }
   function drawYarn(b) {
+    if (solidly({ kind: "yarn", id: b, x: b.x, y: floorY - b.r, r: b.r, vx: b.vx })) return;
     const x = b.x, y = floorY - b.r, r = b.r, s = S, t = b.trail;
     ctx.fillStyle = theme.shadow; ctx.beginPath(); ctx.ellipse(x, floorY + 0.6 * s, r * 0.95, 2.2 * s, 0, 0, TAU); ctx.fill();
     paintYarnBall(x, y, r, b.rot, b.col);
@@ -4883,7 +4911,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   const vacSpan = () => [EDGE * S + 6 * S, W - EDGE * S - 6 * S];
   /** 청소기 그림: 납작한 원통(옆에서 본 둥근 몸 + 위 뚜껑 타원), 앞쪽 범퍼 띠, 위 버튼 하나, 바닥 그림자. 선 없이 면과 옅은 그늘 — 색은 다 포인트 색에서
    *  (설정 › 포인트 색상을 바꾸면 같이 바뀐다, 사용자 2026-12-15): 몸은 옅은 포인트 색, 뚜껑은 더 옅게, 범퍼 띠는 짙게, 버튼은 또렷하게 */
-  function drawVacuum(v) {
+  function drawVacuum(v, stage) {
+    if (solidly({ kind: "vacuum", id: v, x: v.x, vx: v.v, dir: v.dir || 1, spin: v.spin, stage, dust: v.dust || [] })) return;
     // 로봇청소기(사용자 2026-12-16 — 사진처럼): 위에서 조금 내려다본 납작한 원통 — 넓은 윗면 타원과 곧은 옆면, 옆면을 두르는 띠, 윗면 뒤쪽의 작은
     // 둥근 탑, 앞쪽 버튼. 원래 흰 물건이라 따뜻한 흰 바탕에 포인트 색은 띠·탑 줄·버튼·브러시(사용자가 고른 시안 D)
     const s = S, r = VAC.r * s, h = VAC.h * s, x = v.x, yb = BASE_Y - (1.2 + VAC.up) * s, yt = yb - h, d = v.dir || 1, ry = 8.5 * s;
@@ -4937,7 +4966,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const c = cat, [lo, hi] = vacSpan();
       const vac = (A.vac = { x: clamp(ahead(70), lo, hi), dir: c.face, v: 0, spin: 0 });
       A.stage = "call"; A.st = 0; A.on = false; A.dur = rand(60, 120); A.lean = new Spring(0); A.acc = 0; A.bumps = 0; A.spinAt = 18;
-      kit.back(() => [vac.x, BASE_Y], () => drawVacuum(vac));
+      kit.back(() => [vac.x, BASE_Y], () => drawVacuum(vac, A.stage));
       burst(vac.x, BASE_Y - (VAC.h + VAC.up) * S, 7, accentNow());
     },
     step(A, dt) {
@@ -5609,6 +5638,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   /** 방울: 구운 막 두 겹(둘째는 뒤집어 반대로 돈다 — 무늬가 흐르는 것처럼) 위에 테두리 빛·반사광, 큰 반사광 자리에 가끔 별 */
   function drawBubble(b) {
+    if (solidly({ kind: "bubble", id: b, x: b.x, y: b.y, r: b.r * Math.min(1, b.t / 0.12), t: b.t, near: !!(cat.act && cat.act.tap && cat.act.tap.b === b) })) return;
     const a = edgeFade(...bubbleBox(b)) * Math.min(1, b.t / 0.12), r = b.r;
     if (a <= 0 || r < 0.5) return;
     const calm = reduced.matches, wob = calm ? 0 : Math.sin(b.t * 5 + b.ph) * 0.05, T = bubbleTex(), q = bubbleGlint(b);
@@ -5624,6 +5654,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /** 비눗방울 막대: 손잡이(쥔 발 → 고리 밑)와 고리, 고리 안엔 옅은 비눗물 막. 포인트 색 */
   function drawBubbleWand() {
     const p = cat.legs[NEAR_FRONT].footW, [x, y] = bubbleRing(), s = S, f = cat.face;
+    if (solidly({ kind: "loop", x: p[0], y: p[1] })) return;
     if (PIXDRAW) { wandPix.push({ p: [...p], x, y, f, k: popK }); return; } // 픽셀 모드: 앞 소품 겹 위에 따로 찍는다(draw)
     ctx.save(); ctx.lineCap = "round";
     ctx.strokeStyle = ptc(-0.06); ctx.lineWidth = 2.4 * s; ctx.beginPath(); ctx.moveTo(p[0] - f * 1.5 * s, p[1] + 3 * s); ctx.lineTo(x - f * 1.2 * s, y + 5.6 * s); ctx.stroke();
@@ -5708,6 +5739,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
      뚜껑 날개 넷 — 뒤는 서 있고, 좌우는 옆으로 벌어지고(둘 다 뒤 겹: 고양이 뒤), 앞은 앞으로 접혀 앞면에 늘어진다(앞 겹).
      bx.lean(-1 왼쪽 | 1 오른쪽)·bx.press(0..1): 고양이가 기댄 쪽 옆 날개는 눌려 옆면을 따라 접힌다(고양이 밑에 깔린다) */
   function drawBox(bx, part) {
+    if (solidly(part === "back" ? { kind: "box", id: bx, x: bx.x, w: bx.w, h: bx.h, press: bx.press || 0 } : null)) return; // 입체 상자는 앞뒤가 한 덩어리다
     const s = S, x0 = bx.x - bx.w / 2, x1 = bx.x + bx.w / 2, top = floorY - bx.h, D = 6 * s, IN = 5 * s;
     const quad = (col, ...p) => { ctx.fillStyle = col; ctx.beginPath(); p.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); ctx.fill(); };
     if (part === "back") { // 포인트 색 계열 — 안쪽은 짙게, 빛 받는 날개 안쪽 면은 옅게
@@ -6966,7 +6998,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     name: "밥 먹기", label: "밥 먹는 중", room: 82,
     start(A, kit) {
       const bowl = (A.bowl = { x: ahead(64), left: 7 }); A.next = 1.05;
-      kit.front(() => [bowl.x, floorY], () => drawBowl(bowl.x, bowl.left, 1));
+      kit.front(() => [bowl.x, floorY], () => drawBowl(bowl.x, bowl.left, 1, bowl));
       burst(bowl.x, floorY - 12 * S);
     },
     step(A) {
@@ -6987,7 +7019,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const bowl = (A.bowl = { x: ahead(56), rot: 0, rv: 0 }); A.tapT = 2.4; A.tap = -1;
       kit.front(() => [bowl.x, floorY], () => {
         ctx.save(); ctx.translate(bowl.x, floorY); ctx.rotate(bowl.rot); ctx.translate(-bowl.x, -floorY);
-        drawBowl(bowl.x, 0, 1); ctx.restore();
+        drawBowl(bowl.x, 0, 1, bowl, bowl.rot); ctx.restore();
       });
       burst(bowl.x, floorY - 12 * S);
     },
@@ -7028,6 +7060,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
      색: 종이는 제 색(구겨진 면의 그늘만 포인트 색), 쥐는 포인트 색 */
   let digFinds = 0;
   function drawToy(t) {
+    if (solidly({ kind: t.kind === "ball" ? "scrap" : "mouse", id: t, x: t.x, y: t.y, r: t.r, vx: t.vx, dir: t.dir, key: t.key, st: t.st })) return;
     const s = S, r = t.r, poly = (col, p) => { ctx.fillStyle = col; ctx.beginPath(); p.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); ctx.fill(); };
     ctx.save(); ctx.globalAlpha *= clamp(1 - (floorY - r - t.y) / (36 * S), 0, 1); // 바닥 그림자: 떠 있으면 옅다
     ctx.fillStyle = theme.shadow; ctx.beginPath(); ctx.ellipse(t.x, floorY + 0.6 * s, (t.kind === "ball" ? 0.95 * r : 12 * s), 2 * s, 0, 0, TAU); ctx.fill(); ctx.restore();
@@ -11117,6 +11150,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     setGround(y) { GROUND_Y = Number.isFinite(y) ? y : null; resize(); },
     get stage() { return stageNow(); },
     paintProps,
+    solidProps,
     setPicker(p) { picker = p || null; },
     setPointMap(fn) { pointMap = typeof fn === "function" ? fn : null; if (!pointMap) rawAt = null; },
     repoint,

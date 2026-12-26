@@ -271,9 +271,32 @@ export interface NekoStage {
   furniture: { id: string; x: number; slotW: number; lamp: boolean; spin: number }[];
 }
 
+/** 복셀 방에 입체로 세울 활동 소품 하나. 자리·크기는 무대 px, k = 나올 때·들어갈 때의 크기(1 = 다 나왔다), id = 같은 소품인지 알아보는 것 */
+export type SolidProp = { k: number; x: number } & (
+  | { kind: "bowl"; id: object; /** 남은 사료 */ left: number; rot: number }
+  | { kind: "laptop"; id: object; lines: { w: number; c: number; ind: number }[]; press: number[]; blink: boolean }
+  | { kind: "news"; id: object; page: number; /** 넘기는 정도 0~1, 안 넘기면 음수 */ flip: number }
+  | { kind: "calendar"; id: object; sc: number; marks: { col: number; row: number; k: number }[] }
+  | { kind: "easel"; id: object; y: number; w: number; h: number; paint: HTMLCanvasElement }
+  | { kind: "brush"; id: object; y: number; col: string }
+  | { kind: "blanket"; id: object; dents: number[] }
+  | { kind: "box"; id: object; w: number; h: number; press: number }
+  | { kind: "yarn"; id: object; y: number; r: number; vx: number }
+  | { kind: "scrap" | "mouse"; id: object; y: number; r: number; vx: number; dir: number; key: number; st: "fly" | "floor" | "held" }
+  | { kind: "butterfly"; id: { tx: number; vx: number; flap: number; boost: number; c1: string; c2: string }; y: number; alpha: number }
+  | { kind: "vacuum"; id: object; vx: number; dir: number; spin: number; stage: "call" | "hop" | "ride" | "off"; dust: { x: number; y: number; r: number; t: number }[] }
+  | { kind: "bubble"; id: object; y: number; r: number; t: number; /** 지금 앞발로 톡 치는 방울 */ near: boolean }
+  | { kind: "loop"; y: number }
+  | { kind: "star"; y: number; r: number; rot: number }
+  | { kind: "fx"; id: PropFx; y: number });
+/** 떠오르는 효과 하나(음표·하트·부스러기·반짝이…) */
+export interface PropFx { kind: "note" | "crumb" | "heart" | "paper" | "twinkle" | "shard" | "drop" | "feather" | "puff"; x: number; y: number; vx: number; vy: number; t: number; life: number; r?: number; len?: number; rot?: number; ph?: number; two?: boolean; flat?: boolean; col?: string }
+
 export interface NekoController {
   readonly stage: NekoStage;
-  /** 활동 소품만 g 에 그린다(복셀 방). k = 무대 1px 이 그림판의 몇 px, ox = 그림판 왼쪽 끝의 무대 x. 그릴 게 없으면 false */
+  /** 활동 소품(복셀 방이 매 프레임 읽는다). items = 입체로 세울 것, flat = 입체 본이 없어 paintProps 로 읽어 부풀릴 겹 */
+  solidProps(): { items: SolidProp[]; flat: { back: boolean; front: boolean } };
+  /** 입체 본이 없는 활동 소품만 g 에 그린다(복셀 방). k = 무대 1px 이 그림판의 몇 px, ox = 그림판 왼쪽 끝의 무대 x. 그릴 게 없으면 false */
   paintProps(g: CanvasRenderingContext2D, layer: "back" | "front", k: number, ox?: number): boolean;
   /** 화면에서 누른 자리(캔버스 px)를 무대 자리로 바꾼다. 복셀 무대가 카메라에 맞춰 준다. null 이면 그대로 */
   /** 낚싯대 바구니 자리(가운데 x·바닥 y). 없으면 null */
