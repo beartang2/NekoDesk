@@ -268,6 +268,7 @@ export interface NekoStage {
     /** 올라앉은(뛰어오르는 중이면 내릴) 가구 면 */ on: { fid: string; i: number } | null; /** 들어가 있는 가구 */ inside: string | null;
     /** 손에 들린 목덜미의 용수철(세기·감쇠) */ hold: readonly [number, number];
     /** 보는 것: 무대 자리, 마우스, 외면(짜증), 없으면 null(두리번 — look) */ gaze: readonly [number, number] | "mouse" | "away" | null;
+    /** 활동 몸짓(앞발·고개·몸 기울기·벽 타기). 활동 자세가 아니면 null */ acting: import("./act-pose").Acting | null;
     /** 2D 머리·몸통의 가운데(무대 px): 복셀의 그 부위를 누른 것을 여기로 옮긴다 */ head: [number, number]; body: [number, number];
     /** 쓰다듬은 횟수(늘면 막 쓰다듬었다)·손에 기대는 중인가·머리가 눌린 정도 */ pats: number; lean: boolean; press: number; /** 입에 물고 있다 */ carry: boolean;
   };

@@ -30,6 +30,7 @@ import { SNOW_R, stackYs } from "./snowman.js";
 import { paintBackdrop } from "./backdrop-grid.js";
 import { boxOf, pointIn } from "./local-box.js";
 import { Doorway } from "./doorway.js";
+import { actingOf } from "./act-pose.js";
 import { DOOR_HIGH } from "./cat-door-art.js";
 import { voxelStage } from "./stage-scale.js";
 import { Lean, biteAt, rodTip, setDepth, stepString } from "./wand.js";
@@ -1175,7 +1176,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         fx = lerp(fx, t[0], lv); fy = Math.min(lerp(fy, t[1], lv), floorY - PAW.ry * S);
       }
       let t = null, w = 0;
-      if (P && P.feet && P.feet[i] && (P.feetW == null || P.feetW > 0)) { t = P.feet[i](L, h); w = P.feetW == null ? 1 : P.feetW; L.rel = null; } // 활동: 이 발은 활동이 정한 자리로(붓 든 앞발, 기지개 등)
+      L.aim = null; L.onFace = null;
+      if (P && P.feet && P.feet[i] && (P.feetW == null || P.feetW > 0)) { t = P.feet[i](L, h); w = P.feetW == null ? 1 : P.feetW; L.rel = null; L.aim = { at: t, w, face: L.onFace }; } // 활동: 이 발은 활동이 정한 자리로(붓 든 앞발, 기지개 등)
       else if (L.held) L.rel = { dx: L.held[0] - h[0], dy: L.held[1] - h[1], t0: time }; // 활동이 갑자기 끝났다(창이 움직여 떨어짐·act(null)): 든 발을 한 번에 내리지 않는다
       if (!t && L.rel) { // 든 자리(어깨 기준)에서 RELEASE_S 동안 같은 호로 내려놓는다 — 안 그러면 한 프레임에 발이 수십 단위 튀었다
         w = 1 - smooth((time - L.rel.t0) / RELEASE_S);
@@ -4689,7 +4691,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     let ox = M[0] - F[0], oy = M[1] - F[1];
     const om = Math.hypot(ox, oy), lim = maxMove * S;
     if (om > lim) { ox *= lim / om; oy *= lim / om; }
-    A.headOff = [nod[0] + ox, nod[1] + oy];
+    A.headOff = [nod[0] + ox, nod[1] + oy]; L.onFace = [q[0] - FO, q[1]];
     const Q = face(q), px = Q[0] + ox - h[0], py = Q[1] + oy - h[1], d = Math.hypot(px, py), R = nat * 0.95, t = d > R ? R / d : 1;
     return [h[0] + px * t, h[1] + py * t];
   }
@@ -7336,6 +7338,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       else if (!L.front && lead >= 0) dy += (i % 2 === lead ? 4 : 0) * reachK * S; // 미는 뒷발
       return [wallX - A.side * 1.5 * S, h[1] + dy];
     };
+    A.wallK = smooth(u / 0.38); // 벽에 붙은 정도(복셀 방: 몸을 세운다)
     const look = top && A.win // 성공: 두리번(바깥 → 위 → 바깥)
       ? [wallX - A.side * (120 + 60 * Math.sin((u - A.tTop) * 2.2)) * S, y - (40 + 50 * Math.cos((u - A.tTop) * 1.7)) * S]
       : [wallX, A.yG - 90 * S];
@@ -7384,7 +7387,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       if (A.phase === "approach") {
         if (c.mode !== "idle") return;
         const goal = A.side > 0 ? W - EDGE * S : EDGE * S;
-        if (Math.abs(c.x - goal) > 6 * S) { if (c.modeT > 0.15) walkTo(goal); }
+        if (offBy(goal) > 6 * S) { if (c.modeT > 0.15) walkTo(goal); }
         else if (c.face !== A.side) { c.face = A.side; setMode("idle"); }
         else if (c.modeT > 0.35) { A.phase = "leap"; A.t0 = A.t; A.x0 = c.x; A.y0 = c.y; climbPlan(A); setMode("act"); }
       } else if (A.phase === "falling" && c.mode === "idle") {
@@ -10622,7 +10625,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         // 복셀이 앞뒤로도 걷고, 보는 쪽을 입체로 셈하는 데 쓴다
         hold: [lerp(520, 250, c.soft), lerp(40, 24, c.soft)],
         gaze: c.petSulk > 0 && c.mode !== "grabbed" ? "away" : actLook() ?? (mouseActive() && !dozing() ? "mouse" : null),
-        fly: rideNow(), head: [c.head.x, c.head.y], body: [c.x - c.face * 22 * S, c.y + 8 * S], pats: c.pats || 0, lean: leaning(), press: c.headPress.x, carry: carrying.some((it) => !it.float),
+        acting: actingOf(c, S, floorY, standH() * S), fly: rideNow(), head: [c.head.x, c.head.y], body: [c.x - c.face * 22 * S, c.y + 8 * S], pats: c.pats || 0, lean: leaning(), press: c.headPress.x, carry: carrying.some((it) => !it.float),
       },
       gifts: decor.filter((d) => !d.pending).map((d) => {
         const L = decorLayout(d); d.box = d.hidden ? null : { x: L.x - L.w / 2, y: L.bottom - L.h, w: L.w, h: L.h };

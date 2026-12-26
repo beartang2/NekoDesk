@@ -8,6 +8,7 @@ import { Bounce } from "../../voxel/voxel-bounce";
 import { Body, gazeTo, standable, wrap, type Gaze, type Pose, type Spot } from "../../voxel/voxel-body";
 import { CAT_H, TAIL_STEP, catFace, catMeshes, catPose, catStride, tailMatrices, tailRest, type CatMatrices, type CatMood, type CatPose } from "../../voxel/voxel-cat";
 import { aroundNeck, crownOf, phonesOf, standing } from "../../voxel/voxel-gear";
+import { Gesture, WALL_STAND, wallSpot } from "../../voxel/voxel-gesture";
 import { around, at3, mul, place, type Draw, type GpuMesh, type Mat4, type VoxelView } from "../../voxel/voxel-gl";
 import type { MeshData } from "../../voxel/voxel-mesh";
 import { Chain } from "../../voxel/voxel-physics";
@@ -35,6 +36,10 @@ export interface CatLook { cat: NekoAppearance; wear: readonly Cloth[]; gear: Ge
 type CatNow = NekoStage["cat"];
 /** 가구로 가는 활동과 그 가구. 자유 가구를 쓰는 것은 free */
 const FURN_ACT: Record<string, string> = { cattower: "cattower", box: "box", wheel: "wheel", table: "table", sofa: "sofa", lamp: "lamp", fperch: "free", fhide: "free", fscratch: "free", fbat: "free" };
+/** 활동하는 동안 몸이 향하는 쪽(카메라에서 잰 각). 소품이 앞에 놓이는 활동은 옆으로, 소품 없이 얼굴이 보여야 하는 것은 이쪽으로 */
+const ASIDE = 1.15, FACING: Record<string, number> = { groom: 0.55, think: 0.6, wait: 0.5, gaze: 0.4, sulk: 0.75, music: 0.6, box: 0.6, thunder: 0.6, magic: 0.75 };
+/** 방에서 지팡이를 부릴 때 쥔 앞발이 있는 곳(발밑에서 앞으로, 위로): 자루가 얼굴 앞에 선다. 2D 의 자리에서는 머리 속을 지난다 */
+const STAFF_AT = [18, 7.5] as const;
 /** 엔진의 한 걸음(고양이 키 100 에 44)을 세계 크기로 */
 const MILL = (44 * CAT_H) / 100;
 /** 마우스 앞에서 멈추는 거리 */
@@ -61,6 +66,7 @@ type Part = Draw & { top?: boolean; head?: boolean };
 export class CatActor implements Figure {
   parts: { m: Mat4; d: MeshData; head: boolean }[] = []; at: V3 = [0, 0, 0]; head: V3 = [0, 20, 0]; fold = 0;
   private body = new Body(); private jelly = new Bounce(); private model: Model | null = null; private acts: ActProps; private props: Props; private wandToy: WandToy; private rides: Rides; /** 입 */ private mouth: V3 = [0, 14, 15]; private f: Frame | null = null;
+  /** 활동 몸짓 */ private gesture = new Gesture(); /** 벽을 타는 동안 가구를 피해 옆으로 비킨 만큼 */ private aside = 0; private climbed = false;
   readonly gate: Gate; private rise = 1; /** 앉은 가구를 들어 올린 높이 */ private up = 0; private air = 0; private hang: V3 = [0, 0, 0]; private pet = 0; private pats = -1; private gait0 = NaN; private say = { up: 0, down: 0, shake: 0, wag: 0, puff: 0 }; private wand = { on: 0, tilt: 0, star: true };
   /** 혼자 고른 다음 볼일, 도착해서 그것을 볼 동안 */ private errand: (Stop & { px: number }) | null = null; private recent: string[] = []; private lookLeft = 0;
   constructor(private view: VoxelView, private ctrl: NekoController, private furnish: Furnishing, private shelf: Shelf, private pointer: Pointer, private morph: Morph, private calm: boolean) { this.acts = new ActProps(view, ctrl); this.props = new Props(view, calm); this.wandToy = new WandToy(view, ctrl); this.rides = new Rides(view); this.gate = new Gate(view); }
@@ -96,6 +102,7 @@ export class CatActor implements Figure {
     if (aim) return standable({ x, z: aim.stand }, b.floor);
     if (toy) return standable({ x, z: toy.z + 2 }, b.floor, toy.id);
     if (furn) { const e = spread(furn.hw, furn.hz, furn.yaw), over = Math.abs(x - furn.x) < e.x + 2; return standable({ x, z: over ? furn.z + e.z + 9 : furn.z }, b.floor); } // 가구 옆이면 나란히, 가구에 겹치면 그 앞
+    if (c?.activity === "climb") return standable({ x: wallSpot(x, b.floor), z: b.floor.back + WALL_STAND }, b.floor);
     if (c?.activity === "window") return standable({ x, z: b.floor.back + 14 }, b.floor); const w = this.lure(c); if (w) { const d = Math.hypot(w[0] - b.x, w[2] - b.z), k = d > STALK ? (d - STALK) / d : 0; return standable({ x: b.x + (w[0] - b.x) * k, z: b.z + (w[2] - b.z) * k }, b.floor); }
     const e = this.errand; if (e && Math.abs(e.px - target) < 50 * f.stage.S) return e; this.errand = null; return standable({ x, z: b.z }, b.floor);
   }
@@ -110,20 +117,21 @@ export class CatActor implements Figure {
     if (!c) { this.parts = []; this.gate.press(f, [], n.m.head); this.gate.draw(f); return; } const r = f.room, first = Number.isNaN(this.body.x), e = (rate: number) => (first ? 1 : ease(f.dt, rate)), toy = this.toy(c);
     this.body.floor = { half: r.w / 2 - 9, back: 10, front: r.d - 8, solids: this.furnish.solids().filter((s) => s.id !== toy?.id) };
     const spell = this.morph.spell(f.dt), pane = this.paneOf(f, c), top = c.on && this.furnish.onTop(c.on, c.x, f.stage.S, r.k), box = this.furnish.furnitureOf(c.inside), held = c.mode === "grabbed", air = held || c.mode === "air" || c.mode === "fall";
-    const x0 = xIn(r, c.x, 9); if (f.resized) this.body.x = x0; if (toy === null) this.stepOut(f, c, !!(top || box || air || this.props.ride?.on));
+    this.gesture.step(f.dt, c.acting && c.magic ? { ...c.acting, near: { at: [STAFF_AT[0] / r.k, STAFF_AT[1] / r.k], w: 1, face: null }, far: null } : c.acting, { k: r.k, S: f.stage.S, turn: c.turn, sit: c.sit, lift: n.m.lift, stance: n.m.stance, roll: c.activity === "think" || c.activity === "wait" });
+    const edge = xIn(r, c.x, 9), wall = !!c.acting?.wall, x0 = edge + (this.aside += ((wall ? wallSpot(edge, this.body.floor) - edge : 0) - this.aside) * e(5)); this.climbed = c.activity === "climb" && (this.climbed || wall); if (f.resized) this.body.x = x0; if (toy === null) this.stepOut(f, c, !!(top || box || air || this.props.ride?.on));
     const solid = this.ctrl.solidProps(); this.props.read(f, c, solid.items, this.body, this.body.floor); const { ride } = this.props; if (ride?.on) this.body.z += (ride.z - this.body.z) * e(12);
     this.body.frame(f.dt, this.poseOf(f, c, { x0, top, box, held, air, pane, toy, stride: catStride(n.m.lift) }));
     this.rise += ((top ? top.lift : 1) - this.rise) * e(10); const up = top ? top.up : box?.y ?? 0; this.up += (up - this.up) * (up ? 1 : e(10)); this.air += (+air - this.air) * e(10); this.gait0 = c.gait; this.lookLeft = c.mode !== "walk" && c.mode !== "act" ? Math.max(0, this.lookLeft - f.dt) : c.mode === "walk" ? this.lookLeft : 0; this.fold = this.foldOf(f, c, pane !== null, e(10));
     const [x, y, z] = (this.at = this.stand(f, c, n, e)), root = this.rootAt(c, x, y, z), calmed = spell ? 1 - spell.sit : 1, still = 1 - this.body.walk, { rides } = this; rides.pose(f, c); const pose: CatPose = {
-      t: f.ms / 1000, sit: Math.max(c.sit * still * (spell ? 0.85 : 1), spell?.sit ?? 0, rides.sit), nap: c.lie * calmed, loaf: Math.max(c.loaf * calmed * still, rides.loaf), reach: rides.legs, walk: this.body.walk * calmed, gait: this.body.gait, air: this.air * (1 - Math.max(rides.sit, rides.loaf)), yaw: this.body.yaw * calmed, pitch: spell?.nod ?? this.body.pitch, still: this.calm,
+      t: f.ms / 1000, sit: Math.max(c.sit * still * (spell ? 0.85 : 1), spell?.sit ?? 0, rides.sit), nap: c.lie * calmed, loaf: Math.max(c.loaf * calmed * still, rides.loaf), reach: rides.legs, walk: this.body.walk * calmed, gait: this.body.gait, air: this.air * (1 - Math.max(rides.sit, rides.loaf)), yaw: this.body.yaw * calmed, ...this.gesture.pose(spell?.nod ?? this.body.pitch), still: this.calm,
     }, M = catPose(pose, n.m, root);
     this.nuzzle(f, c, M, e(8)); this.head = at3(M.head, [0, 19, 6]); this.mouth = at3(M.head, [0, 14, 15]);
-    const mood = spell && spell.sit > 0.4 ? spell.mood : moodOf(c); if (!this.calm) this.jelly.step(f.dt, { y, air, held, walk: this.body.walk, gait: this.body.gait, mood });
+    const mood = spell && spell.sit > 0.4 ? spell.mood : moodOf(c); if (!this.calm) this.jelly.step(f.dt, { y, air: air || this.gesture.climb > 0.05, held, walk: this.body.walk, gait: this.body.gait, mood });
     const tail = this.tailOf(f, c, n, pose, M, y, e), parts: Part[] = [...this.figureOf(n, M, tail, mood), ...this.gearOf(n, M, tail, c, !!spell)], tip = this.magic(f, c, n, M, parts, spell, e);
     if (!this.morph.busy) rides.draw(f, c, { M, root, body: n.m.body, foot: n.m.legs[8], coat: hex2rgb(coatOf(look.cat).body), gold: GOLD, shine: SHINE, tip, dir: this.body.dir }, parts);
     if (this.jelly.alive) { const W = this.jelly.frame(x, y, z); for (const p of parts) p.m = mul(W, p.m); }
     if (!this.morph.busy) { const props = this.acts.around(f, place(x, y - c.lift * r.k, z, this.fold), solid.flat), body = parts.length; if (this.gate.on) parts.push(...props); this.gate.press(f, parts, n.m.head); f.out.push(...(this.gate.on ? parts.splice(body) : props)); this.wandToy.draw(f); this.props.draw(f, c, [x, y, z], this.body.dir, at3(M.legs[c.turn < 0 ? 5 : 2], [0, 0, 0])); } this.gate.draw(f);
-    this.parts = this.morph.busy || z < 14 ? [] : parts.map((p) => ({ m: p.m, d: p.mesh.data, head: !!p.head })); // 문을 지나는 몸은 못 잡는다(벽 너머로 끌려 나온다)
+    this.parts = this.morph.busy || this.body.z < 14 ? [] : parts.map((p) => ({ m: p.m, d: p.mesh.data, head: !!p.head })); // 문을 지나는 몸은 못 잡는다(벽 너머로 끌려 나온다)
     const shade = this.morph.draw(f, parts); if (shade > 0.1 && c.on && !air) this.shelf.shade(f, x, y, z - 1, 12 * shade, 13 * shade); f.moving = true;
   }
   /** 문을 지날 몸의 테두리(가운데에서 옆으로, 높이): 문을 보고 걷는 자세로 잰다. 문 것은 몸 옆을 따라온다 */
@@ -150,12 +158,13 @@ export class CatActor implements Figure {
     const { aim, ride, face: desk } = this.props; let face: number | null = null; const lure = this.lure(c);
     if (ride?.on) face = ride.yaw; else if (desk !== null) face = desk; else if (aim && (c.mode === "act" || c.mode === "crouch" || c.mode === "idle")) face = toward(aim.at[0], aim.at[2]);
     else if (mill && s.box) face = s.box.yaw + (Math.sign(c.turn) * Math.PI) / 2; else if (s.held) face = cam + c.turn * 0.75; else if (riding) face = cam + c.turn * (Rides.seated(c) ? 0.8 : 1);
-    else if (lure) face = on !== "walk" && Math.hypot(lure[0] - b.x, lure[2] - b.z) > 5 ? toward(lure[0], lure[2]) : null; else if (c.mode === "act") face = s.pane ? toward(s.pane[0], 0) : s.toy ? toward(s.toy.x, s.toy.z) : cam + c.turn * 0.75; else if (on === "seat" && !s.air) face = cam + c.turn * 0.75;
+    else if (c.activity === "climb" && (c.acting?.wall || (c.mode === "idle" && !this.climbed))) face = Math.PI; // 뒷벽을 본다
+    else if (lure) face = on !== "walk" && Math.hypot(lure[0] - b.x, lure[2] - b.z) > 5 ? toward(lure[0], lure[2]) : null; else if (c.mode === "act") face = s.pane ? toward(s.pane[0], 0) : s.toy ? toward(s.toy.x, s.toy.z) : cam + c.turn * (FACING[c.activity ?? ""] ?? (seat ? 0.75 : ASIDE)); else if (on === "seat" && !s.air) face = cam + c.turn * 0.75;
     return { on, x: s.x0, seat: seat ? { x: seat.x, z: seat.z } : undefined, hand: s.held ? { z: this.pointer.handZ, k: c.hold[0], d: c.hold[1] } : undefined, face, cam, gaze: this.gazeOf(f, c, s.pane, s.toy), mill, stride: s.stride, glide: riding ? (c.fly?.home ? "home" : "here") : undefined };
   }
   /** 보는 것: 엔진이 고른 것을 입체의 자리로 옮긴다. 엔진이 두리번거릴 때는 들른 까닭(물건·창문)을 먼저 본다 */
   private gazeOf(f: Frame, c: CatNow, pane: V3 | null, toy: Thing | null): Gaze | null {
-    if (this.gate.on) return { yaw: this.body.dir, pitch: DUCK }; const h = this.head, r = f.room, g = c.gaze, eye = (p: V3 | null) => (p ? gazeTo(h, p) : null); if (!g && c.expr === "sleepy") return { yaw: this.body.dir, pitch: NOD }; if (pane) return gazeTo(h, pane); if (this.props.aim && Array.isArray(g)) return gazeTo(h, this.props.aim.at); if (g === "mouse") return eye(this.pointer.eyeing(h)); const lure = g ? this.lure(c) : null; if (lure) return gazeTo(h, lure); if (g === "away") return eye(this.pointer.eyeing(h, true));
+    if (this.gate.on) return { yaw: this.body.dir, pitch: DUCK }; const h = this.head, r = f.room, g = c.gaze; if (c.acting?.wall) return { yaw: this.body.dir + (Array.isArray(g) ? Math.max(-0.8, Math.min(0.8, (c.x - g[0]) / (150 * f.stage.S))) : 0), pitch: 0 }; const eye = (p: V3 | null) => (p ? gazeTo(h, p) : null); if (!g && c.expr === "sleepy") return { yaw: this.body.dir, pitch: NOD }; if (pane) return gazeTo(h, pane); if (this.props.aim && Array.isArray(g)) return gazeTo(h, this.props.aim.at); if (g === "mouse") return eye(this.pointer.eyeing(h)); const lure = g ? this.lure(c) : null; if (lure) return gazeTo(h, lure); if (g === "away") return eye(this.pointer.eyeing(h, true));
     if (g) { const u = (g[0] - c.x) * r.k, up = this.at[1] + (f.stage.floorY - c.lift - g[1]) * r.k; if (toy) return gazeTo(h, [toy.x, Math.min(up, toy.tall), toy.z]); return this.over(gazeTo(h, [this.at[0] + u * Math.cos(this.fold) + 11 * Math.sin(this.fold), up, this.at[2] - u * Math.sin(this.fold) + 11 * Math.cos(this.fold)])); }
     if (this.lookLeft > 0 && this.errand?.look) return gazeTo(h, this.errand.look); return { yaw: this.body.dir + c.look[0] * 0.3, pitch: -c.look[1] * 0.14 };
   }
@@ -163,11 +172,11 @@ export class CatActor implements Figure {
   private foldOf(f: Frame, c: CatNow, pane: boolean, k: number): number {
     if (pane) return 0; const side = c.turn < 0 ? -1 : 1, d = this.body.dir, to = c.carry || (c.activity && c.mode === "walk") ? Math.atan2(-side * Math.cos(d), side * Math.sin(d)) : f.cam.yaw; return wrap(this.fold + wrap(to - this.fold) * k);
   }
-  private rootAt(c: CatNow, x: number, y: number, z: number): Mat4 { const d = this.body.dir; return c.rot ? mul(place(x, y + 14, z, d), mul(place(0, 0, 0, 0, c.rot * 0.8), place(0, -14, 0))) : place(x, y, z, d); }
+  private rootAt(c: CatNow, x: number, y: number, z: number): Mat4 { const d = this.body.dir, { rear } = this.gesture; if (rear) return place(x, y, z, d, -rear); return c.rot && !this.climbed ? mul(place(x, y + 14, z, d), mul(place(0, 0, 0, 0, c.rot * 0.8), place(0, -14, 0))) : place(x, y, z, d); }
   /** 발밑. 들렸으면 목덜미가 손에 오게 옮기고, 놓으면 그 차이가 금세 사라진다 */
   private stand(f: Frame, c: CatNow, n: Model, e: (rate: number) => number): V3 {
-    const { room: r } = f, b = this.body, y0 = c.lift * r.k * this.rise + this.up, grip = this.ctrl.held, m = this.rootAt(c, b.x, y0, b.z), nape = at3(m, [NAPE[0], NAPE[1] + n.m.lift, NAPE[2]]), to = grip ? [worldX(r, grip[0]) - nape[0], worldY(r, grip[1]) - nape[1], b.z - nape[2]] : [0, 0, 0];
-    this.hang = this.hang.map((v, i) => v + (to[i] - v) * e(grip ? 18 : 9)) as V3; return [b.x + this.hang[0], Math.max(0, y0 + this.hang[1]), b.z + this.hang[2]];
+    const { room: r } = f, b = this.body, y0 = this.gesture.raise(c.lift * r.k * this.rise + this.up), z0 = this.gesture.depth(b.z), grip = this.ctrl.held, m = this.rootAt(c, b.x, y0, z0), nape = at3(m, [NAPE[0], NAPE[1] + n.m.lift, NAPE[2]]), to = grip ? [worldX(r, grip[0]) - nape[0], worldY(r, grip[1]) - nape[1], z0 - nape[2]] : [0, 0, 0];
+    this.hang = this.hang.map((v, i) => v + (to[i] - v) * e(grip ? 18 : 9)) as V3; return [b.x + this.hang[0], Math.max(0, y0 + this.hang[1]), z0 + this.hang[2]];
   }
   /** 쓰다듬기: 머리가 손 쪽으로 기울고 눌린다. 톡 치면 몸이 출렁인다 */
   private nuzzle(f: Frame, c: CatNow, M: CatMatrices, k: number) {

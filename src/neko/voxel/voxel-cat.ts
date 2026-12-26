@@ -4,7 +4,7 @@ import type { NekoAppearance } from "../engine/neko-engine";
 import { Grid, type Cell } from "./voxel-grid";
 import { dress, type Cloth, type Drape } from "./voxel-wear";
 import { MeshBuilder, STRIDE, meshOf, type MeshData } from "./voxel-mesh";
-import { around, mul, place, type Mat4 } from "./voxel-gl";
+import { around, at3, mul, place, type Mat4 } from "./voxel-gl";
 
 /** 고양이 블록 한 변. 방 안의 모든 것이 이 크기(또는 절반)의 블록이다 — 한 그림으로 보이게 하는 둘째 규칙 */
 export const BLOCK = 2.2;
@@ -211,15 +211,22 @@ export function catFace(a: NekoAppearance, mood: CatMood, gaze: readonly [number
 /** 꼬리로 하는 말(엔진의 꼬리 신호), 저마다 0~1: 바짝 세움·축 내림·파르르·탁탁 */
 export interface TailSay { up: number; down: number; shake: number; wag: number }
 /** 0~1 로 섞는 자세. head = 고개(라디안) */
-export interface CatPose { /** 숨쉬기·꼬리에 쓰는 시각(초) */ t: number; walk?: number; /** 걸음 위상 */ gait?: number; sit?: number; nap?: number; /** 식빵: 몸은 자는 자세처럼 낮추고 고개는 든다 */ loaf?: number; air?: number; /** 다리마다(앞 왼·앞 오·뒤 왼·뒤 오) 발을 뿌리에서 [앞, 위]로 뻗는다. 셋째는 그 정도 0~1 */ reach?: readonly Reach[]; yaw?: number; pitch?: number; still?: boolean }
+export interface CatPose { /** 숨쉬기·꼬리에 쓰는 시각(초) */ t: number; walk?: number; /** 걸음 위상 */ gait?: number; sit?: number; nap?: number; /** 식빵: 몸은 자는 자세처럼 낮추고 고개는 든다 */ loaf?: number; air?: number; /** 다리마다(앞 왼·앞 오·뒤 왼·뒤 오) 발을 뿌리에서 [앞, 위]로 뻗는다. 셋째는 그 정도 0~1 */ reach?: readonly Reach[]; /** 활동하는 발(다리 차례는 reach 와 같다. 뒷발은 벽을 탈 때만) */ paws?: readonly (Paw | null)[]; /** 몸통: 앞이 내려간 각·낮춘 만큼·앞으로 내민 만큼. 발은 제자리에 있다 */ sway?: { tip: number; drop: number; forth: number }; /** 고개를 옮긴 만큼 [앞, 위] */ bow?: readonly [number, number]; /** 고개 갸웃 */ roll?: number; yaw?: number; pitch?: number; still?: boolean }
 export type Reach = readonly [number, number, number];
+/** 발이 닿을 자리와 섞는 정도: 발밑에서 [옆, 바닥에서 위, 앞], head 면 머리 틀(고개를 따라간다) */
+export interface Paw { at: readonly [number, number, number]; k: number; head: boolean }
+/** 활동하는 발이 늘어나는 끝 · 그 다리의 뿌리가 따라 나가는 거리 · 몸을 기울였을 때 디딘 다리가 늘어나는 끝. 다리가 짧고 머리가 커서 얼굴 앞까지는 제 길이로 안 닿는다 */
+const ARM = 1.45, SHRUG = 2.6, LEG = 1.25;
+/** 머리가 차지한 상자(머리 틀): 앞발은 이 속에 안 들어간다 */
+const HEAD_BOX = { x: 9, lo: 10, hi: 27, back: -2, front: 17.4 };
 export interface CatMatrices { body: Mat4; head: Mat4; legs: Mat4[]; /** 꼬리 뿌리가 붙은 틀(tailRest 에 준다) */ hip: Mat4; /** 망토 띠마다(안 입었으면 빈 목록) */ drape: Mat4[] }
 /** 자세 → 부위마다의 변환. shape = catMeshes 가 준 다리 길이·간격, root = 서 있는 자리·보는 쪽 */
 export function catPose(p: CatPose, { lift, stance, drape }: Pick<CatMeshes, "lift" | "stance" | "drape">, root: Mat4): CatMatrices {
   const walk = p.walk ?? 0, sit = p.sit ?? 0, doze = p.nap ?? 0, nap = Math.max(doze, p.loaf ?? 0), air = p.air ?? 0, w = p.gait ?? 0, c = p.still ? 0 : 1, br = c * Math.sin(p.t * (2 - doze)), step = (0.5 + 0.5 * Math.cos(w * 2)) * walk, hi = Math.max(0, lift);
   const up = mul(root, place(0, lift * (1 - nap), 0)), awake = 1 - doze;
   const put = (x: number, y: number, z: number, ry: number, rx: number, rz: number) => mul(up, place(x, y, z, ry, rx, rz));
-  const torso = mul(place(0, 8 + br * 0.12 + step * 0.35 - 4.2 * nap, 4, 0, -(0.27 + hi * 0.055) * sit - 0.12 * air, 0), place(0, -8, -4));
+  const { tip = 0, drop = 0, forth = 0 } = p.sway ?? {}, sway = p.sway ? mul(place(0, -drop, forth), around([0, 7, -3], place(0, 0, 0, 0, tip, 0))) : null, swayed = (m: Mat4) => (sway ? mul(sway, m) : m), neck = sway ? at3(sway, [0, 12, 3]) : [0, 12, 3];
+  const torso = swayed(mul(place(0, 8 + br * 0.12 + step * 0.35 - 4.2 * nap, 4, 0, -(0.27 + hi * 0.055) * sit - 0.12 * air, 0), place(0, -8, -4)));
   // 망토: 목에서 시작해 띠를 하나씩 잇는다. 가만히 있으면 등에 얹혀 옆자락이 드리우고, 걷거나 뛰면 목덜미부터 들려 등 위로 떠서 날리며 옆자락이 펼쳐진다.
   // 등은 파고들지 않고, 옆자락은 바닥에 닿으면 바닥 위로 퍼진다
   const flow = ({ rows, step: len, y, z, back, half, side }: NonNullable<CatMeshes["drape"]>) => {
@@ -238,13 +245,17 @@ export function catPose(p: CatPose, { lift, stance, drape }: Pick<CatMeshes, "li
     }
     return out;
   };
+  const [ahead, above] = p.bow ?? [0, 0];
+  const head = mul(place(0, br * 0.18 + step * 0.5 + 0.6 * sit - 10 * doze - 4.4 * (nap - doze) + neck[1] - 12 + above, 1.2 * doze + neck[2] - 3 + ahead), around([0, 12, 5], place(0, 0, 0, (p.yaw ?? 0) * awake, 0.02 * br - (p.pitch ?? 0) * awake, (c * Math.sin(p.t * 0.7) * 0.025 + (p.roll ?? 0)) * awake)));
+  /** 머리 속으로 들어간 자리는 가까운 쪽(얼굴 앞이나 턱 밑)으로 뺀다 */
+  const clear = (q: readonly [number, number, number]) => { const d = [0, 1, 2].map((i) => q[i] - head[12 + i]), [x, y, z] = [0, 1, 2].map((i) => head[i * 4] * d[0] + head[i * 4 + 1] * d[1] + head[i * 4 + 2] * d[2]), B = HEAD_BOX; if (Math.abs(x) > B.x || y < B.lo || y > B.hi || z < B.back || z > B.front) return q; return at3(head, B.front - z < y - B.lo ? [x, y, B.front] : [x, B.lo, z]); };
   return {
-    body: mul(up, torso), drape: drape ? flow(drape) : [],
-    head: mul(mul(up, place(0, br * 0.18 + step * 0.5 + 0.6 * sit - 10 * doze - 4.4 * (nap - doze), 1.2 * doze)), around([0, 12, 5], place(0, 0, 0, (p.yaw ?? 0) * awake, 0.02 * br - (p.pitch ?? 0) * awake, c * Math.sin(p.t * 0.7) * 0.025 * awake))),
-    hip: put(0, 12.4 - (3.6 + hi * 0.7) * sit - 6.4 * nap + br * 0.1 + step * 0.3, -12 - 0.6 * sit, 0, 0, 0),
+    body: mul(up, torso), drape: drape ? flow(drape) : [], head: mul(up, head),
+    hip: mul(up, swayed(place(0, 12.4 - (3.6 + hi * 0.7) * sit - 6.4 * nap + br * 0.1 + step * 0.3, -12 - 0.6 * sit))),
     legs: LEGS.flatMap(([side, z0], i) => {
       // 발 자리를 먼저 정하고 관절이 따라간다(2D 의 ik2). 관절은 늘 뒤로 꺾인다 — 고양이는 발끝으로 서서, 보이는 가운데 관절이 뒤꿈치·팔꿈치다
-      const front = i < 2, [a, b] = boneOf(lift, front), floor = -lift * (1 - nap), y = 7 - (front ? 0 : 4.6 + lift) * sit - 5 * nap, z = z0 + (front ? 2.2 : 1) * sit, rest = floor + SOLE, sweep = sweepOf(lift);
+      const front = i < 2, bone = boneOf(lift, front), floor = -lift * (1 - nap), y = 7 - (front ? 0 : 4.6 + lift) * sit - 5 * nap, z = z0 + (front ? 2.2 : 1) * sit, rest = floor + SOLE, sweep = sweepOf(lift);
+      let [a, b] = bone, x = side * stance, turn = 0, most = sway ? LEG : 1;
       const at = ((((w / (Math.PI * 2) + STEP_AT[i]) % 1) + 1) % 1), t = (at - DUTY) / (1 - DUTY), swing = at >= DUTY, ease = t * t * (3 - 2 * t);
       let fz = z + walk * (swing ? -sweep / 2 + sweep * ease : sweep / 2 - (sweep * at) / DUTY), raise = walk * (swing ? 1.9 * Math.sin(Math.PI * t) : 0), fy = rest + raise;
       const go = (tz: number, ty: number, k: number) => { fz += (tz - fz) * k; fy += (ty - fy) * k; };
@@ -253,10 +264,15 @@ export function catPose(p: CatPose, { lift, stance, drape }: Pick<CatMeshes, "li
       if (nap) go(z + (a + b) * 0.98, rest, nap); // 앞으로 뻗어 몸 밑에 깐다
       if (air) { go(z + (front ? 3.6 : -4.2), y - (front ? 3.6 : 4.4), air); raise = Math.max(raise, 2 * air); }
       const to = p.reach?.[i]; if (to?.[2]) { go(z + to[0], y + to[1], to[2]); raise = Math.max(raise, 2 * to[2]); }
-      let dz = fz - z, dy = fy - y, d = Math.hypot(dz, dy) || 1e-6; const far = Math.min(a + b - 0.02, Math.max(Math.abs(a - b) + 0.2, d)); dz *= far / d; dy *= far / d; d = far;
+      let [, ry, rz] = sway ? at3(sway, [0, y, z]) : [0, y, z]; const paw = p.paws?.[i]; // ry·rz = 몸통을 따라 옮긴 뿌리
+      if (paw?.k) { // 활동하는 발: 옆으로도 뻗고, 멀면 뿌리가 따라 나간다
+        const q = clear(paw.head ? at3(head, paw.at) : [paw.at[0], floor + paw.at[1], paw.at[2]]), sx = (q[0] - x) * paw.k; go(q[2], q[1], paw.k); raise = Math.max(raise, Math.min(2, Math.max(0, fy - rest)) * paw.k); most += (ARM - most) * paw.k;
+        const gone = Math.hypot(sx, fy - ry, fz - rz), shrug = Math.min(SHRUG, Math.max(0, gone - a - b)) * paw.k / (gone || 1); x += sx * shrug; ry += (fy - ry) * shrug; rz += (fz - rz) * shrug; const left = sx * (1 - shrug); turn = Math.atan2(left, Math.max(1.5, fz - rz)); fz = rz + (fz > rz ? Math.hypot(left, fz - rz) : fz - rz);
+      }
+      let dz = fz - rz, dy = fy - ry, d = Math.hypot(dz, dy) || 1e-6; const grow = Math.min(most, Math.max(1, d / (a + b - 0.02))); a *= grow; b *= grow; const far = Math.min(a + b - 0.02, Math.max(Math.abs(a - b) + 0.2, d)); dz *= far / d; dy *= far / d; d = far;
       const uz = dz / d, uy = dy / d, along = (a * a - b * b + d * d) / (2 * d), out = Math.sqrt(Math.max(0, a * a - along * along)), kz = uz * along + uy * out, ky = uy * along - uz * out;
-      const lean = (vz: number, vy: number) => Math.atan2(-vz, -vy), shin = lean(dz - kz, dy - ky), x = side * stance;
-      return [put(x, y, z, 0, lean(kz, ky), 0), put(x, y + ky, z + kz, 0, shin, 0), put(x, y + dy, z + dz, 0, shin * 0.7 * Math.min(1, raise / 1.6), 0)]; // 발은 디딜 땐 평평하고, 들면 정강이를 따라 처진다
+      const lean = (vz: number, vy: number) => Math.atan2(-vz, -vy), shin = lean(dz - kz, dy - ky), arm = (v: number, h: number, rx: number, long = 1) => mul(up, place(x + Math.sin(turn) * v, ry + h, rz + Math.cos(turn) * v, turn, rx, 0, [1, long, 1]));
+      return [arm(0, 0, lean(kz, ky), grow), arm(kz, ky, shin, grow), arm(dz, dy, shin * 0.7 * Math.min(1, raise / 1.6))]; // 발은 디딜 땐 평평하고, 들면 정강이를 따라 처진다
     }),
   };
 }
