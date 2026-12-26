@@ -35,6 +35,7 @@ export interface NekoPicker {
   /** 선물(네코가 앞을 가리면 null) */ pick(x: number, y: number): string | null;
   /** 네코인가(앞에 물건이 있으면 false) */ cat(x: number, y: number): boolean;
   /** 가구 */ furnitureAt(x: number, y: number): string | null;
+  /** 장난감 바구니나 거기 꽂힌 낚싯대인가 */ basket(x: number, y: number): boolean;
 }
 /** 복셀 방의 입체 몸(setMover). 엔진은 어디로 갈지만 정하고 바닥 위에서 옮기는 것은 이쪽이 한다. 자리와 거리는 모두 무대 px */
 export interface NekoMover {
@@ -44,7 +45,10 @@ export interface NekoMover {
   /** x 에서 want 까지 남은 거리(앞뒤까지) */ off(x: number, want: number): number;
   /** 마우스가 가리킨 바닥까지의 거리. 바닥이 아니면 null */ reach(): number | null;
   /** 혼자 돌아다닐 때 다음에 갈 곳과 머물 시간(초) */ roam(): { x: number; rest: number } | null;
-  /** 뛰어오르는 빠르기를 몸이 향한 쪽으로 나눈 가로 몫 */ leap(v: number): number;
+  /** 뛰어오르는 빠르기를 몸이 향한 쪽(to 가 있으면 그쪽)으로 나눈 가로 몫 */ leap(v: number, to?: { x: number; z?: number }): number;
+  /** 몸에서 바닥의 이 자리까지(z = 뒷벽에서 앞으로) */ gap(x: number, z: number): number;
+  /** 입의 자리 [가로, 아래, 앞] */ mouth(): [number, number, number];
+  /** 낚싯대의 앞뒤: 쥔 손의 깊이·바구니의 깊이·방의 깊이. 아직 한 장도 안 그렸으면 null */ wand(): { hand: number; rest: number; deep: number } | null;
   /** 지금 이 가구 바로 위인가 */ over(fid: string): boolean;
 }
 /** z = 앞뒤 자리(복셀 방만 쓴다. 0 뒤 ~ 1 앞) */
@@ -301,10 +305,10 @@ export interface NekoController {
   /** 화면에서 누른 자리(캔버스 px)를 무대 자리로 바꾼다. 복셀 무대가 카메라에 맞춰 준다. null 이면 그대로 */
   /** 낚싯대 바구니 자리(가운데 x·바닥 y). 없으면 null */
   readonly basket: [number, number] | null;
-  /** 낚싯대 막대(손잡이·끝)와 실의 마디(무대 px). out = 바구니에서 나와 있나 */
-  readonly wandLine: { hand: [number, number]; tip: [number, number]; line: [number, number][]; out: boolean } | null;
+  /** 낚싯대 막대(손잡이·끝)와 실의 마디([가로, 아래, 앞] 무대 px — 앞뒤는 복셀 방만, 뒷벽이 0). out = 바구니에서 나와 있나, held = 손에 쥐었나 */
+  readonly wandLine: { hand: [number, number, number]; tip: [number, number, number]; line: [number, number, number][]; out: boolean; held: boolean } | null;
   /** 휘두르는 중인 낚싯대의 장난감(없으면 null) */
-  readonly wandToy: { x: number; y: number } | null;
+  readonly wandToy: { x: number; y: number; z: number; bite: boolean } | null;
   setPicker(p: NekoPicker | null): void;
   /** 입체 몸(복셀 방). null 이면 엔진이 가로로만 옮긴다 */
   setMover?(m: NekoMover | null): void;

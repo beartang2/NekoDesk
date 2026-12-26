@@ -77,9 +77,9 @@ export function aimAt(r: Room, m: Mat4, px: number, py: number, s: Size, tops: r
   if (to.wall && side === null && z <= e.z + GAP * 1.5 + 0.01 && ray.y(0) > 1.5) return { on: "wall", x: clamp(Math.round(ray.x(0) / HALF) * HALF, -lim, lim), y: clamp(Math.round(ray.y(0) / (HALF / 2)) * (HALF / 2), 0, ceiling(r) - s.tall), up: 0, from: at };
   return { on: "floor", ...snap(r, at, e), up: y, from: at };
 }
-/** 든 네코가 따라올 자리. from = 방금 있던 자리. y = 잡은 목덜미의 높이. neck = 목덜미가 발에서 얼마나 높은가(바닥에 섰을 때) */
-export function carryAt(r: Room, m: Mat4, px: number, py: number, neck: number, Z: [number, number], from: Spot): { x: number; y: number; z: number; from: Spot } {
-  const ray = rayAt(r, m, px, py), lim = r.w / 2 - 10, top = Math.max(neck, ceiling(r) - 3), hold = clamp(holdAt(ray, from, neck, Math.max(neck, LIFT * seen(r, m, px))), ...Z), z = clamp(sideAt(ray, hold, lim) ?? hold, ...Z);
+/** 든 네코가 따라올 자리. from = 방금 있던 자리. y = 잡은 목덜미의 높이. neck = 목덜미가 발에서 얼마나 높은가(바닥에 섰을 때). lift = 보이는 높이의 이만큼까지는 제자리에서 들리고, 더 올리면 뒤로 간다 */
+export function carryAt(r: Room, m: Mat4, px: number, py: number, neck: number, Z: [number, number], from: Spot, lift = LIFT): { x: number; y: number; z: number; from: Spot } {
+  const ray = rayAt(r, m, px, py), lim = r.w / 2 - 10, top = Math.max(neck, ceiling(r) - 3), hold = clamp(holdAt(ray, from, neck, Math.max(neck, lift * seen(r, m, px))), ...Z), z = clamp(sideAt(ray, hold, lim) ?? hold, ...Z);
   return { x: clamp(ray.x(z), -lim, lim), y: clamp(ray.y(z), neck, top), z, from: { x: ray.x(z), z } };
 }
 

@@ -111,8 +111,8 @@ export class Body {
     const off = wrap((way > 0 ? 0 : Math.PI) - this.dir), turn = clamp(off * 7, -4.2, 4.2) * dt, spun = Math.abs(turn) > Math.abs(off) ? off : turn; this.dir = wrap(this.dir + spun);
     this.speed += ((Math.abs(off) < 0.06 ? pace : 0) - this.speed) * ease(dt, 8); const go = this.speed * dt; this.z += way * go; this.x += (x - this.x) * ease(dt, 8); this.gait += ((go + Math.abs(spun) * 3) * TAU) / this.stride;
   }
-  /** 뛰어오른다: 가로·앞뒤로 나눈 빠르기. 가로 몫을 돌려준다 */
-  leap(v: number): number { this.vz = Math.cos(this.dir) * v; return Math.sin(this.dir) * v; }
+  /** 뛰어오른다: 몸이 향한 쪽(덮칠 것이 있으면 그쪽 dir)으로 가로·앞뒤로 나눈 빠르기. 가로 몫을 돌려준다 */
+  leap(v: number, dir = this.dir): number { this.vz = Math.cos(dir) * v; return Math.sin(dir) * v; }
   /** 화면 한 장마다: 걷지 않는 동안의 자리, 몸이 향한 쪽, 고개와 눈 */
   frame(dt: number, p: Pose): void {
     this.stride = p.stride; if (Number.isNaN(this.x)) this.set(p.x, p.seat?.z ?? (this.floor.back + this.floor.front) / 2, p.face ?? p.cam + 0.7); if (!(dt > 0)) return;

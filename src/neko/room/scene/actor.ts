@@ -18,7 +18,7 @@ import { paneH, rugOf, wallY, xIn, type V3 } from "../../voxel/voxel-room";
 import type { Cloth } from "../../voxel/voxel-wear";
 import { outline } from "../../voxel/voxel-squeeze";
 import { GOLD, SHINE, wizardOf, type Wizard } from "../../voxel/voxel-wizard";
-import { ActProps, wandZ } from "./acts";
+import { ActProps } from "./acts";
 import { Gate } from "./door";
 import { ease, stageAt, worldX, worldY, type Frame } from "./frame";
 import type { Furn, Furnishing, Thing } from "./furnish";
@@ -27,6 +27,7 @@ import type { Figure, Pointer } from "./pointer";
 import { Props } from "./props";
 import { Rides } from "./rides";
 import type { Shelf } from "./shelf";
+import { WandToy, tubAt } from "./wand";
 
 /** 머리·목·꼬리에 단 것 */
 export interface Gear { head: GiftShape | null; neck: GiftShape | null; tail: GiftShape | null }
@@ -38,6 +39,8 @@ const FURN_ACT: Record<string, string> = { cattower: "cattower", box: "box", whe
 const MILL = (44 * CAT_H) / 100;
 /** 마우스 앞에서 멈추는 거리 */
 const BESIDE = 15;
+/** 낚싯대 장난감을 노리고 서는 거리(2D 의 80·S) */
+const STALK = (80 * CAT_H) / 100;
 /** 앉은 채 졸 때 고개가 떨어지는 각 */
 const NOD = -0.24;
 /** 고양이 문을 지날 때: 고개를 숙여 문짝을 밀고, 꼬리는 낮게 끌린다 */
@@ -57,10 +60,10 @@ type Part = Draw & { top?: boolean; head?: boolean };
 
 export class CatActor implements Figure {
   parts: { m: Mat4; d: MeshData; head: boolean }[] = []; at: V3 = [0, 0, 0]; head: V3 = [0, 20, 0]; fold = 0;
-  private body = new Body(); private jelly = new Bounce(); private model: Model | null = null; private acts: ActProps; private props: Props; private rides: Rides; private f: Frame | null = null;
+  private body = new Body(); private jelly = new Bounce(); private model: Model | null = null; private acts: ActProps; private props: Props; private wandToy: WandToy; private rides: Rides; /** 입 */ private mouth: V3 = [0, 14, 15]; private f: Frame | null = null;
   readonly gate: Gate; private rise = 1; /** 앉은 가구를 들어 올린 높이 */ private up = 0; private air = 0; private hang: V3 = [0, 0, 0]; private pet = 0; private pats = -1; private gait0 = NaN; private say = { up: 0, down: 0, shake: 0, wag: 0, puff: 0 }; private wand = { on: 0, tilt: 0, star: true };
   /** 혼자 고른 다음 볼일, 도착해서 그것을 볼 동안 */ private errand: (Stop & { px: number }) | null = null; private recent: string[] = []; private lookLeft = 0;
-  constructor(private view: VoxelView, private ctrl: NekoController, private furnish: Furnishing, private shelf: Shelf, private pointer: Pointer, private morph: Morph, private calm: boolean) { this.acts = new ActProps(view, ctrl); this.props = new Props(view, calm); this.rides = new Rides(view); this.gate = new Gate(view); }
+  constructor(private view: VoxelView, private ctrl: NekoController, private furnish: Furnishing, private shelf: Shelf, private pointer: Pointer, private morph: Morph, private calm: boolean) { this.acts = new ActProps(view, ctrl); this.props = new Props(view, calm); this.wandToy = new WandToy(view, ctrl); this.rides = new Rides(view); this.gate = new Gate(view); }
   /** 시선이 닿은 풍선·비눗방울 */
   readonly ride = (ray: Ray) => this.rides.hit(ray);
 
@@ -79,7 +82,10 @@ export class CatActor implements Figure {
       const windows = roomWindows(f.at, f.W, f.H).map((v) => ({ x: worldX(r, v.x + v.w / 2), y: wallY(r, v.y) - paneH(r, v.h) / 2 })), to = nextStop({ floor: this.body.floor, things, windows, rug: { x: 0, z: rug.z } }, this.body, this.recent);
       if (!to) return null; this.recent = [...this.recent.slice(-2), to.key]; this.errand = { ...to, px: stageAt(r, to.x, 0)[0] }; return { x: this.errand.px, rest: to.rest };
     },
-    leap: (v) => { const k = this.f?.room.k ?? 1; return this.body.leap(v * k) / k; },
+    leap: (v, to) => { const f = this.f, k = f?.room.k ?? 1, b = this.body; return b.leap(v * k, f && to?.z !== undefined ? Math.atan2(worldX(f.room, to.x) - b.x, to.z * k - b.z) : undefined) / k; },
+    gap: (x, z) => { const f = this.f, b = this.body; return f ? Math.hypot(worldX(f.room, x) - b.x, z * f.room.k - b.z) / f.room.k : Infinity; },
+    mouth: () => { const r = this.f?.room, m = this.mouth; return r ? [...stageAt(r, m[0], m[1]), m[2] / r.k] : [0, 0, 0]; },
+    wand: () => { const r = this.f?.room, at = this.ctrl.basket; if (!r || !at) return null; const rest = tubAt(r, at)[2]; return { hand: (this.pointer.wandZ ?? rest) / r.k, rest: rest / r.k, deep: r.d / r.k }; },
     over: (fid) => { const t = this.furnish.furnitureOf(fid); return !!t && Math.abs(turnIn(t, this.body.x, this.body.z)[1]) < t.hz + 4; },
   };
   /** 엔진이 정한 가로 자리에 앞뒤를 더한다: 무엇을 하러 가는지에 따라 그 옆·그 앞으로 */
@@ -90,11 +96,12 @@ export class CatActor implements Figure {
     if (aim) return standable({ x, z: aim.stand }, b.floor);
     if (toy) return standable({ x, z: toy.z + 2 }, b.floor, toy.id);
     if (furn) { const e = spread(furn.hw, furn.hz, furn.yaw), over = Math.abs(x - furn.x) < e.x + 2; return standable({ x, z: over ? furn.z + e.z + 9 : furn.z }, b.floor); } // 가구 옆이면 나란히, 가구에 겹치면 그 앞
-    if (c?.activity === "window") return standable({ x, z: b.floor.back + 14 }, b.floor); if (this.waving(c)) return { x, z: wandZ(r) - 10 };
+    if (c?.activity === "window") return standable({ x, z: b.floor.back + 14 }, b.floor); const w = this.lure(c); if (w) { const d = Math.hypot(w[0] - b.x, w[2] - b.z), k = d > STALK ? (d - STALK) / d : 0; return standable({ x: b.x + (w[0] - b.x) * k, z: b.z + (w[2] - b.z) * k }, b.floor); }
     const e = this.errand; if (e && Math.abs(e.px - target) < 50 * f.stage.S) return e; this.errand = null; return standable({ x, z: b.z }, b.floor);
   }
   private toy(c: CatNow | null): Thing | null { const t = this.furnish.find(c?.near); return t?.grounded ? t : null; }
-  private waving = (c: CatNow | null) => c?.activity === "wand" && !!this.ctrl.wandLine?.out;
+  /** 쫓고 있는 낚싯대 장난감의 자리(세계). 바구니에 꽂혀 있으면 null */
+  private lure(c: CatNow | null): V3 | null { const t = c?.activity === "wand" ? this.ctrl.wandToy : null, r = this.f?.room; return t && r ? [worldX(r, t.x), worldY(r, t.y), t.z * r.k] : null; }
   private furnFor(c: CatNow | null, x: number): Furn | null { const kind = c?.activity && FURN_ACT[c.activity]; if (!kind) return null; return (this.furnish.things.filter((t) => t.type === "furniture" && (t as Furn).item.kind === kind) as Furn[]).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0] ?? null; }
 
   // ── 한 장 ──
@@ -110,12 +117,12 @@ export class CatActor implements Figure {
     const [x, y, z] = (this.at = this.stand(f, c, n, e)), root = this.rootAt(c, x, y, z), calmed = spell ? 1 - spell.sit : 1, still = 1 - this.body.walk, { rides } = this; rides.pose(f, c); const pose: CatPose = {
       t: f.ms / 1000, sit: Math.max(c.sit * still * (spell ? 0.85 : 1), spell?.sit ?? 0, rides.sit), nap: c.lie * calmed, loaf: Math.max(c.loaf * calmed * still, rides.loaf), reach: rides.legs, walk: this.body.walk * calmed, gait: this.body.gait, air: this.air * (1 - Math.max(rides.sit, rides.loaf)), yaw: this.body.yaw * calmed, pitch: spell?.nod ?? this.body.pitch, still: this.calm,
     }, M = catPose(pose, n.m, root);
-    this.nuzzle(f, c, M, e(8)); this.head = at3(M.head, [0, 19, 6]);
+    this.nuzzle(f, c, M, e(8)); this.head = at3(M.head, [0, 19, 6]); this.mouth = at3(M.head, [0, 14, 15]);
     const mood = spell && spell.sit > 0.4 ? spell.mood : moodOf(c); if (!this.calm) this.jelly.step(f.dt, { y, air, held, walk: this.body.walk, gait: this.body.gait, mood });
     const tail = this.tailOf(f, c, n, pose, M, y, e), parts: Part[] = [...this.figureOf(n, M, tail, mood), ...this.gearOf(n, M, tail, c, !!spell)], tip = this.magic(f, c, n, M, parts, spell, e);
     if (!this.morph.busy) rides.draw(f, c, { M, root, body: n.m.body, foot: n.m.legs[8], coat: hex2rgb(coatOf(look.cat).body), gold: GOLD, shine: SHINE, tip, dir: this.body.dir }, parts);
     if (this.jelly.alive) { const W = this.jelly.frame(x, y, z); for (const p of parts) p.m = mul(W, p.m); }
-    if (!this.morph.busy) { const props = this.acts.around(f, place(x, y - c.lift * r.k, z, this.fold), solid.flat), body = parts.length; if (this.gate.on) parts.push(...props); this.gate.press(f, parts, n.m.head); f.out.push(...(this.gate.on ? parts.splice(body) : props)); this.acts.toys(f); this.props.draw(f, c, [x, y, z], this.body.dir, at3(M.legs[c.turn < 0 ? 5 : 2], [0, 0, 0])); } this.gate.draw(f);
+    if (!this.morph.busy) { const props = this.acts.around(f, place(x, y - c.lift * r.k, z, this.fold), solid.flat), body = parts.length; if (this.gate.on) parts.push(...props); this.gate.press(f, parts, n.m.head); f.out.push(...(this.gate.on ? parts.splice(body) : props)); this.wandToy.draw(f); this.props.draw(f, c, [x, y, z], this.body.dir, at3(M.legs[c.turn < 0 ? 5 : 2], [0, 0, 0])); } this.gate.draw(f);
     this.parts = this.morph.busy || z < 14 ? [] : parts.map((p) => ({ m: p.m, d: p.mesh.data, head: !!p.head })); // 문을 지나는 몸은 못 잡는다(벽 너머로 끌려 나온다)
     const shade = this.morph.draw(f, parts); if (shade > 0.1 && c.on && !air) this.shelf.shade(f, x, y, z - 1, 12 * shade, 13 * shade); f.moving = true;
   }
@@ -140,16 +147,16 @@ export class CatActor implements Figure {
   private poseOf(f: Frame, c: CatNow, s: { x0: number; top: { x: number; z: number } | null; box: Furn | null; held: boolean; air: boolean; pane: V3 | null; toy: Thing | null; stride: number }): Pose {
     const b = this.body, cam = f.cam.yaw, riding = Rides.on(c), dg = c.gait - this.gait0, mill = s.box && c.mode === "walk" && dg > 0 && dg < 0.5 ? dg * MILL : 0, seat = s.top ?? s.box, toward = (x: number, z: number) => Math.atan2(x - b.x, z - b.z);
     const on: Pose["on"] = s.held ? "hand" : seat ? "seat" : s.air ? "air" : c.mode === "walk" ? "walk" : "floor";
-    const { aim, ride, face: desk } = this.props; let face: number | null = null;
+    const { aim, ride, face: desk } = this.props; let face: number | null = null; const lure = this.lure(c);
     if (ride?.on) face = ride.yaw; else if (desk !== null) face = desk; else if (aim && (c.mode === "act" || c.mode === "crouch" || c.mode === "idle")) face = toward(aim.at[0], aim.at[2]);
     else if (mill && s.box) face = s.box.yaw + (Math.sign(c.turn) * Math.PI) / 2; else if (s.held) face = cam + c.turn * 0.75; else if (riding) face = cam + c.turn * (Rides.seated(c) ? 0.8 : 1);
-    else if (c.mode === "act") face = s.pane ? toward(s.pane[0], 0) : s.toy ? toward(s.toy.x, s.toy.z) : this.waving(c) ? cam + c.turn * 1.1 : cam + c.turn * 0.75; else if (on === "seat" && !s.air) face = cam + c.turn * 0.75;
+    else if (lure) face = on !== "walk" && Math.hypot(lure[0] - b.x, lure[2] - b.z) > 5 ? toward(lure[0], lure[2]) : null; else if (c.mode === "act") face = s.pane ? toward(s.pane[0], 0) : s.toy ? toward(s.toy.x, s.toy.z) : cam + c.turn * 0.75; else if (on === "seat" && !s.air) face = cam + c.turn * 0.75;
     return { on, x: s.x0, seat: seat ? { x: seat.x, z: seat.z } : undefined, hand: s.held ? { z: this.pointer.handZ, k: c.hold[0], d: c.hold[1] } : undefined, face, cam, gaze: this.gazeOf(f, c, s.pane, s.toy), mill, stride: s.stride, glide: riding ? (c.fly?.home ? "home" : "here") : undefined };
   }
   /** 보는 것: 엔진이 고른 것을 입체의 자리로 옮긴다. 엔진이 두리번거릴 때는 들른 까닭(물건·창문)을 먼저 본다 */
   private gazeOf(f: Frame, c: CatNow, pane: V3 | null, toy: Thing | null): Gaze | null {
-    if (this.gate.on) return { yaw: this.body.dir, pitch: DUCK }; const h = this.head, r = f.room, g = c.gaze, eye = (p: V3 | null) => (p ? gazeTo(h, p) : null); if (!g && c.expr === "sleepy") return { yaw: this.body.dir, pitch: NOD }; if (pane) return gazeTo(h, pane); if (this.props.aim && Array.isArray(g)) return gazeTo(h, this.props.aim.at); if (g === "mouse") return eye(this.pointer.eyeing(h)); if (g === "away") return eye(this.pointer.eyeing(h, true));
-    if (g) { const u = (g[0] - c.x) * r.k, up = this.at[1] + (f.stage.floorY - c.lift - g[1]) * r.k; if (toy) return gazeTo(h, [toy.x, Math.min(up, toy.tall), toy.z]); if (this.waving(c)) return gazeTo(h, [worldX(r, g[0]), up, wandZ(r)]); return this.over(gazeTo(h, [this.at[0] + u * Math.cos(this.fold) + 11 * Math.sin(this.fold), up, this.at[2] - u * Math.sin(this.fold) + 11 * Math.cos(this.fold)])); }
+    if (this.gate.on) return { yaw: this.body.dir, pitch: DUCK }; const h = this.head, r = f.room, g = c.gaze, eye = (p: V3 | null) => (p ? gazeTo(h, p) : null); if (!g && c.expr === "sleepy") return { yaw: this.body.dir, pitch: NOD }; if (pane) return gazeTo(h, pane); if (this.props.aim && Array.isArray(g)) return gazeTo(h, this.props.aim.at); if (g === "mouse") return eye(this.pointer.eyeing(h)); const lure = g ? this.lure(c) : null; if (lure) return gazeTo(h, lure); if (g === "away") return eye(this.pointer.eyeing(h, true));
+    if (g) { const u = (g[0] - c.x) * r.k, up = this.at[1] + (f.stage.floorY - c.lift - g[1]) * r.k; if (toy) return gazeTo(h, [toy.x, Math.min(up, toy.tall), toy.z]); return this.over(gazeTo(h, [this.at[0] + u * Math.cos(this.fold) + 11 * Math.sin(this.fold), up, this.at[2] - u * Math.sin(this.fold) + 11 * Math.cos(this.fold)])); }
     if (this.lookLeft > 0 && this.errand?.look) return gazeTo(h, this.errand.look); return { yaw: this.body.dir + c.look[0] * 0.3, pitch: -c.look[1] * 0.14 };
   }
   /** 소품 판이 선 각: 활동 소품은 카메라를 따라 돌고, 입에 문 것과 걸으며 쓰는 것은 몸이 향한 쪽을 따라간다 */

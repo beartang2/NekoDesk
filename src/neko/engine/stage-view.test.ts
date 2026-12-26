@@ -27,7 +27,7 @@ it("누른 자리를 바꿔 읽고, null 이면 그대로다", () => {
   cv.dispatchEvent(new MouseEvent("pointerdown", { clientX: 40, clientY: 50, bubbles: true })); expect(seen).toContainEqual([40, 50]); const n = seen.length;
   c.setPointMap(null); cv.dispatchEvent(new MouseEvent("pointerdown", { clientX: 41, clientY: 50, bubbles: true })); expect(seen.length).toBe(n);
 });
-const picker = (over: Partial<NekoPicker> = {}): NekoPicker => ({ pick: () => null, cat: () => false, furnitureAt: () => null, ...over });
+const picker = (over: Partial<NekoPicker> = {}): NekoPicker => ({ pick: () => null, cat: () => false, furnitureAt: () => null, basket: () => false, ...over });
 const press = (t: string, x: number, y: number) => cv.dispatchEvent(Object.assign(new MouseEvent(t, { clientX: x, clientY: y, bubbles: true, cancelable: true }), { pointerId: 1, pointerType: "mouse" }));
 it("복셀: 보이는 물건을 눌러도 옮겨지지 않는다(옮기기는 꾸미기 모드). 네코를 누르면 잡힌다", () => {
   cv.setPointerCapture = () => {}; const moved: unknown[] = []; let hold = 0; c.on("decorMove", (m) => moved.push(m)); c.on("hold", () => { hold++; });
@@ -40,7 +40,7 @@ it("올라앉은 네코는 옮겨진 가구에 실려 간다", () => {
   const was = c.stage.cat!.x, f0 = c.stage.furniture[0].x; c.setFurniture(one(1) as never); expect(c.stage.cat!.x - was).toBeCloseTo(c.stage.furniture[0].x - f0, 0); expect(c.stage.cat!.lift).toBeGreaterThan(5);
 });
 it("입체 몸(setMover)이 있으면 바닥 걸음은 저쪽이 옮기고, 다 왔다고 하면 선다. 어슬렁거릴 곳도 저쪽이 고른다", () => {
-  const seen: number[] = []; let left = 5; c.setMover!({ walk: (_dt, x, target) => { seen.push(target); left--; return { x: x + 1, far: 1, done: left <= 0 }; }, pass: () => null, off: (x, want) => Math.abs(x - want) + 500, reach: () => null, roam: () => ({ x: 60, rest: 5 }), leap: (v) => v, over: () => true });
+  const seen: number[] = []; let left = 5; c.setMover!({ walk: (_dt, x, target) => { seen.push(target); left--; return { x: x + 1, far: 1, done: left <= 0 }; }, pass: () => null, off: (x, want) => Math.abs(x - want) + 500, reach: () => null, roam: () => ({ x: 60, rest: 5 }), leap: (v) => v, over: () => true, gap: (x: number) => Math.abs(x - c.stage.cat.x), mouth: () => [0, 0, 0], wand: () => null });
   const x0 = c.stage.cat.x; c.walkTo(x0 + 40); expect(c.stage.cat.mode).toBe("walk"); c.advance(0.2); expect(c.stage.cat.mode).toBe("idle"); expect(c.stage.cat.x).toBeCloseTo(x0 + 5, 1); expect(seen[0]).toBeCloseTo(x0 + 40, 0);
   left = 1e6; c.setWander(true); for (let i = 0; i < 600 && c.stage.cat.mode !== "walk"; i++) c.advance(0.1); expect(c.stage.cat.mode).toBe("walk"); c.setMover!(null);
 });

@@ -32,6 +32,7 @@ import { boxOf, pointIn } from "./local-box.js";
 import { Doorway } from "./doorway.js";
 import { DOOR_HIGH } from "./cat-door-art.js";
 import { voxelStage } from "./stage-scale.js";
+import { Lean, biteAt, rodTip, setDepth, stepString } from "./wand.js";
 import { pixelate, pixelCell, pixelFine, pixelInner, eyeSliver, PIXEL_DOTS, PIXEL_LOOK } from "./pixelate.js";
 
 export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 strict
@@ -544,7 +545,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const room = c.y - (84 + 18 * c.soft) * S - 4;
     if (room > 0) c.vy = -Math.min(-c.vy, Math.sqrt(2 * GRAV * S * room));
     c.vx = c.face * (prey ? clamp(Math.abs(prey.x - c.x) * 2.4, 90, 300) : c.jumpFromWalk ? 165 : 80) * S;
-    { const m = byMover(); if (m && !prey) c.vx = m.leap(Math.abs(c.vx)); } // 몸이 향한 쪽으로 뛴다
+    { const m = byMover(); if (m && !prey) c.vx = m.leap(Math.abs(c.vx)); else if (m && prey.z != null) c.vx = m.leap(clamp(m.gap(prey.x, prey.z) * 2.4, 90, 300) * S, prey); } // 몸이 향한 쪽으로, 깊이를 아는 것은 그쪽으로 뛴다
     if (c.perch && !prey) c.vx = c.face * 20 * S; // 창 위에선 제자리에서 폴짝(굴러떨어지지 않게)
     // 캣휠 안(레일 위)에선 머리 끝이 테 안쪽 원에 머무는 만큼만 제자리 폴짝(사용자: 안에서 뛰어 테를 뚫고 위로 나갔다).
     // 나오는 길은 활동이 끝날 때 등의 hopDown 하나다
@@ -5344,8 +5345,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
      바구니로 돌아간다. 잡은 동안 play 사건(wand)을 2.5초마다 알려 감독이 놀아주기로 받는다 —
      네코는 장난감 쪽으로 다가가 웅크렸다 뛰어올라 덮치고(pounce), 가끔 물어 잠깐 놓지 않는다. 화면 모드(마당)엔 없다 */
   const WAND_LEN = 66, WAND_N = 9, WAND_ROD = 60, WAND_TILT = 0.6; // 실 길이(S)·마디 수, 막대 길이(S)·기본 기울기(라디안, 위에서 무대 안쪽으로)
-  // { pts: [{x,y,ox,oy}], hand(손이 쥔 손잡이 끝 — 커서·손가락), handAt(그린 손잡이), tip(막대 끝), ang(막대 각, 0 = 위·+ = 오른쪽으로 기움),
-  //   side(기우는 쪽 ±1), pid, held, grabT(바구니에서 꺼내는 0~1), back(돌아가는 0~1), from, cueT, bite(초) }
+  // { pts: 실의 마디(wand.js), hand(손이 쥔 손잡이 끝 — 커서·손가락), handAt(그린 손잡이)·tip(막대 끝) = [가로, 아래, 앞], deep(앞뒤가 있나), lean(앞뒤로 기운 각), ang(막대 각, 0 = 위·+ = 오른쪽으로 기움),
+  //   side(기우는 쪽 ±1), pid, held, grabT(바구니에서 꺼내는 0~1), back(돌아가는 0~1), from, cueT, bite(초), grip(문 지 0.12초에 걸쳐 0~1) }
   let wand = null;
   const basketAt = () => [W - 46 * S, BASE_Y];
   const restTip = () => { const [bx, by] = basketAt(); return [bx - 20 * S, by - 60 * S]; };
@@ -5353,8 +5354,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   const restAng = () => { const t = restTip(), h = restHandle(); return Math.atan2(t[0] - h[0], h[1] - t[1]); };
   function wandInit() {
     const [tx, ty] = restTip(), seg = (WAND_LEN * S) / WAND_N;
-    wand = { pts: Array.from({ length: WAND_N + 1 }, (_, i) => ({ x: tx, y: ty + i * seg, ox: tx, oy: ty + i * seg })), tip: [tx, ty], hand: restHandle(), handAt: restHandle(), ang: restAng(), side: -1,
-      pid: null, held: false, grabT: 1, back: 0, from: null, cueT: -9, bite: 0 };
+    wand = { pts: Array.from({ length: WAND_N + 1 }, (_, i) => ({ x: tx, y: ty + i * seg, z: 0, ox: tx, oy: ty + i * seg, oz: 0 })), tip: [tx, ty, 0], hand: restHandle(), handAt: [...restHandle(), 0], deep: false, lean: new Lean(), ang: restAng(), side: -1,
+      pid: null, held: false, grabT: 1, back: 0, from: null, cueT: -9, bite: 0, grip: 0 };
   }
   // 바구니는 호스트가 켤 때만(setToys) — 앱 방·거실은 켜고, 하네스·초상화 등은 고양이만 그린다(실루엣 검사가 바구니를 조각으로 셌다)
   let toysOn = false;
@@ -5362,6 +5363,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function hitBasket(x, y) { if (!wandOn()) return false; const [bx, by] = basketAt(); return Math.abs(x - bx) < 24 * S && y > by - 64 * S && y < by + 4 * S; }
   /** 장난감(실 끝) 자리. 바구니에 놓여 있으면 null(쫓을 게 아니다) */
   const wandToy = () => (wand && (wand.held || wand.back > 0) ? wand.pts[wand.pts.length - 1] : null);
+  /** 장난감에서 머리까지. 입체 방이면 앞뒤도 닿아야 문다 */
+  const toyFrom = (t) => { const h = mover ? mover.mouth() : [cat.head.x, cat.head.y, 0]; return Math.hypot(t.x - h[0], t.y - h[1], t.z - h[2]); };
   function grabWand(e, el, x, y) {
     if (!wand) wandInit();
     // 손잡이 끝을 쥔다: 바구니에 있던 막대가 0.25초에 걸쳐 손으로 온다(grabT). 각은 바구니에 꽂힌 각에서 이어 돈다
@@ -5377,7 +5380,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function wandStep(dt) {
     if (!wandOn()) return;
     if (!wand) wandInit();
-    const w = wand, seg = (WAND_LEN * S) / WAND_N;
+    // 복셀 방이면 앞뒤도 있다: 손의 깊이는 저쪽이 마우스에서 읽어 준다. 바구니에 꽂힌 막대의 끝은 앞으로 기운다(실이 바구니를 안 뚫는다)
+    const w = wand, seg = (WAND_LEN * S) / WAND_N, deep = mover ? mover.wand() : null, restZ = deep ? deep.rest : 0, tipZ = deep ? restZ + 26 * S : 0;
+    if (!!deep !== w.deep) { w.deep = !!deep; setDepth(w.pts, tipZ, deep ? 0.6 * S : 0); w.handAt[2] = restZ; w.tip[2] = tipZ; w.lean.reset(); if (w.from) { w.from.hand[2] = restZ; w.from.tip[2] = tipZ; } }
     if (w.held && time - w.cueT > 2.5) { w.cueT = time; emit("play", { kind: "wand" }); } // 흔드는 동안 놀아주기를 잇는다
     if (w.held) {
       // 막대 방향: 위로, 무대 안쪽으로 기운다(손이 가운데를 40·S 넘게 넘어가야 쪽을 바꾼다 — 가운데서 막대가 흔들리지 않게).
@@ -5389,35 +5394,20 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const room = w.side > 0 ? W - 8 * S - hx : hx - 8 * S;
       if (L * Math.sin(a) > room && room > 0) a = Math.min(a, Math.asin(clamp(room / L, 0, 1)));
       w.ang = lerp(w.ang, w.side * a, 1 - Math.exp(-dt * 12));
-      const tip = [hx + Math.sin(w.ang) * L, hy - Math.cos(w.ang) * L];
+      const hand = [hx, hy, deep ? deep.hand : 0], tip = rodTip(hand, L, w.ang, deep ? w.lean.step(dt, hand[2], deep.deep, 500 * S, reduced.matches) : 0);
       w.grabT = Math.min(1, w.grabT + dt / 0.25);
       const e = smooth(w.grabT); // 바구니에서 꺼내는 동안은 꽂힌 자리에서 손으로 막대째 옮긴다
-      w.handAt = [lerp(w.from ? w.from.hand[0] : hx, hx, e), lerp(w.from ? w.from.hand[1] : hy, hy, e)];
-      w.tip = [lerp(w.from ? w.from.tip[0] : tip[0], tip[0], e), lerp(w.from ? w.from.tip[1] : tip[1], tip[1], e)];
+      w.handAt = hand.map((v, i) => lerp(w.from.hand[i], v, e)); w.tip = tip.map((v, i) => lerp(w.from.tip[i], v, e));
     } else if (w.back > 0) { // 놓으면 바구니로: 0.45초에 걸쳐 손잡이·끝을 같이(막대째)
       w.back = Math.min(1, w.back + dt / 0.45);
-      const e = smooth(w.back), rt = restTip(), rh = restHandle();
-      w.handAt = [lerp(w.from.hand[0], rh[0], e), lerp(w.from.hand[1], rh[1], e)];
-      w.tip = [lerp(w.from.tip[0], rt[0], e), lerp(w.from.tip[1], rt[1], e)];
+      const e = smooth(w.back), rt = [...restTip(), tipZ], rh = [...restHandle(), restZ];
+      w.handAt = rh.map((v, i) => lerp(w.from.hand[i], v, e)); w.tip = rt.map((v, i) => lerp(w.from.tip[i], v, e));
       if (w.back >= 1) { w.back = 0; w.ang = restAng(); }
-    } else { w.tip = restTip(); w.handAt = restHandle(); w.ang = restAng(); }
+    } else { w.tip = [...restTip(), tipZ]; w.handAt = [...restHandle(), restZ]; w.ang = restAng(); w.lean.reset(); }
     w.bite = Math.max(0, w.bite - dt);
-    // 줄: 베를레(속도 = 이번 자리 − 지난 자리, 조금 줄인다) + 중력, 마디 길이 맞추기. 첫 마디는 막대 끝, 물고 있으면 끝 마디는 입
-    const g = 900 * S * dt * dt, P = w.pts, last = P.length - 1;
-    for (let i = 1; i <= last; i++) {
-      const p = P[i], vx = (p.x - p.ox) * 0.985, vy = (p.y - p.oy) * 0.985;
-      p.ox = p.x; p.oy = p.y; p.x += vx; p.y += vy + g;
-    }
-    P[0].x = w.tip[0]; P[0].y = w.tip[1];
-    const bitePt = w.bite > 0 ? mouthPt() : null;
-    for (let k = 0; k < 6; k++) {
-      for (let i = 0; i < last; i++) {
-        const a = P[i], b = P[i + 1], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1e-6, f = (d - seg) / d;
-        if (i === 0) { b.x -= dx * f; b.y -= dy * f; } else { a.x += dx * f * 0.5; a.y += dy * f * 0.5; b.x -= dx * f * 0.5; b.y -= dy * f * 0.5; }
-      }
-      if (bitePt) { P[last].x += (bitePt[0] - P[last].x) * 0.5; P[last].y += (bitePt[1] - P[last].y) * 0.5; } // 입으로 끌려온다(순간이동 없이)
-      for (let i = 1; i <= last; i++) P[i].y = Math.min(P[i].y, BASE_Y - 2 * S); // 바닥 위
-    }
+    let bite = w.bite > 0 && !deep ? [...mouthPt(), 0] : null; w.grip = w.bite > 0 ? Math.min(1, w.grip + dt / 0.12) : 0;
+    if (w.bite > 0 && deep && !(bite = biteAt(w.pts[WAND_N], w.tip, mover.mouth(), smooth(w.grip), WAND_LEN * S, 50 * S))) w.bite = 0; // 너무 멀어지면 입에서 빠진다
+    stepString(w.pts, w.tip, { g: 900 * S * dt * dt, seg, floor: BASE_Y - 2 * S, wall: deep ? 3 * S : null, bite });
   }
   /** 바구니(바닥 구석)와 거기 꽂힌 막대 — 잡지 않았을 때. 맨 위 겹(draw 끝) */
   function drawBasket() {
@@ -5457,21 +5447,21 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const c = cat, t = wandToy();
       if (!t) return; // 바구니에 놓였다: 지켜본다
       if (wand.bite > 0) { if (GROUND.has(c.mode) && c.mode !== "land") setMode("act"); return; } // 물었다
-      const dx = t.x - c.x, dir = Math.sign(dx) || c.face, ax = Math.abs(dx), want = clamp(t.x - dir * 80 * S, walkLo(), walkHi());
+      const dx = t.x - c.x, dir = Math.sign(dx) || c.face, m = byMover(), ax = m ? m.gap(t.x, t.z) : Math.abs(dx), want = clamp(t.x - dir * 80 * S, walkLo(), walkHi()); // 입체 방이면 앞뒤까지 잰 거리. 몸은 장난감 앞 80·S 로 간다(actor)
       if (c.mode === "walk") {
         if (ax < 150 * S || offBy(want) < 8 * S) { c.vx = 0; c.speed = 0; setMode("idle"); }
         else if (Math.abs(want - c.target) > 20 * S) walkTo(want);
         return;
       }
       if (ax > 170 * S) { if (c.modeT > 0.2) walkTo(want); return; }
-      if (dir !== c.face && c.modeT > 0.2) { c.face = dir; setMode("idle"); return; }
+      if (dir !== c.face && c.modeT > 0.2 && (!m || Math.abs(dx) > 25 * S)) { c.face = dir; setMode("idle"); return; } // 입체 방에서 거의 앞뒤에 있으면 좌우를 안 따진다(몸이 스스로 본다)
       // 닿을 높이(바닥에서 170·S 안)면 웅크렸다(엉덩이 씰룩) 덮친다. 가끔(35%) 닿으면 문다
-      if (A.cool <= 0 && c.modeT > 0.3 && t.y > floorY - 170 * S) { c.pounce = { x: t.x, y: t.y }; A.cool = rand(1, 1.8); A.tryBite = Math.random() < 0.35; jump(); }
+      if (A.cool <= 0 && c.modeT > 0.3 && t.y > floorY - 170 * S) { c.pounce = { x: t.x, y: t.y, ...(m ? { z: t.z } : {}) }; A.cool = rand(1, 1.8); A.tryBite = Math.random() < 0.35; jump(); }
     },
     step(A, dt) {
       A.cool -= dt;
       const t = wandToy(), c = cat;
-      if (t && A.tryBite && c.mode === "air" && wand.held && Math.hypot(t.x - c.head.x, t.y - c.head.y) < 50 * S) { A.tryBite = false; wand.bite = rand(1, 1.6); emit("wandBite"); } // 무는 순간 한 번(호스트가 놀이 게이지 +5)
+      if (t && A.tryBite && c.mode === "air" && wand.held && toyFrom(t) < 50 * S) { A.tryBite = false; wand.bite = rand(1, 1.6); emit("wandBite"); } // 무는 순간 한 번(호스트가 놀이 게이지 +5)
       if (c.mode === "act" && !(wand && wand.bite > 0)) setMode("idle");
     },
     look(A) { const t = wandToy(); return t ? [t.x, t.y] : null; },
@@ -10034,9 +10024,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (decorDrag) { decorDrag.x = rx(decorDrag.x); decorDrag.bottom = ry(decorDrag.bottom); decorDrag.dx *= k; decorDrag.dy *= k; }
     if (wand) { // 낚싯대: 손잡이에서 본 모양 그대로(바구니에 있으면 새 바구니 자리, 쥐었거나 돌아가는 중이면 무대 비율 자리)
       const w = wand, a0 = w.handAt, a1 = w.held || w.back > 0 ? [rx(a0[0]), ry(a0[1])] : restHandle();
-      const at = (p) => [a1[0] + (p[0] - a0[0]) * k, a1[1] + (p[1] - a0[1]) * k];
+      const at = (p) => [a1[0] + (p[0] - a0[0]) * k, a1[1] + (p[1] - a0[1]) * k, ...p.slice(2)];
       for (const p of w.pts) { [p.x, p.y] = at([p.x, p.y]); [p.ox, p.oy] = at([p.ox, p.oy]); }
-      w.tip = at(w.tip); w.hand = at(w.hand); w.handAt = a1;
+      w.tip = at(w.tip); w.hand = at(w.hand); w.handAt = [...a1, a0[2]];
       if (w.from) { w.from.hand = at(w.from.hand); w.from.tip = at(w.from.tip); }
     }
     // 가구 위: 그 면에서의 자리 그대로(무대 비율로 옮기면 면 밖으로 나가 다시 켰을 때 떨어진다). 몸에 딸린 점과 같이
@@ -10610,6 +10600,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /** 이 점이 네코인가·어느 물건인가. 복셀이면 보이는 입체로 저쪽이 답하고(앞에 있는 것이 이긴다), 아니면 2D 자리로 */
   const vox = () => !!(picker && !WORLD);
   const catAt = (e, x, y) => (vox() ? !AWAY && !doorway.between && picker.cat(...rawOf(e)) : hitCat(x, y));
+  const basketAtPoint = (e, x, y) => (vox() ? wandOn() && picker.basket(...rawOf(e)) : hitBasket(x, y));
   const decorAtPoint = (e, x, y) => (vox() ? picker.pick(...rawOf(e)) : hitDecor(x, y));
   let pointMap = null; // 복셀 무대: 화면에서 누른 자리 → 2D 무대 자리(setPointMap)
   let picker = null; // 복셀 무대: 무엇을 가리켰는지 보이는 입체로 답한다(setPicker). 물건 옮기기는 저쪽의 꾸미기 모드가 한다
@@ -10703,7 +10694,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       }
       try { el.setPointerCapture(e.pointerId); } catch { /* 이미 끝난 포인터: 캡처 없이도 끌린다 */ }
       el.classList.add("dragging"); e.preventDefault(); emit("hold", true);
-    } else if (hitBasket(x, y)) { // 낚싯대: 바구니를 누르면 막대가 손을 따라온다(바구니에 선물이 겹치면 선물이 먼저)
+    } else if (basketAtPoint(e, x, y)) { // 낚싯대: 바구니를 누르면 막대가 손을 따라온다(바구니에 선물이 겹치면 선물이 먼저)
       grabWand(e, el, x, y);
     } else if (hitFurniture(x, y)) { // 가구: 끌 수 없다. 터치·펜으로 꾹 누르면 '치우기'(마우스는 우클릭)
       const id = hitFurniture(x, y);
@@ -10740,7 +10731,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       press.el.classList.add("dragging");
       grab(); emit("grab");
     }
-    if (!press) el.classList.toggle("can-grab", catAt(e, x, y) || !!hitCarry(x, y) || (!vox() && !!hitDecor(x, y)) || hitBasket(x, y) || hitBalloon(x, y) >= 0 || hitRideBubble(x, y) || hitBubble(x, y) >= 0);
+    if (!press) el.classList.toggle("can-grab", catAt(e, x, y) || !!hitCarry(x, y) || (!vox() && !!hitDecor(x, y)) || basketAtPoint(e, x, y) || hitBalloon(x, y) >= 0 || hitRideBubble(x, y) || hitBubble(x, y) >= 0);
   }
   let furnHold = null; // 가구 꾹 누르기(터치): 움직이거나 떼면 접는다
   function endPress(e) {
@@ -11191,8 +11182,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     setToys(on) { toysOn = !!on; if (!toysOn && wand && wand.held) releaseWand(null); if (!paused) draw(); },
     /** 시험용: 낚싯대 장난감(실 끝) 자리와 물렸는지. 바구니에 놓였으면 null */
     /** 낚싯대 막대와 실의 자리(무대 px). out = 바구니에서 나와 있나. 복셀 방이 입체로 그린다 */
-    get wandLine() { return wandOn() && wand ? { hand: wand.handAt.slice(), tip: wand.tip.slice(), line: wand.pts.map((p) => [p.x, p.y]), out: wand.held || wand.back > 0 } : null; },
-    get wandToy() { const t = wandToy(); return t ? { x: t.x, y: t.y, bite: wand.bite > 0, tip: wand.tip.slice(), hand: wand.handAt.slice() } : null; },
+    get wandLine() { return wandOn() && wand ? { hand: wand.handAt.slice(), tip: wand.tip.slice(), line: wand.pts.map((p) => [p.x, p.y, p.z]), out: wand.held || wand.back > 0, held: wand.held } : null; },
+    get wandToy() { const t = wandToy(); return t ? { x: t.x, y: t.y, z: t.z, bite: wand.bite > 0, tip: wand.tip.slice(), hand: wand.handAt.slice() } : null; },
     /** 시험용: 바구니 자리(가운데·바닥) */
     get basket() { return wandOn() ? basketAt() : null; },
     /** 벽에 건 선물만 그릴 캔버스(호스트가 정지 가구 층 밑에 둔다). null 이면 고양이 캔버스에 */
