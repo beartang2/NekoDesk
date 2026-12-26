@@ -482,6 +482,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
    */
   let mover = null;
   const byMover = () => (mover && !WORLD && !cat.perch && !cat.treadmill ? mover : null);
+  /** 입체 몸이 옮긴 만큼 따라간다. 숫자가 아닌 값은 안 받는다: 한 번 섞이면 자세와 시선까지 번져 네코가 사라진다 */
+  function follow(dt, r) { const c = cat; if (!Number.isFinite(r.x + r.far)) return; c.vx = (r.x - c.x) / dt; c.x = r.x; c.gait += r.far / (STRIDE * S); }
   /* ----- 방 ↔ 거실 고양이 문(차례는 doorway, 셈은 cat-door, 그림은 cat-door-art) ----- */
   const doorway = new Doorway({
     view: () => ({ W, S, floorY: BASE_Y }), x: () => cat.x, mover: () => byMover(), calm: () => reduced.matches, pace: () => WALK * S * feel.walk,
@@ -496,7 +498,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const go = !there && c.turn.x * c.face > 0.75; if (c.mode !== (go ? "walk" : "idle")) setMode(go ? "walk" : "idle");
       c.speed = lerp(c.speed, go ? pace : 0, 1 - Math.exp(-dt * 6)); c.vx = go ? c.face * c.speed * clamp(Math.abs(dx) / (26 * S), 0.3, 1) : 0; c.x += c.vx * dt; c.gait += (Math.abs(c.vx) * dt) / (STRIDE * S); return there;
     },
-    moved(dt, r) { const c = cat; if (c.mode !== "walk") setMode("walk"); c.vx = (r.x - c.x) / dt; c.x = r.x; c.gait += r.far / (STRIDE * S); },
+    moved(dt, r) { if (cat.mode !== "walk") setMode("walk"); follow(dt, r); },
     place: (x, dir) => standAt(x, dir), stand() { cat.x = clamp(cat.x, 70 * S, W - 70 * S); setMode("idle"); }, bare: () => !mover && voxelStage(ROOM_PLACE),
     high() { // 모자를 쓰거나 큰 것을 물었으면 그만큼 높은 문
       const over = Math.max(0, ...hatLine().map((p) => -27 - p[1])), top = carryBox ? (floorY - carryBox.y) / S + 5 : 0; return Math.min(Math.max(DOOR_HIGH + over, top), BASE_Y / S - 24);
@@ -960,7 +962,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         const body = byMover();
         if (body) {
           const w = body.walk(dt, c.x, c.target, pace, !!c.heed);
-          c.vx = (w.x - c.x) / dt; c.x = w.x; c.speed = pace; c.gait += w.far / (STRIDE * S);
+          follow(dt, w); c.speed = pace;
           if (w.done) { c.vx = 0; c.speed = 0; c.trot = false; setMode("idle"); }
           break;
         }

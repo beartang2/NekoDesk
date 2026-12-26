@@ -35,12 +35,12 @@ export class Gate {
   get cut() { const a = this.at; if (!a || a.door.grow < 1) return null; return { key: `${a.x}|${a.open.half}|${a.open.high}`, hit: (x0: number, x1: number, y0: number, y1: number) => cutsWall(a.open, x0 - a.x, x1 - a.x, y0, y1) }; }
   /** 셰이더에 알리는 구멍: 벽 너머의 몸은 이리로만 보인다 */
   hole(f: Frame) { const a = this.at, { yaw, pitch } = f.cam; return a && a.door.grow >= 1 ? { x: a.x, half: a.open.half * DOOR_S, high: a.open.high * DOOR_S, round: ROUND * DOOR_S, eye: [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)] as const } : undefined; }
-  /** 문을 지나는 걸음 한 스텝. 나갈 때는 문 앞까지 가서 벽을 보고 섰다가 열리면 들어간다. 꼬리까지 다 지났으면 true, 이 문을 아직 안 세웠으면 null */
-  walk(dt: number, b: Body, door: CatDoor, pace: number): boolean | null {
-    const a = this.at; if (a?.door !== door) return null; const { x } = a;
-    if (door.way > 0) { if (!this.near) { this.near = true; b.set(x, -DEEP, 0); } b.cross(dt, x, 1, door.open ? pace : 0); return b.z >= FRONT + 8; }
-    if (!this.near) { this.near = b.step(dt, { x, z: FRONT }, pace); return false; }
-    b.cross(dt, x, -1, door.open ? pace : 0); return b.z <= -DEEP;
+  /** 문을 지나는 걸음 한 스텝. 나갈 때는 문 앞까지 가서 벽을 보고 섰다가 열리면 들어간다. far = 걸은 거리(문 너머에 세우는 것은 걸음이 아니다), done = 꼬리까지 다 지났다. 이 문을 아직 안 세웠으면 null */
+  walk(dt: number, b: Body, door: CatDoor, pace: number): { far: number; done: boolean } | null {
+    const a = this.at; if (a?.door !== door) return null; const { x } = a, inward = door.way > 0; if (inward && !this.near) { this.near = true; b.set(x, -DEEP, 0); }
+    const from = { x: b.x, z: b.z }, walked = (done: boolean) => ({ far: Math.hypot(b.x - from.x, b.z - from.z), done });
+    if (!this.near) { this.near = b.step(dt, { x, z: FRONT }, pace); return walked(false); }
+    b.cross(dt, x, door.way, door.open ? pace : 0); return walked(inward ? b.z >= FRONT + 8 : b.z <= -DEEP);
   }
   /** 몸에 밀린 문짝과 그 밑에서 접힌 귀. head = 제 귀 모양의 머리(접혔으면 그 머리로 바꿔 끼운다) */
   press(f: Frame, parts: Part[], head: MeshData) {

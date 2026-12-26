@@ -90,3 +90,8 @@ it("문짝이 멎은 뒤에야 가라앉는다", () => {
   const c = make(); run(c, 0.5); let most = 0, saw = 0; const look = () => { const d = way.door; if (d?.phase === "sink") { saw++; most = Math.max(most, Math.abs(d.flap.a)); } };
   c.leave("right"); run(c, 20, () => { look(); return c.stage.out && !c.stage.door; }); c.enterFrom("left"); run(c, 20, () => { look(); return !way.busy && !way.door; }); expect(saw).toBeGreaterThan(20); expect(most).toBeLessThan(0.035); c.destroy();
 });
+it("입체 몸이 숫자가 아닌 값을 줘도 네코의 자세와 시선에 섞이지 않는다", () => {
+  const c = make(), nan = { x: NaN, far: NaN, near: true, done: false }, bad = (o: object): string[] => Object.entries(o).flatMap(([k, v]) => (typeof v === "number" ? (Number.isFinite(v) ? [] : [k]) : v && typeof v === "object" ? bad(v) : []));
+  let n = 0; c.setMover!({ walk: (_: number, at: number) => ({ ...nan, x: at, done: n++ > 5 }), pass: () => ({ ...nan, x: 30, done: n++ > 60 }), off: (a: number, b: number) => Math.abs(a - b), reach: () => null, roam: () => null } as never);
+  c.enterFrom("left"); run(c, 6); expect(bad(c.stage.cat)).toEqual([]); c.destroy();
+});
