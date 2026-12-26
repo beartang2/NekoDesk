@@ -15,7 +15,7 @@
   from { transform: translateX(100%); }
   to { transform: none; }
 }
-/* 닫기(뒤로·X): 들어온 쪽으로 밀려 나간다(들어올 때보다 짧게). 손짓으로 닫은 장은 이미 그 자리라 안 움직인다 */
+/* 닫기(뒤로·X): 들어온 쪽으로 밀려 나간다(들어올 때보다 짧게). 손짓으로 닫은 장은 손을 뗀 자리에서 이어 나간다(lib/phone 이 적어 둔 transform 이 시작점) */
 .phone-panel--out {
   pointer-events: none;
   animation: phone-panel-out 0.22s var(--ease-sheet) forwards;

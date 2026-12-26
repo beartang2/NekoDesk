@@ -43,7 +43,7 @@ export function phoneCloseAll(): void {
  * 가계부(docs/neko-ledger.md §9)도 맥 창과 같은 본문(LedgerPage)을 이 한 장에 띄운다.
  */
 export function PhonePanel() {
-  // 닫으면 밀려 나가는 동안(PANEL_OUT_MS) 마지막 장을 붙든다. 손짓으로 닫을 땐 이미 화면 밖이라(lib/phone) 그대로 빠진다
+  // 닫으면 밀려 나가는 동안(PANEL_OUT_MS) 마지막 장을 붙든다. 손짓으로 닫으면 손을 뗀 자리에서 이어 나간다(lib/phone)
   const [kind, leaving] = useLeaving(usePhonePanel((s) => s.kind), PANEL_OUT_MS);
   // 열린 채 다른 장으로 바뀌면(장 안에서 연 장·뒤로) 본문이 떠오르며 들어온다. 처음 열 땐 장이 통째로 밀려 들어온다
   const seen = useRef<{ kind: typeof kind; swapped: boolean }>({ kind: null, swapped: false });

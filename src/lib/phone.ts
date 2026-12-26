@@ -184,7 +184,7 @@ export function closeSheet(): void {
  * 끄는 동안은 움직이는 장 하나에 transform(가림막은 opacity)만 바로 적는다 — 문서 맨 위의 변수로 그리면 프레임마다 화면 전체가
  * 다시 계산돼 버벅였다. html 의 drag-* 는 끄는 동안 전환을 끄고, 놓으면 떼어 남은 거리를 전환이 마저 간다.
  */
-function watchEdgeDrags(root: HTMLElement): void {
+export function watchEdgeDrags(root: HTMLElement): void {
   const EDGE = 28, LOCK = 10, FLICK = 0.4; // px, px, px/ms
   type Kind = "drawer" | "sheet" | "panel";
   type Drag = { kind: Kind; opening: boolean; dir: 1 | -1; w: number; x0: number; y0: number; locked: boolean; open: number; lastX: number; lastT: number; v: number };
@@ -201,6 +201,12 @@ function watchEdgeDrags(root: HTMLElement): void {
   const drawerWidth = () => Math.min(window.innerWidth * 0.86, 340);
   const el = (sel: string) => document.querySelector<HTMLElement>(sel);
   const SOFT = "transform var(--soft-dur) var(--soft)";
+  // 새 장이 뜨면 손짓이 적어 둔 자리를 지운다. 닫힌 장은 나가는 동안 같은 요소로 남아 있어(PhonePanel useLeaving), 자리가 남으면 새 장이 화면 밖에 뜬다
+  usePhonePanel.subscribe((s, was) => {
+    if (!s.kind || s.kind === was.kind) return;
+    const panel = el(".phone-panel");
+    panel?.style.removeProperty("transform"); panel?.style.removeProperty("transition");
+  });
 
   const paint = (d: Drag) => {
     const p = d.open / d.w;
@@ -299,12 +305,12 @@ function watchEdgeDrags(root: HTMLElement): void {
     if (d.kind === "panel") {
       const panel = el(".phone-panel");
       if (!panel) return;
+      // 닫힘은 놓는 순간 바로 적는다(사용자 2026-12-26: 뒤로 갔다가 바로 메뉴를 고르면 꼬였다 — 전엔 다 밀려 나간 뒤에 적어, 그 사이에 고른 장이
+      // 화면 밖에 뜨거나 무시됐다). 남은 거리는 나가는 애니메이션(phone-panel--out)이 지금 자리에서 간다
+      if (!open) { usePhonePanel.getState().close(); return; }
       panel.style.transition = SOFT;
-      panel.style.transform = open ? "" : "translateX(100%)";
-      later(460, () => {
-        if (open) panel.style.removeProperty("transition");
-        else usePhonePanel.getState().close();
-      });
+      panel.style.transform = "";
+      later(460, () => panel.style.removeProperty("transition"));
       return;
     }
     if (open) { // 남은 거리를 전환이 간다
