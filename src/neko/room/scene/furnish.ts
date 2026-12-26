@@ -13,7 +13,8 @@ import { hangY, xIn, type V3 } from "../../voxel/voxel-room";
 import { madeOf, useVoxelMade } from "../../voxel/voxelMade";
 import type { Carry } from "./arrange";
 import { ease, worldY, type Frame, type StageNow } from "./frame";
-import { growOf, panelOf, popOf, textOf, type Kept, type Shelf } from "./shelf";
+import { panelOf } from "./panel";
+import { growOf, popOf, textOf, type Kept, type Shelf } from "./shelf";
 
 /** 45도 하나 */
 export const TURN = Math.PI / 4;

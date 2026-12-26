@@ -98,6 +98,7 @@ export function glowBox(shape: GiftShape): [number, number, number, number] | nu
 export function motionNow(): number | null;
 
 /** 액자에 넣은 그림(앞의 두 도형이 틀·속지, 뒤가 그림)을 틀과 그림으로 가른다. 액자 모양이 아니거나 그림이 사진(img)이면 null */
+export function matOf(shape: GiftShape): { x: number; y: number; w: number; h: number } | null;
 export function framedOf(shape: GiftShape): { frame: GiftShape; picture: GiftShape } | null;
 
 /** 픽셀 모드의 작은 타원(바닥 그림자·압정): 문맥에 도트 표시가 있으면 그 도트 칸으로 채우고 true, 없으면 false(원래대로 그린다) */

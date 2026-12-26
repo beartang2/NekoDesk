@@ -616,15 +616,18 @@ function paintPixel(ctx, shape, m, cell, fine, t, flat, frame) {
  * 면은 위가 밝고 아래가 살짝 어두운 입체로 — 고양이 털처럼 선 없이 덩어리로 읽히게. 선·점은 고른 색 그대로.
  * t = 움직임 시각(motionNow) — 주면 mv 가 적힌 도형이 움직이고, 없으면 멈춘 그림(썸네일·정지 그림 층)
  */
+/** 액자의 속지(그림이 놓이는 네모): 앞의 두 도형이 가운데가 같은 큰 네모(나무 틀)와 작은 네모일 때 그 작은 네모. 아니면 null */
+export function matOf(shape) {
+  const [a, b] = shape.parts;
+  return b && a.t === "rrect" && b.t === "rrect" && a.x === b.x && a.y === b.y && b.w < a.w && b.h < a.h && !a.rot && !b.rot ? b : null;
+}
 /**
  * 액자에 넣은 그림(네코가 그린 그림 — neko-drawing 의 framed)을 틀과 그림으로 가른다: 앞의 두 도형이 나무 틀과 속지(같은 가운데의 큰 네모·작은 네모)이고
  * 그 뒤가 그림이다. 저장된 선물엔 표시가 따로 없어 모양으로 알아본다(액자 선물일 때만 부른다). 액자 모양이 아니면 null.
  * 사진·낙서 액자(img)는 그림이 도형이 아니라 가를 것이 없다
  */
 export function framedOf(shape) {
-  const [a, b] = shape.parts;
-  const ok = !shape.img && shape.parts.length > 2 && a.t === "rrect" && b.t === "rrect" && a.x === b.x && a.y === b.y && b.w < a.w && b.h < a.h && !a.rot && !b.rot;
-  return ok ? { frame: { v: 1, parts: shape.parts.slice(0, 2) }, picture: { v: 1, parts: shape.parts.slice(2) } } : null;
+  return !shape.img && shape.parts.length > 2 && matOf(shape) ? { frame: { v: 1, parts: shape.parts.slice(0, 2) }, picture: { v: 1, parts: shape.parts.slice(2) } } : null;
 }
 
 /**

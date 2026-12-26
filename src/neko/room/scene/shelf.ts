@@ -1,9 +1,8 @@
 /** 물건의 블록 덩어리를 만들어 두고 다시 쓰는 곳. 모양이 바뀐 것만 새로 만들고, 방에서 빠진 것은 버린다 */
-import { drawShape, shapeBounds, type GiftShape } from "../../engine/gift-shape";
+import { shapeBounds, type GiftShape } from "../../engine/gift-shape";
 import { motionOf } from "../../engine/stir";
 import { mul, place, type GpuMesh, type Mat4, type VoxelView } from "../../voxel/voxel-gl";
-import { Grid } from "../../voxel/voxel-grid";
-import { MeshBuilder, meshOf } from "../../voxel/voxel-mesh";
+import { MeshBuilder } from "../../voxel/voxel-mesh";
 import { SCALE, glowDisc, propMatrices, shadowAt, shadowDisc, type Prop } from "../../voxel/voxel-prop";
 import type { RGB } from "../../voxel/voxel-room";
 import type { Frame } from "./frame";
@@ -26,15 +25,6 @@ export function growOf(n: Kept, was: GiftShape, kind: "gift" | "furniture"): num
 export function popOf(n: Kept, ms: number): number {
   if (!n.born) return 1; const t = (ms - n.born) / 450; if (t >= 1) { n.born = undefined; return 1; }
   const u = Math.max(0, t) - 1; return 0.6 + 0.4 * (1 + 2.7 * u ** 3 + 1.7 * u ** 2);
-}
-/** 액자·낙서처럼 그림이 든 것: 그림을 잔 블록 판으로 옮긴다 */
-export function panelOf(shape: GiftShape): Prop | null {
-  const b = shapeBounds(shape), n = 22, u = n / Math.max(b.w, b.h, 1), w = Math.max(1, Math.round(b.w * u)), h = Math.max(1, Math.round(b.h * u)), Q = 6, big = document.createElement("canvas"), small = document.createElement("canvas");
-  big.width = w * Q; big.height = h * Q; small.width = w; small.height = h; const g = big.getContext("2d"), s = small.getContext("2d", { willReadFrequently: true }); if (!g || !s) return null;
-  drawShape(g, shape, -b.x0 * u * Q, h * Q - (b.top + b.h) * u * Q, u * Q, 0); s.drawImage(big, 0, 0, w, h);
-  const px = s.getImageData(0, 0, w, h).data, grid = new Grid(0.8);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const q = (y * w + x) * 4; if (px[q + 3] > 110) for (let z = 0; z < 2; z++) grid.set(x, h - 1 - y, z, { c: [px[q], px[q + 1], px[q + 2]], a: 1, e: false }); }
-  if (!grid.cells.size) return null; const o = grid.bounds(); return { parts: [{ mesh: meshOf(grid), grid, axis: [0, 0, 0] }], min: o.min, max: o.max, blocks: grid.cells.size };
 }
 
 export class Shelf {

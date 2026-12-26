@@ -3,7 +3,7 @@ import type { Cell, Grid } from "./voxel-grid";
 
 /** 꼭짓점 하나 = 자리 3 · 면 방향 3 · 색 4(0~1, 비침) · 그늘 1(2 = 스스로 빛남) */
 export const STRIDE = 11;
-export interface MeshData { v: Float32Array; i: Uint32Array; /** 비치는 면이 있나(뒤에 그린다) */ sheer: boolean }
+export interface MeshData { v: Float32Array; i: Uint32Array; /** 비치는 면이 있나(뒤에 그린다) */ sheer: boolean; /** 색 대신 이 그림을 입힌다(색 칸의 앞 둘이 그림의 가로·세로 자리). 그늘은 안 진다 */ pic?: HTMLCanvasElement }
 
 const DIRS: readonly [number, number, number][] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 /** 면마다 네 꼭짓점(0/1)과 그 면 안의 두 방향 */
@@ -18,6 +18,8 @@ const grain = (i: number, j: number, k: number) => { const v = Math.sin(i * 127.
 /** 여러 덩이를 하나로 합쳐 담는 그릇 */
 export class MeshBuilder {
   private v: number[] = []; private i: number[] = []; private sheer = false;
+  /** 그림 한 장을 네모에 붙인다(왼쪽 아래부터 시계 반대 방향, 앞이 +z) */
+  picture(pts: readonly (readonly number[])[], pic: HTMLCanvasElement): MeshData { [[0, 1], [1, 1], [1, 0], [0, 0]].forEach(([u, v], q) => this.v.push(pts[q][0], pts[q][1], pts[q][2], 0, 0, 1, u, v, 0, 1, 2)); this.i.push(0, 1, 2, 0, 2, 3); return { ...this.done(), pic }; }
   quad(pts: readonly (readonly number[])[], n: readonly number[], c: readonly number[], a: number | readonly number[] = 1, lit: number | readonly number[] = 1) {
     const at = this.v.length / STRIDE, A = typeof a === "number" ? [a, a, a, a] : a, L = typeof lit === "number" ? [lit, lit, lit, lit] : lit;
     pts.forEach((p, q) => this.v.push(p[0], p[1], p[2], n[0], n[1], n[2], c[0] / 255, c[1] / 255, c[2] / 255, A[q], L[q]));

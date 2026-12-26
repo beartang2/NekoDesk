@@ -54,15 +54,15 @@ in vec3 p;in vec3 n;in vec4 c;in float l;uniform mat4 cam,m;out vec3 N;out vec4 
 void main(){N=mat3(m)*n;C=c;L=l;vec4 q=m*vec4(p,1.);Q=q.xyz;gl_Position=cam*q;}`;
 // 그늘은 검정이 아니라 보랏빛 갈색 쪽으로(2D 그림의 그늘과 같은 규칙, gift-shape INK)
 const FS = `#version 300 es
-precision highp float;in vec3 N;in vec4 C;in float L;in vec3 Q;uniform vec3 sun,shade;uniform float deep;uniform vec4 ink;uniform vec2 room;out vec4 o;
-void main(){if(ink.a>0.){if(Q.y<.7||Q.z<.4||Q.z>room.y||abs(Q.x)>room.x*.5)discard;o=vec4(ink.rgb*ink.a,ink.a);return;}vec3 c=C.rgb;if(L<1.5){vec3 n=normalize(N);float d=clamp(dot(n,sun)*.5+.5,0.,1.);float k=clamp((1.-d)*deep+(1.-L)*.9,0.,1.);c=mix(c,c*shade,k);c+=max(0.,n.y)*.035;}
+precision highp float;in vec3 N;in vec4 C;in float L;in vec3 Q;uniform vec3 sun,shade;uniform float deep;uniform vec4 ink;uniform vec2 room;uniform sampler2D pic;uniform float on;out vec4 o;
+void main(){if(ink.a>0.){if(Q.y<.7||Q.z<.4||Q.z>room.y||abs(Q.x)>room.x*.5)discard;o=vec4(ink.rgb*ink.a,ink.a);return;}vec3 c=C.rgb;if(on>.5){vec4 t=texture(pic,C.rg,-.6);if(t.a<.5)discard;c=t.rgb;}if(L<1.5){vec3 n=normalize(N);float d=clamp(dot(n,sun)*.5+.5,0.,1.);float k=clamp((1.-d)*deep+(1.-L)*.9,0.,1.);c=mix(c,c*shade,k);c+=max(0.,n.y)*.035;}
 o=vec4(c*C.a,C.a);}`;
 
 /** 못 열면(WebGL2 없음) null — 부르는 쪽이 2D 로 돌아간다 */
 export function createVoxelView(canvas: HTMLCanvasElement): VoxelView | null {
   const gl = canvas.getContext("webgl2", { alpha: true, antialias: true, stencil: true, premultipliedAlpha: true, powerPreference: "low-power" });
   if (!gl) return null;
-  type Kept = GpuMesh & { vao: WebGLVertexArrayObject | null; bufs: (WebGLBuffer | null)[] };
+  type Kept = GpuMesh & { vao: WebGLVertexArrayObject | null; bufs: (WebGLBuffer | null)[]; tex: WebGLTexture | null };
   const kept = new Set<Kept>();
   let prog: WebGLProgram | null = null, U: Record<string, WebGLUniformLocation | null> = {};
   const setup = () => {
@@ -71,7 +71,7 @@ export function createVoxelView(canvas: HTMLCanvasElement): VoxelView | null {
     ["p", "n", "c", "l"].forEach((a, i) => gl.bindAttribLocation(prog!, i, a));
     gl.linkProgram(prog);
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error("복셀 셰이더: " + gl.getProgramInfoLog(prog));
-    U = Object.fromEntries(["cam", "m", "sun", "shade", "deep", "ink", "room"].map((u) => [u, gl.getUniformLocation(prog!, u)]));
+    U = Object.fromEntries(["cam", "m", "sun", "shade", "deep", "ink", "room", "on"].map((u) => [u, gl.getUniformLocation(prog!, u)]));
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   };
   const send = (k: Kept) => {
@@ -80,22 +80,25 @@ export function createVoxelView(canvas: HTMLCanvasElement): VoxelView | null {
     gl.bindBuffer(gl.ARRAY_BUFFER, k.bufs[0]); gl.bufferData(gl.ARRAY_BUFFER, k.data.v, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, k.bufs[1]); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, k.data.i, gl.STATIC_DRAW);
     let off = 0; [3, 3, 4, 1].forEach((n, i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, STRIDE * 4, off); off += n * 4; });
-    gl.bindVertexArray(null);
+    gl.bindVertexArray(null); if (!k.data.pic) return;
+    k.tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, k.tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, k.data.pic); gl.generateMipmap(gl.TEXTURE_2D); // 작게 보일 때 자글거리지 않게 줄인 그림도 만들어 둔다
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); for (const s of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, s, gl.CLAMP_TO_EDGE);
   };
+  const drop = (k: Kept) => { gl.deleteVertexArray(k.vao); k.bufs.forEach((b) => gl.deleteBuffer(b)); gl.deleteTexture(k.tex); };
   setup();
   // 폰은 앱이 뒤로 가면 GPU 를 뺏길 수 있다: 돌려받으면 다시 올린다
   const lost = (e: Event) => e.preventDefault(), back = () => { setup(); kept.forEach(send); };
   canvas.addEventListener("webglcontextlost", lost); canvas.addEventListener("webglcontextrestored", back);
   return {
-    upload(data) { const k: Kept = { data, tris: data.i.length / 3, vao: null, bufs: [] }; kept.add(k); send(k); return k; },
-    free(m) { const k = m as Kept; if (!kept.delete(k)) return; gl.deleteVertexArray(k.vao); k.bufs.forEach((b) => gl.deleteBuffer(b)); },
+    upload(data) { const k: Kept = { data, tris: data.i.length / 3, vao: null, bufs: [], tex: null }; kept.add(k); send(k); return k; },
+    free(m) { const k = m as Kept; if (kept.delete(k)) drop(k); },
     draw(cam, list, tone = {}) {
       if (gl.isContextLost()) return;
       gl.viewport(0, 0, canvas.width, canvas.height); gl.clearColor(0, 0, 0, 0); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
       gl.useProgram(prog); gl.uniformMatrix4fv(U["cam"], false, cam);
       const s = tone.sun ?? [0.45, 0.75, 0.5], l = Math.hypot(s[0], s[1], s[2]) || 1, sh = tone.shade ?? [0.68, 0.58, 0.7];
       gl.uniform3f(U["sun"], s[0] / l, s[1] / l, s[2] / l); gl.uniform3f(U["shade"], sh[0], sh[1], sh[2]); gl.uniform1f(U["deep"], tone.deep ?? 0.78); gl.uniform4f(U["ink"], 0, 0, 0, 0);
-      const put = (d: Draw) => { const k = d.mesh as Kept; gl.uniformMatrix4fv(U["m"], false, d.m); gl.bindVertexArray(k.vao); gl.drawElements(gl.TRIANGLES, k.data.i.length, gl.UNSIGNED_INT, 0); };
+      const put = (d: Draw) => { const k = d.mesh as Kept; gl.uniform1f(U["on"], k.tex ? 1 : 0); if (k.tex) gl.bindTexture(gl.TEXTURE_2D, k.tex); gl.uniformMatrix4fv(U["m"], false, d.m); gl.bindVertexArray(k.vao); gl.drawElements(gl.TRIANGLES, k.data.i.length, gl.UNSIGNED_INT, 0); };
       gl.disable(gl.BLEND); for (const d of list) if (!d.mesh.data.sheer) put(d);
       gl.enable(gl.BLEND); gl.depthMask(false);
       const casts = tone.cast ? list.filter((d) => d.cast) : [];
@@ -109,6 +112,6 @@ export function createVoxelView(canvas: HTMLCanvasElement): VoxelView | null {
       gl.depthMask(true); gl.bindVertexArray(null);
     },
     resize(w, h, dpr = 1) { const W = Math.max(1, Math.round(w * dpr)), H = Math.max(1, Math.round(h * dpr)); if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; } },
-    destroy() { canvas.removeEventListener("webglcontextlost", lost); canvas.removeEventListener("webglcontextrestored", back); kept.forEach((k) => { gl.deleteVertexArray(k.vao); k.bufs.forEach((b) => gl.deleteBuffer(b)); }); kept.clear(); gl.deleteProgram(prog); },
+    destroy() { canvas.removeEventListener("webglcontextlost", lost); canvas.removeEventListener("webglcontextrestored", back); kept.forEach(drop); kept.clear(); gl.deleteProgram(prog); },
   };
 }
