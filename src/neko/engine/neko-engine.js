@@ -1293,7 +1293,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       const lx = lx0 * (Math.sign(c.turn.x) || 1);
       const dd = Math.hypot(lx, ly) || 1, mag = Math.min(1, dd / (140 * S)) * 3.4;
       tx = (lx / dd) * mag; ty = (ly / dd) * mag;
-    } else { // 커서가 없으면 두리번
+    } else if (ex !== "sleepy") { // 커서가 없으면 두리번(졸 때는 가운데 — 감은 눈으로 고개만 마우스를 따라다녔다, 사용자 2026-12-26)
       c.saccadeT -= dt;
       if (c.saccadeT < 0) { c.saccadeT = rand(0.8, 2.4); c.saccade = [rand(-2.6, 2.6), rand(-1.6, 1.6)]; }
       [tx, ty] = c.saccade;
@@ -2862,8 +2862,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (A) { const s = actOf(A.key); if (s.look) { const p = s.look(A); if (p) return p; } }
     return null;
   }
+  /** 눈을 감고 존다(깜빡임은 아니다): 마우스를 안 보고 두리번거리지도 않는다 */
+  const dozing = () => expression() === "sleepy";
   function lookTarget() {
     const p = actLook(); if (p) return p;
+    if (dozing()) return null;
     if (mouseActive()) return [mouse.x, mouse.y];
     if (glanceLeft > 0 && snowU != null) return [snowU * W, BASE_Y - 45 * S];
     return null;
@@ -10515,7 +10518,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
         on: on ? { fid: on.fid, i: on.i } : top && top.fid ? { fid: top.fid, i: top.i } : null, inside: inside ? inside.id : null,
         // 복셀이 앞뒤로도 걷고, 보는 쪽을 입체로 셈하는 데 쓴다
         hold: [lerp(520, 250, c.soft), lerp(40, 24, c.soft)],
-        gaze: c.petSulk > 0 && c.mode !== "grabbed" ? "away" : actLook() ?? (mouseActive() ? "mouse" : null),
+        gaze: c.petSulk > 0 && c.mode !== "grabbed" ? "away" : actLook() ?? (mouseActive() && !dozing() ? "mouse" : null),
         head: [c.head.x, c.head.y], body: [c.x - c.face * 22 * S, c.y + 8 * S], pats: c.pats || 0, lean: leaning(), press: c.headPress.x, carry: carrying.some((it) => !it.float),
       },
       gifts: decor.filter((d) => !d.pending).map((d) => {

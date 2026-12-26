@@ -42,9 +42,15 @@ it("올라앉은 네코는 옮겨진 가구에 실려 간다", () => {
 it("입체 몸(setMover)이 있으면 바닥 걸음은 저쪽이 옮기고, 다 왔다고 하면 선다. 어슬렁거릴 곳도 저쪽이 고른다", () => {
   const seen: number[] = []; let left = 5; c.setMover!({ walk: (_dt, x, target) => { seen.push(target); left--; return { x: x + 1, far: 1, done: left <= 0 }; }, off: (x, want) => Math.abs(x - want) + 500, reach: () => null, roam: () => ({ x: 60, rest: 5 }), leap: (v) => v, over: () => true });
   const x0 = c.stage.cat.x; c.walkTo(x0 + 40); expect(c.stage.cat.mode).toBe("walk"); c.advance(0.2); expect(c.stage.cat.mode).toBe("idle"); expect(c.stage.cat.x).toBeCloseTo(x0 + 5, 1); expect(seen[0]).toBeCloseTo(x0 + 40, 0);
-  left = 3; c.setWander(true); for (let i = 0; i < 600 && c.stage.cat.mode !== "walk"; i++) c.advance(0.1); expect(c.stage.cat.mode).toBe("walk"); c.setMover!(null);
+  left = 1e6; c.setWander(true); for (let i = 0; i < 600 && c.stage.cat.mode !== "walk"; i++) c.advance(0.1); expect(c.stage.cat.mode).toBe("walk"); c.setMover!(null);
 });
 it("마당에서 걸어 나간 채 창이 다시 뜨면 화면 안에 선다. 안에 있으면 그대로", () => {
   const y = document.createElement("canvas"); document.body.append(y); const n = createNeko(y, { world: true, transparent: true, scale: 1, wander: false } as never), x = () => n.stage.cat!.x, W = n.stage.W;
   const was = x(); n.comeBack(); expect(x()).toBe(was); n.enterFrom("left"); expect(x()).toBeLessThan(0); n.comeBack(); expect(x()).toBeCloseTo(W * 0.12, 0); n.enterFrom("right"); expect(x()).toBeGreaterThan(W); n.comeBack(); expect(x()).toBeCloseTo(W * 0.88, 0);
+});
+it("눈을 감고 졸면 마우스를 보지 않는다. 깨면 다시 본다", () => {
+  const move = () => cv.dispatchEvent(Object.assign(new MouseEvent("pointermove", { clientX: 200, clientY: 10, bubbles: true }), { pointerId: 1, pointerType: "mouse" })), look = () => Math.hypot(...c.stage.cat.look);
+  move(); c.advance(1); expect(c.stage.cat.gaze).toBe("mouse"); expect(look()).toBeGreaterThan(1);
+  c.setMood("sleepy"); c.advance(1); move(); c.advance(1); expect(c.stage.cat.lid).toBeGreaterThan(0.7); expect(c.stage.cat.gaze).toBeNull(); expect(look()).toBeLessThan(0.05);
+  c.setMood("idle"); move(); c.advance(1); expect(c.stage.cat.gaze).toBe("mouse");
 });

@@ -33,6 +33,8 @@ const FURN_ACT: Record<string, string> = { cattower: "cattower", box: "box", whe
 const MILL = (44 * CAT_H) / 100;
 /** 마우스 앞에서 멈추는 거리 */
 const BESIDE = 15;
+/** 앉은 채 졸 때 고개가 떨어지는 각 */
+const NOD = -0.24;
 /** 목덜미(제 틀, 다리 길이는 따로 더한다) */
 const NAPE: V3 = [0, 16, 4];
 
@@ -122,7 +124,7 @@ export class CatActor implements Figure {
   }
   /** 보는 것: 엔진이 고른 것을 입체의 자리로 옮긴다. 엔진이 두리번거릴 때는 들른 까닭(물건·창문)을 먼저 본다 */
   private gazeOf(f: Frame, c: CatNow, pane: V3 | null, toy: Thing | null): Gaze | null {
-    const h = this.head, r = f.room, g = c.gaze, eye = (p: V3 | null) => (p ? gazeTo(h, p) : null); if (pane) return gazeTo(h, pane); if (g === "mouse") return eye(this.pointer.eyeing(h)); if (g === "away") return eye(this.pointer.eyeing(h, true));
+    const h = this.head, r = f.room, g = c.gaze, eye = (p: V3 | null) => (p ? gazeTo(h, p) : null); if (!g && c.expr === "sleepy") return { yaw: this.body.dir, pitch: NOD }; if (pane) return gazeTo(h, pane); if (g === "mouse") return eye(this.pointer.eyeing(h)); if (g === "away") return eye(this.pointer.eyeing(h, true));
     if (g) { const u = (g[0] - c.x) * r.k, up = this.at[1] + (f.stage.floorY - c.lift - g[1]) * r.k; if (toy) return gazeTo(h, [toy.x, Math.min(up, toy.tall), toy.z]); if (this.waving(c)) return gazeTo(h, [worldX(r, g[0]), up, wandZ(r)]); return gazeTo(h, [this.at[0] + u * Math.cos(this.fold) + 11 * Math.sin(this.fold), up, this.at[2] - u * Math.sin(this.fold) + 11 * Math.cos(this.fold)]); }
     if (this.lookLeft > 0 && this.errand?.look) return gazeTo(h, this.errand.look); return { yaw: this.body.dir + c.look[0] * 0.3, pitch: -c.look[1] * 0.14 };
   }
