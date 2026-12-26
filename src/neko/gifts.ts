@@ -71,8 +71,11 @@ export const yardGeom = (W: number, floorY: number): DecorGeom =>
  * screen: 마당(at "screen")에서 놓인 모니터(CGDisplay UUID). 없으면 주 모니터다(예전에 놓은 것). 그 모니터가 빠져 있으면
  * 값은 그대로 두고 주 모니터에 보여 준다 — 다시 꽂으면 제자리로 돌아간다
  */
-/** t = 놓은 때(ms, 액자만): 겹치면 나중에 놓은 액자가 위(engine/decor-draw byPlaced) */
-export type GiftPlacement = NekoDecorSpot & { at: NekoPlacement; screen?: string; t?: number };
+/**
+ * t = 놓은 때(ms, 액자만): 겹치면 나중에 놓은 액자가 위(engine/decor-draw byPlaced).
+ * r = 복셀 방에서 45도씩 돌린 수 1~7(방·거실의 바닥·가구 윗면만, 액자 빼고. 안 돌렸으면 칸이 없다). 2D 기울기 rot 과 다른 칸이다
+ */
+export type GiftPlacement = NekoDecorSpot & { at: NekoPlacement; screen?: string; t?: number; r?: number };
 
 /** 마당 모니터: 지금 모니터(id), 주 모니터(main), 꽂혀 있는 모니터들(known) */
 export interface ScreenPick { id: string; main: string; known: readonly string[] }
@@ -247,7 +250,7 @@ interface GiftStore {
    * hang: 벽 자리를 그대로 건다 — 무대에서 들고 가만히 있어 걸기 링이 다 찼을 때(엔진·빈 방·마당 선물 창). 안 주면 액자만 벽에 걸고
    *       그 밖의 것은 같은 가로 자리의 바닥에 놓는다(선물함에서 끌어 놓기·다른 모니터로 옮기기 — 링을 못 쓰는 길)
    */
-  place: (id: string, spot: NekoDecorSpot | "auto" | null, at?: NekoPlacement, screen?: string, hang?: boolean) => void;
+  place: (id: string, spot: (NekoDecorSpot & { r?: number }) | "auto" | null, at?: NekoPlacement, screen?: string, hang?: boolean) => void;
   remove: (id: string) => void;
   /** 입을 것의 입은 때를 적는다(null 이면 벗김). 자리마다 하나는 neko/wear.ts 가 맞춘다. 입을 것이 아니면 아무것도 안 한다 */
   setWorn: (id: string, wornAt: number | null) => void;
@@ -271,8 +274,13 @@ const storedPlaced = (g: Pick<NekoGift, "frame">, p: GiftPlacement | null): Stor
   p && p.surface === "wall" && !g.frame ? { surface: "floor", u: p.u, hang: p.v, at: p.at, ...(p.screen ? { screen: p.screen } : {}) } : p;
 /** 앞뒤 자리(복셀 방): 새 자리가 안 정했으면(2D 에서 옮겼거나 네코가 굴렸다) 있던 앞뒤를 그대로 */
 const deep = (s: NekoDecorSpot, was?: GiftPlacement): { z?: number } => { const z = "z" in s && s.z != null ? s.z : was && "z" in was ? was.z : undefined; return typeof z === "number" && Number.isFinite(z) ? { z: Math.round(Math.min(1, Math.max(0, z)) * 1000) / 1000 } : {}; };
+/** 돌린 수(복셀 방): 새 자리가 안 정했으면 있던 그대로, 0 이면 칸을 안 둔다 */
+const isTurn = (r: unknown): r is number => Number.isInteger(r) && (r as number) >= 0 && (r as number) <= 7;
+const turned = (s: { r?: number }, was?: GiftPlacement): { r?: number } => { const r = isTurn(s.r) ? s.r : was?.r; return isTurn(r) && r ? { r } : {}; };
 /** 읽은 자리: 바닥 자리에 걸린 높이(hang)가 있으면 벽 자리다 */
-function readPlaced(p: GiftPlacement): GiftPlacement {
+function readPlaced(raw: GiftPlacement): GiftPlacement {
+  let p = raw;
+  if ("r" in raw && !(isTurn(raw.r) && raw.r)) { const { r: _r, ...rest } = raw; p = rest; }
   const h = (p as { hang?: unknown }).hang;
   if (p.surface !== "floor" || typeof h !== "number" || !Number.isFinite(h)) return p;
   return { surface: "wall", u: p.u, v: Math.min(1, Math.max(0, h)), at: p.at, ...(p.screen ? { screen: p.screen } : {}) };
@@ -458,14 +466,15 @@ export const useNekoGifts = create<GiftStore>((set, get) => ({
       // 끌어서 한다). 빈 자리는 같은 장소(마당은 같은 모니터) 같은 면끼리 센다
       const face = gift.frame ? "wall" : "floor";
       const us = get().gifts.filter((g) => g.id !== id && g.placed?.at === where && g.placed.surface === face && g.placed.screen === scr).map((g) => g.placed!.u);
-      const s: NekoDecorSpot = spot !== "auto" ? spot : gift.frame ? { surface: "wall", u: freeSpot(us), v: FRAME_V[where] } : { surface: "floor", u: freeSpot(us) };
+      const s: NekoDecorSpot & { r?: number } = spot !== "auto" ? spot : gift.frame ? { surface: "wall", u: freeSpot(us), v: FRAME_V[where] } : { surface: "floor", u: freeSpot(us) };
       // 벽 자리: 걸기 링으로 건 것(hang)은 무엇이든, 아니면 액자만. 그 밖엔 같은 가로 자리의 바닥으로(떨어지는 그림은 놓은 쪽이 보인다).
       // 가구 윗면(탁자) 위는 방·거실만
       const onWall = s.surface === "wall" && (hang || !!gift.frame);
       // 놀다 멈춘 각도(던지기·굴리기, 누운 액자): 바닥·가구 윗면만, 0 이면 칸을 안 둔다(옛 선물과 같은 꼴 — 안 바뀐 건 다시 안 올라간다)
       const r = s.surface === "wall" ? 0 : normRot(s.rot), rot = r ? { rot: r } : {};
-      placed = s.surface === "furniture" && where !== "screen" ? { surface: "furniture", u: s.u, fid: s.fid, i: s.i, fu: s.fu, ...rot, at: where }
-        : onWall && s.surface === "wall" ? { surface: "wall", u: s.u, v: s.v, at: where } : { surface: "floor", u: s.u, ...(where !== "screen" ? deep(s, gift.placed) : {}), ...rot, at: where };
+      const turn = where !== "screen" && !gift.frame ? turned(s, gift.placed) : {};
+      placed = s.surface === "furniture" && where !== "screen" ? { surface: "furniture", u: s.u, fid: s.fid, i: s.i, fu: s.fu, ...rot, ...turn, at: where }
+        : onWall && s.surface === "wall" ? { surface: "wall", u: s.u, v: s.v, at: where } : { surface: "floor", u: s.u, ...(where !== "screen" ? deep(s, gift.placed) : {}), ...rot, ...turn, at: where };
       if (scr) placed.screen = scr;
       if (gift.frame) placed.t = Date.now(); // 겹치면 나중에 놓은 액자가 위 — 다시 옮기면 그것이 나중
     }

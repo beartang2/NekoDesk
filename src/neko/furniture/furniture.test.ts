@@ -23,6 +23,47 @@ describe("가구 저장", () => {
     useNekoFurniture.setState({ items: BASE_FURNITURE }); await s().reload(); expect(where("base:sofa")).toEqual({ at: "dock", slot: 2 });
   });
 
+  it("자유 자리: 놓인 가구만 옮기고, 칸은 가장 가까운 빈 칸(꽉 찼으면 지금 칸). 안 바뀌면 false, 바뀌면 at 이 는다", async () => {
+    await s().load(); await s().place("base:sofa", "dock", 0); await s().place("base:table", "dock", 2);
+    const at = () => s().items.find((f) => f.id === "base:sofa")!.at!, t0 = at();
+    expect(await s().put("base:sofa", { u: 0.9, z: 0.5, r: 3 })).toBe(true);
+    expect(where("base:sofa")).toEqual({ at: "dock", slot: 3, u: 0.9, z: 0.5, r: 3 });
+    expect(await s().put("base:sofa", { u: 0.9, z: 0.5, r: 3 })).toBe(false);
+    const t1 = at(); expect(t1).toBeGreaterThan(t0);
+    expect(await s().put("base:sofa", { u: 0.9, z: 0.5, r: 0 })).toBe(true); // 돌린 것만 바뀌어도
+    expect(where("base:sofa")).toEqual({ at: "dock", slot: 3, u: 0.9, z: 0.5 });
+    expect(at()).toBeGreaterThan(t1);
+    expect(await s().put("base:sofa", { u: 0.6, z: 2, r: 0 })).toBe(true); // 2번 칸은 찼다 → 다음으로 가까운 빈 칸, z 는 0~1 로
+    expect(where("base:sofa")).toEqual({ at: "dock", slot: 1, u: 0.6, z: 1 });
+    await s().place("base:lamp", "dock", 0); await s().place("base:box", "dock", 3);
+    expect(await s().put("base:sofa", { u: 0.95, z: 0, r: 7 })).toBe(true); // 꽉 찼다
+    expect(where("base:sofa")).toEqual({ at: "dock", slot: 1, u: 0.95, z: 0, r: 7 });
+    useNekoFurniture.setState({ items: BASE_FURNITURE }); await s().reload(); expect(where("base:sofa")).toEqual({ at: "dock", slot: 1, u: 0.95, z: 0, r: 7 });
+    for (const [id, spot] of [["base:wheel", { u: 0, z: 0, r: 0 }], ["없음", { u: 0, z: 0, r: 0 }], ["base:sofa", { u: NaN, z: 0, r: 0 }], ["base:sofa", { u: 0, z: 0, r: 8 }], ["base:sofa", { u: 0, z: 0, r: 0.5 }]] as const)
+      expect(await s().put(id, spot)).toBe(false);
+  });
+
+  it("칸으로 옮기거나 가구 탭에서 놓으면 자유 자리가 지워진다(바꿔 준 상대도). 조명은 자리를 안 건드린다", async () => {
+    await s().load(); await s().place("base:lamp", "dock", 0); await s().place("base:table", "dock", 2);
+    await s().put("base:lamp", { u: 0.1, z: 0.4, r: 1 }); await s().put("base:table", { u: 0.6, z: 0.4, r: 1 });
+    await s().setLamp("base:lamp", true); expect(where("base:lamp")).toEqual({ at: "dock", slot: 0, u: 0.1, z: 0.4, r: 1 });
+    expect(await s().move("base:lamp", 2)).toBe(true);
+    expect([where("base:lamp"), where("base:table")]).toEqual([{ at: "dock", slot: 2 }, { at: "dock", slot: 0 }]);
+    await s().put("base:lamp", { u: 0.6, z: 0.4, r: 0 });
+    expect(await s().move("base:lamp", 2)).toBe(true); // 같은 칸이라도 벽으로 돌아간다
+    expect(where("base:lamp")).toEqual({ at: "dock", slot: 2 });
+    expect(await s().move("base:lamp", 2)).toBe(false);
+    await s().put("base:lamp", { u: 0.6, z: 0.4, r: 2 }); await s().place("base:lamp", "dock", 2);
+    expect(where("base:lamp")).toEqual({ at: "dock", slot: 2 });
+  });
+
+  it("읽을 때 자유 자리를 검사한다: u·z 는 둘 다 수일 때만 0~1 로, r 은 1~7 정수만", () => {
+    const read = (o: object) => parseFurniture(JSON.stringify({ v: 2, items: [{ id: "base:sofa", kind: "sofa", place: { at: "dock", slot: 1, ...o }, at: 1 }] })).find((f) => f.id === "base:sofa")!.place;
+    const base = { at: "dock", slot: 1 };
+    expect(read({ u: -1, z: 3, r: 7 })).toEqual({ ...base, u: 0, z: 1, r: 7 });
+    for (const bad of [{ u: 0.5 }, { z: 0.5 }, { u: "0.5", z: 0.5 }, { u: null, z: 0 }, { r: 0 }, { r: 8 }, { r: 1.5 }, { r: "1" }]) expect(read(bad)).toStrictEqual(base);
+  });
+
   it("칸: 방 2·거실 4, 무대 폭을 똑같이 나눈 자리. 마당은 없다", () => {
     expect(furnitureSlots("sidebar", 280)).toEqual([{ x: 70, w: 140 }, { x: 210, w: 140 }]);
     expect(furnitureSlots("dock", 1100).map((x) => x.x)).toEqual([137.5, 412.5, 687.5, 962.5]);

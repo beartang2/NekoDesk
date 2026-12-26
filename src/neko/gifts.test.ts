@@ -77,6 +77,28 @@ describe("선물함", () => {
     expect(at()).toEqual({ surface: "floor", u: 0.6, at: "screen" });
   });
 
+  it("돌린 수(r)를 방·거실의 바닥·가구 윗면 자리와 함께 저장한다. 안 주면 있던 값, 0 이면 칸을 안 둔다. 벽·마당·액자엔 없다", async () => {
+    useNekoGifts.setState({ gifts: [gift("a", 0.5), { ...gift("f"), frame: true }], loaded: true });
+    saveDb([gift("a", 0.5), { ...gift("f"), frame: true }] as unknown as Record<string, unknown>[]);
+    const put = (id: string, ...a: unknown[]) => { (useNekoGifts.getState().place as (...x: unknown[]) => void)(id, ...a); return useNekoGifts.getState().gifts.find((g) => g.id === id)!.placed; };
+    expect(put("a", { surface: "floor", u: 0.2, z: 0.4, r: 3 })).toStrictEqual({ surface: "floor", u: 0.2, z: 0.4, r: 3, at: "dock" });
+    expect(put("a", { surface: "floor", u: 0.3 })).toStrictEqual({ surface: "floor", u: 0.3, z: 0.4, r: 3, at: "dock" });
+    expect(put("a", { surface: "furniture", u: 0.3, fid: "base:table", i: 0, fu: 0.5, rot: 0.4 })).toMatchObject({ rot: 0.4, r: 3 });
+    expect(put("a", { surface: "floor", u: 0.3, r: 9 })).toMatchObject({ r: 3 });
+    expect((dbGifts().find((g) => g.id === "a")!.placed as { r?: number }).r).toBe(3);
+    expect(put("a", { surface: "floor", u: 0.3, r: 0 })).not.toHaveProperty("r");
+    put("a", { surface: "floor", u: 0.3, r: 5 });
+    expect(put("a", { surface: "floor", u: 0.3 }, "screen")).not.toHaveProperty("r");
+    expect(put("a", { surface: "wall", u: 0.3, v: 0.5, r: 5 }, "dock", undefined, true)).not.toHaveProperty("r");
+    expect(put("f", { surface: "floor", u: 0.3, r: 5 }, "dock")).not.toHaveProperty("r");
+  });
+
+  it("읽을 때 이상한 돌린 수는 뺀다", async () => {
+    saveDb([1, 0, 8, 1.5, "2"].map((r, i) => ({ ...gift(`g${i}`, 0.5), placed: { surface: "floor", u: 0.5, at: "dock", r } })));
+    await useNekoGifts.getState().load();
+    expect(useNekoGifts.getState().gifts.map((g) => g.placed?.r)).toEqual([1, undefined, undefined, undefined, undefined]);
+  });
+
   it("크기는 small·medium·large 만 남긴다(없으면 엔진이 medium)", () => {
     const s = useNekoGifts.getState();
     s.add({ id: "s", title: "s", body: "", shape: null, size: "large" });

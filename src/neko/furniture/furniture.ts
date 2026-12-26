@@ -20,7 +20,17 @@ import { checkFurniture, oldFurnitureAsFree, seatIfNone, type FurnUse } from "./
 export const FURNITURE_KEY = "neko_furniture";
 export const FURNITURE_KINDS = ["lamp", "cattower", "wheel", "sofa", "box", "table"] as const;
 export type FurnitureKind = (typeof FURNITURE_KINDS)[number];
-export type FurniturePlace = { at: "sidebar" | "dock"; slot: number };
+/**
+ * 놓인 자리: 장소 + 벽 칸(slot — 2D 방·폰·옛 버전이 읽는 자리, 한 칸에 하나). 복셀 방에서 바닥 아무 데나 옮긴 것은 그 자리도 있다:
+ * u 가로 0~1, z 앞뒤 0(뒤)~1(앞) — 둘은 늘 같이 있다. r 은 45도씩 돌린 수 1~7(안 돌렸으면 칸이 없다)
+ */
+export type FurniturePlace = { at: "sidebar" | "dock"; slot: number; u?: number; z?: number; r?: number };
+/** 받은 값 → 자유 자리 칸. 안 맞는 칸은 뺀다 */
+function freeSpot(p: { u?: unknown; z?: unknown; r?: unknown } | null): Pick<FurniturePlace, "u" | "z" | "r"> {
+  const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v), in01 = (v: number) => Math.min(1, Math.max(0, v));
+  const { u, z, r } = p ?? {};
+  return { ...(num(u) && num(z) ? { u: in01(u), z: in01(z) } : {}), ...(num(r) && Number.isInteger(r) && r >= 1 && r <= 7 ? { r } : {}) };
+}
 /**
  * 가구 종류: 기본 kind, 또는 자유 가구 "free"(0.1.28, docs/neko-furniture-free.md — 모델이 자유롭게 그리고 쓰임새를 고른 것). 옛 버전은
  * "free" 를 모르는 kind 라 통째로 빼고 읽어(readFurniture) 건드리지 않는다 — 다섯 kind 로 두면 모르는 칸(uses)을 떼고 다시 쓴다
@@ -96,10 +106,10 @@ function readFurniture(raw: string | null): { items: FurnitureItem[]; gone: Gone
     const r = (x ?? {}) as Record<string, unknown>;
     const isFree = FREE_KINDS.has(r.kind);
     if (typeof r.id !== "string" || !(KINDS.has(r.kind as string) || (isFree && !isBase(r.id)))) return [];
-    const pl = (r.place ?? null) as { at?: unknown; slot?: unknown } | null;
+    const pl = (r.place ?? null) as { at?: unknown; slot?: unknown; u?: unknown; z?: unknown; r?: unknown } | null;
     const at: FurniturePlace["at"] | null = pl?.at === "sidebar" ? "sidebar" : pl?.at === "dock" ? "dock" : null;
     const slot = Number(pl?.slot);
-    const place: FurniturePlace | null = at && Number.isInteger(slot) && slot >= 0 && slot < FURNITURE_SLOTS[at] ? { at, slot } : null;
+    const place: FurniturePlace | null = at && Number.isInteger(slot) && slot >= 0 && slot < FURNITURE_SLOTS[at] ? { at, slot, ...freeSpot(pl) } : null;
     const stamp = { ...(r.lamp === true ? { lamp: true as const } : {}), ...(Number.isSafeInteger(r.at) ? { at: r.at as number } : {}) };
     if (!isBase(r.id) && r.id in gone && gone[r.id] >= ((r.at as number) || 0)) return [];
     if (isBase(r.id)) return r.id === `base:${r.kind}` ? [{ id: r.id, kind: r.kind as FurnitureKind, place, ...stamp }] : [];
@@ -156,8 +166,10 @@ interface FurnitureStore {
   /** 그 장소의 빈 칸에 놓는다(다른 장소에 놓였으면 옮긴다). slot 을 주면 그 칸(선물함에서 고른 칸). 빈 칸이 없거나 그 칸이 찼거나 마당이면 false */
   place: (id: string, at: string, slot?: number) => Promise<boolean>;
   /** 치운다(가구 탭에 남는다) */
-  /** 놓인 가구를 같은 장소의 다른 칸으로(방에서 끌기·네코에게 부탁). 찬 칸이면 둘이 자리를 바꾼다. 안 옮겼으면 false */
+  /** 놓인 가구를 같은 장소의 다른 칸으로(방에서 끌기·네코에게 부탁). 찬 칸이면 둘이 자리를 바꾼다. 자유 자리는 지운다(벽 칸으로). 안 옮겼으면 false */
   move: (id: string, slot: number) => Promise<boolean>;
+  /** 놓인 가구를 같은 장소의 자유 자리로(복셀 방 꾸미기). 칸은 u 에 가장 가까운 빈 칸(지금 칸도 친다)으로 다시 정한다. 안 바뀌면 false */
+  put: (id: string, spot: { u: number; z: number; r: number }) => Promise<boolean>;
   unplace: (id: string) => Promise<void>;
   /** 조명을 켜고 끈다(엔진이 알린 것). 화면엔 바로, 저장은 그 가구의 at 을 지금으로 — 다른 기기도 같아진다 */
   setLamp: (id: string, on: boolean) => Promise<void>;
@@ -167,7 +179,8 @@ interface FurnitureStore {
   add: (f: Omit<FurnitureItem, "id" | "place"> & { id?: string }) => Promise<void>;
 }
 
-const samePlace = (a: FurniturePlace | null, b: FurniturePlace | null) => a?.at === b?.at && a?.slot === b?.slot;
+const samePlace = (a: FurniturePlace | null, b: FurniturePlace | null) =>
+  a?.at === b?.at && a?.slot === b?.slot && a?.u === b?.u && a?.z === b?.z && a?.r === b?.r;
 
 /**
  * 저장된 값을 읽어 이번 바꿈만 얹고 쓴다(다른 기기가 막 쓴 것을 덮지 않게). 자리·조명 켜짐이 바뀐 가구·새 가구엔 지금(이 기기가 본 것보다
@@ -234,8 +247,24 @@ export const useNekoFurniture = create<FurnitureStore>((set, get) => ({
   async move(id, slot) {
     const next = await update((items) => {
       const f = items.find((x) => x.id === id), p = f?.place;
-      if (!p || !Number.isInteger(slot) || slot < 0 || slot >= FURNITURE_SLOTS[p.at] || slot === p.slot) return null;
+      if (!p || !Number.isInteger(slot) || slot < 0 || slot >= FURNITURE_SLOTS[p.at] || samePlace(p, { at: p.at, slot })) return null;
       return items.map((x) => (x.id === id ? { ...x, place: { at: p.at, slot } } : x.place?.at === p.at && x.place.slot === slot ? { ...x, place: { at: p.at, slot: p.slot } } : x));
+    });
+    if (next) set({ items: next });
+    return !!next;
+  },
+  async put(id, spot) {
+    if (![spot.u, spot.z].every(Number.isFinite) || !Number.isInteger(spot.r) || spot.r < 0 || spot.r > 7) return false;
+    const next = await update((items) => {
+      const p = items.find((x) => x.id === id)?.place;
+      if (!p) return null;
+      const free = freeSpot(spot), n = FURNITURE_SLOTS[p.at];
+      const used = new Set(items.filter((x) => x.id !== id && x.place?.at === p.at).map((x) => x.place!.slot));
+      const far = (i: number) => Math.abs((i + 0.5) / n - free.u!);
+      let slot = p.slot;
+      for (let i = 0; i < n; i++) if (!used.has(i) && far(i) < far(slot)) slot = i;
+      const place: FurniturePlace = { at: p.at, slot, ...free };
+      return samePlace(p, place) ? null : items.map((x) => (x.id === id ? { ...x, place } : x));
     });
     if (next) set({ items: next });
     return !!next;
