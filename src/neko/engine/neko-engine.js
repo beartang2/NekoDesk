@@ -31,6 +31,7 @@ import { paintBackdrop } from "./backdrop-grid.js";
 import { boxOf, pointIn } from "./local-box.js";
 import { Doorway } from "./doorway.js";
 import { DOOR_HIGH } from "./cat-door-art.js";
+import { voxelStage } from "./stage-scale.js";
 import { pixelate, pixelCell, pixelFine, pixelInner, eyeSliver, PIXEL_DOTS, PIXEL_LOOK } from "./pixelate.js";
 
 export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 strict
@@ -496,7 +497,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       c.speed = lerp(c.speed, go ? pace : 0, 1 - Math.exp(-dt * 6)); c.vx = go ? c.face * c.speed * clamp(Math.abs(dx) / (26 * S), 0.3, 1) : 0; c.x += c.vx * dt; c.gait += (Math.abs(c.vx) * dt) / (STRIDE * S); return there;
     },
     moved(dt, r) { const c = cat; if (c.mode !== "walk") setMode("walk"); c.vx = (r.x - c.x) / dt; c.x = r.x; c.gait += r.far / (STRIDE * S); },
-    place: (x, dir) => standAt(x, dir),
+    place: (x, dir) => standAt(x, dir), stand() { cat.x = clamp(cat.x, 70 * S, W - 70 * S); setMode("idle"); }, bare: () => !mover && voxelStage(ROOM_PLACE),
     high() { // 모자를 쓰거나 큰 것을 물었으면 그만큼 높은 문
       const over = Math.max(0, ...hatLine().map((p) => -27 - p[1])), top = carryBox ? (floorY - carryBox.y) / S + 5 : 0; return Math.min(Math.max(DOOR_HIGH + over, top), BASE_Y / S - 24);
     },
@@ -6157,7 +6158,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const p = place === "sidebar" || place === "dock" ? place : null;
     ROOM_OPEN = !!open;
     if (p === ROOM_PLACE) return;
-    ROOM_PLACE = p; doorway.settle(); // 다른 방으로 옮겨졌다: 서 있던 고양이 문은 두고 온다
+    ROOM_PLACE = p; doorway.settle(true); // 다른 방으로 옮겨졌다: 서 있던 고양이 문은 두고 온다
     if (cat.act && cat.act.key === "window") endAct(); // 창 자리·방식이 바뀌었다: 하던 구경은 접는다(감독이 다시 고른다)
     actOf("window").roam = !WORLD && !!p;
   }
@@ -11118,7 +11119,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     setPointMap(fn) { pointMap = typeof fn === "function" ? fn : null; if (!pointMap) rawAt = null; },
     repoint,
     /** 입체 몸(복셀 방). null 이면 엔진이 가로로만 옮긴다 */
-    setMover(m) { mover = m || null; doorway.settle(); },
+    setMover(m) { mover = m || null; doorway.settle(false); },
     /** 이 점(무대 px)이 물고 있는 것·풍선·비눗방울인가(고양이 둘레에 그린 소품) */
     hitProp(x, y) { return !!hitCarry(x, y) || hitBalloon(x, y) >= 0 || hitRideBubble(x, y) || hitBubble(x, y) >= 0; },
     get region() { return { x: RX, y: RY, w: RW, h: RH }; },

@@ -66,7 +66,8 @@ export class CatActor implements Figure {
   // ── 바닥 위의 자리 ──
   readonly mover: NekoMover = {
     walk: (dt, x, target, pace, heed) => {
-      const f = this.f; if (!f) return { x: target, far: 0, done: true }; const { room: r } = f, b = this.body, bx = worldX(r, x); if (Math.abs(bx - b.x) > 0.5) b.x = bx; const from = { x: b.x, z: b.z };
+      const f = this.f; if (!f) return { x, far: 0, done: false }; const { room: r } = f, b = this.body, bx = worldX(r, x); // 첫 장을 그리기 전이면 기다린다
+      if (Number.isNaN(b.x)) b.set(bx, (b.floor.back + b.floor.front) / 2); else if (Math.abs(bx - b.x) > 0.5) b.x = bx; const from = { x: b.x, z: b.z };
       const done = b.step(dt, this.goal(target, heed), pace * r.k); if (done && this.errand) this.lookLeft = 2.5 + Math.random() * 2.5; return { x: stageAt(r, b.x, 0)[0], far: Math.hypot(b.x - from.x, b.z - from.z) / r.k, done };
     },
     pass: (dt, door, pace) => { const f = this.f; if (!f) return null; const b = this.body, was = b.z, x0 = b.x, done = this.gate.walk(dt, b, door, pace * f.room.k); return done === null ? null : { near: this.gate.near, x: stageAt(f.room, b.x, 0)[0], far: Math.min(4, Math.hypot(b.z - was, b.x - x0)) / f.room.k, done }; },

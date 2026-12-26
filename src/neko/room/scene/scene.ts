@@ -58,7 +58,9 @@ export class RoomScene {
   private tone = (f: Frame) => ({ cast: { a: 0.22, w: f.room.w, d: f.room.d }, hole: this.actor?.gate.hole(f) });
   private photo(max: number): string | null { const f = this.last, a = this.actor; return f?.stage.cat && a && !this.morph.busy ? photoOf(this.cv, this.view, f, this.tone(f), a.at, max) : null; }
 
-  private draw = (ms: number) => {
+  /** 네코의 시간도 여기서 흐른다: 한 장이 잘못돼도 멈춰 버리지 않고 1초 뒤에 다시 그린다 */
+  private draw = (ms: number) => { try { this.paint(ms); } catch (e) { console.error("[neko] 복셀 방", e); this.next(ms, 1); } };
+  private paint(ms: number) {
     this.raf = 0; const { ctrl, at, view } = this, W = this.cv.clientWidth, H = this.cv.clientHeight; if (!W || !H) return; const look = this.look(), dt = this.was ? Math.min(0.1, (ms - this.was) / 1000) : 0; this.was = ms;
     // 창 크기를 끄는 중: 엔진이 새 크기를 아직 모르면 먼저 알린다. 옛 자리를 새 방에 그리면 튄다
     if (ctrl) { const s = ctrl.stage; if (Math.abs(s.W - W) >= 1 || Math.abs(s.H - H) >= 1) ctrl.resize(); }
@@ -69,7 +71,7 @@ export class RoomScene {
     this.last = f; if (this.arranger.tick(f)) f.moving = true; ctrl?.repoint?.(); // 마우스는 가만히 있어도 카메라와 네코가 움직인다
     this.furnish.draw(f); this.actor?.draw(f, look); this.shelf.sweep(); const shell = this.shellOf(room, look.room, this.actor?.gate.cut ?? null); f.out.unshift({ mesh: shell.shell, m: place(0, 0, 0) }); f.sheer.unshift({ mesh: shell.sun, m: place(0, 0, 0) }); if (look.shot === "decor") this.grid(f, shell.grid);
     view.draw(eye.m, [...f.out, ...f.sheer], this.tone(f)); this.publish(f); if (f.moving) this.next(ms, stage.cat?.mode === "lie" ? 15 : 30); else this.was = 0;
-  };
+  }
   /** 카메라: 구도를 바꾸면 0.7초에 걸쳐 돈다. 방 크기가 바뀌면 그 자리에서 맞춘다 */
   private camera(room: Frame["room"], want: Shot, aspect: number, dt: number): Cam {
     if (want !== this.shot) { if (this.cam && !this.calm) this.glide = { from: this.cam, t: 0, to: want }; this.shot = want; } const g = this.glide; if (!g) return (this.cam = camOf(room, this.shot, aspect));

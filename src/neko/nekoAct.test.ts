@@ -7,7 +7,7 @@ const h = vi.hoisted(() => ({ big: "awake" as string }));
 vi.mock("./presence", () => ({ bigState: () => h.big }));
 
 import { actOptions, actOptionsText, CHOSEN_MS, nekoAct, setActController } from "./nekoAct";
-import { DOOR_MS, setRoomNeko } from "./doorTrip";
+import { setRoomNeko } from "./doorTrip";
 import { ERRAND_T } from "./nekoErrand";
 import { useNekoStore } from "./nekoStore";
 import { useNekoGifts } from "./gifts";
@@ -161,7 +161,7 @@ describe("neko.act 시키는 일", () => {
 
   it("장소 옮기기: 걸어 나가(leave → exit) 자리를 바꾸고 반대쪽에서 걸어 들어온다(enterFrom). 그동안 감독은 활동 없이 기다린다", async () => {
     const e = fakeEngine();
-    setActController(e.c); setRoomNeko({ c: e.c, seen: () => true }); DOOR_MS.settle = 1; // 방 ↔ 거실은 고양이 문(doorTrip)
+    setActController(e.c); setRoomNeko({ c: e.c, seen: () => true }); // 방 ↔ 거실은 고양이 문(doorTrip)
     expect(nekoAct({ go: "room" })).toMatch(/^간다: 거실 → 방/);
     expect(useNekoApp.getState().chosen).toBeNull(); // 말을 마친 뒤
     await settle();

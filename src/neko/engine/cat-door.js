@@ -29,26 +29,26 @@ export class EarFold {
 
 /** 흔들리는 문짝: 지나는 것에 밀리고, 지나가면 흔들리다 멎는다. a = 들린 각(way 쪽이 way 의 부호) */
 export class Flap {
-  a = 0; v = 0;
+  a = 0; v = 0; /** 흔들림이 잦아드는 빠르기. 다 지나가면 문이 닫히며 빨리 멎는다 */ drag = 2.6;
   /** need = 밀어야 하는 각(없으면 0), way = 지나는 쪽(1·-1), calm = 흔들림 줄이기 */
   step(dt, need, way, calm = false) {
     if (calm) { this.a = need * way; this.v = 0; return; }
-    for (let left = dt; left > 1e-6; left -= 1 / 120) { const h = Math.min(left, 1 / 120); this.v += (-Math.sin(this.a) * 95 - this.v * 2.6) * h; this.a += this.v * h; if (Math.abs(this.a) > MOST) { this.a = Math.sign(this.a) * MOST; this.v = 0; } }
+    for (let left = dt; left > 1e-6; left -= 1 / 120) { const h = Math.min(left, 1 / 120); this.v += (-Math.sin(this.a) * 95 - this.v * this.drag) * h; this.a += this.v * h; if (Math.abs(this.a) > MOST) { this.a = Math.sign(this.a) * MOST; this.v = 0; } }
     if (need > 0 && this.a * way < need) { const to = need * way, v = dt > 0 ? (to - this.a) / dt : 0; this.a = to; this.v = Math.max(-6, Math.min(6, v)); }
   }
   /** 거의 멎었다: 문을 치워도 된다 */
-  get still() { return Math.abs(this.a) < 0.07 && Math.abs(this.v) < 0.35; }
+  get still() { return Math.abs(this.a) < 0.03 && Math.abs(this.v) < 0.25; }
 }
 
 /** 문이 솟고(rise) 네코가 지나가고(open) 문짝이 멎기를 기다렸다가(shut) 가라앉는다(sink). way -1 = 나간다, 1 = 들어온다 */
-export const DOOR_T = { rise: 0.55, shut: 1.3, sink: 0.4 };
+export const DOOR_T = { rise: 0.55, /** 멎기를 기다리는 끝 */ shut: 4, sink: 0.4 };
 export class CatDoor {
   phase = "rise"; t = 0; grow = 0; flap = new Flap();
   constructor(side, way, calm = false) { this.side = side; this.way = way; this.calm = calm; if (calm) { this.grow = 1; this.phase = "open"; } }
   /** 지나가도 된다 */
   get open() { return this.phase === "open"; }
   /** 다 지나갔다(또는 그만둔다) */
-  pass() { if (this.phase === "open" || this.phase === "rise") { this.phase = "shut"; this.t = 0; } }
+  pass() { if (this.phase === "open" || this.phase === "rise") { this.phase = "shut"; this.t = 0; this.flap.drag = 5.5; } }
   /** 흘러간 시간만큼. 다 가라앉아 없어졌으면 true */
   step(dt) {
     this.t += dt; const { rise, shut, sink } = DOOR_T;

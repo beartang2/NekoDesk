@@ -5,8 +5,7 @@ import type { NekoController, NekoEvents } from "./engine/neko-engine";
  * 이쪽 문으로 나가면 자리를 바꾸고, 저쪽 문으로 들어온다. 사이드바가 거실 왼쪽에 있으니 방의 문은 오른쪽, 거실로 들어오는 문은 왼쪽이다
  */
 type Side = "left" | "right";
-export const DOOR_MS = { /** 이만큼 못 나가면 그냥 옮긴다(네코가 갇히지 않게) */ out: 25_000, again: 1000, /** 자리를 옮긴 무대의 크기가 잡힐 틈 */ settle: 300 };
-const sleep = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
+export const DOOR_MS = { /** 이만큼 못 나가면 그냥 옮긴다(네코가 갇히지 않게) */ out: 25_000, again: 1000 };
 
 let room: { c: NekoController; seen: () => boolean } | null = null;
 /** 방·거실 엔진과 '지금 그 무대가 보이나'를 알린다(nekoHost) */
@@ -25,6 +24,5 @@ export async function doorTrip(to: "sidebar" | "dock", go: () => void, still: ()
   if (!room || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) { go(); return; }
   const { c, seen } = room, { cat, W } = c.stage;
   if (seen()) await walkOut(c, to === "dock" || cat.x > W / 2 ? "right" : "left", DOOR_MS.out); if (!still()) return;
-  // 옮기자마자 들어오게 하고(새 자리에 먼저 서 보이지 않게), 복셀이 새로 세워지며 문을 놓고 갔으면 한 번 더 이른다
-  const side = to === "dock" ? "left" : "right"; go(); c.enterFrom(side); await sleep(DOOR_MS.settle); c.enterFrom(side);
+  go(); c.enterFrom(to === "dock" ? "left" : "right");
 }

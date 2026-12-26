@@ -73,3 +73,20 @@ it("복셀: 저쪽 몸이 문 앞에 다 왔을 때부터만 문간이고, 다 �
   const c = make(); let x = 200, n = 0; const mover = { walk: () => ({ x, far: 0, done: true }), pass: () => (n++ < 60 ? { near: false, x: ++x, far: 1, done: false } : { near: true, x, far: 1, done: n > 120 }), off: () => 0, reach: () => null, roam: () => null };
   c.setMover!(mover as never); run(c, 0.5); c.leave("right"); run(c, 3, () => n > 30); expect(way.between).toBe(false); run(c, 3, () => n > 70); expect(way.between).toBe(true); expect(c.stage.out).toBe(false); run(c, 3, () => c.stage.out); expect(c.stage.out).toBe(true); expect(c.stage.cat.x).toBe(x); c.destroy();
 });
+it("들어오는 도중에 입체 화면이 뒤늦게 떠도: 문도 네코도 안 사라지고 새 무대에서 처음부터 들어온다", () => {
+  const c = make(); let n = 0, x = 0; const mover = { walk: (_: number, at: number, to: number) => { x = at + Math.sign(to - at); return { x, far: 1, done: Math.abs(to - at) < 2 }; }, pass: () => { n++; return { near: true, x: 30, far: 1, done: n > 60 }; }, off: (a: number, b: number) => Math.abs(a - b), reach: () => null, roam: () => null };
+  for (const late of [0.2, 0.8, 1.2, 1.6]) { // 문이 솟는 중 · 지나는 중 · 거의 다 들어옴
+    n = 0; c.setMover!(null); c.leave("right"); run(c, 20, () => c.stage.out && !c.stage.door); c.enterFrom("left"); run(c, late); c.setMover!(mover as never); expect(way.busy || way.door).toBeTruthy();
+    run(c, 8, () => { expect(Number.isFinite(c.stage.cat.x)).toBe(true); return !way.busy && !c.stage.door; }); expect(c.stage.door).toBeNull(); expect(c.stage.out).toBe(false); run(c, 5); expect(c.stage.cat.x).toBeGreaterThan(70 * c.stage.S - 1); expect(c.stage.cat.x).toBeLessThan(c.stage.W);
+  }
+  c.destroy();
+});
+it("나가는 도중에 그리는 쪽이 바뀌면 안으로 돌아와 다시 나서고, 방이 바뀌면 그만둔다", () => {
+  const c = make(); c.setRoomWindow("sidebar", false); run(c, 0.5); c.leave("right"); run(c, 15, () => way.near && c.stage.cat.x > c.stage.W - 20 * c.stage.S); expect(way.near).toBe(true); c.setMover!(null);
+  expect(c.stage.cat.mode).toBe("idle"); expect(c.stage.cat.x).toBeLessThan(c.stage.W - 60 * c.stage.S); expect(run(c, 15, () => c.stage.out)).toBeLessThan(10);
+  run(c, 4); c.enterFrom("left"); run(c, 8, () => !way.busy); c.leave("right"); run(c, 15, () => way.near); c.setRoomWindow("dock", false); expect(c.stage.cat.mode).toBe("idle"); run(c, 3); expect(way.away).toBe(false); expect(c.stage.out).toBe(false); c.destroy();
+});
+it("문짝이 멎은 뒤에야 가라앉는다", () => {
+  const c = make(); run(c, 0.5); let most = 0, saw = 0; const look = () => { const d = way.door; if (d?.phase === "sink") { saw++; most = Math.max(most, Math.abs(d.flap.a)); } };
+  c.leave("right"); run(c, 20, () => { look(); return c.stage.out && !c.stage.door; }); c.enterFrom("left"); run(c, 20, () => { look(); return !way.busy && !way.door; }); expect(saw).toBeGreaterThan(20); expect(most).toBeLessThan(0.035); c.destroy();
+});
