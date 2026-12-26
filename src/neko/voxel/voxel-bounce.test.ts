@@ -21,4 +21,8 @@ describe("뽀잉뽀잉", () => {
     const b = new Bounce(); run(b, 0.1); const eye: number[] = []; for (let t = 0; t < 1.2; t += DT) { b.step(DT, { ...REST, mood: "happy" }); eye.push(b.eye); } expect(Math.min(...eye)).toBeLessThan(0.8); expect(eye[eye.length - 1]).toBeCloseTo(1, 1);
     b.poke(2); b.step(0.05, { ...REST, mood: "happy" }); const m = b.frame(3, 5, 7), y = m[1] * 3 + m[5] * 5 + m[9] * 7 + m[13]; expect(y).toBeCloseTo(5);
   });
+  it("눈을 감았다 떠도 몸과 눈이 튀지 않고, 다른 표정으로 바뀔 때도 몸은 가만히 있다", () => {
+    const b = new Bounce(); run(b, 0.1); const body = [...run(b, 0.2, () => ({ mood: "sleepy" })), ...run(b, 0.2, () => ({ mood: "sleep" })), ...run(b, 1)]; expect(Math.max(...body.map((v) => Math.abs(v - 1)))).toBe(0); expect(b.eye).toBe(1);
+    expect(Math.max(...run(b, 1, () => ({ mood: "happy" })).map((v) => Math.abs(v - 1)))).toBe(0);
+  });
 });

@@ -12,8 +12,8 @@ import { bentEars, foldOf, pushOf, type Piece } from "../../voxel/voxel-squeeze"
 import type { Frame } from "./frame";
 import type { Thing } from "./furnish";
 
-/** 문 앞에 서는 자리와, 꼬리 끝까지 벽 너머로 사라지는 깊이 */
-const FRONT = 32, DEEP = 60;
+/** 문 앞에 서는 자리와, 꼬리 끝까지 벽 너머로 사라지는 깊이, 들어올 때 꼬리 끝까지 문짝을 벗어나는 자리(그 앞에서 멈추면 꼬리에 걸린 문이 안 닫힌다) */
+const FRONT = 32, DEEP = 60, CLEAR = 52;
 type Part = Draw & { top?: boolean };
 
 export class Gate {
@@ -40,7 +40,7 @@ export class Gate {
     const a = this.at; if (a?.door !== door) return null; const { x } = a, inward = door.way > 0; if (inward && !this.near) { this.near = true; b.set(x, -DEEP, 0); }
     const from = { x: b.x, z: b.z }, walked = (done: boolean) => ({ far: Math.hypot(b.x - from.x, b.z - from.z), done });
     if (!this.near) { this.near = b.step(dt, { x, z: FRONT }, pace); return walked(false); }
-    b.cross(dt, x, door.way, door.open ? pace : 0); return walked(inward ? b.z >= FRONT + 8 : b.z <= -DEEP);
+    b.cross(dt, x, door.way, door.open ? pace : 0); return walked(inward ? b.z >= CLEAR : b.z <= -DEEP);
   }
   /** 몸에 밀린 문짝과 그 밑에서 접힌 귀. head = 제 귀 모양의 머리(접혔으면 그 머리로 바꿔 끼운다) */
   press(f: Frame, parts: Part[], head: MeshData) {
