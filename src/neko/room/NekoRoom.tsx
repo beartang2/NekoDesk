@@ -16,6 +16,7 @@ import { pixelOf, useNekoStore } from "../nekoStore";
 import { useDrawerShown, useShown } from "../../lib/useShown";
 import { stir } from "../engine/stir";
 import { useVoxelRoom, voxelMap } from "./voxelRoomOn";
+import { pointIn } from "../engine/local-box";
 import "./NekoRoom.css";
 
 /**
@@ -128,7 +129,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
     if (seen && moving.length) return motionLoop(() => moving, paint);
   }, [items, view, isDark, drag, loaded, shown, seen, ref, w, h, accent, pixel]);
 
-  const pos = (e: React.MouseEvent) => { const r = e.currentTarget.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] as const; };
+  const pos = (e: React.MouseEvent) => pointIn(e, e.currentTarget);
   const boxOf = (id: string | null) => (id === null ? undefined : decorBoxes(items, view).find((b) => b.id === id));
   const menu = (id: string | null) => { const b = boxOf(id), m = voxelMap("sidebar"), [x, y] = b ? m?.corner(b.id) ?? [b.x + b.w, b.y] : [0, 0]; if (b) onMenu?.({ id: b.id, x, y }); return !!b; };
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {

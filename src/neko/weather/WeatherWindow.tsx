@@ -12,6 +12,7 @@ import { drawerShown } from "../../lib/useShown";
 import { STORM_FLASH_S, WINDOW_PAD, WINDOW_SILL, drawWindow, skyAt, weatherKind, type WeatherKind, type WindowState } from "./weatherWindowDraw";
 import { paintPixelWindow, pixelState, pixelWindow } from "./weatherWindowPixel";
 import "./WeatherWindow.css";
+import { boxOf } from "../engine/local-box";
 
 /** 날씨 움직임 프레임 간격(약 15fps) */
 const FRAME_MS = 66;
@@ -95,9 +96,9 @@ export function WeatherWindow({ place }: { place: "sidebar" | "dock" }) {
     const onUp = (e: PointerEvent) => {
       const d = down;
       down = null;
-      const box = boxRef.current?.getBoundingClientRect();
-      if (!d || !box?.width || Math.hypot(e.clientX - d.x, e.clientY - d.y) > TAP_SLOP || e.timeStamp - d.t > TAP_MS) return;
-      const x = e.clientX - box.left, y = e.clientY - box.top;
+      const box = boxRef.current && boxOf(boxRef.current);
+      if (!d || !box?.w || Math.hypot(e.clientX - d.x, e.clientY - d.y) > TAP_SLOP || e.timeStamp - d.t > TAP_MS) return;
+      const x = (e.clientX - box.left) / box.z, y = (e.clientY - box.top) / box.z;
       const r = live.current.rects.find((q) => x >= q.x - 2 && x <= q.x + q.w + 2 && y >= q.y - 4 && y <= q.y + q.h + WINDOW_SILL);
       if (!r) return;
       const top = document.elementFromPoint(e.clientX, e.clientY);
@@ -105,12 +106,12 @@ export function WeatherWindow({ place }: { place: "sidebar" | "dock" }) {
       const { ctrl: c, catHere: here } = hitRef.current;
       if (here && c && (c.hit(x, y) || c.hitDecor(x, y) !== null)) return;
       if (!here && place === "sidebar") { // 빈 방: 정지 그림(RoomGifts)의 선물 위
-        const W = box.width, floorY = box.height - 6, scale = stageS(W, floorY, "sidebar");
+        const W = box.w, floorY = box.h - 6, scale = stageS(W, floorY, "sidebar");
         const tops = holdTops(useNekoFurniture.getState().items, "sidebar", W, floorY, scale); // 가구 위 선물은 그 면 자리
         if (hitDecorAt(decorItems(useNekoGifts.getState().gifts, "sidebar"), { W, floorY, scale, tops }, x, y) !== null) return;
       }
       if (!live.current.weather) return; // 커튼이 닫혀 있으면(날씨 모름) 아무것도 안 띄운다(사용자)
-      setBubble({ x: box.left + r.x + r.w / 2, y: box.top + r.y + r.h * 0.4, at: e.timeStamp });
+      setBubble({ x: box.left / box.z + r.x + r.w / 2, y: box.top / box.z + r.y + r.h * 0.4, at: e.timeStamp });
     };
     window.addEventListener("pointerdown", onDown, true);
     window.addEventListener("pointerup", onUp, true);

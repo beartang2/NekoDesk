@@ -12,6 +12,7 @@ import { decorItems, useNekoGifts } from "../gifts";
 import { useAccent, useFurnitureHeld } from "./furnitureHost";
 import { useSkyLight } from "../weather/Wallpaper";
 import { useDrawerShown, useShown } from "../../lib/useShown";
+import { pointIn } from "../engine/local-box";
 
 /** 꾹 누르기('치우기' 메뉴): 이만큼(ms) 이 거리(px) 안에서 누르고 있으면. 선물 '정리'와 같다 */
 const HOLD_MS = 500, HOLD_SLOP = 8;
@@ -104,9 +105,9 @@ export function FurnitureLayer({ place, still = false, onMenu }: {
     if (!still) return;
     let hold: { t: number; x: number; y: number; id: string } | null = null;
     const at = (e: MouseEvent) => {
-      const r = ref.current?.getBoundingClientRect();
-      if (!r?.width) return null;
-      const x = e.clientX - r.left, y = e.clientY - r.top, L = live.current;
+      const cv = ref.current;
+      if (!cv?.getBoundingClientRect().width) return null;
+      const [x, y] = pointIn(e, cv), L = live.current;
       const p = [...L.placed].reverse().find((q) => x >= q.box.x && x <= q.box.x + q.box.w && y >= q.box.y && y <= q.box.y + q.box.h);
       if (!p) return null;
       // 선물이 먼저(가구 위에 얹힌 것도 — 그 면 자리로 잰다)

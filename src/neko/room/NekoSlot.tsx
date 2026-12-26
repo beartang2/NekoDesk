@@ -26,6 +26,7 @@ import { callBack, NOTE_DEFAULT, useYardNote } from "../place";
 import { josa } from "../../lib/hangul";
 import { nekoNameOf, useSettingsStore } from "../../stores/settingsStore";
 import { useVoxelRoom, voxelMap } from "./voxelRoomOn";
+import { pointIn } from "../engine/local-box";
 import { CatMenu } from "./CatMenu";
 import { pickCatMenu } from "../morph";
 import "./NekoSlot.css";
@@ -135,7 +136,7 @@ export function NekoSlot({ placement, onRubPet, away = false, walk = null, isDar
   const onMove = useCallback((e: React.MouseEvent) => {
     if (!ctrl) return;
     if (e.buttons) { onBodyLeave(); return; } // 누른 채 움직이면 잡기·선물 끌기(엔진) — 쓰다듬기 아님, 놓으면 결을 처음부터
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top, m = voxelMap(placement), [x, y] = m?.toStage(px, py) ?? [px, py];
+    const [px, py] = pointIn(e, e.currentTarget as HTMLElement), m = voxelMap(placement), [x, y] = m?.toStage(px, py) ?? [px, py];
     if (m ? m.placer.cat?.(px, py) : ctrl.hit(x, y)) onBodyMove(e.movementX, e.movementY, [x, y]);
     else onBodyLeave();
   }, [ctrl, onBodyMove, onBodyLeave, placement]);

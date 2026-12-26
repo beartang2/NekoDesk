@@ -1,4 +1,5 @@
 import { useLayoutEffect, type RefObject } from "react";
+import { boxOf } from "./engine/local-box";
 
 /**
  * 띄운 메뉴 버튼('정리'·'숨기기')이 틀 밖으로 나가면 안쪽으로 당긴다. 버튼은 style 의 left·top 으로 놓여 있어야 한다.
@@ -18,7 +19,8 @@ export function useKeepInside(ref: RefObject<HTMLElement | null>, key: unknown, 
     const r = el.getBoundingClientRect();
     const dx = r.left < box.left ? box.left - r.left : r.right > box.right ? box.right - r.right : 0;
     const dy = r.top < box.top ? box.top - r.top : r.bottom > box.bottom ? box.bottom - r.bottom : 0;
-    if (dx) el.style.left = `${parseFloat(el.style.left) + dx}px`;
-    if (dy) el.style.top = `${parseFloat(el.style.top) + dy}px`;
+    const { z } = boxOf(el);
+    if (dx) el.style.left = `${parseFloat(el.style.left) + dx / z}px`;
+    if (dy) el.style.top = `${parseFloat(el.style.top) + dy / z}px`;
   }, [ref, key, pad]);
 }

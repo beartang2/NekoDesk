@@ -28,6 +28,7 @@ import { THROW_BACK_V, RIDES, pickRide, pickLand, shouldOpen, steer, makeRope, s
 import * as WP from "./weather-play.js";
 import { SNOW_R, stackYs } from "./snowman.js";
 import { paintBackdrop } from "./backdrop-grid.js";
+import { boxOf, pointIn } from "./local-box.js";
 import { pixelate, pixelCell, pixelFine, pixelInner, eyeSliver, PIXEL_DOTS, PIXEL_LOOK } from "./pixelate.js";
 
 export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 strict
@@ -9739,8 +9740,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function resize() {
     const W0 = W, S0 = S, F0 = floorY, old = { W, S, B: BASE_Y, x: cat.x, perch: cat.perch, target: cat.target };
     if (WORLD) { W = Math.max(1, window.innerWidth); H = Math.max(1, window.innerHeight); }
-    else { const r = canvas.getBoundingClientRect(); W = Math.max(1, r.width); H = Math.max(1, r.height); }
-    DPR = GU = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+    const box = WORLD ? null : boxOf(canvas);
+    if (box) { W = Math.max(1, box.w); H = Math.max(1, box.h); }
+    DPR = GU = Math.min(window.devicePixelRatio || 1, MAX_DPR) * (box ? box.z : 1); // 글자를 키우면 그만큼 촘촘히(흐려지지 않게)
     BASE_Y = WORLD ? (GROUND_Y ?? H - 6) : DESKTOP ? H - 6 : Math.round(H * 0.84);
     floorY = cat.perch ? cat.perch.y : BASE_Y;
     // 앱 패널: 높이로 크기를 정하고(높이 200px → 몸 약 80px), 폭이 좁으면 몸이 무대에 들어오게만 줄인다
@@ -10467,7 +10469,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   const decorAtPoint = (e, x, y) => (vox() ? placer.pick(...rawOf(e)) : hitDecor(x, y));
   let pointMap = null; // 복셀 무대: 화면에서 누른 자리 → 2D 무대 자리(setPointMap)
   let placer = null; // 복셀 무대: 물건을 끄는 동안 놓일 자리를 저쪽이 정한다(setPlacer) — 던지기·걸기 링 없이 가리킨 자리에 놓는다
-  const rawOf = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  const rawOf = (e) => pointIn(e, canvas);
   /**
    * 복셀 무대(neko/voxel, 방·거실)가 매 프레임 읽는 지금 모습. 판단·움직임은 이 엔진이 하고 그리기만 저쪽이 한다. 안 그리는 동안
    * (setShown(false))에는 그리기가 정하던 물건 누르기 칸(d.box)이 낡으니 여기서 맞춘다

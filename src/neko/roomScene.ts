@@ -1,3 +1,5 @@
+import { boxOf as localBox } from "./engine/local-box";
+
 /**
  * 방·거실 사진 배경(사용자 2026-12-22: 방에서 찍은 폴라로이드가 옅은 포인트 색 한 가지였다). 엔진 캔버스는 투명하고 벽·바닥·러그(SVG),
  * 날씨 창문(캔버스), 벽 선물(캔버스), 가구(캔버스)는 앱이 그 밑 층에 그린다. 찍는 순간 그 층들을 그린 순서(문서 순서 = 쌓인 순서)대로
@@ -125,7 +127,7 @@ export function roomScene(cv: HTMLCanvasElement, r: Rect): HTMLCanvasElement | n
   const root = cv.closest(".cat-room") ?? cv.closest(".neko-slot");
   if (!root || !(r.w > 0 && r.h > 0)) return null;
   curtained = getComputedStyle(root).visibility === "hidden";
-  const base = cv.getBoundingClientRect(), q = Math.min(window.devicePixelRatio || 1, 2);
+  const base = localBox(cv), q = Math.min(window.devicePixelRatio || 1, 2);
   const out = document.createElement("canvas");
   out.width = Math.max(1, Math.round(r.w * q)); out.height = Math.max(1, Math.round(r.h * q));
   const g = out.getContext("2d");
@@ -135,7 +137,7 @@ export function roomScene(cv: HTMLCanvasElement, r: Rect): HTMLCanvasElement | n
   for (const el of Array.from(root.querySelectorAll("svg, canvas"))) {
     if (el === cv) break; // 엔진 캔버스부터 위는 안 담는다(네코는 엔진이 얹고, 그 위는 말풍선·메모)
     if (el.parentElement?.closest("svg") || !shown(el)) continue;
-    const b = el.getBoundingClientRect(), x = b.left - base.left, y = b.top - base.top;
+    const seen = el.getBoundingClientRect(), b = { width: seen.width / base.z, height: seen.height / base.z }, x = (seen.left - base.left) / base.z, y = (seen.top - base.top) / base.z; // 무대의 단위로
     if (x > r.x + r.w || y > r.y + r.h || x + b.width < r.x || y + b.height < r.y) continue; // 사진 자리 밖
     g.save();
     g.globalAlpha = parseFloat(getComputedStyle(el).opacity || "1");

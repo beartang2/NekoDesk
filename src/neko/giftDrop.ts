@@ -4,6 +4,7 @@ import { dropSpot, useNekoGifts } from "./gifts";
 import { placeInYard } from "./remoteNeko";
 import { holdTops, useNekoFurniture } from "./furniture/furniture";
 import type { NekoPlacement } from "./nekoStore";
+import { boxOf } from "./engine/local-box";
 
 /**
  * 선물함 창에서 끈 선물을 놓은 자리에 둔다(맥, 메인 창에서 한 번). 끌기는 Rust 가 연다(neko_screen gift_drag) — 커서 자리로
@@ -30,10 +31,10 @@ function drop(id: string, d: Drop): void {
   const s = stageAt(d.x, d.y);
   if (!s) return;
   // 무대 = 고양이 캔버스(빈 방은 선물 그림 캔버스). 산책 중이라 없으면 자리 전체. 바닥은 아래에서 6px(엔진 resize 와 같다)
-  const r = (s.el.querySelector("canvas.neko-canvas, canvas.neko-room__gifts") ?? s.el).getBoundingClientRect();
-  const floorY = r.height - 6;
-  const S = stageS(r.width, floorY, s.at), tops = s.at === "sidebar" || s.at === "dock" ? holdTops(useNekoFurniture.getState().items, s.at, r.width, floorY, S) : [];
-  useNekoGifts.getState().place(id, dropSpot(g, s.at, d.x - r.left, d.y - r.top, { W: r.width, floorY, S, tops }), s.at); // 탁자 윗면 근처면 그 위에
+  const r = boxOf(s.el.querySelector<HTMLElement>("canvas.neko-canvas, canvas.neko-room__gifts") ?? s.el);
+  const floorY = r.h - 6;
+  const S = stageS(r.w, floorY, s.at), tops = s.at === "sidebar" || s.at === "dock" ? holdTops(useNekoFurniture.getState().items, s.at, r.w, floorY, S) : [];
+  useNekoGifts.getState().place(id, dropSpot(g, s.at, (d.x - r.left) / r.z, (d.y - r.top) / r.z, { W: r.w, floorY, S, tops }), s.at); // 탁자 윗면 근처면 그 위에
 }
 
 let over: HTMLElement | null = null;
