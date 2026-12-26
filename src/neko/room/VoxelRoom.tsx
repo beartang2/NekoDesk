@@ -4,6 +4,7 @@ import { useSettingsStore } from "../../stores/settingsStore";
 import { FAKE_WEATHER, useDevTools } from "../devTools";
 import type { GiftShape } from "../engine/gift-shape";
 import { pointIn } from "../engine/local-box";
+import { isGrabPress } from "../engine/press";
 import type { NekoController } from "../engine/neko-engine";
 import { useAccent } from "../furniture/furnitureHost";
 import { useWorn } from "../look/wear";
@@ -72,7 +73,7 @@ function ArrangeLayer({ arranger, onMenu }: { arranger: () => RoomScene["arrange
   return (
     <div
       className={`neko-slot__arrange${hold ? " is-holding" : over ? " is-over" : ""}`}
-      onPointerDown={(e) => { if (e.button !== 0) return; const [x, y] = pointIn(e, e.currentTarget); if (!arranger()?.down(x, y)) return; e.currentTarget.setPointerCapture(e.pointerId); setHold(true); }}
+      onPointerDown={(e) => { if (!isGrabPress(e)) return; const [x, y] = pointIn(e, e.currentTarget); if (!arranger()?.down(x, y)) return; e.currentTarget.setPointerCapture(e.pointerId); setHold(true); }}
       onPointerMove={(e) => { const [x, y] = pointIn(e, e.currentTarget), a = arranger(); if (a?.busy) a.move(x, y); else setOver(!!a?.at(x, y)); }}
       onPointerUp={up}
       onPointerCancel={up}

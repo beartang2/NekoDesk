@@ -29,6 +29,7 @@ import * as WP from "./weather-play.js";
 import { SNOW_R, stackYs } from "./snowman.js";
 import { paintBackdrop } from "./backdrop-grid.js";
 import { boxOf, pointIn } from "./local-box.js";
+import { isGrabPress } from "./press.js";
 import { Doorway } from "./doorway.js";
 import { actingOf } from "./act-pose.js";
 import { DOOR_HIGH } from "./cat-door-art.js";
@@ -10672,7 +10673,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   // 눌림·움직임·우클릭은 고양이 캔버스와 (화면 모드면) 선물 캔버스에 같이 붙인다 — 마당 선물은 고양이 둘레 밖에 있어
   // 고양이 캔버스에 안 닿는다. 캡처·커서 모양은 이벤트를 받은 캔버스(el)에
   function onPointerDown(e) {
-    if (fileAt) return; // 파일을 끄는 동안엔 잡기·쓰다듬기 반응을 안 한다(§7)
+    if (fileAt || !isGrabPress(e)) return; // 파일을 끄는 동안엔 잡기·쓰다듬기 반응을 안 한다(§7). 우클릭은 메뉴만(onContextMenu)
     const el = e.currentTarget, [x, y] = toStage(e);
     mouse.x = x; mouse.y = y; mouse.t = time; mouse.seen = true;
     // 문 물건이 먼저: 입에서 끌어내기가 쓰다듬기·목덜미 잡기로 새지 않게. 끌어내기는 호스트가 한다

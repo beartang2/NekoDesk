@@ -18,6 +18,7 @@ import { useDrawerShown, useShown } from "../../lib/useShown";
 import { stir } from "../engine/stir";
 import { useVoxelRoom, voxelMap } from "./voxelRoomOn";
 import { pointIn } from "../engine/local-box";
+import { isGrabPress } from "../engine/press";
 import "./NekoRoom.css";
 
 /**
@@ -134,7 +135,7 @@ export function RoomGifts({ isDark, onMenu, children }: { isDark: boolean; onMen
   const boxOf = (id: string | null) => (id === null ? undefined : decorBoxes(items, view).find((b) => b.id === id));
   const menu = (id: string | null) => { const b = boxOf(id), m = voxelMap("sidebar"), [x, y] = b ? m?.corner(b.id) ?? [b.x + b.w, b.y] : [0, 0]; if (b) onMenu?.({ id: b.id, x, y }); return !!b; };
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.button !== 0) return;
+    if (!isGrabPress(e)) return;
     // 날던 것은 지금 그린 자리로 누르고(저장된 자리는 아직 굴리기 전 자리), 그 밖의 것은 저장된 자리로
     const vox = voxelMap("sidebar");
     if (vox) { // 복셀 빈 방: 톡 누르면 움직이고, 끌면 들고 던진다(room/scene/empty-hand). 크리스마스 꾸밈은 눌러 본다. 액자와 벽에 건 것은 꾸미기 모드에서 옮긴다

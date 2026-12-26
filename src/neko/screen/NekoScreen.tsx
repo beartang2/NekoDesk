@@ -10,6 +10,7 @@ import { BURST_MS } from "../voxel/voxel-burst";
 import { CAST_MS } from "../voxel/voxel-wizard";
 import { playYardMorph } from "./yardMorph";
 import { createNeko, type NekoController, type NekoEvents, type NekoMood, type NekoPose } from "../engine/neko-engine";
+import { isGrabPress } from "../engine/press";
 import type { SnapBackdrop } from "../engine/backdrop-grid";
 import { useTrackpadPet } from "../../hooks/useTrackpadPet";
 import { useNekoStore } from "../nekoStore";
@@ -357,22 +358,18 @@ export function NekoScreen() {
     };
     // 끝을 넘었다 — 커서가 아직 그쪽이면 Rust 가 창을 옮긴다(neko-screen-moved). 그새 돌아왔으면 걸어 들어온다
     const offMenu = ctrl.on("decorMenu", setMenu);
-    // 고양이 우클릭: 엔진은 선물만 메뉴를 띄우고(기본 메뉴를 막음) 고양이엔 안 띄운다. 오른쪽 버튼 누름은 엔진에
-    // 안 넘긴다 — 넘기면 쓰다듬기(탭)·선물 끌기로 샌다. ⌃클릭도 우클릭이다
-    const isRight = (e: MouseEvent) => e.button === 2 || (e.button === 0 && e.ctrlKey);
-    const onRightDown = (e: PointerEvent) => { if (isRight(e)) e.stopPropagation(); };
+    // 고양이 우클릭: 마당에선 엔진이 선물만 메뉴를 띄우고(기본 메뉴를 막음) 고양이엔 안 띄운다
     const onContext = (e: MouseEvent) => {
       if (e.defaultPrevented || !ctrl.hit(e.clientX, e.clientY)) return;
       e.preventDefault();
       setMenu({ x: e.clientX, y: e.clientY });
     };
-    window.addEventListener("pointerdown", onRightDown, true);
     window.addEventListener("contextmenu", onContext);
     // 누른 채 움직이는 동안은 쓰다듬기가 아니다(선물을 끌어 고양이 위를 비빔). 고양이 잡기는 grab·drop 이 따로 막는다
     // 끌던 선물이 다른 모니터 위에 있나(Rust neko-screen-elsewhere). 놓을 때 엔진의 decorMove(이 화면 끝 자리) 대신
     // 그 모니터로 옮긴다. 새로 누를 때 지운다
     let elsewhere: { screen: string; x: number; y: number } | null = null;
-    const onPress = () => { elsewhere = null; pressed = true; petRef.current.setPressed(true); };
+    const onPress = (e: PointerEvent) => { if (!isGrabPress(e)) return; elsewhere = null; pressed = true; petRef.current.setPressed(true); };
     const onRelease = () => { pressed = false; petRef.current.setPressed(false); };
     window.addEventListener("pointerdown", onPress, true);
     window.addEventListener("pointerup", onRelease, true);
@@ -577,7 +574,6 @@ export function NekoScreen() {
       offSeek();
       offEdge();
       offMenu();
-      window.removeEventListener("pointerdown", onRightDown, true);
       window.removeEventListener("contextmenu", onContext);
       window.removeEventListener("pointerdown", onPress, true);
       window.removeEventListener("pointerup", onRelease, true);

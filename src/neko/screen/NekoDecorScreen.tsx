@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { decorBoxes, dragDecor, drawDecor, fallStep, glideStep, hangStep, HANG_SLOP, hitDecorAt, isRunner, motionLoop, movingBoxes, normRot, rollStep, runHop, runKick, spotOf, throwVel, RUN_REST, THROW_MAX, THROW_MIN, THROW_STILL, type DecorItem, type HangState } from "../engine/decor-draw";
+import { isGrabPress } from "../engine/press";
 import { hasMotion, onShapeImage, setShapeAccent } from "../engine/gift-shape";
 import { onStir, stir } from "../engine/stir";
 import { isXmasId } from "../xmasDay";
@@ -220,13 +221,12 @@ export function NekoDecorScreen() {
       draw();
     };
 
-    const isRight = (e: MouseEvent) => e.button === 2 || (e.button === 0 && e.ctrlKey);
     // 액자 창(벽에 건 것만, 앱 창 아래 층): 끄는 동안만 앱 창 위로 올린다(neko_wall_lift — 사용자: 끄는 동안은 맨 위여도 된다)
     const wallWin = getCurrentWindow().label.startsWith("neko-wall-");
     const lift = (on: boolean) => { if (wallWin) void invoke("neko_wall_lift", { on }).catch(() => {}); };
     const onDown = (e: PointerEvent) => {
       elsewhere = null;
-      if (!f || isRight(e) || e.button !== 0 || (e.target as Element | null)?.closest?.("button")) return;
+      if (!f || !isGrabPress(e) || (e.target as Element | null)?.closest?.("button")) return;
       const id = hitDecorAt(f.items, geom(f), e.clientX, e.clientY);
       if (id !== null && id === fly?.id) return; // 날아가는 것의 옛 칸(그림은 이미 떠났다)
       settleFly(); // 다른 걸 잡으면 날던 건 그 자리에 선다(그리는 손이 하나다)
