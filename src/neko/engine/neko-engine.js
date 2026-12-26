@@ -2896,16 +2896,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   /**
    * 활동 소품만 다른 캔버스에 그린다(복셀 방 — room/VoxelRoom 이 읽어 블록으로 부풀린다). 고양이·선물·가구·머리에 쓴 것·내민 발은 뺀다: 복셀에 제 몸이 있다.
-   * layer = 고양이의 뒤("back")·앞("front")·낚싯대와 바구니("toys" — 고양이와 떨어져 제자리에 있다). k = 무대 1px 이 그림판의 몇 px, ox = 그림판 왼쪽 끝의 무대 x. 그릴 게 없으면 false(그림판은 그대로)
+   * layer = 고양이의 뒤("back")·앞("front"). 낚싯대와 바구니는 뺀다 — wandLine·basket 자리에 입체로 세운다(voxel-toys). k = 무대 1px 이 그림판의 몇 px, ox = 그림판 왼쪽 끝의 무대 x. 그릴 게 없으면 false(그림판은 그대로)
    */
   function paintProps(g, layer, k, ox = 0) {
-    const back = layer === "back", toys = layer === "toys";
-    if (toys ? !wandOn() : back ? !hasActBack() && !(cat.fly && !cat.fly.rig.gone) : !(carrying.length || bubbles.length || effects.length || leftovers.length || cat.act || cat.side || (cat.fly && !cat.fly.rig.gone) || (dreamC && dreamV > 0.01))) return false;
+    const back = layer === "back";
+    if (back ? !hasActBack() && !(cat.fly && !cat.fly.rig.gone) : !(carrying.length || bubbles.length || effects.length || leftovers.length || cat.act || cat.side || (cat.fly && !cat.fly.rig.gone) || (dreamC && dreamV > 0.01))) return false;
     const main = ctx; ctx = g;
     try {
       ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, g.canvas.width, g.canvas.height); ctx.setTransform(k, 0, 0, k, -ox * k, 0);
-      if (toys) { drawBasket(); if (wand && (wand.held || wand.back > 0)) drawWand(); }
-      else if (back) { drawProps("back"); for (const A of [cat.act, cat.side]) if (A) { const s = actOf(A.key); if (s.drawBack) s.drawBack(A); } drawFly("back"); }
+      if (back) { drawProps("back"); for (const A of [cat.act, cat.side]) if (A) { const s = actOf(A.key); if (s.drawBack) s.drawBack(A); } drawFly("back"); }
       else {
         drawFly("pack"); drawFly("front"); drawCarry(); drawProps("front");
         for (const o of leftovers) if (o.drawFront) o.drawFront(o.t / o.life);
@@ -11042,6 +11041,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     /** 낚싯대 장난감 바구니(방·거실 바닥 구석)를 켜고 끈다. 기본 끔 — 앱 호스트가 켠다 */
     setToys(on) { toysOn = !!on; if (!toysOn && wand && wand.held) releaseWand(null); if (!paused) draw(); },
     /** 시험용: 낚싯대 장난감(실 끝) 자리와 물렸는지. 바구니에 놓였으면 null */
+    /** 낚싯대 막대와 실의 자리(무대 px). out = 바구니에서 나와 있나. 복셀 방이 입체로 그린다 */
+    get wandLine() { return wandOn() && wand ? { hand: wand.handAt.slice(), tip: wand.tip.slice(), line: wand.pts.map((p) => [p.x, p.y]), out: wand.held || wand.back > 0 } : null; },
     get wandToy() { const t = wandToy(); return t ? { x: t.x, y: t.y, bite: wand.bite > 0, tip: wand.tip.slice(), hand: wand.handAt.slice() } : null; },
     /** 시험용: 바구니 자리(가운데·바닥) */
     get basket() { return wandOn() ? basketAt() : null; },

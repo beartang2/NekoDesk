@@ -24,8 +24,8 @@ export interface Cam { yaw: number; pitch: number; half: number; at: V3 }
 
 const FRONT = 0.25, CORNER = { yaw: 0.62, pitch: 0.42 }, SLAB = 4.4;
 export function roomOf(place: RoomPlace, stage: Stage): Room {
-  const k = CAT_H / (100 * stage.S), d = place === "sidebar" ? 104 : 94, tall = stage.H * k, high = (tall - d * Math.sin(FRONT)) / Math.cos(FRONT); // 2D 고양이 키 = 100·S px
-  return { place, stage, k, w: stage.W * k, d, h: high + 10, lane: d - 15, shelf: d - 36, wall: high / Math.max(1, stage.floorY - 18 * stage.S) };
+  const k = CAT_H / (100 * stage.S), d = place === "sidebar" ? 150 : 128, tall = stage.H * k, high = (tall - d * Math.sin(FRONT)) / Math.cos(FRONT); // 2D 고양이 키 = 100·S px
+  return { place, stage, k, w: stage.W * k, d, h: high + 10, lane: d * 0.8, shelf: d * 0.56, wall: high / Math.max(1, stage.floorY - 18 * stage.S) };
 }
 /** 정면은 벽과 바닥이 화면을 꽉 채운다. 모서리에서는 방 폭이 다 들어오고, 넘치는 벽 위쪽만 화면 밖이다 */
 export function camOf(r: Room, shot: Shot, aspect: number): Cam {
@@ -42,6 +42,13 @@ export const viewIn = (c: Cam, aspect: number) => viewOf({ ...c, dist: 700, aspe
 export const xIn = (r: Room, px: number, half = 0) => { const x = (px - r.stage.W / 2) * r.k, lim = Math.max(0, r.w / 2 - half); return Math.max(-lim, Math.min(lim, x)); };
 /** 벽의 2D 높이(y px) → 복셀 벽의 높이 */
 export const wallY = (r: Room, y: number) => Math.max(0, r.stage.floorY - 18 * r.stage.S - y) * r.wall;
+/**
+ * 벽에 건 것의 밑 높이(세계). 낮아진 벽에서도 물건 크기는 그대로라, 밑이 아니라 윗변을 2D 자리에 맞춘다 — 밑을 맞추면 위에 있는 창문을 덮는다.
+ * bottom·h = 2D 의 밑 y 와 키(px), tall = 그릴 키(세계)
+ */
+export const hangY = (r: Room, bottom: number, h: number, tall: number) => Math.max(0, wallY(r, bottom - h) - tall);
+/** 거꾸로: 세계의 밑 높이 → 2D 이음매에서 밑까지(px) */
+export const hangBottom = (r: Room, y: number, h: number, tall: number) => Math.max(0, (y + tall) / r.wall - h);
 /** 무대 자리(px, 깊이 z) → 화면 자리(px) */
 export function toScreen(r: Room, m: Mat4, x: number, y: number, z: number): [number, number] {
   const q = [(x - r.stage.W / 2) * r.k, (r.stage.floorY - y) * r.k, z], c = (a: number) => m[a] * q[0] + m[4 + a] * q[1] + m[8 + a] * q[2] + m[12 + a];
@@ -63,7 +70,7 @@ export interface RoomLook {
 const mix = (a: RGB, b: RGB, t: number): RGB => [0, 1, 2].map((q) => a[q] + (b[q] - a[q]) * t) as RGB;
 const BRICK = 4.4;
 /** 방 가운데 깔개(포인트 색). 네코가 다니는 자리 밑이라 방의 가운데가 어디인지 보인다 */
-export const rugOf = (r: Room) => { const w = Math.min(r.w * 0.62, r.place === "sidebar" ? 112 : 156), d = r.d * 0.42; return { w, d, z: r.d - d / 2 - 7 }; };
+export const rugOf = (r: Room) => { const w = Math.min(r.w * 0.62, r.place === "sidebar" ? 112 : 156), d = r.d * 0.42; return { w, d, z: r.d * 0.68 }; };
 function rug(r: Room, look: RoomLook): MeshData {
   const { w, d, z } = rugOf(r), s = 2.2, nx = Math.round(w / s / 2), nz = Math.round(d / s / 2), g = new Grid(s), soft: RGB = look.dark ? [84, 78, 98] : [255, 250, 244], main = mix(soft, look.accent, look.dark ? 0.42 : 0.4), edge = mix(soft, look.accent, look.dark ? 0.72 : 0.7), line = mix(soft, look.accent, 0.12);
   for (let i = -nx; i < nx; i++) for (let k = -nz; k < nz; k++) {

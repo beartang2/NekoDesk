@@ -247,10 +247,12 @@ export interface NekoStage {
 export interface NekoController {
   readonly stage: NekoStage;
   /** 활동 소품만 g 에 그린다(복셀 방). k = 무대 1px 이 그림판의 몇 px, ox = 그림판 왼쪽 끝의 무대 x. 그릴 게 없으면 false */
-  paintProps(g: CanvasRenderingContext2D, layer: "back" | "front" | "toys", k: number, ox?: number): boolean;
+  paintProps(g: CanvasRenderingContext2D, layer: "back" | "front", k: number, ox?: number): boolean;
   /** 화면에서 누른 자리(캔버스 px)를 무대 자리로 바꾼다. 복셀 무대가 카메라에 맞춰 준다. null 이면 그대로 */
   /** 낚싯대 바구니 자리(가운데 x·바닥 y). 없으면 null */
   readonly basket: [number, number] | null;
+  /** 낚싯대 막대(손잡이·끝)와 실의 마디(무대 px). out = 바구니에서 나와 있나 */
+  readonly wandLine: { hand: [number, number]; tip: [number, number]; line: [number, number][]; out: boolean } | null;
   /** 휘두르는 중인 낚싯대의 장난감(없으면 null) */
   readonly wandToy: { x: number; y: number } | null;
   setPlacer(p: NekoPlacer | null): void;

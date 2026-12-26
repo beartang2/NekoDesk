@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { stageS } from "../engine/stage-scale";
 import { STRIDE } from "./voxel-mesh";
-import { camOf, roomOf, roomShell, toScreen, toStage, viewIn, wallY, xIn, type RoomPlace, type Shot } from "./voxel-room";
+import { camOf, hangBottom, hangY, roomOf, roomShell, toScreen, toStage, viewIn, wallY, xIn, type RoomPlace, type Shot } from "./voxel-room";
 
 const room = (at: RoomPlace, W: number, H: number) => roomOf(at, { W, H, floorY: H - 6, S: stageS(W, H - 6, at) });
 const SIZES: [RoomPlace, number, number][] = [["sidebar", 160, 150], ["sidebar", 228, 200], ["sidebar", 360, 320], ["dock", 640, 120], ["dock", 1180, 170], ["dock", 1900, 240]];
@@ -22,4 +22,10 @@ describe("복셀 방(무대 크기를 따라간다)", () => {
     for (const [at, W, H] of SIZES) { const r = room(at, W, H), m = viewIn(camOf(r, shot, W / H), W / H).m; for (const z of [0, r.shelf, r.lane]) for (const [x, y] of [[20, 30], [W / 2, H - 6], [W - 9, 80]]) { const [a, b] = toScreen(r, m, x, y, z), [p, q] = toStage(r, m, a, b, z); expect(p).toBeCloseTo(x, 1); expect(q).toBeCloseTo(y, 1); } }
   });
   it("벽에 건 것은 2D 벽의 위아래 비율 그대로 복셀 벽 안에 들어온다", () => { for (const [at, W, H] of SIZES) { const r = room(at, W, H); expect(wallY(r, r.stage.floorY)).toBe(0); expect(wallY(r, 0)).toBeLessThanOrEqual(r.h); expect(wallY(r, 10)).toBeGreaterThan(wallY(r, 60)); } });
+});
+it("벽에 건 것은 2D 에서 창문 밑이면 복셀에서도 창문을 안 덮고, 놓은 높이가 되돌아 읽어도 같다", () => {
+  for (const [at, W, H] of SIZES) {
+    const r = room(at, W, H), h = 30 * r.stage.S, tall = h * r.k, seam = r.stage.floorY - 18 * r.stage.S;
+    for (const top of [0.35, 0.5, 0.62]) { const bottom = seam * top + h, win = seam * top; if (bottom > seam) continue; const y = hangY(r, bottom, h, tall); expect(y + tall).toBeLessThanOrEqual(Math.max(tall, wallY(r, win)) + 1e-6); if (y > 0) expect(hangBottom(r, y, h, tall)).toBeCloseTo(seam - bottom, 4); }
+  }
 });

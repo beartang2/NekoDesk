@@ -23,13 +23,14 @@ import { Grid } from "../voxel/voxel-grid";
 import { MeshBuilder, meshOf, type MeshData } from "../voxel/voxel-mesh";
 import { Chain } from "../voxel/voxel-physics";
 import { SCALE, glowDisc, propMatrices, propOf, shadowAt, shadowDisc, type Prop } from "../voxel/voxel-prop";
-import { camOf, mixCam, roomLight, roomOf, roomShell, toScreen, toStage, viewIn, wallY, xIn, type Cam, type RGB, type Room, type RoomPlace, type Shot } from "../voxel/voxel-room";
+import { camOf, hangBottom, hangY, mixCam, roomLight, roomOf, roomShell, toScreen, toStage, viewIn, xIn, type Cam, type RGB, type Room, type RoomPlace, type Shot, type V3 } from "../voxel/voxel-room";
 import { aimAt, carryAt, depthOf, fromDepth, rayAt, steer, toDepth, type Size, type Taken, type Top } from "../voxel/voxel-place";
 import { clothOf, type Cloth } from "../voxel/voxel-wear";
 import { madeOf, useVoxelMade } from "../voxel/voxelMade";
 import { BURST_MS, burstMesh, cubesOf } from "../voxel/voxel-burst";
 import { ACT_CELL, inflate } from "../voxel/voxel-act";
 import { Bounce } from "../voxel/voxel-bounce";
+import { BASKET, WAND_INK, basketMesh, unitCube, wandParts } from "../voxel/voxel-toys";
 import { CAST_MS, castAt, wizardOf, type Wizard } from "../voxel/voxel-wizard";
 import { aroundNeck, crownOf, phonesOf, standing } from "../voxel/voxel-gear";
 import { WEAR_TAIL_AT } from "../engine/wear-frame";
@@ -133,13 +134,21 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
     let flying: GpuMesh | null = null; // 날아다니는 블록 덩어리(프레임마다 새로)
     // 활동 소품: 엔진이 그린 그림을 네코 둘레만큼 읽어 블록으로 부풀린다. 1초 15번이면 된다(네코와 자리는 매 프레임 따라간다)
     const big = document.createElement("canvas"), small = document.createElement("canvas"), bg = big.getContext("2d"), sg = small.getContext("2d", { willReadFrequently: true });
-    const acts = { back: { mesh: null as GpuMesh | null, x: 0 }, front: { mesh: null as GpuMesh | null, x: 0 }, toys: { mesh: null as GpuMesh | null, x: 0 }, at: -Infinity, toysAt: -Infinity };
+    const acts = { back: { mesh: null as GpuMesh | null, x: 0 }, front: { mesh: null as GpuMesh | null, x: 0 }, at: -Infinity };
+    // 장난감 바구니와 낚싯대(voxel-toys)
+    let basket: GpuMesh | null = null; const cubes = new Map<string, GpuMesh>(), cubeOf = (c: readonly [number, number, number]) => { const k = c.join(); let m = cubes.get(k); if (!m) cubes.set(k, (m = view.upload(unitCube(c)))); return m; };
+    const toysIn = (r: Room, ink: RGB): Draw[] => {
+      const at2 = ctrl?.basket; if (!at2) return []; basket ??= view.upload(basketMesh());
+      const st = r.stage, bx = Math.min(r.w / 2 - BASKET.r - 0.5, (at2[0] - st.W / 2) * r.k), z = r.d - BASKET.r - 2.5, w = ctrl!.wandLine, out: Draw[] = [{ mesh: basket, m: place(bx, 0, z), cast: true }]; if (!w) return out;
+      // 막대는 바구니 가운데에서 앞으로 기울어, 늘어진 실이 바구니를 뚫지 않고 앞에 걸린다
+      const to = (p: readonly [number, number], dz: number): V3 => [(p[0] - st.W / 2) * r.k + (w.out ? 0 : bx - (at2[0] - st.W / 2) * r.k), Math.max(0.8, (st.floorY - p[1]) * r.k), z + dz], front = BASKET.r + 1.2;
+      for (const { part, m } of wandParts(to(w.hand, w.out ? front : 0), to(w.tip, front), w.line.map((p) => to(p, front)))) out.push({ mesh: cubeOf(part === "side" ? ink : WAND_INK[part]), m, cast: part !== "string" });
+      return out;
+    };
     const readActs = (ms: number, st: NekoStage, k: number, x: number) => {
       if (!ctrl || !bg || !sg || ms - acts.at < 62) return; acts.at = ms; const Q = 3, base = Math.round((st.floorY * k) / ACT_CELL), h = base + 2, per = k / ACT_CELL;
-      for (const layer of ["back", "front", "toys"] as const) {
-        // 바구니는 제자리에 있다: 낚싯대를 들고 있을 때만 자주 읽고 무대 전체를 본다
-        const toys = layer === "toys", busy = toys && !!ctrl.wandToy; if (toys && !busy && ms - acts.toysAt < 900) continue; if (toys) acts.toysAt = ms;
-        const bx = toys ? (ctrl.basket?.[0] ?? st.W) : x, reach = busy ? st.W : (toys ? 90 : 300) * st.S, ox = Math.max(0, bx - reach), wide = Math.min(st.W, bx + reach) - ox, w = Math.max(1, Math.round((wide * k) / ACT_CELL)), a = acts[layer]; if (a.mesh) { view.free(a.mesh); a.mesh = null; } if (big.width !== w * Q || big.height !== h * Q) { big.width = w * Q; big.height = h * Q; small.width = w; small.height = h; }
+      for (const layer of ["back", "front"] as const) {
+        const reach = 300 * st.S, ox = Math.max(0, x - reach), wide = Math.min(st.W, x + reach) - ox, w = Math.max(1, Math.round((wide * k) / ACT_CELL)), a = acts[layer]; if (a.mesh) { view.free(a.mesh); a.mesh = null; } if (big.width !== w * Q || big.height !== h * Q) { big.width = w * Q; big.height = h * Q; small.width = w; small.height = h; }
         if (!ctrl.paintProps(bg, layer, per * Q, ox)) continue; sg.clearRect(0, 0, w, h); sg.drawImage(big, 0, 0, w, h);
         const m = inflate(sg.getImageData(0, 0, w, h).data, w, h, 0, base); if (m) { a.mesh = view.upload(m); a.x = (ox - st.W / 2) * k; }
       }
@@ -162,7 +171,7 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
         const s = drag && sizes.get(drag.id); if (!drag || !s || !room || !cam || !now2) return null; const r = room, a = aimAt(r, mapOf(), x - drag.dx, y - drag.dy, s, tops, taken(drag.id)), g = { W: now2.W, floorY: now2.floorY, S: now2.S }, px = a.x / r.k + g.W / 2, u = spotOf(px, g.floorY, s.h, g).u;
         if (a.on === "floor") drag.spot = { surface: "floor", u, z: toDepth(r, a.z, s.hz) };
         else if (a.on === "top") { const t = tops.find((q) => q.fid === a.fid && q.i === a.i)!; drag.spot = { surface: "furniture", u, fid: a.fid, i: a.i, fu: (a.x - t.x0) / Math.max(1e-6, t.x1 - t.x0) }; }
-        else drag.spot = { surface: "wall", u, v: Math.max(0, Math.min(1, (a.y / r.wall + 18 * g.S) / wallSpan(s.h, g))) };
+        else drag.spot = { surface: "wall", u, v: Math.max(0, Math.min(1, (hangBottom(r, a.y, s.h, s.tall) + 18 * g.S) / wallSpan(s.h, g))) };
         ask(); return drag.spot;
       },
       furnitureAt: (x, y) => { for (let i = furnHits.length - 1; i >= 0; i--) { const h = furnHits[i]; if (x >= h.x0 && x <= h.x1 && y >= h.y0 && y <= h.y1) return h.id; } return null; },
@@ -226,7 +235,7 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
         const { min, max } = n.prop, f = flat ? (d.u * shapeBounds(d.shape).w * r.k) / Math.max(0.1, max[0] - min[0]) : ((d.u * r.k) / SCALE.gift) * (vox ? growOf(n, d.shape, "gift") : 1) * popOf(n, ms), wide = ((max[0] - min[0]) / 2) * f, tall = ((max[1] - min[1]) / 2) * f, hw = d.lie ? tall : wide, hh = d.lie ? wide : tall, hz = ((max[2] - min[2]) / 2) * f, x = xIn(r, d.x, hw + 0.6) + (d.on ? slide.get(d.on.fid) ?? 0 : 0), on = surface(d.on);
         // 벽에 건 것과 바닥에 놓인 것은 앞뒤와 높이 재는 법이 다르다. 걸거나 떼는 순간 튀지 않게 서서히 옮겨 간다. 끄는 동안은 손을 따라 앞쪽 판에 있다
         const hung = +d.wall, at0 = hang.get(id) ?? hung, w = at0 + (hung - at0) * (dt ? ease(dt, 11) : 1); hang.set(id, Math.abs(hung - w) < 0.004 ? hung : w); if (Math.abs(hung - w) > 0.004) moving = true;
-        const low = Math.max(0, (st.floorY - d.bottom) * r.k * (on ? on.y : 1)), up = low + (wallY(r, d.bottom) - low) * w, near = on ? on.f.z + on.z : d.z != null ? fromDepth(r, d.z, hz) : Math.min(r.d - hz - 1, r.shelf), z1 = near + (hz + 0.3 - near) * w, lift = drag?.id === d.id && !d.wall ? 1.6 : 0, s0 = shown.get(id), soft = !!s0 && !calm && (drag?.id === d.id || ms < s0.until), e = soft && dt ? ease(dt, 20) : 1, z = s0 && dt && !calm ? s0.z + (z1 - s0.z) * (soft ? e : ease(dt, 12)) : z1, turn = -d.rot - (d.lie ? Math.PI / 2 : 0);
+        const low = Math.max(0, (st.floorY - d.bottom) * r.k * (on ? on.y : 1)), up = low + (hangY(r, d.bottom, d.h, 2 * hh) - low) * w, near = on ? on.f.z + on.z : d.z != null ? fromDepth(r, d.z, hz) : Math.min(r.d - hz - 1, r.shelf), z1 = near + (hz + 0.3 - near) * w, lift = drag?.id === d.id && !d.wall ? 1.6 : 0, s0 = shown.get(id), soft = !!s0 && !calm && (drag?.id === d.id || ms < s0.until), e = soft && dt ? ease(dt, 20) : 1, z = s0 && dt && !calm ? s0.z + (z1 - s0.z) * (soft ? e : ease(dt, 12)) : z1, turn = -d.rot - (d.lie ? Math.PI / 2 : 0);
         const X1 = soft ? s0.x + (x - s0.x) * e : x, Y1 = soft ? s0.y + (up + lift - s0.y) * e : up; shown.set(id, { x: X1, y: Y1, z, until: s0?.until ?? 0 }); if (soft || Math.abs(z1 - z) > 0.05) moving = true;
         sizes.set(d.id, { hw, hz, tall: 2 * hh, h: d.h, x, y: up, z: z1 }); if (!d.wall && !on && up < 2) floorItems.push({ id: d.id, x, z: z1, hw, hz });
         // 놓일 자리: 바닥·탁자·벽에 포인트 색 자국
@@ -270,7 +279,7 @@ export default function VoxelRoom({ at, ctrl }: { at: RoomPlace; ctrl: NekoContr
           if (spell.flash * left > 0.02) sheer.push({ mesh: g.halo, m: v.face(x, y + 15, q.z + 12, 34 * spell.flash * (0.6 + 0.4 * left)) });
         }
         if (jelly.alive) { const W3 = jelly.frame(x, y, q.z); for (const b of body) b.m = mul(W3, b.m); }
-        if (live && !morph && !gone) { readActs(ms, live, r.k, c.x); const dx = q.x - (c.x - st.W / 2) * r.k, dy = y - c.lift * r.k; for (const [a, z] of [[acts.back, q.z - 13], [acts.front, q.z + 11]] as const) if (a.mesh) out.push({ mesh: a.mesh, m: place(a.x + dx, dy, z) }); if (acts.toys.mesh) out.push({ mesh: acts.toys.mesh, m: place(acts.toys.x, 0, r.d - 7) }); }
+        if (live && !morph && !gone) { readActs(ms, live, r.k, c.x); const dx = q.x - (c.x - st.W / 2) * r.k, dy = y - c.lift * r.k; for (const [a, z] of [[acts.back, q.z - 13], [acts.front, q.z + 11]] as const) if (a.mesh) out.push({ mesh: a.mesh, m: place(a.x + dx, dy, z) }); out.push(...toysIn(r, rgb(tone))); }
         if (morph && morph.cast >= 1) {
           const go = morph; go.t = Math.max(0, Math.min(1, go.t + ((go.dir === "out" ? 1 : -1) * dt * 1000) / BURST_MS));
           if (flying) view.free(flying); out.push({ mesh: (flying = view.upload(burstMesh(cubesOf(body.map((b) => ({ data: b.mesh.data, m: b.m, top: b.top }))), go.t))), m: place(0, 0, 0), cast: true }); const k = 1 - go.t; if (k > 0.1 && on && !air) shade(x, y, q.z - 1, 12 * k, 13 * k);
