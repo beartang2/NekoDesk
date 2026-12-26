@@ -1,8 +1,10 @@
 /** 블록 칸 → 그릴 면. 드러난 면만 모으고, 구석의 그늘(AO)을 꼭짓점에 구워 넣는다 — 그림자 지도 없이도 블록이 도드라져 폰 GPU 가 덜 든다 */
 import type { Cell, Grid } from "./voxel-grid";
 
-/** 꼭짓점 하나 = 자리 3 · 면 방향 3 · 색 4(0~1, 비침) · 그늘 1(2 = 스스로 빛남) */
+/** 꼭짓점 하나 = 자리 3 · 면 방향 3 · 색 4(0~1, 비침) · 그늘 1(2 = 스스로 빛남, HAIR = 그늘 없이 밝고 그림자를 안 드리운다) */
 export const STRIDE = 11;
+/** 블록보다 가는 것(수염): 화면에서 1px 이 안 돼, 그림자를 드리우면 바닥에서 점으로 부서져 움직일 때마다 깜빡인다(사용자 2026-12-26) */
+export const HAIR = 1.3;
 export interface MeshData { v: Float32Array; i: Uint32Array; /** 비치는 면이 있나(뒤에 그린다) */ sheer: boolean; /** 색 대신 이 그림을 입힌다(색 칸의 앞 둘이 그림의 가로·세로 자리). 그늘은 안 진다 */ pic?: HTMLCanvasElement }
 
 const DIRS: readonly [number, number, number][] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
@@ -45,7 +47,7 @@ export class MeshBuilder {
   /** 두 점을 잇는 가는 막대(수염처럼 블록보다 가는 것) */
   rod(a: readonly number[], b: readonly number[], w: number, c: readonly number[]) {
     const h = w / 2, up = [0, h, 0], z = [0, 0, h], P = (p: readonly number[], u: number, v: number) => [p[0] + up[0] * u, p[1] + up[1] * u, p[2] + z[2] * v];
-    ([[[1, 1], [1, -1], [0, 1, 0]], [[-1, -1], [-1, 1], [0, -1, 0]], [[-1, 1], [1, 1], [0, 0, 1]], [[1, -1], [-1, -1], [0, 0, -1]]] as const).forEach(([p, q, n]) => this.quad([P(a, p[0], p[1]), P(b, p[0], p[1]), P(b, q[0], q[1]), P(a, q[0], q[1])], n, c));
+    ([[[1, 1], [1, -1], [0, 1, 0]], [[-1, -1], [-1, 1], [0, -1, 0]], [[-1, 1], [1, 1], [0, 0, 1]], [[1, -1], [-1, -1], [0, 0, -1]]] as const).forEach(([p, q, n]) => this.quad([P(a, p[0], p[1]), P(b, p[0], p[1]), P(b, q[0], q[1]), P(a, q[0], q[1])], n, c, 1, HAIR));
     return this;
   }
   /** 가운데가 진하고 가장자리로 사라지는 원(바닥 그림자·빛무리) */
