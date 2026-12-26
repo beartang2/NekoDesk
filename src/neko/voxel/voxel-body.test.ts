@@ -24,6 +24,10 @@ describe("서 있기와 보기", () => {
   it("활동 소품을 쓸 때는 정해 준 쪽으로 돌아선다", () => { const b = at(0, 60, 2.5); still(b, 60, { face: 0.75 }); expect(b.dir).toBeCloseTo(0.75, 1); });
 });
 describe("들기와 던지기", () => {
+  it("탈것을 타면 앞뒤로 튀지 않고 잦아들고, 돌아오는 비행은 던지기 전의 앞뒤 자리로 온다", () => {
+    const throwIt = () => { const b = at(0, 60); still(b, 5, {}); still(b, 40, { on: "hand", hand: { z: 90, k: 385, d: 32 } }); for (let i = 0; i < 6; i++) still(b, 1, { on: "hand", hand: { z: 90 + i * 6, k: 385, d: 32 } }); return b; };
+    const here = throwIt(); still(here, 90, { on: "air", glide: "here" }); const z = here.z; still(here, 30, { on: "air", glide: "here" }); expect(here.z).toBeCloseTo(z, 0); const home = throwIt(); still(home, 150, { on: "air", glide: "home" }); expect(Math.abs(home.z - 60)).toBeLessThan(4);
+  });
   const hand = (z: number) => ({ on: "hand" as const, hand: { z, k: 385, d: 32 } });
   it("손을 따라 앞뒤로도 오고, 휘둘러 놓으면 그쪽으로 날아가다 벽에 부딪혀 돌아온다", () => {
     const b = at(0, 100); still(b, 40, hand(60)); expect(b.z).toBeCloseTo(60, 0); for (let i = 0; i < 6; i++) still(b, 1, hand(60 - i * 9)); const z0 = b.z; still(b, 3, { on: "air" }); expect(b.z).toBeLessThan(z0 - 5);

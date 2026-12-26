@@ -2934,21 +2934,23 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (!bubblesApart) for (const b of bubbles) drawBubble(b); // 비눗방울: 맨 앞에 떠다닌다(픽셀 모드에선 따로 찍는다 — draw 의 bubbles 겹)
   }
   /**
-   * 활동 소품만 다른 캔버스에 그린다(복셀 방 — room/VoxelRoom 이 읽어 블록으로 부풀린다). 고양이·선물·가구·머리에 쓴 것·내민 발은 뺀다: 복셀에 제 몸이 있다.
+   * 활동 소품만 다른 캔버스에 그린다(복셀 방 — room/VoxelRoom 이 읽어 블록으로 부풀린다). 고양이·선물·가구·머리에 쓴 것·내민 발·탈것(stage.cat.fly)은 뺀다: 복셀에 제 몸이 있다.
    * layer = 고양이의 뒤("back")·앞("front"). 낚싯대와 바구니는 뺀다 — wandLine·basket 자리에 입체로 세운다(voxel-toys). k = 무대 1px 이 그림판의 몇 px, ox = 그림판 왼쪽 끝의 무대 x. 그릴 게 없으면 false(그림판은 그대로)
    */
   function paintProps(g, layer, k, ox = 0) {
     const back = layer === "back";
-    if (back ? !hasActBack() && !(cat.fly && !cat.fly.rig.gone) : !(carrying.length || bubbles.length || effects.length || leftovers.length || cat.act || cat.side || (cat.fly && !cat.fly.rig.gone) || (dreamC && dreamV > 0.01))) return false;
+    const mine = (o) => !o.ride;
+    if (back ? !hasActBack() : !(carrying.length || bubbles.length || effects.some(mine) || leftovers.some(mine) || cat.act || cat.side || (dreamC && dreamV > 0.01))) return false;
     const main = ctx; ctx = g;
     try {
       ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, g.canvas.width, g.canvas.height); ctx.setTransform(k, 0, 0, k, -ox * k, 0);
-      if (back) { drawProps("back"); for (const A of [cat.act, cat.side]) if (A) { const s = actOf(A.key); if (s.drawBack) s.drawBack(A); } drawFly("back"); }
+      if (back) { drawProps("back"); for (const A of [cat.act, cat.side]) if (A) { const s = actOf(A.key); if (s.drawBack) s.drawBack(A); } }
       else {
-        drawFly("pack"); drawFly("front"); drawCarry(); drawProps("front");
-        for (const o of leftovers) if (o.drawFront) o.drawFront(o.t / o.life);
+        drawCarry(); drawProps("front");
+        for (const o of leftovers) if (o.drawFront && mine(o)) o.drawFront(o.t / o.life);
         for (const A of [cat.act, cat.side]) if (A) { const s = actOf(A.key); if (s.drawFront) s.drawFront(A); }
-        drawEffects2(); for (const b of bubbles) drawBubble(b);
+        for (const e of effects) if (mine(e)) drawEffect(e);
+        for (const b of bubbles) drawBubble(b);
         if (dreamC && dreamV > 0.01) DR.drawDream(ctx, cat.head.x, cat.head.y, S, { face: cat.face, k: dreamV, t: reduced.matches ? 0 : time, dark: themeDark, W, H, content: dreamC });
       }
       ctx.restore();
@@ -8666,6 +8668,24 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     },
   };
 
+  /** 탈것이 뿌리는 것(연기·깃털·조각)과 두고 가는 것(풍선·비행기)에 표시를 남긴다: 복셀 방은 제 입체를 따로 그려 이것들은 안 그린다(paintProps) */
+  function rideFx(f) { const e = effects.length, l = leftovers.length; f(); for (const list of [effects.slice(e), leftovers.slice(l)]) for (const o of list) o.ride = true; }
+  /**
+   * 탄 것의 지금 모습: 복셀 방이 입체로 세운다(stage.cat.fly). 길이는 무대 px. 줄·망토·갓의 자리는 매인 곳에서 잰 [오른쪽, 위]라 입체 몸의 어디에 매든 그대로 쓴다.
+   * at 은 누른 자리를 이 탈것으로 읽게 할 때 돌려줄 무대 자리(hitBalloon·hitRideBubble 이 받는다)
+   */
+  function rideNow() {
+    const F = cat.fly; if (!F) return null;
+    const r = F.rig, from = (q) => (p) => [p.x - q.x, q.y - p.y], now = { key: F.key, home: F.why === "back", open: Math.max(0, r.o ?? 0), closing: F.phase === "close", gone: !!(r.gone || r.broken), lit: !!r.lit };
+    if (F.key === "chute" && r.C) { const [a, b] = risers(); now.canopy = { at: [r.C[0] - (a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - r.C[1]], r: r.R, th: r.sw.th }; }
+    if (F.key === "wings") now.wings = { near: r.near.a, far: r.far.a, fit: r.fit ?? 1 };
+    if (F.key === "balloons") now.balloons = r.bs.map((b) => { const R = b.rope, e = R[R.length - 1], q = R[R.length - 2], a = Math.atan2(e.x - q.x, -(e.y - q.y)), size = b.r * (r.sz ?? 1), h = 1.45 * 1.1 * size * now.open * b.wob.x; return { line: R.map(from(R[0])), r: size, wob: b.wob.x, pop: !!b.pop, col: b.tex.base, at: [e.x + Math.sin(a) * h, e.y - Math.cos(a) * h] }; });
+    if (F.key === "boots") now.cape = r.cape.map(from(r.cape[0]));
+    if (F.key === "bubble") now.bubble = { r: r.R, at: [r.b.x, r.b.y] };
+    if (F.key === "star") now.star = { r: r.rad, seat: smooth(r.g / STAR_GROW) };
+    if (F.key === "plane") now.plane = { len: r.L };
+    return now;
+  }
   /** 날기 시작(why: down|up|back, goal: { x, top }) — 탈것을 고르고 편다(ride: 개발자 칸이 정한 탈것) */
   function flyStart(why, goal = null, ride = null) {
     const c = cat;
@@ -8678,7 +8698,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     c.preLand = null;
     emit("fly", { ride: key, why }); // 비행 하나에 한 번(호스트가 네코 기억에 남긴다)
     RIDE_SPECS[key].open(c.fly);
-    if (!reduced.matches) { const p = packAt(); burst(p[0], p[1], 6, accentNow()); } // 뿅
+    if (!reduced.matches) rideFx(() => { const p = packAt(); burst(p[0], p[1], 6, accentNow()); }); // 뿅
     if (c.mode !== "fall") setMode("fall"); else refreshLabel();
     return true;
   }
@@ -8748,7 +8768,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     F.phase = "close"; F.tc = F.t;
     if (F.edgeSide && EDGES[F.edgeSide]) setEdges({ ...EDGES, [F.edgeSide]: false }); // 건너려고 열어 둔 모니터 끝이 열린 채 남지 않게
     const spec = RIDE_SPECS[F.key];
-    if (spec.land) spec.land(F);
+    if (spec.land) rideFx(() => spec.land(F));
   }
   /* ----- 풍선 터트리기(사용자 결정 2026-12-15): 풍선을 타는 동안 풍선을 누르면 하나씩 터진다. 터질 때마다 깜짝 놀라고(표정·귀만) 남은 풍선
      수만큼만 떠서 더 빨리 내려온다(오르거나 돌아오는 중이면 그만큼 느려진다). 마지막까지 터지면 낙하산으로 갈아타 내려오고(같은 비행 — fly 는
@@ -8974,7 +8994,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (F.phase === "open" && F.t > (F.why === "back" ? 0.45 : 0.32)) F.phase = "go";
     if (F.phase === "close" && F.t - F.tc > FLY_CLOSE) { c.fly = null; return; }
     if (F.phase !== "close" && c.mode !== "fall" && c.mode !== "air") flyClose(); // 다른 길로 땅에 섰다
-    RIDE_SPECS[F.key].step(F, dt);
+    rideFx(() => RIDE_SPECS[F.key].step(F, dt));
   }
   function drawFly(layer) {
     const F = cat.fly;
@@ -10514,12 +10534,12 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       cat: {
         x: c.x, lift: Math.max(0, BASE_Y - feet), turn: c.turn.x, mode: c.mode, sit: in01(c.sit.x), loaf: in01(c.loaf.x), lie: in01(c.lie.x), gait: c.gait, rot: GROUND.has(c.mode) ? 0 : c.rot * c.face,
         expr: expression(), lid: c.lid.x, smile: c.smile.x, look: [c.pupil.x, c.pupil.y], activity: c.act ? c.act.key : null, near: c.act && c.act.id != null ? String(c.act.id) : null,
-        sign: activeTailSign(), sulk: (c.petSulk || 0) > 0 || !!c.sulky, magic: magic && magic.off < 0 ? { aim: magic.aim, hat: !worn.head } : null, phones: hpShown() ? hpAlpha() : 0,
+        sign: activeTailSign(), sulk: (c.petSulk || 0) > 0 || !!c.sulky, magic: magic && magic.off < 0 ? { aim: magic.aim, hat: !worn.head, star: !magic.noStar } : null, phones: hpShown() ? hpAlpha() : 0,
         on: on ? { fid: on.fid, i: on.i } : top && top.fid ? { fid: top.fid, i: top.i } : null, inside: inside ? inside.id : null,
         // 복셀이 앞뒤로도 걷고, 보는 쪽을 입체로 셈하는 데 쓴다
         hold: [lerp(520, 250, c.soft), lerp(40, 24, c.soft)],
         gaze: c.petSulk > 0 && c.mode !== "grabbed" ? "away" : actLook() ?? (mouseActive() && !dozing() ? "mouse" : null),
-        head: [c.head.x, c.head.y], body: [c.x - c.face * 22 * S, c.y + 8 * S], pats: c.pats || 0, lean: leaning(), press: c.headPress.x, carry: carrying.some((it) => !it.float),
+        fly: rideNow(), head: [c.head.x, c.head.y], body: [c.x - c.face * 22 * S, c.y + 8 * S], pats: c.pats || 0, lean: leaning(), press: c.headPress.x, carry: carrying.some((it) => !it.float),
       },
       gifts: decor.filter((d) => !d.pending).map((d) => {
         const L = decorLayout(d); d.box = d.hidden ? null : { x: L.x - L.w / 2, y: L.bottom - L.h, w: L.w, h: L.h };
@@ -10554,8 +10574,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     // 문 물건이 먼저: 입에서 끌어내기가 쓰다듬기·목덜미 잡기로 새지 않게. 끌어내기는 호스트가 한다
     if (hitCarry(x, y)) { emit("carryPress", { x, y, pointerId: e.pointerId }); e.preventDefault(); return; }
     // 탄 풍선: 누르면 하나 터진다(잡기보다 먼저 — 풍선 위에서 누른 것은 목덜미 잡기로 안 넘어간다)
-    { const bi = hitBalloon(x, y); if (bi >= 0) { popBalloon(bi); e.preventDefault(); return; } }
-    if (hitRideBubble(x, y)) { popRideBubble(); e.preventDefault(); return; } // 타는 비눗방울: 퐁
+    { const bi = hitBalloon(x, y); if (bi >= 0) { rideFx(() => popBalloon(bi)); e.preventDefault(); return; } }
+    if (hitRideBubble(x, y)) { rideFx(popRideBubble); e.preventDefault(); return; } // 타는 비눗방울: 퐁
     // 비눗방울도 누르는 순간 터진다(잡기보다 먼저). 놀던 네코는 그쪽을 본다
     { const ui = hitBubble(x, y); if (ui >= 0) { popBubble(ui); if (cat.act && cat.act.key === "bubbles") cat.act.saw = { x, y, t: 0.7 }; e.preventDefault(); return; } }
     const thing = decorAtPoint(e, x, y);

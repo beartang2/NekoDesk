@@ -54,3 +54,10 @@ it("눈을 감고 졸면 마우스를 보지 않는다. 깨면 다시 본다", (
   c.setMood("sleepy"); c.advance(1); move(); c.advance(1); expect(c.stage.cat.lid).toBeGreaterThan(0.7); expect(c.stage.cat.gaze).toBeNull(); expect(look()).toBeLessThan(0.05);
   c.setMood("idle"); move(); c.advance(1); expect(c.stage.cat.gaze).toBe("mouse");
 });
+it("타고 나는 동안 탈것의 모습을 알려 주고, 소품 그림에는 탈것과 그것이 뿌린 것을 안 넣는다", () => {
+  const g = document.createElement("canvas").getContext("2d")!, go = (s: number) => { for (let t = 0; t < s; t += 1 / 30) c.advance(1 / 30); }; go(0.5); expect(c.stage.cat.fly).toBeNull();
+  for (const [ride, part] of [["chute", "canopy"], ["balloons", "balloons"], ["wings", "wings"], ["star", "star"], ["plane", "plane"], ["boots", "cape"], ["bubble", "bubble"]] as const) {
+    const why = ["chute", "balloons", "bubble"].includes(ride) ? "down" : "back"; expect([ride, c.devFlyBlock(ride, why), c.devFly(ride, why)]).toEqual([ride, null, true]); go(0.16); const f = c.stage.cat.fly!; expect(f).toMatchObject({ key: ride, closing: false, gone: false }); expect(f.open).toBeGreaterThan(0.5); expect(f[part]).toBeTruthy(); expect([ride, c.paintProps(g, "back", 1), c.paintProps(g, "front", 1)]).toEqual([ride, false, ride === "star"]); // 별은 지팡이의 별빛만 소품 그림에 남는다
+    for (let i = 0; i < 80 && (c.stage.cat.fly || c.stage.cat.mode !== "idle"); i++) go(0.25); expect(c.stage.cat.fly).toBeNull();
+  }
+});

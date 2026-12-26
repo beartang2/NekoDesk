@@ -43,6 +43,8 @@ export interface CatMeshes { body: MeshData; head: MeshData; /** 꼬리 마디(�
 const LEGS: readonly [number, number][] = [[-1, 3.5], [1, 3.5], [-1, -9.5], [1, -9.5]];
 /** 2D 네코(LEG_DEFS·LEG_LENS)와 같은 걸음: 왼뒤 → 왼앞 → 오뒤 → 오앞 차례로 딛고, 한 걸음의 62% 는 발이 바닥에 붙어 있다 */
 const STEP_AT = [0.25, 0.75, 0, 0.5], DUTY = 0.62, SOLE = 1.1;
+/** 발의 틀에서 발바닥까지 */
+export const SOLE_Y = SOLE;
 /** 윗마디·아랫마디 길이. 서 있을 때도 살짝 굽어 있게 뿌리에서 발목까지보다 조금 길다. 짧은 다리는 윗마디가, 긴 다리는 아랫마디가 길다(2D 의 몫 그대로) */
 const boneOf = (lift: number, front: boolean): [number, number] => { const all = (7 + lift - SOLE) / 0.86, [h, f] = lift < 0 ? [0.58, 0.44] : lift > 0 ? [0.46, 0.32] : [0.508, 0.357], k = front ? f : h; return [all * k, all * (1 - k)]; };
 /** 발이 바닥에 붙어 뒤로 밀리는 거리 */
@@ -207,7 +209,8 @@ export function catFace(a: NekoAppearance, mood: CatMood, gaze: readonly [number
 /** 꼬리로 하는 말(엔진의 꼬리 신호), 저마다 0~1: 바짝 세움·축 내림·파르르·탁탁 */
 export interface TailSay { up: number; down: number; shake: number; wag: number }
 /** 0~1 로 섞는 자세. head = 고개(라디안) */
-export interface CatPose { /** 숨쉬기·꼬리에 쓰는 시각(초) */ t: number; walk?: number; /** 걸음 위상 */ gait?: number; sit?: number; nap?: number; /** 식빵: 몸은 자는 자세처럼 낮추고 고개는 든다 */ loaf?: number; air?: number; yaw?: number; pitch?: number; still?: boolean }
+export interface CatPose { /** 숨쉬기·꼬리에 쓰는 시각(초) */ t: number; walk?: number; /** 걸음 위상 */ gait?: number; sit?: number; nap?: number; /** 식빵: 몸은 자는 자세처럼 낮추고 고개는 든다 */ loaf?: number; air?: number; /** 다리마다(앞 왼·앞 오·뒤 왼·뒤 오) 발을 뿌리에서 [앞, 위]로 뻗는다. 셋째는 그 정도 0~1 */ reach?: readonly Reach[]; yaw?: number; pitch?: number; still?: boolean }
+export type Reach = readonly [number, number, number];
 export interface CatMatrices { body: Mat4; head: Mat4; legs: Mat4[]; /** 꼬리 뿌리가 붙은 틀(tailRest 에 준다) */ hip: Mat4; /** 망토 띠마다(안 입었으면 빈 목록) */ drape: Mat4[] }
 /** 자세 → 부위마다의 변환. shape = catMeshes 가 준 다리 길이·간격, root = 서 있는 자리·보는 쪽 */
 export function catPose(p: CatPose, { lift, stance, drape }: Pick<CatMeshes, "lift" | "stance" | "drape">, root: Mat4): CatMatrices {
@@ -240,13 +243,14 @@ export function catPose(p: CatPose, { lift, stance, drape }: Pick<CatMeshes, "li
     legs: LEGS.flatMap(([side, z0], i) => {
       // 발 자리를 먼저 정하고 관절이 따라간다(2D 의 ik2). 관절은 늘 뒤로 꺾인다 — 고양이는 발끝으로 서서, 보이는 가운데 관절이 뒤꿈치·팔꿈치다
       const front = i < 2, [a, b] = boneOf(lift, front), floor = -lift * (1 - nap), y = 7 - (front ? 0 : 4.6 + lift) * sit - 5 * nap, z = z0 + (front ? 2.2 : 1) * sit, rest = floor + SOLE, sweep = sweepOf(lift);
-      const p = ((((w / (Math.PI * 2) + STEP_AT[i]) % 1) + 1) % 1), t = (p - DUTY) / (1 - DUTY), swing = p >= DUTY, ease = t * t * (3 - 2 * t);
-      let fz = z + walk * (swing ? -sweep / 2 + sweep * ease : sweep / 2 - (sweep * p) / DUTY), raise = walk * (swing ? 1.9 * Math.sin(Math.PI * t) : 0), fy = rest + raise;
+      const at = ((((w / (Math.PI * 2) + STEP_AT[i]) % 1) + 1) % 1), t = (at - DUTY) / (1 - DUTY), swing = at >= DUTY, ease = t * t * (3 - 2 * t);
+      let fz = z + walk * (swing ? -sweep / 2 + sweep * ease : sweep / 2 - (sweep * at) / DUTY), raise = walk * (swing ? 1.9 * Math.sin(Math.PI * t) : 0), fy = rest + raise;
       const go = (tz: number, ty: number, k: number) => { fz += (tz - fz) * k; fy += (ty - fy) * k; };
       // 앉기: 앞발은 가슴 아래를 짚고, 뒷다리는 뒤꿈치가 엉덩이 뒤 바닥에 닿고 발이 거기서 앞으로 놓인다
       if (sit) { const heel = z - Math.sqrt(Math.max(0, a * a - (y - floor - 0.9) ** 2)); go(front ? z + 0.7 : heel + b * 0.97, rest, sit); }
       if (nap) go(z + (a + b) * 0.98, rest, nap); // 앞으로 뻗어 몸 밑에 깐다
       if (air) { go(z + (front ? 3.6 : -4.2), y - (front ? 3.6 : 4.4), air); raise = Math.max(raise, 2 * air); }
+      const to = p.reach?.[i]; if (to?.[2]) { go(z + to[0], y + to[1], to[2]); raise = Math.max(raise, 2 * to[2]); }
       let dz = fz - z, dy = fy - y, d = Math.hypot(dz, dy) || 1e-6; const far = Math.min(a + b - 0.02, Math.max(Math.abs(a - b) + 0.2, d)); dz *= far / d; dy *= far / d; d = far;
       const uz = dz / d, uy = dy / d, along = (a * a - b * b + d * d) / (2 * d), out = Math.sqrt(Math.max(0, a * a - along * along)), kz = uz * along + uy * out, ky = uy * along - uz * out;
       const lean = (vz: number, vy: number) => Math.atan2(-vz, -vy), shin = lean(dz - kz, dy - ky), x = side * stance;

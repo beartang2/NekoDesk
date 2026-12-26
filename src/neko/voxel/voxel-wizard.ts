@@ -9,18 +9,20 @@ import { STRIDE, meshOf, type MeshData } from "./voxel-mesh";
 
 export const CAST_MS = 1900;
 type RGB = [number, number, number];
+/** 별의 색(가운데가 더 밝다). 타는 별도 같다 */
+export const GOLD: RGB = [255, 212, 82], SHINE: RGB = [255, 243, 190];
 const hsl = (h: number, s: number, l: number): RGB => { const f = (n: number) => { const k = (n + h / 30) % 12; return 255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1))); }; return [f(0), f(8), f(4)]; };
 /** 다섯 꼭지 별을 도트로(가운데가 0) */
 const STAR = ["...#...", "...#...", "#######", ".#####.", "..###..", ".##.##.", ".#...#."];
 const star = (g: Grid, x: number, y: number, z0: number, z1: number, c: RGB, shine: RGB) => STAR.forEach((row, j) => { for (let i = 0; i < 7; i++) if (row[i] === "#") for (let z = z0; z < z1; z++) g.set(x + i - 3, y + 3 - j, z, { c: i > 1 && i < 5 && j > 1 && j < 5 ? shine : c, a: 1, e: true }); });
 
 /** at = 모자 챙이 앉는 자리(머리 좌표) */
-export interface Wizard { hat: MeshData; staff: MeshData; spark: MeshData; at: [number, number, number]; glow: RGB }
+export interface Wizard { hat: MeshData; staff: MeshData; /** 끝 별이 떠난 지팡이 */ rod: MeshData; spark: MeshData; at: [number, number, number]; glow: RGB }
 /** head = 이 네코의 머리 덩어리: 정수리가 어디인지 거기서 잰다(귀 사이) */
 export function wizardOf(a: NekoAppearance, head: MeshData): Wizard {
   let top = -Infinity; const { v } = head, mid: number[] = []; for (let i = 0; i < v.length; i += STRIDE) if (Math.abs(v[i]) < 1.5) top = Math.max(top, v[i + 1]);
   for (let i = 0; i < v.length; i += STRIDE) if (Math.abs(v[i]) < 1.5 && v[i + 1] > top - 0.4) mid.push(v[i + 2]);
-  const { hue, light: L } = wizardTone(hex2rgb(coatOf(a).body)), light = hsl(hue, 0.62, (L + 12) / 100), main = hsl(hue, 0.54, L / 100), deep = hsl(hue, 0.48, (L - 15) / 100), gold: RGB = [255, 212, 82], shine: RGB = [255, 243, 190];
+  const { hue, light: L } = wizardTone(hex2rgb(coatOf(a).body)), light = hsl(hue, 0.62, (L + 12) / 100), main = hsl(hue, 0.54, L / 100), deep = hsl(hue, 0.48, (L - 15) / 100), gold = GOLD, shine = SHINE;
   const s = 1.1, hat = new Grid(s), R = 7, H = 15;
   for (let i = -R - 1; i <= R; i++) for (let k = -R - 1; k <= R; k++) if (Math.hypot(i + 0.5, k + 0.5) <= R) hat.set(i, 0, k, { c: i < -2 ? light : i > 3 ? deep : main, a: 1, e: false }); // 챙
   for (let j = 1; j < H; j++) { // 고깔: 위로 갈수록 가늘고 끝이 뒤로 꺾인다
@@ -28,9 +30,9 @@ export function wizardOf(a: NekoAppearance, head: MeshData): Wizard {
     for (let i = -8; i <= 8; i++) for (let k = -12; k <= 8; k++) { const x = i + 0.5 - side, z = k + 0.5 - back; if (Math.hypot(x, z) <= r) hat.set(i, j, k, { c: j < 3 ? deep : x < -r * 0.3 ? light : x > r * 0.45 ? deep : main, a: 1, e: false }); }
   }
   for (const [i, j] of [[0, 7], [-1, 6], [0, 6], [1, 6], [0, 5]]) for (let k = 5; k > 0; k--) if (hat.get(i, j, k - 1)) { hat.set(i, j, k, { c: gold, a: 1, e: true }); break; } // 앞의 별 장식
-  const staff = new Grid(1), wood: RGB = [185, 138, 88], dark: RGB = [146, 104, 66]; for (let j = -13; j < 9; j++) for (const [i, k] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) staff.set(i, j, k, { c: i < 0 ? wood : dark, a: 1, e: false }); star(staff, 0, 12, -1, 1, gold, shine);
+  const staff = new Grid(1), wood: RGB = [185, 138, 88], dark: RGB = [146, 104, 66]; for (let j = -13; j < 9; j++) for (const [i, k] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) staff.set(i, j, k, { c: i < 0 ? wood : dark, a: 1, e: false }); const rod = meshOf(staff); star(staff, 0, 12, -1, 1, gold, shine);
   const spark = new Grid(1); spark.set(0, 0, 0, { c: shine, a: 1, e: true }); for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) spark.set(i, j, 0, { c: gold, a: 1, e: true });
-  return { hat: meshOf(hat), staff: meshOf(staff), spark: meshOf(spark), at: [0, top - 0.5, mid.length ? (Math.min(...mid) + Math.max(...mid)) / 2 : 5], glow: gold };
+  return { hat: meshOf(hat), staff: meshOf(staff), rod, spark: meshOf(spark), at: [0, top - 0.5, mid.length ? (Math.min(...mid) + Math.max(...mid)) / 2 : 5], glow: gold };
 }
 
 const clamp = (v: number) => Math.max(0, Math.min(1, v)), ease = (v: number) => { const u = clamp(v); return u * u * (3 - 2 * u); };

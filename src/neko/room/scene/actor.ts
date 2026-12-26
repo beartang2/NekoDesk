@@ -1,4 +1,5 @@
 /** 복셀 방의 네코: 엔진이 정한 것(활동·자세·표정)을 입체 몸(voxel-body)으로 옮겨 그린다. 걷고 뛰고 들리는 자리는 여기서 정해 엔진에 돌려준다(mover) */
+import { coatOf, hex2rgb } from "../../engine/coat-colors";
 import { setShapeAccent, type GiftShape } from "../../engine/gift-shape";
 import type { NekoAppearance, NekoController, NekoMover, NekoStage } from "../../engine/neko-engine";
 import { roomWindows } from "../../engine/room-window";
@@ -7,20 +8,21 @@ import { Bounce } from "../../voxel/voxel-bounce";
 import { Body, gazeTo, standable, wrap, type Gaze, type Pose, type Spot } from "../../voxel/voxel-body";
 import { CAT_H, TAIL_STEP, catFace, catMeshes, catPose, catStride, tailMatrices, tailRest, type CatMatrices, type CatMood, type CatPose } from "../../voxel/voxel-cat";
 import { aroundNeck, crownOf, phonesOf, standing } from "../../voxel/voxel-gear";
-import { around, mul, place, type Draw, type GpuMesh, type Mat4, type VoxelView } from "../../voxel/voxel-gl";
+import { around, at3, mul, place, type Draw, type GpuMesh, type Mat4, type VoxelView } from "../../voxel/voxel-gl";
 import type { MeshData } from "../../voxel/voxel-mesh";
 import { Chain } from "../../voxel/voxel-physics";
-import { spread, turnIn } from "../../voxel/voxel-place";
+import { spread, turnIn, type Ray } from "../../voxel/voxel-place";
 import { glowDisc } from "../../voxel/voxel-prop";
 import { nextStop, type Stop } from "../../voxel/voxel-roam";
 import { paneH, rugOf, wallY, xIn, type V3 } from "../../voxel/voxel-room";
 import type { Cloth } from "../../voxel/voxel-wear";
-import { wizardOf, type Wizard } from "../../voxel/voxel-wizard";
+import { GOLD, SHINE, wizardOf, type Wizard } from "../../voxel/voxel-wizard";
 import { ActProps, wandZ } from "./acts";
 import { ease, stageAt, worldX, worldY, type Frame } from "./frame";
 import type { Furn, Furnishing, Thing } from "./furnish";
 import type { Morph } from "./morph";
 import type { Figure, Pointer } from "./pointer";
+import { Rides } from "./rides";
 import type { Shelf } from "./shelf";
 
 /** 머리·목·꼬리에 단 것 */
@@ -39,22 +41,23 @@ const NOD = -0.24;
 const NAPE: V3 = [0, 16, 4];
 
 const moodOf = (c: CatNow): CatMood => c.sulk ? "sulk" : c.sign === "puff" || c.sign === "angry" ? "wow" : c.sign === "up" || c.sign === "quiver" || c.expr === "happy" || c.expr === "nyang" || c.smile > 0.5 ? "happy" : c.lid > 0.72 ? "sleep" : c.expr === "surprised" ? "wow" : c.expr === "sleepy" || c.lid > 0.35 ? "sleepy" : "basic";
-const at3 = (m: Mat4, p: V3): V3 => [0, 1, 2].map((a) => m[a] * p[0] + m[4 + a] * p[1] + m[8 + a] * p[2] + m[12 + a]) as V3;
 
 /** GPU 에 올린 네코 한 마리. 꾸미기·옷·포인트 색이 바뀌면 새로 */
 interface Model {
   look: CatLook; tone: string; m: ReturnType<typeof catMeshes>; crown: { y: number; z: number };
   up: { body: GpuMesh; head: GpuMesh; drape: GpuMesh[]; tail: GpuMesh[]; legs: GpuMesh[] }; on: { head?: GpuMesh; neck?: GpuMesh; tail?: GpuMesh; phones?: GpuMesh };
-  faces: Map<string, GpuMesh>; chain: Chain | null; magic: { w: Wizard; hat: GpuMesh; staff: GpuMesh; spark: GpuMesh; halo: GpuMesh } | null;
+  faces: Map<string, GpuMesh>; chain: Chain | null; magic: { w: Wizard; hat: GpuMesh; staff: GpuMesh; rod: GpuMesh; spark: GpuMesh; halo: GpuMesh } | null;
 }
 type Part = Draw & { top?: boolean; head?: boolean };
 
 export class CatActor implements Figure {
   parts: { m: Mat4; d: MeshData; head: boolean }[] = []; at: V3 = [0, 0, 0]; head: V3 = [0, 20, 0]; fold = 0;
-  private body = new Body(); private jelly = new Bounce(); private model: Model | null = null; private acts: ActProps; private f: Frame | null = null;
-  private rise = 1; /** 앉은 가구를 들어 올린 높이 */ private up = 0; private air = 0; private hang: V3 = [0, 0, 0]; private pet = 0; private pats = -1; private gait0 = NaN; private say = { up: 0, down: 0, shake: 0, wag: 0, puff: 0 }; private wand = { on: 0, tilt: 0 };
+  private body = new Body(); private jelly = new Bounce(); private model: Model | null = null; private acts: ActProps; private rides: Rides; private f: Frame | null = null;
+  private rise = 1; /** 앉은 가구를 들어 올린 높이 */ private up = 0; private air = 0; private hang: V3 = [0, 0, 0]; private pet = 0; private pats = -1; private gait0 = NaN; private say = { up: 0, down: 0, shake: 0, wag: 0, puff: 0 }; private wand = { on: 0, tilt: 0, star: true };
   /** 혼자 고른 다음 볼일, 도착해서 그것을 볼 동안 */ private errand: (Stop & { px: number }) | null = null; private recent: string[] = []; private lookLeft = 0;
-  constructor(private view: VoxelView, private ctrl: NekoController, private furnish: Furnishing, private shelf: Shelf, private pointer: Pointer, private morph: Morph, private calm: boolean) { this.acts = new ActProps(view, ctrl); }
+  constructor(private view: VoxelView, private ctrl: NekoController, private furnish: Furnishing, private shelf: Shelf, private pointer: Pointer, private morph: Morph, private calm: boolean) { this.acts = new ActProps(view, ctrl); this.rides = new Rides(view); }
+  /** 시선이 닿은 풍선·비눗방울 */
+  readonly ride = (ray: Ray) => this.rides.hit(ray);
 
   // ── 바닥 위의 자리 ──
   readonly mover: NekoMover = {
@@ -94,12 +97,13 @@ export class CatActor implements Figure {
     const x0 = xIn(r, c.x, 9); if (f.resized) this.body.x = x0; if (toy === null) this.stepOut(f, c, !!(top || box || air));
     this.body.frame(f.dt, this.poseOf(f, c, { x0, top, box, held, air, pane, toy, stride: catStride(n.m.lift) }));
     this.rise += ((top ? top.lift : 1) - this.rise) * e(10); const up = top ? top.up : box?.y ?? 0; this.up += (up - this.up) * (up ? 1 : e(10)); this.air += (+air - this.air) * e(10); this.gait0 = c.gait; this.lookLeft = c.mode !== "walk" && c.mode !== "act" ? Math.max(0, this.lookLeft - f.dt) : c.mode === "walk" ? this.lookLeft : 0; this.fold = this.foldOf(f, c, pane !== null, e(10));
-    const [x, y, z] = (this.at = this.stand(f, c, n, e)), root = this.rootAt(c, x, y, z), calmed = spell ? 1 - spell.sit : 1, still = 1 - this.body.walk, pose: CatPose = {
-      t: f.ms / 1000, sit: Math.max(c.sit * still * (spell ? 0.85 : 1), spell?.sit ?? 0), nap: c.lie * calmed, loaf: c.loaf * calmed * still, walk: this.body.walk * calmed, gait: this.body.gait, air: this.air, yaw: this.body.yaw * calmed, pitch: spell?.nod ?? this.body.pitch, still: this.calm,
+    const [x, y, z] = (this.at = this.stand(f, c, n, e)), root = this.rootAt(c, x, y, z), calmed = spell ? 1 - spell.sit : 1, still = 1 - this.body.walk, { rides } = this; rides.pose(f, c); const pose: CatPose = {
+      t: f.ms / 1000, sit: Math.max(c.sit * still * (spell ? 0.85 : 1), spell?.sit ?? 0, rides.sit), nap: c.lie * calmed, loaf: Math.max(c.loaf * calmed * still, rides.loaf), reach: rides.legs, walk: this.body.walk * calmed, gait: this.body.gait, air: this.air * (1 - Math.max(rides.sit, rides.loaf)), yaw: this.body.yaw * calmed, pitch: spell?.nod ?? this.body.pitch, still: this.calm,
     }, M = catPose(pose, n.m, root);
     this.nuzzle(f, c, M, e(8)); this.head = at3(M.head, [0, 19, 6]);
     const mood = spell && spell.sit > 0.4 ? spell.mood : moodOf(c); if (!this.calm) this.jelly.step(f.dt, { y, air, held, walk: this.body.walk, gait: this.body.gait, mood });
-    const tail = this.tailOf(f, c, n, pose, M, y, e), parts: Part[] = [...this.figureOf(n, M, tail, mood), ...this.gearOf(n, M, tail, c, !!spell)]; this.magic(f, c, n, M, parts, spell, e);
+    const tail = this.tailOf(f, c, n, pose, M, y, e), parts: Part[] = [...this.figureOf(n, M, tail, mood), ...this.gearOf(n, M, tail, c, !!spell)], tip = this.magic(f, c, n, M, parts, spell, e);
+    if (!this.morph.busy) rides.draw(f, c, { M, root, body: n.m.body, foot: n.m.legs[8], coat: hex2rgb(coatOf(look.cat).body), gold: GOLD, shine: SHINE, tip, dir: this.body.dir }, parts);
     if (this.jelly.alive) { const W = this.jelly.frame(x, y, z); for (const p of parts) p.m = mul(W, p.m); }
     this.parts = this.morph.busy ? [] : parts.map((p) => ({ m: p.m, d: p.mesh.data, head: !!p.head })); if (!this.morph.busy) this.acts.draw(f, place(x, y - c.lift * r.k, z, this.fold));
     const shade = this.morph.draw(f, parts); if (shade > 0.1 && c.on && !air) this.shelf.shade(f, x, y, z - 1, 12 * shade, 13 * shade); f.moving = true;
@@ -115,12 +119,12 @@ export class CatActor implements Figure {
     return w ? [worldX(f.room, w.x + w.w / 2), wallY(f.room, w.y) - paneH(f.room, w.h) / 2, 0] : null;
   }
   private poseOf(f: Frame, c: CatNow, s: { x0: number; top: { x: number; z: number } | null; box: Furn | null; held: boolean; air: boolean; pane: V3 | null; toy: Thing | null; stride: number }): Pose {
-    const b = this.body, cam = f.cam.yaw, dg = c.gait - this.gait0, mill = s.box && c.mode === "walk" && dg > 0 && dg < 0.5 ? dg * MILL : 0, seat = s.top ?? s.box, toward = (x: number, z: number) => Math.atan2(x - b.x, z - b.z);
+    const b = this.body, cam = f.cam.yaw, riding = Rides.on(c), dg = c.gait - this.gait0, mill = s.box && c.mode === "walk" && dg > 0 && dg < 0.5 ? dg * MILL : 0, seat = s.top ?? s.box, toward = (x: number, z: number) => Math.atan2(x - b.x, z - b.z);
     const on: Pose["on"] = s.held ? "hand" : seat ? "seat" : s.air ? "air" : c.mode === "walk" ? "walk" : "floor";
     let face: number | null = null;
-    if (mill && s.box) face = s.box.yaw + (Math.sign(c.turn) * Math.PI) / 2; else if (s.held) face = cam + c.turn * 0.75;
+    if (mill && s.box) face = s.box.yaw + (Math.sign(c.turn) * Math.PI) / 2; else if (s.held) face = cam + c.turn * 0.75; else if (riding) face = cam + c.turn * (Rides.seated(c) ? 0.8 : 1);
     else if (c.mode === "act") face = s.pane ? toward(s.pane[0], 0) : s.toy ? toward(s.toy.x, s.toy.z) : this.waving(c) ? cam + c.turn * 1.1 : cam + c.turn * 0.75; else if (on === "seat" && !s.air) face = cam + c.turn * 0.75;
-    return { on, x: s.x0, seat: seat ? { x: seat.x, z: seat.z } : undefined, hand: s.held ? { z: this.pointer.handZ, k: c.hold[0], d: c.hold[1] } : undefined, face, cam, gaze: this.gazeOf(f, c, s.pane, s.toy), mill, stride: s.stride };
+    return { on, x: s.x0, seat: seat ? { x: seat.x, z: seat.z } : undefined, hand: s.held ? { z: this.pointer.handZ, k: c.hold[0], d: c.hold[1] } : undefined, face, cam, gaze: this.gazeOf(f, c, s.pane, s.toy), mill, stride: s.stride, glide: riding ? (c.fly?.home ? "home" : "here") : undefined };
   }
   /** 보는 것: 엔진이 고른 것을 입체의 자리로 옮긴다. 엔진이 두리번거릴 때는 들른 까닭(물건·창문)을 먼저 본다 */
   private gazeOf(f: Frame, c: CatNow, pane: V3 | null, toy: Thing | null): Gaze | null {
@@ -146,7 +150,7 @@ export class CatActor implements Figure {
   }
   /** 꼬리로 하는 말은 바뀔 때 휙 튀지 않게 섞는다. 가구 위에서는 꼬리가 바닥에 안 걸린다 */
   private tailOf(f: Frame, c: CatNow, n: Model, pose: CatPose, M: CatMatrices, y: number, e: (rate: number) => number): Mat4[] {
-    const s = this.say, sign = c.sign, want = { up: sign === "up" || sign === "quiver" || sign === "question" || sign === "angry", down: sign === "down", shake: sign === "quiver", wag: sign === "thump", puff: sign === "puff" || sign === "angry" };
+    const s = this.say, sign = c.sign, want = { up: sign === "up" || sign === "quiver" || sign === "question" || sign === "angry", down: sign === "down" || (Rides.on(c) && !Rides.seated(c)), shake: sign === "quiver", wag: sign === "thump", puff: sign === "puff" || sign === "angry" };
     for (const k of Object.keys(want) as (keyof typeof want)[]) s[k] += (+want[k] - s[k]) * e(k === "puff" ? 12 : 7);
     const rest = tailRest(pose, M.hip, n.m.tail.length, s);
     if (y >= 1) n.chain = null; else if (!n.chain) n.chain = new Chain(rest, [0, ...n.m.tailR.map((w) => w * 0.9)]); else n.chain.step(Math.min(f.dt, 0.05), rest);
@@ -162,19 +166,22 @@ export class CatActor implements Figure {
     if (on.tail) { const i = Math.min(tail.length - 1, Math.floor(tail.length * WEAR_TAIL_AT)); for (const q of [-1, 1]) out.push({ mesh: on.tail, m: mul(tail[i], mul(place(q * (n.m.tailR[i] + 0.4), 0, -TAIL_STEP / 2, 0, -Math.PI / 2, 0), place(0, 0, 0, (q * Math.PI) / 2))) }); } // 꼬리 양옆에 하나씩: 어느 쪽에서 봐도 보이게
     if (c.phones > 0.01) { on.phones ??= this.view.upload(phonesOf(this.f!.ink, crown)); out.push({ mesh: on.phones, m: mul(M.head, place(0, 6 * (1 - c.phones), 0, 0, 0, 0, 0.85 + 0.15 * c.phones)) }); } return out;
   }
-  /** 고깔모자와 지팡이: 방에서 부리는 마법(별빛은 소품 그림에 있다)과 마당으로 나갈 때의 변신 */
-  private magic(f: Frame, c: CatNow, n: Model, M: CatMatrices, parts: Part[], spell: ReturnType<Morph["spell"]>, e: (rate: number) => number) {
-    const w = this.wand, [x, y, z] = this.at, here = place(x, y, z); w.on += ((c.magic && !spell ? 1 : 0) - w.on) * e(9); if (c.magic) w.tilt += (-0.35 - c.magic.aim * 0.9 - w.tilt) * e(12); if (!spell && w.on <= 0.02) return;
+  /** 고깔모자와 지팡이: 방에서 부리는 마법(별빛은 소품 그림에 있다)과 마당으로 나갈 때의 변신. 지팡이는 걸을 때 입에 물고 부릴 때 앞발로 든다. 돌려주는 것은 그 끝의 별 자리 */
+  private magic(f: Frame, c: CatNow, n: Model, M: CatMatrices, parts: Part[], spell: ReturnType<Morph["spell"]>, e: (rate: number) => number): V3 | null {
+    const w = this.wand, [x, y, z] = this.at, here = place(x, y, z); w.on += ((c.magic && !spell ? 1 : 0) - w.on) * e(9); if (c.magic) { w.tilt += (-0.35 - c.magic.aim * 0.9 - w.tilt) * e(12); w.star = c.magic.star; } if (!spell && w.on <= 0.02) return null;
     const g = (n.magic ??= this.wizard(n)), [hx, hy, hz] = g.w.at;
-    if (!spell) { const k = w.on, dir = c.turn < 0 ? -1 : 1; if (!n.on.head || c.magic?.hat) parts.push({ mesh: g.hat, m: mul(M.head, place(hx, hy + 6 * (1 - k), hz, 0, 0, 0, k)) }); parts.push({ mesh: g.staff, m: mul(here, place(dir * 14, 17, 9, 0, 0, dir * w.tilt, k)) }); return; }
+    if (!spell) {
+      const k = w.on, side = c.turn < 0 ? -1 : 1, { paw, raised } = this.rides, bite = at3(M.head, [side * 2, 13.4, 16.5]), hand = at3(M.legs[paw * 3 + 2], [0, 0, 0]), grip = bite.map((v, i) => v + (hand[i] - v) * raised) as V3;
+      const m = mul(place(...grip, f.cam.yaw + side * 0.25, 0, side * w.tilt, k), place(0, 8, 0)); if (!n.on.head || c.magic?.hat) parts.push({ mesh: g.hat, m: mul(M.head, place(hx, hy + 6 * (1 - k), hz, 0, 0, 0, k)) }); parts.push({ mesh: w.star ? g.staff : g.rod, m }); return at3(m, [0, 12, 0]);
+    }
     const s = spell.staff, left = 1 - Math.min(1, this.morph.spread * 3); if (spell.hat > 0) parts.push({ mesh: g.hat, m: mul(M.head, place(hx, hy + spell.drop, hz, 0, 0, 0, spell.hat)) });
     if (s.size > 0) { const m = mul(here, place(s.x, s.y, s.z, 0, 0, s.tilt, s.size)); parts.push({ mesh: g.staff, m }); if (this.morph.spread < 0.1) f.sheer.push({ mesh: g.halo, m: f.view.face(m[4] * 12 + m[12], m[5] * 12 + m[13], m[6] * 12 + m[14], 9 * s.size) }); }
     if (left > 0) for (const q of spell.sparks) f.out.push({ mesh: g.spark, m: mul(here, place(q.x, q.y, q.z, (f.ms / 1000) * 3, 0, 0, q.size * left)) });
-    if (spell.flash * left > 0.02) f.sheer.push({ mesh: g.halo, m: f.view.face(x, y + 15, z + 12, 34 * spell.flash * (0.6 + 0.4 * left)) });
+    if (spell.flash * left > 0.02) f.sheer.push({ mesh: g.halo, m: f.view.face(x, y + 15, z + 12, 34 * spell.flash * (0.6 + 0.4 * left)) }); return null;
   }
 
   // ── 덩어리 ──
-  private wizard(n: Model): NonNullable<Model["magic"]> { const w = wizardOf(n.look.cat, n.m.head), up = (d: MeshData) => this.view.upload(d); return { w, hat: up(w.hat), staff: up(w.staff), spark: up(w.spark), halo: up(glowDisc(w.glow)) }; }
+  private wizard(n: Model): NonNullable<Model["magic"]> { const w = wizardOf(n.look.cat, n.m.head), up = (d: MeshData) => this.view.upload(d); return { w, hat: up(w.hat), staff: up(w.staff), rod: up(w.rod), spark: up(w.spark), halo: up(glowDisc(w.glow)) }; }
   private modelOf(look: CatLook, tone: string): Model {
     const old = this.model; if (old && old.look.cat === look.cat && old.look.wear === look.wear && old.look.gear === look.gear && old.tone === tone) return old; if (old) this.free(old);
     const m = catMeshes(look.cat, look.wear), up = (d: MeshData) => this.view.upload(d), maybe = (d: MeshData | null | undefined | false) => (d ? up(d) : undefined), { gear } = look; setShapeAccent(tone);
@@ -183,5 +190,5 @@ export class CatActor implements Figure {
       on: { head: maybe(gear.head && standing("head", gear.head)), neck: maybe(gear.neck && aroundNeck(gear.neck)), tail: maybe(gear.tail && standing("tail", gear.tail)) }, faces: new Map(), chain: null, magic: null,
     });
   }
-  private free(n: Model) { const { up, magic } = n; for (const m of [up.body, up.head, ...up.drape, ...up.tail, ...up.legs, ...n.faces.values(), ...Object.values(n.on), ...(magic ? [magic.hat, magic.staff, magic.spark, magic.halo] : [])]) if (m) this.view.free(m); }
+  private free(n: Model) { const { up, magic } = n; for (const m of [up.body, up.head, ...up.drape, ...up.tail, ...up.legs, ...n.faces.values(), ...Object.values(n.on), ...(magic ? [magic.hat, magic.staff, magic.rod, magic.spark, magic.halo] : [])]) if (m) this.view.free(m); }
 }

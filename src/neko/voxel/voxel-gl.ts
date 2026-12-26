@@ -4,6 +4,8 @@ import { STRIDE, type MeshData } from "./voxel-mesh";
 /** 열 우선 4×4 */
 export type Mat4 = Float32Array;
 export const ident = (): Mat4 => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+/** 그 틀의 점 → 세계 */
+export const at3 = (m: Mat4, p: readonly number[]) => [0, 1, 2].map((a) => m[a] * p[0] + m[4 + a] * p[1] + m[8 + a] * p[2] + m[12 + a]) as [number, number, number];
 export function mul(a: Mat4, b: Mat4): Mat4 { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k]; return o; }
 /** 옮기고 → 돌리고(y·x·z) → 키운다 */
 export function place(x: number, y: number, z: number, ry = 0, rx = 0, rz = 0, s: number | readonly [number, number, number] = 1): Mat4 {

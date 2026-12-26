@@ -78,13 +78,14 @@ export interface Pose {
   gaze: Gaze | null;
   /** 제자리에서 달린 거리(캣휠) */ mill: number;
   /** 걸음 한 바퀴에 가는 거리 */ stride: number;
+  /** 탈것을 타고 나는 중: 앞뒤로 튀지 않고 잦아든다. home 이면 잡혔던 앞뒤 자리로 돌아간다 */ glide?: "here" | "home";
 }
 
 export class Body {
   x = NaN; z = 0; /** 몸이 향한 쪽(0 = 카메라 정면 쪽 벽 반대) */ dir = 0; gait = 0;
   /** 걷는 정도 0~1(자세 섞기) */ walk = 0;
   /** 고개 */ yaw = 0; pitch = 0; /** 고개로 못 채운 나머지: 눈동자가 보는 쪽(-1·0·1, y 는 아래가 양수) */ eye: [number, number] = [0, 0];
-  private speed = 0; private vz = 0; private still = 0; private turning = false; private homing = false; private stride = 12;
+  private speed = 0; private vz = 0; /** 마지막으로 바닥이나 가구에 있던 앞뒤 자리 */ private homeZ = 0; private still = 0; private turning = false; private homing = false; private stride = 12;
   floor: Floor = { half: 60, back: 10, front: 100, solids: [] };
 
   /** 처음 자리·자리가 통째로 바뀜(창 크기) */
@@ -113,8 +114,9 @@ export class Body {
     const moving = p.on === "walk" ? clamp(this.speed / 14, 0.25, 1) : 0; if (p.on !== "walk") { this.speed = 0; this.x = p.x; }
     if (p.on === "hand" && p.hand) this.pull(dt, p.hand);
     else if (p.on === "seat" && p.seat) { this.x = p.seat.x; this.z += (p.seat.z - this.z) * ease(dt, 9); this.vz = 0; }
-    else if (p.on === "air") this.fly(dt);
+    else if (p.on === "air") { if (p.glide) this.glide(dt, p.glide === "home"); this.fly(dt); }
     else if (p.on === "floor") { this.z = clamp(this.z + this.vz * dt, this.floor.back, this.floor.front); this.vz *= Math.exp(-dt * 10); }
+    if (p.on !== "hand" && p.on !== "air") this.homeZ = this.z;
     this.still = p.on === "floor" ? this.still + dt : 0;
     const spun = p.on === "walk" ? 0 : this.settle(dt, p), pivot = p.on === "floor" && Math.abs(spun) / dt > 0.8;
     this.walk += (Math.max(moving, p.mill > 0 ? 1 : 0, pivot ? 0.5 : 0) - this.walk) * ease(dt, 9); this.gait += ((p.mill + (pivot ? Math.abs(spun) * 7 : 0)) * TAU) / p.stride;
@@ -130,6 +132,7 @@ export class Body {
     this.z += this.vz * dt; const lo = this.floor.back - 2, hi = this.floor.front;
     if (this.z < lo) { this.z = lo; this.vz = Math.abs(this.vz) * 0.45; } else if (this.z > hi) { this.z = hi; this.vz = -Math.abs(this.vz) * 0.45; }
   }
+  private glide(dt: number, home: boolean) { this.vz += ((home ? (clamp(this.homeZ, this.floor.back, this.floor.front) - this.z) * 1.6 : 0) - this.vz) * ease(dt, 4); }
   /** 서 있는 동안 몸을 돌린다. 돌아간 만큼을 돌려준다 */
   private settle(dt: number, p: Pose): number {
     let aim = this.dir; const back = wrap(this.dir - p.cam), side = p.gaze ? wrap(p.gaze.yaw - this.dir) : 0;

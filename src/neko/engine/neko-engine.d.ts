@@ -244,13 +244,21 @@ export interface NekoOptions {
   flatLids?: boolean;
 }
 
+/** 탄 것의 지금 모습. 길이는 무대 px, 어긋남은 매인 곳에서 잰 [오른쪽, 위] */
+export interface RideNow {
+  key: string; /** 던져져 잡혔던 자리로 돌아가는 길 */ home: boolean; /** 펴진 정도(살짝 넘쳤다 1) */ open: number; closing: boolean; /** 이미 떠났거나 터졌다 */ gone: boolean; /** 불이 붙었다 */ lit: boolean;
+  canopy?: { at: [number, number]; r: number; th: number };
+  /** 날개 마디마다의 각(몸 위쪽이 0, 등 쪽이 +) */ wings?: { near: readonly number[]; far: readonly number[]; fit: number };
+  balloons?: { line: [number, number][]; r: number; wob: number; pop: boolean; col: string; /** 누르면 터지는 무대 자리 */ at: [number, number] }[];
+  cape?: [number, number][]; bubble?: { r: number; at: [number, number] }; /** seat = 지팡이 끝(0)에서 발밑(1)으로 온 정도 */ star?: { r: number; seat: number }; plane?: { len: number };
+}
 /** 복셀 무대(neko/voxel)가 매 프레임 읽는 지금 모습. 자리는 무대 px, lift = 바닥에서 발까지 높이 */
 export interface NekoStage {
   W: number; H: number; S: number; floorY: number;
   cat: {
     x: number; lift: number; /** 왼쪽 -1 ~ 오른쪽 1(도는 동안 사이 값) */ turn: number; mode: string; sit: number; loaf: number; lie: number; /** 걸음(1 = 한 바퀴) */ gait: number; rot: number;
     expr: string; lid: number; smile: number; look: [number, number]; activity: NekoActivity | null; /** 지금 갖고 노는 선물 id */ near: string | null;
-    /** 꼬리 신호(반응: up·quiver·down·puff·angry·thump…) */ sign: string | null; /** 삐진 얼굴 */ sulk: boolean; /** 마법 소품을 쓰는 중(aim 지팡이 기울기, hat 고깔모자를 쓰나) */ magic: { aim: number; hat: boolean } | null; /** 헤드폰(0~1) */ phones: number;
+    /** 꼬리 신호(반응: up·quiver·down·puff·angry·thump…) */ sign: string | null; /** 삐진 얼굴 */ sulk: boolean; /** 마법 소품을 쓰는 중(aim 지팡이 기울기, hat 고깔모자를 쓰나, star 지팡이 끝에 별이 있나) */ magic: { aim: number; hat: boolean; star: boolean } | null; /** 타고 나는 것 */ fly: RideNow | null; /** 헤드폰(0~1) */ phones: number;
     /** 올라앉은(뛰어오르는 중이면 내릴) 가구 면 */ on: { fid: string; i: number } | null; /** 들어가 있는 가구 */ inside: string | null;
     /** 손에 들린 목덜미의 용수철(세기·감쇠) */ hold: readonly [number, number];
     /** 보는 것: 무대 자리, 마우스, 외면(짜증), 없으면 null(두리번 — look) */ gaze: readonly [number, number] | "mouse" | "away" | null;

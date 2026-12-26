@@ -11,7 +11,7 @@ import { stageAt, type Frame } from "./frame";
 import type { Furnishing } from "./furnish";
 
 /** 방금 그린 네코(actor 가 준다) */
-export interface Figure { /** 부위마다의 덩어리 */ parts: readonly { m: Mat4; d: MeshData; head: boolean }[]; /** 발밑 */ at: V3; head: V3; /** 활동 소품이 그려진 판의 돌아간 각 */ fold: number }
+export interface Figure { /** 부위마다의 덩어리 */ parts: readonly { m: Mat4; d: MeshData; head: boolean }[]; /** 발밑 */ at: V3; head: V3; /** 활동 소품이 그려진 판의 돌아간 각 */ fold: number; /** 시선이 닿은 풍선·비눗방울의 무대 자리 */ ride(ray: Ray): [number, number] | null }
 /** 목덜미가 발에서 얼마나 높은가 */
 const NECK = 21;
 /** 가장자리에서 놓치지 않게 1px 둘레도 본다 */
@@ -46,7 +46,7 @@ export class Pointer {
     const f = this.frame(); if (!f) return [px, py]; const { room: r, view: { m }, stage: st } = f, c = st.cat, ctrl = this.ctrl, cat = this.figure(); this.px = [px, py]; this.foot = null;
     if (ctrl?.held) { const h = carryAt(r, m, px, py, NECK, [12, r.d - 8], this.hold ?? { x: cat?.at[0] ?? 0, z: cat?.at[2] ?? this.handZ }); this.hold = h.from; this.handZ = h.z; return stageAt(r, h.x, h.y); } this.hold = null;
     const at = this.look(px, py)!, { ray } = at; if (ctrl?.wandLine?.out) return stageAt(r, ray.x(wandZ(r)), ray.y(wandZ(r)));
-    if (c && cat && ctrl) { const p = onPanel(ray, [cat.at[0], cat.at[2]], cat.fold, 11), q: [number, number] = [c.x + p.u / r.k, r.stage.floorY - c.lift - (p.y - cat.at[1]) / r.k]; if (ctrl.hitProp?.(...q)) return q; }
+    const ride = cat?.ride(ray); if (ride) return ride; if (c && !c.fly && cat && ctrl) { const p = onPanel(ray, [cat.at[0], cat.at[2]], cat.fold, 11), q: [number, number] = [c.x + p.u / r.k, r.stage.floorY - c.lift - (p.y - cat.at[1]) / r.k]; if (ctrl.hitProp?.(...q)) return q; }
     const tub = ctrl?.basket; if (tub) { const q = hitBox(ray, place(...tubAt(r, tub)), TUB, 0.6); if (q !== null && q > at.z) return [tub[0], tub[1] - 10 * st.S]; }
     if (at.part && c && cat) {
       const head = at.part === "head", [hx, hy] = project(m, f.W, f.H, head ? cat.head : [cat.at[0], cat.at[1] + 9, cat.at[2]]), far = (head ? 24 : 3) * st.S, d = Math.hypot(px - hx, py - hy), k = d > far ? far / d : 1, to = head ? c.head : c.body; return [to[0] + (px - hx) * k, to[1] + (py - hy) * k];
