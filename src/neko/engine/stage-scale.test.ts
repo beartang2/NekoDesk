@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { DOCK_GROW_H, PHONE_K, ROOM_K, SCREEN_K, VOXEL_K, setStageK, setVoxelK, stageS } from "./stage-scale.js";
-import { DOCK_H } from "../nekoStore";
+import { BASE_H, PHONE_K, ROOM_K, SCREEN_K, VOXEL_K, setStageK, setVoxelK, stageS } from "./stage-scale.js";
+import { DOCK_H, SIDEBAR_H } from "../nekoStore";
 import { roomWindows } from "./room-window.js";
 import { capPx, decorDims, decorK } from "./decor-draw.js";
 import { validateShape } from "./gift-shape.js";
@@ -18,9 +18,9 @@ describe("폰 크기 배율(거실이 넓어 보이게, 사용자 70%)", () => {
   });
 
   it("창문도 같은 비율로(가운데·위 자리는 그대로)", () => {
-    const mac = roomWindows("dock", 812, 375);
+    const mac = roomWindows("dock", 1100, 170);
     setStageK(PHONE_K);
-    const phone = roomWindows("dock", 812, 375);
+    const phone = roomWindows("dock", 1100, 170);
     expect(phone[0].h / mac[0].h).toBeCloseTo(0.7, 1);
     expect(phone[0].x + phone[0].w / 2).toBeCloseTo(mac[0].x + mac[0].w / 2, -1);
     expect(phone[0].y).toBe(mac[0].y);
@@ -56,24 +56,18 @@ describe("방은 맥·폰 같은 배율 0.82(고양이 키 = 방 높이의 33%, 
   });
 });
 
-describe("맥 거실을 가장 크게 해도 폰 거실과 같은 비율(사용자, 0.1.24)", () => {
-  const catPerH = (H: number, place = "dock") => (100 * stageS(1100, H - 6, place)) / H;
-  it("기본 높이까지는 전과 같고, 그 위로는 고양이·창문 크기가 멈춘다", () => {
-    expect(DOCK_GROW_H).toBe(DOCK_H.def);
-    expect(stageS(1100, 114, "dock")).toBeCloseTo(114 / 240, 6); // 낮은 띠: 그대로
-    expect(stageS(1100, 164, "dock")).toBeCloseTo(164 / 240, 6);
-    expect(stageS(1100, 234, "dock")).toBeCloseTo(164 / 240, 6); // 가장 큰 띠: 기본 높이 크기
-    expect(roomWindows("dock", 1100, 240)[0].h).toBe(roomWindows("dock", 1100, 170)[0].h);
+describe("맥 방·거실의 크기는 창과 띠를 바꿔도 그대로다(사용자 2026-12-26)", () => {
+  it("기본 높이로 잰 크기 하나를 쓴다: 창·사이드바·거실 띠를 줄이거나 키워도 네코·창문·물건이 안 바뀌고 자리만 따라간다", () => {
+    expect(BASE_H).toEqual({ sidebar: SIDEBAR_H.def, dock: DOCK_H.def });
+    const sizes = (at: "sidebar" | "dock", W: number, H: number) => { const S = stageS(W, H - 6, at), g = { W, floorY: H - 6, S }; return [S, roomWindows(at, W, H)[0].h, roomWindows(at, W, H)[0].w, decorDims(shape, decorK(shape, "medium", 1, at, g).k, S).h]; };
+    const room = sizes("sidebar", 228, SIDEBAR_H.def), dock = sizes("dock", 1100, DOCK_H.def);
+    for (const [W, H] of [[200, SIDEBAR_H.min], [340, SIDEBAR_H.def], [420, SIDEBAR_H.max]]) expect(sizes("sidebar", W, H)).toEqual(room);
+    for (const [W, H] of [[720, DOCK_H.min], [1700, DOCK_H.def], [1100, DOCK_H.max]]) expect(sizes("dock", W, H)).toEqual(dock);
     expect(roomWindows("dock", 1100, 240)[0].y).toBe(Math.round(240 * 0.12)); // 자리는 실제 높이 비율
-    expect(stageS(280, 234, "sidebar")).toBeCloseTo((234 / 240) * 0.82, 6); // 방은 높이에서 안 멈춘다(방 배율만)
   });
-  it("가장 큰 맥 거실의 고양이 키 비율 = 폰 거실(세로·가로 사이)", () => {
-    const mac = catPerH(DOCK_H.max);
-    setStageK(PHONE_K);
-    const portrait = catPerH(120), landscape = (100 * stageS(812, 369, "dock")) / 375;
-    expect(mac).toBeGreaterThan(landscape - 0.01);
-    expect(mac).toBeLessThan(portrait + 0.01);
-    expect(stageS(812, 369, "dock")).toBeCloseTo(0.98, 6); // 폰은 그대로
+  it("네코가 안 들어갈 만큼 작은 무대에서만 줄인다. 폰은 전처럼 실제 높이로 잰다", () => {
+    expect(stageS(120, 194, "sidebar")).toBeLessThan(stageS(228, 194, "sidebar")); expect(stageS(1100, 70, "dock")).toBeLessThan(stageS(1100, 164, "dock"));
+    setStageK(PHONE_K); expect(stageS(812, 369, "dock")).toBeCloseTo(0.98, 6); expect(stageS(1100, 234, "dock")).toBeGreaterThan(stageS(1100, 164, "dock"));
   });
 });
 

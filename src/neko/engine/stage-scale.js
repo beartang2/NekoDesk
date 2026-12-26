@@ -1,8 +1,8 @@
 /**
  * 네코 자리(방·거실 무대)의 크기 배율 S 한 곳. 엔진 resize 의 높이 모드 식(min(바닥/240, 폭/250), 0.35~1.4)에 기기 배율 K 를 곱한다.
- * 폰은 K = 0.7: 고양이·창문·선물을 같은 비율로 줄여 거실이 넓어 보이게(사용자, 0.1.24). 맥은 1 — 창을 키우면 된다.
+ * 폰은 K = 0.7: 고양이·창문·선물을 같은 비율로 줄여 거실이 넓어 보이게(사용자, 0.1.24). 맥은 1.
  * 방(sidebar)만은 기기와 상관없이 ROOM_K — 아래.
- * 맥 거실은 기본 높이(DOCK_GROW_H)부터 크기를 멈춘다 — 아래 sizeH.
+ * 맥은 크기가 무대에서 안 나온다 — 아래 BASE_H.
  * 엔진은 이 식을 따로 갖고 있어 호스트(nekoHost)가 setScale(stageS) 로 넘긴다. 방 그림·창문·가구·선물함 안내가 이걸 쓴다
  */
 export const PHONE_K = 0.7;
@@ -29,21 +29,23 @@ const screenS = () => { const h = globalThis.screen?.height; return h > 0 ? Math
 let voxel = false;
 /** 복셀 방·거실을 켜고 끌 때(room/voxelRoomOn) */
 export function setVoxelK(on) { voxel = !!on; }
-/** 그 장소에 곱하는 배율: 방은 ROOM_K, 나머지(거실·장소 없음)는 기기 배율. 복셀 방·거실이면 VOXEL_K 를 더 곱한다 */
-/** 복셀 방·거실인가: 크기가 무대에서 안 나온다 */
+/** 복셀 방·거실인가: 크기가 모니터에서 나온다 */
 export const voxelStage = (place) => voxel && !!VOXEL_K[place];
+/** 그 장소에 곱하는 배율: 방은 ROOM_K, 나머지(거실·장소 없음)는 기기 배율. 복셀 방·거실이면 VOXEL_K 를 더 곱한다 */
 export function stageK(place) { return (place === "sidebar" ? ROOM_K : K) * (voxel ? VOXEL_K[place] ?? 1 : 1); }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 /**
- * 맥 거실은 이 높이(기본 높이, nekoStore DOCK_H.def)까지만 고양이·창문·선물·가구가 커진다(사용자, 0.1.24). 띠를 더 키우면 벽만 넓어져
- * 가장 크게(240) 했을 때 고양이 키가 거실 높이의 0.28 — 폰 거실(세로 0.29, 가로 0.26)과 같은 비율이다. 폰은 K 가 이 비율을 이미 맞춘다
+ * 맥은 창·사이드바·거실 띠를 어떻게 바꿔도 네코와 물건의 크기가 그대로다(사용자 2026-12-26): 크기는 늘 기본 높이(nekoStore SIDEBAR_H.def·DOCK_H.def)로
+ * 재고, 무대가 바뀌면 벽만 넓어진다. 폰은 창이 없고 가로·세로가 크게 달라 실제 높이로 잰다
  */
-export const DOCK_GROW_H = 170;
-/** 크기를 잴 때 쓰는 무대 높이: 맥 거실은 DOCK_GROW_H 까지만. 방·폰은 그대로(자리 y 는 실제 높이로 잰다) */
-export function sizeH(place, H) { return place === "dock" && K === 1 ? Math.min(H, DOCK_GROW_H) : H; }
+export const BASE_H = { sidebar: 200, dock: 170 };
+const fixed = (place) => K === 1 && !!BASE_H[place];
+/** 크기를 잴 때 쓰는 무대 높이(자리 y 는 실제 높이로 잰다) */
+export function sizeH(place, H) { return fixed(place) ? BASE_H[place] : H; }
 /** 무대 폭 W·바닥 y(px)·장소 → S. 엔진 setScale 과 같게 0.35 아래로는 안 줄인다 */
 export function stageS(W, floorY, place) {
-  const fixed = voxel && VOXEL_K[place] ? screenS() : 0; if (fixed) return fixed;
+  const mon = voxelStage(place) ? screenS() : 0; if (mon) return mon;
   const f = sizeH(place, floorY + 6) - 6;
-  return Math.max(0.35, clamp(Math.min(f / 240, W / 250), 0.35, 1.4) * stageK(place));
+  if (!fixed(place)) return Math.max(0.35, clamp(Math.min(f / 240, W / 250), 0.35, 1.4) * stageK(place));
+  return Math.max(0.35, Math.min((f / 240) * stageK(place), W / 250, floorY / 150)); // 뒤의 둘: 네코가 안 들어갈 만큼 작은 무대에서만 줄인다
 }

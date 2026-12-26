@@ -26,14 +26,14 @@ export function roomWindows(place, W, H) {
     return (place === "sidebar" ? [0.25] : [0.25, 0.75]).map((q) => ({ x: Math.round(W * q - w / 2), y, w, h }));
   }
   if (place === "sidebar") {
-    const h = Math.round(Math.min(seam * 0.46, 120) * K), w = Math.round(h * 0.62), y = Math.round(seam * 0.14);
+    const h = Math.round(Math.min((sizeH(place, H) - 6 - 18 * S) * 0.46, 120) * K), w = Math.round(h * 0.62), y = Math.round(seam * 0.14);
     return [{ x: Math.round(W * 0.25 - w / 2), y, w, h }];
   }
   // 거실 높이는 보통 120~240 이고 그때 창 높이는 72 에서 멈춘다(높이 240 에서 30%). 그보다 높은 거실(폰을 가로로 돌린
   // 화면, 높이 375 남짓)에서는 그 30% 를 그대로 이어 가 창이 거실과 같이 커진다 — 72 에 묶어 두면 벽에 비해 작았다.
   // 폭도 창 모양(2.6:1)에 가깝게 남도록 조금 더 내준다. 높이 240 까지는 전과 똑같다.
-  // 맥 거실은 기본 높이(DOCK_GROW_H)부터 창 크기도 멈춘다(고양이와 같이). 자리(y)는 실제 높이 비율 그대로
-  const tall = H > 240;
+  // 맥은 창문 크기도 고양이처럼 그대로다(sizeH). 자리(y)는 실제 높이 비율 그대로
+  const tall = sizeH(place, H) > 240; // 폰만
   const h = Math.round((tall ? H * 0.3 : Math.min(sizeH(place, H) * 0.4, 72)) * K);
   const w = Math.round(Math.min(W * (tall ? 0.38 : 0.3) * K, h * 2.6)), y = Math.round(H * 0.12);
   return [0.25, 0.75].map((k) => ({ x: Math.round(W * k - w / 2), y, w, h }));

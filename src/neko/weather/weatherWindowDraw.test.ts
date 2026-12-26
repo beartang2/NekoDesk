@@ -31,20 +31,16 @@ describe("날씨 창문", () => {
     expect(dock.map((r, i) => Math.abs(r.x + r.w / 2 - [225, 675][i]) <= 1)).toEqual([true, true]);
     expect(dock[0].w).toBeGreaterThan(dock[0].h * 2);
     expect(roomWindows("screen", 900, 170)).toEqual([]);
-    // 높은 거실(폰 가로 화면): 창이 거실과 같이 커지고, 여전히 왼쪽·오른쪽 1/4 지점에 벽 안에 있다. 높이 240 까지는 전과 같다
-    const tall = roomWindows("dock", 812, 375);
-    expect(tall.map((r) => r.x + r.w / 2)).toEqual([203, 609]);
-    expect(tall[0].h).toBe(Math.round(375 * 0.3));
-    // 폰은 240 → 가로 화면이 같은 30% 로 이어진다(맥 거실은 기본 높이 170 에서 창 크기를 멈춰 240 이 없다 — stage-scale DOCK_GROW_H)
+    // 높은 거실(폰 가로 화면): 폰은 창이 거실과 같이 커지고, 여전히 왼쪽·오른쪽 1/4 지점에 벽 안에 있다
     setStageK(PHONE_K);
-    expect(roomWindows("dock", 812, 375)[0].h / 375).toBeCloseTo(roomWindows("dock", 1000, 240)[0].h / 240, 2);
+    const tall = roomWindows("dock", 812, 375);
+    expect(tall.map((r, i) => Math.abs(r.x + r.w / 2 - [203, 609][i]) <= 1)).toEqual([true, true]);
+    expect(tall[0].h / 375).toBeCloseTo(roomWindows("dock", 1000, 240)[0].h / 240, 2); // 240 → 가로 화면이 같은 비율로 이어진다
     setStageK(1);
     expect(tall[0].x).toBeGreaterThan(0);
     expect(tall[0].x + tall[0].w).toBeLessThan(tall[1].x);
     expect(tall[1].x + tall[1].w).toBeLessThan(812);
-    expect(roomWindows("dock", 1000, 240)[0]).toMatchObject({ h: 68, w: 177 }); // 맥 가장 큰 거실 = 기본 높이 170 의 창
-    expect(roomWindows("dock", 1000, 170)[0]).toMatchObject({ h: 68, w: 177 });
-    expect(roomWindows("dock", 375, 120)[0]).toMatchObject({ h: 48 });
+    for (const H of [120, 170, 240]) expect(roomWindows("dock", 1000, H)[0]).toMatchObject({ h: 68, w: 177 }); // 맥은 띠를 줄이거나 키워도 창 크기가 그대로다
     expect(roomWindows("sidebar", 0, 0)).toEqual([]);
   });
 });
