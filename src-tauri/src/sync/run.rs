@@ -830,8 +830,9 @@ mod tests {
         assert_eq!(model_name("iPhone18,3"), Some("iPhone 17"));
         // 서버에 가는 이름은 모델(또는 종류)만 — 사람이 붙인 컴퓨터 이름은 안 간다(docs/neko-data-security.md §1.5)
         let name = device_name();
-        assert!(name == "Mac" || name == "iPhone" || name.starts_with("Mac") || name.starts_with("iPhone"), "{name}");
-        assert!(!name.contains(' ') || name.starts_with("iPhone"), "{name}");
+        // 모델 번호 꼴이면 된다: Mac14,2·iMac21,1, CI 의 가상 맥은 VirtualMac2,1
+        let model = regex::Regex::new(r"^[A-Za-z]+\d+,\d+$").unwrap();
+        assert!(name == "Mac" || name.starts_with("iPhone") || model.is_match(&name), "{name}");
         assert_eq!(model_name("iPhone99,9"), None);
         // 카메라로 찍은 주소: 짝 문자열로 되돌아오고, 모양이 아니거나 다른 주소면 버린다
         let link = format!("{PAIR_LINK}{}", s.trim_start_matches(PAIR_PREFIX));
