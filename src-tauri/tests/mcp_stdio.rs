@@ -6,7 +6,6 @@
 
 use nekodesk_lib::mcp::{self, McpRegistry};
 use serde_json::json;
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -17,14 +16,14 @@ fn server_command() -> String {
 }
 
 fn start(registry: &McpRegistry, id: &str) {
-    mcp::start(registry, id, &server_command(), &HashMap::new())
+    mcp::start(registry, id, &server_command())
         .unwrap_or_else(|e| panic!("서버를 띄우지 못했다: {e}"));
 }
 
 #[test]
 fn handshake_reports_the_server_name_and_ignores_the_banner() {
     let registry = McpRegistry::new();
-    let result = mcp::start(&registry, "s1", &server_command(), &HashMap::new()).unwrap();
+    let result = mcp::start(&registry, "s1", &server_command()).unwrap();
 
     // 서버가 stdout 첫 줄에 배너를 흘려도 핸드셰이크가 깨지면 안 된다.
     assert_eq!(result.server_name.as_deref(), Some("fake-server"));
@@ -109,7 +108,7 @@ fn shutdown_all_kills_every_child() {
 #[test]
 fn a_command_that_does_not_exist_fails_fast_with_the_program_name() {
     let registry = McpRegistry::new();
-    let err = mcp::start(&registry, "bad", "이런명령은없다 --flag", &HashMap::new())
+    let err = mcp::start(&registry, "bad", "이런명령은없다 --flag")
         .unwrap_err()
         .to_string();
     assert!(err.contains("이런명령은없다"), "{err}");
@@ -125,7 +124,7 @@ fn a_slow_server_does_not_block_a_different_one() {
     // 예전에는 rpc() 가 응답을 기다리는 내내 레지스트리 락을 들고 있었다.
     // 그래서 서버 하나의 느린 툴 호출이 다른 모든 서버까지 세웠다.
     let registry = Arc::new(McpRegistry::new());
-    mcp::start(&registry, "slow", &slow_server_command(), &HashMap::new()).unwrap();
+    mcp::start(&registry, "slow", &slow_server_command()).unwrap();
     start(&registry, "fast");
 
     let slow_registry = Arc::clone(&registry);
@@ -157,7 +156,7 @@ fn concurrent_calls_to_one_server_overlap_instead_of_queueing() {
     // 요청을 써 보낸다. 서버가 동시에 처리해주면 3초짜리 두 개가 6초가 아니라
     // 3초대에 끝난다. (서버가 순차 처리하면 어차피 6초 — 그건 서버의 성질이다.)
     let registry = Arc::new(McpRegistry::new());
-    mcp::start(&registry, "slow", &slow_server_command(), &HashMap::new()).unwrap();
+    mcp::start(&registry, "slow", &slow_server_command()).unwrap();
 
     let started = Instant::now();
     let handles: Vec<_> = (0..2)
