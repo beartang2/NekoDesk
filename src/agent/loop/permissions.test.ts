@@ -15,6 +15,7 @@ import {
   clearSessionRules,
   listAlwaysRules,
   forgetAlwaysRule,
+  loadPermissionRules,
 } from "./permissions";
 
 beforeEach(() => clearSessionRules());
@@ -121,8 +122,20 @@ describe("execRuleKey", () => {
     expect(execRuleKey(" ", "applescript")).toBe("code.exec:applescript");
   });
 
-  it("Python 은 코드가 매번 달라 언어 단위로만 묶는다", () => {
-    expect(execRuleKey("print(1)", "python")).toBe("code.exec:python");
+  it("Python 은 늘 코드 전체에 묶는다 — 하나를 허용했다고 다른 코드가 지나가지 않는다", () => {
+    expect(execRuleKey("print(1)", "python")).toBe("code.exec:python:exact:print(1)");
+    expect(execRuleKey("print(1)", "python3")).toBe(execRuleKey(" print(1)\n", "python"));
+    expect(execRuleKey("print(1)", "python", "/a")).not.toBe(execRuleKey("print(1)", "python"));
+    expect(ruleLabel(execRuleKey("a = {1: 2}\nprint(a)", "python", "/a"))).toBe("a = {1: 2}\nprint(a)");
+  });
+
+  it("폰의 Python 은 격리돼 있어 언어로 묶는다", async () => {
+    vi.resetModules();
+    vi.doMock("../../lib/platform", () => ({ IS_PHONE: true }));
+    const phone = await import("./permissions");
+    expect(phone.execRuleKey("print(1)", "python")).toBe("code.exec:python");
+    vi.doUnmock("../../lib/platform");
+    vi.resetModules();
   });
 });
 
@@ -207,6 +220,15 @@ describe("승인 기억", () => {
 
     await forgetAlwaysRule("code.exec:shell:git status");
     expect(isAllowed("code.exec:shell:git status")).toBe(false);
+  });
+
+  it("예전에 남긴 '모든 Python' 은 불러올 때 버린다", async () => {
+    const { settingsApi } = await import("../../api/tauri");
+    vi.mocked(settingsApi.get).mockResolvedValueOnce(JSON.stringify(["code.exec:python", "code.exec:shell:ls"]));
+    await loadPermissionRules();
+    expect(listAlwaysRules()).toEqual(["code.exec:shell:ls"]);
+    expect(isAllowed(execRuleKey("print(1)", "python"))).toBe(false);
+    await forgetAlwaysRule("code.exec:shell:ls");
   });
 
   it("deny 는 승인으로 기록되지 않는다", async () => {

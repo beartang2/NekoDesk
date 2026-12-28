@@ -1,4 +1,5 @@
 import { settingsApi } from "../../api/tauri";
+import { IS_PHONE } from "../../lib/platform";
 import type { PermissionDecision } from "../types";
 
 /**
@@ -27,7 +28,9 @@ let loaded = false;
 export async function loadPermissionRules(): Promise<void> {
   try {
     const raw = await settingsApi.get(RULES_KEY);
-    alwaysRules = new Set(raw ? (JSON.parse(raw) as string[]) : []);
+    const saved = raw ? (JSON.parse(raw) as string[]) : [];
+    // 예전에 남긴 "모든 Python" 은 맥에서 이제 아무것도 허용하지 않는다(execRuleKey) — 목록에 보이면 켜져 있는 줄 안다
+    alwaysRules = new Set(IS_PHONE ? saved : saved.filter((k) => !/^code\.exec:python3?$/.test(k)));
   } catch {
     alwaysRules = new Set();
   }
@@ -92,7 +95,8 @@ export function setAutoApprove(on: boolean): void {
  * 기본은 **코드 전체**다(`…:exact:<코드>`). 그 승인은 똑같은 코드에만 통한다.
  * 이름으로 묶는 것은 이름이 하는 일을 다 말해 주는 코드뿐이다 — 셸은 읽기만 하는 명령
  * 몇 개(`SHELL_READS`), AppleScript 는 앱 하나만 조종하는 것. 셸은 작업 폴더를 정해 줬으면
- * 폴더도 같아야 한다.
+ * 폴더도 같아야 한다. Python 은 이름으로 묶을 것이 없어 늘 코드 전체다 — 언어로 묶으면 한 번의 "항상" 이 파일을 읽어
+ * 밖으로 보내는 코드까지 허용한다(사용자 결정 2026-12-28).
  */
 export function execRuleKey(code: string, language: string, workDir?: string | null): string {
   const lang = language.toLowerCase();
@@ -110,7 +114,10 @@ export function execRuleKey(code: string, language: string, workDir?: string | n
     const name = readCommand(src);
     return `code.exec:shell${name ? `${at}:${name}` : exact}`;
   }
-  return `code.exec:${lang}`;
+  const name = lang === "python3" ? "python" : lang;
+  // 폰의 Python 은 앱 안의 격리된 곳에서 돈다(네트워크·기기 파일 없음, lib/sandbox/pyBox). 언어로 묶어도 나갈 길이 없다
+  if (!src || (IS_PHONE && name === "python")) return `code.exec:${name}`;
+  return `code.exec:${name}${exact}`;
 }
 
 /** 규칙 키에서 사람이 읽을 부분. `code.exec:shell:ls` → `ls`, 코드 전체 키는 그 코드. */
@@ -124,7 +131,7 @@ export function ruleLabel(ruleKey: string): string {
     }
   }
   // 이름에도 `:` 가 들 수 있으니 앞머리만 뗀다
-  const head = /^code\.exec:(?:shell|applescript)(?::exact)?(?:@"(?:[^"\\]|\\.)*")?:/.exec(ruleKey);
+  const head = /^code\.exec:(?:shell|applescript|python)(?::exact)?(?:@"(?:[^"\\]|\\.)*")?:/.exec(ruleKey);
   if (head) return ruleKey.slice(head[0].length);
   return ruleKey.split(":").pop() || ruleKey;
 }
