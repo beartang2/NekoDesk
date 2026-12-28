@@ -7,6 +7,7 @@
 //! 주고받는다. 읽기 전용 스레드가 stdout 을 계속 읽어 id 로 대기 중인 요청에
 //! 꽂아준다 — 응답이 요청 순서대로 온다는 보장이 없기 때문이다.
 
+pub mod approval;
 pub mod protocol;
 
 use crate::error::{AppError, AppResult};
@@ -44,6 +45,8 @@ pub struct McpRegistry(Mutex<HashMap<String, McpProc>>);
 pub struct McpStartResult {
     /// 서버가 알려준 이름 (있으면).
     pub server_name: Option<String>,
+    /// 확인 창에서 거절해 띄우지 않았다(approval).
+    pub refused: bool,
 }
 
 impl McpRegistry {
@@ -122,12 +125,8 @@ fn rpc_on(
 }
 
 /// 서버를 띄우고 MCP 핸드셰이크까지 마친다. 같은 id 가 이미 있으면 갈아끼운다.
-pub fn start(
-    registry: &McpRegistry,
-    id: &str,
-    command: &str,
-    env: &HashMap<String, String>,
-) -> AppResult<McpStartResult> {
+/// 명령을 허용받았는지는 부르는 쪽이 먼저 본다(approval::ensure).
+pub fn start(registry: &McpRegistry, id: &str, command: &str) -> AppResult<McpStartResult> {
     let (program, args) = split_command(command)
         .ok_or_else(|| AppError::msg("실행할 명령이 비어 있어"))?;
 
@@ -135,7 +134,6 @@ pub fn start(
 
     let mut child = Command::new(&program)
         .args(&args)
-        .envs(env)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         // stderr 는 버린다. 서버들이 여기에 로그를 쏟는데, 파이프를 붙여두고 안 읽으면
@@ -197,7 +195,7 @@ pub fn start(
         .map_err(|_| AppError::Lock)?
         .insert(id.to_string(), McpProc { child, stdin, pending });
 
-    Ok(McpStartResult { server_name })
+    Ok(McpStartResult { server_name, refused: false })
 }
 
 pub fn rpc(registry: &McpRegistry, id: &str, method: &str, params: Value) -> AppResult<Value> {

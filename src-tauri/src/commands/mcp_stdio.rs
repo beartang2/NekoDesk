@@ -6,14 +6,18 @@ use super::*;
 // 하므로 여기를 거친다. 프로토콜 자체는 crate::mcp 안에서 단위 테스트된다.
 
 #[cfg(desktop)]
-#[tauri::command(async)]
-pub fn mcp_stdio_start(
-    state: State<'_, crate::mcp::McpRegistry>,
-    id: String,
-    command: String,
-    env: Option<std::collections::HashMap<String, String>>,
-) -> Result<crate::mcp::McpStartResult, AppError> {
-    crate::mcp::start(&state, &id, &command, &env.unwrap_or_default())
+#[tauri::command]
+pub async fn mcp_stdio_start(app: tauri::AppHandle, id: String, command: String) -> Result<crate::mcp::McpStartResult, AppError> {
+    use crate::mcp::{approval, McpRegistry, McpStartResult};
+    static ASKING: approval::Asking = approval::Asking::new();
+    // 사용자가 답할 때까지 기다린다. 명령을 도는 스레드에서 기다리면 서버 몇 개로 앱의 다른 명령이 다 밀린다
+    tauri::async_runtime::spawn_blocking(move || {
+        if !approval::ensure(&ASKING, &app.state::<DbState>().0, &command, approval::ask)? {
+            return Ok(McpStartResult { server_name: None, refused: true });
+        }
+        crate::mcp::start(&app.state::<McpRegistry>(), &id, &command)
+    })
+    .await?
 }
 
 #[cfg(desktop)]

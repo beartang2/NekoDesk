@@ -388,8 +388,12 @@ export function McpSection() {
   // (앱 시작 시 로드는 initMcpFromStorage 가 한다).
   function commit(next: McpServer[]) {
     setServers(next);
-    writeMcpServerConfigs(next).catch(console.warn);
-    syncMcpRegistry(next).catch(console.warn);
+    writeMcpServerConfigs(next)
+      .catch(console.warn)
+      .then(() => syncMcpRegistry(next))
+      // 맥의 확인 창에서 거절한 서버는 꺼졌다 — 스위치도 맞춘다
+      .then(async (changed) => { if (changed) setServers((await readMcpServerConfigs()) as McpServer[]); })
+      .catch(console.warn);
   }
 
   function addServer(s: McpServer) {

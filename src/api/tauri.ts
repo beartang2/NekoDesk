@@ -100,8 +100,9 @@ export const fsApi = {
  * 프로세스를 띄워야 해서 백엔드를 거친다.
  */
 export const mcpApi = {
-  start: (id: string, command: string, env?: Record<string, string>) =>
-    invoke<{ server_name: string | null }>("mcp_stdio_start", { id, command, env }),
+  /** 처음 보는 명령이면 맥이 창을 띄워 묻고, 답할 때까지 기다린다. refused = 거절해서 안 띄웠다 */
+  start: (id: string, command: string) =>
+    invoke<{ server_name: string | null; refused: boolean }>("mcp_stdio_start", { id, command }),
   rpc: (id: string, method: string, params: unknown) =>
     invoke<unknown>("mcp_stdio_rpc", { id, method, params }),
   stop: (id: string) => invoke<void>("mcp_stdio_stop", { id }),

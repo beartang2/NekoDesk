@@ -84,8 +84,10 @@ function targetOf(server: McpServerConfig): McpTarget | null {
  *
  * stdio 서버는 먼저 프로세스를 띄운다. 서버 하나가 실패해도 나머지는 살아야 하므로
  * allSettled 로 돌리고, 실패는 경고만 남긴다 — MCP 하나 때문에 앱이 못 뜨면 안 된다.
+ *
+ * 처음 보는 명령은 맥이 창을 띄워 묻는다(Rust mcp/approval). 거절한 서버는 설정에서 끄고 true 를 돌려준다.
  */
-export async function loadMcpServers(servers: McpServerConfig[]): Promise<void> {
+export async function loadMcpServers(servers: McpServerConfig[]): Promise<boolean> {
   const load = ++_load;
   const enabled = servers.filter((s) => s.enabled);
   _wanted = new Set(enabled.map((s) => s.id));
@@ -94,6 +96,7 @@ export async function loadMcpServers(servers: McpServerConfig[]): Promise<void> 
   // 고아 프로세스가 하나씩 쌓인다.
   await Promise.all([..._running].map(halt));
   const lists: (McpToolEntry[] | undefined)[] = enabled.map(() => undefined);
+  const refused: McpServerConfig[] = [];
 
   await Promise.allSettled(
     enabled.map(async (server, at) => {
@@ -101,7 +104,10 @@ export async function loadMcpServers(servers: McpServerConfig[]): Promise<void> 
       if (!target) return;
       try {
         if (target.transport === "stdio") {
-          await mcpApi.start(server.id, server.command!.trim());
+          if ((await mcpApi.start(server.id, server.command!.trim())).refused) {
+            refused.push(server);
+            return;
+          }
           _running.add(server.id);
         }
         const tools = await mcpListTools(target);
@@ -120,6 +126,14 @@ export async function loadMcpServers(servers: McpServerConfig[]): Promise<void> 
       }
     })
   );
+  if (refused.length) await turnOff(refused).catch((err) => console.warn("[MCP] 거절한 서버를 못 껐어:", err));
+  return refused.length > 0;
+}
+
+/** 켜 둔 채면 앱을 켤 때마다 다시 묻는다. 답하는 사이에 명령을 바꾼 서버는 그대로 둔다 */
+async function turnOff(refused: readonly McpServerConfig[]): Promise<void> {
+  const off = (s: McpServerConfig) => refused.some((r) => r.id === s.id && r.command === s.command);
+  await writeMcpServerConfigs((await readMcpServerConfigs()).map((s) => (off(s) ? { ...s, enabled: false } : s)));
 }
 
 // ── Tool execution ────────────────────────────────────────────────────────────

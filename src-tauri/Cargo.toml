@@ -88,4 +88,6 @@ objc2-foundation = "0.3"
 objc2-core-location = { version = "0.3", default-features = false, features = ["std", "CLLocation", "CLLocationManager", "CLLocationManagerDelegate"] }
 # 네코 산책 지도(map.rs). 키 없이 쓰는 네이티브 MapKit. app-kit·block2 는 tauri 가 이미 lock 에 올려둔 버전.
 objc2-map-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-app-kit", "objc2-core-location", "MKAnnotation", "MKDirections", "MKDirectionsRequest", "MKDirectionsResponse", "MKDirectionsTypes", "MKGeometry", "MKLocalSearch", "MKLocalSearchRequest", "MKLocalSearchResponse", "MKMapItem", "MKMapSnapshot", "MKMapSnapshotOptions", "MKMapSnapshotter", "MKMultiPoint", "MKPlacemark", "MKPointOfInterestCategory", "MKPointOfInterestFilter", "MKPolyline", "MKShape", "MKTypes"] }
+# MCP 명령을 켤지 묻는 창(mcp/approval.rs). 위 크레이트들이 이미 lock 에 올려둔 것
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFDate", "CFString", "CFURL", "CFUserNotification"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAppearance", "NSBitmapImageRep", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep"] }

@@ -4,13 +4,24 @@ use super::*;
 
 #[tauri::command(async)]
 pub fn settings_set(db: State<'_, DbState>, key: String, value: String) -> Result<(), AppError> {
-    // 비밀은 표에 안 적는다 — secret_set 으로 키체인에.
-    if crate::secrets::is_secret(&key) {
-        return Err(AppError::msg("비밀은 secret_set 으로 저장해."));
-    }
+    writable(&key)?;
     let conn = db.0.lock()?;
     crate::db::settings::set(&conn, &key, &value)?;
     crate::sync::run::kick();
+    Ok(())
+}
+
+/// 화면이 이 키에 적어도 되는가
+fn writable(key: &str) -> Result<(), AppError> {
+    // 비밀은 표에 안 적는다 — secret_set 으로 키체인에.
+    if crate::secrets::is_secret(key) {
+        return Err(AppError::msg("비밀은 secret_set 으로 저장해."));
+    }
+    // MCP 명령을 허용한 기록. 화면이 적을 수 있으면 맥의 확인 창을 건너뛴다
+    #[cfg(desktop)]
+    if key == crate::mcp::approval::KEY {
+        return Err(AppError::msg("MCP 허용 기록은 화면에서 못 바꿔."));
+    }
     Ok(())
 }
 
@@ -42,4 +53,17 @@ pub fn secret_dev_get(key: String) -> Result<Option<String>, AppError> {
         return Err(AppError::msg("dev 빌드에서만 꺼낼 수 있어."));
     }
     crate::secrets::get(&key)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn screen_cannot_write_secrets_or_mcp_approvals() {
+        assert!(writable("nekodesk_mcp_servers").is_ok());
+        assert!(writable("anthropic_api_key").is_err());
+        #[cfg(desktop)]
+        assert!(writable(crate::mcp::approval::KEY).is_err());
+    }
 }
