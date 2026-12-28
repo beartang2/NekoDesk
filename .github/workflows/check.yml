@@ -1,0 +1,76 @@
+# 올릴 때마다 도는 검사. 배포는 release.yml.
+# push 에만 돈다: 공개 저장소라 남의 PR 코드를 저절로 돌리지 않는다.
+name: check
+
+on:
+  push:
+    branches: [neko-v26, develop]
+  workflow_dispatch:
+
+# 잇달아 올리면 앞의 것은 그만둔다
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    name: 화면
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: 타입 검사와 빌드
+        run: npm run build
+      - run: npm test
+
+  server:
+    name: 동기화 서버
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: server
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - run: npm run migrate:local
+      - name: 로컬 서버를 띄우고 시험
+        run: |
+          npm run dev > dev.log 2>&1 &
+          for _ in $(seq 60); do curl -sf http://127.0.0.1:8787/v1/health && break; sleep 1; done
+          npm test || { cat dev.log; exit 1; }
+
+  # 맥에서만 된다: 앱 코드가 AppKit·키체인을 바로 부른다
+  rust:
+    name: Rust
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: cargo test --locked
+        working-directory: src-tauri
+      # 폰에만 있는 코드는 맥 시험이 컴파일하지 않는다
+      - name: 폰 코드 컴파일
+        run: cargo check --locked --lib --target aarch64-apple-ios
+        working-directory: src-tauri
