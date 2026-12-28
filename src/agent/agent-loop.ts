@@ -27,6 +27,7 @@ import { CACHE } from "./llm/claude-messages";
 import { findDangerReason, findExternalSendReason, isSafeReadOnly } from "./loop/danger-patterns";
 import { outboundConcern } from "./llm/outbound-guard";
 import { docMakePreview } from "./tools/doc-make";
+import { uploadGate } from "./tools/file-upload";
 import type { DocFile } from "../lib/docs";
 import { canSeeImages, isBigModel, isClaudeActive, shouldUseNativeTools, useSettingsStore } from "../stores/settingsStore";
 import { rasterizeForLlm } from "../lib/image/image";
@@ -253,7 +254,7 @@ async function runCall(
     // news.figure 는 묻지 않지만 이번 요청의 그림 묶음(__figures)을 루프에게서 받는다 — 같은 길로 붙인다.
     // schedule.edit·schedule.delete 는 애플 캘린더 일정을 고치거나 지울 때 확인받은 표시를 받는다(appleGate)
     // 가계부의 적기·지우기·분류·고정 항목도 확인 절차를 거친 표시를 받는다(ledgerGate)
-    const gated = call.name === "code.exec" || call.name === "news.delete" || call.name === "news.publish" || call.name === "neko.persona" || call.name === "news.figure" || call.name === "schedule.edit" || call.name === "schedule.delete" || call.name === "todo.edit" || call.name === "todo.delete" || call.name === "doc.make" || call.name === "memory.forget" || LEDGER_GATED.has(call.name);
+    const gated = call.name === "code.exec" || call.name === "file.upload" || call.name === "news.delete" || call.name === "news.publish" || call.name === "neko.persona" || call.name === "news.figure" || call.name === "schedule.edit" || call.name === "schedule.delete" || call.name === "todo.edit" || call.name === "todo.delete" || call.name === "doc.make" || call.name === "memory.forget" || LEDGER_GATED.has(call.name);
     const params = gated
       ? { ...Object.fromEntries(Object.entries(call.params).filter(([k]) => !k.startsWith("__"))), ...extra, __approved: approved }
       : call.params;
@@ -367,6 +368,8 @@ async function buildGate(call: ToolCall, extra?: Record<string, unknown>): Promi
       ...(workDir ? { workDir } : {}),
     };
   }
+
+  if (call.name === "file.upload") return uploadGate(call.params);
 
   // 올린 글 내리기는 늘 묻는다(docs/neko-news.md §8): 위험 표시라 저장된 규칙·오토모드로 건너뛰지 않고 "항상" 버튼도 없다
   if (call.name === "news.delete") {

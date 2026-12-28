@@ -16,6 +16,7 @@ import {
 import { appEvents, requestWordchainFirstWord } from "../lib/events";
 import { canSeeImages, isBigModel, isClaudeActive, isNewsReady, useSettingsStore } from "../stores/settingsStore";
 import { getFile, getStoredFileNames } from "./file-store";
+import { uploadFile } from "./tools/file-upload";
 import { drawTraceMap, traceLineArt } from "./tools/line-trace";
 import { useMessageStore } from "../stores/messageStore";
 import { liveMessages } from "../stores/sessionOrg";
@@ -1136,28 +1137,7 @@ const REGISTRY: Record<ToolName, ToolEntry> = {
     },
     readOnly: false,
     changes: true,
-    execute: async (p) => {
-      const url = p["url"] as string;
-      const fieldName = (p["field_name"] as string | undefined) ?? "file";
-      const filename = p["filename"] as string;
-
-      const file = getFile(filename);
-      if (!file) {
-        const available = getStoredFileNames();
-        throw new Error(
-          `첨부 파일을 찾을 수 없습니다: "${filename}". 사용 가능한 파일: ${available.length > 0 ? available.join(", ") : "없음"}`
-        );
-      }
-
-      const formData = new FormData();
-      formData.append(fieldName, file, filename);
-
-      const res = await fetch(url, { method: "POST", body: formData });
-      if (!res.ok) {
-        throw new Error(`업로드 실패 (HTTP ${res.status}): ${await res.text()}`);
-      }
-      return (await res.json()) as unknown;
-    },
+    execute: uploadFile,
     summarize: (r) => JSON.stringify(r).slice(0, 300),
   },
 
