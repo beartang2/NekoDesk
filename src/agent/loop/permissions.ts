@@ -69,7 +69,7 @@ export function clearSessionRules(): void {
  * 오토모드 — 확인 창 없이 실행한다.
  *
  * 그래도 건너뛰지 않는 것: 위험 패턴(`danger-patterns.ts`)과 밖으로 내보내는 동작
- * (메시지·메일 전송 등). 웹페이지에 숨은 지시에 모델이 조종당해도 되돌릴 수 없는
+ * (메시지·메일 전송 등), 아직 허용한 적 없는 MCP 도구(무엇을 하는지 앱이 모른다). 웹페이지에 숨은 지시에 모델이 조종당해도 되돌릴 수 없는
  * 일은 일어나지 않게 하려는 것이다. 자격증명 경로는 백엔드가 막으니 여기와 무관하다.
  *
  * 저장하지 않는다. 앱을 끄면 꺼진다 — 켜둔 걸 잊는 게 가장 위험해서.
@@ -115,6 +115,14 @@ export function execRuleKey(code: string, language: string, workDir?: string | n
 
 /** 규칙 키에서 사람이 읽을 부분. `code.exec:shell:ls` → `ls`, 코드 전체 키는 그 코드. */
 export function ruleLabel(ruleKey: string): string {
+  if (ruleKey.startsWith(MCP_RULE)) {
+    try {
+      const [server, tool] = JSON.parse(ruleKey.slice(MCP_RULE.length)) as string[];
+      return `${server} › ${tool}`;
+    } catch {
+      return ruleKey;
+    }
+  }
   // 이름에도 `:` 가 들 수 있으니 앞머리만 뗀다
   const head = /^code\.exec:(?:shell|applescript)(?::exact)?(?:@"(?:[^"\\]|\\.)*")?:/.exec(ruleKey);
   if (head) return ruleKey.slice(head[0].length);
@@ -164,6 +172,25 @@ function soleApp(src: string): string | null {
   // 경로·주소로 가리킨 앱은 이름을 견줄 수 없다
   if (!names[0] || /[/:]/.test(names[0]) || PROXY_APPS.test(names[0])) return null;
   return names[0];
+}
+
+/**
+ * MCP 도구의 규칙 키: 서버 이름·도구 이름·그 서버가 무엇인지(명령이나 주소)의 지문. 명령·주소를 바꾸면 다른 서버라 다시
+ * 묻는다. 명령엔 열쇠가 들어 있을 수 있어 그대로 적지 않고 지문만 둔다 — 키는 확인 창과 설정 화면에 보인다.
+ */
+export function mcpRuleKey(server: string, tool: string, where: string): string {
+  return `${MCP_RULE}${JSON.stringify([server, tool, fingerprint(where)])}`;
+}
+const MCP_RULE = "mcp:";
+
+function fingerprint(text: string): string {
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 2654435761);
+    b = Math.imul(b ^ c, 1597334677);
+  }
+  return (a >>> 0).toString(36) + (b >>> 0).toString(36);
 }
 
 /**

@@ -20,7 +20,7 @@ import { NekoSettingsSection } from "../../neko/settings/NekoSettingsSection";
 import { NekoDevSection } from "../../neko/settings/NekoDevSection";
 import { DEFAULT_NEKO_NAME, nekoNameOf, useSettingsStore } from "../../stores/settingsStore";
 import { josa } from "../../lib/hangul";
-import { forgetAlwaysRule, listAlwaysRules, loadPermissionRules } from "../../agent/loop/permissions";
+import { forgetAlwaysRule, listAlwaysRules, loadPermissionRules, ruleLabel } from "../../agent/loop/permissions";
 import { UpdateSection } from "../Update";
 import { useBackdropClose } from "../../lib/backdrop";
 import "./SettingsModal.css";
@@ -205,7 +205,7 @@ function ToolRulesSection() {
           <AnimatePresence mode="popLayout" initial={false}>
             {rules.map((key) => (
               <motion.div className="rule-row" key={key} {...listItem}>
-                <code className="rule-row__key">{key}</code>
+                <code className="rule-row__key">{key.startsWith("mcp:") ? `MCP: ${ruleLabel(key)}` : key}</code>
                 <IconButton label="지우기" danger onClick={() => removeRule(key)}><Trash2 size={12} /></IconButton>
               </motion.div>
             ))}

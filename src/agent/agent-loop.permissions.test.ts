@@ -28,7 +28,18 @@ vi.mock("../api/tauri", () => ({
   conversationApi: { save: vi.fn() },
   settingsApi: { get: vi.fn(async () => null), set: vi.fn(async () => {}) },
   fsApi,
+  mcpApi: {
+    start: vi.fn(async () => ({})),
+    stop: vi.fn(async () => {}),
+    rpc: vi.fn(async (_id: string, method: string, p: { arguments?: unknown }) => {
+      if (method === "tools/list") return { tools: [{ name: "note.add", description: "메모" }] };
+      mcpRan.push(p.arguments);
+      return { content: [{ type: "text", text: "적었다" }] };
+    }),
+  },
 }));
+/** 실제로 MCP 서버까지 간 부름의 인자 */
+const mcpRan: unknown[] = [];
 const invoked: Array<{ cmd: string; args: Record<string, unknown> }> = [];
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async (cmd: string, args: Record<string, unknown>) => {
@@ -71,6 +82,7 @@ async function drain(
 beforeEach(() => {
   calls.length = 0;
   invoked.length = 0;
+  mcpRan.length = 0;
   vi.clearAllMocks();
   fsApi.check.mockImplementation(async (path: string): Promise<FsDecision> => ({ kind: "confirm", path }));
   const store = new Map<string, string>();
@@ -309,6 +321,71 @@ describe("code.exec 승인 표시", () => {
 
     expect(asked, "__approved 로 확인 창을 건너뛰었다").toBe(true);
     expect(invoked.find((i) => i.cmd === "code_exec"), "거부했는데 실행됐다").toBeUndefined();
+  });
+});
+
+describe("MCP 도구", () => {
+  const noteTurn = (text: string): AgentTurn => ({ text: "", toolCalls: [{ id: "c1", name: "note.add", params: { text } }] });
+  const connect = async (command: string) => {
+    const { loadMcpServers } = await import("./tools/mcp-registry");
+    await loadMcpServers([{ id: "memo", name: "메모 서버", url: "", command, transport: "stdio", enabled: true }]);
+  };
+  const say = async (...texts: string[]) => {
+    scriptedTurns = [...texts.map(noteTurn), { text: "끝", toolCalls: [] }];
+  };
+
+  beforeEach(async () => {
+    const { clearSessionRules } = await import("./loop/permissions");
+    clearSessionRules();
+    await connect("npx memo");
+  });
+  afterEach(async () => {
+    const { forgetAlwaysRule, listAlwaysRules, setAutoApprove } = await import("./loop/permissions");
+    for (const k of listAlwaysRules()) await forgetAlwaysRule(k);
+    setAutoApprove(false);
+    await (await import("./tools/mcp-registry")).loadMcpServers([]);
+  });
+
+  it("묻기 전에는 서버에 닿지 않는다. 창에 서버·도구·인자가 보인다", async () => {
+    let asked = 0;
+    await say("비밀 메모");
+    await drain("메모해줘", (ev) => {
+      asked++;
+      expect(mcpRan).toEqual([]);
+      expect(ev.code).toContain("메모 서버 › note.add");
+      expect(ev.code).toContain("비밀 메모");
+      expect(ev.isDangerous).toBe(false);
+      ev.resolve("allow_once");
+    });
+    expect(asked).toBe(1);
+    expect(mcpRan).toEqual([{ text: "비밀 메모" }]);
+  });
+
+  it("거부하면 서버에 닿지 않는다", async () => {
+    await say("a");
+    await drain("메모해줘", (ev) => ev.resolve("deny"));
+    expect(mcpRan).toEqual([]);
+  });
+
+  it("'항상' 을 고르면 다음부터 안 묻고, 서버의 명령이 바뀌면 다시 묻는다", async () => {
+    let asked = 0;
+    await say("a", "b");
+    await drain("메모 둘", (ev) => { asked++; ev.resolve("allow_always"); });
+    expect([asked, mcpRan.length]).toEqual([1, 2]);
+
+    await connect("npx other");
+    await say("c");
+    await drain("하나 더", (ev) => { asked++; ev.resolve("deny"); });
+    expect([asked, mcpRan.length]).toEqual([2, 2]);
+  });
+
+  it("오토모드여도 처음엔 묻고, 세션 동안 허용했으면 안 묻는다", async () => {
+    const { setAutoApprove } = await import("./loop/permissions");
+    setAutoApprove(true);
+    let asked = 0;
+    await say("a", "b");
+    await drain("메모 둘", (ev) => { asked++; ev.resolve("allow_session"); });
+    expect([asked, mcpRan.length]).toEqual([1, 2]);
   });
 });
 

@@ -6,6 +6,7 @@ vi.mock("../../api/tauri", () => ({
 
 import {
   execRuleKey,
+  mcpRuleKey,
   ruleLabel,
   parentDir,
   writeRuleKey,
@@ -122,6 +123,30 @@ describe("execRuleKey", () => {
 
   it("Python 은 코드가 매번 달라 언어 단위로만 묶는다", () => {
     expect(execRuleKey("print(1)", "python")).toBe("code.exec:python");
+  });
+});
+
+describe("mcpRuleKey", () => {
+  const key = mcpRuleKey("메모", "note.add", "npx -y memo --key s3cret");
+
+  it("서버·도구·명령 중 하나만 달라도 다른 키다", () => {
+    expect(new Set([
+      key,
+      mcpRuleKey("메모2", "note.add", "npx -y memo --key s3cret"),
+      mcpRuleKey("메모", "note.delete", "npx -y memo --key s3cret"),
+      mcpRuleKey("메모", "note.add", "npx -y other"),
+    ]).size).toBe(4);
+    expect(mcpRuleKey("메모", "note.add", "npx -y memo --key s3cret")).toBe(key);
+  });
+
+  it("이름을 이어 붙여 남의 키를 흉내 낼 수 없다", () => {
+    expect(mcpRuleKey('a","b', "c", "w")).not.toBe(mcpRuleKey("a", 'b","c', "w"));
+  });
+
+  it("보이는 이름은 서버와 도구다. 명령(열쇠가 들어 있을 수 있다)은 키에 안 남는다", () => {
+    expect(ruleLabel(key)).toBe("메모 › note.add");
+    expect(key).not.toContain("s3cret");
+    expect(ruleLabel("mcp:깨진 값")).toBe("mcp:깨진 값");
   });
 });
 

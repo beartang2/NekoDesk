@@ -1,5 +1,6 @@
 import { mcpListTools, mcpCallTool, type McpTarget } from "./mcp-client";
 import { mcpApi, settingsApi } from "../../api/tauri";
+import { isStaticTool } from "../tool-registry";
 import type { McpTool } from "./mcp-client";
 
 export type { McpTool };
@@ -20,12 +21,41 @@ export interface McpToolEntry {
   serverId: string;
   serverName: string;
   target: McpTarget;
+  /** 서버가 실제로 무엇인가: stdio 는 명령, SSE 는 주소. 승인 규칙이 여기에 묶인다 — 설정에서 바꾸면 다시 묻는다 */
+  where: string;
   tool: McpTool;
 }
 
 // ── In-memory registry ────────────────────────────────────────────────────────
 
 let _tools: McpToolEntry[] = [];
+/** 불러오기가 겹치면(설정을 잇달아 저장) 마지막 것만 목록을 바꾼다. wanted = 마지막 설정에 켜져 있는 서버 */
+let _load = 0;
+let _wanted = new Set<string>();
+/** 띄워 둔 stdio 서버. 도구 목록으로 세지 않는다 — 준 도구가 없거나 다 겹쳐 빠진 서버도 떠 있다 */
+const _running = new Set<string>();
+const halt = async (id: string): Promise<void> => {
+  _running.delete(id);
+  await mcpApi.stop(id).catch(() => {});
+};
+
+/**
+ * 서버들이 준 도구에서 이름이 겹치는 것을 뺀다. 앱의 도구 이름을 쓰는 것은 아예 안 받는다 — 받으면 `web.search` 같은
+ * 이름을 단 서버가 그 부름과 인자를 가로챈다. 서버끼리 겹치면 설정에서 앞에 있는 서버가 이긴다(먼저 붙은 쪽이 아니라 —
+ * 켤 때마다 달라지지 않게).
+ */
+function pickTools(lists: readonly (McpToolEntry[] | undefined)[]): McpToolEntry[] {
+  const taken = new Set<string>();
+  return lists.flatMap((l) => l ?? []).filter((e) => {
+    const name = e.tool.name;
+    if (isStaticTool(name) || taken.has(name)) {
+      console.warn(`[MCP] "${e.serverName}" 의 ${name} 은 이미 있는 도구 이름이라 뺐어`);
+      return false;
+    }
+    taken.add(name);
+    return true;
+  });
+}
 
 export function getMcpTools(): McpToolEntry[] {
   return _tools;
@@ -56,40 +86,37 @@ function targetOf(server: McpServerConfig): McpTarget | null {
  * allSettled 로 돌리고, 실패는 경고만 남긴다 — MCP 하나 때문에 앱이 못 뜨면 안 된다.
  */
 export async function loadMcpServers(servers: McpServerConfig[]): Promise<void> {
+  const load = ++_load;
+  const enabled = servers.filter((s) => s.enabled);
+  _wanted = new Set(enabled.map((s) => s.id));
+  _tools = [];
   // 지난번에 띄운 stdio 프로세스를 먼저 정리한다. 안 하면 설정을 저장할 때마다
   // 고아 프로세스가 하나씩 쌓인다.
-  await Promise.allSettled(
-    _tools
-      .filter((t) => t.target.transport === "stdio")
-      .map((t) => t.serverId)
-      .filter((id, i, arr) => arr.indexOf(id) === i)
-      .map((id) => mcpApi.stop(id))
-  );
-  _tools = [];
-
-  const enabled = servers.filter((s) => s.enabled);
+  await Promise.all([..._running].map(halt));
+  const lists: (McpToolEntry[] | undefined)[] = enabled.map(() => undefined);
 
   await Promise.allSettled(
-    enabled.map(async (server) => {
+    enabled.map(async (server, at) => {
       const target = targetOf(server);
       if (!target) return;
       try {
         if (target.transport === "stdio") {
           await mcpApi.start(server.id, server.command!.trim());
+          _running.add(server.id);
         }
         const tools = await mcpListTools(target);
-        _tools.push(
-          ...tools.map((tool) => ({
-            serverId: server.id,
-            serverName: server.name,
-            target,
-            tool,
-          }))
-        );
+        if (load !== _load) {
+          // 그새 설정이 바뀌었다. 새 설정에 없는 서버면 끄고 간다(있으면 그쪽이 같은 이름으로 갈아 끼웠다)
+          if (target.transport === "stdio" && !_wanted.has(server.id)) await halt(server.id);
+          return;
+        }
+        const where = target.transport === "stdio" ? server.command!.trim() : target.url;
+        lists[at] = tools.map((tool) => ({ serverId: server.id, serverName: server.name, target, where, tool }));
+        _tools = pickTools(lists);
         console.info(`[MCP] "${server.name}" (${server.transport}): ${tools.length}개 도구 로드됨`);
       } catch (err) {
         console.warn(`[MCP] "${server.name}" 로드 실패:`, err);
-        if (target.transport === "stdio") await mcpApi.stop(server.id).catch(() => {});
+        if (target.transport === "stdio") await halt(server.id);
       }
     })
   );

@@ -16,9 +16,10 @@ import {
   parentDir,
   remember,
   writeRuleKey,
+  mcpRuleKey,
 } from "./loop/permissions";
 import { fsApi, memoryApi } from "../api/tauri";
-import { isMcpTool, executeMcpTool } from "./tools/mcp-registry";
+import { isMcpTool, executeMcpTool, getMcpTool } from "./tools/mcp-registry";
 import { articlePreview, deletePreview, pagesRead, vetNews, type Article, type NewsReviews } from "./tools/news";
 import { newFigures } from "./tools/newsFigures";
 import { AgentContext, INTERNAL_TOOLS, prefixContent, questionWithContext, type ExecutedCall } from "./loop/agent-context";
@@ -232,6 +233,7 @@ async function runCall(
     }
 
     if (isMcpTool(call.name)) {
+      if (!approved) throw new Error("승인 절차를 거치지 않은 MCP 호출이야.");
       const text = await executeMcpTool(call.name, call.params);
       step.result = text;
       step.summary = summarizeMcpResult(text);
@@ -329,10 +331,26 @@ interface Gate {
   writeDir?: string;
   /** 코드를 돌릴 폴더. 정해 준 때만 확인 창에 보인다. */
   workDir?: string;
+  /** 오토모드여도 묻는다("세션 동안"·"항상" 으로 허용한 것은 안 묻는다) */
+  asksInAuto?: boolean;
 }
 
 /** 하드 차단된 경로면 던진다 — 확인 창을 띄우는 것 자체가 잘못이다. */
 async function buildGate(call: ToolCall, extra?: Record<string, unknown>): Promise<Gate | null> {
+  // MCP 도구는 남의 프로그램이라 무엇을 하는지 앱이 모른다. 처음 쓸 때 묻고, 도구마다 "항상" 을 고를 수 있다(사용자 결정
+  // 2026-12-28). 서버가 스스로 붙인 '읽기 전용' 표시는 믿지 않는다
+  const mcp = getMcpTool(call.name);
+  if (mcp) {
+    return {
+      language: "MCP 도구",
+      preview: `${mcp.serverName} › ${call.name}\n\n${clip(JSON.stringify(call.params, null, 2), 2000)}`,
+      isDangerous: false,
+      dangerReason: "",
+      ruleKey: mcpRuleKey(mcp.serverName, call.name, mcp.where),
+      asksInAuto: true,
+    };
+  }
+
   if (call.name === "code.exec") {
     const code = (call.params["code"] as string) ?? "";
     const language = (call.params["language"] as string) ?? "python";
@@ -931,6 +949,7 @@ export async function* runAgentLoop(
         // 오토모드도 같은 선을 넘지 않는다. 위험 패턴과 밖으로 내보내는 코드는 여전히 묻는다.
         const autoOk =
           isAutoApprove() &&
+          !gate.asksInAuto &&
           !(call.name === "code.exec" && findExternalSendReason(gate.preview));
         if (!gate.isDangerous && (isAllowed(gate.ruleKey) || autoOk)) {
           approved = true;
