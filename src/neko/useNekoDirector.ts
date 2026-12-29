@@ -11,9 +11,10 @@ import { CHASE_BELOW, fillsOf, habitStep, pickByNeeds } from "./director/needs";
 import { NAP_QUIET_MS, napChance, napMs, rhythmAt } from "./director/rhythm";
 import { hourInZone } from "../lib/time";
 import { nekoConfidence } from "./confidence";
-import { stepFeeling } from "./feeling";
-import { aloneStep, loadAlone, makeUp, saveAlone, shouldSulk, soloGain, soloWait, sulkWhere } from "./director/alone";
-import { useNekoNeeds } from "./director/needsStore";
+import { feelingNow, resumeFeeling, stepFeeling } from "./feeling";
+import { aloneStep, makeUp, shouldSulk, soloGain, soloWait, sulkWhere } from "./director/alone";
+import { settling, useNekoNeeds } from "./director/needsStore";
+import { following } from "./lead";
 import { createScheduler, realClock, type Scheduler } from "./director/scheduler";
 import { onNekoSignal, useNekoApp, useNekoSessions } from "./director/stores";
 import { shownSession } from "./director/shown";
@@ -124,14 +125,14 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
     let boxTimer: ReturnType<typeof setTimeout> | null = null;
     let boxExitTimer: ReturnType<typeof setTimeout> | null = null;
     let followMeal: { epoch: number; since: number } | null = null; // 다른 기기를 따라 먹는 밥(neko/presence)
-    // 혼자 논 시간(이 기기만, director/alone)과 삐짐. 화면에는 안 보인다 — 행동으로만
-    let alone = loadAlone();
-    let sulk: { since: number; where: NekoActivity; tries: number } | null = null;
-    ctrl.setSulk(false); // 삐진 건 이 엔진에서 새로 센다: 다른 자리에서 화해하고 돌아왔는데 여기 엔진만 삐진 채로 남지 않게
+    // 혼자 논 시간·삐짐·기분(director/mood)은 맥·폰이 같이 쓴다. 화면에는 안 보인다 — 행동으로만
+    const mood = () => useNekoNeeds.getState().mood, setMood = useNekoNeeds.getState().setMood;
+    /** 이 엔진이 삐진 채로 있다(mood.sulk 를 syncSulk 가 옮긴다). 어디서 삐질지는 이 기기가 고른다 */
+    let sulk: { since: number; where: NekoActivity } | null = null;
+    ctrl.setSulk(false); // 다른 자리에서 화해하고 돌아왔는데 여기 엔진만 삐진 채로 남지 않게
     let approach: ReturnType<typeof setTimeout> | null = null;
     let habit = loadHabit();
-    // 기분(neko/feeling) 재료: 마지막으로 같이 논 때. 엔진에 넘긴 기분은 바뀔 때만 다시 넘긴다
-    let playedAt = -Infinity;
+    // 엔진에 넘긴 기분(neko/feeling)은 바뀔 때만 다시 넘긴다
     let feeling: NekoFeeling | null = null;
     // 낮잠(director/rhythm): 마지막으로 같이 있던 때부터 NAP_QUIET_MS 는 안 잔다. 막 켰을 때도 같이 있던 것으로 친다
     let withYouAt = performance.now();
@@ -246,7 +247,7 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
           olderSolo = lastSolo; lastSolo = kind;
           box = { since: performance.now(), kind };
           // 뛰노는 놀이(기운을 쓰는 것)면 놀이 게이지가 조금 오른다 — 50 까지, 혼자 논 시간이 길수록 적게(useCatRpg 가 보상으로 넣는다)
-          const gain = (fillsOf(kind)?.energy ?? 0) < 0 ? soloGain(needsRef.current.play, alone) : 0;
+          const gain = (fillsOf(kind)?.energy ?? 0) < 0 ? soloGain(needsRef.current.play, mood().alone) : 0;
           if (gain > 0) appEvents.emit("nekoSoloPlay", gain);
           // 그리기면 정말 그린다(하루 두 장, 큰 모델일 때만). 다 그려 액자를 선물함에 넣으면 꼬리 세우기
           if (kind === "draw") void maybeDraw().then((title) => { if (title) sch.react([{ type: "react", kind: "proud" }]); });
@@ -261,16 +262,25 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
 
     // ── 삐짐(director/alone, docs/neko-activity-mix.md §2.9) ──
     const furnNow = () => (ctrl as { furniture?: { kind: string; uses?: string[] }[] }).furniture ?? [];
-    /** 혼자 논 시간이 길고 놀이가 낮으면 삐진다: 구석이나 들어갈 가구로(어디로 갈지는 그때그때). 커서도 안 따라오고 혼자 놀지 않는다 */
+    /** 혼자 논 시간이 길고 놀이가 낮으면 삐진다. 다른 기기가 앞이면 그 기기가 정하고, 막 다시 열었으면 그사이 것을 받은 뒤에 본다 */
     const checkSulk = () => {
-      if (sulk || useNekoApp.getState().nap || useNekoApp.getState().pomodoro?.phase === "focus" || !shouldSulk(alone, needsRef.current.play)) return;
+      const app = useNekoApp.getState();
+      if (mood().sulk || following() || settling() || app.nap || app.pomodoro?.phase === "focus" || !shouldSulk(mood().alone, needsRef.current.play)) return;
+      setMood({ sulk: { since: Date.now(), tries: 0 } });
+      syncSulk();
+    };
+    /**
+     * 삐짐을 이 엔진에 옮긴다(여기서 삐졌다·풀렸다, 다른 기기에서 그랬다, 삐진 채 껐다 켰다). 삐지면 구석이나 들어갈 가구로(어디로
+     * 갈지는 그때그때), 커서도 안 따라오고 혼자 놀지 않는다. 감독의 계획만 바꾸니 하던 활동이 끝나고 걸어간다
+     */
+    const syncSulk = () => {
+      if (!!mood().sulk === !!sulk) return;
       const furn = furnNow();
-      sulk = { since: performance.now(), tries: 0, where: sulkWhere({ box: furn.some((f) => f.kind === "box"), inside: furn.some((f) => f.uses?.includes("inside")) }) };
-      ctrl.setSulk(true);
+      sulk = sulk ? null : { since: performance.now(), where: sulkWhere({ box: furn.some((f) => f.kind === "box"), inside: furn.some((f) => f.uses?.includes("inside")) }) };
+      ctrl.setSulk(!!sulk);
       syncChase();
       syncFeeling();
-      if (boxTimer) { clearTimeout(boxTimer); boxTimer = null; }
-      leaveBox();
+      syncBox();
       sch.update();
     };
     /**
@@ -278,14 +288,16 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
      * (쓰다듬기는 엔진이 이미 짜증 얼굴), 합쳐 MAKE_UP_TRIES(3) 번이면 풀려 나와 다가온다
      */
     const together = (pet: boolean) => {
-      if (!pet) playedAt = performance.now();
-      if (!sulk) { alone = 0; saveAlone(0); return; }
-      const m = makeUp(sulk.tries);
-      sulk.tries = m.tries;
-      if (!m.done) { if (!pet) ctrl.react("sulk"); return; }
-      sulk = null; alone = 0; saveAlone(0);
-      ctrl.setSulk(false);
-      sch.update();
+      const now = Date.now(), was = mood().sulk, played = pet ? mood().played : now;
+      const m = was && makeUp(was.tries);
+      if (was && m && !m.done) {
+        setMood({ played, sulk: { ...was, tries: m.tries } });
+        if (!pet) ctrl.react("sulk");
+        return;
+      }
+      setMood({ played, together: now, alone: 0, sulk: null });
+      if (!was) return;
+      syncSulk();
       sch.react([{ type: "react", kind: "greet" }]);
       // 구석·가구에서 나와 커서 쪽으로 잠깐 다가온다(그 뒤엔 애정 규칙대로)
       if (approach) clearTimeout(approach);
@@ -358,7 +370,11 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
     const winEvents = ["keydown", "pointerdown", "wheel"] as const;
     winEvents.forEach((e) => window.addEventListener(e, onActive, { passive: true, capture: true }));
     // 앱을 다시 열었다(폰은 볼 때마다 연다): 열자마자 잠들지 않게
-    const onShow = () => { if (document.visibilityState === "visible") withYouAt = performance.now(); };
+    const onShow = () => {
+      if (document.visibilityState !== "visible") return;
+      withYouAt = performance.now();
+      useNekoNeeds.getState().settle(); // 닫혀 있던 사이 다른 기기가 바꾼 것을 먼저 받는다
+    };
     document.addEventListener("visibilitychange", onShow);
 
     // 개발 빌드 '개발자' 칸: 지금 층·적용 기록(콘솔 훅 대신)
@@ -382,12 +398,12 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
     // 사진첩: 혼자 놀기·날기 순간을 찍어 둔다(남길지는 네코가 쉴 때 고른다 — neko/nekoPhotos)
     offs.push(watchMoments(ctrl));
     // 다른 기기의 큰 상태가 바뀌면 다시 계획한다
-    let following = followState() !== null;
+    let wasFollowing = followState() !== null;
     offs.push(onPresence(() => {
       const now = followState() !== null;
       if (now) wakeNap(); // 앞 기기의 상태를 따른다
-      else if (following) withYouAt = performance.now(); // 막 이 기기로 옮겨 왔다
-      following = now;
+      else if (wasFollowing) withYouAt = performance.now(); // 막 이 기기로 옮겨 왔다
+      wasFollowing = now;
       syncBox(); sch.update();
     }));
     // 기울기는 맥·폰이 같이(neko_mind): 처음 한 번, 다른 기기에서 바뀌면 다시 읽는다
@@ -400,10 +416,9 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
       const doing = [ctrl.activity, ctrl.side].filter((k) => k && !ONE_SHOT.has(k));
       useNekoNeeds.getState().tick(NEEDS_TICK_MS, how, doing);
       // 혼자 논 시간: 깨어 있는 동안만, 틱 사이 틈(앱이 멈췄다·맥이 잤다)은 틱 하나로만
-      const t = performance.now();
-      alone = aloneStep(alone, t - lastTick, NEEDS_TICK_MS, how === "awake" && useNekoApp.getState().pomodoro?.phase !== "focus"); // 집중 곁은 혼자가 아니다
+      const t = performance.now(), alone = aloneStep(mood().alone, t - lastTick, NEEDS_TICK_MS, how === "awake" && app.pomodoro?.phase !== "focus"); // 집중 곁은 혼자가 아니다
+      if (alone !== mood().alone) setMood({ alone });
       lastTick = t;
-      saveAlone(alone);
       checkSulk();
       syncFeeling();
     }, NEEDS_TICK_MS);
@@ -417,20 +432,25 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
     };
     /**
      * 기분(neko/feeling, docs/neko-activity-mix.md §2.11): 있는 게이지로 계산해 바뀔 때만 엔진에(대리 엔진이면 화면 창으로 그대로 간다).
-     * 고르는 층은 그대로 — 같은 행동의 몸짓만 바뀐다. 새 엔진(자리 바꿈·화면 창 다시 뜸)이면 처음부터 다시 넘긴다
+     * 고르는 층은 그대로 — 같은 행동의 몸짓만 바뀐다. 새 엔진(자리 바꿈·화면 창 다시 뜸)이면 처음부터 다시 넘긴다.
+     * 다른 기기가 앞이면 그 기기의 기분 그대로다(밥은 열린 대화마다 달라 여기서 재면 달라진다)
      */
     function syncFeeling() {
-      const n = useNekoNeeds.getState().needs;
-      const f = stepFeeling({
-        hunger: needsRef.current.hunger, play: needsRef.current.play, energy: n.energy, affection: n.affection,
-        confidence: nekoConfidence(), aloneMs: alone, sulk: !!sulk, playedAgoMs: performance.now() - playedAt,
-      });
+      const n = useNekoNeeds.getState().needs, m = mood();
+      let f = m.feel && resumeFeeling(m.feel);
+      if (!f || !following()) {
+        f = stepFeeling({
+          hunger: needsRef.current.hunger, play: needsRef.current.play, energy: n.energy, affection: n.affection,
+          confidence: nekoConfidence(), aloneMs: m.alone, sulk: !!m.sulk, playedAgoMs: Date.now() - m.played,
+        });
+        if (feelingNow() !== m.feel) setMood({ feel: feelingNow() });
+      }
       if (f !== feeling) { feeling = f; ctrl!.setFeeling(f); }
     }
     syncChase();
-    checkSulk(); // 지난번에 삐질 만큼 혼자 놀다 껐으면 켜자마자
+    syncSulk(); // 삐진 채 자리만 바꿨다
     syncFeeling();
-    offs.push(useNekoNeeds.subscribe(syncChase), useNekoNeeds.subscribe(syncFeeling));
+    offs.push(useNekoNeeds.subscribe(syncChase), useNekoNeeds.subscribe(syncSulk), useNekoNeeds.subscribe(syncFeeling));
     // 개발자 칸 '기분 강제'(기본 꺼짐)
     offs.push(useDevTools.subscribe((s, p) => { if (s.forceFeeling !== p.forceFeeling) syncFeeling(); }));
 
@@ -443,7 +463,6 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
       if (boxTimer) clearTimeout(boxTimer);
       if (boxExitTimer) clearTimeout(boxExitTimer);
       if (approach) clearTimeout(approach);
-      saveAlone(alone);
       syncBoxRef.current = () => {};
       sch.dispose();
       schRef.current = null;

@@ -5,7 +5,7 @@ import { useDevTools } from "./devTools";
  * 네코의 기분(사용자: 내부 게이지에 따라 감정이 생기고 표현이 풍부해지게, docs/neko-activity-mix.md §2.11).
  *
  * - 새 게이지가 아니다. 있는 것(밥·놀이, 숨은 기운·애정, 자신감, 혼자 논 시간·삐짐, 방금 같이 논 때)으로 그때그때 계산한다.
- *   저장하지 않는다(설정 키·동기화 없음). 사용자의 말은 보지 않는다.
+ *   사용자의 말은 보지 않는다. 지금 기분은 숨은 게이지 기록에 같이 적어 맥·폰이 같고, 다시 켜도 이어진다(director/mood §2.13).
  * - 고르는 층(생각 중·대기·결과·배고픔·졸림)은 그대로다. 기분은 같은 행동을 어떤 몸짓으로 하는지만 바꾼다(엔진 setFeeling).
  * - 천천히 바뀐다: 문턱은 들어갈 때와 머물 때가 달라(머물 때가 느슨) 언저리에서 오락가락하지 않고, 한 기분이 HOLD_MS 이어진
  *   뒤에만 다른 기분으로 간다. 삐짐(있는 삐짐 상태 그대로)과 방금 같이 논 들뜸은 사용자가 한 일이라 바로 바뀐다.
@@ -73,7 +73,7 @@ export function nextFeeling(prev: Feeling | null, x: FeelingIn, now: number): Fe
   return quick || now - prev.since >= HOLD_MS ? { f, since: now } : prev;
 }
 
-// ── 이 실행 동안의 기분(저장 안 함) ──
+// ── 지금 기분(저장·맞추기는 director/needsStore 의 mood) ──
 
 let cur: Feeling | null = null;
 
@@ -82,6 +82,14 @@ export function stepFeeling(x: FeelingIn, now = Date.now()): NekoFeeling {
   cur = nextFeeling(cur, x, now);
   return nekoFeeling();
 }
+
+/** 저장된 기분이나 앞 기기의 기분에서 이어 간다 */
+export function resumeFeeling(f: Feeling): NekoFeeling {
+  cur = f;
+  return nekoFeeling();
+}
+/** 지금 기분과 그 기분이 된 때(개발자 강제는 빼고 — 다른 기기에 옮기지 않는다) */
+export const feelingNow = (): Feeling | null => cur;
 
 /** 지금 기분(neko.self 재료·엔진). 아직 계산 전이면 calm */
 export const nekoFeeling = (): NekoFeeling => useDevTools.getState().forceFeeling ?? cur?.f ?? "calm";

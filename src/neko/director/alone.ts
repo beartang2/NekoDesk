@@ -2,7 +2,7 @@ import type { NekoActivity } from "../engine/neko-engine";
 
 /**
  * 혼자 놀아 채우기와 삐짐(사용자: 놀이 게이지가 많이 줄면 혼자 놀며 조금 채우고, 혼자 논 시간이 길어지면 구석에서 삐진다 —
- * docs/neko-activity-mix.md §2.9). 순수 함수와 이 기기에만 두는 셈(localStorage, 동기화 안 함).
+ * docs/neko-activity-mix.md §2.9). 순수 함수만 — 센 값과 삐짐은 맥·폰이 같이 쓴다(director/mood).
  * 이 값들은 화면 어디에도 안 보인다(게이지 띠는 밥·놀이만) — 삐짐은 네코의 행동(구석·숨기·고개 돌리기)으로만 보인다.
  *
  * 혼자 논 시간 = 사용자가 마지막으로 같이 논 뒤(놀아주기 버튼·쓰다듬기·낚싯대·던진 장난감)부터, 앱이 켜져 네코가 깨어 있는
@@ -56,19 +56,13 @@ export function sulkWhere(o: { box: boolean; inside: boolean }, r = Math.random(
   return "sulk";
 }
 
-// ── 이 기기에만 두는 셈 ──
-
-const KEY = "neko_alone_ms";
-
-export function loadAlone(): number {
+/** 예전에 이 기기에만 두던 셈(localStorage)을 한 번 가져온다. 그 뒤로는 같이 쓰는 기록에 있다(director/mood) */
+export function takeOldAlone(): number {
   try {
-    const v = Number(localStorage.getItem(KEY));
+    const v = Number(localStorage.getItem("neko_alone_ms"));
+    localStorage.removeItem("neko_alone_ms");
     return Number.isFinite(v) && v > 0 ? v : 0;
   } catch {
     return 0;
   }
-}
-
-export function saveAlone(ms: number): void {
-  try { localStorage.setItem(KEY, String(Math.round(ms))); } catch { /* 저장 못 해도 이번 실행 동안은 센다 */ }
 }

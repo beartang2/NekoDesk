@@ -9,7 +9,7 @@ vi.mock("../../api/tauri", () => ({
   },
 }));
 
-import { resetNeedsSync, useNekoNeeds } from "./needsStore";
+import { OPEN_MS, resetNeedsSync, useNekoNeeds } from "./needsStore";
 import { appEvents } from "../../lib/events";
 
 const fresh = () => {
@@ -24,12 +24,14 @@ beforeEach(() => { db.kv.clear(); db.writes = 0; fresh(); });
 describe("숨은 게이지 동기화", () => {
   it("1분 틱마다 쓰지 않는다 — 눈에 띄게 바뀌었거나 10분이 지났을 때만", async () => {
     await useNekoNeeds.getState().load();
+    vi.useFakeTimers({ now: Date.now() + OPEN_MS, toFake: ["Date"] }); // 막 켠 동안은 받기만 한다
     const after = db.writes;
     for (let i = 0; i < 5; i++) useNekoNeeds.getState().tick(60_000, "awake", []); // 호기심 −10/시간 → 5분에 약 0.8
     expect(db.writes).toBe(after);
     for (let i = 0; i < 20; i++) useNekoNeeds.getState().tick(60_000, "awake", []); // 25분: 호기심 약 4 줄어 넘음
     expect(db.writes).toBeGreaterThan(after);
     expect(db.writes - after).toBeLessThan(5);
+    vi.useRealTimers();
   });
 
   it("다른 기기가 나중에 잰 값이 오면 그때부터 지난 만큼 줄여 읽고, 내 것보다 오래된 건 무시한다", async () => {
@@ -61,7 +63,7 @@ describe("숨은 게이지 동기화", () => {
 });
 
 describe("숨은 게이지는 앞 기기가 계산한다", () => {
-  it("다른 기기가 앞이면 적지도 제 활동으로 채우지도 않고, 이 기기가 앞이 되면 이어 계산해 바로 적는다", async () => {
+  it("다른 기기가 앞이면 적지도 제 활동으로 채우지도 않고, 이 기기가 앞이 되면 그사이 것을 받을 틈을 준 뒤 한 번 적는다", async () => {
     const { setFollowing } = await import("../lead");
     db.kv.set("neko_needs", JSON.stringify({ energy: 50, curiosity: 50, clean: 50, affection: 50, at: Date.now() }));
     await useNekoNeeds.getState().load();
@@ -77,8 +79,12 @@ describe("숨은 게이지는 앞 기기가 계산한다", () => {
     await flush();
     expect(useNekoNeeds.getState().needs.curiosity).toBeGreaterThan(85);
     // 이 기기를 쓰기 시작했다: 받아 온 값에서 이어 가고 한 번 적는다
+    vi.useFakeTimers({ now: Date.now() });
     setFollowing(false);
+    expect(db.writes).toBe(0);
+    vi.advanceTimersByTime(OPEN_MS);
     expect(db.writes).toBe(1);
+    vi.useRealTimers();
     expect(stored().curiosity as number).toBeGreaterThan(85);
   });
 });
