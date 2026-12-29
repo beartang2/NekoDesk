@@ -1,6 +1,7 @@
 import { MIX, type NekoFills } from "../engine/activity-mix";
 import { WEATHER_PLAYS, weatherFits, type NekoWeather } from "../engine/weather-play";
 import type { NekoActivity } from "../engine/neko-engine";
+import { rhythmTilt } from "./rhythm";
 
 /**
  * 숨은 게이지 넷과 욕구로 혼자 놀 거리 고르기(설계 docs/neko-activity-mix.md 2부). 순수 함수만 — 저장·틱은 needsStore.
@@ -108,6 +109,8 @@ export interface SoloWhere {
   done?: Record<string, number>;
   /** 지금 날씨(neko/weatherNow nekoWeather). 날씨 놀이는 그 날씨일 때만(engine/weather-play.js), 모르면(null·없음) 날씨 놀이는 없다 */
   weather?: NekoWeather | null;
+  /** 지금 시각의 활발함(director/rhythm). 1 보다 크면 뛰노는 놀이, 작으면 쉬는 놀이 쪽으로 기운다. 없으면 1 */
+  lively?: number;
 }
 /** 자유 가구 쓰임새 놀이 → 있어야 하는 쓰임새 */
 const NEEDS_USE: Partial<Record<string, string>> = { fperch: "perch", fhide: "inside", fscratch: "scratch", fbat: "bat" };
@@ -158,7 +161,7 @@ export function soloOdds(s: Needs, o: SoloWhere): { key: NekoActivity; p: number
   const recent = new Set([o.last, ...(o.recent ?? [])]);
   const w = SOLO_KEYS
     .filter((k) => !recent.has(k) && !soloBlock(k, o))
-    .map((key) => ({ key, w: score(s, fillsOf(key), o.play) * (o.like?.includes(key) ? LIKE_K : o.tired?.includes(key) ? TIRED_K : 1) * confidenceTilt(key, o) }));
+    .map((key) => ({ key, w: score(s, fillsOf(key), o.play) * (o.like?.includes(key) ? LIKE_K : o.tired?.includes(key) ? TIRED_K : 1) * confidenceTilt(key, o) * rhythmTilt(fillsOf(key)?.energy, o.lively) }));
   const sum = w.reduce((a, b) => a + b.w, 0) || 1;
   return w.map(({ key, w: x }) => ({ key, p: x / sum }));
 }

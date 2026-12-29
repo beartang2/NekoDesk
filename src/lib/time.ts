@@ -50,6 +50,12 @@ export function nowInZone(now: Date = new Date()): { date: string; weekday: stri
   return { date, weekday: weekdayOf(date), time, zone: tz };
 }
 
+/** 지금 몇 시인가(0~24, 소수는 분) — 날씨 위치의 시간대로. 네코의 하루 리듬(director/rhythm)이 본다 */
+export function hourInZone(now: Date = new Date()): number {
+  const [h, m] = nowInZone(now).time.split(":").map(Number);
+  return (h % 24) + m / 60;
+}
+
 /**
  * 일정·할 일에 적은 날짜(ISO — 날짜만이거나 시각까지) → "2026-11-25(수) 14:00, 내일". 오늘(앱 시간대) 기준 말을 붙여, 모델이 날짜를
  * 잘못 셌으면 도구 결과에서 바로 드러나게 한다. 날짜를 못 읽으면 받은 글 그대로

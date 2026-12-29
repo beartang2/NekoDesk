@@ -8,6 +8,8 @@ import { followState, leaderStateAt, leaderUsedAt, onPresence, perfOf } from "./
 import { appEvents } from "../lib/events";
 import { DEEP_SLEEP_MS, deriveNeko, SLEEPY_MS } from "./director/derive";
 import { CHASE_BELOW, fillsOf, habitStep, pickByNeeds } from "./director/needs";
+import { rhythmAt } from "./director/rhythm";
+import { hourInZone } from "../lib/time";
 import { nekoConfidence } from "./confidence";
 import { stepFeeling } from "./feeling";
 import { aloneStep, loadAlone, makeUp, saveAlone, shouldSulk, soloGain, soloWait, sulkWhere } from "./director/alone";
@@ -203,6 +205,7 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
             last: lastSolo, recent: olderSolo ? [olderSolo] : [], hasGifts: !!c.decorCount, towerOk: c.towerOk === true, play: needsRef.current.play,
             like: lean?.like, tired: lean?.tired, furniture: furn.map((f) => f.kind), lampWant: !!lamp && dark !== lamp.on,
             furnitureUses: furn.flatMap((f) => f.uses ?? []), // 자유 가구 쓰임새(엔진이 그 자리에서 켠 것)
+            lively: rhythmAt(hourInZone()).lively, // 새벽·해질녘엔 뛰노는 놀이, 한낮·밤엔 쉬는 놀이 쪽으로(§2.12)
             confidence: nekoConfidence(), done: habit, // 자신감: 높으면 덜 해 본 놀이, 낮으면 늘 하던 놀이(§2.10)
             weather: playWeather(nekoWeather(w)), // 날씨 놀이는 그 날씨일 때만(모르면 없다)
           });
