@@ -74,6 +74,9 @@ interface NekoAppStore {
   /** 네코가 직접 고른 활동(neko.act). kind null = 심부름(다른 장소로 가기·선물 옮기기) 동안 아무 활동 없이 기다림(neko/nekoErrand) */
   chosen: { kind: NekoActivity | null; since: number; until: number } | null;
   choose: (kind: NekoActivity | null, ms: number) => void;
+  /** 낮잠 중(감독이 재우고 깨운다 — director/rhythm). 자리를 비워 조는 것(lastActiveAt)과 따로다: 쉴 때 하는 일(기억 정리·꿈)은 안 부른다 */
+  nap: { since: number } | null;
+  setNap: (on: boolean) => void;
 }
 
 export const useNekoApp = create<NekoAppStore>((set, get) => ({
@@ -96,6 +99,8 @@ export const useNekoApp = create<NekoAppStore>((set, get) => ({
   writing: 0,
   chosen: null,
   choose: (kind, ms) => { const now = performance.now(); set({ chosen: { kind, since: now, until: now + ms } }); },
+  nap: null,
+  setNap: (on) => { if (on !== !!get().nap) set({ nap: on ? { since: performance.now() } : null }); },
   setScreenHidden: (on) => { if (get().screenHidden !== on) set({ screenHidden: on }); },
   setOutside: (o) => {
     const cur = get().outside;

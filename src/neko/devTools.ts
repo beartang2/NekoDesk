@@ -13,6 +13,8 @@ interface DevTools {
   walk: (() => Promise<string>) | null;
   /** 감독(useNekoDirector): 지금 층과 적용 기록 */
   director: { layer: () => NekoLayer | null; log: () => SchedulerLogEntry[] } | null;
+  /** 낮잠 바로 재우기(감독). 시간대·기운을 안 본다 */
+  nap: (() => void) | null;
   /** 캣타워 표시(화면 모드). 기본 꺼짐 — 켜야 Rust 가 창마다 까닭을 계산해 보낸다 */
   perchDebug: boolean;
   /** 기분 강제(neko/feeling). null 이면 게이지로 계산한 기분(기본) */
@@ -35,4 +37,4 @@ export const FAKE_WEATHER = {
 } satisfies Record<string, NekoWeather>;
 export type FakeWeather = keyof typeof FAKE_WEATHER;
 
-export const useDevTools = create<DevTools>(() => ({ walk: null, director: null, perchDebug: false, forceFeeling: null, fakeWeather: null, voxel: false, fakeMusic: null }));
+export const useDevTools = create<DevTools>(() => ({ walk: null, director: null, nap: null, perchDebug: false, forceFeeling: null, fakeWeather: null, voxel: false, fakeMusic: null }));

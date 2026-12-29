@@ -23,6 +23,16 @@ export const RESULT_LINGER_MS = 600;
 /** 무활동: 졸림(식빵) → 누워 자기 */
 export const SLEEPY_MS = 5 * 60_000;
 export const DEEP_SLEEP_MS = 6 * 60_000;
+/** 졸기 시작해 이만큼 뒤에 눕는다(자리를 비웠을 때도 낮잠도) */
+export const LIE_AFTER_MS = DEEP_SLEEP_MS - SLEEPY_MS;
+/** 배고픔이 이보다 낮으면 빈 그릇 앞에서 기다린다 — 사용자가 봐야 하는 신호라 그동안은 낮잠을 안 고른다(감독) */
+export const HUNGRY = 30;
+/**
+ * 졸기 시작한(시작할) 때: 자리를 비운 지 SLEEPY_MS 와 낮잠(director/rhythm)을 고른 때 중 이른 쪽. 낮잠 자는 사이 사용자가 자리를
+ * 비워도 누운 고양이가 식빵으로 되돌아가지 않는다. 숨은 게이지 틱도 이걸로 졸기·자기를 가른다
+ */
+export const dozeAt = (o: Pick<DirectorInput, "lastActiveAt" | "outside" | "nap">): number =>
+  Math.min(Math.max(o.lastActiveAt, o.outside.at) + SLEEPY_MS, o.nap?.since ?? Infinity);
 /**
  * 채팅에 글을 다 쓴 뒤(답·산책 일지·첫마디) 바로 손을 떼지 않는다(사용자: 끝나자마자 꺼지면 어색하다). WRITE_TYPE_MS 는 조금
  * 더 치고, 그 뒤 WRITE_FINISH_MS 까지는 자세 그대로 손만 쉬며 화면을 본다(엔진 setRest). 결과 표정은 그 뒤에 — 스케줄러가 쓴다
@@ -147,20 +157,20 @@ export function deriveNeko(input: DirectorInput, now: number): DeriveOut {
 
   // 6) 졸림: 사용자가 한동안 앱도 안 쓰고 다른 앱에서 키도 안 치면(배고프거나 심심해도 결국은 잔다). 사용자 타이핑은 따라 치지
   // 않는다(0.1.28, 사용자: 네코 타이핑은 네코가 채팅에 글을 남길 때만) — 키를 치는 동안 안 조는 것만 남았다
+  // 낮잠(input.nap)이면 사용자가 앞에 있어도 같은 순서로 잔다
   const out_ = input.outside;
-  const last = Math.max(input.lastActiveAt, out_.at);
-  const idleFor = now - last;
-  if (idleFor >= DEEP_SLEEP_MS) return out(plan("sleep", { mood: "sleepy", pose: "lie" }));
-  if (idleFor >= SLEEPY_MS) {
-    at(last + DEEP_SLEEP_MS);
+  const doze = dozeAt(input), lie = doze + LIE_AFTER_MS;
+  if (now >= lie) return out(plan("sleep", { mood: "sleepy", pose: "lie" }));
+  if (now >= doze) {
+    at(lie);
     return out(plan("sleep", { mood: "sleepy", pose: "loaf" }));
   }
-  at(last + SLEEPY_MS);
+  at(doze);
 
   // 7) 배고픔(표 5.4): 배고픔 낮음은 힘없음(눈은 뜸) — 졸림과 나눈다
   const { hunger } = input.needs;
   if (hunger < 10) return out(plan("weak", { pose: "loaf" }));
-  if (hunger < 30) return out(plan("hungry", { pose: "sit", activity: "hungry" })); // 빈 그릇 앞에서 기다리기
+  if (hunger < HUNGRY) return out(plan("hungry", { pose: "sit", activity: "hungry" })); // 빈 그릇 앞에서 기다리기
 
   // 7-1) 삐짐: 구석에서 벽 보고 엎드리거나 들어갈 가구 안에(director/alone). 놀이가 낮다고 바로 엎드리지 않는다 — 낮으면 자주 혼자
   // 놀며 조금 채우고(감독 syncBox), 그래도 혼자 논 시간이 길어지면 삐진다

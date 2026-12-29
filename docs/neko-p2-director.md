@@ -232,7 +232,7 @@ deriveNeko(input, now) → { plan: NekoPlan; recheckAt: number | null }
 | 3 | 글 남기기 | `writing`(산책 일지·브리핑·첫마디 — `nekoWrites`) | 답 쓰기와 같은 타이핑·마무리. 사용자 타이핑은 따라 치지 않는다(0.1.28) |
 | 4 | 놀이 | `playCue` 가 6초 안 | 털실·나비 |
 | 5 | 게임 | `game` 이 아직 유효 | `emotionPlan(game.emotion)`(표 5.1) |
-| 6 | 졸림 | 무활동 5분 이상 | 졸린 기분 + 식빵. 6분 넘으면 누워 자기(배고프거나 심심해도 결국은 잔다) |
+| 6 | 졸림 | 무활동 5분 이상, 또는 `nap`(앞에 있어도 자는 낮잠, docs/neko-activity-mix.md §2.12) | 졸린 기분 + 식빵. 1분 뒤 누워 자기(배고프거나 심심해도 결국은 잔다) |
 | 7 | 힘없음 | `needs.hunger < 10` | 식빵, 기본, 산책 끔(눈은 뜸 — 졸림과 구분) |
 | 7 | 배고픔 | `needs.hunger < 30` | 앉기, 산책 끔 (P3: 빈 그릇 `hungry`) |
 | 7 | 삐짐 | `sulk`(혼자 논 시간 1시간 넘고 놀이 < 50, docs/neko-activity-mix.md §2.9) | 구석 `sulk`(벽 보고 엎드림) 또는 가구 안 `box`·`fhide`. 예전 '심심'(놀이 < 20 이면 식빵)은 없앴다 |

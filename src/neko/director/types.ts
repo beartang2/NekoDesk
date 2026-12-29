@@ -120,6 +120,8 @@ export interface DirectorInput {
    * 그동안은 놀아주기에 바로 응하지 않고(풀릴 때까지 감독이 센다) 혼자 놀지도 않는다
    */
   sulk?: { since: number; where: NekoActivity } | null;
+  /** 낮잠(director/rhythm): 사용자가 앞에 있어도 자는 중. 자리를 비워 조는 것과 같은 층이고, 위 층(일·밥·놀이)이 오면 감독이 깨운다 */
+  nap?: { since: number } | null;
   /** 신나서 혼자 노는 중(상자에 쏙·털실·나비) */
   /** 혼자 놀기(신남). kind 는 엔진 활동(없으면 상자) */
   box: { since: number; kind?: NekoActivity } | null;

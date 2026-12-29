@@ -4,11 +4,11 @@ import { ONE_SHOT } from "./director/toolActivity";
 import { useDevTools } from "./devTools";
 import { maybeDraw } from "../agent/walk/neko-drawing";
 import { currentLean, loadMind, noteActivity } from "../agent/mind/neko-mind";
-import { followState, leaderStateAt, leaderUsedAt, onPresence, perfOf } from "./presence";
+import { bigState, followState, leaderStateAt, leaderUsedAt, onPresence, perfOf } from "./presence";
 import { appEvents } from "../lib/events";
-import { DEEP_SLEEP_MS, deriveNeko, SLEEPY_MS } from "./director/derive";
+import { deriveNeko, dozeAt, HUNGRY, LIE_AFTER_MS, SLEEPY_MS } from "./director/derive";
 import { CHASE_BELOW, fillsOf, habitStep, pickByNeeds } from "./director/needs";
-import { rhythmAt } from "./director/rhythm";
+import { NAP_QUIET_MS, napChance, napMs, rhythmAt } from "./director/rhythm";
 import { hourInZone } from "../lib/time";
 import { nekoConfidence } from "./confidence";
 import { stepFeeling } from "./feeling";
@@ -45,7 +45,8 @@ import { watchMoments } from "./nekoPhotos";
 /**
  * 혼자 놀기: 쉬는 중이면 45초~2분 뒤(놀이 게이지가 낮을수록 짧게 — director/alone soloWait) 혼자 논다. 한 번 고르면 2~4분(한 번짜리는
  * 20초) 이어 하거나 3번 쓰다듬으면 그만 — 금방금방 바꾸면 산만해 보인다. 고르는 그때 네코가 깨어 있으면(낮잠 — 졸 때 — 가 아니면) 산책을
- * 고를 수도 있다(lib/walk walkWish — 낮·쿨타임·오늘 남은 횟수와 확률은 App 이 잰다). 산책을 고르면 혼자 놀기는 안 고른다. 무엇을 할지는 숨은 게이지 점수에 비례한 확률로
+ * 고를 수도 있다(lib/walk walkWish — 낮·쿨타임·오늘 남은 횟수와 확률은 App 이 잰다). 산책을 고르면 혼자 놀기는 안 고른다. 그보다 먼저,
+ * 졸린 때면 사용자가 앞에 있어도 낮잠을 고를 수 있다(director/rhythm — 시간대와 기운). 무엇을 할지는 숨은 게이지 점수에 비례한 확률로
  * (director/needs.ts, docs/neko-activity-mix.md 2부 — 놀이가 낮을수록 뛰노는 놀이). 뛰노는 놀이면 놀이 게이지가 조금 오른다(50 까지,
  * 혼자 논 시간이 길수록 적게, §2.9). 삐진 동안은 혼자 놀지 않는다. 방금 한 것은 안 고르고, 놓아 둔 선물이 있으면 선물 놀이도 고른다.
  */
@@ -62,6 +63,8 @@ const BOX_EXIT_PETS = 3;
 const NEEDS_TICK_MS = 60_000;
 /** 키 입력·클릭·스크롤을 '앱을 쓰는 중'으로 세는 간격 */
 const ACTIVE_THROTTLE_MS = 3000;
+/** 사용자가 마지막으로 이 앱을 쓰거나 다른 앱에서 글을 친 때(졸림 시계가 보는 것) */
+const seenAt = (a: { lastActiveAt: number; outside: { at: number } }) => Math.max(a.lastActiveAt, a.outside.at);
 
 export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: {
   activeId: string;
@@ -130,6 +133,9 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
     // 기분(neko/feeling) 재료: 마지막으로 같이 논 때. 엔진에 넘긴 기분은 바뀔 때만 다시 넘긴다
     let playedAt = -Infinity;
     let feeling: NekoFeeling | null = null;
+    // 낮잠(director/rhythm): 마지막으로 같이 있던 때부터 NAP_QUIET_MS 는 안 잔다. 막 켰을 때도 같이 있던 것으로 친다
+    let withYouAt = performance.now();
+    let napTimer: ReturnType<typeof setTimeout> | null = null;
 
     // 보여 줄 세션을 다시 고른다(계획을 낼 때마다 — 결과 표정이 끝난 뒤 보고 있는 세션으로 돌아오는 것도 여기서)
     /** 방금 스토어가 바뀌며 보여 줄 세션에서 물러난 세션(스토어 구독이 신호 구독보다 먼저 불린다) */
@@ -139,9 +145,10 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
     const input = (): DirectorInput => {
       const app = useNekoApp.getState();
       // 다른 기기가 더 최근에 쓰였으면 그 기기의 큰 상태를 따른다(neko/presence). 자면 그 기기가 마지막으로 쓰인 때부터 똑같이
-      // 졸다 깊이 자고, 깨어 있으면 졸지 않고, 밥 먹으면 밥을 먹는다. 계획만 바꾸니 하던 활동이 끝나고 자세가 바뀌는 길 그대로다
+      // 졸다 깊이 자고, 깨어 있으면 졸지 않고, 밥 먹으면 밥을 먹는다. 계획만 바꾸니 하던 활동이 끝나고 자세가 바뀌는 길 그대로다.
+      // 그 기기를 쓰는 중에 자는 낮잠이면 마지막으로 쓴 때가 아니라 자기 시작한 때(상태를 적은 때)부터 센다
       const follow = followState(), lead = leaderUsedAt(), since = leaderStateAt();
-      const lastActiveAt = follow === "sleep" && lead !== null ? perfOf(lead)
+      const lastActiveAt = follow === "sleep" && lead !== null ? Math.min(perfOf(lead), since !== null ? perfOf(since) - SLEEPY_MS : Infinity)
         : follow === "awake" || follow === "eat" ? performance.now() : app.lastActiveAt;
       // 밥 계획의 instance 가 since 를 담아, 같은 기록이면 같은 값이어야 다시 시작하지 않는다
       if (follow === "eat" && since !== null && followMeal?.epoch !== since) followMeal = { epoch: since, since: perfOf(since) };
@@ -149,7 +156,7 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
       return {
         session: useNekoSessions.getState().get(showing()),
         feeding, fedAt: app.fedAt, playCue: app.playCue, game: app.game,
-        needs: needsRef.current, lastActiveAt, outside: app.outside, box, hidden: app.screenHidden, writing: app.writing > 0, chosen: app.chosen, pomodoro: app.pomodoro,
+        needs: needsRef.current, lastActiveAt, outside: app.outside, box, hidden: app.screenHidden, writing: app.writing > 0, chosen: app.chosen, pomodoro: app.pomodoro, nap: app.nap,
         sulk: sulk && { since: sulk.since, where: sulk.where },
       };
     };
@@ -169,22 +176,47 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
       return (s.phase === "idle" || s.phase === "result") && !app.feeding && !app.game && !app.writing && !(app.chosen && now < app.chosen.until)
         && !(app.playCue && now < app.playCue.at + 6000) && app.pomodoro?.phase !== "focus"; // 뽀모도로 집중 중: 혼자 놀기·산책 없이
     };
+    /** 낮잠을 자도 되는 때인가: 이 기기가 앞이고, 집에 있고, 아직 안 졸고, 배고파 기다리는 중이 아니고, 방금까지 같이 있지 않았다 */
+    const mayNap = () => followState() === null && bigState() !== "walk" && !useNekoApp.getState().screenHidden
+      && performance.now() < dozeAt(input()) && needsRef.current.hunger >= HUNGRY && performance.now() - withYouAt >= NAP_QUIET_MS;
+    const startNap = () => {
+      const done = () => {
+        // 그사이 사용자가 자리를 비웠으면 돌아올 때까지 그대로 잔다(누운 고양이가 식빵으로 되돌아가지 않게)
+        if (performance.now() - seenAt(useNekoApp.getState()) >= SLEEPY_MS) { napTimer = setTimeout(done, NEEDS_TICK_MS); return; }
+        withYou(); // 다 자고 저절로 깼다: 바로 또 자지 않게
+      };
+      napTimer = setTimeout(done, napMs());
+      useNekoApp.getState().setNap(true);
+    };
+    const wakeNap = () => {
+      if (napTimer) { clearTimeout(napTimer); napTimer = null; }
+      useNekoApp.getState().setNap(false);
+    };
+    /** 사용자가 고양이를 만졌다(쓰다듬기·들기·곁의 장난감 집기) 또는 돌아왔다: 자고 있었으면 깨고, 한동안 낮잠을 안 고른다 */
+    const withYou = () => { withYouAt = performance.now(); wakeNap(); };
     /** 산책을 물어보는 중(그사이 혼자 놀기 타이머를 또 걸지 않게) */
     let asking = false;
+    let wasBusy = false;
     const syncBox = () => {
       const app = useNekoApp.getState();
+      const busy = !resting();
+      if (busy || wasBusy) withYouAt = performance.now(); // 답·밥·게임을 막 마쳤으면 그때부터 센다
+      wasBusy = busy;
       // 네코가 직접 고른 활동(neko.act)을 하는 동안은 혼자 놀기를 새로 안 고른다
-      if (!resting() || sulk) {
+      if (busy || sulk) {
         if (boxTimer) { clearTimeout(boxTimer); boxTimer = null; }
+        wakeNap(); // 할 일이 생기면 깬다
         leaveBox();
         return;
       }
+      if (app.nap) return; // 자는 동안은 놀 거리를 안 고른다(깨면 다시 잰다)
       if (box && app.pets - boxPetBase >= BOX_EXIT_PETS) { leaveBox(); return; }
       if (!box && !boxTimer && !asking) {
         const [lo, hi] = soloWait(needsRef.current.play, BOX_AFTER_MS);
         const wait = lo + Math.random() * (hi - lo);
         boxTimer = setTimeout(async () => {
           boxTimer = null;
+          if (mayNap() && Math.random() < napChance(hourInZone(), useNekoNeeds.getState().needs.energy)) { startNap(); return; }
           // 깨어 있으면(졸지 않으면 — 다른 기기를 따라 자는 중도 아니면) 산책을 고를 수도 있다. 고르면 혼자 놀기 대신 나간다
           const inp = input();
           if (walkWish.ask && performance.now() - Math.max(inp.lastActiveAt, inp.outside.at) < SLEEPY_MS) {
@@ -231,7 +263,7 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
     const furnNow = () => (ctrl as { furniture?: { kind: string; uses?: string[] }[] }).furniture ?? [];
     /** 혼자 논 시간이 길고 놀이가 낮으면 삐진다: 구석이나 들어갈 가구로(어디로 갈지는 그때그때). 커서도 안 따라오고 혼자 놀지 않는다 */
     const checkSulk = () => {
-      if (sulk || useNekoApp.getState().pomodoro?.phase === "focus" || !shouldSulk(alone, needsRef.current.play)) return;
+      if (sulk || useNekoApp.getState().nap || useNekoApp.getState().pomodoro?.phase === "focus" || !shouldSulk(alone, needsRef.current.play)) return;
       const furn = furnNow();
       sulk = { since: performance.now(), tries: 0, where: sulkWhere({ box: furn.some((f) => f.kind === "box"), inside: furn.some((f) => f.uses?.includes("inside")) }) };
       ctrl.setSulk(true);
@@ -272,6 +304,8 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
         justLeft = shownRef.current !== before ? before : null;
       }),
       useNekoApp.subscribe((s, p) => {
+        // 쓰다듬었다, 또는 자리를 비웠다 돌아왔다(앱이나 다른 앱에서 다시 쓴다). 그냥 쓰는 중인 건 깨우지 않는다
+        if (s.pets > p.pets || seenAt(s) - seenAt(p) >= SLEEPY_MS) withYou();
         if (p.feeding && !s.feeding) sch.react([{ type: "react", kind: "cheer", gate: "result" }]); // 다 먹었다
         if (s.fedAt !== null && s.fedAt !== p.fedAt) useNekoNeeds.getState().fed(); // 먹고 나면 조금 꼬질
         if (s.pets > p.pets) { useNekoNeeds.getState().petted(); together(true); } // 탭·문지르기 모두 App handlePet → notePet
@@ -305,6 +339,8 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
       // 삐진 동안 쓰다듬었다(탭·문지르기 — 엔진이 고개만 돌렸다): 풀릴 때까지 센다
       ctrl.on("sulkPet", () => { together(true); syncFeeling(); }),
       ctrl.on("nyang", () => onPetRef.current()),
+      ctrl.on("grab", withYou), // 집어 들었다(마당 고양이도)
+      ctrl.on("hold", (on) => { if (on) withYou(); }), // 고양이나 곁의 장난감·선물을 눌렀다: 자는 고양이는 던져도 못 본다
       // 낚싯대 장난감을 물었다 → 놀이 게이지(App 의 reward). 마당 엔진이어도 화면 창이 넘겨 준다(NekoScreen FORWARD)
       ctrl.on("wandBite", () => onWandBiteRef.current()),
       // 새 대화·파일 첨부: 꼬리 물음표
@@ -321,9 +357,12 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
     };
     const winEvents = ["keydown", "pointerdown", "wheel"] as const;
     winEvents.forEach((e) => window.addEventListener(e, onActive, { passive: true, capture: true }));
+    // 앱을 다시 열었다(폰은 볼 때마다 연다): 열자마자 잠들지 않게
+    const onShow = () => { if (document.visibilityState === "visible") withYouAt = performance.now(); };
+    document.addEventListener("visibilitychange", onShow);
 
     // 개발 빌드 '개발자' 칸: 지금 층·적용 기록(콘솔 훅 대신)
-    if (import.meta.env.DEV) useDevTools.setState({ director: { layer: () => sch.layer, log: () => sch.log() } });
+    if (import.meta.env.DEV) useDevTools.setState({ director: { layer: () => sch.layer, log: () => sch.log() }, nap: () => { if (!useNekoApp.getState().nap) { leaveBox(); startNap(); } } });
 
     syncBox();
     sch.update();
@@ -343,14 +382,21 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
     // 사진첩: 혼자 놀기·날기 순간을 찍어 둔다(남길지는 네코가 쉴 때 고른다 — neko/nekoPhotos)
     offs.push(watchMoments(ctrl));
     // 다른 기기의 큰 상태가 바뀌면 다시 계획한다
-    offs.push(onPresence(() => { syncBox(); sch.update(); }));
+    let following = followState() !== null;
+    offs.push(onPresence(() => {
+      const now = followState() !== null;
+      if (now) wakeNap(); // 앞 기기의 상태를 따른다
+      else if (following) withYouAt = performance.now(); // 막 이 기기로 옮겨 왔다
+      following = now;
+      syncBox(); sch.update();
+    }));
     // 기울기는 맥·폰이 같이(neko_mind): 처음 한 번, 다른 기기에서 바뀌면 다시 읽는다
     void loadMind().catch(() => {});
     offs.push(appEvents.on("syncChanged", ({ colls }) => { if (colls.includes("setting")) void loadMind().catch(() => {}); }));
     const needsTimer = setInterval(() => {
       const app = useNekoApp.getState();
-      const idleFor = performance.now() - Math.max(app.lastActiveAt, app.outside.at);
-      const how = idleFor >= DEEP_SLEEP_MS ? "sleeping" : idleFor >= SLEEPY_MS ? "dozing" : "awake";
+      const asleepFor = performance.now() - dozeAt(app);
+      const how = asleepFor >= LIE_AFTER_MS ? "sleeping" : asleepFor >= 0 ? "dozing" : "awake";
       const doing = [ctrl.activity, ctrl.side].filter((k) => k && !ONE_SHOT.has(k));
       useNekoNeeds.getState().tick(NEEDS_TICK_MS, how, doing);
       // 혼자 논 시간: 깨어 있는 동안만, 틱 사이 틈(앱이 멈췄다·맥이 잤다)은 틱 하나로만
@@ -392,6 +438,8 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
       offs.forEach((f) => f());
       clearInterval(needsTimer);
       winEvents.forEach((e) => window.removeEventListener(e, onActive, { capture: true }));
+      document.removeEventListener("visibilitychange", onShow);
+      wakeNap();
       if (boxTimer) clearTimeout(boxTimer);
       if (boxExitTimer) clearTimeout(boxExitTimer);
       if (approach) clearTimeout(approach);
@@ -400,7 +448,7 @@ export function useNekoDirector({ activeId, isDark, needs, onPet, onWandBite }: 
       sch.dispose();
       schRef.current = null;
       setActController(null);
-      if (import.meta.env.DEV) useDevTools.setState({ director: null });
+      if (import.meta.env.DEV) useDevTools.setState({ director: null, nap: null });
     };
   }, [ctrl]);
 

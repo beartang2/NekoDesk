@@ -2,7 +2,7 @@
 // 도구 표가 tool-registry(→ settingsStore 가 localStorage 를 읽는다)를 불러온다
 
 import { describe, expect, it } from "vitest";
-import { BREAK_INVITE_MS, BREAK_STRETCH_MS, DEEP_SLEEP_MS, deriveNeko, FED_MS, PLAY_MS, SLEEPY_MS, THINK_DELAY_MS, THINK_GRACE_MS, WRITE_FINISH_MS } from "./derive";
+import { BREAK_INVITE_MS, BREAK_STRETCH_MS, DEEP_SLEEP_MS, deriveNeko, FED_MS, LIE_AFTER_MS, PLAY_MS, SLEEPY_MS, THINK_DELAY_MS, THINK_GRACE_MS, WRITE_FINISH_MS } from "./derive";
 import type { NekoActivity } from "../engine/neko-engine";
 import { IDLE_SESSION, reduceSession } from "./session";
 import type { DirectorInput, NekoSessionState, NekoSignal } from "./types";
@@ -84,6 +84,23 @@ describe("계획: 층과 우선순위(설계 §5.2)", () => {
     expect(deriveNeko(i, SLEEPY_MS - 1).recheckAt).toBe(SLEEPY_MS);
     expect(deriveNeko(i, SLEEPY_MS).plan).toMatchObject({ layer: "sleep", pose: "loaf", mood: "sleepy" });
     expect(deriveNeko(i, DEEP_SLEEP_MS).plan).toMatchObject({ layer: "sleep", pose: "lie" });
+  });
+
+  it("낮잠: 사용자가 앱을 쓰는 중이어도 식빵 → 누워 자기, 할 일이 있으면 그 일", () => {
+    const now = 60 * 60_000, nap = { since: now };
+    const using = (t: number, p: Partial<DirectorInput> = {}) => deriveNeko(input({ lastActiveAt: t - 1000, nap, ...p }), t);
+    expect(using(now)).toMatchObject({ plan: { layer: "sleep", pose: "loaf", mood: "sleepy" }, recheckAt: now + LIE_AFTER_MS });
+    expect(using(now + LIE_AFTER_MS).plan).toMatchObject({ layer: "sleep", pose: "lie" });
+    expect(using(now, { box: { since: 0, kind: "yarn" } }).plan.layer).toBe("sleep");
+    expect(using(now, { playCue: { at: now, kind: "yarn" } }).plan.layer).toBe("play");
+    expect(using(now, { session: sess([now, { type: "run_start" }]) }).plan.layer).toBe("think");
+    expect(using(now, { nap: null }).plan.layer).toBe("base");
+  });
+
+  it("낮잠 자는 사이 자리를 비워도 누운 채다(식빵으로 되돌아가지 않는다)", () => {
+    for (let t = LIE_AFTER_MS; t < DEEP_SLEEP_MS * 2; t += 10_000) {
+      expect(deriveNeko(input({ lastActiveAt: 0, nap: { since: 0 } }), t).plan.pose).toBe("lie");
+    }
   });
 
   it("배고픔 낮음은 힘없음·배고픔. 놀이가 낮기만 해서는 엎드리지 않는다(혼자 논다)", () => {

@@ -966,8 +966,9 @@ export default function App() {
   }, []);
 
   const eating = useNekoApp((s) => !!s.feeding);
+  const napping = useNekoApp((s) => !!s.nap); // 앞에 있어도 자는 낮잠(director/rhythm)
   // 이 기기의 큰 상태. 이 기기가 가장 최근에 쓰였으면 다른 기기가 따른다(바뀔 때만 적는다)
-  useEffect(() => { reportBigState(away ? "walk" : eating ? "eat" : idle ? "sleep" : "awake"); }, [away, eating, idle]);
+  useEffect(() => { reportBigState(away ? "walk" : eating ? "eat" : idle || napping ? "sleep" : "awake"); }, [away, eating, idle, napping]);
   // 자리에 없다(gone)는 것을 네코가 제 상태를 말할 때도 쓰게 알린다(neko.self·neko.act·neko.look — 화면과 같은 조건)
   useEffect(() => { setGone(gone); }, [gone]);
 
