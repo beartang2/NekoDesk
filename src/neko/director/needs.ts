@@ -32,9 +32,9 @@ export type DecayHow = "awake" | "dozing" | "sleeping" | "off";
 /** 시간당 변화(§2.2). 애정은 외로울 때만 준다 */
 const PER_HOUR: Record<DecayHow, Needs> = {
   awake: { energy: -4, curiosity: -10, clean: -4, affection: -8 },
-  dozing: { energy: 20, curiosity: -10, clean: -4, affection: -8 },
-  sleeping: { energy: 40, curiosity: -10, clean: -4, affection: -8 },
-  off: { energy: 40, curiosity: -10, clean: -4, affection: -8 },
+  dozing: { energy: 40, curiosity: -10, clean: -4, affection: -8 },
+  sleeping: { energy: 80, curiosity: -10, clean: -4, affection: -8 },
+  off: { energy: 80, curiosity: -10, clean: -4, affection: -8 },
 };
 /** 꺼져 있던 동안의 바닥: 오래 꺼 두었다 켜도 너무 굶주린 채 시작하지 않게. 깨어 있을 땐 0까지 */
 const OFF_FLOOR: Needs = { energy: 0, curiosity: 30, clean: 40, affection: 30 };

@@ -26,7 +26,9 @@ describe("숨은 게이지(docs/neko-activity-mix.md 2부)", () => {
   it("깨어 있으면 줄고(애정은 외로울 때만), 졸면·자면 기운이 찬다", () => {
     expect(decay(START, H, "awake")).toEqual({ energy: 66, curiosity: 60, clean: 66, affection: 62 });
     expect(decay(START, H, "awake", false).affection).toBe(70);
-    expect(decay(START, H, "dozing").energy).toBe(90);
+    const tired = { ...START, energy: 10 };
+    expect(decay(tired, H, "dozing").energy).toBe(50);
+    expect(decay(tired, H, "sleeping").energy).toBe(90);
     expect(decay(START, H, "sleeping").energy).toBe(100); // 100 에서 멈춤
     expect(decay({ ...START, curiosity: 5 }, 2 * H, "awake").curiosity).toBe(0); // 깨어 있을 땐 0까지
   });
