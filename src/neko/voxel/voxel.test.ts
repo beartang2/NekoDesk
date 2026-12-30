@@ -261,7 +261,12 @@ describe("네모를 블록에 맞추기", () => {
       for (const [i, k] of [[n - 1, 0], [-n, 0], [0, n - 1], [0, -n]]) expect(g.get(i, j, k), `${w}/${size} 벽 ${i},${k}`).toBeTruthy();
     }
   });
-  it("상자 가구는 양옆 벽이 다 있다", () => { const p = propOf(voxelFurniture("box"), "furniture"), g = p.parts[0].grid, b = g.bounds(); for (const x of [b.min[0] + 1, b.max[0] - 1]) expect(g.get(Math.floor(x / g.s), 3, 0)).toBeTruthy(); });
+  it("종이 상자는 벽도 날개도 넷이다(사용자 2026-12-30 — 날개가 앞에만 있었다): 뒤는 서 있고 앞·양옆은 밖으로 늘어진다. 속은 비어 있다", () => {
+    const g = propOf(voxelFurniture("box"), "furniture").parts[0].grid;
+    for (const [x, z] of [[7, 0], [-8, 0], [0, 5], [0, -6]]) expect(g.get(x, 5, z), `벽 ${x},${z}`).toBeTruthy();
+    for (const [x, y, z] of [[9, 4, 0], [-10, 4, 0], [0, 4, 7], [0, 9, -7]]) expect(g.get(x, y, z), `날개 ${x},${z}`).toBeTruthy();
+    expect(g.get(0, 0, 0)).toBeTruthy(); expect(g.get(0, 3, 0)).toBeFalsy();
+  });
 });
 
 describe("옷(옷 그림을 몸 겉에 입힌다)", () => {
