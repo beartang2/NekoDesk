@@ -54,13 +54,13 @@ export function aroundNeck(shape: GiftShape): MeshData | null {
   } catch { return null; }
 }
 
-/** 헤드폰: 귀 뒤로 넘어가는 띠와 볼 옆의 컵. 머리 좌표 */
+/** 헤드폰: 볼에 붙은 컵과, 거기서 살짝 뒤로 누우며 올라가 귀 바로 뒤로 정수리를 넘는 띠(네모난 머리 모서리에 안 묻히게 조금 각지다). 컵은 볼 한가운데다(뒤로 물리면 목덜미에 걸린다 — 사용자 2026-12-30). 머리 좌표 */
 export function phonesOf(tone: RGB, crown: { y: number }): MeshData {
-  const S = 0.8, g = new Grid(S), mix = (a: RGB, b: number, k: number): RGB => [0, 1, 2].map((i) => a[i] + (b - a[i]) * k) as RGB, dark = mix(tone, 0, 0.38), light = mix(tone, 255, 0.45), cy = 18.4, X = 10.4, top = crown.y + 0.7;
-  g.fill([-14, 14, 10, 32, -1, 13], (x, y, z) => {
+  const S = 0.8, g = new Grid(S), mix = (a: RGB, b: number, k: number): RGB => [0, 1, 2].map((i) => a[i] + (b - a[i]) * k) as RGB, dark = mix(tone, 0, 0.38), light = mix(tone, 255, 0.45), cy = 18.4, cz = 8, X = 9.8, top = crown.y + 0.5, B = 2.6;
+  g.fill([-14, 14, 10, 32, 2, 14], (x, y, z) => {
     const ax = Math.abs(x);
-    if (y > cy && z > 1.6 && z < 4) { const r = Math.hypot(ax / (X + 0.4), (y - cy) / (top - cy)); if (r > 0.98 && r < 1.13) return { c: y > top - 1.6 ? light : tone, a: 1, e: false }; }
-    const d = Math.hypot(y - cy, z - 3.4); if (d < 4.4 && ax > X - 0.6 && ax < X + 2.4) return { c: ax > X + 1.5 ? (d < 2 ? light : tone) : dark, a: 1, e: false };
+    if (y > cy && Math.abs(z - cz + 0.8 + (2 * (y - cy)) / (top - cy)) < 1.2) { const r = ((ax / (X + 0.4)) ** B + ((y - cy) / (top - cy)) ** B) ** (1 / B); if (r > 0.98 && r < 1.13) return { c: y > top - 1.6 ? light : tone, a: 1, e: false }; }
+    const d = Math.hypot(y - cy, z - cz); if (d < 4.4 && ax > X - 1.6 && ax < X + 2.2) return { c: ax > X + 1.2 ? (d < 2 ? light : tone) : dark, a: 1, e: false };
     return null;
   });
   return meshOf(g);
