@@ -3,6 +3,7 @@ import type { GiftShape } from "../engine/gift-shape";
 import { validateShape } from "../engine/gift-shape";
 import type { NekoAppearance } from "../engine/neko-engine";
 import type { Cloth } from "./voxel-wear";
+import { EYE_SHAPES } from "../engine/eye-shape";
 import { BLOCK, catFace, catMeshes, catPose, catStride, tailMatrices, tailRest } from "./voxel-cat";
 import { FURNITURE_SPOTS, voxelFurniture } from "./voxel-furniture";
 import { ident, mul, place, viewOf } from "./voxel-gl";
@@ -165,7 +166,7 @@ describe("네코와 가구", () => {
     // 앞을 보는 면마다 [x0, x1, y0, y1]
     const fronts = (v: Float32Array, on: (z: number) => boolean) => { const out: number[][] = []; for (let i = 0; i < v.length; i += STRIDE * 4) { if (v[i + 5] < 0.9 || !on(v[i + 2])) continue; const X = [0, 1, 2, 3].map((q) => v[i + q * STRIDE]), Y = [0, 1, 2, 3].map((q) => v[i + q * STRIDE + 1]); out.push([Math.min(...X), Math.max(...X), Math.min(...Y), Math.max(...Y)]); } return out; };
     const snout = fronts(catMeshes(LOOK).head.v, (z) => z > 16.4 && z < 17.7); expect(snout.length).toBeGreaterThan(20);
-    for (const mood of ["basic", "happy", "sleep", "sleepy", "sulk", "wow"] as const) for (const look of [[0, 0], [2, 3], [-2, 3]] as const) for (const e of fronts(catFace(LOOK, mood, look).v, (z) => Math.abs(z - 15.5) < 0.005)) for (const q of snout) expect(Math.min(e[1], q[1]) - Math.max(e[0], q[0]) > 0.05 && Math.min(e[3], q[3]) - Math.max(e[2], q[2]) > 0.05, `${mood} ${e} / ${q}`).toBe(false);
+    for (const eyeShape of EYE_SHAPES) for (const mood of ["basic", "happy", "sleep", "sleepy", "sulk", "wow"] as const) for (const look of [[0, 0], [2, 3], [-2, 3]] as const) for (const e of fronts(catFace({ ...LOOK, eyeShape }, mood, look).v, (z) => Math.abs(z - 15.5) < 0.005)) for (const q of snout) expect(Math.min(e[1], q[1]) - Math.max(e[0], q[0]) > 0.05 && Math.min(e[3], q[3]) - Math.max(e[2], q[2]) > 0.05, `${mood} ${e} / ${q}`).toBe(false);
   });
 
   it("귀는 셋 다 위로 갈수록 좁아지는 삼각형이고, 뾰족 > 짧은 귀 > 접힘 순으로 높고, 짧은 귀는 끝이 넓다", () => {
@@ -191,6 +192,15 @@ describe("네코와 가구", () => {
     expect(red({ ...LOOK, coat: "black", patterns: [] })).toBeLessThan(0.2); expect(red({ ...LOOK, coat: "white", patterns: [] })).toBeGreaterThan(0.85);
     const v = (m: Parameters<typeof catFace>[1], g?: [number, number]) => catFace(LOOK, m, g).v.join();
     expect(new Set([v("basic"), v("happy"), v("sleep"), v("sleepy"), v("sulk"), v("wow"), v("basic", [2, 0])]).size).toBe(7);
+  });
+  it("눈 모양 셋은 평소에 서로 다르고 저마다 표정도 갈린다. 웃는 눈·감은 눈은 셋이 같다. 시크한 눈은 맨 윗줄이 없다가 놀라면 뜬다", () => {
+    const face = (eyeShape: NekoAppearance["eyeShape"], m: Parameters<typeof catFace>[1]) => catFace({ ...LOOK, eyeShape }, m).v;
+    const top = (v: Float32Array) => { let t = 0; for (let i = 0; i < v.length; i += STRIDE) t = Math.max(t, v[i + 1]); return t; };
+    expect(new Set(EYE_SHAPES.map((s) => face(s, "basic").join())).size).toBe(3);
+    for (const s of EYE_SHAPES) expect(new Set((["basic", "sleepy", "sulk", "wow"] as const).map((m) => face(s, m).join())).size, s).toBe(4);
+    for (const m of ["happy", "sleep"] as const) expect(new Set(EYE_SHAPES.map((s) => face(s, m).join())).size, m).toBe(1);
+    expect(top(face("round", "basic")) - top(face("chic", "basic"))).toBeCloseTo(BLOCK / 2, 1);
+    expect(top(face("chic", "wow"))).toBeCloseTo(top(face("round", "wow")), 3);
   });
   it("동공은 보는 쪽으로 한 칸 움직이고, 어디를 봐도 외곽선 안에 있다", () => {
     const box = (gz: [number, number], dark: boolean) => { const { v } = catFace(LOOK, "basic", gz), o = [Infinity, -Infinity, Infinity, -Infinity]; for (let i = 0; i < v.length; i += STRIDE) { if (v[i] < 0 || (dark && v[i + 6] > 0.15)) continue; o[0] = Math.min(o[0], v[i]); o[1] = Math.max(o[1], v[i]); o[2] = Math.min(o[2], v[i + 1]); o[3] = Math.max(o[3], v[i + 1]); } return o; };

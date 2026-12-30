@@ -1,5 +1,6 @@
 import { useId } from "react";
-import type { NekoAppearance, NekoPattern, NekoPose } from "../engine/neko-engine";
+import { edgeAt, lidDrop, lidRest, tailLen } from "../engine/eye-shape";
+import type { NekoAppearance, NekoEyeShape, NekoPattern, NekoPose } from "../engine/neko-engine";
 
 /**
  * 꾸미기 칩에 붙는 작은 그림. 글자만 보고 고르지 않게, 고르면 어떤 모양이 되는지 보여 준다.
@@ -8,7 +9,7 @@ import type { NekoAppearance, NekoPattern, NekoPose } from "../engine/neko-engin
  * - FurGlyph: 털 길이는 고양이 모양 대신 털 가닥 길이로(실루엣 윤곽으론 작은 크기에서 구분이 안 된다)
  * - PoseGlyph: 서기·앉기·식빵·누워 자기 실루엣
  * - PatternGlyph: 털 색 동그라미 위에 무늬(흰 반점·삼색·줄무늬·포인트)
- * - EyeGlyph: 아몬드 눈 + 홍채 색
+ * - EyeGlyph: 고른 눈 모양 + 홍채 색
  */
 
 type Shape = Pick<NekoAppearance, "build" | "legs" | "ear" | "tail">;
@@ -178,13 +179,21 @@ export function PatternGlyph({ pattern, base, alt = "#2a2426", className }: { pa
   );
 }
 
-/** 아몬드 모양 눈 + 홍채 색 */
-export function EyeGlyph({ color, className }: { color: string; className?: string }) {
+/** 눈(바깥쪽이 오른쪽)을 엔진과 같은 윤곽으로. r = 반지름의 배(홍채 1, 눈동자는 그 안), 윗눈꺼풀 위는 그 선에 붙는다 */
+function eyePath(shape: NekoEyeShape, r: number, tail: number): string {
+  const rest = lidRest(shape), pts = Array.from({ length: 48 }, (_, i) => {
+    const a = (i / 48) * Math.PI * 2, q = r * edgeAt(a, tail, rest), u = Math.cos(a) * q, v = Math.max(Math.sin(a) * q, rest + lidDrop(shape, u, 0));
+    return `${(11.4 + u * 7).toFixed(2)} ${(8 + v * 7).toFixed(2)}`;
+  });
+  return `M${pts.join("L")}Z`;
+}
+/** 고른 눈 모양 + 홍채 색 */
+export function EyeGlyph({ color, shape = "round", className }: { color: string; shape?: NekoEyeShape; className?: string }) {
   return (
     <svg className={className} viewBox="0 0 24 16" aria-hidden="true">
-      <path d="M2 8 Q12 -1.5 22 8 Q12 17.5 2 8 Z" fill={color} stroke="currentColor" strokeWidth={1.2} strokeLinejoin="round" />
-      <ellipse cx={12} cy={8} rx={2} ry={4.6} fill="#151216" />
-      <circle cx={13.6} cy={5.6} r={1.1} fill="#fff" />
+      <path d={eyePath(shape, 1, tailLen(shape, 0, 0))} fill={color} stroke="currentColor" strokeWidth={1} strokeLinejoin="round" />
+      <path d={eyePath(shape, 0.68, 0)} fill="#151216" />
+      <circle cx={9.6} cy={6.4} r={1.1} fill="#fff" />
     </svg>
   );
 }

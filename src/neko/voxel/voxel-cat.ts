@@ -1,5 +1,6 @@
 /** 네코를 블록으로: 앱의 꾸미기 값(NekoAppearance)을 그대로 받는다 — 2D 와 같은 색(coat-colors)을 쓴다. 자세는 셈만 하고 그리지 않는다 */
 import { coatColors, hex2rgb } from "../engine/coat-colors";
+import { eyeShapeOf } from "../engine/eye-shape";
 import type { NekoAppearance } from "../engine/neko-engine";
 import { Grid, type Cell } from "./voxel-grid";
 import { dress, type Cloth, type Drape } from "./voxel-wear";
@@ -175,10 +176,11 @@ export function catMeshes(a: NekoAppearance, wear: readonly Cloth[] = []): CatMe
  * 얼굴에 붙이는 도트 눈(사용자 2026-12-24). 동그란 눈을 잔 도트로 흉내 내지 않고, 귀와 같은 크기의 큰 도트 5×5 칸으로 새로 짰다: 눈 색 바탕,
  * 3×3 동공, 반짝임 한 칸. 동공이 보는 쪽으로 한 칸 움직여 시선이 읽힌다 — 가장자리에 닿으니, 눈 색보다 조금 짙은 가는 외곽선으로 감싸 눈 밖으로
  * 나간 것처럼 안 보이게 한다. 웃는 눈과 감은 눈은 같은 눈 색의 선이고, 반 칸씩 어긋나게 이어 얇아도 안 끊긴다.
+ * 눈 모양(사용자 2026-12-30): 올라간 눈은 바깥 위 귀퉁이를 남기고 코 쪽 위를 한 칸 더 깎는다. 시크한 눈은 맨 윗줄이 눈꺼풀에 덮였다(놀라면 다 뜬다).
  * gaze = 보는 쪽(부호만 쓴다. x 는 화면 오른쪽, y 는 아래가 양수)
  */
 export function catFace(a: NekoAppearance, mood: CatMood, gaze: readonly [number, number] = [0, 0]): MeshData {
-  const b = new MeshBuilder(), D = BLOCK / 2, N = 5, LINE = 0.25, iris = hex2rgb(coatColors(a).eye), rim = mix([0, 0, 0], iris, 0.8), ink: RGB = [23, 19, 28], white: RGB = [255, 255, 255], blush: RGB = [240, 169, 196];
+  const shape = eyeShapeOf(a), b = new MeshBuilder(), D = BLOCK / 2, N = 5, LINE = 0.25, iris = hex2rgb(coatColors(a).eye), rim = mix([0, 0, 0], iris, 0.8), ink: RGB = [23, 19, 28], white: RGB = [255, 255, 255], blush: RGB = [240, 169, 196];
   // 얼굴 앞면(15.4)에서 띄운 세 겹: 외곽선·볼 < 눈
   const rect = (x0: number, y0: number, x1: number, y1: number, z: number, c: RGB) => b.quad([[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]], [0, 0, 1], c), BACK = 15.46, FRONT = 15.5;
   const gx = Math.sign(Math.round(gaze[0])), gy = Math.sign(Math.round(gaze[1]));
@@ -193,9 +195,11 @@ export function catFace(a: NekoAppearance, mood: CatMood, gaze: readonly [number
       for (const [x0, y0, x1, y1] of box) rect(x0, y0, x1, y1, FRONT, iris);
       continue;
     }
-    // u 왼→오, v 위→아래(기본 눈의 첫 줄이 0), n 코 쪽에서 센 칸
-    const tall = mood === "wow" ? -1 : 0, corner = (u: number, v: number) => (u === 0 || u === N - 1) && (v === tall || v === N - 1);
-    const lid = (u: number) => { const n = side > 0 ? u : N - 1 - u; return mood === "sleepy" ? 2 : mood === "sulk" ? (n < 2 ? 2 : 1) : tall; };
+    // u 왼→오, v 위→아래(기본 눈의 첫 줄이 0), nth 코 쪽에서 센 칸
+    const tall = mood === "wow" ? -1 : 0, nth = (u: number) => (side > 0 ? u : N - 1 - u);
+    const corner = (u: number, v: number) => v === N - 1 || shape !== "up" ? (u === 0 || u === N - 1) && (v === tall || v === N - 1) : nth(u) === 0 && v <= tall + 1;
+    const sulk = shape === "chic" ? N - 1 : 2; // 삐진 눈에서 두 줄이 덮인 칸 수(코 쪽부터). 시크한 눈은 평소에도 한 줄이 덮여 있어 더 내려온다
+    const lid = (u: number) => mood === "sleepy" ? 2 : mood === "sulk" ? (nth(u) < sulk ? 2 : 1) : mood === "basic" && shape === "chic" ? 1 : tall;
     const eye = (u: number, v: number) => u >= 0 && u < N && v >= lid(u) && v < N && !corner(u, v);
     const px = 1 + gx, py = mood === "sleepy" ? 2 : mood === "sulk" ? 1 : mood === "wow" ? 0 : 1 + gy, ph = mood === "sleepy" ? 2 : mood === "wow" ? 4 : 3;
     for (let u = 0; u < N; u++) for (let v = tall; v < N; v++) {

@@ -19,6 +19,12 @@ describe("nekoStore 정리 함수", () => {
     expect(normalizeAppearance({ coat: "custom", color: "red" }).color).toBe("#c8a27a");
   });
 
+  it("눈 모양(사용자 2026-12-30): 처음·옛 외형·모르는 값은 동그란 눈", () => {
+    expect(DEFAULT_APPEARANCE.eyeShape).toBe("round");
+    expect(normalizeAppearance({ eyeShape: "up" }).eyeShape).toBe("up");
+    expect(normalizeAppearance({ coat: "cheese" }).eyeShape).toBe("round");
+    expect(normalizeAppearance({ eyeShape: "square" }).eyeShape).toBe("round");
+  });
   it("눈 색(사용자 2026-12-18): 기본 넷 + 직접 고른 색. eyeColor 는 #rrggbb 만, 처음·옛 외형(eyeColor 없음)·모르는 값은 노랑", () => {
     expect(DEFAULT_APPEARANCE).toMatchObject({ eye: "yellow", eyeColor: "#f2cd3a" });
     for (const k of ["yellow", "white", "green", "blue"]) expect(normalizeAppearance({ eye: k }).eye).toBe(k);

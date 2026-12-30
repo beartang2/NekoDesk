@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Eye, Feather, Palette, Shirt, Sparkles, Waves, type LucideIcon } from "lucide-react";
-import { createNeko, type NekoAppearance, type NekoController, type NekoPattern, type NekoPose } from "../engine/neko-engine";
+import { createNeko, type NekoAppearance, type NekoController, type NekoEyeShape, type NekoPattern, type NekoPose } from "../engine/neko-engine";
 import { useNekoStore } from "../nekoStore";
 import { CatGlyph, EyeGlyph, FurGlyph, PatternGlyph, PoseGlyph } from "./NekoGlyph";
 import { coatSwatch, summarizeAppearance } from "./summarize";
 import { altBody } from "../engine/coat-colors";
+import { eyeShapeOf } from "../engine/eye-shape";
 import { Fold } from "../../components/Fold";
 import { useNekoGifts } from "../gifts";
 import { useWorn } from "./wear";
@@ -33,6 +34,7 @@ const EYES: Opt<Exclude<NekoAppearance["eye"], "custom">>[] = [
   { key: "green", name: "연두", swatch: "#c1dc62" },
   { key: "blue", name: "파랑", swatch: "#8ec5ec" },
 ];
+const EYE_SHAPES: Opt<NekoEyeShape>[] = [{ key: "round", name: "동그란 눈" }, { key: "up", name: "올라간 눈" }, { key: "chic", name: "시크한 눈" }];
 const PATTERNS: Opt<NekoPattern>[] = [
   { key: "white", name: "흰 반점" }, { key: "calico", name: "삼색" }, { key: "tabby", name: "줄무늬" }, { key: "point", name: "포인트" },
 ];
@@ -49,7 +51,7 @@ const isDarkNow = () => !document.documentElement.classList.contains("light");
 const STEPS = [
   { key: "coat", icon: Palette, title: "털 색", desc: "기본 색을 고르거나 '직접 고르기'로 RGB 색을 고릅니다. 줄무늬·포인트 색은 고른 색에서 만듭니다." },
   { key: "pattern", icon: Waves, title: "무늬", desc: "겹쳐서 고를 수 있습니다(줄무늬 + 흰 반점 = 고등어 턱시도). 모양이 마음에 들 때까지 다시 뽑습니다." },
-  { key: "eye", icon: Eye, title: "눈 색", desc: "기본 색을 고르거나 '직접 고르기'로 RGB 색을 고릅니다." },
+  { key: "eye", icon: Eye, title: "눈", desc: "눈 모양과 색을 고릅니다. 색은 '직접 고르기'로 RGB 색도 고를 수 있습니다." },
   { key: "body", icon: null, title: "체형·다리", desc: "몸통 크기와 다리 길이를 고릅니다. 미리보기 자세를 바꿔 앉은 모습도 봅니다." },
   { key: "fur", icon: Feather, title: "털·귀·꼬리", desc: "털 길이, 귀 모양, 꼬리를 고릅니다." },
   { key: "wear", icon: Shirt, title: "옷장", desc: "네코가 산책에서 물어 온 입을 것입니다. 누르면 입고, 입은 것을 다시 누르면 벗습니다. 자리마다 하나만 입습니다." },
@@ -174,6 +176,7 @@ export function NekoCustomize({ onClose }: { onClose: () => void }) {
   useEffect(() => { preview?.setWear(Object.fromEntries(WEAR_SLOTS.map((s) => [s, worn[s]?.shape ?? null]))); }, [preview, worn]);
 
 
+  const eyeColor = a.eye === "custom" ? a.eyeColor ?? "#f2cd3a" : EYES.find((e) => e.key === a.eye)!.swatch!;
   const cat = (patch: Partial<NekoAppearance>) => <CatGlyph className="neko-cz__glyph" shape={{ ...a, ...patch }} />;
   const set = <K extends keyof NekoAppearance>(k: K) => (v: NekoAppearance[K]) => setAppearance({ [k]: v } as Partial<NekoAppearance>);
   const togglePattern = (p: NekoPattern) => {
@@ -257,9 +260,14 @@ export function NekoCustomize({ onClose }: { onClose: () => void }) {
             )}
 
             {STEPS[step].key === "eye" && (
-              <ColorPick name="눈 색" value={a.eye} color={a.eye === "custom" ? a.eyeColor ?? "#f2cd3a" : EYES.find((e) => e.key === a.eye)!.swatch!} opts={EYES}
-                glyph={(k, c) => <EyeGlyph className="neko-cz__glyph neko-cz__glyph--eye" color={c ?? EYES.find((e) => e.key === k)!.swatch!} />}
-                onPick={(k) => setAppearance({ eye: k as NekoAppearance["eye"] })} onColor={(c) => setAppearance({ eye: "custom", eyeColor: c })} />
+              <div className="neko-cz__pickers">
+                <Field legend="눈 모양"><Chips name="눈 모양" opts={EYE_SHAPES} value={eyeShapeOf(a)} onPick={set("eyeShape")} tile glyph={(k) => <EyeGlyph className="neko-cz__glyph" color={eyeColor} shape={k} />} /></Field>
+                <Field legend="눈 색">
+                  <ColorPick name="눈 색" value={a.eye} color={eyeColor} opts={EYES}
+                    glyph={(k, c) => <EyeGlyph className="neko-cz__glyph neko-cz__glyph--eye" color={c ?? EYES.find((e) => e.key === k)!.swatch!} shape={eyeShapeOf(a)} />}
+                    onPick={(k) => setAppearance({ eye: k as NekoAppearance["eye"] })} onColor={(c) => setAppearance({ eye: "custom", eyeColor: c })} />
+                </Field>
+              </div>
             )}
 
             {STEPS[step].key === "body" && (

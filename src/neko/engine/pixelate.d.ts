@@ -21,6 +21,11 @@ export interface PixelEye {
   /** 감은 눈·웃는 눈: 눈꺼풀 사이 틈의 가운데 선(원본 px)과 틈의 두께 절반 — 이 선을 한 칸 굵기로 긋는다(eyeSliver). 없으면 색을 보고 선을 고른다(옛 방식) */
   line?: number[][] | null;
   lineW?: number;
+  /**
+   * 동그랗지 않은 눈(엔진 eye-shape). 없으면 원. u·v 는 고개 기울기를 되돌린 눈 좌표(반지름의 배, u 오른쪽·v 아래):
+   * span 가장 멀리 뻗은 반지름 · cover 눈꺼풀을 뺀 윤곽 안인가 · inside 윗눈꺼풀까지 쳐서 보이는 자리인가
+   */
+  shape?: { span: number; cover(u: number, v: number): boolean; inside(u: number, v: number): boolean } | null;
 }
 
 export interface PixelOptions {

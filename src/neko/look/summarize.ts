@@ -1,10 +1,13 @@
 import { coatColors, type FurColors } from "../engine/coat-colors";
+import { eyeShapeOf } from "../engine/eye-shape";
 import type { NekoAppearance } from "../engine/neko-engine";
 
 /** 지금 모습을 한 줄로: "크림 · 줄무늬 · 노란 눈 · 단모 · 보통 체형" */
 const COAT_NAME: Record<NekoAppearance["coat"], string> = { black: "까망", cheese: "치즈", gray: "회색", cream: "크림", white: "하양", custom: "직접 고른 색" };
 const PATTERN_NAME = { white: "흰 반점", calico: "삼색", tabby: "줄무늬", point: "포인트" } as const;
 const EYE_NAME = { yellow: "노란", white: "하얀", green: "연두", blue: "파란", custom: "직접 고른 색" } as const;
+/** 동그란 눈은 처음 모양이라 말하지 않는다 */
+const EYE_SHAPE_NAME = { round: "", up: "올라간 ", chic: "시크한 " } as const;
 const FUR_NAME = { short: "단모", medium: "중모", long: "장모" } as const;
 const BUILD_NAME = { slim: "날씬", normal: "보통 체형", chubby: "통통" } as const;
 
@@ -13,7 +16,7 @@ const patternName = (a: NekoAppearance, p: NekoAppearance["patterns"][number]) =
   p === "calico" && a.alt && a.alt !== "auto" ? `${PATTERN_NAME[p]}(${a.alt === "custom" ? "고른 색" : COAT_NAME[a.alt]})` : PATTERN_NAME[p];
 
 export function summarizeAppearance(a: NekoAppearance): string {
-  return [COAT_NAME[a.coat], ...a.patterns.map((p) => patternName(a, p)), `${EYE_NAME[a.eye]} 눈`, FUR_NAME[a.fur], BUILD_NAME[a.build]].join(" · ");
+  return [COAT_NAME[a.coat], ...a.patterns.map((p) => patternName(a, p)), `${EYE_SHAPE_NAME[eyeShapeOf(a)]}${EYE_NAME[a.eye]} 눈`, FUR_NAME[a.fur], BUILD_NAME[a.build]].join(" · ");
 }
 
 /** 털 색 견본(직접 고른 색이면 그 색) */

@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { IS_PHONE } from "../lib/platform";
 import { settingsApi } from "../api/tauri";
 import type { NekoAppearance, NekoPattern } from "./engine/neko-engine";
+import { eyeShapeOf } from "./engine/eye-shape";
 
 /**
  * 네코 외형·자리 스토어. 예전 catStore(스프라이트 variantId 하나)를 대신한다.
@@ -42,6 +43,7 @@ export const DEFAULT_APPEARANCE: NekoAppearance = {
   seed: 7,
   eye: "yellow",
   eyeColor: "#f2cd3a",
+  eyeShape: "round",
   fur: "short",
   ear: "pointy",
   tail: "long",
@@ -99,6 +101,7 @@ export function normalizeAppearance(raw: unknown): NekoAppearance {
     // 눈: 기본 넷 또는 직접 고른 색(털 색 custom 과 같은 구조 — eyeColor 는 #rrggbb 검증, 아니면 기본). 모르는 값은 노랑
     eye: pick(a.eye, ["yellow", "white", "green", "blue", "custom"] as const, d.eye),
     eyeColor: hex(a.eyeColor, d.eyeColor!),
+    eyeShape: eyeShapeOf(a),
     fur: pick(a.fur, ["short", "medium", "long"] as const, d.fur),
     ear: pick(a.ear, ["pointy", "round", "fold"] as const, d.ear),
     tail: pick(a.tail, ["long", "fluffy", "bob"] as const, d.tail),

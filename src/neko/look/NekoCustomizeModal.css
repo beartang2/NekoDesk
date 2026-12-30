@@ -80,7 +80,7 @@
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 14px 24px;
 }
-.neko-cz__field { border: 0; display: grid; gap: 8px; min-width: 0; padding: 0; margin: 0; }
+.neko-cz__field { border: 0; display: grid; align-content: start; gap: 8px; min-width: 0; padding: 0; margin: 0; }
 .neko-cz__field legend {
   font-size: 11px; font-weight: 600; letter-spacing: 0.06em; color: var(--text-secondary); padding: 0; margin-bottom: 8px;
 }

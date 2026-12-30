@@ -35,6 +35,7 @@ import { Doorway } from "./doorway.js";
 import { actingOf } from "./act-pose.js";
 import { DOOR_HIGH } from "./cat-door-art.js";
 import { voxelStage } from "./stage-scale.js";
+import { edgeAt, eyeShapeOf, lidDrop, lidRest, tailLen } from "./eye-shape.js";
 import { Lean, biteAt, rodTip, setDepth, stepString } from "./wand.js";
 import { pixelate, pixelCell, pixelFine, pixelInner, eyeSliver, PIXEL_DOTS, PIXEL_LOOK } from "./pixelate.js";
 
@@ -333,7 +334,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     headPress: new Spring(0), petLean: 0, petAt: null,
     fly: null, flyArm: null, home: null, // 날기: 지금 탄 것 · 높은 데서 떨어지는 중이면 펼 준비(무장) · 잡혔던 자리(던지면 돌아올 곳)
     ears: [new Spring(0), new Spring(0)], whisk: new Spring(0),
-    pupil: new Spring2(), pupilSize: new Spring(1), lid: new Spring(0), smile: new Spring(0), lidCross: new Spring(0), blinkFast: 0,
+    pupil: new Spring2(), pupilSize: new Spring(1), lid: new Spring(0), smile: new Spring(0), lidCross: new Spring(0), eyeWide: new Spring(0), blinkFast: 0,
     mode: "idle", modeT: 0, gait: 0, target: null, speed: 0,
     resume: false, jumpFromWalk: false, afterGrab: false,
     calm: 0, calmK: 1, // 닿은 뒤 멈칫(land → calmLand): 남은 시간 · 눌림 스프링 세기 배율. 그 동안은 되튐 없이(임계 감쇠) 낮았다가 일어난다
@@ -1324,6 +1325,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const fast = c.blinkFast > 0 || ballK() > 0.5; // 공으로 말 땐 눈을 바로 꼭 감는다
     c.lid.step(lidT, fast ? 900 : 230, fast ? 55 : 28, dt);
     c.lidCross.step(m !== "grabbed" && (c.petSulk > 0 || sg === "thump") ? 1 : feelShows() ? feel.cross : 0, 120, 22, dt); // 시큰둥한 눈(삐짐·짜증)만 윗눈꺼풀이 곧다
+    c.eyeWide.step(ex === "surprised" || sg === "puff" || sg === "angry" ? 1 : 0, 230, 28, dt); // 놀람·화남: 늘 살짝 내려온 눈꺼풀(올라간 눈·시크한 눈)도 번쩍 올라간다
     // 웃는 눈: 아래 눈꺼풀이 올라와 위쪽 초승달(^)만 남는다
     c.smile.step((ex === "happy" || ex === "nyang") && !(c.petSulk > 0) ? 1 : 0, 170, 24, dt); c.smile.x = clamp(c.smile.x, 0, 1); // 짜증 중엔 웃지 않는다
     // 웃는 눈이 이긴다: 아래 눈꺼풀이 올라온 만큼 위 눈꺼풀은 물러난다. 자세(세수·기지개 …)가 감긴 눈을 쥐고 있을 때 쓰다듬으면
@@ -9222,8 +9224,39 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /** 지금 테마 그림자 색(rgba(..., 알파))의 알파 0..1 */
   const shadowAlpha = () => { const m = /([\d.]+)\s*\)\s*$/.exec(theme.shadow); return m ? Math.min(1, +m[1]) : 0.2; };
   const EYE_HALF = 12.5; // 두 눈 사이 반쪽 거리(머리 좌표)
+  /**
+   * 지금 눈의 생김(눈 가운데 기준 px): 눈꺼풀·눈동자·반짝임. 그리기(drawEye)와 도트로 줄이기(pixelEyes)가 같은 값을 쓴다.
+   * out = 바깥쪽이 x 의 + 쪽이면 1, 아니면 -1. flat = 윗눈꺼풀을 거의 곧게(픽셀 모드)
+   */
+  function eyeNow(out, flat) {
+    const c = cat, R = 10 * S * headSize(), lid = c.lid.x, sm = c.smile.x, T = 0.27 * R, RL = 1.35 * R, shape = c.eyeShape;
+    // 위 눈꺼풀만 거의 곧게(RLU). 아래 눈꺼풀(웃는 눈)까지 곧게 하면 ^ 모양이 반달 덩어리가 된다 — 웃는 눈의 아치는 이 곡선에서 나온다
+    // (사용자 2026-12-21: 픽셀 모드에서 눈웃음이 이상하다)
+    const RLU = (flat ? 5 : 1.35) * R;
+    // 웃을 땐 아래 눈꺼풀이 올라오는 동시에 위 눈꺼풀도 눈 윗선 모양 그대로 내려와서, 둘이 가운데서 만나 아치(^)가 눈 한가운데 남는다
+    const cS = lerp(0, 0.86 * R, sm), yU = lerp(lidRest(shape, clamp(c.eyeWide.x, 0, 1)) * R, R - T, lid), yD = lerp(1.08 * R, -0.14 * R + T, sm);
+    // 위 눈꺼풀이 휜 정도: 뜬 쪽에선 눈 윗선처럼 둥글게 덮고(음수: 옆이 처진다 — 나른한 눈), 반 넘게 내려오면 곧아졌다가 감으면 아래로 처진 ‿(+1).
+    // 늘 처진 곡선이면 조금 내려온 단계에서 가운데만 눈을 파먹어 윗선이 물결쳤고, 반쯤 감으면 안쪽·바깥쪽이 솟아 화난 눈이 됐다(사용자 2026-12-22).
+    // 시큰둥할 땐(lidCross) 둥근 만큼만 편다. 픽셀 모드는 곧은 선 그대로. 올라간 눈·시크한 눈은 둥글게 덮지 않고 제 윗선(lidDrop) 그대로 내려온다
+    const round = lerp(-1.4, 1, smooth((lid - 0.45) / 0.45)), bend = shape !== "round" ? Math.max(0, round) : flat ? 1 : round < 0 ? round * (1 - clamp(c.lidCross.x, 0, 1)) : round;
+    const sag = (rl, x) => rl - Math.sqrt(Math.max(0, rl * rl - x * x));
+    const lidAt = (x) => yU - bend * sag(RLU, x) + (bend < 0 ? 0.16 * R * bend : 0) + lidDrop(shape, (x * out) / R, lid) * R; // 둥글게 덮는 만큼 가운데를 올려 덮이는 넓이는 그대로
+    const lowAt = (x) => yD + sag(RL, x);
+    const pr = clamp(R * 0.74 * c.pupilSize.x, R * 0.32, R - 1.4 * S);
+    let px = c.pupil.x * S, py = c.pupil.y * S;
+    const reach = R - pr - 0.8 * S, mm = Math.hypot(px, py);
+    if (mm > reach) { px *= reach / mm; py *= reach / mm; }
+    // 웃을 땐 눈동자가 아래 눈꺼풀 뒤로 숨는다: 지워 가며 흐리게 하면 눈 색과 섞여 탁해진다. 감을 땐 제자리에서 눈꺼풀에 덮인다
+    // (위로 숨기면 눈꺼풀이 다 오기 전에 눈동자가 먼저 사라져, 0.65~0.85 에 머물면 눈을 까뒤집은 노란 반달이 됐다 — 사용자: 세수할 때 무섭다)
+    py += smooth((sm - 0.5) / 0.4) * 1.05 * R;
+    // 반짝임은 내려오는 눈꺼풀 바로 밑으로 밀려 내려간다(반으로 잘린 점이 남지 않게). 눈동자 가운데까지만 — 그다음엔 덮인다
+    const gx = px - pr * 0.4, gy = py - pr * 0.45, free = shape === "round" && (flat || lid <= 0.001);
+    const spark = free ? gy : clamp(lidAt(clamp(gx, -R, R)) + 2.6 * S, gy, Math.max(gy, py));
+    // lit = 반짝임이 눈꺼풀에 안 걸렸다: 도트에선 반쯤 잘린 반짝임이 얼룩으로 남아, 걸리면 안 그린다
+    return { R, T, lid, sm, shape, cS, yU, yD, lidAt, lowAt, tail: tailLen(shape, lid, sm), pr, px, py, gx, gy: spark, lit: Math.max(lid, sm) < 0.98 && spark > yU + 1.2 * S && spark < yD - 1.2 * S };
+  }
   function drawEye(ex, ey) {
-    const c = cat, xp = expression(), iris = c.eye.c, e = H2W(ex, ey), R = 10 * S * headSize();
+    const c = cat, xp = expression(), iris = c.eye.c, e = H2W(ex, ey), out = Math.sign(ex - FO), flat = PIXDRAW || FLAT_LIDS, E = eyeNow(out, flat), { R, T, lid, sm, tail } = E;
     const sx = Math.max(0.15, Math.abs(c.turn.x)) * (Math.sign(c.turn.x) || 1);
     ctx.save(); ctx.translate(e[0], e[1]); ctx.rotate(c.headRot); ctx.scale(sx, 1);
     ctx.lineCap = "round"; ctx.strokeStyle = iris;
@@ -9236,65 +9269,45 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     // 가려진 쪽엔 밑의 털·무늬가 그대로 보인다. 눈꺼풀 가장자리는 눈보다 완만한 곡선이라, 끝까지 닫히면 남는 모양이
     // 가운데가 도톰하고 양 끝이 뾰족한 초승달(감은 눈 ‿, 웃는 눈 ^)이 된다 → 뜬 눈에서 닫히며 자연스럽게 바뀐다.
     // 픽셀 모드: 눈꺼풀 선을 더 완만하게(사용자 2026-12-19: 찡그리는 각도가 조금 더 완만하면) — 가파른 곡선은 잔 칸에서 계단이 져 눈알을 파먹은 것처럼 보였다
-    const lid = c.lid.x, sm = c.smile.x, T = 0.27 * R, RL = 1.35 * R, N = 16;
-    // 위 눈꺼풀만 거의 곧게(RLU). 아래 눈꺼풀(웃는 눈)까지 곧게 하면 ^ 모양이 반달 덩어리가 된다 — 웃는 눈의 아치는 이 곡선에서 나온다
-    // (사용자 2026-12-21: 픽셀 모드에서 눈웃음이 이상하다)
-    const RLU = (PIXDRAW || FLAT_LIDS ? 5 : 1.35) * R, rlOf = (dir) => (dir > 0 ? RLU : RL);
-    // 웃을 땐 아래 눈꺼풀이 올라오는 동시에 위 눈꺼풀도 눈 윗선 모양 그대로 내려와서, 둘이 가운데서 만나 아치(^)가 눈 한가운데 남는다
-    const cS = lerp(0, 0.86 * R, sm), yU = lerp(-1.08 * R, R - T, lid), yD = lerp(1.08 * R, -0.14 * R + T, sm);
-    // 위 눈꺼풀이 휜 정도: 뜬 쪽에선 눈 윗선처럼 둥글게 덮고(음수: 옆이 처진다 — 나른한 눈), 반 넘게 내려오면 곧아졌다가 감으면 아래로 처진 ‿(+1).
-    // 늘 처진 곡선이면 조금 내려온 단계에서 가운데만 눈을 파먹어 윗선이 물결쳤고, 반쯤 감으면 안쪽·바깥쪽이 솟아 화난 눈이 됐다(사용자 2026-12-22).
-    // 시큰둥할 땐(lidCross) 둥근 만큼만 편다. 픽셀 모드는 곧은 선 그대로
-    const bend = PIXDRAW || FLAT_LIDS ? 1 : ((k) => (k < 0 ? k * (1 - clamp(c.lidCross.x, 0, 1)) : k))(lerp(-1.4, 1, smooth((lid - 0.45) / 0.45)));
-    const sagAt = (dir, x) => { const rl = rlOf(dir); return dir * (dir > 0 ? bend : 1) * (rl - Math.sqrt(rl * rl - x * x)) + (dir > 0 && bend < 0 ? -0.16 * R * bend : 0); }; // 둥글게 덮는 만큼 가운데를 올려 덮이는 넓이는 그대로
-    const smileTop = (p) => { for (let i = 0; i <= N; i++) { const x = -1.05 * R + (2.1 * R * i) / N; p.lineTo(x, cS - Math.sqrt(Math.max(0, R * R - x * x))); } };
-    const lidCurve = (p, y0, dir) => { // dir +1: 위 눈꺼풀(가운데가 처짐), -1: 아래 눈꺼풀(가운데가 솟음)
-      for (let i = 0; i <= N; i++) { const x = -1.05 * R + (2.1 * R * i) / N; p.lineTo(x, y0 - sagAt(dir, x)); }
-    };
-    const region = new Path2D(); region.arc(0, 0, R, 0, TAU);
+    const N = 16, X = (tail ? 1.3 : 1.05) * R, xs = Array.from({ length: N + 1 }, (_, i) => -X + (2 * X * i) / N), shut = lid > 0.001 || E.shape !== "round";
+    // 픽셀 모드의 올라간 눈·시크한 눈은 윗선을 도트 쪽에서 자른다(pixelEyes 의 shape). 여기선 그 선 위까지 넉넉히 칠해 둔다
+    const lift = PIXDRAW && E.shape !== "round" ? 0.18 * R * (1 - lid) : 0, lidAt = (x) => E.lidAt(x) - lift;
+    // 웃을 때 내려오는 눈 윗선. 눈꼬리가 있는 동안은 그 위로 비켜 간다 — 꼬리는 제 길이로 줄어든다
+    const archAt = (x) => E.cS - Math.sqrt(Math.max(0, R * R - x * x)) - (tail ? R * Math.min(1, tail / 0.3) * smooth(((x * out) / R - 0.8) / 0.2) : 0);
+    const trace = (p, at) => { for (const x of xs) p.lineTo(x, at(x)); };
+    const keep = (at, far) => { const p = new Path2D(); p.moveTo(-X, far); trace(p, at); p.lineTo(X, far); p.closePath(); ctx.clip(p); };
+    const region = new Path2D();
+    if (tail) { for (let i = 0; i < 72; i++) { const a = (i / 72) * TAU, r = R * edgeAt(a, tail, E.yU / R); region.lineTo(out * Math.cos(a) * r, Math.sin(a) * r); } region.closePath(); }
+    else region.arc(0, 0, R, 0, TAU);
     ctx.clip(region);
-    if (lid > 0.001) { const p = new Path2D(); p.moveTo(-1.05 * R, 2 * R); lidCurve(p, yU, 1); p.lineTo(1.05 * R, 2 * R); p.closePath(); ctx.clip(p); }
-    if (sm > 0.001) {
-      const p = new Path2D(); p.moveTo(-1.05 * R, -2 * R); lidCurve(p, yD, -1); p.lineTo(1.05 * R, -2 * R); p.closePath(); ctx.clip(p);
-      const q = new Path2D(); q.moveTo(-1.05 * R, 2 * R); smileTop(q); q.lineTo(1.05 * R, 2 * R); q.closePath(); ctx.clip(q);
-    }
-    ctx.fillStyle = iris; ctx.fillRect(-R, -R, 2 * R, 2 * R);
+    if (shut) keep(lidAt, 2 * R);
+    if (sm > 0.001) { keep(E.lowAt, -2 * R); keep(archAt, 2 * R); }
+    ctx.fillStyle = iris; ctx.fillRect(-X, -X, 2 * X, 2 * X);
     if (Math.max(lid, sm) < 0.98) {
-      const pr = clamp(R * 0.74 * c.pupilSize.x, R * 0.32, R - 1.4 * S);
-      let ppx = c.pupil.x * S, ppy = c.pupil.y * S;
-      const reach = R - pr - 0.8 * S, mm = Math.hypot(ppx, ppy);
-      if (mm > reach) { ppx *= reach / mm; ppy *= reach / mm; }
-      // 웃을 땐 눈동자가 아래 눈꺼풀 뒤로 숨는다: 지워 가며 흐리게 하면 눈 색과 섞여 탁해진다. 감을 땐 제자리에서 눈꺼풀에 덮인다
-      // (위로 숨기면 눈꺼풀이 다 오기 전에 눈동자가 먼저 사라져, 0.65~0.85 에 머물면 눈을 까뒤집은 노란 반달이 됐다 — 사용자: 세수할 때 무섭다)
-      ppy += smooth((sm - 0.5) / 0.4) * 1.05 * R;
-      ctx.beginPath(); ctx.arc(ppx, ppy, pr, 0, TAU); ctx.fillStyle = INK; ctx.fill();
-      // 반짝임은 내려오는 눈꺼풀 바로 밑으로 밀려 내려간다(반으로 잘린 점이 남지 않게). 눈동자 가운데까지만 — 그다음엔 덮인다
-      const gx = ppx - pr * 0.4, gy = ppy - pr * 0.45, under = PIXDRAW || FLAT_LIDS || lid <= 0.001 ? gy : clamp(yU - sagAt(1, clamp(gx, -R, R)) + 2.6 * S, gy, Math.max(gy, ppy));
-      ctx.beginPath(); ctx.arc(gx, under, 1.6 * S, 0, TAU); ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.fill();
+      ctx.beginPath(); ctx.arc(E.px, E.py, E.pr, 0, TAU); ctx.fillStyle = INK; ctx.fill();
+      if (E.lit || !flat) { ctx.beginPath(); ctx.arc(E.gx, E.gy, 1.6 * S, 0, TAU); ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.fill(); }
     }
     // 눈꺼풀 가장자리: 실제 고양이 눈꺼풀 끝은 검다. 닫힐수록 눈꺼풀 끝에 검은 띠가 붙어 같이 움직여서,
     // 다 닫히면 남은 초승달이 검게 된다(눈 색을 검정과 섞지 않으니 중간에 탁해지지 않는다)
     const kU = smooth((lid - 0.35) / 0.65), kD = smooth((sm - 0.35) / 0.65);
-    const band = (y0, dir, k) => {
+    const band = (at, dir, k) => {
       // 픽셀 모드·완만한 눈꺼풀: 검은 띠를 얇게 — 반쯤 감은 눈이 도트에서 검은 쐐기처럼 뭉치지 않고 눈 색이 보이게(사용자 2026-12-19: 신문 읽는 눈이 이상하다)
-      const bt = T * 1.08 * k * (dir > 0 && (PIXDRAW || FLAT_LIDS) ? 0.4 : 1), p = new Path2D();
-      for (let i = 0; i <= N; i++) { const x = -1.05 * R + (2.1 * R * i) / N; p.lineTo(x, y0 - sagAt(dir, x)); }
-      for (let i = N; i >= 0; i--) { const x = -1.05 * R + (2.1 * R * i) / N; p.lineTo(x, y0 + dir * bt - sagAt(dir, x)); }
+      const bt = T * 1.08 * k * (dir > 0 && flat ? 0.4 : 1), p = new Path2D();
+      trace(p, at); for (let i = N; i >= 0; i--) p.lineTo(xs[i], at(xs[i]) + dir * bt);
       p.closePath(); ctx.fillStyle = INK; ctx.fill(p);
     };
-    if (kU > 0.001) band(yU, 1, kU);
-    if (kD > 0.001) band(yD, -1, kD);
+    if (kU > 0.001) band(lidAt, 1, kU);
+    if (kD > 0.001) band(E.lowAt, -1, kD);
     // 테두리: 머리카락처럼 아주 얇게, 눈 색보다 명도만 낮춘 색. 보이는 모양(눈 ∩ 눈꺼풀)의 가장자리를 다 두른다 → 감은 눈·웃는 눈도
     // (오려 낸 안쪽에만 그려지므로 두 배 굵기로 긋는다)
     // 닫힐수록 테두리는 눈 색 그대로(명도만 원래대로)·조금 굵게: 검은 초승달 둘레에 눈 색이 남아 검은 털에서도 보인다
     const kS = Math.max(kU, kD), ew = lerp(0.32, 0.62, kS) * S;
     ctx.strokeStyle = eyeEdge(iris, lerp(0.78, 1, kS)); ctx.lineWidth = 2 * ew;
     ctx.stroke(region);
-    if (lid > 0.001) { ctx.beginPath(); ctx.moveTo(-1.05 * R, yU - sagAt(1, 1.05 * R)); lidCurve(ctx, yU, 1); ctx.stroke(); }
-    if (sm > 0.001) {
-      ctx.beginPath(); ctx.moveTo(-1.05 * R, yD + (RL - Math.sqrt(RL * RL - 1.1025 * R * R))); lidCurve(ctx, yD, -1); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(-1.05 * R, cS); smileTop(ctx); ctx.stroke();
-    }
+    const rim = (at) => { ctx.beginPath(); ctx.moveTo(-X, at(-X)); trace(ctx, at); ctx.stroke(); };
+    if (sm > 0.001) { rim(E.lowAt); rim(archAt); }
+    // 올라간 눈·시크한 눈은 눈동자가 늘 윗선에 닿아, 가는 테두리로는 그 선이 끊겨 보인다 — 뜬 동안은 조금 굵게
+    if (shut) { if (E.shape !== "round") ctx.lineWidth = Math.max(2 * ew, 1.7 * S * (1 - kU)); rim(lidAt); }
     ctx.restore();
   }
 
@@ -9760,28 +9773,23 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (carryBox) { add(carryBox.x, carryBox.y, 0); add(carryBox.x + carryBox.w, carryBox.y + carryBox.h, 0); }
   };
   const paintCat = () => { composeCat(); drawFace(); drawFly("front"); drawCarry(); }; // drawFly: 앞발로 쥔 풍선은 얼굴 다음
-  /** 두 눈의 가운데·반지름·눈 색·반짝임 자리(숨은 캔버스 px). drawEye 와 같은 식 — 도트로 줄일 때 눈을 격자에 맞추는 데 쓴다 */
+  /** 두 눈의 가운데·반지름·눈 색·반짝임 자리(숨은 캔버스 px). 생김은 drawEye 와 같은 값(eyeNow) — 도트로 줄일 때 눈을 격자에 맞추는 데 쓴다 */
   function pixelEyes(B, q) {
-    const c = cat, R = 10 * S * headSize(), k = DPR * q, iris = hex2rgb(c.eye.c); // R: drawEye 와 같은 값(공처럼 말면 머리가 커진다)
-    const sx = Math.max(0.15, Math.abs(c.turn.x)), sgn = Math.sign(c.turn.x) || 1, lid = c.lid.x, sm = c.smile.x, T = 0.27 * R;
-    const pr = clamp(R * 0.74 * c.pupilSize.x, R * 0.32, R - 1.4 * S);
-    let ppx = c.pupil.x * S, ppy = c.pupil.y * S;
-    const reach = R - pr - 0.8 * S, mm = Math.hypot(ppx, ppy);
-    if (mm > reach) { ppx *= reach / mm; ppy *= reach / mm; }
-    ppy += smooth((sm - 0.5) / 0.4) * 1.05 * R;
-    const gx = (ppx - pr * 0.4) * sx * sgn, gy = ppy - pr * 0.45; // 반짝임(눈 로컬)
-    const yU = lerp(-1.08 * R, R - T, lid), yD = lerp(1.08 * R, -0.14 * R + T, sm);
-    const shown = expression() !== "dizzy" && Math.max(lid, sm) < 0.98 && gy > yU + 1.2 * S && gy < yD - 1.2 * S;
+    const c = cat, k = DPR * q, iris = hex2rgb(c.eye.c), sx = Math.max(0.15, Math.abs(c.turn.x)), sgn = Math.sign(c.turn.x) || 1;
     const cs = Math.cos(c.headRot), sn = Math.sin(c.headRot);
     const at = (x, y) => ({ x: (x - RX) * k - B.x * q, y: (y - RY) * k - B.y * q });
-    // 감은 눈·웃는 눈(0.85 부터): 눈꺼풀 사이 틈의 가운데 선을 알려 준다 — 도트에선 그 선을 한 줄로 긋는다(pixelate.js eyeSliver. 색으로 눈 선을 찾으면
-    // 털색이 눈 색과 비슷한 고양이에서 엉뚱한 칸이 찍혔다 — 사용자 2026-12-21). 그 전까지(웃음이 번지는 동안)는 뜬 눈처럼 그리고 아래 눈꺼풀을 제 곡선(bottomR)대로 자른다:
-    // 절반 웃음부터 선으로 바꾸면 아직 눈동자가 보이는 눈이 조각났다. 눈꺼풀 곡선은 drawEye 와 같은 값(픽셀 모드: 위 5R · 아래 1.35R)
-    const sliver = Math.max(lid, sm) >= 0.85 && expression() !== "dizzy" ? eyeSliver(R, yU, yD, 0.86 * R * sm, 5 * R, 1.35 * R) : null;
-    return [-12.5 + FO, 12.5 + FO].map((lx) => {
-      const e = H2W(lx, 0), on = (x, y) => { const p = at(e[0] + x * sx * sgn * cs - y * sn, e[1] + x * sx * sgn * sn + y * cs); return [p.x, p.y]; }; // 눈 좌표 → 숨은 캔버스 px
-      return { ...at(e[0], e[1]), r: R * k, rx: R * sx * k, iris, closed: Math.max(lid, sm), rot: c.headRot, top: yU * k, bottom: yD * k, bottomR: 1.35 * R * k, topDrop: 0.86 * R * sm * k,
-        line: sliver && sliver.pts.map(([x, y]) => on(x, y)), lineW: sliver ? sliver.half * k : 0, glint: shown ? at(e[0] + gx * cs - gy * sn, e[1] + gx * sn + gy * cs) : null };
+    return [-1, 1].map((out) => {
+      const E = eyeNow(out, true), { R, lid, sm, yU, yD } = E, closed = Math.max(lid, sm);
+      const e = H2W(EYE_HALF * out + FO, 0), on = (x, y) => at(e[0] + x * sx * sgn * cs - y * sn, e[1] + x * sx * sgn * sn + y * cs); // 눈 좌표 → 숨은 캔버스 px
+      // 감은 눈·웃는 눈(0.85 부터): 눈꺼풀 사이 틈의 가운데 선을 알려 준다 — 도트에선 그 선을 한 줄로 긋는다(pixelate.js eyeSliver. 색으로 눈 선을 찾으면
+      // 털색이 눈 색과 비슷한 고양이에서 엉뚱한 칸이 찍혔다 — 사용자 2026-12-21). 그 전까지(웃음이 번지는 동안)는 뜬 눈처럼 그리고 아래 눈꺼풀을 제 곡선(bottomR)대로 자른다:
+      // 절반 웃음부터 선으로 바꾸면 아직 눈동자가 보이는 눈이 조각났다. 눈꺼풀 곡선은 eyeNow 와 같은 값(픽셀 모드: 위 5R · 아래 1.35R)
+      const sliver = closed >= 0.85 && expression() !== "dizzy" ? eyeSliver(R, yU, yD, E.cS, 5 * R, 1.35 * R) : null;
+      // 올라간 눈·시크한 눈: 윤곽과 윗눈꺼풀을 모양대로(u·v 는 눈 반지름의 배 — u 는 화면 오른쪽, v 는 아래)
+      const cover = (u, v) => { const d = (u * u + v * v) / 1.04; return d <= 1 || (E.tail > 0 && d <= edgeAt(Math.atan2(v, u * out * sgn), E.tail, yU / R) ** 2); }; // 1.04: 가장자리에 반쯤 걸친 칸까지(동그란 눈과 같은 여유)
+      const shape = E.shape === "round" ? null : { span: 1 + E.tail, cover, inside: (u, v) => cover(u, v) && v * R >= Math.max(yU, E.lidAt(u * sgn * R)) }; // yU: 완만한 꼭대기가 도트 한 칸만 솟지 않게
+      return { ...at(e[0], e[1]), r: R * k, rx: R * sx * k, iris, closed, rot: c.headRot, top: yU * k, bottom: yD * k, bottomR: 1.35 * R * k, topDrop: E.cS * k, shape,
+        line: sliver && sliver.pts.map(([x, y]) => { const p = on(x, y); return [p.x, p.y]; }), lineW: sliver ? sliver.half * k : 0, glint: E.lit && expression() !== "dizzy" ? on(E.gx, E.gy) : null };
     });
   }
   /** 숨은 캔버스 (0, 0, w, h)에 그려진 것의 둘레 [x0, y0, x1, y1](px, 조금 넉넉히). 비었으면 null — 1/4 로 줄인 그림에서 찾는다 */
@@ -10979,6 +10987,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     for (const L of Object.values(pixLayers)) L.kept = null; // 픽셀 모드로 만들어 둔 그림: 생김새가 바뀌면 새로
     cat.coat = coatOf(appearance);
     cat.eye = eyeOf(appearance); // 기본 넷 또는 직접 고른 색(c 만 읽는다)
+    cat.eyeShape = eyeShapeOf(appearance);
     cat.patterns = new Set((appearance.patterns || []).filter((k) => PATTERNS[k]));
     cat.fur = FURS[appearance.fur] ? appearance.fur : "short";
     cat.earShape = EAR_SHAPES[appearance.ear] ? appearance.ear : "pointy";

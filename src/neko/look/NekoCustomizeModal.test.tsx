@@ -45,9 +45,20 @@ describe("무늬 단계: 삼색 추가 색", () => {
     await waitFor(() => expect(extra()).toBeNull());
   }, 20_000); // 역할로 찾기가 무거워 전체 실행 부하에선 5초를 넘긴다
 
-  it("눈 색 단계: 기본 넷 + 직접 고르기(털 색과 같은 창·hex 칸). 직접 고르면 칩이 그 색 눈이 되고, 기본을 다시 고르면 돌아간다(사용자 2026-12-18)", () => {
+  it("눈 단계: 눈 모양은 셋, 처음은 동그란 눈. 고르면 외형에 들어가고 색 칩도 그 모양이 된다(사용자 2026-12-30)", () => {
     render(<NekoCustomize onClose={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: /눈 색/ }));
+    fireEvent.click(screen.getByRole("button", { name: "눈" }));
+    const g = screen.getByRole("radiogroup", { name: "눈 모양" }), iris = () => screen.getByRole("radio", { name: "노랑" }).querySelector("path")!.getAttribute("d");
+    expect(within(g).getAllByRole("radio").map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([["동그란 눈", "true"], ["올라간 눈", "false"], ["시크한 눈", "false"]]);
+    const round = iris();
+    fireEvent.click(within(g).getByRole("radio", { name: "시크한 눈" }));
+    expect(useNekoStore.getState().appearance).toMatchObject({ eyeShape: "chic", eye: "yellow" });
+    expect(iris()).not.toBe(round);
+  }, 20_000);
+
+  it("눈 색: 기본 넷 + 직접 고르기(털 색과 같은 창·hex 칸). 직접 고르면 칩이 그 색 눈이 되고, 기본을 다시 고르면 돌아간다(사용자 2026-12-18)", () => {
+    render(<NekoCustomize onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "눈" }));
     const g = screen.getByRole("radiogroup", { name: "눈 색" });
     expect(within(g).getAllByRole("radio").map((r) => r.textContent)).toEqual(["노랑", "하양", "연두", "파랑"]); // 기본 넷(자동 칩 없음)
     expect(within(g).getByRole("radio", { name: "노랑" }).getAttribute("aria-checked")).toBe("true"); // 기본은 노랑

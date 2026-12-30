@@ -6,6 +6,10 @@ describe("summarizeAppearance", () => {
   it("털 색·무늬·눈·털·체형을 한 줄로", () => {
     expect(summarizeAppearance({ ...DEFAULT_APPEARANCE, patterns: ["tabby", "white"] })).toBe("크림 · 줄무늬 · 흰 반점 · 노란 눈 · 단모 · 보통 체형");
   });
+  it("눈 모양은 동그란 눈이 아닐 때만 말한다", () => {
+    expect(summarizeAppearance({ ...DEFAULT_APPEARANCE, eyeShape: "up" })).toContain("올라간 노란 눈");
+    expect(summarizeAppearance({ ...DEFAULT_APPEARANCE, eyeShape: "chic", eye: "blue" })).toContain("시크한 파란 눈");
+  });
   it("직접 고른 색은 그 색을 견본으로", () => {
     const a = { ...DEFAULT_APPEARANCE, coat: "custom" as const, color: "#5b8fd9" };
     expect(summarizeAppearance(a).startsWith("직접 고른 색")).toBe(true);
