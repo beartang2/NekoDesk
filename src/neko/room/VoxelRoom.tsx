@@ -19,6 +19,7 @@ import { useWeatherNow } from "../weather/weatherNow";
 import { onSeason, xmasWear } from "../xmasDay";
 import { rgbOf } from "./scene/frame";
 import { RoomScene, type SceneLook } from "./scene/scene";
+import { openRoom } from "./openRooms";
 import { voxelFailed } from "./voxelRoomOn";
 
 const SHOT_KEY = "neko_room_shot";
@@ -50,6 +51,7 @@ export default function VoxelRoom({ at, ctrl, onMenu }: { at: RoomPlace; ctrl: N
   const { dim, ...look } = useSceneLook(decor ? "decor" : corner), now = useRef(look); now.current = look; const { cat, wear, gear, accent, room, shot } = look;
   useEffect(() => { scene.current?.ask(); }, [cat, wear, gear, accent, room, shot]);
   useEffect(() => { const cv = ref.current, view = cv && createVoxelView(cv); if (!cv || !view) { voxelFailed(); return; } const s = (scene.current = new RoomScene(cv, view, at, ctrl, () => now.current)); return () => { scene.current = null; s.destroy(); }; }, [at, ctrl]);
+  useEffect(() => openRoom(at, { shown: () => !!ref.current?.clientWidth, arrange: () => setDecor(true) }), [at]);
   const flip = () => { const n: Corner = corner === "front" ? "corner" : "front"; setCorner(n); try { localStorage.setItem(SHOT_KEY, n); } catch { /* 못 적으면 이번만 */ } };
   const leave = useCallback(() => { scene.current?.arranger.cancel(); setDecor(false); }, []);
   useEffect(() => { if (!decor) return; const esc = (e: KeyboardEvent) => { if (e.key === "Escape") leave(); }; window.addEventListener("keydown", esc); return () => window.removeEventListener("keydown", esc); }, [decor, leave]);

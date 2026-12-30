@@ -5,13 +5,13 @@ import type { NekoPlacement } from "./nekoStore";
 import { Swap } from "../components/Fold";
 import "../components/Update.css"; // 확인 창과 같은 모양
 
-/** 고를 자리 하나. off = 흐리게, 못 고름(이미 놓인 곳·꽉 찬 곳). note 는 오른쪽 작은 글 */
-export type PlaceChoice = { at: NekoPlacement; note?: string; off?: boolean };
+/** 고를 자리 하나. off = 흐리게, 못 고름(이미 놓인 곳·꽉 찬 곳). note 는 오른쪽 작은 글. now = then 이 있어도 고르면 바로 pick(복셀 방: 칸을 안 고른다) */
+export type PlaceChoice = { at: NekoPlacement; note?: string; off?: boolean; now?: boolean };
 export type PlaceAsk = {
   title: string;
   question: string;
   choices: PlaceChoice[];
-  /** 자리를 골랐다(선물) */
+  /** 자리를 골랐다(선물, 복셀 방에 놓을 가구) */
   pick?: (at: NekoPlacement) => void;
   /** 자리를 고른 뒤 한 단계 더(가구: 그 자리의 칸 고르기) — 질문과 본문. 본문이 done() 을 부르면 닫힌다 */
   then?: { question: string; body: (at: NekoPlacement, done: () => void) => ReactNode };
@@ -42,7 +42,7 @@ export function PlacePicker({ ask, onClose }: { ask: PlaceAsk | null; onClose: (
                   type="button"
                   className="update-dialog__btn place-pick__btn"
                   disabled={c.off}
-                  onClick={() => { if (ask.then) setAt(c.at); else { ask.pick?.(c.at); onClose(); } }}
+                  onClick={() => { if (ask.then && !c.now) setAt(c.at); else { ask.pick?.(c.at); onClose(); } }}
                 >
                   <span>{PLACE_NAME[c.at]}</span>
                   {c.note && <span className="place-pick__note">{c.note}</span>}

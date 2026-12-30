@@ -12,6 +12,7 @@ import { useTauriEvent } from "./hooks/useTauriEvent";
 import { invoke } from "@tauri-apps/api/core";
 import { runningElsewhere } from "./components/sidebar/SessionMark";
 import { NekoSlot } from "./neko/room/NekoSlot";
+import { serveRooms } from "./neko/room/openRooms";
 import { addWalkRecord, listWalkLog, takeWalkOffer, walkBubble, walkChat, walkRecord, WALK_LOG_GATE } from "./neko/walk/walkLog";
 import { growFromWalk } from "./agent/mind/knowledge-grow";
 import { useNekoDirector } from "./neko/useNekoDirector";
@@ -729,6 +730,8 @@ export default function App() {
     setMenuAt((at) => ({ group: to, tab: tab ?? at.tab }));
     setMenuOpen(true);
   }, []);
+  // 선물함에서 가구를 놓으면 그 복셀 방에서 바로 자리를 잡는다(neko/room/openRooms). 설정이 방을 가리고 있으면 닫는다
+  useEffect(() => serveRooms(() => setMenuOpen(false)), []);
   // 산책 기록을 열어 달라는 부탁(지도 버튼·명령 팔레트·대화 링크 — neko/walkLogOpen): 맥은 설정 장을 네코 묶음으로 연다. 그 안에서
   // SettingsModal 이 하위 페이지로 들어간다. 폰은 한 장이 따로 뜬다
   const walkAsk = useWalkLogPage((s) => s.ask);
