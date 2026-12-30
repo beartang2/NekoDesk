@@ -59,7 +59,7 @@ export const FALL_BOUNCE: number;
 export function fallStep(f: { x: number; bottom: number; vx: number; vy: number }, dt: number, g: { W: number; floorY: number; S: number }): boolean;
 /** 사용자가 끄는 물건: 물건 가운데 x, 바닥 y(css px). 잡은 점과 칸 가운데·바닥의 차이는 창이 기억해 뺀다 */
 /** 끄는 물건(들어 올린 모양으로 맨 위). fly = 던져 날아가거나 굴러가는 중(들어 올린 모양 없이 rot 만큼 돈다) */
-export interface DecorDrag { id: string; x: number; bottom: number; fly?: boolean; rot?: number; /** 걸기 링이 찬 만큼(0~1) */ ring?: number }
+export interface DecorDrag { id: string; x: number; bottom: number; fly?: boolean; rot?: number; /** 무대 안으로 안 묶는다(모니터 끝에 걸쳤거나 넘어갔다 — carry) */ free?: boolean; /** 걸기 링이 찬 만큼(0~1) */ ring?: number }
 /** 벽에 걸기: '가만히'의 허용 거리(css px)·링이 보이기까지(ms)·차는 시간(ms) */
 export const HANG_SLOP: number;
 export const HANG_WAIT: number;
@@ -97,7 +97,7 @@ export function glideStep(f: { x: number; bottom: number; vx: number; vy: number
 /** 던지는 속도 [vx, vy]: 최고 속도로 묶고, 위로는 물건 꼭대기가 무대 위를 안 넘을 만큼만 */
 export function throwVel(vx: number, vy: number, bottom: number, h: number, g: { W: number; floorY: number; S: number }): [number, number];
 export function drawDecor(canvas: HTMLCanvasElement, items: DecorItem[],
-  o: { W: number; H: number; floorY: number; scale: number; tops?: DecorTop[]; dpr?: number; dark?: boolean; drag?: DecorDrag | null; only?: "wall" | "rest" | null; t?: number | null; dirty?: [number, number, number, number][] | null; pixel?: string | null }): void;
+  o: { W: number; H: number; floorY: number; scale: number; tops?: DecorTop[]; dpr?: number; dark?: boolean; drag?: DecorDrag | DecorDrag[] | null; only?: "wall" | "rest" | null; t?: number | null; dirty?: [number, number, number, number][] | null; pixel?: string | null }): void;
 /** 움직이는 물건이 그려지는 칸들(css px, 넉넉히) — drawDecor 의 dirty */
 export function movingBoxes(items: DecorItem[], view: DecorView): [number, number, number, number][];
 /** 움직이는 물건을 계속 그린다(1초 20장쯤, 움직임 줄이기면 안 부른다). 끄는 함수를 돌려준다 */
@@ -107,4 +107,4 @@ export function decorBoxes(items: DecorItem[], o: DecorView): { id: string; x: n
 /** 이 점(css px)이 놓인 물건 위면 그 id(위에 그린 것부터). drawDecor 와 같은 자리 */
 export function hitDecorAt(items: DecorItem[], o: DecorView, x: number, y: number): string | null;
 /** 끄는 중: 실제로 그릴 자리(묶음)와 놓을 자리(spot → gifts place). 없는 id 면 null */
-export function dragDecor(items: DecorItem[], o: DecorView, id: string, x: number, bottom: number): { x: number; bottom: number; spot: NekoDecorSpot } | null;
+export function dragDecor(items: DecorItem[], o: DecorView, id: string, x: number, bottom: number): { x: number; bottom: number; w: number; h: number; spot: NekoDecorSpot } | null;

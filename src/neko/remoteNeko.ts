@@ -15,6 +15,7 @@ import { accentHex, onAccent } from "./furniture/furnitureHost";
 import { isXmasId, onSeason, xmasBringing, xmasTap, xmasWear } from "./xmasDay";
 import { breakSnowman, buildSnowman, meltSnowman, moveSnowman, noteCatScreen, onSnowman, yardSnowman } from "./weather/snowman";
 import { spotOf } from "./engine/decor-draw";
+import { rectFrom, type Other } from "./screen/carryOut";
 import { onWeatherNow } from "./weather/weatherNow";
 import type { SnowView } from "./engine/snowman";
 import type { SnowProps } from "./engine/weather-play";
@@ -118,7 +119,7 @@ export function createRemoteNeko(send: Send = sendToScreen): NekoController {
 // 모니터마다(고양이가 있는 모니터도) 선물 창이 그 모니터의 선물을 그리고 직접 받는다(끌기·'정리'). 엔진은 고양이
 // 모니터 선물을 다 알지만(놀 거리 고르기) 갖고 노는 동안 잡은 것(decorHeld)만 그린다 — 그건 선물 창에서 뺀다.
 
-interface ScreenInfo { id: string; layout: { w: number; h: number; ground: number }; decor: string; wall?: string }
+interface ScreenInfo { id: string; rect: [number, number, number, number]; layout: { w: number; h: number; ground: number }; decor: string; wall?: string }
 interface Screens { screens: ScreenInfo[]; main: string; cat: string | null }
 /** Rust 가 알린 모니터 목록(neko-screens). 모르면 null — 그땐 모니터를 가리지 않는다(예전처럼) */
 let screens: Screens | null = null;
@@ -148,7 +149,8 @@ function pushDecor(heldOnly = false): void {
     if (heldOnly && s.id !== screens.cat) continue;
     const all = decorItems(gifts, "screen", pickFor(s.id));
     const items = s.id === screens.cat ? all.filter((d) => !held.has(d.id)) : all;
-    const frame = { W: s.layout.w, H: s.layout.h, floorY: s.layout.ground, scale, dark, screen: s.id, accent: accentHex(), pixel: pixelOf(useNekoStore.getState().appearance) }; // accent: 크리스마스 꾸밈의 포인트 색 · pixel: 픽셀 모드 도트 크기
+    const others: Other[] = screens.screens.filter((o) => o !== s).map((o) => ({ id: o.id, decor: o.decor, rect: rectFrom(s, o) })); // 끌어서 넘어갈 수 있는 모니터들
+    const frame = { others, W: s.layout.w, H: s.layout.h, floorY: s.layout.ground, scale, dark, screen: s.id, accent: accentHex(), pixel: pixelOf(useNekoStore.getState().appearance) }; // accent: 크리스마스 꾸밈의 포인트 색 · pixel: 픽셀 모드 도트 크기
     // 벽에 건 것(액자)은 액자 창(앱 창 아래 층 — 사용자: 액자는 다른 창 뒤로), 나머지는 선물 창. 옛 Rust(액자 창 없음)면 다 선물 창
     const wall = s.wall ? items.filter((d) => d.surface === "wall") : [];
     void emitTo(s.decor, "neko-decor-items", { ...frame, items: s.wall ? items.filter((d) => d.surface !== "wall") : items }).catch(() => {});
@@ -194,22 +196,22 @@ function pushWear(fresh = false): void {
 }
 
 /**
- * 마당 한 모니터의 공중(x, y = 커서, 물건 가운데쯤)에 놓은 액자 아닌 선물: 바닥 자리로 저장하고(place), 그 모니터 선물 창이
+ * 마당 한 모니터의 공중(x, y = 물건 가운데)에 놓은 액자 아닌 선물: 바닥 자리로 저장하고(place), 그 모니터 선물 창이
  * 거기서부터 떨어지는 모습을 보이게 알린다(neko-decor-fall — 선물 창이 받은 바닥 자리까지 fallStep). 액자·바닥 근처면 그대로 놓기만
  */
 export function placeInYard(id: string, screen: string, x: number, y: number, w: number, ground: number): void {
   if (isXmasId(id)) { // 크리스마스 트리·상자: 선물함에 없다 — 놓인 모니터와 바닥 위 가로 자리만 적고(옮겨 가고), 그 모니터 선물 창이 놓은 높이부터 떨어지는 모습을 보인다
-    useNekoGifts.getState().place(id, { surface: "floor", u: spotOf(x, ground, 0, yardGeom(w, ground)).u }, "screen", screen);
     const to = screens?.screens.find((o) => o.id === screen)?.decor;
-    if (to) void emitTo(to, "neko-decor-fall", { id, x, y }).catch(() => {});
+    if (to) void emitTo(to, "neko-decor-fall", { id, x, y }).catch(() => {}); // 물건보다 먼저 — 바닥에 한 번 비쳤다 떨어지지 않게
+    useNekoGifts.getState().place(id, { surface: "floor", u: spotOf(x, ground, 0, yardGeom(w, ground)).u }, "screen", screen);
     return;
   }
   const g = useNekoGifts.getState().gifts.find((o) => o.id === id);
   if (!g) return;
   const spot = dropSpot(g, "screen", x, y, yardGeom(w, ground));
-  useNekoGifts.getState().place(id, spot, "screen", screen);
   const label = screens?.screens.find((o) => o.id === screen)?.decor;
   if (label && spot.surface === "wall" && !g.frame) void emitTo(label, "neko-decor-fall", { id, x, y }).catch(() => {});
+  useNekoGifts.getState().place(id, spot, "screen", screen);
 }
 
 /** 화면 창·선물 창에서 끌던 선물을 다른 모니터 위에서 놓았다: 그 모니터 자리(x, y 는 그 모니터 왼쪽 위 기준)로 옮긴다 */

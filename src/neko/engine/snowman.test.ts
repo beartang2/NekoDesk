@@ -516,6 +516,20 @@ describe("끌어 옮기기와 등장", () => {
     expect(layer.boxes()).toHaveLength(3);
   });
 
+  it("모니터를 넘는 동안 두 창이 같은 몸을 그린다(visit): 저쪽에 있던 자리에서 이어지고, 놓으면 들려 있던 높이에서 내려앉고, 도로 데려가면 바로 치운다(사용자 2026-12-30)", () => {
+    const { layer: from } = make(), { layer: to } = make(), N: [number, number, number, number, number] = [1000, 0, 1600, 900, 860], there = { ...V, W: 1600, H: 900, floorY: 860 };
+    from.set(V); to.set(null); down(from); from.move(940, 300); run(from, 0.5);
+    const show = (x: number, y: number, on?: typeof N) => { from.move(x, y, on); const h = from.holding()!; to.visit(there, { from: [h.from[0] - 1000, h.from[1]], to: [h.to[0] - 1000, h.to[1]] }); };
+    show(1300, 300, N); const x0 = from.peek().x!; expect(x0).toBeLessThan(1000);
+    for (let i = 0; i < 30; i++) { expect(to.peek().x! + 1000).toBeCloseTo(from.peek().x!, 3); expect(860 - to.peek().lift).toBeCloseTo(560 - from.peek().lift, 3); from.step(1 / 60); to.step(1 / 60); if (i % 5 === 4) show(1300 + i * 4, 300, N); }
+    expect(to.peek().x).toBeGreaterThan(300);
+    to.set(null); expect(to.peek().x).toBeGreaterThan(300); // 메인 창은 아직 저쪽 것으로 안다
+    const lift = to.peek().lift; to.hint({ id: "a", x: 420, lift: 9 }); to.set({ ...there, u: 420 / 1600 });
+    expect(to.peek()).toMatchObject({ held: false, dropping: true, growing: false, bits: 0 }); expect(to.peek().lift).toBeCloseTo(lift, 3);
+    run(to, 2); expect(to.peek()).toMatchObject({ dropping: false, lift: 0 }); expect(to.peek().x).toBeCloseTo(420, 0); expect(to.boxes()).toHaveLength(3);
+    const { layer: back } = make(); back.set(null); back.visit(there, { from: [-20, 300], to: [80, 300] }); run(back, 0.1); back.unvisit(); expect(back.peek()).toMatchObject({ x: null, held: false, ghost: false, bits: 0 });
+  });
+
   it("다른 모니터에서 끌려 온 눈사람(hint)은 놓은 높이에서 내려앉는다 — 눈사람이 먼저 와도, 알림이 먼저 와도. 한참 지난 알림은 버린다", () => {
     for (const hintFirst of [true, false]) {
       const { layer } = make();

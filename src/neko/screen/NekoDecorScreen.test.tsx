@@ -4,19 +4,21 @@ import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vite
 import { render, cleanup, act } from "@testing-library/react";
 
 /** 마당 선물 창(NekoDecorScreen): 액자만 걸고 나머지는 떨어지고, 빨리 놓으면 던진다(사용자: 마당에선 물건이 다 액자처럼 걸린다) */
-const h = vi.hoisted(() => ({ handlers: new Map<string, (e: { payload: unknown }) => void>(), emitTo: vi.fn(async () => {}), invoke: vi.fn(async () => null), label: "neko-decor-M" }));
+const h = vi.hoisted(() => ({ handlers: new Map<string, (e: { payload: unknown }) => void>(), emitTo: vi.fn(async () => {}), invoke: vi.fn(async () => null), label: "neko-decor-M", draw: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: h.invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ emitTo: h.emitTo }));
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({ label: h.label, listen: (ev: string, cb: (e: { payload: unknown }) => void) => { h.handlers.set(ev, cb); return Promise.resolve(() => {}); } }),
 }));
-vi.mock("../engine/decor-draw", async (orig) => ({ ...(await orig<object>()), drawDecor: () => {} })); // jsdom 엔 캔버스 그리기가 없다
+vi.mock("../engine/decor-draw", async (orig) => ({ ...(await orig<object>()), drawDecor: h.draw })); // jsdom 엔 캔버스 그리기가 없다
 
 import { NekoDecorScreen } from "./NekoDecorScreen";
 import { decorBoxes, type DecorItem } from "../engine/decor-draw";
 
 const shape = { v: 1, parts: [{ t: "circle", x: 0, y: -8, r: 8, c: "red" }] };
-const frameOf = (items: DecorItem[]) => ({ items, W: 1000, H: 600, floorY: 560, scale: 1, dark: false, screen: "M" });
+/** 오른쪽에 맞닿은 모니터 N(이 모니터 1000×600 의 오른쪽, 바닥이 더 낮다) */
+const N = { id: "N", decor: "neko-decor-N", rect: [1000, 0, 1600, 900, 860] };
+const frameOf = (items: DecorItem[]) => ({ items, others: [N], W: 1000, H: 600, floorY: 560, scale: 1, dark: false, screen: "M" });
 const toy: DecorItem = { id: "a", shape, size: "small", surface: "floor", u: 0.3, at: "screen" };
 const pic: DecorItem = { id: "p", shape, size: "small", surface: "floor", u: 0.6, at: "screen", frame: true };
 
@@ -34,6 +36,7 @@ beforeEach(() => {
   vi.spyOn(performance, "now").mockImplementation(() => clock);
   h.emitTo.mockClear();
   h.invoke.mockClear();
+  h.draw.mockClear();
   h.label = "neko-decor-M";
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
@@ -49,6 +52,7 @@ function drag(it: DecorItem, dx: number, dy: number, n: number, ms: number, paus
   pe("pointerup", x + dx, y + dy);
 }
 const sent = (ev: string) => h.emitTo.mock.calls.filter((c) => (c as unknown[])[1] === ev).map((c) => (c as unknown[])[2] as Record<string, unknown>);
+const sentTo = (to: string, ev: string) => h.emitTo.mock.calls.filter((c) => (c as unknown[])[0] === to && (c as unknown[])[1] === ev).map((c) => (c as unknown[])[2] as Record<string, unknown>);
 /** 그 선물 칸 가운데를 잡아 dx·dy 만큼 끌어 가서 놓지 않고 그대로 든다(잡은 점을 돌려준다) */
 function hold(it: DecorItem, dx: number, dy: number) {
   const [b] = decorBoxes([it], { W: 1000, floorY: 560, scale: 1 }), x = b.x + b.w / 2, y = b.y + b.h / 2;
@@ -152,6 +156,7 @@ describe("마당 선물 창의 물리(0.1.32)", () => {
     expect(lifts()).toEqual([true, false]);
     run(3000);
     h.invoke.mockClear();
+  h.draw.mockClear();
     items([wallPic]); // 다시 걸려 있다
     hold(wallPic, 120, 0);
     run(1000); // 걸렸다
@@ -204,7 +209,6 @@ describe("마당 선물 창의 물리(0.1.32)", () => {
 describe("크리스마스 트리 끌기 — 선물처럼 모니터에 붙는다(사용자 2026-12-21)", () => {
   const tree: DecorItem = { id: "xmas:tree", shape, size: "medium", surface: "floor", u: 0.92, at: "screen" };
   const boxes = () => (h.invoke.mock.calls as unknown as [string, { boxes: number[][] }][]).filter(([c]) => c === "neko_decor_boxes").pop()?.[1].boxes;
-  const elsewhere = (v: { screen: string; x: number; y: number } | null) => act(() => h.handlers.get("neko-screen-elsewhere")!({ payload: v }));
 
   it("같은 모니터 안: 바닥에서 옆으로 끌어 놓으면 그 자리를 바로 저장한다(던지지도 걸지도 않는다)", () => {
     render(<NekoDecorScreen />);
@@ -244,16 +248,14 @@ describe("크리스마스 트리 끌기 — 선물처럼 모니터에 붙는다(
     expect(sent("neko-decor-move")).toHaveLength(1);
   });
 
-  it("다른 모니터 위에서 놓으면(Rust 가 알린 elsewhere) 그 모니터로 옮긴다: 저장은 메인 창이 하게 neko-screen-put-on 만 보내고 이 창에선 치운다", () => {
+  it("다른 모니터 위에서 놓으면 그 모니터로 옮긴다: 저장은 메인 창이 하게 neko-screen-put-on 만 보내고 이 창에선 치운다", () => {
     render(<NekoDecorScreen />);
     items([tree]);
     const [b] = decorBoxes([tree], { W: 1000, floorY: 560, scale: 1 }), x = b.x + b.w / 2, y = b.y + b.h / 2;
     pe("pointerdown", x, y);
-    for (let k = 1; k <= 4; k++) { clock += 40; pe("pointermove", x - 50 * k, y - 25 * k); }
-    elsewhere({ screen: "N", x: 120, y: 300 }); // 끄는 중 커서가 다른 모니터로(Rust)
-    clock += 40; pe("pointermove", x - 250, y - 125);
-    pe("pointerup", x - 250, y - 125);
-    expect(sent("neko-screen-put-on")).toEqual([{ id: "xmas:tree", screen: "N", x: 120, y: 300 }]);
+    for (let k = 1; k <= 4; k++) { clock += 40; pe("pointermove", x + (1120 - x) * k / 4, y + (300 - y) * k / 4); }
+    pe("pointerup", 1120, 300);
+    expect(sent("neko-screen-put-on")).toEqual([{ id: "xmas:tree", screen: "N", x: expect.closeTo(120, 3), y: expect.closeTo(300, 3) }]); // 물건 가운데가 있던 자리(그 모니터 기준)
     expect(sent("neko-decor-move")).toEqual([]);
     expect(boxes()).toEqual([]); // 이 창에선 사라졌다(메인 창이 다음 목록에서 뺀다)
   });
@@ -278,11 +280,57 @@ describe("크리스마스 트리 끌기 — 선물처럼 모니터에 붙는다(
   });
 });
 
+describe("모니터 사이로 끌기 — 네코 옮기듯이 바로 보인다(사용자 2026-12-30)", () => {
+  type Lift = { id: string; x: number; bottom: number; free?: boolean };
+  const lifts = () => ((h.draw.mock.calls.slice(-1)[0] as unknown[])[2] as { drag: Lift[] }).drag;
+  const carried = () => sentTo("neko-decor-N", "neko-decor-carry");
+  const tell = (ev: string, payload: unknown) => act(() => h.handlers.get(ev)!({ payload }));
+
+  it("놓기 전에 그 모니터 창이 그리고, 끝에 걸치면 두 창이 같은 자리를 저마다 그린다", () => {
+    render(<NekoDecorScreen />); items([toy]);
+    const [b] = decorBoxes([toy], { W: 1000, floorY: 560, scale: 1 }), x = b.x + b.w / 2, y = b.y + b.h / 2;
+    pe("pointerdown", x, y); clock += 40; pe("pointermove", 700, 300); run(64);
+    expect(carried()).toEqual([]); // 이 모니터 한가운데: 옆 창은 그릴 것이 없다
+    pe("pointermove", 999, 300); run(400);
+    const here = lifts()[0], there = carried().pop()!;
+    expect(here.x).toBeGreaterThan(1000 - b.w); expect(there.x as number).toBeCloseTo(here.x - 1000, 3); expect(there.bottom).toBeCloseTo(here.bottom, 3);
+    pe("pointermove", 1400, 300); run(400);
+    expect(carried().pop()).toMatchObject({ item: { id: "a" }, x: expect.closeTo(400, 0) }); expect(sent("neko-screen-put-on")).toEqual([]);
+    pe("pointerup", 1400, 300);
+    expect(sent("neko-screen-put-on")).toEqual([{ id: "a", screen: "N", x: expect.closeTo(400, 3), y: expect.closeTo(300, 3) }]); expect(carried().pop()).toMatchObject({ stay: true });
+  });
+  it("모니터를 건너는 순간 튀지 않고 미끄러진다. 도로 데려오면 저쪽 창은 바로 치운다", () => {
+    render(<NekoDecorScreen />); items([toy]);
+    const [b] = decorBoxes([toy], { W: 1000, floorY: 560, scale: 1 });
+    pe("pointerdown", b.x + b.w / 2, b.y + b.h / 2); clock += 40; pe("pointermove", 999, 300); run(400);
+    const before = lifts()[0].x; pe("pointermove", 1001, 300);
+    let last = before; for (let k = 0; k < 20; k++) { run(16); const now = lifts()[0].x; expect(now).toBeGreaterThanOrEqual(last - 1e-6); expect(now - last).toBeLessThan(12); last = now; }
+    expect(last).toBeGreaterThan(before + 25);
+    pe("pointermove", 500, 300); run(400); expect(carried().pop()).toMatchObject({ stay: false }); expect(lifts()[0].x).toBeCloseTo(500, 0);
+    pe("pointerup", 500, 300); expect(sent("neko-screen-put-on")).toEqual([]);
+  });
+  it("다른 모니터 위에서도 가만히 들고 있으면 거기에 걸린다", () => {
+    render(<NekoDecorScreen />); items([toy]);
+    const [b] = decorBoxes([toy], { W: 1000, floorY: 560, scale: 1 });
+    pe("pointerdown", b.x + b.w / 2, b.y + b.h / 2); clock += 40; pe("pointermove", 1700, 300); run(2000);
+    expect(sent("neko-decor-move")).toEqual([expect.objectContaining({ id: "a", screen: "N", surface: "wall" })]);
+  });
+  it("받는 창: 들려 온 것을 그대로 그리고, 여기에 놓으면 놓인 물건이 올 때까지 두고, 늦게 닿은 옛 소식은 흘린다", () => {
+    render(<NekoDecorScreen />); items([]);
+    tell("neko-decor-carry", { n: 5, item: toy, x: -8, bottom: 300, ring: 0 });
+    expect(lifts()).toEqual([expect.objectContaining({ id: "a", x: -8, bottom: 300, free: true })]);
+    tell("neko-decor-carry", { n: 4, item: toy, x: -40, bottom: 300, ring: 0 }); tell("neko-decor-carry", { n: 7, stay: true });
+    expect(lifts()).toEqual([expect.objectContaining({ x: -8 })]);
+    items([toy]); expect(lifts()).toEqual([]);
+    tell("neko-decor-carry", { n: 8, item: pic, x: 90, bottom: 300, ring: 0 }); tell("neko-decor-carry", { n: 9, stay: false }); expect(lifts()).toEqual([]);
+    tell("neko-decor-carry", { n: 10, item: pic, x: 90, bottom: 300, ring: 0 }); tell("neko-decor-carry", { n: 11, stay: true }); run(1200); expect(lifts()).toEqual([]); // 안 오면 치운다
+  });
+});
+
 describe("마당 눈사람 끌기 — 선물처럼 옮긴다(사용자 2026-12-21)", () => {
   const view = { id: "s1", u: 0.5, levels: 3, m: 1, W: 1000, H: 600, floorY: 560, scale: 1, accent: "#6a4fd3", dark: false };
   const snow = (v: unknown) => act(() => h.handlers.get("neko-snowman")!({ payload: v }));
   const boxes = () => (h.invoke.mock.calls as unknown as [string, { boxes: number[][] }][]).filter(([c]) => c === "neko_decor_boxes").pop()?.[1].boxes;
-  const elsewhere = (v: { screen: string; x: number; y: number } | null) => act(() => h.handlers.get("neko-screen-elsewhere")!({ payload: v }));
   beforeEach(() => {
     const ctx = new Proxy({} as Record<string, unknown>, {
       get: (t, k: string) => (k in t ? t[k] : /Gradient$/.test(k) ? () => ({ addColorStop() {} }) : () => {}),
@@ -322,9 +370,14 @@ describe("마당 눈사람 끌기 — 선물처럼 옮긴다(사용자 2026-12-2
     items([]); snow(view);
     pe("pointerdown", 500, 536);
     for (let k = 1; k <= 3; k++) { clock += 30; pe("pointermove", 500 + 100 * k, 536 - 33 * k); }
-    elsewhere({ screen: "N", x: 640, y: 200 }); // 끄는 중 커서가 다른 모니터로(Rust)
-    clock += 30; pe("pointermove", 820, 420);
-    pe("pointerup", 820, 420);
+    expect(sentTo("neko-decor-N", "neko-snowman-carry")).toEqual([]); // 아직 이 모니터 안
+    clock += 30; pe("pointermove", 1640, 200);
+    const [c] = sentTo("neko-decor-N", "neko-snowman-carry"); // 놓기 전에 그 모니터에 보인다
+    expect((c.to as number[])[0]).toBeCloseTo(640, 0); // 몸이 손 밑으로
+    expect(c).toMatchObject({ view: { id: "s1", W: 1600, H: 900, floorY: 860 } });
+    expect((c.from as number[])[0]).toBeLessThan(0); // 이 창에 있던 몸 자리(N 의 왼쪽 밖)에서 이어진다
+    pe("pointerup", 1640, 200);
+    expect(sentTo("neko-decor-N", "neko-snowman-carry").pop()).toMatchObject({ stay: true });
     const [p] = sent("neko-screen-put-on");
     expect(p).toMatchObject({ id: "s1", screen: "N", x: 640, y: 200 });
     expect(typeof p.gx).toBe("number"); expect(typeof p.gy).toBe("number");

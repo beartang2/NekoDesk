@@ -37,11 +37,14 @@ export function snowLayer(canvas: HTMLCanvasElement, o?: SnowLayerOptions): {
   boxes(): [number, number, number, number][];
   /** 눈사람을 눌렀나(눌렀으면 아직 아무 일 없다 — 안 끌고 떼면 호스트가 hit 로 부순다). 끌기: move(처음이면 집어 올린다) → release(놓는다: 그 자리 u 를 돌려주고 바닥으로 내려앉는다) 또는 leave(다른 모니터로 건너가 이 창에서 치운다) */
   grab(x: number, y: number): boolean;
-  move(x: number, y: number): void;
+  move(x: number, y: number, /** 손이 있는 다른 모니터: 몸이 이 창 밖으로 나간다 */ on?: import("./carry").MonitorRect): void;
   release(): { id: string; u: number } | null;
   leave(): void;
-  /** 들고 있는 눈사람(없으면 null) — 다른 모니터에 놓을 때 잡은 점(몸 바닥 가운데에서의 차이)을 알린다 */
-  holding(): { id: string; gx: number; gy: number } | null;
+  /** 들고 있는 눈사람(없으면 null) — 잡은 점(몸 바닥 가운데에서의 차이)과 지금 몸 자리·갈 자리([가운데 x, 바닥 y]) */
+  holding(): { id: string; gx: number; gy: number; from: [number, number]; to: [number, number] } | null;
+  /** 다른 모니터에서 들고 온 눈사람을 보인다(저쪽 창에 있던 몸 자리 from 에서 to 로, 이 창 px). 놓으면 set 이 와서 그 자리에서 내려앉고, 도로 데려가면 unvisit */
+  visit(v: SnowView, o: { from: [number, number]; to: [number, number] }): void;
+  unvisit(): void;
   /** 다른 모니터에서 끌려 올 눈사람이 떨어질 자리(이 창 x, 바닥 위 높이 px) */
   hint(h: { id: string; x: number; lift: number }): void;
   hit(x: number, y: number): string | null;

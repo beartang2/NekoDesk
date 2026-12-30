@@ -146,14 +146,6 @@ fn screens_info(screens: &[Screen], cat: Option<&Screen>) -> Screens {
     Screens { screens: list, main: screens.first().map(|s| uuid_str(&s.id)).unwrap_or_default(), cat: cat.map(|c| uuid_str(&c.id)) }
 }
 
-/// 끌던 마당 선물이 다른 모니터 위에 있다(`neko-screen-elsewhere`). x, y 는 그 모니터 왼쪽 위 기준.
-#[derive(Serialize, Clone, Debug, PartialEq)]
-struct Elsewhere {
-    screen: String,
-    x: f64,
-    y: f64,
-}
-
 /// 고양이가 걸어 나가는 쪽.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -259,8 +251,6 @@ struct State {
     decor_grab: Option<String>,
     /// 액자를 끄느라 선물 창 층으로 올린 액자 창(`wall_lift`). 다시 맞출 때도 그 층에 둔다.
     wall_lift: Option<String>,
-    /// 마지막으로 알린 끌던 선물의 다른 모니터 자리.
-    elsewhere: Option<Elsewhere>,
     /// 마지막으로 메인 창에 알린 모니터 목록.
     screens_sent: Option<Screens>,
     /// 캣타워: 마지막으로 읽은 보통 창들(앞에서부터)과 그때.
@@ -332,7 +322,6 @@ impl State {
         drag_out: false,
         decor_grab: None,
         wall_lift: None,
-        elsewhere: None,
         screens_sent: None,
         wins: Vec::new(),
         perch_at: None,
@@ -1361,25 +1350,10 @@ fn follow(app: &AppHandle, sent: &mut Option<[f64; 2]>, away_sent: &mut Option<S
             return true;
         }
     }
-    // 마당 선물을 끄는 중(고양이 창 = 엔진이 잡은 선물, 아니면 선물 창): 선물은 그 창의 모니터 끝에서 멈추고, 고양이도
-    // 커서를 따라 건너가지 않는다. 커서가 다른 모니터면 그 자리를 끄는 창에 알린다 — 놓으면 그 모니터로 옮긴다
-    // (remoteNeko). 놓는 순간엔 지우지 않는다(pointerup 이 늦게 닿아도 창이 자리를 알게). 창이 다음에 누를 때 지운다
-    let drag = if st.grabbing && !st.grab_cat {
-        Some((LABEL.to_string(), cur.rect))
-    } else {
-        st.decor_grab.as_ref().and_then(|l| st.screens.iter().find(|s| decor_label(&s.id) == *l || wall_label(&s.id) == *l).map(|s| (l.clone(), s.rect)))
-    };
-    if let Some((label, home)) = drag {
-        let e = under
-            .filter(|o| o.rect != home)
-            .map(|o| Elsewhere { screen: uuid_str(&o.id), x: p.mouse[0] - o.rect[0], y: p.mouse[1] - o.rect[1] });
-        if e != st.elsewhere {
-            st.elsewhere = e.clone();
-            let _ = app.emit_to(&label, "neko-screen-elsewhere", e);
-        }
+    // 마당 선물을 끄는 중(고양이 창 = 엔진이 잡은 선물, 아니면 선물 창)엔 고양이가 커서를 따라 건너가지 않는다. 선물이 모니터를
+    // 넘어가는 모습과 놓는 자리는 끄는 창이 포인터로 안다(src/neko/engine/carry.js)
+    if (st.grabbing && !st.grab_cat) || st.decor_grab.is_some() {
         other = None;
-    } else if !p.down {
-        st.elsewhere = None;
     }
     st.away = match (other, st.away) {
         (Some(to), Some((t, since))) if t.rect == to.rect => Some((t, since)),

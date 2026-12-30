@@ -19,7 +19,7 @@ import { useNekoStore } from "./nekoStore";
 import { breakSnowman, yardSnowman } from "./weather/snowman";
 import { TREE_ID, __resetXmasSpots, devSeason, setSeason, xmasU } from "./xmasDay";
 
-const scr = (cat: string) => ({ main: "A", cat, screens: [["A", 800], ["B", 1200]].map(([id, w]) => ({ id, layout: { w, h: 600, ground: 560 }, decor: `neko-decor-${id}` })) });
+const scr = (cat: string) => ({ main: "A", cat, screens: [["A", 800], ["B", 1200]].map(([id, w]) => ({ id, rect: [id === "A" ? 0 : 800, 0, w, 600], layout: { w, h: 600, ground: 560 }, decor: `neko-decor-${id}` })) });
 type View = { id: string; u: number; m: number; W: number; floorY: number; rot?: number[]; melting?: boolean; accent: string; props?: unknown };
 const snowSent = () => Object.fromEntries(tauri.sent.splice(0).filter(([, ev]) => ev === "neko-snowman").map(([to, , p]) => [to, p as View | null]));
 

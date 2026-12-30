@@ -213,6 +213,7 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
   // 끌어 옮기기·등장: pend = 눌렀지만 아직 안 끌었다 · hold = 들고 있다 · drop = 놓아서(또는 다른 모니터에서 와서) 내려앉는 중 · override = 옮긴 자리(메인 창이 저장한 값이 올 때까지) ·
   // grow = 처음 나타나는 중 · hint = 다른 모니터에서 떨어져 올 자리 · leftId = 다른 모니터로 건너가 이 창에서 치운 눈사람 · squash = 내려앉아 찌그러진 정도(스프링)
   let pend = null, hold = null, drop = null, override = null, grow = null, hint = null, leftId = null, squash = 0, squashV = 0, lastLift = 0, freshWall = 0;
+  let guest = false; // 다른 모니터에서 들고 와 보이는 중(visit) — 아직 이 모니터 것이 아니다
 
   const accent = () => (view ?? lastView)?.accent;
   /** 살랑·반짝·물방울을 시작할 때를 잡는다. 고양이 창이 같은 눈사람을 아직 그리는 동안(hold)은 가만히 — 가려 보이지 않을 움직임이 걷힐 때 튀어나오지 않게 */
@@ -438,7 +439,7 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
   function stepHold(s) {
     const px = hold.x;
     hold.x += (hold.tx - hold.x) * (1 - Math.exp(-s * 28));
-    hold.lift += (Math.max(hold.tl, PICK_LIFT * geo.S) - hold.lift) * (1 - Math.exp(-s * 22));
+    hold.lift += (hold.tl - hold.lift) * (1 - Math.exp(-s * 22));
     if (s > 0) hold.vx += ((hold.x - px) / s - hold.vx) * Math.min(1, s * 20);
     hold.tiltV += ((Math.max(-0.18, Math.min(0.18, -hold.vx / 4000)) - hold.tilt) * 220 - hold.tiltV * 16) * s;
     hold.tilt += hold.tiltV * s;
@@ -512,8 +513,23 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
     else { const next = quiet(); if (Number.isFinite(next)) timer = setTimeout(tick, Math.max(50, (next - t) * 1000)); }
   }
 
-  return {
+  /** 손(x, y)이 있는 모니터(on = [x, y, w, h, 바닥 y], 없으면 이 창) 안에서 몸이 갈 자리 [가운데 x, 바닥 y] */
+  const aim = (x, y, on) => {
+    const [ox, , w, , ground] = on ?? [0, 0, geo.W, geo.H, geo.floorY], m = Math.min(w / 2, 70 * geo.S);
+    return [Math.min(ox + w - m, Math.max(ox + m, x - hold.gx)), Math.min(y - hold.gy, ground - PICK_LIFT * geo.S)];
+  };
+  const follow = ([x, bottom]) => {
+    hold.tx = x; hold.tl = geo.floorY - bottom;
+    if (still()) { hold.x = hold.tx; hold.lift = hold.tl; }
+    rebuild(); paint(); drive();
+  };
+  /** 든(또는 떨어지는) 자리에서 tx 로 내려앉기 시작 */
+  const dropFrom = (h, tx) => { drop = { x: h.x, tx, lift: still() ? 0 : Math.max(0, h.lift), vy: 0, tilt: still() ? 0 : h.tilt, tiltV: h.tiltV, landed: false }; };
+
+  const layer = {
     set(next) {
+      if (guest && next?.id !== view.id) return; // 들고 와 보이는 동안 '이 모니터엔 없다'는 소식은 흘린다
+      const landing = guest ? hold : null; guest = false; // 여기에 놓았다: 들려 있던 자리에서 내려앉는다
       if (next) { geo = { W: next.W, H: next.H, floorY: next.floorY, S: Math.min(1.4, Math.max(0.35, next.scale || 1)) }; pix = next.pixel || null; }
       const to = next && next.id !== broken && next.id !== leftId ? next : null;
       if (leftId && next?.id !== leftId) leftId = null; // 메인 창이 알아챘다(이 모니터엔 이제 없다): 나중에 다시 오면 그린다
@@ -525,6 +541,7 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
       if (fresh) { shown = to.m; t = 0; away = null; fall = {}; pend = hold = drop = override = grow = null; squash = squashV = 0; freshWall = performance.now(); }
       if (override && to && Math.abs(to.u * geo.W - override.x) < 1.5) override = null; // 메인 창이 옮긴 자리를 저장했다
       view = to;
+      if (landing && view) { hold = hint = null; override = { x: view.u * geo.W, t0: t }; dropFrom(landing, override.x); }
       if (view && (fresh || (held && !view.hold))) arm(); // 새 눈사람이거나 고양이 창의 그림이 걷혔다: 조금 있다 움직이기 시작
       if (view) lastView = null;
       if (!geo) return;
@@ -548,25 +565,37 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
       pend = { gx: x - balls[0].x, gy: y - geo.floorY }; // 잡은 점이 몸 바닥 가운데에서 얼마 떨어졌나(들고 있는 동안 그대로)
       return true;
     },
-    move(x, y) {
+    move(x, y, on) {
       if (!pend && !hold) return;
       if (!hold) { hold = { gx: pend.gx, gy: pend.gy, x: balls[0].x, lift: 0, vx: 0, tilt: 0, tiltV: 0, tx: 0, tl: 0 }; pend = null; override = null; }
-      hold.tx = clampX(x - hold.gx); hold.tl = Math.max(0, geo.floorY - (y - hold.gy));
-      if (still()) { hold.x = hold.tx; hold.lift = hold.tl; }
-      rebuild(); paint(); drive();
+      follow(aim(x, y, on));
+    },
+    /** 다른 모니터에서 들고 온 눈사람(v — 이 창 크기에 맞춘 것)을 보인다. 저쪽 창에 있던 몸 자리 from 에서 이어져 to 로 간다(둘 다 [가운데 x, 바닥 y] — 끄는 창이 정해 두 창이 같은 자리를 그린다). 놓으면 set 이 온다, 도로 데려가면 unvisit */
+    visit(v, { from, to }) {
+      if (!guest) {
+        if (view || v.id === broken) return;
+        leftId = null; layer.set({ ...v, hold: false }); guest = true;
+        hold = { gx: 0, gy: 0, x: from[0], lift: geo.floorY - from[1], vx: 0, tilt: 0, tiltV: 0, tx: 0, tl: 0 };
+      }
+      follow(to);
+    },
+    unvisit() {
+      if (!guest) return;
+      guest = false; view = hold = override = null; balls = [];
+      paint(); onChange(); drive();
     },
     release() {
       if (pend) { pend = null; return null; } // 안 끌고 뗐다
       if (!hold || !view) return null;
       const tx = hold.tx;
       override = { x: tx, t0: t };
-      drop = { x: hold.x, tx, lift: still() ? 0 : hold.lift, vy: 0, tilt: still() ? 0 : hold.tilt, tiltV: hold.tiltV, landed: false };
+      dropFrom(hold, tx);
       hold = null;
       rebuild(); paint(); drive();
       return { id: view.id, u: tx / geo.W };
     },
-    /** 들고 있는 눈사람(없으면 null): 다른 모니터에 놓을 때 잡은 점을 알린다 */
-    holding: () => (hold && view ? { id: view.id, gx: hold.gx, gy: hold.gy } : null),
+    /** 들고 있는 눈사람(없으면 null): 잡은 점, 지금 몸 자리(from)와 갈 자리(to) — 다른 모니터에 보이고 놓을 때 알린다 */
+    holding: () => (hold && view ? { id: view.id, gx: hold.gx, gy: hold.gy, from: [hold.x, geo.floorY - hold.lift], to: [hold.tx, geo.floorY - hold.tl] } : null),
     leave() {
       if (!view) return;
       leftId = view.id;
@@ -576,6 +605,7 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
     },
     /** 다른 모니터에서 끌려 온 눈사람이 떨어질 자리(그 모니터 선물 창 x, 바닥 위 높이 px) — 눈사람이 오면 거기서부터 내려앉는다 */
     hint(h) {
+      if (guest) return; // 들려 있던 자리에서 내려앉는다(set)
       hint = { ...h, at: performance.now() };
       if (view && hint.id === view.id && performance.now() - freshWall < 1500) { startArrival(hint); hint = null; rebuild(); paint(); drive(); }
     },
@@ -596,4 +626,5 @@ export function snowLayer(canvas, { onChange = () => {}, still = () => false, ra
     peek: () => ({ sway: sway(), fallen: Object.keys(fall).filter((k) => fall[k].lie), falling: Object.keys(fall).filter((k) => !fall[k].lie), lie: Object.fromEntries(Object.entries(fall).filter(([, f]) => f.lie).map(([k, f]) => [k, [f.part.x, f.part.y]])), glint: glint.left > 0, drops: drops.length, ripples: ripples.length, bits: bits.length, ghost: !!ghost, away: !!away, m: shown, held: !!hold, dropping: !!drop, growing: !!grow, lift: liftNow(), tilt: hold ? hold.tilt : drop ? drop.tilt : 0, squash, x: posX() }),
     destroy() { cancelAnimationFrame(raf); clearTimeout(timer); },
   };
+  return layer;
 }

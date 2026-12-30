@@ -9,7 +9,9 @@ import { CatMenu } from "../room/CatMenu";
 import { BURST_MS } from "../voxel/voxel-burst";
 import { CAST_MS } from "../voxel/voxel-wizard";
 import { playYardMorph } from "./yardMorph";
+import { carryOut, rectFrom, type Other } from "./carryOut";
 import { createNeko, type NekoController, type NekoEvents, type NekoMood, type NekoPose } from "../engine/neko-engine";
+import { reaches } from "../engine/carry";
 import { isGrabPress } from "../engine/press";
 import type { SnapBackdrop } from "../engine/backdrop-grid";
 import { useTrackpadPet } from "../../hooks/useTrackpadPet";
@@ -43,7 +45,7 @@ type Side = "left" | "right";
 type Monitors = Parameters<NekoController["setMonitors"]>[0];
 interface Moved { layout: Layout; shift: [number, number]; monitors: Monitors }
 /** 모니터 목록(neko-screens)에서 여기서 쓰는 것: 전역 자리·바닥과 고양이가 있는 모니터 */
-interface Screens { screens: { id: string; rect: [number, number, number, number]; layout: Layout }[]; cat: string | null }
+interface Screens { screens: { id: string; rect: [number, number, number, number]; layout: Layout; decor: string }[]; cat: string | null }
 type Perches = Parameters<NekoController["setPerches"]>[0];
 /** 개발 빌드 캣타워 표시(설정 › 개발자, 기본 꺼짐): 창마다 자리·앱·층·발판이 없는 까닭과 그때 발판(초록)·벽(파랑)·아래쪽 면(주황)(Rust neko-screen-perch-debug) */
 interface PerchDebug { win: number; owner: string; layer: number; rect: [number, number, number, number]; why: string | null }
@@ -263,11 +265,13 @@ export function NekoScreen() {
       void invoke("neko_screen_held", { at: h, late: ctrl.lateMoves }).catch(() => {});
     };
     let monitorsKey = "";
+    let monitors: Other[] = []; // setMonitors 에 준 것과 같은 차례(고양이 모니터도 든다)
     const setMonitors = (s: Screens | null) => {
       const own = s?.screens.find((o) => o.id === s.cat), key = JSON.stringify(s?.screens.map((o) => [o.rect, o.layout.ground]));
       if (!s || !own || key === monitorsKey) return;
       monitorsKey = key;
-      ctrl.setMonitors(s.screens.map(({ rect: [x, y, w, h], layout }) => [x - own.rect[0], y - own.rect[1], w, h, y - own.rect[1] + layout.ground]));
+      monitors = s.screens.map((o) => ({ id: o.id, decor: o.decor, rect: rectFrom(own, o) }));
+      ctrl.setMonitors(monitors.map((o) => o.rect));
     };
     // 캣타워(neko_perch.rs): 고양이 자리(크게 움직였을 때만)와 올라탄 창 번호를 Rust 에 — 근처면 창을 자주 읽고, 올라탄 창은 따라 읽어 움직이면 같이 태운다
     let catSent: [number, number] | null = null;
@@ -366,10 +370,7 @@ export function NekoScreen() {
     };
     window.addEventListener("contextmenu", onContext);
     // 누른 채 움직이는 동안은 쓰다듬기가 아니다(선물을 끌어 고양이 위를 비빔). 고양이 잡기는 grab·drop 이 따로 막는다
-    // 끌던 선물이 다른 모니터 위에 있나(Rust neko-screen-elsewhere). 놓을 때 엔진의 decorMove(이 화면 끝 자리) 대신
-    // 그 모니터로 옮긴다. 새로 누를 때 지운다
-    let elsewhere: { screen: string; x: number; y: number } | null = null;
-    const onPress = (e: PointerEvent) => { if (!isGrabPress(e)) return; elsewhere = null; pressed = true; petRef.current.setPressed(true); };
+    const onPress = (e: PointerEvent) => { if (!isGrabPress(e)) return; pressed = true; petRef.current.setPressed(true); };
     const onRelease = () => { pressed = false; petRef.current.setPressed(false); };
     window.addEventListener("pointerdown", onPress, true);
     window.addEventListener("pointerup", onRelease, true);
@@ -411,6 +412,20 @@ export function NekoScreen() {
         .catch(() => ctrl.setEdges(CLOSED));
     });
 
+    // 네코가 갖고 놀던 물건을 끌어 모니터 끝에 걸치거나 넘긴다: 걸친 몫은 그 모니터 선물 창이 그리고, 거기서 놓으면 그 모니터로 옮긴다
+    const carry = carryOut<{ item: NonNullable<NekoEvents["decorCarry"]>["item"]; x: number; bottom: number; ring: number }>("neko-decor-carry");
+    const offCarry = ctrl.on("decorCarry", (c) => {
+      if (!c) { carry.end(); return; }
+      const { item, x, bottom, ring } = c;
+      carry.show(monitors.filter(({ rect }) => (rect[0] !== 0 || rect[1] !== 0) && reaches(rect, x, bottom, c.w, c.h)), ({ rect }) => ({ item, x: x - rect[0], bottom: bottom - rect[1], ring }));
+    });
+    const offPutOn = ctrl.on("decorPutOn", ({ id, on, x, y }) => {
+      const to = monitors[on];
+      if (!to) return;
+      void emitTo("main", "neko-screen-put-on", { id, screen: to.id, x, y }).catch(() => {});
+      carry.end(to.id);
+    });
+
     const offEngine = FORWARD.map((ev) =>
       ctrl.on(ev, (payload: unknown) => {
         // 잡고 흔드는 건 쓰다듬기가 아니다: 잡힌 동안과 떨어지는 동안(held)은 결을 세지 않는다
@@ -420,11 +435,6 @@ export function NekoScreen() {
           // 엔진이 멈췄다: 클릭을 막은 채 굳지 않게 숨는다
           void invoke("neko_screen_catch", { on: false }).catch(() => {});
           void getCurrentWindow().hide().catch(() => {});
-        }
-        if (ev === "decorMove" && elsewhere) {
-          void emitTo("main", "neko-screen-put-on", { id: (payload as { id: string }).id, ...elsewhere }).catch(() => {});
-          elsewhere = null;
-          return;
         }
         toMain({ ev, payload: ev === "error" ? String(payload) : payload });
       }),
@@ -548,7 +558,6 @@ export function NekoScreen() {
       me.listen<number>("neko-screen-fps", ({ payload }) => { maxFps = payload; fps(); }),
       me.listen("neko-screen-ping", () => { towerSent = null; void emitTo("main", "neko-screen-ready").catch(() => {}); }),
       me.listen("neko-screen-press-out", () => { setMenu(null); closeArch(); }), // 다른 데를 눌렀다
-      me.listen<{ screen: string; x: number; y: number } | null>("neko-screen-elsewhere", ({ payload }) => { elsewhere = payload; }),
       // 주변 살피기(neko.look, 메인 창): 고양이 자리·화면 크기·올라앉은 창 번호만 돌려준다(창 이름·내용은 안 다룬다)
       me.listen("neko-look-ask", () => {
         const r = ctrl.region, win = ctrl.perch ? Number(ctrl.perch.split(":")[0]) : null;
@@ -579,6 +588,7 @@ export function NekoScreen() {
       window.removeEventListener("pointerup", onRelease, true);
       window.removeEventListener("pointercancel", onRelease, true);
       offEngine.forEach((off) => off());
+      offCarry(); offPutOn(); carry.end();
       offs.forEach((p) => void p.then((off) => off()).catch(() => {}));
       ctrl.destroy();
       ctrlRef.current = null;

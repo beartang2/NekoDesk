@@ -196,6 +196,10 @@ export interface NekoEvents {
   decorMenu: { id: string; x: number; y: number };
   /** 선물함에 없는 물건(크리스마스 트리·상자, id "xmas:…")을 눌렀다 — 옮기지 않고 눌러 보기만 한다 */
   decorTap: { id: string };
+  /** 마당에서 끄는 물건의 지금 자리(이 창 px, 크기 w×h) — 다른 모니터에 걸친 몫은 그 모니터 선물 창이 그린다. 끝나면 null */
+  decorCarry: { item: import("./decor-draw").DecorItem; x: number; bottom: number; w: number; h: number; ring: number } | null;
+  /** 끌던 물건을 다른 모니터(setMonitors 의 on 번째) 위에서 놓았다. x, y = 그 모니터에서 물건 가운데 */
+  decorPutOn: { id: string; on: number; x: number; y: number };
   /**
    * 화면 모드(world)만: 엔진이 지금 그리는 선물 id 전부(입에 묾·뒤에 숨기·굴림·옮김·흔들림·끌기). 바뀔 때만, 처음엔 없음.
    * 나머지는 선물 창이 그린다 — 선물 창은 이 id 를 빼고 그린다. 빠진 id 는 엔진이 0.3초 더 그려 바꿔 그리는 틈을 메운다

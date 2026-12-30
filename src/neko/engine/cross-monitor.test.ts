@@ -255,3 +255,21 @@ test("모니터가 하나뿐이거나 막힌 끝이면 예전처럼 안쪽에 �
   expect(r.held[1]).toBeCloseTo(31.5, 0);
   r.n.destroy();
 });
+
+test("네코가 갖고 놀던 물건을 끌어 넘겨도 놓기 전에 다른 모니터에 보이고, 놓은 모니터로 옮긴다(사용자 2026-12-30)", () => {
+  Object.assign(window, { innerWidth: A.rect[2], innerHeight: A.rect[3] });
+  const cv = document.createElement("canvas"), n = createNeko(cv, { transparent: true, world: true, scale: 1 }) as Engine;
+  n.setGround(A.ground); n.setMonitors(monitorsFrom(A)); n.setWander(false);
+  const shape = { v: 1, parts: [{ t: "circle", x: 0, y: -8, r: 8, c: "red" }] };
+  n.setDecor([{ id: "a", shape, size: "large", surface: "floor", u: 0.5, at: "screen" }] as never); n.step(30);
+  const seen: ({ x: number; bottom: number } | null)[] = [], put: unknown[] = [], moved: unknown[] = []; let held: string[] = [];
+  n.on("decorCarry", (c) => { seen.push(c); }); n.on("decorPutOn", (p) => { put.push(p); }); n.on("decorMove", (m) => { moved.push(m); }); n.on("decorHeld", (h) => { held = h; });
+  const point = (type: string, x: number, y: number) => cv.dispatchEvent(Object.assign(new MouseEvent(type, { clientX: x, clientY: y }), { pointerId: 1, pointerType: "mouse" }));
+  const [g] = n.stage.gifts; // 누르는 칸은 그릴 때 정해진다(시험은 안 그린다)
+  point("pointerdown", g.x, g.bottom - g.h / 2); point("pointermove", 1000, 500); n.step(5);
+  expect(held).toEqual(["a"]); expect(seen[seen.length - 1]).toMatchObject({ x: 1000 });
+  point("pointermove", 2200, 500); n.step(120);
+  const last = seen[seen.length - 1]!; expect(last.x).toBeGreaterThan(2100); expect(put).toEqual([]);
+  point("pointerup", 2200, 500); n.step(5);
+  expect(put).toEqual([{ id: "a", on: 1, x: expect.closeTo(last.x - B.rect[0], 0), y: expect.any(Number) }]); expect(moved).toEqual([]); expect(seen[seen.length - 1]).toBeNull(); expect(held).toEqual([]);
+});

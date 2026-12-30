@@ -153,7 +153,7 @@ describe("remoteNeko(대리 컨트롤러)", () => {
     const at = (u: number, screen: string): GiftPlacement => ({ surface: "floor", u, at: "screen", screen });
     const gift = (id: string, placed: GiftPlacement) => ({ id, at: "", title: id, body: "", shape: validateShape(null), placed });
     useNekoGifts.setState({ gifts: [gift("a", at(0.1, "A")), gift("b", at(0.2, "A")), gift("c", at(0.3, "B"))] });
-    const scr = (cat: string) => ({ main: "A", cat, screens: ["A", "B"].map((id) => ({ id, layout: { w: 800, h: 600, ground: 560 }, decor: `neko-decor-${id}` })) });
+    const scr = (cat: string) => ({ main: "A", cat, screens: ["A", "B"].map((id, i) => ({ id, rect: [i * 800, 0, 800, 600], layout: { w: 800, h: 600, ground: 560 }, decor: `neko-decor-${id}` })) });
     const items = () => Object.fromEntries(tauri.sent.splice(0).filter(([, ev]) => ev === "neko-decor-items")
       .map(([to, , p]) => [to, (p as { items: { id: string }[] }).items.map((d) => d.id)]));
     tauri.sent.splice(0);
@@ -178,7 +178,7 @@ describe("remoteNeko(대리 컨트롤러)", () => {
   it("액자 창: 벽에 건 것(액자)은 모니터마다 액자 창(앱 창 아래 층)으로, 나머지는 선물 창으로(사용자: 액자는 다른 창 뒤로)", () => {
     const gift = (id: string, placed: GiftPlacement, frame = false) => ({ id, at: "", title: id, body: "", shape: validateShape(null), placed, ...(frame ? { frame: true as const } : {}) });
     useNekoGifts.setState({ gifts: [gift("ball", { surface: "floor", u: 0.1, at: "screen", screen: "A" }), gift("pic", { surface: "wall", u: 0.4, v: 0.13, at: "screen", screen: "A" }, true)] });
-    const scr = { main: "A", cat: "A", screens: [{ id: "A", layout: { w: 800, h: 600, ground: 560 }, decor: "neko-decor-A", wall: "neko-wall-A" }] };
+    const scr = { main: "A", cat: "A", screens: [{ id: "A", rect: [0, 0, 800, 600], layout: { w: 800, h: 600, ground: 560 }, decor: "neko-decor-A", wall: "neko-wall-A" }] };
     tauri.sent.splice(0);
     tauri.handlers.get("neko-screens")?.({ payload: scr });
     const got = Object.fromEntries(tauri.sent.filter(([, ev]) => ev === "neko-decor-items").map(([to, , p]) => [to, (p as { items: { id: string }[] }).items.map((d) => d.id)]));
@@ -187,7 +187,7 @@ describe("remoteNeko(대리 컨트롤러)", () => {
 
   it("선물함에서 마당에 새로 놓으면(모니터 모름) 고양이가 있는 모니터로 적는다. 이미 마당에 있던 건 그대로", () => {
     const gift = (id: string, placed?: GiftPlacement) => ({ id, at: "", title: id, body: "", shape: validateShape(null), ...(placed ? { placed } : {}) });
-    const scr = { main: "A", cat: "B", screens: ["A", "B"].map((id) => ({ id, layout: { w: 800, h: 600, ground: 560 }, decor: `neko-decor-${id}` })) };
+    const scr = { main: "A", cat: "B", screens: ["A", "B"].map((id, i) => ({ id, rect: [i * 800, 0, 800, 600], layout: { w: 800, h: 600, ground: 560 }, decor: `neko-decor-${id}` })) };
     tauri.handlers.get("neko-screens")?.({ payload: scr });
     // 막 불러온 것(예전에 놓아 모니터가 없음)은 건드리지 않는다
     useNekoGifts.setState({ gifts: [gift("old", { surface: "floor", u: 0.2, at: "screen" }), gift("new")] });

@@ -306,10 +306,11 @@ export function paintDecor(g, shape, L, geom, o = {}) {
 /** 놓인 물건(setDecor 와 같은 모양) → 그릴 자리 목록. 모양이 이상하면 검사에서 기본 모양으로 바뀐다.
  *  drag = { id, x, bottom }: 끄는 물건은 그 자리(clampDrag 로 묶은 값)에 들어 올린 모양으로 */
 function layoutAll(items, geom, drag) {
+  const lifts = [drag].flat().filter(Boolean); // 여럿일 수 있다(여기서 날아가는 것 + 다른 모니터에서 들고 온 것)
   return byPlaced(items).filter((d) => d && d.id != null && Number.isFinite(d.u)).map((d) => {
-    const shape = validateShape(d.shape), dims = decorDims(shape, decorK(shape, d.size, d.scale, d.at, geom).k, geom.S), id = String(d.id);
-    if (drag && String(drag.id) === id) {
-      const [x, bottom] = clampDrag(dims.h, geom, drag.x, drag.bottom);
+    const shape = validateShape(d.shape), dims = decorDims(shape, decorK(shape, d.size, d.scale, d.at, geom).k, geom.S), id = String(d.id), drag = lifts.find((o) => String(o.id) === id);
+    if (drag) {
+      const [x, bottom] = drag.free ? [drag.x, drag.bottom] : clampDrag(dims.h, geom, drag.x, drag.bottom); // free: 모니터 끝에 걸쳤거나 넘어갔다(carry)
       // 던져 날아가거나 굴러가는 중(fly)은 들어 올린 모양 없이 돈다(rot). 든 것은 아직 안 걸렸다 — 압정은 걸린 뒤에(링이 다 찬 뒤)
       return { id, shape, L: { ...dims, x, bottom, onFloor: liftedOnFloor(bottom, geom), pin: false }, lifted: !drag.fly, fly: !!drag.fly, rot: drag.rot || 0, ring: drag.fly ? 0 : drag.ring || 0 };
     }
@@ -421,5 +422,5 @@ export function dragDecor(items, view, id, x, bottom) {
   const geom = geomOf(view), it = layoutAll(items, geom, { id: String(id), x, bottom }).find((o) => o.id === String(id)); // 든 모양(누운 액자도 세운 칸)
   if (!it) return null;
   const [cx, cb] = clampDrag(it.L.h, geom, x, bottom), at = items.find((d) => String(d.id) === String(id))?.at;
-  return { x: cx, bottom: cb, spot: hungSpot(spotOf(cx, cb, it.L.h, geom), it.L.h, geom, it.L.w, at) }; // 벽이면 창을 비킨 자리
+  return { x: cx, bottom: cb, w: it.L.w, h: it.L.h, spot: hungSpot(spotOf(cx, cb, it.L.h, geom), it.L.h, geom, it.L.w, at) }; // 벽이면 창을 비킨 자리
 }

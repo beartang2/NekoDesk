@@ -29,6 +29,7 @@ import * as WP from "./weather-play.js";
 import { SNOW_R, stackYs } from "./snowman.js";
 import { paintBackdrop } from "./backdrop-grid.js";
 import { boxOf, pointIn } from "./local-box.js";
+import { carryTo, otherAt, slipStep } from "./carry.js";
 import { isGrabPress } from "./press.js";
 import { Doorway } from "./doorway.js";
 import { actingOf } from "./act-pose.js";
@@ -3335,7 +3336,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function decorLayout(d) {
     const { bd, u, w, h } = decorDims(d.shape, d.k), drag = !!decorDrag && decorDrag.id === d.id;
     let [x, bottom] = d.px || decorAt(d, h);
-    if (drag) { x = decorDrag.x; bottom = decorDrag.bottom; }
+    if (drag) { x = decorDrag.x + (decorDrag.slip ? decorDrag.slip[0] : 0); bottom = decorDrag.bottom + (decorDrag.slip ? decorDrag.slip[1] : 0); }
     const onTop = !drag && !d.px && d.surface === "furniture" && HOLD_TOPS.some((t) => t.fid === d.fid && t.i === d.fi);
     // 바닥의 액자는 떨어진 것: 옆으로 눕는다(사용자가 다시 벽에 걸 때까지) — 칸 가로세로를 바꾸고 바닥에 붙인다(그림은 drawDecorItem 이 90° 돌린다)
     if (d.frame && d.surface === "floor" && !drag && !d.fall) return { bd, u, w: h, h: w, h0: h, lie: true, x, bottom: d.px ? d.px[1] : BASE_Y, drag, onFloor: true };
@@ -3388,7 +3389,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const g = decorDrag, d = g && decor.find((o) => o.id === g.id);
     if (!d || g.placed || g.toss) return; // 복셀 방: 거는 것은 꾸미기 모드에서
     const dm = decorDims(d.shape, d.k), spot = spotOf(g.x, g.bottom, dm.h);
-    g.hang = DD.hangStep(g.hang, { x: g.x, bottom: g.bottom, wall: spot.surface === "wall", started: !!g.started }, time * 1000);
+    g.hang = DD.hangStep(g.hang, { x: g.x, bottom: g.bottom, wall: spot.surface === "wall" && !g.on, started: !!g.started }, time * 1000);
     if (!g.hang || g.hang.p < 1) return;
     if (g.hold) clearTimeout(g.hold.t);
     const hung = DD.hungSpot(spot, dm.h, geomNow(), dm.w, d.at);
@@ -3396,6 +3397,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     emit("decorMove", { id: d.id, ...hung, rot: 0 });
     try { g.el.releasePointerCapture(g.pointerId); } catch { /* 이미 끝난 포인터 */ }
     g.el.classList.remove("dragging"); decorDrag = null; emit("hold", false);
+  }
+  /** 마당에서 끄는 물건이 모니터 끝에 걸치거나 넘어갔다: 다른 모니터 몫은 그 모니터 선물 창이 그린다 — 스텝마다 자리를 알리고(decorCarry), 끝나면 null */
+  let dragOutTold = false;
+  function dragOutStep(dt) {
+    const g = decorDrag, d = g && MONITORS && g.started && !g.toss && decor.find((o) => o.id === g.id);
+    if (!d) { if (dragOutTold) { dragOutTold = false; emit("decorCarry", null); } return; }
+    if (g.slip) slipStep(g.slip, dt);
+    const L = decorLayout(d); dragOutTold = true;
+    emit("decorCarry", { item: { id: d.id, shape: d.shape, size: d.size, scale: d.scale, at: d.at, frame: d.frame, surface: "floor", u: d.u }, x: L.x, bottom: L.bottom, w: L.w, h: L.h, ring: g.hang ? g.hang.p : 0 });
   }
   /** 고양이 뒤에 그릴 물건들(front: 뒤에 숨기 동안 앞에 그릴 것은 빼고). 누르기 판정용 칸도 여기서 정한다.
    *  wall: 벽에 건 것만(true)·그 밖(false) — 벽 선물은 가구 뒤라 따로(onWall).
@@ -3475,7 +3485,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   }
   /** 놓아 둔 물건의 움직임: 흔들림이 가라앉고, 굴러가는 건 구르다 선다 */
   function decorStep(dt) {
-    hangStep();
+    hangStep(); dragOutStep(dt);
     if (WORLD) syncHeld();
     for (const d of decor) {
       d.wob.step(0, 160, 7, dt);
@@ -10743,7 +10753,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       if (!decorDrag.started && Math.hypot(px - decorDrag.sx, py - decorDrag.sy) > HOLD_SLOP) decorDrag.started = true;
       if (decorDrag.toss) { decorDrag.x = x; decorDrag.bottom = y; return; } // 손을 따라가는 것은 저쪽이 한다(pointMap 이 든 물건의 자리를 준다)
       const d = decor.find((o) => o.id === decorDrag.id), h = d ? decorDims(d.shape, d.k).h : 0;
-      const [nx, nb] = DD.clampDrag(h, geomNow(), x - decorDrag.dx, y - decorDrag.dy), now = performance.now();
+      const on = WORLD && MONITORS ? otherAt(MONITORS, x, y) + 1 : 0; // 커서가 올라간 다른 모니터(번호 + 1, 이 모니터면 0)
+      const [nx, nb] = carryTo(on ? MONITORS[on - 1] : null, geomNow(), h, x - decorDrag.dx, y - decorDrag.dy), now = performance.now();
+      if (on !== (decorDrag.on || 0)) { const s = decorDrag.slip || [0, 0]; decorDrag.on = on; decorDrag.slip = [s[0] + decorDrag.x - nx, s[1] + decorDrag.bottom - nb]; decorDrag.x = nx; decorDrag.bottom = nb; } // 건너며 튄 만큼은 미끄러진다
       const ds = Math.max(0.008, (now - (decorDrag.mt ?? now - 16)) / 1000); // 놓을 때 던지는 속도(액자 아닌 걸 벽 쪽에 놓으면)
       decorDrag.vx = lerp(decorDrag.vx ?? 0, (nx - decorDrag.x) / ds, 0.5); decorDrag.vy = lerp(decorDrag.vy ?? 0, (nb - decorDrag.bottom) / ds, 0.5);
       if (Math.hypot(nx - decorDrag.x, nb - decorDrag.bottom) > 2) { decorDrag.moved = true; if (d) d.rot = 0; } // 그냥 누르고 뗀 건 옮긴 게 아니다(누운 액자를 건드려도 그대로)
@@ -10777,7 +10789,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       if (decorDrag.hold) clearTimeout(decorDrag.hold.t);
       const d = decor.find((o) => o.id === decorDrag.id), toss = decorDrag.toss;
       if (toss) { if (!d) tosser?.drop(); else if (letGo(d)) decorDrag.moved = true; }
-      else if (d) {
+      else if (d && decorDrag.on && MONITORS) { // 다른 모니터 위에서 놓았다: 그 모니터로 옮긴다(호스트). 이 창에선 바로 빠진다
+        const on = decorDrag.on - 1, [ox, oy] = MONITORS[on];
+        emit("decorPutOn", { id: d.id, on, x: decorDrag.x - ox, y: decorDrag.bottom - oy - decorDims(d.shape, d.k).h / 2 });
+        decor = decor.filter((o) => o !== d);
+      } else if (d) {
         if (decorDrag.moved) d.rot = 0; // 집어 옮기면 똑바로(던지면 0 에서 굴러간다). 누르고 떼기만 했으면 그 각도 그대로
         // 크리스마스 꾸밈(id "xmas:…" — 선물함에 없다): 바닥 위로만 놓고 던지지 않는다. 안 끌고 뗐으면 눌러 보기(상자 열기, decorTap)
         const xm = d.id.startsWith("xmas:");
