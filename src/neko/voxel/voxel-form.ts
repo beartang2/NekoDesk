@@ -5,6 +5,7 @@
  */
 import { rgbFor, type GiftPart, type GiftShape, type GiftColor } from "../engine/gift-shape";
 import { Grid, family, type Cell, type Chunk } from "./voxel-grid";
+import { isBase, isGlowMark, isOrb, skinsOf } from "./voxel-read";
 
 /** vessel 위가 뚫린 그릇, round 돌려 깎은 것, ring 가운데가 뚫린 고리, flat 얇은 판, auto 그림을 보고 */
 export type Form = "vessel" | "round" | "ring" | "flat" | "auto";
@@ -12,16 +13,16 @@ export interface About { title?: string; body?: string }
 
 // 위에서부터 먼저 맞는 것. "컵케이크"·"공책"처럼 다른 낱말을 품은 이름이 있어 순서가 뜻이 있다
 const WORDS: [Form, RegExp][] = [
-  ["auto", /공책|책|노트|상자|박스|가방|book|box/i],
+  ["auto", /공책|책|노트|상자|박스|가방|무드등|수면등|조명|등불|랜턴|book|box|lantern/i],
   ["round", /컵케이크|머핀|cupcake|muffin/i],
   ["ring", /도넛|도너츠|반지|팔찌|목걸이|화환|리스|타이어|고리|훌라후프|donut|doughnut|(^|\s)ring|wreath/i],
   ["vessel", /컵|머그|찻잔|잔$|잔\s|그릇|사발|대접|접시|화분|바구니|양동이|냄비|꽃병|항아리|어항|둥지|mug|cup|bowl|basket|bucket|vase|(^|\s)pot/i],
   ["flat", /카드|편지|엽서|사진|책갈피|종이|우표|지도|포스터|스티커|나뭇잎|낙엽|단풍|잎|깃털|열쇠|깃발|동전|쿠키|card|letter|photo|leaf|feather|key|coin|cookie/i],
   ["round", /사과|귤|오렌지|복숭아|토마토|호박|수박|체리|딸기|감$|레몬|포도|공$|공\s|구슬|방울|알$|달걀|버섯|병$|병\s|유리병|전구|양초|촛불|종$|팽이|도토리|밤$|지구본|풍선|아이스크림|당근|램프|눈덩이|털실|실뭉치|apple|orange|ball|bead|egg|mushroom|bottle|bulb|candle|acorn|globe|balloon|lamp/i],
 ];
-/** 이름으로 먼저, 이름으로 모르면 설명으로 */
-export function formOf(about: About = {}): Form {
-  for (const text of [about.title, about.body]) if (text) for (const [f, re] of WORDS) if (re.test(text.trim())) return f;
+/** 이름으로 먼저, 이름으로 모르면 설명으로. orb = 받침 위에 선 둥근 것(voxel-read isOrb) — 설명에 스친 낱말("종이처럼 은은한")로 납작하게 누르거나 속을 파지 않는다 */
+export function formOf(about: About = {}, orb = false): Form {
+  for (const text of [about.title, about.body]) if (text) for (const [f, re] of WORDS) if (re.test(text.trim()) && !(orb && text === about.body && (f === "flat" || f === "vessel"))) return f;
   return "auto";
 }
 /** 그릇에 담긴 것의 색. 설명에 없으면 비어 있다 */
@@ -59,7 +60,7 @@ function depths(m: Mask) {
 
 /** 2D 그림 → 블록 덩어리들. about 이 있으면 그 물건답게. 액자 안의 그림(img)은 안 바꾼다(그림은 평면 그대로 건다) */
 export function gridOfFlat(shape: GiftShape, s: number, about: About = {}): Chunk[] {
-  const form = formOf(about), g = new Grid(s), still: Chunk = { grid: g, axis: [0, 0, 0] }, out = [still];
+  const g = new Grid(s), still: Chunk = { grid: g, axis: [0, 0, 0] }, out = [still];
   const masks = shape.parts.map((p, q): Mask => {
     const f = flat(p, s), at: [number, number][] = [], on = new Set<string>();
     for (let i = Math.floor(f.x0 / s); i < Math.ceil(f.x1 / s); i++) for (let j = Math.max(0, Math.floor(-f.y1 / s)); j < Math.ceil(-f.y0 / s); j++) if (f.in((i + 0.5) * s, -(j + 0.5) * s)) { at.push([i, j]); on.add(id(i, j)); }
@@ -67,6 +68,7 @@ export function gridOfFlat(shape: GiftShape, s: number, about: About = {}): Chun
     return { p, f, at, on, w: f.x1 - f.x0, h: f.y1 - f.y0, cell: { c: rgbFor(p.c), a: p.a ?? (p.m === "glass" ? 0.55 : 1), e: !!shape.glow && family(p.c) === family(shape.glow), q, ...(p.m ? { m: p.m } : {}) } };
   });
   const fixed = masks.filter((m) => !m.p.mv), body = fixed.filter((m) => !m.f.thin).reduce<Mask | null>((a, b) => (!a || b.at.length > a.at.length ? b : a), null);
+  const form = formOf(about, !!body && isOrb(fixed, body)), skins = body && form !== "ring" && form !== "flat" ? skinsOf(fixed, body) : []; if (skins.length) body!.cell = { ...skins[skins.length - 1].cell, q: body!.cell.q };
   // 얼굴: 나란한 두 눈이 있으면 앞을 보는 그림(눈·입은 앞에만), 눈이 하나면 옆모습(양옆에 하나씩)
   const eyes = fixed.filter((m) => m !== body && (m.p.t === "dot" || m.p.t === "circle") && m.p.r <= 2.6 && family(m.p.c) === "black" && m.p.a === undefined) as (Mask & { p: { x: number; y: number; r: number } })[];
   const facing = eyes.some((a) => eyes.some((b) => a !== b && Math.abs(a.p.y - b.p.y) < 2 && Math.abs(a.p.x - b.p.x) > a.p.r)), solids = new Set<string>();
@@ -81,6 +83,7 @@ export function gridOfFlat(shape: GiftShape, s: number, about: About = {}): Chun
     return false;
   };
   for (const m of masks) {
+    if (skins.includes(m)) continue;
     const { p, f, at, cell } = m, { deep, n } = depths(m), moving = !!p.mv, laid = !moving && m !== body && at.filter(([i, j]) => solids.has(id(i, j))).length / at.length > 0.6;
     // 고리·손잡이의 구멍: 앞서 놓은 동그라미와 가운데가 같은 작은 동그라미가 몸통 밖(또는 고리 물건)에 있으면 뚫는다
     if (laid && p.t === "circle") {
@@ -88,7 +91,7 @@ export function gridOfFlat(shape: GiftShape, s: number, about: About = {}): Chun
       if (outer && (form === "ring" || (form === "vessel" && outer !== body))) { for (const [i, j] of at) { for (let k = -24; k < 24; k++) g.set(i, j, k, null); solids.delete(id(i, j)); } continue; }
     }
     if (laid) {
-      const wrap = wraps(m), both = !facing && (form === "round" || form === "auto" || form === "flat" || eyes.includes(m as (typeof eyes)[number])), bump = !f.thin && n > 1 && !wrap && form !== "flat";
+      const wrap = wraps(m), both = !facing && (form === "round" || form === "auto" || form === "flat" || eyes.includes(m as (typeof eyes)[number])), bump = !f.thin && n > 1 && !wrap && form !== "flat" && !isGlowMark(p, shape.glow);
       for (const [i, j] of at) {
         if (wrap) { for (let k = -24; k < 24; k++) if (g.get(i, j, k)) g.set(i, j, k, cell); continue; }
         for (const dir of both ? ([1, -1] as const) : ([1] as const)) { const k = front(i, j, dir); if (k === null) { if (dir > 0) g.set(i, j, 0, cell); continue; } g.set(i, j, k, cell); if (bump) g.set(i, j, k + dir, cell); }
@@ -98,11 +101,13 @@ export function gridOfFlat(shape: GiftShape, s: number, about: About = {}): Chun
     }
     let to = still;
     if (moving) { const cx = (f.x0 + f.x1) / 2, cy = (f.y0 + f.y1) / 2; to = { grid: new Grid(s), mv: p.mv, axis: [p.ax ?? cx, -(p.ay ?? (p.mv === "swing" ? f.y0 : cy)), 0] }; out.push(to); }
+    const base = !!body && form !== "flat" && form !== "ring" && isBase(m, body);
+    if (base && body.f.round) { spinBody(g, m, null); at.forEach(([i, j]) => solids.add(id(i, j))); continue; }
     if (m === body && (form === "vessel" || form === "round")) { spinBody(g, m, form === "vessel" ? about : null); at.forEach(([i, j]) => solids.add(id(i, j))); continue; }
     // 각진 것: 폭의 0.4배쯤 되는 두께(얇은 판이 아니라 덩어리로), 모서리는 한 칸 깎는다
-    const plate = form === "flat" ? 1 : Math.max(1, Math.round((Math.min(m.w, m.h) * 0.4) / s)), slim = form === "ring" || (form === "vessel" && m !== body) ? Math.max(1, Math.round(n * 0.6)) : 99;
+    const plate = form === "flat" ? 1 : Math.max(1, Math.round((base ? Math.min(m.w * 0.5, Math.min(body.w, body.h) * 0.4) : Math.min(m.w, m.h) * 0.4) / s)), slim = form === "ring" || (form === "vessel" && m !== body) ? Math.max(1, Math.round(n * 0.6)) : 99;
     for (const [i, j] of at) {
-      const d = deep.get(id(i, j))!, full = f.dep ? Math.round(f.dep((i + 0.5) * s, -(j + 0.5) * s) / s) : f.round ? Math.round(Math.sqrt(Math.max(0, n * n - (n - d) ** 2))) : Math.min(plate, d + (plate > 2 ? 1 : 0));
+      const d = deep.get(id(i, j))!, full = f.dep ? Math.round(f.dep((i + 0.5) * s, -(j + 0.5) * s) / s) : f.round ? Math.round(Math.sqrt(Math.max(0, n * n - (n - d) ** 2))) : base ? plate : Math.min(plate, d + (plate > 2 ? 1 : 0));
       const h = Math.max(1, form === "flat" ? 1 : Math.min(slim, full));
       for (let k = -h; k < h; k++) to.grid.set(i, j, k, cell);
       if (!moving) solids.add(id(i, j));

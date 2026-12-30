@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validateShape } from "../engine/gift-shape";
+import { rgbFor, validateShape } from "../engine/gift-shape";
 import { neatFlat } from "./voxel-flat";
 import { Grid, type Chunk } from "./voxel-grid";
 import { clad, dressed } from "./voxel-material";
@@ -51,6 +51,23 @@ describe("옛 2D 선물도 같은 느낌으로", () => {
     const mug = flat([{ t: "circle", x: 9, y: -10, r: 6, c: "blue.dark" }, { t: "circle", x: 9, y: -10, r: 3.2, c: "white" }, { t: "rrect", x: -2, y: -10, w: 19, h: 20, rad: 3, c: "blue" }], "머그컵"); expect(holes(mug, "front")).toBeGreaterThan(0); const top = sideView(mug, "top").rows; expect(top[Math.floor(top.length / 2)][3]![3]).toBeGreaterThan(0.5);
     const bear = flat([{ t: "circle", x: -7, y: -21, r: 4, c: "brown" }, { t: "circle", x: 7, y: -21, r: 4, c: "brown" }, { t: "circle", x: 0, y: -12, r: 11.5, c: "brown" }, { t: "dot", x: -4, y: -14, r: 1.5, c: "black" }, { t: "dot", x: 4, y: -14, r: 1.5, c: "black" }], "곰돌이"), rows = sideView(bear, "front").rows, first = rows[0].map((v) => (v ? 1 : 0)).join("");
     expect(first).toMatch(/^0*1+0+1+0*$/); expect(sideView(bear, "back").rows.flat().some((v) => v && v[0] < 90)).toBe(false);
+  });
+});
+
+describe("받침 위에 선 둥근 것(달 무드등)", () => {
+  const moon = { glow: "gold", parts: [{ t: "poly", pts: [[-6, -5.5], [6, -5.5], [8, -2.5], [-8, -2.5]], c: "brown" }, { t: "rrect", x: 0, y: -1.5, w: 21, h: 3, rad: 0.8, c: "brown.dark" }, { t: "circle", x: 0, y: -18.5, r: 12.6, c: "yellow.dark" }, { t: "circle", x: 0, y: -18.5, r: 11, c: "gold.light" }, { t: "circle", x: 4, y: -15, r: 2.8, c: "gold.dark" }] };
+  const rim = rgbFor("yellow.dark").join(), size = (p: { min: number[]; max: number[] }, a: number) => p.max[a] - p.min[a];
+  for (const kind of ["gift", "furniture"] as const) {
+    it(`${kind}: 설명에 스친 낱말이 있어도 공이고, 테두리 색이 옆을 두르지 않고, 구덩이가 튀어나오지 않는다`, () => {
+      for (const body of ["", "종이처럼 은은한 빛", "화분 옆에 두는 달"]) { const p = propOf(validateShape(moon), kind, { title: "달 무드등", body }), g = p.parts[0].grid; expect(size(p, 2) / size(p, 0), body).toBeCloseTo(1, 1); expect([...g.cells.values()].some((c) => c.c.join() === rim), body).toBe(false); }
+      expect(size(propOf(validateShape(moon), kind, { title: "밤의 선물", body: "종이처럼 은은한 빛" }), 2)).toBeGreaterThan(size(propOf(validateShape(moon), kind, { title: "종이 카드" }), 2) * 4);
+    });
+    it(`${kind}: 받침은 앞뒤로도 폭만큼 있다`, () => {
+      const at = [...propOf(validateShape(moon), kind, { title: "달 무드등" }).parts[0].grid.cells.keys()].map(Grid.at).filter((q) => q[1] === 0), wide = (a: number) => Math.max(...at.map((q) => q[a])) - Math.min(...at.map((q) => q[a])) + 1; expect(Math.abs(wide(0) - wide(2))).toBeLessThanOrEqual(1);
+    });
+  }
+  it("동그라미뿐인 동전은 설명대로 납작하고 테두리가 남는다", () => {
+    const p = propOf(validateShape({ parts: [{ t: "circle", x: 0, y: -10, r: 10, c: "yellow.dark" }, { t: "circle", x: 0, y: -10, r: 7.5, c: "gold.light" }] }), "gift", { title: "작은 선물", body: "길에서 주운 동전" }); expect(size(p, 2)).toBeLessThan(size(p, 0) / 5); expect(new Set([...p.parts[0].grid.cells.values()].map((c) => c.c.join())).size).toBeGreaterThan(1);
   });
 });
 
