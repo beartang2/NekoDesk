@@ -4937,6 +4937,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
    * 도중에 사라지지 않게(사용자 2026-12-15). 잡히면 그때 내린다(grab — keepOnGrab 아님). 내리는 중이면 그대로 넘긴다
    */
   function vacuumHold(A, next) { if (A.stage === "off") return false; A.held = true; A.next = next; return true; }
+  /** 다른 장소로 나선다: 시간이 남았어도 멈춰 서서 내린다(안 그러면 다 탈 때까지 못 나가 순간이동했다). 아직 안 올라탔으면 그만둔다 */
+  function vacuumStop(A) { if (A.stage === "call") endAct(); else A.dur = 0; }
   /** 청소기가 다닐 수 있는 가운데 자리 범위: 걷는 끝(EDGE)까지 — 옆 모니터로 열린 끝이어도 이 모니터 안에서만 */
   const vacSpan = () => [EDGE * S + 6 * S, W - EDGE * S - 6 * S];
   /** 청소기 그림: 납작한 원통(옆에서 본 둥근 몸 + 위 뚜껑 타원), 앞쪽 범퍼 띠, 위 버튼 하나, 바닥 그림자. 선 없이 면과 옅은 그늘 — 색은 다 포인트 색에서
@@ -10499,6 +10501,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   let leaving = null, putId = null;
   function leave(side) {
     if (AWAY) return;
+    if (cat.act && cat.act.key === "vacuum") vacuumStop(cat.act);
     const to = side === "left" ? "left" : "right"; if (!WORLD) { if (!doorway.away && cat.act && !cat.act.out) chooseAct(null); doorway.leave(to); return; } // 하던 놀이는 접고 나선다(물고 나가는 선물 놀이만 그대로)
     leaving = to; walkOut(to);
   }

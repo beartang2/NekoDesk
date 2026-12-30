@@ -119,6 +119,16 @@ describe("로봇청소기 타기", { timeout: 60_000 }, () => {
     expect(out).toBe(0);
   });
 
+  test("다른 장소로 나서면 시간이 남았어도 멈춰 내려서 걸어 나간다 — 못 나가고 있다가 순간이동하지 않게", () => {
+    for (const [make, ride] of [[room, 20], [room, 90], [room, 600], [yard, 600]] as const) { // 막 부른 때·올라타는 때·타는 때
+      const { n } = make(), base = n.floorY; let out = 0, last = n.cat.x, jump = 0;
+      n.on("exit", () => out++); n.act("vacuum"); run(n, ride);
+      expect(n.cat.act?.on).toBe(ride === 600); last = n.cat.x;
+      for (let i = 0; i < 15 && !out; i++) { n.leave("right"); n.act(null); run(n, 120, () => { if (!out) jump = Math.max(jump, Math.abs(n.cat.x - last)); last = n.cat.x; }); } // 부르는 쪽은 몇 번 이른다(doorTrip.walkOut)
+      expect(out).toBe(1); expect(jump).toBeLessThan(6 * n.S); expect(n.cat.act).toBeNull(); expect(n.floorY).toBe(base); expect(n.leftovers).toBe(0); n.destroy();
+    }
+  });
+
   test("폰(날기 끔 등 다른 옵션)에서도 탄다", () => {
     const { n } = room({ fly: false, maxFps: 30 });
     n.act("vacuum");
