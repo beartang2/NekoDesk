@@ -65,6 +65,7 @@ import { fetchLoadedModel, summarizeConversation } from "./agent/llm-client";
 import { activateProfile, isClaudeProfile, loadProfiles, probe, profileUrl, saveProfiles } from "./stores/modelProfiles";
 import { listen } from "@tauri-apps/api/event";
 import { useNekoScreen } from "./neko/remoteNeko";
+import { useWalkDoor } from "./neko/walk/useWalkDoor";
 import { useDevTools } from "./neko/devTools";
 import { buildQuickPrompt, QUICK_ASK_EVENT, type QuickAskPayload } from "./lib/quick-ask";
 import { clock, parseDbTime } from "./lib/time";
@@ -834,6 +835,8 @@ export default function App() {
   }, [shared]);
   /** 자리에 없다: 이 기기가 산책 중이거나 다른 기기에서 산책 중 */
   const gone = away || elsewhere;
+  /** 화면에서도 없다: 나갈 때는 고양이 문으로 다 나간 뒤부터 */
+  const outside = useWalkDoor(gone);
   /**
    * 지도에 그릴 산책: 이 기기가 걷는 중이면 그것, 다른 기기가 걷는 중이면 그 기기가 적어 둔 길(아직 안 왔으면 없음),
    * 아니면 둘 중 늦게 나간 것(지난 산책 지도). 다른 기기의 산책은 그리기만 한다.
@@ -841,7 +844,7 @@ export default function App() {
   const otherWalk = viewWalk && (!walk || walkStart(viewWalk) > walkStart(walk) + 1000) ? viewWalk : null;
   const shownWalk = away ? walk : elsewhere ? (otherWalk && shared && Math.abs(walkStart(otherWalk) - shared.start) < 2000 ? otherWalk : null) : (otherWalk ?? walk);
   // 모니터 화면 자리면 화면 창을 띄운다(산책 중엔 숨긴다)
-  useNekoScreen(gone, !!walk?.music);
+  useNekoScreen(outside, !!walk?.music);
   const brainRef = useRef<WalkBrain | null>(null);
   // 쉬는지는 네코 감독의 '앱을 쓰는 중'(useNekoApp.lastActiveAt: 입력·클릭·스크롤·밥·놀이)으로 본다.
   // 감독이 재우는 때(SLEEPY_MS)부터 졸고, 다시 쓰면 깬다. 산책 중엔 부를 때(callHome)만 서둘러 온다(neko/walkWatch).
@@ -1288,7 +1291,7 @@ export default function App() {
         contextTokens={promptTokens}
         modelContextLength={modelContextLength}
         gameMode={game.phase !== "idle" ? game : null}
-        away={gone}
+        away={outside}
         walk={shownWalk}
         isDark={isDark}
       />
@@ -1393,7 +1396,7 @@ export default function App() {
 
       {/* '채팅 바 아래' 네코 자리: 창 맨 아래 한 줄, 사이드바부터 오른쪽 패널 끝까지(.app 셋째 줄).
           채팅 칸 안(.chat-dock)에 두면 대화 폭만큼만 생겼다. --dock-h 는 이제 입력창만 잰다. */}
-      <NekoSlot placement="dock" onRubPet={handlePet} away={gone} walk={shownWalk} isDark={isDark} />
+      <NekoSlot placement="dock" onRubPet={handlePet} away={outside} walk={shownWalk} isDark={isDark} />
     </div>
   );
 }

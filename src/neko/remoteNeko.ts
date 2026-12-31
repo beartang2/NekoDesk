@@ -6,6 +6,7 @@ import type { NekoActivity, NekoController, NekoDecorSpot, NekoEvents } from "./
 import { useNekoApp } from "./director/stores";
 import { pixelOf, useNekoStore } from "./nekoStore";
 import { pickCatMenu, yardReady } from "./morph";
+import { setYardNeko } from "./doorTrip";
 import type { CatMenuPick } from "./room/CatMenu";
 import { decorItems, dropSpot, useNekoGifts, yardGeom, type NekoGift, type ScreenPick } from "./gifts";
 import { listenGiftDrop } from "./giftDrop";
@@ -245,6 +246,7 @@ export function link(): void {
   void listen("neko-screen-ready", () => {
     if (!isScreen()) return;
     remote = createRemoteNeko();
+    setYardNeko({ c: remote, seen: () => !useNekoApp.getState().screenHidden });
     held = new Set(); // 새 엔진은 아무것도 안 잡았다(바뀔 때만 알린다)
     remote.setAppearance(useNekoStore.getState().appearance);
     const { screenScale, screenFps } = useNekoStore.getState().stage;
@@ -254,7 +256,7 @@ export function link(): void {
     pushWear(true); // 입은 것
     remote.setAway(awayNow, { music: awayMusic }); // 산책 중이면 팻말(음악을 듣다 나갔으면 음표)
     if (useNekoApp.getState().chosen?.kind !== null) remote.comeBack(); // 전에 걸어 나간 채면 화면 안으로(심부름 중이면 심부름이 걸어 들어오게 한다)
-    yardReady(); // 변신해 왔으면 블록이 모이는 것부터
+    yardReady(); // 변신해 왔으면 블록이 모이고, 걸어왔으면 문으로 나온다
     notify(); // useNekoController 가 대리를 주고, 감독이 새 스케줄러로 계획을 처음부터 다시 그린다
   }).catch(() => {});
   // 마당 선물: 바뀌면 다시 넘기고, 화면 창에서 끌어 옮기거나 갖고 놀거나 '정리'를 누르면 선물함에 적는다
@@ -324,7 +326,7 @@ export function link(): void {
     if (s.stage.screenScale !== p.stage.screenScale || pixelOf(s.appearance) !== pixelOf(p.appearance)) pushDecor(); // 픽셀 모드: 마당 선물도 같은 도트로
 
     if (s.stage.placement !== p.stage.placement) {
-      if (s.stage.placement !== "screen") remote = null;
+      if (s.stage.placement !== "screen") { remote = null; setYardNeko(null); }
       // 다른 자리에 갔다 돌아왔다: 화면 창은 숨겨 둔 채 살아 있어서 준비 신호를 다시 보내지 않는다.
       // 다시 달라고 해야 대리가 서고 외형·감독 명령이 넘어간다
       else if (!remote) ping();

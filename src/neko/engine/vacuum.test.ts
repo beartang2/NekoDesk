@@ -124,7 +124,7 @@ describe("로봇청소기 타기", { timeout: 60_000 }, () => {
       const { n } = make(), base = n.floorY; let out = 0, last = n.cat.x, jump = 0;
       n.on("exit", () => out++); n.act("vacuum"); run(n, ride);
       expect(n.cat.act?.on).toBe(ride === 600); last = n.cat.x;
-      for (let i = 0; i < 15 && !out; i++) { n.leave("right"); n.act(null); run(n, 120, () => { if (!out) jump = Math.max(jump, Math.abs(n.cat.x - last)); last = n.cat.x; }); } // 부르는 쪽은 몇 번 이른다(doorTrip.walkOut)
+      for (let i = 0; i < 15 && !out; i++) { n.leave("right"); n.act(null); run(n, 120, () => { if (!n.stage.out) jump = Math.max(jump, Math.abs(n.cat.x - last)); last = n.cat.x; }); } // 부르는 쪽은 몇 번 이른다(doorTrip.walkOut)
       expect(out).toBe(1); expect(jump).toBeLessThan(6 * n.S); expect(n.cat.act).toBeNull(); expect(n.floorY).toBe(base); expect(n.leftovers).toBe(0); n.destroy();
     }
   });

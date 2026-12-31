@@ -23,6 +23,7 @@ vi.mock("../lib/platform", async (orig) => ({ ...(await orig<object>()), get IS_
 import { callBack, NOTE_MAX, parseNote, parsePlace, PLACE_T, resetPlace, useYardNote, watchPlace, type SharedPlace } from "./place";
 import { normalizeStage, useNekoStore, type NekoPlacement } from "./nekoStore";
 import { setActController } from "./nekoAct";
+import { setRoomNeko, setYardNeko } from "./doorTrip";
 import { ERRAND_T } from "./nekoErrand";
 import { watchStandby } from "../lib/phone";
 import { appEvents } from "../lib/events";
@@ -87,21 +88,23 @@ describe("방·거실: 나중에 옮긴 쪽을 따른다", () => {
     expect(place()).toBe("dock");
   });
 
-  it("켜 둔 맥은 심부름처럼 걸어 나가(leave) 그 자리로 옮기고 반대쪽에서 걸어 들어온다(enterFrom)", async () => {
+  it("켜 둔 맥은 심부름처럼 문으로 나가(leave) 그 자리로 옮기고 그쪽 문으로 들어온다(enterFrom)", async () => {
     Object.assign(ERRAND_T, { poll: 1, settle: 0, step: 1, sameEngine: 1, out: 200, rest: 0 });
     const calls: string[] = [];
     const ev: Record<string, ((p: unknown) => void)[]> = {};
-    setActController({
+    const c = {
+      stage: { cat: { x: 0 }, W: 400 },
       on: (k: string, f: (p: unknown) => void) => { (ev[k] ??= []).push(f); return () => { ev[k] = ev[k].filter((x) => x !== f); }; },
       leave: (side: string) => { calls.push("leave"); setTimeout(() => (ev.exit ?? []).slice().forEach((f) => f(side)), 0); },
       enterFrom: () => calls.push("enterFrom"),
-    } as unknown as NekoController);
+    } as unknown as NekoController;
+    setActController(c); setYardNeko({ c, seen: () => true }); setRoomNeko({ c, seen: () => true }); calls.length = 0;
     await open("mac", "screen");
     fromOther({ place: "sidebar", back: "sidebar" });
     await synced();
     expect(place()).toBe("screen"); // 아직 걸어 나가는 중
     await new Promise((r) => setTimeout(r, 50));
-    expect([place(), calls]).toEqual(["sidebar", ["leave", "enterFrom"]]);
+    expect([place(), calls]).toEqual(["sidebar", ["leave", "enterFrom"]]); setYardNeko(null); setRoomNeko(null);
     expect(h.writes).toHaveLength(0);
   });
 });

@@ -179,7 +179,7 @@ export interface NekoEvents {
   carryPress: { x: number; y: number; pointerId: number };
   /** 화면 모드: 열린 가장자리(setEdges·walkOut)에서 고양이 가운데가 세계 밖으로 나간 순간 한 번 */
   edge: "left" | "right";
-  /** leave(다른 장소로 가기)로 그쪽 끝을 다 넘었다. edge 와 따로 온다(화면 창이 창을 옮기지 않게) */
+  /** leave 로 다 나가고 문까지 닫혔다(나간 쪽). edge 와 따로 온다(화면 창이 창을 옮기지 않게) */
   exit: "left" | "right";
   /** 주인이 다른 데스크탑으로 간 걸 알아채 두리번을 마쳤다 — 호스트가 창을 지금 데스크탑으로 옮기고 arrive(못 옮기면 seekFailed) */
   seek: void;
@@ -408,11 +408,11 @@ export interface NekoController {
   setEdges(e: { left: boolean; right: boolean }): void;
   /** 그쪽을 열고 가장자리 너머(몸이 다 넘어가는 만큼)로 걸어간다. 넘어가는 순간 "edge" */
   walkOut(side: "left" | "right"): void;
-  /** 다른 장소로 가기(neko.act): walkOut 처럼 걸어 나가되 넘어가는 순간 "edge" 대신 "exit". 창 위면 먼저 내려온다(다시 부르면 나간다) */
+  /** 다른 장소로 가기: 하던 것을 마치고(창 위면 내려와) 고양이 문으로 나간다. 문까지 닫히면 "exit". 여러 번 일러도 된다. 마당은 네코 곁에 문이 서고 쪽도 엔진이 고른다 */
   leave(side: "left" | "right"): void;
-  /** 그쪽 끝 밖으로 옮겨 놓고 걸어 들어온다(하던 활동은 끝낸다). put = 입에 문 그 id 를 들어와 멈추면 내려놓고 "put" */
+  /** 그쪽 고양이 문으로 들어온다(하던 활동은 끝낸다). put = 입에 문 그 id 를 들어와 멈추면 내려놓고 "put" */
   enterFrom(side: "left" | "right", o?: { put?: string }): void;
-  /** 전에 걸어 나간 채 화면 밖이면 가까운 끝 안쪽에 세운다(마당 창이 다시 뜰 때) */
+  /** 전에 나간 채면(문 너머·화면 밖) 안에 세운다(마당 창이 다시 뜰 때) */
   comeBack(): void;
   /**
    * 데스크탑(Spaces) — 주인이 고양이 데스크탑에 있나(사용자 결정 2026-12-09). false 면 고양이는 그 자리에서 제 할 일을 하다 상태대로

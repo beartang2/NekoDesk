@@ -145,7 +145,6 @@ for (const [name, from, to, at, side] of trips) {
 test("창 위에 있었으면 내려와서 건너간다", async () => {
   const y = new Yard(A);
   y.eng.setPerches({ tops: [{ id: "7:top", win: 7, x0: 500, x1: 1200, y: 700 }], walls: [] });
-  y.eng.enterFrom("left");
   Object.assign(y.eng.cat, { x: 850, y: 400, vy: 0, mode: "fall" }); // 창 위로 떨어뜨린다
   await y.run(1500);
   expect(y.eng.cat.perch).not.toBeNull();
@@ -157,7 +156,6 @@ test("창 위에 있었으면 내려와서 건너간다", async () => {
 test("엔진이 창에서 떨어뜨리면 그 까닭을 Rust 에 같이 알린다(로그) — 한 번만", async () => {
   const y = new Yard(A);
   y.eng.setPerches({ tops: [{ id: "7:top", win: 7, x0: 500, x1: 1200, y: 700 }], walls: [] });
-  y.eng.enterFrom("left");
   Object.assign(y.eng.cat, { x: 850, y: 400, vy: 0, mode: "fall" });
   await y.run(1500);
   expect(y.eng.cat.perch).not.toBeNull();
@@ -266,7 +264,7 @@ test.each([["setPose", "loaf"], ["setMood", "sleepy"]] as const)("%s(%s)여도 �
   act(() => h.handlers.get("neko-cmd")!({ payload: { m, args: [v] } }));
   await y.run(2500);
   expect(fps.mock.lastCall![0]).toBe(15); // 가만있으면 쉰다
-  y.eng.enterFrom("left"); // 끝 밖에서 걸어 들어온다(찾아오기와 같은 걸음)
+  y.eng.arrive("left"); // 끝 밖에서 걸어 들어온다(찾아오기)
   await y.run(3000);
   expect(y.eng.cat.mode).toBe("walk");
   expect(fps.mock.lastCall![0]).not.toBe(15);
@@ -472,4 +470,13 @@ describe("사진 배경 색 읽기", () => {
     expect(colors()).toHaveLength(0);
     expect(snap).toHaveBeenCalledWith("안", null);
   });
+});
+
+test("방에서 걸어왔으면(door): 가려 둔 채 문 너머에 세워 그린 뒤에 보이고, 문으로 걸어 나온다", async () => {
+  const y = new Yard(A), morph = (payload: string) => act(() => h.handlers.get("neko-screen-morph")!({ payload })), cv = document.querySelector("canvas")!, frames: FrameRequestCallback[] = [];
+  morph("arm"); expect(cv.style.opacity).toBe("0");
+  vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => frames.push(f));
+  morph("door"); expect(y.eng.stage.out).toBe(true); expect(y.eng.stage.door).toMatchObject({ way: 1 }); expect(cv.style.opacity).toBe("0");
+  while (frames.length && cv.style.opacity === "0") frames.shift()!(now); expect(cv.style.opacity).toBe("1");
+  y.eng.step(120 * 8); expect(y.eng.stage.out).toBe(false); expect(y.eng.stage.door).toBeNull(); expect(y.eng.cat.x).toBeGreaterThan(0); expect(y.eng.cat.x).toBeLessThan(1710);
 });

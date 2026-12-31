@@ -456,7 +456,7 @@ export function NekoScreen() {
 
     // 이 창 앞으로 온 것만 듣는다. 그냥 listen 은 대상이 Any 라 다른 창(다른 모니터 선물 창) 앞 이벤트까지 받는다
     const me = getCurrentWindow();
-    // 변신(neko/morph): 메인 창이 '준비됐다'의 답으로 모일지(in) 바로 보일지(none) 알린다. 창이 이미 떠
+    // 변신(neko/morph): 메인 창이 '준비됐다'의 답으로 모일지(in) 문으로 나올지(door) 바로 보일지(none) 알린다. 창이 이미 떠
     // 있으면 보이기 전에 arm 이 와서 가려 둔다(다 모인 네코가 번쩍하지 않게)
     const show = (on: boolean) => { canvas.style.opacity = on ? "1" : "0"; };
     let late: ReturnType<typeof setTimeout> | undefined;
@@ -466,6 +466,9 @@ export function NekoScreen() {
         clearTimeout(late);
         if (payload === "arm") { show(false); late = setTimeout(() => show(true), 3000); return; }
         if (payload === "none") { show(true); return; }
+        // 문 너머에 선 것을 그린 뒤에 보인다: 캔버스에는 아직 옛 그림(문 없이 서 있는 네코)이 있다
+        if (payload === "door") { ctrl.enterFrom("left"); late = setTimeout(() => show(true), 300); requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(late); show(true); })); return; }
+        if (payload === "in") ctrl.comeBack();
         // 나갈 때는 여기서도 먼저 마법을 건다: 마법 놀이(고깔모자·별 지팡이)로 앉아 휘두른 다음 흩어진다
         if (payload === "out") ctrl.act("magic");
         void new Promise((ok) => setTimeout(ok, payload === "out" ? CAST_MS : 0)).then(() => playYardMorph(canvas, () => ctrl.region, payload, BURST_MS)).then(() => { if (payload !== "out") return; clearTimeout(late); late = setTimeout(() => show(true), 3000); /* 창은 숨겨질 뿐이라, 다음에 아무 말 없이 다시 떠도 네코가 보이게 */ ctrl.act(null); void emitTo("main", "neko-screen-morphed").catch(() => {}); });

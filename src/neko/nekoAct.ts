@@ -24,7 +24,7 @@ import { josa, roParticle } from "../lib/hangul";
  *
  * - 혼자 놀기(act): 혼자 놀기 후보(SOLO_KEYS) 중 지금 이 자리에서 되는 것. 감독의 '고른 활동'으로 들어가 하던 일을 마친 뒤 한다.
  *   상자 가구가 없으면 상자 놀이는 임시 상자를 가져와 들어간다 — 결과 글에 그 사실을 적는다(사용자 결정)
- * - 다른 장소로 가기(go): 방·거실·마당(폰은 마당이 없다). 걸어 나가 반대쪽에서 걸어 들어온다(neko/nekoErrand)
+ * - 다른 장소로 가기(go): 방·거실·마당(폰은 마당이 없다). 고양이 문으로 나가 그쪽 문으로 들어온다(neko/nekoErrand)
  * - 선물 다루기(gift + how): 놓인 선물 하나로 냄새 맡기·치기·굴리기·위에 앉기·물기는 지금 자리에 있는 것만, bring 은 물고 다른
  *   장소로 옮기거나(지금 자리 선물) 다른 자리 선물을 물어 온다. 없는 물건을 새로 만들지는 않는다(그건 산책 선물 몫)
  * - 가구에서 놀기(furniture + act): 이 자리에 놓인 가구 하나와 그 가구가 내주는 놀이
@@ -197,7 +197,7 @@ function goTo(key: string, then?: { say: string; run: () => string }): string {
   if (to === from) return `이미 ${PLACE_NAME[to]}에 있어`;
   void startErrand({ kind: "go", to }, () => ctrlNow, `${placeTo(to)} 가기`).then(() => { if (then && here() === to && !errandNow() && !stateBlock()) then.run(); });
   noteMoment(`직접 고름: ${placeTo(to)} 가기`);
-  return `간다: ${PLACE_NAME[from]} → ${PLACE_NAME[to]}. 하던 말을 마치면 ${canMorph(from, to) ? "마법으로 흩어졌다가 거기서 다시 모인다" : `걸어 나가 ${placeTo(to)} 걸어 들어간다`}${then ? `. 도착하면 ${then.say}` : ""}`;
+  return `간다: ${PLACE_NAME[from]} → ${PLACE_NAME[to]}. 하던 말을 마치면 ${canMorph(from, to) ? "마법으로 흩어졌다가 거기서 다시 모인다" : `고양이 문으로 나가 ${placeTo(to)} 들어간다`}${then ? `. 도착하면 ${then.say}` : ""}`;
 }
 
 function giftDo(id: string, how: string, toKey: string, magic = false): string {

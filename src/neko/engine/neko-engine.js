@@ -489,9 +489,18 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   const byMover = () => (mover && !WORLD && !cat.perch && !cat.treadmill ? mover : null);
   /** 입체 몸이 옮긴 만큼 따라간다. 숫자가 아닌 값은 안 받는다: 한 번 섞이면 자세와 시선까지 번져 네코가 사라진다 */
   function follow(dt, r) { const c = cat; if (!Number.isFinite(r.x + r.far)) return; c.vx = (r.x - c.x) / dt; c.x = r.x; c.gait += r.far / (STRIDE * S); }
-  /* ----- 방 ↔ 거실 고양이 문(차례는 doorway, 셈은 cat-door, 그림은 cat-door-art) ----- */
+  /* ----- 고양이 문(차례는 doorway, 셈은 cat-door, 그림은 cat-door-art). 마당에서는 벽이 없어 네코 곁에 홀로 선다(doorX = 그 자리) ----- */
+  let doorX = null;
+  const /** 문에서 모니터 끝까지 남길 자리(S) — 다 나간 몸이 끝을 안 넘게 */ DOOR_M = 130, /** 네코에서 이만큼 앞에 솟는다 */ DOOR_AHEAD = 104, /** 들어와 걸어갈 자리 */ DOOR_IN = 330;
   const doorway = new Doorway({
-    view: () => ({ W, S, floorY: BASE_Y }), x: () => cat.x, mover: () => byMover(), calm: () => reduced.matches, pace: () => WALK * S * feel.walk,
+    view: () => ({ W, S, floorY: BASE_Y, at: doorX }), x: () => cat.x, mover: () => byMover(), calm: () => reduced.matches, pace: () => WALK * S * feel.walk,
+    plant(side, way) {
+      if (!WORLD) return side;
+      const fits = (x) => x >= DOOR_M * S && x <= W - DOOR_M * S, sign = side === "left" ? -1 : 1;
+      let out = way < 0 ? cat.face : sign; // 나갈 땐 보던 쪽에
+      if (!fits(way < 0 ? cat.x + out * DOOR_AHEAD * S : clamp(cat.x, DOOR_M * S, W - DOOR_M * S) - out * (DOOR_IN - DOOR_M) * S)) out = -out;
+      doorX = clamp(way < 0 ? cat.x + out * DOOR_AHEAD * S : cat.x, DOOR_M * S, W - DOOR_M * S); return out < 0 ? "left" : "right";
+    },
     ready() { // 하던 것을 마쳤나. 가구 위면 먼저 내려온다
       const c = cat; if (!GROUND.has(c.mode) || c.mode === "crouch" || c.mode === "land" || c.mode === "shake" || c.treadmill || (c.act && !c.act.out)) return false;
       if (c.perch) { if (!c.hopDir) { if (c.mode !== "walk") setMode("idle"); hopDown(doorway.wish === "left" ? -1 : 1); } return false; } return !c.hopDir;
@@ -510,9 +519,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     },
     line: () => [...HEAD_PTS, ...hatLine()].map((p) => H2W(p[0], p[1])).concat(bodyWorld(), tailSamples().map(([x, y, r]) => [x, y - r]), carryBox ? [[carryBox.x, carryBox.y], [carryBox.x + carryBox.w, carryBox.y]] : []),
     ears(b) { const q = EAR_SHAPES[cat.earShape]; return [-1, 1].flatMap((side) => { const at = (p) => { const e = earLocal(side, p, earAng(cat.ears[(side + 1) / 2].x), b); return H2W(e[0], e[1]); }; return [at(q.tip), at([lerp(q.b1[0], q.tip[0], 0.6), lerp(q.b1[1], q.tip[1], 0.6)]), at([lerp(q.b2[0], q.tip[0], 0.6), lerp(q.b2[1], q.tip[1], 0.6)])]; }); },
-    left() { if (cat.act && cat.act.out) { cat.act.exited = true; endAct(); } if (cat.mode !== "idle") setMode("idle"); }, // 물고 나가던 선물 놀이(fetch)는 입에 문 채로 끝낸다(호스트가 다음 장소에서 다시 물려 들어온다)
+    left() { if (cat.act && cat.act.out) { cat.act.exited = true; endAct(); } if (cat.mode !== "idle") setMode("idle"); if (WORLD) standAt(doorX, cat.face); }, // 마당: 팻말이 서고 다시 들어올 자리는 문이 있던 데. 물고 나가던 선물 놀이(fetch)는 입에 문 채로 끝낸다(호스트가 다음 장소에서 다시 물려 들어온다)
     exit: (side) => emit("exit", side),
-    arrive(side) { setMode("idle"); walkTo(side === "left" ? W * 0.3 : W * 0.7); }, free: () => startDeferred(),
+    arrive(side) { setMode("idle"); walkTo(WORLD ? cat.x + (side === "left" ? 90 : -90) * S : side === "left" ? W * 0.3 : W * 0.7); }, free: () => startDeferred(),
   });
   /** 머리에 쓴 것의 윤곽 몇 점(머리 로컬): 모자·고깔·헤드폰 띠. 안 썼으면 빈 목록 */
   function hatLine() {
@@ -526,7 +535,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function walkIn() { if (WORLD && returning && (cat.x < walkLo() || cat.x > walkHi())) walkTo(cat.x); }
   /** heed = 마우스를 보고 가는 걸음(입체 몸은 가리킨 바닥으로 간다) */
   function walkTo(x, heed = false) {
-    const c = cat;
+    const c = cat; if (doorway.busy) return; // 문을 지나는 걸음은 문이 정한다
     c.target = clamp(x, walkLo(), walkHi()); c.heed = heed;
     if (c.mode !== "idle" && c.mode !== "walk") return;
     const dir = Math.sign(c.target - c.x) || c.face;
@@ -704,7 +713,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
      (setEdges) 그 목표까지 마저 걷는다. 주인이 다른 데스크탑이면(모니터마다 데스크탑이 따로라 엉뚱한 데스크탑으로 간다)·창 위·산책·
      다른 장소로 가는 중엔 이 모니터 안에서만. 가다 다른 일로 목표가 바뀌면 연 끝을 닫는다 */
   let crossGoal = null, crossSide = null; // 건너가 마저 걸을 자리(이 창 기준 — 창을 옮기면 shiftWorld 가 같이 옮긴다)와 연 끝
-  const freeRoam = () => WORLD && !!MONITORS && owner.here && !cat.perch && !AWAY && !leaving && putId == null;
+  const freeRoam = () => WORLD && !!MONITORS && owner.here && !cat.perch && !AWAY && !doorway.away && putId == null;
   /** 그쪽 끝에 맞닿은 모니터([x, y, w, h, 바닥] — 이 창 기준): 가로 2 안·세로로 겹침, 여럿이면 가장 많이 겹치는 것(Rust beside 와 같다) */
   function besideMon(side) {
     const over = ([, my, , h]) => Math.min(H, my + h) - Math.max(0, my);
@@ -912,7 +921,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     hatStep(dt);
     hpStep(dt);
     decorStep(dt); furnitureStep(dt); wandStep(dt);
-    if (WORLD) checkEdges(); // 방·거실은 고양이 문으로 다닌다(doorway)
+    if (WORLD) checkEdges();
     if (crossGoal != null && (!crossingEdge() || !freeRoam() || c.act)) { // 가다 다른 일로 목표가 바뀌었다: 연 끝을 닫는다
       const side = crossSide;
       crossGoal = crossSide = null;
@@ -935,7 +944,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const standY = floorY - standH() * S;
 
     // 1) 상태별 이동. 고양이 문을 지나는 동안은 걸음을 문이 맡는다
-    if (WORLD || !doorway.step(dt)) switch (c.mode) {
+    if (!doorway.step(dt)) switch (c.mode) {
       case "idle":
         c.vx = 0;
         if (c.seeking) break; // 두리번: 그 자리에 서서 돌아보기만(ownerStep)
@@ -9458,7 +9467,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     drawDecor();
     // 픽셀 모드: 활동 소품도 도트로 — 격자는 세계에 붙인다(고양이가 걸어도 소품은 제자리). 그릴 게 없으면 겹을 만들지 않는다
     const PW = PG && { ...PG, prop: true, cell: PG.base, ax: Math.round(-RX * DPR) };
-    if (doorway.door) paintDoor(PW);
+    if (signOut) { const k = 1 - (time - signOut.t) / SIGN_OUT; if (k > 0) drawSign(signOut.x, signOut.music, [k, k]); else signOut = null; }
+    if (doorway.door && doorway.door.grow > 0.03) paintDoor(PW); // 막 솟기 시작한 문은 납작해 흰 조각으로만 보인다
     if (!doorway.gone) doorway.within(ctx, () => drawCatAll(PG, PW, wf));
     drawDecor(ctx, true); // 뒤에 숨기: 고양이 앞에 오는 물건
     drawEffects();
@@ -9538,8 +9548,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /* ---------- 산책 중 팻말(화면 모드 마당) ----------
      화면 자리에서 산책 나가면 고양이가 그냥 사라져 산책 간 줄 몰랐다. 그동안 고양이가 있던 바닥에 나무 팻말을 꽂는다
      (발자국 셋과 가는 쪽 화살표, 네코·소품과 같은 선 없는 그림체). 고양이는 안 그리고 움직이지도 않으며, 누를 수도 없어
-     클릭은 뒤로 지나간다. 돌아오면(setAway(false)) 팻말이 없어지고 그 자리에서 다시 보인다. */
+     클릭은 뒤로 지나간다. 나갈 때는 호스트가 문으로 다 내보낸 뒤(leave → exit) 부른다. 돌아오면(setAway(false)) 팻말이 쏙 들어가며 그 자리에 문이 솟아 네코가 나온다. */
   let AWAY = null; // { x, t0, drawn }
+  let signOut = null; // 들어가는 중인 팻말 { x, music, t }
+  const SIGN_OUT = 0.25;
   const SIGN = validateShape({ parts: [
     { t: "rrect", x: 0, y: -13, w: 3.4, h: 26, rad: 1.2, rot: 0, c: "brown.dark" }, // 기둥
     { t: "rrect", x: 0, y: -21.5, w: 31, h: 17, rad: 2.4, rot: -0.05, c: "brown" }, // 판자
@@ -9558,13 +9570,15 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   function setAway(on, o = {}) {
     if (on && AWAY && !!o.music !== AWAY.music) { AWAY.music = !!o.music; AWAY.drawn = false; } // 음표만 바뀜: 다시 한 번 그린다
     if (on && !AWAY) {
+      doorway.home(); signOut = null;
       AWAY = { x: cat.x, t0: time, drawn: false, music: !!o.music };
       cat.fly = null; cat.flyArm = null; cat.preLand = null;
       press = null; if (decorDrag && decorDrag.toss) tosser?.drop(); decorDrag = null; canvas.classList.remove("dragging", "can-grab");
       emit("label", "산책 중");
     } else if (!on && AWAY) {
-      AWAY = null;
-      if (GROUND.has(cat.mode)) startTailEp("up", 2.6); // 다녀왔다: 꼬리를 세워 반긴다
+      signOut = { x: AWAY.x, music: AWAY.music, t: time }; AWAY = null;
+      doorway.enter("left");
+      startTailEp("up", 5); // 다녀왔다: 꼬리를 세워 반긴다(문을 다 지난 뒤까지)
     }
   }
   /** 산책 중 그리기: 팻말이 '뿅' 나오는 동안만 다시 그리고, 다 서면 그대로 둔다(마당 선물은 따로 그대로) */
@@ -9576,7 +9590,10 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     baseXf();
     ctx.clearRect(RX, RY, RW, RH);
     drawDecor();
-    const bd = shapeBounds(SIGN), u = (SIGN_H * S) / bd.h, x = AWAY.x;
+    drawSign(AWAY.x, AWAY.music, pop);
+  }
+  function drawSign(x, music, pop) {
+    const bd = shapeBounds(SIGN), u = (SIGN_H * S) / bd.h;
     // 픽셀 모드: 팻말뿐 아니라 그림자와 음표도 같은 도트로
     const PG = pixelGrid(); setShapePixel(ctx, PG ? PG.base : 0, PG ? PG.fine : 1);
     if (PG) pixelShadow({ ...PG, cell: PG.base, ax: Math.round((x - RX) * DPR) }, 0.5, { k: 1, x, sy: floorY + 1 * S, rxk: 9 / 58, ry: 2.4 * S });
@@ -9584,7 +9601,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (pop[0] <= 0.002 || pop[1] <= 0.002) return;
     ctx.save(); ctx.translate(x, floorY); ctx.scale(pop[0], pop[1]); ctx.translate(-x, -floorY);
     drawShape(ctx, SIGN, x - ((bd.x0 + bd.x1) / 2) * u, floorY, u, edgeBlur(ctx, Math.max(bd.w, bd.h) * u));
-    if (AWAY.music) { // 음악을 듣다 나갔다: 팻말 위에 음표 하나
+    if (music) { // 음악을 듣다 나갔다: 팻말 위에 음표 하나
       const s = S * 1.1, nx = x + 13 * S, ny = floorY - (SIGN_H - 12) * S; // 판자 오른쪽 위에 걸터앉게
       ctx.fillStyle = ctx.strokeStyle = theme.accent; ctx.lineWidth = 1.6 * s; ctx.lineCap = "round";
       if (PG) { // 줄이면 기둥·꼬리가 뭉개진다: 칸으로 직접 찍는다
@@ -10135,6 +10152,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (moved) {
       transformWorld((x) => x + dx, (y) => y + dy, 1);
       if (crossGoal != null) crossGoal += dx;
+      if (doorX != null) doorX += dx;
       c.x += dx; c.y += dy;
       mouse.x += dx; mouse.y += dy;
       if (press) { press.x += dx; press.y += dy; }
@@ -10477,7 +10495,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     }
   }
   function walkOut(side) {
-    if (AWAY) return;
+    if (AWAY || doorway.away) return;
     if (cat.perch) { hopDown(side === "left" ? -1 : 1); return; } // 창 위면 먼저 내려온다(다음 walkOut 에 걸어 나간다)
     setEdges({ ...EDGES, [side === "left" ? "left" : "right"]: true });
     walkTo(side === "left" ? -BEYOND * S : W + BEYOND * S);
@@ -10487,48 +10505,43 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     const c = cat, out = c.x < 0 ? "left" : c.x > W ? "right" : null;
     if (!out) { edgeFired = null; return; }
     if (EDGES[out] && edgeFired !== out) {
-      edgeFired = out;
-      if (leaving !== out) { emit("edge", out); return; }
-      leaving = null; emit("exit", out);
+      edgeFired = out; emit("edge", out);
     }
   }
 
   /* ----- 다른 장소로 가기(neko.act, 사용자가 시킨 일) -----
-     방·거실은 그쪽에 고양이 문이 솟아 그리로 지나다닌다(doorway). 마당은 모니터 끝으로:
-     leave: 그쪽 끝 너머로 걸어 나가 다 나가면 "exit" 한 번(여러 모니터 건너기의 "edge" 와 따로 — 화면 창이 창을 옮기지 않게).
-     enterFrom: 그쪽 끝 밖으로 옮겨 놓고 걸어 들어온다(순간이동 없이). put = 입에 문 그 id 를 들어와 멈추면 앞에 내려놓고 "put" 으로
-     바닥 자리를 알린다(저장은 호스트). 창 위·누운 자세는 화면 밖이라 바로 바닥에 세운다 */
-  let leaving = null, putId = null;
+     고양이 문이 솟아 그리로 지나다닌다(doorway): 방·거실은 그쪽 벽에, 마당은 네코 곁에.
+     leave: 문을 지나 다 나가고 문이 닫히면 "exit" 한 번(여러 모니터 건너기의 "edge" 와 따로). 하던 놀이는 접는다(물고 나가는 선물 놀이만 그대로).
+     enterFrom: 문 너머에서 지나 들어온다. put = 입에 문 그 id 를 들어와 멈추면 앞에 내려놓고 "put" 으로
+     바닥 자리를 알린다(저장은 호스트) */
+  let putId = null;
   function leave(side) {
     if (AWAY) return;
     if (cat.act && cat.act.key === "vacuum") vacuumStop(cat.act);
-    const to = side === "left" ? "left" : "right"; if (!WORLD) { if (!doorway.away && cat.act && !cat.act.out) chooseAct(null); doorway.leave(to); return; } // 하던 놀이는 접고 나선다(물고 나가는 선물 놀이만 그대로)
-    leaving = to; walkOut(to);
+    if (!doorway.away && cat.act && !cat.act.out) chooseAct(null); doorway.leave(side === "left" ? "left" : "right");
   }
   function enterFrom(side, o) {
     if (AWAY) return;
     putId = o && o.put != null ? String(o.put) : null;
-    if (!WORLD) { doorway.enter(side === "left" ? "left" : "right"); return; }
-    const from = placeOutside(side);
-    walkTo(from === "left" ? W * 0.3 : W * 0.7);
+    doorway.enter(side === "left" ? "left" : "right");
   }
   /** 그쪽 끝 밖 바닥에 세운다(하던 활동은 끝, 창 위면 내려온 셈, 입에 문 것은 그대로). 닫힌 끝이라도 걸어 들어올 수 있게 */
   function placeOutside(side) {
-    const from = side === "left" ? "left" : "right";
+    const from = side === "left" ? "left" : "right"; doorway.home();
     standAt(from === "left" ? -BEYOND * 0.7 * S : W + BEYOND * 0.7 * S, from === "left" ? 1 : -1);
     EDGES = { left: false, right: false }; returning = true;
     return from;
   }
-  /** 마당 창이 다시 떴는데 고양이가 전에 걸어 나간 채 화면 밖이다: 가까운 끝 안쪽에 세운다(안 보이는 동안 옮기는 셈이다). 안에 있으면 그대로 */
+  /** 마당 창이 다시 떴는데 고양이가 전에 나간 채다(문 너머·화면 밖): 안에 세운다(안 보이는 동안 옮기는 셈이다). 안에 있으면 그대로 */
   function comeBack() {
-    if (AWAY || (cat.x >= 0 && cat.x <= W)) return;
+    if (AWAY) return; doorway.home(); if ((cat.x >= 0 && cat.x <= W)) return;
     const left = cat.x < 0;
     standAt(left ? W * 0.12 : W * 0.88, left ? 1 : -1);
   }
   function standAt(x, face) {
     const c = cat;
     if (c.act) endAct();
-    leaving = null; edgeFired = null;
+    edgeFired = null;
     const dy = c.perch ? BASE_Y - floorY : 0;
     if (c.perch) { c.perch = null; c.hopDir = 0; floorY = BASE_Y; }
     const dx = x - c.x;
@@ -10557,7 +10570,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   /** 두리번 시작·끝(cat.seeking 은 상태 글·idle 이 본다 — 엔진을 만드는 중에도 읽혀 cat 에 둔다) */
   function setSeek(v) { owner.seek = v; if (cat.seeking !== !!v) { cat.seeking = !!v; refreshLabel(); } }
   /** 주인을 못 알아챌 상태: 자는 중(눕기)·활동 중(삐짐 포함)·토라짐·산책 중 */
-  const ownerBusy = () => { const c = cat; return !!AWAY || c.mode === "lie" || c.pose === "lie" || !!c.act || !!c.sulky || c.petSulk > 0 || !GROUND.has(c.mode); };
+  const ownerBusy = () => { const c = cat; return !!AWAY || doorway.away || c.mode === "lie" || c.pose === "lie" || !!c.act || !!c.sulky || c.petSulk > 0 || !GROUND.has(c.mode); };
   function setOwner(here) {
     owner = { here: !!here, free: 0, called: false, seek: owner.seek };
     setSeek(null);

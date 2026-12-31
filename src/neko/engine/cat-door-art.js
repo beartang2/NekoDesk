@@ -8,9 +8,11 @@ const /** 네코가 지나는 줄 */ MID = 0.53, U0 = 0.2, U1 = 0.86, /** 윗모
 /** 구멍의 높이: 맨머리 네코가 고개를 숙이고 귀를 접고 지나는 만큼 */
 export const DOOR_HIGH = 120;
 
-/** 그쪽 끝에 선 문. x = 문짝이 매달린 가로 자리(무대 px), out = 문 너머 쪽(1 오른쪽·-1 왼쪽), size = 문짝(cat-door 의 셈, 고양이 단위) */
-export function doorAt(side, { W, S, floorY }, high = DOOR_HIGH, grow = 1) {
-  const out = side === "right" ? 1 : -1, edge = out > 0 ? W : 0;
+/** 벽 끝에서 문짝이 매달린 데까지(S) */
+const HINGE = lerp(47, 3, MID);
+/** 그쪽 끝에 선 문. at 을 주면 벽이 아니라 그 자리에 홀로 선다(마당). x = 문짝이 매달린 가로 자리(무대 px), out = 문 너머 쪽(1 오른쪽·-1 왼쪽), size = 문짝(cat-door 의 셈, 고양이 단위) */
+export function doorAt(side, { W, S, floorY, at }, high = DOOR_HIGH, grow = 1) {
+  const out = side === "right" ? 1 : -1, edge = at != null ? at + out * HINGE * S : out > 0 ? W : 0;
   const P = (u, y) => [edge - out * lerp(47, 3, u) * S, lerp(floorY - 9 * S, floorY + 4 * S, u) - y * lerp(0.95, 1.03, u) * S * Math.max(0.001, grow)];
   const [x, top] = P(MID, high), H = (floorY - top) / S;
   return { P, S, out, x, top, high, grow, floorY, size: { H, L: H - 3, t: 1 } };

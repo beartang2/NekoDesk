@@ -29,8 +29,8 @@ it("답이 없어도 네코가 갇히지 않고, 그사이 다른 데로 옮겨�
   setRoomBurst(() => new Promise(() => {})); let go = moveNeko("screen"); await vi.advanceTimersByTimeAsync(4200); await go; expect(at()).toBe("screen");
   useNekoStore.getState().setPlacement("sidebar", false); go = moveNeko("screen"); await vi.advanceTimersByTimeAsync(300); useNekoStore.getState().setPlacement("dock", false); await vi.advanceTimersByTimeAsync(4200); await go; expect(at()).toBe("dock");
 });
-it("복셀을 껐거나 방 무대가 아직 없으면(고양이 문을 세울 데가 없다) 바로 옮기고 마당에 아무 말도 안 한다", async () => {
-  const burst = vi.fn(async () => {}); setRoomBurst(burst); await moveNeko("dock"); expect(at()).toBe("dock"); useDevTools.setState({ voxel: false }); await moveNeko("screen"); expect(at()).toBe("screen"); yardReady(); expect(burst).not.toHaveBeenCalled(); expect(h.sent).toEqual([]);
+it("방 무대가 아직 없으면(고양이 문을 세울 데가 없다) 바로 옮긴다. 복셀을 껐으면 흩어지는 대신 마당 창에 문으로 나오라고 한 번만 이른다", async () => {
+  const burst = vi.fn(async () => {}); setRoomBurst(burst); await moveNeko("dock"); expect(at()).toBe("dock"); useDevTools.setState({ voxel: false }); await moveNeko("screen"); expect(at()).toBe("screen"); yardReady(); yardReady(); expect(burst).not.toHaveBeenCalled(); expect(h.sent).toEqual(["neko-screen-morph:arm", "neko-screen-morph:door"]);
 });
 it("변신하는 사이 또 누르면: 같은 곳은 하던 대로 잇고, 다른 곳은 마친 뒤에 간다", async () => {
   let done: () => void = () => {}; const burst = vi.fn(() => new Promise<void>((ok) => { done = ok; })); setRoomBurst(burst);

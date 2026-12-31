@@ -1,9 +1,9 @@
 /**
- * 고양이 문을 지나는 차례(사용자 2026-12-26 — 방 ↔ 거실). 방·거실에서만 쓴다: 마당은 모니터 끝으로 걸어 나간다. 문의 셈은 cat-door, 2D 그림은 cat-door-art.
+ * 고양이 문을 지나는 차례(사용자 2026-12-26 — 방 ↔ 거실, 2026-12-31 — 마당과 산책도). 방·거실에서는 옆 벽에, 마당에서는 네코 곁에 홀로 선다. 문의 셈은 cat-door, 2D 그림은 cat-door-art.
  *   나가기 leave: 하던 것을 마치면 문이 솟고 → 문 앞까지 걷고 → 열리면 지나가 문 너머로(gone) → 문이 닫혀 가라앉으면 "exit" 한 번
  *   들어오기 enter: 문이 솟는 동안은 문 너머 → 열리면 지나 들어와 → 제 갈 길로(eng.arrive)
  * 지나는 동안(busy) 엔진은 걸음을 여기에 맡긴다. 복셀이면 저쪽 몸이 걷고(mover.pass) 문짝·귀도 저쪽이 민다
- * eng(엔진이 주는 것): view() 무대 치수 · mover() 입체 몸(near = 문 앞에 다 왔나) · calm() 움직임 줄이기 · ready() 나설 수 있나 · afoot() 걷거나 서 있나 · rise() 다 일어섰나(앉아 있으면 일으킨다) · pace() 걸음 빠르기 · walk(dt, x, pace) 그리로 한 스텝(닿았으면 true)
+ * eng(엔진이 주는 것): view() 무대 치수 · plant(side, way) 문 자리를 정하고 실제로 쓸 쪽을 답한다(마당은 자리가 모자라면 반대쪽) · mover() 입체 몸(near = 문 앞에 다 왔나) · calm() 움직임 줄이기 · ready() 나설 수 있나 · afoot() 걷거나 서 있나 · rise() 다 일어섰나(앉아 있으면 일으킨다) · pace() 걸음 빠르기 · walk(dt, x, pace) 그리로 한 스텝(닿았으면 true)
  *   · place(x, dir) 그 자리에 세우기 · high() 지날 문의 높이 · line() 몸의 윗선 · ears(b) b 만큼 접은 귀 · left() 다 나갔다 · exit(side) 문까지 닫혔다 · arrive(side) 다 들어왔다 · stand() 무대 안에 세우기 · bare() 복셀 방인데 입체 몸이 아직 없나 · free() 받아 둔 활동을 해도 된다
  */
 import { CatDoor, EarFold, flapCeil, flapNeed, foldNeed } from "./cat-door.js";
@@ -30,10 +30,12 @@ export class Doorway {
   /** 이쪽 문으로 들어온다 */
   enter(side) {
     if (this.passing && this.door && this.door.way > 0) return; // 이미 들어오는 중
-    this.side = side; this.wish = null; this.behind(); this.open(1); this.gone = this.passing = true;
+    this.side = this.eng.plant(side, 1); this.wish = null; this.behind(); this.open(1); this.gone = this.passing = true;
   }
   /** 문 너머 선 자리. 문의 높이도 그 무대에서 잰다 */
   behind() { this.high = this.eng.high(); const d = this.spot(this.side, 1); this.eng.place(d.x + d.out * FRONT * this.eng.view().S, -d.out); }
+  /** 다 걷고 무대에 그냥 서 있는 것으로 */
+  home() { this.door = this.wish = null; this.gone = this.passing = this.near = false; this.lost = 0; }
   open(way) { this.door = new CatDoor(this.side, way, this.eng.calm()); this.near = false; this.still = 0; }
   /**
    * 방(moved)이나 그리는 쪽이 바뀌었다: 서 있던 문은 두고 온다. 들어오던 길이면 새 무대에서 처음부터 들어오고, 다 나갔으면 나간 것이고, 나가던 길이면
@@ -49,7 +51,7 @@ export class Doorway {
     const { eng } = this, was = this.held; this.held = this.away; if (was && !this.held) eng.free();
     if (this.gone && !this.wish && eng.bare()) return true; // 복셀 방이 아직 안 떴다: 문 너머에서 기다린다(2D 로 먼저 들어오다 말지 않게)
     if (!this.door && this.gone && (this.lost += dt) > LOST) this.enter(this.side);
-    if (!this.busy && !this.door && this.wish && eng.ready()) { this.side = this.wish; this.high = eng.high(); this.passing = true; this.near = false; this.still = 0; }
+    if (!this.busy && !this.door && this.wish && eng.ready()) { this.side = this.wish = eng.plant(this.wish, -1); this.high = eng.high(); this.passing = true; this.near = false; this.still = 0; }
     const shut = this.door && this.door.step(dt);
     if (this.passing) this.walk(dt);
     if (!eng.mover()) this.squeeze(dt);

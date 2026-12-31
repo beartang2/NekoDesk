@@ -1,7 +1,7 @@
 import type { NekoActivity, NekoController, NekoDecorSpot } from "./engine/neko-engine";
 import { useNekoApp, useNekoSessions } from "./director/stores";
 import { once, walkOut } from "./doorTrip";
-import { moveNeko, showsMove } from "./morph";
+import { moveNeko } from "./morph";
 import { useNekoStore, type NekoPlacement } from "./nekoStore";
 import { useNekoGifts, type NekoGift } from "./gifts";
 import { useNekoFurniture } from "./furniture/furniture";
@@ -9,7 +9,7 @@ import { catScreen, getRemoteNeko } from "./remoteNeko";
 
 /**
  * 사용자가 시킨 심부름(neko.act — neko/nekoAct): 다른 장소로 가기, 선물을 물고 다른 장소로 옮기기, 다른 곳 선물을 물어 오기.
- * 순간이동 없이 걷는다 — 지금 자리 끝으로 걸어 나가고(engine leave → exit), 자리를 바꾼 뒤 반대쪽 끝에서 걸어 들어온다(enterFrom). 방·거실의 끝에는 고양이 문이 선다.
+ * 순간이동 없이 걷는다 — 고양이 문으로 나가고(engine leave → exit), 자리를 바꾼 뒤 그쪽 문으로 들어온다(enterFrom). 그냥 가기만 하는 것은 메뉴로 옮기는 것과 같은 길이다(morph moveNeko).
  * 하던 답을 마친 뒤 시작하고(감독의 고른 활동과 같은 때), 그동안 감독은 아무 활동 없이 기다린다(chosen null). 옮기는 선물은
  * 장소를 떠나는 순간 그 장소에서 빼고(선물함) 들어와 내려놓은 자리에 다시 놓는다 — 저장·동기화는 선물함 길 그대로다.
  * 엔진이 답이 없으면(시간 초과) 멈춰 있지 않고 다음 단계로 간다: 선물은 그 장소 빈 바닥에 놓인다.
@@ -72,10 +72,10 @@ function release(): void {
 }
 
 /** 자리를 바꾸고 그 자리 엔진을 기다린다. 방 ↔ 거실은 같은 엔진(캔버스만 옮겨 크기가 잡힐 틈), 마당은 화면 창 대리 */
-async function switchTo(place: NekoPlacement, ctrlOf: () => NekoController | null, share = true): Promise<NekoController | null> {
+async function switchTo(place: NekoPlacement, ctrlOf: () => NekoController | null): Promise<NekoController | null> {
   const before = ctrlOf();
   const change = place === "screen" || (!!before && before === getRemoteNeko());
-  useNekoStore.getState().setPlacement(place, share);
+  useNekoStore.getState().setPlacement(place);
   if (!change) { await sleep(ERRAND_T.sameEngine); return ctrlOf(); }
   for (let i = 0; i < 40; i++) {
     await sleep(ERRAND_T.step);
@@ -85,7 +85,7 @@ async function switchTo(place: NekoPlacement, ctrlOf: () => NekoController | nul
   return ctrlOf();
 }
 
-/** 선물을 물고 그쪽 끝에서 걸어 들어와 내려놓는다. 내려놓은 자리를 선물함에 적는다(마당이면 고양이가 있는 모니터) */
+/** 선물을 물고 그쪽 문으로 들어와 내려놓는다. 내려놓은 자리를 선물함에 적는다(마당이면 고양이가 있는 모니터) */
 async function bringIn(c: NekoController, side: Side, g: NekoGift, at: NekoPlacement, magic = false): Promise<void> {
   const cid = `gift:${g.id}`;
   c.carry({ id: cid, kind: "shape", shape: g.shape, size: g.size, ...(magic ? { float: true } : {}) });
@@ -121,13 +121,8 @@ async function run(job: Errand, ctrlOf: () => NekoController | null): Promise<vo
   }
   if (job.kind === "go" || job.kind === "leave") {
     hold();
-    // 방 ↔ 거실은 고양이 문으로, 복셀 방 ↔ 마당은 블록으로 흩어졌다 모이며
-    if (job.kind === "go" && showsMove(useNekoStore.getState().stage.placement, job.to)) { await moveNeko(job.to, job.share); await sleep(ERRAND_T.rest); return; }
-    const side = randomSide();
-    await walkOut(c, side, ERRAND_T.out); // 못 나가도(시간 초과) 간다 — 심부름이 멈춰 있지 않게
-    if (job.kind === "leave" || moved()) return;
-    (await switchTo(job.to, ctrlOf, job.share))?.enterFrom(other(side));
-    await sleep(ERRAND_T.rest);
+    if (job.kind === "leave") { await walkOut(c, randomSide(), ERRAND_T.out); return; } // 못 나가도(시간 초과) 간다 — 심부름이 멈춰 있지 않게
+    await moveNeko(job.to, job.share); await sleep(ERRAND_T.rest);
     return;
   }
   const g = job.gift;
@@ -147,8 +142,7 @@ async function run(job: Errand, ctrlOf: () => NekoController | null): Promise<vo
   // 다른 자리 선물: 나갔다가 물고 같은 쪽으로 돌아온다
   const here = useNekoStore.getState().stage.placement;
   hold();
-  const side = randomSide();
-  await walkOut(c, side, ERRAND_T.out);
+  const side = (await walkOut(c, randomSide(), ERRAND_T.out)) ?? "right";
   useNekoGifts.getState().place(g.id, null);
   await sleep(ERRAND_T.away);
   await bringIn(ctrlOf() ?? c, side, g, here, job.magic);

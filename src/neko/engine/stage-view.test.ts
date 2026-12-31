@@ -58,9 +58,10 @@ it("입체 몸(setMover)이 있으면 바닥 걸음은 저쪽이 옮기고, 다 
   const x0 = c.stage.cat.x; c.walkTo(x0 + 40); expect(c.stage.cat.mode).toBe("walk"); c.advance(0.2); expect(c.stage.cat.mode).toBe("idle"); expect(c.stage.cat.x).toBeCloseTo(x0 + 5, 1); expect(seen[0]).toBeCloseTo(x0 + 40, 0);
   left = 1e6; c.setWander(true); for (let i = 0; i < 600 && c.stage.cat.mode !== "walk"; i++) c.advance(0.1); expect(c.stage.cat.mode).toBe("walk"); c.setMover!(null);
 });
-it("마당에서 걸어 나간 채 창이 다시 뜨면 화면 안에 선다. 안에 있으면 그대로", () => {
+it("마당에서 나간 채(찾으러 가던 끝 밖·문 너머) 창이 다시 뜨면 화면 안에 선다. 안에 있으면 그대로", () => {
   const y = document.createElement("canvas"); document.body.append(y); const n = createNeko(y, { world: true, transparent: true, scale: 1, wander: false } as never), x = () => n.stage.cat!.x, W = n.stage.W;
-  const was = x(); n.comeBack(); expect(x()).toBe(was); n.enterFrom("left"); expect(x()).toBeLessThan(0); n.comeBack(); expect(x()).toBeCloseTo(W * 0.12, 0); n.enterFrom("right"); expect(x()).toBeGreaterThan(W); n.comeBack(); expect(x()).toBeCloseTo(W * 0.88, 0);
+  const was = x(); n.comeBack(); expect(x()).toBe(was); n.arrive("left"); expect(x()).toBeLessThan(0); n.comeBack(); expect(x()).toBeCloseTo(W * 0.12, 0); n.arrive("right"); expect(x()).toBeGreaterThan(W); n.comeBack(); expect(x()).toBeCloseTo(W * 0.88, 0);
+  n.enterFrom("left"); expect(n.stage.out).toBe(true); n.comeBack(); expect(n.stage.out).toBe(false); expect(n.stage.door).toBeNull();
 });
 it("눈을 감고 졸면 마우스를 보지 않는다. 깨면 다시 본다", () => {
   const move = () => cv.dispatchEvent(Object.assign(new MouseEvent("pointermove", { clientX: 200, clientY: 10, bubbles: true }), { pointerId: 1, pointerType: "mouse" })), look = () => Math.hypot(...c.stage.cat.look);
