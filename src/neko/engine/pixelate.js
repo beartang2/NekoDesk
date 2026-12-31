@@ -56,6 +56,8 @@ export const pixelFine = (S, dpr, size) => {
   for (const k of [2, 3, 5, 7]) if (c % k === 0) return k;
   return 1;
 };
+/** 이 칸을 몇 배까지 가늘게 나누나(이젤의 그림). 잔 칸이 정수 px 인 가장 큰 배수 — 보통 기기 1px 이다 */
+export const pixelTiny = (cell) => [7, 6, 5, 4, 3, 2].find((k) => cell % k === 0) ?? 1;
 /**
  * 소품의 속을 잔 칸으로 그려도 되나(사용자 2026-12-24: 도트 속에 원래 그림이 그대로 보인다). cell = 도트 한 칸의 기기 px.
  * 잔 칸이 기기 1px 이면 캔버스의 한 점과 같아 속이 원래 그림과 똑같아진다 — 잔 칸이 2px 은 돼야 도트로 보인다.

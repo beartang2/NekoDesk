@@ -58,9 +58,9 @@ it("네코가 그린 그림 액자: 픽셀 모드에선 안의 그림도 도트 
   expect(calls).toEqual(["drawImage"]);
 });
 
-it.each([[1, "normal"], [1, "large"], [2, "small"]] as const)("이젤의 그림은 다른 소품의 속을 큰 칸으로 그리는 때(배율 %i · %s)에도 잔 칸으로 찍는다 — 종이 안만", (dpr, size) => {
+it.each([1, 2].flatMap((dpr) => (["small", "normal", "large"] as const).map((size) => [dpr, size] as const)).slice(1))("이젤의 그림은 도트 크기와 상관없이 가장 잔 칸으로 찍는다(배율 %i · %s) — 종이 안만", (dpr, size) => {
   vi.stubGlobal("devicePixelRatio", dpr); vi.stubGlobal("ImageData", class { constructor(public data: Uint8ClampedArray, public width: number, public height: number) {} });
   const n = createNeko(document.createElement("canvas"), { transparent: true, world: true, scale: 0.8, wander: false, appearance: { pixel: true, pixelSize: size } }) as Engine, fine = () => { seen.length = 0; n.step(60); n.draw(); return seen.filter((o) => o.inner && o.fineIn); };
-  n.setGround(800); n.step(240); n.act("draw"); n.step(300); const art = fine(); expect(art.length).toBeGreaterThan(0); for (const o of art) { expect(o.fineIn!.w).toBeGreaterThan(0); expect(o.fineIn!.w).toBeLessThan(200 * dpr * 4); }
+  n.setGround(800); n.step(240); n.act("draw"); n.step(300); const art = fine(); expect(art.length).toBeGreaterThan(0); for (const o of art) { expect(pixelCell(0.8, dpr, size) / o.fine!).toBe(1); expect(o.fineIn!.w).toBeGreaterThan(0); expect(o.fineIn!.w).toBeLessThan(200 * dpr * 4); }
   n.act("typing"); n.step(600); expect(fine()).toEqual([]); n.destroy();
 });
