@@ -51,3 +51,9 @@ it("물고 들어오면 문을 다 지나서 내려놓는다", () => {
   const c = make(), put = vi.fn(); c.on("put", put); c.carry({ id: "gift:a", kind: "shape", shape: validateShape({ parts: [{ t: "circle", x: 0, y: -10, r: 10, c: "red" }] }), size: 1 } as never); c.enterFrom("left", { put: "gift:a" });
   run(c, 14, () => put.mock.calls.length > 0); expect(put).toHaveBeenCalledWith(expect.objectContaining({ id: "a", surface: "floor" })); expect(c.stage.out).toBe(false); c.destroy();
 });
+it("나가다 말면: 문에 닿기 전이면 그 자리에 서고(순간이동 없이) 문은 닫힌다. 문간이었으면 나갔다가 바로 돌아온다", () => {
+  const c = make(), out = vi.fn(); c.on("exit", out); let was = x(c), jump = 0; const watch = () => { jump = Math.max(jump, Math.abs(x(c) - was)); was = x(c); };
+  c.leave("right"); run(c, 5, () => !!c.stage.door); c.turnBack(); watch(); run(c, 6, watch); expect(jump).toBeLessThan(12 * c.stage.S); expect(c.stage.out).toBe(false); expect(c.stage.door).toBeNull(); expect(out).not.toHaveBeenCalled(); expect(c.stage.cat.mode).toBe("idle");
+  c.leave("right"); run(c, 15, () => c.stage.out); c.turnBack(); run(c, 6, () => !c.stage.out); expect(c.stage.out).toBe(false); run(c, 6); expect(c.stage.door).toBeNull(); expect(c.stage.cat.mode).toBe("idle"); expect(out).toHaveBeenCalledTimes(1);
+  c.turnBack(); run(c, 1); expect(c.stage.out).toBe(false); c.destroy();
+});

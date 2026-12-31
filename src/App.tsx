@@ -836,7 +836,7 @@ export default function App() {
   /** 자리에 없다: 이 기기가 산책 중이거나 다른 기기에서 산책 중 */
   const gone = away || elsewhere;
   /** 화면에서도 없다: 나갈 때는 고양이 문으로 다 나간 뒤부터 */
-  const outside = useWalkDoor(gone);
+  const outside = useWalkDoor(gone, away && walk ? walkStart(walk) : shared?.start ?? null);
   /**
    * 지도에 그릴 산책: 이 기기가 걷는 중이면 그것, 다른 기기가 걷는 중이면 그 기기가 적어 둔 길(아직 안 왔으면 없음),
    * 아니면 둘 중 늦게 나간 것(지난 산책 지도). 다른 기기의 산책은 그리기만 한다.

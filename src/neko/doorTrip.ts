@@ -40,7 +40,7 @@ export async function walkOut(c: NekoController, side: Side, ms: number): Promis
 /** 지금 자리에서 문으로 나간다. 무대가 없거나 안 보이면(폰의 닫힌 장·숨긴 마당) 기다리지 않는다. 문을 못 쓴 까닭은 앱 로그에 남긴다 — 네코가 순간이동했다는 신고를 가릴 수 있게 */
 async function goOut(from: Place, side?: Side): Promise<Side | null> {
   const s = from === "screen" ? yard : room; if (!s?.seen()) { say(from, s ? "안 보여서 바로" : "무대가 없어 바로"); return null; }
-  const r = await walkOut(s.c, side ?? (from === "screen" ? "right" : nearSide(s.c)), DOOR_MS.out); if (!r) say(from, "시간 안에 못 나감");
+  const mine = turn, r = await walkOut(s.c, side ?? (from === "screen" ? "right" : nearSide(s.c)), DOOR_MS.out); if (!r && turn === mine) say(from, "시간 안에 못 나감");
   return r;
 }
 /** 방·거실의 이쪽 문으로 들어온다. 자리가 화면에 붙기 전에 불러야 옛 자리의 네코가 비치지 않는다 */
@@ -57,10 +57,10 @@ export async function doorTrip(from: Place, to: Place, go: () => void, still: ()
 let walkedBy: Side = "right";
 /** 산책: 문으로 다 나갈 때까지(walk/useWalkDoor) */
 export async function leaveForWalk(from: Place): Promise<void> { if (!calm()) walkedBy = (await goOut(from)) ?? "right"; }
-/** 산책에서 돌아왔다: 나간 문으로 들어온다. 마당은 팻말을 거두며 그 자리 문으로 나온다(엔진 setAway). 아직 나가던 중이었으면 그 문으로 도로 들어온다 */
+/** 산책에서 돌아왔다: 나간 문으로 들어온다. 마당은 팻말을 거두며 그 자리 문으로 나온다(엔진 setAway). 아직 나가던 중이었으면 되돌아선다 */
 export function backFromWalk(at: Place): void {
-  const gone = out; out = false;
-  if (at !== "screen") comeIn(walkedBy); else if (!gone) { turn++; yard?.c.enterFrom("left"); }
+  if (!out) { turn++; (at === "screen" ? yard : room)?.c.turnBack(); return; }
+  out = false; if (at !== "screen") comeIn(walkedBy);
 }
 /** 다 나갔다 */
 export const walkedOff = (): void => { out = true; };

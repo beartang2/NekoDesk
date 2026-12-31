@@ -410,6 +410,8 @@ export interface NekoController {
   walkOut(side: "left" | "right"): void;
   /** 다른 장소로 가기: 하던 것을 마치고(창 위면 내려와) 고양이 문으로 나간다. 문까지 닫히면 "exit". 여러 번 일러도 된다. 마당은 네코 곁에 문이 서고 쪽도 엔진이 고른다 */
   leave(side: "left" | "right"): void;
+  /** leave 를 그만둔다: 문에 닿기 전이면 그 자리에 서고, 이미 문간이면 나갔다가 바로 같은 문으로 돌아온다 */
+  turnBack(): void;
   /** 그쪽 고양이 문으로 들어온다(하던 활동은 끝낸다). put = 입에 문 그 id 를 들어와 멈추면 내려놓고 "put" */
   enterFrom(side: "left" | "right", o?: { put?: string }): void;
   /** 전에 나간 채면(문 너머·화면 밖) 안에 세운다(마당 창이 다시 뜰 때) */

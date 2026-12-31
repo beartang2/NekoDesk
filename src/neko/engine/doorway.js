@@ -15,7 +15,7 @@ export const LOST = 6;
 
 export class Doorway {
   door = null; /** 문 너머에 있다(안 보인다) */ gone = false; /** 문으로 가거나 지나는 중 */ passing = false;
-  wish = null; side = "right"; high = 0; near = false; still = 0; lost = 0; was = 0; held = false; ears = new EarFold();
+  wish = null; /** 나가는 대로 돌아온다 */ recall = false; side = "right"; high = 0; near = false; still = 0; lost = 0; was = 0; held = false; ears = new EarFold();
   constructor(eng) { this.eng = eng; }
   get busy() { return this.passing || this.gone; }
   /** 나서려 할 때부터 다 들어올 때까지: 그사이 고른 활동은 받아 둔다 */
@@ -26,16 +26,22 @@ export class Doorway {
   spot(side = this.side, grow = this.door ? this.door.grow : 1) { return doorAt(side, this.eng.view(), this.high || undefined, grow); }
 
   /** 이쪽 문으로 나간다. 여러 번 일러도 된다 */
-  leave(side) { if (!this.busy) this.wish = side; }
+  leave(side) { this.recall = false; if (!this.busy) this.wish = side; }
   /** 이쪽 문으로 들어온다 */
   enter(side) {
     if (this.passing && this.door && this.door.way > 0) return; // 이미 들어오는 중
-    this.side = this.eng.plant(side, 1); this.wish = null; this.behind(); this.open(1); this.gone = this.passing = true;
+    this.side = this.eng.plant(side, 1); this.wish = null; this.recall = false; this.behind(); this.open(1); this.gone = this.passing = true;
+  }
+  /** 나가려던 것을 그만둔다. 문에 닿기 전이면 그 자리에 서고 문은 도로 닫힌다. 이미 문간이거나 나갔으면 문이 닫힌 뒤 바로 같은 문으로 돌아온다 */
+  turnBack() {
+    if (!this.wish && !this.gone) return;
+    if (this.between) { if (this.wish) this.recall = true; else if (!this.passing) this.lost = LOST; return; }
+    this.wish = null; if (this.passing) { this.passing = false; if (this.door) this.door.pass(); this.eng.stand(); }
   }
   /** 문 너머 선 자리. 문의 높이도 그 무대에서 잰다 */
   behind() { this.high = this.eng.high(); const d = this.spot(this.side, 1); this.eng.place(d.x + d.out * FRONT * this.eng.view().S, -d.out); }
   /** 다 걷고 무대에 그냥 서 있는 것으로 */
-  home() { this.door = this.wish = null; this.gone = this.passing = this.near = false; this.lost = 0; }
+  home() { this.door = this.wish = null; this.recall = false; this.gone = this.passing = this.near = false; this.lost = 0; }
   open(way) { this.door = new CatDoor(this.side, way, this.eng.calm()); this.near = false; this.still = 0; }
   /**
    * 방(moved)이나 그리는 쪽이 바뀌었다: 서 있던 문은 두고 온다. 들어오던 길이면 새 무대에서 처음부터 들어오고, 다 나갔으면 나간 것이고, 나가던 길이면
@@ -55,7 +61,7 @@ export class Doorway {
     const shut = this.door && this.door.step(dt);
     if (this.passing) this.walk(dt);
     if (!eng.mover()) this.squeeze(dt);
-    if (shut) { this.door = null; if (this.gone && this.wish) { const side = this.wish; this.wish = null; this.lost = 0; eng.exit(side); } }
+    if (shut) { this.door = null; if (this.gone && this.wish) { const side = this.wish; this.wish = null; this.lost = this.recall ? LOST : 0; this.recall = false; eng.exit(side); } }
     return this.busy;
   }
   walk(dt) {

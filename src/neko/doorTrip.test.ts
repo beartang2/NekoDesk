@@ -10,7 +10,7 @@ function engine(ms: number | null, x = 100, seen = () => true, yard = false) {
   const did: string[] = [], heard = new Set<(p: unknown) => void>(); let sent = false;
   const c = {
     stage: { cat: { x }, W: 400 }, on: (_: string, f: (p: unknown) => void) => { heard.add(f); return () => heard.delete(f); },
-    leave: (s: string) => { did.push(`leave ${s}`); if (ms !== null && !sent) { sent = true; setTimeout(() => heard.forEach((f) => f(s)), ms); } }, enterFrom: (s: string) => did.push(`enter ${s}`),
+    leave: (s: string) => { did.push(`leave ${s}`); if (ms !== null && !sent) { sent = true; setTimeout(() => heard.forEach((f) => f(s)), ms); } }, enterFrom: (s: string) => did.push(`enter ${s}`), turnBack: () => did.push("turn"),
   };
   const stage = { c: c as unknown as NekoController, seen }; if (yard) { delete (c as { stage?: unknown }).stage; setYardNeko(stage); } else setRoomNeko(stage); return { did, heard };
 }
@@ -48,6 +48,7 @@ it("산책: 문으로 나가고 나간 문으로 돌아온다. 산책 중엔 자
   const e = engine(10, 100), walk = leaveForWalk("sidebar"); await vi.advanceTimersByTimeAsync(10); await walk; walkedOff(); expect(e.did).toEqual(["leave left"]);
   const go = vi.fn(); await doorTrip("dock", go, () => true); expect(go).toHaveBeenCalledTimes(1); expect(e.did).toEqual(["leave left"]); expect(invoke).toHaveBeenLastCalledWith("walk_log", { line: expect.stringContaining("산책 중") });
   backFromWalk("dock"); expect(e.did).toEqual(["leave left", "enter left"]);
-  const slow = engine(null, 300); void leaveForWalk("dock"); await vi.advanceTimersByTimeAsync(2500); const n = slow.did.length; expect(n).toBe(3); backFromWalk("dock"); await vi.advanceTimersByTimeAsync(5000); expect(slow.did.length).toBe(n + 1);
+  const slow = engine(null, 300); void leaveForWalk("dock"); await vi.advanceTimersByTimeAsync(2500); const n = slow.did.length; expect(n).toBe(3); backFromWalk("dock"); await vi.advanceTimersByTimeAsync(5000); expect(slow.did.slice(n)).toEqual(["turn"]);
+  await vi.advanceTimersByTimeAsync(DOOR_MS.out); expect(invoke).not.toHaveBeenLastCalledWith("walk_log", { line: expect.stringContaining("못 나감") }); // 그만둔 것은 못 나간 것이 아니다
   const y = engine(10, 0, () => true, true), off = leaveForWalk("screen"); await vi.advanceTimersByTimeAsync(10); await off; walkedOff(); backFromWalk("screen"); expect(y.did).toEqual(["leave right"]); // 마당은 팻말을 거두며 엔진이 한다
 });

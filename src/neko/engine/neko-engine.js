@@ -10520,6 +10520,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (cat.act && cat.act.key === "vacuum") vacuumStop(cat.act);
     if (!doorway.away && cat.act && !cat.act.out) chooseAct(null); doorway.leave(side === "left" ? "left" : "right");
   }
+  function turnBack() { if (!AWAY) doorway.turnBack(); }
   function enterFrom(side, o) {
     if (AWAY) return;
     putId = o && o.put != null ? String(o.put) : null;
@@ -11307,7 +11308,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     carried: () => carrying.slice(),
     // 놓아 둔 물건(선물). 자리는 면 + 비율
     // 화면 모드 여러 모니터(docs/neko-screen-mode.md 3단계)
-    shiftWorld, setEdges, walkOut, leave, enterFrom, comeBack, setOwner, call, arrive, seekFailed, advance, aim,
+    shiftWorld, setEdges, walkOut, leave, turnBack, enterFrom, comeBack, setOwner, call, arrive, seekFailed, advance, aim,
     setMonitors(list) { MONITORS = Array.isArray(list) && list.length > 1 ? list : null; },
     setAway,
     get away() { return !!AWAY; },
