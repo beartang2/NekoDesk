@@ -103,7 +103,7 @@ export class Props {
       for (const q of it.marks) if (q.k > 0.02) put(this.mesh("pawmark", pawMark), mul(m, place(...dayAt(q.col, q.row, d.side), 0, 0, 0, q.k)), false);
     } else if (it.kind === "easel") {
       this.easel = { desk: d, it }; const kk = f.room.k, w = it.w * kk, hh = it.h * kk, cy = worldY(f.room, it.y) - worldY(f.room, f.stage.floorY), m = base(panel), top = cy + hh / 2 + 2, tilt = mul(m, this.lean(cy)), leg = (a: V3, b: V3) => put(this.cube(WOOD), mul(m, stick(a, b, 0.95)));
-      put(this.mesh(`canvas${Math.round(w * 4)}`, () => canvasMesh(w, hh, A)), tilt); this.paint(f, it, w, hh); if (this.painting) put(this.painting.mesh, mul(tilt, place(0, 0, 0.06)), false);
+      put(this.mesh(`canvas${Math.round(w * 4)}`, () => canvasMesh(w, hh, A)), tilt); this.paint(f, it, w, hh, d.side); if (this.painting) put(this.painting.mesh, mul(tilt, place(0, 0, 0.06)), false);
       leg([-w * 0.12, top, -1.7], [-w * 0.44, 0, 1.2]); leg([w * 0.12, top, -1.7], [w * 0.44, 0, 1.2]); leg([0, top, -1.9], [0, 0, -7]); put(this.cube(WOOD), mul(tilt, place(0, -hh / 2 - 1, 0.6, 0, 0, 0, [w + 2.4, 0.9, 2.2])));
     } else if (it.kind === "blanket") { const on = it.dents.map((v) => v > 0.5); put(this.mesh(`blanket${on.map(Number).join("")}`, () => blanketMesh(A, on)), base(d.yaw)); }
     else if (it.kind === "box") {
@@ -113,10 +113,12 @@ export class Props {
   }
   /** 이젤의 캔버스는 위가 조금 뒤로 기운다 */
   private lean = (cy: number): Mat4 => place(0, cy, 0, 0, -0.12);
-  /** 그리는 중인 그림을 캔버스에 옮긴다(1초 12번) */
-  private paint(f: Frame, it: Of<"easel">, w: number, h: number) {
-    if (this.painting && f.ms - this.painting.at < 80) return; const cv = document.createElement("canvas"), g = cv.getContext("2d"); if (!g) return; cv.width = it.paint.width; cv.height = it.paint.height; g.fillStyle = "#fffdf7"; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(it.paint, 0, 0);
-    const a = w * 0.42, b = h * 0.42, mesh = this.view.upload(new MeshBuilder().picture([[-a, -b, 0], [a, -b, 0], [a, b, 0], [-a, b, 0]], cv)); if (this.painting) this.view.free(this.painting.mesh); this.painting = { mesh, at: f.ms };
+  /** 그리는 중인 그림을 캔버스에 옮긴다(1초 12번, 종이를 갈아 끼우는 동안은 매번) */
+  private paint(f: Frame, it: Of<"easel">, w: number, h: number, side: number) {
+    if (this.painting && !it.slide && f.ms - this.painting.at < 80) return; const cv = document.createElement("canvas"), g = cv.getContext("2d"); if (!g) return; cv.width = Math.round(it.paint.width / 0.84); cv.height = Math.round(it.paint.height / 0.84);
+    const slide = it.slide * side, step = cv.width * 1.06, x = slide * step, sheet = (at: number) => g.fillRect(at, 0, cv.width, cv.height); if (slide) { g.fillStyle = `rgb(${tint(f.ink, 0.4).join()})`; sheet(0); }
+    g.fillStyle = "#fffdf7"; sheet(x); if (slide) sheet(x - Math.sign(slide) * step); g.drawImage(it.paint, x + cv.width * 0.08, cv.height * 0.08);
+    const a = w / 2 - 0.4, b = h / 2 - 0.4, mesh = this.view.upload(new MeshBuilder().picture([[-a, -b, 0], [a, -b, 0], [a, b, 0], [-a, b, 0]], cv)); if (this.painting) this.view.free(this.painting.mesh); this.painting = { mesh, at: f.ms };
   }
   /** 붓: 끝은 캔버스의 그 점에, 자루는 쥔 앞발에 */
   private brush(f: Frame, it: Of<"brush">, k: number, paw: V3) {

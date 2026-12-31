@@ -97,6 +97,7 @@ export const PIXEL_DEFAULTS = {
   ghost: false,     // 반투명한 것(서서히 사라지는 효과·옅은 빛)을 면으로 된 반투명 도트로 남긴다(불투명도는 다섯 단계). 끄면 절반 넘게 덮인 칸만 남는다
   inner: false,     // fine 일 때만: 속(큰 칸으로 정한 몸 안쪽)의 색을 잔 칸으로 줄인 것으로 채운다 — 소품(책의 글줄·화면). 바깥 모양과 윤곽선은 큰 칸 그대로
   fineAt: null,     // inner 일 때만: 이 그림(src 와 같은 크기)이 칠해진 큰 칸만 속을 잔 칸으로 채운다. 나머지 속은 바깥 모양과 같은 큰 칸 — 큰 도형의 가장자리까지 잔 칸이면 바깥의 큰 계단과 따로 놀아 두 그림을 겹쳐 둔 것 같다(사용자 2026-12-26). null 이면 속 전부
+  fineIn: null,     // inner 일 때만: 이 네모 { x, y, w, h }(원본 px) 안에 통째로 든 큰 칸만 속을 잔 칸으로(이젤의 그림)
   thin: false,      // fine 일 때만: 큰 칸으로 줄이면 사라지는 가는 것(풍선 줄·낙하산 줄·막대 — 굵기가 잔 칸 둘까지)을 잔 칸으로 남긴다. 바깥 모양의 가장자리는 건드리지 않는다
   crisp: false,     // 도트가 잘 때(작게): 눈 테두리를 찍힌 색이 아니라 눈 모양대로 끊김 없이 잇는다. fine 이 1 이어도(칸이 1px 이라 더 못 나눌 때) 눈·수염·가는 줄을 fine 처럼 따로, 한 칸 굵기로 그린다
   fine: 1,          // 2·3 이면 몸은 큰 칸 그대로 두고 눈과 윤곽선만 그 배수만큼 잔 칸으로 그린다(결과는 잔 칸 단위, pixelateFine)
@@ -448,6 +449,13 @@ function touchedCells(at, big, cell, least) {
   return n.map((v) => (v >= least ? 1 : 0));
 }
 
+/** 이 네모(원본 px) 안에 통째로 든 큰 칸 = 1 */
+function cellsIn({ x, y, w, h }, big, cell) {
+  const n = new Uint8Array(big.cols * big.rows);
+  for (let j = 0; j < big.rows; j++) for (let i = 0; i < big.cols; i++) { const l = big.x0 + i * cell, t = big.y0 + j * cell; if (l >= x && t >= y && l + cell <= x + w && t + cell <= y + h) n[j * big.cols + i] = 1; }
+  return n;
+}
+
 /**
  * 큰 칸과 잔 칸 섞기(실험, 사용자 2026-12-19: "픽셀 크기는 작은데 큰 것처럼 보이게 찍고, 디테일 필요한 부분은 얇게" →
  * "완전 외곽 테두리는 기존 윤곽선으로, 디테일이 필요한 소품이나 네코 눈 같은 테두리는 세밀 2배나 3배로").
@@ -473,7 +481,7 @@ function pixelateFine(src, o) {
     const det = pixelate(src, { ...o, fine: 1, crisp: false, inner: false, thin: false, cell: cf, ox: big.x0, oy: big.y0, samples: Math.max(2, Math.min(4, Math.round(cf))), outline: "none", eyes: null, lines: null, maskEyes: false, ghost: false, keep: o.thin ? Math.min(o.keep, 0.12) : o.keep });
     const di = Math.round((big.x0 - det.x0) / cf), dj = Math.round((big.y0 - det.y0) / cf);
     const at = (i, j) => { const si = i + di, sj = j + dj; return si < 0 || sj < 0 || si >= det.cols || sj >= det.rows ? -1 : (sj * det.cols + si) * 4; }; // 잔 칸 (i, j)의 det 자리. 밖이면 -1
-    const some = o.inner && o.fineAt ? touchedCells(o.fineAt, big, o.cell, (cf * cf) / 3) : null;
+    const some = !o.inner ? null : o.fineAt ? touchedCells(o.fineAt, big, o.cell, (cf * cf) / 3) : o.fineIn ? cellsIn(o.fineIn, big, o.cell) : null;
     if (o.inner) for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
       const c = j * cols + i; if (!body[c] || (some && !some[Math.floor(j / k) * big.cols + Math.floor(i / k)])) continue;
       const sp = at(i, j); if (sp < 0 || det.data[sp + 3] < 255) continue;

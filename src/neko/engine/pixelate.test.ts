@@ -302,4 +302,9 @@ describe("pixelate: 넓은 속은 큰 칸, 가는 것만 잔 칸(fineAt)", () =>
     expect(row(all)).toEqual([BLUE, RED, BLUE, RED]);
     expect(row(some)).toEqual([RED, RED, BLUE, RED]);
   });
+  it("fineIn 네모 안에 통째로 든 큰 칸만 잔 칸으로 채운다 — 네모 끝에 걸친 칸은 큰 칸 그대로", () => {
+    const c = canvas(32, 16); c.rect(0, 0, 32, 16, RED); for (const x of [0, 8, 16, 24]) c.rect(x, 0, x + 3, 16, BLUE);
+    const r = pixelate(c, { cell: 8, samples: 4, fine: 2, inner: true, fineIn: { x: 6, y: 0, w: 20, h: 16 } }), i0 = Math.round((0 - r.x0) / r.cell);
+    expect([0, 2, 4, 6].map((i) => at(r, i0 + i, 2).slice(0, 3))).toEqual([RED, BLUE, BLUE, RED]);
+  });
 });

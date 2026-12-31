@@ -297,7 +297,7 @@ export type SolidProp = { k: number; x: number } & (
   | { kind: "laptop"; id: object; lines: { w: number; c: number; ind: number }[]; press: number[]; blink: boolean }
   | { kind: "news"; id: object; page: number; /** 넘기는 정도 0~1, 안 넘기면 음수 */ flip: number }
   | { kind: "calendar"; id: object; sc: number; marks: { col: number; row: number; k: number }[] }
-  | { kind: "easel"; id: object; y: number; w: number; h: number; paint: HTMLCanvasElement }
+  | { kind: "easel"; id: object; y: number; w: number; h: number; paint: HTMLCanvasElement; /** 종이를 갈아 끼우는 정도(-1~1). 부호 = 다 그린 종이가 빠져나가는 쪽(무대의 x) */ slide: number }
   | { kind: "brush"; id: object; y: number; col: string }
   | { kind: "blanket"; id: object; dents: number[] }
   | { kind: "box"; id: object; w: number; h: number; press: number }

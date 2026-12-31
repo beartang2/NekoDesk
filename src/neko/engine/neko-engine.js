@@ -48,6 +48,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
   let ctx = canvas.getContext("2d"); // 겹을 숨은 캔버스에 그리는 동안만 다른 문맥
   // 픽셀 모드: 숨은 캔버스에 그리는 동안의 배율(PQ)·밀림(PXO, 기기 px)·표시(PIXDRAW). 평소엔 1·0·false 라 아무것도 안 바뀐다
   let PQ = 1, PIXDRAW = false;
+  let fineBox = null; // 이번 겹에 그린 이젤의 종이(세계 좌표) — 속을 잔 칸으로 찍을 자리
   const PXO = [0, 0];
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const NO_ADD = Object.freeze({});
@@ -3722,11 +3723,18 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     ];
     return subjects[Math.floor(R() * subjects.length)]();
   }
+  /** 다 그린 뒤(초): 붓을 치우는 동안, 종이를 갈아 끼우기 시작하는 때, 갈아 끼우는 동안 */
+  const PAINT_T = { aside: 0.5, show: 2.8, swap: 0.8 };
+  /** 치운 붓의 끝: 그림을 안 가리게 캔버스와 고양이 사이 */
+  const brushAside = (r) => [r.cx - cat.face * (r.w / 2 + 7 * S), r.y0 + 0.5 * r.h];
   function paintStep(A, dt) {
     const r = A.r, g = A.paint.getContext("2d"), PW = A.paint.width, PH = A.paint.height;
-    if (A.hold >= 0) { // 다 그렸다: 잠깐 뿌듯하게 보다가 지우고 새 그림
+    if (A.hold >= 0) { // 다 그렸다: 붓을 옆으로 치워 그림을 보여 주고, 종이를 옆으로 갈아 끼운 뒤 새 그림(사용자 2026-12-31)
       A.hold += dt;
-      if (A.hold > 2.6) { g.clearRect(0, 0, PW, PH); A.plan = planPainting(); A.si = 0; A.d = 0; A.hold = -1; A.travel = 0.4; A.from = A.tip; }
+      const k = smooth(A.hold / PAINT_T.aside), to = brushAside(r);
+      A.tip = [lerp(A.from[0], to[0], k), lerp(A.from[1], to[1], k) - Math.sin(Math.PI * k) * 5 * S];
+      A.slide = reduced.matches ? 0 : smooth((A.hold - PAINT_T.show) / PAINT_T.swap);
+      if (A.hold > PAINT_T.show + PAINT_T.swap) { g.clearRect(0, 0, PW, PH); A.plan = planPainting(); A.si = 0; A.d = 0; A.hold = -1; A.slide = 0; A.travel = 0.4; A.from = A.tip; }
       return;
     }
     const st = A.plan[A.si];
@@ -3748,10 +3756,11 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       if (A.si + 1 >= A.plan.length) A.hold = 0; else { A.si++; A.travel = 0.35; }
     }
   }
-  function drawEasel(r, paint, alpha) {
-    if (solidly({ kind: "easel", id: paint, x: r.cx, y: r.cy, w: r.w, h: r.h, paint })) return;
-    if (alpha <= 0) return;
-    ctx.save(); ctx.globalAlpha = alpha; ctx.lineCap = "round";
+  /** slide(-1~1): 종이를 갈아 끼우는 정도. 부호 = 다 그린 종이가 빠져나가는 쪽 */
+  function drawEasel(r, paint, slide) {
+    if (solidly({ kind: "easel", id: paint, x: r.cx, y: r.cy, w: r.w, h: r.h, paint, slide })) return;
+    if (PIXDRAW) fineBox = r; // 픽셀 모드: 그림은 늘 잔 칸으로(pixelLayer)
+    ctx.save(); ctx.lineCap = "round";
     const wood = "#c3905f", dark = "#9a6a40";
     ctx.strokeStyle = dark; ctx.lineWidth = 2.6 * S; // 뒷다리
     ctx.beginPath(); ctx.moveTo(r.cx, r.y0 - 6 * S); ctx.lineTo(r.cx + 3 * S, floorY); ctx.stroke();
@@ -3759,8 +3768,14 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     ctx.beginPath(); ctx.moveTo(r.cx - 4 * S, r.y0 - 8 * S); ctx.lineTo(r.cx - r.w * 0.47, floorY);
     ctx.moveTo(r.cx + 4 * S, r.y0 - 8 * S); ctx.lineTo(r.cx + r.w * 0.47, floorY); ctx.stroke();
     ctx.fillStyle = ptc(0.72); roundRect(ctx, r.x0 - 2 * S, r.y0 - 2 * S, r.w + 4 * S, r.h + 4 * S, 2.5 * S); ctx.fill(); // 캔버스 테: 옅은 포인트 색
-    ctx.fillStyle = "#fffdf7"; roundRect(ctx, r.x0, r.y0, r.w, r.h, 1.5 * S); ctx.fill();
-    ctx.drawImage(paint, r.x0 + 0.08 * r.w, r.y0 + 0.08 * r.h, 0.84 * r.w, 0.84 * r.h);
+    // 다 그린 종이가 테 안에서 옆으로 빠지고, 틈(테 색)을 두고 새 종이가 따라 들어온다
+    ctx.save(); roundRect(ctx, r.x0, r.y0, r.w, r.h, 1.5 * S);
+    if (slide) { ctx.fillStyle = ptc(0.4); ctx.fill(); ctx.clip(); }
+    const step = r.w + 3 * S, x = r.x0 + slide * step;
+    ctx.fillStyle = "#fffdf7";
+    if (slide) { ctx.fillRect(x, r.y0, r.w, r.h); ctx.fillRect(x - Math.sign(slide) * step, r.y0, r.w, r.h); } else ctx.fill();
+    ctx.drawImage(paint, x + 0.08 * r.w, r.y0 + 0.08 * r.h, 0.84 * r.w, 0.84 * r.h);
+    ctx.restore();
     ctx.fillStyle = wood; roundRect(ctx, r.x0 - 4 * S, r.y0 + r.h, r.w + 8 * S, 3.2 * S, 1.5 * S); ctx.fill(); // 받침
     ctx.restore();
   }
@@ -4416,8 +4431,8 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     start(A, kit) {
       A.r = easelRect(); A.push = 0; A.fitted = false; // 자리는 앉은 뒤(EASEL_AT) 털 폭을 재서 정한다 — 그때 '뿅'
       A.paint = document.createElement("canvas"); A.paint.width = 180; A.paint.height = 160;
-      A.plan = planPainting(); A.si = 0; A.d = 0; A.hold = -1; A.travel = 0; A.tip = null;
-      kit.back(() => [A.r.cx, floorY], () => drawEasel(A.r, A.paint, 1), { delay: EASEL_AT });
+      A.plan = planPainting(); A.si = 0; A.d = 0; A.hold = -1; A.slide = 0; A.travel = 0; A.tip = null;
+      kit.back(() => [A.r.cx, floorY], () => drawEasel(A.r, A.paint, A.slide * cat.face), { delay: EASEL_AT });
     },
     // 무대가 바뀌었다: 그리던 그림(획·종이)은 그대로 두고 이젤만 새 자리·새 배율로(털로 민 거리도 같이). 붓은 다음 점에서 다시 잡는다
     restage(A) { A.r = easelRect(A.push); A.tip = [A.r.cx, A.r.cy]; A.from = A.tip; A.travel = 0; },
@@ -9844,7 +9859,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
     if (pixCv.width < w || pixCv.height < h) { pixCv.width = Math.max(pixCv.width, w); pixCv.height = Math.max(pixCv.height, h); }
     const main = ctx;
     setShapeStepped(pixG, G.cell * q); // 이 캔버스에 그리는 모양은 음영을 단계로
-    ctx = pixG; PQ = q; PXO[0] = B.x * q; PXO[1] = B.y * q; PIXDRAW = true;
+    ctx = pixG; PQ = q; PXO[0] = B.x * q; PXO[1] = B.y * q; PIXDRAW = true; fineBox = null;
     try {
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, w, h);
@@ -9852,7 +9867,7 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       paint();
       ctx.restore();
     } finally { ctx = main; PQ = 1; PXO[0] = PXO[1] = 0; PIXDRAW = false; }
-    const cell = G.cell * q;
+    const cell = G.cell * q, inner = !!G.prop && pixelInner(G.cell, G.fine), art = G.prop && !inner && G.fine > 1 && fineBox;
     // 소품 겹: 무대 전체에서 실제로 그려진 둘레만 읽어 줄인다(넓은 거실·마당에서 빈 데까지 읽고 훑으면 프레임마다 몇 배가 든다).
     // 그린 게 없으면 빈 겹으로 적어 두고 끝낸다
     let rx = 0, ry = 0, rw = w, rh = h;
@@ -9867,7 +9882,9 @@ export function createNeko(canvas, options = {}) { // ES 모듈이라 이미 str
       ...(G.noLine ? { outline: "none" } : null), // 비눗방울 겹: 윤곽선 없이
       // 고양이 겹: 몸과 바깥 윤곽선은 큰 칸 그대로, 눈만 잔 칸으로 얹고 수염은 잔 칸 한 줄(pixelate 의 fine·lines)
       // 소품 겹: 바깥 모양과 윤곽선은 큰 칸 그대로, 속만 잔 칸으로(inner). 잔 칸이 기기 1px 이면 속이 원래 그림과 똑같아져 속도 큰 칸으로(pixelInner)
-      fine: isCat || G.prop ? G.fine : 1, inner: !!G.prop && pixelInner(G.cell, G.fine), thin: !!G.prop && !G.noLine, crisp: isCat ? G.size === "small" : !!G.prop && G.fine === 1 && G.cell === G.base, // crisp: '작게'의 눈 테두리를 잇는다. 칸이 1px 이라 더 못 나눠도 수염·가는 줄을 그린다. thin: 칸보다 가는 줄·막대는 잔 칸으로 남긴다
+      fine: isCat || G.prop ? G.fine : 1, inner: inner || !!art, thin: !!G.prop && !G.noLine, crisp: isCat ? G.size === "small" : !!G.prop && G.fine === 1 && G.cell === G.base, // crisp: '작게'의 눈 테두리를 잇는다. 칸이 1px 이라 더 못 나눠도 수염·가는 줄을 그린다. thin: 칸보다 가는 줄·막대는 잔 칸으로 남긴다
+      // 이젤의 그림만은 속을 큰 칸으로 그리는 때에도 잔 칸으로(사용자 2026-12-31)
+      fineIn: art ? { x: ((art.x0 - RX) * DPR - B.x) * q - rx, y: ((art.y0 - RY) * DPR - B.y) * q - ry, w: art.w * DPR * q, h: art.h * DPR * q } : null,
       ghost: !!G.prop, // 서서히 사라지는 효과·옅은 빛은 반투명 도트로(뚝 사라지지 않게)
       keep: G.keep ?? (G.thin ? 0.3 : 0.5), // 효과 겹: 가는 것(음표 기둥)이 끊기지 않게 조금만 덮여도 남긴다
       lines: isCat && WHISKERS ? whiskerLines().map((pts) => pts.map(([x, y]) => [(x - RX) * DPR * q - B.x * q, (y - RY) * DPR * q - B.y * q])) : null,
