@@ -27,9 +27,13 @@ const REF_DPR = 2;
 /**
  * 기준 화면(배율 2)에서의 도트 한 칸(px). 눈을 2배 가늘게 그리는 굵기(3.5px 부터)에선 짝수로 맞춘다(반 칸도 정수 px 가 되게).
  * 세 크기는 늘 서로 2px 넘게 벌린다(작게 → 기본 → 크게): 짝수로 맞추다 보니 방 크기에서 작게 3px·기본 4px 로 붙어 같은 크기로 보였다(사용자 2026-12-21).
- * 기본은 4px 부터(짝수) — 기본·크게는 늘 눈·수염을 가늘게 그린다
+ * 기본은 4px 부터(짝수) — 기본·크게는 늘 눈·수염을 가늘게 그린다.
+ * 네코가 아주 작은 자리(폰 거실)는 도트도 네코를 따라 한 단계 줄인다(사용자 2026-12-31): 4px 로 붙들면 방과 같은 '기본'인데 도트가 두 배로 커 보였다.
+ * 2px 보다 잘면 도트로 안 보여, 여기서만 작게와 기본이 같다
  */
+const TINY = 3; // 기본의 한 칸이 이보다 잘게 나오면(S 약 0.5 아래) 4px 보다 2px 이 제 비율에 가깝다
 const refCell = (S, size) => {
+  if (rawCell(S, REF_DPR, "normal") < TINY) return size === "large" ? 4 : 2;
   const n0 = cellOf(rawCell(S, REF_DPR, "normal")), s = Math.max(2, Math.min(cellOf(rawCell(S, REF_DPR, "small")), n0 - (n0 >= 4 ? 2 : 1)));
   if (size === "small") return s;
   const n = Math.max(n0, s + 2);

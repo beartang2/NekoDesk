@@ -133,11 +133,21 @@ describe("pixelCell · pixelFine", () => {
   });
 
   it("세 크기는 겹치지 않는다(방·거실·마당 크기 어디서나 작게 < 기본 < 크게)", () => {
-    for (const S of [0.45, 0.6, 0.7, 0.8, 0.81, 1, 1.2, 1.4]) for (const dpr of [1, 2]) {
+    for (const S of [0.55, 0.6, 0.7, 0.8, 0.81, 1, 1.2, 1.4]) for (const dpr of [1, 2]) {
       const [s, n, l] = (["small", "normal", "large"] as const).map((k) => pixelCell(S, dpr, k));
       expect(n - s, `${S} ${dpr}`).toBeGreaterThanOrEqual(dpr); // 기준 화면에서 2px 넘게 — 다른 화면에선 같은 실제 크기만큼
       expect(l - n, `${S} ${dpr}`).toBeGreaterThanOrEqual(dpr);
     }
+  });
+
+  it("네코가 작은 폰 거실에서도 네코 키의 칸 수가 방과 비슷하다 — 기본이 두 배로 굵어 보였다(사용자 2026-12-31)", () => {
+    const tall = (S: number, size: string) => (100 * S * 2) / pixelCell(S, 2, size), room = 0.82 * (194 / 240); // 폰 화면은 배율 2 로 그린다
+    for (const h of [120, 140]) { // 폰 거실 기본 높이와 조금 키운 것
+      const S = Math.max(0.35, 0.7 * ((h - 6) / 240));
+      for (const size of ["normal", "large"]) { const k = tall(S, size) / tall(room, size); expect(k, `${h} ${size}`).toBeGreaterThan(0.75); expect(k, `${h} ${size}`).toBeLessThan(1.34); }
+      expect(pixelCell(S, 2, "small")).toBe(2); expect(pixelCell(S, 2, "large")).toBe(4);
+    }
+    expect((["small", "normal", "large"] as const).map((k) => pixelCell(room, 2, k))).toEqual([2, 4, 6]); // 방은 그대로
   });
 
   it("도트가 굵으면 눈·수염을 2배 가늘게 그리고, 그땐 한 칸이 짝수 px 다(반 칸도 정수)", () => {
